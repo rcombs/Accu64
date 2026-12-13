@@ -2,6 +2,121 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Reciprocal mixed-depth cadence and a fixed live-refresh aperture
+
+The scored ROM displays `7c2beec` and has SHA-256
+`9034fbf7aea5b5a3d65c576c38dd5bd0853a4b64eb33796080f98eff35aa4da1`.
+It builds on the qualified DTP4 branch on main `f7d9143d` with
+libdragon `e356bf3f56f7` and an empty exclusion list. Original hardware
+used an NTSC N64, Expansion Pak, direct SummerCart64 boot, four neutral
+controllers and an isolated 4 Kbit EEPROM seed.
+
+The earlier candidate failed #1505 with short-refill bit `0x80` in
+cold Default. Its warm ALL and both same-lease main batches passed.
+Two scoped cold boots of that candidate measured an enabled-refresh
+adjacent-interleaved spaced cost at the existing 1,280 Count lower
+limit. The unchanged-main control measured 1,281 Count. The in-batch
+diagnostic passed and left the specific failing cold arm unresolved.
+
+The corrected NTSC short enabled-refresh arms anchor to an observed
+RI bank transition. The final scoped RFS1 packet has 88 stream and
+240 spacing arms, with live short visits opening 1,195–1,199 Count
+after the edge. The at-limit control now measures 1,296–1,298 Count
+with unchanged bounds. Both copied stream bodies are byte-identical
+at their existing scratch indices.
+
+The final cold Default and same-boot warm ALL each complete 1,086
+rows, with 417 matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. All verdicts agree by
+ID, including #1505, #1527 and the strict #1157 timing controls.
+The host suite completes 120 cases with seven optional skips.
+Two independent DTP5 runs pass 32 visits and both warmups each.
+The original DTP4 selector passes 16 visits and both warmups
+on a separate cold boot of the same build.
+[Reciprocal placement qualification](graphics-scheduling.md#reciprocal-placement-with-mixed-depth-cadence)
+
+## Mixed-depth cadence and the SI timing preflight
+
+The scored ROM uses libdragon `e356bf3f56f7` with no build-time
+exclusions, based on DTP3 at `b5040717` above main `f7d9143`.
+Its SHA-256 is
+`2ce9e7c5e1577a7d548e2c750df46391d0b23f9aecc4c2acaba106f59f612629`.
+
+The initial build's cold batch skipped #531 with `0x402`, an
+unsupported P2 INFO type. P2 responded in the surrounding rows and in
+warm ALL. The same-lease main cold and warm batches both passed #531.
+The timing fixture now confirms an unsupported type before skipping.
+The original READ timing bands remain in use. The final build measures
+43,709 and 43,699 Count on #531 in cold Default and warm ALL.
+
+Both final batches completed all 1,086 rows with identical verdicts
+and zero unexpected results. The strict RDP fetch timing checks pass
+on both. All 120 host cases completed with seven optional skips.
+The scoped [mixed-depth qualification](graphics-scheduling.md#mixed-depth-cadence-with-matched-coverage)
+and the preserved DTP3 control use the same build.
+
+## Long textured color and Z placement
+
+The scored ROM displays `b4f4ad9` and has SHA-256
+`2bec3b8484388d46e937c670ebfd6e93ebf30aceb37f24ced80d019bd06eba97`.
+It extends the qualified DTP2 branch `cf0b4efc` on main
+`f7d9143d`, with libdragon `e356bf3f56f7` and an empty build-time
+exclusion list. SummerCart64 boots the NTSC Expansion Pak console
+directly with four neutral ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm ALL both pass all 1,086 rows with 417 exact
+matches, 145 timings in range, 300 observations, one expected fault
+and 223 expected skips. There are zero changed verdicts and zero
+unexpected skips. Both batches also pass #1141, the original
+paced-load controls and the separate #1157 signed timing checks.
+The host suite completes 120 cases with seven optional skips.
+
+Two independent cold DTP3 runs each pass all 64 visits and two
+warmups. The original DTP2 selector passes its separate cold
+32-visit control and two warmups.
+[Scoped qualification](graphics-scheduling.md#reciprocal-color-and-z-placement-in-the-long-textured-tail)
+
+## First-half resident texture in the long post-SP tail
+
+The scored ROM displays `40cefb3` and has SHA-256
+`d125add5309d57e78f28b93ced5869f82182bd6fa65bd9b16fb1fc08b4a3de29`.
+It extends the qualified DTP1 scope on `f7d9143d` and
+uses libdragon `e356bf3f56f7` with an empty build-time
+exclusion list. An original NTSC N64 with Expansion Pak
+booted directly from SummerCart64 using four neutral
+ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm ALL each completed all 1,086 rows
+with 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. The verdicts agree
+by ID. Both batches passed #1141 and the independent #1157
+signed timing checks. The 120 host cases completed with
+seven optional skips. The two DTP2 cold boots and separate
+cold boots of the original and DTP1 selectors each passed
+all 32 visits and both warmups.
+
+[Scoped qualification](graphics-scheduling.md#first-half-resident-texture-in-the-long-post-sp-tail)
+
+## On-demand long texture-preload and depth crossover
+
+The integrated ROM displays `7ebceb6` and is based on `f7d9143`.
+Its SHA-256 is
+`eae3f7a872354f1efececf5fac1abe34235ac01b5de64ccf28f6977cc2eb92f8`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. The original NTSC Expansion Pak console booted directly from
+SummerCart64 with four neutral ports and isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero changed verdicts,
+47 changed timing rows and 97 changed observations. Both generations
+passed #1141 and held the #1157 timing bands. The original #1486
+selector passed its 32 visits and two warmups. Both fixed-record
+DTP1 boots passed all 32 scored visits and two warmups each.
+Host tests completed 120 cases with seven skips.
+
+[Depth and texture-preload qualification](graphics-scheduling.md#long-preloaded-texture-crossover)
+
 ## Zero-width edge service by height
 
 The integrated ROM displays `a561de1` on main `f7d9143d` and has

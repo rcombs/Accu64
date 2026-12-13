@@ -1172,6 +1172,242 @@ separate timing checks on the exact ROM.
 
 [Fixture and decoder](../rdp.md#long-post-sp-tail-with-far-and-near-depth-clears)
 
+### Long preloaded-texture crossover
+
+Two independent original NTSC Expansion Pak direct SummerCart64
+boots of scope ROM
+`433d28d54c21461eba5f5a0dfc46c011f761a3d0d99c8d56c7b7a25133a346d8`
+passed all 32 DTP1 visits and two warmups per boot. All eight
+quartets per boot had intersecting setup END, RSP release and
+final SP brackets. Both treatments start with the two TMEM slots
+seeded. The streamed and resident command hashes are `333ef487`
+and `2c683a87`, respectively. The normalized shape, matched
+framebuffer and Z hashes, full list length and ACK witnesses
+all passed.
+
+The table gives Count envelopes of signed intervals formed
+within each qualified quartet. Negative texture deltas indicate
+earlier completion with preloading. The interaction subtracts
+the far texture delta from the near texture delta.
+
+| Halfline and event from final SP | Preloaded minus uploads, far | Preloaded minus uploads, near | Interaction |
+| --- | ---: | ---: | ---: |
+| 192 terminal CURRENT | −7985…−6860 | −7728…−6349 | −867…+1380 |
+| 192 raw MI.DP | −7724…−6868 | −7723…−6356 | −854…+1108 |
+| 416 terminal CURRENT | −8241…−6607 | −7474…−6349 | −611…+1637 |
+| 416 raw MI.DP | −7980…−6869 | −7214…−6355 | −344…+1368 |
+
+Two earlier cold boots used each visit's RAW destination as its
+live recorder. Both measured a slowdown of +39,607…+40,488 Count
+to terminal CURRENT for the preloaded far arm in the third
+halfline-192 quartet. Its cursor was already 240 bytes behind the
+streamed arm at the first fixed cut. The slowdown disappeared
+on both boots with the fixed live recorder. The archive retains
+the earlier layouts and their complete packets.
+
+Selected ares `d1a991e3` and Mupen `6e9df75f` under lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`
+passed all 32 functional visits in their final replays. Both
+selected stacks' texture-effect and interaction intervals
+included zero at the terminal and raw-DP edges. These replays
+use the selected components. The retained renderer trials for
+the original #1486 measurement are separate.
+
+The ROM-indexed archive under
+`Accu64Validation/runs/eae3f7a872354f1efececf5fac1abe34235ac01b5de64ccf28f6977cc2eb92f8/`
+retains every quartet and the separate CURRENT-to-DP tail.
+[Scope and decoder](../rdp.md#long-preloaded-texture-control)
+
+### First-half resident texture in the long post-SP tail
+
+Two independent NTSC Expansion Pak direct SummerCart64 boots of
+DTP2 each passed 32 trials and two warmups. All eight quartets
+per boot shared an actual END, SP release and final SP aperture.
+All 32 corresponding visits matched launch apertures across
+boots. Both arms prime the first texture at the original TMEM
+address. The original command hash is `333EF487`. Replacing
+only the 40 first-half LoadBlocks produces `12AC9487` and the
+same canonical command fingerprint, 59,568-byte range, depth
+and color hashes, texture source checks and surface guards.
+
+Values below are resident minus original within each matched
+quartet. Terminal and IRQ intervals are in Count from final SP.
+The DPC_TMEM column subtracts the bracketed pre-launch baseline
+from the bracketed post-completion read in each arm.
+
+| Halfline | Depth clear | Terminal CURRENT | Raw MI.DP | DPC_TMEM ticks |
+| --- | --- | ---: | ---: | ---: |
+| 192 | Far | −4,404…−2,770 | −4,142…−2,775 | −1,444…−1,362 |
+| 192 | Near | −4,145…−3,022 | −4,395…−3,031 | −1,682…−1,288 |
+| 416 | Far | −4,402…−3,532 | −4,394…−3,282 | −1,440…−1,366 |
+| 416 | Near | −4,401…−3,024 | −4,395…−3,284 | −1,448…−1,220 |
+
+CURRENT agrees at final SP and at the first two fixed cuts.
+At +1,048,576 Count the near resident arm has fetched 240
+more bytes at both halflines. The far arm is 0–160 bytes
+ahead at halfline 192 and equal at 416. The signed depth
+interaction and the separate CURRENT-to-IRQ tail intervals
+include zero. The measured upload effect is about 4,000 Count
+within a roughly 2.616-million-Count far raw-DP interval.
+
+Both pinned native stacks complete all 32 functional visits
+with matching launch apertures. Both read zero TMEM counter
+increments and return terminal and raw-DP contrasts spanning
+zero, producing only timing and counter contrast flags
+(`0x1100`). Selected ares still reports 1,940,183–1,940,495
+Count from final SP to raw DP in the original far arm. The
+selected lock is
+`e33130f431bcfc82c88439e9e97afce46dd2ae843200f3cfd53e4a0f0c3d7440`.
+
+The scoped ROM is
+`0541795d7391832184f7c797a4b9913c8081e60d7e169e47664a8b51fba9d554`.
+The archive for scored ROM
+`d125add5309d57e78f28b93ced5869f82182bd6fa65bd9b16fb1fc08b4a3de29`
+includes handoff revision
+`d987dadb5b88c18a0359adefe012978153b46625a143e2bf34abbd081b2f30dc`.
+[Scope and decoder](../rdp.md#first-half-resident-texture-control)
+
+### Reciprocal color and Z placement in the long textured tail
+
+Two independent NTSC Expansion Pak direct SummerCart64 boots of
+DTP3 each passed 64 trials and two warmups. All 16 reciprocal
+sweeps shared the measured END, SP release and final SP apertures,
+with corresponding sweeps also intersecting across boots. The
+full-upload DTP2 treatment retains 80 LoadBlocks and the same
+59,568-byte list at `001B3000`. The observed color bases are
+`001C3820` and `005C3820`, and the Z bases are `001D4020` and
+`005D4020`. The normalized primer fingerprint is `EB54B588`.
+The timed command, color and depth hashes, pixels, guards and ACKs
+agree for corresponding depth clears.
+
+Signed intervals below are Count from final SP, formed within each
+matched sweep. Both halflines run with H_START closed.
+
+| Halfline | Clear | Moved by 4 MiB | Terminal CURRENT difference | Raw MI.DP difference | Unread byte difference at the last cut |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 192 | Far | Color | −578,611…−577,488 | −582,186…−581,076 | −7,184…−7,024 |
+| 192 | Far | Z | −576,818…−575,694 | −580,393…−579,030 | −7,184…−7,024 |
+| 192 | Far | Both | −2,865…−1,486 | −2,857…−1,238 | −160…0 |
+| 192 | Near | Color | −218,159…−216,786 | −219,437…−218,326 | −7,312 |
+| 192 | Near | Z | −216,624…−215,246 | −217,898…−216,531 | −7,152 |
+| 192 | Near | Both | −2,607…−1,232 | −2,347…−1,236 | 0 |
+| 416 | Far | Color | −578,612…−577,232 | −582,187…−581,079 | −7,024 |
+| 416 | Far | Z | −576,821…−575,438 | −580,394…−579,030 | −7,024 |
+| 416 | Far | Both | −2,865…−1,485 | −2,856…−1,492 | 0 |
+| 416 | Near | Color | −218,419…−217,549 | −219,692…−218,835 | −7,312 |
+| 416 | Near | Z | −216,371…−215,501 | −217,646…−216,788 | −7,312 |
+| 416 | Near | Both | −2,355…−1,486 | −2,095…−1,492 | −240 |
+
+The terminal CURRENT interaction `both + original - color - Z`
+is +1,150,879…+1,153,378 Count for the far clear and
++430,495…+432,739 for the near clear across the separate beam
+windows. At final SP, CURRENT agrees across placements. The two
+single moves have 328–560 fewer unread bytes at +65,536 Count
+and 3,696–3,936 fewer at +524,288. The last cursor cut keeps
+RDP work outstanding. The address cross describes the
+tested placement without prescribing a physical memory bank decode.
+
+Both selected native stacks complete all 64 functional visits.
+Every terminal placement interval spans zero and the last cut
+has the same unread bytes across placements within each cohort.
+They report the baseline depth and reciprocal placement timing
+flags. The original DTP2 selector passes all 32 visits and two
+warmups. In comparisons with the new original-placement arm,
+all launch brackets intersect. Five terminal CURRENT and one raw
+MI.DP comparison exclude zero, with extremes within 819 Count.
+
+The DTP3 scope ROM is
+`a9bda9e250086190d87f08a097d41f3e9c328d9befe0951a655f5efd213bd30a`.
+The archive for scored ROM
+`2bec3b8484388d46e937c670ebfd6e93ebf30aceb37f24ced80d019bd06eba97`
+retains the raw captures, signed and absolute brackets and the
+handoff revision
+`d281792918a2c1ec4b0006b00127badb5709c268a197d9fa09fffd14debaf376`.
+[Scope and decoder](../rdp.md#color-and-z-placement-in-the-long-post-sp-tail)
+
+
+### Mixed-depth cadence with matched coverage
+
+Two independent direct NTSC SummerCart64 boots of
+`a641bd9e82f08f0dac599c9df095f08278ca8d13d9b8603feef283c55d69e5fe`
+passed 16 DTP4 visits and two uniform warmups each on an Expansion Pak.
+Every reciprocal quartet shares the prefix-END, SP release and final-SP
+apertures, as well as each of its three intermediate sample brackets.
+The original 64-visit DTP3 scope passed on a separate cold boot of the
+same build.
+
+Both cadences accepted 3,498 of 7,188 covered pixels with the first
+polarity and 3,690 with the complementary polarity. Each mask uses
+71 near and 71 far footprint rows. Eleven accepted pixels move between
+the two texture halves. The packet retains the per-footprint counts
+and the projected and actual color and Z hashes.
+
+The terminal CURRENT differences are alternating minus contiguous in
+signed CP0 Count. The interaction subtracts the original-placement
+cadence difference from the +4 MiB color-placement cadence difference
+within the same reciprocal visit.
+
+| Accepted pixels | Original color | Color +4 MiB | Interaction |
+| ---: | ---: | ---: | ---: |
+| 3,498 | −7,983 to −6,863 | +21,451 to +22,068 | +28,319 to +30,049 |
+| 3,690 | +1,230 to +2,098 | −17,971 to −17,104 | −20,067 to −18,336 |
+
+The raw MI.DP interaction is +28,074 to +30,034 and −20,311 to −18,348
+Count respectively. At the +1,048,576 Count cursor cut the unread-byte
+interaction is +528 and −368. Both pinned engines pass the frame and
+guard checks and return terminal cadence intervals spanning zero.
+
+The scope ROM, original and new physical packets, exact native
+comparisons and both integrated landing transcripts are in
+`Accu64Validation/runs/2ce9e7c5e1577a7d548e2c750df46391d0b23f9aecc4c2acaba106f59f612629/`.
+The handoff SHA-256 is
+`c7cbc2e2fa4769a6c68839b8d9792e5886905f4a6b2505d1005104487002c279`.
+
+
+### Reciprocal placement with mixed-depth cadence
+
+Two cold direct SummerCart64 NTSC Expansion Pak boots of scope ROM
+`add59c48a4235a69ce33967c72409b2b304b68b04907be6771aa6bbd6efbade1`
+completed all 32 DTP5 visits and both warmups with zero flags.
+The common halfline-192 apertures across both boots are 389–444 Count
+for prefix END, 8,197–8,233 for release and 8,197–8,265 for final SP.
+Each eight-arm visit also intersects at final SP's CURRENT sample and
+all three delayed CURRENT cuts. Both cadences retained 3,498 or 3,690
+accepted pixels out of the same 7,188 covered pixels, depending on polarity.
+The packet retains the per-footprint counts, rendered hashes and guards.
+
+These terminal CURRENT and raw MI.DP intervals subtract the original
+placement's alternating-minus-contiguous cadence difference from the
+cadence difference of each moved placement. All entries are signed CP0
+Count with the endpoint brackets propagated.
+
+| Accepted pixels | Endpoint | Color +4 MiB | Depth +4 MiB | Both +4 MiB |
+| ---: | --- | ---: | ---: | ---: |
+| 3,498 | Terminal CURRENT | +28,315 to +30,055 | +28,318 to +30,056 | −1,122 to +1,122 |
+| 3,498 | Raw MI.DP | +28,332 to +30,549 | +28,334 to +30,294 | −1,108 to +1,114 |
+| 3,690 | Terminal CURRENT | −20,068 to −18,591 | −20,323 to −18,335 | −1,375 to +614 |
+| 3,690 | Raw MI.DP | −20,056 to −18,854 | −20,565 to −18,348 | −1,363 to +849 |
+
+The cadence interaction has the same sign and similar magnitude for
+either single move, and the both-moved case returns close to the
+original. Absolute terminal CURRENT remains +1,483 to +2,867 Count
+later for depth-only versus color-only, and −2,355 to −977 Count
+earlier for both moved versus original. At the +1,048,576 Count cut,
+depth-only leaves up to 240 more unread bytes than color-only. The
+both-moved and original cursor values agree at every sampled cut.
+
+The pinned ares and Mupen stacks each complete 32 visits with all
+data and guard checks and all phase groups intact. Their single-move
+cadence contrasts span zero for both endpoints. The raw packets,
+scoped ROM and signed comparisons are archived under
+`Accu64Validation/runs/9034fbf7aea5b5a3d65c576c38dd5bd0853a4b64eb33796080f98eff35aa4da1/`.
+The locked reference inputs use SHA-256
+`e33130f431bcfc82c88439e9e97afce46dd2ae843200f3cfd53e4a0f0c3d7440`.
+The handoff SHA-256 is
+`40e12d68aad42355306ad234096ca9e90a20c4bfc434a7b5151c83e5dfbcaf55`.
+[Scope and decoder](../rdp.md#mixed-depth-rows-in-the-long-post-sp-tail)
+
+
 ## GPU color writes across the depth buffer
 
 Two independent NTSC Expansion Pak cold boots used direct SummerCart64
