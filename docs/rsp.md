@@ -2972,3 +2972,37 @@ The original worker preserves an independent unsplit deadline.
 python3 tools/scope_mailbox.py select accu64.z64 resident-phase.z64 1516 00000024
 python3 tools/check_rsp_vector_phase.py raw.bin --check
 ```
+
+#### First resident retirement and two loop lengths
+
+`RUN 1516 00000028` selects RFR1. The initial scalar program
+preloads the marker word and clears a counter before the measured
+HALT release. The preloader writes independent DMEM witnesses of
+those values. In separate visits the first instruction stores
+the marker, the marker follows six scalar increments, or both
+store slots contain NOPs. All three run the same increments and
+BREAK at the same addresses. The terminal counter, marker and
+neighbor canaries verify the resident program independently of
+the timed observation.
+
+The CPU uses the RVP1 cached load at `801A8284`. Before release,
+independent visits read SP_STATUS or the marker sentinel. The
+quick path starts the tap immediately after the post-release
+Count stamp. Further taps use fixed programmed ages and preserve
+the realized Count brackets. Other visits read raw MI.SP and
+acknowledge it after the aperture. The quiet phase sweep uses no
+pending SP transfer. The RVP1 joint DMA arms remain the separate
+contention control.
+
+The second length repeats the independent MAC and adjacent LQV
+workers at 256 and 512 iterations per pass. The two lengths
+change the initial and second-pass counter values and retain the
+same body, operands, SIG0 and BREAK instructions. Separate fixed
+SIG0 and raw MI.SP visits keep the two timing endpoints and their
+actual release apertures visible. RVP1 and RVI1 retain their
+selectors and timing expectations.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 first-retirement.z64 1516 00000028
+python3 tools/check_rsp_first_retirement.py raw.bin --check
+```
