@@ -5111,6 +5111,43 @@ python3 tools/scope_mailbox.py select accu64.z64 right-edge.z64 1510 00000008
 python3 tools/check_rdp_right_edge.py capture.bin --check
 ```
 
+#### Textured right-edge service by span height and draw count
+
+`RUN 1510 00000009` selects TEW5. The line-192 crossover holds
+H_START closed and reuses TEW4's texture, 0F render mode and
+surfaces. The left edge stays at X=16 and widths are 31, 32 and
+33 pixels. Each geometry is offered with far and near Z clears.
+
+| Layout | Draws | Rows per draw | Populated spans | Surface rows |
+| --- | ---: | ---: | ---: | ---: |
+| Short | 32 | 16 | 512 | 32 |
+| Tall | 32 | 32 | 1024 | 64 |
+| Split | 64 | 16 | 1024 | 64 |
+
+The split layout divides each tall draw into two disjoint bands.
+It keeps the final coverage and 16-pass depth sequence at each
+pixel and adds one draw and PipeSync per split. The short layout
+keeps the original TEW4 workload. The independent halfline-8
+profile crosses widths 4 and 5 with H_START closed and open
+using the far clear. Its post-sample VI_CURRENT must remain above
+the active vertical window.
+
+Each geometry has early CURRENT, terminal CURRENT and raw MI.DP
+observers in both visit orders. The sampler keeps the TEW4 code
+slot, offer instructions, early cut ages and 96-Count poll cadence.
+The packet retains the actual offer and post-observer VI brackets,
+device guards and the ACK. It also retains both raw boundary qwords,
+the neighboring guards and both coverage masks for each geometry's
+first early visit. The guest checks the masks and words on every
+visit and matches the full surface hashes and launch apertures.
+The decoder reports signed edge, equal-span split and border
+contrasts at intersecting openings, along with their interactions.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 edge-height.z64 1510 00000009
+python3 tools/check_rdp_edge_height.py capture.bin --check
+```
+
 #### Shaded span edge words at fixed coverage
 
 `RUN 1510 00000005` selects TEW1. It shares TNZ1's fixed 0F
