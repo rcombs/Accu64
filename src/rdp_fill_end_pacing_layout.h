@@ -1,0 +1,26 @@
+#ifndef ACCU64_RDP_FILL_END_PACING_LAYOUT_H
+#define ACCU64_RDP_FILL_END_PACING_LAYOUT_H
+
+#define FEP_PLAN_ADDRESS   0
+#define FEP_PLAN_MASK      4
+#define FEP_PLAN_WANTED    8
+#define FEP_PLAN_LINE     12
+#define FEP_PLAN_ENDS     16
+#define FEP_PLAN_STOP     32
+#define FEP_PLAN_DWELL    36
+#define FEP_TRACE_EPOCH    0
+#define FEP_TRACE_BEAM     4
+#define FEP_TRACE_VI      12
+#define FEP_TRACE_OFFERS  16
+#define FEP_TRACE_EDGE    48
+#define FEP_TRACE_RAW     56
+#define FEP_TRACE_CAUSE   64
+#define FEP_TRACE_STOP    68
+#define FEP_TRACE_RUN_VI  76
+#define FEP_TRACE_CONTROL 80
+#define FEP_TRACE_IRQ     84
+#define FEP_STEP        2048
+#define FEP_BEAM_LIMIT  2000000
+#define FEP_DRAW_LIMIT  1200000
+
+#endif

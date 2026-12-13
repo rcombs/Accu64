@@ -404,6 +404,9 @@ enum {
     ACCU_retrace_queues_work_OFFSET = 0x092f8, ACCU_retrace_queues_work_BYTES = 0x2a0,
     ACCU_retrace_title_work_OFFSET = 0x095d0, ACCU_retrace_title_work_BYTES = 0xcc0,
     ACCU_retrace_receive_work_OFFSET = 0x0ad18, ACCU_retrace_receive_work_BYTES = 0x804,
+    ACCU_fill_end_code_OFFSET = 0x0b600, ACCU_fill_end_code_BYTES = 0x400,
+    ACCU_fill_end_work_OFFSET = ACCU_fill_end_code_OFFSET + ACCU_fill_end_code_BYTES,
+    ACCU_fill_end_work_BYTES = 0x90,
 };
 ACCU_SCRATCH_BEFORE(timed_scanout, timed_pixels);
 ACCU_SCRATCH_BEFORE(timed_pixels, timed_commands);
@@ -411,7 +414,9 @@ ACCU_SCRATCH_BEFORE(timed_commands, retrace_commands);
 ACCU_SCRATCH_BEFORE(retrace_frames_work, retrace_queues_work);
 ACCU_SCRATCH_BEFORE(retrace_queues_work, retrace_title_work);
 ACCU_SCRATCH_BEFORE(retrace_title_work, retrace_receive_work);
-ACCU_SCRATCH_BEFORE(retrace_receive_work, timed_scanout);
+ACCU_SCRATCH_BEFORE(retrace_receive_work, fill_end_code);
+ACCU_SCRATCH_BEFORE(fill_end_code, fill_end_work);
+ACCU_SCRATCH_BEFORE(fill_end_work, timed_scanout);
 
 enum {
     ACCU_ai_graphics_code_OFFSET = 0x8000, ACCU_ai_graphics_code_BYTES = AI_GRAPHICS_CODE_BYTES,
