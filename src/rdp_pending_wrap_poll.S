@@ -225,3 +225,33 @@ accu_rdp_pending_wrap_cadence_toggle:
     observer accu_rdp_pending_wrap_poll,0,RPW_STEP
     observer accu_rdp_pending_wrap_layout,1,RPW_LAYOUT_STEP
     observer accu_rdp_pending_wrap_cadence,1,RPW_LAYOUT_STEP,1
+
+    .section .rodata.accu64.after_scopes.final.5.pending_wrap_word,"a",@progbits
+    .balign RPW_ICACHE_LINE
+    .globl accu_rdp_pending_wrap_word, accu_rdp_pending_wrap_word_end
+    .globl accu_rdp_pending_wrap_word_store
+/* a0 epoch, a1 uncached operand, a2 value, a3 fixed record. */
+accu_rdp_pending_wrap_word:
+    lui     $t0,%hi(ACCU_SCRATCH_BASE + ACCU_PENDING_WRAP_WORD_CODE_OFFSET + RPW_ICACHE_LINE)
+    cache   0x14,%lo(ACCU_SCRATCH_BASE + ACCU_PENDING_WRAP_WORD_CODE_OFFSET + RPW_ICACHE_LINE)($t0)
+    addiu   $t1,$a0,RPW_EDIT_DEADLINE
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t1
+    bltz    $t0,1b
+     nop
+    .balign RPW_ICACHE_LINE
+    mfc0    $t0,$9
+accu_rdp_pending_wrap_word_store:
+    sw      $a2,0($a1)
+    mfc0    $t1,$9
+    sync
+    mfc0    $t2,$9
+    subu    $t0,$t0,$a0
+    subu    $t1,$t1,$a0
+    subu    $t2,$t2,$a0
+    sw      $t0,RPW_EDIT_LO($a3)
+    sw      $t1,RPW_EDIT_HI($a3)
+    jr      $ra
+     sw     $t2,RPW_EDIT_ORDERED($a3)
+    .balign RPW_ICACHE_LINE
+accu_rdp_pending_wrap_word_end:

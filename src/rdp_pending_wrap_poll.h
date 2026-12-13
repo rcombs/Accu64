@@ -30,6 +30,11 @@
 #define RPW_TARGET_BIT  0x20
 #define RPW_TARGET_XOR  0x30
 
+#define RPW_EDIT_DEADLINE 3584
+#define RPW_EDIT_LO       0
+#define RPW_EDIT_HI       4
+#define RPW_EDIT_ORDERED  8
+
 #define RPW_CODE_BYTES  0x800
 #define RPW_ICACHE_LINE 32
 

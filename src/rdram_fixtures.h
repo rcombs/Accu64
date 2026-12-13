@@ -10,6 +10,7 @@
 #define ACCU_PROBE_PACKET_OFFSET 0xc0000
 #define ACCU_SI_STREAM_CODE_OFFSET 0x6f000
 #define ACCU_PENDING_WRAP_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5800)
+#define ACCU_PENDING_WRAP_WORD_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5600)
 #define ACCU_PENDING_WRAP_SOURCE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x90d0)
 #define ACCU_REFILL_ARMED_OFFSET 0x067f8
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
@@ -105,6 +106,9 @@ enum {
     ACCU_refresh_progress_code_BYTES = 0x200,
     ACCU_pending_wrap_trial_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x4800, ACCU_pending_wrap_trial_BYTES = 0x350,
     ACCU_pending_wrap_poll_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x52a0, ACCU_pending_wrap_poll_BYTES = 0xc0,
+    ACCU_pending_wrap_word_code_OFFSET = ACCU_PENDING_WRAP_WORD_CODE_OFFSET,
+    ACCU_pending_wrap_word_code_BYTES = 0x80,
+    ACCU_pending_wrap_words_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x6000, ACCU_pending_wrap_words_BYTES = 0x5a0,
     ACCU_pending_wrap_code_OFFSET = ACCU_PENDING_WRAP_CODE_OFFSET, ACCU_pending_wrap_code_BYTES = 0x800,
     ACCU_pending_wrap_cadence_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x6000, ACCU_pending_wrap_cadence_BYTES = 0x1f8,
     ACCU_pending_wrap_source_OFFSET = ACCU_PENDING_WRAP_SOURCE_OFFSET, ACCU_pending_wrap_source_BYTES = 16,

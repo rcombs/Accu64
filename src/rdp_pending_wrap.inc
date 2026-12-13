@@ -7,6 +7,7 @@
 #include "memory_map.h"
 #include "rdram_fixtures.h"
 #include "rdp_pending_wrap_poll.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
 #include <stdint.h>
@@ -24,6 +25,18 @@ enum {
     EARLY_FIRST = 8192, LATE_FIRST = 0x120000, DRAINED_LATE_FIRST = 0x8000,
     POLL_PHASE_STEP = RPW_STEP / 2,
 };
+/* Two extra draw markers occupy the first group's existing NOP padding. */
+enum {
+    WORD_VERSION = 6, WORD_ARMS = 5, WORD_TARGETS = 2,
+    WORD_Y = 132, WORD_W = 8, WORD_H = 4, WORD_X = 8, WORD_X_STEP = 32,
+    FIRST_MARK = 32, SECOND_MARK = 96, MARK_OPERAND = 3, MARK_WORDS = 36,
+    SCISSOR_FULL = (WIDTH * 4 << 12) | HEIGHT * 4,
+    SCISSOR_SHORT = (4 * 4 << 12) | HEIGHT * 4,
+    HELD_PREFETCH = 0xf0, WORD_BAD_HOLD = 1, WORD_BAD_EDIT = 2, WORD_BAD_BACKING = 4,
+    WORD_BAD_DEPTH = 8, WORD_BAD_TRIAL = 16,
+};
+enum { WORD_PARKED, WORD_EARLY_SHAM, WORD_EARLY_EDIT, WORD_LATE_SHAM, WORD_LATE_EDIT };
+#define WORD_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.5.pending_wrap_word")))
 enum { HELD_WRAP, HELD_LINEAR, DRAINED_WRAP, LIVE_WRAP, LIVE_LINEAR };
 enum { START, END, CURRENT, STATUS };
 enum { W_YIELD, W_FREEZE, W_OLD_START, W_OLD_END, W_RESUME, W_NEXT_START, W_NEXT_END, W_THAW, WRITES };
@@ -87,9 +100,17 @@ struct extended_report {
     struct rdp_pending_wrap_report base;
     struct cache_layout layout;
 };
+struct word_witness {
+    struct bracket issue;
+    uint32_t ordered, address, offered, backing_hash, expected_hash;
+    uint32_t backing[WORD_TARGETS], colors[WORD_TARGETS], z[WORD_TARGETS];
+    struct bracket held_read;
+    uint32_t held_colors[WORD_TARGETS], failed;
+};
 struct cadence_sample { uint32_t mi[2], value[2], stores, next_target; };
 #define packet (*(struct extended_report *)ACCU_SCRATCH(probe_packet))
 #define report packet.base
+#define word_samples ACCU_SCRATCH_ARRAY(pending_wrap_words, struct word_witness)
 #define cadence_samples ACCU_SCRATCH_ARRAY(pending_wrap_cadence, struct cadence_sample)
 
 enum pending_wrap_profile accu_pending_wrap_profile;
@@ -97,6 +118,22 @@ enum pending_wrap_profile accu_pending_wrap_profile;
 ACCU_SCRATCH_CHECK(pending_wrap_trial, sizeof(struct trial), 16);
 ACCU_SCRATCH_CHECK(pending_wrap_poll, sizeof(struct poll_work), 32);
 ACCU_SCRATCH_CHECK(pending_wrap_code, RPW_CODE_BYTES, RPW_ICACHE_LINE);
+ACCU_SCRATCH_CHECK(pending_wrap_word_code, 0x80, RPW_ICACHE_LINE);
+ACCU_SCRATCH_CHECK(pending_wrap_words, VISITS * WORD_ARMS * sizeof(struct word_witness), 16);
+ACCU_SCRATCH_BEFORE(pending_wrap_poll, pending_wrap_word_code);
+ACCU_SCRATCH_BEFORE(pending_wrap_word_code, pending_wrap_code);
+ACCU_SCRATCH_BEFORE(pending_wrap_code, pending_wrap_words);
+_Static_assert(sizeof(struct word_witness) == 72 &&
+               offsetof(struct word_witness, issue.lo) == RPW_EDIT_LO &&
+               offsetof(struct word_witness, issue.hi) == RPW_EDIT_HI &&
+               offsetof(struct word_witness, ordered) == RPW_EDIT_ORDERED &&
+               sizeof report + sizeof word_samples <= ACCU_pending_wrap_poll_OFFSET - ACCU_probe_packet_OFFSET &&
+               sizeof word_samples <= ACCU_pending_wrap_trial_OFFSET % 0x2000 &&
+               MARK_WORDS + FIRST_MARK <= SECOND_MARK && MARK_WORDS + SECOND_MARK < GROUP_WORDS &&
+               (FIRST_MARK + MARK_OPERAND + 1) * 4 < HELD_PREFETCH &&
+               (SECOND_MARK + MARK_OPERAND) * 4 >= HELD_PREFETCH &&
+               OLD_Y + OLD_H < WORD_Y && WORD_Y + WORD_H < NEXT_Y,
+               "Frozen command data, timed writer and fixed report layout");
 ACCU_SCRATCH_CHECK(pending_wrap_cadence, (1 + VISITS * MODES) * sizeof(struct cadence_sample), 16);
 ACCU_SCRATCH_CHECK(pending_wrap_source, 16, 16);
 ACCU_SCRATCH_CHECK(pending_wrap_snapshot, 32, 16);
@@ -351,7 +388,7 @@ static void install_observer(void)
     inst_cache_hit_invalidate(code, RPW_CODE_BYTES);
 }
 
-static void surfaces(struct trial *r)
+static void surfaces(struct trial *r, unsigned marks)
 {
     volatile const uint16_t *const c = UncachedAddr(arena.color);
     volatile const uint16_t *const z = UncachedAddr(arena.depth);
@@ -361,7 +398,14 @@ static void surfaces(struct trial *r)
             const bool old = !shallow && x >= OLD_X && x < OLD_X + OLD_W &&
                 y >= OLD_Y && y < OLD_Y + OLD_H;
             const bool next = x >= NEXT_X && x < NEXT_X + NEXT_W && y >= NEXT_Y && y < NEXT_Y + NEXT_H;
-            r->color_errors += c[GUARDS + y * WIDTH + x] != (old ? RED : next ? BLUE : GREY);
+            uint16_t expected = old ? RED : next ? BLUE : GREY;
+            if (marks && y >= WORD_Y && y < WORD_Y + WORD_H) {
+                if ((marks & 1) && x >= WORD_X && x < WORD_X + WORD_W)
+                    expected = RED;
+                if ((marks & 2) && x >= WORD_X + WORD_X_STEP && x < WORD_X + WORD_X_STEP + WORD_W)
+                    expected = BLUE;
+            }
+            r->color_errors += c[GUARDS + y * WIDTH + x] != expected;
         }
     for (unsigned i = 0; i < GUARDS; ++i) {
         const unsigned end = GUARDS + WIDTH * HEIGHT + i;
@@ -374,7 +418,10 @@ static void surfaces(struct trial *r)
     r->background = c[GUARDS];
 }
 
-static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witness *witness)
+static void word_before_thaw(struct word_witness *word, uint32_t epoch);
+
+static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witness *witness,
+                struct word_witness *word)
 {
     r->mode = mode;
     const bool linear = mode == HELD_LINEAR || mode == LIVE_LINEAR;
@@ -415,6 +462,8 @@ static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witn
     offer(r, epoch, W_NEXT_START, linear ? NULL : dp + START, linear ? 0 : r->next_start);
     sample_before_offer(r, epoch, POST_START, W_NEXT_END, dp + END, r->next_end);
     r->state[POST_END] = sample(epoch);
+    if (word)
+        word_before_thaw(word, epoch);
     sample_before_offer(r, epoch, CUT, W_THAW, dp + STATUS, held ? 4 : 0);
     struct poll_work *const work = (void *)ACCU_SCRATCH(pending_wrap_poll);
     poll_runner *const poll = (void *)ACCU_SCRATCH(pending_wrap_code);
@@ -427,7 +476,11 @@ static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witn
     }
     if (witness)
         *witness = (struct poll_witness){first, work->max_lag, work->samples};
-    surfaces(r);
+    unsigned marks = 0;
+    if (word)
+        marks = word->offered == SCISSOR_SHORT &&
+                word->address == report.old_start + (SECOND_MARK + MARK_OPERAND) * 4 ? 1 : 3;
+    surfaces(r, marks);
 }
 
 /* Count brackets from two cold original-console boots with the fixed
@@ -697,6 +750,8 @@ static void retain_layout_sample(unsigned sequence)
     layout->errors += !good;
 }
 
+#include "rdp_pending_wrap_word.inc"
+
 static void test(struct accu_result *result, bool late)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -705,12 +760,16 @@ static void test(struct accu_result *result, bool late)
     }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
-    const bool cadence = !late && accu_memory_map_argument() != 0;
+    const uint32_t selection = accu_memory_map_argument();
+    const bool retention = !late && selection == ACCU_WRAP_WORD_RETENTION;
+    const bool cadence = !late && selection && !retention;
     const bool layout = !late && (cadence || accu_pending_wrap_profile != PENDING_WRAP_DEFAULT);
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+    if (retention)
+        memset(word_samples, 0, sizeof word_samples);
     memset(&report, 0, offsetof(struct rdp_pending_wrap_report, warmup));
     report.magic = MAGIC;
-    report.version = cadence ? 5 : layout ? 4 : 3;
+    report.version = retention ? WORD_VERSION : cadence ? 5 : layout ? 4 : 3;
     report.late = late;
     report.tv = get_tv_type();
     report.visits = VISITS;
@@ -752,29 +811,36 @@ static void test(struct accu_result *result, bool late)
         dp[STATUS] = 0x15;
         *mi_mode = 0x800;
         build();
+        if (retention && !prepare_word_scope())
+            report.setup = 4;
         install_observer();
         struct trial *const work = (void *)ACCU_SCRATCH(pending_wrap_trial);
         memset(work, 0, sizeof *work);
         if (layout)
             prepare_layout_sample();
-        run(work, DRAINED_WRAP, first_poll(late, DRAINED_WRAP, 0), NULL);
+        run(work, DRAINED_WRAP, first_poll(late, DRAINED_WRAP, 0), NULL, NULL);
         if (layout)
             retain_layout_sample(0);
-        if (!work->completed)
+        if (!work->completed && !report.setup)
             report.setup = 3;
         retain_warmup(work);
-        for (unsigned p = 0; p < VISITS && !report.setup; ++p)
-            for (unsigned i = 0; i < MODES; ++i) {
-                const unsigned mode = p & 1 ? MODES - i - 1 : i;
-                memset(work, 0, sizeof *work);
-                work->sequence = ++report.attempts;
-                if (layout)
-                    prepare_layout_sample();
-                run(work, mode, first_poll(late, mode, p), &report.poll[p][mode]);
-                if (layout)
-                    retain_layout_sample(work->sequence);
-                report.trial[p][mode] = *work;
-            }
+        if (retention) {
+            if (!report.setup)
+                word_trials(work);
+        } else {
+            for (unsigned p = 0; p < VISITS && !report.setup; ++p)
+                for (unsigned i = 0; i < MODES; ++i) {
+                    const unsigned mode = p & 1 ? MODES - i - 1 : i;
+                    memset(work, 0, sizeof *work);
+                    work->sequence = ++report.attempts;
+                    if (layout)
+                        prepare_layout_sample();
+                    run(work, mode, first_poll(late, mode, p), &report.poll[p][mode], NULL);
+                    if (layout)
+                        retain_layout_sample(work->sequence);
+                    report.trial[p][mode] = *work;
+                }
+        }
     }
     vi[0] = 0;
     for (unsigned i = 1; i < VI_REGS; ++i)
@@ -791,6 +857,10 @@ static void test(struct accu_result *result, bool late)
     report.ready = 1;
     if (layout)
         packet.layout.ri_refresh_after = *(volatile uint32_t *)0xa4700010u;
+    if (retention) {
+        word_export(result);
+        return;
+    }
     size_t bytes = layout ? sizeof packet : sizeof report;
     if (cadence) {
         /* The fixed trial is dead after retain_warmup / the numbered
