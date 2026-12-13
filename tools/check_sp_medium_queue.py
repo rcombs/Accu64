@@ -60,10 +60,16 @@ def possible_transition(rows, before, after, offer):
     if not (early and late):
         return None
     prior, then = early[-1], late[0]
+
+    def marker(row):
+        observed = row["marker_from_release"]
+        return delta(observed, offer) if observed is not None and offer is not None else None
+
     return {
         "last_before_slot": prior["slot"], "first_after_slot": then["slot"],
-        "last_before_marker": delta(prior["marker_from_release"], offer),
-        "first_after_marker": delta(then["marker_from_release"], offer),
+        "later_before_slots": [row["slot"] for row in early if row["slot"] > then["slot"]],
+        "last_before_marker": marker(prior), "first_after_marker": marker(then),
+        "left_censored": prior["marker_left_censored"] or then["marker_left_censored"],
     }
 
 
@@ -74,12 +80,13 @@ def summarize(groups):
         if set(anchors) != set(KINDS[:3]):
             continue
         pre, post = (anchors[name]["marker_from_release"] for name in KINDS[:2])
-        offer = [pre[0], post[1]]
+        offer = [pre[0], post[1]] if pre is not None and post is not None else None
         taps = {kind: sorted((row for row in rows if row["observer"] == kind), key=lambda row: row["slot"])
                 for kind in KINDS[3:]}
         result.append(dict(
             visit=visit, first_bytes=first, second_bytes=272 - first, arm=arm,
             offer_markers_from_release=offer, before_marker=pre, after_marker=post,
+            offer_left_censored=any(anchors[name]["marker_left_censored"] for name in KINDS[:2]),
             pre_offer_busy=anchors["pre-offer-busy"]["sample"],
             immediate={kind: group[0]["sample"] for kind, group in taps.items() if group},
             transitions={
@@ -91,7 +98,10 @@ def summarize(groups):
         ))
         for group in taps.values():
             for row in group:
-                row["marker_from_offer_markers"] = delta(row["marker_from_release"], offer)
+                observed = row["marker_from_release"]
+                row["marker_from_offer_markers"] = (
+                    delta(observed, offer) if observed is not None and offer is not None else None
+                )
     return result
 
 
@@ -109,10 +119,11 @@ def decode(raw):
         row["treatment"] = ARMS[row["arm"]]
         row["observer"] = KINDS[row["kind"]]
         row["second_bytes"] = 272 - row["first_bytes"]
-        row["marker_from_release"] = [
-            signed(row["negative_lo"], row["release_hi"]),
-            signed(row["tap_hi"], row["release_lo"]),
-        ]
+        row["marker_left_censored"] = bool(row["cause"] & 0x400) and not row["negative_hi"]
+        row["marker_from_release"] = None
+        if row["cause"] & 0x400:
+            lower = 0 if row["marker_left_censored"] else signed(row["negative_lo"], row["release_hi"])
+            row["marker_from_release"] = [lower, signed(row["tap_hi"], row["release_lo"])]
         row["value_class"] = classify(row)
         groups[row["visit"], row["first_bytes"], row["treatment"]].append(row)
         rows.append(row)
@@ -140,7 +151,8 @@ def check(report):
         last_local = SECOND_LOCAL if has_second else FIRST_LOCAL
         if ((row["first_source"], row["second_source"]) != (0x1B97E0, 0x1B9BE0)
                 or row["vi_control"] & 3 or row["vi_h"] or row["vi_v"] != 0x03FF0000
-                or row["before_status"] & 0xD != 1 or row["cause"] & 0x400 == 0
+                or row["before_status"] & 0xD != 1 or not row["cause"] & 0x400
+                or row["marker_left_censored"]
                 or not (0 <= row["marker_from_release"][0] <= row["marker_from_release"][1] < 1024)
                 or row["sp_status"] & 15 != 3 or row["raw_sp"] & 0x21 != 1 or row["ack"] & 0x21
                 or (row["sp_mem"], row["sp_dram"], row["sp_rd"], row["sp_wr"])
