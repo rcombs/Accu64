@@ -39,6 +39,8 @@ FIELDS = {
     "PIXELS": (1, "color_hash depth_hash color_a color_b depth_a depth_b color_guard depth_guard", "xxxxxxxx"),
     "CURSOR": (3, "before after", "dd"),
     "DELTA": (2, "fetch_lo fetch_hi dp_lo dp_hi tail_lo tail_hi", "dddddd"),
+    "RETRY": (2, "target end_lo end_hi before_lo before_hi before_current after_lo after_hi after_current",
+              "dddddxddx"),
 }
 
 
@@ -200,7 +202,8 @@ def decode(text, generation=None):
                                             for k in ("fetch", "dp", "tail")]:
                 raise ValueError(f"Cohort {i} {name} signed timing")
         contrast = {key: interval(paired["draw"][key], paired["nop"][key]) for key in EVENTS}
-        cohorts.append(dict(visible=visible, reverse=bool(i & 1), runs=runs,
+        first_draw_pair = [records["RETRY"][i, arm] for arm in range(2) if (i, arm) in records["RETRY"]]
+        cohorts.append(dict(visible=visible, reverse=bool(i & 1), runs=runs, first_draw_pair=first_draw_pair,
                             active_minus_idle=paired, draw_minus_nop_contrast=contrast))
     if result[0] not in ("MATCH", "DIFFERENT"):
         raise ValueError(f"Guest row {ID} did not match: {result[0]}")

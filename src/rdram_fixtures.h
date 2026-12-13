@@ -23,6 +23,7 @@
 #include "icache_redirect_collision_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
+#include "sp_store_burst_layout.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -59,6 +60,7 @@ enum {
     ACCU_pending_wrap_cadence_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x6000, ACCU_pending_wrap_cadence_BYTES = 0x1f8,
     ACCU_pending_wrap_source_OFFSET = ACCU_PENDING_WRAP_SOURCE_OFFSET, ACCU_pending_wrap_source_BYTES = 16,
     ACCU_pending_wrap_snapshot_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x70d0, ACCU_pending_wrap_snapshot_BYTES = 32,
+    ACCU_sp_store_burst_code_OFFSET = 0x200, ACCU_sp_store_burst_code_BYTES = ACCU_SP_STORE_BURST_CODE_BYTES,
     ACCU_redirect_body_OFFSET = 0x200, ACCU_redirect_body_BYTES = 0x4a0,
     ACCU_redirect_helper_OFFSET = 0x4240, ACCU_redirect_helper_BYTES = 0x1a0,
     ACCU_redirect_relocated_OFFSET = 0x5240, ACCU_redirect_relocated_BYTES = 0x1a0,

@@ -81,6 +81,7 @@ late_test_objects += build/sp_dma_break.o build/sp_dma_break_program.o build/si_
 late_test_objects += build/rsp_vector_issue.o build/fixture_rsp_vector_issue.o build/fixture_rsp_vector_dma.o
 late_test_objects += build/fixture_ai_graphics_producer.o build/ai_graphics_poll.o
 late_test_objects += build/ai_idle_refill_program.o
+late_test_objects += build/sp_store_burst.o build/sp_store_burst_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc

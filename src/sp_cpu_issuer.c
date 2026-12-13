@@ -253,9 +253,14 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
 }
 
 void accu_sp_read_phase(struct accu_result *);
+void accu_sp_store_burst(struct accu_result *);
 
 static void test(struct accu_result *result)
 {
+    if (accu_memory_map_argument() == ACCU_SP_STORE_BURST_MODE) {
+        accu_sp_store_burst(result);
+        return;
+    }
     if (accu_memory_map_argument() == ACCU_SP_READ_PHASE_MODE) {
         accu_sp_read_phase(result);
         return;
@@ -266,7 +271,7 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_sp_video(result))
         return;
-    if (!accu_probe_quiet_video()) {
+    if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, 1, 0);
         return;
     }

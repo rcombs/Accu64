@@ -748,17 +748,25 @@ static void test(struct accu_result *result, bool late)
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved[i] = vi[i];
     report.entry_vi = saved[0];
-    report.entry_sp = *sp;
-    report.entry_dp = dp[STATUS];
-    report.entry_mi = *mi;
-    report.entry_ai = ai[3];
-    report.entry_ai_len = ai[1];
-    report.entry_pi = *pi;
-    report.entry_si = *si;
+    /* Establish an idle snapshot before crossing the empty VI fields.
+     * Give an initially busy device time to finish on its own. */
+    const uint32_t setup_start = TICKS_READ();
+    bool idle;
+    do {
+        report.entry_sp = *sp;
+        report.entry_dp = dp[STATUS];
+        report.entry_mi = *mi;
+        report.entry_ai = ai[3];
+        report.entry_ai_len = ai[1];
+        report.entry_pi = *pi;
+        report.entry_si = *si;
+        idle = (report.entry_sp & 0xd) == 1 && !(report.entry_dp & (BUSY | FREEZE)) &&
+               !report.entry_ai_len && !(report.entry_ai & 0x80000000u) &&
+               !((report.entry_pi | report.entry_si) & 3);
+    } while (!idle && TICKS_READ() - setup_start < TICKS_FROM_MS(5));
     if (layout)
         setup_layout();
-    if (report.tv != TV_NTSC || (report.entry_sp & 0xd) != 1 || report.entry_dp & (BUSY | FREEZE) ||
-        report.entry_ai_len || report.entry_ai & 0x80000000u || (report.entry_pi | report.entry_si) & 3) {
+    if (!idle) {
         report.setup = 1;
     } else if (!quiet()) {
         report.setup = 2;
