@@ -8,6 +8,8 @@
 #include "si_fixture_data.h"
 #include "si_posted_read.h"
 #include "probe_capture.h"
+#include "probe_devices.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
 #include <inttypes.h>
@@ -1713,7 +1715,21 @@ static void rx_size_bounds(struct accu_result *result)
 PER_PORT(PORT_FUNCTIONS)
 
 static void buttons_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, BUTTONS); }
-static void rapid_batch(struct accu_result *r) { controller_rapid(r, ALL_PORTS); }
+static void si_read_stream(struct accu_result *r);
+static void si_read_dwell(struct accu_result *r);
+static void si_read_repeat(struct accu_result *r);
+static void rapid_batch(struct accu_result *r)
+{
+    const unsigned scope = accu_memory_map_argument();
+    if (scope == ACCU_SI_READ_STREAM_SCOPE)
+        si_read_stream(r);
+    else if (scope == ACCU_SI_READ_DWELL_SCOPE)
+        si_read_dwell(r);
+    else if (scope == ACCU_SI_READ_REPEAT_SCOPE)
+        si_read_repeat(r);
+    else
+        controller_rapid(r, ALL_PORTS);
+}
 static void presence_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, PRESENCE); }
 static void min_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MIN_COUNT); }
 static void max_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MAX_COUNT); }
@@ -1769,7 +1785,7 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SI_VIS_P1, "si.read.visibility-p1", visibility_p1},
 #define PORT_RAPID(port, label) {547 + port, "si.pif.rapid-read." #label, rapid_##label},
     PER_PORT(PORT_RAPID)
-    {551, "si.pif.rapid-read.batch", rapid_batch},
+    {SI_RAPID_BATCH, "si.pif.rapid-read.batch", rapid_batch},
     {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire},
     {SI_BURST_P1, "si.read.burst-p1", si_burst_p1},
     {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2},
@@ -1946,6 +1962,9 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 #include "si_posted_return.inc"
 #include "si_startup.inc"
 #include "si_eeprom_irq.inc"
+#include "si_read_stream.inc"
+#include "si_read_dwell.inc"
+#include "si_repeat.inc"
 
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {

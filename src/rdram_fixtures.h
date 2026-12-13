@@ -8,6 +8,7 @@
 #define ACCU_EXPANSION_CPU_PAGE 0x335000
 #define ACCU_EXPANSION_FIXTURE_BASE 0x3b6000
 #define ACCU_PROBE_PACKET_OFFSET 0xc0000
+#define ACCU_SI_STREAM_CODE_OFFSET 0x6f000
 #define ACCU_PENDING_WRAP_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5800)
 #define ACCU_PENDING_WRAP_SOURCE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x90d0)
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
@@ -170,6 +171,8 @@ enum {
     ACCU_ai_pcm_OFFSET = 0x6a000, ACCU_ai_pcm_BYTES = 0x42000,
     ACCU_si_visibility_OFFSET = 0x6e800, ACCU_si_visibility_BYTES = 0x80,
     ACCU_si_scratch_OFFSET = 0x6eba0, ACCU_si_scratch_BYTES = 0x180,
+    ACCU_si_repeat_other_OFFSET = 0x6e420, ACCU_si_repeat_other_BYTES = 0x10,
+    ACCU_si_stream_code_OFFSET = ACCU_SI_STREAM_CODE_OFFSET, ACCU_si_stream_code_BYTES = 0x400,
     ACCU_rsp_active_source_OFFSET = 0x03800, ACCU_rsp_active_source_BYTES = 0x1678,
     ACCU_rsp_imem_queue_work_OFFSET = 0x06720, ACCU_rsp_imem_queue_work_BYTES = 0x828,
     ACCU_sp_dma_response_source_OFFSET = 0x40000, ACCU_sp_dma_response_source_BYTES = 0x88,

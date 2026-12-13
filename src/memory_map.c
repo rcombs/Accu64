@@ -65,6 +65,7 @@ static const struct register_range register_ranges[] = {
     [RDRAM_WIDE_WRITE_RANGE] = {MAP_RDRAM_WIDE_WRITE, RDRAM_FIRST + RDRAM_REGISTER_END,
                                RDRAM_FIRST + RDRAM_APERTURE_END, true},
     /* Aligned RUN selectors for scoped timing fixtures. */
+    {SI_RAPID_BATCH, ACCU_SI_READ_STREAM_SCOPE, ACCU_SI_READ_REPEAT_SCOPE + 1, false},
     {SI_BURST_RESET_1, ACCU_SI_STARTUP_SCOPE, ACCU_SI_STARTUP_SCOPE + 1, false},
     {SI_BURST_RESET_4, ACCU_SI_STARTUP_SCOPE, ACCU_SI_RESET_ABSENT_SCOPE + 1, false},
     {EEPROM_READ_TIMING_ID, ACCU_SI_STARTUP_SCOPE, ACCU_SI_EEPROM_IRQ_SCOPE + 1, false},

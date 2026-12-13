@@ -14,6 +14,7 @@ void accu_si_eeprom_read_scope(struct accu_result *);
 void accu_si_eeprom_irq_scope(struct accu_result *);
 
 enum {
+    SI_RAPID_BATCH = 551,
     SI_BURST_NO_WIRE = 552, SI_BURST_P1, SI_BURST_READ_2, SI_BURST_READ_3,
     SI_BURST_READ_4, SI_BURST_RESET_1, SI_BURST_RESET_4, SI_BURST_END,
 };
