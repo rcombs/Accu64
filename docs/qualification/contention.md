@@ -2017,3 +2017,55 @@ Both raw console packets, the timing calibration references, the
 phase comparisons and native receipts accompany the integrated ROM
 `04f78cc9bfdb3fc02c740c8f0a08a2a2a8f99afea52ee0b8604c8713f9d687e1`.
 [INC2 setup and decoder](../contention.md#reciprocal-readiness-at-the-last-mapped-incumbent-parcel)
+
+## RSP retirement and SP interrupt publication
+
+Two direct SummerCart64 NTSC Expansion Pak cold boots each pass
+all 1,584 SIP1 visits. The RSP runs the same 240 dependent additions,
+DMEM store and SIG0 marker before every software HALT and BREAK.
+The IRQ-off controls preserve that work and keep both raw MI.SP and
+Cause.IP2 clear. The IRQ arms pass independent MI and Cause ACK
+checks. VI is stopped and the DMA engines and mapped DPC are idle.
+
+| Observed edge, Count from HALT release | HALT with SET_INTR | BREAK with interrupt enabled |
+| --- | ---: | ---: |
+| DMEM work marker | +178…199 | +178…199 |
+| SP_STATUS.HALT | +184…202 | +181…198 |
+| Raw MI.SP | +187…199 | +185…197 |
+| Cause.IP2 | +194…201 | +191…198 |
+
+The signed Cause-minus-MI brackets are −5…+14 Count for software
+HALT and −6…+12 for BREAK. Cause-minus-HALT spans −8…+16 and
+−7…+16. Each report retains the release bracket, last negative
+and first positive per reciprocal pass. The intervals allow
+simultaneous publication as well as a nine-Count difference.
+
+The successor store and stopped PC distinguish the two stop
+instructions. Each boot has 784/792 software-HALT visitors that
+write the successor and stop at `0x4DC`. The other eight stop at
+`0x4D8` with an untouched successor. All eight occur at the
+programmed +182 cut, across both IRQ settings and reciprocal
+orders, during either DMEM observation. The matching STATUS,
+MI, Cause and register-only visitors reach `0x4DC`. All 792 BREAK
+visitors on each boot stop at `0x4D8` with the successor untouched.
+The calibration pilot had treated that valid software-HALT store
+as a guard violation. The qualified fixture checks its relation
+to stopped PC and protects the next instruction with a separate
+word guard.
+
+Both pinned native stacks pass the settled guards. Ares' edge
+brackets overlap the physical observations. Both engines always
+retire the software-HALT successor. Mupen still reads the old
+work word and sees clear HALT, MI.SP and IP2 at the last planned
++360 taps. Its settled work and interrupts are correct.
+
+The scope ROM SHA-256 is
+`9fee02fd809e198fd3e65c20ca97b2cc05e9a4cbb390357613b8ff6a7e7859be`.
+[Fixture and decoder](../contention.md#rsp-retirement-and-sp-interrupt-publication).
+The raw packets, component identities and signed intervals are
+archived under integrated ROM SHA-256
+`965a4fb427b1c22861e441168fe6d508e500f73c4027908c960c7a8a24604749`.
+The legacy PSG1 and DSE2 scopes pass all 1,344 and 1,120 visits
+respectively. The integrated cold Default and warm ALL batches
+pass all 1,090 rows without verdict changes against main. The
+strict #1157, #1158 and #1163 diagnostics pass in both batches.
