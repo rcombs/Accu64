@@ -2,6 +2,25 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Retained lower RDP successor END extensions
+
+The integrated ROM displays `a3bf465`, is based on `f7d9143` and has
+SHA-256 `8acf043973687fd6131dfcd660488c542c6a3370cb50a24176ca06ce5bc1a627`.
+It was built with libdragon `e356bf3f56f7` and an empty build-time
+exclusion list. An original NTSC N64 with an Expansion Pak booted it
+directly from SummerCart64 with four neutral controllers and an isolated
+4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All verdicts agreed by ID. Original #1163
+reported `MATCH` and its host chronology checker passed all eight visits
+in each generation. The host suite completed 120 cases with seven skips.
+
+Two independent cold boots of the RSE1 mailbox ROM passed all 12 visits
+per boot. See the [scoped chronology and native comparison](rdp-commands.md#end-only-updates-of-a-retained-lower-successor)
+for the signed offer brackets and the separate publication witnesses.
+
 ## Explicit I-cache fill service and refill guard placement
 
 The scored integrated ROM is
@@ -3060,6 +3079,47 @@ packaged ROM bytes.
 
 The validation archive under the candidate SHA-256 contains both ROMs,
 the full USB transcripts, and the per-ID comparison.
+
+## Lower successor during predecessor fetch and paint
+
+The integrated NTSC Expansion Pak ROM passed 1,086 cold Default
+and 1,086 warm ALL rows with identical verdicts and zero unexpected
+skips. The legacy #1163 chronology and #1157 strict timing checks
+passed on both generations. Two independent direct SummerCart64
+boots completed the new RSE2 scope, and the original RSE1 selector
+completed a cold rerun on the same integrated ROM.
+
+| Input or receipt | SHA-256 |
+| --- | --- |
+| Integrated ROM | `a9b25feb0b556438c50ea4c7a8d6f19fb8a706ce1d37d3c1bf4549c3ed009290` |
+| Integrated ELF | `e757d80c2c3614163b9acbdc3b065ff8a3340d010299f9ead24d70347267f9db` |
+| Cold Default and warm ALL transcript | `6d1ee87d08696607e3703e9bfbb2d99c6a42ae83845230b5645b4a643e8db981` |
+| Addressed request | `e486572c3ce3b18381b802a6fe523bc135b1489212b599f37c024a60d5a94051` |
+
+[Scoped and native qualifications](rdp-commands.md#lower-successor-during-predecessor-fetch-and-paint)
+
+## FIFO-sensitive lower successor
+
+The RSE3 integrated source is `fc97b5c5` on the qualified RSE2
+parent `41296de8` and main `f7d9143d`. It uses libdragon
+`e356bf3f56f7` and an empty `ACCU64_SKIP_TESTS` list. The original
+#1163 runner and the RSE1/RSE2 installed sampler retain their linked
+instruction bytes.
+
+The NTSC Expansion Pak direct SummerCart64 boot completed 1,086
+rows in cold Default and 1,086 in the subsequent warm ALL. Both
+had zero failures and unexpected skips, with identical verdicts by
+ID. The strict #1163 chronology and #1157 timing decoders passed
+both generations. The same-setup main fallback was unnecessary.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Default ROM | `a064abc3d067d8ed228b460e2d542a7c7089b365ac4d4537f37e3df8c56f0a26` |
+| RSE3 scope ROM | `b2ec381f7c2ff33d2bf159a42d7b6a07b65af71ae7c3ceb6451a52cc909a0ac8` |
+| ELF | `e94847ad7256d564f1cab90b6bf249b537257573758bf2a0c8b8e4bc2c1d953a` |
+| Cold and warm transcript | `82b461244aa8221729a0f209ccd7eb9e481d33bf5d7c023fb52d8b5db4541066` |
+
+[Scope and timing protocol](../rdp.md#successor-start-and-the-first-fifo-fetch)
 
 ## Textured depth placement and footprint
 

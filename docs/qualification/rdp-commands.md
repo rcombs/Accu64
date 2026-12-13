@@ -609,6 +609,47 @@ after ACK in all four early arms and missed the quiet
 successor END witness. Both DP acknowledgements, the
 completed controls and the final pixels and guards passed.
 
+### END-only updates of a retained lower successor
+
+Two independent direct SummerCart64 cold boots on an NTSC N64 with
+Expansion Pak passed all 12 RSE1 visits. The scoped ROM SHA-256 is
+`c31dd06dfd070ccef7e0dbd8ac8f9746d0720e59eecbffadf69b9c4b6907ba71`.
+The old range is `270000…271D70`. The lower successor starts at
+`26F800` and its accepted data ends are `26F828`, `26F840` and
+`26F858`. The final FullSync advances END to `26F860`.
+
+All eight staged visits observed each predecessor CURRENT and
+offered both END-only updates with old raw MI.DP clear on both
+sides. The table shows signed offer intervals relative to old raw DP.
+Each interval encloses both visits on both boots.
+
+| VI | END-only extension to 64 bytes | END-only extension to 88 bytes |
+| --- | ---: | ---: |
+| H_START zero | −3,717…−3,629 Count | −3,073…−2,993 Count |
+| Visible | −4,609…−4,233 Count | −3,857…−3,541 Count |
+
+The single-offer controls also fetched their 88-byte payload
+before old DP. The already-retired controls issued all partials
+after old DP. Before final FullSync, all three marker regions
+still held their sentinel in the staged and single-offer live
+controls. The retired controls had already painted all three.
+Every arm ultimately matched old color/depth and successor
+marker hash `70B70B35` with both raw IRQs and ACKs intact.
+
+The exact pinned ares replay also makes every live data offer
+before old DP and preserves all final hashes. Its already-retired
+controls still show all three sentinels before FullSync. The
+pinned Mupen replay only exercises post-old offers. It has
+already painted all three marker regions at the pre-FullSync cut,
+including the live arms, and matches the final hashes. The raw
+packets keep these publication differences and the first positive
+IRQ samples separate from the guest's functional score.
+
+The archive named by integrated ROM SHA-256
+`8acf043973687fd6131dfcd660488c542c6a3370cb50a24176ca06ce5bc1a627`
+contains the ROMs, original #1163 chronology results, cold and native
+packets, and signed comparisons.
+
 ## Draw retirement with SP DMA released after terminal CURRENT
 
 Opt-in test #1162 used ROM
@@ -2821,3 +2862,75 @@ The locked v23 RAM export SHA-256 was
 The calibration ROM retained in the same run archive has SHA-256
 `ac17f11570c9f93fa080aede89079fd54823a87039b1b25577ef03fa1ce85366`.
 The calibration used the same relocated buffers and timing sequence.
+
+#### Lower successor during predecessor fetch and paint
+
+Two direct SummerCart64 cold boots each completed 12 RSE2 visits.
+The terminal-paint arms posted the lower START/END 424–851 Count
+after the old terminal CURRENT bracket and 7,092–9,518 Count before
+the old raw MI.DP bracket. At all eight offers CURRENT was
+`271D70` with PIPE_BUSY and clear MI.DP, then read `26F800`.
+The 88-byte payload reached `26F858` before the old ACK and before
+the later FullSync-only END.
+
+Each of the 16 queued END-only writes across both boots retained
+predecessor CURRENT in both samples. CURRENT was `271370` with
+H_START closed and `2711E0` with visible scanout. START stayed
+`26F800` and the END echoes followed `26F828`, `26F840` and
+`26F858`. The last staged END was 60,208–76,345 Count before the
+old raw DP bracket. The eight queued single-offer controls reached
+the same final extent and drew the same three marker regions.
+Three of the eight staged and single controls have intersecting
+opening brackets relative to their final old END. The raw report
+retains each bracket and its paired extent and signed Count values.
+
+All arms kept the old surfaces, the last-extension marker, both raw
+DP edges and both acknowledgements. All 40 early write brackets
+read old MI.DP clear on both reads. The pinned ares replay passed all
+12 visits. In the pinned Mupen64Plus replay all 20 comparable
+write brackets opened with old MI.DP asserted and the ownership
+aperture failed. Its payload, marker and both IRQ/ACK paths completed.
+
+The scope ROM SHA-256 is
+`baa8bc6ed66235994619a258695a0aeea042b969a2816e44237ef5e767f2d37d`.
+The two direct captures, emulator receipts and the RSE1 rerun are
+archived under integrated ROM SHA-256
+`a9b25feb0b556438c50ea4c7a8d6f19fb8a706ce1d37d3c1bf4549c3ed009290`.
+[Fixture and decoder](../rdp.md#lower-successor-while-the-predecessor-owns-fetch-or-paint)
+
+#### Successor START and the first FIFO fetch
+
+Two direct NTSC SummerCart64 cold boots completed 12 RSE3 visits
+each. Every terminal-paint visit first read the lower START
+`26F800` within a bracket that closed by +23 Count after the offer.
+Queued visits retained the old CURRENT, `271280` with H_START
+closed and `2711E0` with visible scanout. All offers had raw MI
+`08` on both sides, with MI.DP clear.
+
+With H_START closed the short tail's first positive lower cursor
+bracket falls between +0 and +59 Count. The loaded tail falls
+between +39,903 and +40,159. With visible scanout the corresponding
+bounds are +0 to +75 and +44,343 to +44,791. The paired loaded
+minus short first-fetch bounds are +39,844 to +40,159 closed and
++44,286 to +44,791 visible. Both IRQs, ACKs, successor payload,
+predecessor color and depth and untouched guards pass.
+
+The pinned passive ares trace records 23 of 32 modeled FIFO words
+occupied against a ten-word fetch reservation at all four loaded
+offers. Coupling START admission to this reservation leaves the
+first read on the predecessor in all four. The change in first
+fetch timing spans zero in each native pair. The physical visits
+measure admission, first data fetch and pipe state independently.
+Silicon FIFO occupancy remains unmeasured.
+
+The RSE3 scope ROM SHA-256 is
+`b2ec381f7c2ff33d2bf159a42d7b6a07b65af71ae7c3ceb6451a52cc909a0ac8`.
+The cold raw packets have SHA-256
+`10933fd9cfaf4d66c1965fdda8f32179658e17bdd05947b2a8b3112208ebb12f`
+and `4d23e57e1eab718a6469e9f4ab06636b70ce4985ab2caf5fee5e65ec8e35648a`.
+The same build's RSE2 holdout completed all 12 visits on a separate
+cold boot. Its packet SHA-256 is
+`38a04301232e5e65c1b9ba3c48698b8852ddc68085c9509f5eaf41c71d3b836c`.
+All receipts and signed pairs are archived under integrated ROM
+SHA-256 `a064abc3d067d8ed228b460e2d542a7c7089b365ac4d4537f37e3df8c56f0a26`.
+[Fixture and decoder](../rdp.md#successor-start-and-the-first-fifo-fetch)
