@@ -437,13 +437,22 @@ static RVD_TEXT(other_scope) void run_other_scope(struct accu_result *result)
 #include "rsp_status_issue.inc"
 #include "rsp_status_spacing.inc"
 #include "rsp_vector_phase.inc"
+#include "rsp_first_retirement.inc"
+
+static RFR_TEXT(dispatch_other) void rfr_dispatch_other(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == RFR_SCOPE)
+        rfr_run(result);
+    else
+        run_other_scope(result);
+}
 
 static RVP_TEXT(dispatch_other) void rvp_dispatch_other(struct accu_result *result)
 {
     if (accu_memory_map_argument() == RVP_SCOPE)
         rvp_run(result);
     else
-        run_other_scope(result);
+        rfr_dispatch_other(result);
 }
 
 static RSB_TEXT(dispatch_other) void rsb_dispatch_other(struct accu_result *result)

@@ -620,6 +620,7 @@ accu_rsb_sled_end:
     .balign 32
     .globl accu_rvp_cpu, accu_rvp_cpu_end, accu_rvp_release, accu_rvp_offer_a, accu_rvp_offer_b
     .globl accu_rvp_phase, accu_rvp_sled_end, accu_rvp_tap
+    .globl accu_rvp_after_release, accu_rvp_wait, accu_rvp_tap_open
 accu_rvp_cpu:
     addiu   $sp,$sp,-80
     sd      $s0,0($sp)
@@ -703,6 +704,7 @@ accu_rvp_release:
     sw      $k1,16($t2)
     sync
     mfc0    $t8,$9
+accu_rvp_after_release:
     addu    $s1,$s1,$t8
     addu    $s2,$s2,$t8
     addiu   $t3,$k0,-2
@@ -729,6 +731,7 @@ accu_rvp_offer_b:
     bal     .Lrvp_tap
      nop
 .Lrvp_wait:
+accu_rvp_wait:
     li      $t3,RVD_WAIT_AGE
     addu    $t3,$t3,$t8
     gate    $t3
@@ -764,6 +767,7 @@ accu_rvp_offer_b:
 
     .balign 32
 .Lrvp_tap:
+accu_rvp_tap_open:
     mfc0    $a2,$9
 accu_rvp_tap:
     lw      $v0,0($s7)
@@ -793,3 +797,31 @@ accu_rvp_loop_branch:
     b       accu_rvp_loop_branch
      or     $4,$zero,$zero
 accu_rvp_split_end:
+
+    .section .rodata.accu64.after_scopes.final.43.rsp_first_retirement,"a",@progbits
+    .balign 8
+    .globl accu_rfr_seed, accu_rfr_seed_end, accu_rfr_body, accu_rfr_body_end
+    .globl accu_rfr_first, accu_rfr_later, accu_rfr_break
+accu_rfr_seed:
+    lui     $1,0x51ad
+    ori     $1,$1,0x23c0
+    or      $2,$zero,$zero
+    sw      $1,0x360($zero)
+    sw      $2,0x364($zero)
+    break   0
+    nop
+accu_rfr_seed_end:
+
+accu_rfr_body:
+accu_rfr_first:
+    sw      $1,0x170($zero)
+    .rept 6
+    addiu   $2,$2,1
+    .endr
+accu_rfr_later:
+    sw      $1,0x170($zero)
+    sw      $2,0x178($zero)
+accu_rfr_break:
+    break   0
+    nop
+accu_rfr_body_end:
