@@ -131,3 +131,27 @@ accu_rdp_short_tmem_read:
      addiu  $sp,$sp,32
     .balign 32
 accu_rdp_short_tmem_end:
+
+    .section .rodata.accu64.after_scopes.final.45.rdp_fullsync_producer,"a",@progbits
+    .balign 4
+    .globl accu_rfo_worker, accu_rfo_worker_end, accu_rfo_pre, accu_rfo_end, accu_rfo_post, accu_rfo_break
+accu_rfo_worker:
+    lw      $1,0x20($0)
+    ori     $2,$0,0x400
+    ori     $3,$0,0x1000
+    lui     $6,0x6b1d
+    ori     $6,$6,0x88a7
+accu_rfo_pre:
+    mtc0    $2,$4
+accu_rfo_end:
+    mtc0    $1,$9
+accu_rfo_post:
+    mtc0    $3,$4
+    .rept 20                        /* One of these slots can sample CURRENT or STATUS. */
+    nop
+    .endr
+    sw      $6,0x28($0)
+accu_rfo_break:
+    break   0
+    nop
+accu_rfo_worker_end:
