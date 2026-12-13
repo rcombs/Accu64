@@ -4616,3 +4616,107 @@ The scored ROM, scoped ROM, ELF, both SC64 wire captures,
 native build receipts and per-aperture signed comparisons are
 in `Accu64Validation/runs/30941e78c081464adf452812e49833d547789efd8130fafd779372300f66a489`.
 [Fixture and decoder](../rdp.md#cached-refill-after-one-rsp-source-beat)
+
+## Dry IMEM refill address crossover
+
+Two independent direct SummerCart64 NTSC boots with an
+Expansion Pak completed all 96 WIX1 trials each. Every visit
+passed the prepared and final tag, donor and target backing,
+disabled DMA, and IRQ/ACK checks. The result at each address
+group is the same in both boot envelopes.
+
+| Physical demand | Prepared victim addresses | SC64 clean LW | SC64 dirty LW | Both ares builds |
+| --- | --- | ---: | ---: | ---: |
+| `0x276a40` | `0x270a40`, `0x570a40` | 22–23 | 22–23 | 25 |
+| `0x476a40` | `0x270a40`, `0x570a40` | 19 | 19 | 25 |
+| `0x676a40` | `0x270a40`, `0x570a40` | 19 | 19 | 25 |
+| `0x270a40` | `0x276a40` | 22–23 | 22–23 | 25 |
+| `0x570a40` | `0x676a40` | 19 | 19 | 25 |
+
+At intersecting openings, moving demand from `0x276a40` to the
+two higher targets saves 3–4 Count in all 54 pairs. The 26
+comparisons between the higher targets give zero. All 37
+fixed-demand victim relocations and 46 matched dirty-minus-clean
+pairs give zero. Three four-arm cohorts share all opening
+brackets and give zero demand-by-victim interaction. The
+25 matched comparisons with the respective archived WIS2
+dry arms give zero Count change. A separate cold WIS2 control
+on this ROM passed 372 visits. All 55 matching cursor windows
+returned the same addresses as the archived control. Its
+matched live and dry LW durations are within one Count.
+
+The device objects from ares `3cda318` and sealed `b187e45`
+produce identical WIX1 packets with the EEPROM-seeded packet
+frontend. In phase-matched comparisons their 25-Count refill
+is +2…+3 Count on the 22–23 Count group and +6 Count on the
+19 Count group. The pairwise result follows the demand address
+across the tested victim and dirty-state changes. Address groups
+describe these physical placements.
+
+The scored and scoped ROMs, raw captures, signed contrasts and
+native receipts are in
+`Accu64Validation/runs/37542f716bd6dc5456abc67707903dd89129a318e313006491645870790dfd3d`.
+[Fixture and decoder](../rdp.md#dry-imem-refill-address-crossover)
+
+## Dry IMEM refill after an uncached predecessor
+
+WIX2 uses one fixed clean or dirty victim at `0x570a40`.
+The demand LW remains at `0x802721e0`. Both CPU brackets use
+warmed code with the same launch schedule, the SP RD_LEN offer
+is a NOP, and VI is at halfline 192 with H_START closed and
+V_START empty.
+
+Two independent direct SummerCart64 NTSC boots with an
+Expansion Pak each passed all 168 visits and the tag, backing,
+loaded value, SP and interrupt guards. The absolute demand
+brackets are the same on both boots.
+
+| Demand | Disjoint predecessor | Same-page predecessor |
+| --- | ---: | ---: |
+| `0x1a6a40` | 18–19 | 18–19 |
+| `0x1e6a40` | 18–19 | 18–19 |
+| `0x276a40` | 22 | 18–19 |
+| `0x3fea40` | 18–19 | 18–19 |
+| `0x400a40` | 18–19 | 18–19 |
+| `0x476a40` | 18–19 | 18–19 |
+| `0x676a40` | 18–19 | 18–19 |
+
+At `0x276a40` both predecessor placements take 21–22 CP0
+Count, then the demand opens 41–42 Count after their close.
+All four pairs at each gate on each boot have intersecting
+predecessor and demand openings.
+
+| Demand gate since release | Cold A, same-page minus disjoint | Cold B, same-page minus disjoint |
+| ---: | ---: | ---: |
+| +288 | −4…−3 | −4 |
+| +300 | −3 | −4…−3 |
+| +312 | −4…−3 | −4…−3 |
+
+The 11 pairs with exactly equal measured return-to-demand
+age also save 3–4 Count. For the other targets all 78 matched
+same-page-minus-disjoint pairs are within one Count, including
+the two closest to 4 MiB. The `0x400a40` minus `0x3fea40`
+comparison spans −1…+1 for both predecessor treatments.
+Every matched dirty-minus-clean comparison is within one
+Count. The measured reduction at `0x276a40` depends on the
+preceding access at fixed target and victim.
+
+The ares `3cda318` and `b187e45` device objects completed all
+168 visits with the EEPROM-seeded packet frontend. Their
+packets are byte-identical, SHA-256
+`002caa150df48840f73b2e68ae20c26b8ea956e89dc27a2dc22464f60b62b468`.
+The uncached load took 18 Count and the cached demand took
+25 Count at every address with either predecessor. For each
+physical boot, 97 matched native comparisons give +3 Count
+for the 22-Count demands and +6…+7 for the faster demands.
+
+The original WIX1 selector ran separately on the same
+integrated build. All 96 visits passed. All 57 opening-matched
+comparisons per archived console boot have identical refill
+durations. The ares `3cda318` replay of WIX1 also gave 25 Count
+on all 96 visits.
+
+The scored and scoped ROMs, raw USB captures, exact emulator
+identities and per-phase signed comparisons are in
+`Accu64Validation/runs/5390e3f0771b0467132bc9fb8321758c4b6ebe2ee74d8cae18095812da1d46a5`.
+[Fixture and decoder](../rdp.md#dry-imem-refill-after-an-uncached-predecessor)

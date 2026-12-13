@@ -5185,3 +5185,40 @@ timing callers and their opcodes, plus the complete linked row 48
 and neighboring phase/origin code.
 
 [Phase qualification and native results](memory-map.md#row-13-at-749-count)
+
+## Dry IMEM refill after an uncached predecessor
+
+The unconfigured scored ROM has SHA-256
+`5390e3f0771b0467132bc9fb8321758c4b6ebe2ee74d8cae18095812da1d46a5`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral
+ports and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows with zero
+verdict changes. Fifty-three timing rows and 103 observations
+varied. Both cold WIX2 runs passed all 168 visits each, and the
+original WIX1 selector passed 96 visits on a separate boot of
+the same integrated build. The existing sampler templates and
+resident RSP program retain their WIX1 machine words. The WIX2
+timed LW and both Count instructions are unchanged at the same
+installed addresses. Host checks ran 111 tests with three skips.
+
+[Address and predecessor timing comparisons](graphics-scheduling.md#dry-imem-refill-after-an-uncached-predecessor)
+
+## Dry IMEM refill address crossover
+
+The unconfigured scored ROM has SHA-256
+`37542f716bd6dc5456abc67707903dd89129a318e313006491645870790dfd3d`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral
+ports and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows with zero
+verdict changes. Fifty-five timing rows and 107 observations varied.
+Two independent cold WIX1 runs passed all 96 visits each, and the
+original WIS2 selector passed all 372 visits on a separate cold boot
+of the same build. The installed CPU sampler and original resident
+RSP program retain their WIS2 machine words. Host checks ran 111 tests
+with three skips.
+
+[Refill timings and phase-matched address contrasts](graphics-scheduling.md#dry-imem-refill-address-crossover)

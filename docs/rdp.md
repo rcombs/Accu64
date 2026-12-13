@@ -4347,6 +4347,83 @@ python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-source-phase.z64 1
 python3 -B tools/check_rsp_wide_single.py relocated.bin --check --reference original.bin
 ```
 
+### Dry IMEM refill address crossover
+
+`RUN 1434 00000020` selects WIX1 on NTSC with an Expansion Pak.
+It uses the same warmed LW at `0x802721e0`, closed scanout and
+halfline-192 release as WIS2. Every visit substitutes a NOP
+for the RSP RD_LEN write. The original dry RSP sequence still
+signals and retires so the usual cursor, IMEM, MI and ACK checks
+can verify the negative control.
+
+The matrix crosses demands `0x276a40`, `0x476a40` and `0x676a40`
+with prepared victims `0x270a40` and `0x570a40`. Two additional
+arms swap the roles of the original pairs, giving demand/victim
+addresses `0x270a40/0x276a40` and `0x570a40/0x676a40`.
+All addresses share a cache index and the same offset within
+their 2 KiB pages. Each preparation seeds the demand and victim
+words, then primes the selected victim clean or dirty. The
+swapped donor address uses the same explicit demand value as
+the other targets. Its backing check accounts for that seed.
+
+The 96 visits include the +288, +300 and +312 Count gates in
+reciprocal order. The packet retains raw Count, the beam and
+release brackets, prepared and final tags, load result and
+backing guards. The decoder compares demand addresses at fixed
+victim, victim addresses at fixed demand and dirty-minus-clean
+at fixed addresses. It marks actual opening intersections and
+retains the four-arm interaction. The two common placements
+can also be compared with an archived WIS2 packet.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000020, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 dry-refill-cross.z64 1434 00000020
+python3 -B tools/check_rsp_wide_single.py capture.bin --check --reference other-boot.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#dry-imem-refill-address-crossover)
+
+### Dry IMEM refill after an uncached predecessor
+
+`RUN 1434 00000024` selects WIX2 on NTSC with an Expansion Pak.
+It uses the same warmed LW at `0x802721e0`, halfline 192, closed
+H_START, empty V_START, and disabled SP DMA as WIX1. The fixed
+prepared victim is `0x570a40`. Both clean and dirty trials use
+these same-index physical demands:
+
+| Placement | Physical demand addresses |
+| --- | --- |
+| Base RDRAM scratch | `0x1a6a40`, `0x1e6a40`, `0x276a40` |
+| Either side of 4 MiB | `0x3fea40`, `0x400a40` |
+| Higher addresses from WIX1 | `0x476a40`, `0x676a40` |
+
+The final deliberate RDRAM request before the cached demand is
+one uncached LW of a tagged word, either at demand + `0x100` in
+the same 2 KiB page or at the fixed address `0x226b40`.
+The two arms seed both words and use an identical instruction
+stream. The uncached access is scheduled 64 Count before the
+existing +288, +300 and +312 Count demand gates. The intervening
+cached code uses registers and Count while waiting for the
+original demand aperture.
+
+The 168 visits run in reciprocal order. The packet retains
+both raw Count brackets, their actual separation, the VI edge
+and release brackets, the load values, prepared and final tags,
+backing guards, and the original dry SP/interrupt witnesses.
+The ROM checks the data, aperture, tags and device guards.
+The decoder reports signed same-page-minus-disjoint and
+dirty-minus-clean differences and marks comparisons with
+intersecting openings for both loads. The physical addresses
+describe the placements in this fixture.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000024, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 dry-refill-prior.z64 1434 00000024
+python3 -B tools/check_rsp_wide_single.py capture.bin --check --reference other-boot.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#dry-imem-refill-after-an-uncached-predecessor)
+
 ### Queued AI and wide IMEM DMA at one cached refill
 
 `RUN 1434 00000028` selects WIA1 on NTSC with an Expansion Pak.
