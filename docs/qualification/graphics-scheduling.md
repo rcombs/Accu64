@@ -3828,6 +3828,529 @@ measured on Accu64's own lists and buffers.
 The observer receipt `camera-q2404-audio-phase-castle-opening-01.json`
 has SHA-256 `469db38da8840bb6e6e34d72cb5895d658a4f492912da313bfb24dde02446a86`.
 
+## Single-row wide IMEM progress
+
+The WIM1 scope of #1434 completed 32 visits on each of two independent
+cold direct SummerCart64 NTSC boots with an Expansion Pak, four neutral
+ports and libdragon `e356bf3f56f7`. The selected ROM hash is
+`4a41078fd00fa11f4ca3f61c31dfc1f3668d66def8d682f20f9865c17b9474cd`.
+The hardware packets have SHA-256
+`72a25555084a90a43fa31a096ce3a793f420c32341167fc59c3a741379766aa3`
+and `d7ebbd08c3fca6a782f61becef0b961117d8d3c0c78d63cfaf48e429154f8704`.
+
+| Source page offset | Offer | First cursor advance | Final cursor | SP_STATUS BUSY clear | RSP post-drain Cause.IP2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 330 | 83–158 | 85–160 | 751–850 | 817–896 | 586–599 |
+| 380 | 83–158 | 85–160 | 760–858 | 758–856 | 583–594 |
+
+All spans above are relative to the HALT-clear store in CP0 Count.
+The cursor-only observer measures first-to-final advance at
+592–773 Count across both source placements. The aligned-minus-330
+Cause.IP2 intervals span −16 to +8 Count at matching launch apertures.
+Cause.IP2 observes the resident issuer after it reads zero BUSY.
+The SP_STATUS BUSY-clear and cursor timings come from their own visits.
+Across launch-matched visits, SP_STATUS retirement was 220–308 Count
+later than the Cause-only marker at offset 330 and 164–273 later at 380.
+Register-observer visits recorded 87–90 iterations in the resident
+BUSY loop, while the no-early-read and Cause-only controls recorded
+22–30. The loop count attests resident execution across the interval
+and remains separate from elapsed time and payload validity.
+
+The ares device objects pinned by
+`4e7fe75976a0f69949f66e684d8f0b429db5fcf9532b65fbb2d02de06d953734`
+overlap all 16 phase-matched offer brackets and all 16 first-cursor
+brackets. First-to-final cursor time is 147–465 Count short.
+The Cause-only marker arrives 78–104 Count early. Selected Mupen
+completes the payload and resident-code checks on every visit,
+with no sampled BUSY or intermediate cursor. Its Cause-only marker
+is 520–602 Count early. These comparisons use the authored quiet
+single-row transfer and distinguish its initial and sustained service.
+
+The original #1434 bootstrap and producer retain their linked addresses
+and bytes. WIM1's issuer occupies 108 bytes below the incoming row.
+The ROM, ELF, raw packets, original tutorial receipts and signed
+comparisons are under
+`Accu64Validation/runs/6aa6331f470b85b59a26ddf10801ad1cdd2fc715c1507d2c701240dba3fde937`.
+[Fixture and decoder](../rdp.md#single-row-wide-imem-progress)
+
+## Wide IMEM register-only observer
+
+Two independent cold direct SummerCart64 NTSC boots passed all 56 WIO1
+visits each. The cold mailbox ROM is
+`dffeb95b2cfac37081ed27399cd4524e3d59d3e3c569b2e13585490783643fa3`.
+The raw hardware packets are
+`dbca77e64d8acd013cf3f9ed1ffde7684810fc01906a1f9e80b2be28d3de30eb`
+and `7fbf42e14aad812cea853089bb66ca94216010fce9ac3b98391b7d174095eb12`.
+
+| CPU observation | Release to Cause.IP2 | Release to observed BUSY clear | Resident iterations |
+| --- | ---: | ---: | ---: |
+| Quiet Cause-only | 583–601 | | 22–23 |
+| Count at 40 / 80 Count | 584–596 / 583–595 | | 22–23 |
+| DPC_STATUS at 40 / 80 Count | 558–600 / 560–601 | | 22–23 |
+| SP_STATUS at 40 / 80 Count | 558–602 / 558–602 | 525–618 / 487–664 | 22–23 |
+
+The spans are unions of release-relative Count brackets across source
+phases and boots. All 32 within-boot SP_STATUS-minus-Count IRQ intervals
+and all 32 SP_STATUS-minus-DPC_STATUS intervals contain zero. The former
+span −37 to +19 Count, and the latter −43 to +44. Both cadences delivered
+every scheduled tap, with a maximum opening delay of 12 Count. The Cause
+bracket is wider when an MMIO load falls inside it. The BUSY-clear and
+Cause endpoints remain separate.
+
+WIM1's original storing observers yield 87–90 iterations on the two
+archived console boots. A same-build repeat passed all 32 WIM1 visits and
+recorded 85–88 iterations for its SP_STATUS observer. Across the 16
+launch-matched comparisons at each WIO1 cadence, the WIM1 BUSY-clear
+bracket is +173…+365 Count later at 40 Count and +151…+402 at 80 Count.
+The WIM1 packet SHA-256 is
+`e408cfc68d4528149818fd74cff6a3c0e38976ff6ca6d06d1a90f26761e4e7a5`.
+The two samplers differ in sample schedule and work between reads.
+The specific source of the original delay remains open.
+
+| Exact native replay | Quiet IRQ minus hardware | 40-Count SP_STATUS IRQ minus hardware | 80-Count SP_STATUS IRQ minus hardware |
+| --- | ---: | ---: | ---: |
+| Selected ares 4f2ed700 | −108…−78 | −119…−40 | −119…−39 |
+| Sealed ares f99e10e | −6…+24 | +198…+278 | +85…+140 |
+| Selected Mupen64Plus | −602…−576 | −604…−552 | −603…−552 |
+
+All 56 native launch brackets intersect the corresponding brackets on
+both hardware boots. Selected ares records 84 resident iterations in
+every arm. The sealed ares build records 24 in the quiet, Count and DPC
+arms and 75 / 45 in the 40 / 80 SP_STATUS arms. Mupen records one resident
+iteration and no sampled BUSY. All native replays preserve the terminal
+cursors, copied bytes, resident code, guards and IRQ ACK. The guest grades
+those witnesses, the sampler and the observed BUSY progression. Timing
+intervals remain available independently in the decoder and archive.
+
+The reference lock is
+`4e7fe75976a0f69949f66e684d8f0b429db5fcf9532b65fbb2d02de06d953734`.
+The sealed ares manifest has SHA-256
+`d33e64099af3026a91b8e347e1a4a3c74e67ad486728f70f92b86ec9dbecadbb`.
+The ROMs, ELF, wire frames, packets, pinned native receipts and signed
+comparisons are in
+`Accu64Validation/runs/aaf23df00088e0af56b04963bde458ceaf9aa4ce6b7581dd8dfbe8f3c649be21`.
+[Fixture and decoder](../rdp.md#wide-imem-register-only-observer)
+
+## Wide IMEM with cached CPU data accesses
+
+Two independent cold direct SummerCart64 NTSC boots passed all 88 WIC1
+visits each. The configured ROM SHA-256 is
+`5dc54eada6ad93f5eec16598a90595b3956ce0fe5d845223039d4036d9aadb66`.
+The raw hardware packets are
+`f333dc31a06edaacf71485f8b4207d36dc47ce722aeb8113260ce381a9e4be25`
+and `3cc106bc2c57c0c88c03224e17e75452ee05ae1c24071a9bb0f0fe4a854e1208`.
+
+| CPU sampling arm | 64-Count cadence IRQ | 96-Count cadence IRQ | Resident RSP loops, 64 / 96 |
+| --- | ---: | ---: | ---: |
+| Register-only, hot hit, or hot hit plus cached store | 577–601 | 577–601 | 22 / 22 |
+| Clean victim | 704–750 | 672–718 | 57 / 44 |
+| Dirty victim | 895–948 | 769–815 | 105 / 68 |
+
+The separate quiet Cause-only control measures 583–595 Count and 22
+iterations. All IRQ intervals start at HALT clear and end at the
+post-drain Cause.IP2 observation. The packet also retains Cause after
+the CPU replay, raw MI.SP and ACK, the actual CPU read brackets and
+the RSP payload and terminal cursor.
+
+At intersecting release brackets, clean-minus-hot IRQ timing is
++103…+173 Count at the 64-Count cadence and +71…+141 at 96 Count.
+Dirty-minus-clean is +145…+243 and +53…+142, respectively. Each
+matched hot-store-minus-hot interval contains zero. Both cold-demand
+primes take 21 Count to return their first timed load, compared with
+one Count for the hot load. The dirty arms publish 19 and 13
+displaced words, respectively. The hot logging words become visible
+in the separate post-aperture writeback check. All cache tags, payloads
+and backing neighbors pass.
+
+All five native replays complete 88 functional visits. All launch
+brackets intersect their console counterparts on both boots. Ares
+`e843fcc` and the rebuilt Mupen fetch-only control leave clean
+and dirty delays close to the quiet result. Ares `4c19efd`
+overlaps all 16 hardware clean IRQ brackets at each cadence.
+The rebuilt Mupen 3-master-clock fetch and 15-Count refill trial
+overlaps all 16 fast clean brackets and two of the 16 slow clean
+brackets. Both refill trials give the same timing for clean and
+dirty victims within their own runs, with these signed IRQ errors
+against the hardware dirty arms.
+
+| Native minus hardware | 64-Count dirty | 96-Count dirty |
+| --- | ---: | ---: |
+| Ares 4c19efd | −203…−138 | −145…−56 |
+| Rebuilt Mupen fetch and refill trial | −242…−144 | −168…−96 |
+
+The native results use reference lock
+`4e7fe75976a0f69949f66e684d8f0b429db5fcf9532b65fbb2d02de06d953734`.
+The Mupen trial preserves the pinned RSP plugin and uses the current
+research runner's rebuilt CPU core. Its full component identities
+and those of the sealed ares runs are in the archive.
+
+The ROMs, ELF, USB wire frames, stage receipts and signed comparisons
+are in
+`Accu64Validation/runs/5df894816f7fde685f139819eeb59d7a782a3c1fccd15e2be9df55fa539b59f3`.
+[Fixture and decoder](../rdp.md#wide-imem-with-cached-cpu-data-accesses)
+
+## Wide IMEM with cached write allocation
+
+Two independent cold direct SummerCart64 NTSC boots passed all 136 WIC2
+visits each. The configured ROM SHA-256 is
+`c829d6dfa829b080fda7192d2ece6e1f1c52c9d87ed297d0c3a7b3354e610ae8`.
+The raw hardware packets are
+`81c12e126759fd38c045f84fb7a610acefb3119d85a3545e82f5a41d81f6c87e`
+and `c9e5fa52ec060824962c4ba7e54f7d048dcc6c996ea21255d6b6116af9f41fcf`.
+
+| Cadence | SW clean-minus-hit IRQ | SW dirty-minus-clean IRQ | SW clean first / max / last | SW dirty first / max / last |
+| --- | ---: | ---: | ---: | ---: |
+| 64 Count | +101…+177 | +142…+252 | 23 / 40–42 / 19–20 | 23 / 41–42 / 25 |
+| 96 Count | +71…+144 | +51…+144 | 23 / 41 / 20 | 23 / 41–42 / 25 |
+
+The installed demand instruction is at `802721F4` and the data
+base is physical `275440`. Both WIC2 boots reproduce the resident work
+counts of all 88 WIC1 controls on both archived boots. Each corresponding
+phase-matched IRQ bracket intersects.
+
+All 96 same-residency SW-minus-LW IRQ comparisons intersect zero.
+The four-arm dirty-penalty difference
+`(SW dirty − SW clean) − (LW dirty − LW clean)` is −99…+107 Count
+at the 64-Count cadence and −91…+91 at 96. Every four-arm bracket
+intersects zero. The clean SW and LW arms have identical RSP loop
+counts. The dirty arms differ by at most one iteration.
+
+The matched first allocating LW brackets are 21 Count and the
+hot LW and SW brackets are one Count. The allocating SW brackets
+measure the Count samples around the instruction. Post-aperture
+checks independently observe the newly cached word, old backing
+and the result of explicit writeback. The store arms publish 19
+demand words at the 64-Count cadence and 13 at 96. The dirty-victim
+arms separately publish the same number of displaced words.
+
+Sealed ares `0ed5592` overlaps all 64 clean and dirty store IRQ
+brackets across the two hardware boots. The previous `4c19efd`
+overlaps all 32 clean store brackets and is 134–204 Count early
+on the fast dirty brackets and 53–148 early on the slow ones.
+Both complete all 136 functional visits. With `0ed5592`, the
+maximum store-access bracket is 21 Count clean and 26 dirty,
+compared with 40–42 and 41–42 on hardware. The DMA IRQ and CPU
+access comparisons remain independent.
+
+The `0ed5592` manifest SHA-256 is
+`ba5922f780cc0d479c2b1b2e90086906fd3d488ce247ed499f65f5975b2ef37a`.
+The ROMs, ELF, raw wire captures and native receipts are in
+`Accu64Validation/runs/ae562eac31693b5a94844058553f7a15d69a7dc3db6baa04a04e4fdfb1a02cb6`.
+[Fixture and decoder](../rdp.md#wide-imem-with-cached-write-allocation)
+
+## Wide IMEM with a faster cache cadence
+
+Two independent cold direct SummerCart64 NTSC boots passed all 200 WIC3
+visits each. The configured ROM SHA-256 is
+`308bb1c9b8faa9c52e2698b7814e6366337bb34f67db948992b27e2ee496c630`.
+The raw hardware packets are
+`c14d320d44507ea47bc48548a5495cfd118bdf35fcfa55b408bc68eac6a8edd2`
+and `fa4b999756d36fc31af799fe85c3402834d85418df1a71140736a0a1c197b187`.
+The installed demand instruction is at `802721F4`. The 136 control
+rows on each WIC3 boot intersect the phase-matched IRQ brackets
+from both qualified WIC2 boots, with at most one RSP loop of
+difference per row.
+
+| Nominal 48-Count arm | Actual opening gaps | Final opening after release | Release to Cause.IP2 |
+| --- | ---: | ---: | ---: |
+| Clean-victim LW | 43–63 | 1009–1011 | 736–789 |
+| Dirty-victim LW | 48–58 | 1069–1071 | 1007–1067 |
+| Clean-victim SW | 45–63 | 1026–1028 | 739–795 |
+| Dirty-victim SW | 50–58 | 1073–1076 | 1011–1072 |
+
+All fast arms complete 19 accesses. The nominal final opening is
++912 Count. At the fast cadence the dirty arms run past the next
+scheduled deadline in both boots. Every opening timestamp decodes exactly.
+Compared at intersecting launch brackets with the 64-Count controls,
+48-Count dirty LW delays Cause.IP2 by +47…+172 Count and dirty SW by
++53…+178. Clean LW and SW contrasts against 64 Count all contain
+zero. The opening recorder executes between requests, and the
+decoded openings preserve the realized spacing.
+
+Both sealed ares bundles pass all 200 functional visits and keep
+every fast dirty opening less than one period late. Against the
+matched physical brackets, `0ed5592` runs +2…+74 Count late for
+dirty LW and gives intervals of −8…+70 for dirty SW. The
+shared-window `a1fb928` is −344…−232 Count early for dirty LW and
+−353…−238 for dirty SW.
+
+A trace-only replay of `0ed5592` reproduced the WIC3 guest packet
+byte for byte. It observes 11–17 Count from a writeback to the
+next logged refill for fast dirty LW and SW, 23–30 for the
+64-Count controls and 57–65 for the 96-Count controls. These are
+native event gaps. The hardware packet measures CPU openings
+and the independent RSP post-drain interrupt.
+
+The sealed `a1fb928` manifest SHA-256 is
+`8dd6d267470d307ff2899cff49f4fb017df6eedd8c1c095bdc7620119d9d4f41`.
+The exact ROMs, ELF, USB wire captures, native packets and
+byte-checked ledger are in
+`Accu64Validation/runs/0917a2295aa775745d1e63fc61bc4b4a09be48eb49b8a841fea6d0bfed5441f5`.
+[Fixture and decoder](../rdp.md#wide-imem-with-a-faster-cache-cadence)
+
+## Wide IMEM with per-access close timing
+
+Two independent cold direct SummerCart64 NTSC boots passed all 200 WIC4
+visits each. The configured ROM SHA-256 is
+`65d5cb340b99ae0c40931423a310ec6dac2113994df9b879b87753eb644bf04d`.
+The raw close packets are
+`faf4ef3e6914d24b418d36ffe68771f9ea342de77367dcafdb06d2393ff163c6`
+and `ed4ff7c11cd6cc60c2b3fae4eeeea4c916dc973ec3905a9cd0b7e99117aebf5a`.
+A separate cold WIC3 run on the same build passed 200 visits and
+produced opening packet
+`c6a3f5a81893640eceb1e4ff1c6b9dc3db80bc4b38e8c258f94a23a3b2741607`.
+
+The installed demand PC is `802721F4`. The close recorder replaces
+the NOP with a subtraction at `80272250`. For each WIC4 boot, all 192
+nonquiet rows have intersecting launch and IRQ brackets against
+the independent WIC3 run. The signed first-opening brackets are
+within two Count and the last-opening brackets within six Count.
+The first, last and maximum access values agree with the packed
+durations.
+
+| Hardware arm | 48-Count first / max / last access | 64-Count first / max / last access |
+| --- | ---: | ---: |
+| Clean LW | 21 / 37–38 / 17–18 | 21 / 36–40 / 17–18 |
+| Dirty LW | 21 / 33 / 22–23 | 21 / 41–44 / 23 |
+| Clean SW | 23 / 37–38 / 19–20 | 23 / 42 / 19–20 |
+| Dirty SW | 23 / 33 / 25 | 23 / 41–45 / 24–25 |
+
+Sealed ares `b187e45`, the selected Mupen bundle and the serial Mupen
+trial each complete all 200 functional visits in both profiles.
+At the fast cadence, the dirty LW access maxima are 25 Count in
+all three, and the dirty SW maxima are 26 on ares and 25 on both
+Mupen runs. The serial replay has the exact staged component hashes
+from the published refill-15, victim-12 and idle-release trial.
+
+The following signed totals cover slots 3 through 12 in the fast
+dirty arms. These ten intervals precede the observed post-drain
+interrupt in both traces. All 16 phase-matched console visits per
+arm contribute. Between-access time is the opening gap from WIC3
+minus the access duration from WIC4. This estimate uses independent
+captures and includes the sampler and deadline handling.
+
+| Physical minus native | Access total | Estimated between-access total | Opening-gap total |
+| --- | ---: | ---: | ---: |
+| Ares, dirty LW | +73…+78 | +22…+24 | +96…+101 |
+| Ares, dirty SW | +62…+69 | +33…+36 | +98…+103 |
+| Serial Mupen, dirty LW | +73…+78 | +22…+24 | +96…+101 |
+| Serial Mupen, dirty SW | +72…+78 | +22…+24 | +96…+101 |
+
+The two console ROM profiles, ELF, USB frames, native packets and
+per-slot comparisons are in
+`Accu64Validation/runs/8c6131bdaba73c626d06f5630f5d76e12c1fe26c825d16893e033fca5408fb42`.
+[Fixture and decoder](../rdp.md#wide-imem-with-per-access-close-timing)
+
+## Wide IMEM with one cached CPU demand
+
+Two cold direct SummerCart64 NTSC boots with an Expansion Pak
+passed 320 WIS1 visits each. The eight independent cursor taps
+on each boot were inside the row, 1,744–2,000 bytes past the
+source. Each live demand began with Cause.IP2 clear. The CPU
+opening brackets span +290–318 Count from clear-HALT across
+the sweep. Eighty-three same-key load openings intersect
+between the boots and differ by −1…+1 Count in duration.
+
+The table shows raw load intervals and signed matched contrasts
+in Count across both boots. IRQ comparisons subtract co-observed
+release-to-IP2 brackets in separate visits. The reference for
+each IRQ contrast is the DMA-on register-only visit.
+
+| Placement and victim | DMA-off LW | Live LW | Matched live minus off | Matched LW minus register IP2 |
+| --- | ---: | ---: | ---: | ---: |
+| Overlap, clean | 22–23 | 28–42 | +6…+20 | +1…+31 |
+| Overlap, dirty | 22–23 | 28–42 | +7…+20 | +13…+43 |
+| Separated, clean | 19 | 24–38 | +5…+19 | −8…+21 |
+| Separated, dirty | 19 | 24–38 | +5…+19 | 0…+31 |
+
+The signed separation effect on live LW is −5…−3 Count.
+A 3–4 Count placement difference is also present with DMA off.
+Intersecting four-arm dirty-by-DMA load contrasts range from
+−1 to +2 Count. The overlapping dirty canary reached IMEM
+on two of 26 visits in boot A and zero of 26 in boot B. The
+other copy words and settled backing passed on both boots.
+In the dry control the public cursor stays at its previous
+accepted descriptor after the RSP writes the new addresses.
+
+Under paired lock
+`4e7fe75976a0f69949f66e684d8f0b429db5fcf9532b65fbb2d02de06d953734`,
+the selected Mupen returns 25–26 Count for both LW paths,
+with matched live-minus-off differences of −1…+1. Every cursor
+tap reads the terminal address and IP2 is already set before
+the live LW. The selected ares and sealed `b187e45` return
+25 Count for both LW paths with zero matched difference.
+Both expose intermediate cursors. Selected ares's matched
+live load visits bracket IP2 83–134 Count early. The sealed
+build spans −5…+38 Count from the console across the two
+layouts. Both ares builds copy the modified overlap canary
+in all 26 live dirty visits. The IRQ, cursor and data witnesses
+remain independent of the load interval.
+
+The ROM, ELF, raw USB frames, native packets and phase-matched
+comparisons are in
+`Accu64Validation/runs/9367a2acf12896956b8692a1daba3d2eaa4e1674802695cbac988119aebff451`.
+[Fixture and decoder](../rdp.md#wide-imem-with-one-cached-cpu-demand)
+
+## Wide IMEM single-read cursor sweep
+
+Two cold direct SummerCart64 NTSC boots with an Expansion Pak
+passed all 372 WIS2 visits each. Of the 60 cursor visits per boot,
+56 matched the other boot's release and opening apertures. Every
+matched pair returned the same cursor. One +312 gate in boot B
+opened at +314…+316 Count and returned +1,872 bytes. The other
+visits at that gate opened at +317…+318 and returned +2,000.
+Phase-matched cached loads compared with archived WIS1 differ
+by −1…+1 Count. The copied
+overlap canary was new on one of 26 live dirty visits in the
+first WIS2 boot and zero of 26 in the second.
+
+The address is the raw SP_DRAM_ADDR sample minus the source,
+in bytes. Both layouts and both visits are included. The Count
+columns bracket the physical MMIO samples relative to release.
+The difference column uses intersecting releases and openings.
+
+| Nominal gate | Physical sample Count | Console cursor bytes | Sealed b187e45 bytes | Sealed minus console |
+| ---: | ---: | ---: | ---: | ---: |
+| 224 | 227–242 | 1,152 | 1,024 | −128 |
+| 248 | 251–266 | 1,360 | 1,152 | −208 |
+| 296 | 299–314 | 1,744 | 1,616 | −128 |
+| 304 | 308–323 | 1,872 | 1,616 | −256 |
+| 332 | 335–350 | 2,128 | 1,872 | −256 |
+| 464 | 467–482 | 3,280 | 3,024 | −256 |
+| 488 | 491–507 | 3,536 | 3,152 | −384 |
+| 512 | 515–530 | 3,664 | 3,408 | −256 |
+| 560 | 563–578 | 3,968 | 3,792 | −176 |
+| 624 | 626–643 | 3,968 | 3,968 | 0 |
+
+The console's public cursor passes the overlapping word at
+`0x270a40` within +299…+323 Count. The same bracket for sealed
+`b187e45` is +323…+348. For the later page boundary at
+`0x271000` the independent samples give +347…+482 on console
+and +491…+528 on the sealed build. The brackets span separate
+visits. At the console's +560 gate the cursor is terminal and
+Cause.IP2 is still clear on both sides of every read. The
+register-only controls bracket post-drain IP2 at +582…+597
+on console and +591…+609 on the sealed build.
+
+The selected ares under the same WIS1 lock is 80–512 bytes
+ahead at matched pre-terminal console taps. The selected Mupen
+has reached the terminal cursor and asserted IP2 before the
+earliest sample. Both selected stacks and the sealed ares
+completed all 372 visits with zero guest flags. The cursor
+brackets, copied donor word and completion flags measure
+separate effects.
+
+The ROM, ELF, raw SC64 frames, pinned emulator receipts and
+phase-matched comparisons are in
+`Accu64Validation/runs/57469596820c877352f7ce10e2cc48d9b70785c0fd7bd2c863680c176d4519bf`.
+[Fixture and decoder](../rdp.md#wide-imem-with-one-cached-cpu-demand)
+
+
+## Wide IMEM refill and cursor phase sweep
+
+Two independent cold SummerCart64 NTSC boots with an Expansion
+Pak passed all 432 WIS3 visits each. The WIS2 source and resident
+RSP program are identical. Both original demand/victim placements
+use clean cache lines. The release instruction addresses and
+the Count, LW and XORI sequence at the demand slot are identical
+to WIS2 in the installed scratch image.
+
+The 27 programmed stops each advance by two warmed CPU clocks.
+The observed LW opening labels measured from the before-HALT
+Count stamp cover every Count from +292 through +312 at each
+placement across the two boots. All 216 four-arm cohorts have
+intersecting release, beam and access openings. In 32 cohorts
+all four observed before-HALT-relative opening labels agree
+exactly. The CPU access itself has no SP MMIO in its bracket.
+
+| Programmed gate | Public SP progress | Live minus off LW | Measured LW opening from release |
+| ---: | ---: | ---: | ---: |
+| +289 | 1,616 bytes | +8…+9 Count | +287…+289 Count |
+| +290 | 1,744 bytes | +7…+8 Count | +288…+290 Count |
+| +292 | 1,744 bytes | +5…+6 Count | +290…+292 Count |
+| +293 | 1,744 bytes | +18…+20 Count | +291…+293 Count |
+| +303 | 1,744 bytes | +9 Count | +301…+303 Count |
+| +304 | 1,872 bytes | +7…+8 Count | +302…+304 Count |
+| +306 | 1,872 bytes | +6…+7 Count | +304…+306 Count |
+| +307 | 1,872 bytes | +18…+20 Count | +305…+307 Count |
+
+The CPU delay rises three programmed gates after each change
+in the sampled public cursor. Positive SP progress is a
+separate read. Its raw brackets allow comparison without
+assuming a clock for internal grant or cursor publication.
+
+Absolute dry LW durations are 22–23 Count for the original
+same-region placement and 18–19 for the remapped placement.
+Their live durations are 28–42 and 24–38 Count. The signed
+remapped-minus-original interaction on their live-minus-off
+timings spans −2…+1 Count across all 108 matched placement
+cohorts. The live LW arms bracket the drain IP2 at +596…+613
+and +589…+604 Count, respectively.
+
+Under the archived WIS2 lattice fit and its original dry
+bands, the individual WIS3 LW apertures still admit all 13
+previous 60-master-tick phase/acquisition combinations.
+Conditioning that same fit on a common opening inside the
+intersection of the four matching read brackets leaves
+nine combinations with zero residual. Acquisition remains
+4 or 5 Count in those combinations. The full raw brackets
+and the conditional fit are retained separately.
+
+Selected ares and Mupen64Plus under `3d012faa…` each pass
+432 functional visits. Ares gives 25 Count for every LW and
+a zero live-minus-off contrast. It reports 1,872, 2,000 or
+2,128 bytes on the live cursor visits. Mupen64Plus gives
+25–26 Count for each LW and a signed −1…+1 contrast. Its
+live SP cursor is terminal in all 108 visits.
+
+The original WIS2 selector passed all 372 visits on this
+ROM. Its matched comparisons with the two archived WIS2
+cold boots reproduce all 50 and 52 overlapping cursor
+values and keep the matched CPU timing within one Count.
+
+The exact ROM and ELF, SC64 wire frames, host decoder,
+the archived fit input and native receipts are in
+`Accu64Validation/runs/89340dfc0fd82980f40d7024c546bb5fb7a3a7a0d04727c3ded94511a392f207`.
+[Fixture and decoder](../rdp.md#wide-imem-refill-and-cursor-phase-sweep)
+
+## Wide IMEM source phase
+
+Both direct SummerCart64 cold boots of WIS4 passed 432 visits.
+The original-source WIS3 selector also passed 432 visits on a
+separate cold boot of the same build. The installed CPU and RSP
+instruction images match the original WIS3 archive byte for byte.
+The source hashes match across the two physical starts. All 216
+relocated four-arm cohorts have overlapping observed apertures.
+Each relocated boot shares 84 same-delay four-arm cohorts with
+each of the original-source boots, all with intersecting apertures.
+
+| Public cursor step | WIS3 bytes from source | WIS4 bytes from source | WIS3 cursor / refill programmed gates | WIS4 cursor / refill programmed gates |
+| --- | ---: | ---: | --- | --- |
+| `0x270a00` | 1,744 | 1,680 | +290 / +293 | +289 / +292 |
+| `0x270a80` | 1,872 | 1,808 | +304 / +307 | +304 / +307 |
+
+The first cursor and refill steps both move one programmed Count
+earlier. At +291 to +292 in WIS4 the live-minus-off LW cost
+rises from +5…+6 to +18…+19 Count. At +306 to +307 it rises
+from +5…+6 to +18. The three-step separation is in programmed
+gate labels. The independent MMIO access brackets overlap the
+neighboring LW openings and do not resolve a three-Count
+internal delay. Source-relative progress changes by 64 bytes
+at both matched page-relative positions.
+
+The selected ares and Mupen64Plus builds under `3d012faa…`
+pass all 432 functional visits. Selected ares gives zero signed
+LW delay and its earliest live cursor already reads `0x270a80`.
+Selected Mupen64Plus gives −1…+1 Count and returns the terminal
+cursor in all 108 live cursor arms. The raw packets retain
+absolute timing, returned addresses and phase-matched contrasts.
+
+The scoped ROM SHA-256 is
+`c37f7711db0d9713366126e82b8eee53710992056a8d410da81e0132b5f42dc4`.
+The ROMs, raw wire frames and exact build receipts are in
+`Accu64Validation/runs/e61cd8cb10361331f15da19180ea7e8f2913cd45a397c5aff81d495a84baf00b`.
+[Fixture and decoder](../rdp.md#wide-imem-source-phase)
+
 ## Shaded 0D image-read and Z under AA0 scanout
 
 Two independent direct SummerCart64 cold NTSC boots passed

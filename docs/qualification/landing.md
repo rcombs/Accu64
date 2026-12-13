@@ -2,6 +2,52 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Wide IMEM relocated source
+
+The unconfigured ROM displays `f1d4140` on main `f7d9143d`
+and has SHA-256
+`e61cd8cb10361331f15da19180ea7e8f2913cd45a397c5aff81d495a84baf00b`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 boot used an original NTSC N64 with Expansion
+Pak, an isolated 4 Kbit EEPROM image, and four neutral ports with
+the approved 900-cycle controller setting.
+
+Cold Default and the same-boot warm `ALL` each reported 1,086
+rows with 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. There were no
+unexpected results or changed verdicts. The batches differed in
+46 timing rows and 92 observations. The original #1157 timing
+bands passed on both. Host tests ran 120 cases with seven skips.
+
+Both cold [WIS4 source-phase scopes](graphics-scheduling.md#wide-imem-source-phase)
+and the fresh WIS3 original-source control qualified all 432
+visits each. The archived WIS3 and candidate scratch instruction
+images match byte for byte. The validation archive is keyed by
+the unconfigured ROM SHA-256 and retains the scoped ROMs,
+transcripts, packets, and native receipts.
+
+## Wide IMEM one-Count refill and cursor sweep
+
+The unconfigured WIS3 ROM on main `f7d9143d` has SHA-256
+`89340dfc0fd82980f40d7024c546bb5fb7a3a7a0d04727c3ded94511a392f207`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 boot used NTSC with an Expansion Pak,
+four neutral ports at the approved 900-cycle setting and
+the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows with
+zero failures, unexpected skips or verdict changes.
+Forty-nine timing rows and 94 observations varied. The
+original #1157 timing bands passed in both batches. Both
+scoped cold WIS3 boots passed 432 visits, and a separate
+WIS2 cold holdout passed all 372. The RSP issuer and the
+prior sampled CPU images match their archived bytes. The
+dense CPU image uses the same scratch launch and demand
+instruction addresses. Host checks ran 120 tests with
+seven skips.
+
+[Cold scoped results and acquisition-fit comparison](graphics-scheduling.md#wide-imem-refill-and-cursor-phase-sweep)
+
 ## Standard-scale VI service on two halflines
 
 The scored ROM displays `c6e797a` and has SHA-256
@@ -1800,6 +1846,145 @@ tested ROM, the prepared main ROM, both full console reports, the
 decoded #1157 traces, and the build and receiver provenance.
 
 [RDP measurement](../rdp.md#command-fetch-and-raster-work-under-the-same-sp-dma) · [Placement guide](../development.md#timing-sensitive-code-and-scratch)
+
+## Wide IMEM single-read cursor sweep
+
+The unconfigured scored ROM has SHA-256
+`57469596820c877352f7ce10e2cc48d9b70785c0fd7bd2c863680c176d4519bf`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral
+ports and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows with zero
+verdict changes. Fifty-four timing rows and 111 observations
+varied. Two independent cold WIS2 runs passed all 372 visits
+each. The installed CPU sampler and the original resident
+RSP program retain their WIS1 machine words. Host checks ran
+111 tests with three skips.
+
+[Cursor progress, page crossing and IP2 brackets](graphics-scheduling.md#wide-imem-single-read-cursor-sweep)
+
+## Wide IMEM with one cached CPU demand
+
+The unconfigured scored ROM has SHA-256
+`9367a2acf12896956b8692a1daba3d2eaa4e1674802695cbac988119aebff451`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral
+ports and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows with zero
+verdict changes. Fifty-eight timing rows and 107 observations
+varied. Two independent cold WIS1 runs passed 320 visits apiece.
+A separate cold WIC4 run on the same build passed 200 visits.
+The original resident RSP program and its WIO1, WIC1/WIC2 and
+WIC3/WIC4 CPU sampler templates retain their qualified machine
+words. Host checks ran 111 tests with three skips.
+
+[Single-demand apertures and signed comparisons](graphics-scheduling.md#wide-imem-with-one-cached-cpu-demand)
+
+## Wide IMEM with per-access close timing
+
+The unconfigured scored ROM has SHA-256
+`8c6131bdaba73c626d06f5630f5d76e12c1fe26c825d16893e033fca5408fb42`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports
+and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows with zero
+verdict changes. Forty-eight timing rows and 111 observations varied.
+Two independent cold WIC4 runs passed 200 visits each. The original
+WIC3 selector passed 200 visits on a separate cold boot of the same
+build. The installed demand PC remains `802721F4`. Each recorder uses
+the same compiled sampler with one delay-slot word patched for WIC4.
+Host checks ran 111 tests with three skips.
+
+[Individual close intervals and opening control](graphics-scheduling.md#wide-imem-with-per-access-close-timing)
+
+## Wide IMEM with a faster cache cadence
+
+The unconfigured scored ROM has SHA-256
+`0917a2295aa775745d1e63fc61bc4b4a09be48eb49b8a841fea6d0bfed5441f5`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports
+and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` both completed 1,082 rows with zero
+verdict changes. Forty-nine timing rows and 108 observations varied.
+Two independent cold WIC3 runs passed 200 visits each. The original
+WIC2 selector passed 136 visits on the same build. The resident
+RSP issuer and the WIO1 and WIC2 sampler templates retain their
+qualified machine words. Host checks ran 111 tests with three skips.
+
+[Actual openings and native cache-event gaps](graphics-scheduling.md#wide-imem-with-a-faster-cache-cadence)
+
+## Wide IMEM with cached write allocation
+
+The unconfigured scored ROM has SHA-256
+`ae562eac31693b5a94844058553f7a15d69a7dc3db6baa04a04e4fdfb1a02cb6`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports
+and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,082 rows with zero
+changed verdicts. Fifty-one timing rows and 106 observations varied.
+Both independent cold WIC2 runs passed 136 visits. A separate cold
+WIC1 run on the same build passed 88 visits. The resident issuer
+and WIO1 and WIC1 sampler templates retain their qualified instruction
+words. Host checks ran 111 tests with three skips.
+
+[Write-allocate and load-refill comparisons](graphics-scheduling.md#wide-imem-with-cached-write-allocation)
+
+## Wide IMEM with cached CPU data accesses
+
+The unconfigured scored ROM has SHA-256
+`5df894816f7fde685f139819eeb59d7a782a3c1fccd15e2be9df55fa539b59f3`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+The direct SummerCart64 run used an NTSC Expansion Pak, four neutral
+ports and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,082 rows with no failures
+or changed verdicts. Fifty timing rows and 111 observations varied.
+Two independently cold WIC1 scopes passed 88 visits each. WIO1 passed
+all 56 visits in a separate cold boot on the same build. The WIM1
+resident issuer and WIO1 sampler instruction words match the previous
+qualification. Host checks ran 111 tests with three skips.
+
+[Cache and interrupt comparisons](graphics-scheduling.md#wide-imem-with-cached-cpu-data-accesses)
+
+## Wide IMEM register-only observer
+
+The unconfigured scored ROM has SHA-256
+`aaf23df00088e0af56b04963bde458ceaf9aa4ce6b7581dd8dfbe8f3c649be21`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions. The
+direct SummerCart64 run used an NTSC Expansion Pak, four neutral
+ports and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each passed 1,082 rows with zero changed
+verdicts, including 51 timing rows and 108 observations whose samples
+varied. Both independently cold WIO1 scopes passed all 56 visits.
+The original WIM1 scope passed 32 visits in a separate cold run on the
+same build. The RSP issuer bytes are identical to the original
+qualification. Host checks ran 111 tests with three skips.
+
+[Register-only and logging observer comparisons](graphics-scheduling.md#wide-imem-register-only-observer)
+
+## Single-row wide IMEM progress
+
+The unconfigured scored ROM displays `813c0e6` and has SHA-256
+`6aa6331f470b85b59a26ddf10801ad1cdd2fc715c1507d2c701240dba3fde937`.
+It uses pinned libdragon `e356bf3f56f7` with an empty exclusion list.
+Direct SummerCart64 used an NTSC Expansion Pak, four neutral ports
+and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm `ALL` each passed 1,082 rows with zero changed
+verdicts. Two independent cold WIM1 runs passed 32 visits each. A
+separate cold run passed all 12 original #1434 serial DMA and
+predecessor controls. The original linked RSP code is byte-identical.
+The original CPU routine retains its address and has two GP-relative
+state relocations. Host checks ran 111 tests with three skips.
+
+[Wide-row offer, cursor and retirement brackets](graphics-scheduling.md#single-row-wide-imem-progress)
+
 
 ## Startup SI reset with an addressed absent port
 
