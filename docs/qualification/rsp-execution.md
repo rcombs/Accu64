@@ -1849,3 +1849,51 @@ Raw packets, compiled instructions, and signed matched comparisons
 are archived under integrated ROM SHA-256
 `a9ce3641449f2b7f54bfbfa34f52b3885a4c9ed964a04e6ee5abe4be6d222ab9`.
 [Fixture and decoder](../rsp.md#sp_status-return-and-dependent-issue)
+
+## SP_STATUS command-to-read spacing
+
+RSB1 passed 1,040 visits on each of two independent cold direct
+NTSC SummerCart64 boots with Expansion Pak. All 260 quartets per
+boot have intersecting release, offer and load apertures. The
+realized SP release and offer openings are +196 and +387 Count
+from the upper beam anchor in every physical visit.
+
+| Route | Offer opening to load opening in Count | Physical readback return in Count | Physical sham-adjusted difference |
+| --- | ---: | ---: | ---: |
+| Direct | 2 | 13–14 | +1…+3 |
+| Zero-NOP detour | 3 | 12–13 | 0…+2 |
+| One-NOP detour | 3–4 | 11–12 | −1…+1 |
+| Two-NOP detour | 4 | 11–12 | −1…+1 |
+| Four-NOP detour | 5 | 11–12 | −1…+1 |
+| Eight-NOP detour | 7 | 11–12 | −1…+1 |
+| Sixteen-NOP detour | 11 | 11–12 | −1…+1 |
+| Thirty-two-NOP detour | 19 | 11–12 | −1…+1 |
+
+The isolated return bracket is 11–12 Count across the physical
+routes. The 80 direct quartets match the actual load age and
+store-to-read Count in all four legs. Their excess includes
+SET_SIG0 from either state, CLR_SIG0, and zero commands from
+either state. It also appears while SP is running and with
+SYNC replaced by NOP. All 104 physical switching-command
+readback visits per boot sampled the final SIG0 state.
+
+The shortest detour changes the write's control-flow position
+as well as the elapsed interval. The observed reduction bounds
+the two measured routes. The exact internal recognition window
+remains unresolved. The longer detours keep the same paths and
+vary the number of independent NOPs executed.
+
+Both sealed references pass the 1,040 functional visits and have
+zero sham-adjusted excess in all 260 matched quartets each.
+They also pass the 256 functional RSD1 holdout visits on the
+rebuilt integrated ROM. The original RSD1 launcher, measured
+words and consumer patches match the prior linked layout.
+
+The scope ROM SHA-256 is
+`17f38d9fe1b52b41144f581b205a9b783b4c3d6ffe0967f70660f04960680b5c`.
+The selected reference lock is
+`4360ac892507c9d2f55c2b67850d839d84d1c33bf8c1d68684f2d0a04cb5d67d`.
+The raw packets, fixed-PC disassembly and signed quartets are
+archived under integrated ROM SHA-256
+`e9c7ff1e82d63ca5844edaf8e8665fc00df3623b8373c7431599d8b0540d2c5e`.
+[Fixture and decoder](../rsp.md#sp_status-command-to-read-spacing)
