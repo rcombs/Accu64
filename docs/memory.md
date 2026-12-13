@@ -577,6 +577,74 @@ reference packets.
 python3 -B tools/check_tlb_byte_copy.py report.bin --against cold-a/report.bin --json decoded.json
 ```
 
+`RUN 1450 00000004` selects the TBC2 short-length sweep. It uses the
+same warmed loop, source and destination addresses and three cache
+preparations at halfline 114 with H_START zero. Both address views and
+both index layouts run in forward and reverse order. Lengths
+1, 2, 4, 8, 11, 12, 13, 16, 24, 27, 28, 29 and 32 start four bytes
+into the line, so bytes 13 and 29 make the next line resident.
+
+One opening/closing Count pair covers the entire copy. After the timed
+body, uncached reads record the first and last destination words before
+and after explicit writeback. The same-index case has published the
+previous bytes by then and retains its final byte in cache. The disjoint
+case retains all copied bytes until writeback. The guest scores cache
+tags, contents, beam overlap and the signed same-minus-separate timing
+pattern. At both boundaries, the signed increase for the first byte of
+a new line is positive and smaller than for the preceding in-line byte.
+The decoder reports each signed comparison, the individual spans and
+the shared opening brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 tbc2.z64 1450 00000004
+python3 -B tools/check_tlb_byte_copy.py tbc2.bin --against cold-a.bin --json decoded.json
+```
+
+`RUN 1450 00000008` selects TBC3. It uses warm KSEG0 source lines,
+both index layouts and the original seven-instruction copy loop. The
+ten lengths from 12 to 2,044 bytes all end at the same position in a
+cache line. Forward and reverse visits use the same line-114 aperture
+with H_START zero. One set opens 512 Count after the measured edge
+and the other opens at 1,024 Count.
+
+The guest checks the copied bytes, source and destination tags,
+backing publication, pointers and guards. The timing grade requires
+intersecting openings at each launch age and a higher signed
+per-line cost over 1,020 to 2,044 bytes than over 12 to 28.
+The decoder computes the change in same-index minus separate-index
+Count at each length step and divides by the number of added 16-byte
+lines. Each result retains the opening shared by its four arms.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 tbc3.z64 1450 00000008
+python3 -B tools/check_tlb_byte_copy.py tbc3.bin --check-timing --json tbc3.json
+```
+
+
+`RUN 1450 00000010` selects TBC4. It crosses the TBC3 warm KSEG0
+body with the TBC1 cold-source and dirty-victim preparations. It uses
+the same source and destination addresses, both index layouts and
+reciprocal visits at +512 and +1,024 Count from the halfline-114 edge.
+H_START stays zero. Both passing and empty V_START windows run with
+automatic refresh enabled and with a bounded pause. Each combination
+uses 12, 28, 44, 60 and 76 bytes. The passing, refresh-enabled control
+also runs 2,044 bytes.
+
+The packet retains the beam and Count apertures, programmed and sampled
+VI/RI values, refresh restoration and recovery, absolute copy and drain
+stamps, and the byte, tag and backing guards. Paused visits restore RI
+within a 24,000-Count budget and wait at least 45 ms before another
+visit. The timing check compares adjacent length steps at intersecting
+opening brackets. At 44 to 60 bytes for +512 and 28 to 44 bytes for
++1,024, the signed same-index penalty grows under each individual
+gate and grows further with both. The decoder retains the raw signed
+steps and the difference between joint and individual gate costs.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 tbc4.z64 1450 00000010
+python3 -B tools/check_tlb_byte_copy.py tbc4.bin --check-timing --json tbc4.json
+```
+
 [Console qualification](qualification/memory.md#cacheable-tlb-byte-copies)
 
 ### Cacheable TLB aliases with different virtual bit 12
