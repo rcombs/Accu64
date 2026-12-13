@@ -2,6 +2,27 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Reserved KSU data-load recovery
+
+The landing ROM displays `ac846de`, is based on `f7d9143d`, and has
+SHA-256 `a59dc8d67d302b889f77725640644992479c07ed268da756ecc665fa123a6758`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+An original NTSC N64 with an Expansion Pak booted it directly from
+SummerCart64 with four neutral ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,087 rows.
+Both report 418 matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. All outcomes agree by ID.
+The #1157 signed timing check passed in each batch. The host suite ran
+120 tests with seven skips and no failures.
+
+Two independent cold scope boots returned the expected data fault and
+recovered. The original handoff's exact ares and Mupen64Plus stacks
+passed the same scoped ROM. The archive keyed by the landing ROM
+SHA-256 retains the raw packets, ELF, ROMs and complete USB transcripts.
+
+[Scoped exception and restore results](cpu.md#reserved-ksu-on-a-cached-data-load)
+
 ## Cached SP word stores and original cold issuer setup
 
 The scored ROM displays `fccb0af` and has SHA-256

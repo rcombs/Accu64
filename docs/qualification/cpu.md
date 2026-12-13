@@ -1324,3 +1324,37 @@ The ROMs, signed comparisons and raw records are archived under
 `Accu64Validation/runs/27ca7e81f88d83086c85f491b8e9a8ab2f8175a904370591c827c5594fb75155/`.
 
 [Fixture and decoder](../cpu.md#i-cache-index-invalidate-timing)
+
+## Reserved KSU on a cached data load
+
+ID 1529 matched on two direct SummerCart64 cold boots of an original
+NTSC N64 with an Expansion Pak. The automatic scope ROM is
+`9c7a1eb64357f5663f3a52e666da0903ceeb63c657e1c504067ce4677bc8d190`
+and the hardware packets are
+`f44c623e2d05de73f2ffa980cdc1e1c6dfa8e95a747a04dd9fcfab978a5cff74` and
+`fc84cfaaba14f2e09772f343b2dcb12ec0c1626bc62c38d20866313c89e864c0`.
+
+| Status.KSU | Exception | EPC | BadVAddr (32-bit) | Destination | Continuation |
+| --- | --- | --- | --- | --- | --- |
+| 0 | None | — | — | `FFFFFFFF913B5EC7` | Reached |
+| 3 | AdEL, ExcCode 4, BD clear | `04200034` | `801A5004` | `000000006754A219` | Skipped |
+
+Status, EPC, the TLB staging registers and the backing guards matched
+their controls on both boots. TLBWI cleared masked VPN2 bits of the
+power-on slot's EntryHi on restoration. The packet retains both raw
+entries and the check requires all unmasked VPN2, ASID, region, mask,
+and EntryLo bits to agree.
+
+The same ROM matched on ares and Mupen64Plus with handoff lock
+`a55ede415ca17bfeac55ce6b36a0cd8eb4bb2ad618d8f04e2c16d9465df763b6`.
+The full DMFC0 BadVAddr was `3FFFFF00801A5004` on the N64,
+`FFFFFFFF801A5004` on ares and `00000000801A5004` on Mupen64Plus.
+The fault check uses the 32-bit accessed address with UX, SX and KX clear.
+The raw upper bits remain available in the decoder.
+
+The handoff reviewed before qualification has SHA-256
+`c2a9a654c7f417e15a286f0f9e8b67eee16b8b6ce493503674c80896c38e88c7`.
+The ROM, captures and reference receipts are archived under
+`Accu64Validation/runs/a59dc8d67d302b889f77725640644992479c07ed268da756ecc665fa123a6758/`.
+
+[Fixture and decoder](../cpu.md#reserved-ksu-on-a-cached-data-load)
