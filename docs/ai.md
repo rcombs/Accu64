@@ -244,6 +244,99 @@ observations.
 
 [Console qualification](qualification/ai.md#transient-ai-fifo-phase-across-vi-retraces)
 
+## First FIFO promotion during paced graphics
+
+Select `RUN 1402 00000001` for the AIG1 scope. The original
+unparameterized run selects the quiet AFP1 fixture. AIG1 holds the
+DAC rate, blank NTSC beam, fixed-clock LEN writes and guarded 2,112-
+and 2,176-byte PCM buffers constant. Its paired visits release or
+hold the same resident scalar RSP producer. The producer offers four
+batches of eight generated shaded Z draws to a mapped RDP list.
+The PCM buffers, command list and surfaces occupy disjoint scratch
+ranges. The only paced SP work is command production.
+
+Independent visits bracket the last old AI_LEN and first new AI_LEN,
+FULL clearing and raw MI.AI. Each observer uses one volatile register
+read per poll and retains its last negative and first positive values
+in registers. The LEN observer also keeps the last nonzero residue.
+The guest checks SP and DPC activity around the aperture and records
+the realized Count and beam brackets for both PCM offers. At +832,000
+Count from the first offer it takes a STATUS/LEN/STATUS sample with
+the new interrupt still pending. CP0 delivery and the MI.AI mask
+remain disabled until the measurement finishes.
+
+```sh
+# USB commands on accu64.z64: RUN 1402 00000001, then RAW 1402
+python3 tools/check_ai_graphics_promotion.py report.bin --check
+
+# Equivalent cold mailbox selection
+python3 tools/scope_mailbox.py select accu64.z64 ai-graphics.z64 1402 1
+```
+
+The 7,504-byte raw report retains all 12 visits, realized brackets,
+signed active-minus-idle Count intervals and subsequent LEN differences
+in bytes. The scope checks paired offer apertures, FIFO state, interrupt
+ACKs, producer and pixel witnesses, and PCM and surface guards. Timing
+differences are observations.
+
+[Console qualification](qualification/ai.md#first-fifo-promotion-during-paced-graphics)
+
+## Opening LEN and the first two refill beats
+
+`RUN 1402 00000002` selects AIF1. The existing closed NTSC VI mode,
+DACRATE 1,520 and BITRATE 22 stay fixed. Each visit submits one silent
+descriptor of 16, 128 or 2,112 bytes from the same address into an idle
+enabled FIFO. The two Count gates are +65,536 and +66,304 after the
+retrace bracket. Each cold boot repeats the matrix in reverse order.
+
+The assembly at `801A8000` warms itself before the gate. It brackets
+VI_CURRENT, the pre-offer STATUS counter and the CPU's LEN store. The
+first read follows immediately, then four adjacent reads follow at a
+selected offset. The assembly retains every result and Count stamp in
+registers until the last read. LEN visits reach past +1,024 Count.
+Separate visits use the same read instructions for BUSY and raw MI.AI.
+The guest preserves the later IRQ, ACK, drain, and silent PCM guards.
+
+The guest checks the immediate offered LEN and the later two-beat
+readback in the +80 and +128 bursts. It keeps the separate transition
+brackets as signed observations. A read first observed positive
+gives an upper bound. An initial zero can still be idle before the
+descriptor is visible. The decoder retains the raw pre-offer DAC
+counter and its Count bracket with every transition.
+
+```sh
+# USB commands: RUN 1402 00000002, then RAW 1402
+python3 -B tools/scope_mailbox.py select accu64.z64 aif1.z64 1402 00000002
+python3 -B tools/check_ai_idle_refill.py capture.bin --check
+```
+
+[Console qualification](qualification/ai.md#opening-len-and-the-first-two-refill-beats)
+
+## Idle refill across a scanline
+
+`RUN 1402 00000003` selects AIF2. It uses the same fixed sampler at
+`801A8000`, the closed progressive NTSC mode, silent PCM source and the
+AIF1 drain and acknowledge checks. Every visit offers 128 bytes to an
+idle, enabled AI. The Count gates step from +65,536 to +66,304 by 128,
+with the early and late gates repeated 2,979 Count later on the
+adjacent scanline. Separate BUSY and raw MI.AI visits at the original
+anchors use the same sampler. LEN visits preserve the immediate read
+and the bursts at 0, 12, 24 and 48 Count.
+
+The packet adds independent brackets for the transitions to VI_CURRENT
+42 and 44, before the measured aperture. It keeps the pre-offer beam
+and DAC STATUS reads, the separate LEN store and the later beam read.
+The guest checks the reference edges, FIFO and immediate readbacks,
+IRQ acknowledgement, drain and PCM guards. Refill timing remains a
+signed observation. The two complete visits use reciprocal order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 aif2.z64 1402 00000003
+python3 -B tools/check_ai_idle_refill.py capture.bin --check
+```
+
+[Console qualification](qualification/ai.md#idle-refill-across-a-scanline)
+
 ## DACRATE and sample clock
 
 Both automatic batch modes run the descriptor/interrupt checks 400–411,
