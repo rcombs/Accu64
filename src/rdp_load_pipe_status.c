@@ -3,8 +3,17 @@
 #define PROBE_ID ACCU_RDP_LOAD_PIPE_STATUS
 #define PROBE_WORKSPACE rdp_load_pipe_status
 #include "rdp_load_pipe.inc"
+#include "rdp_load_pipe_short.inc"
+
+SHORT_CODE static void profile(struct accu_result *result)
+{
+    if (accu_load_pipe_plan == ACCU_RDP_SHORT_TMEM)
+        short_tmem(result);
+    else
+        test(result);
+}
 
 ACCU_TEST_TABLE(accu_rdp_load_pipe_status_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status", test),
+    ACCU_ON_DEMAND(ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status", profile),
     {0},
 };

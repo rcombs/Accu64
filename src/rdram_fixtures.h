@@ -64,6 +64,8 @@ enum {
     ACCU_tlb_alias_stage_OFFSET = 0xc800, ACCU_tlb_alias_stage_BYTES = ALIAS_STAGE_BYTES,
     ACCU_texture_rows_code_OFFSET = 0x4000, ACCU_texture_rows_code_BYTES = 0x400,
     ACCU_texture_rows_live_OFFSET = 0x5000, ACCU_texture_rows_live_BYTES = 0x80,
+    ACCU_rdp_short_tmem_code_OFFSET = 0x6000, ACCU_rdp_short_tmem_code_BYTES = 0x400,
+    ACCU_rdp_short_tmem_plan_OFFSET = 0x6400, ACCU_rdp_short_tmem_plan_BYTES = 0x60,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
     ACCU_raster_footprint_code_OFFSET = ACCU_RASTER_FOOTPRINT_CODE_OFFSET,
     ACCU_raster_footprint_code_BYTES = ACCU_RASTER_FOOTPRINT_CODE_BYTES,

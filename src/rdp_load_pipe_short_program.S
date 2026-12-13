@@ -1,0 +1,133 @@
+#include "rdp_load_pipe_short_layout.h"
+
+    .section .text.accu64.after_scopes.final.3.rdp_load_pipe_short_program,"ax",@progbits
+    .set noreorder
+    .set noat
+    .balign 32
+    .globl accu_rdp_short_tmem, accu_rdp_short_tmem_end
+    .globl accu_rdp_short_tmem_offer, accu_rdp_short_tmem_read
+
+/* a0: fixed plan, a1: sampled register, a2: mask, a3: expected value.
+   Keep both BUSY edges in registers until the second transition or timeout. */
+accu_rdp_short_tmem:
+    addiu   $sp,$sp,-32
+    sw      $s0,0($sp)
+    sw      $s1,4($sp)
+    sw      $s2,8($sp)
+    sw      $s3,12($sp)
+    sw      $s4,16($sp)
+    sw      $s5,20($sp)
+    sw      $s6,24($sp)
+    sw      $s7,28($sp)
+    move    $v1,$ra
+    bgezal  $zero,1f
+     nop
+1:
+    addiu   $v0,$ra,accu_rdp_short_tmem-1b
+    addiu   $t0,$ra,accu_rdp_short_tmem_end-1b
+    move    $ra,$v1
+2:
+    cache   0x14,0($v0)
+    addiu   $v0,$v0,32
+    bne     $v0,$t0,2b
+     nop
+
+    lw      $v0,SHORT_END($a0)
+    lw      $t9,SHORT_AGE($a0)
+    lw      $s2,SHORT_KIND($a0)
+    lui     $t8,0xa410
+    /* Read the free-running counter after warming the body, while
+       the RDP is idle. Use the same baseline in every observer visit. */
+    mfc0    $t0,$9
+    lw      $t1,16($t8)
+    or      $t1,$t1,$zero
+    mfc0    $t2,$9
+    sw      $t0,SHORT_CLOCK($a0)
+    sw      $t1,SHORT_CLOCK+4($a0)
+    sw      $t2,SHORT_CLOCK+8($a0)
+    move    $s3,$zero
+    move    $t3,$zero
+    move    $t4,$zero
+    move    $t5,$zero
+    .balign 32
+accu_rdp_short_tmem_offer:
+    mfc0    $s0,$9
+    sw      $v0,4($t8)
+    sync
+    mfc0    $s1,$9
+    bnez    $s2,.Lread
+     addu   $t9,$t9,$s0
+.Lwait:
+    mfc0    $t8,$9
+    subu    $v1,$t8,$t9
+    bltz    $v1,.Lwait
+     nop
+    .balign 32
+.Lread:
+    mfc0    $t0,$9
+accu_rdp_short_tmem_read:
+    lw      $t1,0($a1)
+    or      $t1,$t1,$zero
+    mfc0    $t2,$9
+    beqz    $s2,.Lstore
+     and    $t8,$t1,$a2
+    beq     $t8,$a3,.Lseen
+     subu   $t9,$t2,$s0
+    move    $t3,$t0
+    move    $t4,$t1
+    move    $t5,$t2
+    sltiu   $t9,$t9,SHORT_LIMIT
+    bnez    $t9,.Lread
+     nop
+    move    $t0,$zero
+    move    $t1,$zero
+    b       .Lstore
+     move   $t2,$zero
+.Lseen:
+    addiu   $t9,$zero,SHORT_BUSY
+    bne     $s2,$t9,.Lstore
+     nop
+    move    $s4,$t3
+    move    $s5,$t4
+    move    $s6,$t5
+    move    $s7,$t0
+    move    $t6,$t1
+    move    $t7,$t2
+    move    $t3,$t0
+    move    $t4,$t1
+    move    $t5,$t2
+    move    $a3,$zero
+    addiu   $s2,$zero,SHORT_EDGE
+    b       .Lread
+     addiu  $s3,$zero,1
+.Lstore:
+    sw      $s0,SHORT_OFFER($a0)
+    sw      $s1,SHORT_OFFER+4($a0)
+    beqz    $s3,.Lfirst
+     addiu  $v0,$a0,SHORT_FIRST
+    sw      $s4,0($v0)
+    sw      $s5,4($v0)
+    sw      $s6,8($v0)
+    sw      $s7,12($v0)
+    sw      $t6,16($v0)
+    sw      $t7,20($v0)
+    addiu   $v0,$a0,SHORT_SECOND
+.Lfirst:
+    sw      $t3,0($v0)
+    sw      $t4,4($v0)
+    sw      $t5,8($v0)
+    sw      $t0,12($v0)
+    sw      $t1,16($v0)
+    sw      $t2,20($v0)
+    lw      $s0,0($sp)
+    lw      $s1,4($sp)
+    lw      $s2,8($sp)
+    lw      $s3,12($sp)
+    lw      $s4,16($sp)
+    lw      $s5,20($sp)
+    lw      $s6,24($sp)
+    lw      $s7,28($sp)
+    jr      $ra
+     addiu  $sp,$sp,32
+    .balign 32
+accu_rdp_short_tmem_end:
