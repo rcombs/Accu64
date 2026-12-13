@@ -430,28 +430,6 @@ static void run(struct trial *r, unsigned mode, unsigned first, struct poll_witn
     surfaces(r);
 }
 
-static bool quiet(void)
-{
-    vi[9] = 0;
-    vi[10] = 0x03ff0000;
-    vi[6] = 525;
-    vi[7] = 3093;
-    vi[8] = 0x0c150c15;
-    vi[0] = 0x13016;
-    sync_bus();
-    const uint32_t begin = TICKS_READ();
-    unsigned previous = vi[4] & 0x3fe, wraps = 0;
-    do {
-        const unsigned now = vi[4] & 0x3fe;
-        if (previous > 512 && now < 8)
-            ++wraps;
-        previous = now;
-    } while (wraps < 2 && TICKS_READ() - begin < 2500000);
-    vi[0] = 0;
-    sync_bus();
-    return wraps == 2;
-}
-
 /* Count brackets from two cold original-console boots with the fixed
    observer. Each profile was measured twice per boot at both phases.
    On the early profile, include the independently captured faster
@@ -768,7 +746,7 @@ static void test(struct accu_result *result, bool late)
         setup_layout();
     if (!idle) {
         report.setup = 1;
-    } else if (!quiet()) {
+    } else if (!accu_probe_quiet_ntsc_video()) {
         report.setup = 2;
     } else {
         dp[STATUS] = 0x15;
