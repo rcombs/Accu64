@@ -168,6 +168,7 @@ until it has been run under those conditions.
 | 1526 | [Short SP DMA and BREAK](rsp.md#first-cpu-status-after-a-short-dma-break) | Independent CPU STATUS and raw MI observers, DMA overlap with HALT+BROKE, dry BREAK and settled DMA controls on NTSC |
 | 1527 | [Four-word refill across a refresh edge](cpu.md#four-word-spacing-across-an-ri-refresh-edge) | Reciprocal live and paused refresh at three launch ages, with same-page, crossing and resident controls on Expansion Pak |
 | 1529 | [Reserved KSU on a cached data load](cpu.md#reserved-ksu-on-a-cached-data-load) | Same mapped instruction PC and private KSEG0 word under KSU 0 and 3, exact AdEL frame and destination, normal continuation and TLB/Status restoration |
+| 1530 (on demand) | [Cacheable TLB aliases with different virtual bit 12](memory.md#cacheable-tlb-aliases-with-different-virtual-bit-12) | KSEG0 and two 4 KiB C=3 aliases at both physical bit-12 placements, indexed tags, dirty peer visibility, guarded writeback and signed Count |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or

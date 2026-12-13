@@ -579,6 +579,43 @@ python3 -B tools/check_tlb_byte_copy.py report.bin --against cold-a/report.bin -
 
 [Console qualification](qualification/memory.md#cacheable-tlb-byte-copies)
 
+### Cacheable TLB aliases with different virtual bit 12
+
+On-demand ID 1530 uses two writable C=3 4 KiB mappings in one TLB entry.
+The mapped byte addresses `04600B40` and `04601B40` translate to the
+same physical byte at `1A8B40` or `1A9B40`. Each placement pairs
+KSEG0 with itself, KSEG0 with the bit-12-preserving mapping, KSEG0 with
+the bit-12-flipping mapping, and the two mapped addresses with each
+other. The two visits reverse access and placement order.
+
+One warmed assembly image brackets the cold first LBU, a repeat at
+the same address, and the second view's LBU at fixed instruction
+addresses. A clean control and two dirty visits distinguish a second
+slot allocated after the byte store from one primed before it. Index
+Load Tag records both slots around the second LBU and Hit Writeback.
+Uncached reads capture both complete backing lines before and after
+writeback. Both slots can hold the same physical tag. A separate
+slot retains the old byte, including after the first slot writes back.
+The writeback updates only the selected physical line. The other
+bit-12 page and the three untouched words retain their guards.
+
+The measured body uses no stack accesses and its report stage is at a
+different D-cache index from either line. The probe stops VI after an
+empty field and records peripheral status at both endpoints. It checks
+both slots are invalid before exit, restores the saved backing words
+and TLB staging registers, and verifies the restored entry. Timing
+contrasts are reported as signed Count observations.
+
+```sh
+# Send RUN 1530 followed by RAW 1530
+python3 -B tools/check_dcache_tlb_alias.py report.bin --check
+
+# Create a cold scope with the same binary layout and RDRAM mailbox
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1530
+```
+
+[Console qualification](qualification/memory.md#cacheable-tlb-aliases-with-different-virtual-bit-12)
+
 ## Cached zero-fill across a VI H_START write
 
 The probe fills 256 KiB through KSEG0 with an original
