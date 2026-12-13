@@ -395,7 +395,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
                          id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID ||
                          id == DMEM_BW_ORIGINAL_CPU_ID || id == RDP_OPAQUE_CROSS_PLACEMENT_ID || id == RDP_SHADE_CARRYOVER_ID ||
                          id == ACCU_VI_CADENCE_FULL || id == CACHE_VICTIM_SHORT || id == SP_RESUME_ID ||
-                         (id >= RSP_DMA_512_COUNT_FIRST && id <= ACCU_REFILL_REFRESH) ||
+                         (id >= RSP_DMA_512_COUNT_FIRST && id <= ACCU_ICACHE_FILL) ||
                          (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) ||
                          (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
         /* Drain SDK Joybus before the first batch case, whichever test the

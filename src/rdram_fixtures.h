@@ -11,6 +11,7 @@
 #define ACCU_SI_STREAM_CODE_OFFSET 0x6f000
 #define ACCU_PENDING_WRAP_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5800)
 #define ACCU_PENDING_WRAP_SOURCE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x90d0)
+#define ACCU_REFILL_ARMED_OFFSET 0x067f8
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 #define ACCU_CACHE_SPACING_CODE_OFFSET 0x39000
 #define ACCU_CACHE_SPACING_CODE_BYTES 0x400
@@ -22,6 +23,7 @@
 #include "dcache_tlb_alias_layout.h"
 #include "icache_index_timing_layout.h"
 #include "ksu_load_layout.h"
+#include "icache_fill_layout.h"
 #include "icache_redirect_collision_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
@@ -93,6 +95,9 @@ enum {
     ACCU_beam_gates_guard_OFFSET = 0x3a900, ACCU_beam_gates_guard_BYTES = 16,
     ACCU_ic_index_code_OFFSET = IC_INDEX_CODE_OFFSET, ACCU_ic_index_code_BYTES = IC_INDEX_CODE_BYTES,
     ACCU_ic_index_target_OFFSET = IC_INDEX_TARGET_OFFSET, ACCU_ic_index_target_BYTES = IC_INDEX_LINE * IC_INDEX_LINES,
+    ACCU_ic_fill_code_OFFSET = ICF_CODE_OFFSET, ACCU_ic_fill_code_BYTES = ICF_CODE_BYTES,
+    ACCU_ic_fill_target_OFFSET = ICF_TARGET_OFFSET, ACCU_ic_fill_target_BYTES = ICF_LINES * ICF_LINE_BYTES,
+    ACCU_ic_fill_alias_OFFSET = ICF_ALIAS_OFFSET, ACCU_ic_fill_alias_BYTES = ICF_LINES * ICF_LINE_BYTES,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
 };
 ACCU_SCRATCH_CHECK(redirect_body, (COLLISION_BODY_BYTES + 31) & ~31, 32);
@@ -349,6 +354,7 @@ enum {
     ACCU_pi_scratch_OFFSET = 0x06940, ACCU_pi_scratch_BYTES = 0x200,
     ACCU_rdp_wrap_pixel_OFFSET = 0x06b80, ACCU_rdp_wrap_pixel_BYTES = 0x10,
     ACCU_refill_code_OFFSET = 0x06c00, ACCU_refill_code_BYTES = 0x200,
+    ACCU_refill_armed_OFFSET = ACCU_REFILL_ARMED_OFFSET, ACCU_refill_armed_BYTES = 4,
     ACCU_refill_runner_OFFSET = 0x06e00, ACCU_refill_runner_BYTES = 0x200,
     ACCU_manual_mode_recovery_OFFSET = 0x36c00, ACCU_manual_mode_recovery_BYTES = 0x58,
     ACCU_manual_route_recovery_OFFSET = 0x36c80, ACCU_manual_route_recovery_BYTES = 0x8c,

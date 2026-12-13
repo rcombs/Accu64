@@ -33,7 +33,7 @@ static volatile const uint32_t *const sp = (void *)0xa4040010, *const dp = (void
 static volatile const uint32_t *const mi = (void *)0xa4300008, *const pi = (void *)0xa4600010;
 static volatile const uint32_t *const si = (void *)0xa4800018;
 static volatile uint32_t *const ri = (void *)0xa4700010;
-uint32_t accu_refill_stream_armed;
+#define accu_refill_stream_armed (*(uint32_t *)ACCU_SCRATCH(refill_armed))
 static exception_handler_t previous_handler;
 
 struct plan {
@@ -121,6 +121,8 @@ _Static_assert(sizeof(struct spacing_sample) == SPACING_SAMPLE_BYTES &&
                offsetof(struct spacing_plan, jump) == SPACING_JUMP, "Spacing assembly layout");
 _Static_assert(sizeof(struct spacing_row) == 48 && sizeof(struct refill_report) == 19440, "Spacing capture layout");
 _Static_assert(sizeof(struct refill_report) <= ACCU_probe_packet_BYTES, "Refill packet fits shared export");
+ACCU_SCRATCH_CHECK(refill_armed, sizeof(uint32_t), _Alignof(uint32_t));
+ACCU_SCRATCH_BEFORE(refill_armed, refill_code);
 ACCU_SCRATCH_CHECK(refill_code, STREAM_CODE_BYTES, ICACHE_LINE_BYTES);
 ACCU_SCRATCH_CHECK(refill_runner, STREAM_RUNNER_BYTES, ICACHE_LINE_BYTES);
 ACCU_SCRATCH_BEFORE(refill_runner, probe_packet);
@@ -766,6 +768,9 @@ static __attribute__((always_inline)) inline const uint32_t *claim_refill(struct
     if (!accu_probe_claim_ai_video(result))
         return NULL;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    data_cache_hit_writeback_invalidate(&accu_refill_stream_armed, sizeof accu_refill_stream_armed);
+    *(volatile uint32_t *)UncachedAddr(&accu_refill_stream_armed) = 0;
+    fence();
     previous_handler = register_exception_handler(on_fault);
     accu_on_cleanup(restore_devices);
     return reserved;
