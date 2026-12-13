@@ -2443,6 +2443,41 @@ Earlier cold runs changed the scanout and fill buffer placement across
 physical RDRAM banks. Those observations retain their original setup and
 bounds. See the [refresh audit](refresh.md).
 
+#### Mid-field VI writes with live DPC traffic
+
+`RUN 1437 00000013` selects VDT1. It starts from settled NTSC
+RGBA16 scanout at halfline 400 with the VHS1 horizontal window
+and X scale. The cached sampler offers a new mapped list at
++2080 Count and targets the VI store at +2420. H_START zero
+pairs with an H_START rewrite. Clearing just the two VI_CONTROL
+pixel-type bits pairs with a VI_CONTROL rewrite. All four stores
+issue at the same cached PC.
+
+A generated resident-TMEM workload draws 48 aligned, textured
+0E triangles with Z disabled, using OtherModes `00552048`.
+The fetch control replaces its command words with NoOps through
+the same final FullSync, retaining the list length and physical
+addresses. Each treatment receives an independent terminal
+CURRENT observer and an independent raw MI.DP observer. A third
+visit runs the VHS1 first, eighth and 64th load cuts at +2644
+using the fixed 1 KiB dependent ring. The ring also runs with
+DPC parked and no END offer.
+
+The packet retains the preceding beam and write brackets, the
+pre-write CURRENT, END and status, and post-observer VI echoes.
+It retains the MMIO edge brackets, ring pointers, terminal
+cursor and raw interrupt ACK, and the command, color, Z and
+surrounding guards. Visit order reverses on the second pass.
+The guest scores the resolved draw timing contrasts, the
+NoOp comparison and the parked pixel-type ring contrast.
+The decoder also identifies pairs with identical pre-write
+CURRENT, since command fetch can vary at intersecting phases.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 vi-transition.z64 1437 00000013
+python3 tools/check_rdp_vi_transition.py capture.bin --check --json vi-transition.json
+```
+
 ### VI scanout and the post-END fetch cursor
 
 ID 1478 extends the paced FullSync setup
