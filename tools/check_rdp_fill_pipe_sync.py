@@ -57,6 +57,7 @@ def describe(rows):
         common_phase=interval(rows, "first_offer_phase"),
         same_ri_before=len({r["devices"]["ri_before"] for r in rows}) == 1,
         left_censored=any(r["edge_left_censored"] for r in rows),
+        cause_left_censored=any(r["cause_left_censored"] for r in rows),
     )
 
 
@@ -121,6 +122,10 @@ def decode(raw):
         if row["edge_left_censored"]:
             row["from_first_end"][0] = 0
             row["from_final_end"][0] = 0
+        row["cause_left_censored"] = bool(row["cause_irq"] and not row["cause_irq"][0])
+        if row["cause_left_censored"]:
+            row["cause_from_first_end"][0] = 0
+            row["cause_from_final_end"][0] = 0
         rows.append(row)
     pairs, interactions = compare(rows)
     return dict(magic="FPS1", sha256=sha256(raw).hexdigest(), count=count, complete=complete, failed=failed,
