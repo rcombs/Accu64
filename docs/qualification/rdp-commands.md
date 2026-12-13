@@ -1187,6 +1187,81 @@ The ROM-hash archive contains the raw Count and register records,
 signed comparisons and linked emulator receipts.
 [Fixture and decoder](../rdp.md#idle-rsp-release-phase)
 
+
+## SP source placement at the first mapped fetch
+
+Two independent direct SummerCart64 boots on an NTSC N64
+with Expansion Pak each completed all 608 MSL1 visits.
+The command bytes, local DMA destination, staged primer,
+RSP program and H_START-closed VI setup are common.
+All payload, terminal cursor, and raw SP/DP IRQ and ACK
+checks passed.
+
+Across all four placements and reciprocal visits, the
++40 and +48 Count gates measured −80 bytes active minus
+parked. The +80 gate measured −160 bytes. These are
+release-relative scheduled gates with intersecting actual
+release, END and CURRENT apertures. The first positive
+CURRENT observations were bounded at release +21…+53 Count
+parked and +54…+94 active. The next distinct positive
+observations were bounded at +29…+68 and +61…+141. They
+bound sampled advances at different thresholds. Separate
+STATUS reads observed BUSY by +22…+38 and DRAM_ADDR reads
+observed source progress by +33…+38 Count. The observed
+positive source progress was 128 bytes on the command and
+adjacent rows and 256 on the original and remote sources.
+Release provides an earliest bound for these SP samples.
+
+The placement contrast emerges after the opening lag.
+The +272 gate sampled CURRENT at actual END +252…+271
+Count. The later pre-FullSync cursor was bracketed at
+release +1,018…+1,050 Count. Every parked placement was
+at the full 1,544-byte prefix by that later cut.
+
+| Active source | At +272, active minus parked | At +272, interaction versus original | Bytes fetched before FullSync |
+| --- | ---: | ---: | ---: |
+| Original, `0x279400` | −720 | 0 | 1,120–1,200 |
+| Command row, `0x270680` | −480…−456 | +240…+264 | 1,544 |
+| Adjacent row, `0x270e80` | −720 | 0 | 1,120–1,200 |
+| Remote, `0x470680` | −520…−480 | +200…+240 | 1,544 |
+
+All 192 corresponding CURRENT cuts across the two cold
+boots had intersecting apertures and differed by at most
+32 bytes. The discovery scout exposed a partial pre-FullSync
+cursor on the original and adjacent sources. The final
+scope checks the cursor's alignment and offered bounds at
+that cut and checks drain separately after FullSync.
+
+Selected ares and Mupen64Plus under `3d012faa…` each pass
+608 functional visits. Both give zero active-minus-parked
+at +40, +48, +80 and +272 and reach the full prefix before
+FullSync in all arms. Ares observes BUSY in its separate
+STATUS visits. Mupen always reports idle there and the
+first positive DRAM_ADDR observations read the terminal
+320-byte value. The hardware contrasts characterize these
+address placements independently of a device map.
+
+The exact ROM and ELF, raw SC64 wire packets, decoder,
+selected native build receipts and matched Count and byte
+comparisons are in
+`Accu64Validation/runs/64964463438f1b4b4dd253ccd1a3a8b77aaed88829ba63e5d850cec809d3a8f9`.
+
+The build rebased onto `f7d9143d` repeated all 608 visits
+on two more independent cold boots. The early −80 and −160
+byte contrasts repeat at the same gates. At +272, the
+original and adjacent sources give −720…−696 bytes, the
+command row gives −480 and the remote source gives
+−520…−504. The two partial placements have 1,120–1,200
+bytes fetched at the later cut and the two other placements
+reach 1,544 on every reciprocal visit. All 192 corresponding
+CURRENT cuts per boot pair match the original openings and
+the rebased-minus-original byte differences span −48…+32.
+Both selected native stacks again pass all functional
+checks and give zero at the four listed time gates.
+The matching rebased ROM, ELF, packets and decoder are in
+`Accu64Validation/runs/ec22a9c45412fd5f2a8e79e5ff1a37616083832b221d4d67e1485f847feb22ae`.
+[Fixture and decoder](../rdp.md#sp-source-placement-at-the-first-mapped-fetch)
+
 ## CPU posted stores at matched DPC phases
 
 ID 1514 completed 216 visits on each of two direct SummerCart64

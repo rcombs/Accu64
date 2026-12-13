@@ -2,6 +2,31 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Mapped SP source placement
+
+The unconfigured MSL1 build on main `f7d9143d` has SHA-256
+`ec22a9c45412fd5f2a8e79e5ff1a37616083832b221d4d67e1485f847feb22ae`.
+It was built with libdragon `e356bf3f56f7` and no build-time
+exclusions. The direct SummerCart64 runs used NTSC with an
+Expansion Pak, four neutral ports on the approved 900-cycle
+receiver, and the isolated 4 Kbit EEPROM seed.
+
+Cold Default and the same boot's warm `ALL` each completed
+1,086 rows with zero failures, unexpected skips or verdict
+changes. Forty-five timing rows and 107 observations varied.
+The #1157 decoder verified its original timing bands on both
+full-suite captures. The original #1157 opening, the shared
+#1507 scheduler and the RSP scalar read program retain their
+linked addresses and bytes. Host checks ran 120 tests with
+seven skips.
+
+The first validated build on `bd48f956` completed 1,082 rows
+per full-suite batch with zero failures, unexpected skips or
+verdict changes. Both layouts passed two independent cold
+MSL1 captures of 608 visits each.
+
+[Scoped captures and signed cursor results](rdp-commands.md#sp-source-placement-at-the-first-mapped-fetch)
+
 ## Single CACHE 0x19 publication during an RSP refill
 
 The integrated ROM displays `d77ebdb` and includes the qualified DLR2
