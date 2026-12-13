@@ -1,9 +1,11 @@
 #include "device_overlap.h"
 #include "fault.h"
+#include "memory_map.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
 
+#include <exception.h>
 #include <libdragon.h>
 
 enum {
@@ -11,12 +13,34 @@ enum {
     VI_REGS = 14, VI_CONTROL = 0x13016, VISIBLE = 0x006c02ec, TLB_SLOT = 31,
     BEAM_DELAY = 512, PAGE_MASK = 0x1e000, LINE_BYTES = 16, MAX_BYTES = 2044,
     TARGET_OFFSET = 4, UNTOUCHED = 0xeb, VICTIM_OLD = 0x54, VICTIM_DIRTY = 0x96,
-    LEADING = 0x39, TRAILING = 0xd2,
+    LEADING = 0x39, TRAILING = 0xd2, SCALE_LATE_DELAY = 1024,
+    COPY_LONG = 1, COPY_BOUNDARIES = 2, COPY_SCALE = 3, COPY_CROSSING = 4,
+    COPY_MAGIC = 0x54424330, /* TBC0 plus version */
 };
 enum { SEPARATE, SHARED_INDEX };
 enum { WARM_SOURCE, COLD_SOURCE, DIRTY_VICTIM };
+enum { BAD_SETUP = 1, BAD_BEAM = 2, BAD_BACKING = 4, BAD_TAGS = 8, BAD_INTERVAL = 16, BAD_TIMING = 32, BAD_REFRESH = 64 };
 #define MAPPED_PAGE UINT32_C(0x04000000)
 static const unsigned lengths[SIZES] = {12, 1020, MAX_BYTES};
+#define BOUNDARY_CODE __attribute__((noinline, section(".text.accu64.after_scopes.final.3.tlb_byte_copy")))
+#define BOUNDARY_DATA __attribute__((section(".rodata.accu64.after_scopes.final.3.tlb_byte_copy")))
+static const unsigned short_lengths[] BOUNDARY_DATA = {1, 2, 4, 8, 11, 12, 13, 16, 24, 27, 28, 29, 32};
+enum { SHORT_SIZES = sizeof short_lengths / sizeof *short_lengths };
+static const unsigned scale_lengths[] BOUNDARY_DATA = {12, 28, 44, 60, 76, 124, 252, 508, 1020, MAX_BYTES};
+static const unsigned scale_delays[] BOUNDARY_DATA = {BEAM_DELAY, SCALE_LATE_DELAY};
+enum {
+    SCALE_SIZES = sizeof scale_lengths / sizeof *scale_lengths,
+    SCALE_DELAYS = sizeof scale_delays / sizeof *scale_delays,
+};
+static const unsigned crossing_lengths[] BOUNDARY_DATA = {12, 28, 44, 60, 76, MAX_BYTES};
+enum {
+    CROSSING_SIZES = sizeof crossing_lengths / sizeof *crossing_lengths,
+    CROSSING_SHORT = CROSSING_SIZES - 1, CROSSING_GATES = 4,
+    CROSSING_PAIR = SCALE_DELAYS * STATES * LAYOUTS,
+    CROSSING_FULL_ARMS = CROSSING_SIZES * CROSSING_PAIR,
+    CROSSING_SHORT_ARMS = CROSSING_SHORT * CROSSING_PAIR,
+    CROSSING_ARMS = CROSSING_FULL_ARMS + (CROSSING_GATES - 1) * CROSSING_SHORT_ARMS,
+};
 static const unsigned lines[PHASES] = {114, 192};
 static const unsigned offsets[LAYOUTS] = {0x1004, 0x404};
 
@@ -46,15 +70,47 @@ struct row {
     uint32_t resident_before[3], resident_after[3], drain_start, drain_end;
     uint32_t source_hash, destination_hash, victim_hash;
 };
+struct short_row {
+    struct row copy;
+    uint32_t backing_before_flush[2], backing_after_flush[2];
+};
+struct short_results {
+    uint32_t lengths[SHORT_SIZES];
+    struct short_row rows[VISITS][SHORT_SIZES][STATES][VIEWS][LAYOUTS];
+};
+struct scale_results {
+    uint32_t lengths[SCALE_SIZES], delays[SCALE_DELAYS];
+    struct short_row rows[VISITS][SCALE_DELAYS][SCALE_SIZES][LAYOUTS];
+};
+struct crossing_row {
+    struct short_row sample;
+    uint32_t vertical, ri_before, ri_during, ri_after, gate_open, gate_close, recovery;
+};
+struct crossing_results {
+    uint32_t lengths[CROSSING_SIZES], delays[SCALE_DELAYS];
+    struct crossing_row rows[VISITS][CROSSING_ARMS];
+};
 struct report {
     uint32_t magic, version, ready, errors, tv, memory, complete;
     uint32_t sources, offsets[LAYOUTS], destination, victims, scanout;
     uint32_t lengths[SIZES], lines[PHASES], h_start[VIDEO], vi[VI_REGS], tlb[4];
     struct devices before, after;
-    struct row rows[VISITS][VIDEO][PHASES][LAYOUTS][SIZES][STATES][VIEWS];
+    union {
+        struct row rows[VISITS][VIDEO][PHASES][LAYOUTS][SIZES][STATES][VIEWS];
+        struct short_results boundary;
+        struct scale_results scale;
+        struct crossing_results crossing;
+    };
 };
 #define storage (*(struct report *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof(struct row) == 112 && sizeof storage == 32512, "Byte copy packet layout");
+#define LONG_PACKET_BYTES (offsetof(struct report, rows) + sizeof storage.rows)
+#define SHORT_PACKET_BYTES (offsetof(struct report, boundary) + sizeof storage.boundary)
+#define SCALE_PACKET_BYTES (offsetof(struct report, scale) + sizeof storage.scale)
+#define CROSSING_PACKET_BYTES (offsetof(struct report, crossing) + sizeof storage.crossing)
+_Static_assert(sizeof(struct row) == 112 && LONG_PACKET_BYTES == 32512, "Byte copy packet layout");
+_Static_assert(sizeof(struct short_row) == 128 && SHORT_PACKET_BYTES <= ACCU_probe_packet_BYTES &&
+               SCALE_PACKET_BYTES <= ACCU_probe_packet_BYTES && sizeof(struct crossing_row) == 156 &&
+               CROSSING_PACKET_BYTES <= ACCU_probe_packet_BYTES, "Copy observation packet layout");
 
 extern void timed_copy(const uint8_t *, uint8_t *, unsigned, volatile struct copy_clock *);
 
@@ -195,7 +251,7 @@ static void prepare(uint8_t *source, uint8_t *dest, uint8_t *victim, unsigned by
 }
 
 static void readback(const uint8_t *source, uint8_t *dest, const uint8_t *victim,
-                     unsigned bytes, unsigned state, volatile struct row *row)
+                     unsigned bytes, unsigned victim_bytes, unsigned state, volatile struct row *row)
 {
     row->drain_start = TICKS_READ();
     data_cache_hit_writeback_invalidate(dest, bytes);
@@ -211,7 +267,7 @@ static void readback(const uint8_t *source, uint8_t *dest, const uint8_t *victim
     for (unsigned i = 0; i < MAX_BYTES; ++i) {
         const uint8_t s = src_ram[i], d = dst_ram[i], v = old_ram[i];
         const uint8_t expect = pattern(i);
-        const bool published = state == DIRTY_VICTIM && i < bytes && !(i % LINE_BYTES);
+        const bool published = state == DIRTY_VICTIM && i < victim_bytes && !(i % LINE_BYTES);
         errors += (s != expect) + (d != (i < bytes ? expect : UNTOUCHED)) +
                   (v != (published ? VICTIM_DIRTY : VICTIM_OLD));
         sha = (sha ^ s) * 16777619u;
@@ -222,43 +278,252 @@ static void readback(const uint8_t *source, uint8_t *dest, const uint8_t *victim
     row->destination_hash = dha;
     row->victim_hash = vha;
     if (errors)
-        row->errors |= 4;
+        row->errors |= BAD_BACKING;
 }
 
 static void run_row(volatile struct row *row, unsigned phase, unsigned layout,
-                    unsigned bytes, unsigned state, unsigned view)
+                    unsigned bytes, unsigned state, unsigned view, unsigned launch_delay,
+                    volatile struct short_row *observed)
 {
     const unsigned offset = offsets[layout];
     uint8_t *const source = sources_buffer + offset, *const dest = target + TARGET_OFFSET, *const victim = victims_buffer + offset;
-    prepare(source, dest, victim, bytes, layout, state);
-    row->resident_before[0] = resident(source, bytes);
-    row->resident_before[1] = resident(dest, bytes);
-    row->resident_before[2] = resident(victim, bytes);
+    /* The short sweep can cross a line before reaching a multiple of 16 bytes. */
+    const unsigned span = observed ? bytes + TARGET_OFFSET : bytes;
+    prepare(source, dest, victim, span, layout, state);
+    row->resident_before[0] = resident(source, span);
+    row->resident_before[1] = resident(dest, span);
+    row->resident_before[2] = resident(victim, span);
     if (!anchor(lines[phase], &row->edge)) {
-        row->errors |= 2;
+        row->errors |= BAD_BEAM;
         return;
     }
 
-    row->clock.deadline = row->edge.hi + BEAM_DELAY;
+    row->clock.deadline = row->edge.hi + launch_delay;
     row->before_beam = vi[4];
     const uint8_t *const effective_source = view ? (void *)(uintptr_t)(MAPPED_PAGE + offset) : source;
     timed_copy(effective_source, dest, bytes, &row->clock);
     row->after_beam = vi[4];
     row->after_count = TICKS_READ();
-    row->resident_after[0] = resident(source, bytes);
-    row->resident_after[1] = resident(dest, bytes);
-    row->resident_after[2] = resident(victim, bytes);
-    readback(source, dest, victim, bytes, state, row);
+    row->resident_after[0] = resident(source, span);
+    row->resident_after[1] = resident(dest, span);
+    row->resident_after[2] = resident(victim, span);
+    volatile const uint32_t *const backing = UncachedAddr(dest);
+    const unsigned last_word = (bytes - 1) / sizeof(uint32_t);
+    if (observed) {
+        observed->backing_before_flush[0] = backing[0];
+        observed->backing_before_flush[1] = backing[last_word];
+    }
+    readback(source, dest, victim, bytes, span, state, row);
+    if (observed) {
+        observed->backing_after_flush[0] = backing[0];
+        observed->backing_after_flush[1] = backing[last_word];
+    }
 }
+
+static uint32_t expected_word(unsigned first_byte, unsigned published)
+{
+    uint32_t word = 0;
+    for (unsigned i = first_byte; i < first_byte + sizeof word; ++i)
+        word = (word << 8) | (i < published ? pattern(i) : UNTOUCHED);
+    return word;
+}
+
+static void score_observed_row(volatile struct short_row *sample, unsigned bytes,
+                               unsigned layout, unsigned state, uint32_t source, bool short_body)
+{
+    volatile struct row *const row = &sample->copy;
+    const unsigned tag_count = (TARGET_OFFSET + bytes + LINE_BYTES - 1) / LINE_BYTES;
+    const struct copy_clock clock = row->clock;
+    if (row->resident_before[0] != (state == WARM_SOURCE ? tag_count : 0) ||
+        row->resident_before[1] != (layout == SEPARATE || state == COLD_SOURCE ? tag_count : 0) ||
+        row->resident_before[2] != (state == DIRTY_VICTIM ? tag_count : 0) ||
+        row->resident_after[0] != (layout == SEPARATE ? tag_count : 0) ||
+        row->resident_after[1] != tag_count || row->resident_after[2] ||
+        clock.source_end != source + bytes || clock.target_end != (uintptr_t)(target + TARGET_OFFSET) + bytes ||
+        clock.remaining || clock.last != pattern(bytes - 1))
+        row->errors |= BAD_TAGS;
+    /* Every subsequent LBU evicts the previous byte's dirty destination
+       line in the shared-index arm. Its final store stays resident. */
+    const unsigned before_flush = layout == SHARED_INDEX ? bytes - 1 : 0;
+    const unsigned last_word = (bytes - 1) & ~3u;
+    if (sample->backing_before_flush[0] != expected_word(0, before_flush) ||
+        sample->backing_before_flush[1] != expected_word(last_word, before_flush) ||
+        sample->backing_after_flush[0] != expected_word(0, bytes) ||
+        sample->backing_after_flush[1] != expected_word(last_word, bytes))
+        row->errors |= BAD_BACKING;
+    if ((row->edge.previous & 0x3fe) != lines[0] - 2 ||
+        (row->edge.first & 0x3fe) != lines[0] ||
+        (row->before_beam & 0x3fe) != lines[0] ||
+        (short_body && (row->after_beam & 0x3fe) != lines[0]) ||
+        row->edge.hi - row->edge.lo - 1 >= 255 || clock.start - clock.deadline > 64 ||
+        clock.end - clock.start - 1 >= (short_body ? 4095u : 499999u) ||
+        (int32_t)(clock.sync - clock.end) < 0 || (int32_t)(row->after_count - clock.sync) < 0 ||
+        (int32_t)(row->drain_start - row->after_count) < 0 || (int32_t)(row->drain_end - row->drain_start) < 0)
+        row->errors |= BAD_INTERVAL;
+}
+
+static int32_t paired_copy_count(volatile const struct short_row pair[LAYOUTS],
+                                uint32_t *lo, uint32_t *hi)
+{
+    for (unsigned l = 0; l < LAYOUTS; ++l) {
+        volatile const struct row *const r = &pair[l].copy;
+        const uint32_t first = r->clock.start - r->edge.hi;
+        const uint32_t last = r->clock.start - r->edge.lo;
+        if (*lo < first)
+            *lo = first;
+        if (*hi > last)
+            *hi = last;
+    }
+    const int32_t alias = pair[SHARED_INDEX].copy.clock.end - pair[SHARED_INDEX].copy.clock.start;
+    const int32_t control = pair[SEPARATE].copy.clock.end - pair[SEPARATE].copy.clock.start;
+    return alias - control;
+}
+
+static bool score_short_timing(volatile const struct short_results *r)
+{
+    enum { FIRST_END = 5, SECOND_END = 10 };
+    static const uint8_t boundaries[] BOUNDARY_DATA = {FIRST_END, SECOND_END};
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned state = 0; state < STATES; ++state)
+            for (unsigned view = 0; view < VIEWS; ++view) {
+                for (unsigned size = 0; size < SHORT_SIZES; ++size) {
+                    uint32_t lo = 0, hi = UINT32_MAX;
+                    const int32_t delta = paired_copy_count(r->rows[visit][size][state][view], &lo, &hi);
+                    if (lo > hi || delta <= 0)
+                        return false;
+                }
+                for (unsigned b = 0; b < sizeof boundaries; ++b) {
+                    const unsigned n = boundaries[b];
+                    uint32_t lo = 0, hi = UINT32_MAX;
+                    const int32_t before = paired_copy_count(r->rows[visit][n - 1][state][view], &lo, &hi);
+                    const int32_t at = paired_copy_count(r->rows[visit][n][state][view], &lo, &hi);
+                    const int32_t after = paired_copy_count(r->rows[visit][n + 1][state][view], &lo, &hi);
+                    /* Compare the signed cost of another byte in the same
+                       line with the step that touches a new line. */
+                    if (lo > hi || after <= at || after - at >= at - before)
+                        return false;
+                }
+            }
+    return true;
+}
+
+static bool prepare_closed_copy(volatile struct report *r)
+{
+    if (!select_window(0)) {
+        r->errors = BAD_BEAM;
+        return false;
+    }
+    r->h_start[0] = vi[9];
+    if (r->h_start[0]) {
+        r->errors = BAD_SETUP;
+        return false;
+    }
+    return true;
+}
+
+static BOUNDARY_CODE void run_short(volatile struct report *r)
+{
+    volatile struct short_results *const result = &r->boundary;
+    if (!prepare_closed_copy(r))
+        return;
+    for (unsigned size = 0; size < SHORT_SIZES; ++size)
+        result->lengths[size] = short_lengths[size];
+    const unsigned cells = SHORT_SIZES * STATES * VIEWS * LAYOUTS;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < cells; ++i) {
+            unsigned axis = visit ? cells - i - 1 : i;
+            const unsigned layout = axis % LAYOUTS;
+            axis /= LAYOUTS;
+            const unsigned view = axis % VIEWS;
+            axis /= VIEWS;
+            const unsigned state = axis % STATES, size = axis / STATES;
+            const unsigned bytes = short_lengths[size];
+            volatile struct short_row *const row = &result->rows[visit][size][state][view][layout];
+            row->copy.sequence = ++r->complete;
+            run_row(&row->copy, 0, layout, bytes, state, view, BEAM_DELAY, row);
+            const uint32_t source = (view ? MAPPED_PAGE : (uintptr_t)sources_buffer) + offsets[layout];
+            if (!(row->copy.errors & BAD_BEAM))
+                score_observed_row(row, bytes, layout, state, source, true);
+            r->errors |= row->copy.errors;
+        }
+    if (!r->errors && !score_short_timing(result))
+        r->errors |= BAD_TIMING;
+}
+
+static bool score_scale_timing(volatile const struct scale_results *r)
+{
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned age = 0; age < SCALE_DELAYS; ++age) {
+            uint32_t lo = 0, hi = UINT32_MAX;
+            int32_t signed_count[SCALE_SIZES];
+            for (unsigned size = 0; size < SCALE_SIZES; ++size) {
+                signed_count[size] = paired_copy_count(r->rows[visit][age][size], &lo, &hi);
+                if (signed_count[size] <= (size ? signed_count[size - 1] : 0))
+                    return false;
+            }
+            const int32_t early_per_line = signed_count[1] - signed_count[0];
+            const int32_t late = signed_count[SCALE_SIZES - 1] - signed_count[SCALE_SIZES - 2];
+            const unsigned late_lines = (scale_lengths[SCALE_SIZES - 1] - scale_lengths[SCALE_SIZES - 2]) / LINE_BYTES;
+            /* The sustained warm same-index cost grows faster than its
+               first full-line increment at the same measured opening. */
+            if (lo > hi || late <= early_per_line * (int32_t)late_lines)
+                return false;
+        }
+    return true;
+}
+
+static BOUNDARY_CODE void run_scale(volatile struct report *r)
+{
+    volatile struct scale_results *const result = &r->scale;
+    if (!prepare_closed_copy(r))
+        return;
+    for (unsigned size = 0; size < SCALE_SIZES; ++size)
+        result->lengths[size] = scale_lengths[size];
+    for (unsigned age = 0; age < SCALE_DELAYS; ++age)
+        result->delays[age] = scale_delays[age];
+
+    const unsigned cells = SCALE_DELAYS * SCALE_SIZES * LAYOUTS;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned axis = visit ? cells - i - 1 : i;
+            const unsigned layout = axis % LAYOUTS;
+            const unsigned size = axis / LAYOUTS % SCALE_SIZES;
+            const unsigned age = axis / (LAYOUTS * SCALE_SIZES);
+            const unsigned bytes = scale_lengths[size];
+            volatile struct short_row *const row = &result->rows[visit][age][size][layout];
+            row->copy.sequence = ++r->complete;
+            run_row(&row->copy, 0, layout, bytes, WARM_SOURCE, 0, scale_delays[age], row);
+            if (!(row->copy.errors & BAD_BEAM))
+                score_observed_row(row, bytes, layout, WARM_SOURCE,
+                                   (uintptr_t)sources_buffer + offsets[layout], false);
+            r->errors |= row->copy.errors;
+        }
+    if (!r->errors && !score_scale_timing(result))
+        r->errors |= BAD_TIMING;
+}
+
+#include "tlb_byte_copy_crossing.inc"
 
 void accu_tlb_byte_copy_cases(volatile struct report *r)
 {
+    if (r->version == COPY_CROSSING) {
+        run_crossing(r);
+        return;
+    }
+    if (r->version == COPY_SCALE) {
+        run_scale(r);
+        return;
+    }
+    if (r->version == COPY_BOUNDARIES) {
+        run_short(r);
+        return;
+    }
     const unsigned cells = PHASES * LAYOUTS * SIZES * STATES * VIEWS;
     for (unsigned visit = 0; visit < VISITS && !r->errors; ++visit)
         for (unsigned v = 0; v < VIDEO && !r->errors; ++v) {
             const unsigned video = v ^ visit;
             if (!select_window(video)) {
-                r->errors = 2;
+                r->errors = BAD_BEAM;
                 return;
             }
             r->h_start[video] = vi[9];
@@ -273,7 +538,7 @@ void accu_tlb_byte_copy_cases(volatile struct report *r)
                 const unsigned layout = axis % LAYOUTS, phase = axis / LAYOUTS;
                 volatile struct row *const row = &r->rows[visit][video][phase][layout][size][state][view];
                 row->sequence = ++r->complete;
-                run_row(row, phase, layout, lengths[size], state, view);
+                run_row(row, phase, layout, lengths[size], state, view, BEAM_DELAY, NULL);
                 r->errors |= row->errors;
             }
         }
@@ -293,11 +558,18 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_ai_video(result))
         return;
-    memset(&storage, 0, sizeof storage);
-    data_cache_hit_writeback_invalidate(&storage, sizeof storage);
+    const unsigned profile = accu_memory_map_argument();
+    const unsigned version = profile == ACCU_TLB_BYTE_COPY_CROSSING ? COPY_CROSSING :
+        profile == ACCU_TLB_BYTE_COPY_SCALE ? COPY_SCALE :
+        profile == ACCU_TLB_BYTE_COPY_BOUNDARIES ? COPY_BOUNDARIES : COPY_LONG;
+    const size_t packet_bytes = version == COPY_CROSSING ? CROSSING_PACKET_BYTES :
+        version == COPY_SCALE ? SCALE_PACKET_BYTES :
+        version == COPY_BOUNDARIES ? SHORT_PACKET_BYTES : LONG_PACKET_BYTES;
+    memset(&storage, 0, packet_bytes);
+    data_cache_hit_writeback_invalidate(&storage, packet_bytes);
     volatile struct report *const r = UncachedAddr(&storage);
-    r->magic = 0x54424331;
-    r->version = 1;
+    r->magic = COPY_MAGIC + version;
+    r->version = version;
     r->tv = get_tv_type();
     r->memory = get_memory_size();
     r->sources = PhysicalAddr(sources_buffer);
@@ -315,7 +587,7 @@ static void test(struct accu_result *result)
     saved_tlb = tlb_read();
     accu_on_cleanup(restore);
     if (!drain_empty_ai() || !configure_vi(r->vi)) {
-        r->errors = 1;
+        r->errors = BAD_SETUP;
     } else {
         sample_devices(&r->before);
         if (quiet(&r->before))
@@ -327,16 +599,18 @@ static void test(struct accu_result *result)
             fence();
             accu_tlb_byte_copy_sweep(r);
         } else {
-            r->errors = 1;
+            r->errors = BAD_SETUP;
         }
         sample_devices(&r->after);
         if (!quiet(&r->after))
-            r->errors |= 1;
+            r->errors |= BAD_SETUP;
     }
     r->ready = 1;
     fence();
-    accu_probe_capture(ACCU_TLB_BYTE_COPY, &storage, sizeof storage);
-    accu_exact(result, r->errors, 0);
+    accu_probe_capture(ACCU_TLB_BYTE_COPY, &storage, packet_bytes);
+    accu_exact(result, r->errors & ~(uint32_t)BAD_TIMING, 0);
+    if (version != COPY_LONG && !(r->errors & ~(uint32_t)BAD_TIMING))
+        accu_timing(result, r->errors & BAD_TIMING, 0, 0);
 }
 
 ACCU_TEST_TABLE(accu_tlb_byte_copy_tests) = {
