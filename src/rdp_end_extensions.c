@@ -4607,8 +4607,10 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
         const uint32_t end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
         if (!i || i == FETCH_OFFERS / 2 || last) {
             /* Active SP reads can overrun an END deadline if they share
-             * the DPC pre-offer sampling window. */
-            wait_until(start, target - 2 * PRE_OFFER);
+             * the DPC pre-offer sampling window. The matched first offer
+             * also warms the installed sampler after this SP snapshot. */
+            const uint32_t lead = !i && finish_on_end ? 3 * PRE_OFFER : 2 * PRE_OFFER;
+            wait_until(start, target - lead);
             sample_short_row(&run->sp[!i ? FETCH_FIRST : last ? FETCH_LAST : FETCH_MID], start);
         }
         uint32_t write_lo, write_hi, cursor_hi;
