@@ -5284,3 +5284,20 @@ byte, and the original timing bands still apply. Both #1431 and #1511
 passed 20 visits in independent cold mailbox runs of the repaired link.
 
 [Scoped hardware and emulator results](rdp-raster.md#shaded-edge-raster-x-and-framebuffer-lanes)
+
+## Live-DPC mid-field VI transitions
+
+The direct SummerCart64 NTSC Expansion Pak qualification used ROM
+`9b697731ec735e64d319876a4b1143ff42e6d0593ab6b24b87ca2ed200c6ebad`,
+libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+Cold Default and warm ALL each passed all 1,090 rows and preserved
+every prior-main verdict. Strict #1157 timing and #1163 chronology
+passed for both generations. Host checks ran 120 tests with seven skips.
+
+Independent cold VDT1 captures passed all 56 visits. The VHS1,
+resident 0E and three pending-wrap sampler images retain their previous
+linked addresses and bytes. The VDT1 source image, installed PCs,
+exact native components and raw console brackets are retained in
+the qualification archive.
+
+[Physical and native comparisons](rdp-raster.md#mid-field-vi-writes-with-live-dpc-traffic)

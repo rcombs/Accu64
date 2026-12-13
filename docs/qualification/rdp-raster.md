@@ -3326,3 +3326,58 @@ across the two IM_RD settings, where both physical signs are positive.
 | Mupen packet | `5c0e8378fef9b90f688314b873b24cc9e1087b03ee2c9587cc72f4da8c0c0ce1` |
 
 [Fixture and decoder](../rdp.md#shaded-edge-raster-x-and-framebuffer-lanes)
+
+## Mid-field VI writes with live DPC traffic
+
+The qualified VDT1 ROM ran on the NTSC Expansion Pak N64 via
+direct SummerCart64. Three independent cold packets each
+completed all 56 visits.
+At live halfline 400, the END offer enclosed +2084…2122 Count
+and the VI write enclosed +2422…2461 Count from the edge. The
+draw visits all reached the same pre-write CURRENT at START+400.
+The target store, observer load and dependent ring entry execute
+at cached PCs `801A81B4`, `801A821C` and `801A82AC`.
+
+The following signed Count differences compare each write with
+the same register's rewrite, using paired write and observer
+apertures. The terminal CURRENT and raw MI.DP rows come from
+separate visits.
+
+| Work and measurement | H_START zero | Pixel type zero |
+| --- | ---: | ---: |
+| Textured draw, terminal CURRENT | +4595…+5135 | −21514…−20851 |
+| Textured draw, raw MI.DP | +4471…+5384 | −21259…−20857 |
+| Textured draw, 64 CPU loads | +19…+43 | −201…−177 |
+| NoOps, terminal CURRENT | −15…+270 | −398…−114 |
+| NoOps, raw MI.DP | −138…+136 | −520…−250 |
+| NoOps, 64 CPU loads | −38…−14 | −187…−170 |
+| Parked DPC, 64 CPU loads | +106…+130 | −159…−141 |
+
+The NoOp table uses matched Count apertures. In the third boot,
+the pixel-type-zero NoOp pairs also match pre-write CURRENT at
+START+800. Those pairs give −397…−116 Count to terminal CURRENT
+and −519…−250 to raw MI.DP. The other NoOp pairs retain their
+actual pre-write cursor.
+The CPU ring sees the pixel-type difference with DPC parked.
+The much larger draw timing differences accompany identical
+command bytes, color and depth hashes and guard words.
+
+The two reference engines under lock
+`72b80a17b7add69d7edbed8577049899403dbbfd6ecab29af82f5521754a4be1`
+complete all 56 visits with the same command, surface and device
+witnesses and intersect the console's write and observer apertures.
+Both reject the timing score. Their draw terminal and IRQ
+contrasts span zero for both writes. Their parked 64-load
+pixel-type contrasts are +1 Count on ares and −1…0 on Mupen.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Integrated ROM | `9b697731ec735e64d319876a4b1143ff42e6d0593ab6b24b87ca2ed200c6ebad` |
+| Cold mailbox ROM | `67d0d258aa254151c18b1f4ba6e0fe41ae7f8444429cb66b82dd39aef587bd43` |
+| Cold packet A | `6c8edd2c68bfc8e4cb023513a7779f2c57005bd68808d3ef28da09599e183ee7` |
+| Cold packet B | `a6c07aca02dadac667ec2e5c12dd669176d21547e27fb22e35cb37bd98932102` |
+| Cold packet C | `4deca0b18ece7f0096c6739ec16f6c9d6b59be3c2a4404a760e0bb2dc5a76656` |
+| ares packet | `fce7aa18ba1cdfa53155089b13abd0029023840ff9ffb286859ae16e06ceee5d` |
+| Mupen packet | `e7cb208a2d089fe65ef5d4286d9cd3c9c596c75606eaeee6a4e3bbbc99bab6cb` |
+
+[Fixture and decoder](../rdp.md#mid-field-vi-writes-with-live-dpc-traffic)

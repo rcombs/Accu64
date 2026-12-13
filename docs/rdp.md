@@ -2472,6 +2472,7 @@ The guest scores the resolved draw timing contrasts, the
 NoOp comparison and the parked pixel-type ring contrast.
 The decoder also identifies pairs with identical pre-write
 CURRENT, since command fetch can vary at intersecting phases.
+[Physical qualification](qualification/rdp-raster.md#mid-field-vi-writes-with-live-dpc-traffic)
 
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 vi-transition.z64 1437 00000013
