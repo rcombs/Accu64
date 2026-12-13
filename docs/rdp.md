@@ -7284,3 +7284,36 @@ python3 -B tools/check_rdp_fill4_triangle.py report.bin \
 ```
 
 [Console qualification](qualification/rdp-raster.md#single-triangle-rgba4-raster-controls)
+
+### CPU and resident RSP FullSync offers
+
+Use `RUN 1467 07000000` and `RAW 1467` for the RFO1 packet. For cold
+autostart select the same parameter with
+`tools/scope_mailbox.py select accu64.z64 scope.z64 1467 07000000`.
+The original SFR1 prefix scope remains under `05000000`.
+
+The new scope uses one mapped qword at physical `0x1a30c0`, containing
+FullSync or the NoOp freshness control. Both producers use the
+SFR1 warmed sampler and CPU load at `0x801a60e4`. The CPU dispatch
+either writes END directly or clears HALT on a resident RSP worker.
+The RSP writes SIG0, END and SIG1 at IMEM `0x534`, `0x538` and
+`0x53c`. Separate CPU visits capture DPC END readback and the
+two signals. Independent RSP visits execute one CURRENT or STATUS
+read at instruction slot 2, 8 or 16 after the END write and retain a
+later CPU read from the same register.
+
+Each CPU visit samples one device register. Dedicated ACK visits
+observe the latched interrupt later. The live record at `0x801a6480`
+keeps its cache indices disjoint from the sampler plan at `0x801a6400`.
+The record is copied out after settling and ACK. A PipeSync/FullSync primer is fully drained
+and acknowledged for one history. The idle history uses an empty
+parked range to obtain an identifiable old END. Its first visit uses
+the originally idle device when END is already distinct. Both histories
+have a stopped beam and retain actual VI, RI, command and DMA guards.
+
+Decode with `tools/check_rdp_fullsync_producer.py raw.bin --check`.
+CPU write and RSP release stamps have their own meanings. CPU-visible
+END brackets provide a common reference for signed differences.
+The local SIG0/END/SIG1 positions give instruction ordering, and the
+CPU reads bound its external visibility. The RSP release stamp is the
+origin of its separate END-readback interval.
