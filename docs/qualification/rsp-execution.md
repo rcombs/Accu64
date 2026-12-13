@@ -1804,3 +1804,48 @@ The raw packets, layout check and signed comparisons are archived
 under measured integrated ROM SHA-256
 `27101ca0d517d27e81c5153214cb88a6d63c92c1d5c82c68c48392489f32544e`.
 [Fixture and decoder](../rsp.md#mi-and-sp-register-access-around-the-resident-handler)
+
+## SP_STATUS return and dependent issue
+
+RSD1 passed 256 visits on each of two independent direct NTSC
+SummerCart64 cold boots with Expansion Pak. Every physical SP
+release opened +196 Count from the upper beam anchor. The SP_STATUS
+load opened at +388…+389 Count. The same cached load PC and the same
+release, beam poll and Count gate serve each consumer and sham.
+Both selected references pass all 256 functional visits.
+
+| CPU bracket in Count | Direct SC64 | Selected ares | Selected Mupen64Plus |
+| --- | ---: | ---: | ---: |
+| Isolated LW to the Count stamp before ANDI | 11–12 | 11 | 13 |
+| Isolated LW through adjacent dependent ANDI | 12–13 | 11–12 | 13–14 |
+| Isolated LW through adjacent independent ANDI | 12–13 | 11–12 | 13–14 |
+| Isolated LW through dependent ANDI after one independent slot | 12–13 | 12 | 14 |
+| SET_SIG0 readback LW to the Count stamp before ANDI | 13–14 | 11 | 13 |
+| SET_SIG0 readback LW through adjacent dependent ANDI | 14–15 | 11–12 | 13–14 |
+
+On both boots the adjacent-independent minus adjacent-dependent
+contrast is −1…0 Count in the matched raw visits. The corresponding
+independent-gap contrast is −1…+1 Count. The explicit pre-use stamp
+through the following ANDI and close takes one Count in every
+visit, including the shams.
+
+The phase-matched SET_SIG0 readback minus isolated load contrast
+is +1…+3 Count at the pre-use cut on hardware and zero on both
+references. The same hardware contrast through adjacent dependent
+ANDI is +1…+3 Count. The references each span −1…+1 at that cut.
+The physical EXL-minus-IE-masked differences at the pre-use cut
+and at the adjacent dependent close each span −1…+1 Count.
+The pre-use stamp is a CPU observation, and the independent
+exception-entry and device-service timing remains in RVC1.
+
+The rebuilt RVA1 and RVC1 holdouts pass all 560 and 384 functional
+visits on each sealed reference. Their installed launcher and
+worker instruction images match the prior linked builds byte for
+byte. The scoped ROM SHA-256 is
+`78566ce510b5359da7f3637b2d0e12beb104dc8bdb602aec2e7341ee24343827`.
+The selected lock is
+`4360ac892507c9d2f55c2b67850d839d84d1c33bf8c1d68684f2d0a04cb5d67d`.
+Raw packets, compiled instructions, and signed matched comparisons
+are archived under integrated ROM SHA-256
+`a9ce3641449f2b7f54bfbfa34f52b3885a4c9ed964a04e6ee5abe4be6d222ab9`.
+[Fixture and decoder](../rsp.md#sp_status-return-and-dependent-issue)
