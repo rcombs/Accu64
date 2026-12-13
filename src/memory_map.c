@@ -148,6 +148,7 @@ static inline bool manual_current_profile(uint32_t address)
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
+        (id == RDP_TERMINAL_OWNER_ID && address <= ACCU_RDP_OWNER_FIFO_SCOPE) ||
         (id == AI_BOOT_SETUP_ID &&
          (address == ACCU_AI_IDLE_SCOPE || address == ACCU_AI_DIVIDER_SCOPE)) ||
         (id == ACCU_AI_FIFO_PHASE && address <= ACCU_AI_IDLE_REFILL_SCAN_SCOPE) ||

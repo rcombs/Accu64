@@ -331,6 +331,14 @@ enum {
     ACCU_opaque_cross_workspace_OFFSET = 0x36800, ACCU_opaque_cross_workspace_BYTES = 0x2e000,
     ACCU_opaque_low_workspace_OFFSET = 0x16800, ACCU_opaque_low_workspace_BYTES = 0x2e000,
     ACCU_opaque_workspace_OFFSET = 0xc0000, ACCU_opaque_workspace_BYTES = 0x2e000,
+    ACCU_rdp_owner_end_report_OFFSET = ACCU_opaque_workspace_OFFSET + ACCU_opaque_workspace_BYTES,
+    ACCU_rdp_owner_end_report_BYTES = 0x4000,
+    ACCU_rdp_owner_end_code_OFFSET = ACCU_rdp_owner_end_report_OFFSET + ACCU_rdp_owner_end_report_BYTES,
+    ACCU_rdp_owner_end_code_BYTES = 0x100,
+    ACCU_rdp_owner_fifo_code_OFFSET = ACCU_rdp_owner_end_code_OFFSET + ACCU_rdp_owner_end_code_BYTES,
+    ACCU_rdp_owner_fifo_code_BYTES = 0x200,
+    ACCU_rdp_owner_fifo_report_OFFSET = ACCU_rdp_owner_fifo_code_OFFSET + ACCU_rdp_owner_fifo_code_BYTES,
+    ACCU_rdp_owner_fifo_report_BYTES = 0xd000,
 };
 
 /* Independent workspaces. */

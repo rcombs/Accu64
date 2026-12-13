@@ -1,5 +1,7 @@
 #include "rdp_test.h"
 #include "device_overlap.h"
+#include "memory_map.h"
+#include "probe_capture.h"
 #include "dmem_bandwidth.h"
 #include "cpu_rsp_timing.h"
 #include "rdp_startup.h"
@@ -5372,8 +5374,10 @@ __attribute__((cold)) static void emit_terminal_owner(struct text_chunk *chunk, 
     }
 }
 
+#include "rdp_owner_end.inc"
+
 ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
-    {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner},
+    {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile},
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
     {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
