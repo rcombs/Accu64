@@ -1992,3 +1992,47 @@ The two cold packets, sealed emulator packets and signed intervals
 are archived under integrated ROM SHA-256
 `0e3e061145806bbd46a47e3a0671e7c879ab784521974c685c4ba7ac31b0a7cc`.
 [Fixture and decoder](../rsp.md#first-resident-retirement-and-two-loop-lengths)
+
+## Resident RSP effect publication
+
+RPE1 (#1516 parameter `0000002C`) passed all 1,640 visits on each of two
+independent cold direct SC64 boots and on both selected emulator stacks.
+The sampler releases HALT at `0x801a8150` and reads the selected word once
+at `0x801a8284`. The marker remains at DMEM `0x170`. The ordinary and
+delayed BREAK instructions occupy IMEM `0x544` and `0x584` respectively.
+
+At the earliest DMEM aperture, +1…+18 Count after release, both boots
+see the marker in all eight first-instruction, three-instruction and
+delayed-BREAK visits per form. The six-instruction form and sham
+always return the sentinel at that cut. The six-instruction form
+bounds publication to +4…+22 Count across both boots. The earlier
+markers are already visible at the first read.
+
+| IRQ-enabled observation | Ordinary first-store worker, Count | Delayed-BREAK worker, Count |
+| --- | ---: | ---: |
+| HALT and BROKE | +5…+23 | +15…+43 |
+| Raw MI.SP | +9…+24 | +15…+38 |
+
+These are envelopes of the one-shot bounds, with widths of 13–18
+Count for the ordinary worker and 21–28 for the delayed worker.
+The independent STATUS and MI reads leave the order of those internal
+events unresolved. At the 28-CPU-NOP cut, all eight phase-matched pairs
+on each boot see the ordinary worker halted and broke and the delayed
+worker still running. This holds with IRQ-on-BREAK on and off. Raw
+MI.SP distinguishes the workers when enabled, and remains clear when
+disabled. The matched cuts agree on the recorded RI bank.
+
+The selected Mupen stack exposes all four marker-writing forms and
+both BREAK timings at its earliest taps. Its delayed raw MI.SP is
+asserted by +4 Count, at least 11–12 Count before the console lower
+bounds in the matched phase cohorts. Selected ares reproduces the
+28-NOP STATUS and MI states. It sees the sentinel in all eight
+quick three-instruction DMEM visits, with a +1…+14 Count aperture.
+
+The RFR1, RVP1 and RVI1 control images retain their original measured
+instructions and expectations. The RPE1 mailbox ROM SHA-256 is
+`ee6a7d317e6340af42da4a7d860363c3f6a3568a0925894652df3a5fec0029be`.
+The lock is `68a23b71561657daa981f19cd2dfdbea61e06e869eaa0dbe80ce4f56cebbfbc0`.
+Raw packets and signed comparisons are archived under integrated ROM
+SHA-256 `cdd7d181a0e5c93d8c7b2bac50a48491ccf219b19eac3832341c6e71e0886685`.
+[Fixture and decoder](../rsp.md#resident-rsp-effect-publication)
