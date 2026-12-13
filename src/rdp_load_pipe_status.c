@@ -5,6 +5,7 @@
 #include "rdp_load_pipe.inc"
 #include "rdp_load_pipe_short.inc"
 #include "rdp_load_pipe_fullsync.inc"
+#include "rdp_load_pipe_freeze.inc"
 
 SHORT_CODE static void profile(struct accu_result *result)
 {
@@ -16,7 +17,15 @@ SHORT_CODE static void profile(struct accu_result *result)
         test(result);
 }
 
+FREEZE_CODE static void freeze_profile(struct accu_result *result)
+{
+    if (accu_load_pipe_plan - ACCU_RDP_SHORT_FREEZE <= 2u)
+        short_freeze(result, accu_load_pipe_plan - ACCU_RDP_SHORT_FREEZE);
+    else
+        profile(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_load_pipe_status_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status", profile),
+    ACCU_ON_DEMAND(ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status", freeze_profile),
     {0},
 };
