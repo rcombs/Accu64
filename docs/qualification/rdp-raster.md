@@ -3606,3 +3606,43 @@ The addressed request revision is
 `3bd0ce373349922145b61ca78c42786fed49ba75618856e5efc042f81332bca2`.
 
 [Fixture and decoder](../rdp.md#repeated-mapped-loadblock-and-triangle-composition)
+
+## Mapped LoadBlock during visible scanout
+
+Two direct NTSC SummerCart64 cold boots passed all 96 MTV2 visits.
+Both origins use identical 320-wide RGBA16 scan data, the same
+halfline-192 END aperture and the same mapped MTC1 workload.
+Both scan planes use 2 KiB pages disjoint from the texture at
+`57F000`. The `550000` plane shares the texture's 1 MiB address group.
+
+The table gives the increase in the upload-minus-mask cost when
+H_START opens. Each signed CP0 Count range comes from intersecting
+END apertures within a reciprocal visit. Terminal CURRENT and raw
+MI.DP use independent visits.
+
+| VI origin | Triangle slots | Terminal CURRENT | Raw MI.DP |
+| --- | --- | ---: | ---: |
+| `1FE800` | Load only | +741…+1,276 | +848…+1,361 |
+| `1FE800` | Zero-area triangles | +742…+1,372 | +847…+1,361 |
+| `550000` | Load only | +1,603…+2,044 | +1,520…+1,939 |
+| `550000` | Zero-area triangles | +1,506…+1,947 | +1,613…+2,032 |
+
+The difference of those increases, `550000` minus `1FE800`,
+is +329…+1,301 terminal Count for load-only and
++134…+1,205 for zero-area triangles. The zero-area draw-by-scanout interaction
+includes zero in 32 of 32 matched brackets.
+The packet preserves the durations of the masked and upload arms
+and the individual opening and post-observer beam samples.
+
+Masked DPC_TMEM deltas are zero. With uploads, opening scanout
+moves the settled counter at `1FE800` from 13,224…13,454
+to 14,724…14,884 ticks and at `550000` from
+13,288…13,478 to 15,684…15,874 ticks.
+The independent TMEM_BUSY taps retain the full DPC_STATUS
+readbacks. They see BUSY in 45/64 upload cuts and 0/64 masked cuts.
+
+The qualified ROMs, packets and exact native comparisons are
+under `Accu64Validation/runs/e56d1562ca91c986c21b7683d7b08049029c7df49c53dba9924892fa5109bfd1/`.
+The addressed request revision is `f7a750b8def972011bab110e14bab97dcfd6291a3ba161df85d166a0d59ba3d9`.
+
+[Fixture and decoder](../rdp.md#mapped-loadblock-during-visible-scanout)
