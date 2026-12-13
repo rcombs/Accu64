@@ -55,4 +55,8 @@
 #define H_CADENCE_PACED 2
 #define H_CADENCE_PERIOD 48
 
+#define H_DPC_PLAN H_CLEAR_PLAN
+#define H_DPC_LEAD 224
+#define H_DPC_READS 6
+
 #endif

@@ -475,3 +475,38 @@ accu_h_cadence_plan_warmed:
     nop
     .balign 32
 accu_h_cadence_code_end:
+
+    .section .rodata.accu64.after_scopes.final.9.vi_h_start_dpc,"a",@progbits
+    .balign 32
+    .globl accu_h_dpc_code, accu_h_dpc_code_end, accu_h_dpc_reads, accu_h_dpc_resume
+accu_h_dpc_code:
+    andi    $t9,$s6,H_EDGE_FIELD
+    beqz    $t9,accu_h_dpc_resume
+     nop
+    addu    $t8,$s7,$s5
+    addiu   $t8,$t8,-H_DPC_LEAD
+    wait_clock $t8
+    lui     $t8,0xa410
+    lui     $t9,0xa430
+    mfc0    $t0,$9
+accu_h_dpc_reads:
+    lw      $t1,12($t8)            /* DPC_STATUS */
+    lw      $t2,0($t8)             /* DPC_START */
+    lw      $t3,8($t8)             /* DPC_CURRENT */
+    lw      $t4,4($t8)             /* DPC_END */
+    lw      $t5,20($t8)            /* DPC_BUFBUSY */
+    lw      $t6,8($t9)             /* MI_INTR */
+    mfc0    $t7,$9
+    sw      $t0,H_DPC_PLAN($s0)
+    sw      $t1,H_DPC_PLAN+4($s0)
+    sw      $t2,H_DPC_PLAN+8($s0)
+    sw      $t3,H_DPC_PLAN+12($s0)
+    sw      $t4,H_DPC_PLAN+16($s0)
+    sw      $t5,H_DPC_PLAN+20($s0)
+    sw      $t6,H_DPC_PLAN+24($s0)
+    sw      $t7,H_DPC_PLAN+28($s0)
+accu_h_dpc_resume:
+    nop                            /* Patched to the original VHS2 tap. */
+    nop
+    .balign 32
+accu_h_dpc_code_end:

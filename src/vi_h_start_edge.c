@@ -29,7 +29,7 @@ enum {
 static const uint32_t lines[EDGE_LINES] = {384, 400};
 static const uint32_t ages[EDGE_WRITES] = {H_EDGE_EARLY, 800, 2420};
 static const uint8_t horizons[FIELD_HORIZONS] = {1, 2, 4};
-static const struct tap_plan { uint32_t age, kind; } taps[EDGE_TAPS] = {
+static const struct tap_plan { uint32_t age, kind; bool frozen_dpc; } taps[EDGE_TAPS] = {
     {32, 0}, {112, 0}, {224, 0}, {384, 0}, {608, 0}, {896, 0},
     {1280, 0}, {1952, 0}, {2688, 0}, {3200, 0}, {6144, 0},
     {896, H_EDGE_LONG}, {640, H_EDGE_FIELD}, {1632, H_EDGE_FIELD | H_EDGE_LONG},
@@ -303,6 +303,13 @@ static bool clear_apertures(const struct clear_aperture *c, const struct history
            c->restore.lo - c->disable.ordered >= 6000;
 }
 
+static bool edge_quiet(struct devices d, bool frozen_dpc)
+{
+    if (frozen_dpc && (d.dpc & 2) && d.current < d.end)
+        d.dpc = 0; /* Range and status are checked by the DPC scope. */
+    return quiet(&d);
+}
+
 EDGE_CODE_ATTR static void measure(struct trial *r, unsigned line, struct history *history,
                                    struct clear_aperture *clear, const struct tap_plan *alternate_tap)
 {
@@ -333,7 +340,7 @@ EDGE_CODE_ATTR static void measure(struct trial *r, unsigned line, struct histor
     r->ri_before = *ri;
     struct devices before, after;
     sample_devices(&before);
-    if (r->initial != previous || !(r->ri_before & REFRESH_ENABLED) || !quiet(&before) ||
+    if (r->initial != previous || !(r->ri_before & REFRESH_ENABLED) || !edge_quiet(before, tap->frozen_dpc) ||
         (before.mi & 0x21)) {
         r->flags = EDGE_BAD_SETUP;
         return;
@@ -375,7 +382,7 @@ EDGE_CODE_ATTR static void measure(struct trial *r, unsigned line, struct histor
     r->last_h_start = vi[9];
     r->ri_after = *ri;
     sample_devices(&after);
-    if (!quiet(&after) || (after.mi & 0x21) || before.start != after.start ||
+    if (!edge_quiet(after, tap->frozen_dpc) || (after.mi & 0x21) || before.start != after.start ||
         before.end != after.end || before.current != after.current ||
         ((r->ri_before ^ r->ri_after) & ~REFRESH_BANK))
         r->flags |= EDGE_BAD_DEVICE;
@@ -466,3 +473,5 @@ done:
 }
 
 #include "vi_h_start_cadence.inc"
+
+#include "vi_h_start_dpc.inc"

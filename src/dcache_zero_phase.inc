@@ -544,6 +544,11 @@ static void test(struct accu_result *result)
         accu_vi_h_start_cadence(result);
         return;
     }
+    if (accu_memory_map_argument() == ACCU_VI_H_START_DPC) {
+        extern void accu_vi_h_start_dpc(struct accu_result *);
+        accu_vi_h_start_dpc(result);
+        return;
+    }
     if (accu_memory_map_argument() - ACCU_VI_H_START_EDGE_SCOPE <=
         ACCU_VI_H_START_CLEAR - ACCU_VI_H_START_EDGE_SCOPE) {
         extern void accu_vi_h_start_edge(struct accu_result *);

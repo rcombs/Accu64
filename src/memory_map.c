@@ -204,7 +204,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == ACCU_INDEX_SPACING_ID && address <= ACCU_INDEX_SPACING_PUBLICATION_MODE) ||
         (id == ACCU_DCACHE_ZERO_BANK && address <= ACCU_VI_SERVICE_STANDARD_SCALE) ||
         (id == ACCU_DCACHE_ZERO_FIRST_STORE &&
-         address - ACCU_KSEG1_DWELL_MODE <= ACCU_VI_H_START_CADENCE - ACCU_KSEG1_DWELL_MODE) ||
+         address - ACCU_KSEG1_DWELL_MODE <= ACCU_VI_H_START_DPC - ACCU_KSEG1_DWELL_MODE) ||
         (id == ACCU_SP_CPU_ISSUER && address <= ACCU_SP_STORE_BURST_MODE) ||
         (id == ACCU_RDRAM_MODE_MANUAL && manual_current_profile(address)) ||
         (id == ACCU_SP_RDRAM_ABSENT_SPACING && address <= ACCU_SP_ABSENT_MIX_LAST) ||
