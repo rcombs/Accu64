@@ -4728,6 +4728,25 @@ list, independently of the motivating SM64 trace.
 decodes the raw samples and checks the reported ordering.
 [Raw report format](results.md#text)
 
+The on-demand VYR1 profile (`RUN 1158 00000001`, then `RAW 1158`)
+replays the live, continuous and drained workloads at eight opening
+delays in reciprocal order. It uses a warmed cached observer with
+DPC_STATUS, MI_INTR and DPC_STATUS reads in one instruction-cache line.
+Each read is bounded by Count marks and a dependent register use. The
+observer keeps the last IRQ-negative triplet, the first IRQ-positive
+triplet, and the last CMD_BUSY opening and first idle return in
+registers until the capture ends. The settled CURRENT/END and DP ACK
+have their own apertures. The fixed-aperture profile retains the original
+SP, AI, beam and render guards.
+
+Decode the raw VYR1 packet with
+`python3 tools/check_rdp_resume_edges.py raw.bin --check`.
+The signed CMD_BUSY-clear minus raw MI.DP interval retains overlapping
+bounds. Busy before and idle after an IRQ-positive MI read identify a
+triplet spanning the transition. A busy value on the second STATUS
+read would instead demonstrate busy sampled after positive MI. The
+legacy Default control keeps its original STATUS and MI reads.
+
 ### Conditional second graphics yield under visible scanout
 
 ID 1475 uses the shaded-Z draw lobes
