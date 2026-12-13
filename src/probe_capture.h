@@ -135,6 +135,7 @@ enum {
     ACCU_KSU_LOAD = 1529,
     ACCU_DCACHE_TLB_ALIAS = 1530,
     ACCU_ICACHE_FILL = 1528,
+    ACCU_DPC_RESPONSE = 1531,
 };
 
 enum {

@@ -52,3 +52,4 @@ icache_index_timing_probes accu_icache_index_timing_tests
 ksu_load_probes accu_ksu_load_tests
 dcache_tlb_alias_probes accu_dcache_tlb_alias_tests
 icache_fill_probes accu_icache_fill_tests
+dpc_response_probes accu_dpc_response_tests

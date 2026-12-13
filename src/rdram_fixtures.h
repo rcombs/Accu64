@@ -26,6 +26,7 @@
 #include "icache_index_timing_layout.h"
 #include "ksu_load_layout.h"
 #include "icache_fill_layout.h"
+#include "rdp_current_response.h"
 #include "icache_redirect_collision_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
@@ -66,6 +67,10 @@ enum {
     ACCU_texture_rows_live_OFFSET = 0x5000, ACCU_texture_rows_live_BYTES = 0x80,
     ACCU_rdp_short_tmem_code_OFFSET = 0x6000, ACCU_rdp_short_tmem_code_BYTES = 0x400,
     ACCU_rdp_short_tmem_plan_OFFSET = 0x6400, ACCU_rdp_short_tmem_plan_BYTES = 0x60,
+    ACCU_dcr_commands_OFFSET = 0x1a000, ACCU_dcr_commands_BYTES = 0x400,
+    ACCU_dcr_source_OFFSET = 0x1b330, ACCU_dcr_source_BYTES = DCR_SP_BYTES + 4,
+    ACCU_dcr_code_OFFSET = 0x3b000, ACCU_dcr_code_BYTES = DCR_CODE_BYTES,
+    ACCU_dcr_work_OFFSET = 0x3c000, ACCU_dcr_work_BYTES = 0x80,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
     ACCU_raster_footprint_code_OFFSET = ACCU_RASTER_FOOTPRINT_CODE_OFFSET,
     ACCU_raster_footprint_code_BYTES = ACCU_RASTER_FOOTPRINT_CODE_BYTES,
@@ -155,6 +160,14 @@ ACCU_SCRATCH_BEFORE(tlb_alias_line, tlb_alias_guard);
 ACCU_SCRATCH_BEFORE(tlb_alias_guard, tlb_alias_code);
 ACCU_SCRATCH_BEFORE(tlb_alias_code, tlb_alias_stage);
 ACCU_SCRATCH_BEFORE(tlb_alias_stage, probe_packet);
+ACCU_SCRATCH_CHECK(dcr_commands, 0x400, 0x800);
+ACCU_SCRATCH_CHECK(dcr_source, DCR_SP_BYTES + 4, 8);
+ACCU_SCRATCH_CHECK(dcr_code, DCR_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(dcr_work, 0x80, 16);
+ACCU_SCRATCH_BEFORE(dcr_commands, dcr_source);
+ACCU_SCRATCH_BEFORE(dcr_source, dcr_code);
+ACCU_SCRATCH_BEFORE(dcr_code, dcr_work);
+ACCU_SCRATCH_BEFORE(dcr_work, probe_packet);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
 ACCU_SCRATCH_CHECK(raster_footprint_code, ACCU_RASTER_FOOTPRINT_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(texture_rows_code, 0x400, 32);
