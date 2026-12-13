@@ -1897,3 +1897,54 @@ The raw packets, fixed-PC disassembly and signed quartets are
 archived under integrated ROM SHA-256
 `e9c7ff1e82d63ca5844edaf8e8665fc00df3623b8373c7431599d8b0540d2c5e`.
 [Fixture and decoder](../rsp.md#sp_status-command-to-read-spacing)
+
+## Fixed resident SIG0 and release apertures
+
+RVP1 passed 1,664 visits per cold direct NTSC SummerCart64 boot
+with Expansion Pak. The four measured release openings are
++261, +262, +263 and +264 Count from the upper beam anchor on
+both boots. Each release write bracket is two Count wide.
+The negative HALT taps span −38…−19 Count from release across
+the cohorts. The earliest positive SP_STATUS tap apertures
+span +6…+21 Count, including the read latency. The two selected
+references pass all 1,664 visits and return the same HALT states.
+
+| Observation | Direct SC64 aperture envelope in Count |
+| --- | ---: |
+| MAC original SIG0 | 7303–7325 |
+| LQV original SIG0 | 10753–10785 |
+| MAC midpoint DMEM marker | 3653–3678 |
+| LQV midpoint DMEM marker | 5383–5415 |
+| MAC original raw MI.SP | 14563–14634 |
+| LQV original raw MI.SP | 21470–21544 |
+
+Each envelope covers quiet and close SP-first, different-page
+visits on the two boots. The marker-minus-split-sham SIG0
+interval includes zero in all 32 paired cohorts per boot.
+The split work retains the original 512 iterations per pass.
+Each joint +112 Count CURRENT tap sees 16 or 24 bytes fetched,
+and all +248 taps see the full 320 bytes.
+
+In the quiet LQV phase-zero visit at measured release age +261,
+both original-console boots return the marker sentinel inside
+[5383, 5400] Count. Selected Mupen returns the posted marker in
+that identical bracket. Across the two boots Mupen differs at
+18 of 112 phase-matched LQV marker taps per boot, 19 and 20 of
+176 original LQV SIG0 taps, and zero of 48 original LQV MI.SP
+taps. The respective MAC differences are 16 of 112, 24 of 176
+and zero of 48 on each boot. Every paired edge bracket still
+intersects. The discrepancy is observable at the local midpoint
+before SIG0. The actual first RSP issue and internal DMEM
+publication clocks remain unresolved.
+
+Ares and Mupen both pass the original 1,664-visit RVD1 deadline
+profile on the rebuilt package. The linked original sampler,
+worker and vector bodies are byte-identical to the previous
+release. The RVP1 mailbox ROM SHA-256 is
+`932dcb63f3b10c5a19215c0bd2d6e9bd3d3677304fb43c5f3133fdb9934bce1f`.
+The selected lock is
+`4360ac892507c9d2f55c2b67850d839d84d1c33bf8c1d68684f2d0a04cb5d67d`.
+Raw packets, realized apertures and signed comparisons are
+archived under integrated ROM SHA-256
+`851f5e188bfc5f623c6ced7148808dd80db2e2279d608fa9fdb24045e8ce7d47`.
+[Fixture and decoder](../rsp.md#fixed-resident-sig0-and-release-apertures)
