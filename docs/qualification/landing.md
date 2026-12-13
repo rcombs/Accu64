@@ -2,6 +2,29 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## SAM1 absent-load and gated MODE timing
+
+The integrated ROM displays `cf3aeec` and includes the cold
+SAL2 VI setup fix. It is based on upstream main `f7d9143d` and
+uses libdragon `e356bf3f56f7` with an empty exclusion list.
+Its SHA-256 is
+`549b34dc2c1ef7cf6a0cc9887be25bf724949f50b18a67a2d4ed4b210e92d06d`.
+
+The direct NTSC SummerCart64 cold Default and same-boot warm `ALL`
+each ran 1,086 rows with 417 matches, 145 timings in range,
+300 observations, one expected fault and 223 expected skips.
+There were zero verdict changes, 44 changed timing rows and 105
+changed observations. The independent #1157 timing check passed
+both batches. Host tests ran 120 cases with seven skips.
+
+Both cold SAM1 repeats and the four additional schedule, length
+and issuer cohorts passed their guest checks. The final build
+keeps the qualified SAM1 images byte-identical and changes one
+legacy SAL2 call instruction to initialize NTSC sync before
+blanking. The timed SAL2 wrapper and bodies keep their original
+addresses and bytes. The standalone timing residual is recorded
+with the [scope qualification](memory-map.md#absent-rdram-load-and-mode-timing-from-sp-dmem).
+
 ## Mapped SP source placement
 
 The unconfigured MSL1 build on main `f7d9143d` has SHA-256

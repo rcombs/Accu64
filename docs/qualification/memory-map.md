@@ -462,6 +462,56 @@ throughout. All guards and result signatures passed.
 
 [Fixture and decoder](../memory-map.md#absent-rdram-load-use-spacing-from-sp-dmem)
 
+The pre-change integrated ROM and first SAM1 build both returned
+before capture when cold-started directly into the default #1494
+scope. Explicit NTSC geometry initialization let the scope
+complete all 16 visits and pass its guest checks. Its immediate
+contrast overlapped the archived standalone band. Its spaced
+contrast was +1,810…+1,863 Count versus +1,885…+1,952 archived.
+The integrated capture retained raw MI.INTR `0x08`, while the
+archived standalone reads were zero. The timing bands remain
+as published and the capture retains this signed residual.
+
+
+## Absent RDRAM load and MODE timing from SP DMEM
+
+SAM1 uses the NTSC N64 with Expansion Pak, SummerCart64 direct boot,
+four neutral controllers and the guarded empty VI window. The
+64-group interleaved scope ROM SHA-256 is
+`3c0a481d565bb6ac5cb36df97f825510adae72b91b3da7c267c762965b50523c`.
+Both independent cold captures completed four arms with identical
+masked installed selector readbacks and zero absent readbacks.
+The other length and schedule cohorts keep their own raw Count
+brackets, canaries and device state.
+
+| DMEM schedule | Absent LW | Gated MODE | Both | Both minus the sum |
+| --- | ---: | ---: | ---: | ---: |
+| 64 interleaved, two cold boots | +97…+98 | +207 | +319…+320 | +14…+16 |
+| 64 grouped | +103 | +192 | +321 | +26 |
+| 256 interleaved | +493 | +842 | +1,290 | −45 |
+| 256 grouped | +456 | +791 | +1,261 | +14 |
+
+The first three columns are CP0 Count relative to the all-local
+arm. The warmed cached issuer at 64 interleaved groups measured
++144 for LW, +192 for MODE and +355 for the combined arm.
+On the same 64-group DMEM ROM, pinned ares and Mupen64Plus gave
+−640 and −864 Count for the absent LW and zero for the MODE
+contrast. Both emulators completed the four functional arms.
+The exact native lock SHA-256 is
+`c5be23a9d258cb8c07f2db44db0c6e48de253389c419a6031eff0ece90e226ed`.
+
+In discovery the 256-group interleaved mixed-data arm added
+2,937–2,985 Count, and its MODE arm added another 807–813.
+Both diagnostic boots retained the completed guards for those
+intervals. A recorder-free repeated-data-store run later changed
+the closing installed-selector reads. The gated no-MODE control
+reproduced the change, and the all-DMEM control retained the
+original values. The qualified scope confines ordinary SW to
+DMEM and keeps those discovery results separate from its timing
+comparisons. The discovery archive is indexed by SHA-256
+`e6b542b6fa721e4f3012e3288436cdd28174cd7e5920f900e20a554ddc721147`.
+
+[Fixture and decoder](../memory-map.md#absent-rdram-load-and-mode-timing-from-sp-dmem)
 
 ## Uncached RDRAM opcode timing within a VI line
 
