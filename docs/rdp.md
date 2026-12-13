@@ -4337,6 +4337,37 @@ FullSync and ACK. It groups TMEM_BUSY and GCLK independently and
 keeps the observer orders and counter reads in separate packets.
 [Console qualification](qualification/rdp-texture.md#two-upload-status-and-counter-transitions)
 
+#### Short LoadBlock ownership and retirement
+
+`RUN 1467 04000000` selects TMS1. It uses the paired-load fixture's
+stopped VI, command arena and tagged readback. The primer seeds TMEM
+and binds a width-32 RGBA16 donor. The measured list is one LoadSync,
+one LoadBlock or equal-size NoOp, and one FullSync. Both 128-byte
+donors use the same TMEM destination and zero texture coordinates,
+with DXT 256 and source offsets 0 and 128 in one 2 KiB row.
+A separate 512-byte load and its NoOp control keep the other settings.
+
+The fixed cached sampler brackets END and polls either both
+TMEM_BUSY transitions, terminal CURRENT, or raw MI.DP. Other visits
+take one STATUS, DPC_TMEM or DPC_CLOCK sample at each programmed
+age. An idle CLOCK bracket immediately before END anchors clock
+progress. All counter taps record their actual CPU read brackets.
+The decoder uses overlap between those openings to compare the
+separate taps and the LoadSync/NoOp control. A busy STATUS belongs
+to its independently timed visit.
+
+The guest checks the owner transitions, zero NoOp TMEM increments,
+the size ordering of the settled counter, the translated texture
+tags and untouched TMEM line, source and surface guards, and the
+fresh terminal IRQ and ACK. Signed diagnostics report CURRENT and
+IRQ independently of the owner interval.
+
+```sh
+# RUN 1467 04000000
+# RAW 1467
+python3 -B tools/check_rdp_short_tmem.py --check report.bin
+```
+
 ### Two RGBA16 uploads before COPY readback
 
 The standalone `tmem-dependency.z64` uses private RGBA16
