@@ -5040,3 +5040,24 @@ main batches is test #383's long output-wait interval. The failure
 persists with VI stopped after alignment. The trace retains normal
 producer and command-fetch brackets and a late raw DP completion.
 The integrated landing gate remains blocked on this build.
+
+## Combined device and timing scopes
+
+The combined direct SummerCart64 ROM SHA-256 is
+`5f274ce59996f5f8f97a07a9044a16c23ab3a379f050481cd38f41586c4b67f1`.
+It passed cold Default and warm ALL with 1,090 rows in each. Each
+generation preserved all 1,086 shared verdicts from the prior main
+ROM. The new KSU row passed and the three new on-demand rows reported
+their expected batch skips. The strict #1157 timing and #1163
+chronology checks passed for both generations. The host suite ran
+120 tests with seven skips.
+
+The initial combined ROM exceeded its result-table capacity by one
+startup row. After correcting capacity, a boot with progress markers
+completed the tests and stalled at the first result page. The linked
+IMEM refresh trace was 2,904 bytes in a 2,856-byte stack reservation.
+The final build checks catalog capacity at link time and reserves at
+least the full trace size without changing the fixture's timed code
+or scoring. Tests #383 and #396 passed in both final generations.
+The combined archive retains the failed progress trace, the exact
+prior main control, and a manifest of the original topic tips.
