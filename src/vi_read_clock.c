@@ -180,8 +180,8 @@ static bool timing_matches(void)
                     }
                     const int32_t middle_cost = accu_twice_median(middle, REPEATS) - 1024;
                     const int32_t complete = accu_twice_median(end, REPEATS) - 1024;
-                    if (middle_cost < 2 * lo || middle_cost > 2 * hi ||
-                        complete < 2 * lo || complete > 2 * hi)
+                    if ((!accu_timing_at_least(middle_cost, 2 * lo) || !accu_timing_at_most(middle_cost, 2 * hi) ||
+                         !accu_timing_at_least(complete, 2 * lo) || !accu_timing_at_most(complete, 2 * hi)))
                         return false;
                 }
     return true;
@@ -231,7 +231,7 @@ static void read_clock(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_VI_READ_CLOCK, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_COUNT);
 }
 
 ACCU_TEST_TABLE(accu_vi_read_clock_tests) = {

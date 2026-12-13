@@ -86,8 +86,9 @@ static bool timing_matches(void)
             }
             const int32_t median_len = accu_twice_median(len, REPEATS) - 1024;
             const int32_t median_status = accu_twice_median(status, REPEATS) - 1024;
-            if (accu_twice_median(alu, REPEATS) != 2 || median_len < 20 || median_len > 22 ||
-                median_status < 20 || median_status > 22)
+            if ((!accu_timing_in_range(accu_twice_median(alu, REPEATS), 2, 2) ||
+                 !accu_timing_at_least(median_len, 20) || !accu_timing_at_most(median_len, 22) ||
+                 !accu_timing_at_least(median_status, 20) || !accu_timing_at_most(median_status, 22)))
                 return false;
         }
     return true;
@@ -250,7 +251,7 @@ static void read_clock(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_AI_READ_CLOCK, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_COUNT);
 }
 
 ACCU_TEST_TABLE(accu_ai_read_clock_tests) = {

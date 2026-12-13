@@ -152,10 +152,11 @@ static CONTROL_LATE(measure) void control_trial(volatile struct control_trial *r
         accu_si_posted_control_access(&r->access, read, write, r->tag);
     enable_interrupts();
     volatile const struct control_access *const a = &r->access;
-    if (a->offer[1] - a->offer[0] > 128 ||
-        (read && (a->read[0] - a->offer[1] > 64 || a->read[1] - a->read[0] > WINDOW_COUNT ||
-                  a->post.lo - a->read[1] > 16)) ||
-        a->post.hi - a->post.lo > 128)
+    if ((!accu_timing_at_most(a->offer[1] - a->offer[0], 128) ||
+         (read && (!accu_timing_at_most(a->read[0] - a->offer[1], 64) ||
+                   !accu_timing_at_most(a->read[1] - a->read[0], WINDOW_COUNT) ||
+                   !accu_timing_at_most(a->post.lo - a->read[1], 16))) ||
+         !accu_timing_at_most(a->post.hi - a->post.lo, 128)))
         r->failed |= OWNER_TIMING;
 
     /* An immediate neighbor read can change the destination of a
@@ -212,7 +213,7 @@ static CONTROL_LATE(run) void si_posted_control(struct accu_result *result)
     p->ready = 1;
     fence();
     accu_probe_capture(SI_COMPLETION_OWNER, ACCU_SCRATCH(probe_packet), sizeof(*p));
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, OWNER_TIMING);
 }
 
 static CONTROL_LATE(dispatch) void si_posted_profiles(struct accu_result *result)

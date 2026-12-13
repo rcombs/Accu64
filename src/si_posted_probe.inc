@@ -124,10 +124,9 @@ static PIF_LATE(history) void pif_probe_history(volatile struct pif_probe_trial 
         return;
     }
     const uint32_t age = a->first.lo - a->ack[1];
-    if (a->offer[1] - a->offer[0] > 128 ||
-        a->ack[1] - a->ack[0] > 128 || a->before.hi - a->before.lo > 128 ||
-        age < r->delay || age - r->delay > 128 ||
-        a->first.hi - a->first.lo > WINDOW_COUNT)
+    if ((!accu_timing_at_most(a->offer[1] - a->offer[0], 128) || !accu_timing_at_most(a->ack[1] - a->ack[0], 128) ||
+         !accu_timing_at_most(a->before.hi - a->before.lo, 128) || !accu_timing_at_least(age, r->delay) ||
+         !accu_timing_at_most(age - r->delay, 128) || !accu_timing_at_most(a->first.hi - a->first.lo, WINDOW_COUNT)))
         r->failed |= OWNER_TIMING;
     if (a->first.value != packet_word(0))
         r->failed |= OWNER_WORDS;
@@ -161,11 +160,13 @@ static PIF_LATE(edge) void pif_probe_edge(volatile struct pif_probe_trial *r, ui
 
     volatile const struct pif_probe_access *const a = &r->access;
     const uint32_t age = a->first.lo - a->offer[1];
-    if (a->offer[1] - a->offer[0] > 128 || age < r->delay || age - r->delay > 64 ||
-        a->first.hi - a->first.lo > 128 || a->second.lo - a->first.hi > 8 ||
-        a->second.hi - a->second.lo > 128 ||
-        (train && (a->before.lo - a->offer[1] >= r->delay - PIF_PROBE_TRAIN_LEAD ||
-                  a->before.hi - a->before.lo > 128 || a->first.lo - a->before.hi > 256)))
+    if ((!accu_timing_at_most(a->offer[1] - a->offer[0], 128) || !accu_timing_at_least(age, r->delay) ||
+         !accu_timing_at_most(age - r->delay, 64) || !accu_timing_at_most(a->first.hi - a->first.lo, 128) ||
+         !accu_timing_at_most(a->second.lo - a->first.hi, 8) ||
+         !accu_timing_at_most(a->second.hi - a->second.lo, 128) ||
+         (train && (!accu_timing_at_most(a->before.lo - a->offer[1], (r->delay - PIF_PROBE_TRAIN_LEAD) - 1) ||
+                    !accu_timing_at_most(a->before.hi - a->before.lo, 128) ||
+                    !accu_timing_at_most(a->first.lo - a->before.hi, 256)))))
         r->failed |= OWNER_TIMING;
 
     /* Begin ordinary owner polling only after every one-shot aperture.
@@ -230,7 +231,7 @@ static PIF_LATE(probe) void si_posted_probe(struct accu_result *result)
     p->ready = 1;
     fence();
     accu_probe_capture(SI_COMPLETION_OWNER, ACCU_SCRATCH(probe_packet), sizeof(*p));
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, OWNER_TIMING);
 }
 
 static PIF_LATE(dispatch) void si_posted_scope(struct accu_result *result)

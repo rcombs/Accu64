@@ -212,7 +212,7 @@ static int32_t upper(struct edge a, struct edge b)
 
 static bool within(struct edge a, struct edge b, int32_t lo, int32_t hi)
 {
-    return lower(a, b) >= lo && upper(a, b) <= hi;
+    return accu_timing_at_least(lower(a, b), lo) && accu_timing_at_most(upper(a, b), hi);
 }
 
 static uint32_t queued_bytes(const struct activity *a)
@@ -277,12 +277,12 @@ static bool arm(struct vi_arm *t, bool active)
         if (s.mi & MI_VI) {
             const unsigned i = t->interrupts;
             if (i >= IRQS) {
-                t->failed |= BAD_IRQ;
+                t->failed |= BAD_IRQ | BAD_BEAM;
                 break;
             }
             t->irq[i] = (struct edge){clear, s};
             if (line(s.current) < IRQ_LINE - 2 || line(s.after) > IRQ_LINE + 2)
-                t->failed |= BAD_IRQ;
+                t->failed |= BAD_IRQ | BAD_BEAM;
             if (i == 0) {
                 while (vi_count() - s.hi < HOLD_COUNT) {}
                 t->held = beam();
@@ -312,6 +312,8 @@ static bool arm(struct vi_arm *t, bool active)
             t->failed |= BAD_IRQ;
         for (unsigned i = 0; i < FIELDS; ++i) {
             const struct edge previous = i ? t->field[i - 1] : t->launch;
+            if (((previous.now.current ^ t->field[i].now.current) & 1u) == 0)
+                t->failed |= BAD_BEAM;
             if (!within(t->field[i], previous, FIELD_MIN, FIELD_MAX) ||
                 ((previous.now.current ^ t->field[i].now.current) & 1u) == 0)
                 t->failed |= BAD_FIELD;
@@ -422,6 +424,9 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
         !stable_audio(&r->promoted, false) || queued_bytes(&r->promoted) >= queued_bytes(&r->before))
         r->failed |= BAD_AI;
     if (!saw_vi || (r->vi.before.mi & MI_VI) || line(r->vi.now.current) < PROMOTION_LINE - 2 ||
+        line(r->vi.now.after) > PROMOTION_LINE + 2)
+        r->failed |= BAD_BEAM;
+    if (!saw_vi || (r->vi.before.mi & MI_VI) || line(r->vi.now.current) < PROMOTION_LINE - 2 ||
         line(r->vi.now.after) > PROMOTION_LINE + 2 ||
         !within(r->vi, r->ai, -PROMOTION_PHASE_WINDOW, PROMOTION_PHASE_WINDOW))
         r->failed |= BAD_IRQ;
@@ -452,6 +457,8 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
             }
             prev = s;
         } while (prev.hi - r->vi.now.hi <= FIELD_MAX);
+        if (!r->next_vi.now.hi || ((r->next_vi.now.current ^ r->vi.now.current) & 1u) == 0)
+            r->failed |= BAD_BEAM;
         if (!r->next_vi.now.hi || !within(r->next_vi, r->vi, FIELD_MIN, FIELD_MAX) ||
             ((r->next_vi.now.current ^ r->vi.now.current) & 1u) == 0)
             r->failed |= BAD_FIELD;
@@ -560,7 +567,7 @@ void accu_vi_rollover(struct accu_result *result)
      * descriptors have drained and the RSP is halted. */
     if (trace->valid && trace->arm[trace->valid - 1].completed)
         flags |= promotion_pair() << 24;
-    accu_exact(result, flags, 0);
+    accu_exact_scored(result, flags, (BAD_IRQ | BAD_FIELD) * UINT32_C(0x01010101));
 }
 
 static void emit_point(struct text_chunk *chunk, rdp_vi_text_line emit, unsigned arm, const char *kind,

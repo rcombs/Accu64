@@ -116,6 +116,13 @@ DIVIDER_CODE static void divider_check(struct divider_arm *arm, uint32_t mask)
     /* The long-baseline clock check spans the sample aperture. Isolated
        readback steps are counted separately from the large upward wraps. */
     const unsigned total_ticks = arm->wraps * period + first_low - previous;
+    const uint64_t target = (uint64_t)total_ticks * DIVIDER_COUNT_HZ;
+    const uint64_t slack = (uint64_t)DIVIDER_CLOCK_SLACK * DIVIDER_COUNT_HZ;
+    const uint32_t lower = target < slack ? 0 : (target - slack + DIVIDER_TICK_HZ - 1) / DIVIDER_TICK_HZ;
+    const uint32_t upper = (target + slack) / DIVIDER_TICK_HZ;
+    accu_timing_overlaps(previous_lo - first->middle - 1, previous_hi - first->lo + 1, lower, upper);
+    if (arm->wraps < 4 || greatest >= period || greatest + 192 < arm->rate || odd_steps > DIVIDER_MAX_ODD_STEPS)
+        arm->flags |= DIVIDER_BAD_STAMPS;
     if (arm->wraps < 4 || greatest >= period || greatest + 192 < arm->rate ||
         odd_steps > DIVIDER_MAX_ODD_STEPS ||
         !divider_clock_fits(total_ticks, previous_lo - first->middle - 1, previous_hi - first->lo + 1))
@@ -205,5 +212,5 @@ DIVIDER_CODE static void ai_divider_scope(struct accu_result *r)
 done:
     data_cache_hit_writeback(trace, sizeof *trace);
     accu_probe_capture(AI_BOOT_SETUP_ID, trace, sizeof *trace);
-    accu_exact(r, trace->flags, 0);
+    accu_exact_scored(r, trace->flags, DIVIDER_BAD_CLOCK);
 }

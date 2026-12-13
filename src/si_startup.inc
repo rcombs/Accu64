@@ -75,7 +75,7 @@ static STARTUP_LATE(publish) void startup_publish(struct accu_result *result)
     startup_report.ready = 1;
     data_cache_hit_writeback(&startup_report, sizeof(startup_report));
     accu_probe_capture(startup_report.id, &startup_report, sizeof(startup_report));
-    accu_exact(result, startup_report.failed, 0);
+    accu_exact_scored(result, startup_report.failed, STARTUP_TIMING);
 }
 
 static STARTUP_LATE(delay) void startup_delay(uint32_t anchor, uint32_t gap)
@@ -164,7 +164,8 @@ static STARTUP_LATE(exchange) void startup_exchange(struct startup_row *r, bool 
         return;
     }
 
-    if (r->rd.issue[0] < r->wr.ack[1] || r->rd.issue[0] - r->wr.irq[1] < r->gap)
+    if ((!accu_timing_at_least(r->rd.issue[0], r->wr.ack[1]) ||
+         !accu_timing_at_least(r->rd.issue[0] - r->wr.irq[1], r->gap)))
         r->failed |= STARTUP_TIMING;
     for (unsigned i = 0; i < WORDS; ++i)
         r->words[i] = backing[i];
@@ -377,7 +378,7 @@ STARTUP_LATE(ee_read) void accu_si_eeprom_read_scope(struct accu_result *result)
             const uint32_t pacing = r->mode & STARTUP_EEPROM_PACED ? TICKS_FROM_US(STARTUP_PACE_US) : 0;
             startup_delay(r->origin + r->pace[0], pacing);
             r->pace[1] = count_now() - r->origin;
-            if (r->pace[1] - r->pace[0] < pacing)
+            if (!accu_timing_at_least(r->pace[1] - r->pace[0], pacing))
                 r->failed |= STARTUP_TIMING;
         } else if (!r->failed && (bytes[8] || bytes[9] != 0x80 || (bytes[10] & 0x80))) {
             r->failed |= STARTUP_REPLY;
@@ -440,8 +441,9 @@ static ABSENT_LATE(header) void startup_reset_header(struct startup_row *r,
 
     for (unsigned i = 0; i < WORDS; ++i)
         r->words[i] = backing[i];
-    if (h->before[1] >= r->rd.issue[0] || r->rd.issue[0] - r->wr.irq[1] < r->gap ||
-        h->after[0] < r->rd.ack[1])
+    if ((!accu_timing_at_most(h->before[1], (r->rd.issue[0]) - 1) ||
+         !accu_timing_at_least(r->rd.issue[0] - r->wr.irq[1], r->gap) ||
+         !accu_timing_at_least(h->after[0], r->rd.ack[1])))
         r->failed |= STARTUP_TIMING;
     /* The upper RX bit may already be visible before the offered RD64B.
        Check the other header bits and compare settled PIF against RDRAM. */

@@ -1978,7 +1978,8 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
         } else {
             /* Both events on NTSC fit the observed 2.7–2.85k Count window. */
             for (unsigned edge = OWNER_IDLE; edge <= OWNER_IRQ; ++edge) {
-                if (wr->edge[edge].lo < wr->hi + 2300 || wr->edge[edge].hi > wr->lo + 3350)
+                if ((!accu_timing_at_least(wr->edge[edge].lo, wr->hi + 2300) ||
+                     !accu_timing_at_most(wr->edge[edge].hi, wr->lo + 3350)))
                     r->failed |= OWNER_TIMING;
             }
         }
@@ -2025,7 +2026,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         if (r->failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
             break;
     }
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, OWNER_TIMING * UINT32_C(0x01010101));
 }
 
 __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *chunk,

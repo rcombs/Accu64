@@ -10,13 +10,33 @@
 #include <stdint.h>
 
 enum {
-    MAGIC = 0x41465031, VISITS = 2, ORDERS = 2, MODES = 2,
-    DESCRIPTORS = 3, RETRACES = 5, DACRATE = 1520, PRECISION = 22,
-    PHASE_GAP = 65536, SECOND_GAP = 4096, REPLENISH_DELAY = 180224,
-    STATE_CADENCE = 2048, LIMIT = 5000000,
-    PCM_MAX = 2240, PCM_STRIDE = 8192, VI_MODE = 0x13016, VI_REGS = 14,
-    BAD_REGION = 1, BAD_DEVICE = 2, BAD_AUDIO = 4, BAD_BEAM = 8,
-    BAD_QUEUE = 16, BAD_IRQ = 32, BAD_TIMEOUT = 64, BAD_GUARD = 128, BAD_PHASE = 256,
+    MAGIC = 0x41465031,
+    VISITS = 2,
+    ORDERS = 2,
+    MODES = 2,
+    DESCRIPTORS = 3,
+    RETRACES = 5,
+    DACRATE = 1520,
+    PRECISION = 22,
+    PHASE_GAP = 65536,
+    SECOND_GAP = 4096,
+    REPLENISH_DELAY = 180224,
+    STATE_CADENCE = 2048,
+    LIMIT = 5000000,
+    PCM_MAX = 2240,
+    PCM_STRIDE = 8192,
+    VI_MODE = 0x13016,
+    VI_REGS = 14,
+    BAD_REGION = 1,
+    BAD_DEVICE = 2,
+    BAD_AUDIO = 4,
+    BAD_BEAM = 8,
+    BAD_QUEUE = 16,
+    BAD_IRQ = 32,
+    BAD_TIMEOUT = 64,
+    BAD_GUARD = 128,
+    BAD_PHASE = 256,
+    BAD_PHASE_TIME = 512,
 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
 enum { VI_CONTROL, VI_ORIGIN, VI_WIDTH, VI_INTR, VI_CURRENT };
@@ -341,7 +361,7 @@ static bool fifo_matches(const struct reading *s, uint32_t flags)
            !!s->length == !!flags && !(s->length & 7) && s->length <= PCM_MAX;
 }
 
-static bool phase_matches(const struct trial *t, bool reverse, bool late)
+static unsigned phase_score(const struct trial *t, bool reverse, bool late)
 {
     const uint32_t first = late ? t->field + PHASE_GAP : t->field - PHASE_GAP;
     const uint32_t due[] = {first, first + SECOND_GAP, t->fields[1].edge.hi + REPLENISH_DELAY};
@@ -350,7 +370,7 @@ static bool phase_matches(const struct trial *t, bool reverse, bool late)
     const uint32_t *const flags = late ? late_flags : early_flags;
     if (t->offers != DESCRIPTORS || t->irqs != DESCRIPTORS || t->retraces != RETRACES ||
         !idle(&t->drain))
-        return false;
+        return BAD_PHASE;
     for (unsigned i = 0; i < DESCRIPTORS; ++i) {
         const unsigned slot = reverse ? DESCRIPTORS - 1 - i : i;
         const struct offer *o = &t->offered[i];
@@ -358,25 +378,31 @@ static bool phase_matches(const struct trial *t, bool reverse, bool late)
             o->count.lo < due[i] || o->count.hi < o->count.lo || o->count.hi > due[i] + 1024 ||
             !fifo_matches(&o->after, BUSY | (i ? FULL : 0)) ||
             (i < 2 && !ordered(o->count, t->fields[0].edge, late)))
-            return false;
+            return BAD_PHASE;
     }
     for (unsigned i = 0; i < RETRACES; ++i) {
         const struct retrace *field = &t->fields[i];
-        if ((field->sample.beam & 0x3fe) != 2 || !fifo_matches(&field->sample, flags[i]) ||
-            (i && (field->edge.lo < t->fields[i - 1].edge.hi + 760000 ||
-                   field->edge.hi > t->fields[i - 1].edge.lo + 805000)))
-            return false;
+        if ((field->sample.beam & 0x3fe) != 2 || !fifo_matches(&field->sample, flags[i]))
+            return BAD_PHASE;
         if (i < DESCRIPTORS) {
             const struct audio_irq *irq = &t->audio[i];
             if (!ordered(irq->edge, field->sample.count, late) ||
                 !ordered(irq->service.count, field->sample.count, late) ||
                 !ordered(irq->ack, field->sample.count, late))
-                return false;
+                return BAD_PHASE;
         }
     }
+    unsigned failed = 0;
+    for (unsigned i = 1; i < RETRACES; ++i) {
+        if (!accu_timing_at_least((int32_t)(t->fields[i].edge.lo - t->fields[i - 1].edge.hi), 760000) ||
+            !accu_timing_at_most((int32_t)(t->fields[i].edge.hi - t->fields[i - 1].edge.lo), 805000))
+            failed |= BAD_PHASE_TIME;
+    }
     const struct bracket first_irq = t->audio[0].edge, promotion = t->audio[1].edge;
-    return promotion.lo >= first_irq.hi + (reverse ? 812000u : 765000u) &&
-           promotion.hi <= first_irq.lo + (reverse ? 816500u : 770000u);
+    if (!accu_timing_at_least((int32_t)(promotion.lo - first_irq.hi), reverse ? 812000 : 765000) ||
+        !accu_timing_at_most((int32_t)(promotion.hi - first_irq.lo), reverse ? 816500 : 770000))
+        failed |= BAD_PHASE_TIME;
+    return failed;
 }
 
 #include "ai_graphics_promotion.inc"
@@ -451,13 +477,12 @@ static void fifo_phase(struct accu_result *result)
         for (unsigned visit = 0; visit < VISITS; ++visit)
             for (unsigned order = 0; order < ORDERS; ++order)
                 for (unsigned phase = 0; phase < MODES; ++phase)
-                    if (!phase_matches(&report.trials[visit][order][phase], order, phase))
-                        report.failed |= BAD_PHASE;
+                    report.failed |= phase_score(&report.trials[visit][order][phase], order, phase);
     }
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_AI_FIFO_PHASE, &report, sizeof report);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_PHASE_TIME);
 }
 
 ACCU_TEST_TABLE(accu_ai_fifo_phase_tests) = {

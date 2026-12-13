@@ -238,6 +238,7 @@ VI_SERVICE_CODE static unsigned service_grade(const struct service_report *p)
         for (unsigned origin = 0; origin < ORIGINS; ++origin)
             for (unsigned scale = 0; scale < SERVICE_SCALES; ++scale) {
                 bool matched = false, quiet_slot = false, delayed_slot = false;
+                int32_t nearest = INT32_MAX, largest = INT32_MIN;
                 for (unsigned phase = 0; phase < SERVICE_PHASES; ++phase) {
                     const struct service_row *const closed = &p->rows[visit][phase][origin][0][scale][SERVICE_TRAIN];
                     const struct service_row *const opened = &p->rows[visit][phase][origin][1][scale][SERVICE_TRAIN];
@@ -255,13 +256,21 @@ VI_SERVICE_CODE static unsigned service_grade(const struct service_report *p)
                         matched = true;
                         const int32_t extra = (y.close - y.issue) - (x.close - x.issue);
                         quiet_slot |= extra >= -2 && extra <= 2;
+                        if ((int64_t)extra * extra < (int64_t)nearest * nearest)
+                            nearest = extra;
+                        if (extra > largest)
+                            largest = extra;
                         delayed_slot |= extra >= 8;
                     }
                 }
                 if (!matched)
                     flags |= SERVICE_BAD_MATCH;
-                else if (!quiet_slot || !delayed_slot)
-                    flags |= SERVICE_BAD_PATTERN;
+                else {
+                    (void)accu_timing_in_range(nearest, -2, 2);
+                    (void)accu_timing_at_least(largest, 8);
+                    if (!quiet_slot || !delayed_slot)
+                        flags |= SERVICE_BAD_PATTERN;
+                }
             }
     return flags;
 }
@@ -335,5 +344,5 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
         p->flags |= service_grade(p);
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_DCACHE_ZERO_BANK, p, sizeof *p);
-    accu_exact(result, p->flags, 0);
+    accu_exact_scored(result, p->flags, SERVICE_BAD_PATTERN);
 }

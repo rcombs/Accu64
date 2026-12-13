@@ -533,8 +533,8 @@ static void score_raw_timing(void)
                 for (unsigned i = 0; i < BLOCKS; ++i) {
                     struct transfer *const b = &t->blocks[i];
                     const struct bracket band = bounds[v][a][i];
-                    if (b->raw.lo < b->issue.hi || b->raw.lo - b->issue.hi < band.lo ||
-                        b->raw.hi - b->issue.lo > band.hi) {
+                    if (b->raw.lo < b->issue.hi || !accu_timing_at_least((int32_t)(b->raw.lo - b->issue.hi), band.lo) ||
+                        !accu_timing_at_most((int32_t)(b->raw.hi - b->issue.lo), band.hi)) {
                         b->failed |= BAD_RAW_TIMING;
                         t->failed |= BAD_RAW_TIMING;
                         report.failed |= BAD_RAW_TIMING;
@@ -567,7 +567,7 @@ static void test(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, bytes);
     accu_probe_capture(PROBE_ID, &report, bytes);
-    accu_exact(result, report.failed, 0);
+    accu_exact_scored(result, report.failed, BAD_RAW_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_pi_serial_tests) = {

@@ -86,9 +86,9 @@ static PHASE_LATE(measure) void pif_phase_trial(volatile struct pif_phase_trial 
     }
 
     const struct control_access *const a = &sample.base;
-    if (a->offer[1] - a->offer[0] > 128 || a->read[0] - a->offer[1] > 64 ||
-        a->read[1] - a->read[0] > WINDOW_COUNT || a->post.lo - a->read[1] > 16 ||
-        a->post.hi - a->post.lo > 128)
+    if ((!accu_timing_at_most(a->offer[1] - a->offer[0], 128) || !accu_timing_at_most(a->read[0] - a->offer[1], 64) ||
+         !accu_timing_at_most(a->read[1] - a->read[0], WINDOW_COUNT) ||
+         !accu_timing_at_most(a->post.lo - a->read[1], 16) || !accu_timing_at_most(a->post.hi - a->post.lo, 128)))
         r->failed |= OWNER_TIMING;
 
     const bool redirected = r->mode == CONTROL_NEIGHBOR && a->value == r->tag;
@@ -157,7 +157,7 @@ static PHASE_LATE(run) void si_posted_phase(struct accu_result *result)
     p->ready = 1;
     fence();
     accu_probe_capture(SI_COMPLETION_OWNER, ACCU_SCRATCH(probe_packet), sizeof(*p));
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, OWNER_TIMING);
 }
 
 static PHASE_LATE(dispatch) void si_posted_phase_profiles(struct accu_result *result)

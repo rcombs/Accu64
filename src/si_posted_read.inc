@@ -90,9 +90,10 @@ static POSTED_LATE(measure) void posted_read_trial(volatile struct posted_trial 
         r->failed |= OWNER_DIRECT;
     if (address) {
         const uint32_t offset = a->read_lo - a->offer_hi;
-        if (a->offer_hi - a->offer_lo > 128 || a->accept_hi - a->offer_hi > 128 ||
-            offset < delay || offset - delay > 160 || a->read_hi - a->read_lo > WINDOW_COUNT ||
-            a->post_hi - a->read_hi > 128)
+        if ((!accu_timing_at_most(a->offer_hi - a->offer_lo, 128) ||
+             !accu_timing_at_most(a->accept_hi - a->offer_hi, 128) || !accu_timing_at_least(offset, delay) ||
+             !accu_timing_at_most(offset - delay, 160) || !accu_timing_at_most(a->read_hi - a->read_lo, WINDOW_COUNT) ||
+             !accu_timing_at_most(a->post_hi - a->read_hi, 128)))
             r->failed |= OWNER_TIMING;
         const uint32_t expect = target == POSTED_WORD ? (write ? SI_POSTED_TAG : packet_word(0)) : SI_POSTED_GUARD;
         if (target != POSTED_STATUS && a->value != expect)
@@ -223,7 +224,7 @@ static POSTED_LATE(run) void si_posted_read(struct accu_result *result)
     p->ready = 1;
     fence();
     accu_probe_capture(SI_COMPLETION_OWNER, ACCU_SCRATCH(probe_packet), sizeof(*p));
-    accu_exact(result, p->failed, 0);
+    accu_exact_scored(result, p->failed, OWNER_TIMING);
 }
 
 #undef POSTED_LATE

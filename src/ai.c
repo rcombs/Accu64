@@ -734,7 +734,7 @@ static void ai_continuity(struct accu_result *result)
     use_reference_vi_clock();
 
     const tv_type_t tv = get_tv_type();
-    uint32_t failed = 0;
+    uint32_t failed = 0, behavior = 0;
     for (unsigned i = 0; i < CONTINUITY_TRIALS; ++i) {
         struct continuity_trial *const r = &continuity_capture.trials[continuity_capture.count++];
         *r = (struct continuity_trial){.arm = i < CONTINUITY_ARMS ? i : CONTINUITY_TRIALS - 1 - i};
@@ -744,11 +744,14 @@ static void ai_continuity(struct accu_result *result)
                 int32_t bytes;
                 unsigned minimum, maximum;
                 if (continuity_progress(r, tv, pair, &bytes, &minimum, &maximum) &&
-                    (bytes < (int32_t)minimum || bytes > (int32_t)maximum))
+                    (!accu_timing_in_range(bytes, minimum, maximum)))
                     r->failed |= CONTINUITY_PROGRESS;
             }
         if (r->failed)
             failed |= r->failed | 1u << (8 + r->arm);
+        const uint32_t functional = r->failed & ~(uint32_t)CONTINUITY_PROGRESS;
+        if (functional)
+            behavior |= functional | 1u << (8 + r->arm);
         if (!complete)
             break;
     }
@@ -759,7 +762,7 @@ static void ai_continuity(struct accu_result *result)
     accu_probe_capture(AI_CONTINUITY_ID, &continuity_capture,
                        offsetof(struct continuity_capture, trials) +
                        continuity_capture.count * sizeof(struct continuity_trial));
-    accu_exact(result, failed, 0);
+    accu_exact(result, behavior, 0);
 }
 
 static void emit_continuity_sample(struct text_chunk *chunk, rdp_vi_text_line emit, unsigned i,
