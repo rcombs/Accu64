@@ -33,7 +33,7 @@ until it has been run under those conditions.
 | 300–304 | `dpc-start-gclk-n64-01` | Empty, NOP and FullSync controls, settled cursor/clock and MI.DP behavior |
 | 305 | [Wrapped low-RDRAM FullSync](rdp.md#wrapped-low-rdram-fullsync) | Independent second raw MI.DP during SP execution, low-address fetch, masked opcode and queued START |
 | 306 | [Covered COPY triangle and FullSync stall](rdp.md#covered-copy-triangle-and-fullsync-stall) | Manual-only COPY16 stall with pre- and post-triangle FullSync, raw MI.DP and DPC state, raster markers, and independent control arms |
-| 307–308 | [COPY32 rectangle](rdp.md#standalone-copy32-rectangle-and-fresh-start) | Two exact pixel patterns, independent post-copy marker, acknowledged FullSync and subsequent START and FullSync |
+| 307–308 | [COPY32 rectangle](rdp.md#standalone-copy32-rectangle-and-fresh-start) | Two exact pixel patterns, post-copy marker, acknowledged FullSync and fresh START. [CRF1](rdp.md#copy-rectangle-footprint-and-packing) crosses span length and X alignment with a matched COPY16 control. |
 | 309 | [Queued START and END behind a wrapped range](rdp.md#queued-start-and-end-behind-a-wrapped-range) | Bounded low wrap with both pending flags, START-only and NOP controls, separate RSP notification and DP acknowledgements |
 | 310–377 | `dpc-status-pairs-n64-01` | All 68 CPU and RSP clear/set combinations, repeated readback and unchanged cursor |
 | 380 | [VI queue across graphics receive](rdp.md#one-entry-vi-queue-across-graphics-receive) | Matched graphics completion before and during a VI deadline, separate raw VI and handler brackets, and independently varied title-style work around a ready graphics receive |

@@ -315,6 +315,47 @@ the menu. A stalled emulator may require a fresh boot between
 runs. ID 306 scores the independent covered-triangle stall.
 [Raw report format](results.md#text)
 
+### COPY rectangle footprint and packing
+
+`RUN 308 00000004` selects COPY32 and `RUN 308 00000008`
+selects the matched COPY16 control. A cold mailbox can select either
+profile directly. Use separate boots for the covered-triangle stall
+and the rectangle profiles. Each rectangle scope visits all four
+starting X residues, all four lengths, and both #307/#308 textures
+in forward and reverse order.
+
+Every visit first uploads a zero-filled 4 KiB image to give TMEM
+known contents. The upload is drained and acknowledged before the
+original primer and measured ranges. The scissor, color base,
+RGBA16 source tile, and command slots are shared across profiles.
+Only the destination format, horizontal rectangle extent, and
+selected texels change. VI scanout is stopped after an empty field.
+
+The profile checks the following COPY32 word masks relative to the
+start of framebuffer row 2. Bit zero corresponds to X=0.
+
+| X mod 4 | 1 pixel | 2 pixels | 4 pixels | 8 pixels |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 01 | 03 | 03 | 03 |
+| 1 | 02 | 00 | 06 | 0E |
+| 2 | 04 | 0C | 0C | 3C |
+| 3 | 08 | 18 | 18 | 38 |
+
+The patterned eight-pixel visit at X=2 also requires raw word
+`42C6A55A` at X=3. The other COPY32 packed words remain raw
+observations. The COPY16 profile checks each requested halfword
+against the corresponding source texel and checks both adjacent
+halves. Each profile retains the first 16 destination words, the
+words immediately outside the row, all four marker words, the
+raw DP bracket and its ACK. The fresh START snapshot precedes
+the fresh END. A second FullSync confirms continuation.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 copy32.z64 308 00000004
+python3 -B tools/scope_mailbox.py select accu64.z64 copy16.z64 308 00000008
+python3 -B tools/check_rdp_copy_rect.py raw.bin --check --reference other-boot.bin
+```
+
 ### Queued START and END behind a wrapped range
 
 ID 309 arms a new high range while a 24-bit wrapped range owns
