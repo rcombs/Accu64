@@ -2,6 +2,48 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Independent Exact and Timing landing
+
+The integrated candidate uses source `c8631e8d8ed6638e3a061a7f914ff3fe32c82027` rebased onto
+current main `8092b2c9073aaa901868647b331b8671d1f92398` with pinned libdragon `e356bf3f56f7`
+and no build-time exclusions. Its ROM SHA-256 is
+`0a87577b5baa9e6e6fd44f4c7930435aff2f192169c38c39e8841930bd515c84`.
+Original NTSC hardware used an Expansion Pak, direct SummerCart64 boot,
+four neutral controller responders and an isolated 4 Kbit EEPROM seed.
+Cold Default and same-boot warm `ALL` each completed 1,090 rows with
+864 passes, zero failures and 226 expected skips. Both have
+415 Exact matches and 63 overlapping Exact/Timing rows.
+Timing reports 208 in range cold and 208 warm; observations total
+303 cold and 303 warm. Each has one expected fault. Overlapping
+assessments count only once in the overall pass total.
+
+MTC1 (`RUN 1510 0000000a`), MTV2 (`RUN 1510 0000000b`) and SFR1
+(`RUN 1467 05000000`) also pass their functional and timing checks.
+SFR1 retains its original bounds, forty visits and allowance for one
+qualified late bare IRQ. The first CURRENT observer in an earlier
+candidate spanned 38–70 Count, versus 2–35 in the matched main control.
+Explicitly prefilling the complete fixed sampler before each visit gives
+2–35 Count in the final packet. IRQ-minus-CURRENT and prefix contrasts
+compare independent observer trials and now report Timing; per-run state,
+ACK freshness and command guards remain functional. No bound was widened.
+
+The clean final gate skipped booting the prepared main control under the
+runbook rule. Earlier same-lease controls, the failing packets, and their
+source revisions remain in the archive. The final native summary, all
+14 multicolor result pages (29–42), and ID 24 timing-detail packet
+match their USB generations. Nearest-neighbor 2× scaling preserves every
+packet; all three scaled framebuffers were visually inspected and replace
+the README and timing-detail screenshots. The shared verifier handles
+mixed results and the multicolor pager.
+
+The host suite ran 124 tests successfully with seven optional skips.
+Build and whitespace checks pass at the commit boundaries. The final
+qualification archive, named by the candidate ROM digest, retains the
+ROM, matching main control, EEPROM seed, complete USB transcripts, raw
+SFR1 packet, native and scaled PNGs, verification metadata, source series,
+ELF and build/host logs. Documentation and displayed-revision-only rebuilds
+reuse this hardware gate after loaded-code equivalence verification.
+
 ## PAL refresh cadence and optical diagnostics
 
 The integrated ROM displays `98b02a13` and has SHA-256

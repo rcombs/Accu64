@@ -36,9 +36,12 @@ Captured from an original N64 over SummerCart64 USB and enlarged 2×
 with nearest-neighbor scaling.
 [Capture your own screenshots](docs/results.md#capture-the-framebuffer-over-usb)
 
+A test with behavior and timing checks contributes to both Exact and Timing.
+Total counts each test once.
+
 ![Accu64 summary on an original N64](docs/screenshots/console-summary.png)
 
-![Accu64 multicolor auto-pager on an original N64, pages 43–56](docs/screenshots/console-results.png)
+![Accu64 multicolor auto-pager on an original N64, pages 29–42](docs/screenshots/console-results.png)
 
 ## What it tests
 
