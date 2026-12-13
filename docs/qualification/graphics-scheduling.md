@@ -1172,6 +1172,61 @@ separate timing checks on the exact ROM.
 
 [Fixture and decoder](../rdp.md#long-post-sp-tail-with-far-and-near-depth-clears)
 
+## GPU color writes across the depth buffer
+
+Two independent NTSC Expansion Pak cold boots used direct SummerCart64
+and passed all 32 measured visits and both uniform warmups on
+`924f7a8e22b74af0499457c8d94452c97335f3d0ebaf150fb4c81a42dad95e3f`.
+The raw packets have SHA-256 values
+`331d858fdb2e281f50d89cc7dd6ccdc466a92bf9806469d933ef69a3b00cc652`
+and `44bc630f6cd430c15881a3c3215378cc9a7b2e01cc9dbad450e3c0fe826cbfdb`.
+
+The second primer color fill covered addresses `001D5020…001DB01F`
+inside Z or `001A5020…001AB01F` in disjoint scratch. It reached its own
+FullSync in 5,805–5,840 Count for the alias and 5,787–5,871 for the
+disjoint fill. The pre-list Z words at the boundaries of rows 8–55 were
+`0/FFFCFFFC/FFFCFFFC/0` for the alias arm and zero throughout the
+disjoint arm. Measured lists retained fingerprint `333EF487` and range
+`001B3000…001C18B0` with 80 uploads. The alias rendered mixed color
+and Z hashes `ECF5C60B/3303F01D`. The disjoint arm kept the near clear's
+`3281DDC5/38699DC5`. All guards and SP/DP ACKs passed.
+
+| Treatment and VI | Final SP → terminal CURRENT contrast, Count | Final SP → raw MI.DP contrast, Count |
+| --- | ---: | ---: |
+| Alias minus disjoint, H_START zero | +533,178…+534,828 | +533,196…+534,822 |
+| Alias minus disjoint, VI disabled | +529,610…+531,022 | +529,615…+531,016 |
+| Disjoint minus near, H_START zero | −590…+342 | −840…+586 |
+| Disjoint minus near, VI disabled | −845…+828 | −839…+822 |
+
+All 16 physical alias/disjoint pairs across the two boots had
+intersecting beam-relative prefix-offer and SP-release brackets. The
+alias had 1,128 more unread bytes at +65,536 Count, 9,072–9,312 at
++524,288 and 17,424–17,872 at +1,048,576. The unmodified far-minus-near
+controls give the same byte contrasts at those cuts. Only the first two
+draw footprints fall inside the overwritten depth rows, so the terminal
+alias contrast is smaller than the whole-frame far-minus-near contrast
+of +1,113,540…+1,122,650 Count. Raw MI.DP was clear on both sides of all
+three physical cuts. Disjoint and near had identical cursors at the
+three fixed cuts.
+
+Under lock `1ac4f0d5048d37ed43a5e5d7a6079f05b55c4c3f8e7ad6873bde62728257510c`,
+both pinned native replays passed the functional checks and all 32 visits.
+Alias-minus-disjoint terminal CURRENT was −369…+335 Count in ares
+and −295…+463 in Mupen64Plus. Their three fixed-cut contrasts were zero.
+Ares still had raw MI.DP clear at those cuts, while Mupen64Plus had
+already asserted it. The raw data keeps those conditions with the
+signed results.
+
+A separate cold run of the unparameterized test on this build passed
+all 32 original timing rows and both warmups. Its raw packet SHA-256 is
+`08df71ee9d1da55315173bf010417a964fb79b785a2ba413ba358b5aef3005a9`.
+The validation archive keyed by integrated ROM SHA-256
+`703e8da4a687709dd54449c45a538bd7366c158983ffcd353e896f291a3f23b4`
+retains both scope ROMs, both original and new hardware controls, the
+pinned native packets and the integrated logs.
+
+[Fixture and decoder](../rdp.md#gpu-color-writes-across-the-depth-buffer)
+
 ## Fixed-cadence retained mapped DPC work
 
 Standalone ROM
