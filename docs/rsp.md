@@ -2900,3 +2900,41 @@ retain their own entry points and qualification.
 python3 tools/scope_mailbox.py select accu64.z64 rsp-status-issue.z64 1516 0000001c
 python3 tools/check_rsp_status_issue.py raw.bin --check
 ```
+
+### SP_STATUS command-to-read spacing
+
+`RUN 1516 00000020` selects RSB1. It uses the RSD1 beam anchor
+and warm launcher, with live NTSC timing, width 320, H_START
+closed and DMA idle. SP_STATUS is written at `801A8128` and
+read at `801A8134`. The Count stamp at `801A8138` precedes
+the first use of the read value.
+
+The straight-line route issues the write, executes the selected
+SYNC or NOP, then takes the read opening stamp and loads SP_STATUS.
+The spaced routes put the same write in a branch delay slot, enter
+a prefilled NOP sled, and return to the fixed SYNC slot. The
+zero-NOP detour measures the route overhead. Parked SP with
+SYNC visits the direct route and detours with 0, 1, 2, 4, 8, 16
+and 32 NOPs. The shorter routes through eight NOPs are also run
+without SYNC and with SP running. The running worker verifies
+execution with a local DMEM marker.
+
+Each route visits SET_SIG0 from clear and already set, CLR_SIG0
+from set, and a zero command from both starting states. Every
+combination uses real and register-only store and load slots
+as a quartet. A changing signal may be sampled before or after
+publication. The ROM checks the raw status, preserved mask and
+marker, the settled signal, and IRQ and device cleanup.
+
+The decoder preserves store-to-read Count brackets for all four
+legs and reports the readback-minus-isolated latency with the
+load shams subtracted. It retains actual aperture intersections,
+exact Count-spacing matches and RI snapshots. The store bracket
+starts before the route instruction, so programmed NOPs and
+measured store-to-read Count are reported separately. RSD1 retains
+its original immediate sequence and timing.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-status-spacing.z64 1516 00000020
+python3 tools/check_rsp_status_spacing.py raw.bin --check
+```
