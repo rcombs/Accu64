@@ -4886,3 +4886,61 @@ The FEP1 selector passes all 48 visits in a separate cold boot.
 The integrated 1,090-row Default and warm ALL batches have no
 failures, unexpected skips or changed verdicts from main. Both
 batches pass the strict #1157, #1158 and #1163 controls.
+
+## RGBA16 fill PipeSync overlap
+
+Both direct SummerCart64 cold NTSC Expansion Pak boots pass all
+96 FPS1 visits. All drawing visits finish with the same 320×240
+RGBA16 image, and the no-draw visits preserve the sentinel. Commands, adjacent
+guards, and DP acknowledgement pass in every visit. The primer
+enters with DPC STATUS `0xA8` on the first visit of each boot and
+`0x80` thereafter. It settles at `0x80` in all 192 visits. The first
+fixture attempt had rejected that initial PIPE_BUSY bit before the
+primer could drain it. The rejected packets and exact ROM are
+retained in the archive.
+
+Terminal CURRENT falls within +54…93 Count from the timed END
+throughout the hardware matrix. All 192 paired contrasts and 96
+four-arm interactions have a common opening aperture. The table
+shows signed raw MI.DP intervals for adding the eight later
+PipeSyncs at a fixed leading-slot choice.
+
+| Identical fills | Leading slot is NoOp | Leading slot is PipeSync |
+| --- | ---: | ---: |
+| 0 | +230…291 | +272…328 |
+| 1 | +242…320 | +260…316 |
+| 8 | +225…338 | +238…316 |
+
+Every later-slot pair is positive on both boots. The same-RI
+subsets span the same ranges. Each paired four-arm raw MI.DP
+interaction between fill counts spans zero. The later-slot
+delay is present with zero draws. The measured apertures leave
+any draw-dependent change in that delay unresolved.
+
+Adding just the leading PipeSync with later slots populated
+delays raw MI.DP by +9…66 Count in all eight no-draw pairs.
+Those pairs have matching opening apertures and different
+RI-before snapshots. With one draw and the later slots
+populated, the raw interval is −14…+64 Count. The separate
+Cause.IP2 interval is +7…65 Count in all eight pairs with
+matching RI-before. With the later slots replaced by NoOps,
+the raw intervals for zero, one and eight fills are −32…+28,
+−10…+46 and −27…+82 Count, respectively. The archive retains
+the signs and apertures of every pair.
+
+Pinned ares and Mupen both complete 96 visits with exact
+framebuffer data. Their signed later-slot contrasts span
+zero. Ares flags 32 no-draw visits because its first Cause.IP2
+sample is already high. The primary CURRENT and raw MI.DP
+brackets remain available there.
+
+The scope ROM SHA-256 is
+`2afd20c1ff71a731e6e0909a0ed804509521bab23b041146cacc428d084f1e82`.
+The raw packets, [fixture and decoder](../rdp.md#rgba16-fill-pipesync-overlap),
+exact component receipts and signed intervals are archived under
+integrated ROM SHA-256
+`775aaaa652890c37ebe2df1580c846342d86bfb8acc7f93be925ab1b3c5c9191`.
+The integrated cold Default and warm ALL runs each pass all
+1,090 rows with zero verdict changes, including the strict #1157,
+#1158 and #1163 diagnostics. Separate cold holdouts pass all 360 FEG1
+visits and all 48 FEP1 visits.
