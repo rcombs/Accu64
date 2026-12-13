@@ -2383,6 +2383,303 @@ live SM64 END timings remain separate observations.
 
 The validation archive is indexed by the standalone ROM SHA-256.
 
+### Short transfers after the empty startup END
+
+Scope ROM
+`c9148cf775fb8a7cb2253384d5b6288e58719a36f3e2b747052219d8ac0969bf`
+completed all 16 visits on each of two independent cold,
+direct SummerCart64 NTSC boots with an Expansion Pak.
+The original serial bootstrap and producer images and
+the original work buffer addresses match the base ROM.
+DSS1 keeps the long reads in both arms and changes only the
+two short RD_LEN issue instructions in the copied suffix.
+The first qword changed from `00000000 1C8846B3` to
+`E7000000 00000000` in every arm. Payloads, guards, terminal
+cursors and individual SP and DP ACKs passed on both boots.
+The original #1434 selector also passed all 12 arms on its
+own cold direct boot.
+
+| From HALT release, Count | Short incoming reads | Sham |
+| --- | ---: | ---: |
+| Empty END | 1,299–1,332 | 1,299–1,332 |
+| END +8 | 1,813–1,846 | 1,735–1,768 |
+| CURRENT +8 | 1,814–1,864 | 1,736–1,768 |
+
+All corresponding release brackets overlap across the two
+boots and both native stacks. Within each phase-matched
+console visit pair, the signed DMA-minus-sham contrast
+was +45…+111 Count at END +8 and +46…+128 at CURRENT +8.
+Measured from the empty END to END +8, the signed contrast
+was +17…+139 Count. The active IMEM issue and idle markers
+were +1,687…+1,721 and +1,730…+1,769 from release. The DMEM
+slot and idle markers were +1,730…+1,769 and +1,797…+1,835.
+These marker brackets can overlap. The paced word read has
+its own measured aperture and observer workload.
+
+Selected ares completed all 16 visits. Its active END +8
+bracket was +1,675…+1,709 Count, with an empty-END-to-+8
+contrast of +11…+133. Selected Mupen64Plus finished all
+16 visits. In all four END-only visits its first post-release
+sample was terminal END, leaving both intermediate ENDs
+unobserved and tripping the END witness guard. Payload
+and terminal checks passed. These are synthetic timings
+at halfline 118 with VI stopped after alignment.
+
+The archive for regular ROM
+`3bf55ee98f387e6dfc41baaaf34d7a8e8674fb67ef67ab47f4698f4f116e84bb`
+retains the exact images, both physical captures, raw
+independent observations, and the paired signed analysis
+under reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+[Scope and decoder](../rdp.md#short-transfers-after-the-empty-startup-end)
+
+### CPU publication around an RSP refill
+
+The DLR1 ROM
+`0e0130b026442110e3f4e1ac2b9ddd8a4b0483b2f622f94f6be6645f36ca44b4`
+selects `RUN 1434 00000004`. Two independent direct SummerCart64
+cold boots on the original NTSC N64 with an Expansion Pak passed
+all 80 visits per boot. All 40 short-IMEM and NOP pairs per boot
+intersect at the measured release aperture. The input source is
+physical `0x268800`, with tags at `0x268870` and `0x268880`.
+The fixed CACHE PCs are `0x80268148` and `0x80268154`, and
+the RSP issues the 320-byte RD_LEN at local PC `0x114`.
+
+In both reciprocal visits on both boots, the +2,208 Count gate
+gives intersecting realized CACHE brackets. The shared first
+CACHE brackets lie within +2,226…+2,233 Count from release.
+The second brackets lie within +2,232…+2,239. The NOP arm
+receives both old lines and the short-IMEM arm receives both new
+lines. The early +850 gate receives both new lines. The +3,300 gate
+and the separate post-BREAK writeback control receive both old
+lines. Every tagged read in these two boots returns either all
+old or all replacement words. Five quiet/polled pairs per boot
+intersect for the first CACHE and agree on the received words.
+
+| Post-BREAK publication controls | RD_LEN from release | Public BUSY clear from release |
+| --- | ---: | ---: |
+| N64, NOP prefix | 2,177…2,215 | 2,230…2,266 |
+| N64, 136-byte IMEM prefix | 2,205…2,273 | 2,257…2,301 |
+| ares, NOP prefix | 2,057…2,091 | 2,106…2,141 |
+| ares, 136-byte IMEM prefix | 2,035…2,070 | 2,085…2,119 |
+
+The table gives CP0 Count intervals. The matched N64 +2,208
+gate's signed short-minus-NOP RD_LEN intervals span −9…+98 Count
+and the public BUSY-clear contrasts span −24…+102. The Count
+apertures overlap zero even though the returned versions differ.
+The guest scores the early, late and post-BREAK tags and the
+pilot-calibrated wait-visit RD_LEN and BREAK windows. The decoder
+retains signed contrasts at each paired realized phase.
+
+With the exact pinned ares stack, all 80 visits complete and
+the functional checks pass. Both prefixes miss the wait
+timing bands and return both old lines at the +2,208 gate.
+On the pinned Mupen stack, both issue signals and BREAK are
+already visible at the first CPU status sample. All 80 visits
+complete, and the timing, marker and early-data checks flag
+the mismatch. The exact engine and component identities are
+in the receipts for reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+
+| Packet | SHA-256 |
+| --- | --- |
+| SC64 A | `3ba6eecbc72ab5d44a2745642ab70002c6ebbe6462b1d3bdf407dfef21f91b71` |
+| SC64 B | `cac661fdf217264f55f6a099d56f47293f4d812bbdd56425160e6f8f651301bd` |
+| ares | `bdf3a36b1e4b35087bf43363f9c13db470fe7b4a20056c85b0e0abd2ef7fcbdd` |
+| Mupen | `a5d8265d5f190edf0d5e9cb16de44f79a140db398ca44cbb44823ea08959da88` |
+
+The same-build DSS3 selector passed its 64 visits and all 16
+release quartets on a separate direct cold boot. Its raw packet is
+`68f35557eb59d15a03886e6789ef8055c60ac6c93f08debf7b56e54f43ad8782`.
+
+The archive is indexed by integrated ROM SHA-256
+`5f7add8d302e4cb71f47b2fb01626f5725cc21e69ede31ff7cfdbeb82024c31e`.
+It retains the handoff revision
+`6c88bb876ad5b82c87a258e9b09f51544bcf352d6d7cc903661d5727fdfdbd0d`.
+[Scope and decoder](../rdp.md#cpu-publication-around-an-rsp-refill)
+
+### Adjacent hit writebacks around the 128-byte offset
+
+Two independent direct SummerCart64 cold boots on an NTSC N64 with
+Expansion Pak passed all 96 DLR2 visits per boot. The exact scoped ROM
+is `d624ebd304c322fcfabb0114d7667a0a8f02419a2531e1db6ba9d2d9a0ea0fdd`.
+Both use the DLR1 CPU writeback PCs, RSP offer PC, source at `268800`
+and stopped-VI launch. The two tested adjacent pairs are
+`268860/268870` and `268870/268880`.
+
+At +2,208 and +2,216 with the 136-byte IMEM prefix, all eight
+same-gate placement pairs with the two CACHE brackets and release
+matched (four per boot) read new/old at `60/70` and new/new at
+`70/80`. The common CACHE apertures lie within +2,224…+2,233
+and +2,230…+2,239 Count from release. The same payload distinction
+also appears at +2,208 with deferred status observation on both
+boots. Each boot has six mixed payloads, all new/old at `60/70`.
+Every other arm still checked all copied words, backing, DMEM
+neighbors, final cursors and ACK.
+
+For the eight matching polled pairs, the signed inside-minus-boundary
+RD_LEN intervals span −68…+69 Count and completion intervals span
+−53…+53. The timing brackets overlap even when the data versions differ.
+Nine quiet-versus-polled comparisons per boot intersect both CACHE
+brackets and the release aperture. The payload differs in three on the
+first boot and one on the second.
+
+The decoder explicitly scores old/old for the NOP prefix and new/new
+for the short-IMEM prefix at +2,208 if the measured aperture intersects
+the common calibration from both original DLR1 boots. All four
+original comparisons pass. Each DLR2 boot has one eligible comparison
+and one with an earlier NOP writeback aperture. Both eligible comparisons
+pass. Polled and quiet observations remain in the raw capture.
+
+The pinned native ares and Mupen both complete all 96 visits and
+return no mixed payloads. Ares passes the guest controls and has
+no visit in the calibrated crossover aperture. Mupen misses
+the event and payload guards. The archive named by integrated ROM
+SHA-256 `f08bc522635724688b8fb0a316ef1e3af3755c1f65179c23968e326c71cac9b4`
+retains both exact native comparisons and the hardware observations.
+
+### One CPU writeback during the late RSP refill
+
+Two direct SummerCart64 cold boots of DLR3 passed all 72 visits
+each on the original NTSC N64 with Expansion Pak. The scoped ROM
+SHA-256 is `99e6a204cf75a9380fec109036feb66eefbec6b7ad09a59e27845a2b0c2411ff`.
+All 72 same-key release and CACHE pairs intersect across boots and
+agree on every selected payload word. The source, DMEM destination,
+RSP program, and CPU release, CACHE and STATUS PCs match DLR2.
+
+| Deferred STATUS gate | Source +60 | Source +70 | Source +80 |
+| ---: | :---: | :---: | :---: |
+| +2,216 | new | new | new |
+| +2,224 | old | old | new |
+| +2,232 | old | old | old |
+
+Each result applies to all four words of the targeted line in both
+reciprocal visits on both boots. The untouched words stayed old. All
+36 same-gate deferred comparisons of `60` versus `70` intersected and
+agreed. At +2,224 all eight interior-versus-boundary comparisons intersected
+and differed. Their common dirty CACHE brackets are within +2,232…+2,240
+Count from release, with the clean CACHE hit within +2,239…+2,244.
+The ordered read falls within +2,244…+2,288 and returns the new CPU
+backing word. This separates the two sides of the 128-byte boundary
+at the sampled resolution. The two interior transitions fall in the
+same sampled interval.
+
+At the nominal +2,224 gate, the polled visits issue their dirty CACHE
+operation at +2,253…+2,262 and read old at all three offsets. All 26
+within-boot quiet-versus-polled comparisons per boot with matching
+release and both CACHE apertures agree on the payload. The +2,208
+polled visits separately bracket the RSP's RD_LEN offer within
++2,205…+2,295 and completion within +2,279…+2,323 from release.
+Later polled visits can coalesce the offer and idle signals, and the
+packet retains their wider brackets.
+
+Pinned ares completes all 72 visits and passes the guest guards. It
+matches four polled release and CACHE apertures per boot and sees the
+wrong version in two. Pinned Mupen also completes 72, returns old in
+all of them, reports flags `0x18` and has no match on both CACHE
+brackets. Neither supplies a phase-matched deferred crossover.
+The locked native builds and raw comparisons are in the archive
+named by integrated ROM SHA-256
+`b23650ca9111642cde7cb83a607aea70fbe53d33424263bbbee55e59a27f3b16`.
+
+The same-build DLR2 control passes all 96 visits and its eligible
+prefix crossover. It preserves four mixed visits. Against the two
+archived DLR2 boots, 89/92 and 90/93 aperture-matched rows preserve the
+sampled versions. The archive retains this independent variation.
+
+### Serial startup DMA after a late horizontal close
+
+The DSS3 profile (`RUN 1434 00000003`) completed 64/64 visits
+on each of two direct SummerCart64 cold boots with an NTSC N64
+and Expansion Pak. All 16 within-boot release quartets and
+all 64 corresponding cross-boot release apertures intersect.
+The bootstrap, RSP producer, installed CPU release and read
+instructions, and fixed memory addresses match the DSS2 ELF.
+
+Across the two boots, the signed late-close minus settled-closed
+contrast is +10 to +164 Count for long DMEM offer to idle,
++33 to +218 for long IMEM offer to idle, and +151 to +234
+from release to empty END. The visible minus settled-closed
+contrast is +56 to +219 for IMEM and +150 to +239 to empty END.
+Every matched late-close versus visible pair overlaps zero for
+those two scored intervals. The pixel-type reset brings both
+back into overlap with settled closed. On hardware that reset
+also restarts VI_CURRENT. Raw packets keep the time from restore
+to release and the fresh halfline-118 aperture.
+
+The pinned ares and Mupen stacks under reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`
+each complete 64 visits and check all payloads. Ares sees
+overlapping timing in all four VI states and reports contrast
+flag `0x200`. Mupen reports `0x80` from the missing independent
+SP and END milestones. Its CURRENT and outgoing-word controls
+pass. The unchanged DSS2 selector passed all 48 visits from
+the same scored build on a separate cold boot.
+
+The validation archive is keyed by scored ROM SHA-256
+`548ab1b5f87468bea7533906282b10bcc58fa7676e9a7840d33f584e984b5dcd`.
+The scoped cartridge SHA-256 is
+`8b6a53d880460e04eb419bf548f36115c516dc38e264988e02ae11981068968a`.
+The archive includes the exact request revision
+`5eb5344bca6e7170aee3c2c0823eb1a68fec7a78e7dcb943466408f709534c51`,
+physical and emulator packets, the same-build DSS2 holdout,
+and the complete signed comparisons.
+
+[Fixture details](../rdp.md#serial-startup-dma-after-a-late-horizontal-close)
+
+### Serial startup DMA under three VI states
+
+Two independent cold direct SummerCart64 NTSC boots with an
+Expansion Pak passed all 48 DSS2 visits. All corresponding
+release apertures intersect across the three VI states and
+both boots. The original DSS1 sampler, bootstrap and RSP
+producer bytes and work addresses match the earlier layout.
+The DSS1 selector passed all 16 holdout visits on a separate cold boot.
+Both incoming short-transfer variants retain their original
+payload, cursor and interrupt checks. The integrated ROM
+passed the 1,086-row cold Default and warm ALL batches with
+zero changed verdicts or unexpected skips.
+
+The table gives signed CP0 Count differences pooled over the
+matched visits. Each long duration starts at its own observed
+offer and ends at its own first idle marker.
+
+| Marker or interval | Closed minus stopped | Visible minus closed |
+| --- | ---: | ---: |
+| First long DMEM offer | −37…+38 | −54…+39 |
+| Long DMEM offer to idle | −66…+66 | −8…+130 |
+| Long DMEM idle | −33…+33 | +6…+98 |
+| Long IMEM offer to idle | −64…+63 | +74…+220 |
+| Empty END | −33…+33 | +175…+253 |
+| END +8 | −33…+33 | +161…+262 |
+
+The long DMEM idle marker arrives later with visible scanout,
+while the independent DMEM duration contrast includes zero.
+The long IMEM duration is longer in every matched visible
+comparison. The visible-minus-closed empty-END to END +8
+contrast spans −76…+84 Count.
+
+The outgoing word's last-old to first-new bracket spans 51–66
+Count with the delayed tighter observer, compared with 102–107
+in the prior DSS1 cold A packet. All 24 paired word and END +8
+brackets overlap after aligning release. Their signed difference
+spans −48…+83 Count, leaving the hardware order unresolved.
+
+Pinned ares passed all 48 visits and reported a visible-minus-
+closed long IMEM duration of −58…+58 Count. Pinned Mupen
+completed all visits and missed the exact intermediate ENDs
+in its 12 END-only visits. Both retain the final data guards.
+The native receipts bind reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+
+The scoped ROM is
+`3ddbdcbc665b7edd0188d109f7cf3ce6db29ece12921e57e35987d898052be7f`.
+The archive for scored ROM
+`e0180794a339eb04a75a0fe93119284d9e7353eb73d148d98d37128205749c1e`
+retains the failed first cold attempt, both exact cold packets
+and all independent observer brackets.
+[Scope and decoder](../rdp.md#serial-startup-dma-under-three-vi-states)
+
 ## CPU work at paced END deadlines
 
 ID 1153 matched all 40 trials across two independent cold NTSC

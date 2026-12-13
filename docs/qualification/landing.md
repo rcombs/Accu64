@@ -2,6 +2,98 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Single CACHE 0x19 publication during an RSP refill
+
+The integrated ROM displays `d77ebdb` and includes the qualified DLR2
+prerequisite on main `f7d9143d`. Its SHA-256 is
+`b23650ca9111642cde7cb83a607aea70fbe53d33424263bbbee55e59a27f3b16`.
+It uses libdragon `e356bf3f56f7` with no test exclusions. The direct
+SummerCart64 validation used an NTSC N64, Expansion Pak, four neutral
+controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows,
+with 417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero verdict changes, 46
+changed timing rows and 99 changed observations. Host tests ran 120
+cases with seven skips.
+
+Both [DLR3 cold scopes](graphics-scheduling.md#one-cpu-writeback-during-the-late-rsp-refill)
+passed 72 visits. The same-build DLR2 holdout passed 96 visits, including
+the eligible archived crossover. The archive named by the integrated ROM
+hash includes the exact cartridges, raw packets, pinned native replays
+and full console transcripts.
+
+## Paired CACHE 0x19 placement during an RSP refill
+
+The integrated ROM displays `8f30ebd` on main `f7d9143d` and has
+SHA-256 `f08bc522635724688b8fb0a316ef1e3af3755c1f65179c23968e326c71cac9b4`.
+It uses libdragon `e356bf3f56f7` with no exclusions. The direct
+SummerCart64 boot used an NTSC N64, Expansion Pak, four neutral
+controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` completed 1,086 rows each
+with 417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero verdict changes, 53
+changed timing rows and 92 changed observations. The independent
+#1157 timing checks passed both batches. Host tests ran 120 cases
+with seven skips.
+
+Two [DLR2 cold scopes](graphics-scheduling.md#adjacent-hit-writebacks-around-the-128-byte-offset)
+passed all 96 visits each. A separate same-build DLR1 cold boot
+passed all 80 visits and both eligible +2,208 Count crossover checks.
+Both installed timing images are byte-identical to the archived
+DLR1 image.
+
+## CPU publication around an RSP refill
+
+The scored integrated ROM displays `ed2aac6` on main base `f7d9143d`
+with the qualified DSS3 stack at `d98f4ee`. Its SHA-256 is
+`5f7add8d302e4cb71f47b2fb01626f5725cc21e69ede31ff7cfdbeb82024c31e`.
+It uses pinned libdragon `e356bf3f56f7` and an empty build-time
+exclusion list. Direct SummerCart64 boot used an original NTSC N64,
+an Expansion Pak, four neutral controllers and an isolated 4 Kbit
+EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows,
+with 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. Both had zero verdict
+changes and passed the independent #1157 timing decoder. Host tests
+ran 120 cases with seven skips. Independent cold boots verified
+the new DLR1 scope twice and the existing DSS3 selector once.
+
+[DLR1 captures](graphics-scheduling.md#cpu-publication-around-an-rsp-refill)
+
+## Serial startup DMA after a late horizontal close
+
+The scored ROM displays `8556a8bc` and has SHA-256
+`548ab1b5f87468bea7533906282b10bcc58fa7676e9a7840d33f584e984b5dcd`.
+It uses base `f7d9143d`, the DSS2 profile from `6c9d8d76`,
+libdragon `e356bf3f56f7`, and an empty exclusion list.
+Original-console validation used direct SummerCart64, an
+NTSC N64 with Expansion Pak, four neutral ports and an
+isolated 4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm ALL each passed 1,086
+rows with zero changed verdicts, failures, or unexpected
+skips. The host suite ran 120 tests with seven optional
+skips. [Scoped hardware qualification](graphics-scheduling.md#serial-startup-dma-after-a-late-horizontal-close)
+
+## Short transfers after the empty startup END
+
+The regular ROM displays `9786404` and has SHA-256
+`3bf55ee98f387e6dfc41baaaf34d7a8e8674fb67ef67ab47f4698f4f116e84bb`.
+It uses base `f7d9143d`, libdragon `e356bf3f56f7` and an
+empty build-time exclusion list. Direct SummerCart64 used
+an NTSC N64 with an Expansion Pak, four neutral ports and
+an isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm ALL passed all 1,086 rows. Each
+returned 417 exact matches, 145 timings in range, 300
+observations, one expected fault and 223 expected skips.
+All verdicts agreed by ID. The host suite ran 120 tests
+with seven optional seed skips.
+[Scoped hardware qualification](graphics-scheduling.md#short-transfers-after-the-empty-startup-end)
+
 ## Uncached Count publication scope
 
 The candidate extends `1789a8a7`, the qualified UIF2 branch above
