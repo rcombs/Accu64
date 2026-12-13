@@ -5377,3 +5377,26 @@ machine bytes. The archive verifies the final documentation-only
 rebuild against the loaded content of the qualified ROM.
 
 [Phase-matched console and native results](memory.md#idle-kseg1-read-service-with-an-empty-dpc-range)
+
+## Textured right-edge memory word
+
+The integrated ROM displays `19363a2` and has SHA-256
+`ba37d8f07c6f8eba2d53a4717c258f79dc359124561e1f7e9098ee1f9919b1d4`.
+It uses libdragon `e356bf3f56f7` and an empty exclusion list.
+Cold Default and warm ALL each completed 1,090 rows on direct
+NTSC SummerCart64. Both recorded 418 matches, 145 timings in
+range, 300 observations, 226 expected skips and one expected
+fault. Both preserve every prior-main verdict and pass strict
+#1157 timing and #1163 chronology. The host suite ran 120 tests
+with seven optional skips.
+
+Both cold TEW4 captures passed 72 visits. The separate TNZ1
+holdout passed 448 matrix and 32 offer visits. The TNZ1 reference
+comparison finds one raw IRQ bracket outside archived boot B,
+matching boot A's original observation at the same geometry.
+The ordinary raster, footprint and narrow-offer sampler images
+retain their machine bytes. The new sampler keeps mapped END at
+`801A80D8`. The final documentation-only rebuild retains the
+qualified loaded code and data with its new displayed revision.
+
+[Console and native edge-word comparisons](rdp-raster.md#textured-right-edge-boundary)

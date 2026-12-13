@@ -3439,3 +3439,73 @@ by 492–2,839 Count and arrives 2,806–7,053 Count late.
 The horizontal-only contrasts also miss in every matched
 raw DP comparison. The signed and absolute residuals are
 archived separately.
+
+## Textured right-edge boundary
+
+TEW4 keeps the TNZ1 texture, opaque 0F render state, shared
+color/depth placement and 6,920-byte command footprint. X=16
+is fixed. The actual right edges are X=19, 20, 21, 47, 48, 49.
+Each of two cold direct SummerCart64 boots passed all 72 visits.
+The command and surface hashes, row masks and guard words match
+between independently timed observers, reciprocal orders and boots.
+All 72 same-key offers and all 48 early cuts match across boots.
+
+The archived TEW1 before/on, TEW2 fractional inset and IM_RD,
+and TEW3 fixed-X lane packets provide independent controls.
+The existing captures check the edge costs with the written
+footprint held constant and the effect of moving the physical
+lane. All five archived packets were checked offline.
+[TEW1](#shaded-span-edge-words-at-fixed-coverage),
+[TEW2](#shaded-edge-inset-with-aa-and-image-reads-controlled-independently),
+[TEW3](#shaded-edge-raster-x-and-framebuffer-lanes).
+
+The passing adjacent color word at either boundary is
+`B801296B296B296B` on 24 rows and `C001296B296B296B` on eight.
+The adjacent depth word is `3540FFFCFFFCFFFC` on all 32.
+The two colors follow the fixed square dither in the primer.
+Only lane zero changes. The corresponding words remain fully
+clear in the before/on and rejected arms.
+
+The first table gives signed terminal CURRENT and raw MI.DP
+changes with measured offer apertures intersecting. Each value
+is in CP0 Count. Terminal CURRENT and raw MI.DP each have their
+own replay, using a 96-Count target cadence.
+
+| Pixel span change | Passing terminal | Rejected terminal | Passing raw MI.DP | Rejected raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| 3 to 4 | −1,358…−947 | −1,357…−1,040 | −1,354…−1,143 | −1,351…−1,141 |
+| 4 to 5 | −207…+205 | −207…+111 | −105…+105 | −106…+104 |
+| 31 to 32 | +18,227…+18,544 | +18,321…+18,541 | +18,615…+18,824 | +18,904…+19,114 |
+| 32 to 33 | +7,091…+7,500 | −109…+111 | +7,287…+7,496 | −105…+105 |
+
+Across both boots, the surviving paired offer intervals lie
+between +240 and +273 Count from the beam edge. The rejected
+3-to-4 case advances CURRENT by 80 and 240 bytes at the two
+early cuts. The rejected 31-to-32 case has equal first CURRENT
+and is 160 bytes behind at the second cut. Both passing sweeps
+and both past-minus-on pairs retain the same early cursors.
+
+The 31-to-32 change still touches eight aligned words per row
+when passing. The same additional delay appears when all pixels
+fail Z and the masks in both planes are zero. The 32-to-33
+change adds a ninth written word and a resolved delay only in the
+passing arm. The 4-to-5 change also adds one written word but
+all matched completion intervals span zero. These samples resolve
+timing steps and output footprints. They leave individual memory
+request addresses and masks unobserved.
+
+Both selected native stacks under lock `97ec2eb66f39` match all
+72 command and surface witnesses and launch apertures against
+both boots. Ares matches 28 of 48 early CURRENT cuts and times
+3 to 4 at +5,457…+5,678 Count passing. Its 31-to-32 terminal
+steps are +5,364…+5,583 passing and +370…+591 rejecting. Mupen
+has no resolved timing step and matches none of the early
+CURRENT cuts. Both report the guest's timing failure bit with
+all functional guards passing.
+
+The exact ROM and signed results are retained under
+`Accu64Validation/runs/undefined/`.
+The request revision is
+`c4383847784a0eaccb5b7255ae46d848a2a3299090e4cb5782c2a4f39badb09e`.
+
+[Fixture and decoder](../rdp.md#shaded-texture-right-edge-at-a-memory-word-boundary)
