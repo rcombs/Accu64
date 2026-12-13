@@ -95,6 +95,60 @@ The original fixture is the independent FIFO baseline. The re-decoded
 observations and exact native receipt pins are in
 `Accu64Validation/runs/6feb10fe479704574c4d5f370cc325ccaa0dca15d3b2f75a5a3cafb926654373-length-apertures/`.
 
+## Divider and bitrate readout with an empty FIFO
+
+Two independent cold direct SummerCart64 boots on an original
+NTSC N64 with an Expansion Pak passed all eight AIS2 arms each.
+The cold mailbox ROM SHA-256 is
+`62134110ee98ee43757e71b76ba04357241676c96cb11e95e3284575ff2a962a`.
+Both untouched entry STATUS words are `0x01180000` on both
+boots. Every arm keeps AI_CONTROL disabled and the FIFO empty.
+Each boot records 12,288 raw STATUS words. The separate DACRATE
+and BITRATE write brackets each span one or two CP0 Count.
+
+| DACRATE | BITRATE | Period in divider ticks | Observed wraps per arm | Common bit-19 cutoff in divider ticks |
+| ---: | ---: | ---: | ---: | --- |
+| 1,008 | 15 | 1,010 | 99–110 | Transitions cluster at wraps |
+| 1,520 | 15 | 1,522 | 65–66 | 493–496 |
+| 2,000 | 15 | 2,002 | 50 | 973–976 |
+| 1,520 | 7 | 1,522 | 65–66 | 1,005–1,008 |
+
+The periods use the known twice-NTSC-video-clock scale and
+the measured Count brackets. After the partial opening wrap,
+the longer periods fit an alternating comparison. The cutoff
+intervals intersect across both visits on both boots and allow
+two ticks of readback uncertainty. Five of the 24,576 raw words
+fall outside their arm's common fitted tick origin. The
+decoder preserves each word and reports its index separately.
+
+At BITRATE 15 the DACRATE change of +480 moves the paired
+cutoff by +473…+487 divider ticks. At DACRATE 1,520, changing
+BITRATE from 15 to 7 moves the cutoff by +507…+521 divider
+ticks while the period stays 1,522. For 1,008/15, 214 bit-19
+transitions are bracketed across wraps and 18 within periods
+after the partial opening wrap. This arm has a different
+transition pattern from the longer dividers.
+
+The same-build AIS1 selector passed all 140 brackets on a
+separate direct cold boot. The exact pinned ares and Mupen
+replays complete every AIS2 arm with constant low-16-bit
+readback and zero observed wraps. The reference lock is
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| SC64 A | `4a3cdc57dae14a6131d242771a64b3210ee5ad1f75e30f91f53b25bf2acc5dfb` |
+| SC64 B | `7f1e91005a5c5b87b537f06d22c9059c58374d4a90b80543de011b17c75fbc98` |
+| SC64 AIS1 holdout | `1776a76bf5b92c00b000f3b035f6b0a48677dad97261729ea6b34fea16dce9fa` |
+| ares | `d089f0e3e00f74c1261e3a249f655e0c219311181ec453b231b1a870b781a48b` |
+| Mupen | `630c3f6b87390bc57240b13ed59e94dce2a1c63a5852d883891ae1efc120bea6` |
+
+The validation archive is keyed by the integrated ROM SHA-256
+`758767edfc650ad147baae0dc034285266132b8427c7f5ab7aa3b0858d116a8e`.
+It records handoff revision
+`92c35fe82a3238586c8da73fe9e3f8b70d4ff7631cfcb24dd95c39c7c603a2d2`.
+[Fixture and decoder](../ai.md#divider-and-bitrate-readout-with-an-empty-fifo)
+
 ## Opening LEN and the first two refill beats
 
 Two independent direct SummerCart64 NTSC Expansion Pak boots passed
@@ -579,3 +633,52 @@ USB wire SHA-256 `cbb6b95c163d471d69bf4452f96b6f773637d35d35396362f9da5e040951a8
 USB text SHA-256 `e53e28740c9775ea7edbdb3f0e9b6fbc389fe6e6603e7c9925f1b42f501250d1`.
 Mupen RAM packet SHA-256
 `a7b8a2804fac3229042025faf7235fe530a1a469cd8b83fcb0fafe556689e96b`.
+
+## Idle AI_STATUS readback
+
+Both independent SummerCart64 direct cold NTSC boots with an
+Expansion Pak passed all 140 Count-bracketed AIS1 samples.
+In the first visit on each boot, before programming the divider,
+all entry reads were exactly `01180000`, with LEN and both FIFO
+flags clear. This repeats case 128's cold application observation.
+
+The table lists the observed upper 16 bits of AI_STATUS. Each
+row pools both cold boots
+and both visits. The packet retains both full STATUS words, LEN,
+MI state and the Count brackets.
+
+| Stable idle sample | Upper-word possibilities | Raw MI.AI |
+| --- | --- | --- |
+| Enabled empty, before disabling | `0310xxxx`, `0311xxxx`, `0318xxxx`, `0319xxxx` | Clear |
+| After disabling or redundant ACK | `0110xxxx`, `0111xxxx`, `0118xxxx`, `0119xxxx` | Clear |
+| Disabled zero-byte offer | `0110xxxx`, `0111xxxx`, `0118xxxx`, `0119xxxx` | Set |
+| After the zero-byte ACK | `0110xxxx`, `0111xxxx`, `0118xxxx`, `0119xxxx` | Clear |
+| Silent buffer drained, DMA still enabled | `0370xxxx`, `0371xxxx`, `03d1xxxx`, `03d8xxxx`, `03d9xxxx`, `03f0xxxx`, `03f1xxxx`, `03f8xxxx`, `03f9xxxx` | Set |
+| After ACK, DMA still enabled | `0310xxxx`, `0311xxxx`, `0318xxxx`, `0319xxxx`, `0350xxxx`, `0351xxxx`, `0358xxxx`, `0359xxxx` | Clear |
+| After disabling drained DMA | `0110xxxx`, `0111xxxx`, `0118xxxx`, `0119xxxx` | Clear |
+
+The drain observation bracket closed before the first enabled
+idle cut. One or more of bits 21–23 appeared in idle read
+brackets from +7 to +4,248 Count relative to that close. Bit 22 also appeared
+after ACK, at +4,463 to +5,515 Count relative to the same drain
+sample. The last read of each post-ACK visit had all three bits
+clear. The sequence measures their visibility while idle and
+retains the sampled age. The ROM grades stable bits 20, 24 and 25
+separately from the observed bit 19 variation and the FIFO/IRQ
+checks. The per-aperture values of bit 16 and bits 21–23 remain
+observations. Both older #419 hardware logs and the independent
+#1401 read-clock packets contain the bit 19 variation.
+
+The exact selected ares and Mupen captures under lock
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`
+complete all 140 samples and pass the FIFO checks. Ares returns
+`01100000` disabled or `03100000` enabled and raises the zero
+offer's raw IRQ. Mupen returns zero in stable idle and misses
+the zero-offer IRQ. Both return bit 19 clear throughout. Replays
+of the archived #1401 cartridge on the same lock reproduce the
+empty readback difference.
+
+The scoped ROM, two cold packets, pinned native replays and
+legacy extraction are in
+`Accu64Validation/runs/bece3d3d34c9b2251741192acb73c430a45ffac9bf243b7fe562c034f72dbfc4`.
+[Fixture and decoder](../ai.md#idle-ai_status-readback)

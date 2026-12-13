@@ -2,6 +2,47 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+
+## AIS2 empty-FIFO divider and bit-19 readout
+
+The scored ROM displays `501f708` on main base `f7d9143d`
+with the qualified AIS1 fixture at `cca56a57`. Its SHA-256 is
+`758767edfc650ad147baae0dc034285266132b8427c7f5ab7aa3b0858d116a8e`.
+It uses libdragon `e356bf3f56f7` and an empty exclusion list.
+The original NTSC N64 uses direct SummerCart64 boot, an
+Expansion Pak, four neutral ports and an isolated 4 Kbit seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows
+with 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. All verdicts agreed
+by ID and both #1157 timing checks passed. Host tests ran 120
+cases with seven skips. The new AIS2 scope passed two direct
+cold boots and AIS1 passed a separate same-build cold boot.
+
+[AIS2 raw captures and comparisons](ai.md#divider-and-bitrate-readout-with-an-empty-fifo)
+
+## Idle AI_STATUS readback
+
+The unconfigured ROM displays `6300145` on main `f7d9143d`
+and has SHA-256
+`bece3d3d34c9b2251741192acb73c430a45ffac9bf243b7fe562c034f72dbfc4`.
+It uses libdragon `e356bf3f56f7` with no exclusions. The
+console used SummerCart64 direct boot, NTSC, an Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows.
+Each had 417 matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. There were zero
+verdict changes, 43 changed timing rows and 97 changed
+observations. The #1157 timing bands passed both batches,
+and #128 reported `01180000` in both. Host tests ran 120
+cases with seven skips.
+
+Both [AIS1 cold scope runs](ai.md#idle-ai_status-readback)
+passed all 140 brackets. The validation archive keyed by the
+unconfigured ROM's SHA-256 retains the exact timed inputs,
+console packets, legacy controls and pinned native receipts.
+
 ## Idle AI refill across a scanline
 
 The integrated ROM displays `83a29df` and includes the AIG1 and AIF1
