@@ -6529,6 +6529,40 @@ python3 -B tools/check_rdp_short_fullsync.py report.bin --check
 
 [Console qualification](qualification/rdp-texture.md#short-mapped-fullsync-retirement)
 
+### Freeze during a short LoadBlock
+
+`RUN 1467 06000000`, `06000001`, and `06000002` select the
+TFR1 STATUS, TMEM and raw IRQ profiles. Each stages the TMS1 512-byte
+RGBA16 LoadBlock at DXT 256 and the matching LoadSync/NoOp list.
+The source, command, seed and framebuffer addresses match TMS1.
+VI is stopped and SP is halted. The CPU brackets the END, FREEZE
+and thaw writes with a warmed assembly image at `0x801A6000`.
+
+The early and active FREEZE writes are scheduled at +48 and +136
+CP0 Count from END. Each has a matched sham that writes zero to
+DPC_STATUS at the same two instruction addresses. Thaw is scheduled
+at +432. Reciprocal visits observe STATUS and TMEM independently before
+FREEZE, at two points during the hold and once after thaw. A separate
+held visit samples CURRENT. The IRQ visit tests raw MI.DP late in the
+hold and polls after thaw if it has yet to assert. An already positive
+held sample supplies an upper bound. The selected paired observer runs
+after the reciprocal controls. The active upload freeze is the last
+visit because it can leave the owner stalled after thaw. The terminal
+visits retain a second state snapshot after +32,768 Count.
+
+Use a separate cold boot for each profile and power-cycle after each
+capture. The packet includes the actual write and read brackets, the
+terminal cursor and ACK readback. It checks the original TMS1 texels
+after completed lists and checks the source and untouched framebuffer
+on a stalled terminal visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 tfr1.z64 1467 06000000
+python3 -B tools/check_rdp_short_freeze.py report.bin --check
+```
+
+[Console qualification](qualification/rdp-texture.md#freeze-during-a-short-loadblock)
+
 ### Two RGBA16 uploads before COPY readback
 
 The standalone `tmem-dependency.z64` uses private RGBA16
