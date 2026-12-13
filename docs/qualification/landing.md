@@ -2,6 +2,34 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Explicit I-cache fill service and refill guard placement
+
+The scored integrated ROM is
+`25d8676b18247473ef0520955cd6a14c62b6b5eff784461375421ec01aad486b`.
+It uses main `f7d9143`, libdragon `e356bf3f56f7` and an empty
+build-time exclusion list. Cold Default and same-boot warm `ALL` on
+direct SummerCart64 NTSC each completed 1,087 rows with 417 exact
+matches, 145 timings in range, 300 observations, one expected fault
+and 224 expected skips. #1528 is on demand. #1157 passed both
+original timing checks. Host checks ran 120 tests with seven skips.
+
+The initial Fill I integration exposed #1505's short-stream timing
+flag on cold Default. Same-lease main and the initial warm run passed.
+The linked refresh-restoration word had moved from physical `0627F8`
+to `062838` across a 2 KiB address boundary. The revised build keeps
+that word at scratch address `1A67F8`, with the original within-page
+offset. It initializes the word before the fixture can pause refresh.
+The assembly timing loops and timing bands are unchanged.
+
+Standalone raw captures of main, the initial candidate and the fixed
+build passed all 88 stream and 240 spacing arms. The fixed build also
+passed the 96 #1527 refresh visits. The original failing startup batch
+exposes the aggregate short-stream flag. The targeted reruns do not
+identify which initial sample crossed its band. The archive retains
+both full gates and the three runner layout disassemblies.
+
+[Fill I qualification](cpu.md#explicit-i-cache-fill-service)
+
 ## D-cache TLB aliases and the reverse RDP placement cut
 
 The acceptance ROM is based on `f7d9143d` and has SHA-256

@@ -1325,6 +1325,66 @@ The ROMs, signed comparisons and raw records are archived under
 
 [Fixture and decoder](../cpu.md#i-cache-index-invalidate-timing)
 
+## Explicit I-cache fill service
+
+The #1528 scope `6afff804c6d72e5fe1f0913a3933d0ee06f9c4eba322ed291647a076dd5668ab`
+comes from integrated ROM
+`25d8676b18247473ef0520955cd6a14c62b6b5eff784461375421ec01aad486b`.
+The equivalent committed code revision is `7f80f1d7` with libdragon `e356bf3f56f7`.
+Two independent direct SummerCart64 cold boots with NTSC and an
+Expansion Pak passed all 504 visits each. The raw packets are
+`f85ce42900ef183e7a06303b563c7569fb6afe608449f5d5fda56d8889433577`
+and `036698417b23f4a44b7d9e4d2a8df935ef65655fe504721461def808b2976656`.
+The handoff SHA-256 at intake and before qualification was
+`a9aab41b4f3d0526655757ae7c9fc7587ef6389e2e1c3700a7f29fa96ad653d0`.
+The appended DSV2/DSV3 evidence was read at revision
+`86406e6916a38a884512712da99d51a3269d642d7b90942a6dec49fcbca58550`.
+The single-fill and repeated-target controls already cover the added request.
+
+| Fills | NOP | Lower fill band | Lower fill minus NOP | Full fill range, both schedules |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2–3 | 28–29 | +25…+27 | 28–38 |
+| 2 | 4–5 | 52–53 | +47…+49 | 52–83 |
+| 4 | 8–9 | 100–101 | +91…+93 | 100–127 |
+| 8 | 16–17 | 196–197 | +179…+181 | 196–238 |
+
+All values are CP0 Count. The lower band contains 243/252 fills on each boot. Every visit cohort reaches the
+band. The same lower band holds for invalid, resident and conflicting
+tags and for repeated and successive target lines. Relative to the
+NOP slope, the band adds 22 Count per further fill. The first fill
+has a 26-Count nominal surcharge in this loop. The retained longer
+samples were taken with refresh enabled. The test leaves individual
+sources of that variation unresolved.
+
+The exact selected engines under lock
+`514813b7e2eaa3c589c68720af3106f1483f7c667ce05c6a19f953c8a84efee7`
+complete all 504 visits and reproduce the tag, instruction-value and
+backing checks. Ares takes 24 Count for one fill and 188–189 for eight,
+4–5 and 7–9 Count early relative to the physical lower band.
+Mupen takes 2–3 and 16–17 Count, within the corresponding NOP spans.
+The two archived DSV4 Mupen locks `c928ee46` and `c358355b`
+produce the same raw packet as the current selection.
+The recorded launch-to-entry intervals are 196–199 Count on the N64,
+212–215 on ares, and 228–251 on Mupen. Mupen also fails the launch
+guard. The signed comparisons retain those apertures and join visits
+by programmed opening. This scope measures the quiet request path
+and leaves ordering against a pending SP read unmeasured.
+
+The appended handoff's archived 44-cycle Mupen candidate, core
+`cb140a938db126834e54cb57254d037d60f147cc1a4410b57fc6fd0e2061f352`,
+preserves the instruction and tag witnesses. It measures 24–25,
+48–49, 96–97 and 192–193 Count for 1, 2, 4 and 8 fills. The
+per-fill slope matches the physical lower band. The fixed residual
+is 3–5 Count early for every burst length, including the single-fill
+control. Its launch-to-entry interval remains outside the physical
+range. The archived comparison retains the full timing tails.
+
+The ROM, ELF, exact reference identities, raw packets and signed
+comparisons are archived under
+`Accu64Validation/runs/25d8676b18247473ef0520955cd6a14c62b6b5eff784461375421ec01aad486b/`.
+
+[Fixture and decoder](../cpu.md#explicit-i-cache-fill-timing)
+
 ## Reserved KSU on a cached data load
 
 ID 1529 matched on two direct SummerCart64 cold boots of an original
