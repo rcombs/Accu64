@@ -957,3 +957,41 @@ or latch transition alone leaves grant order unresolved.
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 incumbent-parcels.z64 1507 0000009c
 ```
+
+### Count labels and mapped command publication
+
+`RUN 1507 000000C0` selects DSC1. Select `000000C4` or
+`000000C8` to rotate which Count seed occupies each visit slot
+without changing the timed body. An idle RDP accepts the same
+mapped SetFillColor qword at `1D0900` on each visit. The SP stays
+halted. A fresh line-192 VI interrupt establishes the launch
+bracket. The worker reads the beam and stops the empty-window VI
+before the timed offers. The CPU masks interrupt delivery and
+writes `60000000`, `60000001` or `60000002` to CP0 Count at
+the same cached PC.
+
+A fixed warm instruction body offers START and END. A jump into
+a NOP slide adds 0–55 CPU instruction clocks one at a time
+after the END write, with two later cuts at 72 and 96. Each
+visit samples one uncached command store or one dependent
+DPC CURRENT read. Both share the same patched instruction slot.
+The packet records the fresh edge before the Count write, the
+raw stamps in the seeded clock, both offer brackets, the tap
+and ordered close, the independent terminal cursor and raw
+FullSync MI.DP before acknowledgement. RI is sampled before
+and after the measured interval.
+
+The original and replacement fill words are held across all
+seeds in a direction, then the two color values exchange roles.
+An independent draw and FullSync audit checks the captured
+color and guards after the timed range drains. Early and late
+writes authenticate the two marker values. The register-only
+visit keeps the store site inactive. The two late cuts score the original
+color and terminal cursor. Earlier cuts retain both observed
+outcomes. Separate DSV3 and DSV4 selectors retain their original
+SP and page placement controls.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 count-publication.z64 1507 000000C0
+python3 tools/check_rdram_dpc_count.py report.bin --check --json count-publication.json
+```
