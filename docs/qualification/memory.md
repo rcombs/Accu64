@@ -468,6 +468,125 @@ changing in their loaded images.
 
 [Fixture and decoder](../memory.md#cacheable-tlb-byte-copies).
 
+#### Short line-boundary sweep
+
+Two independent direct NTSC SummerCart64 cold boots of
+`5b8c54c8a76742cb3b8c554fd7cc7c2bf021e6f6af02b1688d80e699d538aef5`
+with an Expansion Pak passed all 312 TBC2 arms per boot. Each boot has
+156 same-index versus separate-index pairs and 48 length-step comparisons
+with intersecting beam-relative openings. The same build's TBC1 holdout
+passed all 288 arms on a separate cold boot.
+
+The table gives the signed change in same-index minus separate-index
+Count as the copy grows by one byte. It pools both address views and
+both reciprocal visits from the two TBC2 boots.
+
+| Length change | Warm source | Cold source | Dirty victim |
+| --- | ---: | ---: | ---: |
+| 11 to 12, within line | +51 to +52 | +51 to +54 | +51 to +53 |
+| 12 to 13, next line | +18 to +20 | +25 to +28 | +33 to +36 |
+| 27 to 28, within line | +51 to +52 | +51 to +53 | +51 to +53 |
+| 28 to 29, next line | +18 to +20 | +26 to +28 | +33 to +37 |
+
+Both pinned references pass the guest timing shape and functional guards.
+For cold-source boundary steps, the signed native-minus-console result is
+−9 to −5 Count in ares and −8 to −6 in Mupen. With 32 bytes at the
+same indices, their loop spans exceed the console by 36 to 45 and
+35 to 45 Count, respectively. These comparisons use intersecting openings.
+
+Raw packets, decoded signed comparisons, the scope ROM and ELF, and
+exact native identities are in
+`Accu64Validation/runs/994d87bfd7b747bca864f608af32ec2d3cdcb108ab79c3f37afbb7d8d48f38ca/`.
+The handoff revision SHA-256 is
+`cc7a0ac832a7960620c275f3ca2c67b6035b3bee5be6210640d7b7d915656875`.
+
+#### Warm byte-copy line-rate sweep
+
+Two independent direct NTSC SummerCart64 boots of
+`f7105798bd40ff222b45d0b4e150a44e833af6e6cccbe1cc103f2871911d4211`
+passed all 80 TBC3 arms each with an Expansion Pak. All 36 steps per boot
+have an intersecting opening across both lengths and both index layouts.
+The 12-byte same-index span is 636 Count at the original launch and
+635 Count at the later launch.
+
+The table gives the increase in same-index minus separate-index Count
+per added 16-byte line. The common measured opening brackets are
+515–549 Count for the early steps at the original launch and
+1,027–1,062 for the corresponding later-launch steps.
+
+| Length step | Launch +512 | Launch +1,024 |
+| --- | ---: | ---: |
+| 12 to 28 | +799 to +800 | +798 to +800 |
+| 28 to 44 | +799 | +852 to +868 |
+| 44 to 60 | +863 to +866 | +799 |
+| 1,020 to 2,044 | +815.578 to +815.625 | +815.578 to +816.016 |
+
+The early extra cost changes steps when the launch moves. The final
+64-line interval stays within 0.44 Count per line across both
+launches. Both pinned references pass the copy and backing checks,
+with roughly +822 Count per line across the sweep. They fail the
+physical early-to-late growth check.
+
+The archive
+`Accu64Validation/runs/61864372721302ac339a6ef7269c69470276c51cdb6a3044c9ee394d6aa2c7a2/`
+retains all signed intervals, launch bands, raw packets, scope ROM and
+native component identities. The handoff SHA-256 is
+`7642a3f7fd56bd145a137a8c329aad8050f7d677f22a834c08f2f75676327f11`.
+
+#### Cold and dirty byte-copy gate crossing
+
+Two independent direct NTSC SummerCart64 boots of
+`7c4fc8fd80a13524122b5b61be998672843dacfed0dc6fedd8686a64554ab9a0`
+passed all 504 TBC4 arms each with an Expansion Pak. Each paused
+visit restored the RI register within 5,258 Count and waited at
+least 2,109,378 Count before proceeding. The 2,044-byte control
+ran with refresh enabled and the passing vertical window.
+
+The table gives the signed increase in the same-index penalty
+from 44 to 60 bytes at +512 and from 28 to 44 bytes at +1,024.
+The three effect columns subtract the corresponding result with
+V_START closed and refresh paused. Each contrast uses intersecting
+measured openings over both lengths, both index layouts and all
+four gate states.
+
+| Launch | Preparation | Both gates off, Count | Refresh alone | Passing V_START alone | Both gates |
+| --- | --- | ---: | ---: | ---: | ---: |
+| +512 | Warm source | +798 to +804 | +30 to +36 | +22 to +27 | +62 to +65 |
+| +512 | Cold source | +806 to +807 | +28 to +31 | +13 to +23 | +51 to +55 |
+| +512 | Dirty victim | +813 to +817 | +26 to +41 | +17 to +20 | +56 to +60 |
+| +1,024 | Warm source | +798 to +800 | +31 to +40 | +13 to +29 | +53 to +69 |
+| +1,024 | Cold source | +805 to +806 | +30 to +39 | +13 to +24 | +58 to +63 |
+| +1,024 | Dirty victim | +815 to +817 | +27 to +41 | +12 to +15 | +49 to +53 |
+
+Across boots and visits, the openings share 516–547 and 1,028–1,059
+Count, respectively. The extra step appears with warm lines as
+well as cold lines and dirty victims. The signed joint effect less
+the two individual effects ranges from −3 to +20 Count across
+cohorts. The 2,044-byte same-index copy spans 111,293–111,313 Count
+warm, 114,501–114,588 cold and 116,190–116,246 with dirty victims.
+SYNC takes one Count and explicit writeback takes 1,343–1,414
+Count across those same-index arms.
+
+Both pinned reference engines pass all 504 functional witnesses
+and overlap all 24 selected console cohorts per engine. The
+reference full-minus-neither contrast is −2 to +1 Count on ares
+and −3 to +2 on Mupen, against +49 to +69 on hardware. Both fail
+the timing grade. The archive retains separate signed native
+and hardware records and the individual opening brackets.
+
+The source and destination addresses match TBC3. The linked
+copy body moves by 0x180 bytes. Its normalized words, including
+Count marks, LBU/SB schedule, branch and delay slot, match the
+original binary after resolving the I-cache warmup address.
+The same-build TBC3 selector passes all 80 arms and all 36
+length steps have overlapping openings.
+
+The archive
+`Accu64Validation/runs/9c19bc2cb935668335fc2b52081955334dc94981f2d96f40cf2c65b27627c90b/`
+contains the packet, exact ROM, loop layout comparison and
+pinned native receipts. The rechecked handoff SHA-256 is
+`8324279d9f93c99a87b623e9f95d41054fc6a0b10e333e645da5b85e2c4a999c`.
+
 ## Cached zero-fill across a VI H_START write
 
 Standalone ROM

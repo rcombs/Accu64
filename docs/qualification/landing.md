@@ -2,6 +2,51 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Cold and dirty byte-copy gate crossing
+
+The candidate extends the qualified TBC3 branch at `2ee579d8`
+above main `f7d9143`. The integrated ROM uses libdragon
+`e356bf3f56f7` and an empty build-time exclusion list.
+Its SHA-256 is
+`9c19bc2cb935668335fc2b52081955334dc94981f2d96f40cf2c65b27627c90b`.
+
+Direct NTSC SummerCart64 startup with an Expansion Pak and same-boot
+warm ALL each completed all 1,086 IDs with identical verdicts
+and zero unexpected results. Both passes retain the strict RDP
+fetch timing checks. Two independent
+[TBC4 cold boots](memory.md#cold-and-dirty-byte-copy-gate-crossing)
+and the original TBC3 selector passed on the same build. All 120
+host tests completed with seven optional skips.
+
+## Warm TLB byte-copy line-rate scope
+
+The candidate extends TBC2 at `465fff3c` above main `f7d9143`.
+The scored ROM uses libdragon `e356bf3f56f7` with an empty
+build-time exclusion list. Its SHA-256 is
+`61864372721302ac339a6ef7269c69470276c51cdb6a3044c9ee394d6aa2c7a2`.
+
+A direct SummerCart64 cold boot on the NTSC Expansion Pak console
+and the same boot's warm ALL each completed 1,086 IDs with identical
+verdicts and zero unexpected results. Both passes retain the strict
+RDP fetch timing checks. The two independent
+[TBC3 captures](memory.md#warm-byte-copy-line-rate-sweep) and the
+original TBC1 and TBC2 control scopes use the same build. The host
+suite completed 120 tests with seven optional skips.
+
+## TLB byte-copy line-boundary scope
+
+The candidate based on `f7d9143` uses libdragon `e356bf3f56f7`
+and an empty build-time exclusion list. The scored ROM SHA-256 is
+`994d87bfd7b747bca864f608af32ec2d3cdcb108ab79c3f37afbb7d8d48f38ca`.
+Original NTSC hardware with an Expansion Pak booted it directly
+from SummerCart64 with four neutral ports and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm ALL each completed all 1,086 IDs.
+Every verdict agreed and both batches had zero unexpected results.
+All 120 host cases completed with seven optional skips. The two
+independent [TBC2 captures](memory.md#short-line-boundary-sweep)
+and the original TBC1 scope also passed.
+
 ## RAP1 predecessor age and pending-wrap entry
 
 The scored ROM displays `ee3b54c` and has SHA-256
