@@ -12,7 +12,7 @@ from check_rdp_fill_end_pacing import decode_row, delta, signed
 from check_rdp_fill_service_geometry import BASELINE, GUARD, PIXEL, hash_words
 
 HEADER = struct.Struct(">4s16I")
-ROW = struct.Struct(">66I")
+ROW = struct.Struct(">68I")
 FILLS = (0, 1, 8)
 SYNCS = ("neither", "setup", "later", "both")
 OBSERVERS = ("current", "raw_dp")
@@ -112,10 +112,12 @@ def decode(raw):
     for i in range(complete):
         words = list(ROW.unpack_from(raw, HEADER.size + i * stride))
         row = decode_row(words, field, start, end)
-        fills, syncs, digest, bad, first, value, pre_mi, pre_ack = words[58:]
+        (fills, syncs, digest, bad, first, value, pre_mi, pre_ack,
+         primer_entry_status, primer_end_status) = words[58:]
         row.update(fills=fills, syncs=SYNCS[syncs], color_hash=digest, bad_words=bad,
                    first_bad_word=first if bad else None, first_bad_value=value if bad else None,
-                   primer_mi=pre_mi, primer_ack=pre_ack)
+                   primer_mi=pre_mi, primer_ack=pre_ack,
+                   primer_entry_status=primer_entry_status, primer_end_status=primer_end_status)
         if row["edge_left_censored"]:
             row["from_first_end"][0] = 0
             row["from_final_end"][0] = 0
@@ -151,6 +153,7 @@ def check(report):
                 or not field[1] <= signed(row["epoch"], row["stop"][1]) <= field[1] + 128):
             raise ValueError(f"Unexpected stopped VI aperture in visit {i}")
         if (dev["sp"] & 15 != 1 or dev["ai_len"] or dev["ai_status"] & 0xC0000000 or (dev["pi"] | dev["si"]) & 3
+                or row["primer_entry_status"] & 0x740 or row["primer_end_status"] & 0x760
                 or not row["primer_mi"] & 0x20 or row["primer_ack"] & 0x20
                 or not row["cause"] & 0x400 or not row["edge"] or not row["cause_irq"]
                 or tail["end"] != report["commands"][1] or tail["current"] != tail["end"] or tail["status"] & 0x760

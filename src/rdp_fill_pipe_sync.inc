@@ -11,7 +11,7 @@ enum {
 struct fps_row {
     struct fep_row io;
     uint32_t fills, syncs, color_hash, bad_words, first_bad_word, first_bad_value;
-    uint32_t primer_mi, primer_ack;
+    uint32_t primer_mi, primer_ack, primer_entry_status, primer_end_status;
 };
 struct fps_report {
     uint32_t magic, version, count, complete, failed, stride, start, end;
@@ -22,7 +22,7 @@ struct fps_report {
 #define fps_packet (*(struct fps_report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(FPS_PRIMER_WORDS * sizeof(uint32_t) <= ACCU_retrace_commands_BYTES &&
                ACCU_retrace_commands_OFFSET % 8 == 0, "FPS1 primer placement");
-_Static_assert(sizeof(struct fps_row) == 264 && offsetof(struct fps_report, rows) == 68 &&
+_Static_assert(sizeof(struct fps_row) == 272 && offsetof(struct fps_report, rows) == 68 &&
                sizeof fps_packet <= ACCU_probe_packet_BYTES, "FPS1 packet layout");
 
 enum { FPS_IMAGE = 0xff100000u | (PACED_WIDTH - 1), FPS_SCISSOR = 0x005003c0,
@@ -40,18 +40,25 @@ static FPS_CODE void fps_prepare_primer(uint32_t color)
 
 static FPS_CODE bool fps_prime(struct fps_row *row, const struct fps_report *report)
 {
-    if ((*mi_interrupt & MI_DP) || (dpc[DPC_STATUS] & (DPC_BUSY | FEP_PIPE_BUSY)))
+    row->io.raw_mi = *mi_interrupt;
+    row->io.status = row->primer_entry_status = dpc[DPC_STATUS];
+    /* An idle mapped range can retain PIPE_BUSY (STATUS 0xa8). The
+       leading PipeSync drains it before changing render state. */
+    if ((row->io.raw_mi & MI_DP) || (row->io.status & DPC_BUSY))
         return false;
     dpc[DPC_START] = report->primer;
     dma_barrier();
     paced_inflight = true;
     dpc[DPC_END] = report->primer_end;
     dma_barrier();
-    if (!accu_rdp_wait_dp())
-        return false;
+    const bool signaled = accu_rdp_wait_dp();
     row->primer_mi = *mi_interrupt;
-    if (dpc[DPC_END] != report->primer_end || dpc[DPC_CURRENT] != report->primer_end ||
-        (dpc[DPC_STATUS] & (DPC_BUSY | FEP_PIPE_BUSY)) || !(row->primer_mi & MI_DP))
+    row->io.start = dpc[DPC_START];
+    row->io.end = dpc[DPC_END];
+    row->io.current = dpc[DPC_CURRENT];
+    row->io.status = row->primer_end_status = dpc[DPC_STATUS];
+    if (!signaled || row->io.end != report->primer_end || row->io.current != report->primer_end ||
+        (row->io.status & (DPC_BUSY | FEP_PIPE_BUSY)) || !(row->primer_mi & MI_DP))
         return false;
     *mi_mode = 0x800;
     dma_barrier();
