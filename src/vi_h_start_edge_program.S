@@ -9,7 +9,7 @@
     .balign 32
     .globl accu_h_start_edge_code, accu_h_start_edge_code_end, accu_h_start_edge_write
     .globl accu_h_start_edge_load, accu_h_start_edge_dispatch, accu_h_start_edge_tap
-    .globl accu_h_start_edge_return
+    .globl accu_h_start_edge_return, accu_h_start_edge_sample
 /* The input and output use one cache-aligned record. During the short
  * write-to-load interval all measurements stay in registers. */
 accu_h_start_edge_code:
@@ -132,6 +132,7 @@ accu_h_start_edge_load:
 .Lshort:
     move    $t2,$t1
 .Lsample:
+accu_h_start_edge_sample:
     mfc0    $t3,$9
     lw      $t4,16($s1)
     mfc0    $t5,$9
@@ -318,9 +319,9 @@ accu_h_start_clear_resume:
 accu_h_start_clear_resync:
     nop                            /* Patched to enter the next beam poll. */
     nop
-accu_h_start_clear_warm:
-    /* A source line of the packet copy can evict an already copied plan
-       line. Warm the whole fixed history here, after the last caller access. */
+    .macro warm_history
+    /* The caller's packet source can evict already copied lines. Fill the
+       whole fixed record after the final caller access and before the edge. */
     addiu   $t7,$s0,H_EDGE_HISTORY_FIRST
     .set offset,(H_EDGE_HISTORY_FIELDS & -16)
     .rept (H_EDGE_BYTES + H_EDGE_HISTORY_BYTES - offset) / 16
@@ -328,8 +329,149 @@ accu_h_start_clear_warm:
     .set offset,offset+16
     .endr
     sync
+    .endm
+accu_h_start_clear_warm:
+    warm_history
 accu_h_start_clear_warmed:
     nop                            /* Patched to resume the existing field wait. */
     nop
     .balign 32
 accu_h_start_clear_code_end:
+
+    .section .rodata.accu64.after_scopes.final.5.vi_h_start_cadence,"a",@progbits
+    .balign 32
+    .globl accu_h_cadence_code, accu_h_cadence_code_end
+    .globl accu_h_cadence_legacy, accu_h_cadence_return
+    .globl accu_h_cadence_plan_warm, accu_h_cadence_plan_warmed
+    .globl accu_h_cadence_insert, accu_h_cadence_second_lw
+    .globl accu_h_cadence_dependent_lw, accu_h_cadence_paced_first
+
+    /* The VHS2 field observer supplies the same edge and register state.
+       Prepare the fixed output lines and prefetch this whole continuation
+       before waiting for the opening. */
+accu_h_cadence_code:
+    andi    $t9,$s6,H_EDGE_FIELD
+    beqz    $t9,accu_h_cadence_legacy
+     nop
+    lw      $t9,H_CADENCE_PLAN+H_CADENCE_BODY($s0)
+    beqz    $t9,accu_h_cadence_legacy
+     nop
+    move    $t2,$ra
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,.Lcadence_warm-1b
+    addiu   $t1,$ra,accu_h_cadence_code_end-1b
+    move    $ra,$t2
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    sync
+    b       .Lcadence_warm
+     nop
+accu_h_cadence_legacy:
+    nop                            /* Patched to the original VHS2 tap. */
+    nop
+    .balign 32
+.Lcadence_warm:
+    .set offset,H_CADENCE_PLAN
+    .rept (H_CADENCE_BYTES + 15) / 16
+    lw      $zero,offset($s0)
+    .set offset,offset+16
+    .endr
+    addu    $t8,$s7,$s5
+    addiu   $t9,$t9,-H_CADENCE_PACED
+    beqz    $t9,.Lpaced
+     move   $t3,$zero
+
+    wait_clock $t8
+    b       .Ldependent
+     nop
+    .balign 32
+    .space 12
+.Ldependent:
+    mfc0    $t0,$9
+accu_h_cadence_dependent_lw:
+    ring_step 0
+    move    $t6,$a0
+    mfc0    $v1,$9
+accu_h_cadence_second_lw:
+    .rept PREFIX_LINES-1
+    ring_step 0
+    .endr
+accu_h_cadence_insert:
+    nop                            /* Move this slot to the chosen prefix. */
+    move    $t7,$a0
+    mfc0    $t1,$9
+    sw      $t3,H_CADENCE_PLAN+H_CADENCE_MARK($s0)
+    b       accu_h_cadence_return
+     move   $t2,$t1
+
+    /* Like ZVB1, each slot waits for a deadline on the original edge's
+       Count clock and keeps both endpoints in registers. */
+    .macro paced_step opening, closing, first=0
+1:  mfc0    $v1,$9
+    subu    $t9,$v1,$t8
+    bltz    $t9,1b
+     nop
+    mfc0    \opening,$9
+    .if \first
+accu_h_cadence_paced_first:
+    .endif
+    ring_step 0
+    addu    $a0,$a0,$zero
+    mfc0    \closing,$9
+    addiu   $t8,$t8,H_CADENCE_PERIOD
+    .endm
+
+    .balign 32
+.Lpaced:
+    sw      $a1,H_CADENCE_PLAN+H_CADENCE_SAVED($s0)
+    sw      $a2,H_CADENCE_PLAN+H_CADENCE_SAVED+4($s0)
+    sw      $a3,H_CADENCE_PLAN+H_CADENCE_SAVED+8($s0)
+    sw      $v0,H_CADENCE_PLAN+H_CADENCE_SAVED+12($s0)
+    paced_step $t0,$a1,1
+    move    $s7,$a0
+    paced_step $t1,$a2
+    paced_step $t2,$a3
+    paced_step $t3,$v0
+    paced_step $t4,$s3
+    paced_step $t5,$s4
+    paced_step $t6,$s5
+    paced_step $t7,$s6
+
+    .macro store_pair opening, closing
+    sw      \opening,cut($s0)
+    sw      \closing,cut+4($s0)
+    .set cut,cut+8
+    .endm
+    .set cut,H_CADENCE_PLAN+H_CADENCE_CUTS
+    store_pair $t0,$a1
+    store_pair $t1,$a2
+    store_pair $t2,$a3
+    store_pair $t3,$v0
+    store_pair $t4,$s3
+    store_pair $t5,$s4
+    store_pair $t6,$s5
+    store_pair $t7,$s6
+    move    $v1,$a1
+    move    $t1,$s6
+    move    $t2,$s6
+    move    $t6,$s7
+    move    $t7,$a0
+    lw      $a1,H_CADENCE_PLAN+H_CADENCE_SAVED($s0)
+    lw      $a2,H_CADENCE_PLAN+H_CADENCE_SAVED+4($s0)
+    lw      $a3,H_CADENCE_PLAN+H_CADENCE_SAVED+8($s0)
+    lw      $v0,H_CADENCE_PLAN+H_CADENCE_SAVED+12($s0)
+accu_h_cadence_return:
+    nop                            /* Patched to the original post-probe sampling. */
+    nop
+accu_h_cadence_plan_warm:
+    /* This image is installed before the visit. Warm the tail containing
+       the plan trampoline before the field observer can jump to it. */
+    warm_history
+accu_h_cadence_plan_warmed:
+    nop                            /* Patched to the original field wait. */
+    nop
+    .balign 32
+accu_h_cadence_code_end:

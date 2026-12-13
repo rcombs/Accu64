@@ -142,7 +142,7 @@ static uint32_t jump(uintptr_t address)
     return 0x08000000 | ((address >> 2) & 0x03ffffff);
 }
 
-EDGE_CODE_ATTR static bool install_observer(bool fields, bool clear)
+EDGE_CODE_ATTR static bool install_observer(bool fields, bool clear, uintptr_t alternate_tap, uintptr_t plan_warm)
 {
     const size_t code_bytes = 4 * (accu_h_start_edge_code_end - accu_h_start_edge_code);
     if (code_bytes > ACCU_h_start_edge_code_BYTES)
@@ -159,7 +159,8 @@ EDGE_CODE_ATTR static bool install_observer(bool fields, bool clear)
     uint32_t field_image[ACCU_h_start_fields_code_BYTES / 4];
     memcpy(field_image, accu_h_start_fields_code, field_bytes);
     field_image[accu_h_start_fields_resume - accu_h_start_fields_code] =
-        jump((uintptr_t)code + 4 * (accu_h_start_edge_tap - accu_h_start_edge_code));
+        jump(alternate_tap ? alternate_tap :
+             (uintptr_t)code + 4 * (accu_h_start_edge_tap - accu_h_start_edge_code));
     field_image[accu_h_start_fields_abort - accu_h_start_fields_code] =
         jump((uintptr_t)code + 4 * (accu_h_start_edge_return - accu_h_start_edge_code));
     uint8_t *const continuation = ACCU_SCRATCH(h_start_fields_code);
@@ -176,13 +177,16 @@ EDGE_CODE_ATTR static bool install_observer(bool fields, bool clear)
             jump((uintptr_t)continuation + 4 * (accu_h_start_fields_poll - accu_h_start_fields_code));
         clear_image[accu_h_start_clear_warmed - accu_h_start_clear_code] =
             jump((uintptr_t)continuation + 4 * (accu_h_start_fields_prepared - accu_h_start_fields_code));
-        const size_t prepare = accu_h_start_fields_prepare - accu_h_start_fields_code;
-        field_image[prepare + 1] = field_image[prepare];
-        field_image[prepare] = jump((uintptr_t)extension + 4 * (accu_h_start_clear_warm - accu_h_start_clear_code));
+        plan_warm = (uintptr_t)extension + 4 * (accu_h_start_clear_warm - accu_h_start_clear_code);
         const size_t hook = accu_h_start_fields_hook - accu_h_start_fields_code;
         field_image[hook + 1] = field_image[hook];
         field_image[hook] = jump((uintptr_t)extension);
         accu_install_code(extension, clear_image, clear_bytes);
+    }
+    if (plan_warm) {
+        const size_t prepare = accu_h_start_fields_prepare - accu_h_start_fields_code;
+        field_image[prepare + 1] = field_image[prepare];
+        field_image[prepare] = jump(plan_warm);
     }
     accu_install_code(continuation, field_image, field_bytes);
 
@@ -300,11 +304,11 @@ static bool clear_apertures(const struct clear_aperture *c, const struct history
 }
 
 EDGE_CODE_ATTR static void measure(struct trial *r, unsigned line, struct history *history,
-                                   struct clear_aperture *clear)
+                                   struct clear_aperture *clear, const struct tap_plan *alternate_tap)
 {
     const uint32_t previous = r->mode < 2 ? H_VISIBLE : 0;
     const uint32_t written = r->mode == 0 || r->mode == 3 ? H_VISIBLE : 0;
-    const struct tap_plan *const tap = &taps[history ? EDGE_TAPS - 1 : r->tap];
+    const struct tap_plan *const tap = alternate_tap ? alternate_tap : &taps[history ? EDGE_TAPS - 1 : r->tap];
     const uint32_t requested = ages[r->phase];
     unsigned (*const run)(struct sample *) = (void *)ACCU_SCRATCH(h_start_edge_code);
     if (!wait_line(522)) {
@@ -407,7 +411,7 @@ EDGE_CODE_ATTR void accu_vi_h_start_edge(struct accu_result *result)
     h->write_pc = h->code + 4 * (accu_h_start_edge_write - accu_h_start_edge_code);
     h->load_pc = h->code + 4 * (accu_h_start_edge_load - accu_h_start_edge_code) + 4;
 
-    if (!install_observer(fields, clear)) {
+    if (!install_observer(fields, clear, 0, 0)) {
         h->failed = EDGE_BAD_SETUP;
         goto done;
     }
@@ -449,7 +453,7 @@ EDGE_CODE_ATTR void accu_vi_h_start_edge(struct accu_result *result)
                 key /= EDGE_TAPS;
             }
             r->phase = key % EDGE_WRITES;
-            measure(r, lines[key / EDGE_WRITES], history, c);
+            measure(r, lines[key / EDGE_WRITES], history, c, NULL);
             h->failed |= r->flags;
             ++h->complete;
         }
@@ -460,3 +464,5 @@ done:
     accu_probe_capture(ACCU_DCACHE_ZERO_FIRST_STORE, packet, bytes);
     accu_exact(result, h->failed, 0);
 }
+
+#include "vi_h_start_cadence.inc"
