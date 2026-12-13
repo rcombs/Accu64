@@ -6,7 +6,10 @@ import json
 from pathlib import Path
 import re
 
-from check_text import batches
+if __package__:
+    from .check_text import batches
+else:
+    from check_text import batches
 
 ID = 1157
 RUNS = 5
@@ -39,6 +42,10 @@ FIELDS = {
     "PIXELS": (1, "color_hash depth_hash color_a color_b depth_a depth_b color_guard depth_guard", "xxxxxxxx"),
     "CURSOR": (3, "before after", "dd"),
     "DELTA": (2, "fetch_lo fetch_hi dp_lo dp_hi tail_lo tail_hi", "dddddd"),
+    "LAST": (3, "source horizontal beam_start beam_dp target write_lo write_hi end after_end "
+                "before_current after_current cursor_lo cursor_hi after_status after_mi failed",
+             "xxxxdddxxxxddxxx"),
+    "COMPLETE": (3, "count fetched_lo fetched_hi dp_lo dp_hi current status mi failed", "dddddxxxx"),
     "RETRY": (2, "target end_lo end_hi before_lo before_hi before_current after_lo after_hi after_current",
               "dddddxddx"),
 }
@@ -175,6 +182,34 @@ def inspect_run(run, arm, schedule, visible, *, late_released=None, depth_update
         raise ValueError(f"Arm {arm} SP ACK")
 
 
+def attach_fetch_diagnostics(records, cohorts):
+    """Cross-check the extra final-offer and completion records when present."""
+    if not (records["LAST"] or records["COMPLETE"]):
+        return
+    expected = {(ID, visit, arm) for visit in range(len(cohorts)) for arm in range(RUNS)}
+    if records["LAST"].keys() != expected or records["COMPLETE"].keys() != expected:
+        raise ValueError("Incomplete final-offer or completion diagnostics")
+    for visit, cohort in enumerate(cohorts):
+        for arm, run in enumerate(cohort["runs"]):
+            key = (ID, visit, arm)
+            last, complete = records["LAST"][key], records["COMPLETE"][key]
+            offer = run["offers"][-1]
+            after = offer["after"]
+            envelope = ("source", "horizontal", "beam_start", "beam_dp", "failed")
+            if (any(last[k] != run[k] for k in envelope)
+                    or (last["target"], last["end"], last["after_end"]) != (offer["target"], offer["end"], after["end"])
+                    or bracket(last, "write_lo", "write_hi") != bracket(offer)
+                    or bracket(last, "cursor_lo", "cursor_hi") != offer["cursor_count"]
+                    or (last["before_current"], last["after_current"]) != (offer["before"]["current"], after["current"])
+                    or (last["after_status"], last["after_mi"]) != (after["status"], after["mi"])):
+                raise ValueError(f"Visit {visit} arm {arm} final offer diagnostics disagree")
+            if (any(complete[k] != run[k] for k in ("count", "fetched_lo", "fetched_hi", "dp_lo", "dp_hi", "failed"))
+                    or any(complete[k] != run["terminal"][k] for k in ("current", "status", "mi"))):
+                raise ValueError(f"Visit {visit} arm {arm} completion diagnostics disagree")
+            run["last_trace"] = last
+            run["complete_trace"] = complete
+
+
 def decode(text, generation=None):
     generation, result, records = parse(text, generation)
     _, _, retry_records = parse(text, generation, prefix="RDPFETCHRETRY")
@@ -222,8 +257,9 @@ def decode(text, generation=None):
                         raise ValueError(f"Cohort {i} retry arm {arm} changed {key}")
             cohort["retry"] = dict(runs=pair, active_minus_idle=compare(*pair))
         cohorts.append(cohort)
-    if result[0] not in ("MATCH", "DIFFERENT"):
-        raise ValueError(f"Guest row {ID} did not match: {result[0]}")
+    attach_fetch_diagnostics(records, cohorts)
+    if result[0] not in ("MATCH", "DIFFERENT", "TIMING_MATCH"):
+        raise ValueError(f"Unexpected guest row {ID}: {result[0]}")
     return dict(generation=generation, rom_result=result, cohorts=cohorts)
 
 
@@ -294,7 +330,8 @@ def main():
     except (KeyError, OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(result, indent=2))
-    return result["rom_result"][0] != "MATCH"
+    kind, values, _ = result["rom_result"]
+    return kind != "MATCH" and not (kind == "TIMING_MATCH" and values[-1] == 0)
 
 
 if __name__ == "__main__":
