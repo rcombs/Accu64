@@ -85,6 +85,236 @@ example 818 measures the additional effect of SP DMA with VI/RDP/AI already
 active. It is not a comparison against all devices disabled. Envelopes from
 separate cohorts cannot establish exact additivity of contention costs.
 
+## Paired CPU, SP and mapped DPC publication
+
+The PGA1 scopes use #1507's on-demand entry and cold mailbox. The CPU
+executes a single dependent LW from cached code, or publishes END for a
+256-byte mapped list of NOPs and one terminal FullSync. The RSP uses its
+own resident program to offer a tagged 64-byte DMEM read. Solo arms
+preserve the timing slots with their second requester dry. Both arms
+sweep the relative issue phase, reverse visit order and retain the
+same-page and reciprocal remote placements. A fixed uncached read primes
+physical `001D0040` before release. The remote alias region begins at
+`005D0000`.
+
+| Selector | Workload |
+| --- | --- |
+| `RUN 1507 00000020` | Uncached CPU LW and SP, with idle and active-owner arms |
+| `RUN 1507 00000024` | Mapped DPC fetch and SP, with idle and active-owner arms |
+| `RUN 1507 00000028` | CPU and queued SP behind matched 1 KiB and 2 KiB owners |
+| `RUN 1507 0000002C` | DPC and queued SP behind matched 1 KiB and 2 KiB owners |
+| `RUN 1507 00000030` | Cached LW with a clean or dirty same-index victim and SP |
+| `RUN 1507 00000034` | Visible VI with the uncached CPU and SP pair |
+| `RUN 1507 00000038` | Visible VI with the mapped DPC and SP pair |
+
+Each row retains the actual Count stamps around HALT release and the CPU
+LW or END store. Dedicated fresh visits sample one CPU-visible SP
+register, DPC CURRENT or raw MI. RSP-local visits read one DMEM tag.
+For the DPC pair the adjacent RSP CURRENT and END reads are placed
+before or after that tag. In the CPU pair a separate raw SP marker
+is placed on either side of the local read, with Cause samples around
+the CPU load and a separate SP HALT observation. Raw completion IRQs,
+settled payloads, address guards and acknowledgements are verified.
+
+The long-owner control starts the older SP DMA before the RSP offers
+its contender. Queue FULL, an old last word from the older DMA, an
+accepted DPC END and an unchanged CURRENT identify both pending at the
+observed device boundaries. Other local cuts reveal publication order
+when one witness has advanced and the other still has its prior value.
+Overlapping apertures remain ambiguous. The decoder keeps public cursor,
+local tag, ready-signal and completion evidence with their own clocks.
+
+Every visit aligns to NTSC halfline 192. The quiet arm settles an empty
+vertical window and stops VI after beam alignment. The visible arm keeps
+320-wide RGBA16 scanout enabled at the same halfline. RI_REFRESH is
+sampled before and after the aperture. The cached cases stamp actual
+cache tags around the fixed LW and check the old and ordered backing
+words. The signed timing and phase relations remain observations.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 paired-grants.z64 1507 00000024
+python3 tools/check_rdram_grant_order.py scope.bin --check --summary
+```
+
+[Console qualification](qualification/contention.md#paired-cpu-sp-and-mapped-dpc-publication)
+
+### First-qword publication behind an SP owner
+
+Use `RUN 1507 0000003C` for the 8-byte queued SP read and one mapped
+NOP qword behind the 2 KiB CPU-started SP transfer. This uses the
+owner crossover's addresses and NTSC halfline. The two primary
+END phases put DPC ready before and after the SP offer. Two nearby
+END phases refine the readiness crossover. The 64-/256-byte
+comparison remains available at `0000002C`.
+
+After aligning to the blank beam, the CPU uses a fixed cached worker
+and parks in registers until after the observation window. CPU
+SP_DRAM_ADDR, DPC CURRENT and DMEM samples each get a fresh launch.
+RSP-local visits sweep fixed DMEM read slots through the owner's
+last-word and the queued destination transitions. The RSP can sample
+CURRENT and END on either side of a local word. Its optional IP2
+marker follows the local sample. The Count bracket applies to that
+marker, while the report retains the read PC and NOP entry offset.
+The CPU records a later FullSync END offer, raw MI.DP, final CURRENT,
+payloads and IRQ acknowledgements separately. Refresh remains enabled,
+with RI reads outside the measured window.
+
+Use `RUN 1507 00000040` for the startup control. A fixed RSP entry
+executes one SET_INTR or a NOP with identical CPU HALT release code.
+No-owner, 1 KiB and 2 KiB owner comparisons use reciprocal visit
+order. IP2 on the marker path measures the first signal. IP2 on the
+NOP path measures BREAK. An already-set first Cause sample gives a
+one-sided bound. A missing positive Cause sample leaves the interval
+open and the packet still retains post-window SP status and raw MI.
+
+The decoder preserves signed cursor intervals and cases where one
+word or cursor is visible while the other is still old. These
+apertures bound publication. The first grant requires an independent
+bound on the latency from each grant to its corresponding witness.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 first-qword.z64 1507 0000003C
+python3 tools/scope_mailbox.py select accu64.z64 first-signal.z64 1507 00000040
+python3 tools/check_rdram_grant_order.py first-qword.bin --check --summary
+```
+
+### Command word visibility and SP owner completion
+
+`RUN 1507 00000044` puts one RSP-origin DMEM-to-RDRAM write behind
+the 2 KiB CPU-started owner. Its destination is the first mapped DPC
+qword at `001D0100`. A NOP and SET_FILL_COLOR swap roles as initial
+and written qwords. The NOP carries a distinct ignored low word so
+that an F7 opcode paired with that payload has its own color witness.
+Two close END offers cross the SP offer and a late offer checks the
+settled qword. Separate RSP-local visits retain the owner tail,
+SP queue state and DPC CURRENT/END. The CPU's timed worker makes no
+data or MMIO reads after the offer.
+
+The audit submits a draw and FullSync after the isolated first-qword
+window. Its first two pixels authenticate the sampled command. A
+second paint and untouched pixels guard the audit. The SP-only
+control starts the audit after the first qword, and the DPC-only
+control authenticates the seeded word. The report retains the
+original qword, the write data and the final backing independently
+of the color result, CURRENT and raw interrupt.
+
+`RUN 1507 00000048` measures the 1 KiB and 2 KiB CPU-started owner.
+Separate visits take one SP_STATUS read or one local RSP read of the
+owner's last word. The CPU STATUS deadline is relative to the
+closing RD_LEN stamp. The RSP publishes a marker after its local
+sample. Its Count bracket and the programmed local read slot are
+separate. The original NOP path retains a BREAK control for each
+descriptor. The apertures run with RI refresh enabled.
+
+`RUN 1507 0000004C` adds the one-qword successor to the 2 KiB owner
+and crosses its separate DMEM destination `0D00` with the owner's
+last qword at `0BF8`. The latter can expose three distinct words
+from the seed, owner and successor. The CPU keeps the original
+age-168 and age-220 single-load cuts, and retains separate dry,
+STATUS-only and RSP-local visits. Other CPU visits add one
+independently bracketed STATUS read immediately after closing the
+DMEM load, with the same opening instructions. The quiet visits use
+the same read deadline with a register-only slot. The original
+read/read and startup selectors remain available.
+
+[Console qualification](qualification/contention.md#command-word-visibility-and-sp-owner-completion)
+
+### Post-grant RDRAM page witness
+
+`RUN 1507 00000050` calibrates one dependent KSEG1 word load after
+SP-only, DPC-only, and ordered SP/DPC one-qword reads. Both order
+controls wait for the first client to settle before issuing the
+second. The SP and DPC each use both page assignments. The CPU
+targets both pages independently. The adjacent pair starts at
+`001D0000` and `001D0800`; the remote pair substitutes `005D0000`
+for the latter. These addresses describe placement. The CPU-only
+controls deliberately retouch either page without a device read.
+
+The fixed cached worker polls SP STATUS and DPC CURRENT/STATUS to
+observe settlement, then brackets the dependent CPU read. It
+retains absolute Count, the age since the last terminal observation,
+the probe duration and the raw device state. RI and beam samples
+remain outside the measured access. DPC FullSync is an independent
+extension after the CPU probe. Functional checks cover the tagged
+SP qword, command guards, CPU result and fresh IRQ acknowledgement.
+
+`RUN 1507 00000054` uses the adjacent pair and the fixed 2 KiB
+CPU-started SP owner from the earlier PGA1 witness. Both readiness
+directions retain fresh one-shot RSP-local owner-tail, SP queue and
+DPC END/CURRENT controls. Their observations authenticate a window
+where both clients are pending. The primary CPU read starts after
+both clients settle. Its duration can be compared against the
+independently captured known orders. Overlapping timing bands and
+unmatched ages remain explicit observations.
+
+`RUN 1507 00000058` moves only the second known-order launch
+through a later sweep on the adjacent pair. It calibrates the
+terminal ages seen behind the old owner. The decoder requires
+intersecting absolute and terminal-relative age ranges before
+comparing a concurrent sample to the two known-order bands.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 row-known.z64 1507 00000050
+python3 tools/scope_mailbox.py select accu64.z64 row-pending.z64 1507 00000054
+python3 tools/check_rdram_post_grant_row.py known-a.bin known-b.bin --check --summary
+python3 tools/scope_mailbox.py select accu64.z64 row-late.z64 1507 00000058
+python3 tools/check_rdram_post_grant_row.py pending.bin --check --summary \
+    --reference late-a.bin --reference late-b.bin
+```
+
+[Console qualification](qualification/contention.md#post-grant-rdram-page-witness)
+
+### RDRAM incumbent and follower readiness
+
+`RUN 1507 0000005C` selects INC1. The same one-qword SP DMA and
+mapped DPC NOP use pages `001D0000` and `001D0800`, with
+reciprocal assignments and CPU targets. The incumbent SP read
+uses 2 KiB beginning on the SP page, on the DPC page, or on
+`001D1000`. The different-owner control offers an 896-byte
+mapped NOP burst at `001D1080` and submits a distinct START
+and END for the follower. A matching empty END launch omits
+the incumbent. The CPU aligns with the empty VI window at
+halfline 192 and stops VI before measuring. Refresh stays on
+and is recorded at the endpoints.
+
+The resident RSP has 28, 36 or 44 iterations in its release
+delay. The CPU schedules the follower START at +198, +216 or
++234 Count from its epoch, with offsets −28, −16, −8, 0 and
++16 for SP incumbents. The mapped burst uses offsets −24,
+−16 and −8. The empty-incumbent control uses −28, −8 and
++16 at the middle release delay. Raw records retain the actual
+END write brackets. The RSP records END before its own offer
+and takes later local snapshots at separate 4- and 20-slot
+cuts. It retains queue, CURRENT, END and STATUS, the incumbent
+tail tag, and the short-read destination tag. The SP-only
+control repeats the tail cuts with both followers parked.
+
+The quiet pair makes one dependent KSEG1 LW after both publicly
+observed completions. The installed demand instructions and
+address match RHG1. The worker retains separate last-negative
+and first-positive SP and DPC observations. FullSync and ACK
+follow the load. No RDRAM payload observer precedes the load
+in the quiet pair.
+
+`RUN 1507 00000060` supplements the late RHG1 calibration at
+the +340 Count demand. The second device offer sweeps nine
+4-Count steps from the earlier +220 gate, with both known orders.
+Use both cold packets for that bridge and both archived late
+controls as decoder references. INC1 retains the signed
+SP-page-minus-DPC-page duration for each reciprocal pair. An
+inferred last page needs timing support and a separately
+captured pending witness at matching offer brackets.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 incumbent.z64 1507 0000005C
+python3 tools/scope_mailbox.py select accu64.z64 bridge.z64 1507 00000060
+python3 tools/check_rdram_incumbent.py incumbent.bin --check --summary \
+    --reference late-a.bin --reference late-b.bin \
+    --reference bridge-a.bin --reference bridge-b.bin
+```
+
+[Console qualification](qualification/contention.md#rdram-incumbent-and-follower-readiness)
+
 ## Traffic and overlap witnesses
 
 Short windows execute 64 dependent loads through a private 64-node KSEG1
@@ -185,3 +415,476 @@ Fast omissions use reason `0x00020000`. The text checker accepts them with
 Bit 12 records the arm, bits 22:16 the coordinate index and bit 24 the pair
 order. Setup skip 1 means a required initial device state was unsuitable.
 Runner skip `0x100` means SDK Joybus did not drain.
+
+### Short SP publication behind mapped DPC
+
+`RUN 1507 00000064` selects DIP1. The old mapped NOP range,
+`001D1080–001D1400`, is the INC1 DPC incumbent. Its control
+offers an empty range from the same START. Both arms make the
+same CPU START and END writes for the follower. The SP follower
+reads eight bytes into DMEM `0D00` from `001D02C0` or
+`001D0AC0`. Swapping those sources also swaps the one-qword
+DPC list between `001D0900` and `001D0100`. VI aligns at
+halfline 192 with an empty vertical window and stops before the
+measurement. RI refresh stays active.
+
+The RSP visits sweep the same RD_LEN PC through seven launch
+delays. Independently repeated visits sample local DMA_BUSY,
+DRAM_ADDR, the DMEM tag, DPC CURRENT, END or STATUS at one fixed
+instruction slot. The jump over a programmable NOP lead changes
+the elapsed RSP slots. Slots count instructions from RD_LEN and
+do not measure elapsed CPU Count. In the delay-36 cells the
+finer tag and BUSY samples have separate nearby cursor and flags
+witnesses. The original INC1 CPU path still stamps the END
+write and waits for SP and DPC settlement.
+
+A separate CPU observer holds the RSP delay and the CPU START
+gate fixed. One Count-bracketed LW per repeat observes CPU-visible
+SP status, DRAM_ADDR, DMEM, or one of the DPC registers. A distinct
+primer descriptor gives the earlier DRAM cursor its own value.
+The SP status signals immediately before and after RD_LEN can
+bound the offer from independent visits. The source-update
+variant uses one Count-bracketed uncached SW of a second tagged
+word, with a same-page neighboring-word store control and
+independently retained final DMEM data. These stores are explicit
+extra bus requests. Their Count brackets do not independently
+timestamp visibility in RDRAM.
+
+Quiet reciprocal probes reuse INC1's exact dependent LW and
+retain the original SP image for those apertures. FullSync
+and ACK follow the measurements. The decoder carries the
+matched END, release, Count, beam and refresh observations,
+pending-latch witnesses and known-order timing signatures.
+An overlapping local or public bracket leaves the ordering
+unresolved.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 dpc-publication.z64 1507 00000064
+python3 tools/check_rdram_dpc_publication.py report.bin --check --summary \
+    --reference late-a.bin --reference late-b.bin \
+    --reference bridge-a.bin --reference bridge-b.bin
+```
+
+[Console qualification](qualification/contention.md#short-sp-publication-behind-mapped-dpc)
+
+### SP offer crossover around the DIP1 DPC pair
+
+`RUN 1507 00000068` selects DIP2. It keeps DIP1's eight-byte
+SP read, resident delay loop, tag addresses, reciprocal pages,
+stopped scanout and enabled refresh. It compares the original
+empty and mapped DPC incumbents with a parked DPC. The parked
+arm prepares a drained empty range before the measured aperture.
+During the aperture its owner END and follower START/END store
+slots execute NOPs at the same addresses. The Count and SYNC
+instructions stay in place.
+
+The CPU status cuts use delays 32, 36 and 40 at nominal START
++192. Delay 36 adds START +176 and +208. A single Count-bracketed
+SP_STATUS load observes the two signals around RD_LEN. The
+same CPU slots can run before START or after END. Both START
+and END retain their actual brackets, including when an early
+status read delays the pair. The decoder preserves each ordering
+stratum and the incomplete marker bounds. The marker states
+bound what the CPU saw through the SP status path.
+
+Independent RSP reads at slot 25 cover all three backgrounds
+and all five delay/START cells. Slots 9 and 33 supplement delay
+36 at START +192. The observer reads one of DMA_BUSY,
+DRAM_ADDR, the DMEM tag, DPC CURRENT, END or STATUS. Local
+slots are instruction positions after RD_LEN. The CPU slot in
+these arms is register-only. The source-store and same-page
+neighboring-word sham repeat the delay-36 START positions,
+keeping their actual Count brackets and the transferred words.
+
+The original DIP1 selector remains the independent source and
+page-history holdout. DIP2 retains signed START/END differences
+and actual read/store apertures. A stimulus whose aperture moves
+across START or END remains distinguishable in the raw data.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 dpc-offer-crossover.z64 1507 00000068
+python3 tools/check_rdram_dpc_crossover.py report.bin --check --summary
+```
+
+[Console qualification](qualification/contention.md#sp-offer-crossover-around-the-dip1-dpc-pair)
+
+### First mapped command capture around DIP2
+
+`RUN 1507 0000006c` selects DSV1. At delay 36 and START +176,
++192 and +208, the first END still offers one mapped qword. Its
+SET_FILL_COLOR data changes from A to B or B to A through the
+one-shot CPU store slot. The SP and DPC pages swap independently
+of the color direction. With the SP DMA offer replaced by a NOP,
+the same resident loop and marker instructions provide a DPC-only
+control. With all DPC offer slots parked, the color surface stays
+untouched.
+
+The tap spans the uncached SW and its SYNC. The matching store sham
+redirects the same SW to a guard on the same SP source page. The
+no-store arm and separate after-drain write verify that subsequent
+reads of the command backing do not determine the rendered tag.
+After the timed aperture, a second END offers a draw and FullSync
+that use the captured color. A reference pixel and untouched guards
+authenticate the audit. DPC CURRENT and the first completion bracket
+are retained independently. If the audit sees the replacement, the
+first qword could not have been captured before the store started.
+If it sees the initial word, the replacement’s DPC-visible time
+remains unresolved.
+
+Independent untagged visits retain the source-store, local tag,
+BUSY, DRAM_ADDR and CPU offer-marker observations. Separate
+store-free page visits compare the warmed dependent KSEG1 load
+on both probe pages against the corresponding solo and dry controls.
+The outer START gates add one-shot marker visits to establish
+separated offer orders. Treat the latency as a retained-page witness
+and leave first-beat ordering unresolved where the marker and
+aperture comparisons cannot establish it.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 first-dpc-data.z64 1507 0000006c
+python3 tools/check_rdram_dpc_first_service.py report.bin --json first-dpc-data.json
+```
+
+### Quiet SP/DPC readiness crossover
+
+`RUN 1507 00000070` selects DSV2. It uses DSV1’s installed CPU
+and RSP images and the same two reciprocal pages. The quiet sweep
+compares both requesters with each solo requester at SP delays
+34, 36, and 38 and nominal START gates +176 through +208 in
+4-Count steps. Each condition probes both pages at the unchanged
+post-settlement dependent KSEG1 load. The +120 and +276 controls
+also include the dry cell and separately sampled SP offer markers.
+
+Five pairs near the crossover add independent CPU SP_STATUS
+reads and RSP-local DMEM tag, DMA_BUSY, and DRAM_ADDR taps. Treat
+the local tap positions as RSP instruction slots. DRAM_ADDR is
+a public cursor. The DMEM tag and BUSY status establish their
+own visibility brackets. The decoder pairs the actual release,
+START and END apertures of the quiet and observer visits. When an
+early MMIO read shifts START or END, both apertures remain in the
+packet.
+
+Three delay-36 gates have separate command-word and SP-source
+store sweeps. Each uses the same CPU store and SYNC slots with
+joint and solo controls. The command-word audit reads both tag
+directions, includes a store-to-guard and an after-drain control,
+and uses a later draw to authenticate the first captured word.
+The SP-source visits retain the transferred tag and a guard-store
+control. Store times and data selection are separate observations.
+
+The quiet page witness identifies which solo page history is
+compatible with the two load durations. The decoder requires
+both probe targets within a reciprocal placement, matches the demand
+openings to within two Count and retains the signed differences
+and refresh snapshots. Only nonoverlapping device brackets
+establish order directly. The quiet, sampled and store visits
+retain separate records throughout.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 dpc-ready-crossover.z64 1507 00000070
+python3 tools/check_rdram_dpc_ready.py report.bin --json dpc-ready-crossover.json
+```
+
+### SP-first handoff across a shared source page
+
+`RUN 1507 00000074` selects DSV3. It holds the delay-36 SP
+release and sweeps DPC START +196 through +204, with one-Count
+steps near +200. In either reciprocal assignment the DPC command
+and audit stay at offset `0x100` of their page. The eight-byte SP
+source moves between offset `0x2c0` of the other page and the same
+offset on the DPC page. The command bytes, source tags and scratch
+instruction addresses are held across the placement comparisons.
+
+The command-tag pair compares live SP and a suppressed RD_LEN
+offer at the same Count-bracketed CPU store and SYNC. The source
+tag compares live DPC and parked DPC, and has its own store-to-guard
+control. Reciprocal color tags, an after-drain command-word store,
+and the late draw audit preserve the independent first-data
+witness. Quiet dependent-load controls at +120, +192, the fine
+sweep gates and +276 use the separate-page placement.
+
+Independent RSP local cuts preserve destination data, BUSY and
+DRAM_ADDR. A separate Count bridge uses fresh SIG3/SIG2 markers
+around the slot-25 local LW and one CPU SP_STATUS read per visit.
+Other visits put DPC CURRENT in the same CPU read slot. The
+decoder keeps the observed retirement interval, current cursor and
+the store-tag capture bound separate. The reported capture bound
+uses the beginning of SW for a replacement and the positive
+completion observation for its outside limit. The actual CPU write
+visibility and grant phase remain open within overlapping brackets.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-first-handoff.z64 1507 00000074
+python3 tools/check_rdram_dpc_handoff.py report.bin --json sp-first-handoff.json
+```
+
+### Independent command-data and CURRENT apertures
+
+`RUN 1507 00000078` selects DSV4. It keeps the delay-36 SP
+program and START +200 command experiment in both reciprocal
+placements, with the SP source either in the command page or
+in a disjoint page. The original DSV3 selector retains its
+independent controls.
+
+The cursor observer compares the original `MFC0; LW; SYNC;
+MFC0` with an adjacent Count close, `MFC0; LW; MFC0; NOP`.
+Both use the same cached LW PC. The register-only sham replaces
+only the LW slot. Visits run in even-length blocks so read
+paths and solo/joint cohorts can be paired on the observed RI
+bank, the actual beam bracket, release, START and END.
+Each read retains the actual Count aperture and the raw value.
+
+Separate color visits sweep the same single CPU SW at the same
+PC with SYNC or a NOP in its following slot. The unrelated-page
+sham writes through the same KSEG1 mapping and checks both
+neighboring words. The captured command color, ordered SW
+close, and final backing remain independent witnesses.
+The late original-word comparison and after-drain color audit
+stay in the matrix.
+
+Independent SP marker visits offer DPC at +200, +212, +224,
+and +240 with the same SP delay. They observe fresh SIG3/SIG2
+around the slot-25 local load. Separate RSP-local taps retain
+the data, BUSY, DRAM_ADDR and observed DPC END. The decoder
+reports one-sided SP publication or BUSY comparisons only
+when the actual read and END brackets are disjoint. It also
+keeps signed command-capture and cursor edge bounds when their
+intervals overlap.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 data-cursor-aperture.z64 1507 00000078
+python3 tools/check_rdram_dpc_aperture.py report.bin --json data-cursor-aperture.json
+```
+
+### Short SP DMA eligibility
+
+`RUN 1507 0000007C` selects DSV5. It retains DSV4's Count epoch,
+HALT-release stamps, 36-iteration RSP runway, one-qword descriptor,
+and mapped DPC offer at programmed +200. Visits reverse the page
+assignments and cross a shared command/source page with separate
+2 KiB pages. The parked DPC arm keeps the original worker schedule
+and substitutes NOPs for the START and END offers.
+
+Independent CPU one-shot visits read SP_STATUS, SP_DRAM_ADDR, or
+the first DMEM data word. Each visit retains its own Count bracket,
+actual release and DPC offer stamps, beam and RI endpoints, plus
+settled descriptor, guard and ACK state. Separate RSP-local visits
+read the first DMEM word at runway slots 13 and 25. CPU STATUS
+reads in those visits timestamp the before/after signals around the
+local load. The CPU and RSP data reads have distinct apertures.
+
+The quiet signal arm changes the terminal RD_LEN write to a
+SP_STATUS write that sets fresh SIG3. The same r2 load and terminal
+instruction PC are used in both paths. The signal arm varies only
+the loop seed between the long and shallow preludes. The scope
+checks the staged IMEM runway and the settled pulse or DMA data.
+It grades early and settled samples and requires an observed BUSY
+sample in each DMA cohort. Intermediate timing results retain both
+sides of each independently observed transition.
+
+Taps before the programmed DPC gate can delay its actual offer.
+Pair on the recorded release, beam and offer brackets when comparing
+a live DPC cohort. The original DSV4 selector retains the separate
+command-color and CURRENT witnesses used for grant-order comparisons.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-eligibility.z64 1507 0000007c
+python3 tools/check_rdram_sp_eligibility.py report.bin --json sp-eligibility.json
+```
+
+### CPU SP_DRAM_ADDR sample aperture
+
+`RUN 1507 00000088` selects DSA1, a narrow follow-up to DSV5.
+It retains the actual HALT release, delay-36 prelude, one-qword
+descriptor, page placements and the mapped DPC gate at programmed
++200 Count. Both visits preserve the same original CPU LW address.
+
+The CPU samples at programmed +196, +198 and +200, with +192 and
++204 as surrounding controls. Separate visits use the original LW
+and SYNC, the same LW followed by a dependent XORI, and a register
+copy followed by that XORI. The original Count instructions bracket
+each pair of slots. The decoder keeps returned data, signed read
+widths and the actual release, START and END apertures. An early tap
+can move the later DPC offer, including in the dry visit.
+
+Independent SP_STATUS, CPU DMEM and RSP-local DMEM observations
+retain the BUSY and payload controls. The RSP DRAM_ADDR arm reads
+once at a selected instruction slot after the original RD_LEN
+write. The first two slots use adjacent SP signals, and later slots
+use the original before/after marker sites. A no-read RSP visit at
+each slot keeps the same marker schedule. The CPU reads STATUS
+in these visits to bracket the signals. Each visit reseeds the
+post-offer instructions before installing its tap.
+
+The CPU response duration and cursor classification remain separate
+from the local RSP sample and its marker brackets. The fixture leaves
+simultaneous RDRAM eligibility and first grant open. The original
+DSV5 selector remains the broader timing and payload control.
+
+[Console qualification](qualification/contention.md#cpu-sp_dram_addr-sample-aperture)
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-cursor-aperture.z64 1507 00000088
+python3 tools/check_sp_cursor_aperture.py report.bin --json sp-cursor-aperture.json
+```
+
+### Empty DPC END at the SP cursor aperture
+
+`RUN 1507 0000008C` selects DSE1. Each visit starts from a drained
+mapped DPC range at `1D1080`. The four reciprocal treatments cross
+a setup START with an equal-address END just before HALT release.
+Each disabled END uses the same instruction slot as a NOP. The START
+and its sham are bracketed before beam alignment. The scope retains the
+halt release, delay-36 RSP program, one-qword descriptor and both
+physical page assignments, with shared and separate 2 KiB pages.
+
+The CPU uses the dependent LW/XORI and matched register-only body at
+programmed +196, +198 and +200, with a +252 terminal control.
+Independent RSP visits retain cursor reads at instruction slots 1, 2
+and 7, their corresponding dry visits, and CPU STATUS brackets around
+the marker transitions.
+
+After every tap an identical empty-range drain retires any pending
+START before the nonempty offer. The drain waits for the old CURRENT
+and clear valid latches before allowing the original mapped START and
+END instructions to run. This keeps the later offer on the same
+schedule across treatments and places it after the read, including
+at the programmed +200 equality. DSA1 retains its original offer
+scheduler.
+
+The decoder retains setup START, pre-release END, HALT release,
+read opening and return, common drain, and later START and END
+brackets. It reports signed shifts and intersects actual beam and
+release-relative apertures by visit, page, programmed cut and observer.
+CPU cursor data, read duration and RSP marker results stay separate.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 empty-end-phase.z64 1507 0000008c
+python3 tools/check_sp_empty_end_phase.py report.bin --json empty-end-phase.json
+```
+
+[Console qualification](qualification/contention.md#empty-dpc-end-at-the-sp-cursor-aperture)
+
+### DPC START address and START_VALID at the RSP launch edge
+
+`RUN 1507 00000098` selects DLA1. It reuses DLX1's delay-28
+RSP worker, empty and mapped incumbents and anchored CPU
+DPC STATUS read and register-only sham. The prior DPC START
+is `1D1080`. The successor START is `1D0100` or `1D0900`,
+with reciprocal source placements and visit order.
+
+The CPU keeps the original HALT release, START and END instructions
+and Count brackets. At each gate from 182 through 194, three
+independent visits sample RSP DPC_START, DPC_STATUS or DPC_END
+at slot 9. All three use the same COP0 instruction address.
+Gate 218 is the pre-START control. Gate 144 uses the same sample PC
+after a longer RSP wait at slot 233 to let the mapped predecessor
+and successor drain. The guest checks the two endpoint states and
+the original payload, cursor, completion and ACK guards.
+
+The decoder keeps actual release-to-START and release-to-END
+intervals, beam and RI phase, and all three raw values. Its match
+joins the independent visits by incumbent, reciprocal placement,
+gate and anchored CPU read or sham. A changed START address,
+START_VALID and the END witness describe the visible latch state.
+The comparison leaves hardware issue order open where apertures
+overlap.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 dpc-start-address.z64 1507 00000098
+python3 tools/check_dpc_start_address.py report.bin --json dpc-start-address.json
+```
+
+### Empty DPC END to SP release spacing
+
+`RUN 1507 00000094` selects DSE2. The aligned DSE1 RSP worker still
+offers one tagged qword and drains it before BREAK. The CPU starts
+from a drained DPC range with no pending START. A single fixed slot
+selects a NOP, the empty END, a DPC STATUS write with all command
+bits clear, or a write of the existing zero to VI_H_START with VI
+stopped. Both visits reverse the treatment order and exchange the
+physical SP and DPC pages.
+
+The same CPU write and release PCs surround a SYNC, a Count stamp
+and a selected 0, 2, 8, 24 or 128 NOPs. The pre-slot wait compensates
+for the NOP count. Each visit records the actual write and release
+brackets, the previous halfline-192 beam bracket, and RI snapshots.
+Separate CPU SP_DRAM_ADDR and SP_STATUS visitors use the dependent
+DSE1 tap at programmed cuts +196 through +204 in steps of two.
+The register-only tap is retained at +198 and +202.
+
+An independent visitor uses cached MFC0 Cause with only MI.SP
+unmasked and CPU interrupt delivery disabled. The cuts are +198,
++202, +204, +206, +207, +208, +210 and +224. The RSP sets a sticky
+interrupt in its existing SIG0 instruction immediately before
+RD_LEN. The dry visitor issues SIG0 alone, and still completes the
+same DMA and final BREAK. The Cause cut uses only cached CPU
+instructions. A positive dry Cause sample flags the run while the
+scope still collects the remaining visits. The observed marker
+includes HALT release acceptance, RSP execution and propagation
+to IP2.
+
+The original empty drain and deferred mapped START/END guard run
+after each cut. The decoder pairs each treatment with its same-gap
+NOP and retains signed Count shift bounds, raw readbacks, separate
+read widths, intersecting opening brackets and RI agreement.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-release-window.z64 1507 00000094
+python3 tools/check_sp_release_window.py report.bin --json sp-release-window.json
+```
+
+### CPU DPC response before an incumbent launch
+
+`RUN 1507 00000090` selects DLX1. It reuses INC1's SP-on-SP
+delay of 28 around gate 190 and DIP1's local STATUS slot 9 around
+gate 192. Both visits reverse the test order and cross the physical
+page assignments. INC1 includes the no-incumbent control, and DIP1
+crosses empty and mapped DPC incumbents.
+
+Before each launch, a warm cached instruction sequence executes a DPC
+CURRENT load for INC1, a DPC STATUS load for DIP1, or the same-slot
+register move. The free-running sequence carries the read cost into the
+launch. The anchored sequence waits for a common Count target after the
+read or move. Compare the actual release, START and END brackets to
+establish which visits share an aperture.
+
+Separate visits observe RSP STATUS and CURRENT, reciprocal settled page
+loads, or an independent DIP1 DMEM tag. The decoder retains read return,
+beam, owner offer, SP release, START, END and completion stamps. It
+reports signed shifts and compares settled probes against the
+independent known-order calibration, including the age from the last
+observed completion. The settled signature leaves first-grant order
+unresolved. DCR1 is the independent CPU register-duration control.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 dpc-launch.z64 1507 00000090
+python3 tools/check_dpc_launch_crosscheck.py report.bin --json dpc-launch.json
+```
+
+## Reciprocal readiness at the last mapped incumbent parcel
+
+`RUN 1507 0000009C` selects INC2. It keeps the INC1 CPU demand, the
+eight-byte SP follower and the mapped follower on the same installed
+instruction and data addresses. The mapped incumbent is the same
+896-byte NOP range. The DPC gate advances in single Count steps around
+each of five RSP delay settings. The no-incumbent and three SP-incumbent
+placements provide early and late controls. Reciprocal visits reverse the
+CPU probe page, swap the SP and DPC follower pages and reverse sweep order.
+
+Each visit records DPC STATUS before RD_LEN and in the delay slot of the
+subsequent RSP jump. Fixed later RSP reads capture CURRENT, END, STATUS,
+SP BUSY and the follower word. The two reciprocal demand rows each have
+their own pending witness. CPU offer and demand brackets, the two public
+retirement brackets, RI snapshots and settled tags are retained.
+
+`tools/check_rdram_incumbent.py --summary` takes the original RHG1 late and
+bridge packets as `--reference` inputs. It reports whether both observed
+CPU offers overlap, both probes witness pending work and the signed
+SP-page-minus-DPC-page demand distinguishes the two calibrated last-page
+signatures. It records the sampled readiness separately. A public cursor
+or latch transition alone leaves grant order unresolved.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 incumbent-parcels.z64 1507 0000009c
+```

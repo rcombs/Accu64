@@ -719,6 +719,59 @@ CPU return intervals, with RDRAM grant order left open.
 
 [Console qualification](qualification/rdp-commands.md#cpu-response-to-a-dpc-current-read)
 
+### Medium single-row SP DMA visibility
+
+`RUN 1156 00000001` selects the MRH1 scope. A cold scope ROM can select the
+same case with `tools/scope_mailbox.py select`. Use `RAW 1156` for the USB
+packet after an interactive run, or extract the cold packet from the
+RDRAM mailbox. `tools/check_sp_medium_row.py --check` decodes the raw data.
+
+SP issues one 72- or 200-byte read or one 112-byte write from a resident
+IMEM program. SP DMEM starts at `0x400`. The fixed RDRAM starts are
+`0x1b93e0` and `0x1b97e0`. The second has 32 bytes before the next
+2 KiB boundary. Scanout is stopped after an empty field. AI, PI and SI
+are quiet. Refresh remains active. Reciprocal visit order, a dry BREAK
+and four serialized transfers of the same descriptor provide controls.
+
+The CPU parks in warm cached code. In separate visits it uses Cause.IP2
+to bracket signals before and after the length write and after each
+RSP-local head, tail, BUSY or cursor observation. The RSP observation PC
+is fixed. The reported Count intervals include marker and polling
+uncertainty. One-shot KSEG1 reads bracket outgoing head and tail
+visibility separately. A register-only visit uses the same scheduled
+opening. Tags, adjacent words, terminal SP status and address registers,
+raw SP and DP interrupts and acknowledgement are retained.
+
+The mapped control pairs the split 200-byte read with an unrelated
+2 KiB NOP/FullSync list. One-shot CURRENT reads use separate visits.
+A parked list and each deliberately drained-first order provide
+controls. The packet retains overlapping observations and late negative
+samples. The command cursor records fetch progress. The test requires
+known offer order only in the drained controls.
+
+[Console qualification](qualification/rsp-dma.md#medium-single-row-sp-dma-visibility)
+
+### Mapped CURRENT progression with and without the medium SP read
+
+`RUN 1156 00000002` selects MRC1. It uses the same MRH1 200-byte
+page-crossing read, stopped VI and mapped command range. Both arms issue
+the same DPC END from the same warm instruction image. The RSP's RD_LEN
+slot issues the descriptor or executes a NOP. The dry arm preserves the
+local data sentinels.
+
+Separate CPU visits take one CURRENT read each before the first advance,
+near the START+80 plateau and at the later parcel cuts. The packet keeps
+the actual release, END and CPU read brackets. Separate RSP visits record
+the first and last DMEM word and BUSY at fixed local instruction slots.
+The decoder reports signed held-minus-dry cursor bytes alongside the END
+and sample bracket overlap, beam and RI comparisons. The original MRH1
+scope remains selectable at parameter 1.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 mapped-continuation.z64 1156 00000002
+python3 tools/check_sp_medium_row.py raw.bin --check
+```
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
@@ -764,7 +817,16 @@ The ROM verifies the paired
 opening cursor gaps, terminal fetch, raw DP and post-fetch
 tail against hardware-derived allowances. It keeps the live
 trials and learned schedule in fixed scratch before copying out
-the report. The decoder can independently replay the timing checks.
+the report. In the visible draw case, the active cursor can advance
+160 bytes between the penultimate and final post-END reads. The
+last pre-END read can catch that advance in progress. When the
+active cursor before the advance is 1,648 bytes behind the halted
+cursor at the final offer, the halted cursor stays fixed, and the
+post-END read brackets intersect, the ROM retains the first pair
+and collects one fresh active and halted pair in the same order.
+The fresh pair replays the learned END schedule, must have intersecting
+post-END read brackets, and uses the original timing and payload checks.
+The decoder can independently replay both timing checks.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
 [Console qualification](qualification/rdp-commands.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
 
