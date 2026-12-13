@@ -1069,6 +1069,38 @@ python3 tools/check_rsp_irq_publication.py raw.bin --check
 
 [Cold qualification](qualification/contention.md#rsp-retirement-and-sp-interrupt-publication)
 
+### SP interrupt and Cause sampling phase
+
+`RUN 1507 000000B4` selects SCP1. It uses the SIP1 resident RSP
+program at IMEM `0x100`, including both IRQ-enabled stop instructions
+and their dry controls. Each CPU visit aligns to a free-running Count
+boundary, then moves the release across six cached CPU slots. A
+complementary delay holds the programmed observation time fixed for
+each age and reciprocal pair. The packet keeps the realized anchor,
+release and sample brackets.
+
+Independent visits read raw MI, SP_STATUS or CP0 Cause. Both Cause
+arms execute MFC0 at the same PC. One uses ANDI in the following
+slot and one inserts a NOP before it. The full Cause word and consumed
+IP2 bit are stored after the timed bracket. Each edge estimate
+retains individual last-negative and first-positive samples.
+Aperture pairs also retain actual overlap and signed opening differences.
+The guest checks quiet state, stopped PC, DMEM markers and ACK in
+both stop modes. The signed timing intervals remain observations.
+
+`RUN 1507 000000B8` selects the same experiment with an enabled,
+already-pending MI.VI line. It latches VI through an empty vertical
+window, then stops scanout for the timed visits. Two CURRENT
+snapshots after settling confirm that the beam readback is stable.
+Cause.IP2 must already be set in this control and stay set
+through the SP ACK.
+The final VI ACK clears the aggregate line.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-cause-phase.z64 1507 000000B4
+python3 tools/check_rsp_cause_phase.py raw.bin --check
+```
+
 ### Short SP DMA word and BUSY retirement
 
 `RUN 1507 00000080` selects DSV6. It uses the DSV5 runway, stopped
