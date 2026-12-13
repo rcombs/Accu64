@@ -1,3 +1,6 @@
+#include "memory_map.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
 #include "rdp_test.h"
 
 #include <libdragon.h>
@@ -40,7 +43,7 @@ static void rect_sample(struct rect_edge *e, uint32_t t)
     e->mi = *mi_interrupt;
 }
 
-static void rect_stage(struct rect_run *r, unsigned arm)
+static void rect_stage(struct rect_run *r, unsigned arm, unsigned x, unsigned pixels, bool rgba32)
 {
     static const uint32_t textures[RECT_ARMS][8] = {
         {0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5, 0xb5b5b5b5,
@@ -55,7 +58,7 @@ static void rect_stage(struct rect_run *r, unsigned arm)
     data_cache_hit_writeback_invalidate(accu_copy_marks, sizeof accu_copy_marks);
     data_cache_hit_writeback(accu_copy_texture, sizeof accu_copy_texture);
 
-    const unsigned x = r->x = arm * 2;
+    r->x = x;
     r->source = address(accu_copy_texture);
     r->color = address(accu_copy_color);
     const uint32_t marks = address(accu_copy_marks);
@@ -64,7 +67,7 @@ static void rect_stage(struct rect_run *r, unsigned arm)
         0xed000000, 0x00010004, 0xef300000, 0,
         0xf7000000, RECT_PRIME, 0xf6000000, 0,
         0xe7000000, 0,
-        0xff180000 | (RECT_WIDTH - 1), r->color, /* RGBA32 target. */
+        (rgba32 ? 0xff180000 : 0xff100000) | (RECT_WIDTH - 1), r->color,
         0xed000000, (512 * 4 << 12) | (RECT_HEIGHT * 4),
         0xfd100007, r->source, 0xf5100000, 0x07000000, /* RGBA16 source. */
         0xe6000000, 0, 0xf3000000, 0x0700f000,
@@ -72,7 +75,7 @@ static void rect_stage(struct rect_run *r, unsigned arm)
         0xfa000000, 0x67a5b7ff, 0xfcffffff, 0xfffdf6fb,
         0xef200000, 0,
         0xe9000000, 0, /* Primer FullSync, replaced with NOP for the copy. */
-        0xe4000008 | ((x + RECT_PIXELS - 1) * 4 << 12), (x * 4 << 12) | 8,
+        0xe4000008 | ((x + pixels - 1) * 4 << 12), (x * 4 << 12) | 8,
         0, 0x10000400,
         0xe7000000, 0, 0xff180003, marks,
         0xed000000, 0x00010004, 0xef300000, 0,
@@ -98,10 +101,10 @@ static void rect_stage(struct rect_run *r, unsigned arm)
     r->fresh_end = r->fresh + sizeof fresh;
 }
 
-static bool rect_submit(struct rect_run *r, unsigned phase, uint32_t base, uint32_t end)
+static bool rect_submit(struct rect_run *r, unsigned phase, uint32_t base, uint32_t end, unsigned stride)
 {
     const volatile uint32_t *const marks = UncachedAddr(accu_copy_marks);
-    const volatile uint32_t *const row = (const volatile uint32_t *)UncachedAddr(accu_copy_color) + 2 * RECT_WIDTH;
+    const volatile uint32_t *const row = (const volatile uint32_t *)UncachedAddr(accu_copy_color) + 2 * stride;
     uint32_t start = TICKS_READ();
     dpc[DPC_START] = base;
     if (phase == 2) {
@@ -128,7 +131,7 @@ static bool rect_submit(struct rect_run *r, unsigned phase, uint32_t base, uint3
     for (unsigned i = 0; i < RECT_SAMPLE - 2; ++i)
         r->words[phase][i] = row[i];
     r->words[phase][RECT_SAMPLE - 2] = row[-1];
-    r->words[phase][RECT_SAMPLE - 1] = row[RECT_WIDTH];
+    r->words[phase][RECT_SAMPLE - 1] = row[stride];
     *mi_mode = 0x800;
     dma_barrier();
     rect_sample(&r->after_ack[phase], start);
@@ -136,17 +139,14 @@ static bool rect_submit(struct rect_run *r, unsigned phase, uint32_t base, uint3
            !(r->after_ack[phase].mi & MI_DP);
 }
 
-static void rect_run_case(struct accu_result *result, unsigned arm)
+static bool rect_measure(struct rect_run *r, unsigned pattern, unsigned x, unsigned pixels, bool rgba32)
 {
-    struct rect_run *r = &rect_runs[arm];
-    memset(r, 0, sizeof *r);
-    if (!accu_rdp_claim(result))
-        return;
-    rect_stage(r, arm);
-    if (!rect_submit(r, 0, r->base, r->prime_end) || r->markers[0][0] != RECT_PRIME ||
+    const unsigned stride = rgba32 ? RECT_WIDTH : RECT_WIDTH / 2;
+    rect_stage(r, pattern, x, pixels, rgba32);
+    if (!rect_submit(r, 0, r->base, r->prime_end, stride) || r->markers[0][0] != RECT_PRIME ||
         (r->after_ack[0].status & DPC_BUSY)) {
-        accu_exact(result, r->failed = 1, 0);
-        return;
+        r->failed = 1;
+        return false;
     }
     for (unsigned i = 0; i < RECT_SAMPLE; ++i)
         if (r->words[0][i] != RECT_PREFILL)
@@ -155,35 +155,125 @@ static void rect_run_case(struct accu_result *result, unsigned arm)
     uint32_t *fence = accu_copy_commands + (r->prime_end - r->base) / 4 - 2;
     *fence = 0;
     data_cache_hit_writeback(fence, 8);
-    bool complete = rect_submit(r, 1, r->base, r->end);
-    /* The qualified COPY32 write masks cover only this subset of the span. */
-    for (unsigned i = 0; i < RECT_SAMPLE; ++i) {
-        uint32_t expected = RECT_PREFILL;
-        if (arm ? i >= 2 && i <= 5 : i < 2)
-            expected = i == 3 ? 0x42c6a55a : 0;
-        if (r->words[1][i] != expected)
-            r->failed |= 4;
+    const bool complete = rect_submit(r, 1, r->base, r->end, stride);
+    if (rgba32 && pixels == RECT_PIXELS && x == pattern * 2) {
+        /* Keep both qualified masks as exact anchors in the larger matrix. */
+        for (unsigned i = 0; i < RECT_SAMPLE; ++i) {
+            uint32_t expected = RECT_PREFILL;
+            if (pattern ? i >= 2 && i <= 5 : i < 2)
+                expected = i == 3 ? 0x42c6a55a : 0;
+            if (r->words[1][i] != expected)
+                r->failed |= 4;
+        }
     }
+    for (unsigned i = RECT_SAMPLE - 2; i < RECT_SAMPLE; ++i)
+        if (r->words[1][i] != RECT_PREFILL)
+            r->failed |= 4;
     if (!complete || (r->after_ack[1].status & DPC_BUSY))
         r->failed |= 8;
     if (r->markers[1][0] != RECT_PRIME || r->markers[1][1] != RECT_TAIL ||
         r->markers[1][2] != RECT_PREFILL || r->markers[1][3] != RECT_PREFILL)
         r->failed |= 16;
 
-    if (complete) {
-        /* Issue the following range even when the copied bytes were wrong. */
-        bool fresh = rect_submit(r, 2, r->fresh, r->fresh_end);
-        const struct rect_edge *s = &r->fresh_start;
-        if (!(s->status & START_VALID) || s->start != r->fresh || s->current != r->end || (s->mi & MI_DP))
-            r->failed |= 32;
-        if (!fresh || (r->after_ack[2].status & DPC_BUSY))
-            r->failed |= 64;
-        if (r->markers[2][0] != RECT_PRIME || r->markers[2][1] != RECT_TAIL ||
-            r->markers[2][2] != RECT_FRESH || r->markers[2][3] != RECT_PREFILL ||
-            memcmp(r->words[1], r->words[2], sizeof r->words[1]))
-            r->failed |= 128;
-    }
+    if (!complete)
+        return false;
+
+    /* Issue the following range even when the copied bytes were wrong. */
+    const bool fresh = rect_submit(r, 2, r->fresh, r->fresh_end, stride);
+    const struct rect_edge *s = &r->fresh_start;
+    if (!(s->status & START_VALID) || s->start != r->fresh || s->current != r->end || (s->mi & MI_DP))
+        r->failed |= 32;
+    const bool drained = fresh && !(r->after_ack[2].status & DPC_BUSY);
+    if (!drained)
+        r->failed |= 64;
+    if (r->markers[2][0] != RECT_PRIME || r->markers[2][1] != RECT_TAIL ||
+        r->markers[2][2] != RECT_FRESH || r->markers[2][3] != RECT_PREFILL ||
+        memcmp(r->words[1], r->words[2], sizeof r->words[1]))
+        r->failed |= 128;
+    return drained;
+}
+
+static void rect_run_case(struct accu_result *result, unsigned arm)
+{
+    struct rect_run *r = &rect_runs[arm];
+    memset(r, 0, sizeof *r);
+    if (!accu_rdp_claim(result))
+        return;
+    rect_measure(r, arm, arm * 2, RECT_PIXELS, true);
     accu_exact(result, r->failed, 0);
+}
+
+enum {
+    FOOTPRINT_MAGIC = 0x43524631, /* CRF1 */
+    FOOTPRINT_OFFSETS = 4, FOOTPRINT_LENGTHS = 4, FOOTPRINT_VISITS = 2,
+    FOOTPRINT_ARMS = FOOTPRINT_OFFSETS * FOOTPRINT_LENGTHS * RECT_ARMS,
+    FOOTPRINT_TRIALS = FOOTPRINT_VISITS * FOOTPRINT_ARMS,
+    FOOTPRINT_SETUP = 0x100,
+};
+
+struct footprint_trial {
+    uint32_t pattern, pixels;
+    struct rect_run rect;
+};
+
+struct footprint_report {
+    uint32_t magic, version, stride, total, count, flags, format, width;
+    uint32_t vi_control, vi_h_start, vi_v_start, ai, sp, pi, si, mi;
+    struct footprint_trial trials[FOOTPRINT_TRIALS];
+};
+
+_Static_assert(sizeof(struct rect_run) == 123 * sizeof(uint32_t) &&
+               sizeof(struct footprint_report) <= ACCU_probe_packet_BYTES,
+               "COPY rectangle packet fits its RAW workspace");
+ACCU_SCRATCH_BEFORE(copy_commands, probe_packet);
+
+static void rect_footprint(struct accu_result *result, bool rgba32)
+{
+    struct footprint_report *const report = (void *)ACCU_SCRATCH(probe_packet);
+    volatile const uint32_t *const vi = (void *)0xa4400000u;
+    memset(report, 0, sizeof *report);
+    report->magic = FOOTPRINT_MAGIC;
+    report->version = 1;
+    report->stride = sizeof(struct footprint_trial);
+    report->total = FOOTPRINT_TRIALS;
+    report->format = rgba32 ? 32 : 16;
+    report->width = RECT_WIDTH;
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_video(result))
+        return;
+    const bool quiet = accu_probe_quiet_ntsc_video();
+    report->vi_control = vi[0];
+    report->vi_h_start = vi[9];
+    report->vi_v_start = vi[10];
+    report->ai = io_read(0x0450000c);
+    report->sp = *sp_status;
+    report->pi = io_read(0x04600010);
+    report->si = io_read(0x04800018);
+    report->mi = *mi_interrupt;
+    if (!quiet || (report->vi_control & 3) || report->vi_h_start ||
+        (report->sp & 0xd) != 1 || (report->ai & 0xc0000000u) ||
+        (report->pi & 3) || (report->si & 3) || (report->mi & MI_DP)) {
+        report->flags = FOOTPRINT_SETUP;
+    } else {
+        for (unsigned i = 0; i < FOOTPRINT_TRIALS; ++i) {
+            const unsigned arm = i < FOOTPRINT_ARMS ? i : FOOTPRINT_TRIALS - 1 - i;
+            struct footprint_trial *const row = &report->trials[i];
+            row->pattern = arm % RECT_ARMS;
+            row->pixels = 1u << (arm / RECT_ARMS % FOOTPRINT_LENGTHS);
+            const unsigned x = arm / (RECT_ARMS * FOOTPRINT_LENGTHS);
+            const bool drained = rect_measure(&row->rect, row->pattern, x, row->pixels, rgba32);
+            ++report->count;
+            report->flags |= row->rect.failed;
+            if (!drained)
+                break;
+        }
+    }
+    data_cache_hit_writeback(report, sizeof *report);
+    accu_probe_capture(RDP_COPY_RECT_LAST, report, sizeof *report);
+    accu_exact(result, report->flags, 0);
 }
 
 void accu_rdp_copy_rect_aligned(struct accu_result *result)
@@ -193,7 +283,11 @@ void accu_rdp_copy_rect_aligned(struct accu_result *result)
 
 void accu_rdp_copy_rect_offset(struct accu_result *result)
 {
-    rect_run_case(result, 1);
+    const unsigned scope = accu_memory_map_argument();
+    if (scope == RDP_COPY_RECT_FOOTPRINT_32 || scope == RDP_COPY_RECT_FOOTPRINT_16)
+        rect_footprint(result, scope == RDP_COPY_RECT_FOOTPRINT_32);
+    else
+        rect_run_case(result, 1);
 }
 
 void accu_rdp_copy_rect_emit(unsigned id, struct text_chunk *chunk,
