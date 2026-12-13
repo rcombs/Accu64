@@ -2225,6 +2225,45 @@ python3 -B tools/check_cache_beam_copy.py gate.bin --reference cold-b.bin --json
 [Console qualification](qualification/memory.md#first-access-refresh-and-vertical-windows)
 
 
+#### RDRAM page history by predecessor and age
+
+`RUN 1362 00000007` selects RAP1. The reciprocal-admission
+locations are reused in the integrated arena. The predecessor
+fetches physical `1D2180` through KSEG1 or KSEG0. The KSEG0
+arms begin with either an invalid index or a dirty victim at
+`1D0180`. The independent cold LW reads `1D2300` on the fetched
+2 KiB page or `1D4300` on a third page in the same 1 MiB address
+region. A dirty-replacement control reads `1D0300` on the old
+victim's page. The placements use matching D-cache indices and
+byte offsets within their respective pages.
+
+The guest aligns to the halfline-104 edge with H_START and
+V_START closed, then stops VI before issuing either load. Both
+loads and their dependent consumers use the same warmed
+instruction addresses and a fixed scratch stack disjoint from
+the data indices. A register-only wait after the predecessor
+return targets 24, 64, 90, 105, 160 or 192 Count. The packet
+retains actual issue and return Counts, adjacent half-Count
+witnesses, the beam and VI-stop brackets, raw device states,
+cache tags and backing data. The ordered backing check after
+both loads verifies dirty publication.
+
+Two reciprocal visits cover both automatic-refresh settings.
+The paused arms use the version 12 bounded RI restore,
+exception recovery and 45 ms recovery interval. The ROM checks
+the address, payload, cache and timing guards in every arm.
+At the shortest and longest paused gaps it requires a two-Count
+advantage at the fetched page for uncached and clean predecessors
+and at the victim page for dirty replacement, using pairs with
+intersecting openings and actual ages within two Count.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 row-age.z64 1362 00000007
+python3 -B tools/check_cache_row_age.py --check report.bin --reference cold-b/raw.bin
+```
+
+[Console qualification](qualification/memory.md#rdram-page-history-by-predecessor-and-age)
+
 #### Final uncached row touch
 
 `RUN 1362 retouch` and `RAW 1362` select the version 6 follow-up.
