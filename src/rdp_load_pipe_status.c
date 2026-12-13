@@ -4,11 +4,14 @@
 #define PROBE_WORKSPACE rdp_load_pipe_status
 #include "rdp_load_pipe.inc"
 #include "rdp_load_pipe_short.inc"
+#include "rdp_load_pipe_fullsync.inc"
 
 SHORT_CODE static void profile(struct accu_result *result)
 {
     if (accu_load_pipe_plan == ACCU_RDP_SHORT_TMEM)
         short_tmem(result);
+    else if (accu_load_pipe_plan == ACCU_RDP_SHORT_FULLSYNC)
+        short_fullsync(result);
     else
         test(result);
 }

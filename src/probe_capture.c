@@ -23,7 +23,8 @@ bool accu_load_pipe_select_plan(uint32_t plan)
 {
     const unsigned delay = plan & 0xffff;
     const unsigned limit = plan & 0x10000 ? 16384 : 384;
-    if (plan != ACCU_RDP_SHORT_TMEM && plan && (!delay || delay >= limit || (plan & 0x00fe0000) || plan >> 24 > 3))
+    if (plan != ACCU_RDP_SHORT_TMEM && plan != ACCU_RDP_SHORT_FULLSYNC && plan &&
+        (!delay || delay >= limit || (plan & 0x00fe0000) || plan >> 24 > 3))
         return false;
     accu_load_pipe_plan = plan ? plan : 224;
     return true;
