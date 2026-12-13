@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include "dcache_index.h"
 #include "refresh.h"
 #include "rdram_fixtures.h"
@@ -128,10 +129,41 @@ static void sweep_16(struct accu_result *r) { sweep_case(r, 1); }
 static void sweep_128(struct accu_result *r) { sweep_case(r, 2); }
 static void sweep_512(struct accu_result *r) { sweep_case(r, 3); }
 
+void accu_dcache_index_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_dcache_index_tests) = {
-    {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean", sweep_clean},
-    {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16},
-    {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128},
-    {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512},
+    {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean", sweep_clean, .emit = accu_dcache_index_report},
+    {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16, .emit = accu_dcache_index_report},
+    {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128, .emit = accu_dcache_index_report},
+    {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512, .emit = accu_dcache_index_report},
     {0},
 };
+
+void accu_dcache_index_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    volatile const struct dcache_index_trace *index = accu_dcache_index_trace(id);
+    if (index) {
+        line(chunk, "ACCU64/1 DCIDX %u %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
+                  " %+" PRId32 "\n", id, index->dirty, index->minimum, index->maximum,
+                  index->median2, index->offset2);
+        for (unsigned j = 0; j < DCACHE_INDEX_REPEATS; ++j) {
+            volatile const struct dcache_index_sample *row = &index->samples[j];
+            line(chunk, "ACCU64/1 DCIDXROW %u %u %" PRIu32 " %" PRIu32 " %" PRIu32
+                      " %" PRIu32 " %" PRIu32 "\n", id, j, row->count, row->cached_before,
+                      row->backing_before, row->backing_after, row->stale_after);
+            for (unsigned phase = 0; phase < 2; ++phase) {
+                volatile const struct dcache_index_devices *d = phase ? &row->after : &row->before;
+                line(chunk, "ACCU64/1 DCIDXDEV %u %u %u %08" PRIx32 " %08" PRIx32
+                          " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+                          " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+                          " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                          id, j, phase, d->sp, d->dpc, d->start, d->end, d->current, d->clock,
+                          d->buffer_busy, d->pipe_busy, d->ai, d->ai_length, d->mi,
+                          d->pi, d->si, d->vi);
+            }
+        }
+    }
+
+}

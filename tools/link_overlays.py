@@ -8,6 +8,8 @@ import re
 from struct import iter_unpack, unpack_from
 from typing import NamedTuple
 
+DESCRIPTOR_SIZE = 20
+
 
 SHT_SYMTAB = 2
 SHT_RELA = 4
@@ -174,6 +176,14 @@ def generate(objects, groups):
     roots = {(obj, index) for obj, index in sections
              if len(owners[obj, index]) != 1 or obj.sections[index].flags & SHF_WRITE
              or not obj.names[index].startswith((".text", ".rodata", ".rdata"))}
+    # Reporting callbacks run after other overlays have replaced the test code.
+    # Keep their full dependency graph resident, just like writable callbacks.
+    for group_tables in tables.values():
+        for _, obj, table in group_tables:
+            for offset, (symbol_index, _) in obj.relocations[table.section].items():
+                if offset % DESCRIPTOR_SIZE == 16:
+                    emitter_obj, emitter = target(obj, symbol_index)
+                    roots.add((emitter_obj, emitter.section))
     resident = closure(roots, edges)
     members = defaultdict(list)
     for obj, index in sections:
@@ -183,6 +193,7 @@ def generate(objects, groups):
     linker = ['#include "test_overlay.h"', "SECTIONS {"]
     catalog = ['#include "accu64.h"']
     outputs = []
+    emit_declarations = set()
     for group_id, (group, group_tables) in enumerate(tables.items(), 1):
         output = f".accu64_overlay_{group}"
         outputs.append(output)
@@ -194,13 +205,13 @@ def generate(objects, groups):
             if (obj, index) in resident or symbol.value or symbol.size != obj.sections[index].size:
                 raise ValueError(f"{name} must occupy its own section in the {group} overlay")
             data = obj.contents(index)
-            if len(data) < 32 or len(data) % 16 or any(data[-16:]):
-                raise ValueError(f"{name}: expected 16-byte test descriptors and a zero terminator")
-            count = len(data) // 16 - 1
+            if len(data) < 2 * DESCRIPTOR_SIZE or len(data) % DESCRIPTOR_SIZE or any(data[-DESCRIPTOR_SIZE:]):
+                raise ValueError(f"{name}: expected 20-byte test descriptors and a zero terminator")
+            count = len(data) // DESCRIPTOR_SIZE - 1
             linker += [f"        LONG({name} - ACCU_OVERLAY_BASE)", f"        LONG({count})"]
             table_sections.add((obj, index))
             catalog += ["", f"const struct accu_test accu_catalog_{name}[] = {{"]
-            for offset in range(0, count * 16, 16):
+            for offset in range(0, count * DESCRIPTOR_SIZE, DESCRIPTOR_SIZE):
                 test_id, _, name_addend, _ = unpack_from(">HHII", data, offset)
                 observation, on_demand, expansion, overlay = data[offset + 12:offset + 16]
                 relocation = obj.relocations[index]
@@ -215,8 +226,19 @@ def generate(objects, groups):
                     raise ValueError(f"{name}: test {test_id} entry {run_obj.names[run.section]} is resident")
                 if owners[run_obj, run.section] != {group}:
                     raise ValueError(f"{name}: test {test_id} entry belongs to another overlay")
+                emit_name = "NULL"
+                if offset + 16 in relocation:
+                    emit_symbol, emit_kind = relocation[offset + 16]
+                    emit_obj, emitter = target(obj, emit_symbol)
+                    if emit_kind != R_MIPS_32 or not emitter.info >> 4:
+                        raise ValueError(f"{name}: test {test_id} emitter must be global")
+                    emit_name = emitter.name
+                    if emit_name not in emit_declarations:
+                        catalog.insert(1, f"extern void {emit_name}(unsigned, const struct accu_result *, "
+                                          "struct text_chunk *, accu_text_line);")
+                        emit_declarations.add(emit_name)
                 catalog.append(f"    {{{test_id}, {json.dumps(test_name)}, NULL, "
-                               f"{observation}, {on_demand}, {expansion}, {group_id}}},")
+                               f"{observation}, {on_demand}, {expansion}, {group_id}, {emit_name}}},")
             catalog += ["    {0},", "};"]
         for obj, index in members[group]:
             if (obj, index) in table_sections:

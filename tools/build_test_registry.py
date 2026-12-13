@@ -11,7 +11,7 @@ else:
     from link_overlays import read_groups
 
 TABLE_PREFIX = b".rodata.accu64.tests."
-DESCRIPTOR_SIZE = 16
+DESCRIPTOR_SIZE = 20
 ELF_SECTION = struct.Struct(">10I")
 
 

@@ -1778,66 +1778,68 @@ static void si_completion_owner(struct accu_result *);
 static void si_reset_one_scope(struct accu_result *);
 static void si_reset_four_profile(struct accu_result *);
 
+void accu_si_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_si_tests) = {
     /* Establish one interrupt, one destination and a retained final burst. */
-    {500, "si.read.single-destination", single},
+    {500, "si.read.single-destination", single, .emit = accu_si_report},
     /* Isolate each busy write and then put both writes in the same window. */
-    {501, "si.read.busy-address-rejected", busy_address},
-    {502, "si.read.busy-start-rejected", busy_read},
-    {503, "si.read.busy-address-start-rejected", busy_address_read},
+    {501, "si.read.busy-address-rejected", busy_address, .emit = accu_si_report},
+    {502, "si.read.busy-start-rejected", busy_read, .emit = accu_si_report},
+    {503, "si.read.busy-address-start-rejected", busy_address_read, .emit = accu_si_report},
     /* A fresh address after acknowledgement really selects B. */
-    {504, "si.read.separate-destinations", separated},
+    {504, "si.read.separate-destinations", separated, .emit = accu_si_report},
     /* Trigger without an address to observe the retained +56 cursor. The
        busy retarget control retains A while the accepted retarget uses B. */
-    {505, "si.read.unaddressed-overlap-8", current_overlap},
-    {506, "si.read.rejected-address-overlap-8", rejected_overlap},
-    {507, "si.read.separate-then-overlap-8", separate_overlap},
+    {505, "si.read.unaddressed-overlap-8", current_overlap, .emit = accu_si_report},
+    {506, "si.read.rejected-address-overlap-8", rejected_overlap, .emit = accu_si_report},
+    {507, "si.read.separate-then-overlap-8", separate_overlap, .emit = accu_si_report},
     /* Capture the raw ID or the full no-response header and untouched bytes. */
-#define PORT_INFO(port, label) ACCU_OBSERVATION(510 + port, "si.pif.info." #label, info_##label),
+#define PORT_INFO(port, label) ACCU_OBSERVATION(510 + port, "si.pif.info." #label, info_##label, .emit = accu_si_report),
     PER_PORT(PORT_INFO)
     /* Verify neutral bytes for standard pads and unchanged bytes for absent ports. */
-#define PORT_BUTTONS(port, label) ACCU_ON_DEMAND(514 + port, "si.pif.neutral-read." #label, buttons_##label),
+#define PORT_BUTTONS(port, label) ACCU_ON_DEMAND(514 + port, "si.pif.neutral-read." #label, buttons_##label, .emit = accu_si_report),
     PER_PORT(PORT_BUTTONS)
-    ACCU_ON_DEMAND(518, "si.pif.neutral-read.batch", buttons_batch),
-    ACCU_OBSERVATION(519, "si.pif.info.batch-masks", presence_batch),
+    ACCU_ON_DEMAND(518, "si.pif.neutral-read.batch", buttons_batch, .emit = accu_si_report),
+    ACCU_OBSERVATION(519, "si.pif.info.batch-masks", presence_batch, .emit = accu_si_report),
     /* Report Count windows without imposing an unmeasured hardware timing band. */
-#define PORT_MIN(port, label) ACCU_OBSERVATION(POLL_MIN_ID + port, "si.pif.read-window-min." #label, min_##label),
+#define PORT_MIN(port, label) ACCU_OBSERVATION(POLL_MIN_ID + port, "si.pif.read-window-min." #label, min_##label, .emit = accu_si_report),
     PER_PORT(PORT_MIN)
-    ACCU_OBSERVATION(POLL_MIN_ID + PORTS, "si.pif.read-window-min.batch", min_batch),
-#define PORT_MAX(port, label) ACCU_OBSERVATION(POLL_MAX_ID + port, "si.pif.read-window-max." #label, max_##label),
+    ACCU_OBSERVATION(POLL_MIN_ID + PORTS, "si.pif.read-window-min.batch", min_batch, .emit = accu_si_report),
+#define PORT_MAX(port, label) ACCU_OBSERVATION(POLL_MAX_ID + port, "si.pif.read-window-max." #label, max_##label, .emit = accu_si_report),
     PER_PORT(PORT_MAX)
-    ACCU_OBSERVATION(POLL_MAX_ID + PORTS, "si.pif.read-window-max.batch", max_batch),
-#define PORT_READ_TIMING(port, label) {READ_TIMING_ID + port, "si.pif.read-timing." #label, read_timing_##label},
+    ACCU_OBSERVATION(POLL_MAX_ID + PORTS, "si.pif.read-window-max.batch", max_batch, .emit = accu_si_report),
+#define PORT_READ_TIMING(port, label) {READ_TIMING_ID + port, "si.pif.read-timing." #label, read_timing_##label, .emit = accu_si_report},
     PER_PORT(PORT_READ_TIMING)
-    {READ_TIMING_ID + PORTS, "si.pif.read-timing.batch", read_timing_batch},
-#define PORT_INFO_TIMING(port, label) {INFO_TIMING_ID + port, "si.pif.info-timing." #label, info_timing_##label},
+    {READ_TIMING_ID + PORTS, "si.pif.read-timing.batch", read_timing_batch, .emit = accu_si_report},
+#define PORT_INFO_TIMING(port, label) {INFO_TIMING_ID + port, "si.pif.info-timing." #label, info_timing_##label, .emit = accu_si_report},
     PER_PORT(PORT_INFO_TIMING)
-    {INFO_TIMING_ID + PORTS, "si.pif.info-timing.batch", info_timing_batch},
-#define PORT_RESET_TIMING(port, label) {RESET_TIMING_ID + port, "si.pif.reset-timing." #label, reset_timing_##label},
+    {INFO_TIMING_ID + PORTS, "si.pif.info-timing.batch", info_timing_batch, .emit = accu_si_report},
+#define PORT_RESET_TIMING(port, label) {RESET_TIMING_ID + port, "si.pif.reset-timing." #label, reset_timing_##label, .emit = accu_si_report},
     PER_PORT(PORT_RESET_TIMING)
-    {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch},
-    {SI_VIS_NO_WIRE, "si.read.visibility-no-wire", visibility_no_wire},
-    {SI_VIS_P1, "si.read.visibility-p1", visibility_p1},
-#define PORT_RAPID(port, label) {547 + port, "si.pif.rapid-read." #label, rapid_##label},
+    {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch, .emit = accu_si_report},
+    {SI_VIS_NO_WIRE, "si.read.visibility-no-wire", visibility_no_wire, .emit = accu_si_report},
+    {SI_VIS_P1, "si.read.visibility-p1", visibility_p1, .emit = accu_si_report},
+#define PORT_RAPID(port, label) {547 + port, "si.pif.rapid-read." #label, rapid_##label, .emit = accu_si_report},
     PER_PORT(PORT_RAPID)
-    {SI_RAPID_BATCH, "si.pif.rapid-read.batch", rapid_batch},
-    {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire},
-    {SI_BURST_P1, "si.read.burst-p1", si_burst_p1},
-    {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2},
-    {SI_BURST_READ_3, "si.read.burst-three", si_burst_read_3},
-    {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4},
-    {SI_BURST_RESET_1, "si.reset.burst-one", si_reset_one_scope},
-    {SI_BURST_RESET_4, "si.reset.burst-four", si_reset_four_profile},
-    ACCU_ON_DEMAND(SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner),
-#define PORT_SHORT_TIMING(port, label) ACCU_ON_DEMAND(SHORT_TIMING_ID + port, "si.pif.read-timing-3us." #label, short_timing_##label),
+    {SI_RAPID_BATCH, "si.pif.rapid-read.batch", rapid_batch, .emit = accu_si_report},
+    {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire, .emit = accu_si_report},
+    {SI_BURST_P1, "si.read.burst-p1", si_burst_p1, .emit = accu_si_report},
+    {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2, .emit = accu_si_report},
+    {SI_BURST_READ_3, "si.read.burst-three", si_burst_read_3, .emit = accu_si_report},
+    {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4, .emit = accu_si_report},
+    {SI_BURST_RESET_1, "si.reset.burst-one", si_reset_one_scope, .emit = accu_si_report},
+    {SI_BURST_RESET_4, "si.reset.burst-four", si_reset_four_profile, .emit = accu_si_report},
+    ACCU_ON_DEMAND(SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner, .emit = accu_si_report),
+#define PORT_SHORT_TIMING(port, label) ACCU_ON_DEMAND(SHORT_TIMING_ID + port, "si.pif.read-timing-3us." #label, short_timing_##label, .emit = accu_si_report),
     PER_PORT(PORT_SHORT_TIMING)
-    ACCU_ON_DEMAND(SHORT_TIMING_ID + PORTS, "si.pif.read-timing-3us.batch", short_timing_batch),
-    ACCU_ON_DEMAND(575, "si.pif.fixture-read60.p1", fixture_single),
-    ACCU_ON_DEMAND(576, "si.pif.fixture-read12.batch", fixture_batch),
-    ACCU_ON_DEMAND(577, "si.pif.rx-size-bounds", rx_size_bounds),
-#define PORT_SHORT23_TIMING(port, label) ACCU_ON_DEMAND(SHORT23_TIMING_ID + port, "si.pif.read-timing-2.3us." #label, short23_timing_##label),
+    ACCU_ON_DEMAND(SHORT_TIMING_ID + PORTS, "si.pif.read-timing-3us.batch", short_timing_batch, .emit = accu_si_report),
+    ACCU_ON_DEMAND(575, "si.pif.fixture-read60.p1", fixture_single, .emit = accu_si_report),
+    ACCU_ON_DEMAND(576, "si.pif.fixture-read12.batch", fixture_batch, .emit = accu_si_report),
+    ACCU_ON_DEMAND(577, "si.pif.rx-size-bounds", rx_size_bounds, .emit = accu_si_report),
+#define PORT_SHORT23_TIMING(port, label) ACCU_ON_DEMAND(SHORT23_TIMING_ID + port, "si.pif.read-timing-2.3us." #label, short23_timing_##label, .emit = accu_si_report),
     PER_PORT(PORT_SHORT23_TIMING)
-    ACCU_ON_DEMAND(SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch),
+    ACCU_ON_DEMAND(SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch, .emit = accu_si_report),
     {0},
 };
 
@@ -2099,4 +2101,40 @@ __attribute__((cold)) volatile uint8_t *accu_si_claim_eeprom(struct accu_result 
         return NULL;
     changed_packet = true;
     return (volatile uint8_t *)uncached_scratch()->left;
+}
+
+void accu_si_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    if (r->kind == ACCU_OBSERVED || accu_has_timing(r)) {
+        unsigned count = 0;
+        const struct accu_si_poll_window *windows = accu_si_poll_windows(id, &count);
+        for (unsigned sample = 0; sample < count; ++sample)
+            line(chunk, "ACCU64-SI/1 %u %u %" PRIu32 " %" PRIu32 "\n",
+                      id, sample, windows[sample].lower, windows[sample].upper);
+    }
+    volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
+    if (visibility) {
+        line(chunk, "ACCU64/1 SIVIS %u %" PRIu32 " %08" PRIx32 " %" PRIu32 " %" PRId32 " %" PRId32 "\n",
+                  id, visibility->connected, visibility->info, visibility->seen,
+                  visibility->change_lower, visibility->irq_lower);
+        for (unsigned j = 0; j < SI_VIS_SAMPLES; ++j) {
+            volatile const struct si_visibility_sample *s = &visibility->samples[j];
+            line(chunk, "ACCU64/1 SIVISROW %u %u %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32
+                      " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, j, s->word_begin, s->word_end, s->mi_begin, s->mi_end, s->word, s->status, s->mi);
+        }
+        line(chunk, "ACCU64/1 SIVISCACHE %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+                  " %08" PRIx32 " %08" PRIx32 "\n", id, visibility->cached_before[0],
+                  visibility->cached_before[1], visibility->cached_after[0], visibility->cached_after[1],
+                  visibility->refilled[0], visibility->refilled[1]);
+        line(chunk, "ACCU64/1 SIVISWRITE %u %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
+                  id, visibility->write_cursor, visibility->write_status, visibility->write_mi);
+        line(chunk, "ACCU64/1 SIVISIRQ %u %08" PRIx32 " %08" PRIx32 "\n",
+                  id, visibility->irq_status, visibility->irq_mi);
+    }
+
+    accu_si_burst_emit(id, chunk, line);
+    accu_si_owner_emit(id, chunk, line);
 }

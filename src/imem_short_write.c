@@ -465,8 +465,17 @@ __attribute__((cold)) void accu_imem_short_write_emit(unsigned id, struct text_c
     }
 }
 
+void accu_imem_short_write_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_imem_short_write_tests) = {
-    ACCU_EXPANSION_TEST(SP_IMEM_SHORT_WRITE_ID, "rsp.imem-queue-dmem-write-8", imem_short_write),
-    ACCU_EXPANSION_TEST(SP_IMEM_REFRESH_ID, "rsp.imem-queue-refresh-phase", imem_refresh),
+    ACCU_EXPANSION_TEST(SP_IMEM_SHORT_WRITE_ID, "rsp.imem-queue-dmem-write-8", imem_short_write, .emit = accu_imem_short_write_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_REFRESH_ID, "rsp.imem-queue-refresh-phase", imem_refresh, .emit = accu_imem_short_write_report),
     {0},
 };
+
+void accu_imem_short_write_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_imem_short_write_emit(id, chunk, line);
+}

@@ -413,7 +413,17 @@ __attribute__((cold)) void accu_dmem_rollover_emit(struct text_chunk *chunk, rdp
     }
 }
 
+void accu_rsp_dmem_rollover_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_dmem_rollover_tests) = {
-    {RSP_DMEM_ROLLOVER_ID, "rsp.dma.cpu-dmem-read-at-rollover", dmem_rollover_case},
+    {RSP_DMEM_ROLLOVER_ID, "rsp.dma.cpu-dmem-read-at-rollover", dmem_rollover_case, .emit = accu_rsp_dmem_rollover_report},
     {0},
 };
+
+void accu_rsp_dmem_rollover_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    (void)id;
+    accu_dmem_rollover_emit(chunk, line);
+}

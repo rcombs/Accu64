@@ -605,18 +605,27 @@ static void refresh_phase_lo(struct accu_result *r) { memory_case(r, REFRESH_LOA
 static void refresh_phase_hi(struct accu_result *r) { memory_case(r, REFRESH_LOAD, 8); }
 
 #define PROBE_ROWS(id, probe, label) \
-    ACCU_OBSERVATION(id, "mem." label ".control.min", mem_##id##_cmin), \
-    ACCU_OBSERVATION(id+1, "mem." label ".control.max", mem_##id##_cmax), \
-    ACCU_OBSERVATION(id+2, "mem." label ".test.min", mem_##id##_tmin), \
-    ACCU_OBSERVATION(id+3, "mem." label ".test.max", mem_##id##_tmax), \
-    ACCU_OBSERVATION(id+4, "mem." label ".delta.min", mem_##id##_dmin), \
-    ACCU_OBSERVATION(id+5, "mem." label ".delta.max", mem_##id##_dmax),
+    ACCU_OBSERVATION(id, "mem." label ".control.min", mem_##id##_cmin, .emit = accu_memory_report), \
+    ACCU_OBSERVATION(id+1, "mem." label ".control.max", mem_##id##_cmax, .emit = accu_memory_report), \
+    ACCU_OBSERVATION(id+2, "mem." label ".test.min", mem_##id##_tmin, .emit = accu_memory_report), \
+    ACCU_OBSERVATION(id+3, "mem." label ".test.max", mem_##id##_tmax, .emit = accu_memory_report), \
+    ACCU_OBSERVATION(id+4, "mem." label ".delta.min", mem_##id##_dmin, .emit = accu_memory_report), \
+    ACCU_OBSERVATION(id+5, "mem." label ".delta.max", mem_##id##_dmax, .emit = accu_memory_report),
+void accu_memory_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_memory_tests) = {
     MEMORY_PROBES(PROBE_ROWS)
-    ACCU_OBSERVATION(972, "mem.refresh.edge-width.max", refresh_width),
-    ACCU_OBSERVATION(973, "mem.refresh.start-phase.min", refresh_phase_lo),
-    ACCU_OBSERVATION(974, "mem.refresh.start-phase.max", refresh_phase_hi),
-    ACCU_EXPANSION_TEST(CPU_COPY64_ID, "mem.cached-ld-copy64", accu_cpu_copy64_case),
+    ACCU_OBSERVATION(972, "mem.refresh.edge-width.max", refresh_width, .emit = accu_memory_report),
+    ACCU_OBSERVATION(973, "mem.refresh.start-phase.min", refresh_phase_lo, .emit = accu_memory_report),
+    ACCU_OBSERVATION(974, "mem.refresh.start-phase.max", refresh_phase_hi, .emit = accu_memory_report),
+    ACCU_EXPANSION_TEST(CPU_COPY64_ID, "mem.cached-ld-copy64", accu_cpu_copy64_case, .emit = accu_memory_report),
     {0},
 };
 #undef PROBE_ROWS
+
+void accu_memory_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_cpu_copy64_emit(id, chunk, line);
+}

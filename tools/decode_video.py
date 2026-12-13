@@ -73,6 +73,8 @@ def result_counts(rows):
     counts = dict.fromkeys(codec.SUMMARY_KINDS, 0)
     for row in rows:
         kind = row["kind"]
+        if row.get("exact") == "match":
+            counts["match"] += 1
         if kind == "timing":
             kind = "timing_out" if row["outside"] else "timing_in"
         counts[kind] += 1

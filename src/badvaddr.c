@@ -145,8 +145,10 @@ static void badvaddr_retention(struct accu_result *result)
     accu_exact(result, bad, 0);
 }
 
+void accu_badvaddr_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_badvaddr_tests) = {
-    {BADVADDR_RETENTION_ID, "BadVAddr exception retention", badvaddr_retention},
+    {BADVADDR_RETENTION_ID, "BadVAddr exception retention", badvaddr_retention, .emit = accu_badvaddr_report},
     {0},
 };
 
@@ -163,4 +165,11 @@ void accu_badvaddr_emit(unsigned id, struct text_chunk *chunk, void (*emit)(stru
              id, i, event->hits, event->cause, event->epc, (uint32_t)(uintptr_t)sites[i],
              event->address, event->after);
     }
+}
+
+void accu_badvaddr_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_badvaddr_emit(id, chunk, line);
 }

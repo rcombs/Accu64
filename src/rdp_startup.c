@@ -379,7 +379,16 @@ void accu_rdp_startup_emit(unsigned id, struct text_chunk *chunk, rdp_text_line 
 void accu_rdp_startup_default(struct accu_result *) __attribute__((alias("startup_case")));
 void accu_rdp_startup_profile(struct accu_result *);
 
+void accu_rdp_startup_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_rdp_startup_tests) = {
-    {RDP_STARTUP_ID, "rdp.rsp-graphics-startup", accu_rdp_startup_profile},
+    {RDP_STARTUP_ID, "rdp.rsp-graphics-startup", accu_rdp_startup_profile, .emit = accu_rdp_startup_report},
     {0},
 };
+
+void accu_rdp_startup_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_rdp_startup_emit(id, chunk, line);
+}

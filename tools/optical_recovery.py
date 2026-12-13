@@ -253,7 +253,7 @@ def _record_redundancy(packet):
     groups = []
     for row in range(decode.HEADER.size, len(packet) - 4, decode.RECORD.size):
         kind = packet[row + 2]
-        if kind == 3:
+        if kind in (3, 8):
             # Narrow timing ranges often share their high bytes with the
             # measurement. Treat that as a recoverable hypothesis, gated by CRC.
             high = 2 * (row + 3)

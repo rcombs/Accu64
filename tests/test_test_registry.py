@@ -5,7 +5,7 @@ from tools.build_test_registry import DESCRIPTOR_SIZE, registry_entries
 
 
 def table(*ids):
-    return b"".join(struct.pack(">H14x", test_id) for test_id in (*ids, 0))
+    return b"".join(struct.pack(">H", test_id) + bytes(DESCRIPTOR_SIZE - 2) for test_id in (*ids, 0))
 
 
 class TestRegistry(unittest.TestCase):

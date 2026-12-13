@@ -356,10 +356,19 @@ void accu_reuse_emit(unsigned id, struct text_chunk *chunk, reuse_text_line emit
 REUSE_CASES(DEFINE)
 #undef DEFINE
 
+void accu_vr4300_reuse_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_reuse_tests) = {
-#define REGISTER(n, name) {REUSE_FIRST + n, "dcache.reuse." name, reuse_##n},
+#define REGISTER(n, name) {REUSE_FIRST + n, "dcache.reuse." name, reuse_##n, .emit = accu_vr4300_reuse_report},
     REUSE_CASES(REGISTER)
 #undef REGISTER
-    {CPU_WALK_ID, "cpu.parser-and-weighted-traversal", walk_case},
+    {CPU_WALK_ID, "cpu.parser-and-weighted-traversal", walk_case, .emit = accu_vr4300_reuse_report},
     {0},
 };
+
+void accu_vr4300_reuse_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_reuse_emit(id, chunk, line);
+}

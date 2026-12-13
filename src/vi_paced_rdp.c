@@ -2812,17 +2812,26 @@ void accu_vi_stop_scanout(void)
 
 #include "rdp_visible_resume_edges.inc"
 
+void accu_vi_paced_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
-    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192},
-    {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416},
-    {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case},
-    {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case},
-    {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case},
-    {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case},
-    {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case},
-    {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case},
-    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case},
-    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case},
-    {RDP_VI_VISIBLE_RESUME, "rdp.rsp-visible-yield-resume", select_visible_resume},
+    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", paced_192, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_VISIBLE_RESUME, "rdp.rsp-visible-yield-resume", select_visible_resume, .emit = accu_vi_paced_rdp_report},
     {0},
 };
+
+void accu_vi_paced_rdp_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_rdp_vi_emit(id, chunk, line);
+}

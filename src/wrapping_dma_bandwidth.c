@@ -1107,14 +1107,16 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
         emit_admission(chunk, emit);
 }
 
+void accu_wrapping_dma_bandwidth_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_dmem_bw_tests) = {
-    {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet", bw_quiet},
-    {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi", bw_vi_only},
-    {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp", bw_rdp_only},
-    ACCU_EXPANSION_TEST(DMEM_BW_ORIGINAL_CPU_ID, "rsp.dmem-bandwidth.rdp-original-cpu-page", bw_rdp_original_cpu),
-    ACCU_EXPANSION_TEST(DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention", max_bandwidth),
-    ACCU_EXPANSION_TEST(DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth),
-    ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source", matched_bandwidth),
+    {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet", bw_quiet, .emit = accu_wrapping_dma_bandwidth_report},
+    {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi", bw_vi_only, .emit = accu_wrapping_dma_bandwidth_report},
+    {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp", bw_rdp_only, .emit = accu_wrapping_dma_bandwidth_report},
+    ACCU_EXPANSION_TEST(DMEM_BW_ORIGINAL_CPU_ID, "rsp.dmem-bandwidth.rdp-original-cpu-page", bw_rdp_original_cpu, .emit = accu_wrapping_dma_bandwidth_report),
+    ACCU_EXPANSION_TEST(DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention", max_bandwidth, .emit = accu_wrapping_dma_bandwidth_report),
+    ACCU_EXPANSION_TEST(DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth, .emit = accu_wrapping_dma_bandwidth_report),
+    ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source", matched_bandwidth, .emit = accu_wrapping_dma_bandwidth_report),
     {0},
 };
 
@@ -1318,4 +1320,11 @@ __attribute__((cold)) static void emit_admission(struct text_chunk *chunk, dmem_
                      (int32_t)(fetch->lo - sp->hi), (int32_t)(fetch->hi - sp->lo));
         }
     }
+}
+
+void accu_wrapping_dma_bandwidth_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_dmem_bw_emit(id, chunk, line);
 }

@@ -23,10 +23,11 @@ TRACE_HEADER = struct.Struct(">4sBBHHHHI")
 TRACE_CHUNK = PAGE_BYTES - TRACE_HEADER.size - 4
 SUMMARY_HEADER = struct.Struct(">4sBIH9H")
 SUMMARY_BUILD_BYTES = 14
-SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4}
+SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
+                 3: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4}
 RAM_HEADER = struct.Struct(">4sIII")
 RECORD = struct.Struct(">HBIII")
-KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault")
+KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault", "timing_match")
 SUMMARY_KINDS = ("match", "different", "timing_in", "timing_out", "observed", "skipped",
                  "expected_fault", "fault", "pending")
 
@@ -67,11 +68,13 @@ def _decode_summary(packet):
     end = SUMMARY_SIZES[version] - 4
     if zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end + 4], "big"):
         raise ValueError("Accu64 summary checksum mismatch")
-    if sum(counts) != total:
-        raise ValueError("Accu64 summary counts do not sum to total")
+    overlap = sum(counts) - total
+    max_overlap = min(counts[0], counts[2] + counts[3])
+    if (version < 3 and overlap != 0) or not 0 <= overlap <= max_overlap:
+        raise ValueError("Accu64 summary counts do not sum to total or valid mixed assessments")
     summary = {"type": "summary", "generation": generation, "total": total,
                "counts": dict(zip(SUMMARY_KINDS, counts, strict=True))}
-    if version == 2:
+    if version >= 2:
         build = packet[SUMMARY_HEADER.size:end].rstrip(b"\0")
         if not re.fullmatch(rb"Git [0-9a-f]{7,10}|CRC [0-9A-F]{8}", build):
             raise ValueError("Invalid Accu64 summary build identifier")
@@ -101,7 +104,10 @@ def _decode_detail(packet):
             raise ValueError("Invalid or duplicate test record")
         ids.add(test_id)
         row = {"id": test_id, "kind": KINDS[kind], "value": value}
-        if kind == 3:
+        if kind in (3, 8):
+            row["kind"] = "timing"
+            if kind == 8:
+                row["exact"] = "match"
             value, lower, upper = map(signed, (value, lower, upper))
             if lower > upper:
                 raise ValueError("Invalid timing bounds")

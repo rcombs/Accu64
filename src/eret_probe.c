@@ -111,10 +111,12 @@ static void eret_exl(struct accu_result *r) { eret_case(r, 0, EXL); }
 static void eret_erl_exl(struct accu_result *r) { eret_case(r, 1, ERL | EXL); }
 static void eret_erl(struct accu_result *r) { eret_case(r, 2, ERL); }
 
+void accu_eret_probe_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_eret_tests) = {
-    {ERET_EXL_ID, "cpu.eret.exl", eret_exl},
-    ACCU_ON_DEMAND(ERET_ERL_EXL_ID, "cpu.eret.erl-exl", eret_erl_exl),
-    ACCU_ON_DEMAND(ERET_ERL_ID, "cpu.eret.erl", eret_erl),
+    {ERET_EXL_ID, "cpu.eret.exl", eret_exl, .emit = accu_eret_probe_report},
+    ACCU_ON_DEMAND(ERET_ERL_EXL_ID, "cpu.eret.erl-exl", eret_erl_exl, .emit = accu_eret_probe_report),
+    ACCU_ON_DEMAND(ERET_ERL_ID, "cpu.eret.erl", eret_erl, .emit = accu_eret_probe_report),
     {0},
 };
 
@@ -132,4 +134,11 @@ void accu_eret_emit(unsigned id, struct text_chunk *chunk, void (*emit)(struct t
     emit(chunk, "ACCU64/1 ERETLL %u %08x %u %08x %08x %u %08x %08x %08x %08x\n",
          id, s->control_ll, s->control_sc, s->control_word,
          s->across_ll, s->across_sc, s->across_word, t->backing, t->guard_lo, t->guard_hi);
+}
+
+void accu_eret_probe_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_eret_emit(id, chunk, line);
 }

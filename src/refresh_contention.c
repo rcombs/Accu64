@@ -360,12 +360,14 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
 GROUPS(DEFINE)
 #undef DEFINE
 #define ROWS(id, g, label)                                                                         \
-    ACCU_OBSERVATION(id, "refresh." label ".off.min", refresh_##id##_0),                           \
-        ACCU_OBSERVATION(id + 1, "refresh." label ".off.max", refresh_##id##_1),                   \
-        ACCU_OBSERVATION(id + 2, "refresh." label ".on.min", refresh_##id##_2),                    \
-        ACCU_OBSERVATION(id + 3, "refresh." label ".on.max", refresh_##id##_3),                    \
-        ACCU_OBSERVATION(id + 4, "refresh." label ".delta.min", refresh_##id##_4),                 \
-        ACCU_OBSERVATION(id + 5, "refresh." label ".delta.max", refresh_##id##_5),
+    ACCU_OBSERVATION(id, "refresh." label ".off.min", refresh_##id##_0, .emit = accu_refresh_contention_report),                           \
+        ACCU_OBSERVATION(id + 1, "refresh." label ".off.max", refresh_##id##_1, .emit = accu_refresh_contention_report),                   \
+        ACCU_OBSERVATION(id + 2, "refresh." label ".on.min", refresh_##id##_2, .emit = accu_refresh_contention_report),                    \
+        ACCU_OBSERVATION(id + 3, "refresh." label ".on.max", refresh_##id##_3, .emit = accu_refresh_contention_report),                    \
+        ACCU_OBSERVATION(id + 4, "refresh." label ".delta.min", refresh_##id##_4, .emit = accu_refresh_contention_report),                 \
+        ACCU_OBSERVATION(id + 5, "refresh." label ".delta.max", refresh_##id##_5, .emit = accu_refresh_contention_report),
+void accu_refresh_contention_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_refresh_contention_tests) = {GROUPS(ROWS){0}};
 #undef ROWS
 
@@ -386,4 +388,11 @@ void accu_refresh_contention_emit(unsigned id, struct text_chunk *chunk, refresh
              id, traces[g].cohort, n, s->phase, s->automatic, s->edge_lo, s->edge_hi, s->start,
              s->lower, s->upper, s->edges, s->before, s->after, s->value);
     }
+}
+
+void accu_refresh_contention_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_FAST_MODE)
+        return;
+    accu_refresh_contention_emit(id, chunk, line);
 }

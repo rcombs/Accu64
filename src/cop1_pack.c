@@ -163,31 +163,23 @@ static struct pack_contrasts pack_contrasts(unsigned visit)
 
 struct pack_range { int32_t lo, hi; };
 
-static bool pack_outside(int32_t value, struct pack_range band)
+static void pack_score_timing(struct accu_result *result)
 {
-    return value < band.lo || value > band.hi;
-}
-
-static uint32_t pack_timing_failures(void)
-{
-    /* Warm data anchors are stable to one Count on the N64. The conflict
-       controls leave headroom for refresh and writeback scheduling. */
+    /* Preserve the qualified bands; report the worst miss in Count units. */
     static const struct pack_range schedule_bands[PACK_STATES] = {{348, 356}, {95, 420}, {90, 400}};
     static const struct pack_range refill_bands[PACK_SCHEDULES] = {{2600, 2940}, {2700, 3050}};
     static const struct pack_range writeback_band = {240, 530};
     static const struct pack_range hot_bands[PACK_SCHEDULES] = {{2175, 2182}, {1823, 1830}};
-    uint32_t bad = 0;
     for (unsigned visit = 0; visit < PACK_VISITS; ++visit) {
         const struct pack_contrasts d = pack_contrasts(visit);
         for (unsigned state = 0; state < PACK_STATES; ++state)
-            bad |= (uint32_t)pack_outside(d.tight_spaced[state], schedule_bands[state]) << (8 + state);
+            accu_timing_check(result, d.tight_spaced[state], schedule_bands[state].lo, schedule_bands[state].hi);
         for (unsigned schedule = 0; schedule < PACK_SCHEDULES; ++schedule) {
-            bad |= (uint32_t)pack_outside(d.clean_hot[schedule], refill_bands[schedule]) << (11 + schedule);
-            bad |= (uint32_t)pack_outside(d.dirty_clean[schedule], writeback_band) << (13 + schedule);
-            bad |= (uint32_t)pack_outside(d.hot[schedule], hot_bands[schedule]) << (15 + schedule);
+            accu_timing_check(result, d.clean_hot[schedule], refill_bands[schedule].lo, refill_bands[schedule].hi);
+            accu_timing_check(result, d.dirty_clean[schedule], writeback_band.lo, writeback_band.hi);
+            accu_timing_check(result, d.hot[schedule], hot_bands[schedule].lo, hot_bands[schedule].hi);
         }
     }
-    return bad;
 }
 
 __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
@@ -215,9 +207,8 @@ __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
         bad |= BAD_IDLE;
     data_cache_hit_writeback(pack_trace, PACK_TRIALS * sizeof *pack_trace);
     data_cache_hit_writeback(&pack_trace, sizeof pack_trace);
-    if (!bad)
-        bad = pack_timing_failures();
     accu_exact(result, bad, 0);
+    pack_score_timing(result);
 }
 
 __attribute__((cold)) void accu_cop1_pack_emit(unsigned id, struct text_chunk *chunk,

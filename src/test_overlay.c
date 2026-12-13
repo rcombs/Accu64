@@ -22,7 +22,7 @@ struct overlay_image {
 };
 
 _Static_assert(ACCU_OVERLAY_ROM_OFFSET < ACCU_ROM_PAYLOAD_BYTES, "Overlay directory fits in the ROM");
-_Static_assert(sizeof(struct accu_test) == 16, "Test descriptor must match the linker catalog");
+_Static_assert(sizeof(struct accu_test) == 20, "Test descriptor must match the linker catalog");
 _Static_assert(sizeof(struct overlay_table) == 8, "Overlay table must match the linker layout");
 _Static_assert(offsetof(struct overlay_directory, files) == 16, "Overlay ROM directory layout");
 

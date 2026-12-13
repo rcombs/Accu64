@@ -194,9 +194,18 @@ static const volatile struct { int32_t lower, upper; } refill_bands[] = {
 #undef EXCESS
 
 #define REFILL(id, name, ...) {id, name, refill_##id},
+void accu_refill_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_refill_tests) = {
 #include "refill_cases.inc"
-    {REFILL_PAGE_ID, "Clean refills across RDRAM pages", accu_refill_page},
-    {REFILL_PAGE_QUIET_ID, "Clean page refills, quiet window", accu_refill_page_quiet},
+    {REFILL_PAGE_ID, "Clean refills across RDRAM pages", accu_refill_page, .emit = accu_refill_report},
+    {REFILL_PAGE_QUIET_ID, "Clean page refills, quiet window", accu_refill_page_quiet, .emit = accu_refill_report},
     {0},
 };
+
+void accu_refill_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_refill_page_emit(id, chunk, line);
+}

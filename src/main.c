@@ -492,26 +492,12 @@ struct text_chunk {
     size_t used;
 };
 
-typedef void (*trace_emitter)(unsigned, struct text_chunk *, rdp_vi_text_line);
-
-static trace_emitter calibration_text(unsigned id)
-{
-    if (id == RDP_VI_RETRACE || id == RDP_VI_PRODUCER)
-        return accu_rdp_vi_emit;
-    if (id == DMEM_BW_MAX_ID)
-        return accu_dmem_bw_emit;
-    if (id == RSP_DMA_512_ID)
-        return accu_rdp_end_extensions_emit;
-    if (id == RDP_FETCH_DMA_ID)
-        return accu_rdp_fetch_trace_emit;
-    if (id >= REUSE_FIRST && id <= REUSE_LAST)
-        return accu_reuse_emit;
-    return NULL;
-}
-
 static bool has_calibration_trace(unsigned id)
 {
-    return id == AI_CONTINUITY_ID || id == ACCU_REFILL_STREAM || calibration_text(id);
+    return id == AI_CONTINUITY_ID || id == ACCU_REFILL_STREAM ||
+           id == RDP_VI_RETRACE || id == RDP_VI_PRODUCER || id == RDP_FETCH_DMA_ID ||
+           id == DMEM_BW_MAX_ID || id == RSP_DMA_512_ID ||
+           (id >= REUSE_FIRST && id <= REUSE_LAST);
 }
 
 static bool has_last_trace(const struct accu_row *row)
@@ -568,7 +554,7 @@ static __attribute__((noinline)) const void *capture_calibration_text(const stru
                                                                       bool edge, size_t *bytes)
 {
     const unsigned id = row->test->id;
-    trace_emitter emit = calibration_text(id);
+    accu_emit_fn emit = row->test->emit;
     struct optical_text_chunk trace = {.data = (char *)ACCU_SCRATCH(probe_packet)};
     struct text_chunk *const chunk = &trace.chunk;
     const struct accu_result *r = &row->result;
@@ -576,7 +562,7 @@ static __attribute__((noinline)) const void *capture_calibration_text(const stru
                       id, (unsigned)get_tv_type(), accu_kind_name(r->kind),
                       (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper, (unsigned)edge);
     if (emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
-        emit(id, chunk, optical_text_line);
+        emit(id, r, chunk, optical_text_line);
     *bytes = finish_optical_text(&trace);
     return trace.data;
 }
@@ -671,219 +657,18 @@ static void publish(void)
         const struct accu_result *r = &rows[i].result;
         if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_OVERLAY)
             text_line(&chunk, "ACCU64/1 ERROR overlay load failed for test %u (group %u)\n", id, test->overlay);
-        if (r->kind == ACCU_TIMING) {
-            text_line(&chunk, "ACCU64/1 %u TIMING %" PRId32 " %" PRId32 " %" PRId32
+        if (accu_has_timing(r)) {
+            text_line(&chunk, "ACCU64/1 %u %s %" PRId32 " %" PRId32 " %" PRId32
                       " %+" PRId64 " %+" PRId64 " %.80s\n",
-                      id, (int32_t)r->value, (int32_t)r->lower, (int32_t)r->upper,
+                      id, accu_kind_name(r->kind), (int32_t)r->value, (int32_t)r->lower, (int32_t)r->upper,
                       accu_offset(r), accu_outside(r), test->name);
         } else {
             text_line(&chunk, "ACCU64/1 %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %.80s\n",
                       id, accu_kind_name(r->kind),
                       r->value, r->lower, r->upper, test->name);
         }
-        if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_FAST_MODE)
-            continue;
-        accu_refresh_contention_emit(rows[i].test->id, &chunk, text_line);
-        accu_refresh_bank_emit(id, &chunk, text_line);
-        if (r->kind == ACCU_OBSERVED || r->kind == ACCU_TIMING) {
-            unsigned count = 0;
-            const struct accu_si_poll_window *windows = accu_si_poll_windows(id, &count);
-            for (unsigned sample = 0; sample < count; ++sample)
-                text_line(&chunk, "ACCU64-SI/1 %u %u %" PRIu32 " %" PRIu32 "\n",
-                          id, sample, windows[sample].lower, windows[sample].upper);
-        }
-        if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
-            continue;
-        accu_memory_map_emit(id, &chunk, text_line);
-        accu_refill_page_emit(id, &chunk, text_line);
-        accu_si_burst_emit(id, &chunk, text_line);
-        accu_si_owner_emit(id, &chunk, text_line);
-        if (id == EEPROM_TIMING_ID)
-            accu_eeprom_timing_emit(&chunk, text_line);
-        volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
-        if (visibility) {
-            text_line(&chunk, "ACCU64/1 SIVIS %u %" PRIu32 " %08" PRIx32 " %" PRIu32 " %" PRId32 " %" PRId32 "\n",
-                      id, visibility->connected, visibility->info, visibility->seen,
-                      visibility->change_lower, visibility->irq_lower);
-            for (unsigned j = 0; j < SI_VIS_SAMPLES; ++j) {
-                volatile const struct si_visibility_sample *s = &visibility->samples[j];
-                text_line(&chunk, "ACCU64/1 SIVISROW %u %u %" PRId32 " %" PRId32 " %" PRId32 " %" PRId32
-                          " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                          id, j, s->word_begin, s->word_end, s->mi_begin, s->mi_end, s->word, s->status, s->mi);
-            }
-            text_line(&chunk, "ACCU64/1 SIVISCACHE %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
-                      " %08" PRIx32 " %08" PRIx32 "\n", id, visibility->cached_before[0],
-                      visibility->cached_before[1], visibility->cached_after[0], visibility->cached_after[1],
-                      visibility->refilled[0], visibility->refilled[1]);
-            text_line(&chunk, "ACCU64/1 SIVISWRITE %u %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
-                      id, visibility->write_cursor, visibility->write_status, visibility->write_mi);
-            text_line(&chunk, "ACCU64/1 SIVISIRQ %u %08" PRIx32 " %08" PRIx32 "\n",
-                      id, visibility->irq_status, visibility->irq_mi);
-        }
-        volatile const struct rsp_cache_trace *cache = accu_rsp_cache_trace(id);
-        if (cache) {
-            for (unsigned after = 0; after < 2; ++after) {
-                volatile const struct rsp_cache_sample *m = after ? &cache->after : &cache->before;
-                text_line(&chunk, "ACCU64/1 SPCACHE %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                          id, after ? "after" : "before", m->cached, m->backing_before_cache,
-                          m->dmem[0], m->backing_after_cache);
-            }
-            text_line(&chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
-            if (id == RSP_CACHE_WRITEBACK_TAG) {
-                text_line(&chunk, "ACCU64/1 SPCACHE %u tag %08" PRIx32 " %08" PRIx32 "\n",
-                          id, cache->tag_before, cache->tag_after);
-                text_line(&chunk, "ACCU64/1 SPCACHE %u fresh-tag %08" PRIx32 "\n",
-                          id, cache->tag_fresh);
-            }
-            if (id == RSP_CACHE_WRITEBACK_CONFLICT || id == RSP_CACHE_DIRTY_CONFLICT)
-                text_line(&chunk, "ACCU64/1 SPCACHE %u conflict %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                          id, cache->conflict.external, cache->conflict.cached,
-                          cache->conflict.replacement, cache->conflict.backing);
-        }
-        const struct rsp_active_trace *active = accu_rsp_active_trace(id);
-        if (active) {
-            const char *status = !active->qualifying ? "unobserved" :
-                                 active->matching == active->qualifying ? "matched" : "mismatch";
-            text_line(&chunk, "ACCU64/1 SPACT %u %s %06" PRIx32 " %" PRIu32 " %u %u %u\n",
-                      id, status, active->source, active->length,
-                      active->busy, active->qualifying, active->matching);
-            text_line(&chunk, "ACCU64/1 SPACTDRAM %u %06" PRIx32 " %06" PRIx32
-                      " %u %u %u %" PRIu32 "\n",
-                      id, active->prior_dram, active->rsp_staged_dram, active->base_reads,
-                      active->progress_reads, active->page_reads, active->readback_count);
-            for (unsigned j = 0; j < RSP_ACTIVE_SAMPLES; ++j) {
-                const struct rsp_active_sample *s = &active->samples[j];
-                if (s->busy_before == 1 && s->busy_after == 1)
-                    text_line(&chunk, "ACCU64/1 SPACTROW %u %u %06" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
-                              id, j, s->dram_before, s->mem, s->dram_after);
-            }
-        }
-        volatile const struct dcache_index_trace *index = accu_dcache_index_trace(id);
-        if (index) {
-            text_line(&chunk, "ACCU64/1 DCIDX %u %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
-                      " %+" PRId32 "\n", id, index->dirty, index->minimum, index->maximum,
-                      index->median2, index->offset2);
-            for (unsigned j = 0; j < DCACHE_INDEX_REPEATS; ++j) {
-                volatile const struct dcache_index_sample *row = &index->samples[j];
-                text_line(&chunk, "ACCU64/1 DCIDXROW %u %u %" PRIu32 " %" PRIu32 " %" PRIu32
-                          " %" PRIu32 " %" PRIu32 "\n", id, j, row->count, row->cached_before,
-                          row->backing_before, row->backing_after, row->stale_after);
-                for (unsigned phase = 0; phase < 2; ++phase) {
-                    volatile const struct dcache_index_devices *d = phase ? &row->after : &row->before;
-                    text_line(&chunk, "ACCU64/1 DCIDXDEV %u %u %u %08" PRIx32 " %08" PRIx32
-                              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
-                              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
-                              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                              id, j, phase, d->sp, d->dpc, d->start, d->end, d->current, d->clock,
-                              d->buffer_busy, d->pipe_busy, d->ai, d->ai_length, d->mi,
-                              d->pi, d->si, d->vi);
-                }
-            }
-        }
-        const struct cpu_rsp_trace *overlap = accu_cpu_rsp_trace(id);
-        if (overlap) {
-            for (unsigned arm = 0; arm < CPU_RSP_ARMS; ++arm) {
-                text_line(&chunk, "ACCU64/1 CPUSP %u %u %+" PRId32 "\n",
-                          id, arm, overlap->median_delta2[arm]);
-                for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat) {
-                    const struct cpu_rsp_sample *s = &overlap->samples[repeat][arm];
-                    int32_t delta = (int32_t)(s->count - overlap->samples[repeat][CPU_RSP_IDLE].count);
-                    text_line(&chunk, "ACCU64/1 CPUSPROW %u %u %u %" PRIu32 " %+" PRId32
-                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32
-                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32
-                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32 "\n",
-                              id, arm, repeat, s->count, delta,
-                              s->before.status, s->before.mem, s->before.dram, s->before.pc,
-                              s->after.status, s->after.mem, s->after.dram, s->after.pc,
-                              s->final.status, s->final.mem, s->final.dram, s->final.pc);
-                }
-            }
-        }
-        const struct cpu_rsp_beam_trace *beam = accu_cpu_rsp_beam_trace(id);
-        if (beam) {
-            text_line(&chunk, "ACCU64/1 CPUBEAM %u %u %06" PRIx32 "\n", id, beam->line, beam->source);
-            for (unsigned j = 0; j < beam->count; ++j) {
-                const struct cpu_rsp_beam_sample *s = &beam->samples[j];
-                text_line(&chunk, "ACCU64/1 CPUBEAMROW %u %u %" PRIu32 " %" PRIu32
-                          " %08" PRIx32 " %+" PRId32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32 "\n",
-                          id, j, s->elapsed, s->loads, s->checksum, s->bytes,
-                          s->final_mem, s->final_dram, s->failed);
-                for (unsigned edge = 0; edge < 2; ++edge) {
-                    const struct cpu_rsp_beam_edge *e = edge ? &s->after : &s->before;
-                    text_line(&chunk, "ACCU64/1 CPUBEAMEDGE %u %u %u %" PRIu32 " %" PRIu32
-                              " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
-                              id, j, edge, e->count, e->vi, e->status, e->mem, e->dram);
-                }
-            }
-        }
-        accu_watch_emit(id, &chunk, text_line);
-        accu_badvaddr_emit(id, &chunk, text_line);
-        accu_eret_emit(id, &chunk, text_line);
-        if (id == IFETCH_DEMAND_ID)
-            accu_ifetch_demand_emit(&chunk, text_line);
-        accu_cop1_convert_emit(id, &chunk, text_line);
-        accu_cpu_copy64_emit(id, &chunk, text_line);
-        accu_rdp_vi_emit(id, &chunk, text_line);
-        accu_rdp_startup_emit(id, &chunk, text_line);
-        if (id == VI_ROLLOVER_WITNESS)
-            accu_vi_rollover_emit(&chunk, text_line);
-        if (r->kind != ACCU_PENDING && id == AI_SETUP_ID)
-            accu_ai_setup_diagnostic_emit(&chunk, text_line);
-        if (r->kind != ACCU_PENDING && id == AI_BOOT_SETUP_ID)
-            accu_ai_boot_setup_emit(&chunk, text_line);
-        if (id == AI_CONTINUITY_ID)
-            accu_ai_continuity_emit(&chunk, text_line);
-        if (r->kind != ACCU_PENDING || (id != RDP_FETCH_DMA_ID && id != RDP_LATE_SP_ID &&
-                                        id != RDP_TERMINAL_OWNER_ID))
-            accu_rdp_wrap_emit(id, &chunk, text_line);
-        accu_rdp_copy_emit(id, &chunk, text_line);
-        if (r->kind != ACCU_PENDING || id != CPU_WALK_ID)
-            accu_reuse_emit(id, &chunk, text_line);
-        accu_cop1_pack_emit(id, &chunk, text_line);
-        accu_cop1_edges_emit(id, &chunk, text_line);
-        accu_overlap_emit(id, &chunk, text_line);
-        if (id == RSP_DMEM_ROLLOVER_ID)
-            accu_dmem_rollover_emit(&chunk, text_line);
-        if (id == SP_IMEM_SHORT_WRITE_ID || id == SP_IMEM_REFRESH_ID)
-            accu_imem_short_write_emit(id, &chunk, text_line);
-        accu_rsp_detail_emit(id, &chunk, text_line);
-        accu_sp_io_emit(id, &chunk, text_line);
-        accu_dmem_bw_emit(id, &chunk, text_line);
-        const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
-        if (irq) {
-            text_line(&chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",
-                      id, irq->first_seen, irq->ack_delay);
-            for (unsigned j = 0; j < RSP_IRQ_SAMPLES; ++j) {
-                const struct rsp_irq_sample *s = &irq->samples[j];
-                text_line(&chunk, "ACCU64/1 SPIRQROW %u %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
-                          id, j, s->count_before, s->count_after, s->mi, s->status);
-            }
-            if (id >= RSP_IRQ_NO_DP) {
-                const struct rsp_irq_sample *s = &irq->staged;
-                text_line(&chunk, "ACCU64/1 SPIRQSTAGE %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 " %u\n",
-                          id, s->count_before, s->count_after, s->mi, s->status, irq->delivered);
-                for (unsigned j = 0; j < irq->delivered && j < RSP_IRQ_DELIVERY_MAX; ++j) {
-                    const struct rsp_irq_delivery *event = &irq->delivery[j];
-                    s = &event->post_ack;
-                    text_line(&chunk, "ACCU64/1 SPIRQDELIVERY %u %u %02" PRIx32 " %" PRIu32 " %" PRIu32
-                              " %08" PRIx32 " %08" PRIx32 "\n",
-                              id, j, event->source, s->count_before, s->count_after, s->mi, s->status);
-                }
-            }
-        }
-        const struct rsp_progress_trace *trace = accu_rsp_progress_trace(id);
-        if (!trace)
-            continue;
-        for (unsigned j = 0; j < trace->count; ++j) {
-            const struct rsp_progress_sample *s = &trace->samples[j];
-            text_line(&chunk, "ACCU64/1 SPDMA %u %u %06" PRIx32 " %" PRIu32 " %" PRIu32
-                      " %08" PRIx32 " %06" PRIx32 " %04" PRIx32 " %06" PRIx32 " %08" PRIx32 "\n",
-                      id, j, trace->source, s->count_before, s->count_after,
-                      s->status_before, s->dram_before, s->mem, s->dram_after, s->status_after);
-        }
-        if (trace->have_marker)
-            text_line(&chunk, "ACCU64/1 SPDMARK %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                      id, trace->marker_status_before, trace->marker, trace->marker_status_after);
+        if (test->emit)
+            test->emit(id, r, &chunk, text_line);
     }
     text_line(&chunk, "ACCU64/1 END %" PRIu32 "\n", generation);
     flush_text(&chunk);
@@ -1123,7 +908,7 @@ static __attribute__((noinline)) void draw_numeric_field(surface_t *screen, cons
 static uint32_t result_color(const struct screen_style *style, const struct accu_result *result)
 {
     bool differs = result->kind == ACCU_DIFFERENT || result->kind == ACCU_FAULT ||
-                   (result->kind == ACCU_TIMING && accu_outside(result));
+                   (accu_has_timing(result) && accu_outside(result));
     return differs ? style->warning : style->value;
 }
 
@@ -1243,7 +1028,7 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         draw_numeric_field(screen, style, 73, "Revision", "%" PRId64, r->value);
         return;
     }
-    if (r->kind == ACCU_TIMING) {
+    if (accu_has_timing(r)) {
         draw_numeric_field(screen, style, 73, "Measured", "%" PRId64, (int32_t)r->value);
         draw_numeric_field(screen, style, 87, "Range minimum", "%" PRId64, (int32_t)r->lower);
         draw_numeric_field(screen, style, 101, "Range maximum", "%" PRId64, (int32_t)r->upper);
@@ -1384,7 +1169,7 @@ static void render(surface_t *screen)
             }
             draw_text(screen, &style, 10, y, style.value, text);
             char status[16];
-            if (r->kind == ACCU_TIMING)
+            if (accu_has_timing(r))
                 snprintf(status, sizeof status, "%+" PRId64, accu_offset(r));
             else
                 snprintf(status, sizeof status, "%s", accu_kind_name(r->kind));
@@ -1459,7 +1244,7 @@ static __attribute__((noinline)) void run_refresh_cadence_trace(unsigned index)
     struct accu_row *const row = &rows[index];
     const struct accu_result saved = row->result;
     const unsigned id = row->test->id;
-    const trace_emitter emit = calibration_text(id);
+    const accu_emit_fn emit = row->test->emit;
     struct optical_text_chunk trace = {.data = (char *)ACCU_SCRATCH(refresh_cadence_text)};
     struct text_chunk *const chunk = &trace.chunk;
 
@@ -1473,8 +1258,8 @@ static __attribute__((noinline)) void run_refresh_cadence_trace(unsigned index)
         optical_text_line(chunk, "ACCU64/1 CADENCERESULT %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
                           id, visit, accu_kind_name(r->kind),
                           (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper);
-        if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
-            emit(id, chunk, optical_text_line);
+        if (emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
+            emit(id, r, chunk, optical_text_line);
     }
     accu_refresh_cadence_select(0);
     row->result = saved;

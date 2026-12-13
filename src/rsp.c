@@ -5819,57 +5819,59 @@ STRIDE_CASES(DECLARE_STRIDE)
 #include "rsp_release_phase.inc"
 #include "rsp_release_length.inc"
 
+void accu_rsp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_rsp_tests) = {
     /* CPU MMIO provides a control independent of the RSP length decoder. */
-    {200, "sp.dma.read-row-stride", dma_read_rows},
-    {201, "sp.dma.write-row-stride", dma_write_rows},
+    {200, "sp.dma.read-row-stride", dma_read_rows, .emit = accu_rsp_report},
+    {201, "sp.dma.write-row-stride", dma_write_rows, .emit = accu_rsp_report},
     BREAK_BASE(REGISTER_BREAK)
     MEM_ADDR_CASES(REGISTER_MEM_ADDR)
-    ACCU_OBSERVATION(229, "rsp.mem-addr.after-halt-cpu-dma", after_halt_cpu_dma),
-    ACCU_OBSERVATION(230, "rsp.dma.short-read-busy-samples", short_dma_samples),
+    ACCU_OBSERVATION(229, "rsp.mem-addr.after-halt-cpu-dma", after_halt_cpu_dma, .emit = accu_rsp_report),
+    ACCU_OBSERVATION(230, "rsp.dma.short-read-busy-samples", short_dma_samples, .emit = accu_rsp_report),
     /* These encodings use the same adjacent producer and data controls. */
-    ACCU_OBSERVATION(231, "rsp.mem-addr.immediate-cop1-operand", immediate_cop1),
-    ACCU_OBSERVATION(232, "rsp.mem-addr.immediate-canonical-operand", immediate_canonical),
+    ACCU_OBSERVATION(231, "rsp.mem-addr.immediate-cop1-operand", immediate_cop1, .emit = accu_rsp_report),
+    ACCU_OBSERVATION(232, "rsp.mem-addr.immediate-canonical-operand", immediate_canonical, .emit = accu_rsp_report),
     STRIDE_CASES(REGISTER_STRIDE)
     BREAK_EXTRA(REGISTER_BREAK)
-    {275, "sp.dma.read-installed-ram", dma_installed_ram},
-    ACCU_OBSERVATION(276, "sp.dma.read-above-8mib", dma_above_ram),
-    {RSP_PROGRESS_DMEM, "rsp.dma.progress-dmem", rsp_progress_dmem},
-    {RSP_PROGRESS_IMEM, "rsp.dma.progress-imem", rsp_progress_imem},
-    {RSP_CACHE_CACHED, "rsp.cache.cached-store", cache_cached_store},
-    {RSP_CACHE_UNCACHED, "rsp.cache.uncached-store", cache_uncached_store},
-    {RSP_CACHE_SEPARATE, "rsp.cache.separate-line", cache_separate_line},
-    ACCU_OBSERVATION(RSP_ACTIVE_SHORT, "rsp.mem-addr.active-imem-short", active_imem_short),
-    ACCU_OBSERVATION(RSP_ACTIVE_LONG, "rsp.mem-addr.active-imem-long", active_imem_long),
-    ACCU_OBSERVATION(RSP_ACTIVE_BOUNDARY, "rsp.mem-addr.active-imem-boundary", active_imem_boundary),
-    {285, "rsp.imem.align-control", imem_align_control},
-    {286, "rsp.imem.align-local", imem_align_local},
-    {287, "rsp.imem.align-dram", imem_align_dram},
-    {288, "rsp.imem.align-both", imem_align_both},
-    {RSP_FC0_ID, "rsp.fc0-data-scheduler", fc0_scheduler},
-    {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch},
-    {RSP_DMA_PREFIX_ID, "rsp.ordinary-dma-prefix", rsp_dma_prefix},
-    {RSP_DMA_ROW_ID, "rsp.dma.single-row-page-split", rsp_dma_row_boundary},
-    {RSP_DMA_SEAM_ID, "rsp.dma.single-row-page-seam", rsp_dma_seam},
-    {RSP_RELEASE_PHASE_ID, "rsp.branch.idle-release-phase", rsp_release_phase},
-    {RSP_RELEASE_LENGTH_ID, "rsp.branch.idle-release-length", rsp_release_length},
-    {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag},
-    {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict},
-    {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict},
-    {RSP_IRQ_FAST, "rsp.irq.dma-reassert", rsp_irq_fast},
-    {RSP_IRQ_DELAYED, "rsp.irq.dma-reassert-delay", rsp_irq_delayed},
-    {RSP_IRQ_SINGLE, "rsp.irq.dma-single", rsp_irq_single},
-    {RSP_IRQ_NO_DP, "rsp.irq.dispatch-no-dp", rsp_irq_no_dp},
-    {RSP_IRQ_DP_BEFORE, "rsp.irq.fullsync-before-sp2", rsp_irq_dp_before},
-    {RSP_IRQ_DP_AFTER, "rsp.irq.fullsync-after-sp2", rsp_irq_dp_after},
-    {CPU_RSP_COMPUTE, "rsp.cpu-overlap.compute", cpu_rsp_compute},
-    {CPU_RSP_MIXED, "rsp.cpu-overlap.cached-mix", cpu_rsp_mixed},
-    {CPU_RSP_VISIBLE_LOADS, "rsp.cpu-overlap.vi-visible-loads", beam_visible_loads},
-    {CPU_RSP_BLANK_LOADS, "rsp.cpu-overlap.vi-blank-loads", beam_blank_loads},
-    {CPU_RSP_VISIBLE_DMA, "rsp.cpu-overlap.vi-visible-dma", beam_visible_dma},
-    {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma},
+    {275, "sp.dma.read-installed-ram", dma_installed_ram, .emit = accu_rsp_report},
+    ACCU_OBSERVATION(276, "sp.dma.read-above-8mib", dma_above_ram, .emit = accu_rsp_report),
+    {RSP_PROGRESS_DMEM, "rsp.dma.progress-dmem", rsp_progress_dmem, .emit = accu_rsp_report},
+    {RSP_PROGRESS_IMEM, "rsp.dma.progress-imem", rsp_progress_imem, .emit = accu_rsp_report},
+    {RSP_CACHE_CACHED, "rsp.cache.cached-store", cache_cached_store, .emit = accu_rsp_report},
+    {RSP_CACHE_UNCACHED, "rsp.cache.uncached-store", cache_uncached_store, .emit = accu_rsp_report},
+    {RSP_CACHE_SEPARATE, "rsp.cache.separate-line", cache_separate_line, .emit = accu_rsp_report},
+    ACCU_OBSERVATION(RSP_ACTIVE_SHORT, "rsp.mem-addr.active-imem-short", active_imem_short, .emit = accu_rsp_report),
+    ACCU_OBSERVATION(RSP_ACTIVE_LONG, "rsp.mem-addr.active-imem-long", active_imem_long, .emit = accu_rsp_report),
+    ACCU_OBSERVATION(RSP_ACTIVE_BOUNDARY, "rsp.mem-addr.active-imem-boundary", active_imem_boundary, .emit = accu_rsp_report),
+    {285, "rsp.imem.align-control", imem_align_control, .emit = accu_rsp_report},
+    {286, "rsp.imem.align-local", imem_align_local, .emit = accu_rsp_report},
+    {287, "rsp.imem.align-dram", imem_align_dram, .emit = accu_rsp_report},
+    {288, "rsp.imem.align-both", imem_align_both, .emit = accu_rsp_report},
+    {RSP_FC0_ID, "rsp.fc0-data-scheduler", fc0_scheduler, .emit = accu_rsp_report},
+    {RSP_SCALAR_BRANCH_ID, "rsp.scalar-branch-issue", scalar_branch, .emit = accu_rsp_report},
+    {RSP_DMA_PREFIX_ID, "rsp.ordinary-dma-prefix", rsp_dma_prefix, .emit = accu_rsp_report},
+    {RSP_DMA_ROW_ID, "rsp.dma.single-row-page-split", rsp_dma_row_boundary, .emit = accu_rsp_report},
+    {RSP_DMA_SEAM_ID, "rsp.dma.single-row-page-seam", rsp_dma_seam, .emit = accu_rsp_report},
+    {RSP_RELEASE_PHASE_ID, "rsp.branch.idle-release-phase", rsp_release_phase, .emit = accu_rsp_report},
+    {RSP_RELEASE_LENGTH_ID, "rsp.branch.idle-release-length", rsp_release_length, .emit = accu_rsp_report},
+    {RSP_CACHE_WRITEBACK_TAG, "cpu.dcache.hit-writeback-tag", cache_writeback_tag, .emit = accu_rsp_report},
+    {RSP_CACHE_WRITEBACK_CONFLICT, "cpu.dcache.hit-writeback-conflict", cache_writeback_conflict, .emit = accu_rsp_report},
+    {RSP_CACHE_DIRTY_CONFLICT, "cpu.dcache.dirty-conflict", cache_dirty_conflict, .emit = accu_rsp_report},
+    {RSP_IRQ_FAST, "rsp.irq.dma-reassert", rsp_irq_fast, .emit = accu_rsp_report},
+    {RSP_IRQ_DELAYED, "rsp.irq.dma-reassert-delay", rsp_irq_delayed, .emit = accu_rsp_report},
+    {RSP_IRQ_SINGLE, "rsp.irq.dma-single", rsp_irq_single, .emit = accu_rsp_report},
+    {RSP_IRQ_NO_DP, "rsp.irq.dispatch-no-dp", rsp_irq_no_dp, .emit = accu_rsp_report},
+    {RSP_IRQ_DP_BEFORE, "rsp.irq.fullsync-before-sp2", rsp_irq_dp_before, .emit = accu_rsp_report},
+    {RSP_IRQ_DP_AFTER, "rsp.irq.fullsync-after-sp2", rsp_irq_dp_after, .emit = accu_rsp_report},
+    {CPU_RSP_COMPUTE, "rsp.cpu-overlap.compute", cpu_rsp_compute, .emit = accu_rsp_report},
+    {CPU_RSP_MIXED, "rsp.cpu-overlap.cached-mix", cpu_rsp_mixed, .emit = accu_rsp_report},
+    {CPU_RSP_VISIBLE_LOADS, "rsp.cpu-overlap.vi-visible-loads", beam_visible_loads, .emit = accu_rsp_report},
+    {CPU_RSP_BLANK_LOADS, "rsp.cpu-overlap.vi-blank-loads", beam_blank_loads, .emit = accu_rsp_report},
+    {CPU_RSP_VISIBLE_DMA, "rsp.cpu-overlap.vi-visible-dma", beam_visible_dma, .emit = accu_rsp_report},
+    {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma, .emit = accu_rsp_report},
 #if RSP_STORE_ALIAS_INCLUDED
-    ACCU_ON_DEMAND(RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias),
+    ACCU_ON_DEMAND(RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias, .emit = accu_rsp_report),
 #endif
     {0},
 };
@@ -6037,4 +6039,120 @@ __attribute__((cold)) bool accu_imem_short_write_payload(void)
         if (sp_imem[(local + i) & 1023u] != last[i])
             return false;
     return true;
+}
+
+void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_rsp_detail_emit(id, chunk, line);
+    volatile const struct rsp_cache_trace *cache = accu_rsp_cache_trace(id);
+    if (cache) {
+        for (unsigned after = 0; after < 2; ++after) {
+            volatile const struct rsp_cache_sample *m = after ? &cache->after : &cache->before;
+            line(chunk, "ACCU64/1 SPCACHE %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, after ? "after" : "before", m->cached, m->backing_before_cache,
+                      m->dmem[0], m->backing_after_cache);
+        }
+        line(chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
+        if (id == RSP_CACHE_WRITEBACK_TAG) {
+            line(chunk, "ACCU64/1 SPCACHE %u tag %08" PRIx32 " %08" PRIx32 "\n",
+                      id, cache->tag_before, cache->tag_after);
+            line(chunk, "ACCU64/1 SPCACHE %u fresh-tag %08" PRIx32 "\n",
+                      id, cache->tag_fresh);
+        }
+        if (id == RSP_CACHE_WRITEBACK_CONFLICT || id == RSP_CACHE_DIRTY_CONFLICT)
+            line(chunk, "ACCU64/1 SPCACHE %u conflict %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, cache->conflict.external, cache->conflict.cached,
+                      cache->conflict.replacement, cache->conflict.backing);
+    }
+    const struct rsp_active_trace *active = accu_rsp_active_trace(id);
+    if (active) {
+        const char *status = !active->qualifying ? "unobserved" :
+                             active->matching == active->qualifying ? "matched" : "mismatch";
+        line(chunk, "ACCU64/1 SPACT %u %s %06" PRIx32 " %" PRIu32 " %u %u %u\n",
+                  id, status, active->source, active->length,
+                  active->busy, active->qualifying, active->matching);
+        line(chunk, "ACCU64/1 SPACTDRAM %u %06" PRIx32 " %06" PRIx32
+                  " %u %u %u %" PRIu32 "\n",
+                  id, active->prior_dram, active->rsp_staged_dram, active->base_reads,
+                  active->progress_reads, active->page_reads, active->readback_count);
+        for (unsigned j = 0; j < RSP_ACTIVE_SAMPLES; ++j) {
+            const struct rsp_active_sample *s = &active->samples[j];
+            if (s->busy_before == 1 && s->busy_after == 1)
+                line(chunk, "ACCU64/1 SPACTROW %u %u %06" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
+                          id, j, s->dram_before, s->mem, s->dram_after);
+        }
+    }
+    const struct cpu_rsp_trace *overlap = accu_cpu_rsp_trace(id);
+    if (overlap) {
+        for (unsigned arm = 0; arm < CPU_RSP_ARMS; ++arm) {
+            line(chunk, "ACCU64/1 CPUSP %u %u %+" PRId32 "\n",
+                      id, arm, overlap->median_delta2[arm]);
+            for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat) {
+                const struct cpu_rsp_sample *s = &overlap->samples[repeat][arm];
+                int32_t delta = (int32_t)(s->count - overlap->samples[repeat][CPU_RSP_IDLE].count);
+                line(chunk, "ACCU64/1 CPUSPROW %u %u %u %" PRIu32 " %+" PRId32
+                          " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32
+                          " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32
+                          " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32 "\n",
+                          id, arm, repeat, s->count, delta,
+                          s->before.status, s->before.mem, s->before.dram, s->before.pc,
+                          s->after.status, s->after.mem, s->after.dram, s->after.pc,
+                          s->final.status, s->final.mem, s->final.dram, s->final.pc);
+            }
+        }
+    }
+    const struct cpu_rsp_beam_trace *beam = accu_cpu_rsp_beam_trace(id);
+    if (beam) {
+        line(chunk, "ACCU64/1 CPUBEAM %u %u %06" PRIx32 "\n", id, beam->line, beam->source);
+        for (unsigned j = 0; j < beam->count; ++j) {
+            const struct cpu_rsp_beam_sample *s = &beam->samples[j];
+            line(chunk, "ACCU64/1 CPUBEAMROW %u %u %" PRIu32 " %" PRIu32
+                      " %08" PRIx32 " %+" PRId32 " %04" PRIx32 " %06" PRIx32 " %03" PRIx32 "\n",
+                      id, j, s->elapsed, s->loads, s->checksum, s->bytes,
+                      s->final_mem, s->final_dram, s->failed);
+            for (unsigned edge = 0; edge < 2; ++edge) {
+                const struct cpu_rsp_beam_edge *e = edge ? &s->after : &s->before;
+                line(chunk, "ACCU64/1 CPUBEAMEDGE %u %u %u %" PRIu32 " %" PRIu32
+                          " %08" PRIx32 " %04" PRIx32 " %06" PRIx32 "\n",
+                          id, j, edge, e->count, e->vi, e->status, e->mem, e->dram);
+            }
+        }
+    }
+    const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
+    if (irq) {
+        line(chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",
+                  id, irq->first_seen, irq->ack_delay);
+        for (unsigned j = 0; j < RSP_IRQ_SAMPLES; ++j) {
+            const struct rsp_irq_sample *s = &irq->samples[j];
+            line(chunk, "ACCU64/1 SPIRQROW %u %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
+                      id, j, s->count_before, s->count_after, s->mi, s->status);
+        }
+        if (id >= RSP_IRQ_NO_DP) {
+            const struct rsp_irq_sample *s = &irq->staged;
+            line(chunk, "ACCU64/1 SPIRQSTAGE %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 " %u\n",
+                      id, s->count_before, s->count_after, s->mi, s->status, irq->delivered);
+            for (unsigned j = 0; j < irq->delivered && j < RSP_IRQ_DELIVERY_MAX; ++j) {
+                const struct rsp_irq_delivery *event = &irq->delivery[j];
+                s = &event->post_ack;
+                line(chunk, "ACCU64/1 SPIRQDELIVERY %u %u %02" PRIx32 " %" PRIu32 " %" PRIu32
+                          " %08" PRIx32 " %08" PRIx32 "\n",
+                          id, j, event->source, s->count_before, s->count_after, s->mi, s->status);
+            }
+        }
+    }
+    const struct rsp_progress_trace *trace = accu_rsp_progress_trace(id);
+    if (!trace)
+        return;
+    for (unsigned j = 0; j < trace->count; ++j) {
+        const struct rsp_progress_sample *s = &trace->samples[j];
+        line(chunk, "ACCU64/1 SPDMA %u %u %06" PRIx32 " %" PRIu32 " %" PRIu32
+                  " %08" PRIx32 " %06" PRIx32 " %04" PRIx32 " %06" PRIx32 " %08" PRIx32 "\n",
+                  id, j, trace->source, s->count_before, s->count_after,
+                  s->status_before, s->dram_before, s->mem, s->dram_after, s->status_after);
+    }
+    if (trace->have_marker)
+        line(chunk, "ACCU64/1 SPDMARK %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                  id, trace->marker_status_before, trace->marker, trace->marker_status_after);
 }

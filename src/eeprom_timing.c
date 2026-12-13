@@ -544,10 +544,20 @@ void eeprom_read_profile(struct accu_result *result)
         eeprom_read_timing(result);
 }
 
+void accu_eeprom_timing_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_eeprom_timing_tests) = {
-    ACCU_ON_DEMAND(EEPROM_TIMING_ID, "si.eeprom.write-timing", eeprom_timing),
-    ACCU_OBSERVATION(EEPROM_IDENTITY_ID, "si.eeprom.identity", eeprom_identity),
-    ACCU_OBSERVATION(EEPROM_READ_TIMING_ID, "si.eeprom.read-timing", eeprom_read_profile),
-    ACCU_OBSERVATION(EEPROM_QUICK_WRITE_ID, "si.eeprom.quick-writeback", eeprom_quick_write),
+    ACCU_ON_DEMAND(EEPROM_TIMING_ID, "si.eeprom.write-timing", eeprom_timing, .emit = accu_eeprom_timing_report),
+    ACCU_OBSERVATION(EEPROM_IDENTITY_ID, "si.eeprom.identity", eeprom_identity, .emit = accu_eeprom_timing_report),
+    ACCU_OBSERVATION(EEPROM_READ_TIMING_ID, "si.eeprom.read-timing", eeprom_read_profile, .emit = accu_eeprom_timing_report),
+    ACCU_OBSERVATION(EEPROM_QUICK_WRITE_ID, "si.eeprom.quick-writeback", eeprom_quick_write, .emit = accu_eeprom_timing_report),
     {0},
 };
+
+void accu_eeprom_timing_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    if (id == EEPROM_TIMING_ID)
+        accu_eeprom_timing_emit(chunk, line);
+}

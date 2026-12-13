@@ -134,8 +134,10 @@ static void ifetch_demand(struct accu_result *result)
     accu_exact(result, bad, 0);
 }
 
+void accu_ifetch_demand_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_ifetch_demand_tests) = {
-    ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", ifetch_demand),
+    ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", ifetch_demand, .emit = accu_ifetch_demand_report),
     {0},
 };
 
@@ -160,4 +162,12 @@ __attribute__((cold)) void accu_ifetch_demand_emit(struct text_chunk *chunk, voi
                  p[COLD].begin, p[COLD].end, p[COLD].signature, penalty(p));
         }
     }
+}
+
+void accu_ifetch_demand_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    (void)id;
+    accu_ifetch_demand_emit(chunk, line);
 }

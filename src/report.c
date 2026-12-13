@@ -14,6 +14,22 @@ void accu_timing(struct accu_result *out, int32_t observed, int32_t min, int32_t
     *out = (struct accu_result){ACCU_TIMING, (uint32_t)observed, (uint32_t)min, (uint32_t)max};
 }
 
+void accu_timing_check(struct accu_result *out, int32_t observed, int32_t min, int32_t max)
+{
+    struct accu_result sample;
+    accu_timing(&sample, observed, min, max);
+    if (out->kind == ACCU_EQUAL || out->kind == ACCU_TIMING_MATCH)
+        sample.kind = ACCU_TIMING_MATCH;
+    if (accu_has_timing(out)) {
+        const int64_t old = accu_outside(out), next = accu_outside(&sample);
+        if ((next < 0 ? -next : next) <= (old < 0 ? -old : old))
+            return;
+    } else if (out->kind != ACCU_EQUAL && out->kind != ACCU_PENDING) {
+        return;
+    }
+    *out = sample;
+}
+
 void accu_observe(struct accu_result *out, uint32_t value)
 {
     *out = (struct accu_result){.kind = ACCU_OBSERVED, .value = value};
@@ -52,7 +68,7 @@ int64_t accu_outside(const struct accu_result *result)
 const char *accu_kind_name(uint32_t kind)
 {
     static const char *const names[] = {
-        "PENDING", "MATCH", "DIFFERENT", "TIMING", "OBSERVED", "SKIPPED", "FAULT", "EXPECTED"
+        "PENDING", "MATCH", "DIFFERENT", "TIMING", "OBSERVED", "SKIPPED", "FAULT", "EXPECTED", "TIMING_MATCH"
     };
     return kind < sizeof names / sizeof *names ? names[kind] : "INVALID";
 }
@@ -144,6 +160,9 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
         switch (r->kind) {
         case ACCU_EQUAL: kind = SUMMARY_MATCH; break;
         case ACCU_DIFFERENT: kind = SUMMARY_DIFFERENT; break;
+        case ACCU_TIMING_MATCH:
+            ++summary.counts[SUMMARY_MATCH];
+            /* Fall through: one row contributes to both component counts. */
         case ACCU_TIMING: kind = accu_outside(r) ? SUMMARY_TIMING_OUT : SUMMARY_TIMING_IN; break;
         case ACCU_OBSERVED: kind = SUMMARY_OBSERVED; break;
         case ACCU_SKIPPED: {
@@ -175,7 +194,7 @@ size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uin
 {
     uint8_t *p = out;
     put_u32(&p, 0x41533634); /* AS64 */
-    *p++ = 2;
+    *p++ = 3; /* Component counts may overlap for mixed tests. */
     put_u32(&p, generation);
     put_u16(&p, summary->total);
     for (unsigned i = 0; i < SUMMARY_KINDS; ++i)

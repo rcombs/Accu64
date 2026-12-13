@@ -140,10 +140,12 @@ static void bounds_conversion(struct accu_result *r) { run_conversions(r, 0); }
 static void nonfinite_conversion(struct accu_result *r) { run_conversions(r, 1); }
 static void inexact_conversion(struct accu_result *r) { run_conversions(r, 2); }
 
+void accu_cop1_convert_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_cop1_convert_tests) = {
-    {BOUNDS_ID, "COP1 signed word conversion bounds", bounds_conversion},
-    {NONFINITE_ID, "COP1 NaN and infinity to word", nonfinite_conversion},
-    {INEXACT_ID, "COP1 conversion inexact enable", inexact_conversion},
+    {BOUNDS_ID, "COP1 signed word conversion bounds", bounds_conversion, .emit = accu_cop1_convert_report},
+    {NONFINITE_ID, "COP1 NaN and infinity to word", nonfinite_conversion, .emit = accu_cop1_convert_report},
+    {INEXACT_ID, "COP1 conversion inexact enable", inexact_conversion, .emit = accu_cop1_convert_report},
     {0},
 };
 
@@ -160,4 +162,11 @@ void accu_cop1_convert_emit(unsigned id, struct text_chunk *chunk,
              id, i, c->input, c->settings, s->readback.source, s->result, s->readback.fcsr,
              s->hits, s->cause, s->epc, (uint32_t)(uintptr_t)accu_convert_site, s->trap_fcsr, s->failed);
     }
+}
+
+void accu_cop1_convert_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_cop1_convert_emit(id, chunk, line);
 }

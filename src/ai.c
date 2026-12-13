@@ -811,19 +811,30 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
     }
 }
 
+void accu_ai_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_ai_tests) = {
-#define REGISTER_BEAT(id, length, next, rate) {id, "AI " #length "/" #next " @" #rate, beat_##id},
+#define REGISTER_BEAT(id, length, next, rate) {id, "AI " #length "/" #next " @" #rate, beat_##id, .emit = accu_ai_report},
     AI_BEAT_CASES(REGISTER_BEAT)
 #undef REGISTER_BEAT
-#define DAC(id, rate, length, label) {id, "ai.dac." #rate "-" label, dac_##id, .observation = true, .on_demand = true},
+#define DAC(id, rate, length, label) {id, "ai.dac." #rate "-" label, dac_##id, .observation = true, .on_demand = true, .emit = accu_ai_report},
     DAC_CASES(DAC)
 #undef DAC
-    ACCU_OBSERVATION(416, "ai.dac.1520-queued-count", dac_416),
-    ACCU_ON_DEMAND(417, "ai.dac.adjacent-divider", dac_pair_full),
-    {421, "ai.dac.adjacent-divider-short", dac_pair_short},
-    {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case},
-    {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup},
+    ACCU_OBSERVATION(416, "ai.dac.1520-queued-count", dac_416, .emit = accu_ai_report),
+    ACCU_ON_DEMAND(417, "ai.dac.adjacent-divider", dac_pair_full, .emit = accu_ai_report),
+    {421, "ai.dac.adjacent-divider-short", dac_pair_short, .emit = accu_ai_report},
+    {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case, .emit = accu_ai_report},
+    {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup, .emit = accu_ai_report},
 
-    {AI_CONTINUITY_ID, "ai.dma-interrupt-masked-continuity", ai_continuity},
+    {AI_CONTINUITY_ID, "ai.dma-interrupt-masked-continuity", ai_continuity, .emit = accu_ai_report},
     {0},
 };
+
+void accu_ai_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    if (id == AI_SETUP_ID) accu_ai_setup_diagnostic_emit(chunk, line);
+    if (id == AI_BOOT_SETUP_ID) accu_ai_boot_setup_emit(chunk, line);
+    if (id == AI_CONTINUITY_ID) accu_ai_continuity_emit(chunk, line);
+}

@@ -199,7 +199,7 @@ class ReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sum to total"):
             decode.decode(summary_packet(total=46))
         with self.assertRaisesRegex(ValueError, "summary version"):
-            decode.decode(summary_packet(version=3))
+            decode.decode(summary_packet(version=4))
         with self.assertRaisesRegex(ValueError, "summary page size"):
             decode.decode(summary_packet()[:-1])
 

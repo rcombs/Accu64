@@ -120,7 +120,7 @@ static void page_deltas(const struct page_trace *trace, unsigned visit, unsigned
     d[6] = d[INTERLEAVED] - d[CROSS];
 }
 
-static uint32_t timing_failures(const struct page_trace *trace)
+static void score_timing(struct accu_result *result, const struct page_trace *trace)
 {
     /* Score repeatable median contrasts. A single seam shares the
        observed refresh spread, so its two signed differences stay raw. */
@@ -132,7 +132,6 @@ static uint32_t timing_failures(const struct page_trace *trace)
         {WITHIN_A, 1000, 1150}, {WITHIN_B, 1000, 1150}, {CROSS, 1000, 1150},
         {INTERLEAVED, 1240, 1390}, {6, 175, 310},
     };
-    uint32_t bad = 0;
     for (unsigned op = 0; op < OPERATIONS; ++op) {
         uint32_t samples[DELTAS][VISITS];
         for (unsigned visit = 0; visit < VISITS; ++visit) {
@@ -144,11 +143,9 @@ static uint32_t timing_failures(const struct page_trace *trace)
         for (unsigned i = 0; i < sizeof bands / sizeof *bands; ++i) {
             const unsigned delta = bands[i].delta;
             const int32_t twice_median = accu_twice_median(samples[delta], VISITS) - 2 * MEDIAN_BIAS;
-            if (twice_median < 2 * bands[i].lo || twice_median > 2 * bands[i].hi)
-                bad |= 1u << (8 + op * DELTAS + delta);
+            accu_timing_check(result, twice_median, 2 * bands[i].lo, 2 * bands[i].hi);
         }
     }
-    return bad;
 }
 
 static void page_refill(struct accu_result *result, bool quiet)
@@ -212,9 +209,8 @@ static void page_refill(struct accu_result *result, bool quiet)
         bad |= BAD_IDLE;
     trace->stage = COMPLETE;
     data_cache_hit_writeback(trace, sizeof *trace);
-    if (!bad)
-        bad = timing_failures(trace);
     accu_exact(result, bad, 0);
+    score_timing(result, trace);
 }
 
 __attribute__((cold)) void accu_refill_page(struct accu_result *r)

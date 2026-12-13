@@ -187,29 +187,25 @@ static int32_t count(unsigned visit, unsigned operation, unsigned state, unsigne
     return (int32_t)edge_trace[sample_index(visit, arm)].count;
 }
 
-static uint32_t hot_timing_failures(void)
+static void hot_score_timing(struct accu_result *result)
 {
     /* Refresh noise widens the alias arms. Score the warm-data pairs
        whose Count variation was repeatable at single-tick resolution. */
-    uint32_t bad = 0;
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         for (unsigned op = 0; op < CASES; ++op) {
             const int32_t far = count(visit, op, HOT, 2);
             const int32_t adjacent = count(visit, op, HOT, 0) - far;
             const int32_t one = count(visit, op, HOT, 1) - far;
-            if (adjacent < 28 || adjacent > 36 || one < -4 || one > 4)
-                bad |= 1u << (8 + op);
+            accu_timing_check(result, adjacent, 28, 36);
+            accu_timing_check(result, one, -4, 4);
         }
         for (unsigned d = 0; d < DISTANCES; ++d) {
             const int32_t operand = count(visit, FINITE_MUL, HOT, d) - count(visit, POWER_MUL, HOT, d);
-            if (operand < 90 || operand > 102)
-                bad |= 1u << 13;
+            accu_timing_check(result, operand, 90, 102);
             const int32_t conversion = count(visit, FINITE_TRUNC, HOT, d) - count(visit, ZERO_TRUNC, HOT, d);
-            if (conversion < -4 || conversion > 4)
-                bad |= 1u << 14;
+            accu_timing_check(result, conversion, -4, 4);
         }
     }
-    return bad;
 }
 
 __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
@@ -236,9 +232,8 @@ __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
         bad |= BAD_IDLE;
     data_cache_hit_writeback(edge_trace, TRIALS * sizeof *edge_trace);
     data_cache_hit_writeback(&edge_trace, sizeof edge_trace);
-    if (!bad)
-        bad = hot_timing_failures();
     accu_exact(result, bad, 0);
+    hot_score_timing(result);
 }
 
 enum { FR_MODES = 2, FR_GAPS = 2, FR_ARMS = CASES * FR_GAPS, SAVED_FPRS = 10 };
@@ -268,48 +263,37 @@ static void restore_fr(void)
     fr_trace->fcsr[1] = read_fcsr();
     write_status(fr_trace->entry);
     fr_trace->restored = read_status();
-    if ((fr_result->kind == ACCU_EQUAL || fr_result->kind == ACCU_DIFFERENT) &&
+    if ((accu_has_timing(fr_result) || fr_result->kind == ACCU_EQUAL || fr_result->kind == ACCU_DIFFERENT) &&
         (fr_trace->restored != fr_trace->entry || fr_trace->fcsr[0] != fr_trace->fcsr[1] ||
          memcmp(fr_trace->fpr[0], fr_trace->fpr[1], sizeof fr_trace->fpr[0]) != 0))
-        accu_exact(fr_result, fr_result->value | BAD_RESTORE, 0);
+        accu_exact(fr_result, (fr_result->kind == ACCU_DIFFERENT ? fr_result->value : 0) | BAD_RESTORE, 0);
     data_cache_hit_writeback(fr_trace, sizeof *fr_trace);
     data_cache_hit_writeback(&fr_trace, sizeof fr_trace);
 }
 
-enum {
-    FR_DEP_BIT = 8, FR_MULTIPLIER_BIT = 18, FR_CONVERSION_BIT = 20,
-    FR_MODE_BIT = 1u << 22,
-};
-
-static uint32_t fr_timing_failures(void)
+static void fr_score_timing(struct accu_result *result)
 {
-    uint32_t bad = 0;
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         for (unsigned mode = 0; mode < FR_MODES; ++mode) {
             const struct edge_sample (*s)[FR_GAPS] = fr_trace->samples[visit][mode];
             for (unsigned op = 0; op < CASES; ++op) {
                 const int32_t dependency = (int32_t)(s[op][0].count - s[op][1].count);
-                if (dependency < 28 || dependency > 36)
-                    bad |= 1u << (FR_DEP_BIT + mode * CASES + op);
+                accu_timing_check(result, dependency, 28, 36);
             }
             for (unsigned gap = 0; gap < FR_GAPS; ++gap) {
                 const int32_t multiply = (int32_t)(s[FINITE_MUL][gap].count - s[POWER_MUL][gap].count);
                 const int32_t convert = (int32_t)(s[FINITE_TRUNC][gap].count - s[ZERO_TRUNC][gap].count);
-                if (multiply < 90 || multiply > 102)
-                    bad |= 1u << (FR_MULTIPLIER_BIT + mode);
-                if (convert < -4 || convert > 4)
-                    bad |= 1u << (FR_CONVERSION_BIT + mode);
+                accu_timing_check(result, multiply, 90, 102);
+                accu_timing_check(result, convert, -4, 4);
             }
         }
         for (unsigned op = 0; op < CASES; ++op)
             for (unsigned gap = 0; gap < FR_GAPS; ++gap) {
                 const int32_t delta = (int32_t)(fr_trace->samples[visit][1][op][gap].count -
                                                 fr_trace->samples[visit][0][op][gap].count);
-                if (delta < -4 || delta > 4)
-                    bad |= FR_MODE_BIT;
+                accu_timing_check(result, delta, -4, 4);
             }
     }
-    return bad;
 }
 
 __attribute__((cold)) static void cop1_fr(struct accu_result *result)
@@ -348,11 +332,14 @@ __attribute__((cold)) static void cop1_fr(struct accu_result *result)
     }
     if (!devices_idle(&fr_trace->idle[1], &fr_trace->ai[1]))
         bad |= BAD_IDLE;
-    accu_exact(result, bad ? bad : fr_timing_failures(), 0);
+    accu_exact(result, bad, 0);
+    fr_score_timing(result);
 }
 
+void accu_cop1_edges_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_cop1_fr_tests) = {
-    {COP1_FR_ID, "COP1 packing FR mode pairs", cop1_fr},
+    {COP1_FR_ID, "COP1 packing FR mode pairs", cop1_fr, .emit = accu_cop1_edges_report},
     {0},
 };
 
@@ -433,4 +420,11 @@ __attribute__((cold)) void accu_cop1_edges_emit(unsigned id, struct text_chunk *
                      count(visit, FINITE_TRUNC, state, d) - count(visit, ZERO_TRUNC, state, d));
         }
     }
+}
+
+void accu_cop1_edges_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_cop1_edges_emit(id, chunk, line);
 }

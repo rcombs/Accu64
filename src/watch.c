@@ -310,15 +310,17 @@ WATCH_CASE(sp_delay, SP_DELAY)
 WATCH_CASE(sp_deferred, SP_DEFERRED)
 WATCH_CASE(rsp_halt, RSP_HALT)
 
+void accu_watch_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_watch_tests) = {
-    {3, "WatchLo cached read mask", cache_load},
-    {4, "WatchLo uncached read mask", uncached_load},
-    {5, "WatchLo cached write mask", cache_store},
-    {6, "WatchLo uncached write mask", uncached_store},
-    {7, "WatchLo blocks SP release", sp_store},
-    {8, "WatchLo SP delay-slot store", sp_delay},
-    {9, "WatchLo SP store under EXL", sp_deferred},
-    {14, "WatchLo RSP self-HALT bypass", rsp_halt},
+    {3, "WatchLo cached read mask", cache_load, .emit = accu_watch_report},
+    {4, "WatchLo uncached read mask", uncached_load, .emit = accu_watch_report},
+    {5, "WatchLo cached write mask", cache_store, .emit = accu_watch_report},
+    {6, "WatchLo uncached write mask", uncached_store, .emit = accu_watch_report},
+    {7, "WatchLo blocks SP release", sp_store, .emit = accu_watch_report},
+    {8, "WatchLo SP delay-slot store", sp_delay, .emit = accu_watch_report},
+    {9, "WatchLo SP store under EXL", sp_deferred, .emit = accu_watch_report},
+    {14, "WatchLo RSP self-HALT bypass", rsp_halt, .emit = accu_watch_report},
     {0},
 };
 
@@ -341,4 +343,11 @@ void accu_watch_emit(unsigned id, struct text_chunk *chunk, void (*emit)(struct 
                  id, t->sp_pc, t->sp_status, t->sp_marker, t->mi);
         return;
     }
+}
+
+void accu_watch_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_watch_emit(id, chunk, line);
 }

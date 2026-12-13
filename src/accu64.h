@@ -8,6 +8,7 @@
 enum accu_kind {
     ACCU_PENDING, ACCU_EQUAL, ACCU_DIFFERENT, ACCU_TIMING,
     ACCU_OBSERVED, ACCU_SKIPPED, ACCU_FAULT, ACCU_EXPECTED_FAULT,
+    ACCU_TIMING_MATCH, /* An exact pass plus an independent timing assessment. */
 };
 
 struct accu_result {
@@ -19,6 +20,10 @@ struct accu_result {
 
 typedef void (*accu_test_fn)(struct accu_result *);
 
+struct text_chunk;
+typedef void (*accu_text_line)(struct text_chunk *, const char *, ...);
+typedef void (*accu_emit_fn)(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 struct accu_test {
     uint16_t id;
     const char *name;
@@ -27,18 +32,19 @@ struct accu_test {
     bool on_demand; /* Requires explicit selection; excluded from ALL and FAST. */
     bool expansion; /* Requires RDRAM above the base four MiB. */
     uint8_t overlay; /* Zero for resident code, otherwise a ROM overlay ID. */
+    accu_emit_fn emit; /* Optional resident diagnostic reporter; never measures hardware. */
 };
 
 /* Keep each subsystem's descriptors together in the compiled object so the
  * build can read their IDs after preprocessing and constant evaluation. */
 #define ACCU_TEST_TABLE(name) \
-    _Static_assert(sizeof(struct accu_test) == 16 && offsetof(struct accu_test, id) == 0, \
+    _Static_assert(sizeof(struct accu_test) == 20 && offsetof(struct accu_test, id) == 0, \
                    "Test registry descriptor layout"); \
     const struct accu_test name[] __attribute__((section(".rodata.accu64.tests." #name)))
 
-#define ACCU_OBSERVATION(id, name, run) {id, name, run, true}
-#define ACCU_ON_DEMAND(id, name, run) {id, name, run, false, true}
-#define ACCU_EXPANSION_TEST(id, name, run) {id, name, run, .expansion = true}
+#define ACCU_OBSERVATION(id, name, run, ...) {id, name, run, true, __VA_ARGS__}
+#define ACCU_ON_DEMAND(id, name, run, ...) {id, name, run, false, true, __VA_ARGS__}
+#define ACCU_EXPANSION_TEST(id, name, run, ...) {id, name, run, .expansion = true, __VA_ARGS__}
 
 enum {
     /* The low four bits hold a controller port mask for these two reasons. */
@@ -59,11 +65,21 @@ enum {
     ACCU_SKIP_TV_REGION = 0x10000000u,
 };
 
+static inline bool accu_has_timing(const struct accu_result *result)
+{
+    return result->kind == ACCU_TIMING || result->kind == ACCU_TIMING_MATCH;
+}
+
 /* Exact comparisons and observations have unsigned 32-bit values. Timing
  * samples and inclusive reference endpoints are signed 32-bit values.
  * The test description documents the unit and the origin of its bounds. */
 void accu_exact(struct accu_result *, uint32_t observed, uint32_t expected);
 void accu_timing(struct accu_result *, int32_t observed, int32_t min, int32_t max);
+/* Accumulate timing checks after accu_exact(..., behavior_failures, 0).
+ * Preserve a behavior failure; an exact pass counts in both Exact and Timing.
+ * Retain the largest absolute bound miss.
+ * On ties keep the first sample. All accumulated checks must use the same unit. */
+void accu_timing_check(struct accu_result *, int32_t observed, int32_t min, int32_t max);
 void accu_observe(struct accu_result *, uint32_t value);
 void accu_observe_interval(struct accu_result *, uint32_t lower, uint32_t upper);
 void accu_skip(struct accu_result *, uint32_t reason);

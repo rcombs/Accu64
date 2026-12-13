@@ -215,8 +215,10 @@ static void sp_io_full(struct accu_result *r)
     accu_exact(r, failed, 0);
 }
 
+void accu_sp_io_full_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_sp_io_tests) = {
-    {SP_IO_FULL_ID, "SP CPU I/O full and decay", sp_io_full},
+    {SP_IO_FULL_ID, "SP CPU I/O full and decay", sp_io_full, .emit = accu_sp_io_full_report},
     {0},
 };
 
@@ -235,4 +237,11 @@ void accu_sp_io_emit(unsigned id, struct text_chunk *chunk, void (*emit)(struct 
                          s->elapsed[0], s->status[0], s->elapsed[1], s->status[1],
                          s->elapsed[2], s->status[2], s->elapsed[3], s->status[3]);
                 }
+}
+
+void accu_sp_io_full_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    accu_sp_io_emit(id, chunk, line);
 }

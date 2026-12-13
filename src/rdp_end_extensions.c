@@ -3452,9 +3452,11 @@ static void dma512_count_arm(struct accu_result *result, unsigned arm)
 DMA512_COUNT_CASES(DMA512_COUNT_FN)
 #undef DMA512_COUNT_FN
 
+void accu_rdp_end_extensions_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_dma512_count_tests) = {
 #define DMA512_COUNT_ROW(arm, label) \
-    ACCU_OBSERVATION(RSP_DMA_512_COUNT_FIRST + arm, "sp512." label ".count", dma512_count_##arm),
+    ACCU_OBSERVATION(RSP_DMA_512_COUNT_FIRST + arm, "sp512." label ".count", dma512_count_##arm, .emit = accu_rdp_end_extensions_report),
     DMA512_COUNT_CASES(DMA512_COUNT_ROW)
 #undef DMA512_COUNT_ROW
     {0},
@@ -5651,17 +5653,28 @@ static void short_rows_dispatch(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
-    {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile},
-    {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue},
-    {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end},
-    {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512},
-    {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart},
-    {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512},
-    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_dispatch},
-    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end", matched_fetch_dma},
-    {RDP_LATE_SP_ID, "rdp.late-sp-retirement", matched_fetch_dma},
-    {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma},
-    {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement},
-    {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover},
+    {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile, .emit = accu_rdp_end_extensions_report},
+    {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue, .emit = accu_rdp_end_extensions_report},
+    {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end, .emit = accu_rdp_end_extensions_report},
+    {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512, .emit = accu_rdp_end_extensions_report},
+    {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart, .emit = accu_rdp_end_extensions_report},
+    {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512", dma_visibility512, .emit = accu_rdp_end_extensions_report},
+    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end", short_rows_dispatch, .emit = accu_rdp_end_extensions_report},
+    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
+    {RDP_LATE_SP_ID, "rdp.late-sp-retirement", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
+    {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma, .emit = accu_rdp_end_extensions_report},
+    {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement, .emit = accu_rdp_end_extensions_report},
+    {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover, .emit = accu_rdp_end_extensions_report},
     {0},
 };
+
+void accu_rdp_end_extensions_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
+        return;
+    /* Retain the compact default-fetch trace used by optical Last/A-B views
+       before the full USB diagnostics can fill an optical text packet. */
+    if (id == RDP_FETCH_DMA_ID)
+        accu_rdp_fetch_trace_emit(id, chunk, line);
+    accu_rdp_end_extensions_emit(id, chunk, line);
+}

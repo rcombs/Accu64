@@ -170,14 +170,16 @@ void bank_progress(struct accu_result *result)
     accu_refresh_progress(result, ACCU_RI_BANK_PROGRESS, false);
 }
 
+void accu_refresh_bank_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+
 ACCU_TEST_TABLE(accu_refresh_bank_tests) = {
-    {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL},
-    {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL},
-    {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL},
-    {VI_RESTART_WITNESS, "vi.short-restart", accu_vi_restart_witness, NULL},
-    {VI_PUBLICATION_WITNESS, "vi.current-publication", accu_vi_publication_witness, NULL},
-    {VI_ROLLOVER_WITNESS, "vi.rsp-ai-count-rollover", accu_vi_rollover, NULL},
-    {ACCU_RI_BANK_PROGRESS, "ri.refresh-bank-progress", bank_progress},
+    {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL, .emit = accu_refresh_bank_report},
+    {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL, .emit = accu_refresh_bank_report},
+    {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL, .emit = accu_refresh_bank_report},
+    {VI_RESTART_WITNESS, "vi.short-restart", accu_vi_restart_witness, NULL, .emit = accu_refresh_bank_report},
+    {VI_PUBLICATION_WITNESS, "vi.current-publication", accu_vi_publication_witness, NULL, .emit = accu_refresh_bank_report},
+    {VI_ROLLOVER_WITNESS, "vi.rsp-ai-count-rollover", accu_vi_rollover, NULL, .emit = accu_refresh_bank_report},
+    {ACCU_RI_BANK_PROGRESS, "ri.refresh-bank-progress", bank_progress, .emit = accu_refresh_bank_report},
     {0},
 };
 
@@ -449,4 +451,13 @@ static void row_emit(struct text_chunk *chunk, void (*emit)(struct text_chunk *,
                          s->ri[0], s->ri[1], s->beam[0], s->beam[1], s->row);
             }
     }
+}
+
+void accu_refresh_bank_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+{
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_FAST_MODE)
+        return;
+    accu_refresh_bank_emit(id, chunk, line);
+    if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id == VI_ROLLOVER_WITNESS)
+        accu_vi_rollover_emit(chunk, line);
 }
