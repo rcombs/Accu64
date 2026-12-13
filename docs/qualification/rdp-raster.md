@@ -3381,3 +3381,61 @@ pixel-type contrasts are +1 Count on ares and −1…0 on Mupen.
 | Mupen packet | `e7cb208a2d089fe65ef5d4286d9cd3c9c596c75606eaeee6a4e3bbbc99bab6cb` |
 
 [Fixture and decoder](../rdp.md#mid-field-vi-writes-with-live-dpc-traffic)
+
+## Live VI writes with 12 and 24 textured draws
+
+VDT2 passes 64 visits on each of two cold direct NTSC
+SummerCart64 boots. Both draw counts use the VDT1 resident
+TMEM and aligned 96×24, no-Z geometry. The common command
+prefix hashes to `9FBEC1B5` and the full output color hash is
+`1D5B41C5` in every visit. All shade, texture, depth, and
+guard witnesses pass.
+
+The measured END aperture spans +2,084…+2,122 Count from the
+halfline-400 edge for both gates. The first gate writes at
++2,422…+2,461 Count. Its pre-write beam is 400 and its
+CURRENT is START+400 bytes. The second gate writes at
++14,710…+14,749 Count, with pre-write beam 408 and
+CURRENT at START+720 bytes. The later sample records 320
+additional bytes admitted at CURRENT. It leaves individual
+raster retirement unobserved.
+
+The table gives signed Count against the same-register rewrite.
+Terminal CURRENT and raw MI.DP come from independent visits.
+
+| Draws | Gate | H_START zero, terminal | H_START zero, raw DP | Pixel-type zero, terminal | Pixel-type zero, raw DP |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 12 | Original | +1,137…+1,806 | +1,402…+1,927 | −5,775…−5,234 | −6,664…−6,391 |
+| 24 | Original | +3,057…+3,727 | +3,319…+3,974 | −12,812…−12,275 | −13,321…−12,791 |
+| 48 | Original VDT1 | +4,596…+5,004 | +4,601…+5,384 | −21,516…−20,979 | −21,130…−20,855 |
+| 12 | Later | −3,853…−3,441 | −4,743…−4,472 | −3,982…−3,697 | −5,003…−4,727 |
+| 24 | Later | −10,507…−10,099 | −10,885…−10,486 | −11,279…−10,742 | −11,529…−11,128 |
+
+The 24-minus-12 change in the pixel-type raw DP contrast is
+−6,929…−6,130 Count at the original gate and −6,802…−6,130
+at the later gate. These differences use intersecting offer, write,
+pre-write and first-poll apertures at the same CURRENT within each
+gate. The H_START contrast reverses sign at the later gate. The
+original VDT1 NoOp and parked visits passed as part of its independent
+56-visit holdout.
+
+The ROM, ELF, signed comparisons and receipts are archived under
+`Accu64Validation/runs/4d444de104e154a0eeda48a6687c82bdec5f3a953fcbb6b353c3fb399125d2d9/`.
+The addressed handoff revision is
+`0c97e75202eb636b2c0fe1655162938af3a7284e0439bc4bdb47679fa9f48af5`.
+
+The selected ares and option-off trial VDT2 packets are identical.
+The trial rebuild uses the same sealed inputs, source edits and
+recipe as the original VDT1 experiment. Its Vulkan object hash
+differs and it reproduces all three archived VDT1 packets byte
+for byte. On VDT2, each configuration retains all 64 visits and
+matches both console packets' command, surface and guard witnesses.
+
+Both rates miss all 16 matched raw DP pixel-type contrasts.
+The 85% trial overstates the speedup by 1,002–3,220 Count,
+but its absolute pixel-type-zero IRQ still arrives 631–1,933
+Count late from END. The 90% trial understates the speedup
+by 492–2,839 Count and arrives 2,806–7,053 Count late.
+The horizontal-only contrasts also miss in every matched
+raw DP comparison. The signed and absolute residuals are
+archived separately.

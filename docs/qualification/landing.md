@@ -5340,3 +5340,20 @@ Cold Default and warm ALL each passed all 1,090 rows with zero
 changed verdicts against main. Strict #1157 timing and #1163
 chronology passed both batches. The host suite ran 120 tests
 with seven optional skips.
+
+## Live VI transition with remaining draw work
+
+The scored ROM displays `ef8c8b3` and has SHA-256
+`4d444de104e154a0eeda48a6687c82bdec5f3a953fcbb6b353c3fb399125d2d9`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+Two cold direct SummerCart64 boots passed all 64 VDT2 visits each.
+A third cold boot passed all 56 VDT1 holdout visits. The VDT1
+installed observer contains the same bytes as the main image
+and VDT2 uses its original write and poll PCs.
+
+Cold Default and warm ALL each passed all 1,090 rows and
+matched every prior-main verdict. Strict #1157 timing and
+#1163 chronology passed both generations. Host checks ran
+120 tests with seven optional skips.
+
+[Phase-matched console and native results](rdp-raster.md#live-vi-writes-with-12-and-24-textured-draws)
