@@ -4,9 +4,10 @@
 
 A full run shows a four-second summary, then displays each packed multicolor
 grid for about ten video fields. Each grid holds up to 14 report pages,
-or 140 test rows. At the end of the grid pass, the auto-pager switches to
-the text list and advances every three seconds. Press **B** to pause on
-the text list or restart the multicolor pass from page 1.
+or 140 test rows. After a Default run, the auto-pager follows the grids
+with the calibration traces, then switches to the text list and advances
+every three seconds. Press **B Back** during the traces to return to the
+results. In the text list, **B** pauses or restarts the multicolor pass.
 **D-left/D-right** steps through the current view manually and pauses the
 auto-pager. Startup observations retain the original boot snapshot on reruns.
 
@@ -273,6 +274,14 @@ rate and combine repeated frames with `--recover`.
 python3 tools/decode_video.py capture.mp4 --fps 50 --recover -o results.json
 ```
 
+For a single recording of a Default run, start at the summary and record
+until the text list appears. Add `--trace-dir` to collect the calibration
+traces and the main result pages from the same video.
+
+```sh
+python3 tools/decode_video.py capture.mp4 --fps 50 --recover --trace-dir traces -o results.json
+```
+
 Recovery votes on symbols across adjacent samples of the same packed screen.
 For upscaled multicolor grids it also tries a wider horizontal sample
 inside each half-cell to average out fine column artifacts.
@@ -323,16 +332,23 @@ In the results list, highlight one of the following tests and press
 | Test | Measurements in the trace |
 | --- | --- |
 | #380 | Retrace and graphics completion brackets, queue/receive timings and failure flags |
+| #383 | RSP producer release, SIG1, SP and DP interrupt brackets and failure flags |
 | #420 | Per-visit AI_LEN, Count brackets and status |
 | #1010–1017 | Each cache-reuse pair's counts, addresses and data checks |
 | #1035 | VI phase, SP cursors and device activity at each contention checkpoint |
 | #1038 | Release, DMA progress and IP2 completion brackets per visit and arm |
+| #1157 | Final END write, CURRENT read, terminal CURRENT and DP interrupt brackets for each arm |
 | #1505 | Refill-stream and spacing measurements |
 | #1505, **R Edge** | Refresh-edge measurements and fixture state |
 
 **R Edge** is available from either the #1505 result or its trace view.
+On #383 and #1157, **R Last** opens the retained trace from the previous
+execution, including the default batch. **A Trace** runs the selected test again.
+Default also plays these two retained traces automatically, followed by the
+#1010–1017 and #1038 refresh comparisons for tests included in that run.
 Press **A Play** and record one full rotation with all four grids visible.
-The screen counter shows the number of pages. Each page lasts about a
+The screen counter shows the number of pages. The first screen lasts two
+seconds so the capture device can regain sync. Later screens last about a
 quarter second. **A Pause** holds the current screen, left and right
 move one screen at a time, and **B Back** returns to the result. The
 trace preserves available samples when the test reports a failure and
@@ -354,6 +370,53 @@ Their `ACCU64/1 TRACE` header contains the format version, test ID, boot
 TV type, verdict, three result words in hex, and a refresh-edge flag.
 If the capture buffer fills, the decoder saves the available text and
 reports the truncation.
+
+The compact #1157 optical trace emits `RDPDMAFETCHLAST` for each arm that
+reached the final CURRENT sample. Each line contains the test ID, visit
+and arm, then physical SP source, VI_H_START, initial and final VI_CURRENT
+in hex. The next fields are the decimal END target and write bracket,
+the offered END, the END readback and the before/after CURRENT values in
+hex, the decimal opening and closing Count of the post-write CURRENT
+sample, then hexadecimal DPC_STATUS, MI_INTR and the arm's failure bits.
+Count values are relative to the arm's launch. Visits 0 and 1 are blank
+and visits 2 and 3 are visible, with the second visit in each pair using
+the reverse trial order. Arms 0–3 are draw with active and halted SP,
+then NOP with active and halted SP. Arm 4 learned the schedule.
+Subtract arm 1's post-write CURRENT from arm 0's within each visit to
+check the last-offer draw cursor gap scored by bit `0x400`.
+
+`RDPDMAFETCHCOMPLETE` gives the decimal test ID, visit, arm, number of
+recorded END offers, terminal CURRENT Count bracket and raw MI.DP Count
+bracket. The final four fields are hexadecimal terminal CURRENT,
+DPC_STATUS, MI_INTR and arm failure bits. A zero closing Count means the
+event was unobserved. Join by visit and arm to the final END write bracket
+in `RDPDMAFETCHLAST`. Subtract the write bracket from each event bracket,
+then compare active SP with halted SP within each draw or NOP pair to
+reconstruct the timing checks scored by bits `0x800` and `0x1000`.
+
+### Refresh cadence comparison
+
+The Default workloads use H_SYNC and both LEAP periods of 3155 on PAL
+and 3093 on NTSC. Each fixture restores the incoming timing afterward.
+On #1010–1017 or #1038, **R A/B** runs the selected test four times with
+`H_SYNC` and both `LEAP` fields set to 3093, 3155, 3155, then 3093.
+3155 targets the 3093 NTSC line period on PAL hardware. The two settings
+use the same code, addresses, arm order within each run, and functional
+and timing checks. The ordinary test result and trace remain available
+after the comparison. **A Play** on a manually opened A/B trace exports
+the four diagnostic runs in one rotation. Decode it with the same
+`--trace-dir` command above.
+
+Each visit starts with `CADENCE` and the decimal test ID, visit index and
+requested horizontal total. Hexadecimal H_SYNC and LEAP readbacks follow,
+then witness validity, edge count, and the first and last RI_REFRESH words.
+`CADENCEEDGE` gives test ID, visit, edge index, the opening and closing
+Count, and the hexadecimal RI_REFRESH word. The #1230 observer samples
+the idle bus before the workload. Subtract successive brackets to compare
+observed BANK transition gaps. Longer gaps can span multiple scanlines.
+`CADENCERESULT` records the visit's verdict and three hexadecimal result
+words, followed by its normal cache or SP DMA trace records. A timing
+miss still retains the raw measurements.
 
 ## RDRAM export
 

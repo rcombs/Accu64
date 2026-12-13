@@ -4694,6 +4694,7 @@ mailbox test.
 ID 1158 reuses the paced RSP producer from #1145 and #1151 with a
 single linear, mapped RDRAM range. All arms settle into the same
 NTSC 320×240 RGBA16 scanout and release graphics at halfline 192.
+The suite reports an expected region skip on PAL and M-PAL.
 The VI reads its own buffer. Graphics writes three increasing END
 values for eight private fills and one terminal FullSync. The first
 offer places a block of NOPs between its second and third draws. The final five draws

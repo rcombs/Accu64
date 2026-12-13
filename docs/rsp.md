@@ -531,9 +531,9 @@ each to drain. The matched no-DMA arm replaces both length
 writes with NOPs. Read/read and read/write arms each use two
 within-page RDRAM placements and a split after 256 bytes of both
 descriptors. All arms use the same local buffer and run with the
-RDP, AI and scanout idle. The test programs NTSC horizontal timing
-for a repeatable RDRAM refresh cadence and restores the incoming
-timing on exit.
+RDP, AI and scanout idle. The test matches the NTSC line period for a
+repeatable RDRAM refresh cadence, using 3155 for H_SYNC and both LEAP
+periods on PAL. It restores the incoming timing on exit.
 
 A separate single-descriptor launch provides CPU brackets for
 SP release, first BUSY and first clear. The long launch polls

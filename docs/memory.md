@@ -1961,8 +1961,9 @@ The dirty schedule stores the iteration stamps in distinct words
 of both primary lines.
 
 The guest stops scanout and masks interrupts while it measures.
-It sets NTSC horizontal timing for a repeatable RDRAM refresh
-cadence and restores the incoming VI state on exit. It checks
+It matches the NTSC line period for a repeatable RDRAM refresh
+cadence, using 3155 for H_SYNC and both LEAP periods on PAL,
+and restores the incoming VI state on exit. It checks
 the final pointer registers, the four original links, both
 backing words before explicit cache maintenance, and both words
 after writeback and invalidation. The pre-flush backing reads run

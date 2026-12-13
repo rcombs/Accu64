@@ -263,6 +263,18 @@ fixtures, and [boot measurements](boot.md) for startup capture boundaries.
 
 ## Timing-sensitive code and scratch
 
+### Allow video capture to settle
+
+Stopping VI or changing its timing between measurements can make a capture
+device lose sync. The PAL recording lost roughly half a second at several
+trace transitions and about 1.5 seconds at the longest one.
+The results summary gives video four seconds to settle before the fast grid
+pass. Trace playback holds its first screen for two seconds after presenting
+it, then advances every 250 ms. Apply settling delays to playback after the
+test restores VI, outside the measured interval. When checking this path,
+verify that the recording contains the first trace screen as well as the
+later screens. Framebuffer screenshots bypass capture-device sync.
+
 ### Choose the placement the measurement needs
 
 - If the timestamp and MMIO access need to fit in one I-cache line,
