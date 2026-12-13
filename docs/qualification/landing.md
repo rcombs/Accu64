@@ -2792,3 +2792,22 @@ images match the prior ELF byte for byte at their installed
 addresses.
 
 [Scoped RVD1 and native qualification](rsp-execution.md#resident-vector-issue-with-mapped-dma)
+
+## Combined RDRAM current and RSP execution landing
+
+Cold Default and same-boot warm ALL on NTSC direct SummerCart64 each
+completed 1,086 rows with identical verdicts. The #1157 timing and
+#1163 chronology checks passed in both generations. The host suite ran
+120 tests with seven skips.
+
+The combined archive is indexed on the qualification host by ROM SHA-256
+`873f337ad6716ef7eba9fd6150f559652fb567177e0779da8613974715fecf88`.
+The exact combined ROM completed 2,160 SPC1 visits and 1,664 RVD1 visits
+with zero guest flags. RMP1 completed 896 visits on the earlier combined
+build before the SPC1-only scoring correction.
+
+One SPC1 late STATUS read on that earlier build saw HALT, BROKE, and
+DMA_BUSY together. The settled status, payload, cursor and interrupt
+guards all passed. The final scope treats the early BUSY bit as a raw
+observation while requiring the same settled DMA retirement and worker
+state.
