@@ -211,6 +211,48 @@ is retained.
 [Console qualification](qualification/memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 
+
+### Posted SP word-store bursts
+
+`RUN 1492 00000002` selects SWB1. The scope halts the SP, checks
+idle DMA, and stops scanout after an empty vertical window. It
+prefills a common cached RDRAM image at `0x801a0200` from within
+the image. Each store and sham uses the same PCs, loop branch
+and address advance in the delay slot. The sham replaces the SW
+with a NOP. The original 32- and 96-step issuer profiles keep
+their existing selector and packet.
+
+Four reciprocal visits cover dense bursts of 1–10, 16 and 32
+words. Each runs at one repeated address and on sequential words
+starting at `0xa4000a00` in DMEM or `0xa4001a00` in IMEM. Two
+canary words bound the destination and settled readback verifies
+every written and untouched word in the scratch span.
+
+The gap arms run 4–9 stores with 0, 2, 4, 8 or 16 extra NOPs
+before the final SW. Each retains the fixed branch overhead and
+stamps both sides of the added delay. Separate readback arms
+execute one dependent LW from the final destination at lengths
+1, 5, 6, 8, 10 and 32. The first Count tap after the loop comes
+before that read. The next tap captures read and consume time
+and the last captures through SYNC. The readback proves what
+the CPU can observe at that address. For the repeated address,
+any prior store of the same value can account for its value.
+
+```sh
+# RUN 1492 00000002
+# RAW 1492
+python3 -B tools/check_sp_store_burst.py --check --summary report.bin
+```
+
+The decoder retains signed issue, read and SYNC comparisons
+within each visit, plus the half-Count witnesses needed to
+express the through-SYNC interval in CPU clocks. The gap and
+readback interactions use their respective zero-gap and no-read
+controls. The guest grades the cold timing envelope, readback
+hold and gap effect. The measured onset is specific to the
+issuer cadence in this test.
+
+
 ## I-cache collision at a helper return
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
