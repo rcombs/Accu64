@@ -968,6 +968,80 @@ timing values remain observations. The original `scale` and plain
 `RUN 1473` packets retain their formats.
 [Console qualification](qualification/memory.md#repeated-uncached-ring-at-the-fixed-aperture)
 
+#### Mid-field H_START close and reopen
+
+The on-demand #1473 profile holds the progressive beam, vertical
+window, framebuffer and X_SCALE fixed. A phase-bracketed early write
+in the preceding field establishes the initial state. The measured
+trial writes H_START at one of three Count ages
+after the edge into visible halfline 384 or 400. It pairs closing
+and reopening with same-value writes to the settled open and
+closed windows. A single visit measures one post-write aperture
+with the warmed dependent KSEG1 ring. Most visits sample the
+first eight loads, one uses the full 64-load ring, and two open
+from a fresh beam edge in the following field. The full visit
+order is reversed on the second pass.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1473 00000002
+# RAW 1473
+python3 -B tools/check_vi_h_start_edge.py --check report.bin > decoded.json
+```
+
+`VHS1` retains the beam edge, H_START store and SYNC brackets,
+absolute Count stamps through the first, eighth and final loads,
+closing beam, H_START echo and RI refresh words. It also retains
+the write, read and beam brackets from the preceding field. The decoder
+reports signed differences for each four-arm cohort. Use the
+common write and witness apertures for comparisons. Current-field
+visits also require a common elapsed interval from the write,
+while following-field visits align the witness to their own
+measured field edge. The guest checks apertures, ready devices,
+ring contents and guards. Timing is reported as a measurement of
+contention on the CPU read path.
+[Console qualification](qualification/memory.md#mid-field-h_start-close-and-reopen)
+
+#### Field persistence after an H_START close
+
+Send `RUN 1473 00000003` and then `RAW 1473`. The `VHS2`
+profile uses the same H_START store and dependent KSEG1
+load instructions as `VHS1`. It measures 64 loads at +1,632
+Count from the same halfline edge one, two, or four fields
+after the initial write. Every intervening edge gets its own
+bracket. The original early-close, late-close, reopen, and
+same-value controls run in reciprocal order.
+
+At the first following field the profile either rewrites
+the same H_START value at +64 Count or runs a
+register-only sham. The report retains the second store or
+sham bracket, both RI snapshots and the original write and
+load records. `tools/check_vi_h_start_edge.py --check`
+decodes both packet formats and verifies the guest guards.
+The signed timing measures CPU read service in the sampled
+window. It leaves individual VI request times unobserved.
+
+#### Clearing VI pixel type after a late H_START close
+
+Send `RUN 1473 00000004` and then `RAW 1473`. The `VHS3`
+profile pairs the original close and held-closed modes at the three
+write ages on halflines 384 and 400. Every visit rewrites H_START
+zero at +64 Count in the first following field. At +768 Count from
+that same edge, the toggle clears only bits 1:0 of VI_CONTROL.
+It restores the original CONTROL after a further 6,144 Count while
+H_START remains zero. The register-only sham uses the same read
+and ordering sequence. The packet records the CONTROL and H_START
+echoes, the beam around both events, and the actual disabled interval.
+
+The original warmed 64-load ring opens from fresh edges at +1,632
+Count in the second or fourth field. If the beam restarts, the
+observer searches for the first new crossing and retains the shorter
+field interval. The decoder reports signed toggle-minus-sham and
+close-minus-held-closed durations, their interaction, and the
+intersection of the write, restore and load apertures in each
+reciprocal cohort. Both timing treatments retain separate RI snapshots.
+Use `tools/check_vi_h_start_edge.py --check` for the captured packet.
+
 #### Uncached page history after a refresh-active dwell
 
 Send `RUN 1473 00000001` and then `RAW 1473`. The same dependent
