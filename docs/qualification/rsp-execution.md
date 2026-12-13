@@ -1716,3 +1716,48 @@ The complete configured cartridges, raw packets and signed
 phase comparisons are archived under the integrated ROM SHA-256
 `a83dcd5fba801cd0c0821dcfe877483a7d3486d729435e19a4422321b11d591c`.
 [Fixture and decoder](../rsp.md#resident-vector-issue-with-mapped-dma)
+
+## Resident SP completion at a live VI compare
+
+RVC1 passed 384 visits on each of two independent cold direct NTSC
+SummerCart64 boots with Expansion Pak. The existing RVD1 deadline
+profile passed 1,664 visits on a separate direct cold boot of the
+same integrated build. RVC1 used a live VI compare at halfline 192
+with H_START closed and an empty vertical window. Both worker bodies
+retained their RVD1 instruction addresses and input data. The quiet
+calibration set the common release schedule for quiet and DMA visits.
+
+| RVC1 IRQ visit outcome | Cold A | Cold B | Selected ares | Selected Mupen64Plus |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary completion | 67 | 68 | 60 | 38 |
+| SIG0 written after the last poll | 14 | 15 | 8 | 9 |
+| SIG0 consumed on the final poll | 27 | 25 | 40 | 58 |
+| Partial yield | 20 | 20 | 20 | 23 |
+
+In the late-offer cases, the handler sampled SP running and wrote
+SIG0, then the worker reported the full iteration count without
+consuming it. The physical late-offer SIG0 readback bracket spans
++23…+189 Count from raw VI across both boots. For partial yields,
+post-handler raw MI.SP spans +37…+485 Count from raw VI. In the
+corresponding dry BREAK visits, MI.SP spans +310…+876 Count.
+These are envelopes of signed, release-matched intervals. The
+independent dry observations resolve 46 SP-first and 127 VI-first
+orders across the two boots. The other 83 edge brackets overlap.
+
+On both physical boots the first partial yield occurred at programmed
+release skew +384 Count for MAC and +512 for LQV, with and without
+the 320-byte DMA. Skew is relative to each worker's measured quiet
+calibration. The two sealed references pass the same functional
+checks. Mupen's quiet arms first yield at +288 and +384 Count for
+MAC and LQV, respectively. Ares matches the physical programmed
+first-yield skews. The signed intervals and acceptance counts remain
+available per visit.
+
+The cold mailbox ROM SHA-256 is
+`3783b495d9fba45b628e70d7a37c60a92638d8a3e785b71d5b3c8708de4c508e`.
+The selected reference lock SHA-256 is
+`4360ac892507c9d2f55c2b67850d839d84d1c33bf8c1d68684f2d0a04cb5d67d`.
+The exact ROMs, packets and decoder are archived under the measured
+integrated ROM SHA-256
+`221b822a4475344386ef08cb48ca7ee9466ddb2a2a7088b9acf7afa9819b9346`.
+[Fixture and decoder](../rsp.md#resident-sp-completion-at-a-live-vi-compare)
