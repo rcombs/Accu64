@@ -5242,3 +5242,21 @@ phase-matched observational bands. Comparing those two original
 boots directly produces 25 and 26 such deviations. The new packet
 retains those signed differences, including a 27-Count closed
 painting LHU. The existing guest timing and device-state checks pass.
+
+## COPY rectangle footprints and legacy warm-state controls
+
+The unconfigured scored ROM SHA-256 is
+`ce4c1f2f22fb6c1e1804351839b0278aa813be2d99698af7700ca2a9bea6687f`.
+It uses libdragon `e356bf3f56f7` with no build-time exclusions.
+
+Cold Default and warm ALL each passed 1,090 rows and preserved
+all prior-main verdicts. The strict #1157 timing and #1163 chronology
+checks passed in both generations. The host suite ran 120 tests
+with seven skips.
+
+The two COPY32 and two COPY16 cold scopes each passed 64 visits.
+After warm ALL, the original #307 and #308 passed the calibrated
+mask and patterned-word checks. Both explicit #1137 I-cache modes
+passed all six visits and reported their selected modes.
+
+[Physical packets, masks and bracket ranges](rdp-raster.md#copy-rectangle-footprint-and-packing)

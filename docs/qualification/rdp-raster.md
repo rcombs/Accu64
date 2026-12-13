@@ -2708,6 +2708,37 @@ Holdout USB text SHA-256 `c7b04cd26dbf344b09baf0092a55b059449413de8e3de45677eb14
 Mupen ID 307 RAM packet SHA-256 `e9f7613da4b011466ad697ea483112210ce6edbb58e0c95faa86210b02455581`.
 Mupen ID 308 RAM packet SHA-256 `d1cae20f657e9dc2c613cf2d743fff087a51b6127afe25457a1e62e49198a286`.
 
+## COPY rectangle footprint and packing
+
+Four SummerCart64 direct cold boots used the same NTSC N64 with
+Expansion Pak and stopped scanout. Each profile passed all 64
+visits per boot, including both reciprocal orders, the pixel and
+neighbor guards, and the fresh START, drain and raw MI.DP checks.
+
+| Format | Cold mailbox ROM SHA-256 | Copy submission to raw MI.DP, Count |
+| --- | --- | ---: |
+| COPY32 | `ef4f6dd965d4364365de5f212b845a87df18aa5e79230aeecc92ae6b720bdd04` | 322–379 |
+| COPY16 | `acaa126b899702c7146a2892e1cff6ba3ce40c5eae57fdd759ebb159af0d98d7` | 332–391 |
+
+The COPY32 masks and the patterned `42C6A55A` word at X=3 agree
+across boots. The boots differ at 25 other copied word samples,
+with the same differences still present after the fresh range.
+All COPY16 word samples are identical between boots. In the
+patterned X=2 eight-pixel arm COPY16 returns `F80107C1 003FFFFF
+4211C631 A5295AD7` in order. COPY32 preserves the remaining raw
+packed words for comparison.
+
+The prior-main ROM `a4baae84` and the first integrated profile ROM
+`3f8168d6` reproduce the same legacy #307/#308 word-only failures
+after cold Default and warm ALL on direct SummerCart64. Both read
+`0000ABC5 AE0FA059` at the two aligned positions and
+`0000A29D 42C6A55A 00000000 0000A059` at the four shifted positions.
+Their masks, guards, marker, cursor and IRQ witnesses agree. The
+legacy score now requires these masks and the stable patterned word.
+The older X7 observations remain above as separate captures.
+
+[Profile selectors, masks and decoder](../rdp.md#copy-rectangle-footprint-and-packing)
+
 ## Covered COPY16 triangle before FullSync
 
 ID 306 was built from revision `951ae9e` with the pinned SDK.

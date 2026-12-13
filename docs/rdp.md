@@ -290,12 +290,14 @@ ID 308 starts at x=2 with a patterned RGBA16 tile. The test
 compares the exact observed write footprint on row 2. Both
 use `18181818` as the initial word.
 
-| ID | Changed words on row 2 |
-| --- | --- |
-| 307 | x=0 and x=1 become `00000000` |
-| 308 | x=2–5 become `00000000 42C6A55A 00000000 00000000` |
+| ID | Changed words on row 2 | Required packed value |
+| --- | --- | --- |
+| 307 | x=0 and x=1 | |
+| 308 | x=2–5 | `42C6A55A` at x=3 |
 
-All other samples, including the word before the row and the
+The remaining copied words vary across original-console captures
+and are retained in the raw report. All samples
+outside the footprint, including the word before the row and the
 first word of the following row, retain the initial value. The
 guest records the copied words, first marker, raw MI.DP and
 DPC CURRENT independently. After acknowledging the rectangle
@@ -349,6 +351,7 @@ halves. Each profile retains the first 16 destination words, the
 words immediately outside the row, all four marker words, the
 raw DP bracket and its ACK. The fresh START snapshot precedes
 the fresh END. A second FullSync confirms continuation.
+[Cold console qualification](qualification/rdp-raster.md#copy-rectangle-footprint-and-packing)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 copy32.z64 308 00000004
