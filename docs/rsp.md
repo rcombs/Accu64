@@ -3033,3 +3033,33 @@ intersecting release apertures. Each transition bracket uses the
 latest clear opening and earliest set response. Read latency and
 an already-set first positive tap limit the resolution, so these are
 CPU-visible bounds. RFR1, RVP1 and RVI1 retain their original profiles.
+
+### CPU-forced HALT and branch restart
+
+Use `RUN 1516 00000030` followed by `RAW 1516` for HFP1.
+Four warmed launch phases and two reciprocal visit orders sweep zero
+through fifteen CPU NOPs before the fixed set-HALT store. The cached
+CPU clear-HALT, set-HALT and observer PCs are `0x801a8150`, `0x801a82e4`
+and `0x801a8284`. A subset delays the observer by eight more CPU NOPs.
+Release is aligned to the VI beam, then scanout is stopped. DMA is
+quiet throughout the measured window and RI is sampled outside it.
+
+The resident scalar worker starts at a taken branch or its delay-slot
+address. The branch-free control uses the same two instruction slots
+per pair. A natural BREAK visit substitutes a NOP for the CPU set-HALT
+store and checks fresh raw MI.SP and its acknowledgement. STATUS and PC
+are sampled on separate one-shot visits. Only the independent
+retirement visits enable the DMEM stores. Their guarded bitmap records
+completed stores, and a separate restart after an explicit PC rewrite
+records whether the pending branch target or the new linear path runs.
+
+The packet has actual Count stamps for launch, HALT and the observation
+aperture. The first observed HALT only bounds CPU-visible state. The
+packet retains stopped PCs and marker counts without grading their
+distribution. The settle checks cover DMA cursors, neighboring marker
+guards and the restart markers and IRQ acknowledgement.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 halt-phase.z64 1516 00000030
+python3 tools/check_rsp_halt_phase.py raw.bin --check
+```
