@@ -3345,3 +3345,56 @@ The original MRQ1 selector passes all 716 visits on a separate cold
 boot. The 1,090-row Default and warm ALL reports have zero failures
 or unexpected skips. Both pass the strict #1157 fetch timing, #1158
 visible-resume ordering and #1163 ownership checks.
+
+## Third SP read during predecessor drain
+
+Two direct SummerCart64 cold NTSC boots with an Expansion Pak pass
+all 296 MRQ3 visits each. The linked MRQ1 and MRQ2 RSP images and warm
+CPU sampler retain their bytes. MRQ3 keeps the first two length writes
+at IMEM PCs `0x5D0` and `0x868`, with the third at `0xB14`.
+
+| First two descriptors | Third offer while FULL still occupied | Repeated third-source substitution | Third offer with successor public, FULL clear and predecessor tail still old |
+| --- | ---: | ---: | --- |
+| 72→200 bytes | Slot 11 leaves the third destination alone | Slot 12 | Slots 18, 20, 24 |
+| 200→72 bytes | Slot 27 leaves the third destination alone | Slot 29 | Slots 35, 36, 38, tail-first observer |
+
+In 15 corresponding visits on both boots, FULL is clear and the
+successor cursor is public before the third offer. The last
+predecessor word remains old on both sides of that offer, and all
+three descriptors reach their own destinations by drain. The
+settled slot-160 offers also reach the third destination. In all
+148 control visits per boot, the first two payloads are intact and
+the third destination is unchanged.
+
+Eight corresponding near-edge visits on both boots route exactly
+32 bytes from the third source into the start of the second
+destination. The second payload's remaining words and guards agree
+with the two-descriptor control. The third destination stays old.
+Those visits finish with SP_MEM_ADDR `0x620` and SP_DRAM_ADDR
+`0x1B9D00`. Each boot also has one substitution at a different
+later programmed cut. The raw aperture and tags for those visits
+remain in the packet.
+
+At the decisive 72→200 slot-20 FULL-first cut, the post-offer CPU
+marker minus sham spans −3 to +13 Count. The 200→72 slot-35
+tail-first contrast spans +2 to +18 Count with the same beam and
+RI-before values. Both are marker intervals across independent
+visits. The bracketing local tail reads and final destination
+words establish the admission result within each decisive visit.
+
+The pinned ares run reaches the third destination in 40 of 148
+offers and the pinned Mupen run in all 148. Both retain guest guard
+failures and show zero second-prefix substitutions. The comparison
+receipts retain all register taps and raw destination words.
+
+The scope ROM SHA-256 is
+`fd6c14e025d37908552d0ea89ee2951923a4c5db54d8a5f9d4a6bff10746e501`.
+The [fixture and decoder](../rdp.md#third-sp-read-during-predecessor-drain),
+raw packets, signed intervals and native receipts are archived under
+integrated ROM SHA-256
+`1d707d7bb8600456419385952794a2b85db6fe71241862852fb4db506fa77198`.
+
+The MRQ2 selector passes all 1,648 visits on a separate cold boot.
+The 1,090-row Default and warm ALL batches have zero failures
+or unexpected skips. Both pass the strict #1157 fetch timing,
+#1158 visible-resume ordering and #1163 ownership checks.
