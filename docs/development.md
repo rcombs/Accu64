@@ -309,7 +309,8 @@ Use the matching `.after_scopes.final.*` sections when the qualified code
 already occupies the tail sections. The `.after_scopes.final.1.*`
 sections follow code already placed in the unnumbered final sections. The matching
 `.after_scopes.final.2.*` sections follow those numbered sections. The matching
-`.after_scopes.final.3.*` sections follow the final.2 sections.
+`.after_scopes.final.3.*` sections follow the final.2 sections. The matching
+`.after_scopes.final.4.*` sections follow the final.3 sections.
 
 ### Install a scratch instruction image
 

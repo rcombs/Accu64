@@ -1609,6 +1609,487 @@ share the 27- and 29-row extents.
 [Opcode qualification](qualification/rdp-raster.md#shade-and-texture-across-a-pending-rdp-wrap) ·
 [Original qualification](qualification/graphics-scheduling.md#vi-scanout-across-a-pending-rdp-wrap)
 
+### Intermediate CURRENT in no-Z shade-and-texture draws
+
+`RUN 1437 00000001` selects the R0E1 scope. It offers a linear
+generated list once with SP halted and AI, PI and SI idle. It
+uses the #1437 one-cycle RGBA16 opcode `0E` geometry and mode
+`005041C8`. The two widths cover the same 27 rows and use the
+same command slot size. The short and long lists contain 12
+and 48 triangles. Every arm primes the texture before the
+timed offer. After every six triangles, the texture arm
+repeats SetTextureImage, SetTile, LoadSync, LoadBlock and
+PipeSync. The resident arm fills those qwords with NOPs.
+Command length, addresses and final output are paired within
+each footprint and list length.
+
+Each trial settles visible scanout or crosses a vertically
+empty field and stops VI after alignment. It opens from the
+measured edge into halfline 240. The fixed cached sampler
+records the END write and an initial DPC ownership and MI
+snapshot. Subsequent observations poll one register at a time.
+Independent visits watch the first and last triangle groups,
+the adjacent texture slots, the FullSync boundary, terminal
+CURRENT and raw MI.DP. The two passes reverse visit order.
+
+Each intermediate cut keeps the last read below the target,
+the first at or above it, the last read at that value, and the
+first greater value. The decoder distinguishes the requested
+cut from the actual command and byte where CURRENT holds.
+It reports crossing brackets and dwell bounds separately and
+keeps signed comparisons at intersecting launch phases. The
+guest checks command, texture, depth and color hashes,
+sentinels, ownership and IRQ/ACK behavior. Timing remains an
+observation.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1437 00000001
+# RAW 1437
+python3 -B tools/scope_mailbox.py select accu64.z64 no-z-current.z64 1437 00000001
+python3 -B tools/check_rdp_0e_retirement.py report.bin --check
+```
+[Console qualification](qualification/rdp-raster.md#intermediate-current-in-no-z-shade-and-texture-draws)
+
+#### Equal word coverage across different scanline counts
+
+`RUN 1437 00000002` selects R0E2. The generated 0E edge
+packets use vertical edges with Ymid equal to Ylow so the
+upper spans cover a rectangular footprint. At the same
+destination origin and 256-pixel stride, the 96×24 and
+48×48 footprints each paint 576 aligned 64-bit RGBA16
+words per draw. The 48×24 footprint keeps the wide
+arm's 24 rows and paints 288 words. Each arm plays 48
+identically placed draws with the same resident TMEM,
+padded command slots, one mapped END offer and a final
+FullSync.
+
+The observer reuses the stopped and settled visible
+halflines and samples CURRENT at START+720 inside
+the first draw group. Separate visits bracket terminal
+CURRENT and raw MI.DP. Every arm checks the actual pixel
+footprint, populated rows, full and partial words, render
+hashes, untouched depth and guards after the timed window.
+The original R0E1 upload/resident and 12/48-draw profiles
+remain available at parameter 1.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1437 00000002
+# RAW 1437
+python3 -B tools/check_rdp_0e_retirement.py report.bin --check
+```
+[Console qualification](qualification/rdp-raster.md#equal-word-coverage-across-different-scanline-counts)
+
+
+#### No-Z textured mode crossover at fixed geometry
+
+`RUN 1437 00000003` selects R0E3. It pairs the same R0E2
+geometry, resident tile, draw bytes, surface addresses and settled VI
+phases under two SET_OTHER_MODES words. Both use high word
+`EF882C3F`. The original low word is `005041C8` and the alternate
+is `00552048`, with image read enabled and force blend clear.
+The guest changes only the mode command in the separate setup
+list. The three measured draw lists have the same hashes across
+modes.
+
+Every arm checks the painted rows and full RGBA16 words, its
+mode-specific color hash, untouched depth and guards. Independent
+visits retain the +720 draw-only CURRENT cut, terminal CURRENT
+and raw MI.DP. Use `RAW 1437` and
+`tools/check_rdp_0e_retirement.py --check` for the packet. The decoder
+reports the mode contrast and each mode's separate geometry and
+scanout contrasts. Color mismatches have a dedicated guest flag
+so their timing brackets remain available for comparison.
+
+#### Offered length for aligned and tapered 0E draws
+
+`RUN 1437 00000004` selects R0E4. It crosses the aligned
+96×24 R0E2 footprint with the original R0E1 taper (108×27
+nominal), using 12, 24 and 48 draws. Both use resident TMEM
+and `EF882C3F 005041C8`. Each list starts at the same physical
+address and is exposed by one END. The first 12 draw slots
+and their resident NOP groups match byte for byte across
+lengths within each shape. A final FullSync occupies the
+first qword after the last offered group.
+
+Stopped and settled visible VI visits reuse the fixed
+halfline-240 launch and sampler. Separate visits retain
+arrivals and dwell at the shared CURRENT thresholds
+START+720 and START+1816, both inside a draw slot, as well
+as terminal CURRENT and raw MI.DP. Each partial visit
+reports the actual landed cursor. The guest grades the
+accepted range, fresh IRQ and ACK, command and common
+prefix hashes, mode-specific input, the shape's color
+hash, untouched depth and the surface guards.
+
+Use `RAW 1437` and
+`tools/check_rdp_0e_retirement.py --check` for the packet.
+The decoder retains signed intervals by length, shape
+and VI state with the actual launch intersections. R0E1,
+R0E2 and R0E3 retain their existing selectors.
+
+#### Color-word alignment in resident 0E draws
+
+`RUN 1437 00000005` selects R0E5. With VI stopped, it
+translates the aligned rectangle and the original tapered
+footprint by 0, 1, 2 and 4 pixels. Every arm offers 24
+draws from the same command address at the same halfline-240
+deadline. The framebuffer base, pitch, resident TMEM and
+`EF882C3F 005041C8` stay fixed. Only the three horizontal
+edge coordinates change in each triangle slot.
+
+Each reciprocal visit has a separate observer for CURRENT
+at START+720, at START+1816, at terminal CURRENT, or for
+raw MI.DP. The ROM checks every occupied pixel, recentered
+color with its screen-position dither, the normalized list
+hash, depth, surface guards and IRQ acknowledgement. It
+exports full and partial RGBA16 destination words and the
+actual landed cursor offsets. At matched terminal and IRQ
+apertures, it grades the order of the translated cases
+established by original hardware.
+
+Use `RAW 1437` and `tools/check_rdp_0e_retirement.py --check`
+to inspect the signed pair differences. The four-pixel
+translation preserves alignment and changes the destination
+address. R0E4 retains the independent offered-length controls.
+
+#### Framebuffer origin and screen X in resident 0E draws
+
+`RUN 1437 00000006` selects R0E6. It reuses the R0E5
+24-draw resident lists, stopped VI, beam-aligned END and
+four independent observers. It crosses screen X +0/+4
+pixels with a color-image origin +0/+8 bytes. The color
+pitch is 512 bytes, and the backing surface is cleared
+and guarded at the original address before either origin
+is bound in the same primer slot.
+
+At RGBA16, X+4 with origin+0 and X+0 with origin+8 cover
+the same physical bytes. Each visit exports the actual
+SetColorImage words, first changed physical address and
+exclusive last painted address. The guest checks every
+pixel, the recentered color and command hashes, depth and
+guard data, terminal CURRENT and the interrupt ACK. The
+matched physical pair must have overlapping terminal and
+raw MI.DP timing brackets. The guest also scores the
+observed order of the three placements for each shape.
+
+Use `RAW 1437` and `tools/check_rdp_0e_retirement.py --check`
+to compare signed screen-shift, origin-shift, same-destination
+and interaction intervals within each launch cohort. R0E5
+remains available at parameter 5.
+
+#### Color origin phase in resident 0E draws
+
+`RUN 1437 00000007` selects R0E7. Both R0E6 shapes use the same
+24 resident-texture draws and fixed screen X, pitch and command
+address. The primer selects nine RGBA16 color origins from
+`001B6820` through `001B6860` in eight-byte steps. Each visit clears
+and guards the original backing surface and stops VI after aligning
+to halfline 240. The linked sampler reuses the R0E6 END gate and
+separate CURRENT +720, CURRENT +1816, terminal CURRENT and raw MI.DP
+visits in reciprocal order.
+
+The guest checks the translated pixel footprint, the recentered
+color, the command, texture and depth hashes, and terminal IRQ and
+ACK. It verifies common launch apertures and scores the R0E6
+terminal and interrupt timing order at +0, +8 and +16 for each
+shape. Later origins are timing observations. The +64 case is
+designated for holdout comparison.
+
+The decoder compares each origin with +0 and with its preceding
+eight-byte step. Cumulative intervals subtract the earlier signed
+shift from the later shift only when the independent visits share
+a launch aperture and any compared intermediate reads land at the
+same CURRENT. It retains both actual landing offsets and the raw
+Count brackets. Use `RAW 1437` or the cold scope mailbox.
+
+```sh
+python3 -B tools/check_rdp_0e_retirement.py --check report.bin
+```
+
+#### Image-read control at matched color origins
+
+`RUN 1437 00000008` selects R0E8. It holds R0E7's stopped-VI launch,
+512-byte pitch, resident texture, command bytes and both shapes. The
+primer uses `EF882C3F 005041C8` or `EF882C3F 00504188`, changing
+only IMAGE_READ_EN. Both shapes cross origins +0, +8 and +64.
+The rectangle also compares +40 and +56, which touch equal numbers
+of aligned destination groups in R0E7.
+
+Separate reciprocal visits record the first and second CURRENT cuts,
+terminal CURRENT and raw MI.DP. The guest checks the painted footprint,
+the command and texture hashes, unchanged depth, ACK and the paint
+witnesses for each mode. Read-enabled draws retain the exact recentered
+color hash. Read-disabled visits retain the hash and palette, and score
+the observed pixel colors and footprint. Their color hash can vary
+across visits with the same inputs.
+
+The decoder reports each origin contrast independently and subtracts
+the enabled contrast from the disabled contrast only for a shared
+launch aperture and equal intermediate CURRENT. The guest scores the
+sign of that interaction at the terminal and interrupt cuts for +0/+8
+on both shapes and +40/+56 on the rectangle. The +64 placement remains
+a holdout. R0E7 is still available under parameter 7.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 r0e8.z64 1437 00000008
+python3 -B tools/check_rdp_0e_retirement.py --check report.bin
+```
+
+#### Pixel-level RGB source control
+
+`RUN 1437 00000009` selects R0E9. It uses R0E8's one-cycle
+RGBA16 mode words `EF882C3F 005041C8` and `EF882C3F 00504188`.
+VI is stopped after an empty field. The three aligned 16×3
+opcode 0E rectangles share a white texture and black shade
+with half alpha. The force blender weights the incoming RGB
+and the memory RGB by input alpha and its inverse.
+
+A read-enabled donor draw uses one of two red or blue lane
+ramps. The destination has separate green tags for the row,
+64-bit word and pixel lane. An additional donor control
+recolors untouched words directly before and after its
+rectangle. Every list has a PipeSync before switching from
+donor to destination. It places either a PipeSync or an
+equal-size NOP between the two same-state destination draws.
+Only ColorImage moves by eight bytes for the origin control.
+
+Two reciprocal visits run the read-enabled controls before
+the read-disabled draws. The ROM checks the donor and
+read-enabled destination colors, every untouched pixel,
+terminal CURRENT, the fresh MI.DP assertion and its ACK.
+The disabled arms check the neighboring-word and donor-lane
+RGB bands by physical word parity. A draw may show the
+neighboring color in both word classes. For each donor,
+neighbor color and origin, both destination draws must show
+the alternating pattern across the reciprocal controls.
+
+The decoder retains every packed pixel in order, including
+the stored high coverage bit, and the physical address of
+each row. It compares the overlapping physical pixels after
+the origin shift. END-to-observation Count and raw DPC and MI
+values are retained. Timing does not determine the grade.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 r0e9.z64 1437 00000009
+python3 -B tools/check_rdp_0e_color_latch.py --check report.bin
+```
+
+[Console qualification](qualification/rdp-raster.md#pixel-level-rgb-source-control)
+
+#### Donor word and traversal control
+
+`RUN 1437 0000000A` selects R0EA. It retains the R0E9 command and
+surface placement and tests the original and +8-byte destination
+origins with image reads enabled and disabled. The two untouched
+64-bit words on each side of every donor row have distinct
+RGB555 tags. The palettes change independently on the leading
+and trailing sides. Each tag encodes the row, word and halfword
+lane, with even RGB components for a unique half-strength value.
+
+The donor's reciprocal traversal switches the major edge and
+the orientation bit while preserving the 16×3 coverage, texture,
+shade and donor seed. The destination commands remain the same.
+Each recolor pair has identical command bytes and the guest
+checks their hashes across visits. It verifies the donor and
+read-enabled pixels, untouched tags, texture, terminal CURRENT
+and raw MI.DP and ACK.
+
+The disabled forward arms score the immediate trailing word's
+lane tags at even destination words and the halved donor lanes
+at odd words. A draw can use the trailing word in both word
+classes, with an alternating witness required across reciprocal
+visits. The reversed donor arms score equality with the donor
+RGB readback and the stored high coverage bit at each destination
+pixel. The decoder retains all ordered pixels, stored coverage,
+tagged source addresses and draw occurrence counts. It compares
+only overlapping physical pixels for the destination shift.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 r0ea.z64 1437 0000000A
+python3 -B tools/check_rdp_0e_color_latch.py --check report.bin
+```
+
+[Console qualification](qualification/rdp-raster.md#donor-word-and-traversal-control)
+
+#### Mapped triangle and command frontier
+
+`RUN 1437 0000000B` selects RDS1. With H_START closed and VI stopped
+after an empty field, the CPU offers a fixed mapped list from idle.
+An independently completed primer clears the surfaces and makes the
+texture resident. The measured range starts with a 22-qword
+prefix and has two 256-qword NOP tails and a terminal FullSync.
+The prefix is all NOPs, a 20-qword 0E triangle followed by two
+NOPs, or a 22-qword 0F triangle with depth compare and update.
+Both draw types cross a 16×4 footprint with a 192×88 footprint.
+The list base and tail bytes stay fixed.
+
+Primary visits each read one DPC tuple at a fixed Count cut.
+CURRENT, STATUS, accepted END and raw MI have individual apertures.
+A denser set of cuts covers the large draws' frontier advances.
+Separate visits record one uncached first- or last-row color word
+or bracket either terminal CURRENT or raw MI.DP with a single-register
+poll. The decoder retains plateau lengths, each read aperture,
+and signed differences between the separately measured endpoints.
+
+An END-only arm offers the second NOP range and FullSync at +768
+Count while the large 0E frontier is held. Its late counterpart
+offers the same range at +28,672 Count. A separate last-row tap
+checks publication before the late offer. The NOP-only arms
+use the same split schedules. The guest checks the fixed plateau,
+early acceptance, late first-range drain, completed color and
+depth footprints, guards and IRQ ACK. The original
+[#1432 paint-tail control](#rsp-range-handoff-after-upper-fetch-with-paint-outstanding)
+continues to isolate RSP successor acceptance after the first
+range has fetched.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rds1.z64 1437 0000000B
+python3 -B tools/check_rdp_command_slots.py --check report.bin
+```
+
+[Console qualification](qualification/rdp-raster.md#mapped-triangle-and-command-frontier)
+
+#### Mapped FIFO credit and first-row color
+
+`RUN 1437 0000000C` selects RFC1. It uses the RDS1 large 0E and
+0F draws, primer, resident texture, color and depth addresses,
+and timed CPU observer. The RSP is halted and VI is stopped
+after an empty field. One END offers the entire list. The
+2 KiB-aligned START adds 0 or 5–10 NOPs ahead of the draw.
+The inert control holds the same list length, two long NOP
+tails and final FullSync. The shifted START puts the next page
+at START+440 and repeats 5, 6, 7 and 8 leading NOPs.
+
+Each cut reads CURRENT first and retains separate Count
+brackets for DPC STATUS, accepted END and raw MI. In separate
+visits, one uncached read samples the entry pixel at each
+early cut. For the aligned 0F with no leading NOPs, reciprocal
+visits compare entry and far pixels on the same first covered
+row at +256, +384, +512, +640 and +896 Count. Each visit checks
+the completed surfaces, terminal cursor, raw interrupt and ACK.
+The guest grades the observed late frontier and qualified
+first-row states. Earlier and partial-burst observations keep
+their actual apertures and signed cursor differences.
+
+```sh
+# USB commands on accu64.z64: RUN 1437 0000000C, then RAW 1437
+python3 tools/check_rdp_fifo_credit.py report.bin --check
+python3 tools/scope_mailbox.py select accu64.z64 fifo-credit.z64 1437 C
+```
+
+[Console qualification](qualification/rdp-raster.md#mapped-fifo-credit-and-first-row-color)
+
+#### Staggered CPU and RSP reads of one mapped range
+
+`RUN 1437 0000000D` selects RSC1. It offers one 8 KiB mapped
+list of NOPs ending in FullSync, with SP DMA idle. The same
+visible RGBA16 scanout, command image and halfline-192 launch
+serve all visits. A fixed cached CPU image warms its instructions
+and sample area before the beam gate. It brackets HALT release,
+the END write and the accepted END echo separately.
+
+The CPU uses the same sixteen cuts at 256-Count spacing in
+halted, running arithmetic-sham and running CURRENT-observer
+visits. Four offsets move the sampling train by 0, 64, 128 or
+192 Count. Each pair reverses which processor reads CURRENT
+first. The RSP runs resident code and stores its samples in DMEM.
+An indexed SP signal identifies each request and its completion.
+The CPU samples status around its own cut and opens the RSP
+request either before or after it. The running sham replaces the
+RSP CURRENT read with one `ORI` at the same IMEM address. All
+other instructions and the CPU's observation schedule are shared.
+
+The packet retains actual Count and beam apertures, both observed
+cursor sequences, and independent terminal CURRENT and raw MI.DP
+brackets. A final settled check verifies the DPC cursor, the
+interrupt and ACK, the command hash and the backing guard.
+Read-order uncertainty and missing tagged RSP replies are visible
+per slot. The guest grades integrity and completion. The decoder
+compares signed cursor differences at intersecting apertures and
+retains signed terminal and IRQ intervals.
+
+```sh
+# USB commands on accu64.z64: RUN 1437 0000000D, then RAW 1437
+python3 tools/scope_mailbox.py select accu64.z64 stagger.z64 1437 D
+python3 tools/check_rdp_staggered_clock.py report.bin --check --summary
+```
+
+[Console qualification](qualification/rdp-raster.md#staggered-cpu-and-rsp-mapped-fetch-observations)
+
+#### Long mapped fetch with open and closed scanout
+
+`RUN 1437 0000000E` selects RFB1. Its SP stays halted and
+it offers the RSC1 8 KiB NOP range at `001B3800–001B5800`,
+including the same final FullSync. The NTSC timing registers,
+RGBA16 format, 320-pixel stride and origin `001D3800` are shared.
+Before each visit the CPU disables VI pixel type for at least
+4,096 Count in vblank, writes the requested H_START and restores
+the format. The closed arm writes zero, and the open arm writes
+`006C02EC`. Both settle before the 190-to-192 halfline edge.
+Refresh stays enabled, and AI, PI and SI are idle.
+
+The warmed RSC1 CPU observer runs at the same installed address,
+including the same CURRENT and raw MI read instructions. The
+only edited instruction fields set the nominal END deadline
+(+144 or +272 Count after the sampled beam edge) and first
+CURRENT deadline (+32 through +304 in 16-Count steps, with
++336 and +400 holdouts). Each trace retains all sixteen cuts
+with the original 256-Count spacing. The +208, +272, +336 and
++400 cuts at the original END phase reproduce the original
+halted CPU-first schedule. The second visit reverses launch,
+cut phase and open/closed order.
+
+The packet preserves the vblank reset witnesses, actual Count
+brackets for END and echo, unsigned DPC CURRENT and raw MI at
+each cut, final device guards and command hash. The decoder
+compares signed visible-minus-closed results only at compatible
+apertures. It derives observed 2 KiB crossing, terminal CURRENT
+and raw MI.DP intervals separately. Overlapping bounds and
+cross-visit disagreements remain in the report.
+
+```sh
+# USB commands on accu64.z64: RUN 1437 0000000E, then RAW 1437
+python3 tools/scope_mailbox.py select accu64.z64 fetch-beam.z64 1437 E
+python3 tools/check_rdp_long_fetch_beam.py report.bin --check --summary
+```
+
+[Console qualification](qualification/rdp-raster.md#long-mapped-fetch-with-open-and-closed-scanout)
+
+#### First scanout pause with parked SP
+
+`RUN 1437 0000000F` selects RFB2. It reuses the RFB1 command
+bytes, START `001B3800`, END `001B5800`, scanout origin
+`001D3800` and warm CURRENT load at `801A81E0`. As in RFB1,
+each visit resets the VI pixel type during vblank and settles
+the open or closed horizontal window before the launch. SP
+stays halted and AI, PI and SI stay idle.
+
+Sweep programmed END from +264 to +280 Count in steps of two at
+halflines 192 and 194. Each phase runs separate visits with first
+CURRENT targets at +48, +64 and +176 Count from the programmed
+END. These observe the first pause, the next command parcel
+and a later burst aperture. The installed image changes only
+the immediates for the beam line, END deadline and first-read
+deadline. The original echo and parked-SP reads precede each
+CURRENT cut. Later CURRENT and MI.DP checks keep the original
+256-Count cadence and have separate brackets.
+
+The opening and closing Count stamps record the realized beam,
+offer and read apertures. The decoder compares visible with
+closed and the same phase on successive programmed halflines.
+A common aperture bounds the CPU observation time and leaves
+the relative order of internal grant and publication open.
+Each visit checks the range, monotone aligned cursor, final
+interrupt and ACK, and command hash and guard.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 fetch-pause.z64 1437 F
+python3 tools/check_rdp_long_fetch_beam.py report.bin --check --summary
+python3 tools/check_rdp_long_fetch_beam.py native.bin --reference cold-a.bin --reference cold-b.bin
+```
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to
@@ -3807,6 +4288,11 @@ field before being stopped. The CPU keeps the snapshots before
 the old END, successor END and release in registers until after
 each scheduled write so recording those snapshots cannot delay
 the offers.
+
+Before those VI fields, setup polls the existing idle-device
+conditions for up to 5 ms. Each poll snapshots SP, DPC, MI, AI,
+PI and SI. The test keeps the last entry snapshot and reports
+setup failure if it cannot establish the idle state.
 
 The timed observer runs from a fixed instruction-cache view. Its
 trial, snapshots, and saved registers use fixed, disjoint data-cache
