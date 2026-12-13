@@ -2576,3 +2576,34 @@ The decoder preserves both widths and pairs 320-minus-zero intervals
 by measured CPU launch label. The SDB1 format remains readable.
 
 [Console and ares qualification](qualification/rsp-dma.md#short-dma-break-boundary-across-vi-widths)
+
+#### CPU SP_PC reads while running and at BREAK
+
+`RUN 1508 00000005` selects SPC1. It reuses SDB1's one-shot
+cached CPU load and Count sampler. The RSP executes the same prefix
+at IMEM `0x180` and `0x760`. Each copy can stop at its first
+BREAK or continue in a resident four-slot loop. Both paths run with
+and without the same RSP-issued eight-byte DMEM read. The finite
+arms use the immediate BREAK path. The loop completes 128 turns
+and executes a separate BREAK beyond the observation window.
+
+SP_PC, SP_STATUS and raw MI.SP each get one read per release, in
+separate trials. Six launch labels and reciprocal visits cover the
+early, BREAK and settled cuts. The closed-video setup uses width
+320, an empty vertical window and control zero. The packet retains
+the programmed PC, full returned word, absolute Count around
+release and sampling, half-Count stamps, and VI and RI snapshots.
+The late BREAK arms check the continuation PC. The settled checks
+include the loop PC or continuation PC, DMA cursors, payload and
+canaries, and MI.SP before and after ACK.
+
+```sh
+# After RUN 1508 00000005, send RAW 1508.
+python3 -B tools/check_sp_pc.py pc.bin --check --reference cold-b.bin --json compared.json
+```
+
+STATUS and MI.SP transitions use independent launches. The decoder
+preserves overlapping brackets and signed Count differences. The
+read apertures bound each observer independently.
+
+[Hardware qualification](qualification/rsp-dma.md#cpu-sp_pc-readback-while-running-and-at-break)

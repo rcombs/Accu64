@@ -194,6 +194,7 @@ without rebuilding code or changing its cache placement.
 python3 tools/scope_mailbox.py select accu64.z64 eeprom-irq.z64 589 00000008
 python3 tools/scope_mailbox.py select accu64.z64 sp-break.z64 1508 00000003
 python3 tools/scope_mailbox.py select accu64.z64 sp-break-width.z64 1508 00000004
+python3 tools/scope_mailbox.py select accu64.z64 sp-pc.z64 1508 00000005
 ```
 
 Let the normal cold startup countdown finish. The ROM runs that one scope
