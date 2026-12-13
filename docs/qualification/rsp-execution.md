@@ -1761,3 +1761,46 @@ The exact ROMs, packets and decoder are archived under the measured
 integrated ROM SHA-256
 `221b822a4475344386ef08cb48ca7ee9466ddb2a2a7088b9acf7afa9819b9346`.
 [Fixture and decoder](../rsp.md#resident-sp-completion-at-a-live-vi-compare)
+
+## MI and SP register access around the resident handler
+
+RVA1 passed 560 visits on each of two independent cold direct NTSC
+SummerCart64 boots with Expansion Pak. The physical SP release opened
+196 Count after the beam bracket closed, and the measured block
+opened at +387 Count on every visit. The scope compares IRQ-disabled
+kernel code with EXL clear or deliberately set. The original RVC1
+instructions and captures remain the exception-entry control.
+
+| All operations enabled | Direct SC64 | Selected ares | Selected Mupen64Plus |
+| --- | ---: | ---: | ---: |
+| MI_INTR load and use, stopped width 320 | 7–8 | 7–8 | 1–2 |
+| MI_INTR load and use, other video modes | 7–8 | 11–12 | 1–2 |
+| SP_STATUS load and use, stopped or closed | 13 | 11–12 | 13–14 |
+| SP_STATUS load and use, visible | 13–15 | 11–12 | 13–14 |
+| SET_SIG0 write slot | 1 | 1 | 1 |
+| SYNC slot | 1 | 1 | 1 |
+| SP_STATUS readback and use | 13–15 | 11–12 | 13–14 |
+
+All times are in CP0 Count and include the timestamp scaffold and
+dependent use where applicable. The physical live-minus-stopped MI
+interval is −1…+1 Count at either VI width. At width 320, ares measures
++3…+5 Count. The physical EXL-minus-IE-masked MI interval is −1…+1
+Count at the matched openings. The pending-minus-clear and
+running-minus-parked MI comparisons also span −1…+1.
+
+On hardware the access-minus-sham contrasts are +5…+7 Count for MI,
++11…+14 for SP_STATUS and +11…+14 for readback. The
+isolated SET_SIG0 and SYNC contrasts are zero at Count resolution.
+All 80 SYNC-sham visits on each boot still read back SIG0 and retain
+the settled latch. Those samples bound the combined instruction path
+and leave sub-Count publication unresolved.
+
+Both selected references pass the 560 functional visits. The cold
+mailbox ROM SHA-256 is
+`7d9c44f87f978e893cb1015d9cb5958034ddc4c9bb3cdc3acab4616d10737570`.
+The selected lock is
+`4360ac892507c9d2f55c2b67850d839d84d1c33bf8c1d68684f2d0a04cb5d67d`.
+The raw packets, layout check and signed comparisons are archived
+under measured integrated ROM SHA-256
+`27101ca0d517d27e81c5153214cb88a6d63c92c1d5c82c68c48392489f32544e`.
+[Fixture and decoder](../rsp.md#mi-and-sp-register-access-around-the-resident-handler)
