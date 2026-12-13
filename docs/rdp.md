@@ -920,6 +920,12 @@ guards and the separated early, later and settled admission
 controls. The near-edge routing and Count apertures remain
 individual observations.
 
+If the after-clear control observes FULL set and a first-descriptor
+cursor on both sides of the offer, the fixture repeats that visit
+up to three times at the same programmed slot. The decoder records
+the repeat count. The control still requires a complete copy to the
+third target, and other guard failures are scored immediately.
+
 `tools/check_sp_medium_third.py raw.bin --check` decodes MRQ3.
 [Console qualification](qualification/rsp-dma.md#third-sp-read-during-predecessor-drain)
 
