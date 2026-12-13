@@ -184,6 +184,16 @@ static bool rect_measure(struct rect_run *r, unsigned pattern, unsigned x, unsig
     return drained;
 }
 
+static bool rect_copy32_data(const uint32_t *words, unsigned expected_mask, bool patterned_word)
+{
+    unsigned mask = 0;
+    for (unsigned i = 0; i < RECT_SAMPLE - 2; ++i)
+        mask |= (words[i] != RECT_PREFILL) << i;
+    /* The companion words vary on original hardware. Keep their raw
+     * values and require the measured shape and stable packing witness. */
+    return mask == expected_mask && (!patterned_word || words[3] == 0x42c6a55a);
+}
+
 static void rect_run_case(struct accu_result *result, unsigned arm)
 {
     struct rect_run *r = &rect_runs[arm];
@@ -191,15 +201,8 @@ static void rect_run_case(struct accu_result *result, unsigned arm)
     if (!accu_rdp_claim(result))
         return;
     rect_measure(r, arm, arm * 2, RECT_PIXELS, true);
-    if (r->complete[1].tick) {
-        for (unsigned i = 0; i < RECT_SAMPLE; ++i) {
-            uint32_t expected = RECT_PREFILL;
-            if (arm ? i >= 2 && i <= 5 : i < 2)
-                expected = i == 3 ? 0x42c6a55a : 0;
-            if (r->words[1][i] != expected)
-                r->failed |= 4;
-        }
-    }
+    if (r->complete[1].tick && !rect_copy32_data(r->words[1], arm ? 0x3c : 0x03, arm != 0))
+        r->failed |= 4;
     accu_exact(result, r->failed, 0);
 }
 
@@ -266,13 +269,7 @@ static bool footprint_data(const struct footprint_trial *row, unsigned length_sl
             {0x01, 0x03, 0x03, 0x03}, {0x02, 0x00, 0x06, 0x0e},
             {0x04, 0x0c, 0x0c, 0x3c}, {0x08, 0x18, 0x18, 0x38},
         };
-        unsigned mask = 0;
-        for (unsigned i = 0; i < RECT_SAMPLE - 2; ++i)
-            mask |= (words[i] != RECT_PREFILL) << i;
-        /* The other COPY32 words retain observed lane values. The
-         * populated patterned word separately checks packing. */
-        return mask == expected[x][length_slot] &&
-               (x != 2 || row->pixels != 8 || !row->pattern || words[3] == 0x42c6a55a);
+        return rect_copy32_data(words, expected[x][length_slot], x == 2 && row->pixels == 8 && row->pattern);
     }
 
     for (unsigned i = 0; i < 2 * (RECT_SAMPLE - 2); ++i) {
