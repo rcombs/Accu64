@@ -47,24 +47,10 @@ accu_dcache_zero_scale_ring:
     /* #960's dependent one-word traversal, unrolled here to take
      * sparse register-only timestamps. The sham computes every
      * next pointer, including the wrap, in the same issue slot. */
-    .macro ring_step sham, increment=LINE_BYTES
-    .if \sham
-    addiu   $a0,$a0,\increment
-    .else
-    lw      $a0,0($a0)
-    .endif
-    .endm
+#include "dcache_zero_ring_step.inc"
 
     .macro ring_body sham
-    mfc0    $t0,$9
-    ring_step \sham
-    move    $t6,$a0
-    mfc0    $v1,$9
-    .rept PREFIX_LINES-1
-    ring_step \sham
-    .endr
-    move    $t7,$a0
-    mfc0    $t1,$9
+    ring_prefix \sham
     .rept WINDOW_BYTES/LINE_BYTES-PREFIX_LINES-1
     ring_step \sham
     .endr

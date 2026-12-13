@@ -114,6 +114,11 @@ enum {
     ACCU_rdp_stagger_plan_OFFSET = 0x8500, ACCU_rdp_stagger_plan_BYTES = 0x450,
     ACCU_zero_bank_alias_OFFSET = 0, ACCU_zero_bank_alias_BYTES = 0x400,
     ACCU_zero_bank_target_OFFSET = 0x1ff0, ACCU_zero_bank_target_BYTES = 0x420,
+    ACCU_h_start_edge_code_OFFSET = 0x2c00, ACCU_h_start_edge_code_BYTES = 0x400,
+    ACCU_h_start_edge_plan_OFFSET = 0x3000, ACCU_h_start_edge_plan_BYTES = 0x100,
+    ACCU_h_start_clear_plan_OFFSET = 0x3100, ACCU_h_start_clear_plan_BYTES = 0x100,
+    ACCU_h_start_fields_code_OFFSET = 0x3200, ACCU_h_start_fields_code_BYTES = 0x200,
+    ACCU_h_start_clear_code_OFFSET = 0x3400, ACCU_h_start_clear_code_BYTES = 0x200,
     ACCU_zero_bank_scan_OFFSET = 0x4400, ACCU_zero_bank_scan_BYTES = 0x25800,
     ACCU_cache_probe_scan_OFFSET = 0x06800, ACCU_cache_probe_scan_BYTES = 0x25800,
     ACCU_cache_probe_pcm_OFFSET = 0x2c000, ACCU_cache_probe_pcm_BYTES = 640,
@@ -155,6 +160,17 @@ ACCU_SCRATCH_CHECK(zero_bank_target, 0x420, 16);
 ACCU_SCRATCH_CHECK(zero_bank_scan, 0x25800, 64);
 ACCU_SCRATCH_BEFORE(zero_bank_alias, zero_bank_target);
 ACCU_SCRATCH_BEFORE(zero_bank_target, zero_bank_scan);
+ACCU_SCRATCH_CHECK(h_start_edge_code, 0x400, 32);
+ACCU_SCRATCH_CHECK(h_start_edge_plan, 0x100, 16);
+ACCU_SCRATCH_BEFORE(zero_bank_target, h_start_edge_code);
+ACCU_SCRATCH_BEFORE(h_start_edge_code, h_start_edge_plan);
+ACCU_SCRATCH_CHECK(h_start_fields_code, 0x200, 32);
+ACCU_SCRATCH_CHECK(h_start_clear_plan, 0x100, 16);
+ACCU_SCRATCH_CHECK(h_start_clear_code, 0x200, 32);
+ACCU_SCRATCH_BEFORE(h_start_edge_plan, h_start_clear_plan);
+ACCU_SCRATCH_BEFORE(h_start_clear_plan, h_start_fields_code);
+ACCU_SCRATCH_BEFORE(h_start_fields_code, h_start_clear_code);
+ACCU_SCRATCH_BEFORE(h_start_clear_code, zero_bank_scan);
 ACCU_SCRATCH_BEFORE(zero_bank_scan, probe_packet);
 ACCU_SCRATCH_CHECK(cache_probe_scan, 320 * 240 * sizeof(uint16_t), 64);
 ACCU_SCRATCH_CHECK(cache_probe_pcm, 640, 0x2000);
