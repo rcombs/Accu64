@@ -869,6 +869,33 @@ packet retains later FULL, BUSY, cursor and data separately.
 Use `tools/check_sp_medium_queue.py raw.bin --check` to decode MRQ1.
 [Console qualification](qualification/rsp-dma.md#queued-rsp-issued-medium-dma-successor)
 
+### Predecessor tail and queued DMA admission
+
+`RUN 1156 00000005` selects MRQ2. It keeps the queued worker,
+quiet NTSC setup, split first source and distinct destination tags
+from MRQ1. The queued and first-only visits sample the last word
+of the first descriptor on the same schedule as FULL, BUSY,
+DRAM_ADDR and both successor words. Already-idle visits include
+both first post-offer slots. The CPU retains the negative and
+positive Cause.IP2 marker brackets, with VI and RI snapshots
+outside the timed aperture.
+
+At the two admission windows, separate visits read predecessor
+tail then DRAM_ADDR, and DRAM_ADDR then predecessor tail, one
+scheduled RSP instruction apart. A successor cursor followed by
+an old tail demonstrates that the cursor is already public at
+that read. A new tail followed by the first cursor demonstrates
+the reciprocal order. Other outcomes leave the ordering open.
+The marker in paired visits follows both reads. Independent
+visits include their own phase and Count uncertainty.
+
+`tools/check_sp_medium_queue.py raw.bin --check` decodes either
+packet. MRQ2 keeps the MRQ1 row fields and adds a trailer with
+the second raw word for each adjacent visit, or zero for
+independent visits. Guest scoring checks the sentinels, final
+DMA state and IRQ/ACK. Transition times remain observations.
+[Console qualification](qualification/rsp-dma.md#predecessor-tail-and-queued-dma-admission)
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
