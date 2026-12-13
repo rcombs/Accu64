@@ -131,7 +131,13 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_sp_video(result))
         return;
-    if (!accu_probe_quiet_video()) {
+#ifdef ABSENT_SPACING
+    /* A cold scope can enter before VI has usable sync geometry. */
+    const bool quiet_video = accu_probe_quiet_ntsc_video();
+#else
+    const bool quiet_video = accu_probe_quiet_video();
+#endif
+    if (!quiet_video) {
         accu_exact(result, 1, 0);
         return;
     }

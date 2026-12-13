@@ -71,6 +71,8 @@ enum {
     ACCU_dcr_source_OFFSET = 0x1b330, ACCU_dcr_source_BYTES = DCR_SP_BYTES + 4,
     ACCU_dcr_code_OFFSET = 0x3b000, ACCU_dcr_code_BYTES = DCR_CODE_BYTES,
     ACCU_dcr_work_OFFSET = 0x3c000, ACCU_dcr_work_BYTES = 0x80,
+    ACCU_sp_absent_mix_code_OFFSET = 0xa000, ACCU_sp_absent_mix_code_BYTES = 0x100,
+    ACCU_sp_absent_mix_saved_OFFSET = 0xa100, ACCU_sp_absent_mix_saved_BYTES = 0x180,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
     ACCU_raster_footprint_code_OFFSET = ACCU_RASTER_FOOTPRINT_CODE_OFFSET,
     ACCU_raster_footprint_code_BYTES = ACCU_RASTER_FOOTPRINT_CODE_BYTES,
@@ -176,6 +178,9 @@ ACCU_SCRATCH_BEFORE(dcr_commands, dcr_source);
 ACCU_SCRATCH_BEFORE(dcr_source, dcr_code);
 ACCU_SCRATCH_BEFORE(dcr_code, dcr_work);
 ACCU_SCRATCH_BEFORE(dcr_work, probe_packet);
+ACCU_SCRATCH_CHECK(sp_absent_mix_code, 0x100, 32);
+ACCU_SCRATCH_BEFORE(sp_absent_mix_code, sp_absent_mix_saved);
+ACCU_SCRATCH_BEFORE(sp_absent_mix_saved, probe_packet);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
 ACCU_SCRATCH_CHECK(raster_footprint_code, ACCU_RASTER_FOOTPRINT_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(texture_rows_code, 0x400, 32);

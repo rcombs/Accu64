@@ -1,0 +1,19 @@
+#ifndef ACCU64_SP_ABSENT_MIX_LAYOUT_H
+#define ACCU64_SP_ABSENT_MIX_LAYOUT_H
+
+#define MIX_ROUNDS 0
+#define MIX_READ_ADDR 4
+#define MIX_WRITE_ADDR 8
+#define MIX_MODE_ADDR 12
+#define MIX_MODE_WORD 16
+#define MIX_STACK_READ 20
+#define MIX_STACK_WRITE 24
+#define MIX_OPEN 28
+#define MIX_CLOSE 32
+#define MIX_ORDERED 36
+#define MIX_VALUE 40
+#define MIX_BYTES 44
+#define MIX_MI_SET 68
+#define MIX_MI_CLEAR 72
+
+#endif
