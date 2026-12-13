@@ -2769,3 +2769,26 @@ Host checks ran 120 tests with seven skips.
 The original scalar #1516 mailbox still passes 640 launches on a
 separate direct cold boot. The raw RSF1 packet SHA-256 is
 `15a9baf4861b1d946b02547d9512415f325b7d04366262bcb80657b988ee22eb`.
+
+## Resident vector issue with mapped DMA
+
+The integrated RVD1 ROM displays `08f4c077` and has SHA-256
+`a83dcd5fba801cd0c0821dcfe877483a7d3486d729435e19a4422321b11d591c`.
+This source extends the qualified RVI1 branch based on `f7d9143d`.
+The build uses pinned libdragon `e356bf3f56f7` and empty exclusions.
+It booted directly on the original NTSC SummerCart64 setup with
+Expansion Pak, four neutral ports and an isolated 4 Kbit EEPROM.
+
+Cold Default and warm ALL finished all 1,086 rows with identical
+verdicts by ID. Each had 417 matches, 145 timings in range, 300
+observations, one expected fault and 223 expected skips. The strict
+#1157 timing and #1163 chronology checks passed in both batches.
+The host suite ran 120 tests with seven skips.
+
+The linked RVI1 holdout passed all 96 deadline groups, and each
+interval intersects the archived physical RVI1. The original RSF1
+holdout passed all 640 visits. The copied RVI1 and RSF1 assembly
+images match the prior ELF byte for byte at their installed
+addresses.
+
+[Scoped RVD1 and native qualification](rsp-execution.md#resident-vector-issue-with-mapped-dma)

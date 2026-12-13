@@ -1657,3 +1657,62 @@ images were byte-identical between the calibration and graded ELFs.
 The signed pairs, exact ROMs and packets are archived under the
 unconfigured integrated ROM SHA-256
 `6910f839fca1a6da92fa8565ad5120db797c571226a735bcca443c92c86017fe`.
+
+## Resident vector issue with mapped DMA
+
+The RVD1 deadline profile passed 1,664 visits on each of two
+independent cold direct NTSC SummerCart64 boots with Expansion Pak.
+The resident IMEM body, operands, SIG0 and BREAK are those of
+RVI1. The sampler warmed at `801A8000` and kept the CPU off RDRAM
+through the worker. Video was stopped after alignment to halfline
+192 with an empty scanout window. The two chronological slots
+registered a signed SP-minus-DPC CPU offer interval of −5…−3 or
++3…+5 Count when close, and −25…−23 or +23…+25 when separated.
+
+The 128 same-key central and terminal brackets intersect across
+the two boots. The following envelopes cover the signed
+phase-overlapping intervals for 16 cohorts per worker and edge
+over the two boots. Each individual interval includes zero.
+
+| Worker | Edge | Quiet | SP minus quiet | DPC minus quiet | Both minus quiet |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Independent MAC | SIG0 | 7302…7321 | −19…+19 | −19…+19 | −19…+19 |
+| Independent MAC | Raw MI.SP | 14612…14634 | −22…+22 | −22…+22 | −22…+22 |
+| Adjacent LQV | SIG0 | 10762…10782 | −20…+20 | −20…+20 | −20…+20 |
+| Adjacent LQV | Raw MI.SP | 21520…21541 | −21…+31 | −21…+21 | −21…+31 |
+
+All values are in CP0 Count. The result leaves any shorter
+worker delay unresolved within the captured release and
+one-shot observation intervals.
+
+Each of the two MAC and two LQV progress boots passed all 1,344
+visits. In the joint arms, every worker/boot has eight two-sided
+SP BUSY retirement intervals. They span +100…194 Count from
+release. Four of eight cohorts bound the first public SP cursor
+advance on both sides. Six of eight bound first DPC CURRENT
+progress. Three cohorts per worker and boot have a visible SP
+cursor advance before DPC CURRENT. The observation intervals
+are disjoint, and corresponding offer brackets intersect across
+the separate observers. The other orderings
+remain unresolved.
+
+In the close SP-first cohort with a different RDRAM page,
+the first DPC CURRENT advance is +16…+87 Count later with
+SP active than with DPC alone across both workers and boots.
+The corresponding sealed emulator contrasts include zero.
+The CPU DMEM taps return new data in all joint first and last
+word visits, with 14…70 Count read apertures on hardware.
+The cursor joins describe public progress. The independent
+observations leave the underlying grant clocks and the exact
+DMEM publication time unresolved.
+
+The sealed ares and Mupen stacks completed all three profiles with
+zero guest flags. All 128 RVD1 ares deadline brackets intersect on
+each physical boot. Mupen intersects 111 and 113. The selected
+reference lock SHA-256 is
+`75c8a87ad38612cfa6822af29d9f965a2f0bedaab236e88f15a38d99eaaa6649`.
+
+The complete configured cartridges, raw packets and signed
+phase comparisons are archived under the integrated ROM SHA-256
+`a83dcd5fba801cd0c0821dcfe877483a7d3486d729435e19a4422321b11d591c`.
+[Fixture and decoder](../rsp.md#resident-vector-issue-with-mapped-dma)
