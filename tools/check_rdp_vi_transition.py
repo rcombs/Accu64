@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode VDT1 independent DPC, MI.DP and CPU load observations."""
+"""Decode VDT1 and VDT2 independent DPC, MI.DP and CPU observations."""
 
 import argparse
 from hashlib import sha256
@@ -11,8 +11,14 @@ from check_rdp_depth_footprint import difference, intersection, signed
 
 HEADER = Struct(">20I")
 ROW = Struct(">76I")
+WORK_ROW = Struct(">79I")
 VISITS = 2
 ARMS = 28
+WORK_ARMS = 32
+WORK_DRAW_COUNTS = (12, 24)
+LATE_DELAY = 12288
+GROUP_WORDS = 274
+VDT1, VDT2 = 0x56445431, 0x56445432
 WORK = ("nop", "draw-0e", "idle")
 OBS = ("current", "mi-dp", "load-ring")
 TREATMENTS = ("h-rewrite", "h-zero", "type-rewrite", "type-zero")
@@ -34,13 +40,18 @@ def triple(data):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + VISITS * ARMS * ROW.size:
-        raise ValueError("Unexpected VDT1 size")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated VI transition header")
     p = dict(zip(HD, HEADER.unpack_from(raw), strict=True))
-    if (p["magic"], p["version"], p["stride"], p["total"]) != (0x56445431, 1, ROW.size, VISITS * ARMS):
-        raise ValueError("Unexpected VDT1 layout")
+    formats = {VDT1: (ROW, ARMS), VDT2: (WORK_ROW, WORK_ARMS)}
+    if p["magic"] not in formats:
+        raise ValueError("Unrecognized VI transition packet")
+    row, arms = formats[p["magic"]]
+    if ((p["version"], p["stride"], p["total"]) != (1, row.size, VISITS * arms)
+            or len(raw) != HEADER.size + VISITS * arms * row.size):
+        raise ValueError("Unexpected VI transition layout")
     p.update(sha256=sha256(raw).hexdigest(), rows=[])
-    for index, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, w in enumerate(row.iter_unpack(raw[HEADER.size:])):
         if not w[0]:
             continue
         r = dict(zip(IDENTITY, w[:12], strict=True))
@@ -54,7 +65,11 @@ def decode(raw):
         r["loads"], r["pointers"] = list(w[43:47]), list(w[47:50])
         r["echo"] = mapping("lo hi control h_start beam", w[50:55])
         r["final"] = mapping("lo hi start end current status raw_mi beam", w[55:63])
-        r.update(zip(FINAL, w[63:], strict=True))
+        r.update(zip(FINAL, w[63:76], strict=True))
+        if row is WORK_ROW:
+            r.update(mapping("draws delay prefix", w[76:]))
+            r["pre_cursor_bytes"] = r["pre"]["current"] - r["start"]
+            r["unread_bytes"] = r["end"] - r["pre"]["current"]
         r["index"] = index
         r["write_age"] = relative(r["write"], r["edge"])
         r["offer_age"] = relative(r["offer"], r["edge"]) if r["end"] else None
@@ -77,8 +92,11 @@ def relative(window, edge):
 
 def functional(p):
     issues = []
+    work_sweep = p["magic"] == VDT2
+    arms = WORK_ARMS if work_sweep else ARMS
     if (p["code"], p["plan"], p["ring"], p["line"], p["write_age"], p["offer_age"], p["ring_age"], p["step"], p["words"]) != (
-            0x801A8000, 0x801A8800, 0x1A2000, 400, 2420, 2080, 2644, 128, 2194):
+            0x801A8000, 0x801A8800, 0 if work_sweep else 0x1A2000, 400, 2420, 2080,
+            0 if work_sweep else 2644, 128, 2194):
         issues.append(("fixed geometry or schedule",))
     if tuple(p[key] for key in ("list", "scan", "color", "depth", "texture")) != (
             0x1B3800, 0x1D3800, 0x1B6820, 0x1C5020, 0x1B6000):
@@ -87,10 +105,25 @@ def functional(p):
         issues.append(("guest", p["completed"], p["flags"]))
     witnesses = {}
     for r in p["rows"]:
-        v, i = divmod(r["index"], ARMS)
-        work, observer = (i // 12, i // 4 % 3) if i < 24 else (2, 2)
+        v, i = divmod(r["index"], arms)
+        if work_sweep:
+            cut, layout = divmod(i, len(WORK_DRAW_COUNTS) * 2 * len(TREATMENTS))
+            length = layout // (2 * len(TREATMENTS))
+            work, observer = 1, i // len(TREATMENTS) % 2
+            draws, delay = WORK_DRAW_COUNTS[length], cut * LATE_DELAY
+            if (r["draws"], r["delay"]) != (draws, delay):
+                issues.append((r["sequence"], "length or late gate"))
+            word_count = draws // 6 * GROUP_WORDS + 2
+            beam = r["pre"]["beam"] & 0x3fe
+            if not 400 <= beam <= (420 if delay else 400):
+                issues.append((r["sequence"], "pre-write beam"))
+        else:
+            work, observer = (i // 12, i // 4 % 3) if i < 24 else (2, 2)
+            word_count = p["words"]
+            if r["pre"]["beam"] & 0x3fe != 400:
+                issues.append((r["sequence"], "pre-write beam"))
         treatment = i % len(TREATMENTS)
-        seq = v * ARMS + (ARMS - i if v else i + 1)
+        seq = v * arms + (arms - i if v else i + 1)
         if (r["sequence"], r["visit"], r["workload"], r["observer"], r["treatment"]) != (seq, v, work, observer, treatment):
             issues.append((seq, "visit metadata"))
         if r["flags"]:
@@ -103,12 +136,12 @@ def functional(p):
                 or (r["echo"]["control"], r["echo"]["h_start"]) != (echo_control, echo_horizontal)
                 or (r["register"], r["value"]) != (wanted_register, echo_horizontal if treatment < 2 else echo_control)):
             issues.append((seq, "VI state or written bits"))
-        if ((r["edge"]["previous"] & 0x3FE, r["edge"]["line"] & 0x3FE, r["pre"]["beam"] & 0x3FE)
-                != (398, 400, 400) or r["ack"] & 0x20 or r["ai_len"] or r["ai_status"] & 0xC0000000
+        if ((r["edge"]["previous"] & 0x3FE, r["edge"]["line"] & 0x3FE)
+                != (398, 400) or r["ack"] & 0x20 or r["ai_len"] or r["ai_status"] & 0xC0000000
                 or r["pi_si"] or (r["sp_before"] & 0xD, r["sp_after"] & 0xD) != (1, 1)
                 or not r["ri_before"] & r["ri_after"] & 0x20000):
             issues.append((seq, "beam or device state"))
-        end = p["list"] + p["words"] * 4
+        end = p["list"] + word_count * 4
         if work == 2:
             if r["start"] or r["end"] or r["final"]["raw_mi"] & 0x20:
                 issues.append((seq, "idle DPC"))
@@ -126,20 +159,25 @@ def functional(p):
         signature = tuple(r[k] for k in ("commands", "texture", "color", "depth", "pixel"))
         if r["guards"] or r["background"] != BG or (r["pixel"] != BG) != (work == 1):
             issues.append((seq, "surface witnesses"))
-        if signature != witnesses.setdefault(work, signature):
+        if signature != witnesses.setdefault((work, word_count), signature):
             issues.append((seq, "changed witnesses"))
+        if work_sweep:
+            shared = r["prefix"], *signature[1:]
+            if shared != witnesses.setdefault("work_sweep_shared", shared):
+                issues.append((seq, "changed prefix, texture or surface"))
     return issues
 
 
 def paired(p):
-    rows = {(r["visit"], r["workload"], r["observer"], r["treatment"]): r for r in p["rows"]}
-    for (v, work, obs, treatment), after in rows.items():
+    rows = {(r["visit"], r["workload"], r["observer"], r.get("draws"), r.get("delay"), r["treatment"]): r
+            for r in p["rows"]}
+    for (v, work, obs, draws, delay, treatment), after in rows.items():
         # Use the rewrite of the same register for a treatment. Retain
         # the two same-value writes as an independent register control.
         ref = {1: 0, 2: 0, 3: 2}.get(treatment)
-        if ref is None or (v, work, obs, ref) not in rows:
+        if ref is None or (v, work, obs, draws, delay, ref) not in rows:
             continue
-        before = rows[v, work, obs, ref]
+        before = rows[v, work, obs, draws, delay, ref]
         pair = dict(visit=v, workload=WORK[work], observer=OBS[obs], treatment=TREATMENTS[treatment],
                     reference=TREATMENTS[ref], sequences=[before["sequence"], after["sequence"]],
                     offer=intersection(before["offer_age"], after["offer_age"]) if work != 2 else None,
@@ -148,6 +186,9 @@ def paired(p):
                     pre=intersection(before["pre_age"], after["pre_age"]),
                     pre_cursor=[before["pre"]["current"], after["pre"]["current"]],
                     same_pre_cursor=before["pre"]["current"] == after["pre"]["current"])
+        if draws is not None:
+            pair.update(draws=draws, delay=delay, pre_beam=[before["pre"]["beam"], after["pre"]["beam"]],
+                        unread_bytes=[before["unread_bytes"], after["unread_bytes"]])
         if obs == 2:
             pair["load_count"] = [b - a for a, b in zip(before["elapsed"], after["elapsed"], strict=True)]
         else:
@@ -167,7 +208,8 @@ def main():
     p = decode(args.packet.read_bytes())
     p["issues"] = functional(p)
     p["paired"] = list(paired(p))
-    print(f'VDT1 {p["completed"]}/{p["total"]} visits, flags {p["flags"]:#x}, {len(p["issues"])} issues')
+    label = "VDT2" if p["magic"] == VDT2 else "VDT1"
+    print(f'{label} {p["completed"]}/{p["total"]} visits, flags {p["flags"]:#x}, {len(p["issues"])} issues')
     for issue in p["issues"][:12]:
         print(issue)
     if args.json:

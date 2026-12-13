@@ -96,6 +96,8 @@ accu_rdp_vi_transition_code:
     sw      $t2,VDT_OFFER($s0)
     sw      $t3,VDT_OFFER+4($s0)
 .Lpre:
+    .globl accu_rdp_vi_transition_pre_gate
+accu_rdp_vi_transition_pre_gate:
     addiu   $t9,$s3,VDT_PRE_AGE
     lui     $v1,0xa430
     vdt_wait $t9
@@ -114,6 +116,8 @@ accu_rdp_vi_transition_code:
     sw      $t6,VDT_PRE+20($s0)
     sw      $t7,VDT_PRE+24($s0)
 
+    .globl accu_rdp_vi_transition_write_gate
+accu_rdp_vi_transition_write_gate:
     addiu   $t9,$s3,VDT_WRITE_AGE
     vdt_wait $t9
     mfc0    $gp,$9
@@ -136,6 +140,8 @@ accu_rdp_vi_transition_write:
     addiu   $s7,$zero,0x20
     move    $a0,$s7
 .Lpoll_setup:
+    .globl accu_rdp_vi_transition_poll_gate
+accu_rdp_vi_transition_poll_gate:
     addiu   $t9,$s3,VDT_POLL_AGE
     move    $t6,$zero
     move    $t4,$zero

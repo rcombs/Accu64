@@ -40,9 +40,10 @@ struct vdt_packet {
     uint32_t magic, version, stride, total, completed, flags;
     uint32_t code, plan, list, scan, ring, color, depth, texture;
     uint32_t line, write_age, offer_age, ring_age, step, words;
-    struct vdt_row rows[VDT_ROWS];
+    struct vdt_row rows[];
 };
 
+#define VDT_BYTES (sizeof(struct vdt_packet) + VDT_ROWS * sizeof(struct vdt_row))
 #define vdt_report (*(struct vdt_packet *)(ACCU_SCRATCH(probe_packet) + R0E_PACKET_OFFSET))
 #define vdt_live (*(struct vdt_plan *)ACCU_SCRATCH(rdp_vi_transition_plan))
 #define vdt_ring ((uint32_t *)ACCU_SCRATCH(zero_bank_target) + VDT_RING_GUARDS)
@@ -54,7 +55,7 @@ ACCU_SCRATCH_BEFORE(rdp_vi_transition_code, rdp_vi_transition_plan);
 _Static_assert(ACCU_rdp_vi_transition_plan_OFFSET + ACCU_rdp_vi_transition_plan_BYTES <=
                    offsetof(__typeof__(arena), lower) &&
                sizeof report <= R0E_PACKET_OFFSET &&
-               R0E_PACKET_OFFSET + sizeof vdt_report <= ACCU_probe_packet_BYTES && (VDT_WORDS + 2) * 4 <= sizeof arena.upper &&
+               R0E_PACKET_OFFSET + VDT_BYTES <= ACCU_probe_packet_BYTES && (VDT_WORDS + 2) * 4 <= sizeof arena.upper &&
                (ACCU_rdp_vi_transition_code_OFFSET & 0x3fff) + VDT_CODE_BYTES <= 0x4000,
                "Transition observer, active list, ring and packet are disjoint");
 _Static_assert(sizeof(struct vdt_plan) == VDT_PLAN_BYTES && sizeof(struct vdt_row) == 304 &&
@@ -92,22 +93,22 @@ VDT_CODE static void vdt_seed(void)
     sync_bus();
 }
 
-VDT_CODE static unsigned vdt_stage(unsigned workload)
+VDT_CODE static unsigned vdt_stage(unsigned workload, unsigned words)
 {
     if (workload == VDT_DRAW) {
         const struct r0e_trial resident = {0};
         const struct r0e_geometry aligned = {.width = R0E_WIDE, .height = R0E_SHORT_ROWS};
-        if (r0e_build(&resident, &aligned, R0E_LONG_GROUPS, 0) != VDT_WORDS)
+        if (r0e_build(&resident, &aligned, (words - 2) / R0E_GROUP_WORDS, 0) != words)
             return 0;
     } else {
-        memset(arena.upper, 0, VDT_WORDS * 4);
-        arena.upper[VDT_WORDS - 2] = 0xe9000000;
+        memset(arena.upper, 0, words * 4);
+        arena.upper[words - 2] = 0xe9000000;
     }
-    arena.upper[VDT_WORDS] = 0x73af0215;
-    arena.upper[VDT_WORDS + 1] = 0x8c50fdea;
-    data_cache_hit_writeback(arena.upper, (VDT_WORDS + 2) * 4);
+    arena.upper[words] = 0x73af0215;
+    arena.upper[words + 1] = 0x8c50fdea;
+    data_cache_hit_writeback(arena.upper, (words + 2) * 4);
     sync_bus();
-    return hash(UncachedAddr(arena.upper), VDT_WORDS * 2);
+    return hash(UncachedAddr(arena.upper), words * 2);
 }
 
 VDT_CODE static bool vdt_video(void)
@@ -140,19 +141,24 @@ VDT_CODE static bool vdt_ring_ok(const struct vdt_plan *p)
     return true;
 }
 
-VDT_CODE static void vdt_verify_cuts(struct vdt_row *r, unsigned setup)
+VDT_CODE static void vdt_verify_cuts(struct vdt_row *r, unsigned setup, unsigned delay)
 {
     const struct vdt_plan *const p = &r->plan;
     const bool idle = r->workload == VDT_IDLE;
+    const unsigned beam = p->pre.beam & 0x3fe;
+    const unsigned latest_beam = delay ? VDT_LINE + 20 : VDT_LINE;
+    const unsigned pre_age = VDT_PRE_AGE + delay;
+    const unsigned write_age = VDT_WRITE_AGE + delay;
+    const unsigned poll_age = VDT_POLL_AGE + delay;
     if ((p->edge_previous & 0x3fe) != VDT_LINE - 2 || (p->edge_line & 0x3fe) != VDT_LINE ||
-        p->edge_hi - p->edge_lo > 128 || (p->pre.beam & 0x3fe) != VDT_LINE ||
-        p->pre.lo - p->edge_hi < VDT_PRE_AGE || p->pre.lo - p->edge_hi > VDT_PRE_AGE + 32 ||
+        p->edge_hi - p->edge_lo > 128 || beam < VDT_LINE || beam > latest_beam ||
+        p->pre.lo - p->edge_hi < pre_age || p->pre.lo - p->edge_hi > pre_age + 32 ||
         p->pre.hi - p->pre.lo > 128 || p->write_lo - p->pre.hi > VDT_WRITE_AGE - VDT_PRE_AGE ||
-        p->write_lo - p->edge_hi < VDT_WRITE_AGE || p->write_lo - p->edge_hi > VDT_WRITE_AGE + 32 ||
+        p->write_lo - p->edge_hi < write_age || p->write_lo - p->edge_hi > write_age + 32 ||
         p->write_hi - p->write_lo > 128 || p->ordered - p->write_hi > 128 ||
         (!idle && (p->offer.lo - p->edge_hi < VDT_OFFER_AGE ||
                    p->offer.lo - p->edge_hi > VDT_OFFER_AGE + 96 ||
-                   p->offer.hi - p->offer.lo > 128 || p->pre.lo - p->offer.hi > VDT_PRE_AGE - VDT_OFFER_AGE)))
+                   p->offer.hi - p->offer.lo > 128 || p->pre.lo - p->offer.hi > pre_age - VDT_OFFER_AGE)))
         r->flags |= VDT_BAD_PHASE;
     if (p->pre.raw_mi & MI_DP || (idle ? p->pre.status & (BUSY | FREEZE) :
         p->pre.end != p->end || p->pre.current < p->start || p->pre.current >= p->end ||
@@ -166,7 +172,7 @@ VDT_CODE static void vdt_verify_cuts(struct vdt_row *r, unsigned setup)
             r->flags |= VDT_BAD_RING;
     } else {
         const bool cursor = p->observer == VDT_CURRENT;
-        if (setup || p->first.lo - p->edge_hi < VDT_POLL_AGE || p->first.lo - p->edge_hi > VDT_POLL_AGE + 32 ||
+        if (setup || p->first.lo - p->edge_hi < poll_age || p->first.lo - p->edge_hi > poll_age + 32 ||
             p->first.hi - p->first.lo > 96 || p->event.hi - p->event.lo > 96 ||
             p->event.lo - p->first.lo >= VDT_LIMIT ||
             (p->last.hi && (p->event.hi - p->last.lo > 2 * VDT_STEP ||
@@ -177,11 +183,12 @@ VDT_CODE static void vdt_verify_cuts(struct vdt_row *r, unsigned setup)
     }
 }
 
-VDT_CODE static bool vdt_run(struct vdt_row *r, uint32_t depth_hash, uint32_t texture_hash)
+VDT_CODE static bool vdt_run(struct vdt_row *r, uint32_t depth_hash, uint32_t texture_hash,
+                            unsigned words, unsigned delay)
 {
     const unsigned observer = r->plan.observer;
     const bool idle = r->workload == VDT_IDLE;
-    const uint32_t initial = vdt_stage(r->workload);
+    const uint32_t initial = vdt_stage(r->workload, words);
     if (!initial || !vdt_video() || !r0e_prime(R0E_MODE_IMAGE_READ, 0) || !quiet()) {
         r->flags = VDT_BAD_SETUP;
         return false;
@@ -203,7 +210,7 @@ VDT_CODE static bool vdt_run(struct vdt_row *r, uint32_t depth_hash, uint32_t te
     const uint32_t horizontal_echo = r->treatment == VDT_H_ZERO ? 0 : H_VISIBLE;
     const bool horizontal = r->treatment < VDT_TYPE_REWRITE;
     vdt_live = (struct vdt_plan){
-        .start = idle ? 0 : report.upper, .end = idle ? 0 : report.upper + VDT_WORDS * 4,
+        .start = idle ? 0 : report.upper, .end = idle ? 0 : report.upper + words * 4,
         .observer = observer, .reg = horizontal ? 0xa4400024 : 0xa4400000,
         .value = horizontal ? horizontal_echo : control_echo, .ring = (uintptr_t)UncachedAddr(vdt_ring),
     };
@@ -217,7 +224,7 @@ VDT_CODE static bool vdt_run(struct vdt_row *r, uint32_t depth_hash, uint32_t te
     r->after_hi = TICKS_READ();
     if (r->control_echo != control_echo || r->horizontal_echo != horizontal_echo)
         r->flags |= VDT_BAD_EVENT;
-    vdt_verify_cuts(r, status);
+    vdt_verify_cuts(r, status, delay);
 
     if (!idle) {
         const uint32_t begin = TICKS_READ();
@@ -245,16 +252,16 @@ VDT_CODE static bool vdt_run(struct vdt_row *r, uint32_t depth_hash, uint32_t te
 
     struct trial output = {0};
     surfaces(&output);
-    r->commands = hash(UncachedAddr(arena.upper), VDT_WORDS * 2);
+    r->commands = hash(UncachedAddr(arena.upper), words * 2);
     r->texture = hash(UncachedAddr(arena.texture), 2 * TILE_TEXELS);
     r->color = output.color_hash;
     r->depth = output.depth_hash;
     r->pixel = output.old_color;
     r->background = output.background;
     r->guards = output.guards;
-    const volatile uint32_t *const words = UncachedAddr(arena.upper);
-    if (r->commands != initial || r->texture != texture_hash || words[VDT_WORDS] != 0x73af0215 ||
-        words[VDT_WORDS + 1] != 0x8c50fdea || r->depth != depth_hash || r->guards ||
+    const volatile uint32_t *const list = UncachedAddr(arena.upper);
+    if (r->commands != initial || r->texture != texture_hash || list[words] != 0x73af0215 ||
+        list[words + 1] != 0x8c50fdea || r->depth != depth_hash || r->guards ||
         r->background != BG || output.next_color != BG || (r->pixel != BG) != (r->workload == VDT_DRAW))
         r->flags |= VDT_BAD_RENDER;
     if (r->workload == VDT_DRAW) {
@@ -351,6 +358,7 @@ VDT_CODE static void vi_transition_scope(struct accu_result *result)
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct vdt_packet *const p = &vdt_report;
+    memset(p, 0, VDT_BYTES);
     *p = (struct vdt_packet){
         .magic = VDT_MAGIC, .version = 1, .stride = sizeof(struct vdt_row), .total = VDT_ROWS,
         .code = (uintptr_t)ACCU_SCRATCH(rdp_vi_transition_code), .plan = (uintptr_t)&vdt_live,
@@ -383,7 +391,7 @@ VDT_CODE static void vi_transition_scope(struct accu_result *result)
             r->workload = key < VDT_LIVE_ARMS ? key / (3 * VDT_TREATMENTS) : VDT_IDLE;
             r->treatment = key % VDT_TREATMENTS;
             r->plan.observer = key < VDT_LIVE_ARMS ? key / VDT_TREATMENTS % 3 : VDT_LOAD;
-            const bool complete = vdt_run(r, depth_hash, texture_hash);
+            const bool complete = vdt_run(r, depth_hash, texture_hash, VDT_WORDS, 0);
             p->flags |= r->flags;
             p->completed++;
             if (!complete)
@@ -393,15 +401,19 @@ VDT_CODE static void vi_transition_scope(struct accu_result *result)
     if (!p->flags)
         vdt_score(p);
 finished:
-    data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_VI_WRAP, p, sizeof *p);
+    data_cache_hit_writeback(p, VDT_BYTES);
+    accu_probe_capture(ACCU_RDP_VI_WRAP, p, VDT_BYTES);
     accu_exact(result, p->flags, 0);
 }
+
+#include "rdp_vi_remaining.inc"
 
 VDT_CODE static void vi_transition_profile(struct accu_result *result)
 {
     if (accu_memory_map_argument() == ACCU_RDP_VI_TRANSITION)
         vi_transition_scope(result);
+    else if (accu_memory_map_argument() == ACCU_RDP_VI_REMAINING)
+        vi_remaining_scope(result);
     else
         fifo_bursts_profile(result);
 }
