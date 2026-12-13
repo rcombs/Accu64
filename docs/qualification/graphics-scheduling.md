@@ -4827,3 +4827,62 @@ batches, including #378, #379 and #386. Both batches pass the strict
 cross-checks the mixed-scoring final-offer and completion records.
 The same checks pass on the archived main capture and retain the
 older transcript format and timing bands.
+
+## RGBA16 fill geometry and render stride
+
+Two direct SummerCart64 cold NTSC boots each pass all 360 FEG1
+visits. The command interval is `0x219D80–0x219E68`, the color
+base is `0x1F4580`, and the scanout origins are `0x1CED80` and
+`0x22ED80`. The first scanout plane ends at the color base.
+The second is disjoint from that plane and from the render surface.
+Both have the same low 11 address bits. All 2,232 signed comparisons
+have intersecting realized opening brackets across the two boots.
+
+The table gives first END to raw MI.DP in Count, with the adjacent
+origin and VI stopped. Each entry spans the four reciprocal
+observations across the two boots.
+
+| Rectangle | Render stride | One draw | Two draws | Eight draws |
+| --- | ---: | ---: | ---: | ---: |
+| 320×240 | 320 | 33,538–33,588 | 66,676–66,726 | 265,576–265,604 |
+| 320×224 inset | 320 | 31,324–31,352 | 62,230–62,276 | 247,918–247,946 |
+| 64×64 | 320 | 2,226–2,258 | 4,063–4,092 | 15,124–15,174 |
+| 256×16 | 320 | 2,151–2,179 | 3,932–3,960 | 14,548–14,576 |
+| 64×64 | 64 | 2,151–2,183 | 3,932–3,964 | 14,512–14,540 |
+
+At eight draws, the 64-minus-320 stride contrast for the same
+64×64 rectangle is −662 to −584 Count stopped, −658 to −602
+closed, and −734 to −652 visible with the adjacent origin.
+The equal-area strip minus the stride-320 square is −626 to
+−548 Count with VI stopped. The separate CURRENT observers
+give −38 to +38 for the stopped stride contrast and −38 to +39
+for the stopped strip contrast.
+
+With visible scanout, adjacent minus distant at eight draws is
+−5,067 to −4,761 Count for 320×240, +494 to +572 for the
+stride-320 square, and +508 to +608 for the stride-64 square.
+The corresponding stopped contrasts all intersect zero.
+The command and color addresses stay fixed in those comparisons.
+The eight full-size draws with the adjacent origin retain the
+FEP1 command checksum and its one-offer ranges in stopped and
+closed VI. In visible VI, the FEG1 range is 310,882 to 311,035
+Count. The separate terminal CURRENT brackets for the same
+three modes are 54–93, 54–93 and 53–93 Count from END.
+
+Pinned ares and Mupen both pass all 360 guest checks. For the
+eight-fill stride and visible placement contrasts above, all
+their signed ranges intersect zero. The ares host mailbox wait
+was extended to finish the full matrix with its device objects
+unchanged.
+
+The scope ROM SHA-256 is
+`ea7f6f36148eab05f351be26c7894d19fc3f7c8ba1f7fb0abd90a550a2d21ae5`.
+Raw captures, all signed comparisons, native results and layout
+proofs are archived under integrated ROM SHA-256
+`e29599bb4542f61fb6978390312cdce4b2a40ad3151b67bc0035e3be87f40e27`.
+[Fixture and decoder](../rdp.md#rgba16-fill-geometry-and-render-stride)
+
+The FEP1 selector passes all 48 visits in a separate cold boot.
+The integrated 1,090-row Default and warm ALL batches have no
+failures, unexpected skips or changed verdicts from main. Both
+batches pass the strict #1157, #1158 and #1163 controls.
