@@ -1812,6 +1812,42 @@ signed terminal and raw DP intervals. Use `--summary` to
 pool intervals by launch phase and observer.
 [Console qualification](qualification/graphics-scheduling.md#repeated-texture-uploads-at-pre-end-cuts)
 
+#### Texture-source row history before a common suffix
+
+`RUN 1483 00000001` selects TRH1. It reuses the generated
+mapped shade/texture/Z groups and the surface checks. The 24 prefix
+LoadBlocks either read one row throughout or rotate three adjacent
+2 KiB rows. The three sources contain identical 128-byte textures at
+offset `0x3c8`. Both sequences end on the first row. Only 16 prefix
+SetTextureImage address words differ. The suffix has two or 18 groups
+using a fixed fourth row and ends with FullSync.
+
+The sampler launches from the halfline-192 transition. Visible
+scanout uses the existing 320-wide NTSC configuration. The off
+control settles an empty vertical window over a field, aligns
+on the live beam, and stops VI before offering any commands. Setup
+and three later END offers have fixed deadlines at +1536, +8192,
++16384 and +24576 Count from the closing edge stamp. A warmed fixed
+assembly sampler brackets CURRENT, END, STATUS, raw MI and beam
+just before the suffix offer. It retains separate last-negative and
+first-positive brackets for CURRENT reaching the prefix boundary,
+terminal CURRENT, and raw MI.DP. The terminal polling loop holds
+its stamps in registers.
+
+The ROM checks the actual offer slots, normalized command and common
+suffix hashes, source bytes, full color and depth hashes, guards
+and DP acknowledgement. The decoder compares rotated-minus-repeated
+within each reciprocal visit, suffix length and scanout state. It
+reports elapsed Count from the first END, from the suffix offer,
+and from the measured prefix cursor crossing. The prefix cursor
+crossing measures command fetch progress. Raster work can remain
+live after that mark.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 texture-rows.z64 1483 00000001
+python3 -B tools/check_rdp_texture_rows.py report.bin --check
+```
+
 #### Triangle-2 depth visibility at the first upload cut
 
 ID 1484 uses the same two command streams,
