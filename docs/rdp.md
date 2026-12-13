@@ -1380,6 +1380,32 @@ The score also checks output, untouched depth and guards.
 
 [Console qualification](qualification/rdp-raster.md#compare-only-z-blending-and-rdp-fetch-backpressure)
 
+### Compare-only Z blending under AA0 scanout
+
+`RUN 1140 00000001` selects BVS1. It reuses the four #1140
+command lists, texture, render surfaces and output witnesses.
+A settled NTSC RGBA16 AA0 mode scans a separate, fixed 320×240 frame.
+Each pair varies only H_START between `006C02EC` and zero. The
+launcher brackets the transition into halfline 192, the END write
+and VI_CURRENT on both sides of the offer. RSP, AI, PI and SI remain
+quiet. The original `RUN 1140` retains the stopped-VI score.
+
+Each cold boot runs both orders of the four scanout pairs. The
+packet preserves all thirteen timed CURRENT, END, STATUS and raw
+MI snapshots. It retains terminal CURRENT, the first raw MI.DP
+assertion and ACK separately. The decoder uses the actual Count
+of each cut. The ROM checks command and surface identity, both
+render guards, launch overlap and bounded visible-minus-closed
+timing for terminal CURRENT and raw MI.DP.
+
+```sh
+# USB commands: RUN 1140 00000001, RAW 1140
+python3 -B tools/scope_mailbox.py select accu64.z64 blend-aa0.z64 1140 00000001
+python3 -B tools/check_rdp_compare_scanout.py capture.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#compare-only-z-blending-under-aa0-scanout)
+
 ### Shade-only framebuffer read and force-blend timing
 
 ID 1147 crosses image-read and force-blend on eight overlapping
@@ -3250,6 +3276,34 @@ producer and consumer brackets plus the paired image-read, Z, and
 interaction effects. Terminal CURRENT, raw MI.DP, and the interval
 between them have separate bands. `tools/check_rdp_rsp_offers.py`
 exports the measured intervals and paired effects.
+
+#### Shaded 0D image-read and Z under AA0 scanout
+
+`RUN 1433 0000000c` takes the original narrow-long far-clear
+profile and uses linear offers in both video windows. It crosses
+image read and Z compare/update with visible AA0 and H_START
+zero at halflines 114 and 242. Both windows cross an empty
+vertical field before opening the measured aperture. The RSP
+producer, command lists, surface addresses and output guards
+come from the original shaded profile. The wrapped, depth-clear
+and placement profiles keep their own selectors.
+
+The CPU records the four observed ENDs, BREAK, timed CURRENT
+cuts, terminal CURRENT, raw MI.DP, and both interrupt ACKs.
+The guest compares terminal CURRENT and raw DP in pairs with
+intersecting release and final-END brackets. It requires a
+positive visible-minus-closed change for a majority of visits
+in each mode and at each halfline. The decoder retains the
+absolute brackets, matched signed contrasts, and how the image
+and Z effects change with scanout.
+
+```sh
+# USB commands: RUN 1433 0000000c, then RAW 1433
+python3 -B tools/scope_mailbox.py select accu64.z64 shaded-aa0.z64 1433 0000000c
+python3 -B tools/check_rdp_rsp_offers.py capture.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#shaded-0d-image-read-and-z-under-aa0-scanout)
 
 #### Shaded 0D depth-rejection and placement controls
 
