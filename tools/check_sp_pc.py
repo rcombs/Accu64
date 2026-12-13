@@ -66,8 +66,8 @@ def decode(raw):
                 before=snapshot(h[12:37]), after=snapshot(h[37:62]), rows=rows)
 
 
-def key(r):
-    return r["visit"], r["entry"], r["mode"], r["phase"], r["slide"], r["tap"]
+def key(r, phase):
+    return r["visit"], r["entry"], r["mode"], r[phase], r["slide"], r["tap"]
 
 
 def summarize(packet):
@@ -104,18 +104,21 @@ def summarize(packet):
 
 
 def compare(packet, reference):
-    earlier = {key(r): r for r in reference["rows"] if r["aperture"]}
+    earlier = defaultdict(list)
+    for row in reference["rows"]:
+        if row["aperture"] and row["launch_label"] is not None:
+            earlier[key(row, "launch_label")].append(row)
     results = []
     for row in packet["rows"]:
-        arm = key(row)
-        other = earlier.get(arm)
-        if not row["aperture"] or not other:
+        if not row["aperture"] or row["launch_label"] is None:
             continue
-        results.append(dict(arm=arm, values=[row["stamp"]["value"], other["stamp"]["value"]],
-                            launch_labels=[row["launch_label"], other["launch_label"]],
-                            intersection=intersect(row["aperture"], other["aperture"]),
-                            duration_difference=row["duration"] - other["duration"],
-                            aperture_difference=subtract(row["aperture"], other["aperture"])))
+        for other in earlier[key(row, "launch_label")]:
+            results.append(dict(arm=key(row, "phase"), reference_arm=key(other, "phase"),
+                                values=[row["stamp"]["value"], other["stamp"]["value"]],
+                                launch_labels=[row["launch_label"], other["launch_label"]],
+                                intersection=intersect(row["aperture"], other["aperture"]),
+                                duration_difference=row["duration"] - other["duration"],
+                                aperture_difference=subtract(row["aperture"], other["aperture"])))
     return results
 
 
