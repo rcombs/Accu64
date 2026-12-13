@@ -315,6 +315,75 @@ python3 tools/check_rdram_incumbent.py incumbent.bin --check --summary \
 
 [Console qualification](qualification/contention.md#rdram-incumbent-and-follower-readiness)
 
+### DPC fetch during a 176-byte SP write
+
+`RUN 1507 000000A0` selects CWW1. A 2 KiB SP read is the incumbent
+for the joint cases. The RSP queues one 176-byte DMEM-to-RDRAM write.
+The two placements put 48 or 128 bytes of that write before the
+same 2 KiB boundary at `0x1d1800`. Each visit offers exactly one
+mapped qword, at either end of the 176-byte interval. The color
+audit is appended after that CURRENT and SP idle are verified.
+Reciprocal NOP and SetFillColor words encode initial, written and
+mixed opcode/payload observations. The full settled backing, local
+data and guards are checked before the audit overwrites any words.
+
+The one-qword writer, unrelated-page writer, and writer-off visits
+reuse the same command signatures. A known-before arm confirms
+terminal CURRENT before SP release. In the late control the RSP
+sees empty END after BUSY clears, and the DPC then consumes the
+written qword.
+
+Separate visits tap the head and tail backing words, CURRENT,
+SP_STATUS, SP_DRAM_ADDR or SP_WR_LEN. The backing reads have a
+register-only sham at the same installed PC. RSP-local pending
+samples retain the older DMEM tail, SP queue and STATUS, and DPC
+CURRENT, END and STATUS. The CPU retains its actual offer and
+one-read Count brackets. Before/after RSP offer markers, the
+pending marker, and the BUSY-clear marker have separate visits.
+The BUSY-clear bracket includes RSP observation and CPU IP2
+propagation. The decoder preserves when a marker was already
+asserted at the first CPU poll.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cww1.z64 1507 000000a0
+python3 -B tools/check_rdram_command_write.py raw.bin --check --summary
+```
+
+### Command placement during the split SP writer
+
+`RUN 1507 000000A4` selects CWW2. It keeps the CWW1 2 KiB
+incumbent, 176-byte SP write, both splits and both command qword
+positions. It repeats the first two END apertures at +74 and +122
+programmed Count. Within a comparison the writer and command data
+stay fixed, while the mapped command moves through three placements.
+
+- The command overlaps the writer.
+- The command is disjoint and in the same 2 KiB page as the
+  corresponding head or tail command. It moves by −512 bytes at the
+  head and +512 at the tail.
+- The command is 4 MiB above the overlap address, with the same low
+  address bits.
+
+The RSP-local cut reads END, DPC STATUS and the incumbent's last
+DMEM word before reading CURRENT and then SP STATUS. The latter pair
+can witness a terminal cursor followed by BUSY. The retained queue
+state and incumbent word distinguish a queued writer from the
+BUSY state after the incumbent. The local slot and CPU bracket for
+its subsequent Cause.IP2 marker are both recorded.
+
+Separate visits record CPU CURRENT, a register-only sham, and two
+SP_STATUS cuts. The writer-off control retains the incumbent read.
+The known-before control reaches terminal CURRENT before SP release.
+The packet keeps the actual END and observation brackets and beam and
+RI snapshots. The ROM checks addresses and device state, data, and
+settled color and IRQ/ACK. The signed placement outcomes and order
+witnesses are available in the host decoder.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cww2.z64 1507 000000a4
+python3 -B tools/check_rdram_command_write.py raw.bin --check --summary
+```
+
 ## Traffic and overlap witnesses
 
 Short windows execute 64 dependent loads through a private 64-node KSEG1
