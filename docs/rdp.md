@@ -5148,6 +5148,38 @@ python3 tools/scope_mailbox.py select accu64.z64 edge-height.z64 1510 00000009
 python3 tools/check_rdp_edge_height.py capture.bin --check
 ```
 
+#### Repeated mapped LoadBlock and triangle composition
+
+`RUN 1510 0000000A` selects MTC1. Each visit offers one mapped
+2,312-byte list with 16 identical groups and a final FullSync.
+A group contains LoadSync, one width-one RGBA16 LoadBlock or
+NOP, and four non-textured triangle slots. The upload reads
+2 KiB from `0x57f000` with zero S/T origin, DXT 256 and tile 7
+at TMEM zero. The triangle slots contain NOPs, zero-area
+triangles, or flat red triangles. Masking either treatment
+preserves every group boundary and the END address.
+
+The sampler offers END on halfline 192 with H_START closed and
+SP halted, AI idle and PI/SI quiet. Forward and reverse visits
+each repeat the same six lists. Each list has independent
+terminal CURRENT, raw MI.DP and DPC_STATUS observers. The
+status visits keep full words at +768 and +3,072 Count.
+All visits retain settled DPC_TMEM before and after the list,
+raw MI before and after ACK, and the beam and RI guards.
+The guest checks both independent flat color markers, every
+pixel in the color image, neighboring guards, and source and
+command integrity. Terminal CURRENT and MI.DP have independent
+upload-minus-mask timing checks. The decoder gives signed upload-minus-mask
+intervals and difference-of-differences at intersecting
+offer apertures, with raw brackets retained for each visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mtc1.z64 1510 0000000A
+python3 -B tools/check_rdp_mapped_texture_composition.py report.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#repeated-mapped-loadblock-and-triangle-composition)
+
 #### Shaded span edge words at fixed coverage
 
 `RUN 1510 00000005` selects TEW1. It shares TNZ1's fixed 0F
@@ -6277,7 +6309,7 @@ of uniquely tagged texels, the source, and the framebuffer guards.
 ```sh
 # USB commands on accu64.z64: RUN 1464, then RAW 1464
 python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
-  --timing-reference tests/rdp_load_pipe/timing-reference-v3.json
+  --timing-reference tests/rdp_load_pipe/timing-reference-v4.json
 ```
 
 Reciprocal passes keep signed repeated-minus-single and
@@ -6291,8 +6323,14 @@ completion the poll interval is 32 Count. The cursor brackets enclose
 CURRENT itself, followed by END, STATUS, MI and TMEM for context.
 MI.DP stays latched until ACK, so the fixed cuts and the pre-FullSync
 sample can detect an early interrupt. The terminal timing bands are
-specific to the version 3 observer. Use `timing-reference.json` for
-version 1 and `timing-reference-v2.json` for version 2 captures.
+specific to the version 3 observer. The v4 reference keeps the
+original brackets and uses a separate terminal floor for the 2 KiB
+NOP pair when the single-upload prefix is drained and the repeated
+prefix has exactly 1,520 unread bytes before the final END. It
+keeps the same four cursor cuts and terminal upper bound. Use
+`timing-reference-v3.json` to replay the original grading or
+`timing-reference.json` and `timing-reference-v2.json` for the
+earlier packet formats.
 The fixture retries a missed CPU aperture only after the RDP
 and data checks complete. The PipeSync-only contrasts and
 the separate FullSync interval remain observations. The existing
