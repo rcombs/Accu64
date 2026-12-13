@@ -2,6 +2,48 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Zero-width edge service by height
+
+The integrated ROM displays `a561de1` on main `f7d9143d` and has
+SHA-256 `1b2758b4d3923294a353184e3b16fa7d81f24aa3715325c9bb1eb5e1079cf9f8`.
+It uses libdragon `e356bf3f56f7` with no exclusions. The direct
+SummerCart64 boot used an NTSC N64, Expansion Pak, four neutral
+controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows
+with 417 matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. The suites had zero verdict
+changes, 50 changed timing rows and 95 changed observations. The
+original stopped-VI #1140 and #1157 timing checks passed in both
+batches. Host tests ran 120 cases with seven skips.
+
+Both [ZWE1 cold scopes](rdp-raster.md#zero-width-edge-service-by-height)
+passed all 48 arms. A separate same-build BVS1 direct cold boot passed
+all 16 arms. The archive keyed by the integrated ROM retains the
+exact scoped builds, raw physical and native packets and suite logs.
+
+## Compare-only Z blending under AA0 scanout
+
+The unconfigured ROM displays `f650719` on main `f7d9143d`
+and has SHA-256
+`b00eee0f259e0b7f73c14c61597b1fa5d3de15250b39dac24e2bfb5e81dfc6c8`.
+It uses libdragon `e356bf3f56f7` with no exclusions.
+Direct SummerCart64 boot used an NTSC N64, Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed
+1,086 rows with 417 matches, 145 timings in range, 300
+observations, one expected fault and 223 expected skips.
+There were zero verdict changes, 43 changed timing rows
+and 101 changed observations. The stopped-VI #1140 row
+matched and the #1157 timing bands passed in both batches.
+Host tests ran 120 cases with seven skips.
+
+Both [BVS1 cold scopes](rdp-raster.md#compare-only-z-blending-under-aa0-scanout)
+passed all 16 arms. The archive keyed by the unconfigured
+ROM SHA-256 retains the scoped ROM, firmware and reference
+build identities, raw packets, decoder and suite reports.
+
 ## Shaded 0D image-read and Z under AA0 scanout
 
 The unconfigured ROM displays `5636727` on main `f7d9143d`

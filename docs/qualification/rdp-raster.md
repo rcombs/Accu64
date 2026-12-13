@@ -1959,6 +1959,86 @@ The exact scored ROM is `597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4
 The validation archive is at `Accu64Validation/runs/597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4de2028108/`.
 [Scoped fixture and decoder](../rdp.md#raster-service-across-draw-footprints-and-bursts)
 
+## Zero-width edge service by height
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots of
+ZWE1 `35f85cea191eb184b3c06e440fc77223a28d31dcd5181f620b619ad47a0d9424`
+passed 48/48 arms each. All 92 signed comparisons per boot had an
+intersecting halfline-192 opening. Across both visits the common
+edge-to-END bracket was +239…+270 Count, with a 1–2 Count END write
+bracket. The list starts at `270000`,
+with color at `260000`, depth at `280000`, and the fixed launcher at
+`801A8000`. The 126-row clear leaves both guards before their reserved
+boundaries. Both cold packets preserve the clear color and depth in
+all coincident-edge and NoOp arms. The narrow arm colors the expected
+footprint and retains the clear depth. Each completion had a fresh
+raw DP interrupt and a verified ACK.
+
+| Height | Closed terminal CURRENT | Closed raw MI.DP | Visible − closed CURRENT | Visible − closed raw MI.DP |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 15,125–15,178 | 16,420–16,450 | +1,763…+1,988 | +1,952…+2,171 |
+| 64 | 56,157–56,212 | 61,160–61,189 | +6,852…+6,963 | +7,569…+7,643 |
+| 108 | 93,747–93,808 | 102,105–102,148 | +11,415…+11,750 | +12,489…+12,747 |
+
+These are Count brackets from the same END schedule for the compare-only
+coincident-edge lists. Increasing height from 16 to 64 and then 64 to
+108 added +40,979…+41,085 and +37,535…+37,648 Count to closed
+terminal CURRENT. The corresponding NoOp differences stayed within
+±47 Count. Clearing just Z compare reduced those two height increments
+to +20,766…+20,887 and +19,130…+19,265 Count, with identical clear
+color and depth hashes.
+
+Both pinned native engines completed 48 functional arms and intersected
+all 96 hardware opening brackets. At 64 rows with H_START zero, ares
+terminal CURRENT was −33,779…−33,676 Count relative to console, and
+Mupen was −55,348…−55,277. The signed intervals, two console
+packets, pinned native receipts and ungraded pilot are in the
+qualification archive named by the integrated ROM SHA-256
+`1b2758b4d3923294a353184e3b16fa7d81f24aa3715325c9bb1eb5e1079cf9f8`.
+
+## Compare-only Z blending under AA0 scanout
+
+Both SummerCart64 direct cold NTSC boots passed all 16 BVS1
+arms with an Expansion Pak. The two reciprocal passes per boot
+ran the same 4,304-byte #1140 lists and exact surface witnesses.
+The scoped AA0 framebuffer at `227E40` is disjoint from the color
+and depth targets at `260000` and `280000`. The commands remain
+at `270000`. The fixed launcher at `801A8000` places the END
+write on halfline 192 with opening brackets inside +238…+272
+Count from the edge. All four pairs per arm have a common
+opening interval. Both SP and AI are idle.
+
+The signed differences below subtract the H_START-zero visit
+in the same pass. Values include the independent Count
+brackets for each event.
+
+| Arm | Terminal CURRENT delta | Raw MI.DP delta |
+| --- | ---: | ---: |
+| Image read and force blend | +39,859…+40,305 | +43,332…+43,700 |
+| Both bits cleared | +27,314…+27,644 | +29,752…+30,067 |
+| Zero area | +6,715…+7,014 | +7,399…+7,638 |
+| Padded NOP | +236…+332 | +290…+357 |
+
+The blend-minus-bits-cleared interaction is +12,311…+12,902
+Count at terminal CURRENT and +13,376…+13,739 at raw MI.DP.
+At the +131,072 cut, the blended blank list has fetched 2,208
+bytes. The visible list has fetched 1,840–2,048 bytes.
+The bits-cleared visits give 2,768 and 2,608 respectively.
+The raw brackets and device words accompany all cuts.
+
+Both exact selected references under lock
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`
+complete all arms with the original render and guard witnesses.
+Both miss the paired timing checks. Their blended terminal
+CURRENT contrast spans −33…+73 Count in ares and −44…+8
+Count in Mupen. Their raw DP contrasts span −48…+29
+and −108…+76 respectively.
+
+The complete ROMs, ELF, handoff revisions, older stopped-VI
+qualification and reference packet provenance are retained in
+`Accu64Validation/runs/b00eee0f259e0b7f73c14c61597b1fa5d3de15250b39dac24e2bfb5e81dfc6c8`.
+[Fixture and decoder](../rdp.md#compare-only-z-blending-under-aa0-scanout)
+
 ## Compare-only Z blending under AA0 scanout
 
 Both SummerCart64 direct cold NTSC boots passed all 16 BVS1
