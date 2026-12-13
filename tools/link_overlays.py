@@ -106,58 +106,13 @@ def read_groups(path):
 def section_order(member):
     obj, index = member
     name = obj.names[index]
-    if name.startswith((".text.accu64.after_scopes.final.8.", ".rodata.accu64.after_scopes.final.8.")):
-        return 12
-    if name.startswith((".text.accu64.after_scopes.final.7.", ".rodata.accu64.after_scopes.final.7.")):
-        return 11
-    if name.startswith((".text.accu64.after_scopes.final.6.", ".rodata.accu64.after_scopes.final.6.")):
-        return 10
-    if name.startswith((".text.accu64.after_scopes.final.5.", ".rodata.accu64.after_scopes.final.5.")):
-        return 9
-    if name.startswith((".text.accu64.after_scopes.final.4.", ".rodata.accu64.after_scopes.final.4.")):
-        return 8
-    if name.startswith((".text.accu64.after_scopes.final.22.", ".rodata.accu64.after_scopes.final.22.")):
-        return 24
-    if name.startswith((".text.accu64.after_scopes.final.21.", ".rodata.accu64.after_scopes.final.21.")):
-        return 22
-    if name.startswith((".text.accu64.after_scopes.final.20.", ".rodata.accu64.after_scopes.final.20.")):
-        return 21
-    if name.startswith((".text.accu64.after_scopes.final.19.", ".rodata.accu64.after_scopes.final.19.")):
-        return 20
-    if name.startswith((".text.accu64.after_scopes.final.18.", ".rodata.accu64.after_scopes.final.18.")):
-        return 19
-    if name.startswith((".text.accu64.after_scopes.final.17.", ".rodata.accu64.after_scopes.final.17.")):
-        return 18
-    if name.startswith((".text.accu64.after_scopes.final.15.", ".rodata.accu64.after_scopes.final.15.")):
-        return 16
-    if name.startswith((".text.accu64.after_scopes.final.14.", ".rodata.accu64.after_scopes.final.14.")):
-        return 15
-    if name.startswith((".text.accu64.after_scopes.final.13.", ".rodata.accu64.after_scopes.final.13.")):
-        return 14
-    if name.startswith((".text.accu64.after_scopes.final.12.", ".rodata.accu64.after_scopes.final.12.")):
-        return 13
-    if name.startswith((".text.accu64.after_scopes.final.11.", ".rodata.accu64.after_scopes.final.11.")):
-        return 12
-    if name.startswith((".text.accu64.after_scopes.final.10.", ".rodata.accu64.after_scopes.final.10.")):
-        return 11
-    if name.startswith((".text.accu64.after_scopes.final.9.", ".rodata.accu64.after_scopes.final.9.")):
-        return 10
-    if name.startswith((".text.accu64.after_scopes.final.8.", ".rodata.accu64.after_scopes.final.8.")):
-        return 9
-    if name.startswith((".text.accu64.after_scopes.final.7.", ".rodata.accu64.after_scopes.final.7.")):
-        return 8
     if (Path(obj.path).name == "rdp_medium_row.o" or
             name.startswith((".text.accu64.after_scopes.final.3.medium",
                              ".rodata.accu64.after_scopes.final.3.medium"))):
-        return 23
-    if name.startswith((".text.accu64.after_scopes.final.23.", ".rodata.accu64.after_scopes.final.23.")):
-        return 25
-    if name.startswith((".text.accu64.after_scopes.final.3.", ".rodata.accu64.after_scopes.final.3.")):
-        return 7
-    if name.startswith((".text.accu64.after_scopes.final.2.", ".rodata.accu64.after_scopes.final.2.")):
-        return 6
-    if name.startswith((".text.accu64.after_scopes.final.1.", ".rodata.accu64.after_scopes.final.1.")):
-        return 5
+        return 47
+    final = re.match(r"^\.(?:text|rodata)\.accu64\.after_scopes\.final\.(\d+)\.", name)
+    if final:
+        return 4 + 2 * int(final[1])
     if name.startswith((".text.accu64.after_scopes.final.", ".rodata.accu64.after_scopes.final.")):
         return 4
     if name.startswith((".text.accu64.after_scopes.tail.", ".rodata.accu64.after_scopes.tail.")):
@@ -267,8 +222,31 @@ def generate(objects, groups):
                 linker.append(f"        KEEP({obj.path}({obj.names[index]}))")
         # Keep post-measurement code and alignment padding after other probes.
         ordered = sorted(members[group], key=section_order)
+        retirement_placed = False
+        interlock_placed = False
+        pc_scope_placed = False
         for obj, index in ordered:
             if (obj, index) not in table_sections:
+                if (group == "sp_dma_response_probes" and not retirement_placed
+                        and section_order((obj, index)) == 34):
+                    # Keep the existing response group inside its I-cache window.
+                    # The retirement caller occupies low indices in the next window.
+                    linker += ["        accu_sp_response_legacy_end = .;",
+                               "        . = ALIGN(0x4000);",
+                               "        accu_sp_response_retirement_start = .;"]
+                    retirement_placed = True
+                if (group == "sp_dma_response_probes" and not interlock_placed
+                        and section_order((obj, index)) == 36):
+                    linker += ["        accu_sp_response_retirement_end = .;",
+                               "        . = ALIGN(0x4000);",
+                               "        accu_sp_response_interlock_start = .;"]
+                    interlock_placed = True
+                if (group == "sp_dma_response_probes" and not pc_scope_placed
+                        and section_order((obj, index)) == 54):
+                    linker += ["        accu_sp_response_interlock_end = .;",
+                               "        . = ALIGN(0x4000);",
+                               "        accu_sp_response_pc_start = .;"]
+                    pc_scope_placed = True
                 linker.append(f"        {obj.path}({obj.names[index]})")
         linker += ["        . = ALIGN(16);", "    } :NONE",
                    f'    ASSERT(SIZEOF({output}) <= ACCU_OVERLAY_BYTES, "{group} overlay exceeds its RAM window")']

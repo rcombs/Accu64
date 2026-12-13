@@ -30,13 +30,13 @@
 #endif
 
     uint32_t clear_signals = SP_CLEAR_SIGNAL;
-#ifdef DSV_HANDOFF
+#if defined(DSV_HANDOFF) || defined(DSV_RETIRE) || defined(DSV_INTERLOCK)
     clear_signals |= SP_WSTATUS_CLEAR_SIG3;
 #endif
     sp[4] = SP_WSTATUS_SET_HALT | clear_signals | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     REG(0xa4080000u) = 0;
     REG(0xa0000000u | source) = RHG_TAG_HIGH | key.swap;
-#ifdef DSV_HANDOFF
+#if defined(DSV_HANDOFF) || defined(DSV_RETIRE) || defined(DSV_INTERLOCK)
     /* The tag follows the descriptor when the source moves to the DPC page. */
     REG(0xa0000000u | (source + 4)) = RHG_TAG_LOW | key.swap;
 #endif
@@ -53,7 +53,11 @@
         ds.flags |= r->flags = BAD_SETUP;
         return;
     }
-#ifdef DSV_HANDOFF
+#if defined(DSV_INTERLOCK)
+    il_stage_rsp(&key, source, detail);
+#elif defined(DSV_RETIRE)
+    rt_stage_rsp(&key, source, detail);
+#elif defined(DSV_HANDOFF)
     if (detail & DH_SP_CLOCK) {
         struct dip_key rsp_key = key;
         rsp_key.observer = DIP_LOCAL_TAG;
@@ -108,6 +112,18 @@
     }
 #endif
     cross_stage_cpu(&key);
+#ifdef DSV_INTERLOCK
+    il_stage_cpu(detail);
+#endif
+#ifdef DSV_RETIRE
+    if (detail != RETIRE_CPU) {
+        uint32_t *const extra = (uint32_t *)ACCU_SCRATCH(grant_inc_code) + (accu_row_inc_end - accu_row_cpu);
+        uint32_t *const tap = extra + (accu_cross_access - accu_cross_extra);
+        *(volatile uint32_t *)UncachedAddr(tap) = 0;
+        fence();
+        inst_cache_hit_invalidate(tap, sizeof *tap);
+    }
+#endif
 #ifdef DSV_APERTURE
     da_stage_cpu(detail);
 #endif
@@ -162,6 +178,10 @@
     work.ri_before = REG(RI_REFRESH);
 
     uint32_t address = 0xa4040010u;
+#ifdef DSV_INTERLOCK
+    if (detail->kind == IL_CPU_WORD)
+        address = 0xa4000000u + PGO_SP_OWNER_DEST;
+#endif
 #ifdef DSV_HANDOFF
     if (detail & DH_CURRENT)
         address = 0xa4100008u;
@@ -196,7 +216,11 @@
             .owner_end = INC_OLD_LIST, .next_start = list,
         },
         .address = address,
+#ifdef DSV_RETIRE
+        .cut = detail == RETIRE_CPU ? key.cut : rt_cpu_cuts[0],
+#else
         .cut = key.observer >= DIP_CPU_STATUS ? key.cut : key.gate,
+#endif
         .word = row->offered,
     };
     void *const code = ACCU_SCRATCH(grant_inc_code);

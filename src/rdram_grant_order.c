@@ -1642,3 +1642,10 @@ ROW_CODE void accu_rdram_post_grant_row(struct accu_result *result, unsigned sco
 
 #include "rdram_command_write.inc"
 #include "rdram_dpc_count.inc"
+
+/* Keep shared templates inlined so additional observers do not move
+   the qualified overlay when the compiler emits out-of-line copies. */
+#define RETIRE_SHARED_INLINE __attribute__((always_inline))
+#include "rdram_sp_retirement.inc"
+#include "rdram_sp_interlock.inc"
+#undef RETIRE_SHARED_INLINE

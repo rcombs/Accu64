@@ -1,5 +1,6 @@
 #include "sp_dma_response_internal.h"
 #include "dcache_index_rsp_layout.h"
+#include "memory_map.h"
 
 static const uint32_t bytes[] = {0, 8, 16, 48, 8, 48};
 static const uint8_t gaps[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, RESPONSE_MAX_GAP};
@@ -222,8 +223,30 @@ finished:
 extern void accu_sp_dma_pc_dispatch(struct accu_result *result);
 extern void accu_sp_dma_break_compact(struct accu_result *result);
 
+extern void accu_sp_dma_response_retirement(struct accu_result *result);
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.15.sp_retirement")))
+static void sp_response_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == RESPONSE_RETIRE_SCOPE)
+        accu_sp_dma_response_retirement(result);
+    else
+        accu_sp_dma_pc_dispatch(result);
+}
+
+extern void accu_sp_dma_response_interlock(struct accu_result *result);
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.16.sp_interlock")))
+static void sp_response_interlock_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == RESPONSE_INTERLOCK_SCOPE)
+        accu_sp_dma_response_interlock(result);
+    else
+        sp_response_profile(result);
+}
+
 ACCU_TEST_TABLE(accu_sp_dma_response_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", accu_sp_dma_pc_dispatch),
+    ACCU_ON_DEMAND(ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", sp_response_interlock_profile),
     {ACCU_SP_DMA_SHORT_BREAK, "rsp.sp-dma-short-break", accu_sp_dma_break_compact},
     {0},
 };

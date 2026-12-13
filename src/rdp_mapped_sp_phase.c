@@ -1510,7 +1510,25 @@ static void profile_with_sp_pre_signal(struct accu_result *result)
         profile_with_dpc_count(result);
 }
 
+__attribute__((noipa, section(".text.accu64.after_scopes.final.15.sp_retirement")))
+static void profile_with_sp_retirement(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_SP_RETIREMENT)
+        accu_rdram_sp_retirement(result);
+    else
+        profile_with_sp_pre_signal(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.16.sp_interlock")))
+static void profile_with_sp_interlock(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_SP_INTERLOCK)
+        accu_rdram_sp_interlock(result);
+    else
+        profile_with_sp_retirement(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_pre_signal),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_interlock),
     {0},
 };

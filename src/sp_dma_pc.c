@@ -13,8 +13,8 @@ __attribute__((always_inline)) static inline struct device_state device_state(vo
 
 /* Reuse SDB1's resident RSP prefix, CPU sampler and DMA primer. Keep the
  * scope and its constants after the existing BREAK timing bodies. */
-#define PC_LATE(name) __attribute__((noinline, section(".text.accu64.after_scopes.final.3.sp_pc." #name)))
-#define PC_DATA __attribute__((section(".rodata.accu64.after_scopes.final.3.sp_pc")))
+#define PC_LATE(name) __attribute__((noinline, section(".text.accu64.after_scopes.final.25.sp_pc." #name)))
+#define PC_DATA __attribute__((section(".rodata.accu64.after_scopes.final.25.sp_pc")))
 
 static const uint32_t pc_entries[] PC_DATA = {0x180, 0x760};
 static const uint8_t pc_break_cuts[] PC_DATA = {0, 4, 6, 8, 10, 12, 14, 16, 24, 32, SP_BREAK_MAX_SLIDE};
@@ -54,8 +54,7 @@ struct pc_report {
 _Static_assert(sizeof(struct pc_row) == 112 && offsetof(struct pc_report, rows) == 248 &&
                sizeof pc_capture <= ACCU_probe_packet_BYTES, "SP PC packet and scratch layout");
 
-/* The linker uses this first SPC1 section to guard the legacy prefix. */
-__attribute__((noinline, section(".text.accu64.after_scopes.final.2.sp_pc_begin")))
+__attribute__((noinline, section(".text.accu64.after_scopes.final.25.sp_pc_begin")))
 void accu_sp_pc_snapshot(struct pc_snapshot *snapshot)
 {
     volatile const uint32_t *const ri_refresh = (void *)0xa4700010u;
