@@ -27,6 +27,7 @@
 #include "ksu_load_layout.h"
 #include "icache_fill_layout.h"
 #include "rdp_current_response.h"
+#include "rdp_medium_row_layout.h"
 #include "icache_redirect_collision_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
@@ -88,6 +89,10 @@ enum {
     ACCU_rdp_suffix_retained_report_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x9000,
     ACCU_rdp_suffix_retained_report_BYTES = 0x10000,
     ACCU_rdp_suffix_scan_OFFSET = 0x40000, ACCU_rdp_suffix_scan_BYTES = 0x25800,
+    ACCU_medium_rows_OFFSET = 0x19000, ACCU_medium_rows_BYTES = 0x1000,
+    ACCU_medium_commands_OFFSET = 0x1a000, ACCU_medium_commands_BYTES = 0x800,
+    ACCU_medium_code_OFFSET = 0x3b000, ACCU_medium_code_BYTES = MEDIUM_CODE_BYTES,
+    ACCU_medium_clock_OFFSET = 0x3c000, ACCU_medium_clock_BYTES = 0x80,
     ACCU_refresh_progress_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x10000,
     ACCU_refresh_progress_work_BYTES = 0x1820,
     ACCU_refresh_progress_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x14000,
@@ -131,6 +136,9 @@ enum {
     ACCU_ic_fill_alias_OFFSET = ICF_ALIAS_OFFSET, ACCU_ic_fill_alias_BYTES = ICF_LINES * ICF_LINE_BYTES,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
     ACCU_depth_history_fill_OFFSET = 0x5000, ACCU_depth_history_fill_BYTES = 0x6040,
+    ACCU_grant_order_code_OFFSET = 0x76000, ACCU_grant_order_code_BYTES = 0x400,
+    ACCU_grant_inc_code_OFFSET = ACCU_grant_order_code_OFFSET, ACCU_grant_inc_code_BYTES = 0x800,
+    ACCU_grant_release_code_OFFSET = ACCU_grant_inc_code_OFFSET, ACCU_grant_release_code_BYTES = 0xc00,
 };
 ACCU_SCRATCH_CHECK(redirect_body, (COLLISION_BODY_BYTES + 31) & ~31, 32);
 ACCU_SCRATCH_CHECK(redirect_helper, COLLISION_HELPER_BYTES + 32, 32);
@@ -187,6 +195,14 @@ ACCU_SCRATCH_CHECK(texture_rows_code, 0x400, 32);
 ACCU_SCRATCH_CHECK(texture_rows_live, 0x80, 16);
 ACCU_SCRATCH_BEFORE(texture_rows_code, texture_rows_live);
 ACCU_SCRATCH_CHECK(depth_texture_live, 0x190, 16);
+ACCU_SCRATCH_CHECK(medium_rows, 0x1000, 0x800);
+ACCU_SCRATCH_CHECK(medium_commands, 0x800, 0x800);
+ACCU_SCRATCH_CHECK(medium_code, MEDIUM_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(medium_clock, 0x80, 16);
+ACCU_SCRATCH_BEFORE(medium_rows, medium_commands);
+ACCU_SCRATCH_BEFORE(medium_commands, medium_code);
+ACCU_SCRATCH_BEFORE(medium_code, medium_clock);
+ACCU_SCRATCH_BEFORE(medium_clock, probe_packet);
 ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
 ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
 ACCU_SCRATCH_BEFORE(cache_probe_arena, cache_probe_code);
@@ -202,6 +218,12 @@ ACCU_SCRATCH_BEFORE(beam_store_trial, beam_gates_guard);
 ACCU_SCRATCH_BEFORE(beam_gates_guard, beam_first_other);
 ACCU_SCRATCH_BEFORE(beam_first_other, probe_packet);
 ACCU_SCRATCH_BEFORE(fill4, probe_packet);
+ACCU_SCRATCH_CHECK(grant_order_code, 0x400, 32);
+ACCU_SCRATCH_BEFORE(grant_order_code, probe_packet);
+ACCU_SCRATCH_CHECK(grant_inc_code, 0x800, 32);
+ACCU_SCRATCH_BEFORE(grant_inc_code, probe_packet);
+ACCU_SCRATCH_CHECK(grant_release_code, 0xc00, 32);
+ACCU_SCRATCH_BEFORE(grant_release_code, probe_packet);
 
 /* Contention profiles. */
 enum {

@@ -1,0 +1,31 @@
+#ifndef ACCU64_RDP_MEDIUM_ROW_LAYOUT_H
+#define ACCU64_RDP_MEDIUM_ROW_LAYOUT_H
+
+#define MEDIUM_ROW_SCOPE 1
+#define MEDIUM_CONTINUATION_SCOPE 2
+#define MEDIUM_RSP_ENTRY 0x520
+#define MEDIUM_INPUT 0x300
+#define MEDIUM_RESULT 0x318
+#define MEDIUM_LOCAL 0x400
+#define MEDIUM_CODE_BYTES 0x300
+#define MEDIUM_END_AGE 20
+#define MEDIUM_WAIT 1536
+#define MEDIUM_CAUSE_TIMEOUT 1024
+
+#define MEDIUM_PLAN_DP_END 0
+#define MEDIUM_PLAN_CPU_AGE 4
+#define MEDIUM_PLAN_ADDR 8
+#define MEDIUM_PLAN_CAUSE 12
+#define MEDIUM_CLOCK_RELEASE 0
+#define MEDIUM_CLOCK_END 8
+#define MEDIUM_CLOCK_TAP 16
+#define MEDIUM_CLOCK_NEGATIVE 24
+#define MEDIUM_CLOCK_VALUE 32
+
+#ifndef __ASSEMBLER__
+#include <stdbool.h>
+struct accu_result;
+void accu_rdp_medium_row(struct accu_result *, bool continuation);
+#endif
+
+#endif

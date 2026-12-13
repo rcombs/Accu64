@@ -177,6 +177,12 @@ def inspect_run(run, arm, schedule, visible, *, late_released=None, depth_update
 
 def decode(text, generation=None):
     generation, result, records = parse(text, generation)
+    _, _, retry_records = parse(text, generation, prefix="RDPFETCHRETRY")
+    retry_visits = {index // 2 for _, index in retry_records[""]}
+    if retry_records[""].keys() != {(ID, i * 2 + arm) for i in retry_visits for arm in range(2)}:
+        raise ValueError("Incomplete final cursor retry pair")
+    if not retry_visits <= {2, 3}:
+        raise ValueError("Final cursor retry outside the visible visits")
     cohorts = []
     for i in range(4):
         visible = i >= 2
@@ -203,11 +209,41 @@ def decode(text, generation=None):
                 raise ValueError(f"Cohort {i} {name} signed timing")
         contrast = {key: interval(paired["draw"][key], paired["nop"][key]) for key in EVENTS}
         first_draw_pair = [records["RETRY"][i, arm] for arm in range(2) if (i, arm) in records["RETRY"]]
-        cohorts.append(dict(visible=visible, reverse=bool(i & 1), runs=runs, first_draw_pair=first_draw_pair,
-                            active_minus_idle=paired, draw_minus_nop_contrast=contrast))
+        cohort = dict(visible=visible, reverse=bool(i & 1), runs=runs,
+                      active_minus_idle=paired, draw_minus_nop_contrast=contrast, first_draw_pair=first_draw_pair)
+        if i in retry_visits:
+            if any(retry_records[""][ID, i * 2 + arm]["count"] != len(OFFSETS) for arm in range(2)):
+                raise ValueError(f"Cohort {i} final cursor retry did not complete")
+            pair = [row(retry_records, i * 2 + arm) for arm in range(2)]
+            for arm, run in enumerate(pair):
+                inspect_run(run, arm, schedule, visible)
+                for key in ("from", "end", "source", "origin", "horizontal", "command_hash"):
+                    if run[key] != runs[LEARNED][key]:
+                        raise ValueError(f"Cohort {i} retry arm {arm} changed {key}")
+            cohort["retry"] = dict(runs=pair, active_minus_idle=compare(*pair))
+        cohorts.append(cohort)
     if result[0] not in ("MATCH", "DIFFERENT"):
         raise ValueError(f"Guest row {ID} did not match: {result[0]}")
     return dict(generation=generation, rom_result=result, cohorts=cohorts)
+
+
+def pair_timing_issues(i, name, pair, visible):
+    failures = []
+    for k, (mark, (lo, hi)) in enumerate(zip(pair["opening"], OPENING_BANDS[visible], strict=True)):
+        if not lo <= mark["bytes"] <= hi:
+            failures.append(f"Visit {i} {name} opening {k}: {mark['bytes']} bytes outside {lo} to {hi}")
+    work = "draw" if name == "draw retry" else name
+    for key, bounds in zip(EVENTS, TIMING_BANDS[visible][work], strict=True):
+        lo, hi = pair[key]
+        if not bounds[0] <= lo <= hi <= bounds[1]:
+            failures.append(f"Visit {i} {name} {key}: [{lo}, {hi}] outside {bounds}")
+    return failures
+
+
+def final_cursor_overlap(runs):
+    left, right = (interval(offer["cursor_count"], bracket(offer)) for offer in
+                   (r["offers"][-1] for r in runs[:2]))
+    return max(left[0], right[0]) <= min(left[1], right[1])
 
 
 def timing_issues(cohorts):
@@ -215,17 +251,29 @@ def timing_issues(cohorts):
     for i, c in enumerate(cohorts):
         visible = c["visible"]
         for name, pair in c["active_minus_idle"].items():
-            for k, (mark, (lo, hi)) in enumerate(zip(pair["opening"], OPENING_BANDS[visible], strict=True)):
-                if not lo <= mark["bytes"] <= hi:
-                    failures.append(f"Visit {i} {name} opening {k}: {mark['bytes']} bytes outside {lo} to {hi}")
-            for key, bounds in zip(EVENTS, TIMING_BANDS[visible][name], strict=True):
-                lo, hi = pair[key]
-                if not bounds[0] <= lo <= hi <= bounds[1]:
-                    failures.append(f"Visit {i} {name} {key}: [{lo}, {hi}] outside {bounds}")
+            failures.extend(pair_timing_issues(i, name, pair, visible))
         want = -1648 if visible else -1488
         draw = c["active_minus_idle"]["draw"]["cursor"][-1]["after"]
-        if abs(draw - want) > 128:
-            failures.append(f"Visit {i} final draw cursor: {draw} bytes outside {want - 128} to {want + 128}")
+        in_band = want - 128 <= draw <= want + 128
+        retry = c.get("retry")
+        if retry:
+            active, idle = (r["offers"][-1] for r in c["runs"][:2])
+            prior = c["runs"][0]["offers"][-2]["after"]["current"]
+            if (in_band or not visible or not final_cursor_overlap(c["runs"])
+                    or prior - idle["before"]["current"] != want
+                    or not prior <= active["before"]["current"] <= active["after"]["current"]
+                    or active["after"]["current"] - prior != 160
+                    or idle["after"]["current"] != idle["before"]["current"]):
+                failures.append(f"Visit {i} retry has no eligible final cursor edge")
+            pair = retry["active_minus_idle"]
+            draw = pair["cursor"][-1]["after"]
+            in_band = want - 128 <= draw <= want + 128
+            if not final_cursor_overlap(retry["runs"]):
+                failures.append(f"Visit {i} retry final cursor apertures do not overlap")
+            failures.extend(pair_timing_issues(i, "draw retry", pair, visible))
+        if not in_band:
+            label = "retry final draw" if retry else "final draw"
+            failures.append(f"Visit {i} {label} cursor: {draw} bytes outside {want - 128} to {want + 128}")
         for r in c["runs"][2:4]:
             if not r["from"] < r["opening"][0]["current"] < r["offers"][0]["end"]:
                 failures.append(f"Visit {i} NOP arm {r['arm']}: first delayed CURRENT did not sample a partial fetch")

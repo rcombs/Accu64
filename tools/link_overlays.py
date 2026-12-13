@@ -116,6 +116,38 @@ def section_order(member):
         return 9
     if name.startswith((".text.accu64.after_scopes.final.4.", ".rodata.accu64.after_scopes.final.4.")):
         return 8
+    if name.startswith((".text.accu64.after_scopes.final.22.", ".rodata.accu64.after_scopes.final.22.")):
+        return 24
+    if name.startswith((".text.accu64.after_scopes.final.21.", ".rodata.accu64.after_scopes.final.21.")):
+        return 22
+    if name.startswith((".text.accu64.after_scopes.final.20.", ".rodata.accu64.after_scopes.final.20.")):
+        return 21
+    if name.startswith((".text.accu64.after_scopes.final.19.", ".rodata.accu64.after_scopes.final.19.")):
+        return 20
+    if name.startswith((".text.accu64.after_scopes.final.18.", ".rodata.accu64.after_scopes.final.18.")):
+        return 19
+    if name.startswith((".text.accu64.after_scopes.final.17.", ".rodata.accu64.after_scopes.final.17.")):
+        return 18
+    if name.startswith((".text.accu64.after_scopes.final.14.", ".rodata.accu64.after_scopes.final.14.")):
+        return 15
+    if name.startswith((".text.accu64.after_scopes.final.13.", ".rodata.accu64.after_scopes.final.13.")):
+        return 14
+    if name.startswith((".text.accu64.after_scopes.final.12.", ".rodata.accu64.after_scopes.final.12.")):
+        return 13
+    if name.startswith((".text.accu64.after_scopes.final.11.", ".rodata.accu64.after_scopes.final.11.")):
+        return 12
+    if name.startswith((".text.accu64.after_scopes.final.10.", ".rodata.accu64.after_scopes.final.10.")):
+        return 11
+    if name.startswith((".text.accu64.after_scopes.final.9.", ".rodata.accu64.after_scopes.final.9.")):
+        return 10
+    if name.startswith((".text.accu64.after_scopes.final.8.", ".rodata.accu64.after_scopes.final.8.")):
+        return 9
+    if name.startswith((".text.accu64.after_scopes.final.7.", ".rodata.accu64.after_scopes.final.7.")):
+        return 8
+    if (Path(obj.path).name == "rdp_medium_row.o" or
+            name.startswith((".text.accu64.after_scopes.final.3.medium",
+                             ".rodata.accu64.after_scopes.final.3.medium"))):
+        return 23
     if name.startswith((".text.accu64.after_scopes.final.3.", ".rodata.accu64.after_scopes.final.3.")):
         return 7
     if name.startswith((".text.accu64.after_scopes.final.2.", ".rodata.accu64.after_scopes.final.2.")):

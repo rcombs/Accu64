@@ -7,6 +7,7 @@
 #include "rdp_mapped_prefix.h"
 #include "rdp_startup.h"
 #include "rdp_vi.h"
+#include "rdram_grant_order.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -1353,7 +1354,15 @@ PARCEL_CODE static void run_profile(struct accu_result *result)
 {
     const uint32_t profile = accu_memory_map_argument();
     const bool late = profile == ACCU_MAPPED_SP_LATE_PARCELS;
-    if (profile == ACCU_MAPPED_SP_RELEASE_PHASE)
+    if (profile == ACCU_GRANT_INCUMBENT)
+        accu_rdram_incumbent(result);
+    else if (profile == ACCU_GRANT_ROW || profile == ACCU_GRANT_ROW_PENDING ||
+             profile == ACCU_GRANT_ROW_LATE || profile == ACCU_GRANT_INC_BRIDGE)
+        accu_rdram_post_grant_row(result, profile);
+    else if ((profile >= ACCU_GRANT_CPU_SP && profile <= ACCU_GRANT_FIRST_LAUNCH) ||
+        profile == ACCU_GRANT_COMMAND_WORD || profile == ACCU_GRANT_OWNER_TAIL || profile == ACCU_GRANT_LOCAL_PORT)
+        accu_rdram_grant_order(result, profile);
+    else if (profile == ACCU_MAPPED_SP_RELEASE_PHASE)
         test_release_phase(result);
     else if (profile == ACCU_MAPPED_SP_LOCATION)
         test_location(result);
@@ -1363,7 +1372,116 @@ PARCEL_CODE static void run_profile(struct accu_result *result)
         test(result);
 }
 
+__attribute__((noipa, section(".text.accu64.after_scopes.final.8.rdram_dpc_publication")))
+static void profile_with_dpc_publication(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_PUBLICATION)
+        accu_rdram_dpc_publication(result);
+    else
+        run_profile(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.9.rdram_dpc_crossover")))
+static void profile_with_dpc_crossover(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_CROSSOVER)
+        accu_rdram_dpc_crossover(result);
+    else
+        profile_with_dpc_publication(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.10.rdram_dpc_first_service")))
+static void profile_with_dpc_first_service(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_FIRST_SERVICE)
+        accu_rdram_dpc_first_service(result);
+    else
+        profile_with_dpc_crossover(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.11.rdram_dpc_ready")))
+static void profile_with_dpc_ready(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_READY)
+        accu_rdram_dpc_ready(result);
+    else
+        profile_with_dpc_first_service(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.12.rdram_dpc_handoff")))
+static void profile_with_dpc_handoff(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_HANDOFF)
+        accu_rdram_dpc_handoff(result);
+    else
+        profile_with_dpc_ready(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.13.rdram_dpc_aperture")))
+static void profile_with_dpc_aperture(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_APERTURE)
+        accu_rdram_dpc_aperture(result);
+    else
+        profile_with_dpc_handoff(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.14.rdram_sp_eligibility")))
+static void profile_with_sp_eligibility(struct accu_result *result)
+{
+    const unsigned profile = accu_memory_map_argument();
+    if (profile == ACCU_GRANT_SP_ELIGIBILITY || profile == ACCU_GRANT_SP_CURSOR_APERTURE)
+        accu_rdram_sp_eligibility(result, profile == ACCU_GRANT_SP_CURSOR_APERTURE);
+    else
+        profile_with_dpc_aperture(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.18.rdram_sp_empty_end")))
+static void profile_with_sp_empty_end(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_SP_EMPTY_END)
+        accu_rdram_sp_empty_end(result);
+    else
+        profile_with_sp_eligibility(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.19.rdram_dpc_launch")))
+static void profile_with_dpc_launch_crosscheck(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_LAUNCH_CROSSCHECK)
+        accu_rdram_dpc_launch_crosscheck(result);
+    else
+        profile_with_sp_empty_end(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.20.rdram_sp_release_window")))
+static void profile_with_sp_release_window(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_SP_RELEASE_WINDOW)
+        accu_rdram_sp_release_window(result);
+    else
+        profile_with_dpc_launch_crosscheck(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.21.rdram_dpc_start")))
+static void profile_with_dpc_start_address(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_DPC_START_ADDRESS)
+        accu_rdram_dpc_start_address(result);
+    else
+        profile_with_sp_release_window(result);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.22.rdram_next_parcels")))
+static void profile_with_next_parcels(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_GRANT_NEXT_PARCELS)
+        accu_rdram_next_parcels(result);
+    else
+        profile_with_dpc_start_address(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", run_profile),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_next_parcels),
     {0},
 };
