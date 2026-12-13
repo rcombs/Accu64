@@ -150,16 +150,22 @@ def compare(rows):
     for row in rows:
         visits[row["repeat"], row["mode"], row["submission"]][row["observer"]] = row
     for (repeat, mode, submission), arms in visits.items():
-        reference = arms.get("raw_dp", {}).get("cause_from_first_end")
-        if reference is None:
+        reference = arms.get("raw_dp")
+        if reference is None or reference["cause_irq"] is None:
             continue
         for observer in OBSERVERS[:3]:
-            measured = arms.get(observer, {}).get("cause_from_first_end")
-            if measured is not None:
-                comparisons.append(dict(
-                    repeat=repeat, mode=mode, submission=submission, observer=observer,
-                    comparison="observer-cause-minus-raw-visitor-cause", from_first_end=delta(measured, reference),
-                ))
+            measured = arms.get(observer)
+            if measured is None or measured["cause_irq"] is None:
+                continue
+            measured_phase, reference_phase = (row["first_offer_phase"] for row in (measured, reference))
+            comparisons.append(dict(
+                repeat=repeat, mode=mode, submission=submission, observer=observer,
+                comparison="observer-cause-minus-raw-visitor-cause",
+                first_offer_apertures=[measured_phase, reference_phase],
+                phase_overlap=max(measured_phase[0], reference_phase[0]) <= min(measured_phase[1], reference_phase[1]),
+                from_first_end=delta(measured["cause_from_first_end"], reference["cause_from_first_end"]),
+                from_final_end=delta(measured["cause_from_final_end"], reference["cause_from_final_end"]),
+            ))
     return comparisons
 
 
