@@ -3244,3 +3244,52 @@ address. The exact ROMs, USB frames, raw words and signed
 comparisons are in
 `Accu64Validation/runs/1093e3eb86a5642b17d0304ec198fb948b41490496630a22eb26b25e2f69e5e7`.
 [Fixture and decoder](../rsp.md#single-donor-victim-visibility)
+
+## Queued RSP-issued medium DMA successor
+
+Two independent direct SummerCart64 cold NTSC boots with an Expansion
+Pak pass all 716 MRQ1 visits each. The original MRH1 selector passes
+all 1,406 visits on a separate cold boot. The compiled legacy #1156
+Default body, MRH1 setup, and CPU and RSP images keep their linked
+addresses and bytes. MRQ1 reuses the same warm CPU Cause sampler at
+`0x801DB000`. The first and second RD_LEN PCs are `0x5D0` and `0x868`.
+
+Both queued orders have BUSY set before the second offer. The
+already-idle controls have BUSY clear before the offer and pulse
+DMA_FULL in the first local slot, as do the queued arms. The first-only
+control keeps FULL clear and its second buffer unchanged. Both
+successor words remain old at slot 1 in all visits. For the queued
+arms, the surrounding offer markers span +50 to +58 Count from release.
+
+| Queued sequence | First sampled FULL clear and successor DRAM_ADDR | First new head | First new tail and idle BUSY |
+| --- | ---: | ---: | ---: |
+| 72→200 | Slot 13 | Slot 44 | Slot 80 |
+| 200→72 | Slot 30–34 | Slot 64 | Slot 80 |
+
+In every queued cohort the last old head's marker is +2 to +23 Count
+after the first clear FULL marker. These are signed marker intervals
+across matched independent visits. In one 200→72 cohort, slot 38 still
+shows FULL and the first source after an earlier separate slot-30
+visit reads clear and the successor source. The individual samples
+are retained without imposing a monotone transition.
+
+On the same ROM the pinned ares build matches both queued slot-1 FULL
+and old words, and misses the four already-idle slot-1 FULL pulses.
+It first changes to the successor cursor at slots 34 and 64 for
+72→200 and 200→72, respectively. Selected Mupen gives clear FULL and
+new words at slot 1 in both offered arms. Both reference runs complete
+all 716 visits and retain correct settled payloads. Some selected Mupen
+markers are already set at the first CPU poll. Their decoder intervals
+are left-censored.
+
+The scope ROM SHA-256 is
+`5582048bd1e14ca8ef9cfb50c2eee6c3eab6ad13523b5c4f7781436c0d3c51af`.
+The decoded [MRQ1 fixture](../rdp.md#queued-rsp-issued-medium-dma-successor),
+raw packets, signed intervals, original MRH1 holdout and native
+component receipts are archived under integrated ROM SHA-256
+`c421a28c4a0f2bd738fbcd1fb5081ca14585112a6355c9b932af893b6c14ed19`.
+
+The integrated candidate passes the 1,090-row cold Default and warm
+ALL batches with zero failures or unexpected skips. Both batches
+also pass the independent #1157 fetch timing, #1158 visible-resume
+ordering and #1163 ownership checks.
