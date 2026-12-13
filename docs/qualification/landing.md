@@ -4560,6 +4560,47 @@ packaged ROM bytes.
 The validation archive under the candidate SHA-256 contains both ROMs,
 the full USB transcripts, and the per-ID comparison.
 
+## Split SP write and mapped command fetch
+
+The integrated CWW1 ROM
+`680e334c729fd4f579e3823f50a9ac2bac142cc09b990b9f4db4f4b0ba5431cc`
+completed cold Default and warm `ALL` on the NTSC N64 with Expansion
+Pak and direct SummerCart64 boot. Both batches produced 1,086 rows
+with identical verdicts and no unexpected results. The #1157
+matched-END raw check also passed in both. The linked PGA1
+command-word selector passed 288 of 288 visits on a separate cold
+boot. Both cold CWW1 runs passed 832 of 832 visits. The archive
+under the integrated ROM hash holds both scope ROMs, each console
+packet, the full suite transcript and the pinned native comparisons.
+[Command fetch qualification](contention.md#command-fetch-during-a-176-byte-sp-write)
+
+## Split-writer command placement
+
+CWW2 uses the CWW1 parent `91c1a53b` on current main `f7d9143d`.
+The scored source is `4b8136bc`, built with libdragon
+`e356bf3f56f7` and an empty `ACCU64_SKIP_TESTS` list.
+
+The final integrated ROM completed 1,086 rows in each of cold Default
+and warm ALL on one direct NTSC SC64 boot with an Expansion Pak.
+Both batches have zero failures, zero unexpected skips and identical
+verdicts by ID. The strict #1157 decoder passes both generations.
+The same-setup main fallback was unnecessary.
+
+The original CWW1 scope on the final linked ROM passes all 832 visits
+on an independent direct boot. Its copied grant CPU and RSP images,
+first-grant images and retirement sequence compare byte-for-byte with
+the qualified parent.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Integrated ROM | `ad76a67e98ceed061cd75ee59f729d672e73417a63585587d5ffc97a3f4e7de5` |
+| CWW2 scope ROM | `34ca07f67006ba4524b371b8d3a796444485ced75bf3e2c30d2cf02c559337a7` |
+| CWW1 holdout ROM | `98ced73a813c88726b52879a0c6fc627b39d1ac386b7387d83be6bdd78ea563e` |
+| ELF | `2eeabc019e559eeb5f2c3d09d2656f3d22511bae75d642b09ff55d30b950d024` |
+| Cold and warm transcript | `85776554e8c9bb016b1c5373166dc72a702977d508d2d81ed4239f16f698e1ba` |
+
+[Command placement scope](../contention.md#command-placement-during-the-split-sp-writer)
+
 ## CPU SP_DRAM_ADDR sample aperture
 
 The integrated DSA1 build at source `420ab7bb` completed 1,086 rows

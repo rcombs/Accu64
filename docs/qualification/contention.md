@@ -854,6 +854,51 @@ age-168 CPU read, including the overlap.
 
 [Fixture and audit](../contention.md#command-word-visibility-and-sp-owner-completion)
 
+## Command fetch during a 176-byte SP write
+
+CWW1 (`RUN 1507 000000A0`) passed all 832 visits on each of two
+direct SummerCart64 cold boots on the NTSC N64 with Expansion Pak.
+The scope ROM SHA-256 is
+`9dc8a78031e0e96438e062ef8c3ba0df2d396f3f2d8061700a7bb14c93d94bdb`.
+The console packet SHA-256 values are
+`3ef514c647009242cb3c31ca91669f14e9c4f3e65e7c3ca51235d74c6d57117a` and
+`5ee93c7dc07a5cbac11b8cc293e32447ffb0925f5dc38aa6b00a10f7d70748c8`.
+The archive under integrated ROM SHA-256
+`680e334c729fd4f579e3823f50a9ac2bac142cc09b990b9f4db4f4b0ba5431cc`
+retains both boots, the decoder and the signed native comparisons.
+
+Each boot records 48 phase-matched quiet head/tail pairs. Both
+commands consume the written qword in every pair. RSP-local visits
+verify 80 states with both requests pending per boot. For the
+first END aperture (+79 to +85 Count from release), the head
+backing is written and the tail backing is still initial in all
+eight matched cohorts at programmed probe age 226. The CPU
+read brackets span +231 to +272 and +231 to +277 Count from
+release, respectively. The matching CURRENT reads remain at
+START (+231 to +245 Count). At programmed age 258 both backing
+words have published and CURRENT still reads START. It first
+reads START+8 at the age-274 probe (+279 to +293 Count).
+
+The CPU DRAM and WR_LEN visitors already see +176 bytes and
+`0xff8` at programmed age 242 while STATUS visitors still see
+BUSY. The independent quiet RSP BUSY-clear marker reaches
+Cause.IP2 at +273 to +289 Count for the first END aperture and
++276 to +292 for the second. Local CURRENT stays at START at
+the sampled BUSY slots for both apertures. It also stays at
+START in the first sampled idle slot and reaches START+8 in
+the later idle slot. Separate CPU visits show split backing
+visibility. The samples leave the precise relation of DPC fetch
+to the last SP write and BUSY deassertion between cuts open.
+
+Pinned ares consumes the initial command at the first three
+quiet END ages and exposes 18 local samples with CURRENT at
+START+8 while the writer is busy. Its quiet retirement marker
+for the first END aperture differs by −35 to +3 Count after
+pairing actual openings. Pinned Mupen consumes the written
+commands but exposes neither a both-pending sample nor the
+requested Cause retirement marker. Both native packets pass
+the backing, color and interrupt-acknowledgement witnesses.
+
 ## Post-grant RDRAM page witness
 
 The original control ROM SHA-256 is
@@ -1381,6 +1426,59 @@ Both final build modes reproduce their qualified ROM hashes. All 12 host
 tests and the extracted-reference validation pass.
 
 ![Integrated fast-start summary](../screenshots/console-fast-integrated.png)
+
+## Command placement during the split SP writer
+
+CWW2 (`RUN 1507 000000A4`) passes all 808 visits on each of
+two cold direct SC64 boots, including the writer-off and known-before
+controls. The same-key physical packets agree on all CURRENT, local
+STATUS and command consumption witnesses. The originally qualified
+CWW1 selector passes all 832 visits on the same linked ROM.
+
+The two actual first-END envelopes are +79 to +85 and +127 to +133
+CP0 Count after SP release. Each boot has 160 paired CPU CURRENT
+comparisons and 192 ordered local comparisons between the overlap
+case and disjoint placements. All have intersecting offer and observer
+windows, the same beam stamps, and the same RI snapshots within the
+physical pair.
+
+| Observer | Programmed cut | Recorded bracket after release | Both boots, all writer-on placements |
+| --- | ---: | ---: | --- |
+| CPU CURRENT | +242 Count | +246 to +263 Count | START |
+| CPU CURRENT | +258 Count | +264 to +278 Count | START |
+| CPU CURRENT | +274 Count | +279 to +293 Count | START+8 |
+| RSP CURRENT then STATUS | slot 164 | Marker +243 to +260 Count | START, BUSY |
+| RSP CURRENT then STATUS | slot 188 | Marker +256 to +276 Count | START, BUSY |
+| RSP CURRENT then STATUS | slot 204 | Marker +265 to +286 Count | START, idle |
+| RSP CURRENT then STATUS | slot 216 | Marker +272 to +289 Count | START, idle |
+| RSP CURRENT then STATUS | slot 272 | Marker +315 to +331 Count | START+8, idle |
+
+The writer-off controls already see START+8 at the +258 CPU cut
+and local slot 216. No writer-on local visit sees terminal CURRENT
+followed by BUSY. The two disjoint placements retain their initial
+command, and the overlapping quiet offer consumes the written
+command. The marker brackets include the subsequent IP2 assertion and CPU
+observation latency. The precise SP and DPC edges remain between
+samples.
+
+The locked ares reference gives 47 terminal-CURRENT-followed-by-BUSY
+observations. The published address-only source trial relink reduces
+that to 30, all in the disjoint placements. Waiting for any writer
+reduces it to zero. In the intersecting CPU apertures at the
+programmed +242 cut, the address-only trial still reaches START+8
+for both disjoint placements. The any-writer trial remains at START
+in all three placements. At +258 both trials reach START+8 in all
+writer-on placements, ahead of the consoles. The recorded RI
+snapshots differ between native and physical runs. Mupen completes
+all visits and settled payload checks and misses the timed
+local END and marker guards. The trial's option-off packet is
+byte-identical to the locked ares reference.
+
+The configured ROM SHA-256 is
+`34ca07f67006ba4524b371b8d3a796444485ced75bf3e2c30d2cf02c559337a7`.
+Addressed handoff revision
+`37f9c915d53eebe006344da64543b898c6035493a260adadc190829e878b7114`.
+[Scope and usage](../contention.md#command-placement-during-the-split-sp-writer)
 
 ## Empty DPC END at the SP cursor aperture
 
