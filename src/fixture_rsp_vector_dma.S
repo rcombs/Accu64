@@ -615,3 +615,181 @@ accu_rsb_sled_return:
      nop
     .balign 32
 accu_rsb_sled_end:
+
+    .section .text.accu64.after_scopes.final.42.rsp_vector_phase_cpu,"ax",@progbits
+    .balign 32
+    .globl accu_rvp_cpu, accu_rvp_cpu_end, accu_rvp_release, accu_rvp_offer_a, accu_rvp_offer_b
+    .globl accu_rvp_phase, accu_rvp_sled_end, accu_rvp_tap
+accu_rvp_cpu:
+    addiu   $sp,$sp,-80
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    sd      $fp,64($sp)
+    sd      $ra,72($sp)
+    move    $s0,$a1
+    lw      $s1,0($a0)
+    lw      $s2,4($a0)
+    lw      $s3,8($a0)
+    lw      $s4,12($a0)
+    lw      $s5,16($a0)
+    lw      $s6,20($a0)
+    lw      $s7,24($a0)
+    lw      $fp,28($a0)
+    lw      $k0,32($a0)              /* 0: late; 1: before release; 2: after release */
+
+    li      $t0,ACCU_SCRATCH_BASE+FG_CODE_OFFSET
+    addiu   $t1,$t0,FG_CODE_BYTES-32
+1:  cache   0x14,0($t0)
+    bne     $t0,$t1,1b
+     addiu  $t0,$t0,32
+    lui     $a0,0xa440
+    mfc0    $v1,$9
+    li      $a1,3000000
+2:  mfc0    $t4,$9
+    lw      $t0,16($a0)
+    andi    $t0,$t0,0x3fe
+    addiu   $t0,$t0,-190
+    beqz    $t0,3f
+     subu   $t1,$t4,$v1
+    sltu    $t1,$t1,$a1
+    bnez    $t1,2b
+     nop
+    b       .Lrvp_restore
+     li     $v0,1
+3:  mfc0    $t2,$9
+    lw      $t0,16($a0)
+    mfc0    $t5,$9
+    andi    $t0,$t0,0x3fe
+    addiu   $t0,$t0,-192
+    beqz    $t0,4f
+     subu   $t1,$t5,$v1
+    move    $t4,$t2
+    sltu    $t1,$t1,$a1
+    bnez    $t1,3b
+     nop
+    b       .Lrvp_restore
+     li     $v0,1
+
+4:  sw      $zero,0($a0)
+    sw      $zero,16($a0)
+    sync
+    mfc0    $t6,$9
+    addiu   $t3,$k0,-1
+    bnez    $t3,.Lrvp_release_gate
+     addiu  $t3,$t5,224
+    gate    $t3
+    bal     .Lrvp_tap
+     nop
+.Lrvp_release_gate:
+    addiu   $t3,$t5,RVD_RELEASE_AGE
+    lui     $t2,0xa404
+    li      $k1,FG_RELEASE
+    gate    $t3
+accu_rvp_phase:
+    b       accu_rvp_sled_end        /* Patched entry: 0, 2, 4 or 6 NOPs. */
+     nop
+    .rept 6
+    nop
+    .endr
+accu_rvp_sled_end:
+    mfc0    $t7,$9
+accu_rvp_release:
+    sw      $k1,16($t2)
+    sync
+    mfc0    $t8,$9
+    addu    $s1,$s1,$t8
+    addu    $s2,$s2,$t8
+    addiu   $t3,$k0,-2
+    bnez    $t3,.Lrvp_offers
+     addu   $fp,$fp,$t8
+    gate    $fp
+    bal     .Lrvp_tap
+     nop
+.Lrvp_offers:
+    gate    $s1
+    mfc0    $t9,$9
+accu_rvp_offer_a:
+    sw      $s4,0($s3)
+    mfc0    $v1,$9
+    gate    $s2
+    mfc0    $a0,$9
+accu_rvp_offer_b:
+    sw      $s6,0($s5)
+    mfc0    $a1,$9
+
+    bnez    $k0,.Lrvp_wait
+     nop
+    gate    $fp
+    bal     .Lrvp_tap
+     nop
+.Lrvp_wait:
+    li      $t3,RVD_WAIT_AGE
+    addu    $t3,$t3,$t8
+    gate    $t3
+    mfc0    $t3,$9
+    sw      $t4,0($s0)
+    sw      $t5,4($s0)
+    sw      $t6,8($s0)
+    sw      $t7,12($s0)
+    sw      $t8,16($s0)
+    sw      $t9,20($s0)
+    sw      $v1,24($s0)
+    sw      $a0,28($s0)
+    sw      $a1,32($s0)
+    sw      $a2,36($s0)
+    sw      $a3,40($s0)
+    sw      $v0,44($s0)
+    sw      $t3,48($s0)
+    sync
+    move    $v0,$zero
+.Lrvp_restore:
+    ld      $ra,72($sp)
+    ld      $fp,64($sp)
+    ld      $s7,56($sp)
+    ld      $s6,48($sp)
+    ld      $s5,40($sp)
+    ld      $s4,32($sp)
+    ld      $s3,24($sp)
+    ld      $s2,16($sp)
+    ld      $s1,8($sp)
+    ld      $s0,0($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+
+    .balign 32
+.Lrvp_tap:
+    mfc0    $a2,$9
+accu_rvp_tap:
+    lw      $v0,0($s7)
+    mfc0    $a3,$9
+    jr      $ra
+     nop
+    .org accu_rvp_cpu+FG_CODE_BYTES
+accu_rvp_cpu_end:
+
+    .section .rodata.accu64.after_scopes.final.42.rsp_vector_phase_worker,"a",@progbits
+    .balign 8
+    .globl accu_rvp_split, accu_rvp_split_end, accu_rvp_results_branch, accu_rvp_signal_branch
+    .globl accu_rvp_marker_store, accu_rvp_loop_branch
+accu_rvp_split:
+    bnez    $4,1f
+     nop
+accu_rvp_results_branch:
+    beqz    $3,accu_rvp_results_branch
+     nop
+accu_rvp_signal_branch:
+    b       accu_rvp_signal_branch
+     nop
+1:
+accu_rvp_marker_store:
+    sw      $3,0x170($zero)
+accu_rvp_loop_branch:
+    b       accu_rvp_loop_branch
+     or     $4,$zero,$zero
+accu_rvp_split_end:
