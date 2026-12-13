@@ -3,6 +3,7 @@
 
 #define SP_BREAK_MARK 0x36ad
 #define SP_BREAK_MARK_OFFSET 0x24
+#define SP_BREAK_PHASES 6
 #define SP_BREAK_MAX_SLIDE 96
 #define SP_BREAK_CLEAR_SIGNALS 0x00aaaa00
 

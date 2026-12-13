@@ -4,7 +4,7 @@ struct device_state;
 __attribute__((always_inline)) static inline struct device_state device_state(void);
 
 #include "sp_dma_response_internal.h"
-#include "sp_dma_break.h"
+#include "sp_dma_break_sample.h"
 #include "memory_map.h"
 
 #define BREAK_LATE(name) __attribute__((noinline, section(".text.accu64.after_scopes.final.1.sp_break." #name)))
@@ -16,7 +16,7 @@ enum {
 enum { DMA_BREAK, DMA_STORE_BREAK, DRY_BREAK, PROGRAMS };
 enum { STATUS, BUSY, MI, DATA, PC, FIRST_BROKE, FIRST_IRQ };
 enum {
-    PHASES = 6, SINGLE_TAPS = FIRST_BROKE, DELAYS = 10, COMPACT_DELAYS = 3,
+    PHASES = SP_BREAK_PHASES, SINGLE_TAPS = FIRST_BROKE, DELAYS = 10, COMPACT_DELAYS = 3,
     PER_PHASE = SINGLE_TAPS * DELAYS + 2, PER_VISIT = PER_PHASE * PHASES * PROGRAMS,
     BREAK_OVERLAP_MISSING = 2048,
 };
@@ -29,10 +29,6 @@ static const uint32_t addresses[] BREAK_DATA = {
     [FIRST_BROKE] = 0xa4040010, [FIRST_IRQ] = 0xa4300008,
 };
 
-struct break_plan { uint32_t address, phase, gap, mask; };
-struct break_sample {
-    uint32_t early, issue_lo, issue_hi, read_lo, read_hi, next, value, prior_lo, prior_hi;
-};
 struct break_row {
     uint32_t visit, program, observer, phase, gap, failed;
     struct break_sample sample;
@@ -57,8 +53,6 @@ _Static_assert(sizeof(struct break_plan) == 16 && sizeof(struct break_sample) ==
                sizeof report <= ACCU_probe_packet_BYTES, "BREAK scope wire and scratch layout");
 ACCU_SCRATCH_CHECK(sp_dma_response_source, PRIME_SOURCE + 8 - SOURCE, 16);
 
-extern const uint32_t sp_dma_break_rsp[], sp_dma_break_offer[], sp_dma_break_stop[], sp_dma_break_end[];
-extern void accu_sp_dma_break_sample(struct break_sample *, const struct break_plan *);
 extern void accu_sp_dma_response_dispatch(struct accu_result *result);
 
 static BREAK_LATE(quiet) bool break_quiet(struct device_state d)

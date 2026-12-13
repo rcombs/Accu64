@@ -53,9 +53,14 @@ SECTIONS {
     /* The SP continuation preloads its own worker before the interrupt. */
     ASSERT(SIZEOF(.accu64_overlay_sp_resume_probes) <= 0x4000,
            "SP continuation overlay must fit in distinct I-cache indices")
-    /* The response preloader, anchor and release must coexist in I-cache. */
-    ASSERT(SIZEOF(.accu64_overlay_sp_dma_response_probes) <= 0x4000,
-           "SP DMA response overlay must fit in distinct I-cache indices")
+    /* Keep the original response bodies in distinct I-cache indices. The
+       SPC1 scaffolding may wrap into the table and legacy caller indices,
+       below the first preloaded sampler. */
+    ASSERT(accu_sp_pc_snapshot - ADDR(.accu64_overlay_sp_dma_response_probes) < 0x4000,
+           "SP DMA response bodies must fit in distinct I-cache indices")
+    ASSERT(SIZEOF(.accu64_overlay_sp_dma_response_probes) <=
+           0x4000 + accu_sp_dma_response_cpu - ADDR(.accu64_overlay_sp_dma_response_probes),
+           "SP PC scope tail aliases a response sampler")
     ASSERT(icache_index_program_end - icache_index_program <= IC_INDEX_CODE_BYTES,
            "Indexed I-cache timing image exceeds its scratch view")
     accu_cache_spacing_destination = ACCU_SCRATCH_BASE + ACCU_CACHE_SPACING_CODE_OFFSET;
