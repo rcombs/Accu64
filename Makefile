@@ -98,7 +98,7 @@ late_test_objects += build/ifetch_opcode_row13_late.o
 late_test_objects += build/cop1_mixed.o build/cop1_mixed_program.o
 late_test_objects += build/semantic.o build/semantic_program.o build/cpu_semantics.o build/llsc_semantics.o
 late_test_objects += build/cache_semantics.o build/tlb_semantics.o build/cop1_semantics.o build/pi_semantics.o
-late_test_objects += build/rsp_semantic.o
+late_test_objects += build/rsp_semantic.o build/rsp_vector_semantics.o build/rsp_memory_semantics.o build/rsp_divider_semantics.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
