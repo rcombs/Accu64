@@ -2001,6 +2001,67 @@ and `8c4d9942b71956319d10538d828ca4154491336166bc6960c21cb98bba10c1f2`.
 [Fixture and decoder](../memory.md#first-access-refresh-and-vertical-windows)
 
 
+##### RDRAM page history by predecessor and age
+
+Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
+completed all 168 RAP1 visits on ROM
+`d500703167a6c2c37f84ab4a35fb3b0f0cfa98806964822434941632ca64515a`.
+All 120 signed contrasts per boot had intersecting predecessor
+and demand openings and actual return-to-demand ages within two Count.
+The paused windows lasted 490–769 Count and restored RI throughout.
+Both ROM timing scores are 3 Count against the two-Count minimum.
+
+The table pools both boots with refresh paused. Negative values
+mean the first-named demand is faster. The last column compares the
+dirty victim page against the fetched page after dirty replacement.
+
+| Actual return-to-demand age, Count | Uncached fetched minus other | Clean fetched minus other | Dirty fetched minus other | Dirty victim minus fetched |
+| ---: | ---: | ---: | ---: | ---: |
+| 25 | −4…−3 | −5…−4 | −1…+1 | −5…−4 |
+| 65 | −4…−3 | −3 | 0 | −5 |
+| 92–93 | −4…−3 | −3 | 0 | −6…−5 |
+| 107–108 | −4…−3 | −4…−3 | 0 | −6…−5 |
+| 162–163 | −4…−3 | −5…−3 | −1…0 | −4 |
+| 193–195 | −4…−3 | −4 | −1…+1 | −6…−5 |
+
+At 193–195 Count with refresh paused, the uncached and clean arms
+take 18–19 Count on the fetched page and 22 on the third page. Dirty
+replacement gives 18 on the victim page and 23–24 on the fetched
+and third pages. Both reference engines take 25 on all of those
+final demands.
+
+With automatic refresh enabled, the fetched-page advantage for
+uncached and clean predecessors is 3–4 Count across the sweep.
+At the longest gap the dirty victim page is 4–6 Count faster than
+either of the other two pages. These comparisons
+bound the behavior through the last sampled age. The ordered backing
+guard confirms the dirty word after both loads. It leaves the exact
+writeback publication time open.
+
+Selected ares and Mupen64Plus under lock
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`
+complete all 168 functional arms. Every same-arm timing bracket
+intersects both console witnesses. Both engines give zero for
+all aged paused placement contrasts and miss the ROM timing grade.
+
+The first pilot encountered a stopped beam. The final code aligns
+before stopping VI. During calibration the physical Index Load Tag
+record used the same state bits for the dirty victim and a valid
+refill. The maintained guard checks the valid tag and verifies the
+dirty data through its old and ordered backing witnesses.
+
+The existing #1345 scope passed 96 visits on the same integrated ROM.
+Its packet confirms arena `1D0000` and the same cached predecessor and
+demand placements. The original #1362 version 12 scope passed all
+240 visits on the initial integrated build. The repaired build retains
+its 416 installed bytes at `801DA000`.
+
+The handoff SHA-256 is
+`86156460c462e547d2ea1b8cf02e5c517b4b4c9de173731561256c2f82255075`.
+The exact ROM, ELF, raw packets, Count brackets and signed comparisons
+are in `Accu64Validation/runs/e97fe775c9dac8146a2d371c6fa71154dc8a147b30987189a29c29337da6fa5a/`.
+[Fixture and decoder](../memory.md#rdram-page-history-by-predecessor-and-age)
+
 ## Dirty victims with two intervening walker loads
 
 Two independent cold NTSC N64 boots through an EverDrive-64 X7

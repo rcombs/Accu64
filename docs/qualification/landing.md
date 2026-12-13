@@ -2,6 +2,31 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## RAP1 predecessor age and pending-wrap entry
+
+The scored ROM displays `ee3b54c` and has SHA-256
+`e97fe775c9dac8146a2d371c6fa71154dc8a147b30987189a29c29337da6fa5a`.
+It is based on main `f7d9143` and uses libdragon `e356bf3f56f7` with
+an empty build-time exclusion list. Direct SummerCart64 boot used
+the original NTSC N64 with Expansion Pak and four neutral ports.
+
+Cold Default and same-boot warm ALL each completed 1,086 rows with
+zero unexpected failures or skips and identical verdicts by ID.
+The independent #1157 timing checks passed in both batches. The
+host suite ran 120 cases with seven skips.
+
+The first integrated cartridge reported #1431 setup 1 on cold
+Default. Its warm batch and both exact-main batches passed #1431.
+Setup 1 is the entry device check before the first pending-wrap
+trial. The specific busy device remains unresolved.
+The repaired ROM gives the existing idle conditions a bounded
+settling interval before VI alignment. The three installed #1431
+poll programs, the #1362 version 12 program and the RAP1 program
+compare byte for byte against the first integrated cartridge.
+The repaired cold Default and warm ALL both pass #1431.
+
+[Scoped measurements](memory.md#rdram-page-history-by-predecessor-and-age)
+
 ## DLA1 START address and matched-END cursor phase control
 
 The first DLA1 link
