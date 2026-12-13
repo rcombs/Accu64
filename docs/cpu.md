@@ -917,6 +917,42 @@ USB gives absolute Count and signed FR=1 minus FR=0,
 adjacent minus one NOP and finite minus special-operand
 contrasts. [Console qualification](qualification/cpu.md#paired-fr-modes-for-cop1-packing)
 
+### Mixed memory and arithmetic issue
+
+Use `RUN 797 00000001` for the stopped-scanout CMX1 scope and
+`RUN 797 00000002` for the visible NTSC scope. Export the packet with
+`RAW 797` or use [the cold mailbox](development.md#cold-run-scope-mailbox).
+Decode packets with `tools/check_cop1_mixed.py`.
+
+Each of eight reciprocal visits runs the full matrix. A warmed
+64-iteration loop uses the same input and output addresses, memory
+instruction PCs, branch, arithmetic and pointer operations throughout.
+Each load and store touches its own 16-byte line. The warm target,
+clean conflicting tag and dirty conflicting tag use the same addresses
+and indices. The dirty arm changes a tagged word per donor line and
+verifies every donor word in backing RDRAM after the loop. All arms check
+the loaded register, exact ADD.S and MUL.S result bits, FCSR, output
+lines and untouched words, including both edge canaries.
+
+The integer-load dependency runs through MTC1. The COP1 direct
+schedule does integer pointer work either before ADD.S or immediately
+after it, and assigns the same otherwise idle MTC1 slot afterward.
+The COP1 bridge schedule keeps MTC1 in the same position as the integer
+arm. In independent visits both arithmetic operations read a
+preloaded register with the same input bits. The store uses the same
+preloaded value in a GPR and an FPR. The two ending Count stamps
+separate loop issue and the subsequent SYNC.
+
+Quiet visits run after an empty vertical field with scanout stopped.
+Visible visits start from a bracketed halfline-192 transition with
+a fixed RGBA16 plane. CP0 Status and Cause, raw MI, the diagnostic
+MI mask, idle-device guards and RI refresh readbacks are retained.
+The decoder reports signed within-visit counts and the subset of visible
+comparisons with intersecting measured opening brackets. The guest
+scores the data and setup guards in both scopes and the hot issue
+differentials in the stopped-scanout scope. Refill and visible-scanout
+timing are observations.
+
 ## LW refill history and load-use timing
 
 The four schedules measure one isolated LW, an ordered 128-line walk,
