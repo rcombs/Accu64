@@ -2981,3 +2981,41 @@ The addressed handoff revision is
 `ededf2c063f20e99ab65ff81914185143d6853f0303668cd4e46cd98a16386e2`.
 
 [Fixture and decoder](../memory.md#paced-and-dependent-cpu-reads-after-an-h_start-close)
+
+## Idle KSEG1 read service with an empty DPC range
+
+VGD1 keeps VGC1's held-closed NTSC aperture at line 384 with
+X_SCALE `01C0`, and runs the same cached 64-load code at
+`801A2DF0`. Both cold direct SummerCart64 boots passed all 12
+visits. The 28 within-boot comparisons and 12 cross-boot same-key
+comparisons have intersecting write and load apertures.
+
+| DPC state | STATUS | START / CURRENT / END | First / eight / full Count |
+| --- | --- | --- | --- |
+| Drained | `080` | `1A3C18 / 1A3C20 / 1A3C20` | 21–22 / 139–140 / 1,065–1,066 |
+| Accepted empty | `0A8` | `1A3C20 / 1A3C20 / 1A3C20` | 21–22 / 139–140 / 1,065–1,066 |
+| Frozen, nonempty | `162` | `1A3C20 / 1A3D10 / 1A3E20` | 21–22 / 139–140 / 1,065–1,066 |
+
+The empty-minus-drained, frozen-minus-drained and tap-minus-sham
+intervals were all −1…+1 Count at each load cut. The register tap
+closed 137–140 Count before the first load. Both idle ranges had
+CURRENT at END, DMA_BUSY clear, and no change in the command-busy
+counter across the witness. The frozen list performed initial
+lookahead and held 272 unread bytes throughout the trial. Its
+busy counter advanced with CURRENT held. Thawing reached the
+guarded FullSync and raised raw MI.DP, which cleared on ACK.
+
+All 12 same-key openings for each native replay overlap each cold
+boot. With reference lock `72b80a17b7ad`, ares takes 1,060–1,061
+Count in either idle state and 1,284 in the frozen case. Selected
+Mupen takes 36 in all three. The detached Mupen empty-range trial
+takes 1,060 in both idle cases and 36 under FREEZE. In both Mupen
+runs the frozen cursor stays at START. The ROM scores idle service
+and records signed frozen timings separately.
+
+The exact scoped ROM, decoder, receipts and raw comparisons are
+in `Accu64Validation/runs/c005ece2397f6fe073ac3e93a218575353c81ef71ab28fad9f999414309e0d82/`.
+The addressed request SHA-256 is
+`26b7a6ffb089d062be5f48d0d56fc2ad897b8411cdf8ffb39fb2f4c1a34f4cfc`.
+
+[Fixture and decoder](../memory.md#held-closed-cpu-reads-with-an-empty-dpc-range)

@@ -5357,3 +5357,23 @@ matched every prior-main verdict. Strict #1157 timing and
 120 tests with seven optional skips.
 
 [Phase-matched console and native results](rdp-raster.md#live-vi-writes-with-12-and-24-textured-draws)
+
+## Held-closed CPU service with a latched DPC PIPE_BUSY
+
+The integrated ROM displays `51661d3` and has SHA-256
+`c005ece2397f6fe073ac3e93a218575353c81ef71ab28fad9f999414309e0d82`.
+It uses libdragon `e356bf3f56f7` and an empty exclusion list.
+Cold Default and warm ALL on direct NTSC SummerCart64 each
+completed 1,090 rows. Both recorded 418 matches, 145 timings in
+range, 300 observations, 226 expected skips and one expected fault.
+Both generations preserve the prior-main verdicts and pass strict
+#1157 timing and #1163 chronology. The host suite ran 120 tests
+with seven optional skips.
+
+Both independent VGD1 cold scopes passed 12 arms. The original
+VGC1 held-closed witness passed its 54-arm replay. The original
+installed H_START, cadence and VI service images retain their
+machine bytes. The archive verifies the final documentation-only
+rebuild against the loaded content of the qualified ROM.
+
+[Phase-matched console and native results](memory.md#idle-kseg1-read-service-with-an-empty-dpc-range)
