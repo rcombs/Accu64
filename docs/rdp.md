@@ -3969,6 +3969,326 @@ python3 -B tools/check_rdp_late_refill.py capture.bin --check
 
 [Direct console qualification](qualification/graphics-scheduling.md#one-cpu-writeback-during-the-late-rsp-refill)
 
+### Single-row wide IMEM progress
+
+`RUN 1434 00000004` selects WIM1. A resident issuer below
+IMEM `080` offers one `0F80`-byte RDRAM read to `1080`.
+The terminal local cursor wraps to `1000`. The two sources
+start at offsets `330` and `380` within the same 2 KiB page.
+Both cross the same two page boundaries and carry identical
+tagged bytes. The RDP is idle, and the same blank NTSC
+halfline-192 Count gate controls both source placements.
+
+One observer reads SP_STATUS around the RSP signals immediately
+before and after RD_LEN, and tracks the first BUSY and first
+clear after BUSY. A separate observer reads only SP_DRAM_ADDR.
+It records the first cursor advance, both page transitions
+and terminal advance. A CPU Count-only visit provides the
+no-early-read control. The Cause.IP2 visit avoids SP MMIO
+during the aperture and samples the signal set by the resident
+RSP after its first zero-BUSY read. All four observers use
+the same issuer and final payload checks.
+
+The Count brackets are CPU observations of register or signal
+publication. The final byte checks cover the entire incoming
+row, the resident IMEM region and both source guards. The
+terminal cursor, resident work count, raw MI.SP and interrupt
+ACK are retained independently. The decoder reports alignment
+contrasts at intersecting launch apertures and combines the
+offer and cursor brackets only as a comparison across visits.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000004, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem.z64 1434 00000004
+python3 -B tools/check_rsp_wide_imem.py report.bin --check --json decoded.json
+```
+
+### Wide IMEM register-only observer
+
+`RUN 1434 00000008` selects WIO1. It reuses WIM1's resident issuer,
+both guarded source addresses, `1080` destination, idle RDP and closed
+NTSC scanout. Reciprocal visits use both original halfline-192 launch
+gates. One visit reads only CP0 Count and Cause during DMA. Matched visits
+sample Count, SP_STATUS or the idle DPC_STATUS every 40 or 80 Count.
+SP_STATUS and DPC_STATUS use the same uncached load instruction. The
+Count substitute occupies the same slot in the same warmed code
+address. The sampler warms its entire body before waiting for the
+absolute launch gate.
+
+The only store from the release opening through the observation
+window is the clear-HALT command. The sampler retains the first and
+last slot values, their OR, the read-opening timestamps, number of
+reads, maximum lateness and the last BUSY / following idle bracket
+in registers. It publishes after the aperture. The independent
+Cause.IP2 bracket includes any time spent inside a sampled read. Raw
+MI.SP, ACK, settled cursors, resident BUSY-loop iterations, source
+guards and the complete IMEM verification are recorded afterward.
+The decoder reports signed differences only for intersecting
+halfline and launch-age brackets.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000008, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-observer.z64 1434 00000008
+python3 -B tools/check_rsp_wide_observer.py report.bin --check --reference console.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#wide-imem-register-only-observer)
+
+### Wide IMEM with cached CPU data accesses
+
+`RUN 1434 0000000C` selects WIC1. It retains the WIM1 issuer, its two
+source offsets and payload, and the closed halfline-192 launch gates.
+The sampler prewarms all instruction lines and prepares the data cache
+before aligning the beam. It uses the same virtual load address and
+instruction for a hot line, a clean same-index victim and a dirty
+same-index victim. The sampler advances by 16 bytes per tap. The
+register-only control substitutes one instruction at that same PC.
+A hot-store control pairs the hot load with a cached store to an
+independently prewarmed line at a disjoint index. All other arms use a
+NOP in the store slot. The quiet control samples only CP0 Cause and
+Count during the aperture.
+
+The test schedules the accesses every 64 or 96 Count and keeps the
+timestamps and checksum in registers. It records both the first
+Cause.IP2 bracket between accesses and a second Cause read after the
+last scheduled access, before publishing the samples. Settled raw MI.SP,
+ACK, the terminal cursor and the resident loop count come from WIM1's
+common completion checks. The test verifies which victim first words
+reached backing RAM and verifies the logging words before and after an
+explicit post-aperture cache writeback. Those are settled data checks.
+The decoder retains CPU service times, signed interrupt differences at
+intersecting launch brackets and the cache checks separately.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 0000000C, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-cache.z64 1434 0000000c
+python3 -B tools/check_rsp_wide_refill.py report.bin --check --reference console.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#wide-imem-with-cached-cpu-data-accesses)
+
+### Wide IMEM with cached write allocation
+
+`RUN 1434 00000010` selects WIC2. The same WIC1 sampler, fixed
+execution address, cache indices and launch gates support three
+additional arms. They use a zero-word cached SW to the original
+load address with warm, clean-victim and dirty-victim preparation.
+The SW replaces the LW at the same instruction slot. The Count
+stamps, Cause polling, address step and remaining instructions
+are shared. The hit, clean and dirty LW arms run in the same
+reciprocal visits for paired comparison.
+
+The packet retains the first, maximum and last access bracket,
+the independent post-replay Cause.IP2 sample and the resident RSP
+loop count. After the aperture, it checks the destination tags
+and reads the cached words and their untouched neighbors. It
+separately checks old backing and the words published by explicit
+writeback. Displaced victim writes and new demand writes have
+separate witnesses. The decoder also reports a four-arm contrast
+for the additional dirty penalty under SW versus LW at intersecting
+launch brackets.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000010, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-allocate.z64 1434 00000010
+python3 -B tools/check_rsp_wide_refill.py report.bin --check --reference console.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#wide-imem-with-cached-write-allocation)
+
+### Wide IMEM with a faster cache cadence
+
+`RUN 1434 00000014` selects WIC3. It adds the nominal 48-Count
+cadence to the WIC2 load and store matrix and retains its 64- and
+96-Count controls in the same reciprocal visits. The demand
+instruction stays at the original installed PC. Demand, victim
+and logging line placements, both DMA sources and all cache
+tags, data and backing checks use the WIC2 fixture. The new
+cadence has the same 19-line footprint as the 64-Count control.
+
+The sampler follows the next scheduled deadline and issues a
+late access as soon as the loop reaches it. It packs each
+opening's lateness into three CPU registers after the access.
+It publishes the record after the aperture. The packet
+retains the actual access count, raw endpoints and maximum
+lateness. The decoder reconstructs per-slot Count openings,
+their gaps and overruns, and compares IRQ brackets at
+intersecting launch phases. A packed value saturated at
+1,023 Count is marked as a lower bound for intermediate samples. The original WIC2 selector has its own
+qualified sampler and packet.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000014, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-fast.z64 1434 00000014
+python3 -B tools/check_rsp_wide_refill.py report.bin --check --reference console.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#wide-imem-with-a-faster-cache-cadence)
+
+### Wide IMEM with per-access close timing
+
+`RUN 1434 00000018` selects WIC4. It uses the WIC3 matrix, launch
+brackets, demand PC, and tag and backing checks. One subtraction
+in the existing branch delay slot sends opening-to-close deltas
+to the same register packer. The original WIC3 selector continues
+to export actual openings. Both selectors retain first and last
+raw Count stamps and the maximum access duration.
+
+The decoder can pair WIC4 with a separate WIC3 capture at the
+same phase. It reports each access duration and opening gap and
+estimates the remaining time from access close to the next
+opening. The estimate combines independent visits and includes
+the sampler and its scheduling work between accesses. The
+per-access trace measures the interval between the CPU Count
+stamps.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000018, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-close.z64 1434 00000018
+python3 -B tools/check_rsp_wide_refill.py closes.bin --check --openings openings.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#wide-imem-with-per-access-close-timing)
+
+### Wide IMEM with one cached CPU demand
+
+`RUN 1434 0000001c` selects the single-demand scope on NTSC
+with the Expansion Pak. The extended packet is WIS2.
+It uses the original resident RSP issuer and the 3,968-byte row
+from physical `0x270330` into IMEM `0x1080`. VI has width 320,
+`H_START=0` and an empty `V_START=0x03ff0000`. The release is
+scheduled after halfline 190→192. The demand sweep uses nominal
+release-relative gates 288–312 in two-Count steps, in forward
+and reverse order.
+
+| Placement | RSP source | CPU demand | CPU victim |
+| --- | ---: | ---: | ---: |
+| Overlap | `0x270330` | `0x276a40` | `0x270a40` |
+| Separated | `0x270330` | `0x676a40` | `0x570a40` |
+
+The demand PC is `0x802721e0`. Both placements use the same
+cache index and page offsets. In the overlap pair a dirty victim
+can write one changed canary in the DMA source row. The separated
+pair moves both CPU addresses while holding the RSP source
+fixed. It compares two physical layouts without requiring a
+hardware bank decode. The canary copied by DMA, backing data,
+data-cache tags, resident IMEM and guard words are checked
+separately from timing.
+
+Each phase compares a dependent cached LW with clean and dirty
+victims, a DMA-off replay that substitutes a NOP for the RSP
+`RD_LEN` write, and a register-only CPU replay at the demand PC.
+The LW is bracketed with Count and a dependent XOR. Results stay
+in registers until the end of the aperture. Separate cursor
+visits substitute a single SP_DRAM_ADDR read at the same PC.
+WIS2 keeps the original 320 WIS1 visits in order, including the
+288- and 312-Count taps. It appends reciprocal sweeps at 224,
+248, 280, 296, 304, 320, 332, 344, 464, 488, 512, 560 and
+624 Count after release in both layouts. Each new visit uses
+the same RSP program and clean cache preparation as the
+original cursor controls.
+
+The packet retains the beam and release brackets, CPU access
+endpoints, raw Cause samples, and post-drain Cause.IP2 bracket.
+Terminal SP/MI, ACK and final IMEM are checked after the timed
+window. An already asserted dry-arm IP2 has a release-to-first-
+positive bracket.
+
+The decoder reports signed Count by operation, placement and
+visit. It identifies comparisons that intersect at the sampled
+release and CPU opening, both relative to the beam and relative
+to release. It accepts both WIS1 and WIS2 and reports cursor
+values and independent below/at-or-above samples for the source
+page boundaries at `0x270800` and `0x271000`, the overlapping
+word at `0x270a40`, and the terminal cursor. The Count bracket
+combines separate visits and describes public cursor progress.
+The copied IMEM canary remains the source-data witness.
+WIC4 retains the sustained-load trace.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 0000001c, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-single.z64 1434 0000001c
+python3 -B tools/check_rsp_wide_single.py report.bin --check --reference console.bin
+```
+
+[Original single-demand qualification](qualification/graphics-scheduling.md#wide-imem-with-one-cached-cpu-demand) · [Cursor sweep qualification](qualification/graphics-scheduling.md#wide-imem-single-read-cursor-sweep)
+
+### Wide IMEM refill and cursor phase sweep
+
+`RUN 1434 00000030` selects WIS3 on NTSC with an Expansion
+Pak. It uses WIS2's `0x270330` source, full 3,968-byte
+IMEM row, clean victim and both original placements.
+The installed LW at `0x802721e0` and its Count and
+dependent-XORI instructions have the original addresses and
+encoding.
+
+A warmed instruction delay advances the same opening by two
+CPU clocks per programmed step. The sweep uses 27 release-relative
+steps from +288 through +314 Count, with margins around the
++292…+312 region. The CPU chooses the delay before the HALT
+write. The two visits reverse the entire matrix. Each
+placement and step has four separately staged executions.
+
+- One dependent LW with live wide IMEM DMA
+- The same LW with the RSP RD_LEN replaced by NOP
+- One SP_DRAM_ADDR read at the LW slot with live DMA
+- The same SP_DRAM_ADDR read with RD_LEN replaced by NOP
+
+The CPU records each timed slot's own opening and return, the
+release and beam brackets, and the post-drain Cause.IP2
+bracket. The raw public address and terminal SP/MI and ACK
+fields accompany the original cache, backing and payload
+guards. The dry cursor must retain its preceding value.
+
+The decoder keeps the before-write Count label separate from
+the full release-relative aperture. It matches observed
+openings for the CPU comparison and the independent register
+taps, and marks which remapped-minus-original comparisons of
+the two live-minus-off timings have intersecting apertures.
+The public address records the value returned during its read
+bracket.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000030, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-phase.z64 1434 00000030
+python3 -B tools/check_rsp_wide_single.py report.bin --check --reference console.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#wide-imem-refill-and-cursor-phase-sweep)
+
+### Wide IMEM source phase
+
+`RUN 1434 00000034` selects WIS4, a companion to the original
+WIS3 selector. The 3,968-byte DMA row starts at `0x270370`,
+64 bytes after the original start in the same 2 KiB page.
+The first-page part of the transfer is 1,168 bytes instead of
+1,232. The source is seeded with the same ordered payload and
+guard words. The CPU demand and victim addresses and both
+reciprocal orders stay fixed. The separated victim keeps its
+original clean contents. The overlapping victim contains
+the source word at that physical address.
+
+The same installed sampler runs the two original placements,
+four independently staged live/off LW and cursor arms, and
+one-Count steps from +282 through +308. Both sweeps cover the
+public cursor steps to `0x270a00` and `0x270a80`. Each
+bracket retains the observed beam and release phase and the
+completed Cause.IP2 witness. Returned cursor words are shown
+as absolute addresses, advance from the source start, and
+offset from the common `0x270800` page boundary.
+
+The decoder pairs WIS4 against WIS3 by reciprocal visit,
+placement and programmed delay and reports their common
+measured opening brackets. Both the signed live-minus-off
+LW contrast and its signed change across source phases are
+available for each matched opening.
+
+```sh
+# USB commands on accu64.z64: RUN 1434 00000034, then RAW 1434
+python3 -B tools/scope_mailbox.py select accu64.z64 wide-imem-source-phase.z64 1434 00000034
+python3 -B tools/check_rsp_wide_single.py relocated.bin --check --reference original.bin
+```
+
 ## Graphics RSP yields with a live list wrap
 
 ID 1145 uses the #381 graphics and audio scalar workloads, two
@@ -3997,6 +4317,7 @@ separately from fetch completion. The fixture scores the ownership
 and event sequence. Absolute Count brackets are measured as
 qualification evidence.
 [Raw report format](results.md#text)
+
 
 ### Signed renderer tail
 
