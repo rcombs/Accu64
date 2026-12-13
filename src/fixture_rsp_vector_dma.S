@@ -392,7 +392,7 @@ accu_rvc_sp_end:
     .section .text.accu64.after_scopes.final.39.rsp_access_cpu,"ax",@progbits
     .balign 32
     .globl accu_rva_cpu, accu_rva_cpu_end, accu_rva_body, accu_rva_release, accu_rva_body_end
-    .globl accu_rva_mi, accu_rva_status, accu_rva_store, accu_rva_sync, accu_rva_readback
+    .globl accu_rva_mi, accu_rva_status, accu_rva_store, accu_rva_sync, accu_rva_readback, accu_rva_prefill_end
 accu_rva_cpu:
     addiu   $sp,$sp,-80
     sd      $s0,0($sp)
@@ -410,6 +410,7 @@ accu_rva_cpu:
     lw      $s4,16($a0)              /* Register fallback for MI. */
     lw      $s5,20($a0)              /* Register fallback for SP status. */
     lw      $s6,24($a0)              /* Register fallback for readback. */
+accu_rva_prefill_end:
     addiu   $t0,$a2,accu_rva_cpu_end-accu_rva_cpu
 1:  cache   0x14,0($a2)
     addiu   $a2,$a2,32
@@ -580,3 +581,37 @@ accu_rsd_consumers:
     andi    $v1,$v0,0x81
     mfc0    $s7,$9
 accu_rsd_consumers_end:
+
+    .section .rodata.accu64.after_scopes.final.41.rsp_status_spacing,"a",@progbits
+    .balign 4
+    .globl accu_rsb_body, accu_rsb_body_end, accu_rsb_store_sham
+accu_rsb_body:
+    mfc0    $s1,$9                     /* Opening before the route and offer */
+    nop                              /* Branch to the warmed sled for a spaced visit */
+    sw      $s6,16($t3)                /* Fixed store PC, including the branch delay slot */
+    sync                              /* The sled returns here */
+    mfc0    $s2,$9                     /* Load opening */
+    lw      $v0,16($t3)
+    mfc0    $s3,$9                     /* Return cut before any use of the value */
+    andi    $v1,$v0,0x81
+    mfc0    $s7,$9
+    mfc0    $k1,$9
+    andi    $a0,$v0,0x81
+    nop
+    nop
+    mfc0    $a2,$9
+accu_rsb_body_end:
+accu_rsb_store_sham:
+    or      $zero,$s6,$zero
+
+    .balign 32
+    .globl accu_rsb_sled, accu_rsb_sled_return, accu_rsb_sled_end
+accu_rsb_sled:
+    .rept 32
+    nop
+    .endr
+accu_rsb_sled_return:
+    b       accu_rsb_sled_return     /* Replaced with a branch to the fixed SYNC slot */
+     nop
+    .balign 32
+accu_rsb_sled_end:
