@@ -2479,6 +2479,29 @@ python3 tools/scope_mailbox.py select accu64.z64 vi-transition.z64 1437 00000013
 python3 tools/check_rdp_vi_transition.py capture.bin --check --json vi-transition.json
 ```
 
+#### Live VI writes with different amounts of draw work
+
+`RUN 1437 00000014` selects VDT2. The 12- and 24-draw lists
+share VDT1's aligned 96×24 geometry, resident TMEM, OtherModes,
+surfaces, and first-12-draw command prefix. Both use the
+original halfline-400 END aperture. The VI store issues at
+the original target or 12,288 Count later in the same stream.
+The installed sampler uses the same instruction addresses.
+Only the pre-write, write and poll deadlines move at the later gate.
+
+H_START zero and pixel-type zero each pair with a same-register
+rewrite. Terminal CURRENT and raw MI.DP are measured on separate
+visits in reciprocal order. The guest scores the two effects
+within each measured frontier and records the pre-write cursor,
+beam and signed timing brackets. The packet verifies the command
+prefix, full lists, texture, surfaces, guards and final DP ACK.
+VDT1 provides the original 48-draw, NoOp and parked holdouts.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 vi-remaining.z64 1437 00000014
+python3 tools/check_rdp_vi_transition.py capture.bin --check --json vi-remaining.json
+```
+
 ### VI scanout and the post-END fetch cursor
 
 ID 1478 extends the paced FullSync setup
