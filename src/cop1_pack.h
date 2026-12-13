@@ -8,6 +8,7 @@ enum {
     COP1_FR_ID = 699,
     COP1_PACK_ID = 796,
     COP1_EDGE_ID = 797,
+    COP1_MIX_QUIET = 1, COP1_MIX_VISIBLE = 2,
     COP1_WINDOW_INDEX = 0x400,
     COP1_WINDOW_ALIAS = 8192,
     COP1_WINDOW_LINES = 128,
@@ -19,6 +20,8 @@ void accu_cop1_begin_timing(void);
 void accu_cop1_restore_timing(void);
 void accu_cop1_pack(struct accu_result *);
 void accu_cop1_edges(struct accu_result *);
+void accu_cop1_edge_select(struct accu_result *);
+void accu_cop1_edges_discard(void);
 extern const struct accu_test accu_cop1_fr_tests[];
 
 struct text_chunk;

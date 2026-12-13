@@ -308,7 +308,7 @@ void accu_cop1_report(unsigned, const struct accu_result *, struct text_chunk *,
 ACCU_TEST_TABLE(accu_cop1_tests) = {
 #include "cop1_cases.inc"
     {COP1_PACK_ID, "COP1 16.16 matrix packing", accu_cop1_pack, .emit = accu_cop1_report},
-    {COP1_EDGE_ID, "COP1 packing single-edge timing", accu_cop1_edges, .emit = accu_cop1_report},
+    {COP1_EDGE_ID, "COP1 packing single-edge timing", accu_cop1_edge_select, .emit = accu_cop1_report},
     {0},
 };
 

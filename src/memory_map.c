@@ -1,4 +1,5 @@
 #include "memory_map.h"
+#include "cop1_pack.h"
 #include "rsp_vector_issue.h"
 #include "ai_setup.h"
 #include "refresh.h"
@@ -193,6 +194,7 @@ static inline bool manual_current_profile(uint32_t address)
 bool accu_memory_map_select(unsigned id, uint32_t address)
 {
     if (!address ||
+        (id == COP1_EDGE_ID && address <= COP1_MIX_VISIBLE) ||
         (id == RDP_FIRST_EXTENSION_ID &&
          (address == RDP_FIRST_EXTENSION_WARM_SCOPE || address == RDP_FIRST_EXTENSION_COLD_SCOPE)) ||
         (id == RDP_BLEND_FIFO_ID &&

@@ -208,6 +208,13 @@ static void hot_score_timing(struct accu_result *result)
     }
 }
 
+/* The mixed scope replaces the row's previous timing observation. */
+__attribute__((noipa, section(".text.accu64.after_scopes.final.33.cop1_edges")))
+void accu_cop1_edges_discard(void)
+{
+    edge_trace = NULL;
+}
+
 __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
 {
     if (!edge_trace) {
