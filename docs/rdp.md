@@ -1952,6 +1952,33 @@ summary also reports signed changes from stopping VI at each
 depth setting.
 [Console qualification](qualification/graphics-scheduling.md#long-post-sp-tail-with-far-and-near-depth-clears)
 
+#### GPU color writes across the depth buffer
+
+`RUN 1486 00000008` extends the long post-SP test with a second primer
+list after the original near clear and FullSync. It fills a 256-by-48
+RGBA16 rectangle with `FFFCFFFC` before restoring the original color
+base and acknowledging a second FullSync. The alias base at `001D5020`
+covers Z rows 8–55. The disjoint base at `001A5020` is in the same
+1 MiB address region. All four arms use the original measured list,
+textures, surface addresses and RSP END/BREAK schedule.
+
+The far, near, disjoint and aliased cases reverse order across two visits
+at each of halflines 192 and 416. Both H_START-zero VI modes are included.
+Four uncached words straddle the written depth range, and four words
+witness the disjoint fill and its two guards. The ROM checks those words,
+the separate FullSync and ACK, and final color/depth hashes and guards.
+The mixed final hashes use the corresponding rows of the far warmup and
+the near clear elsewhere. The version 12 packet retains the original
+Count-bracketed final SP, three CURRENT cuts, terminal CURRENT and raw
+MI.DP. The decoder reports signed contrasts for each visit and phase.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 depth-history.z64 1486 00000008
+python3 tools/check_rdp_depth_history.py report.bin --check --summary
+```
+
+[Console qualification](qualification/graphics-scheduling.md#gpu-color-writes-across-the-depth-buffer)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
