@@ -58,6 +58,8 @@ enum { CPU_INTEGER_ROWS = 17, SI_IRQ_WAIT_ROWS = 2, FROZEN_RDP_ROWS = 1 };
 enum { CONFIG_TESTS = 5 };
 /* Include the optional rows even when several are enabled together. */
 enum { DEFAULT_SCOPE_ROWS = 8 };
+/* Exact instruction and DMA matrices registered by the semantic overlays. */
+enum { SEMANTIC_ROWS = 0, SEMANTIC_FIRST = 1600, SEMANTIC_LAST = 2147 };
 enum {
     PROBE_ROWS = FILL4_SCISSOR_LAST - FILL4_SCISSOR_FIRST + 1 +
                  FILL4_TRIANGLE_LAST - FILL4_TRIANGLE_FIRST + 1 +
@@ -68,7 +70,7 @@ enum {
                    SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
                    SI_IRQ_WAIT_ROWS + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + \
                    ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + MAP_END - MAP_FIRST + \
-                   CONFIG_TESTS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS)
+                   CONFIG_TESTS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS + SEMANTIC_ROWS)
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -388,7 +390,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
             accu_skip(&rows[i].result, 1); /* A transfer still owns shared RDRAM. */
             continue;
         }
-        bool quiet_bus = id == IFETCH_DEMAND_ID || id == CPU_COPY64_ID || id == RDP_DRAINED_FREEZE_ID || id == RDP_STARTUP_ID || id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID || id == RDP_END_ISSUE_ID || id == RDP_SHORT_SP_ID || id == RDP_SHORT_ROWS_ID || id == RDP_FETCH_DMA_ID || id == RDP_LATE_SP_ID || id == RDP_RING_RESTART_ID || id == RSP_DMA_512_ID || id == RSP_DMA_512_VIS_ID || id == RSP_DMEM_READ_ID || id == RSP_DMEM_ROLLOVER_ID || (id >= MAP_FIRST && id < MAP_END) ||
+        bool quiet_bus = (id >= SEMANTIC_FIRST && id <= SEMANTIC_LAST) || id == IFETCH_DEMAND_ID || id == CPU_COPY64_ID || id == RDP_DRAINED_FREEZE_ID || id == RDP_STARTUP_ID || id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID || id == RDP_END_ISSUE_ID || id == RDP_SHORT_SP_ID || id == RDP_SHORT_ROWS_ID || id == RDP_FETCH_DMA_ID || id == RDP_LATE_SP_ID || id == RDP_RING_RESTART_ID || id == RSP_DMA_512_ID || id == RSP_DMA_512_VIS_ID || id == RSP_DMEM_READ_ID || id == RSP_DMEM_ROLLOVER_ID || (id >= MAP_FIRST && id < MAP_END) ||
                          (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
                          (id >= 500 && id < 600) || (id >= COP1_FR_ID && id <= REFILL_PAGE_QUIET_ID) ||
                          (id >= 1200 && id <= VI_ROLLOVER_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
@@ -415,7 +417,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
         if (!quiet_bus || available) {
             if (trace_progress)
                 progress("TEST BEGIN", id);
-            if (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) {
+            if ((id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) || (id >= 2000 && id <= 2003)) {
                 /* A completed flashcart transfer can leave raw MI.PI set
                  * between USB commands. The runner owns that idle PI. */
                 clear_idle_pi_interrupt();
@@ -1850,7 +1852,7 @@ int main(void)
      * let the phase trace spill into the result rows. */
     const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + CONFIG_TESTS
                                  + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS +
-                                 (MAP_END - MAP_SP_IMEM_LD_STALL);
+                                 (MAP_END - MAP_SP_IMEM_LD_STALL) + SEMANTIC_ROWS;
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
     const size_t growth = row_bytes - old_row_bytes;

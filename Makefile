@@ -96,6 +96,8 @@ late_test_objects += build/rdp_row_publication.o
 late_test_objects += build/rdp_read_width.o build/rdp_read_width_program.o
 late_test_objects += build/ifetch_opcode_row13_late.o
 late_test_objects += build/cop1_mixed.o build/cop1_mixed_program.o
+late_test_objects += build/semantic.o build/semantic_program.o
+late_test_objects += build/rsp_semantic.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
