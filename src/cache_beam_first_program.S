@@ -131,3 +131,88 @@ accu_cache_beam_first_cause:
     mfc0    $t2,$13
 accu_cache_beam_first_sw:
     sw      $t4,0($s1)
+
+#include "cache_row_age.h"
+
+    .section .text.accu64.after_scopes.final.3.cache_row_age_program,"ax",@progbits
+    .balign 32
+    .globl accu_cache_row_age_work, accu_cache_row_age_work_end
+    .ent accu_cache_row_age_work
+
+    .macro row_tag address,offset
+    cache   0x05,0(\address)
+    nop
+    nop
+    nop
+    mfc0    $t4,$28
+    nop
+    sw      $t4,\offset($sp)
+    .endm
+
+accu_cache_row_age_work:
+    /* Use a fixed, disjoint scratch frame. The predecessor's alias
+       changes between arms while both load PCs stay fixed. */
+    move    $a3,$sp
+    move    $sp,$a0
+    mfc0    $t4,$28
+    mfc0    $t5,$29
+    sw      $t4,ROW_SAVED_TAGLO($sp)
+    sw      $t5,ROW_SAVED_TAGHI($sp)
+    lw      $t0,ROW_PREDECESSOR($sp)
+    lw      $t1,ROW_DEMAND($sp)
+    lw      $t2,ROW_TRIGGER($sp)
+    lw      $t3,ROW_SPACING($sp)
+    sll     $a2,$t0,3
+    srl     $a2,$a2,3
+    lui     $t4,0x8000
+    or      $a2,$a2,$t4
+    row_tag $a2,ROW_PRE_TAG
+    row_tag $t1,ROW_DEMAND_TAG
+    .balign 32
+1:  mfc0    $t4,$9
+    subu    $t4,$t4,$t2
+    bltz    $t4,1b
+     nop
+    mfc0    $a1,$9
+    mfc0    $t5,$9
+    lw      $v0,0($t0)
+    xori    $v0,$v0,0x5e37
+    mfc0    $t6,$9
+    mfc0    $t9,$9
+    addu    $t3,$t3,$t6
+    addiu   $t3,$t3,-2
+2:  mfc0    $t4,$9
+    subu    $t4,$t4,$t3
+    bltz    $t4,2b
+     nop
+    mfc0    $a2,$9
+    mfc0    $t7,$9
+    lw      $v1,0($t1)
+    xori    $v1,$v1,0x5e37
+    mfc0    $t8,$9
+    mfc0    $t2,$9
+    sw      $t5,ROW_PRE_OPEN($sp)
+    sw      $t6,ROW_PRE_CLOSE($sp)
+    sw      $t7,ROW_DEMAND_OPEN($sp)
+    sw      $t8,ROW_DEMAND_CLOSE($sp)
+    sw      $v0,ROW_PRE_VALUE($sp)
+    sw      $v1,ROW_DEMAND_VALUE($sp)
+    sw      $a1,ROW_PRE_ADJACENT($sp)
+    sw      $a2,ROW_DEMAND_ADJACENT($sp)
+    sw      $t9,ROW_PRE_CLOSING($sp)
+    sw      $t2,ROW_DEMAND_CLOSING($sp)
+    sll     $a2,$t0,3
+    srl     $a2,$a2,3
+    lui     $t4,0x8000
+    or      $a2,$a2,$t4
+    row_tag $a2,ROW_PRE_TAG_AFTER
+    row_tag $t1,ROW_DEMAND_TAG_AFTER
+    lw      $t4,ROW_SAVED_TAGLO($sp)
+    lw      $t5,ROW_SAVED_TAGHI($sp)
+    mtc0    $t4,$28
+    mtc0    $t5,$29
+    jr      $ra
+     move   $sp,$a3
+    .balign 32
+accu_cache_row_age_work_end:
+    .end accu_cache_row_age_work

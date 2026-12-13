@@ -294,11 +294,15 @@ done:
     accu_exact(result, r->failed, 0);
 }
 
+#include "cache_row_age.inc"
+
 extern void accu_cache_beam_first(struct accu_result *);
 
 BEAM_LATE(dispatch) void accu_cache_beam_first_profile(struct accu_result *result, unsigned scope)
 {
-    if (scope == ACCU_CACHE_BEAM_GATES)
+    if (scope == ACCU_CACHE_ROW_AGE)
+        row_age_scope(result);
+    else if (scope == ACCU_CACHE_BEAM_GATES)
         run_gates(result);
     else
         accu_cache_beam_first(result);

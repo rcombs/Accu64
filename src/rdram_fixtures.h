@@ -129,6 +129,8 @@ enum {
     ACCU_beam_copy_dest_OFFSET = 0x3a700, ACCU_beam_copy_dest_BYTES = 32,
     ACCU_beam_store_trial_OFFSET = 0x3a800, ACCU_beam_store_trial_BYTES = 0x100,
     ACCU_beam_gates_guard_OFFSET = 0x3a900, ACCU_beam_gates_guard_BYTES = 16,
+    ACCU_row_age_trial_OFFSET = 0x3aa00, ACCU_row_age_trial_BYTES = 0x100,
+    ACCU_row_age_stack_OFFSET = 0x3ac00, ACCU_row_age_stack_BYTES = 0x80,
     ACCU_ic_index_code_OFFSET = IC_INDEX_CODE_OFFSET, ACCU_ic_index_code_BYTES = IC_INDEX_CODE_BYTES,
     ACCU_ic_index_target_OFFSET = IC_INDEX_TARGET_OFFSET, ACCU_ic_index_target_BYTES = IC_INDEX_LINE * IC_INDEX_LINES,
     ACCU_ic_fill_code_OFFSET = ICF_CODE_OFFSET, ACCU_ic_fill_code_BYTES = ICF_CODE_BYTES,
@@ -189,6 +191,8 @@ ACCU_SCRATCH_BEFORE(dcr_work, probe_packet);
 ACCU_SCRATCH_CHECK(sp_absent_mix_code, 0x100, 32);
 ACCU_SCRATCH_BEFORE(sp_absent_mix_code, sp_absent_mix_saved);
 ACCU_SCRATCH_BEFORE(sp_absent_mix_saved, probe_packet);
+ACCU_SCRATCH_CHECK(row_age_trial, 0x100, 32);
+ACCU_SCRATCH_CHECK(row_age_stack, 0x80, 32);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
 ACCU_SCRATCH_CHECK(raster_footprint_code, ACCU_RASTER_FOOTPRINT_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(texture_rows_code, 0x400, 32);
@@ -215,7 +219,9 @@ ACCU_SCRATCH_BEFORE(beam_copy_source, beam_first_same);
 ACCU_SCRATCH_BEFORE(beam_first_same, beam_copy_dest);
 ACCU_SCRATCH_BEFORE(beam_copy_dest, beam_store_trial);
 ACCU_SCRATCH_BEFORE(beam_store_trial, beam_gates_guard);
-ACCU_SCRATCH_BEFORE(beam_gates_guard, beam_first_other);
+ACCU_SCRATCH_BEFORE(beam_gates_guard, row_age_trial);
+ACCU_SCRATCH_BEFORE(row_age_trial, row_age_stack);
+ACCU_SCRATCH_BEFORE(row_age_stack, beam_first_other);
 ACCU_SCRATCH_BEFORE(beam_first_other, probe_packet);
 ACCU_SCRATCH_BEFORE(fill4, probe_packet);
 ACCU_SCRATCH_CHECK(grant_order_code, 0x400, 32);
