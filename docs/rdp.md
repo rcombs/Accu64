@@ -896,6 +896,33 @@ independent visits. Guest scoring checks the sentinels, final
 DMA state and IRQ/ACK. Transition times remain observations.
 [Console qualification](qualification/rsp-dma.md#predecessor-tail-and-queued-dma-admission)
 
+### Third SP read during predecessor drain
+
+`RUN 1156 00000006` selects MRQ3. The first two offers use the
+MRQ2 worker and quiet NTSC setup. A third 32-byte read from
+`0x1B9CE0` targets disjoint DMEM at `0x800`. Its RD_LEN
+instruction stays at `0xB14`. The jump into the preceding NOP
+runway selects the slot measured from the second RD_LEN.
+
+Each cut includes a two-descriptor sham, the third address writes
+alone, and the full third offer. The full offer uses both
+FULL-first and predecessor-tail-first samples after RD_LEN.
+The local taps bracket the offer with FULL, DRAM_ADDR and the
+predecessor's last DMEM word. The CPU brackets the post-tap
+RSP interrupt from the installed warm Cause sampler.
+
+The final tags distinguish intact first and second payloads,
+a third read reaching its own destination, and a third source
+replacing the second destination's first 32 bytes. The packet
+retains the raw guarded second and third destinations, backing
+hashes, terminal registers and IRQ/ACK. The guest scores those
+guards and the separated early, later and settled admission
+controls. The near-edge routing and Count apertures remain
+individual observations.
+
+`tools/check_sp_medium_third.py raw.bin --check` decodes MRQ3.
+[Console qualification](qualification/rsp-dma.md#third-sp-read-during-predecessor-drain)
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
