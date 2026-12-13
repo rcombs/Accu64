@@ -5,8 +5,9 @@
 #define pre_yield_resume rdp_vi_pre_yield_resume
 #define PROBE_ID ACCU_RDP_VI_PRE_YIELD
 #include "rdp_vi_fetch.inc"
+#include "rdp_cpu_sp.inc"
 
 ACCU_TEST_TABLE(accu_rdp_vi_pre_yield_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_PRE_YIELD, "rdp.vi-pre-yield", test),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_PRE_YIELD, "rdp.vi-pre-yield", joint_profile),
     {0},
 };
