@@ -23,7 +23,7 @@ struct imem_short_write_geometry {
 bool accu_imem_short_write_prepare(struct imem_short_write_geometry *, const uint32_t *code, unsigned words);
 bool accu_imem_short_write_payload(void);
 void accu_imem_short_write_emit(unsigned id, struct text_chunk *, rdp_text_line);
-enum { ACCU_IMEM_REFRESH_STACK_BYTES = 8192 };
+enum { ACCU_IMEM_REFRESH_STACK_BYTES = 8192, ACCU_IMEM_REFRESH_TRACE_BYTES = 2904 };
 void accu_imem_refresh_set_storage(void *);
 extern const struct accu_test accu_imem_short_write_tests[];
 #endif

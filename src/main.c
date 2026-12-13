@@ -1958,13 +1958,18 @@ int main(void)
     struct accu_row result_rows[MAX_TESTS] = {0};
     rows = result_rows;
     /* Account for the appended rows in the existing stack reservation
-     * to preserve the timing fixtures' cache indices. */
+     * to preserve the timing fixtures' cache indices when possible. Never
+     * let the phase trace spill into the result rows. */
     const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + CONFIG_TESTS
                                  + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS +
                                  (MAP_END - MAP_SP_IMEM_LD_STALL);
     const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
     const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
-    accu_imem_refresh_set_storage(__builtin_alloca(ACCU_IMEM_REFRESH_STACK_BYTES - (row_bytes - old_row_bytes)));
+    const size_t growth = row_bytes - old_row_bytes;
+    const size_t adjustable = ACCU_IMEM_REFRESH_STACK_BYTES - ACCU_IMEM_REFRESH_TRACE_BYTES;
+    const size_t trace_bytes = growth <= adjustable ? ACCU_IMEM_REFRESH_STACK_BYTES - growth :
+                                                     ACCU_IMEM_REFRESH_TRACE_BYTES;
+    accu_imem_refresh_set_storage(__builtin_alloca(trace_bytes));
     register_tests();
     init_batch_skips();
     accu_rdp_capture_boot_tmem();
