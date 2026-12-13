@@ -1,3 +1,5 @@
+#include "memory_map.h"
+
 #define ACCU64_RDP_POST_SP
 #define ACCU64_RDP_POST_SP_DEPTH
 #define post_sp_rsp rdp_vi_post_sp_rsp

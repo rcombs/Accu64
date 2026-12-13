@@ -105,6 +105,7 @@ enum {
     ACCU_ic_fill_target_OFFSET = ICF_TARGET_OFFSET, ACCU_ic_fill_target_BYTES = ICF_LINES * ICF_LINE_BYTES,
     ACCU_ic_fill_alias_OFFSET = ICF_ALIAS_OFFSET, ACCU_ic_fill_alias_BYTES = ICF_LINES * ICF_LINE_BYTES,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
+    ACCU_depth_history_fill_OFFSET = 0x5000, ACCU_depth_history_fill_BYTES = 0x6040,
 };
 ACCU_SCRATCH_CHECK(redirect_body, (COLLISION_BODY_BYTES + 31) & ~31, 32);
 ACCU_SCRATCH_CHECK(redirect_helper, COLLISION_HELPER_BYTES + 32, 32);

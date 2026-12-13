@@ -1099,7 +1099,15 @@ static void after_final(struct trial *r)
 }
 #endif
 
-static void verify_frame(struct trial *r, uint32_t depth_clear)
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+#include "rdp_vi_depth_history.inc"
+#endif
+
+static void verify_frame(struct trial *r, uint32_t depth_clear
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+                         , bool aliased
+#endif
+                         )
 {
 #ifdef ACCU64_RDP_UPLOAD_VISIBILITY
     volatile const uint32_t *const c = surface(report.color) - GUARD_COUNT;
@@ -1115,8 +1123,13 @@ static void verify_frame(struct trial *r, uint32_t depth_clear)
         const unsigned at = GUARD_COUNT + (f->y * WIDTH + f->x + 8) / 2;
         r->pixels[i] = c[at];
         r->depths[i] = z[at];
-        const uint32_t expected = depth_clear ? colors[i / 2] : CLEAR_COLOR;
-        if (r->pixels[i] != expected || (depth_clear ? r->depths[i] == depth_clear : r->depths[i] != 0))
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+        const uint32_t initial_z = aliased && depth_history_row(f->y) ? CLEAR_DEPTH : depth_clear;
+#else
+        const uint32_t initial_z = depth_clear;
+#endif
+        const uint32_t expected = initial_z ? colors[i / 2] : CLEAR_COLOR;
+        if (r->pixels[i] != expected || (initial_z ? r->depths[i] == initial_z : r->depths[i] != 0))
             r->failed |= BAD_SURFACE;
     }
     r->color_hash = hash_words(c + GUARD_COUNT, FRAME_WORDS);
@@ -1130,7 +1143,11 @@ static void verify_frame(struct trial *r, uint32_t depth_clear)
         r->failed |= BAD_SURFACE;
 }
 
-static bool measure(struct trial *r, unsigned phase, bool visible)
+static bool measure(struct trial *r, unsigned phase, bool visible
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+                    , struct depth_history_trial *history
+#endif
+                    )
 {
     r->halfline = lines[phase];
 #ifdef ACCU64_RDP_RETAINED_AA
@@ -1154,6 +1171,12 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
         r->failed = BAD_PRIME;
         return false;
     }
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    if (history && !depth_history_prepare(r, history)) {
+        r->failed = BAD_PRIME;
+        return false;
+    }
+#endif
     r->control = vi[0];
     r->horizontal = vi[9];
     device_state(r->before);
@@ -1293,7 +1316,11 @@ static bool measure(struct trial *r, unsigned phase, bool visible)
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
     if (!(r->failed & BAD_DP))
-        verify_frame(r, depth_clear);
+        verify_frame(r, depth_clear
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+                     , history && history->treatment == HISTORY_ALIAS
+#endif
+                     );
     return !(r->failed & BAD_DP);
 }
 
@@ -1453,6 +1480,49 @@ __attribute__((cold, noinline)) static bool contrasts_match(void)
 }
 #endif
 
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+static HISTORY_CODE void measure_depth_history(void)
+{
+    history_report.alias_address = report.depth + HISTORY_FIRST_ROW * WIDTH * sizeof(uint16_t);
+    history_report.disjoint_address = HISTORY_DISJOINT_ADDRESS;
+    history_report.first_row = HISTORY_FIRST_ROW;
+    history_report.rows = HISTORY_ROWS;
+    /* The uniform warmups supply the full-frame checks for those modes. */
+    if (report.warm[HISTORY_FAR].color_hash != 0x3f4095f7u || report.warm[HISTORY_FAR].depth_hash != 0x96f24d65u) {
+        report.failed |= BAD_SURFACE;
+        return;
+    }
+    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+        for (unsigned visit = 0; visit < HISTORY_VISITS && !report.failed; ++visit)
+            for (unsigned v = 0; v < VIDEO_MODES && !report.failed; ++v)
+                for (unsigned a = 0; a < HISTORY_MODES && !report.failed; ++a) {
+                    const bool reverse = (phase + visit) & 1;
+                    const unsigned video = reverse ? VIDEO_MODES - 1 - v : v;
+                    const unsigned arm = reverse ? HISTORY_MODES - 1 - a : a;
+                    struct trial *const r = &report.trials[phase][visit * VIDEO_MODES + video][arm / MODES][arm % MODES];
+                    struct depth_history_trial *const h = &history_report.trials[phase][visit][video][arm];
+                    h->treatment = arm;
+                    r->depth_clear = arm == HISTORY_FAR ? CLEAR_DEPTH : 0;
+                    r->stop_vi = video;
+                    ++report.attempted;
+                    if (measure(r, phase, false, h)) {
+                        ++report.complete;
+                        const struct trial *const warm = &report.warm[arm == HISTORY_FAR ? HISTORY_FAR : HISTORY_NEAR];
+                        const uint32_t color = arm == HISTORY_ALIAS ? history_report.mixed_color_hash : warm->color_hash;
+                        const uint32_t depth = arm == HISTORY_ALIAS ? history_report.mixed_depth_hash : warm->depth_hash;
+                        if (r->color_hash != color || r->depth_hash != depth)
+                            r->failed |= BAD_SURFACE;
+                    }
+                    report.failed |= r->failed;
+                    if (video) {
+                        vi[10] = VISIBLE_V;
+                        vi[0] = CONTROL;
+                        sync_bus();
+                    }
+                }
+}
+#endif
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -1462,13 +1532,21 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     accu_probe_clear_buffers(&arena, sizeof arena);
-    memset(&report, 0, sizeof report);
+    size_t report_bytes = sizeof report;
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    const bool history = accu_memory_map_argument() == ACCU_RDP_DEPTH_HISTORY_SCOPE;
+    if (history) {
+        accu_probe_clear_buffers(ACCU_SCRATCH(depth_history_fill), ACCU_depth_history_fill_BYTES);
+        report_bytes += sizeof history_report;
+    }
+#endif
+    memset(&report, 0, report_bytes);
     report.magic = MAGIC;
 #ifdef ACCU64_RDP_VISITS
     report.version = 2;
     memcpy(report.offsets, offsets, sizeof offsets);
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
-    report.version = 6;
+    report.version = history ? HISTORY_VERSION : 6;
 #elif defined(ACCU64_RDP_PRE_YIELD)
     report.version = 7;
 #elif defined(ACCU64_RDP_POST_SP)
@@ -1555,12 +1633,16 @@ static void test(struct accu_result *result)
                         if (measure(&report.warm[arm], 0, false))
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
                         report.warm[arm].depth_clear = arm ? 0 : CLEAR_DEPTH;
-                        if (measure(&report.warm[arm], 0, false))
+                        if (measure(&report.warm[arm], 0, false, NULL))
 #else
                         if (measure(&report.warm[arm], 0, arm))
 #endif
                             ++report.warm_complete;
                         report.failed |= report.warm[arm].failed;
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+                        if (history && !arm && !report.failed)
+                            depth_history_reference();
+#endif
                     }
 #ifdef ACCU64_RDP_VISITS
                     for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
@@ -1577,7 +1659,9 @@ static void test(struct accu_result *result)
                                     report.failed |= r->failed;
                                 }
 #elif defined(ACCU64_RDP_POST_SP_DEPTH)
-                    for (unsigned phase = 0; phase < PHASES && !report.failed; ++phase)
+                    if (history && !report.failed)
+                        measure_depth_history();
+                    for (unsigned phase = 0; !history && phase < PHASES && !report.failed; ++phase)
                         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
                             for (unsigned mode = 0; mode < VIDEO_MODES && !report.failed; ++mode)
                                 for (unsigned i = 0; i < MODES && !report.failed; ++i) {
@@ -1588,7 +1672,7 @@ static void test(struct accu_result *result)
                                     r->depth_clear = depth ? 0 : CLEAR_DEPTH;
                                     r->stop_vi = stop_vi;
                                     ++report.attempted;
-                                    if (measure(r, phase, false))
+                                    if (measure(r, phase, false, NULL))
                                         ++report.complete;
                                     report.failed |= r->failed;
                                     if (stop_vi) {
@@ -1691,12 +1775,16 @@ static void test(struct accu_result *result)
     }
 #if (defined(ACCU64_RDP_RETAINED) && !defined(ACCU64_RDP_UPLOAD_CUTS)) || \
     (defined(ACCU64_RDP_POST_SP) && !defined(ACCU64_RDP_PRE_YIELD))
+#ifdef ACCU64_RDP_POST_SP_DEPTH
+    if (!history && !report.failed && !contrasts_match())
+#else
     if (!report.failed && !contrasts_match())
+#endif
         report.failed |= BAD_CONTRAST;
 #endif
-    data_cache_hit_writeback(&report, sizeof report);
+    data_cache_hit_writeback(&report, report_bytes);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
-    accu_probe_capture(PROBE_ID, &report, sizeof report);
+    accu_probe_capture(PROBE_ID, &report, report_bytes);
     accu_exact(result, report.failed, 0);
 }
