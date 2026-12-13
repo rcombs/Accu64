@@ -2796,6 +2796,149 @@ post-terminal interval in Count. It retains the signed open/closed,
 wide/narrow, sustained/short and interaction brackets. Each
 comparison carries its opening overlap.
 
+
+#### Textured depth placement across draw footprints
+
+`RUN 1510 00000003` selects TZF1. With the RSP halted, the CPU makes a
+single mapped START/END offer at halfline 192. The 160×32 and 208×52
+footprints have 32 and 52 populated spans and cover 1,280 and 2,704
+aligned RGBA16 qwords in their geometric footprint per color or depth plane. Each command group has
+one one-cycle shaded and textured 0F draw, PipeSync and padding. The
+16-draw list is the common prefix of the 240-draw list up to FullSync.
+
+A separate primer loads the same tile and sets opaque mode
+`EF882C3F 00552078` or interpenetrating mode `EF882C3F 00442478`.
+The far and near depth clears use identical descending draw depths.
+The far clear permits color and Z updates across the footprint. The
+near clear preserves both initial surfaces. The entire surface hashes,
+touched-pixel counts, depth endpoints and outside guards authenticate
+these outcomes.
+
+The color and depth bases are `0x580020` and `0x590820` or the
+matching addresses 2 MiB higher. Matching arms keep color fixed and switch depth
+between the two address regions. The reverse placement moves color
+to the high region and repeats the depth pair. Both placements run
+with open or closed H_START and a fixed scanout origin. The second
+visit reverses arm order.
+
+The warmed sampler retains the actual CURRENT and raw MI at about
++3,072 and +12,288 Count after END. It brackets terminal CURRENT and
+raw MI.DP independently. Pairwise signed terminal, interrupt and cursor
+deltas use intersecting measured launch brackets. The ROM scores the
+five observed timing directions independently of absolute times.
+Visible, shared, depth-pass, wide and sustained arms take longer
+than their paired controls. Raw MI.DP follows terminal CURRENT.
+The raw packet retains the last active cursor, full surface hashes
+and device guards.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 textured-depth.z64 1510 00000003
+python3 tools/check_rdp_depth_footprint.py capture.bin --json textured-depth.json
+```
+
+#### Narrow textured spans and split FullSync
+
+`RUN 1510 00000004` selects TNZ1. Send `RAW 1510` after the run
+or cold-boot a mailbox ROM. It uses TZF1's halted-SP primer, fixed
+texture and opaque/interpenetrating Z modes. The four narrow shapes
+cover 1, 2, 4 and 8 aligned RGBA16 qwords per span. The 160×32 shape
+is the wide control. The 16×64 and 32×32 shapes cover the same total
+number of qwords in each pass and use different numbers of spans.
+
+Each of 16 passes draws two disjoint row bands with the same depth.
+The reciprocal command order draws the lower band first and retains
+the same pixels, depth sequence and command count. Within each order,
+the matrices cross far and near depth clears, H_START open and closed
+and launches at halflines 192 and 8. The programmed vertical window is
+fixed. Halfline 192 starts in the active window and halfline 8 starts
+above it. The 1- and 8-qword shapes also have matched depth placement
+at `0x590820` and `0x790820` with color fixed at `0x580020`.
+
+The raw packet contains two early CURRENT and MI samples, the last
+nonterminal CURRENT and its Count, and independent terminal CURRENT
+and raw MI.DP brackets. The decoder retains signed differences and
+actual launch and sample intersections. Function checks cover command
+hashes, rendered colors, depths, touched pixels, surface guards,
+quiet-device state and DP acknowledgement.
+
+The packet also has a single 208×52 draw with the same FullSync bytes
+in both offer schedules. The split schedule offers only through the
+draw, then extends END to include FullSync about 18,432 Count after the
+first offer. The other schedule offers both at the first END and uses
+the same extension slot as a sham. Separate visits pair a final-row
+color read and a register sham at each sample age. Each visit records
+CURRENT, STATUS, raw MI.DP, END and the relevant Count brackets before
+the extension. The final color and depth hashes match across all visits.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 narrow-texture.z64 1510 00000004
+python3 tools/check_rdp_narrow_spans.py capture.bin --json narrow-texture.json
+```
+
+
+#### Shaded span edge words at fixed coverage
+
+`RUN 1510 00000005` selects TEW1. It shares TNZ1's fixed 0F
+sampler, generated texture, surfaces and opaque Z mode
+`00552078`. Each list offers 32 groups followed by FullSync,
+with two 16-row bands and 16 visits to each pixel. Moving the
+four-pixel span from X 16 to X 17 crosses one qword boundary
+in the RGBA16 color and depth planes. The eight-pixel controls
+cross two versus three qwords. The list length and the physical
+addresses of the color, depth, texture and command buffers
+remain fixed.
+
+Two more four-pixel geometries inset only the right edge by a
+quarter pixel at each alignment. The guest checks the first
+and last covered pixels and both untouched neighbors, the
+coverage and exact Z across all 32 rows, and the surface
+guards. Far clears allow every draw to pass. Near clears
+reject every draw. Reciprocal visits cross these clears with
+H_START open and closed at halflines 192 and 8, while SP is
+halted and AI, PI and SI are quiet.
+
+The raw packet preserves the actual offer and both early
+CURRENT and MI sample apertures, the last nonterminal cursor
+and its lower Count bound, terminal CURRENT, raw MI.DP and the
+ACK. The guest checks matching apertures and verifies the command
+and surface witnesses. The guest grades the terminal and raw DP
+contrasts against the calibrated signed intervals. The decoder
+reports both brackets and the word-footprint contrast
+at each matched beam and depth clear.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 edge-words.z64 1510 00000005
+python3 tools/check_rdp_edge_words.py capture.bin --check
+```
+
+#### Shaded edge inset with AA and image reads controlled independently
+
+`RUN 1510 00000006` selects TEW2. The four-pixel TEW1 draw
+uses X=16 or X=17 and moves the right edge inward by zero,
+one eighth or one quarter pixel. Each alignment and inset
+uses the original mode `00552078`, AA_EN clear `00552070`
+or IM_RD clear `00552038`. Near and far clears cross each
+mode. Reciprocal visits hold the list length, generated
+texture and physical buffers fixed. They run with SP parked
+and VI H_START closed, at the measured halfline-192 opening.
+
+The packet keeps the +768 and +3072 Count CURRENT and raw MI
+cuts, terminal CURRENT, raw MI.DP and the acknowledgement.
+The settled export retains both 64-bit color and Z words
+over X=16…23 on each of the 32 populated rows. The guest
+checks every covered and untouched pixel against the integer
+reference at its own alignment and depth clear. It also checks
+command and texture hashes, device state and surface guards.
+After collection it grades the signed inset-minus-integer
+intervals and the eighth-to-quarter comparison. The decoder
+retains the actual timing intervals and the change in the
+inset cost when either bit clears.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 edge-coverage.z64 1510 00000006
+python3 tools/check_rdp_edge_coverage.py capture.bin --check --json edge-coverage.json
+```
+
 #### Reciprocal scanout origin at matched CURRENT
 
 Use ID 1476 for the VI_ORIGIN contrast.
