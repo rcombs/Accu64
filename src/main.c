@@ -55,7 +55,8 @@ enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1
 enum { CPU_INTEGER_ROWS = 17, SI_IRQ_WAIT_ROWS = 2, FROZEN_RDP_ROWS = 1 };
 /* Two AI setup rows, CPU traversal, late SP, and terminal ownership. */
 enum { CONFIG_TESTS = 5 };
-enum { DEFAULT_SCOPE_ROWS = 3 };
+/* Include the optional rows even when several are enabled together. */
+enum { DEFAULT_SCOPE_ROWS = 8 };
 enum {
     PROBE_ROWS = FILL4_SCISSOR_LAST - FILL4_SCISSOR_FIRST + 1 +
                  FILL4_TRIANGLE_LAST - FILL4_TRIANGLE_FIRST + 1 +
@@ -1948,6 +1949,7 @@ static COLD_SCOPE void cold_startup_batch(const uint16_t *order)
 
 int main(void)
 {
+    __asm__ (".globl accu_test_capacity\n.set accu_test_capacity, %0" :: "i"(MAX_TESTS));
     accu_boot_capture_runtime();
     accu_boot_probe_capture();
     accu_guard_init();

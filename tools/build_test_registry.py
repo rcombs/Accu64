@@ -75,6 +75,8 @@ def main():
             "    .globl accu_test_registry",
             "    .type accu_test_registry,@object",
             "accu_test_registry:",
+            "    .globl accu_test_registry_count",
+            f"    .set accu_test_registry_count, {len(entries)}",
         ]
         lines.extend(f"    .word {'accu_catalog_' if symbol in overlays else ''}{symbol} + {offset} # {test_id}"
                      for test_id, (symbol, offset) in entries)
