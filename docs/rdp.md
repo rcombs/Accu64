@@ -2211,6 +2211,287 @@ python3 -B tools/check_rdp_post_sp_placement.py --check --summary report.bin
 ```
 
 
+### CPU and SP arbitration during a mapped textured list
+
+`RUN 1487 00000004` selects JRA1 on NTSC with an Expansion Pak.
+It reuses the generated #1487 shaded, textured and Z-enabled list,
+its surfaces and visible VI setup. The RSP offers the first,
+second and final ranges at the original programmed deadlines.
+The packet retains the CPU trigger and first observed acceptance
+with Count and VI_CURRENT for each offer. The RSP's actual END
+write lies inside those observed bounds.
+
+The warmed sampler crosses two factors at the same nonterminal
+CURRENT. It crosses 48 clean cached refills with the same 48 loads
+from resident lines, and a single CPU-issued 320-byte SP read with
+a zero-command SP_STATUS store. Both CPU arms wait to the same
+2,048-Count window deadline. The SP descriptor targets the same
+DMEM address and uses identical donor bytes at `0x1a9400` or
+`0x5a9400`. The CPU loads from `0x1a6800`. The near donor is a
+different 2 KiB page within the CPU address's 1 MiB region. The
+remote donor retains the low 20 bits. These are address placements.
+
+Each source runs SP-first and CPU-first with a fixed SP issue
+deadline. The sampler records the actual CPU opening, first return,
+burst completion and SP MMIO brackets. In separate visits one
+selected register is read at the early SP-relative cut and again
+at the window deadline. Choices are DPC_CURRENT, SP_DRAM_ADDR,
+SP_RD_LEN and SP_STATUS. The quiet visit keeps those slots
+register-only. The terminal sampler retains last-negative and
+first-positive CURRENT, MI.DP and MI.SP stamps in registers and
+publishes them together after completion. Final SP payload,
+framebuffer, Z and raw ACK values have independent guards.
+
+The decoder pairs all four arms within each reciprocal visit,
+source, issue order and observer. It checks measured intersections
+for the initial CURRENT, CPU and SP openings, the END schedule and
+each tap. It retains signed CPU-only, SP-only and
+`both - CPU only - SP only + neither` intervals for each cohort.
+
+```sh
+# USB commands on accu64.z64: RUN 1487 00000004, then RAW 1487
+python3 -B tools/scope_mailbox.py select accu64.z64 rdp-cpu-sp.z64 1487 00000004
+python3 -B tools/check_rdp_cpu_sp.py report.bin --check
+```
+
+#### CPU-origin SP DMA cursor and retirement
+
+`RUN 1487 00000005` selects JRA2. The RSP body, the CPU RD_LEN
+instruction at `0x801a445c`, and the mapped command bytes are shared
+with JRA1. The CPU loads already resident lines. Each arm offers one
+320-byte RDRAM read into DMEM at `0x0400` while the RSP waits in the
+same scalar signal loop. At the first RSP offer, the live arm admits
+the first 28 draw groups and the parked arm repeats the drained
+setup END. Both later admit the same remaining commands and
+complete the same frame.
+
+The two positions use SP sources `0x1a9400` and `0x5a9400`, with
+the remote launch programmed 12 Count later. Compare parked and
+live at each position. They share the visible VI configuration and
+halfline-192 launch. The six programmed tap ages are +30, +45,
++60, +75, +90 and +120 Count from the closing RD_LEN offer stamp.
+Separate visits read SP_STATUS, SP_DRAM_ADDR, SP_RD_LEN, or the
+last destination word at DMEM `0x053c`. The same register or word is
+read again near the 2,048-Count window close. Each tap keeps its own
+Count bracket. The last-word read can wait for local memory and its
+return is a distinct witness. The two visits reverse the matrix
+order.
+
+The ROM checks the opening DPC state, aperture, legal readbacks,
+settled descriptor, donor and DMEM guards, and the rendered frame
+and ACKs. The packet retains accepted END and CURRENT, the original
+terminal CURRENT and raw MI.DP brackets, and the raw SP values.
+The decoder pairs live and parked samples only where the measured
+launch and tap brackets intersect. Its milestone summaries keep
+last unsettled and first settled observations per visit and position.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-progress.z64 1487 00000005
+python3 -B tools/check_rdp_cpu_sp.py report.bin --check
+```
+
+#### CPU refill prefixes after the early tap
+
+`RUN 1487 00000006` selects JRA3. It keeps the CPU-first JRA1
+launch, live mapped commands and RSP producer for remote quiet,
+near DPC_CURRENT and near quiet. Each reciprocal visit crosses
+resident and clean-refill CPU arms with active and sham 320-byte
+SP offers. The first load, original early tap, CPU data, warm
+instruction slots and scheduled END offers are shared with JRA1.
+
+Independent visits close after 1, 2, 4, 8 or 47 of the loads
+following the early tap. The shorter cuts redirect after the last
+executed LW and ADDU and take Count in the delay slot. The
+untapped 47-load control uses the original sampler image. Every
+visit waits through the original 2,048-Count window and retains
+terminal CURRENT, raw DP and SP interrupts, payload and surface
+guards, and separate ACKs. A separate visit per register reads
+SP_DRAM_ADDR or SP_STATUS just after the closing stamp. It shares
+the original initial tap and reports its measured opening and
+closing apertures.
+
+The decoder shows the signed interaction through the early tap
+and across each cumulative prefix. It compares consecutive
+prefixes only where the measured CPU and SP openings, early tap
+and DPC opening agree. Register-observer visits keep their own
+phase matches and timing differences against the equivalent
+quiet visit. A terminal public address and an idle DMA status
+are separate observations. The timing is reported alongside the
+functional checks.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1487 00000006
+# RAW 1487
+python3 -B tools/scope_mailbox.py select accu64.z64 rdp-refill-prefix.z64 1487 00000006
+python3 -B tools/check_rdp_cpu_sp.py report.bin --check
+```
+[Console qualification](qualification/graphics-scheduling.md#cpu-refill-prefixes-after-the-early-tap)
+
+#### CPU refill tails with later RDP offers held back
+
+`RUN 1487 00000007` selects JRA4. The original CPU-first load
+body and 8- and 47-load cuts run with the near and remote
+320-byte donors and the original quiet and CURRENT early taps.
+One background starts the first draw range before the CPU
+window. The parked control repeats the drained setup END.
+Both backgrounds use the same complete list, VI setup, and
+resident RSP producer.
+
+The next two RSP release signals move 4,096 Count later than in
+JRA3 and follow the original 2,048-Count CPU window. A post-window
+END read verifies that the original range stayed in the latch
+before either release. Separate visits sample DPC_CURRENT or
+SP_STATUS at each prefix close. The quiet visits retain the
+CPU timing, and all visits check final rendering, transfer data,
+terminal CURRENT, raw MI.DP and MI.SP, and separate ACKs.
+
+The decoder compares the signed 8-to-47 CPU interaction at
+intersecting pre-cut apertures and reports later END acceptance
+separately. CURRENT reaching the held END records the end of
+command fetching for that range. The final DP interrupt is a
+separate observation.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1487 00000007
+# RAW 1487
+python3 -B tools/check_rdp_cpu_sp.py report.bin --check
+```
+[Console qualification](qualification/graphics-scheduling.md#cpu-refill-tails-with-later-rdp-offers-held-back)
+
+#### Raster publication while later END offers are held back
+
+`RUN 1487 00000008` selects JRA5. It uses the JRA4 reverse
+remote/quiet and near/CURRENT openings, both live and parked
+backgrounds, and the original 8- and 47-load bodies. The first
+list, scanout and delay of the later END offers match JRA4.
+
+One uncached word is read in each surface visit, after stamping
+the CPU close. The probe samples early interior color and Z
+on rows 12 and 16 of the first triangle, a lower Z word on
+row 20, and an untouched Z word on row 16. Each sampled address
+also gets a settled read after final rendering. The packet keeps
+both Count brackets and distinguishes an untouched word from one
+or two changed halves. Independent CURRENT and register-only
+visits preserve the fetch and CPU timing comparisons without
+the surface read.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1487 00000008
+# RAW 1487
+python3 -B tools/check_rdp_cpu_sp.py report.bin --check
+```
+
+#### Publication by age in the first held range
+
+`RUN 1487 00000009` selects JRA6. The first accepted
+mapped range, render geometry, framebuffers, visible VI
+launch and later RSP END gates reuse JRA5. The fixed
+sampler copies its RSP release and first-END acceptance
+instructions from the JRA5 image. The new continuation
+waits in cached code with no CPU refill train, then issues
+one uncached observer read at a programmed age relative
+to the closing first-END acceptance stamp.
+
+Separate reciprocal visits sweep color and Z at (20,12),
+(20,16) and (20,20), along with the untouched Z guard at
+(0,16), DPC CURRENT and SP STATUS. Each marker read has
+an independent settled read after both later ENDs. Quiet
+arms leave SP DMA parked. The other arms offer the
+existing remote 320-byte DMEM read 32 Count before the
+programmed read age. The decoder uses independently
+matched STATUS and CURRENT reads to compare actual DMA
+and accepted-range progress. It retains the raw transient
+Z word even when it differs from the settled value.
+
+The ROM grades the held END, launch brackets, DMA payload
+and guard data, terminal CURRENT and separate ACKs. Quiet
+visits must also show a touched row with the next sampled
+row still clear at intersecting apertures with CURRENT
+held at START+440, for both color and Z between each pair
+of adjacent sample rows. The original refill-train
+observations remain at parameter 8.
+
+```sh
+# USB commands on accu64.z64
+# RUN 1487 00000009
+# RAW 1487
+python3 -B tools/check_jra_publication_age.py --check report.bin
+```
+
+#### Publication at two sites in one held row
+
+`RUN 1487 0000000A` selects the quiet JRA7 scope. It reuses
+the JRA6 fixed observer, first-END acceptance, visible VI
+phase and later END schedule. Row 16 is sampled at color
+words starting at x=20 and x=72. Independent visits read the
+two words, the untouched row-16 color guard at x=0, and
+DPC CURRENT. Each visit has one timed uncached read and
+keeps the raw word and separate high and low halfwords.
+
+The original width is 92 pixels. The paired control starts
+the first triangle at the same left edge with nominal width
+76. Both samples remain inside it. The only changed list
+words are the first triangle's right-edge position and
+slope. Its later draws, framebuffer addresses, accepted
+END, and final color and depth hashes are shared.
+
+The ROM grades an early clear period, the completed left
+read before a separate clear right read, and eventual
+publication at both sites. It uses intersecting issue and
+acceptance apertures with the guard clear and CURRENT at
+START+440. Independent terminal and IRQ/ACK witnesses
+verify the later fully offered range. Use `RAW 1487` and
+`tools/check_jra_publication_age.py --check` for raw and
+signed bracket comparisons. JRA6 retains its selector.
+
+For an absolute JRA7 timing check, give the decoder the two
+independent cold hardware packets from the qualified layout.
+It reports one absolute result for each width, reciprocal
+visit and site. A transition runs from the opening of its
+last clear read through the closing of its first changed read,
+both relative to the first END acceptance bracket. The reference
+band spans both hardware transition brackets. The compared
+packet must share the hardware's observed beam, read issue and
+acceptance apertures at both transition endpoints, while the
+initial END holds, CURRENT is START+440, MI.DP is clear and
+the guard remains untouched. Read the signed interval as
+observed minus hardware. Negative intervals are early, positive
+intervals are late, and missing comparable endpoints are unresolved.
+
+```sh
+python3 -B tools/check_jra_publication_age.py report.bin --check \
+  --reference cold-a/raw.bin cold-b/raw.bin --check-absolute
+```
+
+#### Late row with an independent SP DMA offer
+
+`RUN 1487 0000000B` selects JRA8. It reuses the first held
+JRA6 range and its row-20 color and depth markers, untouched
+depth guard and terminal checks. It pairs a parked SP sham
+with the same remote 320-byte SP DMA at 32 and 80 Count before
+each programmed marker age. The sampler patches only the offer
+wait's immediate for the second lead. The instruction addresses,
+read and store slots, render commands and later END schedule
+stay the same.
+
+Each reciprocal visit samples one marker, guard, CURRENT or
+SP STATUS at a time. The raw packet includes the real offer
+Count bracket, read bracket, held END/MI, beam and settled
+sample. The decoder reports both leads separately. It compares
+publication brackets from matched active and quiet cohorts with
+CURRENT held at START+440, and reports the signed active-minus-quiet
+interval and the independent BUSY readings. The guest grades
+the existing device, aperture and rendering guards.
+
+```sh
+# RUN 1487 0000000B
+# RAW 1487
+python3 -B tools/check_jra_publication_age.py --check report.bin
+```
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
