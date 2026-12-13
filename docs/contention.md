@@ -995,3 +995,36 @@ SP and page placement controls.
 python3 tools/scope_mailbox.py select accu64.z64 count-publication.z64 1507 000000C0
 python3 tools/check_rdram_dpc_count.py report.bin --check --json count-publication.json
 ```
+
+### Pre-offer RSP signal aperture
+
+`RUN 1507 00000080` selects PSG1. It keeps the DSV5 worker addresses
+and the original SIG0, RD_LEN and SIG1 slots. The RSP sets SIG0 one
+slot before the single-qword offer and sets SIG1 one slot after it.
+The settled dry control substitutes a terminal SIG3 write at the
+RD_LEN slot. Both paths run with parked and live DPC, reciprocal page
+assignments, and the same aligned beam preparation. The beam reaches
+halfline 192 with an empty vertical window and H_START closed before
+VI stops. Capture RI at the endpoints of each visit.
+
+The compact CPU STATUS tap uses the same load and Count PCs as DSV5
+and consumes the read word in the former SYNC slot. The original
+SYNC tap and a register-only sham keep their own results. The live
+DPC END gate moves from +200 to +180 in an additional STATUS sweep.
+Use the realized HALT-release, beam, and DPC-offer brackets when
+comparing the dense cuts. A STATUS sample can reveal SIG0 while
+BUSY and SIG1 are clear. The bracket timestamps CPU readback of that
+combination.
+
+CPU DMEM reads use separate visits. In one additional visit type the
+RSP reads its first destination word at slot 13. CPU STATUS supplies
+an independent sample between the adjacent SIG3 and SIG2 markers.
+BUSY, that marker window, and the saved old word must all be present
+in the same visit to report the combined witness. Final cursor,
+payload and ACK guards remain in the packet. DSV5 keeps its original
+selector and timing checks.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-pre-signal.z64 1507 00000080
+python3 tools/check_rdram_sp_pre_signal.py report.bin --json sp-pre-signal.json
+```
