@@ -23,6 +23,63 @@ differences in #558 and #1431.
 The archive under the patched ROM hash retains both ROMs, the source
 revisions, full USB transcripts and the per-ID comparison.
 
+## Short LoadBlock owner and counter apertures
+
+Two independent direct SummerCart64 boots on the NTSC Expansion
+Pak console completed all 504 TMS1 visits per boot. Scanout is
+stopped and the RSP is halted. Physical donors `001A4800` and
+`001A4880` hold identical texels. The captured geometry is RGBA16
+width 32 and DXT 256. All source, texture and surface guard checks
+and the fresh IRQ acknowledgements pass.
+
+Every independent terminal CURRENT observation is within +1…+36
+Count of the END offer, in both LoadBlock and LoadSync/NoOp arms.
+The last clear and first positive TMEM_BUSY samples place assertion
+within +77…+109 Count in each real-upload profile. The NoOp arm
+remains clear. The earliest terminal cursor is therefore distinct
+from the observed owner assertion.
+
+| Bytes | Donor offset | TMEM_BUSY clear, Count | Raw MI.DP, Count | Raw MI.DP load minus NoOp |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 0 | +95…+133 | +118…+140 | +29…+73 |
+| 128 | 128 | +95…+132 | +119…+153 | +30…+85 |
+| 512 | 0 | +208…+241 | +246…+268 | +157…+200 |
+
+The three signed differences between the 128-byte donor offsets
+include zero for terminal CURRENT, owner edges and raw MI.DP.
+At the nominal +88 cut, the independently sampled STATUS, TMEM
+and CLOCK all share an opening at +92…+93 Count. In every
+reciprocal hardware cohort, STATUS shows BUSY only for the load
+and DPC_TMEM has gained 19 ticks relative to the NoOp. The paired
+CLOCK difference is zero. The separate 512-byte cuts still show
+BUSY at +197…+198 Count and retain 161 additional TMEM ticks there.
+
+The NoOps add zero settled TMEM ticks in all visits. Of 336
+128-byte loads, 310 retain 34 ticks and 24 retain 36. The remaining
+two retain 80 and 84. Of 168 512-byte loads, 146 retain 190 or 192,
+with other values from 198 through 246. The dedicated BUSY, CURRENT
+and IRQ visits retain 34 for both short donors and 190–192 for 512
+bytes. Higher totals occur in the one-shot tap visits. The narrow read brackets establish the progression
+of the owner counter while the free-running CLOCK follows the
+matched NoOp. They keep the longer raster workload as an independent
+comparison.
+
+The pinned ares and Mupen builds complete all 504 visits with
+matching texture and guards. Both miss the BUSY ownership and
+return zero TMEM increments in load visits. Mupen also misses one
+CPU aperture. The same-build original #1467 selector retains its
+separate, two-upload status control.
+
+The TMS1 ROM is
+`a6ad3ce06a7aeabc033dfa8fcf953aab352f204c2f0310f96ad500be840d268f`.
+The archive for the scored ROM
+`cd45c3d806e6b31085956fd97cb12d70d92d84ab7c8a107c58bc6d81bec62201`
+preserves the separate observer apertures, distributions, raw
+physical and native captures and handoff revision
+`fa7a3064c88872142739dc18e724421885d8188e0816e56c92c5e69174f7b7ea`.
+
+[Scope and decoder](../rdp.md#short-loadblock-ownership-and-retirement)
+
 ## Paced LoadBlock and PipeSync
 
 The standalone ROM

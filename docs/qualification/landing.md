@@ -2,6 +2,26 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Short LoadBlock TMEM ownership
+
+The scored ROM displays `700921b` and has SHA-256
+`cd45c3d806e6b31085956fd97cb12d70d92d84ab7c8a107c58bc6d81bec62201`.
+It is based on main `f7d9143d` and uses libdragon `e356bf3f56f7`
+with an empty build-time exclusion list. SummerCart64 boots the
+NTSC console directly with an Expansion Pak, four neutral
+controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm ALL each pass 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. There are zero changed
+verdicts and zero unexpected skips. Both pass #1141, #1464, #1465
+and the separate #1157 signed timing checks. The host suite
+completes 120 cases with seven optional skips.
+
+Two independent cold boots pass all 504 TMS1 visits each. A
+separate cold boot passes all 32 original #1467 visits.
+[Scoped qualification](rdp-texture.md#short-loadblock-owner-and-counter-apertures)
+
 ## Reciprocal mixed-depth cadence and a fixed live-refresh aperture
 
 The scored ROM displays `7c2beec` and has SHA-256
