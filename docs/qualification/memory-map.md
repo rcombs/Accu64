@@ -274,6 +274,68 @@ interaction bands are −205…−185 and +79…+100 Count.
 [Fixture and decoder](../memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
 
+## Posted SP word-store burst timing
+
+Two independent NTSC direct SummerCart64 boots with an Expansion Pak
+pass all 1,536 SWB1 visits per boot. The timed branch and delay-slot
+words match exactly between SW and sham. The copied image stays at
+`801A0200` and samples Count from warmed CPU instructions. Both
+DMEM and IMEM pass the address, settled data and canary checks for
+both repeated and sequential destinations.
+
+The pooled signed SW-minus-sham ranges use the actual pairs in
+each visit. Through-SYNC CPU clocks use the recorded opening and
+closing halves of Count.
+
+| Writes | Issue Count | Through-SYNC Count | Through-SYNC CPU clocks |
+| ---: | ---: | ---: | ---: |
+| 1–6 | −1 to +1 | 0 | 0 |
+| 7 | 0 to +2 | +1 to +2 | +2 to +3 |
+| 8 | +4 to +5 | +4 to +5 | +9 |
+| 9 | +7 to +9 | +7 to +8 | +15 to +16 |
+| 10 | +10 to +12 | +11 | +22 |
+| 16 | +30 to +31 | +30 to +31 | +61 |
+| 32 | +82 to +84 | +82 to +84 | +165 to +168 |
+
+The increase between 16 and 32 is usually 104 CPU clocks over the
+sham's 64 additional clocks, or 10.5 CPU clocks per added store.
+One sequential DMEM visit adds three more clocks across the
+16-to-32 interval, for 10.6875 clocks per added store.
+The dense branch cadence fixes the measured admission knee at the
+seventh store for this test. The gap branch samples 1–2 Count with
+zero extra NOPs. Four extra NOPs at eight writes reduce the signed
+through-SYNC excess by 3–5 CPU clocks. The seven-write gap arms
+have zero excess with their fixed extra instructions.
+
+The independent final-word read adds 0–1 Count to the DMEM
+read interval at one store and 19–20 Count at 32. IMEM adds
+3 Count at one store and 21–23 at 32. Both read paths return
+the final tag. The SW-minus-sham SYNC tail is zero throughout.
+The read aperture measures CPU-visible data.
+
+Pinned ares and Mupen each complete all 1,536 visits and all
+functional witnesses. Both report zero phase-resolved store
+excess through SYNC and fail the new timing grade. The exact
+reference lock SHA-256 is
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`.
+The handoff SHA-256 is
+`b97e66da325e5d6e310fff5691d85ab325aec8b412d041338c2366deec453a74`.
+
+The cold original #1492 holdout passes its 144-visit ROM grade
+and functional decoder. It reports +98 to +99 Count over sham
+at 32 writes and +338 to +341 at 96. The unchanged main and
+the pre-fix candidate both timed out during cold VI preparation
+with the same result bit and no SCI1 packet. The correction
+programs quiet NTSC geometry before the original timed paths.
+
+The scoped ROM is
+`1a7444d72c7af4e8eb37db8e59b03983eaefe241e1c658ee2d26be6f8842d526`.
+The raw packets, layout proof, source and exact native comparisons
+are archived under
+`Accu64Validation/runs/46e057467c0e10d79a25f0d88e778e8d6e6e8a3e451ea56e0888a3719d542208/`.
+[Fixture and decoder](../memory-map.md#posted-sp-word-store-bursts)
+
+
 ## I-cache collision at a helper return
 
 #1513 uses the #1492 96-step sham at `801A0200`. The independent

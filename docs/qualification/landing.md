@@ -2,6 +2,48 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Cached SP word stores and original cold issuer setup
+
+The scored ROM displays `fccb0af` and has SHA-256
+`46e057467c0e10d79a25f0d88e778e8d6e6e8a3e451ea56e0888a3719d542208`.
+It is based on main `f7d9143d` with libdragon `e356bf3f56f7`
+and an empty build-time exclusion list. The original NTSC N64
+used an Expansion Pak, direct SummerCart64 boot, four neutral
+controller ports and an isolated 4 Kbit EEPROM seed.
+
+The legacy #1492 selector timed out while preparing quiet video
+on both the first candidate and unchanged main. Each cold mailbox
+reported the same setup result with no SCI1 payload. The corrected
+legacy scope explicitly programs NTSC sync timing before crossing
+the empty field. It passes all 144 visits and returns +98 to +99
+Count for cached 32-store pairs and +338 to +341 for 96-store
+pairs. The original installed bodies and timing bands still apply.
+
+An earlier warm ALL exposed the #1431 device-entry result and a
+#1157 final cursor excursion. Unchanged main passed both batches
+under the same lease. The #1431 control waits for inherited
+activity to settle before the empty VI fields. In the #1157
+miss, the active cursor advanced by 160 bytes and the idle
+cursor stayed fixed across the last END. The signed difference
+moved from −1,648 before the offer to −1,488 after it, with
+intersection at 67,599–67,612 Count for the after-cursor reads.
+The new retry requires that transition and a failure confined
+to the final cursor grade. It keeps the original brackets,
+repeats the two draw visits on the same learned schedule, and
+uses the original bounds on the new pair. Both final batches
+meet the cursor bounds on their first draw pairs.
+
+Two independent cold runs pass all 1,536 SWB1 visits each. The
+hardware packets, full signed sweep, pinned native receipts and
+exact source are stored with the scored ROM.
+[SP burst qualification](memory-map.md#posted-sp-word-store-burst-timing)
+
+Cold Default and same-boot warm ALL each complete all 1,086 rows,
+with 417 matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. Both batches pass the strict
+#1157 timing comparisons. The host suite completes 120 tests with
+seven optional skips.
+
 ## SI RD64B short result copy
 
 The unconfigured ROM displays `7861bf3` on main `f7d9143d`
