@@ -2090,6 +2090,89 @@ python3 tools/check_rdp_long_fetch_beam.py report.bin --check --summary
 python3 tools/check_rdp_long_fetch_beam.py native.bin --reference cold-a.bin --reference cold-b.bin
 ```
 
+#### First-span launch and second-row entry
+
+`RUN 1437 00000010` selects RFS1. The 192×88 draw is the
+2 KiB-aligned RFC1 0F Z draw with zero leading NOPs, the same
+preamble, resident texture, image addresses, two inert tails
+and single END. The second draw changes only width to 96 pixels.
+VI is stopped after an empty field and the RSP stays halted.
+
+Each visit times one uncached halfword read. The independent taps
+are two pixels into row one, the middle, two pixels from the far
+edge, and two pixels into row two. Each includes its seed and
+settled color word, sampled outside the timed aperture. Separate
+visits bracket terminal CURRENT and raw MI.DP. The guest checks
+terminal images, depth and command guards, IRQ and ACK, and
+physical clear and painted controls around each measured transition.
+The decoder retains the actual apertures and the signed width
+and row differences in both visit orders.
+
+```sh
+# USB commands: RUN 1437 0000000D, then RAW 1437
+python3 -B tools/scope_mailbox.py select accu64.z64 rfs1.z64 1437 0000000D
+python3 -B tools/check_rdp_first_span.py capture.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#first-span-launch-and-second-row-entry)
+
+#### Mapped FIFO fifth and sixth bursts
+
+`RUN 1437 00000011` selects RFB1. It reuses the RFC1 large 0F
+Z draw, aligned START, primer, surfaces, resident texture and
+single END. VI is stopped after an empty field. Six, eight and
+nine leading NOPs are each paired with a length-matched inert
+list. Reciprocal visits sample CURRENT once per list at every
+eight-Count step from +96 through +160 relative to the END
+gate. The tuple also retains separate Count brackets for DPC
+STATUS, accepted END and raw MI, with terminal cursor, image
+hashes, guards and ACK checked after the aperture.
+
+The decoder reports the last observed cursor below and first
+observed cursor at or beyond +328, +408 and +480. Each endpoint
+is a Count bracket from its own visit. A cursor sampled beyond
+a threshold remains recorded at its actual offset. The paired
+cursor contrasts require intersecting offer-relative Count
+brackets. The guest checks timing, list acceptance and matched
+final witnesses. The early burst offsets remain raw measurements.
+
+```sh
+# USB commands: RUN 1437 0000000E, then RAW 1437
+python3 tools/scope_mailbox.py select accu64.z64 rfb1.z64 1437 E
+python3 -B tools/check_rdp_fifo_bursts.py capture.bin --check
+python3 -B tools/check_rdp_fifo_bursts.py native.bin --reference console.bin
+```
+
+[Console qualification](qualification/rdp-raster.md#mapped-fifo-fifth-and-sixth-bursts)
+
+#### Crossed START and leading NOPs in the mapped FIFO
+
+`RUN 1437 00000012` selects RFB2. It uses the RFB1 0F draw,
+primer, surface addresses, resident texture and cached observer.
+The two START values are `1b3900` and `1b3910`. The first six
+80-byte reservations fit in their common 2 KiB page. Six and eight
+leading NOPs give four draw arms. The early START with eight NOPs
+and the late START with six place the same triangle at `1b3940`.
+
+Each START has one inert list with fixed bytes and length. Both
+reciprocal visits take one CURRENT sample per aperture at the seven
+eight-Count steps from +96 through +144. They retain separately
+bracketed STATUS, accepted END and raw MI, then check terminal
+CURRENT, the full image hashes, guard words and ACK. The decoder
+joins the same-triangle and same-lead comparisons on intersecting
+offer-relative Count brackets. It reports signed cursor deltas,
+deltas with the matched inert contrast subtracted, and threshold
+brackets at +328, +408 and +480. These timing comparisons remain
+observations, including cuts that give inconsistent bounds across
+independent visits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rfb2.z64 1437 00000012
+python3 -B tools/check_rdp_fifo_bursts.py capture.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#crossed-start-and-leading-nops-in-the-mapped-fifo)
+
 ## VI scanout and paced FullSync
 
 IDs 378 and 379 compare the latency from the final CPU write to

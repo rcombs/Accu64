@@ -311,6 +311,9 @@ sections follow code already placed in the unnumbered final sections. The matchi
 `.after_scopes.final.2.*` sections follow those numbered sections. The matching
 `.after_scopes.final.3.*` sections follow the final.2 sections. The matching
 `.after_scopes.final.4.*` sections follow the final.3 sections.
+The final.4 sections follow final.3 code and data together, keeping
+existing scratch-image source addresses and constant tables in place.
+The final.5 sections append code and data after those final.4 images and tables.
 
 ### Install a scratch instruction image
 
