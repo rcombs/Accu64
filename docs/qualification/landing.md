@@ -2,6 +2,37 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Uncached Count publication scope
+
+The candidate extends `1789a8a7`, the qualified UIF2 branch above
+main `f7d9143`. The integrated ROM uses libdragon `e356bf3f56f7`
+with an empty build-time exclusion list. Its SHA-256 is
+`6e7325ecfc90043234a918e7a7b49107794aad94f3484f7d39e5ea6ccbe76eb5`.
+
+Direct NTSC SummerCart64 cold Default and same-boot warm ALL with
+an Expansion Pak each completed all 1,086 IDs. Both batches had
+zero unexpected results, identical verdicts and all strict #1157
+timing checks. Two independent
+[UCP1 cold boots](memory-map.md#count-publication-across-instruction-fetch)
+passed all 108 arms on the same build. The host suite ran 120 cases
+with seven optional skips.
+
+## Uncached fetch vertical edge scope
+
+The integrated ROM displays `4d36a71`, is based on `f7d9143` and has
+SHA-256 `730773de42359d93d1cb0698d79f49c3831b61a5f5a9033c831acb7d439ab3c6`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+A direct SummerCart64 cold boot used an original NTSC N64 with an
+Expansion Pak, four neutral ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. Both had zero failures or unexpected skips,
+and all verdicts matched by ID. The #1157 signed timing checks passed in
+both batches. The host suite ran 120 cases with seven skips.
+
+[Scoped #1457 qualification](memory-map.md#vertical-service-around-a-line-transition)
+
 ## Crossed mapped FIFO START and leading NOPs
 
 The integrated ROM displays `6c85a6d` and includes the qualified RFB1

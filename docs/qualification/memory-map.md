@@ -529,6 +529,111 @@ read returned END/CURRENT/STATUS `270318/270310/0E2`.
 The held read reached `270318/270318/062` and FullSync completed.
 The archive retains both main captures and the candidate capture.
 
+## Vertical service around a line transition
+
+Two independent direct SummerCart64 cold boots ran the same selected
+UIF2 ROM `b30d2f573c132d4389a0f870bfaf14e80383f775f094041daf66d1955201a03d`
+from integrated revision `4d36a71d` with libdragon `e356bf3f56f7`.
+Both used NTSC, Expansion Pak, four neutral ports and more than 30
+seconds off. Each completed all 144 visits and 72 passing/closed
+pairs with intersecting cached openings. The projected edge brackets
+were 12–29 Count wide and the refresh pause was 2,992–4,142 Count.
+The ROM timing scores were 19 and 15 Count, above the four-Count
+minimum in both boots.
+
+| Transition | Programmed cut | Short outer passing minus closed | Long outer passing minus closed |
+| --- | ---: | ---: | ---: |
+| 114 to 116 | −32 | +14…+20 | +15…+18 |
+| 114 to 116 | 0 | +19…+22 | +16…+18 |
+| 114 to 116 | +32 | −1…+1 | −6…−3 |
+| 192 to 194 | −32 | +22…+28 | +22 |
+| 192 to 194 | 0 | +24…+26 | +24…+28 |
+| 192 to 194 | +32 | 0…+1 | −1…+1 |
+
+The delay is already present in the interval from the cached launch
+to the first inner Count stamp. At the early short cut these
+launches are wholly before the edge, and the first inner stamp falls
+after it. The short body's inner duration is unchanged at the three
+cuts in this table. The signed long-body control also retains its
+negative late result at 114 to 116. The brackets resolve launches on
+both sides of the edge and leave the exact request admission cycle open.
+
+Selected ares and Mupen under reference lock `3173caabde48` completed
+all 144 visits and matched all 144 same-arm cached opening brackets
+against each console packet. Both recorded zero for the ROM's
+before-to-after discriminator. The archive preserves their loaded
+binary hashes, reciprocal comparisons, exact ROM and ELF, and raw
+Count, beam, device and refresh witnesses.
+
+Plain `RUN 1457` on the same integrated build completed the existing
+544 within-line, 48 crossing and 144 origin visits. The linked legacy
+wrapper and both copied bodies matched the main build byte for byte.
+Both historical UIF1 captures still pass their original decoder
+against the original references.
+
+The handoff revision was
+`79f43ee3bc661855d68d4cc3400be61c5bf31934d2d49d27c1c5cfa887283003`.
+The archive is
+`Accu64Validation/runs/730773de42359d93d1cb0698d79f49c3831b61a5f5a9033c831acb7d439ab3c6/`.
+[Fixture and decoder](../memory-map.md#vertical-service-around-a-line-transition).
+
+## Count publication across instruction fetch
+
+Two independent direct NTSC SummerCart64 boots of UCP1 ROM
+`28116e172b3b0720362eef7af16bc475d6a4c99af2266e439e9d9aad901b8a56`
+passed all 108 visits each with an Expansion Pak. The observed
+openings share 1,036–1,061 Count from the last live halfline-114
+edge across the two boots and all arms. Both Count halves occur
+in every fetch and consumer-gap combination. The guarded RI pause
+lasts 1,056–1,342 Count. All 216 after-aperture VI reads report line
+114 before scanout is reenabled.
+
+Each row below pools the two console boots. Early-minus-late is the
+value passed to the first ADDU less the later value of the same GPR.
+Entry ends at the first architectural MFC0 value, inner ends at the
+second MFC0 value, and return ends at the cached closing stamp.
+
+| Fetch | Intervening instructions | Early minus late, Count | Entry | Inner | Return | Outer CPU clocks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Warm cached | 0 | −1…0 | 2–3 | 2–3 | 2 | 14 |
+| Warm cached | 1 or 3 | 0 | 2 | 2–3 | 2 | 13 |
+| Cached, cold successor | 0 | −1…0 | 24–29 | 2–3 | 2 | 57–68 |
+| Cached, cold successor | 1 or 3 | 0 | 23–29 | 2–3 | 2 | 56–67 |
+| Uncached | 0 | −17 | 67–74 | 83 | 18 | 336–349 |
+| Uncached | 1 or 3 | 0 | 66–72 | 82–83 | 18 | 333–345 |
+
+Across 72 matched cached pairs, invalidating only the successor
+adds +21…+27 Count to entry. The immediate consumer and later GPR
+still differ by at most one Count. Every immediate uncached
+consumer sees exactly 17 Count less than the later value, and both
+values agree after one or three intervening opcodes.
+
+Both reference engines complete 108 visits. Each overlaps all 216
+same-arm console openings. There are 77 ares and 59 Mupen comparisons
+that also match both outer Count halves. Across the uncached subset
+with those matches, ares is 15–23 Count early at entry,
+agrees at the inner interval, and adds 16 Count to return.
+It reproduces the forwarding split to within one Count.
+Mupen is 32–40 Count early at entry, differs by −1…+1 on the
+inner interval, and adds 32–33 to return. Its immediate consumer sees
+the later architectural value. Signed outer differences for these
+same uncached pairs are −7…+1 Count in ares and −8…0 in Mupen.
+The two guest timing checks expose the early value and stamp placement
+separately.
+
+The fixed launcher starts at cached `80764080`, with its timed body
+entered at `80764018` or `A0764018`. The only patched body word is
+the first consumer. The original UIF2 selector and packets remain
+the vertical control. Its two linked body images and cached wrapper
+retain their instruction words after resolving the wrapper's local
+prefill addresses.
+
+The scored ROM, ELF, exact packets, phase comparisons and reference
+component hashes are in
+`Accu64Validation/runs/6e7325ecfc90043234a918e7a7b49107794aad94f3484f7d39e5ea6ccbe76eb5/`.
+The rechecked handoff SHA-256 is
+`4fcfb0ad914a588f15e873199d4c4142eeb1502f790021c3aa02b5d1ffdd36f5`.
+
 ## Reciprocal VI origin during uncached RDRAM fetch
 
 Two independent direct SummerCart64 cold boots ran ROM
