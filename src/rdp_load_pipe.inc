@@ -382,10 +382,22 @@ static __attribute__((noinline)) void sample_data_completion(uint32_t epoch, uin
 }
 #endif
 
+#ifdef LOAD_PIPE_PAIR
+/* The linker generator checks this absolute capacity against trial's complete
+ * compiled body, including the inlined pacing loop and its cold branches. */
+__asm__(".globl accu_load_pipe_pair_prefill_bytes\n.set accu_load_pipe_pair_prefill_bytes, 4096");
+extern const uint8_t accu_load_pipe_pair_prefill_bytes[];
+static bool trial(struct trial *) __attribute__((noinline, noclone, aligned(32)));
+#endif
+
 #ifdef LOAD_PIPE_STATUS
 #include "../tests/rdp_load_pipe/status_probe.h"
 #else
+#ifdef LOAD_PIPE_PAIR
+static inline __attribute__((always_inline)) bool paced(struct trial *r)
+#else
 static bool paced(struct trial *r)
+#endif
 {
 #ifdef LOAD_PIPE_PAIR
     const uint32_t final_target = FIRST + STEP + second_gap[r->profile];
@@ -393,6 +405,15 @@ static bool paced(struct trial *r)
     const uint32_t final_target = END_TARGET;
 #endif
     const uint32_t sync_target = final_target + HOLD;
+#ifdef LOAD_PIPE_PAIR
+    /* Setup's cache-maintenance helper can evict a branch in this caller.
+       Warm the whole measured path after the final setup call, each visit. */
+    const uintptr_t entry = (uintptr_t)trial & ~(uintptr_t)31;
+    const uintptr_t bytes = (uintptr_t)accu_load_pipe_pair_prefill_bytes;
+    for (uintptr_t line = entry; line < entry + bytes; line += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(line) : "memory");
+    barrier();
+#endif
     r->start_tmem = dp[TMEM];
     dp[START] = report.base;
     barrier();

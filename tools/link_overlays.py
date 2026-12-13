@@ -127,6 +127,16 @@ def section_order(member):
 
 
 def generate(objects, groups):
+    for obj in objects:
+        if Path(obj.path).name == "rdp_load_pipe_pair.o":
+            symbols = {symbol.name: symbol for symbol in obj.symbols}
+            body = symbols.get("trial")
+            span = symbols.get("accu_load_pipe_pair_prefill_bytes")
+            split = any(name.startswith(("trial.", "paced.")) for name in symbols)
+            if (body is None or span is None or not body.size or split or
+                    span.section != 0xfff1 or span.value % 32 or span.value > 0x4000 or
+                    body.size + 31 > span.value or "paced" in symbols):
+                raise ValueError("paired LoadPipe trial exceeds its complete I-cache prefill span")
     exports = {}
     for obj in objects:
         for symbol in obj.symbols:
