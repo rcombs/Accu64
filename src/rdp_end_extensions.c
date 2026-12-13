@@ -5674,7 +5674,7 @@ static void short_rows_profile(struct accu_result *result)
 }
 
 __attribute__((section(".text.accu64.after_scopes.final.24.medium_queue_select"), noipa))
-static void short_rows_dispatch(struct accu_result *result)
+static void short_rows_queue_dispatch(struct accu_result *result)
 {
     const unsigned scope = accu_memory_map_argument();
     if (scope == MEDIUM_QUEUE_SCOPE || scope == MEDIUM_QUEUE_TAIL_SCOPE) {
@@ -5682,6 +5682,17 @@ static void short_rows_dispatch(struct accu_result *result)
         accu_rdp_medium_queue(result, scope);
     } else {
         short_rows_profile(result);
+    }
+}
+
+__attribute__((section(".text.accu64.after_scopes.final.28.medium_third_select"), noipa))
+static void short_rows_dispatch(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == MEDIUM_QUEUE_THIRD_SCOPE) {
+        row_count = 0;
+        accu_rdp_medium_third(result);
+    } else {
+        short_rows_queue_dispatch(result);
     }
 }
 

@@ -6,7 +6,11 @@
 #define MEDIUM_PAIR_SCOPE 3
 #define MEDIUM_QUEUE_SCOPE 4
 #define MEDIUM_QUEUE_TAIL_SCOPE 5
+#define MEDIUM_QUEUE_THIRD_SCOPE 6
 #define MEDIUM_QUEUE_LOCAL 0x600
+#define MEDIUM_THIRD_LOCAL 0x800
+#define MEDIUM_THIRD_INPUT 0x340
+#define MEDIUM_THIRD_RESULT 0x350
 #define MEDIUM_RSP_ENTRY 0x520
 #define MEDIUM_INPUT 0x300
 #define MEDIUM_RESULT 0x318
@@ -33,6 +37,7 @@
 struct accu_result;
 void accu_rdp_medium_row(struct accu_result *, unsigned profile);
 void accu_rdp_medium_queue(struct accu_result *, unsigned scope);
+void accu_rdp_medium_third(struct accu_result *);
 #endif
 
 #endif

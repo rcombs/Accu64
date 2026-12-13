@@ -224,7 +224,7 @@ accu_medium_queue_probe:
     nop                                /* Independent fixed-PC late observer. */
 accu_medium_queue_signal:
     nop
-    .macro medium_queue_drain paired
+    .macro medium_queue_wait
     ori     $7,$zero,8192
 1:
     mfc0    $10,$6
@@ -239,6 +239,9 @@ accu_medium_queue_signal:
 2:
     or      $7,$zero,$zero
 3:
+    .endm
+    .macro medium_queue_drain paired
+    medium_queue_wait
     sw      $12,MEDIUM_RESULT($zero)
     sw      $7,MEDIUM_RESULT+4($zero)
     .if \paired
@@ -260,4 +263,44 @@ accu_medium_queue_pairs:
     mtc0    $8,$4                      /* Marker after both samples. */
     medium_queue_drain 1
 accu_medium_queue_pairs_end:
+    .set pop
+
+    .section .rodata.accu64.after_scopes.final.28.medium_third_rsp,"a",@progbits
+    .set push
+    .set noreorder
+    .set noat
+    .globl accu_medium_third_inputs, accu_medium_third_inputs_end
+    .globl accu_medium_third_rsp, accu_medium_third_writes, accu_medium_third_offer
+    .globl accu_medium_third_tail_before, accu_medium_third_tail_after, accu_medium_third_end
+accu_medium_third_inputs:
+    lw      $18,MEDIUM_THIRD_INPUT($zero)
+    lw      $19,MEDIUM_THIRD_INPUT+4($zero)
+    lw      $20,MEDIUM_THIRD_INPUT+8($zero)
+accu_medium_third_inputs_end:
+accu_medium_third_rsp:
+    nop
+    mfc0    $15,$1                     /* DRAM_ADDR at -5. */
+    mfc0    $14,$5                     /* FULL at -4. */
+accu_medium_third_tail_before:
+    lw      $16,MEDIUM_LOCAL($zero)    /* Predecessor tail at -3. */
+accu_medium_third_writes:
+    mtc0    $18,$0
+    mtc0    $19,$1
+accu_medium_third_offer:
+    mtc0    $20,$2
+    mfc0    $12,$5                     /* FULL at +1. */
+    mfc0    $13,$1                     /* DRAM_ADDR at +2. */
+accu_medium_third_tail_after:
+    lw      $17,MEDIUM_LOCAL($zero)    /* Predecessor tail at +3. */
+    mtc0    $8,$4                      /* Count-bracketed marker at +4. */
+    medium_queue_wait
+    sw      $14,MEDIUM_THIRD_RESULT($zero)
+    sw      $15,MEDIUM_THIRD_RESULT+4($zero)
+    sw      $16,MEDIUM_THIRD_RESULT+8($zero)
+    sw      $12,MEDIUM_THIRD_RESULT+12($zero)
+    sw      $13,MEDIUM_THIRD_RESULT+16($zero)
+    sw      $17,MEDIUM_THIRD_RESULT+20($zero)
+    sw      $7,MEDIUM_THIRD_RESULT+24($zero)
+    break   0
+accu_medium_third_end:
     .set pop
