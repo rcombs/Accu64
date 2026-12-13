@@ -388,3 +388,151 @@ accu_rvc_results_b:
     b       accu_rvc_results_b
      or     $6,$zero,$zero
 accu_rvc_sp_end:
+
+    .section .text.accu64.after_scopes.final.39.rsp_access_cpu,"ax",@progbits
+    .balign 32
+    .globl accu_rva_cpu, accu_rva_cpu_end, accu_rva_body, accu_rva_release
+    .globl accu_rva_mi, accu_rva_status, accu_rva_store, accu_rva_sync, accu_rva_readback
+accu_rva_cpu:
+    addiu   $sp,$sp,-80
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    lw      $s0,0($a0)               /* Saved kernel state with IE masked. */
+    lw      $s1,4($a0)               /* Same state with selected EXL. */
+    lw      $s2,8($a0)               /* Pixel type at the aperture. */
+    lw      $s3,12($a0)              /* Release or hold HALT. */
+    lw      $s4,16($a0)              /* Register fallback for MI. */
+    lw      $s5,20($a0)              /* Register fallback for SP status. */
+    lw      $s6,24($a0)              /* Register fallback for readback. */
+    addiu   $t0,$a2,accu_rva_cpu_end-accu_rva_cpu
+1:  cache   0x14,0($a2)
+    addiu   $a2,$a2,32
+    bne     $a2,$t0,1b
+     nop
+
+    lui     $t2,0xa440
+    lui     $t3,0xa404
+    lui     $t4,0xa430
+    lui     $t8,0x0030
+    mfc0    $t9,$9
+    li      $v1,190
+2:  lw      $t0,16($t2)
+    andi    $t0,$t0,0x3fe
+    beq     $t0,$v1,3f
+     mfc0   $t5,$9
+    subu    $t1,$t5,$t9
+    sltu    $t1,$t1,$t8
+    bnez    $t1,2b
+     nop
+    b       .Lrva_return
+     li     $v0,1
+3:  li      $v1,192
+5:  mfc0    $t7,$9
+    lw      $a3,16($t2)
+    mfc0    $t6,$9
+    andi    $t0,$a3,0x3fe
+    beq     $t0,$v1,4f
+     subu   $t1,$t6,$t9
+    move    $t5,$t7
+    sltu    $t1,$t1,$t8
+    bnez    $t1,5b
+     nop
+    b       .Lrva_return
+     li     $v0,1
+4:  sw      $s2,0($t2)
+    sync
+    mtc0    $s1,$12
+    nop
+    nop
+    nop
+    addiu   $a0,$t6,192
+    gate    $a0
+    mfc0    $t7,$9
+accu_rva_release:
+    sw      $s3,16($t3)
+    sync
+    mfc0    $t8,$9
+    addiu   $a0,$t6,384
+    ori     $k0,$zero,0x400          /* SET_SIG0 alone. */
+    mfc0    $t9,$12
+    gate    $a0
+
+    .balign 32
+accu_rva_body:
+    mfc0    $s1,$9
+accu_rva_mi:
+    lw      $v0,8($t4)
+    andi    $s4,$v0,8
+    mfc0    $s2,$9
+accu_rva_status:
+    lw      $v1,16($t3)
+    andi    $s5,$v1,1
+    mfc0    $s3,$9
+accu_rva_store:
+    sw      $k0,16($t3)
+    mfc0    $s7,$9
+accu_rva_sync:
+    sync
+    mfc0    $k1,$9
+accu_rva_readback:
+    lw      $a0,16($t3)
+    andi    $s6,$a0,0x80
+    mfc0    $a2,$9
+    mtc0    $s0,$12
+    nop
+    nop
+    nop
+
+    sw      $t5,0($a1)
+    sw      $t6,4($a1)
+    sw      $t7,8($a1)
+    sw      $t8,12($a1)
+    sw      $a3,16($a1)
+    sw      $t9,20($a1)
+    sw      $s1,24($a1)
+    sw      $s2,28($a1)
+    sw      $s3,32($a1)
+    sw      $s7,36($a1)
+    sw      $k1,40($a1)
+    sw      $a2,44($a1)
+    sw      $v0,48($a1)
+    sw      $v1,52($a1)
+    sw      $a0,56($a1)
+    sw      $s4,60($a1)
+    sw      $s5,64($a1)
+    sw      $s6,68($a1)
+    move    $v0,$zero
+.Lrva_return:
+    ld      $s7,56($sp)
+    ld      $s6,48($sp)
+    ld      $s5,40($sp)
+    ld      $s4,32($sp)
+    ld      $s3,24($sp)
+    ld      $s2,16($sp)
+    ld      $s1,8($sp)
+    ld      $s0,0($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+    .balign 32
+accu_rva_cpu_end:
+
+    .section .rodata.accu64.after_scopes.final.39.rsp_access_sham,"a",@progbits
+    .globl accu_rva_shams, accu_rva_worker, accu_rva_worker_end
+accu_rva_shams:
+    or      $v0,$s4,$zero
+    or      $v1,$s5,$zero
+    or      $zero,$k0,$zero
+    nop
+    or      $a0,$s6,$zero
+    .balign 8
+accu_rva_worker:
+    sw      $zero,0x380($zero)
+1:  b       1b
+     nop
+accu_rva_worker_end:
