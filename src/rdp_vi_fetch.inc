@@ -21,6 +21,8 @@ enum {
     SECOND_BURST = 16384, YIELD_RESUME = 24576, BURST_GROUPS = 28,
     PRE_YIELD_CUTS = 3,
 #endif
+#elif defined(ACCU64_RDP_TEXTURE_ROWS)
+    GROUPS = 42, LIST_WORDS = 8192, OFFER_LOG = GROUPS + 2,
 #else
     GROUPS = 24, LIST_WORDS = 8192, OFFER_LOG = GROUPS + 2,
 #endif
@@ -235,6 +237,8 @@ _Static_assert(sizeof(struct trial) == 2096, "Retained AA cursor trial layout");
 _Static_assert(sizeof(struct trial) == 868, "Upload visibility trial layout");
 #elif defined(ACCU64_RDP_UPLOAD_CUTS)
 _Static_assert(sizeof(struct trial) == 832, "Upload cuts trial layout");
+#elif defined(ACCU64_RDP_TEXTURE_ROWS)
+_Static_assert(sizeof(struct trial) == 776, "Texture row helper layout");
 #elif defined(ACCU64_RDP_RETAINED)
 _Static_assert(sizeof(struct trial) == 560, "Retained trial layout");
 #else
@@ -287,6 +291,8 @@ _Static_assert(sizeof report == 37112, "Retained AA USB layout");
 _Static_assert(sizeof report == 196736, "Upload visibility USB layout");
 #elif defined(ACCU64_RDP_UPLOAD_CUTS)
 _Static_assert(sizeof report == 28440, "Upload cuts USB layout");
+#elif defined(ACCU64_RDP_TEXTURE_ROWS)
+_Static_assert(sizeof report == 26536, "Texture row helper storage");
 #elif defined(ACCU64_RDP_RETAINED)
 _Static_assert(sizeof report == 19192, "Retained USB layout");
 #else
@@ -450,7 +456,7 @@ static void triangle(uint32_t **p, const struct footprint *f, unsigned index)
         [7] = 0u - (f->width << 16) / f->rows,
         [8] = 0x00ff00ff, [9] = 0x00ff00ff,
         [25] = 0x40000000, /* Constant W with S=T=0. */
-#ifdef ACCU64_RDP_POST_SP
+#if defined(ACCU64_RDP_POST_SP) || defined(ACCU64_RDP_TEXTURE_ROWS)
         [40] = (0x28000u - index * 0x180u) << 13,
 #else
         [40] = (0x28000u - index * 0x600u) << 13,
@@ -499,7 +505,11 @@ static void prepare(void)
     command(&p, 0xf2000000, (31 * 4 << 12) | 4);
     ends[0] = bus(p);
     for (unsigned g = 0; g < GROUPS; ++g) {
+#ifdef ACCU64_RDP_TEXTURE_ROWS
+        const unsigned bank = g >= ACCU64_RDP_TEXTURE_ROWS;
+#else
         const unsigned bank = g >= GROUPS / 2;
+#endif
         command(&p, 0xe7000000, 0);
         command(&p, 0xfd10001f, bus(arena.texture[bank]));
         command(&p, 0xf5100000, 7u << 24);
