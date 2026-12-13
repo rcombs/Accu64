@@ -206,7 +206,7 @@ static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
         (row->tap == ARB_STATUS && (s->value & (SP_STATUS_HALTED | FULL))))
         failed |= BAD_DATA;
 
-    check_wide_image(r, ram, !live, WORDS, 0);
+    check_wide_image(r, ram, !live, WORDS, 0, WORDS, 0);
     row->imem_hash = r->imem_hash;
     row->source_hash = r->source_hash;
     row->resident_hash = r->resident_hash;

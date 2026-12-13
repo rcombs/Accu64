@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+from itertools import combinations
 import json
 from pathlib import Path
 import struct
@@ -22,7 +23,19 @@ ARMS = 6 * PHASES + 2
 ORIGINAL_TOTAL = 4 * ARMS
 CURSOR_DELAYS = (224, 248, 280, 296, 304, 320, 332, 344, 464, 488, 512, 560, 624)
 TOTAL = ORIGINAL_TOTAL + 4 * len(CURSOR_DELAYS)
+CROSSOVER_PHASES = (0, 6, 12)
+CROSSOVER_PAIRS = (
+    (0x276a40, 0x270a40), (0x676a40, 0x570a40),
+    (0x276a40, 0x570a40), (0x676a40, 0x270a40),
+    (0x270a40, 0x276a40), (0x570a40, 0x676a40),
+    (0x476a40, 0x270a40), (0x476a40, 0x570a40),
+)
+CROSSOVER_ARMS = 2 * len(CROSSOVER_PHASES) * len(CROSSOVER_PAIRS)
+PREDECESSOR_TARGETS = (0x1a6a40, 0x1e6a40, 0x276a40, 0x3fea40, 0x400a40, 0x476a40, 0x676a40)
+PREDECESSOR_PAIRS = tuple((target, 0x570a40) for target in PREDECESSOR_TARGETS for _ in range(2))
+PREDECESSOR_ARMS = 2 * len(CROSSOVER_PHASES) * len(PREDECESSOR_PAIRS)
 PACKET_TOTALS = {b"WIS1": ORIGINAL_TOTAL, b"WIS2": TOTAL,
+                 b"WIX1": 2 * CROSSOVER_ARMS, b"WIX2": 2 * PREDECESSOR_ARMS,
                  **dict.fromkeys(DENSE_STARTS, 4 * DENSE_ARMS)}
 SINGLE_FIELDS = ("prime", "dirty_xor", "terminal_lo", "terminal_cause", "terminal_hi",
                  "pre_tag_first", "pre_tag_last", "pre_cause", "pre_count", "post_cause", "post_count")
@@ -55,29 +68,40 @@ def decode(raw):
         r = TRIAL.unpack_from(raw, HEADER.size + i * stride)
         placement, op, dirty, target, victim, delay = r[:6]
         ctx = list(r[6:46])
-        sweep = not dense and i >= ORIGINAL_TOTAL
-        arms = DENSE_ARMS if dense else len(CURSOR_DELAYS) if sweep else ARMS
-        visit, key = divmod(i - ORIGINAL_TOTAL if sweep else i, 2 * arms)
-        if visit:
-            key = 2 * arms - 1 - key
-        expected_placement, arm = divmod(key, arms)
-        if dense:
-            expected_phase, arm_kind = divmod(arm, len(DENSE_OPS))
-            expected_op, expected_dirty = DENSE_OPS[arm_kind], 0
-            expected_delay = DENSE_STARTS[version] + expected_phase
-        elif sweep:
-            expected_phase, expected_dirty, expected_op = PHASES + arm, 0, 3
-            expected_delay = CURSOR_DELAYS[arm]
-        else:
-            if arm < 6 * PHASES:
-                expected_phase, kind = divmod(arm, 6)
-                expected_dirty, expected_op = divmod(kind, 3)
-            else:
-                expected_phase = 0 if arm == ARMS - 2 else PHASES - 1
-                expected_dirty, expected_op = 0, 3
-            expected_delay = 288 + 2 * expected_phase
         page = source - source_phase
-        expected_addresses = ((page + 0x6a40, page + 0x0a40), (0x676a40, 0x570a40))
+        if version in (b"WIX1", b"WIX2"):
+            arms = expected_total // 2
+            visit, key = divmod(i, arms)
+            if visit:
+                key = arms - 1 - key
+            expected_placement, arm = divmod(key, 2 * len(CROSSOVER_PHASES))
+            index, expected_dirty = divmod(arm, 2)
+            expected_phase, expected_op = CROSSOVER_PHASES[index], 1
+            expected_delay = 288 + 2 * expected_phase
+            expected_addresses = PREDECESSOR_PAIRS if version == b"WIX2" else CROSSOVER_PAIRS
+        else:
+            sweep = not dense and i >= ORIGINAL_TOTAL
+            arms = DENSE_ARMS if dense else len(CURSOR_DELAYS) if sweep else ARMS
+            visit, key = divmod(i - ORIGINAL_TOTAL if sweep else i, 2 * arms)
+            if visit:
+                key = 2 * arms - 1 - key
+            expected_placement, arm = divmod(key, arms)
+            if dense:
+                expected_phase, arm_kind = divmod(arm, len(DENSE_OPS))
+                expected_op, expected_dirty = DENSE_OPS[arm_kind], 0
+                expected_delay = DENSE_STARTS[version] + expected_phase
+            elif sweep:
+                expected_phase, expected_dirty, expected_op = PHASES + arm, 0, 3
+                expected_delay = CURSOR_DELAYS[arm]
+            else:
+                if arm < 6 * PHASES:
+                    expected_phase, kind = divmod(arm, 6)
+                    expected_dirty, expected_op = divmod(kind, 3)
+                else:
+                    expected_phase = 0 if arm == ARMS - 2 else PHASES - 1
+                    expected_dirty, expected_op = 0, 3
+                expected_delay = 288 + 2 * expected_phase
+            expected_addresses = ((page + 0x6a40, page + 0x0a40), (0x676a40, 0x570a40))
         if (placement, op, dirty, (target, victim), delay, ctx[0], ctx[1], ctx[3], ctx[4]) != (
                 expected_placement, expected_op, expected_dirty, expected_addresses[expected_placement],
                 expected_delay, visit, expected_phase, source, 512):
@@ -102,6 +126,18 @@ def decode(raw):
                 row.update(opening_from_release_start=delta(opening, row["release"][0]),
                            close_from_release_start=delta(close, row["release"][0]),
                            closing_from_release=aperture(close, close, row["release"]))
+        if version == b"WIX2":
+            prior_open = sample.pop("busy_lo")
+            prior_close = sample.pop("first_open")
+            value = sample.pop("max_gate_delay") ^ 0x4ca7
+            row.update(predecessor="same-page" if placement & 1 else "disjoint",
+                       predecessor_address=target + 0x100 if placement & 1 else 0x226b40,
+                       predecessor_open=prior_open, predecessor_close=prior_close,
+                       predecessor_value=value,
+                       predecessor_count=delta(prior_close, prior_open),
+                       predecessor_opening_from_beam=aperture(prior_open, prior_open, row["beam"]),
+                       predecessor_opening_from_release=aperture(prior_open, prior_open, row["release"]),
+                       predecessor_to_demand=delta(sample["last_open"], prior_close))
         if sample["cause"] & 0x400:
             row["release_to_ip2"] = window(row, "irq_lo", "irq_hi")
         if op in (3, 4):
@@ -192,11 +228,72 @@ def contrast(*terms):
     return result
 
 
+def crossover_contrasts(rows):
+    groups = {}
+    for row in rows:
+        groups.setdefault((row["visit"], row["phase_index"]), []).append(row)
+
+    output = []
+    for (visit, phase), cohort in groups.items():
+        index = {(r["target"], r["victim"], r["dirty"]): r for r in cohort}
+        for a, b in combinations(sorted(cohort, key=lambda r: (r["target"], r["victim"], r["dirty"])), 2):
+            same_target = a["target"] == b["target"]
+            same_victim = a["victim"] == b["victim"]
+            if same_target and same_victim:
+                kind = "dirty_minus_clean"
+            elif a["dirty"] == b["dirty"] and same_victim:
+                kind = "higher_demand_minus_lower"
+            elif a["dirty"] == b["dirty"] and same_target:
+                kind = "higher_victim_minus_lower"
+            else:
+                continue
+            output.append(dict(kind=kind, visit=visit, phase_index=phase,
+                               addresses=[[r["target"], r["victim"]] for r in (b, a)],
+                               dirty=[b["dirty"], a["dirty"]], **contrast((1, b), (-1, a))))
+        for dirty in (False, True):
+            # Compare the demand shift with the high victim against the
+            # demand shift with the low victim, at a common measured opening.
+            pair = [index.get((*address, dirty)) for address in CROSSOVER_PAIRS[:4]]
+            if all(row is not None for row in pair):
+                low_low, high_high, low_high, high_low = pair
+                output.append(dict(kind="demand_by_victim", visit=visit, phase_index=phase, dirty=dirty,
+                                   **contrast((1, high_high), (-1, low_high), (-1, high_low), (1, low_low))))
+    return output
+
+
+def predecessor_contrasts(rows):
+    groups = {}
+    for row in rows:
+        if not row["flags"]:
+            group = groups.setdefault((row["visit"], row["phase_index"]), [])
+            group.append(row)
+
+    output = []
+    for (visit, phase), group in groups.items():
+        for a, b in combinations(sorted(group, key=lambda r: (r["target"], r["placement"], r["dirty"])), 2):
+            if a["target"] == b["target"] and a["dirty"] == b["dirty"]:
+                kind = "same_page_minus_disjoint"
+            elif a["placement"] == b["placement"]:
+                kind = "dirty_minus_clean"
+            elif a["target"] != b["target"] and a["dirty"] == b["dirty"] and a["predecessor"] == b["predecessor"]:
+                kind = "higher_demand_minus_lower"
+            else:
+                continue
+            output.append(dict(kind=kind, visit=visit, phase_index=phase,
+                               targets=[b["target"], a["target"]],
+                               predecessors=[b["predecessor_address"], a["predecessor_address"]],
+                               dirty=[b["dirty"], a["dirty"]],
+                               predecessor_count=b["predecessor_count"] - a["predecessor_count"],
+                               predecessor_to_demand=[b["predecessor_to_demand"], a["predecessor_to_demand"]],
+                               **contrast((1, b), (-1, a))))
+    return output
+
+
 def comparisons(decoded, references):
     rows = {key(row): row for row in decoded["rows"]}
     paired = []
     for (visit, place, phase, dirty, op), row in rows.items():
-        if op not in ("load", "dma-off"):
+        if decoded["packet"] in ("WIX1", "WIX2") or op not in ("load", "dma-off"):
             continue
         base = visit, place, phase
         terms = {}
@@ -219,9 +316,17 @@ def comparisons(decoded, references):
     for ref in references:
         ref_dense = ref["packet"].encode("ascii") in DENSE_STARTS
         comparable = not (dense or ref_dense) or decoded["packet"] == ref["packet"]
-        matches = [contrast((1, rows[key(old)]), (-1, old)) for old in ref["rows"]
-                   if comparable and key(old) in rows]
+        matches = []
+        if comparable:
+            for old in ref["rows"]:
+                current = rows.get(key(old))
+                if current and (current["target"], current["victim"]) == (old["target"], old["victim"]):
+                    matches.append(contrast((1, current), (-1, old)))
         reference_comparisons.append(dict(sha256=ref["sha256"], residuals=matches))
+    if decoded["packet"] == "WIX1":
+        paired = crossover_contrasts(rows.values())
+    elif decoded["packet"] == "WIX2":
+        paired = predecessor_contrasts(rows.values())
     result = dict(paired=paired, capture_minus_reference=reference_comparisons)
     if dense:
         cohorts = dense_cohorts(rows)

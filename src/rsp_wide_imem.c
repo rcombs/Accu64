@@ -208,8 +208,10 @@ static bool finish_devices(struct trial *r)
     return true;
 }
 
-static void check_wide_image(struct trial *r, volatile const uint32_t *ram,
-                             bool dma_off, unsigned changed_word, uint32_t change)
+static uint32_t demand_word(unsigned i);
+
+static void check_wide_image(struct trial *r, volatile const uint32_t *ram, bool dma_off,
+                             unsigned changed_word, uint32_t change, unsigned demand_offset, unsigned demand_words)
 {
     const unsigned offer = accu_wide_imem_offer - accu_wide_imem_begin;
     r->source_errors = (ram[-1] != left_guard) + (ram[WORDS] != right_guard);
@@ -218,7 +220,8 @@ static void check_wide_image(struct trial *r, volatile const uint32_t *ram,
         const uint32_t actual = imem[BEGIN / 4 + i], expected = tag(i), source_word = ram[i];
         const uint32_t dirty = i == changed_word ? expected ^ change : expected;
         r->imem_errors += dma_off ? actual != ~expected : actual != expected && actual != dirty;
-        r->source_errors += source_word != dirty;
+        const unsigned demand_index = i - demand_offset;
+        r->source_errors += source_word != (demand_index < demand_words ? demand_word(demand_index) : dirty);
         r->imem_hash = mix(r->imem_hash, actual);
         r->source_hash = mix(r->source_hash, source_word);
     }
@@ -233,7 +236,7 @@ static bool finish(struct trial *r, volatile const uint32_t *ram)
 {
     if (!finish_devices(r))
         return false;
-    check_wide_image(r, ram, false, WORDS, 0);
+    check_wide_image(r, ram, false, WORDS, 0, WORDS, 0);
     return true;
 }
 
@@ -602,6 +605,7 @@ void accu_rdp_dma_start_profiles(struct accu_result *result)
         scope == ACCU_WIDE_CADENCE_SCOPE || scope == ACCU_WIDE_CLOSE_SCOPE)
         wide_imem_refill_observer(result, scope);
     else if (scope == ACCU_WIDE_SINGLE_SCOPE || scope == ACCU_WIDE_DENSE_SCOPE ||
+             scope == ACCU_WIDE_CROSSOVER_SCOPE || scope == ACCU_WIDE_PREDECESSOR_SCOPE ||
              scope == ACCU_WIDE_SOURCE_PHASE_SCOPE)
         wide_imem_single_observer(result, scope);
     else if (scope == ACCU_WIDE_ARBITER_SCOPE)
@@ -1001,6 +1005,8 @@ static const uint16_t single_cursor_delays[] = {
 
 enum {
     SINGLE_MAGIC = 0x57495332, /* WIS2 */
+    CROSSOVER_MAGIC = 0x57495831, /* WIX1 */
+    PREDECESSOR_MAGIC = 0x57495832, /* WIX2 */
     DENSE_MAGIC = 0x57495333, /* WIS3 */
     SOURCE_PHASE_MAGIC = 0x57495334, /* WIS4 */
     SOURCE_PHASE = 0x370,
@@ -1019,10 +1025,52 @@ enum {
     SINGLE_VICTIM_OFFSET = 0x0a40, SINGLE_ALIAS = 0x6000,
     SINGLE_DONOR_LINE = (ACCU_SCRATCH_BASE & 0x1fffffff) + ACCU_PROBE_PACKET_OFFSET + AREA_OFFSET + SINGLE_VICTIM_OFFSET,
     SINGLE_LOCAL_DEMAND = SINGLE_DONOR_LINE + SINGLE_ALIAS,
-    SINGLE_ALT_VICTIM = 0x570a40, SINGLE_ALT_DEMAND = 0x676a40,
+    SINGLE_ALT_VICTIM = 0x570a40, SINGLE_ALT_DEMAND = 0x676a40, CROSSOVER_ALT_DEMAND = 0x476a40,
     SINGLE_BYTES = WIDE_SINGLE_LINES * WIDE_REFILL_STRIDE,
     SINGLE_WORDS = SINGLE_BYTES / sizeof(uint32_t),
 };
+
+/* Each demand row shares the original index and low page offset. */
+static const struct { uint32_t target, victim; } crossover_pairs[] = {
+    {SINGLE_LOCAL_DEMAND, SINGLE_DONOR_LINE},
+    {SINGLE_ALT_DEMAND, SINGLE_ALT_VICTIM},
+    {SINGLE_LOCAL_DEMAND, SINGLE_ALT_VICTIM},
+    {SINGLE_ALT_DEMAND, SINGLE_DONOR_LINE},
+    {SINGLE_DONOR_LINE, SINGLE_LOCAL_DEMAND},
+    {SINGLE_ALT_VICTIM, SINGLE_ALT_DEMAND},
+    {CROSSOVER_ALT_DEMAND, SINGLE_DONOR_LINE},
+    {CROSSOVER_ALT_DEMAND, SINGLE_ALT_VICTIM},
+};
+enum {
+    CROSSOVER_PAIRS = sizeof crossover_pairs / sizeof *crossover_pairs,
+    CROSSOVER_PHASES = 3, CROSSOVER_PHASE_STEP = (SINGLE_PHASES - 1) / (CROSSOVER_PHASES - 1),
+    CROSSOVER_ARMS = 2 * CROSSOVER_PAIRS * CROSSOVER_PHASES,
+    CROSSOVER_TRIALS = SINGLE_VISITS * CROSSOVER_ARMS,
+};
+
+enum {
+    PREDECESSOR_DISJOINT = 0x226b40,
+    PREDECESSOR_OFFSET = 0x100,
+    PREDECESSOR_LOW = 0x1a6a40,
+    PREDECESSOR_MIDDLE = 0x1e6a40,
+    PREDECESSOR_BELOW = 0x3fea40,
+    PREDECESSOR_ABOVE = 0x400a40,
+};
+static const uint32_t predecessor_targets[] = {
+    PREDECESSOR_LOW, PREDECESSOR_MIDDLE, SINGLE_LOCAL_DEMAND, PREDECESSOR_BELOW,
+    PREDECESSOR_ABOVE, CROSSOVER_ALT_DEMAND, SINGLE_ALT_DEMAND,
+};
+static const uint32_t predecessor_word = 0xb6a5c732;
+enum {
+    PREDECESSOR_TARGETS = sizeof predecessor_targets / sizeof *predecessor_targets,
+    PREDECESSOR_ARMS = 4 * PREDECESSOR_TARGETS * CROSSOVER_PHASES,
+    PREDECESSOR_TRIALS = SINGLE_VISITS * PREDECESSOR_ARMS,
+};
+_Static_assert((int)PREDECESSOR_TRIALS <= (int)SINGLE_TRIALS &&
+               ((PREDECESSOR_LOW | PREDECESSOR_MIDDLE | PREDECESSOR_BELOW |
+                 PREDECESSOR_ABOVE) & 0x1fff) == SINGLE_VICTIM_OFFSET &&
+               (PREDECESSOR_DISJOINT & 0x7ff) == ((SINGLE_LOCAL_DEMAND + PREDECESSOR_OFFSET) & 0x7ff),
+               "WIX2 keeps the demand index and predecessor page offset fixed");
 
 struct single_sample {
     struct refill_sample read;
@@ -1063,6 +1111,7 @@ _Static_assert(SOURCE_PHASE % 8 == 0 && SOURCE_PHASE + WIDE_IMEM_LENGTH + 4 < RE
 
 extern const uint32_t accu_wide_single[], accu_wide_single_access[], accu_wide_single_end[];
 extern const uint32_t accu_wide_single_cursor[];
+extern const uint32_t accu_wide_predecessor[], accu_wide_predecessor_access[], accu_wide_predecessor_end[];
 extern const uint32_t accu_wide_dense[], accu_wide_dense_access[], accu_wide_dense_end[];
 
 static void single_cache_tags(struct single_trial *out, const uint32_t *target)
@@ -1084,7 +1133,12 @@ static unsigned single_donor_word(uint32_t source)
     return (SINGLE_VICTIM_OFFSET - (source & 0x7ffu)) / sizeof(uint32_t);
 }
 
-static void single_prepare(struct single_trial *out, struct trial *r, bool dense)
+static uint32_t predecessor_address(const struct single_trial *out)
+{
+    return out->placement & 1 ? out->target + PREDECESSOR_OFFSET : PREDECESSOR_DISJOINT;
+}
+
+static void single_prepare(struct single_trial *out, struct trial *r, bool dense, unsigned scope)
 {
     uint32_t *const target = (void *)(uintptr_t)(0x80000000 | out->target);
     uint32_t *const victim = (void *)(uintptr_t)(0x80000000 | out->victim);
@@ -1100,8 +1154,16 @@ static void single_prepare(struct single_trial *out, struct trial *r, bool dense
     const unsigned separated_seed = single_donor_word(phases[0]);
     for (unsigned i = 0; i < SINGLE_WORDS; ++i) {
         target_ram[i] = demand_word(i);
-        if (out->placement)
+        if (out->placement || scope == ACCU_WIDE_CROSSOVER_SCOPE || scope == ACCU_WIDE_PREDECESSOR_SCOPE)
             victim_ram[i] = tag(separated_seed + i);
+    }
+    const bool predecessor = scope == ACCU_WIDE_PREDECESSOR_SCOPE;
+    const uint32_t *const code = predecessor ? accu_wide_predecessor : accu_wide_single;
+    const uint32_t *const end = predecessor ? accu_wide_predecessor_end : accu_wide_single_end;
+    if (predecessor) {
+        *(volatile uint32_t *)(0xa0000000u | (out->target + PREDECESSOR_OFFSET)) = predecessor_word;
+        *(volatile uint32_t *)(0xa0000000u | PREDECESSOR_DISJOINT) = predecessor_word;
+        out->sample.read.base.max_gate_delay = 0xa0000000u | predecessor_address(out);
     }
     uint32_t *const slot = &register_code[accu_wide_single_access - accu_wide_single];
     if (dense) {
@@ -1110,8 +1172,8 @@ static void single_prepare(struct single_trial *out, struct trial *r, bool dense
         if (out->operation == SINGLE_CURSOR || out->operation == SINGLE_CURSOR_OFF)
             accu_install_code(slot, accu_wide_single_cursor, sizeof *slot);
     } else {
-        const size_t bytes = (accu_wide_single_end - accu_wide_single) * sizeof(uint32_t);
-        memcpy(register_code, accu_wide_single, bytes);
+        const size_t bytes = (end - code) * sizeof(uint32_t);
+        memcpy(register_code, code, bytes);
         if (out->operation == SINGLE_REGISTER)
             *slot = accu_wide_refill_register[0];
         else if (out->operation == SINGLE_CURSOR)
@@ -1142,7 +1204,7 @@ static void single_check(struct single_trial *out, struct trial *r, uint32_t ter
     const volatile uint32_t *const target_ram = UncachedAddr(target);
     const volatile uint32_t *const victim_ram = UncachedAddr(victim);
     const unsigned offset = single_donor_word(r->source);
-    const unsigned seed = out->placement ? single_donor_word(phases[0]) : offset;
+    const unsigned seed = out->victim == SINGLE_DONOR_LINE ? offset : single_donor_word(phases[0]);
     const uint32_t change = out->dirty && load ? REFILL_DIRTY_XOR : 0;
     const struct register_sample *const s = &out->sample.read.base;
     const unsigned line_words = WIDE_REFILL_STRIDE / sizeof(uint32_t);
@@ -1187,15 +1249,18 @@ static void single_check(struct single_trial *out, struct trial *r, uint32_t ter
         out->guard_errors += victim_ram[i] != (tag(seed + i) ^ (i == 0 ? change : 0));
     }
     /* Only the first word of the overlapping line may race the copy. */
-    check_wide_image(r, source, off, out->placement ? WORDS : offset, change);
+    const unsigned donor = out->victim == SINGLE_DONOR_LINE ? offset : WORDS;
+    const unsigned demand = out->target == SINGLE_DONOR_LINE ? offset : WORDS;
+    check_wide_image(r, source, off, donor, change, demand, demand < WORDS ? SINGLE_WORDS : 0);
+
     if (r->imem_errors || r->source_errors || r->resident_errors || out->guard_errors)
         r->failed |= BAD_DATA;
     data_cache_hit_writeback_invalidate(victim, SINGLE_BYTES);
 }
 
-static bool run_single_trial(struct single_trial *out, struct trial *r, uint32_t terminal_pc, bool dense)
+static bool run_single_trial(struct single_trial *out, struct trial *r, uint32_t terminal_pc, bool dense, unsigned scope)
 {
-    single_prepare(out, r, dense);
+    single_prepare(out, r, dense, scope);
     const uint32_t *const target = (void *)(uintptr_t)(0x80000000 | out->target);
     ((register_sampler)register_code)(&out->sample.read.base, target, out->delay, r->due);
     const struct register_sample *const s = &out->sample.read.base;
@@ -1215,12 +1280,42 @@ static bool run_single_trial(struct single_trial *out, struct trial *r, uint32_t
         return false;
     }
     single_check(out, r, terminal_pc, dense);
+    if (scope == ACCU_WIDE_PREDECESSOR_SCOPE) {
+        /* The WIX2 sampler uses three otherwise unused slots for the
+           predecessor opening, close, and data with the normal cookie. */
+        const uint32_t since_release = s->busy.lo - s->release.lo;
+        const uint32_t lead = out->delay - WIDE_PREDECESSOR_LEAD;
+        if (since_release < lead || since_release > lead + 32 ||
+            s->first_open - s->busy.lo > REG_WINDOW ||
+            s->last_open - s->first_open > WIDE_PREDECESSOR_LEAD + 32)
+            r->failed |= BAD_PHASE;
+        if ((s->max_gate_delay ^ WIDE_SINGLE_COOKIE) != predecessor_word)
+            r->failed |= BAD_DATA;
+    }
     return true;
+}
+
+static void dry_single_arm(struct single_trial *out, struct trial *r, unsigned index, bool predecessor)
+{
+    const unsigned arms = predecessor ? PREDECESSOR_ARMS : CROSSOVER_ARMS;
+    const unsigned visit = index / arms, step = index % arms;
+    const unsigned arm = visit ? arms - 1 - step : step;
+    const unsigned pair = arm / (2 * CROSSOVER_PHASES);
+    r->visit = visit;
+    r->phase = (arm / 2 % CROSSOVER_PHASES) * CROSSOVER_PHASE_STEP;
+    out->placement = pair;
+    out->operation = SINGLE_DMA_OFF;
+    out->dirty = arm & 1;
+    out->victim = predecessor ? SINGLE_ALT_VICTIM : crossover_pairs[pair].victim;
+    out->target = predecessor ? predecessor_targets[pair / 2] : crossover_pairs[pair].target;
+    out->delay = SINGLE_START + r->phase * SINGLE_STEP;
 }
 
 static void wide_imem_single_observer(struct accu_result *result, unsigned scope)
 {
-    const bool dense = scope != ACCU_WIDE_SINGLE_SCOPE;
+    const bool crossover = scope == ACCU_WIDE_CROSSOVER_SCOPE;
+    const bool predecessor = scope == ACCU_WIDE_PREDECESSOR_SCOPE;
+    const bool dense = scope == ACCU_WIDE_DENSE_SCOPE || scope == ACCU_WIDE_SOURCE_PHASE_SCOPE;
     const bool relocated = scope == ACCU_WIDE_SOURCE_PHASE_SCOPE;
     const unsigned dense_first = relocated ? SOURCE_PHASE_FIRST : WIDE_DENSE_FIRST;
     if (get_tv_type() != TV_NTSC) {
@@ -1228,17 +1323,22 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
         return;
     }
     if (!accu_expansion_workspace(SINGLE_ALT_VICTIM, SINGLE_BYTES) ||
-        !accu_expansion_workspace(SINGLE_ALT_DEMAND, SINGLE_BYTES)) {
+        !accu_expansion_workspace(SINGLE_ALT_DEMAND, SINGLE_BYTES) ||
+        ((crossover || predecessor) && !accu_expansion_workspace(CROSSOVER_ALT_DEMAND, SINGLE_BYTES)) ||
+        (predecessor && (!accu_expansion_workspace(PREDECESSOR_BELOW, PREDECESSOR_OFFSET + 4) ||
+                         !accu_expansion_workspace(PREDECESSOR_ABOVE, PREDECESSOR_OFFSET + 4)))) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
     if (!accu_probe_claim_sp_video(result))
         return;
     struct single_report *const report = single_report_address;
-    const unsigned trials = dense ? DENSE_TRIALS : SINGLE_TRIALS;
+    const unsigned trials = crossover ? CROSSOVER_TRIALS : predecessor ? PREDECESSOR_TRIALS :
+                            dense ? DENSE_TRIALS : SINGLE_TRIALS;
     const size_t bytes = offsetof(struct single_report, runs) + trials * sizeof(struct single_trial);
     memset(report, 0, bytes);
-    report->magic = relocated ? SOURCE_PHASE_MAGIC : dense ? DENSE_MAGIC : SINGLE_MAGIC;
+    report->magic = crossover ? CROSSOVER_MAGIC : predecessor ? PREDECESSOR_MAGIC :
+                    relocated ? SOURCE_PHASE_MAGIC : dense ? DENSE_MAGIC : SINGLE_MAGIC;
     report->stride = sizeof(struct single_trial);
     report->trials = trials;
     report->local = WIDE_IMEM_LOCAL;
@@ -1258,6 +1358,8 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
     if (ai[1] || (ai[3] & 0xc0000000) || ((*pi | *si) & 3) || (dpc[DPC_STATUS] & DPC_BUSY) ||
         (*mi_interrupt & (MI_DP | 1)) || !configure_video() ||
         (accu_wide_single_end - accu_wide_single) * sizeof(uint32_t) > REG_TEMP_OFFSET - REG_CODE_OFFSET ||
+        (predecessor && ((accu_wide_predecessor_end - accu_wide_predecessor) * sizeof(uint32_t) > REG_TEMP_OFFSET - REG_CODE_OFFSET ||
+                         accu_wide_predecessor_access - accu_wide_predecessor != accu_wide_single_access - accu_wide_single)) ||
         (dense && ((accu_wide_dense_end - accu_wide_dense) * sizeof(uint32_t) > REG_TEMP_OFFSET - REG_CODE_OFFSET ||
                    accu_wide_dense_access - accu_wide_dense != accu_wide_single_access - accu_wide_single))) {
         report->failed = BAD_SETUP;
@@ -1290,9 +1392,11 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
             out->delay = dense ? dense_first + phase : sweep ? single_cursor_delays[arm] : SINGLE_START + phase * SINGLE_STEP;
             r->visit = visit;
             r->phase = phase;
+            if (crossover || predecessor)
+                dry_single_arm(out, r, i, predecessor);
             r->source = report->source;
             r->due = SINGLE_DUE;
-            const bool complete = run_single_trial(out, r, report->terminal_pc, dense);
+            const bool complete = run_single_trial(out, r, report->terminal_pc, dense, scope);
             memcpy(out->context, r, sizeof out->context);
             report->runs[i] = *out;
             ++report->completed;

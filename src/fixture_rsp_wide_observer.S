@@ -25,7 +25,7 @@ accu_wide_cadence_duration:
 accu_wide_single_cursor:
     lw      $t8,4($v0)              /* Independent SP_DRAM_ADDR visit. */
 
-    .macro wide_sampler name, refill=0, trace=0, single=0, dense=0
+    .macro wide_sampler name, refill=0, trace=0, single=0, dense=0, history=0
     .balign 32
     .globl \name, \name\()_access, \name\()_end
 /* a0 = result, a1 = read address, a2 = sample period, a3 = Count after beam edge. */
@@ -143,7 +143,11 @@ accu_wide_single_cursor:
     move    $gp,$zero                /* Last read opening. */
     move    $t3,$zero                /* Last read close. */
     move    $t5,$zero                /* Reads executed. */
+    .if \history
+    lw      $t7,56($a0)              /* Uncached predecessor address. */
+    .else
     move    $t7,$zero                /* Maximum read-opening delay. */
+    .endif
     move    $t8,$zero                /* Last raw slot value. */
     move    $t9,$zero                /* First raw slot value. */
     lui     $v0,0xa404
@@ -176,7 +180,11 @@ accu_wide_single_cursor:
     sw      $t0,16($v0)
     sync
     mfc0    $s1,$9
+    .if \history
+    b       .Lpredecessor\@
+    .else
     move    $s3,$s0
+    .endif
     .if \single
     /* The release-to-demand loop is the same even if the DMA-off
        producer asserts its interrupt before the demand. */
@@ -205,8 +213,13 @@ accu_wide_single_cursor:
     mfc0    $a3,$13
     mfc0    $a2,$9
 
+    .if \history
+    nop
+    nop
+    .else
     move    $s5,$t3
     move    $fp,$gp
+    .endif
     move    $s7,$t8
     ori     $t5,$zero,1
     ori     $s2,$zero,WIDE_OBSERVER_WINDOW
@@ -400,6 +413,25 @@ accu_wide_single_cursor:
     b       .Ldense_resume\@
      nop
     .endif
+    .if \history
+.Lpredecessor\@:
+    addiu   $t0,$s2,-WIDE_PREDECESSOR_LEAD
+    move    $s3,$s0
+.Lpredecessor_gate\@:
+    mfc0    $t2,$9
+    subu    $t4,$t2,$s0
+    sltu    $t4,$t4,$t0
+    bnez    $t4,.Lpredecessor_gate\@
+     nop
+    /* Retain the two clocks and value in otherwise unused single-read
+       fields. There is no memory traffic between this read and the demand. */
+    mfc0    $s5,$9
+    lw      $t7,0($t7)
+    xori    $t7,$t7,WIDE_SINGLE_COOKIE
+    mfc0    $fp,$9
+    b       .Lsingle_gate\@
+     nop
+    .endif
     .balign 32
 \name\()_end:
 
@@ -412,6 +444,9 @@ accu_wide_single_cursor:
 
     .section .rodata.accu64.after_scopes.final.3.wis_dense,"a",@progbits
     wide_sampler accu_wide_dense, 1, 0, 1, 1
+
+    .section .rodata.accu64.after_scopes.final.3.wide_predecessor,"a",@progbits
+    wide_sampler accu_wide_predecessor, 1, 0, 1, 0, 1
 
     .section .rodata.accu64.after_scopes.final.3.wide_arbiter,"a",@progbits
     .balign 32
