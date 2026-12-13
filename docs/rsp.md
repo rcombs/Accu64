@@ -2583,7 +2583,8 @@ by measured CPU launch label. The SDB1 format remains readable.
 cached CPU load and Count sampler. The RSP executes the same prefix
 at IMEM `0x180` and `0x760`. Each copy can stop at its first
 BREAK or continue in a resident four-slot loop. Both paths run with
-and without the same RSP-issued eight-byte DMEM read. The finite
+and without the same RSP-issued eight-byte DMEM read. Both use
+SDB1's completed CPU-issued primer before the release. The finite
 arms use the immediate BREAK path. The loop completes 128 turns
 and executes a separate BREAK beyond the observation window.
 
