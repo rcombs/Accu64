@@ -1070,6 +1070,29 @@ overlapping write and load phases. Run
 `python3 tools/check_vi_load_cadence.py --check --json raw.bin`
 for the individual openings, elapsed brackets and missed phase matches.
 
+#### Held-closed CPU reads with an empty DPC range
+
+Send `RUN 1473 00000006` and then `RAW 1473`. VGD1 reuses
+the VGC1 held-closed 64-read schedule and its installed load PC. Each
+visit primes DPC with the same mapped FullSync and acknowledges it. The
+drained arm leaves CURRENT at END. The next arm accepts an equal
+START and END, allowing PIPE_BUSY to remain set. A third arm holds a
+nonempty NOP range under FREEZE until after the witness. It then
+thaws the list and checks the terminal CURRENT, FullSync interrupt,
+ACK and unchanged command words.
+
+Each reciprocal cohort has a pre-load tap and a same-slot register
+sham for every DPC state. The tap brackets STATUS, START, CURRENT,
+END, BUFBUSY and raw MI with Count. The packet also retains the device
+snapshots on either side of the measurement, the VI and RI observations,
+the first, eighth and full read stamps, and the ring and data guards.
+The drained and empty visits have no unread command words. The
+frozen visit retains unread words at a held CURRENT and supplies a
+separate nonempty-range control.
+
+Run `python3 tools/check_vi_dpc_idle.py raw.bin --check --json` for the
+raw observations and signed intervals at intersecting openings.
+
 #### Uncached page history after a refresh-active dwell
 
 Send `RUN 1473 00000001` and then `RAW 1473`. The same dependent
