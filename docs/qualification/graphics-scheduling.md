@@ -2310,6 +2310,53 @@ The ROM-indexed validation archive contains the exact ELF and ROM,
 USB packets, decoded signed brackets, emulator and game receipts,
 and the pre-change and shared-observer controls.
 
+### CMD_BUSY and raw MI.DP on adjacent reads
+
+Two independent direct NTSC SummerCart64 cold boots of the VYR1 profile
+completed all 24 visits each with the existing Expansion Pak and visible
+halfline-192 setup. For both boots, the first MI.DP-positive triplet read
+CMD_BUSY clear on both sides of MI. The second STATUS was always
+`0x80`. On seven visits the first STATUS was `0xA8`, and on one it
+was `0x88`. The remaining 40 first samples read `0x80`.
+The physical Count apertures were 12–15 for STATUS reads and 7–8 for MI.
+
+Two visits on the first boot and six on the second placed CMD_BUSY
+clear strictly before raw MI.DP. Those eight signed intervals had
+lower bounds from −115 to −111 Count and upper bounds from −26 to −25.
+The remaining 40 intervals overlapped zero. No visit sampled CMD_BUSY
+set after a positive MI read.
+
+| Arm | Hardware raw MI.DP from audio release, Count | Sealed ares, Count |
+| --- | ---: | ---: |
+| Live yield | +289,157 to +290,252 | +280,116 to +280,340 |
+| No yield | +288,946 to +289,768 | +280,098 to +280,275 |
+| Drained | −1,181 to −634 | −1,275 to −652 |
+
+The ares executable `49f92c908b74e41c213473f68848640c89412781d16e85ea22388cbbf36a91a1`
+completed all 24 VYR1 visits and returned `0x80` on both sides of its
+first positive MI read in every visit. Its signed edge brackets all
+overlapped zero. On the original Default ROM, a separate passive trace
+placed raw MI.DP two master clocks after the earlier STATUS read and
+42 master clocks before the MI read. VYR1 retains that earlier trace
+and the several-thousand-Count live raw IRQ difference as separate evidence.
+
+The legacy snapshot, drain loop, trial and setup functions are
+byte-identical at the same linked addresses as the baseline.
+Their STATUS and MI load PCs remain `0x800813F0` and `0x800813F8`.
+VYR1's timed STATUS/MI/STATUS loads run at
+`0x801FC2A4`, `0x801FC2B0` and `0x801FC2BC`.
+
+The scoped ROM SHA-256 is
+`9109c87d1e05422ec64fd818baf6c79dc67b65e33261e667a15154d3213ea581`.
+The [fixture and decoder](../rdp.md#mapped-backlog-across-visible-graphics-yield-and-resume)
+document the selection and packet.
+The raw console and native packets, signed bounds, wire captures and
+layout check are retained under
+`Accu64Validation/runs/b03142193fb6e9c4ab67d27e8a40756c8f1384ee611cc90e209ee641a4d97e42/`.
+The same candidate passed all 1,090 Default and warm ALL rows with
+no unexpected skips. Both batches also passed the independent #1157
+fetch timing, #1158 first Default visit and #1163 ownership checks.
+
 ## Graphics startup after serial DMEM and IMEM DMA
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
