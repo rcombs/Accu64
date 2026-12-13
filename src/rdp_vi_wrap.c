@@ -7,6 +7,8 @@
 #include "rdp_fifo_credit.inc"
 #include "rdp_staggered_clock.inc"
 #include "rdp_long_fetch_beam.inc"
+#include "rdp_first_span.inc"
+#include "rdp_fifo_bursts.inc"
 
 __attribute__((noipa)) static void profile(struct accu_result *result)
 {
@@ -43,7 +45,25 @@ FETCH_BEAM_CODE static void profile_with_long_fetch_beam(struct accu_result *res
         profile_with_stagger(result);
 }
 
+/* Let the existing setup keep its linked placement as the RFS1 scope grows. */
+SPAN_CODE static void first_span_profile(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == ACCU_RDP_FIRST_SPAN)
+        rdp_first_span_scope(result);
+    else
+        profile_with_long_fetch_beam(result);
+}
+
+BURST_CODE static void fifo_bursts_profile(struct accu_result *result)
+{
+    const unsigned scope = accu_memory_map_argument();
+    if (scope == ACCU_RDP_FIFO_BURSTS || scope == ACCU_RDP_FIFO_ADDRESS)
+        rdp_fifo_bursts_scope(result, scope == ACCU_RDP_FIFO_ADDRESS);
+    else
+        first_span_profile(result);
+}
+
 ACCU_TEST_TABLE(accu_rdp_vi_wrap_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", profile_with_long_fetch_beam),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", fifo_bursts_profile),
     {0},
 };

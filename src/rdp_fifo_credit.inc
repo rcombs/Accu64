@@ -74,7 +74,7 @@ CREDIT_CODE static void credit_plan(struct credit_row *r, unsigned key)
 CREDIT_CODE static bool credit_run(struct credit_row *r)
 {
     struct slot_row *const q = &r->trial;
-    const unsigned offset = r->placement ? CREDIT_SHIFT / 4 : 0;
+    const unsigned offset = (q->clock.start - PhysicalAddr(arena.upper)) / sizeof(uint32_t);
     const unsigned bytes = q->clock.final - q->clock.start;
     uint32_t *const list = arena.upper + offset;
     memset(list, 0, bytes);
