@@ -2860,3 +2860,43 @@ that could not be phase matched.
 python3 tools/scope_mailbox.py select accu64.z64 rsp-access.z64 1516 00000018
 python3 tools/check_rsp_access.py raw.bin --check
 ```
+
+### SP_STATUS return and dependent issue
+
+`RUN 1516 0000001C` selects RSD1. It copies the RVA1 launcher into
+the same scratch slot and substitutes only its measured block.
+SP_STATUS is loaded at `801A8130`, the same PC as RVA1's first
+SP_STATUS load. The release, prefill, beam poll, CP0 context switch
+and sample export retain the original instructions.
+
+The four instruction schedules following the load are an adjacent
+dependent ANDI, an adjacent independent ANDI, a dependent ANDI after
+one independent ANDI and a dependent ANDI after an MFC0 Count.
+The last schedule takes a return cut before the dependent use and
+then closes the dependent-use interval. The adjacent schedules close
+directly after their first ANDI. A common later Count stamp has the
+same PC across all schedules. Each schedule also substitutes a
+register move for the load at the load's original PC. The independent
+operand contains complementary status bits so the guest can verify
+which value the ANDI consumed.
+
+A separate set of visits issues SET_SIG0 and SYNC immediately before
+the same load. The bus-free readback sham retains that offer and
+replaces the timed LW with the register move. Each visit retains
+the offer, the SP_STATUS value, the dependent result and settled
+signal checks. Timing comparisons use the individual measurement
+apertures. The return cut describes when the CPU reads Count
+after the LW.
+
+Both reciprocal orders use valid NTSC timing with H_START closed
+and a latched VI compare at halfline 190. Sampling starts after
+the beam reaches halfline 192. The suite crosses VI widths 0 and
+320, parked and running SP, and explicitly set or cleared EXL
+with CPU interrupt delivery masked. The raw record includes beam
+and RI observations outside the measured block. RVA1 and RVC1
+retain their own entry points and qualification.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 rsp-status-issue.z64 1516 0000001c
+python3 tools/check_rsp_status_issue.py raw.bin --check
+```
