@@ -5082,6 +5082,33 @@ python3 tools/check_rdp_narrow_spans.py capture.bin --json narrow-texture.json
 ```
 
 
+#### Shaded texture right edge at a memory word boundary
+
+`RUN 1510 00000008` selects TEW4. The left edge stays at X=16
+and the integer right edge gives spans of 3, 4, 5 or 31, 32,
+33 pixels. Both sweeps keep TNZ1's two 16-row bands, 0F draw
+commands, 32-group list, generated texture, surfaces and mode
+`00552078`. The launch is matched at halfline 192 with
+H_START held closed. Far and near Z clears separate passing
+draws from visits with no color or Z writes.
+
+Each geometry and clear has three independent observers in both
+visit orders. The early observer reads only CURRENT at +768
+and +3,072 Count. The terminal observer polls only CURRENT
+at 96-Count intervals. The interrupt observer polls only raw
+MI at the same interval. All three retain their original offer
+bracket and check the settled range, raw MI.DP, ACK, beam
+and idle-device state. The packet also retains two touched masks
+and the untouched qwords on either side of the draw for every
+populated row. The guest checks matching openings and the signed
+terminal and raw DP steps. The decoder reports the early cursor
+differences and both signed completion brackets.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 right-edge.z64 1510 00000008
+python3 tools/check_rdp_right_edge.py capture.bin --check
+```
+
 #### Shaded span edge words at fixed coverage
 
 `RUN 1510 00000005` selects TEW1. It shares TNZ1's fixed 0F
