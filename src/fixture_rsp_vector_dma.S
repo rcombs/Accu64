@@ -391,7 +391,7 @@ accu_rvc_sp_end:
 
     .section .text.accu64.after_scopes.final.39.rsp_access_cpu,"ax",@progbits
     .balign 32
-    .globl accu_rva_cpu, accu_rva_cpu_end, accu_rva_body, accu_rva_release
+    .globl accu_rva_cpu, accu_rva_cpu_end, accu_rva_body, accu_rva_release, accu_rva_body_end
     .globl accu_rva_mi, accu_rva_status, accu_rva_store, accu_rva_sync, accu_rva_readback
 accu_rva_cpu:
     addiu   $sp,$sp,-80
@@ -484,6 +484,7 @@ accu_rva_readback:
     lw      $a0,16($t3)
     andi    $s6,$a0,0x80
     mfc0    $a2,$9
+accu_rva_body_end:
     mtc0    $s0,$12
     nop
     nop
@@ -536,3 +537,46 @@ accu_rva_worker:
 1:  b       1b
      nop
 accu_rva_worker_end:
+
+    .section .rodata.accu64.after_scopes.final.40.rsp_status_issue,"a",@progbits
+    .balign 4
+    .globl accu_rsd_body, accu_rsd_body_end, accu_rsd_load_sham, accu_rsd_consumers, accu_rsd_consumers_end
+accu_rsd_body:
+    /* Replace only the fourteen RVA1 timed words. Its register export
+       and the layout before and after this block are shared verbatim. */
+    mfc0    $s1,$9                     /* SET_SIG0 opening, including the sham */
+    sw      $k0,16($t3)                /* OR to $zero for the isolated load */
+    sync                              /* NOP for the isolated load */
+    mfc0    $s2,$9                     /* Load opening */
+    lw      $v0,16($t3)                /* Same PC as RVA1's SP_STATUS load */
+    andi    $v1,$v0,0x81               /* Three slots selected below */
+    mfc0    $s7,$9
+    nop
+    mfc0    $k1,$9                     /* Common fixed end PC */
+    andi    $a0,$v0,0x81               /* Verify the real load after the sample */
+    nop
+    nop
+    nop
+    mfc0    $a2,$9
+accu_rsd_body_end:
+
+accu_rsd_load_sham:
+    or      $v0,$s5,$zero
+
+accu_rsd_consumers:
+    andi    $v1,$v0,0x81               /* Adjacent dependent */
+    mfc0    $s7,$9
+    nop
+
+    andi    $v1,$s4,0x81               /* Adjacent independent */
+    mfc0    $s7,$9
+    nop
+
+    andi    $a0,$s4,0x81               /* One independent issue slot */
+    andi    $v1,$v0,0x81
+    mfc0    $s7,$9
+
+    mfc0    $s3,$9                     /* RVC1-style stamp before dependent use */
+    andi    $v1,$v0,0x81
+    mfc0    $s7,$9
+accu_rsd_consumers_end:

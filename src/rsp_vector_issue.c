@@ -434,13 +434,22 @@ static RVD_TEXT(other_scope) void run_other_scope(struct accu_result *result)
 
 #include "rsp_vi_compare.inc"
 #include "rsp_access.inc"
+#include "rsp_status_issue.inc"
+
+static RSD_TEXT(dispatch_other) void rsd_dispatch_other(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == RSD_SCOPE)
+        rsd_run(result);
+    else
+        run_other_scope(result);
+}
 
 static RVA_TEXT(dispatch_other) void rva_dispatch_other(struct accu_result *result)
 {
     if (accu_memory_map_argument() == RVA_SCOPE)
         rva_run(result);
     else
-        run_other_scope(result);
+        rsd_dispatch_other(result);
 }
 
 static RVC_TEXT(dispatch_other) void rvc_dispatch_other(struct accu_result *result)
