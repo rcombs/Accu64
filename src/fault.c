@@ -79,6 +79,7 @@ void accu_run_guarded(struct accu_row *row)
     }
     active = &row->result;
     *active = (struct accu_result){0};
+    accu_timing_reset();
     cleanup = NULL;
     after_cleanup = NULL;
     expected_code = 0;
@@ -96,6 +97,7 @@ void accu_run_guarded(struct accu_row *row)
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(saved_sr) : "memory");
     if (after_cleanup)
         after_cleanup(active);
+    accu_timing_finish(active);
     if (active->kind == ACCU_PENDING)
         accu_skip(active, 0);
     active = NULL;

@@ -80,6 +80,30 @@ void accu_timing(struct accu_result *, int32_t observed, int32_t min, int32_t ma
  * Retain the largest absolute bound miss.
  * On ties keep the first sample. All accumulated checks must use the same unit. */
 void accu_timing_check(struct accu_result *, int32_t observed, int32_t min, int32_t max);
+/* Score retained measurements from nested helpers. The guarded runner resets
+ * this collection per invocation and merges it after cleanup. These predicates
+ * return the original check verdict so diagnostic failure flags stay intact. */
+/* Use a common scale for a test combining rates in different native units.
+ * Collected values become signed millionths of the relevant reference bound. */
+void accu_timing_relative(void);
+struct accu_result accu_timing_checkpoint(void);
+void accu_timing_restore(struct accu_result);
+/* Retain the worst check in the required number of best independent trials. */
+bool accu_timing_require(const struct accu_result *, unsigned count, unsigned required);
+void accu_exact_scored(struct accu_result *, uint32_t failures, uint32_t timing_mask);
+bool accu_timing_in_range(int64_t observed, int64_t min, int64_t max);
+bool accu_timing_not_equal(int64_t observed, int64_t forbidden);
+bool accu_timing_at_least(int64_t observed, int64_t min);
+bool accu_timing_at_most(int64_t observed, int64_t max);
+bool accu_timing_overlaps(int32_t lower, int32_t upper, int32_t min, int32_t max);
+/* Accept any retained bracket type with signed .lo/.hi fields; evaluate each
+ * argument once, including compound literals and contrast helpers. */
+#define ACCU_TIMING_WINDOW(observed, ...) ({ \
+    __auto_type accu_observed_window = (observed); \
+    __auto_type accu_reference_window = (__VA_ARGS__); \
+    accu_timing_overlaps(accu_observed_window.lo, accu_observed_window.hi, \
+                         accu_reference_window.lo, accu_reference_window.hi); \
+})
 void accu_observe(struct accu_result *, uint32_t value);
 void accu_observe_interval(struct accu_result *, uint32_t lower, uint32_t upper);
 void accu_skip(struct accu_result *, uint32_t reason);

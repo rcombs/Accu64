@@ -30,6 +30,136 @@ void accu_timing_check(struct accu_result *out, int32_t observed, int32_t min, i
     *out = sample;
 }
 
+/* Suite-owned reporting state, never read or written by a measurement loop. */
+static struct accu_result collected_timing;
+static bool relative_timing;
+
+void accu_timing_reset(void)
+{
+    collected_timing = (struct accu_result){0};
+    relative_timing = false;
+}
+
+void accu_timing_relative(void)
+{
+    assert(collected_timing.kind == ACCU_PENDING);
+    relative_timing = true;
+}
+
+struct accu_result accu_timing_checkpoint(void)
+{
+    return collected_timing;
+}
+
+void accu_timing_restore(struct accu_result checkpoint)
+{
+    collected_timing = checkpoint;
+}
+
+bool accu_timing_require(const struct accu_result *samples, unsigned count, unsigned required)
+{
+    if (!required || count < required)
+        return false;
+    for (unsigned i = 0; i < count; ++i) {
+        const int64_t offset = accu_has_timing(&samples[i]) ? accu_outside(&samples[i]) : INT64_MAX;
+        const int64_t distance = offset < 0 ? -offset : offset;
+        unsigned earlier = 0, equal = 0;
+        for (unsigned j = 0; j < count; ++j) {
+            const int64_t other = accu_has_timing(&samples[j]) ? accu_outside(&samples[j]) : INT64_MAX;
+            const int64_t magnitude = other < 0 ? -other : other;
+            earlier += magnitude < distance;
+            equal += magnitude == distance;
+        }
+        if (earlier < required && required <= earlier + equal) {
+            if (!accu_has_timing(&samples[i]))
+                return false; /* Missing evidence is a fixture failure, not a timing sample. */
+            accu_timing_check(&collected_timing, (int32_t)samples[i].value,
+                              (int32_t)samples[i].lower, (int32_t)samples[i].upper);
+            return !distance;
+        }
+    }
+    return false;
+}
+
+static int32_t timing_clamp(int64_t value)
+{
+    return value < INT32_MIN ? INT32_MIN : value > INT32_MAX ? INT32_MAX : value;
+}
+
+static void timing_record(int64_t observed, int64_t min, int64_t max, int64_t scale)
+{
+    if (relative_timing) {
+        const int64_t outside = observed < min ? observed - min : observed > max ? observed - max : 0;
+        if (scale < 0) scale = -scale;
+        if (!scale) scale = 1;
+        const int64_t magnitude = outside < 0 ? -outside : outside;
+        const int64_t ppm = (magnitude * 1000000 + scale - 1) / scale;
+        accu_timing_check(&collected_timing, timing_clamp(outside < 0 ? -ppm : ppm), 0, 0);
+        return;
+    }
+    if (min > INT32_MAX || min < INT32_MIN || max > INT32_MAX || max < INT32_MIN) {
+        observed -= min;
+        max -= min;
+        min = 0;
+    }
+    if (min <= max)
+        accu_timing_check(&collected_timing, timing_clamp(observed), timing_clamp(min), timing_clamp(max));
+}
+
+bool accu_timing_in_range(int64_t observed, int64_t min, int64_t max)
+{
+    const bool inside = observed >= min && observed <= max;
+    const int64_t abs_min = min < 0 ? -min : min, abs_max = max < 0 ? -max : max;
+    timing_record(observed, min, max, abs_min > abs_max ? abs_min : abs_max);
+    return inside;
+}
+
+void accu_exact_scored(struct accu_result *out, uint32_t failures, uint32_t timing_mask)
+{
+    /* An unmeasured fixture failure must never disappear with a timing bit.
+     * Keep it exact unless a numeric timing miss accounts for the bit. */
+    if (!accu_has_timing(&collected_timing) || !accu_outside(&collected_timing))
+        timing_mask = 0;
+    accu_exact(out, failures & ~timing_mask, 0);
+}
+
+bool accu_timing_not_equal(int64_t observed, int64_t forbidden)
+{
+    if (observed < forbidden)
+        return accu_timing_at_most(observed, forbidden - 1);
+    return accu_timing_at_least(observed, forbidden + 1);
+}
+
+bool accu_timing_at_least(int64_t observed, int64_t min)
+{
+    /* One-sided checks report signed distance from the reference endpoint. */
+    timing_record(observed < min ? observed - min : 0, 0, 0, min);
+    return observed >= min;
+}
+
+bool accu_timing_at_most(int64_t observed, int64_t max)
+{
+    timing_record(observed > max ? observed - max : 0, 0, 0, max);
+    return observed <= max;
+}
+
+bool accu_timing_overlaps(int32_t lower, int32_t upper, int32_t min, int32_t max)
+{
+    /* Use the closest feasible point, preserving the original overlap rule. */
+    const int32_t observed = upper < min ? upper : lower > max ? lower :
+                             lower < min ? min : lower;
+    accu_timing_in_range(observed, min, max);
+    return upper >= min && lower <= max;
+}
+
+void accu_timing_finish(struct accu_result *result)
+{
+    if (collected_timing.kind == ACCU_TIMING &&
+        (result->kind == ACCU_EQUAL || accu_has_timing(result)))
+        accu_timing_check(result, (int32_t)collected_timing.value,
+                          (int32_t)collected_timing.lower, (int32_t)collected_timing.upper);
+}
+
 void accu_observe(struct accu_result *out, uint32_t value)
 {
     *out = (struct accu_result){.kind = ACCU_OBSERVED, .value = value};

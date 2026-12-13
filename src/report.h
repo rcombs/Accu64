@@ -33,6 +33,9 @@ struct accu_summary {
     uint16_t missing_observations;
 };
 
+void accu_timing_reset(void);
+void accu_timing_finish(struct accu_result *);
+
 struct accu_summary accu_summarize(const struct accu_row *rows, size_t count);
 size_t accu_summary_packet(uint8_t *out, const struct accu_summary *, uint32_t generation,
                            const char *build_label);
