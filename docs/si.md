@@ -995,6 +995,29 @@ python3 tools/check_si_posted_read.py scope.bin --reference cold-b.bin --json de
 
 [Console qualification](qualification/si.md#direct-pif-reads-during-a-posted-write)
 
+### Posted PIF data-read return aperture
+
+Use `RUN 559 00000014` followed by `RAW 559` for version 5 of the
+`SIPR` packet. The same warmed load and store-relative brackets used in
+version 1 sample the written word and its guard at +1536, +1792, +2048,
++2304 and +4096 Count. Each offset has a same-address idle control. The
+two visits reverse the complete order and each has a separate write-only
+sample with the original polling loop. The scope reports the realized
+issue and return offsets, accepted SI_STATUS, raw MI.SI and SI_STATUS around
+the load, and completion and ACK brackets. The ROM checks the read data,
+full packet guards and quiescence after the ACK. The timing report retains
+signed active-minus-idle values and whether the actual issue brackets
+intersect.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 pif-return.z64 559 00000014
+python3 tools/check_si_posted_read.py scope.bin --reference cold-b.bin --json decoded.json
+```
+
+Version 1 provides the original timing grade, and version 2 retains the
+one-shot write-edge and WR64B upload-history comparisons.
+[Console qualification](qualification/si.md#posted-pif-data-read-return-aperture)
+
 ### PIF read history and one-shot completion
 
 Send `RUN 559 00000008` and `RAW 559` for the version 2 `SIPR`
