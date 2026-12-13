@@ -5180,6 +5180,41 @@ python3 -B tools/check_rdp_mapped_texture_composition.py report.bin --check
 
 [Console qualification](qualification/rdp-raster.md#repeated-mapped-loadblock-and-triangle-composition)
 
+#### Mapped LoadBlock during visible scanout
+
+`RUN 1510 0000000B` selects MTV2. The scope reuses the MTC1
+load-only and zero-area command lists, the 2 KiB texture at
+`0x57f000` and the installed END sampler. Each reciprocal visit
+crosses the upload and draw choices with H_START closed or
+`006C02EC` and two identical 320-wide RGBA16 scan planes.
+The beam starts at halfline 192 with the same vertical window,
+scales and stride in all arms. The fixture crosses an empty
+field before enabling scanout for each visit.
+
+The original VI origin is `0x1fe800`. The second origin is
+`0x550000` in the texture's 1 MiB address group, with the scanned
+plane entirely outside the texture's 2 KiB page. The pair
+changes physical placement without assigning an RDRAM bank.
+The same command and color addresses are used in every arm.
+
+The packet keeps the END and opening beam brackets, a separate
+beam read after each observer closes, and settled VI and RI
+readbacks. Current, raw MI.DP and sparse TMEM_BUSY have independent
+visits. The settled DPC_TMEM delta and untouched color and scan
+planes are retained. The guest scores the closed upload cost,
+the signed scanout and placement effects, the change in the
+zero-area contrast and the texture activity witnesses.
+The decoder compares upload cost across
+scanout states and the change in zero-area cost with scanout,
+using intersecting END apertures for every contributing visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mtv2.z64 1510 0000000B
+python3 -B tools/check_rdp_mapped_texture_scanout.py report.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#mapped-loadblock-during-visible-scanout)
+
 #### Shaded span edge words at fixed coverage
 
 `RUN 1510 00000005` selects TEW1. It shares TNZ1's fixed 0F
