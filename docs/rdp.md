@@ -5524,6 +5524,33 @@ cover that dependency. The
 [entry comparison and timing](qualification/rdp-commands.md#full-batch-primer-and-isolated-timing)
 record primer progress independently of the numbered trials.
 
+#### Frozen command words in the pending wrap
+
+Send `RUN 1431 00000030` followed by `RAW 1431`. The
+version 6 scope uses the same early completion observer and
+SP, START, END, and thaw schedule. It adds two small shaded
+color and depth markers in the primary list's NOP padding.
+An independent no-write visit verifies that both markers are
+still clear while CURRENT holds at primary START+0xF0.
+
+Separate edits target scissor operands at START+0x8C and
+START+0x18C. Each edit has a same-address, same-value sham
+at the same Count deadline, between successor END and thaw.
+The fixed KSEG1 writer retains Count before SW, after SW, and
+after SYNC. The held CURRENT and status are sampled on both
+sides of the write using the original observer sequence.
+
+Wrapped and linear successors run in reciprocal order. The
+guest verifies the backing words and full primary and successor
+hashes, the color and depth effects of each operand, output
+guards, independent SP ACKs, terminal CURRENT and raw DP.
+The decoder reports the ordered write aperture and signed
+edit-minus-sham completion brackets.
+
+```sh
+python3 tools/check_rdp_pending_wrap_word.py --check --json report.bin
+```
+
 For the on-demand cache control, boot directly with the same controller
 configuration and enter `RUN 1431 conflict` or `RUN 1431 disjoint`, then
 `RAW 1431`. Start with opposite profiles on independent cold boots and
