@@ -1345,6 +1345,8 @@ done:
     accu_exact(result, p->failed, 0);
 }
 
+#include "rdp_mapped_sp_location.inc"
+
 bool accu_mapped_sp_parcels;
 
 PARCEL_CODE static void run_profile(struct accu_result *result)
@@ -1353,6 +1355,8 @@ PARCEL_CODE static void run_profile(struct accu_result *result)
     const bool late = profile == ACCU_MAPPED_SP_LATE_PARCELS;
     if (profile == ACCU_MAPPED_SP_RELEASE_PHASE)
         test_release_phase(result);
+    else if (profile == ACCU_MAPPED_SP_LOCATION)
+        test_location(result);
     else if (late || accu_mapped_sp_parcels)
         test_parcels(result, late);
     else
