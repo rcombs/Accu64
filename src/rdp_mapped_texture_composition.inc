@@ -164,7 +164,7 @@ static COMPOSITION_CODE void composition_surface(struct composition_result *entr
     entry->second_pixel = pixels[GUARDS + (Y + MTC_Y_STRIDE) * WIDTH + X + MTC_X_STRIDE];
 }
 
-static COMPOSITION_CODE void composition_finish(struct composition_result *entry)
+static COMPOSITION_CODE void composition_finish(struct composition_result *entry, uint32_t origin)
 {
     struct footprint_result *const r = &entry->run;
     const struct raster_sample *const s = &r->sample.endpoints;
@@ -199,7 +199,7 @@ static COMPOSITION_CODE void composition_finish(struct composition_result *entry
         r->errors |= BAD_DMA;
     if (!(entry->settled_mi & MI_DP) || r->mi_after_ack & MI_DP)
         r->errors |= BAD_IRQ;
-    if (r->vi_control != VI_CONTROL || r->vi_origin != PhysicalAddr(SCAN) ||
+    if (r->vi_control != VI_CONTROL || r->vi_origin != origin ||
         r->final_h_start != r->h_start || r->final_v_start != V_WINDOW || !(r->ri_before & r->ri_after & 0x20000))
         r->errors |= BAD_PHASE;
 }
@@ -304,7 +304,7 @@ static COMPOSITION_CODE void raster_texture_composition(struct accu_result *resu
                 composition_status(r);
             else
                 right_observe(r, entry->observer, RASTER_PHASE, RIGHT_EDGE_LIMIT);
-            composition_finish(entry);
+            composition_finish(entry, PhysicalAddr(SCAN));
             if (!(r->errors & (BAD_DMA | BAD_IRQ)))
                 composition_surface(entry, draw == MTC_FLAT);
             if (r->texture_hash != texture_hash)
