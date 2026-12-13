@@ -2785,3 +2785,43 @@ publication. A long DMEM read can span the edge it measures.
 python3 tools/scope_mailbox.py select accu64.z64 vector-dma.z64 1516 00000008
 python3 tools/check_rsp_vector_dma.py report.bin --check --json vector-dma.json
 ```
+
+### Resident SP completion at a live VI compare
+
+`RUN 1516 00000014` selects RVC1. The VI beam stays live with an
+empty vertical window and closed H_START. The compare is programmed
+at halfline 192. A cached CPU launcher brackets entry to halfline
+160, then sweeps its HALT release so the resident task finishes on
+both sides of the compare. Each worker's quiet calibration fixes
+the launch ages for both its quiet and DMA visits. The short incoming
+320-byte DMEM transfer uses the RVD1 source, pattern and destination
+and is offered after release +56 Count.
+
+The independent MAC and adjacent-LQV bodies use the RVD1 operands,
+entry, body, result-store and BREAK PCs. A common scalar backedge
+tests SIG0 after each 16 iterations. A worker that consumes the
+request marks it in DMEM and exits through the common result stores.
+The packet distinguishes partial yield, SIG0 consumed on the final
+poll, a SIG0 write after the last poll and ordinary completion.
+The guest checks the actual iteration result, DMA payload, guards,
+early and late controls, and interrupt acknowledgement.
+
+Three reciprocal visits share the launch schedule. The raw VI
+and dry BREAK visits mask CPU delivery and sample only MI_INTR,
+using separated polls near the selected edge. The IRQ visit has
+no foreground MMIO sample before exception entry. Its cached
+handler records raw MI and brackets SP_STATUS, offers SIG0 from
+one fixed PC only when the sampled status is running, and retains
+the first positive SIG0 readback. It acknowledges VI separately.
+After return the foreground brackets raw MI.SP, including a yield's
+BREAK. RI observations stay outside the timed aperture.
+
+The decoder retains signed release-to-compare, compare-to-BREAK
+and compare-to-SIG0 intervals. It compares independent visits at
+intersecting actual release apertures and flags unresolved ties.
+An IRQ sample with both raw bits set leaves their arrival order open.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-vi-compare.z64 1516 00000014
+python3 tools/check_rsp_vi_compare.py raw.bin --check
+```

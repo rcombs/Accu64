@@ -71,8 +71,10 @@ def crossover(rows):
                    compare_to_irq=[signed(irq["entry"] - irq["anchor_hi"]) - compare[1],
                                    signed(irq["entry"] - irq["anchor_lo"]) - compare[0]],
                    compare_to_sig0=subtract(interval(irq, "offer"), compare) if irq["offer_hi"] else None,
-                   dry_order="sp_first" if end_delta[1] < 0 else "vi_first" if end_delta[0] > 0 else "overlap",
-                   outcome=outcome(irq), iterations=irq["iterations"])
+                   dry_order=("unmatched" if match[0] > match[1] else "sp_first" if end_delta[1] < 0
+                              else "vi_first" if end_delta[0] > 0 else "overlap"),
+                   entry_sp_pending=bool(irq["entry_mi"] & 1), sp_pending_at_vi_ack=bool(irq["irq_ack"] & 1),
+                   halted_at_status=bool(irq["at_irq"] & 1), outcome=outcome(irq), iterations=irq["iterations"])
 
 
 def decode(raw):
