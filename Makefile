@@ -86,6 +86,7 @@ late_test_objects += build/ksu_load.o build/ksu_load_program.o
 late_test_objects += build/dcache_tlb_alias.o build/dcache_tlb_alias_program.o
 late_test_objects += build/icache_fill.o build/icache_fill_program.o
 late_test_objects += build/rdp_owner_end_program.o
+late_test_objects += build/rdp_compare_scanout_launch.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc

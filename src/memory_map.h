@@ -95,6 +95,7 @@ enum {
     ACCU_RDP_OFFERS_LONG_COLOR_NEAR = 9,
     ACCU_RDP_OFFERS_LONG_BOTH = 10,
     ACCU_RDP_OFFERS_LONG_BOTH_NEAR = 11,
+    ACCU_RDP_OFFERS_LONG_SCANOUT = 12,
 };
 void accu_memory_map_begin(unsigned id);
 void accu_memory_map_progress(unsigned id, uint32_t address);

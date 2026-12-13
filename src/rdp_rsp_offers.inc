@@ -6,6 +6,7 @@
 #include "probe_capture.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
+#include "rdp_vi.h"
 
 #include "../tests/rdp_rsp_offers/producer.h"
 
@@ -370,6 +371,10 @@ static void surfaces(struct trial *r, const volatile uint16_t *z)
 
 static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool draw, volatile uint16_t *depth)
 {
+    /* The linear scanout profile uses the stored wrap axis for H_START. */
+    const bool crossing = report.version == ACCU_RDP_OFFERS_LONG_SCANOUT;
+    const bool window = crossing ? wrap : report.version == 1 && visible;
+    wrap = wrap && !crossing;
     r->phase = phase;
     r->visible = visible;
     r->wrap = wrap;
@@ -381,7 +386,18 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
         ? BASE_MODE & ~((visible ? 0 : IMAGE_READ) | (draw ? 0 : Z_COMPARE_UPDATE))
         : BASE_MODE;
     lists(r, shaded || draw);
-    if (!video(r, !shaded && visible) || !prime(mode, depth)) {
+    /* Clear inherited scanout state through an empty field in each
+       crossover arm before selecting the measured H_START. */
+    bool video_ready;
+    if (crossing) {
+        const uint32_t horizontal = window ? H_VISIBLE : 0;
+        video_ready = accu_vi_start_scanout(CONTROL, horizontal, 0x002501ff);
+        r->h_start = vi[9];
+        video_ready &= r->h_start == horizontal;
+    } else {
+        video_ready = video(r, window);
+    }
+    if (!video_ready || !prime(mode, depth)) {
         r->errors |= BAD_SETUP;
         return;
     }
@@ -579,12 +595,47 @@ __attribute__((cold, noinline)) static bool valid_shaded_timing(unsigned line, u
     return true;
 }
 
-static unsigned score(const struct trial *r, const struct trial *reference)
+static bool intersects(struct signed_window a, struct signed_window b)
+{
+    return a.hi && b.hi && a.lo <= b.hi && b.lo <= a.hi;
+}
+
+__attribute__((cold, noinline)) static bool valid_shaded_scanout(unsigned line)
+{
+    for (unsigned z = 0; z < BINARY; ++z)
+        for (unsigned read = 0; read < BINARY; ++read) {
+            unsigned positive_current = 0, positive_irq = 0;
+            for (unsigned v = 0; v < VISITS; ++v) {
+                const struct trial *const a = &report.rows[v][line][z][0][read];
+                const struct trial *const b = &report.rows[v][line][z][1][read];
+                const struct signed_window release_a = {a->release.lo,
+                    a->release.hi + (a->line.hi - a->line.lo)};
+                const struct signed_window release_b = {b->release.lo,
+                    b->release.hi + (b->line.hi - b->line.lo)};
+                const struct signed_window end_a = interval(&a->offer[OFFER_COUNT - 1], a->release.lo);
+                const struct signed_window end_b = interval(&b->offer[OFFER_COUNT - 1], b->release.lo);
+                if (!intersects(release_a, release_b) || !intersects(end_a, end_b))
+                    continue;
+                struct signed_window closed[METRICS], open[METRICS];
+                intervals(a, closed);
+                intervals(b, open);
+                positive_current += difference(open[PRODUCER_METRICS], closed[PRODUCER_METRICS]).lo > 0;
+                positive_irq += difference(open[PRODUCER_METRICS + 1], closed[PRODUCER_METRICS + 1]).lo > 0;
+            }
+            /* Pilot bands vary by mode and visit. Grade the direction
+               of a majority of independently matched comparisons. */
+            if (positive_current <= VISITS / 2 || positive_irq <= VISITS / 2)
+                return false;
+        }
+    return true;
+}
+
+static unsigned score(const struct trial *r, const struct trial *reference, bool window)
 {
     unsigned failed = r->errors;
     if ((r->previous_line & 0x3fe) != r->phase - 2 || (r->new_line & 0x3fe) != r->phase ||
         r->line.hi != r->epoch || r->line.hi == r->line.lo || r->line.hi - r->line.lo >= 256 ||
-        r->h_start != (report.version == 1 && r->visible ? H_VISIBLE : 0))
+        r->h_start != (window ? H_VISIBLE : 0))
         failed |= BAD_BEAM;
     if (r->release.lo < RELEASE || r->release.hi < r->release.lo || r->release.hi > 896 ||
         (r->pre.mi & (MI_SP | MI_DP)) || (r->pre.sp & 0xd) != 1 || (r->pre.status & (BUSY | 3)) ||
@@ -634,10 +685,10 @@ static void test(struct accu_result *result)
     const unsigned profile = accu_memory_map_argument();
     uint16_t *color = arena.color;
     uint16_t *depth = arena.depth;
-    if (profile >= ACCU_RDP_OFFERS_LONG_COLOR)
+    if (profile >= ACCU_RDP_OFFERS_LONG_COLOR && profile != ACCU_RDP_OFFERS_LONG_SCANOUT)
         color = accu_expansion_workspace(bus(arena.color) + SURFACE_OFFSET, sizeof arena.color);
     if ((profile >= ACCU_RDP_OFFERS_LONG_SPLIT && profile <= ACCU_RDP_OFFERS_LONG_SPLIT_NEAR) ||
-        profile >= ACCU_RDP_OFFERS_LONG_BOTH)
+        (profile >= ACCU_RDP_OFFERS_LONG_BOTH && profile != ACCU_RDP_OFFERS_LONG_SCANOUT))
         depth = accu_expansion_workspace(bus(arena.depth) + SURFACE_OFFSET, sizeof arena.depth);
     if (!color || !depth) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
@@ -721,10 +772,17 @@ finish:
             for (unsigned line = 0; line < PHASES; ++line)
                 for (unsigned draw = 0; draw < BINARY; ++draw)
                     for (unsigned wrap = 0; wrap < BINARY; ++wrap)
-                        for (unsigned visible = 0; visible < BINARY; ++visible)
+                        for (unsigned visible = 0; visible < BINARY; ++visible) {
+                            const bool window = profile == ACCU_RDP_OFFERS_LONG_SCANOUT ? wrap :
+                                                report.version == 1 && visible;
                             failed |= score(&report.rows[visit][line][draw][wrap][visible],
-                                            &report.rows[0][0][draw][0][0]);
-        if (!failed)
+                                            &report.rows[0][0][draw][0][0], window);
+                        }
+        if (!failed && profile == ACCU_RDP_OFFERS_LONG_SCANOUT) {
+            for (unsigned line = 0; line < PHASES; ++line)
+                if (!valid_shaded_scanout(line))
+                    failed |= BAD_TIME;
+        } else if (!failed) {
             for (unsigned line = 0; line < PHASES; ++line)
                 for (unsigned wrap = 0; wrap < BINARY; ++wrap) {
                     if (report.version == 1) {
@@ -735,6 +793,7 @@ finish:
                         failed |= BAD_TIME;
                     }
                 }
+        }
     }
     if (report.version != 1)
         report.setup = failed;

@@ -59,6 +59,7 @@ enum { RDP_OPAQUE_TRIANGLE_ID = 1131, RDP_OPAQUE_MODE_ID = 1132, RDP_OPAQUE_PLAC
        RDP_SHADE_NARROW_ID = 1152, RDP_END_ISSUE_ID = 1153, RDP_SHORT_SP_ID = 1154, RDP_RING_RESTART_ID = 1155, RDP_SHORT_ROWS_ID = 1156,
        RDP_FETCH_DMA_ID = 1157,
        RDP_OPAQUE_CROSS_PLACEMENT_ID = 1160, RDP_SHADE_CARRYOVER_ID = 1161, RDP_LATE_SP_ID = 1162, RDP_TERMINAL_OWNER_ID = 1163 };
+enum { ACCU_BLEND_SCANOUT_SCOPE = 1 };
 struct text_chunk;
 typedef void (*rdp_text_line)(struct text_chunk *, const char *, ...);
 void accu_rdp_deferred_sync(struct accu_result *);

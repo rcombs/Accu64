@@ -30,6 +30,7 @@
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
 #include "sp_store_burst_layout.h"
+#include "rdp_compare_scanout_layout.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -331,6 +332,16 @@ ACCU_SCRATCH_CHECK(ai_graphics_live, 0x40, 16);
 ACCU_SCRATCH_CHECK(ai_graphics_color, 0xc040, 64);
 ACCU_SCRATCH_CHECK(ai_graphics_depth, 0xc040, 64);
 ACCU_SCRATCH_CHECK(ai_graphics_list, 0x2000, 64);
+
+enum {
+    ACCU_blend_scanout_code_OFFSET = BLEND_LAUNCH_CODE_OFFSET,
+    ACCU_blend_scanout_code_BYTES = BLEND_LAUNCH_CODE_BYTES,
+    ACCU_blend_scanout_live_OFFSET = 0x8200,
+    ACCU_blend_scanout_live_BYTES = BLEND_LAUNCH_BYTES,
+};
+ACCU_SCRATCH_BEFORE(blend_scanout_code, blend_scanout_live);
+ACCU_SCRATCH_CHECK(blend_scanout_code, BLEND_LAUNCH_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(blend_scanout_live, BLEND_LAUNCH_BYTES, 16);
 
 /* Opaque RDP placement and rendering. */
 enum {

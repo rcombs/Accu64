@@ -1,4 +1,7 @@
 #include "rdp_test.h"
+#include "memory_map.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
 #include "device_overlap.h"
 #include "memory_map.h"
 #include "probe_capture.h"
@@ -917,6 +920,16 @@ static void poll_bulk(struct bulk_trial *r, uint32_t start, uint32_t target)
 
 enum { BLEND_FIFO_BYTES = 480, BLEND_FIRST_STALL = 4, BLEND_SECOND_STALL = 5, BLEND_TIMING = 128 };
 
+static inline void check_blend_render(struct bulk_trial *r)
+{
+    static const uint32_t color_hash[] = {0xe3d86185, 0x6bd470c5, 0x9e4901c5, 0x9e4901c5};
+    const uint32_t expected_color = r->arm < BLEND_ZERO_AREA ? paint[0] : clear_color;
+    if (r->color_hash != color_hash[r->arm] || r->depth_hash != 0x80a09dc5 ||
+        r->color[0] != expected_color || r->color[1] != expected_color ||
+        r->depth[0] != clear_depth || r->depth[1] != clear_depth)
+        r->failed |= DRAW;
+}
+
 static void check_blend(struct bulk_trial *r)
 {
     /* Wide bounds enclose the cold and targeted physical runs. The samples
@@ -927,12 +940,7 @@ static void check_blend(struct bulk_trial *r)
         {{52000, 59500}, {56500, 65000}},
         {{1024, 1536}, {1024, 1536}},
     };
-    static const uint32_t color_hash[] = {0xe3d86185, 0x6bd470c5, 0x9e4901c5, 0x9e4901c5};
-    const uint32_t expected_color = r->arm < BLEND_ZERO_AREA ? paint[0] : clear_color;
-    if (r->color_hash != color_hash[r->arm] || r->depth_hash != 0x80a09dc5 ||
-        r->color[0] != expected_color || r->color[1] != expected_color ||
-        r->depth[0] != clear_depth || r->depth[1] != clear_depth)
-        r->failed |= DRAW;
+    check_blend_render(r);
 
     uint32_t previous = r->from;
     uint32_t fetch_lower = r->fetched.lo, dp_lower = r->dp.lo;
@@ -1038,9 +1046,15 @@ static bool measure_blend(struct bulk_trial *r)
     return true;
 }
 
+#include "rdp_compare_scanout.inc"
+
 __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
 {
     blend_trial_count = 0;
+    if (accu_memory_map_argument() == ACCU_BLEND_SCANOUT_SCOPE) {
+        blend_scanout_scope(result);
+        return;
+    }
     if (!idle(result))
         return;
     if (!blend_trials) {

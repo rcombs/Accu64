@@ -11,6 +11,7 @@ HEADER = struct.Struct(">46I")
 TRIAL = struct.Struct(">236I")
 PHASES = (114, 242)
 LONG_PROFILES = range(4, 12)
+SHADED_SCANOUT = 12
 SURFACE_OFFSET = 0x400000
 CUTS = (16384, 49152, 98304, 750000)
 AXES = tuple(product(range(3), PHASES, (False, True), (False, True), (False, True)))
@@ -56,7 +57,7 @@ def decode(raw):
         raise ValueError(f"Unexpected RSP offer packet length {len(raw)}")
     hdr = HEADER.unpack_from(raw)
     version = hdr[1]
-    if hdr[0] != 0x524f4631 or version not in range(1, LONG_PROFILES.stop) or hdr[2] != 1 or hdr[7] != TRIAL.size:
+    if hdr[0] != 0x524f4631 or version not in range(1, SHADED_SCANOUT + 1) or hdr[2] != 1 or hdr[7] != TRIAL.size:
         raise ValueError("RSP offer packet header")
     data = dict(zip(("setup", "tv", "ram", "complete", "stride", "upper", "lower", "old_bytes",
                      "next_bytes", "color", "depth", "scan", "text_words"), hdr[3:16], strict=True))
@@ -78,7 +79,9 @@ def decode(raw):
         row = fields("sequence errors phase visible wrap draw epoch h_start")
         row.update(visit=visit, key=(phase, draw, wrap, visible), upper=data["upper"],
                    old_end=data["upper"] + data["old_bytes"])
-        row["successor"] = data["lower"] if wrap else row["old_end"]
+        if version == SHADED_SCANOUT:
+            row["scanout"] = wrap
+        row["successor"] = data["lower"] if row["wrap"] else row["old_end"]
         row["expected"], row["log"] = take(4), take(6)
         row.update(fields("color_hash depth_hash guards old_color next_color background old_z next_z "
                           "background_z sp_ack dp_ack final_pc upper_hash lower_hash"))
@@ -111,7 +114,7 @@ def decode(raw):
             e["first"]["status"] & PENDING == PENDING and
             row["upper"] <= e["first"]["current"] < row["old_end"]
             for e in row["offers"][2:]
-        ) if wrap else None
+        ) if row["wrap"] else None
         rows.append(row)
     return dict(**data, version=version, rows=rows)
 
@@ -282,7 +285,7 @@ def median_misses(outliers):
 def shaded_contrasts(rows):
     groups = {}
     for row in rows:
-        key = row["visit"], row["phase"], row["wrap"]
+        key = row["visit"], row["phase"], row.get("scanout", row["wrap"])
         groups.setdefault(key, {})[row["draw"], row["visible"]] = row["timing"]
     for (visit, phase, wrap), by_mode in groups.items():
         effects = {}
@@ -294,6 +297,46 @@ def shaded_contrasts(rows):
                                    z_without_read=interval_minus(z, off), z_with_read=interval_minus(both, read),
                                    interaction=interval_minus(read_with_z, read_without_z))
         yield dict(visit=visit, phase=phase, wrap=wrap, effects=effects)
+
+
+def shaded_scanout(rows):
+    lookup = {(r["visit"], r["phase"], r["draw"], r["visible"], r["scanout"]): r for r in rows}
+    results = []
+    for visit, phase, z, read in product(range(3), PHASES, (0, 1), (0, 1)):
+        a, b = (lookup[visit, phase, z, read, visible] for visible in (False, True))
+        a_age, b_age = (release_age(r) for r in (a, b))
+        a_end, b_end = (r["offers"][-1]["bracket"] for r in (a, b))
+        results.append(dict(visit=visit, phase=phase, z=bool(z), image_read=bool(read),
+                            release_age=(a_age, b_age), common_release=overlaps(a_age, b_age),
+                            final_end=(a_end, b_end), common_final_end=bool(a_end and b_end and overlaps(a_end, b_end)),
+                            visible_minus_blank={k: interval_minus(b["timing"][k], a["timing"][k])
+                                                 for k in (*PRODUCER, *CONSUMER)},
+                            unread=[y["unread"] - x["unread"] if x["unread"] is not None and y["unread"] is not None
+                                    else None for x, y in zip(a["cuts"], b["cuts"], strict=True)]))
+    return results
+
+
+def shaded_scanout_interactions(pairs):
+    lookup = {(r["visit"], r["phase"], r["z"], r["image_read"]): r for r in pairs}
+    for visit, phase in product(range(3), PHASES):
+        arms = [lookup[visit, phase, z, read] for z, read in product((False, True), repeat=2)]
+        anchors = [age for arm in arms for age in arm["release_age"]]
+        endpoints = [age for arm in arms for age in arm["final_end"]]
+        common_release = max(a[0] for a in anchors) <= min(a[1] for a in anchors)
+        common_end = all(endpoints) and max(a[0] for a in endpoints) <= min(a[1] for a in endpoints)
+        effects = {}
+        for k in CONSUMER:
+            off, read, z, both = (a["visible_minus_blank"][k] for a in arms)
+            delta_a, delta_b = interval_minus(read, off), interval_minus(both, z)
+            effects[k] = dict(image_read_without_z=delta_a, image_read_with_z=delta_b,
+                              z_without_read=interval_minus(z, off), z_with_read=interval_minus(both, read),
+                              interaction=interval_minus(delta_b, delta_a))
+        yield dict(visit=visit, phase=phase, common_release=common_release, common_final_end=common_end,
+                   effects=effects)
+
+
+def release_age(row):
+    return [row["release"][0], row["release"][1] + ((row["line"][1] - row["line"][0]) & 0xffffffff)]
 
 
 def long_profile(version):
@@ -321,9 +364,6 @@ def matched_profiles(data, baseline):
                   depth=(depth_high - ref_depth_high) * SURFACE_OFFSET)
     if any(data[surface] - baseline[surface] != delta for surface, delta in shifts.items()):
         raise ValueError("Unexpected surface relocation")
-
-    def release_age(row):
-        return [row["release"][0], row["release"][1] + ((row["line"][1] - row["line"][0]) & 0xffffffff)]
 
     matched = []
     cohorts = {}
@@ -378,6 +418,11 @@ def main():
         if args.matched_profile:
             data["matched_profile"] = matched_profiles(data, decode(args.matched_profile.read_bytes()))
         data["shaded_contrasts"] = list(shaded_contrasts(data["rows"])) if data["complete"] == len(AXES) else []
+        if version == SHADED_SCANOUT and data["complete"] == len(AXES):
+            for contrast in data["shaded_contrasts"]:
+                contrast["scanout"] = contrast.pop("wrap")
+            data["visible_pairs"] = shaded_scanout(data["rows"])
+            data["scanout_interactions"] = list(shaded_scanout_interactions(data["visible_pairs"]))
         for row in data["rows"]:
             row.update(z=bool(row["draw"]), image_read=bool(row["visible"]))
         print(json.dumps(data, indent=2))
