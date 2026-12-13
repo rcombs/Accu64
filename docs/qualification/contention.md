@@ -2,6 +2,60 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## Count labels and mapped command publication
+
+DSC1 completed all 1,428 visits on each of three direct NTSC
+SummerCart64 cold boots with Expansion Pak. Each boot used a
+different rotation of the three Count seeds over the same visit
+order. The Count write and START, END and observation instructions
+stayed at the same cached PCs. The stored replacement color appeared
+in 69, 70 and 74 of the 696 store visits. The latest replacement
+was at extra CPU slot 15 on boot A and slot 18 on boots B and C.
+The one-SW bracket spans 1–2 Count. The separate CURRENT read
+takes 12–19 Count, with its earliest END observation at slot 42,
+40 and 40 respectively. At slots 72 and 96 every store retains
+the original color and every CURRENT observer sees END. These
+stable late controls are scored. Earlier color and cursor data
+remain raw.
+
+Comparing store visits below slot 20 with the same seed and with
+identical recorded beam and relative Count brackets and the same
+reported RI bank, the color differs in 38/130, 31/60 and 48/120
+pairs across boots A/B, A/C and B/C. Holding chronological visit
+order instead gives 29/216 differences on A/C. The other two
+ordered pairs have no comparisons with all those observations
+equal. No chronological three-boot match meets those conditions.
+The VI edge bracket is eight Count wide. The remaining variation
+at a fixed seed leaves the exact physical CPU/RCP phase unresolved.
+The raw data retain both edges of each interval.
+
+Selected ares has no functional or late timing misses. Selected
+and staged manual-current Mupen both pass the functional checks
+and miss all 24 late store controls, returning the replacement.
+The same selected Mupen with its mapped-epoch option passes the
+late controls. With intersecting measured apertures, the ares
+CURRENT read span differs from hardware by −5 to +1 Count and
+Mupen by −18 to −10 Count. The passive Mupen traces reproduce each
+corresponding guest packet byte for byte. With relative store issue
+and source fetch clocks fixed, there are zero seed-associated color
+changes in 181 default pairs and 526 mapped-epoch pairs. Testing only
+the residue change in the existing native deadline expression flips
+no colors in either trace. DSC1 therefore leaves the separate DSV3
+boot-induced residue sensitivity open.
+
+Linked DSV3 and DSV4 passed 1,816 and 1,808 visits. DSV3 retains 24
+matched joint-new/solo-old tags per placement and the late CURRENT
+split. DSV4 agrees in all 1,056 matched observations per historical
+boot. The earlier installed CPU and RSP images keep both bytes and
+link addresses.
+
+Scope ROMs for seed rotations 0, 1 and 2 have SHA-256
+`4618344466b0fd36fe6b9b99374b23634575c714cc510a0c44663a2e7be849fd`,
+`83e0ed5b664e8d18a07a4eeaa11c4a2945576c27ac086fadfc2f83c2578b84c5`
+and `f687b40380ebe616c928d2b41f01f3443a1d33e8eb73b0465ab146a7df089e87`.
+The selected native lock is
+`914c6fee1a05b119785828244c56e5dc981df4c5fe789728434d494fb7c4317a`.
+
 ## Short SP DMA eligibility
 
 DSV5 completed 1,200 visits on each of two independent direct cold

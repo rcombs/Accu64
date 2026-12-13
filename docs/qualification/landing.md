@@ -2,6 +2,28 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Count labels and mapped command publication
+
+The integrated ROM displays `b68f673` and has SHA-256
+`63c1c7c1b05ca96bb8317dc4bd7e1a5ad60cfcfa126c1c449f0eef9b29c81817`.
+The build uses libdragon `e356bf3f56f7` and an empty exclusion list.
+Its source extends the qualified DSV4 branch based on `f7d9143d`.
+Direct SummerCart64 used the original NTSC N64 with Expansion Pak,
+four neutral ports and the isolated 4 Kbit EEPROM.
+
+Cold Default and warm ALL each completed 1,086 rows with identical
+outcomes by ID. Both gave 417 matches, 145 timings in range, 300
+observations, one expected fault and 223 expected skips. The strict
+#1157 timing and #1163 chronology checks passed in both reports.
+The host suite ran 120 tests with seven skips.
+
+The new overlay section is ordered after the earlier DSV buckets.
+Compared with the qualified DSV4 ELF, the installed CPU worker,
+its tap program and the RSP program keep their bytes and link
+addresses. The retained layout proof records each image digest.
+
+[DSC1 direct-console and native results](contention.md#count-labels-and-mapped-command-publication)
+
 ## Wide IMEM relocated source
 
 The unconfigured ROM displays `f1d4140` on main `f7d9143d`
