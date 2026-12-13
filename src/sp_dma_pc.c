@@ -89,7 +89,10 @@ static PC_LATE(sample_check) unsigned pc_sample_check(const struct pc_row *r)
     case STATUS:
         if (!(value & running) || ((value & SP_STATUS_BROKE) && !(value & SP_STATUS_HALTED)))
             return BAD_STOP;
-        if (late && value != (loop ? running : stopped))
+        /* The late cut checks worker state. The settled cursor and
+           payload checks independently require DMA to have drained. */
+        if (late && (value & ~((r->mode & PC_DMA) ? SP_STATUS_DMA_BUSY : 0u)) !=
+                    (loop ? running : stopped))
             return BAD_STOP;
         return 0;
     case MI:
