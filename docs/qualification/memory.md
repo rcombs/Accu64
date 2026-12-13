@@ -2475,3 +2475,48 @@ cold startup, two warm `ALL` batches, and `SHUFFLE 1`,
 Each candidate batch returned 413 exact matches, 145 timings within
 bounds, 280 observations, one expected fault, and 210 expected skips.
 ID 1506 reported its on-demand skip in all six default batches.
+
+## Cacheable TLB aliases with different virtual bit 12
+
+The on-demand #1530 scope ROM
+`4745aec9b44de30790ad407b75b924d6e363d7c31a5b96309dfed31bd4e190af`
+matched in 96 arms on each of two original NTSC N64 boots via direct
+SummerCart64 with an Expansion Pak. The packets are
+`815e986c4f390f23063be45f4fd5b32ff048fba5faf231120a5e23a6a341cc62`
+and `6dc4eeb1f8d5d6efd6effb72b7a006b1c559d2f54df5496d30929788002ddbe8`.
+
+The distinct indices both held tag `0001A8C0` for physical `1A8B40`
+or `0001A9C0` for `1A9B40`. The preserving alias shared one resident
+slot. After storing `D7`, the same-slot peer read `D7` while the
+split-slot peer retained its original `92` or `31`, including after
+Hit Writeback. Uncached backing changed from `924CC75A` to `D74CC75A`
+or from `31A6D8E4` to `D7A6D8E4` only on the selected physical page.
+Every other word and byte lane retained its guard. The cleanup tags
+showed both test slots invalid, and TLB and scratch readbacks matched
+the saved mappings and backing words.
+
+| Second view | N64 minus preserving arm | ares minus preserving arm | Mupen64Plus minus preserving arm |
+| --- | ---: | ---: | ---: |
+| Split, clean and cold | +17 | +23 | +23…+24 |
+| Split, dirty first slot and cold peer | +16…+17 | +23 | +23…+24 |
+| Split, dirty first slot and primed peer | 0 | 0 | 0 |
+
+The warmed read was 2 Count in all captures. The first cold read took
+22–23 Count in all 192 final console arms. The split-minus-preserving
+contrast for that first cold read was −1…+1 Count and the warm repeat
+contrast was zero. Four earlier samples of
+44, 46, 53 and 55 Count are retained in the initial qualification
+packets. The comparison keeps both the raw clocks and
+the signed differences. The guest verdict grades the data, residency,
+writeback and restoration.
+
+Both exact reference stacks under lock
+`a55ede415ca17bfeac55ce6b36a0cd8eb4bb2ad618d8f04e2c16d9465df763b6`
+matched the functional observations arm for arm. The handoff revision
+used for qualification was
+`8a5e69d9006c88b6b6170c95126e9933f0ab3be679558c85d482a935da763668`.
+ROMs, raw packets, reference receipts and signed comparisons are
+archived under
+`Accu64Validation/runs/91cef53eb7729177d06a1fedc87cc1e3283a13178af39c915ef32ae933c38d8d/`.
+
+[Fixture and decoder](../memory.md#cacheable-tlb-aliases-with-different-virtual-bit-12)

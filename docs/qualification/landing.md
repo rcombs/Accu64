@@ -2,6 +2,39 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## D-cache TLB aliases and the reverse RDP placement cut
+
+The acceptance ROM is based on `f7d9143d` and has SHA-256
+`91cef53eb7729177d06a1fedc87cc1e3283a13178af39c915ef32ae933c38d8d`.
+It uses libdragon `e356bf3f56f7`, without build-time exclusions.
+Original NTSC hardware used an Expansion Pak, direct SummerCart64,
+four neutral ports and an isolated 4 Kbit EEPROM seed.
+
+The first integrated ROM's only cold difference was #1160's reverse
+16-row color placement. The CURRENT bracket was −1,757…−1,674 Count
+inside its original band. Raw DP straddled the −600 lower
+cutoff at −617…−573 Count. The warm capture returned −296…−253 for
+raw DP. The main controls returned −442…−400 cold and −350…−307
+warm. The DP-after-CURRENT contrast stayed similar across the four
+captures. The draw, guard and interrupt observations matched.
+
+The correction retains the initial observation and allows one fresh
+color/base pair in reverse order if only that lower raw DP bound is
+straddled and CURRENT is in band. The fresh pair must pass the full
+original timing and functional checks. USB exports its raw brackets
+when the retry is used.
+
+Cold Default and same-boot warm `ALL` each completed 1,087 rows with
+417 matches, 145 timings in range, 300 observations, one expected
+fault and 224 expected skips. All shared verdicts match current main.
+The final #1160 raw DP brackets were −227…−184 and −258…−215 Count,
+so neither final run needed the retry. The #1157 signed timing checks
+passed in both runs. The host suite ran 120 tests with seven skips and
+no failures. The final scope matched in 96 arms on each independent
+cold boot and on both exact reference stacks.
+
+[Scoped alias results](memory.md#cacheable-tlb-aliases-with-different-virtual-bit-12)
+
 ## Reserved KSU data-load recovery
 
 The landing ROM displays `ac846de`, is based on `f7d9143d`, and has
