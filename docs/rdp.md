@@ -3361,6 +3361,39 @@ the existing device, aperture and rendering guards.
 python3 -B tools/check_jra_publication_age.py --check report.bin
 ```
 
+
+### Matched RGBA16 fill pacing across scanout modes
+
+`RUN 378 00000001` selects FEP1. It uses #378's original eight
+320×240 RGBA16 fills and fixed command, render and scanout addresses.
+The two submission patterns make the full list available at the first
+END or offer its four two-fill increments at 2,048 Count spacing.
+The one-offer pattern retains the same instruction slots for the
+three later writes. The guest verifies the realized apertures, the
+immutable list, five color samples, both adjacent guards and DP ACK.
+
+The enabled controls settle the beam with H_START closed or visible
+and launch at live halfline 192. On the console, disabling pixel type
+stops VI_CURRENT readback. The stopped control captures its last
+live halfline-192 edge and disables the pixel type there, then waits
+at least the measured upper bound of one field before the first END.
+The packet retains the measured field, stop write, and stopped readback
+alongside the elapsed-time launch aperture. The fixed sync geometry
+and scanout address are shared.
+
+Independent visits observe terminal CURRENT, CMD_BUSY clear, PIPE_BUSY
+clear or raw MI.DP. Each retains its own Cause.IP2 bracket with only
+DP unmasked at MI and CPU interrupt delivery held. This exposes the
+effect of DPC polling on DP timing. Both first- and final-END brackets
+are reported. Subtracting the final END on the paced arm removes the
+elapsed offer schedule from the result. The packet keeps that interval
+and the first-END interval separately.
+
+Decode the packet with
+`python3 tools/check_rdp_fill_end_pacing.py raw.bin --check`.
+The original #378, #379 and #386 rows remain available with their
+own qualification. [FEP1 console qualification](qualification/graphics-scheduling.md#matched-rgba16-fill-pacing-across-scanout-modes)
+
 ## Second retrace deadline with a graphics handoff
 
 The setup logs raw SP and AI state and can drain an inherited
