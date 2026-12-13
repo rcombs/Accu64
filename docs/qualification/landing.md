@@ -2,6 +2,65 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Idle AI refill across a scanline
+
+The integrated ROM displays `83a29df` and includes the AIG1 and AIF1
+prerequisites on `f7d9143d`. Its SHA-256 is
+`f06e2d59e5bc99d294f24dc9acc753975913922edd5e0815b8f743bc156ac797`.
+The SDK pin is `e356bf3f56f7` with no test exclusions. Qualification
+used direct SummerCart64 boot, the original NTSC N64 with an Expansion
+Pak, four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows,
+with 417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero verdict changes,
+42 changed timing rows and 98 changed observations. #1402 passed in
+both batches. Host tests ran 120 cases with seven skips.
+
+Two independent [AIF2 cold scopes](ai.md#idle-refill-across-a-scanline)
+passed 88 visits per boot. The original AIF1 selector passed 216 visits
+on a separate cold boot. The archive named by the integrated ROM SHA-256
+contains the exact scoped ROMs, captures, gate transcripts and signed
+native comparisons.
+
+## Idle AI refill waveform
+
+The integrated ROM displays `a352886` on main `f7d9143d` and has
+SHA-256 `9db6feba2185e63460de306d5ca8b49132d9cce01f0dd4fddd9837f162d2859c`.
+The libdragon pin is `e356bf3f56f7` with no test exclusions.
+The direct SummerCart64 boot used an NTSC N64, Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` completed 1,086 rows each
+with 417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. There were zero verdict changes, 44
+changed timing rows and 101 changed observations. The original
+#1402 and independent #1157 timing checks passed in both batches.
+Host tests ran 120 cases with seven skips.
+
+Two independent [AIF1 cold scopes](ai.md#opening-len-and-the-first-two-refill-beats)
+passed all 216 visits per boot. A separate cold boot of the same-build
+AIG1 selector passed all 12 visits. The archive named by the integrated
+ROM SHA-256 retains the captured packets, gate transcripts and signed
+native comparisons.
+
+## AI promotion during paced graphics
+
+The scored ROM displays `8692bd7`, is based on `f7d9143d` and has
+SHA-256 `f739edcc304118b77c71a65bb5916290018c8f11277dac58ec60ec237a887629`.
+It was built with libdragon `e356bf3f56f7` and an empty build-time
+exclusion list. Direct SummerCart64 boot used an original NTSC N64
+with an Expansion Pak, four neutral controller ports and an isolated
+4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All verdicts agreed by ID. #1402 passed
+in both batches, and the independent #1157 decoder passed both timing
+checks. The host suite ran 120 tests with seven skips.
+
+[AI scope and physical comparisons](ai.md#first-fifo-promotion-during-paced-graphics)
+
 ## Short-DMA SP_PC observations
 
 The integrated ROM displays `a71cc70` and has SHA-256

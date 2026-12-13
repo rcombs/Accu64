@@ -95,6 +95,152 @@ The original fixture is the independent FIFO baseline. The re-decoded
 observations and exact native receipt pins are in
 `Accu64Validation/runs/6feb10fe479704574c4d5f370cc325ccaa0dca15d3b2f75a5a3cafb926654373-length-apertures/`.
 
+## Opening LEN and the first two refill beats
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots passed
+216/216 visits of #1402 parameter 2. The scoped ROM SHA-256 is
+`6b514c8064bd032160cfa8e1f1f07773620a5c6fb154750998da47a312f2d8f0`.
+Every LEN visit returned the full offered length on its first read,
+which closed at +15…+17 Count. The separate STATUS and raw MI visits
+saw BUSY by +18 and MI.AI by +13. All descriptors drained with the
+recorded ACK and silent PCM guards intact.
+
+The two realized offers span +65,538…+65,561 and +66,306…+66,329
+Count from their retrace brackets. The pre-offer VI_CURRENT reads
+return 44 and 46 respectively. The table encloses observed
+last-negative and first-positive cuts in the 0, 12 and 24 Count
+bursts, in Count relative to the LEN store.
+
+| Offered bytes | Earlier LEN − 8 | Earlier LEN − 16 | Later LEN − 8 | Later LEN − 16 |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | +29…+70 | +41…+76 | 0…+39 | +19…+51 |
+| 128 | +27…+69 | +39…+77 | 0…+39 | +19…+51 |
+| 2,112 | +27…+68 | +39…+76 | 0…+39 | +19…+51 |
+
+Every one of those early bursts at the later launch includes an
+intermediate length of offer minus eight. The separate DAC counter
+projection uses the AIS2 1,522-tick period and the measured pre-offer
+Count bracket. Eleven same-size, same-burst comparisons have
+overlapping projected offer counters across the two launch ages.
+In six, the later launch's first decrement bracket is entirely
+earlier. Their paired signed upper bounds range from −10 to −8 Count.
+
+Pinned ares and Mupen both finish 216 visits. At all 216 matched
+LEN openings across both console boots, ares returns 16 bytes less
+than hardware and Mupen returns eight less on the first read.
+Ares sees BUSY on 32/48 first STATUS reads and Mupen on 48/48.
+Both see raw MI.AI on all 60 first MI reads. The raw STATUS, MI
+and LEN visits remain separate in the archive
+indexed by integrated ROM SHA-256
+`9db6feba2185e63460de306d5ca8b49132d9cce01f0dd4fddd9837f162d2859c`.
+
+## Idle refill across a scanline
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots passed
+88/88 visits of #1402 parameter 3. The AIF2 mailbox ROM is
+`22eae6d8a9d13c0ffbb1e9dc3d632a221034e50cdad6290937f12534a5ad78a0`.
+The 512-byte sampler matches AIF1 byte for byte and runs at
+`801A8000`. The silent PCM source is `0020C000`.
+
+Each immediate AI_LEN read returned 128 and closed +15…17 Count
+from the opening LEN-store stamp. Separate anchor visits saw BUSY
+by +17 and raw MI.AI by +12. The two boots both observed 120 before
+112 in the early openings. All FIFO, PCM, drain and ACK guards passed.
+
+Each interval below encloses the two boots' independently pooled
+last-negative and first-positive cuts. The beam column shows the values
+before the offer and after the burst. A zero lower bound means the
+negative read supplies no later lower bound after the LEN-store bracket.
+
+| Programmed age | Realized offer from retrace | Beam before/after | LEN − 8 | LEN − 16 |
+| ---: | ---: | :---: | ---: | ---: |
+| +65,536 | +65,538…65,561 | 44/46 | +42…61 | +54…73 |
+| +65,664 | +65,666…65,689 | 46/46 | 0…+32 | +26…44 |
+| +65,792 | +65,794…65,817 | 46/46 | 0…+33 | +27…44 |
+| +65,920 | +65,922…65,945 | 46/46 | 0…+32 | +27…44 |
+| +66,048 | +66,050…66,073 | 46/46 | 0…+32 | +26…44 |
+| +66,176 | +66,178…66,201 | 46/46 | 0…+32 | +30…45 |
+| +66,304 | +66,306…66,329 | 46/46 | 0…+33 | +27…45 |
+| +68,515 | +68,517…68,540 | 46/48 | +41…61 | +53…73 |
+| +69,283 | +69,285…69,308 | 48/48 | 0…+33 | +27…45 |
+
+The first decrement moves earlier by at least 10 Count at the first
+128-Count step and by at least 8 Count at the corresponding adjacent
+scanline comparison. The line 42/44 reference period is bracketed within
+2,936…3,022 Count. The slow opening recurs one programmed scanline later.
+In both boots, the reciprocal +12 burst at ages +66,048 and +68,515
+has intersecting projected DAC counters but a later first decrement
+at +68,515, by +9…66 Count. The archive retains the projection and the
+actual DAC bracket separately.
+
+Pinned ares and Mupen both finish all 88 visits. Across both console
+boots, all 144 paired LEN profiles overlap at the opening and first
+read brackets. Ares immediately reads 112 and Mupen reads 120 instead
+of the hardware's 128. The raw BUSY and MI.AI records remain separate.
+The reference lock SHA-256 is
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`.
+
+The same-build cold AIF1 holdout passed 216/216 visits. For 128 bytes
+its early pooled edges were +43…54 and +55…66 Count. Its late
+edges were 0…+33 and +27…45.
+
+## First FIFO promotion during paced graphics
+
+Two independent cold direct SummerCart64 boots on an original NTSC N64
+with an Expansion Pak each passed all 12 visits of #1402 parameter 1.
+The mailbox ROM is
+`7294d9e8a233bc79ccd00e86ab627af76b700aa84e161d5c0709ad941085382a`.
+The two PCM offer apertures intersect for all six pairs per boot.
+Their observed ages span 65,538…65,562 and 69,634…69,658 Count from
+the preceding retrace, with VI_CURRENT pairs of 46/48.
+Each active visit sees the SP executing and the RDP servicing the list
+on both sides of its promotion sample. The parked visits preserve the
+untouched surface and all PCM, rendering, drain and ACK guards pass.
+
+| Observer | SC64 A, first visit | SC64 A, reciprocal | SC64 B, first visit | SC64 B, reciprocal |
+| --- | ---: | ---: | ---: | ---: |
+| AI_LEN | +611…+683 | −692…−620 | +612…+683 | −679…−610 |
+| AI_STATUS FULL clear | +619…+689 | +797…+870 | +601…+671 | +770…+845 |
+| Raw MI.AI | −853…−809 | +793…+838 | −853…−808 | +800…+843 |
+
+The table gives the bracketed active-minus-idle edge differences in
+CP0 Count from the first LEN offer. Individual visit bounds and absolute
+Count stamps are in the raw packets. The different observers ran in
+separate visits. The LEN observer sees 8 bytes at the last nonzero old
+sample and 2,176 bytes at the first new sample. The later STATUS/LEN/STATUS sample with MI.AI still pending
+lands at +832,052…832,153 Count and reports signed paired LEN differences
+of −8, 0, +8 bytes. These measurements retain the between-visit variation
+in the edge timing and a later residue that differs by at most one beat.
+
+Both pinned emulator stacks complete 12 visits with the same descriptors
+and final data checks. With ares, SP and DPC satisfy the live guards.
+Its active-minus-idle LEN edge spans −831…−625 Count and raw
+MI.AI spans −691…+659.
+On Mupen, the RDP list has drained before polling and the SP has
+halted by the post-edge sample. All six active visits flag the overlap
+guard. The Mupen guest records its raw MI.AI at 773,782…773,798 Count
+from the first LEN offer,
+with a first-new LEN of 2,168 bytes.
+The emulator receipts identify the exact executable and loaded components
+under reference lock
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| SC64 A | `2d8780f9535535adf855850835501039d071b7f60d69ee1667aed7207d818b4e` |
+| SC64 B | `d23c46ba9ca98fd38f727b4335d81b0f85b9fcaab5b0548543cb8e3689a270d0` |
+| ares | `70c09f390a1648dbdb6a37faaeacf35c3d3b1ff45c353b11d001afb42ade6adc` |
+| Mupen | `c5d145bff8ed01c7bd8ad0c2230ebb559c0eb306e9f49521fd76dadf07053a94` |
+| SC64 quiet AFP1 holdout | `573d883aae532730f0819a5894b6df1973cb6c1805a92b38af61ea3c047af076` |
+
+The original AFP1 mailbox selection also passes the quiet FIFO phase
+decoder on direct SC64. The qualification archive is indexed by the
+integrated ROM SHA-256
+`f739edcc304118b77c71a65bb5916290018c8f11277dac58ec60ec237a887629`.
+The archived handoff revision is
+`6dcb42ce53db1fac8f39d14161c3446a10ed5bc6b9b47daa2b9181680d02694a`.
+[Scope and decoder](../ai.md#first-fifo-promotion-during-paced-graphics)
+
 ## CPU timing of AI register reads
 
 Two independent cold NTSC N64 boots with an Expansion Pak and
