@@ -1,0 +1,11 @@
+#ifndef ACCU64_KSU_LOAD_LAYOUT_H
+#define ACCU64_KSU_LOAD_LAYOUT_H
+
+#define KSU_IMAGE_BYTES 0x80
+#define KSU_VALUE 0x913b5ec7
+#define KSU_SENTINEL 0x6754a219
+#define KSU_OUT_VALUE 0
+#define KSU_OUT_NORMAL 8
+#define KSU_OUT_STATUS 12
+
+#endif

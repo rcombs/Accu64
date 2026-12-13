@@ -20,6 +20,7 @@
 
 #ifndef __ASSEMBLER__
 #include "icache_index_timing_layout.h"
+#include "ksu_load_layout.h"
 #include "icache_redirect_collision_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
@@ -49,6 +50,8 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
                    #first " overlaps " #second)
 
 enum {
+    ACCU_ksu_code_OFFSET = 0x4000, ACCU_ksu_code_BYTES = KSU_IMAGE_BYTES,
+    ACCU_ksu_words_OFFSET = 0x5000, ACCU_ksu_words_BYTES = 16,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
     ACCU_refresh_progress_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x10000,
     ACCU_refresh_progress_work_BYTES = 0x1820,
@@ -113,6 +116,10 @@ ACCU_SCRATCH_CHECK(beam_first_same, 16, 16);
 ACCU_SCRATCH_CHECK(beam_first_other, 16, 16);
 ACCU_SCRATCH_CHECK(beam_store_trial, 0x100, 32);
 ACCU_SCRATCH_CHECK(beam_gates_guard, 16, 16);
+ACCU_SCRATCH_CHECK(ksu_code, KSU_IMAGE_BYTES, 0x4000);
+ACCU_SCRATCH_CHECK(ksu_words, 16, 16);
+ACCU_SCRATCH_BEFORE(ksu_code, ksu_words);
+ACCU_SCRATCH_BEFORE(ksu_words, probe_packet);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
 ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
 ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
