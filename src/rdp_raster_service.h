@@ -7,6 +7,10 @@
 #define RASTER_AGE 224
 #define RASTER_STEP 384
 #define RASTER_LIMIT 16000000
+#define RASTER_NARROW_WIDTH 160
+#define RASTER_NARROW_ROWS 32
+#define RASTER_WIDE_WIDTH 208
+#define RASTER_WIDE_ROWS 52
 
 #define RASTER_START 0
 #define RASTER_END 4
@@ -27,6 +31,15 @@
 #define RASTER_LAST_ACTIVE 64
 #define RASTER_SAMPLE_BYTES 68
 
+#include "rdram_fixtures.h"
+#define FOOTPRINT_CODE_BYTES ACCU_RASTER_FOOTPRINT_CODE_BYTES
+#define FOOTPRINT_LIMIT 32000000
+#define FOOTPRINT_CUT_1_POLL 8
+#define FOOTPRINT_CUT_2_POLL 32
+#define FOOTPRINT_CUT1 68
+#define FOOTPRINT_CUT2 88
+#define FOOTPRINT_SAMPLE_BYTES 108
+
 #ifndef __ASSEMBLER__
 #include <stdint.h>
 
@@ -35,6 +48,14 @@ struct raster_sample {
     uint32_t cursor_lo, cursor_hi, irq_lo, irq_hi, current, mi, polls, last_active;
 };
 
-extern const uint32_t accu_raster_service_poll[];
+struct footprint_cut {
+    uint32_t lo, hi, current, mi, mi_hi;
+};
+struct footprint_sample {
+    struct raster_sample endpoints;
+    struct footprint_cut cuts[2];
+};
+
+extern const uint32_t accu_raster_service_poll[], accu_raster_footprint_poll[];
 #endif
 #endif

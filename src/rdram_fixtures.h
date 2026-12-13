@@ -18,6 +18,8 @@
 #define ACCU_BEAM_COPY_CODE_OFFSET 0x3a000
 #define ACCU_BEAM_COPY_CODE_BYTES 0x400
 #define ACCU_MATCHED_FETCH_CODE_BYTES 0x200
+#define ACCU_RASTER_FOOTPRINT_CODE_OFFSET 0x8000
+#define ACCU_RASTER_FOOTPRINT_CODE_BYTES 0x280
 
 #ifndef __ASSEMBLER__
 #include "dcache_tlb_alias_layout.h"
@@ -60,6 +62,10 @@ enum {
     ACCU_tlb_alias_code_OFFSET = 0xc000, ACCU_tlb_alias_code_BYTES = ALIAS_CODE_BYTES,
     ACCU_tlb_alias_stage_OFFSET = 0xc800, ACCU_tlb_alias_stage_BYTES = ALIAS_STAGE_BYTES,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
+    ACCU_raster_footprint_code_OFFSET = ACCU_RASTER_FOOTPRINT_CODE_OFFSET,
+    ACCU_raster_footprint_code_BYTES = ACCU_RASTER_FOOTPRINT_CODE_BYTES,
+    ACCU_narrow_offer_code_OFFSET = ACCU_raster_footprint_code_OFFSET,
+    ACCU_narrow_offer_code_BYTES = 0x400,
     ACCU_refresh_progress_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x10000,
     ACCU_refresh_progress_work_BYTES = 0x1820,
     ACCU_refresh_progress_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x14000,
@@ -139,6 +145,7 @@ ACCU_SCRATCH_BEFORE(tlb_alias_guard, tlb_alias_code);
 ACCU_SCRATCH_BEFORE(tlb_alias_code, tlb_alias_stage);
 ACCU_SCRATCH_BEFORE(tlb_alias_stage, probe_packet);
 ACCU_SCRATCH_CHECK(probe_packet, 0x40000, 16);
+ACCU_SCRATCH_CHECK(raster_footprint_code, ACCU_RASTER_FOOTPRINT_CODE_BYTES, 32);
 ACCU_SCRATCH_BEFORE(cache_probe_scan, cache_probe_pcm);
 ACCU_SCRATCH_BEFORE(cache_probe_pcm, cache_probe_arena);
 ACCU_SCRATCH_BEFORE(cache_probe_arena, cache_probe_code);

@@ -3,11 +3,21 @@
     .set noreorder
     .set noat
     .set mips3
+#ifdef ACCU_RASTER_FOOTPRINT
+#define POLL_ENTRY accu_raster_footprint_poll
+#define POLL_BYTES FOOTPRINT_CODE_BYTES
+#define POLL_LIMIT FOOTPRINT_LIMIT
+    .section .text.accu64.after_scopes.final.3.raster_footprint_poll,"ax",@progbits
+#else
+#define POLL_ENTRY accu_raster_service_poll
+#define POLL_BYTES RASTER_CODE_BYTES
+#define POLL_LIMIT RASTER_LIMIT
     .section .text.accu64.after_timing.raster_service_poll,"ax",@progbits
+#endif
     .balign 32
-    .globl accu_raster_service_poll
-    .ent accu_raster_service_poll
-accu_raster_service_poll:
+    .globl POLL_ENTRY
+    .ent POLL_ENTRY
+POLL_ENTRY:
     addiu   $sp,$sp,-48
     sd      $s0,0($sp)
     sd      $s1,8($sp)
@@ -16,7 +26,7 @@ accu_raster_service_poll:
     sd      $s4,32($sp)
     sd      $s5,40($sp)
     li      $t0,RASTER_CODE
-    addiu   $t1,$t0,RASTER_CODE_BYTES
+    addiu   $t1,$t0,POLL_BYTES
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -37,8 +47,16 @@ accu_raster_service_poll:
     lw      $t2,16($s2)
     mfc0    $t3,$9
     andi    $t4,$t0,0x3fe
+#ifdef ACCU_RASTER_FOOTPRINT
+    .globl accu_footprint_previous_line
+accu_footprint_previous_line:
+#endif
     xori    $t4,$t4,RASTER_PHASE-2
     andi    $t5,$t2,0x3fe
+#ifdef ACCU_RASTER_FOOTPRINT
+    .globl accu_footprint_target_line
+accu_footprint_target_line:
+#endif
     xori    $t5,$t5,RASTER_PHASE
     or      $t4,$t4,$t5
     beqz    $t4,.Laligned
@@ -78,7 +96,7 @@ accu_raster_service_poll:
     move    $s0,$zero                  /* First asserted MI upper bound */
     move    $s2,$zero                  /* Raw MI word at first assertion */
     move    $v0,$zero
-    li      $s5,RASTER_LIMIT
+    li      $s5,POLL_LIMIT
 .Lpoll_wait:
     mfc0    $t1,$9
     subu    $t9,$t1,$t0
@@ -90,6 +108,30 @@ accu_raster_service_poll:
     lw      $t4,8($s4)
     mfc0    $t9,$9
     addiu   $v0,$v0,1
+#ifdef ACCU_RASTER_FOOTPRINT
+    /* Copy two existing poll observations after both reads have closed. */
+    .globl accu_footprint_first_cut, accu_footprint_second_cut_branch, accu_footprint_last_cut_guard
+accu_footprint_first_cut:
+    xori    $v1,$v0,FOOTPRINT_CUT_1_POLL
+accu_footprint_second_cut_branch:
+    beqz    $v1,.Lcut1
+     xori   $v1,$v0,FOOTPRINT_CUT_2_POLL
+    bnez    $v1,.Lsampled
+     nop
+    sw      $t1,FOOTPRINT_CUT2+0($a0)
+    sw      $t3,FOOTPRINT_CUT2+4($a0)
+    sw      $t2,FOOTPRINT_CUT2+8($a0)
+    sw      $t4,FOOTPRINT_CUT2+12($a0)
+    b       .Lsampled
+     sw     $t9,FOOTPRINT_CUT2+16($a0)
+.Lcut1:
+    sw      $t1,FOOTPRINT_CUT1+0($a0)
+    sw      $t3,FOOTPRINT_CUT1+4($a0)
+    sw      $t2,FOOTPRINT_CUT1+8($a0)
+    sw      $t4,FOOTPRINT_CUT1+12($a0)
+    sw      $t9,FOOTPRINT_CUT1+16($a0)
+.Lsampled:
+#endif
     bnez    $t6,.Lirq
      nop
     beql    $t2,$s1,.Lirq
@@ -109,6 +151,12 @@ accu_raster_service_poll:
 .Lnext:
     beqz    $t6,.Ladvance
      nop
+#ifdef ACCU_RASTER_FOOTPRINT
+accu_footprint_last_cut_guard:
+    sltiu   $v1,$v0,FOOTPRINT_CUT_2_POLL
+    bnez    $v1,.Ladvance
+     nop
+#endif
     bnez    $s0,.Ldone
      nop
 .Ladvance:
@@ -138,5 +186,5 @@ accu_raster_service_poll:
     ld      $s0,0($sp)
     jr      $ra
      addiu  $sp,$sp,48
-    .org accu_raster_service_poll + RASTER_CODE_BYTES
-    .end accu_raster_service_poll
+    .org POLL_ENTRY + POLL_BYTES
+    .end POLL_ENTRY

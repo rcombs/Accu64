@@ -26,7 +26,7 @@ enum {
 };
 static const unsigned counts[BURSTS] RASTER_CONST = {SHORT, LONG};
 static const struct footprint { uint32_t width, rows; } footprints[FOOTPRINTS] RASTER_CONST = {
-    {160, 32}, {208, 52},
+    {RASTER_NARROW_WIDTH, RASTER_NARROW_ROWS}, {RASTER_WIDE_WIDTH, RASTER_WIDE_ROWS},
 };
 
 #define SCRATCH_AT(offset) (accu_scratch + (offset))
