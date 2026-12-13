@@ -802,6 +802,26 @@ The archive indexed by the qualified ROM SHA-256 retains
 the exact ROM, raw wire, decoded intervals and emulator
 component receipts.
 
+### First SP snapshot and matched END preparation
+
+During the TFR1 landing, the reversed visible active #1157 arm
+recorded its first SP sample at +1,038…+1,282 Count. The pre-END
+DPC read began at +2,129 and END opened at +2,184 against learned
+targets of +2,052 and +2,053 Count. Both startup and warm ALL hit
+the same first-offer miss. A same-lease main boot opened the
+corresponding END at +2,077 and +2,080 with matching output guards.
+
+The first SP sample is now scheduled 1,536 Count ahead of the first
+matched END target. This leaves an additional 512 Count for the
+first sampler to warm after recording the SP state. The 128-Count
+matched allowance, the learned END schedule and the installed
+DPC sampler retain their existing definitions. The formerly late
+arm opens 5 and 3 Count after its learned target in cold Default
+and warm ALL. The first END opens within 5 Count of its target
+across all 20 visits in each batch. The strict #1157 timing and
+#1163 chronology checks pass on both. The TFR1 archive retains
+the original candidate and same-lease main comparison.
+
 ## Mapped NOP fetch during a single SP read
 
 The two scoped cold boots of ROM

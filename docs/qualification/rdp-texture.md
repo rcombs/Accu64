@@ -124,6 +124,57 @@ and the complete qualification transcripts.
 
 [Scope and decoder](../rdp.md#short-mapped-fullsync-retirement)
 
+## Freeze during a short LoadBlock
+
+TFR1 uses the TMS1 aligned 512-byte RGBA16 source, DXT 256,
+LoadSync/NoOp control and COPY readback. VI is stopped, SP is
+halted, and AI, PI and SI are idle. Each cold SummerCart64 profile
+runs a reciprocal control block, then a matched pair with an active
+transfer. The active FREEZE visitor is last.
+
+The early FREEZE leaves TMEM_BUSY clear and the counter unchanged
+through the held cuts. The upload asserts BUSY after thaw and
+raw MI.DP appears +142…+166 Count after thaw in the calibration.
+The early LoadSync/NoOp control takes +10…+34 Count. The sham
+uploads have already completed at the late held cut.
+
+The active FREEZE offer brackets near +140…+144 Count from END
+come after a matched BUSY-positive observation. FROZEN and TMEM_BUSY
+remain set together during the hold. Between held cuts around
++181 and +338 Count, DPC_TMEM gains 210 ticks. The matched sham
+gains 52–68 and has finished by the second cut.
+
+After thaw the active case shows terminal CURRENT and a clear FREEZE
+bit. STATUS remains `0x0F0` and raw MI.DP remains clear
+at the second post-thaw check, over 32,768 Count after END.
+The counter continues to gain ticks in that interval. The
+source and untouched framebuffer guards pass. The stalled
+owner prevents COPY readback of its texels. The completed
+lists retain the original TMS1 texture witnesses.
+
+The STATUS comparison uses the complete measured read bracket.
+One scored calibration boot had adjacent, disjoint opening brackets
+with 12 Count of overlap in the actual reads. Both openings
+remain available in the packet. The TMEM comparison uses the
+overlap of opening brackets because the counter changes with time.
+
+A calibration counter read at +455…+470 Count from END still saw
+zero in one resumed early-freeze upload. Its completion had 190 ticks
+and a fresh IRQ. The post-thaw status and counter cuts now use +496,
+keeping the earlier transition packets and the held cuts available.
+
+Both sealed reference engines complete the terminal IRQ profile
+and deliver raw MI.DP while the active arm is still frozen.
+They also report zero TMEM ticks. The physical result constrains
+the measured aperture with its actual hold length.
+
+The scored ROM archive
+`6763a5b635c3b848253628ce690424604959dd79a525c20481c0b8b243135b46`
+retains the three scoped ROMs, cold packets, calibration,
+layout proof, sealed reference receipts, and full-suite captures.
+
+[Scope and decoder](../rdp.md#freeze-during-a-short-loadblock)
+
 ## Paced LoadBlock and PipeSync
 
 The standalone ROM
