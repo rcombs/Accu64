@@ -1025,9 +1025,49 @@ payload and ACK guards remain in the packet. DSV5 keeps its original
 selector and timing checks.
 
 ```sh
-python3 tools/scope_mailbox.py select accu64.z64 sp-pre-signal.z64 1507 00000080
+python3 tools/scope_mailbox.py select accu64.z64 sp-pre-signal.z64 1507 000000AC
 python3 tools/check_rdram_sp_pre_signal.py report.bin --json sp-pre-signal.json
 ```
+
+### RSP retirement and SP interrupt publication
+
+`RUN 1507 000000B0` selects SIP1. VI settles through an empty
+vertical window and stops. PI, SI, AI, SP DMA and mapped DPC work
+remain idle. MI enables only SP and CPU interrupt delivery stays
+masked. RI is sampled outside each primary aperture.
+
+A resident RSP program performs 240 dependent integer additions,
+stores the result at DMEM `0x100`, and sets SIG0. It reads the
+prepared software-halt word before the final instruction at IMEM
+`0x4D4`. That instruction either writes SP_STATUS (SET_HALT with
+or without SET_INTR) or executes BREAK (with or without
+interrupt-on-BREAK armed). Every arm executes the same preceding
+instructions at the same PCs.
+
+The next instruction stores a separate result at DMEM `0x104`.
+The guest verifies its agreement with the stopped PC, including
+software HALT settling either before or after that instruction.
+A guard in the next slot at DMEM `0x108` detects further execution.
+It verifies the common work, BROKE, raw MI.SP and Cause.IP2 after
+settling, and confirms the SP ACK clears both interrupt witnesses.
+
+The fixed warmed CPU sampler uses the PSG1 dependent read shape.
+It brackets HALT release and executes just one observation per
+visit from the same PC. Separate visits read SP_STATUS, raw MI,
+Cause.IP2, the work word, or the successor store. A register-only
+sham preserves the instruction slots. Reciprocal visits reverse
+the sweep and add one CPU clock in the delay sled. The dense cuts
+use 160…216 programmed Count after the release bracket's close,
+with earlier and later controls. The packet retains the actual
+release and read brackets. It makes no ordering claim when
+independently sampled apertures overlap.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-irq-publication.z64 1507 000000B0
+python3 tools/check_rsp_irq_publication.py raw.bin --check
+```
+
+[Cold qualification](qualification/contention.md#rsp-retirement-and-sp-interrupt-publication)
 
 ### Short SP DMA word and BUSY retirement
 
