@@ -2,6 +2,23 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Posted PIF data-read return aperture
+
+The integrated ROM displays `1edea23`, is based on `f7d9143` and has
+SHA-256 `dec8aa413bdd80fc6e032da923a5d8a48d14668c6fc110d9e304d47a2ccc6bcc`.
+It was built with libdragon `e356bf3f56f7` and an empty build-time
+exclusion list. An original NTSC N64 with an Expansion Pak booted it
+directly from SummerCart64 with four neutral controllers and an isolated
+4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All verdicts agreed by ID. #1266 matched
+in both generations. The host suite ran 120 cases with seven skips.
+Two independent cold boots of the mailbox ROM passed all 42 version 5
+arms. The [scoped qualification](si.md#posted-pif-data-read-return-aperture)
+retains the signed timing and exact native comparisons.
+
 
 ## AIS2 empty-FIFO divider and bit-19 readout
 

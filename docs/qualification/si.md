@@ -490,6 +490,57 @@ IRQ brackets are 2,281–2,345 Count across the two visits.
 
 [Fixture and decoder](../si.md#direct-pif-read-during-a-posted-write)
 
+### Posted PIF data-read return aperture
+
+Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
+passed all 42 version 5 arms on ROM
+`e1e894bc6857c05fd6c6e838031e022e9d2bb7c63b66b39376c8b15181287000`.
+The raw packets have SHA-256 values
+`19c104b82bb9f6fff831adb5aa1277b9b0bed9673ed0594ac5c12a303c8b22ed`
+and `96b80760576494f744ef7536aa0925aa587a593fd75305558dd49d2deb5ad82f`.
+Both runs verified the load values, full packet guards, ACK and absence
+of a late SI IRQ. The version 1 caller and warmed access body have the
+same linked addresses and bytes as on the parent. The new timing samples
+are observations and use the original functional and bounded-issue checks.
+
+| Planned delay (Count) | Active LW | Idle LW | Written minus idle | Neighbor minus idle | Intersecting issue brackets |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,536 | 1,463–1,544 | 982–1,024 | +444…+482 | +474…+531 | 8/8 |
+| 1,792 | 1,222–1,340 | 981–1,022 | +222…+261 | +221…+341 | 8/8 |
+| 2,048 | 980–1,001 | 983–1,047 | −5…+6 | −60…+13 | 5/8 |
+| 2,304 | 1,013–1,045 | 979–1,021 | +6…+27 | +3…+34 | 8/8 |
+| 4,096 | 1,005–1,010 | 997–1,051 | +1…+12 | −42…+12 | 8/8 |
+
+All active reads saw SI_STATUS `0x1000` and asserted MI.SI before
+the LW. The +1,792 loads issued at +1,795…+1,797 and returned at
++3,017…+3,137 Count from the store bracket. The +2,048 loads issued
+at +2,053…+2,055 and returned at +3,033…+3,056. Among the five
+intersecting +2,048 pairs, the signed difference was −9…+13 Count.
+The residual after write completion is measurable at +1,792, and the
+next sampled opening reaches the settled read duration.
+
+The write-only polling brackets for idle and IRQ coincided within each
+visit. They were +820…+899 and +1,177…+1,257 Count on boot A and
++880…+960 and +1,177…+1,257 on boot B. The first poll opened
++473…+474 Count from the pre-store stamp in the forward visits and
++181 in the reverse visits. The archived version 2 one-shot and train
+observations in the next section retain their own register order and
+store brackets. Its WR64B upload-history rows keep the ACK-relative
+clock.
+
+Both pinned native builds completed 42/42 under lock
+`c5be23a9d258cb8c07f2db44db0c6e48de253389c419a6031eff0ece90e226ed`.
+At +1,792, ares had MI.SI set and took 11–12 Count. Mupen had MI.SI
+clear and took 508–509 Count. Their signed active-minus-idle values
+were −1…+1 and +506…+507 respectively. Both retain the functional
+guards and show a shorter settled read at +4,096.
+
+The archive keyed by the integrated ROM SHA-256
+`dec8aa413bdd80fc6e032da923a5d8a48d14668c6fc110d9e304d47a2ccc6bcc`
+contains both new console and pinned native packets, the original
+version 1 and 2 packets, and signed comparisons with issue intersections.
+[Fixture and decoder](../si.md#posted-pif-data-read-return-aperture)
+
 ### PIF read history and one-shot completion
 
 Two direct SummerCart64 NTSC cold boots with Expansion Pak passed all
