@@ -133,6 +133,28 @@ native packets and the full-suite comparison are preserved in
 
 [Fixture and decoder](../rdp.md#paced-loadblock-and-pipesync)
 
+### Terminal timing by remaining prefix
+
+The MTC1 integration exposed a cold #1464 reference failure
+with the original observer and rendering guards intact. A
+standalone candidate capture and a cold-batch snapshot both
+saw the repeated 2 KiB NOP arm at 1,520 unread bytes just before
+the final offer. The four later cursor contrasts still agreed.
+The batch snapshot measured signed terminal contrasts of
++4,558…+4,702, +4,529…+4,673 and +4,529…+4,667 Count
+in those visits. Its 1,760-byte visit measured +4,658…+4,793.
+
+The v4 scoring reference uses +4,520 Count as the lower bound
+for a visit with exactly that 1,520-byte backlog and a drained
+single-upload prefix. All other terminal limits and the four
+cursor checks use the v3 values. The raw packet format remains
+version 3. The two timed routines retain their linked addresses,
+with the same cut constants relocated by 64 bytes.
+
+The diagnostic packets, original cold suite and corrected
+qualification are retained in
+`Accu64Validation/runs/ade069223ec93ce1270fd630e71cada1f974d55a4c1ab24763612f666eb20ab9/`.
+
 ### Two-upload END spacing
 
 Two independent direct SummerCart64 NTSC boots of ROM

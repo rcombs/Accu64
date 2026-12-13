@@ -3559,3 +3559,50 @@ The addressed request revision is
 `df5bd7f8692d07eebbd744ff2ccad4456e813538d31896ce7634b47ccd70a7aa`.
 
 [Fixture and decoder](../rdp.md#textured-right-edge-service-by-span-height-and-draw-count)
+
+## Repeated mapped LoadBlock and triangle composition
+
+Two independent NTSC SummerCart64 direct cold boots passed all
+36 MTC1 visits and all output and interrupt guards. At halfline
+192 with H_START closed, one mapped END offers 16 groups and
+FullSync. Each group holds a LoadSync, a 2 KiB RGBA16 LoadBlock
+or NOP, and four triangle slots. The masked and live lists keep
+the command, source and color placements and total length fixed.
+
+| Triangle slots | Upload minus masked terminal CURRENT | Upload minus masked raw MI.DP |
+| --- | ---: | ---: |
+| Load only | +9,489…+9,710 | +10,165…+10,377 |
+| Zero-area triangles | +9,683…+9,905 | +10,263…+10,473 |
+| Flat draws | +9,681…+9,904 | +10,263…+10,473 |
+
+Intervals are signed CP0 Count from both reciprocal visits on
+each cold boot, with intersecting measured END openings. Terminal
+CURRENT and raw MI.DP come from separate observer visits.
+Subtracting the load-only contrast gives the following paired
+interactions.
+Every paired interaction interval includes zero at this sampling cadence.
+
+| Triangle slots | Terminal interaction | Raw MI.DP interaction |
+| --- | ---: | ---: |
+| Zero-area triangles | −27…+416 | −114…+308 |
+| Flat draws | −28…+414 | −114…+308 |
+
+Independent DPC_STATUS taps see TMEM_BUSY at 12/24
+upload cuts and 0/24 masked cuts. The settled DPC_TMEM
+counter advances by 13,260…13,456 ticks in the upload arms and
+0 in the masked arms. The packet retains both full status
+words and their Count brackets per status visit.
+
+The selected ares and Mupen64Plus stacks under lock
+`9c422b2762c8` complete all 36 functional visits. Both fail
+the terminal and IRQ timing checks. Ares has no resolved
+upload contrast. Mupen reproduces most of the upload cost
+and remains early in the triangle terminal contrasts and the
+raw MI.DP contrasts.
+
+The exact ROMs, two cold packets and signed comparisons are
+under `Accu64Validation/runs/ade069223ec93ce1270fd630e71cada1f974d55a4c1ab24763612f666eb20ab9/`.
+The addressed request revision is
+`3bd0ce373349922145b61ca78c42786fed49ba75618856e5efc042f81332bca2`.
+
+[Fixture and decoder](../rdp.md#repeated-mapped-loadblock-and-triangle-composition)
