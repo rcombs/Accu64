@@ -74,6 +74,7 @@ enum {
     ACCU_rdp_short_tmem_plan_OFFSET = 0x6400, ACCU_rdp_short_tmem_plan_BYTES = 0x60,
     ACCU_rdp_short_freeze_plan_OFFSET = ACCU_rdp_short_tmem_plan_OFFSET, ACCU_rdp_short_freeze_plan_BYTES = 0x70,
     ACCU_rdp_fullsync_live_OFFSET = 0x6480, ACCU_rdp_fullsync_live_BYTES = 0x108,
+    ACCU_rsp_halt_live_OFFSET = 0x9400, ACCU_rsp_halt_live_BYTES = 192,
     ACCU_dcr_commands_OFFSET = 0x1a000, ACCU_dcr_commands_BYTES = 0x400,
     ACCU_dcr_source_OFFSET = 0x1b330, ACCU_dcr_source_BYTES = DCR_SP_BYTES + 4,
     ACCU_dcr_code_OFFSET = 0x3b000, ACCU_dcr_code_BYTES = DCR_CODE_BYTES,

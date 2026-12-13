@@ -827,3 +827,32 @@ accu_rfr_break:
     break   0
     nop
 accu_rfr_body_end:
+
+    .section .rodata.accu64.after_scopes.final.46.rsp_halt_phase,"a",@progbits
+    .balign 32
+    .globl accu_hfp_route, accu_hfp_route_end, accu_hfp_halt_open, accu_hfp_halt_store
+    .globl accu_hfp_observer_phase, accu_hfp_observer, accu_hfp_tap_call, accu_hfp_wait_jump
+accu_hfp_route:
+    .rept 16
+    nop                              /* Entry selects 0–15 CPU NOPs. */
+    .endr
+accu_hfp_halt_open:
+    mfc0    $t9,$9
+accu_hfp_halt_store:
+    sw      $s4,0($s3)
+    sync
+    mfc0    $v1,$9
+accu_hfp_observer_phase:
+    b       accu_hfp_observer
+     nop
+    .rept 8
+    nop
+    .endr
+accu_hfp_observer:
+accu_hfp_tap_call:
+    bal     accu_hfp_observer        /* Patched to the common RVP tap. */
+     nop
+accu_hfp_wait_jump:
+    b       accu_hfp_wait_jump       /* Patched to the common RVP wait. */
+     nop
+accu_hfp_route_end:

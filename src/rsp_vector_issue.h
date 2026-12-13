@@ -13,6 +13,7 @@
 #define RVP_SCOPE 36
 #define RFR_SCOPE 40
 #define RPE_SCOPE 44
+#define HFP_SCOPE 48
 #define RVD_RELEASE_AGE 256
 #define RVD_WAIT_AGE 24576
 #define RVI_ITERATIONS 512

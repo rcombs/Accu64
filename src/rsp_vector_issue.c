@@ -438,7 +438,9 @@ static RVD_TEXT(other_scope) void run_other_scope(struct accu_result *result)
 #include "rsp_status_spacing.inc"
 #include "rsp_vector_phase.inc"
 #include "rsp_first_retirement.inc"
+static void hfp_dispatch_other(struct accu_result *result);
 #include "rsp_effect_publication.inc"
+#include "rsp_halt_phase.inc"
 
 static RFR_TEXT(dispatch_other) void rfr_dispatch_other(struct accu_result *result)
 {

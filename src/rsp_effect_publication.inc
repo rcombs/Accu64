@@ -233,5 +233,5 @@ static RPE_TEXT(dispatch_other) void rpe_dispatch_other(struct accu_result *resu
     if (accu_memory_map_argument() == RPE_SCOPE)
         rpe_run(result);
     else
-        run_other_scope(result);
+        hfp_dispatch_other(result);
 }
