@@ -331,6 +331,44 @@ own paired and signed timing comparison.
 [Console qualification](qualification/memory-map.md#absent-rdram-load-use-spacing-from-sp-dmem)
 
 
+### Absent RDRAM load and MODE timing from SP DMEM
+
+`RUN 1494 00000001` through `00000008` select the SAM1 timing
+cohorts. CPU code runs at `A4000A00` with the RSP halted, or from
+a self-prefilled cached image at `801AA000`. All ordinary data
+stores target DMEM. Four arms independently redirect the data LW
+to `A0BE0804` and the MODE slot SW to `A3F7FC0C`. The MODE store
+and its DMEM sham use the same timed instruction slots
+and MI upper-mode gate sequence.
+
+Before the first MODE write, the guest checks 8 MiB and confirms
+zero masked MODE and device type at both absent selectors. It
+also checks the four installed selectors and zero readback at
+the absent data addresses. The same selector and data checks
+run after the cohort. RI and refresh settings remain inherited.
+The guest restores its canaries, programmed video state, and
+the exact SP DMEM words it changed.
+
+The interleaved and grouped schedules move the local stack SW
+while retaining the operation and branch counts. Parameters 1–4
+use the SP DMEM issuer. Parameters 5–8 use the cached issuer.
+Each set orders its cohorts as 64 interleaved, 64 grouped, 256
+interleaved and 256 grouped. The packet retains nested Count
+brackets for loop execution and ordered completion. The decoder
+reports signed load and MODE contrasts and their interaction.
+
+Repeated stores to the absent data range are a separate discovery
+case. Their closing selector reads changed even with the MODE
+write suppressed. The all-DMEM control retained the starting
+readbacks. The failed guards and measured prefixes are retained
+in the discovery archive indexed by ROM SHA-256
+`e6b542b6fa721e4f3012e3288436cdd28174cd7e5920f900e20a554ddc721147`.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sam1.z64 1494 1
+python3 -B tools/check_sp_absent_mix.py capture.bin --check
+```
+
 ### SP word returns at six cached-issuer phases
 
 Send `RUN 1492 00000001` and then `RAW 1492`. The six openings
