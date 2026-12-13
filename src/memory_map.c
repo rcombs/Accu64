@@ -6,6 +6,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
+#include "rdp_vi.h"
 #include "rdp_startup.h"
 #include "rdp_medium_row_layout.h"
 #include "sp_dma_response.h"
@@ -220,6 +221,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
          address - ACCU_DMA_START_SUFFIX <= ACCU_DMA_START_REFILL_SINGLE - ACCU_DMA_START_SUFFIX) ||
         (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address)) ||
         (id == RDP_SHORT_ROWS_ID && address <= MEDIUM_PAIR_SCOPE) ||
+        (id == RDP_VI_VISIBLE_RESUME && address == RDP_VI_RESUME_EDGES) ||
         (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_TEXTURE_SCANOUT)) {
         selected_address = address;
         return true;

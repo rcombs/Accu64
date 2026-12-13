@@ -1,0 +1,11 @@
+#ifndef ACCU64_RDP_RESUME_EDGES_LAYOUT_H
+#define ACCU64_RDP_RESUME_EDGES_LAYOUT_H
+
+#define RESUME_EDGE_OPEN       0
+#define RESUME_EDGE_LAST_BUSY  4
+#define RESUME_EDGE_IDLE       8
+#define RESUME_EDGE_BEFORE    12
+#define RESUME_EDGE_IRQ       40
+#define RESUME_EDGE_BYTES     68
+
+#endif

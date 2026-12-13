@@ -312,6 +312,8 @@ enum {
     ACCU_paced_commands_OFFSET = 0x59d80, ACCU_paced_commands_BYTES = 0xe8,
     ACCU_paced_yield_work_OFFSET = 0x5b290, ACCU_paced_yield_work_BYTES = 0xcf0,
     ACCU_paced_wrap_work_OFFSET = 0x5c000, ACCU_paced_wrap_work_BYTES = 0x1c0,
+    ACCU_resume_edges_code_OFFSET = 0x5c200, ACCU_resume_edges_code_BYTES = 0x400,
+    ACCU_resume_edges_work_OFFSET = 0x5c600, ACCU_resume_edges_work_BYTES = 0x44,
     ACCU_frame_commands_OFFSET = 0x5c9d0, ACCU_frame_commands_BYTES = 0x848,
     ACCU_bandwidth_reads_OFFSET = 0x05840, ACCU_bandwidth_reads_BYTES = 0x1000,
     ACCU_max_cpu_words_OFFSET = 0xf5840, ACCU_max_cpu_words_BYTES = 0x100,
@@ -369,6 +371,9 @@ ACCU_SCRATCH_BEFORE(paced_pixels, paced_commands);
 ACCU_SCRATCH_BEFORE(paced_commands, paced_yield_work);
 ACCU_SCRATCH_BEFORE(paced_yield_work, paced_wrap_work);
 ACCU_SCRATCH_BEFORE(paced_wrap_work, frame_commands);
+ACCU_SCRATCH_BEFORE(paced_wrap_work, resume_edges_code);
+ACCU_SCRATCH_BEFORE(resume_edges_code, resume_edges_work);
+ACCU_SCRATCH_BEFORE(resume_edges_work, frame_commands);
 ACCU_SCRATCH_BEFORE(frame_commands, ai_pcm);
 
 ACCU_SCRATCH_BEFORE(si_visibility, si_scratch);
