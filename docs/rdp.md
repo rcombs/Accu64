@@ -683,6 +683,42 @@ and both signed Count intervals independently.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rdp-commands.md#short-single-row-sp-dma-at-matched-end-deadlines)
 
+### CPU response to a DPC CURRENT read
+
+`RUN 1531` selects the DCR1 scope. `RAW 1531` exports the packet.
+For a cold run, select ID 1531 with `tools/scope_mailbox.py select` and
+extract the RDRAM mailbox. Decode the result with
+`tools/check_dpc_response.py --check`.
+
+The CPU prefills a branch-relative instruction image at a fixed I-cache
+index. At one fixed PC it uses an uncached LW and an immediate dependent
+XORI. The dry arm uses a register copy in the LW slot with the same
+following XORI. START, END, STATUS, MI_INTR and SP_STATUS use the same
+LW site and dependency. The two surrounding Count readings give the
+interval through the consumer. The extra Count readings and six
+one-clock runway positions retain both Count halves and three relative
+CPU/RCP phase classes. The phase labels are local to a boot.
+
+The scope compares an empty DPC range, a newly offered mapped list, the
+same list already drained, a live SP read with DPC idle, and the live
+SP read with the mapped list offered. The list consists of 1 KiB of
+NOPs ending in FullSync at a fixed address. The resident RSP body
+optionally starts a single 3,968-byte RDRAM-to-DMEM read in all matched
+observer visits. Quiet visit controls check the final copied data,
+command arena, terminal cursor and interrupt acknowledgement. VI is
+stopped after an empty field, and the packet retains VI and RI readback.
+
+CPU sweeps keep CURRENT, SP_STATUS and the dry control in separate
+visits. The packet reports CPU read openings and returns relative to
+the bracketed END write. In independent RSP visits a single MFC0 of
+CURRENT is followed by an SP interrupt marker. A no-read RSP control
+signals from the same instruction. The CPU samples Cause.IP2 and
+preserves the last clear and first set brackets. Those brackets time
+the marker. The mapped fetch observations remain separate from the
+CPU return intervals, with RDRAM grant order left open.
+
+[Console qualification](qualification/rdp-commands.md#cpu-response-to-a-dpc-current-read)
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
@@ -2109,8 +2145,8 @@ The decoder retains the actual apertures and the signed width
 and row differences in both visit orders.
 
 ```sh
-# USB commands: RUN 1437 0000000D, then RAW 1437
-python3 -B tools/scope_mailbox.py select accu64.z64 rfs1.z64 1437 0000000D
+# USB commands: RUN 1437 00000010, then RAW 1437
+python3 -B tools/scope_mailbox.py select accu64.z64 rfs1.z64 1437 00000010
 python3 -B tools/check_rdp_first_span.py capture.bin --check
 ```
 
@@ -2137,7 +2173,7 @@ brackets. The guest checks timing, list acceptance and matched
 final witnesses. The early burst offsets remain raw measurements.
 
 ```sh
-# USB commands: RUN 1437 0000000E, then RAW 1437
+# USB commands: RUN 1437 00000011, then RAW 1437
 python3 tools/scope_mailbox.py select accu64.z64 rfb1.z64 1437 E
 python3 -B tools/check_rdp_fifo_bursts.py capture.bin --check
 python3 -B tools/check_rdp_fifo_bursts.py native.bin --reference console.bin
