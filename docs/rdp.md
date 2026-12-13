@@ -817,6 +817,50 @@ with adjacent guards.
 
 Use `RUN 1507` and `RAW 1507`.
 
+#### SP source placement at the first mapped fetch
+
+Use `RUN 1507 0000000C` followed by `RAW 1507`. MSL1 keeps
+the full 1,544-byte PipeSync/NOP prefix at physical `0x270000`,
+the fixed FullSync suffix and the original 320-byte RSP read
+loop to DMEM `0x400`. The eight-byte primer always reads
+`0x279600`. Each source contains the same guarded words.
+The active RSP runs 64 iterations and the parked RSP keeps
+the same staged instructions and data.
+
+| RSP source | Physical placement |
+| --- | --- |
+| `0x279400` | Original #1157 and #1507 anchor |
+| `0x270680` | Command 2 KiB row, beyond the end of the list |
+| `0x270e80` | Adjacent 2 KiB row in the same 1 MiB range |
+| `0x470680` | Remote range with the same low 20 address bits as the command-row source |
+
+The test holds H_START closed and uses the original NTSC
+halfline-192 release. The first END is due at release +16 Count.
+Each visit reads exactly one of DPC_CURRENT, SP_STATUS, or
+SP_DRAM_ADDR into registers. Thirteen planned read gates cover
+release +8 through +272 Count. The +8 gate samples SP only and
+precedes the planned END. Gates that slip retain their actual
+read and write brackets. The score checks the settled list,
+payload, both DMA cursors and the independent SP and DP
+interrupts and ACKs.
+
+The [decoder](../tools/check_rdp_mapped_sp_location.py) reports
+first positive and preceding negative samples on the common
+Count axis and marks intersecting release, END and read
+apertures. The END or release write gives an earliest possible
+edge when an earlier negative sample is unavailable. Source
+progress is the sampled public cursor. The RSP can reoffer
+the descriptor between separate reads.
+
+The signed CURRENT comparison uses active minus parked for
+each placement and subtracts the corresponding original-source
+contrast when all four openings intersect. The decoder also
+reports the independently sampled cursor before the FullSync
+offer at the release +1,024 follow-up. The prefix can still be
+unread there. Terminal drain is scored after FullSync.
+
+[Console qualification](qualification/rdp-commands.md#sp-source-placement-at-the-first-mapped-fetch)
+
 #### RSP-local DMEM parcel publication
 
 Use `RUN 1507 parcels` followed by `RAW 1507`. The parcel profile
