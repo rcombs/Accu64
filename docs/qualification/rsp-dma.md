@@ -3020,3 +3020,55 @@ both raw hardware runs, all four original scope holdouts, same-binary
 native replays, and the direct B3956 receipt and packet.
 
 [Fixture and decoder](../rsp.md#short-dma-break-boundary-at-vi-widths-zero-and-320)
+
+## CPU SP_PC readback while running and at BREAK
+
+SPC1 (`RUN 1508 00000005`) passed all 2,160 visits on each of two
+independent direct-SummerCart64 cold boots on the NTSC Expansion Pak
+console. The same SDB1 CPU load sampler used reciprocal order and all
+six measured launch labels. Separate visits sampled SP_PC, SP_STATUS,
+or raw MI.SP while the RSP used entry `0x180` or `0x760`. The
+hardware ran with VI control zero, width 320, H_START zero and an empty
+vertical window. The packets retain the programmed video and RI
+refresh at both ends of the scope.
+
+| 96-NOP SP_PC cut | Cold A, both entries | Cold B, both entries |
+| --- | --- | --- |
+| Immediate BREAK, dry or 8-byte read | `0x1a0` at `0x180`, `0x780` at `0x760` (48/48 total) | Same (48/48) |
+| Running loop, dry | `0x120` (24/24) | `0x120` (24/24) |
+| Running loop, 8-byte read | `0x96c` (16/24), `0xe20` (8/24) | `0xd6c` (16/24), `0xe20` (8/24) |
+
+The 96-NOP SP_PC windows span +50…+66 Count relative to CPU release.
+Every matching loop STATUS visit at that cut has HALT and BROKE clear
+and every raw MI visit has MI.SP clear. The 16-NOP loop control sees
+`0x44` (running and DMA_BUSY) in all 24 DMA status visits per boot
+at +10…+26 Count. The loop later reaches its own
+BREAK and returns `0x1b0` or `0x790`. Finite dry STATUS observations
+bound the BROKE transition inside +5…+20 Count across the sampled
+cohorts, with +6…+22 for the 8-byte read. The corresponding MI.SP
+windows are +9…+19 and +10…+23. These are independent observer
+brackets.
+
+Running SP_PC produced nonzero words at both placements and varied
+with DMA history and cold boot. Earlier transition cuts also produced
+zero. The scope grades the terminal continuation PC, loop liveness,
+payload, DMA cursor and ACK guards. It retains the running words and
+signed timing as observations. After a scout forcibly halted the
+branch loop from the CPU, 76 subsequent DMA visits retained the
+primer cursor and destination guard. The repaired loop ran to its
+own BREAK, and all DMA visits passed in the repaired scout and
+both qualification boots.
+
+Both pinned native stacks completed all guest guards. With intersecting
+read brackets at the same measured launch label, the selected ares
+matches 272/720 full PC words on either boot. Selected Mupen matches
+343/720 on cold A and 344/720 on cold B. Neither matches any of the
+48 late running-loop words on either boot. Ares returns many different
+aligned words. Mupen returns the relocated word
+`0x1a0` or `0x780` and reads MI.SP already asserted at the first
+finite cut. Native-minus-console PC read bracket widths are −3…−1 Count
+on ares and −1…+1 on Mupen. The comparisons keep full register
+values, launch labels, requested phases and signed bracket differences.
+
+The exact ROM, ELF, source bundle, raw packets and comparisons are in
+`Accu64Validation/runs/a550f9813d31a68385981fa7c73ff3f0ab0dd8ccea7a891e21134246cf3515d1/`.

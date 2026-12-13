@@ -2,6 +2,29 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Short-DMA SP_PC observations
+
+The integrated ROM displays `a71cc70` and has SHA-256
+`a550f9813d31a68385981fa7c73ff3f0ab0dd8ccea7a891e21134246cf3515d1`.
+It was built from main `f7d9143d` with libdragon `e356bf3f56f7` and
+empty exclusions. The original NTSC Expansion Pak console booted
+directly through SummerCart64 with four neutral ports and an isolated
+EEPROM seed.
+
+Cold Default and same-boot warm ALL each produced 1,086 rows with 417
+matches, 145 timings in range, 300 observations, one expected fault
+and 223 expected skips. All verdicts agreed by ID. Both batches also
+passed the #1157 timing and #1163 chronology checks. Host tests ran
+120 cases with seven skips.
+
+The SPC1 profile passed all 2,160 visits in each of two independent
+cold boots. The same-build SDB1 profile passed all 1,872 visits on a
+third cold boot. The #1508 legacy overlay prefix retains its bytes
+apart from the table pointer to the new dispatcher. Its CPU sampler
+and original RSP template retain their linked addresses.
+
+[Original-console and native comparisons](rsp-dma.md#cpu-sp_pc-readback-while-running-and-at-break)
+
 ## Manual RDRAM word placement
 
 The integrated ROM was built from `9cd8f900` with libdragon
