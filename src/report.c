@@ -292,7 +292,8 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
         case ACCU_DIFFERENT: kind = SUMMARY_DIFFERENT; break;
         case ACCU_TIMING_MATCH:
             ++summary.counts[SUMMARY_MATCH];
-            /* Fall through: one row contributes to both component counts. */
+            /* One row contributes to both component counts. */
+            /* fall through */
         case ACCU_TIMING: kind = accu_outside(r) ? SUMMARY_TIMING_OUT : SUMMARY_TIMING_IN; break;
         case ACCU_OBSERVED: kind = SUMMARY_OBSERVED; break;
         case ACCU_SKIPPED: {
