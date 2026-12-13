@@ -95,6 +95,810 @@ candidate `df02667` each reported 873 rows with identical outcomes by ID.
 
 
 
+## Intermediate CURRENT in no-Z shade-and-texture draws
+
+Scoped ROM
+`e802ab21eeaefa0e0a78f45d4f4630cc45190a0c17e6b41a938bde2b640f78c9`
+completed 224 arms on each of two independent direct SummerCart64
+NTSC boots with an Expansion Pak. Both passed the generated
+command, texture, framebuffer, Z, interrupt and guard checks.
+All 224 corresponding launch brackets intersect across the
+physical boots and both pinned native runs. The original #1437
+profile also passed all 144 visits in the retained initial-build control.
+
+The early triangle observer requests byte 80 of draw 4. Across
+the two boots, CURRENT first reached byte 16 of draw 5 in 62 of
+64 visits and byte 88 of draw 4 in the other two. With the
+landed cursor matched, narrowing the footprint from 108 to 54
+pixels at the same height reduced the observed hold by
+483–1,820 Count. That paired result is available in 30 of 32
+width comparisons.
+
+At the final texture group, all short lists first reached END.
+29 of 32 long-list cuts first reached group offset +24, the
+LoadBlock slot in the upload arm. The other three resident cuts
+landed at group offset zero or +16. The +24 holds appeared with both
+the repeated uploads and the resident NOPs. The matched
+upload-minus-resident dwell intervals span −793…+796 Count.
+Separate terminal CURRENT upload-minus-resident intervals span
+−273…+1,298. Visible-minus-stopped terminal CURRENT spans
++3,568…+27,152 Count. Independent raw MI.DP samples follow the
+terminal CURRENT bracket by +1,266…+7,945 Count.
+
+| Stopped VI, footprint | Short terminal CURRENT | Long terminal CURRENT |
+| --- | ---: | ---: |
+| 108 pixels | 31,998–32,527 | 151,039–152,335 |
+| 54 pixels | 21,758–22,030 | 101,885–103,183 |
+
+The table pools the two texture modes at each length and
+footprint and reports Count from the actual END write. The
+physical intermediate holds reached lower bounds of 3,573 Count.
+The packet retains both bounds and the landed command location.
+
+Selected ares `d1a991e3` and Mupen64Plus `6e9df75f` completed
+all 224 visits. Ares reproduced the sign of the early footprint
+contrast. For long, wide draws with uploads and stopped VI,
+its signed crossing residual grows from −1,549…−1,010 Count
+at the early triangle cut to −27,408…−26,865 at the final
+texture group. Its terminal CURRENT residual is −28,177…−27,377
+and its raw MI.DP residual is −28,682…−28,151. Mupen crossed
+the intermediate thresholds at different command locations and
+recorded no repeated equal CURRENT sample at the early triangle
+cut with this polling cadence.
+
+The ROM, ELF, raw wire and native receipts under lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`
+are archived under
+`Accu64Validation/runs/bd1e6d2d02b992f8bc72f799b350d3ff0db15305d006a8996526d89fc8350219/`.
+[Scope and decoder](../rdp.md#intermediate-current-in-no-z-shade-and-texture-draws)
+
+## Equal word coverage across different scanline counts
+
+R0E2 ROM
+`ebef4fb5d95abbf6267c62981671859885133e6bbaf0cd344be971a724f589d1`
+completed all 36 visits on each of two independent cold direct
+SummerCart64 NTSC boots with an Expansion Pak. The guest
+verified 24 rows and 576 aligned RGBA16 words per draw for
+96×24, 48 rows and 576 words for 48×48, and 24 rows and
+288 words for 48×24. No partial words were painted. Both
+pinned emulators matched these coverage checks and the full
+corresponding color and depth hashes. All 36 same-key launch
+brackets intersect across both console boots and both emulators.
+A separate cold boot completed all 224 original R0E1 visits,
+including its short-list contrast.
+
+The table is the signed 48×48 minus 96×24 contrast, in CP0
+Count, for the 48-draw resident-TMEM list. Every console
+early sample landed at byte +720 in the same draw slot.
+
+| VI | Early CURRENT arrival | Early dwell | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Stopped | +496…+1,040 | −282…+792 | +15,858…+16,655 | +16,119…+16,905 |
+| Settled visible | +496…+1,041 | −540…+796 | +15,601…+16,656 | +15,864…+16,901 |
+
+At the same 24-row height, halving the width lowered terminal
+CURRENT by 78,061–78,606 Count with VI stopped and by
+92,914–94,224 Count with visible VI. The equal-word comparison
+keeps the draw count, command footprint, mode, tile contents
+and surface base fixed. It changes span count and which
+framebuffer rows are touched. The cost persists with VI
+stopped, while the single early dwell contrast spans zero.
+
+The locked ares terminal contrast for the taller equal-word
+shape was +11,250…+11,790 Count with VI stopped and
++13,296…+13,838 with visible VI. Mupen64Plus's interval spans
+zero in both. Its early cut landed at byte +2,000, while
+ares matched the console's +720. Both engines completed all
+36 visits under
+reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+The archive for regular ROM
+`fa5d7ce5f6cc536ad126a46feeaf422fa7f4d5bfd4f35a79ca8b5f9485d589d0`
+retains the original R0E1 holdout, exact-layout ROMs, raw
+wire packets and signed comparisons. The original 576-byte
+observer image matches at its installed address.
+[Scope and decoder](../rdp.md#equal-word-coverage-across-different-scanline-counts)
+
+## No-Z textured mode crossover at fixed geometry
+
+Two cold direct SummerCart64 boots on an NTSC N64 with Expansion
+Pak completed all 72 R0E3 visits with the mode-specific color
+checks enabled. Every matched mode pair shares its beam and END
+offer apertures. Both modes land at START+720 in all draw-only
+visits. The same shape uses identical draw-list, TMEM source
+and depth hashes in both modes. The color hashes distinguish
+the three expected images per mode. The original R0E2 profile
+completed all 36 visits on a separate cold boot of the extended ROM.
+Cold Default and warm ALL each passed the 1,086-row suite.
+
+The terminal CURRENT intervals below are signed CP0 Count
+differences for the 48-draw list and pool both console boots.
+
+| Comparison | Stopped VI | Settled visible VI |
+| --- | ---: | ---: |
+| Alternate mode − original, all three shapes | −526…+273 | −784…+528 |
+| 48×48 − 96×24, original mode | +15,857…+16,655 | +15,345…+16,654 |
+| 48×48 − 96×24, alternate mode | +15,855…+16,398 | +15,600…+16,397 |
+
+With the alternate mode, the 48×48 early draw arrives 497–1,041
+Count later than the equal-word 96×24 draw across both VI states.
+Its paired dwell contrast spans zero. The corresponding terminal
+and raw MI.DP contrasts persist. For the same 96×24 shape,
+switching modes has little measured timing effect on the console.
+The signed per-arm results retain actual launch and sample
+brackets, including the wider visible raw MI.DP variation.
+
+Both pinned emulators pass all 72 functional visits and share
+all launch apertures with the consoles. The pinned ares terminal
+contrast for visible 96×24 is −74,512…−73,970 Count for the
+alternate mode relative to the original. Its equal-word taller
+contrast in the alternate mode is +38,386…+38,928 Count under
+visible VI. Mupen64Plus reports a near-zero mode contrast,
+advances past the early cursor to +2,000, and resolves no
+equal-word terminal contrast.
+
+The scoped ROM is
+`9d60a59655c09687f4c337f44a0b79ac03733f52abe185308aa6e4a4c9acd228`.
+The archive for regular ROM
+`439b08e1563f1677032917567f062b9eba7cb38e64d70fd5ec06de4a0f184385`
+retains both cold packets, the mode-witness calibration and
+the emulator receipts under reference lock
+`3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`.
+[Scope and decoder](../rdp.md#no-z-textured-mode-crossover-at-fixed-geometry)
+
+## Color-word alignment in resident 0E draws
+
+Both direct SummerCart64 NTSC cold boots with Expansion Pak
+completed all 64 R0E5 visits. All 112 pair openings per boot
+and all 64 cross-boot launch brackets intersect. The first
+cut lands at START+720, the second at +1840 (threshold +1816),
+and terminal CURRENT at +4392 in every corresponding visit.
+The fixed observer, command and framebuffer bases match R0E4.
+
+These signed intervals compare each translation with zero shift
+at the same launch phase, across both boots. Times are in Count.
+
+| Footprint | Shift | Full / partial 64-bit words | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Aligned | 0 | 576 / 0 | | |
+| Aligned | +1 | 552 / 48 | +5,104…+6,157 | +5,622…+6,406 |
+| Aligned | +2 | 552 / 48 | +5,104…+6,156 | +5,622…+6,410 |
+| Aligned | +4 | 576 / 0 | +3,824…+4,621 | +3,830…+4,870 |
+| Tapered | 0 | 351 / 54 | | |
+| Tapered | +1 | 351 / 54 | −529…+526 | −265…+520 |
+| Tapered | +2 | 378 / 0 | −13,584…−12,787 | −14,086…−13,302 |
+| Tapered | +4 | 351 / 54 | −11,536…−10,739 | −12,041…−11,254 |
+
+The aligned one- and two-pixel shifts are another +1,011 to
++1,808 Count at terminal CURRENT relative to the four-pixel
+shift. On the taper, shifting two reaches terminal CURRENT
+1,776–2,319 Count before shifting four. The same-alignment
+control itself moves both endpoints in opposite directions
+for the two shapes. Grouping the verified coverage into
+aligned eight-pixel blocks changes the aligned 0/+4 count
+from 288 to 312 and the tapered count from 223 to 209.
+The capture measures geometric coverage and leaves the
+underlying transaction size open.
+
+At shifts one and two, the unchanged mode's position-dependent
+dither changes the recentered color hash. The per-phase hashes
+and all occupied pixels match on both boots. Normalizing the
+three X coordinates recovers the original R0E4 hashes for the
+24-draw lists. Both reference engines complete all 64 rows
+with matching functional witnesses and flag timing `0x100`.
+Every signed translated-versus-base terminal and IRQ interval
+includes zero on both references. Ares matches the intermediate
+landed offsets. Mupen lands at START+2000 in both intermediate
+observers. The same-build R0E4 cold holdout keeps its 96 visits.
+
+The exact scoped ROM is
+`d3c7fb0ddaf0624993ab1e557c9b63658769ff4f7a93478def055c5c3901a720`.
+The validation archive is keyed by regular ROM SHA-256
+`a51abf95ff853097194e920f70fe3f447c1f5f92212f2ac655b29791bf45459c`.
+It contains the raw captures, per-visit signed intervals,
+reference lock `3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`
+and handoff revision
+`82de502b4b5a77f01e4191bcdc4cbe8b2a5ce73c387f89f8cb63077b30899d07`.
+
+[Scope and decoder](../rdp.md#color-word-alignment-in-resident-0e-draws)
+
+## Framebuffer origin and screen X in resident 0E draws
+
+Two independent NTSC Expansion Pak cold direct boots passed all
+64 R0E6 visits each. All 16 within-boot launch quartets and all 64
+corresponding cross-boot launches intersect. Color-image origins
+are physical `001B6820` and `001B6828`, with a 512-byte pitch. X+4
+at the first origin and X+0 at the second paint the same bytes.
+The verified first changed addresses of that pair are `001B8048`
+for the aligned rectangle and `001B8244` for the taper. Each pair
+has identical full-surface and recentered color hashes. The
+depth hash, surface guards and IRQ/ACK checks pass throughout.
+
+Signed intervals below use the actual matched launch and read
+brackets. Positive Count means the first named arm is later.
+
+| Shape | Contrast | Terminal CURRENT | Raw MI.DP |
+| --- | --- | ---: | ---: |
+| Rectangle | Screen X only minus baseline | +3,823…+4,625 | +3,831…+4,616 |
+| Rectangle | Origin only minus baseline | +3,826…+4,623 | +4,087…+4,616 |
+| Rectangle | Screen X only minus origin only | −272…+271 | −520…+265 |
+| Rectangle | Both shifts minus baseline | +6,897…+7,698 | +7,158…+7,689 |
+| Taper | Screen X only minus baseline | −11,279…−10,737 | −12,039…−11,510 |
+| Taper | Origin only minus baseline | −11,281…−10,736 | −12,040…−11,510 |
+| Taper | Screen X only minus origin only | −270…+272 | −265…+266 |
+| Taper | Both shifts minus baseline | −8,977…−8,431 | −9,480…−8,951 |
+
+The changed destination reproduces the shape-dependent timing
+in either encoding. Applying both shifts moves the physical
+writes by 16 bytes, restoring each shape's baseline geometric
+16-byte group count (288 rectangle, 223 taper) with a different
+terminal time. All first CURRENT cuts land at START+720. Second
+cuts land at +1840 with one +1816 observation. The separate
+terminal CURRENT visits all reach START+4392.
+
+Both locked native references complete all 64 visits with the
+same color, depth, physical address and command witnesses.
+Their signed screen-only and origin-only terminal and raw MI.DP
+intervals span zero. Ares fails the hardware timing order
+(`0x100`). Mupen's first sample is already beyond each
+intermediate threshold (START+2000), so its pre-threshold
+aperture check reports `0x2`. The original R0E5 passes all 64 visits in a separate cold boot.
+All 32 origin-zero visits in each R0E6 boot overlap the R0E5
+launch and arrival brackets on the same build and both archived
+boots, with matching inputs and surface witnesses. The native lock is
+`c17c35d4086ef70a9c893aa24337eeb21c0446a7c467d051fa61a08a499fbedd`.
+
+The scoped ROM is
+`82438d3cdf8a6c00286db42df17d2480bba8c10de0caa30ec8fc29f3c5203d9f`.
+The archive for scored ROM
+`e157919ba4dd514c59cfd41627d848a4cf9c2a66585fff6c300e00bb430d8734`
+stores the raw captures and exact handoff revision
+`9a9fb1ac08633ed58902bddc9401a25c8269a03a6220719d615e3ef69d00692e`.
+[Scope and decoder](../rdp.md#framebuffer-origin-and-screen-x-in-resident-0e-draws)
+
+## RGBA16 color origin phase in resident 0E draws
+
+Two cold direct SummerCart64 boots on the NTSC Expansion Pak
+console passed 144 R0E7 visits each. All 144 corresponding launch
+brackets intersect across boots. The first CURRENT observations
+land at START+720. The second observations mostly land at START+1840.
+Two observations on the first boot land at +1816 and +1832. Their
+raw samples are retained, and comparisons with unequal landing
+offsets are excluded from the cumulative intervals. All terminal
+CURRENT visits reach START+4392.
+
+These are signed intervals in Count against origin +0, formed
+within each reciprocal visit before pooling the two cold boots.
+
+| Origin shift | Rectangle terminal CURRENT | Rectangle raw MI.DP | Taper terminal CURRENT | Taper raw MI.DP |
+| ---: | ---: | ---: | ---: | ---: |
+| +8 | +4,083…+4,623 | +4,087…+4,617 | −11,279…−10,738 | −12,042…−11,254 |
+| +16 | +7,154…+7,697 | +7,159…+7,688 | −8,975…−8,433 | −9,482…−8,696 |
+| +24 | +6,386…+6,928 | +6,391…+6,921 | −6,926…−6,384 | −7,691…−6,903 |
+| +32 | +7,156…+7,696 | +7,160…+7,690 | −4,369…−3,826 | −4,874…−3,832 |
+| +40 | +3,828…+4,370 | +3,575…+4,104 | −8,977…−8,434 | −9,738…−8,696 |
+| +48 | +6,644…+7,438 | +6,902…+7,432 | −6,416…−5,872 | −6,922…−6,134 |
+| +56 | +9,458…+9,999 | +9,464…+9,994 | −3,856…−3,057 | −4,105…−3,319 |
+| +64, holdout | −270…+528 | −265…+265 | −271…+271 | −522…+265 |
+
+All eight reciprocal endpoint intervals at +64 include zero for
+each endpoint across shapes and boots. The +32 offset produces a
+resolved difference for both shapes. For the +8 shift the rectangle
+accumulates another +3,554…+4,639 Count from the first matched
+CURRENT cut through terminal CURRENT, and the taper accumulates
+−10,525…−9,444 Count. At +56 the rectangle accumulates
++8,419…+9,501 Count in the same comparison. These comparisons
+require intersecting beam and END launch brackets across all four
+independent visits.
+
+The rectangle at +40 and +56 touches the same total number of aligned
+groups at every tested power-of-two size from 8 through 4096 bytes.
+The +56 origin arrives +240…+782 Count later at the first matched
+CURRENT cut and +5,358…+5,902 Count later at terminal CURRENT.
+
+Both pinned engines pass all 144 functional visits. The signed
+terminal and IRQ comparisons all include zero on both emulators.
+Ares hits both intermediate apertures and misses the scored timing
+order. Mupen is at START+2000 on its first sample and lacks the
+required pre-threshold witness at either intermediate cut.
+
+The scope ROM is
+`337f5b9ef9fb9e96f17080ef11f20d127ee8dff5647f4404b7403a830bac8d87`.
+The archive for scored ROM
+`cae14f7919fccfc877948bbd98a0ca7712f2a55b33dda215456ba64dbc40937d`
+retains raw console and native packets, per-cut signed comparisons,
+physical painted row bounds and their aligned group counts. The
+handoff revision is
+`658a6e5cd7b771b2e41e669cc80819c474f5e7a175617ab1cd8bec4c32c74bfb`.
+
+[Scope and decoder](../rdp.md#color-origin-phase-in-resident-0e-draws)
+
+### Image-read enable at matched color origins
+
+The `125afe18b206d76cbbed604957e4e3bd68817c918a0c7f1b61d17d8ac00ca344`
+scope completed all 128 R0E8 visits on each of two independent cold
+NTSC SummerCart64 boots with an Expansion Pak. Both modes retain the
+same painted footprint, texture, command and depth witnesses. The
+read-disabled palette and full hashes are retained with each result.
+
+The terminal CURRENT intervals below are signed CP0 Count. The
+interaction is the origin shift with bit 6 clear minus the origin
+shift with bit 6 set, compared within each boot and reciprocal visit.
+
+| Origin pair | IMAGE_READ_EN set | IMAGE_READ_EN clear | Interaction |
+| --- | ---: | ---: | ---: |
+| Rectangle +0 to +8 | +3,827 to +4,622 | −784 to −240 | −5,405 to −4,069 |
+| Taper +0 to +8 | −11,281 to −10,739 | −4,623 to −4,081 | +6,117 to +7,199 |
+| Rectangle +40 to +56 | +5,359 to +5,904 | −16 to +527 | −5,920 to −4,833 |
+
+All first-group, terminal and raw MI.DP quartets have common
+launch brackets and matching cursor samples where applicable.
+Four second-group quartets land at different cursor offsets
+and the comparison retains their individual timings. At
+terminal CURRENT and raw MI.DP, every +64 interaction spans zero.
+Both pinned reference builds complete every functional visit and
+their terminal interactions span zero.
+
+The raw packets, source, scope ROM and signed comparisons are in
+`Accu64Validation/runs/585cf74bc2026de896d893dca667e46203376726fd9ac08685d05981c74a3c84/`.
+The handoff revision SHA-256 is
+`80a9cf9b4a7eacd98fa27d4abd47bbe224a7f640764c1d1ee141b400ac0782a7`.
+
+### Pixel-level RGB source control
+
+Two independent NTSC direct SummerCart64 cold boots with an
+Expansion Pak completed all 64 R0E9 visits on
+`40cb242a1fb303dd716b99dd40e147cd9e7ffbbbdd77f21358645c0ef4d058b1`.
+Their ordered RGBA16 grids agree at every sampled pixel.
+The physical ColorImage bases are `1B6820` and `1B6828`.
+The donor, texture and list bases are `1C5020`, `1B6000`
+and `1B3800`. The pitch is 512 bytes.
+
+| Image reads | Physical 64-bit word | RGB source seen in the packed output | Stored coverage high bit |
+| --- | --- | --- | ---: |
+| Enabled | Either parity | Green tag at that destination | 0 |
+| Disabled | Even | Untouched donor-neighbor color at half strength | 1 |
+| Disabled | Odd | Rendered red or blue donor lane at half strength | 1 |
+
+In the disabled arms, changing the donor ramp changes 48 of
+96 sampled destination pixels per pair and changing its
+neighboring words changes the other 48. Recoloring only the
+neighboring words moves their output from `49D3/49D5`
+to `2B85/2BC5`. Shifting ColorImage by eight bytes moves the
+pattern relative to the draw, leaving every overlapping
+physical pixel equal. The PipeSync and NOP variants agree.
+One earlier pilot visit returned the neighboring family in
+both word classes. The raw pilot remains available and the
+ROM allows this outcome on a draw while requiring the
+alternating signature in its reciprocal controls.
+
+Under lock `3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`,
+ares and Mupen64Plus/Angrylion match every donor and read-enabled
+destination pixel. Both complete 64 visits with clean
+surface, command, cursor and interrupt witnesses. Ares uses
+destination RGB for all 3,072 disabled pixels. Angrylion uses
+the donor-neighbor family for all 3,072, matching half the
+disabled pixels in each visit. Both miss the alternating RGB
+grade. The destination shift establishes physical word parity
+for these placements. The donor control recolors the words
+on both sides, so the capture leaves the exact donor-side
+word unresolved.
+
+The original handoff SHA-256 is
+`7d71d59ef61650853dc897c4f8e6671bc86c8bb6e39a8074bc58df65b3d456e2`.
+The exact ROMs, ELF, ordered pixels and engine receipts are
+under `Accu64Validation/runs/42f3b7637eff11bf84fc1aed870aee3149c2407c7fc0c0c8a2844061457f3ae2/`.
+[Fixture and decoder](../rdp.md#pixel-level-rgb-source-control)
+
+### Donor word and traversal control
+
+Two independent direct NTSC SummerCart64 cold boots with an
+Expansion Pak passed all 64 R0EA visits on scope ROM
+`4e99193b85d7a1634b0a74e16ce99bfed1e93f8c72107438803630a1a198cd1a`.
+Every donor, untouched tag and destination pixel matched across
+the two boots, including the stored high coverage bit.
+
+With image reads disabled and the original donor traversal, all
+32 sampled destination draws per boot alternate by physical
+64-bit word. All 768 even-word pixels match the four half-strength
+lanes of the immediate trailing word at `1C6460`, the final donor
+row. The same word supplies all three destination rows. The 768
+odd-word pixels match the halved rendered donor ramp. Recoloring
+the trailing side changes 48 of 96 pixels in each of eight pairs.
+Recoloring the leading side changes zero in each of eight pairs.
+The untouched words at the last row are `1C6430`, `1C6438`,
+`1C6460` and `1C6468`, in address order.
+
+Reversing the donor's traversal preserves the donor ramp and
+coverage. All 32 corresponding destination draws per boot
+match that ramp's RGB at full readback strength, with the high
+coverage bit set. Every pixel in each orientation pair changes,
+and recoloring either side changes zero. The reverse result also
+equals half the original CPU seed, so the RGB value alone leaves
+the source stage open. With either traversal, the +8-byte target
+shift preserves all 72 overlapping physical pixels per pair.
+
+Both pinned references complete all 64 visits and match all
+read-enabled pixels, donor pixels, guards and terminal IRQ checks.
+Ares produces destination RGB at all 3,072 read-disabled pixels.
+Mupen64Plus with Angrylion finds `1C6460` in the forward arms
+and repeats its first lane at all 1,536 pixels. It matches
+192 forward pixels per boot. In the reverse arms it repeats the
+first donor ramp value and matches 384 of 1,536 pixels. Both
+references retain the stored high coverage bit throughout and
+fail the RGB grade.
+
+The archive includes ordered RGB555, the observed high coverage
+bit, absolute donor halfword addresses, and the frequencies of
+alternating, neighbor-only and donor-readback patterns. The earlier
+R0E9 halo pilot records its one all-neighbor visit. The R0EA pilots
+identified a reverse-traversal color class and the final-row source
+before both were scored on the final build.
+The original R0E9 selector passes all 64 visits on the same integrated
+build, reproducing both archived ordered pixel grids.
+
+The archive is
+`Accu64Validation/runs/6ab107821ae33f759774aa6bbcd12313ecc195dc054b527485e738c259cb88bd/`.
+The rechecked handoff SHA-256 is
+`f848d6df1b9d0393e370c6f4ce613050e7b5072cb7b347e3286033bd7dc9b1eb`.
+[Fixture and decoder](../rdp.md#donor-word-and-traversal-control)
+
+### Mapped FIFO credit and first-row color
+
+Two independent direct SummerCart64 NTSC cold boots with an Expansion
+Pak passed all 680 RFC1 visits per boot. The scoped ROM SHA-256 is
+`7f9c64b87996afce4776a3ed5cec99a2bff064af50a9342d516960f81ff1c484`.
+The physical list starts are `0x1b3800` and `0x1b3e48`, with the
+shifted boundary at `0x1b4000`. Both use color `0x1b6820`,
+depth `0x1c5020`, texture `0x1b6000`, and the byte-identical
+RDS1 CPU observer at cached `0x801a8000`.
+
+| Draw | Leading NOPs | Aligned CURRENT | Shifted CURRENT |
+| --- | --- | ---: | ---: |
+| Large 0E | 0, 5–7 | +400 | +400 for 5–7 |
+| Large 0E | 8–10 | +480 | +440 for 8 |
+| Large 0F | 0, 5 | +400 | +400 for 5 |
+| Large 0F | 6–10 | +480 | +440 for 6–8 |
+
+The table gives bytes from START at the independent +176 and +208
+Count cuts, with actual CURRENT apertures of +176…192 and +206…223
+Count. PIPE_BUSY is set, the intended END is accepted and raw MI.DP
+is clear. The 0F entry pixel remains clear at the matched
++176 apertures. With 6 or 7 NOPs, the aligned 0F passes through
+START+456 at the +144 cut (actual +143…159 Count) and reaches
+START+480 by +176. Changing
+the page placement limits the same early advance to START+440.
+The stable onset is six NOPs for 0F and eight for 0E. All inert
+controls retain the corresponding command count and signed cursor
+witnesses. Actual Count bounds and individual cuts are in the packet.
+
+A later direct SC64 boot of the RSC1 integration returned
+START+472 in the aligned ten-NOP Z arm, at a +176…190 Count
+aperture. The +208 cut and both reciprocal cuts returned +480.
+The score retains both observed early states for that cell.
+The independent +208 cut keeps the exact +480 requirement.
+The original packet and both reciprocal cuts are in the
+RSC1 archive.
+
+The 0F first-row witnesses use uncached halfword addresses at physical
+`0x1b8044` and `0x1b81bc`. The entry pixel is already `0xfcc1`
+at the first +256 Count cut. The far pixel retains `0x2a53`
+through the +640 cut and reaches `0xfcc1` at the +896 cut.
+The matched +640 aperture is +640…664 Count on both boots,
+and the paired +896 apertures fall within +897…919 Count. The
+archive retains the independent read brackets and the words.
+
+Both pinned engines complete all 680 visits with the final surface
+and interrupt guards. Ares reproduces the stabilized thresholds and
+the shifted frontier. At the matched aligned +144 cuts it is +24 bytes ahead of hardware
+for 0F with 6 or 7 NOPs (+480 against +456). Both 0F first-row pixels
+on ares are still clear at the +896 cut. Mupen misses the frontier
+and first-row checks, with both pixels already painted at the
++256 cut. The archive retains the component hashes under lock
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`.
+
+| Packet | SHA-256 |
+| --- | --- |
+| SC64 A | `12e2a126663fe545abef68d33485bf00927b6d0ceab550f733f388785a03c8d9` |
+| SC64 B | `5321b0da75f3326b6510e7dfe0a18ee51e7fc31bd46aa68b8166d3452a18232e` |
+| ares | `8925af74c5e91a03414a607166631d0630674739cac82d2a438daf88939a5290` |
+| Mupen | `d3c4390467fec4d9a778679921c454a60c5b0730e51586542d3b41e9ab6a0972` |
+| RDS1 same-build SC64 holdout | `ecfd2c560bf5b70351962b7b198b2dff399f6beb8a8d33f4f92a1b781d7692d2` |
+
+The same-build RDS1 selector passed all 694 visits on a separate
+direct cold boot.
+
+The integrated validation archive is keyed by
+`e10ceeff2195882b4c2d1e4a0e5054fccaaaec41e616f40ffa6b2d19975eb79e`.
+It retains handoff revision
+`5bf2e94f6dd198968e09160c9ff22da0527de612575f188232d5c0d76c872b7f`.
+[Scope and decoder](../rdp.md#mapped-fifo-credit-and-first-row-color)
+
+
+### Staggered CPU and RSP mapped-fetch observations
+
+The [RSC1 scope](../rdp.md#staggered-cpu-and-rsp-reads-of-one-mapped-range)
+passes all 48 visits on each of two independent direct SummerCart64
+NTSC cold boots with Expansion Pak. The scoped ROM SHA-256 is
+`c1bad8fd3e2af73591c23e78dad9fb0f94078dcf79b8107b55310e2cd19d0084`.
+The list occupies `0x1b3800–0x1b5800` and scanout begins at
+`0x1d3800`. Actual END offer brackets fall at +147…149 Count
+from the sampled edge of halfline 192.
+
+Both boots verify all 128 CPU-first and 128 RSP-first slots.
+Each boot has 140 confirmed slots with nonterminal CPU CURRENT.
+All 256 CPU apertures per comparison intersect on each boot.
+The combined arithmetic-minus-halted cursor range is −160…+160
+bytes. CURRENT-observer minus arithmetic spans −160…+160 bytes.
+Every paired terminal and raw MI.DP interval contains zero.
+These are signed local differences from sparse polling. The
+capture retains the individual apertures and page crossings.
+
+The prior Mupen clock trial, replayed with the same component
+manifest and launch options on both sides, completes all 48
+visits per mode. With the legacy clock the running arithmetic
+sham is 510–1,283 Count earlier than halted for both terminal
+CURRENT and raw MI.DP. With the shared clock every corresponding
+interval contains zero. The shared clock still reaches terminal
+CURRENT strictly before hardware in four of sixteen CURRENT
+observer visits per boot, and raw MI.DP early in all sixteen.
+Pinned ares completes 48 visits. Selected Mupen completes
+the packet but fails the running-arm guards, including 176 missing
+tagged samples in the CURRENT-observer visits. All CPU observations
+and the partial RSP records are retained under the pinned lock
+`91dab745a178c7045911fc22837d7bf557de6003d7631707c8bcc23b51339b4e`.
+
+| Capture | Packet SHA-256 |
+| --- | --- |
+| SC64 A | `3ec4f3442ada8d4caccf743fc12865fd9a7eb6cf022353190fc355ed97c52b85` |
+| SC64 B | `5c7a487cff2207b108fc5c6d9822ff10e46eaf8cdd7012a2c72b582091492085` |
+| Mupen clock trial legacy | `347c8eec132235d593dbe49d306a7f93d614af4762039298068e22927cb4fc1c` |
+| Mupen clock trial shared | `43b171671b1ff842b82a19453ffc32b1461c11134fe5fd97f9ebf3fdd17bd5e5` |
+
+The integrated validation archive is keyed by
+`aad49862072737522f4c78de056c791a609b74868567d7d6233734e91f45bd8e`.
+The paired RSC1 comparison build is
+`873417019827f02d342e2b6213c4e779a20494abffb3f69d7f9a1f5ef11d861a`.
+The final integration adds only the RFC1 calibration to that build.
+Both RSC1 instruction images remain byte-identical at their fixed
+execution addresses.
+
+
+### First scanout pause with parked SP
+
+RFB2 passed 216 visits on each of two direct cold NTSC SummerCart64
+boots. The original RFB1 selector passed 160 visits on another cold
+boot of the same linked build. The 704-byte position-independent
+observer image matches the RFB1 ELF byte for byte. The installed
+CURRENT load is `801A81E0` in all arms. The four runtime immediates
+select the preceding beam line, target beam line, END deadline
+and first read deadline.
+
+The realized END brackets span +267…287 Count from the sampled
+beam edge. The first read spans +45…63, +60…79 and +172…192
+Count from END in the three respective cut groups.
+
+| First CURRENT target | Halfline 192, visible minus closed | Halfline 194, visible minus closed |
+| --- | ---: | ---: |
+| +48 Count | 0 bytes in 32 pairs | 0 bytes in 31 pairs |
+| +64 Count | 0…+8 bytes in 32 pairs | −8…0 bytes in 30 pairs |
+| +176 Count | −144…−24 bytes in 32 pairs | −144…0 bytes in 31 pairs |
+
+Pairs intersect at the actual END offer and CURRENT read on both
+the beam and offer-relative Count axes. The +48 read also agrees
+between the two programmed halflines in each matched open or
+closed pair. The raw RI words in the paired open/closed visits
+differ only at bit `0x10000`, and the visits reverse the ordering.
+At +176 the visible cursor is behind in 61 of 63 pairs. The packet
+retains separate terminal CURRENT and raw MI.DP brackets.
+
+Both selected emulators and the exact relinked periodic and flat
+ares trials pass all 216 functional visits. Across the two cold
+boots, the flat trial matches all 62 visible +48 reads in common
+hardware, periodic and flat apertures. The periodic trial matches
+42 of 62. With both window states matched across hardware and
+native, the flat trial still predicts a 48–80 byte deficit at
++48 and the periodic trial predicts 48–152 bytes. Hardware
+measures zero. The absolute flat match accompanies a lead in
+its closed-window arm. The later +176 deficit establishes
+visible contention. The observed windows leave the order of
+the first grant and cursor publication unresolved.
+
+| Input | SHA-256 |
+| --- | --- |
+| Scoped RFB2 ROM | `8fb4807df0bd446e2eb86ff83106535225150f4532b4ac04f0c25e28c56c0075` |
+| SC64 A | `fbe6918459c02eb72e8a12b93ed0a6a7a63f830cb8cfb46a2cbd523de2257693` |
+| SC64 B | `9e63dad46fbe708d4f74f6da1a61d218b504bc5f88658ef2ea9463cb6b7f64d0` |
+| RFB1 control packet | `dc73888bb657c93c362105e6100e965c30f1e0e042147cb2fd4b3cc85c5ac52a` |
+| Request revision | `ae702da1b79f5110a0503ad79359c5e384e96dd98954250145f10521652dfe78` |
+
+The qualification archive is
+`Accu64Validation/runs/a36446582a2f1879bbb1476c1ae2e0a043807a6dd0b787784818d5a3bca88f1c`.
+It contains the earlier exact ROM, its separate cold packets,
+all pinned emulator receipts and the signed comparison.
+
+### Long mapped fetch with open and closed scanout
+
+RFB1 completed all 160 visits on each of two direct SummerCart64
+cold boots of an NTSC N64 with an Expansion Pak, neutral replies
+on four ports and an isolated EEPROM seed. The paired selector has
+SHA-256 `3d6281ac69f6827f063f1d799db02503d6658e848d6cc40453b4d104fdf97bc9`.
+The integrated ROM has SHA-256
+`1db23c1864574566dfd48b54e4bde2081e78d9d87d246acfefc1d1d7b44e450e`
+and uses libdragon `e356bf3f56f7`. The installed observer is at
+`801A8000` with its CURRENT load at `801A81E0`. The command
+image and hash match RSC1.
+
+The measured END openings were +147…149 and +275…277 Count from
+the sampled halfline-192 edge. All 80 open/closed offer pairs and
+all 1,280 corresponding cursor intervals per boot intersected.
+The early pairs include a repeated scanout-dependent gap:
+
+| Nominal END age | Previous equal cut | First sustained gap | Shared Count aperture from END | Visible / closed bytes |
+| --- | --- | --- | --- | --- |
+| +144 | +240 | +256 | +254…269 | 960 / 1,032…1,040 |
+| +272 | +128 | +144 | +144…156 | 480 / 560 |
+
+The first gap samples bracket +403…449 and +419…464 Count,
+respectively, from the measured beam edge. Moving END by 128
+Count moves the nominal gap cut by 112 Count in the opposite
+direction, while those beam apertures intersect. Across all
+matched nonterminal visits, the visible cursor difference
+reaches −1,624 bytes. Thirty-seven nonterminal cuts per boot
+agree exactly across open and closed scanout.
+
+The signed visible-minus-closed brackets from compatible
+interleaved phase sweeps are in Count:
+
+| Observed threshold | +144 launch | +272 launch |
+| --- | ---: | ---: |
+| 2 KiB CURRENT | +48…108 | +66…126 |
+| 4 KiB CURRENT | +176…240 | +162…220 |
+| 6 KiB CURRENT | +272…334 | unresolved |
+| Terminal CURRENT | +353…413 | +368…431 |
+| Raw MI.DP | +362…407 | +375…426 |
+
+Inconsistent cross-visit intersections remain open. At the
+shifted launch, two of four 4 KiB, one of four terminal and two
+of four raw MI.DP combinations yield compatible intervals.
+The independent per-visit bounds give strictly later terminal
+CURRENT in 49 and 47 of 80 pairs and strictly later raw MI.DP
+in 52 and 51 of 80 pairs on the two boots. The remaining
+intervals include zero.
+
+Ares and Mupen64Plus each pass all 160 functional visits under
+reference lock
+`1763aed05512d4858b33628266a89904aed678802e632e3bb71f91a371c39f06`.
+Their matched open/closed cursor deltas stay within 32 bytes and
+their paired terminal and IRQ intervals all include zero. The
+closed-only comparisons retain the absolute residual separately.
+The original RSC1 capture and the 48-visit holdout retain the
+separate CPU/RSP observer test.
+
+The qualification archive is keyed by the integrated ROM SHA-256.
+The handoff was checked again before qualification at SHA-256
+`190e8d1dcc639b8e028afcc0bff1848d7f57364d89f1e1123c3b7fdfc63e30f4`.
+[Fixture and decoder](../rdp.md#long-mapped-fetch-with-open-and-closed-scanout)
+
+### Mapped triangle and command frontier
+
+Two independent direct NTSC SummerCart64 cold boots with an Expansion
+Pak passed all 694 RDS1 visits on selector ROM
+`b3d7ce23a906f0f40df88cd6f6188aeb8869f83161fee7c42feea5067d42242`.
+The list is at `1B3800`. Its initial split END is `1B40B0`
+and its final END is `1B48B8`. VI and H_START read back zero,
+with an empty vertical window, halted SP, idle AI and quiet PI/SI.
+All repeated command hashes and completed surface witnesses agree
+within each shape.
+
+Each interval below pools two visits on each console boot. The
+terminal CURRENT and raw MI.DP intervals come from different visits
+with the same initial END. Count is relative to the initial offer.
+
+| Prefix | Minimum observed hold at START+400 | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: |
+| 22 NOPs | — | 1,022–1,164 | 1,085–1,159 |
+| 16×4 0E | 112–117 | 1,214–1,293 | 1,215–1,287 |
+| 192×88 0E | 26,481–26,485 | 27,773–27,852 | 27,711–27,846 |
+| 16×4 0F with Z | 242–245 | 1,341–1,483 | 1,405–1,542 |
+| 192×88 0F with Z | 59,761–59,764 | 61,309–61,452 | 61,053–61,191 |
+
+The +400 frontier includes 224 bytes past the 176-byte prefix.
+The large-0E cursor advances from +400 within 26,623–26,894 Count.
+The last-row color changes within the separate 26,112–26,649
+aperture. The large-0F cursor advances within 59,903–60,173, with
+last-row color appearing within 59,392–59,933. In all four visits
+per shape the first positive color cut shares its nominal deadline
+with a separate sample still at +400. The apertures overlap, leaving
+the exact order within that window unresolved.
+
+The early END-only write occurs at 766–769 Count. The final END
+reads back within 174 Count of that write while CURRENT is still
++400, PIPE_BUSY is set and MI.DP is clear. Before the late write,
+the +28,160 cut gives the original split END and CURRENT at +2,224,
+with the last-row color present in a separate visit. The late
+write occurs at 28,671–28,674 Count and the new END reads back within
+172 Count. The NOP-only splits retain their separate acceptances.
+
+The large depth draw has signed raw-DP-minus-terminal intervals
+of −399…−118 Count from the independent polling visits. The
+coarser tuple cuts see both conditions change between the same
+two apertures. The signed comparison retains the difference between observer
+visits. Sub-aperture ordering remains unresolved.
+
+Both pinned reference engines pass all 694 functional rows and
+fail the frontier check. Selected ares holds the initial +400
+cursor and accepts the early END. It reaches the large 0E and 0F
+terminal cursors at 25,725–25,803 and 41,085–41,164 Count.
+Its last-row color in the late split remains clear at +28,160.
+Selected Mupen reaches terminal CURRENT for both large single-END
+arms at 959–1,025 Count with the last-row color already visible
+at +128. The archive retains the signed matched cursor and
+completion comparisons.
+
+The scored ROM and readback are archived under
+`Accu64Validation/runs/7fda00f91f02533d1697bd9c928b6bb3894ef607d0d2650e9eb4ba829e9fd30e/`.
+The rechecked handoff SHA-256 is
+`5602f074a75d566c5f57439fe6a041d87178f7174dfc1a43c1f3faa531f22b2f`.
+[Fixture and decoder](../rdp.md#mapped-triangle-and-command-frontier).
+
+## Offered length for aligned and tapered 0E draws
+
+R0E4 completed all 96 visits on each of two direct SummerCart64
+NTSC cold boots with an Expansion Pak. All corresponding
+beam and END launch brackets intersect. Each length uses
+the expected color hash for its shape and the same common
+command prefix, with depth untouched and fresh DP interrupts
+acknowledged. The 576-byte observer matches the R0E3
+image at its fixed installed address `801A8000`. The list,
+color, depth, texture and scanout physical addresses are
+`1B3800`, `1B6820`, `1C5020`, `1B6000` and `1D3800`.
+
+The first draw-only observer lands at START+720 in all 48
+physical visits. The second uses START+1816 as its threshold
+and lands at +1840 in 46 of 48 visits, +1832 once and +1816
+once. All length contrasts at both cuts include zero, including
+the four second-cut comparisons with different landed cursors.
+
+These signed intervals pool the two physical boots and
+report the 48-draw minus 12-draw contrast from the END offer.
+
+| Footprint | VI | Terminal CURRENT | Raw MI.DP |
+| --- | --- | ---: | ---: |
+| Aligned 96×24 | Stopped | +136,689…+137,231 | +133,113…+133,642 |
+| Aligned 96×24 | Visible | +160,752…+161,554 | +155,642…+156,682 |
+| Tapered 108×27 nominal | Stopped | +118,770…+119,310 | +115,190…+115,720 |
+| Tapered 108×27 nominal | Visible | +139,505…+140,046 | +135,672…+136,713 |
+
+The 24-draw arm lets the 24→48 increment be compared with
+twice the 12→24 increment at the same measured launch phase.
+The signed difference spans −10,277…−5,332 Count at terminal
+CURRENT across all matched trios. At raw MI.DP, 15 of 16
+trio intervals include zero. The other is an aligned visible
+visit. The pooled raw MI.DP range is −1,311…+1,816 Count.
+
+Both reference engines passed all 96 functional visits under
+lock `3d012faaea53147ef2b9ed3cf95df9e579f2b21dfeb4b6eadc71a3a43a3b2f11`,
+and all native-to-console launch brackets intersect. At the
+taper's matched landed cuts, ares is 1,011–1,810 Count early
+in the first group and 4,338–5,901 early in the second. Its
+tapered terminal residual grows from −7,184…−5,362 Count at
+12 draws to −16,141…−12,786 at 24 and −32,271…−26,864 at 48.
+Its 48-draw aligned terminal residual is +2,546…+3,856 Count.
+Selected Mupen lands at START+2,000 in both intermediate
+observers and remains 149k–203k Count early at 48-draw
+terminal CURRENT.
+
+The scoped ROM is
+`219a650752d474706450a9c5890fd8b568e82f6c4cb22345bcdd395a267b19d1`.
+The archive for regular ROM
+`fac9f7a83bfe43be43696ca1fccc97d41abdc51992b76f2df3ae657dec30b274`
+retains the exact ROMs, build identities, raw packets and
+signed per-phase comparisons. Separate cold runs of the
+corrected ROM passed all 224 R0E1, 36 R0E2 and 72 R0E3
+visits. [Integrated verification](landing.md#offered-length-for-aligned-and-tapered-0e-draws)
+[Scope and decoder](../rdp.md#offered-length-for-aligned-and-tapered-0e-draws)
+
 ## Shade and texture across a pending RDP wrap
 
 The version 2 ROM

@@ -2,6 +2,309 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## RFB2 first scanout pause
+
+The integrated ROM displays `12ea9ab` and has SHA-256
+`a36446582a2f1879bbb1476c1ae2e0a043807a6dd0b787784818d5a3bca88f1c`.
+It uses main base `f7d9143d`, pinned libdragon `e356bf3f56f7` and an
+empty exclusion list. Both direct NTSC SummerCart64 batches completed
+1,086 rows with 417 exact matches, 145 timings in range, 300
+observations, 223 expected skips and one expected fault. Cold Default,
+same-boot warm `ALL` and both strict #1157 timing checks passed.
+The host suite ran 120 tests with seven skips.
+
+The first integrated ROM at
+`359d4a083667a07e5d2d902b56246fe52b11adddc6d20f5e5295e53c08d80d93`
+reproduced the graphics producer clock #383 failure in both batches.
+Same-lease main passed twice. The failing 8,192-loop wait kept the
+closing terminal CURRENT stamp within 100 Count of main, while the
+raw DP and SP completion moved about 99,000 Count later. The cold
+work stamp at `0x801312c4` aliases the poller's repeated store at
+`0x807f92c8` at VR4300 D-cache index `0x12c`.
+
+The qualified fixed-workspace change from PSG1 puts the trace, poll
+state and work stamp on distinct lines in one scratch view, then
+copies the stamp to the report after the measurement. The SIG1-to-SP
+bracket returns to 267,887–268,109 Count across the fixed cold and warm
+batches, compared with 366,535–366,958 on the first ROM and
+268,028–268,158 on main. The original timing limits and RSP/DPC work
+stay in use. Both linked RFB2 observer images match the original
+704-byte RFB1 body.
+
+[Scoped qualification](rdp-raster.md#first-scanout-pause-with-parked-sp)
+
+## Long mapped fetch with open and closed scanout
+
+The integrated ROM displays `afcfaa3` and has SHA-256
+`1db23c1864574566dfd48b54e4bde2081e78d9d87d246acfefc1d1d7b44e450e`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion
+list. An original NTSC N64 with Expansion Pak booted the cartridge
+directly from SummerCart64 with neutral input on four ports and
+an isolated EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. All verdicts agreed by ID.
+The strict #1157 timing decoder passed both batches. The host
+suite ran 120 tests with seven skips. Both RFB1 cold boots passed
+160 visits each, and the original linked RSC1 holdout passed all
+48. [Scoped qualification](rdp-raster.md#long-mapped-fetch-with-open-and-closed-scanout)
+
+## RSC1 staggered mapped fetch
+
+The integrated ROM displays `ed25675` and has SHA-256
+`aad49862072737522f4c78de056c791a609b74868567d7d6233734e91f45bd8e`.
+It uses main base `f7d9143d`, the qualified RFC1 stack,
+pinned libdragon `e356bf3f56f7` and an empty test-exclusion list.
+Original NTSC qualification used direct SummerCart64 boot,
+Expansion Pak, four neutral controllers and an isolated EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows
+with 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. Verdicts agree by test
+ID and both batches pass strict #1157 timing. Host tests ran
+120 cases with seven skips. The final ROM also passes 680 RFC1
+visits and the 48-visit RSC1 smoke. The paired RSC1 comparison
+ROM passes 48 visits on each of two independent cold boots.
+
+The initial gate exposed a cold #1431 difference and a warm
+#1157 cursor step. The #1431 diagnostic completed its warmup
+and all 20 trials after idle entry. The revised overlay pins
+the previous #1431 addresses and installed poll image. The #1157
+active cursor advanced a 160-byte command within overlapping
+final observation apertures. The bounded retake preserves the
+first observations and the same learned deadlines and timing
+bands. The final compile also retains the independently observed
+RFC1 final-qword transition at +176 and its exact +208 control.
+The archive preserves the earlier candidate and comparison
+transcripts, including the incomplete main cold USB report.
+
+[Scoped qualification](rdp-raster.md#staggered-cpu-and-rsp-mapped-fetch-observations)
+
+## RFC1 mapped FIFO credit and first-row color
+
+The scored ROM displays `1118af9` and uses main base `f7d9143d`
+with the qualified RDS1 stack at `dbf1a8f`. Its SHA-256 is
+`e10ceeff2195882b4c2d1e4a0e5054fccaaaec41e616f40ffa6b2d19975eb79e`.
+It uses pinned libdragon `e356bf3f56f7` and an empty build-time
+exclusion list. Direct SummerCart64 boot used an original NTSC
+N64, an Expansion Pak, four neutral controller ports and an
+isolated 4 Kbit EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows
+with 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. All verdicts agreed
+by ID. Both batches passed strict #1157 timing checks. Host
+tests ran 120 cases with seven skips.
+
+Two independent cold runs each passed 680 RFC1 visits and a
+separate direct boot passed all 694 visits of the same-build
+RDS1 holdout. The complete transcripts are in the archive.
+
+[RFC1 qualification](rdp-raster.md#mapped-fifo-credit-and-first-row-color)
+
+## RDS1 mapped triangle and command frontier
+
+The scored ROM displays `f9f7757` and has SHA-256
+`7fda00f91f02533d1697bd9c928b6bb3894ef607d0d2650e9eb4ba829e9fd30e`.
+It extends qualified R0EA at `e7e6ed83` above main `f7d9143`, using
+libdragon `e356bf3f56f7` with an empty build-time exclusion list.
+
+Cold Default and same-boot warm ALL each completed 1,086 IDs on
+the original NTSC Expansion Pak console with identical verdicts
+and zero unexpected outcomes. Both strict #1157 timing checks
+passed. Two independent [RDS1 cold boots](rdp-raster.md#mapped-triangle-and-command-frontier)
+passed all 694 visits. The original R0EA selector matched its
+archived pixels in all 64 visits. Both historical #1432 packets
+pass their original handoff decoder. The host suite ran 120 tests
+with seven optional skips.
+
+## R0EA donor word and traversal control
+
+The scored ROM displays `06937bf` and has SHA-256
+`6ab107821ae33f759774aa6bbcd12313ecc195dc054b527485e738c259cb88bd`.
+It extends qualified R0E9 at `1c044655` above main `f7d9143`, using
+libdragon `e356bf3f56f7` with an empty build-time exclusion list.
+
+The original NTSC Expansion Pak console completed all 1,086 cold
+Default and same-boot warm ALL rows with identical verdicts and zero
+unexpected outcomes. The strict #1157 timing checks passed in both
+batches. The original R0E9 selector completed all 64 visits with
+ordered pixels identical to both archived boots. The linked R0E
+observer and the existing LoadBlock and refill timing images match
+the R0E9 ELF byte for byte. The host suite ran 120 tests with seven skips.
+
+[Scoped R0EA captures and native comparison](rdp-raster.md#donor-word-and-traversal-control)
+
+## R0E9 pixel-level RGB source control
+
+The scored ROM displays `5641099` and has SHA-256
+`42f3b7637eff11bf84fc1aed870aee3149c2407c7fc0c0c8a2844061457f3ae2`.
+It is based on qualified R0E8 at `ed35121a` above main `f7d9143` and
+uses libdragon `e356bf3f56f7` with no build-time exclusions.
+
+The original NTSC Expansion Pak console completed all 1,086 cold
+Default and same-boot warm ALL rows with identical verdicts and zero
+unexpected failures or skips. The strict #1157 timing checks passed in
+both batches. The existing R0E8 scope completed all 128 visits. Its fixed
+R0E observer, the #1464 LoadBlock bodies and the #1527 refill body match
+the R0E8 ELF byte for byte. The host suite ran 120 tests with seven skips.
+
+[Scoped cold captures and matched pixels](rdp-raster.md#pixel-level-rgb-source-control)
+
+## R0E8 image-read control
+
+The scored build uses libdragon `e356bf3f56f7` with no build-time
+exclusions, based on qualified R0E7 at `d1f46a6` above main
+`f7d9143`. Its SHA-256 is
+`585cf74bc2026de896d893dca667e46203376726fd9ac08685d05981c74a3c84`.
+
+The original NTSC Expansion Pak console completed all 1,086 cold
+Default and warm ALL rows with identical verdicts and zero unexpected
+failures or skips. The strict RDP fetch checks pass in both transcripts.
+The two cold [R0E8 captures](rdp-raster.md#image-read-enable-at-matched-color-origins)
+and the preserved R0E7 control use the same build. The host suite
+completed 120 tests with seven optional skips.
+
+## R0E7 color origin phase
+
+The scored ROM displays `c975a13` and has SHA-256
+`cae14f7919fccfc877948bbd98a0ca7712f2a55b33dda215456ba64dbc40937d`.
+It extends `6ee18cba` on main `f7d9143d` and uses libdragon
+`e356bf3f56f7` with an empty build-time exclusion list. SummerCart64
+booted the original NTSC N64 directly with an Expansion Pak, four
+neutral ports and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm ALL each completed 1,086 rows
+with 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. Both passed #1157's
+signed timing checks. There were zero changed verdicts or unexpected
+skips. The host suite completed 120 cases with seven optional skips.
+
+Two independent cold runs passed 144 R0E7 visits each. The R0E6
+control passed all 64 visits and overlaps the launch and arrival
+brackets of both of its archived cold runs.
+[Scoped qualification](rdp-raster.md#rgba16-color-origin-phase-in-resident-0e-draws)
+
+## R0E6 framebuffer origin and screen X
+
+The scored ROM displays `e4f3bcd` and has SHA-256
+`e157919ba4dd514c59cfd41627d848a4cf9c2a66585fff6c300e00bb430d8734`.
+It extends the qualified R0E5 branch on `f7d9143d` and uses
+libdragon `e356bf3f56f7` with an empty build-time exclusion list.
+The original NTSC N64 used direct SummerCart64 boot, an
+Expansion Pak, four neutral ports and an isolated 4 Kbit EEPROM.
+
+Cold Default and warm ALL both completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. All verdicts
+agreed by ID. Both batches passed #1157's independent signed
+timing checks. The host suite completed 120 cases with seven
+optional skips. Separate cold boots passed both 64-visit R0E6
+runs, all 64 R0E5 holdout visits and all 20 #1431 visits.
+
+The initial ROM `da973f9d…` reported #1431 setup 1 on cold Default.
+Its warm run and both current-main runs passed that row. The
+entry code and installed poll images matched the prior qualified
+R0E5 build. A diagnostic cold boot passed with PI clear and SI
+idle at entry. The busy member of the original tuple remains
+unobserved. The scored ROM gives the existing idle conditions
+time to settle before the VI alignment, keeping the installed
+poll images and timing checks. The archive retains the initial
+failure, diagnostic and exact-main comparison. Main's warm
+#1157 batch separately saw a final draw cursor difference of
+−1,488 bytes, 32 bytes outside the existing band.
+
+[Scoped qualification](rdp-raster.md#framebuffer-origin-and-screen-x-in-resident-0e-draws)
+
+## Color-word alignment in resident 0E draws
+
+The scored ROM displays `29211ba` and has SHA-256
+`a51abf95ff853097194e920f70fe3f447c1f5f92212f2ac655b29791bf45459c`.
+It uses base `f7d9143d`, the qualified R0E4 source, libdragon
+`e356bf3f56f7`, and an empty test-exclusion list. Cold Default
+and same-boot warm ALL each passed 1,086 rows on an NTSC N64
+with Expansion Pak and direct SummerCart64 launch. The test
+verdicts agreed by ID with zero failures or unexpected skips.
+
+The resident small-data bytes, #1505 refill runner and instruction
+bodies, and #1464 completion sampler match the qualified R0E4
+layout. The host suite ran 120 cases with seven optional skips.
+[Scoped hardware qualification](rdp-raster.md#color-word-alignment-in-resident-0e-draws)
+
+## Intermediate CURRENT in no-Z 0E draws
+
+The regular qualification ROM displays `3446b2c` and has SHA-256
+`bd1e6d2d02b992f8bc72f799b350d3ff0db15305d006a8996526d89fc8350219`.
+It uses base `f7d9143d`, libdragon `e356bf3f56f7`, and an
+empty build-time exclusion list. Cold Default and same-boot
+warm `ALL` on an NTSC N64 with an Expansion Pak each
+completed 1,086 rows. Both had 417 matches, 145 timings in
+range, 300 observations, one expected fault and 223 expected
+skips. All verdicts agreed by ID. The host suite ran 120
+cases with seven optional-seed skips.
+
+The initial link pulled the combined RDP, AI and video claim
+helper into the resident image, moving the #1464 sampler from
+`80084320` to `800842C0`. Cold and warm both reported a
+scheduling difference for #1464. The same-lease current main
+passed both batches. The initial candidate's separate #1464
+packet closed the +768 cut at target +131 Count, three Count
+past the existing aperture. The split claims keep the combined
+helper in the LoadBlock overlay. All four trial bodies and
+the completion sampler at `80084320` match current main
+byte for byte. Both corrected integrated batches passed #1464
+with the original calibration. Linked content in the final ROM
+differs only in the displayed revision.
+[Scoped hardware results](rdp-raster.md#intermediate-current-in-no-z-shade-and-texture-draws)
+
+## Equal-word 0E scanline crossover
+
+The regular ROM displays `9d676b4` and has SHA-256
+`fa5d7ce5f6cc536ad126a46feeaf422fa7f4d5bfd4f35a79ca8b5f9485d589d0`.
+It stacks on R0E1 at `65561a16` and uses libdragon
+`e356bf3f56f7` with an empty exclusion list. Direct
+SummerCart64 boot used an NTSC N64 with an Expansion Pak,
+four neutral ports and an isolated 4 Kbit EEPROM seed.
+
+Cold Default and warm ALL each passed all 1,086 rows.
+Both had 417 matches, 145 timings in range, 300
+observations, one expected fault and 223 expected skips.
+All verdicts agreed by ID, including #1464. The #1464
+completion sampler remains byte-identical at `80084320`.
+The only linked trial changes there are call addresses
+for the unchanged cache writeback helper. Host checks ran
+120 cases with seven optional seed skips.
+[Scoped hardware results](rdp-raster.md#equal-word-coverage-across-different-scanline-counts)
+
+## Offered length for aligned and tapered 0E draws
+
+The initial ROM `11b19a8f6cc18c8324b115e06ddf5c279d0d9fbdefdf87b5007e75fc83c9560a`
+passed cold Default and reported #1505 short-refill timing
+bit `0x80` in warm ALL. Current main passed both batches in
+the same console lease. An exact-candidate targeted rerun
+and eight targeted main reruns all passed. The failed warm
+run retains the result row, with its individual timing
+samples unavailable.
+
+Three new RDP tables initially grew resident small data
+by 32 bytes and moved #1505's refresh-save word from
+`80062828` to `80062848`. Placing the tables inside the RDP
+overlay restores resident small data byte for byte and
+returns the word and linked refill runner to the previous
+layout. The timed refill bodies and the #1505 score keep
+their original bytes and bands.
+
+The corrected ROM
+`fac9f7a83bfe43be43696ca1fccc97d41abdc51992b76f2df3ae657dec30b274`
+passed all 1,086 rows in cold Default and warm ALL with
+zero changed verdicts or unexpected skips. The qualification
+ROM was built with libdragon `e356bf3f56f7` and no test
+exclusions. The archive retains the original and corrected
+full-suite transcripts and the linked layout comparison.
+
+[Scoped hardware results](rdp-raster.md#offered-length-for-aligned-and-tapered-0e-draws)
+
 ## JRA7 absolute checks and JRA8 SP overlap
 
 The measured regular ROM displays `6688b91` and has SHA-256
