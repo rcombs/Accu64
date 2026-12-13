@@ -774,6 +774,9 @@ static void controller_rapid(struct accu_result *result, unsigned mask)
     accu_exact(result, 0, 0);
 }
 
+static uint32_t detect_timing_controllers(unsigned mask, struct joybus_info *info,
+                                          struct accu_si_poll_window *window);
+
 enum controller_test { INFO, PRESENCE, BUTTONS, MIN_COUNT, MAX_COUNT };
 
 static void controller_case(struct accu_result *result, unsigned mask, unsigned port, enum controller_test test)
@@ -782,7 +785,9 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
         return;
     struct joybus_info info;
     struct accu_si_poll_window window;
-    uint32_t failures = detect_controllers(mask, &info, &window);
+    uint32_t failures = test == MIN_COUNT || test == MAX_COUNT
+        ? detect_timing_controllers(mask, &info, &window)
+        : detect_controllers(mask, &info, &window);
     if (failures) {
         accu_exact(result, failures | (1u << 10), 0);
         return;
