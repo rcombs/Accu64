@@ -5444,3 +5444,66 @@ brackets. The original footprint, raster-service and narrow-offer
 sampler bytes match the baseline.
 
 [Signed span-height and command-list comparisons](rdp-raster.md#textured-boundary-timing-versus-draw-height)
+
+## Mixed Exact and Timing reporting
+
+The reporting update based on `125bfa868ae1c812be1e8688194529247beff089`
+was checked on original hardware with ROM SHA-256
+`41f7808a88e7cffd619648d91cd48153cabfef0df9bf86ac43fb2cea41014e11`.
+The integrated default suite used SummerCart64 direct boot, four neutral
+controllers and the standard 4 Kbit EEPROM fixture. All 1,090 rows completed:
+864 passed, zero failed and 226 expected skips, with no unexpected skips
+or missing observations. No baseline run was needed under the clean-candidate
+rule. This records development validation, without claiming a rebase or landing.
+
+The summary retained **Exact** and reported 418 exact matches, 150 in-range
+timings, 300 observations and one expected fault. IDs 699 and 796–799 each
+contributed an exact match and an in-range timing; their five overlapping
+assessments counted only once each in the overall total. Timing bounds were
+unchanged. The summary, packed results and `RUN 24` timing framebuffer packets
+were checked against their USB generations; the summary was visually inspected.
+The run retained the ROM, EEPROM fixture, complete USB transcript, launch
+metadata, native framebuffers and packet-verification metadata by ROM digest.
+Host validation passed 122 tests with seven platform-dependent skips.
+
+## Suite-wide behavior and timing audit
+
+The follow-up audit based on `125bfa868ae1c812be1e8688194529247beff089`
+uses ROM SHA-256
+`c566ff5efcd5db85d3161fac6090065734694e0dc3e546a5cff96c7ca2efc3c3`
+and the pinned libdragon `e356bf3f56f7` SDK. Cold Default and warm ALL on
+original NTSC hardware with SummerCart64 direct boot, four neutral
+controllers and the standard 4 Kbit EEPROM fixture each complete 1,090
+rows: 864 passes, zero failures and 226 expected skips. Each records 355
+plain matches, 63 exact matches with timing, 145 other timings, 300
+observations and one expected fault. Exact therefore totals 418 and Timing
+208; the 63 overlapping assessments count once each overall. This adds 58
+mixed rows beyond the first reporting update, using the existing Exact
+section. No timing bounds or statistical acceptance rules were widened.
+
+The final ROM also passes twelve consecutive explicit runs of ID 39,
+two of ID 384, TMS1 (`RUN 1467 04000000`), producer offers
+(`RUN 1433 0000000c`) and wrap remaining-work (`RUN 1437`).
+The pre-audit reporting ROM also passes twelve consecutive ID 39 runs.
+ID 39 grades in an after-cleanup callback; its entry wrapper restores its
+stack before tail-calling the original measurement function. The compiled
+828-byte measurement function and relocation records match the pre-audit
+source exactly. The census uses a fixed live scratch workspace, and the
+TMEM observer explicitly prefills its complete warm instruction path.
+Affected cohorts finish measurement before calling reporting helpers.
+
+Earlier extended checks completed 49 on-demand selections. Two failures
+were investigated: the TMS1 observer pacing failure is fixed and passes on
+the final ROM; the depth-history prime failure (`RUN 1486 00000008`, raw
+`BAD_PRIME=8`) also reproduces on the pre-audit reporting ROM
+`41f7808a88e7cffd619648d91cd48153cabfef0df9bf86ac43fb2cea41014e11`.
+The optional VI service selection `RUN 1509 00000001` times out on both
+that pre-audit ROM and an audit candidate. These two optional-scope issues
+remain unresolved and are not included in the clean default-suite result.
+
+Host validation runs 122 tests successfully with seven optional skips. The
+build and whitespace checks pass. The native summary packet agrees with
+USB batch 2 and was visually inspected. The ROM, EEPROM fixture, complete
+USB transcripts, summary framebuffer, source patch including new files,
+host logs and investigation captures are retained by ROM digest. This is
+development validation; it does not claim a rebase or landing qualification.
