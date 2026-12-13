@@ -2938,3 +2938,37 @@ its original immediate sequence and timing.
 python3 tools/scope_mailbox.py select accu64.z64 sp-status-spacing.z64 1516 00000020
 python3 tools/check_rsp_status_spacing.py raw.bin --check
 ```
+
+#### Fixed resident SIG0 and release apertures
+
+`RUN 1516 00000024` selects RVP1. It uses the RVD1 independent
+MAC and adjacent-LQV workers with their existing operands and
+512 iterations per pass. The quiet visit and the close SP-first
+visit share the different-page source placement, empty mapped
+range primer, and stopped scanout after halfline 192. The latter
+offers the same 320-byte SP read and mapped NOP/FullSync range.
+The original RVD1 deadline and progress profiles retain their
+own selectors.
+
+The warmed sampler varies the release phase by executing 0, 2,
+4 or 6 CPU NOPs after the common Count gate. Independent visits
+sample SP_STATUS before or soon after HALT release. Later
+visits use fixed SIG0, raw MI.SP, local marker and mapped
+CURRENT apertures. They all execute the same cached load PC.
+The packet records release, both DMA offers, the selected tap
+and the terminal payload and ACK guards. Phase matching uses
+the realized release and sample clocks.
+
+The original worker runs without a midpoint split. Two additional
+forms use the same vector body, input data, SIG0 and BREAK PCs.
+Their split occurs after iteration 256 of the first pass. One
+writes a guarded DMEM marker and the other uses a NOP in that
+store slot. Both resume the same loop and finish the original
+iteration count. The split-sham and marker forms give a signed
+comparison for the local store near the fixed signal deadline.
+The original worker preserves an independent unsplit deadline.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 resident-phase.z64 1516 00000024
+python3 tools/check_rsp_vector_phase.py raw.bin --check
+```
