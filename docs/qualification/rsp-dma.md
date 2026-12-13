@@ -3021,6 +3021,97 @@ native replays, and the direct B3956 receipt and packet.
 
 [Fixture and decoder](../rsp.md#short-dma-break-boundary-at-vi-widths-zero-and-320)
 
+## Medium single-row SP DMA visibility
+
+Two independent direct SummerCart64 cold boots on an original NTSC N64
+with an Expansion Pak completed all 1,406 MRH1 functional visits each.
+The runs used four neutral controllers, the same EEPROM seed, and at
+least 30 seconds powered off. The fixture stops VI scanout after an
+empty field and uses the same resident issuer and fixed CPU probe on
+each visit.
+
+The ranges below cover the two reciprocal visits on both boots. They
+are conservative signed CP0 Count brackets relative to the offer as
+observed by the CPU. RSP-local observations signal one instruction after
+the read. The CPU polls Cause around that signal. Negative bounds on
+outgoing-word visibility include the uncertainty of the load and the
+offer bracket.
+
+| Transfer | RDRAM placement | Head | Tail | BUSY retirement |
+| --- | --- | ---: | ---: | ---: |
+| 72-byte read | contained | 12 to 28 | 17 to 33 | 17 to 33 |
+| 72-byte read | 32 bytes before boundary | 12 to 28 | 22 to 43 | 22 to 43 |
+| 200-byte read | contained | 12 to 28 | 32 to 48 | 32 to 48 |
+| 200-byte read | 32 bytes before boundary | 12 to 28 | 37 to 58 | 37 to 58 |
+| 112-byte write | contained | −16 to +34 | −16 to +34 | 7 to 28 |
+| 112-byte write | 32 bytes before boundary | −11 to +26 | −7 to +41 | 17 to 38 |
+
+The four-descriptor BREAK bracket shifted by +47 to +63 Count in both
+incoming sizes and by +37 to +53 in the outgoing size. Each contrast
+pairs crossings with contained rows in the same boot and visit and
+includes the repeated offer loop. For the split 200-byte row, the
+first sampled new head was at RSP slot 22 and the first sampled new tail
+at slot 64 on all four quiet visits. All four quiet visits
+expose intermediate source cursor values of +32 and +160 bytes.
+The separate BUSY and tail brackets overlap. The mapped control showed a CURRENT plateau at
+START+80. The nearby CURRENT apertures overlap the head or tail
+brackets. The command and payload addresses differ, and the observed
+progression leaves the RDRAM grant order open.
+
+Both pinned emulator runs pass all 1,406 data and guard visits. The
+ares split-200 head, tail and BUSY transition all fall in the same
+slot-22 to slot-24 pair. Ares reports the original and terminal source
+cursors. Mupen has the terminal source cursor throughout and observes
+completed data and idle BUSY at the earliest local cut. These timing observations have no
+guest timing verdict.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Scope ROM | `ef4194b2b62396082abe31417e2e247ee6b3f5901566651452be33b5199933a8` |
+| Console A MRH1 | `743b107479054e4770b64cdaf164b98e5f0b8ce4f790326cece409ff883ede0a` |
+| Console B MRH1 | `e7f20ffd872abaac056ab055ff07a357c80f541a72a627577d77db5ec4cb28d1` |
+| ares MRH1 | `0372abd6c4b430452a7cb03685b45e7ca9d2d648656dcf48227f5d728341c96a` |
+| Mupen64Plus MRH1 | `61a08f01c0beff5cd9ffb2386889c40686791309b3e17aed9f19b3d46e787ea5` |
+| Reference lock | `df2222749f2de787993be80ca16539df2cab3b8ace1eb43829dfd2ab8dbe4f1a` |
+| Handoff at intake and qualification | `18ef268e3e45332487d32fdb7050a074cafafe702cecd332bfa56797e4c90607` |
+
+The raw mailbox captures, component receipts and full ROM pair are
+archived under the Default ROM SHA-256
+`30e16a0ec452e078e3cf7be8a9506c042496244c0867f85264a4b72b8d171d67`
+in the console validation archive.
+
+## Mapped CURRENT progression across the medium SP read
+
+Two direct SC64 cold boots complete all 188 MRC1 visits each and
+provide all 34 phase-matched held/no-SP CURRENT comparisons per boot.
+Both arms first advance at the sampled programmed +34 cut after SP
+release, where CURRENT is START+32 with DMA and START+16 without
+DMA. These CPU read brackets span +13 to +30 Count from the DPC END
+offer. At the programmed +80 cut, START+80 and START+240 give a
+signed −160 bytes in both reciprocal visits on both boots. The
+measured brackets span +58 to +75 Count from END. At the +92 cut
+the held cursor advances to START+128 or START+136, and at +208 it
+advances to START+608 or START+616. This series retains native
+response and progress differences separately.
+
+The held +90 reciprocal read also returns START once per cold boot,
+with intersecting measured brackets at the neighboring returned
+values. The stored observations preserve these samples and their RI
+state. Each visit still passes the final command drain, payload and
+interrupt guards. The independent RSP reads put the first new head at
+slot 22 and the first new tail at slot 64 on both boots. The dry
+visits retain the old tags and idle BUSY.
+
+At the +80 cut the pinned ares replay reads START+240 in both arms
+and Mupen64Plus reads START+192 in both. They also report zero signed
+contrast at +92 and +208. Console and emulator raw packets, signed
+comparisons and both legacy on-demand holdouts are archived under
+integrated ROM SHA-256
+`04f78cc9bfdb3fc02c740c8f0a08a2a2a8f99afea52ee0b8604c8713f9d687e1`.
+The MRC1 selector ROM SHA-256 is
+`661f5a1bcc6ff3e60a7cbcdd73a4c3d55dc08000ac245e1329ae542193f82c95`.
+[Mapped continuation setup and decoder](../rdp.md#mapped-current-progression-with-and-without-the-medium-sp-read)
+
 ## CPU SP_PC readback while running and at BREAK
 
 SPC1 (`RUN 1508 00000005`) passed all 2,160 visits on each of two

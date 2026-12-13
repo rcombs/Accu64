@@ -2,6 +2,909 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## Short SP DMA eligibility
+
+DSV5 completed 1,200 visits on each of two independent direct cold
+NTSC SummerCart64 boots with an Expansion Pak. The scoped ROM is
+`d72f141f59fdd8c6eaf51b49ad36664412800e1cc7ebd162248cb145455755f1`.
+The integrated ROM is
+`34c902c7d7dbaec783cac22fcf2af3c58bf345c3502109ca4098e354513e5a83`.
+Both use libdragon `e356bf3f56f7` and code revision `81b7eb96`. The
+packet SHA-256 values are
+`26a718eea2cbfa11eb43595560183d3277f8ceacbbcdad490d370145e3528f26`
+and `b8f05b50208bf8f2838b3418fcb84ee69e30d214996ca5e783292608d8971f91`.
+
+The read handoff revision at intake was
+`34067516a66eb253c44a5afb7a50dfbbca11abd3b9ad3cff9cb300b091665e4c`.
+The revision used for qualification, including the appended
+single-issue native dispatch comparison, was
+`8a9d2a59c9a9321f5e04793ac5f6ca65cf7a8a29a3ffa2f8d9d72c882b20f5c4`.
+
+| Observable transition | DPC parked, Count from HALT release | DPC live, Count from HALT release |
+| --- | ---: | ---: |
+| Shallow terminal signal | +79…+100 | |
+| Long terminal signal | +187…+205 | |
+| First BUSY | +187…+205 | +169…+218 |
+| Terminal SP_DRAM_ADDR | +189…+209 | +169…+218 |
+| First new CPU DMEM word | +189…+224 | +169…+227 |
+| BUSY clear after the offer | +203…+220 | +205…+225 |
+
+These are envelopes of the closest overlapping-phase brackets.
+HALT release is +6…+9 Count from the DSV4 epoch. Subtracting the
+shallow signal from the long signal yields +87…+125 Count across
+all matched cohorts. In the quiet arm, the signed first-BUSY minus
+long-signal interval is −17…+17 Count. The live interval is
+−35…+31 Count where the actual END brackets intersect. These
+intervals include observer resolution and overlap zero.
+
+For each cold boot, the RSP reads the old word in all 96 slot-13
+visits and the new word in all 96 slot-25 visits. In 24 slot-13
+visits per boot, the CPU status read sees BUSY between the local
+load's before/after signals. Eight use live DPC and 16 use parked
+DPC, and the later local return value is old in each. CPU DMEM
+read brackets span 15…29 Count. SP_STATUS and SP_DRAM_ADDR
+brackets span 12…15 Count. The published cursor and local data
+retain separate clocks.
+
+Each boot has 462 intersecting live/parked CPU tap pairs across
+all observers. There are 12 and 11 pairs with live BUSY and
+parked post-offer idle, plus eight pairs per boot with a live old
+word and a parked new word in the CPU DMEM observer. The actual
+END stamps constrain how closely these compare. The signed
+publication and readiness intervals leave grant-order ties
+unresolved. DSV4 retains the separate color and CURRENT witness.
+
+The exact reference lock is
+`df2222749f2de787993be80ca16539df2cab3b8ace1eb43829dfd2ab8dbe4f1a`.
+Both reference engines complete all 1,200 visits. Ares executable
+`e6ceef0173ba77f614a9d921dcbe70e90004210b6d3e7a879e17cee17ada6421`
+passes the guest checks and sees 16/256 BUSY samples against
+120/256 on each N64. It preserves the two RSP-local tag sets.
+Mupen core
+`cb140a938db126834e54cb57254d037d60f147cc1a4410b57fc6fd0e2061f352`
+sees post-offer idle at all 256 CPU STATUS taps and a new word at
+both local slots. The 1,200 cross-boot bracket intersections on
+the console give 1,188 matching categorical observations.
+Ares gives 833/1,018 and 842/1,032 matching intersecting visits.
+Mupen gives 729/1,193 and 727/1,187. Per-visit signed deltas
+and refresh bank equality remain in the archived comparison.
+
+The exact fixture, ELF, console and native packets are archived in
+`Accu64Validation/runs/34c902c7d7dbaec783cac22fcf2af3c58bf345c3502109ca4098e354513e5a83/`.
+
+## CPU SP_DRAM_ADDR sample aperture
+
+Both direct NTSC SummerCart64 cold boots completed all 1,648 DSA1
+visits with an Expansion Pak and four neutral controllers. DSA1
+extends the qualified DSV5 branch at `13ab5842`. The original
+CPU and RSP worker images and their linked addresses match the
+qualified DSV5 ELF. Both boots report a HALT release bracket of
++6…+9 Count from the epoch and pre-launch RI_REFRESH values
+`007e3634` or `007f3634`.
+
+The two CPU instruction bodies give the same cursor classification
+in all eight reciprocal visits per background, cut and boot.
+The relative read apertures below include both the original
+LW/SYNC and the LW with dependent XORI.
+
+| Programmed cut | CPU aperture from HALT release | Parked DPC | Mapped DPC |
+| --- | ---: | --- | --- |
+| +196 | +190…+205 Count | prior | prior |
+| +198 | +192…+209 Count | terminal | prior |
+| +200 | +203…+218 Count | terminal | terminal |
+
+At +198, the dependent body takes 14 Count with parked DPC and
+12–13 Count with mapped DPC. The original body takes 13–14 and
+12 Count respectively. The dry body takes 1–2 Count. The paired
+dependent-minus-dry response adds +12…+13 Count parked and
++10…+12 Count mapped. At the mixed +198 cut, the later END
+offer shifts by −2…+2 Count relative to the original tap and
++9…+13 relative to the dry tap. In separate +198 visits the parked
+arm reports BUSY and a new local word through the CPU port. The
+mapped arm reports pre-offer idle and the old local word. The
+slot-13 RSP DMEM visits keep the old word and slot-25 visits the
+new word on both boots.
+
+The separate RSP DRAM_ADDR visits read the staged source in both
+post-RD_LEN slots 1 and 2 and the terminal cursor by slot 7 in
+both backgrounds. At slot 7 the complete RSP read marker brackets
+span +187…+218 Count parked and +177…+228 mapped. The dry
+markers overlap those intervals. The data constrain the local
+cursor relative to RSP issue. They leave an absolute timing shift
+and first grant at simultaneous eligibility open.
+
+The preserved DSV5 selector on the same build completed all 1,200
+visits. Its eight +198 parked/mapped pairs keep the same terminal/prior
+split. The raw DSV5 SHA-256 is
+`584068ed95922e1528769a4c768e8fe2e000493b9cb9eb76a97be1575bc8cc33`.
+
+Both pinned native runs complete all 1,648 functional visits. At
++198 ares reads the staged source in both CPU cohorts and takes
+11–12 Count. Mupen64Plus reads the terminal cursor in both and
+takes 13–14 Count. In the independent RSP visits ares reads the
+prior cursor at slot 1 and the source at slot 2. Mupen reads
+terminal at both slots.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| DSA1 scope ROM | `daaaf9ce32249eba22eb443b86ab0206c6455e9df6ae6f5338629a6f0ed569dc` |
+| Console A DSA1 | `5bb8b1969d5fe91bb8c2833d3413917e6ce2349f4a2583d43402b443f0c109d8` |
+| Console B DSA1 | `b02c3af9505d924de8b727ea3390cdebd814242240b674ef9cd4be5df8d99d40` |
+| ares DSA1 | `3048bc3cbb7e871cb3ccafabd456115740b7c858fd6211231def4c3b67a153c0` |
+| Mupen64Plus DSA1 | `152bf956e59ace671bfd55393b3f60c772958e0de848d34eca50d8a6900a4294` |
+| Native reference lock | `df2222749f2de787993be80ca16539df2cab3b8ace1eb43829dfd2ab8dbe4f1a` |
+| Handoff at intake and qualification | `58b64ae474acf27d9f76714d989f2ef2cc2ad64ed463c3bfca6279b806d45114` |
+
+The ROMs, ELF, raw mailboxes, native component receipts and signed
+comparisons are archived under Default ROM SHA-256
+`6f39081481e4ddb63f79537eb15150780d32b174a1c314a3a751193da5373ff5`
+in the console validation archive.
+
+## Independent command-data and CURRENT apertures
+
+DSV4 completed 1,808 visits on each of two direct cold NTSC
+SummerCart64 boots with Expansion Pak. The DPC START +200 writer
+and cursor series retain the delay-36 RSP launch, both source
+placements, and both reciprocal page assignments.
+
+The adjacent Count closure is one Count earlier in 80 of 163
+and 74 of 156 reads with the same observed issue Count, beam,
+START, END, release, and refresh bank. All remaining matched
+closures tie. The register-only control spans one Count. The
+physical CURRENT read brackets with the adjacent closure span
+11…14 Count. Grouping the read paths and solo/joint arms into
+even-length blocks preserves their observed refresh-bank pairs.
+
+All 416 phase-matched CURRENT states agree across the cold boots.
+At planned +223, +224, +225, and +226, both read paths see START
+with separate pages and END with a shared page in all four
+reciprocal joint cohorts per boot. The earliest adjacent split
+aperture is +227…238 Count. Solo DPC reaches END at the central
+split controls with either placement. Same-bank adjacent edge
+bounds span +224…239 for the shared page across cohorts and
++227…246 for the separate page. These are envelopes of the
+individual transition brackets. The independent color/cursor
+joins include both initial and replacement words in each joint
+placement. Their conservative signed capture-to-cursor intervals
+still span zero.
+
+The writer-only visits pair 230 and 208 bare/SYNC stores or
+shams at the same issue Count on the two boots. Every paired
+color agrees. Both data words are selected within each command
+placement. The late +220 programmed store retains the initial
+word with either drain policy. The unrelated-page write shams
+also retain it and pass their backing and neighbor guards.
+SW endpoint variation and the independent CURRENT reads remain
+raw in the comparison.
+
+In eight joint marker visits per boot, actual END at +205…207
+precedes a +212…224 CPU status bracket with SP BUSY still set.
+In 16 late joint visits per boot, CPU SP_STATUS sees the
+post-local marker, new DMEM tag and BUSY clear before the
+actual +247…255 END bracket. The intermediate marker apertures
+leave order unresolved. RSP-local tag, BUSY, DRAM_ADDR and END
+are also retained independently. These are observed publication
+and offer relations rather than a calibration of SP bus release.
+
+The exact stopped-VI Mupen model leaves every sampled CURRENT
+value the same as its option-off control. Both return END on
+both placements at planned +224. Its raw color changes occur
+at the late programmed store. The option-off packet is
+byte-identical to both pinned Mupen control packets. The pinned
+ares also misses the reciprocal CURRENT split. Native comparisons
+keep intersecting device brackets separate from the subset that
+also intersects beam and refresh configuration.
+
+The linked DSV3 selector completed all 1,816 visits on the final
+ROM. Its quiet page and local publication controls, all 24
+matched joint-new/solo-old tags per placement, and the independent
++224 placement cursor split match the two historical captures.
+
+Scope ROM SHA-256
+`8d2b1a9765b04b5d22cf2b2d011a3ba456d6e38567d54541b82f345a07f09daa`.
+Integrated ROM SHA-256
+`5dbf2b78175ec02818ea658148e286d73d8f163b63f949519287b549335315cd`.
+
+## SP-first handoff across a shared source page
+
+DSV3 completed 1,816 visits per cold boot on a direct NTSC
+SummerCart64 with Expansion Pak. The delay-36 fine sweep holds the
+same RSP offer, local observer and CPU timing slots as DSV2.
+The shared-page variant moves only the eight-byte SP source
+relative to the fixed first command and surface audit.
+
+At START +200, both boots reproduce 24 phase-matched joint-new
+and DPC-only-old color decisions per placement. Actual END is
++205…207 Count. The three distinguishing store cohorts span
++212…214, +212…216 and +219…221 Count from the ready epoch. For
+the later matched store at +222…226, both arms retain the initial
+word. The effect survives when the SP and DPC sources are on the
+same 2 KiB page. Both reciprocal placements preserve the tag
+decision wherever their actual release, offer and store brackets
+intersect. All 685 cross-boot matched command tags agree.
+
+The separate-page quiet probe favors the SP page at +192 and
+the DPC page throughout the +196…204 sweep. The +120/+276
+marker controls retain the known opposite orders. At START +192
+the joint local publication bracket is slots 33…41 with separate
+pages and 25…33 on the shared page. At START +200 both layouts
+give the same slot-17 old and slot-25 new result with DPC live
+or parked. BUSY is clear and DRAM_ADDR terminal at 25.
+
+At the separate +224 CPU CURRENT cut, the joint cursor is still
+at START. On the shared page, it has reached END. DPC-only
+reaches END in both layouts. The actual CURRENT read bracket
+at the reciprocal comparison is +227…239 Count. The independent
+color witness does not shift with that public cursor difference.
+The slot-25 CPU/RSP clock bridge initializes both markers for
+every visit. Its public BUSY-clear intervals overlap the command
+capture bounds, so the exact SP bus release and first DPC read
+remain unresolved.
+
+The pinned ares and Mupen64Plus references reach END in both
+layouts at that CURRENT cut. The exact archived ares posted-store
+trial reproduces the quiet separate-page cells but selects the
+initial command word in the distinguishing +200 joint visits
+on both layouts. Its modeled DPC sample is 27–29 master ticks
+after its SP source sample and 19–21 ticks before its SP local
+commit in the matched misses. Those are native model timestamps.
+The option-off packet remains byte-identical to the pinned ares
+reference.
+
+The linked DSV2 control completed all 1,816 visits and preserved
+its quiet page and known-order observations. Two ordinal SP-only
+source tags moved between the calibrated +202…204 and +204…206
+store brackets in the +184 phase. Their data follows the
+previously measured outcome at the realized bracket.
+
+Scope ROM SHA-256
+`4d9f675d0df201eea7aec4167f2af3305cf9f353778dcb45c967215e33261225`.
+Integrated ROM SHA-256
+`4d2fa22377e25e4364f03a06fe40f5e39e52c59d8a957ae0c8221391c6939a70`.
+
+## Quiet SP/DPC readiness crossover
+
+DSV2 completed all 1,816 visits on each of two direct SummerCart64
+cold boots on NTSC with Expansion Pak. Both probe pages classified
+all four reciprocal cohorts at each quiet gate on both boots. The
++120 control completed DPC before the first SP offer marker and
+favored the SP page. The +276 control observed SP drained before
+END and favored the DPC page.
+
+| SP delay | Last SP-like START | Its actual END, Count | First DPC-like START | Its actual END, Count |
+| --- | --- | --- | --- | --- |
+| 34 | +184 | +188…192 | +188 | +193…195 |
+| 36 | +192 | +198…200 | +196 | +200…202 |
+| 38 | +196 | +200…202 | +200 | +205…207 |
+
+At the +192 gate and delay 36, the joint SP/DPC load takes 18 Count
+on the SP page and 21–22 on the DPC page. The adjacent +196 gate
+reverses the comparison to 21–22 and 17–18. The separated-order
+sign holds across both page assignments. The +192 status apertures
+that intersect the quiet END bracket provide a post-offer upper
+bound. The pre-offer probe in the same programmed gate shifts
+actual END later. The quiet overlap remains unresolved by
+nonoverlapping device brackets.
+
+At delay 36 and START +192, both boots read the old DMEM word
+at RSP slot 33 and the new word at 41. The SP-only brackets are
+17 and 25. Across all eight matched cohorts the signed
+publication-slot difference is bounded by +8…24 slots. Independent
+joint DMA_BUSY cuts see busy at 25 and 33 and idle at 41. Public
+DRAM_ADDR is terminal at all three of those cuts. The local slots
+measure visible destination progress and the public register
+state separately.
+
+All 187 cross-boot matched command tags and all 94 matched
+source-store tag decisions agree. At delay 36 and START +192,
+12 matched source-store pairs per boot select the replacement in
+the live DPC visit and the initial word in the SP-only visit.
+Their shared store-plus-SYNC apertures are within +204…213 Count
+with live END at +198…200. At START +200, 24 matched command-store
+pairs per boot select the replacement with SP DMA and the initial
+word in the DPC-only visit. Their common stores are within +212…221
+with END at +205…207. The tags show reciprocal changes in data
+selection at intersecting apertures. They leave the separate
+posted-store visibility clock and exact RDRAM grant time unresolved.
+
+The pinned ares reference changes page sign at +180/+184,
++184/+188 and +192/+196 for delays 34/36/38. Mupen64Plus does
+not resolve either page with its 1–2 Count quiet loads.
+The byte-identical option-off packet anchors the exact ares
+reservation build. Early command capture moves the crossover
+to +196/+200 for delay 34 and extends the SP-like side through
++208 for delay 38. Both the early-sample and reserve arms
+retain the early SP local publication at slot 17 in the +192
+control, while both improve the command tag to 24 mismatches per
+boot among 176–179 phase-matched native comparisons. The reserve
+arm adds eight SP source-tag mismatches per boot relative to
+the early-sample arm. These are diagnostic model results.
+
+The original DSV1 selector on the linked ROM still passes all
+1,104 visits, reproduces all 416 matched command-tag decisions
+against both archived boots, and preserves the known-order
+and central page witnesses. Scope ROM SHA-256
+`5003c018bebf955348232d1b011da338730fa9cec382a1aeeb15964d6f448f46`.
+Integrated ROM SHA-256
+`a9ffec6b6c923ee566a0b2c39f4d3c5e012fc164ee279a478664206c76bc49c6`.
+
+## First mapped command capture around DIP2
+
+DSV1 completed 1,104 visits on each of two direct NTSC SummerCart64
+cold boots with Expansion Pak and four neutral ports. The in-ROM
+guards passed on both boots and both pinned native replays. The
+tagged first qword selected the same color in all 416 matched
+cross-boot visits. Parked, no-store, store-to-guard and after-drain
+visits kept their expected audited values.
+
+At the +192 START gate, the latest in-range replacement selection
+on silicon had a store-plus-SYNC bracket of +191…193 Count and
+an END bracket of +199…201. The first post-END stores opened at
++204…205 and closed at +206, with END at +198…200. Their audit
+consistently returned the initial word. Both native engines instead
+returned the replacement at that opening. The following counts
+match actual release, START, END and store brackets by visit, page
+assignment, color direction and programmed cut. Both native engines
+have the same mismatch counts on each boot.
+
+| START gate | Native mismatches with SP and DPC | Native mismatches with DPC only |
+| --- | --- | --- |
+| +176 | 8 / 48 | 8 / 48 |
+| +192 | 64 / 112 | 64 / 112 |
+| +208 | 16 / 48 | 16 / 48 |
+
+The +192 mismatches have intersecting store-plus-SYNC brackets
+within +204…216 Count. The DPC-only mismatch shows that the SP
+DMA is unnecessary to reproduce this particular tag difference.
+The independent +208 source-store visit at the +192 START gate
+still transfers the replacement through SP on both consoles with
+live DPC, and transfers the initial word with DPC parked. These
+are separate visits. The exact cross-client grant order and the
+peripheral visibility time of the CPU store remain unresolved.
+The unchanged DIP2 selector completed all 1,368 visits on the new
+layout. Its early +204 source-store visit at START +208 still
+selects the replacement for actual stores at +206…208 and the
+initial word for stores at +208…210, which accounts for the
+visit-level variation across the historical captures. For the
+appended mapped-incumbent control, the linked DIP2 slot-25 visits
+record CURRENT `001D13F0` in all 12 cuts across the three START
+gates, and STATUS `07A8` in all 12 independent cuts.
+
+The store-free page comparison identifies both separated-order
+controls on both consoles and both page assignments. At +120
+DPC finishes before the pre-offer SP marker and the CPU probe
+favors the SP page. At +276, the SP post-offer idle marker
+precedes END and the CPU probe favors the DPC page. In the +192
+overlap, silicon reads the SP page in 18 Count and the DPC page
+in 21–22. The pinned ares run reverses the pair at 22/18 Count
+and Mupen64Plus returns 1–2 on either page. The overlap page result
+is reported separately from first-beat order.
+
+Scope ROM SHA-256
+`de9437be64f237eda1f531a9defd2a92c9c4b487a293866df0b8b2226d43727b`.
+Native lock SHA-256
+`c928ee46b206d549fa71272526d8d0465b2cdaa477851bcdb5f3b617e6e7ae26`.
+The cold packets, native capsules, decoder and matched signed
+apertures are archived under the integrated ROM SHA-256
+`1a18fad12e650b28f3ae5c1f477870ba344aeab2cbb5687ff1ddd64d1b5d36cc`.
+
+## SP offer crossover around the DIP1 DPC pair
+
+DIP2 completed all 1,368 visits on each of two direct
+SummerCart64 cold boots on an NTSC N64 with Expansion Pak and
+four neutral ports. Both pinned native replays passed the
+functional guards. The original 1,280-visit DIP1 selector was
+also rerun on the linked image. The source pages, eight-byte
+descriptor, RD_LEN PC, tag opcode and local observer indices
+remain those of DIP1. The parked DPC stays at the drained
+`001D1080` aperture without a timed CPU START or END write.
+
+### Register and publication observations
+
+Each cell has four reciprocal visits per boot. At slot 25
+DRAM_ADDR reads terminal in all the delay-36 cells. At the same
+local slots, the independent tag and DMA_BUSY reads give:
+
+| Nominal CPU START gate | Parked DPC | Empty incumbent plus follower | Mapped incumbent plus follower |
+| --- | --- | --- | --- |
+| +176 | New, idle | New, idle | Old, busy |
+| +192 | New, idle | Old, busy | Old, busy |
+| +208 | New, idle | New, idle | Old, busy |
+
+The neighboring delay-32 and delay-40 slot-25 tag controls are
+new in all three backgrounds at START +192. At delay 36 and
+START +192, slot 9 sees the old tag in every background.
+Slot 33 sees a new tag with the parked and mapped cases
+while the empty incumbent with a follower still reads old.
+Independent mapped DPC reads at slot 25 in the three delay-36
+START cells see old-range CURRENT `001D13F0` and status
+`07A8` with both pending flags set.
+
+The delay-36 CPU status marker brackets at nominal START +192
+span +191…218 Count for parked and empty and +191…219 for
+mapped. Those bounds overlap with the other START gates.
+Cuts ordered before START can move actual END later. At
+nominal START +192, the +172 marker read closes before
+START, while the +188 read moves END to +210…212. The full
+packet preserves the before-START and after-END strata and
+all actual write and read apertures. A physical offer shift
+among those cells remains unresolved within the marker bounds.
+
+### Source capture with the explicit store
+
+Each source cell has four visits per boot. A is the initial
+first word and B its replacement. For programmed store +208,
+the +176 and +192 gates have intersecting store apertures
+within +212…214 Count. The empty incumbent switches from A to
+B with the later follower offer. The mapped incumbent captures
+B and the parked case A in both cells. Moving the empty-arm
+END from the +176 to the +192 gate gives a signed +16…20
+Count shift in those matched store pairs.
+
+At the +208 gate, the earlier +206 store is ordered before
+the CPU START and END pair. Its matched empty/mapped store
+apertures are within +208…210 Count and give A/B on both
+boots. The +208 programmed store is ordered after END.
+It opens later and gives A/A. The +192 gate's +212 stores
+give B/A in empty/mapped order. The raw signed timestamps
+preserve this reversal. All neighboring-word sham transfers
+retain A. These comparisons establish source selection under
+the store stimulus, with exact read grant and posted-store
+visibility times unresolved.
+
+Both replays under reference lock
+`c57f545657944c2291f492d3d692e0a0476760045fcc6605db6aeb10fc2dc863`
+return a new tag in the empty and mapped delay-36 slot-25
+cells. The default Mupen64Plus parked delay-36 marker samples
+already have SIG1 by +190 Count. The physical parked brackets
+open at +191 or +192. The ares marker brackets overlap
+physical at the affected delay. The separately supplied
+opt-in Mupen redirect trial on DIP1 remains context for the
+clock difference and has its own pins in the handoff.
+
+The scored ROM SHA-256 is
+`b9fd43d76cb680e01ef7ff8921745a1d425ee63e912a3393bbe7203916d607a7`.
+The DIP2 selector SHA-256 is
+`f6dd820f2759d28a22e827f44456a4c509d1cd9695017a9c462edb1b5c6dba1b`.
+The archive is keyed by the scored ROM hash. The appended
+redirect evidence was read before qualification at handoff
+SHA-256 `4d56851176ef3bdfe13c4e0fbefd959a53bdd13d5adc8a1ff3e03810e7e02a56`.
+[Fixture and decoder](../contention.md#sp-offer-crossover-around-the-dip1-dpc-pair)
+
+## Short SP publication behind mapped DPC
+
+DIP1 completed 1,280 visits on each of two independent
+SummerCart64 direct cold boots of an NTSC N64 with Expansion Pak.
+The two pinned native replays completed all 1,280 functional
+visits. The original linked INC1 scope remains an independent
+984-visit control. The 8-byte SP DMA uses the same RD_LEN PC
+(`01B4`) and reciprocal sources as INC1. The quiet KSEG1 demand
+and its companion instructions are byte-identical at the original
+installed address. Refresh stays enabled, and VI is aligned at
+halfline 192 with an empty window and then stopped.
+
+### Register and data cuts
+
+For RSP delay 36 and CPU START gate +192, all eight reciprocal
+physical slot-25 comparisons show a terminal SP_DRAM_ADDR with
+local BUSY still high and the destination tag still old. The
+three values come from independent visits at that same local
+slot. In the incumbent visits the matched DPC CURRENT is
+`001D13F0`, STATUS is `07A8` and END echoes the follower's
+end address. The old mapped range still holds CURRENT despite
+the END echo. At slot 29 some live tags are new while their
+empty-arm tags are old. The slot-31 comparisons also vary.
+By slot 33 all sixteen individual tag samples across the two
+boots are new.
+
+The delay sweep also supplies unambiguous DPC controls. At
+delay 24, slot 9, the live arm reads the old END and CURRENT
+`001D1330`. At delay 44, slot 9, the live arm has moved
+CURRENT to the follower START and both pending latches are clear.
+CPU END write brackets stay in the packet. The separate
+quiet page probes have four both-pending matches per boot at
+delay 36 and gate +192, all with SP-page minus DPC-page
+duration +4 Count and a calibrated DPC-page signature.
+
+For the independently timed CPU visits at gate +168, the
+status signals bound RD_LEN to +204…224 Count from the CPU
+epoch. At programmed cut +224, all paired CPU STATUS samples
+have intersecting bounds within +226…239 Count. The empty
+arm reads `03C0` and the live arm reads `03C4`. Companion
+read visits show terminal DRAM_ADDR and new CPU-visible DMEM
+in both arms, with old-range live CURRENT still at
+`001D13F0` and DPC STATUS `07A8`. A direct CPU DMEM read
+may wait for the local port. These register and data apertures
+preserve their observation uncertainty.
+
+### Source-word crossover
+
+The first SP qword starts with word A. The CPU offers word B
+with an uncached store at a fixed PC, then SYNC, independently
+of the local and CPU data observations above. The second word,
+guards, final cursor and IRQs are checked. Each matched row
+below has four reciprocal pairs per boot.
+
+| Programmed CPU write age | Common actual Count bounds | Empty / live captured word |
+| --- | --- | --- |
+| +184, +204, +206 | retained individually | B / B |
+| +208 | +211…213 | A / B |
+| +210 | +214…215 | A / B |
+| +212 | +214…218 | A / B |
+| +216, +288 | retained individually | A / A |
+
+All 32 neighboring-word store pairs per boot retain A in both
+arms. The common split occurs with equal recorded RI_REFRESH
+words within each pair. The incumbent changes which source word
+SP captures under this store stimulus. Its exact read grant and
+the CPU store's RDRAM visibility remain unobserved.
+
+Under reference lock
+`1763aed05512d4858b33628266a89904aed678802e632e3bb71f91a371c39f06`,
+ares returns B/B at the +208 source write and A/A at +210 and
++212. Mupen64Plus returns A/A throughout the write sweep.
+The physical A/B comparisons intersect both native store
+apertures. At local slot 25, both native stacks already return
+the new tag. The packets retain raw flags, cursor, beam and
+Count values so these differences can be compared separately.
+
+The scored ROM SHA-256 is
+`4846e756d3c75c2ee9f150026d734912d6629b87c2463eff5fc543c3df1c2c56`.
+The DIP1 selector SHA-256 is
+`f2373c1b09ce70201820ce809cff003251bf0b47a273b7e06da8e779609a2e73`.
+The qualification archive is keyed by the scored ROM hash.
+The handoff revision checked at intake and before qualification is
+`9a276a9b94b0c57ddb03d6edc6f995c46424eb99814584dd19acbbfe98602bf8`.
+[Fixture and decoder](../contention.md#short-sp-publication-behind-mapped-dpc)
+
+## RDRAM incumbent and follower readiness
+
+The INC1 scope completed all 984 visits on each of two independent
+direct SummerCart64 cold boots of an NTSC N64 with an Expansion Pak.
+The two RHG1 bridge boots completed 144 visits each. The earlier
+576-visit late calibration also passed on the same linked build.
+The scopes use libdragon `e356bf3f56f7`, neutral four-port input and
+an isolated EEPROM seed. Each visit reaches halfline 192 with an
+empty vertical window, stops VI and retains enabled RI refresh.
+The bridge and archived late controls give all 16 signed reciprocal
+matches at the scheduled +340 Count demand. The established CPU
+probe and RSP offer instruction placement are preserved.
+
+The signed duration is the CPU LW on the SP follower page minus the
+LW on the DPC follower page, from reciprocal visits. The both-pending
+witnesses use separate matched RSP observations. The mapped DPC witness
+requires the old range still active, START and END pending, and a
+busy SP read with its destination tag still old.
+
+| Incumbent | Both-pending taps per boot | Calibrated DPC-page pairs A / B | Signed Count in matched pending pairs |
+| --- | ---: | ---: | ---: |
+| 2 KiB SP on the SP follower page | 13 | 11 / 10 | +3…+5 |
+| 2 KiB SP on the DPC follower page | 12 | 11 / 12 | +3…+5 |
+| 2 KiB SP on a third page | 16 | 13 / 12 | +3…+5 |
+| 896-byte mapped DPC range | 19 | 7 / 7 | +3…+4 |
+
+Each SP placement has four matched both-pending pairs per boot with
+DPC END visible before the RSP's follower offer. Their signed cost
+is +3…+4 Count. With the incumbent omitted, four DPC-ahead pairs
+are −4 Count and four SP-ahead pairs are +4 Count on each boot.
+The SP-only tail cuts observe 44 old and 28 new tail values per boot.
+
+The resolved post-settlement signatures are compatible with the DPC
+follower being serviced last even when its END was visible first.
+The mapped DPC predecessor produces the same signature in the sampled
+near-boundary cohorts. Its readiness labels remain near or unresolved,
+so it supplies no exact ready-order reversal across incumbent types.
+Other apertures retain raw timings without a grant classification.
+Across the resolved SP-incumbent pairs, the first-positive SP marker
+minus first-positive DPC terminal observation is −33…+17 Count.
+For the mapped DPC incumbent it is −65…−33 on boot A and
+−65…+17 on boot B. The full observation intervals remain separate
+from the inferred page signature.
+
+In the pinned replays both engines pass the 984 functional visits.
+Ares gives −4 Count throughout, while Mupen64Plus gives −1…+1 Count
+and no tagged both-pending aperture. Native and physical comparisons
+retain the actual offer, cursor, Count, refresh and data fields.
+
+The INC1 ROM SHA-256 is
+`18536c66d2aea3830c9b09aaa8b395cc5ef74d11fdf80f4782085801d0dc2a37`.
+The bridge ROM SHA-256 is
+`f58d7c5cc74d5ae99b1876dd4bd884fdbf7aca9c496ceb4545f1f52d095ae13a`.
+The qualification archive is keyed by integrated ROM SHA-256
+`aedf6a8e874d506111cc9f4a128c1f9157f298546204b9c9566bead742564575`.
+The archived handoff revision has SHA-256
+`68cd9091c7ed413fdd6a79758340c381ef1e09f65998475fec0c808e614a9659`.
+[Fixture and decoder](../contention.md#rdram-incumbent-and-follower-readiness)
+
+## Paired CPU, SP and mapped DPC publication
+
+The PGA1 cases ran on the NTSC N64 with Expansion Pak, direct
+SummerCart64 boot, and four neutral ports. All video alignments
+reached halfline 192. RI_REFRESH read enabled before and after the
+apertures. The scope records offered addresses, raw Count bounds,
+markers, cursors, IRQs and data independently. The signed counts
+from fixed observation slots are retained with ambiguous apertures.
+
+Both cold boots of each original pair passed all 1,416 visits.
+The CPU/SP ROM is
+`60465c2ff5a5ac5c604d280d7cf767268f42565cb9e002cf12a6742473a4d9be`.
+The DPC/SP ROM is
+`d1ee1c3f4fc62e406950c1a8ee126ebb1aeb4134e0ba2ad31a9feba45fda05a5`.
+Of quiet CPU pairs with intersecting issue brackets, the
+joint-minus-solo dependent LW duration ranges from −1 to +9 Count.
+On each boot, six local samples see an SP tag before the CPU issue
+marker. Twelve show CPU consumption with the SP marker still clear
+and an old tag on the corresponding SP sample. These are separate
+raw observations of the CPU response and the external marker path.
+
+For each boot of the DPC/SP pair, three observations see DPC CURRENT
+advance before the SP tag changes. Twenty-three see a new SP word
+followed by unchanged CURRENT and an accepted END. Another twelve
+see the SP tag and unchanged CURRENT with END still empty. The other
+178 paired local-first observations have inconclusive publication
+order. These counts concern visible data and cursor events.
+
+The 1 KiB and 2 KiB owner crossovers use a common older-source address
+`001D0800`, a common queued SP source, and the same peer address within
+each placement. Each of their two independent boots passed all 1,212
+visits. The table counts the DPC joint owner-tap rows that have a FULL
+SP queue, an old last word in the owner transfer, accepted DPC END and
+CURRENT at START. Each column has 126 eligible rows per capture.
+
+| DPC owner crossover | 1 KiB owner | 2 KiB owner |
+| --- | ---: | ---: |
+| Console A | 81 | 108 |
+| Console B | 81 | 108 |
+| Pinned ares | 1 | 51 |
+| Pinned Mupen64Plus | 0 | 0 |
+
+In the reverse-ready extension, a separate early RSP cut sees the
+2 KiB owner active and the SP request queued with DPC END still empty.
+Later fresh launches at intersecting actual DPC issue brackets show
+DPC END accepted and CURRENT unchanged while the oldest last word is
+still old. The +28 Count target crosses the SP offer window in the
+opposite direction from the early DPC offers. Those observations
+bound the overlap while preserving the uncertainty between a grant
+and its public data or cursor effect. ROM
+`3c2fa5f0e217f79c2ab77d7949068da1b0ba1c1d4404cdcb8cfe66796099b8ba`
+passed all 1,308 visits on each cold boot. In the 2 KiB early
+arms, DPC END opens at +82…+84 Count after HALT release, before the
+solo RSP offer markers bracketed at +91…+116. The later arms have
+12 reverse-ready comparisons per boot with intersecting DPC issue
+brackets at +130…+132 Count, covering all three physical placements.
+The corresponding later intersections yield zero reverse pairs in
+both pinned reference replays. The extended owner scope's
+both-pending counts are 81/144 for 1 KiB and 120/144 for 2 KiB on each
+boot, versus 1/144 and 50/144 on ares and zero on Mupen64Plus.
+
+The cached-victim control uses the same aligned LW with the opposite
+tag at the same index. The prototype required a distinct clean TagLo
+state field. The retained captures' clean and dirty seeds both show
+`0xc0` in those state bits. Actual backing shows `69784219` before
+both apertures, and `69784219` or `3B39EA71` after the ordered load
+for clean and dirty arms respectively. The guest grades the resident
+tag addresses and old and ordered backing values. The raw state bits
+and the earlier native probe packets remain available. Both cold
+boots of `a8ff21e3fc0957e77e2b381604cf83615f48d15afd3bf65eb6104301b1ecdf6b`
+passed all 600 visits. The 104 and 103 issue-intersecting pairs give
+−1 to +1 Count dirty-minus-clean CPU duration across the two boots.
+Both native replays passed the backed checks. The ordered backing
+observation verifies eventual writeback independently of LW return.
+
+The archived MSL1 and WIS2 captures remain independent placement and
+sustained-rate controls. The later RI refresh scope can use the
+separately learned BANK and REF_ROW phase and the enabled, bounded
+pause and quiet-phase comparisons described in the handoff.
+
+The visible CPU/SP and DPC/SP holdouts each passed 660 visits per
+cold boot and in each pinned replay. They retain halfline 192 and the
+same release-relative targets. The physical visible CPU/SP
+joint-minus-solo LW spans are −23 to +12 Count in boot A and −4 to
++12 in boot B, for 121 and 119 pairs with intersecting issue bounds.
+Blank and visible samples retain their own beam brackets and signed
+comparison sets.
+
+The original unparameterized #1507 passed its separate timing check
+in a cold mailbox run on the final integrated build. Its packet
+SHA-256 is `4632b8cac9c5ba7104e4ff17a80bfe3ac59fea8064052b95b85053f347894f99`.
+The qualification archive is keyed by the final scored ROM SHA-256
+`cbe2b99c0e8486658075e6e0052b0b824e647cddd8ec8f289bd1b59a972fb31e`.
+[Fixture and decoder](../contention.md#paired-cpu-sp-and-mapped-dpc-publication)
+
+## First-qword publication and RSP launch
+
+The short PGA1 profile uses the same queued DMA source, mapped list
+base and 2 KiB owner as the qualifying `0000002C` crossover. The
+owner source is `001D0800`. The SP source and mapped list start are
+`001D02C0` and `001D0100`, with one address moved to its `005Dxxxx`
+counterpart in each remote placement. These are physical addresses.
+The independently qualified older workload retains its own cartridge
+and raw packets.
+
+The short profile of the integrated build has SHA-256
+`0dec9e24745e52397c6df0aa7b5c182174824b559d39109cfad288250416c4ab`.
+The launch profile has SHA-256
+`02e0de0859aa9981499bad42ccccd67a3d85601d5c8395700e0a6fd38a22cdba`.
+The qualified SDK is libdragon `e356bf3f56f7`. The physical launch
+conditions use an NTSC Expansion Pak console and direct SummerCart64
+boot with four neutral controllers. RI refresh remains enabled
+across the apertures. The `0000002C` CPU and RSP images are
+byte-identical to the previously qualified images. The new CPU
+and RSP images have no instruction relocations.
+
+The short profile records separate Count bounds for HALT release,
+the first END, each CPU observation, the later FullSync extension,
+and raw MI.DP. RSP-local paired rows show which result was visible
+when both public events could be ordered by the two samples. The
+register-only Cause poll records the later RSP marker, with exact
+instruction slots for the earlier local sample. The decoder
+preserves one-sided intervals and missing positive Cause samples.
+
+The physical short sweep identifies SP-tag-before-CURRENT publication
+in 14 cuts per readiness direction on each cold boot. This occurs in
+all three placements. Each boot has 42 tagged both-pending cuts.
+Twelve of them also close the early DPC offer before the solo SP
+offer bracket. Two late cuts have a matching early observation with
+SP queued and DPC END empty. At intersecting apertures, reversing
+readiness changes none of the 72 tagged pairs or their companion
+CURRENT values per boot. Physical DPC CURRENT follows the SP's public
+terminal cursor by a signed +4 to +44 Count interval across the
+grouped one-read bounds. The narrowest SP and DPC Count brackets are
+20 Count each. Independent RSP-local old/new samples narrow the
+owner-tail and short-tag transitions to four programmed instruction
+slots. The isolated CPU DMEM tap takes 15–79 Count, including early
+visits that return stale data. That extra access stays separate from
+the local publication observer.
+
+The fixed entry's first signal is +7 to +21 Count from HALT release
+with no owner, a 1 KiB owner and a 2 KiB owner on each boot. The
+matching NOP runs reach BREAK at +280 to +294 Count without an
+owner and +280 to +300 with either owner. The physical launch
+brackets intersect across all three owner lengths. Mupen's
+first Cause sample is already asserted in all 48 marker visits
+and its 32 owner NOP visits retain open Cause brackets.
+
+Both cold boots and both pinned engines complete all 1,248 short and
+96 launch visits.
+Neither gives a same-visit SP-tag-before-CURRENT observation in the
+short profile. The pinned Mupen replay produces no qualifying
+both-pending cuts. It has 600 short-profile visits without a positive
+Cause read before the register-only park ends. The late raw MI and
+settled payload remain available for those visits. The pin is
+`c41580e0eafa100a13c771d528d757c5b93002bd6bfd1653af3171d251852791`.
+
+The integrated `0000002C` holdout completed all 1,308 visits in a
+separate cold capture. It reproduced 81/144 and 120/144 verified
+both-pending cuts for the 1 KiB and 2 KiB owners. The corresponding
+pinned replays show 1/144 and 50/144 in ares, and zero in Mupen.
+The separate fixed release-phase holdout passed all 512 visits.
+
+[First-qword fixture](../contention.md#first-qword-publication-behind-an-sp-owner)
+
+## Command word visibility and SP owner completion
+
+The PGA1 command audit uses a 2 KiB CPU-origin SP owner, an 8-byte
+RSP-origin write to `001D0100`, and an independently offered
+one-qword DPC read. The CPU sees settled backing and raw MI.DP after
+the window. The deferred suffix paints the color selected by the
+earlier command or the seeded color for NOP. An ignored NOP payload
+has a third legal fill color if the header and payload are observed
+from different qwords. The SP-only audit skips the rewritten word.
+The DPC-only audit checks the initial one.
+
+The command cartridge SHA-256 is
+`0cd7b5a26cbfbe251b28423b83446c38db1d5f7aad5c6a753085638dee779110`.
+The owner-only cartridge SHA-256 is
+`8e28272d1e54c318830ca5bc990a96488e92294663813a334bab004ddd3f1602`.
+The local-port cartridge SHA-256 is
+`1c34502ab4467f0bbbae7ed559cdf8f88fab07ec7c250c23bd6df052246b043d`.
+The captured software uses libdragon `e356bf3f56f7`, direct
+SummerCart64 boot on an NTSC N64 with Expansion Pak, and four
+neutral controller ports. RI refresh reads enabled before and after
+the apertures. The saved read/read and launch instruction images
+from the preceding qualification compare byte for byte.
+
+On each cold boot, the command audit selected the written qword in
+all 32 joint visits at each of the three END targets, with both
+initial word orders. The actual opening brackets were +79 to +83, +127 to
++131 and +315 to +317 Count from release. The two close targets
+included 16 and eight old-owner, SP-queued, DPC-pending witnesses.
+The late target ran after the queued write. The solo audits and
+the final backing checks passed in all 288 visits. A first launch
+of this cartridge logged startup and timed out without a mailbox.
+The independent retry completed. The timeout transcript remains
+in the archive.
+
+Pinned ares exposed the initial qword in all 64 close joint visits
+and the written qword in all 32 late visits. Pinned Mupen exposed
+the written qword in all 96 joint visits, with zero verified
+both-pending cuts. The two pinned replays pass the payloads,
+solo audits and final backing checks. This is a read/write command
+state observation. The independent read/read first grant remains
+open.
+
+Each exact owner-only packet completed 92 visits. The qualified
+CPU BUSY-clear brackets, measured from the RD_LEN store, fall within
++116 to +145 Count for 1 KiB and +232 to +253 for 2 KiB. The
+RSP-local last-word transitions sit between programmed slots
+152 and 160 for 1 KiB and between 304 and 312 for 2 KiB. The NOP
+BREAK Cause brackets are +286 to +299 Count for both. Both
+emulators complete all visits. Ares advances the local sample
+threshold for both sizes. Mupen exposes the new word on every
+local tap and projects the 2 KiB BUSY-clear bracket to +250 to
++271 Count. The owner path's first standard capture also stopped
+after startup. Its successful exact-ROM recovery enabled USB
+progress during the startup countdown. The other cold capture
+used the ordinary launcher. Both retain the measured apertures.
+
+The overlapping local-port arm reads `0BF8`, the owner's last
+qword, while the disjoint control reads `0D00`. Both cold packets
+return the old seed at age 168 in the disjoint arm and the
+owner's word at the same age in the overlapping arm. Both
+post-load STATUS taps show BUSY. At age 220 both arms see the
+successor and the subsequent STATUS reads show idle. The CPU
+loads take 79 Count at age 168, 35 to 36 at age 220 and 15 to 16
+at age 262. Both cold packets and both pinned engines complete
+all 156 local-port visits. RSP-local
+visits in the overlapping arm see the owner's word at slots
+184 and 188 and the successor at slot 192. The plain CPU and
+post-load CPU visits retain individual Count intervals. Both
+pinned engines return the successor and report idle after the
+age-168 CPU read, including the overlap.
+
+[Fixture and audit](../contention.md#command-word-visibility-and-sp-owner-completion)
+
+## Post-grant RDRAM page witness
+
+The original control ROM SHA-256 is
+`ebbc18f51ebdb85938000dbc9cc38fb6c2d0747b7bec758210e5be2c22ee8cad`.
+Both direct SummerCart64 boots complete all 1,152 visits with NTSC
+Expansion Pak, four neutral controllers, halfline 192, closed
+scanout, and refresh enabled. At intersecting absolute and
+terminal-relative ages, a probe to the last-served adjacent page
+takes 3–4 fewer Count across both probe addresses and both
+client assignments. The 4 MiB-separated pair has zero difference
+for both known orders. The signed controls retain actual aperture
+and settlement clocks, including unmatched windows.
+
+The simultaneous-request ROM SHA-256 is
+`65f25330fa24ccd08847782275e7b2f52a9a42118f00f3c946a5108b0c8d3753`.
+It completes all 208 visits per cold boot. The independent RSP
+taps identify both pending with the old owner tail still old in
+eight DPC-ready-early and four SP-ready-early visits per boot.
+Four earlier SP-ready-early cuts still see empty DPC END. The two
+groups use both page assignments. The primary CPU read opens
+after both terminal observations. It takes 18 Count to the DPC
+page and 22 to the SP page in every primary visit of each physical
+boot and each readiness direction. The timing signature follows
+the client when their pages are swapped.
+
+The later ordered control ROM SHA-256 is
+`c51eb36e8443bb325655d7f076ae55322382b65391d7219c931d7cf8410ead1d`.
+Both cold boots complete all 576 visits. Both known orders give
+overlapping absolute and terminal-relative ranges for every
+reciprocal cell at all four programmed ages. Against these
+windows, the simultaneous scope identifies the DPC page in
+117 of 192 primary visits on the first boot and 114 of 192 on
+the second. Both readiness directions and page assignments
+are represented. The other 75 and 78 primary visits remain
+unresolved. Most unresolved probes open eight Count after the
+terminal observation, just outside the matched calibration. The
+classifier uses intersecting Count ranges and retains exact
+observed age keys separately. This outcome is
+consistent with the DPC page being accessed last in those
+cohorts. Public MMIO observations bracket the aperture.
+
+Both pinned emulators pass every functional visit. Ares gives 18
+Count to the SP page and 22 to the DPC page in the simultaneous
+scope. Its separate observer verifies a both-pending aperture
+once. Its ordered calibration has zero adjacent-page contrast.
+Mupen64Plus has no verified both-pending observations and no
+ordered timing separation. The pinned component-lock SHA-256 is
+`91dab745a178c7045911fc22837d7bf557de6003d7631707c8bcc23b51339b4e`.
+
+[Fixture and decoder](../contention.md#post-grant-rdram-page-witness)
+
 ## Short default contention and audio checks
 
 Independent cold boots of `main` at `58e0fea` and the rebased candidate
@@ -478,3 +1381,277 @@ Both final build modes reproduce their qualified ROM hashes. All 12 host
 tests and the extracted-reference validation pass.
 
 ![Integrated fast-start summary](../screenshots/console-fast-integrated.png)
+
+## Empty DPC END at the SP cursor aperture
+
+Two cold direct SummerCart64 boots on the original NTSC Expansion Pak
+console completed all 832 DSE1 visits with no guard failures. The
+dependent CPU cursor samples agree arm for arm. Each cell below has
+eight reads per boot across reciprocal visits, swapped source pages and
+shared or separate command placement.
+
+| Programmed cut | Neither | Setup START | Early empty END | Both |
+| --- | --- | --- | --- | --- |
+| +196 | Prior | Prior | Prior | Prior |
+| +198 | Terminal | Terminal | Prior | Prior |
+| +200 | Terminal | Terminal | Source | Source |
+| +252 | Terminal | Terminal | Terminal | Terminal |
+
+At +198 the read opening was +192…195 Count after HALT release in
+every treatment. Twenty of the 24 outcome-changing treatment pairs per
+boot had intersections in both beam-to-release and release-to-read
+opening brackets. Thirteen also had identical sampled RI words.
+The read took 14 Count with early END disabled and 12–13 with it
+enabled. Matched dry bodies took 1–2 Count. The common empty drain runs
+after the read. The later nonempty START and END open 37–38 and
+39–40 Count after the read closes in the dependent +198 visits.
+
+The independent RSP samples report the source at slots 1 and 2 and the
+terminal cursor at slot 7 in all four treatments. CPU STATUS captures
+retain the corresponding marker cuts and dry slots. The measurement
+places the treatment effect before the nonempty offer and leaves the
+unobserved intervals between RSP samples open.
+
+Both native stacks under lock
+`28ae0cd8fd4240750d91d1d3b519066dff273ec62afcdc706732ae06f840c751`
+passed the functional guards. At +198 selected ares reports source in
+all treatments and selected Mupen64Plus reports terminal in all. The
+CPU timing and cursor outcomes are retained for comparison.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| DSE1 scope ROM | `b00f8484a64077cee8358c026dd25e72b6eed66bdeaac0cce3cde3076fbd1b5c` |
+| Console A | `f09698098b36c2070e799739eaf34283bb5cd8090043b9a6469f1f101c8eb2bd` |
+| Console B | `c0c4137ef98710f2e6bce2b15ae0e0c7473f04683be0cb179cd544b6798263a0` |
+| ares packet | `ae7a757e020c79d72145f08e1168321752950a38a7fa975655b44522a289314b` |
+| Mupen64Plus packet | `4c4d3726f83b898231e2e54cf5fb0df12bcb5221cb9d3672ee91ae331819e53f` |
+| Handoff used at intake and qualification | `f075230f4d7e71edbe4be34bad7013d5fa05be333770f52cbd8e30d7b5bae1aa` |
+
+The qualification archive is
+`Accu64Validation/runs/df74f265447738356e3cb5e80c47f3bf6b9422a8a255f99092b10b6de81ae26d/`.
+
+[Fixture and decoder](../contention.md#empty-dpc-end-at-the-sp-cursor-aperture)
+
+## DPC START address and START_VALID at the RSP launch edge
+
+Two direct SummerCart64 cold boots on the original NTSC Expansion
+Pak console completed all 720 DLA1 visits each. All endpoint,
+clock, cursor, payload and interrupt guards passed. The trial
+used handoff revision
+`21cc4c003e2dd1a1adbf288a8fb3e4500eb4bbe7500dcd55b2ee65eb4611010f`
+at intake and qualification.
+
+The first pilot sampled gate 144 at slot 9 and still saw
+`START_VALID` in the mapped incumbent. The qualified ROM keeps
+the CPU launch and the RSP sample PC and moves only that control
+to slot 233. Both boots then give the successor START, clear
+START_VALID, and successor END in every slot-233 control.
+At gate 218 both incumbents give the prior START, clear
+START_VALID, and prior END.
+
+Each boot has the same 150 matched triplets. A match requires
+intersecting beam-to-release, beam-to-CPU-read, release-to-START
+and release-to-END intervals with identical RI snapshots across
+the independent START, STATUS, and END visits.
+
+| Gates | Incumbent | START / START_VALID / END | Boot A | Boot B |
+| --- | --- | --- | ---: | ---: |
+| 144, settled | Both | New / clear / new | 9 | 9 |
+| 182–183, slot 9 | Both | New / set / prior | 20 | 20 |
+| 184–186, slot 9 | Empty | Prior / clear / prior | 15 | 15 |
+| 184–186, slot 9 | Mapped | New / set / prior | 5 | 6 |
+| 184–186, slot 9 | Mapped | Prior / set / prior | 3 | 2 |
+| 184–186, slot 9 | Mapped | New / clear / prior | 4 | 3 |
+| 184–186, slot 9 | Mapped | Prior / clear / prior | 2 | 3 |
+| 187–194 and 218, slot 9 | Both | Prior / clear / prior | 92 | 92 |
+
+At gates 182–183 the new address and set START_VALID accompany the
+prior END in the intermediate latch samples. At gates 184–186
+the mixed mapped cases share release-to-START bounds within
++179…183 Count and release-to-END bounds within +181…185 Count.
+Four matched mapped keys change state across boots despite
+intersecting launch brackets. The result leaves the order of the
+START address and START_VALID publication unresolved at that edge.
+
+At gate 190 both boots give prior START, clear START_VALID and
+prior END in all 16 visit keys. On the same ROM the pinned ares
+stack completes 720/720 and, at that gate, gives new START in
+12 of 16 address visits and set START_VALID in 11 of 16 STATUS
+visits. END remains prior in all 16 END visits. Two of the four
+gate-190 cohorts with cross-engine aperture intersections and
+the same RI word disagree with each boot. Mupen64Plus completes
+720/720 with a prior START and END even in the delayed settled
+control. It flags 32 endpoint visits and retains all raw observations.
+The reference lock is
+`28ae0cd8fd4240750d91d1d3b519066dff273ec62afcdc706732ae06f840c751`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| DLA1 scope ROM | `5efaa7a272e1f19bb2dd9fc5397105db69882e27b062f0447c272c2592cccee9` |
+| Common ELF | `536a6cb144ba00aa5c1298a4449cc34e3990b19e456eb86d392bdc0d1d2ec2f4` |
+| Console A | `8645cd50e69203745e76cf63cb21c3044de7398893263d00120f9b3af0cfe829` |
+| Console B | `20798198b3c43bbc8e8414a572e220c3c4770c4ca1cce79d82bb2db1e80eabb5` |
+| ares packet | `f2743576d11d26e2119044f9fd3934ba19c0e30d3ac0336b2566d02f8c424f73` |
+| Mupen64Plus packet | `3cb6f769ac47c421c35e516dd432e361324f64dfe979c45f8308c8f67eea7af8` |
+| Linked DLX1 ROM | `82e8fe9cae888fea92772a7a9e32e8cc8e2c1a290857de90f2dcf89a514f01a9` |
+| Linked DLX1 console packet | `5bc192a08916c92f7537e2c0970ee9c0813ef2f4dd4f30c00d780c5c85adeb3f` |
+| Integrated DLA1 holdout ROM | `5ee5ce7b590152ccf38b5228c471138ecd752831d459e96a4f01f49fbf7e59dd` |
+| Integrated DLA1 console packet | `dcce7dff116e0e96c42b8747bbd194949756557d10eb060e00669cd3f32ec0ba` |
+
+The qualification archive is
+`Accu64Validation/runs/4b0060a8879b0b2289acaab301c305f57bbb6ab79640f759f9767b0537a1d196/`.
+
+[Fixture and decoder](../contention.md#dpc-start-address-and-start_valid-at-the-rsp-launch-edge)
+
+## Empty DPC END to SP release spacing
+
+Two independent direct SummerCart64 NTSC Expansion Pak cold boots
+completed all 1,120 DSE2 visits each with no guard failures. The
+before/after RI words were `007F3634/007E3634` on the first boot
+and `007E3634/007F3634` on the second. Reciprocal visits exchange
+SP source and DPC list placement between `1D02C0/1D0900` and
+`1D0AC0/1D0100`. Scanout is stopped at the timed interval after
+alignment to halfline 192.
+
+The empty END, no-op DPC STATUS and unchanged zero VI_H_START
+writes gave the same states at the principal cuts on both boots.
+The table shows NOP → each MMIO write. Times in the second column
+are the bounds from the write slot to HALT release in CP0 Count.
+
+| NOPs after the slot's closing stamp | Write to release | SP_DRAM_ADDR at +198 | SP_STATUS at +198 | Cause.IP2 at +204 |
+| --- | --- | --- | --- | --- |
+| 0 | 0…4 | Terminal → prior | `01C4` → `0040` | Set → clear |
+| 2 | 1…5 | Terminal → prior | `01C4` → `00CC` | Set → clear |
+| 8 | 5…8 | Terminal → terminal | `01C4` → `01C4` | Set → set |
+| 24 | 12…16 | Terminal → terminal | `01C4` → `01C4` | Set → set |
+| 128 | 65…68 | Terminal → terminal | `01C4` → `01C4` | Set → set |
+
+At the +198 programmed cut with zero or two NOPs, all six pairs
+per spacing and boot intersect in beam-to-release and actual
+release-to-opening brackets, with identical RI words. The actual
+common SP read openings are within +193…195 Count. MMIO-minus-NOP
+read durations are −2…−1 Count for both dependent SP registers
+and −1…+1 for the register-only sham. At +200 and zero NOPs the
+writes give the newly programmed source while NOP still gives
+terminal. All treatments give terminal at +200 with two NOPs.
+
+At programmed +204 all 12 short-spacing Cause contrasts per boot
+have overlapping openings within +200…202 Count from release,
+overlapping beam brackets and identical RI. The Cause body takes
+two Count with every treatment. All 320 dry Cause visits per boot
+read clear. The guarded nonempty END in the +204 short-spacing
+visits opens within +284…289 Count from release, after the tap.
+
+The independent pre-RD_LEN interrupt signature extends the effect
+beyond a CPU SP-register read. Its presence after all three
+writes supports a general MMIO effect in this aperture. The
+signed empty-END-minus-NOP edge bounds from the adjacent negative
+and positive Cause visits are −4…+9 Count across both boots, so
+they leave the exact lag unresolved. The marker includes release
+acceptance, RSP execution and interrupt publication, and the
+measurement leaves their separate contributions open. No matched
+sample changes state at 8, 24 or 128 NOPs.
+
+On the same ROM, ares completed all 1,120 visits and passed the
+guards. It gives source at +198 and IP2 set at +204 for all
+treatments, with all dry Cause visits clear. Mupen64Plus completed
+all visits and gives terminal at +198 and BROKE in all early
+SP_STATUS visits. Its 320 positive dry Cause samples invalidate
+the pre-DMA marker comparison. The matched write and NOP
+samples agree in both native outputs. The exact component receipts are
+under reference lock
+`28ae0cd8fd4240750d91d1d3b519066dff273ec62afcdc706732ae06f840c751`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| DSE2 scope ROM | `94a8670035adb794825c8613c583e8dd4bc612b54beb0188dd5ae4d03f1837bc` |
+| Common ELF | `a5494f56144c0c576f464ba95ac5c71c8f7e954dc2cb18146feaa804c91b20a6` |
+| Console A | `78db328b42934a4fe6530837966b95e0758f7792ca5a302878851ae24e4dd47b` |
+| Console B | `b8f9ad9158aa69e02423bbd3a9cff2decb15ef2960b6830713730c92145a3856` |
+| ares packet | `134ae47855ee8103a36dde290d29ca7cd2ac956503d1ae21afb5bbaef59d318c` |
+| Mupen64Plus packet | `fb53e6e6d69edfda1d53bf8ceb4b60b4d428254d46b405a0dcb63e9a73b9c937` |
+| Linked DSE1 ROM | `80dfce5b21de0fd6b4c142c4a2555aa88e755e2167e142c4e8496ad6e56e702c` |
+| Linked DSE1 console packet | `bd6e7d9d2bc0fb5178f106af7fe29da929c9ae7f935d5ace82bc76d4fc670041` |
+
+The qualification archive is
+`Accu64Validation/runs/414d49f6626639882922f07b8bd92ff1f86816b93c1fc213cd71fc3c3d9079a3/`.
+
+[Fixture and decoder](../contention.md#empty-dpc-end-to-sp-release-spacing)
+
+## CPU DPC response before an incumbent launch
+
+Two independent direct SummerCart64 cold boots on an NTSC N64 with an
+Expansion Pak completed all 768 DLX1 visits with zero guard failures.
+At delay 28 and gate 190, the INC1 SP-on-SP CURRENT read took 13 Count
+and the dry slot took 1–2. The read shifted the launch epoch by +11…+12
+Count when free-running and −2…0 when anchored. The reciprocal
+SP-page-minus-DPC-page result stayed within +3…+5 Count across all four
+treatments. The two settled probes opened 21–22 Count after the last
+completion observation. The known-order calibration labels some pairs
+DPC-last. First-grant order remains unresolved.
+
+At the DIP1 visit-18 key, the local STATUS read returned `0x0a8` in
+all four treatments on both boots. The END brackets intersected the
+original +197…199 Count aperture. Across gates 190, 192 and 194, both
+boots returned `0x0a8` with the empty incumbent and `0x1a8` with
+the mapped incumbent. Each separate slot-9 DMEM read returned the old
+tag. The local observations agreed between read and dry in all 192
+pairs per boot, including 157 with intersecting beam-to-release
+brackets.
+
+Both pinned emulators completed all functional visits. At DIP gate
+190, ares retained START_VALID in 24 of 32 STATUS observations with
+intersecting owner, HALT-release, START, END and beam-to-release
+brackets on each boot. Mupen64Plus matched the STATUS values and read
+the new tag in all 96 independent DIP tag observations. The archived
+DCR1 duration control verifies 26–27 CPU clocks for idle or drained
+CURRENT and STATUS on both consoles, with four clocks in the dry body.
+
+The rebuilt isolated ares response trial reproduces the archived INC1,
+DIP1 and DCR1 trial packets byte for byte and matches all 240 DCR1
+duration controls. In DLX1 it retains the +4 Count reciprocal page
+contrast while the settled age moves to 56 Count in each treatment.
+None of the four anchored read pairs fits the calibration. The nearby
+DIP gate-190 STATUS mismatch remains in 24 of 32 matched visits on
+each boot with the response option enabled.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| DLX1 scope ROM | `e8c71b786754c6e404386ef822ebfefa73ae9cc920baa2f763914d91324a4ba6` |
+| Console A | `5d0cee82f85f020007ae9d1fe89bcee43534c3bd32a71d1d5bb6c1c36b6f75d8` |
+| Console B | `d1f4994a4c6f9d16414d97e2fbb00b1948b4a3c9b1bbd56d04e53057e5ae1210` |
+| ares packet | `c8b6fba6d31487ce00802dccc8f13a70777a5ba15aa8a114e2ab61087e938411` |
+| Mupen64Plus packet | `1c356d68d9f532f6a64f18d54e4b57900561ad34a6b6643b96e5ed226d20221e` |
+| Isolated ares response packet | `2ddee128d2e7ec8d4e64b56f31203c0c844462cbabced1b7d710d069efe4a41d` |
+| Native lock | `28ae0cd8fd4240750d91d1d3b519066dff273ec62afcdc706732ae06f840c751` |
+| Handoff | `3beb2df98db53ce0f1c8644e6c05d317c2537f877ffcf46e35bb12a0d8039391` |
+
+The qualification archive is
+`Accu64Validation/runs/655e35a3b761f51660267b8db7173fe33d201692f27267eefb2c8f548ab1c047/`.
+[Fixture and decoder](../contention.md#cpu-dpc-response-before-an-incumbent-launch)
+
+## Reciprocal mapped incumbent readiness
+
+Both direct SC64 cold boots completed all 976 INC2 visits, including
+the page swaps and early and late RSP taps. Among same-key comparisons
+with intersecting offers on both boots, 15 show the SP offer ahead of
+the DPC pending latch and 10 show the DPC ahead. Both CPU probes in each
+of these pairs independently witness the pending work. The signed
+SP-page-minus-DPC-page demand is +3 to +4 Count in both readiness
+orders. The qualified RHG1 comparison identifies the DPC follower's
+page as the last serviced page in those pairs. The raw observations
+give public latch and retirement brackets for these requests.
+
+The no-incumbent visits measure −4 to −3 Count with DPC ahead and
++3 to +5 with SP ahead. The new SP-incumbent schedule retains the
+settled guards and controls at the later RSP delay. INC1 retains the
+earlier SP-incumbent schedule with the queued follower. Both pinned
+native replays pass the functional guards and have zero pairs with
+both pending witnesses behind the mapped incumbent.
+
+The scope ROM is
+`21e994385ee1059e289213b1cc249ff007be88d0efeb846088014eb97eb1882a`.
+Both raw console packets, the timing calibration references, the
+phase comparisons and native receipts accompany the integrated ROM
+`04f78cc9bfdb3fc02c740c8f0a08a2a2a8f99afea52ee0b8604c8713f9d687e1`.
+[INC2 setup and decoder](../contention.md#reciprocal-readiness-at-the-last-mapped-incumbent-parcel)

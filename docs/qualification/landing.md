@@ -2,6 +2,271 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## DLA1 START address and matched-END cursor phase control
+
+The first DLA1 link
+`5cb42f1d7d9fc500d9d0837a94032a21fe96fdd63c217f3a7d32ea865dca5d3e`
+passed both the scoped cold boots and Default. Its warm #1157
+returned cursor result `0x400`. The active draw cursor advanced
+from +2,768 to +2,928 bytes across the final END observation.
+The halted cursor stayed at +4,416. This moved the signed contrast
+from −1,648 to −1,488 bytes with the two post-END apertures at
++1…19 and +1…17 Count. The raw IRQ, terminal timings and all
+other #1157 checks passed. Current main `f7d9143d` passed Default
+and warm `ALL` in the same lease.
+
+Two archived pre-change runs captured the same 160-byte advance
+and −1,488 contrast with intersecting +2…17 and +2…18 Count
+post-END apertures. The final control retains the original
+observations and takes one fresh draw pair only for that specific
+visible phase crossing. The new pair uses the same learned END
+schedule and the original scoring bounds. The trace retains both
+pairs and all their raw apertures.
+
+The first cursor control passed Default and warm `ALL`. Its third
+targeted rerun saw the same advance from +2,768 at the penultimate
+cut to +2,904 before the final END and +2,928 afterward, while the
+halted arm still read +4,416. The final control uses the penultimate
+active cursor as the phase anchor and records the intermediate
+pre-END sample.
+
+The integrated ROM with the refined control is
+`4b0060a8879b0b2289acaab301c305f57bbb6ab79640f759f9767b0537a1d196`.
+It uses DLA1 in `1ade281e`, the cursor repeat in `c0549fd1` and
+`f5d053e0`, and libdragon `e356bf3f56f7` with an empty exclusion list.
+The linked CPU and RSP instruction images match the original DLX1
+and both DLA1 links. The #1157 measured helper addresses and sizes
+match across the two DLA1 links, with relocated SDK call targets.
+The host suite ran 120 tests with seven skips.
+
+The final cold Default and same-boot warm `ALL` each passed all
+1,086 rows with identical verdicts. Ten warm `RUN 1157` commands
+also passed the strict decoder. No final capture triggered a
+cursor repeat. Host replay of the two observed outliers verified
+that both require a fresh pair to pass the original bounds.
+The final integrated DLA1 holdout passed 720/720 visits and
+reproduced the intermediate and settled states.
+
+[DLA1 measurements and archive](contention.md#dpc-start-address-and-start_valid-at-the-rsp-launch-edge)
+
+## DSE2 empty-END to SP release spacing
+
+The integrated ROM `414d49f6626639882922f07b8bd92ff1f86816b93c1fc213cd71fc3c3d9079a3`
+uses the DSE2 code in `2007dd65` and libdragon `e356bf3f56f7`
+with an empty exclusion list. The ROM displays its pre-commit source
+base `7351d94`. The branch is based on upstream main `f7d9143d`.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows
+with 417 exact matches, 145 timings in range, 300 observations,
+223 expected skips and one expected fault. The two runs agree
+on every verdict. The strict #1157 decoder passed both. The host
+suite ran 120 tests with seven skips. The DSE1 worker and timing
+helper addresses and bytes match the previous linked build. A
+separate direct cold DSE1 holdout completed 832/832 visits and
+reproduced all original tap values and marker classifications.
+
+[DSE2 measurements and archive](contention.md#empty-dpc-end-to-sp-release-spacing)
+
+## DSV5 short SP DMA eligibility
+
+The integrated ROM `34c902c7d7dbaec783cac22fcf2af3c58bf345c3502109ca4098e354513e5a83`
+uses the qualified DSV4 base on main `f7d9143`, the fixed #1505
+refresh-restoration scratch location and libdragon `e356bf3f56f7`.
+The build uses an empty exclusion list. Cold Default and same-boot
+warm `ALL` completed 1,086 rows each on direct SummerCart64 NTSC.
+Each batch had 417 exact matches, 145 timings in range, 300
+observations, 223 expected skips and one expected fault. All verdicts
+agree by ID. The #1157 original timing decoder passes both reports.
+The host suite ran 120 tests with seven skips.
+
+The retained DSV4 selector on this ROM completed 1,808 visits with
+zero guard flags. Both read paths retain the separate-page START
+and shared-page END split at each of the four programmed cuts
++223 through +226. The holdout records eight END-before-BUSY samples
+and 16 local-publication-before-END samples with the original
+apertures. The linked CPU and RSP worker images have identical
+addresses and machine bytes to the original DSV4 qualification.
+
+[DSV5 timing and exact capture identities](contention.md#short-sp-dma-eligibility)
+
+## Independent command-data and CURRENT apertures
+
+The integrated ROM displays `880cc45` and has SHA-256
+`5dbf2b78175ec02818ea658148e286d73d8f163b63f949519287b549335315cd`.
+It uses libdragon `e356bf3f56f7` with an empty build-time
+exclusion list. Validation used direct SummerCart64 boot on NTSC
+with Expansion Pak, four neutral controller ports and an isolated
+EEPROM seed.
+
+Cold Default and warm `ALL` each completed all 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. Every verdict matched and
+the strict #1157 decoder passed both batches. The host suite ran
+120 tests with seven skips. Two direct DSV4 cold runs completed
+1,808 visits each. The linked DSV3 holdout completed 1,816.
+[Scoped qualification](contention.md#independent-command-data-and-current-apertures)
+
+## SP-first handoff across a shared source page
+
+The integrated ROM displays `3234492` and has SHA-256
+`4d2fa22377e25e4364f03a06fe40f5e39e52c59d8a957ae0c8221391c6939a70`.
+It uses libdragon `e356bf3f56f7` with an empty build-time
+exclusion list. Validation used direct SummerCart64 boot on NTSC
+with Expansion Pak, four neutral controller ports and an isolated
+EEPROM seed.
+
+Cold Default and warm `ALL` each completed all 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. Every verdict matched and
+the strict #1157 decoder passed both batches. The host suite ran
+120 tests with seven skips. Two cold DSV3 runs and the linked
+DSV2 holdout each completed 1,816 visits.
+[Scoped qualification](contention.md#sp-first-handoff-across-a-shared-source-page)
+
+## Quiet SP/DPC readiness crossover
+
+The integrated ROM displays `4cb8366` and has SHA-256
+`a9ffec6b6c923ee566a0b2c39f4d3c5e012fc164ee279a478664206c76bc49c6`.
+It uses the pinned libdragon `e356bf3f56f7` SDK with an empty
+build-time exclusion list. Validation used direct SummerCart64
+boot on NTSC with Expansion Pak, four neutral controller ports
+and an isolated EEPROM seed.
+
+Cold Default and warm `ALL` each completed all 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. Every verdict matched and
+the strict #1157 decoder passed both batches. The host suite ran
+120 tests with seven skips. Two direct DSV2 cold runs completed
+1,816 visits each. The unchanged DSV1 selector completed 1,104.
+[Scoped qualification](contention.md#quiet-spdpc-readiness-crossover)
+
+## First mapped command capture around DIP2
+
+The integrated ROM displays `48d292f` and has SHA-256
+`1a18fad12e650b28f3ae5c1f477870ba344aeab2cbb5687ff1ddd64d1b5d36cc`.
+The pinned SDK is libdragon `e356bf3f56f7` with an empty build-time
+exclusion list. Validation used direct SummerCart64 boot on NTSC
+with Expansion Pak, four neutral controller ports and an isolated
+EEPROM seed.
+
+Cold Default and warm `ALL` each completed all 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. Every verdict matched and
+the strict #1157 decoder passed both batches. The host suite ran
+120 tests with seven skips. Two direct DSV1 cold runs completed
+1,104 visits each. The unchanged DIP2 selector completed 1,368.
+[Scoped qualification](contention.md#first-mapped-command-capture-around-dip2)
+
+## SP offer crossover around the DIP1 DPC pair
+
+The integrated ROM displays `dc39fe6` and has SHA-256
+`b9fd43d76cb680e01ef7ff8921745a1d425ee63e912a3393bbe7203916d607a7`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. An original NTSC N64 with Expansion Pak booted directly from
+SummerCart64 with four neutral controller ports and an isolated
+EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. All verdicts agreed by ID.
+The strict #1157 timing decoder passed both runs. The host suite
+ran 120 tests with seven skips. Two DIP2 cold boots completed
+1,368 visits each. The linked original DIP1 holdout completed
+all 1,280 visits and reproduced all 12 source-word splits.
+[Scoped qualification](contention.md#sp-offer-crossover-around-the-dip1-dpc-pair)
+
+## Short SP publication behind mapped DPC
+
+The integrated ROM displays `29e591d` and has SHA-256
+`4846e756d3c75c2ee9f150026d734912d6629b87c2463eff5fc543c3df1c2c56`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. The direct SummerCart64 launch used an original NTSC N64
+with Expansion Pak, four neutral ports and an isolated EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows with 417
+exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All verdicts agreed by ID. The #1157
+timing decoder passed both batches. The host suite ran 120 tests
+with seven skips. Two independent DIP1 cold boots completed 1,280
+visits each, and the original linked INC1 holdout passed all 984.
+[Scoped qualification](contention.md#short-sp-publication-behind-mapped-dpc)
+
+## RDRAM incumbent and follower readiness
+
+The integrated ROM displays `013737a` and has SHA-256
+`aedf6a8e874d506111cc9f4a128c1f9157f298546204b9c9566bead742564575`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. The direct SummerCart64 launch used an original NTSC N64
+with Expansion Pak, four neutral ports and an isolated EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows with 417 exact
+matches, 145 timings in range, 300 observations, one expected fault
+and 223 expected skips. Verdicts agreed by ID. The #1157 timing
+decoder passed both batches. The host suite ran 120 tests with
+seven skips. Two independent scope boots each passed 984 INC1
+visits, two bridge boots each passed 144 known-order calibration
+visits, and the previous late-order holdout completed 576 visits.
+[Scoped qualification](contention.md#rdram-incumbent-and-follower-readiness)
+
+## Post-grant RDRAM page witness
+
+The integrated ROM displays `69dcc97` and has SHA-256
+`614e5a3ce293c98de677c8fdee2b493c9af58df76c8d29cba929a1fcd0811d64`.
+It uses libdragon `e356bf3f56f7` with an empty build-time exclusion
+list. The direct SummerCart64 launch uses an original NTSC N64 with
+Expansion Pak, four neutral controllers and an isolated EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows. Both report
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. Verdicts agree by test ID.
+The independent #1507 read/read scope completed 1,248 visits. The
+host suite ran 120 tests with seven skips.
+[Scoped qualification](contention.md#post-grant-rdram-page-witness)
+
+## Command word visibility and SP owner completion
+
+The integrated ROM displays `ef16a3e` and has SHA-256
+`015e448721196c937cc3bc005d375c19842f4eb959ccb948b63a8971b4a51c14`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion
+list. The direct SummerCart64 launch uses an NTSC N64 with Expansion
+Pak, four neutral controller ports and an isolated EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows. Both report
+417 exact matches, 145 timings in range, 300 observations, one
+expected fault and 223 expected skips. Each test ID retains its
+verdict. The host suite ran 120 tests with seven skips.
+[Scoped qualification](contention.md#command-word-visibility-and-sp-owner-completion)
+
+## First-qword RDRAM publication
+
+The integrated ROM displays `174ea21` and has SHA-256
+`5bd6a7675a1895723a97096ecc45714b7f7b9037f99d844e5548f4ef0d2754e0`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion
+list. The direct SummerCart64 launch uses an original NTSC N64 with
+Expansion Pak, four neutral controllers and an isolated EEPROM seed.
+
+Cold Default and warm `ALL` each completed 1,086 rows. Each run
+reported 417 exact matches, 145 timings in range, 300 observations,
+one expected fault and 223 expected skips. The runs agreed by ID.
+The host suite ran 120 cases with seven skips.
+[Scoped qualification](contention.md#first-qword-publication-and-rsp-launch)
+
+## Paired RDRAM grant-order observations
+
+The integrated ROM displays `a80aea9`, is based on `f7d9143` and has
+SHA-256 `cbe2b99c0e8486658075e6e0052b0b824e647cddd8ec8f289bd1b59a972fb31e`.
+It uses libdragon `e356bf3f56f7` and an empty build-time exclusion list.
+An original NTSC N64 with an Expansion Pak booted directly from
+SummerCart64 with four neutral controllers and an isolated 4 Kbit
+EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 exact matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All verdicts agreed by ID. #1507 remained
+on demand in both generations. The host suite ran 120 cases with seven
+skips. The [scoped measurements](contention.md#paired-cpu-sp-and-mapped-dpc-publication)
+retain signed timing and both-pending observations separately.
+
 ## SAM1 absent-load and gated MODE timing
 
 The integrated ROM displays `cf3aeec` and includes the cold
@@ -3995,6 +4260,112 @@ packaged ROM bytes.
 
 The validation archive under the candidate SHA-256 contains both ROMs,
 the full USB transcripts, and the per-ID comparison.
+
+## CPU SP_DRAM_ADDR sample aperture
+
+The integrated DSA1 build at source `420ab7bb` completed 1,086 rows
+in cold Default and 1,086 in same-boot warm ALL on direct NTSC
+SummerCart64 with an Expansion Pak and four neutral controllers.
+Both batches had zero failures and unexpected skips, with zero
+changed verdicts across the two reports. The prepared main ROM
+was available under the baseline rule. The original #1156 and
+#1157 scored MATCH and #1157 passed its signed timing decoder in
+both batches. The host suite ran 120 tests with seven skips and
+no failures.
+
+The retained DSV5 selector on this integrated build separately
+passed all 1,200 visits and kept the +198 parked/mapped cursor
+contrast. The compiled CPU and RSP worker images matched the
+qualified DSV5 ELF at their original linked addresses.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Integrated ROM | `6f39081481e4ddb63f79537eb15150780d32b174a1c314a3a751193da5373ff5` |
+| Main ROM | `5f05f68657716e9c4e35d66bbbd176c3443890171fbd8a9b76eb6d2a3489c7b1` |
+| Cold and warm USB transcript | `10460e126a5287b47a3b576134a91828e22d44a51766a1985b94aff0519ed86e` |
+| Retained DSV5 selector ROM | `ac1804ec687bf5f9c7d5f035a10ac6932d4674cfd6fde574dd8df1c357b5e214` |
+
+[Two cold DSA1 captures and native comparisons](contention.md#cpu-sp_dram_addr-sample-aperture)
+
+## Pre-release empty DPC END crossover
+
+The DSE1 integrated ROM uses code revision `c9de4b77` on the qualified
+DSA1 base `8551c7a8` and upstream `f7d9143d`, with libdragon
+`e356bf3f56f7`. Its SHA-256 is
+`df74f265447738356e3cb5e80c47f3bf6b9422a8a255f99092b10b6de81ae26d`.
+Original NTSC hardware booted directly through SummerCart64 with an
+Expansion Pak, four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed 1,086 rows with
+417 matches, 145 timings in range, 300 observations, one expected
+fault and 223 expected skips. All outcomes agreed by ID. The #1157
+signed timing decoder passed both batches. The host suite ran 120 tests
+with seven skips and no failures.
+
+Two DSE1 scopes passed all 832 visits each. The retained DSA1
+selector completed all 1,648 visits on the rebuilt ROM. It preserved
+all eight +198 terminal/prior pairs with either CPU read body.
+The three linked worker images and their addresses match the qualified
+DSA1 ELF. The archive keyed by the integrated ROM SHA-256 retains both
+cold packets, the retained selector and both native reference packets.
+
+[Scoped DSE1 observations](contention.md#empty-dpc-end-at-the-sp-cursor-aperture)
+
+## CPU DPC response and incumbent launch
+
+The integrated ROM SHA-256 is
+`655e35a3b761f51660267b8db7173fe33d201692f27267eefb2c8f548ab1c047`.
+It uses libdragon `e356bf3f56f7` with an empty exclusion list.
+Cold Default and same-boot warm `ALL` on direct SummerCart64 each
+completed all 1,086 rows. Each batch recorded 417 exact matches, 145
+timings in range, 300 observations, 223 expected skips and one expected
+fault. Both reports pass the independent #1157 timing check. The host
+suite ran 120 tests with seven skips.
+
+The linked INC1 and DIP1 workers and their launch and completion
+helpers retain their original executable addresses and bytes. Cold
+selector reruns pass all 984 INC1 and 1,280 DIP1 visits.
+[DLX1 scoped qualification](contention.md#cpu-dpc-response-before-an-incumbent-launch)
+
+## Medium SP single-row visibility scope
+
+The integrated ROM at source `ce29762d` on main `f7d9143d` completed
+1,086 rows in both the cold Default and same-boot warm ALL batches on
+direct SummerCart64 NTSC with an Expansion Pak and four neutral
+controllers. Both batches have zero failures or unexpected skips and
+the per-ID comparison has zero verdict changes. The original #1156
+scored MATCH and #1157 passed its signed timing checker in both
+batches. The original #1156 CPU and RSP routines have identical linked
+addresses and bytes in the candidate and main ELFs. The prepared main
+ROM was available in the lease under the baseline rule. The host suite
+ran 120 tests with seven skips and no failures.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Integrated ROM | `30e16a0ec452e078e3cf7be8a9506c042496244c0867f85264a4b72b8d171d67` |
+| Main ROM | `5f05f68657716e9c4e35d66bbbd176c3443890171fbd8a9b76eb6d2a3489c7b1` |
+| Cold and warm USB transcript | `6dea1fe7ea100795c707b468f713bfb7dbd17a2a7db6f8baa6f02c566b26bbed` |
+
+[Two cold MRH1 captures and scoped comparisons](rsp-dma.md#medium-single-row-sp-dma-visibility)
+
+## Mapped incumbent readiness and parcel continuation
+
+The integrated NTSC Expansion Pak ROM passed all 1,086 cold Default
+rows and all 1,086 warm ALL rows with identical verdicts and zero
+unexpected skips. The strict #1157 decoder accepted both full reports.
+Each new scope has two direct SummerCart64 cold captures, and the
+original INC1 and MRH1 selectors each have a cold control on the same
+integrated ROM.
+
+| Input or receipt | SHA-256 |
+| --- | --- |
+| Integrated ROM | `04f78cc9bfdb3fc02c740c8f0a08a2a2a8f99afea52ee0b8604c8713f9d687e1` |
+| ELF | `a797fb960c2fbade392d06128e21eeff43df4181dd1790fa52dc0a80bc96c3bc` |
+| Cold Default and warm ALL USB transcript | `5bcb7c10003174e7446b9fb0da0c95e7a513ec0d3e903a7160e3bfbb24f9ad01` |
+| Addressed request revision | `dce86b5929cb668093c3b9395a4f465a502e59171517afd36fce34f1aebe97a9` |
+
+[INC2 signed comparisons](contention.md#reciprocal-mapped-incumbent-readiness) ·
+[MRC1 parcel observations](rsp-dma.md#mapped-current-progression-across-the-medium-sp-read)
 
 ## CPU DPC register response scope
 
