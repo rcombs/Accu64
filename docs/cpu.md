@@ -35,6 +35,33 @@ ID 1 deliberately executes `break 0`. The SDK unwinds the exception frame and re
 
 To debug, run ID 1 on its own. **DIFFERENT** with expected value `1` means BREAK returned normally. **DIFFERENT** with expected value `AC640001` means the cleanup sentinel was missing. **FAULT** reports an unexpected exception with Cause, EPC, and BadVAddr. If the test hangs, trace exception dispatch, the saved EPC and Status, and the ERET target. [Result formats](results.md#binary-pages-and-screen-grid)
 
+## Reserved KSU on a cached data load
+
+ID 1529 executes the same warmed instruction image at cacheable mapped
+address `04200000` with Status.KSU set to 0 or 3. Both arms mask interrupts
+and clear EXL and ERL before the load. After eight NOPs for the Status
+write, the instruction at `04200034` loads the aligned private KSEG0 word
+at `801A5004`.
+
+The kernel arm returns the sign-extended word and sets a continuation
+marker. The reserved arm records the first exception frame before ERET
+recovers to a cached kernel trampoline. The check requires ExcCode 4
+(AdEL), BD clear, EPC at the LW, and BadVAddr identifying the KSEG0 word.
+The destination retains its sentinel and the normal continuation
+marker stays clear. Both arms must return with restored Status. The raw
+packet also retains caller EPC, TLB register and entry readbacks, full
+64-bit BadVAddr, and the two untouched backing guards.
+
+```sh
+# Send RUN 1529 followed by RAW 1529
+python3 -B tools/check_ksu_load.py 1529.bin --check
+
+# Select the same test for automatic cold startup and RDRAM mailbox export
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1529
+```
+
+[Probe source](../src/ksu_load.c) · [Mapped instruction image](../src/ksu_load_program.S)
+
 ## MI interrupt recognition in a cached branch loop
 
 ID 1441 warms a single I-cache

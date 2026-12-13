@@ -167,6 +167,7 @@ until it has been run under those conditions.
 | 1525 | [Long refresh-bank progress](refresh.md#long-refresh-bank-progress-scope) | Two matched observers reach 512 transitions on opposite sides of the 14 ms deadline on NTSC |
 | 1526 | [Short SP DMA and BREAK](rsp.md#first-cpu-status-after-a-short-dma-break) | Independent CPU STATUS and raw MI observers, DMA overlap with HALT+BROKE, dry BREAK and settled DMA controls on NTSC |
 | 1527 | [Four-word refill across a refresh edge](cpu.md#four-word-spacing-across-an-ri-refresh-edge) | Reciprocal live and paused refresh at three launch ages, with same-page, crossing and resident controls on Expansion Pak |
+| 1529 | [Reserved KSU on a cached data load](cpu.md#reserved-ksu-on-a-cached-data-load) | Same mapped instruction PC and private KSEG0 word under KSU 0 and 3, exact AdEL frame and destination, normal continuation and TLB/Status restoration |
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
