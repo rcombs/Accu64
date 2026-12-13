@@ -2,6 +2,20 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Instruction and short-DMA matrices
+
+The candidate based on `b5de9966`, with libdragon `e356bf3f56f7` and no
+build-time exclusions, has ROM SHA-256
+`c033d8655865b3b2a9b6d6be649f78132aaa2c94298b7446085fc08b1a2c94ae`.
+Cold Default and same-boot warm `ALL` each completed 1,205 rows with
+979 passes, zero failures and 226 expected skips on the original NTSC
+N64 with Expansion Pak, direct SummerCart64 boot, four neutral responders
+and an isolated 4 Kbit EEPROM seed. All 115 added instruction/DMA rows
+match in both batches. Existing ID 1465 retains its original bounds and
+now prefills its complete compiled measurement path on every visit.
+The clean gate skipped booting the prepared current-main control.
+[Coverage, silicon controls and retained evidence](instruction-semantics.md)
+
 ## Independent Exact and Timing landing
 
 The integrated candidate uses source `c8631e8d8ed6638e3a061a7f914ff3fe32c82027` rebased onto

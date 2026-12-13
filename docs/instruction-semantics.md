@@ -194,3 +194,6 @@ python3 -B tools/generate_rsp_divider_tables.py --check
 The decoder accepts a raw packet or a cold-scope mailbox, validates its
 structure and checksum envelope. For a mailbox, it also checks that the ROM
 verdict agrees with the comparison count. The ROM performs all functional comparisons itself.
+
+[Original-console qualification](qualification/instruction-semantics.md) records
+the integrated cold/warm runs, matched controls and retained evidence.
