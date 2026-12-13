@@ -3264,3 +3264,65 @@ The configured cartridges, raw packets and paired timing
 comparisons are archived under integrated ROM SHA-256
 `e8df7cdec2721fe507e0ae49c4bb90fcad19b1147103f9417455ec07617faf09`.
 [Fixture and decoder](../rdp.md#shaded-edge-inset-with-aa-and-image-reads-controlled-independently)
+
+## Shaded edge raster X and framebuffer lanes
+
+Both NTSC direct SummerCart64 cold boots passed 136/136 TEW3
+visits and the linked TEW2 anchor. The END offers opened +240…274
+Count from the halfline-192 edge. Early CURRENT apertures were
++769…788 and +3073…3092 Count from END. The fixed CPU sampler
+at `801A8000` retains the original machine words. SP stays halted
+and the horizontal scanout window stays closed.
+
+The fixed-X lane pair uses identical draw bytes. Its four-pixel
+spans touch one versus two 64-bit words in each plane. Its
+eight-pixel spans touch two versus three with the same endpoint
+lanes. The reciprocal X pair uses the same exact physical
+addresses and returns identical color, Z and guard words. The
+passing pixels settle at color `B801` and Z `1CA0`.
+
+For the quarter-inset reject arms, these signed envelopes include
+both X positions or both lanes, both reciprocal orders, and both
+cold boots. Positive Count marks a later edge. Negative CURRENT
+bytes mark a smaller DPC CURRENT advance at the cut.
+
+| Contrast | IM_RD | CURRENT bytes, first cut | CURRENT bytes, second cut | Terminal Count | Raw MI.DP Count |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Lane 1 minus lane 0, 4 pixels | Set | −32…−16 | −80…−32 | −400…+401 | −395…+394 |
+| Lane 1 minus lane 0, 4 pixels | Clear | 0 | 0 | −399…+400 | −393…+395 |
+| Lane 1 minus lane 0, 8 pixels | Set | −48…−24 | −240…−176 | +367…+1167 | +374…+1160 |
+| Lane 1 minus lane 0, 8 pixels | Clear | −80 | −160 | −15…+785 | +375…+1162 |
+| X17 minus X16, same lane, 8 pixels | Set | 0…+24 | 0…+56 | −399…+400 | −393…+395 |
+| X17 minus X16, same lane, 8 pixels | Clear | 0 | 0 | −400…+400 | −395…+394 |
+
+Every arm already shows progress at the first cut. The first-advance
+Count brackets overlap, while the first-cut byte counts resolve a
+lane-dependent lag. Clearing IM_RD leaves the eight-pixel raw DP lag.
+Its terminal CURRENT brackets overlap in that mode. The four-pixel
+AA-off repeat retains the original inset contrast within the paired
+brackets. The shared stride moves the effective color and Z lanes
+together, so the lane penalty measures their combined traffic.
+
+The TEW2 anchor intersects both archived boots for terminal CURRENT
+and raw MI.DP, with identical command, texture, color, depth and guard
+witnesses. The original TEW2 selector and timing score remain separate.
+
+The two engines pinned by the TEW2 lock
+`75c8a87ad38612cfa6822af29d9f965a2f0bedaab236e88f15a38d99eaaa6649`
+complete every visit with all command and surface witnesses matching
+both console boots. Both early cuts and all launch brackets intersect.
+Each engine fails the new progress and IRQ checks. Mupen has zero
+lane contrast at both cursor cuts and its raw DP intervals span zero.
+Ares reports +2675…+3853 Count at X=16 and −4623…−3442 at X=17
+across the two IM_RD settings, where both physical signs are positive.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Integrated ROM | `2beaa0adec93e53115dd47ea79aaeb528f7d5acaddca5d7d55bcab59db9d4a5f` |
+| Cold mailbox ROM | `c1e95d409908075e4da326d1e97f8d0f647117432d1d37b5286b2d347d498b2c` |
+| Cold packet A | `e823e4fbebcc3a54e09bfad324c6ca46f2b60228662dff718d01e74727fcddf3` |
+| Cold packet B | `4e0da7cee65ad0ee4959dce6302fcaff3a3125d193d1e004a557c38ea55d3d9e` |
+| ares packet | `90eb1fcddf57ca4c3c7b3c86e2e106018b35fe6a2c4547fb6dda3381ae7e6812` |
+| Mupen packet | `5c0e8378fef9b90f688314b873b24cc9e1087b03ee2c9587cc72f4da8c0c0ce1` |
+
+[Fixture and decoder](../rdp.md#shaded-edge-raster-x-and-framebuffer-lanes)

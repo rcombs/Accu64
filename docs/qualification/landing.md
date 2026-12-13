@@ -5260,3 +5260,27 @@ mask and patterned-word checks. Both explicit #1137 I-cache modes
 passed all six visits and reported their selected modes.
 
 [Physical packets, masks and bracket ranges](rdp-raster.md#copy-rectangle-footprint-and-packing)
+
+## Shaded-edge framebuffer lane crossover
+
+The scored direct-SummerCart64 NTSC Expansion Pak ROM has SHA-256
+`2beaa0adec93e53115dd47ea79aaeb528f7d5acaddca5d7d55bcab59db9d4a5f`
+and uses libdragon `e356bf3f56f7` with empty exclusions. Cold Default
+and warm ALL each preserved all 1,090 exact-main verdicts. Both batches
+passed strict #1157 timing and #1163 chronology. Host checks ran 120
+tests with seven skips. Both TEW3 cold packets passed all 136 visits
+and their linked TEW2 anchor.
+
+The first integrated ROM `984a65f2…` passed both TEW3 captures and the
+warm suite. Its cold #1431 reported setup `0x2`, the empty-field
+alignment path, before any pending-wrap trial. The exact prior-main
+ROM passed both batches under the same console lease. The two #1431
+overlays are byte-identical before the repair.
+
+The repaired ROM uses the shared quiet NTSC setup. It initializes the
+sync geometry with video off and observes a complete empty field before
+stopping. The three installed pending-wrap observers compare byte for
+byte, and the original timing bands still apply. Both #1431 and #1511
+passed 20 visits in independent cold mailbox runs of the repaired link.
+
+[Scoped hardware and emulator results](rdp-raster.md#shaded-edge-raster-x-and-framebuffer-lanes)
