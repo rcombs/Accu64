@@ -583,3 +583,4 @@ finish:
 
 #include "rdp_medium_queue.inc"
 #include "rdp_medium_third.inc"
+#include "rdp_medium_latch.inc"

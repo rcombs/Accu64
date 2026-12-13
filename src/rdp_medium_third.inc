@@ -110,6 +110,22 @@ static THIRD_CODE unsigned third_second_data(struct third_row *r, unsigned secon
     return backing_ok && intact ? 0 : BAD_PAYLOAD;
 }
 
+static THIRD_CODE void third_inputs(const struct queue_row *q, unsigned second_bytes, uint32_t source,
+                                    unsigned third_bytes)
+{
+    dmem[MEDIUM_INPUT / 4] = q->source[0];
+    dmem[MEDIUM_INPUT / 4 + 1] = q->first_bytes - 1;
+    dmem[MEDIUM_INPUT / 4 + 2] = queue_rsp_pc(accu_medium_queue_ready);
+    dmem[MEDIUM_INPUT / 4 + 3] = q->source[1];
+    dmem[MEDIUM_INPUT / 4 + 4] = second_bytes - 1;
+    dmem[MEDIUM_INPUT / 4 + 5] = queue_rsp_pc(accu_medium_queue_probe) - 4 * (q->slot - THIRD_MIN_SLOT);
+    dmem[MEDIUM_THIRD_INPUT / 4] = MEDIUM_THIRD_LOCAL;
+    dmem[MEDIUM_THIRD_INPUT / 4 + 1] = source;
+    dmem[MEDIUM_THIRD_INPUT / 4 + 2] = third_bytes - 1;
+    for (unsigned i = 0; i < sizeof(struct third_taps) / 4; ++i)
+        dmem[MEDIUM_THIRD_RESULT / 4 + i] = UINT32_MAX;
+}
+
 static THIRD_CODE void third_stage(const struct third_row *r, unsigned second_bytes)
 {
     const struct queue_row *const q = &r->dma;
@@ -119,17 +135,7 @@ static THIRD_CODE void third_stage(const struct third_row *r, unsigned second_by
     const unsigned tail_before = accu_medium_third_tail_before - accu_medium_third_rsp;
     const unsigned tail_after = accu_medium_third_tail_after - accu_medium_third_rsp;
     const unsigned tail = MEDIUM_LOCAL + q->first_bytes - 4;
-    dmem[MEDIUM_INPUT / 4] = q->source[0];
-    dmem[MEDIUM_INPUT / 4 + 1] = q->first_bytes - 1;
-    dmem[MEDIUM_INPUT / 4 + 2] = queue_rsp_pc(accu_medium_queue_ready);
-    dmem[MEDIUM_INPUT / 4 + 3] = q->source[1];
-    dmem[MEDIUM_INPUT / 4 + 4] = second_bytes - 1;
-    dmem[MEDIUM_INPUT / 4 + 5] = queue_rsp_pc(accu_medium_queue_probe) - 4 * (q->slot - THIRD_MIN_SLOT);
-    dmem[MEDIUM_THIRD_INPUT / 4] = MEDIUM_THIRD_LOCAL;
-    dmem[MEDIUM_THIRD_INPUT / 4 + 1] = r->source;
-    dmem[MEDIUM_THIRD_INPUT / 4 + 2] = THIRD_BYTES - 1;
-    for (unsigned i = 0; i < sizeof(struct third_taps) / 4; ++i)
-        dmem[MEDIUM_THIRD_RESULT / 4 + i] = UINT32_MAX;
+    third_inputs(q, second_bytes, r->source, THIRD_BYTES);
     imem[probe + tail_before] = (accu_medium_third_rsp[tail_before] & 0xffff0000u) | tail;
     const uint32_t after = (accu_medium_third_rsp[tail_after] & 0xffff0000u) | tail;
     const uint32_t full = accu_medium_third_rsp[offer + 1], dram = accu_medium_third_rsp[offer + 2];
@@ -150,32 +156,34 @@ static THIRD_CODE bool third_cursor(const struct third_row *r, unsigned second_b
                             cursor - r->dma.source[1] <= second_bytes || cursor - r->source <= THIRD_BYTES);
 }
 
-static THIRD_CODE unsigned third_visit(struct third_row *r)
+static THIRD_CODE bool third_prepare(struct queue_row *q, unsigned second_bytes)
 {
-    struct queue_row *const q = &r->dma;
-    const unsigned second_bytes = sizes[READ_72] + sizes[READ_200] - q->first_bytes;
     const uint32_t base = PhysicalAddr(ACCU_SCRATCH(medium_rows));
     q->source[0] = base + SEAM;
     q->source[1] = base + QUEUE_SOURCE;
-    r->source = base + THIRD_SOURCE;
     struct medium_row setup = {.source = q->source[0]};
     if (!prime(&setup))
-        return BAD_SETUP;
+        return false;
     q->before_status = setup.before_status;
     queue_data(q, 0, q->first_bytes, true);
     queue_data(q, 1, second_bytes, true);
-    third_data(r, true);
-    third_stage(r, second_bytes);
+    return true;
+}
+
+static THIRD_CODE bool third_quiet(struct queue_row *q)
+{
     q->vi_control = vi[0];
     q->vi_h = vi[9];
     q->vi_v = vi[10];
     q->vi_beam = vi[4];
     q->ri_before = reg(RI_REFRESH);
-    if ((q->vi_control & 3) || q->vi_h || q->vi_v != 0x03ff0000u ||
-        reg(0xa4500004u) || (reg(0xa450000cu) & 0xc0000000u) ||
-        ((reg(0xa4600010u) | reg(0xa4800018u)) & 3) || *mask != MI_SP)
-        return BAD_SETUP;
+    return !(q->vi_control & 3) && !q->vi_h && q->vi_v == 0x03ff0000u &&
+           !reg(0xa4500004u) && !(reg(0xa450000cu) & 0xc0000000u) &&
+           !((reg(0xa4600010u) | reg(0xa4800018u)) & 3) && *mask == MI_SP;
+}
 
+static THIRD_CODE unsigned third_capture(struct queue_row *q, struct third_taps *results)
+{
     work.plan = (struct medium_plan){.cause = 1};
     typedef void (*run_fn)(const struct medium_plan *, struct medium_clock *, const void *);
     const void *const code = ACCU_SCRATCH(medium_code);
@@ -196,11 +204,38 @@ static THIRD_CODE unsigned third_visit(struct third_row *r)
     q->sp_rd = sp[2];
     q->sp_wr = sp[3];
     const volatile uint32_t *const taps = dmem + MEDIUM_THIRD_RESULT / 4;
-    r->taps = (struct third_taps){taps[0], taps[1], taps[2], taps[3], taps[4], taps[5], taps[6]};
+    *results = (struct third_taps){taps[0], taps[1], taps[2], taps[3], taps[4], taps[5], taps[6]};
     const unsigned end = queue_rsp_pc(accu_medium_queue_probe) + 4 * (accu_medium_third_end - accu_medium_third_rsp);
-    if ((q->sp_status & 15u) != 3 || q->sp_pc != end || r->taps.timeout ||
-        (q->raw_sp & (MI_SP | MI_DP)) != MI_SP || q->sp_rd != 0xff8 || q->sp_wr != 0xff8 ||
-        r->taps.full_before > 1 || r->taps.full_after > 1 ||
+    if ((q->sp_status & 15u) != 3 || q->sp_pc != end || results->timeout ||
+        (q->raw_sp & (MI_SP | MI_DP)) != MI_SP || results->full_before > 1 || results->full_after > 1)
+        failure |= BAD_SP;
+    return failure;
+}
+
+static THIRD_CODE unsigned third_finish(struct queue_row *q, unsigned failure)
+{
+    if (dpc[2] != report.commands || (dpc[3] & DPC_ACTIVE))
+        failure |= BAD_DP;
+    sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    fence();
+    q->ack = *mi;
+    q->ri_after = reg(RI_REFRESH);
+    return failure | (q->ack & (MI_SP | MI_DP) ? BAD_ACK : 0);
+}
+
+static THIRD_CODE unsigned third_visit(struct third_row *r)
+{
+    struct queue_row *const q = &r->dma;
+    const unsigned second_bytes = sizes[READ_72] + sizes[READ_200] - q->first_bytes;
+    r->source = PhysicalAddr(ACCU_SCRATCH(medium_rows)) + THIRD_SOURCE;
+    if (!third_prepare(q, second_bytes))
+        return BAD_SETUP;
+    third_data(r, true);
+    third_stage(r, second_bytes);
+    if (!third_quiet(q))
+        return BAD_SETUP;
+    unsigned failure = third_capture(q, &r->taps);
+    if (q->sp_rd != 0xff8 || q->sp_wr != 0xff8 ||
         !third_cursor(r, second_bytes, r->taps.dram_before) ||
         !third_cursor(r, second_bytes, r->taps.dram_after) || !third_cursor(r, second_bytes, q->sp_dram))
         failure |= BAD_SP;
@@ -229,13 +264,38 @@ static THIRD_CODE unsigned third_visit(struct third_row *r)
         (q->kind == THIRD_SHAM && (q->sp_mem != MEDIUM_QUEUE_LOCAL + second_bytes ||
                                    q->sp_dram != q->source[1] + second_bytes)))
         failure |= BAD_SP;
-    if (dpc[2] != report.commands || (dpc[3] & DPC_ACTIVE))
-        failure |= BAD_DP;
-    sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    return third_finish(q, failure);
+}
+
+static THIRD_CODE bool third_install(void)
+{
+    const unsigned probe = accu_medium_queue_probe - accu_medium_queue_rsp;
+    report.local = MEDIUM_THIRD_LOCAL;
+    report.offer_pc = queue_rsp_pc(accu_medium_queue_offer);
+    report.probe_pc = queue_rsp_pc(accu_medium_queue_probe);
+    report.cpu_pc = (uintptr_t)ACCU_SCRATCH(medium_code);
+    report.cpu_read = report.cpu_pc + 4 * (accu_medium_cpu_read - accu_medium_cpu);
+    report.cpu_dpc = report.cpu_pc + 4 * (accu_medium_cpu_dpc - accu_medium_cpu);
+    report.commands = PhysicalAddr(ACCU_SCRATCH(medium_commands));
+    report.command_end = report.commands;
+    if (!accu_probe_quiet_ntsc_video())
+        return false;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    *mask = 0x556;
     fence();
-    q->ack = *mi;
-    q->ri_after = reg(RI_REFRESH);
-    return failure | (q->ack & (MI_SP | MI_DP) ? BAD_ACK : 0);
+    const size_t code_bytes = 4 * (accu_medium_cpu_end - accu_medium_cpu);
+    const unsigned words = accu_medium_third_end - accu_medium_third_rsp;
+    if (code_bytes > MEDIUM_CODE_BYTES || report.probe_pc + words * 4 > 4096)
+        return false;
+    accu_install_code(ACCU_SCRATCH(medium_code), accu_medium_cpu, code_bytes);
+    for (unsigned i = 0; i < probe; ++i)
+        imem[i] = accu_medium_queue_rsp[i];
+    for (unsigned i = 0; i < accu_medium_third_inputs_end - accu_medium_third_inputs; ++i)
+        imem[(THIRD_INPUT_PC - MEDIUM_RSP_ENTRY) / 4 + i] = accu_medium_third_inputs[i];
+    for (unsigned i = 0; i < words; ++i)
+        imem[probe + i] = accu_medium_third_rsp[i];
+    fence();
+    return true;
 }
 
 THIRD_CODE void accu_rdp_medium_third(struct accu_result *result)
@@ -249,41 +309,14 @@ THIRD_CODE void accu_rdp_medium_third(struct accu_result *result)
     const size_t bytes = sizeof report + THIRD_ROWS * sizeof(struct third_row);
     memset(&report, 0, bytes);
     struct third_row *const rows = (void *)report.row;
-    const unsigned probe = accu_medium_queue_probe - accu_medium_queue_rsp;
     report.magic = THIRD_MAGIC;
     report.version = 3;
     report.count = THIRD_ROWS;
     report.stride = sizeof *rows;
-    report.local = MEDIUM_THIRD_LOCAL;
-    report.offer_pc = queue_rsp_pc(accu_medium_queue_offer);
-    report.probe_pc = queue_rsp_pc(accu_medium_queue_probe);
-    report.cpu_pc = (uintptr_t)ACCU_SCRATCH(medium_code);
-    report.cpu_read = report.cpu_pc + 4 * (accu_medium_cpu_read - accu_medium_cpu);
-    report.cpu_dpc = report.cpu_pc + 4 * (accu_medium_cpu_dpc - accu_medium_cpu);
-    report.commands = PhysicalAddr(ACCU_SCRATCH(medium_commands));
-    report.command_end = report.commands;
-    if (!accu_probe_quiet_ntsc_video()) {
+    if (!third_install()) {
         report.flags = BAD_SETUP;
         goto finish;
     }
-    C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    *mask = 0x556;
-    fence();
-    const size_t code_bytes = 4 * (accu_medium_cpu_end - accu_medium_cpu);
-    const unsigned words = accu_medium_third_end - accu_medium_third_rsp;
-    if (code_bytes > MEDIUM_CODE_BYTES || report.probe_pc + words * 4 > 4096) {
-        report.flags = BAD_SETUP;
-        goto finish;
-    }
-    accu_install_code(ACCU_SCRATCH(medium_code), accu_medium_cpu, code_bytes);
-    for (unsigned i = 0; i < probe; ++i)
-        imem[i] = accu_medium_queue_rsp[i];
-    for (unsigned i = 0; i < accu_medium_third_inputs_end - accu_medium_third_inputs; ++i)
-        imem[(THIRD_INPUT_PC - MEDIUM_RSP_ENTRY) / 4 + i] = accu_medium_third_inputs[i];
-    for (unsigned i = 0; i < words; ++i)
-        imem[probe + i] = accu_medium_third_rsp[i];
-    fence();
-
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < THIRD_VISIT_ROWS; ++i) {
             struct third_row *const r = &rows[report.complete++];

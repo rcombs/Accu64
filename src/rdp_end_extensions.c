@@ -5688,7 +5688,11 @@ static void short_rows_queue_dispatch(struct accu_result *result)
 __attribute__((section(".text.accu64.after_scopes.final.28.medium_third_select"), noipa))
 static void short_rows_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == MEDIUM_QUEUE_THIRD_SCOPE) {
+    const unsigned scope = accu_memory_map_argument();
+    if (scope == MEDIUM_QUEUE_LATCH_SCOPE) {
+        row_count = 0;
+        accu_rdp_medium_latch(result);
+    } else if (scope == MEDIUM_QUEUE_THIRD_SCOPE) {
         row_count = 0;
         accu_rdp_medium_third(result);
     } else {
