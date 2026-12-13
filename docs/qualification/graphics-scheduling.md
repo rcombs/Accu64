@@ -2870,3 +2870,47 @@ candidate intervals. The standalone schedule and timing windows were
 measured on Accu64's own lists and buffers.
 The observer receipt `camera-q2404-audio-phase-castle-opening-01.json`
 has SHA-256 `469db38da8840bb6e6e34d72cb5895d658a4f492912da313bfb24dde02446a86`.
+
+## Shaded 0D image-read and Z under AA0 scanout
+
+Two independent direct SummerCart64 cold NTSC boots passed
+all 48 visits each. Every paired offer has intersecting release
+and final-END brackets. The 48 visits on each boot reproduce
+the producer ledger, command hashes, colors and depths of
+the original narrow-long far-clear linear case. The separately
+cold-booted blank profile keeps both of its original layouts
+and passes all 48 visits. The combined ROM uses the unchanged
+172-byte RSP producer and the original physical color, depth
+and scanout addresses `1AF020`, `1BF820`, and `1D0000`.
+
+Ranges are signed visible-minus-H_START-zero Count, formed
+within each reciprocal visit and then pooled across both boots.
+Each row contains six phase-matched comparisons.
+
+| Halfline | Image read | Z | Terminal CURRENT | Raw MI.DP |
+| ---: | --- | --- | ---: | ---: |
+| 114 | Off | Off | +8,003…+11,259 | +8,498…+11,285 |
+| 114 | On | Off | +20,123…+37,888 | +21,153…+37,891 |
+| 114 | Off | On | +22,625…+37,987 | +23,366…+39,007 |
+| 114 | On | On | +17,008…+42,449 | +18,035…+42,448 |
+| 242 | Off | Off | +7,981…+9,560 | +8,488…+10,021 |
+| 242 | On | Off | +20,107…+23,027 | +20,112…+24,048 |
+| 242 | Off | On | +26,312…+32,514 | +27,342…+33,543 |
+| 242 | On | On | +28,007…+75,263 | +28,869…+76,282 |
+
+At halfline 114, the terminal CURRENT interaction between
+image read and Z in the visible penalty stays negative in
+each matched visit. At 242 it takes both signs across the
+matched visits. The decoder retains the individual clocks,
+unread checkpoints and per-visit interactions.
+
+Both selected engines under lock
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`
+complete all 48 visit and render checks, with all 24 phase
+pairs available. They retain consumer contrasts spanning zero
+and miss the paired timing grade.
+
+The exact console packets, ROMs, ELF, verification of the
+original command and output witnesses, and native receipts are
+in `Accu64Validation/runs/28e4336af14c2b3ce55026f18d4766781e37a2107a093061131c2bb863df72ed`.
+[Fixture and decoder](../rdp.md#shaded-0d-image-read-and-z-under-aa0-scanout)

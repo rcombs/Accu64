@@ -2,6 +2,51 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Shaded 0D image-read and Z under AA0 scanout
+
+The unconfigured ROM displays `5636727` on main `f7d9143d`
+with the #1140 scanout scope. Its SHA-256 is
+`28e4336af14c2b3ce55026f18d4766781e37a2107a093061131c2bb863df72ed`.
+It uses libdragon `e356bf3f56f7` with no exclusions.
+Direct SummerCart64 boot used an NTSC N64, Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and warm `ALL` each completed 1,086 rows with
+zero verdict changes. There were 45 changed timing rows and
+97 changed observations. The #1157 timing bands passed
+both batches. Host tests ran 120 cases with seven skips.
+
+Both [shaded cold scopes](graphics-scheduling.md#shaded-0d-image-read-and-z-under-aa0-scanout)
+passed all 48 visits. The original blank far-clear #1433
+profile passed 48 visits on a separate cold boot. The #1140
+AA0 holdout passed all 16 arms on the combined build, and
+the stopped-VI #1140 row matched in both integrated batches.
+The archive keyed by the unconfigured ROM SHA-256 retains
+the scoped ROMs, layout verification, raw and decoded packets,
+and exact selected emulator receipts.
+
+## Compare-only Z blending under AA0 scanout
+
+The unconfigured ROM displays `f650719` on main `f7d9143d`
+and has SHA-256
+`b00eee0f259e0b7f73c14c61597b1fa5d3de15250b39dac24e2bfb5e81dfc6c8`.
+It uses libdragon `e356bf3f56f7` with no exclusions.
+Direct SummerCart64 boot used an NTSC N64, Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM.
+
+Cold Default and same-boot warm `ALL` each completed
+1,086 rows with 417 matches, 145 timings in range, 300
+observations, one expected fault and 223 expected skips.
+There were zero verdict changes, 43 changed timing rows
+and 101 changed observations. The stopped-VI #1140 row
+matched and the #1157 timing bands passed in both batches.
+Host tests ran 120 cases with seven skips.
+
+Both [BVS1 cold scopes](rdp-raster.md#compare-only-z-blending-under-aa0-scanout)
+passed all 16 arms. The archive keyed by the unconfigured
+ROM SHA-256 retains the scoped ROM, firmware and reference
+build identities, raw packets, decoder and suite reports.
+
 ## On-demand texture-source row history
 
 The integrated ROM displays `709ddd1` and is based on `f7d9143`.

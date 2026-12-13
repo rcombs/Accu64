@@ -1959,6 +1959,49 @@ The exact scored ROM is `597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4
 The validation archive is at `Accu64Validation/runs/597295ca3f8ea1b72629734f80460a3c88bff70aeb04fa5aa3070c4de2028108/`.
 [Scoped fixture and decoder](../rdp.md#raster-service-across-draw-footprints-and-bursts)
 
+## Compare-only Z blending under AA0 scanout
+
+Both SummerCart64 direct cold NTSC boots passed all 16 BVS1
+arms with an Expansion Pak. The two reciprocal passes per boot
+ran the same 4,304-byte #1140 lists and exact surface witnesses.
+The scoped AA0 framebuffer at `227E40` is disjoint from the color
+and depth targets at `260000` and `280000`. The commands remain
+at `270000`. The fixed launcher at `801A8000` places the END
+write on halfline 192 with opening brackets inside +238…+272
+Count from the edge. All four pairs per arm have a common
+opening interval. Both SP and AI are idle.
+
+The signed differences below subtract the H_START-zero visit
+in the same pass. Values include the independent Count
+brackets for each event.
+
+| Arm | Terminal CURRENT delta | Raw MI.DP delta |
+| --- | ---: | ---: |
+| Image read and force blend | +39,859…+40,305 | +43,332…+43,700 |
+| Both bits cleared | +27,314…+27,644 | +29,752…+30,067 |
+| Zero area | +6,715…+7,014 | +7,399…+7,638 |
+| Padded NOP | +236…+332 | +290…+357 |
+
+The blend-minus-bits-cleared interaction is +12,311…+12,902
+Count at terminal CURRENT and +13,376…+13,739 at raw MI.DP.
+At the +131,072 cut, the blended blank list has fetched 2,208
+bytes. The visible list has fetched 1,840–2,048 bytes.
+The bits-cleared visits give 2,768 and 2,608 respectively.
+The raw brackets and device words accompany all cuts.
+
+Both exact selected references under lock
+`3173caabde481b0e0b9b06f7c87519eee62100ae0df71b6b10d6990f4a021f26`
+complete all arms with the original render and guard witnesses.
+Both miss the paired timing checks. Their blended terminal
+CURRENT contrast spans −33…+73 Count in ares and −44…+8
+Count in Mupen. Their raw DP contrasts span −48…+29
+and −108…+76 respectively.
+
+The complete ROMs, ELF, handoff revisions, older stopped-VI
+qualification and reference packet provenance are retained in
+`Accu64Validation/runs/b00eee0f259e0b7f73c14c61597b1fa5d3de15250b39dac24e2bfb5e81dfc6c8`.
+[Fixture and decoder](../rdp.md#compare-only-z-blending-under-aa0-scanout)
+
 ## Textured depth placement across draw footprints
 
 Two independent cold direct SummerCart64 boots on NTSC with an Expansion
