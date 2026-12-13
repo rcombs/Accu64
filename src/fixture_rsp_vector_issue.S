@@ -58,7 +58,7 @@ accu_rvi_restore:
 accu_rvi_restore_end:
 
     .balign 8
-    .globl accu_rvi_worker, accu_rvi_body, accu_rvi_signal, accu_rvi_break, accu_rvi_worker_end
+    .globl accu_rvi_worker, accu_rvi_body, accu_rvi_signal, accu_rvi_break, accu_rvi_worker_end, accu_rvi_results
 accu_rvi_worker:
     ori $1,$zero,RVI_ITERATIONS
     or $2,$zero,$zero
@@ -88,6 +88,7 @@ accu_rvi_signal:
     b .Lbody
      ori $1,$zero,RVI_ITERATIONS
 .Lresults:
+accu_rvi_results:
     sw $2,RVI_OUTPUT($zero)
     sw $4,RVI_OUTPUT+4($zero)
     sw $6,RVI_OUTPUT+8($zero)

@@ -143,3 +143,248 @@ accu_rvd_tap:
      addiu  $sp,$sp,80
     .org accu_rvd_cpu+FG_CODE_BYTES
 accu_rvd_cpu_end:
+
+    /* Live VI compare driver. The leaf IRQ path uses the saved s-registers
+       and never touches the foreground's timestamps, stack or poll state. */
+    .section .text.accu64.after_scopes.final.38.rsp_vi_compare_cpu,"ax",@progbits
+    .balign 32
+    .globl accu_rvc_cpu, accu_rvc_cpu_end, accu_rvc_release, accu_rvc_dma, accu_rvc_irq, accu_rvc_signal
+accu_rvc_cpu:
+    addiu   $sp,$sp,-80
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    sd      $fp,64($sp)
+    move    $v0,$a1
+    lw      $t7,0($a0)               /* raw MI bit, or zero for interrupt visit */
+    lw      $t8,4($a0)               /* release from fresh beam anchor */
+    lw      $t9,8($a0)               /* first raw poll from anchor */
+    lw      $t6,12($a0)              /* interrupt delivery status */
+    move    $s0,$zero
+    move    $s1,$zero
+    move    $s2,$zero
+    move    $s3,$zero
+    move    $s4,$zero
+    move    $s5,$zero
+    move    $s6,$zero
+    move    $s7,$zero
+    move    $fp,$zero
+    addiu   $t0,$a2,accu_rvc_cpu_end-accu_rvc_cpu
+1:  cache   0x14,0($a2)
+    addiu   $a2,$a2,32
+    bne     $a2,$t0,1b
+     nop
+    lui     $t2,0xa440
+    mfc0    $a3,$9
+    lui     $a2,0x0030
+2:  mfc0    $v1,$9
+    lw      $t0,16($t2)
+    andi    $t0,$t0,0x3fe
+    addiu   $t0,$t0,-158
+    beqz    $t0,3f
+     subu   $t1,$v1,$a3
+    sltu    $t1,$t1,$a2
+    bnez    $t1,2b
+     nop
+    b       .Lrvc_restore
+     li     $v0,1
+3:  mfc0    $t5,$9
+    lw      $t0,16($t2)
+    mfc0    $a0,$9
+    andi    $t0,$t0,0x3fe
+    addiu   $t0,$t0,-160
+    beqz    $t0,4f
+     subu   $t1,$a0,$a3
+    move    $v1,$t5
+    sltu    $t1,$t1,$a2
+    bnez    $t1,3b
+     nop
+    b       .Lrvc_restore
+     li     $v0,1
+4:  sw      $zero,16($t2)           /* clear inherited VI before this compare */
+    sync
+    mtc0    $t6,$12
+    nop
+    nop
+    nop
+    addu    $t8,$t8,$a0
+    addu    $t9,$t9,$a0
+    lui     $t2,0xa404
+    li      $a3,FG_RELEASE
+    gate    $t8
+    mfc0    $t3,$9
+accu_rvc_release:
+    sw      $a3,16($t2)
+    sync
+    mfc0    $t4,$9
+    addiu   $t8,$t4,56
+    li      $a3,319
+    gate    $t8
+    mfc0    $t5,$9
+accu_rvc_dma:
+    sw      $a3,8($t2)              /* NOP in the quiet visit */
+    sync
+    mfc0    $t6,$9
+    ori     $t8,$zero,60000
+    addu    $t8,$t8,$a0             /* common close, safely before another compare */
+    move    $a1,$zero
+    move    $a2,$zero
+    move    $a3,$zero
+    beqz    $t7,.Lrvc_irq_wait
+     lui    $t2,0xa430
+    gate    $t9
+    b       .Lrvc_poll
+     nop
+.Lrvc_irq_wait:
+    mfc0    $t9,$9
+    bnez    $s0,.Lrvc_after_irq
+     subu   $t0,$t9,$t8
+    bltz    $t0,.Lrvc_irq_wait
+     nop
+    b       .Lrvc_close
+     nop
+.Lrvc_after_irq:
+    /* The IRQ path takes no foreground MMIO sample before the decision.
+       The handler's last known negative can seed the BREAK bracket. */
+    li      $t7,1
+    andi    $t0,$s1,1
+    bnez    $t0,.Lrvc_poll
+     move   $a1,$t3
+    andi    $t0,$fp,1
+    bnez    $t0,.Lrvc_poll
+     move   $a1,$s0
+    beqz    $s6,.Lrvc_poll
+     move   $a1,$s4
+    move    $a1,$s6
+.Lrvc_poll:
+    mfc0    $t9,$9
+    lw      $a3,8($t2)
+    mfc0    $a2,$9
+    and     $t1,$a3,$t7
+    bnez    $t1,.Lrvc_close
+     subu   $t0,$a2,$t8
+    bgez    $t0,.Lrvc_close
+     move   $a1,$t9
+    addiu   $t9,$t9,32
+    gate    $t9
+    b       .Lrvc_poll
+     nop
+.Lrvc_close:
+    gate    $t8
+    mfc0    $t0,$12
+    addiu   $t1,$zero,-2
+    and     $t0,$t0,$t1
+    mtc0    $t0,$12
+    nop
+    nop
+    nop
+    sw      $v1,0($v0)
+    sw      $a0,4($v0)
+    sw      $t3,8($v0)
+    sw      $t4,12($v0)
+    sw      $t5,16($v0)
+    sw      $t6,20($v0)
+    sw      $a1,24($v0)
+    sw      $a2,28($v0)
+    sw      $a3,32($v0)
+    sw      $s0,36($v0)
+    sw      $s1,40($v0)
+    sw      $s2,44($v0)
+    sw      $s3,48($v0)
+    sw      $s4,52($v0)
+    sw      $s5,56($v0)
+    sw      $s6,60($v0)
+    sw      $s7,64($v0)
+    sw      $fp,68($v0)
+    move    $v0,$zero
+.Lrvc_restore:
+    ld      $fp,64($sp)
+    ld      $s7,56($sp)
+    ld      $s6,48($sp)
+    ld      $s5,40($sp)
+    ld      $s4,32($sp)
+    ld      $s3,24($sp)
+    ld      $s2,16($sp)
+    ld      $s1,8($sp)
+    ld      $s0,0($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+
+    .balign 32
+accu_rvc_irq:
+    mfc0    $k0,$13
+    nop
+    andi    $k1,$k0,0x7c
+    bnez    $k1,.Lrvc_other
+     andi   $k1,$k0,0x400
+    beqz    $k1,.Lrvc_other
+     nop
+    mfc0    $s0,$9
+    lui     $k0,0xa430
+    lw      $s1,8($k0)
+    andi    $k1,$s1,8
+    beqz    $k1,.Lrvc_other
+     lui    $k0,0xa404
+    mfc0    $s2,$9
+    lw      $s3,16($k0)
+    mfc0    $s4,$9
+    andi    $k1,$s3,1
+    bnez    $k1,1f
+     li     $k1,0x400
+    mfc0    $s5,$9
+accu_rvc_signal:
+    sw      $k1,16($k0)
+    sync
+    lw      $s7,16($k0)
+    mfc0    $s6,$9
+1:  lui     $k0,0xa440
+    sw      $zero,16($k0)
+    sync
+    lui     $k0,0xa430
+    lw      $fp,8($k0)
+    /* No further exception can enter this observer before cleanup. */
+    mfc0    $k0,$12
+    addiu   $k1,$zero,-2
+    nop
+    and     $k0,$k0,$k1
+    mtc0    $k0,$12
+    nop
+    nop
+    nop
+    eret
+     nop
+.Lrvc_other:
+    j       inthandler
+     nop
+    .balign 32
+accu_rvc_cpu_end:
+
+    .section .rodata.accu64.after_scopes.final.38.rsp_vi_compare_sp,"a",@progbits
+    .balign 8
+    .globl accu_rvc_sp, accu_rvc_sp_end, accu_rvc_loop_a, accu_rvc_loop_b, accu_rvc_results_a, accu_rvc_results_b
+accu_rvc_sp:
+    andi    $6,$1,15
+accu_rvc_loop_a:
+    bnez    $6,accu_rvc_loop_a      /* fixed relative target installed with old body */
+     nop
+    mfc0    $6,$4                  /* RSP status, including the CPU's SIG0 request */
+    nop
+    andi    $6,$6,0x80
+    bnez    $6,2f
+     nop
+accu_rvc_loop_b:
+    bnez    $1,accu_rvc_loop_b
+     or     $6,$zero,$zero
+accu_rvc_results_a:
+    b       accu_rvc_results_a
+     nop
+2:  ori     $4,$zero,1             /* request actually consumed by the RSP */
+accu_rvc_results_b:
+    b       accu_rvc_results_b
+     or     $6,$zero,$zero
+accu_rvc_sp_end:

@@ -1,6 +1,7 @@
 #include "memory_map.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "rdp_vi.h"
 #include "rsp_foreground.h"
 #include "rsp_vector_issue.h"
 #include "scratch_code.h"
@@ -431,10 +432,20 @@ static RVD_TEXT(other_scope) void run_other_scope(struct accu_result *result)
         accu_test_rsp_foreground(result);
 }
 
+#include "rsp_vi_compare.inc"
+
+static RVC_TEXT(dispatch_other) void rvc_dispatch_other(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == RVC_SCOPE)
+        rvc_run(result);
+    else
+        run_other_scope(result);
+}
+
 RVI_TEXT(dispatch) void accu_rsp_foreground_dispatch(struct accu_result *result)
 {
     if (accu_memory_map_argument() == RVI_SCOPE)
         run_vector(result);
     else
-        run_other_scope(result);
+        rvc_dispatch_other(result);
 }
