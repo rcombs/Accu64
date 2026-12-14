@@ -2,6 +2,28 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Beam-store setup and launch
+
+The #1362:4 change in `4a68e06a` was qualified on main `8dd51ed7`
+with pinned libdragon `e356bf3f56f7` and no build-time exclusions.
+The tested ROM displays the base revision and has SHA-256
+`a7d5ffea2ba882f05a141f1e9a2398b4daac36e61baed6bbcecc40ba9fd1c129`.
+Cold Default and same-boot warm `ALL` each completed 1,315 rows
+with 1,074 passes, 241 expected skips and zero failures. The original
+NTSC console used an Expansion Pak, direct SummerCart64 boot, four
+neutral controllers and an isolated 4 Kbit EEPROM seed. The clean
+gate skipped booting the prepared main control.
+
+Two ordinary cold boots and two cold boots with relocated and delayed
+SDK copies each passed all 48 version 15 arms. The 980-byte scratch
+worker was identical in both builds. Each store window opened
+131 CP0 Count after the line-104 detection stamp. The first cold
+store took 24–25 Count and the paced copy took 23–24 Count in all four
+captures. The ordinary build also passed profiles `1362:1`, `1362:2`,
+`1362:3`, `1362:5` and `1362:6`. The host suite ran 164 tests with
+nine optional optical skips. The archive keyed by the tested ROM
+digest contains both ROMs, the USB transcripts and raw scope packets.
+
 ## Library-independent timing fixtures
 
 The candidate on main `901b88c5` uses libdragon `e356bf3f56f7`
