@@ -1536,3 +1536,51 @@ with zero failures, unexpected skips or changed outcomes.
 The strict #1157, #1158 and #1163 checks passed in both
 generations. Host checks ran 133 tests with seven optional
 skips.
+
+## LoadBlock service with one early VI_CURRENT read
+
+Both direct NTSC SummerCart64 cold boots passed all 64 visits of
+LBL1 (#1510 parameter `0000000F`) on scope ROM
+`14e4551e06cdfa321667d611be86143944397373dd4a0e25be1fb990f2ebdca6`.
+An untimed LoadTile initializes all of TMEM in each visit. Raw MI.VI
+brackets halfline 24 and halfline 192. The single
+VI_CURRENT read at the early edge precedes the measured END offer
+by 250,414 to 250,486 Count. The common END aperture at halfline
+192 is +229 to +246 Count in both directions, intersecting the
+LBC1 holdout at +241 to +246. The holdout passes all 96 visits on
+the new build.
+
+| Upload | Visible minus closed DPC_TMEM ticks | Terminal CURRENT, Count | Raw MI.DP, Count |
+| --- | ---: | ---: | ---: |
+| 3,200 bytes, DXT 103 | +190 to +202 | +82 to +302 | +88 to +298 |
+| 2,048 bytes, DXT 256 | +106 to +118 | −15 to +205 | +86 to +297 |
+
+The masks record zero DPC_TMEM ticks. Pinned ares `4fd6942` and selected Mupen core `36622d2d` pass all
+64 functional visits with matched openings and record zero DPC_TMEM
+ticks for both uploads. The earlier pilot, which uses the original
+narrow TMEM primer, also compares the exact detached Mupen beam
+treatments from manifest
+`2f81860f8bfad735a7932e351d0be6daa4ef0c21246ad414dac83c0fbb00c573`.
+The latched variant records 1,294 ticks in both states. The running
+beam keeps 1,294 closed and gives 1,486 visible, a +192-tick
+interaction. Both record zero for the short upload. Separate pilot
+ROM and native receipts preserve that comparison.
+
+The two physical raw LBL1 packets are
+`4e706c9249f6d94feba390576fa5f6d8c7fb219b872acb1fee3491dec2c4fa84`
+and `86b7d5005a6f74b0f6cd0e6fe831abb3c754c6ce3b7f8265f539cc60a5427efc`.
+The scoped ROM hash names the validation archive.
+
+The ROM used for the landing gate is
+`4ac88d9b80947561da2c52f136efb2308e4949cf034ec24b01ebdad981fcfa5e`.
+Cold Default and same-boot warm ALL each completed 1,242 rows with
+1,016 passing results, 226 expected skips and zero failures. Verdicts
+agree by ID, including the independent #1157, #1158 and #1163 checks.
+The zero-failure gate skipped booting the prepared main control.
+
+The controller rerun after an intervening #24 run exports 21,576 raw
+bytes identical to USB across 52 optical chunks on four screens.
+A separate forced compare timeout exports the same incomplete
+21,640-byte mailbox over USB and optical.
+
+[Fixture, controller option and decoder](../rdp.md#loadblock-with-stale-vi_current)
