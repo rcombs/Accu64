@@ -173,7 +173,7 @@ RESUME_EDGE_CODE static void visible_resume_edges(struct accu_result *result)
 
 RESUME_EDGE_CODE static void select_visible_resume(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RDP_VI_RESUME_EDGES)
+    if (accu_test_argument() == RDP_VI_RESUME_EDGES)
         visible_resume_edges(result);
     else
         visible_resume_case(result);

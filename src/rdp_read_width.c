@@ -243,7 +243,7 @@ void accu_rdp_second_yield_textured_profile(struct accu_result *);
 
 void accu_rdp_second_yield_textured_scopes(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_READ_WIDTH)
+    if (accu_test_argument() == ACCU_RDP_READ_WIDTH)
         read_width(result);
     else
         accu_rdp_second_yield_textured_profile(result);

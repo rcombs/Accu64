@@ -162,7 +162,7 @@ static PHASE_LATE(run) void si_posted_phase(struct accu_result *result)
 
 static PHASE_LATE(dispatch) void si_posted_phase_profiles(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SI_POSTED_PHASE_SCOPE)
+    if (accu_test_argument() == ACCU_SI_POSTED_PHASE_SCOPE)
         si_posted_phase(result);
     else
         si_posted_profiles(result);

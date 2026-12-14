@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "si_sp_publication.h"
 #include "accu64.h"
 #include "memory_map.h"
@@ -1755,7 +1756,7 @@ static void si_read_dwell(struct accu_result *r);
 static void si_read_repeat(struct accu_result *r);
 static void rapid_batch(struct accu_result *r)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == ACCU_SI_READ_STREAM_SCOPE)
         si_read_stream(r);
     else if (scope == ACCU_SI_READ_DWELL_SCOPE)
@@ -1780,66 +1781,130 @@ static void si_reset_four_profile(struct accu_result *);
 
 void accu_si_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const struct accu_parameter_range ranges_551[] = {
+    {0x10, 0x18, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_551 = {
+    .ranges = ranges_551,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_557[] = {
+    {0x4, 0x4, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_557 = {
+    .ranges = ranges_557,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_558[] = {
+    {0x4, 0x8, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_558 = {
+    .ranges = ranges_558,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_559[] = {
+    {0x4, 0x14, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_559 = {
+    .ranges = ranges_559,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_551 = {
+    .parameters = &parameters_551
+};
+
+const struct accu_test_meta accu_meta_557 = {
+    .parameters = &parameters_557
+};
+
+const struct accu_test_meta accu_meta_558 = {
+    .parameters = &parameters_558
+};
+
+const struct accu_test_meta accu_meta_559 = {
+    .parameters = &parameters_559
+};
+
 ACCU_TEST_TABLE(accu_si_tests) = {
-    /* Establish one interrupt, one destination and a retained final burst. */
-    {500, "si.read.single-destination", single, .emit = accu_si_report},
-    /* Isolate each busy write and then put both writes in the same window. */
-    {501, "si.read.busy-address-rejected", busy_address, .emit = accu_si_report},
-    {502, "si.read.busy-start-rejected", busy_read, .emit = accu_si_report},
-    {503, "si.read.busy-address-start-rejected", busy_address_read, .emit = accu_si_report},
-    /* A fresh address after acknowledgement really selects B. */
-    {504, "si.read.separate-destinations", separated, .emit = accu_si_report},
-    /* Trigger without an address to observe the retained +56 cursor. The
-       busy retarget control retains A while the accepted retarget uses B. */
-    {505, "si.read.unaddressed-overlap-8", current_overlap, .emit = accu_si_report},
-    {506, "si.read.rejected-address-overlap-8", rejected_overlap, .emit = accu_si_report},
-    {507, "si.read.separate-then-overlap-8", separate_overlap, .emit = accu_si_report},
-    /* Capture the raw ID or the full no-response header and untouched bytes. */
-#define PORT_INFO(port, label) ACCU_OBSERVATION(510 + port, "si.pif.info." #label, info_##label, .emit = accu_si_report),
-    PER_PORT(PORT_INFO)
-    /* Verify neutral bytes for standard pads and unchanged bytes for absent ports. */
-#define PORT_BUTTONS(port, label) ACCU_ON_DEMAND(514 + port, "si.pif.neutral-read." #label, buttons_##label, .emit = accu_si_report),
-    PER_PORT(PORT_BUTTONS)
-    ACCU_ON_DEMAND(518, "si.pif.neutral-read.batch", buttons_batch, .emit = accu_si_report),
-    ACCU_OBSERVATION(519, "si.pif.info.batch-masks", presence_batch, .emit = accu_si_report),
-    /* Report Count windows without imposing an unmeasured hardware timing band. */
-#define PORT_MIN(port, label) ACCU_OBSERVATION(POLL_MIN_ID + port, "si.pif.read-window-min." #label, min_##label, .emit = accu_si_report),
-    PER_PORT(PORT_MIN)
-    ACCU_OBSERVATION(POLL_MIN_ID + PORTS, "si.pif.read-window-min.batch", min_batch, .emit = accu_si_report),
-#define PORT_MAX(port, label) ACCU_OBSERVATION(POLL_MAX_ID + port, "si.pif.read-window-max." #label, max_##label, .emit = accu_si_report),
-    PER_PORT(PORT_MAX)
-    ACCU_OBSERVATION(POLL_MAX_ID + PORTS, "si.pif.read-window-max.batch", max_batch, .emit = accu_si_report),
-#define PORT_READ_TIMING(port, label) {READ_TIMING_ID + port, "si.pif.read-timing." #label, read_timing_##label, .emit = accu_si_report},
-    PER_PORT(PORT_READ_TIMING)
-    {READ_TIMING_ID + PORTS, "si.pif.read-timing.batch", read_timing_batch, .emit = accu_si_report},
-#define PORT_INFO_TIMING(port, label) {INFO_TIMING_ID + port, "si.pif.info-timing." #label, info_timing_##label, .emit = accu_si_report},
-    PER_PORT(PORT_INFO_TIMING)
-    {INFO_TIMING_ID + PORTS, "si.pif.info-timing.batch", info_timing_batch, .emit = accu_si_report},
-#define PORT_RESET_TIMING(port, label) {RESET_TIMING_ID + port, "si.pif.reset-timing." #label, reset_timing_##label, .emit = accu_si_report},
-    PER_PORT(PORT_RESET_TIMING)
-    {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch, .emit = accu_si_report},
-    {SI_VIS_NO_WIRE, "si.read.visibility-no-wire", visibility_no_wire, .emit = accu_si_report},
-    {SI_VIS_P1, "si.read.visibility-p1", visibility_p1, .emit = accu_si_report},
-#define PORT_RAPID(port, label) {547 + port, "si.pif.rapid-read." #label, rapid_##label, .emit = accu_si_report},
-    PER_PORT(PORT_RAPID)
-    {SI_RAPID_BATCH, "si.pif.rapid-read.batch", rapid_batch, .emit = accu_si_report},
-    {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire, .emit = accu_si_report},
-    {SI_BURST_P1, "si.read.burst-p1", si_burst_p1, .emit = accu_si_report},
-    {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2, .emit = accu_si_report},
-    {SI_BURST_READ_3, "si.read.burst-three", si_burst_read_3, .emit = accu_si_report},
-    {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4, .emit = accu_si_report},
-    {SI_BURST_RESET_1, "si.reset.burst-one", si_reset_one_scope, .emit = accu_si_report},
-    {SI_BURST_RESET_4, "si.reset.burst-four", si_reset_four_profile, .emit = accu_si_report},
-    ACCU_ON_DEMAND(SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner, .emit = accu_si_report),
-#define PORT_SHORT_TIMING(port, label) ACCU_ON_DEMAND(SHORT_TIMING_ID + port, "si.pif.read-timing-3us." #label, short_timing_##label, .emit = accu_si_report),
-    PER_PORT(PORT_SHORT_TIMING)
-    ACCU_ON_DEMAND(SHORT_TIMING_ID + PORTS, "si.pif.read-timing-3us.batch", short_timing_batch, .emit = accu_si_report),
-    ACCU_ON_DEMAND(575, "si.pif.fixture-read60.p1", fixture_single, .emit = accu_si_report),
-    ACCU_ON_DEMAND(576, "si.pif.fixture-read12.batch", fixture_batch, .emit = accu_si_report),
-    ACCU_ON_DEMAND(577, "si.pif.rx-size-bounds", rx_size_bounds, .emit = accu_si_report),
-#define PORT_SHORT23_TIMING(port, label) ACCU_ON_DEMAND(SHORT23_TIMING_ID + port, "si.pif.read-timing-2.3us." #label, short23_timing_##label, .emit = accu_si_report),
-    PER_PORT(PORT_SHORT23_TIMING)
-    ACCU_ON_DEMAND(SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch, .emit = accu_si_report),
+    {500, "si.read.single-destination", single, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {501, "si.read.busy-address-rejected", busy_address, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {502, "si.read.busy-start-rejected", busy_read, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {503, "si.read.busy-address-start-rejected", busy_address_read, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {504, "si.read.separate-destinations", separated, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {505, "si.read.unaddressed-overlap-8", current_overlap, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {506, "si.read.rejected-address-overlap-8", rejected_overlap, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {507, "si.read.separate-then-overlap-8", separate_overlap, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {510 + 0, "si.pif.info." "p1", info_p1, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {510 + 1, "si.pif.info." "p2", info_p2, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {510 + 2, "si.pif.info." "p3", info_p3, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {510 + 3, "si.pif.info." "p4", info_p4, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {514 + 0, "si.pif.neutral-read." "p1", buttons_p1, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {514 + 1, "si.pif.neutral-read." "p2", buttons_p2, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {514 + 2, "si.pif.neutral-read." "p3", buttons_p3, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {514 + 3, "si.pif.neutral-read." "p4", buttons_p4, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {518, "si.pif.neutral-read.batch", buttons_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {519, "si.pif.info.batch-masks", presence_batch, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MIN_ID + 0, "si.pif.read-window-min." "p1", min_p1, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MIN_ID + 1, "si.pif.read-window-min." "p2", min_p2, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MIN_ID + 2, "si.pif.read-window-min." "p3", min_p3, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MIN_ID + 3, "si.pif.read-window-min." "p4", min_p4, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MIN_ID + PORTS, "si.pif.read-window-min.batch", min_batch, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MAX_ID + 0, "si.pif.read-window-max." "p1", max_p1, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MAX_ID + 1, "si.pif.read-window-max." "p2", max_p2, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MAX_ID + 2, "si.pif.read-window-max." "p3", max_p3, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MAX_ID + 3, "si.pif.read-window-max." "p4", max_p4, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {POLL_MAX_ID + PORTS, "si.pif.read-window-max.batch", max_batch, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {READ_TIMING_ID + 0, "si.pif.read-timing." "p1", read_timing_p1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {READ_TIMING_ID + 1, "si.pif.read-timing." "p2", read_timing_p2, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {READ_TIMING_ID + 2, "si.pif.read-timing." "p3", read_timing_p3, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {READ_TIMING_ID + 3, "si.pif.read-timing." "p4", read_timing_p4, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {READ_TIMING_ID + PORTS, "si.pif.read-timing.batch", read_timing_batch, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {INFO_TIMING_ID + 0, "si.pif.info-timing." "p1", info_timing_p1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {INFO_TIMING_ID + 1, "si.pif.info-timing." "p2", info_timing_p2, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {INFO_TIMING_ID + 2, "si.pif.info-timing." "p3", info_timing_p3, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {INFO_TIMING_ID + 3, "si.pif.info-timing." "p4", info_timing_p4, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {INFO_TIMING_ID + PORTS, "si.pif.info-timing.batch", info_timing_batch, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {RESET_TIMING_ID + 0, "si.pif.reset-timing." "p1", reset_timing_p1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {RESET_TIMING_ID + 1, "si.pif.reset-timing." "p2", reset_timing_p2, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {RESET_TIMING_ID + 2, "si.pif.reset-timing." "p3", reset_timing_p3, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {RESET_TIMING_ID + 3, "si.pif.reset-timing." "p4", reset_timing_p4, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {RESET_TIMING_ID + PORTS, "si.pif.reset-timing.batch", reset_timing_batch, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_VIS_NO_WIRE, "si.read.visibility-no-wire", visibility_no_wire, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_VIS_P1, "si.read.visibility-p1", visibility_p1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {547 + 0, "si.pif.rapid-read." "p1", rapid_p1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {547 + 1, "si.pif.rapid-read." "p2", rapid_p2, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {547 + 2, "si.pif.rapid-read." "p3", rapid_p3, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {547 + 3, "si.pif.rapid-read." "p4", rapid_p4, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_RAPID_BATCH, "si.pif.rapid-read.batch", rapid_batch, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_551},
+    {SI_BURST_NO_WIRE, "si.read.burst-no-wire", si_burst_no_wire, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_BURST_P1, "si.read.burst-p1", si_burst_p1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_BURST_READ_2, "si.read.burst-two", si_burst_read_2, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_BURST_READ_3, "si.read.burst-three", si_burst_read_3, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SI_BURST_RESET_1, "si.reset.burst-one", si_reset_one_scope, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_557},
+    {SI_BURST_RESET_4, "si.reset.burst-four", si_reset_four_profile, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_558},
+    {SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_559},
+    {SHORT_TIMING_ID + 0, "si.pif.read-timing-3us." "p1", short_timing_p1, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT_TIMING_ID + 1, "si.pif.read-timing-3us." "p2", short_timing_p2, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT_TIMING_ID + 2, "si.pif.read-timing-3us." "p3", short_timing_p3, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT_TIMING_ID + 3, "si.pif.read-timing-3us." "p4", short_timing_p4, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT_TIMING_ID + PORTS, "si.pif.read-timing-3us.batch", short_timing_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {575, "si.pif.fixture-read60.p1", fixture_single, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {576, "si.pif.fixture-read12.batch", fixture_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {577, "si.pif.rx-size-bounds", rx_size_bounds, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT23_TIMING_ID + 0, "si.pif.read-timing-2.3us." "p1", short23_timing_p1, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT23_TIMING_ID + 1, "si.pif.read-timing-2.3us." "p2", short23_timing_p2, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT23_TIMING_ID + 2, "si.pif.read-timing-2.3us." "p3", short23_timing_p3, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT23_TIMING_ID + 3, "si.pif.read-timing-2.3us." "p4", short23_timing_p4, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 
@@ -2007,7 +2072,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 __attribute__((cold)) static void si_completion_owner(struct accu_result *result)
 {
     owner_count = 0;
-    if (accu_memory_map_argument()) {
+    if (accu_test_argument()) {
         si_posted_scope_profiles(result);
         return;
     }

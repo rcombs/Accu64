@@ -51,22 +51,6 @@ static bool is_copy_0d_test(unsigned id)
     return id == RDP_COPY_0D_FIRST || id == RDP_COPY_0D_FIRST + 1 || id == RDP_COPY_0D_LAST;
 }
 
-/* Keep the cold-restart check out of the batch loop's timing-sensitive
- * binary layout. */
-bool accu_rdp_manual_case(unsigned id)
-{
-    return (id >= FILL4_SCISSOR_FIRST && id <= FILL4_TRIANGLE_LAST) ||
-           id == RDP_FROZEN_QUEUE_ID || id == RDP_DEFERRED_SYNC_ID || id == RDP_TMEM_LINE_ID || id == RDP_PARTIAL_FREEZE_ID ||
-           id == RDP_TLUT_FORWARD_ID || id == RDP_TLUT_REVERSED_ID ||
-           (id >= RDP_LOADBLOCK_FIRST && id <= RDP_LOADBLOCK_LAST) ||
-           (id >= RDP_LOADBLOCK_SPAN_FIRST && id <= RDP_LOADBLOCK_SPAN_LAST) ||
-           (id >= RDP_TMEM_TAG_FIRST && id <= RDP_TMEM_TAG_LAST) ||
-           id == RDP_COPY32_EMPTY_ID || id == RDP_COPY32_COVERED_ID ||
-           (id >= RDP_COPY_LATCH_FIRST && id <= RDP_COPY_LATCH_LAST) ||
-           (id >= RDP_COPY_STALL_ID && id <= RDP_COPY_RECT_LAST) ||
-           is_copy_0d_test(id) || id == RSP_IMEM_HALT_BLOCKED_ID;
-}
-
 static uint32_t bus(const void *p)
 {
     return (uintptr_t)p & 0x1fffffffu;

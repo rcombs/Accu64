@@ -325,6 +325,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_cached_word_pair_mixed_tests) = {
-    ACCU_ON_DEMAND(ACCU_CACHED_WORD_PAIR_MIXED, "cpu.cached-word-pair-mixed", test),
+    ACCU_ON_DEMAND(ACCU_CACHED_WORD_PAIR_MIXED, "cpu.cached-word-pair-mixed", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

@@ -391,6 +391,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_ifetch_refresh_tests) = {
-    ACCU_ON_DEMAND(ACCU_IFETCH_REFRESH, "cpu.ifetch-refresh", test),
+    ACCU_ON_DEMAND(ACCU_IFETCH_REFRESH, "cpu.ifetch-refresh", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

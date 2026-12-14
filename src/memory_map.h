@@ -61,10 +61,7 @@ enum {
 };
 
 extern const struct accu_test accu_memory_map_tests[];
-bool accu_memory_map_manual(unsigned id);
-/* Select an address or profile for this targeted run. Zero clears it. */
-bool accu_memory_map_select(unsigned id, uint32_t address);
-uint32_t accu_memory_map_argument(void);
+/* Enumerate every non-default numeric selector without changing active state. */
 
 enum {
     ACCU_KSEG1_DWELL_MODE = 1,

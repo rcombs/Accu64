@@ -216,7 +216,7 @@ done:
 
 static FPS_CODE void select_fill_pipe_sync(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RDP_VI_FILL_PIPE_SYNC) {
+    if (accu_test_argument() == RDP_VI_FILL_PIPE_SYNC) {
         paced_traces[0].count = 0;
         fill_pipe_sync(result);
     } else {

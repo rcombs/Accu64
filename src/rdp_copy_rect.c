@@ -349,7 +349,7 @@ void accu_rdp_copy_rect_aligned(struct accu_result *result)
 
 void accu_rdp_copy_rect_offset(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == RDP_COPY_RECT_FOOTPRINT_32 || scope == RDP_COPY_RECT_FOOTPRINT_16)
         rect_footprint(result, scope == RDP_COPY_RECT_FOOTPRINT_32);
     else

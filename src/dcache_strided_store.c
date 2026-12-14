@@ -226,6 +226,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_dcache_strided_store_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_STRIDED_STORE, "cpu.dcache-strided-store", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_STRIDED_STORE, "cpu.dcache-strided-store", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

@@ -230,7 +230,7 @@ report:
 
 static RPE_TEXT(dispatch_other) void rpe_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RPE_SCOPE)
+    if (accu_test_argument() == RPE_SCOPE)
         rpe_run(result);
     else
         hfp_dispatch_other(result);

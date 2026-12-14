@@ -341,5 +341,5 @@ static void fill4_scissor(struct accu_result *result, unsigned variant)
     X(COVERAGE_TWO_ROWS, "two-rows") \
     X(COVERAGE_TWO_ROWS_HALF, "two-rows-half")
 SCISSOR_CASES(SCISSOR_CASE)
-#define SCISSOR_ROW(variant, label) {FILL4_SCISSOR_FIRST + variant, "rdp.fill4-scissor-" label, fill4_##variant},
+#define SCISSOR_ROW(variant, label) {FILL4_SCISSOR_FIRST + variant, "rdp.fill4-scissor-" label, fill4_##variant, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
 ACCU_TEST_TABLE(accu_fill4_scissor_tests) = {SCISSOR_CASES(SCISSOR_ROW) {0}};

@@ -1,17 +1,22 @@
 """Generate the numeric test registry from the compiled subsystem tables."""
 
 import argparse
+import json
+
+if __package__:
+    from .test_metadata import metadata_manifest
+else:
+    from test_metadata import metadata_manifest
 from pathlib import Path
 import re
 import struct
 
 if __package__:
-    from .link_overlays import read_groups
+    from .link_overlays import DESCRIPTOR_SIZE, ObjectFile, read_groups
 else:
-    from link_overlays import read_groups
+    from link_overlays import DESCRIPTOR_SIZE, ObjectFile, read_groups
 
 TABLE_PREFIX = b".rodata.accu64.tests."
-DESCRIPTOR_SIZE = 20
 ELF_SECTION = struct.Struct(">10I")
 
 
@@ -62,11 +67,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--overlay-groups", type=Path,
                         help="use generated resident catalogs for the listed overlays")
+    parser.add_argument("--header", type=Path)
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--host-policy", type=Path,
+                        help="export descriptor properties for portable host report checks")
     parser.add_argument("output", type=Path)
     parser.add_argument("objects", type=Path, nargs="+")
     args = parser.parse_args()
     try:
         entries = registry_entries(table for path in args.objects for table in test_tables(path))
+        metadata = metadata_manifest([ObjectFile(path) for path in args.objects])
         overlays = {name.removeprefix("?") for tables in read_groups(args.overlay_groups).values()
                     for name in tables} if args.overlay_groups else set()
         lines = [
@@ -80,10 +90,29 @@ def main():
         ]
         lines.extend(f"    .word {'accu_catalog_' if symbol in overlays else ''}{symbol} + {offset} # {test_id}"
                      for test_id, (symbol, offset) in entries)
-        lines.extend(("    .word 0", "    .size accu_test_registry, . - accu_test_registry", ""))
+        lines.extend(("    .word 0", "    .size accu_test_registry, . - accu_test_registry", "",
+                      "    .globl accu_test_services", "accu_test_services:"))
+        lines.extend(f"    .word {name}" for name in metadata["services"])
+        lines.extend(("    .word 0", ""))
         source = "\n".join(lines)
         if not args.output.exists() or args.output.read_text() != source:
             args.output.write_text(source)
+        if args.header:
+            header = (f"#define ACCU_TEST_REGISTRY_COUNT {len(entries)}\n"
+                      f"#define ACCU_TEST_STACK_BYTES {metadata['stack_bytes']}\n")
+            if not args.header.exists() or args.header.read_text() != header: args.header.write_text(header)
+        if args.manifest:
+            args.manifest.write_text(json.dumps(metadata, indent=2) + "\n")
+        if args.host_policy:
+            policy = {"generated_from": "ACCU_TEST_TABLE descriptors; do not edit",
+                      "tests": [{key: row[key] for key in
+                                 ("id", "name", "flags", "on_demand", "expansion", "observation")}
+                                for row in metadata["tests"]]}
+            output = ('{\n  "generated_from": ' + json.dumps(policy["generated_from"]) + ',\n  "tests": [\n'
+                      + ",\n".join("    " + json.dumps(row) for row in policy["tests"]) + "\n  ]\n}\n")
+            args.host_policy.parent.mkdir(parents=True, exist_ok=True)
+            if not args.host_policy.exists() or args.host_policy.read_text() != output:
+                args.host_policy.write_text(output)
     except (OSError, ValueError, struct.error) as exc:
         parser.exit(1, f"{exc}\n")
 

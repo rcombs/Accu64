@@ -156,7 +156,7 @@ static void run_ifetch(struct accu_result *result)
 void accu_ifetch_demand_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_ifetch_demand_tests) = {
-    ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", run_ifetch, .emit = accu_ifetch_demand_report),
+    ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", run_ifetch, .emit = accu_ifetch_demand_report, .flags = ACCU_TEST_QUIET),
     {0},
 };
 

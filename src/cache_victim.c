@@ -1,3 +1,5 @@
+#include "test_policy.h"
+#include "probe_capture.h"
 #include "cache_victim.h"
 #include "device_overlap.h"
 #include "memory_map.h"
@@ -60,19 +62,41 @@ void accu_cache_sustain(struct accu_result *);
 __attribute__((section(".text.accu64.after_timing.cache_refill_dispatch")))
 static void cache_short_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument())
+    if (accu_test_argument())
         accu_cache_sustain(result);
     else
         accu_cache_short(result);
 }
 
+enum cache_short_profile accu_cache_short_profile;
+
+static const struct accu_parameter_alias aliases_1362[] = {
+    {"regions", &accu_cache_short_profile, 1, sizeof accu_cache_short_profile},
+    {"retouch", &accu_cache_short_profile, 2, sizeof accu_cache_short_profile},
+};
+
+static const struct accu_parameter_range ranges_1362[] = {
+    {0x1, 0x7, 1, "Cache profile"},
+};
+
+static const struct accu_parameters parameters_1362 = {
+    .ranges = ranges_1362,
+    .range_count = 1,
+    .aliases = aliases_1362,
+    .alias_count = 2
+};
+
+const struct accu_test_meta accu_meta_1362 = {
+    .parameters = &parameters_1362
+};
+
 ACCU_TEST_TABLE(accu_cache_victim_tests) = {
-    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST, "cpu.dcache-victim-walk", accu_cache_walk),
-    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 1, "cpu.dcache-victim-dependency", accu_cache_dependency),
-    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 2, "cpu.dcache-victim-window", accu_cache_window),
-    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 3, "cpu.dcache-victim-phase", accu_cache_phase),
-    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 4, "cpu.dcache-victim-admission", accu_cache_admission),
-    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 5, "cpu.dcache-victim-history", accu_cache_history),
-    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", cache_short_profile, .on_demand = true, .expansion = true},
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST, "cpu.dcache-victim-walk", accu_cache_walk, .flags = ACCU_TEST_QUIET),
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 1, "cpu.dcache-victim-dependency", accu_cache_dependency, .flags = ACCU_TEST_QUIET),
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 2, "cpu.dcache-victim-window", accu_cache_window, .flags = ACCU_TEST_QUIET),
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 3, "cpu.dcache-victim-phase", accu_cache_phase, .flags = ACCU_TEST_QUIET),
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 4, "cpu.dcache-victim-admission", accu_cache_admission, .flags = ACCU_TEST_QUIET),
+    ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 5, "cpu.dcache-victim-history", accu_cache_history, .flags = ACCU_TEST_QUIET),
+    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", cache_short_profile, .on_demand = true, .expansion = true, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1362},
     {0},
 };

@@ -420,7 +420,7 @@ void accu_tlb_semantic_emit(unsigned id, const struct accu_result *r, struct tex
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(id, name, fn) {id, name, fn, .emit = accu_tlb_semantic_emit}
+#define ROW(id, name, fn) {id, name, fn, .emit = accu_tlb_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_tlb_semantic_tests) = {
     ROW(1700, "tlb.register-write-masks", masks),
     ROW(1701, "tlb.asid-global-page-matrix", matching),

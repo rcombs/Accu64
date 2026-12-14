@@ -215,19 +215,23 @@ static void put_u32(uint8_t **out, uint32_t value)
     put_u16(out, value);
 }
 
-uint32_t accu_report_crc32(const uint8_t *data, size_t size)
+uint32_t accu_report_crc32_update(uint32_t crc, const uint8_t *data, size_t size)
 {
-    uint32_t crc = UINT32_MAX;
     while (size--) {
         crc ^= *data++;
         for (unsigned bit = 0; bit < 8; ++bit)
             crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1u));
     }
-    return ~crc;
+    return crc;
 }
 
-void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t *data,
-                       uint16_t bytes, unsigned page, uint32_t checksum)
+uint32_t accu_report_crc32(const uint8_t *data, size_t size)
+{
+    return ~accu_report_crc32_update(UINT32_MAX, data, size);
+}
+
+void accu_trace_packet_slice(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t *slice,
+                             uint32_t bytes, unsigned page, uint32_t checksum)
 {
     const unsigned pages = (bytes + ACCU_TRACE_CHUNK - 1) / ACCU_TRACE_CHUNK;
     assert(page < pages);
@@ -237,19 +241,25 @@ void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t 
         count = ACCU_TRACE_CHUNK;
     uint8_t *p = out;
     put_u32(&p, 0x41543634); /* AT64 */
-    *p++ = 1;
+    *p++ = 2;
     *p++ = count;
-    put_u16(&p, page);
-    put_u16(&p, pages);
+    put_u32(&p, page);
+    put_u32(&p, pages);
     put_u16(&p, id);
-    put_u16(&p, bytes);
+    put_u32(&p, bytes);
     put_u32(&p, checksum);
     for (unsigned i = 0; i < count; ++i)
-        *p++ = data[offset + i];
+        *p++ = slice[i];
     const uint32_t page_crc = accu_report_crc32(out, p - out);
     put_u32(&p, page_crc);
     while (p < out + ACCU_PACKET_MAX)
         *p++ = 0;
+}
+
+void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t *data,
+                       uint32_t bytes, unsigned page, uint32_t checksum)
+{
+    accu_trace_packet_slice(out, id, data + (size_t)page * ACCU_TRACE_CHUNK, bytes, page, checksum);
 }
 
 static enum accu_skip_class classify_skip(const struct accu_row *row)

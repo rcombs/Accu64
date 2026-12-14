@@ -241,6 +241,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_mi_branch_exl_tests) = {
-    ACCU_ON_DEMAND(ACCU_MI_BRANCH_EXL, "mi.branch-exl", test),
+    ACCU_ON_DEMAND(ACCU_MI_BRANCH_EXL, "mi.branch-exl", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

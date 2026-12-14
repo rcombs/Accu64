@@ -132,10 +132,10 @@ static void sweep_512(struct accu_result *r) { sweep_case(r, 3); }
 void accu_dcache_index_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_dcache_index_tests) = {
-    {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean", sweep_clean, .emit = accu_dcache_index_report},
-    {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16, .emit = accu_dcache_index_report},
-    {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128, .emit = accu_dcache_index_report},
-    {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512, .emit = accu_dcache_index_report},
+    {DCACHE_INDEX_FIRST, "cpu.dcache.index-wbinv-clean", sweep_clean, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
+    {DCACHE_INDEX_FIRST + 1, "cpu.dcache.index-wbinv-dirty-16", sweep_16, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
+    {DCACHE_INDEX_FIRST + 2, "cpu.dcache.index-wbinv-dirty-128", sweep_128, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
+    {DCACHE_INDEX_FIRST + 3, "cpu.dcache.index-wbinv-dirty-512", sweep_512, .emit = accu_dcache_index_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

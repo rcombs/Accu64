@@ -425,7 +425,7 @@ report:
 
 static RVD_TEXT(other_scope) void run_other_scope(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope >= RVD_DEADLINES && scope < RVD_SCOPE_END)
         run_vector_dma(result, scope);
     else
@@ -444,7 +444,7 @@ static void hfp_dispatch_other(struct accu_result *result);
 
 static RFR_TEXT(dispatch_other) void rfr_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RFR_SCOPE)
+    if (accu_test_argument() == RFR_SCOPE)
         rfr_run(result);
     else
         rpe_dispatch_other(result);
@@ -452,7 +452,7 @@ static RFR_TEXT(dispatch_other) void rfr_dispatch_other(struct accu_result *resu
 
 static RVP_TEXT(dispatch_other) void rvp_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RVP_SCOPE)
+    if (accu_test_argument() == RVP_SCOPE)
         rvp_run(result);
     else
         rfr_dispatch_other(result);
@@ -460,7 +460,7 @@ static RVP_TEXT(dispatch_other) void rvp_dispatch_other(struct accu_result *resu
 
 static RSB_TEXT(dispatch_other) void rsb_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RSB_SCOPE)
+    if (accu_test_argument() == RSB_SCOPE)
         rsb_run(result);
     else
         rvp_dispatch_other(result);
@@ -468,7 +468,7 @@ static RSB_TEXT(dispatch_other) void rsb_dispatch_other(struct accu_result *resu
 
 static RSD_TEXT(dispatch_other) void rsd_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RSD_SCOPE)
+    if (accu_test_argument() == RSD_SCOPE)
         rsd_run(result);
     else
         rsb_dispatch_other(result);
@@ -476,7 +476,7 @@ static RSD_TEXT(dispatch_other) void rsd_dispatch_other(struct accu_result *resu
 
 static RVA_TEXT(dispatch_other) void rva_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RVA_SCOPE)
+    if (accu_test_argument() == RVA_SCOPE)
         rva_run(result);
     else
         rsd_dispatch_other(result);
@@ -484,7 +484,7 @@ static RVA_TEXT(dispatch_other) void rva_dispatch_other(struct accu_result *resu
 
 static RVC_TEXT(dispatch_other) void rvc_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RVC_SCOPE)
+    if (accu_test_argument() == RVC_SCOPE)
         rvc_run(result);
     else
         rva_dispatch_other(result);
@@ -492,7 +492,7 @@ static RVC_TEXT(dispatch_other) void rvc_dispatch_other(struct accu_result *resu
 
 RVI_TEXT(dispatch) void accu_rsp_foreground_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RVI_SCOPE)
+    if (accu_test_argument() == RVI_SCOPE)
         run_vector(result);
     else
         rvc_dispatch_other(result);

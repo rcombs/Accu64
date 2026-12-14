@@ -372,6 +372,6 @@ publish:
 }
 
 ACCU_TEST_TABLE(accu_imem_wait_overwrite_tests) = {
-    ACCU_ON_DEMAND(ACCU_IMEM_WAIT_OVERWRITE, "rsp.imem-wait-overwrite", test),
+    ACCU_ON_DEMAND(ACCU_IMEM_WAIT_OVERWRITE, "rsp.imem-wait-overwrite", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

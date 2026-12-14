@@ -20,6 +20,9 @@ GRID_STACK_PAGES = 4
 GRID_STACK_STEP = 52 / 3  # Grid height and border in units of the cell pitch.
 HEADER = struct.Struct(">4sBBHHI")
 TRACE_HEADER = struct.Struct(">4sBBHHHHI")
+TRACE_HEADER_V2 = struct.Struct(">4sBBIIHII")
+TRACE_HEADER_V4 = struct.Struct(">4sBBBIIHIII")
+TRACE_CHUNK_V4 = 136
 TRACE_CHUNK = PAGE_BYTES - TRACE_HEADER.size - 4
 SUMMARY_HEADER = struct.Struct(">4sBIH9H")
 SUMMARY_BUILD_BYTES = 14
@@ -47,16 +50,58 @@ def decode(packet):
 def _decode_trace(packet):
     if len(packet) < TRACE_HEADER.size + 4:
         raise ValueError("Incomplete Accu64 trace chunk")
-    _, version, count, page, pages, test_id, size, checksum = TRACE_HEADER.unpack_from(packet)
-    if (version != 1 or not test_id or not 0 <= page < pages
-            or pages != (size + TRACE_CHUNK - 1) // TRACE_CHUNK
-            or count != min(TRACE_CHUNK, size - page * TRACE_CHUNK)):
+    version = packet[4]
+    header = {1: TRACE_HEADER, 2: TRACE_HEADER_V2, 4: TRACE_HEADER_V4}.get(version)
+    if header is None or len(packet) < header.size + 4:
+        raise ValueError("Unsupported or incomplete Accu64 trace chunk")
+    values = header.unpack_from(packet)
+    if version == 4:
+        _, version, flags, count, page, pages, test_id, encoded_size, size, checksum = values
+        chunk = TRACE_CHUNK_V4
+    else:
+        _, version, count, page, pages, test_id, size, checksum = values
+        flags, encoded_size = 0, size
+        chunk = PAGE_BYTES - header.size - 4
+    if (not test_id or not size or flags not in (0, 1) or not 0 <= page < pages
+            or (not flags and encoded_size != size)
+            or (flags and not 0 < encoded_size < size)
+            or pages != (encoded_size + chunk - 1) // chunk
+            or count != min(chunk, encoded_size - page * chunk)):
         raise ValueError("Invalid Accu64 trace chunk geometry")
-    end = TRACE_HEADER.size + count
+    end = header.size + count
     if len(packet) < end + 4 or zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end + 4], "big"):
         raise ValueError("Accu64 trace chunk checksum mismatch")
     return {"type": "trace", "id": test_id, "page": page, "pages": pages,
-            "bytes": size, "crc32": checksum, "payload": packet[TRACE_HEADER.size:end].hex()}
+            "bytes": size, "encoded_bytes": encoded_size, "encoding": "lz" if flags else "raw",
+            "crc32": checksum, "chunk_bytes": chunk, "payload": packet[header.size:end].hex()}
+
+
+def inflate_trace(encoded, expected):
+    """Expand a complete v4 stream, bounded by its advertised original size."""
+    output = bytearray()
+    at = 0
+    while at < len(encoded):
+        token = encoded[at]
+        at += 1
+        if token < 128:
+            count = token + 1
+            if at + count > len(encoded) or len(output) + count > expected:
+                raise ValueError("Invalid compressed trace literal")
+            output.extend(encoded[at:at + count])
+            at += count
+        else:
+            count = (token & 127) + 3
+            if at + 2 > len(encoded):
+                raise ValueError("Incomplete compressed trace match")
+            distance = int.from_bytes(encoded[at:at + 2], "big")
+            at += 2
+            if not 0 < distance <= len(output) or len(output) + count > expected:
+                raise ValueError("Invalid compressed trace match")
+            for _ in range(count):
+                output.append(output[-distance])
+    if len(output) != expected:
+        raise ValueError("Invalid decompressed trace length")
+    return bytes(output)
 
 
 def _decode_summary(packet):
@@ -223,14 +268,16 @@ def packed_optical_pages(planes, width, height):
     return packed_payload_pages(offsets, payload)
 
 
-def packed_payload_pages(offsets, payload):
+def packed_payload_pages(offsets, payload, *, directory_bytes=None):
     pages = []
     group = None
+    if directory_bytes is None:
+        directory_bytes = 2 * len(offsets)
     for slot, offset in enumerate(offsets):
-        if not 2 * len(offsets) <= offset < len(payload):
+        if not directory_bytes <= offset < len(payload):
             continue
         packet = payload[offset:offset + PAGE_BYTES]
-        if packet[:4] not in (b"AC64", b"AS64") or (packet[:4] == b"AS64" and len(offsets) != 1):
+        if packet[:4] not in (b"AC64", b"AS64", b"AT64") or (packet[:4] == b"AS64" and len(offsets) != 1):
             continue
         try:
             if packet[:4] == b"AS64":
@@ -238,7 +285,9 @@ def packed_payload_pages(offsets, payload):
             page = decode(packet)
         except ValueError:
             continue
-        identity = (page["generation"], page["pages"], page["page"] - slot)
+        identity = (("trace", page["id"], page["crc32"], page["bytes"], page["pages"], page["page"] - slot)
+                    if page.get("type") == "trace" else
+                    ("result", page["generation"], page["pages"], page["page"] - slot))
         if group is not None and identity != group:
             raise ValueError("Packed grid packets disagree on generation or page range")
         group = identity
@@ -260,7 +309,7 @@ def photograph(image):
             if len(packet) < 5 or len(packet) != SUMMARY_SIZES.get(packet[4]):
                 raise ValueError("Invalid Accu64 Data Matrix summary size")
             return decode(packet.ljust(PAGE_BYTES, b"\0"))
-        if packet[:4] == b"AC64":
+        if packet[:4] in (b"AC64", b"AT64"):
             return decode(packet)
     raise ValueError("No Accu64 Data Matrix found in image")
 

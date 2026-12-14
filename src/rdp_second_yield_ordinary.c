@@ -10,6 +10,6 @@
 #include "rdp_second_yield.inc"
 
 ACCU_TEST_TABLE(accu_rdp_second_yield_ordinary_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD, "rdp.second-yield", test),
+    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD, "rdp.second-yield", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

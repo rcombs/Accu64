@@ -58,7 +58,7 @@ WRAP(1) WRAP(2) WRAP(3) WRAP(4) WRAP(5) WRAP(6) WRAP(7) WRAP(8)
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(n, name) {FIRST + n, "cop1.corpus." name, test##n, .emit = accu_cop1_corpus_emit}
+#define ROW(n, name) {FIRST + n, "cop1.corpus." name, test##n, .emit = accu_cop1_corpus_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cop1_corpus_tests) = {
     ROW(0, "add-s"),
     ROW(1, "sub-s"),

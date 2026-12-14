@@ -236,7 +236,7 @@ static PIF_LATE(probe) void si_posted_probe(struct accu_result *result)
 
 static PIF_LATE(dispatch) void si_posted_scope(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SI_POSTED_PROBE_SCOPE)
+    if (accu_test_argument() == ACCU_SI_POSTED_PROBE_SCOPE)
         si_posted_probe(result);
     else
         si_posted_read(result);

@@ -608,7 +608,7 @@ SUFFIX_CODE static void suffix_scope(struct accu_result *result, uint32_t scope)
 
 SUFFIX_CODE static void start_profile(struct accu_result *result)
 {
-    const uint32_t scope = accu_memory_map_argument();
+    const uint32_t scope = accu_test_argument();
     if (scope - ACCU_DMA_START_SUFFIX <= ACCU_DMA_START_SUFFIX_RETAINED - ACCU_DMA_START_SUFFIX)
         suffix_scope(result, scope);
     else if (scope - ACCU_DMA_START_LATE_REFILL <= ACCU_DMA_START_REFILL_SINGLE - ACCU_DMA_START_LATE_REFILL)

@@ -251,6 +251,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_dcache_byte_vi_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_BYTE_VI, "cpu.dcache-byte-vi", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_BYTE_VI, "cpu.dcache-byte-vi", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

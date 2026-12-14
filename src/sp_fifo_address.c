@@ -5,6 +5,6 @@
 #include "sp_fifo_address.inc"
 
 ACCU_TEST_TABLE(accu_sp_fifo_address_tests) = {
-    {ACCU_SP_FIFO_ADDRESS, "sp.fifo-address", test},
+    {ACCU_SP_FIFO_ADDRESS, "sp.fifo-address", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

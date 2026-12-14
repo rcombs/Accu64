@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "imem_short_write.h"
 
 #include "device_overlap.h"
@@ -467,9 +468,14 @@ __attribute__((cold)) void accu_imem_short_write_emit(unsigned id, struct text_c
 
 void accu_imem_short_write_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+const struct accu_test_meta accu_meta_1045 = {
+    .stack_bytes = ACCU_IMEM_REFRESH_TRACE_BYTES,
+    .stack_init = accu_imem_refresh_set_storage
+};
+
 ACCU_TEST_TABLE(accu_imem_short_write_tests) = {
-    ACCU_EXPANSION_TEST(SP_IMEM_SHORT_WRITE_ID, "rsp.imem-queue-dmem-write-8", imem_short_write, .emit = accu_imem_short_write_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_REFRESH_ID, "rsp.imem-queue-refresh-phase", imem_refresh, .emit = accu_imem_short_write_report),
+    ACCU_EXPANSION_TEST(SP_IMEM_SHORT_WRITE_ID, "rsp.imem-queue-dmem-write-8", imem_short_write, .emit = accu_imem_short_write_report, .flags = ACCU_TEST_QUIET),
+    ACCU_EXPANSION_TEST(SP_IMEM_REFRESH_ID, "rsp.imem-queue-refresh-phase", imem_refresh, .emit = accu_imem_short_write_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1045),
     {0},
 };
 

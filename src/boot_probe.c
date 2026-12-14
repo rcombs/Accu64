@@ -1,9 +1,26 @@
+#include "test_policy.h"
 #include "accu64.h"
 #include "boot_ipl3.h"
 #include "boot_probe.h"
 #include "probe_capture.h"
 
 #include <n64sys.h>
+
+struct boot_raw_capture { const void *data; size_t bytes; };
+static struct boot_raw_capture boot_raw[ACCU_BOOT_PROBE_ROWS];
+
+void accu_probe_capture_boot(unsigned id, const void *data, size_t bytes)
+{
+    boot_raw[id - ACCU_BOOT_PROBE_FIRST] = (struct boot_raw_capture){data, bytes};
+}
+
+const void *accu_boot_probe_data(unsigned id, size_t *bytes)
+{
+    const struct boot_raw_capture *capture = &boot_raw[id - ACCU_BOOT_PROBE_FIRST];
+    if (!capture->data) return NULL;
+    *bytes = capture->bytes;
+    return capture->data;
+}
 
 enum { CAPTURE_MISSING = 1u << 31 };
 static uint32_t failures[ACCU_BOOT_PROBE_ROWS];
@@ -67,17 +84,67 @@ BOOT_RESULT(mode_settle, ACCU_BOOT_MODE_SETTLE)
 BOOT_RESULT(mode_access, ACCU_BOOT_MODE_ACCESS)
 #undef BOOT_RESULT
 
+const struct accu_test_service service_1350 = {
+    .order = 2, .early = accu_boot_probe_capture
+};
+
+const struct accu_test_service service_1351 = {
+    .order = 4, .after_rows = accu_boot_dpc_capture
+};
+
+const struct accu_test_meta accu_meta_1350 = {
+    .capture = accu_boot_probe_data,
+    .service = &service_1350
+};
+
+const struct accu_test_meta accu_meta_1351 = {
+    .capture = accu_boot_probe_data,
+    .service = &service_1351
+};
+
+const struct accu_test_meta accu_meta_1352 = {
+    .capture = accu_boot_probe_data
+};
+
+const struct accu_test_meta accu_meta_1353 = {
+    .capture = accu_boot_probe_data
+};
+
+const struct accu_test_meta accu_meta_1354 = {
+    .capture = accu_boot_probe_data
+};
+
+const struct accu_test_meta accu_meta_1355 = {
+    .capture = accu_boot_probe_data
+};
+
+const struct accu_test_meta accu_meta_1356 = {
+    .capture = accu_boot_probe_data
+};
+
+const struct accu_test_meta accu_meta_1357 = {
+    .capture = accu_boot_probe_data
+};
+
+const struct accu_test_meta accu_meta_1358 = {
+    .capture = accu_boot_probe_data
+};
+
+const struct accu_test_meta accu_meta_1359 = {
+    .capture = accu_boot_probe_data
+};
+
 ACCU_TEST_TABLE(accu_boot_probe_tests) = {
-    {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start},
-    {ACCU_BOOT_DPC_ALIAS, "boot.dpc-start.alias", dpc_alias},
-    {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop},
-    {ACCU_BOOT_PHASE, "boot.phase-drift", phase},
-    {ACCU_BOOT_RETRACE_SI, "boot.first-retrace-si", retrace},
-    {ACCU_BOOT_COUNT, "cpu.count-write-and-deadline", accu_boot_count_test},
-    {ACCU_BOOT_RDRAM, "boot.preclear-rdram", rdram},
-    {ACCU_BOOT_MODE_AUTO, "memory.rdram-mode-auto", mode_auto},
-    {ACCU_BOOT_MODE_SETTLE, "memory.rdram-mode-settle", mode_settle},
-    {ACCU_BOOT_MODE_ACCESS, "memory.rdram-mode-access", mode_access},
-    ACCU_ON_DEMAND(ACCU_VI_CADENCE_FULL, "vi.cadence-full", accu_vi_cadence_full),
+    {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start, .meta = &accu_meta_1350},
+    {ACCU_BOOT_DPC_ALIAS, "boot.dpc-start.alias", dpc_alias, .meta = &accu_meta_1351},
+    {ACCU_BOOT_DPC_NOP, "boot.dpc-start.nop", dpc_nop, .meta = &accu_meta_1352},
+    {ACCU_BOOT_PHASE, "boot.phase-drift", phase, .meta = &accu_meta_1353},
+    {ACCU_BOOT_RETRACE_SI, "boot.first-retrace-si", retrace, .meta = &accu_meta_1354},
+    {ACCU_BOOT_COUNT, "cpu.count-write-and-deadline", accu_boot_count_test, .meta = &accu_meta_1355},
+    {ACCU_BOOT_RDRAM, "boot.preclear-rdram", rdram, .meta = &accu_meta_1356},
+    {ACCU_BOOT_MODE_AUTO, "memory.rdram-mode-auto", mode_auto, .meta = &accu_meta_1357},
+    {ACCU_BOOT_MODE_SETTLE, "memory.rdram-mode-settle", mode_settle, .meta = &accu_meta_1358},
+    {ACCU_BOOT_MODE_ACCESS, "memory.rdram-mode-access", mode_access, .meta = &accu_meta_1359},
+    ACCU_ON_DEMAND(ACCU_VI_CADENCE_FULL, "vi.cadence-full", accu_vi_cadence_full, .flags = ACCU_TEST_QUIET | ACCU_TEST_REOPEN_DISPLAY),
     {0},
 };

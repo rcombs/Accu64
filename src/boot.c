@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "accu64.h"
 
 #include <n64sys.h>
@@ -264,37 +265,95 @@ static void observe_boot_flashcart(struct accu_result *result)
     accu_observe(result, accu_boot_flashcart);
 }
 
+const struct accu_test_service service_100 = {
+    .order = 1, .early = accu_boot_capture_runtime
+};
+
+const struct accu_test_meta accu_meta_100 = {
+    .service = &service_100
+};
+
 ACCU_TEST_TABLE(accu_boot_tests) = {
-    /* A missing marker can indicate a fixed loader jump that bypasses ELF e_entry. */
-    {100, "boot.entry.stamp", test_entry_stamp},
-#define BOOT_WORD(slot, name, operation, address) ACCU_OBSERVATION(101 + slot, "boot.entry." #name, test_entry_##name),
-#include "boot_fields.inc"
-#undef BOOT_WORD
+    {100, "boot.entry.stamp", test_entry_stamp, .meta = &accu_meta_100},
+    {101 + 0, "boot.entry." "count_begin", test_entry_count_begin, 1, },
+    {101 + 39, "boot.entry." "cp0_badvaddr", test_entry_cp0_badvaddr, 1, },
+    {101 + 1, "boot.entry." "cp0_status", test_entry_cp0_status, 1, },
+    {101 + 2, "boot.entry." "cp0_cause", test_entry_cp0_cause, 1, },
+    {101 + 3, "boot.entry." "cp0_config", test_entry_cp0_config, 1, },
+    {101 + 4, "boot.entry." "sp", test_entry_sp, 1, },
+    {101 + 5, "boot.entry." "ra", test_entry_ra, 1, },
+    {101 + 6, "boot.entry." "flags_memsize", test_entry_flags_memsize, 1, },
+    {101 + 7, "boot.entry." "flags_metadata", test_entry_flags_metadata, 1, },
+    {101 + 8, "boot.entry." "mi_intr", test_entry_mi_intr, 1, },
+    {101 + 9, "boot.entry." "mi_mask", test_entry_mi_mask, 1, },
+    {101 + 10, "boot.entry." "sp_status", test_entry_sp_status, 1, },
+    {101 + 11, "boot.entry." "sp_dma_full", test_entry_sp_dma_full, 1, },
+    {101 + 12, "boot.entry." "sp_dma_busy", test_entry_sp_dma_busy, 1, },
+    {101 + 13, "boot.entry." "sp_pc", test_entry_sp_pc, 1, },
+    {101 + 14, "boot.entry." "dpc_start", test_entry_dpc_start, 1, },
+    {101 + 15, "boot.entry." "dpc_end", test_entry_dpc_end, 1, },
+    {101 + 16, "boot.entry." "dpc_current", test_entry_dpc_current, 1, },
+    {101 + 17, "boot.entry." "dpc_status", test_entry_dpc_status, 1, },
+    {101 + 18, "boot.entry." "vi_control", test_entry_vi_control, 1, },
+    {101 + 19, "boot.entry." "vi_origin", test_entry_vi_origin, 1, },
+    {101 + 20, "boot.entry." "vi_width", test_entry_vi_width, 1, },
+    {101 + 21, "boot.entry." "vi_intr", test_entry_vi_intr, 1, },
+    {101 + 22, "boot.entry." "vi_current", test_entry_vi_current, 1, },
+    {101 + 23, "boot.entry." "vi_v_sync", test_entry_vi_v_sync, 1, },
+    {101 + 24, "boot.entry." "vi_h_start", test_entry_vi_h_start, 1, },
+    {101 + 25, "boot.entry." "vi_v_start", test_entry_vi_v_start, 1, },
+    {101 + 26, "boot.entry." "ai_len", test_entry_ai_len, 1, },
+    {101 + 27, "boot.entry." "ai_status", test_entry_ai_status, 1, },
+    {101 + 28, "boot.entry." "pi_status", test_entry_pi_status, 1, },
+    {101 + 29, "boot.entry." "pi_dom1_lat", test_entry_pi_dom1_lat, 1, },
+    {101 + 30, "boot.entry." "pi_dom1_pwd", test_entry_pi_dom1_pwd, 1, },
+    {101 + 31, "boot.entry." "pi_dom1_pgs", test_entry_pi_dom1_pgs, 1, },
+    {101 + 32, "boot.entry." "pi_dom1_rls", test_entry_pi_dom1_rls, 1, },
+    {101 + 33, "boot.entry." "ri_mode", test_entry_ri_mode, 1, },
+    {101 + 34, "boot.entry." "ri_select", test_entry_ri_select, 1, },
+    {101 + 35, "boot.entry." "ri_refresh", test_entry_ri_refresh, 1, },
+    {101 + 36, "boot.entry." "si_status", test_entry_si_status, 1, },
+    {101 + 40, "boot.entry." "vi_h_sync", test_entry_vi_h_sync, 1, },
+    {101 + 41, "boot.entry." "vi_leap", test_entry_vi_leap, 1, },
+    {101 + 42, "boot.entry." "vi_burst", test_entry_vi_burst, 1, },
+    {101 + 43, "boot.entry." "vi_v_burst", test_entry_vi_v_burst, 1, },
+    {101 + 44, "boot.entry." "vi_x_scale", test_entry_vi_x_scale, 1, },
+    {101 + 45, "boot.entry." "vi_y_scale", test_entry_vi_y_scale, 1, },
+    {101 + 37, "boot.entry." "count_end", test_entry_count_end, 1, },
     {139, "boot.entry.vi-format-off", test_entry_video_off},
-    ACCU_OBSERVATION(183, "boot.entry.inherited-vi-v-sync", test_entry_vi_v_sync),
-    ACCU_OBSERVATION(184, "boot.entry.inherited-vi-h-sync", test_entry_vi_h_sync),
-    ACCU_OBSERVATION(185, "boot.entry.inherited-vi-leap", test_entry_vi_leap),
-#define ENTRY_REGISTER_TEST(id, field, name, mask, expected) {id, "boot.entry." name, check_entry_##field},
-    ENTRY_REGISTER_CHECKS(ENTRY_REGISTER_TEST)
-#undef ENTRY_REGISTER_TEST
+    {183, "boot.entry.inherited-vi-v-sync", test_entry_vi_v_sync, 1, },
+    {184, "boot.entry.inherited-vi-h-sync", test_entry_vi_h_sync, 1, },
+    {185, "boot.entry.inherited-vi-leap", test_entry_vi_leap, 1, },
+    {186, "boot.entry." "cp0-kernel-interrupts-off", check_entry_cp0_status},
+    {187, "boot.entry." "cp0-kseg0-cacheable", check_entry_cp0_config},
+    {188, "boot.entry." "mi-interrupts-masked", check_entry_mi_mask},
+    {189, "boot.entry." "sp-halted-dma-idle", check_entry_sp_status},
+    {190, "boot.entry." "dpc-queue-idle", check_entry_dpc_status},
+    {191, "boot.entry." "ai-dma-idle", check_entry_ai_status},
+    {192, "boot.entry." "pi-idle", check_entry_pi_status},
+    {193, "boot.entry." "si-idle", check_entry_si_status},
+    {194, "boot.entry." "ri-refresh-enabled", check_entry_ri_refresh},
     {169, "boot.entry.bss", test_entry_bss},
-    /* Confirms that the first main call captured state before Accu64's setup. */
     {150, "boot.main.stamp", test_runtime_stamp},
-#define RUNTIME_WORD(id, name) ACCU_OBSERVATION(id, "boot.main." #name, test_runtime_##name),
-    RUNTIME_OBSERVATIONS(RUNTIME_WORD)
-#undef RUNTIME_WORD
-    /* Checks that the ELF loader copied the initialized data word. */
+    {151, "boot.main." "count_begin", test_runtime_count_begin, 1, },
+    {152, "boot.main." "cp0_status", test_runtime_cp0_status, 1, },
+    {153, "boot.main." "cp0_cause", test_runtime_cp0_cause, 1, },
+    {154, "boot.main." "mi_intr", test_runtime_mi_intr, 1, },
+    {155, "boot.main." "mi_mask", test_runtime_mi_mask, 1, },
+    {156, "boot.main." "dpc_status", test_runtime_dpc_status, 1, },
+    {157, "boot.main." "vi_control", test_runtime_vi_control, 1, },
+    {158, "boot.main." "vi_current", test_runtime_vi_current, 1, },
+    {159, "boot.main." "count_end", test_runtime_count_end, 1, },
+    {160, "boot.main." "memsize", test_runtime_memsize, 1, },
+    {161, "boot.main." "tv_type", test_runtime_tv_type, 1, },
+    {162, "boot.main." "reset_type", test_runtime_reset_type, 1, },
+    {170, "boot.main." "cp0_badvaddr", test_runtime_cp0_badvaddr, 1, },
     {163, "boot.main.data", test_initialized_data},
-    /* Nonzero sampled BSS words indicate incomplete startup zeroing. */
     {164, "boot.main.bss", test_zero_bss},
-    /* Checks that startup dispatched the registered constructor before main. */
     {165, "boot.main.constructor", test_constructor},
-    /* Checks the complete memory-size word across the DMEM-to-runtime handoff. */
     {166, "boot.handoff.memsize", test_memsize_handoff},
-    /* Checks that startup imported the TV byte from the correct big-endian lane. */
     {167, "boot.handoff.tv_type", test_tv_type_handoff},
-    /* Checks the reset flag import independently of the host's reset mechanism. */
     {168, "boot.handoff.reset_type", test_reset_type_handoff},
-    ACCU_OBSERVATION(ACCU_BOOT_FLASHCART_ID, "boot.flashcart", observe_boot_flashcart),
+    {ACCU_BOOT_FLASHCART_ID, "boot.flashcart", observe_boot_flashcart, 1, },
     {0},
 };

@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "device_overlap.h"
 #include "fault.h"
 #include "memory_map.h"
@@ -356,7 +357,7 @@ static void test(struct accu_result *result)
 
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    const bool visibility = accu_memory_map_argument() == ACCU_COUNT_WRITE_VISIBILITY;
+    const bool visibility = accu_test_argument() == ACCU_COUNT_WRITE_VISIBILITY;
     report.version = visibility ? 2 : 1;
     report.tv = get_tv_type();
     report.address = (uintptr_t)source;
@@ -420,7 +421,20 @@ finish:
     accu_exact(result, report.failed, 0);
 }
 
+static const struct accu_parameter_range ranges_1512[] = {
+    {0xc, 0xc, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1512 = {
+    .ranges = ranges_1512,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1512 = {
+    .parameters = &parameters_1512
+};
+
 ACCU_TEST_TABLE(accu_count_write_read_tests) = {
-    ACCU_ON_DEMAND(ACCU_COUNT_WRITE_READ, "cpu.kseg1-read-count-write", test),
+    ACCU_ON_DEMAND(ACCU_COUNT_WRITE_READ, "cpu.kseg1-read-count-write", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1512),
     {0},
 };

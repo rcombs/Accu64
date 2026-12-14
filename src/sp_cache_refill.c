@@ -8,6 +8,6 @@
 #include "sp_cache_refill.inc"
 
 ACCU_TEST_TABLE(accu_sp_cache_refill_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL, "sp.cache-refill", test),
+    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL, "sp.cache-refill", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

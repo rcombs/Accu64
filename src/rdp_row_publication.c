@@ -354,7 +354,7 @@ void accu_rdp_second_yield_run_textured(struct accu_result *);
 
 void accu_rdp_second_yield_textured_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_ROW_PUBLICATION)
+    if (accu_test_argument() == ACCU_RDP_ROW_PUBLICATION)
         row_publication(result);
     else
         accu_rdp_second_yield_run_textured(result);

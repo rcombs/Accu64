@@ -322,7 +322,7 @@ void accu_imem_halt_emit(unsigned id, struct text_chunk *chunk, rdp_text_line em
 __attribute__((section(".text.accu64.after_scopes.final.51.imem_write_aperture_select"), noipa))
 void accu_imem_halt_select(struct accu_result *r)
 {
-    if (accu_memory_map_argument() == IMEM_WRITE_APERTURE_SCOPE) {
+    if (accu_test_argument() == IMEM_WRITE_APERTURE_SCOPE) {
         initial[0].hi = 0;
         accu_imem_write_aperture_run(r);
     } else {

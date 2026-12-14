@@ -155,8 +155,9 @@ build/test_registry.o: build/test_registry.S
 	$(N64_CC) -c $(ASFLAGS) -o $@ $<
 
 # Recheck table membership even when a subsystem source file was removed.
-build/test_registry.S: tools/build_test_registry.py tools/link_overlays.py linker/test_overlays.def $(c_objects) force-test-registry
-	python3 $< --overlay-groups linker/test_overlays.def $@ $(c_objects)
+registry_objects := $(filter-out build/main.o,$(c_objects))
+build/test_registry.S build/test_count.inc build/test_manifest.json tools/data/test_policy.json &: tools/build_test_registry.py tools/link_overlays.py tools/test_metadata.py linker/test_overlays.def $(registry_objects) force-test-registry
+	python3 tools/build_test_registry.py --overlay-groups linker/test_overlays.def --header build/test_count.inc --manifest build/test_manifest.json --host-policy tools/data/test_policy.json build/test_registry.S $(registry_objects)
 
 ipl3_source := build/ipl3-source
 ipl3_boot := $(ipl3_source)/boot
@@ -196,7 +197,7 @@ build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def 
 	@mkdir -p $(@D)
 	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
 
-build/test_overlays.ld build/overlay_catalog.c &: $(objects) linker/test_overlays.def tools/link_overlays.py src/test_overlay.h Makefile
+build/test_overlays.ld build/overlay_catalog.c &: $(objects) linker/test_overlays.def tools/link_overlays.py tools/test_metadata.py src/test_overlay.h Makefile
 	python3 tools/link_overlays.py linker/test_overlays.def build/test_overlays.ld.S build/overlay_catalog.c $(objects)
 	$(N64_CC) -E -P -x assembler-with-cpp -Isrc -o build/test_overlays.ld build/test_overlays.ld.S
 
@@ -218,7 +219,7 @@ build/ram_budget.ld: force-batch-config
 
 build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
 
-build/main.o: build/batch_config.inc build/build_id.inc
+build/main.o: build/batch_config.inc build/build_id.inc build/test_count.inc
 build/optical_grid.o: build/hue_config
 build/optical_grid.o: CFLAGS += -DACCU64_HUE_PURPLE=$(ACCU64_HUE_PURPLE)
 # Rebuild the C objects when the shared compile flags change.

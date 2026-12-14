@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #define producer accu_rdp_second_yield_terminal_producer
 #define producer_end accu_rdp_second_yield_terminal_producer_end
 #define audio_entry accu_rdp_second_yield_terminal_audio_entry
@@ -18,13 +19,26 @@ void accu_rdp_publication_dispatch(struct accu_result *);
 __attribute__((noinline, section(".text.accu64.after_timing.rdp_publication_select")))
 void accu_rdp_publication_legacy(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_PUBLICATION_CADENCE)
+    if (accu_test_argument() == ACCU_RDP_PUBLICATION_CADENCE)
         accu_rdp_second_yield_cadence(result);
     else
         test(result);
 }
 
+static const struct accu_parameter_range ranges_1510[] = {
+    {1, ACCU_RDP_PUBLICATION_LOADBLOCK_CLOCK, 1, "Publication"},
+};
+
+static const struct accu_parameters parameters_1510 = {
+    .ranges = ranges_1510,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1510 = {
+    .parameters = &parameters_1510
+};
+
 ACCU_TEST_TABLE(accu_rdp_second_yield_terminal_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_PUBLICATION, "rdp.second-yield-publication", accu_rdp_publication_dispatch),
+    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_PUBLICATION, "rdp.second-yield-publication", accu_rdp_publication_dispatch, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1510),
     {0},
 };

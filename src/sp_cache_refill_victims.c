@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #define ACCU64_REFILL_VICTIMS
 #define stage_refill_evictions accu_sp_cache_refill_victims_stage_refill_evictions
 #define stage_refill_evictions_relative accu_sp_cache_refill_victims_stage_refill_evictions_relative
@@ -12,13 +13,26 @@
 
 static SV_LATE void victim_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SP_SINGLE_VICTIM_SCOPE)
+    if (accu_test_argument() == ACCU_SP_SINGLE_VICTIM_SCOPE)
         single_victim(result);
     else
         test(result);
 }
 
+static const struct accu_parameter_range ranges_1498[] = {
+    {0x4, 0x4, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1498 = {
+    .ranges = ranges_1498,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1498 = {
+    .parameters = &parameters_1498
+};
+
 ACCU_TEST_TABLE(accu_sp_cache_refill_victims_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL_VICTIMS, "sp.cache-refill-victims", victim_profile),
+    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL_VICTIMS, "sp.cache-refill-victims", victim_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1498),
     {0},
 };

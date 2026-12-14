@@ -7,6 +7,6 @@
 #include "vi_mailbox_backlog.inc"
 
 ACCU_TEST_TABLE(accu_vi_mailbox_backlog_tests) = {
-    ACCU_ON_DEMAND(ACCU_VI_MAILBOX_BACKLOG, "vi.mailbox-rsp-backlog", test),
+    ACCU_ON_DEMAND(ACCU_VI_MAILBOX_BACKLOG, "vi.mailbox-rsp-backlog", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

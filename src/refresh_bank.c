@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "refresh.h"
 #include "memory_map.h"
 #include "probe_capture.h"
@@ -102,7 +103,7 @@ static bool pause_bank_witness(struct bank_run *r, uint32_t epoch)
 static void bank_witness(struct accu_result *r)
 {
     memset(bank_runs, 0, sizeof bank_runs);
-    const uint32_t profile = accu_memory_map_argument();
+    const uint32_t profile = accu_test_argument();
     if (profile == RI_BANK_PROGRESS_PROFILE || profile == RI_BANK_OBSERVER_PROFILE) {
         accu_refresh_progress(r, RI_BANK_WITNESS, profile == RI_BANK_OBSERVER_PROFILE);
         return;
@@ -172,14 +173,58 @@ void bank_progress(struct accu_result *result)
 
 void accu_refresh_bank_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const struct accu_parameter_range ranges_1230[] = {
+    {0x1, 0x1, 1, "Bank progress"},
+    {0x4, 0x4, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1230 = {
+    .ranges = ranges_1230,
+    .range_count = 2
+};
+
+const struct accu_test_service service_1230 = {
+    .order = 20, .fault = accu_refresh_bank_fault
+};
+
+const struct accu_test_service service_1231 = {
+    .order = 21, .fault = accu_refresh_fault, .cleanup = accu_refresh_cleanup
+};
+
+const struct accu_test_service service_1232 = {
+    .order = 22, .before_park = accu_vi_setup_before_park
+};
+
+static const uint32_t cadence_visits[] = {REFRESH_NTSC_TOTAL, REFRESH_PAL_NTSC_PERIOD_TOTAL, REFRESH_PAL_NTSC_PERIOD_TOTAL, REFRESH_NTSC_TOTAL};
+const struct accu_trace_action accu_refresh_cadence_action = {
+    .name = "cadence", .label = "A/B", .kind = ACCU_TRACE_VISITS,
+    .visits = cadence_visits, .visit_count = 4, .select = accu_refresh_cadence_select,
+    .emit = accu_refresh_cadence_emit, .result_tag = "CADENCERESULT",
+    .buffer = (void *)ACCU_SCRATCH(refresh_cadence_text), .capacity = UINT16_MAX,
+};
+
+const struct accu_test_meta accu_meta_1230 = {
+    .parameters = &parameters_1230,
+    .service = &service_1230
+};
+
+const struct accu_test_meta accu_meta_1231 = {
+    .service = &service_1231
+};
+
+const struct accu_test_meta accu_meta_1232 = {
+    .before_park = accu_vi_setup_before_park,
+    .service = &service_1232
+};
+
 ACCU_TEST_TABLE(accu_refresh_bank_tests) = {
-    {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL, .emit = accu_refresh_bank_report},
-    {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL, .emit = accu_refresh_bank_report},
-    {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL, .emit = accu_refresh_bank_report},
-    {VI_RESTART_WITNESS, "vi.short-restart", accu_vi_restart_witness, NULL, .emit = accu_refresh_bank_report},
-    {VI_PUBLICATION_WITNESS, "vi.current-publication", accu_vi_publication_witness, NULL, .emit = accu_refresh_bank_report},
-    {VI_ROLLOVER_WITNESS, "vi.rsp-ai-count-rollover", accu_vi_rollover, NULL, .emit = accu_refresh_bank_report},
-    {ACCU_RI_BANK_PROGRESS, "ri.refresh-bank-progress", bank_progress, .emit = accu_refresh_bank_report},
+    {RI_BANK_WITNESS, "ri.refresh-bank-period", bank_witness, NULL, .emit = accu_refresh_bank_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1230},
+    {RI_ROW_WITNESS, "ri.refresh-bank-ref-row", row_witness, NULL, .emit = accu_refresh_bank_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1231},
+    {VI_SETUP_WITNESS, "vi.setup-and-beam", accu_vi_setup_witness, NULL, .emit = accu_refresh_bank_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_PREPARE_VI, .meta = &accu_meta_1232},
+    {VI_RESTART_WITNESS, "vi.short-restart", accu_vi_restart_witness, NULL, .emit = accu_refresh_bank_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {VI_PUBLICATION_WITNESS, "vi.current-publication", accu_vi_publication_witness, NULL, .emit = accu_refresh_bank_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {VI_ROLLOVER_WITNESS, "vi.rsp-ai-count-rollover", accu_vi_rollover, NULL, .emit = accu_refresh_bank_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_BATCH_TARGETED},
+    {ACCU_RI_BANK_PROGRESS, "ri.refresh-bank-progress", bank_progress, .emit = accu_refresh_bank_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

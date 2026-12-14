@@ -12,6 +12,6 @@
 #include "sp_cpu_queue.inc"
 
 ACCU_TEST_TABLE(accu_sp_cpu_queue_normal_tests) = {
-    {ACCU_SP_CPU_QUEUE, "sp.cpu-queue", test},
+    {ACCU_SP_CPU_QUEUE, "sp.cpu-queue", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

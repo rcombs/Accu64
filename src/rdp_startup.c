@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "rdp_startup.h"
 #include "device_overlap.h"
 
@@ -382,8 +383,21 @@ void accu_rdp_startup_profile(struct accu_result *);
 
 void accu_rdp_startup_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const struct accu_parameter_range ranges_1146[] = {
+    {0x4, 0x4, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1146 = {
+    .ranges = ranges_1146,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1146 = {
+    .parameters = &parameters_1146
+};
+
 ACCU_TEST_TABLE(accu_rdp_startup_tests) = {
-    {RDP_STARTUP_ID, "rdp.rsp-graphics-startup", accu_rdp_startup_profile, .emit = accu_rdp_startup_report},
+    {RDP_STARTUP_ID, "rdp.rsp-graphics-startup", accu_rdp_startup_profile, .emit = accu_rdp_startup_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1146},
     {0},
 };
 

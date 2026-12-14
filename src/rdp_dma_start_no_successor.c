@@ -9,6 +9,6 @@
 #include "rdp_dma_start.inc"
 
 ACCU_TEST_TABLE(accu_rdp_dma_start_no_successor_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_DMA_START_NO_SUCCESSOR, "rdp.dma-start-no-successor", test),
+    ACCU_ON_DEMAND(ACCU_RDP_DMA_START_NO_SUCCESSOR, "rdp.dma-start-no-successor", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

@@ -197,9 +197,23 @@ static const volatile struct { int32_t lower, upper; } refill_bands[] = {
 void accu_refill_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_refill_tests) = {
-#include "refill_cases.inc"
-    {REFILL_PAGE_ID, "Clean refills across RDRAM pages", accu_refill_page, .emit = accu_refill_report},
-    {REFILL_PAGE_QUIET_ID, "Clean page refills, quiet window", accu_refill_page_quiet, .emit = accu_refill_report},
+    {781, "LW isolated cold x2", refill_781, .flags = ACCU_TEST_QUIET},
+    {782, "LW isolated hot x2", refill_782, .flags = ACCU_TEST_QUIET},
+    {783, "LW ordered cold x2", refill_783, .flags = ACCU_TEST_QUIET},
+    {784, "LW ordered hot x2", refill_784, .flags = ACCU_TEST_QUIET},
+    {785, "LW interleaved cold x2", refill_785, .flags = ACCU_TEST_QUIET},
+    {786, "LW interleaved hot x2", refill_786, .flags = ACCU_TEST_QUIET},
+    {787, "LW dependent cold x2", refill_787, .flags = ACCU_TEST_QUIET},
+    {788, "LW dependent hot x2", refill_788, .flags = ACCU_TEST_QUIET},
+    {789, "LW isolated cold-hot x2", refill_789, .flags = ACCU_TEST_QUIET},
+    {790, "LW ordered cold-hot x2", refill_790, .flags = ACCU_TEST_QUIET},
+    {791, "LW interleaved cold-hot x2", refill_791, .flags = ACCU_TEST_QUIET},
+    {792, "LW dependent cold-hot x2", refill_792, .flags = ACCU_TEST_QUIET},
+    {793, "LW interleave effect x2", refill_793, .flags = ACCU_TEST_QUIET},
+    {794, "LW hot follower effect x2", refill_794, .flags = ACCU_TEST_QUIET},
+    {795, "LW cold-hot follower effect x2", refill_795, .flags = ACCU_TEST_QUIET},
+    {REFILL_PAGE_ID, "Clean refills across RDRAM pages", accu_refill_page, .emit = accu_refill_report, .flags = ACCU_TEST_QUIET},
+    {REFILL_PAGE_QUIET_ID, "Clean page refills, quiet window", accu_refill_page_quiet, .emit = accu_refill_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

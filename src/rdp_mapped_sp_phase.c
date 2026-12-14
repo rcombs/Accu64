@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "fault.h"
@@ -714,6 +715,21 @@ PARCEL_CODE static void restore_parcel_signals(void)
     dma_barrier();
 }
 
+/* The guard has one cleanup slot. Restore the devices/video and the
+ * additional profile state through one callback, including on early exit. */
+PARCEL_CODE static void restore_parcels(void)
+{
+    restore();
+    restore_parcel_mask();
+}
+
+PARCEL_CODE static void restore_late_parcels(void)
+{
+    restore();
+    restore_parcel_signals();
+    restore_parcel_mask();
+}
+
 static bool parcel_dry(enum parcel_arm kind)
 {
     return kind == NO_DMA || kind == DRY_TAP || kind == DRY_BEFORE || kind == DRY_AFTER;
@@ -1054,17 +1070,14 @@ PARCEL_CODE static void test_parcels(struct accu_result *result, bool late)
     if (!accu_rdp_claim(result) || !accu_overlap_sp_claim(result))
         return;
     accu_probe_save_video();
-    if (late)
-        accu_on_cleanup(restore_parcel_signals);
-    accu_on_cleanup(restore);
     parcel_saved_mask = *mi_mask | (late ? *sp_status & PARCEL_SIGNALS : 0);
+    accu_on_cleanup(late ? restore_late_parcels : restore_parcels);
     const uint32_t saved_code[PROGRAM_WORDS] = {0};
     if (!accu_rsp_dma_work_prepare(saved_code, PROGRAM_WORDS)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
     C0_WRITE_STATUS((C0_STATUS() & ~0xff01u) | CAUSE_IP2);
-    accu_on_cleanup(restore_parcel_mask);
     *mi_mask = 0x556; /* Only SP propagates to IP2. */
     dma_barrier();
     struct parcel_report *const p = (void *)ACCU_SCRATCH(mapped_sp_packet);
@@ -1185,6 +1198,13 @@ RELEASE_CODE static void restore_release_signals(void)
     dma_barrier();
 }
 
+RELEASE_CODE static void restore_release(void)
+{
+    restore();
+    restore_release_signals();
+    restore_parcel_mask();
+}
+
 RELEASE_CODE static unsigned measure_release(struct release_trial *row, const struct report_header *p,
                                                volatile const uint32_t *commands, volatile const uint32_t *ram)
 {
@@ -1283,15 +1303,13 @@ RELEASE_CODE static void test_release_phase(struct accu_result *result)
     if (!accu_rdp_claim(result) || !accu_overlap_sp_claim(result))
         return;
     accu_probe_save_video();
-    accu_on_cleanup(restore_release_signals);
-    accu_on_cleanup(restore);
     parcel_saved_mask = *mi_mask | (*sp_status & RELEASE_SIGNALS);
+    accu_on_cleanup(restore_release);
     if (!accu_rsp_dma_work_prepare(accu_mapped_release_rsp, accu_mapped_release_rsp_end - accu_mapped_release_rsp)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
     C0_WRITE_STATUS((C0_STATUS() & ~0xff01u) | CAUSE_IP2);
-    accu_on_cleanup(restore_parcel_mask);
     *mi_mask = 0x556; /* Only SP propagates to IP2. */
     dma_barrier();
 
@@ -1352,7 +1370,7 @@ bool accu_mapped_sp_parcels;
 
 PARCEL_CODE static void run_profile(struct accu_result *result)
 {
-    const uint32_t profile = accu_memory_map_argument();
+    const uint32_t profile = accu_test_argument();
     const bool late = profile == ACCU_MAPPED_SP_LATE_PARCELS;
     if (profile == ACCU_GRANT_INCUMBENT)
         accu_rdram_incumbent(result);
@@ -1375,7 +1393,7 @@ PARCEL_CODE static void run_profile(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.8.rdram_dpc_publication")))
 static void profile_with_dpc_publication(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_PUBLICATION)
+    if (accu_test_argument() == ACCU_GRANT_DPC_PUBLICATION)
         accu_rdram_dpc_publication(result);
     else
         run_profile(result);
@@ -1384,7 +1402,7 @@ static void profile_with_dpc_publication(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.9.rdram_dpc_crossover")))
 static void profile_with_dpc_crossover(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_CROSSOVER)
+    if (accu_test_argument() == ACCU_GRANT_DPC_CROSSOVER)
         accu_rdram_dpc_crossover(result);
     else
         profile_with_dpc_publication(result);
@@ -1393,7 +1411,7 @@ static void profile_with_dpc_crossover(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.10.rdram_dpc_first_service")))
 static void profile_with_dpc_first_service(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_FIRST_SERVICE)
+    if (accu_test_argument() == ACCU_GRANT_DPC_FIRST_SERVICE)
         accu_rdram_dpc_first_service(result);
     else
         profile_with_dpc_crossover(result);
@@ -1402,7 +1420,7 @@ static void profile_with_dpc_first_service(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.11.rdram_dpc_ready")))
 static void profile_with_dpc_ready(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_READY)
+    if (accu_test_argument() == ACCU_GRANT_DPC_READY)
         accu_rdram_dpc_ready(result);
     else
         profile_with_dpc_first_service(result);
@@ -1411,7 +1429,7 @@ static void profile_with_dpc_ready(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.12.rdram_dpc_handoff")))
 static void profile_with_dpc_handoff(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_HANDOFF)
+    if (accu_test_argument() == ACCU_GRANT_DPC_HANDOFF)
         accu_rdram_dpc_handoff(result);
     else
         profile_with_dpc_ready(result);
@@ -1420,7 +1438,7 @@ static void profile_with_dpc_handoff(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.13.rdram_dpc_aperture")))
 static void profile_with_dpc_aperture(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_APERTURE)
+    if (accu_test_argument() == ACCU_GRANT_DPC_APERTURE)
         accu_rdram_dpc_aperture(result);
     else
         profile_with_dpc_handoff(result);
@@ -1429,7 +1447,7 @@ static void profile_with_dpc_aperture(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.14.rdram_sp_eligibility")))
 static void profile_with_sp_eligibility(struct accu_result *result)
 {
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (profile == ACCU_GRANT_SP_ELIGIBILITY || profile == ACCU_GRANT_SP_CURSOR_APERTURE)
         accu_rdram_sp_eligibility(result, profile == ACCU_GRANT_SP_CURSOR_APERTURE);
     else
@@ -1439,7 +1457,7 @@ static void profile_with_sp_eligibility(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.18.rdram_sp_empty_end")))
 static void profile_with_sp_empty_end(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_SP_EMPTY_END)
+    if (accu_test_argument() == ACCU_GRANT_SP_EMPTY_END)
         accu_rdram_sp_empty_end(result);
     else
         profile_with_sp_eligibility(result);
@@ -1448,7 +1466,7 @@ static void profile_with_sp_empty_end(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.19.rdram_dpc_launch")))
 static void profile_with_dpc_launch_crosscheck(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_LAUNCH_CROSSCHECK)
+    if (accu_test_argument() == ACCU_GRANT_DPC_LAUNCH_CROSSCHECK)
         accu_rdram_dpc_launch_crosscheck(result);
     else
         profile_with_sp_empty_end(result);
@@ -1457,7 +1475,7 @@ static void profile_with_dpc_launch_crosscheck(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.20.rdram_sp_release_window")))
 static void profile_with_sp_release_window(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_SP_RELEASE_WINDOW)
+    if (accu_test_argument() == ACCU_GRANT_SP_RELEASE_WINDOW)
         accu_rdram_sp_release_window(result);
     else
         profile_with_dpc_launch_crosscheck(result);
@@ -1466,7 +1484,7 @@ static void profile_with_sp_release_window(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.21.rdram_dpc_start")))
 static void profile_with_dpc_start_address(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_DPC_START_ADDRESS)
+    if (accu_test_argument() == ACCU_GRANT_DPC_START_ADDRESS)
         accu_rdram_dpc_start_address(result);
     else
         profile_with_sp_release_window(result);
@@ -1475,7 +1493,7 @@ static void profile_with_dpc_start_address(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.22.rdram_next_parcels")))
 static void profile_with_next_parcels(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_NEXT_PARCELS)
+    if (accu_test_argument() == ACCU_GRANT_NEXT_PARCELS)
         accu_rdram_next_parcels(result);
     else
         profile_with_dpc_start_address(result);
@@ -1484,7 +1502,7 @@ static void profile_with_next_parcels(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.23.rdram_command_write")))
 static void profile_with_command_write(struct accu_result *result)
 {
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (profile == ACCU_GRANT_WIDE_COMMAND_WRITE || profile == ACCU_GRANT_COMMAND_PLACEMENT)
         accu_rdram_command_write(result, profile == ACCU_GRANT_COMMAND_PLACEMENT);
     else
@@ -1494,7 +1512,7 @@ static void profile_with_command_write(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.14.rdram_dpc_count")))
 static void profile_with_dpc_count(struct accu_result *result)
 {
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (profile >= ACCU_GRANT_DPC_COUNT && profile <= ACCU_GRANT_DPC_COUNT_LAST)
         accu_rdram_dpc_count(result, (profile - ACCU_GRANT_DPC_COUNT) / 4);
     else
@@ -1504,7 +1522,7 @@ static void profile_with_dpc_count(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.15.rdram_sp_pre_signal")))
 static void profile_with_sp_pre_signal(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_SP_PRE_SIGNAL)
+    if (accu_test_argument() == ACCU_GRANT_SP_PRE_SIGNAL)
         accu_rdram_sp_pre_signal(result);
     else
         profile_with_dpc_count(result);
@@ -1513,7 +1531,7 @@ static void profile_with_sp_pre_signal(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.15.sp_retirement")))
 static void profile_with_sp_retirement(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_SP_RETIREMENT)
+    if (accu_test_argument() == ACCU_GRANT_SP_RETIREMENT)
         accu_rdram_sp_retirement(result);
     else
         profile_with_sp_pre_signal(result);
@@ -1522,7 +1540,7 @@ static void profile_with_sp_retirement(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.16.sp_interlock")))
 static void profile_with_sp_interlock(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_SP_INTERLOCK)
+    if (accu_test_argument() == ACCU_GRANT_SP_INTERLOCK)
         accu_rdram_sp_interlock(result);
     else
         profile_with_sp_retirement(result);
@@ -1531,7 +1549,7 @@ static void profile_with_sp_interlock(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.32.sp_irq_publication")))
 static void profile_with_sp_irq_publication(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_GRANT_SP_IRQ_PUBLICATION)
+    if (accu_test_argument() == ACCU_GRANT_SP_IRQ_PUBLICATION)
         accu_rdram_sp_irq_publication(result);
     else
         profile_with_sp_interlock(result);
@@ -1540,14 +1558,61 @@ static void profile_with_sp_irq_publication(struct accu_result *result)
 __attribute__((noipa, section(".text.accu64.after_scopes.final.34.sp_cause_phase")))
 static void profile_with_sp_cause_phase(struct accu_result *result)
 {
-    const uint32_t profile = accu_memory_map_argument();
+    const uint32_t profile = accu_test_argument();
     if (profile == ACCU_GRANT_SP_CAUSE_PHASE || profile == ACCU_GRANT_SP_CAUSE_PENDING)
         accu_rdram_sp_cause_phase(result, profile == ACCU_GRANT_SP_CAUSE_PENDING);
     else
         profile_with_sp_irq_publication(result);
 }
 
+static const struct accu_parameter_alias aliases_1507[] = {
+    {"parcels", &accu_mapped_sp_parcels, 1, sizeof accu_mapped_sp_parcels},
+};
+
+static const struct accu_parameter_range ranges_1507[] = {
+    {0x4, 0xc, 4, "Scope"},
+    {0x20, 0x40, 4, "Scope"},
+    {0x44, 0x44, 4, "Scope"},
+    {0x48, 0x48, 4, "Scope"},
+    {0x4c, 0x4c, 4, "Scope"},
+    {0x50, 0x50, 4, "Scope"},
+    {0x54, 0x54, 4, "Scope"},
+    {0x58, 0x58, 4, "Scope"},
+    {0x5c, 0x5c, 4, "Scope"},
+    {0x60, 0x60, 4, "Scope"},
+    {0x64, 0x64, 4, "Scope"},
+    {0x68, 0x68, 4, "Scope"},
+    {0x6c, 0x6c, 4, "Scope"},
+    {0x70, 0x70, 4, "Scope"},
+    {0x74, 0x74, 4, "Scope"},
+    {0x78, 0x78, 4, "Scope"},
+    {0x7c, 0x7c, 4, "Scope"},
+    {0x88, 0x88, 4, "Scope"},
+    {0x8c, 0x8c, 4, "Scope"},
+    {0x90, 0x90, 4, "Scope"},
+    {0x94, 0x94, 4, "Scope"},
+    {0x98, 0x98, 4, "Scope"},
+    {0x9c, 0x9c, 4, "Scope"},
+    {0xa0, 0xa4, 4, "Scope"},
+    {0xc0, 0xc8, 4, "Scope"},
+    {0xac, 0xac, 4, "Scope"},
+    {0xb0, ACCU_GRANT_SP_CAUSE_PENDING, 4, "Scope"},
+    {0x80, 0x80, 4, "Scope"},
+    {0x84, 0x84, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1507 = {
+    .ranges = ranges_1507,
+    .range_count = 29,
+    .aliases = aliases_1507,
+    .alias_count = 1
+};
+
+const struct accu_test_meta accu_meta_1507 = {
+    .parameters = &parameters_1507
+};
+
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_cause_phase),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_cause_phase, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1507),
     {0},
 };

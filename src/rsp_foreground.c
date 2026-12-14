@@ -1,7 +1,9 @@
+#include "test_policy.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_startup.h"
 #include "rsp_foreground.h"
+#include "rsp_vector_issue.h"
 
 #include <libdragon.h>
 
@@ -257,7 +259,20 @@ done:
 
 extern void accu_rsp_foreground_dispatch(struct accu_result *result);
 
+static const struct accu_parameter_range ranges_1516[] = {
+    {RVI_SCOPE, HFP_SCOPE, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1516 = {
+    .ranges = ranges_1516,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1516 = {
+    .parameters = &parameters_1516
+};
+
 ACCU_TEST_TABLE(accu_rsp_foreground_tests) = {
-    ACCU_ON_DEMAND(ACCU_RSP_FOREGROUND, "rsp.cpu-foreground", accu_rsp_foreground_dispatch),
+    ACCU_ON_DEMAND(ACCU_RSP_FOREGROUND, "rsp.cpu-foreground", accu_rsp_foreground_dispatch, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1516),
     {0},
 };

@@ -358,7 +358,7 @@ void accu_rdp_startup_default(struct accu_result *);
 
 void accu_rdp_startup_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RDP_STARTUP_EMPTY_SCOPE)
+    if (accu_test_argument() == RDP_STARTUP_EMPTY_SCOPE)
         empty_startup(result);
     else
         accu_rdp_startup_default(result);

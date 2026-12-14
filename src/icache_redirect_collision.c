@@ -178,6 +178,6 @@ finish:
 }
 
 ACCU_TEST_TABLE(accu_icache_redirect_collision_tests) = {
-    ACCU_ON_DEMAND(ID, "cpu.icache-redirect-collision", test),
+    ACCU_ON_DEMAND(ID, "cpu.icache-redirect-collision", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

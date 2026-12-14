@@ -4,6 +4,6 @@
 #include "dcache_index_vi.inc"
 
 ACCU_TEST_TABLE(accu_dcache_index_vi_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_INDEX_VI, "cpu.dcache-index-vi", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_INDEX_VI, "cpu.dcache-index-vi", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

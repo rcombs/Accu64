@@ -1,43 +1,18 @@
 #include "accu64.h"
-#include "ai_setup.h"
-#include "badvaddr.h"
-#include "boot_probe.h"
-#include "cop1_pack.h"
-#include "cop1_convert.h"
-#include "contention.h"
-#include "refill_page.h"
-#include "ram.h"
-#include "memory_map.h"
+#include "console_output.h"
+#include "boot_ipl3.h"
 #include "refresh.h"
-#include "refresh_hw.h"
-#include "refresh_contention.h"
-#include "cpu_rsp_timing.h"
-#include "cpu_copy64.h"
-#include "dcache_index.h"
-#include "device_overlap.h"
-#include "dmem_bandwidth.h"
-#include "eeprom_timing.h"
-#include "cart_rom.h"
-#include "eret_probe.h"
-#include "fault.h"
-#include "imem_short_write.h"
-#include "ifetch_demand.h"
-#include "report.h"
-#include "probe_capture.h"
 #include "rdp_vi.h"
 #include "rdp_test.h"
-#include "rdp_startup.h"
+#include "cart_rom.h"
+#include "fault.h"
+#include "report.h"
+#include "text_export.h"
+#include "trace_stream.h"
+#include "run_options.h"
+#include "probe_capture.h"
 #include "datamatrix.h"
 #include "optical_grid.h"
-#include "rsp_active_mem.h"
-#include "rsp_cache.h"
-#include "rsp_irq.h"
-#include "rsp_progress.h"
-#include "rsp_store_alias.h"
-#include "si_visibility.h"
-#include "vr4300_reuse.h"
-#include "watch_probe.h"
-#include "sp_io_full.h"
 #include "test_overlay.h"
 #include "scope_mailbox.h"
 #include "rdram_fixtures.h"
@@ -51,26 +26,10 @@
 #include <string.h>
 #include <usb.h>
 #include "build_id.inc"
+#include "test_count.inc"
+#include "test_policy.h"
 
-enum { BOOT_REGISTER_ROWS = 17, ARENA_VARIANT_ROWS = 3, SHADE_CARRYOVER_ROWS = 1, GRAPHICS_RESUME_ROWS = 1, RETIRE_VI_ROWS = 2 };
-enum { CPU_INTEGER_ROWS = 17, SI_IRQ_WAIT_ROWS = 2, FROZEN_RDP_ROWS = 1 };
-/* Two AI setup rows, CPU traversal, late SP, and terminal ownership. */
-enum { CONFIG_TESTS = 5 };
-/* Include the optional rows even when several are enabled together. */
-enum { DEFAULT_SCOPE_ROWS = 8 };
-/* Exact instruction and DMA matrices registered by the semantic overlays. */
-enum { SEMANTIC_ROWS = 152, SEMANTIC_FIRST = 1600, SEMANTIC_LAST = 2289 };
-enum {
-    PROBE_ROWS = FILL4_SCISSOR_LAST - FILL4_SCISSOR_FIRST + 1 +
-                 FILL4_TRIANGLE_LAST - FILL4_TRIANGLE_FIRST + 1 +
-                 CACHE_VICTIM_LAST - CACHE_VICTIM_FIRST + 1 + FROZEN_RDP_ROWS + ACCU_BOOT_PROBE_ROWS + 3 +
-                 ACCU_ROM_PROBE_END - ACCU_ROM_PROBE_FIRST + 1,
-};
-#define MAX_TESTS (764 + PROBE_ROWS + ERET_TESTS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + \
-                   SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + RETIRE_VI_ROWS + CPU_INTEGER_ROWS + \
-                   SI_IRQ_WAIT_ROWS + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + \
-                   ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + MAP_END - MAP_FIRST + \
-                   CONFIG_TESTS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS + SEMANTIC_ROWS)
+#define MAX_TESTS ACCU_TEST_REGISTRY_COUNT
 #define MAX_PAGES ((MAX_TESTS + ACCU_PAGE_SIZE - 1) / ACCU_PAGE_SIZE)
 #define GRID_X 10
 #define GRID_Y 178
@@ -79,7 +38,6 @@ enum {
 #define PAGE_MS 3000
 #define TRACE_PAGE_MS 250
 #define TRACE_FIRST_PAGE_MS 2000
-#define TRACE_GRIDS 4
 #define HUE_PAGE_FIELDS 10
 #define STARTUP_SECONDS 5
 #define TEXT_CHUNK_BYTES 2048
@@ -89,15 +47,12 @@ enum {
 
 enum { USB_COMMAND_BYTES = 256 };
 static const unsigned default_batch_skip_ids[] = {
-#include "batch_config.inc"
     0,
 };
 static uint16_t batch_skip_ids[MAX_TESTS];
 static unsigned batch_skip_count;
 /* Build-time exclusions occupy the first entries until overridden. */
 static unsigned build_skip_count;
-static bool ai_setup_diagnostic, cpu_traversal;
-static bool rdp_terminal_owner = true;
 
 static struct accu_row *rows;
 static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
@@ -116,22 +71,37 @@ static bool usb_available, isviewer_available;
 static bool usb_progress;
 static bool pads_running;
 static bool fast_mode;
-static bool choosing_set;
+static bool choosing_set, choosing_option;
+static unsigned selected_option, option_count;
+static struct accu_run_form parameter_form;
+static bool choosing_parameters, editing_parameter;
+static unsigned parameter_row, parameter_place;
+static struct accu_run_form parameter_before;
+/* Queue menu selections back through the ordinary dispatcher after the menu
+ * helper returns, so its local buffers are never live during measurement. */
+static char menu_run_command[48];
+static bool menu_run_pending;
 static const surface_t *presented_screen;
 static bool screenshot_pending;
 static struct {
     const uint8_t *data;
     const char *label;
     uint32_t crc, generation;
-    uint16_t bytes, id, chunks, screen;
-    bool playing, automatic;
+    uint32_t bytes, chunks, screen, end;
+    enum export_view view;
+    uint16_t id;
+    accu_text_source source;
+    void *context;
+    bool playing, automatic, parked;
 } trace_view;
-enum test_set { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_COUNT };
-static enum test_set selected_set;
-static const char *const test_sets[TEST_SET_COUNT] = {
-    [TEST_SET_DEFAULT] = "Default suite",
-    [TEST_SET_FAST] = "Fast suite",
-};
+enum { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_CATALOG };
+static unsigned selected_set;
+static unsigned test_set_count(void)
+{
+    unsigned count = TEST_SET_CATALOG;
+    while (accu_catalog_setting(count - TEST_SET_CATALOG)) ++count;
+    return count;
+}
 static volatile uint32_t drained_token;
 static uint32_t drain_token;
 
@@ -150,25 +120,6 @@ struct accu_export_block accu_export
 /* Generated by the build, in ascending test ID order. */
 extern const struct accu_test *const accu_test_registry[];
 
-static bool test_enabled(unsigned id)
-{
-    switch (id) {
-    case AI_SETUP_ID:
-    case AI_BOOT_SETUP_ID:
-        return ai_setup_diagnostic;
-    case CPU_WALK_ID:
-        return cpu_traversal;
-    case RDP_TERMINAL_OWNER_ID:
-        return rdp_terminal_owner;
-    case RDP_FETCH_DMA_ID:
-        return accu_rdp_fetch_mode == RDP_FETCH_DEFAULT;
-    case RDP_LATE_SP_ID:
-        return accu_rdp_fetch_mode != RDP_FETCH_DEFAULT;
-    default:
-        return true;
-    }
-}
-
 static void register_tests(void)
 {
     /* Merge the active catalog into the result rows, retaining unchanged tests. */
@@ -176,7 +127,7 @@ static void register_tests(void)
     for (const struct accu_test *const *entry = accu_test_registry; *entry; ++entry) {
         const struct accu_test *test = *entry;
         const bool present = i < row_count && rows[i].test == test;
-        if (!test_enabled(test->id)) {
+        if (!accu_test_enabled(test)) {
             if (present) {
                 --row_count;
                 memmove(rows + i, rows + i + 1, (row_count - i) * sizeof *rows);
@@ -238,18 +189,6 @@ static bool batch_disabled(unsigned id)
     return batch_skip_index(id) < batch_skip_count;
 }
 
-static bool fast_omits(unsigned id)
-{
-    static const struct { uint16_t first, last; } omissions[] = {
-#define ACCU_FAST_OMIT(first, last) {first, last},
-#include "fast_tests.def"
-#undef ACCU_FAST_OMIT
-    };
-    for (unsigned i = 0; i < sizeof omissions / sizeof *omissions; ++i)
-        if (id >= omissions[i].first && id <= omissions[i].last)
-            return true;
-    return false;
-}
 
 static void toggle_batch_skip(unsigned id)
 {
@@ -323,9 +262,11 @@ static __attribute__((always_inline)) inline void run_range_impl(
 {
     if (trace_progress && batch)
         progress("SUITE BEGIN", generation + 1);
+    accu_trace_stream_close();
+    trace_view.data = NULL;
     accu_probe_clear();
     const bool reopen_display = pads_running && !batch && first + 1 == last &&
-                                rows[first].test->id == ACCU_VI_CADENCE_FULL && get_tv_type() == TV_NTSC;
+                                (rows[first].test->flags & ACCU_TEST_REOPEN_DISPLAY) && get_tv_type() == TV_NTSC;
     /* The SDK display callback owns VI_ORIGIN on each interrupt. */
     if (reopen_display)
         display_close();
@@ -334,17 +275,16 @@ static __attribute__((always_inline)) inline void run_range_impl(
     uint32_t saved_control = vi[0];
     uint32_t saved_h_video = vi[9], saved_v_video = vi[10];
     bool saved_vi_mask = (*mi_mask & 8u) != 0;
-    if (batch || (first < last && rows[first].test->id == VI_SETUP_WITNESS))
-        accu_vi_setup_before_park();
+    if (batch)
+        accu_services_before_park();
+    else if (first < last && rows[first].test->meta && rows[first].test->meta->before_park)
+        rows[first].test->meta->before_park();
     /* Give each test the same idle scanout state at startup and from the
      * menu. Fixtures that need VI configure their own clocks and scanout. */
     *mi_mask = 0x40; /* Mask the SDK display callback during test execution. */
     accu_vi_stop_scanout();
-    accu_dma_pair_reset();
-    accu_memory_batch(batch);
-    accu_contention_batch(batch);
-    accu_refresh_contention_batch(batch);
-    accu_rsp_dma512_batch(batch);
+    accu_services_reset();
+    accu_services_batch(batch);
     const bool fast = batch && fast_mode;
     const bool expansion = get_memory_size() > ACCU_BASE_RAM_BYTES;
     bool si_prepared = false;
@@ -353,13 +293,13 @@ static __attribute__((always_inline)) inline void run_range_impl(
     for (unsigned position = first; position < last; ++position) {
         unsigned i = order ? order[position] : position;
         unsigned id = rows[i].test->id;
-        accu_memory_map_begin(id);
-        const bool manual_rdp = accu_rdp_manual_case(id);
-        if (batch && id == VI_ROLLOVER_WITNESS) {
+        const struct accu_test *test = rows[i].test;
+        if (test->meta && test->meta->begin) test->meta->begin(id);
+        if (batch && (test->flags & ACCU_TEST_BATCH_TARGETED)) {
             accu_skip(&rows[i].result, ACCU_SKIP_TARGETED);
             continue;
         }
-        if (batch && (manual_rdp || accu_memory_map_manual(id))) {
+        if (batch && (test->flags & ACCU_TEST_COLD)) {
             accu_skip(&rows[i].result, ACCU_SKIP_COLD_RESTART);
             continue;
         }
@@ -378,7 +318,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
             accu_skip(&rows[i].result, ACCU_SKIP_EXPANSION);
             continue;
         }
-        if (fast && fast_omits(id)) {
+        if (fast && (test->flags & ACCU_TEST_SLOW)) {
             accu_skip(&rows[i].result, ACCU_SKIP_FAST_MODE);
             continue;
         }
@@ -386,26 +326,11 @@ static __attribute__((always_inline)) inline void run_range_impl(
             accu_skip(&rows[i].result, ACCU_SKIP_OVERLAY_ABORT);
             continue;
         }
-        if (!accu_refresh_contention_workspace_available() || !accu_contention_workspace_available()) {
+        if (!accu_test_workspaces_available()) {
             accu_skip(&rows[i].result, 1); /* A transfer still owns shared RDRAM. */
             continue;
         }
-        bool quiet_bus = (id >= SEMANTIC_FIRST && id <= SEMANTIC_LAST) || id == IFETCH_DEMAND_ID || id == CPU_COPY64_ID || id == RDP_DRAINED_FREEZE_ID || id == RDP_STARTUP_ID || id == RDP_SHADE_BLEND_ID || id == RDP_SHADE_NARROW_ID || id == RDP_END_ISSUE_ID || id == RDP_SHORT_SP_ID || id == RDP_SHORT_ROWS_ID || id == RDP_FETCH_DMA_ID || id == RDP_LATE_SP_ID || id == RDP_RING_RESTART_ID || id == RSP_DMA_512_ID || id == RSP_DMA_512_VIS_ID || id == RSP_DMEM_READ_ID || id == RSP_DMEM_ROLLOVER_ID || (id >= MAP_FIRST && id < MAP_END) ||
-                         (id >= DCACHE_INDEX_FIRST && id < DCACHE_INDEX_FIRST + DCACHE_INDEX_ARMS) ||
-                         (id >= 500 && id < 600) || (id >= COP1_FR_ID && id <= REFILL_PAGE_QUIET_ID) ||
-                         (id >= 1200 && id <= VI_ROLLOVER_WITNESS) || (id >= 800 && id < 1000) || (id >= REUSE_FIRST && id <= REUSE_LAST) ||
-                         id == CPU_WALK_ID ||
-                         (id >= RDP_VI_RETRACE && id <= RDP_VI_CENSUS) || id == SI_SP_DP_ID || id == SP_IMEM_DPC_ID || id == RDP_FILL_COST || id == RDP_VI_YIELD_WRAP || id == RDP_VI_RENDERER_TAIL ||
-                         id == RDP_TERMINAL_OWNER_ID || id == RDP_VI_VISIBLE_RESUME ||
-                         id == AI_CONTINUITY_ID || id == SI_SP_AI_ID || id == RSP_SCALAR_BRANCH_ID || id == RSP_FC0_ID || id == RSP_DMA_PREFIX_ID || id == RSP_DMA_ROW_ID || id == RSP_DMA_SEAM_ID || id == RSP_RELEASE_PHASE_ID || id == RSP_RELEASE_LENGTH_ID || id == SP_IMEM_COMPACT_ID || id == SP_IMEM_QUEUE_ID || id == SP_IMEM_OFFER_ID || id == SP_IMEM_CURSOR_ID || id == SI_AI_DP_ID || id == PRIOR_DP_SP_ID || id == SI_DP_VI_ID || id == SI_SP_PUBLICATION_ID || id == SI_SP_HALTED_ID || id == SP_IO_FULL_ID ||
-                         id == SP_IMEM_SLOT_ID || id == SP_IMEM_RETIRE_ID || id == SP_IMEM_BRANCH_ID || id == RDP_WRAP_ID || id == RDP_WRAP_QUEUE_ID || id == RDP_TEXTURE_LOAD_ID || id == RDP_TEXTURE_DXT_ID || id == RDP_TEXTURE_WIDTH_ID || id == RDP_OPAQUE_TRIANGLE_ID || id == RDP_OPAQUE_MODE_ID || id == RDP_OPAQUE_PLACEMENT_ID || id == RDP_OPAQUE_DEVICE_PLACEMENT_ID || id == RDP_END_EXTENSIONS_ID || id == RDP_TEXTURE_USE_ID || id == RDP_FIRST_EXTENSION_ID || id == RDP_TRIANGLE_VISIBILITY_ID || id == RDP_DISJOINT_TRIANGLE_ID || id == RDP_BLEND_FIFO_ID || id == RDP_OPAQUE_OPCODE_ID || id == RDP_DP_IP2_ID || id == RDP_NOP_LOOKAHEAD_ID || id == RSP_GRAPHICS_BREAK_ID || id == RSP_IMEM_HALT_ID || id == SP_IMEM_MIXED_ID || id == SP_IMEM_MIRROR_ID || id == SP_IMEM_SHORT_WRITE_ID || id == SP_IMEM_REFRESH_ID || manual_rdp || (id >= CACHE_VICTIM_FIRST && id <= CACHE_VICTIM_LAST) ||
-                         id == SP_IMEM_RETIRE_BLANK_ID || id == SP_IMEM_RETIRE_SCANOUT_ID ||
-                         id == DMEM_BW_MAX_ID || id == DMEM_BW_BANK_ID || id == DMEM_BW_MATCH_ID ||
-                         id == DMEM_BW_ORIGINAL_CPU_ID || id == RDP_OPAQUE_CROSS_PLACEMENT_ID || id == RDP_SHADE_CARRYOVER_ID ||
-                         id == ACCU_VI_CADENCE_FULL || id == CACHE_VICTIM_SHORT || id == SP_RESUME_ID ||
-                         (id >= RSP_DMA_512_COUNT_FIRST && id <= ACCU_ICACHE_FILL) ||
-                         (id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) ||
-                         (id >= DMEM_BW_FIRST && id <= DMEM_BW_LAST);
+        const bool quiet_bus = (test->flags & ACCU_TEST_QUIET) != 0;
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
         if ((batch || quiet_bus) && !si_prepared) {
@@ -417,12 +342,12 @@ static __attribute__((always_inline)) inline void run_range_impl(
         if (!quiet_bus || available) {
             if (trace_progress)
                 progress("TEST BEGIN", id);
-            if ((id >= ACCU_ROM_PROBE_FIRST && id < ACCU_ROM_PROBE_END) || (id >= 2000 && id <= 2003)) {
+            if (test->flags & ACCU_TEST_CLEAR_PI) {
                 /* A completed flashcart transfer can leave raw MI.PI set
                  * between USB commands. The runner owns that idle PI. */
                 clear_idle_pi_interrupt();
             }
-            bool relocked = id == MAP_CART_ROM_WRITE &&
+            bool relocked = (test->flags & ACCU_TEST_RELOCK_CART) &&
                             usb_available && relock_x7();
             if (relocked)
                 usb_available = false;
@@ -436,10 +361,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
         } else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
     }
-    accu_memory_batch(false);
-    accu_contention_batch(false);
-    accu_refresh_contention_batch(false);
-    accu_rsp_dma512_batch(false);
+    accu_services_batch(false);
     if (!(saved_control & 3u) || !accu_vi_start_scanout(saved_control, saved_h_video, saved_v_video)) {
         vi[9] = saved_h_video;
         vi[10] = saved_v_video;
@@ -481,7 +403,7 @@ static void run_all(const uint16_t *order)
     dispatch_range(0, row_count, true, order);
     suite_trace_generation = fast_mode ? 0 : generation + 1;
     selected = 0;
-    choosing_set = false;
+    choosing_parameters = editing_parameter = choosing_option = choosing_set = false;
     detail = false;
     rotating = true;
     show_summary = true;
@@ -494,30 +416,23 @@ struct text_chunk {
     size_t used;
 };
 
-static bool has_calibration_trace(unsigned id)
-{
-    return id == AI_CONTINUITY_ID || id == ACCU_REFILL_STREAM ||
-           id == RDP_VI_RETRACE || id == RDP_VI_PRODUCER || id == RDP_FETCH_DMA_ID ||
-           id == DMEM_BW_MAX_ID || id == RSP_DMA_512_ID ||
-           (id >= REUSE_FIRST && id <= REUSE_LAST);
-}
-
 static bool has_last_trace(const struct accu_row *row)
 {
-    const unsigned id = row->test->id;
-    return (id == RDP_VI_PRODUCER || id == RDP_FETCH_DMA_ID) &&
+    return (row->test->flags & ACCU_TEST_RETAINED_TRACE) &&
            row->result.kind != ACCU_PENDING && row->result.kind != ACCU_SKIPPED;
 }
 
-static bool has_refresh_cadence_trace(unsigned id)
+static const struct accu_trace_action *trace_action(const struct accu_test *test)
 {
-    return (id >= REUSE_FIRST && id <= REUSE_LAST) || id == RSP_DMA_512_ID;
+    return test && test->meta ? test->meta->trace : NULL;
 }
+
 
 struct optical_text_chunk {
     struct text_chunk chunk;
     char *data;
     bool truncated;
+    size_t capacity;
 };
 
 static const char trace_truncated[] = "ACCU64/1 TRACETRUNCATED\n";
@@ -531,7 +446,7 @@ static void optical_text_line(struct text_chunk *chunk, const char *format, ...)
     struct optical_text_chunk *const trace = (void *)chunk;
     if (trace->truncated)
         return;
-    const size_t remaining = UINT16_MAX - sizeof trace_truncated - chunk->used;
+    const size_t remaining = trace->capacity - sizeof trace_truncated - chunk->used;
     va_list arguments;
     va_start(arguments, format);
     const int length = vsnprintf(trace->data + chunk->used, remaining, format, arguments);
@@ -552,21 +467,14 @@ static size_t finish_optical_text(struct optical_text_chunk *trace)
     return bytes;
 }
 
-static __attribute__((noinline)) const void *capture_calibration_text(const struct accu_row *row,
-                                                                      bool edge, size_t *bytes)
+static void emit_test_text(void *context, struct text_chunk *chunk, accu_text_line line)
 {
-    const unsigned id = row->test->id;
-    accu_emit_fn emit = row->test->emit;
-    struct optical_text_chunk trace = {.data = (char *)ACCU_SCRATCH(probe_packet)};
-    struct text_chunk *const chunk = &trace.chunk;
+    const struct accu_row *row = context;
     const struct accu_result *r = &row->result;
-    optical_text_line(chunk, "ACCU64/1 TRACE 1 %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %u\n",
-                      id, (unsigned)get_tv_type(), accu_kind_name(r->kind),
-                      (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper, (unsigned)edge);
-    if (emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
-        emit(id, r, chunk, optical_text_line);
-    *bytes = finish_optical_text(&trace);
-    return trace.data;
+    line(chunk, "ACCU64/1 TRACE 1 %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " 0\n",
+         row->test->id, (unsigned)get_tv_type(), accu_kind_name(r->kind), r->value, r->lower, r->upper);
+    if (row->test->emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
+        row->test->emit(row->test->id, r, chunk, line);
 }
 
 static void flush_text(struct text_chunk *chunk)
@@ -587,7 +495,7 @@ static void text_line(struct text_chunk *chunk, const char *format, ...)
 
 static void text_line(struct text_chunk *chunk, const char *format, ...)
 {
-    char line[160];
+    char line[ACCU_TEXT_LINE_BYTES];
     va_list arguments;
     va_start(arguments, format);
     int length = vsnprintf(line, sizeof line, format, arguments);
@@ -602,27 +510,22 @@ static void text_line(struct text_chunk *chunk, const char *format, ...)
     chunk->used += length;
 }
 
-void accu_memory_map_progress(unsigned id, uint32_t address)
+bool accu_console_interactive(void)
 {
-    /* Keep debug DMA out of the cold batch. Menu runs can emit progress. */
-    if (!pads_running || (!usb_available && !isviewer_available))
-        return;
-    struct text_chunk chunk = {0};
-    text_line(&chunk, "ACCU64/1 MEMMAPTRY %u %08" PRIx32 "\n", id, address);
-    flush_text(&chunk);
+    return pads_running && (usb_available || isviewer_available);
 }
 
-void accu_memory_map_sp_load_armed(unsigned id, uint32_t address, uint32_t pc,
-                                   uint32_t opcode, uint32_t status, uint32_t word, uint64_t ram)
+void accu_console_printf(const char *format, ...)
 {
-    if (!pads_running || (!usb_available && !isviewer_available))
-        return;
     struct text_chunk chunk = {0};
-    text_line(&chunk, "ACCU64/1 MEMMAPARM %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32
-              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-              id, address, pc, opcode, status, word, (uint32_t)(ram >> 32), (uint32_t)ram);
-    text_line(&chunk, "ACCU64/1 MEMMAPTRY %u %08" PRIx32 "\n", id, address);
-    flush_text(&chunk);
+    va_list args;
+    va_start(args, format);
+    int length = vsnprintf(chunk.bytes, sizeof chunk.bytes, format, args);
+    va_end(args);
+    if (length > 0 && (size_t)length < sizeof chunk.bytes) {
+        chunk.used = length;
+        flush_text(&chunk);
+    }
 }
 
 static void publish_pages(void)
@@ -780,28 +683,72 @@ static void draw_button(surface_t *screen, const struct screen_style *style,
     draw_text(screen, style, x + 8 * (strlen(button) + 1), y, style->label, action);
 }
 
-static unsigned trace_screen_count(void)
+/* Build a window of canonical chunks. Format changes and backward steps may
+ * overlap windows; each chunk retains the same identity on every transport. */
+static __attribute__((noinline)) unsigned trace_packets(
+    uint8_t packets[31][ACCU_PACKET_MAX], unsigned first, unsigned count)
 {
-    return (trace_view.chunks + TRACE_GRIDS - 1) / TRACE_GRIDS;
+    if (count > trace_view.chunks - first)
+        count = trace_view.chunks - first;
+    uint8_t data[31 * ACCU_TRACE_STREAM_CHUNK];
+    accu_trace_stream_read((uint32_t)first * ACCU_TRACE_STREAM_CHUNK,
+                           data, count * ACCU_TRACE_STREAM_CHUNK);
+    for (unsigned i = 0; i < count; ++i)
+        accu_trace_stream_packet(packets[i], trace_view.id, data + i * ACCU_TRACE_STREAM_CHUNK,
+                                 trace_view.bytes, first + i, trace_view.crc);
+    return count;
 }
 
-static void draw_trace(surface_t *screen, const struct screen_style *style)
+static unsigned trace_stride(void)
 {
+    /* Full v4 packets use 169 bytes plus each packed grid's 2-byte offset. */
+    return trace_view.view == EXPORT_HUE ? 14 : trace_view.view == EXPORT_BINARY ? 7 : 1;
+}
+
+static __attribute__((noinline)) void trace_move(bool forward)
+{
+    unsigned stride = trace_stride();
+    if (forward)
+        trace_view.screen = trace_view.chunks - trace_view.screen <= stride ? 0 : trace_view.screen + stride;
+    else if (!trace_view.screen)
+        trace_view.screen = (trace_view.chunks - 1) / stride * stride;
+    else
+        trace_view.screen = trace_view.screen < stride ? 0 : trace_view.screen - stride;
+}
+
+static void trace_change_view(void)
+{
+    trace_view.view = trace_view.view == EXPORT_HUE ? EXPORT_BINARY :
+                      trace_view.view == EXPORT_BINARY ? EXPORT_DATAMATRIX : EXPORT_HUE;
+    trace_view.playing = false;
+}
+
+/* These export buffers must never become part of the runner's stack frame. */
+static __attribute__((noinline)) void draw_trace(surface_t *screen, const struct screen_style *style)
+{
+    uint8_t packets[31][ACCU_PACKET_MAX];
+    unsigned count = trace_packets(packets, trace_view.screen, trace_stride());
+    trace_view.end = trace_view.screen + count;
+    const char *mode = trace_view.view == EXPORT_HUE ? "Hue" :
+                       trace_view.view == EXPORT_BINARY ? "Mono" : "DM";
+    const char *next = trace_view.view == EXPORT_HUE ? "Mono" :
+                       trace_view.view == EXPORT_BINARY ? "DM" : "Hue";
     char title[37];
-    snprintf(title, sizeof title, "Trace %u %s  %u/%u", trace_view.id,
-             trace_view.label, trace_view.screen + 1, trace_screen_count());
+    snprintf(title, sizeof title, "%u %s %u-%u/%u", trace_view.id, mode,
+             (unsigned)trace_view.screen + 1, (unsigned)trace_view.end, (unsigned)trace_view.chunks);
     draw_text(screen, style, 10, 4, style->value, title);
-    const unsigned first = trace_view.screen * TRACE_GRIDS;
-    for (unsigned slot = 0; slot < TRACE_GRIDS && first + slot < trace_view.chunks; ++slot) {
-        uint8_t packet[ACCU_PACKET_MAX];
-        accu_trace_packet(packet, trace_view.id, trace_view.data, trace_view.bytes, first + slot, trace_view.crc);
-        draw_packet_at(screen, packet, GRID_Y - (TRACE_GRIDS - 1 - slot) * (ACCU_GRID_ROWS * GRID_PITCH + 4));
-    }
-    draw_button(screen, style, 10, 230, "A", trace_view.playing ? "Pause" : "Play");
-    draw_button(screen, style, 84, 230, "B", "Back");
-    draw_button(screen, style, 146, 230, "D-pad", "Page");
-    if (trace_view.id == ACCU_REFILL_STREAM)
-        draw_button(screen, style, 242, 230, "R", "Edge");
+    draw_button(screen, style, 220, 4, "C-right", next);
+    if (trace_view.view == EXPORT_DATAMATRIX) {
+        draw_datamatrix_packet(screen, packets[0], accu_grid_packet_size(packets[0]));
+    } else
+        accu_draw_grid(screen, packets, count, trace_view.view == EXPORT_HUE);
+    draw_button(screen, style, 10, 232, "A", trace_view.playing ? "Pause" : "Play");
+    if (!trace_view.parked)
+        draw_button(screen, style, 84, 232, "B", "Back");
+    draw_button(screen, style, 146, 232, "D-pad", "Page");
+    const struct accu_trace_action *action = trace_action(accu_test_find(trace_view.id));
+    if (action && action->in_view)
+        draw_button(screen, style, 242, 232, "R", action->label);
 }
 
 static bool export_is_grid(enum export_view view)
@@ -883,7 +830,7 @@ static void draw_splash(surface_t *screen, unsigned seconds)
     version_label(text);
     draw_text(screen, &style, 16, 50, style.label, text);
     snprintf(text, sizeof text, "%s starts in %u second%s.",
-             test_sets[TEST_SET_DEFAULT], seconds, seconds == 1 ? "" : "s");
+             "Default suite", seconds, seconds == 1 ? "" : "s");
     draw_text(screen, &style, 16, 89, style.value, text);
     draw_text(screen, &style, 16, 108, style.warning, "Video and audio output will be");
     draw_text(screen, &style, 16, 120, style.warning, "disabled during testing.");
@@ -1007,27 +954,18 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         draw_field(screen, style, 73, "Read error", "Cartridge ROM header");
         return;
     }
-    if (r->kind == ACCU_OBSERVED && row->test->id == EEPROM_IDENTITY_ID) {
-        draw_numeric_field(screen, style, 73, "8-byte blocks", "%" PRId64, r->value);
-        return;
-    }
-    if (r->kind == ACCU_OBSERVED && row->test->id >= EEPROM_READ_TIMING_ID &&
-        row->test->id <= EEPROM_QUICK_WRITE_ID) {
-        draw_numeric_field(screen, style, 73, "CP0 Count", "%" PRId64, r->value);
-        return;
-    }
-    if (r->kind == ACCU_OBSERVED && row->test->id >= ACCU_CART_TITLE_FIRST &&
-        row->test->id <= ACCU_CART_REGION_ID) {
-        const uint8_t bytes[] = {r->value >> 24, r->value >> 16, r->value >> 8, r->value};
-        const bool region = row->test->id == ACCU_CART_REGION_ID;
-        char label[sizeof bytes + 1];
-        cart_label(label, region ? bytes + 3 : bytes, region ? 1 : sizeof bytes);
-        draw_numeric_field(screen, style, 73, "Value", "%08" PRIx64, r->value);
-        draw_field(screen, style, 89, "Text", label[0] ? label : "(blank)");
-        return;
-    }
-    if (r->kind == ACCU_OBSERVED && row->test->id == ACCU_CART_REVISION_ID) {
-        draw_numeric_field(screen, style, 73, "Revision", "%" PRId64, r->value);
+    const struct accu_detail *value_view = row->test->meta ? row->test->meta->detail : NULL;
+    if (r->kind == ACCU_OBSERVED && value_view) {
+        if (value_view->format == ACCU_DETAIL_DECIMAL)
+            draw_numeric_field(screen, style, 73, value_view->label, "%" PRId64, r->value);
+        else {
+            const uint8_t bytes[] = {r->value >> 24, r->value >> 16, r->value >> 8, r->value};
+            const bool character = value_view->format == ACCU_DETAIL_HEX_CHAR;
+            char label[sizeof bytes + 1];
+            cart_label(label, character ? bytes + 3 : bytes, character ? 1 : sizeof bytes);
+            draw_numeric_field(screen, style, 73, value_view->label, "%08" PRIx64, r->value);
+            draw_field(screen, style, 89, "Text", label[0] ? label : "(blank)");
+        }
         return;
     }
     if (accu_has_timing(r)) {
@@ -1114,6 +1052,87 @@ static __attribute__((noinline)) void draw_summary(surface_t *screen, const stru
     draw_packet(screen, packet);
 }
 
+/* Rows are the profile, its enabled fields, then Run. No test IDs or packed
+ * selector values belong in the controller renderer. */
+static int parameter_item(unsigned row)
+{
+    if (!row)
+        return -1;
+    unsigned mask = parameter_form.schema->profiles[parameter_form.profile].fields;
+    for (unsigned i = 0; i < parameter_form.schema->field_count; ++i)
+        if ((mask & (1u << i)) && !--row)
+            return i;
+    return -2;
+}
+
+static unsigned parameter_rows(void)
+{
+    unsigned count = 1;
+    while (parameter_item(count) != -2)
+        ++count;
+    return count + 1;
+}
+
+static unsigned parameter_digits(uint32_t value)
+{
+    unsigned digits = 1;
+    while (value >= 10) { value /= 10; ++digits; }
+    return digits;
+}
+
+static __attribute__((noinline)) void draw_parameters(surface_t *screen, const struct screen_style *style)
+{
+    const struct accu_run_schema *schema = parameter_form.schema;
+    draw_text(screen, style, 10, 10, style->label, "Accu64   RUN PARAMETERS");
+    draw_text(screen, style, 10, 24, style->label, schema->title);
+    unsigned first = parameter_row / 6 * 6;
+    for (unsigned row = first; row < parameter_rows() && row < first + 6; ++row) {
+        char label[48];
+        int field = parameter_item(row);
+        unsigned y = 44 + (row - first) * 22;
+        if (field == -1)
+            snprintf(label, sizeof label, "Profile: %s", schema->profiles[parameter_form.profile].label);
+        else if (field == -2)
+            snprintf(label, sizeof label, "Run selected settings");
+        else {
+            const struct accu_run_field *f = &schema->fields[field];
+            const char *choice = accu_run_form_choice(&parameter_form, field);
+            if (choice)
+                snprintf(label, sizeof label, "%s: %s", f->label, choice);
+            else {
+                uint32_t min, max;
+                accu_run_form_bounds(&parameter_form, field, &min, &max);
+                unsigned digits = parameter_digits(max);
+                snprintf(label, sizeof label, "%s: %0*" PRIu32 " %s", f->label,
+                         editing_parameter && row == parameter_row ? (int)digits : 1,
+                         parameter_form.values[field], f->unit ? f->unit : "");
+                if (editing_parameter && row == parameter_row) {
+                    unsigned column = strlen(f->label) + 2 + digits - parameter_digits(parameter_place);
+                    draw_text(screen, style, 26 + column * 8, y + 9, style->label, "^");
+                }
+            }
+        }
+        if (row == parameter_row)
+            draw_text(screen, style, 10, y, style->value, ">");
+        draw_text(screen, style, 26, y, style->value, label);
+    }
+    int field = parameter_item(parameter_row);
+    if (field >= 0 && !schema->fields[field].choice_count) {
+        uint32_t min, max;
+        char label[48];
+        accu_run_form_bounds(&parameter_form, field, &min, &max);
+        snprintf(label, sizeof label, "Range: %" PRIu32 "..%" PRIu32 " %s", min, max,
+                 schema->fields[field].unit ? schema->fields[field].unit : "");
+        draw_text(screen, style, 10, 176, style->label, label);
+    } else if (schema->profiles[parameter_form.profile].hint)
+        draw_text(screen, style, 10, 176, style->label, schema->profiles[parameter_form.profile].hint);
+    draw_button(screen, style, 10, 202, "A", editing_parameter ? "Done" : "Edit/run");
+    draw_button(screen, style, 160, 202, "B", editing_parameter ? "Cancel" : "Back");
+    draw_button(screen, style, 10, 216, "D-pad", editing_parameter ? "Value/digit" : "Select/change");
+    if (editing_parameter)
+        draw_button(screen, style, 10, 230, "L/R", "Min/max");
+}
+
 static void render(surface_t *screen)
 {
     unsigned page = selected / ACCU_PAGE_SIZE;
@@ -1123,15 +1142,50 @@ static void render(surface_t *screen)
         draw_trace(screen, &style);
         return;
     }
+    if (choosing_parameters) {
+        draw_parameters(screen, &style);
+        return;
+    }
+    if (choosing_option) {
+        draw_text(screen, &style, 10, 10, style.label, "Accu64   TEST OPTIONS");
+        char label[48], parameter[24];
+        const unsigned first = selected_option / 7 * 7;
+        for (unsigned item = first; item < option_count && item < first + 7; ++item) {
+            const char *name;
+            if (item < 3) {
+                static const char *const actions[] = {"Run default", "Text diagnostics", "Raw capture"};
+                snprintf(label, sizeof label, "%s", actions[item]);
+            } else if (item == 3 && rows[selected].test->options)
+                snprintf(label, sizeof label, "Configure run...");
+            else if (accu_test_option(rows[selected].test,
+                                item - 3 - !!rows[selected].test->options,
+                                parameter, sizeof parameter, &name))
+                snprintf(label, sizeof label, "%.19s %.8s", name, parameter);
+            else
+                continue;
+            if (item == selected_option)
+                draw_text(screen, &style, 10, 36 + (item - first) * 20, style.value, ">");
+            draw_text(screen, &style, 26, 36 + (item - first) * 20, style.value, label);
+        }
+        draw_button(screen, &style, 10, 190, "A", "Select");
+        draw_button(screen, &style, 138, 190, "B", "Back");
+        draw_button(screen, &style, 10, 204, "D-pad", "Move/page");
+        draw_button(screen, &style, 10, 218, "L/R", "Jump 1000");
+        return;
+    }
     if (choosing_set) {
         draw_text(screen, &style, 10, 10, style.label, "Accu64   TEST SETS");
-        for (unsigned i = 0; i < TEST_SET_COUNT; ++i) {
-            const int y = 40 + 20 * i;
+        for (unsigned i = 0; i < test_set_count(); ++i) {
+            const int y = 32 + 18 * i;
             if (selected_set == i)
                 draw_text(screen, &style, 10, y, style.value, ">");
-            draw_text(screen, &style, 26, y, style.value, test_sets[i]);
+            char label[40];
+            const struct accu_catalog_setting *setting = i < TEST_SET_CATALOG ? NULL : accu_catalog_setting(i - TEST_SET_CATALOG);
+            if (setting) snprintf(label, sizeof label, "%s: %" PRIu32, setting->name, accu_catalog_value(setting));
+            else snprintf(label, sizeof label, "%s", i == TEST_SET_FAST ? "Fast suite" : "Default suite");
+            draw_text(screen, &style, 26, y, style.value, label);
         }
-        draw_button(screen, &style, 10, 145, "A", "Run");
+        draw_button(screen, &style, 10, 145, "A", selected_set < TEST_SET_CATALOG ? "Run" : "Change");
         draw_button(screen, &style, 74, 145, "B", "Back");
         draw_button(screen, &style, 10, 156, "D-pad", "Select");
         return;
@@ -1179,23 +1233,18 @@ static void render(surface_t *screen)
             draw_text(screen, &style, 218, y, result_color(&style, r), text);
         }
     }
-    const unsigned id = rows[selected].test->id;
-    draw_button(screen, &style, 10, 145, "A",
-                has_calibration_trace(id) ? "Trace" : "Run");
+    draw_button(screen, &style, 10, 145, "A", "Run");
     draw_button(screen, &style, 74, 145, "Z", "Details");
     draw_button(screen, &style, 148, 145, "START", fast_mode ? "Run fast" : "Run all");
-    if (id == ACCU_REFILL_STREAM)
-        draw_button(screen, &style, 264, 145, "R", "Edge");
-    else if (has_refresh_cadence_trace(id))
-        draw_button(screen, &style, 264, 145, "R", "A/B");
-    else if (has_last_trace(&rows[selected]))
-        draw_button(screen, &style, 264, 145, "R", "Last");
+    const struct accu_trace_action *action = trace_action(rows[selected].test);
+    if (action && (action->kind != ACCU_TRACE_RETAINED || has_last_trace(&rows[selected])))
+        draw_button(screen, &style, 264, 145, "R", action->label);
     draw_button(screen, &style, 10, 156, "D-pad", "Move");
     draw_button(screen, &style, 108, 156, "B", "Auto-page");
     draw_button(screen, &style, 202, 156, "C-down",
                 batch_disabled(rows[selected].test->id) ? "Include" : "Exclude");
     draw_button(screen, &style, 10, 167, "C-right", "Export");
-    draw_button(screen, &style, 170, 167, "C-left", "Test sets");
+    draw_button(screen, &style, 170, 167, "C-up", "Options");
     draw_packet(screen, accu_export.page[page]);
 }
 
@@ -1209,74 +1258,100 @@ static void rerun(unsigned index)
 static void open_trace(unsigned id, const void *data, size_t bytes, const char *label)
 {
     trace_view.data = NULL;
-    if (!data || bytes < 4 || bytes > UINT16_MAX)
+    if (!data || bytes < 4 || bytes > UINT32_MAX)
         return;
     trace_view.data = data;
+    trace_view.source = NULL;
     trace_view.label = label;
     trace_view.id = id;
     trace_view.bytes = bytes;
-    trace_view.chunks = (bytes + ACCU_TRACE_CHUNK - 1) / ACCU_TRACE_CHUNK;
+    uint32_t encoded = accu_trace_stream_open(data, bytes, NULL, NULL);
+    trace_view.chunks = (encoded + ACCU_TRACE_STREAM_CHUNK - 1) / ACCU_TRACE_STREAM_CHUNK;
     trace_view.crc = accu_report_crc32(data, bytes);
     trace_view.generation = generation;
     trace_view.screen = 0;
+    trace_view.end = 0;
+    trace_view.view = EXPORT_HUE;
     trace_view.playing = false;
     trace_view.automatic = false;
+    trace_view.parked = false;
+}
+
+static void show_text_trace(unsigned index)
+{
+    uint32_t crc;
+    size_t bytes = accu_text_export(emit_test_text, &rows[index], 0, NULL, 0, &crc);
+    /* The pointer marks an active view; bytes are generated on demand. */
+    open_trace(rows[index].test->id, &rows[index], sizeof rows[index], "text");
+    trace_view.bytes = bytes;
+    uint32_t encoded = accu_trace_stream_open(NULL, bytes, emit_test_text, &rows[index]);
+    trace_view.chunks = (encoded + ACCU_TRACE_STREAM_CHUNK - 1) / ACCU_TRACE_STREAM_CHUNK;
+    trace_view.source = emit_test_text;
+    trace_view.context = &rows[index];
+    trace_view.crc = crc;
 }
 
 static void show_calibration_trace(unsigned index, bool edge)
 {
-    const unsigned id = rows[index].test->id;
-    trace_view.data = NULL;
-    if (!has_calibration_trace(id))
-        return;
+    const struct accu_row *row = &rows[index];
     size_t bytes = 0;
-    const void *data = accu_probe_data(id, &bytes);
-    if (!data)
-        data = capture_calibration_text(&rows[index], edge, &bytes);
-    open_trace(id, data, bytes, edge ? "edge" : "");
+    const void *data = row->result.kind != ACCU_PENDING && row->result.kind != ACCU_SKIPPED
+        ? accu_probe_data(row->test->id, &bytes) : NULL;
+    if (data)
+        open_trace(row->test->id, data, bytes, edge ? "edge" : "raw");
+    else
+        show_text_trace(index);
 }
 
-static __attribute__((noinline)) void run_refresh_cadence_trace(unsigned index)
+static void write_open_trace(void)
 {
-    static const unsigned totals[] = {
-        REFRESH_NTSC_TOTAL, REFRESH_PAL_NTSC_PERIOD_TOTAL,
-        REFRESH_PAL_NTSC_PERIOD_TOTAL, REFRESH_NTSC_TOTAL,
-    };
-    const unsigned visits = sizeof totals / sizeof totals[0];
+    if (trace_view.source) {
+        struct text_chunk chunk = {0};
+        trace_view.source(trace_view.context, &chunk, text_line);
+        flush_text(&chunk);
+    } else if (trace_view.data && usb_available) {
+        usb_write(DATATYPE_RAWBINARY, trace_view.data, trace_view.bytes);
+    }
+}
+
+static __attribute__((noinline)) void run_visit_trace(unsigned index)
+{
+    const struct accu_trace_action *action = trace_action(rows[index].test);
+    const unsigned visits = action->visit_count;
     struct accu_row *const row = &rows[index];
     const struct accu_result saved = row->result;
     const unsigned id = row->test->id;
     const accu_emit_fn emit = row->test->emit;
-    struct optical_text_chunk trace = {.data = (char *)ACCU_SCRATCH(refresh_cadence_text)};
+    struct optical_text_chunk trace = {.data = action->buffer, .capacity = action->capacity};
     struct text_chunk *const chunk = &trace.chunk;
 
     optical_text_line(chunk, "ACCU64/1 TRACE 1 %u %u OBSERVED %08x 00000000 00000000 0\n",
                       id, (unsigned)get_tv_type(), visits);
     for (unsigned visit = 0; visit < visits; ++visit) {
-        accu_refresh_cadence_select(totals[visit]);
+        action->select(action->visits[visit]);
         dispatch_range(index, index + 1, false, NULL);
         const struct accu_result *const r = &row->result;
-        accu_refresh_cadence_emit(id, visit, chunk, optical_text_line);
-        optical_text_line(chunk, "ACCU64/1 CADENCERESULT %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-                          id, visit, accu_kind_name(r->kind),
+        action->emit(id, visit, chunk, optical_text_line);
+        optical_text_line(chunk, "ACCU64/1 %s %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+                          action->result_tag, id, visit, accu_kind_name(r->kind),
                           (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper);
         if (emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
             emit(id, r, chunk, optical_text_line);
     }
-    accu_refresh_cadence_select(0);
+    action->select(0);
     row->result = saved;
-    open_trace(id, trace.data, finish_optical_text(&trace), "A/B");
+    open_trace(id, trace.data, finish_optical_text(&trace), action->label);
+    write_open_trace();
 }
 
-static void rerun_with_trace(unsigned index, bool edge)
+static void rerun_with_trace(unsigned index, bool parameter)
 {
-    const unsigned id = rows[index].test->id;
-    if (edge)
-        accu_memory_map_select(id, ACCU_REFILL_REFRESH_SCOPE);
+    const struct accu_test *test = rows[index].test;
+    const struct accu_trace_action *action = trace_action(test);
+    if (parameter && !accu_test_select(test, action->parameter)) return;
     rerun(index);
-    if (edge)
-        accu_memory_map_select(id, 0);
-    show_calibration_trace(index, edge);
+    if (parameter) accu_test_reset_parameters(test);
+    show_calibration_trace(index, parameter);
 }
 
 static unsigned find_test(uint32_t id)
@@ -1290,22 +1365,19 @@ static unsigned find_test(uint32_t id)
 
 static __attribute__((noinline)) void advance_suite_trace(void)
 {
-    static const unsigned ids[] = {
-        RDP_VI_PRODUCER, RDP_FETCH_DMA_ID,
-        REUSE_FIRST, REUSE_FIRST + 1, REUSE_FIRST + 2, REUSE_FIRST + 3,
-        REUSE_FIRST + 4, REUSE_FIRST + 5, REUSE_FIRST + 6, REUSE_LAST,
-        RSP_DMA_512_ID,
-    };
     trace_view.data = NULL;
-    while (suite_trace_next < sizeof ids / sizeof ids[0]) {
-        const unsigned id = ids[suite_trace_next++];
-        const unsigned index = find_test(id);
-        if (index == row_count || rows[index].result.kind == ACCU_SKIPPED)
-            continue;
-        if (has_refresh_cadence_trace(id))
-            run_refresh_cadence_trace(index);
-        else if (has_last_trace(&rows[index]))
-            show_calibration_trace(index, false);
+    for (;;) {
+        unsigned index = row_count, rank = 256;
+        for (unsigned i = 0; i < row_count; ++i) {
+            unsigned order = (rows[i].test->flags >> 16) & 255;
+            if (order > suite_trace_next && order < rank) { index = i; rank = order; }
+        }
+        if (index == row_count) break;
+        suite_trace_next = rank;
+        if (rows[index].result.kind == ACCU_SKIPPED) continue;
+        const struct accu_trace_action *action = trace_action(rows[index].test);
+        if (action && action->kind == ACCU_TRACE_VISITS) run_visit_trace(index);
+        else if (has_last_trace(&rows[index])) show_calibration_trace(index, false);
         if (trace_view.data) {
             selected = index;
             trace_view.playing = true;
@@ -1347,49 +1419,26 @@ static bool configure_skips(const char *digits)
 
 static bool configure(char *setting)
 {
-    if (!*setting)
-        return true;
+    if (!*setting) return true;
     char *value = strchr(setting, ' ');
-    if (value)
-        *value++ = 0;
-    if (!strcmp(setting, "SKIP"))
-        return configure_skips(value ? value : "");
-    if (!value || value[0] < '0' || value[0] > '2' || value[1])
-        return false;
-
-    const unsigned mode = value[0] - '0';
-    const enum rdp_fetch_mode previous_fetch_mode = accu_rdp_fetch_mode;
-    if (!strcmp(setting, "RDP_LATE_SP")) {
-        if (accu_rdp_fetch_mode == (enum rdp_fetch_mode)mode)
-            return true;
-        accu_rdp_fetch_mode = mode;
-    } else {
-        if (mode > 1)
-            return false;
-        bool *enabled;
-        if (!strcmp(setting, "AI_SETUP"))
-            enabled = &ai_setup_diagnostic;
-        else if (!strcmp(setting, "CPU_TRAVERSAL"))
-            enabled = &cpu_traversal;
-        else if (!strcmp(setting, "RDP_TERMINAL_OWNER"))
-            enabled = &rdp_terminal_owner;
-        else
-            return false;
-        if (*enabled == (bool)mode)
-            return true;
-        *enabled = mode;
-    }
-
+    if (value) *value++ = 0;
+    if (!strcmp(setting, "SKIP")) return configure_skips(value ? value : "");
+    if (!value || !*value || value[1] || *value < '0' || *value > '9') return false;
+    const struct accu_catalog_setting *target = NULL;
+    for (unsigned i = 0; (target = accu_catalog_setting(i)); ++i)
+        if (!strcmp(setting, target->command)) break;
+    unsigned mode = *value - '0';
+    if (!target || mode > target->max) return false;
+    if (accu_catalog_value(target) == mode) return true;
+    accu_catalog_set(target, mode);
     const unsigned selected_id = rows[selected].test->id;
+    choosing_parameters = editing_parameter = choosing_option = false;
     register_tests();
     selected = find_test(selected_id);
-    if (selected == row_count) {
-        selected = 0;
-        detail = false;
-    }
-    if (previous_fetch_mode != RDP_FETCH_DEFAULT && accu_rdp_fetch_mode != RDP_FETCH_DEFAULT &&
-        previous_fetch_mode != accu_rdp_fetch_mode)
-        rows[find_test(RDP_LATE_SP_ID)].result = (struct accu_result){0};
+    if (selected == row_count) { selected = 0; detail = false; }
+    for (unsigned i = 0; i < row_count; ++i)
+        if (rows[i].test->meta && rows[i].test->meta->catalog == target)
+            rows[i].result = (struct accu_result){0};
     ++generation;
     publish_pages();
     return true;
@@ -1398,13 +1447,11 @@ static bool configure(char *setting)
 static void report_config(void)
 {
     struct text_chunk chunk = {0};
-    text_line(&chunk, "ACCU64/1 CONFIG AI_SETUP %u\n", (unsigned)ai_setup_diagnostic);
-    text_line(&chunk, "ACCU64/1 CONFIG CPU_TRAVERSAL %u\n", (unsigned)cpu_traversal);
-    text_line(&chunk, "ACCU64/1 CONFIG RDP_LATE_SP %u\n", (unsigned)accu_rdp_fetch_mode);
-    text_line(&chunk, "ACCU64/1 CONFIG RDP_TERMINAL_OWNER %u\n", (unsigned)rdp_terminal_owner);
+    const struct accu_catalog_setting *setting;
+    for (unsigned i = 0; (setting = accu_catalog_setting(i)); ++i)
+        text_line(&chunk, "ACCU64/1 CONFIG %s %" PRIu32 "\n", setting->command, accu_catalog_value(setting));
     text_line(&chunk, "ACCU64/1 CONFIG SKIP");
-    for (unsigned i = 0; i < batch_skip_count; ++i)
-        text_line(&chunk, " %u", (unsigned)batch_skip_ids[i]);
+    for (unsigned i = 0; i < batch_skip_count; ++i) text_line(&chunk, " %u", batch_skip_ids[i]);
     text_line(&chunk, "\n");
     flush_text(&chunk);
 }
@@ -1497,28 +1544,9 @@ static bool startup_progress_command(unsigned long header)
     return true;
 }
 
-static bool usb_command(void)
+/* Preserve the original USB dispatch frame when sharing it with menu runs. */
+static __attribute__((always_inline)) inline bool execute_command(char *command)
 {
-    if (!usb_available || screenshot_pending)
-        return false;
-    unsigned long header = usb_poll();
-    if (!header)
-        return false;
-    unsigned length = USBHEADER_GETSIZE(header);
-    char short_command[48];
-    /* Keep room for long exclusion lists without growing the stack frame
-     * shared by the menu and the timing fixtures. */
-    static char long_command[USB_COMMAND_BYTES];
-    if (USBHEADER_GETTYPE(header) != DATATYPE_TEXT || !length || length >= sizeof long_command) {
-        usb_purge();
-        return false;
-    }
-    char *command = length < sizeof short_command ? short_command : long_command;
-    usb_read(command, length);
-    usb_purge();
-    if (!terminate_usb_command(command, length) || progress_command(command))
-        return false;
-
     if (!strcmp(command, "CONFIG") || !strncmp(command, "CONFIG ", 7)) {
         char *setting = command + (command[6] ? 7 : 6);
         if (!configure(setting)) {
@@ -1577,6 +1605,29 @@ static bool usb_command(void)
         }
         static const char error[] = "ACCU64/1 ERROR no raw capture for ID\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+    } else if (!strncmp(command, "TRACE ", 6)) {
+        char *end;
+        const unsigned long id = strtoul(command + 6, &end, 10);
+        const unsigned index = find_test(id);
+        if (index == row_count || command[6] < '0' || command[6] > '9')
+            return false;
+        if (!*end) {
+            show_text_trace(index);
+            write_open_trace();
+        } else {
+            const struct accu_trace_action *action = trace_action(rows[index].test);
+            if (*end != ' ' || !action || strcmp(end + 1, action->name)) return false;
+            if (action->kind == ACCU_TRACE_VISITS) run_visit_trace(index);
+            else {
+                if (action->kind == ACCU_TRACE_PARAMETER) rerun_with_trace(index, true);
+                else show_calibration_trace(index, false);
+                write_open_trace();
+            }
+        }
+        selected = index;
+        choosing_parameters = editing_parameter = choosing_option = choosing_set = false;
+        rotating = show_summary = false;
+        return true;
     } else if (!strncmp(command, "RUN ", 4) || !strncmp(command, "SHOW ", 5)) {
         bool run = command[0] == 'R';
         const char *digits = command + (run ? 4 : 5);
@@ -1587,96 +1638,185 @@ static bool usb_command(void)
             id = id * 10 + (unsigned)(*digits - '0');
         unsigned index = !*digits || (run && *digits == ' ') ? find_test(id) : row_count;
         if (index < row_count) {
-            enum cache_short_profile cache_profile = CACHE_SHORT_DEFAULT;
-            if (run && id == CACHE_VICTIM_SHORT) {
-                if (!strcmp(digits, " regions"))
-                    cache_profile = CACHE_SHORT_REGIONS;
-                else if (!strcmp(digits, " retouch"))
-                    cache_profile = CACHE_SHORT_RETOUCH;
-            }
-            const bool rdp_textured_z_modes = run && id == ACCU_RDP_SECOND_YIELD_TEXTURED && !strcmp(digits, " z-mode");
-            const bool mapped_sp_parcels = run && id == ACCU_RDP_MAPPED_SP_PHASE && !strcmp(digits, " parcels");
-            enum pending_wrap_profile wrap_profile = PENDING_WRAP_DEFAULT;
-            if (run && id == ACCU_RDP_PENDING_WRAP) {
-                if (!strcmp(digits, " conflict"))
-                    wrap_profile = PENDING_WRAP_COLLIDE;
-                else if (!strcmp(digits, " disjoint"))
-                    wrap_profile = PENDING_WRAP_DISJOINT;
-            }
-            const bool frozen_latches = run && id == RDP_FROZEN_QUEUE_ID && !strcmp(digits, " latches");
-            const bool index_paired = run && id == ACCU_DCACHE_INDEX_ORDER_WRITEBACK && !strcmp(digits, " paired");
-            const bool index_rsp = run && id == ACCU_DCACHE_INDEX_ORDER_WRITEBACK && !strcmp(digits, " rsp");
-            unsigned zero_profile = ACCU_ZERO_DEFAULT;
-            if (run && id == ACCU_DCACHE_ZERO_FIRST_STORE) {
-                if (!strcmp(digits, " scale"))
-                    zero_profile = ACCU_ZERO_SCALE;
-                else if (!strcmp(digits, " ring"))
-                    zero_profile = ACCU_ZERO_RING;
-            }
-            enum pi_serial_profile pi_profile = PI_SERIAL_DEFAULT;
-            if (run && id == ACCU_PI_SERIAL) {
-                if (!strcmp(digits, " phase") || !strcmp(digits, " 000000c0") || !strcmp(digits, " 0x000000c0"))
-                    pi_profile = PI_SERIAL_PHASE;
-                else if (!strcmp(digits, " audio"))
-                    pi_profile = PI_SERIAL_AUDIO;
-                else if (!strcmp(digits, " cause"))
-                    pi_profile = PI_SERIAL_CAUSE;
-            }
-            if (*digits && cache_profile == CACHE_SHORT_DEFAULT && !frozen_latches && !rdp_textured_z_modes &&
-                    !index_paired && !index_rsp && !mapped_sp_parcels && zero_profile == ACCU_ZERO_DEFAULT &&
-                    pi_profile == PI_SERIAL_DEFAULT && wrap_profile == PENDING_WRAP_DEFAULT) {
-                const char *address = digits + 1;
-                if (!strncmp(address, "0x", 2))
-                    address += 2;
-                uint32_t target = strspn(address, "0123456789abcdefABCDEF") == 8 && !address[8]
-                    ? strtoul(address, NULL, 16) : 0;
-                bool valid = target && (id == ACCU_RDP_LOAD_PIPE_STATUS
-                    ? accu_load_pipe_select_plan(target) : accu_memory_map_select(id, target));
-                if (!valid) {
-                    static const char error[] = "ACCU64/1 ERROR invalid RUN parameter\n";
-                    usb_write(DATATYPE_TEXT, error, sizeof error - 1);
-                    return false;
-                }
+            if (run && !accu_test_configure(rows[index].test, *digits ? digits + 1 : digits)) {
+                static const char error[] = "ACCU64/1 ERROR invalid RUN parameter\n";
+                usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+                return false;
             }
             selected = index;
             choosing_set = false;
+            choosing_parameters = editing_parameter = choosing_option = false;
             detail = true;
             rotating = false;
             show_summary = false;
             results_view = EXPORT_TEXT;
             if (run) {
-                accu_cache_short_profile = cache_profile;
-                accu_frozen_queue_latches = frozen_latches;
-                accu_index_writeback_paired = index_paired;
-                accu_index_writeback_rsp = index_rsp;
-                accu_dcache_zero_profile = zero_profile;
-                accu_pi_serial_profile = pi_profile;
-                accu_rdp_textured_z_modes = rdp_textured_z_modes;
-                accu_mapped_sp_parcels = mapped_sp_parcels;
-                accu_pending_wrap_profile = wrap_profile;
                 rerun(index);
-                accu_pending_wrap_profile = PENDING_WRAP_DEFAULT;
-                accu_rdp_textured_z_modes = false;
-                accu_mapped_sp_parcels = false;
-                accu_pi_serial_profile = PI_SERIAL_DEFAULT;
-                accu_dcache_zero_profile = ACCU_ZERO_DEFAULT;
-                accu_index_writeback_paired = false;
-                accu_index_writeback_rsp = false;
-                accu_frozen_queue_latches = false;
-                accu_cache_short_profile = CACHE_SHORT_DEFAULT;
-                accu_memory_map_select(id, 0);
-                if (id == ACCU_RDP_LOAD_PIPE_STATUS)
-                    accu_load_pipe_select_plan(0);
+                accu_test_reset_parameters(rows[index].test);
             }
             return true;
         }
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id or RUN id [hex parameter]\n";
+        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id, TRACE id [edge|cadence] or RUN id [hex parameter]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
+}
+
+static bool usb_command(void)
+{
+    if ((!usb_available && !menu_run_pending) || screenshot_pending)
+        return false;
+    const bool from_menu = menu_run_pending;
+    menu_run_pending = false;
+    unsigned long header = from_menu ? 0 : usb_poll();
+    if (!from_menu && !header)
+        return false;
+    unsigned length = from_menu ? 0 : USBHEADER_GETSIZE(header);
+    char short_command[48];
+    /* Keep room for long exclusion lists without growing the stack frame
+     * shared by the menu and the timing fixtures. */
+    static char long_command[USB_COMMAND_BYTES];
+    if (!from_menu && (USBHEADER_GETTYPE(header) != DATATYPE_TEXT || !length || length >= sizeof long_command)) {
+        usb_purge();
+        return false;
+    }
+    char *command = from_menu ? menu_run_command : length < sizeof short_command ? short_command : long_command;
+    if (!from_menu) {
+        usb_read(command, length);
+        usb_purge();
+        if (!terminate_usb_command(command, length) || progress_command(command))
+            return false;
+    }
+    const bool changed = execute_command(command);
+    if (from_menu && changed)
+        show_calibration_trace(selected, false);
+    return changed;
+}
+
+static void cold_screenshot_command(void)
+{
+    unsigned long header = usb_available ? usb_poll() : 0;
+    if (!header)
+        return;
+    char command[24];
+    unsigned length = USBHEADER_GETSIZE(header);
+    if (USBHEADER_GETTYPE(header) == DATATYPE_TEXT && length && length < sizeof command) {
+        usb_read(command, length);
+        if (terminate_usb_command(command, length) && !strcmp(command, "SCREENSHOT"))
+            screenshot_pending = true;
+    }
+    usb_purge();
+}
+
+static void open_options(void)
+{
+    selected_option = 0;
+    const bool form = rows[selected].test->options != NULL;
+    option_count = 3 + form;
+    char parameter[24];
+    const char *name;
+    while (accu_test_option(rows[selected].test, option_count - 3 - form, parameter, sizeof parameter, &name))
+        ++option_count;
+    choosing_parameters = editing_parameter = false;
+    choosing_option = true;
+    rotating = false;
+}
+
+static __attribute__((noinline)) void choose_option(void)
+{
+    const struct accu_run_schema *schema = rows[selected].test->options;
+    if (schema && selected_option == 3) {
+        if (parameter_form.schema != schema)
+            accu_run_form_init(&parameter_form, schema);
+        parameter_row = 0;
+        editing_parameter = false;
+        choosing_parameters = true;
+        return;
+    }
+    choosing_option = false;
+    if (selected_option == 1) {
+        show_text_trace(selected);
+    } else if (selected_option == 2) {
+        size_t bytes = 0;
+        const void *data = accu_probe_data(rows[selected].test->id, &bytes);
+        if (data && rows[selected].result.kind != ACCU_SKIPPED && rows[selected].result.kind != ACCU_PENDING)
+            open_trace(rows[selected].test->id, data, bytes, "raw");
+        else
+            show_text_trace(selected);
+    } else {
+        char parameter[24];
+        const char *name;
+        if (!selected_option) {
+            snprintf(menu_run_command, sizeof menu_run_command, "RUN %u", rows[selected].test->id);
+            menu_run_pending = true;
+        } else if (accu_test_option(rows[selected].test, selected_option - 3 - !!schema,
+                              parameter, sizeof parameter, &name)) {
+            snprintf(menu_run_command, sizeof menu_run_command, "RUN %u %s", rows[selected].test->id, parameter);
+            menu_run_pending = true;
+        }
+    }
+}
+
+static __attribute__((noinline)) void parameter_input(joypad_buttons_t buttons)
+{
+    int field = parameter_item(parameter_row);
+    if (editing_parameter) {
+        uint32_t min, max;
+        accu_run_form_bounds(&parameter_form, field, &min, &max);
+        if (buttons.b) {
+            parameter_form = parameter_before;
+            editing_parameter = false;
+        } else if (buttons.a)
+            editing_parameter = false;
+        else {
+            if (buttons.d_left && parameter_place <= max / 10)
+                parameter_place *= 10;
+            if (buttons.d_right && parameter_place > 1)
+                parameter_place /= 10;
+            if (buttons.d_up || buttons.d_down)
+                accu_run_form_change(&parameter_form, field, buttons.d_up ? (int)parameter_place : -(int)parameter_place);
+            if (buttons.l) parameter_form.values[field] = min;
+            if (buttons.r) parameter_form.values[field] = max;
+        }
+        return;
+    }
+    if (buttons.b) {
+        choosing_parameters = false;
+        return;
+    }
+    unsigned count = parameter_rows();
+    if (buttons.d_up || buttons.d_down)
+        parameter_row = (parameter_row + count + (buttons.d_up ? -1 : 1)) % count;
+    field = parameter_item(parameter_row);
+    int change = buttons.d_left ? -1 : buttons.d_right ? 1 : buttons.a ? 1 : 0;
+    if (!change)
+        return;
+    if (field == -1)
+        accu_run_form_profile(&parameter_form, change);
+    else if (field >= 0) {
+        if (buttons.a && !parameter_form.schema->fields[field].choice_count) {
+            editing_parameter = true;
+            parameter_before = parameter_form;
+            parameter_place = 1;
+        } else
+            accu_run_form_change(&parameter_form, field, change);
+    } else if (buttons.a) {
+        snprintf(menu_run_command, sizeof menu_run_command, "RUN %u %08" PRIx32,
+                 rows[selected].test->id, accu_run_form_encode(&parameter_form));
+        menu_run_pending = true;
+        choosing_parameters = choosing_option = false;
+    }
+}
+
+static __attribute__((noinline)) void change_test_setting(void)
+{
+    const struct accu_catalog_setting *setting = accu_catalog_setting(selected_set - TEST_SET_CATALOG);
+    char command[48];
+    snprintf(command, sizeof command, "%s %u", setting->command, (unsigned)((accu_catalog_value(setting) + 1) % (setting->max + 1)));
+    configure(command);
 }
 
 static bool startup_countdown(void)
@@ -1770,26 +1910,16 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
     mailbox->ready = 0;
     dma_barrier();
 
-    if (version == ACCU_SCOPE_CONFIG_VERSION && id == AI_BOOT_SETUP_ID &&
-        (parameter == ACCU_AI_IDLE_SCOPE || parameter == ACCU_AI_DIVIDER_SCOPE)) {
-        ai_setup_diagnostic = true;
-        register_tests();
-    }
+    const struct accu_test *target = accu_test_find(id);
+    if (version == ACCU_SCOPE_CONFIG_VERSION && target) { accu_test_enable(target); register_tests(); }
     const unsigned index = find_test(id);
     struct accu_result result = {0};
     size_t bytes = 0;
     unsigned status = 0;
-    const bool pi_phase = id == ACCU_PI_SERIAL && parameter == 0xc0;
-    if (version != ACCU_SCOPE_CONFIG_VERSION)
-        status = 5;
-    else if (index >= row_count)
-        status = 1;
-    else if (parameter && !pi_phase && !(id == ACCU_RDP_LOAD_PIPE_STATUS
-                  ? accu_load_pipe_select_plan(parameter) : accu_memory_map_select(id, parameter)))
-        status = 2;
+    if (version != ACCU_SCOPE_CONFIG_VERSION) status = 5;
+    else if (index >= row_count) status = 1;
+    else if (!accu_test_select(target, parameter)) status = 2;
     else {
-        if (pi_phase)
-            accu_pi_serial_profile = PI_SERIAL_PHASE;
         run_range(index, index + 1, false, NULL);
         result = rows[index].result;
         const void *const raw = accu_probe_data(id, &bytes);
@@ -1822,8 +1952,45 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
     dma_barrier();
     if (usb_available)
         usb_write(DATATYPE_RAWBINARY, (const void *)mailbox, sizeof *mailbox + bytes);
-    for (;;)
-        wait_ms(16);
+    /* Publish the identical mailbox optically after the cold measurement. */
+    open_trace(id, (const void *)mailbox, sizeof *mailbox + bytes, "cold");
+    trace_view.parked = true;
+    init_display();
+    joypad_init();
+    uint32_t changed = TICKS_READ();
+    for (;;) {
+        joypad_poll();
+        cold_screenshot_command();
+        joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+        if (buttons.a)
+            trace_view.playing = !trace_view.playing;
+        if (buttons.c_right)
+            trace_change_view();
+        if (buttons.d_left || buttons.d_right) {
+            trace_move(!buttons.d_left);
+            trace_view.playing = false;
+        }
+        if (buttons.raw)
+            changed = TICKS_READ();
+        const uint32_t hue_ticks = TICKS_FROM_US(HUE_PAGE_FIELDS * 1000000 /
+                                                (get_tv_type() == TV_PAL ? 50 : 60));
+        const uint32_t delay = !trace_view.screen ? TICKS_FROM_MS(TRACE_FIRST_PAGE_MS) :
+                               trace_view.view == EXPORT_HUE ? hue_ticks : TICKS_FROM_MS(TRACE_PAGE_MS);
+        if (trace_view.playing && (uint32_t)(TICKS_READ() - changed) >= delay) {
+            trace_move(true);
+            changed = TICKS_READ();
+        }
+        surface_t *screen = display_try_get();
+        if (screen) {
+            const struct screen_style style = screen_style();
+            graphics_fill_screen(screen, style.background);
+            draw_trace(screen, &style);
+            display_show(screen);
+            presented_screen = screen;
+        }
+        if (screenshot_pending && presented_screen)
+            usb_screenshot();
+    }
 }
 
 static COLD_SCOPE void cold_startup_batch(const uint16_t *order)
@@ -1840,30 +2007,20 @@ static COLD_SCOPE void cold_startup_batch(const uint16_t *order)
 int main(void)
 {
     __asm__ (".globl accu_test_capacity\n.set accu_test_capacity, %0" :: "i"(MAX_TESTS));
-    accu_boot_capture_runtime();
-    accu_boot_probe_capture();
+    accu_services_early();
     accu_guard_init();
     /* Main owns these rows until reset. Keep the table outside scratch
      * and the heap used to reserve physical DMA addresses. */
+    /* Keep the qualified main-frame size while export rendering is outlined.
+     * The result rows and measurement callers retain their cache indices. */
+    uint8_t export_frame_reserve[400] __attribute__((uninitialized));
+    __asm__ volatile("" :: "m"(export_frame_reserve));
     struct accu_row result_rows[MAX_TESTS] = {0};
     rows = result_rows;
-    /* Account for the appended rows in the existing stack reservation
-     * to preserve the timing fixtures' cache indices when possible. Never
-     * let the phase trace spill into the result rows. */
-    const size_t appended_rows = PROBE_ROWS + BOOT_REGISTER_ROWS + ARENA_VARIANT_ROWS + SHADE_CARRYOVER_ROWS + GRAPHICS_RESUME_ROWS + CPU_INTEGER_ROWS + SI_IRQ_WAIT_ROWS + ACCU_SHORT_CONTENTION_ROWS + ACCU_SHORT_DAC_ROWS + RSP_STORE_ALIAS_INCLUDED + 1 + CONFIG_TESTS
-                                 + EEPROM_ADDED_ROWS + ACCU_CART_HEADER_ROWS + RSP_DMA_512_COUNT_ROWS + DEFAULT_SCOPE_ROWS +
-                                 (MAP_END - MAP_SP_IMEM_LD_STALL) + SEMANTIC_ROWS;
-    const size_t old_row_bytes = (sizeof(result_rows) - appended_rows * sizeof(struct accu_row) + 7) & ~7u;
-    const size_t row_bytes = (sizeof(result_rows) + 7) & ~7u;
-    const size_t growth = row_bytes - old_row_bytes;
-    const size_t adjustable = ACCU_IMEM_REFRESH_STACK_BYTES - ACCU_IMEM_REFRESH_TRACE_BYTES;
-    const size_t trace_bytes = growth <= adjustable ? ACCU_IMEM_REFRESH_STACK_BYTES - growth :
-                                                     ACCU_IMEM_REFRESH_TRACE_BYTES;
-    accu_imem_refresh_set_storage(__builtin_alloca(trace_bytes));
+    accu_test_init_stack(__builtin_alloca(ACCU_TEST_STACK_BYTES));
     register_tests();
     init_batch_skips();
-    accu_rdp_capture_boot_tmem();
-    accu_boot_dpc_capture();
+    accu_services_after_rows();
     if (startup()) {
         cold_startup_batch(NULL);
         generation++;
@@ -1888,37 +2045,58 @@ int main(void)
         if (trace_view.data &&
                 (trace_view.generation != generation || rows[selected].test->id != trace_view.id))
             trace_view.data = NULL;
-        if (trace_view.data) {
-            if (buttons.b) {
+        if (choosing_parameters) {
+            parameter_input(buttons);
+            refresh |= buttons.raw != 0;
+        } else if (choosing_option) {
+            int step = buttons.d_up ? -1 : buttons.d_down ? 1 : buttons.d_left ? -7 :
+                       buttons.d_right ? 7 : buttons.l ? -1000 : buttons.r ? 1000 : 0;
+            selected_option = ((int)selected_option + (int)option_count + step % (int)option_count) % (int)option_count;
+            if (buttons.b)
+                choosing_option = false;
+            else if (buttons.a)
+                choose_option();
+            refresh |= buttons.raw != 0;
+        } else if (trace_view.data) {
+            if (buttons.c_up) {
+                trace_view.data = NULL;
+                open_options();
+            } else if (buttons.b) {
                 if (trace_view.automatic) {
                     rotating = false;
                     results_view = EXPORT_TEXT;
                 }
                 trace_view.data = NULL;
-            } else if (buttons.r && trace_view.id == ACCU_REFILL_STREAM)
+            } else if (buttons.c_right)
+                trace_change_view();
+            else if (buttons.r && trace_action(rows[selected].test) && trace_action(rows[selected].test)->in_view)
                 rerun_with_trace(selected, true);
             else if (buttons.a)
                 trace_view.playing = !trace_view.playing;
             else if (buttons.d_left || buttons.d_right) {
-                const unsigned n = trace_screen_count();
-                trace_view.screen = (trace_view.screen + (buttons.d_left ? n - 1 : 1)) % n;
+                trace_move(!buttons.d_left);
                 trace_view.playing = false;
             }
             refresh |= buttons.raw != 0;
         } else if (choosing_set) {
             if (buttons.d_up)
-                selected_set = (selected_set + TEST_SET_COUNT - 1) % TEST_SET_COUNT;
+                selected_set = (selected_set + test_set_count() - 1) % test_set_count();
             if (buttons.d_down)
-                selected_set = (selected_set + 1) % TEST_SET_COUNT;
+                selected_set = (selected_set + 1) % test_set_count();
             if (buttons.b || buttons.c_left) {
                 choosing_set = false;
-            } else if (buttons.a || buttons.start) {
+            } else if (buttons.a && selected_set >= TEST_SET_CATALOG) {
+                change_test_setting();
+            } else if ((buttons.a || buttons.start) && selected_set < TEST_SET_CATALOG) {
                 fast_mode = selected_set == TEST_SET_FAST;
                 run_all(NULL);
                 generation++;
                 publish();
             }
             refresh |= buttons.raw != 0;
+        } else if (buttons.c_up) {
+            open_options();
+            refresh = true;
         } else if (buttons.c_left) {
             choosing_set = true;
             selected_set = fast_mode ? TEST_SET_FAST : TEST_SET_DEFAULT;
@@ -1969,29 +2147,29 @@ int main(void)
                 publish();
             } else if (buttons.a) {
                 rerun_with_trace(selected, false);
-            } else if (buttons.r && rows[selected].test->id == ACCU_REFILL_STREAM) {
-                rerun_with_trace(selected, true);
-            } else if (buttons.r && has_refresh_cadence_trace(rows[selected].test->id)) {
-                run_refresh_cadence_trace(selected);
-            } else if (buttons.r && has_last_trace(&rows[selected])) {
-                show_calibration_trace(selected, false);
+            } else if (buttons.r && trace_action(rows[selected].test)) {
+                const struct accu_trace_action *action = trace_action(rows[selected].test);
+                if (action->kind == ACCU_TRACE_PARAMETER) rerun_with_trace(selected, true);
+                else if (action->kind == ACCU_TRACE_VISITS) run_visit_trace(selected);
+                else if (has_last_trace(&rows[selected])) show_calibration_trace(selected, false);
+                refresh = true;
+
             }
         }
         uint32_t now = TICKS_READ();
         const uint32_t page_ticks = show_summary ? TICKS_FROM_MS(SUMMARY_MS) :
                                     results_view == EXPORT_HUE ? hue_page_ticks : TICKS_FROM_MS(PAGE_MS);
         /* Brief VI stops between trace tests can make video capture lose lock. */
-        const uint32_t trace_page_ticks = TICKS_FROM_MS(trace_view.screen ? TRACE_PAGE_MS : TRACE_FIRST_PAGE_MS);
-        /* A completed batch requests a redraw after publishing its report.
-         * Show that frame before advancing an expired timer from the old view. */
+        const uint32_t trace_page_ticks = !trace_view.screen ? TICKS_FROM_MS(TRACE_FIRST_PAGE_MS) :
+                                         trace_view.view == EXPORT_HUE ? hue_page_ticks : TICKS_FROM_MS(TRACE_PAGE_MS);
+        /* Present a requested view before advancing its predecessor's timer. */
         if (!refresh && !redraw && !screenshot_pending) {
             if (trace_view.data && trace_view.playing &&
                     (uint32_t)(now - last_page_change) >= trace_page_ticks) {
-                const unsigned screens = trace_screen_count();
-                if (trace_view.automatic && trace_view.screen + 1 == screens)
+                if (trace_view.automatic && trace_view.end == trace_view.chunks)
                     advance_suite_trace();
                 else
-                    trace_view.screen = (trace_view.screen + 1) % screens;
+                    trace_move(true);
                 refresh = true;
             } else if (rotating && !trace_view.data &&
                     (uint32_t)(now - last_page_change) >= page_ticks) {

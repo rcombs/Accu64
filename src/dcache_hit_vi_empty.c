@@ -10,6 +10,6 @@
 #include "dcache_hit_vi.inc"
 
 ACCU_TEST_TABLE(accu_dcache_hit_vi_empty_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_HIT_VI_EMPTY, "cpu.dcache-hit-vi.empty", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_HIT_VI_EMPTY, "cpu.dcache-hit-vi.empty", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

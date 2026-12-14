@@ -7,6 +7,6 @@
 #include "rdp_paint_tail.inc"
 
 ACCU_TEST_TABLE(accu_rdp_paint_tail_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_PAINT_TAIL, "rdp.paint-tail", test),
+    ACCU_ON_DEMAND(ACCU_RDP_PAINT_TAIL, "rdp.paint-tail", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

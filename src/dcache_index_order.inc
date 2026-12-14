@@ -316,11 +316,11 @@ static void test(struct accu_result *result)
         test_index_pair(result);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_INDEX_ORDER_PHASE) {
+    if (accu_test_argument() == ACCU_INDEX_ORDER_PHASE) {
         test_index_order_phase(result);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_INDEX_RSP_CUTS) {
+    if (accu_test_argument() == ACCU_INDEX_RSP_CUTS) {
         test_index_rsp_cuts(result);
         return;
     }

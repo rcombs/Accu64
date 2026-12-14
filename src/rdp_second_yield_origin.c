@@ -11,6 +11,6 @@
 #include "rdp_second_yield.inc"
 
 ACCU_TEST_TABLE(accu_rdp_second_yield_origin_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_ORIGIN, "rdp.second-yield-origin", test),
+    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_ORIGIN, "rdp.second-yield-origin", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

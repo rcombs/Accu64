@@ -4,6 +4,6 @@
 #include "sp_dma_sustained.inc"
 
 ACCU_TEST_TABLE(accu_sp_dma_sustained_refill_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_DMA_CACHE_REFILL, "sp.dma-cache-refill", test),
+    ACCU_ON_DEMAND(ACCU_SP_DMA_CACHE_REFILL, "sp.dma-cache-refill", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

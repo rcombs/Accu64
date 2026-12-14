@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "accu64.h"
 #include "refresh.h"
 #include "count_phase.h"
@@ -305,10 +306,103 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 
 void accu_cop1_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const struct accu_parameter_range ranges_797[] = {
+    {0x1, 0x2, 1, "COP1 mode"},
+};
+
+static const struct accu_parameters parameters_797 = {
+    .ranges = ranges_797,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_797 = {
+    .parameters = &parameters_797
+};
+
 ACCU_TEST_TABLE(accu_cop1_tests) = {
-#include "cop1_cases.inc"
-    {COP1_PACK_ID, "COP1 16.16 matrix packing", accu_cop1_pack, .emit = accu_cop1_report},
-    {COP1_EDGE_ID, "COP1 packing single-edge timing", accu_cop1_edge_select, .emit = accu_cop1_report},
+    {700, "LW invalid x2", cop1_700, .flags = ACCU_TEST_QUIET},
+    {701, "LW hot x2", cop1_701, .flags = ACCU_TEST_QUIET},
+    {702, "LW clean x2", cop1_702, .flags = ACCU_TEST_QUIET},
+    {703, "LW dirty x2", cop1_703, .flags = ACCU_TEST_QUIET},
+    {704, "LWC1 invalid x2", cop1_704, .flags = ACCU_TEST_QUIET},
+    {705, "LWC1 hot x2", cop1_705, .flags = ACCU_TEST_QUIET},
+    {706, "LWC1 clean x2", cop1_706, .flags = ACCU_TEST_QUIET},
+    {707, "LWC1 dirty x2", cop1_707, .flags = ACCU_TEST_QUIET},
+    {708, "LD invalid x2", cop1_708, .flags = ACCU_TEST_QUIET},
+    {709, "LD hot x2", cop1_709, .flags = ACCU_TEST_QUIET},
+    {710, "LD clean x2", cop1_710, .flags = ACCU_TEST_QUIET},
+    {711, "LD dirty x2", cop1_711, .flags = ACCU_TEST_QUIET},
+    {712, "LDC1 invalid x2", cop1_712, .flags = ACCU_TEST_QUIET},
+    {713, "LDC1 hot x2", cop1_713, .flags = ACCU_TEST_QUIET},
+    {714, "LDC1 clean x2", cop1_714, .flags = ACCU_TEST_QUIET},
+    {715, "LDC1 dirty x2", cop1_715, .flags = ACCU_TEST_QUIET},
+    {716, "SW invalid x2", cop1_716, .flags = ACCU_TEST_QUIET},
+    {717, "SW hot x2", cop1_717, .flags = ACCU_TEST_QUIET},
+    {718, "SW clean x2", cop1_718, .flags = ACCU_TEST_QUIET},
+    {719, "SW dirty x2", cop1_719, .flags = ACCU_TEST_QUIET},
+    {720, "SWC1 invalid x2", cop1_720, .flags = ACCU_TEST_QUIET},
+    {721, "SWC1 hot x2", cop1_721, .flags = ACCU_TEST_QUIET},
+    {722, "SWC1 clean x2", cop1_722, .flags = ACCU_TEST_QUIET},
+    {723, "SWC1 dirty x2", cop1_723, .flags = ACCU_TEST_QUIET},
+    {724, "SD invalid x2", cop1_724, .flags = ACCU_TEST_QUIET},
+    {725, "SD hot x2", cop1_725, .flags = ACCU_TEST_QUIET},
+    {726, "SD clean x2", cop1_726, .flags = ACCU_TEST_QUIET},
+    {727, "SD dirty x2", cop1_727, .flags = ACCU_TEST_QUIET},
+    {728, "SDC1 invalid x2", cop1_728, .flags = ACCU_TEST_QUIET},
+    {729, "SDC1 hot x2", cop1_729, .flags = ACCU_TEST_QUIET},
+    {730, "SDC1 clean x2", cop1_730, .flags = ACCU_TEST_QUIET},
+    {731, "SDC1 dirty x2", cop1_731, .flags = ACCU_TEST_QUIET},
+    {732, "LWC1-LW invalid x2", cop1_732, .flags = ACCU_TEST_QUIET},
+    {733, "LWC1-LW hot x2", cop1_733, .flags = ACCU_TEST_QUIET},
+    {734, "LWC1-LW clean x2", cop1_734, .flags = ACCU_TEST_QUIET},
+    {735, "LWC1-LW dirty x2", cop1_735, .flags = ACCU_TEST_QUIET},
+    {736, "LDC1-LD invalid x2", cop1_736, .flags = ACCU_TEST_QUIET},
+    {737, "LDC1-LD hot x2", cop1_737, .flags = ACCU_TEST_QUIET},
+    {738, "LDC1-LD clean x2", cop1_738, .flags = ACCU_TEST_QUIET},
+    {739, "LDC1-LD dirty x2", cop1_739, .flags = ACCU_TEST_QUIET},
+    {740, "SWC1-SW invalid x2", cop1_740, .flags = ACCU_TEST_QUIET},
+    {741, "SWC1-SW hot x2", cop1_741, .flags = ACCU_TEST_QUIET},
+    {742, "SWC1-SW clean x2", cop1_742, .flags = ACCU_TEST_QUIET},
+    {743, "SWC1-SW dirty x2", cop1_743, .flags = ACCU_TEST_QUIET},
+    {744, "SDC1-SD invalid x2", cop1_744, .flags = ACCU_TEST_QUIET},
+    {745, "SDC1-SD hot x2", cop1_745, .flags = ACCU_TEST_QUIET},
+    {746, "SDC1-SD clean x2", cop1_746, .flags = ACCU_TEST_QUIET},
+    {747, "SDC1-SD dirty x2", cop1_747, .flags = ACCU_TEST_QUIET},
+    {748, "LW invalid-hot x2", cop1_748, .flags = ACCU_TEST_QUIET},
+    {749, "LW dirty-clean x2", cop1_749, .flags = ACCU_TEST_QUIET},
+    {750, "LWC1 invalid-hot x2", cop1_750, .flags = ACCU_TEST_QUIET},
+    {751, "LWC1 dirty-clean x2", cop1_751, .flags = ACCU_TEST_QUIET},
+    {752, "LD invalid-hot x2", cop1_752, .flags = ACCU_TEST_QUIET},
+    {753, "LD dirty-clean x2", cop1_753, .flags = ACCU_TEST_QUIET},
+    {754, "LDC1 invalid-hot x2", cop1_754, .flags = ACCU_TEST_QUIET},
+    {755, "LDC1 dirty-clean x2", cop1_755, .flags = ACCU_TEST_QUIET},
+    {756, "SW invalid-hot x2", cop1_756, .flags = ACCU_TEST_QUIET},
+    {757, "SW dirty-clean x2", cop1_757, .flags = ACCU_TEST_QUIET},
+    {758, "SWC1 invalid-hot x2", cop1_758, .flags = ACCU_TEST_QUIET},
+    {759, "SWC1 dirty-clean x2", cop1_759, .flags = ACCU_TEST_QUIET},
+    {760, "SD invalid-hot x2", cop1_760, .flags = ACCU_TEST_QUIET},
+    {761, "SD dirty-clean x2", cop1_761, .flags = ACCU_TEST_QUIET},
+    {762, "SDC1 invalid-hot x2", cop1_762, .flags = ACCU_TEST_QUIET},
+    {763, "SDC1 dirty-clean x2", cop1_763, .flags = ACCU_TEST_QUIET},
+    {764, "NOP x2", cop1_764, .flags = ACCU_TEST_QUIET},
+    {765, "ADD.S chain x2", cop1_765, .flags = ACCU_TEST_QUIET},
+    {766, "ADD.S independent x2", cop1_766, .flags = ACCU_TEST_QUIET},
+    {767, "MUL.S chain x2", cop1_767, .flags = ACCU_TEST_QUIET},
+    {768, "MUL.S independent x2", cop1_768, .flags = ACCU_TEST_QUIET},
+    {769, "DIV.S chain x2", cop1_769, .flags = ACCU_TEST_QUIET},
+    {770, "DIV.S independent x2", cop1_770, .flags = ACCU_TEST_QUIET},
+    {771, "SQRT.S chain x2", cop1_771, .flags = ACCU_TEST_QUIET},
+    {772, "SQRT.S independent x2", cop1_772, .flags = ACCU_TEST_QUIET},
+    {773, "ADD.S independent-NOP x2", cop1_773, .flags = ACCU_TEST_QUIET},
+    {774, "ADD.S chain-independent x2", cop1_774, .flags = ACCU_TEST_QUIET},
+    {775, "MUL.S independent-NOP x2", cop1_775, .flags = ACCU_TEST_QUIET},
+    {776, "MUL.S chain-independent x2", cop1_776, .flags = ACCU_TEST_QUIET},
+    {777, "DIV.S independent-NOP x2", cop1_777, .flags = ACCU_TEST_QUIET},
+    {778, "DIV.S chain-independent x2", cop1_778, .flags = ACCU_TEST_QUIET},
+    {779, "SQRT.S independent-NOP x2", cop1_779, .flags = ACCU_TEST_QUIET},
+    {780, "SQRT.S chain-independent x2", cop1_780, .flags = ACCU_TEST_QUIET},
+    {COP1_PACK_ID, "COP1 16.16 matrix packing", accu_cop1_pack, .emit = accu_cop1_report, .flags = ACCU_TEST_QUIET},
+    {COP1_EDGE_ID, "COP1 packing single-edge timing", accu_cop1_edge_select, .emit = accu_cop1_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_797},
     {0},
 };
 

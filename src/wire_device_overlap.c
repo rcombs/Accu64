@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "si_sp_publication.h"
 #include "device_overlap.h"
 #include "rdp_test.h"
@@ -1921,11 +1922,25 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
 
 void accu_wire_device_overlap_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+const struct accu_test_service service_385 = {
+    .order = 5, .reset = accu_dma_pair_reset
+};
+
+const struct accu_test_meta accu_meta_385 = {
+    .service = &service_385
+};
+
+static const struct accu_parameter_range ranges_396[] = {
+    {SP_IMEM_TURN_SCOPE, SP_IMEM_TURN_SCOPE, 1, "Incoming IMEM loop"},
+};
+static const struct accu_parameters parameters_396 = {.ranges=ranges_396, .range_count=1};
+const struct accu_test_meta accu_meta_396 = {.parameters=&parameters_396};
+
 ACCU_TEST_TABLE(accu_overlap_tests) = {
-    {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case, .emit = accu_wire_device_overlap_report},
+    {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_385},
     ACCU_EXPANSION_TEST(SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem,
                         .emit = accu_wire_device_overlap_report),
-    {SP_IMEM_COMPACT_ID, "rsp.imem-next-fetch-64-rows", accu_rsp_compact_imem, .emit = accu_wire_device_overlap_report},
+    {SP_IMEM_COMPACT_ID, "rsp.imem-next-fetch-64-rows", accu_rsp_compact_imem, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
     {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility,
      .emit = accu_wire_device_overlap_report},
     ACCU_EXPANSION_TEST(SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case,
@@ -1935,40 +1950,40 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
     {SP_DMA_PAIR_ADMISSION_ID, "rsp.sequential-wrapping-read-admission", dma_pair_admission_case, .on_demand = true,
      .expansion = true},
     ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read [ppm]", dma_serial_case,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET),
     ACCU_EXPANSION_TEST(SP_IMEM_OFFER_ID, "rsp.imem-fetch-before-queued-dma", accu_rsp_imem_offer,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET),
     ACCU_EXPANSION_TEST(SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop,
                         .emit = accu_wire_device_overlap_report),
     ACCU_EXPANSION_TEST(SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor_select,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta=&accu_meta_396),
     ACCU_EXPANSION_TEST(SP_IMEM_SLOT_ID, "rsp.imem-same-slot-producer", accu_rsp_imem_slot,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET),
     ACCU_EXPANSION_TEST(SP_IMEM_RETIRE_ID, "rsp.imem-retirement-under-dma", accu_rsp_imem_retire,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(SP_IMEM_BRANCH_ID, "rsp.imem-same-address-branch [ppm]", accu_rsp_imem_branch,
-                        .emit = accu_wire_device_overlap_report),
-    {SI_SP_DP_ID, "si.sp-dma-with-prior-dp [ppm]", overlap_case, .emit = accu_wire_device_overlap_report},
-    {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo [ppm]", audio_case, .emit = accu_wire_device_overlap_report},
-    {SI_AI_DP_ID, "si.audio-prior-dp-order [ppm]", audio_order_case, .emit = accu_wire_device_overlap_report},
-    {PRIOR_DP_SP_ID, "rdp.prior-dp-at-sp-release", prior_release_case, .emit = accu_wire_device_overlap_report},
-    {SI_DP_VI_ID, "si.prior-dp-vi-second-retrace", vic_case, .emit = accu_wire_device_overlap_report},
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
+    {SI_SP_DP_ID, "si.sp-dma-with-prior-dp [ppm]", overlap_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
+    {SI_SP_AI_ID, "si.sp-dma-with-ai-fifo [ppm]", audio_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
+    {SI_AI_DP_ID, "si.audio-prior-dp-order [ppm]", audio_order_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
+    {PRIOR_DP_SP_ID, "rdp.prior-dp-at-sp-release", prior_release_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
+    {SI_DP_VI_ID, "si.prior-dp-vi-second-retrace", vic_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     ACCU_EXPANSION_TEST(SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror,
-                        .emit = accu_wire_device_overlap_report),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET),
     {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case,
-     .emit = accu_wire_device_overlap_report},
+     .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
     {SP_IMEM_RETIRE_BLANK_ID, "rsp.imem-retire.vi-blank", accu_rsp_imem_retire_blank, .observation = true,
-     .expansion = true},
+     .expansion = true, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {SP_IMEM_RETIRE_SCANOUT_ID, "rsp.imem-retire.vi-scanout", accu_rsp_imem_retire_scanout, .observation = true,
-     .expansion = true},
+     .expansion = true, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {0},
 };
 ACCU_TEST_TABLE(accu_si_sp_halted_tests) = {
-    {SI_SP_HALTED_ID, "si.sp-halted-source-publication", si_sp_halted_case, .emit = accu_wire_device_overlap_report},
+    {SI_SP_HALTED_ID, "si.sp-halted-source-publication", si_sp_halted_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

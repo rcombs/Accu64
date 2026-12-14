@@ -396,7 +396,7 @@ extern void accu_rdp_publication_legacy(struct accu_result *);
 
 RASTER_LATE void accu_rdp_publication_select(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_PUBLICATION_RASTER)
+    if (accu_test_argument() == ACCU_RDP_PUBLICATION_RASTER)
         raster_service(result);
     else
         accu_rdp_publication_legacy(result);

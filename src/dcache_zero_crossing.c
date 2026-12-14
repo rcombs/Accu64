@@ -5,6 +5,6 @@
 #include "dcache_zero_phase.inc"
 
 ACCU_TEST_TABLE(accu_dcache_zero_crossing_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_CROSSING, "cpu.dcache-zero-crossing", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_CROSSING, "cpu.dcache-zero-crossing", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

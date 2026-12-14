@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #define PROBE_ID ACCU_IFETCH_UNCACHED
 #include "device_overlap.h"
 #include "fault.h"
@@ -459,7 +460,7 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_ai_video(result))
         return;
-    const unsigned parameter = accu_memory_map_argument();
+    const unsigned parameter = accu_test_argument();
     const bool vertical_only = parameter == ACCU_IFETCH_VERTICAL_SCOPE;
     const bool publication = parameter == ACCU_IFETCH_COUNT_SCOPE;
     const size_t bytes = publication
@@ -538,7 +539,21 @@ static void test(struct accu_result *result)
         accu_exact(result, report.failed, 0);
 }
 
+static const struct accu_parameter_range ranges_1457[] = {
+    {0x4, 0x4, 4, "Scope"},
+    {0x8, 0x8, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1457 = {
+    .ranges = ranges_1457,
+    .range_count = 2
+};
+
+const struct accu_test_meta accu_meta_1457 = {
+    .parameters = &parameters_1457
+};
+
 ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {
-    ACCU_ON_DEMAND(ACCU_IFETCH_UNCACHED, "cpu.ifetch-uncached", test),
+    ACCU_ON_DEMAND(ACCU_IFETCH_UNCACHED, "cpu.ifetch-uncached", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1457),
     {0},
 };

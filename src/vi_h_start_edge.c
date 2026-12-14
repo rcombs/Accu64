@@ -398,7 +398,7 @@ EDGE_CODE_ATTR void accu_vi_h_start_edge(struct accu_result *result)
 {
     if (!accu_probe_claim_ai_video(result))
         return;
-    const uint32_t scope = accu_memory_map_argument();
+    const uint32_t scope = accu_test_argument();
     const bool clear = scope == ACCU_VI_H_START_CLEAR;
     const bool fields = scope == ACCU_VI_H_START_FIELDS || clear;
     const unsigned arms = clear ? CLEAR_ARMS : fields ? FIELD_ARMS : EDGE_ARMS;

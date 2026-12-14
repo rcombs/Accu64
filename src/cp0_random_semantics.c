@@ -147,7 +147,7 @@ void accu_cp0_random_emit(unsigned id, const struct accu_result *r, struct text_
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(n, name, fn) {FIRST + n, "cp0." name, fn, .emit = accu_cp0_random_emit}
+#define ROW(n, name, fn) {FIRST + n, "cp0." name, fn, .emit = accu_cp0_random_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cp0_random_tests) = {
     ROW(0, "wired-random-write-masks", masks),
     ROW(1, "random-decrement-wrap-matrix", decrement),

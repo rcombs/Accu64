@@ -336,7 +336,7 @@ done:
 
 TURN_CODE __attribute__((noipa)) void accu_rsp_imem_cursor_select(struct accu_result *r)
 {
-    if (accu_memory_map_argument() == SP_IMEM_TURN_SCOPE) {
+    if (accu_test_argument() == SP_IMEM_TURN_SCOPE) {
         imem_cursor_runs[0][0].source = 0;
         imem_turn_run(r);
     } else {

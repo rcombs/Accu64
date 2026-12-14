@@ -650,7 +650,7 @@ static void setup_layout(void)
 {
     struct cache_layout *const layout = &packet.layout;
     memset(layout, 0, sizeof *layout);
-    layout->profile = report.version == 5 ? 1 + (accu_memory_map_argument() - ACCU_WRAP_CADENCE_FIRST) / 4 :
+    layout->profile = report.version == 5 ? 1 + (accu_test_argument() - ACCU_WRAP_CADENCE_FIRST) / 4 :
                        accu_pending_wrap_profile;
     if (report.version == 5)
         memset(cadence_samples, 0, sizeof cadence_samples);
@@ -762,7 +762,7 @@ static void test(struct accu_result *result, bool late)
     }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
-    const uint32_t selection = accu_memory_map_argument();
+    const uint32_t selection = accu_test_argument();
     const bool retention = !late && selection == ACCU_WRAP_WORD_RETENTION;
     const bool cadence = !late && selection && !retention;
     const bool layout = !late && (cadence || accu_pending_wrap_profile != PENDING_WRAP_DEFAULT);

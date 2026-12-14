@@ -297,6 +297,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rsp_wrapped_cursor_tests) = {
-    ACCU_ON_DEMAND(ACCU_RSP_WRAPPED_CURSOR, "rsp.wrapped-cursor", test),
+    ACCU_ON_DEMAND(ACCU_RSP_WRAPPED_CURSOR, "rsp.wrapped-cursor", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

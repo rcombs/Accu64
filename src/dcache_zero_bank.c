@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #define ZERO_FIRST_STORE
 #include "../tests/dcache_zero_phase/layout.h"
 #include "accu64.h"
@@ -263,13 +264,26 @@ extern void accu_vi_service_test(struct accu_result *);
 static __attribute__((section(".text.accu64.after_scopes.final.3.vi_service"))) void
 bank_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument())
+    if (accu_test_argument())
         accu_vi_service_test(result);
     else
         test(result);
 }
 
+static const struct accu_parameter_range ranges_1509[] = {
+    {0x1, 0x2, 1, "VI service"},
+};
+
+static const struct accu_parameters parameters_1509 = {
+    .ranges = ranges_1509,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1509 = {
+    .parameters = &parameters_1509
+};
+
 ACCU_TEST_TABLE(accu_dcache_zero_bank_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_BANK, "cpu.dcache-zero-vi-bank", bank_profile),
+    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_BANK, "cpu.dcache-zero-vi-bank", bank_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1509),
     {0},
 };

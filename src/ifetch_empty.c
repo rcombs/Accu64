@@ -213,6 +213,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_ifetch_empty_tests) = {
-    ACCU_ON_DEMAND(ACCU_IFETCH_EMPTY, "cpu.ifetch-empty", test),
+    ACCU_ON_DEMAND(ACCU_IFETCH_EMPTY, "cpu.ifetch-empty", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

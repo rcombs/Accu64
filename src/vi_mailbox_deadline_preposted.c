@@ -6,6 +6,6 @@
 #include "vi_mailbox_deadline.inc"
 
 ACCU_TEST_TABLE(accu_vi_mailbox_deadline_preposted_tests) = {
-    ACCU_ON_DEMAND(ACCU_VI_MAILBOX_PREPOSTED, "vi.mailbox-preposted", test),
+    ACCU_ON_DEMAND(ACCU_VI_MAILBOX_PREPOSTED, "vi.mailbox-preposted", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

@@ -2,13 +2,17 @@
 
 import argparse
 from collections import defaultdict
+from fnmatch import fnmatchcase
 import json
 from pathlib import Path
 import re
 from struct import iter_unpack, unpack_from
 from typing import NamedTuple
 
-DESCRIPTOR_SIZE = 20
+if __package__:
+    from .test_metadata import DESCRIPTOR_SIZE, metadata_manifest
+else:
+    from test_metadata import DESCRIPTOR_SIZE, metadata_manifest
 
 
 SHT_SYMTAB = 2
@@ -105,17 +109,17 @@ def read_groups(path):
     return groups
 
 
-def section_order(member):
+def section_order(member, rules=()):
     obj, index = member
     name = obj.names[index]
-    if name.startswith((".text.accu64.after_scopes.final.3.medium",
-                        ".rodata.accu64.after_scopes.final.3.medium")):
-        return 47
+    for rule in rules:
+        if not rule["object"] and not rule["section"]: continue
+        if rule["object"] and Path(obj.path).name != rule["object"]: continue
+        if rule["section"] and not name.startswith(rule["section"]): continue
+        return rule["rank"]
     final = re.match(r"^\.(?:text|rodata)\.accu64\.after_scopes\.final\.(\d+)\.", name)
     if final:
         return 4 + 2 * int(final[1])
-    if Path(obj.path).name == "rdp_medium_row.o":
-        return 47
     if name.startswith((".text.accu64.after_scopes.final.", ".rodata.accu64.after_scopes.final.")):
         return 4
     if name.startswith((".text.accu64.after_scopes.tail.", ".rodata.accu64.after_scopes.tail.")):
@@ -127,16 +131,24 @@ def section_order(member):
 
 
 def generate(objects, groups):
-    for obj in objects:
-        if Path(obj.path).name == "rdp_load_pipe_pair.o":
-            symbols = {symbol.name: symbol for symbol in obj.symbols}
-            body = symbols.get("trial")
-            span = symbols.get("accu_load_pipe_pair_prefill_bytes")
-            split = any(name.startswith(("trial.", "paced.")) for name in symbols)
-            if (body is None or span is None or not body.size or split or
-                    span.section != 0xfff1 or span.value % 32 or span.value > 0x4000 or
-                    body.size + 31 > span.value or "paced" in symbols):
-                raise ValueError("paired LoadPipe trial exceeds its complete I-cache prefill span")
+    manifest = metadata_manifest(objects)
+    contracts = []
+    for row in manifest["tests"]:
+        for contract in row["prefills"]:
+            if contract not in contracts: contracts.append(contract)
+    for contract in contracts:
+        matches = [obj for obj in objects if Path(obj.path).name == contract["object"]]
+        if len(matches) != 1:
+            raise ValueError("prefill contract must identify one object")
+        symbols = {symbol.name: symbol for symbol in matches[0].symbols}
+        body, span = symbols.get(contract["body"]), symbols.get(contract["span"])
+        alignment = contract["alignment"]
+        forbidden = any(fnmatchcase(name, pattern) for name in symbols for pattern in contract["forbidden"])
+        if (body is None or span is None or not body.size or forbidden or
+                not alignment or alignment & (alignment - 1) or span.section != 0xfff1 or
+                span.value % alignment or span.value > contract["capacity"] or
+                body.size + alignment - 1 > span.value):
+            raise ValueError(f"{contract['object']}: code exceeds its complete I-cache prefill contract")
     exports = {}
     for obj in objects:
         for symbol in obj.symbols:
@@ -186,14 +198,17 @@ def generate(objects, groups):
     roots = {(obj, index) for obj, index in sections
              if len(owners[obj, index]) != 1 or obj.sections[index].flags & SHF_WRITE
              or not obj.names[index].startswith((".text", ".rodata", ".rdata"))}
-    # Reporting callbacks run after other overlays have replaced the test code.
-    # Keep their full dependency graph resident, just like writable callbacks.
+    # Reporters and parameter schemas are used after other overlays have
+    # replaced the test code. Keep their full dependency graphs resident.
     for group_tables in tables.values():
         for _, obj, table in group_tables:
             for offset, (symbol_index, _) in obj.relocations[table.section].items():
-                if offset % DESCRIPTOR_SIZE == 16:
-                    emitter_obj, emitter = target(obj, symbol_index)
-                    roots.add((emitter_obj, emitter.section))
+                if offset % DESCRIPTOR_SIZE in (16, 20, 28):
+                    metadata = target(obj, symbol_index)
+                    if metadata is None:
+                        raise ValueError(f"{obj.path}: unresolved test metadata")
+                    metadata_obj, symbol = metadata
+                    roots.add((metadata_obj, symbol.section))
     resident = closure(roots, edges)
     members = defaultdict(list)
     for obj, index in sections:
@@ -204,6 +219,8 @@ def generate(objects, groups):
     catalog = ['#include "accu64.h"']
     outputs = []
     emit_declarations = set()
+    option_declarations = set()
+    meta_declarations = set()
     for group_id, (group, group_tables) in enumerate(tables.items(), 1):
         output = f".accu64_overlay_{group}"
         outputs.append(output)
@@ -216,7 +233,7 @@ def generate(objects, groups):
                 raise ValueError(f"{name} must occupy its own section in the {group} overlay")
             data = obj.contents(index)
             if len(data) < 2 * DESCRIPTOR_SIZE or len(data) % DESCRIPTOR_SIZE or any(data[-DESCRIPTOR_SIZE:]):
-                raise ValueError(f"{name}: expected 20-byte test descriptors and a zero terminator")
+                raise ValueError(f"{name}: expected 32-byte test descriptors and a zero terminator")
             count = len(data) // DESCRIPTOR_SIZE - 1
             linker += [f"        LONG({name} - ACCU_OVERLAY_BASE)", f"        LONG({count})"]
             table_sections.add((obj, index))
@@ -247,40 +264,63 @@ def generate(objects, groups):
                         catalog.insert(1, f"extern void {emit_name}(unsigned, const struct accu_result *, "
                                           "struct text_chunk *, accu_text_line);")
                         emit_declarations.add(emit_name)
+                options_name = "NULL"
+                if offset + 20 in relocation:
+                    options_symbol, options_kind = relocation[offset + 20]
+                    _, options = target(obj, options_symbol)
+                    if (options_kind != R_MIPS_32 or not options.info >> 4 or options.info & 15 != 1
+                            or unpack_from(">I", data, offset + 20)[0]):
+                        raise ValueError(f"{name}: test {test_id} options must name a global schema object")
+                    options_name = "&" + options.name
+                    if options.name not in option_declarations:
+                        catalog.insert(1, f"extern const struct accu_run_schema {options.name};")
+                        option_declarations.add(options.name)
+                meta_name = "NULL"
+                if offset + 28 in relocation:
+                    meta_symbol, meta_kind = relocation[offset + 28]
+                    _, meta = target(obj, meta_symbol)
+                    if (meta_kind != R_MIPS_32 or not meta.info >> 4 or meta.info & 15 != 1
+                            or unpack_from(">I", data, offset + 28)[0]):
+                        raise ValueError(f"{name}: test {test_id} metadata must name a global object")
+                    meta_name = "&" + meta.name
+                    if meta.name not in meta_declarations:
+                        catalog.insert(1, f"extern const struct accu_test_meta {meta.name};")
+                        meta_declarations.add(meta.name)
+                flags, = unpack_from(">I", data, offset + 24)
                 catalog.append(f"    {{{test_id}, {json.dumps(test_name)}, NULL, "
-                               f"{observation}, {on_demand}, {expansion}, {group_id}, {emit_name}}},")
+                               f"{observation}, {on_demand}, {expansion}, {group_id}, {emit_name}, {options_name}, {flags}u, {meta_name}}},")
             catalog += ["    {0},", "};"]
         for obj, index in members[group]:
             if (obj, index) in table_sections:
                 linker.append(f"        KEEP({obj.path}({obj.names[index]}))")
-        # Keep post-measurement code and alignment padding after other probes.
-        ordered = sorted(members[group], key=section_order)
-        retirement_placed = False
-        interlock_placed = False
-        pc_scope_placed = False
+        # Layout policies come from the group's own test descriptors.
+        names = {name for name, _, _ in group_tables}
+        rules = []
+        for row in manifest["tests"]:
+            if row["table"] in names:
+                for rule in row["placements"]:
+                    if rule not in rules: rules.append(rule)
+        ordered = sorted(members[group], key=lambda member: section_order(member, rules))
+        placed = set()
         for obj, index in ordered:
-            if (obj, index) not in table_sections:
-                if (group == "sp_dma_response_probes" and not retirement_placed
-                        and section_order((obj, index)) == 34):
-                    # Keep the existing response group inside its I-cache window.
-                    # The retirement caller occupies low indices in the next window.
-                    linker += ["        accu_sp_response_legacy_end = .;",
-                               "        . = ALIGN(0x4000);",
-                               "        accu_sp_response_retirement_start = .;"]
-                    retirement_placed = True
-                if (group == "sp_dma_response_probes" and not interlock_placed
-                        and section_order((obj, index)) == 36):
-                    linker += ["        accu_sp_response_retirement_end = .;",
-                               "        . = ALIGN(0x4000);",
-                               "        accu_sp_response_interlock_start = .;"]
-                    interlock_placed = True
-                if (group == "sp_dma_response_probes" and not pc_scope_placed
-                        and section_order((obj, index)) == 54):
-                    linker += ["        accu_sp_response_interlock_end = .;",
-                               "        . = ALIGN(0x4000);",
-                               "        accu_sp_response_pc_start = .;"]
-                    pc_scope_placed = True
-                linker.append(f"        {obj.path}({obj.names[index]})")
+            if (obj, index) in table_sections: continue
+            rank = section_order((obj,index), rules)
+            for number, rule in enumerate(rules):
+                if rule["object"] or rule["section"] or rule["rank"] != rank or number in placed: continue
+                for key in ("end_symbol", "start_symbol"):
+                    if rule[key] and not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", rule[key]):
+                        raise ValueError("invalid placement symbol")
+                if rule["end_symbol"]: linker.append(f"        {rule['end_symbol']} = .;")
+                alignment = rule["alignment"]
+                if alignment:
+                    if alignment & (alignment-1): raise ValueError("placement alignment must be a power of two")
+                    linker.append(f"        . = ALIGN({alignment});")
+                if rule["start_symbol"]: linker.append(f"        {rule['start_symbol']} = .;")
+                placed.add(number)
+            # VR4300 instructions are words, even when an assembly input
+            # section omitted its own alignment directive.
+            if obj.sections[index].flags & 4: linker.append("        . = ALIGN(4);")
+            linker.append(f"        {obj.path}({obj.names[index]})")
         linker += ["        . = ALIGN(16);", "    } :NONE",
                    f'    ASSERT(SIZEOF({output}) <= ACCU_OVERLAY_BYTES, "{group} overlay exceeds its RAM window")']
     linker += ["}", "INSERT BEFORE .text;",

@@ -10,6 +10,6 @@
 #include "dcache_hit_vi.inc"
 
 ACCU_TEST_TABLE(accu_dcache_hit_vi_pair_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_HIT_VI_PAIR, "cpu.dcache-hit-vi.pair", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_HIT_VI_PAIR, "cpu.dcache-hit-vi.pair", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

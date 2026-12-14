@@ -366,7 +366,7 @@ extern void (*const accu_sp_absent_spacing_legacy)(struct accu_result *);
 
 MIX_CODE void accu_sp_absent_spacing_profile(struct accu_result *result)
 {
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (profile)
         sp_absent_mix(result, profile);
     else

@@ -207,7 +207,7 @@ done:
 
 static FGE_CODE void select_fill_service_geometry(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RDP_VI_FILL_GEOMETRY) {
+    if (accu_test_argument() == RDP_VI_FILL_GEOMETRY) {
         paced_traces[0].count = 0;
         fill_service_geometry(result);
     } else {

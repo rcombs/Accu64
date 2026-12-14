@@ -256,6 +256,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_sp_cpu_timing_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CPU_TIMING, "sp.cpu-timing", test),
+    ACCU_ON_DEMAND(ACCU_SP_CPU_TIMING, "sp.cpu-timing", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

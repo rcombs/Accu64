@@ -360,7 +360,7 @@ void accu_rsp_divider_semantic_emit(unsigned id, const struct accu_result *r, st
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(id, name, fn) {id, name, fn, .emit = accu_rsp_divider_semantic_emit}
+#define ROW(id, name, fn) {id, name, fn, .emit = accu_rsp_divider_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_rsp_divider_semantic_tests) = {
     ROW(2140, "rsp.vector.vmov.element-and-accumulator", mov),
     ROW(2141, "rsp.divider.vrcp.all-16-bit-values", rcp16),

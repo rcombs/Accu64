@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "rdp_test.h"
 #include "dmem_bandwidth.h"
 #include "rdp_vi_retrace.h"
@@ -2909,18 +2910,50 @@ void accu_vi_stop_scanout(void)
 
 void accu_vi_paced_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const struct accu_parameter_range ranges_378[] = {
+    {0x1, 0x3, 1, "Fill pacing"},
+};
+
+static const struct accu_parameters parameters_378 = {
+    .ranges = ranges_378,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1158[] = {
+    {0x1, 0x1, 1, "Resume edges"},
+};
+
+static const struct accu_parameters parameters_1158 = {
+    .ranges = ranges_1158,
+    .range_count = 1
+};
+
+static const struct accu_trace_action retained_383 = {.name="last", .label="Last", .kind=ACCU_TRACE_RETAINED};
+
+const struct accu_test_meta accu_meta_378 = {
+    .parameters = &parameters_378
+};
+
+const struct accu_test_meta accu_meta_383 = {
+    .trace = &retained_383
+};
+
+const struct accu_test_meta accu_meta_1158 = {
+    .parameters = &parameters_1158
+};
+
 ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
-    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_pipe_sync, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case, .emit = accu_vi_paced_rdp_report},
-    {RDP_VI_VISIBLE_RESUME, "rdp.rsp-visible-yield-resume", select_visible_resume, .emit = accu_vi_paced_rdp_report},
+    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_pipe_sync, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW, .meta = &accu_meta_378},
+    {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW},
+    {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_RETAINED_TRACE | ACCU_TEST_AUTO_TRACE(1), .meta = &accu_meta_383},
+    {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_VI_VISIBLE_RESUME, "rdp.rsp-visible-yield-resume", select_visible_resume, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1158},
     {0},
 };
 

@@ -9,6 +9,6 @@
 #include "sp_cache_refill.inc"
 
 ACCU_TEST_TABLE(accu_sp_cache_refill_aperture_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL_APERTURE, "sp.cache-refill-aperture", test),
+    ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL_APERTURE, "sp.cache-refill-aperture", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

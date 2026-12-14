@@ -420,6 +420,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_blender_map_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_BLENDER_MAP, "rdp.blender-map", test),
+    ACCU_ON_DEMAND(ACCU_RDP_BLENDER_MAP, "rdp.blender-map", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

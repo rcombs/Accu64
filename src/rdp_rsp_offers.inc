@@ -695,7 +695,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     uint16_t *color = arena.color;
     uint16_t *depth = arena.depth;
     if (profile >= ACCU_RDP_OFFERS_LONG_COLOR && profile != ACCU_RDP_OFFERS_LONG_SCANOUT)

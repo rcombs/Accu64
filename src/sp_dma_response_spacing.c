@@ -212,7 +212,7 @@ finished:
 __attribute__((section(".text.accu64.after_timing.sp_response_dispatch")))
 void accu_sp_dma_response_dispatch(struct accu_result *result)
 {
-    const uint32_t profile = accu_memory_map_argument();
+    const uint32_t profile = accu_test_argument();
     if (profile)
         test_address_spacing(result, profile == RESPONSE_ADDRESS_SWEEP);
     else

@@ -232,7 +232,7 @@ void accu_cop_usable_emit(unsigned id, const struct accu_result *r, struct text_
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(n, name, fn) {FIRST + n, name, fn, .emit = accu_cop_usable_emit}
+#define ROW(n, name, fn) {FIRST + n, name, fn, .emit = accu_cop_usable_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cop_usable_tests) = {
     ROW(0, "cop1.unusable-address-fault-priority", memory),
     ROW(1, "cop1.unusable-transfer-and-reserved", instructions),

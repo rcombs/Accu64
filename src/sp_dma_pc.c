@@ -243,7 +243,7 @@ finished:
 
 PC_LATE(dispatch) void accu_sp_dma_pc_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RESPONSE_PC_SCOPE)
+    if (accu_test_argument() == RESPONSE_PC_SCOPE)
         sp_dma_pc(result);
     else
         accu_sp_dma_break_width_dispatch(result);

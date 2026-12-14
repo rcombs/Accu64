@@ -406,5 +406,5 @@ void accu_rsp_vector_semantic_emit(unsigned id, const struct accu_result *r, str
 #define WRAP(fn, name)                                                                             \
     static void name(struct accu_result *r) { test(r, fn); }
 OPS(WRAP)
-#define ROW(fn, name) {1900 + fn, "rsp.vector." #name, name, .emit = accu_rsp_vector_semantic_emit},
+#define ROW(fn, name) {1900 + fn, "rsp.vector." #name, name, .emit = accu_rsp_vector_semantic_emit, .flags = ACCU_TEST_QUIET},
 ACCU_TEST_TABLE(accu_rsp_vector_semantic_tests) = {OPS(ROW){0}};

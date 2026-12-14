@@ -116,20 +116,28 @@ class Collector:
             batch["issues"].append(message)
 
     def add_trace(self, page):
-        key = (page["id"], page["crc32"], page["bytes"])
+        key = (page["id"], page["crc32"], page["bytes"], page.get("chunk_bytes", 178),
+               page.get("encoded_bytes", page["bytes"]), page.get("encoding", "raw"))
         trace = self.traces.setdefault(key, {"pages": {}, "expected_pages": page["pages"], "issues": []})
         if trace["pages"].setdefault(page["page"], page["payload"]) != page["payload"]:
             self.issue(trace, f"Conflicting data for chunk {page['page'] + 1}")
 
     def trace_report(self, directory):
         result = []
-        for (test_id, crc, size), trace in sorted(self.traces.items()):
+        for (test_id, crc, size, chunk_bytes, encoded_size, encoding), trace in sorted(self.traces.items()):
             expected = trace["expected_pages"]
             missing = sorted(set(range(expected)) - trace["pages"].keys())
             filename = None
             truncated = False
             if not missing:
                 raw = b"".join(bytes.fromhex(trace["pages"][page]) for page in range(expected))
+                if len(raw) != encoded_size:
+                    self.issue(trace, "Encoded trace byte count mismatch")
+                if encoding == "lz":
+                    try:
+                        raw = codec.inflate_trace(raw, size)
+                    except ValueError as error:
+                        self.issue(trace, str(error))
                 is_text = raw.startswith(b"ACCU64/1 TRACE ")
                 truncated = is_text and raw.endswith(b"ACCU64/1 TRACETRUNCATED\n")
                 if len(raw) != size or zlib.crc32(raw) != crc:
@@ -142,7 +150,7 @@ class Collector:
                         raise ValueError(f"Existing trace differs: {filename}")
                     filename.write_bytes(raw)
             result.append({"id": test_id, "crc32": f"{crc:08x}", "bytes": size,
-                           "expected_pages": expected, "missing_pages": missing,
+                           "chunk_bytes": chunk_bytes, "encoded_bytes": encoded_size, "encoding": encoding, "expected_pages": expected, "missing_pages": missing,
                            "complete": not missing and not trace["issues"],
                            "truncated": truncated,
                            "issues": trace["issues"], "file": str(filename) if filename else None})
@@ -189,7 +197,7 @@ def read_frame(stream, size):
     return bytes(data)
 
 
-def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
+def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False, datamatrix=False):
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                             "-show_entries", "stream=width,height", "-of", "json", str(source)],
                            check=True, capture_output=True, text=True)
@@ -197,6 +205,12 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
     if not streams:
         raise ValueError("source has no video stream")
     width, height = streams[0]["width"], streams[0]["height"]
+    if datamatrix:
+        try:
+            from PIL import Image
+            import zxingcpp  # noqa: F401
+        except ImportError as exc:
+            raise ValueError("Install Pillow and zxing-cpp for Data Matrix video") from exc
     collector = Collector()
     frames = valid = 0
     cached_grid = grid
@@ -213,13 +227,13 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
             candidates.extend(phase_pages(phase, [*screen_pages.values(), *candidates], repeated.offset_count))
         for page in candidates:
             previous = None
-            if "page" in page:
+            if "page" in page and page.get("type") != "trace":
                 batch = collector.batches.get(page["generation"])
                 previous = batch["pages"].get(page["page"]) if batch else None
                 if previous and previous["data"] == page:
                     continue
             collector.add(page, repeated.first_second)
-            if "page" in page and previous is None:
+            if "page" in page and page.get("type") != "trace" and previous is None:
                 record = collector.batches[page["generation"]]["pages"][page["page"]]
                 record["recovery_samples"] = repeated.samples
         repeated = RepeatedGrid()
@@ -234,6 +248,17 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False):
             pixels = width * height
             while (data := read_frame(process.stdout, 3 * pixels)) is not None:
                 luma = data[:pixels]
+                if datamatrix:
+                    try:
+                        decoded = codec.photograph(Image.frombytes("L", (width, height), luma))
+                    except ValueError:
+                        pass
+                    else:
+                        for page in decoded if isinstance(decoded, list) else [decoded]:
+                            collector.add(page, frames / fps)
+                        valid += 1
+                    frames += 1
+                    continue
                 if grid is None:
                     try:
                         planes = (luma, data[pixels:2 * pixels], data[2 * pixels:])
@@ -349,7 +374,9 @@ def recovery_frame_pages(planes, width, height, offsets, payload):
 
 
 def page_key(page):
-    return page["generation"], page.get("page")
+    if page.get("type") == "trace":
+        return ("trace", page["id"], page["crc32"], page["bytes"], page.get("chunk_bytes"), page["page"])
+    return ("result", page["generation"], page.get("page"))
 
 
 def phase_pages(phase, previous, count):
@@ -426,6 +453,7 @@ def main():
     parser.add_argument("--trace-dir", type=Path, help="also write checksummed raw traces to this directory")
     parser.add_argument("--grid", type=float, nargs=4, metavar=("X", "Y", "DX", "DY"),
                         help="first cell's top-left edge and horizontal/vertical cell pitch")
+    parser.add_argument("--datamatrix", action="store_true", help="decode Data Matrix video instead of grids")
     parser.add_argument("--recover", action="store_true",
                         help="combine samples of the same packed screen and recover checksummed pages")
     args = parser.parse_args()
@@ -436,10 +464,12 @@ def main():
     if args.grid and (not all(math.isfinite(v) for v in args.grid)
                       or min(args.grid[:2]) < 0 or min(args.grid[2:]) <= 0):
         parser.error("--grid requires finite nonnegative coordinates and positive pitches")
+    if args.datamatrix and (args.grid or args.recover):
+        parser.error("--datamatrix cannot be combined with --grid or --recover")
     if args.grid and args.recover:
         parser.error("--recover requires automatic packed grid detection")
     try:
-        report = decode_video(args.source, args.fps, args.grid, trace_dir=args.trace_dir, recover=args.recover)
+        report = decode_video(args.source, args.fps, args.grid, trace_dir=args.trace_dir, recover=args.recover, datamatrix=args.datamatrix)
         output = json.dumps(report, indent=2) + "\n"
         if args.output:
             args.output.write_text(output)

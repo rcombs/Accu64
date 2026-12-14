@@ -196,11 +196,11 @@ static void ai_divider_scope(struct accu_result *r);
 
 void accu_ai_boot_setup(struct accu_result *r)
 {
-    if (accu_memory_map_argument() == ACCU_AI_IDLE_SCOPE) {
+    if (accu_test_argument() == ACCU_AI_IDLE_SCOPE) {
         ai_idle_scope(r);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_AI_DIVIDER_SCOPE) {
+    if (accu_test_argument() == ACCU_AI_DIVIDER_SCOPE) {
         ai_divider_scope(r);
         return;
     }

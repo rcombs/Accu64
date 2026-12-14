@@ -10,6 +10,8 @@ enum { GRID_X = 10, GRID_Y = 24, GRID_WIDTH = 300, BAND_ROWS = 24, BANDS = 4,
 
 unsigned accu_grid_packet_size(const uint8_t packet[ACCU_PACKET_MAX])
 {
+    if (packet[1] == 'T')
+        return packet[4] == 4 ? 33 + packet[6] : (packet[4] == 2 ? 28 : 22) + packet[5];
     if (packet[1] == 'S')
         return 15 + 2 * SUMMARY_KINDS + (packet[4] == 2 ? ACCU_BUILD_LABEL_BYTES : 0);
     return 18 + 15 * packet[5];

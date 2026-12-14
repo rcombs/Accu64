@@ -346,7 +346,7 @@ __attribute__((cold)) static void cop1_fr(struct accu_result *result)
 void accu_cop1_edges_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_cop1_fr_tests) = {
-    {COP1_FR_ID, "COP1 packing FR mode pairs", cop1_fr, .emit = accu_cop1_edges_report},
+    {COP1_FR_ID, "COP1 packing FR mode pairs", cop1_fr, .emit = accu_cop1_edges_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

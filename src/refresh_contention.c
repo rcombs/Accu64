@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "refresh_contention.h"
 #include "refresh.h"
 #include "rdram_fixtures.h"
@@ -368,7 +369,47 @@ GROUPS(DEFINE)
         ACCU_OBSERVATION(id + 5, "refresh." label ".delta.max", refresh_##id##_5, .emit = accu_refresh_contention_report),
 void accu_refresh_contention_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
-ACCU_TEST_TABLE(accu_refresh_contention_tests) = {GROUPS(ROWS){0}};
+const struct accu_test_service service_1200 = {
+    .order = 12, .batch = accu_refresh_contention_batch, .available = accu_refresh_contention_workspace_available
+};
+
+const struct accu_test_meta accu_meta_1200 = {
+    .service = &service_1200
+};
+
+ACCU_TEST_TABLE(accu_refresh_contention_tests) = {
+    {1200, "refresh." "cached-load" ".off.min", refresh_1200_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1200},
+    {1200 + 1, "refresh." "cached-load" ".off.max", refresh_1200_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1200 + 2, "refresh." "cached-load" ".on.min", refresh_1200_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1200 + 3, "refresh." "cached-load" ".on.max", refresh_1200_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1200 + 4, "refresh." "cached-load" ".delta.min", refresh_1200_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1200 + 5, "refresh." "cached-load" ".delta.max", refresh_1200_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206, "refresh." "uncached-load" ".off.min", refresh_1206_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206 + 1, "refresh." "uncached-load" ".off.max", refresh_1206_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206 + 2, "refresh." "uncached-load" ".on.min", refresh_1206_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206 + 3, "refresh." "uncached-load" ".on.max", refresh_1206_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206 + 4, "refresh." "uncached-load" ".delta.min", refresh_1206_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206 + 5, "refresh." "uncached-load" ".delta.max", refresh_1206_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1212, "refresh." "sp-read" ".off.min", refresh_1212_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1212 + 1, "refresh." "sp-read" ".off.max", refresh_1212_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1212 + 2, "refresh." "sp-read" ".on.min", refresh_1212_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1212 + 3, "refresh." "sp-read" ".on.max", refresh_1212_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1212 + 4, "refresh." "sp-read" ".delta.min", refresh_1212_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1212 + 5, "refresh." "sp-read" ".delta.max", refresh_1212_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218, "refresh." "sp-write" ".off.min", refresh_1218_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218 + 1, "refresh." "sp-write" ".off.max", refresh_1218_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218 + 2, "refresh." "sp-write" ".on.min", refresh_1218_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218 + 3, "refresh." "sp-write" ".on.max", refresh_1218_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218 + 4, "refresh." "sp-write" ".delta.min", refresh_1218_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218 + 5, "refresh." "sp-write" ".delta.max", refresh_1218_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224, "refresh." "rdp-fill" ".off.min", refresh_1224_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224 + 1, "refresh." "rdp-fill" ".off.max", refresh_1224_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224 + 2, "refresh." "rdp-fill" ".on.min", refresh_1224_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224 + 3, "refresh." "rdp-fill" ".on.max", refresh_1224_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224 + 4, "refresh." "rdp-fill" ".delta.min", refresh_1224_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224 + 5, "refresh." "rdp-fill" ".delta.max", refresh_1224_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {0},
+};
 #undef ROWS
 
 void accu_refresh_contention_emit(unsigned id, struct text_chunk *chunk, refresh_text_line line)

@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "ai_setup.h"
 #include "device_overlap.h"
 #include "fault.h"
@@ -788,7 +789,7 @@ static void test(struct accu_result *result)
     const uint32_t *const reserved = claim_refill(result);
     if (!reserved)
         return;
-    if (accu_memory_map_argument() == ACCU_REFILL_REFRESH_SCOPE) {
+    if (accu_test_argument() == ACCU_REFILL_REFRESH_SCOPE) {
         rr_scope(result, reserved + PRIME_DISTANCE / 4, ID);
         return;
     }
@@ -842,8 +843,24 @@ static RR_AFTER void refresh_test(struct accu_result *result)
         rr_scope(result, reserved + PRIME_DISTANCE / 4, ACCU_REFILL_REFRESH);
 }
 
+static const struct accu_parameter_range ranges_1505[] = {
+    {0x1, 0x1, 1, "Refresh edge"},
+};
+
+static const struct accu_parameters parameters_1505 = {
+    .ranges = ranges_1505,
+    .range_count = 1
+};
+
+static const struct accu_trace_action edge_action = {.name="edge", .label="Edge", .kind=ACCU_TRACE_PARAMETER, .in_view=true, .parameter=ACCU_REFILL_REFRESH_SCOPE};
+
+const struct accu_test_meta accu_meta_1505 = {
+    .parameters = &parameters_1505,
+    .trace = &edge_action
+};
+
 ACCU_TEST_TABLE(accu_refill_stream_tests) = {
-    ACCU_EXPANSION_TEST(ID, "cpu.refill-stream", test),
-    ACCU_EXPANSION_TEST(ACCU_REFILL_REFRESH, "cpu.refill-refresh-edge", refresh_test),
+    ACCU_EXPANSION_TEST(ID, "cpu.refill-stream", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1505),
+    ACCU_EXPANSION_TEST(ACCU_REFILL_REFRESH, "cpu.refill-refresh-edge", refresh_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
     {0},
 };

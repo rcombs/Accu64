@@ -62,7 +62,7 @@ static void si_posted_return(struct accu_result *result)
 __attribute__((noinline, section(".text.accu64.after_scopes.final.3.si_posted_scope_profiles")))
 static void si_posted_scope_profiles(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SI_POSTED_RETURN_SCOPE)
+    if (accu_test_argument() == ACCU_SI_POSTED_RETURN_SCOPE)
         si_posted_return(result);
     else
         si_posted_phase_profiles(result);

@@ -679,7 +679,7 @@ done:
 
 static void joint_profile(struct accu_result *result)
 {
-    const uint32_t profile = accu_memory_map_argument();
+    const uint32_t profile = accu_test_argument();
     switch (profile) {
     case ACCU_RDP_JOINT_SCOPE:
     case ACCU_RDP_JOINT_SP_PROGRESS:

@@ -252,7 +252,7 @@ BREAK_LATE(compact) void accu_sp_dma_break_compact(struct accu_result *result)
 
 BREAK_LATE(dispatch) void accu_sp_dma_break_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RESPONSE_BREAK_SCOPE)
+    if (accu_test_argument() == RESPONSE_BREAK_SCOPE)
         sp_dma_break(result, false);
     else
         accu_sp_dma_response_dispatch(result);
@@ -379,7 +379,7 @@ static WIDTH_LATE(run) void sp_dma_break_width(struct accu_result *result)
 
 WIDTH_LATE(dispatch) void accu_sp_dma_break_width_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RESPONSE_BREAK_WIDTH_SCOPE)
+    if (accu_test_argument() == RESPONSE_BREAK_WIDTH_SCOPE)
         sp_dma_break_width(result);
     else
         accu_sp_dma_break_dispatch(result);

@@ -186,7 +186,7 @@ void accu_cache_sustain_timing(struct accu_result *result)
     if (!accu_cache_probe_claim(result))
         return;
 
-    const bool spacing = accu_memory_map_argument() == ACCU_CACHE_SUSTAIN_SPACING;
+    const bool spacing = accu_test_argument() == ACCU_CACHE_SUSTAIN_SPACING;
     uint8_t *const code = spacing ? spacing_code : executable;
     const unsigned cells = spacing ? SPACING_CELLS : CELL_COUNT;
     const size_t stride = spacing ? sizeof(struct spacing_trial) : sizeof(struct sustain_trial);

@@ -194,7 +194,7 @@ void accu_cpu_merge_emit(unsigned id, const struct accu_result *r, struct text_c
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(n, name) {FIRST + n, "cpu.merge." name, test##n, .emit = accu_cpu_merge_emit}
+#define ROW(n, name) {FIRST + n, "cpu.merge." name, test##n, .emit = accu_cpu_merge_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cpu_merge_tests) = {
     ROW(0, "lwl-offset-alias"),
     ROW(1, "lwr-offset-alias"),

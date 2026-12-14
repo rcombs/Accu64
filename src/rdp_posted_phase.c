@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "device_overlap.h"
 #include "memory_map.h"
 
@@ -409,7 +410,7 @@ static void test(struct accu_result *result)
     accu_on_cleanup(cleanup);
     C0_WRITE_STATUS(saved_status & ~1u);
 
-    const bool prefix = accu_memory_map_argument() == ACCU_POSTED_PREFIX;
+    const bool prefix = accu_test_argument() == ACCU_POSTED_PREFIX;
     uint32_t *const list = (void *)(ACCU_SCRATCH(opaque_workspace) + RDP_MAPPED_COMMANDS + PAGE_OFFSET);
     const size_t capacity = prefix ? sizeof report :
                             offsetof(struct packet, rows_data) + VISITS * ARMS * sizeof(struct row);
@@ -471,7 +472,20 @@ done:
     accu_exact_scored(result, report.failed, BAD_PREFIX_TIMING);
 }
 
+static const struct accu_parameter_range ranges_1514[] = {
+    {0x8, 0x8, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1514 = {
+    .ranges = ranges_1514,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1514 = {
+    .parameters = &parameters_1514
+};
+
 ACCU_TEST_TABLE(accu_rdp_posted_phase_tests) = {
-    ACCU_ON_DEMAND(ID, "cpu.rdp-posted-store-phase", test),
+    ACCU_ON_DEMAND(ID, "cpu.rdp-posted-store-phase", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1514),
     {0},
 };

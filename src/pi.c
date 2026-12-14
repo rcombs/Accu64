@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "accu64.h"
 #include "memory_map.h"
 #include "rdram_fixtures.h"
@@ -454,10 +455,65 @@ static void observe_header(struct accu_result *result, unsigned offset, unsigned
 CART_HEADER_TESTS(HEADER_OBSERVER)
 #undef HEADER_OBSERVER
 
+static const struct accu_detail detail_601 = {"Value", ACCU_DETAIL_HEX_TEXT};
+
+static const struct accu_detail detail_602 = {"Value", ACCU_DETAIL_HEX_TEXT};
+
+static const struct accu_detail detail_603 = {"Value", ACCU_DETAIL_HEX_TEXT};
+
+static const struct accu_detail detail_604 = {"Value", ACCU_DETAIL_HEX_TEXT};
+
+static const struct accu_detail detail_605 = {"Value", ACCU_DETAIL_HEX_TEXT};
+
+static const struct accu_detail detail_606 = {"Value", ACCU_DETAIL_HEX_TEXT};
+
+static const struct accu_detail detail_607 = {"Value", ACCU_DETAIL_HEX_CHAR};
+
+static const struct accu_detail detail_608 = {"Revision", ACCU_DETAIL_DECIMAL};
+
+const struct accu_test_meta accu_meta_601 = {
+    .detail = &detail_601
+};
+
+const struct accu_test_meta accu_meta_602 = {
+    .detail = &detail_602
+};
+
+const struct accu_test_meta accu_meta_603 = {
+    .detail = &detail_603
+};
+
+const struct accu_test_meta accu_meta_604 = {
+    .detail = &detail_604
+};
+
+const struct accu_test_meta accu_meta_605 = {
+    .detail = &detail_605
+};
+
+const struct accu_test_meta accu_meta_606 = {
+    .detail = &detail_606
+};
+
+const struct accu_test_meta accu_meta_607 = {
+    .detail = &detail_607
+};
+
+const struct accu_test_meta accu_meta_608 = {
+    .detail = &detail_608
+};
+
 ACCU_TEST_TABLE(accu_pi_tests) = {
     {600, "pi.dma.dram-addr-while-busy", dram_addr_while_busy},
-#define HEADER_ROW(id, fn, label, offset, bytes) ACCU_OBSERVATION(id, "pi.rom-header." label, cart_##fn),
-    CART_HEADER_TESTS(HEADER_ROW)
-#undef HEADER_ROW
+    {ACCU_CART_TITLE_FIRST, "pi.rom-header." "title.0", cart_title_0, 1, .meta = &accu_meta_601},
+    {ACCU_CART_TITLE_FIRST + 1, "pi.rom-header." "title.1", cart_title_1, 1, .meta = &accu_meta_602},
+    {ACCU_CART_TITLE_FIRST + 2, "pi.rom-header." "title.2", cart_title_2, 1, .meta = &accu_meta_603},
+    {ACCU_CART_TITLE_FIRST + 3, "pi.rom-header." "title.3", cart_title_3, 1, .meta = &accu_meta_604},
+    {ACCU_CART_TITLE_LAST, "pi.rom-header." "title.4", cart_title_4, 1, .meta = &accu_meta_605},
+    {ACCU_CART_CODE_ID, "pi.rom-header." "product-code", cart_code, 1, .meta = &accu_meta_606},
+    {ACCU_CART_REGION_ID, "pi.rom-header." "region", cart_region, 1, .meta = &accu_meta_607},
+    {ACCU_CART_REVISION_ID, "pi.rom-header." "revision", cart_revision, 1, .meta = &accu_meta_608},
+    {ACCU_CART_CRC1_ID, "pi.rom-header." "crc1", cart_crc1, 1, },
+    {ACCU_CART_CRC2_ID, "pi.rom-header." "crc2", cart_crc2, 1, },
     {0},
 };

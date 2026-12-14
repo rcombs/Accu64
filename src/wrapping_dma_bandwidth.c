@@ -1115,17 +1115,17 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
 void accu_wrapping_dma_bandwidth_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_dmem_bw_tests) = {
-    {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet [ppm]", bw_quiet, .emit = accu_wrapping_dma_bandwidth_report},
-    {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi [ppm]", bw_vi_only, .emit = accu_wrapping_dma_bandwidth_report},
-    {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp [ppm]", bw_rdp_only, .emit = accu_wrapping_dma_bandwidth_report},
+    {DMEM_BW_FIRST, "rsp.dmem-bandwidth.quiet [ppm]", bw_quiet, .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET},
+    {DMEM_BW_FIRST + 1, "rsp.dmem-bandwidth.vi [ppm]", bw_vi_only, .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET},
+    {DMEM_BW_LAST, "rsp.dmem-bandwidth.rdp [ppm]", bw_rdp_only, .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET},
     ACCU_EXPANSION_TEST(DMEM_BW_ORIGINAL_CPU_ID, "rsp.dmem-bandwidth.rdp-original-cpu-page [ppm]", bw_rdp_original_cpu,
-                        .emit = accu_wrapping_dma_bandwidth_report),
+                        .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET),
     ACCU_EXPANSION_TEST(DMEM_BW_MAX_ID, "rsp.dmem-bandwidth.max-contention [ppm]", max_bandwidth,
-                        .emit = accu_wrapping_dma_bandwidth_report),
+                        .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(DMEM_BW_BANK_ID, "rsp.dmem-bandwidth.rdram-placement", max_bank_bandwidth,
-                        .emit = accu_wrapping_dma_bandwidth_report),
+                        .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(DMEM_BW_MATCH_ID, "rsp.dmem-bandwidth.matched-rows-and-source [ppm]", matched_bandwidth,
-                        .emit = accu_wrapping_dma_bandwidth_report),
+                        .emit = accu_wrapping_dma_bandwidth_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
     {0},
 };
 

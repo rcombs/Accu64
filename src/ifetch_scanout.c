@@ -190,6 +190,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_ifetch_scanout_tests) = {
-    ACCU_ON_DEMAND(ACCU_IFETCH_SCANOUT, "cpu.ifetch-scanout", test),
+    ACCU_ON_DEMAND(ACCU_IFETCH_SCANOUT, "cpu.ifetch-scanout", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

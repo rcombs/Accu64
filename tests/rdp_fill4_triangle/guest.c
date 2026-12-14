@@ -405,5 +405,5 @@ static void fill4_triangle(struct accu_result *result, unsigned variant)
 #define TRIANGLE_CASE(variant, label) \
     static void fill4_##variant(struct accu_result *result) { fill4_triangle(result, variant); }
 TRIANGLE_CASES(TRIANGLE_CASE)
-#define TRIANGLE_ROW(variant, label) {FILL4_TRIANGLE_FIRST + variant, "rdp.fill4-triangle-" label, fill4_##variant},
+#define TRIANGLE_ROW(variant, label) {FILL4_TRIANGLE_FIRST + variant, "rdp.fill4-triangle-" label, fill4_##variant, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
 ACCU_TEST_TABLE(accu_fill4_triangle_tests) = {TRIANGLE_CASES(TRIANGLE_ROW) {0}};

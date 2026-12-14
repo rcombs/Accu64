@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #define PROBE_ID ACCU_RDP_VI_WRAP
 #define PROBE_WORKSPACE rdp_vi_wrap
 #include "rdp_vi_wrap.inc"
@@ -12,7 +13,7 @@
 
 __attribute__((noipa)) static void profile(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == ACCU_RDP_COMMAND_SLOTS)
         rdp_command_slot_scope(result);
     else if (scope == ACCU_RDP_FIFO_CREDIT)
@@ -30,7 +31,7 @@ __attribute__((noipa)) static void profile(struct accu_result *result)
  * qualified addresses as this late scope grows. */
 STAGGER_CODE static void profile_with_stagger(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_STAGGERED_CLOCK)
+    if (accu_test_argument() == ACCU_RDP_STAGGERED_CLOCK)
         rdp_stagger_clock_scope(result);
     else
         profile(result);
@@ -38,7 +39,7 @@ STAGGER_CODE static void profile_with_stagger(struct accu_result *result)
 
 FETCH_BEAM_CODE static void profile_with_long_fetch_beam(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == ACCU_RDP_LONG_FETCH_BEAM || scope == ACCU_RDP_FIRST_FETCH_PAUSE)
         rdp_long_fetch_beam_scope(result, scope == ACCU_RDP_FIRST_FETCH_PAUSE);
     else
@@ -48,7 +49,7 @@ FETCH_BEAM_CODE static void profile_with_long_fetch_beam(struct accu_result *res
 /* Let the existing setup keep its linked placement as the RFS1 scope grows. */
 SPAN_CODE static void first_span_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_FIRST_SPAN)
+    if (accu_test_argument() == ACCU_RDP_FIRST_SPAN)
         rdp_first_span_scope(result);
     else
         profile_with_long_fetch_beam(result);
@@ -56,7 +57,7 @@ SPAN_CODE static void first_span_profile(struct accu_result *result)
 
 BURST_CODE static void fifo_bursts_profile(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == ACCU_RDP_FIFO_BURSTS || scope == ACCU_RDP_FIFO_ADDRESS)
         rdp_fifo_bursts_scope(result, scope == ACCU_RDP_FIFO_ADDRESS);
     else
@@ -65,7 +66,20 @@ BURST_CODE static void fifo_bursts_profile(struct accu_result *result)
 
 #include "rdp_vi_transition.inc"
 
+static const struct accu_parameter_range ranges_1437[] = {
+    {0x1, 0x14, 1, "Wrap mode"},
+};
+
+static const struct accu_parameters parameters_1437 = {
+    .ranges = ranges_1437,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1437 = {
+    .parameters = &parameters_1437
+};
+
 ACCU_TEST_TABLE(accu_rdp_vi_wrap_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", vi_transition_profile),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", vi_transition_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1437),
     {0},
 };

@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "rdp_test.h"
 #include "memory_map.h"
 #include "probe_capture.h"
@@ -849,7 +850,7 @@ static bool measure_first(struct first_trial *t, bool freeze, unsigned cache_sco
 __attribute__((cold)) void accu_rdp_first_extension(struct accu_result *result)
 {
     first_trial_count = 0;
-    first_cache_scope = accu_memory_map_argument();
+    first_cache_scope = accu_test_argument();
     if (!idle(result))
         return;
     if (!first_trials) {
@@ -1154,11 +1155,11 @@ static bool measure_blend(struct bulk_trial *r)
 __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
 {
     blend_trial_count = 0;
-    if (accu_memory_map_argument() == ACCU_BLEND_SCANOUT_SCOPE) {
+    if (accu_test_argument() == ACCU_BLEND_SCANOUT_SCOPE) {
         blend_scanout_scope(result);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_BLEND_ZERO_WIDTH_SCOPE) {
+    if (accu_test_argument() == ACCU_BLEND_ZERO_WIDTH_SCOPE) {
         blend_zero_width_scope(result);
         return;
     }
@@ -3455,11 +3456,72 @@ DMA512_COUNT_CASES(DMA512_COUNT_FN)
 
 void accu_rdp_end_extensions_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const struct accu_parameter_range ranges_1156[] = {
+    {0x1, 0x7, 1, "Queue mode"},
+};
+
+static const struct accu_parameters parameters_1156 = {
+    .ranges = ranges_1156,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1163[] = {
+    {0x1, 0x3, 1, "Terminal owner"},
+};
+
+static const struct accu_parameters parameters_1163 = {
+    .ranges = ranges_1163,
+    .range_count = 1
+};
+
+static const struct accu_catalog_setting setting_1157 = {"RDP late SP mode", "RDP_LATE_SP", (uint32_t *)&accu_rdp_fetch_mode, 2};
+
+static uint32_t accu_rdp_owner_enabled = 1;
+
+static const struct accu_catalog_setting setting_1163 = {"Terminal ownership", "RDP_TERMINAL_OWNER", (uint32_t *)&accu_rdp_owner_enabled, 1};
+
+const struct accu_test_service service_1038 = {
+    .order = 13, .batch = accu_rsp_dma512_batch
+};
+
+extern const struct accu_trace_action accu_refresh_cadence_action;
+
+static const struct accu_trace_action retained_1157 = {.name="last", .label="Last", .kind=ACCU_TRACE_RETAINED};
+
+const struct accu_test_meta accu_meta_1038 = {
+    .service = &service_1038,
+    .trace = &accu_refresh_cadence_action
+};
+
+const struct accu_test_meta accu_meta_1156 = {
+    .parameters = &parameters_1156
+};
+
+const struct accu_test_meta accu_meta_1157 = {
+    .catalog = &setting_1157,
+    .catalog_modes = 1,
+    .trace = &retained_1157
+};
+
+const struct accu_test_meta accu_meta_1162 = {
+    .catalog = &setting_1157,
+    .catalog_modes = 6
+};
+
+const struct accu_test_meta accu_meta_1163 = {
+    .parameters = &parameters_1163,
+    .catalog = &setting_1163,
+    .catalog_modes = 2
+};
+
 ACCU_TEST_TABLE(accu_dma512_count_tests) = {
-#define DMA512_COUNT_ROW(arm, label) \
-    ACCU_OBSERVATION(RSP_DMA_512_COUNT_FIRST + arm, "sp512." label ".count", dma512_count_##arm, .emit = accu_rdp_end_extensions_report),
-    DMA512_COUNT_CASES(DMA512_COUNT_ROW)
-#undef DMA512_COUNT_ROW
+    {RSP_DMA_512_COUNT_FIRST + 0, "sp512." "nop" ".count", dma512_count_0, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 1, "sp512." "rr-a" ".count", dma512_count_1, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 2, "sp512." "rw-a" ".count", dma512_count_2, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 3, "sp512." "rr-b" ".count", dma512_count_3, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 4, "sp512." "rw-b" ".count", dma512_count_4, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 5, "sp512." "rr-split" ".count", dma512_count_5, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 6, "sp512." "rw-split" ".count", dma512_count_6, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 
@@ -5673,7 +5735,7 @@ __attribute__((cold)) static void emit_terminal_owner(struct text_chunk *chunk, 
 __attribute__((section(".text.accu64.after_scopes.final.3.medium_profile"), noipa))
 static void short_rows_profile(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == MEDIUM_ROW_SCOPE || scope == MEDIUM_CONTINUATION_SCOPE || scope == MEDIUM_PAIR_SCOPE) {
         row_count = 0;
         accu_rdp_medium_row(result, scope);
@@ -5685,7 +5747,7 @@ static void short_rows_profile(struct accu_result *result)
 __attribute__((section(".text.accu64.after_scopes.final.24.medium_queue_select"), noipa))
 static void short_rows_queue_dispatch(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == MEDIUM_QUEUE_SCOPE || scope == MEDIUM_QUEUE_TAIL_SCOPE) {
         row_count = 0;
         accu_rdp_medium_queue(result, scope);
@@ -5697,7 +5759,7 @@ static void short_rows_queue_dispatch(struct accu_result *result)
 __attribute__((section(".text.accu64.after_scopes.final.28.medium_third_select"), noipa))
 static void short_rows_dispatch(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == MEDIUM_QUEUE_LATCH_SCOPE) {
         row_count = 0;
         accu_rdp_medium_latch(result);
@@ -5712,7 +5774,7 @@ static void short_rows_dispatch(struct accu_result *result)
 __attribute__((section(".text.accu64.after_scopes.final.50.dmem_grant_dispatch"), noipa))
 static void dmem_read_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RSP_DMEM_GRANT_SCOPE) {
+    if (accu_test_argument() == RSP_DMEM_GRANT_SCOPE) {
         dmem_read_visits = 0;
         accu_dmem_grant_sweep(result);
     } else {
@@ -5720,22 +5782,28 @@ static void dmem_read_dispatch(struct accu_result *result)
     }
 }
 
+static const struct accu_parameter_range ranges_1040[] = {
+    {RSP_DMEM_GRANT_SCOPE, RSP_DMEM_GRANT_SCOPE, 1, "Local DMEM grant"},
+};
+static const struct accu_parameters parameters_1040 = {.ranges=ranges_1040, .range_count=1};
+const struct accu_test_meta accu_meta_1040 = {.parameters=&parameters_1040};
+
 ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile,
-     .emit = accu_rdp_end_extensions_report},
-    {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue, .emit = accu_rdp_end_extensions_report},
-    {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end, .emit = accu_rdp_end_extensions_report},
-    {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512, .emit = accu_rdp_end_extensions_report},
-    {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart, .emit = accu_rdp_end_extensions_report},
-    {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512 [ppm]", dma_visibility512, .emit = accu_rdp_end_extensions_report},
-    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end [ppm]", short_rows_dispatch, .emit = accu_rdp_end_extensions_report},
-    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
-    {RDP_LATE_SP_ID, "rdp.late-sp-retirement [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
+     .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1163},
+    {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(11), .meta = &accu_meta_1038},
+    {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512 [ppm]", dma_visibility512, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end [ppm]", short_rows_dispatch, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta = &accu_meta_1156},
+    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_RETAINED_TRACE | ACCU_TEST_AUTO_TRACE(2), .meta = &accu_meta_1157},
+    {RDP_LATE_SP_ID, "rdp.late-sp-retirement [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta = &accu_meta_1162},
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_dispatch,
-     .emit = accu_rdp_end_extensions_report},
+     .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1040},
     {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement,
-     .emit = accu_rdp_end_extensions_report},
-    {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover, .emit = accu_rdp_end_extensions_report},
+     .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

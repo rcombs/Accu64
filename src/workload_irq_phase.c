@@ -417,6 +417,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_workload_irq_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_WORKLOAD_IRQ_PHASE, "cpu.workload-irq-phase", test),
+    ACCU_ON_DEMAND(ACCU_WORKLOAD_IRQ_PHASE, "cpu.workload-irq-phase", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

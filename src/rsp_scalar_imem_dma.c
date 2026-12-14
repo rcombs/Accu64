@@ -8,6 +8,6 @@
 #include "rsp_scalar_imem_dma.inc"
 
 ACCU_TEST_TABLE(accu_rsp_scalar_imem_dma_tests) = {
-    {ACCU_RSP_SCALAR_IMEM_DMA, "rsp.scalar-imem-dma", test},
+    {ACCU_RSP_SCALAR_IMEM_DMA, "rsp.scalar-imem-dma", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

@@ -178,7 +178,7 @@ void accu_rsp_memory_semantic_emit(unsigned id, const struct accu_result *r, str
     static void s##name(struct accu_result *r) { test(r, kind, true); }
 OPS(WRAP)
 #define LOAD(kind, name)                                                                           \
-    {FIRST + kind, "rsp.memory.l" #name, l##name, .emit = accu_rsp_memory_semantic_emit},
+    {FIRST + kind, "rsp.memory.l" #name, l##name, .emit = accu_rsp_memory_semantic_emit, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
 #define STORE(kind, name)                                                                          \
-    {STORE_FIRST + kind, "rsp.memory.s" #name, s##name, .emit = accu_rsp_memory_semantic_emit},
+    {STORE_FIRST + kind, "rsp.memory.s" #name, s##name, .emit = accu_rsp_memory_semantic_emit, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
 ACCU_TEST_TABLE(accu_rsp_memory_semantic_tests) = {OPS(LOAD) OPS(STORE){0}};

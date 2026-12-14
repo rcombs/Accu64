@@ -428,7 +428,7 @@ done:
 
 static FEP_CODE void select_fill_end_pacing(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RDP_VI_FILL_END_PACING) {
+    if (accu_test_argument() == RDP_VI_FILL_END_PACING) {
         paced_traces[0].count = 0;
         fill_end_pacing(result);
     } else {

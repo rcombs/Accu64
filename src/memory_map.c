@@ -1,5 +1,5 @@
-#include "cpu_rsp_timing.h"
-
+#include "console_output.h"
+#include "test_policy.h"
 #include "memory_map.h"
 #include "cop1_pack.h"
 #include "rsp_vector_issue.h"
@@ -19,6 +19,22 @@
 
 #include <inttypes.h>
 #include <libdragon.h>
+
+void accu_memory_map_progress(unsigned id, uint32_t address)
+{
+    if (accu_console_interactive())
+        accu_console_printf("ACCU64/1 MEMMAPTRY %u %08" PRIx32 "\n", id, address);
+}
+
+void accu_memory_map_sp_load_armed(unsigned id, uint32_t address, uint32_t pc,
+                                 uint32_t opcode, uint32_t status, uint32_t word, uint64_t ram)
+{
+    if (!accu_console_interactive()) return;
+    accu_console_printf("ACCU64/1 MEMMAPARM %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+                        " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n"
+                        "ACCU64/1 MEMMAPTRY %u %08" PRIx32 "\n",
+                        id, address, pc, opcode, status, word, (uint32_t)(ram >> 32), (uint32_t)ram, id, address);
+}
 
 enum {
     MAP_DPC_CLOCK = MAP_FIRST, MAP_RCP_READ_ONLY, MAP_OPEN_READ, MAP_OPEN_WRITE,
@@ -71,69 +87,13 @@ static const struct register_range register_ranges[] = {
                               RDRAM_FIRST + RDRAM_APERTURE_END, false},
     [RDRAM_WIDE_WRITE_RANGE] = {MAP_RDRAM_WIDE_WRITE, RDRAM_FIRST + RDRAM_REGISTER_END,
                                RDRAM_FIRST + RDRAM_APERTURE_END, true},
-    /* Aligned RUN selectors for scoped timing fixtures. */
-    {RDP_COPY_RECT_LAST, RDP_COPY_RECT_FOOTPRINT_32, RDP_COPY_RECT_FOOTPRINT_16 + 1, false},
-    {ACCU_RDP_SECOND_YIELD_TEXTURED, ACCU_RDP_ROW_PUBLICATION, ACCU_RDP_READ_WIDTH + 1, false},
-    {RDP_STARTUP_ID, RDP_STARTUP_EMPTY_SCOPE, RDP_STARTUP_EMPTY_SCOPE + 1, false},
-    {RSP_IMEM_HALT_ID, IMEM_WRITE_APERTURE_SCOPE, IMEM_WRITE_APERTURE_SCOPE + 1, false},
-    {SP_IMEM_CURSOR_ID, SP_IMEM_TURN_SCOPE, SP_IMEM_TURN_SCOPE + 1, false},
-    {SI_RAPID_BATCH, ACCU_SI_READ_STREAM_SCOPE, ACCU_SI_READ_REPEAT_SCOPE + 1, false},
-    {ACCU_RDP_VI_POST_SP_DEPTH, ACCU_RDP_DEPTH_HISTORY_SCOPE, ACCU_RDP_DEPTH_HISTORY_SCOPE + 1, false},
-    {ACCU_RDP_DMA_START, ACCU_WIDE_IMEM_SCOPE, ACCU_WIDE_PREDECESSOR_SCOPE + 1, false},
-    {ACCU_RDP_DMA_START, ACCU_WIDE_ARBITER_SCOPE, ACCU_SP_ROW_HISTORY_SCOPE + 1, false},
-    {ACCU_RDP_DMA_START, ACCU_WIDE_DENSE_SCOPE, ACCU_WIDE_SOURCE_PHASE_SCOPE + 1, false},
-    {SI_BURST_RESET_1, ACCU_SI_STARTUP_SCOPE, ACCU_SI_STARTUP_SCOPE + 1, false},
-    {SI_BURST_RESET_4, ACCU_SI_STARTUP_SCOPE, ACCU_SI_RESET_ABSENT_SCOPE + 1, false},
-    {EEPROM_READ_TIMING_ID, ACCU_SI_STARTUP_SCOPE, ACCU_SI_EEPROM_IRQ_SCOPE + 1, false},
-    {SI_COMPLETION_OWNER, ACCU_SI_POSTED_READ_SCOPE, ACCU_SI_POSTED_RETURN_SCOPE + 1, false},
-    {RI_BANK_WITNESS, RI_BANK_OBSERVER_PROFILE, RI_BANK_OBSERVER_PROFILE + 1, false},
-    {ACCU_TLB_BYTE_COPY, ACCU_TLB_BYTE_COPY_BOUNDARIES, ACCU_TLB_BYTE_COPY_BOUNDARIES + 1, false},
-    {ACCU_TLB_BYTE_COPY, ACCU_TLB_BYTE_COPY_SCALE, ACCU_TLB_BYTE_COPY_SCALE + 1, false},
-    {ACCU_TLB_BYTE_COPY, ACCU_TLB_BYTE_COPY_CROSSING, ACCU_TLB_BYTE_COPY_CROSSING + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_MAPPED_SP_LATE_PARCELS, ACCU_MAPPED_SP_LOCATION + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_CPU_SP, ACCU_GRANT_FIRST_LAUNCH + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_COMMAND_WORD, ACCU_GRANT_COMMAND_WORD + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_OWNER_TAIL, ACCU_GRANT_OWNER_TAIL + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_LOCAL_PORT, ACCU_GRANT_LOCAL_PORT + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_ROW, ACCU_GRANT_ROW + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_ROW_PENDING, ACCU_GRANT_ROW_PENDING + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_ROW_LATE, ACCU_GRANT_ROW_LATE + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_INCUMBENT, ACCU_GRANT_INCUMBENT + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_INC_BRIDGE, ACCU_GRANT_INC_BRIDGE + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_PUBLICATION, ACCU_GRANT_DPC_PUBLICATION + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_CROSSOVER, ACCU_GRANT_DPC_CROSSOVER + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_FIRST_SERVICE, ACCU_GRANT_DPC_FIRST_SERVICE + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_READY, ACCU_GRANT_DPC_READY + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_HANDOFF, ACCU_GRANT_DPC_HANDOFF + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_APERTURE, ACCU_GRANT_DPC_APERTURE + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_ELIGIBILITY, ACCU_GRANT_SP_ELIGIBILITY + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_CURSOR_APERTURE, ACCU_GRANT_SP_CURSOR_APERTURE + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_EMPTY_END, ACCU_GRANT_SP_EMPTY_END + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_LAUNCH_CROSSCHECK, ACCU_GRANT_DPC_LAUNCH_CROSSCHECK + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_RELEASE_WINDOW, ACCU_GRANT_SP_RELEASE_WINDOW + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_START_ADDRESS, ACCU_GRANT_DPC_START_ADDRESS + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_NEXT_PARCELS, ACCU_GRANT_NEXT_PARCELS + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_WIDE_COMMAND_WRITE, ACCU_GRANT_COMMAND_PLACEMENT + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_DPC_COUNT, ACCU_GRANT_DPC_COUNT_LAST + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_PRE_SIGNAL, ACCU_GRANT_SP_PRE_SIGNAL + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_IRQ_PUBLICATION, ACCU_GRANT_SP_CAUSE_PENDING + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_RETIREMENT, ACCU_GRANT_SP_RETIREMENT + 1, false},
-    {ACCU_RDP_MAPPED_SP_PHASE, ACCU_GRANT_SP_INTERLOCK, ACCU_GRANT_SP_INTERLOCK + 1, false},
-    {ACCU_RDP_POSTED_PHASE, ACCU_POSTED_PREFIX, ACCU_POSTED_PREFIX + 1, false},
-    {ACCU_COUNT_WRITE_READ, ACCU_COUNT_WRITE_VISIBILITY, ACCU_COUNT_WRITE_VISIBILITY + 1, false},
-    {ACCU_DCACHE_INDEX_ORDER_WRITEBACK, ACCU_INDEX_ORDER_PHASE, ACCU_INDEX_RSP_CUTS + 1, false},
-    {ACCU_RDP_PENDING_WRAP, ACCU_WRAP_CADENCE_FIRST, ACCU_WRAP_WORD_RETENTION + 1, false},
-    {ACCU_SP_CACHE_REFILL_VICTIMS, ACCU_SP_SINGLE_VICTIM_SCOPE, ACCU_SP_SINGLE_VICTIM_SCOPE + 1, false},
-    {ACCU_RSP_FOREGROUND, RVI_SCOPE, HFP_SCOPE + 1, false},
-    {ACCU_IFETCH_ROW13, ACCU_IFETCH_ROW13_LATE_SCOPE, ACCU_IFETCH_ROW13_LATE_SCOPE + 1, false},
-    {ACCU_IFETCH_UNCACHED, ACCU_IFETCH_VERTICAL_SCOPE, ACCU_IFETCH_VERTICAL_SCOPE + 1, false},
-    {ACCU_IFETCH_UNCACHED, ACCU_IFETCH_COUNT_SCOPE, ACCU_IFETCH_COUNT_SCOPE + 1, false},
+
 };
 
 static _Alignas(16) uint32_t full_sync[2];
 static _Alignas(16) uint32_t ram_words[4];
 static uint32_t saved_rdram_mode;
-static uint32_t selected_address;
+#define selected_address accu_test_selected_argument
 static const uint32_t patterns[] = {0x13579be0u, 0xeca8641fu};
 static const uint32_t open_addresses[] = {
     0xa4500008u, 0xa4500010u, 0xa4500014u, 0xa4800008u, 0xbfc00800u,
@@ -162,108 +122,6 @@ static uint32_t mask_cpu_interrupts(void)
     __asm__ volatile("mfc0 %0,$12" : "=r"(status));
     set_cpu_status(status & ~1u);
     return status;
-}
-
-bool accu_memory_map_manual(unsigned id)
-{
-    return id == MAP_SI_DESTINATION ||
-           (id >= MAP_RCP_HOLE_READ_STALL && id <= MAP_PI_OPEN_BUS) ||
-           (id >= MAP_SP_HOLE_STALL && id <= MAP_EXTERNAL_SYSAD_STALL) ||
-           (id >= MAP_SI_DMA_ROM_READ && id <= MAP_SI_DMA_ROM_WRITE) ||
-           id == MAP_RDRAM_WIDE_WRITE ||
-           id == MAP_RDRAM_BROADCAST_REFRESH_ROW ||
-           (id >= MAP_SP_IMEM_LD_STALL && id <= MAP_SP_DMEM_LD_STALL);
-}
-
-uint32_t accu_memory_map_argument(void)
-{
-    return selected_address;
-}
-
-static inline bool rdp_offers_profile(uint32_t address)
-{
-    uint32_t index = address - ACCU_RDP_OFFERS_WIDE;
-    /* Keep the unsigned range check in two instructions to preserve resident layout. */
-    __asm__ ("" : "+r"(index));
-    return index <= ACCU_RDP_OFFERS_LONG_SCANOUT - ACCU_RDP_OFFERS_WIDE;
-}
-
-static inline bool manual_current_profile(uint32_t address)
-{
-    uint32_t index = address - ACCU_RDRAM_MODE_ROUTE;
-    /* Preserve the two-instruction range check used by the resident selector. */
-    __asm__ ("" : "+r"(index));
-    return index <= ACCU_RDRAM_MODE_PLACEMENT - ACCU_RDRAM_MODE_ROUTE;
-}
-
-bool accu_memory_map_select(unsigned id, uint32_t address)
-{
-    if (!address ||
-        (id == COP1_EDGE_ID && address <= COP1_MIX_VISIBLE) ||
-        (id == RDP_FIRST_EXTENSION_ID &&
-         (address == RDP_FIRST_EXTENSION_WARM_SCOPE || address == RDP_FIRST_EXTENSION_COLD_SCOPE)) ||
-        (id == RDP_BLEND_FIFO_ID &&
-         (address == ACCU_BLEND_SCANOUT_SCOPE || address == ACCU_BLEND_ZERO_WIDTH_SCOPE)) ||
-        (id == RDP_TERMINAL_OWNER_ID && address <= ACCU_RDP_OWNER_FIFO_SCOPE) ||
-        (id == AI_BOOT_SETUP_ID &&
-         (address == ACCU_AI_IDLE_SCOPE || address == ACCU_AI_DIVIDER_SCOPE)) ||
-        (id == ACCU_AI_FIFO_PHASE && address <= ACCU_AI_IDLE_REFILL_SCAN_SCOPE) ||
-        (id == ACCU_SP_DMA_RESPONSE && address <= RESPONSE_INTERLOCK_SCOPE) ||
-        (id == CACHE_VICTIM_SHORT && address <= ACCU_CACHE_ROW_AGE) ||
-        (id == ACCU_INDEX_SPACING_ID && address <= ACCU_INDEX_SPACING_PUBLICATION_MODE) ||
-        (id == ACCU_DCACHE_ZERO_BANK && address <= ACCU_VI_SERVICE_STANDARD_SCALE) ||
-        (id == ACCU_DCACHE_ZERO_FIRST_STORE &&
-         address - ACCU_KSEG1_DWELL_MODE <= ACCU_VI_H_START_DPC - ACCU_KSEG1_DWELL_MODE) ||
-        (id == ACCU_SP_CPU_ISSUER && address <= ACCU_SP_STORE_BURST_MODE) ||
-        (id == ACCU_RDRAM_MODE_MANUAL && manual_current_profile(address)) ||
-        (id == ACCU_SP_RDRAM_ABSENT_SPACING && address <= ACCU_SP_ABSENT_MIX_LAST) ||
-        (id == RI_BANK_WITNESS && address == RI_BANK_PROGRESS_PROFILE) ||
-        (id == ACCU_REFILL_STREAM && address == ACCU_REFILL_REFRESH_SCOPE) ||
-        (id == ACCU_RDP_VI_UPLOAD_CUTS && address == ACCU_RDP_TEXTURE_ROW_SCOPE) ||
-        (id == ACCU_RDP_VI_POST_SP_DEPTH && address <= ACCU_RDP_DEPTH_MIXED_RECIPROCAL_SCOPE) ||
-        (id == ACCU_RDP_VI_PRE_YIELD &&
-         address - ACCU_RDP_JOINT_SCOPE <= ACCU_RDP_JOINT_LATE_AGE - ACCU_RDP_JOINT_SCOPE) ||
-        (id == ACCU_RDP_VI_WRAP && address - ACCU_RDP_0E_RETIREMENT <=
-         ACCU_RDP_VI_REMAINING - ACCU_RDP_0E_RETIREMENT) ||
-        (id == ACCU_RDP_DMA_START &&
-         address - ACCU_DMA_START_SUFFIX <= ACCU_DMA_START_REFILL_SINGLE - ACCU_DMA_START_SUFFIX) ||
-        (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address)) ||
-        (id == RDP_SHORT_ROWS_ID && address <= MEDIUM_QUEUE_LATCH_SCOPE) ||
-        (id == RSP_DMEM_READ_ID && address == RSP_DMEM_GRANT_SCOPE) ||
-        (id == RDP_VI_VISIBLE_RESUME && address == RDP_VI_RESUME_EDGES) ||
-        (id == RDP_VI_FIRST && address - RDP_VI_FILL_END_PACING <= RDP_VI_FILL_PIPE_SYNC - RDP_VI_FILL_END_PACING) ||
-        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_LOADBLOCK_CLOCK)) {
-        selected_address = address;
-        return true;
-    }
-    if (id == MAP_OPEN_READ) {
-        for (unsigned i = 0; i < sizeof open_addresses / sizeof *open_addresses; ++i) {
-            if (address == open_addresses[i]) {
-                selected_address = address;
-                return true;
-            }
-        }
-        return false;
-    }
-    for (unsigned i = 0; i < sizeof register_ranges / sizeof *register_ranges; ++i) {
-        const struct register_range *range = &register_ranges[i];
-        if (range->id == id && address - range->first < range->end - range->first && !(address & 3)) {
-            if (id == MAP_RDRAM_WIDE_WRITE && !rdram_reserved_slot(address))
-                return false;
-            selected_address = address;
-            return true;
-        }
-    }
-    if (id == MAP_RDRAM_HIGH_READ || id == MAP_RDRAM_HIGH_WRITE) {
-        for (unsigned i = 0; i < sizeof rdram_high_bases / sizeof *rdram_high_bases; ++i) {
-            if (address == rdram_high_bases[i]) {
-                selected_address = address;
-                return true;
-            }
-        }
-        return false;
-    }
-    return false;
 }
 
 void accu_memory_map_begin(unsigned id)
@@ -881,68 +739,409 @@ static void rdram_broadcast_refresh_row(struct accu_result *r)
 
 void accu_memory_map_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const uint32_t values_1242[] = {0xa4500008u, 0xa4500010u, 0xa4500014u, 0xa4800008u, 0xbfc00800u};
+
+static const struct accu_parameters parameters_1242 = {
+    .values = values_1242,
+    .value_count = 5
+};
+
+static const struct accu_parameter_range ranges_1244[] = {
+    {0xa3f00000, 0xa3f00027, 4, "Register address"},
+};
+
+static const struct accu_parameters parameters_1244 = {
+    .ranges = ranges_1244,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1245[] = {
+    {0xa3f00028, 0xa3f0003f, 4, "Register address"},
+};
+
+static const struct accu_parameters parameters_1245 = {
+    .ranges = ranges_1245,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1246[] = {
+    {0xa3f00028, 0xa3f0003f, 4, "Register address"},
+};
+
+static const struct accu_parameters parameters_1246 = {
+    .ranges = ranges_1246,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1252[] = {
+    {0xa3f7fc00, 0xa3f7fc3f, 4, "Register address"},
+};
+
+static const struct accu_parameters parameters_1252 = {
+    .ranges = ranges_1252,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1253[] = {
+    {0xa3f7fc00, 0xa3f7fc3f, 4, "Register address"},
+};
+
+static const struct accu_parameters parameters_1253 = {
+    .ranges = ranges_1253,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1293[] = {
+    {0xa3f00040, 0xa3f003ff, 4, "Register address"},
+};
+
+static const struct accu_parameters parameters_1293 = {
+    .ranges = ranges_1293,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1294[] = {
+    {0xa3f00040, 0xa3f003ff, 4, "Register address"},
+};
+
+static bool accu_rdram_reserved_parameter(uint32_t value) { return rdram_reserved_slot(value); }
+
+static const struct accu_parameters parameters_1294 = {
+    .ranges = ranges_1294,
+    .range_count = 1,
+    .filter = accu_rdram_reserved_parameter
+};
+
+static const uint32_t values_1296[] = {0xa1000000u, 0xa2000000u, 0xa3800000u};
+
+static const struct accu_parameters parameters_1296 = {
+    .values = values_1296,
+    .value_count = 3
+};
+
+static const uint32_t values_1297[] = {0xa1000000u, 0xa2000000u, 0xa3800000u};
+
+static const struct accu_parameters parameters_1297 = {
+    .values = values_1297,
+    .value_count = 3
+};
+
+const struct accu_test_meta accu_meta_1240 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1241 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1242 = {
+    .parameters = &parameters_1242,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1243 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1244 = {
+    .parameters = &parameters_1244,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1245 = {
+    .parameters = &parameters_1245,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1246 = {
+    .parameters = &parameters_1246,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1247 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1248 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1249 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1250 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1251 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1252 = {
+    .parameters = &parameters_1252,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1253 = {
+    .parameters = &parameters_1253,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1254 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1255 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1256 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1257 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1258 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1259 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1260 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1261 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1262 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1263 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1264 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1265 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1266 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1267 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1268 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1269 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1270 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1271 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1272 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1273 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1274 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1275 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1276 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1277 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1278 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1279 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1280 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1281 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1282 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1283 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1284 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1285 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1286 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1287 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1288 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1289 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1290 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1291 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1292 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1293 = {
+    .parameters = &parameters_1293,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1294 = {
+    .parameters = &parameters_1294,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1295 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1296 = {
+    .parameters = &parameters_1296,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1297 = {
+    .parameters = &parameters_1297,
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1298 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1299 = {
+    .begin = accu_memory_map_begin
+};
+
+const struct accu_test_meta accu_meta_1300 = {
+    .begin = accu_memory_map_begin
+};
+
 ACCU_TEST_TABLE(accu_memory_map_tests) = {
-    {MAP_DPC_CLOCK, "map.dpc.clock-write", dpc_clock, .emit = accu_memory_map_report},
-    {MAP_RCP_READ_ONLY, "map.rcp.read-only-word-writes", rcp_read_only, .emit = accu_memory_map_report},
-    {MAP_OPEN_READ, "map.mmio-hole.open-bus-read", open_read, .emit = accu_memory_map_report},
-    {MAP_OPEN_WRITE, "map.mmio-hole.ignored-write", open_write, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_RDRAM_REGISTERS, "map.rdram-registers.defined-read", rdram_defined, .emit = accu_memory_map_report),
-    ACCU_OBSERVATION(MAP_RDRAM_RESERVED_READ, "map.rdram-registers.reserved-read", rdram_reserved_read, .emit = accu_memory_map_report),
-    {MAP_RDRAM_RESERVED_WRITE, "map.rdram-registers.reserved-write", rdram_reserved_write, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_RAM_READ, "map.unmapped-ram.cpu-read", ram_read, .emit = accu_memory_map_report),
-    {MAP_RAM_WRITE, "map.unmapped-ram.cpu-write", ram_write, .emit = accu_memory_map_report},
-    {MAP_SP_DESTINATION, "map.unmapped-ram.sp-destination", accu_sp_unmapped_destination, .emit = accu_memory_map_report},
-    {MAP_PI_DESTINATION, "map.unmapped-ram.pi-destination", accu_pi_unmapped_destination, .emit = accu_memory_map_report},
-    {MAP_SI_DESTINATION, "map.unmapped-ram.si-destination-stall", accu_si_unmapped_destination, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_RDRAM_ABSENT_DEVICE, "map.rdram-registers.absent-device-read", rdram_absent, .emit = accu_memory_map_report),
-    {MAP_RDRAM_ABSENT_WRITE, "map.rdram-registers.absent-device-write", rdram_absent_write, .emit = accu_memory_map_report},
-    {MAP_DPC_CURRENT, "map.dpc.current-write", dpc_current, .emit = accu_memory_map_report},
-    {MAP_DPC_BUFFER_BUSY, "map.dpc.buffer-busy-write", dpc_buffer_busy, .emit = accu_memory_map_report},
-    {MAP_DPC_PIPE_BUSY, "map.dpc.pipe-busy-write", dpc_pipe_busy, .emit = accu_memory_map_report},
-    {MAP_DPC_TMEM, "map.dpc.tmem-write", dpc_tmem, .emit = accu_memory_map_report},
-    {MAP_RCP_HOLE_READ_STALL, "map.mmio-hole.read-stall", rcp_hole_read_stall, .emit = accu_memory_map_report},
-    {MAP_PI_OPEN_BUS, "map.pi.cartridge-open-bus", accu_pi_open_bus, .emit = accu_memory_map_report},
-    {MAP_RAM_WIDTHS, "map.rdram.access-widths", accu_map_ram_widths, .emit = accu_memory_map_report},
-    {MAP_SP_MIRRORS, "map.sp.memory-mirrors", accu_map_sp_mirrors, .emit = accu_memory_map_report},
-    {MAP_SP_WIDTHS, "map.sp.access-widths", accu_map_sp_widths, .emit = accu_memory_map_report},
-    {MAP_RCP_REGISTER_MIRRORS, "map.rcp.register-mirrors", accu_map_register_mirrors, .emit = accu_memory_map_report},
-    {MAP_PI_READ_WIDTHS, "map.pi.halfword-offset", accu_pi_read_widths, .emit = accu_memory_map_report},
-    {MAP_SI_WIDTHS, "map.si.pif-access-widths", accu_si_widths, .emit = accu_memory_map_report},
-    {MAP_SI_POSTED_WRITE, "map.si.posted-write", accu_si_posted_write, .emit = accu_memory_map_report},
-    {MAP_PI_POSTED_WRITE, "map.pi.posted-write", accu_pi_posted_write, .emit = accu_memory_map_report},
-    {MAP_SP_HOLE_STALL, "map.sp.unmapped-read-stall", accu_map_sp_hole_stall, .emit = accu_memory_map_report},
-    {MAP_RCP_DOUBLE_READ_STALL, "map.rcp.double-read-stall", accu_map_rcp_double_stall, .emit = accu_memory_map_report},
-    {MAP_SI_DOUBLE_READ_STALL, "map.si.double-read-stall", accu_map_si_double_stall, .emit = accu_memory_map_report},
-    {MAP_PI_DOUBLE_READ_STALL, "map.pi.double-read-stall", accu_map_pi_double_stall, .emit = accu_memory_map_report},
-    {MAP_RCP_CACHED_STALL, "map.rcp.cached-read-stall", accu_map_rcp_cached_stall, .emit = accu_memory_map_report},
-    {MAP_SI_CACHED_STALL, "map.si.cached-read-stall", accu_map_si_cached_stall, .emit = accu_memory_map_report},
-    {MAP_PI_CACHED_STALL, "map.pi.cached-read-stall", accu_map_pi_cached_stall, .emit = accu_memory_map_report},
-    {MAP_EXTERNAL_SYSAD_STALL, "map.sysad.unmapped-read-stall", accu_map_external_sysad_stall, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_PI_HIGH_OPEN_BUS, "map.pi.high-open-bus", accu_map_pi_high_open_bus, .emit = accu_memory_map_report),
-    {MAP_TLB_SEGMENTS, "map.cpu.tlb-segments", accu_map_tlb_segments, .emit = accu_memory_map_report},
-    {MAP_RDRAM_BROADCAST, "map.rdram.broadcast-type-write", rdram_broadcast_write, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_RDRAM_BROADCAST_READ, "map.rdram.broadcast-type-read", rdram_broadcast_read, .emit = accu_memory_map_report),
-    ACCU_OBSERVATION(MAP_DEVICE_TEST_REGISTERS, "map.rcp.bist-span-read", accu_map_device_test_registers, .emit = accu_memory_map_report),
-    {MAP_RDRAM_CACHED_REG_READ, "map.rdram.cached-register-read", rdram_cached_read, .emit = accu_memory_map_report},
-    {MAP_SP_HOLE_WRITE, "map.sp.unmapped-write", accu_map_sp_hole_write, .emit = accu_memory_map_report},
-    {MAP_EXTERNAL_SYSAD_WRITE, "map.sysad.unmapped-write", accu_map_external_sysad_write, .emit = accu_memory_map_report},
-    {MAP_PI_WRITE_WIDTHS, "map.pi.posted-write-widths", accu_pi_write_widths, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_PI_SAVE_OPEN_BUS, "map.pi.save-window-read", accu_pi_save_open_bus, .emit = accu_memory_map_report),
-    {MAP_PIF_BOOT_ROM, "map.si.pif-boot-rom-read", accu_map_pif_boot_rom, .emit = accu_memory_map_report},
-    {MAP_PI_DMA_MMIO_READ, "map.pi.dma-rcp-address-read", accu_pi_dma_mmio_read, .emit = accu_memory_map_report},
-    {MAP_PI_DMA_MMIO_WRITE, "map.pi.dma-rcp-address-write", accu_pi_dma_mmio_write, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_SI_DMA_ROM_READ, "map.si.dma-rom-read", accu_si_dma_rom_read, .emit = accu_memory_map_report),
-    ACCU_OBSERVATION(MAP_SI_DMA_ROM_WRITE, "map.si.dma-rom-write", accu_si_dma_rom_write, .emit = accu_memory_map_report),
-    {MAP_PIF_ROM_WRITE, "map.si.pif-boot-rom-write", accu_si_pif_rom_write, .emit = accu_memory_map_report},
-    {MAP_CART_ROM_WRITE, "map.pi.cart-rom-write", accu_pi_cart_rom_write, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_RDRAM_WIDE_READ, "map.rdram-registers.aperture-read", rdram_wide_read, .emit = accu_memory_map_report),
-    {MAP_RDRAM_WIDE_WRITE, "map.rdram-registers.aperture-write", rdram_wide_write, .emit = accu_memory_map_report},
-    {MAP_RDRAM_BROADCAST_REFRESH_ROW, "map.rdram.broadcast-refresh-row", rdram_broadcast_refresh_row, .emit = accu_memory_map_report},
-    ACCU_OBSERVATION(MAP_RDRAM_HIGH_READ, "map.unmapped-ram.high-cpu-read", rdram_high_read, .emit = accu_memory_map_report),
-    {MAP_RDRAM_HIGH_WRITE, "map.unmapped-ram.high-cpu-write", rdram_high_write, .emit = accu_memory_map_report},
-    {MAP_SP_IMEM_LD_STALL, "map.sp.imem-double-read-stall", accu_map_sp_imem_ld_stall, .emit = accu_memory_map_report},
-    {MAP_SP_IMEM_LD_CONTROL, "map.sp.imem-double-read-controls", accu_map_sp_imem_ld_control, .emit = accu_memory_map_report},
-    {MAP_SP_DMEM_LD_STALL, "map.sp.dmem-double-read-stall", accu_map_sp_dmem_ld_stall, .emit = accu_memory_map_report},
+    {MAP_DPC_CLOCK, "map.dpc.clock-write", dpc_clock, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1240},
+    {MAP_RCP_READ_ONLY, "map.rcp.read-only-word-writes", rcp_read_only, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1241},
+    {MAP_OPEN_READ, "map.mmio-hole.open-bus-read", open_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1242},
+    {MAP_OPEN_WRITE, "map.mmio-hole.ignored-write", open_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1243},
+    ACCU_OBSERVATION(MAP_RDRAM_REGISTERS, "map.rdram-registers.defined-read", rdram_defined, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1244),
+    ACCU_OBSERVATION(MAP_RDRAM_RESERVED_READ, "map.rdram-registers.reserved-read", rdram_reserved_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1245),
+    {MAP_RDRAM_RESERVED_WRITE, "map.rdram-registers.reserved-write", rdram_reserved_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1246},
+    ACCU_OBSERVATION(MAP_RAM_READ, "map.unmapped-ram.cpu-read", ram_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1247),
+    {MAP_RAM_WRITE, "map.unmapped-ram.cpu-write", ram_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1248},
+    {MAP_SP_DESTINATION, "map.unmapped-ram.sp-destination", accu_sp_unmapped_destination, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1249},
+    {MAP_PI_DESTINATION, "map.unmapped-ram.pi-destination", accu_pi_unmapped_destination, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1250},
+    {MAP_SI_DESTINATION, "map.unmapped-ram.si-destination-stall", accu_si_unmapped_destination, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1251},
+    ACCU_OBSERVATION(MAP_RDRAM_ABSENT_DEVICE, "map.rdram-registers.absent-device-read", rdram_absent, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1252),
+    {MAP_RDRAM_ABSENT_WRITE, "map.rdram-registers.absent-device-write", rdram_absent_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1253},
+    {MAP_DPC_CURRENT, "map.dpc.current-write", dpc_current, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1254},
+    {MAP_DPC_BUFFER_BUSY, "map.dpc.buffer-busy-write", dpc_buffer_busy, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1255},
+    {MAP_DPC_PIPE_BUSY, "map.dpc.pipe-busy-write", dpc_pipe_busy, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1256},
+    {MAP_DPC_TMEM, "map.dpc.tmem-write", dpc_tmem, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1257},
+    {MAP_RCP_HOLE_READ_STALL, "map.mmio-hole.read-stall", rcp_hole_read_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1258},
+    {MAP_PI_OPEN_BUS, "map.pi.cartridge-open-bus", accu_pi_open_bus, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1259},
+    {MAP_RAM_WIDTHS, "map.rdram.access-widths", accu_map_ram_widths, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1260},
+    {MAP_SP_MIRRORS, "map.sp.memory-mirrors", accu_map_sp_mirrors, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1261},
+    {MAP_SP_WIDTHS, "map.sp.access-widths", accu_map_sp_widths, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1262},
+    {MAP_RCP_REGISTER_MIRRORS, "map.rcp.register-mirrors", accu_map_register_mirrors, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1263},
+    {MAP_PI_READ_WIDTHS, "map.pi.halfword-offset", accu_pi_read_widths, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1264},
+    {MAP_SI_WIDTHS, "map.si.pif-access-widths", accu_si_widths, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1265},
+    {MAP_SI_POSTED_WRITE, "map.si.posted-write", accu_si_posted_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1266},
+    {MAP_PI_POSTED_WRITE, "map.pi.posted-write", accu_pi_posted_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1267},
+    {MAP_SP_HOLE_STALL, "map.sp.unmapped-read-stall", accu_map_sp_hole_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1268},
+    {MAP_RCP_DOUBLE_READ_STALL, "map.rcp.double-read-stall", accu_map_rcp_double_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1269},
+    {MAP_SI_DOUBLE_READ_STALL, "map.si.double-read-stall", accu_map_si_double_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1270},
+    {MAP_PI_DOUBLE_READ_STALL, "map.pi.double-read-stall", accu_map_pi_double_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1271},
+    {MAP_RCP_CACHED_STALL, "map.rcp.cached-read-stall", accu_map_rcp_cached_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1272},
+    {MAP_SI_CACHED_STALL, "map.si.cached-read-stall", accu_map_si_cached_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1273},
+    {MAP_PI_CACHED_STALL, "map.pi.cached-read-stall", accu_map_pi_cached_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1274},
+    {MAP_EXTERNAL_SYSAD_STALL, "map.sysad.unmapped-read-stall", accu_map_external_sysad_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1275},
+    ACCU_OBSERVATION(MAP_PI_HIGH_OPEN_BUS, "map.pi.high-open-bus", accu_map_pi_high_open_bus, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1276),
+    {MAP_TLB_SEGMENTS, "map.cpu.tlb-segments", accu_map_tlb_segments, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1277},
+    {MAP_RDRAM_BROADCAST, "map.rdram.broadcast-type-write", rdram_broadcast_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1278},
+    ACCU_OBSERVATION(MAP_RDRAM_BROADCAST_READ, "map.rdram.broadcast-type-read", rdram_broadcast_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1279),
+    ACCU_OBSERVATION(MAP_DEVICE_TEST_REGISTERS, "map.rcp.bist-span-read", accu_map_device_test_registers, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1280),
+    {MAP_RDRAM_CACHED_REG_READ, "map.rdram.cached-register-read", rdram_cached_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1281},
+    {MAP_SP_HOLE_WRITE, "map.sp.unmapped-write", accu_map_sp_hole_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1282},
+    {MAP_EXTERNAL_SYSAD_WRITE, "map.sysad.unmapped-write", accu_map_external_sysad_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1283},
+    {MAP_PI_WRITE_WIDTHS, "map.pi.posted-write-widths", accu_pi_write_widths, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1284},
+    ACCU_OBSERVATION(MAP_PI_SAVE_OPEN_BUS, "map.pi.save-window-read", accu_pi_save_open_bus, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1285),
+    {MAP_PIF_BOOT_ROM, "map.si.pif-boot-rom-read", accu_map_pif_boot_rom, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1286},
+    {MAP_PI_DMA_MMIO_READ, "map.pi.dma-rcp-address-read", accu_pi_dma_mmio_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1287},
+    {MAP_PI_DMA_MMIO_WRITE, "map.pi.dma-rcp-address-write", accu_pi_dma_mmio_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1288},
+    ACCU_OBSERVATION(MAP_SI_DMA_ROM_READ, "map.si.dma-rom-read", accu_si_dma_rom_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1289),
+    ACCU_OBSERVATION(MAP_SI_DMA_ROM_WRITE, "map.si.dma-rom-write", accu_si_dma_rom_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1290),
+    {MAP_PIF_ROM_WRITE, "map.si.pif-boot-rom-write", accu_si_pif_rom_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1291},
+    {MAP_CART_ROM_WRITE, "map.pi.cart-rom-write", accu_pi_cart_rom_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_RELOCK_CART, .meta = &accu_meta_1292},
+    ACCU_OBSERVATION(MAP_RDRAM_WIDE_READ, "map.rdram-registers.aperture-read", rdram_wide_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1293),
+    {MAP_RDRAM_WIDE_WRITE, "map.rdram-registers.aperture-write", rdram_wide_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1294},
+    {MAP_RDRAM_BROADCAST_REFRESH_ROW, "map.rdram.broadcast-refresh-row", rdram_broadcast_refresh_row, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1295},
+    ACCU_OBSERVATION(MAP_RDRAM_HIGH_READ, "map.unmapped-ram.high-cpu-read", rdram_high_read, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1296),
+    {MAP_RDRAM_HIGH_WRITE, "map.unmapped-ram.high-cpu-write", rdram_high_write, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1297},
+    {MAP_SP_IMEM_LD_STALL, "map.sp.imem-double-read-stall", accu_map_sp_imem_ld_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1298},
+    {MAP_SP_IMEM_LD_CONTROL, "map.sp.imem-double-read-controls", accu_map_sp_imem_ld_control, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1299},
+    {MAP_SP_DMEM_LD_STALL, "map.sp.dmem-double-read-stall", accu_map_sp_dmem_ld_stall, .emit = accu_memory_map_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1300},
     {0},
 };
 

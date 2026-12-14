@@ -1,4 +1,7 @@
+#include "test_policy.h"
+#include "probe_capture.h"
 #include "rdp_test.h"
+#include "device_overlap.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -496,75 +499,207 @@ static void status_pair(struct accu_result *result, unsigned initial, unsigned c
 
 void accu_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+bool accu_frozen_queue_latches;
+
+static const struct accu_parameter_alias aliases_1109[] = {
+    {"latches", &accu_frozen_queue_latches, 1, sizeof accu_frozen_queue_latches},
+};
+
+static const struct accu_parameter_range ranges_308[] = {
+    {0x4, 0x8, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_308 = {
+    .ranges = ranges_308,
+    .range_count = 1
+};
+
+static const struct accu_parameters parameters_1109 = {
+    .aliases = aliases_1109,
+    .alias_count = 1
+};
+
+static const struct accu_parameter_range ranges_1137[] = {
+    {0x4, 0x5, 1, "Extension startup"},
+};
+
+static const struct accu_parameters parameters_1137 = {
+    .ranges = ranges_1137,
+    .range_count = 1
+};
+
+static const struct accu_parameter_range ranges_1140[] = {
+    {0x1, 0x2, 1, "Blend scanout"},
+};
+
+static const struct accu_parameters parameters_1140 = {
+    .ranges = ranges_1140,
+    .range_count = 1
+};
+
+const struct accu_test_service service_1125 = {
+    .order = 3, .after_rows = accu_rdp_capture_boot_tmem
+};
+
+const struct accu_test_meta accu_meta_308 = {
+    .parameters = &parameters_308
+};
+
+static const struct accu_parameter_range ranges_1106[] = {
+    {IMEM_WRITE_APERTURE_SCOPE, IMEM_WRITE_APERTURE_SCOPE, 1, "Write apertures"},
+};
+static const struct accu_parameters parameters_1106 = {.ranges=ranges_1106, .range_count=1};
+const struct accu_test_meta accu_meta_1106 = {.parameters=&parameters_1106};
+
+const struct accu_test_meta accu_meta_1109 = {
+    .parameters = &parameters_1109
+};
+
+const struct accu_test_meta accu_meta_1125 = {
+    .service = &service_1125
+};
+
+static const struct accu_link_placement medium_placement[] = {
+    {.object="rdp_medium_row.o", .rank=47},
+    {.section=".text.accu64.after_scopes.final.3.medium", .rank=47},
+    {.section=".rodata.accu64.after_scopes.final.3.medium", .rank=47},
+};
+
+const struct accu_test_meta accu_meta_1137 = {
+    .placements = medium_placement,
+    .placement_count = sizeof medium_placement / sizeof *medium_placement,
+    .parameters = &parameters_1137
+};
+
+const struct accu_test_meta accu_meta_1140 = {
+    .parameters = &parameters_1140
+};
+
 ACCU_TEST_TABLE(accu_rdp_tests) = {
-    /* An idle empty submission still clocks the pipe without commanding a DP interrupt. */
     {300, "RDP initial empty range", initial_empty, .emit = accu_rdp_report},
-    /* A real FullSync instead drains the pipe and raises MI.DP. */
     {301, "RDP first FullSync", full_sync_after_empty, .emit = accu_rdp_report},
-    /* Prime with FullSync so an empty range has to reawaken the graphics clock. */
     {302, "RDP empty after FullSync", empty_after_sync, .emit = accu_rdp_report},
-    /* A repeated FullSync must still raise a new interrupt after acknowledgement. */
     {303, "RDP second FullSync", second_full_sync, .emit = accu_rdp_report},
-    /* A consumed NOP advances CURRENT, but it has no FullSync side effect. */
     {304, "RDP NOP after FullSync", nop_after_sync, .emit = accu_rdp_report},
-    {RDP_WRAP_ID, "rdp.wrapped-low-fullsync", wrapped_fullsync, .emit = accu_rdp_report},
-    {RDP_COPY_STALL_ID, "rdp.copy-triangle-stall", accu_rdp_copy_stall, .emit = accu_rdp_report},
-    {RDP_COPY_RECT_FIRST, "rdp.copy32-rectangle-aligned", accu_rdp_copy_rect_aligned, .emit = accu_rdp_report},
-    {RDP_COPY_RECT_LAST, "rdp.copy32-rectangle-offset", accu_rdp_copy_rect_offset, .emit = accu_rdp_report},
-    {RDP_WRAP_QUEUE_ID, "rdp.wrapped-queued-start-end", accu_rdp_wrap_queue, .emit = accu_rdp_report},
-    {RDP_TEXTURE_LOAD_ID, "rdp.texture-load-timing", accu_rdp_texture_load, .emit = accu_rdp_report},
-    {RDP_TEXTURE_DXT_ID, "rdp.texture-load-nonzero-dxt", accu_rdp_texture_dxt, .emit = accu_rdp_report},
-    {RDP_TEXTURE_WIDTH_ID, "rdp.texture-load-image-width", accu_rdp_texture_width, .emit = accu_rdp_report},
-    {RDP_OPAQUE_TRIANGLE_ID, "rdp.opaque-triangle-timing", accu_rdp_opaque_triangle, .emit = accu_rdp_report},
-    {RDP_OPAQUE_MODE_ID, "rdp.opaque-triangle-image-read", accu_rdp_opaque_mode, .emit = accu_rdp_report},
-    {RDP_OPAQUE_PLACEMENT_ID, "rdp.opaque-triangle-placement", accu_rdp_opaque_placement, .emit = accu_rdp_report},
-    {RDP_OPAQUE_DEVICE_PLACEMENT_ID, "rdp.opaque-triangle-device-placement", accu_rdp_opaque_device_placement, .emit = accu_rdp_report},
-    {RDP_END_EXTENSIONS_ID, "rdp.paced-end-extensions", accu_rdp_end_extensions, .emit = accu_rdp_report},
-    {RDP_TEXTURE_USE_ID, "rdp.texture-use-timing", accu_rdp_texture_use, .emit = accu_rdp_report},
-    {RDP_FIRST_EXTENSION_ID, "rdp.leading-pipesync-first-extension", accu_rdp_first_extension, .emit = accu_rdp_report},
-    {RDP_TRIANGLE_VISIBILITY_ID, "rdp.triangle-visibility-before-fullsync", accu_rdp_triangle_visibility, .emit = accu_rdp_report},
-    {RDP_DISJOINT_TRIANGLE_ID, "rdp.triangle-disjoint-continuation", accu_rdp_disjoint_triangle, .emit = accu_rdp_report},
-    {RDP_BLEND_FIFO_ID, "rdp.compare-blend-fetch-and-retirement", accu_rdp_blend_fifo, .emit = accu_rdp_report},
-    {RDP_OPAQUE_OPCODE_ID, "rdp.opaque-shade-texture-z", accu_rdp_opaque_opcode, .emit = accu_rdp_report},
-    {RDP_DP_IP2_ID, "rdp.fullsync-ip2-publication", accu_rdp_dp_ip2, .emit = accu_rdp_report},
-    {RDP_NOP_LOOKAHEAD_ID, "rdp.0d-nop-placement", accu_rdp_nop_lookahead, .emit = accu_rdp_report},
-    {RDP_DRAINED_FREEZE_ID, "rdp.freeze-after-current-end", accu_rdp_drained_freeze, .emit = accu_rdp_report},
-    {RDP_SHADE_BLEND_ID, "rdp.shade-blend-paced-timing", accu_rdp_shade_blend, .emit = accu_rdp_report},
-    {RDP_SHADE_NARROW_ID, "rdp.shade-blend-narrow-timing", accu_rdp_shade_narrow, .emit = accu_rdp_report},
-    {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break, .emit = accu_rdp_report},
-    {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls, .emit = accu_rdp_report},
-    {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z, .emit = accu_rdp_report},
-    /* Test ID 1104 is deprecated and has been replaced by 1110. */
-    {RDP_COPY_0D_LAST, "rdp.copy16-0d-steep-z", accu_copy_0d_steep_z, .emit = accu_rdp_report},
-    {RDP_TMEM_TAG_FIRST, "rdp.copy16-0d-tmem-tags-a", accu_copy_tmem_tags_a, .emit = accu_rdp_report},
-    {RDP_TMEM_TAG_LAST, "rdp.copy16-0d-tmem-tags-b", accu_copy_tmem_tags_b, .emit = accu_rdp_report},
-    {RDP_COPY32_EMPTY_ID, "rdp.copy32-triangle-empty", accu_rdp_copy32_empty, .emit = accu_rdp_report},
-    {RDP_COPY32_COVERED_ID, "rdp.copy32-triangle-covered", accu_rdp_copy32_covered, .emit = accu_rdp_report},
-    {RDP_COPY_LATCH_FIRST, "rdp.copy16-0d-load-only", accu_copy_load_only, .emit = accu_rdp_report},
-    {RDP_COPY_LATCH_FIRST + 1, "rdp.copy16-0d-stw-a", accu_copy_stw_a, .emit = accu_rdp_report},
-    {RDP_COPY_LATCH_FIRST + 2, "rdp.copy16-0d-stw-b", accu_copy_stw_b, .emit = accu_rdp_report},
-    {RDP_COPY_LATCH_LAST, "rdp.copy16-0d-z-operands", accu_copy_z_words, .emit = accu_rdp_report},
-    {RDP_TLUT_FORWARD_ID, "rdp.tlut.forward-multirow-fullsync", accu_rdp_tlut_forward, .emit = accu_rdp_report},
-    {RDP_TLUT_REVERSED_ID, "rdp.tlut.reversed-s-noop", accu_rdp_tlut_reversed, .emit = accu_rdp_report},
-    {RDP_LOADBLOCK_FIRST, "rdp.loadblock-loadtile.controls", accu_rdp_loadblock_controls, .emit = accu_rdp_report},
-    {RDP_LOADBLOCK_FIRST + 1, "rdp.loadblock-loadtile.stall", accu_rdp_loadblock_stall, .emit = accu_rdp_report},
-    {RDP_LOADBLOCK_LAST, "rdp.loadblock-loadtile.wrapped", accu_rdp_loadblock_wrapped, .emit = accu_rdp_report},
-    {RDP_DEFERRED_SYNC_ID, "rdp.fullsync.deferred-fifo-tail", accu_rdp_deferred_sync, .emit = accu_rdp_report},
-    {RDP_PARTIAL_FREEZE_ID, "rdp.fetch.partial-triangle-freeze-end-only", accu_rdp_partial_freeze, .emit = accu_rdp_report},
-    ACCU_OBSERVATION(RDP_BOOT_TMEM_ID, "rdp.boot-tmem", accu_rdp_boot_tmem_result, .emit = accu_rdp_report),
-    {RDP_TMEM_LINE_ID, "rdp.copy16-0d-tmem-render-line-3", accu_copy_tmem_line, .emit = accu_rdp_report},
-    ACCU_EXPANSION_TEST(RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_select, .emit = accu_rdp_report),
-    ACCU_EXPANSION_TEST(RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked, .emit = accu_rdp_report),
-    {RDP_FROZEN_QUEUE_ID, "rdp.copy16-frozen-pending-range", accu_rdp_frozen_queue, .emit = accu_rdp_report},
-#define PAIR_CASE(id, initial, command) {id, "DPC CPU " #initial "/" #command, cpu_##id, .emit = accu_rdp_report},
-#include "rdp_pairs.inc"
-#undef PAIR_CASE
-#define PAIR_CASE(id, initial, command) {id + 34, "DPC RSP " #initial "/" #command, rsp_##id, .emit = accu_rdp_report},
-#include "rdp_pairs.inc"
-#undef PAIR_CASE
-    {RDP_LOADBLOCK_SPAN_FIRST, "rdp.loadblock-loadtile.span-2049", accu_rdp_loadblock_span_2049, .emit = accu_rdp_report},
-    {RDP_LOADBLOCK_SPAN_FIRST + 1, "rdp.loadblock-loadtile.span-2689", accu_rdp_loadblock_span_2689, .emit = accu_rdp_report},
-    {RDP_LOADBLOCK_SPAN_LAST, "rdp.loadblock-loadtile.span-3329", accu_rdp_loadblock_span_3329, .emit = accu_rdp_report},
+    {RDP_WRAP_ID, "rdp.wrapped-low-fullsync", wrapped_fullsync, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_COPY_STALL_ID, "rdp.copy-triangle-stall", accu_rdp_copy_stall, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_RECT_FIRST, "rdp.copy32-rectangle-aligned", accu_rdp_copy_rect_aligned, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_RECT_LAST, "rdp.copy32-rectangle-offset", accu_rdp_copy_rect_offset, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_308},
+    {RDP_WRAP_QUEUE_ID, "rdp.wrapped-queued-start-end", accu_rdp_wrap_queue, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_TEXTURE_LOAD_ID, "rdp.texture-load-timing", accu_rdp_texture_load, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_TEXTURE_DXT_ID, "rdp.texture-load-nonzero-dxt", accu_rdp_texture_dxt, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_TEXTURE_WIDTH_ID, "rdp.texture-load-image-width", accu_rdp_texture_width, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_OPAQUE_TRIANGLE_ID, "rdp.opaque-triangle-timing", accu_rdp_opaque_triangle, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_OPAQUE_MODE_ID, "rdp.opaque-triangle-image-read", accu_rdp_opaque_mode, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_OPAQUE_PLACEMENT_ID, "rdp.opaque-triangle-placement", accu_rdp_opaque_placement, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {RDP_OPAQUE_DEVICE_PLACEMENT_ID, "rdp.opaque-triangle-device-placement", accu_rdp_opaque_device_placement, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {RDP_END_EXTENSIONS_ID, "rdp.paced-end-extensions", accu_rdp_end_extensions, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_TEXTURE_USE_ID, "rdp.texture-use-timing", accu_rdp_texture_use, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_FIRST_EXTENSION_ID, "rdp.leading-pipesync-first-extension", accu_rdp_first_extension, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1137},
+    {RDP_TRIANGLE_VISIBILITY_ID, "rdp.triangle-visibility-before-fullsync", accu_rdp_triangle_visibility, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_DISJOINT_TRIANGLE_ID, "rdp.triangle-disjoint-continuation", accu_rdp_disjoint_triangle, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_BLEND_FIFO_ID, "rdp.compare-blend-fetch-and-retirement", accu_rdp_blend_fifo, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1140},
+    {RDP_OPAQUE_OPCODE_ID, "rdp.opaque-shade-texture-z", accu_rdp_opaque_opcode, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_DP_IP2_ID, "rdp.fullsync-ip2-publication", accu_rdp_dp_ip2, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_NOP_LOOKAHEAD_ID, "rdp.0d-nop-placement", accu_rdp_nop_lookahead, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {RDP_DRAINED_FREEZE_ID, "rdp.freeze-after-current-end", accu_rdp_drained_freeze, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_SHADE_BLEND_ID, "rdp.shade-blend-paced-timing", accu_rdp_shade_blend, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_SHADE_NARROW_ID, "rdp.shade-blend-narrow-timing", accu_rdp_shade_narrow, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RSP_GRAPHICS_BREAK_ID, "rsp.break-while-graphics-pending", accu_rsp_graphics_break, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_COPY_0D_FIRST, "rdp.copy16-0d-controls", accu_copy_0d_controls, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_0D_FIRST + 1, "rdp.copy16-0d-straight-z", accu_copy_0d_straight_z, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_0D_LAST, "rdp.copy16-0d-steep-z", accu_copy_0d_steep_z, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_TMEM_TAG_FIRST, "rdp.copy16-0d-tmem-tags-a", accu_copy_tmem_tags_a, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_TMEM_TAG_LAST, "rdp.copy16-0d-tmem-tags-b", accu_copy_tmem_tags_b, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY32_EMPTY_ID, "rdp.copy32-triangle-empty", accu_rdp_copy32_empty, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY32_COVERED_ID, "rdp.copy32-triangle-covered", accu_rdp_copy32_covered, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_LATCH_FIRST, "rdp.copy16-0d-load-only", accu_copy_load_only, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_LATCH_FIRST + 1, "rdp.copy16-0d-stw-a", accu_copy_stw_a, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_LATCH_FIRST + 2, "rdp.copy16-0d-stw-b", accu_copy_stw_b, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_COPY_LATCH_LAST, "rdp.copy16-0d-z-operands", accu_copy_z_words, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_TLUT_FORWARD_ID, "rdp.tlut.forward-multirow-fullsync", accu_rdp_tlut_forward, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_TLUT_REVERSED_ID, "rdp.tlut.reversed-s-noop", accu_rdp_tlut_reversed, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_LOADBLOCK_FIRST, "rdp.loadblock-loadtile.controls", accu_rdp_loadblock_controls, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_LOADBLOCK_FIRST + 1, "rdp.loadblock-loadtile.stall", accu_rdp_loadblock_stall, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_LOADBLOCK_LAST, "rdp.loadblock-loadtile.wrapped", accu_rdp_loadblock_wrapped, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_DEFERRED_SYNC_ID, "rdp.fullsync.deferred-fifo-tail", accu_rdp_deferred_sync, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_PARTIAL_FREEZE_ID, "rdp.fetch.partial-triangle-freeze-end-only", accu_rdp_partial_freeze, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_BOOT_TMEM_ID, "rdp.boot-tmem", accu_rdp_boot_tmem_result, 1, .emit = accu_rdp_report, .meta = &accu_meta_1125},
+    {RDP_TMEM_LINE_ID, "rdp.copy16-0d-tmem-render-line-3", accu_copy_tmem_line, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RSP_IMEM_HALT_ID, "rsp.imem-halt-queued-drain", accu_imem_halt_select, .expansion = 1, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta=&accu_meta_1106},
+    {RSP_IMEM_HALT_BLOCKED_ID, "rsp.imem-halt-blocked-dpc", accu_imem_halt_blocked, .expansion = 1, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_FROZEN_QUEUE_ID, "rdp.copy16-frozen-pending-range", accu_rdp_frozen_queue, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1109},
+    {310, "DPC CPU " "0" "/" "0x01", cpu_310, .emit = accu_rdp_report},
+    {311, "DPC CPU " "0" "/" "0x02", cpu_311, .emit = accu_rdp_report},
+    {312, "DPC CPU " "0" "/" "0x03", cpu_312, .emit = accu_rdp_report},
+    {313, "DPC CPU " "7" "/" "0x01", cpu_313, .emit = accu_rdp_report},
+    {314, "DPC CPU " "7" "/" "0x02", cpu_314, .emit = accu_rdp_report},
+    {315, "DPC CPU " "7" "/" "0x03", cpu_315, .emit = accu_rdp_report},
+    {316, "DPC CPU " "0" "/" "0x04", cpu_316, .emit = accu_rdp_report},
+    {317, "DPC CPU " "0" "/" "0x08", cpu_317, .emit = accu_rdp_report},
+    {318, "DPC CPU " "0" "/" "0x0C", cpu_318, .emit = accu_rdp_report},
+    {319, "DPC CPU " "7" "/" "0x04", cpu_319, .emit = accu_rdp_report},
+    {320, "DPC CPU " "7" "/" "0x08", cpu_320, .emit = accu_rdp_report},
+    {321, "DPC CPU " "7" "/" "0x0C", cpu_321, .emit = accu_rdp_report},
+    {322, "DPC CPU " "0" "/" "0x10", cpu_322, .emit = accu_rdp_report},
+    {323, "DPC CPU " "0" "/" "0x20", cpu_323, .emit = accu_rdp_report},
+    {324, "DPC CPU " "0" "/" "0x30", cpu_324, .emit = accu_rdp_report},
+    {325, "DPC CPU " "7" "/" "0x10", cpu_325, .emit = accu_rdp_report},
+    {326, "DPC CPU " "7" "/" "0x20", cpu_326, .emit = accu_rdp_report},
+    {327, "DPC CPU " "7" "/" "0x30", cpu_327, .emit = accu_rdp_report},
+    {328, "DPC CPU " "0" "/" "0x3F", cpu_328, .emit = accu_rdp_report},
+    {329, "DPC CPU " "1" "/" "0x3F", cpu_329, .emit = accu_rdp_report},
+    {330, "DPC CPU " "2" "/" "0x3F", cpu_330, .emit = accu_rdp_report},
+    {331, "DPC CPU " "3" "/" "0x3F", cpu_331, .emit = accu_rdp_report},
+    {332, "DPC CPU " "4" "/" "0x3F", cpu_332, .emit = accu_rdp_report},
+    {333, "DPC CPU " "5" "/" "0x3F", cpu_333, .emit = accu_rdp_report},
+    {334, "DPC CPU " "6" "/" "0x3F", cpu_334, .emit = accu_rdp_report},
+    {335, "DPC CPU " "7" "/" "0x3F", cpu_335, .emit = accu_rdp_report},
+    {336, "DPC CPU " "0" "/" "0x5B", cpu_336, .emit = accu_rdp_report},
+    {337, "DPC CPU " "1" "/" "0x5B", cpu_337, .emit = accu_rdp_report},
+    {338, "DPC CPU " "2" "/" "0x5B", cpu_338, .emit = accu_rdp_report},
+    {339, "DPC CPU " "3" "/" "0x5B", cpu_339, .emit = accu_rdp_report},
+    {340, "DPC CPU " "4" "/" "0x5B", cpu_340, .emit = accu_rdp_report},
+    {341, "DPC CPU " "5" "/" "0x5B", cpu_341, .emit = accu_rdp_report},
+    {342, "DPC CPU " "6" "/" "0x5B", cpu_342, .emit = accu_rdp_report},
+    {343, "DPC CPU " "7" "/" "0x5B", cpu_343, .emit = accu_rdp_report},
+    {310 + 34, "DPC RSP " "0" "/" "0x01", rsp_310, .emit = accu_rdp_report},
+    {311 + 34, "DPC RSP " "0" "/" "0x02", rsp_311, .emit = accu_rdp_report},
+    {312 + 34, "DPC RSP " "0" "/" "0x03", rsp_312, .emit = accu_rdp_report},
+    {313 + 34, "DPC RSP " "7" "/" "0x01", rsp_313, .emit = accu_rdp_report},
+    {314 + 34, "DPC RSP " "7" "/" "0x02", rsp_314, .emit = accu_rdp_report},
+    {315 + 34, "DPC RSP " "7" "/" "0x03", rsp_315, .emit = accu_rdp_report},
+    {316 + 34, "DPC RSP " "0" "/" "0x04", rsp_316, .emit = accu_rdp_report},
+    {317 + 34, "DPC RSP " "0" "/" "0x08", rsp_317, .emit = accu_rdp_report},
+    {318 + 34, "DPC RSP " "0" "/" "0x0C", rsp_318, .emit = accu_rdp_report},
+    {319 + 34, "DPC RSP " "7" "/" "0x04", rsp_319, .emit = accu_rdp_report},
+    {320 + 34, "DPC RSP " "7" "/" "0x08", rsp_320, .emit = accu_rdp_report},
+    {321 + 34, "DPC RSP " "7" "/" "0x0C", rsp_321, .emit = accu_rdp_report},
+    {322 + 34, "DPC RSP " "0" "/" "0x10", rsp_322, .emit = accu_rdp_report},
+    {323 + 34, "DPC RSP " "0" "/" "0x20", rsp_323, .emit = accu_rdp_report},
+    {324 + 34, "DPC RSP " "0" "/" "0x30", rsp_324, .emit = accu_rdp_report},
+    {325 + 34, "DPC RSP " "7" "/" "0x10", rsp_325, .emit = accu_rdp_report},
+    {326 + 34, "DPC RSP " "7" "/" "0x20", rsp_326, .emit = accu_rdp_report},
+    {327 + 34, "DPC RSP " "7" "/" "0x30", rsp_327, .emit = accu_rdp_report},
+    {328 + 34, "DPC RSP " "0" "/" "0x3F", rsp_328, .emit = accu_rdp_report},
+    {329 + 34, "DPC RSP " "1" "/" "0x3F", rsp_329, .emit = accu_rdp_report},
+    {330 + 34, "DPC RSP " "2" "/" "0x3F", rsp_330, .emit = accu_rdp_report},
+    {331 + 34, "DPC RSP " "3" "/" "0x3F", rsp_331, .emit = accu_rdp_report},
+    {332 + 34, "DPC RSP " "4" "/" "0x3F", rsp_332, .emit = accu_rdp_report},
+    {333 + 34, "DPC RSP " "5" "/" "0x3F", rsp_333, .emit = accu_rdp_report},
+    {334 + 34, "DPC RSP " "6" "/" "0x3F", rsp_334, .emit = accu_rdp_report},
+    {335 + 34, "DPC RSP " "7" "/" "0x3F", rsp_335, .emit = accu_rdp_report},
+    {336 + 34, "DPC RSP " "0" "/" "0x5B", rsp_336, .emit = accu_rdp_report},
+    {337 + 34, "DPC RSP " "1" "/" "0x5B", rsp_337, .emit = accu_rdp_report},
+    {338 + 34, "DPC RSP " "2" "/" "0x5B", rsp_338, .emit = accu_rdp_report},
+    {339 + 34, "DPC RSP " "3" "/" "0x5B", rsp_339, .emit = accu_rdp_report},
+    {340 + 34, "DPC RSP " "4" "/" "0x5B", rsp_340, .emit = accu_rdp_report},
+    {341 + 34, "DPC RSP " "5" "/" "0x5B", rsp_341, .emit = accu_rdp_report},
+    {342 + 34, "DPC RSP " "6" "/" "0x5B", rsp_342, .emit = accu_rdp_report},
+    {343 + 34, "DPC RSP " "7" "/" "0x5B", rsp_343, .emit = accu_rdp_report},
+    {RDP_LOADBLOCK_SPAN_FIRST, "rdp.loadblock-loadtile.span-2049", accu_rdp_loadblock_span_2049, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_LOADBLOCK_SPAN_FIRST + 1, "rdp.loadblock-loadtile.span-2689", accu_rdp_loadblock_span_2689, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_LOADBLOCK_SPAN_LAST, "rdp.loadblock-loadtile.span-3329", accu_rdp_loadblock_span_3329, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
     {0},
 };
 

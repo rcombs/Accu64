@@ -24,6 +24,23 @@ struct text_chunk;
 typedef void (*accu_text_line)(struct text_chunk *, const char *, ...);
 typedef void (*accu_emit_fn)(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+struct accu_run_schema;
+struct accu_test_meta;
+
+enum accu_test_flags {
+    ACCU_TEST_QUIET = 1u << 0,
+    ACCU_TEST_SLOW = 1u << 1,
+    ACCU_TEST_COLD = 1u << 2,
+    ACCU_TEST_BATCH_TARGETED = 1u << 3,
+    ACCU_TEST_CLEAR_PI = 1u << 4,
+    ACCU_TEST_RELOCK_CART = 1u << 5,
+    ACCU_TEST_REOPEN_DISPLAY = 1u << 6,
+    ACCU_TEST_PREPARE_VI = 1u << 7,
+    ACCU_TEST_RETAINED_TRACE = 1u << 8,
+    ACCU_TEST_CADENCE_TRACE = 1u << 9,
+};
+#define ACCU_TEST_AUTO_TRACE(order) ((uint32_t)(order) << 16)
+
 struct accu_test {
     uint16_t id;
     const char *name;
@@ -33,18 +50,25 @@ struct accu_test {
     bool expansion; /* Requires RDRAM above the base four MiB. */
     uint8_t overlay; /* Zero for resident code, otherwise a ROM overlay ID. */
     accu_emit_fn emit; /* Optional resident diagnostic reporter; never measures hardware. */
+    const struct accu_run_schema *options; /* Optional resident parameter form. */
+    uint32_t flags;
+    const struct accu_test_meta *meta;
 };
 
 /* Keep each subsystem's descriptors together in the compiled object so the
  * build can read their IDs after preprocessing and constant evaluation. */
 #define ACCU_TEST_TABLE(name) \
-    _Static_assert(sizeof(struct accu_test) == 20 && offsetof(struct accu_test, id) == 0, \
+    _Static_assert(sizeof(struct accu_test) == 32 && offsetof(struct accu_test, id) == 0 && \
+                   offsetof(struct accu_test, emit) == 16 && offsetof(struct accu_test, options) == 20 && \
+                   offsetof(struct accu_test, flags) == 24 && offsetof(struct accu_test, meta) == 28, \
                    "Test registry descriptor layout"); \
     const struct accu_test name[] __attribute__((section(".rodata.accu64.tests." #name)))
 
 #define ACCU_OBSERVATION(id, name, run, ...) {id, name, run, true, __VA_ARGS__}
 #define ACCU_ON_DEMAND(id, name, run, ...) {id, name, run, false, true, __VA_ARGS__}
 #define ACCU_EXPANSION_TEST(id, name, run, ...) {id, name, run, .expansion = true, __VA_ARGS__}
+
+uint32_t accu_test_argument(void);
 
 enum {
     /* The low four bits hold a controller port mask for these two reasons. */

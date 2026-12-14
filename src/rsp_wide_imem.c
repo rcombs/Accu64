@@ -410,7 +410,7 @@ void accu_rdp_dma_start_default(struct accu_result *);
 
 void accu_rdp_dma_start_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_WIDE_IMEM_SCOPE)
+    if (accu_test_argument() == ACCU_WIDE_IMEM_SCOPE)
         wide_imem(result);
     else
         accu_rdp_dma_start_default(result);
@@ -600,7 +600,7 @@ static void wide_imem_single_observer(struct accu_result *, unsigned scope);
 
 void accu_rdp_dma_start_profiles(struct accu_result *result)
 {
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == ACCU_WIDE_REFILL_SCOPE || scope == ACCU_WIDE_ALLOCATE_SCOPE ||
         scope == ACCU_WIDE_CADENCE_SCOPE || scope == ACCU_WIDE_CLOSE_SCOPE)
         wide_imem_refill_observer(result, scope);

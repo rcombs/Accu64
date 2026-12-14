@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "sp_dma_response_internal.h"
 #include "dcache_index_rsp_layout.h"
 #include "memory_map.h"
@@ -228,7 +229,7 @@ extern void accu_sp_dma_response_retirement(struct accu_result *result);
 __attribute__((noipa, section(".text.accu64.after_scopes.final.15.sp_retirement")))
 static void sp_response_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RESPONSE_RETIRE_SCOPE)
+    if (accu_test_argument() == RESPONSE_RETIRE_SCOPE)
         accu_sp_dma_response_retirement(result);
     else
         accu_sp_dma_pc_dispatch(result);
@@ -239,14 +240,35 @@ extern void accu_sp_dma_response_interlock(struct accu_result *result);
 __attribute__((noipa, section(".text.accu64.after_scopes.final.16.sp_interlock")))
 static void sp_response_interlock_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == RESPONSE_INTERLOCK_SCOPE)
+    if (accu_test_argument() == RESPONSE_INTERLOCK_SCOPE)
         accu_sp_dma_response_interlock(result);
     else
         sp_response_profile(result);
 }
 
+static const struct accu_parameter_range ranges_1508[] = {
+    {0x1, 0x7, 1, "SP response"},
+};
+
+static const struct accu_parameters parameters_1508 = {
+    .ranges = ranges_1508,
+    .range_count = 1
+};
+
+static const struct accu_link_placement response_placement[] = {
+    {.rank=34, .alignment=0x4000, .end_symbol="accu_sp_response_legacy_end", .start_symbol="accu_sp_response_retirement_start"},
+    {.rank=36, .alignment=0x4000, .end_symbol="accu_sp_response_retirement_end", .start_symbol="accu_sp_response_interlock_start"},
+    {.rank=54, .alignment=0x4000, .end_symbol="accu_sp_response_interlock_end", .start_symbol="accu_sp_response_pc_start"},
+};
+
+const struct accu_test_meta accu_meta_1508 = {
+    .placements = response_placement,
+    .placement_count = sizeof response_placement / sizeof *response_placement,
+    .parameters = &parameters_1508
+};
+
 ACCU_TEST_TABLE(accu_sp_dma_response_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", sp_response_interlock_profile),
-    {ACCU_SP_DMA_SHORT_BREAK, "rsp.sp-dma-short-break", accu_sp_dma_break_compact},
+    ACCU_ON_DEMAND(ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", sp_response_interlock_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1508),
+    {ACCU_SP_DMA_SHORT_BREAK, "rsp.sp-dma-short-break", accu_sp_dma_break_compact, .flags = ACCU_TEST_QUIET},
     {0},
 };

@@ -365,7 +365,7 @@ R0E_CODE static bool r0e_run(struct r0e_trial *r, uint32_t expected_depth, const
     r->color = help.color_hash;
     r->depth = help.depth_hash;
     r->pixel = help.old_color;
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (color_image && (profile == ACCU_RDP_0E_ORIGIN_CADENCE || profile == ACCU_RDP_0E_SERVICE_DIRECTION)) {
         const volatile uint16_t *const image = UncachedAddr(arena.color + GUARDS +
                                                 (color_image - report.framebuffer) / sizeof(uint16_t));
@@ -826,7 +826,7 @@ R0E_CODE static void r0e_scope(struct accu_result *result)
         return;
     accu_on_cleanup(r0e_restore);
     FIXTURE_CLEAR(PROBE_WORKSPACE);
-    const uint32_t scope = accu_memory_map_argument();
+    const uint32_t scope = accu_test_argument();
     const bool direction = scope == ACCU_RDP_0E_SERVICE_DIRECTION;
     const bool cadence = scope == ACCU_RDP_0E_ORIGIN_CADENCE;
     const bool origin = cadence || scope == ACCU_RDP_0E_COLOR_ORIGIN;

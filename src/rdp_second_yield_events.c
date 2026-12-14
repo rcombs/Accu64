@@ -11,6 +11,6 @@
 #include "rdp_second_yield.inc"
 
 ACCU_TEST_TABLE(accu_rdp_second_yield_event_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_EVENTS, "rdp.second-yield-events", test),
+    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_EVENTS, "rdp.second-yield-events", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

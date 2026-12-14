@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "cache_victim.h"
 #include "dcache_index_spacing.h"
 #include "dcache_index.h"
@@ -548,7 +549,7 @@ __attribute__((noinline)) static void accu_index_spacing(struct accu_result *res
     }
     if (!accu_cache_probe_claim_vi_irq(result))
         return;
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (profile == ACCU_INDEX_SPACING_COUNT_MODE) {
         accu_index_spacing_count(result);
         return;
@@ -633,13 +634,26 @@ done:
 __attribute__((section(".text.accu64.after_timing.index_spacing_dispatch")))
 static void accu_index_spacing_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_INDEX_SPACING_PUBLICATION_MODE)
+    if (accu_test_argument() == ACCU_INDEX_SPACING_PUBLICATION_MODE)
         accu_index_publication(result);
     else
         accu_index_spacing(result);
 }
 
+static const struct accu_parameter_range ranges_1361[] = {
+    {0x1, 0x4, 1, "Index spacing"},
+};
+
+static const struct accu_parameters parameters_1361 = {
+    .ranges = ranges_1361,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1361 = {
+    .parameters = &parameters_1361
+};
+
 ACCU_TEST_TABLE(accu_index_spacing_tests) = {
-    ACCU_ON_DEMAND(ACCU_INDEX_SPACING_ID, "cpu.dcache-index-writeback-spacing", accu_index_spacing_dispatch),
+    ACCU_ON_DEMAND(ACCU_INDEX_SPACING_ID, "cpu.dcache-index-writeback-spacing", accu_index_spacing_dispatch, .meta = &accu_meta_1361),
     {0},
 };

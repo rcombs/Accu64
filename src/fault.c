@@ -1,5 +1,5 @@
 #include "fault.h"
-#include "refresh.h"
+#include "test_policy.h"
 #include "test_overlay.h"
 
 #include <assert.h>
@@ -35,8 +35,7 @@ static void fault_handler(exception_t *exception)
     }
     uint32_t address;
     __asm__ volatile("mfc0 %0,$8" : "=r"(address));
-    accu_refresh_bank_fault();
-    accu_refresh_fault();
+    accu_services_fault();
     enum accu_kind kind = exception->code == expected_code ? ACCU_EXPECTED_FAULT : ACCU_FAULT;
     *active = (struct accu_result){kind, exception->regs->cr, exception->regs->epc, address};
     ++accu_exception_seen;
@@ -90,7 +89,7 @@ void accu_run_guarded(struct accu_row *row)
         run(active);
     }
     armed = false;
-    accu_refresh_cleanup(active);
+    accu_services_cleanup(active);
     if (cleanup)
         cleanup();
     cleanup = NULL;

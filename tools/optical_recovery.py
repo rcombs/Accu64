@@ -154,6 +154,13 @@ def _range_start(offsets, payload):
     for slot, offset in enumerate(offsets):
         if offset < 2 * len(offsets) or offset + decode.HEADER.size > len(payload):
             continue
+        if payload[offset:offset + 4] == b"AT64":
+            try:
+                trace = decode.decode(payload[offset:offset + decode.PAGE_BYTES])
+            except ValueError:
+                continue
+            starts[("trace", trace["id"], trace["crc32"], trace["bytes"], trace.get("chunk_bytes"), trace["page"] - slot)] += 1
+            continue
         magic, version, _, page, count, _ = decode.HEADER.unpack_from(payload, offset)
         if magic == b"AC64" and version == 1 and slot <= page < count:
             starts[page - slot] += 1
@@ -166,6 +173,12 @@ def _range_start(offsets, payload):
 def _packet_size(payload, offset):
     if offset + decode.HEADER.size > len(payload):
         return None
+    if payload[offset:offset + 4] == b"AT64":
+        version = payload[offset + 4]
+        header = {1: decode.TRACE_HEADER, 2: decode.TRACE_HEADER_V2, 4: decode.TRACE_HEADER_V4}.get(version)
+        if header is None or offset + header.size > len(payload):
+            return None
+        return header.size + payload[offset + (6 if version == 4 else 5)] + 4
     magic, version, count, *_ = decode.HEADER.unpack_from(payload, offset)
     if magic != b"AC64" or version != 1 or not 1 <= count <= 10:
         return None

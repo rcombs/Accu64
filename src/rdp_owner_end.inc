@@ -311,7 +311,7 @@ OWNER_END_CODE static bool end_trial(struct end_run *r, bool reverse, size_t cod
 
 OWNER_END_CODE static void terminal_owner_profile(struct accu_result *result)
 {
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (profile == ACCU_RDP_OWNER_FIFO_SCOPE) {
         fifo_profile(result);
         return;

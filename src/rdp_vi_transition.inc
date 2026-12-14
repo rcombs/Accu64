@@ -410,9 +410,9 @@ finished:
 
 VDT_CODE static void vi_transition_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_VI_TRANSITION)
+    if (accu_test_argument() == ACCU_RDP_VI_TRANSITION)
         vi_transition_scope(result);
-    else if (accu_memory_map_argument() == ACCU_RDP_VI_REMAINING)
+    else if (accu_test_argument() == ACCU_RDP_VI_REMAINING)
         vi_remaining_scope(result);
     else
         fifo_bursts_profile(result);

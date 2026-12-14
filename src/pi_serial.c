@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #define PROBE_ID ACCU_PI_SERIAL
 #define PROBE_WORKSPACE pi_serial
 #define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
@@ -243,6 +244,8 @@ static bool configure_video(void)
     return true;
 }
 
+extern bool accu_pi_line_epoch(unsigned line, uint32_t limit, uint32_t *stamp);
+
 static bool settle_video(struct trial *t)
 {
     if (!wait_line(522))
@@ -250,9 +253,12 @@ static bool settle_video(struct trial *t)
     t->setup_beam = vi[4];
     vi[9] = t->video ? VI_VISIBLE : 0;
     sync_bus();
-    if (!wait_line(0) || !wait_line(522) || !wait_line(LINE - 2) || !wait_line(LINE))
+    if (!wait_line(0) || !wait_line(522) || !wait_line(LINE - 2) ||
+        !accu_pi_line_epoch(LINE, TICKS_FROM_MS(40), &epoch))
         return false;
-    epoch = TICKS_READ();
+    /* The final VI sample and epoch precede any cached store or return.
+     * A wait_line() caller can reload an evicted return address before a
+     * subsequent Count read, shifting every DMA relative to scanout. */
     t->launch_beam = vi[4];
     return (t->launch_beam & 0x3fe) == LINE && vi[9] == (t->video ? VI_VISIBLE : 0);
 }
@@ -570,7 +576,32 @@ static void test(struct accu_result *result)
     accu_exact_scored(result, report.failed, BAD_RAW_TIMING);
 }
 
+enum pi_serial_profile accu_pi_serial_profile;
+
+static const struct accu_parameter_alias aliases_1443[] = {
+    {"phase", &accu_pi_serial_profile, 1, sizeof accu_pi_serial_profile},
+    {"audio", &accu_pi_serial_profile, 2, sizeof accu_pi_serial_profile},
+    {"cause", &accu_pi_serial_profile, 3, sizeof accu_pi_serial_profile},
+};
+
+static bool select_pi_profile(uint32_t value)
+{
+    if (value != 0 && value != 0xc0) return false;
+    accu_pi_serial_profile = value ? PI_SERIAL_PHASE : PI_SERIAL_DEFAULT;
+    return true;
+}
+
+static const struct accu_parameters parameters_1443 = {
+    .aliases = aliases_1443,
+    .alias_count = 3,
+    .select = select_pi_profile
+};
+
+const struct accu_test_meta accu_meta_1443 = {
+    .parameters = &parameters_1443
+};
+
 ACCU_TEST_TABLE(accu_pi_serial_tests) = {
-    {ACCU_PI_SERIAL, "pi.serial-dma", test},
+    {ACCU_PI_SERIAL, "pi.serial-dma", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1443},
     {0},
 };

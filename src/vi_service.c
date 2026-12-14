@@ -295,7 +295,7 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
     accu_on_cleanup(service_restore);
     *service_mi_mask = SERVICE_CLEAR_MASK;
     *service_mi_mask = SERVICE_SET_VI;
-    const bool standard = accu_memory_map_argument() == ACCU_VI_SERVICE_STANDARD_SCALE;
+    const bool standard = accu_test_argument() == ACCU_VI_SERVICE_STANDARD_SCALE;
     p->magic = standard ? SERVICE_STANDARD_MAGIC : SERVICE_MAGIC;
     p->version = standard ? 2 : 1;
     p->stride = sizeof(struct service_row);

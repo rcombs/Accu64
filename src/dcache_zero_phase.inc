@@ -533,23 +533,23 @@ static void test(struct accu_result *result)
     }
 #endif
 #ifdef ZERO_FIRST_STORE
-    if (accu_memory_map_argument() == ACCU_KSEG1_DWELL_MODE) {
+    if (accu_test_argument() == ACCU_KSEG1_DWELL_MODE) {
         /* The other prime is in the reserved pad one 2 KiB page below. */
         accu_kseg1_dwell(result, &memory.data[0], &memory.data[16],
                          &memory.pad[(CACHE_BYTES - 0x800 + 64) / 4]);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_VI_H_START_CADENCE) {
+    if (accu_test_argument() == ACCU_VI_H_START_CADENCE) {
         extern void accu_vi_h_start_cadence(struct accu_result *);
         accu_vi_h_start_cadence(result);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_VI_H_START_DPC) {
+    if (accu_test_argument() == ACCU_VI_H_START_DPC) {
         extern void accu_vi_h_start_dpc(struct accu_result *);
         accu_vi_h_start_dpc(result);
         return;
     }
-    if (accu_memory_map_argument() - ACCU_VI_H_START_EDGE_SCOPE <=
+    if (accu_test_argument() - ACCU_VI_H_START_EDGE_SCOPE <=
         ACCU_VI_H_START_CLEAR - ACCU_VI_H_START_EDGE_SCOPE) {
         extern void accu_vi_h_start_edge(struct accu_result *);
         accu_vi_h_start_edge(result);

@@ -137,7 +137,7 @@ void accu_pi_semantic_emit(unsigned id, const struct accu_result *r, struct text
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(id, name, fn) {id, name, fn, .emit = accu_pi_semantic_emit}
+#define ROW(id, name, fn) {id, name, fn, .emit = accu_pi_semantic_emit, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ((id) != 2000 ? ACCU_TEST_SLOW : 0)}
 ACCU_TEST_TABLE(accu_pi_semantic_tests) = {
     ROW(2000, "pi.dma.short-length-rounding", small),
     ROW(2001, "pi.dma.misaligned-footprint", misaligned),

@@ -133,7 +133,7 @@ void accu_cache_semantic_emit(unsigned id, const struct accu_result *r, struct t
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(id, name, fn) {id, name, fn, .emit = accu_cache_semantic_emit}
+#define ROW(id, name, fn) {id, name, fn, .emit = accu_cache_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cache_semantic_tests) = {
     ROW(1660, "cache.index-store-tag.hidden-dirty", manufactured),
     ROW(1661, "cache.hit-invalidate.retained-dirty", hit_inv),

@@ -353,6 +353,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_sp_dma_rows_tests) = {
-    {ACCU_SP_DMA_ROWS, "sp.dma-row-geometry", test},
+    {ACCU_SP_DMA_ROWS, "sp.dma-row-geometry", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

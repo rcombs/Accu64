@@ -216,6 +216,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_tmem_upload_order_tests) = {
-    {ACCU_RDP_TMEM_UPLOAD_ORDER, "rdp.tmem-upload-order", test},
+    {ACCU_RDP_TMEM_UPLOAD_ORDER, "rdp.tmem-upload-order", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

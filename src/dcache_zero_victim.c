@@ -6,6 +6,6 @@
 #include "dcache_zero_phase.inc"
 
 ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", test),
+    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

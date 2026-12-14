@@ -13,6 +13,6 @@
 #include "sp_cpu_queue.inc"
 
 ACCU_TEST_TABLE(accu_sp_cpu_queue_full_tests) = {
-    {ACCU_SP_INCOMING_FULL, "sp.incoming-full", test},
+    {ACCU_SP_INCOMING_FULL, "sp.incoming-full", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

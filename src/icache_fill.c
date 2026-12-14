@@ -233,6 +233,6 @@ report:
 }
 
 ACCU_TEST_TABLE(accu_icache_fill_tests) = {
-    ACCU_ON_DEMAND(ACCU_ICACHE_FILL, "cpu.icache-fill", test),
+    ACCU_ON_DEMAND(ACCU_ICACHE_FILL, "cpu.icache-fill", test, .flags = ACCU_TEST_QUIET),
     {0},
 };

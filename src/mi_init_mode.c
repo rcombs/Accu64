@@ -5,6 +5,6 @@
 #include "mi_init_mode.inc"
 
 ACCU_TEST_TABLE(accu_mi_init_mode_tests) = {
-    {ACCU_MI_INIT_MODE, "mi.init-mode", test},
+    {ACCU_MI_INIT_MODE, "mi.init-mode", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

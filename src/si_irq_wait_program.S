@@ -3,6 +3,7 @@
 
     .macro wait_program name, read_count
     .section .text.\name,"ax",@progbits
+    .balign 4
     .globl \name
     .ent \name
 \name:

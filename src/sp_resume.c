@@ -372,6 +372,6 @@ static void run(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_sp_resume_tests) = {
-    ACCU_ON_DEMAND(SP_RESUME_ID, "cpu.sp-completion-resume [ppm]", run),
+    ACCU_ON_DEMAND(SP_RESUME_ID, "cpu.sp-completion-resume [ppm]", run, .flags = ACCU_TEST_QUIET),
     {0},
 };

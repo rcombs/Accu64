@@ -200,7 +200,7 @@ WRAP(1) WRAP(2) WRAP(3) WRAP(4) WRAP(5)
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
-#define ROW(n, name) {FIRST + n, "cpu.reverse-endian." name, test##n, .emit = accu_re_semantic_emit}
+#define ROW(n, name) {FIRST + n, "cpu.reverse-endian." name, test##n, .emit = accu_re_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_re_semantic_tests) = {
     ROW(0, "load-privilege-matrix"),  ROW(1, "store-privilege-matrix"),
     ROW(2, "merge-load-offsets"),     ROW(3, "merge-store-offsets"),

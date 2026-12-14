@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "device_overlap.h"
 #include "ai_setup.h"
 #include "probe_capture.h"
@@ -816,20 +817,53 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 
 void accu_ai_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
-ACCU_TEST_TABLE(accu_ai_tests) = {
-#define REGISTER_BEAT(id, length, next, rate) {id, "AI " #length "/" #next " @" #rate, beat_##id, .emit = accu_ai_report},
-    AI_BEAT_CASES(REGISTER_BEAT)
-#undef REGISTER_BEAT
-#define DAC(id, rate, length, label) {id, "ai.dac." #rate "-" label, dac_##id, .observation = true, .on_demand = true, .emit = accu_ai_report},
-    DAC_CASES(DAC)
-#undef DAC
-    ACCU_OBSERVATION(416, "ai.dac.1520-queued-count", dac_416, .emit = accu_ai_report),
-    ACCU_ON_DEMAND(417, "ai.dac.adjacent-divider", dac_pair_full, .emit = accu_ai_report),
-    {421, "ai.dac.adjacent-divider-short", dac_pair_short, .emit = accu_ai_report},
-    {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case, .emit = accu_ai_report},
-    {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup, .emit = accu_ai_report},
+static const struct accu_parameter_range ranges_419[] = {
+    {0x1, 0x2, 1, "AI setup"},
+};
 
-    {AI_CONTINUITY_ID, "ai.dma-interrupt-masked-continuity", ai_continuity, .emit = accu_ai_report},
+static const struct accu_parameters parameters_419 = {
+    .ranges = ranges_419,
+    .range_count = 1
+};
+
+static uint32_t accu_ai_setup_enabled = 0;
+
+static const struct accu_catalog_setting setting_418 = {"AI setup diagnostics", "AI_SETUP", (uint32_t *)&accu_ai_setup_enabled, 1};
+
+const struct accu_test_meta accu_meta_418 = {
+    .catalog = &setting_418,
+    .catalog_modes = 2
+};
+
+const struct accu_test_meta accu_meta_419 = {
+    .parameters = &parameters_419,
+    .catalog = &setting_418,
+    .catalog_modes = 2
+};
+
+ACCU_TEST_TABLE(accu_ai_tests) = {
+    {400, "AI " "8" "/" "0" " @" "1520", beat_400, .emit = accu_ai_report},
+    {401, "AI " "16" "/" "0" " @" "1520", beat_401, .emit = accu_ai_report},
+    {402, "AI " "24" "/" "0" " @" "1520", beat_402, .emit = accu_ai_report},
+    {403, "AI " "64" "/" "0" " @" "1520", beat_403, .emit = accu_ai_report},
+    {404, "AI " "8" "/" "24" " @" "1520", beat_404, .emit = accu_ai_report},
+    {405, "AI " "24" "/" "8" " @" "1520", beat_405, .emit = accu_ai_report},
+    {406, "AI " "8" "/" "0" " @" "16382", beat_406, .emit = accu_ai_report},
+    {407, "AI " "16" "/" "0" " @" "16382", beat_407, .emit = accu_ai_report},
+    {408, "AI " "24" "/" "0" " @" "16382", beat_408, .emit = accu_ai_report},
+    {409, "AI " "64" "/" "0" " @" "16382", beat_409, .emit = accu_ai_report},
+    {410, "AI " "8" "/" "24" " @" "16382", beat_410, .emit = accu_ai_report},
+    {411, "AI " "24" "/" "8" " @" "16382", beat_411, .emit = accu_ai_report},
+    {412, "ai.dac." "1519" "-" "long-count", dac_412, .observation = 1, .on_demand = 1, .emit = accu_ai_report},
+    {413, "ai.dac." "1520" "-" "long-count", dac_413, .observation = 1, .on_demand = 1, .emit = accu_ai_report},
+    {414, "ai.dac." "1521" "-" "long-count", dac_414, .observation = 1, .on_demand = 1, .emit = accu_ai_report},
+    {415, "ai.dac." "1522" "-" "long-count", dac_415, .observation = 1, .on_demand = 1, .emit = accu_ai_report},
+    {416, "ai.dac.1520-queued-count", dac_416, 1, .emit = accu_ai_report, .flags = ACCU_TEST_SLOW},
+    {417, "ai.dac.adjacent-divider", dac_pair_full, 0, 1, .emit = accu_ai_report},
+    {421, "ai.dac.adjacent-divider-short", dac_pair_short, .emit = accu_ai_report},
+    {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case, .emit = accu_ai_report, .meta = &accu_meta_418},
+    {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup, .emit = accu_ai_report, .meta = &accu_meta_419},
+    {AI_CONTINUITY_ID, "ai.dma-interrupt-masked-continuity", ai_continuity, .emit = accu_ai_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

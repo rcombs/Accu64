@@ -218,7 +218,7 @@ static void sp_io_full(struct accu_result *r)
 void accu_sp_io_full_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_sp_io_tests) = {
-    {SP_IO_FULL_ID, "SP CPU I/O full and decay", sp_io_full, .emit = accu_sp_io_full_report},
+    {SP_IO_FULL_ID, "SP CPU I/O full and decay", sp_io_full, .emit = accu_sp_io_full_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 

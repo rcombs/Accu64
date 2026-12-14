@@ -267,7 +267,7 @@ static STARTUP_LATE(reset) void si_reset_startup(struct accu_result *result, uns
 
 static STARTUP_LATE(reset_one) void si_reset_one_scope(struct accu_result *result)
 {
-    if (accu_memory_map_argument())
+    if (accu_test_argument())
         si_reset_startup(result, SI_BURST_RESET_1, 1);
     else
         si_burst_reset_1(result);
@@ -275,7 +275,7 @@ static STARTUP_LATE(reset_one) void si_reset_one_scope(struct accu_result *resul
 
 static STARTUP_LATE(reset_four) void si_reset_four_scope(struct accu_result *result)
 {
-    if (accu_memory_map_argument())
+    if (accu_test_argument())
         si_reset_startup(result, SI_BURST_RESET_4, 4);
     else
         si_burst_reset_4(result);
@@ -519,7 +519,7 @@ static ABSENT_LATE(sweep) void si_reset_absent(struct accu_result *result)
 
 static ABSENT_LATE(profile) void si_reset_four_profile(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SI_RESET_ABSENT_SCOPE)
+    if (accu_test_argument() == ACCU_SI_RESET_ABSENT_SCOPE)
         si_reset_absent(result);
     else
         si_reset_four_scope(result);

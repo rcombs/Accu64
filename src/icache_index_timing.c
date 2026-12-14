@@ -250,6 +250,6 @@ finish:
 }
 
 ACCU_TEST_TABLE(accu_icache_index_timing_tests) = {
-    ACCU_ON_DEMAND(IC_INDEX_ID, "cpu.icache-index-invalidate", test),
+    ACCU_ON_DEMAND(IC_INDEX_ID, "cpu.icache-index-invalidate", test, .flags = ACCU_TEST_QUIET),
     {0},
 };

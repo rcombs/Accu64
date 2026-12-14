@@ -235,6 +235,6 @@ static void read_clock(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_vi_read_clock_tests) = {
-    {ACCU_VI_READ_CLOCK, "vi.mmio-read-clock", read_clock},
+    {ACCU_VI_READ_CLOCK, "vi.mmio-read-clock", read_clock, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

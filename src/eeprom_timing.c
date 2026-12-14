@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "eeprom_timing.h"
 #include "rdram_fixtures.h"
 
@@ -535,7 +536,7 @@ static void eeprom_quick_write(struct accu_result *result)
 __attribute__((noinline, section(".text.accu64.after_scopes.final.1.eeprom_read"))) static
 void eeprom_read_profile(struct accu_result *result)
 {
-    const uint32_t argument = accu_memory_map_argument();
+    const uint32_t argument = accu_test_argument();
     if (argument == ACCU_SI_STARTUP_SCOPE)
         accu_si_eeprom_read_scope(result);
     else if (argument == ACCU_SI_EEPROM_IRQ_SCOPE)
@@ -546,11 +547,39 @@ void eeprom_read_profile(struct accu_result *result)
 
 void accu_eeprom_timing_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
+static const struct accu_parameter_range ranges_589[] = {
+    {0x4, 0x8, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_589 = {
+    .ranges = ranges_589,
+    .range_count = 1
+};
+
+static const struct accu_detail detail_588 = {"8-byte blocks", ACCU_DETAIL_DECIMAL};
+
+static const struct accu_detail detail_589 = {"CP0 Count", ACCU_DETAIL_DECIMAL};
+
+static const struct accu_detail detail_590 = {"CP0 Count", ACCU_DETAIL_DECIMAL};
+
+const struct accu_test_meta accu_meta_588 = {
+    .detail = &detail_588
+};
+
+const struct accu_test_meta accu_meta_589 = {
+    .parameters = &parameters_589,
+    .detail = &detail_589
+};
+
+const struct accu_test_meta accu_meta_590 = {
+    .detail = &detail_590
+};
+
 ACCU_TEST_TABLE(accu_eeprom_timing_tests) = {
-    ACCU_ON_DEMAND(EEPROM_TIMING_ID, "si.eeprom.write-timing", eeprom_timing, .emit = accu_eeprom_timing_report),
-    ACCU_OBSERVATION(EEPROM_IDENTITY_ID, "si.eeprom.identity", eeprom_identity, .emit = accu_eeprom_timing_report),
-    ACCU_OBSERVATION(EEPROM_READ_TIMING_ID, "si.eeprom.read-timing", eeprom_read_profile, .emit = accu_eeprom_timing_report),
-    ACCU_OBSERVATION(EEPROM_QUICK_WRITE_ID, "si.eeprom.quick-writeback", eeprom_quick_write, .emit = accu_eeprom_timing_report),
+    ACCU_ON_DEMAND(EEPROM_TIMING_ID, "si.eeprom.write-timing", eeprom_timing, .emit = accu_eeprom_timing_report, .flags = ACCU_TEST_QUIET),
+    ACCU_OBSERVATION(EEPROM_IDENTITY_ID, "si.eeprom.identity", eeprom_identity, .emit = accu_eeprom_timing_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_588),
+    ACCU_OBSERVATION(EEPROM_READ_TIMING_ID, "si.eeprom.read-timing", eeprom_read_profile, .emit = accu_eeprom_timing_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_589),
+    ACCU_OBSERVATION(EEPROM_QUICK_WRITE_ID, "si.eeprom.quick-writeback", eeprom_quick_write, .emit = accu_eeprom_timing_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_590),
     {0},
 };
 

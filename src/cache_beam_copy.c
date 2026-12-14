@@ -365,7 +365,7 @@ void accu_cache_sustain_timing(struct accu_result *);
 
 BEAM_LATE(dispatch) void accu_cache_sustain(struct accu_result *result)
 {
-    const uint32_t scope = accu_memory_map_argument();
+    const uint32_t scope = accu_test_argument();
     if (scope >= ACCU_CACHE_BEAM_FIRST)
         accu_cache_beam_first_profile(result, scope);
     else if (scope == ACCU_CACHE_BEAM_COPY || scope == ACCU_CACHE_BEAM_STORES)

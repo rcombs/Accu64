@@ -288,7 +288,7 @@ report:
 
 static HFP_TEXT(dispatch_other) void hfp_dispatch_other(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == HFP_SCOPE)
+    if (accu_test_argument() == HFP_SCOPE)
         hfp_run(result);
     else
         run_other_scope(result);

@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "device_overlap.h"
 #include "fault.h"
 #include "memory_map.h"
@@ -572,7 +573,7 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_ai_video(result))
         return;
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     const unsigned version = profile == ACCU_TLB_BYTE_COPY_CROSSING ? COPY_CROSSING :
         profile == ACCU_TLB_BYTE_COPY_SCALE ? COPY_SCALE :
         profile == ACCU_TLB_BYTE_COPY_BOUNDARIES ? COPY_BOUNDARIES : COPY_LONG;
@@ -625,7 +626,22 @@ static void test(struct accu_result *result)
     accu_exact_scored(result, r->errors, BAD_TIMING);
 }
 
+static const struct accu_parameter_range ranges_1450[] = {
+    {0x4, 0x4, 4, "Scope"},
+    {0x8, 0x8, 4, "Scope"},
+    {0x10, 0x10, 4, "Scope"},
+};
+
+static const struct accu_parameters parameters_1450 = {
+    .ranges = ranges_1450,
+    .range_count = 3
+};
+
+const struct accu_test_meta accu_meta_1450 = {
+    .parameters = &parameters_1450
+};
+
 ACCU_TEST_TABLE(accu_tlb_byte_copy_tests) = {
-    ACCU_ON_DEMAND(ACCU_TLB_BYTE_COPY, "cpu.tlb-byte-copy", test),
+    ACCU_ON_DEMAND(ACCU_TLB_BYTE_COPY, "cpu.tlb-byte-copy", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1450),
     {0},
 };

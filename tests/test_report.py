@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import zlib
 
-from tools import check_text, decode
+from tools import check_text, decode, decode_video
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,14 +47,15 @@ static int print_skip_summary(void)
     return 0;
 }
 
-static int print_trace(void)
+static int print_trace(unsigned bytes)
 {
-    uint8_t data[256], packet[ACCU_PACKET_MAX];
-    for (unsigned i = 0; i < sizeof data; ++i)
+    static uint8_t data[861064];
+    uint8_t packet[ACCU_PACKET_MAX];
+    for (unsigned i = 0; i < bytes; ++i)
         data[i] = i;
-    const uint32_t crc = accu_report_crc32(data, sizeof data);
-    for (unsigned page = 0; page < 2; ++page) {
-        accu_trace_packet(packet, 1505, data, sizeof data, page, crc);
+    const uint32_t crc = accu_report_crc32(data, bytes);
+    for (unsigned page = 0; page < (bytes + ACCU_TRACE_CHUNK - 1) / ACCU_TRACE_CHUNK; ++page) {
+        accu_trace_packet(packet, 1505, data, bytes, page, crc);
         if (fwrite(packet, sizeof packet, 1, stdout) != 1)
             return 1;
     }
@@ -64,7 +65,9 @@ static int print_trace(void)
 int main(int argc, char **argv)
 {
     if (argc > 1 && argv[1][0] == 't')
-        return print_trace();
+        return print_trace(256);
+    if (argc > 1 && argv[1][0] == 'l')
+        return print_trace(861064);
     if (argc > 1)
         return print_skip_summary();
     static const struct accu_test tests[] = {
@@ -129,6 +132,7 @@ class ReportTest(unittest.TestCase):
             cls.encoded_summary = data[2 * decode.PAGE_BYTES:]
             cls.skip_summary = subprocess.check_output([path / "report", "skips"], text=True)
             cls.trace = subprocess.check_output([path / "report", "trace"])
+            cls.large_trace = subprocess.check_output([path / "report", "large"])
 
     def test_c_trace_round_trip(self):
         expected = bytes(range(256))
@@ -142,6 +146,22 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(chunk["page"], index)
             self.assertEqual(chunk["pages"], 2)
         self.assertEqual(bytes.fromhex(first["payload"] + last["payload"]), expected)
+
+    def test_large_capture_round_trip(self):
+        collector = decode_video.Collector()
+        payload = bytearray()
+        for offset in range(0, len(self.large_trace), decode.PAGE_BYTES):
+            chunk = decode.decode(self.large_trace[offset:offset + decode.PAGE_BYTES])
+            collector.add(chunk, 0)
+            payload.extend(bytes.fromhex(chunk["payload"]))
+        self.assertEqual(payload, (bytes(range(256)) * 3364)[:861064])
+        trace, = collector.trace_report(None)
+        self.assertTrue(trace["complete"])
+        self.assertEqual(trace["bytes"], 861064)
+        damaged = bytearray(self.large_trace[:decode.PAGE_BYTES])
+        damaged[30] ^= 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            decode.decode(damaged)
 
     def test_round_trip(self):
         pages = decode.decode_export(self.data)

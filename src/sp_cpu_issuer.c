@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "memory_map.h"
@@ -258,11 +259,11 @@ void accu_sp_store_burst(struct accu_result *);
 
 static void test(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SP_STORE_BURST_MODE) {
+    if (accu_test_argument() == ACCU_SP_STORE_BURST_MODE) {
         accu_sp_store_burst(result);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_SP_READ_PHASE_MODE) {
+    if (accu_test_argument() == ACCU_SP_READ_PHASE_MODE) {
         accu_sp_read_phase(result);
         return;
     }
@@ -309,7 +310,20 @@ static void test(struct accu_result *result)
     accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 
+static const struct accu_parameter_range ranges_1492[] = {
+    {0x1, 0x2, 1, "SP issuer"},
+};
+
+static const struct accu_parameters parameters_1492 = {
+    .ranges = ranges_1492,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1492 = {
+    .parameters = &parameters_1492
+};
+
 ACCU_TEST_TABLE(accu_sp_cpu_issuer_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CPU_ISSUER, "sp.cpu-issuer", test),
+    ACCU_ON_DEMAND(ACCU_SP_CPU_ISSUER, "sp.cpu-issuer", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1492),
     {0},
 };

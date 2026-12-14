@@ -62,7 +62,7 @@ static void count_wait(struct accu_result *r)
 }
 
 ACCU_TEST_TABLE(accu_si_irq_wait_tests) = {
-    {586, "SI IRQ during GPR-only wait", gpr_wait},
-    {587, "SI IRQ during Count-read wait", count_wait},
+    {586, "SI IRQ during GPR-only wait", gpr_wait, .flags = ACCU_TEST_QUIET},
+    {587, "SI IRQ during Count-read wait", count_wait, .flags = ACCU_TEST_QUIET},
     {0},
 };

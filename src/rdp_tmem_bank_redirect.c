@@ -147,6 +147,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_rdp_tmem_bank_redirect_tests) = {
-    {ACCU_RDP_TMEM_BANK_REDIRECT, "rdp.tmem-bank-redirect", test},
+    {ACCU_RDP_TMEM_BANK_REDIRECT, "rdp.tmem-bank-redirect", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

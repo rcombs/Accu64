@@ -8,7 +8,7 @@
 #define ACCU_GRID_ROWS 16
 #define ACCU_PACKET_MAX (ACCU_GRID_COLUMNS * ACCU_GRID_ROWS / 8)
 #define ACCU_BUILD_LABEL_BYTES 14
-#define ACCU_TRACE_CHUNK (ACCU_PACKET_MAX - 22)
+#define ACCU_TRACE_CHUNK (ACCU_PACKET_MAX - 28)
 
 struct accu_row {
     const struct accu_test *test;
@@ -42,8 +42,11 @@ size_t accu_summary_packet(uint8_t *out, const struct accu_summary *, uint32_t g
 size_t accu_packet(uint8_t *out, const struct accu_row *rows, size_t count,
                    uint16_t page, uint16_t pages, uint32_t generation);
 uint32_t accu_report_crc32(const uint8_t *data, size_t bytes);
+uint32_t accu_report_crc32_update(uint32_t crc, const uint8_t *data, size_t bytes);
+void accu_trace_packet_slice(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t *slice,
+                             uint32_t bytes, unsigned page, uint32_t checksum);
 void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t *data,
-                       uint16_t bytes, unsigned page, uint32_t checksum);
+                       uint32_t bytes, unsigned page, uint32_t checksum);
 int64_t accu_offset(const struct accu_result *);
 int64_t accu_outside(const struct accu_result *);
 const char *accu_kind_name(uint32_t kind);

@@ -1886,7 +1886,7 @@ static void test(struct accu_result *result)
         return;
     }
 #ifdef ACCU64_RDP_POST_SP_DEPTH
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     const bool placement_scope = profile == ACCU_RDP_DEPTH_PLACEMENT_SCOPE;
     const bool reciprocal = profile == ACCU_RDP_DEPTH_MIXED_RECIPROCAL_SCOPE;
     const bool mixed_scope = reciprocal || profile == ACCU_RDP_DEPTH_MIXED_SCOPE;

@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "memory_map.h"
@@ -410,11 +411,11 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
 
 static void fifo_phase(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_AI_GRAPHICS_SCOPE) {
+    if (accu_test_argument() == ACCU_AI_GRAPHICS_SCOPE) {
         graphics_promotion(result);
         return;
     }
-    const unsigned scope = accu_memory_map_argument();
+    const unsigned scope = accu_test_argument();
     if (scope == ACCU_AI_IDLE_REFILL_SCOPE || scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE) {
         measure_idle_refill(result, scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE);
         return;
@@ -485,7 +486,20 @@ static void fifo_phase(struct accu_result *result)
     accu_exact_scored(result, report.failed, BAD_PHASE_TIME);
 }
 
+static const struct accu_parameter_range ranges_1402[] = {
+    {0x1, 0x3, 1, "AI refill"},
+};
+
+static const struct accu_parameters parameters_1402 = {
+    .ranges = ranges_1402,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1402 = {
+    .parameters = &parameters_1402
+};
+
 ACCU_TEST_TABLE(accu_ai_fifo_phase_tests) = {
-    {ACCU_AI_FIFO_PHASE, "ai.fifo-retrace-phase", fifo_phase},
+    {ACCU_AI_FIFO_PHASE, "ai.fifo-retrace-phase", fifo_phase, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1402},
     {0},
 };

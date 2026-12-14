@@ -439,7 +439,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
-    const unsigned profile = accu_memory_map_argument();
+    const unsigned profile = accu_test_argument();
     if (profile == ACCU_RDP_PUBLICATION_FOOTPRINT)
         raster_footprint(result);
     else if (profile == ACCU_RDP_PUBLICATION_NARROW)

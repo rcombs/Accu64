@@ -225,7 +225,7 @@ static MIX_CODE void score_hot(struct accu_result *result, const struct mix_repo
 
 static MIX_CODE void mixed(struct accu_result *result)
 {
-    const bool visible = accu_memory_map_argument() == COP1_MIX_VISIBLE;
+    const bool visible = accu_test_argument() == COP1_MIX_VISIBLE;
     struct mix_report *const report = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const code = ACCU_SCRATCH_ARRAY(fill_end_code, uint32_t);
     uint32_t *const target = accu_cop1_cache_window + COP1_WINDOW_INDEX / sizeof *target;
@@ -297,7 +297,7 @@ static MIX_CODE void mixed(struct accu_result *result)
 
 MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
-    if (!accu_memory_map_argument()) {
+    if (!accu_test_argument()) {
         accu_cop1_edges(result);
         return;
     }

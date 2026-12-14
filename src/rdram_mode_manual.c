@@ -1,3 +1,4 @@
+#include "test_policy.h"
 #include "boot_probe.h"
 #include "fault.h"
 #include "memory_map.h"
@@ -307,15 +308,15 @@ static void sweep(volatile struct manual_packet *p)
 
 static void test(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDRAM_MODE_ROUTE) {
+    if (accu_test_argument() == ACCU_RDRAM_MODE_ROUTE) {
         test_routing(result);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_RDRAM_MODE_WIDTH) {
+    if (accu_test_argument() == ACCU_RDRAM_MODE_WIDTH) {
         test_widths(result);
         return;
     }
-    if (accu_memory_map_argument() == ACCU_RDRAM_MODE_PLACEMENT) {
+    if (accu_test_argument() == ACCU_RDRAM_MODE_PLACEMENT) {
         test_placement(result);
         return;
     }
@@ -381,7 +382,20 @@ static void test(struct accu_result *result)
     accu_exact(result, p->failed, 0);
 }
 
+static const struct accu_parameter_range ranges_1504[] = {
+    {0x4, 0x6, 1, "RDRAM mode"},
+};
+
+static const struct accu_parameters parameters_1504 = {
+    .ranges = ranges_1504,
+    .range_count = 1
+};
+
+const struct accu_test_meta accu_meta_1504 = {
+    .parameters = &parameters_1504
+};
+
 ACCU_TEST_TABLE(accu_rdram_mode_manual_tests) = {
-    ACCU_ON_DEMAND(ID, "memory.rdram-mode-manual", test),
+    ACCU_ON_DEMAND(ID, "memory.rdram-mode-manual", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1504),
     {0},
 };

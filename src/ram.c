@@ -51,6 +51,6 @@ static void expansion_regions(struct accu_result *r)
 }
 
 ACCU_TEST_TABLE(accu_ram_tests) = {
-    ACCU_OBSERVATION(1130, "ram.expansion-regions", expansion_regions),
+    ACCU_OBSERVATION(1130, "ram.expansion-regions", expansion_regions, .flags = ACCU_TEST_SLOW),
     {0},
 };

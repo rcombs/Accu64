@@ -218,7 +218,7 @@ static CONTROL_LATE(run) void si_posted_control(struct accu_result *result)
 
 static CONTROL_LATE(dispatch) void si_posted_profiles(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_SI_POSTED_CONTROL_SCOPE)
+    if (accu_test_argument() == ACCU_SI_POSTED_CONTROL_SCOPE)
         si_posted_control(result);
     else
         si_posted_scope(result);

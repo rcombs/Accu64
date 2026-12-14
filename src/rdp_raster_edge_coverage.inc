@@ -204,7 +204,7 @@ finished:
 
 static EDGE_COVERAGE_CODE void edge_coverage_dispatch(struct accu_result *result)
 {
-    if (accu_memory_map_argument() == ACCU_RDP_PUBLICATION_EDGE_COVERAGE)
+    if (accu_test_argument() == ACCU_RDP_PUBLICATION_EDGE_COVERAGE)
         raster_edge_coverage(result);
     else
         accu_rdp_publication_select(result);
