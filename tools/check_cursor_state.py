@@ -149,7 +149,8 @@ def production_studies(body):
             lines.append(line)
         elif lines is not None and line.startswith('ACCU64/1 END '):
             if cfg is not None:
-                if row is None or row[2]!='MATCH' or int(row[3],16):
+                if row is None or not ((row[2]=='MATCH' and int(row[3],16)==0) or
+                                       (row[2]=='TIMING_MATCH' and int(row[7])==0)):
                     raise ValueError('Production cursor row failed')
                 if len(cfg)!=6:raise ValueError('Incomplete cursor configuration')
                 key=tuple([*cfg,*lines])

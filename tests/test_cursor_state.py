@@ -108,6 +108,12 @@ class CursorStateTests(unittest.TestCase):
         self.assertEqual(replay['phase_summary'],[])
 
         with self.assertRaisesRegex(ValueError,'row failed'):production_studies(batch.replace('396 MATCH 00000000','396 DIFFERENT 00000001'))
+        row = '396 MATCH 00000000 00000000 00000000'
+        passing = batch.replace(row, '396 TIMING_MATCH 128 -384 640 +0 +0')
+        self.assertEqual(production_studies(passing), production_studies(batch))
+        failing = batch.replace(row, '396 TIMING_MATCH 641 -384 640 +513 +1')
+        with self.assertRaisesRegex(ValueError, 'row failed'):
+            production_studies(failing)
         with self.assertRaisesRegex(ValueError,'complete|Incomplete'):production_studies(batch.rsplit('ACCU64/1 END',1)[0])
         with self.assertRaisesRegex(ValueError,'mismatched'):production_studies(batch.replace('END 1','END 2'))
 
