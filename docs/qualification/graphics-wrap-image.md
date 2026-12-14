@@ -5,11 +5,11 @@
 
 Qualification date: 2026-12-14.
 
-Source `9f92d0e2830ec4b55e6dc9228bcaa33ba70d4eec` is based on main
-`133453c77667d953f16e54e5418359b678e4e887`, with libdragon
+Source `770b5745b5bf445295981bebcc587a56650e634d` is based on main
+`66cae67df432d215f761576e0cbd46ca6ac6cad1`, with libdragon
 `e356bf3f56f7afbf7e5246329562f145965cfdfc`. The default 4 MiB build has
 no build-time exclusions. Qualified ROM SHA-256:
-`65c7a08e65ac42173e81c8eabdb8d58802294fd99a18b907f71b4b092edd22ea`.
+`56b0b50357ffab006e734f51d5f6e9ca442691bf9efcd7147bdbcfe49f8aecb6`.
 An isolated build produces identical ROM bytes.
 
 ## Complete path by construction
@@ -60,19 +60,26 @@ TIMING_MATCH becomes MATCH.
 
 Three additional #1151 runs and two #1145 runs pass in the same boot.
 The six fresh #1151 executions, including the full-suite visits, contain
-36 trials: final-SP-to-successor brackets are +75,611…+76,512 Count and
-terminal-CURRENT-to-DP brackets are +155,032…+155,355. The original
+36 trials: final-SP-to-successor brackets are +75,605…+76,517 Count and
+terminal-CURRENT-to-DP brackets are +155,033…+155,354. The original
 +74,000…+77,500 and +154,000…+157,500 limits are unchanged. All nine USB
 generations have complete, consistent row IDs and zero issues. The clean
 candidate gate skips booting the prepared main ROM. The lease ends with
 console power off and neutral-controller restoration confirmed.
+
+The initial full cold/warm/shuffled gate on main `133453c7` also passed,
+using source `9f92d0e2` and ROM
+`65c7a08e65ac42173e81c8eabdb8d58802294fd99a18b907f71b4b092edd22ea`.
+When main advanced with LoadBlock code, the branch was rebased and the full
+hardware gate repeated for the source and ROM identified above. The initial
+runs remain in archive `graphics-wrap-image-65c7a08e65ac`.
 
 Earlier scoped controls pass both rows on the assembly prototype and main.
 Their 24 fresh timing trials give successor ranges +75,609…+76,476 and
 +75,745…+76,599 respectively, with all drain intervals in range. A local
 helper's post-capture summary pathname failed after restoration; complete
 transcripts were independently checked and the original diagnostic retained.
-A trailing JSON formatting error in the full-run helper was also corrected
+A trailing JSON formatting error in the initial full-run helper was corrected
 with its original output retained. Neither changed a ROM verdict or USB log.
 
 Both implementation/documentation commit boundaries build independently and
@@ -87,7 +94,7 @@ The summary and results images come from warm batch 2, followed by the
 All three scaled images were visually inspected and replace the checked-in
 summary, multicolor results and timing images.
 
-Archive `graphics-wrap-image-65c7a08e65ac` retains the exact ROMs/ELFs, source
+Archive `graphics-wrap-image-56b0b50357ff` retains the exact ROMs/ELFs, source
 snapshots and commit bundle, baseline and scoped controls, complete USB logs,
 setup/receiver metadata, seed, build/host logs, screenshots and verification
 receipts. Documentation-only packaging reuses these console runs after the
