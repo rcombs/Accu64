@@ -1,4 +1,6 @@
 #include "test_policy.h"
+#include "rdp_wrap_program.h"
+#include "scratch_code.h"
 #include "rdp_test.h"
 #include "dmem_bandwidth.h"
 #include "rdp_vi_retrace.h"
@@ -1417,9 +1419,6 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
     }
 }
 
-extern const uint8_t accu_wrap_observer_start[], accu_wrap_observer_end[];
-static bool prepare_wrap_observer;
-
 static bool begin_yield(struct yield_poll *poll, uint32_t start_bus, bool with_ai)
 {
     struct yield_run *r = poll->out;
@@ -1430,12 +1429,6 @@ static bool begin_yield(struct yield_poll *poll, uint32_t start_bus, bool with_a
     dma_barrier();
     dpc[DPC_END] = start_bus;
     dma_barrier();
-    if (prepare_wrap_observer) {
-        /* Fill the entire launch/poll/drain path before field alignment and
-         * the epoch. Its linked 4 KiB range has distinct I-cache indices. */
-        for (const uint8_t *p = accu_wrap_observer_start; p < accu_wrap_observer_end; p += 32)
-            __asm__ volatile("cache 0x14,0(%0)" :: "r"(p) : "memory");
-    }
     if (!paced_wait_line(YIELD_PHASE - 2) || !paced_wait_line(YIELD_PHASE) ||
         dpc[DPC_END] != start_bus || (dpc[DPC_STATUS] & DPC_BUSY)) {
         r->failed = 1;
@@ -1562,7 +1555,6 @@ enum graphics_program { GRAPHICS_YIELD, GRAPHICS_PRODUCER, GRAPHICS_CENSUS, GRAP
 __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base,
                                              enum graphics_program program)
 {
-    prepare_wrap_observer = false;
     static const uint32_t mode[14] = {
         PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
         0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
@@ -1724,26 +1716,9 @@ enum {
     WRAP_MID_WORDS = 2 * 6, WRAP_HIGH_OFFSET = 256,
     WRAP_FIRST_COLOR = 0x9c679c67, WRAP_TAIL_ROW = 16,
     WRAP_FLAGS = START_VALID | END_VALID,
-    WRAP_FREEZE = 2, WRAP_AUDIO_SECOND = 21000, WRAP_GRAPHICS_FINAL = 25000,
+    WRAP_FREEZE = 2, WRAP_GRAPHICS_FINAL = 25000,
     WRAP_SETUP = 1, WRAP_SP = 2, WRAP_BACKLOG = 4, WRAP_PENDING = 8,
     WRAP_HANDOFF = 16, WRAP_DP = 32, WRAP_SURFACE = 64, WRAP_AI = 128,
-};
-
-struct wrap_snapshot {
-    struct rdp_vi_bracket tick;
-    uint32_t start, end, current, status, mi;
-};
-
-struct wrap_sp {
-    struct rdp_vi_bracket release, irq;
-    uint32_t pc, status, mi, after_ack;
-};
-
-struct live_wrap_run {
-    struct wrap_snapshot edge[YIELD_EVENTS], handoff, terminal;
-    struct wrap_sp sp[YIELD_EVENTS];
-    struct rdp_vi_bracket dp, ack, current;
-    uint32_t ai[2], beam, after_ack, failed, pixels[4];
 };
 
 /* Keep the live drain snapshot and renderer-tail trial at fixed cache indices. */
@@ -1753,6 +1728,25 @@ struct wrap_workspace {
 };
 #define wrap_work (*(struct wrap_workspace *)ACCU_SCRATCH(paced_wrap_work))
 ACCU_SCRATCH_CHECK(paced_wrap_work, sizeof wrap_work, 16);
+ACCU_SCRATCH_CHECK(paced_wrap_code, WRAP_IMAGE_BYTES, 32);
+ACCU_SCRATCH_CHECK(paced_wrap_plan, sizeof(struct wrap_plan), 16);
+ACCU_SCRATCH_BEFORE(paced_wrap_code, paced_scanout);
+ACCU_SCRATCH_BEFORE(paced_wrap_work, paced_wrap_plan);
+ACCU_SCRATCH_BEFORE(paced_wrap_plan, frame_commands);
+_Static_assert((ACCU_paced_wrap_work_OFFSET & 0x1fff) + ACCU_paced_wrap_work_BYTES <=
+                   (ACCU_paced_wrap_plan_OFFSET & 0x1fff) &&
+               (ACCU_paced_wrap_plan_OFFSET & 0x1fff) + ACCU_paced_wrap_plan_BYTES <= 0x2000,
+               "Copied wrap live state occupies distinct data-cache indices");
+_Static_assert(WRAP_GFX_ENTRY == RSP_GFX_ENTRY && WRAP_AUDIO_ENTRY == RSP_AUDIO_ENTRY &&
+               WRAP_GFX_RESUME == RSP_GFX_PACED_RESUME &&
+               WRAP_OBSERVATION == RSP_GFX_OBSERVATION &&
+               WRAP_AI_BYTES == OVERLAP_AI_BYTES && WRAP_AI_NEXT == OVERLAP_AI_NEXT &&
+               WRAP_AUDIO_FIRST == AUDIO_FIRST &&
+               WRAP_GFX_SECOND == GRAPHICS_RESUME && WRAP_AUDIO_SECOND == 21000 &&
+               WRAP_GFX_FINAL == WRAP_GRAPHICS_FINAL,
+               "Copied wrap image shares the producer's entries and schedule");
+_Static_assert(offsetof(struct wrap_workspace, trial) == 32 && YIELD_EVENTS == WRAP_EVENTS,
+               "Copied wrap image's private snapshot and event count");
 
 /* Uses the gap below the RI timing workspace. */
 static struct live_wrap_run live_wrap[YIELD_REPEATS][WRAP_ARMS]
@@ -1778,23 +1772,6 @@ __attribute__((cold)) static struct wrap_snapshot wrap_snapshot(uint32_t start)
     return s;
 }
 
-static inline __attribute__((always_inline)) void copy_wrap_snapshot(
-    volatile struct wrap_snapshot *out, const volatile struct wrap_snapshot *in)
-{
-    out->tick.lo = in->tick.lo;
-    out->tick.hi = in->tick.hi;
-    out->start = in->start;
-    out->end = in->end;
-    out->current = in->current;
-    out->status = in->status;
-    out->mi = in->mi;
-}
-
-__attribute__((cold, noinline)) static void wrap_drain_snapshot(uint32_t start)
-{
-    read_wrap_snapshot(&wrap_work.snapshot, start);
-}
-
 __attribute__((cold)) static void wrap_commands(void)
 {
     _Static_assert(WRAP_HIGH_OFFSET + PACED_COMMAND_WORDS + 2 * WRAP_PAD <=
@@ -1814,62 +1791,8 @@ __attribute__((cold)) static void wrap_commands(void)
     data_cache_hit_writeback(frame_commands, sizeof frame_commands);
 }
 
-__attribute__((cold)) static void wrap_drain(struct live_wrap_run *out, struct yield_poll *p,
-                                             uint32_t next, uint32_t end)
-{
-    /* Read the clock rate and poll epoch before entering the timed loop. */
-    const uint32_t limit = TICKS_FROM_MS(30);
-    const uint32_t start = p->start;
-    const struct wrap_snapshot *const s = &wrap_work.snapshot;
-    uint32_t last_dp_clear = p->last_dp_clear, last_short = p->last_current_short;
-    if (p->out->current.hi)
-        out->current = p->out->current;
-    while (TICKS_READ() - start < limit) {
-        if (out->handoff.tick.hi && out->current.hi) {
-            /* Once both DPC edges have been captured, poll only the DP
-             * interrupt so DPC reads do not contend with the renderer. */
-            const uint32_t before = TICKS_READ() - start;
-            if (!(*mi_interrupt & MI_DP)) {
-                last_dp_clear = before;
-                continue;
-            }
-            out->dp = (struct rdp_vi_bracket){last_dp_clear, TICKS_READ() - start};
-            wrap_drain_snapshot(start);
-            break;
-        }
-        wrap_drain_snapshot(start);
-        if (!out->handoff.tick.hi && s->end == end &&
-            s->current >= next && s->current <= end && !(s->status & WRAP_FLAGS))
-            copy_wrap_snapshot(&out->handoff, s);
-        if (!out->current.hi) {
-            if (s->current == end)
-                out->current = (struct rdp_vi_bracket){last_short, s->tick.hi};
-            else
-                last_short = s->tick.lo;
-        }
-        if (s->mi & MI_DP) {
-            out->dp = (struct rdp_vi_bracket){last_dp_clear, s->tick.hi};
-            break;
-        }
-        last_dp_clear = s->tick.lo;
-    }
-    if (!out->dp.hi)
-        return;
-    copy_wrap_snapshot(&out->terminal, s);
-    out->ack.lo = TICKS_READ() - start;
-    *mi_mode = 0x800;
-    dma_barrier();
-    out->ack.hi = TICKS_READ() - start;
-    out->after_ack = *mi_interrupt;
-    paced_inflight = false;
-}
-
 __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wrapped)
 {
-    static const uint32_t schedule[] = {0, AUDIO_FIRST, GRAPHICS_RESUME,
-                                        WRAP_AUDIO_SECOND, WRAP_GRAPHICS_FINAL};
-    static const unsigned entry[] = {RSP_GFX_ENTRY, RSP_AUDIO_ENTRY, RSP_GFX_PACED_RESUME,
-                                     RSP_AUDIO_ENTRY, RSP_GFX_PACED_RESUME};
     const uint32_t old_end = wrap_base + 4 * (WRAP_HEAD_WORDS + 2 * WRAP_PAD);
     const uint32_t next = wrapped ? wrap_low : old_end;
     const uint32_t starts[] = {wrap_base, wrapped ? next : 0, 0};
@@ -1877,42 +1800,29 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
                              next + 4 * (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS)};
     yield_end = ends[2];
     accu_rsp_yield_paced_offers(starts, ends);
-    /* Reuse the fixed yield workspace for the producer and interrupt
-     * observer until the renderer drain has finished. */
-    struct yield_run *const r = &yield_work.runs[0][0];
-    struct yield_poll *const p = &yield_work.poll;
-    memset(r, 0, sizeof *r);
-    *p = (struct yield_poll){.out = r};
-    if (!begin_yield(p, wrap_base - 8, true)) {
-        out->failed |= WRAP_SETUP;
+    struct live_wrap_run *const sample = &wrap_work.trial;
+    struct wrap_plan *const plan = (void *)ACCU_SCRATCH(paced_wrap_plan);
+    memset(sample, 0, sizeof *sample);
+    *plan = (struct wrap_plan){
+        .start_bus = wrap_base - 8, .next = next, .end = ends[2],
+        .limit = TICKS_FROM_MS(30), .align_limit = TICKS_FROM_MS(40),
+        .pcm = PhysicalAddr(ACCU_SCRATCH(ai_pcm)),
+        .pixels = (uintptr_t)UncachedAddr(paced_pixels),
+    };
+    ((rdp_wrap_program_fn *)ACCU_SCRATCH(paced_wrap_code))(sample, plan);
+    paced_inflight = !plan->finished && !(sample->failed & WRAP_SETUP);
+    if (out != sample)
+        *out = *sample;
+    if (out->failed & (WRAP_SETUP | WRAP_SP))
         return false;
-    }
-    out->beam = r->beam;
-    out->ai[0] = r->ai_launch;
     for (unsigned i = 0; i < YIELD_EVENTS; ++i) {
         const bool audio = i & 1, final = i == YIELD_EVENTS - 1;
-        preempt_at(p, schedule[i]);
-        preempt_release(p, i, entry[i], !audio && !final);
-        const uint32_t limit = final ? TICKS_FROM_MS(30) : schedule[i + 1] - 400;
-        if (!preempt_sp(p, i, limit)) {
-            out->sp[i].release = r->release[i];
-            out->failed |= WRAP_SP;
-            return false;
-        }
-        const struct yield_edge *e = &r->sp[i];
-        out->sp[i].release = r->release[i];
-        out->sp[i].irq = e->tick;
-        out->sp[i].pc = e->pc;
-        out->sp[i].status = e->status;
-        out->sp[i].mi = e->mi;
-        out->sp[i].after_ack = e->after_ack;
-        read_wrap_snapshot(&out->edge[i], p->start);
-        if (!preempt_edge(e, audio ? 0x043 : final ? 0x243 : 0x3c3,
-                          audio ? RSP_AUDIO_HALT : final ? RSP_GFX_PACED_HALT : RSP_GFX_PACED_RESUME))
+        if ((out->sp[i].status & 0x3cf) != (audio ? 0x043 : final ? 0x243 : 0x3c3) ||
+            out->sp[i].pc != (audio ? RSP_AUDIO_HALT : final ? RSP_GFX_PACED_HALT : RSP_GFX_PACED_RESUME) ||
+            (out->sp[i].after_ack & MI_SP))
             out->failed |= WRAP_SP;
     }
-    out->ai[1] = paced_ai[2];
-    if ((out->beam & 0x3feu) != YIELD_PHASE || accu_rsp_yield_segments() != RSP_GFX_SEGMENTS)
+    if ((out->beam & 0x3feu) != YIELD_PHASE || plan->segments != RSP_GFX_SEGMENTS)
         out->failed |= WRAP_SP;
     if (!out->ai[0] || !out->ai[1])
         out->failed |= WRAP_AI;
@@ -1930,14 +1840,6 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
                          s->current < wrap_base || s->current >= old_end)) ||
             (!wrapped && (s->start != wrap_base || (s->status & START_VALID))))
             out->failed |= WRAP_PENDING;
-    }
-    if (r->dp.tick.hi) {
-        out->dp = r->dp.tick;
-        out->ack = (struct rdp_vi_bracket){r->dp.service_lo, r->dp.ack};
-        out->after_ack = r->dp.after_ack;
-        out->failed |= WRAP_DP;
-    } else {
-        wrap_drain(out, p, next, ends[2]);
     }
     if (!out->handoff.tick.hi || out->handoff.start != (wrapped ? next : wrap_base))
         out->failed |= WRAP_HANDOFF;
@@ -1969,8 +1871,8 @@ __attribute__((cold)) static bool setup_live_wrap(struct accu_result *result)
     wrap_low = PhysicalAddr(frame_commands);
     if (!setup_yield(result, wrap_base, GRAPHICS_WRAP))
         return false;
-    prepare_wrap_observer = true;
     wrap_commands();
+    accu_install_code(ACCU_SCRATCH(paced_wrap_code), accu_rdp_wrap_program, WRAP_IMAGE_BYTES);
     paced_vi[10] = YIELD_V_START;
     dma_barrier();
     if (!paced_wait_line(2) || !paced_wait_line(0) || !paced_wait_line(2)) {
@@ -2170,7 +2072,7 @@ static bool resume_range(const struct wrap_snapshot *s, uint32_t end)
 }
 
 /* Keep this observer independent of the already qualified #1151 polling
- * loop. Reusing wrap_drain changes its compiled MMIO cadence. */
+ * loop. Keep this C observer independent of the copied graphics-wrap image. */
 __attribute__((cold)) static bool resume_drain(struct resume_run *r, struct yield_poll *p,
                                                uint32_t end)
 {
@@ -2977,30 +2879,6 @@ const struct accu_test_meta accu_meta_1158 = {
     .parameters = &parameters_1158
 };
 
-/* Keep every instruction and constant used from the prepared launch through
- * the drain return together. The linker checks the complete range, rather
- * than just the small inner sampler. */
-static const struct accu_link_placement wrap_observer_placement[] = {
-    {.rank = 1, .alignment = 0x4000, .start_symbol = "accu_wrap_observer_start"},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_at", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_edge", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wrap_drain_snapshot", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_release", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wrap_drain", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wait_yield", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_sp", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.begin_yield", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wrap_trial", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".rodata.schedule.", .rank = 1},
-    {.object = "vi_paced_rdp.o", .section = ".rodata.entry.", .rank = 1},
-    {.rank = 2, .end_symbol = "accu_wrap_observer_end"},
-    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.renderer_tail_case", .rank = 2},
-};
-const struct accu_test_meta accu_meta_wrap_observer = {
-    .placements = wrap_observer_placement,
-    .placement_count = sizeof wrap_observer_placement / sizeof *wrap_observer_placement,
-};
-
 ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_pipe_sync, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW, .meta = &accu_meta_378},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW},
@@ -3010,8 +2888,8 @@ ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
     {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_RETAINED_TRACE | ACCU_TEST_AUTO_TRACE(1), .meta = &accu_meta_383},
     {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
-    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_wrap_observer},
-    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_wrap_observer},
+    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
     {RDP_VI_VISIBLE_RESUME, "rdp.rsp-visible-yield-resume", select_visible_resume, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1158},
     {0},
 };

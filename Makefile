@@ -107,6 +107,7 @@ late_test_objects += build/cpu_decode_semantics.o build/cpu_flow_semantics.o bui
 late_test_objects += build/cp0_state_semantics.o build/cp0_state_program.o
 late_test_objects += build/rsp_scalar_semantics.o
 late_test_objects += build/cop1_modes_semantics.o
+late_test_objects += build/rdp_wrap_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
@@ -123,10 +124,9 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py tools/check_wrap_layout.py Makefile $(N64_ROM_HEADER)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py Makefile $(N64_ROM_HEADER)
 	python3 tools/check_refill_spacing_layout.py $(N64_OBJDUMP) $<
 	python3 tools/check_rsp_branch_layout.py $(N64_OBJDUMP) $<
-	python3 tools/check_wrap_layout.py $(N64_OBJDUMP) $<
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
 	$(N64_SYM) $<.resident $<.sym
 	$(N64_STRIP) -s -o $<.stripped $<.resident

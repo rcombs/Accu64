@@ -52,7 +52,7 @@ void accu_overlap_sp_restore(void);
 
 enum { RSP_GFX_ENTRY = 0x520, RSP_GFX_RESUME = 0x55c, RSP_GFX_HALT = 0x58c,
        RSP_GFX_PACED_RESUME = 0x578, RSP_GFX_PACED_HALT = 0x590,
-       RSP_AUDIO_ENTRY = 0x620, RSP_AUDIO_HALT = 0x634, RSP_GFX_SEGMENTS = 3, RSP_GFX_LOOPS = 2048 };
+       RSP_AUDIO_ENTRY = 0x620, RSP_AUDIO_HALT = 0x634, RSP_GFX_SEGMENTS = 3, RSP_GFX_LOOPS = 2048, RSP_GFX_OBSERVATION = 0x700 };
 bool accu_rsp_yield_prepare(uint32_t start, uint32_t end);
 bool accu_rsp_yield_paced_prepare(void);
 void accu_rsp_yield_paced_offers(const uint32_t *starts, const uint32_t *ends);
@@ -72,6 +72,7 @@ bool accu_rsp_dpc_payload(unsigned arm);
 
 
 
+enum { OVERLAP_AI_BYTES = 512, OVERLAP_AI_NEXT = 8192 };
 __attribute__((cold)) bool accu_overlap_ai_claim(struct accu_result *);
 void accu_overlap_ai_start(bool active);
 bool accu_overlap_ai_drain(void);

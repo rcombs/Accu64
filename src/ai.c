@@ -133,7 +133,6 @@ void accu_ai_cleanup_setup_descriptor(void)
     ai[AI_STATUS] = 0;
 }
 
-enum { OVERLAP_AI_BYTES = 512, OVERLAP_AI_NEXT = 8192 };
 _Static_assert(ACCU_ai_pcm_OFFSET + OVERLAP_AI_NEXT + OVERLAP_AI_BYTES <= ACCU_si_visibility_OFFSET,
                "AI and SI overlap tests require separate DMA buffers");
 _Static_assert(ACCU_ai_pcm_OFFSET + OVERLAP_AI_NEXT + VI_ROLLOVER_AI_BYTES + 0x2000 <=
