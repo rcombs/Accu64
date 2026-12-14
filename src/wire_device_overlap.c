@@ -1942,7 +1942,7 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
                         .emit = accu_wire_device_overlap_report),
     ACCU_EXPANSION_TEST(SP_DMA_PAIR_TIMING_ID, "rdp.seq-dma.start-to-nop", dma_pair_start_to_nop,
                         .emit = accu_wire_device_overlap_report),
-    ACCU_EXPANSION_TEST(SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor,
+    ACCU_EXPANSION_TEST(SP_IMEM_CURSOR_ID, "rsp.imem-wr-len-offer-cursor", accu_rsp_imem_cursor_select,
                         .emit = accu_wire_device_overlap_report),
     ACCU_EXPANSION_TEST(SP_IMEM_SLOT_ID, "rsp.imem-same-slot-producer", accu_rsp_imem_slot,
                         .emit = accu_wire_device_overlap_report),

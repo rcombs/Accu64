@@ -84,6 +84,8 @@ enum {
     ACCU_sp_absent_mix_code_OFFSET = 0xa000, ACCU_sp_absent_mix_code_BYTES = 0x100,
     ACCU_sp_absent_mix_saved_OFFSET = 0xa100, ACCU_sp_absent_mix_saved_BYTES = 0x180,
     ACCU_dmem_grant_code_OFFSET = 0x6000, ACCU_dmem_grant_code_BYTES = 0x200,
+    ACCU_imem_turn_code_OFFSET = 0x6000, ACCU_imem_turn_code_BYTES = 0x200,
+    ACCU_imem_turn_clock_OFFSET = 0x6400, ACCU_imem_turn_clock_BYTES = 48,
     ACCU_imem_write_aperture_code_OFFSET = 0x6000, ACCU_imem_write_aperture_code_BYTES = 0x140,
     ACCU_imem_write_aperture_live_OFFSET = 0x6400, ACCU_imem_write_aperture_live_BYTES = 56,
     ACCU_imem_write_aperture_prime_OFFSET = 0x6440, ACCU_imem_write_aperture_prime_BYTES = 16,

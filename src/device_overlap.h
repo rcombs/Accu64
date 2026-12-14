@@ -15,6 +15,9 @@ enum {
     OVERLAP_TAG_DEST = 0x1f00, OVERLAP_TAG_BYTES = 64,
 };
 
+enum { SP_IMEM_TURN_SCOPE = 4 };
+void accu_rsp_imem_cursor_select(struct accu_result *);
+
 struct overlap_sp_geometry {
     uint32_t first, first_end, second, second_end, launch_pc, terminal_pc;
 };

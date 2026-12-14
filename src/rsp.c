@@ -3,6 +3,9 @@
 #include "memory_map.h"
 #include "cpu_rsp_timing.h"
 #include "imem_observer.h"
+#include "imem_turn.h"
+#include "probe_capture.h"
+#include "scratch_code.h"
 #include "imem_short_write.h"
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
@@ -6197,3 +6200,5 @@ bool accu_imem_halt_idle_payload(const struct imem_halt_geometry *g, uint32_t *w
     return imem_queue_output_matches(g->successor, &words[3], &words[4]) &&
            words[0] <= 1 && words[1] == (0x340b0000u | IMEM_HALT_OLD);
 }
+
+#include "rsp_imem_turn.inc"
