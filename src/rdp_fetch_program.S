@@ -1,20 +1,15 @@
 #include "rdram_fixtures.h"
 #include "rdp_fetch_program.h"
+#include "rdp_startup.h"
 
     .set noreorder
     .set nomacro
-    .section .rodata.accu64.after_timing.rdp_fetch_opening,"a",@progbits
-    .balign 32
-    .globl accu_rdp_fetch_opening
-    .type accu_rdp_fetch_opening,@object
-accu_rdp_fetch_opening:
-    /* a0: Count epoch, a1: relative END target, a2: END, a3: output.
-       This leaf uses only its own lines from prefill through the last sample. */
+    .macro fetch_prefill timed, warm_end, sp=0
     move    $v1,$ra
     bal     1f
      nop
-1:  addiu   $t0,$ra,.Ltimed-1b
-    addiu   $t1,$ra,.Lwarm_end-1b
+1:  addiu   $t0,$ra,\timed-1b
+    addiu   $t1,$ra,\warm_end-1b
 2:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,2b
@@ -32,8 +27,21 @@ accu_rdp_fetch_opening:
     lw      $zero,80($a3)
     lw      $zero,96($a3)
     lw      $zero,112($a3)
-    b       .Ltimed
+    .if \sp
+    lw      $zero,128($a3)
+    .endif
+    b       \timed
      nop
+    .endm
+
+    .section .rodata.accu64.after_timing.rdp_fetch_opening,"a",@progbits
+    .balign 32
+    .globl accu_rdp_fetch_opening
+    .type accu_rdp_fetch_opening,@object
+accu_rdp_fetch_opening:
+    /* a0: Count epoch, a1: relative END target, a2: END, a3: output.
+       This leaf uses only its own lines from prefill through the last sample. */
+    fetch_prefill .Ltimed,.Lwarm_end
 
     .macro wait_deadline
 .Lwait\@:
@@ -102,3 +110,124 @@ accu_rdp_fetch_opening:
 .Lwarm_end:
     .org accu_rdp_fetch_opening + ACCU_MATCHED_FETCH_CODE_BYTES
     .size accu_rdp_fetch_opening,.-accu_rdp_fetch_opening
+
+    .section .rodata.accu64.after_timing.rdp_fetch_offer,"a",@progbits
+    .balign 32
+    .globl accu_rdp_fetch_offer
+    .type accu_rdp_fetch_offer,@object
+accu_rdp_fetch_offer:
+    /* Warm before the scheduled SP snapshot. Refills during the gap from
+       that snapshot to the pre-END DPC read can shift the cursor sample. */
+    fetch_prefill .Loffer_timed,.Loffer_warm_end,1
+
+    .balign 32
+.Loffer_timed:
+    addiu   $a1,$a1,-2 * RDP_FETCH_PRE_OFFER
+    wait_deadline
+    mfc0    $t2,$9
+    lui     $t9,0xa400
+    lw      $t7,RSP_STARTUP_SUM($t9)
+    lui     $t9,0xa404
+    lw      $v0,16($t9)
+    lw      $t3,4($t9)
+    lw      $t4,0($t9)
+    lw      $t8,4($t9)
+    mfc0    $t9,$9
+    subu    $t2,$t2,$a0
+    subu    $t9,$t9,$a0
+    sw      $t2,RDP_FETCH_SP_PROGRESS+0($a3)
+    sw      $t9,RDP_FETCH_SP_PROGRESS+4($a3)
+    sw      $t7,RDP_FETCH_SP_PROGRESS+8($a3)
+    sw      $v0,RDP_FETCH_SP_PROGRESS+12($a3)
+    sw      $t4,RDP_FETCH_SP_PROGRESS+16($a3)
+    sw      $t3,RDP_FETCH_SP_PROGRESS+20($a3)
+    sw      $t8,RDP_FETCH_SP_PROGRESS+24($a3)
+
+    addiu   $a1,$a1,RDP_FETCH_PRE_OFFER
+    wait_deadline
+    sample  RDP_FETCH_FIRST_STAMP,1
+    addiu   $a1,$a1,RDP_FETCH_PRE_OFFER
+    wait_deadline
+    mfc0    $t5,$9
+    sw      $a2,4($t0)
+    sync
+    mfc0    $t6,$9
+    sample  RDP_FETCH_FIRST_STAMP + RDP_FETCH_STAMP_BYTES
+    subu    $t5,$t5,$a0
+    subu    $t6,$t6,$a0
+    sw      $t5,0($a3)
+    sw      $t6,4($a3)
+
+    /* Keep both completion edges in registers. Seed them from the immediate
+       post-END sample, then retain the last pending and first ready stamps. */
+    bne     $t7,$a2,1f
+     move   $t5,$t2
+    lw      $t5,0($a3)
+    b       2f
+     move   $t6,$t8
+1:  move    $t6,$zero
+2:  andi    $t3,$t3,0x20
+    beqz    $t3,3f
+     move   $t7,$t2
+    lw      $t7,0($a3)
+    b       4f
+     move   $t8,$t4
+3:  move    $t8,$zero
+4:  lui     $a1,(RDP_FETCH_END_LIMIT >> 16)
+    ori     $a1,$a1,(RDP_FETCH_END_LIMIT & 0xffff)
+.Lcompletion:
+    bnez    $t6,.Lraw_dp
+     nop
+    mfc0    $t2,$9
+    lw      $t3,8($t0)
+    beq     $t3,$a2,.Lfetch_ready
+     nop
+    b       .Lraw_dp
+     subu   $t5,$t2,$a0
+.Lfetch_ready:
+    mfc0    $t6,$9
+    subu    $t6,$t6,$a0
+.Lraw_dp:
+    bnez    $t8,.Lcompletion_check
+     nop
+    mfc0    $t2,$9
+    lw      $t3,8($t1)
+    andi    $t3,$t3,0x20
+    bnez    $t3,.Ldp_ready
+     nop
+    b       .Lcompletion_check
+     subu   $t7,$t2,$a0
+.Ldp_ready:
+    mfc0    $t8,$9
+    subu    $t8,$t8,$a0
+.Lcompletion_check:
+    beqz    $t6,.Lcompletion_limit
+     nop
+    bnez    $t8,.Lcompletion_done
+     nop
+.Lcompletion_limit:
+    mfc0    $t2,$9
+    subu    $t2,$t2,$a0
+    sltu    $t2,$t2,$a1
+    bnez    $t2,.Lcompletion
+     nop
+.Lcompletion_done:
+    sw      $t5,RDP_FETCH_COMPLETION+0($a3)
+    sw      $t6,RDP_FETCH_COMPLETION+4($a3)
+    sw      $t7,RDP_FETCH_COMPLETION+8($a3)
+    sw      $t8,RDP_FETCH_COMPLETION+12($a3)
+    move    $t5,$t8
+    sample  RDP_FETCH_FIRST_STAMP + 2 * RDP_FETCH_STAMP_BYTES,1
+    beqz    $t5,.Lack_sample
+     addiu  $t2,$zero,0x800
+    sw      $t2,0($t1)
+    sync
+.Lack_sample:
+    lw      $t2,8($t1)
+    sw      $t2,RDP_FETCH_COMPLETION+16($a3)
+    jr      $v1
+     move   $ra,$v1
+    .balign 32
+.Loffer_warm_end:
+    .org accu_rdp_fetch_offer + ACCU_MATCHED_FETCH_OFFER_CODE_BYTES
+    .size accu_rdp_fetch_offer,.-accu_rdp_fetch_offer

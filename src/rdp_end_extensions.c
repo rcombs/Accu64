@@ -27,7 +27,7 @@ enum {
     X = 8, Y_TOP = 16, Y_BOTTOM = 72, DRAW_WIDTH = 64, DRAW_ROWS = 24,
     GROUPS = 16, GROUP_DRAWS = 4, TRIANGLE_WORDS = 44, OFFERS = GROUPS + 2,
     TEX_BANK_WORDS = 512, OFFER_STEP = 8192, PRE_OFFER = RDP_FETCH_PRE_OFFER,
-    CLEAR_DP = 0x800, END_LIMIT = 2000000, TRIALS = 6,
+    CLEAR_DP = 0x800, END_LIMIT = RDP_FETCH_END_LIMIT, TRIALS = 6,
 };
 enum { PACED, BULK, NOP_CONTROL, ARMS };
 enum draw_mode { ORIGINAL, TEXEL0_SHADE, SHADE_0F, SHADE_0D };
@@ -4688,16 +4688,24 @@ static void finish_fetch_dma(struct trial *r, uint32_t start, uint32_t end,
     r->ack = *mi_interrupt;
 }
 
+_Static_assert(sizeof(struct row_progress) == sizeof(((struct rdp_fetch_offer *)0)->sp_progress) &&
+               offsetof(struct row_progress, remaining) == 8 &&
+               offsetof(struct row_progress, status) == 12 &&
+               offsetof(struct row_progress, mem) == 16 &&
+               offsetof(struct row_progress, dram) == 20,
+               "RDP final-offer SP progress layout");
+
 static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_run *learned,
                              const uint32_t ends[OFFERS], uint32_t start, bool finish_on_end)
 {
     struct trial *const r = &run->stream;
+    const bool copied_completion = recorded_fetch_mode == RDP_FETCH_DEFAULT;
     for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
         const bool last = i == FETCH_OFFERS - 1;
         struct offer *const o = &r->offers[r->count++];
         const uint32_t target = learned ? learned->stream.offers[i].write.lo : SHORT_SP_FIRST + i * FETCH_STEP;
         const uint32_t end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
-        if (!i || i == FETCH_OFFERS / 2 || last) {
+        if (!i || i == FETCH_OFFERS / 2 || (last && !copied_completion)) {
             /* Active SP reads can overrun an END deadline if they share
              * the DPC pre-offer sampling window. The matched first offer
              * also warms the installed sampler after this SP snapshot. */
@@ -4725,6 +4733,20 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
                     s->current > end || (s->mi & MI_DP) || (s->status & FREEZE))
                     r->failed |= REGISTER_STATE;
             }
+        } else if (last && copied_completion) {
+            rdp_fetch_offer_fn *const offer = (void *)ACCU_SCRATCH(matched_fetch_offer_code);
+            struct rdp_fetch_offer *const result = (void *)ACCU_SCRATCH(matched_fetch_sample);
+            offer(start, target, end, result);
+            write_lo = result->write_lo;
+            write_hi = result->write_hi;
+            before = fetch_stamp_sample(&result->before);
+            after = fetch_stamp_sample(&result->after);
+            cursor_hi = result->after.cursor_hi;
+            r->fetched = (struct bracket){result->fetched_lo, result->fetched_hi};
+            r->dp = (struct bracket){result->dp_lo, result->dp_hi};
+            r->terminal = fetch_stamp_sample(&result->terminal);
+            r->ack = result->ack;
+            memcpy(&run->sp[FETCH_LAST], result->sp_progress, sizeof run->sp[FETCH_LAST]);
         } else {
             wait_until(start, target - PRE_OFFER);
             before = observe(start);
@@ -4736,7 +4758,8 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
             write_hi = TICKS_READ() - start;
             fetch_dma_cursor(&after, &cursor_hi, start);
         }
-        if (last && finish_on_end)
+
+        if (!copied_completion && last && finish_on_end)
             finish_fetch_dma(r, start, end, write_lo, &after, cursor_hi);
 
         o->target = target;
@@ -5017,6 +5040,8 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         return;
     }
     accu_install_code(ACCU_SCRATCH(matched_fetch_code), accu_rdp_fetch_opening, sizeof accu_rdp_fetch_opening);
+    if (mode == RDP_FETCH_DEFAULT)
+        accu_install_code(ACCU_SCRATCH(matched_fetch_offer_code), accu_rdp_fetch_offer, sizeof accu_rdp_fetch_offer);
 
     struct dmem_bw_video video;
     accu_dmem_bw_video(&video, true, false);
