@@ -434,6 +434,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_mapped_texture_composition.inc"
 #include "rdp_mapped_texture_scanout.inc"
 #include "rdp_mapped_texture_empty.inc"
+#include "rdp_loadblock_clock.inc"
 #include "rdp_narrow_mixed_z.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
@@ -457,6 +458,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_texture_scanout(result);
     else if (profile == ACCU_RDP_PUBLICATION_TEXTURE_EMPTY)
         raster_texture_empty(result);
+    else if (profile == ACCU_RDP_PUBLICATION_LOADBLOCK_CLOCK)
+        raster_loadblock_clock(result);
     else if (profile == ACCU_RDP_PUBLICATION_MIXED_Z)
         raster_mixed_z(result);
     else

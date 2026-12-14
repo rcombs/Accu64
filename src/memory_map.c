@@ -232,7 +232,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == RSP_DMEM_READ_ID && address == RSP_DMEM_GRANT_SCOPE) ||
         (id == RDP_VI_VISIBLE_RESUME && address == RDP_VI_RESUME_EDGES) ||
         (id == RDP_VI_FIRST && address - RDP_VI_FILL_END_PACING <= RDP_VI_FILL_PIPE_SYNC - RDP_VI_FILL_END_PACING) ||
-        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_MIXED_Z)) {
+        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_LOADBLOCK_CLOCK)) {
         selected_address = address;
         return true;
     }
