@@ -2,6 +2,26 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Paced LoadBlock scratch observer
+
+Candidate `967bbd61` on current main `7dd515b5` uses libdragon
+`e356bf3f56f7` with no build-time exclusions. Its ROM SHA-256 is
+`2c698f19d325e1da42899370c78e9f151c1848dfe6a55e1f7a1afeb7ad8e9ba1`.
+Cold Default and same-boot warm `ALL` each completed 1,310 rows with
+1,069 passes, zero failures and 241 expected skips on an original NTSC
+N64 with an Expansion Pak, direct SummerCart64 boot, four neutral
+controller responders and an isolated 4 Kbit EEPROM seed. IDs 1464
+and 1465 reported `TIMING_MATCH` at 0 ppm in both runs. The clean gate
+skipped booting the prepared current-main control.
+
+ID 1464 now warms its copied instruction image and fixed scratch before
+START and assembles the report after the FullSync interval. In three
+pre-rebase cold scope captures, all 32 arms per boot passed the existing
+v4 reference and the second cursor bracket closed at most 19 Count
+after its target, within the 128-Count allowance. The rebased host suite
+passed with nine optional skips out of 162 tests. The tested ROM and
+full console transcripts are in the archive named by the ROM digest.
+
 ## Copied graphics wrap image
 
 Source `4d3867f8` on current main `2feaf1b2`, with the pinned SDK and no
