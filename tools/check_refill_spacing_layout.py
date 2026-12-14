@@ -13,7 +13,7 @@ def icache_indices(address, length):
 
 def main(objdump, elf):
     names = ("accu_cache_spacing_destination", "accu_cache_sustain_spacing_work",
-             "accu_cache_sustain_timing", "sustain_beam_edge", "memcpy", "accu_cache_sustain",
+             "accu_cache_sustain_timing", "sustain_beam_edge", "accu_cache_sustain",
              "accu_cache_beam_copy_destination", "accu_cache_beam_copy_work",
              "accu_cache_beam_copy_work_end", "measure_stores",
              "accu_cache_beam_store_work", "accu_cache_beam_store_work_end",
@@ -38,7 +38,7 @@ def main(objdump, elf):
     if not length or address % 32:
         raise SystemExit("Invalid #1362 copied body size or alignment")
     body_indices = icache_indices(address, length)
-    for name in ("accu_cache_sustain_timing", "sustain_beam_edge", "memcpy"):
+    for name in ("accu_cache_sustain_timing", "sustain_beam_edge"):
         address, length = symbols[name]
         if not length or not body_indices.isdisjoint(icache_indices(address, length)):
             raise SystemExit(f"#1362 copied body shares I-cache indices with {name}")
@@ -72,10 +72,6 @@ def main(objdump, elf):
     if address % 32 or end <= start:
         raise SystemExit("Invalid #1362 beam-copy body size or alignment")
     copy_indices = icache_indices(address, end - start)
-    start, size = symbols["memcpy"]
-    lib_window = start & ~31
-    if start + size > lib_window + 1024 or (copy_indices | store_indices) & icache_indices(lib_window, 1024):
-        raise SystemExit("#1362 beam-copy body overlaps the warmed memcpy window")
     caller, size = symbols["accu_cache_sustain"]
     if not size or not copy_indices.isdisjoint(icache_indices(caller, size)):
         raise SystemExit("#1362 beam-copy body overlaps its C caller")

@@ -51,6 +51,18 @@ static uint32_t *workspace(uint32_t region, unsigned address, size_t bytes)
     return accu_expansion_workspace(region + address, bytes);
 }
 
+static inline __attribute__((always_inline)) void sustain_witness(volatile struct sound *out)
+{
+    const struct sound s = sample();
+    out->count.lo = s.count.lo;
+    out->count.hi = s.count.hi;
+    out->status = s.status;
+    out->len = s.len;
+    out->confirmed = s.confirmed;
+    out->beam = s.beam;
+    out->mi = s.mi;
+}
+
 static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
                               bool dirty, uint32_t pcm, uint8_t *code, size_t length,
                               volatile const struct spacing_trial *spaced)
@@ -95,9 +107,9 @@ static uint32_t measure_burst(volatile struct sustain_trial *s, uint32_t region,
         p->trigger = t->anchor.count.hi + PRIMARY_AGE;
         p->deadline = p->trigger + s->gap;
         s->prefix_target = p->trigger - s->lead;
-        t->before = sample();
+        sustain_witness(&t->before);
         ((void (*)(volatile struct timing *))(uintptr_t)code)(p);
-        t->after = sample();
+        sustain_witness(&t->after);
         devices(t->devices_after);
         if (!quiet(t->devices_after) || vi[9])
             failed |= BAD_DEVICE;

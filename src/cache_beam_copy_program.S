@@ -5,7 +5,7 @@
     .section .text.accu64.after_timing.cache_beam_copy_program,"ax",@progbits
     .balign 32
     .globl accu_cache_beam_copy_work, accu_cache_beam_copy_work_end
-    .globl accu_cache_beam_copy_words, accu_cache_beam_copy_sham
+    .globl accu_cache_beam_copy_words, accu_cache_beam_copy_sham, accu_cache_beam_copy_paced
 
     .macro save_tag address, memory_offset, output
     cache   0x05,\memory_offset(\address)
@@ -17,10 +17,10 @@
     sw      $t2,BEAM_COPY_TAGS+\output($s0)
     .endm
 
-    /* The legacy caller and store observer use the same instruction
+    /* The copy and store observers use the same instruction
        sequence through the line-104 poll. Only the observer's two
        reserved slots can be changed, one per visit. */
-    .macro beam_copy_body observe
+    .macro beam_copy_body observe, start, end
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -41,14 +41,14 @@
     .else
     lw      $fp,BEAM_COPY_PCM($s0)
     .endif
-    lw      $t0,BEAM_COPY_LIB($s0)
     lw      $t5,BEAM_COPY_TIMEOUT($s0)
 
-    /* Prime the linked library lines in every arm. The build checks the
-       span against the fixed PC of this copied caller and its kernels. */
-    li      $t1,-32
-    and     $t0,$t0,$t1
-    addiu   $t1,$t0,BEAM_COPY_LIB_WARM_BYTES
+    /* Warm the caller, all local kernels and the return before the beam gate. */
+    bal     .Lbeam_entry\@
+     nop
+.Lbeam_entry\@:
+    addiu   $t0,$ra,\start-.Lbeam_entry\@
+    addiu   $t1,$ra,((\end-\start+31)&-32)+\start-.Lbeam_entry\@
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -145,7 +145,7 @@ accu_cache_beam_store_group:
     move    $s3,$ra
     mfc0    $s6,$9
     jalr    $t9
-     li     $a2,16
+     nop
     mfc0    $t0,$9
     jr      $s3
      mfc0   $t1,$9
@@ -164,9 +164,29 @@ accu_cache_beam_store_group:
      addiu  $sp,$sp,80
     .endm
 
+    .macro paced_copy16 name
+    .balign 32
+\name:
+    /* Keep the qualified copy-to-AI cadence with twenty clocks before
+       the first load and four after the four-iteration scalar loop. */
+    addiu   $a3,$a0,16
+    .rept 19
+    nop
+    .endr
+1:  lw      $t3,0($a1)
+    addiu   $a0,$a0,4
+    addiu   $a1,$a1,4
+    bne     $a0,$a3,1b
+     sw     $t3,-4($a0)
+    nop
+    nop
+    jr      $ra
+     nop
+    .endm
+
     .ent accu_cache_beam_copy_work
 accu_cache_beam_copy_work:
-    beam_copy_body 0
+    beam_copy_body 0, accu_cache_beam_copy_work, accu_cache_beam_copy_work_end
     .end accu_cache_beam_copy_work
 
     .balign 32
@@ -185,14 +205,16 @@ accu_cache_beam_copy_words:
 accu_cache_beam_copy_sham:
     jr      $ra
      nop
+    paced_copy16 accu_cache_beam_copy_paced
 accu_cache_beam_copy_work_end:
 
     .balign 32
-    .globl accu_cache_beam_store_work, accu_cache_beam_store_work_end
+    .globl accu_cache_beam_store_work, accu_cache_beam_store_work_end, accu_cache_beam_store_paced
     .ent accu_cache_beam_store_work
 accu_cache_beam_store_work:
-    beam_copy_body 1
+    beam_copy_body 1, accu_cache_beam_store_work, accu_cache_beam_store_work_end
     .end accu_cache_beam_store_work
+    paced_copy16 accu_cache_beam_store_paced
 accu_cache_beam_store_work_end:
     /* This template word is copied into exactly one of the two slots. */
     .globl accu_cache_beam_store_count

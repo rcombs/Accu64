@@ -2,6 +2,7 @@
 #include "cache_probe_short.h"
 #include "cache_victim.h"
 #include "memory_map.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -17,21 +18,22 @@
 #define source_area ACCU_SCRATCH_ARRAY(beam_copy_source, uint32_t)
 #define dest_area ACCU_SCRATCH_ARRAY(beam_copy_dest, uint32_t)
 
-enum { BEAM_COPY_VERSION = 9, BEAM_STORE_VERSION = 10, SOURCE_STATES = 2, ALIGNMENTS = 2 };
+enum { BEAM_COPY_VERSION = 13, BEAM_STORE_VERSION = 14, SOURCE_STATES = 2, ALIGNMENTS = 2 };
 enum { NO_TAP, FIRST_SW, FOUR_SW, STORE_TAPS };
 enum { STORE_CELLS = 2 * ALIGNMENTS * SOURCE_STATES * STORE_TAPS, STORE_AUDIO_LINE = 100 };
-enum { SHAM, WORDS, LIBRARY, KERNELS };
+enum { SHAM, WORDS, PACED_COPY, KERNELS };
 enum { UNCACHED, COLD, RESIDENT, DEST_STATES };
 enum { CELLS = KERNELS * DEST_STATES * SOURCE_STATES * ALIGNMENTS };
 
 extern const uint8_t accu_cache_beam_copy_work[], accu_cache_beam_copy_work_end[];
 extern const uint8_t accu_cache_beam_copy_words[], accu_cache_beam_copy_sham[];
+extern const uint8_t accu_cache_beam_copy_paced[], accu_cache_beam_store_paced[];
 extern const uint8_t accu_cache_beam_store_work[], accu_cache_beam_store_work_end[];
 extern const uint8_t accu_cache_beam_store_first[], accu_cache_beam_store_group[];
 extern const uint8_t accu_cache_beam_store_count[];
 
 struct copy_window {
-    uint32_t source, dest, kernel, library, pcm, timeout;
+    uint32_t source, dest, kernel, paced_kernel, pcm, timeout;
     struct edge launch;
     uint32_t tag[4];
     struct bracket copy, return_call, submit;
@@ -107,7 +109,7 @@ static BEAM_LATE(tags) bool tags_match(volatile const struct copy_window *w,
 }
 
 static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, uint32_t kernel,
-                                          uint32_t pcm, size_t code_bytes, unsigned mode,
+                                          uint32_t pcm, uint32_t paced_kernel, unsigned mode,
                                           unsigned dest_state, bool source_warm, unsigned align)
 {
     volatile struct copy_window *const w = &trial->timed;
@@ -120,12 +122,10 @@ static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, ui
     uint32_t *const dest = dest_area + align;
     w->dest = (uintptr_t)(dest_state == UNCACHED ? UncachedAddr(dest) : dest);
     w->kernel = kernel;
-    w->library = (uintptr_t)memcpy;
+    w->paced_kernel = paced_kernel;
     w->pcm = pcm;
     w->timeout = TICKS_FROM_MS(40);
 
-    for (size_t offset = 0; offset < code_bytes; offset += 32)
-        __asm__ volatile("cache 0x14,0(%0)" :: "r"(code_area + offset) : "memory");
     typedef bool (*run_fn)(volatile struct copy_window *);
     if (!((run_fn)(uintptr_t)code_area)(w))
         return BAD_VIDEO;
@@ -174,7 +174,7 @@ static BEAM_LATE(measure) uint32_t measure(volatile struct copy_trial *trial, ui
 }
 
 static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t measure_stores(volatile struct store_trial *trial,
-                                                        uint32_t pcm, size_t length,
+                                                        uint32_t pcm, uint32_t paced_kernel,
                                                         bool active, bool source_warm,
                                                         bool split, unsigned tap)
 {
@@ -194,7 +194,7 @@ static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t meas
     prepare_lines(dest_area, false, GUARD);
     w->source = (uintptr_t)(source_area + (split ? 2 : 0));
     w->dest = (uintptr_t)UncachedAddr(dest_area + 1);
-    w->kernel = w->library = (uintptr_t)memcpy;
+    w->kernel = w->paced_kernel = paced_kernel;
     w->timeout = TICKS_FROM_MS(40);
     trial->stamp = 0;
 
@@ -211,8 +211,6 @@ static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t meas
     /* Take the before sample well ahead of line 104. No audio observer
      * runs between the closing beam stamp and the store or copy cuts. */
     trial->before = sample();
-    for (size_t offset = 0; offset < length; offset += 32)
-        __asm__ volatile("cache 0x14,0(%0)" :: "r"(code_area + offset) : "memory");
     typedef bool (*run_fn)(volatile struct copy_window *);
     const bool observed = ((run_fn)(uintptr_t)code_area)(w);
     trial->after = sample();
@@ -286,14 +284,14 @@ static BEAM_LATE(run) void accu_cache_beam_copy(struct accu_result *result, bool
     r->code = (uintptr_t)code_area;
     r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
     r->scan = PhysicalAddr(scan_buffer);
-    memcpy(code_area, work, length);
-    data_cache_hit_writeback(code_area, length);
-    inst_cache_hit_invalidate(code_area, length);
+    accu_install_code(code_area, (const void *)work, length);
     const uint32_t kernels[] = {
         (uintptr_t)code_area + (uintptr_t)accu_cache_beam_copy_sham - (uintptr_t)accu_cache_beam_copy_work,
         (uintptr_t)code_area + (uintptr_t)accu_cache_beam_copy_words - (uintptr_t)accu_cache_beam_copy_work,
-        (uintptr_t)memcpy,
+        (uintptr_t)code_area + (uintptr_t)accu_cache_beam_copy_paced - (uintptr_t)accu_cache_beam_copy_work,
     };
+    const uint32_t store_kernel =
+        (uintptr_t)code_area + (uintptr_t)accu_cache_beam_store_paced - (uintptr_t)accu_cache_beam_store_work;
 
     for (unsigned i = 0; i < sizeof scan_buffer / sizeof *scan_buffer; ++i)
         scan_buffer[i] = 0x294b;
@@ -324,7 +322,7 @@ static BEAM_LATE(run) void accu_cache_beam_copy(struct accu_result *result, bool
                 const bool split = arm / (STORE_TAPS * SOURCE_STATES) % ALIGNMENTS;
                 const bool warm = arm / STORE_TAPS % SOURCE_STATES;
                 memset((void *)live, 0, sizeof(*live));
-                live->failed = measure_stores(live, r->pcm, length, active, warm, split, arm % STORE_TAPS);
+                live->failed = measure_stores(live, r->pcm, store_kernel, active, warm, split, arm % STORE_TAPS);
                 rows[visit * STORE_CELLS + arm] = *live;
                 r->failed |= live->failed;
                 r->completed++;
@@ -339,7 +337,7 @@ static BEAM_LATE(run) void accu_cache_beam_copy(struct accu_result *result, bool
                 const bool warm = arm / (KERNELS * DEST_STATES) % SOURCE_STATES;
                 const unsigned align = arm / (KERNELS * DEST_STATES * SOURCE_STATES);
                 volatile struct copy_trial *const trial = &rows[visit * CELLS + arm];
-                trial->failed = measure(trial, kernels[mode], r->pcm, length, mode, dest, warm, align);
+                trial->failed = measure(trial, kernels[mode], r->pcm, kernels[PACED_COPY], mode, dest, warm, align);
                 r->failed |= trial->failed;
                 r->completed++;
             }

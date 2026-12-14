@@ -42,7 +42,7 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Incomplete beam-copy packet")
     magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors, *vi = HEADER.unpack_from(raw)
-    if (magic, ready) != (MAGIC, 1) or version not in (9, 10, 11, 12):
+    if (magic, ready) != (MAGIC, 1) or version not in (9, 10, 11, 12, 13, 14):
         raise ValueError("Unexpected beam-copy packet header")
     report = dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, failed=failed,
                   tv=tv, code=code, pcm=pcm, scan=scan, pcm_errors=pcm_errors,
@@ -62,11 +62,12 @@ def decode(raw):
         report["calibration"] = decode_calibration(cal)
         report["rows"] = decode_first(raw[payload:], report["calibration"]["period"])
     else:
-        total, layout = (ROWS, ROW) if version == 9 else (STORE_ROWS, STORE_ROW)
+        stores = version in (10, 14)
+        total, layout = (STORE_ROWS, STORE_ROW) if stores else (ROWS, ROW)
         if len(raw) != HEADER.size + total * layout.size or completed > total:
             raise ValueError("Unexpected beam-copy packet size")
-        decode_rows = decode_stores if version == 10 else decode_copies
-        report["rows"] = decode_rows(raw[HEADER.size:])
+        report["rows"] = (decode_stores(raw[HEADER.size:]) if stores
+                          else decode_copies(raw[HEADER.size:], paced=version == 13))
     return report
 
 
@@ -226,7 +227,7 @@ def first_controls(rows):
     return controls
 
 
-def decode_copies(raw):
+def decode_copies(raw, paced=False):
     rows = []
     for i, w in enumerate(ROW.iter_unpack(raw)):
         visit, arm = divmod(i, len(ARMS))
@@ -241,11 +242,13 @@ def decode_copies(raw):
                      caller_setup=count_delta(submit[0], return_call[1]), submit=count_delta(submit[1], submit[0]),
                      before_submit=count_delta(submit[0], at_edge[1]))
         rows.append(dict(visit=visit, arm=arm, alignment=align, source_state=source_state, dest_state=dest_state,
-                         mode=mode, source=w[0], dest=w[1], kernel=w[2], library=w[3], tags=list(w[10:14]),
+                         mode="paced" if paced and mode == "memcpy" else mode,
+                         source=w[0], dest=w[1], kernel=w[2], tags=list(w[10:14]),
                          launch=launch, copy=copy, return_call=return_call, submit=submit, anchor=anchor,
                          opening=opening, devices=list(w[31:35]), errors=w[35], failed=w[36], durations=spans,
                          copy_phase=relative(copy[0], at_edge), submit_phase=relative(submit[0], at_edge),
                          pcm_age=relative(anchor["count"][1], submit)))
+        rows[-1]["paced_kernel" if paced else "library"] = w[3]
     return rows
 
 
@@ -322,8 +325,8 @@ def compare(a, b):
 
 def paired(rows):
     result = []
-    for sham, words, library in zip(rows[::3], rows[1::3], rows[2::3], strict=True):
-        result.extend((compare(words, sham), compare(library, sham), compare(library, words)))
+    for sham, words, paced in zip(rows[::3], rows[1::3], rows[2::3], strict=True):
+        result.extend((compare(words, sham), compare(paced, sham), compare(paced, words)))
     return result
 
 
@@ -357,7 +360,7 @@ def main():
     elif version == 11:
         rows, comparator = FIRST_ROWS, compare_first
         report["first_controls"] = first_controls(report["rows"])
-    elif version == 10:
+    elif version in (10, 14):
         rows, comparator = STORE_ROWS, compare_stores
         report["store_controls"] = store_controls(report["rows"])
     else:
