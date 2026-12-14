@@ -3042,3 +3042,18 @@ read intervals relative to the thaw write. It retains matched
 CURRENT differences in bytes and signed raw MI.DP bounds in Count.
 If the sham stays clear, the raw IRQ contrast has only an upper
 bound. The decoder represents the open lower endpoint as null.
+
+### NZC3 no-Z uncached read width
+
+#1510 parameter `00000015` exports NZC3 v1 with the 60-byte NZC
+header and 84 rows of 236 bytes. Each row retains the NZC1 base
+row followed by the load width in bytes (zero for the register
+sham) and before/after words for the preceding-page guard.
+Endpoint 2 denotes the empty mapped range with 64 load slots
+and a register counter instead of a timed DPC or MI read.
+
+The decoder pairs LW and LHU at the same physical address, launch,
+and endpoint, and retains both widths' signed contrasts against
+the corresponding register sham. The first and last load brackets
+and actual sample counts are available alongside the signed
+terminal CURRENT and raw MI.DP intervals.

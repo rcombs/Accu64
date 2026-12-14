@@ -7665,3 +7665,33 @@ without assigning an RDRAM device or bank decode.
 python3 -B tools/scope_mailbox.py select accu64.z64 nzc2.z64 1510 00000014
 python3 -B tools/check_rdp_no_z_contention.py --check nzc2.raw
 ```
+
+#### NZC3 uncached read width during no-Z drawing
+
+Select **No-Z read width** in #1510's C-up options, or send
+`RUN 1510 00000015` followed by `RAW 1510`. NZC3 uses the 96-draw
+mapped RGBA16 opcode 0E list, fixed color/depth surfaces, TMEM
+primer, and half-line 194 launch from NZC1 and NZC2. Both visit
+orders cross settled H_START zero and open at 384-Count spacing.
+
+In each data arm the same aligned address supplies either LHU or LW.
+The warmed sampler uses the same destination register and dependent
+instruction for both loads. The original same-color-page guard
+`0x3c99e0`, the preceding page in the same 2 MiB region `0x3c91e0`,
+and the +2 MiB guard `0x5c99e0` each have both widths and a matched
+register sham. The recorded words and halfwords verify the selected
+width. Both guard halfwords survive every trial.
+
+Independent visits time terminal CURRENT and raw MI.DP. The
+no-draw control offers an empty mapped range at the same beam gate
+and runs exactly 64 slots at the same cadence. Its endpoint slot
+counts iterations in a register. The guest verifies no pending
+range, fetch, command or TMEM work and a clear raw MI.DP after the
+aperture. The empty offer's PIPE_BUSY latch remains visible in
+the raw status. The packet retains the realized
+sample count and first and last load brackets for all three endpoints.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 nzc3.z64 1510 00000015
+python3 -B tools/check_rdp_no_z_contention.py --check nzc3.raw
+```
