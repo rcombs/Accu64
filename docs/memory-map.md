@@ -1223,7 +1223,7 @@ store read back zero. The post-init repeat and two subsequent
 zero each time. PI asserted I/O busy after the store and cleared
 it before readback in all four attempts.
 
-Accu64 runs the startup batch before USB initialization. The pinned
+That diagnostic build ran the startup batch before USB initialization. The pinned
 libdragon X7 path unlocks the cartridge registers, writes zero to
 `ED_REG_SYSCFG`, sets the USB mode, and sends a heartbeat. The
 console test locates the change in writability at that call. It
@@ -1258,12 +1258,15 @@ exit routine. ROM SHA-256
 `13122c83aa420dcf57cfaa775d41e9a070580e7c7e8f275de1dc93d268e0e1de`.
 [Libcart X-series exit](https://github.com/devwizard64/libcart/blob/main/src/edx/edxexit.c)
 
-Individual 1292 reruns with active USB and an identified EverDrive X7
-now relock the cartridge around the guarded probe. Accu64 suspends USB
-output during the lock and reinitializes USB before publishing the
-result, including after a recoverable probe fault. Failure to reopen
-USB records difference code 8. Startup still runs before USB
-initialization, and batch runs leave the current cartridge state alone.
+The original relock was qualified on individual 1292 reruns with active
+USB and an identified EverDrive X7. Current startup initializes USB
+before running the suite. For an EverDrive V3 or X-series signature,
+Accu64 confirms that the version register is still visible and locks
+the cartridge around the guarded probe, including during startup and
+with USB unplugged. After the probe, including after a recoverable
+fault, it reinitializes an existing USB transport or restores the
+register window with the cartridge key. Failure to restore the cart
+records difference code 8.
 
 On an NTSC X7 boot, both `RUN 1292` commands reported `MATCH` with
 zero ROM readback. A separate `RUN 182` after the first rerun and
