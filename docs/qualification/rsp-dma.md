@@ -1257,6 +1257,16 @@ guard carries the same class of physical stall as reads of
 the worker's progress location. This supports a local-port
 service boundary shared by the addresses.
 
+The sealed descriptor-retirement build `b3bbcc3d` restores BUSY
+and FULL after all 120 queued progress and guard reads. Its
+steady samples take 18…59 Count with 216–217 offers left.
+The physical controls have 222–224 offers left. The detached
+owner-only replay gives the same DLG1 packet. Enabling its
+optional 128-byte primary parcels moves the initial matched
+duration from 52…95 Count early to 65…108 Count late. It
+raises steady remaining offers to 219–221. The absolute
+return and descriptor-progress observations remain separate.
+
 The scoped ROM SHA-256 is
 `0163c40ba2a6529d023515bb5009a2bdb3222d024ad53fe6137657f0a58e0951`.
 The two physical packets, emulator receipts, signed comparisons,
