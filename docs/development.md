@@ -126,7 +126,8 @@ flags for timing-sensitive routines.
 
 ### Test overlays
 
-The catalog has 1,014 default and on-demand rows across 38 ROM overlays.
+The compiled catalog has 1,246 rows across 68 ROM overlays, including four
+configuration-only rows omitted from the ordinary 1,242-row catalog.
 The ELF entry and early `main` capture launch state before the first overlay load.
 The boot overlay evaluates those snapshots. The overlays share a 256 KiB
 window at cached addresses `0x80080000–0x800BFFFF`.
@@ -137,11 +138,12 @@ the original opaque fixture. All addresses below are cached aliases.
 | --- | --- |
 | `0x80080000–0x800BFFFF` | One overlay at a time |
 | `0x800D6800–0x801047FF` | Original opaque RDP fixture |
-| `0x80106000–0x80143F97` | Resident BSS in the default build |
-| `0x80144000–0x8019FFFF` | 368 KiB between the aligned resident end and the scratch arena |
+| `0x80106000–0x80157C17` | Resident BSS in the default build |
+| `0x80157C40–0x8019193F` | Retained boot probe packet |
+| `0x80191940–0x8019FFFF` | About 58 KiB before the scratch arena |
 | `0x801A0000–0x8029FFFF` | Shared fixture scratch |
-| `0x802A0000–0x80325677` | Retained test traces |
-| `0x80325678–0x803B5FFF` | SDK heap address range |
+| `0x802A0000–0x80333167` | Retained test traces |
+| `0x80333168–0x803B5FFF` | SDK heap address range |
 
 RDP is the largest overlay. The SDK's contiguous heap starts after
 the traces, so using the gap below

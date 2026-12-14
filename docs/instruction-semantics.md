@@ -1,9 +1,10 @@
 # Instruction and short-DMA semantics
 
-These 115 exact-result matrices extend the timing and workload checks with
+These 152 exact-result matrices extend the timing and workload checks with
 instruction corner cases. They run in the main ROM and score every comparison
-in their result rows. None uses an emulator result as its reference or applies
-a cycle-count bound.
+in their result rows. None uses an emulator result as its reference. Random
+register probes check exact instruction progression rather than elapsed-time
+bounds; other rows are untimed functional checks.
 
 The starting reference is
 [nemu64-test revision 9a8b9f7](https://github.com/thelemmy/nemu64-test/tree/9a8b9f7d94ee2f6f57d7feed70c98c22cdc30e6c).
@@ -168,14 +169,101 @@ of a private 4 KiB destination and its guards, both final cursors, PI status,
 raw MI.PI and acknowledgement. The original cartridge cursors are restored.
 No save region or external game asset is used.
 
+## CPU merge memory operations
+
+| IDs | Checks |
+| --- | --- |
+| 2200–2207 | LWL, LWR, LDL, LDR, SWL, SWR, SDL and SDR at every byte offset across two doublewords, cached/uncached, zero and mixed-bit inputs, base/destination aliases and register zero. All 64 backing bytes, including guards, are checked. |
+| 2208–2209 | Both orders of merge pairs, word/doubleword, every starting offset, and cache-line/page crossings. |
+| 2210–2211 | Invalid-page and missing-page faults, register-zero accesses and delay slots. A pair whose second instruction faults must retain only the first instruction's completed merge or partial store; reversing the order must leave the destination untouched. |
+
+Word LWL sign-extends the merged word. Partial LWR retains the previous upper
+word until the entire word has been loaded. A byte-placement model checks
+these separately, including negative and non-sign-extended inputs.
+
+## Random, Wired and random TLB replacement
+
+| IDs | Checks |
+| --- | --- |
+| 2220 | Wired's six writable bits and ignored Random writes. |
+| 2221 | All 64 Wired values, with Random sampled after 1, 16, 31 and 100 instructions. This includes out-of-range Wired values and Random's six-bit rollover. |
+| 2222 | Random reads zero through three instructions after a Wired write. |
+| 2223 | TLBWR changes exactly one entry outside the wired prefix, retaining both EntryLo values, EntryHi and PageMask; eight trials for every legal Wired value. |
+
+The decrement and hazard probes execute their complete generated path twice
+without a call or memory access inside the sampled interval. The first
+iteration warms all instructions; only the second is scored. Indexed readback
+checks every TLB slot after each random write. Out-of-range Wired values are
+used only for register tests, never for TLBWR. Cleanup restores all entries,
+the caller's TLB register state, Wired and LLAddr, with scored readbacks.
+
+## Coprocessor usability and privilege
+
+| IDs | Checks |
+| --- | --- |
+| 2240 | CU1 enabled/disabled crossed with aligned/misaligned and valid/missing/invalid addresses for all four COP1 memory instructions, directly and in delay slots. Check exception priority, CE, EPC/BD, Status, FCSR, destination and guarded memory; unusable faults preserve address-translation witnesses. |
+| 2241 | COP1 register/control moves and a reserved transfer encoding with CU1 enabled/disabled, directly and in delay slots. |
+| 2242 | CPU COP2's shared read bus across all 32 register selectors, MTC2/DMTC2/CTC2 and MFC2/DMFC2/CFC2, full-width payloads and word sign extension. Cross CP0-write/cached-load/uncached-load bus drivers with three payloads. The bus driver and to-COP2 operand deliberately differ. Disabled CU2 must trap before the transfer. |
+| 2243 | Kernel/supervisor/user CP0 reads with CU0 enabled/disabled, directly and in delay slots. |
+
+The shared fixture initializes COP1 in kernel mode, enters the requested mode
+through ERET, and enables CU1 before inspecting FCSR after a fault. Mapped
+programs exit with a checked SYSCALL. All guest memory accesses use explicitly
+installed mappings. No user-mode fixture accesses a kernel stack or report
+buffer before exception recovery.
+
+On the qualified console, COP2 reads retain the value driven by the preceding
+CPU doubleword load or CP0 write; to-COP2 moves do not replace that value.
+Pure integer operations and COP1 moves in the matched controls do not drive
+it. A move round trip following a load of the same operand cannot distinguish
+these behaviors. ID 2242 uses complementary operands to prevent that false
+positive. There is no separately restored COP2 register bank; cleanup restores
+the borrowed LLAddr and CP0 state, which also drives the shared bus.
+
+## Reverse-endian address lanes
+
+| IDs | Checks |
+| --- | --- |
+| 2260–2261 | Ordinary integer and COP1 loads/stores at every aligned offset within a doubleword, cached/uncached, RE on/off, all three privilege modes and 32/64-bit addressing controls. |
+| 2262–2263 | Every merge load/store byte offset, both widths, under the same privilege and RE controls. |
+| 2264 | LL/SC and LLD/SCD data, successful conditional-store status, and guards at a different destination line. |
+| 2265 | Cached/uncached instruction fetch with distinct word pairs, a taken branch and its delay slot. |
+| 2266 | Translation and alignment exceptions retain the original virtual BadVAddr, rather than a lane-adjusted address. |
+
+RE acts in user mode. Ordinary accesses XOR the address with `8 - width`;
+merge operations XOR it with 7 before byte placement. Payload bytes retain
+their big-endian order. User instruction fetch exchanges the two instruction
+words in each doubleword; the installer encodes only that mode this way.
+Kernel and supervisor RE controls execute the ordinary image. Unsupported
+64-bit user/supervisor operations are omitted when UX/SX is clear.
+
+## Exact floating-point arithmetic corpus
+
+IDs 2280–2289 cover ADD, SUB, MUL, DIV and SQRT in single and double precision.
+Each row evaluates 80 operand pairs in all four rounding modes: 3,200 cases
+total. Named cases include halfway ties with even/odd significands, exact
+cancellation, signed zero, adjacent representable values, minimum-normal
+boundaries and overflow. A fixed xorshift64 stream adds normal operands
+across the exponent range. Alternating operand pairs execute in delay slots.
+
+`tools/generate_cop1_corpus.py` produces the checked-in expected result bits
+and FCSR values using exact rational operations and integer square roots.
+It never calls a host FPU or emulator. FS is clear and exceptions are
+disabled: subnormal results take the VR4300 unimplemented-operation path,
+which must preserve the destination. Every case checks result bits or the
+exception frame, plus FCSR causes, flags and rounding mode. The existing
+1802–1803 rows separately cover NaNs, subnormal operands, exception enables
+and flush mode.
+
 ## Diagnostics and reproduction
 
 Every row reports `MATCH` or `DIFFERENT`. A `SEMANTIC` text record retains the
 comparison count, failure count, first failing arm and field, full observed
 and expected values, exception witnesses and elapsed CP0 Count. First-failure
-field numbering is local to the relevant source file; memory fields identify DMEM word offsets.
+field numbering is local to the relevant source file; memory fields identify
+the checked byte or word offsets.
 Arm `4294967295` identifies a cleanup check. Cleanup fields use `0xff00`
-for CP0/peripheral restoration, `0xfe00` for TLB entries, and `0xf000`/`0xf600`
+for CP0/peripheral restoration, `0xfe00`/`0xfd00` for TLB state, and `0xf000`/`0xf600`
 for RSP register, accumulator and flag readbacks.
 
 After `RUN <id>`, `RAW <id>` exports an 80-byte big-endian `SEM1` packet with
@@ -189,6 +277,7 @@ python3 -B tools/scope_mailbox.py select accu64.z64 semantic-scope.z64 2146
 python3 -B tools/check_semantics.py mailbox.bin --check
 python3 -B tools/generate_cpu_shift_vectors.py --check
 python3 -B tools/generate_rsp_divider_tables.py --check
+python3 -B tools/generate_cop1_corpus.py --check
 ```
 
 The decoder accepts a raw packet or a cold-scope mailbox, validates its

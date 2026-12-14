@@ -179,7 +179,10 @@ integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operation
 (1660–1664), TLB matching and faults (1700–1709), COP1 numeric/mode checks
 (1800–1808), RSP vector arithmetic (selected IDs 1900–1955), short PI DMA
 (2000–2003), vector memory routing (2100–2131), and divider/transfer checks
-(2140–2147).
+(2140–2147). Further CPU matrices cover merge loads/stores (2200–2211),
+Random/Wired/TLBWR (2220–2223), coprocessor usability and the shared COP2
+read bus (2240–2243), reverse-endian privilege/address lanes (2260–2266),
+and an exact arithmetic COP1 corpus (2280–2289).
 
 The research regression registry covers many additional behaviors. Its cases
 include exact-engine launchers, raw archive validation, destructive or
