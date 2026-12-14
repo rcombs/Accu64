@@ -3551,3 +3551,59 @@ The 1,090-row cold Default and warm ALL batches pass with zero
 failures, unexpected skips or verdict changes against the main
 baseline. Both batches pass strict #1157 fetch timing, #1158
 visible-resume ordering and #1163 ownership checks.
+
+## Queued IMEM backing visibility and BUSY
+
+IWA1 passed all 368 visits on each of two direct SummerCart64 cold
+boots with a four-port neutral receiver and an NTSC Expansion Pak.
+The scope ROM and archive are
+`2e598ac88ba3e463c4babd15cc00146fcd0169fe1e03d8b4cc2b41ee6f115cd6`.
+The two raw packets are
+`a587fa4112413a98cf31f861409a0f319c77881315bb39ce12558592e2c65a64`
+and
+`efe8b2f7fe814c7d27e55d78f9649a42b1c1b205cbb8c28f2bc1517f49a4290b`.
+Both checked the entire 2 KiB write, surrounding words, terminal
+state and replay. The linked original #1106 and #1107 timing routines
+were identical to main `c73c0952`.
+
+Each column spans the independent forward and reverse bounds in
+Count. The queued ages use the closing stamp of the final-row
+cursor poll. The idle ages use the opening SP release stamp. The
+idle worker executes the same WR_LEN PC with IMEM already seeded
+and drains before the CPU halts it.
+
+| Capture | Mode | First backing word | Last backing word | First BUSY clear bracket |
+| --- | --- | ---: | ---: | ---: |
+| Direct SC64, two cold boots | Queued | 463–514 | 670–719 | 687–715 |
+| Direct SC64, two cold boots | Idle | 19–56 | 262–263 | 238–260 |
+| Selected ares | Queued | 663–690 | 663–688 | 654–675 |
+| Selected ares | Idle | 214–241 | 214–241 | 199–220 |
+| Progressive-write ares | Queued | 504–541 | 702–732 | 703–723 |
+| Progressive-write ares | Idle | 22–52 | 223–253 | 223–243 |
+
+On the console the paired queued last-minus-first bound is
++166 to +249 Count. BUSY-clear-minus-last is −32 to +39 Count.
+A forward BUSY tap on each boot still saw BUSY at 712–724 Count
+after an earlier clear tap. The idle last-word bounds come from
+an old-word read opening at +262 and a new-word read closing at
++263, on separate visits. These are observation apertures with
+variable return latency. They leave the exact publication and
+retirement order unresolved. Raw cursor visits preserve multiple
+intermediate addresses, including `0x401280` and `0x401300`
+near the queued first-word aperture.
+
+Both pinned ares builds passed the 368 functional visits on the
+same ROM. The selected build's first word was +149 to +224 Count
+late in queued comparisons and +158 to +222 late from idle.
+The progressive build separates first and last. Its signed
+queued first-word bounds span −10 to +77 Count against the two
+console captures. Its idle last-word bound is still 9–40 Count
+early. Executable SHA-256 values are
+`9a8aae262dbd3210437ddee041f89210395d3122142ec928518fa3f15d52eb4a`
+(selected) and
+`7a18db6d21670c1ad28ee36a36a1c1504f1a5197ee0636f71373f6c0b492c7dd`
+(progressive). The archive retains all readback apertures and RI
+state in each reciprocal comparison.
+
+[Fixture](../rsp.md#backing-visibility-and-busy-of-the-2-kib-write) ·
+[Packet and decoder](../results.md#iwa1-queued-imem-write-aperture)
