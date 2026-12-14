@@ -99,6 +99,10 @@ input. These capture attempts are retained as diagnostics and are not adopted
 as summary/results images. The README retains its existing original-console
 sample images, as allowed by the runbook's screenshot-reuse option.
 
+A subsequent [screenshot timing investigation](usb-screenshot-timing.md)
+reproduced the warm-summary presentation issue and obtained verified
+replacement images from the same ROM. The README now uses those images.
+
 ## Retained evidence and packaging
 
 The archive `cpu-coverage-depth-8ac062e73f40` retains the exact candidate and

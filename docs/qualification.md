@@ -28,6 +28,7 @@ timing detail packets matched the corresponding USB reports.
 |---|---|
 | Instruction and short DMA semantics | [CPU, cache/TLB, COP1, RSP and PI matrices](qualification/instruction-semantics.md) |
 | Extended CPU semantics | [Merge memory, Random/Wired, coprocessor usability, reverse endian and FP corpus](qualification/cpu-coverage-depth.md) |
+| USB screenshots | [Cold/warm presentation and command timing controls](qualification/usb-screenshot-timing.md) |
 | Startup | [Boot, IPL3, and initial hardware state](qualification/boot.md) |
 | CPU | [Instructions, exceptions, and refill timing](qualification/cpu.md) |
 | Memory | [Access and cache timing](qualification/memory.md), [indexed writeback](qualification/cache-writeback.md), [address-space and register probes](qualification/memory-map.md) |
