@@ -226,7 +226,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
         (id == RDP_SHORT_ROWS_ID && address <= MEDIUM_QUEUE_LATCH_SCOPE) ||
         (id == RDP_VI_VISIBLE_RESUME && address == RDP_VI_RESUME_EDGES) ||
         (id == RDP_VI_FIRST && address - RDP_VI_FILL_END_PACING <= RDP_VI_FILL_PIPE_SYNC - RDP_VI_FILL_END_PACING) ||
-        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_TEXTURE_SCANOUT)) {
+        (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_TEXTURE_EMPTY)) {
         selected_address = address;
         return true;
     }

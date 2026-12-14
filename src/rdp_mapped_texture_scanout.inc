@@ -73,7 +73,7 @@ static TEXTURE_SCANOUT_CODE void texture_scanout_trial(struct texture_scanout_re
         (beam & 0x3fe) >= (V_WINDOW & 0xffff))
         r->errors |= BAD_PHASE;
 
-    composition_finish(data, origin);
+    composition_finish(data, origin, MTC_WORDS);
     entry->vi_width = vi[2];
     entry->x_scale = vi[12];
     entry->y_scale = vi[13];

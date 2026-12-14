@@ -433,6 +433,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_raster_edge_height.inc"
 #include "rdp_mapped_texture_composition.inc"
 #include "rdp_mapped_texture_scanout.inc"
+#include "rdp_mapped_texture_empty.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -453,6 +454,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_texture_composition(result);
     else if (profile == ACCU_RDP_PUBLICATION_TEXTURE_SCANOUT)
         raster_texture_scanout(result);
+    else if (profile == ACCU_RDP_PUBLICATION_TEXTURE_EMPTY)
+        raster_texture_empty(result);
     else
         edge_coverage_dispatch(result);
 }
