@@ -7609,3 +7609,28 @@ of each observer against its register sham.
 python3 -B tools/scope_mailbox.py select accu64.z64 nzc1.z64 1510 00000013
 python3 -B tools/check_rdp_no_z_contention.py --check nzc1.raw
 ```
+
+#### NZC2 same-region guard pages
+
+Select **No-Z RDRAM pages** in #1510's C-up options or use
+`RUN 1510 00000014` followed by `RAW 1510`. NZC2 uses the NZC1
+mapped draw bytes, surfaces, TMEM primer, warmed CPU sampler, and
+END gate. It runs at half-line 194 with a 384-Count cadence, crossing
+settled H_START zero and open in both visit orders.
+
+Two extra guards use the same 2 KiB page offset `0x1e0` as the
+original color-page guard at `0x3c99e0`. The preceding page guard
+is at `0x3c91e0` and the farther guard is at `0x3d41e0`, 21 pages
+above the original. Both are in the same 2 MiB address region
+as the color plane, on pages outside the triangles' footprint.
+The primer initializes them to the background value. The CPU
+checks both guard halfwords before and after every visit. The
+`+2 MiB` and `+4 MiB` guards, DPC_STATUS and register sham are
+included at the same aperture, with separate terminal CURRENT
+and raw MI.DP visits. The comparisons describe address placement
+without assigning an RDRAM device or bank decode.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 nzc2.z64 1510 00000014
+python3 -B tools/check_rdp_no_z_contention.py --check nzc2.raw
+```

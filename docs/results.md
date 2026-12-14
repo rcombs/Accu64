@@ -3014,3 +3014,15 @@ Terminal CURRENT and raw MI.DP use separate rows. Signed placement
 comparisons pair against the register sham and the same-page LHU within
 one phase and visit. Open-minus-closed scanout remains identifiable as
 a separate comparison.
+
+### NZC2 no-Z CPU reads on other guard pages
+
+#1510 parameter `00000014` exports NZC2 v1 with the same 60-byte
+header as NZC1 and 56 fixed 240-byte rows. Each row starts with
+the existing 224-byte NZC1 row, then appends the two 32-bit
+same-region guard words before the timed visit and the two words
+afterward, in preceding-page and farther-page order. The decoder
+accepts both packet formats and retains the same launch, address,
+sampler and endpoint fields. NZC2 adds signed comparisons of each
+other-page arm with the original color-page arm and both remote
+guards at the matched launch.
