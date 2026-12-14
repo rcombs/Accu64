@@ -71,7 +71,7 @@ def decode(raw):
             final_ack=read(w[40:43], dispatch),
             before=dict(zip(DEVICES, w[43:49], strict=True)), after=dict(zip(DEVICES, w[49:55], strict=True)),
             beam=w[55:57], sp_mem=(w[57], w[59]), sp_dram=(w[58], w[60]),
-            local_word=w[61], local_guard=w[62], first_guard=w[63], words=w[64:72],
+            local_word=w[61], local_guard=w[62], first_guard=w[63], words=list(w[64:72]),
         ))
     return dict(sha256=sha256(raw).hexdigest(), total=total, complete=complete, flags=flags,
                 base=base, code=code, plan=plan, vi=[control, hstart, vstart],
@@ -125,6 +125,24 @@ def observations(p):
                    rsp_current=[dict(slot=r["rsp_slot"], value=r["local_word"]) for r in obs["rsp-current"]])
 
 
+def timing(p):
+    producer, observer = [], []
+    for group in observations(p):
+        signal = group["release_edges"].get("sig1")
+        if signal:
+            lo, hi = signal["window"]
+            value = hi if hi is not None else lo
+            producer.append(dict(cohort=group["cohort"], first_return=value, band=[24, 30],
+                                 matched=value is not None and 24 <= value <= 30))
+    for r in p["rows"]:
+        if r["observer"] in ("end", "current", "dpc-status") and r["tap"]:
+            lo, hi = r["tap"]["count"]
+            width = relative([hi, hi], [lo, lo])[0]
+            observer.append(dict(row=r["index"], register=r["observer"], width=width,
+                                 band=[11, 16], matched=11 <= width <= 16))
+    return dict(producer=producer, observer=observer)
+
+
 def check(p):
     if p["flags"] or p["complete"] != p["total"] or any(r["flags"] for r in p["rows"]):
         raise ValueError(f"RDO1 guest flags {p['flags']:#x} at {p['complete']}/{p['total']} visits")
@@ -157,6 +175,7 @@ def main():
     args = parser.parse_args()
     p = decode(args.packet.read_bytes())
     p["cohorts"] = list(observations(p))
+    p["timing"] = timing(p)
     print(json.dumps(p, indent=2))
     if args.check:
         check(p)

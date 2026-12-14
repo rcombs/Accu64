@@ -4,7 +4,7 @@
 enum {
     RDO_MAGIC = 0x52444f31, /* RDO1 */
     RDO_FIRST_PC = 0x620, RDO_START_DATA = 0x30, RDO_MI_SP = 1,
-    RDO_BREAK_BITS = SP_STATUS_HALTED | SP_STATUS_BROKE,
+    RDO_BREAK_BITS = SP_STATUS_HALTED | SP_STATUS_BROKE, RDO_START_PENDING = 0x400,
     RDO_PIPE_BUSY = 0x20, RDO_IRQ_BITS = RDO_MI_SP | MI_DP, RDO_VISITS = 2, RDO_PRODUCERS = 3, RDO_IRQ_MODES = 2,
 };
 enum { RDO_FRESH, RDO_SHAM, RDO_RESTART };
@@ -168,8 +168,8 @@ static RDO_CODE bool rdo_start_range(struct rdo_row *r)
     r->mem_before = rfo_sp_regs[0];
     r->dram_before = rfo_sp_regs[1];
     return r->old_start == COMMANDS && r->old_end == AUXILIARY + sizeof rdo_prime &&
-           (r->old_current == r->prior_current || r->old_current == COMMANDS) &&
-           !(r->start_status & (DPC_UNSETTLED & ~0x400u)) &&
+           r->old_current == r->prior_current &&
+           (r->start_status & DPC_UNSETTLED) == RDO_START_PENDING &&
            !(*mi & RDO_IRQ_BITS) && fullsync_quiet(&r->before) &&
            (r->before.sp_status & (RFO_SP_FINISHED | SP_STATUS_INTERRUPT_ON_BREAK)) ==
                (SP_STATUS_HALTED | (r->irq ? SP_STATUS_INTERRUPT_ON_BREAK : 0));
@@ -242,6 +242,36 @@ static RDO_CODE void rdo_trial(struct rdo_row *r)
         r->flags |= BAD_PACE;
 }
 
+static RDO_CODE void rdo_score(struct accu_result *result, const struct rdo_packet *p)
+{
+    int32_t returned[RDO_VISITS * RDO_CELLS];
+    int32_t still_clear[RDO_VISITS * RDO_CELLS] = {0};
+    for (unsigned i = 0; i < RDO_VISITS * RDO_CELLS; ++i)
+        returned[i] = INT32_MAX;
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct rdo_row *const r = &p->rows[i];
+        if (r->observer == RDO_SIGNALS) {
+            const unsigned cell = r->visit * RDO_CELLS + r->producer * RDO_IRQ_MODES + r->irq;
+            if (r->tap.value & SP_STATUS_SIG1) {
+                const int32_t age = r->tap.hi - r->dispatch.lo;
+                if (age < returned[cell])
+                    returned[cell] = age;
+            } else {
+                const int32_t age = r->tap.lo - r->dispatch.hi;
+                if (age > still_clear[cell])
+                    still_clear[cell] = age;
+            }
+        } else if (r->observer <= RDO_STATUS) {
+            /* DPC register response, including the fixed consumer and Count stamps. */
+            accu_timing_check(result, r->tap.hi - r->tap.lo, 11, 16);
+        }
+    }
+    /* Both pilots returned the earliest observed SIG1 at +26 or +27.
+       A missing positive tap can still give a release-relative lower bound. */
+    for (unsigned i = 0; i < RDO_VISITS * RDO_CELLS; ++i)
+        accu_timing_check(result, returned[i] == INT32_MAX ? still_clear[i] : returned[i], 24, 30);
+}
+
 static RDO_CODE void short_restart_offer(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -306,4 +336,6 @@ finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(PROBE_ID, p, sizeof *p);
     accu_exact(result, p->flags, 0);
+    if (!p->flags)
+        rdo_score(result, p);
 }
