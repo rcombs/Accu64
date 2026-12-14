@@ -1778,3 +1778,19 @@ The rebased candidate `0f3a708e3d95b59ec468d79d70b4af32d63c0b9374beaa41dc7061937
 cold Default and warm ALL, and the controller/USB/optical parity checks.
 The validation archive `runs/ddacc9c0172abae22aab795ffdf4ccfe04329c4370bff8a82605715b786df405` retains the linked ELF, raw
 captures, signed differences, and handoff SHA-256 `a065b3b2f04d4c2d5c4ba57324b1bc6dddacfe732fadba49818c6c47fbb1b2be`.
+
+### NZC3 uncached no-Z read width
+
+Two original NTSC Expansion Pak boots of scoped ROM
+`baa74b88ab4e7d106bdfa522b780042e63c5391fb38c57b3d9f80112d857b8a1` pass 84 visits each. At half-line 194 with open H_START
+and 384-Count spacing, LW at `0x3c91e0` on the preceding same-region
+page delays raw MI.DP by +11,533 to +13,086 Count
+over the register sham. LHU adds +11,155 to +13,086.
+The matched LW-minus-LHU interval is
+-391 to +772 Count. Terminal CURRENT has its
+own visits and the empty mapped range has a fixed-count control.
+
+The candidate passes the original NZC1 and NZC2 scopes,
+cold Default and warm ALL, and USB/optical parity. The validation
+archive `runs/baa74b88ab4e7d106bdfa522b780042e63c5391fb38c57b3d9f80112d857b8a1` retains the linked ELF, raw captures,
+signed comparisons and handoff SHA-256 `7c1f32f40b3e3c2438859f58527a1eadff56845f76233bc375c9ef4afa20442d`.
