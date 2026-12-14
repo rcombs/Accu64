@@ -50,6 +50,27 @@ captures. The ordinary build also passed profiles `1362:1`, `1362:2`,
 nine optional optical skips. The archive keyed by the tested ROM
 digest contains both ROMs, the USB transcripts and raw scope packets.
 
+## EEPROM cartridge swap with main-suite capture identity
+
+The candidate `195b85a2` was built on main `8dd51ed7` with libdragon
+`e356bf3f56f7` and an empty build-time exclusion list. Its ROM SHA-256 is
+`2671677e3c1efd8b5d4ec883f40b7f214aa2bb2d4624369fb184b31ac0d87b8c`.
+The original NTSC N64 used an Expansion Pak, direct SummerCart64 boot,
+four neutral controller responders at 900 cycles, and an isolated 4 Kbit
+EEPROM seed.
+
+Cold Default and same-boot warm `ALL` each completed 1,322 rows with
+557 exact matches, 145 timing results, 63 combined exact and timing passes,
+308 observations, one expected fault, and 248 expected skips. Both batches
+had zero failures and zero unexpected skips, and their verdicts matched by
+test ID. #588 reported 64 EEPROM blocks in both runs. #589 measured
+42,367 and 42,414 Count, and #590 completed verified writeback in 77,877 and
+77,899 Count, cold and warm respectively. The gate skipped booting the
+prepared main control. All 172 host tests passed.
+
+The validation archive under the candidate ROM hash contains the exact ROM,
+the prepared main ROM, the EEPROM seed, and the complete USB transcripts.
+
 ## Library-independent timing fixtures
 
 The candidate on main `901b88c5` uses libdragon `e356bf3f56f7`
@@ -2194,6 +2215,25 @@ paint chronology and the complete #1525–1527 packets, which contain
 skips. The validation archive is keyed by the scored ROM SHA-256.
 
 [Coverage and fixture details](../coverage.md)
+
+## EEPROM cartridge swap after the optical output landing
+
+The candidate `1feb2179` was built on main `bd48f956` with libdragon
+`e356bf3f56f7` and an empty build-time exclusion list. Its ROM SHA-256 is
+`25d0ac205d48f6ee6f544f2bef0f7f6681c39408964337a1709824f7d92d632a`.
+The original NTSC N64 used an Expansion Pak, direct SummerCart64 boot,
+four neutral controller responders at 900 cycles, and an isolated 4 Kbit
+EEPROM seed.
+
+Cold startup and warm `ALL` each reported 1,089 rows with 413 exact matches,
+145 timings in range, 300 observations, one expected fault, and 230 expected
+skips. Both runs had zero failures and zero unexpected skips. Their outcomes
+matched by test ID. #588 detected 64 EEPROM blocks, #589 took 42,576 and
+42,529 Count, and #590 completed verified writeback in 78,024 and 78,098
+Count, respectively. The gate skipped booting the prepared main control.
+
+The validation archive under the candidate ROM hash contains both ROMs,
+the EEPROM seed, the complete USB transcripts, and the checked result.
 
 ## Packed optical reports and USB progress
 
