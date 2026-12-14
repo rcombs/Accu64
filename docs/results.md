@@ -658,11 +658,14 @@ bounds and raw measurements for comparison.
 
 A debugger can read the binary pages directly from uncached RDRAM.
 Resolve `accu_export` using the matching ELF. Its four big-endian words are
-readiness magic `0x41433634`, version 2, generation and result page count.
-Check the generation and ready word before and after reading if the guest
-continues running. The 200-byte summary starts 16 bytes into the object,
-followed by the result pages at a 200-byte stride. `decode.py --ram-block`
-also reads legacy version 1 dumps.
+readiness magic `0x41433634`, version, generation and page count. Check the
+generation and ready word before and after reading if the guest continues
+running. The main suite uses version 2. Its 200-byte summary starts 16 bytes
+into the object, followed by the result pages at a 200-byte stride. Cartridge
+swap uses version 1. Its result pages start 16 bytes into the object and
+are followed by any cartridge and EEPROM trace pages. The count covers
+all of those pages, each with the same 200-byte stride.
+`decode.py --ram-block` reads both versions.
 
 ## Text
 
