@@ -1028,6 +1028,35 @@ retains a 20 ms timeout. Its cache placement can affect later DMA bandwidth;
 396 does not reuse ID 393's fixed completion-time band. ID 393 retains its
 original timing checks. Receipts preserve the actual drain time separately.
 
+#### Counted loop and halted incoming IMEM progress
+
+`RUN 396 00000004` selects IMT1. It uses the #396 worker's
+2,048-iteration prelude, RD_LEN offer at `0x548`, and counted
+loop at `0x550`. The incoming transfer uses source `0x400010`,
+256 wrapping 4 KiB rows and a 4,088-byte skip. The loop runs
+128 or 256 iterations with the same instructions and addresses.
+The no-DMA arms replace RD_LEN and WR_LEN with NOPs.
+
+The loop endpoint sets MI.SP at `0x55c` before the cursor latch
+and the outgoing 2 KiB WR_LEN offer. The RSP keeps the cursor
+and final scalar counter in registers until drain. One CPU
+visit waits until the common handoff using Count alone. Another
+brackets the endpoint using Cause.IP2, with CPU delivery
+disabled and MI masked to SP, then waits to the same handoff.
+The guest checks the outgoing words and guards, DMA_FULL,
+successor promotion, terminal addresses, BREAK and ACK. The
+marker is the CPU-visible interrupt, which includes its
+publication delay.
+
+Independent halted visits execute the same RSP-origin RD_LEN
+and HALT at the loop setup slot. Each visit takes one
+SP_DRAM_ADDR sample at a fixed Count age, with no earlier SP
+polling. All arms align to halfline 192 after an empty field
+and stop VI before release. RI is sampled before launch and
+after drain. The original #396 poll/wait score and #398 work
+profiles remain controls.
+[Packet and decoder](results.md#imt1-incoming-imem-loop-and-halted-cursor)
+
 #### Retirement under the ID 396 IMEM transfer
 
 ID 398 is the retirement companion to ID 396. It crosses a field

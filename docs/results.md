@@ -1634,6 +1634,32 @@ Replay complete USB batches, excluding republished receipts, with:
 python3 tools/check_cursor_state.py console.txt --production
 ```
 
+#### IMT1 incoming IMEM loop and halted cursor
+
+`RUN 396 00000004` exports IMT1 through `RAW 396`. The
+scope mailbox also accepts ID 396 and parameter 4 for cold
+capture. Decode with `python3 tools/check_imem_turn.py raw.bin --check`.
+
+The big-endian header is 72 bytes and each of 24 visits is
+168 bytes. It contains the source, successor, terminal DRAM
+address, RSP instruction addresses, CPU sampler addresses and
+video setup. The visits retain the actual beam Count bracket,
+RI before and after, HALT release bracket and the selected
+observation. Cause brackets use the previous clear opening
+and first asserted closing Count. Halted samples bracket a
+single DRAM cursor load. Both use release-relative Count in
+the decoder. The packet records the scalar cursor after
+drain, raw register state, promotion, terminal words and ACK.
+Bits 0–6 of the flags cover setup, aperture, marker, queue,
+drain, payload and ACK.
+
+The guest scores the dry 256-minus-128 interval, the active
+minus dry 128-iteration interval and the extra active slope.
+The inclusive bands are 360–410, 1,150–1,230 and 1,050–1,160
+Count. The decoder retains signed interval differences and
+absolute brackets separately for each reciprocal visit.
+[Fixture](rsp.md#counted-loop-and-halted-incoming-imem-progress)
+
 ID 1230 emits `RIBANK` with decimal ID, arm and H_SYNC,
 hexadecimal LEAP and failure bitmap, decimal disable-write Count
 bracket, hexadecimal first and last disabled RI words, decimal
