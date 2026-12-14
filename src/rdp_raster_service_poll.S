@@ -4,7 +4,12 @@
     .set noreorder
     .set noat
     .set mips3
-#if defined(ACCU_RASTER_RIGHT_EDGE)
+#if defined(ACCU_LOADBLOCK_LIVE_BEAM)
+#include "rdp_loadblock_live_beam_layout.h"
+#define POLL_ENTRY accu_loadblock_live_poll
+#define POLL_BYTES LB_BEAM_CODE_BYTES
+    .section .text.accu64.after_scopes.final.54.loadblock_live_poll,"ax",@progbits
+#elif defined(ACCU_RASTER_RIGHT_EDGE)
 #define POLL_ENTRY accu_raster_right_edge_poll
 #define POLL_BYTES RIGHT_EDGE_CODE_BYTES
     .section .text.accu64.after_scopes.final.9.raster_right_edge_poll,"ax",@progbits
@@ -44,6 +49,49 @@ POLL_ENTRY:
     lui     $s3,0xa410
     lui     $s4,0xa430
     li      $s5,2200000
+#ifdef ACCU_LOADBLOCK_LIVE_BEAM
+    addiu   $t0,$zero,LB_BEAM_EARLY_LINE
+    sw      $t0,12($s2)
+    sw      $zero,16($s2)
+    sync
+
+    /* Latch the beam once, then anchor the measured offer to the later
+       interrupt. Neither polling loop reads VI_CURRENT. */
+    .macro beam_compare opening, closing, pending
+    mfc0    $t8,$9
+    move    $t9,$t8
+1:  mfc0    $t1,$9
+    lw      $t2,8($s4)
+    mfc0    $t3,$9
+    andi    $t4,$t2,8
+    bnez    $t4,2f
+     subu   $t4,$t3,$t8
+    sltu    $t4,$t4,$s5
+    bnez    $t4,1b
+     move   $t9,$t1
+    b       .Lreturn
+     nop
+2:  sw      $t9,\opening($a0)
+    sw      $t3,\closing($a0)
+    sw      $t2,\pending($a0)
+    .endm
+
+    beam_compare LB_BEAM_EARLY_LO,LB_BEAM_EARLY_HI,LB_BEAM_EARLY_MI
+    mfc0    $t1,$9
+    .globl accu_loadblock_live_vi_read
+accu_loadblock_live_vi_read:
+    lw      $t2,16($s2)
+    mfc0    $t3,$9
+    sw      $t1,LB_BEAM_READ_LO($a0)
+    sw      $t3,LB_BEAM_READ_HI($a0)
+    sw      $t2,LB_BEAM_READ_VALUE($a0)
+    addiu   $t0,$zero,RASTER_PHASE
+    sw      $t0,12($s2)
+    sw      $zero,16($s2)
+    sync
+
+    beam_compare RASTER_EDGE_LO,RASTER_EDGE_HI,LB_BEAM_LATE_MI
+#else
     mfc0    $t8,$9
     lw      $t0,16($s2)
     move    $t9,$t8
@@ -83,13 +131,18 @@ accu_right_edge_target_line:
     sw      $t2,RASTER_LINE($a0)
     sw      $t9,RASTER_EDGE_LO($a0)
     sw      $t3,RASTER_EDGE_HI($a0)
+#endif
     addiu   $t0,$t3,RASTER_AGE
 .Llaunch:
     mfc0    $t1,$9
     subu    $t2,$t1,$t0
     bltz    $t2,.Llaunch
      nop
+#ifdef ACCU_LOADBLOCK_LIVE_BEAM
+    move    $a3,$zero             /* There is no VI_CURRENT sample here. */
+#else
     lw      $a3,16($s2)
+#endif
     sw      $s0,0($s3)
     sync
     mfc0    $a1,$9

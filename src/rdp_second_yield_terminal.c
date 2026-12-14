@@ -27,11 +27,12 @@ void accu_rdp_publication_legacy(struct accu_result *result)
 
 static const struct accu_parameter_range ranges_1510[] = {
     {1, ACCU_RDP_PUBLICATION_LOADBLOCK_CLOCK, 1, "Publication"},
+    {ACCU_RDP_PUBLICATION_LOADBLOCK_LIVE_BEAM, ACCU_RDP_PUBLICATION_LOADBLOCK_LIVE_BEAM, 1, "LoadBlock live beam"},
 };
 
 static const struct accu_parameters parameters_1510 = {
     .ranges = ranges_1510,
-    .range_count = 1
+    .range_count = sizeof ranges_1510 / sizeof *ranges_1510
 };
 
 const struct accu_test_meta accu_meta_1510 = {
