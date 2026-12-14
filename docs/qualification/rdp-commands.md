@@ -3211,3 +3211,17 @@ The addressed handoff revision is
 `d6d6c1a0600ff23112304fe03f7ae65ebaf59d4bc9b724f802545094b03700af`.
 
 [Fixture and decoder](../rdp.md#frozen-command-words-in-the-pending-wrap)
+
+#### TEQ1 reciprocal cold thaw cuts
+
+Two direct NTSC SummerCart64 cold boots of scoped ROM `b20b4a635e3539348b29b048d0f7c3d4b121ece2433cc60cbe56f464ef187b4a` pass
+all 312 visits. At the matched cuts the sham stays at the frozen
+frontier. Both END reoffers advance by the +64 Count cut. NOP raw
+MI.DP is 731–777 Count for END only and
+731–753 Count for queued START/END. Fill raw MI.DP
+is 1,847–1,904 and 1,848–1,904 Count.
+The sham stays clear through at least +4,091 before its
+independent old-tail restart. The original four-arm #1124 holdout,
+cold Default, warm ALL, and ordinary and partial USB/optical exports
+pass. The archive `runs/b20b4a635e3539348b29b048d0f7c3d4b121ece2433cc60cbe56f464ef187b4a` retains the exact ROM, ELF, raw
+apertures, and addressed handoff SHA-256 `259beb4b45fdf3ba4565ce1372b1410e0cd636bcd315a51cbe665e52d36bc03a`.
