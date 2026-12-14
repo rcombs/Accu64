@@ -2494,6 +2494,31 @@ The guest retains the original stopped PC and requires it to stay
 stable through drain. The Count brackets retain the CPU's sampling traffic and allow
 comparison of the two DPC modes. [Raw report format](results.md#text)
 
+#### Backing visibility and BUSY of the 2 KiB write
+
+`RUN 1106 00000004` runs the IWA1 timing companion. It uses the
+CPU-stop worker and the same complete RDRAM destination, IMEM source
+and WR_LEN instruction as #1106. It runs with quiet SI, a drained
+DPC range and VI stopped after an empty vertical field. RI remains
+enabled and is sampled outside the observation window.
+
+In the queued visits, cached CPU code polls for the final primary
+row and anchors the delay to the closing stamp of the first qualifying
+cursor read. It then takes one bracketed read of the first destination
+word, last destination word, SP_STATUS or SP_DRAM_ADDR. Each read has
+its own transfer visit. In the idle visits the RSP starts with the
+same source bytes already in IMEM and issues the write at the same
+instruction address without the preceding read DMA. The CPU anchors
+these visits to release and halts the worker after drain. Compare
+intervals within each anchor and transfer mode.
+
+The sweep reverses visit order and retains the actual Count openings
+and returns. It verifies the entire settled write, both destination
+guards, terminal DMA state and instruction replay. Raw cursor samples
+show progress independently of the changed words and falling BUSY.
+Overlapping intervals leave order unresolved.
+[Packet and decoder](results.md#iwa1-queued-imem-write-aperture)
+
 ### Mixed incoming IMEM and DMEM FIFO
 
 ID 1108 pairs early and after-drain offers for two successor

@@ -2595,6 +2595,30 @@ transaction index (active or drained), decimal Count bracket for
 the inbound SI trigger, and hexadecimal guard/validation result,
 MI after SI ACK and four controller words.
 
+#### IWA1 queued IMEM write aperture
+
+`RUN 1106 00000004` exports IWA1 through `RAW 1106`. For a
+direct cold capture, select the same test and parameter with
+`tools/scope_mailbox.py`. Extract the mailbox payload and decode it with
+`python3 tools/check_rsp_imem_write_aperture.py raw.bin --check`.
+
+The big-endian packet has a 96-byte header and up to 368 records of
+168 bytes. The header retains the magic, record size and count, flags,
+CPU sampler and poll PCs, RSP offer PC, source and destination geometry,
+and the initial VI and device state. Each record retains the reciprocal
+visit, transfer mode, requested cut, selected address, RI pair, SP
+release/stop state, Count origin, anchor and previous cursor, one-shot
+Count/value/Count sample, and drain, copy and replay guards. Flags
+identify setup, stop, anchor, drain, payload and replay failures in
+bits 0–5.
+
+The decoder reports Count relative to release and, for queued visits,
+also relative to the closing final-row anchor. `edges` reports each
+reciprocal sweep independently, with the latest feasible old/BUSY
+opening and earliest changed/clear closing stamp. `null` denotes a
+missing bound. The explicit cursor reads are retained separately.
+[Fixture](rsp.md#backing-visibility-and-busy-of-the-2-kib-write)
+
 ID 1108 emits `IMEMMIXEDGEOM` with ID, first source and terminal
 DRAM, raw successor source and terminal DRAM, primary local address
 and both written LEN operands. `IMEMMIXED` gives ID, repeat, arm
