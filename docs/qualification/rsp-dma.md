@@ -1217,6 +1217,55 @@ transcripts and same-lease main controls are in the RDO1
 archive under ROM SHA-256
 `8cb839964248713ed8ce5bf5530ae7c7500507406b1b9f6d47f7c0e5cc6a2b77`.
 
+### Queued local-port grant sweep
+
+DLG1 (`RUN 1040 00000001`) completed all 644 visits and
+passed the guest score on each of two cold direct SC64 boots.
+The original #1040 worker and timed CPU path link at the
+same addresses with the same machine code. The new scope
+installs its independent cached issuer at `0x801a6000` and
+uses the original RDRAM sources at `0x279000` and `0x27a000`.
+
+| Cut | CPU openings from pre-release Count | Queued read width, Count | Queued minus no DMA, Count |
+| --- | ---: | ---: | ---: |
+| Initial primary | +23…87 | 178…280 | +162…264 |
+| First successor handoff | +221…335 | 45…135 | +29…119 |
+| Steady queue | +2,006…2,088 | 47…129 | +31…113 |
+
+The table combines progress and untouched-guard reads.
+All 120 queued pairs per boot open within two Count of
+their respective no-DMA controls. Every post-read STATUS in
+those visits shows BUSY and FULL. Steady progress still has
+222–224 offers to enqueue. The early cursor visitor returns
+primary source +128 in its +23…36 bracket, then +256 in the
+next bracket. At the first handoff the independent cursor
+moves from primary +1,920 to successor +128. Separate
+payload loads return both the primary and the successor
+pattern. The tagged visits return both alternating patterns
+during the steady sweep. The payload values are bound by the
+CPU load brackets, which include any local-port wait.
+
+Pinned ares `717a92a` and Mupen both pass 644 functional
+visits and fail timing. Ares exposes zero successors left
+and clears BUSY and FULL before returning. Mupen returns
+all corresponding queued loads in 16 Count. At openings
+within two Count of the hardware visits, ares is
++12,384…12,427 Count late during the initial primary and
++10,499…10,615 late in the steady queue. Mupen is
+−264…−162 and −113…−31 Count respectively. The untouched
+guard carries the same class of physical stall as reads of
+the worker's progress location. This supports a local-port
+service boundary shared by the addresses.
+
+The scoped ROM SHA-256 is
+`0163c40ba2a6529d023515bb5009a2bdb3222d024ad53fe6137657f0a58e0951`.
+The two physical packets, emulator receipts, signed comparisons,
+layout check and exact ROM are archived under integrated ROM
+SHA-256 `423fba352ff434999c8096843bcb178ef949af1ced4ef3a7d65369021275c51f`.
+Both 1,205-row landing batches pass, including the unchanged
+#1040 and the #1157, #1158 and #1163 chronology checks.
+[Fixture and decoder](../rsp.md#cpu-local-port-grants-during-a-continuous-dma-train)
+
 ## RSP-side 512-byte DMA visibility
 
 ID 1039 matched across 200 trials on two independent NTSC N64 cold
