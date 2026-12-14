@@ -18,6 +18,16 @@ schedule, and code executed before returning from a warmed target.
 Use the shared scratch installer and placement patterns in
 [Timing-sensitive code and scratch](docs/development.md#timing-sensitive-code-and-scratch).
 
+Adding or extending binary-inspection validation passes for code shape, call
+graphs, symbols or timing/cache placement requires explicit human authorization.
+This includes object/ELF, disassembly, call-graph, symbol-pattern and instruction-
+matching checkers, whether run before linking, after linking or during
+packaging. These checks are brittle and incomplete substitutes for controlling
+the complete measurement path by construction.
+Use copied assembly images, complete routines in dedicated fixed sections,
+and inline operations or assembler macros for small helpers. General
+authorization to add or repair a test does not authorize a new binary checker.
+
 # Accu64 commit structure
 
 Order commits in a group as follows, omitting categories with no changes.

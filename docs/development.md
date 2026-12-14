@@ -438,6 +438,45 @@ test restores VI, outside the measured interval. When checking this path,
 verify that the recording contains the first trace screen as well as the
 later screens. Framebuffer screenshots bypass capture-device sync.
 
+### Standard ways to contain a measurement
+
+Use one of these approaches to control the complete executed path, including
+alignment, launch, polling, closing timestamps and the return:
+
+- **Copied assembly images.** Put a self-contained position-independent image
+  in a named test scratch code view and install it with `accu_install_code`.
+  Save the caller's state before measurement and warm the entire image after
+  entering it, before alignment or the measurement epoch. Keep constants,
+  local control flow and every measured operation inside the image. Use named,
+  disjoint scratch views for live state and samples. The graphics wrap image
+  in [`rdp_wrap_program.S`](../src/rdp_wrap_program.S) follows this pattern.
+- **Complete routines in dedicated fixed sections.** When a routine executes
+  in place, give its whole body and required constants a dedicated section
+  with explicit linker placement and capacity. Include entry, preparation,
+  every reachable measured path and return. Warm after entry when required.
+  Any separately executed helper must also have complete, controlled placement
+  and preserve the live cache footprint by construction.
+- **Inline operations and assembler macros.** Expand tiny waits, MMIO samples,
+  clock reads and acknowledgements at their use sites. In assembly, use macros
+  to share the source while keeping emitted instructions inside the containing
+  image or fixed routine. Small C helpers must be forced inline where required;
+  inspect the emitted code during development for unexpected calls and spills.
+
+Express concrete sizes, alignments and non-overlap with source, assembler and
+linker assertions. Keep the whole path under control even when a short inner
+loop appears to fit by itself.
+
+Adding or extending binary-inspection validation passes for code shape, call
+graphs, symbols or timing/cache placement requires **explicit human
+authorization**. This includes object/ELF, disassembly, call-graph, symbol-pattern
+and instruction-matching checkers, whether run before linking, after linking
+or during packaging. Such passes are brittle and incomplete
+solutions to uncontrolled placement or hidden execution paths. General
+authorization to implement a test or repair a regression does not authorize
+adding a binary checker. Manual inspection of linked instructions remains a
+normal diagnostic step; obtain authorization before turning it into a new
+recurring validation pass.
+
 ### Choose the placement the measurement needs
 
 - If the timestamp and MMIO access need to fit in one I-cache line,
@@ -511,7 +550,9 @@ destination data-cache lines, copies instruction words through the
 uncached alias, synchronizes the stores, and invalidates the cached
 instruction range. Call the cached entry using the image's declared
 function type. If the measurement requires a warm I-cache, prefill it
-after installation at the point chosen by the fixture.
+after entering the image, before alignment or the measurement epoch. Cover
+the complete path through the final timestamp and return, including local
+helpers, instead of warming only the inner polling loop.
 
 The image must execute correctly at the scratch destination. Use local
 PC-relative control flow and pass data pointers as arguments, or link the
