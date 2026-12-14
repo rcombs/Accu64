@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode NZC1 and compare independent CURRENT and raw MI.DP visits."""
+"""Decode NZC1 and NZC2 and compare independent CURRENT and raw MI.DP visits."""
 
 import argparse
 import json
@@ -26,6 +26,10 @@ ROW_FIELDS = (
 HEADER = Struct(f">{len(HEADER_FIELDS)}I")
 ROW = Struct(f">{len(ROW_FIELDS)}I")
 OBSERVERS = ("register_sham", "dpc_status", "same_color_page", "plus_2m", "plus_4m")
+PAGE_OBSERVERS = OBSERVERS + ("neighbor_page", "far_page")
+PAGE_FIELDS = ROW_FIELDS + ("neighbor_page_before", "far_page_before",
+                            "neighbor_page_after", "far_page_after")
+ADDRESSES = (0, 0x0410000C, 0x3C99E0, 0x5C99E0, 0x7C99E0, 0x3C91E0, 0x3D41E0)
 ENDPOINTS = ("current", "raw_dp")
 PHASES = (194, 426)
 H_STARTS = (0, 0x006C02EC)
@@ -56,28 +60,38 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated NZC1 header")
     report = dict(zip(HEADER_FIELDS, HEADER.unpack_from(raw), strict=True))
-    if ((report["magic"], report["version"], report["count"], report["stride"]) !=
-            (0x4E5A4331, 1, 2 * VISIT_ARMS, ROW.size)
-            or len(raw) != HEADER.size + 2 * VISIT_ARMS * ROW.size
+    if report["magic"] == 0x4E5A4331:
+        profile, fields, observers, phases, cadences = "NZC1", ROW_FIELDS, OBSERVERS, PHASES, CADENCES
+    elif report["magic"] == 0x4E5A4332:
+        profile, fields, observers, phases, cadences = "NZC2", PAGE_FIELDS, PAGE_OBSERVERS, (194,), (384,)
+    else:
+        raise ValueError("Unknown NZC packet magic")
+    row_struct = Struct(f">{len(fields)}I")
+    per_cadence = len(observers) * len(ENDPOINTS)
+    per_gate = len(cadences) * per_cadence
+    per_phase = len(H_STARTS) * per_gate
+    arms = len(phases) * per_phase
+    if ((report["version"], report["count"], report["stride"]) != (1, 2 * arms, row_struct.size)
+            or len(raw) != HEADER.size + 2 * arms * row_struct.size
             or report["completed"] > report["count"]):
-        raise ValueError("Unexpected NZC1 packet layout")
+        raise ValueError(f"Unexpected {profile} packet layout")
 
     rows = []
-    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        visit, slot = divmod(index, VISIT_ARMS)
-        sequence = visit * VISIT_ARMS + (VISIT_ARMS - slot if visit else slot + 1)
+    for index, words in enumerate(row_struct.iter_unpack(raw[HEADER.size:])):
+        visit, slot = divmod(index, arms)
+        sequence = visit * arms + (arms - slot if visit else slot + 1)
         if not words[0]:
             if any(words) or sequence <= report["completed"]:
-                raise ValueError(f"NZC1 missing visit {sequence}")
+                raise ValueError(f"{profile} missing visit {sequence}")
             continue
-        row = dict(zip(ROW_FIELDS, words, strict=True))
+        row = dict(zip(fields, words, strict=True))
         expected = (
-            sequence, visit, PHASES[slot // 40], H_STARTS[(slot // 20) % 2],
-            CADENCES[(slot // 10) % 2], (slot // 2) % 5, slot % 2,
+            sequence, visit, phases[slot // per_phase], H_STARTS[(slot // per_gate) % len(H_STARTS)],
+            cadences[(slot // per_cadence) % len(cadences)], (slot // 2) % len(observers), slot % 2,
         )
         if words[:7] != expected or sequence > report["completed"]:
-            raise ValueError(f"NZC1 unexpected visit order at row {index}")
-        row["observer_name"] = OBSERVERS[row["observer"]]
+            raise ValueError(f"{profile} unexpected visit order at row {index}")
+        row["observer_name"] = observers[row["observer"]]
         row["endpoint_name"] = ENDPOINTS[row["endpoint"]]
         if row["polls"]:
             row["offer_after_edge"] = interval(row["offer_lo"], row["offer_hi"],
@@ -87,7 +101,7 @@ def decode(raw):
                     row[f"{cut}_after_end"] = interval(row[f"{cut}_lo"], row[f"{cut}_hi"],
                                                        row["offer_lo"], row["offer_hi"])
         rows.append(row)
-    report.update(profile="NZC1", sha256=sha256(raw).hexdigest(), rows=rows)
+    report.update(profile=profile, sha256=sha256(raw).hexdigest(), rows=rows)
     return report
 
 
@@ -101,6 +115,10 @@ def comparisons(report):
             controls.append((gate, 0))
         if observer >= 3:
             controls.append((gate, 2))
+        if observer >= 5:
+            controls.extend(((gate, 3), (gate, 4)))
+        if observer == 6:
+            controls.append((gate, 5))
         if gate:
             controls.append((0, observer))
         for control_gate, control in controls:
@@ -109,7 +127,7 @@ def comparisons(report):
                 launch = intersection(row["offer_after_edge"], baseline["offer_after_edge"])
                 pairs.append(dict(
                     visit=visit, phase=phase, h_start=gate, period=period, endpoint=ENDPOINTS[endpoint],
-                    observer=OBSERVERS[observer], control=OBSERVERS[control], control_h_start=control_gate,
+                    observer=row["observer_name"], control=baseline["observer_name"], control_h_start=control_gate,
                     launch_intersection=launch, signed_count=difference(row["event_after_end"],
                                                                        baseline["event_after_end"]),
                 ))
@@ -117,16 +135,18 @@ def comparisons(report):
 
 
 def check(report):
+    profile = report["profile"]
+    observers = PAGE_OBSERVERS if profile == "NZC2" else OBSERVERS
     if report["errors"] or report["completed"] != report["count"]:
         errors = [(r["sequence"], hex(r["errors"])) for r in report["rows"] if r["errors"]]
-        raise ValueError(f"NZC1 completed {report['completed']}/{report['count']}, "
+        raise ValueError(f"{profile} completed {report['completed']}/{report['count']}, "
                          f"errors {report['errors']:#x}, affected visits {errors[:16]}")
     if (report["color"], report["depth"], report["sampler"], report["draws"], report["mode"],
         report["end"] - report["command"]) != (0x3C8020, 0x4C0020, 0x801A8000, 96, 0x00552048, 15368):
-        raise ValueError("NZC1 changed surface, sampler, mode or command length")
+        raise ValueError(f"{profile} changed surface, sampler, mode or command length")
     first = report["rows"][0]
     for r in report["rows"]:
-        expected_address = (0, 0x0410000C, 0x3C99E0, 0x5C99E0, 0x7C99E0)[r["observer"]]
+        expected_address = ADDRESSES[r["observer"]]
         expected_endpoint, match, mask = ((0xA4300008, MI_DP, MI_DP) if r["endpoint"]
                                           else (0xA4100008, report["end"], 0xFFFFFFFF))
         if (r["address"] != expected_address or
@@ -138,17 +158,18 @@ def check(report):
                 or not r["pending"] & MI_DP or r["ack"] & MI_DP
                 or r["touched"] != 2304 or r["guards"]
                 or any(r[f"{guard}_{when}"] != GUARD_WORD
-                       for guard in OBSERVERS[2:] for when in ("before", "after"))
+                       for guard in observers[2:] for when in ("before", "after"))
                 or any(r[h] != first[h] for h in ("color_hash", "depth_hash", "command_hash"))):
-            raise ValueError(f"NZC1 changed a functional witness at visit {r['sequence']}")
+            raise ValueError(f"{profile} changed a functional witness at visit {r['sequence']}")
     if any(p["launch_intersection"] is None for p in report["comparisons"]
-           if p["h_start"] == p["control_h_start"] and p["control"] == OBSERVERS[0]):
-        raise ValueError("NZC1 unmatched stimulus and register-sham launch")
+           if p["h_start"] == p["control_h_start"] and
+           (profile == "NZC2" or p["control"] == OBSERVERS[0])):
+        raise ValueError(f"{profile} unmatched observer launch")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("raw", type=Path, help="raw NZC1 payload")
+    parser.add_argument("raw", type=Path, help="raw NZC1 or NZC2 payload")
     parser.add_argument("--check", action="store_true", help="require all visits and functional guards")
     args = parser.parse_args()
     report = decode(args.raw.read_bytes())

@@ -4,17 +4,22 @@
 #define NO_Z_DATA __attribute__((section(".rodata.accu64.after_scopes.final.57.no_z_contention")))
 
 enum {
-    NO_Z_MAGIC = 0x4e5a4331, /* NZC1 */
+    NO_Z_MAGIC = 0x4e5a4331, NO_Z_PAGES_MAGIC = 0x4e5a4332, /* NZC1, NZC2 */
     NO_Z_COLOR = 0x3c8000, NO_Z_DEPTH = 0x4c0000,
     NO_Z_DRAW_X = 16, NO_Z_DRAW_Y = 12, NO_Z_DRAW_W = 96, NO_Z_DRAW_H = 24,
     NO_Z_GUARD_X = 224, NO_Z_GUARD = NO_Z_COLOR + 2 * (GUARDS + NO_Z_DRAW_Y * WIDTH + NO_Z_GUARD_X),
+    NO_Z_PAGE_BYTES = 2048,
+    NO_Z_NEIGHBOR = NO_Z_GUARD - NO_Z_PAGE_BYTES,
+    NO_Z_FAR_PAGE = NO_Z_GUARD + 21 * NO_Z_PAGE_BYTES,
     NO_Z_NEAR_DELTA = 0x200000, NO_Z_REMOTE_DELTA = 0x400000,
     NO_Z_MODES = 5, NO_Z_ENDPOINTS = 2, NO_Z_PER_BEAM = 2 * NO_Z_MODES * NO_Z_ENDPOINTS,
-    NO_Z_ARMS = 4 * NO_Z_PER_BEAM, NO_Z_DRAWS = 96, NO_Z_DRAW_WORDS = 40,
+    NO_Z_ARMS = 4 * NO_Z_PER_BEAM,
+    NO_Z_PAGE_MODES = 7, NO_Z_PAGE_PER_BEAM = NO_Z_PAGE_MODES * NO_Z_ENDPOINTS,
+    NO_Z_PAGE_ARMS = 2 * NO_Z_PAGE_PER_BEAM, NO_Z_DRAWS = 96, NO_Z_DRAW_WORDS = 40,
     NO_Z_WORDS = NO_Z_DRAWS * NO_Z_DRAW_WORDS + 2,
     NO_Z_MODE = 0x00552048, NO_Z_GUARD_WORD = BG * 0x10001u,
 };
-enum { NO_Z_MI_ONLY, NO_Z_DPC, NO_Z_ON_PAGE, NO_Z_PLUS_2M, NO_Z_PLUS_4M };
+enum { NO_Z_MI_ONLY, NO_Z_DPC, NO_Z_ON_PAGE, NO_Z_PLUS_2M, NO_Z_PLUS_4M, NO_Z_OTHER_NEIGHBOR, NO_Z_OTHER_FAR };
 enum { NO_Z_CURRENT, NO_Z_IRQ };
 
 struct no_z_work {
@@ -30,10 +35,14 @@ struct no_z_row {
     uint32_t final_current, status, pending, ack, color_hash, depth_hash, command_hash, touched, guards;
     struct no_z_work clock;
 };
+struct no_z_page_row {
+    struct no_z_row base;
+    uint32_t before[2], after[2];
+};
 struct no_z_packet {
     uint32_t magic, version, completed, errors, count, stride, command, end, color, depth;
     uint32_t scan, texture, sampler, draws, mode;
-    struct no_z_row rows[VISITS][NO_Z_ARMS];
+    unsigned char rows[];
 };
 #define no_z_report (*(struct no_z_packet *)ACCU_SCRATCH(probe_packet))
 #define no_z_scratch (*(struct no_z_work *)(ACCU_SCRATCH(probe_packet) + NARROW_LIVE_OFFSET))
@@ -41,6 +50,7 @@ struct no_z_packet {
 extern const uint32_t accu_no_z_sham[], accu_no_z_word[], accu_no_z_half[];
 static const uint32_t no_z_guards[] NO_Z_DATA = {
     NO_Z_GUARD, NO_Z_GUARD + NO_Z_NEAR_DELTA, NO_Z_GUARD + NO_Z_REMOTE_DELTA,
+    NO_Z_NEIGHBOR, NO_Z_FAR_PAGE,
 };
 
 _Static_assert(sizeof(struct no_z_work) == NZ_WORK_BYTES &&
@@ -48,9 +58,11 @@ _Static_assert(sizeof(struct no_z_work) == NZ_WORK_BYTES &&
                offsetof(struct no_z_work, first_lo) == NZ_FIRST_LO &&
                offsetof(struct no_z_work, event_lo) == NZ_EVENT_LO &&
                offsetof(struct no_z_work, last_value) == NZ_LAST_VALUE &&
-               sizeof(struct no_z_row) == 224 && offsetof(struct no_z_packet, rows) == 60 &&
+               sizeof(struct no_z_row) == 224 && sizeof(struct no_z_page_row) == 240 &&
+               offsetof(struct no_z_packet, rows) == 60 &&
                NZ_CODE_BYTES == ACCU_narrow_offer_code_BYTES &&
-               sizeof no_z_report <= NARROW_LIVE_OFFSET &&
+               sizeof no_z_report + VISITS * NO_Z_ARMS * sizeof(struct no_z_row) <= NARROW_LIVE_OFFSET &&
+               sizeof no_z_report + VISITS * NO_Z_PAGE_ARMS * sizeof(struct no_z_page_row) <= NARROW_LIVE_OFFSET &&
                NARROW_LIVE_OFFSET + NZ_WORK_BYTES <= ACCU_probe_packet_BYTES &&
                COMMAND_OFFSET + NO_Z_WORDS * 4 <= ACCU_PROBE_PACKET_OFFSET,
                "NZC1 fixed sampler, live record and command arena");
@@ -60,6 +72,18 @@ _Static_assert(NO_Z_COLOR >= ACCU_EXPANSION_FIXTURE_BASE && NO_Z_COLOR + SURFACE
                NO_Z_GUARD_X >= NO_Z_DRAW_X + NO_Z_DRAW_W && NO_Z_GUARD % 4 == 0 &&
                NO_Z_GUARD / 2048 == (NO_Z_GUARD - 2 * (NO_Z_GUARD_X - NO_Z_DRAW_X)) / 2048,
                "NZC1 guards are safe, congruent, and outside painted pixels");
+
+_Static_assert(NO_Z_NEIGHBOR >= NO_Z_COLOR && NO_Z_FAR_PAGE + 4 <= NO_Z_COLOR + SURFACE_BYTES &&
+               NO_Z_NEIGHBOR / NO_Z_NEAR_DELTA == NO_Z_FAR_PAGE / NO_Z_NEAR_DELTA &&
+               NO_Z_NEIGHBOR / NO_Z_PAGE_BYTES < NO_Z_GUARD / NO_Z_PAGE_BYTES &&
+               NO_Z_FAR_PAGE / NO_Z_PAGE_BYTES >
+                   (NO_Z_COLOR + 2 * (GUARDS + (NO_Z_DRAW_Y + NO_Z_DRAW_H) * WIDTH) - 1) / NO_Z_PAGE_BYTES,
+               "NZC2 guard pages lie outside all drawn pages, within the color region");
+
+static struct no_z_row *no_z_row(struct no_z_packet *p, unsigned visit, unsigned index)
+{
+    return (void *)(p->rows + (visit * (p->count / VISITS) + index) * p->stride);
+}
 
 static NO_Z_CODE void no_z_commands(void)
 {
@@ -102,13 +126,13 @@ static NO_Z_CODE void no_z_surface(struct no_z_row *r)
         r->errors |= BAD_RENDER;
 }
 
-static NO_Z_CODE void no_z_read_guards(uint32_t values[3])
+static NO_Z_CODE void no_z_read_guards(uint32_t *values, unsigned offset, unsigned count)
 {
-    for (unsigned i = 0; i < 3; ++i)
-        values[i] = *(const volatile uint32_t *)(uintptr_t)(0xa0000000u | no_z_guards[i]);
+    for (unsigned i = 0; i < count; ++i)
+        values[i] = *(const volatile uint32_t *)(uintptr_t)(0xa0000000u | no_z_guards[offset + i]);
 }
 
-static NO_Z_CODE bool no_z_trial(struct no_z_row *r, bool setup_video)
+static NO_Z_CODE bool no_z_trial(struct no_z_packet *p, struct no_z_row *r, bool setup_video)
 {
     const struct footprint_result primer = {
         .color = NO_Z_COLOR + 2 * GUARDS, .depth = NO_Z_DEPTH + 2 * GUARDS,
@@ -118,7 +142,10 @@ static NO_Z_CODE bool no_z_trial(struct no_z_row *r, bool setup_video)
         r->errors |= BAD_SETUP;
         return false;
     }
-    no_z_read_guards(r->before);
+    struct no_z_page_row *const pages = p->magic == NO_Z_PAGES_MAGIC ? (void *)r : NULL;
+    no_z_read_guards(r->before, 0, 3);
+    if (pages)
+        no_z_read_guards(pages->before, 3, 2);
     const uint32_t *const code = r->observer == NO_Z_MI_ONLY ? accu_no_z_sham :
                                  r->observer == NO_Z_DPC ? accu_no_z_word : accu_no_z_half;
     accu_install_code(ACCU_SCRATCH(narrow_offer_code), code, NZ_CODE_BYTES);
@@ -126,11 +153,11 @@ static NO_Z_CODE bool no_z_trial(struct no_z_row *r, bool setup_video)
     r->address = r->observer == NO_Z_MI_ONLY ? 0 : r->observer == NO_Z_DPC ? 0x0410000c :
                  no_z_guards[r->observer - NO_Z_ON_PAGE];
     no_z_scratch = (struct no_z_work){
-        .from = no_z_report.command, .end = no_z_report.end,
+        .from = p->command, .end = p->end,
         .phase = r->phase, .period = r->period,
         .argument = r->address ? 0xa0000000u | r->address : BG,
         .endpoint = irq ? 0xa4300008u : 0xa4100008u,
-        .match = irq ? MI_DP : no_z_report.end, .mask = irq ? MI_DP : UINT32_MAX,
+        .match = irq ? MI_DP : p->end, .mask = irq ? MI_DP : UINT32_MAX,
     };
     ((void (*)(struct no_z_work *))(uintptr_t)RASTER_CODE)(&no_z_scratch);
     r->clock = no_z_scratch;
@@ -152,7 +179,13 @@ static NO_Z_CODE bool no_z_trial(struct no_z_row *r, bool setup_video)
     r->vi_origin = vi[1];
     r->vi_h_start = vi[9];
     r->vi_v_start = vi[10];
-    no_z_read_guards(r->after);
+    no_z_read_guards(r->after, 0, 3);
+    if (pages) {
+        no_z_read_guards(pages->after, 3, 2);
+        for (unsigned i = 0; i < 2; ++i)
+            if (pages->before[i] != NO_Z_GUARD_WORD || pages->after[i] != NO_Z_GUARD_WORD)
+                r->errors |= BAD_RENDER;
+    }
     r->command_hash = hash(UncachedAddr(COMMANDS), NO_Z_WORDS);
     if (!finished || !t->event_hi || (t->event_raw & t->mask) != t->match ||
         (t->previous_raw & t->mask) == t->match || !(r->pending & MI_DP) || (r->ack & MI_DP) ||
@@ -178,18 +211,33 @@ static NO_Z_CODE bool no_z_trial(struct no_z_row *r, bool setup_video)
     return !(r->errors & BAD_IRQ);
 }
 
+static struct count_window no_z_launch(const struct no_z_row *r)
+{
+    const struct no_z_work *const t = &r->clock;
+    return (struct count_window){t->offer_lo - t->edge_hi, t->offer_hi - t->edge_lo};
+}
+
 static NO_Z_CODE void no_z_pairs(struct no_z_packet *p)
 {
-    const struct no_z_row *const first = &p->rows[0][0];
+    const struct no_z_row *const first = no_z_row(p, 0, 0);
     for (unsigned v = 0; v < VISITS; ++v)
-        for (unsigned i = 0; i < NO_Z_ARMS; ++i) {
-            struct no_z_row *const r = &p->rows[v][i];
-            const struct no_z_row *const sham = &p->rows[v][i - r->observer * NO_Z_ENDPOINTS];
-            const struct no_z_work *const a = &r->clock, *const b = &sham->clock;
-            const struct count_window launch = {a->offer_lo - a->edge_hi, a->offer_hi - a->edge_lo};
-            const struct count_window control = {b->offer_lo - b->edge_hi, b->offer_hi - b->edge_lo};
-            if (!overlaps(launch, control))
+        for (unsigned i = 0; i < p->count / VISITS; ++i) {
+            struct no_z_row *const r = no_z_row(p, v, i);
+            const struct no_z_row *const sham = no_z_row(p, v, i - r->observer * NO_Z_ENDPOINTS);
+            if (!overlaps(no_z_launch(r), no_z_launch(sham)))
                 r->errors |= BAD_PHASE;
+            if (p->magic == NO_Z_PAGES_MAGIC && r->observer == NO_Z_MI_ONLY) {
+                struct count_window common = no_z_launch(r);
+                for (unsigned o = 1; o < NO_Z_PAGE_MODES; ++o) {
+                    const struct count_window w = no_z_launch(no_z_row(p, v, i + o * NO_Z_ENDPOINTS));
+                    if (w.lo > common.lo)
+                        common.lo = w.lo;
+                    if (w.hi < common.hi)
+                        common.hi = w.hi;
+                }
+                if (common.lo > common.hi)
+                    r->errors |= BAD_PHASE;
+            }
             if (r->color_hash != first->color_hash || r->depth_hash != first->depth_hash ||
                 r->command_hash != first->command_hash)
                 r->errors |= BAD_PAIR;
@@ -203,7 +251,7 @@ static NO_Z_CODE struct count_window no_z_duration(const struct no_z_row *r)
     return (struct count_window){t->event_lo - t->offer_hi, t->event_hi - t->offer_lo};
 }
 
-static NO_Z_CODE void no_z_score(const struct no_z_packet *p)
+static NO_Z_CODE void no_z_score(struct no_z_packet *p)
 {
     /* Contention bands from both reciprocal scout visits. Combine the
        two beam lines and both endpoints within a gate/cadence stratum,
@@ -215,23 +263,35 @@ static NO_Z_CODE void no_z_score(const struct no_z_packet *p)
          {{-1545, 1565}, {4615, 8500}, {790, 5410}, {770, 4650}}},
     };
     for (unsigned v = 0; v < VISITS; ++v)
-        for (unsigned i = 0; i < NO_Z_ARMS; ++i) {
-            const struct no_z_row *const r = &p->rows[v][i];
+        for (unsigned i = 0; i < p->count / VISITS; ++i) {
+            const struct no_z_row *const r = no_z_row(p, v, i);
             if (r->observer == NO_Z_MI_ONLY)
                 continue;
             const struct count_window current = no_z_duration(r);
-            const struct count_window sham = no_z_duration(&p->rows[v][i - r->observer * NO_Z_ENDPOINTS]);
+            if (r->observer >= NO_Z_OTHER_NEIGHBOR) {
+                /* NZC2 pilot, both gates and endpoints, with one sample
+                   period of allowance around the signed envelopes. */
+                for (unsigned o = NO_Z_ON_PAGE; o <= NO_Z_PLUS_4M; ++o) {
+                    const struct count_window control =
+                        no_z_duration(no_z_row(p, v, i - (r->observer - o) * NO_Z_ENDPOINTS));
+                    const struct count_window w = o == NO_Z_ON_PAGE ?
+                        (struct count_window){375, 3100} : (struct count_window){5350, 8100};
+                    accu_timing_overlaps(current.lo - control.hi, current.hi - control.lo, w.lo, w.hi);
+                }
+                continue;
+            }
+            const struct count_window sham = no_z_duration(no_z_row(p, v, i - r->observer * NO_Z_ENDPOINTS));
             const struct count_window w = bounds[!!r->h_start][r->period == 768][r->observer - 1];
             accu_timing_overlaps(current.lo - sham.hi, current.hi - sham.lo, w.lo, w.hi);
             if (r->observer >= NO_Z_PLUS_2M) {
                 const struct count_window page =
-                    no_z_duration(&p->rows[v][i - (r->observer - NO_Z_ON_PAGE) * NO_Z_ENDPOINTS]);
+                    no_z_duration(no_z_row(p, v, i - (r->observer - NO_Z_ON_PAGE) * NO_Z_ENDPOINTS));
                 accu_timing_overlaps(page.lo - current.hi, page.hi - current.lo, 1, 12000);
             }
         }
 }
 
-static NO_Z_CODE void raster_no_z_contention(struct accu_result *result)
+static NO_Z_CODE void raster_no_z_contention(struct accu_result *result, bool pages)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -241,8 +301,14 @@ static NO_Z_CODE void raster_no_z_contention(struct accu_result *result)
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct no_z_packet *const p = &no_z_report;
+    const unsigned arms = pages ? NO_Z_PAGE_ARMS : NO_Z_ARMS;
+    const unsigned per_beam = pages ? NO_Z_PAGE_PER_BEAM : NO_Z_PER_BEAM;
+    const unsigned modes = pages ? NO_Z_PAGE_MODES : NO_Z_MODES;
+    const unsigned stride = pages ? sizeof(struct no_z_page_row) : sizeof(struct no_z_row);
+    const unsigned bytes = sizeof *p + VISITS * arms * stride;
+    memset(p, 0, bytes);
     *p = (struct no_z_packet){
-        .magic = NO_Z_MAGIC, .version = 1, .count = VISITS * NO_Z_ARMS, .stride = sizeof(struct no_z_row),
+        .magic = pages ? NO_Z_PAGES_MAGIC : NO_Z_MAGIC, .version = 1, .count = VISITS * arms, .stride = stride,
         .command = PhysicalAddr(COMMANDS), .end = PhysicalAddr(COMMANDS) + NO_Z_WORDS * 4,
         .color = NO_Z_COLOR + 2 * GUARDS, .depth = NO_Z_DEPTH + 2 * GUARDS,
         .scan = PhysicalAddr(SCAN), .texture = FOOTPRINT_TEXELS,
@@ -256,18 +322,18 @@ static NO_Z_CODE void raster_no_z_contention(struct accu_result *result)
     }
     no_z_commands();
     for (unsigned v = 0; v < VISITS; ++v)
-        for (unsigned i = 0; i < NO_Z_ARMS; ++i) {
-            const unsigned index = v ? NO_Z_ARMS - 1 - i : i;
-            struct no_z_row *const r = &p->rows[v][index];
+        for (unsigned i = 0; i < arms; ++i) {
+            const unsigned index = v ? arms - 1 - i : i;
+            struct no_z_row *const r = no_z_row(p, v, index);
             *r = (struct no_z_row){
-                .sequence = v * NO_Z_ARMS + i + 1, .visit = v,
-                .phase = index / (2 * NO_Z_PER_BEAM) ? 426 : 194,
-                .h_start = index / NO_Z_PER_BEAM & 1 ? H_OPEN : 0,
-                .period = index / (NO_Z_ENDPOINTS * NO_Z_MODES) & 1 ? 768 : 384,
-                .observer = index / NO_Z_ENDPOINTS % NO_Z_MODES,
+                .sequence = v * arms + i + 1, .visit = v,
+                .phase = !pages && index / (2 * per_beam) ? 426 : 194,
+                .h_start = index / per_beam & 1 ? H_OPEN : 0,
+                .period = !pages && (index / (NO_Z_ENDPOINTS * modes) & 1) ? 768 : 384,
+                .observer = index / NO_Z_ENDPOINTS % modes,
                 .endpoint = index % NO_Z_ENDPOINTS,
             };
-            const bool done = no_z_trial(r, i % NO_Z_PER_BEAM == 0);
+            const bool done = no_z_trial(p, r, i % per_beam == 0);
             ++p->completed;
             p->errors |= r->errors;
             if (!done)
@@ -275,8 +341,8 @@ static NO_Z_CODE void raster_no_z_contention(struct accu_result *result)
         }
     no_z_pairs(p);
 finish:
-    data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    data_cache_hit_writeback(p, bytes);
+    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, bytes);
     accu_exact(result, p->errors, 0);
     if (!p->errors)
         no_z_score(p);
