@@ -1,5 +1,9 @@
 # USB screenshot timing investigation
 
+The warm-summary issue recorded here is now corrected. See the
+[fix and original-console checks](warm-summary.md). This record preserves
+the pre-fix reproduction and independent command-timeout controls.
+
 [Extended CPU qualification](cpu-coverage-depth.md) · [Framebuffer capture](../results.md#capture-the-framebuffer-over-usb)
 
 ## Result
@@ -41,8 +45,9 @@ following warm and shuffled report completion. It is not explained by an
 ordinary late host request after END. The UI's summary interval is four
 seconds, and the reports take approximately that long, but these observations
 do not establish exactly where the summary transition occurs within the ROM.
-The warm-summary presentation behavior remains to be corrected; this change
-records the reproduction and refreshes the images without changing ROM code.
+At the time of this investigation, the warm-summary presentation behavior
+remained uncorrected. The investigation recorded the reproduction and refreshed
+the images without changing ROM code.
 
 Cold, warm and shuffled full suites each complete all 1,242 rows with zero
 failures and zero unexpected skips. The shuffle uses

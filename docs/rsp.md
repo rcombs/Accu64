@@ -2445,6 +2445,12 @@ terminal state and the path checksum. The high bit scores absolute
 and paired timing. Sections follow the case order in the raw report.
 [Console qualification](qualification/rsp-execution.md#rsp-scalar-addiu-to-branch-issue-timing)
 
+Before each arm, the CPU prepares the full launch, polling and return
+instruction range. The build checks that its caller and alignment helpers
+use disjoint I-cache indices. This keeps a cold instruction fetch before
+the SP release store out of the first arm.
+[Preparation and relocation check](qualification/warm-summary.md#branch-timing-preparation)
+
 The CPU uses back-to-back status reads for repeats 0–1. For repeats
 2–3 it waits at least 96 Count between read starts, using the same
 RSP body and launch phase. The spaced cadence allows ±224 Count
