@@ -1761,3 +1761,20 @@ packet checks match on both the ordinary controller rerun and the
 first-visit timeout. The validation archive under `runs/ce66aa5c61a02c1d58f4ce4cc98e32fbb237df1694afaa0e9b845449b34d41e4`
 contains the original ROM, ELF, raw packets, signed comparisons,
 landing reports and handoff SHA-256 `2300431f5d48c757407c7132684f8eaa7611ded96d112d3cd9854deff2a109b9`.
+
+### NZC2 same-region RDRAM guard pages
+
+Two original NTSC Expansion Pak boots of scoped ROM
+`ddacc9c0172abae22aab795ffdf4ccfe04329c4370bff8a82605715b786df405` pass 56 visits each. At half-line 194 with open H_START and
+384-Count sampling, raw MI.DP moves by +11,536 to +13,087
+Count for the preceding same-region page and
++11,915 to +13,086 for the farther page against the
+register sham. The original color-page guard adds
++10,382 to +11,934 Count. The `+2 MiB` and `+4 MiB`
+controls add +5,000 to +6,553 and
++5,384 to +6,552 Count.
+
+The rebased candidate `0f3a708e3d95b59ec468d79d70b4af32d63c0b9374beaa41dc706193702edeb8` passes the original NZC1 scope,
+cold Default and warm ALL, and the controller/USB/optical parity checks.
+The validation archive `runs/ddacc9c0172abae22aab795ffdf4ccfe04329c4370bff8a82605715b786df405` retains the linked ELF, raw
+captures, signed differences, and handoff SHA-256 `a065b3b2f04d4c2d5c4ba57324b1bc6dddacfe732fadba49818c6c47fbb1b2be`.
