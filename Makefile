@@ -103,6 +103,8 @@ late_test_objects += build/cache_semantics.o build/tlb_semantics.o build/cop1_se
 late_test_objects += build/rsp_semantic.o build/rsp_vector_semantics.o build/rsp_memory_semantics.o build/rsp_divider_semantics.o
 late_test_objects += build/semantic_mapped.o build/cpu_merge_semantics.o build/cp0_random_semantics.o
 late_test_objects += build/cop_usable_semantics.o build/re_semantics.o build/cop1_corpus.o
+late_test_objects += build/cpu_decode_semantics.o build/cpu_flow_semantics.o build/cpu_smc_semantics.o
+late_test_objects += build/cp0_state_semantics.o build/cp0_state_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc

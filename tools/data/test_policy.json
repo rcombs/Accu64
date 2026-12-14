@@ -1281,6 +1281,24 @@
     {"id": 2286, "name": "cop1.corpus.sub-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2287, "name": "cop1.corpus.mul-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2288, "name": "cop1.corpus.div-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2289, "name": "cop1.corpus.sqrt-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2289, "name": "cop1.corpus.sqrt-d", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2300, "name": "cpu.decode.reserved-integer", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2301, "name": "cpu.decode.cop0-reserved-nops", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2302, "name": "cpu.decode.cop1-reserved-priority", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2303, "name": "cpu.decode.cop0-ignored-operands", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2304, "name": "cpu.decode.cop3-reserved", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2320, "name": "cpu.flow.nested-control-transfers", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2321, "name": "cpu.flow.indirect-delay-writes", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2322, "name": "cpu.flow.conditional-link-aliases", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2323, "name": "cpu.flow.cross-page32", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2324, "name": "cpu.flow.cross-page64", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2325, "name": "cpu.flow.hilo-read-before-operation", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2340, "name": "cpu.smc.uncached-same-block-patch", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2341, "name": "cpu.smc.writeback-eviction-invalidate", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2342, "name": "cpu.smc.branch-and-delay-patch", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2360, "name": "cp0.state.non-tlb-write-masks", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2361, "name": "cp0.state.return-register-widths", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2362, "name": "cp0.state.unused-register-read-bus", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2363, "name": "cp0.state.count-write-hazards-rollover", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
