@@ -1462,3 +1462,77 @@ same-boot warm `ALL` gates with no unexpected results. The #1040
 sampler now records the three reads entirely in registers before
 writing them back. The neighboring #1157, #1158 and #1163
 checks passed in both batches.
+
+## Single mapped 3,200-byte LoadBlock clock
+
+Two independent direct SummerCart64 cold boots passed all
+96 visits of LBC1 on scope ROM
+`ed2ce38e779eff2d678163bdfc5ebf05d204d329822e94e98d7f09bbe9253633`.
+The NTSC Expansion Pak console used four neutral controllers
+and the 900-cycle receiver. Both boots' measured offer
+brackets intersect from +241 to +271 Count on halfline 192.
+The list, surfaces and scan origin remain fixed across
+scanout modes, with no drawing in the timed list.
+
+These are signed upload-minus-mask bounds from the two
+reciprocal sweeps on both boots. The DPC_TMEM column spans
+all observer visits. The endpoint columns use their own
+terminal CURRENT and raw MI.DP visits.
+
+| Source | Bytes / DXT | H_START | DPC_TMEM ticks | Terminal CURRENT, Count | Raw MI.DP, Count |
+| --- | --- | --- | ---: | ---: | ---: |
+| `57d1c0` | 3200 / 103 | Closed | +1,288 to +1,296 | +945 to +1,167 | +854 to +1,064 |
+| `57d1c0` | 3200 / 103 | Visible | +1,470 to +1,502 | +1,041 to +1,262 | +1,047 to +1,257 |
+| `57d740` | 3200 / 103 | Closed | +1,294 to +1,298 | +944 to +1,165 | +853 to +1,064 |
+| `57d740` | 3200 / 103 | Visible | +1,476 to +1,502 | +1,042 to +1,359 | +1,046 to +1,256 |
+| `57d1c0` | 2048 / 256 | Closed | +820 to +824 | +561 to +783 | +471 to +681 |
+| `57d1c0` | 2048 / 256 | Visible | +916 to +958 | +560 to +781 | +661 to +872 |
+
+Visible minus closed adds +178 to +206 ticks at `57d1c0`
+and +182 to +204 at `57d740` for the long upload. Holding
+scanout fixed, moving the 3,200-byte upload from two pages
+to three changes the paired TMEM difference by −2 to +6
+ticks closed and −14 to +26 visible. These signed intervals
+leave a small placement effect unresolved. At the first
+sparse tap, all long-load STATUS visits report TMEM_BUSY.
+The separate CURRENT visits are 784 bytes behind their masks.
+Both sets reach the expected final cursor with a fresh
+FullSync, and the clear and mask cases preserve the source
+and surface witnesses.
+
+Pinned ares `4fd6942` passed all 96 functional visits on
+the exact scope ROM. All 96 native-to-console launch
+comparisons intersect across the two boots. It reports zero
+TMEM ticks for every upload, no early TMEM_BUSY, and early
+CURRENT equal to the mask. The score is 1,430 ticks below
+the visible long-load lower band. Its executable SHA-256
+is `7a18db6d21670c1ad28ee36a36a1c1504f1a5197ee0636f71373f6c0b492c7dd`.
+
+The SC64 raw packets are
+`ce5e3761b27afb062a903b5c01c54f18fbd508f9764768515864485201709b68`
+and `366e66d4c87f7cfc22e28407e72279ca1c598653d97a09a379517dd1328fb78a`.
+The native raw packet is
+`2fc8539266fd72cd853b81b2766334f19e91a747252ef339e4b30372b12f5d20`.
+The scope ROM hash names the validation archive.
+
+[Fixture](../rdp.md#single-mapped-loadblock-clock) ·
+[Packet](../results.md#lbc1-single-loadblock-clock)
+
+The original MTE1 selector passed all 96 visits on cold
+holdout ROM
+`1c7dbfc0a2c0b40bf2d1001028ea6ea711b0c82f8213d46c3d92c85a2b5558a9`.
+Its packet
+`0f3868edfe8ecc2296b3626ea7ad35922a76d5319ec14a791f47dbbc86ac84bc`
+matches the archived launch and witness checks in all visits.
+Each of the 32 terminal CURRENT and 32 raw MI.DP
+candidate-minus-archive intervals contains zero. The linked
+raster sampler images and installed offer and tap PCs are
+unchanged.
+
+The integrated Default ROM
+`9310a4070b85cce9efb3ba147ebeca876b3ee058c36f526896e408cb4e55d63f`
+passed all 1,242 rows on cold startup and same-boot warm ALL
+with zero failures, unexpected skips or changed outcomes.
+The strict #1157, #1158 and #1163 checks passed in both
+generations. Host checks ran 133 tests with seven optional
+skips.
