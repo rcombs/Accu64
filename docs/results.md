@@ -11,6 +11,23 @@ results. In the text list, **B** pauses or restarts the multicolor pass.
 **D-left/D-right** steps through the current view manually and pauses the
 auto-pager. Startup observations retain the original boot snapshot on reruns.
 
+The summary and the first packed results screen include a capture
+identity. Per-test and cold-scope optical traces start with a capture
+identity page before the data. Record from that page through the end
+of the export. The decoder exposes the data under `summary.identity`
+for suites and `identity` for traces. The video decoder also lists trace
+headers under `trace_headers`, even when a recording ends before the data.
+
+Capture identity includes the ROM header's CIC CRC1 and CRC2, build
+label, flashcart signature and version fields, USB cart family and
+status, RAM bytes, TV type, reset type, and the controller mask and
+styles for ports 1–4. The low bit of the mask represents port 1.
+Styles follow libdragon's numbering (0 none, 1 N64, 2 GameCube, 3 mouse).
+Accu64 samples controller state at startup or immediately before a
+menu or USB rerun. The reset type describes the last system reset.
+For startup-sensitive comparisons, record the launch method and
+the flashcart menu version when known.
+
 The splash and summary header show the ROM build identifier. The summary
 counts exact matches, in-range timings, expected faults, and recorded
 observations as passes.
@@ -398,7 +415,7 @@ playback. Hue holds up to 14 chunks per screen, Mono seven, and Data Matrix
 one. The four bands on Hue/Mono are one packed frame, not separate streams.
 
 Press **A Play** and record one full rotation with the complete code area
-visible. The first screen lasts two seconds so video can settle. Later Hue
+visible. The identification screen lasts two seconds so video can settle. Data Hue
 screens last ten video fields (about 167 ms NTSC or 200 ms PAL); Mono and
 Data Matrix screens last 250 ms. **A Pause** holds the current screen,
 left/right steps through the current format, and **B Back** returns to the
@@ -541,9 +558,11 @@ miss still retains the raw measurements.
 
 A debugger can read the binary pages directly from uncached RDRAM.
 Resolve `accu_export` using the matching ELF. Its four big-endian words are
-readiness magic `0x41433634`, version 1, generation and page count. Check the
-generation and ready word before and after reading if the guest continues
-running. The pages start 16 bytes into the object and use a 200-byte stride.
+readiness magic `0x41433634`, version 2, generation and result page count.
+Check the generation and ready word before and after reading if the guest
+continues running. The 200-byte summary starts 16 bytes into the object,
+followed by the result pages at a 200-byte stride. `decode.py --ram-block`
+also reads legacy version 1 dumps.
 
 ## Text
 
@@ -556,6 +575,16 @@ the automatic batch and is handled by the menu. You can send a command
 immediately, including `RUN <id>` to begin with one test. The first run
 publishes generation 1. A `REPORT` requested before any test runs returns
 pending results at generation 0.
+
+An `ACCU64/1 IDENT` record follows the suite's `BEGIN` and precedes USB
+trace, raw, and cold-scope exports. Its fields are generation, trace ID,
+payload byte count, payload CRC32, ROM CRC1, ROM CRC2, RAM bytes, cart
+signature, cart USB status, hardware revision, firmware version,
+firmware revision, USB cart family, TV type, reset type, controller mask,
+comma-separated controller styles, and build label. Trace ID and payload
+fields are zero for a suite. CRCs, RAM, cart words, and the controller
+mask are hexadecimal. The separate text record preserves the binary
+payload and its checksum.
 
 For bidirectional cartridge USB, send these UNFLoader text commands.
 

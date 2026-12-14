@@ -4,11 +4,38 @@
 
 Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after libdragon's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
 
-ID 182 (`boot.flashcart`) records the family reported by libdragon's USB
-cart detector. Values are 0 for no supported cart detected, 1 for
-64drive, 2 for EverDrive, and 3 for SummerCart64. Detection runs after
-the boot captures and before the splash countdown. The detector can
-miss a cartridge whose USB interface is unavailable. [Pinned libdragon USB detection](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L509-L549)
+### Flashcart identification
+
+The startup batch includes libdragon's USB cart family and Accu64's
+hardware signature. Accu64 samples the cart registers immediately after
+USB initialization and retains those values across test reruns. It reads
+the EverDrive version register even when libdragon found no USB cart. For
+a V3 or X-series signature it also reads the EverDrive USB status.
+
+| ID | Observation |
+| --- | --- |
+| 182 | libdragon USB cart family. Values are 0 for no configured USB cart, 1 for 64drive, 2 for EverDrive, and 3 for SummerCart64. |
+| 195 | Hardware signature. `ED640007` identifies EverDrive-64 V2.5, `ED640008` identifies V3, and `ED640013` is shared by X5 and X7. `55444556` (`UDEV`) identifies 64drive in regular addressing mode. `53437632` (`SCv2`) identifies the SummerCart64 interface. Zero means the detector did not recognize a signature. |
+| 196 | EverDrive USB status at detection. Bit `0x1000` indicates USB power. `FFFFFFFF` means the detector did not read this status. |
+
+An EverDrive V3 can report `ED640008` at ID 195 and zero at ID 182 when
+USB is unplugged. The X5 and X7 share a version word, and an unpowered
+USB interface cannot distinguish them. [Pinned libdragon USB detection](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L504-L549)
+
+Default reports the same revision fields in USB and optical results for
+every cart. Interpret the raw values using the signature in row 195.
+Accu64 queries them once at startup. `FFFFFFFF` means a field is unavailable.
+
+| ID | Field | EverDrive | 64drive | SummerCart64 |
+| --- | --- | --- | --- | --- |
+| 197 | Hardware revision | Low 16 bits of the version register, such as `0x0008` for V3 | Hardware variant, such as `0x4100` for HW1 Rev A or `0x4200` for HW2 Rev B | Unavailable |
+| 198 | Firmware version | Unavailable | FPGA configuration revision, such as decimal 203 for version 2.03 | `VERSION_GET` major/minor word, 16 bits each |
+| 199 | Firmware revision | Unavailable | Unavailable | `VERSION_GET` revision word |
+
+The queries here do not expose the loaded menu or OS version. Record it
+from the cart's Device Info or About screen along with the launch method.
+[64drive hardware guide](https://64drive.retroactive.be/64drive_hardware_spec.pdf#page=10) ·
+[SummerCart64 N64 commands](https://github.com/Polprzewodnikowy/SummerCart64/blob/a1e7996d2cbece686820a5c785029c68514f17b0/docs/02_n64_commands.md)
 
 On a cold NTSC EverDrive X7 boot, 182 reported 2 in the 762-row startup
 batch and after `RUN 182`. The cartridge ROM write check still ran
