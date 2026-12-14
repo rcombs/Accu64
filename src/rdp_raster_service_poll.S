@@ -4,7 +4,13 @@
     .set noreorder
     .set noat
     .set mips3
-#if defined(ACCU_LOADBLOCK_LIVE_BEAM)
+#if defined(ACCU_LOADBLOCK_INTAKE)
+#include "rdp_loadblock_live_beam_layout.h"
+#include "rdp_loadblock_intake_layout.h"
+#define POLL_ENTRY accu_loadblock_intake_poll
+#define POLL_BYTES LB_BEAM_CODE_BYTES
+    .section .text.accu64.after_scopes.final.55.loadblock_intake_poll,"ax",@progbits
+#elif defined(ACCU_LOADBLOCK_LIVE_BEAM)
 #include "rdp_loadblock_live_beam_layout.h"
 #define POLL_ENTRY accu_loadblock_live_poll
 #define POLL_BYTES LB_BEAM_CODE_BYTES
@@ -151,6 +157,9 @@ accu_right_edge_target_line:
     mfc0    $a2,$9
 
 #ifdef ACCU_RASTER_RIGHT_EDGE
+#ifdef ACCU_LOADBLOCK_INTAKE
+#include "rdp_loadblock_intake_observe.inc"
+#endif
 #include "rdp_raster_right_edge_observe.inc"
 #else
     /* Offsets in Count from the observed END write. Use separate

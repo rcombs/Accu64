@@ -62,6 +62,25 @@ static LB_BEAM_CODE bool load_beam_install(bool status)
     return true;
 }
 
+static LB_BEAM_CODE void load_beam_check_phase(struct load_beam_row *row)
+{
+    struct footprint_result *const r = &row->load.sample.run;
+    const struct raster_sample *const s = &r->sample.endpoints;
+    const struct load_beam_marks *const b = &row->beam;
+    if ((b->read_value & 0x3fe) != LB_BEAM_EARLY_LINE ||
+        !(b->early_mi & b->late_mi & 8) || ((b->early_mi | b->late_mi) & MI_DP) ||
+        b->early_hi - b->early_lo >= 128 || b->read_hi - b->read_lo >= 128 ||
+        b->read_lo - b->early_hi >= 128 || s->edge_hi - s->edge_lo >= 128 ||
+        s->edge_lo - b->read_hi < 100000 || s->edge_hi - b->read_lo >= 350000 ||
+        s->offer_lo - s->edge_hi < RASTER_AGE || s->offer_lo - s->edge_hi >= RASTER_AGE + 64 ||
+        s->offer_hi - s->offer_lo >= 64 || !s->polls) {
+        r->errors |= BAD_PHASE;
+        if (!s->offer_hi)
+            r->errors |= BAD_SETUP;
+    }
+
+}
+
 static LB_BEAM_CODE void load_beam_observe(struct load_beam_row *row)
 {
     struct composition_result *const data = &row->load.sample;
@@ -77,19 +96,8 @@ static LB_BEAM_CODE void load_beam_observe(struct load_beam_row *row)
     vi[4] = 0;
     fence();
 
+    load_beam_check_phase(row);
     const struct raster_sample *const s = &r->sample.endpoints;
-    const struct load_beam_marks *const b = &row->beam;
-    if ((b->read_value & 0x3fe) != LB_BEAM_EARLY_LINE ||
-        !(b->early_mi & b->late_mi & 8) || ((b->early_mi | b->late_mi) & MI_DP) ||
-        b->early_hi - b->early_lo >= 128 || b->read_hi - b->read_lo >= 128 ||
-        b->read_lo - b->early_hi >= 128 || s->edge_hi - s->edge_lo >= 128 ||
-        s->edge_lo - b->read_hi < 100000 || s->edge_hi - b->read_lo >= 350000 ||
-        s->offer_lo - s->edge_hi < RASTER_AGE || s->offer_lo - s->edge_hi >= RASTER_AGE + 64 ||
-        s->offer_hi - s->offer_lo >= 64 || !s->polls) {
-        r->errors |= BAD_PHASE;
-        if (!s->offer_hi)
-            r->errors |= BAD_SETUP;
-    }
 
     if (observer == RIGHT_EDGE_EARLY) {
         for (unsigned i = 0; i < 2; ++i) {
@@ -139,6 +147,28 @@ static LB_BEAM_CODE bool load_beam_seed_tmem(void)
            !(dp[3] & (DPC_IDLE_MASK | MTC_TMEM_BUSY));
 }
 
+static LB_BEAM_CODE bool load_beam_finish_devices(struct load_beam_row *row)
+{
+    struct composition_result *const data = &row->load.sample;
+    struct footprint_result *const r = &data->run;
+    const uint32_t origin = PhysicalAddr(SCAN);
+    composition_finish(data, origin, LB_WORDS);
+    if (vi[2] != 320 || vi[12] != 512 || vi[13] != 1024)
+        r->errors |= BAD_PHASE;
+    return !(r->errors & (BAD_DMA | BAD_IRQ | BAD_SETUP));
+}
+
+static LB_BEAM_CODE void load_beam_check_source(struct load_beam_row *row)
+{
+    struct footprint_result *const r = &row->load.sample.run;
+    const volatile uint32_t *const source = (void *)(uintptr_t)(0xa0000000u | row->load.shape.source);
+    const unsigned words = row->load.shape.bytes / 4;
+    row->load.source_guard = (source[-2] ^ LB_SOURCE_GUARD) | (source[-1] ^ LB_SOURCE_GUARD) |
+                             (source[words] ^ LB_SOURCE_GUARD) | (source[words + 1] ^ LB_SOURCE_GUARD);
+    if (row->load.source_guard || hash(source, words) != row->load.source_hash)
+        r->errors |= BAD_RENDER;
+}
+
 static LB_BEAM_CODE void load_beam_trial(struct load_beam_row *row)
 {
     struct composition_result *const data = &row->load.sample;
@@ -157,20 +187,11 @@ static LB_BEAM_CODE void load_beam_trial(struct load_beam_row *row)
     load_clock_stage_list(&row->load);
     data->tmem_before = dp[MTC_TMEM_COUNTER];
     load_beam_observe(row);
-    composition_finish(data, origin, LB_WORDS);
-    if (vi[2] != 320 || vi[12] != 512 || vi[13] != 1024)
-        r->errors |= BAD_PHASE;
-    if (r->errors & (BAD_DMA | BAD_IRQ | BAD_SETUP))
-        return;
-    composition_surface(data, false);
-    texture_empty_depth(r);
-
-    const volatile uint32_t *const source = (void *)(uintptr_t)(0xa0000000u | row->load.shape.source);
-    const unsigned words = row->load.shape.bytes / 4;
-    row->load.source_guard = (source[-2] ^ LB_SOURCE_GUARD) | (source[-1] ^ LB_SOURCE_GUARD) |
-                             (source[words] ^ LB_SOURCE_GUARD) | (source[words + 1] ^ LB_SOURCE_GUARD);
-    if (row->load.source_guard || hash(source, words) != row->load.source_hash)
-        r->errors |= BAD_RENDER;
+    if (load_beam_finish_devices(row)) {
+        composition_surface(data, false);
+        texture_empty_depth(r);
+        load_beam_check_source(row);
+    }
 }
 
 static LB_BEAM_CODE void load_beam_pairs(struct load_beam_packet *p, struct accu_result *result)
