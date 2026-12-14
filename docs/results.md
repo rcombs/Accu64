@@ -2151,6 +2151,14 @@ The result uses one byte per arm. Bits 0–4 within each
 byte report data and cursors, IRQ/ACK, return and progress,
 load timing, and BUSY/FULL state respectively.
 
+ID 1040 parameter `00000001` exports binary `DLG1` through
+`RAW 1040` or the cold scope mailbox. Each visit includes the
+mode and observer, absolute Count for the release and load,
+both STATUS brackets, the observed word and Cause, RI samples,
+and separate BREAK, final cursor, LEN, guard and ACK results.
+The [decoder](../tools/check_rsp_dmem_grant.py) retains opening
+differences alongside the signed duration contrasts.
+
 ID 1043 emits `DMAROLLENV` with ID, primary and successor
 source addresses, local starting address and both byte lengths.
 `DMAROLLPROMOTE` gives the visit, release bracket, independent

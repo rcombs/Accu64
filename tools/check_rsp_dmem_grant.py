@@ -109,6 +109,27 @@ def contrasts(packet):
     return ret
 
 
+def local_word_contrasts(packet):
+    """Compare the progress load, untouched guard and payload at the same nominal cut."""
+    runs = defaultdict(dict)
+    for row in packet["rows"]:
+        runs[row["visit"], row["aperture"], row["mode"]][row["observer"]] = row
+    ret = []
+    for (visit, aperture, mode), views in runs.items():
+        if "unrelated" not in views:
+            continue
+        b = views["unrelated"]["demand"]
+        for name in ("progress", "payload"):
+            if name not in views:
+                continue
+            a = views[name]["demand"]
+            ret.append(dict(visit=visit, aperture=aperture, mode=mode, observer=name,
+                            opening=[a["open"], b["open"]],
+                            launch_delta=a["open"] - b["open"],
+                            duration_delta=a["duration"] - b["duration"]))
+    return ret
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -119,6 +140,7 @@ def main():
         if args.check:
             check(report)
         report["contrasts"] = contrasts(report)
+        report["local_word_contrasts"] = local_word_contrasts(report)
         print(json.dumps(report, indent=2))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")

@@ -614,6 +614,45 @@ both checkpoint and arm order. Scanout, AI and the DPC are idle.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rsp-dma.md#cpu-dmem-read-during-queued-rsp-dma)
 
+### CPU local-port grants during a continuous DMA train
+
+`RUN 1040 00000001` and `RAW 1040` select DLG1. The ordinary
+two-cut #1040 remains the Default holdout. DLG1 keeps the
+2,048-byte primary and the 256 queued 512-byte successors
+at local DMEM `0x400`. The original worker runs from IMEM
+`0x520`. The primary RDRAM source is `0x279000` and the
+successor source is `0x27a000`. The dry and isolated arms
+retain the same release and sampling schedule.
+
+The sampler is copied to cached `0x801a6000` and warms the
+complete instruction image before releasing HALT. Every
+visitor uses the Count/LW/dependent/Count body at the same
+PC. The two STATUS brackets and Cause sample stay in registers
+until the aperture closes. Independent visits read the
+successor-offer counter at `0x318`, the untouched guard at
+`0xc00`, the payload at `0x478` or `0x400`, or the source
+cursor. The cursor uses a separate visit so its MMIO response
+cannot shift the measured DMEM load. The initial parcel, first
+handoff and steady cuts retain the realized Count openings
+and returns. A tagged steady control alternates between
+`0x27a000` and `0x27a400` with one additional RSP instruction
+after each enqueue. It makes successive payload writes
+distinguishable. Its matched cursor and timing observations
+remain separate from the unmodified worker.
+
+VI crosses an empty field and stops before measurement. The
+guest checks quiet AI, PI, SI and DPC, masks CPU interrupt
+delivery, and samples RI outside the active window. BREAK,
+terminal SP cursor/LEN, every settled word, adjacent guards
+and raw MI.SP/ACK are checked after each visit. The ROM grades
+progress and untouched-word load duration in Count at the
+qualified early, handoff and steady cuts. Payload taps retain
+the observed word and its read bracket, which can include
+time waiting for the local port.
+
+Use [the DLG1 decoder](../tools/check_rsp_dmem_grant.py) for
+the independent status, data and signed timing records.
+
 ### CPU DMEM read at DMA ownership rollover
 
 ID 1043 uses a page-aligned 2 KiB incoming DMA from RDRAM to DMEM.
