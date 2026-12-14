@@ -26,8 +26,12 @@ TRACE_CHUNK_V4 = 136
 TRACE_CHUNK = PAGE_BYTES - TRACE_HEADER.size - 4
 SUMMARY_HEADER = struct.Struct(">4sBIH9H")
 SUMMARY_BUILD_BYTES = 14
+IDENTITY = struct.Struct(">14s8I8B")
+TRACE_IDENTITY_HEADER = struct.Struct(">4sBHII")
+TRACE_IDENTITY_BYTES = TRACE_IDENTITY_HEADER.size + IDENTITY.size + 4
 SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
-                 3: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4}
+                 3: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
+                 4: SUMMARY_HEADER.size + IDENTITY.size + 4}
 RAM_HEADER = struct.Struct(">4sIII")
 RECORD = struct.Struct(">HBIII")
 KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault", "timing_match")
@@ -44,7 +48,49 @@ def decode(packet):
         return _decode_summary(packet)
     if packet[:4] == b"AT64":
         return _decode_trace(packet)
+    if packet[:4] == b"AI64":
+        return _decode_trace_identity(packet)
     return _decode_detail(packet)
+
+
+def _build_label(build):
+    build = build.rstrip(b"\0")
+    if not re.fullmatch(rb"Git [0-9a-f]{7,10}|CRC [0-9A-F]{8}", build):
+        raise ValueError("Invalid Accu64 build identifier")
+    return build.decode("ascii")
+
+
+def _decode_identity(packet):
+    (build, crc1, crc2, ram_bytes, signature, usb_status, hardware_revision,
+     firmware_version, firmware_revision, usb_cart, tv_type, reset_type,
+     controller_mask, *controller_styles) = IDENTITY.unpack(packet)
+    if controller_mask & ~0xf:
+        raise ValueError("Invalid Accu64 controller mask")
+    def available(word):
+        return word if word != 0xffffffff else None
+
+    return {"build": _build_label(build), "rom_crc1": f"{crc1:08x}",
+            "rom_crc2": f"{crc2:08x}", "ram_bytes": ram_bytes, "tv_type": tv_type,
+            "reset_type": reset_type, "controller_mask": controller_mask,
+            "controller_styles": controller_styles,
+            "flashcart": {"signature": f"{signature:08x}", "usb_family": usb_cart,
+                          "usb_status": available(usb_status),
+                          "hardware_revision": available(hardware_revision),
+                          "firmware_version": available(firmware_version),
+                          "firmware_revision": available(firmware_revision)}}
+
+
+def _decode_trace_identity(packet):
+    end = TRACE_IDENTITY_BYTES - 4
+    if len(packet) < TRACE_IDENTITY_BYTES:
+        raise ValueError("Incomplete Accu64 trace identity")
+    _, version, test_id, size, crc = TRACE_IDENTITY_HEADER.unpack_from(packet)
+    if version != 1 or not test_id or not size:
+        raise ValueError("Invalid Accu64 trace identity")
+    if zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end + 4], "big"):
+        raise ValueError("Accu64 trace identity checksum mismatch")
+    return {"type": "trace_identity", "id": test_id, "bytes": size, "crc32": crc,
+            "identity": _decode_identity(packet[TRACE_IDENTITY_HEADER.size:end])}
 
 
 def _decode_trace(packet):
@@ -119,11 +165,11 @@ def _decode_summary(packet):
         raise ValueError("Accu64 summary counts do not sum to total or valid mixed assessments")
     summary = {"type": "summary", "generation": generation, "total": total,
                "counts": dict(zip(SUMMARY_KINDS, counts, strict=True))}
-    if version >= 2:
-        build = packet[SUMMARY_HEADER.size:end].rstrip(b"\0")
-        if not re.fullmatch(rb"Git [0-9a-f]{7,10}|CRC [0-9A-F]{8}", build):
-            raise ValueError("Invalid Accu64 summary build identifier")
-        summary["build"] = build.decode("ascii")
+    if version == 4:
+        summary["identity"] = _decode_identity(packet[SUMMARY_HEADER.size:end])
+        summary["build"] = summary["identity"]["build"]
+    elif version >= 2:
+        summary["build"] = _build_label(packet[SUMMARY_HEADER.size:end])
     return summary
 
 
@@ -194,11 +240,21 @@ def decode_block(data):
     if len(data) < RAM_HEADER.size:
         raise ValueError("Missing RDRAM export header")
     ready, version, generation, count = RAM_HEADER.unpack_from(data)
-    if ready != b"AC64" or version != 1:
+    if ready != b"AC64" or version not in (1, 2):
         raise ValueError("RDRAM export is incomplete")
-    pages = decode_export(data[RAM_HEADER.size:])
+    start = RAM_HEADER.size
+    if version == 2:
+        summary = _decode_summary(data[start:start + PAGE_BYTES])
+        if "identity" not in summary or summary["generation"] != generation:
+            raise ValueError("RDRAM header and summary disagree")
+        start += PAGE_BYTES
+    pages = decode_export(data[start:])
     if len(pages) != count or pages[0]["generation"] != generation:
         raise ValueError("RDRAM header and pages disagree")
+    if version == 2:
+        if sum(len(p["results"]) for p in pages) != summary["total"]:
+            raise ValueError("RDRAM summary and pages disagree")
+        pages[0]["identity"] = summary["identity"]
     return pages
 
 
@@ -226,7 +282,7 @@ def optical_page(gray, x, y, dx, dy):
     for bit in range(32):
         magic = (magic << 1) | (gray.getpixel((int(x + (bit + 0.5) * dx),
                                               int(y + 0.5 * dy))) >= 128)
-    if magic.to_bytes(4, "big") not in (b"AC64", b"AS64", b"AT64"):
+    if magic.to_bytes(4, "big") not in (b"AC64", b"AS64", b"AT64", b"AI64"):
         raise ValueError("Optical grid magic not found")
     return decode(optical(gray, x, y, dx, dy))
 
@@ -239,7 +295,7 @@ def optical_pages(image, x=10, y=178, dx=3.0, dy=3.0):
     except ValueError as error:
         anchor = None
         anchor_error = error
-    if anchor is not None and anchor.get("type") in ("summary", "trace"):
+    if anchor is not None and anchor.get("type") in ("summary", "trace", "trace_identity"):
         return [anchor]
 
     pages = {anchor["page"]: anchor} if anchor is not None else {}
@@ -250,7 +306,7 @@ def optical_pages(image, x=10, y=178, dx=3.0, dy=3.0):
             page = optical_page(gray, x, y + slot * GRID_STACK_STEP * dy, dx, dy)
         except ValueError:
             continue
-        if page.get("type") in ("summary", "trace"):
+        if page.get("type") in ("summary", "trace", "trace_identity"):
             continue
         if anchor is None:
             anchor = page
@@ -271,20 +327,27 @@ def packed_optical_pages(planes, width, height):
 def packed_payload_pages(offsets, payload, *, directory_bytes=None):
     pages = []
     group = None
+    summary = None
     if directory_bytes is None:
         directory_bytes = 2 * len(offsets)
     for slot, offset in enumerate(offsets):
         if not directory_bytes <= offset < len(payload):
             continue
         packet = payload[offset:offset + PAGE_BYTES]
-        if packet[:4] not in (b"AC64", b"AS64", b"AT64") or (packet[:4] == b"AS64" and len(offsets) != 1):
+        magic = packet[:4]
+        if magic not in (b"AC64", b"AS64", b"AT64", b"AI64"):
+            continue
+        if (magic == b"AS64" and slot != 0) or (magic == b"AI64" and len(offsets) != 1):
             continue
         try:
-            if packet[:4] == b"AS64":
-                return [decode(packet.ljust(PAGE_BYTES, b"\0"))]
+            if magic == b"AS64":
+                summary = decode(packet.ljust(PAGE_BYTES, b"\0"))
+                continue
             page = decode(packet)
         except ValueError:
             continue
+        if magic == b"AI64":
+            return [page]
         identity = (("trace", page["id"], page["crc32"], page["bytes"], page["pages"], page["page"] - slot)
                     if page.get("type") == "trace" else
                     ("result", page["generation"], page["pages"], page["page"] - slot))
@@ -293,7 +356,12 @@ def packed_payload_pages(offsets, payload, *, directory_bytes=None):
         group = identity
         pages.append(page)
     if not pages:
-        raise ValueError("No checksummed packets in packed grid")
+        if summary is None:
+            raise ValueError("No checksummed packets in packed grid")
+    if summary is not None:
+        if pages and (group[0] != "result" or group[1] != summary["generation"] or group[3] != -1):
+            raise ValueError("Packed summary and result pages disagree")
+        pages.insert(0, summary)
     return pages
 
 
@@ -309,7 +377,7 @@ def photograph(image):
             if len(packet) < 5 or len(packet) != SUMMARY_SIZES.get(packet[4]):
                 raise ValueError("Invalid Accu64 Data Matrix summary size")
             return decode(packet.ljust(PAGE_BYTES, b"\0"))
-        if packet[:4] in (b"AC64", b"AT64"):
+        if packet[:4] in (b"AC64", b"AT64", b"AI64"):
             return decode(packet)
     raise ValueError("No Accu64 Data Matrix found in image")
 

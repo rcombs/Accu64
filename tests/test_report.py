@@ -68,7 +68,7 @@ int main(int argc, char **argv)
         return print_trace(256);
     if (argc > 1 && argv[1][0] == 'l')
         return print_trace(861064);
-    if (argc > 1)
+    if (argc > 1 && argv[1][0] != 'i')
         return print_skip_summary();
     static const struct accu_test tests[] = {
         {.id = 3, .name = "exact"}, {.id = 8, .name = "timed"}, {.id = 10, .name = "fault"},
@@ -82,6 +82,24 @@ int main(int argc, char **argv)
     if (accu_offset(&rows[1].result) != -17 || accu_outside(&rows[1].result) != -10)
         return 1;
     uint8_t packet[ACCU_PACKET_MAX] = {0};
+    if (argc > 1) {
+        const struct accu_export_identity identity = {
+            .build = "Git 123abcd", .rom_crc1 = 0x10203040, .rom_crc2 = 0xaabbccdd,
+            .ram_bytes = 0x800000, .cart = {0x53437632, UINT32_MAX, UINT32_MAX, 0x20014, 2},
+            .usb_cart = 3, .tv_type = 1, .reset_type = 0, .controller_mask = 5,
+            .controller_styles = {1, 0, 2, 0},
+        };
+        struct accu_summary summary = accu_summarize(rows, 4);
+        accu_summary_identified(packet, &summary, 7, &identity);
+        if (fwrite(packet, sizeof packet, 1, stdout) != 1)
+            return 1;
+        uint8_t data[256];
+        for (unsigned i = 0; i < sizeof data; ++i)
+            data[i] = i;
+        accu_trace_identity_packet(packet, 1505, sizeof data, accu_report_crc32(data, sizeof data),
+                                   &identity);
+        return fwrite(packet, sizeof packet, 1, stdout) != 1;
+    }
     accu_packet(packet, rows, 2, 0, 2, 7);
     if (fwrite(packet, ACCU_PACKET_MAX, 1, stdout) != 1)
         return 2;
@@ -133,6 +151,7 @@ class ReportTest(unittest.TestCase):
             cls.skip_summary = subprocess.check_output([path / "report", "skips"], text=True)
             cls.trace = subprocess.check_output([path / "report", "trace"])
             cls.large_trace = subprocess.check_output([path / "report", "large"])
+            cls.identified = subprocess.check_output([path / "report", "identity"])
 
     def test_c_trace_round_trip(self):
         expected = bytes(range(256))
@@ -219,7 +238,7 @@ class ReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sum to total"):
             decode.decode(summary_packet(total=46))
         with self.assertRaisesRegex(ValueError, "summary version"):
-            decode.decode(summary_packet(version=4))
+            decode.decode(summary_packet(version=5))
         with self.assertRaisesRegex(ValueError, "summary page size"):
             decode.decode(summary_packet()[:-1])
 
@@ -238,6 +257,42 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(decode.decode_block(header + self.data), decode.decode_export(self.data))
         with self.assertRaisesRegex(ValueError, "disagree"):
             decode.decode_block(header[:11] + b"\x08" + header[12:] + self.data)
+
+    def test_identified_suite_summary_and_first_optical_grid(self):
+        size = decode.PAGE_BYTES
+        summary = self.identified[:size]
+        decoded = decode.optical_pages(OpticalFrame(summary))[0]
+        identity = decoded["identity"]
+        self.assertEqual((identity["rom_crc1"], identity["rom_crc2"]), ("10203040", "aabbccdd"))
+        self.assertEqual(identity["ram_bytes"], 0x800000)
+        self.assertEqual(identity["controller_mask"], 5)
+        self.assertEqual(identity["controller_styles"], [1, 0, 2, 0])
+        self.assertEqual(identity["flashcart"]["firmware_revision"], 2)
+        self.assertEqual(identity["flashcart"]["firmware_version"], 0x20014)
+        self.assertIsNone(identity["flashcart"]["usb_status"])
+        offsets = [6, 6 + decode.SUMMARY_SIZES[4], 6 + decode.SUMMARY_SIZES[4] + 48]
+        packed = bytes(6) + summary[:decode.SUMMARY_SIZES[4]] + self.data[:48] + self.data[size:size + 48]
+        pages = decode.packed_payload_pages(offsets, packed)
+        self.assertEqual(pages, [decoded, *decode.decode_export(self.data)])
+        collector = decode_video.Collector()
+        for page in pages:
+            collector.add(page, 0)
+        self.assertEqual(collector.report()[0]["summary"]["identity"], identity)
+        header = decode.RAM_HEADER.pack(b"AC64", 2, 7, 2)
+        self.assertEqual(decode.decode_block(header + summary + self.data)[0]["identity"], identity)
+
+    def test_trace_identity_matches_payload_in_either_order(self):
+        ident = self.identified[decode.PAGE_BYTES:]
+        decoded = decode.optical_pages(OpticalFrame(ident))[0]
+        self.assertEqual(decoded["type"], "trace_identity")
+        collector = decode_video.Collector()
+        for i in range(0, len(self.trace), decode.PAGE_BYTES):
+            collector.add(decode.decode(self.trace[i:i + decode.PAGE_BYTES]), 1)
+        collector.add(decoded, 2)
+        trace, = collector.trace_report(None)
+        self.assertTrue(trace["complete"])
+        self.assertEqual(trace["identity"], decoded["identity"])
+        self.assertEqual(trace["identity"]["build"], "Git 123abcd")
 
     def test_text_qualification(self):
         transcript = (

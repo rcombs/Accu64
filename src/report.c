@@ -330,20 +330,73 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
     return summary;
 }
 
-size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uint32_t generation,
-                           const char *build_label)
+static void put_build_label(uint8_t **p, const char *label)
+{
+    for (unsigned i = 0; i < ACCU_BUILD_LABEL_BYTES; ++i)
+        *(*p)++ = *label ? *label++ : 0;
+}
+
+static void put_identity(uint8_t **p, const struct accu_export_identity *identity)
+{
+    put_build_label(p, identity->build);
+    put_u32(p, identity->rom_crc1);
+    put_u32(p, identity->rom_crc2);
+    put_u32(p, identity->ram_bytes);
+    put_u32(p, identity->cart.signature);
+    put_u32(p, identity->cart.usb_status);
+    put_u32(p, identity->cart.hardware_revision);
+    put_u32(p, identity->cart.firmware_version);
+    put_u32(p, identity->cart.firmware_revision);
+    *(*p)++ = identity->usb_cart;
+    *(*p)++ = identity->tv_type;
+    *(*p)++ = identity->reset_type;
+    *(*p)++ = identity->controller_mask;
+    for (unsigned i = 0; i < 4; ++i)
+        *(*p)++ = identity->controller_styles[i];
+}
+
+static uint8_t *summary_header(uint8_t *out, const struct accu_summary *summary,
+                               uint32_t generation, uint8_t version)
 {
     uint8_t *p = out;
     put_u32(&p, 0x41533634); /* AS64 */
-    *p++ = 3; /* Component counts may overlap for mixed tests. */
+    *p++ = version; /* Component counts may overlap for mixed tests. */
     put_u32(&p, generation);
     put_u16(&p, summary->total);
     for (unsigned i = 0; i < SUMMARY_KINDS; ++i)
         put_u16(&p, summary->counts[i]);
-    for (unsigned i = 0; i < ACCU_BUILD_LABEL_BYTES; ++i)
-        *p++ = *build_label ? *build_label++ : 0;
-    uint32_t checksum = accu_report_crc32(out, p - out);
-    put_u32(&p, checksum);
+    return p;
+}
+
+size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uint32_t generation,
+                           const char *build_label)
+{
+    uint8_t *p = summary_header(out, summary, generation, 3);
+    put_build_label(&p, build_label);
+    put_u32(&p, accu_report_crc32(out, p - out));
+    return p - out;
+}
+
+size_t accu_summary_identified(uint8_t *out, const struct accu_summary *summary,
+                              uint32_t generation, const struct accu_export_identity *identity)
+{
+    uint8_t *p = summary_header(out, summary, generation, 4);
+    put_identity(&p, identity);
+    put_u32(&p, accu_report_crc32(out, p - out));
+    return p - out;
+}
+
+size_t accu_trace_identity_packet(uint8_t *out, uint16_t id, uint32_t bytes, uint32_t crc,
+                                 const struct accu_export_identity *identity)
+{
+    uint8_t *p = out;
+    put_u32(&p, 0x41493634); /* AI64 */
+    *p++ = 1;
+    put_u16(&p, id);
+    put_u32(&p, bytes);
+    put_u32(&p, crc);
+    put_identity(&p, identity);
+    put_u32(&p, accu_report_crc32(out, p - out));
     return p - out;
 }
 

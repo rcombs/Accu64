@@ -85,8 +85,15 @@ class Collector:
     def __init__(self):
         self.batches = {}
         self.traces = {}
+        self.trace_identities = {}
 
     def add(self, page, second):
+        if page.get("type") == "trace_identity":
+            key = (page["id"], page["crc32"], page["bytes"])
+            identities = self.trace_identities.setdefault(key, [])
+            if page["identity"] not in identities:
+                identities.append(page["identity"])
+            return
         if page.get("type") == "trace":
             self.add_trace(page)
             return
@@ -149,11 +156,17 @@ class Collector:
                     if filename.exists() and filename.read_bytes() != raw:
                         raise ValueError(f"Existing trace differs: {filename}")
                     filename.write_bytes(raw)
-            result.append({"id": test_id, "crc32": f"{crc:08x}", "bytes": size,
+            entry = {"id": test_id, "crc32": f"{crc:08x}", "bytes": size,
                            "chunk_bytes": chunk_bytes, "encoded_bytes": encoded_size, "encoding": encoding, "expected_pages": expected, "missing_pages": missing,
                            "complete": not missing and not trace["issues"],
                            "truncated": truncated,
-                           "issues": trace["issues"], "file": str(filename) if filename else None})
+                           "issues": trace["issues"], "file": str(filename) if filename else None}
+            identities = self.trace_identities.get((test_id, crc, size), [])
+            if len(identities) == 1:
+                entry["identity"] = identities[0]
+            elif identities:
+                entry["identities"] = identities
+            result.append(entry)
         return result
 
     def report(self):
@@ -313,7 +326,7 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False, dat
                         cached_grid = candidate
                         best_count = len(pages)
                     anchor = pages[0]
-                    if anchor.get("type") == "summary":
+                    if anchor.get("type") in ("summary", "trace_identity"):
                         detected = {None: anchor}
                         break
                     for page in pages:
@@ -344,9 +357,15 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False, dat
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+    trace_headers = [
+        {"id": test_id, "crc32": f"{crc:08x}", "bytes": size, "identity": identity}
+        for (test_id, crc, size), identities in sorted(collector.trace_identities.items())
+        for identity in identities
+    ]
     return {"source": str(source), "width": width, "height": height, "sample_fps": fps,
             "sampled_frames": frames, "valid_frames": valid, "grid": cached_grid,
-            "batches": collector.report(), "traces": collector.trace_report(trace_dir)}
+            "batches": collector.report(), "traces": collector.trace_report(trace_dir),
+            "trace_headers": trace_headers}
 
 
 def recovery_frame_pages(planes, width, height, offsets, payload):
@@ -374,6 +393,8 @@ def recovery_frame_pages(planes, width, height, offsets, payload):
 
 
 def page_key(page):
+    if page.get("type") == "trace_identity":
+        return ("trace_identity", page["id"], page["crc32"], page["bytes"])
     if page.get("type") == "trace":
         return ("trace", page["id"], page["crc32"], page["bytes"], page.get("chunk_bytes"), page["page"])
     return ("result", page["generation"], page.get("page"))

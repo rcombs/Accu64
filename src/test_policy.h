@@ -30,6 +30,7 @@ struct accu_test_service {
     void (*reset)(void), (*batch)(bool);
     bool (*available)(void);
     void (*fault)(void), (*cleanup)(struct accu_result *);
+    void (*after_usb_init)(void);
 };
 
 enum accu_detail_format { ACCU_DETAIL_DECIMAL, ACCU_DETAIL_HEX_TEXT, ACCU_DETAIL_HEX_CHAR };
@@ -117,6 +118,7 @@ bool accu_test_workspaces_available(void);
 
 void accu_services_early(void);
 void accu_services_after_rows(void);
+void accu_services_after_usb_init(void);
 void accu_services_before_park(void);
 void accu_services_reset(void);
 void accu_services_fault(void);

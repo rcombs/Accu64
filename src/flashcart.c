@@ -1,0 +1,124 @@
+#include "accu64.h"
+#include "report.h"
+#include "test_policy.h"
+
+#include <dma.h>
+#include <n64sys.h>
+#include <usb.h>
+
+enum {
+    DRIVE64_MAGIC = 0x55444556,
+    DRIVE64_CI = 0x18000000,
+    DRIVE64_IDENTIFIER = DRIVE64_CI + 0x02ec,
+    ED_VERSION = 0x1f800014,
+    ED_USB_STATUS = 0x1f800004,
+    ED_V25 = 0xed640007,
+    ED_V3 = 0xed640008,
+    ED_X = 0xed640013,
+    SC64_MAGIC = 0x53437632,
+    SC64_COMMAND = 0x1fff0000,
+    SC64_DATA0 = 0x1fff0004,
+    SC64_DATA1 = 0x1fff0008,
+    SC64_IDENTIFIER = 0x1fff000c,
+    SC64_BUSY = 1u << 31,
+    SC64_ERROR = 1u << 30,
+    SC64_VERSION_GET = 'V',
+};
+
+static struct accu_cart_identity boot_cart = {
+    .usb_status = UINT32_MAX,
+    .hardware_revision = UINT32_MAX,
+    .firmware_version = UINT32_MAX,
+    .firmware_revision = UINT32_MAX,
+};
+
+const struct accu_cart_identity *accu_boot_cart_identity(void)
+{
+    return &boot_cart;
+}
+
+static void capture_sc64_firmware(void)
+{
+    if (io_read(SC64_COMMAND) & SC64_BUSY)
+        return;
+    io_write(SC64_COMMAND, SC64_VERSION_GET);
+    const uint32_t start = TICKS_READ();
+    uint32_t status;
+    while ((status = io_read(SC64_COMMAND)) & SC64_BUSY) {
+        if ((uint32_t)(TICKS_READ() - start) >= TICKS_FROM_MS(100))
+            return;
+    }
+    if (!(status & SC64_ERROR)) {
+        boot_cart.firmware_version = io_read(SC64_DATA0);
+        boot_cart.firmware_revision = io_read(SC64_DATA1);
+    }
+}
+
+static void capture_boot_flashcart(void)
+{
+    if (accu_boot_flashcart == CART_64DRIVE) {
+        if (io_read(DRIVE64_IDENTIFIER) == DRIVE64_MAGIC) {
+            boot_cart.signature = DRIVE64_MAGIC;
+            boot_cart.hardware_revision = io_read(DRIVE64_CI + 0x02f0) & 0xffff;
+            boot_cart.firmware_version = io_read(DRIVE64_CI + 0x02fc) & 0xffff;
+        }
+        return;
+    }
+    if (accu_boot_flashcart == CART_SC64) {
+        if (io_read(SC64_IDENTIFIER) == SC64_MAGIC) {
+            boot_cart.signature = SC64_MAGIC;
+            capture_sc64_firmware();
+        }
+        return;
+    }
+
+    /* The pinned USB detector leaves EverDrive registers unlocked even if
+     * USB power was absent. Accept only documented version words. */
+    uint32_t version = io_read(ED_VERSION);
+    if (version == ED_V25 || version == ED_V3 || version == ED_X) {
+        boot_cart.signature = version;
+        boot_cart.hardware_revision = version & 0xffff;
+    }
+    if (version == ED_V3 || version == ED_X)
+        boot_cart.usb_status = io_read(ED_USB_STATUS);
+}
+
+static void observe_signature(struct accu_result *result)
+{
+    accu_observe(result, boot_cart.signature);
+}
+
+static void observe_usb_status(struct accu_result *result)
+{
+    accu_observe(result, boot_cart.usb_status);
+}
+
+static void observe_hardware_revision(struct accu_result *result)
+{
+    accu_observe(result, boot_cart.hardware_revision);
+}
+
+static void observe_firmware_version(struct accu_result *result)
+{
+    accu_observe(result, boot_cart.firmware_version);
+}
+
+static void observe_firmware_revision(struct accu_result *result)
+{
+    accu_observe(result, boot_cart.firmware_revision);
+}
+
+const struct accu_test_service accu_flashcart_service = {
+    .order = 6, .after_usb_init = capture_boot_flashcart,
+};
+
+const struct accu_test_meta accu_flashcart_meta = {.service = &accu_flashcart_service};
+
+ACCU_TEST_TABLE(accu_flashcart_tests) = {
+    {195, "boot.flashcart.signature", observe_signature, .observation = true, .meta = &accu_flashcart_meta},
+    {196, "boot.flashcart.usb-status", observe_usb_status, .observation = true},
+    {197, "boot.flashcart.hardware-revision", observe_hardware_revision, .observation = true},
+    {198, "boot.flashcart.firmware-version", observe_firmware_version, .observation = true},
+    {199, "boot.flashcart.firmware-revision", observe_firmware_revision, .observation = true},
+    {0},
+};

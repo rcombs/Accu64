@@ -67,7 +67,9 @@ class RepeatedGrid:
             original = decode.packed_payload_pages(offsets, payload)
         except ValueError:
             original = []
-        if original and original[0].get("type") == "summary":
+        if original and original[0].get("type") in ("summary", "trace_identity"):
+            # The first suite grid can mix a summary with detail pages. Its
+            # layout has no fixed detail-packet stride from the directory.
             return original
         pages = {page["page"]: page for page in original}
         if bits != 4:
@@ -144,6 +146,8 @@ class RepeatedGrid:
                     continue
                 end = offset + packet_size
                 recovered = _recover_packet(payload[offset:end], ranked[2 * offset:2 * end], 0)
+                if recovered and recovered.get("type") in ("summary", "trace_identity"):
+                    return [recovered]
                 if recovered:
                     pages.setdefault(recovered["page"], recovered)
         return list(pages.values())
@@ -151,6 +155,8 @@ class RepeatedGrid:
 
 def _range_start(offsets, payload):
     starts = Counter()
+    first_magic = payload[offsets[0]:offsets[0] + 4] if offsets else b""
+    preface = first_magic == b"AS64"
     for slot, offset in enumerate(offsets):
         if offset < 2 * len(offsets) or offset + decode.HEADER.size > len(payload):
             continue
@@ -161,9 +167,16 @@ def _range_start(offsets, payload):
                 continue
             starts[("trace", trace["id"], trace["crc32"], trace["bytes"], trace.get("chunk_bytes"), trace["page"] - slot)] += 1
             continue
+        if payload[offset:offset + 4] == b"AI64":
+            try:
+                ident = decode.decode(payload[offset:offset + decode.PAGE_BYTES])
+            except ValueError:
+                continue
+            starts[("trace_identity", ident["id"], ident["crc32"], ident["bytes"])] += 1
+            continue
         magic, version, _, page, count, _ = decode.HEADER.unpack_from(payload, offset)
-        if magic == b"AC64" and version == 1 and slot <= page < count:
-            starts[page - slot] += 1
+        if magic == b"AC64" and version == 1 and slot - preface <= page < count:
+            starts[("result", page - slot + preface, preface)] += 1
     common = starts.most_common(2)
     if common and (len(common) == 1 or common[0][1] > common[1][1]):
         return common[0][0]
@@ -179,6 +192,10 @@ def _packet_size(payload, offset):
         if header is None or offset + header.size > len(payload):
             return None
         return header.size + payload[offset + (6 if version == 4 else 5)] + 4
+    if payload[offset:offset + 4] == b"AI64":
+        return decode.TRACE_IDENTITY_BYTES
+    if payload[offset:offset + 4] == b"AS64":
+        return decode.SUMMARY_SIZES.get(payload[offset + 4])
     magic, version, count, *_ = decode.HEADER.unpack_from(payload, offset)
     if magic != b"AC64" or version != 1 or not 1 <= count <= 10:
         return None

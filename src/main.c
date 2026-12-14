@@ -71,6 +71,7 @@ static bool usb_available, isviewer_available;
 static bool usb_progress;
 static bool pads_running;
 static bool fast_mode;
+static struct accu_export_identity export_identity;
 static bool choosing_set, choosing_option;
 static unsigned selected_option, option_count;
 static struct accu_run_form parameter_form;
@@ -110,7 +111,7 @@ static uint32_t drain_token;
 struct accu_export_block {
     volatile uint32_t ready;
     uint32_t version, generation, pages;
-    uint8_t page[MAX_PAGES][ACCU_PACKET_MAX];
+    uint8_t packet[MAX_PAGES + 1][ACCU_PACKET_MAX]; /* Summary, then result pages. */
 };
 /* Report storage is read after the batch. Keep it outside the timed
  * RDRAM working sets as the exported page count grows. */
@@ -390,8 +391,20 @@ static __attribute__((noinline)) void run_range_with_progress(unsigned first, un
     run_range_impl(first, last, batch, order, true);
 }
 
+static __attribute__((noinline)) void capture_export_controllers(void)
+{
+    export_identity.controller_mask = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        export_identity.controller_styles[i] = joypad_get_style(i);
+        if (joypad_is_connected(i))
+            export_identity.controller_mask |= 1u << i;
+    }
+}
+
 static inline void dispatch_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
 {
+    if (pads_running)
+        capture_export_controllers();
     if (usb_progress && usb_available)
         run_range_with_progress(first, last, batch, order);
     else
@@ -528,18 +541,36 @@ void accu_console_printf(const char *format, ...)
     }
 }
 
+static __attribute__((noinline)) void export_ident_line(struct text_chunk *chunk, unsigned id,
+                                                       uint32_t bytes, uint32_t crc)
+{
+    const struct accu_export_identity *e = &export_identity;
+    text_line(chunk, "ACCU64/1 IDENT %" PRIu32 " %u %" PRIu32 " %08" PRIx32
+              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+              " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
+              " %u %u %u %x %u,%u,%u,%u %s\n",
+              generation, id, bytes, crc, e->rom_crc1, e->rom_crc2, e->ram_bytes,
+              e->cart.signature, e->cart.usb_status, e->cart.hardware_revision,
+              e->cart.firmware_version, e->cart.firmware_revision, e->usb_cart,
+              e->tv_type, e->reset_type, e->controller_mask,
+              e->controller_styles[0], e->controller_styles[1],
+              e->controller_styles[2], e->controller_styles[3], e->build);
+}
+
 static void publish_pages(void)
 {
     progress("EXPORT BEGIN", generation);
     accu_export.ready = 0;
     data_cache_hit_writeback(&accu_export, 16);
-    accu_export.version = 1;
+    accu_export.version = 2;
     accu_export.generation = generation;
     accu_export.pages = page_count();
+    const struct accu_summary summary = accu_summarize(rows, row_count);
+    accu_summary_identified(accu_export.packet[0], &summary, generation, &export_identity);
     for (unsigned page = 0; page < page_count(); ++page) {
         progress("EXPORT PAGE", page + 1);
-        memset(accu_export.page[page], 0, ACCU_PACKET_MAX);
-        accu_packet(accu_export.page[page], rows + page * ACCU_PAGE_SIZE, page_rows(page),
+        memset(accu_export.packet[page + 1], 0, ACCU_PACKET_MAX);
+        accu_packet(accu_export.packet[page + 1], rows + page * ACCU_PAGE_SIZE, page_rows(page),
                     page, page_count(), generation);
     }
     data_cache_hit_writeback(&accu_export, sizeof accu_export);
@@ -556,6 +587,7 @@ static void publish(void)
     progress("REPORT BEGIN", generation);
     struct text_chunk chunk = {0};
     text_line(&chunk, "ACCU64/1 BEGIN %" PRIu32 " %u\n", generation, row_count);
+    export_ident_line(&chunk, 0, 0, 0);
     for (unsigned i = 0; i < row_count; ++i) {
         const struct accu_test *test = rows[i].test;
         unsigned id = test->id;
@@ -620,6 +652,19 @@ static const char *version_id(void)
 static void version_label(char text[ACCU_BUILD_LABEL_BYTES + 1])
 {
     snprintf(text, ACCU_BUILD_LABEL_BYTES + 1, "%s %s", version_kind(), version_id());
+}
+
+static __attribute__((noinline)) void capture_export_identity(void)
+{
+    version_label(export_identity.build);
+    export_identity.rom_crc1 = io_read(0x10000010);
+    export_identity.rom_crc2 = io_read(0x10000014);
+    export_identity.ram_bytes = get_memory_size();
+    export_identity.cart = *accu_boot_cart_identity();
+    export_identity.usb_cart = accu_boot_flashcart;
+    export_identity.tv_type = get_tv_type();
+    export_identity.reset_type = sys_reset_type();
+    capture_export_controllers();
 }
 
 static void draw_datamatrix_packet(surface_t *screen, const uint8_t *packet, size_t length)
@@ -708,12 +753,16 @@ static unsigned trace_stride(void)
 static __attribute__((noinline)) void trace_move(bool forward)
 {
     unsigned stride = trace_stride();
-    if (forward)
-        trace_view.screen = trace_view.chunks - trace_view.screen <= stride ? 0 : trace_view.screen + stride;
-    else if (!trace_view.screen)
-        trace_view.screen = (trace_view.chunks - 1) / stride * stride;
+    if (forward) {
+        if (!trace_view.screen)
+            trace_view.screen = 1;
+        else
+            trace_view.screen = trace_view.chunks - (trace_view.screen - 1) <= stride
+                ? 0 : trace_view.screen + stride;
+    } else if (!trace_view.screen)
+        trace_view.screen = 1 + (trace_view.chunks - 1) / stride * stride;
     else
-        trace_view.screen = trace_view.screen < stride ? 0 : trace_view.screen - stride;
+        trace_view.screen = trace_view.screen <= stride ? 0 : trace_view.screen - stride;
 }
 
 static void trace_change_view(void)
@@ -727,15 +776,27 @@ static void trace_change_view(void)
 static __attribute__((noinline)) void draw_trace(surface_t *screen, const struct screen_style *style)
 {
     uint8_t packets[31][ACCU_PACKET_MAX];
-    unsigned count = trace_packets(packets, trace_view.screen, trace_stride());
-    trace_view.end = trace_view.screen + count;
+    const unsigned first = trace_view.screen ? trace_view.screen - 1 : 0;
+    unsigned count;
+    if (trace_view.screen) {
+        count = trace_packets(packets, first, trace_stride());
+        trace_view.end = first + count;
+    } else {
+        accu_trace_identity_packet(packets[0], trace_view.id, trace_view.bytes,
+                                   trace_view.crc, &export_identity);
+        count = 1;
+        trace_view.end = 0;
+    }
     const char *mode = trace_view.view == EXPORT_HUE ? "Hue" :
                        trace_view.view == EXPORT_BINARY ? "Mono" : "DM";
     const char *next = trace_view.view == EXPORT_HUE ? "Mono" :
                        trace_view.view == EXPORT_BINARY ? "DM" : "Hue";
     char title[37];
-    snprintf(title, sizeof title, "%u %s %u-%u/%u", trace_view.id, mode,
-             (unsigned)trace_view.screen + 1, (unsigned)trace_view.end, (unsigned)trace_view.chunks);
+    if (trace_view.screen)
+        snprintf(title, sizeof title, "%u %s %u-%u/%u", trace_view.id, mode,
+                 first + 1, (unsigned)trace_view.end, (unsigned)trace_view.chunks);
+    else
+        snprintf(title, sizeof title, "%u %s capture info", trace_view.id, mode);
     draw_text(screen, style, 10, 4, style->value, title);
     draw_button(screen, style, 220, 4, "C-right", next);
     if (trace_view.view == EXPORT_DATAMATRIX) {
@@ -758,9 +819,11 @@ static bool export_is_grid(enum export_view view)
 
 static unsigned export_end(unsigned start, enum export_view view)
 {
-    return start + (export_is_grid(view)
-        ? accu_grid_fit(accu_export.page + start, accu_export.pages - start, view == EXPORT_HUE)
-        : 1);
+    if (!export_is_grid(view))
+        return start + 1;
+    const unsigned preface = start == 0;
+    return start + accu_grid_fit(accu_export.packet + start + 1 - preface,
+                                 accu_export.pages - start + preface, view == EXPORT_HUE) - preface;
 }
 
 static unsigned export_start(unsigned page, enum export_view view)
@@ -791,18 +854,15 @@ static void draw_export(surface_t *screen, const struct screen_style *style,
     const char *next = hue ? "Mono" : view == EXPORT_BINARY ? "DM" : "Text";
     char label[32];
     unsigned first = 0, end = 1;
-    uint8_t summary_packet[1][ACCU_PACKET_MAX];
-    const uint8_t (*packets)[ACCU_PACKET_MAX] = summary_packet;
+    const uint8_t (*packets)[ACCU_PACKET_MAX] = accu_export.packet;
+    unsigned preface = 0;
     if (summary) {
-        const struct accu_summary counts = accu_summarize(rows, row_count);
-        char build_label[ACCU_BUILD_LABEL_BYTES + 1];
-        version_label(build_label);
-        accu_summary_packet(summary_packet[0], &counts, generation, build_label);
         snprintf(label, sizeof label, "%s summary", name);
     } else {
         first = export_start(page, view);
         end = export_end(first, view);
-        packets = accu_export.page + first;
+        preface = first == 0 && export_is_grid(view);
+        packets = accu_export.packet + first + 1 - preface;
         if (end == first + 1)
             snprintf(label, sizeof label, "%s %u/%" PRIu32, name, first + 1, accu_export.pages);
         else
@@ -815,7 +875,7 @@ static void draw_export(surface_t *screen, const struct screen_style *style,
     draw_text(screen, style, 10, 8, style->label, label);
     draw_button(screen, style, 220, 8, "C-right", next);
     if (export_is_grid(view)) {
-        accu_draw_grid(screen, packets, end - first, hue);
+        accu_draw_grid(screen, packets, end - first + preface, hue);
     } else {
         draw_datamatrix_packet(screen, packets[0], accu_grid_packet_size(packets[0]));
     }
@@ -1045,11 +1105,7 @@ static __attribute__((noinline)) void draw_summary(surface_t *screen, const stru
     draw_button(screen, style, 178, 150, "START", fast_mode ? "Run fast" : "Run all");
     draw_button(screen, style, 10, 161, "C-right", "Export");
     draw_button(screen, style, 170, 161, "C-left", "Test sets");
-    uint8_t packet[ACCU_PACKET_MAX] = {0};
-    char build_label[ACCU_BUILD_LABEL_BYTES + 1];
-    version_label(build_label);
-    accu_summary_packet(packet, &summary, generation, build_label);
-    draw_packet(screen, packet);
+    draw_packet(screen, accu_export.packet[0]);
 }
 
 /* Rows are the profile, its enabled fields, then Run. No test IDs or packed
@@ -1245,7 +1301,7 @@ static void render(surface_t *screen)
                 batch_disabled(rows[selected].test->id) ? "Include" : "Exclude");
     draw_button(screen, &style, 10, 167, "C-right", "Export");
     draw_button(screen, &style, 170, 167, "C-up", "Options");
-    draw_packet(screen, accu_export.page[page]);
+    draw_packet(screen, accu_export.packet[page + 1]);
 }
 
 static void rerun(unsigned index)
@@ -1303,8 +1359,18 @@ static void show_calibration_trace(unsigned index, bool edge)
         show_text_trace(index);
 }
 
+static __attribute__((noinline)) void write_capture_ident(unsigned id, uint32_t bytes, uint32_t crc)
+{
+    if (usb_available || isviewer_available) {
+        struct text_chunk chunk = {0};
+        export_ident_line(&chunk, id, bytes, crc);
+        flush_text(&chunk);
+    }
+}
+
 static void write_open_trace(void)
 {
+    write_capture_ident(trace_view.id, trace_view.bytes, trace_view.crc);
     if (trace_view.source) {
         struct text_chunk chunk = {0};
         trace_view.source(trace_view.context, &chunk, text_line);
@@ -1600,8 +1666,15 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         if (*digits >= '0' && *digits <= '9') {
             char *end;
             const unsigned long id = strtoul(digits, &end, 10);
-            if (!*end && id <= UINT16_MAX && accu_probe_write((unsigned)id))
-                return false;
+            if (!*end && id <= UINT16_MAX) {
+                size_t bytes = 0;
+                const void *data = accu_probe_data((unsigned)id, &bytes);
+                if (data) {
+                    write_capture_ident((unsigned)id, bytes, accu_report_crc32(data, bytes));
+                    usb_write(DATATYPE_RAWBINARY, data, bytes);
+                    return false;
+                }
+            }
         }
         static const char error[] = "ACCU64/1 ERROR no raw capture for ID\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
@@ -1864,11 +1937,14 @@ static __attribute__((noinline)) bool startup(void)
 
     usb_available = usb_initialize();
     accu_boot_flashcart = (unsigned char)usb_getcart();
+    accu_services_after_usb_init();
     isviewer_available = debug_init_emulog();
     init_display();
     joypad_init();
     pads_running = true;
-    if (!startup_countdown())
+    const bool run = startup_countdown();
+    capture_export_identity();
+    if (!run)
         return false;
 
     progress("STARTUP PREPARE", generation + 1);
@@ -1950,10 +2026,10 @@ static COLD_SCOPE _Noreturn void cold_scope(unsigned id, uint32_t parameter, uin
     dma_barrier();
     mailbox->ready = ACCU_SCOPE_MAILBOX_MAGIC;
     dma_barrier();
-    if (usb_available)
-        usb_write(DATATYPE_RAWBINARY, (const void *)mailbox, sizeof *mailbox + bytes);
     /* Publish the identical mailbox optically after the cold measurement. */
     open_trace(id, (const void *)mailbox, sizeof *mailbox + bytes, "cold");
+    if (usb_available)
+        write_open_trace();
     trace_view.parked = true;
     init_display();
     joypad_init();

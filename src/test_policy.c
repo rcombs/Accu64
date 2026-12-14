@@ -167,6 +167,7 @@ bool accu_test_workspaces_available(void)
     }
 SERVICE_PHASE(accu_services_early, early)
 SERVICE_PHASE(accu_services_after_rows, after_rows)
+SERVICE_PHASE(accu_services_after_usb_init, after_usb_init)
 SERVICE_PHASE(accu_services_before_park, before_park)
 SERVICE_PHASE(accu_services_reset, reset)
 SERVICE_PHASE(accu_services_fault, fault)

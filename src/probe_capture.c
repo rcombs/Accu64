@@ -1,8 +1,6 @@
 #include "probe_capture.h"
 #include "test_policy.h"
 
-#include <usb.h>
-
 struct raw_capture {
     unsigned id;
     const void *data;
@@ -31,14 +29,4 @@ const void *accu_probe_data(unsigned id, size_t *bytes)
         return NULL;
     *bytes = capture->bytes;
     return capture->data;
-}
-
-bool accu_probe_write(unsigned id)
-{
-    size_t bytes;
-    const void *data = accu_probe_data(id, &bytes);
-    if (!data)
-        return false;
-    usb_write(DATATYPE_RAWBINARY, data, bytes);
-    return true;
 }

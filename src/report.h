@@ -8,12 +8,28 @@
 #define ACCU_GRID_ROWS 16
 #define ACCU_PACKET_MAX (ACCU_GRID_COLUMNS * ACCU_GRID_ROWS / 8)
 #define ACCU_BUILD_LABEL_BYTES 14
+#define ACCU_IDENTITY_BYTES (ACCU_BUILD_LABEL_BYTES + 40)
+#define ACCU_IDENT_PACKET_BYTES (19 + ACCU_IDENTITY_BYTES)
+#define ACCU_SUMMARY_V4_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_BYTES)
 #define ACCU_TRACE_CHUNK (ACCU_PACKET_MAX - 28)
 
 struct accu_row {
     const struct accu_test *test;
     struct accu_result result;
 };
+
+struct accu_cart_identity {
+    uint32_t signature, usb_status, hardware_revision, firmware_version, firmware_revision;
+};
+
+struct accu_export_identity {
+    char build[ACCU_BUILD_LABEL_BYTES + 1];
+    uint32_t rom_crc1, rom_crc2, ram_bytes;
+    struct accu_cart_identity cart;
+    uint8_t usb_cart, tv_type, reset_type, controller_mask, controller_styles[4];
+};
+
+const struct accu_cart_identity *accu_boot_cart_identity(void);
 
 enum accu_summary_kind {
     SUMMARY_MATCH, SUMMARY_DIFFERENT, SUMMARY_TIMING_IN, SUMMARY_TIMING_OUT,
@@ -39,6 +55,10 @@ void accu_timing_finish(struct accu_result *);
 struct accu_summary accu_summarize(const struct accu_row *rows, size_t count);
 size_t accu_summary_packet(uint8_t *out, const struct accu_summary *, uint32_t generation,
                            const char *build_label);
+size_t accu_summary_identified(uint8_t *out, const struct accu_summary *, uint32_t generation,
+                              const struct accu_export_identity *);
+size_t accu_trace_identity_packet(uint8_t *out, uint16_t id, uint32_t bytes, uint32_t crc,
+                                 const struct accu_export_identity *);
 size_t accu_packet(uint8_t *out, const struct accu_row *rows, size_t count,
                    uint16_t page, uint16_t pages, uint32_t generation);
 uint32_t accu_report_crc32(const uint8_t *data, size_t bytes);

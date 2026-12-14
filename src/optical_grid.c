@@ -12,8 +12,11 @@ unsigned accu_grid_packet_size(const uint8_t packet[ACCU_PACKET_MAX])
 {
     if (packet[1] == 'T')
         return packet[4] == 4 ? 33 + packet[6] : (packet[4] == 2 ? 28 : 22) + packet[5];
+    if (packet[1] == 'I')
+        return ACCU_IDENT_PACKET_BYTES;
     if (packet[1] == 'S')
-        return 15 + 2 * SUMMARY_KINDS + (packet[4] == 2 ? ACCU_BUILD_LABEL_BYTES : 0);
+        return packet[4] == 4 ? ACCU_SUMMARY_V4_BYTES :
+               15 + 2 * SUMMARY_KINDS + (packet[4] >= 2 ? ACCU_BUILD_LABEL_BYTES : 0);
     return 18 + 15 * packet[5];
 }
 
