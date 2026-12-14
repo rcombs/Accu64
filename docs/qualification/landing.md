@@ -2,6 +2,20 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Remaining nemu64 coverage
+
+Source `e0b29cdd` on current main `c2661bdd`, with pinned libdragon `e356bf3f56f7`
+and no build-time exclusions, uses ROM SHA-256
+`5315bb3d8a2eb93a4f26ce06553f546828d72f727a326918685ece5ba09a9cc6`.
+Original NTSC N64 cold Default and same-boot warm ALL each complete 1,310 rows
+with 1,069 passes, zero failures and 241 expected skips. All 53 added default
+rows match. The shuffled full suite also passes, and all fifteen new long
+stress rows pass explicit runs with 44,894,785 scored comparisons.
+The graphics tail preparation repair retains all existing timing limits.
+The README summary/results pair and test-24 timing image are refreshed from
+the same boot and verified against USB reports.
+[Detailed coverage, controls and retained evidence](nemu-completion.md)
+
 ## Paired LoadBlock observer
 
 The candidate `2bbb40ea` was built on `bf56c636` with libdragon

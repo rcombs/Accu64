@@ -297,8 +297,9 @@ from a later fetch of the patched word.
 | 2362 | Unused registers 7, 21–25 and 31 expose the previous CP0 write bus. Cross MTC0/DMTC0, complementary payloads, integer controls, read widths and zero to three NOPs. |
 | 2363 | Count write/read hazards at zero, ordinary, sign-boundary and rollover seeds. A copied, self-prefilled image keeps each write and four immediate reads in one cache line and restores the caller's counter epoch. |
 
-All borrowed CP0 state has cleanup readback checks. The Count image and its
-sample storage occupy named, disjoint scratch views.
+Borrowed Config, LLAddr, PErr and cache-tag state has cleanup readback checks.
+The common recovery fixture restores the caller's exception state. The Count
+image and its sample storage occupy named, disjoint scratch views.
 
 ## RSP scalar completion
 
@@ -370,3 +371,7 @@ verdict agrees with the comparison count. The ROM performs all functional compar
 the integrated cold/warm runs, matched controls and retained evidence.
 [Extended CPU qualification](qualification/cpu-coverage-depth.md) records the
 2200–2289 additions, independent COP2 controls and shuffled full-suite run.
+
+[Completion qualification](qualification/nemu-completion.md) records the
+remaining decoder, flow, CP0, scalar RSP, COP1-mode and vector/stress additions,
+including the unchanged-bound graphics preparation repair.
