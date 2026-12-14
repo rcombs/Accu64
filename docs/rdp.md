@@ -5489,6 +5489,44 @@ python3 -B tools/check_rdp_mapped_texture_empty.py report.bin --check
 
 [Console qualification](qualification/rdp-raster.md#empty-textured-triangles-during-mapped-uploads)
 
+#### Mixed Z words within narrow textured spans
+
+`RUN 1510 0000000D` followed by `RAW 1510` selects ZWM1.
+The one-END, 32-group list and resident texture come from TNZ1's
+32-pixel, 32-row geometry. The opcode 0F draws use interpenetrating
+Z mode `00442478`. Before offering the list, the CPU writes and
+verifies near or far Z in each of the eight aligned 64-bit words
+per span. The accepted words are clustered (`0F`) or alternating
+(`55`), numbered from the left, with both inverted masks. This
+keeps four accepted qwords per span and 512 accepted pixels in
+every visit. All 128 accepted qwords in each surface and their
+untouched neighbors are checked after completion.
+
+The color surface stays at `0x580020`. Depth is at `0x590820`
+or `0x790820`, two MiB apart. Both placements run with
+H_START closed and open at the matched halfline-192 aperture.
+The clear and texture primer has the same size in every visit.
+The independently sampled endpoints are terminal CURRENT and
+raw MI.DP, plus sparse CURRENT at +768 and +3,072 Count. Separate
+color-only and Z-only visitors load qwords 1 and 4 of the first
+covered row at the same two deadlines, using fixed 64-bit read
+instructions and retaining both actual apertures and full qwords.
+They also retain the settled first row, full plane hashes, and
+the IRQ and ACK witnesses. The qword cuts bound publication at those addresses. The two
+addresses have separate sample times.
+
+For each matching polarity, placement and scanout condition, the
+guest scores a conservative +7,000 Count minimum on the lower
+bound of alternating minus clustered at both timing endpoints.
+The raw brackets preserve magnitude and sign for every pair.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 zwm1.z64 1510 0000000D
+python3 -B tools/check_rdp_narrow_mixed_z.py report.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#mixed-z-words-within-narrow-textured-spans)
+
 #### Shaded span edge words at fixed coverage
 
 `RUN 1510 00000005` selects TEW1. It shares TNZ1's fixed 0F
