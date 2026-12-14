@@ -1982,31 +1982,35 @@ int main(void)
                                     results_view == EXPORT_HUE ? hue_page_ticks : TICKS_FROM_MS(PAGE_MS);
         /* Brief VI stops between trace tests can make video capture lose lock. */
         const uint32_t trace_page_ticks = TICKS_FROM_MS(trace_view.screen ? TRACE_PAGE_MS : TRACE_FIRST_PAGE_MS);
-        if (trace_view.data && trace_view.playing && !refresh && !redraw && !screenshot_pending &&
-                (uint32_t)(now - last_page_change) >= trace_page_ticks) {
-            const unsigned screens = trace_screen_count();
-            if (trace_view.automatic && trace_view.screen + 1 == screens)
-                advance_suite_trace();
-            else
-                trace_view.screen = (trace_view.screen + 1) % screens;
-            refresh = true;
-        } else if (rotating && !trace_view.data && !redraw && !screenshot_pending &&
-                (uint32_t)(now - last_page_change) >= page_ticks) {
-            if (show_summary) {
-                show_summary = false;
-                results_view = EXPORT_HUE;
-            } else {
-                selected = step_export(selected / ACCU_PAGE_SIZE, results_view, true) * ACCU_PAGE_SIZE;
-                if (!selected && results_view == EXPORT_HUE && suite_trace_generation == generation &&
-                        suite_trace_generation) {
-                    suite_trace_generation = 0;
-                    suite_trace_next = 0;
+        /* A completed batch requests a redraw after publishing its report.
+         * Show that frame before advancing an expired timer from the old view. */
+        if (!refresh && !redraw && !screenshot_pending) {
+            if (trace_view.data && trace_view.playing &&
+                    (uint32_t)(now - last_page_change) >= trace_page_ticks) {
+                const unsigned screens = trace_screen_count();
+                if (trace_view.automatic && trace_view.screen + 1 == screens)
                     advance_suite_trace();
-                } else if (!selected) {
-                    results_view = EXPORT_TEXT;
+                else
+                    trace_view.screen = (trace_view.screen + 1) % screens;
+                refresh = true;
+            } else if (rotating && !trace_view.data &&
+                    (uint32_t)(now - last_page_change) >= page_ticks) {
+                if (show_summary) {
+                    show_summary = false;
+                    results_view = EXPORT_HUE;
+                } else {
+                    selected = step_export(selected / ACCU_PAGE_SIZE, results_view, true) * ACCU_PAGE_SIZE;
+                    if (!selected && results_view == EXPORT_HUE && suite_trace_generation == generation &&
+                            suite_trace_generation) {
+                        suite_trace_generation = 0;
+                        suite_trace_next = 0;
+                        advance_suite_trace();
+                    } else if (!selected) {
+                        results_view = EXPORT_TEXT;
+                    }
                 }
+                refresh = true;
             }
-            refresh = true;
         }
         redraw |= refresh;
         if (redraw) {
