@@ -622,7 +622,7 @@ ACCU_TEST_TABLE(accu_rdp_tests) = {
     {RDP_LOADBLOCK_FIRST, "rdp.loadblock-loadtile.controls", accu_rdp_loadblock_controls, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
     {RDP_LOADBLOCK_FIRST + 1, "rdp.loadblock-loadtile.stall", accu_rdp_loadblock_stall, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
     {RDP_LOADBLOCK_LAST, "rdp.loadblock-loadtile.wrapped", accu_rdp_loadblock_wrapped, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
-    {RDP_DEFERRED_SYNC_ID, "rdp.fullsync.deferred-fifo-tail", accu_rdp_deferred_sync, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
+    {RDP_DEFERRED_SYNC_ID, "rdp.fullsync.deferred-fifo-tail", accu_rdp_deferred_sync, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD, .meta = &accu_meta_1124},
     {RDP_PARTIAL_FREEZE_ID, "rdp.fetch.partial-triangle-freeze-end-only", accu_rdp_partial_freeze, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},
     {RDP_BOOT_TMEM_ID, "rdp.boot-tmem", accu_rdp_boot_tmem_result, 1, .emit = accu_rdp_report, .meta = &accu_meta_1125},
     {RDP_TMEM_LINE_ID, "rdp.copy16-0d-tmem-render-line-3", accu_copy_tmem_line, .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD},

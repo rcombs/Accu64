@@ -514,12 +514,16 @@ enum {
     ACCU_rdp_freeze_arena_OFFSET = 0x00000, ACCU_rdp_freeze_arena_BYTES = 0x6010,
     ACCU_rdp_deferred_list_OFFSET = 0x00000, ACCU_rdp_deferred_list_BYTES = 0x1810,
     ACCU_rdp_deferred_surface_OFFSET = 0x01840, ACCU_rdp_deferred_surface_BYTES = 0x1020,
+    ACCU_rdp_deferred_thaw_work_OFFSET = 0x02900, ACCU_rdp_deferred_thaw_work_BYTES = 104,
+    ACCU_rdp_deferred_thaw_code_OFFSET = 0x03000, ACCU_rdp_deferred_thaw_code_BYTES = 0x200,
     ACCU_rdp_block_work_OFFSET = 0x00000, ACCU_rdp_block_work_BYTES = 0xb000,
     ACCU_rdp_tlut_work_OFFSET = 0x00000, ACCU_rdp_tlut_work_BYTES = 0x30c0,
     ACCU_rdp_tmem_seed_OFFSET = 0x00000, ACCU_rdp_tmem_seed_BYTES = 0x2020,
     ACCU_rdp_copy_latch_OFFSET = 0x02040, ACCU_rdp_copy_latch_BYTES = 0x2c0,
 };
 ACCU_SCRATCH_BEFORE(rdp_deferred_list, rdp_deferred_surface);
+ACCU_SCRATCH_BEFORE(rdp_deferred_surface, rdp_deferred_thaw_work);
+ACCU_SCRATCH_BEFORE(rdp_deferred_thaw_work, rdp_deferred_thaw_code);
 ACCU_SCRATCH_BEFORE(rdp_tmem_seed, rdp_copy_latch);
 
 enum {

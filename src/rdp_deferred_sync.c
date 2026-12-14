@@ -216,6 +216,8 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
     return cleaned && !(dpc[DPC_STATUS] & DPC_BUSY);
 }
 
+#include "rdp_deferred_thaw.inc"
+
 __attribute__((cold)) void accu_rdp_deferred_sync(struct accu_result *result)
 {
     if (!trials) {
@@ -223,6 +225,10 @@ __attribute__((cold)) void accu_rdp_deferred_sync(struct accu_result *result)
         trials = storage;
     }
     memset(trials, 0, ARMS * sizeof *trials);
+    if (accu_test_argument() == RDP_DEFERRED_THAW_SCOPE) {
+        deferred_thaw_scope(result);
+        return;
+    }
     if (!accu_rdp_claim(result))
         return;
     if ((*sp_status & 0xf) != 1 || (*mi_interrupt & 1)) {
