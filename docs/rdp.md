@@ -5453,6 +5453,42 @@ python3 -B tools/check_rdp_mapped_texture_scanout.py report.bin --check
 
 [Console qualification](qualification/rdp-raster.md#mapped-loadblock-during-visible-scanout)
 
+#### Empty textured triangles during mapped uploads
+
+`RUN 1510 0000000C` followed by `RAW 1510` selects MTE1.
+The single mapped offer contains 16 groups, each with LoadSync,
+a width-one RGBA16 2 KiB LoadBlock or NoOp, and four 22-qword
+draw slots. The slots contain only NoOps, an empty opcode 08,
+or an empty shade-and-texture opcode 0E or 0F. Unused qwords
+are zero. All three opcodes use the same edge words with equal
+upper, middle and lower Y. Opcode 0F adds the depth coefficients.
+Both the TMEM primer and the common `00552048` other-modes word
+are fixed. Z compare and update are disabled.
+
+All 1,442 qwords use the same command base. Texture, color and
+depth remain at `0x57f000`, `0x580020` and `0x590820`.
+The original MTV2 scan plane at `0x1fe800` is paired with
+H_START closed and `006C02EC` open at halfline 192.
+The reciprocal visits independently observe terminal CURRENT,
+raw MI.DP and DPC_STATUS at +768 and +3,072 Count. They retain the
+settled DPC_TMEM counters and initial and post-observer beam
+brackets. The guest checks the paired launch windows, command
+and texture integrity, untouched color and depth, and fresh DP
+interrupt and acknowledgment.
+
+The decoder reports absolute intervals, 0E and 0F minus 08,
+upload-minus-mask, and each draw's upload effect relative to
+the padded NoOp control. Use only matched launch cohorts when
+comparing those intervals. MTC1 and MTV2 retain their original
+slot lengths and score bands.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mte1.z64 1510 0000000C
+python3 -B tools/check_rdp_mapped_texture_empty.py report.bin --check
+```
+
+[Console qualification](qualification/rdp-raster.md#empty-textured-triangles-during-mapped-uploads)
+
 #### Shaded span edge words at fixed coverage
 
 `RUN 1510 00000005` selects TEW1. It shares TNZ1's fixed 0F
