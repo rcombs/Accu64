@@ -286,3 +286,5 @@ verdict agrees with the comparison count. The ROM performs all functional compar
 
 [Original-console qualification](qualification/instruction-semantics.md) records
 the integrated cold/warm runs, matched controls and retained evidence.
+[Extended CPU qualification](qualification/cpu-coverage-depth.md) records the
+2200–2289 additions, independent COP2 controls and shuffled full-suite run.
