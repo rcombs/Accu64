@@ -1157,7 +1157,7 @@ The same ROM checks apply to the measured pairs. Fast omits this row.
 Use `RUN 1527` and `RAW 1527` for its RRF1 packet.
 
 Use **R Edge** with #1505 selected in the results list or in its
-[optical trace view](results.md#manual-calibration-traces)
+[optical trace view](results.md#diagnostic-traces)
 for the short refresh profile, or send `RUN 1505 00000001` followed by
 `RAW 1505`. The profile requires an Expansion Pak and idle DMA.
 It uses H_SYNC and both LEAP values of 2047 on NTSC, 2088 on PAL and
@@ -1198,7 +1198,7 @@ the cold intervals for calibration. The raw record keeps each lane and
 every signed pair. The refresh capture also records whether VI parked
 and AI emptied, and the raw RI refresh register before and after the
 experiment, including when a prerequisite fails. Use the stream reader
-for the ordinary **A Trace** run and the refresh reader for **R Edge**.
+for the ordinary **A Run** run and the refresh reader for **R Edge**.
 
 ```sh
 python3 -B tools/check_refill_stream.py trace-1505-CRC.bin > stream.json

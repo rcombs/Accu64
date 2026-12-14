@@ -6801,6 +6801,12 @@ The argument is `delay + phase * 65536 + mode * 16777216`.
 Phase 0 is after the first data END and phase 1 is after the
 second. Modes 0 through 3 select STATUS only, STATUS before
 CURRENT, CURRENT before STATUS, and CLOCK/TMEM respectively.
+On the controller, use **C-up Options → Configure run...**. Select the
+profile, observer, END reference and delay as separate fields. The shared
+form packs those selections when running the test. The first-END delay
+range is 1–383 Count; the second-END range is 1–16,383 Count. The short
+TMEM, FullSync and freeze fixtures are named profiles in the same form,
+with a separate observer field for freeze.
 
 ```sh
 # USB commands on accu64.z64: RUN 1467 000000e0, then RAW 1467

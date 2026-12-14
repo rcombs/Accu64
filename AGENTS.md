@@ -1,5 +1,11 @@
 # Hardware test changes
 
+The test table is the sole interface between common code and individual
+test IDs. Put test-specific metadata and behavior in the owning test or
+test-group file and reference it through `struct accu_test`. Do not add
+separate ID lists, registries, ranges or switches to common code. See
+[One registration point](docs/development.md#one-registration-point).
+
 Read [Adding hardware tests](docs/development.md#adding-hardware-tests)
 and [Add a test](docs/development.md#add-a-test) before writing or changing
 a test. Score console-visible behavior in the ROM's result row. A test

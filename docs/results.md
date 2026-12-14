@@ -267,8 +267,9 @@ of physical displays have not yet been qualified.
 
 ## Video decoding
 
-`tools/decode_video.py` requires `ffmpeg` and `ffprobe` on PATH; no Python
-packages are needed. It streams frames without saving images and samples
+`tools/decode_video.py` requires `ffmpeg` and `ffprobe` on PATH. Packed Hue
+and Mono grids need no Python packages. Data Matrix video additionally
+uses Pillow and ZXing-C++ from `tools/requirements-decode.txt`. It streams frames without saving images and samples
 once per second by default. Record every export screen or a full rotation
 of the legacy results view. Use a higher
 `--fps` for faster manual navigation or captures with damaged/transitional frames.
@@ -335,10 +336,42 @@ missing/conflicting pages or no decoded pages, and 2 for command/input errors.
 Out-of-range timings or failed hardware checks appear in the report without
 making decoding fail. All accepted pages must pass their embedded checksum.
 
-### Manual calibration traces
+<a id="manual-calibration-traces"></a>
 
-In the results list, highlight one of the following tests and press
-**A Trace** to run it and open its optical export.
+### Diagnostic traces
+
+Every test has optical diagnostic export. In the results list, highlight a
+test and press **A Run** to rerun it and open its trace. **C-up Options**
+opens **Text diagnostics**, **Raw capture**, and the available test variants.
+Text diagnostics exports the same retained diagnostic lines as USB, with a
+result header. Raw capture exports the exact USB `RAW <id>` bytes. A test
+without a current raw capture uses its text result instead. Pending and
+skipped results never export stale samples.
+
+Select a variant in Options and press A to run it. Up/down moves one entry,
+left/right moves seven, and L/R jumps 1,000 entries in long parameter lists.
+Numeric entries show the hexadecimal selector used by USB `RUN`; named
+profiles show their RUN alias. No controller text input is required.
+For tests with several packed parameters, **Configure run...** opens a
+field form instead of enumerating packed selector values. Up/down selects
+a field; left/right changes a named choice or adjusts a number by one.
+On a numeric field, A opens the bounded value editor: left/right selects
+a decimal place, up/down adjusts that place, and L/R selects the minimum
+or maximum. A accepts the edit; B cancels it. Select **Run selected
+settings** to measure, or B to return to Options without running.
+
+For #1467, choose the profile, observer read order, first/second data END
+reference, and delay in Count. Delay is limited to 1–383 after the first
+END or 1–16,383 after the second; changing the reference clamps it to the
+new range. Short TMEM, short FullSync, short freeze and resident producer
+are named profiles. The freeze profile has a separate STATUS/TMEM/raw IRQ/
+restart offer probe choice; cold boot for each capture.
+All 67,071 supported combinations remain selectable. Settings persist
+when reopening the form; packed hexadecimal values remain part of the USB
+protocol and raw report, rather than the controller navigation.
+Optional AI setup, CPU traversal and RDP modes are under **C-left Test sets**.
+
+Examples of retained diagnostic data include:
 
 | Test | Measurements in the trace |
 | --- | --- |
@@ -354,14 +387,22 @@ In the results list, highlight one of the following tests and press
 
 **R Edge** is available from either the #1505 result or its trace view.
 On #383 and #1157, **R Last** opens the retained trace from the previous
-execution, including the default batch. **A Trace** runs the selected test again.
+execution, including the default batch. **A Run** runs the selected test again.
 Default also plays these two retained traces automatically, followed by the
 #1010–1017 and #1038 refresh comparisons for tests included in that run.
-Press **A Play** and record one full rotation with all four grids visible.
-The screen counter shows the number of pages. The first screen lasts two
-seconds so the capture device can regain sync. Later screens last about a
-quarter second. **A Pause** holds the current screen, left and right
-move one screen at a time, and **B Back** returns to the result. The
+Traces open in **Hue** by default. **C-right** cycles **Hue → Mono → Data
+Matrix → Hue**, including for cold-scope mailboxes. All three modes carry
+the same canonical chunks. The header shows the visible chunk range and
+total chunk count; switching modes preserves the current position and pauses
+playback. Hue holds up to 14 chunks per screen, Mono seven, and Data Matrix
+one. The four bands on Hue/Mono are one packed frame, not separate streams.
+
+Press **A Play** and record one full rotation with the complete code area
+visible. The first screen lasts two seconds so video can settle. Later Hue
+screens last ten video fields (about 167 ms NTSC or 200 ms PAL); Mono and
+Data Matrix screens last 250 ms. **A Pause** holds the current screen,
+left/right steps through the current format, and **B Back** returns to the
+result. The
 trace preserves available samples when the test reports a failure and
 provides a result record if the fixture exits before taking samples.
 
@@ -369,18 +410,85 @@ provides a result record if the fixture exits before taking samples.
 python3 tools/decode_video.py capture.mp4 --trace-dir traces -o capture.json
 ```
 
-Trace mode samples at 20 FPS by default. To override automatic geometry,
-give `--grid` the position and pitch of the top grid, `10 22 3 3` at
-320×240. The decoder verifies each grid and the reassembled trace
-independently. The JSON lists missing chunks and the path of each trace.
+Trace mode samples at 20 FPS by default. Packed Hue and Mono geometry is
+automatic. For Data Matrix video, add `--datamatrix`:
+
+```sh
+python3 tools/decode_video.py capture.mp4 --datamatrix --trace-dir traces -o capture.json
+```
+
+The decoder verifies every packet, reconstructs the entire encoded stream,
+then decompresses it and checks the original byte count and whole-capture
+CRC. Missing chunks produce an incomplete result rather than a partial
+output file. Legacy four-grid traces remain decodable; their top grid is
+`10 22 3 3` at 320×240 when using `--grid`. The JSON lists missing chunks and the path of each trace.
 The `.bin` files use the corresponding USB RAW formats and can be read
 with the [#420 reader](ai.md#dma-continuity-with-cpu-interrupt-delivery-masked)
 and [#1505 readers](cpu.md#four-word-spacing-across-an-ri-refresh-edge).
 The `.txt` files reuse the existing diagnostic lines from the text report.
 Their `ACCU64/1 TRACE` header contains the format version, test ID, boot
 TV type, verdict, three result words in hex, and a refresh-edge flag.
-If the capture buffer fills, the decoder saves the available text and
-reports the truncation.
+Ordinary text diagnostics are generated in byte windows, so transcript
+length does not depend on a capture buffer. USB `TRACE <id>` sends the
+identical text trace and opens its optical viewer without rerunning the test.
+USB `TRACE <id> edge` runs #1505's edge diagnostic; `TRACE <id> cadence`
+runs the refresh A/B comparison for #1010–1017 or #1038. The latter also
+sends its complete text capture as a USB raw packet when opened by controller.
+
+Optical `AT64` version 4 compresses the complete export as one lossless
+stream, before packetization. Its dictionary is retained across records,
+chunks and screens. Binary captures already contain packed binary fields;
+formatted Text diagnostics remain text after decoding. Compression does not
+change either USB representation, timing precision or sample count.
+
+The encoder uses a 32 KiB LZ history and bounded working memory. Large
+compressed outputs are generated sequentially; backward seeks can replay
+the encoder. Small outputs can be cached. It does not allocate a complete
+text transcript or a second full-sized raw capture. If compression expands
+the data, or working memory is unavailable, the full raw stream is exported.
+Encoding storage is released before hardware measurements run.
+
+Each version 4 chunk carries up to 136 **encoded** bytes. It is not a
+compression block. All multibyte fields below are big-endian:
+
+| Bytes | Field |
+| --- | --- |
+| 4 | ASCII `AT64` |
+| 1 | Version 4 |
+| 1 | Encoding: 0 raw, 1 whole-stream LZ |
+| 1 | Payload byte count |
+| 4 + 4 | Zero-based chunk index and total chunk count |
+| 2 | Test ID |
+| 4 + 4 | Encoded stream size and original export size |
+| 4 | CRC-32 of the original, uncompressed export |
+| count | Encoded payload |
+| 4 | CRC-32 of this header and payload |
+
+The LZ stream uses literal tokens 0–127 followed by token+1 bytes. Match
+tokens 128–255 are followed by a big-endian 16-bit backward distance and
+copy `(token & 127) + 3` bytes, allowing overlapping copies. The decoder
+limits expansion to the advertised original size. Packet checksums protect
+the encoded bytes; the final checksum covers the reconstructed USB data.
+
+For a saved 861,064-byte #1497 capture, whole-stream encoding produced
+109,476 bytes. Nominal NTSC pass times below include the two-second first
+screen and exclude initial encoding, render overhead, video lock and retries:
+
+| Mode | Screens | Pass time |
+| --- | ---: | ---: |
+| Hue (default) | 58 | 11.5 s |
+| Mono | 115 | 30.5 s |
+| Data Matrix | 805 | 203 s |
+
+Other saved examples compress from 1,168 to 300 bytes for #1010 text,
+17,439 to 4,409 bytes for a refresh comparison, and 198,636 to 47,235 bytes
+for a cold-scope mailbox. Their Hue passes use one, three and 25 screens
+respectively. Capture size and compressibility depend on the test and samples.
+
+The decoder also reads version 2's uncompressed 172-byte chunks with 32-bit
+page geometry and version 1's 178-byte chunks with 16-bit geometry. Encoded
+and original sizes in version 4 are 32-bit; exports above 65,535 bytes are
+retained in full.
 
 The compact #1157 optical trace emits `RDPDMAFETCHLAST` for each arm that
 reached the final CURRENT sample. Each line contains the test ID, visit
@@ -461,6 +569,8 @@ For bidirectional cartridge USB, send these UNFLoader text commands.
 | `SHUFFLE OVERLAYS <seed>` | Shuffle the overlays and the tests within each overlay. Run each overlay as a block. |
 | `SHOW <id>` | Open the detail view for a test. |
 | `RUN <id>` | Rerun a test and publish the updated report. |
+| `TRACE <id>` | Send retained text diagnostics and open their optical viewer. |
+| `TRACE <id> edge` / `TRACE <id> cadence` | Run and export the refresh-edge or refresh A/B diagnostic. |
 | `RUN <id> <hex address>` | Run one address from an [open-bus read probe or RDRAM register sweep](memory-map.md#run-the-manual-probes). |
 
 To diagnose a cold-suite stall, send `PROGRESS ON` after the `STARTUP` line

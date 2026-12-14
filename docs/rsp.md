@@ -2435,6 +2435,12 @@ checks the terminal PC, checksum, HALT/BROKE and idle SP DMA. The
 guest uses no DMA during the body. Count brackets retain the CPU's
 polling uncertainty. [Raw report format](results.md#text)
 
+The CPU's opening Count read, SP release write and closing Count read share
+one aligned I-cache line. The first fetch therefore completes before the
+opening timestamp, and the bracket width is stored after the closing read.
+This keeps a cold first launch from adding instruction-fetch time to the
+measured release interval.
+
 With tight polling, the accepted launch-to-HALT brackets are
 18,312–18,568 Count for
 untaken branches and 19,848–20,104 for taken branches. Both signed

@@ -1712,7 +1712,10 @@ readbacks. Each trial uses `40/12/07/03` in hexadecimal.
 
 The issue schedule starts from VI halfline 192. The three
 Count targets are +24,000, +144,000 and +264,000. The integrated
-test waits 24 more Count before sampling VI and writing PI_WR_LEN
+test latches the initial VI sample and Count in one assembly I-cache
+line, before storing the epoch or returning to C. A cache miss while
+reloading the caller's saved return address cannot move the epoch.
+It waits 24 more Count before sampling VI and writing PI_WR_LEN
 to preserve the qualified launch phase. It keeps the schedule inputs
 in registers and saves the write apertures and actual beam reads
 after the write. The visible

@@ -240,7 +240,7 @@ the measured byte difference, and its endpoints. The other trace
 lines preserve deviations from nominal and the quiet arm. The
 arithmetic operation count is a separate workload witness.
 
-The [manual optical trace](results.md#manual-calibration-traces)
+The [manual optical trace](results.md#diagnostic-traces)
 exports each visit's raw AI_LEN, Count brackets, AI status, MI and
 CPU Cause, including on PAL. The same packet is available through
 `RUN 420` followed by `RAW 420`.

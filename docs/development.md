@@ -42,6 +42,16 @@ See [Behavior and timing scoring](timing-scoring.md) for nested graders,
 shared diagnostic flags, median/majority rules, retries, units and the
 suite-wide conversion audit.
 
+Every test and diagnostic variant must be selectable through controller
+menus as well as USB. Every retained data export must be available over
+both USB and the optical trace viewer, with the same samples and precision.
+This includes on-demand tests, optional catalog settings, named profiles,
+address sweeps, numeric scopes and large binary captures. Controller access
+uses menus; do not require typing commands or parameter text.
+Expose independent parameters as separate named controls, with units and
+valid ranges. Do not flatten multiple bit fields into a list of packed
+integers that users must decode or traverse.
+
 Export raw packets for diagnostics and comparisons between independent
 captures. When migrating or changing a fixture, review any existing
 `--check` and `--check-timing` modes for checks the ROM can perform.
@@ -194,6 +204,11 @@ apply until reset. Send the configuration commands before starting a batch.
 | `CONFIG RDP_TERMINAL_OWNER 0` | Hide terminal ownership test 1163 for this session. Use `1` to restore it. |
 | `SCREENSHOT` | Send the current menu or results framebuffer as a [USB screenshot](results.md#capture-the-framebuffer-over-usb). |
 
+The controller's **C-left Test sets** menu also exposes AI setup, CPU
+traversal, late-SP mode (0–2), and terminal ownership. Highlight a setting
+and press A to cycle it. These settings use the same catalog update path
+as `CONFIG`.
+
 The Default catalog enables terminal ownership and leaves AI setup, CPU
 traversal and late-SP diagnostics disabled. `LIST` shows the active catalog.
 Use `ALL` or `FAST` to run a batch with the current settings.
@@ -218,7 +233,9 @@ python3 tools/scope_mailbox.py select accu64.z64 sp-pc.z64 1508 00000005
 ```
 
 Let the normal cold startup countdown finish. The ROM runs that one scope
-through the individual-test runner, publishes its raw packet and parks.
+through the individual-test runner, publishes its mailbox over USB and
+opens the same mailbox in the optical trace viewer. A plays or pauses;
+D-left/right selects a screen. Reset to leave the cold-scope viewer.
 Selection ID zero restores the regular startup batch. The EEPROM scope
 needs a 4 Kbit EEPROM attached, with the same saved bytes in compared runs.
 
@@ -247,16 +264,125 @@ IDs. Terminate each table with a zero descriptor. Document the setup, the
 physical observation or reference, what a discrepancy means, and the units
 for any measurement.
 
+### One registration point
+
+The test table is the **only** place where global common code interfaces
+with individual test IDs. Common code must not keep a separate list,
+registry, allowlist, ID range or switch of test IDs for a feature. Find the
+test through the generated table and use its descriptor. If the harness
+needs test-specific behavior or metadata, add a nullable callback or data
+pointer to `struct accu_test` and populate it in the owning test's table.
+Keep the implementation and declarations in that test or test-group file.
+This applies to controller menus, parameter schemas, dispatch, diagnostics
+and exports, runner preparation, batch eligibility, catalog settings,
+startup hooks and linker placement. Adding a test must not require adding
+its ID to common code. Generated indexes may derive these policies from
+the compiled tables; never maintain a second registration list by hand.
+
+Use descriptor `flags` for the shared runner policies defined in
+[`accu64.h`](../src/accu64.h), including quiet preparation, cold-start
+requirements and targeted-only batch behavior. Use the nullable `meta`
+pointer for the structures in [`test_policy.h`](../src/test_policy.h):
+
+- `parameters` supplies numeric ranges, discrete addresses, filters and
+  named aliases to both USB and controller menus. A custom selector owns
+  validation and must reset its state when called with zero.
+- `catalog` and `catalog_modes` expose an optional test set through the
+  generic **Test sets** menu and `CONFIG` command. Tests sharing a setting
+  reference the same setting object.
+- `begin`, `before_park`, `capture`, `detail` and `trace` supply preparation,
+  retained capture access, result formatting and additional trace actions.
+- `service` registers group lifecycle callbacks. The build deduplicates
+  shared service pointers and orders them by their declared priority.
+  Register a service through an owning table entry rather than calling a
+  group initializer directly from common startup, batch or fault code.
+- `stack_bytes` and `stack_init` declare storage needed in the main stack
+  frame. The build computes the total from unique metadata objects; do
+  not add per-group capacity arithmetic to the runner.
+- `placements` declares qualified object/section ordering or alignment
+  requirements. Keep these rules with their owning tests rather than
+  naming test objects in the common overlay generator. Executable overlay
+  sections are always word-aligned.
+- `prefills` declares build-time contracts for complete warmed code paths:
+  the owning object, body and absolute capacity symbol, cache-line alignment,
+  maximum size and forbidden outlined-helper patterns. The overlay generator
+  checks these contracts without naming individual tests or test objects.
+  See [`rdp_load_pipe_pair.c`](../src/rdp_load_pipe_pair.c).
+
+Metadata may be shared within a test group. Give metadata referenced by
+the resident catalog external linkage. The linker follows its references
+to retain callback code, labels and state after an overlay is unloaded;
+consider those dependencies when placing timing-sensitive code or data.
+The generated registry, lifecycle index, stack-size header and host policy
+export all come from these same descriptors. Regenerate
+[`tools/data/test_policy.json`](../tools/data/test_policy.json) after changing
+registration policy; do not edit that generated export manually.
+
+### Test callbacks and metadata
+
 The runner must invoke test code through `struct accu_test` callbacks.
 Never expose a test-specific function for a direct call from `main.c`.
 Register the entry point in `run` and optional diagnostic output in the
 nullable `emit` member. The emitter receives the test ID, result, opaque
 text chunk and line writer; it formats retained samples without measuring
-hardware or altering the result. Handle skipped, pending and incomplete
-runs without exporting stale samples. Emitters for overlay tests and all
+hardware or altering the result. The same emitter supplies USB text and
+optical **Text diagnostics**. It must be deterministic and side-effect-free:
+the optical viewer replays it to read byte windows without allocating a
+full transcript buffer. Keep each formatted line within
+`ACCU_TEXT_LINE_BYTES`, including its terminating NUL. Handle skipped, pending
+and incomplete runs without exporting stale samples. Emitters for overlay tests and all
 their dependencies must remain resident; the build preserves these
 callbacks in the resident catalog after unloading measurement code. Overlay
 emitters need external linkage so the generated catalog can reference them.
+
+Use `accu_probe_capture` for binary data; the generic optical viewer exports
+the same bytes as USB `RAW`, including captures larger than 64 KiB. Trace
+viewers must default to Hue and expose Hue, Mono and Data Matrix through
+C-right. Compress complete exports before packetization, retaining the
+dictionary across records and screens. Keep raw binary reports binary;
+verify decoded output against the original USB bytes and CRC. Perform
+compression and allocate its bounded working memory only after measurement,
+and release it before the next test. Preserve a complete raw fallback when
+compression cannot help. The
+**C-up Options** menu exposes text and raw exports plus per-test variants.
+Keep variant labels, numeric selectors, named profiles and address ranges
+with the owning test or group, referenced through its descriptor. Share
+that data between USB validation and controller selection. Extend the
+descriptor when a new kind of hook is needed; do not add a test-ID case
+to the common RUN parser or maintain a parallel variant registry.
+Add new optional catalog controls to both `CONFIG` and **Test sets**. Do not gate optical
+exports on a test-ID allowlist or silently shorten a transcript to fit a
+capture buffer. Special exports such as refresh A/B comparisons also need
+a USB entry point (`TRACE <id> cadence`).
+
+For packed selectors, define a `struct accu_run_schema` and its choices,
+ranges and profiles in the owning test or test-group file, using the shared
+types in [`run_options.h`](../src/run_options.h). Set `.options = &schema`
+in its `ACCU_TEST_TABLE` entry. Do not create a separate schema registry or
+ID lookup in common code. [`rdp_load_pipe_status.c`](../src/rdp_load_pipe_status.c)
+provides an example. A schema declares named choices,
+bounded numeric fields with units, optional range overrides controlled by
+another field, and profiles specifying a base selector and enabled fields.
+Each field specifies its selector shift; encoding combines only the active
+fields with the profile base. Keep simultaneously active fields disjoint
+from each other and the base, inside the existing USB validator's accepted
+domain. Use up to `ACCU_RUN_FIELDS` fields, choose
+valid initial values, and keep dependent numeric range controls acyclic.
+Place controlling fields before their dependents. The generic form handles
+selection, decimal-place editing, cancellation and dispatch through the
+normal RUN parser. Adding a schema must not require test-specific rendering
+or input code in `main.c`. Check every supported combination against the
+USB validator and cover range changes and inactive fields.
+For overlay tests, give the schema object external linkage so the generated
+resident catalog can reference it. The build keeps that schema and all its
+referenced choices, labels and limits resident after measurement code is
+unloaded. The generic engine in `run_options.c` contains no test IDs or
+test-specific declarations.
+
+Verify each new or changed path through controller selection and USB, then
+compare decoded optical bytes against its USB output. Include a failed or
+incomplete run, a rerun after another test, and captures spanning packet
+boundaries. Keep host coverage for large captures and old packet versions.
 
 Tests must not allocate from the heap, directly or through helpers.
 Use the shared RDRAM arena for temporary work buffers and static storage
@@ -269,6 +395,11 @@ in one test. Capture startup state during boot and use the saved sample
 when reporting or rerunning a boot observation.
 
 Register cleanup with `accu_on_cleanup` before changing shared hardware.
+The guard has one cleanup callback: a later registration replaces the
+previous one. When combining fixtures, register one test-owned callback
+that invokes every required restore in the appropriate hardware order.
+Include additional interrupt masks and signal state in that callback;
+registering a mask-only restore must not discard device or video cleanup.
 Restore the state the test changes, including pending faults or device
 activity it leaves behind. The same test must give the same pass or fail
 outcome on its own, on a rerun, and in a different batch order. If a timing
@@ -301,7 +432,8 @@ device lose sync. The PAL recording lost roughly half a second at several
 trace transitions and about 1.5 seconds at the longest one.
 The results summary gives video four seconds to settle before the fast grid
 pass. Trace playback holds its first screen for two seconds after presenting
-it, then advances every 250 ms. Apply settling delays to playback after the
+it, then advances every ten video fields in Hue or 250 ms in Mono/Data
+Matrix. Apply settling delays to playback after the
 test restores VI, outside the measured interval. When checking this path,
 verify that the recording contains the first trace screen as well as the
 later screens. Framebuffer screenshots bypass capture-device sync.
@@ -313,6 +445,11 @@ later screens. Framebuffer screenshots bypass capture-device sync.
   `.p2align 5`. Keep the closing Count read inside the same line and
   ahead of any exit into cold code. The [PI IRQ poll](../src/pi_raw_irq.S)
   shows a complete one-line loop with an assembler size assertion.
+- Capture a launch epoch before leaving the alignment helper. Even a
+  saved return-address load can miss in D-cache and move a later Count
+  read relative to the hardware edge. #1443 keeps its detecting VI read
+  and Count in one asserted cache line, then stores the stamp and returns.
+  See the [PI launch epoch](../src/pi_line_epoch.S).
 - If an out-of-line helper can evict part of a timed loop, inline the
   small wait or sample operation and inspect the emitted loop for calls
   and spills. #1153 recovered its original timing bounds when the slot
