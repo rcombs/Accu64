@@ -2395,10 +2395,12 @@ python3 tools/check_cache_beam_copy.py report.bin --reference cold-a.bin --json 
 
 #### First store in the beam snapshot
 
-Send `RUN 1362 00000004`, then `RAW 1362`, for the version 14
-store apertures. The same line-104 caller runs four cached snapshot
-stores, then runs the same paced four-word loop to copy the record to
-the shifted uncached destination. Version 10 captures used the SDK copy.
+Send `RUN 1362 00000004`, then `RAW 1362`, for the version 15
+store apertures. The caller runs four cached snapshot stores, then
+uses the paced four-word loop to copy the record to the shifted
+uncached destination. Version 15 records a separate store-opening
+timestamp. Earlier packets used the line-104 closing stamp as the
+store-opening timestamp, and version 10 used the SDK copy.
 
 The new profile begins at source byte 0 for one cache line or byte 8
 for two lines. Both layouts use the same two prepared tags, initially
@@ -2409,14 +2411,17 @@ The scratch caller and the live record have fixed addresses. The slot
 readings stay in a register until after the copy. The unstamped arm
 keeps both NOP slots as an observer control.
 
-A silent AI descriptor is offered at line 100 for the active arm.
-The idle arm uses the same beam gate and keeps the FIFO empty. The
-packet keeps the line-100 gate, offer brackets, and independent AI
-status, AI_LEN, MI and beam snapshots outside the line-104 store and
-copy window. The ROM verifies both tags, DMA state, payload, untouched
-words, and bounded apertures. It scores the initial cold store and
-the remaining work before the copy separately against console
-measurements. The write timing is sampled by the CPU's Count reads.
+The copied caller warms its entire instruction path and seeds the
+source and destination before finding the line-100 transition. It
+offers a silent AI descriptor there in the active arm and keeps the
+FIFO empty in the idle arm. The same caller samples AI and the beam
+before and after the store window. After the line-104 poll, it waits
+at least 128 CP0 Count before opening the store timer, beyond the
+variable cold-store delay near the transition. The four-word payload
+still contains the line-104 beam bracket. The packet retains the
+offer, beam, store and copy timestamps. The ROM checks both tags,
+DMA state, payload, untouched words, the launch delay and the
+separate store and copy intervals.
 
 ```sh
 python3 tools/check_cache_beam_copy.py stores.bin --reference cold-b.bin --json decoded.json
