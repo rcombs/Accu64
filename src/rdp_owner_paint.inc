@@ -59,21 +59,24 @@ OWNER_PAINT_CODE static void paint_offer(struct end_run *r, unsigned stage, unsi
 OWNER_PAINT_CODE static bool paint_wait_payload(struct end_run *r)
 {
     struct end_offer *const payload = &r->stage[END_PAYLOAD];
-    payload->last = payload->after;
+    const struct end_state *sample = &payload->after;
     payload->fetched.lo = payload->write.count.lo;
     for (;;) {
-        paint_note_old(r, &payload->last);
+        paint_note_old(r, sample);
         if (!payload->fetched.hi) {
-            if (payload->last.current == payload->target)
-                payload->fetched.hi = payload->last.count.hi;
+            if (sample->current == payload->target)
+                payload->fetched.hi = sample->count.hi;
             else
-                payload->fetched.lo = payload->last.count.lo;
+                payload->fetched.lo = sample->count.lo;
         }
-        if (r->old_dp.hi && payload->fetched.hi)
-            return true;
-        if (TICKS_READ() - r->epoch >= END_LIMIT)
-            return false;
+        const bool done = r->old_dp.hi && payload->fetched.hi;
+        if (done || TICKS_READ() - r->epoch >= END_LIMIT) {
+            if (sample == &payload->after)
+                end_keep_sample(&payload->last, sample);
+            return done;
+        }
         end_sample(r->epoch, &payload->last);
+        sample = &payload->last;
     }
 }
 

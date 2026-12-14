@@ -358,63 +358,30 @@ static bool trial(struct trial *) __attribute__((noinline, noclone, aligned(32))
 #elif defined(LOAD_PIPE_STREAM)
 #include "rdp_load_pipe_stream_observer.inc"
 #else
-#ifdef LOAD_PIPE_PAIR_OBSERVER
 #include "rdp_load_pipe_pair_observer.inc"
-#endif
-#ifdef LOAD_PIPE_PAIR
+
 static inline __attribute__((always_inline)) bool paced(struct trial *r)
-#else
-static bool paced(struct trial *r)
-#endif
 {
-#ifdef LOAD_PIPE_PAIR
     const uint32_t final_target = FIRST + STEP + second_gap[r->profile];
-#else
-    const uint32_t final_target = END_TARGET;
-#endif
     const uint32_t sync_target = final_target + HOLD;
-#ifdef LOAD_PIPE_PAIR
-    /* Setup's cache-maintenance helper can evict a branch in this caller.
-       Warm the whole measured path after the final setup call, each visit. */
+    /* Warm the measured continuation after the last setup call. */
     const uintptr_t entry = (uintptr_t)trial & ~(uintptr_t)31;
     const uintptr_t bytes = (uintptr_t)accu_load_pipe_pair_prefill_bytes;
     for (uintptr_t line = entry; line < entry + bytes; line += 32)
         __asm__ volatile("cache 0x14,0(%0)" :: "r"(line) : "memory");
     barrier();
-#endif
     r->start_tmem = dp[TMEM];
     dp[START] = report.base;
     barrier();
     const uint32_t epoch = TICKS_READ();
-#ifdef LOAD_PIPE_PAIR_OBSERVER
-    const unsigned offers = OFFERS - 1;
-#else
-    const unsigned offers = OFFERS;
-    struct sample cuts[CUTS];
-#endif
-    for (unsigned i = 0; i < offers; ++i) {
+    for (unsigned i = 0; i < OFFERS - 1; ++i) {
         struct offer *const o = &r->offers[i];
-        uint32_t target = FIRST + i * STEP;
-#ifdef LOAD_PIPE_PAIR
-        if (i == OFFERS - 1)
-            target = final_target;
-#endif
+        const uint32_t target = FIRST + i * STEP;
         const uint32_t end = report.base + 8 * (HEAD + i * GROUP_QWORDS);
         wait_until(epoch, target - LEAD);
         const struct sample before = observe(epoch);
         wait_until(epoch, target);
         const struct bracket write = extend(epoch, end);
-#ifndef LOAD_PIPE_PAIR_OBSERVER
-        if (i == OFFERS - 1) {
-            /* Take the opening cursor samples before writing the final offer record. */
-            wait_until(epoch, final_target + cut_offsets[0]);
-            cuts[0] = observe_window(epoch, true);
-#ifndef LOAD_PIPE_PAIR
-            wait_until(epoch, final_target + cut_offsets[1]);
-            cuts[1] = observe_window(epoch, true);
-#endif
-        }
-#endif
         o->before = before;
         o->write = write;
         o->end = end;
@@ -424,73 +391,14 @@ static bool paced(struct trial *r)
             r->failed |= BAD_DP;
     }
 
-#ifdef LOAD_PIPE_PAIR_OBSERVER
     const struct pair_sample *samples_end = capture_pair_window(epoch, final_target, report.data_end);
     const bool data_complete = pair_work.data_complete;
-#else
-    unsigned cut = 1;
-    struct bracket data_current = {r->offers[OFFERS - 1].write.lo, 0};
-#ifdef LOAD_PIPE_PAIR
-    struct sample pending = {0}, done = {0};
-#endif
-    for (uint32_t target = final_target + POLL; target < sync_target - POLL; target += POLL) {
-        const bool first = target == final_target + cut_offsets[0];
-        const uint32_t next_cut = cut < CUTS ? final_target + cut_offsets[cut] : 0;
-        /* A full MMIO sample can run into the next slot. Reserve the slot
-           before each fixed cursor checkpoint for the checkpoint itself. */
-        if (target + POLL == next_cut)
-            continue;
-        struct sample s;
-        if (first) {
-            s = cuts[0];
-        } else {
-            wait_until(epoch, target);
-            s = observe_window(epoch, true);
-        }
-#ifdef LOAD_PIPE_PAIR
-        if (!data_current.hi) {
-            if (s.current == report.data_end)
-                done = s;
-            else
-                pending = s;
-        }
-#endif
-        record_edge(&data_current, s.current == report.data_end, s.tick);
-        if (s.mi & MI_DP)
-            r->failed |= BAD_DP;
-        if (target == next_cut)
-            cuts[cut++] = s;
-        if (cut == CUTS && data_current.hi)
-            break;
-    }
-#ifndef LOAD_PIPE_SIZE
-    for (unsigned i = 0; i < cut; ++i) {
-#ifdef LOAD_PIPE_PAIR
-        const unsigned latest = cuts[i].tick.lo;
-#else
-        const unsigned latest = cuts[i].tick.hi;
-#endif
-        if (latest > final_target + cut_offsets[i] + POLL)
-            r->failed |= BAD_PACE;
-    }
-#endif
-    r->data_current = data_current;
-    memcpy(r->cuts, cuts, cut * sizeof cuts[0]);
-#ifdef LOAD_PIPE_PAIR
-    r->last_data_pending = pending;
-    r->first_data_done = done;
-#endif
-    const bool data_complete = r->data_current.hi != 0;
-#endif
+    bool complete = false;
     wait_until(epoch, sync_target - LEAD);
     const struct sample before_sync = observe(epoch);
     if (!data_complete || before_sync.current != report.data_end ||
-        before_sync.end != report.data_end || (before_sync.mi & MI_DP)) {
-#ifdef LOAD_PIPE_PAIR_OBSERVER
-        record_pair_window(r, final_target, samples_end);
-#endif
-        return false;
-    }
+        before_sync.end != report.data_end || (before_sync.mi & MI_DP))
+        goto done;
 
     wait_until(epoch, sync_target);
     const struct bracket sync_offer = extend(epoch, report.sync_end);
@@ -507,17 +415,14 @@ static bool paced(struct trial *r)
         if (r->sync_current.hi && r->raw_dp.hi) {
             r->terminal = s;
             r->ack = ack_dp();
-#ifdef LOAD_PIPE_PAIR_OBSERVER
-            record_pair_window(r, final_target, samples_end);
-#endif
-            return s.end == report.sync_end && !(s.status & DPC_UNSETTLED) &&
-                   (s.mi & MI_DP) && !(r->ack & MI_DP);
+            complete = s.end == report.sync_end && !(s.status & DPC_UNSETTLED) &&
+                       (s.mi & MI_DP) && !(r->ack & MI_DP);
+            break;
         }
     }
-#ifdef LOAD_PIPE_PAIR_OBSERVER
+done:
     record_pair_window(r, final_target, samples_end);
-#endif
-    return false;
+    return complete;
 }
 
 #endif

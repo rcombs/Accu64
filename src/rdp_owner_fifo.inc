@@ -69,6 +69,11 @@ static inline bool fifo_lower(const struct end_run *r, uint32_t current)
     return current >= r->next_start && current <= r->next_start + END_PAYLOAD_BYTES && !(current & 7);
 }
 
+static inline __attribute__((always_inline)) uint32_t fifo_elapsed(uint32_t stamp, uint32_t epoch)
+{
+    return stamp ? stamp - epoch : 0;
+}
+
 static OWNER_FIFO_CODE bool fifo_observe(struct end_run *r)
 {
     struct fifo_probe *const p = &fifo_live.probe;
@@ -80,13 +85,15 @@ static OWNER_FIFO_CODE bool fifo_observe(struct end_run *r)
     if (!p->offer_hi)
         return false;
 
-    uint32_t *const stamps[] = {
-        &p->old_fetch.lo, &p->old_fetch.hi, &p->before.lo, &p->before.hi, &p->offer_hi,
-        &p->first_hi, &p->after_hi, &p->advance.lo, &p->advance.hi,
-    };
-    for (unsigned i = 0; i < sizeof stamps / sizeof *stamps; ++i)
-        if (*stamps[i])
-            *stamps[i] -= r->epoch;
+    p->old_fetch.lo = fifo_elapsed(p->old_fetch.lo, r->epoch);
+    p->old_fetch.hi = fifo_elapsed(p->old_fetch.hi, r->epoch);
+    p->before.lo = fifo_elapsed(p->before.lo, r->epoch);
+    p->before.hi = fifo_elapsed(p->before.hi, r->epoch);
+    p->offer_hi = fifo_elapsed(p->offer_hi, r->epoch);
+    p->first_hi = fifo_elapsed(p->first_hi, r->epoch);
+    p->after_hi = fifo_elapsed(p->after_hi, r->epoch);
+    p->advance.lo = fifo_elapsed(p->advance.lo, r->epoch);
+    p->advance.hi = fifo_elapsed(p->advance.hi, r->epoch);
 
     const bool observed = queued ?
         p->before_current >= r->old_start && p->before_current < r->old_end &&
@@ -110,20 +117,18 @@ static OWNER_FIFO_CODE bool fifo_observe(struct end_run *r)
         o->fetched = p->advance;
     end_sample(r->epoch, &o->after);
     if (!p->advance.hi) {
-        struct end_state s = o->after;
         while (!p->advance.hi) {
-            paint_note_old(r, &s);
-            if (s.current > r->next_start && fifo_lower(r, s.current)) {
-                p->advance.hi = s.count.hi;
-                p->advance_current = s.current;
+            paint_note_old(r, &o->after);
+            if (o->after.current > r->next_start && fifo_lower(r, o->after.current)) {
+                p->advance.hi = o->after.count.hi;
+                p->advance_current = o->after.current;
                 break;
             }
-            if (s.count.hi >= END_LIMIT)
+            if (o->after.count.hi >= END_LIMIT)
                 return false;
-            p->advance.lo = s.count.lo;
-            end_sample(r->epoch, &s);
+            p->advance.lo = o->after.count.lo;
+            end_sample(r->epoch, &o->after);
         }
-        o->after = s;
     }
     if (!paint_wait_payload(r) || !end_ack(r, &r->old_ack, &r->after_old_ack))
         return false;

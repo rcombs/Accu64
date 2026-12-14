@@ -92,6 +92,19 @@ static bool end_pending(const struct end_state *s)
     return (s->mi_before | s->mi_after) & MI_DP;
 }
 
+static inline __attribute__((always_inline)) void
+end_keep_sample(volatile struct end_state *to, const volatile struct end_state *from)
+{
+    to->count.lo = from->count.lo;
+    to->count.hi = from->count.hi;
+    to->mi_before = from->mi_before;
+    to->start = from->start;
+    to->end = from->end;
+    to->current = from->current;
+    to->status = from->status;
+    to->mi_after = from->mi_after;
+}
+
 OWNER_END_CODE static void end_sample(uint32_t epoch, struct end_state *s)
 {
     ((void (*)(struct end_state *))end_report.sample_pc)(s);
@@ -115,7 +128,7 @@ OWNER_END_CODE static void end_irq_sample(struct bracket *edge, const struct end
         edge->lo = s->count.lo;
     if (end_pending(s)) {
         edge->hi = s->count.hi;
-        *first = *s;
+        end_keep_sample(first, s);
     }
 }
 
@@ -161,23 +174,26 @@ OWNER_END_CODE static bool end_offer_stage(struct end_run *r, unsigned stage, ui
     o->fetched.lo = o->write.count.lo;
     if (final)
         r->new_dp.lo = o->write.count.lo;
-    o->last = o->after;
+    const struct end_state *sample = &o->after;
     for (;;) {
         if (final)
-            end_irq_sample(&r->new_dp, &o->last, &r->new_state);
+            end_irq_sample(&r->new_dp, sample, &r->new_state);
         else
-            end_irq_sample(&r->old_dp, &o->last, &r->old_state);
+            end_irq_sample(&r->old_dp, sample, &r->old_state);
         if (!o->fetched.hi) {
-            if (o->last.current == o->target)
-                o->fetched.hi = o->last.count.hi;
+            if (sample->current == o->target)
+                o->fetched.hi = sample->count.hi;
             else
-                o->fetched.lo = o->last.count.lo;
+                o->fetched.lo = sample->count.lo;
         }
-        if (o->fetched.hi && (!final || r->new_dp.hi))
-            return true;
-        if (TICKS_READ() - r->epoch >= END_LIMIT)
-            return false;
+        const bool done = o->fetched.hi && (!final || r->new_dp.hi);
+        if (done || TICKS_READ() - r->epoch >= END_LIMIT) {
+            if (sample == &o->after)
+                end_keep_sample(&o->last, sample);
+            return done;
+        }
         end_sample(r->epoch, &o->last);
+        sample = &o->last;
     }
 }
 

@@ -100,24 +100,12 @@ JOINT_CODE_ATTR static bool joint_age_run(struct joint_age_row *r, struct trial 
     const uint32_t source = JOINT_SOURCE_REMOTE;
     struct joint_trial terminal = {.factors = r->active ? JOINT_ACTIVE_SP : 0};
     device_state(scratch->before);
-    if (!quiet(scratch->before) || !prime(CLEAR_DEPTH) || !joint_stage(&terminal, source, first_end) ||
-        !align_launch(scratch, JOINT_LINE)) {
+    if (!quiet(scratch->before) || !prime(CLEAR_DEPTH) || !joint_stage(&terminal, source, first_end)) {
         r->flags |= BAD_PRIME | BAD_DEVICE;
         return false;
     }
-    r->epoch = scratch->epoch;
-    r->edge_lo = scratch->edge_lo;
-    r->beam = scratch->launch_line;
     memset(&joint_live, 0, sizeof joint_live);
-    dp[START] = report.base;
-    sync_bus();
-    if (!joint_offer(r->epoch, 0, FIRST, dp + END, ends[0], ends[0])) {
-        r->flags |= BAD_RANGE;
-        return false;
-    }
-
     joint_live.sample = (struct joint_sample){
-        .gate = r->epoch + JOINT_GATE_AGE,
         .demand = (uintptr_t)joint_demand,
         .sp_reg = (uintptr_t)(joint_sp + JOINT_SP_RD),
         .sp_data = r->active ? JOINT_DONOR_BYTES - 1 : 0,
@@ -125,6 +113,21 @@ JOINT_CODE_ATTR static bool joint_age_run(struct joint_age_row *r, struct trial 
         .order = r->age,
         .tap = r->address,
     };
+    if (!align_launch(scratch, JOINT_LINE)) {
+        r->flags |= BAD_PRIME | BAD_DEVICE;
+        return false;
+    }
+    r->epoch = scratch->epoch;
+    r->edge_lo = scratch->edge_lo;
+    r->beam = scratch->launch_line;
+    dp[START] = report.base;
+    sync_bus();
+    if (!joint_offer(r->epoch, 0, FIRST, dp + END, ends[0], ends[0])) {
+        r->flags |= BAD_RANGE;
+        return false;
+    }
+
+    joint_live.sample.gate = r->epoch + JOINT_GATE_AGE;
     ((void (*)(struct joint_sample *, unsigned, uint32_t, struct joint_offer *))JOINT_CODE)(
         &joint_live.sample, 0, first_end, &joint_live.offers[1]);
 

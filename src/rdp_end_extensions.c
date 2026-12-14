@@ -4746,7 +4746,6 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
             r->dp = (struct bracket){result->dp_lo, result->dp_hi};
             r->terminal = fetch_stamp_sample(&result->terminal);
             r->ack = result->ack;
-            memcpy(&run->sp[FETCH_LAST], result->sp_progress, sizeof run->sp[FETCH_LAST]);
         } else {
             wait_until(start, target - PRE_OFFER);
             before = observe(start);
@@ -4848,6 +4847,11 @@ static bool finish_fetch_dma_sp(struct fetch_dma_run *run, volatile const uint32
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     dma_barrier();
     run->ack_sp = *mi_interrupt;
+
+    if (recorded_fetch_mode == RDP_FETCH_DEFAULT) {
+        const struct rdp_fetch_offer *const offer = (void *)ACCU_SCRATCH(matched_fetch_sample);
+        memcpy(&run->sp[FETCH_LAST], offer->sp_progress, sizeof run->sp[FETCH_LAST]);
+    }
 
     bool valid = short_row_payload(ram, ROW_READ, running) && !(run->ack_sp & SHORT_SP_INTERRUPT);
     for (unsigned i = 0; i < FETCH_DRAIN; ++i)

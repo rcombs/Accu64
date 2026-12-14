@@ -441,17 +441,27 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
     if (progress)
         joint_progress_install(delay, r->placement);
     device_state(scratch->before);
-    if (!quiet(scratch->before) || !prime(CLEAR_DEPTH) || !joint_stage(r, source, first_end) ||
-        !align_launch(scratch, JOINT_LINE)) {
+    if (!quiet(scratch->before) || !prime(CLEAR_DEPTH) || !joint_stage(r, source, first_end)) {
+        r->errors |= BAD_PRIME | BAD_DEVICE;
+        return false;
+    }
+    memset(&joint_live, 0, JOINT_TAIL_READ);
+    if (tail)
+        joint_live.tail = (struct joint_read){0};
+    const bool active = (r->factors & JOINT_ACTIVE_SP) != 0;
+    joint_live.sample = (struct joint_sample){
+        .demand = (uintptr_t)joint_demand,
+        .sp_reg = (uintptr_t)(joint_sp + (active ? JOINT_SP_RD : JOINT_SP_STATE)),
+        .sp_data = active ? JOINT_DONOR_BYTES - 1 : 0,
+        .order = r->order, .tap = progress ? progress_taps[tap] : joint_taps[r->observer],
+    };
+    if (!align_launch(scratch, JOINT_LINE)) {
         r->errors |= BAD_PRIME | BAD_DEVICE;
         return false;
     }
     r->epoch = scratch->epoch;
     r->edge_lo = scratch->edge_lo;
     r->beam = scratch->launch_line;
-    memset(&joint_live, 0, JOINT_TAIL_READ);
-    if (tail)
-        joint_live.tail = (struct joint_read){0};
     dp[START] = report.base;
     sync_bus();
     if (!joint_offer(r->epoch, 0, FIRST, dp + END, ends[0], ends[0])) {
@@ -460,14 +470,7 @@ JOINT_CODE_ATTR static bool joint_run(struct joint_trial *r, struct trial *scrat
         return false;
     }
 
-    const bool active = (r->factors & JOINT_ACTIVE_SP) != 0;
-    joint_live.sample = (struct joint_sample){
-        .gate = r->epoch + JOINT_GATE_AGE,
-        .demand = (uintptr_t)joint_demand,
-        .sp_reg = (uintptr_t)(joint_sp + (active ? JOINT_SP_RD : JOINT_SP_STATE)),
-        .sp_data = active ? JOINT_DONOR_BYTES - 1 : 0,
-        .order = r->order, .tap = progress ? progress_taps[tap] : joint_taps[r->observer],
-    };
+    joint_live.sample.gate = r->epoch + JOINT_GATE_AGE;
     ((void (*)(struct joint_sample *, unsigned, uint32_t, struct joint_offer *))JOINT_CODE)(
         &joint_live.sample, r->factors & 1, first_end, &joint_live.offers[1]);
     const struct joint_sample *const s = &joint_live.sample;

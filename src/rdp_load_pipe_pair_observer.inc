@@ -10,10 +10,17 @@ struct pair_work {
     struct pair_sample samples[HOLD / POLL];
 };
 
-enum { ACCU_pair_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x4000,
-       ACCU_pair_work_BYTES = sizeof(struct pair_work) };
+enum {
+#ifdef LOAD_PIPE_SIZE
+    ACCU_pair_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x12000,
+#else
+    ACCU_pair_work_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x4000,
+#endif
+    ACCU_pair_work_BYTES = sizeof(struct pair_work),
+};
 ACCU_SCRATCH_CHECK(pair_work, sizeof(struct pair_work), 32);
-_Static_assert(sizeof report <= 0x4000, "Pair observer overlaps raw packet");
+_Static_assert(sizeof report <= ACCU_pair_work_OFFSET - ACCU_PROBE_PACKET_OFFSET,
+               "Pair observer overlaps raw packet");
 _Static_assert(offsetof(struct pair_work, samples) == 64 && sizeof(struct pair_sample) == 32
                && offsetof(struct offer, write) == 28 && offsetof(struct offer, end) == 36
                && offsetof(struct pair_work, data_complete) == 40,
@@ -24,8 +31,8 @@ _Static_assert(offsetof(struct pair_work, samples) == 64 && sizeof(struct pair_s
  * aligned scratch record. The timed loop uses neither the stack nor the
  * per-arm report. The same loop visits the fixed cuts and brackets CURRENT
  * at intermediate slots, leaving the slot before each fixed cut free. */
-/* Inlining puts the entire aperture and its continuation within trial's
- * per-visit I-cache prefill, which the overlay generator checks at build time. */
+/* Inlining puts the aperture and its continuation within trial's
+ * per-visit I-cache prefill. */
 static inline __attribute__((always_inline)) const struct pair_sample *
 capture_pair_window(uint32_t epoch, uint32_t final, uint32_t end)
 {
@@ -165,8 +172,10 @@ static void record_pair_window(struct trial *r, uint32_t final,
         if (value->mi & MI_DP)
             r->failed |= BAD_DP;
         if (cut < CUTS && sample->offset == cut_offsets[cut]) {
+#ifndef LOAD_PIPE_SIZE
             if (value->tick.lo > final + cut_offsets[cut] + POLL)
                 r->failed |= BAD_PACE;
+#endif
             r->cuts[cut++] = *value;
         }
     }
