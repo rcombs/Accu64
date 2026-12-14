@@ -29,6 +29,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {1, ACCU_RDP_PUBLICATION_LOADBLOCK_CLOCK, 1, "Publication"},
     {ACCU_RDP_PUBLICATION_LOADBLOCK_LIVE_BEAM, ACCU_RDP_PUBLICATION_LOADBLOCK_LIVE_BEAM, 1, "LoadBlock live beam"},
     {ACCU_RDP_PUBLICATION_LOADBLOCK_INTAKE, ACCU_RDP_PUBLICATION_LOADBLOCK_INTAKE, 1, "LoadBlock intake"},
+    {ACCU_RDP_PUBLICATION_CPU_COVERAGE_RESTORE, ACCU_RDP_PUBLICATION_CPU_COVERAGE_RESTORE, 1, "CPU coverage restore"},
 };
 
 static const struct accu_parameters parameters_1510 = {
