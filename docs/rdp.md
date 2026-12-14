@@ -5515,6 +5515,31 @@ unchanged color and depth, and all source and surface guards.
 
 [Console qualification](qualification/rdp-raster.md#empty-textured-triangles-during-mapped-uploads)
 
+#### LoadBlock with stale VI_CURRENT
+
+Select **LoadBlock live beam** in #1510's C-up Options, or send
+`RUN 1510 0000000F` and then `RAW 1510` over USB. LBL1 reuses the exact
+LBC1 commands, primer, scan origin, and guards for the 3,200-byte DXT-103
+and 2,048-byte DXT-256 uploads at `0x57D1C0`. An untimed LoadTile
+initializes all of TMEM before the LBC1 primer on each visit. Each upload has a matched mask
+with the same NoOp tail and fresh FullSync.
+
+The warmed sampler polls raw MI.VI at halfline 24, reads VI_CURRENT once,
+then acknowledges VI and waits for the programmed halfline-192 compare.
+That is the only VI_CURRENT load before START, END, and the selected
+observation. H_START zero and
+`0x006C02EC` use the same VI timing and the same scan origin. Forward
+and reverse visits independently capture sparse STATUS and CURRENT
+cuts, terminal CURRENT, and raw MI.DP. Settled DPC_TMEM provides an
+independent service count. The packet retains both raw VI interrupt
+windows, the early VI_CURRENT read bracket and value, actual END
+timing, RI snapshots, and final device and surface guards.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lbl1.z64 1510 0000000F
+python3 -B tools/check_rdp_loadblock_live_beam.py report.bin --check
+```
+
 #### Mixed Z words within narrow textured spans
 
 `RUN 1510 0000000D` followed by `RAW 1510` selects ZWM1.
