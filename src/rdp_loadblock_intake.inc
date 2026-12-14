@@ -9,12 +9,28 @@ static const uint32_t load_intake_ages[] LOAD_INTAKE_DATA = {
 
 enum {
     LOAD_INTAKE_MAGIC = 0x4c424931, /* LBI1 */
+    IA16_INTAKE_MAGIC = 0x4c494131, /* LIA1 */
+    IA16_SHORT_SOURCE = LB_PAGE + 0x690, IA16_LONG_SOURCE = LB_PAGE + 0x1000 + 0x238,
+    IA16_SHORT_BYTES = 1024, IA16_LONG_BYTES = 2048, IA16_DXT = 512,
     LOAD_INTAKE_AGES = sizeof load_intake_ages / sizeof *load_intake_ages,
     LOAD_INTAKE_OBSERVERS = 3 + 3 * LOAD_INTAKE_AGES,
     LOAD_INTAKE_PER_VIDEO = 2 * LB_BEAM_SHAPES * LOAD_INTAKE_OBSERVERS,
     LOAD_INTAKE_ARMS = 2 * LOAD_INTAKE_PER_VIDEO,
     LOAD_INTAKE_LIVE_OFFSET = 0x3c000,
 };
+
+static const uint32_t ia16_intake_ages[LOAD_INTAKE_AGES] LOAD_INTAKE_DATA = {
+    20, 40, 64, 80, 112, 160, 384, 416, 448, 480, 720, 768, 832, 912,
+};
+static const struct load_clock_shape ia16_intake_shapes[LB_BEAM_SHAPES] LOAD_INTAKE_DATA = {
+    {IA16_SHORT_SOURCE, IA16_SHORT_BYTES, IA16_DXT},
+    {IA16_LONG_SOURCE, IA16_LONG_BYTES, IA16_DXT},
+};
+_Static_assert((IA16_SHORT_SOURCE & 0x7ff) == 0x690 && (IA16_LONG_SOURCE & 0x7ff) == 0x238 &&
+               IA16_SHORT_SOURCE - 8 >= ACCU_EXPANSION_FIXTURE_BASE &&
+               IA16_SHORT_SOURCE + IA16_SHORT_BYTES + 8 < IA16_LONG_SOURCE - 8 &&
+               IA16_LONG_SOURCE + IA16_LONG_BYTES + 8 < FOOTPRINT_TEXELS,
+               "IA16 sources keep their page phases and disjoint guard words");
 
 struct load_intake_live {
     struct load_beam_live sample;
@@ -122,7 +138,27 @@ static LOAD_INTAKE_CODE void load_intake_check_surfaces(struct composition_resul
         r->errors |= BAD_RENDER;
 }
 
-static LOAD_INTAKE_CODE void load_intake_trial(struct load_beam_row *row, unsigned age, bool setup_video)
+static LOAD_INTAKE_CODE void ia16_intake_stage_list(struct load_clock_row *row)
+{
+    struct footprint_result *const r = &row->sample.run;
+    memset(COMMANDS, 0, LB_WORDS * 4);
+    COMMANDS[0] = 0xfd700000; /* Width-one IA16. */
+    COMMANDS[1] = row->shape.source;
+    COMMANDS[2] = 0xf5700000; /* IA16, line and TMEM address zero. */
+    COMMANDS[3] = 0x07000000; /* Tile 7. */
+    if (r->arm & 1u) {
+        COMMANDS[4] = 0xe6000000;
+        COMMANDS[6] = 0xf3000000;
+        COMMANDS[7] = 0x07000000 | ((row->shape.bytes / 2 - 1) << 12) | row->shape.dxt;
+    }
+    COMMANDS[LB_WORDS - 2] = 0xe9000000;
+    r->command_hash = hash(COMMANDS, LB_WORDS);
+    data_cache_hit_writeback(COMMANDS, LB_WORDS * 4);
+    r->sample.endpoints.start = PhysicalAddr(COMMANDS);
+    r->sample.endpoints.end = r->sample.endpoints.start + LB_WORDS * 4;
+}
+
+static LOAD_INTAKE_CODE void load_intake_trial(struct load_beam_row *row, unsigned age, bool setup_video, bool ia16)
 {
     struct composition_result *const data = &row->load.sample;
     struct footprint_result *const r = &data->run;
@@ -136,7 +172,10 @@ static LOAD_INTAKE_CODE void load_intake_trial(struct load_beam_row *row, unsign
 
     r->prefix_hash = hash(UncachedAddr(PRIMER), (dp[1] - dp[0]) / 4);
     r->sample.endpoints.previous = dp[2];
-    load_clock_stage_list(&row->load);
+    if (ia16)
+        ia16_intake_stage_list(&row->load);
+    else
+        load_clock_stage_list(&row->load);
     const uint32_t vi_intr = vi[3];
     data->tmem_before = dp[MTC_TMEM_COUNTER];
     r->ri_before = *(const volatile uint32_t *)FOOTPRINT_RI;
@@ -202,6 +241,49 @@ static LOAD_INTAKE_CODE void load_intake_score(const struct load_intake_packet *
         }
 }
 
+static LOAD_INTAKE_CODE void ia16_intake_score(const struct load_intake_packet *p)
+{
+    /* The IA16 scout measured its own END-to-refill and completion
+       brackets. Margins allow a progress sample step or terminal tap
+       quantization while keeping the two shapes and both beam states. */
+    static const struct count_window bounds[2][4][3] LOAD_INTAKE_DATA = {
+        {
+            {{35, 122}, {180, 321}, {275, 414}}, /* 1 KiB mask */
+            {{394, 482}, {564, 705}, {563, 700}},
+            {{35, 122}, {180, 321}, {275, 414}}, /* 2 KiB mask */
+            {{708, 816}, {852, 993}, {947, 1085}},
+        },
+        {
+            {{35, 122}, {180, 323}, {275, 414}},
+            {{442, 529}, {563, 707}, {660, 797}},
+            {{35, 122}, {180, 322}, {275, 414}},
+            {{850, 937}, {1044, 1187}, {1044, 1181}},
+        },
+    };
+    for (unsigned v = 0; v < VISITS; ++v)
+        for (unsigned i = 0; i < LOAD_INTAKE_ARMS; ++i) {
+            const struct composition_result *const data = &p->runs[v][i].load.sample;
+            const struct footprint_result *const r = &data->run;
+            const struct raster_sample *const s = &r->sample.endpoints;
+            const struct count_window *const windows = bounds[!!r->h_start][r->arm];
+            switch (data->observer) {
+            case LOAD_INTAKE_PROGRESS: {
+                const struct footprint_cut *const first = &r->sample.cuts[0];
+                const struct footprint_cut *const refill = &r->sample.cuts[1];
+                accu_timing_overlaps(first->lo - s->offer_hi, first->hi - s->offer_lo, 0, 72);
+                accu_timing_overlaps(refill->lo - s->offer_hi, refill->hi - s->offer_lo, windows[0].lo, windows[0].hi);
+                break;
+            }
+            case RIGHT_EDGE_CURRENT:
+                accu_timing_overlaps(s->cursor_lo - s->offer_hi, s->cursor_hi - s->offer_lo, windows[1].lo, windows[1].hi);
+                break;
+            case RIGHT_EDGE_IRQ:
+                accu_timing_overlaps(s->irq_lo - s->offer_hi, s->irq_hi - s->offer_lo, windows[2].lo, windows[2].hi);
+                break;
+            }
+        }
+}
+
 static LOAD_INTAKE_CODE void load_intake_check_pairs(struct load_intake_packet *p)
 {
     const struct footprint_result *const first = &p->runs[0][0].load.sample.run;
@@ -229,7 +311,7 @@ static LOAD_INTAKE_CODE void load_intake_check_pairs(struct load_intake_packet *
     }
 }
 
-static LOAD_INTAKE_CODE void raster_loadblock_intake(struct accu_result *result)
+static LOAD_INTAKE_CODE void raster_loadblock_intake(struct accu_result *result, bool ia16)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -240,7 +322,7 @@ static LOAD_INTAKE_CODE void raster_loadblock_intake(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct load_intake_packet *const p = &load_intake_report;
     *p = (struct load_intake_packet){
-        .magic = LOAD_INTAKE_MAGIC, .version = 1, .count = LOAD_INTAKE_ARMS * VISITS,
+        .magic = ia16 ? IA16_INTAKE_MAGIC : LOAD_INTAKE_MAGIC, .version = 1, .count = LOAD_INTAKE_ARMS * VISITS,
         .stride = sizeof(struct load_beam_row), .command = PhysicalAddr(COMMANDS),
         .scan = PhysicalAddr(SCAN), .primer_texture = FOOTPRINT_TEXELS, .sampler = RASTER_CODE,
         .phase = RASTER_PHASE, .age = RASTER_AGE, .endpoint_step = RIGHT_EDGE_STEP,
@@ -248,7 +330,7 @@ static LOAD_INTAKE_CODE void raster_loadblock_intake(struct accu_result *result)
         .words = LB_WORDS, .early_line = LB_BEAM_EARLY_LINE,
     };
 
-    memcpy(p->ages, load_intake_ages, sizeof p->ages);
+    memcpy(p->ages, ia16 ? ia16_intake_ages : load_intake_ages, sizeof p->ages);
     narrow_seed();
     uint32_t *const primer_texture = (void *)(0x80000000u | FOOTPRINT_TEXELS);
     for (unsigned i = 4; i < LB_BEAM_TMEM_BYTES / 4; ++i)
@@ -265,7 +347,8 @@ static LOAD_INTAKE_CODE void raster_loadblock_intake(struct accu_result *result)
             const unsigned arm = index % LOAD_INTAKE_PER_VIDEO / LOAD_INTAKE_OBSERVERS;
             const unsigned slot = index % LOAD_INTAKE_OBSERVERS;
             struct load_beam_row *const row = &p->runs[v][index];
-            row->load.shape = load_clock_shapes[arm / 2 ? LB_SHAPES - 1 : 0];
+            row->load.shape = ia16 ? ia16_intake_shapes[arm / 2] :
+                              load_clock_shapes[arm / 2 ? LB_SHAPES - 1 : 0];
             unsigned age = 0;
             row->load.sample.observer = slot;
             if (slot >= 3) {
@@ -281,7 +364,7 @@ static LOAD_INTAKE_CODE void raster_loadblock_intake(struct accu_result *result)
             };
             /* Each half of a reciprocal pass holds scanout steady.
                Blank a field before entering either half. */
-            load_intake_trial(row, age, i % LOAD_INTAKE_PER_VIDEO == 0);
+            load_intake_trial(row, age, i % LOAD_INTAKE_PER_VIDEO == 0, ia16);
             p->errors |= r->errors;
             ++p->completed;
             if (r->errors & (BAD_SETUP | BAD_DMA | BAD_IRQ))
@@ -299,6 +382,10 @@ finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
     accu_exact(result, p->errors, 0);
-    if (!p->errors)
+    if (p->errors)
+        return;
+    if (ia16)
+        ia16_intake_score(p);
+    else
         load_intake_score(p);
 }

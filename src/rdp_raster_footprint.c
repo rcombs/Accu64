@@ -466,7 +466,9 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
     else if (profile == ACCU_RDP_PUBLICATION_LOADBLOCK_LIVE_BEAM)
         raster_loadblock_live_beam(result);
     else if (profile == ACCU_RDP_PUBLICATION_LOADBLOCK_INTAKE)
-        raster_loadblock_intake(result);
+        raster_loadblock_intake(result, false);
+    else if (profile == ACCU_RDP_PUBLICATION_IA16_INTAKE)
+        raster_loadblock_intake(result, true);
     else if (profile == ACCU_RDP_PUBLICATION_CPU_COVERAGE_RESTORE)
         raster_cpu_coverage_restore(result);
     else if (profile == ACCU_RDP_PUBLICATION_MIXED_Z)
