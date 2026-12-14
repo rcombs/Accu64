@@ -1632,3 +1632,51 @@ The forced compare timeout also exports all 242,112 mailbox bytes
 identically through USB and optical.
 
 [Sampler and raw decoder](../rdp.md#absolute-loadblock-intake-and-refill)
+
+## RGBA16 coverage after a CPU framebuffer restore
+
+Two direct SummerCart64 cold boots each pass all 32 CVR1 visits
+(#1510, parameter `00000011`). The reciprocal visits produce identical
+raw packets across boots. The 32-wide fixture samples pixel (11, 3)
+at `0x5800f6`. The aligned restore pair starts at `0x5800f0`. Each arm
+starts from the same visible `0805` words, and the restore leaves all
+those visible words intact before the consumer.
+
+| Restore of identical data | Partial seed consumer | Full seed consumer |
+| --- | --- | --- |
+| None | `b003` | `f800` |
+| Uncached SD | `f800` | `f800` |
+| Uncached SW | `f800` | `f800` |
+| Uncached SH | `f800` | `f800` |
+| Uncached SB at `0x5800f6` | `b003` | `b003` |
+| Uncached SB at `0x5800f7` | `b003` | `f800` |
+| Cached SW and line writeback | `f800` | `f800` |
+| Eight-byte SP DMEM-to-RDRAM DMA | `f800` | `f800` |
+
+The AA image-read consumer distinguishes the two original RDP seeds.
+The full-width CPU restores, explicit line writeback, and this SP DMA
+all produce the full-seed consumer result. The two byte lanes produce
+separate outcomes. These results describe visible RGBA16 after the
+consumer. Surrounding RGBA16 guards, terminal DPC cursors, raw DP
+interrupts and ACKs pass. The SP restore reaches cursor `0x5800f8`
+with HALT set and BUSY clear.
+
+Scope ROM SHA-256
+`eb9b7ecbfd7254df964b9f7805d96cd55674ba450f6cc06cd240beee674eebf3`.
+Both console packets and the selected ares packet have SHA-256
+`18a86fcf78d056fcc9ab787c5e05e0b86f766348d038864623f5c772bcce537f`.
+The selected Mupen stack and the detached full-word store trial each
+match 26/32 visits. The misses are partial-seed SH, partial-seed SP DMA,
+and full-seed SB at the most-significant byte of the halfword, each in
+both visit orders. Both Mupen runs agree on all SD and SW visits.
+The selected component lock SHA-256 is
+`063893e8eec8ab035f121a2ac33d840c2a71cac181a5e770bb5f6cb7c5c263bf`.
+
+The tested full-suite ROM SHA-256 is
+`438325d4d80177417c3ed8c4349029c8fc32e37365174b698aa3246e71333c1e`. Cold Default and same-boot warm ALL each complete 1,310 rows
+with 241 expected skips, zero failures and identical verdicts.
+A controller rerun after #24 exports all 3,760 bytes through USB and
+3 optical chunks with identical decoded bytes. A separate
+first-visit timeout exports the same 3,824-byte mailbox on both paths.
+
+[Fixture and raw decoder](../rdp.md#rgba16-coverage-after-a-cpu-framebuffer-restore)
