@@ -3043,6 +3043,21 @@ CURRENT differences in bytes and signed raw MI.DP bounds in Count.
 If the sham stays clear, the raw IRQ contrast has only an upper
 bound. The decoder represents the open lower endpoint as null.
 
+### TEQ2 PipeSync after equal-END thaw
+
+#1124 parameter `00000002` exports TEQ2 v1 with the same 48-byte
+header and 228-byte row as TEQ1. It has 108 reciprocal visits.
+The existing arm field is 1 for the original NOP-tail workload
+and 4 for its one-qword PipeSync-to-NOP variant. The existing
+treatment field identifies the no-offer sham (0) and queued
+START/equal-END (2).
+
+`tools/check_rdp_deferred_thaw.py` labels the held and queued
+controls and pairs the queued NOP against the queued PipeSync.
+It retains signed CURRENT deltas, raw STATUS and MI values, and
+signed IRQ timing from the independent polling visits. A sham
+that remains clear contributes only a one-sided IRQ comparison.
+
 ### NZC3 no-Z uncached read width
 
 #1510 parameter `00000015` exports NZC3 v1 with the 60-byte NZC

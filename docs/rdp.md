@@ -7226,6 +7226,33 @@ python3 -B tools/scope_mailbox.py select accu64.z64 teq1.z64 1124 00000001
 python3 -B tools/check_rdp_deferred_thaw.py --check teq1.raw
 ```
 
+#### TEQ2 PipeSync at the resumed tail
+
+Select **Thaw PipeSync** under #1124 or send `RUN 1124 00000002`
+and then `RAW 1124`. TEQ2 uses TEQ1's stopped VI, halted SP,
+mapped NOP-tail addresses and warmed sampler. Both active arms make
+the same pending START and equal-END offers. One retains the
+PipeSync at START+`0xb00` and the other uses a one-qword NOP there. The FullSync at
+START+`0xb30`, unread padding and separate recovery FullSync stay
+at their original addresses. The no-offer sham keeps the PipeSync.
+
+Reciprocal visits sample CURRENT at +32 and +192 Count as early
+controls. Separate visits sample CURRENT, STATUS and raw MI.DP
+at +648, +672, +704, +736 and +800 Count from thaw. The last
+age covers the late side of the original FullSync aperture.
+An independent raw-MI polling visit begins at +648 to bracket the
+fresh interrupt, or record how long it stayed clear in the sham.
+
+The report preserves actual thaw and read brackets, parked cursor,
+settled state, command and surface guards, and both IRQ ACKs.
+The CURRENT offset is a fetch observation. Treat overlap with the
+raw interrupt interval as unresolved order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 teq2.z64 1124 00000002
+python3 -B tools/check_rdp_deferred_thaw.py --check teq2.raw
+```
+
 ### Mapped triangle fetch during FREEZE
 
 ID 1127 uses private RDRAM command and color buffers with scanout off.
