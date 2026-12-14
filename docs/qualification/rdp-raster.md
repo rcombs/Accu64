@@ -3646,3 +3646,49 @@ under `Accu64Validation/runs/e56d1562ca91c986c21b7683d7b08049029c7df49c53dba9924
 The addressed request revision is `f7a750b8def972011bab110e14bab97dcfd6291a3ba161df85d166a0d59ba3d9`.
 
 [Fixture and decoder](../rdp.md#mapped-loadblock-during-visible-scanout)
+
+## Empty textured triangles during mapped uploads
+
+MTE1 (#1510 parameter `0000000C`) passed all 96 visits on each
+of two direct cold SummerCart64 boots and the selected ares and
+Mupen builds. Each physical packet has a common END aperture
+at +241…+271 Count on halfline 192. The 96 corresponding visits
+match across boots and with each emulator on the recorded launch
+brackets and all command and final image witnesses.
+
+The table gives signed 0E or 0F minus 08 with uploads masked.
+Each interval combines the reciprocal paired bounds from both
+cold boots. The opcode substitutions keep total mapped qwords
+and slot starts fixed. They also change how many of the qwords
+are separate NoOps, so the intervals describe complete lists.
+
+| Scanout | Draw | Terminal CURRENT, Count | Raw MI.DP, Count |
+| --- | --- | ---: | ---: |
+| Closed | 0E | −782…−468 | −775…−470 |
+| Closed | 0F | −590…−370 | −584…−280 |
+| Visible | 0E | −494…−179 | −487…−89 |
+| Visible | 0F | −302…−80 | −392…+7 |
+
+Adding uploads with scanout closed increases raw MI.DP by
++10,359…+10,567 Count in the padded NoOp list. Relative to that
+upload effect, the 08, 0E and 0F lists add respectively
++178…+690, +175…+594 and +175…+593 Count. Opening H_START
+adds to the upload cost in every mode. The change in the
+draw-specific part of that cost has 24 of 24 intervals
+containing zero across both boots and both timing endpoints.
+
+In the independent TMEM-status visits, uploads increase settled
+DPC_TMEM by 13,288…13,334 ticks closed and 14,402…14,768 visible.
+Both physical boots report zero in all masked visits. The exact
+selected emulator stacks report zero DPC_TMEM delta throughout.
+Their raw MI.DP contrasts between empty draw classes contain zero
+at both H_START settings. Selected ares does show an earlier
+terminal CURRENT on 0F even though its raw MI.DP is unchanged.
+
+The cold mailbox ROM SHA-256 is
+`86f521244f520ec9da13dc6ea2fe81087a9d2ddff3e1edfbcbe82d35ebd254b5`.
+The reference lock is
+`82d948d06874469ff061723346e95c866ba861e321dfbc6c377185b20a43d451`.
+Raw packets and signed timings are archived under integrated ROM
+SHA-256 `975cc387255b073e8e4c0289cf4fcfbc918689df44c92cf5e94de4f64364d620`.
+[Fixture and decoder](../rdp.md#empty-textured-triangles-during-mapped-uploads)
