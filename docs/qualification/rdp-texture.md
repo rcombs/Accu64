@@ -1425,33 +1425,34 @@ instruction slots 2, 8 and 16 after the RSP END.
 | HALT and BROKE | +19…+46 |
 | Raw MI.SP with BREAK IRQ enabled | +19…+39 |
 | PIPE_BUSY clears | +52…+84 |
-| Raw MI.DP | +62…+81 |
+| Raw MI.DP | +64…+81 |
 
 Every signed comparison among the three START routes contains
 zero when referenced to the CPU-visible END bracket. The
-terminal CURRENT contrasts span −44…+45 Count and raw MI.DP
-−41…+40. These comparisons retain uncertainty in the independent
+terminal CURRENT contrasts span −45…+44 Count and raw MI.DP
+−40…+40. These comparisons retain uncertainty in the independent
 register reads. The SP signals preserve the END instruction's
 program order while the CPU bounds external visibility.
 
-The DPC load and dependency bracket is 12…15 Count on hardware.
+The DPC load and dependency bracket is 12…13 Count on the final
+scored boots. The unscored pilots span 12…15 Count.
 The first positive SIG1 returns by +26…+27 Count. Both selected
 emulators and the pinned Mupen shared-clock trial pass all 876
 functional visits. Ares passes both timing grades. Selected
 Mupen and the shared-clock trial return SIG1 by +16…+17 Count
 and finish the sampled DPC read in 1…2 Count, missing both grades.
-The shared-clock trial recovers 22 of 24 terminal CURRENT
+The shared-clock trial recovers all 24 terminal CURRENT
 cohort overlaps across the two console packets, up from zero
 on selected Mupen. CPU-visible END is already present at its
 first tap, leaving the lower bound open. The early producer
 and fast observer observations remain independently visible.
 
 The scoped ROM SHA-256 is
-`03d9c40470024eda0a1281d62dd61c93d8ba1b9d5fb400a0e700c2eb344c581f`.
+`033711f112612572498679f4e8ecfc21cf94a386a6b2e225a235423be1d231c9`.
 The selected lock is
 `c6e731d1ac595ef3eca358238f20dad299e016a9866b7abcdf91c06c011b3de3`.
 Raw signed and phase comparisons, the independent RFO1 holdout
 and the historical shared-clock replay are archived under
 integrated ROM SHA-256
-`75ba1a16b6acb1ce76761acc43c792344a3eaf08933132cc1644e61f85ee4403`.
+`8cb839964248713ed8ce5bf5530ae7c7500507406b1b9f6d47f7c0e5cc6a2b77`.
 [Fixture and decoder](../rdp.md#mapped-fullsync-after-a-resident-rsp-restart)
