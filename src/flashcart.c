@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "flashcart.h"
 #include "report.h"
 #include "test_policy.h"
 
@@ -12,6 +13,8 @@ enum {
     DRIVE64_IDENTIFIER = DRIVE64_CI + 0x02ec,
     ED_VERSION = 0x1f800014,
     ED_USB_STATUS = 0x1f800004,
+    ED_KEY = 0x1f808004,
+    ED_UNLOCK = 0xaa55,
     ED_V25 = 0xed640007,
     ED_V3 = 0xed640008,
     ED_X = 0xed640013,
@@ -35,6 +38,23 @@ static struct accu_cart_identity boot_cart = {
 const struct accu_cart_identity *accu_boot_cart_identity(void)
 {
     return &boot_cart;
+}
+
+bool accu_flashcart_relock(void)
+{
+    const uint32_t signature = boot_cart.signature;
+    if ((signature != ED_V3 && signature != ED_X) || io_read(ED_VERSION) != signature)
+        return false;
+
+    io_write(ED_KEY, 0);
+    return true;
+}
+
+bool accu_flashcart_unlock(void)
+{
+    /* Restore the register window without touching a powered-off USB FIFO. */
+    io_write(ED_KEY, ED_UNLOCK);
+    return io_read(ED_VERSION) == boot_cart.signature;
 }
 
 static void capture_sc64_firmware(void)

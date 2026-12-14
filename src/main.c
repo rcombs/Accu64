@@ -5,6 +5,7 @@
 #include "rdp_vi.h"
 #include "rdp_test.h"
 #include "cart_rom.h"
+#include "flashcart.h"
 #include "fault.h"
 #include "report.h"
 #include "text_export.h"
@@ -220,14 +221,6 @@ static void init_batch_skips(void)
     build_skip_count = batch_skip_count;
 }
 
-static bool relock_x7(void)
-{
-    if (accu_boot_flashcart != CART_EVERDRIVE || io_read(0x1f800014u) != 0xed640013u)
-        return false;
-    io_write(0x1f808004u, 0);
-    return true;
-}
-
 static void clear_idle_pi_interrupt(void)
 {
     volatile uint32_t *const status = (void *)0xa4600010u;
@@ -348,15 +341,18 @@ static __attribute__((always_inline)) inline void run_range_impl(
                  * between USB commands. The runner owns that idle PI. */
                 clear_idle_pi_interrupt();
             }
-            bool relocked = (test->flags & ACCU_TEST_RELOCK_CART) &&
-                            usb_available && relock_x7();
+            const bool relocked = (test->flags & ACCU_TEST_RELOCK_CART) && accu_flashcart_relock();
+            const bool reopen_usb = relocked && usb_available;
             if (relocked)
                 usb_available = false;
             accu_run_guarded(&rows[i]);
             overlay_failed = rows[i].result.kind == ACCU_SKIPPED && rows[i].result.value == ACCU_SKIP_OVERLAY;
-            /* Reopen the X7 before publishing, including after a guarded fault. */
-            if (relocked && !(usb_available = usb_initialize()) && !overlay_failed)
-                accu_exact(&rows[i].result, 8, 0);
+            /* Restore the cartridge before publishing, including after a guarded fault. */
+            if (relocked) {
+                const bool restored = reopen_usb ? (usb_available = usb_initialize()) : accu_flashcart_unlock();
+                if (!restored && !overlay_failed)
+                    accu_exact(&rows[i].result, 8, 0);
+            }
             if (trace_progress)
                 progress("TEST END", id);
         } else
