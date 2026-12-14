@@ -2,6 +2,27 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Capture identity
+
+Candidate `d9044777` on main `eeacdc16` uses libdragon `e356bf3f56f7`
+with no build-time exclusions. Its ROM SHA-256 is
+`6c4c21a72a9b6ae1c4c0a25d3254a509ecf6567209fa4ec25c5d1f35ef82c0cc`.
+Cold Default and same-boot warm `ALL` each completed 1,315 rows with
+1,074 passes, zero failures and 241 expected skips. Both used an original
+NTSC N64 with an Expansion Pak, direct SummerCart64 boot, four neutral
+controller responders and an isolated 4 Kbit EEPROM seed. IDs 1464 and
+1465 reported `TIMING_MATCH` at 0 ppm in both runs. The clean gate
+skipped booting the prepared current-main control.
+
+The native optical summary matched the USB identity in both generations,
+including ROM header CRCs `F8237008 / AD5D556A`, 8 MiB of RDRAM, four
+N64 controller responses and SummerCart64 firmware 2.20 revision 2.
+Captured result pages and the timing-detail page also matched USB. All
+164 host tests passed with the optional optical dependencies installed.
+Independent Data Matrix round trips recovered the suite and trace
+identity fields. The tested ROM, USB reports and native captures are in
+the archive named by the ROM digest.
+
 ## Paced LoadBlock scratch observer
 
 Candidate `967bbd61` on current main `7dd515b5` uses libdragon
