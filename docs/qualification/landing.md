@@ -2,6 +2,26 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## EverDrive cartridge ROM probe relock
+
+Candidate `61236867` on main `fb068c78` uses libdragon `e356bf3f56f7`
+with no build-time exclusions. Its ROM SHA-256 is
+`1e56d365bcfefe28df3a919761d4ac19aa54674ef3472f6a18e2dc9e34e4220e`.
+Cold Default and same-boot warm `ALL` each completed 1,315 rows
+with 1,074 passes, zero failures and 241 expected skips. The original
+NTSC console used an Expansion Pak, direct SummerCart64 boot, four
+neutral controller responders and an isolated 4 Kbit EEPROM seed.
+ID 1292 matched in both batches. ID 1157 reported `TIMING_MATCH`
+at 0 ppm in both batches and both raw traces passed the strict checker.
+The clean gate skipped booting the prepared current-main control.
+
+The host suite passed with nine optional skips out of 164 tests.
+Mocked PI checks exercised the V3 register window with USB unavailable,
+X-series registers, and the recovery and rejection paths. Verification
+of the relock on a physical EverDrive V3 remains pending. The tested
+ROM, full console transcripts and mock checks are in the qualification
+archive named by the ROM digest.
+
 ## Matched-END final fetch observer
 
 Candidate `1c9884e6` on main `0e92f114` uses libdragon
