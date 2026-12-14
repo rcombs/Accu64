@@ -393,6 +393,9 @@ static bool trial(struct trial *) __attribute__((noinline, noclone, aligned(32))
 #ifdef LOAD_PIPE_STATUS
 #include "../tests/rdp_load_pipe/status_probe.h"
 #else
+#ifdef LOAD_PIPE_PAIR_OBSERVER
+#include "rdp_load_pipe_pair_observer.inc"
+#endif
 #ifdef LOAD_PIPE_PAIR
 static inline __attribute__((always_inline)) bool paced(struct trial *r)
 #else
@@ -418,8 +421,13 @@ static bool paced(struct trial *r)
     dp[START] = report.base;
     barrier();
     const uint32_t epoch = TICKS_READ();
+#ifdef LOAD_PIPE_PAIR_OBSERVER
+    const unsigned offers = OFFERS - 1;
+#else
+    const unsigned offers = OFFERS;
     struct sample cuts[CUTS];
-    for (unsigned i = 0; i < OFFERS; ++i) {
+#endif
+    for (unsigned i = 0; i < offers; ++i) {
         struct offer *const o = &r->offers[i];
         uint32_t target = FIRST + i * STEP;
 #ifdef LOAD_PIPE_PAIR
@@ -431,6 +439,7 @@ static bool paced(struct trial *r)
         const struct sample before = observe(epoch);
         wait_until(epoch, target);
         const struct bracket write = extend(epoch, end);
+#ifndef LOAD_PIPE_PAIR_OBSERVER
         if (i == OFFERS - 1) {
             /* Take the opening cursor samples before writing the final offer record. */
             wait_until(epoch, final_target + cut_offsets[0]);
@@ -440,6 +449,7 @@ static bool paced(struct trial *r)
             cuts[1] = observe_window(epoch, true);
 #endif
         }
+#endif
         o->before = before;
         o->write = write;
         o->end = end;
@@ -449,6 +459,10 @@ static bool paced(struct trial *r)
             r->failed |= BAD_DP;
     }
 
+#ifdef LOAD_PIPE_PAIR_OBSERVER
+    const struct pair_sample *samples_end = capture_pair_window(epoch, final_target, report.data_end);
+    const bool data_complete = pair_work.data_complete;
+#else
     unsigned cut = 1;
     struct bracket data_current = {r->offers[OFFERS - 1].write.lo, 0};
 #ifdef LOAD_PIPE_PAIR
@@ -508,11 +522,17 @@ static bool paced(struct trial *r)
     r->last_data_pending = pending;
     r->first_data_done = done;
 #endif
+    const bool data_complete = r->data_current.hi != 0;
+#endif
     wait_until(epoch, sync_target - LEAD);
     const struct sample before_sync = observe(epoch);
-    if (!r->data_current.hi || before_sync.current != report.data_end ||
-        before_sync.end != report.data_end || (before_sync.mi & MI_DP))
+    if (!data_complete || before_sync.current != report.data_end ||
+        before_sync.end != report.data_end || (before_sync.mi & MI_DP)) {
+#ifdef LOAD_PIPE_PAIR_OBSERVER
+        record_pair_window(r, final_target, samples_end);
+#endif
         return false;
+    }
 
     wait_until(epoch, sync_target);
     const struct bracket sync_offer = extend(epoch, report.sync_end);
@@ -529,10 +549,16 @@ static bool paced(struct trial *r)
         if (r->sync_current.hi && r->raw_dp.hi) {
             r->terminal = s;
             r->ack = ack_dp();
+#ifdef LOAD_PIPE_PAIR_OBSERVER
+            record_pair_window(r, final_target, samples_end);
+#endif
             return s.end == report.sync_end && !(s.status & DPC_UNSETTLED) &&
                    (s.mi & MI_DP) && !(r->ack & MI_DP);
         }
     }
+#ifdef LOAD_PIPE_PAIR_OBSERVER
+    record_pair_window(r, final_target, samples_end);
+#endif
     return false;
 }
 
