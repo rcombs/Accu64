@@ -1,5 +1,4 @@
-/* Match the previously qualified compiler schedule between END offers. */
-#pragma GCC optimize("O2")
+#define LOAD_PIPE_STREAM
 #define PROBE_ID ACCU_RDP_LOAD_PIPE
 #define PROBE_WORKSPACE rdp_load_pipe_stream
 #include "rdp_load_pipe.inc"

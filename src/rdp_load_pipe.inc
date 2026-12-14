@@ -333,6 +333,7 @@ static inline __attribute__((always_inline)) struct bracket extend(uint32_t epoc
     return t;
 }
 
+#ifndef LOAD_PIPE_STREAM
 static void record_edge(struct bracket *event, bool seen, struct bracket tick)
 {
     if (!event->hi) {
@@ -340,44 +341,6 @@ static void record_edge(struct bracket *event, bool seen, struct bracket tick)
             event->hi = tick.hi;
         else
             event->lo = tick.lo;
-    }
-}
-
-#ifndef LOAD_PIPE_PAIR
-enum { COMPLETION_POLL = 32, CONTEXT_GAP = 96, CUT_LEAD = 64 };
-
-/* MI.DP stays pending until ACK. The fixed cuts and pre-FullSync sample
- * catch an early interrupt without adding context reads to every poll. */
-static __attribute__((noinline)) void sample_data_completion(uint32_t epoch, uint32_t final_target,
-                                                                uint32_t limit, unsigned fine_begin,
-                                                                struct sample cuts[CUTS],
-                                                                struct bracket *edge, uint32_t *failed)
-{
-    for (unsigned cut = 0; cut <= 1; ++cut) {
-        record_edge(edge, cuts[cut].current == report.data_end, cuts[cut].tick);
-        if (cuts[cut].mi & MI_DP)
-            *failed |= BAD_DP;
-    }
-    for (unsigned cut = 2; cut <= CUTS; ++cut) {
-        unsigned target = final_target + cut_offsets[cut - 1] + CONTEXT_GAP;
-        const unsigned stop = cut == CUTS ? limit : final_target + cut_offsets[cut] - CUT_LEAD;
-        for (; !edge->hi && target < stop; target += target < fine_begin ? POLL : COMPLETION_POLL) {
-            wait_until(epoch, target);
-            const uint32_t lo = TICKS_READ() - epoch;
-            if (lo >= stop)
-                break;
-            const uint32_t current = dp[CURRENT];
-            const uint32_t hi = TICKS_READ() - epoch;
-            record_edge(edge, current == report.data_end, (struct bracket){lo, hi});
-        }
-        if (cut == CUTS)
-            break;
-        wait_until(epoch, final_target + cut_offsets[cut]);
-        const struct sample observation = observe_window(epoch, true);
-        cuts[cut] = observation;
-        record_edge(edge, observation.current == report.data_end, observation.tick);
-        if (observation.mi & MI_DP)
-            *failed |= BAD_DP;
     }
 }
 #endif
@@ -390,8 +353,10 @@ extern const uint8_t accu_load_pipe_pair_prefill_bytes[];
 static bool trial(struct trial *) __attribute__((noinline, noclone, aligned(32)));
 #endif
 
-#ifdef LOAD_PIPE_STATUS
+#if defined(LOAD_PIPE_STATUS)
 #include "../tests/rdp_load_pipe/status_probe.h"
+#elif defined(LOAD_PIPE_STREAM)
+#include "rdp_load_pipe_stream_observer.inc"
 #else
 #ifdef LOAD_PIPE_PAIR_OBSERVER
 #include "rdp_load_pipe_pair_observer.inc"
@@ -468,12 +433,6 @@ static bool paced(struct trial *r)
 #ifdef LOAD_PIPE_PAIR
     struct sample pending = {0}, done = {0};
 #endif
-#ifndef LOAD_PIPE_PAIR
-    const unsigned offset = r->arm & REPEATED ? (r->profile ? 9216 : 4096) : 384;
-    sample_data_completion(epoch, final_target, sync_target - POLL, final_target + offset, cuts,
-                           &data_current, &r->failed);
-    cut = CUTS;
-#else
     for (uint32_t target = final_target + POLL; target < sync_target - POLL; target += POLL) {
         const bool first = target == final_target + cut_offsets[0];
         const uint32_t next_cut = cut < CUTS ? final_target + cut_offsets[cut] : 0;
@@ -504,7 +463,6 @@ static bool paced(struct trial *r)
         if (cut == CUTS && data_current.hi)
             break;
     }
-#endif
 #ifndef LOAD_PIPE_SIZE
     for (unsigned i = 0; i < cut; ++i) {
 #ifdef LOAD_PIPE_PAIR
@@ -845,10 +803,15 @@ static void test(struct accu_result *result)
     uint32_t saved_vi[VI_WORDS];
     for (unsigned i = 0; i < VI_WORDS; ++i)
         saved_vi[i] = vi[i];
-    if (report.tv == TV_NTSC && prepare_quiet())
+    if (report.tv == TV_NTSC && prepare_quiet()) {
+#ifdef LOAD_PIPE_STREAM
+        accu_install_code(ACCU_SCRATCH(load_pipe_stream_code), accu_rdp_load_pipe_stream_program,
+                          sizeof accu_rdp_load_pipe_stream_program);
+#endif
         sweep();
-    else
+    } else {
         report.failed = BAD_SETUP;
+    }
     if (*mi & MI_DP)
         ack_dp();
     vi[0] = 0;
