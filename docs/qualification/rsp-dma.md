@@ -1190,6 +1190,33 @@ failures. Qualification used raw USB.
 The exact ROM, signed results and raw captures are
 archived by ROM SHA-256 under `Accu64Validation/runs`.
 
+### Register-only queued DMEM observer
+
+An RDO1 integration pass caught a 61-Count idle #1040 read in
+the cold reverse visit at the +128 target. The actual read
+opened at +177 and both STATUS taps showed BUSY and FULL
+clear. The same visit on current main opened at +177 and
+took 21 Count. Every other candidate verdict matched main.
+
+The linked sampler wrote the first STATUS record to cached
+memory before opening the DMEM bracket. Those stores could
+allocate lines or evict dirty data during the observation.
+The revised sampler holds the STATUS, DMEM and Cause values in
+registers until after the closing STATUS Count. The dependent
+DMEM load stays within the first half of a warmed 32-byte
+instruction line. The raw packet and all existing timing and
+state checks retain their original format and limits.
+
+The cold suite retest covered all 24 #1040 visits. Idle loads
+took 15–16 Count. Early single and chained loads took
+127–128 Count and the late chained load took 74 Count. The warm
+repeat recorded 15–16 Count idle, 127–128 Count early active and
+74–92 Count late chained.
+The old and new linked samplers, actual openings, full
+transcripts and same-lease main controls are in the RDO1
+archive under ROM SHA-256
+`8cb839964248713ed8ce5bf5530ae7c7500507406b1b9f6d47f7c0e5cc6a2b77`.
+
 ## RSP-side 512-byte DMA visibility
 
 ID 1039 matched across 200 trials on two independent NTSC N64 cold

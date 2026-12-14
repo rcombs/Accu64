@@ -1456,3 +1456,9 @@ and the historical shared-clock replay are archived under
 integrated ROM SHA-256
 `8cb839964248713ed8ce5bf5530ae7c7500507406b1b9f6d47f7c0e5cc6a2b77`.
 [Fixture and decoder](../rdp.md#mapped-fullsync-after-a-resident-rsp-restart)
+
+The rebuilt cartridge also passed the 1,205-row cold startup and
+same-boot warm `ALL` gates with no unexpected results. The #1040
+sampler now records the three reads entirely in registers before
+writing them back. The neighboring #1157, #1158 and #1163
+checks passed in both batches.
