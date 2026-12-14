@@ -2,7 +2,7 @@
 #include <string.h>
 #include "rsp_divider_tables.inc"
 
-enum { FIRST = 2140, ROWS = 8 };
+enum { FIRST = 2140, ROWS = 10 };
 static struct semantic_log logs[ROWS];
 static uint32_t divide(uint32_t input, bool root)
 {
@@ -126,6 +126,35 @@ static void values32(struct accu_result *r, unsigned row)
     rsp_semantic_end();
     semantic_finish(r, l);
 }
+
+static void stress32(struct accu_result *r, unsigned row)
+{
+    struct semantic_log *l = &logs[row];
+    semantic_reset(l, FIRST + row);
+    if (!rsp_semantic_begin(r))
+        return;
+    uint32_t state = 0x6d2b79f5u;
+    for (unsigned arm = 0; arm < 262144; arm += 8) {
+        uint32_t values[8];
+        for (unsigned i = 0; i < 8; ++i) {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            values[i] = state;
+            if (!((arm + i) & 31)) {
+                unsigned bit = ((arm + i) >> 5) & 31;
+                uint32_t edge = UINT32_C(1) << bit;
+                values[i] = (arm & 0x400) ? ~edge : edge + ((arm >> 11) % 3) - 1;
+            }
+        }
+        if (!batch(l, arm, values, 8, row == 9, true))
+            break;
+    }
+    rsp_semantic_end();
+    semantic_finish(r, l);
+}
+static void reciprocal_stress(struct accu_result *r) { stress32(r, 8); }
+static void root_stress(struct accu_result *r) { stress32(r, 9); }
 
 static void moves(struct accu_result *r, unsigned row)
 {
@@ -370,5 +399,9 @@ ACCU_TEST_TABLE(accu_rsp_divider_semantic_tests) = {
     ROW(2145, "rsp.divider.vrsq.32-bit-tables", rsq32),
     ROW(2146, "rsp.divider.shared-hidden-state", hidden),
     ROW(2147, "rsp.cop2.scalar-and-flag-transfers", transfers),
+    ACCU_ON_DEMAND(2148, "rsp.vrcp32.stress", reciprocal_stress,
+                   .emit=accu_rsp_divider_semantic_emit,.flags=ACCU_TEST_QUIET|ACCU_TEST_SLOW),
+    ACCU_ON_DEMAND(2149, "rsp.vrsq32.stress", root_stress,
+                   .emit=accu_rsp_divider_semantic_emit,.flags=ACCU_TEST_QUIET|ACCU_TEST_SLOW),
     {0},
 };
