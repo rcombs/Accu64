@@ -223,6 +223,22 @@ static MIXED_CODE void mixed_pairs(struct mixed_packet *p)
     }
 }
 
+static MIXED_CODE void mixed_score(struct accu_result *result, const struct mixed_packet *p)
+{
+    /* Both cold pilots put the lowest paired bounds at +7473 terminal
+       and +7577 raw IRQ. Keep a common floor below both across placements,
+       polarities and beam states while reporting the actual Count bound. */
+    for (unsigned v = 0; v < VISITS; ++v)
+        for (unsigned a = 0; a < MIXED_ARMS; a += 2 * MIXED_OBSERVERS)
+            for (unsigned obs = RIGHT_EDGE_CURRENT; obs <= RIGHT_EDGE_IRQ; ++obs) {
+                const struct raster_sample *const cluster = &p->runs[v][a + obs].run.sample.endpoints;
+                const struct raster_sample *const alternate = &p->runs[v][a + MIXED_OBSERVERS + obs].run.sample.endpoints;
+                const struct count_window delta = edge_difference(right_elapsed(cluster, obs),
+                                                                  right_elapsed(alternate, obs));
+                accu_timing_check(result, delta.lo, 7000, INT32_MAX);
+            }
+}
+
 static MIXED_CODE void raster_mixed_z(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -279,4 +295,6 @@ finished:
     data_cache_hit_writeback(p, sizeof *p);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
     accu_exact(result, p->errors, 0);
+    if (!p->errors)
+        mixed_score(result, p);
 }
