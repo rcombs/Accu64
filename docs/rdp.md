@@ -5191,7 +5191,9 @@ brackets leave the event order unresolved.
 The copied sampler runs at `801A8000`. It preloads all 16 of its
 I-cache lines, keeps state in registers from the launch gate
 through the final tap, and records the caller's stack address
-outside that aperture. The only sampler word that changes across
+outside that aperture. The caller stages the sampler work record
+before RSP release and supplies the first aperture's final-SP-relative
+deadline at handoff. The only sampler word that changes across
 the four reads is the sham instruction. The existing unparameterized
 profile still uses its original code addresses and packet format.
 
