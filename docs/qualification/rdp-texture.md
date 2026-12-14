@@ -1584,3 +1584,51 @@ A separate forced compare timeout exports the same incomplete
 21,640-byte mailbox over USB and optical.
 
 [Fixture, controller option and decoder](../rdp.md#loadblock-with-stale-vi_current)
+
+## Physical LoadBlock intake, TMEM and refill
+
+Two independent direct SummerCart64 cold boots of LBI1
+(#1510 parameter `00000010`) each pass all 720 visits on
+scope ROM `c8d6ded1b837b22c023c1e3e27759d3410ee04b65aa3c28b7649f67d7070e74c`.
+The masked commands and settled witnesses match the rebuilt LBL1 holdout.
+The common halfline-192 END aperture is +230 to +245 Count.
+The packet retains raw Count and VI stamps for each observation.
+
+| Upload | H_START | First CURRENT | TMEM_BUSY rises | TMEM_BUSY falls | CURRENT above +240 bytes | Terminal CURRENT | Raw MI.DP |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,200 bytes | Closed | +11 to +48 | +66 to +112 | +978 to +1,072 | +1,090 to +1,131 | +1,252 to +1,360 | +1,252 to +1,357 |
+| 3,200 bytes | Visible | +11 to +48 | +66 to +112 | +1,171 to +1,362 | +1,235 to +1,345 | +1,444 to +1,555 | +1,443 to +1,548 |
+| 2,048 bytes | Closed | +11 to +48 | +66 to +112 | +651 to +752 | +730 to +771 | +868 to +979 | +867 to +972 |
+| 2,048 bytes | Visible | +11 to +48 | +66 to +112 | +738 to +832 | +850 to +911 | +964 to +1,074 | +1,061 to +1,166 |
+
+The brackets are CP0 Count after END. The matched masks cross
+the first 240 bytes at +58 to +98 Count.
+At the +64 gate, all upload visits have advanced CURRENT by 240 bytes,
+with TMEM_BUSY clear and the counter delta zero. At +96, TMEM_BUSY
+is set.
+The closed long upload has a resolved gap of
++18 to +153 Count from the clear bracket to the observed refill bracket.
+The probes are independent, with raw intervals retained for overlaps.
+
+The physical packets are `6871b8f211018fd607c72dcb416e50b849a9f704f256aa63f739c473bd25cf69` and
+`e77d1c1e92ac4a8b53827175dd8839bf9c183cf6d11e1027121808aa3a966421`.
+The ROM digest names the shared validation archive.
+
+
+The selected Mupen stack and the selected ares device code each
+complete all 720 functional visits. Their visible short refill
+is observed by +39 and +24 Count respectively. The ares packet
+frontend uses a longer capture horizon. The original executable
+and the longer-horizon copy produce identical LBL1 bytes.
+All 16 native-to-console cohort openings intersect on each boot.
+
+The tested Default ROM SHA-256 is
+`b4efa198b5e89b9a16cc61e97ed518cbdda007ae99fe727adc036ac3fc56c241`.
+Cold Default and warm ALL each complete all 1,310 rows with zero
+failures, 241 expected skips and identical verdicts by ID.
+The controller-selected rerun after #24 exports 242,048 bytes that
+match USB through 33 Hue screens.
+The forced compare timeout also exports all 242,112 mailbox bytes
+identically through USB and optical.
+
+[Sampler and raw decoder](../rdp.md#absolute-loadblock-intake-and-refill)
