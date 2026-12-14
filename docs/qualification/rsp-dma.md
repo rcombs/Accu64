@@ -3619,3 +3619,70 @@ skips.
 Main advanced to `68eee02c` with documentation and screenshots
 during validation. After rebasing, the loaded bytes and placement
 match the qualified candidate apart from the displayed Git revision.
+
+## Counted RSP loop during an incoming IMEM transfer
+
+Two direct SummerCart64 cold boots passed all 24 visits of
+`RUN 396 00000004` on scope ROM
+`10013d23d6554f36001267dd1ef1d52b24cd8f37318ba15648a392dcd2f653f8`.
+The test uses NTSC, an Expansion Pak, four neutral controllers
+and enabled RI refresh. It aligns to halfline 192 with an empty
+vertical window and stops VI before release. On the console,
+the release opens 29–30 Count after the closing beam stamp.
+The pinned ares visits open at 25–26 Count. The packet retains RI words `0x7e3634` and `0x7f3634`.
+
+| Release-to-Cause marker | Direct SC64, Count | Pinned ares, Count |
+| --- | ---: | ---: |
+| Dry, 128 iterations | 6,543–6,552 | 6,543–6,552 |
+| Dry, 256 iterations | 6,928–6,937 | 6,928–6,937 |
+| Active, 128 iterations | 7,731–7,740 | 8,033–8,043 |
+| Active, 256 iterations | 9,221–9,231 | 9,953–9,962 |
+| Paired active 256 minus 128 | +1,481 to +1,500 | +1,910 to +1,929 |
+| Active increment minus dry increment | +1,087 to +1,124 | +1,516 to +1,553 |
+
+The scalar latch reports 13,960 and 26,528 payload bytes on
+hardware and 16,008 and 32,424 on ares. Each machine reports
+the same values in its Count-only and Cause-observed visits.
+The active 128-to-256 cursor increment is 12,568 bytes on
+hardware and 16,416 on ares. Those latch values refer to the
+separate RSP cursor instruction after the marker and before
+WR_LEN.
+
+| Halted tap, actual release age on SC64 | SC64 payload bytes | ares payload bytes | ares minus SC64, bytes |
+| ---: | ---: | ---: | ---: |
+| 6,405–6,418 | 2,288 | 2,160 | −128 |
+| 7,301–7,315 | 9,984 | 9,856 | −128 |
+| 8,197–8,212 | 17,808 | 17,296 | −512 |
+| 9,989–10,003 | 32,816 | 32,768 | −48 |
+
+The halted tap brackets intersect for every corresponding cut.
+The CPU records HALT and PC at the common handoff, after the
+single cursor tap. The halted post-handoff drain closes at 129,069–129,086 Count
+on hardware and 129,025–129,048 in ares. This comparison
+separates local RSP retirement from the largely overlapping
+halted transfer. Marker publication and the exact start of the
+per-parcel instruction stall remain unresolved.
+
+The raw SC64 packet SHA-256 values are
+`d4d4d576ea876b7f189e2514cb252b6cb4e2c6d79846243700a77b0b584e2b73`
+and `82307e03d71a9bb3982276975f67570a9fa623ffbf8fbaec83de534402241ac4`.
+Ares `4fd6942`, executable
+`7a18db6d21670c1ad28ee36a36a1c1504f1a5197ee0636f71373f6c0b492c7dd`,
+completed all 24 functional visits on the same ROM and was
+357 Count above the upper band for the active increment minus
+the dry increment. The archive keeps the pinned replay and
+signed reciprocal contrasts.
+
+[Fixture](../rsp.md#counted-loop-and-halted-incoming-imem-progress) ·
+[Packet](../results.md#imt1-incoming-imem-loop-and-halted-cursor)
+
+The integrated Default ROM
+`86fbadf1f3dde3e8a39922fed5eb03e44b1e98aed0a1a3d33633c55f2e80a264`
+passed its 1,242-row cold startup and same-boot warm ALL with
+zero failures, unexpected skips or changed outcomes. Original
+#393, #396 and #398 scores pass both batches. The #396
+production decoder verifies all 18 original cursor receipts.
+The fixed RSP images and warmed CPU observer retain their
+bytes and addresses, while C collector addresses move.
+The strict #1157, #1158 and #1163 checks pass both batches.
+Host checks ran 133 tests with seven optional skips.
