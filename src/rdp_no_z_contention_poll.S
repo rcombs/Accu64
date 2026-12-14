@@ -7,7 +7,7 @@
 
     /* Copy every image to the same address. The three treatments have
        the same PCs and instruction slots, including the dependency. */
-    .macro observer name, operation
+    .macro observer name, operation, empty=0
     .balign 32
     .globl \name
     .ent \name
@@ -100,7 +100,11 @@
     .endif
     or      $t2,$t2,$zero             /* Same dependent use in each arm */
     mfc0    $t3,$9
-    lw      $t5,0($s5)                /* Only CURRENT or raw MI in a visit */
+    .if \empty
+    addiu   $t5,$v0,1                /* End an empty visit after a fixed number of slots */
+    .else
+    lw      $t5,0($s5)               /* Only CURRENT or raw MI in a visit */
+    .endif
     mfc0    $t6,$9
     subu    $t9,$t0,$fp
     sltu    $t1,$gp,$t9
@@ -163,3 +167,7 @@
     observer accu_no_z_sham,or
     observer accu_no_z_word,lw
     observer accu_no_z_half,lhu
+
+    observer accu_no_z_empty_sham,or,1
+    observer accu_no_z_empty_word,lw,1
+    observer accu_no_z_empty_half,lhu,1
