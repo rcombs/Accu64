@@ -2,6 +2,25 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Paired LoadBlock observer
+
+The candidate `2bbb40ea` was built on `bf56c636` with libdragon
+`e356bf3f56f7` and no build-time exclusions. Its ROM SHA-256 is
+`66d7a972c9c7a28da3ae7a76e8f3ddbb51e7ad2cf7a968ed43e9849643961e54`.
+Cold Default and same-boot warm `ALL` on an original NTSC N64 with
+an Expansion Pak, direct SummerCart64 boot, four neutral controller
+responders and an isolated 4 Kbit EEPROM seed each completed 1,205
+rows with 979 passes, zero failures and 226 expected skips. IDs 1464
+and 1465 reported `TIMING_MATCH` at 0 ppm in both batches. The clean
+gate skipped booting the prepared current-main control.
+
+The paired observer keeps live timing state in fixed scratch and
+updates per-arm reports after FullSync. The linked 4 KiB instruction
+cache fill covers the entire compiled trial, including polling and
+return. The host suite passed with seven optional skips out of 131
+tests. The original-console reports and tested ROM are retained in
+the qualification archive named by the ROM digest.
+
 ## Instruction and short-DMA matrices
 
 The candidate based on `b5de9966`, with libdragon `e356bf3f56f7` and no
