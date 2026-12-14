@@ -440,6 +440,12 @@ later screens. Framebuffer screenshots bypass capture-device sync.
 
 ### Standard ways to contain a measurement
 
+Timing-sensitive tests must tolerate library functions at any linked
+address. A setup call to `memset` or `memcpy` can evict a sampler from the
+instruction cache even when the call runs before the timer starts. Finish
+library work before warming the measurement path. Once warmed, keep the
+code through the last timed observation inside the controlled footprint.
+
 Use one of these approaches to control the complete executed path, including
 alignment, launch, polling, closing timestamps and the return:
 

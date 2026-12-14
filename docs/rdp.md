@@ -983,11 +983,12 @@ at the final offer keep NOP fetch observable. The first, middle and
 final SP progress samples each precede the DPC pre-offer snapshot so
 the SP reads have time to finish before the END deadline. A fixed
 scratch assembly block issues the first END and captures all three
-opening cursor reads. It fills its own instruction and sample lines
-before the END deadline. Each timestamp closes before its sample is
-stored. The rest of the trace is updated after the block returns, or
-after the final completion poll. SP progress is also sampled after DP
-and SP drain.
+opening cursor reads. A second block warms before the final scheduled
+SP snapshot and handles the final END offer, terminal CURRENT and raw
+MI.DP polls, and interrupt acknowledgment. Each block fills its own
+instruction and sample lines after entry. Each timestamp closes before
+its sample is stored, and the caller updates the trace after return.
+SP progress is also sampled after DP and SP drain.
 
 Blank visits run first. Visible visits use the same phase,
 format, origin and timings, with the horizontal window
