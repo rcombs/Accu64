@@ -2763,3 +2763,29 @@ cursor observation. Zero timestamps mark a missing snapshot.
 old render hashes, final marker endpoints, error count and
 both guards. The decoder reconstructs absolute Count and
 signed intervals from these records.
+
+### LBC1 single LoadBlock clock
+
+`RUN 1510 0000000E` exports LBC1 through `RAW 1510`. The
+cold mailbox uses ID 1510 and parameter `0E`. Decode with
+`python3 tools/check_rdp_loadblock_clock.py raw.bin --check`.
+
+A big-endian 68-byte header records the version, packet status,
+list size, sampler and scan addresses and scheduled Count ages.
+Each of the 96 records is 308 bytes. It embeds the MTC1
+composition sample, including the launch bracket, early
+samples or one endpoint, settled DPC_TMEM and raw interrupt
+state. Five trailing words give the source address, byte count,
+DXT, source hash and source guard difference. A zero guard
+difference indicates both surrounding qwords remained intact.
+
+The decoder subtracts the 24-bit DPC_TMEM readings and pairs
+each upload with its mask at the same source, scanout state,
+observer and visit. Endpoint intervals use CP0 Count and
+remain separate from DPC_TMEM ticks. The early CURRENT values
+record mapped fetch progress independently of TMEM_BUSY and
+the terminal FullSync interrupt. The ROM scores the signed
+counter difference in DPC_TMEM ticks. The 3,200-byte bands are
+1,260–1,330 closed and 1,430–1,540 visible. The 2,048-byte
+bands are 800–845 closed and 890–985 visible.
+[Fixture](rdp.md#single-mapped-loadblock-clock)

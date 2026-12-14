@@ -5487,6 +5487,32 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mte1.z64 1510 0000000C
 python3 -B tools/check_rdp_mapped_texture_empty.py report.bin --check
 ```
 
+#### Single mapped LoadBlock clock
+
+`RUN 1510 0000000E` followed by `RAW 1510` selects LBC1.
+It reuses the MTE1 command arena, halfline-192 END sampler,
+scan plane and guarded surfaces. One mapped list contains
+SetTextureImage for width-one RGBA16, a LoadSync and LoadBlock
+pair, a padded NoOp tail and one final FullSync. The masked
+list replaces both upload qwords with NoOps at offsets +8 and
++16. The list has 128 qwords within one 2 KiB command page
+and draws no pixels.
+
+The 3,200-byte upload uses S=T=0, tile 7 at TMEM zero and
+DXT 103. Sources `0x57D1C0` and `0x57D740` begin in
+the same 2 KiB page and span two and three pages respectively.
+Each arm seeds the same generated words before launch. A
+2,048-byte DXT-256 control uses `0x57D1C0`. The matrix
+pairs H_START zero with `0x006C02EC` at the same scan origin.
+
+Independent visits take two sparse DPC_STATUS taps, two sparse
+DPC_CURRENT taps, a terminal CURRENT bracket or a raw MI.DP
+bracket. DPC_TMEM is read after the primer and after a common
+settle deadline. Readback verifies the fresh FullSync and ACK,
+unchanged color and depth, and all source and surface guards.
+[Raw packet and decoder](results.md#lbc1-single-loadblock-clock)
+
+
 [Console qualification](qualification/rdp-raster.md#empty-textured-triangles-during-mapped-uploads)
 
 #### Mixed Z words within narrow textured spans
