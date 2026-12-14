@@ -269,9 +269,9 @@ static THAW_CODE void thaw_check_pairs(struct thaw_report *p)
 
 static THAW_CODE void thaw_score(const struct thaw_report *p)
 {
-    /* Direct NTSC scout. Leave one nearby fetch parcel on either side
-       of the observed positions and allow the raw MI read cadence. */
-    static const uint32_t cursor_min[] THAW_DATA = {0x28, 0xa0, 0x108, 0x230};
+    /* Direct NTSC captures. At +32 the matching apertures straddle
+       the first visible cursor step. Later samples require progress. */
+    static const uint32_t cursor_min[] THAW_DATA = {0, 0xa0, 0x108, 0x230};
     static const uint32_t cursor_max[] THAW_DATA = {0x78, 0x118, 0x1a8, 0x320};
     accu_timing_relative();
     for (unsigned i = 0; i < THAW_COUNT; ++i) {
