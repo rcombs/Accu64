@@ -2,6 +2,33 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Library-independent timing fixtures
+
+The candidate on main `901b88c5` uses libdragon `e356bf3f56f7`
+with no build-time exclusions. The tested ROM SHA-256 is
+`5907ba9ae7b06e292e9d997d1e4e26b0857260cf9ad8bc82c45780a832e72adb`.
+It predates the commits and displays the base revision. The committed
+build reproduces the tested ROM when built with that displayed revision.
+
+Cold Default and same-boot warm `ALL` each completed 1,315 rows with
+1,074 passes, zero failures and 241 expected skips. The original NTSC
+console used an Expansion Pak, direct SummerCart64 boot, four neutral
+controller responders and an isolated 4 Kbit EEPROM seed. IDs 1157, 1464
+and 1465 matched at 0 ppm in both batches. Both #1157 traces passed the
+strict timing checker. The clean gate skipped the full-suite control.
+
+All 16 targeted profiles passed on original hardware. This includes
+the #1362 sustained-refill, spacing, beam-copy and beam-store captures,
+the three #1163 scopes, the eight #1487 joint scopes and the #1466 size
+comparison. JRA7 passed all eight absolute comparisons. Two cold #1466
+captures each passed 160 arms with zero late cuts. The earlier scoped
+runs for the other subsystems carry forward because the final #1466
+revision changed only the shared LoadBlock overlay.
+
+The host suite ran 164 tests with nine optional skips. The validation
+archive named by the tested ROM digest contains the complete transcripts,
+raw scope packets, original ROM and final committed build.
+
 ## EverDrive cartridge ROM probe relock
 
 Candidate `61236867` on main `fb068c78` uses libdragon `e356bf3f56f7`
