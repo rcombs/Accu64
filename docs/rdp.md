@@ -7197,6 +7197,35 @@ The automatic batch skips this case. Select #1124 in the menu
 or use `RUN 1124` over USB. [Console qualification](qualification/rdp-commands.md#deferred-fullsync-with-an-unread-fifo-tail)
 [Raw result format](results.md#text)
 
+#### TEQ1 early thaw apertures
+
+Select **Equal END thaw** under #1124 or send `RUN 1124 00000001` and
+then `RAW 1124`. TEQ1 uses the original mapped NOP and fill tails,
+leading FullSync and private recovery FullSync. With SP halted and
+VI stopped, the CPU acknowledges the leading FullSync and gives the
+frozen reader time to settle before two matched MMIO slots. Each
+visit makes two zero DPC_STATUS writes, reoffers the old END in
+the second slot, or offers START and END equal to the old END.
+
+The copied sampler brackets each offer and clears FREEZE 512 Count
+after the END-slot close. Separate visits read CURRENT, STATUS, END,
+raw MI.DP, or the first color word near +32, +64, +96 and +192 Count.
+Later visits read the first and last fill words. An independent raw-MI
+poll brackets the old tail's FullSync or records the final clear
+observation near +4096. The register-only visitors do not add a color
+access in their timed cuts. All modes record the frozen cursor and
+color sample before thaw.
+
+The sham can remain parked after thaw. The scope records the parked
+state before reoffering END, acknowledging the old tail's interrupt,
+and offering the separate recovery command. The original four arms
+are available through `RUN 1124`.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 teq1.z64 1124 00000001
+python3 -B tools/check_rdp_deferred_thaw.py --check teq1.raw
+```
+
 ### Mapped triangle fetch during FREEZE
 
 ID 1127 uses private RDRAM command and color buffers with scanout off.

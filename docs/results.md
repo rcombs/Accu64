@@ -3026,3 +3026,19 @@ accepts both packet formats and retains the same launch, address,
 sampler and endpoint fields. NZC2 adds signed comparisons of each
 other-page arm with the original color-page arm and both remote
 guards at the matched launch.
+
+### TEQ1 equal-END thaw
+
+#1124 parameter `00000001` exports TEQ1 v1 with a 48-byte header
+and 312 rows of 228 bytes. The reciprocal rows keep the leading END,
+START and END slot, frozen checks, CLR_FREEZE and independent read
+stamps. Each read has its own raw value. The payload also retains
+settled state, the separately acknowledged old-tail restart when
+needed, final fill words and guards, a command hash, and the recovery
+FullSync cursor and ACK.
+
+`tools/check_rdp_deferred_thaw.py` checks the raw layout and reports
+read intervals relative to the thaw write. It retains matched
+CURRENT differences in bytes and signed raw MI.DP bounds in Count.
+If the sham stays clear, the raw IRQ contrast has only an upper
+bound. The decoder represents the open lower endpoint as null.
