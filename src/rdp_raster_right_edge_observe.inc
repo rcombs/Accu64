@@ -1,6 +1,8 @@
     /* Use the unchanged raster offer prefix. Each visit has one observer. */
     lw      $s2,RIGHT_EDGE_OBSERVER($a0)
     beqz    $s2,.Lright_early
+    .globl accu_right_edge_pre_tap
+accu_right_edge_pre_tap:
      nop
     addiu   $t0,$a2,RIGHT_EDGE_STEP
     .globl accu_right_edge_limit
@@ -71,9 +73,13 @@ accu_right_edge_limit:
     right_cut RIGHT_EDGE_CUT_2,$t4,$t5,$t6,accu_right_edge_cut_2_read
     sw      $t1,FOOTPRINT_CUT1+0($a0)
     sw      $t3,FOOTPRINT_CUT1+4($a0)
+    .globl accu_right_edge_cut_1_save
+accu_right_edge_cut_1_save:
     sw      $t2,FOOTPRINT_CUT1+8($a0)
     sw      $t4,FOOTPRINT_CUT2+0($a0)
     sw      $t6,FOOTPRINT_CUT2+4($a0)
+    .globl accu_right_edge_cut_2_save
+accu_right_edge_cut_2_save:
     sw      $t5,FOOTPRINT_CUT2+8($a0)
     addiu   $v0,$zero,2
 .Lright_done:
