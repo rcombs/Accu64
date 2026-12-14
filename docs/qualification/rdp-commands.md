@@ -3225,3 +3225,17 @@ independent old-tail restart. The original four-arm #1124 holdout,
 cold Default, warm ALL, and ordinary and partial USB/optical exports
 pass. The archive `runs/b20b4a635e3539348b29b048d0f7c3d4b121ece2433cc60cbe56f464ef187b4a` retains the exact ROM, ELF, raw
 apertures, and addressed handoff SHA-256 `259beb4b45fdf3ba4565ce1372b1410e0cd636bcd315a51cbe665e52d36bc03a`.
+
+### TEQ2 late PipeSync after equal-END thaw
+
+Two cold original-console boots of scoped ROM `f48f4230e4fd921fee4083bcc1252307f501339419497775da0a52bcbad17b04`
+pass 108 visits each. Independent raw MI.DP polling gives
+724–781 Count with PipeSync and
+700–722 with NOP. Paired NOP minus PipeSync is
+-81 to -3 Count. CURRENT, STATUS and one-shot raw MI.DP
+retain separate brackets and held-queue and early-cut controls.
+
+The original #1124 and TEQ1 controls, cold Default, warm ALL,
+and USB/optical parity pass. Validation archive `runs/f48f4230e4fd921fee4083bcc1252307f501339419497775da0a52bcbad17b04`
+retains the linked ELF, raw packets, signed outcomes and handoff
+SHA-256 `fafbd5e6453397211a297fced3b1e318de18cfc0d13db0e8702d8a46c1a3f112`.
