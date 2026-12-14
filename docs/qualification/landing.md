@@ -5875,3 +5875,66 @@ optical comparisons and failed intermediate/matched controls are archived
 in `export-parity-01a26ff4/descriptor-policies-69b5e6cda857.tar.gz` on the
 validation drive. The archive includes the incomplete-report collector
 failure as well as the successful final runs.
+
+
+## Descriptor policies and export parity: rebased landing
+
+The tested source is `9d83472734c7f8766ae00e92b6281962d77ce969`, rebased onto
+current main `16ee86487cb632a7dfa12d1a7726c787a1196718` with libdragon
+`e356bf3f56f7` and no build-time exclusions. Its ROM SHA-256 is
+`213a2d91c1517db83d1da93e3e618c26616ad89371f44bbed926c355681244db`.
+Original NTSC hardware used an Expansion Pak, direct SummerCart64 boot,
+the approved four-port neutral controller receiver and an isolated 4 Kbit
+EEPROM seed. Cold Default and same-boot warm ALL each complete 1,242 rows:
+1,016 passes, zero failures and 226 expected skips. Each has 567 Exact
+matches, 208 in-range Timing assessments, 303 observations and one expected
+fault; overlapping assessments count once in the pass total. Both preserve
+the strict reset-VI checks. The matching current-main ROM was prepared but
+not booted under the clean-candidate rule.
+
+An earlier rebased candidate above `c73c0952` passed cold but missed #1443's
+warm lower bound by one Count. The matched main control passed both batches.
+The candidate's shortened VI-edge helper timestamped three CPU instructions earlier
+than the qualified warmed wait/return sequence. The final helper preserves
+that sequence while replacing the cached return-address load with a NOP,
+and prefills the complete polling and positive-exit path before observing
+the line. The epoch precedes cached state accesses. No acceptance band or
+launch delay changed. On the preceding `9ac86c81`-based checkpoint, twelve
+repeated default raw captures and the phase, audio and cause variants pass
+their existing host checks. The final source retains that PI epoch helper;
+#1443 reports 0 ppm in both final full batches.
+
+The newly integrated main prepares the complete 1,024-byte RSP branch-trial
+path and checks its cache indices and call graph at build time. This
+supersedes the precursor's narrower launch helper. The candidate uses
+that upstream measurement path and keeps #1025's original bounds. It also
+preserves main's guard against advancing a pager before presenting a
+requested frame, together with compressed-trace paging.
+
+All 1,246 compiled registrations preserve main's names, observation,
+on-demand and Expansion Pak properties. The added semantic runner policies
+match main, and generated stack storage remains 2,904 bytes. Newly rebased
+IMEM and LoadBlock selectors are registered through their owning tables.
+The host suite passes all 157 cases without skips, including all 67,071
+load-status combinations and a synthetic parameter schema. Every ordered
+commit boundary builds.
+
+Fresh cold boots of the same `9ac86c81`-based checkpoint exercised the
+controller form's Restart offer and Resident producer choices. They produce
+RDO1 (252,364 bytes, Timing 13 within 11–16)
+and RFO1 (216,548 bytes, Exact match), respectively; both raw packets pass
+their host checks. The native parameter screens were visually inspected.
+The earlier development records above retain the complete named-variant,
+all-mode optical/USB byte comparisons and large raw-export qualification.
+
+The final native summary, multicolor result pages and #24 timing detail
+match their corresponding USB generations. Their nearest-neighbor 2× PNGs
+were verified and visually inspected, and replace the documentation images.
+The archive `export-parity-01a26ff4/landing-213a2d91c151.tar.gz` retains the
+exact candidate and main ROMs/ELFs, source snapshots, seed, all transcripts, raw controls,
+controller captures, native/scaled screenshots and verification metadata.
+It also retains the failed PI candidate and unsuccessful transport attempts.
+Subsequent documentation, screenshot and displayed-revision changes reuse
+this gate after checking all loaded section addresses, sizes and bytes:
+only the revision string changes. ROM header CRCs and the compressed
+representation change accordingly.
