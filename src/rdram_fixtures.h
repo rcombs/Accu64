@@ -62,6 +62,7 @@ enum {
     ACCU_semantic_code_OFFSET = 0, ACCU_semantic_code_BYTES = 0x400,
     ACCU_semantic_trap_OFFSET = 0x3000, ACCU_semantic_trap_BYTES = 0x80,
     ACCU_semantic_rsp_code_OFFSET = 0x2000, ACCU_semantic_rsp_code_BYTES = 0x400,
+    ACCU_semantic_data_OFFSET = 0x6000, ACCU_semantic_data_BYTES = 0x2000,
     ACCU_ksu_code_OFFSET = 0x4000, ACCU_ksu_code_BYTES = KSU_IMAGE_BYTES,
     ACCU_ksu_words_OFFSET = 0x5000, ACCU_ksu_words_BYTES = 16,
     ACCU_tlb_alias_line_OFFSET = 0x8b40, ACCU_tlb_alias_line_BYTES = ALIAS_LINE_BYTES,

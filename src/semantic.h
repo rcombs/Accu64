@@ -34,9 +34,24 @@ struct semantic_trap {
 bool semantic_cpu_begin(struct accu_result *);
 void semantic_cpu_end(void);
 void semantic_cpu_run(struct semantic_cpu *, const uint32_t *, unsigned words);
+/* Mapped execution exits through an appended SYSCALL; RE user fetches swap
+ * instruction words within each doubleword. Entry must map semantic_code. */
+void semantic_cpu_run_mapped(struct semantic_cpu *, const uint32_t *, unsigned words,
+                             uint32_t entry);
 const volatile struct semantic_trap *semantic_cpu_trap(void);
 void semantic_cpu_enter(struct semantic_cpu *, void *code);
 extern const uint32_t semantic_cpu_recovery[];
+
+struct semantic_tlb_entry {
+    uint64_t hi;
+    uint32_t lo0, lo1, mask, index;
+};
+bool semantic_tlb_begin(struct accu_result *);
+void semantic_tlb_end(void);
+struct semantic_tlb_entry semantic_tlb_read(unsigned index);
+void semantic_tlb_regs(struct semantic_tlb_entry);
+void semantic_tlb_write(struct semantic_tlb_entry);
+struct semantic_cpu semantic_cpu_init(void);
 
 void semantic_check(struct semantic_log *, unsigned arm, unsigned field, uint64_t actual,
                     uint64_t expected);

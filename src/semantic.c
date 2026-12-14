@@ -98,21 +98,44 @@ bool semantic_cpu_begin(struct accu_result *result)
 
 const volatile struct semantic_trap *semantic_cpu_trap(void) { return (void *)SEM_TRAP; }
 
-void semantic_cpu_run(struct semantic_cpu *s, const uint32_t *words, unsigned count)
+struct semantic_cpu semantic_cpu_init(void)
+{
+    return (struct semantic_cpu){.status = (C0_STATUS() | SEM_FR | 0x20000000u) & ~0x1ffu};
+}
+
+static void run(struct semantic_cpu *s, const uint32_t *words, unsigned count, uint32_t entry,
+                bool mapped)
 {
     uint32_t image[SEM_CODE_BYTES / 4] = {0};
     assert(count + 4 <= SEM_CODE_BYTES / 4);
     memcpy(image, words, count * 4);
     /* t7 points to the assembly landing pad. Tests may change RA. */
-    image[count] = SEM_R(15, 0, 0, 0, 8);
+    image[count] = mapped ? 12 : SEM_R(15, 0, 0, 0, 8);
     image[count + 1] = 0;
+    if (mapped && (s->status & 0x02000018u) == 0x02000010u)
+        for (unsigned i = 0; i < SEM_CODE_BYTES / 4; i += 2) {
+            uint32_t temp = image[i];
+            image[i] = image[i + 1];
+            image[i + 1] = temp;
+        }
     accu_install_code(ACCU_SCRATCH(semantic_code), image, sizeof image);
     volatile struct semantic_trap *t = (void *)SEM_TRAP;
     memset((void *)t, 0, SEM_TRAP_BYTES);
     t->recovery = (uintptr_t)semantic_cpu_recovery;
     t->kernel_status = (s->status | 0x20000000u) & ~0x1fu;
     s->normal = 0;
-    semantic_cpu_enter(s, ACCU_SCRATCH(semantic_code));
+    semantic_cpu_enter(s, (void *)(uintptr_t)entry);
+}
+
+void semantic_cpu_run(struct semantic_cpu *s, const uint32_t *words, unsigned count)
+{
+    run(s, words, count, SEM_CODE, false);
+}
+
+void semantic_cpu_run_mapped(struct semantic_cpu *s, const uint32_t *words, unsigned count,
+                             uint32_t entry)
+{
+    run(s, words, count, entry, true);
 }
 
 void semantic_check(struct semantic_log *l, unsigned arm, unsigned field, uint64_t actual,

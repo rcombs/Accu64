@@ -13,6 +13,10 @@ semantic_cpu_enter:
     move $s0,$a0
     mfc0 $s1,$12
     lw $t0,84($s0)
+    lui $t1,0x2000
+    or $t0,$t0,$t1
+    addiu $t1,$zero,-32
+    and $t0,$t0,$t1
     mtc0 $t0,$12
     .rept 8
     nop
@@ -36,9 +40,30 @@ semantic_cpu_enter:
     ld $t2,16($s0)
     ld $t3,24($s0)
     la $t7,semantic_cpu_recovery
-    jr $a1
-     nop
+    /* Switch privilege only with ERET, after all kernel memory accesses.
+       No instruction fetch from KSEG0 occurs in the guest privilege mode. */
+    lw $t4,84($s0)
+    ori $t4,$t4,2
+    mtc0 $a1,$14
+    mtc0 $t4,$12
+    .rept 8
+    nop
+    .endr
+    eret
+    nop
 semantic_cpu_recovery:
+    /* A normal guest can return with CU1 disabled. Capture its Status and
+       enable COP1 before reading FPRs, preserving its FR setting. */
+    mfc0 $k1,$12
+    lui $k0,0x2000
+    or $k0,$k0,$k1
+    addiu $t4,$zero,-32
+    and $k0,$k0,$t4
+    mtc0 $k0,$12
+    .rept 8
+    nop
+    .endr
+    sw $k1,84($s0)
     sd $t0,0($s0)
     sd $t1,8($s0)
     sd $t2,16($s0)
@@ -56,9 +81,7 @@ semantic_cpu_recovery:
     sd $t2,64($s0)
     sd $t3,72($s0)
     cfc1 $t0,$31
-    mfc0 $t1,$12
     sw $t0,80($s0)
-    sw $t1,84($s0)
     ori $t0,$zero,1
     sw $t0,88($s0)
     ctc1 $zero,$31
@@ -96,6 +119,14 @@ semantic_exception_vector:
     sd $k1,32($k0)
     dmfc0 $k1,$10
     sd $k1,40($k0)
+    /* The fault may itself be COP1-unusable. Save the original Status
+       above, then enable CU1 in kernel mode before inspecting FCSR. */
+    lw $k1,60($k0)
+    ori $k1,$k1,2
+    mtc0 $k1,$12
+    .rept 8
+    nop
+    .endr
     cfc1 $k1,$31
     sw $k1,48($k0)
     ctc1 $zero,$31

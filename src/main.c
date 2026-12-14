@@ -59,7 +59,7 @@ enum { CONFIG_TESTS = 5 };
 /* Include the optional rows even when several are enabled together. */
 enum { DEFAULT_SCOPE_ROWS = 8 };
 /* Exact instruction and DMA matrices registered by the semantic overlays. */
-enum { SEMANTIC_ROWS = 115, SEMANTIC_FIRST = 1600, SEMANTIC_LAST = 2147 };
+enum { SEMANTIC_ROWS = 152, SEMANTIC_FIRST = 1600, SEMANTIC_LAST = 2289 };
 enum {
     PROBE_ROWS = FILL4_SCISSOR_LAST - FILL4_SCISSOR_FIRST + 1 +
                  FILL4_TRIANGLE_LAST - FILL4_TRIANGLE_FIRST + 1 +
