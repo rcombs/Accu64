@@ -3692,3 +3692,48 @@ The reference lock is
 Raw packets and signed timings are archived under integrated ROM
 SHA-256 `975cc387255b073e8e4c0289cf4fcfbc918689df44c92cf5e94de4f64364d620`.
 [Fixture and decoder](../rdp.md#empty-textured-triangles-during-mapped-uploads)
+
+## Mixed Z words within narrow textured spans
+
+ZWM1 (#1510 parameter `0000000D`) passed the 160 functional visits
+and the timing grade on each of two independent scored cold NTSC
+SummerCart64 boots. The paired visits share an END aperture of
++241…+271 Count at halfline 192. The exact TNZ1 list, the verified
+depth masks, and the final coverage witnesses match across boots.
+Every condition accepts 512 pixels and 128 aligned qwords in each
+plane. The guest requires at least +7,000 Count at the lower end
+of each paired timing interval.
+
+| Placement | H_START | Alternating minus clustered, terminal CURRENT | Alternating minus clustered, raw MI.DP |
+| --- | --- | ---: | ---: |
+| Same 2 MiB region | Closed | +11,602…+12,399 | +11,703…+12,392 |
+| Split 2 MiB regions | Closed | +7,474…+9,038 | +7,574…+9,225 |
+| Same 2 MiB region | Open | +14,771…+16,814 | +15,541…+17,479 |
+| Split 2 MiB regions | Open | +8,815…+9,901 | +8,632…+9,703 |
+
+All values are CP0 Count. The table combines both polarities
+and reciprocal visits at each placement and beam state. Every
+paired early CURRENT sample is equal at both +768 and +3,072
+Count. Moving depth alone to `0x790820` reduces the terminal
+ordering effect by 2,565…7,998 Count in the matched four-arm
+comparisons. The raw DP edge retains its own observations.
+
+Both console boots see the complete accepted qword in every
+eligible sparse color and depth visit. Rejected qwords retain
+their initial values. With intersecting read apertures, ares
+still returns the initial qword in all 16 eligible +768
+visits per plane and sees the changed qword at +3,072. Mupen
+matches the observed early and late acceptance states. Both
+emulators match all final payload witnesses and have signed
+timing contrasts spanning zero, missing the separate timing
+grade. The two addresses and read times bound those observations.
+
+The scored cold mailbox ROM SHA-256 is
+`39d7fc685c979001273b05403cc4c59ee0faf0f555676b91428b2ae1edea1638`.
+The reference lock is
+`82d948d06874469ff061723346e95c866ba861e321dfbc6c377185b20a43d451`.
+The integrated archive is keyed by ROM SHA-256
+`6422f8cc49b39ce55d41dae50445ed9291aaceb8803d9ded6c1d2f2e94a07c52`.
+It retains the two unscored calibration boots, all scored packets
+and the independently decoded TNZ1 holdout.
+[Fixture and decoder](../rdp.md#mixed-z-words-within-narrow-textured-spans)
