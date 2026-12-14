@@ -21,10 +21,20 @@ static const struct thaw_cut thaw_cuts[] THAW_DATA = {
     {1792, THAW_LAST}, {1920, THAW_LAST}, {32, THAW_IRQ_EDGE},
 };
 #undef THAW_REGS
+#define THAW_LATE_REGS(age) {age, THAW_CURRENT}, {age, THAW_STATUS}, {age, THAW_RAW_DP}
+static const struct thaw_cut thaw_late_cuts[] THAW_DATA = {
+    {32, THAW_CURRENT}, {192, THAW_CURRENT},
+    THAW_LATE_REGS(648), THAW_LATE_REGS(672), THAW_LATE_REGS(704),
+    THAW_LATE_REGS(736), THAW_LATE_REGS(800), {648, THAW_IRQ_EDGE},
+};
+#undef THAW_LATE_REGS
 enum {
     THAW_MAGIC = 0x54455131, /* TEQ1 */
     THAW_CUTS = sizeof thaw_cuts / sizeof *thaw_cuts,
     THAW_ARMS = 2 * THAW_TREATMENTS * THAW_CUTS, THAW_VISITS = 2, THAW_COUNT = THAW_VISITS * THAW_ARMS,
+    THAW_LATE_MAGIC = 0x54455132, /* TEQ2 */
+    THAW_LATE_CUTS = sizeof thaw_late_cuts / sizeof *thaw_late_cuts,
+    THAW_LATE_GROUPS = 3, THAW_LATE_ARMS = THAW_LATE_GROUPS * THAW_LATE_CUTS,
     BAD_APERTURE = 128,
 };
 
@@ -47,7 +57,7 @@ struct thaw_row {
 
 struct thaw_report {
     uint32_t magic, version, count, completed, errors, stride, from, end, surface_address, pc, vi_control, vi_h_start;
-    struct thaw_row rows[THAW_COUNT];
+    struct thaw_row rows[];
 };
 
 #define thaw_live (*(struct thaw_work *)ACCU_SCRATCH(rdp_deferred_thaw_work))
@@ -62,7 +72,8 @@ _Static_assert(ACCU_SCRATCH_BASE + ACCU_rdp_deferred_thaw_code_OFFSET == THAW_PC
                offsetof(struct thaw_work, release_lo) == THAW_RELEASE_LO &&
                offsetof(struct thaw_work, negative_value) == THAW_NEGATIVE_VALUE &&
                sizeof(struct thaw_row) == 228 && offsetof(struct thaw_report, rows) == 48 &&
-               sizeof thaw_packet <= ACCU_probe_packet_BYTES,
+               sizeof thaw_packet + THAW_COUNT * sizeof(struct thaw_row) <= ACCU_probe_packet_BYTES &&
+               THAW_LATE_ARMS * THAW_VISITS <= THAW_COUNT,
                "TEQ1 packet and fixed thaw sampler layouts");
 
 static THAW_CODE uint32_t thaw_read_address(unsigned observer)
@@ -248,21 +259,38 @@ static bool thaw_overlap(int32_t a_lo, int32_t a_hi, int32_t b_lo, int32_t b_hi)
     return a_lo <= b_hi && b_lo <= a_hi;
 }
 
-static THAW_CODE void thaw_check_pairs(struct thaw_report *p)
+static THAW_CODE bool thaw_openings_match(const struct thaw_row *r, const struct thaw_row *control)
 {
-    for (unsigned i = 0; i < THAW_COUNT; ++i) {
+    const struct thaw_work *const a = &r->clock, *const b = &control->clock;
+    return a->frozen_current == b->frozen_current &&
+           thaw_overlap(a->release_lo - a->offer_hi, a->release_hi - a->offer_lo,
+                        b->release_lo - b->offer_hi, b->release_hi - b->offer_lo) &&
+           (r->observer == THAW_IRQ_EDGE ||
+            thaw_overlap(a->read_lo - a->release_hi, a->read_hi - a->release_lo,
+                         b->read_lo - b->release_hi, b->read_hi - b->release_lo));
+}
+
+static THAW_CODE void thaw_check_pairs(struct thaw_report *p, bool late)
+{
+    for (unsigned i = 0; i < p->count; ++i) {
         struct thaw_row *const r = &p->rows[i];
-        const struct thaw_row *const sham = &p->rows[i - r->treatment * THAW_CUTS];
-        const struct thaw_work *const a = &r->clock, *const b = &sham->clock;
-        if (a->frozen_current != b->frozen_current ||
-            !thaw_overlap(a->release_lo - a->offer_hi, a->release_hi - a->offer_lo,
-                          b->release_lo - b->offer_hi, b->release_hi - b->offer_lo) ||
-            (r->observer != THAW_IRQ_EDGE &&
-             !thaw_overlap(a->read_lo - a->release_hi, a->read_hi - a->release_lo,
-                           b->read_lo - b->release_hi, b->read_hi - b->release_lo)))
-            r->errors |= BAD_APERTURE;
-        if (r->command_hash != sham->command_hash)
-            r->errors |= BAD_TAIL;
+        if (late) {
+            const unsigned group = i % THAW_LATE_ARMS / THAW_LATE_CUTS;
+            const struct thaw_row *const sham = &p->rows[i - group * THAW_LATE_CUTS];
+            if (!thaw_openings_match(r, sham) ||
+                (group == 2 && !thaw_openings_match(r, &p->rows[i - THAW_LATE_CUTS])))
+                r->errors |= BAD_APERTURE;
+            /* The two mapped lists at the fixed address differ only at
+               the PipeSync opcode. Check the full backed list after the cut. */
+            if (r->command_hash != (r->arm == TAIL_NO_PIPE ? 0x3e0c982bu : 0x4f0c982bu))
+                r->errors |= BAD_TAIL;
+        } else {
+            const struct thaw_row *const sham = &p->rows[i - r->treatment * THAW_CUTS];
+            if (!thaw_openings_match(r, sham))
+                r->errors |= BAD_APERTURE;
+            if (r->command_hash != sham->command_hash)
+                r->errors |= BAD_TAIL;
+        }
         p->errors |= r->errors;
     }
 }
@@ -291,7 +319,39 @@ static THAW_CODE void thaw_score(const struct thaw_report *p)
     }
 }
 
-static THAW_CODE void deferred_thaw_scope(struct accu_result *result)
+static THAW_CODE void thaw_late_score(const struct thaw_report *p)
+{
+    /* Direct NTSC scouts at the actual read apertures. Keep the early
+       TEQ1 allowance and allow a late fetch step at either side of the
+       observed cursor envelopes. CURRENT can stop short of mapped END. */
+    static const struct { uint16_t lo, hi; } limits[] THAW_DATA = {
+        {0xf0, 0x168}, {0x320, 0x410}, {0xa30, 0xb70}, {0xa80, 0xbc0},
+        {0xb10, 0xc10}, {0xb70, 0xc10}, {0xbf0, 0xc10},
+    };
+    accu_timing_relative();
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct thaw_row *const r = &p->rows[i];
+        const struct thaw_work *const t = &r->clock;
+        if (r->observer == THAW_CURRENT) {
+            const unsigned slot = i % THAW_LATE_CUTS;
+            const unsigned cut = slot < 2 ? slot : 2 + (slot - 2) / 3;
+            const uint32_t parked = t->frozen_current - p->from;
+            accu_timing_in_range(t->read_value - p->from,
+                r->treatment == THAW_SHAM ? parked : limits[cut].lo,
+                r->treatment == THAW_SHAM ? parked : limits[cut].hi);
+        }
+        if (r->observer == THAW_IRQ_EDGE && r->treatment != THAW_SHAM) {
+            const uint32_t lo = t->negative_lo ? t->negative_lo : t->release_lo;
+            const bool nop = r->arm == TAIL_NO_PIPE;
+            /* Each raw-MI envelope includes one additional polling slot.
+               One-shot MI observations retain their own unscored phase. */
+            accu_timing_overlaps(lo - t->release_hi, t->read_hi - t->release_lo,
+                                 nop ? 688 : 712, nop ? 734 : 794);
+        }
+    }
+}
+
+static THAW_CODE void deferred_thaw_scope(struct accu_result *result, bool late)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -307,10 +367,14 @@ static THAW_CODE void deferred_thaw_scope(struct accu_result *result)
     accu_install_code(ACCU_SCRATCH(rdp_deferred_thaw_code), accu_deferred_thaw_poll, THAW_IMAGE_BYTES);
     const volatile uint32_t *const vi = (void *)0xa4400000;
     struct thaw_report *const p = &thaw_packet;
-    memset(p, 0, sizeof *p);
-    p->magic = THAW_MAGIC;
+    const unsigned arms = late ? THAW_LATE_ARMS : THAW_ARMS;
+    const unsigned cuts = late ? THAW_LATE_CUTS : THAW_CUTS;
+    const struct thaw_cut *const schedule = late ? thaw_late_cuts : thaw_cuts;
+    const unsigned bytes = sizeof *p + THAW_VISITS * arms * sizeof(struct thaw_row);
+    memset(p, 0, bytes);
+    p->magic = late ? THAW_LATE_MAGIC : THAW_MAGIC;
     p->version = 1;
-    p->count = THAW_COUNT;
+    p->count = THAW_VISITS * arms;
     p->stride = sizeof(struct thaw_row);
     p->from = bus(list);
     p->end = p->from + LIST_BYTES;
@@ -319,14 +383,15 @@ static THAW_CODE void deferred_thaw_scope(struct accu_result *result)
     p->vi_control = vi[0];
     p->vi_h_start = vi[9];
     for (unsigned v = 0; v < THAW_VISITS; ++v)
-        for (unsigned step = 0; step < THAW_ARMS; ++step) {
-            const unsigned slot = v ? THAW_ARMS - step - 1 : step;
-            struct thaw_row *const r = &p->rows[v * THAW_ARMS + slot];
-            const struct thaw_cut c = thaw_cuts[slot % THAW_CUTS];
-            r->sequence = v * THAW_ARMS + step + 1;
+        for (unsigned step = 0; step < arms; ++step) {
+            const unsigned slot = v ? arms - step - 1 : step;
+            struct thaw_row *const r = &p->rows[v * arms + slot];
+            const struct thaw_cut c = schedule[slot % cuts];
+            const unsigned group = slot / cuts;
+            r->sequence = v * arms + step + 1;
             r->visit = v;
-            r->arm = slot >= THAW_TREATMENTS * THAW_CUTS ? RASTER : TAIL;
-            r->treatment = slot / THAW_CUTS % THAW_TREATMENTS;
+            r->arm = late ? (group == 2 ? TAIL_NO_PIPE : TAIL) : (group >= THAW_TREATMENTS ? RASTER : TAIL);
+            r->treatment = late ? (group ? THAW_QUEUED : THAW_SHAM) : group % THAW_TREATMENTS;
             r->observer = c.observer;
             r->age = c.age;
             const bool done = thaw_trial(r);
@@ -335,17 +400,22 @@ static THAW_CODE void deferred_thaw_scope(struct accu_result *result)
             if (!done)
                 goto finish;
         }
-    thaw_check_pairs(p);
+    thaw_check_pairs(p, late);
 finish:
-    data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(RDP_DEFERRED_SYNC_ID, p, sizeof *p);
+    data_cache_hit_writeback(p, bytes);
+    accu_probe_capture(RDP_DEFERRED_SYNC_ID, p, bytes);
     accu_exact(result, p->errors, 0);
-    if (!p->errors)
-        thaw_score(p);
+    if (!p->errors) {
+        if (late)
+            thaw_late_score(p);
+        else
+            thaw_score(p);
+    }
 }
 
 static const struct accu_parameter_range thaw_ranges[] = {
     {RDP_DEFERRED_THAW_SCOPE, RDP_DEFERRED_THAW_SCOPE, 1, "Equal END thaw"},
+    {RDP_DEFERRED_PIPE_SCOPE, RDP_DEFERRED_PIPE_SCOPE, 1, "Thaw PipeSync"},
 };
-static const struct accu_parameters thaw_parameters = {.ranges = thaw_ranges, .range_count = 1};
+static const struct accu_parameters thaw_parameters = {.ranges = thaw_ranges, .range_count = 2};
 const struct accu_test_meta accu_meta_1124 = {.parameters = &thaw_parameters};

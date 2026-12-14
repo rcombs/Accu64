@@ -4,7 +4,7 @@
 #include <libdragon.h>
 #include <string.h>
 
-enum { EMPTY, TAIL, RASTER, DIRECT, ARMS };
+enum { EMPTY, TAIL, RASTER, DIRECT, ARMS, TAIL_NO_PIPE = ARMS };
 enum { PRIOR, ACK, FROZEN, START, EQUAL_END, UNFROZEN, IRQ, SETTLED, IRQ_ACK, RECOVERY, SAMPLES };
 enum {
     FREEZE = 2, SET_FREEZE = 8, CLEAR_FREEZE = 4, CLEAR_DP = 0x800,
@@ -87,7 +87,7 @@ static void paint_list(unsigned arm)
     if (arm != DIRECT)
         list[0] = 0xe9000000; /* First FullSync. */
     const uint32_t tail[] = {
-        0xe7000000, 0,                       /* PipeSync. */
+        arm == TAIL_NO_PIPE ? 0 : 0xe7000000, 0, /* PipeSync or one NOP. */
         0xff100000u | (WIDTH - 1), bus(surface + 4),
         0xed000000, (WIDTH << 14) | (HEIGHT << 2),
         0xef300000, 0,                       /* FILL. */
@@ -97,7 +97,7 @@ static void paint_list(unsigned arm)
     };
     _Static_assert(sizeof tail == TAIL_QWORDS * 8, "Use the same tail length in the cursor check");
     memcpy(list + TAIL_BYTES / 4, tail, sizeof tail);
-    if (arm == TAIL)
+    if (arm == TAIL || arm == TAIL_NO_PIPE)
         list[TAIL_BYTES / 4 + 10] = 0;       /* Equal-width NOP. */
     list[arm == EMPTY ? 2 : LIST_BYTES / 4] = 0xe9000000;       /* Independent recovery command. */
     data_cache_hit_writeback(list, LIST_ALLOC);
@@ -225,8 +225,9 @@ __attribute__((cold)) void accu_rdp_deferred_sync(struct accu_result *result)
         trials = storage;
     }
     memset(trials, 0, ARMS * sizeof *trials);
-    if (accu_test_argument() == RDP_DEFERRED_THAW_SCOPE) {
-        deferred_thaw_scope(result);
+    const unsigned profile = accu_test_argument();
+    if (profile == RDP_DEFERRED_THAW_SCOPE || profile == RDP_DEFERRED_PIPE_SCOPE) {
+        deferred_thaw_scope(result, profile == RDP_DEFERRED_PIPE_SCOPE);
         return;
     }
     if (!accu_rdp_claim(result))
