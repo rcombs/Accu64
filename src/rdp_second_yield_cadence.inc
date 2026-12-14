@@ -39,19 +39,31 @@ static void setup_cadence(struct trial *r)
     fence();
 }
 
-static bool observe_cadence(struct trial *r, const struct state *opening)
+#define cadence_work (*(struct cadence_run *)(ACCU_SCRATCH(probe_packet) + CADENCE_WORK_OFFSET))
+
+static void stage_cadence(const struct trial *r)
 {
-    struct cadence_trace *const c = &r->cadence;
+    const struct cadence_trace *const c = &r->cadence;
     const bool pixel = c->mode == PIXEL_READ;
     const uint32_t addresses[] = {HALFWORD_TAG, 0xa0000000u | c->pixel,
                                   0xa0000000u | c->same_row, 0xa0000000u | c->remote};
-    struct cadence_run *const work = (void *)(ACCU_SCRATCH(probe_packet) + CADENCE_WORK_OFFSET);
+    /* Stage the argument image before release so the first observer gate
+       does not include a cold structure initialization or copy. */
+    cadence_work = (struct cadence_run){
+        .epoch = r->epoch, .period = c->period, .operand = addresses[c->mode],
+        .sentinel = pixel ? r->tail.pre_color : HALFWORD_TAG, .end = r->want[3],
+    };
+}
+
+static bool observe_cadence(struct trial *r, const struct state *opening)
+{
+    struct cadence_trace *const c = &r->cadence;
     __asm__ volatile("move %0,$sp" : "=r"(c->stack));
     c->first = r->irq[FINAL_SP].seen.count.hi + 1536;
-    *work = (struct cadence_run){r->epoch, c->first, c->period, addresses[c->mode],
-                                pixel ? r->tail.pre_color : HALFWORD_TAG, r->want[3], {0}};
-    ((cadence_program *)CADENCE_CODE)(work);
-    c->reads = work->reads;
+    cadence_work.first = c->first;
+    ((cadence_program *)CADENCE_CODE)(&cadence_work);
+    c->reads = cadence_work.reads;
+    const bool pixel = c->mode == PIXEL_READ;
     const struct cadence_reads *const s = &c->reads;
     if (!((s->mi_before | s->mi_after) & MI_DP))
         return false;

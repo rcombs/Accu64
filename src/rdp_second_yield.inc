@@ -1050,6 +1050,9 @@ static void test(struct accu_result *result)
                     setup_tail(r);
 #endif
                     setup_producer(r);
+#ifdef ACCU64_PUBLICATION_CADENCE
+                    stage_cadence(r);
+#endif
                     if (schedule(r)) {
                         surfaces(r);
 #ifdef ACCU64_TERMINAL_PUBLICATION
