@@ -71,3 +71,4 @@ cpu_decode_semantics accu_cpu_decode_tests
 cpu_flow_semantics accu_cpu_flow_tests
 cp0_state_semantics accu_cp0_state_tests
 cpu_smc_semantics accu_cpu_smc_tests
+rsp_scalar_semantics accu_rsp_scalar_tests
