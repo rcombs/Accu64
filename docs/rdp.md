@@ -6704,6 +6704,12 @@ polls retain their actual Count aperture. A later END appends
 FullSync for a separate interrupt and ACK check. The same tagged
 COPY and guard checks verify the transfer.
 
+The final END write and polling loop run inside the per-visit
+instruction-cache prefill. Each poll writes an aligned record to
+fixed scratch. The observer assembles the per-arm report after
+FullSync, keeping stack spills and report writes out of the
+scheduled polling loop.
+
 ```sh
 # USB commands on accu64.z64: RUN 1465, then RAW 1465
 python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.json \
