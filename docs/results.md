@@ -2944,3 +2944,15 @@ endpoint grades are in CP0 Count. Signed upload-minus-mask
 intervals and the settled 24-bit DPC_TMEM counter remain available
 in the export.
 [Fixture](rdp.md#absolute-loadblock-intake-and-refill)
+
+### CVR1 RGBA16 coverage restore
+
+Version 1 of #1510 parameter `00000011` stores two reciprocal visits
+of both seed geometries and all eight restore treatments. Each arm
+has four aligned RGBA16 words before restoration, after restoration,
+and after consumption, along with the primer and consumer DPC
+registers, raw MI and ACK values, the consumer command hash, and the
+SP DMA cursor and status when used. Unreached arms remain zero in a
+partial export. Use `python3 tools/check_rdp_cpu_coverage_restore.py RAW.bin --check`
+to decode the packet and require a complete, passing guest run.
+[Fixture](rdp.md#rgba16-coverage-after-a-cpu-framebuffer-restore)

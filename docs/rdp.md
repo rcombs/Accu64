@@ -7533,3 +7533,23 @@ python3 -B tools/check_rdp_restart_offer.py report.bin --check
 ```
 
 [Console qualification](qualification/rdp-texture.md#mapped-fullsync-after-a-resident-rsp-restart)
+
+### RGBA16 coverage after a CPU framebuffer restore
+
+Run #1510 with **CPU coverage restore** in the C-up options or
+`RUN 1510 00000011`, then export with `RAW 1510`. CVR1 primes the
+same 32-pixel-wide RGBA16 image for each arm. The seed triangle
+covers one pixel with either a quarter-pixel inset or a full-pixel
+edge. Both leave `0805` at the target and its neighbors. A fixed
+one-cycle textured `0E` triangle with AA and image reads enabled
+probes the target through a three-quarter-pixel inset. It runs
+without Z, with the SP halted and VI stopped after an empty field.
+
+The restore treatments are no write, uncached SD, SW, SH, the two
+SB lanes, a cached SW with explicit line writeback, and an eight-byte
+SP DMEM-to-RDRAM transfer. Each treatment writes the existing bytes.
+The guest grades the final halfword against the console matrix and
+checks unchanged neighboring pixels, surface guards, and both
+FullSync/ACK sequences. The SP arm checks local data and both DMA
+cursors after retirement. The consumer is the same in every arm.
+The result is an indirect coverage witness through visible color.
