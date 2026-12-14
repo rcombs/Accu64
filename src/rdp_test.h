@@ -111,6 +111,8 @@ void accu_rdp_tlut_reversed(struct accu_result *);
 void accu_rdp_tlut_emit(unsigned id, struct text_chunk *, rdp_text_line emit);
 bool accu_copy_0d_block(uint32_t *prior_mi, uint32_t *prior_end);
 void accu_imem_halt_drained(struct accu_result *);
+void accu_imem_halt_select(struct accu_result *);
+
 void accu_imem_halt_blocked(struct accu_result *);
 void accu_imem_halt_emit(unsigned id, struct text_chunk *, rdp_text_line);
 void accu_copy_0d_controls(struct accu_result *);

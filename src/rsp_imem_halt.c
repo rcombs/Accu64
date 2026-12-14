@@ -1,5 +1,6 @@
 #include "rdp_test.h"
 #include "device_overlap.h"
+#include "memory_map.h"
 
 #include <libdragon.h>
 
@@ -282,7 +283,7 @@ static void halt_case(struct accu_result *result, unsigned variant)
     accu_exact(result, failed, 0);
 }
 
-void accu_imem_halt_drained(struct accu_result *r) { halt_case(r, 0); }
+__attribute__((noipa)) void accu_imem_halt_drained(struct accu_result *r) { halt_case(r, 0); }
 void accu_imem_halt_blocked(struct accu_result *r) { halt_case(r, 1); }
 
 void accu_imem_halt_emit(unsigned id, struct text_chunk *chunk, rdp_text_line emit)
@@ -315,5 +316,16 @@ void accu_imem_halt_emit(unsigned id, struct text_chunk *chunk, rdp_text_line em
             emit(chunk, "ACCU64/1 IMEMHALTSI %u %u %u %u %u %x %02x %08x %08x %08x %08x\n",
                  id, arm, i, r->si_before[i], r->si_after[i], r->si_guard[i], r->si_ack[i],
                  r->reply[i][0], r->reply[i][1], r->reply[i][2], r->reply[i][3]);
+    }
+}
+
+__attribute__((section(".text.accu64.after_scopes.final.51.imem_write_aperture_select"), noipa))
+void accu_imem_halt_select(struct accu_result *r)
+{
+    if (accu_memory_map_argument() == IMEM_WRITE_APERTURE_SCOPE) {
+        initial[0].hi = 0;
+        accu_imem_write_aperture_run(r);
+    } else {
+        accu_imem_halt_drained(r);
     }
 }

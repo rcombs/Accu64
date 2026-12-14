@@ -6159,3 +6159,41 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
         line(chunk, "ACCU64/1 SPDMARK %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
                   id, trace->marker_status_before, trace->marker, trace->marker_status_after);
 }
+
+/* The inbound image is read-only across visits. Reload the pinned worker
+ * from its first incoming row and reset only the writable gap and state. */
+__attribute__((section(".text.accu64.after_scopes.final.51.imem_write_aperture_stage")))
+uint32_t accu_imem_halt_aperture_stage(const struct imem_halt_geometry *g, bool idle)
+{
+    imem_queue_output_init();
+    write_program(max_imem_source + PROGRAM_OFFSET / 4, IMEM_HALT_WORDS);
+    if (idle) {
+        /* Keep the same WLEN PC and outgoing bytes, with a short prologue. */
+        const uint32_t *const tail = max_imem_source + (MAX_IMEM_ROWS - 1) * PROGRESS_STRIDE / 4;
+        for (unsigned i = (IQ_LOCAL & 0xfff) / 4; i < PROGRESS_WIDTH / 4; ++i)
+            sp_imem[i] = tail[i];
+        sp_imem[PROGRAM_OFFSET / 4 + 7] = 0;
+        sp_imem[PROGRAM_OFFSET / 4 + 8] = 0x340a0001u; /* ori $10,$0,1 */
+        sp_registers[MEM_ADDR] = IQ_LOCAL;
+        sp_registers[DRAM_ADDR] = g->successor;
+    }
+    sp_dmem[0x100 / 4] = g->source;
+    sp_dmem[0x104 / 4] = g->successor;
+    sp_dmem[0x108 / 4] = UINT32_MAX;
+    sp_dmem[0x10c / 4] = SP_STOP;
+    sp_dmem[0x110 / 4] = 0;
+    sp_dmem[0x114 / 4] = UINT32_MAX;
+    *sp_pc = PROGRAM_OFFSET;
+    sync_access();
+    return sp_imem[g->stop_pc / 4 + 1];
+}
+
+__attribute__((section(".text.accu64.after_scopes.final.51.imem_write_aperture_payload")))
+bool accu_imem_halt_idle_payload(const struct imem_halt_geometry *g, uint32_t *words)
+{
+    words[0] = sp_dmem[0x108 / 4];
+    words[1] = sp_imem[g->stop_pc / 4 + 1];
+    words[2] = sp_dmem[0x110 / 4];
+    return imem_queue_output_matches(g->successor, &words[3], &words[4]) &&
+           words[0] <= 1 && words[1] == (0x340b0000u | IMEM_HALT_OLD);
+}

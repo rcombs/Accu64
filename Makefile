@@ -51,6 +51,7 @@ late_test_objects += build/memory_map.o build/memory_bus.o build/cpu_copy64.o bu
 late_test_objects += build/rdp_startup.o build/rdp_startup_program.o
 late_test_objects += build/rsp_dmem_rollover.o build/dmem_rollover_program.o
 late_test_objects += build/rsp_dmem_grant.o build/fixture_rsp_dmem_grant.o
+late_test_objects += build/rsp_imem_write_aperture.o build/fixture_rsp_imem_write_aperture.o
 late_test_objects += build/imem_short_write.o build/imem_short_write_program.o
 late_test_objects += build/eeprom_timing.o build/rsp_store_alias.o
 late_test_objects += build/ifetch_demand.o build/ifetch_demand_program.o
