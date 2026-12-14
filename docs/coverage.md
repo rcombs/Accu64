@@ -313,3 +313,12 @@ The earlier opening witness is indexed by `upper-y79-r8d1-phase.md`.
 | [1010–1017](memory.md#repeated-dependent-d-cache-conflicts) | Change the synthetic stack index and size of the pointer ring, including clean and dirty eviction witnesses. |
 | [380](rdp.md#one-entry-vi-queue-across-graphics-receive) | Separate prior graphics completion, CPU work, raw VI, handler delivery and one-slot queue consumption at the deadline. |
 | [600](boot.md#check-pi-readback-used-by-compressed-loading) | Bracket PI read progress and verify range endpoints for the smaller measured PI component. |
+
+The [completion matrices](instruction-semantics.md#decoder-and-control-flow-completion)
+add reserved CPU/COP0/COP1/COP3 decoding (2300–2304), nested and mapped
+control flow plus reverse HI/LO hazards (2320–2325), self-modifying code
+(2340–2342), non-TLB CP0 state (2360–2363), scalar RSP instructions
+(2380–2389), and COP1 register modes (2400–2404). Twenty additional vector
+function numbers use the existing 1900-based table. Fifteen optional stress
+rows (1970–1982 and 2148–2149) extend operand coverage without increasing
+the Default/ALL/FAST workload.

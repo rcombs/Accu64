@@ -4900,6 +4900,12 @@ Each interval subtracts the latest possible start from the earliest
 possible finish for its lower bound and uses the opposite endpoints
 for its upper bound. The raw DP-minus-final-SP interval is also
 reported. #1145 retains its separate ownership result and raw trace.
+The complete launch, SP polling and renderer-drain path is linked into a
+bounded 4 KiB region and prefetched before VI alignment and the Count epoch.
+The poll's endpoint lives with its fixed scratch state. Live snapshot copies
+avoid out-of-line library calls. The build checks the full call graph and
+rejects resident helpers that share the prepared instruction-cache indices.
+
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/graphics-scheduling.md#graphics-renderer-tail-timing)
 

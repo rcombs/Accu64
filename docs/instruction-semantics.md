@@ -1,6 +1,6 @@
 # Instruction and short-DMA semantics
 
-These 152 exact-result matrices extend the timing and workload checks with
+These 220 exact-result matrices extend the timing and workload checks with
 instruction corner cases. They run in the main ROM and score every comparison
 in their result rows. None uses an emulator result as its reference. Random
 register probes check exact instruction progression rather than elapsed-time
@@ -254,6 +254,88 @@ which must preserve the destination. Every case checks result bits or the
 exception frame, plus FCSR causes, flags and rounding mode. The existing
 1802–1803 rows separately cover NaNs, subnormal operands, exception enables
 and flush mode.
+
+## Decoder and control-flow completion
+
+| IDs | Checks |
+| --- | --- |
+| 2300 | Reserved major, SPECIAL, REGIMM and COP0 encodings, RFE, and recognized idle COP0 forms, directly and in branch delay slots. |
+| 2301 | Reserved COP0 CO functions crossed with three operand patterns and delay slots; preserve TLB control registers. |
+| 2302 | Undefined COP1 arithmetic, transfer and branch encodings with CU1 on/off. Check unimplemented-operation versus unusable priority, FCSR, EPC, BD and CE where defined. |
+| 2303 | TLBR, TLBP and ERET with unused operand fields set; RFE remains reserved. |
+| 2304 | COP3 stays reserved with CU3 clear or set, including delay slots. |
+| 2320–2322 | Nested J/JAL/JR/JALR and conditional branches; link and source aliases; indirect targets whose source changes in the delay slot; taken/untaken conditional links. |
+| 2323–2324 | Successful cached/uncached fetch across a mapped page boundary in 32/64-bit addressing. The two virtual pages map noncontiguous physical pages around an untouched guard page. Include linear, branch, indirect and nested transfers. |
+| 2325 | HI/LO reads immediately before all eight multiply/divide forms, both read orders and zero to three intervening NOPs. Check both retained reads and new HI/LO results. |
+
+Nested transfers are silicon checks. The first outer-target instruction executes
+before a taken inner transfer redirects execution. A relative branch uses that
+outer target as its PC base; a separate wrong-base marker checks the distinction. These expectations are not
+portable guarantees for MIPS programs that branch in a delay slot.
+
+## Self-modifying CPU code
+
+| IDs | Checks |
+| --- | --- |
+| 2340 | Uncached patches in the current or next instruction-cache block. |
+| 2341 | Cached patches with no publication, Hit Writeback, read/write conflict eviction, or explicit I-cache invalidation. |
+| 2342 | Writes before or in an indirect branch delay slot, cold/warmed target lines and direct/trampoline targets. |
+
+Each guest reads the patched word through its uncached alias before returning.
+The ROM separately checks executed markers, that backing-memory witness and all
+instruction words and guards. A dirty D-cache line is published only after its
+witness is captured. The direct branch target can be prefetched before a
+delay-slot store; the intermediate-target control distinguishes that effect
+from a later fetch of the patched word.
+
+## CP0 non-TLB state
+
+| IDs | Checks |
+| --- | --- |
+| 2360 | PRId, Config, LLAddr, PErr, CacheErr, TagLo, TagHi and Status write masks, including upper-word and Status bit-19 controls. Preserve live Config clock, endian and cache fields. |
+| 2361 | EPC/ErrorEPC full-width storage versus LLAddr word-width storage, with MFC0 sign extension and DMFC0 readback. |
+| 2362 | Unused registers 7, 21–25 and 31 expose the previous CP0 write bus. Cross MTC0/DMTC0, complementary payloads, integer controls, read widths and zero to three NOPs. |
+| 2363 | Count write/read hazards at zero, ordinary, sign-boundary and rollover seeds. A copied, self-prefilled image keeps each write and four immediate reads in one cache line and restores the caller's counter epoch. |
+
+All borrowed CP0 state has cleanup readback checks. The Count image and its
+sample storage occupy named, disjoint scratch views.
+
+## RSP scalar completion
+
+IDs 2380–2389 cover ADD/ADDU/SUB/SUBU, logic, signed/unsigned comparison,
+immediates, fixed/variable shifts, scalar loads/stores, conditional branches
+and direct/indirect links. Matrices include register-zero writes, destination
+aliases, signed boundaries and masked shift counts. Every load/store arm checks
+all 4 KiB of DMEM, including unaligned and wrapping footprints. JR/JALR checks
+link/source aliases and the effective instruction-address mask.
+
+## COP1 register-mode completion
+
+IDs 2400–2404 cross FR=0/FR=1 with odd register selection for all four memory
+operations, conversions, single-word arithmetic upper bits, all comparison
+predicates and mixed-mode move sequences. Whole physical FPR readback after
+returning to FR=1 catches writes to neighboring or hidden registers. Guarded
+memory and FCSR preservation are scored alongside the operation's result.
+
+## Additional vector opcodes and long sweeps
+
+The vector table now also registers functions 18, 22–28, 30–31, 46–47 and
+56–63 at IDs 1918, 1922–1928, 1930–1931, 1946–1947 and 1956–1963. The
+zero-result forms update the low accumulator from the operand sum; VNULL
+(function 63) preserves the full state. The existing element, register-alias,
+accumulator and flag matrices apply to each.
+
+IDs 1970–1982 are on-demand multiply/MAC stress rows: VMULF, VMULU, VMULQ,
+VMUDL/M/N/H, VMACF/U and VMADL/M/N/H. Each checks all 65,536 first-operand
+values against eight boundary second operands (524,288 pairs), with changing
+accumulator seeds, flags, element selectors and destination aliases.
+IDs 2148–2149 test 262,144 deterministic full-width reciprocal/square-root
+inputs apiece, including power-of-two neighbors and both signs. These are
+seeded 32-bit sweeps, not exhaustive 2³²-input enumeration.
+
+The fifteen long rows are excluded from Default/ALL/FAST. Select their stable
+IDs using the controller menus or `RUN <id>`. Every comparison contributes to
+the ROM result; there is no retry or majority acceptance.
 
 ## Diagnostics and reproduction
 
