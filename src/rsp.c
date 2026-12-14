@@ -1850,7 +1850,7 @@ static bool wait_beam_line(unsigned target)
 }
 
 enum {
-    BRANCH_PHASE = 192, BRANCH_ITERS = 2048, BRANCH_WORDS = 19,
+    BRANCH_PHASE = 192, BRANCH_ITERS = 2048, BRANCH_WORDS = 19, BRANCH_WARM_BYTES = 1024,
     BRANCH_FAST_REPEATS = 2, BRANCH_REPEATS = 4, BRANCH_POLL_GAP = 96, BRANCH_ARMS = 3, BRANCH_CASES = 4,
 };
 struct branch_sample {
@@ -1944,6 +1944,8 @@ static void configure_branch_beam(void (*restore_fixture)(void))
 
 __attribute__((cold)) static void scalar_branch(struct accu_result *result)
 {
+    __asm__(".globl accu_rsp_branch_warm_bytes\n.set accu_rsp_branch_warm_bytes, %0"
+            :: "i"(BRANCH_WARM_BYTES));
     static const unsigned regs[] = {4, 8, 9, 10, 11};
     branch_ready = false;
     if (!claim_rsp(result, &restore.state))
@@ -1967,6 +1969,13 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
             for (unsigned i = 0; i < BRANCH_ARMS; ++i) {
                 unsigned arm = (i + rep) % BRANCH_ARMS;
                 struct branch_sample *t = &trials[k][rep][arm];
+                /* Include the release store, both poll cadences and the return.
+                 * The build checks this window covers branch_trial and survives
+                 * its caller and the setup/alignment helpers. */
+                const uintptr_t code = (uintptr_t)branch_trial & ~(uintptr_t)31;
+                for (unsigned offset = 0; offset < BRANCH_WARM_BYTES; offset += 32)
+                    __asm__ volatile("cache 0x14,0(%0)" :: "r"(code + offset) : "memory");
+                __asm__ volatile("sync" ::: "memory");
                 branch_trial(t, k, arm, spaced);
                 if (!t->hi || !t->release || t->release > 128 || t->beam != BRANCH_PHASE || t->dma_seen ||
                     (t->status & 0xfu) != (SP_HALT | SP_BROKE) ||
