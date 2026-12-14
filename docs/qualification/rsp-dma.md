@@ -3607,3 +3607,15 @@ state in each reciprocal comparison.
 
 [Fixture](../rsp.md#backing-visibility-and-busy-of-the-2-kib-write) ·
 [Packet and decoder](../results.md#iwa1-queued-imem-write-aperture)
+
+The integrated Default ROM
+`15ad6ea6d3604cb2db46d021b5ef1ed08b631b3feb250fef4b1cd09a25ae4c37`
+passed all 1,242 result rows on the cold startup and same-boot
+warm ALL, with zero failures, unexpected skips or changed
+outcomes. The separate #1157, #1158 and #1163 checks passed in
+both batches. Host checks ran 133 tests with seven optional
+skips.
+
+Main advanced to `68eee02c` with documentation and screenshots
+during validation. After rebasing, the loaded bytes and placement
+match the qualified candidate apart from the displayed Git revision.
