@@ -6829,9 +6829,10 @@ END, STATUS, TMEM counter and raw MI. The size comparison reports
 signed 3,200-minus-2,048-byte cursor, TMEM and timing differences
 at aligned addresses. The qualification check uses the actual
 pre-second aperture, unread bytes, TMEM_BUSY and whether the TMEM
-counter advanced. Raw MI.DP must remain clear until the separate
-FullSync. Absolute Counter deltas, terminal CURRENT and the
-FullSync edge retain separate observations. A post-final cut
+counter advanced. The size comparison shares #1465's fixed scratch
+observer and assembles the report after the separate FullSync. Raw MI.DP
+must remain clear until that offer. Absolute Count deltas, terminal CURRENT
+and the FullSync edge retain separate observations. A post-final cut
 starting more than 128 Count late is flagged with its actual
 bracket. The cursor, status and IRQ checks still apply to that cut.
 

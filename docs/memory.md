@@ -2364,12 +2364,14 @@ python3 tools/check_cache_refill_sustain.py report.bin --reference cold-a.bin --
 
 #### Beam snapshot copy before AI submission
 
-Send `RUN 1362 00000003`, then `RAW 1362`, for the version 9
+Send `RUN 1362 00000003`, then `RAW 1362`, for the version 13
 copy comparison. It follows the sustained fixture's line-104 beam
 transition and line-116 audio observation. A fixed assembly caller
 stages the four beam words in a private 16-byte cached source and
-calls the SDK `memcpy`, four explicit word transfers, or a return-only
-sham. The copy arms use the same 16-byte payload.
+calls a paced four-word loop, four unrolled word transfers, or a
+return-only sham. Both copy arms use the same 16-byte payload and run
+from the copied instruction image. Version 9 captures identify the
+earlier SDK copy arm.
 
 The source starts resident or with both indices invalid. The
 destination is uncached, cached and invalid, or cached and resident,
@@ -2393,11 +2395,10 @@ python3 tools/check_cache_beam_copy.py report.bin --reference cold-a.bin --json 
 
 #### First store in the beam snapshot
 
-Send `RUN 1362 00000004`, then `RAW 1362`, for the version 10
+Send `RUN 1362 00000004`, then `RAW 1362`, for the version 14
 store apertures. The same line-104 caller runs four cached snapshot
-stores, then copies the 16-byte record with the SDK routine to the
-shifted uncached destination. The original version 9 command retains
-its contiguous stores, explicit word copy, and return-only sham.
+stores, then runs the same paced four-word loop to copy the record to
+the shifted uncached destination. Version 10 captures used the SDK copy.
 
 The new profile begins at source byte 0 for one cache line or byte 8
 for two lines. Both layouts use the same two prepared tags, initially
@@ -2405,8 +2406,8 @@ invalid or resident. Three separate visits use neither Count slot,
 only the slot immediately after the first store, or only the slot after
 the fourth store. Each slot is either a NOP or an MFC0 at the same PC.
 The scratch caller and the live record have fixed addresses. The slot
-readings stay in a register until after the copy. The unstamped version
-10 arm keeps both NOP slots as an observer control.
+readings stay in a register until after the copy. The unstamped arm
+keeps both NOP slots as an observer control.
 
 A silent AI descriptor is offered at line 100 for the active arm.
 The idle arm uses the same beam gate and keeps the FIFO empty. The

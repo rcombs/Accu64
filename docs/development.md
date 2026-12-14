@@ -440,11 +440,18 @@ later screens. Framebuffer screenshots bypass capture-device sync.
 
 ### Standard ways to contain a measurement
 
-Timing-sensitive tests must tolerate library functions at any linked
-address. A setup call to `memset` or `memcpy` can evict a sampler from the
-instruction cache even when the call runs before the timer starts. Finish
-library work before warming the measurement path. Once warmed, keep the
-code through the last timed observation inside the controlled footprint.
+Timing-sensitive tests must tolerate changes to library function addresses
+and performance characteristics, including instruction count, cache
+footprint and memory-access order. A setup call to `memset` or `memcpy` can
+evict a sampler before the timer starts. Finish library work before
+warming the measurement path and taking the first timing anchor. Keep the
+code through the last timed observation inside the controlled footprint,
+then assemble the report. This includes calls the compiler emits for
+structure copies and initialization.
+
+Use a fixed instruction sequence when a copy or other operation is a
+scored part of the workload. A measurement of an SDK routine's performance
+can be retained as a diagnostic observation independent of the verdict.
 
 Use one of these approaches to control the complete executed path, including
 alignment, launch, polling, closing timestamps and the return:
