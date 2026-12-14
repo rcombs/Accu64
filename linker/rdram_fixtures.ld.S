@@ -53,6 +53,9 @@ SECTIONS {
     ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= ACCU_OVERLAY_BASE,
            "Accu64 startup image overlaps the test overlay window")
     /* The SP continuation preloads its own worker before the interrupt. */
+    ASSERT((accu_wrap_observer_start & 0x3fff) == 0 &&
+           accu_wrap_observer_end - accu_wrap_observer_start <= 0x1000,
+           "Graphics wrap launch, polling and drain must fit distinct prefetched I-cache lines")
     ASSERT(SIZEOF(.accu64_overlay_sp_resume_probes) <= 0x4000,
            "SP continuation overlay must fit in distinct I-cache indices")
     /* The response preloader, anchor and release must coexist in I-cache. */

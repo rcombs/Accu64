@@ -1305,6 +1305,7 @@ struct yield_poll {
     struct yield_run *out;
     uint32_t start, last_dp_clear, last_end_clear, last_current_short;
     struct rdp_vi_bracket *work;
+    uint32_t end; /* Fixed poll-local endpoint, independent of resident globals. */
 };
 
 struct yield_workspace {
@@ -1366,16 +1367,21 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
                 p->work->lo = hi;
         }
         if (!r->accepted.hi) {
-            if (dpc[DPC_END] == yield_end && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
+            if (dpc[DPC_END] == p->end && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
                 r->accepted = (struct rdp_vi_bracket){p->last_end_clear, TICKS_READ() - p->start};
-                r->acceptance = paced_snapshot();
+                volatile struct rdp_vi_snapshot *a = &r->acceptance;
+                a->end = dpc[DPC_END];
+                a->current = dpc[DPC_CURRENT];
+                a->status = dpc[DPC_STATUS];
+                a->mi = *mi_interrupt;
+                a->vi = paced_vi[4];
             } else {
                 p->last_end_clear = hi;
             }
         }
         if (!r->current.hi) {
             const uint32_t before_cursor = TICKS_READ() - p->start;
-            if (dpc[DPC_CURRENT] == yield_end)
+            if (dpc[DPC_CURRENT] == p->end)
                 r->current = (struct rdp_vi_bracket){p->last_current_short, TICKS_READ() - p->start};
             else
                 p->last_current_short = before_cursor;
@@ -1411,15 +1417,25 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
     }
 }
 
+extern const uint8_t accu_wrap_observer_start[], accu_wrap_observer_end[];
+static bool prepare_wrap_observer;
+
 static bool begin_yield(struct yield_poll *poll, uint32_t start_bus, bool with_ai)
 {
     struct yield_run *r = poll->out;
+    poll->end = yield_end;
     accu_dmem_bw_dp_reset();
     /* Give the END observer a distinct idle cursor in every repeat. */
     dpc[DPC_START] = start_bus;
     dma_barrier();
     dpc[DPC_END] = start_bus;
     dma_barrier();
+    if (prepare_wrap_observer) {
+        /* Fill the entire launch/poll/drain path before field alignment and
+         * the epoch. Its linked 4 KiB range has distinct I-cache indices. */
+        for (const uint8_t *p = accu_wrap_observer_start; p < accu_wrap_observer_end; p += 32)
+            __asm__ volatile("cache 0x14,0(%0)" :: "r"(p) : "memory");
+    }
     if (!paced_wait_line(YIELD_PHASE - 2) || !paced_wait_line(YIELD_PHASE) ||
         dpc[DPC_END] != start_bus || (dpc[DPC_STATUS] & DPC_BUSY)) {
         r->failed = 1;
@@ -1546,6 +1562,7 @@ enum graphics_program { GRAPHICS_YIELD, GRAPHICS_PRODUCER, GRAPHICS_CENSUS, GRAP
 __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32_t base,
                                              enum graphics_program program)
 {
+    prepare_wrap_observer = false;
     static const uint32_t mode[14] = {
         PACED_VI_CONTROL, 0, PACED_WIDTH, 1023, 0, 0x03e52239, 0x20d, 0xc15,
         0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
@@ -1761,6 +1778,18 @@ __attribute__((cold)) static struct wrap_snapshot wrap_snapshot(uint32_t start)
     return s;
 }
 
+static inline __attribute__((always_inline)) void copy_wrap_snapshot(
+    volatile struct wrap_snapshot *out, const volatile struct wrap_snapshot *in)
+{
+    out->tick.lo = in->tick.lo;
+    out->tick.hi = in->tick.hi;
+    out->start = in->start;
+    out->end = in->end;
+    out->current = in->current;
+    out->status = in->status;
+    out->mi = in->mi;
+}
+
 __attribute__((cold, noinline)) static void wrap_drain_snapshot(uint32_t start)
 {
     read_wrap_snapshot(&wrap_work.snapshot, start);
@@ -1811,7 +1840,7 @@ __attribute__((cold)) static void wrap_drain(struct live_wrap_run *out, struct y
         wrap_drain_snapshot(start);
         if (!out->handoff.tick.hi && s->end == end &&
             s->current >= next && s->current <= end && !(s->status & WRAP_FLAGS))
-            out->handoff = *s;
+            copy_wrap_snapshot(&out->handoff, s);
         if (!out->current.hi) {
             if (s->current == end)
                 out->current = (struct rdp_vi_bracket){last_short, s->tick.hi};
@@ -1826,7 +1855,7 @@ __attribute__((cold)) static void wrap_drain(struct live_wrap_run *out, struct y
     }
     if (!out->dp.hi)
         return;
-    out->terminal = *s;
+    copy_wrap_snapshot(&out->terminal, s);
     out->ack.lo = TICKS_READ() - start;
     *mi_mode = 0x800;
     dma_barrier();
@@ -1871,8 +1900,13 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
             return false;
         }
         const struct yield_edge *e = &r->sp[i];
-        out->sp[i] = (struct wrap_sp){r->release[i], e->tick, e->pc, e->status, e->mi, e->after_ack};
-        out->edge[i] = wrap_snapshot(p->start);
+        out->sp[i].release = r->release[i];
+        out->sp[i].irq = e->tick;
+        out->sp[i].pc = e->pc;
+        out->sp[i].status = e->status;
+        out->sp[i].mi = e->mi;
+        out->sp[i].after_ack = e->after_ack;
+        read_wrap_snapshot(&out->edge[i], p->start);
         if (!preempt_edge(e, audio ? 0x043 : final ? 0x243 : 0x3c3,
                           audio ? RSP_AUDIO_HALT : final ? RSP_GFX_PACED_HALT : RSP_GFX_PACED_RESUME))
             out->failed |= WRAP_SP;
@@ -1935,6 +1969,7 @@ __attribute__((cold)) static bool setup_live_wrap(struct accu_result *result)
     wrap_low = PhysicalAddr(frame_commands);
     if (!setup_yield(result, wrap_base, GRAPHICS_WRAP))
         return false;
+    prepare_wrap_observer = true;
     wrap_commands();
     paced_vi[10] = YIELD_V_START;
     dma_barrier();
@@ -2942,6 +2977,30 @@ const struct accu_test_meta accu_meta_1158 = {
     .parameters = &parameters_1158
 };
 
+/* Keep every instruction and constant used from the prepared launch through
+ * the drain return together. The linker checks the complete range, rather
+ * than just the small inner sampler. */
+static const struct accu_link_placement wrap_observer_placement[] = {
+    {.rank = 1, .alignment = 0x4000, .start_symbol = "accu_wrap_observer_start"},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_at", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_edge", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wrap_drain_snapshot", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_release", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wrap_drain", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wait_yield", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.preempt_sp", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.begin_yield", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.wrap_trial", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".rodata.schedule.", .rank = 1},
+    {.object = "vi_paced_rdp.o", .section = ".rodata.entry.", .rank = 1},
+    {.rank = 2, .end_symbol = "accu_wrap_observer_end"},
+    {.object = "vi_paced_rdp.o", .section = ".text.unlikely.renderer_tail_case", .rank = 2},
+};
+const struct accu_test_meta accu_meta_wrap_observer = {
+    .placements = wrap_observer_placement,
+    .placement_count = sizeof wrap_observer_placement / sizeof *wrap_observer_placement,
+};
+
 ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
     {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_pipe_sync, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW, .meta = &accu_meta_378},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW},
@@ -2951,8 +3010,8 @@ ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
     {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_RETAINED_TRACE | ACCU_TEST_AUTO_TRACE(1), .meta = &accu_meta_383},
     {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
-    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
-    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
+    {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_wrap_observer},
+    {RDP_VI_RENDERER_TAIL, "rdp.rsp-graphics-renderer-tail", renderer_tail_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_wrap_observer},
     {RDP_VI_VISIBLE_RESUME, "rdp.rsp-visible-yield-resume", select_visible_resume, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1158},
     {0},
 };
