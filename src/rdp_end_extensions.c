@@ -4291,31 +4291,42 @@ static bool check_dmem_read_payload(unsigned arm, volatile const uint32_t *first
     return true;
 }
 
-static struct dmem_busy_sample dmem_read_busy(uint32_t start)
-{
-    struct dmem_busy_sample s;
-    s.ticks.lo = TICKS_READ() - start;
-    s.status = *sp_status;
-    s.ticks.hi = TICKS_READ() - start;
-    return s;
-}
-
-static void dmem_read_once(struct dmem_read_run *r, uint32_t start)
+static void sample_dmem_read(struct dmem_read_run *r, uint32_t start)
 {
     volatile const uint32_t *const word = short_sp_dmem + RSP_STARTUP_SUM / 4;
-    uint32_t before, after, data;
-    /* Start in the first half of an I-cache line so the trailing Count
-     * read has room before the next line fetch. SP_STATUS stays outside. */
+    uint32_t pre_open, pre_status, pre_close, open, data, close, cause;
+    uint32_t post_open, post_status, post_close;
+
+    /* Keep the three samples in registers. Writing the pre-status record
+     * here would let a cache allocation or victim writeback reach the
+     * measured DMEM read. Keep the old warm spacing and line boundary. */
     __asm__ volatile(
         ".balign 32\n\t"
-        "mfc0 %0,$9\n\t"
-        "lw %1,0(%3)\n\t"
-        "or %1,%1,$0\n\t"
-        "mfc0 %2,$9"
-        : "=&r"(before), "=&r"(data), "=&r"(after) : "r"(word) : "memory");
-    r->read = (struct bracket){before - start, after - start};
+        "nop; nop; nop\n\t"
+        "mfc0 %[pre_open],$9\n\t"
+        "lw %[pre_status],0(%[status])\n\t"
+        "mfc0 %[pre_close],$9\n\t"
+        ".rept 18; nop; .endr\n\t"
+        "mfc0 %[open],$9\n\t"
+        "lw %[data],0(%[word])\n\t"
+        "or %[data],%[data],$0\n\t"
+        "mfc0 %[close],$9\n\t"
+        "nop; nop; nop\n\t"
+        "mfc0 %[cause],$13\n\t"
+        ".rept 11; nop; .endr\n\t"
+        "mfc0 %[post_open],$9\n\t"
+        "lw %[post_status],0(%[status])\n\t"
+        "mfc0 %[post_close],$9"
+        : [pre_open] "=&r"(pre_open), [pre_status] "=&r"(pre_status), [pre_close] "=&r"(pre_close),
+          [open] "=&r"(open), [data] "=&r"(data), [close] "=&r"(close), [cause] "=&r"(cause),
+          [post_open] "=&r"(post_open), [post_status] "=&r"(post_status), [post_close] "=&r"(post_close)
+        : [status] "r"(sp_status), [word] "r"(word)
+        : "memory");
+    r->before = (struct dmem_busy_sample){{pre_open - start, pre_close - start}, pre_status};
+    r->read = (struct bracket){open - start, close - start};
+    r->after = (struct dmem_busy_sample){{post_open - start, post_close - start}, post_status};
     r->remaining = data;
-    r->returned_ip2 = dma512_ip2();
+    r->returned_ip2 = (cause & 0x400u) != 0;
 }
 
 static bool measure_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned phase)
@@ -4333,9 +4344,7 @@ static bool measure_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned ph
     const uint32_t start = TICKS_READ();
     launch_dma512(&r->release, start);
     wait_until(start, dmem_read_checkpoints[phase]);
-    r->before = dmem_read_busy(start);
-    dmem_read_once(r, start);
-    r->after = dmem_read_busy(start);
+    sample_dmem_read(r, start);
 
     r->irq.lo = r->read.hi;
     do {
