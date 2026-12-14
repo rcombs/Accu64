@@ -5582,3 +5582,296 @@ USB batch 2 and was visually inspected. The ROM, EEPROM fixture, complete
 USB transcripts, summary framebuffer, source patch including new files,
 host logs and investigation captures are retained by ROM digest. This is
 development validation; it does not claim a rebase or landing qualification.
+
+
+## Controller access and optical diagnostic exports
+
+The final candidate built from `665eb877` plus the diagnostic-access and PI
+launch-epoch fixes has ROM SHA-256
+`fe83b1644475a70a53bddd74fb50665e76b5784aaadfcd05514c6eb44abfa1d1`.
+It used libdragon `e356bf3f56f7`, the original NTSC console with Expansion Pak,
+direct SummerCart64 boot, four neutral controller responders, and an isolated
+4 Kbit EEPROM image.
+
+Cold Default and same-boot warm `ALL` each completed 1,090 rows with
+352 matches, 63 overlapping Exact/Timing matches, 145 other in-range timings,
+303 observations, 226 expected skips and one expected fault. Both passed
+with zero failures and zero unexpected skips. The prepared baseline was
+not booted under the clean-candidate rule.
+
+On the export-only precursor, SHA-256
+`418c267b53ccc30db87f8af0a6bc9b44a1a4b4aa5e66cc6e55413837375c808d`,
+recorded controller input exercised all four catalog settings and selected
+#419's idle scope from its variant menu. The same menu exposes named profiles,
+numeric scopes and register addresses without controller text entry. USB
+framebuffer captures were decoded independently and compared with USB data:
+
+| Export | Bytes | Comparison |
+| --- | ---: | --- |
+| #419 idle scope | 4,160 | First/last chunks and whole-capture CRC |
+| #1010 text diagnostics | 1,168 | Complete reassembly and CRC |
+| #1038 refresh comparison | 17,439 | First/last chunks and whole-capture CRC |
+| #1497 raw capture | 861,064 | First/last chunks and whole-capture CRC |
+| Cold #1508 scope `00000007`, including ASMB header | 198,636 | First/last chunks and whole-capture CRC |
+
+The host suite ran 128 tests: 125 passed and three optional Data Matrix tests
+were skipped without zxing-cpp. Its checks include large binary reassembly,
+text windows beyond 64 KiB, and menu/USB selector agreement. Version 1 optical
+trace decoding remains covered alongside the version 2 encoder.
+
+The precursor missed #1443's PI timing bounds by 18 and 22 Count in the
+full cold and warm suites, while the unchanged baseline passed. A cached
+return-address reload moved the epoch after the detecting VI read. The
+final assembly helper captures Count before branching, storing the stamp
+and returning. Four scoped reruns passed all 216 timing brackets, including
+a repeat after the phase, audio and cause profiles. Those profiles completed
+144, 96 and 192 trials respectively with no failed checks. The timing bounds,
+grader and 24-Count launch delay are unchanged.
+[Cause and matched measurements](contention.md#cache-independent-vi-launch-epoch)
+
+This validates the changes on the stated base; it does not claim a rebase
+or merge onto a newer main revision.
+
+Exact ROMs, ELFs, the source patch, complete suite transcripts, raw packets,
+controller recordings, and optical comparison metadata are archived in
+`export-parity-01a26ff4/` on the validation drive.
+
+## Whole-output optical compression and format selection
+
+The follow-up candidate uses ROM SHA-256
+`60bc21b161147d8e9ac6bbb641fadee99b4f32976a8f3cf96cc7234d0e1a3203`,
+built on the same base with libdragon `e356bf3f56f7`. The original NTSC
+console, Expansion Pak, direct SummerCart64 boot, four neutral controllers
+and isolated 4 Kbit EEPROM fixture are unchanged.
+
+Cold Default and same-boot warm `ALL` each complete 1,090 rows with zero
+failures and zero unexpected skips. The prepared baseline is not booted
+under the clean-candidate rule. Host validation passes all 132 tests,
+including actual Data Matrix photo and FFmpeg video round trips, with no
+optional skips. The ROM CRC and whitespace checks pass.
+
+AT64 version 4 compresses each complete export before splitting it into
+136-byte transport chunks. Its 32 KiB history spans records and screens.
+Native binary reports remain binary and text diagnostics reconstruct the
+original text. Hue is the default; C-right cycles through Hue, Mono and
+Data Matrix in both normal and cold-mailbox views. Encoding state is freed
+before running hardware tests.
+
+The transport precursor, ROM SHA-256
+`a8a3211451957f49e6c9ddb073b0316b0218d901fe7f4119b62e739ff64ab4ab`,
+was exercised with recorded controller input and native USB framebuffer
+captures. All Hue screens were decoded, reassembled, and compared byte for
+byte with the USB export:
+
+| Export | Original bytes | Encoded bytes | Hue screens |
+| --- | ---: | ---: | ---: |
+| #1010 text diagnostics | 1,168 | 316 | 1 |
+| #1497 raw capture | 861,064 | 108,825 | 58 |
+| Cold #1508 scope `00000007`, including ASMB header | 198,636 | 47,450 | 25 |
+
+Both ends of each encoded stream also match the Mono and Data Matrix
+frames. Mode switching and autoplay work in normal and cold viewers.
+These checks validate framebuffer content and controls; they do not measure
+camera or display reliability. The final build adds redraw-cache guards
+and the RSP launch correction described below. Host tests cover sequential
+reads, repeated redraws, backward seeks, reads larger than the cache,
+incompressible fallback and large uncached streams.
+
+Intermediate builds exposed a cold first-launch problem in #1025: the
+Count-to-SP-release bracket included an instruction fetch and grew to
+57–59 Count, moving a paired contrast up to six Count outside its existing
+bounds. Preserving the precursor's code placement did not solve it. The
+final 32-byte aligned CPU helper keeps the opening Count read, SP release
+and closing Count read in one I-cache line and stores the width afterward.
+Three explicit #1025 runs on the final ROM pass with all launch brackets
+one or two Count wide. The RSP programs, polling cadence, timing bounds
+and contrast checks are unchanged. #1443 also passes its original timing
+bands on the final ROM, retaining the earlier PI launch-epoch correction.
+
+Exact ROMs, ELFs, source including new files, USB transcripts, controller
+recordings, all optical frames and failed intermediate controls are retained
+in `export-parity-01a26ff4/whole-stream-60bc21b16114.tar.gz` on the
+validation drive. This records development validation on `665eb877` plus
+the archived changes; it does not claim a rebase or merge.
+
+## Generic controller parameter forms
+
+The parameter-form follow-up uses ROM SHA-256
+`d4a0d34d9816538873793f08279a3f14be17d19a3565713a0698783667e5ed98`,
+with libdragon `e356bf3f56f7` and the same original NTSC console, Expansion
+Pak, SummerCart64 direct boot, neutral four-port controller fixture and
+isolated 4 Kbit EEPROM seed.
+
+The shared schema in `run_options.h` describes named choices, bounded
+numeric fields with units, conditional bounds and profiles enabling subsets
+of fields. The renderer and input handler have no test-specific branches.
+#1467 now declares observer read order, END reference and delay separately;
+short TMEM, FullSync and freeze are named profiles, with a separate freeze
+observer. Packing happens only when queuing the ordinary RUN command.
+Controller text entry is not involved.
+
+Recorded controller input on the final ROM exercised choice changes,
+second-END delay bounds, maximum selection, decimal-place editing,
+cancellation, reopening the form, first-END clamping and all short profiles.
+The chosen CLOCK/TMEM, second-END, 896-Count settings produced selector
+`03010380` in the 6,992-byte USB report; all functional checks passed.
+Editing profiles and backing out left that retained capture unchanged.
+Native USB framebuffer screenshots were visually checked. Existing #1443
+profile entries remained accessible.
+
+Host validation passes all 132 tests without skips. It checks encoding of
+all 67,069 supported #1467 combinations against the USB validator, range
+changes, inactive fields and an unrelated synthetic schema with sparse
+choice values. Cold Default and same-boot warm ALL each complete 1,090 rows
+with no failures or unexpected skips. The prepared pre-form baseline is not
+booted under the clean-candidate rule. No test programs, scoring rules or
+timing bounds changed in this follow-up. The main frame remains 24,632
+bytes, with result rows at offset 56 and the dynamic reservation at 2,904
+bytes. ROM CRC and whitespace checks pass.
+
+The exact final ROM, ELF, EEPROM seed, source including new files, host
+checks, complete suite transcripts, controller recordings and native
+screenshots are archived in
+`export-parity-01a26ff4/parameter-forms-d4a0d34d9816.tar.gz` on the validation
+drive. This is development validation on the existing base and changes;
+it does not claim a rebase or merge.
+
+## Test-owned parameter schemas
+
+The ownership follow-up uses ROM SHA-256
+`4317893330226a411e04805a1040e10288eaefbff6aa2b385b83c81dca850e4f`
+with libdragon `e356bf3f56f7` on the same original NTSC console, Expansion
+Pak, direct SummerCart64 boot, neutral four-port fixture and isolated
+4 Kbit EEPROM seed.
+
+Test-specific fields, labels, limits and profiles now live in
+`rdp_load_pipe_status.c`, referenced by `.options` in its `ACCU_TEST_TABLE`
+entry. The common form engine has no test-ID registry or test-specific
+declarations. Schema IDs were removed; dispatch uses the selected test
+descriptor. `accu_test` descriptors are now 24 bytes, and registry generation,
+resident overlay catalogs and runtime overlay validation use that layout.
+Catalog generation retains each schema and all its dependencies in resident
+storage, alongside optional reporting callbacks.
+
+Host validation passes all 135 tests without skips. New coverage checks
+that reporters and schemas coexist in a resident catalog, schema choices
+and labels stay resident transitively, absent schemas remain optional,
+and invalid schema linkage is rejected. Exhaustive checks of all 67,069
+selector combinations still pass through the actual test table's pointer.
+The final ELF places the schema, fields, choices and limits in resident
+`.rodata`; the main frame remains 24,632 bytes with rows at offset 56 and
+the dynamic reservation at 2,904 bytes.
+
+Recorded controller input on the final ROM repeats the form checks and
+produces selector `03010380` with all functional checks passing. The form
+remains accessible after running #1025, which replaces its measurement
+overlay. Explicit #1025 and #1443 runs pass their original timing bounds.
+The capture runner's post-run assertion initially examined earlier PENDING
+reports; offline checking of the saved final report confirms both scoped
+timing results pass. The original assertion failure and corrected evidence
+check are retained.
+Cold Default and same-boot warm ALL each complete 1,090 rows without
+failures or unexpected skips. The prepared pre-ownership baseline is not
+booted under the clean-candidate rule. No timing bounds were changed.
+
+The developer documentation and AGENTS.md define the test table as the
+sole registration point connecting common code with individual test IDs.
+The exact ROM, ELF, EEPROM seed, source, residency proof, controller
+recordings, screenshots and complete transcripts are archived in
+`export-parity-01a26ff4/test-owned-schemas-431789333022.tar.gz` on the
+validation drive. These are development checks on the existing base and
+changes, without a rebase or merge claim.
+
+## Descriptor-owned harness policies
+
+The follow-up common-code audit moves runner preparation, batch eligibility,
+FAST classification, catalog settings, numeric scopes, named aliases,
+startup and fault services, stack requirements, retained capture access,
+result labels, trace actions and qualified overlay placement rules into
+metadata referenced by the owning `ACCU_TEST_TABLE` entries. Shared code
+consumes descriptors and generated indexes rather than naming individual
+tests. The build also exports descriptor properties for portable host
+report checks.
+
+The migration audit compares all 1,094 compiled registrations with the
+pre-refactor ROM: names, observation/on-demand/Expansion Pak properties,
+runner flags, all 54 numeric selector definitions, all 14 named variants
+and automatic trace order match. The generated stack reservation remains
+2,904 bytes; the main frame remains 24,632 bytes with result rows at offset
+56. All 142 host tests pass without skips, including exhaustive selection
+of all 67,069 load-status combinations, metadata residency, service/storage
+deduplication, table-driven linker placement and the common-dispatch ID guard.
+
+An initial candidate exposed two under-aligned SI wait entry points as
+faults in #586 and #587, plus a cold-batch lower-bound miss of 16 Count in
+#1431. The matched pre-refactor baseline passed both full batches. Explicit
+word alignment fixes the SI routines, and the overlay generator now aligns
+all executable input sections to words. Comparing the initial and aligned
+controls shows that only the SI overlay changed; the resident ROM prefix
+and every other overlay were byte-identical. Both scoped cold #1431
+controls pass, and the aligned candidate passes both full batches. The
+original failed candidate and matched controls are retained as evidence.
+No acceptance bounds were changed.
+
+The final ROM has SHA-256
+`69b5e6cda85711d82f8915ed27e6aacbe8dc8f06878ea5e1e0ee52cfcac51933`,
+built with the pinned SDK on the existing `665eb877` base and the preceding
+export/UI changes. Cold Default and same-boot warm ALL each complete
+1,090 rows with no failures or unexpected skips on the original NTSC
+console with Expansion Pak, direct SummerCart64 boot, the approved
+four-port controller receiver and an isolated 4 Kbit EEPROM seed. Under
+the clean-candidate rule, the prepared pre-refactor baseline is not booted
+again for this final build. These are development checks without a rebase
+or merge claim.
+
+The controller/USB audit also exposed a pre-existing cleanup bug in #1507's
+`parcels` profile: a subsequent `SHOW 1467` rendered no new frame and a
+pending screenshot prevented further USB commands. Matched short controls
+reproduce this on both the pre-refactor baseline and the descriptor-policy
+precursor. No incomplete screenshot frame reached the host, and a follow-up
+REPORT was not received by the ROM. The profile registered several cleanup
+callbacks even though `accu_on_cleanup` retains only the last one, dropping
+RDP, SP and video restoration when adding interrupt-mask cleanup.
+
+The correction stays in the owning mapped-SP test group. One callback
+combines device/video and interrupt-mask restoration; late-parcel and
+release-phase callbacks also restore their signal state. Each is registered
+before preparation can exit early. A native regression test executes the
+actual preparation prefixes and cleanup callbacks for all three profiles,
+checking that mask registration cannot discard device/video restoration.
+The corrected transition passes without a screenshot retry. The corrected
+ROM changes only the mapped-SP overlay relative to the precursor; its
+resident image and all other overlay images are byte-identical. The full
+cold/warm results above cover this corrected ROM. No timing bounds changed.
+
+On the corrected ROM, all 14 named variants and sampled numeric selectors
+pass, invalid selections are rejected without running hardware, and catalog
+visibility follows both the controller menu and `CONFIG`. Explicit `parcels`,
+late-parcel (`00000004`) and release-phase (`00000008`) runs each leave the
+next options menu usable. The complete original variant sequence now reaches
+the form, whose controller fields again produce selector `03010380` with
+passing functional checks. Cancellation retains the raw capture, the form
+survives replacement of its overlay, and explicit #1025/#1443 runs pass their
+unchanged timing bounds. Boot #1350's retained bytes remain identical after
+another test runs.
+
+The custom collector then received only the beginning of a USB result
+report, stopping at #415 while preparing export validation. That incomplete
+report and the original runner failure are preserved. The completed
+controller checks and earlier complete timing reports were recovered from
+the saved transcript; the export comparison is repeated in a fresh boot.
+
+The fresh final-ROM export run passes without report recovery or retries.
+Complete Hue reconstruction matches the USB bytes for the 1,168-byte text
+trace, 17,433-byte cadence trace and 861,064-byte raw capture (58 Hue
+screens). Mono and Data Matrix endpoints decode successfully, and their
+sampled packet payloads match the corresponding Hue packets. The
+23,016-byte edge trace also passes its sampled screen/mode checks. These
+checks use native USB framebuffer captures.
+
+The exact final ROM, ELF, EEPROM seed, source snapshot, generated metadata,
+parity audit, complete reports, controller recordings, framebuffers,
+optical comparisons and failed intermediate/matched controls are archived
+in `export-parity-01a26ff4/descriptor-policies-69b5e6cda857.tar.gz` on the
+validation drive. The archive includes the incomplete-report collector
+failure as well as the successful final runs.

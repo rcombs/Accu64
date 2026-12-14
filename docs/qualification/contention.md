@@ -1356,6 +1356,40 @@ and both ROMs. The earlier archive under
 `ad63ee805f6056a797768cb8b1b0b9ac4cb384a5a6e58afedff0af9e14103197`
 retains the branch-placement controls and raw packets.
 
+### Cache-independent VI launch epoch
+
+The diagnostic-export changes on `665eb877` moved the SDK's
+`__boot_consoletype` from `80065A8C` to `8006725C`. The PI line-wait
+helper reads that global to calculate its timeout. Its new D-cache index,
+`1250`, aliases the saved return address at `807F9258` in `settle_video`.
+The compiler reloads that return address before the subsequent Count read.
+The main stack and the PI measurement instruction addresses were unchanged.
+
+Matched instrumented baseline and candidate ROMs recorded the interval
+from the successful VI sample's branch delay slot to the epoch, plus the
+stack position. After each run's first trial, all 105 baseline intervals
+were 3 Count; the candidate's 105 intervals were 59–67 Count. The stack
+position matched. This moved the DMA schedule relative to scanout even
+though the saved issue brackets remained only two Count wide. Moving
+the cartridge fixture, moving the epoch datum, retaining it across the
+DMA, and prefilling the complete measurement code did not fix that delay.
+A matched diagnostic control replaced only the conflicting load with its
+known N64 value. All 35 subsequent warm intervals returned to 3 Count,
+and every original timing bracket passed.
+
+The final helper captures VI and Count in one assembler-checked 32-byte
+I-cache line, before branching, storing the epoch or returning. Its timeout
+and poll state stay in registers. Four scoped runs of ROM
+`fe83b1644475a70a53bddd74fb50665e76b5784aaadfcd05514c6eb44abfa1d1`
+passed all 216 original timing brackets, including a repeat after the phase,
+audio and cause profiles. Those profiles completed 144, 96 and 192 trials
+respectively with no failed checks. The previously failing visible +2
+first-block brackets span 36,773–36,803 Count, and the visible +256
+second-block brackets span 36,678–36,710 Count. No timing band or the
+existing 24-Count launch delay changed.
+
+[Integrated validation](landing.md#controller-access-and-optical-diagnostic-exports)
+
 ### Phase-matched PI publication at offset 192
 
 ROM `1e05d0b90e93d38a5d95e4c6a451845292a36b5511445cc8339ce72470954ce3`
