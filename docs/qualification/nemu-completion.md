@@ -2,6 +2,9 @@
 
 [Coverage and reproduction](../instruction-semantics.md)
 
+The temporary call-graph checker described in this historical record has
+since been replaced by a [self-contained copied assembly image](graphics-wrap-image.md).
+
 Qualification date: 2026-12-14.
 
 ## Source and setup

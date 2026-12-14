@@ -19,7 +19,7 @@ transcripts with the run record, along with any baseline comparison.
 The README screenshots were captured from the framebuffer over
 SummerCart64 USB on an original NTSC N64. The summary, results, and
 timing detail packets matched the corresponding USB reports.
-[Screenshot ROM and verification](qualification/nemu-completion.md#screenshots-builds-and-evidence) ·
+[Screenshot ROM and verification](qualification/graphics-wrap-image.md#screenshots-and-evidence) ·
 [Photo-mode verification](qualification/landing.md#data-matrix-photo-mode)
 
 ## Calibration evidence
@@ -29,6 +29,7 @@ timing detail packets matched the corresponding USB reports.
 | Instruction and short DMA semantics | [CPU, cache/TLB, COP1, RSP and PI matrices](qualification/instruction-semantics.md) |
 | Extended CPU semantics | [Merge memory, Random/Wired, coprocessor usability, reverse endian and FP corpus](qualification/cpu-coverage-depth.md) |
 | Remaining nemu64 coverage | [Decoder, control flow, code publication, CP0, scalar RSP, COP1 modes and stress sweeps](qualification/nemu-completion.md) |
+| Measurement containment | [Self-contained graphics wrap image and original timing limits](qualification/graphics-wrap-image.md) |
 | USB screenshots | [Warm-summary fix and branch launch preparation](qualification/warm-summary.md), [original command timing controls](qualification/usb-screenshot-timing.md) |
 | Startup | [Boot, IPL3, and initial hardware state](qualification/boot.md) |
 | CPU | [Instructions, exceptions, and refill timing](qualification/cpu.md) |
