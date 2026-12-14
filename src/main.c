@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <system.h>
 #include <usb.h>
 #include "build_id.inc"
 #include "test_count.inc"
@@ -96,7 +97,7 @@ static struct {
     void *context;
     bool playing, automatic, parked;
 } trace_view;
-enum { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_CATALOG };
+enum { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_EEPROM, TEST_SET_CATALOG };
 static unsigned selected_set;
 static unsigned test_set_count(void)
 {
@@ -553,26 +554,41 @@ static __attribute__((noinline)) void export_ident_line(struct text_chunk *chunk
               e->controller_styles[2], e->controller_styles[3], e->build);
 }
 
-static void publish_pages(void)
+static void begin_export(unsigned version, unsigned pages)
 {
     progress("EXPORT BEGIN", generation);
     accu_export.ready = 0;
     data_cache_hit_writeback(&accu_export, 16);
-    accu_export.version = 2;
+    accu_export.version = version;
     accu_export.generation = generation;
-    accu_export.pages = page_count();
-    const struct accu_summary summary = accu_summarize(rows, row_count);
-    accu_summary_identified(accu_export.packet[0], &summary, generation, &export_identity);
-    for (unsigned page = 0; page < page_count(); ++page) {
-        progress("EXPORT PAGE", page + 1);
-        memset(accu_export.packet[page + 1], 0, ACCU_PACKET_MAX);
-        accu_packet(accu_export.packet[page + 1], rows + page * ACCU_PAGE_SIZE, page_rows(page),
-                    page, page_count(), generation);
-    }
+    accu_export.pages = pages;
+}
+
+static size_t export_result_page(unsigned page, const struct accu_row *entries, unsigned count)
+{
+    uint8_t *const packet = accu_export.packet[page + (accu_export.version == 2)];
+    memset(packet, 0, ACCU_PACKET_MAX);
+    return accu_packet(packet, entries, count, page, accu_export.pages, generation);
+}
+
+static void finish_export(void)
+{
     data_cache_hit_writeback(&accu_export, sizeof accu_export);
     accu_export.ready = COMPLETE_MAGIC;
     data_cache_hit_writeback(&accu_export, 16);
     progress("EXPORT END", generation);
+}
+
+static void publish_pages(void)
+{
+    begin_export(2, page_count());
+    const struct accu_summary summary = accu_summarize(rows, row_count);
+    accu_summary_identified(accu_export.packet[0], &summary, generation, &export_identity);
+    for (unsigned page = 0; page < accu_export.pages; ++page) {
+        progress("EXPORT PAGE", page + 1);
+        export_result_page(page, rows + page * ACCU_PAGE_SIZE, page_rows(page));
+    }
+    finish_export();
 }
 
 static void publish(void)
@@ -817,8 +833,9 @@ static unsigned export_end(unsigned start, enum export_view view)
 {
     if (!export_is_grid(view))
         return start + 1;
-    const unsigned preface = start == 0;
-    return start + accu_grid_fit(accu_export.packet + start + 1 - preface,
+    const unsigned summary = accu_export.version == 2;
+    const unsigned preface = summary && start == 0;
+    return start + accu_grid_fit(accu_export.packet + start + summary - preface,
                                  accu_export.pages - start + preface, view == EXPORT_HUE) - preface;
 }
 
@@ -857,8 +874,9 @@ static void draw_export(surface_t *screen, const struct screen_style *style,
     } else {
         first = export_start(page, view);
         end = export_end(first, view);
-        preface = first == 0 && export_is_grid(view);
-        packets = accu_export.packet + first + 1 - preface;
+        const unsigned summary_slot = accu_export.version == 2;
+        preface = summary_slot && first == 0 && export_is_grid(view);
+        packets = accu_export.packet + first + summary_slot - preface;
         if (end == first + 1)
             snprintf(label, sizeof label, "%s %u/%" PRIu32, name, first + 1, accu_export.pages);
         else
@@ -873,6 +891,10 @@ static void draw_export(surface_t *screen, const struct screen_style *style,
     if (export_is_grid(view)) {
         accu_draw_grid(screen, packets, end - first + preface, hue);
     } else {
+        _Static_assert(ACCU_TRACE_OVERHEAD + 4 * ACCU_TRACE_PAGE_WORDS <= ACCU_DM_CAPACITY,
+                       "EEPROM trace page exceeds Data Matrix capacity");
+        _Static_assert(ACCU_TRACE_OVERHEAD + ACCU_CART_HEADER_BYTES <= ACCU_DM_CAPACITY,
+                       "Cartridge header exceeds Data Matrix capacity");
         draw_datamatrix_packet(screen, packets[0], accu_grid_packet_size(packets[0]));
     }
 }
@@ -892,6 +914,7 @@ static void draw_splash(surface_t *screen, unsigned seconds)
     draw_text(screen, &style, 16, 120, style.warning, "disabled during testing.");
     draw_button(screen, &style, 16, 160, "START", "Run now");
     draw_button(screen, &style, 16, 180, "B", "Skip to main menu");
+    draw_button(screen, &style, 16, 200, "C-left", "EEPROM cartridge swap");
     display_show(screen);
 }
 
@@ -1227,19 +1250,22 @@ static void render(surface_t *screen)
     }
     if (choosing_set) {
         draw_text(screen, &style, 10, 10, style.label, "Accu64   TEST SETS");
-        for (unsigned i = 0; i < test_set_count(); ++i) {
+        const unsigned count = test_set_count();
+        for (unsigned i = 0; i < count; ++i) {
             const int y = 32 + 18 * i;
             if (selected_set == i)
                 draw_text(screen, &style, 10, y, style.value, ">");
             char label[40];
             const struct accu_catalog_setting *setting = i < TEST_SET_CATALOG ? NULL : accu_catalog_setting(i - TEST_SET_CATALOG);
             if (setting) snprintf(label, sizeof label, "%s: %" PRIu32, setting->name, accu_catalog_value(setting));
-            else snprintf(label, sizeof label, "%s", i == TEST_SET_FAST ? "Fast suite" : "Default suite");
+            else snprintf(label, sizeof label, "%s", i == TEST_SET_EEPROM ? "EEPROM cartridge swap" :
+                          i == TEST_SET_FAST ? "Fast suite" : "Default suite");
             draw_text(screen, &style, 26, y, style.value, label);
         }
-        draw_button(screen, &style, 10, 145, "A", selected_set < TEST_SET_CATALOG ? "Run" : "Change");
-        draw_button(screen, &style, 74, 145, "B", "Back");
-        draw_button(screen, &style, 10, 156, "D-pad", "Select");
+        const int footer = 37 + 18 * count;
+        draw_button(screen, &style, 10, footer, "A", selected_set < TEST_SET_CATALOG ? "Run" : "Change");
+        draw_button(screen, &style, 74, footer, "B", "Back");
+        draw_button(screen, &style, 10, footer + 11, "D-pad", "Select");
         return;
     }
     if (results_view != EXPORT_TEXT) {
@@ -1517,6 +1543,8 @@ static void report_config(void)
     text_line(&chunk, "\n");
     flush_text(&chunk);
 }
+
+#include "eeprom_swap_menu.inc"
 
 static void shuffle_order(uint16_t *order, unsigned count, uint32_t *seed)
 {
@@ -1902,6 +1930,10 @@ static bool startup_countdown(void)
             return false;
         joypad_poll();
         joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+        if (buttons.c_left) {
+            eeprom_swap_mode();
+            return false;
+        }
         if (buttons.b)
             return false;
         unsigned elapsed = (uint32_t)(TICKS_READ() - start) / TICKS_FROM_MS(1000);
@@ -2157,6 +2189,9 @@ int main(void)
                 selected_set = (selected_set + 1) % test_set_count();
             if (buttons.b || buttons.c_left) {
                 choosing_set = false;
+            } else if ((buttons.a || buttons.start) && selected_set == TEST_SET_EEPROM) {
+                choosing_set = false;
+                eeprom_swap_mode();
             } else if (buttons.a && selected_set >= TEST_SET_CATALOG) {
                 change_test_setting();
             } else if ((buttons.a || buttons.start) && selected_set < TEST_SET_CATALOG) {

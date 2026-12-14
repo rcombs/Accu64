@@ -179,7 +179,11 @@ class VideoDecodeTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             source = Path(directory) / "capture.mkv"
             output = Path(directory) / "report.json"
-            stacked = frame([packet(pages=2), packet(page=1, pages=2, ids=(2,))])
+            words = [0, 585, 64, 0, 0, 10, 1, 0, 0, 200] + [0] * 12
+            trace = decode.HEADER.pack(b"EE64", 1, len(words), 1, 2, 1)
+            trace += struct.pack(">22I", *words)
+            trace = (trace + struct.pack(">I", zlib.crc32(trace))).ljust(200, b"\0")
+            stacked = frame([packet(pages=2, ids=(585,)), trace])
             images = [bytes(320 * 240), stacked.data, stacked.data]
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo",
                             "-pixel_format", "gray", "-video_size", "320x240",
@@ -191,9 +195,9 @@ class VideoDecodeTests(unittest.TestCase):
             report = json.loads(output.read_text())
             self.assertEqual(report["sampled_frames"], 3)
             self.assertEqual(report["valid_frames"], 2)
-            self.assertEqual(report["batches"][0]["counts"]["match"], 2)
+            self.assertEqual(report["batches"][0]["counts"]["match"], 1)
             self.assertTrue(report["batches"][0]["complete"])
-            self.assertEqual(report["batches"][0]["pages"][1]["data"]["results"][0]["id"], 2)
+            self.assertEqual(report["batches"][0]["pages"][1]["data"]["trace"]["upper_count"], 200)
             # Incorrect explicit geometry must produce a failing, readable report.
             result = subprocess.run(command + ["--grid", "0", "0", "3", "3"],
                                     capture_output=True)

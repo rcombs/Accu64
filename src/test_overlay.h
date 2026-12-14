@@ -9,5 +9,6 @@
 #define ACCU_CATALOG(table) accu_catalog_##table
 
 accu_test_fn accu_overlay_test(const struct accu_test *);
+bool accu_overlay_pin(const struct accu_test *);
 #endif
 #endif
