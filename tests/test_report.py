@@ -465,6 +465,18 @@ class ReportTest(unittest.TestCase):
         rows[575] = ("DIFFERENT", (1, 0, 0), "bad fixture data")
         self.assertEqual({r[0] for r in check_text.issues(rows)}, {547, 570, 575, 1361})
 
+    def test_descriptor_owned_on_demand_skips(self):
+        rows = {1: ("EXPECTED", (0x24, 0, 0), "BREAK")}
+        # Current descriptors must work without editing a second host ID list.
+        ids = [r["id"] for r in check_text.TEST_POLICY
+               if r["on_demand"]]
+        self.assertTrue(ids)
+        for test_id in ids:
+            rows[test_id] = ("SKIPPED", (0x100000, 0, 0), "stress")
+        self.assertEqual(check_text.issues(rows), [])
+        rows[ids[0]] = ("SKIPPED", (1, 0, 0), "setup failed")
+        self.assertEqual([r[0] for r in check_text.issues(rows)], [ids[0]])
+
     def test_expansion_skips_require_base_ram_and_an_expansion_case(self):
         rows = {
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),

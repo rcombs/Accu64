@@ -16,8 +16,10 @@ ON_DEMAND_IDS |= frozenset({417, 1524, 1528, 1530, 1531}) | frozenset(range(412,
 ROM_PROBE_IDS = range(1400, 1517)
 EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045, 1047,
                            1048, 1049, 1050, 1106, 1107, 1108, 1112, 1462, 1463, 1505, 1512, 1527}) | frozenset(range(393, 400))
-FAST_SKIP_IDS = frozenset(row["id"] for row in json.loads(
-    (Path(__file__).resolve().parent / "data/test_policy.json").read_text())["tests"] if row["flags"] & 2)
+TEST_POLICY = json.loads((Path(__file__).resolve().parent / "data/test_policy.json").read_text())["tests"]
+# Keep historical IDs above for archived ROMs; current policies belong to descriptors.
+ON_DEMAND_IDS |= frozenset(row["id"] for row in TEST_POLICY if row["on_demand"])
+FAST_SKIP_IDS = frozenset(row["id"] for row in TEST_POLICY if row["flags"] & 2)
 HISTORICAL_FAST_SKIP_IDS = frozenset(range(412, 416)) | frozenset(range(824, 836))
 
 
