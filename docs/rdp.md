@@ -7574,3 +7574,35 @@ raw MI.DP. A sparse frontier interval uses the last below-threshold
 read and the first at-or-above-threshold read. An exact +240 value
 is recorded separately. The IA16 endpoint grade uses its own cold
 hardware bands. #1128 retains its repeated nonzero-DXT workload.
+
+### NZC1 no-Z CPU read contention
+
+Select **No-Z CPU reads** in #1510's C-up options or send
+`RUN 1510 00000013` followed by `RAW 1510`. NZC1 submits one mapped
+range of 96 generated RGBA16 shade/texture triangles (opcode `0E`,
+`SET_OTHER_MODES EF882C3F 00552048`) and a FullSync. Each triangle
+paints the same 96×24 rectangle with resident TMEM. The RSP is halted
+throughout the range. The color and depth planes begin at physical
+`0x3c8020` and `0x4c0020` and the depth clear stays intact.
+
+From warmed cached assembly, the CPU makes one observation per 384 or
+768 Count at the same instruction address. It either consumes a
+register value, reads DPC_STATUS, or issues an uncached LHU. The LHU
+reads outside the draw at `0x3c99e0`, in a 2 KiB page touched by the
+draw, or at either congruent guard `0x5c99e0` or `0x7c99e0`. All three
+hold the same value and are checked before and after. The offsets
+describe physical placement without assuming a device or bank decode.
+
+Each observer runs independently with either terminal DPC_CURRENT
+or raw MI.DP as its endpoint, with ordinary Count pacing and no
+sample stores in the timed loop. The 320-wide VI remains programmed
+with a passing vertical window. Two reciprocal visits cross H_START
+zero and open at observed half-lines 194 and 426. Only phase-matched
+pairs contribute signed contrasts. The ROM checks render and device
+guards, the observed launch, and the calibrated signed contention
+of each observer against its register sham.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 nzc1.z64 1510 00000013
+python3 -B tools/check_rdp_no_z_contention.py --check nzc1.raw
+```

@@ -2966,3 +2966,22 @@ decodes either packet. The LIA1 decoder reports raw taps, the +240-byte
 frontier bracket, and signed size, beam and upload-minus-mask intervals.
 Paired intervals are emitted when the measured launch brackets intersect.
 [Fixture](rdp.md#ia16-dxt-512-loadblock-intake)
+
+### NZC1 no-Z CPU read contention
+
+#1510 parameter `00000013` exports NZC1 v1 with a 60-byte header and
+160 fixed 224-byte rows. The raw packet includes the physical command,
+surface and sampler addresses, then both run orders. Each row contains
+the observer address, VI readbacks, before/after halfword guards, final
+DP/MI/ACK and surface and command hashes, and the raw Count brackets.
+The sampler records the preceding and opening beam values, the
+subsequent END offer, first and last CPU sample apertures, last negative
+and first positive endpoint bounds, and the beam after the timed loop.
+
+`tools/check_rdp_no_z_contention.py` decodes USB or extracted mailbox
+payloads, including partial captures. It reports realized launch
+intersections and signed intervals from the original endpoint brackets.
+Terminal CURRENT and raw MI.DP use separate rows. Signed placement
+comparisons pair against the register sham and the same-page LHU within
+one phase and visit. Open-minus-closed scanout remains identifiable as
+a separate comparison.
