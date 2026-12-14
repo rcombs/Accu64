@@ -155,3 +155,17 @@ accu_rfo_break:
     break   0
     nop
 accu_rfo_worker_end:
+
+    .section .rodata.accu64.after_scopes.final.49.rdp_restart_offer,"a",@progbits
+    .balign 4
+    .globl accu_rdo_first, accu_rdo_first_end, accu_rdo_start, accu_rdo_first_break
+accu_rdo_first:
+    lw      $1,0x30($0)
+    nop
+accu_rdo_start:
+    mtc0    $1,$8
+    nop
+accu_rdo_first_break:
+    break   0
+    nop
+accu_rdo_first_end:

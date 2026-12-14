@@ -77,15 +77,15 @@ RFO_CODE static unsigned rfo_pc(const uint32_t *label)
     return RFO_IMEM + (label - accu_rfo_worker) * 4;
 }
 
-RFO_CODE static void rfo_prepare_worker(const struct rfo_row *r, uint32_t end)
+RFO_CODE static void rfo_prepare_worker(unsigned pc_end, unsigned slot, unsigned observer, uint32_t end)
 {
     rfo_sp_regs[4] = RFO_SP_STOP;
     *rfo_sp_pc = RFO_IMEM;
     for (unsigned i = 0; i < accu_rfo_worker_end - accu_rfo_worker; ++i)
         rfo_imem[RFO_IMEM / 4 + i] = accu_rfo_worker[i];
-    if (r->slot) {
-        const unsigned cp0 = r->observer == RFO_LOCAL_CURRENT ? 10 : 11;
-        rfo_imem[rfo_packet.sp_end / 4 + r->slot] = 0x40060000u | (cp0 << 11);
+    if (slot) {
+        const unsigned cp0 = observer == RFO_LOCAL_CURRENT ? 10 : 11;
+        rfo_imem[pc_end / 4 + slot] = 0x40060000u | (cp0 << 11);
     }
     rfo_dmem[RFO_LOCAL / 4] = end;
     rfo_dmem[RFO_LOCAL / 4 + 1] = ~SFR_GUARD;
@@ -111,6 +111,23 @@ RFO_CODE static bool rfo_predecessor(const struct rfo_row *r)
     return !(dp[STATUS] & DPC_UNSETTLED) && !(*mi & MI_DP);
 }
 
+static inline __attribute__((always_inline)) void rfo_install_route(unsigned age, bool rsp)
+{
+    const uint32_t idle_route[] = {0, 0};
+    const uint32_t sp_route[] = {0x3c18a404, 0x3718000c}; /* $t8 = SP_STATUS - 4 */
+    const unsigned offer_word = accu_rdp_short_tmem_offer - accu_rdp_short_tmem;
+    const unsigned tap_open = accu_rdp_short_tmem_read - accu_rdp_short_tmem - 1;
+    const unsigned branch_slot = offer_word + 4;
+    const unsigned target = tap_open - 2 * age;
+    /* The quick ages use up to six padding NOPs at the end of the normal
+       Count gate before reaching the same Count/LW/dependency/Count. */
+    const uint32_t branch = age < 4 ? 0x10000000u | (target - branch_slot - 1) :
+        accu_rdp_short_tmem[branch_slot];
+    uint32_t *const sampler = (void *)ACCU_SCRATCH(rdp_short_tmem_code);
+    accu_install_code(sampler + offer_word - 2, rsp ? sp_route : idle_route, sizeof sp_route);
+    accu_install_code(sampler + branch_slot, &branch, sizeof branch);
+}
+
 RFO_CODE static void rfo_trial(struct rfo_row *r)
 {
     if (!rfo_predecessor(r)) {
@@ -124,7 +141,7 @@ RFO_CODE static void rfo_trial(struct rfo_row *r)
     };
     memcpy(commands, words, sizeof words);
     data_cache_hit_writeback(commands, sizeof words);
-    rfo_prepare_worker(r, end);
+    rfo_prepare_worker(rfo_packet.sp_end, r->slot, r->observer, end);
     r->mem_before = rfo_sp_regs[0];
     r->dram_before = rfo_sp_regs[1];
     r->old_start = dp[START];
@@ -138,19 +155,8 @@ RFO_CODE static void rfo_trial(struct rfo_row *r)
         return;
     }
 
-    const uint32_t idle_route[] = {0, 0};
-    const uint32_t sp_route[] = {0x3c18a404, 0x3718000c}; /* $t8 = SP_STATUS - 4 */
-    const unsigned offer_word = accu_rdp_short_tmem_offer - accu_rdp_short_tmem;
-    const unsigned tap_open = accu_rdp_short_tmem_read - accu_rdp_short_tmem - 1;
-    const unsigned branch_slot = offer_word + 4;
-    const unsigned target = tap_open - 2 * r->age;
-    /* The quick ages use up to six padding NOPs at the end of the normal
-       Count gate before reaching the same Count/LW/dependency/Count. */
-    const uint32_t branch = r->age < 4 ? 0x10000000u | (target - branch_slot - 1) :
-        accu_rdp_short_tmem[branch_slot];
+    rfo_install_route(r->age, rsp);
     uint32_t *const sampler = (void *)ACCU_SCRATCH(rdp_short_tmem_code);
-    accu_install_code(sampler + offer_word - 2, rsp ? sp_route : idle_route, sizeof sp_route);
-    accu_install_code(sampler + branch_slot, &branch, sizeof branch);
     short_live = (struct short_plan){
         .end = rsp ? SP_WSTATUS_CLEAR_HALT : end,
         .age = r->age,
@@ -313,10 +319,14 @@ RFO_CODE static void short_fullsync_producer(struct accu_result *result)
     accu_exact(result, rfo_packet.flags, 0);
 }
 
+#include "rdp_restart_offer.inc"
+
 RFO_CODE static void fullsync_profiles(struct accu_result *result)
 {
     if (accu_load_pipe_plan == ACCU_RDP_SHORT_PRODUCER)
         short_fullsync_producer(result);
+    else if (accu_load_pipe_plan == ACCU_RDP_SHORT_RESTART_OFFER)
+        short_restart_offer(result);
     else
         test(result);
 }
