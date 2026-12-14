@@ -1680,3 +1680,62 @@ A controller rerun after #24 exports all 3,760 bytes through USB and
 first-visit timeout exports the same 3,824-byte mailbox on both paths.
 
 [Fixture and raw decoder](../rdp.md#rgba16-coverage-after-a-cpu-framebuffer-restore)
+
+## IA16 DXT-512 LoadBlock intake
+
+Two direct SummerCart64 cold boots each pass 720 LIA1 visits
+(#1510 parameter `00000012`). Both IA16 sizes retain the original
+LBI1 command placement and use their own matching no-upload masks.
+The generated sources use 2 KiB offsets `0x690` and `0x238`.
+Every actual cohort shares the halfline-192 END opening
++230 to +245 Count from the beam edge.
+
+| Upload bytes | Scanout | First CURRENT | At least +240 bytes | TMEM_BUSY rise | TMEM_BUSY clear | Refill beyond +240 | Terminal CURRENT | Raw MI.DP |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | closed | +11 to +48 | +43 to +82 | +68 to +99 | +386 to +433 | +418 to +458 | +580 to +690 | +579 to +684 |
+| 1,024 | visible | +11 to +48 | +43 to +82 | +66 to +98 | +418 to +497 | +468 to +529 | +579 to +786 | +675 to +781 |
+| 2,048 | closed | +11 to +48 | +43 to +79 | +83 to +130 | +484 to +737 | +732 to +792 | +868 to +978 | +964 to +1,069 |
+| 2,048 | visible | +11 to +48 | +43 to +82 | +84 to +130 | +771 to +850 | +826 to +914 | +965 to +1,172 | +1,061 to +1,164 |
+
+Intervals are CP0 Count after END. Both uploads and both masks read
+exactly +240 at the programmed +64 cut, with TMEM_BUSY clear and
+DPC_TMEM delta zero in separate samples. At +160 the live counter has
+advanced 109 to 112 ticks in the short
+upload and 89 to 90 ticks in the long upload.
+No-upload refill lies at +58 to +98 Count. The closed 2,048-byte BUSY
+clear bracket spans the programmed +480 to +720 tap gap. The scout
+separately observed BUSY at +696 and clear at +784. Some matched clear
+and refill brackets overlap.
+
+| Upload bytes | Visible minus closed refill | Visible minus closed terminal CURRENT | Visible minus closed raw MI.DP |
+| ---: | ---: | ---: | ---: |
+| 1,024 | +11 to +110 | -110 to +206 | -9 to +202 |
+| 2,048 | +34 to +182 | -13 to +304 | -8 to +200 |
+
+The 2,048-byte minus 1,024-byte refill intervals are
++274 to +372 Count closed and +297 to +446
+Count visible. These comparisons use the measured launch intersection
+and each size's original source page phase.
+
+Both native device stacks pass all 720 functional visits and show
+zero TMEM ticks in both upload shapes. Refill beyond +240 is observed
+at -2 to +24 Count on ares and +12 to +36
+on Mupen. The diagnostic ares frontend only extends the packet field
+cap. It reproduces the sealed LBL1 packet byte-for-byte.
+
+Scope ROM SHA-256 `6d3097c7da5f94ed8197d47328535d2ac26fee453e8ff6ba45281f1c7d84de02`.
+The physical packet SHA-256 values are `3b81f479d3da37e1a939bb0f2a1e032d9479a1700c19252157e40db691ce728d` and
+`b445ef0ae93b1cbd606471b29c226a94c587c8bbf6f91cbf715538812ddeb071`. The exact native lock and signed per-visit
+comparisons accompany the raw packets.
+
+The tested full-suite ROM SHA-256 is
+`4a9d82ece656a993bb2f602c4f08c33e4c53091d918baf4bb0a0cefa0cced7f0`. Cold Default and same-boot warm ALL each complete 1,310 rows
+with 241 expected skips, zero failures and identical verdicts. #1128
+passes in both batches. The original LBI1 scope passes all 720 visits
+on this candidate with its original timing bands.
+
+A controller rerun after #24 exports all 242,048 bytes through USB
+and 33 optical screens with identical decoded bytes. A separate
+first-visit timeout exports the same 242,112-byte mailbox by both paths.
+
+[Fixture and raw decoder](../rdp.md#ia16-dxt-512-loadblock-intake)
