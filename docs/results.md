@@ -2921,3 +2921,26 @@ timing separately. It reports signed terminal CURRENT and raw
 MI.DP intervals from independent visits and preserves intersection
 of the actual END openings.
 [Fixture](rdp.md#loadblock-with-stale-vi_current)
+
+### LBI1 absolute LoadBlock intake
+
+`RUN 1510 00000010` followed by `RAW 1510` exports LBI1. Its
+128-byte big-endian header gives the list and sampler addresses,
+VI/Count settings, 240-byte prefix threshold and fourteen one-shot
+tap ages. Each of the 720 reciprocal records retains the 336-byte
+LBL1 layout. The record also retains the primer CURRENT captured before the offer.
+The observer identifies a CURRENT progression poll,
+terminal CURRENT, raw MI.DP, or a one-shot CURRENT, STATUS or
+DPC_TMEM visit. In progress records the two cut slots retain the
+last negative opening, first positive close/value, first positive
+opening, and last negative CURRENT. Each one-shot record uses
+only the first cut slot.
+
+The decoder keeps the two CURRENT edges, sparse STATUS transitions,
+and the independently sampled DPC_TMEM increments separate. Its
+transition intervals bound changes across matched visits. A
+transition after the last sample remains one-sided. The progress and absolute
+endpoint grades are in CP0 Count. Signed upload-minus-mask
+intervals and the settled 24-bit DPC_TMEM counter remain available
+in the export.
+[Fixture](rdp.md#absolute-loadblock-intake-and-refill)

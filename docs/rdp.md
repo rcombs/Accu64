@@ -5546,6 +5546,36 @@ python3 -B tools/scope_mailbox.py select accu64.z64 lbl1.z64 1510 0000000F
 python3 -B tools/check_rdp_loadblock_live_beam.py report.bin --check
 ```
 
+#### Absolute LoadBlock intake and refill
+
+Select **LoadBlock intake** in #1510's C-up Options, or send
+`RUN 1510 00000010` followed by `RAW 1510` over USB. LBI1 reuses
+LBL1's full TMEM primer, width-one RGBA16 source, 3,200-byte DXT-103
+and 2,048-byte DXT-256 lists, exact upload masks, and closed/visible
+scanout. The single early VI_CURRENT read is at halfline 24.
+The independently bracketed raw MI.VI compare at halfline 192 anchors
+the END offer. Scanout is prepared across an empty field at the start
+of each horizontal block and held at the same settings across its visits.
+
+One warmed observer captures the first nonzero CURRENT and the first
+CURRENT above the 240-byte prefix. Separate one-shot visits read
+CURRENT, STATUS or DPC_TMEM at programmed ages +20 to +176 and +648 to
++1344 Count after the closing END stamp. These controls show whether
+repeated CURRENT reads affect refill timing and let the counter and
+TMEM_BUSY be compared at matched apertures. The packet preserves the
+last unchanged and first changed reads, full register words, and the
+opening and closing Count values. Separate terminal CURRENT and raw
+MI.DP visits use the qualified LBL1 completion bands. The first CURRENT
+movement and 240-byte crossing use their own Count bounds from the
+direct pilot. The scope also checks the scanout,
+command and texture backing, both full surfaces, and fresh IRQ
+acknowledgement after completion.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lbi1.z64 1510 00000010
+python3 -B tools/check_rdp_loadblock_intake.py raw.bin --check
+```
+
 #### Mixed Z words within narrow textured spans
 
 `RUN 1510 0000000D` followed by `RAW 1510` selects ZWM1.
