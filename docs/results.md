@@ -2899,3 +2899,25 @@ counter difference in DPC_TMEM ticks. The 3,200-byte bands are
 1,260–1,330 closed and 1,430–1,540 visible. The 2,048-byte
 bands are 800–845 closed and 890–985 visible.
 [Fixture](rdp.md#single-mapped-loadblock-clock)
+
+### LBL1 LoadBlock with one early VI_CURRENT read
+
+`RUN 1510 0000000F` exports LBL1 through `RAW 1510` or through
+the **Raw capture** option after running **LoadBlock live beam**.
+The cold mailbox uses ID 1510 and parameter `0F`. Decode with
+`python3 tools/check_rdp_loadblock_live_beam.py raw.bin --check`.
+
+The big-endian 72-byte header extends LBC1 with the early VI
+compare line. Each of the 64 records extends the 308-byte LBC1
+record with seven words. These give the early raw MI.VI
+opening, close and MI word, the VI_CURRENT read opening,
+close and value, and the raw MI word at the later compare.
+The LBC1 edge fields hold the later MI.VI aperture. Its
+previous-line, line and offer-beam readback fields are zero
+because there is only one VI_CURRENT load in the sampler.
+
+The decoder reports visible-minus-closed and upload-minus-mask
+timing separately. It reports signed terminal CURRENT and raw
+MI.DP intervals from independent visits and preserves intersection
+of the actual END openings.
+[Fixture](rdp.md#loadblock-with-stale-vi_current)
