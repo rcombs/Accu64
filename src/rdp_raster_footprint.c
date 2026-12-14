@@ -438,6 +438,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_loadblock_live_beam.inc"
 #include "rdp_loadblock_intake.inc"
 #include "rdp_cpu_coverage_restore.inc"
+#include "rdp_no_z_contention.inc"
 #include "rdp_narrow_mixed_z.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
@@ -469,6 +470,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_loadblock_intake(result, false);
     else if (profile == ACCU_RDP_PUBLICATION_IA16_INTAKE)
         raster_loadblock_intake(result, true);
+    else if (profile == ACCU_RDP_PUBLICATION_NO_Z_CONTENTION)
+        raster_no_z_contention(result);
     else if (profile == ACCU_RDP_PUBLICATION_CPU_COVERAGE_RESTORE)
         raster_cpu_coverage_restore(result);
     else if (profile == ACCU_RDP_PUBLICATION_MIXED_Z)
