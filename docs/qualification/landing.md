@@ -4,9 +4,9 @@
 
 ## Copied graphics wrap image
 
-Source `770b5745` on current main `66cae67d`, with the pinned SDK and no
+Source `4d3867f8` on current main `2feaf1b2`, with the pinned SDK and no
 build-time exclusions, uses ROM SHA-256
-`56b0b50357ffab006e734f51d5f6e9ca442691bf9efcd7147bdbcfe49f8aecb6`.
+`a86ad15c96077b9d4d48000b1b9aee65f240226ae22db2c823d72d3f45d6631e`.
 Cold Default, same-boot warm ALL and the shuffled full suite each complete
 1,310 rows with 1,069 passes, zero failures and 241 expected skips.
 Repeated #1145/#1151 runs also pass. The complete wrap measurement executes
