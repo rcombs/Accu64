@@ -6753,14 +6753,15 @@ Reciprocal passes keep signed repeated-minus-single and
 PipeSync-minus-NOP contrasts. The timing reference checks the
 repeated-minus-single unread bytes at four cuts and final-data
 END-to-CURRENT delay, with and without PipeSync. It checks the
-median across reciprocal visits. Version 3 takes both opening cursor
-samples before writing the final offer record. It reserves time for all
-four context reads and polls CURRENT alone between them. Near expected
-completion the poll interval is 32 Count. The cursor brackets enclose
-CURRENT itself, followed by END, STATUS, MI and TMEM for context.
+median across reciprocal visits. The fixed scratch program prefills its
+instruction and work lines after entering, before START. It handles the
+END offers, cursor polling, FullSync and ACK in one assembly image. The
+caller assembles the arm report after timing ends. Each cut brackets
+CURRENT itself before reading END, STATUS, MI and TMEM for context.
+Between cuts it polls CURRENT alone, at 32 Count near expected completion.
 MI.DP stays latched until ACK, so the fixed cuts and the pre-FullSync
-sample can detect an early interrupt. The terminal timing bands are
-specific to the version 3 observer. The v4 reference keeps the
+sample can detect an early interrupt. The version 3 packet and timing
+bounds are unchanged. The v4 reference keeps the
 original brackets and uses a separate terminal floor for the 2 KiB
 NOP pair when the single-upload prefix is drained and the repeated
 prefix has exactly 1,520 unread bytes before the final END. It
