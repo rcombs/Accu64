@@ -2,6 +2,27 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Matched-END final fetch observer
+
+Candidate `1c9884e6` on main `0e92f114` uses libdragon
+`e356bf3f56f7` with no build-time exclusions. Its ROM SHA-256 is
+`3bf9453f9aa48b20e5b594abee5a03f9e2ed3c92f0c4ab7c02099454149d23e7`.
+Cold Default and same-boot warm `ALL` each completed 1,315 rows
+with 1,074 passes, zero failures and 241 expected skips. The original
+NTSC console used an Expansion Pak, direct SummerCart64 boot, four
+neutral controller responders and an isolated 4 Kbit EEPROM seed.
+Both #1157 rows reported `TIMING_MATCH` at 0 ppm and both raw traces
+passed the strict checker. The largest visible NOP fetch bracket
+endpoint was 819 Count against the original 875-Count limit. The
+clean gate skipped booting the prepared full-suite control.
+
+The final offer warms its scratch image before the scheduled SP
+snapshot and observes END, terminal CURRENT, raw MI.DP and ACK in
+the same image. Polling and scoring retain the original bands. The host
+suite passed with nine optional skips out of 164 tests. The tested ROM,
+complete console transcripts and decoded #1157 traces are in the
+qualification archive named by the ROM digest.
+
 ## Capture identity
 
 Candidate `d9044777` on main `eeacdc16` uses libdragon `e356bf3f56f7`
