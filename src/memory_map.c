@@ -1,3 +1,5 @@
+#include "cpu_rsp_timing.h"
+
 #include "memory_map.h"
 #include "cop1_pack.h"
 #include "rsp_vector_issue.h"
@@ -224,6 +226,7 @@ bool accu_memory_map_select(unsigned id, uint32_t address)
          address - ACCU_DMA_START_SUFFIX <= ACCU_DMA_START_REFILL_SINGLE - ACCU_DMA_START_SUFFIX) ||
         (id == ACCU_RDP_RSP_OFFERS && rdp_offers_profile(address)) ||
         (id == RDP_SHORT_ROWS_ID && address <= MEDIUM_QUEUE_LATCH_SCOPE) ||
+        (id == RSP_DMEM_READ_ID && address == RSP_DMEM_GRANT_SCOPE) ||
         (id == RDP_VI_VISIBLE_RESUME && address == RDP_VI_RESUME_EDGES) ||
         (id == RDP_VI_FIRST && address - RDP_VI_FILL_END_PACING <= RDP_VI_FILL_PIPE_SYNC - RDP_VI_FILL_END_PACING) ||
         (id == ACCU_RDP_SECOND_YIELD_PUBLICATION && address <= ACCU_RDP_PUBLICATION_MIXED_Z)) {

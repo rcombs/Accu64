@@ -84,6 +84,10 @@ struct cpu_rsp_beam_trace {
 const struct cpu_rsp_beam_trace *accu_cpu_rsp_beam_trace(unsigned id);
 
 enum { RSP_FC0_ID = 392, RSP_SCALAR_BRANCH_ID = 1025, RSP_DMA_PREFIX_ID = 1027, RSP_DMA_ROW_ID = 1028, RSP_RELEASE_PHASE_ID = 1029, RSP_RELEASE_LENGTH_ID = 1030, RSP_DMA_SEAM_ID = 1031, RSP_DMA_512_ID = 1038, RSP_DMA_512_VIS_ID = 1039, RSP_DMEM_READ_ID = 1040, RSP_DMEM_ROLLOVER_ID = 1043 };
+enum { RSP_DMEM_GRANT_SCOPE = 1 };
+struct accu_result;
+
+void accu_dmem_grant_sweep(struct accu_result *);
 enum { RSP_DMA_512_COUNT_FIRST = 1517, RSP_DMA_512_COUNT_ROWS = 7 };
 void accu_rsp_dma512_batch(bool enabled);
 struct text_chunk;

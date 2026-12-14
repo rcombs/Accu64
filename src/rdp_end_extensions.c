@@ -4413,7 +4413,7 @@ static void score_dmem_read(struct dmem_read_run *r, unsigned arm, unsigned phas
     }
 }
 
-__attribute__((cold)) static void dmem_read_during_dma(struct accu_result *result)
+__attribute__((cold, noipa)) static void dmem_read_during_dma(struct accu_result *result)
 {
     dmem_read_visits = 0;
     if (!idle(result))
@@ -5709,6 +5709,17 @@ static void short_rows_dispatch(struct accu_result *result)
     }
 }
 
+__attribute__((section(".text.accu64.after_scopes.final.50.dmem_grant_dispatch"), noipa))
+static void dmem_read_dispatch(struct accu_result *result)
+{
+    if (accu_memory_map_argument() == RSP_DMEM_GRANT_SCOPE) {
+        dmem_read_visits = 0;
+        accu_dmem_grant_sweep(result);
+    } else {
+        dmem_read_during_dma(result);
+    }
+}
+
 ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RDP_TERMINAL_OWNER_ID, "rdp.pre-irq-terminal-ownership", terminal_owner_profile,
      .emit = accu_rdp_end_extensions_report},
@@ -5720,7 +5731,7 @@ ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end [ppm]", short_rows_dispatch, .emit = accu_rdp_end_extensions_report},
     {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
     {RDP_LATE_SP_ID, "rdp.late-sp-retirement [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report},
-    {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_during_dma,
+    {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_dispatch,
      .emit = accu_rdp_end_extensions_report},
     {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement,
      .emit = accu_rdp_end_extensions_report},
