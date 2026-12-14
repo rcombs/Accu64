@@ -1739,3 +1739,25 @@ and 33 optical screens with identical decoded bytes. A separate
 first-visit timeout exports the same 242,112-byte mailbox by both paths.
 
 [Fixture and raw decoder](../rdp.md#ia16-dxt-512-loadblock-intake)
+
+### NZC1 no-Z CPU read contention
+
+The two direct NTSC 8 MiB SummerCart64 boots of scoped ROM
+`ce66aa5c61a02c1d58f4ce4cc98e32fbb237df1694afaa0e9b845449b34d41e4` each pass 160/160 visits and the guest timing checks. At the
+open half-line 194, 384-Count arm, signed raw MI.DP delay is
++10,381 to +11,550 Count for the same-page
+guard, +4,999 to +6,191 for the +2 MiB guard and
++4,999 to +6,192 for the +4 MiB guard.
+
+The older #1510 parameter 1 holdout exposed a first-visit launch miss
+of +224 Count on current main and +158 to +235 on the initial candidate.
+Staging the sampler arguments and output buffer before release keeps
+the original deadline and aperture checks. The diagnostic and final
+combined ROM each pass all 64 older cadence visits.
+
+The matched candidate `997153c01bd8ae848c0934ef182840877745552d1e118665b12600149f053ac9` passes cold Default and same-boot
+warm ALL with identical outcomes. The full controller and USB/optical
+packet checks match on both the ordinary controller rerun and the
+first-visit timeout. The validation archive under `runs/ce66aa5c61a02c1d58f4ce4cc98e32fbb237df1694afaa0e9b845449b34d41e4`
+contains the original ROM, ELF, raw packets, signed comparisons,
+landing reports and handoff SHA-256 `2300431f5d48c757407c7132684f8eaa7611ded96d112d3cd9854deff2a109b9`.
