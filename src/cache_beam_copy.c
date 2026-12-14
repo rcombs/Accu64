@@ -18,9 +18,9 @@
 #define source_area ACCU_SCRATCH_ARRAY(beam_copy_source, uint32_t)
 #define dest_area ACCU_SCRATCH_ARRAY(beam_copy_dest, uint32_t)
 
-enum { BEAM_COPY_VERSION = 13, BEAM_STORE_VERSION = 14, SOURCE_STATES = 2, ALIGNMENTS = 2 };
+enum { BEAM_COPY_VERSION = 13, BEAM_STORE_VERSION = 15, SOURCE_STATES = 2, ALIGNMENTS = 2 };
 enum { NO_TAP, FIRST_SW, FOUR_SW, STORE_TAPS };
-enum { STORE_CELLS = 2 * ALIGNMENTS * SOURCE_STATES * STORE_TAPS, STORE_AUDIO_LINE = 100 };
+enum { STORE_CELLS = 2 * ALIGNMENTS * SOURCE_STATES * STORE_TAPS };
 enum { SHAM, WORDS, PACED_COPY, KERNELS };
 enum { UNCACHED, COLD, RESIDENT, DEST_STATES };
 enum { CELLS = KERNELS * DEST_STATES * SOURCE_STATES * ALIGNMENTS };
@@ -30,13 +30,17 @@ extern const uint8_t accu_cache_beam_copy_words[], accu_cache_beam_copy_sham[];
 extern const uint8_t accu_cache_beam_copy_paced[], accu_cache_beam_store_paced[];
 extern const uint8_t accu_cache_beam_store_work[], accu_cache_beam_store_work_end[];
 extern const uint8_t accu_cache_beam_store_first[], accu_cache_beam_store_group[];
-extern const uint8_t accu_cache_beam_store_count[];
+extern const uint32_t accu_cache_beam_store_count[];
 
 struct copy_window {
     uint32_t source, dest, kernel, paced_kernel, pcm, timeout;
     struct edge launch;
     uint32_t tag[4];
-    struct bracket copy, return_call, submit;
+    struct bracket copy, return_call;
+    union {
+        struct bracket submit;
+        uint32_t store_opening;
+    };
 };
 
 struct copy_trial {
@@ -57,6 +61,12 @@ struct store_trial {
 };
 
 _Static_assert(offsetof(struct store_trial, stamp) == BEAM_COPY_STORE_STAMP &&
+               offsetof(struct store_trial, timed.store_opening) == BEAM_STORE_OPENING &&
+               offsetof(struct store_trial, audio_edge) == BEAM_STORE_AUDIO_EDGE &&
+               offsetof(struct store_trial, offer) == BEAM_STORE_OFFER &&
+               offsetof(struct store_trial, before) == BEAM_STORE_BEFORE &&
+               offsetof(struct store_trial, after) == BEAM_STORE_AFTER &&
+               OLD_WORD == BEAM_STORE_OLD_WORD && GUARD == BEAM_STORE_GUARD &&
                sizeof(struct store_trial) == 188 &&
                sizeof(struct store_trial) <= ACCU_beam_store_trial_BYTES &&
                sizeof(struct packet) + VISITS * STORE_CELLS * sizeof(struct store_trial) <= ACCU_probe_packet_BYTES,
@@ -184,51 +194,38 @@ static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t meas
         return BAD_DEVICE;
     const size_t first = (uintptr_t)accu_cache_beam_store_first - (uintptr_t)accu_cache_beam_store_work;
     const size_t group = (uintptr_t)accu_cache_beam_store_group - (uintptr_t)accu_cache_beam_store_work;
-    uint32_t stamp_instruction;
-    memcpy(&stamp_instruction, accu_cache_beam_store_count, sizeof stamp_instruction);
-    *(uint32_t *)(code_area + first) = tap == FIRST_SW ? stamp_instruction : 0;
-    *(uint32_t *)(code_area + group) = tap == FOUR_SW ? stamp_instruction : 0;
-    data_cache_hit_writeback(code_area + first, group - first + sizeof(uint32_t));
-    inst_cache_hit_invalidate(code_area + first, group - first + sizeof(uint32_t));
-    prepare_lines(source_area, source_warm, OLD_WORD);
-    prepare_lines(dest_area, false, GUARD);
+    volatile uint32_t *const first_slot = (void *)(code_area + first);
+    volatile uint32_t *const group_slot = (void *)(code_area + group);
+    *first_slot = tap == FIRST_SW ? *accu_cache_beam_store_count : 0;
+    *group_slot = tap == FOUR_SW ? *accu_cache_beam_store_count : 0;
+    __asm__ volatile("cache 0x19,0(%0); cache 0x19,0(%1); sync;"
+                     "cache 0x10,0(%0); cache 0x10,0(%1)"
+                     :: "r"(first_slot), "r"(group_slot) : "memory");
     w->source = (uintptr_t)(source_area + (split ? 2 : 0));
     w->dest = (uintptr_t)UncachedAddr(dest_area + 1);
     w->kernel = w->paced_kernel = paced_kernel;
+    w->pcm = active ? pcm : 0;
     w->timeout = TICKS_FROM_MS(40);
-    trial->stamp = 0;
 
-    if (!beam_copy_anchor(&trial->audio_edge, STORE_AUDIO_LINE))
-        return BAD_VIDEO;
-    trial->offer.lo = TICKS_READ();
-    if (active) {
-        ai[AI_ADDR] = pcm;
-        ai[AI_LEN] = PCM_BYTES;
-    }
-    sync_bus();
-    trial->offer.hi = TICKS_READ();
-
-    /* Take the before sample well ahead of line 104. No audio observer
-     * runs between the closing beam stamp and the store or copy cuts. */
-    trial->before = sample();
-    typedef bool (*run_fn)(volatile struct copy_window *);
-    const bool observed = ((run_fn)(uintptr_t)code_area)(w);
-    trial->after = sample();
+    typedef bool (*run_fn)(volatile struct store_trial *, bool);
+    const bool observed = ((run_fn)(uintptr_t)code_area)(trial, source_warm);
     unsigned failed = 0;
-    const bool audio_drained = drain_audio();
-    if (!store_audio_matches(&trial->before, active) || !store_audio_matches(&trial->after, active) ||
-        trial->after.len > trial->before.len || !audio_drained)
+    if (!drain_audio())
         failed |= BAD_AUDIO;
     ai[AI_STATUS] = 0;
     sync_bus();
+    if (!observed)
+        return failed | BAD_VIDEO;
+    if (!store_audio_matches(&trial->before, active) || !store_audio_matches(&trial->after, active) ||
+        trial->after.len > trial->before.len)
+        failed |= BAD_AUDIO;
     devices(trial->devices);
     if (!quiet(trial->devices))
         failed |= BAD_DEVICE;
-    if (!observed)
-        return failed | BAD_VIDEO;
-
-    const uint32_t opening = w->launch.count.hi;
-    if ((trial->before.beam & 0x3fe) != STORE_AUDIO_LINE || (trial->after.beam & 0x3fe) != AUDIO_LINE ||
+    const uint32_t opening = w->store_opening;
+    if ((trial->audio_edge.previous & 0x3fe) != BEAM_STORE_AUDIO_LINE - 2 ||
+        (trial->audio_edge.current & 0x3fe) != BEAM_STORE_AUDIO_LINE ||
+        (trial->before.beam & 0x3fe) != BEAM_STORE_AUDIO_LINE || (trial->after.beam & 0x3fe) != AUDIO_LINE ||
         (w->launch.previous & 0x3fe) != AUDIO_LINE - 2 || (w->launch.current & 0x3fe) != AUDIO_LINE ||
         opening - trial->offer.hi > TICKS_FROM_MS(1) || vi[9])
         failed |= BAD_VIDEO;
@@ -239,8 +236,11 @@ static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t meas
     const uint32_t stage = w->copy.lo - opening;
     const uint32_t copy = w->copy.hi - w->copy.lo;
     const uint32_t stamp = trial->stamp - opening;
-    if ((!accu_timing_at_most(w->launch.count.hi - w->launch.count.lo, (128) - 1) ||
-         (source_warm ? !accu_timing_in_range(stage, 7, 8) : !accu_timing_in_range(stage, 64, (128) - 1)) ||
+    if ((!accu_timing_at_most(w->launch.count.hi - w->launch.count.lo, 63) ||
+         !accu_timing_at_most(trial->audio_edge.count.hi - trial->audio_edge.count.lo, 63) ||
+         !accu_timing_in_range(opening - w->launch.count.hi, BEAM_STORE_DELAY, BEAM_STORE_DELAY + 4) ||
+         (source_warm ? !accu_timing_in_range(stage, 7, 8) :
+          split ? !accu_timing_in_range(stage, 48, 49) : !accu_timing_in_range(stage, 29, 30)) ||
          !accu_timing_at_least(copy, 23) || !accu_timing_at_most(copy, 24) ||
          !accu_timing_at_most(w->return_call.lo - w->copy.hi, (4) - 1) ||
          !accu_timing_at_most(w->return_call.hi - w->return_call.lo, (4) - 1)))
@@ -249,12 +249,13 @@ static BEAM_LATE(store_measure) __attribute__((noinline, noclone)) uint32_t meas
         /* Keep the variable allocation interval separate from the
          * remainder, where a split cold source adds a second allocation. */
         const unsigned tail = !source_warm && split ? 24 : 5;
-        if (((source_warm ? !accu_timing_in_range(stamp, 2, 2) : !accu_timing_in_range(stamp, 60, 96)) ||
-             !accu_timing_at_least(stage - stamp, tail) || !accu_timing_at_most(stage - stamp, tail + 1)))
+        if (!(source_warm ? accu_timing_in_range(stamp, 2, 2) : accu_timing_in_range(stamp, 24, 25)) ||
+            !accu_timing_in_range(stage - stamp, tail, tail + 1))
             failed |= BAD_TIMING;
     } else if (tap == FOUR_SW) {
-        if (((source_warm ? !accu_timing_in_range(stamp, 5, 5) : !accu_timing_at_least(stamp, (split ? 80 : 63))) ||
-             !accu_timing_at_least(stage - stamp, 2) || !accu_timing_at_most(stage - stamp, 3)))
+        const unsigned low = source_warm ? 5 : split ? 45 : 27;
+        const unsigned high = source_warm ? 5 : split ? 47 : 28;
+        if (!accu_timing_in_range(stamp, low, high) || !accu_timing_in_range(stage - stamp, 2, 3))
             failed |= BAD_TIMING;
     } else if (trial->stamp) {
         failed |= BAD_TIMING | BAD_DATA;

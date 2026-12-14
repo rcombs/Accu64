@@ -42,7 +42,7 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Incomplete beam-copy packet")
     magic, version, ready, failed, tv, completed, code, pcm, scan, pcm_errors, *vi = HEADER.unpack_from(raw)
-    if (magic, ready) != (MAGIC, 1) or version not in (9, 10, 11, 12, 13, 14):
+    if (magic, ready) != (MAGIC, 1) or version not in (9, 10, 11, 12, 13, 14, 15):
         raise ValueError("Unexpected beam-copy packet header")
     report = dict(version=version, sha256=sha256(raw).hexdigest(), completed=completed, failed=failed,
                   tv=tv, code=code, pcm=pcm, scan=scan, pcm_errors=pcm_errors,
@@ -62,11 +62,11 @@ def decode(raw):
         report["calibration"] = decode_calibration(cal)
         report["rows"] = decode_first(raw[payload:], report["calibration"]["period"])
     else:
-        stores = version in (10, 14)
+        stores = version in (10, 14, 15)
         total, layout = (STORE_ROWS, STORE_ROW) if stores else (ROWS, ROW)
         if len(raw) != HEADER.size + total * layout.size or completed > total:
             raise ValueError("Unexpected beam-copy packet size")
-        report["rows"] = (decode_stores(raw[HEADER.size:]) if stores
+        report["rows"] = (decode_stores(raw[HEADER.size:], delayed=version == 15) if stores
                           else decode_copies(raw[HEADER.size:], paced=version == 13))
     return report
 
@@ -252,19 +252,21 @@ def decode_copies(raw, paced=False):
     return rows
 
 
-def decode_stores(raw):
+def decode_stores(raw, delayed=False):
     rows = []
     for i, w in enumerate(STORE_ROW.iter_unpack(raw)):
         visit, arm = divmod(i, len(STORE_ARMS))
         audio, source_offset, source_state, tap = STORE_ARMS[arm]
         launch, audio_edge = edge(w[6:10]), edge(w[21:25])
         copy, return_call, offer = list(w[14:16]), list(w[16:18]), list(w[25:27])
-        opening = launch["count"][1]
+        opening = w[18] if delayed else launch["count"][1]
         before, after = sound(w[27:34]), sound(w[34:41])
         spans = dict(stage=count_delta(copy[0], opening), copy=count_delta(copy[1], copy[0]),
                      caller_return=count_delta(return_call[1], return_call[0]),
-                     beam=count_delta(opening, launch["count"][0]),
+                     beam=count_delta(launch["count"][1], launch["count"][0]),
                      offer=count_delta(offer[1], offer[0]))
+        if delayed:
+            spans["launch_delay"] = count_delta(opening, launch["count"][1])
         if tap != "none":
             spans["store_cut"] = count_delta(w[20], opening)
             spans["cut_to_copy"] = count_delta(copy[0], w[20])
@@ -275,6 +277,8 @@ def decode_stores(raw):
                          devices=list(w[41:45]), errors=w[45], failed=w[46], durations=spans,
                          launch_phase=relative(opening, audio_edge["count"]),
                          offer_age=relative(opening, offer)))
+        if delayed:
+            rows[-1]["store_opening"] = opening
     return rows
 
 
@@ -360,7 +364,7 @@ def main():
     elif version == 11:
         rows, comparator = FIRST_ROWS, compare_first
         report["first_controls"] = first_controls(report["rows"])
-    elif version in (10, 14):
+    elif version in (10, 14, 15):
         rows, comparator = STORE_ROWS, compare_stores
         report["store_controls"] = store_controls(report["rows"])
     else:
