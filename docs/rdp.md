@@ -7554,3 +7554,23 @@ checks unchanged neighboring pixels, surface guards, and both
 FullSync/ACK sequences. The SP arm checks local data and both DMA
 cursors after retirement. The consumer is the same in every arm.
 The result is an indirect coverage witness through visible color.
+
+### IA16 DXT-512 LoadBlock intake
+
+Select **IA16 DXT-512** under #1510 or use `RUN 1510 00000012`.
+LIA1 uses LBI1's copied sampler, mapped command address, 128-qword
+offer and halfline-192 launch. Its source geometry is width-one IA16,
+tile 7, line and TMEM address zero. The 1,024- and 2,048-byte uploads
+use `F3000000 071FF200` and `F3000000 073FF200` respectively.
+Generated textures sit at `0x57d690` and `0x57e238`, keeping the two
+source offsets within their 2 KiB pages. Each mask retains its own
+SetTextureImage and SetTile while the LoadSync and LoadBlock slots
+contain NoOps. The command and surface guards also cover the mask.
+
+Reciprocal closed and visible beam visits separately observe the
+first CURRENT movement, the +240-byte frontier and the subsequent
+refill, TMEM_BUSY, the live DPC_TMEM counter, terminal CURRENT, and
+raw MI.DP. A sparse frontier interval uses the last below-threshold
+read and the first at-or-above-threshold read. An exact +240 value
+is recorded separately. The IA16 endpoint grade uses its own cold
+hardware bands. #1128 retains its repeated nonzero-DXT workload.

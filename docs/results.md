@@ -2956,3 +2956,13 @@ SP DMA cursor and status when used. Unreached arms remain zero in a
 partial export. Use `python3 tools/check_rdp_cpu_coverage_restore.py RAW.bin --check`
 to decode the packet and require a complete, passing guest run.
 [Fixture](rdp.md#rgba16-coverage-after-a-cpu-framebuffer-restore)
+
+### LIA1 IA16 DXT-512 intake
+
+Version 1 of #1510 parameter `00000012` uses LBI1's 128-byte header and
+336-byte row layout with magic `LIA1`, two IA16 source shapes and a
+different one-shot age schedule. `tools/check_rdp_loadblock_intake.py`
+decodes either packet. The LIA1 decoder reports raw taps, the +240-byte
+frontier bracket, and signed size, beam and upload-minus-mask intervals.
+Paired intervals are emitted when the measured launch brackets intersect.
+[Fixture](rdp.md#ia16-dxt-512-loadblock-intake)
