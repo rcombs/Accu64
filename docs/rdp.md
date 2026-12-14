@@ -7391,3 +7391,46 @@ END brackets provide a common reference for signed differences.
 The local SIG0/END/SIG1 positions give instruction ordering, and the
 CPU reads bound its external visibility. The RSP release stamp is the
 origin of its separate END-readback interval.
+
+### Mapped FullSync after a resident RSP restart
+
+Use `RUN 1467 06000003` followed by `RAW 1467` for RDO1.
+One control uses the RFO1 CPU START followed by the resident
+END worker. A second uses the same CPU START and a first RSP
+release that runs a sham and BREAK. In the third, that first
+program writes START from IMEM `0x628` before BREAK at `0x630`.
+The CPU observes the first BREAK, clears raw MI.SP when enabled,
+and sets up the common END worker. IRQ-on-BREAK and disabled
+arms both run in reciprocal order.
+
+Each visit begins with the same drained and acknowledged
+PipeSync/FullSync range. Old CURRENT and END remain `0x1a3050`
+while the START for the mapped qword at `0x1a30c0` is pending.
+The quiet beam, RI snapshots, both SP DMA cursors, local guard
+words and unchanged command bytes are checked. The common
+fixed sampler uses the clear-HALT store at `0x801a60a4`
+and the register load at `0x801a60e4`. SIG0, END and
+SIG1 use the original RFO1 sites `0x534`, `0x538` and
+`0x53c`. The first release and ACK and the timed second
+clear-HALT have separate Count brackets.
+
+One-shot reciprocal visits observe END, terminal CURRENT,
+DPC_STATUS, the RSP signals, HALT/BROKE, raw MI.SP and raw MI.DP.
+Separate resident CURRENT reads at slots 2, 8 and 16 after END
+retain the original RFO1 positions. The decoder keeps both
+release-relative and CPU-visible-END-relative Count intervals.
+SIG0 and SIG1 bound the END instruction in RSP program order.
+Their CPU reads and the END echo bracket external observations.
+
+The console grades the first observed SIG1 return at +24…+30
+Count relative to the clear-HALT bracket. It separately grades
+the fixed DPC load and dependency bracket at 11…16 Count.
+The raw reports retain both grades, the individual endpoint
+and read apertures, and the final ACK witnesses.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rdo1.z64 1467 06000003
+python3 -B tools/check_rdp_restart_offer.py report.bin --check
+```
+
+[Console qualification](qualification/rdp-texture.md#mapped-fullsync-after-a-resident-rsp-restart)
