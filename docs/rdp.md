@@ -8031,3 +8031,49 @@ python3 -B tools/scope_mailbox.py select accu64.z64 tpd1.z64 1510 00000017
 python3 -B tools/check_rdp_triangle_pipeline.py --require-complete cold-a/raw.bin cold-b/raw.bin
 python3 -B tools/check_rdp_triangle_pipeline.py --json cold-a/raw.bin cold-b/raw.bin
 ```
+
+### IFR1 isolated CPU fills during mapped raster service
+
+Select **Isolated CPU fills** in #1510's C-up options, or send
+`RUN 1510 00000018` followed by `RAW 1510`. IFR1 reuses the CRP1
+primer, 16-draw 96×224 opcode 0E list and byte-sized NOP control,
+color/depth and scan planes, and the visible half-line 192 END gate.
+The RSP remains halted. The same 32-byte return stub and dependent
+cached LW sequence execute in every work slot. The cache-resident,
+I-miss, clean D-miss and dirty D-replacement arms differ in the
+tag and dirty preparation. The measured demand addresses and
+instruction PCs stay fixed within each comparison.
+
+Single requests open around +49,152, +49,176 and +98,304 Count.
+The short follow-up demands the adjacent I and D lines with a
+12-Count gate measured from the first return. The sparse arm issues
+32 adjacent-line demands on a fixed 8,192-Count schedule. Each arm
+executes its planned request count even after terminal CURRENT or
+raw MI.DP. The sampler records the actual gate, opening and return
+and retains every slot in resident scratch. It checks the pre/post
+I and D tags and dirty donor backing after the observation window.
+
+The CPU stream bases are physical `0x420000` and `0x620000`.
+The D demand starts at base +`0x2800` and its same-index incumbent
+is another `0x2000` higher. The I-match alias is `0x4000` above the
+I target. This describes the address crossing independent of any
+device mapping. Both placements and video workloads use reciprocal
+visit order.
+
+CURRENT, raw MI.DP and beam reads are outside the CPU demand
+brackets. Fixed observations precede the first request and
+follow the last scheduled request. The sparse arm also brackets one
+VI_CURRENT read 256 Count before each demand gate. Later terminal CURRENT and raw
+MI.DP are bracketed separately at 128-Count cadence for the live
+draw. The NOP controls preserve their early endpoint observations
+and run with the same subsequent CPU work. RI reads are outside
+the timed sampler. The guest scores cache, payload, completion,
+launch and device witnesses. The decoder reports CPU latency
+distributions, signed hit-relative timings and signed RDP
+differences, with the actual phase intersection for each pair.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ifr1.z64 1510 00000018
+python3 -B tools/check_rdp_isolated_fill.py --require-complete cold-a/raw.bin cold-b/raw.bin
+python3 -B tools/check_rdp_isolated_fill.py --json cold-a/raw.bin cold-b/raw.bin
+```
