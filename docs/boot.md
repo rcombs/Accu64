@@ -4,6 +4,14 @@
 
 Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after libdragon's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
 
+### Processor revision
+
+ID 171 (`boot.cpu.prid`) observes the raw read-only CP0 PRId register.
+Bits 15–8 identify the processor implementation and bits 7–0 identify
+its stepping. A targeted rerun reads the register again. These fields
+describe the processor revision and are shared across consoles with the
+same CPU stepping.
+
 ### Flashcart identification
 
 The startup batch includes libdragon's USB cart family and Accu64's
@@ -69,7 +77,10 @@ menu display paused, and retains sparse Joybus anchors for measuring drift
 over 256-field spans. Send `RAW 1360` before running another test. The saved
 #1353 startup packet remains available. On a launcher that inherits RDRAM
 already calibrated, IPL3 has no new MODE command to record, so #1357–1359
-skip.
+skip. If the ledger is present and the inherited device state prevents a
+probe from starting, it records an unexpected skip and retains the raw
+packet. A device-state error during the measurement or restoration is
+scored as a failure.
 
 The [#1504 manual current probe](memory-map.md#manual-rdram-current-and-bit-survival)
 uses the retained restore command during a separate on-demand measurement

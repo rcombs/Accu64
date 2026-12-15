@@ -21,7 +21,8 @@ headers under `trace_headers`, even when a recording ends before the data.
 Capture identity includes the ROM header's CIC CRC1 and CRC2, build
 label, flashcart signature and version fields, USB cart family and
 status, RAM bytes, TV type, reset type, and the controller mask and
-styles for ports 1–4. The low bit of the mask represents port 1.
+styles for ports 1–4, and the raw CPU PRId word (`cpu_prid` in JSON).
+The low bit of the mask represents port 1.
 Styles follow libdragon's numbering (0 none, 1 N64, 2 GameCube, 3 mouse).
 Accu64 samples controller state at startup or immediately before a
 menu or USB rerun. The reset type describes the last system reset.
@@ -185,6 +186,9 @@ build-time or runtime reason.
 
 Reason `0x01000000` marks a startup fixture unavailable on the selected
 loader, RDRAM calibration path or video region.
+Reason `0x20000000` marks an unexpected skip when inherited device state
+prevents a startup probe from running. The raw packet records the rejected
+state.
 
 The legacy optical region on ordinary main suite screens starts at (10, 178)
 in the 320×240 framebuffer. It consists
@@ -363,7 +367,8 @@ opens **Text diagnostics**, **Raw capture**, and the available test variants.
 Text diagnostics exports the same retained diagnostic lines as USB, with a
 result header. Raw capture exports the exact USB `RAW <id>` bytes. A test
 without a current raw capture uses its text result instead. Pending and
-skipped results never export stale samples.
+skipped results never export stale samples. A startup probe that recorded
+its rejected device state exports that packet from the current boot.
 
 Select a variant in Options and press A to run it. Up/down moves one entry,
 left/right moves seven, and L/R jumps 1,000 entries in long parameter lists.
@@ -576,15 +581,26 @@ immediately, including `RUN <id>` to begin with one test. The first run
 publishes generation 1. A `REPORT` requested before any test runs returns
 pending results at generation 0.
 
+Identified optical summaries use `AS64` version 5 and trace identity pages
+use `AI64` version 2. Both append the big-endian 32-bit PRId word before
+the packet CRC-32. Older identity versions omit this field.
+
 An `ACCU64/1 IDENT` record follows the suite's `BEGIN` and precedes USB
 trace, raw, and cold-scope exports. Its fields are generation, trace ID,
 payload byte count, payload CRC32, ROM CRC1, ROM CRC2, RAM bytes, cart
 signature, cart USB status, hardware revision, firmware version,
 firmware revision, USB cart family, TV type, reset type, controller mask,
-comma-separated controller styles, and build label. Trace ID and payload
+comma-separated controller styles, build label, and the trailing
+`prid=<8-digit hex word>` field. Trace ID and payload
 fields are zero for a suite. CRCs, RAM, cart words, and the controller
 mask are hexadecimal. The separate text record preserves the binary
 payload and its checksum.
+
+On SummerCart64, the ROM gives a timed-out text transfer up to another
+1.5 seconds to drain. If it stays busy, the USB report ends without an
+`END` record. Send `REPORT` after restoring the connection to retrieve the
+same results. A complete report has a matching `BEGIN` and `END` and the
+declared number of result rows.
 
 For bidirectional cartridge USB, send these UNFLoader text commands.
 
