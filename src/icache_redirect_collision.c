@@ -179,18 +179,22 @@ finish:
 }
 
 void accu_icache_demand_repeat(struct accu_result *);
+void accu_icache_demand_locality(struct accu_result *);
 
 static void __attribute__((section(".text.accu64.after_scopes.final.98.icache_demand_repeat")))
 dispatch(struct accu_result *result)
 {
     if (accu_test_argument() == 1)
         accu_icache_demand_repeat(result);
+    else if (accu_test_argument() == 2)
+        accu_icache_demand_locality(result);
     else
         test(result);
 }
 
 static const struct accu_parameter_range idr_range[] = {
     {1, 1, 1, "Repeated demand fills"},
+    {2, 2, 1, "Demand refill locality"},
 };
 
 static const struct accu_parameters idr_parameters = {

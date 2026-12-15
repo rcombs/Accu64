@@ -36,6 +36,7 @@
 #include "rdp_successor_primer_layout.h"
 #include "icache_redirect_collision_layout.h"
 #include "icache_demand_repeat_layout.h"
+#include "icache_demand_locality_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
 #include "sp_store_burst_layout.h"
@@ -168,6 +169,15 @@ enum {
     ACCU_idr_far_OFFSET = ACCU_idr_a_OFFSET + 0x80000, ACCU_idr_far_BYTES = IDR_HELPER_BYTES,
     ACCU_idr_far_warm_OFFSET = ACCU_idr_far_OFFSET + 0x200, ACCU_idr_far_warm_BYTES = IDR_HELPER_BYTES,
     ACCU_idr_runner_OFFSET = 0x8000, ACCU_idr_runner_BYTES = IDR_RUNNER_BYTES,
+    ACCU_idl_short_OFFSET = ACCU_idr_a_OFFSET + IDL_SHORT_DISTANCE, ACCU_idl_short_BYTES = IDR_HELPER_BYTES,
+    ACCU_idl_short_warm_OFFSET = ACCU_idl_short_OFFSET + 0x200, ACCU_idl_short_warm_BYTES = IDR_HELPER_BYTES,
+    ACCU_idl_cross_a_OFFSET = 0x58400, ACCU_idl_cross_a_BYTES = IDR_HELPER_BYTES,
+    ACCU_idl_cross_b_OFFSET = ACCU_idl_cross_a_OFFSET + IDL_SHORT_DISTANCE, ACCU_idl_cross_b_BYTES = IDR_HELPER_BYTES,
+    ACCU_idl_cross_warm_OFFSET = ACCU_idl_cross_b_OFFSET + 0x200, ACCU_idl_cross_warm_BYTES = IDR_HELPER_BYTES,
+    ACCU_idl_prime_a_OFFSET = ACCU_idr_a_OFFSET + IDL_PRIME_OFFSET, ACCU_idl_prime_a_BYTES = 16,
+    ACCU_idl_prime_near_OFFSET = ACCU_idr_near_OFFSET + IDL_PRIME_OFFSET, ACCU_idl_prime_near_BYTES = 16,
+    ACCU_idl_prime_far_OFFSET = ACCU_idr_far_OFFSET + IDL_PRIME_OFFSET, ACCU_idl_prime_far_BYTES = 16,
+    ACCU_idl_prime_remote_OFFSET = 0x6500, ACCU_idl_prime_remote_BYTES = 16,
     ACCU_ai_divider_code_OFFSET = 0x8000, ACCU_ai_divider_code_BYTES = 0x200,
     ACCU_rdp_0e_code_OFFSET = 0x8000, ACCU_rdp_0e_code_BYTES = 0x400,
     ACCU_rdp_0e_plan_OFFSET = 0x8400, ACCU_rdp_0e_plan_BYTES = 0x80,

@@ -88,16 +88,22 @@ static IDR_CODE void snapshot(struct devices *d)
                           *mi_interrupt, *pi, *si, *refresh};
 }
 
-static IDR_CODE bool device_ok(const struct devices *d, bool visible, uint32_t scan)
+static inline __attribute__((always_inline)) bool
+device_window_ok(const struct devices *d, bool enabled, uint32_t scan, uint32_t vertical)
 {
-    return d->vi == (visible ? VISIBLE : 0) && d->origin == scan &&
-           d->width == 320 && d->h_start == (visible ? WINDOW_H : 0) &&
-           d->v_start == (visible ? WINDOW_V : EMPTY_V) && d->h_sync == 3093 &&
+    return d->vi == (enabled ? VISIBLE : 0) && d->origin == scan &&
+           d->width == 320 && d->h_start == (enabled ? WINDOW_H : 0) &&
+           d->v_start == vertical && d->h_sync == 3093 &&
            d->x_scale == 0x200 && d->y_scale == 0x400 &&
            !d->ai_control && !d->ai_len && !(d->ai_status & 0xc0000000u) &&
            (d->sp & 0xd) == 1 && !d->sp_busy && !d->sp_full &&
            !(d->dp & (DPC_BUSY | 7)) && !(d->mi & 0x37) && !((d->pi | d->si) & 3) &&
            (d->refresh & 0xff);
+}
+
+static IDR_CODE bool device_ok(const struct devices *d, bool visible, uint32_t scan)
+{
+    return device_window_ok(d, visible, scan, visible ? WINDOW_V : EMPTY_V);
 }
 
 static IDR_CODE bool video(bool visible, uint32_t scan)
@@ -273,3 +279,5 @@ finish:
     if (!report.flags && report.rows == ROWS)
         score(result);
 }
+
+#include "icache_demand_locality.inc"

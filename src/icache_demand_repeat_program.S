@@ -3,6 +3,9 @@
     .set push
     .set noreorder
     .set nomacro
+#ifdef IDR_LOCALITY_PROFILE
+    .section .rodata.accu64.after_scopes.final.101.icache_demand_locality,"a",@progbits
+#else
     .section .rodata.accu64.after_scopes.final.98.icache_demand_repeat,"a",@progbits
 
     /* The second line is harmless even if fetched speculatively.
@@ -23,6 +26,7 @@
     helper idr_b0,$v1,0
     helper idr_b8,$v1,8
     helper idr_b24,$v1,24
+#endif
 
     .balign IDR_LINE
     .globl idr_runner, idr_open, idr_pair, idr_close
@@ -30,6 +34,13 @@ idr_runner:
     /* a0/a1 are cached helper PCs. The low 8 bits of a2 hold pairs,
        bit 8 selects a live beam. a3 is the output. */
     or    $t9,$ra,$zero
+#ifdef IDR_LOCALITY_PROFILE
+    addiu $sp,$sp,-16
+    sd    $s0,0($sp)
+    sd    $s1,8($sp)
+    lw    $s0,IDL_AGE($a3)
+    lw    $s1,IDL_PRIME_ADDR($a3)
+#endif
     bal   1f
      nop
 1:  addiu $t0,$ra,idr_runner-1b
@@ -73,7 +84,11 @@ idr_runner:
 
 .Lgate:
     or    $t1,$t6,$zero
+#ifdef IDR_LOCALITY_PROFILE
+    addu  $t5,$t3,$s0
+#else
     addiu $t5,$t3,IDR_LAUNCH
+#endif
     or    $v0,$zero,$zero
     or    $v1,$zero,$zero
     andi  $t6,$a2,0xff
@@ -81,6 +96,22 @@ idr_runner:
     subu  $t2,$t0,$t5
     bltz  $t2,3b
      nop
+#ifdef IDR_LOCALITY_PROFILE
+    /* Prime and sham paths have the same issue slots. The independent
+       gate precedes the prime. The demand opens at a fixed instruction
+       distance from the dependent use of the returned data. */
+    beqz  $s1,.Lsham
+     mfc0 $s0,$9
+    lw    $s1,0($s1)
+    b     .Lprimed
+     or   $s1,$s1,$zero
+.Lsham:
+    or    $s1,$zero,$zero
+    b     .Lprimed
+     or   $s1,$s1,$zero
+.Lprimed:
+    mfc0  $a2,$9
+#endif
     .balign IDR_LINE
 idr_open:
     mfc0  $t0,$9
@@ -112,11 +143,26 @@ idr_close:
     sw    $a1,IDR_AFTER_COUNT($a3)
     sw    $v0,IDR_RETURN_A($a3)
     sw    $v1,IDR_RETURN_B($a3)
+#ifdef IDR_LOCALITY_PROFILE
+    sw    $s0,IDL_PRIME_OPEN($a3)
+    sw    $a2,IDL_PRIME_CLOSE($a3)
+    sw    $s1,IDL_PRIME_WORD($a3)
+    b     .Ldone
+     or   $v0,$zero,$zero
+.Lfailure:
+    addiu $v0,$zero,1
+.Ldone:
+    ld    $s0,0($sp)
+    ld    $s1,8($sp)
+    jr    $t9
+     addiu $sp,$sp,16
+#else
     jr    $t9
      or   $v0,$zero,$zero
 .Lfailure:
     jr    $t9
      addiu $v0,$zero,1
+#endif
     .org idr_runner + IDR_RUNNER_BYTES - IDR_LINE
     .org idr_runner + IDR_RUNNER_BYTES
     .set pop
