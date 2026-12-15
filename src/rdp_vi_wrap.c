@@ -10,6 +10,7 @@
 #include "rdp_long_fetch_beam.inc"
 #include "rdp_first_span.inc"
 #include "rdp_fifo_bursts.inc"
+#include "rdp_span_cost.inc"
 
 __attribute__((noipa)) static void profile(struct accu_result *result)
 {
@@ -75,9 +76,18 @@ SSP_CODE static void single_sp_profile(struct accu_result *result)
         vi_transition_profile(result);
 }
 
+COST_CODE static void span_cost_profile(struct accu_result *result)
+{
+    if (accu_test_argument() == ACCU_RDP_SPAN_COST)
+        rdp_span_cost_scope(result);
+    else
+        single_sp_profile(result);
+}
+
 static const struct accu_parameter_range ranges_1437[] = {
     {0x1, 0x14, 1, "Wrap mode"},
     {ACCU_RDP_SINGLE_SP, ACCU_RDP_SINGLE_SP, 1, "Single SP and matched END"},
+    {ACCU_RDP_SPAN_COST, ACCU_RDP_SPAN_COST, 1, "Span and pixel costs"},
 };
 
 static const struct accu_parameters parameters_1437 = {
@@ -90,6 +100,6 @@ const struct accu_test_meta accu_meta_1437 = {
 };
 
 ACCU_TEST_TABLE(accu_rdp_vi_wrap_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", single_sp_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1437),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", span_cost_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1437),
     {0},
 };

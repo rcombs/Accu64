@@ -170,3 +170,85 @@ accu_rdp_slot_observer:
      move   $s3,$zero
     .balign 32
 accu_rdp_slot_observer_end:
+
+    .section .rodata.accu64.after_scopes.final.89.rdp_span_cost,"a",@progbits
+    .balign 32
+    .globl accu_rdp_quiet_irq, accu_rdp_quiet_irq_end
+
+/* The same START/END gate as the slot observer. After END the only
+   operations before the selected edge are cached instructions and
+   CP0 reads. Keep every stamp in registers until completion. */
+accu_rdp_quiet_irq:
+    move    $a1,$ra
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,accu_rdp_quiet_irq-1b
+    addiu   $t1,$t0,accu_rdp_quiet_irq_end-accu_rdp_quiet_irq
+    move    $ra,$a1
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    lw      $a2,0($a0)
+    lw      $a3,4($a0)
+    lw      $v1,16($a0)
+    lw      $a1,20($a0)
+    lw      $v0,24($a0)
+    lui     $t2,0xa410
+    sw      $a2,0($t2)
+    sync
+    mfc0    $t9,$9
+    addiu   $t9,$t9,256
+    wait_clock $t9
+    mfc0    $a2,$9
+    sw      $a3,4($t2)
+    sync
+    mfc0    $a3,$9
+    addu    $v1,$t9,$v1
+    addiu   $t0,$a1,-SLOT_QWORD
+    beqz    $t0,.Lqword
+     nop
+    li      $t8,SLOT_LIMIT
+    addu    $t8,$t9,$t8
+    move    $t5,$zero
+    move    $t6,$zero
+    move    $t7,$zero
+3:  wait_clock $v1
+    mfc0    $t2,$9
+    mfc0    $t3,$13
+    mfc0    $t4,$9
+    andi    $t0,$t3,0x400
+    bnez    $t0,4f
+     subu   $t0,$t4,$t8
+    bgez    $t0,5f
+     addiu  $v1,$v1,64
+    move    $t5,$t2
+    move    $t6,$t3
+    b       3b
+     move   $t7,$t4
+4:  sw      $t2,SLOT_READS($a0)
+    sw      $t3,SLOT_READS+4($a0)
+    sw      $t4,SLOT_READS+8($a0)
+5:  sw      $t5,SLOT_READS+12($a0)
+    sw      $t6,SLOT_READS+16($a0)
+    sw      $t7,SLOT_READS+20($a0)
+    sw      $a2,SLOT_OFFER($a0)
+    sw      $a3,SLOT_OFFER+4($a0)
+    jr      $ra
+     sw     $t9,SLOT_GATE($a0)
+
+.Lqword:
+    wait_clock $v1
+    mfc0    $t2,$9
+    ld      $t3,0($v0)
+    mfc0    $t4,$9
+    dsrl32  $t0,$t3,0
+    sw      $t2,SLOT_READS($a0)
+    sw      $t0,SLOT_READS+4($a0)
+    sw      $t4,SLOT_READS+8($a0)
+    move    $t5,$zero
+    move    $t7,$zero
+    b       5b
+     move   $t6,$t3
+    .balign 32
+accu_rdp_quiet_irq_end:

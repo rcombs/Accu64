@@ -6,6 +6,8 @@
 #define SLOT_PIXEL 1
 #define SLOT_TERMINAL 2
 #define SLOT_IRQ 3
+#define SLOT_CAUSE 4
+#define SLOT_QWORD 5
 #define SLOT_GATE 32
 #define SLOT_OFFER 36
 #define SLOT_EXTEND 44
