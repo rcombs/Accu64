@@ -1768,7 +1768,7 @@ python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
 
 [Qualification](qualification/cpu.md#grouped-conversion-interlocks)
 
-### COP1 refill recurrence phase
+## COP1 refill recurrence phase
 
 Run #797 **Refill recurrence phase** from the controller options, or send
 `RUN 797 00000009` and `RAW 797` over USB. This on-demand NTSC profile
@@ -1796,3 +1796,6 @@ signed contrasts. It subtracts the matched warm difference from each
 recurrence and advance contrast, and reports the common opening bracket
 where the compared visits intersect. The earlier RSO1 profile remains
 available under #797 parameter 7.
+
+See [the two-boot qualification](qualification/cpu.md#cop1-refill-recurrence-phase)
+for the matched hardware and sealed-emulator comparisons.

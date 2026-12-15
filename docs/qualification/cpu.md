@@ -2082,3 +2082,47 @@ The exact reference lock is
 `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
 `b9f7eb81f3b05a8b22635fcef3799505c97e03f791c1bf352f4cb7ca8bd6708e`. The cartridge, raw packets and signed comparisons are
 under `Accu64Validation/runs/c427d3a84e0660f9b2a5014f4b5e82ebd449b42f66aa181379392edd5a1fe0c9/`.
+
+## COP1 refill recurrence phase
+
+The [RRP1 #797:9 profile](../cpu.md#cop1-refill-recurrence-phase)
+uses scope ROM
+`f8778ea974d5e686aceae468ac09a07051b59124ee0865b69ec0feb67039d766` from candidate ROM
+`f6c2eb7c10469f2c3aed89f149698ac0ff3528737c4b8057d4e3b4148d7ba8ef` at source revision `6ceff67`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 360 visits each.
+Their raw packet hashes are
+`221c899191734a89cd118362a6cbade058652b99ddfbee5164dd80e3f12f6b7a` and
+`1bac34f2237ff4044bef8a1052c11884f276689370042f63524cccb8da7be93e`.
+
+With preloaded MFC1 and three clean misses, advances 1 and 4 add
+45…47, 45…47 Count respectively after subtracting the warm
+contrast at zero or three recurrence NOPs. At one, two, four or five
+recurrence NOPs those same advances add -1…4, -1…4
+Count respectively. At zero advance with a final-line miss, the raw
+dependent-minus-preloaded interval is 24…25
+Count at zero or three recurrence NOPs, 1…2
+with two or five NOPs, and 0…1 across the
+single-record control. These are launch-overlapping Count contrasts.
+The recurrence sweep resolves an accumulated timing effect without
+assigning an RDRAM request phase to individual loads.
+
+Both sealed engines retain all 360 functional visits. Ares measures
+16, 16 Count for the warm-subtracted
+advances 1 and 4 across the recurrence sweep. Mupen measures
+0…1, -1…1. Both miss the hardware
+warm timing grade in at least one cell. The raw packets retain the
+following-demand, SYNC and total Count brackets.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes or verdict changes. The original RSO1 profile
+passed all 164 visits on the same candidate. Controller selection,
+USB and optical export agreed on the complete 82,168-byte packet.
+The deliberately incomplete cold profile matched all 380 mailbox
+bytes. Host tests completed 165 cases with four optional
+scanner-dependent skips.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`09c47d9e4c02d7da680130b52670286907616ae797f04d0253e65e1602723f9a`. The cartridge, raw packets and signed comparisons are
+under `Accu64Validation/runs/f8778ea974d5e686aceae468ac09a07051b59124ee0865b69ec0feb67039d766/`.
