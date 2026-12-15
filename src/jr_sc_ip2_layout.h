@@ -1,0 +1,24 @@
+#ifndef ACCU64_JR_SC_IP2_LAYOUT_H
+#define ACCU64_JR_SC_IP2_LAYOUT_H
+
+#define JSI_CODE_OFFSET 0xa000
+#define JSI_CODE_BYTES 0x800
+#define JSI_LIVE_OFFSET 0x9440
+#define JSI_LIVE_BYTES 128
+#define JSI_STORE_VALUE 0x5a21
+
+#define JSI_RELEASE 0
+#define JSI_PRE 8
+#define JSI_ISSUE 20
+#define JSI_PRE_STATUS 24
+#define JSI_PRE_HI 28
+#define JSI_PRE_EPC 32
+#define JSI_SEED 36
+#define JSI_FRAME 52
+#define JSI_MEMORY 96
+#define JSI_LANDED 108
+#define JSI_RETURNED 112
+#define JSI_LL_CLEARED 116
+#define JSI_FINAL_SR 120
+
+#endif

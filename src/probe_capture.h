@@ -139,6 +139,7 @@ enum {
     ACCU_ICACHE_FILL = 1528,
     ACCU_DPC_RESPONSE = 1531,
     ACCU_NESTED_IP2 = 1532,
+    ACCU_JR_SC_IP2 = 1533,
 };
 
 enum {
