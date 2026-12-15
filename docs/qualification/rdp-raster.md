@@ -4283,3 +4283,49 @@ The unified candidate `6090058b` (ROM SHA-256
 `9b90110edb0e3cf73b388cff4edba0e3ea19077a0242ea3d30cca22e2ecd32bb`)
 completed 1,318 cold Default and 1,318 warm ALL rows with no failures,
 unexpected skips or changed verdicts. All 165 host tests passed.
+
+## SPX1 quiet primitive, span and pixel costs
+
+Two direct NTSC SummerCart64 Expansion Pak cold boots passed all 482
+visits of the [SPX1 selector](../rdp.md#quiet-primitive-span-and-pixel-costs).
+The exact scoped ROM SHA-256 is
+`00eae45976bde86eb6ca400f2901b9d2cea2bc4ddaeaacc043b114155f896833`.
+The raw packet hashes are
+`ff02a6fc60a3a5ef02117a43bb37e05acb75573d13e8ad88c475d7402e542401`
+and `61e8854fcfd9a634341451e617cef4af0548968711bb25dcb07a6124f6b5e55f`.
+
+With VI stopped, the 12-group Cause.IP2 contrasts are +1,405…+1,603
+Count for 4×32 minus equal-area 8×16, and −388…−125 for four 8×4
+primitives minus one 8×16 at the same total spans and color words.
+The X+1 control spans zero and the 2 KiB seam control is −323…−124.
+The pixel fit includes the held-out X+1 contrast, while the word fit
+overpredicts that case by at least 23 Count per extra group across the
+four reciprocal fittings. Both fits miss the faster page-seam case.
+These are external elapsed-time fits for the quiet mapped slot setup.
+
+At fixed 32×16, enabling image reads with Z disabled adds
++6,204…+6,403 Count. Far compare adds +8,957…+9,093 over depth disabled,
+and writes add +4,030…+4,226 over compare-only. Near rejection retains
+a zero-spanning write contrast. With compare-only, alternating
+accepted rows add +702…+963 Count over clustered rows of equal
+accepted count. Image reads plus far compare/update have a
++1,467…+1,862 Count interaction in the signed comparison.
+
+The two 0E image-read and two exact-mode `00442478` 0F widths retain
+individual entry, middle, far and second-row qword samples in separate
+visits. Each console boot sees 86 settled and 74 clear words during
+the selected cuts. The 128-wide 0F second-row entry becomes visible at
++575…+927 Count. Both native stacks agree on every surface hash and
+complete all functional visits. Ares reads all 160 timed words clear
+and Mupen reads all 160 settled. Ares passes the timing direction checks
+and Mupen has a −69 Count timing result. The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+TNZ1 and TEW4 retain the textured scanout and right-edge comparisons.
+MCP1 retains the independent scanout and active/parked SP placements.
+RFS1 retains the original `00552078` first-span width comparison.
+
+The unified candidate `cf12ae68` (ROM SHA-256
+`d5760422ed508677912c85f953dfbceb8b71d140d61534c157e29c3326f1544d`)
+completed all 1,318 rows in cold Default and warm ALL with zero failures,
+unexpected skips or changed verdicts. All 165 host tests passed.
