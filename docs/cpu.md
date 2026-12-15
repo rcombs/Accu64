@@ -1866,3 +1866,37 @@ python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
 
 See [the two-boot qualification](qualification/cpu.md#independent-conversion-throughput)
 for absolute train latencies and signed NOP-placement comparisons.
+
+## Conversion boundary subtractions
+
+Select **Conversion boundary** under #797 or send
+`RUN 797 0000000C` and `RAW 797`. CBS1 tests the effect of moving the
+tail NOP to immediately after the first TRUNC.W.S in the ICT1
+precomputed-product loop. Every visit uses the same four scaled values
+from ICT1's operand table, repeated across 64 records so the no-load
+arm can preload the same inputs. The varied-operand loop remains
+available through ICT1.
+
+The 37-slot body uses ICT1's mixed FPR assignment, fixed loop-control
+addresses and Count sample locations. It compares the full body, removal
+of the four LWC1s, removal of the four MFC1s with the same integer values
+preloaded, and removal of the packing operations with the MFC1s live.
+Two more arms remove the transfers and packing together, then also
+remove the loads. All removals fill the original instruction slots with
+NOPs. The final arm swaps only the first two conversions, preserving the
+last conversion's distance from its first possible integer consumer.
+
+Each NOP placement runs in both visit orders. The guest warms and checks
+the cache tags, verifies the packed output or its untouched sentinel,
+and checks the converted values after the timed window. The decoder
+preserves the Count triples, reports whole CPU clocks where the samples
+resolve both halves, and computes signed NOP-placement and subtraction
+interactions. The scope grades the functional checks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cbs1.z64 797 0000000C
+python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
+```
+
+See [the original-console qualification](qualification/cpu.md#conversion-boundary-subtractions)
+for the reciprocal hardware and native comparisons.
