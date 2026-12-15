@@ -3125,3 +3125,17 @@ quartets using the actual offer and read brackets, together with
 signed tight-minus-drained comparisons. Local probes use RSP
 slot timing. Their separate CPU brackets time the marker
 after the sample and its observation through Cause.IP2.
+
+
+### SSP1 one SP descriptor at matched END
+
+#1437 parameter `00000015` exports SSP1 v1. The header has 208
+bytes and includes VI readback, command and source addresses, the six programmed
+SP offsets, the beam-relative first END age, and the tag and paint
+addresses. The 144-byte rows retain three store brackets and the
+first, last-negative, and first-positive read triples. The key
+encodes reciprocal visit, scanout, workload, source, SP or sham,
+phase, and observer. Settlement records retain the final SP and
+DPC cursors, raw MI and ACK, RI endpoint words and payload and
+surface hashes. An interrupted setup exports the prefix of attempted
+rows, even when the last row lacks a clock or publication witness.

@@ -2330,6 +2330,48 @@ python3 -B tools/check_rdp_command_slots.py --check report.bin
 
 [Console qualification](qualification/rdp-raster.md#mapped-triangle-and-command-frontier)
 
+#### One SP read across matched mapped END offers
+
+`RUN 1437 00000015` selects SSP1. It uses the RDS1 large 22-qword
+textured Z triangle, a same-size inert prefix, and two 256-qword
+tails. The primer completes before START and leaves the same
+starting texture, color, and depth in each visit. Two inert
+SetPrimColor tags mark the qword immediately after START+400
+and the start of the successor range. FullSync remains last.
+
+The CPU offers the first range and extends END at +768 Count.
+It also programs a single 320-byte RDRAM-to-DMEM transfer at a
+selected phase. The RSP stays halted. A reciprocal sham writes
+the unchanged SP_MEM_ADDR at the same slot. The source addresses
+start in the same 2 KiB page and differ in whether the descriptor
+crosses its end. Open and closed H_START use the same progressive
+beam and vertical window. Each cohort starts after an empty field.
+
+The warm observer records the actual first END, extension, and
+SP offer brackets. Separate visits track first CURRENT movement,
+the qword after START+400, a plateau CURRENT sample, first and
+last row color, first row depth, SP BUSY, terminal CURRENT, and
+raw MI.DP. An independent END readback brackets successor acceptance
+at the SP phase near early paint. The early and late paint probes read only one halfword
+address per visit. A last negative and first positive read bound
+an observed transition. A first read that is already positive
+has only an upper bound. Inert pixel visits retain their unchanged
+word and time of observation. Late draw observers start near the
+plateau exit measured by the scout. The sampler gives the scheduled
+stores priority when its next load would approach an offer.
+
+The qword after START+400 is a public fetch witness. Compare the
+independent plateau sample and the fetch crossing before assigning
+it to FIFO reuse on a given arm. The decoder preserves all raw
+reads, absolute Count, bracket overlap and signed active-minus-parked
+comparisons. The functional checks cover copied data, guards, final
+color and Z, terminal cursors, and interrupt acknowledgement.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ssp1.z64 1437 00000015
+python3 -B tools/check_rdp_single_sp.py --check report.bin
+```
+
 #### Mapped FIFO credit and first-row color
 
 `RUN 1437 0000000C` selects RFC1. It uses the RDS1 large 0E and
