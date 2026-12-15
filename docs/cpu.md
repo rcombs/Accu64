@@ -1831,3 +1831,38 @@ aperture for each signed contrast.
 
 See [the two-boot qualification](qualification/cpu.md#integer-refill-recurrence)
 for the matched hardware and sealed-emulator comparisons.
+
+## Independent conversion throughput
+
+Select **Independent conversions** under #797 or send
+`RUN 797 0000000B` and `RAW 797`. ICT1 times 64 repeats of
+1, 2, 3, 4, 5 or 8 independent TRUNC.W.S instructions. Eight
+finite inputs are preloaded into FPRs before the Count opening.
+Each conversion has its own destination FPR. The 37-instruction
+body keeps its loop control and Count close at fixed addresses,
+using tail NOPs for unused slots. The four-conversion arm also moves
+one tail NOP to each of the three internal boundaries.
+
+The grouped control copies the original GCI1 load, multiply,
+convert, transfer and pack slots, with the tail NOP or one of the
+same three internal placements. It visits both the original mixed
+and even-only register assignments. Its precomputed-product companion
+loads scaled operands directly into the product FPRs from the same
+warm addresses and fills the multiply slots with NOPs. It retains
+the conversions, MFC1s and the full packed-output witness.
+
+The guest checks the converted and unused destinations after the
+standalone window, as well as operand data, sentinels, I-cache and
+D-cache tags and FCSR. The 50-visit packet retains both visit orders
+and the original Count triples for CPU half-phase recovery. The
+reported intervals include the loop and the closing SYNC. The new
+profile grades the functional checks. GCI1 keeps its original
+calibrated timing score under parameter 8.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ict1.z64 797 0000000B
+python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
+```
+
+See [the two-boot qualification](qualification/cpu.md#independent-conversion-throughput)
+for absolute train latencies and signed NOP-placement comparisons.
