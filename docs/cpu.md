@@ -1593,3 +1593,54 @@ python3 -B tools/check_cop1_triple_issue.py 797.bin > decoded.json
 ```
 
 [Qualification](qualification/cpu.md#dependent-triple-issue-and-writeback)
+
+## Demand I-cache refill locality
+
+Select **Demand refill locality** under #1513, or send
+`RUN 1513 00000002` followed by `RAW 1513`. The IDL1 cold profile
+exports the same packet. It uses the IDR1 JR helpers at word zero,
+with A followed by B. The wrapper warms its own instructions and
+visits A and B once before the timed pairs. The conflicting
+placement leaves B resident. The relocated control keeps both
+helpers resident.
+
+With VI stopped after an empty field, each placement measures
+1, 2, 4, 8 and 16 pairs. The original `24000` and `80000` byte
+separations have A at physical `1a0400`. The two `10000` byte
+separations begin at `1a0400` and `1f8400`. The latter crosses
+the `200000` physical-address boundary. Each relocation moves B
+forward `200` bytes within its 2 KiB page. The placements
+describe addresses and cache indices.
+
+Separate one-pair stopped visits bracket an uncached read from
+the page of A, the page of B, or an unrelated page. Every prime
+uses byte offset `500` in its page, and the relocated control for
+each prime uses the same physical word. The demand opening follows
+the load and a dependent register use. The sham follows the same
+number of instruction slots. The packet contains the prime address,
+raw data, issue and closing Count, and the opening and closing
+Count of the demand loop.
+
+The two original placements also run one and sixteen pairs with
+settled visible 320-wide NTSC RGBA16 AA0 and an enabled empty
+vertical window. They use the same horizontal geometry. The launch
+gates are 0, 8, 16, 24, 32, 40, 48, 80, 112, 144, 224 and 768 Count
+after the later stamp of the 190-to-192 halfline edge bracket.
+These are programmed ages. IDL1 records the actual opening aperture,
+post-run VI_CURRENT and the programmed horizontal window. The
+visible-minus-empty contrast tracks the observed service effect
+across the apertures.
+
+The guest checks the helper returns, copied instruction bytes,
+prime words, scanout plane and surrounding device state. The
+timing grade covers all relocated spans and each placement and
+length's minimum stopped collision-minus-relocated penalty across
+the reciprocal observations. The decoder retains each signed
+pair, its opening intervals, excess beyond one pair, the prime
+contrasts and the phase-matched visible-minus-empty results.
+
+```sh
+python3 -B tools/check_icache_demand_locality.py 1513.bin > decoded.json
+```
+
+[Qualification](qualification/cpu.md#demand-i-cache-refill-locality)
