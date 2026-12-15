@@ -4944,3 +4944,49 @@ The integrated cold Default and warm ALL runs each pass all
 1,090 rows with zero verdict changes, including the strict #1157,
 #1158 and #1163 diagnostics. Separate cold holdouts pass all 360 FEG1
 visits and all 48 FEP1 visits.
+
+## RGBA16 fill mode and scissor
+
+The [FMS1 #378:4 scope](../rdp.md#rgba16-fill-mode-and-scissor) uses the
+FEG1 mapped sampler at half-line 192 and RGBA16 stride 320. It crosses
+the plain and alternate OtherModes words, full-height and inset
+scissors, two inks with H_START closed, and stopped and visible VI
+controls. It covers isolated clears at two physical addresses, edge
+bands and their combined train with one FullSync. It retains terminal
+CURRENT and raw MI.DP in separate visits.
+
+Both direct NTSC SummerCart64 Expansion Pak boots passed all 320
+visits. All 944 signed comparisons on each boot had intersecting
+realized offer apertures. With H_START closed the alternate mode
+added +8…+64 Count for the first 224-row clear and +58…+136 Count
+for the train at raw MI.DP. The signed inset-minus-full difference
+was −28…+28 Count for the first clear and −50…+50 for the train.
+Every closed scissor pair and every closed additivity residual
+included zero. The visible-minus-closed train penalty was
++9,976…+10,072 Count in plain mode and +9,976…+10,130 in alternate
+mode. The signed interaction was −78…+154 Count. Terminal CURRENT
+for both closed train modes fell within 53…93 Count.
+
+Selected Mupen passed all 320 guest observations. Selected ares
+device objects replayed all 320 visits with the extended host
+mailbox deadline. Ares flagged 64 empty visits whose first Cause.IP2
+sample was high. Both native stacks preserved the complete command
+and surface witnesses. Relative to the physical closed-train
+brackets, both were roughly 12,000 Count late for the alternate
+mode and for the plain inset-scissor case.
+
+The scope ROM SHA-256 is
+`3759b88a3998c9996db8f69296ece4336529d559c0951009b1ee67aad8dc4449`.
+The integrated candidate ROM SHA-256 is
+`c37412344d966300f08fe647d0192f4d05a3b6f7ab20a87d89ad3acb79784d0a`.
+It was built at `abc98a3b` on main `3a1fe7a3` with the pinned
+`e356bf3f56f7` SDK and no test exclusions. The archive preserves
+the raw cold and native packets, host and device component receipts
+and all signed comparisons.
+
+Cold Default and same-boot warm ALL each passed 1,318 rows with no
+failures, unexpected skips or verdict changes. All 165 host tests
+passed. The controller-selected 94,784-byte raw export and the
+deliberately incomplete 424-byte cold mailbox matched their
+respective optical copies. The existing FEG1 scope independently
+passed all 360 visits on the integrated candidate.
