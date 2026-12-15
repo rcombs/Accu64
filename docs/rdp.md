@@ -1114,6 +1114,55 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mcp1.z64 1156 00000009
 python3 -B tools/report_matched_placement.py mcp1.raw --check --json mcp1.json
 ```
 
+#### SWZ1 sparse SP writes during interpenetrating draws
+
+Select **Sparse SP writer** in #1156's C-up options, or send
+`RUN 1156 0000000A` and `RAW 1156`. SWZ1 reuses MCP1's warmed
+CPU sampler, 64 END offers and visible halfline-192 launch. The
+320-wide RGBA16 stream uses `EF882C3F 00442478`, one resident
+texture and 40 tapered 0F triangles. The triangles alternate
+between 20 rows tapering from 16 pixels and 18 rows tapering
+from 12 pixels. The mixed input sets alternating four-pixel
+Z words near and far. In both input states each SP comparison
+reuses the same draw bytes and initial Z words.
+
+The physical ranges below use the measured IPL3 two-MiB devices.
+The same-device Z control moves only the depth plane.
+
+| Region | Physical start | IPL3 device ID |
+| --- | --- | --- |
+| Mapped commands | `0x500000` | 04 |
+| Color | `0x504000` | 04 |
+| VI origin | `0x518000` | 04 |
+| SP write targets | `0x540000`, 256-byte stride | 04 |
+| Z, split | `0x750000` | 06 |
+| Z, same-device control | `0x550000` | 04 |
+| SP read source | `0x760400` | 06 |
+
+The parked, fast and slow arms request zero, 72 and 36 long
+176-byte writes. The mixed arm adds two 8-byte writes and one
+320-byte read after every six long writes. Each write advances
+to a new aligned slot. The RSP publishes a completion count
+after its BUSY wait. The guest checks the count, full transferred
+payloads, distinct source and destination guards, settled SP state
+and IRQ ACK. The NOP schedule retains the same END ranges and
+sync positions. It also gives a release-to-SP-IRQ bracket for
+the whole train when that edge follows DP.
+
+CURRENT and STATUS are sampled before and after the first,
+middle and last END offers. Terminal CURRENT and raw MI.DP
+have separate bounds. The packet retains post-DP and settled
+SP observations as separate cuts. All surface inspection follows
+the timed window. The color check accounts for the RGBA16
+coverage bit and keeps the complete per-plane hashes and guards.
+The decoder retains signed active-minus-parked differences,
+actual offer intersections and the largest remaining gap.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swz1.z64 1156 0000000A
+python3 -B tools/report_sparse_writer.py swz1.raw --check --json swz1.json
+```
+
 ### Mapped NOP fetch during a single SP read
 
 ID 1507 reuses the #1157 leading PipeSync, 192 NOP qwords, and
