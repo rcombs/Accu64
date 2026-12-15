@@ -3470,11 +3470,12 @@ static const struct accu_parameters parameters_1156 = {
 
 static const struct accu_parameter_range ranges_1163[] = {
     {0x1, 0x3, 1, "Terminal owner"},
+    {PRIMER_SCOPE, PRIMER_SCOPE, 1, "Tapered draw primer"},
 };
 
 static const struct accu_parameters parameters_1163 = {
     .ranges = ranges_1163,
-    .range_count = 1
+    .range_count = sizeof ranges_1163 / sizeof *ranges_1163
 };
 
 static const struct accu_catalog_setting setting_1157 = {"RDP late SP mode", "RDP_LATE_SP", (uint32_t *)&accu_rdp_fetch_mode, 2};

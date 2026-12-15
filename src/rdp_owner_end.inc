@@ -324,10 +324,15 @@ OWNER_END_CODE static bool end_trial(struct end_run *r, bool reverse, size_t cod
 }
 
 #include "rdp_owner_fifo.inc"
+#include "rdp_successor_primer.inc"
 
 OWNER_END_CODE static void terminal_owner_profile(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
+    if (profile == PRIMER_SCOPE) {
+        successor_primer(result);
+        return;
+    }
     if (profile == ACCU_RDP_OWNER_FIFO_SCOPE) {
         fifo_profile(result);
         return;

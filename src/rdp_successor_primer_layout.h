@@ -1,0 +1,37 @@
+#ifndef ACCU64_RDP_SUCCESSOR_PRIMER_LAYOUT_H
+#define ACCU64_RDP_SUCCESSOR_PRIMER_LAYOUT_H
+
+#define PRIMER_SCOPE 4
+#define PRIMER_CODE_BYTES 0x600
+#define PRIMER_LIVE_BYTES 188
+#define PR_ARM 0
+#define PR_OLD_START 4
+#define PR_OLD_END 8
+#define PR_OLD_GATE 12
+#define PR_NEXT_START 16
+#define PR_NEXT_END 20
+#define PR_MARKER 24
+#define PR_EPOCH 28
+#define PR_OLD_WRITE 32
+#define PR_PREDECESSOR 40
+#define PR_PREPARE 68
+#define PR_PREPARED_MI 76
+#define PR_OFFER 80
+#define PR_OPENING 88
+#define PR_ADMISSION 116
+#define PR_ADVANCE 124
+#define PR_TERMINAL 132
+#define PR_DATA 140
+#define PR_IRQ 148
+#define PR_MARKER_VALUE 156
+#define PR_SETTLED 160
+
+#define PR_PARKED 0
+#define PR_QUEUED 1
+#define PR_AT_END 2
+#define PR_REPEAT 3
+#define PR_TARGET 4
+#define PR_INITIAL 0x10101010
+#define PR_LIMIT 2000000
+
+#endif

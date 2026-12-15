@@ -33,6 +33,7 @@
 #include "rdp_current_response.h"
 #include "rdp_medium_row_layout.h"
 #include "rdp_matched_placement_layout.h"
+#include "rdp_successor_primer_layout.h"
 #include "icache_redirect_collision_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
@@ -505,6 +506,9 @@ ACCU_SCRATCH_CHECK(blend_scanout_live, BLEND_LAUNCH_BYTES, 16);
 enum {
     ACCU_opaque_cross_workspace_OFFSET = 0x36800, ACCU_opaque_cross_workspace_BYTES = 0x2e000,
     ACCU_opaque_low_workspace_OFFSET = 0x16800, ACCU_opaque_low_workspace_BYTES = 0x2e000,
+    ACCU_successor_primer_code_OFFSET = 0xa0000, ACCU_successor_primer_code_BYTES = PRIMER_CODE_BYTES,
+    ACCU_successor_primer_live_OFFSET = 0xa0800, ACCU_successor_primer_live_BYTES = PRIMER_LIVE_BYTES,
+    ACCU_successor_primer_report_OFFSET = 0xa1000, ACCU_successor_primer_report_BYTES = 0x3000,
     ACCU_opaque_workspace_OFFSET = 0xc0000, ACCU_opaque_workspace_BYTES = 0x2e000,
     ACCU_rdp_owner_end_report_OFFSET = ACCU_opaque_workspace_OFFSET + ACCU_opaque_workspace_BYTES,
     ACCU_rdp_owner_end_report_BYTES = 0x4000,
