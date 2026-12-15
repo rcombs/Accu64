@@ -1457,3 +1457,52 @@ The ROM, captures and reference receipts are archived under
 `Accu64Validation/runs/a59dc8d67d302b889f77725640644992479c07ed268da756ecc665fa123a6758/`.
 
 [Fixture and decoder](../cpu.md#reserved-ksu-on-a-cached-data-load)
+
+## Nested branch-delay faults during an MI.SP transition
+
+NBI1 (#1532) passed all 402 visits on each of two direct NTSC
+SummerCart64 cold boots with an Expansion Pak. Both nested
+branch-likely paths land on the same AdES instruction, with BD
+clear and EPC `801A82A0`. The seed AdEL frame,
+BadVAddr `801A9456`, the GPR and memory markers,
+SP completion, and the restored state all passed their checks.
+
+At 64 RSP NOPs both visit orders on both consoles recorded
+Cause.IP2 clear on the first observation and set on the second.
+Independent raw MI.SP taps showed the same change. The full
+apertures below are relative to the CPU's actual clear-HALT
+store bracket, in CP0 Count.
+
+| Observer | First, clear | Second, set |
+| --- | ---: | ---: |
+| Cause.IP2 | 24–27 | 130–132 |
+| Raw MI.SP | 24–32 | 129–138 |
+
+The reciprocal masked controls keep raw MI.SP set and both
+Cause.IP2 samples clear. The continuously pending controls
+keep both bits set. The table counts timed-sweep pairs where each
+raw MI and Cause aperture intersects and the two observers
+agree. It excludes the held controls.
+
+| Capture | Visit | Both set | First clear, second set | Both clear |
+| --- | ---: | ---: | ---: | ---: |
+| cold-a | 1 | 5 | 31 | 22 |
+| cold-a | 2 | 5 | 29 | 23 |
+| cold-b | 1 | 5 | 31 | 22 |
+| cold-b | 2 | 5 | 32 | 22 |
+| ares | 1 | 4 | 30 | 23 |
+| ares | 2 | 4 | 30 | 23 |
+| mupen | 1 | 8 | 32 | 25 |
+| mupen | 2 | 8 | 32 | 25 |
+
+All raw rows retain software and device pending state. Near a
+crossover the read intervals can overlap while returning
+different values. The packets preserve these pairs and openings
+without assigning an ordering inside the overlapping intervals.
+
+The same candidate passed 1,317 rows at cold Default and 1,317
+at warm ALL, with zero changed outcomes. The controller rerun
+followed a separate USB test. The independent #1441 holdout
+retained both recognition cuts and passed all 130 arms.
+Complete and forced-incomplete
+optical captures matched USB byte for byte.
