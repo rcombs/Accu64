@@ -27,6 +27,7 @@
 #include "dcache_tlb_alias_layout.h"
 #include "icache_index_timing_layout.h"
 #include "ksu_load_layout.h"
+#include "nested_ip2_layout.h"
 #include "icache_fill_layout.h"
 #include "rdp_current_response.h"
 #include "rdp_medium_row_layout.h"
@@ -68,6 +69,8 @@ enum {
     ACCU_semantic_count_sample_OFFSET = 0x4400, ACCU_semantic_count_sample_BYTES = 0x1c,
     ACCU_semantic_flow_pages_OFFSET = 0x10000, ACCU_semantic_flow_pages_BYTES = 0x3000,
     ACCU_ksu_code_OFFSET = 0x4000, ACCU_ksu_code_BYTES = KSU_IMAGE_BYTES,
+    ACCU_nested_ip2_code_OFFSET = NBI_CODE_OFFSET, ACCU_nested_ip2_code_BYTES = NBI_CODE_BYTES,
+    ACCU_nested_ip2_live_OFFSET = NBI_LIVE_OFFSET, ACCU_nested_ip2_live_BYTES = NBI_LIVE_BYTES,
     ACCU_ksu_words_OFFSET = 0x5000, ACCU_ksu_words_BYTES = 16,
     ACCU_tlb_alias_line_OFFSET = 0x8b40, ACCU_tlb_alias_line_BYTES = ALIAS_LINE_BYTES,
     ACCU_tlb_alias_guard_OFFSET = 0x9b40, ACCU_tlb_alias_guard_BYTES = ALIAS_LINE_BYTES,
