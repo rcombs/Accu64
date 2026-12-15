@@ -240,8 +240,10 @@ JSI_CODE static void restore(void)
         report.vector_after[i][1] = vector(i)[1];
     }
     const struct translation *const saved = &report.translation;
-    __asm__ volatile("dmtc0 %0,$10; dmtc0 %1,$4; dmtc0 %2,$20; mtc0 %3,$14; nop; nop; nop"
-                     :: "r"(saved->hi), "r"(saved->context), "r"(saved->xcontext), "r"(report.epc) : "memory");
+    /* Keep Context's full shared PTE base, as in semantic_cpu_end. */
+    __asm__ volatile("dmtc0 %0,$20; nop; nop; nop; dmtc0 %1,$4; nop; nop; nop; "
+                     "dmtc0 %2,$10; nop; nop; nop; mtc0 %3,$14; nop; nop; nop"
+                     :: "r"(saved->xcontext), "r"(saved->context), "r"(saved->hi), "r"(report.epc) : "memory");
     C0_WRITE_INDEX(report.index);
     accu_probe_restore_sp_video();
     set_mask(report.mask);
