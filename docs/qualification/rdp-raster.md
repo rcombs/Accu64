@@ -3856,3 +3856,45 @@ The integrated cold Default and same-boot warm ALL both passed
 all 1,318 rows with zero changed outcomes, failures or unexpected
 skips. The original #1156 and #1157 timing verdicts passed both
 batches, including the independent #1157 raw timing decoder.
+
+## TPR1 fill primer after a tapered draw
+
+The [TPR1 scope](../rdp.md#tpr1-fill-primer-after-a-tapered-draw)
+passed all six reciprocal visits on each of two direct NTSC
+SummerCart64 cold boots. The partial predecessor was at CURRENT
+`270140` against END `271768` with STATUS `170`. The terminal
+predecessor was at `271768` with STATUS `0e0` and raw MI.DP clear.
+The parked control had drained through FullSync with CURRENT
+`271770` and STATUS `080`.
+
+| Predecessor | Primer CURRENT admission | First changed marker | Raw MI.DP |
+| --- | ---: | ---: | ---: |
+| Parked | by 85 | 102–196 | by 141 |
+| Partial CURRENT | 128,176–128,971 | 136,751–137,562 | 136,780–137,518 |
+| Terminal CURRENT, PIPE_BUSY | by 89 | 8,348–8,506 | 8,367–8,521 |
+
+Count is relative to the fresh primer offer. A first-positive sample
+may share the offer bracket. The late marker in the terminal arm
+follows prompt CURRENT admission. The marker and MI.DP brackets can
+overlap. All first and drained-repeat primers completed within the
+old 400,000-Count aperture, which is telemetry. The independent
+#1338-style target changed the expected ten color words, left depth
+intact and reached terminal CURRENT and raw MI.DP on both boots.
+
+Both sealed emulator stacks completed the six primary and six repeat
+primer visits. On the partial-CURRENT arm, ares offered at CURRENT
+`2701e0` and saw the marker at 105,491–105,583 Count. Mupen offered
+at `270410` and saw it at 1,470–1,506 Count. These are different
+predecessor cursor apertures from the console. At terminal CURRENT
+the ares marker appeared at 6,447–6,539 Count. Mupen saw it within
+43 Count. The ares RGBA4 target reached terminal CURRENT and raw
+MI.DP with STATUS `0e0` and failed the completion check. Mupen
+completed the target but left its color plane unchanged.
+
+Scope ROM `c38838e7556ec87020e9f6e2cdb3d014957ed1dbf65a7eb31da858cd9838dcb2`
+indexes the physical and native packets. The reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+Both integrated 1,318-row batches, direct cold Default and same-boot
+warm ALL, passed with identical verdicts and no unexpected skips. The
+legacy #1163 chronology checker passed both batches.
