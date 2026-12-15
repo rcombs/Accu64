@@ -8119,3 +8119,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 teb1.z64 1510 00000019
 python3 -B tools/check_rdp_terminal_burst.py --require-complete cold-a.bin cold-b.bin
 python3 -B tools/check_rdp_terminal_burst.py --json cold-a.bin cold-b.bin
 ```
+
+### SZS1 short sloping depth service
+
+Select **Short depth slopes** under #1510 or run
+`RUN 1510 0000001A` followed by `RAW 1510`. The SZS1 profile uses the
+TPD1 texture primer, pitch-320 split color and Z images,
+`EF882C3F 00442478` and visible NTSC scanout. The warmed TPD1
+observer offers the entire mapped list at the measured half-line
+192 edge plus 576 Count, with SP halted. Its independent CURRENT
+and raw-MI.DP visits use the same launch and polling schedule.
+The triangles form one contiguous draw list ending in FullSync.
+
+The matrix repeats a 4×6 taper, a matched-height rectangle and an
+8×9 taper 1, 8 and 32 times. At 32 draws it also includes a
+one-pixel rectangle, a reciprocal major edge, 4×9, 12×9 and 12×16
+tapers, and the 8×9 taper shifted by one or four pixels. The 8×9
+control crosses a passing Z ramp with equal-depth repeats, a near
+clear that rejects the entire ramp, disjoint tiles, and a Z image
+at the original address plus `0x800`. A fully covered equal-depth
+rectangle has a separate first-pass color check.
+
+The packet records the authored slope and start X, a painted-pixel
+mask for each row of the tile, and the number of touched 8-byte
+color words in the settled image. A full word has four rendered
+RGBA16 pixels.
+Disjoint tiles verify the same local masks and report their
+combined word count. The first draw uses a red shade and later
+draws use a green shade across the depth treatments. This provides
+a settled color witness for later equal-depth edge writes. The
+guest also verifies depth, guards, command and surface data,
+device state, terminal CURRENT and the fresh IRQ and ACK.
+
+The host keeps the actual beam and read brackets, signed endpoint
+differences for the matched contrasts, and early draw milestones.
+The shortest lists can finish before the first poll. Their
+records bound arrival above by that first read. The 1/8/32 series
+and depth contrasts retain signed timing measurements as observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 szs1.z64 1510 0000001A
+python3 -B tools/check_rdp_short_depth.py --require-complete cold-a.bin cold-b.bin
+python3 -B tools/check_rdp_short_depth.py --json cold-a.bin cold-b.bin
+```
