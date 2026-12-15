@@ -4405,3 +4405,38 @@ changes. Controller selection and USB RAW produced complete packets.
 An independently decoded optical export matched the controller run's
 91,196 USB bytes, including its capture identity. The forced-incomplete
 control also matched all 408 mailbox bytes.
+
+## PTP1 populated 0E tile pairs
+
+The #1510:30 scope crosses 4 and 12 adjacent 80×20 patches with
+degenerate pairs and masked 3,200-byte DXT-103 uploads. It uses one
+mapped offer, idle AI, halted SP, an aligned pitch-320 RGBA16 color
+image, and the no-Z `EF882C3F 00552048` mode. Terminal CURRENT and
+raw MI.DP use independent warmed polling visits. Two early CURRENT
+taps and endpoint DPC_TMEM are retained with the functional witnesses.
+
+Both cold direct SummerCart64 NTSC Expansion Pak boots completed all
+144 visits with zero flags. Visible 12-pair populated uploads reached
+terminal CURRENT in 58,085–58,387 Count and raw MI.DP in 61,924–62,029.
+The signed upload/draw interaction with visible scanout was
+−123…+603 Count at terminal CURRENT and −206…+401 at raw MI.DP.
+With a blank-start offer it was +742…+1,273 and +845…+1,265.
+The visible uploaded arm was 3,540–3,950 Count early in selected ares
+at terminal CURRENT and 3,070–3,471 early in selected Mupen. Both
+native stacks preserved the job hashes and color witnesses across
+all 288 phase intersections with the two console boots.
+
+The scope ROM SHA-256 is
+`f2dfb22c7f5d0803fe37dc4a5cf4b1151ae003954ec1af2186f731106c9d3f5a`.
+The unselected ROM SHA-256 is
+`03681fb455ac26db4603e2ceacc4fc16229384a413dac78f67b5bdc72cb6a861`.
+It was built at `6c1024fe` on main `647412fe` with pinned
+libdragon `e356bf3f56f7` and no test exclusions. The archive retains the
+raw packets and signed comparisons with the locked native components.
+
+Cold Default and same-boot warm ALL each completed 1,318 rows with
+zero failures, unexpected skips, or changed outcomes. All 165 host
+tests passed. The controller-selected 46,168-byte optical packet
+matched RAW over USB. The 472-byte forced-incomplete mailbox
+also matched the USB copy, including its failure verdict.
+The existing LBC1 profile completed on the integrated candidate.
