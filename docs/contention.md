@@ -1069,6 +1069,45 @@ python3 tools/check_rsp_irq_publication.py raw.bin --check
 
 [Cold qualification](qualification/contention.md#rsp-retirement-and-sp-interrupt-publication)
 
+### CPU SIG0 yield and the RSP task-kind word
+
+`RUN 1507 000000BC` or **CPU yield task kind** selects YTK1.
+The resident RSP worker at IMEM `0x100` checks SIG0 after each
+set of 24 dependent additions. A normal exit completes all
+12 sets. A recognized yield publishes the work completed at
+the matching SIG0 poll. Both paths store a distinct result
+word before executing the same BREAK with its interrupt enabled.
+
+Only DMEM `0xFC0` varies across the task-kind controls (zero,
+graphics one, audio two). The worker never reads the task
+header. The cached CPU sampler aligns HALT release to a
+free-running Count grid and brackets a single SET_SIG0 store
+at ages +64 through +416. A NOP in the same CPU instruction
+slot supplies the no-write control. Reciprocal visits reverse
+the matrix.
+
+Independent visits sample SP_STATUS and DPC CURRENT once or
+poll raw MI.SP and Cause.IP2 after the CPU offer. A separate
+DMEM visit reads the result at an earlier slot before the
+write deadline. The other observers use a register-only
+instruction in that slot. The
+packet retains the actual issue and response brackets and
+the last clear poll when one exists. A first positive poll
+with no negative sample is an upper bound. A fixed +832 Count publication check and a bounded drain precede
+the final DMEM, SP PC, HALT/BROKE and ACK checks.
+
+VI is stopped and no SP DMA is used. A companion arm launches
+a mapped NOP range before SP release, from the same CPU
+instruction schedule. Its independent CURRENT readings and
+settled FullSync distinguish a live mapped reader from the
+zero-write DPC_STATUS sham. Only SP is unmasked at MI, and
+CPU interrupt delivery stays disabled in both arms.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ytk1.z64 1507 000000BC
+python3 -B tools/check_rsp_cpu_yield.py --check raw.bin
+```
+
 ### SP interrupt and Cause sampling phase
 
 `RUN 1507 000000B4` selects SCP1. It uses the SIP1 resident RSP

@@ -3072,3 +3072,22 @@ and endpoint, and retains both widths' signed contrasts against
 the corresponding register sham. The first and last load brackets
 and actual sample counts are available alongside the signed
 terminal CURRENT and raw MI.DP intervals.
+
+
+### YTK1 CPU yield and RSP task kind
+
+#1507 parameter `000000BC` exports an 92-byte YTK1 v1 header
+and up to 600 rows of 216 bytes. Each row identifies the
+reciprocal order, DPC background, SIG0 deadline, independent
+observer and DMEM task kind. Age zero records a no-write slot
+at the same age as the +64 offer. The packet retains the
+Count target and adjacent anchor reads, DPC offer, HALT release, pre-write result and CPU
+write brackets, read sample and last negative IRQ stamp,
+as well as a fixed-age publication check and settled work, device, task-header and ACK guards.
+
+The decoder pairs graphics and audio with task kind zero
+within the same background, age, observation type and
+reciprocal visit. It retains actual common apertures,
+opening Count residues, signed work deltas and signed IRQ
+bounds. A first positive IRQ sample without a negative
+sample leaves the early side of the interval open.
