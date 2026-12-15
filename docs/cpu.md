@@ -1514,3 +1514,43 @@ projected and observed opening intersections separately.
 python3 -B tools/scope_mailbox.py select accu64.z64 irf2.z64 1456 00000001
 python3 -B tools/check_ifetch_refresh_edge.py cold-a.bin cold-b.bin --check
 ```
+
+## Cached COP1 load spacing
+
+Select **Cached load spacing** under #797, or send
+`RUN 797 00000004` followed by `RAW 797`. The cold mailbox selects
+the same CLS1 profile. The timed wrapper uses cached address `801AB600`
+and the eight instruction slots start at `801AB700`. It prepares both
+instruction and data cache state before opening the Count bracket.
+
+Each body has the same operation order and length across spacing choices.
+The adjacent bodies put the unused NOPs after the operations. The spaced
+bodies put one NOP between successive operations. Slot seven supplies
+an independent NOP follower. The resident measurements repeat a
+two- or four-load body 32 times with a register-only loop branch. LWC1
+and integer LW have separate same-destination and distinct-destination
+arms at byte strides 4 and 16. Independent LWC1/SWC1 and SWC1/LWC1
+pairs use a preloaded FPR as the store source. Their memory operands
+are distinct words.
+
+In the directed first-miss arm, the wrapper warms all four split-line
+operands and invalidates just the first before one timed iteration.
+A one-iteration resident pair uses the same setup and Count envelope.
+After the measured body the wrapper reads Count after SYNC and records
+all raw FPR and GPR results. The packet retains Index Load Tag readings
+for all four operands on either side of the body. Guest checks validate
+the prepared and final cache states, the touched words, untouched backing
+guards and the instruction bytes. VI crosses an empty field before the
+test stops scanout, DMA remains idle, and refresh stays enabled.
+
+The guest grades absolute spaced resident time, signed adjacent-minus-spaced
+time and the lower first-miss bracket in each of the integer and COP1
+groups. Both reciprocal orders and individual longer first-miss visits
+remain in CLS1. The decoder reports the cold cost and its interaction
+with spacing from the matched one-iteration resident controls.
+
+```sh
+python3 -B tools/check_cop1_load_spacing.py 797.bin > decoded.json
+```
+
+[Qualification](qualification/cpu.md#cached-cop1-load-spacing)
