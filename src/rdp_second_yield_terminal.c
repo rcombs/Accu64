@@ -45,6 +45,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_POPULATED_TILE_PAIRS, ACCU_RDP_PUBLICATION_POPULATED_TILE_PAIRS, 1, "Populated 0E tile pairs"},
     {ACCU_RDP_PUBLICATION_LOADBLOCK_PAGE_OFFSETS, ACCU_RDP_PUBLICATION_LOADBLOCK_PAGE_OFFSETS, 1, "LoadBlock page offsets"},
     {ACCU_RDP_PUBLICATION_SUSTAINED_RSP, ACCU_RDP_PUBLICATION_SUSTAINED_RSP, 1, "Sustained RSP with CPU and raster"},
+    {ACCU_RDP_PUBLICATION_SP_DESCRIPTORS, ACCU_RDP_PUBLICATION_SP_DESCRIPTORS, 1, "Sustained SP descriptors"},
 };
 
 static const struct accu_parameters parameters_1510 = {

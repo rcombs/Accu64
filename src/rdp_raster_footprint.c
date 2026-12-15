@@ -451,6 +451,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_populated_tile_pairs.inc"
 #include "rdp_loadblock_page_offsets.inc"
 #include "rdp_sustained_rsp.inc"
+#include "rsp_descriptor_contention.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -511,6 +512,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_loadblock_page_offsets(result);
     else if (profile == ACCU_RDP_PUBLICATION_SUSTAINED_RSP)
         raster_sustained_rsp(result);
+    else if (profile == ACCU_RDP_PUBLICATION_SP_DESCRIPTORS)
+        raster_sp_descriptors(result);
     else
         edge_coverage_dispatch(result);
 }

@@ -112,15 +112,8 @@ static SCA_CODE void sca_cpu_line(uint32_t address, uint32_t next)
     ram[3] = SCA_GUARD ^ address;
 }
 
-static SCA_CODE unsigned sca_stage_rsp(bool enabled)
+static SCA_CODE void sca_seed_dma(void)
 {
-    const unsigned words = accu_sustained_rsp_end - accu_sustained_rsp;
-    if (SCA_RSP_PC + words * 4 > 4096)
-        return BAD_SETUP;
-    volatile uint32_t *const imem = (void *)(uintptr_t)(0xa4001000u + SCA_RSP_PC);
-    for (unsigned i = 0; i < words; ++i)
-        imem[i] = accu_sustained_rsp[i];
-
     for (unsigned i = 0; i < SCA_GROUPS; ++i) {
         volatile uint32_t *const src = sca_ram(SCA_SOURCE + i * SCA_SOURCE_STEP);
         src[-1] = src[SCA_READ_BYTES / 4] = SCA_GUARD;
@@ -140,9 +133,10 @@ static SCA_CODE unsigned sca_stage_rsp(bool enabled)
         local_read[i] = SCA_LOCAL ^ i;
     for (unsigned i = 0; i < SCA_LONG_BYTES / 4; ++i)
         local_write[i] = sca_write_word(i);
-    sca_dmem[SCA_RSP_ENABLED / 4] = enabled;
-    sca_dmem[SCA_RSP_DONE / 4] = 0;
-    sca_dmem[SCA_RSP_SUM / 4] = 0;
+}
+
+static SCA_CODE unsigned sca_arm_rsp(void)
+{
     *sca_pc = SCA_RSP_PC;
     sca_regs[0] = SCA_RSP_READ_LOCAL;
     sca_regs[1] = SCA_SOURCE;
@@ -152,7 +146,23 @@ static SCA_CODE unsigned sca_stage_rsp(bool enabled)
     return quiet() && !(*mi & 1) ? 0 : BAD_SETUP;
 }
 
-static SCA_CODE void sca_payload(struct sca_row *r)
+static SCA_CODE unsigned sca_stage_rsp(bool enabled)
+{
+    const unsigned words = accu_sustained_rsp_end - accu_sustained_rsp;
+    if (SCA_RSP_PC + words * 4 > 4096)
+        return BAD_SETUP;
+    volatile uint32_t *const imem = (void *)(uintptr_t)(0xa4001000u + SCA_RSP_PC);
+    for (unsigned i = 0; i < words; ++i)
+        imem[i] = accu_sustained_rsp[i];
+
+    sca_seed_dma();
+    sca_dmem[SCA_RSP_ENABLED / 4] = enabled;
+    sca_dmem[SCA_RSP_DONE / 4] = 0;
+    sca_dmem[SCA_RSP_SUM / 4] = 0;
+    return sca_arm_rsp();
+}
+
+static SCA_CODE unsigned sca_check_inputs(bool read, uint32_t observed_sum)
 {
     const volatile uint32_t *const local_read = sca_dmem + SCA_RSP_READ_LOCAL / 4;
     const volatile uint32_t *const local_write = sca_dmem + SCA_RSP_WRITE_LOCAL / 4;
@@ -164,14 +174,20 @@ static SCA_CODE void sca_payload(struct sca_row *r)
         bad += src[-1] != SCA_GUARD || src[SCA_READ_BYTES / 4] != SCA_GUARD;
         for (unsigned word = 0; word < SCA_READ_BYTES / 4; ++word)
             bad += src[word] != sca_source_word(i, word);
-        sum += r->dma ? sca_source_word(i, 0) : SCA_LOCAL;
+        sum += read ? sca_source_word(i, 0) : SCA_LOCAL;
     }
-    bad += r->sp_sum != sum;
+    bad += observed_sum != sum;
     for (unsigned word = 0; word < SCA_READ_BYTES / 4; ++word)
-        bad += local_read[word] != (r->dma ? sca_source_word(SCA_GROUPS - 1, word) : (SCA_LOCAL ^ word));
+        bad += local_read[word] != (read ? sca_source_word(SCA_GROUPS - 1, word) : (SCA_LOCAL ^ word));
     for (unsigned word = 0; word < SCA_LONG_BYTES / 4; ++word)
         bad += local_write[word] != sca_write_word(word);
 
+    return bad;
+}
+
+static SCA_CODE void sca_payload(struct sca_row *r)
+{
+    unsigned bad = sca_check_inputs(r->dma, r->sp_sum);
     const volatile uint32_t *const dest = sca_ram(SCA_DEST);
     bad += dest[-1] != SCA_GUARD || dest[SCA_WRITES * SCA_DEST_STEP / 4] != SCA_GUARD;
     for (unsigned i = 0; i < SCA_WRITES; ++i) {
@@ -186,17 +202,17 @@ static SCA_CODE void sca_payload(struct sca_row *r)
         r->errors |= SCA_BAD_PAYLOAD;
 }
 
-static SCA_CODE void sca_finish_cpu(struct sca_row *r)
+static SCA_CODE unsigned sca_finish_cpu(const struct sca_clock *s, unsigned mode, uint32_t *backing)
 {
-    const struct sca_clock *const s = &r->clock;
+    unsigned errors = 0;
     const uint32_t first = s->first & 0x1fffffff, second = s->second & 0x1fffffff, store = s->store & 0x1fffffff;
     const uint32_t t0 = ((first >> 4) & 0xffffff00) | 0xc0;
     const uint32_t t1 = ((second >> 4) & 0xffffff00) | 0xc0;
-    const uint32_t pre = r->mode == SCA_HOT ? t0 : t1;
+    const uint32_t pre = mode == SCA_HOT ? t0 : t1;
     if ((s->pre_tags[0] & 0xffffffc0) != pre || (s->pre_tags[1] & 0xffffffc0) != t1 ||
         (s->post_tags[0] & 0xffffffc0) != pre || (s->post_tags[1] & 0xffffffc0) != t1 ||
         !s->iterations || s->next != s->first)
-        r->errors |= PRESS_BAD_TAG;
+        errors |= PRESS_BAD_TAG;
 
     data_cache_hit_writeback(pressure_ram(store), 16);
     fence();
@@ -206,9 +222,10 @@ static SCA_CODE void sca_finish_cpu(struct sca_row *r)
         const volatile uint32_t *const ram = sca_ram(addresses[i]);
         if (ram[0] != links[i] || ram[1] != (store == addresses[i] ? s->iterations : 0) ||
             ram[2] != SCA_GUARD || ram[3] != (SCA_GUARD ^ addresses[i]))
-            r->errors |= PRESS_BAD_BACKING;
+            errors |= PRESS_BAD_BACKING;
     }
-    r->cpu_backing = sca_ram(store)[1];
+    *backing = sca_ram(store)[1];
+    return errors;
 }
 
 static SCA_CODE void sca_finish_dp(struct sca_row *r, uint32_t expected_end)
@@ -238,6 +255,20 @@ static SCA_CODE void sca_finish_dp(struct sca_row *r, uint32_t expected_end)
     r->ack = *mi;
     if (r->ack & (SCA_MI_SP | MI_DP))
         r->errors |= BAD_IRQ;
+}
+
+static SCA_CODE void sca_stage_cpu(unsigned mode, uint32_t end, unsigned observer)
+{
+    const uint32_t second = mode == SCA_HOT ? SCA_CPU_HOT : SCA_CPU_ALIAS;
+    const uint32_t store = mode == SCA_DIRTY ? second : SCA_CPU_SINK;
+    sca_cpu_line(SCA_CPU_FIRST, second);
+    sca_cpu_line(second, SCA_CPU_FIRST);
+    sca_cpu_line(SCA_CPU_SINK, 0);
+    sca_live = (struct sca_clock){
+        .end = end,
+        .first = 0x80000000u | SCA_CPU_FIRST, .second = 0x80000000u | second,
+        .store = 0x80000000u | store, .observer = observer,
+    };
 }
 
 static SCA_CODE void sca_trial(struct sca_row *r, const struct sca_packet *p)
@@ -283,16 +314,7 @@ static SCA_CODE void sca_trial(struct sca_row *r, const struct sca_packet *p)
     r->sp_dram_before = sca_regs[1];
     r->sp_rd_before = sca_regs[2];
     r->sp_wr_before = sca_regs[3];
-    const uint32_t second = r->mode == SCA_HOT ? SCA_CPU_HOT : SCA_CPU_ALIAS;
-    const uint32_t store = r->mode == SCA_DIRTY ? second : SCA_CPU_SINK;
-    sca_cpu_line(SCA_CPU_FIRST, second);
-    sca_cpu_line(second, SCA_CPU_FIRST);
-    sca_cpu_line(SCA_CPU_SINK, 0);
-    sca_live = (struct sca_clock){
-        .end = r->live_dp ? p->command_end : PRESS_COMMAND,
-        .first = 0x80000000u | SCA_CPU_FIRST, .second = 0x80000000u | second,
-        .store = 0x80000000u | store, .observer = r->observer,
-    };
+    sca_stage_cpu(r->mode, r->live_dp ? p->command_end : PRESS_COMMAND, r->observer);
 
     fence();
     r->ri_before = *(volatile const uint32_t *)FOOTPRINT_RI;
@@ -344,7 +366,7 @@ static SCA_CODE void sca_trial(struct sca_row *r, const struct sca_packet *p)
         r->vi_v != V_WINDOW || r->vi_x != 512 || r->vi_y != 1024 || !quiet())
         r->errors |= BAD_SETUP;
 
-    sca_finish_cpu(r);
+    r->errors |= sca_finish_cpu(&r->clock, r->mode, &r->cpu_backing);
     sca_payload(r);
     struct pressure_row surface = {.shape = r->live_dp ? PRESS_Z : PRESS_NOP};
     pressure_check_surface(&surface);
