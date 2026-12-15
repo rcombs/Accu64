@@ -314,6 +314,7 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_LOAD_ARITHMETIC, COP1_LOAD_ARITHMETIC, 1, "Load to arithmetic spacing"},
     {COP1_REFILL_OVERLAP, COP1_REFILL_OVERLAP, 1, "Refill spacing overlap"},
     {COP1_GROUPED_INTERLOCKS, COP1_GROUPED_INTERLOCKS, 1, "Grouped conversion interlocks"},
+    {COP1_REFILL_RECURRENCE, COP1_REFILL_RECURRENCE, 1, "Refill recurrence phase"},
 };
 
 static const struct accu_parameters parameters_797 = {

@@ -3,7 +3,9 @@
     .set push
     .set noreorder
     .set noat
-#if defined DCT_REFILL_PROFILE
+#if defined DCT_RECURRENCE_PROFILE
+    .section .rodata.accu64.after_scopes.final.106.refill_recurrence,"a",@progbits
+#elif defined DCT_REFILL_PROFILE
     .section .rodata.accu64.after_scopes.final.103.refill_overlap,"a",@progbits
 #elif defined DCT_ISSUE_PROFILE
     .section .rodata.accu64.after_scopes.final.100.triple_issue,"a",@progbits
@@ -166,7 +168,11 @@ accu_triples_image:
     sw      $t2,DCT_EDGE+12($s0)
     addiu   $a0,$t2,DCT_LAUNCH
     addiu   $t4,$t2,DCT_LAUNCH-128
-#ifdef DCT_REFILL_PROFILE
+#ifdef DCT_RECURRENCE_PROFILE
+    srl     $a1,$a1,16
+    nop
+    nop
+#elif defined DCT_REFILL_PROFILE
     srl     $t3,$a1,16
     addu    $a0,$a0,$t3
     addu    $t4,$t4,$t3
@@ -182,7 +188,11 @@ accu_triples_image:
     sw      $t1,DCT_BEFORE+4($s0)
     sw      $t2,DCT_BEFORE+8($s0)
 
+#ifdef DCT_RECURRENCE_PROFILE
+    nop
+#else
     addiu   $a1,$zero,DCT_RECORDS
+#endif
     move    $t4,$zero
     move    $t5,$zero
     move    $t7,$zero
@@ -197,6 +207,13 @@ accu_triples_image:
     nop
     nop
     .balign 32
+#ifdef DCT_RECURRENCE_PROFILE
+    /* A cold entry executes the whole runway. A taken backedge enters
+       the last 0–5 slots without moving the load or consumer PCs. */
+    .rept 8
+    nop
+    .endr
+#endif
 accu_triples_loop:
     lw      $t0,0($s4)
     sw      $s4,0($sp)
@@ -235,13 +252,21 @@ accu_triples_last:
 rso_consumer:
 #endif
     mfc1    $t6,$f2
+#ifdef DCT_RECURRENCE_PROFILE
+    .globl  rrp_backedge
+rrp_backedge:
+#endif
     bnez    $a1,accu_triples_loop
      addu   $t8,$t8,$t6
     mfc0    $s6,$9
 #ifdef DCT_REFILL_PROFILE
     nop
     nop
+#ifdef DCT_RECURRENCE_PROFILE
+    lw      $t9,DCT_RECORDS*DCT_STRIDE-DCT_LINE($s1)
+#else
     lw      $t9,-DCT_LINE($s4)
+#endif
     xori    $t9,$t9,0x1234
     mfc0    $a2,$9
     nop
@@ -269,7 +294,11 @@ rso_consumer:
     swc1    $f2,DCT_CHECKSUMS+24($s0)
     sw      $a2,RSO_TAIL_CLOSE($s0)
     sw      $t9,RSO_TAIL_VALUE($s0)
+#ifdef DCT_RECURRENCE_PROFILE
+    cache   0x05,DCT_RECORDS*DCT_STRIDE-DCT_LINE($s1)
+#else
     cache   0x05,-DCT_LINE($s4)
+#endif
     nop
     nop
     mfc0    $t1,$28

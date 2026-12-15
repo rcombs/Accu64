@@ -47,39 +47,43 @@ _Static_assert(sizeof(struct rso_observer) <= ACCU_cache_triples_live_BYTES &&
 extern const uint32_t rso_image[], rso_end[], rso_loop[], rso_middle[], rso_runway[], rso_last[], rso_consumer[];
 #define rso_live (*(struct rso_observer *)ACCU_SCRATCH(cache_triples_live))
 
-static RSO_CODE void rso_install(uint32_t *code, unsigned advance, bool independent)
+static inline void rso_patch_body(uint32_t *image, unsigned last, unsigned consumer,
+                                  unsigned advance, bool independent)
 {
-    uint32_t image[DCT_CODE_BYTES / 4];
-    memcpy(image, rso_image, sizeof image);
-    const unsigned last = rso_last - rso_image;
     const uint32_t load = image[last];
     image[last] = 0;
     image[last - advance] = load;
     /* Move from preloaded f4 instead of the final load's f2. */
     if (independent)
-        image[rso_consumer - rso_image] ^= (0x2 ^ 0x4) << 11;
+        image[consumer] ^= (0x2 ^ 0x4) << 11;
+}
+
+static RSO_CODE void rso_install(uint32_t *code, unsigned advance, bool independent)
+{
+    uint32_t image[DCT_CODE_BYTES / 4];
+    memcpy(image, rso_image, sizeof image);
+    rso_patch_body(image, rso_last - rso_image, rso_consumer - rso_image, advance, independent);
     accu_install_code(code, image, sizeof image);
 }
 
-static RSO_CODE void rso_measure(struct rso_row *r, const struct rso_report *report, uint32_t *code)
+static RSO_CODE void rso_sample(struct rso_row *r, uint32_t *code, struct rso_observer *live,
+                                uint32_t scan, unsigned masks, unsigned records)
 {
-    uint32_t *const target = (void *)(uintptr_t)(report->demand | 0x80000000u);
-    uint32_t *const alias = (void *)(uintptr_t)(report->alias | 0x80000000u);
+    uint32_t *const target = (void *)(ACCU_SCRATCH(cop1_cache_window) + DCT_TARGET_OFFSET);
+    uint32_t *const alias = target + DCT_ALIAS / sizeof *target;
     struct dti_row *const d = &r->dti;
     struct mix_state state;
-    memset(&rso_live, 0, sizeof rso_live);
-    rso_install(code, d->gaps, r->independent);
+    memset(live, 0, sizeof *live);
     dct_seed(target, alias);
-    if (!dct_devices(&state, report->scan, d->visible)) {
+    if (!dct_devices(&state, scan, d->visible)) {
         d->flags = DCT_BAD_SETUP;
         return;
     }
     d->mi_before = state.mi;
     d->ri_before = state.ri;
-    const unsigned masks = d->alias | d->dirty << 4 | (r->launch - DCT_LAUNCH) << 16;
     typedef unsigned (*worker)(uint32_t *, unsigned, unsigned, struct dct_clock *);
-    const struct dct_clock *const c = &rso_live.clock;
-    if (((worker)code)(target, masks, 0, &rso_live.clock)) {
+    const struct dct_clock *const c = &live->clock;
+    if (((worker)code)(target, masks, 0, &live->clock)) {
         d->flags = DCT_BAD_PHASE;
         return;
     }
@@ -89,28 +93,36 @@ static RSO_CODE void rso_measure(struct rso_row *r, const struct rso_report *rep
         d->tag_before[i] = c->pre_tags[index];
         d->tag_after[i] = c->post_tags[index];
     }
-    r->tail_pre = rso_live.tail_pre;
-    r->tail_close = rso_live.tail_close;
-    r->tail_value = rso_live.tail_value ^ 0x1234;
-    r->tail_post = rso_live.tail_post;
+    r->tail_pre = live->tail_pre;
+    r->tail_close = live->tail_close;
+    r->tail_value = live->tail_value ^ 0x1234;
+    r->tail_post = live->tail_post;
     if (!dct_clock_at_launch(c, c->issue - c->opening, r->launch) ||
         r->tail_close == c->issue || r->tail_close - c->issue > 256 ||
         c->ordered - r->tail_close > 256)
         d->flags |= DCT_BAD_PHASE;
-    if (!dct_devices(&state, report->scan, d->visible) || (d->ri_before ^ state.ri) & ~0x10000u)
+    if (!dct_devices(&state, scan, d->visible) || (d->ri_before ^ state.ri) & ~0x10000u)
         d->flags |= DCT_BAD_SETUP;
     d->mi_after = state.mi;
     d->ri_after = state.ri;
-    dti_payload(d, target, alias, c, r->independent);
+    dti_payload(d, target, alias, c, r->independent, records);
     d->data_errors += r->tail_value != dct_demand((uintptr_t)target, (DCT_BYTES - DCT_LINE) / 4);
-    d->data_errors += c->reserved != dct_float(DCT_RECORDS - 1, false);
-    const uint32_t tag = (report->tail >> 4 & 0xffffff00u) | 0xc0;
+    d->data_errors += c->reserved != dct_float(records - 1, false);
+    const uint32_t tail = PhysicalAddr(target) + DCT_BYTES - DCT_LINE;
+    const uint32_t tag = (tail >> 4 & 0xffffff00u) | 0xc0;
     d->tag_errors += (r->tail_pre & 0xc0) != 0;
     d->tag_errors += (r->tail_post & 0xffffffc0u) != tag;
     if (d->data_errors)
         d->flags |= DCT_BAD_DATA;
     if (d->tag_errors)
         d->flags |= DCT_BAD_TAG;
+}
+
+static RSO_CODE void rso_measure(struct rso_row *r, const struct rso_report *report, uint32_t *code)
+{
+    rso_install(code, r->dti.gaps, r->independent);
+    const unsigned masks = r->dti.alias | r->dti.dirty << 4 | (r->launch - DCT_LAUNCH) << 16;
+    rso_sample(r, code, &rso_live, report->scan, masks, DCT_RECORDS);
 }
 
 static RSO_CODE void rso_configure(struct rso_row *r, unsigned visit, unsigned cell)

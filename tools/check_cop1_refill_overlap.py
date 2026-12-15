@@ -40,30 +40,36 @@ def decode(raw):
     rows = []
     for i, row in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         visit, visible, descending, profile, advance, aliased, invalid, dirty, errors = row[:9]
-        ri_before, ri_after, mi_before, mi_after, backing, target, data_errors, tag_errors = row[9:17]
-        launch, independent, tail_pre, tail_close, tail_word, tail_post = row[49:]
+        launch, independent = row[49:51]
         group, cell = divmod(i, visit_rows)
         key = SCHEDULE[-1 - cell if group else cell]
         if (visit != group or descending or invalid or errors & ~flags or
                 (visible, launch, profile, independent, advance) != key or (aliased, dirty) != MASKS[profile]):
             raise ValueError(f"Invalid RSO1 visit metadata in row {i}")
-        c = row[17:37]
-        rows.append(dict(
-            visit=visit, visible=bool(visible), launch=launch, case=CASES[profile],
-            independent=bool(independent), advance=advance, flags=errors,
-            last_pc=consumer - 4 * (1 + advance), alias_mask=aliased, dirty_mask=dirty,
-            ri=[ri_before, ri_after], mi=[mi_before, mi_after], backing_hash=backing, demand_hash=target,
-            data_errors=data_errors, tag_errors=tag_errors, beam_edge=c[:4], before=c[4:7], after=c[10:13],
-            count=[c[7], c[8], tail_close, c[9]], checksums=dict(zip(CHECKSUMS, c[13:20], strict=True)),
-            opening_age=[elapsed(c[3], c[7]), elapsed(c[2], c[7])],
-            issue=elapsed(c[7], c[8]), tail=elapsed(c[8], tail_close), sync=elapsed(tail_close, c[9]),
-            total=elapsed(c[7], c[9]), tag_before=row[37:43], tag_after=row[43:49],
-            tail_pre=tail_pre, tail_post=tail_post, tail_word=tail_word))
+        rows.append(observation(row, consumer, CASES[profile]))
     return dict(sha256=sha256(raw).hexdigest(), complete=complete, flags=flags, records=records,
                 record_stride=record_stride, line=line, scan_hash=scan_hash, rows=rows,
                 physical=dict(demand=demand, alias=alias, scan=scan, tail=tail),
                 cached=dict(spill=spill, live=live, code=code, loop=loop, middle=middle,
                             runway=runway, consumer=consumer))
+
+
+def observation(row, consumer, case):
+    visit, visible, _, _, advance, aliased, _, dirty, errors = row[:9]
+    ri_before, ri_after, mi_before, mi_after, backing, target, data_errors, tag_errors = row[9:17]
+    launch, independent, tail_pre, tail_close, tail_word, tail_post = row[49:]
+    c = row[17:37]
+    return dict(
+        visit=visit, visible=bool(visible), launch=launch, case=case,
+        independent=bool(independent), advance=advance, flags=errors,
+        last_pc=consumer - 4 * (1 + advance), alias_mask=aliased, dirty_mask=dirty,
+        ri=[ri_before, ri_after], mi=[mi_before, mi_after], backing_hash=backing, demand_hash=target,
+        data_errors=data_errors, tag_errors=tag_errors, beam_edge=c[:4], before=c[4:7], after=c[10:13],
+        count=[c[7], c[8], tail_close, c[9]], checksums=dict(zip(CHECKSUMS, c[13:20], strict=True)),
+        opening_age=[elapsed(c[3], c[7]), elapsed(c[2], c[7])],
+        issue=elapsed(c[7], c[8]), tail=elapsed(c[8], tail_close), sync=elapsed(tail_close, c[9]),
+        total=elapsed(c[7], c[9]), tag_before=row[37:43], tag_after=row[43:49],
+        tail_pre=tail_pre, tail_post=tail_post, tail_word=tail_word)
 
 
 def difference(name, positive, negative):

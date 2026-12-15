@@ -301,6 +301,7 @@ static MIX_CODE void mixed(struct accu_result *result)
 #include "cop1_load_arithmetic.inc"
 #include "cop1_refill_overlap.inc"
 #include "cop1_grouped_interlocks.inc"
+#include "cop1_refill_recurrence.inc"
 
 MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
@@ -321,6 +322,8 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
         refill_spacing_overlap(result);
     else if (accu_test_argument() == COP1_GROUPED_INTERLOCKS)
         grouped_conversion_interlocks(result);
+    else if (accu_test_argument() == COP1_REFILL_RECURRENCE)
+        refill_recurrence_phase(result);
     else
         mixed(result);
 }

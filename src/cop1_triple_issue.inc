@@ -81,16 +81,18 @@ static DTI_CODE void dti_install(uint32_t *code, unsigned gaps)
 }
 
 static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, const uint32_t *alias,
-                                 const struct dct_clock *c, bool independent)
+                                 const struct dct_clock *c, bool independent, unsigned records)
 {
     const uint32_t base = (uintptr_t)target;
     const volatile uint32_t *const ram = UncachedAddr(target);
     const volatile uint32_t *const backing = UncachedAddr(alias);
     uint32_t links = 0, middles = 0, ends = 0;
     for (unsigned g = 0; g < DCT_RECORDS; ++g) {
-        links += base + g * DCT_STRIDE + (r->descending ? 2 * DCT_LINE : 0);
-        middles += dct_float(g, true);
-        ends += dct_float(g, false);
+        if (g < records) {
+            links += base + g * DCT_STRIDE + (r->descending ? 2 * DCT_LINE : 0);
+            middles += dct_float(g, true);
+            ends += dct_float(g, false);
+        }
         for (unsigned l = 0; l < DCT_ACTIVE_LINES; ++l) {
             const unsigned bit = 1u << l;
             const unsigned index = g * DCT_ACTIVE_LINES + l;
@@ -99,13 +101,14 @@ static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, cons
             const uint32_t pre = c->pre_tags[index], post = c->post_tags[index];
             r->tag_errors += (r->invalid & bit) ? (pre & 0xc0) != 0 :
                              (pre & 0xffffffc0u) != (((before >> 4) & 0xffffff00u) | 0xc0);
-            r->tag_errors += (post & 0xffffffc0u) != (((phys >> 4) & 0xffffff00u) | 0xc0);
+            const uint32_t after = g < records ? phys : before;
+            r->tag_errors += (post & 0xffffffc0u) != (((after >> 4) & 0xffffff00u) | 0xc0);
         }
     }
     uint32_t hd = 2166136261u, hv = 2166136261u;
     for (unsigned i = 0; i < DCT_BYTES / 4; ++i) {
         const unsigned line = (4 * i % DCT_STRIDE) / DCT_LINE;
-        const bool written = i % 4 == 0 && (r->dirty & (1u << line));
+        const bool written = i < records * DCT_STRIDE / 4 && i % 4 == 0 && (r->dirty & (1u << line));
         const uint32_t x = ram[i], y = backing[i];
         r->data_errors += x != dct_demand(base, i);
         r->data_errors += y != (dct_victim(i) ^ (written ? 0xffffu : 0));
@@ -118,7 +121,7 @@ static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, cons
                       ram[DCT_BYTES / 4] != ~DCT_GUARD || backing[DCT_BYTES / 4] != ~DCT_GUARD;
     r->data_errors += c->link_sum != links || c->spill_sum != links ||
                       c->mid_sum != middles || c->end_sum != (independent ? 0 : ends) || c->fcsr ||
-                      c->next != base + DCT_BYTES + (r->descending ? 2 * DCT_LINE : 0);
+                      c->next != base + records * DCT_STRIDE + (r->descending ? 2 * DCT_LINE : 0);
     if (r->data_errors)
         r->flags |= DCT_BAD_DATA;
     if (r->tag_errors)
@@ -159,7 +162,7 @@ static DTI_CODE void dti_measure(struct dti_row *r, const struct dti_report *rep
         r->flags |= DCT_BAD_SETUP;
     r->mi_after = state.mi;
     r->ri_after = state.ri;
-    dti_payload(r, target, alias, c, false);
+    dti_payload(r, target, alias, c, false, DCT_RECORDS);
 }
 
 static inline uint32_t dti_issue(const struct dti_row *r)
