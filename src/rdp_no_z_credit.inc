@@ -84,12 +84,15 @@ struct ncc_row {
     uint32_t settled_count, settled_mi, current, status, ack, final_beam, color_hash, command_hash, tmem_ticks;
     uint32_t target;
 };
-struct ncc_packet {
+struct ncc_header {
     uint32_t magic, version, complete, flags, count, stride, list, end, scan, color, source, code;
     uint32_t draw_qwords, leading, phase, age, step, mode, v_window, h_open;
     uint32_t scan_hash, source_hash, primer_hash;
     uint32_t taps[4];
     uint32_t seed_age, sp, vi_control;
+};
+struct ncc_packet {
+    struct ncc_header header;
     struct ncc_row rows[NCC_ROWS];
 };
 #define ncc_report (*(struct ncc_packet *)ACCU_SCRATCH(probe_packet))
@@ -170,22 +173,29 @@ static NCC_CODE uint32_t ncc_color(struct ncc_row *r)
     return hash((const volatile uint32_t *)backing, PTP_BYTES / 4);
 }
 
-static NCC_CODE bool ncc_measure(struct ncc_packet *p, struct ncc_row *r)
+static NCC_CODE bool ncc_prime(struct ncc_header *p, struct ncc_row *r, unsigned height)
 {
-    const unsigned horizontal = r->visible ? H_OPEN : 0;
-    uint32_t primer_hash = 0;
-    if (!quiet() || !ptp_prime(&primer_hash)) {
+    uint32_t hash = 0;
+    if (!quiet() || !ptp_prime_height(&hash, height)) {
         r->flags |= BAD_SETUP;
         return false;
     }
     if (!p->primer_hash)
-        p->primer_hash = primer_hash;
-    const uint32_t expected = ncc_stage(r->padding);
+        p->primer_hash = hash;
+    if (hash != p->primer_hash)
+        r->flags |= BAD_PAIR;
+    return true;
+}
+
+static NCC_CODE bool ncc_measure(const struct ncc_header *p, struct ncc_row *r, uint32_t probe_word,
+                                 uint32_t expected)
+{
+    const unsigned horizontal = r->visible ? H_OPEN : 0;
     r->initial = dp[2];
     r->ri_before = *(const volatile uint32_t *)FOOTPRINT_RI;
     const uint32_t tmem = dp[MTC_TMEM_COUNTER];
-    const bool word = r->observer > NCC_CURRENT && r->observer < NCC_TAPS;
-    const uint32_t address = word ? 0xa0000000u | p->taps[r->observer - 1] :
+    const bool word = probe_word != 0;
+    const uint32_t address = word ? 0xa0000000u | probe_word :
                              r->observer == NCC_IRQ ? (uintptr_t)mi : NCC_CURSOR;
     if (word && *(volatile const uint32_t *)(uintptr_t)address != NCC_CLEAR)
         r->flags |= BAD_RENDER;
@@ -254,7 +264,6 @@ static NCC_CODE bool ncc_measure(struct ncc_packet *p, struct ncc_row *r)
                 r->flags |= BAD_RENDER;
         }
     }
-    r->color_hash = ncc_color(r);
     const volatile uint32_t *const list = UncachedAddr(COMMANDS);
     const volatile uint32_t *const source = UncachedAddr(pressure_ram(PTP_SOURCE));
     const unsigned words = LB_LONG_BYTES / 4;
@@ -263,10 +272,20 @@ static NCC_CODE bool ncc_measure(struct ncc_packet *p, struct ncc_row *r)
         hash(source, words) != p->source_hash || source[-2] != LB_SOURCE_GUARD || source[-1] != LB_SOURCE_GUARD ||
         source[words] != LB_SOURCE_GUARD || source[words + 1] != LB_SOURCE_GUARD)
         r->flags |= BAD_RENDER;
-    if (primer_hash != p->primer_hash ||
-        (r->sequence > 1 && (r->initial != p->rows[0].initial || r->color_hash != p->rows[0].color_hash)))
-        r->flags |= BAD_PAIR;
     return !(r->flags & (BAD_SETUP | BAD_DMA | BAD_IRQ));
+}
+
+static inline void ncc_target(struct ncc_row *r, const struct ncc_header *p, uint32_t seed)
+{
+    if (r->observer == NCC_TERMINAL)
+        r->target = p->end;
+    else if (r->observer == NCC_IRQ)
+        r->target = MI_DP;
+    else if (r->observer >= NCC_CREDIT_1 && seed != p->end) {
+        const uint32_t offset = (r->observer - NCC_CREDIT_1) * PTP_TRIANGLE_WORDS * 4 + 8;
+        if (p->end - seed >= offset)
+            r->target = seed + offset;
+    }
 }
 
 static NCC_CODE void raster_no_z_credit(struct accu_result *result)
@@ -279,8 +298,8 @@ static NCC_CODE void raster_no_z_credit(struct accu_result *result)
         return;
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
-    struct ncc_packet *const p = &ncc_report;
-    *p = (struct ncc_packet){
+    struct ncc_header *const p = &ncc_report.header;
+    *p = (struct ncc_header){
         .magic = NCC_MAGIC, .version = 2, .count = NCC_ROWS, .stride = sizeof(struct ncc_row),
         .list = PhysicalAddr(COMMANDS), .end = PhysicalAddr(COMMANDS) + NCC_LIST_BYTES,
         .scan = PhysicalAddr(SCAN), .color = PTP_COLOR, .source = PTP_SOURCE, .code = RASTER_CODE,
@@ -306,21 +325,22 @@ static NCC_CODE void raster_no_z_credit(struct accu_result *result)
             for (unsigned j = 0; j < NCC_COHORT; ++j) {
                 const unsigned key = v ? NCC_CUTS - j : j - 1;
                 const struct ncc_cut cut = j ? ncc_cuts[key] : (struct ncc_cut){NCC_SEED_AGE, NCC_CURRENT};
-                struct ncc_row *const r = &p->rows[p->complete++];
+                struct ncc_row *const r = &ncc_report.rows[p->complete++];
                 *r = (struct ncc_row){
                     .sequence = p->complete, .visit = v, .visible = visible, .padding = padding,
                     .observer = cut.observer, .age = cut.age,
                 };
-                if (cut.observer == NCC_TERMINAL)
-                    r->target = p->end;
-                else if (cut.observer == NCC_IRQ)
-                    r->target = MI_DP;
-                else if (cut.observer >= NCC_CREDIT_1 && seed != p->end) {
-                    const uint32_t offset = (cut.observer - NCC_CREDIT_1) * PTP_TRIANGLE_WORDS * 4 + 8;
-                    if (p->end - seed >= offset)
-                        r->target = seed + offset;
+                ncc_target(r, p, seed);
+                const bool word = r->observer > NCC_CURRENT && r->observer < NCC_TAPS;
+                const uint32_t address = word ? p->taps[r->observer - 1] : 0;
+                bool complete = ncc_prime(p, r, PTP_HEIGHT);
+                if (complete) {
+                    complete = ncc_measure(p, r, address, ncc_stage(r->padding));
+                    r->color_hash = ncc_color(r);
+                    if (r->sequence > 1 && (r->initial != ncc_report.rows[0].initial ||
+                                            r->color_hash != ncc_report.rows[0].color_hash))
+                        r->flags |= BAD_PAIR;
                 }
-                const bool complete = ncc_measure(p, r);
                 p->flags |= r->flags;
                 if (!complete)
                     goto export;
@@ -334,7 +354,7 @@ export:
     C0_WRITE_STATUS(status);
     const size_t bytes = offsetof(struct ncc_packet, rows) + p->complete * sizeof(struct ncc_row);
     data_cache_hit_writeback(p, bytes);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, bytes);
+    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, &ncc_report, bytes);
     accu_exact(result, p->flags, 0);
 }
 

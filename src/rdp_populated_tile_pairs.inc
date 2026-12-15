@@ -52,12 +52,12 @@ static PTP_CODE uint32_t ptp_source(void)
     return hash(UncachedAddr(source), words);
 }
 
-static PTP_CODE bool ptp_prime(uint32_t *primer_hash)
+static PTP_CODE bool ptp_prime_height(uint32_t *primer_hash, unsigned height)
 {
-    const uint32_t extent = (((PTP_PITCH - 1) * 4) << 12) | ((PTP_HEIGHT - 1) * 4);
+    const uint32_t extent = (((PTP_PITCH - 1) * 4) << 12) | ((height - 1) * 4);
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
     const uint32_t commands[] = {
-        0xe7000000, 0, 0xed000000, (PTP_PITCH * 4 << 12) | PTP_HEIGHT * 4,
+        0xe7000000, 0, 0xed000000, (PTP_PITCH * 4 << 12) | height * 4,
         0xef300000, 0, PTP_RGBA16, PTP_COLOR,
         0xf7000000, BG * 0x10001u, 0xf6000000 | extent, 0,
         0xe7000000, 0, 0xef882c3f, MTE_RENDER_MODE,
@@ -68,10 +68,10 @@ static PTP_CODE bool ptp_prime(uint32_t *primer_hash)
     };
     _Static_assert(sizeof commands <= FOOTPRINT_FILL_COMMANDS * 8, "PTP1 primer capacity");
     uint16_t *const color = footprint_surface(PTP_COLOR);
-    data_cache_hit_writeback_invalidate(color, PTP_BYTES);
+    data_cache_hit_writeback_invalidate(color, (PTP_PITCH * height + 2 * GUARDS) * 2);
     volatile uint16_t *const c = UncachedAddr(color);
     for (unsigned i = 0; i < GUARDS; ++i)
-        c[i] = c[GUARDS + PTP_PIXELS + i] = GUARD;
+        c[i] = c[GUARDS + PTP_PITCH * height + i] = GUARD;
     memcpy(PRIMER, commands, sizeof commands);
     data_cache_hit_writeback(PRIMER, sizeof commands);
     *primer_hash = hash(UncachedAddr(PRIMER), sizeof commands / 4);
@@ -85,6 +85,11 @@ static PTP_CODE bool ptp_prime(uint32_t *primer_hash)
     fence();
     return !(*mi & MI_DP) && dp[2] == PhysicalAddr(PRIMER) + sizeof commands &&
            !(dp[3] & (DPC_IDLE_MASK | MTC_TMEM_BUSY)) && c[GUARDS] == BG;
+}
+
+static inline bool ptp_prime(uint32_t *primer_hash)
+{
+    return ptp_prime_height(primer_hash, PTP_HEIGHT);
 }
 
 static PTP_CODE void ptp_triangle(uint32_t *out, unsigned x, unsigned y, bool left, bool populated)
