@@ -4,6 +4,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_medium_row_layout.h"
+#include "rdp_sparse_writer_layout.h"
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "cpu_rsp_timing.h"
@@ -3461,6 +3462,7 @@ static const struct accu_parameter_range ranges_1156[] = {
     {0x1, 0x7, 1, "Queue mode"},
     {MEDIUM_MIXED_SCOPE, MEDIUM_MIXED_SCOPE, 1, "Mixed SP read/write"},
     {MATCHED_PLACEMENT_SCOPE, MATCHED_PLACEMENT_SCOPE, 1, "Color/depth placement"},
+    {SPARSE_WRITER_SCOPE, SPARSE_WRITER_SCOPE, 1, "Sparse SP writer"},
 };
 
 static const struct accu_parameters parameters_1156 = {
@@ -5775,6 +5777,7 @@ __attribute__((cold)) static void emit_terminal_owner(struct text_chunk *chunk, 
 
 __attribute__((section(".text.accu64.after_scopes.final.3.medium_profile"), noipa))
 #include "rdp_matched_placement.inc"
+#include "rdp_sparse_writer.inc"
 
 static void short_rows_profile(struct accu_result *result)
 {
@@ -5803,7 +5806,10 @@ __attribute__((section(".text.accu64.after_scopes.final.28.medium_third_select")
 static void short_rows_dispatch(struct accu_result *result)
 {
     const unsigned scope = accu_test_argument();
-    if (scope == MATCHED_PLACEMENT_SCOPE) {
+    if (scope == SPARSE_WRITER_SCOPE) {
+        row_count = 0;
+        sparse_writer_scope(result);
+    } else if (scope == MATCHED_PLACEMENT_SCOPE) {
         row_count = 0;
         matched_placement_scope(result);
     } else if (scope == MEDIUM_MIXED_SCOPE) {
