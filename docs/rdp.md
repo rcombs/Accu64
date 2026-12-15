@@ -8162,3 +8162,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 szs1.z64 1510 0000001A
 python3 -B tools/check_rdp_short_depth.py --require-complete cold-a.bin cold-b.bin
 python3 -B tools/check_rdp_short_depth.py --json cold-a.bin cold-b.bin
 ```
+
+### DFC1 dense CPU fills with settled scanout
+
+Select **Dense CPU fills** in #1510's C-up menu, or send
+`RUN 1510 0000001B` followed by `RAW 1510`. DFC1 uses CRP1's
+mapped 96×224 0E list and its equal-byte NOP list, with SP halted.
+The texture, color, depth and scanout addresses are identical in
+the two lists. Both use the half-line 192 END gate. A fresh VI
+setup for every visit crosses visible and closed H_START while
+keeping the NTSC beam, origin, width, scales and vertical window.
+
+Each visit makes 64 requests at planned 48- or 64-Count spacing.
+The sampler issues every request in order, including requests whose
+planned aperture has passed. It starts the train 128 Count after the
+closing END stamp. The resident, I-miss, clean D-miss and dirty D-miss
+arms reuse CRP1's alternating same-index targets from physical
+`0x420000`. The I aliases are separated by `0x4000`. The D targets
+are at `0x422800` and `0x424800`. Warm instruction lines, live
+timing state and trace stores occupy disjoint cache indices from the
+demanded lines. Each bracket includes the return stub, cached LW and
+the store to either the resident sink or the just-loaded dirty line.
+
+The full trace keeps each opening and close in warmed D-cache and
+publishes the packet after the train. I-miss visits also have a
+same-layout observer control that replaces the two post-close trace
+stores with NOPs. Both observers keep aggregate access time, peak
+latency, first and last brackets, and the first, last and number of
+opens at least one full cadence late. A late gate is retained as a
+measurement. The decoder provides the opening gaps, phase intervals,
+latency distributions and signed contrasts. Post-train CURRENT and
+raw MI.DP have independent brackets. RI is read outside the sampler.
+
+The guest checks exact work, loaded values, pre/post tags, dirty
+backing and untouched words, accepted END, settled CURRENT, fresh
+IRQ/ACK, and paired surface hashes and guards. Timing remains raw.
+CRP1's fixed-duration blocks and IFR1's sparse requests remain
+available under their original profiles.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dfc1.z64 1510 0000001B
+python3 -B tools/check_rdp_dense_fill.py --require-complete cold-a.bin cold-b.bin
+python3 -B tools/check_rdp_dense_fill.py --json cold-a.bin cold-b.bin
+```
