@@ -1311,6 +1311,56 @@ python3 -B tools/check_dcache_zero_victim.py report.bin     --reference cold-a.b
 [Console qualification](qualification/memory.md#independent-write-allocate-and-victim-placement)
 
 
+### Word-store victim spacing
+
+Select **Word-store victim spacing** under #1472, or send
+`RUN 1472 00000001` followed by `RAW 1472`. The cold mailbox
+and controller trace viewer export the same WVS1 packet.
+
+The scope issues an aligned cached SW to the first word of each
+of 64 consecutive 16-byte lines at physical `406000`. The
+prepared victim starts at `404000` or `504000`. These are
+same-index aliases in the target's 1 MiB region and in the
+adjacent 1 MiB region. The RGBA16 scanout origin stays at
+`418000` and uses the original #1472 AA0 geometry. The two
+visits reverse the full matrix, with H_START closed or visible
+and a +512 Count launch from the later halfline-384 edge stamp.
+
+A generated straight-line block inserts 0, 4, 8, 12, 16, 24,
+32 or 48 NOPs after each store. Every spacing has warm and both
+dirty-alias controls. Clean aliases use the two endpoint
+spacings. At 4, 8, 16 and 48 slots, a reciprocal arm replaces
+the first three NOPs with stores to the other words of the
+same line. The dynamic instruction count, allocating-store
+PCs, and line order agree with the corresponding NOP schedule.
+The first SW is at a fixed PC across the entire sweep.
+
+The block stamps Count at its opening, after the first and
+eighth stores, around the final allocating store, after its
+padding or hits, and after SYNC. Count taps add fixed slots
+at those observation points. I-cache warmup, the VI gate,
+and D-cache preparation run before the first timestamp. The
+same uncached word in the target page ends the preparation
+in all arms. The guest checks all target and victim backing
+words and skirts, validates all 64 cache indices before and
+after the timed block, and retains the end tags and evicted
+words. The evicted words are settled witnesses collected
+after SYNC outside the timed interval.
+
+The ROM grades the unpadded warm controls, the padded warm single-store
+controls, and the closed dense dirty plateaus through 12 slots. The
+decoder reports signed contrasts for the first store,
+the train after the first store, the final store's bracket,
+the full issue body, and its SYNC suffix. Each contrast keeps
+the measured intersection of the two launch brackets where
+one exists.
+
+```sh
+python3 -B tools/check_dcache_word_store.py 1472.bin > decoded.json
+```
+
+[Qualification](qualification/memory.md#word-store-victim-spacing)
+
 ## Short indexed writeback admission spacing
 
 ID 1361 visits the same 16 resident D-cache indices in order, with
@@ -2630,51 +2680,3 @@ for the individual brackets. The two optional timing checks score
 the grouping benefit and the active-minus-empty contrast separately.
 The decoder retains the signed stride and placement differences.
 [Console qualification](qualification/memory.md#closed-aperture-d-cache-traversal-with-silent-ai)
-
-### Word-store victim spacing
-
-Select **Word-store victim spacing** under #1472, or send
-`RUN 1472 00000001` followed by `RAW 1472`. The cold mailbox
-and controller trace viewer export the same WVS1 packet.
-
-The scope issues an aligned cached SW to the first word of each
-of 64 consecutive 16-byte lines at physical `406000`. The
-prepared victim starts at `404000` or `504000`. These are
-same-index aliases in the target's 1 MiB region and in the
-adjacent 1 MiB region. The RGBA16 scanout origin stays at
-`418000` and uses the original #1472 AA0 geometry. The two
-visits reverse the full matrix, with H_START closed or visible
-and a +512 Count launch from the later halfline-384 edge stamp.
-
-A generated straight-line block inserts 0, 4, 8, 12, 16, 24,
-32 or 48 NOPs after each store. Every spacing has warm and both
-dirty-alias controls. Clean aliases use the two endpoint
-spacings. At 4, 8, 16 and 48 slots, a reciprocal arm replaces
-the first three NOPs with stores to the other words of the
-same line. The dynamic instruction count, allocating-store
-PCs, and line order agree with the corresponding NOP schedule.
-The first SW is at a fixed PC across the entire sweep.
-
-The block stamps Count at its opening, after the first and
-eighth stores, around the final allocating store, after its
-padding or hits, and after SYNC. Count taps add fixed slots
-at those observation points. I-cache warmup, the VI gate,
-and D-cache preparation run before the first timestamp. The
-same uncached word in the target page ends the preparation
-in all arms. The guest checks all target and victim backing
-words and skirts, validates all 64 cache indices before and
-after the timed block, and retains the end tags and evicted
-words. The evicted words are settled witnesses collected
-after SYNC outside the timed interval.
-
-The ROM grades the unpadded warm controls, the padded warm single-store
-controls, and the closed dense dirty plateaus through 12 slots. The
-decoder reports signed contrasts for the first store,
-the train after the first store, the final store's bracket,
-the full issue body, and its SYNC suffix. Each contrast keeps
-the measured intersection of the two launch brackets where
-one exists.
-
-```sh
-python3 -B tools/check_dcache_word_store.py 1472.bin > decoded.json
-```

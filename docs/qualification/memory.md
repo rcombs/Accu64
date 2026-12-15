@@ -43,6 +43,58 @@ all 873 outcomes by ID. Both existing phase and origin fixtures
 retained byte-identical loadable ELF segments.
 
 
+### Word-store victim spacing
+
+The [WVS1 #1472:1 profile](../memory.md#word-store-victim-spacing)
+uses scope ROM
+`ad47378b67fc9f2237d80984ab67386c61b1bee7cb457c35f00a61e458540484` from candidate ROM
+`b25032a5038bcf7feb499f4ae2db8453a3f2c92df743fec2ee17e517a582fd8c` at source revision `686d062`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 160 visits each.
+Their raw packet hashes are
+`4d78a127f2d4a7650e5c534641e1955c79db3184dd139e768d362eadcd950cc2` and
+`697aa9a6086214ef162df242efb272900b191dcef62c32bcc01d5489345cfefe`.
+
+With closed H_START and zero padding, the first dirty allocation
+takes 23…24 Count across both placements. The 64-store issue span is
+2244 Count with the nearby victim and 1677 with the other-region
+victim, a signed far-minus-near difference of -567 Count.
+The nearby train stays on its plateau through 16 slots and first
+lengthens at 24, to 2294…2295 Count. The other-region train first
+lengthens at 16 slots, to 1726…1727 Count. At 16 slots the three-hit
+replacement shifts the near and far issue spans by +0 and
++92…+93 Count respectively. These timings separate the initial
+allocation bracket from the cost accumulated by consecutive victims.
+
+At zero padding, visible AA0 changes the same issue span by
++389…+399 Count near and +290…+300 Count far, using only
+paired apertures with a measured intersection. The sealed ares
+and Mupen builds each pass all 160 functional visits. Their
+closed zero-gap far-minus-near differences are -1…+0 and +0 Count.
+The packet retains the first and final store brackets, the
+post-store suffix, and the settled eviction witnesses.
+
+The address roles match the first Expansion Pak placement pair in
+the original #1472. This scope fixes the destination and scanout
+origin and primes the same target page after preparing either
+victim. Preparation and tag reads stay outside the measured store
+body. The ROM grades the calibrated closed warm and dense dirty
+controls. All other timing contrasts remain in the raw data.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes and zero verdict changes. Host tests completed
+165 cases with four optional scanner-dependent skips. The original
+576-visit #1472 profile passed on the same cartridge. Controller
+selection and optical export matched the complete 24,436-byte USB
+packet. The deliberate one-row incomplete cold profile matched
+all 332 exported bytes.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`812cb1e2270b2e7492b0cf42571a405882e22cfb47ac6f25d5592d12cc7aec8d`.
+The scoped ROM, ELF, raw packets and signed comparison are under
+`Accu64Validation/runs/ad47378b67fc9f2237d80984ab67386c61b1bee7cb457c35f00a61e458540484/`.
+
 ## Cached byte stores under AA scanout
 
 ROM `329d9c000f34c5b2fd358ae229d8fa1d4b50ccd6d469f6ebf66938449b4c91d0`
