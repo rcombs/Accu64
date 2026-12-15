@@ -4,6 +4,8 @@
     .set noreorder
 #ifdef GCI_CONVERSION_TRAIN
     .section .rodata.accu64.after_scopes.final.107.conversion_throughput,"a",@progbits
+#elif defined GCI_CONVERSION_BOUNDARY
+    .section .rodata.accu64.after_scopes.final.110.conversion_boundary,"a",@progbits
 #else
     .section .rodata.accu64.after_scopes.final.105.grouped_interlocks,"a",@progbits
 #endif
@@ -53,6 +55,13 @@ gci_image:
     .irp reg,8,9,10,11,12,13,14,15
     mtc1   $zero,$f\reg
     .endr
+#elif defined GCI_CONVERSION_BOUNDARY
+    /* All subtraction variants enter the timing window with identical
+       values in the scaled FPRs and the integer consumer registers. */
+    lwc1   $f8,0($a0)
+    lwc1   $f9,4($a0)
+    lwc1   $f10,8($a0)
+    lwc1   $f11,12($a0)
 #else
     lui    $t0,0x4780            /* 65536.0 */
     mtc1   $t0,$f16
@@ -66,7 +75,14 @@ gci_image:
     mtc1   $zero,$f8
 #endif
     ctc1   $zero,$31
+#ifdef GCI_CONVERSION_BOUNDARY
+    lw     $t0,CBS_INTEGER_SEED+0($s1)
+    lw     $t1,CBS_INTEGER_SEED+4($s1)
+    lw     $t2,CBS_INTEGER_SEED+8($s1)
+    lw     $t3,CBS_INTEGER_SEED+12($s1)
+#else
     move   $t0,$zero
+#endif
     lui    $t7,0xffff
     addiu  $a3,$a0,GCI_OUTPUT_OFFSET
     addiu  $t6,$zero,GCI_ROWS_PER_LOOP
@@ -116,6 +132,11 @@ gci_close:
     .irp reg,8,9,10,11,12,13,14,15
     swc1   $f\reg,4*(\reg-8)($a3)
     .endr
+#elif defined GCI_CONVERSION_BOUNDARY
+    swc1   $f0,CBS_CONVERTED+0($s1)
+    swc1   $f1,CBS_CONVERTED+4($s1)
+    swc1   $f2,CBS_CONVERTED+8($s1)
+    swc1   $f3,CBS_CONVERTED+12($s1)
 #endif
     cfc1   $t0,$31
     nop

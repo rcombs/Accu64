@@ -6,11 +6,14 @@
 enum {
     GCI_MAGIC = 0x47434931, /* GCI1 */
     ICT_MAGIC = 0x49435431, /* ICT1 */
+    CBS_MAGIC = 0x43425331, /* CBS1 */
     GCI_VISITS = 2, GCI_PACK_CASES = 11, GCI_ARMS = 2 * GCI_PACK_CASES + 8,
     GCI_TOTAL_ROWS = GCI_VISITS * GCI_ARMS, GCI_LANES = 4,
     GCI_INPUT_WORDS = GCI_ROWS_PER_LOOP * GCI_LANES, GCI_WORDS = 2 * GCI_INPUT_WORDS,
     GCI_PACK = 0, GCI_MUL_TRUNC = 1, GCI_TRUNC_MOVE = 2,
-    ICT_TRAIN = 3, ICT_GROUPED = 4, ICT_PRELOADED = 5,
+    ICT_TRAIN = 3, ICT_GROUPED = 4, ICT_PRELOADED = 5, CBS_GROUPED = 6,
+    CBS_NO_LOAD = 1, CBS_NO_TRANSFER = 2, CBS_NO_PACK = 4, CBS_SWAP_FIRST = 8,
+    CBS_OPERAND = 10,
     ICT_BOUNDARIES = 4, ICT_GROUP_ARMS = 2 * ICT_BOUNDARIES,
     GCI_TIGHT = 0, GCI_GROUPED = 1,
     GCI_BAD_SETUP = 1, GCI_BAD_TAG = 2, GCI_BAD_DATA = 4,
@@ -26,7 +29,12 @@ static const uint8_t ict_counts[] GCI_DATA = {1, 2, 3, 4, 5, 8};
 static const float ict_inputs[ICT_LANES] GCI_DATA = {
     1.5f, -2.75f, 3.125f, -4.5f, 5.75f, -6.125f, 7.5f, -8.75f,
 };
+static const uint8_t cbs_subtractions[] GCI_DATA = {
+    0, CBS_NO_LOAD, CBS_NO_TRANSFER, CBS_NO_PACK, CBS_NO_TRANSFER | CBS_NO_PACK,
+    CBS_NO_LOAD | CBS_NO_TRANSFER | CBS_NO_PACK, CBS_SWAP_FIRST,
+};
 enum {
+    CBS_ARMS = 2 * sizeof cbs_subtractions,
     ICT_TRAIN_ARMS = sizeof ict_counts + ICT_BOUNDARIES - 1,
     ICT_ARMS = ICT_TRAIN_ARMS + 2 * ICT_GROUP_ARMS,
 };
@@ -38,11 +46,13 @@ struct gci_sample {
 struct gci_live {
     struct gci_sample sample;
     uint32_t d_pre[GCI_D_LINES], d_post[GCI_D_LINES];
+    uint32_t integer_seed[GCI_LANES], converted[GCI_LANES];
 };
 struct gci_row {
     uint32_t visit, family, schedule;
     union { uint32_t even, conversions; };
-    uint32_t dependent, flags, output_hash, tag_errors, data_errors;
+    union { uint32_t dependent, subtractions; };
+    uint32_t flags, output_hash, tag_errors, data_errors;
     struct gci_sample sample;
     uint32_t d_before[4], d_after[4];
 };
@@ -53,25 +63,29 @@ struct gci_report {
     struct gci_row rows[GCI_TOTAL_ROWS];
 };
 
-_Static_assert((unsigned)ICT_ARMS <= GCI_ARMS && GCI_INPUT_WORDS * 4 == GCI_OUTPUT_OFFSET,
+_Static_assert((unsigned)ICT_ARMS <= GCI_ARMS && (unsigned)CBS_ARMS <= GCI_ARMS &&
+               GCI_INPUT_WORDS * 4 == GCI_OUTPUT_OFFSET,
                "The throughput scope fits in the existing packet and operand buffers");
 _Static_assert(sizeof(struct gci_sample) == GCI_D_PRE && offsetof(struct gci_sample, i_pre) == GCI_I_PRE &&
-               offsetof(struct gci_live, d_post) == GCI_D_POST && sizeof(struct gci_live) == GCI_LIVE_BYTES &&
+               offsetof(struct gci_live, d_post) == GCI_D_POST &&
+               offsetof(struct gci_live, integer_seed) == CBS_INTEGER_SEED &&
+               offsetof(struct gci_live, converted) == CBS_CONVERTED && sizeof(struct gci_live) == CBS_LIVE_BYTES &&
                offsetof(struct gci_report, rows) == 144 && sizeof(struct gci_row) == 180 &&
                sizeof(struct gci_report) <= ACCU_probe_packet_BYTES, "Grouped COP1 packet layout");
 _Static_assert(GCI_CODE_BYTES <= ACCU_fill_end_code_BYTES &&
                (ACCU_fill_end_code_OFFSET + GCI_BODY_OFFSET) % 32 == 0 &&
-               GCI_LIVE_OFFSET + GCI_LIVE_BYTES <= ACCU_cache_probe_arena_BYTES &&
+               GCI_LIVE_OFFSET + CBS_LIVE_BYTES <= ACCU_cache_probe_arena_BYTES &&
                (ACCU_cache_probe_arena_OFFSET & 0x1fff) == 0 &&
                (ACCU_cop1_cache_window_OFFSET & 0x1fff) == 0 &&
                COP1_WINDOW_INDEX + GCI_WORDS * sizeof(uint32_t) <= GCI_LIVE_OFFSET &&
-               GCI_LIVE_OFFSET + GCI_LIVE_BYTES <= 0x2000,
+               GCI_LIVE_OFFSET + CBS_LIVE_BYTES <= 0x2000,
                "Timed operand and clock lines use disjoint data-cache indices");
 _Static_assert(GCI_BODY_OFFSET + GCI_BODY_WORDS * 4 + 28 <= GCI_I_BASE + GCI_I_LINES * 32,
                "Instruction tag window includes both Count brackets");
 
 extern const uint32_t gci_image[], gci_open[], gci_body[], gci_close[];
 extern const uint32_t ict_image[], ict_open[], ict_body[], ict_close[];
+extern const uint32_t cbs_image[], cbs_open[], cbs_body[], cbs_close[];
 extern const uint32_t accu_pack_tight_body[], accu_pack_tight_end[];
 extern const uint32_t accu_pack_spaced_body[], accu_pack_spaced_end[];
 typedef void (*gci_run)(uint32_t *, struct gci_live *);
@@ -93,13 +107,34 @@ static uint32_t gci_even_registers(uint32_t instruction, unsigned stage, unsigne
 
 static inline bool gci_packs(unsigned family)
 {
-    return family == GCI_PACK || family == ICT_GROUPED || family == ICT_PRELOADED;
+    return family == GCI_PACK || family == ICT_GROUPED || family == ICT_PRELOADED || family == CBS_GROUPED;
+}
+
+static GCI_CODE void cbs_patch(uint32_t *body, unsigned subtractions)
+{
+    if (subtractions & CBS_NO_LOAD)
+        memset(body, 0, GCI_LANES * sizeof *body);
+    if (subtractions & CBS_NO_TRANSFER)
+        memset(body + 3 * GCI_LANES, 0, GCI_LANES * sizeof *body);
+    if (subtractions & CBS_NO_PACK) {
+        const unsigned pack = 4 * GCI_LANES, control = GCI_PACK_WORDS - 4;
+        memset(body + pack, 0, (control - pack) * sizeof *body);
+    }
+    if (subtractions & CBS_SWAP_FIRST) {
+        uint32_t *const conversions = body + 2 * GCI_LANES;
+        const uint32_t first = conversions[0];
+        /* Avoid adding a last-conversion dependency to the first MFC1. */
+        conversions[0] = conversions[1];
+        conversions[1] = first;
+    }
 }
 
 static GCI_CODE void gci_install(uint32_t *code, const struct gci_row *r)
 {
     uint32_t image[GCI_CODE_BYTES / 4];
-    memcpy(image, r->family == ICT_TRAIN ? ict_image : gci_image, sizeof image);
+    const bool boundary = r->family == CBS_GROUPED;
+    const uint32_t *const scaffold = boundary ? cbs_image : r->family == ICT_TRAIN ? ict_image : gci_image;
+    memcpy(image, scaffold, sizeof image);
     uint32_t *const body = image + GCI_BODY_OFFSET / 4;
     unsigned words = GCI_BODY_WORDS;
     if (gci_packs(r->family)) {
@@ -109,13 +144,15 @@ static GCI_CODE void gci_install(uint32_t *code, const struct gci_row *r)
         if (r->even)
             for (unsigned i = 0; i < 16; ++i)
                 body[i] = gci_even_registers(body[i], tight ? i % 4 : i / 4, tight ? i / 4 : i % 4);
-        if (r->family == ICT_PRELOADED)
+        if (r->family == ICT_PRELOADED || boundary)
             for (unsigned lane = 0; lane < GCI_LANES; ++lane) {
                 /* Fetch directly into the original multiply destination. */
                 const unsigned product = (body[GCI_LANES + lane] >> 6) & 31u;
                 body[lane] = (body[lane] & ~(31u << 16)) | (product << 16);
                 body[GCI_LANES + lane] = 0;
             }
+        if (boundary)
+            cbs_patch(body, r->subtractions);
         if (r->family == GCI_PACK && r->schedule <= GCI_GROUPED) {
             words = GCI_PACK_WORDS;
         } else {
@@ -149,15 +186,17 @@ static GCI_CODE void gci_install(uint32_t *code, const struct gci_row *r)
     accu_install_code(code, image, sizeof image);
 }
 
-static inline unsigned gci_operand(unsigned word)
+static inline unsigned gci_operand(unsigned word, unsigned family)
 {
-    return (word / GCI_LANES + word % GCI_LANES) % (sizeof gci_operands / sizeof *gci_operands);
+    /* Reuse one ICT1 tuple in every record when loads are optional. */
+    const unsigned record = family == CBS_GROUPED ? CBS_OPERAND : word / GCI_LANES;
+    return (record + word % GCI_LANES) % (sizeof gci_operands / sizeof *gci_operands);
 }
 
 static inline uint32_t gci_input(unsigned word, unsigned family)
 {
-    float operand = gci_operands[gci_operand(word)].value;
-    if (family == ICT_PRELOADED)
+    float operand = gci_operands[gci_operand(word, family)].value;
+    if (family == ICT_PRELOADED || family == CBS_GROUPED)
         operand *= 65536.0f;
     else if (family == ICT_TRAIN && word < ICT_LANES)
         operand = ict_inputs[word];
@@ -166,10 +205,13 @@ static inline uint32_t gci_input(unsigned word, unsigned family)
     return value;
 }
 
-static GCI_CODE void gci_payload(struct gci_row *r, volatile uint32_t *ram, uint32_t base)
+static GCI_CODE void gci_payload(struct gci_row *r, volatile uint32_t *ram, uint32_t base,
+                                 const struct gci_live *live)
 {
     uint32_t hash = 2166136261u;
     const bool train = r->family == ICT_TRAIN;
+    const bool boundary = r->family == CBS_GROUPED;
+    const bool pack = gci_packs(r->family) && !(boundary && (r->subtractions & CBS_NO_PACK));
     unsigned errors = r->sample.end_input != base + (train ? 0 : GCI_OUTPUT_OFFSET);
     errors += r->sample.end_output != base + (train ? GCI_OUTPUT_OFFSET : 4 * GCI_WORDS);
     errors += ram[-1] != 0x17c2834bu || ram[GCI_WORDS] != 0xb7294d6eu;
@@ -178,7 +220,7 @@ static GCI_CODE void gci_payload(struct gci_row *r, volatile uint32_t *ram, uint
         for (unsigned lane = 0; lane < GCI_LANES; ++lane) {
             const unsigned word = row * GCI_LANES + lane;
             errors += ram[word] != gci_input(word, r->family);
-            v[lane] = (uint32_t)gci_operands[gci_operand(word)].fixed;
+            v[lane] = (uint32_t)gci_operands[gci_operand(word, r->family)].fixed;
         }
         const uint32_t expected[GCI_LANES] = {
             (v[0] & 0xffff0000u) | (v[1] >> 16),
@@ -189,12 +231,17 @@ static GCI_CODE void gci_payload(struct gci_row *r, volatile uint32_t *ram, uint
         for (unsigned lane = 0; lane < GCI_LANES; ++lane) {
             const unsigned word = row * GCI_LANES + lane;
             const uint32_t actual = ram[GCI_INPUT_WORDS + word];
-            uint32_t want = gci_packs(r->family) ? expected[lane] : (0x53a94b00u ^ word);
+            uint32_t want = pack ? expected[lane] : (0x53a94b00u ^ word);
             if (train && word < ICT_LANES)
                 want = word < r->conversions ? (uint32_t)(int32_t)ict_inputs[word] : 0;
             errors += actual != want;
             hash = (hash ^ actual) * 16777619u;
         }
+    }
+    if (boundary) {
+        for (unsigned lane = 0; lane < GCI_LANES; ++lane)
+            errors += live->converted[lane] != (uint32_t)gci_operands[gci_operand(lane, r->family)].fixed;
+        errors += r->sample.value != live->converted[0];
     }
     if (gci_packs(r->family) || train)
         errors += (r->sample.fcsr & ~0x1000u) != 4;
@@ -223,6 +270,9 @@ static GCI_CODE void gci_measure(struct gci_row *r, uint32_t *code, uint32_t *da
         ram[i] = gci_input(i, r->family);
         ram[GCI_INPUT_WORDS + i] = 0x53a94b00u ^ i;
     }
+    if (r->family == CBS_GROUPED)
+        for (unsigned lane = 0; lane < GCI_LANES; ++lane)
+            live->integer_seed[lane] = (uint32_t)gci_operands[gci_operand(lane, r->family)].fixed;
     __asm__ volatile("sync" ::: "memory");
     ((gci_run)code)(data, live);
     r->sample = live->sample;
@@ -247,7 +297,7 @@ static GCI_CODE void gci_measure(struct gci_row *r, uint32_t *code, uint32_t *da
     if (r->tag_errors)
         r->flags |= GCI_BAD_TAG;
     data_cache_hit_writeback_invalidate(data, GCI_WORDS * sizeof *data);
-    gci_payload(r, ram, (uintptr_t)data);
+    gci_payload(r, ram, (uintptr_t)data, live);
 }
 
 static void gci_configure(struct gci_row *row, unsigned visit, unsigned cell)
@@ -280,6 +330,14 @@ static GCI_CODE void ict_configure(struct gci_row *row, unsigned visit, unsigned
     }
 }
 
+static GCI_CODE void cbs_configure(struct gci_row *row, unsigned visit, unsigned cell)
+{
+    row->visit = visit;
+    row->family = CBS_GROUPED;
+    row->subtractions = cbs_subtractions[cell / 2];
+    row->schedule = cell % 2;
+}
+
 static GCI_CODE void gci_score(struct accu_result *result, const struct gci_report *report)
 {
     static const uint16_t pack_clocks[GCI_PACK_CASES] GCI_DATA = {
@@ -299,8 +357,10 @@ static GCI_CODE void gci_score(struct accu_result *result, const struct gci_repo
     }
 }
 
-static GCI_CODE void grouped_conversion_interlocks(struct accu_result *result, bool throughput)
+static GCI_CODE void grouped_conversion_interlocks(struct accu_result *result, unsigned profile)
 {
+    const bool throughput = profile == COP1_CONVERSION_THROUGHPUT;
+    const bool boundary = profile == COP1_CONVERSION_BOUNDARY;
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
@@ -310,10 +370,10 @@ static GCI_CODE void grouped_conversion_interlocks(struct accu_result *result, b
     uint32_t *const code = (void *)ACCU_SCRATCH(fill_end_code);
     const volatile uint32_t *const ai_length = (void *)0xa4500004u;
     memset(report, 0, sizeof *report);
-    report->magic = throughput ? ICT_MAGIC : GCI_MAGIC;
+    report->magic = boundary ? CBS_MAGIC : throughput ? ICT_MAGIC : GCI_MAGIC;
     report->version = 1;
     report->stride = sizeof(struct gci_row);
-    report->arms = throughput ? ICT_ARMS : GCI_ARMS;
+    report->arms = boundary ? CBS_ARMS : throughput ? ICT_ARMS : GCI_ARMS;
     report->repeats = GCI_ROWS_PER_LOOP;
     report->code = (uintptr_t)code;
     report->open = (uintptr_t)(code + (gci_open - gci_image));
@@ -333,7 +393,10 @@ static GCI_CODE void grouped_conversion_interlocks(struct accu_result *result, b
         accu_pack_spaced_end - accu_pack_spaced_body != GCI_PACK_WORDS ||
         ict_open - ict_image != gci_open - gci_image ||
         ict_body - ict_image != gci_body - gci_image ||
-        ict_close - ict_image != gci_close - gci_image) {
+        ict_close - ict_image != gci_close - gci_image ||
+        cbs_open - cbs_image != gci_open - gci_image ||
+        cbs_body - cbs_image != gci_body - gci_image ||
+        cbs_close - cbs_image != gci_close - gci_image) {
         report->flags = GCI_BAD_SETUP;
         goto done;
     }
@@ -348,7 +411,9 @@ static GCI_CODE void grouped_conversion_interlocks(struct accu_result *result, b
         for (unsigned i = 0; i < report->arms; ++i) {
             struct gci_row *const row = &report->rows[report->complete++];
             const unsigned cell = visit ? report->arms - 1 - i : i;
-            if (throughput)
+            if (boundary)
+                cbs_configure(row, visit, cell);
+            else if (throughput)
                 ict_configure(row, visit, cell);
             else
                 gci_configure(row, visit, cell);
@@ -365,8 +430,8 @@ done:
     data_cache_hit_writeback(report, bytes);
     accu_probe_capture(COP1_EDGE_ID, report, bytes);
     accu_exact(result, report->flags, 0);
-    if (!report->flags && throughput)
-        accu_exact(result, report->complete, GCI_VISITS * ICT_ARMS);
+    if (!report->flags && (boundary || throughput))
+        accu_exact(result, report->complete, GCI_VISITS * report->arms);
     else if (!report->flags && report->complete == GCI_TOTAL_ROWS)
         gci_score(result, report);
 }

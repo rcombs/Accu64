@@ -317,6 +317,7 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_REFILL_RECURRENCE, COP1_REFILL_RECURRENCE, 1, "Refill recurrence phase"},
     {COP1_INTEGER_RECURRENCE, COP1_INTEGER_RECURRENCE, 1, "Integer refill recurrence"},
     {COP1_CONVERSION_THROUGHPUT, COP1_CONVERSION_THROUGHPUT, 1, "Independent conversions"},
+    {COP1_CONVERSION_BOUNDARY, COP1_CONVERSION_BOUNDARY, 1, "Conversion boundary subtractions"},
 };
 
 static const struct accu_parameters parameters_797 = {
