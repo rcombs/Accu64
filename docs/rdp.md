@@ -8077,3 +8077,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 ifr1.z64 1510 00000018
 python3 -B tools/check_rdp_isolated_fill.py --require-complete cold-a/raw.bin cold-b/raw.bin
 python3 -B tools/check_rdp_isolated_fill.py --json cold-a/raw.bin cold-b/raw.bin
 ```
+
+### TEB1 terminal END phase after long draws
+
+Select **Terminal END phase** under #1510 or run
+`RUN 1510 00000019` followed by `RAW 1510`. TEB1 holds the RSP
+halted and uses visible NTSC RGBA16 scanout. The CRP1 primer leaves a
+generated RGBA16 texture resident in TMEM and sets
+`EF882C3F 005041C8` with pitch 320. The sampler offers one contiguous
+mapped range at the measured half-line 192 edge plus 576 Count.
+
+A NOP prefix crosses two 2 KiB boundaries before two disjoint 96×224
+0E draws and a 64×40 draw. Ten NOPs and FullSync follow. The draw
+starts are END minus 568, 408 and 248 bytes. The six base END
+offsets are `0x640`, `0x648`, `0x650`, `0x6e0`, `0x6e8` and
+`0x6f0` in the final RDRAM page. An extra-tail-NOP arm keeps START
+and the draw addresses fixed and moves END eight bytes. Several
+of these END addresses coincide with another base arm, giving
+comparisons at fixed END as well as fixed draw addresses.
+
+The cached sampler polls CURRENT and brackets DPC STATUS at the same
+128-Count cadence in the cursor visits. It records changes of CURRENT,
+the last aperture on each old plateau, and the first on the next.
+First and last status reads are preserved along with the bitwise
+intersection and union of observed status words for each closed
+plateau. This retains status changes during a stationary cursor
+without adding trace writes during steady polling. Separate raw-MI.DP
+visits use the same launch and clock schedule. The host decoder keeps
+terminal CURRENT, the raw interrupt, the last nonterminal cursor, and
+the signed intervals between matched visits.
+
+The guest checks accepted END, monotone in-range CURRENT, the fresh
+IRQ and ACK, quiet device state, full surface witnesses, and equal
+command and draw data across the appropriate arms. The reciprocal
+orders keep initial and repeated visits, with actual Count and beam
+apertures retained. Exact cursor plateaus and timing differences
+are observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 teb1.z64 1510 00000019
+python3 -B tools/check_rdp_terminal_burst.py --require-complete cold-a.bin cold-b.bin
+python3 -B tools/check_rdp_terminal_burst.py --json cold-a.bin cold-b.bin
+```
