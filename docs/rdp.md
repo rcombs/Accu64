@@ -3702,6 +3702,42 @@ the entire guarded color buffer, the command hash and DP ACK.
 signed Count contrasts and each pair's realized opening brackets.
 [FEG1 console qualification](qualification/graphics-scheduling.md#rgba16-fill-geometry-and-render-stride)
 
+### RGBA16 fill mode and scissor
+
+Select **Fill mode and scissor** under #378 or send `RUN 378 00000004`
+and `RAW 378`. FMS1 reuses FEG1's warmed sampler, single mapped END
+and 232-byte command interval at `0x219D80`. It runs on NTSC with an
+Expansion Pak. Both render surfaces use RGBA16 at stride 320 and have
+the same low address bits. Their physical bases are `0x1F4580` and
+`0x5F4580`. The independent VI plane stays at `0x1CED80`.
+
+The mode pair uses `EF300000 00000000` and `EFB82C3F 0F0A4000`.
+For each mode, a 320×224 clear at Y=8 through 231 inclusive uses
+either the full scissor or the scissor with Y bounds [8, 232).
+The command slots can clear either surface independently, write the
+two eight-row edge bands at the second surface, or do both clears and
+the bands in one train. The scissor returns to full height before the
+band slots in every arm. The empty arm substitutes NoOps in all the
+rectangle slots. SetColorImage, SetFillColor, PipeSync and FullSync
+stay at the same positions.
+
+Both `FFFCFFFC` and `00010001` are tested with H_START closed.
+Stopped and settled visible VI repeat the `FFFCFFFC` matrix. The
+sampler records the actual half-line 192 edge, offer and observer
+brackets. Terminal CURRENT and raw MI.DP use independent reciprocal
+visits. The guest checks both full surfaces, the adjacent guards,
+command integrity, quiet devices and fresh MI.DP acknowledgement.
+The decoder retains signed mode, scissor, color, placement and VI
+differences at overlapping launch apertures. It also reports the
+train time minus the three isolated service times, with the shared
+empty-list time added back twice. The packet retains raw timing
+without an absolute timing band.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 fms1.z64 378 00000004
+python3 -B tools/check_rdp_fill_mode_scissor.py --check cold-a/mailbox.bin
+```
+
 ### RGBA16 fill PipeSync overlap
 
 `RUN 378 00000003` selects FPS1. It reuses the FEG1 single END,
