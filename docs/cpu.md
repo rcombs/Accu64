@@ -1028,6 +1028,45 @@ scores the data and setup guards in both scopes and the hot issue
 differentials in the stopped-scanout scope. Refill and visible-scanout
 timing are observations.
 
+### Dependent descending cache triples
+
+Select **Descending cache triples** under #797 or send
+`RUN 797 00000003` followed by `RAW 797`. DCT1 visits 32 generated
+80-byte records with an LW and two dependent LWC1 instructions.
+The descending arm uses offsets 32, 16 and 0 in each record.
+The ascending arm visits the same three lines in the opposite
+order and both advance by 80 bytes to the next record.
+
+Both directions run the same copied and warmed assembly. The LW
+returns the line pointer used by the two scalar loads. Four issue
+slots separate the first two loads, including a cached spill and
+reload through a private stack word. Seven issue slots separate
+the scalar loads. The resident, clean alias, middle-line-dirty
+alias and all-dirty alias arms run the same code. Physical demand
+and alias bases are `0x1BC1C0` and `0x1BE1C0`; the independent
+scanout plane is at `0x1CED80`.
+
+Two reciprocal orders cross the cache preparations with visible
+320-wide NTSC RGBA16 AA0 and an empty vertical window. Both leave
+the beam running and open from a bracketed halfline-192 edge.
+The Count stamps separate issue and SYNC, with a beam sample
+before issue and after ordering. CPU interrupt delivery is masked,
+SP, DP, AI, PI and SI are quiet, and RI refresh remains enabled.
+The packet retains the exact tag identity for each active line,
+the integer, scalar and spill checksums, and the demand and victim
+backing hashes. TagLo exposes validity. The guest verifies the
+dirty preparations through their changed backing words after eviction.
+
+The decoder reports signed order, residency, victim and scanout
+contrasts for shared opening apertures. The scope grades setup
+and functional witnesses and retains the Count outcomes as
+measurements.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dct1.z64 797 00000003
+python3 -B tools/check_cop1_cache_triples.py --check cold-a/mailbox.bin
+```
+
 ## LW refill history and load-use timing
 
 The four schedules measure one isolated LW, an ordered 128-line walk,
