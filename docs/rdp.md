@@ -8205,3 +8205,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dfc1.z64 1510 0000001B
 python3 -B tools/check_rdp_dense_fill.py --require-complete cold-a.bin cold-b.bin
 python3 -B tools/check_rdp_dense_fill.py --json cold-a.bin cold-b.bin
 ```
+
+#### Quiet primitive, span and pixel costs
+
+`RUN 1437 00000016` selects **Span and pixel costs** (SPX1).
+The console clears an empty VI field and stops VI, halts SP and
+keeps AI, PI and SI idle. It initializes color and Z, loads constant
+TMEM before the timed run, and offers one fixed mapped range. The
+primary sampler waits in cached register-only code for Cause.IP2
+with only MI.DP enabled in the MI mask and CPU delivery disabled.
+Separate visits use the RDS1 sampler for terminal CURRENT and raw
+MI.DP. The single-qword publication visits have their own measured
+open and close and keep the seed and settled words. The measured
+status/END/MI tuples use independent visits.
+
+The baseline uses one-cycle untextured 0C at
+`EF882C3F 00552000`. Four 22-qword slots per group accommodate a
+single draw and padding or a split into four draws. Equal-byte
+NOP visits measure the mapped range and FullSync overhead.
+Four and twelve groups let the decoder compare growth independently
+of the fixed costs. Shapes vary width from 1 to 128 pixels, hold
+area fixed across 4×32 and 8×16, and keep the 8×16 coverage, span
+count and word count fixed while splitting its rows between four
+primitives. X+1 varies word alignment. The 32×16 pair at X=208
+and X=220 places four of the latter draw's 16 color spans across
+a 2 KiB seam with both shapes inside the scissor. The 128-pixel, X+1 and crossing
+cases are held out of the additive fits.
+
+At fixed 32×16 geometry, 0D compare-only and compare-plus-update
+use the same commands. Initial depth crosses far, near, and
+half-pass rows with clustered versus alternating masks. Each
+group's constant Z is slightly nearer than the previous group's
+so earlier writes leave later passing groups eligible. Image read
+crosses depth disabled, compare-only and compare-plus-update.
+The resident-texture 0E control uses the same geometry. The
+64- and 128-pixel single-draw companions observe the first,
+middle and last color qwords of the first span and entry to row
+two, using 0E with image reads and 0F at exact mode `00442478`.
+RFS1 retains the independent `00552078` first-span sweep.
+
+The guest verifies actual coverage, unchanged words, scene hashes,
+cursor acceptance, idle devices, raw interrupt and acknowledgement.
+The guest scores positive Cause.IP2 interval separation for the
+equal-area taller case and the far Z-update-minus-compare case.
+The decoder retains signed intervals and separate primitive/span/pixel
+and primitive/span/word residuals by observer and reciprocal visit.
+Touched words describe color geometry. Internal fetch and raster
+registers are outside this scope's observation.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spx1.z64 1437 00000016
+python3 -B tools/check_rdp_span_cost.py --require-complete cold-a.bin cold-b.bin
+python3 -B tools/check_rdp_span_cost.py --json cold-a.bin cold-b.bin
+```
