@@ -2167,3 +2167,42 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `ed07e5032b3d9b19782942f42e9884d43a5b9ce7f1c3f6676ca2764fa492e6bb`.
 The raw captures and signed comparisons are under
 `Accu64Validation/runs/73d9fb51c14758b53301fb18acc0f6d8421beac1b0e240b57ec876c48834bba6/`.
+
+## Independent conversion throughput
+
+The [ICT1 #797:11 profile](../cpu.md#independent-conversion-throughput) uses
+scope ROM `34fd83a4adfb0f30aca495e5758588a1bc7ba87eddffa26d007d697e45469ab9` from candidate ROM
+`8cf1ad7bbbfe650ae513466b8e706eb53268bd0b278ac000c48d5f7bbae96411` at source revision `18d1e33`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 50 visits each.
+Their raw packet SHA-256 values are
+`5f8d98126034a977561cf96f89cb94dbf196744e597561f37baf5b0eefbe2a4d` and
+`fe3a2d7343f36c5b380edeb482f8753db81694a967764bd609e48283abc78bc4`.
+
+Each additional independent conversion adds 256 CPU clocks over
+64 iterations when it replaces a NOP, or four clocks per iteration.
+The selected ares and Mupen builds agree with both console boots at
+all six train lengths. Moving the tail NOP inside the independent
+four-conversion train changes zero clocks at all three boundaries.
+
+The grouped arm saves exactly 64 CPU clocks with a NOP immediately
+after the first conversion, for both mixed and even-only FPRs.
+The second and third placements save zero. Precomputing the products
+and replacing the multiply slots with NOPs preserves this exact result.
+Both sealed engines report zero for every internal placement even
+though all 50 visits pass their witness checks. The precomputed arm
+retains the operand loads, MFC1 transfers and the packing tail, so
+their individual contributions remain open.
+
+Cold Default and warm ALL each complete 1,318 rows with zero
+unexpected outcomes or verdict changes. The original 60-visit GCI1
+scope also passes on this candidate. Controller and USB selection
+both produce a 9,144-byte packet. The optical export
+matches the USB bytes and identity on the same visit. The deliberate one-visit cold mailbox
+exports all 388 bytes on both channels. Host tests run 165 cases with
+four optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `9ff60d32cbf06eca222f69c59e153502e64de8ad137785488c61a4b01a07d661`.
+The raw captures and signed comparisons are under
+`Accu64Validation/runs/34fd83a4adfb0f30aca495e5758588a1bc7ba87eddffa26d007d697e45469ab9/`.
