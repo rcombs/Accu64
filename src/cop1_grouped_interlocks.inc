@@ -1,0 +1,305 @@
+#include "cop1_grouped_interlocks_layout.h"
+
+#define GCI_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.105.grouped_interlocks")))
+#define GCI_DATA __attribute__((section(".rodata.accu64.after_scopes.final.105.grouped_interlocks")))
+
+enum {
+    GCI_MAGIC = 0x47434931, /* GCI1 */
+    GCI_VISITS = 2, GCI_PACK_CASES = 11, GCI_ARMS = 2 * GCI_PACK_CASES + 8,
+    GCI_TOTAL_ROWS = GCI_VISITS * GCI_ARMS, GCI_LANES = 4,
+    GCI_INPUT_WORDS = GCI_ROWS_PER_LOOP * GCI_LANES, GCI_WORDS = 2 * GCI_INPUT_WORDS,
+    GCI_PACK = 0, GCI_MUL_TRUNC = 1, GCI_TRUNC_MOVE = 2,
+    GCI_TIGHT = 0, GCI_GROUPED = 1,
+    GCI_BAD_SETUP = 1, GCI_BAD_TAG = 2, GCI_BAD_DATA = 4,
+};
+
+static const struct { float value; int32_t fixed; } gci_operands[] GCI_DATA = {
+#include "cop1_pack_operands.inc"
+};
+/* Entry position of the relocated NOP, measured in the original body. */
+static const uint8_t gci_nop[] GCI_DATA = {32, 4, 8, 12, 16, 1, 5, 9, 13};
+
+struct gci_sample {
+    uint32_t open[3], close[3], fcsr, value, converted, product, end_input, end_output;
+    uint32_t i_pre[GCI_I_LINES], i_post[GCI_I_LINES];
+};
+struct gci_live {
+    struct gci_sample sample;
+    uint32_t d_pre[GCI_D_LINES], d_post[GCI_D_LINES];
+};
+struct gci_row {
+    uint32_t visit, family, schedule, even, dependent, flags, output_hash, tag_errors, data_errors;
+    struct gci_sample sample;
+    uint32_t d_before[4], d_after[4];
+};
+struct gci_report {
+    uint32_t magic, version, complete, flags, stride, arms, repeats;
+    uint32_t code, open, body, close, input, output, live, vi_h, vi_v, ai_before, ai_after;
+    struct mix_state before, after;
+    struct gci_row rows[GCI_TOTAL_ROWS];
+};
+
+_Static_assert(sizeof(struct gci_sample) == GCI_D_PRE && offsetof(struct gci_sample, i_pre) == GCI_I_PRE &&
+               offsetof(struct gci_live, d_post) == GCI_D_POST && sizeof(struct gci_live) == GCI_LIVE_BYTES &&
+               offsetof(struct gci_report, rows) == 144 && sizeof(struct gci_row) == 180 &&
+               sizeof(struct gci_report) <= ACCU_probe_packet_BYTES, "Grouped COP1 packet layout");
+_Static_assert(GCI_CODE_BYTES <= ACCU_fill_end_code_BYTES &&
+               (ACCU_fill_end_code_OFFSET + GCI_BODY_OFFSET) % 32 == 0 &&
+               GCI_LIVE_OFFSET + GCI_LIVE_BYTES <= ACCU_cache_probe_arena_BYTES &&
+               (ACCU_cache_probe_arena_OFFSET & 0x1fff) == 0 &&
+               (ACCU_cop1_cache_window_OFFSET & 0x1fff) == 0 &&
+               COP1_WINDOW_INDEX + GCI_WORDS * sizeof(uint32_t) <= GCI_LIVE_OFFSET &&
+               GCI_LIVE_OFFSET + GCI_LIVE_BYTES <= 0x2000,
+               "Timed operand and clock lines use disjoint data-cache indices");
+_Static_assert(GCI_BODY_OFFSET + GCI_BODY_WORDS * 4 + 28 <= GCI_I_BASE + GCI_I_LINES * 32,
+               "Instruction tag window includes both Count brackets");
+
+extern const uint32_t gci_image[], gci_open[], gci_body[], gci_close[];
+extern const uint32_t accu_pack_tight_body[], accu_pack_tight_end[];
+extern const uint32_t accu_pack_spaced_body[], accu_pack_spaced_end[];
+typedef void (*gci_run)(uint32_t *, struct gci_live *);
+
+static uint32_t gci_even_registers(uint32_t instruction, unsigned stage, unsigned lane)
+{
+    const unsigned input = 2 * lane, scaled = 8 + input;
+    switch (stage) {
+    case 0:
+        return (instruction & ~(31u << 16)) | (input << 16);
+    case 1:
+        return (instruction & ~((31u << 11) | (31u << 6))) | (input << 11) | (scaled << 6);
+    case 2:
+        return (instruction & ~((31u << 11) | (31u << 6))) | (scaled << 11) | (input << 6);
+    default:
+        return (instruction & ~(31u << 11)) | (input << 11);
+    }
+}
+
+static GCI_CODE void gci_install(uint32_t *code, const struct gci_row *r)
+{
+    uint32_t image[GCI_CODE_BYTES / 4];
+    memcpy(image, gci_image, sizeof image);
+    uint32_t *const body = image + GCI_BODY_OFFSET / 4;
+    unsigned words = GCI_BODY_WORDS;
+    if (r->family == GCI_PACK) {
+        const bool tight = r->schedule == GCI_TIGHT;
+        const uint32_t *const stock = tight ? accu_pack_tight_body : accu_pack_spaced_body;
+        memcpy(body, stock, GCI_PACK_WORDS * sizeof *body);
+        if (r->even)
+            for (unsigned i = 0; i < 16; ++i)
+                body[i] = gci_even_registers(body[i], tight ? i % 4 : i / 4, tight ? i / 4 : i % 4);
+        if (r->schedule <= GCI_GROUPED) {
+            words = GCI_PACK_WORDS;
+        } else {
+            const unsigned nop = gci_nop[r->schedule - 2];
+            memmove(body + nop + 1, body + nop, (GCI_PACK_WORDS - nop) * sizeof *body);
+            body[nop] = 0;
+        }
+    } else {
+        const unsigned slot = 1 + r->schedule;
+        if (r->family == GCI_MUL_TRUNC) {
+            body[0] = 0x46101202u; /* MUL.S f8,f2,f16 */
+            body[slot] = 0x4600000du | ((r->dependent ? 8u : 12u) << 11);
+        } else {
+            body[0] = 0x4600600du; /* TRUNC.W.S f0,f12 */
+            body[slot] = 0x44080000u | ((r->dependent ? 0u : 18u) << 11);
+        }
+        memcpy(body + words - 4, accu_pack_spaced_body + GCI_PACK_WORDS - 4, 4 * sizeof *body);
+    }
+    /* The branch and delay slot are the original loop control. Only its
+       relative displacement changes when a retained NOP lengthens the loop. */
+    const unsigned branch = words - 2;
+    body[branch] = (body[branch] & 0xffff0000u) | (uint16_t)(-(int)(branch + 1));
+    accu_install_code(code, image, sizeof image);
+}
+
+static inline unsigned gci_operand(unsigned word)
+{
+    return (word / GCI_LANES + word % GCI_LANES) % (sizeof gci_operands / sizeof *gci_operands);
+}
+
+static inline uint32_t gci_input(unsigned word)
+{
+    uint32_t value;
+    memcpy(&value, &gci_operands[gci_operand(word)].value, sizeof value);
+    return value;
+}
+
+static GCI_CODE void gci_payload(struct gci_row *r, volatile uint32_t *ram, uint32_t base)
+{
+    uint32_t hash = 2166136261u;
+    unsigned errors = r->sample.end_input != base + 4 * GCI_INPUT_WORDS;
+    errors += r->sample.end_output != base + 4 * GCI_WORDS;
+    errors += ram[-1] != 0x17c2834bu || ram[GCI_WORDS] != 0xb7294d6eu;
+    for (unsigned row = 0; row < GCI_ROWS_PER_LOOP; ++row) {
+        uint32_t v[GCI_LANES];
+        for (unsigned lane = 0; lane < GCI_LANES; ++lane) {
+            const unsigned word = row * GCI_LANES + lane;
+            errors += ram[word] != gci_input(word);
+            v[lane] = (uint32_t)gci_operands[gci_operand(word)].fixed;
+        }
+        const uint32_t expected[GCI_LANES] = {
+            (v[0] & 0xffff0000u) | (v[1] >> 16),
+            (v[2] & 0xffff0000u) | (v[3] >> 16),
+            (v[0] << 16) | (v[1] & 0xffffu),
+            (v[2] << 16) | (v[3] & 0xffffu),
+        };
+        for (unsigned lane = 0; lane < GCI_LANES; ++lane) {
+            const unsigned word = row * GCI_LANES + lane;
+            const uint32_t actual = ram[GCI_INPUT_WORDS + word];
+            errors += actual != (r->family == GCI_PACK ? expected[lane] : (0x53a94b00u ^ word));
+            hash = (hash ^ actual) * 16777619u;
+        }
+    }
+    if (r->family == GCI_PACK)
+        errors += (r->sample.fcsr & ~0x1000u) != 4;
+    else {
+        errors += r->sample.fcsr != 0 || r->sample.converted != 81920;
+        if (r->family == GCI_MUL_TRUNC)
+            errors += r->sample.product != 0x47a00000u;
+        else
+            errors += r->sample.value != 81920;
+    }
+    r->output_hash = hash;
+    r->data_errors = errors;
+    if (errors)
+        r->flags |= GCI_BAD_DATA;
+}
+
+static GCI_CODE void gci_measure(struct gci_row *r, uint32_t *code, uint32_t *data)
+{
+    struct gci_live *const live = (void *)(ACCU_SCRATCH(cache_probe_arena) + GCI_LIVE_OFFSET);
+    gci_install(code, r);
+    data_cache_hit_writeback_invalidate(data - 4, (GCI_WORDS + 8) * sizeof *data);
+    volatile uint32_t *const ram = UncachedAddr(data);
+    ram[-1] = 0x17c2834bu;
+    ram[GCI_WORDS] = 0xb7294d6eu;
+    for (unsigned i = 0; i < GCI_INPUT_WORDS; ++i) {
+        ram[i] = gci_input(i);
+        ram[GCI_INPUT_WORDS + i] = 0x53a94b00u ^ i;
+    }
+    __asm__ volatile("sync" ::: "memory");
+    ((gci_run)code)(data, live);
+    r->sample = live->sample;
+
+    const uint32_t physical = PhysicalAddr(data);
+    for (unsigned i = 0; i < GCI_D_LINES; ++i) {
+        const uint32_t tag = (((physical + i * 16) >> 4) & 0xffffff00u) | 0xc0;
+        r->tag_errors += (live->d_pre[i] & 0xffffffc0u) != tag;
+        r->tag_errors += (live->d_post[i] & 0xffffffc0u) != tag;
+    }
+    const uint8_t taps[] = {0, GCI_ROWS_PER_LOOP - 1, GCI_ROWS_PER_LOOP, GCI_D_LINES - 1};
+    for (unsigned i = 0; i < sizeof taps; ++i) {
+        r->d_before[i] = live->d_pre[taps[i]];
+        r->d_after[i] = live->d_post[taps[i]];
+    }
+    for (unsigned i = 0; i < GCI_I_LINES; ++i) {
+        const uint32_t address = PhysicalAddr(code) + GCI_I_BASE + i * 32;
+        const uint32_t tag = ((address >> 4) & 0x0fffff00u) | 0x80;
+        r->tag_errors += (r->sample.i_pre[i] & 0x0fffffc0u) != tag;
+        r->tag_errors += (r->sample.i_post[i] & 0x0fffffc0u) != tag;
+    }
+    if (r->tag_errors)
+        r->flags |= GCI_BAD_TAG;
+    data_cache_hit_writeback_invalidate(data, GCI_WORDS * sizeof *data);
+    gci_payload(r, ram, (uintptr_t)data);
+}
+
+static void gci_configure(struct gci_row *row, unsigned visit, unsigned cell)
+{
+    row->visit = visit;
+    if (cell < 2 * GCI_PACK_CASES) {
+        row->family = GCI_PACK;
+        row->even = cell / GCI_PACK_CASES;
+        row->schedule = cell % GCI_PACK_CASES;
+    } else {
+        cell -= 2 * GCI_PACK_CASES;
+        row->family = GCI_MUL_TRUNC + cell / 4;
+        row->dependent = (cell / 2) & 1;
+        row->schedule = cell & 1;
+    }
+}
+
+static GCI_CODE void gci_score(struct accu_result *result, const struct gci_report *report)
+{
+    static const uint16_t pack_clocks[GCI_PACK_CASES] GCI_DATA = {
+        4358, 3654, 3717, 3717, 3717, 3717, 3717, 3717, 3717, 3653, 3717,
+    };
+    for (unsigned i = 0; i < report->complete; ++i) {
+        const struct gci_row *const r = &report->rows[i];
+        const int32_t span = (int32_t)(r->sample.close[0] - r->sample.open[2]);
+        int32_t clocks;
+        if (r->family == GCI_PACK)
+            clocks = pack_clocks[r->schedule];
+        else
+            clocks = (r->family == GCI_MUL_TRUNC ? 2693 : 2629) +
+                     (r->dependent && !r->schedule ? GCI_ROWS_PER_LOOP : 0);
+        /* The calibrated physical clock span permits either Count half-phase. */
+        accu_timing_check(result, span, clocks / 2, (clocks + 1) / 2);
+    }
+}
+
+static GCI_CODE void grouped_conversion_interlocks(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    struct gci_report *const report = (void *)ACCU_SCRATCH(probe_packet);
+    uint32_t *const data = (void *)(ACCU_SCRATCH(cop1_cache_window) + COP1_WINDOW_INDEX);
+    uint32_t *const code = (void *)ACCU_SCRATCH(fill_end_code);
+    const volatile uint32_t *const ai_length = (void *)0xa4500004u;
+    memset(report, 0, sizeof *report);
+    report->magic = GCI_MAGIC;
+    report->version = 1;
+    report->stride = sizeof(struct gci_row);
+    report->arms = GCI_ARMS;
+    report->repeats = GCI_ROWS_PER_LOOP;
+    report->code = (uintptr_t)code;
+    report->open = (uintptr_t)(code + (gci_open - gci_image));
+    report->body = (uintptr_t)(code + (gci_body - gci_image));
+    report->close = (uintptr_t)(code + (gci_close - gci_image));
+    report->input = (uintptr_t)data;
+    report->output = (uintptr_t)(data + GCI_INPUT_WORDS);
+    report->live = (uintptr_t)(ACCU_SCRATCH(cache_probe_arena) + GCI_LIVE_OFFSET);
+
+    saved_mask = mi[3];
+    accu_probe_save_video();
+    accu_cop1_begin_timing();
+    accu_on_cleanup(restore);
+    mi[3] = 0x555;
+    if (!prepare_video(false) || !snapshot(&report->before, false) || *ai_length ||
+        !(report->before.ri & 0xffu) || accu_pack_tight_end - accu_pack_tight_body != GCI_PACK_WORDS ||
+        accu_pack_spaced_end - accu_pack_spaced_body != GCI_PACK_WORDS) {
+        report->flags = GCI_BAD_SETUP;
+        goto done;
+    }
+    report->vi_h = vi[9];
+    report->vi_v = vi[10];
+    report->ai_before = *ai_length;
+    if (report->vi_h || report->vi_v != 0x03ff0000u) {
+        report->flags = GCI_BAD_SETUP;
+        goto done;
+    }
+    for (unsigned visit = 0; visit < GCI_VISITS; ++visit)
+        for (unsigned i = 0; i < GCI_ARMS; ++i) {
+            struct gci_row *const row = &report->rows[report->complete++];
+            gci_configure(row, visit, visit ? GCI_ARMS - 1 - i : i);
+            gci_measure(row, code, data);
+            report->flags |= row->flags;
+        }
+    report->ai_after = *ai_length;
+    if (!snapshot(&report->after, false) || report->ai_after ||
+        ((report->before.ri ^ report->after.ri) & ~0x10000u))
+        report->flags |= GCI_BAD_SETUP;
+
+done:
+    const size_t bytes = offsetof(struct gci_report, rows) + report->complete * sizeof(struct gci_row);
+    data_cache_hit_writeback(report, bytes);
+    accu_probe_capture(COP1_EDGE_ID, report, bytes);
+    accu_exact(result, report->flags, 0);
+    if (!report->flags && report->complete == GCI_TOTAL_ROWS)
+        gci_score(result, report);
+}
+
+#undef GCI_DATA
+#undef GCI_CODE

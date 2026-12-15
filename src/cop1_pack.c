@@ -22,10 +22,7 @@ enum { PACK_HOT = 1, PACK_CLEAN, PACK_DIRTY };
 enum { BAD_PACK = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_FCSR = 8, BAD_IDLE = 16 };
 
 static const struct { float value; int32_t fixed; } operands[] = {
-    {1.25f, 81920}, {-2.125f, -139264}, {0.5f, 32768}, {-0.75f, -49152},
-    {127.125f, 8331264}, {-128.25f, -8404992}, {0.0f, 0}, {32.75f, 2146304},
-    {-4.5f, -294912}, {18.00390625f, 1179904}, {-0x1.9p-16f, -1}, {0x1.4p-15f, 2},
-    {3.5f, 229376}, {-7.0625f, -462848}, {0.03125f, 2048}, {-0.96875f, -63488},
+#include "cop1_pack_operands.inc"
 };
 
 struct pack_trial {

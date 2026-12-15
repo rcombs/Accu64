@@ -15,6 +15,7 @@
     .macro pack name, spaced
     .balign 32
     .global \name
+    .globl \name\()_body, \name\()_end
     .ent \name
 \name:
     move      $t9,$ra
@@ -43,6 +44,7 @@
     nop
     nop
     nop
+\name\()_body:
 2:
     .if \spaced
     lwc1      $f0,0($a0)
@@ -72,6 +74,7 @@
     addiu     $t6,$t6,-1
     bnez      $t6,2b
      addiu    $a3,$a3,16
+\name\()_end:
     sync
     mfc0      $t4,$9
     nop
