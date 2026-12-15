@@ -8698,3 +8698,36 @@ python3 -B tools/check_rdp_loadblock_page_offsets.py --check 1510.bin > decoded.
 
 See [the two-boot qualification](qualification/rdp-raster.md#lpr1-rgba16-loadblock-recurrence)
 for the count, spacing and launch contrasts.
+
+### LTS1 LoadSync service
+
+Select **LoadSync service** under #1510, or send
+`RUN 1510 00000025` and `RAW 1510`. LTS1 holds LPR1's mapped
+command and texture addresses, offset `0x1c0`, H_START closed,
+SP halted, and the +224 and +736 Count gates at half-line 192.
+The full offer always contains 16 groups. A treatment enables
+LoadSync alone or LoadSync plus LoadBlock in the first 1, 4 or 16
+groups. Remaining groups retain both NoOps, and the all-masked
+control uses NoOps throughout. The separate short offer ends with
+the same FullSync immediately after group 4 and repeats all three
+command treatments.
+
+Each visit uses one of the original observers. The sparse visit
+captures CURRENT at +768 and +3072 Count and supplies the sparse
+DPC_TMEM delta. Separate visits bracket terminal CURRENT and
+raw MI.DP. The guest checks launch apertures, backing content,
+settled surfaces, device state and interrupt acknowledgement.
+The decoder pairs contrasts by actual launch and uses matching
+read apertures for sparse CURRENT. Its optional residual subtracts
+three quarters of the sparse TMEM delta from the raw MI.DP delta.
+That arithmetic uses independent visits and is an accounting
+comparison of the endpoints. The packet preserves each original
+counter and Count bracket.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lts1.z64 1510 00000025
+python3 -B tools/check_rdp_loadblock_page_offsets.py --check 1510.bin > decoded.json
+```
+
+See [the two-boot qualification](qualification/rdp-raster.md#lts1-loadsync-service)
+for the physical and emulator contrasts.
