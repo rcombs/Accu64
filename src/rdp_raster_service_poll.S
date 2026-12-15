@@ -149,6 +149,10 @@ accu_right_edge_target_line:
     lw      $t5,NCC_TARGET($a0)
     lw      $t6,NCC_MASK($a0)
 #endif
+#if defined(ACCU_RASTER_RIGHT_EDGE) && !defined(ACCU_LOADBLOCK_INTAKE) && !defined(ACCU_LOADBLOCK_LIVE_BEAM)
+    .globl accu_right_edge_launch_age
+accu_right_edge_launch_age:
+#endif
     addiu   $t0,$t3,RASTER_AGE
 .Llaunch:
     mfc0    $t1,$9

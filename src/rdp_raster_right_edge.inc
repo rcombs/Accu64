@@ -90,7 +90,8 @@ static RIGHT_CODE void right_surface(struct edge_result *e, struct right_line *l
     }
 }
 
-static RIGHT_CODE void right_observe(struct footprint_result *r, unsigned observer, unsigned phase, unsigned limit)
+static RIGHT_CODE void right_observe_at(struct footprint_result *r, unsigned observer, unsigned phase,
+                                        unsigned age, unsigned limit)
 {
     r->ri_before = *(const volatile uint32_t *)FOOTPRINT_RI;
     right_sample = (struct right_live){r->sample, observer};
@@ -99,7 +100,7 @@ static RIGHT_CODE void right_observe(struct footprint_result *r, unsigned observ
     const struct raster_sample *const s = &r->sample.endpoints;
     if ((s->previous & 0x3fe) != phase - 2 || (s->line & 0x3fe) != phase ||
         (s->beam & 0x3fe) != phase || s->edge_hi - s->edge_lo >= 128 ||
-        s->offer_lo - s->edge_hi < RASTER_AGE || s->offer_lo - s->edge_hi >= RASTER_AGE + 64 ||
+        s->offer_lo - s->edge_hi < age || s->offer_lo - s->edge_hi >= age + 64 ||
         s->offer_hi - s->offer_lo >= 64 || !s->polls) {
         r->errors |= BAD_PHASE;
         return;
@@ -108,8 +109,8 @@ static RIGHT_CODE void right_observe(struct footprint_result *r, unsigned observ
     if (observer == RIGHT_EDGE_EARLY) {
         for (unsigned i = 0; i < 2; ++i) {
             const struct footprint_cut *const cut = &r->sample.cuts[i];
-            const unsigned age = i ? RIGHT_EDGE_CUT_2 : RIGHT_EDGE_CUT_1;
-            if (cut->lo - s->offer_hi < age || cut->lo - s->offer_hi >= age + 32 ||
+            const unsigned cut_age = i ? RIGHT_EDGE_CUT_2 : RIGHT_EDGE_CUT_1;
+            if (cut->lo - s->offer_hi < cut_age || cut->lo - s->offer_hi >= cut_age + 32 ||
                 cut->hi - cut->lo >= RIGHT_EDGE_STEP)
                 r->errors |= BAD_PHASE;
             if (cut->current < s->start || cut->current > s->end || cut->current & 7 ||
@@ -123,6 +124,11 @@ static RIGHT_CODE void right_observe(struct footprint_result *r, unsigned observ
     } else if (!s->irq_hi || !(s->mi & MI_DP) || s->irq_hi - s->offer_hi >= limit) {
         r->errors |= BAD_IRQ;
     }
+}
+
+static inline void right_observe(struct footprint_result *r, unsigned observer, unsigned phase, unsigned limit)
+{
+    right_observe_at(r, observer, phase, RASTER_AGE, limit);
 }
 
 static RIGHT_CODE void right_finish(struct footprint_result *r, unsigned limit,

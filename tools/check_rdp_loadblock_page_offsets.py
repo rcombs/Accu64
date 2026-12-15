@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode LPO1 and compare RGBA16 LoadBlock timing at matched page offsets."""
+"""Decode LPO1 or LPR1 RGBA16 LoadBlock timing with matched controls."""
 
 import argparse
 from hashlib import sha256
@@ -26,34 +26,55 @@ OFFSETS = (0x1c0, 0x1c8, 0xc8, 0x3c8)
 GROUPS = (1, 16)
 OBSERVERS = ("early_current", "terminal", "raw_dp")
 ARMS = 2 * len(GROUPS) * len(OFFSETS) * 2 * len(OBSERVERS)
+RECURRENCE_HEADER = Struct(">19I")
+RECURRENCE_ROW = Struct(">80I")
+MASKS = (0, 0x0001, 0x0003, 0x000f, 0x00ff, 0xffff, 0x8421)
+LAUNCH_AGES = (224, 736)
+RECURRENCE_ARMS = len(LAUNCH_AGES) * 2 * len(MASKS) * len(OBSERVERS)
 
 
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mail, raw = decode_mailbox(raw)
-        if (mail["id"], mail["parameter"], mail["status"]) != (1510, 31, 0):
-            raise ValueError("expected a #1510 LoadBlock page offsets mailbox")
-    if len(raw) < HEADER.size:
-        raise ValueError("short LPO1 header")
-    header = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
+        if mail["id"] != 1510 or mail["parameter"] not in (31, 35) or mail["status"]:
+            raise ValueError("expected a #1510 LoadBlock offsets or recurrence mailbox")
+    recurrence = raw.startswith(b"LPR1")
+    kind = "LPR1" if recurrence else "LPO1"
+    header_type = RECURRENCE_HEADER if recurrence else HEADER
+    row_type = RECURRENCE_ROW if recurrence else ROW
+    arms = RECURRENCE_ARMS if recurrence else ARMS
+    if len(raw) < header_type.size:
+        raise ValueError(f"short {kind} header")
+    fields = FIELDS + ["late_age"] if recurrence else FIELDS
+    header = dict(zip(fields, header_type.unpack_from(raw), strict=True))
     if (header["magic"], header["version"], header["stride"], header["count"]) != (
-            0x4c504f31, 1, ROW.size, 2 * ARMS):
-        raise ValueError("unsupported LPO1 layout")
-    if header["completed"] > header["count"] or len(raw) != HEADER.size + header["completed"] * ROW.size:
-        raise ValueError("LPO1 packet size disagrees with completed visits")
+            int.from_bytes(kind.encode(), "big"), 1, row_type.size, 2 * arms):
+        raise ValueError(f"unsupported {kind} layout")
+    if header["completed"] > header["count"] or len(raw) != header_type.size + header["completed"] * row_type.size:
+        raise ValueError(f"{kind} packet size disagrees with completed visits")
     rows = []
-    for i, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, words in enumerate(row_type.iter_unpack(raw[header_type.size:])):
         row = decode_run(words[:66])
-        row.update(zip(DETAIL, words[66:], strict=True))
-        arm = i % ARMS if i < ARMS else 2 * ARMS - 1 - i
+        row.update(zip(DETAIL, words[66:78], strict=True))
+        arm = i if i < arms else 2 * arms - 1 - i
         profile, observer = divmod(arm, len(OBSERVERS))
-        video, rest = divmod(profile, len(GROUPS) * len(OFFSETS) * 2)
-        length, treatment = divmod(rest, len(OFFSETS) * 2)
-        offset_index, upload = divmod(treatment, 2)
+        if recurrence:
+            phase, rest = divmod(profile, 2 * len(MASKS))
+            offset_index, treatment = divmod(rest, len(MASKS))
+            mask, age = words[78:]
+            if (mask, age) != (MASKS[treatment], LAUNCH_AGES[phase]):
+                raise ValueError(f"unexpected LPR1 mask or launch at row {i}")
+            groups, video, upload = 16, False, bool(mask)
+            row.update(mask=mask, loads=mask.bit_count(), spread=mask == MASKS[-1], launch_age=age)
+        else:
+            video, rest = divmod(profile, len(GROUPS) * len(OFFSETS) * 2)
+            length, treatment = divmod(rest, len(OFFSETS) * 2)
+            offset_index, upload = divmod(treatment, 2)
+            groups = GROUPS[length]
         offset = OFFSETS[offset_index]
         if (row["sequence"], row["visit"], row["arm"], row["groups"], row["observer_id"], row["source"]) != (
-                i + 1, i // ARMS, treatment, GROUPS[length], observer, 0x57d000 + offset):
-            raise ValueError(f"unexpected LPO1 arm {i}")
+                i + 1, i // arms, treatment, groups, observer, 0x57d000 + offset):
+            raise ValueError(f"unexpected {kind} arm {i}")
         tmem = (row["tmem_after"] - row["tmem_before"]) & 0xffffff
         row.update(index=i, visible=bool(video), offset=offset, upload=bool(upload), observer=OBSERVERS[observer],
                    tmem_ticks=tmem, tmem=[tmem, tmem], page_bytes=[2048 - offset, offset])
@@ -65,16 +86,22 @@ def decode(raw):
 
 
 def check(report):
+    kind = "LPR1" if "late_age" in report else "LPO1"
     if report["errors"] or report["completed"] != report["count"] or any(r["errors"] for r in report["rows"]):
         errors = [(r["sequence"], r["errors"]) for r in report["rows"] if r["errors"]]
-        raise ValueError(f"LPO1 guest result: {report['completed']}/{report['count']} visits, "
+        raise ValueError(f"{kind} guest result: {report['completed']}/{report['count']} visits, "
                          f"flags {report['errors']:#x}, rows {errors[:12]}")
     if tuple(report[k] for k in ("command", "scan", "primer_texture", "sampler", "phase", "age", "step",
                                  "cut1", "cut2", "group_bytes", "repeated_groups")) != (
             0x227800, 0x1fe800, 0x57f000, 0x801a8000, 192, 224, 96, 768, 3072, 104, 16):
-        raise ValueError("LPO1 placement or schedule differs")
+        raise ValueError(f"{kind} placement or schedule differs")
+    if kind == "LPR1" and report["late_age"] != LAUNCH_AGES[1]:
+        raise ValueError("LPR1 late launch differs")
     for row in report["rows"]:
         s = row["sample"]
+        age = row.get("launch_age", report["age"])
+        if not age <= (s["offer_lo"] - s["edge_hi"]) & 0xffffffff < age + 64:
+            raise ValueError(f"{kind} realized launch differs at visit {row['sequence']}")
         h = 0x006c02ec if row["visible"] else 0
         if ((row["bytes"], row["dxt"], row["mode"], row["width"]) != (2048, 256, 0x00552048, 1)
                 or (s["previous"] & 0x3fe, row["line"], s["beam"] & 0x3fe) != (190, 192, 192)
@@ -89,11 +116,11 @@ def check(report):
                 or not row["settled_mi"] & 0x20 or row["mi_after_ack"] & 0x20
                 or not row["ri_before"] & row["ri_after"] & 0x20000
                 or (not row["upload"] and row["tmem_ticks"])):
-            raise ValueError(f"LPO1 witness mismatch at visit {row['sequence']}")
+            raise ValueError(f"{kind} witness mismatch at visit {row['sequence']}")
         if ((row["observer"] != "terminal" and any(s[k] for k in ("cursor_lo", "cursor_hi", "current", "last_active")))
                 or (row["observer"] != "raw_dp" and any(s[k] for k in ("irq_lo", "irq_hi", "mi")))
                 or (row["observer"] != "early_current" and any(c["lo"] or c["hi"] for c in row["cuts"]))):
-            raise ValueError(f"LPO1 observer isolation at visit {row['sequence']}")
+            raise ValueError(f"{kind} observer isolation at visit {row['sequence']}")
 
 
 def difference(endpoint, terms, **labels):
@@ -109,8 +136,50 @@ def difference(endpoint, terms, **labels):
                 visits=[row["sequence"] for row, _ in terms])
 
 
+def compare_recurrence(report):
+    rows = {(r["visit"], r["launch_age"], r["offset"], r["mask"], r["observer"]): r
+            for r in report["rows"]}
+    launch_results = {}
+    for visit in range(2):
+        for age in LAUNCH_AGES:
+            for offset in OFFSETS[:2]:
+                labels = dict(visit=visit, launch_age=age, offset=offset)
+                for endpoint in ("tmem", "terminal", "raw_dp"):
+                    observer = "early_current" if endpoint == "tmem" else endpoint
+
+                    def arm(mask):
+                        return rows[visit, age, offset, mask, observer]
+
+                    mask_control, single = arm(0), arm(1)
+                    for mask in MASKS[1:]:
+                        n = mask.bit_count()
+                        active = arm(mask)
+                        yield difference(endpoint, [(active, 1), (mask_control, -1)],
+                                         kind="upload-minus-mask", mask=mask, loads=n, **labels)
+                        if n > 1 and endpoint == "tmem":
+                            terms = [(active, 1), (single, -n), (mask_control, n - 1)]
+                            result = difference(endpoint, terms, kind="excess-over-singles", mask=mask, loads=n, **labels)
+                            launch_results[visit, offset, mask, age] = result
+                            yield result
+                    yield difference(endpoint, [(arm(MASKS[-1]), 1), (arm(0x000f), -1)],
+                                     kind="spread-minus-adjacent", mask=MASKS[-1], loads=4, **labels)
+    for (visit, offset, mask, age), late in launch_results.items():
+        if age == LAUNCH_AGES[0]:
+            continue
+        early = launch_results[visit, offset, mask, LAUNCH_AGES[0]]
+        a, b = late["signed"], early["signed"]
+        yield dict(kind="late-minus-early-excess", endpoint="tmem", units="TMEM ticks",
+                   visit=visit, offset=offset, mask=mask, loads=late["loads"],
+                   launch_early=early["launch"], launch_late=late["launch"],
+                   signed=[a[0] - b[1], a[1] - b[0]] if a is not None and b is not None else None,
+                   visits=early["visits"] + late["visits"])
+
+
 def compare(report):
     if report["errors"] or report["completed"] != report["count"]:
+        return
+    if "late_age" in report:
+        yield from compare_recurrence(report)
         return
     rows = {(r["visit"], r["visible"], r["groups"], r["offset"], r["upload"], r["observer"]): r
             for r in report["rows"]}
