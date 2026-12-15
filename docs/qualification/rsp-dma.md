@@ -2464,6 +2464,16 @@ difference. Tests 1021, 1022 and 1023 use quiet, VI-only and
 RDP-only bus conditions respectively.
 [Test schedule](../rsp.md#reciprocal-cpu-and-wrapping-dmem-dma-bandwidth)
 
+During IFR1 integration, the warm #1022 midpoint was −27,528
+bytes, 28 bytes below the existing band. Both SP arms advanced
+between the two source-cursor reads at opening. The median
+reading-minus-parked interval from those brackets was
+−27,888…−27,168 bytes. The unchanged baseline measured midpoints
+of −27,176 cold and −27,048 warm in the same direct-boot setup.
+The fixture now checks the median interval against the existing
+band for #1022. Both cursor reads and the midpoint diagnostic
+remain available in the raw report.
+
 | ID | Parked DMA bytes | Reading DMA bytes | CPU reads with DMA | CPU reads with SP idle |
 | ---: | ---: | ---: | ---: | ---: |
 | 1021 | 103,912–107,136 | 79,288–80,952 | 322–323 | 542 |

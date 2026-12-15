@@ -4071,3 +4071,64 @@ The unified candidate `954b566b` (ROM SHA-256
 `59d45e988da9f73971e79fd80b63a7766e6f7ed10bc02340f6fb6ca8f4da53d5`)
 passed all 1,318 cold Default and 1,318 warm ALL rows, with zero
 failures or unexpected skips in both batches.
+
+## IFR1 isolated CPU response and reciprocal raster service
+
+The [#1510 IFR1 scope](../rdp.md#ifr1-isolated-cpu-fills-during-mapped-raster-service)
+qualified 160 functional visits and 120 launch-matched hit pairs on
+each of two NTSC Expansion Pak direct SC64 cold boots. The exact
+scope ROM SHA-256 is
+`2b17ae5b2a42988ed93480a3b86062a418dd334bbf8d86fc6b7842bacf3e0833`.
+The two RAW packet hashes are
+`0442003f3e1dc9305931dc4a8f07316584958aabd0af92ec0283f76172777b04`
+and `f1fde573dc1602189cb3cd40e7db355efa4f3f24fca7c8324bb4174469b386e6`.
+
+The 32-slot trains kept all requested demands at both RDRAM
+placements. All 384 paired sparse openings and all 384 paired
+sparse VI echoes matched on each boot. The CPU column subtracts
+the same visit's resident arm in each workload, then subtracts the
+NOP result from the live result. The RDP
+columns subtract the live resident arm and retain the full signed
+endpoint interval.
+
+| Traffic | Extra CPU Count during live draw | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: |
+| 32 I misses | +44…+57 | −527…+140 | −394…+392 |
+| 32 clean D misses | +23…+65 | −782…+1,039 | −648…+906 |
+| 32 dirty D replacements | +26…+68 | −13…+1,036 | −138…+1,159 |
+
+Seven of eight dirty-versus-resident intervals were positive at
+terminal CURRENT and at raw MI.DP. The initial integration had
+eight positive terminal intervals (+115…+1,038 Count). The second
+integration had four. Dirty-versus-clean terminal intervals were
+positive in six final pairs, negative in one, and included zero
+in one. Most isolated requests changed the CPU bracket by only a
+few Count, and their RDP
+endpoint intervals span zero in the combined final captures. During a
+live draw the short dirty pair took 25–29 Count for the first
+access and 42–52 for the second. Its second gate follows the actual
+first return by 12 Count. A raw opening bracket records the
+resulting issue phase. The NOP control already has raw MI.DP
+latched when its CPU requests run. CP0 interrupt delivery stays
+disabled throughout both workloads.
+
+Both native stacks under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+passed all 160 visits and matched the original-console command,
+render and cache witnesses. Their 32-slot live-minus-NOP hit-adjusted
+CPU totals were −2…0 Count, and every paired dirty-train
+terminal interval includes zero. The ares replay used CRP1's
+extended capture frontend with the same sealed emulation objects.
+
+On the initial integration ROM, USB RUN and the named controller
+rerun both passed. The complete 130,512-byte capture matched 565
+optical chunks. A diagnostic early exit after one visit matched
+its 652-byte USB and optical
+mailboxes, including the failure flag and visit record.
+
+The unified candidate `7c2e3930` (ROM SHA-256
+`28c95aaa989e79e1f32433544cca540dd1a8e98323136d28495c83bdb6916cb1`)
+passed all 1,318 cold Default and 1,318 warm ALL rows, including
+#1022 and #1525, with no failures or unexpected skips. The
+qualification comparisons retain the timing issues found in the
+first two candidates and their same-lease main controls.

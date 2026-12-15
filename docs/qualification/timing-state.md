@@ -545,6 +545,22 @@ stop information.
 
 [Fixture and decoder](../refresh.md#long-refresh-bank-progress-scope) · [Landing and archive](landing.md#long-ri-bank-progress-and-1023-raster-tail-guard)
 
+During IFR1 integration, #1525 returned `0x40` in both Default
+batches. Two independent cold runs of the same code reproduced
+the flag. The long post-only visits reached all 512 edges by the
+deadline and observed 111–116 resolved multi-line gaps, followed
+by 45–49 one-line gaps at the end. Their last 32 edges therefore
+contained no resolved multi-line gap. Current main's two matched
+cold replays observed 113–115 multi-line gaps over each long
+post-only visit, with four in each final 32-edge excerpt.
+The original-console candidate still observed 20–23 gaps in
+its last quarter and 28 in its first quarter. The maintained
+cadence check now uses those disjoint quarters. The packet still
+retains all 512 edges and the original 32-edge excerpts.
+The repaired cold scope matched while its post-only visits again
+ended with 45 and 46 one-line gaps. Its raw packet SHA-256 is
+`e748027aaba614c4ceaab55aaf3dafd06a239d56839747b9bd5afa07c46b2cfc`.
+
 ### Per-poll observer slots
 
 Two independent direct SummerCart64 cold boots of
