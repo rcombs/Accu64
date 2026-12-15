@@ -1388,3 +1388,44 @@ and the activity holdout packet SHA-256 was
 clock alignment, RI clock stopping and self-checked sub-Count timestamps.
 The subsequent [access-state controls](access-state.md) integrate checked refill
 timestamps and quieter VI/HSYNC preparation into the production calibration.
+
+#### Direct-boot refresh window and visible refill edge
+
+`RUN 1456` and the controller’s ordinary rerun retain the IRF1
+packet and the existing bounded refresh procedure. The
+decoder's `--check-contrasts` retains the historical fixed −12
+Count check. `--check-window-contrasts` allows independent
+measurements of the passing-window and refresh effects at
+−12, 0 or +12 Count. It pairs only intersecting projected
+opening brackets within a visit and uses both far controls.
+The raw per-phase results remain available for either comparison.
+
+`RUN 1456 00000001` selects **Visible and data edge** (IRF2).
+It uses DFC1's RGBA16 scanout origin `0x560000`, scale and
+progressive NTSC geometry, and anchors on entry to halfline
+192. The projected transition is 192→194. The passing-window
+I-fetch visits compare H_START zero with `006c02ec`.
+The inverted-window I-fetch and the two clean D-load visits
+keep H_START zero. The same 13 requested offsets include both
+±168 controls. AI runs with an empty queue and automatic RI
+refresh stays enabled in all five modes.
+
+The I-fetch visits copy the original Count/JALR sequence into a
+fixed warmed observer. The D
+comparison uses a fixed warmed assembly image with one cached
+LW and an immediate dependent XORI, reading the first word at
+`0x80240030`. Its warm and cold visits establish the same
+clean backing line, then the cold visit invalidates that line.
+The packet keeps the actual Count open and close, the raw
+beam and AI brackets, and the last-old/first-new read pair
+for the first VI transition after the demand's closing beam
+sample. The following-edge loop runs in the same warmed image.
+The preceding recorded demand's mode and warm/cold
+preparation are explicit fields. The decoder retains observed
+192→194 brackets when the reads straddle it, and reports
+projected and observed opening intersections separately.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 irf2.z64 1456 00000001
+python3 -B tools/check_ifetch_refresh_edge.py cold-a.bin cold-b.bin --check
+```
