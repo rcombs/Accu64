@@ -52,7 +52,7 @@ static PTP_CODE uint32_t ptp_source(void)
     return hash(UncachedAddr(source), words);
 }
 
-static PTP_CODE bool ptp_prime(struct ptp_row *row)
+static PTP_CODE bool ptp_prime(uint32_t *primer_hash)
 {
     const uint32_t extent = (((PTP_PITCH - 1) * 4) << 12) | ((PTP_HEIGHT - 1) * 4);
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
@@ -74,7 +74,7 @@ static PTP_CODE bool ptp_prime(struct ptp_row *row)
         c[i] = c[GUARDS + PTP_PIXELS + i] = GUARD;
     memcpy(PRIMER, commands, sizeof commands);
     data_cache_hit_writeback(PRIMER, sizeof commands);
-    row->primer_hash = hash(UncachedAddr(PRIMER), sizeof commands / 4);
+    *primer_hash = hash(UncachedAddr(PRIMER), sizeof commands / 4);
     fence();
     dp[0] = PhysicalAddr(PRIMER);
     dp[1] = PhysicalAddr(PRIMER) + sizeof commands;
@@ -175,7 +175,7 @@ static PTP_CODE void ptp_trial(struct ptp_row *row, uint32_t source_hash)
     struct composition_result *const data = &row->sample;
     struct footprint_result *const r = &data->run;
     const uint32_t origin = PhysicalAddr(SCAN);
-    if (!quiet() || !texture_scanout_video(origin, r->h_start) || !ptp_prime(row) ||
+    if (!quiet() || !texture_scanout_video(origin, r->h_start) || !ptp_prime(&row->primer_hash) ||
         !height_install(row->phase)) {
         r->errors |= BAD_SETUP;
         return;

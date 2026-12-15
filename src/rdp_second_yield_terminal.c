@@ -46,6 +46,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_LOADBLOCK_PAGE_OFFSETS, ACCU_RDP_PUBLICATION_LOADBLOCK_PAGE_OFFSETS, 1, "LoadBlock page offsets"},
     {ACCU_RDP_PUBLICATION_SUSTAINED_RSP, ACCU_RDP_PUBLICATION_SUSTAINED_RSP, 1, "Sustained RSP with CPU and raster"},
     {ACCU_RDP_PUBLICATION_SP_DESCRIPTORS, ACCU_RDP_PUBLICATION_SP_DESCRIPTORS, 1, "Sustained SP descriptors"},
+    {ACCU_RDP_PUBLICATION_NO_Z_CREDIT, ACCU_RDP_PUBLICATION_NO_Z_CREDIT, 1, "No-Z color and command credit"},
 };
 
 static const struct accu_parameters parameters_1510 = {

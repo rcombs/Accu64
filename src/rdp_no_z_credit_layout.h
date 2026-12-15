@@ -1,0 +1,11 @@
+#ifndef ACCU64_RDP_NO_Z_CREDIT_LAYOUT_H
+#define ACCU64_RDP_NO_Z_CREDIT_LAYOUT_H
+
+#define NCC_ADDRESS 68
+#define NCC_AGE 72
+#define NCC_TARGET 76
+#define NCC_MASK 80
+#define NCC_STEP 96
+#define NCC_LIMIT 98304
+
+#endif

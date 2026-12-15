@@ -4,7 +4,12 @@
     .set noreorder
     .set noat
     .set mips3
-#if defined(ACCU_LOADBLOCK_INTAKE)
+#if defined(ACCU_NO_Z_CREDIT)
+#include "rdp_no_z_credit_layout.h"
+#define POLL_ENTRY accu_no_z_credit_poll
+#define POLL_BYTES RIGHT_EDGE_CODE_BYTES
+    .section .text.accu64.after_scopes.final.108.no_z_credit_poll,"ax",@progbits
+#elif defined(ACCU_LOADBLOCK_INTAKE)
 #include "rdp_loadblock_live_beam_layout.h"
 #include "rdp_loadblock_intake_layout.h"
 #define POLL_ENTRY accu_loadblock_intake_poll
@@ -138,6 +143,12 @@ accu_right_edge_target_line:
     sw      $t9,RASTER_EDGE_LO($a0)
     sw      $t3,RASTER_EDGE_HI($a0)
 #endif
+#ifdef ACCU_NO_Z_CREDIT
+    lw      $v1,NCC_ADDRESS($a0)
+    lw      $v0,NCC_AGE($a0)
+    lw      $t5,NCC_TARGET($a0)
+    lw      $t6,NCC_MASK($a0)
+#endif
     addiu   $t0,$t3,RASTER_AGE
 .Llaunch:
     mfc0    $t1,$9
@@ -156,7 +167,48 @@ accu_right_edge_target_line:
     sync
     mfc0    $a2,$9
 
-#ifdef ACCU_RASTER_RIGHT_EDGE
+#if defined(ACCU_NO_Z_CREDIT)
+    /* One address, one read PC. A mask of zero finishes after the first
+       sample. Deadline visits hold the last negative sample in registers. */
+    addu    $t0,$a2,$v0
+    move    $t7,$a1
+    move    $t8,$zero
+    move    $v0,$zero
+    li      $s5,NCC_LIMIT
+    nop
+    .balign 32
+.Lcredit_wait:
+    mfc0    $t1,$9
+    subu    $t9,$t1,$t0
+    bltz    $t9,.Lcredit_wait
+     nop
+    mfc0    $t1,$9
+    lw      $t2,0($v1)
+    mfc0    $t3,$9
+    and     $t4,$t2,$t6
+    sltu    $t4,$t4,$t5
+    addiu   $v0,$v0,1
+    beqz    $t4,.Lcredit_done
+     nop
+    addiu   $t0,$t0,NCC_STEP
+    subu    $t9,$t0,$a2
+    sltu    $t9,$t9,$s5
+    beqz    $t9,.Lcredit_done
+     nop
+    move    $t7,$t1
+    b       .Lcredit_wait
+     move   $t8,$t2
+.Lcredit_done:
+    sw      $a1,RASTER_OFFER_LO($a0)
+    sw      $a2,RASTER_OFFER_HI($a0)
+    sw      $a3,RASTER_BEAM($a0)
+    sw      $t1,RASTER_CURSOR_LO($a0)
+    sw      $t3,RASTER_CURSOR_HI($a0)
+    sw      $t7,RASTER_IRQ_LO($a0)
+    sw      $t2,RASTER_CURRENT($a0)
+    sw      $v0,RASTER_POLLS($a0)
+    sw      $t8,RASTER_LAST_ACTIVE($a0)
+#elif defined(ACCU_RASTER_RIGHT_EDGE)
 #ifdef ACCU_LOADBLOCK_INTAKE
 #include "rdp_loadblock_intake_observe.inc"
 #endif
