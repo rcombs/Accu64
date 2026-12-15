@@ -139,6 +139,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1532
 the independent, overlapping console apertures. The guest verdict checks
 the exception and device behavior and fixed-level controls.
 
+## MI.SP transition around JR with SC in its delay slot
+
+ID 1533 executes the same warmed JR and store-conditional on an
+unmapped aligned address (`0420A0E0`) and on the misaligned
+address `0420A0E2`. The guest probes the TLB with ASID `9C`
+before using that page. A real BREAK outside a delay slot seeds
+BD clear before each trial. One arm returns with ERET, and another
+enters the JR from the general vector with EXL still set. A cached
+word with two guards supplies the mapped reservation-clear and
+LL/SC success controls.
+
+The CPU releases a resident RSP worker at different offsets in a
+NOP ramp leading to BREAK. CPU interrupt delivery stays disabled.
+The timed arm unmasks MI.SP and varies its assertion across JR/SC.
+The two fixed controls begin with raw MI.SP set and vary its mask.
+The test runs with VI stopped after a field with an empty vertical
+window. The probe and the three vector lines use disjoint I-cache
+indices.
+
+The Cause visit samples the line before JR and again after vector
+entry. Independent visits replace only the first or the second
+sample with a raw MI read at the same instruction address. The
+packet retains the issue and vector-entry Count stamps, both
+sample brackets, and any issue shift from the pre-JR MI read.
+Exception code, BD, EPC, BadVAddr, EntryHi including ASID, the
+store-result register and the private memory guards are checked.
+
+```sh
+# Send RUN 1533 followed by RAW 1533.
+python3 -B tools/check_jr_sc_ip2.py --check jsi1.bin
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1533
+```
+
+`--check-transition` requires all three line patterns in overlapping
+console apertures for each reciprocal fault arm. The guest verdict
+checks architectural state and fixed-level controls. Context and XContext
+export their read-only fault fields separately from the restored PTE bases.
+
 ## ERET return targets and cached reservations
 
 The three arms write ordinary 32-bit EPC, ErrorEPC and Status

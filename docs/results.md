@@ -3160,3 +3160,17 @@ Count, signed release-relative brackets and phase overlaps.
 A cold startup selector publishes the same packet in the ASMB mailbox.
 
 [CPU fixture and commands](cpu.md#misp-transition-between-nested-branch-delay-faults)
+
+
+### JSI1 JR/SC rising IP2
+
+`RAW 1533` returns a big-endian 208-byte header followed by 196-byte
+rows. The integrated sweep has 892 reciprocal visits. Each row names
+the address and EXL arm, the RSP start PC, and the CPU observer. It
+records the seed BREAK frame, release, pre-JR sample, issue Count,
+and vector-entry sample with the full JR/SC exception and guarded
+store result. The packet retains settled SP and ACK, and the restored
+caller translation, vector and interrupt state. The decoder preserves
+signed release-relative apertures and their intersections.
+
+[CPU fixture and commands](cpu.md#misp-transition-around-jr-with-sc-in-its-delay-slot)
