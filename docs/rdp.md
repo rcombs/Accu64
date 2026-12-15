@@ -8075,6 +8075,52 @@ python3 -B tools/check_rdp_cache_pressure.py --require-complete cold-a/raw.bin c
 python3 -B tools/check_rdp_cache_pressure.py --json cold-a/raw.bin cold-b/raw.bin
 ```
 
+### SCA1 sustained RSP DMA with CPU and raster traffic
+
+Select **Sustained RSP with CPU and raster** in #1510's C-up options, or
+send `RUN 1510 00000020` followed by `RAW 1510`. SCA1 starts CRP1's
+generated 64-draw resident-texture 0F list at half-line 192 plus 576
+Count and releases the RSP at plus 1,152 Count. Both gates are relative
+to the observed beam edge. The NTSC VI uses 320-wide visible RGBA16
+scanout. The parked arm writes an empty END at the same gate. Command
+bytes at `0x500000`, color at `0x508000`, depth at `0x730000`,
+texture at `0x555000` and VI origin at `0x560000` stay fixed.
+
+The original RSP worker runs from IMEM `0x500`. Each of 64 groups
+offers one 320-byte read into DMEM `0x400` and two pairs of 8- and
+176-byte writes from DMEM `0x200`. Each offer uses the same fixed
+instruction runway and a BUSY wait. Incoming sources start at
+`0x460000` with a 512-byte stride. Outgoing writes start at
+`0x470000` with a 256-byte stride. The warm CPU and parked DP arm
+also has a local control that executes the same resident schedule with
+DMA disabled. The final SP cursor, every written word and its adjacent
+guards, the incoming source tags and the final DMEM contents are checked.
+
+The warmed CPU body chases eight cached dependent loads per iteration.
+It alternates physical `0x422800` and `0x422810` in the warm arm, or
+`0x422800` and the same-index `0x424800` in the refill arms. The same
+store instruction writes to a resident sink at `0x422a00` or dirties
+the just-read alias once per eight loads in the dirty arm. Cause.IP2
+with only MI.SP unmasked brackets the same 320-slot RSP completion
+and stops the CPU loop. CPU interrupt entry stays disabled. Cache tags,
+backing ordinals, raw MI bits, display state and endpoint RI samples
+are retained.
+
+Two reciprocal orders repeat each combination. DPC CURRENT at RSP
+completion gives progress at the actual SP cut. Separate visits then
+bracket terminal CURRENT and raw MI.DP. When the first endpoint poll
+already sees completion, it supplies an upper bound measured from END.
+The decoder keeps the raw stamps, counts CPU loads, and reports signed
+live-minus-parked, refill-minus-warm and interaction intervals for
+intersecting END and SP release apertures. Render hashes, all backing
+and device guards, and fresh interrupt acknowledgement are checked.
+Timing intervals are reported without a pass band.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sca1.z64 1510 00000020
+python3 -B tools/check_rdp_sustained_rsp.py --check cold-a/mailbox.bin
+```
+
 ### TPD1 triangle startup, sustained service and drain
 
 Select **Triangle startup/drain** in #1510's C-up options, or send
