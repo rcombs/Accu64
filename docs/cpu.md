@@ -1684,3 +1684,47 @@ python3 -B tools/check_cop1_load_arithmetic.py 797.bin > decoded.json
 ```
 
 [Qualification](qualification/cpu.md#cached-cop1-load-to-arithmetic-spacing)
+
+## Consecutive refill spacing and overlap
+
+Select **Refill spacing overlap** under #797, or send
+`RUN 797 00000007` followed by `RAW 797`. The cold mailbox
+and controller trace viewer export the same RSO1 packet.
+
+This companion uses DTI1's ascending 32-record traversal, fixed
+80-byte stride, spill slot, and demand and victim addresses. It
+always executes the same instruction slots. The last LWC1 can
+move 0, 1, 2, 3, 4, 6, or 8 slots earlier within nine reserved
+positions. The middle load, its MFC1, the spill store and reload,
+and the final MFC1 stay at fixed PCs. In the independent control,
+the final MFC1 consumes a preloaded zero and the last LWC1 still
+executes. The runner reads that loaded FPR after the loop.
+
+The empty vertical window runs the full spacing sweep with warm,
+all-clean replacement, middle-and-last clean replacement, and
+last-only clean replacement states in both consumer modes.
+Two more sweeps leave either the middle victim or both the middle
+and last victims dirty, with all three demand lines missing.
+The visible subset repeats the adjacent and eight-slot endpoints
+with the three all-miss victim states, at +256 and +896 Count
+relative to the later halfline-192 edge stamp. Each pass reverses
+the visits from the other pass.
+
+The first closing Count stamp ends the loop. A cached LW then
+demands the unused final record line, whose invalid tag is verified
+at launch. Its Count close precedes SYNC. The loop, cold load and
+SYNC intervals are reported separately. The cold load witness
+includes fixed timestamp and consumption instructions. It can
+show a remaining cost after the loop completes. Raw beam brackets,
+RI and MI snapshots, sampled tags, observer results, and the
+backing and demand guards and checksums are in the packet. The
+guest checks all 96 operand tags in each pass.
+
+The ROM grades the warm controls. The decoder keeps the replacement
+timings, signed differences from the adjacent schedule, interaction
+with warm and lower-miss cases, and dirty and consumer contrasts. It retains the intersecting opening
+aperture for each comparison where the observed brackets overlap.
+
+```sh
+python3 -B tools/check_cop1_refill_overlap.py 797.bin > decoded.json
+```
