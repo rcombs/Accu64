@@ -1767,3 +1767,32 @@ python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
 ```
 
 [Qualification](qualification/cpu.md#grouped-conversion-interlocks)
+
+### COP1 refill recurrence phase
+
+Run #797 **Refill recurrence phase** from the controller options, or send
+`RUN 797 00000009` and `RAW 797` over USB. This on-demand NTSC profile
+uses the consecutive-refill fixture's 80-byte records, cache-tag preparation,
+quiet devices and empty scanout at half-line 192 and a +256 Count launch
+gate. It crosses final-load advances 0, 1, 2 and 4 with dependent and
+preloaded MFC1, and with warm, final-line clean miss and three-line clean
+miss preparations.
+
+The branch PC and delay slot stay fixed. Its taken target can enter a
+warmed NOP runway zero to five CPU clocks before the fixed loop entry.
+All visits issue eight common entry NOPs before their first record, which
+moves that first demand four Count after the previous profile's body at
+the same launch gate. The zero-advance single-record visits share this
+entry and the fixed following cold LW with the 32-record visits. They never
+take the backedge. The guest verifies the backing data, tags of visited and
+unvisited lines, FPR and integer witnesses, and following-demand tag and
+data. The grade checks functional guards and the warm issue band, including
+the half-Count rounding of odd total backedge padding.
+
+The 360-visit RRP1 packet keeps both visit orders, the raw beam and Count
+brackets, tag observations and issue, SYNC and following-demand stamps.
+`tools/check_cop1_refill_recurrence.py` exports the raw observations and
+signed contrasts. It subtracts the matched warm difference from each
+recurrence and advance contrast, and reports the common opening bracket
+where the compared visits intersect. The earlier RSO1 profile remains
+available under #797 parameter 7.
