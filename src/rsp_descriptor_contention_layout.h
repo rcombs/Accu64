@@ -7,6 +7,7 @@
 #define SDC_RSP_STRIDE 16
 #define SDC_RSP_LOCAL 20
 #define SDC_RSP_LENGTH 24
+#define SDC_RSP_FULL_COUNT 28
 #define SDC_OFFER_WORD 4
 #define SDC_HALF_BYTES (SCA_LONG_BYTES / 2)
 

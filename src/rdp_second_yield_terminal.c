@@ -48,6 +48,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_DESCRIPTORS, ACCU_RDP_PUBLICATION_SP_DESCRIPTORS, 1, "Sustained SP descriptors"},
     {ACCU_RDP_PUBLICATION_NO_Z_CREDIT, ACCU_RDP_PUBLICATION_NO_Z_CREDIT, 1, "No-Z color and command credit"},
     {ACCU_RDP_PUBLICATION_LOADBLOCK_RECURRENCE, ACCU_RDP_PUBLICATION_LOADBLOCK_RECURRENCE, 1, "LoadBlock recurrence"},
+    {ACCU_RDP_PUBLICATION_SP_WRITE_DRAIN, ACCU_RDP_PUBLICATION_SP_WRITE_DRAIN, 1, "SP write parcel drain"},
 };
 
 static const struct accu_parameters parameters_1510 = {

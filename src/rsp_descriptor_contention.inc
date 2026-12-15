@@ -4,14 +4,18 @@
 #define SDC_DATA __attribute__((section(".rodata.accu64.after_scopes.final.108.sp_descriptors")))
 
 enum {
-    SDC_LOCAL, SDC_READ, SDC_WRITE_SHORT, SDC_WRITE_LONG, SDC_WRITE_SPLIT, SDC_PROFILES,
+    SDC_LOCAL, SDC_READ, SDC_WRITE_SHORT, SDC_WRITE_LONG, SDC_WRITE_SPLIT,
+    SDC_WRITE_88, SDC_WRITE_128, SDC_WRITE_136, SDC_LOCAL_QUEUED, SDC_WRITE_QUEUED,
+    SDC_PROFILES = SDC_WRITE_SPLIT + 1, SDC_DRAIN_PROFILES = SDC_WRITE_QUEUED + 1,
     SDC_MAGIC = 0x53444331, /* SDC1 */
-    SDC_CPU_MODES = 2, SDC_ARMS = SDC_PROFILES * SDC_CPU_MODES,
-    SDC_ROWS = VISITS * SDC_ARMS,
+    SDC_DRAIN_MAGIC = 0x53444332, /* SDC2 */
+    SDC_CPU_MODES = 2,
+    SDC_DRAIN_ROWS = VISITS * 2 * SDC_DRAIN_PROFILES * SDC_CPU_MODES,
 };
 
-static const unsigned sdc_sizes[SDC_PROFILES] SDC_DATA = {
+static const unsigned sdc_sizes[SDC_DRAIN_PROFILES] SDC_DATA = {
     0, SCA_READ_BYTES, SCA_SHORT_BYTES, SCA_LONG_BYTES, SCA_LONG_BYTES,
+    SDC_HALF_BYTES, 128, 136, 0, SCA_LONG_BYTES,
 };
 enum { SDC_COMMAND_GUARD = 0xa5072ef4 };
 
@@ -26,20 +30,29 @@ struct sdc_row {
     uint32_t dpc_start, dpc_end, dpc_current, dpc_status;
     struct sca_clock clock;
 };
+struct sdc_drain_row {
+    struct sdc_row run;
+    uint32_t queued_offer, full_sample, full_count;
+};
 struct sdc_packet {
     uint32_t magic, version, completed, errors, count, stride;
     uint32_t groups, source, dest, source_step, dest_step, command, scan;
     uint32_t code, live, cpu_first, cpu_hot, cpu_alias, cpu_sink;
     uint32_t sp_pc, first_offer, second_offer, sp_break;
     uint32_t beam, end_age, release_age, scan_hash;
-    struct sdc_row rows[SDC_ROWS];
+    unsigned char rows[];
 };
 
 extern const uint32_t accu_descriptor_rsp[], accu_descriptor_rsp_end[];
 extern const uint32_t accu_descriptor_rsp_first[], accu_descriptor_rsp_second[], accu_descriptor_rsp_break[];
+extern const uint32_t accu_descriptor_queue[], accu_descriptor_queue_end[];
+extern const uint32_t accu_descriptor_queue_offer[], accu_descriptor_queue_full[];
+extern const uint32_t accu_descriptor_queue_publish[];
 
 _Static_assert(sizeof(struct sdc_sp_state) == 24 && offsetof(struct sdc_packet, rows) == 108 &&
-               sizeof(struct sdc_row) == 316 && sizeof(struct sdc_packet) < ACCU_probe_packet_BYTES,
+               sizeof(struct sdc_row) == 316 && sizeof(struct sdc_drain_row) == 328 &&
+               sizeof(struct sdc_packet) + SDC_DRAIN_ROWS * sizeof(struct sdc_drain_row) + 64
+                   <= ACCU_probe_packet_BYTES,
                "SDC1 packet layout");
 _Static_assert(SCA_SOURCE % 2048 == 0 && SCA_DEST % 2048 == 0 &&
                2048 % SCA_SOURCE_STEP == 0 && 2048 % SCA_DEST_STEP == 0 &&
@@ -56,7 +69,44 @@ static SDC_CODE struct sdc_sp_state sdc_sp(void)
     return (struct sdc_sp_state){*sp_status, *sca_pc, sca_regs[0], sca_regs[1], sca_regs[2], sca_regs[3]};
 }
 
-static SDC_CODE unsigned sdc_stage_rsp(unsigned profile)
+static inline bool sdc_queued(unsigned profile)
+{
+    return profile == SDC_LOCAL_QUEUED || profile == SDC_WRITE_QUEUED;
+}
+
+static inline bool sdc_split(unsigned profile)
+{
+    return profile == SDC_WRITE_SPLIT || profile == SDC_WRITE_QUEUED;
+}
+
+static SDC_CODE unsigned sdc_stage_queue(volatile uint32_t *imem, unsigned first, unsigned second,
+                                         bool live, struct sdc_drain_row *extra)
+{
+    const unsigned start = first + SDC_OFFER_WORD + 1;
+    const unsigned stop = second + SDC_OFFER_WORD + 1; /* Keep the final BUSY poll. */
+    const unsigned words = accu_descriptor_queue_end - accu_descriptor_queue;
+    if (words > stop - start)
+        return BAD_SETUP;
+    for (unsigned i = start; i < stop; ++i)
+        imem[i] = i - start < words ? accu_descriptor_queue[i - start] : 0;
+
+    const unsigned offer = start + (accu_descriptor_queue_offer - accu_descriptor_queue);
+    if (!live) {
+        imem[offer - 2] = 0;
+        imem[offer - 1] = 0;
+        imem[offer] = 0;
+    }
+    /* Use the original checksum register for FULL samples, publishing
+       once after the final group. Leave the ordinary DMA runs intact. */
+    const unsigned brk = sdc_pc(accu_descriptor_rsp_break) / 4;
+    imem[brk - 5] = 0; /* Original scalar accumulation. */
+    imem[brk - 1] = *accu_descriptor_queue_publish;
+    extra->queued_offer = offer * 4;
+    extra->full_sample = 4 * (start + (accu_descriptor_queue_full - accu_descriptor_queue));
+    return 0;
+}
+
+static SDC_CODE unsigned sdc_stage_rsp(unsigned profile, struct sdc_drain_row *extra)
 {
     const unsigned end = sdc_pc(accu_descriptor_rsp_end);
     if (end > 4096)
@@ -71,15 +121,21 @@ static SDC_CODE unsigned sdc_stage_rsp(unsigned profile)
        three COP0 writes for an inactive slot, leaving its BUSY poll. */
     if (profile == SDC_READ)
         imem[first + SDC_OFFER_WORD] = accu_descriptor_rsp_first[SDC_OFFER_WORD] ^ (1u << 11);
-    if (profile == SDC_LOCAL)
+    if (!sdc_sizes[profile])
         for (unsigned i = 0; i <= SDC_OFFER_WORD; ++i)
             imem[first + i] = 0;
     if (profile != SDC_WRITE_SPLIT)
         for (unsigned i = 0; i <= SDC_OFFER_WORD; ++i)
             imem[second + i] = 0;
 
+    if (sdc_queued(profile)) {
+        const unsigned errors = sdc_stage_queue(imem, first, second, profile == SDC_WRITE_QUEUED, extra);
+        if (errors)
+            return errors;
+        sca_dmem[SDC_RSP_FULL_COUNT / 4] = 0;
+    }
     const bool read = profile == SDC_READ;
-    const unsigned length = profile == SDC_WRITE_SPLIT ? SDC_HALF_BYTES : sdc_sizes[profile];
+    const unsigned length = sdc_split(profile) ? SDC_HALF_BYTES : sdc_sizes[profile];
     sca_seed_dma();
     sca_dmem[SDC_RSP_ADDRESS / 4] = read ? SCA_SOURCE : SCA_DEST;
     sca_dmem[SDC_RSP_STRIDE / 4] = read ? SCA_SOURCE_STEP : SCA_DEST_STEP;
@@ -92,7 +148,8 @@ static SDC_CODE unsigned sdc_stage_rsp(unsigned profile)
 
 static SDC_CODE void sdc_payload(struct sdc_row *r)
 {
-    unsigned bad = sca_check_inputs(r->profile == SDC_READ, r->sum);
+    unsigned bad = sca_check_inputs(r->profile == SDC_READ,
+                                   sdc_queued(r->profile) ? (uint32_t)SCA_GROUPS * SCA_LOCAL : r->sum);
     const unsigned write_words = r->profile >= SDC_WRITE_SHORT ? sdc_sizes[r->profile] / 4 : 0;
     const volatile uint32_t *const dest = sca_ram(SCA_DEST);
     bad += dest[-1] != SCA_GUARD || dest[SCA_WRITES * SCA_DEST_STEP / 4] != SCA_GUARD;
@@ -112,7 +169,7 @@ static SDC_CODE bool sdc_sp_finished(const struct sdc_row *r)
     if ((a->status & 15u) != 3 || a->pc != sdc_pc(accu_descriptor_rsp_break) + 4 ||
         r->groups != SCA_GROUPS || !(r->clock.cause & 0x400))
         return false;
-    if (r->profile == SDC_LOCAL)
+    if (!sdc_sizes[r->profile])
         return a->dram == b->dram && a->mem == b->mem && a->rd == b->rd && a->wr == b->wr;
 
     const bool read = r->profile == SDC_READ;
@@ -136,14 +193,14 @@ static SDC_CODE bool sdc_clock_matches(const struct sca_clock *s)
            s->current.lo - s->sp_first_hi < 128 && s->current.hi - s->current.lo < 128;
 }
 
-static SDC_CODE void sdc_trial(struct sdc_row *r)
+static SDC_CODE void sdc_trial(struct sdc_row *r, unsigned horizontal, struct sdc_drain_row *extra)
 {
-    if (!quiet() || !texture_scanout_video(PRESS_SCAN, H_OPEN)) {
+    if (!quiet() || !texture_scanout_video(PRESS_SCAN, horizontal)) {
         r->errors |= BAD_SETUP;
         return;
     }
     r->setup = 1;
-    r->errors |= sdc_stage_rsp(r->profile);
+    r->errors |= sdc_stage_rsp(r->profile, extra);
     if (r->errors)
         return;
     r->setup = 2;
@@ -173,6 +230,11 @@ static SDC_CODE void sdc_trial(struct sdc_row *r)
     r->after = sdc_sp();
     r->groups = sca_dmem[SCA_RSP_DONE / 4];
     r->sum = sca_dmem[SCA_RSP_SUM / 4];
+    if (sdc_queued(r->profile)) {
+        extra->full_count = sca_dmem[SDC_RSP_FULL_COUNT / 4];
+        if (extra->full_count > SCA_GROUPS || (r->profile == SDC_LOCAL_QUEUED && extra->full_count))
+            r->errors |= SCA_BAD_PAYLOAD;
+    }
     r->pending = *mi;
     r->dpc_start = dp[0];
     r->dpc_end = dp[1];
@@ -206,14 +268,14 @@ static SDC_CODE void sdc_trial(struct sdc_row *r)
     r->vi_x = vi[12];
     r->vi_y = vi[13];
     if (!(r->ri_before & r->ri_after & 0x20000) || r->vi_control != VI_CONTROL ||
-        r->vi_origin != PRESS_SCAN || r->vi_width != PRESS_WIDTH || r->vi_h != H_OPEN ||
+        r->vi_origin != PRESS_SCAN || r->vi_width != PRESS_WIDTH || r->vi_h != horizontal ||
         r->vi_v != V_WINDOW || r->vi_x != 512 || r->vi_y != 1024 || !quiet())
         r->errors |= BAD_SETUP;
     r->errors |= sca_finish_cpu(&r->clock, r->mode, &r->cpu_backing);
     sdc_payload(r);
 }
 
-static SDC_CODE void raster_sp_descriptors(struct accu_result *result)
+static SDC_CODE void raster_sp_descriptors(struct accu_result *result, bool drain)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -224,8 +286,12 @@ static SDC_CODE void raster_sp_descriptors(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     struct sdc_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
+    const unsigned profiles = drain ? SDC_DRAIN_PROFILES : SDC_PROFILES;
+    const unsigned per_beam = profiles * SDC_CPU_MODES;
+    const unsigned arms = per_beam * (drain ? 2 : 1);
     *p = (struct sdc_packet){
-        .magic = SDC_MAGIC, .version = 1, .count = SDC_ROWS, .stride = sizeof(struct sdc_row),
+        .magic = drain ? SDC_DRAIN_MAGIC : SDC_MAGIC, .version = 1, .count = VISITS * arms,
+        .stride = drain ? sizeof(struct sdc_drain_row) : sizeof(struct sdc_row),
         .groups = SCA_GROUPS, .source = SCA_SOURCE, .dest = SCA_DEST,
         .source_step = SCA_SOURCE_STEP, .dest_step = SCA_DEST_STEP, .command = PRESS_COMMAND, .scan = PRESS_SCAN,
         .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)), .live = PhysicalAddr(&sca_live),
@@ -246,16 +312,21 @@ static SDC_CODE void raster_sp_descriptors(struct accu_result *result)
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_sustained_cpu, SCA_CODE_BYTES);
 
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned i = 0; i < SDC_ARMS; ++i) {
-            const unsigned index = visit ? SDC_ARMS - 1 - i : i;
-            const unsigned profile = index / SDC_CPU_MODES;
-            struct sdc_row *const r = &p->rows[p->completed++];
+        for (unsigned i = 0; i < arms; ++i) {
+            const unsigned index = visit ? arms - 1 - i : i;
+            const unsigned horizontal = !drain || index >= per_beam ? H_OPEN : 0;
+            const unsigned profile = index % per_beam / SDC_CPU_MODES;
+            void *const row = &p->rows[p->stride * p->completed++];
+            struct sdc_drain_row *const extra = drain ? row : NULL;
+            struct sdc_row *const r = row;
+            if (extra)
+                *extra = (struct sdc_drain_row){0};
             *r = (struct sdc_row){
                 .visit = visit, .profile = profile, .mode = index % SDC_CPU_MODES,
                 .bytes = sdc_sizes[profile] * SCA_GROUPS,
-                .descriptors = profile == SDC_LOCAL ? 0 : SCA_GROUPS * (1 + (profile == SDC_WRITE_SPLIT)),
+                .descriptors = sdc_sizes[profile] ? SCA_GROUPS * (1 + sdc_split(profile)) : 0,
             };
-            sdc_trial(r);
+            sdc_trial(r, horizontal, extra);
             p->errors |= r->errors;
             if (r->errors & (BAD_SETUP | SCA_BAD_SP | BAD_DMA | BAD_IRQ))
                 goto done;
@@ -265,7 +336,7 @@ done:
         sca_ram(PRESS_COMMAND)[0] != SDC_COMMAND_GUARD || sca_ram(PRESS_COMMAND)[1] != ~SDC_COMMAND_GUARD)
         p->errors |= BAD_RENDER;
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
-                       offsetof(struct sdc_packet, rows) + p->completed * sizeof(struct sdc_row));
+                       offsetof(struct sdc_packet, rows) + p->completed * p->stride);
     accu_exact(result, p->errors, 0);
 }
 

@@ -517,7 +517,9 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
     else if (profile == ACCU_RDP_PUBLICATION_SUSTAINED_RSP)
         raster_sustained_rsp(result);
     else if (profile == ACCU_RDP_PUBLICATION_SP_DESCRIPTORS)
-        raster_sp_descriptors(result);
+        raster_sp_descriptors(result, false);
+    else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_DRAIN)
+        raster_sp_descriptors(result, true);
     else if (profile == ACCU_RDP_PUBLICATION_NO_Z_CREDIT)
         raster_no_z_credit(result);
     else

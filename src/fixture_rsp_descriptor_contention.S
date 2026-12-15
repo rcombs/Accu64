@@ -52,4 +52,22 @@ accu_descriptor_rsp_second:
 accu_descriptor_rsp_break:
     break   0
 accu_descriptor_rsp_end:
+
+    /* Copy into the first wait slot for the queued and inert treatments. */
+    .globl accu_descriptor_queue, accu_descriptor_queue_end
+    .globl accu_descriptor_queue_offer, accu_descriptor_queue_full, accu_descriptor_queue_publish
+accu_descriptor_queue:
+    addiu   $5,$3,SDC_HALF_BYTES
+    addiu   $6,$1,SDC_HALF_BYTES
+    mtc0    $5,$0
+    mtc0    $6,$1
+accu_descriptor_queue_offer:
+    mtc0    $4,$3
+accu_descriptor_queue_full:
+    mfc0    $13,$5
+    nop
+    addu    $9,$9,$13
+accu_descriptor_queue_end:
+accu_descriptor_queue_publish:
+    sw      $9,SDC_RSP_FULL_COUNT($zero)
     .set pop
