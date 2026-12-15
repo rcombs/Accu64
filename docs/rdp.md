@@ -8768,3 +8768,30 @@ python3 -B tools/check_rdp_no_z_tall_credit.py --check 1510.bin > decoded.json
 
 See [the two-boot qualification](qualification/rdp-raster.md#nct1-no-z-tall-successor-credit)
 for per-transition timing and same-aperture shape contrasts.
+
+### NCH1 no-Z successor horizontal phase
+
+Select **No-Z successor phase** under #1510, or send
+`RUN 1510 00000027` and `RAW 1510`. The successor triangles move
+together in four-pixel steps across one 64-byte period on the 320-pixel
+RGBA16 surface at `0x580000`. Both the 25- and 33-pixel widths use 128 rows
+and 80 pixels between left edges. The 25-pixel same-phase references put the
+left edges 96 pixels apart. The original and reversed 16-pixel phase pair
+also run with H_START open. All other arms use closed H_START.
+
+NCH1 reuses the NCT1 first draw, resident texture, render mode and single
+mapped END. Independent visits capture the +576 Count frontier, then the
+frontier plus 8, 168 and 328 bytes, terminal CURRENT and raw MI.DP. The
+reciprocal visits retain the actual beam, Count windows, cursor and refresh
+samples. The settled surface supplies the changed pixel count and the
+number of distinct aligned 8-byte and 64-byte units touched per row.
+These are coverage measurements from the image. The untouched pixels,
+command and source guards, and IRQ ACK are also checked.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 nch1.z64 1510 00000027
+python3 -B tools/check_rdp_no_z_horizontal_credit.py --check 1510.bin > decoded.json
+```
+
+See [the two-boot qualification](qualification/rdp-raster.md#nch1-no-z-successor-horizontal-phase)
+for signed offsets and actual footprint counts.
