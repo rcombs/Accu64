@@ -1,0 +1,80 @@
+#ifndef ACCU64_RDP_CACHE_PRESSURE_LAYOUT_H
+#define ACCU64_RDP_CACHE_PRESSURE_LAYOUT_H
+
+#define PRESS_CODE_BYTES 0x900
+#define PRESS_CODE_OFFSET 0x4a000
+#define PRESS_LIVE_OFFSET 0x4b000
+#define PRESS_LIVE_BYTES 856
+#define PRESS_SINK_OFFSET 0x4b400
+#define PRESS_CAPTURES 12
+#define PRESS_SNAPSHOT_BYTES 44
+#define PRESS_LIMIT 2600000
+#define PRESS_BLOCK 1536
+#define PRESS_PAD 128
+#define PRESS_OBSERVER_GUARD 176
+#define PRESS_MIN_BLOCKS 8
+#define PRESS_LAUNCH 576
+#define PRESS_BEAM 192
+#define PRESS_DATA 0x1234abcd
+
+#define P_FROM 0
+#define P_END 4
+#define P_I0 8
+#define P_I1 12
+#define P_D0 16
+#define P_D1 20
+#define P_SINK 24
+#define P_STEP 28
+#define P_SLOTS 32
+#define P_DIRTY 36
+#define P_EARLY_TARGET 40
+#define P_MID_TARGET 44
+#define P_PREV_BEAM 48
+#define P_BEAM 52
+#define P_EDGE_LO 56
+#define P_EDGE_HI 60
+#define P_OFFER_LO 64
+#define P_OFFER_HI 68
+#define P_WORK 72
+#define P_BLOCKS 76
+#define P_LATE 80
+#define P_MAX_OPEN 84
+#define P_MAX_SPAN 88
+#define P_DATA_OR 92
+#define P_FIRST 96
+#define P_LAST 104
+#define P_PRE_I_TAG 112
+#define P_PRE_D_TAG 116
+#define P_POST_I_TAG 120
+#define P_POST_D_TAG 124
+#define P_BACKING_BEFORE 128
+#define P_BACKING_AFTER 136
+#define P_EARLY 144
+#define P_MID 152
+#define P_TERMINAL_LO 160
+#define P_IRQ_LO 164
+#define P_TERMINAL 168
+#define P_IRQ 212
+#define P_FINAL 256
+#define P_CUT_COUNT 300
+#define P_CUTS 304
+#define P_CP0_TAGLO 832
+#define P_CP0_TAGHI 836
+#define P_LAST_I_ADDR 840
+#define P_LAST_D_ADDR 844
+#define P_SKIPPED 848
+#define P_RESERVED1 852
+
+#define PS_CUR_LO 0
+#define PS_CURRENT 4
+#define PS_CUR_HI 8
+#define PS_MI_LO 12
+#define PS_MI 16
+#define PS_MI_HI 20
+#define PS_BEAM 24
+#define PS_STATUS 28
+#define PS_END 32
+#define PS_CLOSE 36
+#define PS_GATE 40
+
+#endif

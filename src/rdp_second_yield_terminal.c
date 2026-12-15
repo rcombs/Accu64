@@ -34,6 +34,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_NO_Z_CONTENTION, ACCU_RDP_PUBLICATION_NO_Z_CONTENTION, 1, "No-Z CPU reads"},
     {ACCU_RDP_PUBLICATION_NO_Z_PAGES, ACCU_RDP_PUBLICATION_NO_Z_PAGES, 1, "No-Z RDRAM pages"},
     {ACCU_RDP_PUBLICATION_NO_Z_WIDTH, ACCU_RDP_PUBLICATION_NO_Z_WIDTH, 1, "No-Z read width"},
+    {ACCU_RDP_PUBLICATION_CACHE_PRESSURE, ACCU_RDP_PUBLICATION_CACHE_PRESSURE, 1, "Cached CPU pressure"},
 };
 
 static const struct accu_parameters parameters_1510 = {
