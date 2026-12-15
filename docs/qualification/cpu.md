@@ -1933,3 +1933,49 @@ all 1,184 bytes. The legacy 96-visit IDR1 profile
 passed on the same cartridge. ROMs, source, raw phase and prime
 observations and signed comparisons are archived under
 `Accu64Validation/runs/7cae796cdb55fb9fb8ac97e40f180cc10103c4e9dc12e042a9c9fe3615e9ec32/`.
+
+## Cached COP1 load to arithmetic spacing
+
+The [CLA1 #797:6 profile](../cpu.md#cached-cop1-load-to-arithmetic-spacing)
+uses scope ROM
+`af94f0299f779d3abf4879c5936fa293f9f09180b4279c1a2b243e6e44733b5b` from candidate ROM
+`1a2eafaf47b736fcbd6a04c948996a97413d3050c6d07cc326ea80bf3884554c` at source revision `16cc018`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 88 visits each.
+Their raw packet hashes are
+`2bf0274cfab24f2c82f0ccc833b1eed2f597c5ec9031a52f685c1f19f3eab3a0` and
+`4f66272384f8d7255a56867c1b6cd56f5d4f7fa06026f3c08227f4f3f9e36c01`.
+
+Both cold boots measured zero adjacent-minus-spaced cost when
+MUL.S used a preloaded operand or the first of four loaded registers.
+Using the last loaded register added 32 Count across 64 iterations,
+exactly one CPU clock per iteration, for both MUL.S and ADD.S
+with either right operand. Both load-only controls measured 321
+Count in both schedules. Spaced spans measured 353 Count for
+MUL.S with 65,536.0, 449 with 2.5, and 385 for ADD.S with either
+operand. Both Count half-phases occurred on each boot.
+
+The sealed Mupen stack matches all 44 signed pairs and all 88
+absolute durations. The sealed ares stack adds 32 Count to
+adjacent-minus-spaced MUL.S when the input is independent of
+the final load. It also measures every four-load spaced case
+96 Count above the physical result, including the load-only control.
+Both engine packets retain all 88 visits and pass every functional check.
+
+`801AB700` opens the Count bracket, `801AB720` starts the load
+slots, `801AB734` holds the arithmetic, and `801AB748` closes the
+bracket. Each visit checks the four instruction-cache and four
+operand tags before and after timing. The two cold captures also
+reproduce both calibration captures' 44 pairs exactly.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes. The original #796 and #797 timings passed in both
+batches. Host tests completed 165 cases with four optional scanner-dependent
+skips. The same cartridge passed the independent 96-visit CLS1 control. Controller selection and optical export
+matched the complete 12,812-byte USB packet. The deliberate
+one-row incomplete cold profile matched all 348 exported bytes.
+
+The exact reference lock is `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+The addressed handoff SHA-256 is `0253720e2e41c46a62c0dfab390ef38b542c31b7bbb9b4b1e5dac9e0127c9fc0`.
+The scoped ROM, ELF, raw packets, and signed comparison are under
+`Accu64Validation/runs/af94f0299f779d3abf4879c5936fa293f9f09180b4279c1a2b243e6e44733b5b/`.

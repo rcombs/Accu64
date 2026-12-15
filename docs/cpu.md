@@ -1682,3 +1682,5 @@ triples support that conversion.
 ```sh
 python3 -B tools/check_cop1_load_arithmetic.py 797.bin > decoded.json
 ```
+
+[Qualification](qualification/cpu.md#cached-cop1-load-to-arithmetic-spacing)
