@@ -1765,3 +1765,5 @@ stays active, and DMA is quiet.
 ```sh
 python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
 ```
+
+[Qualification](qualification/cpu.md#grouped-conversion-interlocks)

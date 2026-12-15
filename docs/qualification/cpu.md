@@ -2032,3 +2032,53 @@ The exact reference lock is
 `d2b1855eca2739a2808d35ffdcd57b3ef56ede184f3a8cc29a63bf0f8808a94d`.
 The scoped ROM, ELF, raw packets and signed comparison are under
 `Accu64Validation/runs/e3495b8c0fb680b37fc252c7d99a6b33e64cc4cd5ffce69cd39324ecc099a436/`.
+
+## Grouped conversion interlocks
+
+The [GCI1 #797:8 profile](../cpu.md#grouped-conversion-interlocks)
+uses scope ROM
+`c427d3a84e0660f9b2a5014f4b5e82ebd449b42f66aa181379392edd5a1fe0c9` from candidate ROM
+`56322b900d03f139c4ca65cc10a9f7551ebc9f653b6e2cfd5c30822fe96ba93b` at source revision `bc7e75d`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 60 visits each.
+Their raw packet hashes are
+`c3c22af4cf6c20f76014ece90604f4567d0d164645205af8a3d60a67a304b4ff` and
+`4be4d7ae26eb3d620e911bd83333e744569f2005b81f22d82dd2546264a8597b`.
+
+The copied tight and grouped warm loops take 2179 and 1827
+Count, with the same packed hash as #796. Moving the NOP from the tail
+to any of the four group boundaries preserves the unrounded CPU-clock
+span. Moving it immediately after the first TRUNC.W.S saves 31–33 Count
+over 64 packs. The phase stamps resolve this to 64 CPU clocks, exactly
+one CPU clock per iteration for both mixed and even-only FPRs. The other within-train moves preserve the unrounded
+span. Every relocation arm executes 37 instructions per iteration.
+
+The isolated MUL.S → TRUNC.W.S and TRUNC.W.S → MFC1 pairs have zero
+adjacent-minus-spaced CPU clocks for preloaded operands. Reading the
+producer's destination adds 64 clocks over 64 iterations to each
+adjacent pair. The two sealed engines match these isolated contrasts
+and the tight warm span. Their absolute grouped spans are 1923
+Count for ares and 1795 for Mupen. Both engines measure zero
+CPU-clock contrast for the NOP after the first TRUNC.W.S relative to
+the tail position. Ares also saves 64 clocks when the NOP moves to
+the load-to-multiply boundary or inside the load train. Hardware
+measures zero change at those positions. Both engines pass all 60
+functional visits.
+
+The runner checks every input and output line's data-cache tag,
+all timed instruction tags, the packed output and FCSR. Both cold
+boots exercise both Count half-phases. The grading bands permit
+the corresponding Count rounding of the measured CPU-clock spans.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes and zero verdict changes. Both original #796
+and #797 timings pass in each batch. The 88-visit CLA1 profile
+passes on the same candidate. Controller selection and optical
+export matched the complete 10,944-byte USB packet. The deliberately
+incomplete cold profile matched all 388 exported bytes. Host tests
+completed 165 cases with four optional scanner-dependent skips.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`b9f7eb81f3b05a8b22635fcef3799505c97e03f791c1bf352f4cb7ca8bd6708e`. The cartridge, raw packets and signed comparisons are
+under `Accu64Validation/runs/c427d3a84e0660f9b2a5014f4b5e82ebd449b42f66aa181379392edd5a1fe0c9/`.
