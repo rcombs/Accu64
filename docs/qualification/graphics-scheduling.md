@@ -4990,3 +4990,56 @@ passed. The controller-selected 94,784-byte raw export and the
 deliberately incomplete 424-byte cold mailbox matched their
 respective optical copies. The existing FEG1 scope independently
 passed all 360 visits on the integrated candidate.
+
+### Serial DMA across the horizontal close aperture
+
+The [DSA1 #1434:56 profile](../rdp.md#serial-dma-across-the-horizontal-close-aperture)
+keeps the DSS3 producer and warm observer. It sweeps the close at
+half-line 400, uses the same subsequent release at half-line 118 plus
+800 Count, and retains a late reset and a reciprocal no-rewrite
+control. Its two H_START windows have equal width. The shifted
+window moves both edges later by 32. The report keeps the actual
+write, order, echo and release brackets.
+
+Both direct NTSC SummerCart64 Expansion Pak cold boots passed all
+72 visits. Every one of the 188 decoded signed comparisons on each
+boot had a common realized release aperture. The table gives
+matched differences from settled closed in CP0 Count across both
+boots.
+
+| Nominal close age | Original window IMEM | Original window empty END | Shifted window IMEM | Shifted window empty END |
+| ---: | ---: | ---: | ---: | ---: |
+| +320 | −64…+64 | −32…+33 | −64…+73 | −32…+32 |
+| +384 | +33…+217 | +154…+234 | −64…+62 | −32…+33 |
+| +448 | +34…+215 | +151…+234 | +16…+166 | +119…+219 |
+
+The measured +384 write apertures span +386…+420 Count in both
+placements. At that age shifting the window changes the matched IMEM
+and empty-END contrasts by −218…−35 and −234…−154 Count respectively.
+These signs persist in same-RI pairs. The +2420 close remains slow
+with or without the next-field rewrite. Pixel-type disable and
+restore returns both intervals to the settled-closed bands.
+The earlier VHS2 +64 and +800 observations bracket the same broad
+transition with a different VI X scale and CPU measurement aperture.
+
+Selected ares with the pinned device objects completed all 72
+visits with zero flags and showed no resolved timing change across
+the histories. Selected Mupen completed all 72 with valid payloads,
+terminal cursors and acknowledgements. It returned `0x80` because
+the independent SP and END samples did not bracket the required
+milestones. All 72 observed releases from both engines intersected
+the corresponding apertures on both consoles.
+
+Scope ROM SHA-256
+`8212c3f5ff1af4e2737abec5abc8ee73b96c937dc7e90bf4cbde5df55538c94f`.
+Integrated candidate ROM SHA-256
+`814ee569985532fd13c099e9df1c872b074e0e605496752c82bff601166644f9`.
+The code revision was `f171e0c2` on main `77312755`, built
+with libdragon `e356bf3f56f7` and no test exclusions.
+
+Cold Default and same-boot warm ALL each passed 1,318 rows without
+failures, unexpected skips or verdict changes. All 165 host tests
+passed. The complete 64,872-byte controller-selected trace and
+the 1,036-byte incomplete cold mailbox each matched their USB
+capture. The existing DSS3 scope independently passed all 64
+visits on the integrated candidate.
