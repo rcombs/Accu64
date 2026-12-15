@@ -2241,3 +2241,49 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `65e1ab391b7301f672cbd61b44fc8e0c780baa98b345181a2a902842d0d2a97e`.
 The raw captures and signed comparisons are under
 `Accu64Validation/runs/15fb68bc84c0ca4dd0b18b193010247b381d1e60c6d465ce2a8e5b418d032f5f/`.
+
+## Integer refill pair phase
+
+The [IRP1 #797:13 profile](../cpu.md#integer-refill-pair-phase) uses scope ROM
+`f27f33b414a20c0addbd45ee3eb5a1b8bfb53ccc8ae84c520ec9524ead0ab67a` from candidate ROM
+`f2518628711e9167b8db4b7fd022505262f885ea9cb30aea747705bfee3e4529` at source revision `44bfdcb`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 180 visits each.
+Their raw packet SHA-256 values are
+`b15af06e7279a7c7c771200adb5b0429e4218a19487ad226957905365d31fd92` and
+`8fc5349948164225f102fe571a2c87d2d15c4bc545960979c111f400241058aa`.
+
+At recurrence 1 with 32 records, advancing the final LW one slot
+gives -23…-21 Count for the first/final miss pair and
++22…+24 Count for the middle/final pair after subtracting
+the matched warm change. With eight records the corresponding
+differences are -6…-5 and
++4…+6 Count. The other 32-record comparisons stay
+within -1…+2 Count. In the affected recurrence, the earlier miss's
+position determines the sign.
+
+The one-record sweep keeps the same spill and following cold LW.
+Its warm-subtracted move stays within -2…+2 Count across all
+six final-LW positions with the backedge falling through. This
+leaves the roles of the taken redirect and refill history across
+records unresolved. The absolute one-record issue intervals with
+two misses are 56…59 Count on the console and
+66…67 on the selected engines. Both engines pass all 180 visits and
+overlap every cold opening bracket. Their corresponding
+32-record recurrence-1 pair contrasts stay within -1…+1 Count.
+
+The guest holds IRR1's cached PCs and physical addresses.
+Sixteen matched warm visits reproduce its tag, payload and
+following-demand witnesses.
+
+Cold Default and warm ALL each complete 1,318 rows with zero
+unexpected outcomes or verdict changes. The original RRP1 and
+IRR1 controls pass. The controller, USB and optical exports agree
+on the 41,128-byte packet. The deliberate one-visit cold export
+matches all 380 mailbox bytes. Host tests run 165 cases with
+4 optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `847704a40fc6905336c6b3e8b13cf92018db12db7c80cbafc342f0daddde06b1`.
+The ROM, packets and signed comparisons are under
+`Accu64Validation/runs/f27f33b414a20c0addbd45ee3eb5a1b8bfb53ccc8ae84c520ec9524ead0ab67a/`.
