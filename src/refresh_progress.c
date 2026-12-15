@@ -6,6 +6,7 @@
 
 enum {
     MAGIC = 0x52495031, VISITS = 2, ORIGINAL_CASES = 4, SHORT_EDGES = 32,
+    CADENCE_EDGES = RP_MAX_EDGES / 4,
     RI_REFRESH = 0xa4700010u, VI_CURRENT = 0xa4400010u,
 };
 enum { BRACKETED, POST_ONLY, NO_STORES, NO_PRE_COUNT, BOTH_NEUTRAL, OBSERVERS };
@@ -138,7 +139,7 @@ static bool align_video(struct arm *a)
 
 static bool has_multiline_gap(const struct edge *edges, uint32_t line_upper)
 {
-    for (unsigned i = 1; i < SHORT_EDGES; ++i) {
+    for (unsigned i = 1; i < CADENCE_EDGES; ++i) {
         const uint32_t lo = edges[i].count.lo, previous = edges[i - 1].count.hi;
         if (lo > previous && lo - previous > line_upper)
             return true;
@@ -192,8 +193,10 @@ static unsigned run(struct arm *a, unsigned observer, unsigned target, unsigned 
         if (observer == POST_ONLY ? a->by_horizon_lo != RP_MAX_EDGES : a->by_horizon_hi == RP_MAX_EDGES)
             failed |= BAD_HORIZON;
         const uint32_t line_upper = a->line_two.hi - a->line_zero.lo;
+        /* A post-only run can end with more than 32 consecutive
+         * one-line gaps. Use separate quarters to check persistence. */
         if (!has_multiline_gap(work->edges, line_upper) ||
-            !has_multiline_gap(work->edges + RP_MAX_EDGES - SHORT_EDGES, line_upper))
+            !has_multiline_gap(work->edges + RP_MAX_EDGES - CADENCE_EDGES, line_upper))
             failed |= BAD_CADENCE;
     }
     return failed;
