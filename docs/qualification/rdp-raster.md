@@ -3811,3 +3811,48 @@ cold Default and same-boot warm ALL batches. The original #1157
 matched-END transfer traces passed separate checks in both batches.
 The manual command and controller selector passed. Complete and
 forced-incomplete optical packets matched their USB captures byte for byte.
+
+## MCP1 matched-END color/depth placement
+
+The [MCP1 scope](../rdp.md#mcp1-matched-end-color-and-depth-placement)
+completed all 128 visits on each of two independent direct NTSC
+SummerCart64 cold boots with an Expansion Pak and four neutral
+controllers. Each of the 64 pairs per boot had intersecting RSP
+release brackets and intersecting brackets at all 64 END offers.
+Both boots reported IPL3 device IDs 00, 02, 04 and 06.
+
+With SP parked, splitting color and depth between device IDs 02
+and 04 reduced final END to raw MI.DP to 34,841–35,233 Count with
+H_START closed and 47,299–47,588 with it open. Keeping the two
+planes on one device gave 61,490–61,863 closed and 76,618–77,170
+open. Moving both planes retained the broad timing contrast.
+The command range and SP source remained on device 02.
+
+The active-minus-parked contrast uses the measured pair at each
+placement and source. For visible in-page DMA it was
++232,388…+234,734 Count at the original layout, +236,303…+236,869
+with color alone moved, +246,771…+248,545 with depth alone moved,
+and +234,121…+235,296 with both moved. The visible seam source
+produced +249,825…+250,142, +256,956…+258,936,
++261,308…+262,749 and +256,104…+256,865 in those same layouts.
+The NOP controls span −88…+152 across the two boots and VI settings.
+Absolute parked service and signed active delay can move independently.
+
+Both sealed reference engines passed all 128 functional visits.
+On visible split-device layouts ares added
+181,375–181,729 Count in-page and 198,242–198,480 over the seam.
+The physical intervals are 236,303–248,545 and 256,956–262,749.
+Mupen's visible split-device contrasts spanned −13…+13.
+Each engine retained the complete guest packets with separate
+terminal CURRENT, raw MI.DP, SP and pixel observations.
+The marker read cadence bounds changes at the sampled words.
+
+Scope ROM `d580f83906f551f4f26e5f9425f7f90db3d42199a4de0d4ec073f50821f24d6a`
+indexes both cold packets, the exact binaries and the signed
+paired comparisons. The sealed emulator reference lock was
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+The integrated cold Default and same-boot warm ALL both passed
+all 1,318 rows with zero changed outcomes, failures or unexpected
+skips. The original #1156 and #1157 timing verdicts passed both
+batches, including the independent #1157 raw timing decoder.
