@@ -4800,3 +4800,45 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `5ef28148298c5d6fb2775c2b55c0b140658128f28065a20428ac9ee202aacb2e`.
 The ROM, packets and signed comparisons are under
 `Accu64Validation/runs/9309209e9f0498fd66aa1b5fd7408f40997ad5c7d06f1e856468388b61fae827/`.
+
+## NCH1 no-Z successor horizontal phase
+
+The two independent direct SummerCart64 boots of scoped cartridge
+`a106c62fc0e9e8fe4a018c0984de6ef53df418aa41b757f3c03afd6fdb6982cb`
+each completed 240 visits with all guards. Selected ares and Mupen also
+completed all 240 visits under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addresses, beam and RI snapshots, DPC and MI readings, Count bounds and
+the settled footprint are retained per raw packet. The passing guest
+verdict covers the guards. Phase timing remains diagnostic.
+
+The signed intervals below span both console boots. Within each boot,
+comparisons use the same frontier seed and intersecting launch windows
+within the same reciprocal visit.
+
+| H_START and change | Crossing 1→2 (Count) | Crossing 2→3 (Count) | Terminal CURRENT (Count) |
+|---|---:|---:|---:|
+| Closed, 25 pixels, swap byte phases 0/32 to 32/0 | +255 to +701 | −701 to −258 | −110 to +113 |
+| Closed, 33 pixels, swap byte phases 0/32 to 32/0 | +259 to +893 | −890 to −355 | −111 to +109 |
+| Closed, 25 pixels, same-phase 0/0 to 32/32 | +259 to +702 | +260 to +792 | +1,042 to +1,262 |
+| Open, 25 pixels, swap byte phases 0/32 to 32/0 | +356 to +896 | −894 to −358 | −204 to +112 |
+
+All captures agree on the per-row coverage and hashes at each placement.
+The 25-pixel successors each paint 1,676 pixels in 470 aligned 8-byte
+units. The 33-pixel successors each paint 2,192 pixels in 596 aligned
+8-byte units. With the 25-pixel geometry, shifting four pixels from the
+original closed arm keeps the second successor at 128 covered 64-byte
+units while the third goes from 175 to 195. The first crossing interval
+still changes by +64 to +509 Count. The cleared surface measures settled
+coverage. These counts cannot identify internal RDP requests or prove
+that a crossing measures the second successor in isolation.
+
+Both reference engines' fixed-width phase-swap intervals include zero.
+Mupen starts at +456 bytes while ares and both consoles start at +400
+bytes, so its independent polls cross different absolute cursor
+positions. The archive reports the absolute thresholds and terminal
+CURRENT and raw MI.DP separately.
+
+The sampler runs at the same cached address `0x801a8000` with the
+same instruction words as NCT1. The cold Default and warm ALL captures
+each cover 1,318 rows with no outcomes changed from the qualified main base.
