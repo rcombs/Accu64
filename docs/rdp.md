@@ -7945,3 +7945,47 @@ sample count and first and last load brackets for all three endpoints.
 python3 -B tools/scope_mailbox.py select accu64.z64 nzc3.z64 1510 00000015
 python3 -B tools/check_rdp_no_z_contention.py --check nzc3.raw
 ```
+
+### CRP1 cached CPU pressure during mapped raster service
+
+Select **Cached CPU pressure** in #1510's C-up options, or send
+`RUN 1510 00000016` then `RAW 1510`. CRP1 submits one mapped END
+at the half-line 192 gate with visible 320-wide scanout and the RSP
+halted. The generated lists use resident RGBA16 texture data. They
+contain sixteen 224-row opcode 0E draws with 96-pixel rectangular or
+108-pixel tapered geometry, a byte-sized NOP equivalent of the
+rectangular list, or sixty-four 20×20 interpenetrating opcode 0F draws.
+Each list ends in FullSync. Color is at `0x508000` and depth at
+`0x730000`.
+
+The same warmed CPU sampler calls a two-instruction cache target and
+issues a dependent cached load/store in every work slot. Identical
+callee lines alias at 16 KiB, and identical data lines alias at 8 KiB.
+The resident, I-conflict, clean D-conflict, dirty D-conflict and mixed
+arms select addresses and a store destination. The sampler, ordinary
+stack, store sink and observation lines are disjoint from the timed
+demand indices. The two stream placements start at `0x420000` and
+`0x620000`, keeping the low address bits fixed. The packet records
+the physical addresses of both placements.
+
+Work slots use programmed 48 or 64 Count spacing. Each block stops
+issuing new work ahead of the 1,536 Count cursor/MI cut, so slower accesses
+can reduce the number of completed transfers. The packet retains
+completed and skipped slots, late openings, first and last access
+brackets, maximum access duration, and raw tags and backing ordinals
+before and after the final writeback. There are two reciprocal visit
+orders. Each mode uses the same observer reads at the same programmed
+cuts. Only selected early and later samples retain the additional beam,
+END and STATUS echo. No RI reads occur inside the timed loop.
+
+The decoder reports signed cursor and endpoint differences against the
+same visit's resident arm. It marks whether the observed ages intersect
+and preserves each CPU and DPC/RCP timing bracket. The ROM checks the cache
+and render witnesses, quiet SP/AI/PI/SI, accepted range, raw DP completion
+and acknowledgement. Timing differences remain raw measurements.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 crp1.z64 1510 00000016
+python3 -B tools/check_rdp_cache_pressure.py --require-complete cold-a/raw.bin cold-b/raw.bin
+python3 -B tools/check_rdp_cache_pressure.py --json cold-a/raw.bin cold-b/raw.bin
+```
