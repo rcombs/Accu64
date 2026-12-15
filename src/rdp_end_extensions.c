@@ -3934,6 +3934,11 @@ __attribute__((cold)) static void emit_dma_visibility(struct text_chunk *chunk, 
 
 enum { ROW_READ, ROW_SEAM, ROW_WRITE_176, ROW_WRITE_8, ROW_ARMS };
 enum { ROW_FIRST, ROW_FINAL, ROW_AT_DP, ROW_DRAIN, ROW_PROGRESS };
+extern const uint32_t accu_rdp_short_row_anchor[ACCU_MATCHED_FETCH_CODE_BYTES / sizeof(uint32_t)];
+typedef void short_row_anchor_fn(uint32_t start, uint32_t age, uint32_t end, struct bracket *);
+_Static_assert(offsetof(struct offer, before) == offsetof(struct offer, write) + 8 &&
+               offsetof(struct offer, after) == offsetof(struct offer, write) + 32 &&
+               sizeof(struct sample) == 24, "Short-row assembly sample layout");
 enum {
     ROW_PAIRS = 4 * ROW_ARMS, ROW_ROUNDS = 8192,
     ROW_PHASE = 192, ROW_VISIBLE_H = 0x006c02ec, ROW_VI_CONTROL = 0x13016,
@@ -4032,7 +4037,8 @@ static void short_row_offers(struct short_row_run *run, const struct short_row_r
             struct offer *const o = &r->offers[r->count++];
             o->target = target;
             o->end = end;
-            offer_end(o, start);
+            short_row_anchor_fn *const offer = (void *)ACCU_SCRATCH(matched_fetch_code);
+            offer(start, target, end, &o->write);
             *write = o->write;
             if (o->after.end != end || o->after.current < r->from || o->after.current > end ||
                 (o->before.mi & MI_DP) || (i != SHORT_SP_OFFERS - 1 && (o->after.mi & MI_DP)) ||
@@ -4208,6 +4214,8 @@ __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_resu
     for (unsigned i = 0; i < 14; ++i)
         row_saved_vi[i] = vi[i];
     accu_on_cleanup(restore_short_rows);
+    accu_install_code(ACCU_SCRATCH(matched_fetch_code), accu_rdp_short_row_anchor,
+                      sizeof accu_rdp_short_row_anchor);
     if (!accu_rsp_dma_work_prepare(accu_short_row_begin, accu_short_row_end - accu_short_row_begin)) {
         accu_skip(result, 3);
         return;

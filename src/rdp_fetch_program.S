@@ -231,3 +231,69 @@ accu_rdp_fetch_offer:
 .Loffer_warm_end:
     .org accu_rdp_fetch_offer + ACCU_MATCHED_FETCH_OFFER_CODE_BYTES
     .size accu_rdp_fetch_offer,.-accu_rdp_fetch_offer
+
+    .section .rodata.accu64.after_timing.rdp_short_row_anchor,"a",@progbits
+    .balign 32
+    .globl accu_rdp_short_row_anchor
+    .type accu_rdp_short_row_anchor,@object
+accu_rdp_short_row_anchor:
+    /* a0: epoch, a1: offer age, a2: END, a3: two Count stamps followed
+       by before/after samples. Retain the pre-END sample in registers
+       while waiting so its writeback cannot postpone the offer. */
+    addiu   $sp,$sp,-16
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    fetch_prefill .Lrow_timed,.Lrow_warm_end
+
+    .balign 32
+.Lrow_timed:
+    addiu   $a1,$a1,-RDP_FETCH_PRE_OFFER
+    wait_deadline
+    mfc0    $t5,$9
+    lw      $t6,4($t0)
+    lw      $t7,8($t0)
+    lw      $t8,12($t0)
+    lw      $t9,8($t1)
+    mfc0    $v0,$9
+    addiu   $a1,$a1,RDP_FETCH_PRE_OFFER
+    wait_deadline
+    mfc0    $t2,$9
+    sw      $a2,4($t0)
+    sync
+    mfc0    $t3,$9
+
+    mfc0    $t4,$9
+    lw      $a1,4($t0)
+    lw      $a2,8($t0)
+    lw      $s0,12($t0)
+    lw      $s1,8($t1)
+    mfc0    $ra,$9
+    subu    $t2,$t2,$a0
+    subu    $t3,$t3,$a0
+    subu    $t5,$t5,$a0
+    subu    $v0,$v0,$a0
+    subu    $t4,$t4,$a0
+    subu    $ra,$ra,$a0
+    sw      $t2,0($a3)
+    sw      $t3,4($a3)
+    sw      $t5,8($a3)
+    sw      $v0,12($a3)
+    sw      $t6,16($a3)
+    sw      $t7,20($a3)
+    sw      $t8,24($a3)
+    sw      $t9,28($a3)
+    sw      $t4,32($a3)
+    sw      $ra,36($a3)
+    sw      $a1,40($a3)
+    sw      $a2,44($a3)
+    sw      $s0,48($a3)
+    sw      $s1,52($a3)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    move    $ra,$v1
+    jr      $v1
+     addiu  $sp,$sp,16
+    .balign 32
+.Lrow_warm_end:
+    .org accu_rdp_short_row_anchor + ACCU_MATCHED_FETCH_CODE_BYTES
+    .size accu_rdp_short_row_anchor,.-accu_rdp_short_row_anchor
