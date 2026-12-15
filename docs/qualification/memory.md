@@ -3071,3 +3071,62 @@ The addressed request SHA-256 is
 `26b7a6ffb089d062be5f48d0d56fc2ad897b8411cdf8ffb39fb2f4c1a34f4cfc`.
 
 [Fixture and decoder](../memory.md#held-closed-cpu-reads-with-an-empty-dpc-range)
+
+## Word-store scanline crossing
+
+The [SAS1 #1474:1 profile](../memory.md#word-store-scanline-crossing)
+uses scope ROM
+`da3428fd24203bc82b2a9599513b3f42932ec60ab066c529bd222ea374a15469` from candidate ROM
+`46dead44780391e9c76d16d7fc0d1e47be81d8297b8c3a5f3fa2ab79c660a43c` at source revision `1a3e4d9`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 102 visits each.
+Their raw packet hashes are
+`dc5a19ac1daecd1c2eecb5ad236d3c8228912753b7686dd0f795ab93862ea159` and
+`7678da30109f3b23c676f21e16004ac058ff5d615bef2c5e526ebf0a3f28443a`.
+
+With H_START closed and the vertical window passing, the dense issue
+span moves from 2244 to 2292…2303 Count near and from
+1677 to 1740…1742 Count far at their respective crossing phases.
+At +704 the near following cold demand takes 91…93 Count versus
+33 at +512, a signed change of +58…60.
+At +1296 the far final SW takes 88…90 Count versus
+26 at +512, a signed change of +62…64.
+With 32 NOPs the near +448 and far +768 issue spans add
++51…59 and +52…58 Count respectively relative
+to +288. The sweeps cover VI compare during the sampled tail, before its
+last few stores, and after the last store. The padded far sweep
+reaches the compare near the beginning of the six-store observation.
+The warm issue spans are 66…67 Count dense and 1046…1047 at gap 32
+and finish within halfline 384.
+
+At +800, passing-minus-empty is 22…34 Count for the dense near
+issue span and 0…1 for the following cold demand with intersecting
+opening brackets. The sealed emulators both complete the guest
+guards. Their +512 dense near/far spans are
+2293…2294/2294
+on ares and
+2261/2261
+on Mupen.
+
+Calibration with RI gating stalled on the console, including a
+reduced paused subset. A refresh-enabled build using the same store
+and demand body completed 102 visits. SAS1 keeps refresh active.
+The independently qualified #1474 ZCV1 scope retains its paused
+refresh controls. The console logs retain the failed trials. On the earlier
+refresh-enabled candidate, progress reached test end before the USB
+report stalled. Restoring the MI mask with per-source set and clear
+commands recovered the same WVS1 → ZCV1 → SAS1 sequence and controller
+rerun.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes or verdict changes. The original 96-visit
+ZCV1 and 160-visit WVS1 pass on the same candidate. Controller,
+USB and optical export agreed on the complete 24,196-byte packet.
+The deliberately incomplete cold profile matched all 424 mailbox
+bytes. Host tests completed 165 cases with four optional
+scanner-dependent skips.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`ebaf69574e7ae316a596290483cc8dc057b4fdfe971936b9a734281c4b46d71b`. The cartridge, raw packets and signed comparisons are
+under `Accu64Validation/runs/da3428fd24203bc82b2a9599513b3f42932ec60ab066c529bd222ea374a15469/`.

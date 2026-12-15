@@ -1395,6 +1395,9 @@ interrupt. The later end-beam sample gives an independent coarse cut.
 The guest checks the target, both victim buffers, guards, cache tags,
 scanout data, and the cold demand's returned word and final tag.
 
+See [the two-boot qualification](qualification/memory.md#word-store-scanline-crossing)
+for measured phase brackets and the sealed-emulator comparison.
+
 ## Short indexed writeback admission spacing
 
 ID 1361 visits the same 16 resident D-cache indices in order, with
