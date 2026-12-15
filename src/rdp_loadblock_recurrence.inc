@@ -3,15 +3,29 @@
 
 enum {
     LPR_MAGIC = 0x4c505231, /* LPR1 */
+    LTS_MAGIC = 0x4c545331, /* LTS1 */
     LPR_PHASES = 2, LPR_SOURCES = 2, LPR_LATE_AGE = RASTER_AGE + 512,
 };
 static const uint16_t lpr_masks[] LPR_DATA = {
     0, 0x0001, 0x0003, 0x000f, 0x00ff, 0xffff, 0x8421, /* Spread visits slots 0, 5, 10 and 15. */
 };
+/* Both masks are relative to START. The short control appends FullSync
+   immediately after the fourth original group. */
+static const struct lts_case {
+    uint16_t sync, load;
+    uint8_t groups;
+} lts_cases[] LPR_DATA = {
+    {0, 0, LPO_REPEATS},
+    {0x0001, 0, LPO_REPEATS}, {0x0001, 0x0001, LPO_REPEATS},
+    {0x000f, 0, LPO_REPEATS}, {0x000f, 0x000f, LPO_REPEATS},
+    {0xffff, 0, LPO_REPEATS}, {0xffff, 0xffff, LPO_REPEATS},
+    {0, 0, 4}, {0x000f, 0, 4}, {0x000f, 0x000f, 4},
+};
 enum {
+    LTS_CASES = sizeof lts_cases / sizeof *lts_cases,
     LPR_CASES = sizeof lpr_masks / sizeof *lpr_masks,
-    LPR_COHORT = LPR_SOURCES * LPR_CASES * RIGHT_OBSERVERS,
-    LPR_ARMS = LPR_PHASES * LPR_COHORT, LPR_ROWS = VISITS * LPR_ARMS,
+    LPR_ROWS = VISITS * LPR_PHASES * LPR_SOURCES * LPR_CASES * RIGHT_OBSERVERS,
+    LTS_ROWS = VISITS * LPR_PHASES * LTS_CASES * RIGHT_OBSERVERS,
 };
 
 struct lpr_row {
@@ -28,7 +42,7 @@ extern const uint32_t accu_right_edge_launch_age[];
 
 _Static_assert(offsetof(struct lpr_packet, rows) == 76 && sizeof(struct lpr_row) == 320 &&
                sizeof lpr_report <= NARROW_LIVE_OFFSET &&
-               LPO_REPEATS == 16 && LPR_LATE_AGE <= INT16_MAX,
+               (unsigned)LTS_ROWS <= (unsigned)LPR_ROWS && LPO_REPEATS == 16 && LPR_LATE_AGE <= INT16_MAX,
                "Recurrence masks, capture and sampler use the LPO1 layout");
 
 static LPR_CODE bool lpr_install(unsigned age)
@@ -44,7 +58,7 @@ static LPR_CODE bool lpr_install(unsigned age)
     return true;
 }
 
-static LPR_CODE void lpr_pairs(struct lpr_packet *p)
+static LPR_CODE void lpr_pairs(struct lpr_packet *p, unsigned cases)
 {
     struct count_window common[VISITS][LPR_PHASES] = {
         {{0, INT32_MAX}, {0, INT32_MAX}}, {{0, INT32_MAX}, {0, INT32_MAX}},
@@ -54,7 +68,7 @@ static LPR_CODE void lpr_pairs(struct lpr_packet *p)
         struct lpr_row *const row = &p->rows[i];
         struct footprint_result *const r = &row->lpo.load.sample.run;
         const unsigned source = row->lpo.load.shape.source == LB_PAGE + LPO_PHASE8;
-        const unsigned index = (source * LPR_CASES + r->arm) * RIGHT_OBSERVERS;
+        const unsigned index = (source * cases + r->arm) * RIGHT_OBSERVERS;
         const struct lpo_row *const list = &p->rows[index].lpo;
         const struct footprint_result *const witness = &first->lpo.load.sample.run;
         if (r->command_hash != list->load.sample.run.command_hash || row->lpo.group_hash != list->group_hash ||
@@ -77,7 +91,7 @@ static LPR_CODE void lpr_pairs(struct lpr_packet *p)
                 p->errors |= BAD_PHASE;
 }
 
-static LPR_CODE void raster_loadblock_recurrence(struct accu_result *result)
+static LPR_CODE void raster_loadblock_recurrence(struct accu_result *result, bool service)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -88,9 +102,13 @@ static LPR_CODE void raster_loadblock_recurrence(struct accu_result *result)
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
 
+    const unsigned cases = service ? LTS_CASES : LPR_CASES;
+    const unsigned cohort = cases * (service ? 1 : LPR_SOURCES) * RIGHT_OBSERVERS;
+    const unsigned arms = LPR_PHASES * cohort;
     struct lpr_packet *const p = &lpr_report;
     *p = (struct lpr_packet){
-        .magic = LPR_MAGIC, .version = 1, .count = LPR_ROWS, .stride = sizeof(struct lpr_row),
+        .magic = service ? LTS_MAGIC : LPR_MAGIC, .version = 1, .count = VISITS * arms,
+        .stride = sizeof(struct lpr_row),
         .command = PhysicalAddr(COMMANDS), .scan = PhysicalAddr(SCAN),
         .primer_texture = FOOTPRINT_TEXELS, .sampler = RASTER_CODE,
         .phase = RASTER_PHASE, .age = RASTER_AGE, .step = RIGHT_EDGE_STEP, .cut1 = RIGHT_EDGE_CUT_1,
@@ -101,11 +119,11 @@ static LPR_CODE void raster_loadblock_recurrence(struct accu_result *result)
 
     unsigned installed_age = 0;
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned i = 0; i < LPR_ARMS; ++i) {
-            const unsigned index = visit ? LPR_ARMS - 1 - i : i;
-            const unsigned age = index / LPR_COHORT ? LPR_LATE_AGE : RASTER_AGE;
-            const unsigned treatment = index / RIGHT_OBSERVERS % LPR_CASES;
-            const unsigned source = index / (RIGHT_OBSERVERS * LPR_CASES) % LPR_SOURCES;
+        for (unsigned i = 0; i < arms; ++i) {
+            const unsigned index = visit ? arms - 1 - i : i;
+            const unsigned age = index / cohort ? LPR_LATE_AGE : RASTER_AGE;
+            const unsigned treatment = index / RIGHT_OBSERVERS % cases;
+            const unsigned source = index % cohort / (RIGHT_OBSERVERS * cases);
             if (installed_age != age) {
                 if (!lpr_install(age)) {
                     p->errors |= BAD_SETUP;
@@ -114,8 +132,16 @@ static LPR_CODE void raster_loadblock_recurrence(struct accu_result *result)
                 installed_age = age;
             }
             struct lpr_row *const row = &p->rows[p->completed++];
+            struct lts_case plan;
+            if (service) {
+                plan = lts_cases[treatment];
+            } else {
+                const uint16_t mask = lpr_masks[treatment];
+                plan = (struct lts_case){mask, mask, LPO_REPEATS};
+            }
             row->age = age;
-            row->mask = lpr_masks[treatment];
+            /* LTS1 packs the independent Sync mask into the upper half. */
+            row->mask = (service ? (uint32_t)plan.sync << 16 : 0) | plan.load;
             row->lpo.load.shape = (struct load_clock_shape){
                 LB_PAGE + lpo_offsets[source], LB_SHORT_BYTES, LB_SHORT_DXT,
             };
@@ -124,14 +150,14 @@ static LPR_CODE void raster_loadblock_recurrence(struct accu_result *result)
             *r = (struct footprint_result){
                 .sequence = p->completed, .visit = visit, .arm = treatment,
                 .color = FOOTPRINT_COLOR + 2 * GUARDS, .depth = FOOTPRINT_DEPTH + 2 * GUARDS,
-                .clear = FAR_Z, .mode = MTE_RENDER_MODE, .width = 1, .groups = LPO_REPEATS,
+                .clear = FAR_Z, .mode = MTE_RENDER_MODE, .width = 1, .groups = plan.groups,
             };
-            lpo_trial(&row->lpo, row->mask, age);
+            lpo_trial(&row->lpo, plan.sync, plan.load, age);
             p->errors |= r->errors;
             if (r->errors & (BAD_SETUP | BAD_DMA | BAD_IRQ) || !r->sample.endpoints.offer_hi)
                 goto done;
         }
-    lpr_pairs(p);
+    lpr_pairs(p, cases);
 done:
     if (hash(UncachedAddr(SCAN), SCAN_WORDS) != p->scan_hash)
         p->errors |= BAD_RENDER;

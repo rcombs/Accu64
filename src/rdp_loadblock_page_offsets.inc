@@ -39,7 +39,7 @@ _Static_assert(LB_PAGE % LPO_PAGE_BYTES == 0 && (unsigned)LB_SHORT_BYTES == LPO_
                LB_PAGE + LPO_LATE + LB_SHORT_BYTES + 8 < FOOTPRINT_TEXELS,
                "LPO1 source placements are aligned and cross one page with guarded backing");
 
-static LPO_CODE unsigned lpo_list(struct lpo_row *row, unsigned load_mask)
+static LPO_CODE unsigned lpo_list(struct lpo_row *row, unsigned sync_mask, unsigned load_mask)
 {
     struct footprint_result *const r = &row->load.sample.run;
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
@@ -61,8 +61,9 @@ static LPO_CODE unsigned lpo_list(struct lpo_row *row, unsigned load_mask)
     for (unsigned i = 0; i < r->groups; ++i) {
         uint32_t *const slot = COMMANDS + i * LPO_GROUP_WORDS;
         memcpy(slot, group, sizeof group);
-        if (load_mask & (1u << i)) {
+        if (sync_mask & (1u << i))
             slot[12] = 0xe6000000;
+        if (load_mask & (1u << i)) {
             slot[14] = 0xf3000000;
             slot[15] = 0x073ff100;
         }
@@ -79,7 +80,7 @@ static LPO_CODE unsigned lpo_list(struct lpo_row *row, unsigned load_mask)
     return words;
 }
 
-static LPO_CODE void lpo_trial(struct lpo_row *row, unsigned load_mask, unsigned age)
+static LPO_CODE void lpo_trial(struct lpo_row *row, unsigned sync_mask, unsigned load_mask, unsigned age)
 {
     struct composition_result *const data = &row->load.sample;
     struct footprint_result *const r = &data->run;
@@ -91,13 +92,13 @@ static LPO_CODE void lpo_trial(struct lpo_row *row, unsigned load_mask, unsigned
         return;
     }
     r->prefix_hash = hash(UncachedAddr(PRIMER), (dp[1] - dp[0]) / 4);
-    const unsigned words = lpo_list(row, load_mask);
+    const unsigned words = lpo_list(row, sync_mask, load_mask);
     data->tmem_before = dp[MTC_TMEM_COUNTER];
     right_observe_at(r, data->observer, RASTER_PHASE, age, RIGHT_EDGE_LIMIT);
     composition_finish(data, origin, words);
     if (vi[2] != 320 || vi[12] != 512 || vi[13] != 1024)
         r->errors |= BAD_PHASE;
-    if (!load_mask && load_clock_ticks(data))
+    if (!sync_mask && !load_mask && load_clock_ticks(data))
         r->errors |= BAD_DMA;
     if (r->errors & (BAD_DMA | BAD_IRQ))
         return;
@@ -211,7 +212,7 @@ static LPO_CODE void raster_loadblock_page_offsets(struct accu_result *result)
                 .h_start = profile >= 2 * LPO_WORKLOADS ? H_OPEN : 0,
             };
             const unsigned mask = arm & 1 ? (1u << r->groups) - 1 : 0;
-            lpo_trial(row, mask, RASTER_AGE);
+            lpo_trial(row, mask, mask, RASTER_AGE);
             p->errors |= r->errors;
             if (r->errors & (BAD_SETUP | BAD_DMA | BAD_IRQ) || !r->sample.endpoints.offer_hi)
                 goto done;

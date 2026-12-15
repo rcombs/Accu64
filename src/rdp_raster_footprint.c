@@ -513,7 +513,9 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
     else if (profile == ACCU_RDP_PUBLICATION_LOADBLOCK_PAGE_OFFSETS)
         raster_loadblock_page_offsets(result);
     else if (profile == ACCU_RDP_PUBLICATION_LOADBLOCK_RECURRENCE)
-        raster_loadblock_recurrence(result);
+        raster_loadblock_recurrence(result, false);
+    else if (profile == ACCU_RDP_PUBLICATION_LOADSYNC_SERVICE)
+        raster_loadblock_recurrence(result, true);
     else if (profile == ACCU_RDP_PUBLICATION_SUSTAINED_RSP)
         raster_sustained_rsp(result);
     else if (profile == ACCU_RDP_PUBLICATION_SP_DESCRIPTORS)
