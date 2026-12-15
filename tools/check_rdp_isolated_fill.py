@@ -146,6 +146,8 @@ def compare(rows):
             if nop is not None and nop_control is not None:
                 isolated["nop_first"] = nop["elapsed"][0] - nop_control["elapsed"][0]
                 isolated["live_first_minus_nop"] = cpu[0]["signed_count"] - isolated["nop_first"]
+                isolated["nop_total"] = sum(nop["elapsed"]) - sum(nop_control["elapsed"])
+                isolated["live_total_minus_nop"] = sum(s["signed_count"] for s in cpu) - isolated["nop_total"]
                 quartet = (row, control, nop, nop_control)
                 openings = [interval(r["slots"][0]["open"], r["slots"][0]["open"], r["edge_lo"], r["edge_hi"])
                             for r in quartet]
