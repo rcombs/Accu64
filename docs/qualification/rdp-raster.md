@@ -4247,3 +4247,39 @@ in range at 80,095–80,112 Count and produced a timing verdict.
 The controller-selected rerun and USB RUN each completed all 84
 visits. The controller rerun's 45,788-byte packet matched USB
 over 98 optical chunks.
+
+## DFC1 dense CPU fills with and without rasterization
+
+Two independent direct SummerCart64 NTSC Expansion Pak cold boots
+completed all 80 functional visits of
+[DFC1](../rdp.md#dfc1-dense-cpu-fills-with-settled-scanout), with
+64 requests per visit. All 96 reciprocal comparisons per boot had
+intersecting initial END and CPU opening apertures. The exact scope ROM
+SHA-256 is
+`1e890e4a182ef8d53bda24086a51d3f503e8c676cc7aeb6f20ddfb48e7642975`.
+The raw packet hashes are
+`4563c0b2f74f3bc1484e6ccfe5454d5609ca0bf00b801ba7323162ca324ab47c`
+and `213fdef20c16d18a3519c0cfab28570b342e2929339e433bdfbc6cc01ff6631b`.
+
+At a 48-Count cadence the closed-H_START NOP I-miss peak is
+86–90 Count, at zero-based slot 47 and beam-edge age 2,967–3,000
+Count. The register summary in the no-trace-store control still
+peaks at 77–86 Count. At 64 Count the closed NOP peak is 38–42
+with no full-period overruns. With H_START open at 48 Count,
+wide-minus-NOP adds 202–288 Count to the traced I-miss train and
+165–269 to the summed access brackets. The same elapsed contrast is
+184–226 Count in the no-trace-store controls. At 64 Count the traced
+contrast is +2 to +7 elapsed, with +108 to +174 in the access sums.
+The raw data preserve actual opening gaps and later phase intersections.
+
+Both selected stacks under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+completed all 80 functional visits. Their 48-Count I-miss maxima
+are 26–29 Count, with zero full-period late openings and zero
+elapsed wide-minus-NOP contrast at open H_START. The packets retain
+settled plane guards and independent post-train CURRENT and raw MI.DP.
+
+The unified candidate `6090058b` (ROM SHA-256
+`9b90110edb0e3cf73b388cff4edba0e3ea19077a0242ea3d30cca22e2ecd32bb`)
+completed 1,318 cold Default and 1,318 warm ALL rows with no failures,
+unexpected skips or changed verdicts. All 165 host tests passed.
