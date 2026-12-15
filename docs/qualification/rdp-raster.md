@@ -4368,3 +4368,40 @@ and 1,318 in same-boot warm ALL, with zero changed outcomes.
 All 165 host tests pass.
 
 [Fixture and decoder](../rdp.md#dsw1-aligned-depth-span-widths)
+
+## HVR1 horizontal VI refill phase
+
+The on-demand #1510:29 control uses the fixed clean D-cache demand
+at `0x422800` and DFC1's half-line 192 RGBA16 geometry. The DPC
+stays drained and SP halted. Five video conditions compare closed
+H_START, the unshifted window, both edges moved by 16 and 32, and a
+16-byte VI_ORIGIN shift at the original H_START. A matched resident
+load accompanies each cold load at 17 positions, with forward and
+reverse visits. The guest exports both edge brackets, raw Count,
+tags, data, VI readbacks and endpoint RI and other device state.
+
+Two independent original-console NTSC Expansion Pak direct-SummerCart64
+boots each completed all 340 records with zero flags. The resident
+span was 2 Count and the closed refill span 22–23 Count. The unshifted
+phase-matched excess above closed peaked at +22 and +24 Count. The
++5 Count and larger cluster was at programmed ages 1256, 1264 and 1272
+in both unshifted and origin-shifted visits. The corresponding H_START
++16 cluster was at 1200, 1208 and 1216, and H_START +32 at 1208, 1216
+and 1232. The 29–32 Count edge brackets bound the uncertainty.
+The selected ares and Mupen replays retained the functional guards.
+Their open-minus-closed excess was respectively +2…+3 and −1…+1 Count.
+
+The scope ROM SHA-256 was
+`d1d2643908184ce43ea76373119fb4a8e12584ae058ac0dae5820cc76b666954`.
+The archive retains the exact emulator identities, both raw packets,
+and all signed comparisons. The unselected candidate was `c224c856`
+on main `39aea73f`, built with libdragon `e356bf3f56f7` and no exclusions.
+Its ROM SHA-256 was
+`deb38d041c0d50b3968e6cb97508adf35c1d9d1408a41c747cd2fa4bfb6128bf`.
+
+The 165 host tests passed. Both cold Default and same-boot warm ALL
+completed 1,318 rows with zero failures, unexpected skips or outcome
+changes. Controller selection and USB RAW produced complete packets.
+An independently decoded optical export matched the controller run's
+91,196 USB bytes, including its capture identity. The forced-incomplete
+control also matched all 408 mailbox bytes.
