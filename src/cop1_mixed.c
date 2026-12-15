@@ -295,6 +295,8 @@ static MIX_CODE void mixed(struct accu_result *result)
         score_hot(result, report);
 }
 
+#include "cop1_cache_triples.inc"
+
 MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
     if (!accu_test_argument()) {
@@ -302,5 +304,8 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
         return;
     }
     accu_cop1_edges_discard();
-    mixed(result);
+    if (accu_test_argument() == COP1_CACHE_TRIPLES)
+        descending_triples(result);
+    else
+        mixed(result);
 }

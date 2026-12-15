@@ -1,0 +1,213 @@
+#include "cop1_cache_triples_layout.h"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.accu64.after_scopes.final.97.cache_triples,"a",@progbits
+    .balign 32
+    .globl accu_triples_image, accu_triples_loop, accu_triples_middle, accu_triples_last, accu_triples_end
+accu_triples_image:
+    addiu   $sp,$sp,-96
+    sd      $ra,0($sp)
+    sd      $s0,8($sp)
+    sd      $s1,16($sp)
+    sd      $s2,24($sp)
+    sd      $s3,32($sp)
+    sd      $s4,40($sp)
+    sd      $s5,48($sp)
+    sd      $s6,56($sp)
+    sd      $s7,64($sp)
+    sd      $fp,72($sp)
+    sd      $gp,80($sp)
+    move    $s7,$sp
+    bal     1f
+     move   $s0,$a3
+1:  addiu   $t0,$ra,accu_triples_image-1b
+    addiu   $t1,$t0,DCT_CODE_BYTES
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+
+    move    $s1,$a0
+    addiu   $s2,$zero,DCT_LINE
+    subu    $s2,$s2,$a2
+    sll     $s3,$s2,1
+    addu    $s4,$s1,$a2
+    lui     $sp,%hi(DCT_SPILL)
+    addiu   $sp,$sp,%lo(DCT_SPILL)
+    sw      $zero,0($sp)
+    lw      $t0,DCT_EDGE($s0)
+    lw      $t0,DCT_BEFORE($s0)
+    lw      $t0,DCT_OPEN+4($s0)
+    lw      $t0,DCT_AFTER+8($s0)
+    lw      $t0,DCT_CHECKSUMS+12($s0)
+    mfc0    $fp,$28
+    mfc0    $gp,$29
+
+    move    $t4,$s1
+    beqz    $a1,1f
+     addiu  $t5,$s0,DCT_PRE_TAGS
+    addiu   $t4,$t4,DCT_ALIAS
+1:  addiu   $t6,$zero,DCT_RECORDS
+    addiu   $t8,$zero,DCT_DIRTY
+    addiu   $t9,$zero,DCT_MIXED
+2:  move    $t0,$t4
+    move    $t3,$zero
+3:  lw      $t1,0($t0)
+    beq     $a1,$t8,4f
+     xori   $t1,$t1,0xffff
+    bne     $a1,$t9,5f
+     nop
+    addiu   $t2,$zero,1
+    bne     $t3,$t2,5f
+     nop
+4:  sw      $t1,0($t0)
+5:  cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,0($t5)
+    addiu   $t3,$t3,1
+    sltiu   $t2,$t3,DCT_ACTIVE_LINES
+    addiu   $t0,$t0,DCT_LINE
+    bnez    $t2,3b
+     addiu  $t5,$t5,4
+    addiu   $t6,$t6,-1
+    bnez    $t6,2b
+     addiu  $t4,$t4,DCT_STRIDE
+    ctc1    $zero,$31
+    sync
+
+    lui     $a3,0xa440
+    mfc0    $t0,$9
+    lui     $t8,0x0020
+    addu    $t8,$t8,$t0
+    lw      $t6,16($a3)
+    move    $t9,$t0
+.Lbeam:
+    mfc0    $t0,$9
+    lw      $t1,16($a3)
+    mfc0    $t2,$9
+    andi    $t3,$t6,0x3fe
+    xori    $t3,$t3,DCT_BEAM-2
+    andi    $t4,$t1,0x3fe
+    xori    $t4,$t4,DCT_BEAM
+    or      $t3,$t3,$t4
+    beqz    $t3,.Ledge
+     subu   $t3,$t2,$t8
+    bgez    $t3,.Lreturn
+     addiu  $v0,$zero,1
+    move    $t9,$t0
+    b       .Lbeam
+     move   $t6,$t1
+.Ledge:
+    sw      $t6,DCT_EDGE+0($s0)
+    sw      $t1,DCT_EDGE+4($s0)
+    sw      $t9,DCT_EDGE+8($s0)
+    sw      $t2,DCT_EDGE+12($s0)
+    addiu   $a0,$t2,DCT_LAUNCH
+    addiu   $t4,$t2,DCT_LAUNCH-128
+1:  mfc0    $t0,$9
+    subu    $t1,$t0,$t4
+    bltz    $t1,1b
+     nop
+    mfc0    $t0,$9
+    lw      $t1,16($a3)
+    mfc0    $t2,$9
+    sw      $t0,DCT_BEFORE+0($s0)
+    sw      $t1,DCT_BEFORE+4($s0)
+    sw      $t2,DCT_BEFORE+8($s0)
+
+    addiu   $a1,$zero,DCT_RECORDS
+    move    $t4,$zero
+    move    $t5,$zero
+    move    $t7,$zero
+    move    $t8,$zero
+    .balign 32
+2:  mfc0    $t0,$9
+    subu    $t1,$t0,$a0
+    bltz    $t1,2b
+     nop
+    mfc0    $s5,$9
+    nop
+    nop
+    nop
+    .balign 32
+accu_triples_loop:
+    lw      $t0,0($s4)
+    sw      $s4,0($sp)
+    lw      $t3,0($sp)
+    addu    $t1,$t0,$s2
+    addu    $t2,$t0,$s3
+accu_triples_middle:
+    lwc1    $f0,4($t1)
+    addu    $t4,$t4,$t0
+    addu    $t7,$t7,$t3
+    addiu   $s4,$s4,DCT_STRIDE
+    mfc1    $t6,$f0
+    addu    $t5,$t5,$t6
+    addiu   $a1,$a1,-1
+    nop
+accu_triples_last:
+    lwc1    $f2,4($t2)
+    mfc1    $t6,$f2
+    bnez    $a1,accu_triples_loop
+     addu   $t8,$t8,$t6
+    mfc0    $s6,$9
+    sync
+    mfc0    $t0,$9
+    mfc0    $t1,$9
+    lw      $t2,16($a3)
+    mfc0    $t3,$9
+    cfc1    $t6,$31
+    sw      $s5,DCT_OPEN+0($s0)
+    sw      $s6,DCT_OPEN+4($s0)
+    sw      $t0,DCT_OPEN+8($s0)
+    sw      $t1,DCT_AFTER+0($s0)
+    sw      $t2,DCT_AFTER+4($s0)
+    sw      $t3,DCT_AFTER+8($s0)
+    sw      $t4,DCT_CHECKSUMS+0($s0)
+    sw      $t5,DCT_CHECKSUMS+4($s0)
+    sw      $t8,DCT_CHECKSUMS+8($s0)
+    sw      $t7,DCT_CHECKSUMS+12($s0)
+    sw      $s4,DCT_CHECKSUMS+16($s0)
+    sw      $t6,DCT_CHECKSUMS+20($s0)
+
+    addiu   $t5,$s0,DCT_POST_TAGS
+    addiu   $t6,$zero,DCT_RECORDS
+1:  move    $t0,$s1
+    addiu   $t3,$zero,DCT_ACTIVE_LINES
+2:  cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,0($t5)
+    addiu   $t3,$t3,-1
+    addiu   $t0,$t0,DCT_LINE
+    bnez    $t3,2b
+     addiu  $t5,$t5,4
+    addiu   $t6,$t6,-1
+    bnez    $t6,1b
+     addiu  $s1,$s1,DCT_STRIDE
+    move    $v0,$zero
+.Lreturn:
+    mtc0    $fp,$28
+    mtc0    $gp,$29
+    move    $sp,$s7
+    ld      $ra,0($sp)
+    ld      $s0,8($sp)
+    ld      $s1,16($sp)
+    ld      $s2,24($sp)
+    ld      $s3,32($sp)
+    ld      $s4,40($sp)
+    ld      $s5,48($sp)
+    ld      $s6,56($sp)
+    ld      $s7,64($sp)
+    ld      $fp,72($sp)
+    ld      $gp,80($sp)
+    jr      $ra
+     addiu  $sp,$sp,96
+    .org accu_triples_image + DCT_CODE_BYTES
+accu_triples_end:
+    .set pop

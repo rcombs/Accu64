@@ -308,11 +308,12 @@ void accu_cop1_report(unsigned, const struct accu_result *, struct text_chunk *,
 
 static const struct accu_parameter_range ranges_797[] = {
     {0x1, 0x2, 1, "COP1 mode"},
+    {COP1_CACHE_TRIPLES, COP1_CACHE_TRIPLES, 1, "Descending cache triples"},
 };
 
 static const struct accu_parameters parameters_797 = {
     .ranges = ranges_797,
-    .range_count = 1
+    .range_count = sizeof ranges_797 / sizeof *ranges_797
 };
 
 const struct accu_test_meta accu_meta_797 = {

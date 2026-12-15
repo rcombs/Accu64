@@ -118,6 +118,7 @@ enum {
     ACCU_dmem_grant_next_OFFSET = 0xd9ffc, ACCU_dmem_grant_next_BYTES = 0x208,
     ACCU_dmem_grant_alternate_OFFSET = 0xda3fc, ACCU_dmem_grant_alternate_BYTES = 0x208,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
+    ACCU_cache_triples_live_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x9000, ACCU_cache_triples_live_BYTES = 0x360,
     ACCU_wide_arbiter_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x12000,
     ACCU_wide_arbiter_code_BYTES = 0x1000,
     ACCU_wide_arbiter_sample_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x13800,
