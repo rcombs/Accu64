@@ -51,6 +51,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_WRITE_DRAIN, ACCU_RDP_PUBLICATION_SP_WRITE_DRAIN, 1, "SP write parcel drain"},
     {ACCU_RDP_PUBLICATION_LOADSYNC_SERVICE, ACCU_RDP_PUBLICATION_LOADSYNC_SERVICE, 1, "LoadSync service"},
     {ACCU_RDP_PUBLICATION_NO_Z_TALL_CREDIT, ACCU_RDP_PUBLICATION_NO_Z_TALL_CREDIT, 1, "No-Z tall successor credit"},
+    {ACCU_RDP_PUBLICATION_NO_Z_HORIZONTAL_CREDIT, ACCU_RDP_PUBLICATION_NO_Z_HORIZONTAL_CREDIT, 1, "No-Z successor phase"},
 };
 
 static const struct accu_parameters parameters_1510 = {

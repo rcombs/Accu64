@@ -34,6 +34,7 @@ enum {
     NCT_ARMS = NCC_VISIBILITY * NCT_SHAPES, NCT_ROWS = NCT_ARMS * VISITS * NCT_COHORT,
 };
 
+struct nct_row_units { uint8_t pixels, beats, blocks, phase; };
 struct nct_counts { uint32_t rows, pixels, words; };
 struct nct_geometry {
     uint32_t width, rows, shear, late[2], color_hash;
@@ -55,14 +56,14 @@ _Static_assert(sizeof(struct nct_geometry) == 60 && offsetof(struct nct_packet, 
                NCT_LEFT + 80 <= NCT_RIGHT && NCT_RIGHT + 80 <= PTP_PITCH && NCT_Y + 128 <= NCT_HEIGHT,
                "Tall No-Z visits share the original color base and disjoint successor lanes");
 
-static NCT_CODE uint32_t nct_stage(const struct nct_plan *plan)
+static NCT_CODE uint32_t nct_stage(const struct nct_plan *plan, unsigned left, unsigned right)
 {
     memset(COMMANDS, 0, NCC_LIST_BYTES);
     uint32_t *const first = COMMANDS + 2 * NCC_LEADING;
     ncc_draw(first, NCC_DRAW_X, NCC_DRAW_Y, NCC_DRAW_ROWS, 0);
     for (unsigned successor = 0; successor < 2; ++successor) {
         uint32_t *const draw = first + (successor + 1) * PTP_TRIANGLE_WORDS;
-        const unsigned x = successor ? NCT_RIGHT : NCT_LEFT;
+        const unsigned x = successor ? right : left;
         ncc_draw(draw, x, NCT_Y, plan->rows, successor + 1);
         draw[5] = (uint32_t)plan->shear;
         draw[6] = (x + plan->width) << 16;
@@ -76,7 +77,7 @@ static NCT_CODE uint32_t nct_stage(const struct nct_plan *plan)
 
 struct nct_span { unsigned outer_lo, inner_lo, inner_hi, outer_hi; };
 
-static inline struct nct_span nct_span(const struct nct_plan *plan, unsigned y, unsigned draw)
+static inline struct nct_span nct_span(const struct nct_plan *plan, unsigned y, unsigned draw, unsigned x)
 {
     if (!draw) {
         if (y < NCC_DRAW_Y || y >= NCC_DRAW_Y + NCC_DRAW_ROWS)
@@ -86,7 +87,6 @@ static inline struct nct_span nct_span(const struct nct_plan *plan, unsigned y, 
     }
     if (y < NCT_Y || y >= NCT_Y + plan->rows)
         return (struct nct_span){0};
-    const unsigned x = draw == 1 ? NCT_LEFT : NCT_RIGHT;
     const unsigned row = y - NCT_Y;
     if (plan->rows == 40) {
         const unsigned right = x + 2 * (plan->rows - row);
@@ -105,11 +105,11 @@ static inline struct nct_span nct_span(const struct nct_plan *plan, unsigned y, 
                              right_lo >> 16, (right_hi + 65535) >> 16};
 }
 
-static NCT_CODE void nct_color(struct nct_geometry *geometry, struct ncc_row *r, const struct nct_plan *plan)
+static NCT_CODE void nct_measure_color(struct ncc_row *r, const struct nct_plan *plan, unsigned left, unsigned right,
+                                       struct nct_counts measured[NCT_DRAWS], struct nct_row_units *units)
 {
     const volatile uint16_t *const backing = footprint_surface(PTP_COLOR);
     const volatile uint16_t *const pixels = backing + GUARDS;
-    struct nct_counts measured[NCT_DRAWS] = {0};
     bool correct = true;
     for (unsigned i = 0; i < GUARDS; ++i)
         correct &= backing[i] == GUARD && backing[NCT_PIXELS + GUARDS + i] == GUARD;
@@ -118,17 +118,23 @@ static NCT_CODE void nct_color(struct nct_geometry *geometry, struct ncc_row *r,
         const volatile uint16_t *const line = pixels + y * PTP_PITCH;
         unsigned x = 0;
         for (unsigned draw = 0; draw < NCT_DRAWS; ++draw) {
-            const struct nct_span span = nct_span(plan, y, draw);
+            const struct nct_span span = nct_span(plan, y, draw, draw == 1 ? left : right);
             if (!span.outer_hi)
                 continue;
             for (; x < span.outer_lo; ++x)
                 correct &= line[x] == BG;
             unsigned count = 0, words = 0, last_word = PTP_PITCH;
+            unsigned first = 0, last = 0;
             for (; x < span.outer_hi; ++x) {
                 const uint16_t value = line[x];
                 if (value != BG) {
                     const unsigned channel = 11 - 5 * draw;
                     correct &= x < span.inner_lo || x >= span.inner_hi || ((value >> channel) & 31) >= 24;
+                    if (units && draw) {
+                        if (!count)
+                            first = x;
+                        last = x;
+                    }
                     ++count;
                     if (x / 2 != last_word) {
                         ++words;
@@ -136,6 +142,17 @@ static NCT_CODE void nct_color(struct nct_geometry *geometry, struct ncc_row *r,
                     }
                 } else {
                     correct &= x < span.inner_lo || x >= span.inner_hi;
+                }
+            }
+            if (units && draw) {
+                struct nct_row_units *const row = &units[(draw - 1) * plan->rows + y - NCT_Y];
+                if (count) {
+                    const unsigned lo = PTP_COLOR + (y * PTP_PITCH + first) * 2;
+                    const unsigned hi = PTP_COLOR + (y * PTP_PITCH + last) * 2;
+                    correct &= count == last - first + 1;
+                    *row = (struct nct_row_units){count, hi / 8 - lo / 8 + 1, hi / 64 - lo / 64 + 1, lo % 64};
+                } else {
+                    *row = (struct nct_row_units){.phase = 0xff};
                 }
             }
             measured[draw].pixels += count;
@@ -154,6 +171,12 @@ static NCT_CODE void nct_color(struct nct_geometry *geometry, struct ncc_row *r,
     r->color_hash = hash((const volatile uint32_t *)backing, NCT_BYTES / 4);
     if (!correct)
         r->flags |= BAD_RENDER;
+}
+
+static NCT_CODE void nct_color(struct nct_geometry *geometry, struct ncc_row *r, const struct nct_plan *plan)
+{
+    struct nct_counts measured[NCT_DRAWS] = {0};
+    nct_measure_color(r, plan, NCT_LEFT, NCT_RIGHT, measured, NULL);
     if (!geometry->draw[0].pixels) {
         memcpy(geometry->draw, measured, sizeof measured);
         geometry->color_hash = r->color_hash;
@@ -231,7 +254,7 @@ static NCT_CODE void raster_no_z_tall_credit(struct accu_result *result)
                     ncc_target(r, p, seed);
                 bool complete = ncc_prime(p, r, NCT_HEIGHT);
                 if (complete) {
-                    complete = ncc_measure(p, r, address, nct_stage(plan));
+                    complete = ncc_measure(p, r, address, nct_stage(plan, NCT_LEFT, NCT_RIGHT));
                     nct_color(geometry, r, plan);
                     if (r->sequence > 1 && r->initial != packet->rows[0].sample.initial)
                         r->flags |= BAD_PAIR;

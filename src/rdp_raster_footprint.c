@@ -451,6 +451,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_populated_tile_pairs.inc"
 #include "rdp_no_z_credit.inc"
 #include "rdp_no_z_tall_credit.inc"
+#include "rdp_no_z_horizontal_credit.inc"
 #include "rdp_loadblock_page_offsets.inc"
 #include "rdp_loadblock_recurrence.inc"
 #include "rdp_sustained_rsp.inc"
@@ -527,6 +528,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_no_z_credit(result);
     else if (profile == ACCU_RDP_PUBLICATION_NO_Z_TALL_CREDIT)
         raster_no_z_tall_credit(result);
+    else if (profile == ACCU_RDP_PUBLICATION_NO_Z_HORIZONTAL_CREDIT)
+        raster_no_z_horizontal_credit(result);
     else
         edge_coverage_dispatch(result);
 }
