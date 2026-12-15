@@ -2124,8 +2124,13 @@ ordinary SI completion.
 | 1023 | −130 to −100 | −29,000 to −21,500 |
 | 1047 | −230 to −205 | −29,000 to −21,500 |
 
-The limits apply to the median of four paired samples and the SP
-byte midpoint. The guest launch halfline is 192 and the measured
+The limits apply to the median of four paired samples. For #1022
+the SP byte contrast is an interval. Each pair subtracts the
+parked arm's upper endpoint from the reading arm's lower endpoint
+and the parked arm's lower endpoint from the reading arm's upper
+endpoint. The median interval must intersect the listed band.
+The other bus conditions use the SP byte midpoint. The guest
+launch halfline is 192 and the measured
 CPU budget is 12,000 Count. Bit 25 in the result bitmap indicates
 the CPU contrast is outside its range, and bit 26 indicates the
 SP contrast is outside its range. Bits 0–23 contain the three

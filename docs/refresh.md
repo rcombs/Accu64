@@ -139,7 +139,9 @@ the #799 deadline of 656,250 Count. A 200 µs no-edge watchdog and a
 24 ms total bound preserve partial progress and the stop reason.
 
 The scope verifies the matched launch, alternating bank samples,
-and the physical early and late gaps. In the 512-edge visits it
+and at least one resolved multi-line gap in each of the first
+and last quarters of a 512-edge visit. The 32-edge excerpts
+remain available for comparing poll phase. In the 512-edge visits it
 checks that the post-only observer reaches the target by the #799
 deadline and that the bracketed observer reaches it after that
 deadline. The addressed REF_ROW measurement is a separate #1231
