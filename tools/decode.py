@@ -28,10 +28,13 @@ SUMMARY_HEADER = struct.Struct(">4sBIH9H")
 SUMMARY_BUILD_BYTES = 14
 IDENTITY = struct.Struct(">14s8I8B")
 TRACE_IDENTITY_HEADER = struct.Struct(">4sBHII")
-TRACE_IDENTITY_BYTES = TRACE_IDENTITY_HEADER.size + IDENTITY.size + 4
+PRID_WORD = struct.Struct(">I")
+TRACE_IDENTITY_SIZES = {1: TRACE_IDENTITY_HEADER.size + IDENTITY.size + 4,
+                        2: TRACE_IDENTITY_HEADER.size + IDENTITY.size + PRID_WORD.size + 4}
 SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
                  3: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
-                 4: SUMMARY_HEADER.size + IDENTITY.size + 4}
+                 4: SUMMARY_HEADER.size + IDENTITY.size + 4,
+                 5: SUMMARY_HEADER.size + IDENTITY.size + PRID_WORD.size + 4}
 RAM_HEADER = struct.Struct(">4sIII")
 RECORD = struct.Struct(">HBIII")
 KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault", "timing_match")
@@ -63,13 +66,13 @@ def _build_label(build):
 def _decode_identity(packet):
     (build, crc1, crc2, ram_bytes, signature, usb_status, hardware_revision,
      firmware_version, firmware_revision, usb_cart, tv_type, reset_type,
-     controller_mask, *controller_styles) = IDENTITY.unpack(packet)
+     controller_mask, *controller_styles) = IDENTITY.unpack_from(packet)
     if controller_mask & ~0xf:
         raise ValueError("Invalid Accu64 controller mask")
     def available(word):
         return word if word != 0xffffffff else None
 
-    return {"build": _build_label(build), "rom_crc1": f"{crc1:08x}",
+    identity = {"build": _build_label(build), "rom_crc1": f"{crc1:08x}",
             "rom_crc2": f"{crc2:08x}", "ram_bytes": ram_bytes, "tv_type": tv_type,
             "reset_type": reset_type, "controller_mask": controller_mask,
             "controller_styles": controller_styles,
@@ -78,15 +81,21 @@ def _decode_identity(packet):
                           "hardware_revision": available(hardware_revision),
                           "firmware_version": available(firmware_version),
                           "firmware_revision": available(firmware_revision)}}
+    if len(packet) > IDENTITY.size:
+        identity["cpu_prid"], = PRID_WORD.unpack_from(packet, IDENTITY.size)
+    return identity
 
 
 def _decode_trace_identity(packet):
-    end = TRACE_IDENTITY_BYTES - 4
-    if len(packet) < TRACE_IDENTITY_BYTES:
+    if len(packet) < TRACE_IDENTITY_HEADER.size:
         raise ValueError("Incomplete Accu64 trace identity")
     _, version, test_id, size, crc = TRACE_IDENTITY_HEADER.unpack_from(packet)
-    if version != 1 or not test_id or not size:
+    packet_size = TRACE_IDENTITY_SIZES.get(version)
+    if packet_size is None or not test_id or not size:
         raise ValueError("Invalid Accu64 trace identity")
+    if len(packet) < packet_size:
+        raise ValueError("Incomplete Accu64 trace identity")
+    end = packet_size - 4
     if zlib.crc32(packet[:end]) != int.from_bytes(packet[end:end + 4], "big"):
         raise ValueError("Accu64 trace identity checksum mismatch")
     return {"type": "trace_identity", "id": test_id, "bytes": size, "crc32": crc,
@@ -165,7 +174,7 @@ def _decode_summary(packet):
         raise ValueError("Accu64 summary counts do not sum to total or valid mixed assessments")
     summary = {"type": "summary", "generation": generation, "total": total,
                "counts": dict(zip(SUMMARY_KINDS, counts, strict=True))}
-    if version == 4:
+    if version >= 4:
         summary["identity"] = _decode_identity(packet[SUMMARY_HEADER.size:end])
         summary["build"] = summary["identity"]["build"]
     elif version >= 2:

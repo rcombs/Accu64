@@ -123,6 +123,7 @@
     {"id": 168, "name": "boot.handoff.reset_type", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 169, "name": "boot.entry.bss", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 170, "name": "boot.main.cp0_badvaddr", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
+    {"id": 171, "name": "boot.cpu.prid", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 182, "name": "boot.flashcart", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 183, "name": "boot.entry.inherited-vi-v-sync", "flags": 0, "on_demand": false, "expansion": false, "observation": true},
     {"id": 184, "name": "boot.entry.inherited-vi-h-sync", "flags": 0, "on_demand": false, "expansion": false, "observation": true},

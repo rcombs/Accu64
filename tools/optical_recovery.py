@@ -193,7 +193,7 @@ def _packet_size(payload, offset):
             return None
         return header.size + payload[offset + (6 if version == 4 else 5)] + 4
     if payload[offset:offset + 4] == b"AI64":
-        return decode.TRACE_IDENTITY_BYTES
+        return decode.TRACE_IDENTITY_SIZES.get(payload[offset + 4])
     if payload[offset:offset + 4] == b"AS64":
         return decode.SUMMARY_SIZES.get(payload[offset + 4])
     magic, version, count, *_ = decode.HEADER.unpack_from(payload, offset)

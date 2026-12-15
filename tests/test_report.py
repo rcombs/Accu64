@@ -85,7 +85,7 @@ int main(int argc, char **argv)
     if (argc > 1) {
         const struct accu_export_identity identity = {
             .build = "Git 123abcd", .rom_crc1 = 0x10203040, .rom_crc2 = 0xaabbccdd,
-            .ram_bytes = 0x800000, .cart = {0x53437632, UINT32_MAX, UINT32_MAX, 0x20014, 2},
+            .ram_bytes = 0x800000, .cpu_prid = 0xb22, .cart = {0x53437632, UINT32_MAX, UINT32_MAX, 0x20014, 2},
             .usb_cart = 3, .tv_type = 1, .reset_type = 0, .controller_mask = 5,
             .controller_styles = {1, 0, 2, 0},
         };
@@ -238,7 +238,7 @@ class ReportTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sum to total"):
             decode.decode(summary_packet(total=46))
         with self.assertRaisesRegex(ValueError, "summary version"):
-            decode.decode(summary_packet(version=5))
+            decode.decode(summary_packet(version=6))
         with self.assertRaisesRegex(ValueError, "summary page size"):
             decode.decode(summary_packet()[:-1])
 
@@ -265,13 +265,14 @@ class ReportTest(unittest.TestCase):
         identity = decoded["identity"]
         self.assertEqual((identity["rom_crc1"], identity["rom_crc2"]), ("10203040", "aabbccdd"))
         self.assertEqual(identity["ram_bytes"], 0x800000)
+        self.assertEqual(identity["cpu_prid"], 0xb22)
         self.assertEqual(identity["controller_mask"], 5)
         self.assertEqual(identity["controller_styles"], [1, 0, 2, 0])
         self.assertEqual(identity["flashcart"]["firmware_revision"], 2)
         self.assertEqual(identity["flashcart"]["firmware_version"], 0x20014)
         self.assertIsNone(identity["flashcart"]["usb_status"])
-        offsets = [6, 6 + decode.SUMMARY_SIZES[4], 6 + decode.SUMMARY_SIZES[4] + 48]
-        packed = bytes(6) + summary[:decode.SUMMARY_SIZES[4]] + self.data[:48] + self.data[size:size + 48]
+        offsets = [6, 6 + decode.SUMMARY_SIZES[5], 6 + decode.SUMMARY_SIZES[5] + 48]
+        packed = bytes(6) + summary[:decode.SUMMARY_SIZES[5]] + self.data[:48] + self.data[size:size + 48]
         pages = decode.packed_payload_pages(offsets, packed)
         self.assertEqual(pages, [decoded, *decode.decode_export(self.data)])
         collector = decode_video.Collector()
@@ -293,6 +294,19 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(trace["complete"])
         self.assertEqual(trace["identity"], decoded["identity"])
         self.assertEqual(trace["identity"]["build"], "Git 123abcd")
+        self.assertEqual(trace["identity"]["cpu_prid"], 0xb22)
+
+    def test_legacy_capture_identity_without_prid(self):
+        size = decode.PAGE_BYTES
+        packets = ((self.identified[:size], decode.SUMMARY_SIZES[4], 4),
+                   (self.identified[size:], decode.TRACE_IDENTITY_SIZES[1], 1))
+        for current, legacy_size, version in packets:
+            payload = bytearray(current[:legacy_size - 4])
+            payload[4] = version
+            legacy = payload + struct.pack(">I", zlib.crc32(payload))
+            identity = decode.decode(legacy.ljust(size, b"\0"))["identity"]
+            self.assertEqual(identity["build"], "Git 123abcd")
+            self.assertNotIn("cpu_prid", identity)
 
     def test_text_qualification(self):
         transcript = (

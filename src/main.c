@@ -1,4 +1,5 @@
 #include "accu64.h"
+#include "cpu_identity.h"
 #include "console_output.h"
 #include "boot_ipl3.h"
 #include "refresh.h"
@@ -555,13 +556,13 @@ static __attribute__((noinline)) void export_ident_line(struct text_chunk *chunk
     text_line(chunk, "ACCU64/1 IDENT %" PRIu32 " %u %" PRIu32 " %08" PRIx32
               " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
               " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
-              " %u %u %u %x %u,%u,%u,%u %s\n",
+              " %u %u %u %x %u,%u,%u,%u %s prid=%08" PRIx32 "\n",
               generation, id, bytes, crc, e->rom_crc1, e->rom_crc2, e->ram_bytes,
               e->cart.signature, e->cart.usb_status, e->cart.hardware_revision,
               e->cart.firmware_version, e->cart.firmware_revision, e->usb_cart,
               e->tv_type, e->reset_type, e->controller_mask,
               e->controller_styles[0], e->controller_styles[1],
-              e->controller_styles[2], e->controller_styles[3], e->build);
+              e->controller_styles[2], e->controller_styles[3], e->build, e->cpu_prid);
 }
 
 static void publish_pages(void)
@@ -667,6 +668,7 @@ static __attribute__((noinline)) void capture_export_identity(void)
     export_identity.rom_crc1 = io_read(0x10000010);
     export_identity.rom_crc2 = io_read(0x10000014);
     export_identity.ram_bytes = get_memory_size();
+    export_identity.cpu_prid = accu_cpu_prid();
     export_identity.cart = *accu_boot_cart_identity();
     export_identity.usb_cart = accu_boot_flashcart;
     export_identity.tv_type = get_tv_type();

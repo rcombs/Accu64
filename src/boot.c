@@ -1,5 +1,6 @@
 #include "test_policy.h"
 #include "accu64.h"
+#include "cpu_identity.h"
 
 #include <n64sys.h>
 #include <cop0.h>
@@ -265,6 +266,11 @@ static void observe_boot_flashcart(struct accu_result *result)
     accu_observe(result, accu_boot_flashcart);
 }
 
+static void observe_prid(struct accu_result *result)
+{
+    accu_observe(result, accu_cpu_prid());
+}
+
 const struct accu_test_service service_100 = {
     .order = 1, .early = accu_boot_capture_runtime
 };
@@ -348,6 +354,7 @@ ACCU_TEST_TABLE(accu_boot_tests) = {
     {161, "boot.main." "tv_type", test_runtime_tv_type, 1, },
     {162, "boot.main." "reset_type", test_runtime_reset_type, 1, },
     {170, "boot.main." "cp0_badvaddr", test_runtime_cp0_badvaddr, 1, },
+    {171, "boot.cpu.prid", observe_prid, .observation = true},
     {163, "boot.main.data", test_initialized_data},
     {164, "boot.main.bss", test_zero_bss},
     {165, "boot.main.constructor", test_constructor},
