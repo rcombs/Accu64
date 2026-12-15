@@ -4752,3 +4752,51 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `ecd3d084ba4335a5639b5520b164caed79c8ff7535501ca436e34c164922bcbb`.
 The ROM, packets and signed comparisons are under
 `Accu64Validation/runs/853587ef8165431658853d2153f4d0094e622300a7c4f5a2954df88f6116d87c/`.
+
+## NCT1 no-Z tall successor credit
+
+The [#1510:38 scope](../rdp.md#nct1-no-z-tall-successor-credit) uses scope ROM
+`9309209e9f0498fd66aa1b5fd7408f40997ad5c7d06f1e856468388b61fae827` from candidate ROM
+`cf8d5d4ffdb305ffdb140cd3a21b432a03200eece044ec4e66e75bebc1fc9c55` at source revision `3ecf1cd`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 408 visits each.
+Their raw packet SHA-256 values are
+`d4c6afcc89c10bdd0b3265a5d126cdd3c40c55ee0d1be3df803cbcff510a352c` and
+`09685d5e6d8c2f0f882ced45cd769ca12d1053f959f6721a07fbaa4dbf31b657`.
+
+With H_START closed, tall minus wide on the console is
++1,509…+2,143 Count for crossing 1 to 2 and
++1,796…+2,236 for crossing 2 to 3. With H_START open those
+differences are +1,797…+2,334 and +1,892…+2,526 Count.
+Sheared minus tall adds +65…+514 and +350…+797
+Count closed, and +62…+602 and +357…+990
+open. Both reference engines produce smaller tall-minus-wide
+contrasts. Their shear intervals include zero.
+
+The wide, tall and sheared successors cover 40/128/127 nonempty
+rows, 1,640/1,676/1,696 changed pixels and 820/872/908 color
+words apiece. The matched destination lanes keep the color base,
+pitch, first triangle and measured offer fixed. The extra words
+in the sheared arm leave the contributions from address order
+and covered-word service unresolved. The late color observations
+remain independent of the three CURRENT polling visits.
+
+Both references pass the functional guards in all 408 visits.
+Ares uses the archived host-only 4,400-field packet loop after the
+selected frontend stops at its 1,100-field limit. Its existing
+PTP1 packet control matches the sealed frontend. Mupen's filled
+cursor is +456 bytes, compared with +400 on ares and both consoles.
+Shape contrasts pair the same actual seed and intersecting launch
+brackets within each stack.
+
+Cold Default and warm ALL each complete 1,318 rows with zero
+unexpected outcomes or verdict changes. The original PTP1 and NCC1
+controls pass on this candidate. The controller, USB and optical
+exports agree on the complete 57,436-byte packet. The deliberate
+one-visit cold export matches all 520 mailbox bytes. Host tests run
+165 cases with 4 optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `5ef28148298c5d6fb2775c2b55c0b140658128f28065a20428ac9ee202aacb2e`.
+The ROM, packets and signed comparisons are under
+`Accu64Validation/runs/9309209e9f0498fd66aa1b5fd7408f40997ad5c7d06f1e856468388b61fae827/`.
