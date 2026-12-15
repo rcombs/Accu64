@@ -1730,3 +1730,38 @@ python3 -B tools/check_cop1_refill_overlap.py 797.bin > decoded.json
 ```
 
 [Qualification](qualification/cpu.md#consecutive-refill-spacing-and-overlap)
+
+## Grouped conversion interlocks
+
+Select **Grouped conversion interlocks** under #797, or send
+`RUN 797 00000008` followed by `RAW 797`. The controller trace
+viewer and cold mailbox export the same GCI1 packet.
+
+The profile copies the warm tight and grouped #796 loop bodies.
+Both use the same finite four-lane operands, 65,536.0 multiplier,
+integer packing tail and 64 iterations. These two controls have
+a single post-loop padding slot to reach the common SYNC and
+Count close. A matched 37-instruction series moves one NOP from
+the packing tail to each of the four group boundaries or after
+the first instruction of each four-instruction train. An
+even-register repeat changes only the lane FPR assignments.
+
+Independent and producer-dependent MUL.S → TRUNC.W.S and
+TRUNC.W.S → MFC1 pairs use the same finite inputs and result
+within each comparison. The arithmetic producer stays at the
+first slot, and the consumer moves by one slot. The unused body
+slots are NOPs and both pairs use the same integer loop control.
+
+The runner warms the copied instruction image and every input
+and output line before opening Count. The guest checks I-cache
+tags spanning both timestamp sequences and the loop, validates
+all 128 data tags on both sides, and verifies the entire packed
+output, input, guards, FCSR and isolated results. The capture
+retains the Count triples, tag samples and signed comparisons
+in both reciprocal orders. The grade allows either Count rounding
+of each calibrated CPU-clock span. Scanout is stopped, refresh
+stays active, and DMA is quiet.
+
+```sh
+python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
+```
