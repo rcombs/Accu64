@@ -3898,3 +3898,60 @@ indexes the physical and native packets. The reference lock is
 Both integrated 1,318-row batches, direct cold Default and same-boot
 warm ALL, passed with identical verdicts and no unexpected skips. The
 legacy #1163 chronology checker passed both batches.
+
+## SWZ1 paced SP writer under narrow interpenetrating draws
+
+The [SWZ1 scope](../rdp.md#swz1-sparse-sp-writes-during-interpenetrating-draws)
+passed all 20 visits on two independent direct NTSC SummerCart64
+cold boots with an Expansion Pak and four neutral controllers.
+Each boot had fifteen active-versus-parked pairs. Twelve pairs
+per boot intersected at all 64 actual END offers. The remaining
+pairs had at most one Count between any pair of write brackets.
+All fast 176-byte draw pairs intersected at all 64 offers.
+
+The guest verified 5,920 changed color and depth pixels with far
+Z and 3,760 with mixed Z. The low coverage bits on 560 and 320
+edge pixels respectively were retained in the exact surface
+hashes. The NOP arms left both surfaces unchanged. Each fast,
+slow and mixed train retired all 72, 36 and 108 descriptors,
+respectively, with its copied words and guards intact.
+
+The NOP visits kept the RSP active past DP. Their observed
+release-to-SP-IRQ brackets were 77,519–77,541 Count fast,
+75,820–75,846 slow and 79,751–79,773 mixed. The averages for
+72 or 36 long writes are about 1,077, 2,106 and 1,108 Count
+per long write, including the waits and the final retirement.
+At the first post-DP snapshots the NOP arms had finished 62 fast
+writes, 31 slow writes or 61 long writes, 20 short writes and
+10 reads in mixed mode. The settled mixed train had 72 long
+writes, 24 short writes and 12 reads.
+
+| Visible split-device Z | Parked final END to raw MI.DP | Fast minus parked | Slow minus parked | Mixed train minus parked |
+| --- | ---: | ---: | ---: | ---: |
+| Far clear | 10,289–10,338 | +387…+451 | +198…+262 | +394…+480 |
+| Mixed Z | 10,304–10,420 | +293…+409 | +78…+247 | +324…+455 |
+| NOP | 375–399 | +41…+88 | −25…+23 | +33…+83 |
+
+The intervals use matched pairs within each boot. The physical
+same-device controls have complete separate results. For example,
+parked mixed Z takes 11,207–11,233 Count on the same device, and
+the fast contrast is +265…+314. These results measure the
+synthetic narrow draw stream at the realized cadence.
+
+Both sealed emulators completed all twenty visits with valid
+surface, device and payload guards. In the visible split-device
+mixed-Z arms, ares measured +242…+307 Count fast and
++414…+480 mixed. The Mupen intervals span zero in both arms.
+The raw packets keep the actual common cuts, terminal CURRENT
+and raw MI.DP separately.
+
+The scope ROM
+`d96263f11f55dc3124376c8e57992dbd31895c592c5aaec1108830937577e9be`
+indexes both direct console packets and the native replays under
+reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+The integrated 1,318-row cold Default and same-boot warm ALL
+batches passed with identical verdicts and no unexpected skips.
+The legacy #1156 timing result and the #1157 raw timing checker
+passed both batches.
