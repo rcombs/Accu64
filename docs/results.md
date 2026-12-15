@@ -3139,3 +3139,24 @@ phase, and observer. Settlement records retain the final SP and
 DPC cursors, raw MI and ACK, RI endpoint words and payload and
 surface hashes. An interrupted setup exports the prefix of attempted
 rows, even when the last row lacks a clock or publication witness.
+
+
+### NBI1 nested branch-delay IP2 transition
+
+`RAW 1532` returns a big-endian 120-byte header and 188 bytes per
+retained visit. In each reciprocal pass, 65 RSP starting positions
+and two held-level treatments are repeated for each of three visitors.
+A complete packet holds 402 visits. An interrupted trial retains the
+available rows, guest flags, and original planned count.
+
+Each row identifies the observer, RSP starting PC and NOP distance.
+It records raw MI and the mask before release, the seed exception,
+the two nested-branch fault frames, and guarded return, halt and ACK.
+Each fault contains the vector-entry Count, opening/value/closing of
+the selected Cause or raw MI read, the subsequent Cause, EPC,
+BadVAddr, Status and the register marker. The decoder preserves absolute
+Count, signed release-relative brackets and phase overlaps.
+
+A cold startup selector publishes the same packet in the ASMB mailbox.
+
+[CPU fixture and commands](cpu.md#misp-transition-between-nested-branch-delay-faults)

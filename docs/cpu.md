@@ -104,6 +104,41 @@ by compare line. Omit `--summary` for each Count, MI, EPC and
 BD record. The per-arm phase and latency are observations.
 [Console qualification](qualification/cpu.md#mi-interrupt-recognition-and-nested-ri)
 
+## MI.SP transition between nested branch-delay faults
+
+ID 1532 starts the same resident RSP NOP ramp at different PCs before a
+fixed BREAK. The CPU keeps interrupt delivery disabled and unmasks only
+MI.SP during the sweep. Two controls start with raw MI.SP already set
+and keep its MI mask clear or enabled. VI stops after crossing a field
+with an empty vertical window. Neither processor uses DMA.
+
+A private, warmed CPU image takes a seed AdEL, then executes two pairs of
+taken branch-likely instructions with an inner branch in the outer delay
+slot. Both pairs resolve to the same misaligned store, outside a delay
+slot, and return through the general vector. The first pair leaves a
+memory marker and the second changes a GPR marker. The packet retains the
+seed frame, both exception frames and markers, actual HALT release and
+sample Count brackets, retirement and ACK. The general vector, CP0 EPC
+and Status, MI mask, SP state and VI configuration are restored.
+
+The Cause visit samples both MFC0 instructions without a device read.
+Two separate visits substitute one raw MI read at the corresponding
+instruction address. Only the substituted read is used from each MI
+visit when comparing the two raw taps. The second aperture after a first
+MI read is kept in the packet for observing probe overhead. The decoder
+reports overlaps relative to the actual release and retains unmatched
+visits. Close timing near the crossover remains raw.
+
+```sh
+# Send RUN 1532 and RAW 1532.
+python3 -B tools/check_nested_ip2.py --check nbi1.bin
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1532
+```
+
+`--check-transition` checks coverage of before, between and after in
+the independent, overlapping console apertures. The guest verdict checks
+the exception and device behavior and fixed-level controls.
+
 ## ERET return targets and cached reservations
 
 The three arms write ordinary 32-bit EPC, ErrorEPC and Status
