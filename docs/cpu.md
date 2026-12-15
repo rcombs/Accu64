@@ -1554,3 +1554,42 @@ python3 -B tools/check_cop1_load_spacing.py 797.bin > decoded.json
 ```
 
 [Qualification](qualification/cpu.md#cached-cop1-load-spacing)
+
+## Dependent triple issue and writeback
+
+Select **Triple issue and writeback** under #797, or send
+`RUN 797 00000005` followed by `RAW 797`. The DTI1 profile uses
+DCT1's 32 records, 80-byte stride, dependent addresses, fixed spill,
+both issue directions, and its halfline-192 Count and beam observer.
+`RUN 797 00000003` selects the original DCT1 profile.
+
+Two reserved NOP slots extend the companion loop to 19 instructions.
+The first block relocates those NOPs independently between the first
+LW and the independent spill SW and between the spill SW and its
+same-address LW. At the last load, the existing NOP moves from before
+LWC1 to between LWC1 and MFC1. MFC1 and the consumer ADDU retain their
+PCs. All five spacing schedules share the same length, memory order
+and data addresses. Both isolated gaps and the three-gap combination
+use identical output and backing guards.
+
+The spacing sweep crosses resident demands, clean aliases, and invalid
+indices. The first-only miss and last-only miss use clean aliases on that
+demand and warm the other two. Each has adjacent and locally spaced
+controls. With all three demand lines replacing aliases, the writeback
+arms dirty only the first, middle or last victim in issue order. An
+all-dirty arm and the matched clean aliases provide reference endpoints.
+
+Both video conditions run the NTSC 320-wide RGBA16 AA0 beam, with an
+empty or passing V window, through the same launch gate. The packet
+keeps Count and beam stamps, SYNC completion, RI refresh and raw MI,
+returned checksums, and pre/post tags for the first and last physical
+records. The guest checks all 96 pre- and post-tags and both backing
+regions on each visit. The timing grade uses the resident measurements
+and their signed spacing contrasts. The phase-matched refill, dirty
+placement and scanout differences are available for analysis in DTI1.
+
+```sh
+python3 -B tools/check_cop1_triple_issue.py 797.bin > decoded.json
+```
+
+[Qualification](qualification/cpu.md#dependent-triple-issue-and-writeback)
