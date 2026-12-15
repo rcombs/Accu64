@@ -3459,11 +3459,12 @@ void accu_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, 
 
 static const struct accu_parameter_range ranges_1156[] = {
     {0x1, 0x7, 1, "Queue mode"},
+    {MEDIUM_MIXED_SCOPE, MEDIUM_MIXED_SCOPE, 1, "Mixed SP read/write"},
 };
 
 static const struct accu_parameters parameters_1156 = {
     .ranges = ranges_1156,
-    .range_count = 1
+    .range_count = sizeof ranges_1156 / sizeof *ranges_1156
 };
 
 static const struct accu_parameter_range ranges_1163[] = {
@@ -5790,7 +5791,10 @@ __attribute__((section(".text.accu64.after_scopes.final.28.medium_third_select")
 static void short_rows_dispatch(struct accu_result *result)
 {
     const unsigned scope = accu_test_argument();
-    if (scope == MEDIUM_QUEUE_LATCH_SCOPE) {
+    if (scope == MEDIUM_MIXED_SCOPE) {
+        row_count = 0;
+        accu_rdp_medium_mixed(result);
+    } else if (scope == MEDIUM_QUEUE_LATCH_SCOPE) {
         row_count = 0;
         accu_rdp_medium_latch(result);
     } else if (scope == MEDIUM_QUEUE_THIRD_SCOPE) {

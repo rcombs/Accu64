@@ -304,3 +304,62 @@ accu_medium_third_tail_after:
     break   0
 accu_medium_third_end:
     .set pop
+
+#include "rdp_medium_mixed_layout.h"
+
+    .section .rodata.accu64.after_scopes.final.63.medium_mixed_rsp,"a",@progbits
+    .set push
+    .set noreorder
+    .set noat
+    .balign 16
+    .globl accu_mixed_rsp, accu_mixed_rsp_end, accu_mixed_first_addr, accu_mixed_first_marker
+    .globl accu_mixed_first, accu_mixed_second_addr, accu_mixed_second, accu_mixed_immediate
+    .globl accu_mixed_short_marker, accu_mixed_probe, accu_mixed_signal
+accu_mixed_rsp:
+    lw      $1,MIXED_INPUT($zero)       /* First DRAM, length, local address. */
+    lw      $2,MIXED_INPUT+4($zero)
+    lw      $7,MIXED_INPUT+8($zero)
+    lw      $3,MIXED_INPUT+12($zero)    /* Entry in the successor runway. */
+    lw      $4,MIXED_INPUT+16($zero)    /* Second DRAM, length, local address. */
+    lw      $5,MIXED_INPUT+20($zero)
+    lw      $9,MIXED_INPUT+24($zero)
+    lw      $6,MIXED_INPUT+28($zero)    /* Entry in the observation runway. */
+    ori     $8,$zero,0x10              /* SET_INTR. */
+    or      $12,$zero,$zero
+    or      $13,$zero,$zero
+    .org accu_mixed_rsp + 42 * 4,0
+accu_mixed_first_addr:
+    mtc0    $7,$0
+    mtc0    $1,$1
+accu_mixed_first_marker:
+    nop
+    jr      $3
+accu_mixed_first:
+     mtc0   $2,$2                      /* Delay slot keeps the tight gap at 3. */
+    .rept MIXED_DRAIN_GAP
+    nop
+    .endr
+accu_mixed_second_addr:
+    mtc0    $9,$0
+    mtc0    $4,$1
+accu_mixed_second:
+    mtc0    $5,$3
+accu_mixed_immediate:
+    nop                                /* Second +1, or the offer marker. */
+    jr      $6
+accu_mixed_short_marker:
+     nop                               /* Signal after a second +1 tap. */
+    .rept MIXED_MAX_SLOT-MIXED_LATE_SLOT
+    nop
+    .endr
+accu_mixed_probe:
+    nop
+accu_mixed_signal:
+    nop
+    medium_queue_wait
+    sw      $12,MIXED_RESULT($zero)
+    sw      $13,MIXED_RESULT+4($zero)
+    sw      $7,MIXED_RESULT+8($zero)
+    break   0
+accu_mixed_rsp_end:
+    .set pop
