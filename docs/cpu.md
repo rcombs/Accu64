@@ -533,6 +533,52 @@ python3 -B tools/check_icache_fill.py 1528.bin --reference cold-a.bin
 
 [Qualification](qualification/cpu.md#explicit-i-cache-fill-service)
 
+## Repeated I-cache demand fills
+
+Select **Repeated demand fills** under on-demand #1513, or send
+`RUN 1513 00000001` and `RAW 1513`. `RUN 1513` selects the legacy
+redirect-collision case. The selectable cold mailbox exports
+the same IDR1 packet.
+
+The cached wrapper at `801A8000` warms its full instruction image,
+then calls the two helpers before timing. In the alias case this leaves
+the second helper resident. In the control both are resident. Every
+timed pair calls A then B. The helpers each execute one JR and one
+register increment in the delay slot, at entry bytes 0, 8 or 24 of a
+32-byte line. All useful instructions of a helper stay in that line.
+The next line contains NOP padding. The measured body, both call sites and the
+Count stamps use the same addresses for one pair and sixteen pairs.
+Output stores follow the closing stamp and post-run beam read.
+
+The first line is at `801A0400`. The second is either at `801C4400`
+or `80220400`, separated by `24000` or `80000` bytes. Each warm
+control moves B forward `200` bytes within the same 2 KiB page.
+The second pair crosses a 1 MiB physical-address boundary.
+
+Reciprocal visits compare stopped VI after an empty field with
+settled 320-wide NTSC RGBA16 AA0 scanout. The visible visits
+bracket the 190-to-192 halfline transition and open the timed
+body about 224 Count after the later edge stamp. Both modes leave
+refresh enabled. The guest checks the Count and beam aperture,
+device state, returned increments, helper and wrapper backing bytes,
+and the scanout plane.
+
+The timing grade checks every warm control and the minimum signed
+collision-minus-warm difference across the six entry/order visits
+for each scanout, placement and pair count. All individual visits
+remain in IDR1, including longer spans with refresh active.
+
+The decoder preserves the Count and beam stamps, both helper PCs,
+and the return witnesses. It reports signed collision-minus-warm
+results, the excess for the last 15 pairs, and the interactions
+with entry offset and scanout within each reciprocal visit.
+
+```sh
+python3 -B tools/check_icache_demand_repeat.py 1513.bin > decoded.json
+```
+
+[Qualification](qualification/cpu.md#repeated-i-cache-demand-fills)
+
 ## CP0 read-use timing
 
 The timed assembly holds the instruction count constant. Each of 64 repetitions contains a producer, a consuming OR, and a NOP. The adjacent arm consumes the register on the next instruction. The spaced arm moves the NOP between producer and consumer. An ordinary integer producer controls for instruction rate. Each minimum or maximum is taken over 32 samples of the warmed body with CPU interrupts masked. The values are elapsed CP0 Count ticks between in-guest reads. [Timed assembly](../src/cpu_programs.S) · [Sampling wrapper](../src/cpu.c)
