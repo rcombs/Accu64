@@ -2,6 +2,32 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../development.md)
 
+## Selective MIPS copy containment
+
+Candidate `d24b1e13` on main `f2e868df` uses libdragon
+`e356bf3f56f7` with no build-time exclusions. Its tested ROM SHA-256
+is `d155ccf4349f769ebd15a5000894ef3ccfbe3897bbf82b125a19f731e0ae527f`.
+The original NTSC console used an Expansion Pak, direct SummerCart64
+boot, four neutral controllers and an isolated 4 Kbit EEPROM seed.
+Cold Default and same-boot warm `ALL` each completed 1,315 rows
+with 1,074 passes, 241 expected skips and zero failures. The clean
+gate skipped booting the prepared current-main control.
+
+Ten focused scopes passed on the rebased ROM. The relocated and
+slowed SDK copy control also passed #1362:2, #1402:0 and #1140:1.
+For #1362:2, both ROMs passed all 160 arms with at most 4 Count of
+prefix issue lateness. One 45-Count seventh refill in the pre-rebase
+control had met its launch deadline. The paired pre-rebase repeat and
+the rebased control passed with the existing bounds.
+The rebased control's latest #1402:0 offer closed 397 Count after
+its due time, within the 1,024-Count allowance. The two #1140:1 NOP
+IRQ contrasts were 259–308 and 254–304 Count, within the 100–650
+Count band.
+
+The host suite ran 164 tests with nine optional optical skips. The
+archive keyed by the tested ROM digest retains both candidates,
+the console transcripts and the raw scope packets.
+
 ## Beam-store setup and launch
 
 The #1362:4 change in `4a68e06a` was qualified on main `8dd51ed7`
