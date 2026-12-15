@@ -1576,3 +1576,63 @@ The first cold #1022 median SP delta was -27,560 bytes.
 The original lower bound of −27,500 bytes and the #1022 implementation
 were unchanged. The two final passes measured
 -26,824 and -26,696 bytes.
+
+## #1456 direct-boot refresh window and demand edge
+
+The unchanged IRF1 cartridge
+`309775c2c42a109863958070ebd0ada4b64ac502b0f5f9fe371f644acee4c8cb`
+completed 208 empty-queue and 48 PCM observations per independent
+NTSC Expansion Pak SC64 cold boot. Both boots verify 104 RI
+restorations. Pause intervals span 2,793–3,215 Count. The default
+IRF1 procedure, original decoder's fixed −12 check and all
+off-window controls remain in place.
+
+| Cold I-fetch at nominal −12 | Older EverDrive, Count | Direct SC64, Count |
+| --- | ---: | ---: |
+| Vertical passing, refresh enabled | 78–84 | 86–91 |
+| Vertical passing, refresh paused | 41 | 46–53 |
+| Vertical inverted, refresh enabled | 52–62 | 29–68 |
+| Vertical inverted, refresh paused | 25–26 | 26–29 |
+
+The isolated vertical contrast with refresh paused is +17…+27 Count.
+One −12 inverted-window visit has only +3 Count of refresh contrast.
+The adjacent zero cut isolates +14…+30 Count of refresh contrast
+across the four matched visits. The window decoder keeps the −12
+sample and checks separate vertical and refresh effects over the
+−12, 0 and +12 cuts with intersecting realized projected openings.
+The EverDrive and direct-boot probes use different instruction
+targets and scanout origins, so the absolute change includes
+fixture placement.
+
+IRF2 cartridge
+`b49600f9bd28138df0f76d48578d58167a75a16b75f156cb6634f4abd67c8978`
+completes 260 observations on each of two independent SC64 cold boots.
+At nominal −12 the visible I-fetch is 4–8 Count shorter than the
+closed-H_START passing-window control across four observed-edge
+matches. At nominal zero, passing-minus-inverted clean D-load
+time is +12…+26 Count across projected matches and +12…+22
+across observed matches. Both far I-fetch controls put the
+horizontal contrast within one Count.
+At nominal −12 two D-load pairs show a vertical contrast and
+two are equal. The first two cold captures, before the menu
+correction, also retained one sign reversal at that offset.
+Both native reference stacks complete 260 observations and
+lack the measured edge effects. RI remains
+enabled throughout IRF2. The first following VI transition is
+bracketed to 28–54 Count on hardware. The raw packets retain the
+preparation of the previous recorded demand and the reader's
+separate Count open and close.
+
+The unified cartridge passed 1,318 rows at cold Default and
+1,318 rows at same-boot warm ALL, with zero changed outcomes.
+The first corrected menu build reported 18 #1431 failures in its
+cold batch. The matched main and the isolated and prior-suite
+diagnostics passed #1431. The full replay uses the identical
+cartridge and keeps the first anomaly alongside the passing
+transcripts. The failing guard in the original cold run remains
+unresolved.
+The 165 host tests passed. The standard IRF1 rerun and the IRF2
+parameter both pass through USB. The controller rerun's optical bytes
+match USB, as does the independent forced-incomplete mailbox.
+
+[Profiles and decoder](../cpu.md#direct-boot-refresh-window-and-visible-refill-edge)
