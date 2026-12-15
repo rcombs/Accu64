@@ -4514,3 +4514,50 @@ passed. The controller-selected 8,856-byte payload and forced-incomplete
 520-byte mailbox matched their respective USB captures optically.
 The prior LoadBlock page-offset scope passed independently on the
 same integrated candidate.
+
+## SDC1 sustained SP descriptor contention
+
+The [#1510:33 scope](../rdp.md#sdc1-sustained-sp-descriptor-contention)
+uses scope ROM
+`d8e66cac0df2f5b0fae82843234f7e2b58a22a582179b2d18ec019f027e66b7c` from candidate ROM
+`922661d9f9625b29dcac99680020d16c1fd064d3a611029574559726a57ebb6e` at source revision `4174572`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 20 visits each.
+Their raw packet hashes are
+`878c0ef4895f8b6cb98367123979640484619707f863f4834c03a18156cc4114` and
+`441c47b7f032b8b6a93f9fa3b2f41ab6c79b2339a49c1f9e14e11738464e02fd`.
+
+The warm CPU and parked DPC leave 2,175…2,193 Count for
+the local RSP loop, 5,626…5,731 for 320-byte reads,
+2,842…2,875 for 8-byte writes, 3,929…4,005
+for 176-byte writes, and 4,089…4,122 for the 88+88
+writes. The matched clean-minus-warm differences are -125…+99,
++2,034…+2,410, +557…+814, +1,533…+2,041 and
++648…+1,023 Count respectively. Each visit transfers 64
+groups under the same eight-load CPU loop.
+
+With equal bytes and page geometry, splitting the 176-byte transfer
+changes warm completion by +84…+178 Count and clean completion by
+-1,076…-431. The split-minus-single contention contrast is
+-1,254…-515 Count. The split adds one offer and one BUSY wait
+per group, so those two effects share this comparison.
+
+Both selected sealed engines pass the 20 functional visits. The
+selected ares warm split-minus-single contrast is -888…-852 Count.
+On the selected Mupen stack, the local clean-minus-warm difference
+is already +3,289…+3,513 Count, and subtracting that local difference
+from the 320-byte read contrast gives -225…+225. The recorded
+intervals use each stack's own Count and launch brackets. These
+native captures use the project-selected reference lock below.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes or verdict changes. The 26-visit SCA1 scope
+also passed on the same candidate. The controller, USB and optical
+exports agreed on the complete 6,428-byte packet. The deliberate
+one-visit cold export matched all 488 mailbox bytes. Host tests
+completed 165 cases with four optional scanner-dependent skips.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`a8b1af23d2fe4d3500d844bc3f8350da7de137680876b165a41b9d2d3be9845f`. The ROM, raw captures and signed comparisons are under
+`Accu64Validation/runs/d8e66cac0df2f5b0fae82843234f7e2b58a22a582179b2d18ec019f027e66b7c/`.

@@ -8233,6 +8233,9 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sdc1.z64 1510 00000021
 python3 -B tools/check_rsp_descriptor_contention.py --check cold-a/mailbox.bin
 ```
 
+See [the direct-console qualification](qualification/rdp-raster.md#sdc1-sustained-sp-descriptor-contention)
+for the phase-matched comparisons and captured packets.
+
 ### TPD1 triangle startup, sustained service and drain
 
 Select **Triangle startup/drain** in #1510's C-up options, or send
