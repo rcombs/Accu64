@@ -127,7 +127,7 @@ def compare(rows):
         shape, count, sync, visit = key
         prior = max((k[1] for k in summaries if k[0] == shape and k[1] < count and k[2:] == key[2:]),
                     default=None)
-        if prior is not None:
+        if shape != 0 and prior is not None:
             increments.append(diff(key, (shape, prior, sync, visit), count - prior))
         other = (shape, count, 0, visit)
         if sync and other in summaries:
