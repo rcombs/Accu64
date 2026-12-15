@@ -445,6 +445,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_isolated_fill.inc"
 #include "rdp_terminal_burst.inc"
 #include "rdp_short_depth.inc"
+#include "rdp_dense_fill.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -493,6 +494,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_terminal_burst(result);
     else if (profile == ACCU_RDP_PUBLICATION_SHORT_DEPTH)
         raster_short_depth(result);
+    else if (profile == ACCU_RDP_PUBLICATION_DENSE_FILL)
+        raster_dense_fill(result);
     else
         edge_coverage_dispatch(result);
 }

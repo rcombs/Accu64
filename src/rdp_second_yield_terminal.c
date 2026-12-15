@@ -39,6 +39,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_ISOLATED_FILL, ACCU_RDP_PUBLICATION_ISOLATED_FILL, 1, "Isolated CPU fills"},
     {ACCU_RDP_PUBLICATION_TERMINAL_BURST, ACCU_RDP_PUBLICATION_TERMINAL_BURST, 1, "Terminal END phase"},
     {ACCU_RDP_PUBLICATION_SHORT_DEPTH, ACCU_RDP_PUBLICATION_SHORT_DEPTH, 1, "Short depth slopes"},
+    {ACCU_RDP_PUBLICATION_DENSE_FILL, ACCU_RDP_PUBLICATION_DENSE_FILL, 1, "Dense CPU fills"},
 };
 
 static const struct accu_parameters parameters_1510 = {
