@@ -8586,3 +8586,41 @@ uncertainty.
 python3 -B tools/scope_mailbox.py select accu64.z64 hvr1.z64 1510 0000001D
 python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
 ```
+
+### NCC1 no-Z color and command credit
+
+Select **No-Z color and command credit** under #1510, or send
+`RUN 1510 00000022` and `RAW 1510`. NCC1 uses PTP1's generated
+resident texture, RGBA16 image and `EF882C3F 00552048` mode.
+A left-major, sloped 0E triangle covers 80 rows. Two consecutive
+40-row successors draw into a disjoint part of the same image.
+One mapped END offers all 8 KiB, including the NOP tail and final
+FullSync. The reciprocal placements move one NOP between the
+seven-qword lead and the tail. START, END, triangle bytes and
+framebuffer addresses stay fixed across those placements.
+
+SP stays halted. A settled VI keeps the active vertical window and
+uses H_START closed or open. The warmed observer brackets the half-line
+192 edge and mapped offer. At each one-shot cut it issues just one
+uncached read of CURRENT or a selected aligned color word. The four
+color addresses cover an early row, two sites on the same middle row,
+and a late row. Every color cut has a separate CURRENT-only visit at
+the same programmed age. The sweep runs without FREEZE.
+
+A separate +576 cursor sample measures the filled frontier for each
+cohort. Three CURRENT-only visits poll independent thresholds at the
+frontier plus 8, 168 and 328 bytes. They retain the previous value and
+both sides of the crossing bracket. These are relative cursor
+observations, including any skipped qwords within a burst. The packet
+also keeps separate terminal CURRENT and raw MI.DP brackets, the
+settled cursor, status, IRQ acknowledgement, color and command hashes,
+and refresh and beam observations. The score checks function and
+capture integrity. The relative color and cursor times remain raw.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ncc1.z64 1510 00000022
+python3 -B tools/check_rdp_no_z_credit.py 1510.bin > decoded.json
+```
+
+See [the two-boot qualification](qualification/rdp-raster.md#ncc1-no-z-color-and-command-credit)
+for the placement contrast and signed publication windows.
