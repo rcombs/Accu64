@@ -1644,3 +1644,41 @@ python3 -B tools/check_icache_demand_locality.py 1513.bin > decoded.json
 ```
 
 [Qualification](qualification/cpu.md#demand-i-cache-refill-locality)
+
+## Cached COP1 load to arithmetic spacing
+
+Select **Load to arithmetic spacing** under #797, or issue
+`RUN 797 00000006` followed by `RAW 797`. The controller trace
+viewer exports the same CLA1 packet. The default #797 and the
+load-only CLS1 profile retain their original timing tests.
+
+The cached runner moves a group of one or four distinct-register
+`LWC1` instructions by one slot within the same instruction line.
+An adjacent group ends immediately before a fixed arithmetic PC.
+The spaced group ends one slot earlier, leaving one NOP before
+that PC. Each visit executes the same number of instructions at the
+same addresses. An integer increment, counter decrement, branch,
+and NOP delay slot follow the arithmetic slot.
+
+The arithmetic is `MUL.S` or `ADD.S` with a preloaded first
+operand, the first loaded register in the four-load case, or the
+last loaded register. The preloaded operand matches the first
+load's value. The second operand is 65,536.0 or 2.5. Two matched
+load-only controls replace arithmetic with NOP. All cases run in
+both orders with VI stopped, H_START and V_START closed, other
+requesters quiet, and normal refresh enabled.
+
+The runner warms the entire installed instruction image and four
+distinct operand lines. Before and after the timed loop, it reads
+the tags for those D-cache lines and the four I-cache lines
+containing the Count brackets and loop. It verifies loaded values,
+arithmetic results, FCSR, loop count, and operand and guard backing.
+The packet keeps three Count stamps at each edge; the duration uses
+the last opening stamp and first closing stamp. The decoder reports
+the signed adjacent-minus-spaced Count difference per 64 iterations
+and per iteration, and reconstructs CPU clocks when both Count
+triples support that conversion.
+
+```sh
+python3 -B tools/check_cop1_load_arithmetic.py 797.bin > decoded.json
+```
