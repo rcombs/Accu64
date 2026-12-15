@@ -8194,6 +8194,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sca1.z64 1510 00000020
 python3 -B tools/check_rdp_sustained_rsp.py --check cold-a/mailbox.bin
 ```
 
+### SDC1 sustained SP descriptor contention
+
+Select **Sustained SP descriptors** in #1510's C-up options, or
+send `RUN 1510 00000021` followed by `RAW 1510`. SDC1 keeps
+SCA1's cached CPU worker, empty mapped END and RSP release gates,
+visible NTSC RGBA16 beam, cache indices and sink store. DPC remains
+parked throughout. The eight-load CPU body uses either its two
+resident lines or the dependent same-index clean-miss pair.
+
+The RSP runs 64 groups in each reciprocal visit. Groups issue
+320-byte incoming reads, 8-byte outgoing writes, 176-byte outgoing
+writes, or two serial 88-byte outgoing writes. The incoming stream
+starts at `0x460000` with a 512-byte stride. All outgoing streams
+start at `0x470000` with a 256-byte stride. Single and split writes
+publish the same 176 bytes, use the same destination rows, and stay
+inside each 2 KiB page. The split waits for each 88-byte descriptor
+to drain, so it changes the descriptor and BUSY episode counts
+together.
+
+The two descriptor slots share fixed IMEM PCs and programming
+spacing. Inactive slots replace the address and length writes with
+NOPs while retaining the fixed runway and BUSY poll. The local arm
+uses two inactive slots. Every profile crosses warm and clean CPU
+work. The guest checks the source, destination, DMEM, unwritten
+skirts, final SP and DPC registers, CPU tags, sink, scanout, RI and
+fresh SP acknowledgement. The packet preserves both launch
+brackets, the first positive and last negative SP-interrupt stamps,
+and CPU progress. Timing stays diagnostic.
+
+The decoder gives each profile's absolute SP completion window, the
+clean-minus-warm change, and its difference relative to the local
+loop. The split-minus-single and corresponding CPU interaction
+require overlapping END and release brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdc1.z64 1510 00000021
+python3 -B tools/check_rsp_descriptor_contention.py --check cold-a/mailbox.bin
+```
+
 ### TPD1 triangle startup, sustained service and drain
 
 Select **Triangle startup/drain** in #1510's C-up options, or send
