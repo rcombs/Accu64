@@ -5710,6 +5710,47 @@ unchanged color and depth, and all source and surface guards.
 
 [Console qualification](qualification/rdp-raster.md#empty-textured-triangles-during-mapped-uploads)
 
+#### RGBA16 LoadBlock page offsets
+
+Select **LoadBlock page offsets** under #1510 or send
+`RUN 1510 0000001F` followed by `RAW 1510`. LPO1 uses LBC1's
+generated RGBA16 source pattern, guarded surfaces, scan plane and
+warmed CPU observer. The four starts are `0x57D1C0`, `0x57D1C8`,
+`0x57D0C8` and `0x57D3C8`. They occupy the same 2 KiB starting page.
+Every load is width one and uses `F3000000 073FF100`, with S=T=0,
+tile 7 at TMEM zero, 2,048 bytes and DXT 256.
+
+One group and sixteen groups use the same 13-qword template. PipeSync,
+color and texture images, combine and mode writes, tile setup, the
+LoadSync/LoadBlock slots and render tile settings stay at fixed group
+offsets. The matched mask replaces just the LoadSync and LoadBlock
+slots with NoOps. Each list has a single mapped END through FullSync
+and draws no pixels. SP stays halted. The one-group and repeated
+arms for each offset have identical first groups. Before each offer the
+guest seeds TMEM and runs the same untimed surface primer.
+
+The matrix crosses H_START closed and visible with a half-line 192
+launch and the same vertical window. It retains three independent
+observers in each order. Two sparse CURRENT taps open at +768 and
++3,072 Count. Separate visits bracket terminal CURRENT and raw MI.DP.
+All retain endpoint DPC_TMEM, the accepted range and settled device
+state. The functional check covers the masks, quiet devices, source
+and surface guards, the launch phase, a fresh FullSync and ACK.
+
+The timing grade uses DPC_TMEM from the sparse CURRENT visits.
+The single and repeated closed bands are 800–860 and 13,250–13,850
+ticks. The corresponding visible bands are 900–1,024 and
+14,500–15,450. The endpoint-poll visits retain their own counter
+values. The decoder reports signed upload-minus-mask, offset-minus-0x1c0
+and repeated-minus-sixteen-singles contrasts with phase intersections.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lpo1.z64 1510 0000001F
+python3 -B tools/check_rdp_loadblock_page_offsets.py --check cold-a.bin > cold-a.json
+```
+
+[Console qualification](qualification/rdp-raster.md#lpo1-rgba16-loadblock-page-offsets)
+
 #### Populated 0E tile pairs during mapped uploads
 
 Select **Populated 0E tile pairs** in #1510 or send
