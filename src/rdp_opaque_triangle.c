@@ -1,4 +1,5 @@
 #include "rdp_test.h"
+#include "probe_devices.h"
 #include "rdram_fixtures.h"
 
 #include <libdragon.h>
@@ -236,6 +237,12 @@ static void restore_opaque(void)
 {
     stop_opaque();
     accu_rdp_restore();
+}
+
+static void restore_boundary_opaque(void)
+{
+    restore_opaque();
+    accu_probe_restore_video();
 }
 
 static void prepare_workspace(uint8_t *workspace)
@@ -631,6 +638,14 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
         memset(cross_retries, 0, sizeof cross_retries);
     if (!prepare_opaque(result))
         return;
+    if (crossing) {
+        accu_probe_save_video();
+        accu_on_cleanup(restore_boundary_opaque);
+        if (!accu_probe_quiet_ntsc_video()) {
+            accu_exact(result, BAD_COMPLETION, 0);
+            return;
+        }
+    }
     prepare_workspace(crossing ? ACCU_SCRATCH(opaque_cross_workspace) : accu_original_opaque);
     const struct opaque_layout *base = crossing ? &cross : &original;
 
@@ -646,6 +661,8 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
     }
     data_cache_hit_writeback(placement_trace, PLACEMENT_TRIALS * sizeof *placement_trace);
     data_cache_hit_writeback(placement_traces, sizeof placement_traces);
+    if (crossing)
+        accu_timing_relative();
     if (!failure)
         failure = placement_timing_failures(placement_trace, crossing);
     if (crossing)

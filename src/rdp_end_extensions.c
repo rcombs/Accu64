@@ -3455,6 +3455,7 @@ DMA512_COUNT_CASES(DMA512_COUNT_FN)
 #undef DMA512_COUNT_FN
 
 void accu_rdp_end_extensions_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+void accu_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 static const struct accu_parameter_range ranges_1156[] = {
     {0x1, 0x7, 1, "Queue mode"},
@@ -5831,7 +5832,7 @@ ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_dispatch,
      .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1040},
     {RDP_OPAQUE_CROSS_PLACEMENT_ID, "rdp.opaque-triangle-boundary-placement", accu_rdp_opaque_cross_placement,
-     .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+     .emit = accu_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {RDP_SHADE_CARRYOVER_ID, "rdp.force-blend-memory-color", shade_carryover, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
