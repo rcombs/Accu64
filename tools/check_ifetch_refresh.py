@@ -156,6 +156,36 @@ def check_contrasts(data):
                 raise ValueError(f"Visit {visit}: {mode} minus closed-paused {contrast:+d} Count")
 
 
+def window_contrasts(data):
+    """Match the two independent effects within their realized launch apertures."""
+    observations = []
+    for visit, modes in enumerate(data["visits"], 1):
+        indexed = {mode: {p["phase"]: p["cold"] for p in pairs} for mode, pairs in modes.items()}
+        for name, active, inactive in (
+                ("vertical window", "passing-paused", "closed-paused"),
+                ("automatic refresh", "closed-refresh", "closed-paused")):
+            a, b = indexed[active], indexed[inactive]
+            flanks = [a[phase]["count"] for phase in (-168, 168) if a[phase] and a[phase]["count"] is not None]
+            cuts = []
+            for phase in (-12, 0, 12):
+                one, two = a[phase], b[phase]
+                if not flanks or not one or not two or not one["start_from_beam_edge"] or not two["start_from_beam_edge"]:
+                    continue
+                lo = max(one["start_from_beam_edge"][0], two["start_from_beam_edge"][0])
+                hi = min(one["start_from_beam_edge"][1], two["start_from_beam_edge"][1])
+                cuts.append(dict(phase=phase, shared_opening=[lo, hi] if lo <= hi else None,
+                                 signed=one["count"] - two["count"], near_minus_far=one["count"] - max(flanks)))
+            observations.append(dict(visit=visit, effect=name, cuts=cuts))
+    return observations
+
+
+def check_window_contrasts(data):
+    for row in window_contrasts(data):
+        if not any(cut["shared_opening"] and cut["signed"] >= 8 and cut["near_minus_far"] >= 8
+                   for cut in row["cuts"]):
+            raise ValueError(f"Visit {row['visit']}: {row['effect']} unresolved within the VI edge window")
+
+
 def values(data, mode, arm, offsets):
     return [p[arm]["count"] for visit in data["visits"] for p in visit[mode]
             if p["phase"] in offsets and p[arm] and p[arm]["count"] is not None]
@@ -179,6 +209,7 @@ def summarize(data):
               for i, visit in enumerate(data["active_ai"]) for pair in visit for arm in ("cold", "warm")
               if pair[arm] and pair[arm]["count"] is not None]
     return dict(failed=data["failed"], completed=data["completed"], active_completed=data["active_completed"],
+                edge_window=window_contrasts(data) if (data["completed"], data["active_completed"]) == (208, 48) else [],
                 pause_count=span(r["pause_count"] for visit in data["visits"] for mode in MODES[1::2]
                                  for pair in visit[mode] for r in (pair["cold"], pair["warm"])
                                  if r and r["pause_count"] is not None),
@@ -194,13 +225,17 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--check-contrasts", action="store_true",
                         help="also check the relative N64 timing at the -12 Count phase")
+    parser.add_argument("--check-window-contrasts", action="store_true",
+                        help="also check each independent effect at matched −12, 0 or +12 openings")
     args = parser.parse_args()
     try:
         data = decode(args.packet.read_bytes())
-        if args.check or args.check_contrasts:
+        if args.check or args.check_contrasts or args.check_window_contrasts:
             check(data)
         if args.check_contrasts:
             check_contrasts(data)
+        if args.check_window_contrasts:
+            check_window_contrasts(data)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(summarize(data) if args.summary else data, indent=2))

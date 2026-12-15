@@ -68,6 +68,8 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
                    #first " overlaps " #second)
 
 enum {
+    ACCU_ifetch_edge_code_OFFSET = PRESS_CODE_OFFSET, ACCU_ifetch_edge_code_BYTES = 0x400,
+    ACCU_ifetch_edge_live_OFFSET = PRESS_LIVE_OFFSET, ACCU_ifetch_edge_live_BYTES = 144,
     ACCU_cache_pressure_code_OFFSET = PRESS_CODE_OFFSET, ACCU_cache_pressure_code_BYTES = PRESS_CODE_BYTES,
     ACCU_cache_pressure_live_OFFSET = PRESS_LIVE_OFFSET, ACCU_cache_pressure_live_BYTES = PRESS_LIVE_BYTES,
     ACCU_isolated_fill_live_OFFSET = IF_LIVE_OFFSET, ACCU_isolated_fill_live_BYTES = IF_LIVE_BYTES,

@@ -4,6 +4,9 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
+#include "rdp_vi.h"
+#include "scratch_code.h"
+#include "test_policy.h"
 
 #include <exception.h>
 #include <libdragon.h>
@@ -12,7 +15,7 @@
 
 enum { MAGIC = 0x49524631, TARGET = 0x80240020, SLOT = 4, ORIGIN = 0x200000,
        CONTROL = 0x13016, PASS_WINDOW = 0x002501ff, CLOSED_WINDOW = 0x03ff0000,
-       LINE = 116, LINE_COUNT = 2978, PRE_READ_LEAD = 38, OFF_MAX = 6000,
+       LINE = 116, LINE_COUNT = IFETCH_NTSC_LINE_COUNT, PRE_READ_LEAD = 38, OFF_MAX = 6000,
        MODES = 4, PASSES = 2, PHASES = 13, AI_PHASES = 12, ARMS = 2,
        DAC_RATE = 0x05f0, AI_BEAT = 2931, PCM_BYTES = 4096,
        SEEK_LIMIT = 0x200000, AI_LIMIT = 6000000,
@@ -390,7 +393,27 @@ static void test(struct accu_result *result)
     accu_exact(result, report.failed, 0);
 }
 
+#include "ifetch_refresh_edge.inc"
+
+static void select_refresh_profile(struct accu_result *result)
+{
+    if (accu_test_argument() == 1)
+        edge_test(result);
+    else
+        test(result);
+}
+
+static const struct accu_parameter_range refresh_profiles[] = {
+    {1, 1, 1, "Visible and data edge"},
+};
+static const struct accu_parameters refresh_parameters = {
+    .ranges = refresh_profiles,
+    .range_count = sizeof refresh_profiles / sizeof *refresh_profiles,
+};
+const struct accu_test_meta accu_meta_1456 = {.parameters = &refresh_parameters};
+
 ACCU_TEST_TABLE(accu_ifetch_refresh_tests) = {
-    ACCU_ON_DEMAND(ACCU_IFETCH_REFRESH, "cpu.ifetch-refresh", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_ON_DEMAND(ACCU_IFETCH_REFRESH, "cpu.ifetch-refresh", select_refresh_profile,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1456),
     {0},
 };
