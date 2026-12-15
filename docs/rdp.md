@@ -4475,6 +4475,43 @@ other signed differences for comparison.
 `tools/check_rdp_dma_suffix.py --check` verifies export
 completion and the guest verdict.
 
+#### Serial DMA across the horizontal close aperture
+
+Select **Scanout close aperture** under #1434 or send
+`RUN 1434 00000038` and `RAW 1434`. DSA1 uses DSS3's resident
+producer, bootstrap, addresses, and copied observer. It takes
+independent SP_STATUS and END visits with the short transfers
+enabled, and keeps the existing payload, terminal cursor, and
+interrupt checks. Each release uses a fresh half-line 118 edge
+plus 800 Count.
+
+After an empty VI field, the ordinary window `0x006C02EC` closes
+at half-line 400 at +64, +128, +256, +320, +384, +448, +512 or
++800 Count. The shifted window `0x008C030C` repeats +320, +384
+and +448 with both edges moved by 32 and their separation fixed.
+The 18 histories include settled closed, both settled-visible
+windows, late closes at +2420, and separate late controls for
+pixel-type reset and the zero-rewrite sham.
+
+On the following field the H_START rewrite or sham uses half-line
+402 plus 512 Count. The pixel-type control retains the DSS3
++768 assert and 6,144-Count hold before restoring RGBA16.
+The packet keeps the actual write and ordered brackets, register
+echoes, edge stamps, and the subsequent release aperture. RI and
+AI snapshots stay outside the timed polling loop.
+
+Two reciprocal visits per history and observer produce 72 rows.
+The decoder reports signed IMEM, DMEM and empty-END differences
+at shared release apertures, including the same-age shifted
+window and no-rewrite controls. The sweep reports raw timing
+alongside its functional verdict. DSS3 retains its separate
+four-history timing grade.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsa1.z64 1434 00000038
+python3 -B tools/check_rdp_dma_suffix.py --check cold-a/mailbox.bin
+```
+
 #### CPU publication around an RSP refill
 
 `RUN 1434 00000004` selects DLR1. It uses the DSS3 2,048-byte
