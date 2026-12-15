@@ -441,6 +441,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_no_z_contention.inc"
 #include "rdp_narrow_mixed_z.inc"
 #include "rdp_cache_pressure.inc"
+#include "rdp_triangle_pipeline.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -481,6 +482,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_mixed_z(result);
     else if (profile == ACCU_RDP_PUBLICATION_CACHE_PRESSURE)
         raster_cache_pressure(result);
+    else if (profile == ACCU_RDP_PUBLICATION_TRIANGLE_PIPELINE)
+        raster_triangle_pipeline(result);
     else
         edge_coverage_dispatch(result);
 }
