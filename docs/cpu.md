@@ -1900,3 +1900,38 @@ python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
 
 See [the original-console qualification](qualification/cpu.md#conversion-boundary-subtractions)
 for the reciprocal hardware and native comparisons.
+
+## Integer refill pair phase
+
+Select **Integer refill pair phase** under #797, or send
+`RUN 797 0000000D` and `RAW 797`. IRP1 reuses the integer
+IRR1 image, demand and alias addresses, scratch spill, and
+half-line 192 +256 Count gate with an empty VI window. The
+three load positions are first, middle, and final in program
+order. The register values and address links stay fixed.
+
+For each 8- and 32-record train, cache preparation makes
+the first and middle, first and final, or middle and final
+loads miss. The other line stays resident. Warm and final-only
+controls use the same assembly. Each preparation runs at
+recurrence 0, 1 or 2 and final-LW advance 0 or 1. A separate
+one-record sweep moves the final LW from its original slot through
+five neighboring runway slots with the total instruction count held fixed.
+The same copies of the spill, integer consumer, following
+cold demand and SYNC execute, and the backedge falls through.
+
+The 180 visits follow reciprocal orders. The report preserves
+the beam-edge and opening brackets, the raw launch and issue
+stamps, the following demand and SYNC, and cache tag and backing
+data witnesses. The decoder reports absolute Count and signed
+differences with intersecting opening windows, including advance
+minus advance zero with the matched warm difference removed.
+The timing is observational.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 irp1.z64 797 0000000D
+python3 -B tools/check_cop1_refill_recurrence.py 797.bin > decoded.json
+```
+
+See [the two-boot qualification](qualification/cpu.md#integer-refill-pair-phase)
+for the per-pair and isolated-record comparisons.
