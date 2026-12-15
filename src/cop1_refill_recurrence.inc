@@ -4,6 +4,7 @@
 enum {
     RRP_MAGIC = 0x52525031, /* RRP1 */
     IRR_MAGIC = 0x49525231, /* IRR1 */
+    IRP_MAGIC = 0x49525031, /* IRP1 */
     RRP_VISITS = 2, RRP_GAPS = 6, RRP_CONSUMERS = 2,
     RRP_LIVE_DELTA = 0x31000,
 };
@@ -26,6 +27,14 @@ enum {
     IRR_VISIT_ROWS = IRR_LENGTHS * IRR_MODES * IRR_CACHE_CASES * IRR_ADVANCES * sizeof irr_recurrence,
 };
 
+static const uint8_t irp_alias[] RRP_DATA = {0, 4, 3, 5, 6};
+enum {
+    IRP_RECURRENCES = 3, IRP_LENGTHS = 2,
+    IRP_LENGTH_ROWS = sizeof irp_alias * IRR_ADVANCES * IRP_RECURRENCES,
+    IRP_TRAIN_ROWS = IRP_LENGTH_ROWS * IRP_LENGTHS,
+    IRP_VISIT_ROWS = IRP_TRAIN_ROWS + sizeof irp_alias * RRP_GAPS,
+};
+
 struct rrp_row {
     struct rso_row rso;
     uint32_t recurrence, records;
@@ -37,7 +46,8 @@ struct rrp_report {
     struct rrp_row rows[RRP_ROWS];
 };
 
-_Static_assert((unsigned)IRR_VISIT_ROWS <= RRP_VISIT_ROWS &&
+_Static_assert((unsigned)IRR_VISIT_ROWS <= RRP_VISIT_ROWS && (unsigned)IRP_VISIT_ROWS <= RRP_VISIT_ROWS &&
+               RRP_GAPS - 1 <= RSO_MAX_ADVANCE &&
                sizeof(struct rrp_row) == 228 && offsetof(struct rrp_report, rows) == 88 &&
                sizeof(struct rrp_report) <= RRP_LIVE_DELTA &&
                RRP_LIVE_DELTA + sizeof(struct rso_observer) <= ACCU_probe_packet_BYTES &&
@@ -103,6 +113,30 @@ static RRP_CODE enum irr_mode irr_configure(struct rrp_row *r, unsigned visit, u
     return cell % IRR_MODES;
 }
 
+static RRP_CODE void irp_configure(struct rrp_row *r, unsigned visit, unsigned cell)
+{
+    struct dti_row *const d = &r->rso.dti;
+    if (cell < IRP_TRAIN_ROWS) {
+        r->records = cell / IRP_LENGTH_ROWS ? 8 : DCT_RECORDS;
+        cell %= IRP_LENGTH_ROWS;
+        r->recurrence = cell % IRP_RECURRENCES;
+        cell /= IRP_RECURRENCES;
+        d->gaps = cell % IRR_ADVANCES;
+        d->profile = cell / IRR_ADVANCES;
+    } else {
+        cell -= IRP_TRAIN_ROWS;
+        r->records = 1;
+        d->profile = cell / RRP_GAPS;
+        /* Keep the whole runway and move the last LW through six slots.
+           The existing backedge executes but falls through after one record. */
+        d->gaps = cell % RRP_GAPS;
+    }
+    d->alias = irp_alias[d->profile];
+    d->visit = visit;
+    r->rso.launch = DCT_LAUNCH;
+    r->rso.independent = 1;
+}
+
 static RRP_CODE void rrp_score(struct accu_result *result, const struct rrp_report *report)
 {
     for (unsigned i = 0; i < report->complete; ++i) {
@@ -119,7 +153,7 @@ static RRP_CODE void rrp_score(struct accu_result *result, const struct rrp_repo
     }
 }
 
-static RRP_CODE void refill_recurrence_phase(struct accu_result *result, bool integer_control)
+static RRP_CODE void refill_recurrence_phase(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -129,11 +163,13 @@ static RRP_CODE void refill_recurrence_phase(struct accu_result *result, bool in
     struct rso_observer *const live = (void *)(ACCU_SCRATCH(probe_packet) + RRP_LIVE_DELTA);
     uint32_t *const code = (void *)ACCU_SCRATCH(fill_end_code);
     uint32_t *const scan = (void *)ACCU_SCRATCH(timed_scanout);
+    const bool pairs = profile == COP1_INTEGER_PAIR_PHASE;
+    const bool integer_control = profile == COP1_INTEGER_RECURRENCE;
     memset(report, 0, sizeof *report);
-    report->magic = integer_control ? IRR_MAGIC : RRP_MAGIC;
+    report->magic = pairs ? IRP_MAGIC : integer_control ? IRR_MAGIC : RRP_MAGIC;
     report->version = 1;
     report->stride = sizeof(struct rrp_row);
-    report->visit_rows = integer_control ? IRR_VISIT_ROWS : RRP_VISIT_ROWS;
+    report->visit_rows = pairs ? IRP_VISIT_ROWS : integer_control ? IRR_VISIT_ROWS : RRP_VISIT_ROWS;
     report->demand = PhysicalAddr(ACCU_SCRATCH(cop1_cache_window) + DCT_TARGET_OFFSET);
     report->alias = report->demand + DCT_ALIAS;
     report->scan = PhysicalAddr(scan);
@@ -173,10 +209,14 @@ static RRP_CODE void refill_recurrence_phase(struct accu_result *result, bool in
             struct rrp_row *const r = &report->rows[report->complete++];
             const unsigned cell = visit ? report->visit_rows - 1 - i : i;
             enum irr_mode mode = IRR_PRELOADED_MFC1;
-            if (integer_control)
+            if (pairs) {
+                irp_configure(r, visit, cell);
+                mode = IRR_LW_INTEGER_MOVE;
+            } else if (integer_control) {
                 mode = irr_configure(r, visit, cell);
-            else
+            } else {
                 rrp_configure(r, visit, cell);
+            }
             rrp_install(code, r, mode);
             rso_sample(&r->rso, code, live, report->scan, r->rso.dti.alias | r->records << 16, r->records);
             report->flags |= r->rso.dti.flags;
@@ -191,8 +231,8 @@ done:
     data_cache_hit_writeback(report, bytes);
     accu_probe_capture(COP1_EDGE_ID, report, bytes);
     accu_exact(result, report->flags, 0);
-    if (!report->flags && integer_control)
-        accu_exact(result, report->complete, RRP_VISITS * IRR_VISIT_ROWS);
+    if (!report->flags && (integer_control || pairs))
+        accu_exact(result, report->complete, RRP_VISITS * report->visit_rows);
     else if (!report->flags)
         rrp_score(result, report);
 }

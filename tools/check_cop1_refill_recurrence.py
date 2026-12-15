@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode RRP1 or IRR1 and subtract matched warm recurrence and advance costs."""
+"""Decode RRP1, IRR1 or IRP1 and subtract matched warm issue costs."""
 
 import argparse
 from hashlib import sha256
@@ -21,6 +21,13 @@ SCHEDULE = tuple((records, advance, case, independent, recurrence) for records i
 
 MODES = ("preloaded_mfc1", "lwc1_integer_move", "lw_integer_move")
 INTEGER_SCHEDULE = tuple(product((32, 8), MODES, ("warm", "all_clean"), (0, 1), (0, 1, 3)))
+PAIR_CASES = ("warm", "last_clean", "first_middle_clean", "first_last_clean", "middle_last_clean")
+PAIR_MASKS = (0, 4, 3, 5, 6)
+PAIR_SCHEDULE = (
+    tuple((count, advance, case, 1, recurrence)
+          for count, case, advance, recurrence in product((32, 8), range(len(PAIR_CASES)), range(2), range(3)))
+    + tuple((1, advance, case, 1, 0) for case, advance in product(range(len(PAIR_CASES)), range(6)))
+)
 
 
 def decode(raw):
@@ -29,8 +36,8 @@ def decode(raw):
     (magic, version, complete, flags, stride, visit_rows, demand, alias, scan, spill, live,
      code, loop, middle, runway, consumer, tail, backedge, records, record_stride, line,
      scan_hash) = HEADER.unpack_from(raw)
-    packet_type = {0x52525031: "RRP1", 0x49525231: "IRR1"}.get(magic)
-    schedule = INTEGER_SCHEDULE if packet_type == "IRR1" else SCHEDULE
+    packet_type = {0x52525031: "RRP1", 0x49525231: "IRR1", 0x49525031: "IRP1"}.get(magic)
+    schedule = {"RRP1": SCHEDULE, "IRR1": INTEGER_SCHEDULE, "IRP1": PAIR_SCHEDULE}.get(packet_type)
     if not packet_type or (version, stride, visit_rows) != (1, ROW.size, len(schedule)):
         raise ValueError("Invalid recurrence header")
     if (complete > 2 * visit_rows or len(raw) != HEADER.size + complete * stride or
@@ -50,13 +57,16 @@ def decode(raw):
             cases = ("warm", "all_clean")
             expected_fields = (expected_count, expected_advance, cases.index(expected_case), 1, expected_recurrence)
             masks = (0, 7)
+        elif packet_type == "IRP1":
+            cases, masks, expected_fields = PAIR_CASES, PAIR_MASKS, expected
+            mode = "lw_integer_move"
         else:
             cases, masks, expected_fields = CASES, MASKS, expected
         if (visit != group or visible or descending or launch != 256 or invalid or dirty or errors & ~flags or
                 (count, advance, case, independent, recurrence) != expected_fields or alias_mask != masks[case]):
             raise ValueError(f"Invalid {packet_type} visit metadata in row {i}")
         sample = observation(row[:55], consumer, cases[case])
-        if packet_type == "IRR1":
+        if packet_type in ("IRR1", "IRP1"):
             sample["mode"] = mode
             sample["checksums"]["last_loaded_bits"] = sample["checksums"].pop("last_fpr")
         rows.append(sample | dict(records=count, recurrence=recurrence,
@@ -97,7 +107,33 @@ def integer_contrasts(packet):
                 yield difference("advance_interaction_minus_warm", [row, warm_zero], [zero, warm])
 
 
+def pair_contrasts(packet):
+    index = {(r["visit"], r["records"], r["case"], r["advance"], r["recurrence"]): r
+             for r in packet["rows"] if not r["flags"]}
+    for (visit, records, case, advance, recurrence), row in index.items():
+        if case == "warm":
+            continue
+        group = visit, records
+        warm = index.get(group + ("warm", advance, recurrence))
+        if not warm:
+            continue
+        yield difference("miss_minus_warm", [row], [warm])
+        if advance:
+            zero = index.get(group + (case, 0, recurrence))
+            warm_zero = index.get(group + ("warm", 0, recurrence))
+            if zero and warm_zero:
+                yield difference("advance_interaction_minus_warm", [row, warm_zero], [zero, warm])
+        if recurrence:
+            zero = index.get(group + (case, advance, 0))
+            warm_zero = index.get(group + ("warm", advance, 0))
+            if zero and warm_zero:
+                yield difference("recurrence_interaction_minus_warm", [row, warm_zero], [zero, warm])
+
+
 def contrasts(packet):
+    if packet.get("packet") == "IRP1":
+        yield from pair_contrasts(packet)
+        return
     if packet.get("packet") == "IRR1":
         yield from integer_contrasts(packet)
         return

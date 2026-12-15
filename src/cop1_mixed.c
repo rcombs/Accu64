@@ -325,8 +325,9 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
              accu_test_argument() == COP1_CONVERSION_BOUNDARY)
         grouped_conversion_interlocks(result, accu_test_argument());
     else if (accu_test_argument() == COP1_REFILL_RECURRENCE ||
-             accu_test_argument() == COP1_INTEGER_RECURRENCE)
-        refill_recurrence_phase(result, accu_test_argument() == COP1_INTEGER_RECURRENCE);
+             accu_test_argument() == COP1_INTEGER_RECURRENCE ||
+             accu_test_argument() == COP1_INTEGER_PAIR_PHASE)
+        refill_recurrence_phase(result, accu_test_argument());
     else
         mixed(result);
 }
