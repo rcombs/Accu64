@@ -3,6 +3,7 @@
 #include "probe_devices.h"
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
+#include "test_policy.h"
 
 #include <libdragon.h>
 
@@ -107,7 +108,7 @@ static void score(void)
         }
 }
 
-static void test(struct accu_result *result)
+static void __attribute__((noipa)) test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -177,7 +178,32 @@ finish:
     accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 
+void accu_icache_demand_repeat(struct accu_result *);
+
+static void __attribute__((section(".text.accu64.after_scopes.final.98.icache_demand_repeat")))
+dispatch(struct accu_result *result)
+{
+    if (accu_test_argument() == 1)
+        accu_icache_demand_repeat(result);
+    else
+        test(result);
+}
+
+static const struct accu_parameter_range idr_range[] = {
+    {1, 1, 1, "Repeated demand fills"},
+};
+
+static const struct accu_parameters idr_parameters = {
+    .ranges = idr_range,
+    .range_count = sizeof idr_range / sizeof *idr_range,
+};
+
+const struct accu_test_meta accu_meta_1513 = {
+    .parameters = &idr_parameters,
+};
+
 ACCU_TEST_TABLE(accu_icache_redirect_collision_tests) = {
-    ACCU_ON_DEMAND(ID, "cpu.icache-redirect-collision", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_ON_DEMAND(ID, "cpu.icache-redirect-collision", dispatch,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1513),
     {0},
 };

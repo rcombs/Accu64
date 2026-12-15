@@ -1,0 +1,122 @@
+#include "icache_demand_repeat_layout.h"
+
+    .set push
+    .set noreorder
+    .set nomacro
+    .section .rodata.accu64.after_scopes.final.98.icache_demand_repeat,"a",@progbits
+
+    /* The second line is harmless even if fetched speculatively.
+       Only the first line contains instructions on the helper's path. */
+    .macro helper name,target,entry
+    .balign IDR_LINE
+    .globl \name
+\name:
+    .org \name + \entry
+    jr    $ra
+     addiu \target,\target,1
+    .org \name + IDR_HELPER_BYTES
+    .endm
+
+    helper idr_a0,$v0,0
+    helper idr_a8,$v0,8
+    helper idr_a24,$v0,24
+    helper idr_b0,$v1,0
+    helper idr_b8,$v1,8
+    helper idr_b24,$v1,24
+
+    .balign IDR_LINE
+    .globl idr_runner, idr_open, idr_pair, idr_close
+idr_runner:
+    /* a0/a1 are cached helper PCs. The low 8 bits of a2 hold pairs,
+       bit 8 selects a live beam. a3 is the output. */
+    or    $t9,$ra,$zero
+    bal   1f
+     nop
+1:  addiu $t0,$ra,idr_runner-1b
+    addiu $t1,$t0,IDR_RUNNER_BYTES
+2:  cache 0x14,0($t0)
+    addiu $t0,$t0,IDR_LINE
+    bne   $t0,$t1,2b
+     nop
+    sync
+    /* Leave B resident, with both helpers resident on disjoint visits. */
+    jalr  $a0
+     or   $v0,$zero,$zero
+    jalr  $a1
+     or   $v1,$zero,$zero
+    and   $t0,$v0,$v1
+    beqz  $t0,.Lfailure
+     lui  $t8,0xa440
+
+    mfc0  $t1,$9
+    lw    $t4,16($t8)
+    mfc0  $t3,$9
+    or    $t7,$t4,$zero
+    or    $t6,$t1,$zero
+    andi  $t0,$a2,0x100
+    beqz  $t0,.Lgate
+     lui  $t5,0x0020
+    addu  $t5,$t5,$t3
+.Lbeam:
+    mfc0  $t1,$9
+    lw    $t4,16($t8)
+    mfc0  $t3,$9
+    xori  $t0,$t7,IDR_BEAM-2
+    xori  $t2,$t4,IDR_BEAM
+    or    $t0,$t0,$t2
+    beqz  $t0,.Lgate
+     subu $t2,$t3,$t5
+    bgez  $t2,.Lfailure
+     or   $t7,$t4,$zero
+    b     .Lbeam
+     or   $t6,$t1,$zero
+
+.Lgate:
+    or    $t1,$t6,$zero
+    addiu $t5,$t3,IDR_LAUNCH
+    or    $v0,$zero,$zero
+    or    $v1,$zero,$zero
+    andi  $t6,$a2,0xff
+3:  mfc0  $t0,$9
+    subu  $t2,$t0,$t5
+    bltz  $t2,3b
+     nop
+    .balign IDR_LINE
+idr_open:
+    mfc0  $t0,$9
+    nop
+    nop
+idr_pair:
+    jalr  $a0
+     nop
+    jalr  $a1
+     nop
+    addiu $t6,$t6,-1
+    bnez  $t6,idr_pair
+     nop
+idr_close:
+    mfc0  $t2,$9
+    nop
+    nop
+    lw    $a0,16($t8)
+    mfc0  $a1,$9
+    nop
+    nop
+    sw    $t7,IDR_PREVIOUS($a3)
+    sw    $t1,IDR_BEAM_LO($a3)
+    sw    $t3,IDR_BEAM_HI($a3)
+    sw    $t4,IDR_BEAM_VALUE($a3)
+    sw    $t0,IDR_OPEN($a3)
+    sw    $t2,IDR_CLOSE($a3)
+    sw    $a0,IDR_AFTER($a3)
+    sw    $a1,IDR_AFTER_COUNT($a3)
+    sw    $v0,IDR_RETURN_A($a3)
+    sw    $v1,IDR_RETURN_B($a3)
+    jr    $t9
+     or   $v0,$zero,$zero
+.Lfailure:
+    jr    $t9
+     addiu $v0,$zero,1
+    .org idr_runner + IDR_RUNNER_BYTES - IDR_LINE
+    .org idr_runner + IDR_RUNNER_BYTES
+    .set pop

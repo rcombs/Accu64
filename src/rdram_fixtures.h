@@ -35,6 +35,7 @@
 #include "rdp_matched_placement_layout.h"
 #include "rdp_successor_primer_layout.h"
 #include "icache_redirect_collision_layout.h"
+#include "icache_demand_repeat_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
 #include "sp_store_burst_layout.h"
@@ -161,6 +162,12 @@ enum {
     ACCU_redirect_helper_OFFSET = 0x4240, ACCU_redirect_helper_BYTES = 0x1a0,
     ACCU_redirect_relocated_OFFSET = 0x5240, ACCU_redirect_relocated_BYTES = 0x1a0,
     ACCU_redirect_runner_OFFSET = 0x8000, ACCU_redirect_runner_BYTES = 0x200,
+    ACCU_idr_a_OFFSET = 0x400, ACCU_idr_a_BYTES = IDR_HELPER_BYTES,
+    ACCU_idr_near_OFFSET = ACCU_idr_a_OFFSET + 0x24000, ACCU_idr_near_BYTES = IDR_HELPER_BYTES,
+    ACCU_idr_near_warm_OFFSET = ACCU_idr_near_OFFSET + 0x200, ACCU_idr_near_warm_BYTES = IDR_HELPER_BYTES,
+    ACCU_idr_far_OFFSET = ACCU_idr_a_OFFSET + 0x80000, ACCU_idr_far_BYTES = IDR_HELPER_BYTES,
+    ACCU_idr_far_warm_OFFSET = ACCU_idr_far_OFFSET + 0x200, ACCU_idr_far_warm_BYTES = IDR_HELPER_BYTES,
+    ACCU_idr_runner_OFFSET = 0x8000, ACCU_idr_runner_BYTES = IDR_RUNNER_BYTES,
     ACCU_ai_divider_code_OFFSET = 0x8000, ACCU_ai_divider_code_BYTES = 0x200,
     ACCU_rdp_0e_code_OFFSET = 0x8000, ACCU_rdp_0e_code_BYTES = 0x400,
     ACCU_rdp_0e_plan_OFFSET = 0x8400, ACCU_rdp_0e_plan_BYTES = 0x80,
