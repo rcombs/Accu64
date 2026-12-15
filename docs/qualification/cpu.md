@@ -1855,3 +1855,81 @@ controller-selected export and the 344-byte incomplete
 cold mailbox matched USB. The same ROM passed the original 32-visit
 DCT1 scope. Source, raw packets and signed comparisons are under
 `Accu64Validation/runs/a06320d5fb4012a0d0de678f1334134e8af80e11944e968dbad8213599efb16a/`.
+
+## Demand I-cache refill locality
+
+The [IDL1 #1513:2 profile](../cpu.md#demand-i-cache-refill-locality)
+uses scope ROM
+`7cae796cdb55fb9fb8ac97e40f180cc10103c4e9dc12e042a9c9fe3615e9ec32` from candidate ROM
+`8f00f22237ea953694f1688434659456ed16f6196ccd26e8e67dfd6be6430294`. Code revision `0895dbd`
+uses libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 488 visits each.
+Their raw packet hashes are
+`7600ba1d5e679b5766929fa4cbe2943cdf0958000e2576d65a999855364389c3` and
+`fed01c138bfde1c77a3ffd9502008c783961a8ee9a5af0548b61c2350aaa297f`.
+
+The signed Count values subtract the relocated span from the
+colliding span in the same reciprocal visit, with VI stopped.
+
+| Physical placement | 1 pair | 2 pairs | 4 pairs | 8 pairs | 16 pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original near | +51 | +100 | +200…+201 | +400…+401 | +800…+801 |
+| Original far | +47 | +90…+92 | +179 | +354…+356 | +707 |
+| 10000, same 1 MiB region | +50…+51 | +100…+101 | +200…+201 | +400…+440 | +801…+828 |
+| 10000, across 1 MiB boundary | +47 | +90…+92 | +178…+180 | +355…+381 | +707…+740 |
+
+At one pair, the following values subtract the enabled empty-V
+penalty from the visible penalty in intersecting beam-opening
+apertures. Age is the programmed offset from the later edge stamp.
+
+| Age in Count | Original near | Original far |
+| ---: | ---: | ---: |
+| 0 | +17…+35 | +17…+27 |
+| 8 | +16…+27 | +21…+34 |
+| 16 | +16…+21 | +13…+26 |
+| 24 | +10…+20 | +13…+19 |
+| 32 | +1…+3 | +2…+11 |
+| 40 | +3…+4 | -1…+4 |
+| 48 | +0 | -1…+0 |
+| 224 | +0…+1 | -1…+0 |
+| 768 | +0…+8 | +0…+8 |
+
+The visible service effect is concentrated in early apertures.
+The packet carries Count and VI_CURRENT brackets for the demand
+and the programmed H_START window. These observations bound the
+timing effect of scanout on this stream.
+
+The stopped prime comparison subtracts the sham alias penalty
+from the one-pair prime alias penalty. Every prime uses offset
+`500` within its chosen 2 KiB page. Raw load Count, return values,
+and return-to-demand intervals are retained.
+
+| Prime page | Original near | Original far |
+| --- | ---: | ---: |
+| A page | -4…-3 | -4…-3 |
+| B page | -1 | -1…+0 |
+| Unrelated page | -1…+0 | +0 |
+
+Both pinned engines passed all 488 functional visits. The
+original near sixteen-pair stopped contrast was +688…+689 Count
+on Ares and +768 on Mupen. The matched locality-dependent
+slopes and early beam contrasts remain timing residuals.
+
+The first timing-grade build reproduced a 704-Count cross-boundary
+sixteen-pair minimum in both interactive selections. The two warm
+observations used identical helper addresses and opening brackets that
+overlap the cold captures. The calibrated grade includes that minimum,
+with the same one-Count margin as the other stopped timing bands.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`d84eb6198c00c31de266466b9bdbf8dc50de998c546a8e17bf2c2ffa7572697f`.
+
+Cold Default and warm ALL both completed 1,318 rows and zero
+unexpected outcomes. All 165 host tests passed. Complete controller
+and optical export matched the 47,872-byte USB
+packet, and the deliberately incomplete cold mailbox matched
+all 1,184 bytes. The legacy 96-visit IDR1 profile
+passed on the same cartridge. ROMs, source, raw phase and prime
+observations and signed comparisons are archived under
+`Accu64Validation/runs/7cae796cdb55fb9fb8ac97e40f180cc10103c4e9dc12e042a9c9fe3615e9ec32/`.
