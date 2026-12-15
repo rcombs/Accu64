@@ -1060,6 +1060,60 @@ The decoder can independently replay both timing checks.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
 [Console qualification](qualification/rdp-commands.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
 
+### MCP1 matched-END color and depth placement
+
+Select **Color/depth placement** in #1156's C-up menu, or send
+`RUN 1156 00000009` and `RAW 1156`. The scope requires the NTSC
+Expansion Pak layout. It uses #1156's 64 END offers, eight texture
+groups, 32 textured and shaded Z-tested 0F triangles, one FullSync
+and the repeated RSP-issued 320-byte DMEM row. The command bytes are
+identical across the four placement arms. The primer sets the color
+and depth addresses before the timed list. The matched NOP control
+holds the offered byte counts and PipeSync and FullSync positions.
+
+| Placement | Color start | Depth start | IPL3 device IDs |
+| --- | --- | --- | --- |
+| Original | `0x260000` | `0x280000` | 02 / 02 |
+| Color moved | `0x460000` | `0x280000` | 04 / 02 |
+| Depth moved | `0x260000` | `0x480000` | 02 / 04 |
+| Both moved | `0x460000` | `0x480000` | 04 / 04 |
+
+Each RGBA16 or Z16 plane is `0xd000` bytes with a following guard
+word. The table uses the IDs assigned by IPL3 on the qualifying
+console, which enumerates four 2 MiB devices. Both shifts preserve
+the low 21 address bits. The command range at `0x270000–0x271770`,
+the texture at `0x274000` and the source at `0x279400` or
+`0x279700` stay fixed. Only the latter source crosses a 2 KiB page
+boundary. The 320-wide VI runs at halfline 192 with H_START closed
+or open. Each mode starts after an empty field.
+
+The parked visit replays the active visit's observed END gates.
+A four-Count lead compensates for the replay wait loop. The packet
+records the actual before/after stamps for every accepted END,
+the opening, middle and final DPC cuts, and separate terminal
+CURRENT and raw MI.DP brackets. Two early SP samples retain
+STATUS, DRAM_ADDR and RD_LEN. The next sample after DP and the
+settled payload check retain the RSP loop's remaining count.
+RI_REFRESH is sampled outside the measured loop.
+
+Independent visits read one uncached word from the top lobe of
+either surface between END offers. The decoder retains the last
+old and first changed apertures, plus the read value and sample
+count. The ordinary draw and NOP visits make no surface reads
+during the timed sequence. Publication brackets describe the
+first observed change at the sampled word.
+
+The guest grades the actual END replay aperture, render hashes,
+output and SP payload guards, terminal cursors and IRQ ACKs.
+The decoder reports absolute parked and signed active-minus-parked
+Count for each layout. It identifies which offer, line and release
+brackets intersect before a phase-matched comparison is used.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mcp1.z64 1156 00000009
+python3 -B tools/report_matched_placement.py mcp1.raw --check --json mcp1.json
+```
+
 ### Mapped NOP fetch during a single SP read
 
 ID 1507 reuses the #1157 leading PipeSync, 192 NOP qwords, and
