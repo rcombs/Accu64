@@ -1,0 +1,24 @@
+#ifndef ACCU64_RDP_SINGLE_SP_LAYOUT_H
+#define ACCU64_RDP_SINGLE_SP_LAYOUT_H
+
+#define SSP_EVENTS 3
+#define SSP_READ_ADDRESS 36
+#define SSP_READ_MODE 40
+#define SSP_EXPECTED 44
+#define SSP_OPEN 48
+#define SSP_LIMIT 52
+#define SSP_WRITES 56
+#define SSP_BEFORE 80
+#define SSP_AFTER 92
+#define SSP_FIRST 104
+#define SSP_UPPER 116
+#define SSP_PLAN_BYTES 120
+
+#define SSP_THRESHOLD 0
+#define SSP_PIXEL 1
+#define SSP_NONZERO 2
+#define SSP_IDLE 3
+#define SSP_ONCE 4
+#define SSP_PIXEL_ONCE 5
+
+#endif

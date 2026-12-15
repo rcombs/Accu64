@@ -64,15 +64,25 @@ BURST_CODE static void fifo_bursts_profile(struct accu_result *result)
         first_span_profile(result);
 }
 
+#include "rdp_single_sp.inc"
 #include "rdp_vi_transition.inc"
+
+SSP_CODE static void single_sp_profile(struct accu_result *result)
+{
+    if (accu_test_argument() == ACCU_RDP_SINGLE_SP)
+        rdp_single_sp_scope(result);
+    else
+        vi_transition_profile(result);
+}
 
 static const struct accu_parameter_range ranges_1437[] = {
     {0x1, 0x14, 1, "Wrap mode"},
+    {ACCU_RDP_SINGLE_SP, ACCU_RDP_SINGLE_SP, 1, "Single SP and matched END"},
 };
 
 static const struct accu_parameters parameters_1437 = {
     .ranges = ranges_1437,
-    .range_count = 1
+    .range_count = sizeof ranges_1437 / sizeof *ranges_1437
 };
 
 const struct accu_test_meta accu_meta_1437 = {
@@ -80,6 +90,6 @@ const struct accu_test_meta accu_meta_1437 = {
 };
 
 ACCU_TEST_TABLE(accu_rdp_vi_wrap_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", vi_transition_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1437),
+    ACCU_ON_DEMAND(ACCU_RDP_VI_WRAP, "rdp.vi-wrap", single_sp_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1437),
     {0},
 };
