@@ -13,6 +13,26 @@ VIDEO_ROW = struct.Struct(">196I")
 RETAINED_ROW = struct.Struct(">225I")
 VIDEO = ("stopped", "closed", "visible")
 RETAINED = ("visible", "closed", "late_close", "late_reset")
+CLOSE_PLANS = {
+    "closed": (2420, 0, 0, "rewrite"),
+    "visible": (2420, 0x006C02EC, 0x006C02EC, "rewrite"),
+    "close_64": (64, 0x006C02EC, 0, "rewrite"),
+    "close_128": (128, 0x006C02EC, 0, "rewrite"),
+    "close_256": (256, 0x006C02EC, 0, "rewrite"),
+    "close_320": (320, 0x006C02EC, 0, "rewrite"),
+    "close_384": (384, 0x006C02EC, 0, "rewrite"),
+    "close_448": (448, 0x006C02EC, 0, "rewrite"),
+    "close_512": (512, 0x006C02EC, 0, "rewrite"),
+    "close_800": (800, 0x006C02EC, 0, "rewrite"),
+    "late_close": (2420, 0x006C02EC, 0, "rewrite"),
+    "late_reset": (2420, 0x006C02EC, 0, "reset"),
+    "late_no_rewrite": (2420, 0x006C02EC, 0, "sham"),
+    "shifted_visible": (2420, 0x008C030C, 0x008C030C, "rewrite"),
+    "shifted_320": (320, 0x008C030C, 0, "rewrite"),
+    "shifted_384": (384, 0x008C030C, 0, "rewrite"),
+    "shifted_448": (448, 0x008C030C, 0, "rewrite"),
+    "shifted_late": (2420, 0x008C030C, 0, "rewrite"),
+}
 VIDEO_GEOMETRY = (0x1e0000, 320, 512, 1024)
 VIDEO_STAGES = (
     ("long_dmem_offer", "long_dmem_idle"), ("long_imem_offer", "long_imem_idle"),
@@ -90,16 +110,23 @@ def extract(row, base):
 
 
 def decode(raw):
+    if raw.startswith(b"ASMB"):
+        from scope_mailbox import decode as decode_mailbox
+        mail, raw = decode_mailbox(raw)
+        if mail["id"] != 1434 or mail["status"]:
+            raise ValueError("Invalid serial suffix scope mailbox")
     magic = raw[:4]
-    retained = magic == b"DSS3"
-    modes = RETAINED if retained else VIDEO if magic == b"DSS2" else ()
+    sweep = magic == b"DSA1"
+    retained = sweep or magic == b"DSS3"
+    modes = tuple(CLOSE_PLANS) if sweep else RETAINED if retained else VIDEO if magic == b"DSS2" else ()
     layout = RETAINED_ROW if retained else VIDEO_ROW if modes else ROW
-    arms = ARMS * len(modes) if modes else ARMS
-    if magic not in (b"DSS1", b"DSS2", b"DSS3") or len(raw) != HEADER.size + 2 * arms * layout.size:
+    arms = 2 * len(modes) if sweep else ARMS * len(modes) if modes else ARMS
+    if magic not in (b"DSS1", b"DSS2", b"DSS3", b"DSA1") or len(raw) < HEADER.size:
         raise ValueError("Invalid serial suffix packet")
     (_, stride, total, complete, flags, dmem, imem, old, base, code,
      imem_pc, dmem_pc, write_pc, empty_pc, first_pc, delay, short_imem, short_dmem) = HEADER.unpack_from(raw)
-    if (stride, total, delay) != (layout.size, 2 * arms, 800) or complete > total:
+    if ((stride, total, delay) != (layout.size, 2 * arms, 800) or complete > total or
+            len(raw) != HEADER.size + (complete if sweep else total) * stride):
         raise ValueError("Invalid serial suffix layout")
     if not 0x80 <= empty_pc < imem_pc < dmem_pc < write_pc < first_pc < 0x800:
         raise ValueError("Invalid serial suffix producer PCs")
@@ -113,7 +140,8 @@ def decode(raw):
             mode, origin, width, x_scale, y_scale, word_wait, ri_before, ri_after, ai_before, ai_after, status_before, status_after = w[184:196]
             if mode != expected_mode:
                 raise ValueError(f"Invalid serial suffix video order at {i}")
-        if (visit, dma, observer) != (int(i >= arms), key % 2, key // 2):
+        expected = (1, key) if sweep else (key % 2, key // 2)
+        if (visit, dma, observer) != (int(i >= arms), *expected):
             raise ValueError(f"Invalid serial suffix visit order at {i}")
         deadline, address, mask, stop, release_lo, release_hi = w[43:49]
         used, hit, step = w[53:56]
@@ -147,11 +175,17 @@ def decode(raw):
                                      h_start=h_start, age=relative([lo, hi], edge))
             history["release_from_restore"] = relative(row["release"], history["restore"]["count"])
             row["history"] = history
+        if sweep:
+            age, before, after, treatment = CLOSE_PLANS[row["video"]]
+            row["close_plan"] = dict(age=age, initial_h=before, release_h=after, treatment=treatment)
+            history["release_from_rewrite"] = relative(row["release"], history["rewrite"]["count"])
+            if not errors:
+                check_close_write(row)
         if not errors:
             pre, terminal = row["pre"], row["terminal"]
             enabled = bool(modes and modes[mode] != "stopped")
-            vi = (118, 0x13016 if enabled else 0, 0x006c02ec if modes and modes[mode] == "visible" else 0,
-                  0x002501ff if enabled else 0x03ff0000)
+            h_start = row["close_plan"]["release_h"] if sweep else 0x006c02ec if modes and modes[mode] == "visible" else 0
+            vi = (118, 0x13016 if enabled else 0, h_start, 0x002501ff if enabled else 0x03ff0000)
             if (not hit or step != ((8 if modes else 64) if observer == 3 else 0) or
                     (row["line"] & 0x3fe, row["vi_control"], row["h_start"], row["v_start"]) != vi or
                     delta(deadline, row["edge"][1]) != delay or
@@ -166,6 +200,27 @@ def decode(raw):
                 dmem=dmem, imem=imem, old=old, base=base, code=code,
                 short_imem=short_imem, short_dmem=short_dmem,
                 pcs=dict(imem=imem_pc, dmem=dmem_pc, write=write_pc, empty=empty_pc, first=first_pc))
+
+
+def check_close_write(row):
+    h = row["history"]
+    plan = row["close_plan"]
+    after = plan["release_h"]
+    if (h["initial_h_start"] != plan["initial_h"] or
+            delta(h["rewrite_edge"][1], h["close_edge"][1]) not in range(740000, 820001)):
+        raise ValueError("Invalid close history")
+    events = (("close", h["close_edge"], plan["age"], after, 400),
+              ("rewrite", h["rewrite_edge"], 512, after, 402),
+              ("disable", h["rewrite_edge"], 768, 0x13014 if plan["treatment"] == "reset" else 0x13016, None),
+              ("restore", h["rewrite_edge"], 6912, 0x13016, None))
+    for name, edge, age, value, line in events:
+        stamp = h[name]
+        lo, hi = stamp["count"]
+        if (not 0 <= delta(edge[1], edge[0]) <= 128 or not age <= delta(lo, edge[1]) <= age + 24 or
+                not 0 <= delta(hi, lo) <= 128 or not 0 <= delta(stamp["ordered"], hi) <= 128 or
+                stamp["value"] != value or stamp["h_start"] != after or
+                (line is not None and stamp["beam"] & 0x3fe != line)):
+            raise ValueError(f"Invalid {name} write bracket for {row['video']}")
 
 
 def difference(a, b):
@@ -274,16 +329,66 @@ def video_comparisons(report):
     return result
 
 
+def close_comparisons(report):
+    """Use independent SP and END observations with intersecting releases."""
+    rows = {(row["visit"], row["observer"], row["video"]): row for row in report["rows"]}
+    cases = [(name, "closed") for name in CLOSE_PLANS if name != "closed"]
+    cases += [(name, "shifted_visible" if name.startswith("shifted") else "visible")
+              for name, (_, before, after, _) in CLOSE_PLANS.items() if before and not after]
+    cases += [("late_no_rewrite", "late_close"), ("late_reset", "late_close"),
+              ("shifted_visible", "visible"), ("shifted_late", "late_close")]
+    cases += [(name, f"close_{age}") for name, (age, before, after, _) in CLOSE_PLANS.items()
+              if before == 0x008C030C and not after and age != 2420]
+    previous = "closed"
+    for age in (64, 128, 256, 320, 384, 448, 512, 800):
+        name = f"close_{age}"
+        if previous != "closed":
+            cases.append((name, previous))
+        previous = name
+    cases.append(("late_close", previous))
+
+    for visit in range(2):
+        for observer in OBSERVERS[:2]:
+            for active, baseline in cases:
+                a, b = (rows.get((visit, observer, key)) for key in (active, baseline))
+                if a is None or b is None:
+                    continue
+                overlap = intersection(a["release_age"], b["release_age"])
+                a_intervals, b_intervals = (close_intervals(row) for row in (a, b))
+                yield dict(
+                    visit=visit, observer=observer, active=active, baseline=baseline,
+                    release_overlap=overlap, same_ri_before=a["ri"][0] == b["ri"][0],
+                    close_ages=[row["history"]["close"]["age"] for row in (a, b)],
+                    flags=[a["flags"], b["flags"]], active_intervals=a_intervals, baseline_intervals=b_intervals,
+                    signed={name: difference(a_intervals[name], b_intervals[name]) for name in a_intervals
+                            if overlap and name in b_intervals},
+                )
+
+
+def close_intervals(row):
+    events = row["events"]
+    result = {}
+    for first, last in VIDEO_STAGES[:2]:
+        if first in events and last in events and events[first]["bracket"] != events[last]["bracket"]:
+            name = first.removesuffix("_offer")
+            result[name] = relative(events[last]["bracket"], events[first]["bracket"])
+    if "empty_end" in events:
+        result["empty_end"] = events["empty_end"]["from_release"]
+    return result
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--check", action="store_true", help="require all visits and guest guards")
     args = parser.parse_args()
     result = decode(args.packet.read_bytes())
-    result["compared"] = comparisons(result)
-    result["cohorts"] = cohorts(result)
-    if result["magic"] != "DSS1":
-        result["video_comparisons"] = video_comparisons(result)
+    if result["magic"] == "DSA1":
+        result["close_comparisons"] = list(close_comparisons(result))
+    else:
+        result["compared"] = comparisons(result)
+        result["cohorts"] = cohorts(result)
+        if result["magic"] != "DSS1":
+            result["video_comparisons"] = video_comparisons(result)
     print(json.dumps(result, indent=2))
     return int(args.check and (result["flags"] or result["complete"] != result["total"]))
 

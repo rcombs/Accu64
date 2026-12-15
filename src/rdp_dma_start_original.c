@@ -16,11 +16,12 @@ static const struct accu_parameter_range ranges_1434[] = {
     {0x4, 0x24, 4, "Scope"},
     {0x28, 0x2c, 4, "Scope"},
     {0x30, 0x34, 4, "Scope"},
+    {ACCU_DMA_START_CLOSE_APERTURE, ACCU_DMA_START_CLOSE_APERTURE, 1, "Scanout close aperture"},
 };
 
 static const struct accu_parameters parameters_1434 = {
     .ranges = ranges_1434,
-    .range_count = 4
+    .range_count = sizeof ranges_1434 / sizeof *ranges_1434
 };
 
 const struct accu_test_meta accu_meta_1434 = {

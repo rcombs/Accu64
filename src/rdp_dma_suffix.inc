@@ -8,6 +8,7 @@ enum {
     SUFFIX_MAGIC = 0x44535331, /* DSS1 */
     SUFFIX_VI_MAGIC = 0x44535332, /* DSS2 */
     SUFFIX_RETAINED_MAGIC = 0x44535333, /* DSS3 */
+    SUFFIX_CLOSE_MAGIC = 0x44534131, /* DSA1 */
     SUFFIX_DELAY = 800, SUFFIX_EMPTY_V = 0x03ff0000,
     SUFFIX_VISIBLE_V = 0x002501ff, SUFFIX_VISIBLE_H = 0x006c02ec,
     SUFFIX_SCAN_WIDTH = 320, SUFFIX_SCAN_HEIGHT = 240,
@@ -61,6 +62,9 @@ struct suffix_retained_trial {
     struct suffix_beam_write close, rewrite;
     struct suffix_vi_write disable, restore;
 };
+enum { CLOSE_REWRITE, CLOSE_RESET, CLOSE_NO_REWRITE };
+struct suffix_close_plan { uint32_t before, after, age, control; };
+enum { SUFFIX_CLOSE_STATES = 18, SUFFIX_CLOSE_REWRITE_LINE = 402, SUFFIX_CLOSE_REWRITE_AGE = 512 };
 struct suffix_header {
     uint32_t magic, stride, total, complete, flags, dmem_bus, imem_bus, old_bus, new_bus, code;
     uint32_t imem_pc, dmem_pc, write_pc, empty_pc, first_pc, release_delay;
@@ -75,6 +79,7 @@ enum {
     SUFFIX_LEGACY_TOTAL = SUFFIX_VISITS * SUFFIX_ARMS,
     SUFFIX_VIDEO_TOTAL = SUFFIX_LEGACY_TOTAL * SUFFIX_VIDEO_STATES,
     SUFFIX_RETAINED_TOTAL = SUFFIX_LEGACY_TOTAL * SUFFIX_RETAINED_STATES,
+    SUFFIX_CLOSE_TOTAL = SUFFIX_VISITS * 2 * SUFFIX_CLOSE_STATES,
 };
 
 ACCU_SCRATCH_CHECK(rdp_suffix_code, 0x400, 32);
@@ -98,6 +103,8 @@ _Static_assert(ACCU_rdp_suffix_retained_report_OFFSET + ACCU_rdp_suffix_retained
                ACCU_rdp_suffix_retained_report_BYTES && sizeof(struct suffix_retained_trial) == 900 &&
                offsetof(struct suffix_vi_write, ordered) == 8 &&
                offsetof(struct suffix_beam_write, write.ordered) == 16, "Retained scanout RAW layout");
+_Static_assert(sizeof(struct suffix_header) + SUFFIX_CLOSE_TOTAL * sizeof(struct suffix_retained_trial) <=
+               ACCU_rdp_suffix_retained_report_BYTES, "Close sweep packet fits retained history scratch");
 _Static_assert(ACCU_probe_packet_OFFSET + sizeof(struct suffix_header) +
                SUFFIX_LEGACY_TOTAL * sizeof(struct suffix_trial) <= ACCU_rdp_suffix_code_OFFSET &&
                sizeof suffix_live <= ACCU_rdp_suffix_plan_BYTES &&
@@ -382,8 +389,11 @@ SUFFIX_CODE static bool suffix_retained_prepare(struct suffix_retained_trial *r)
     return true;
 }
 
+#include "rdp_dma_close_aperture.inc"
+
 SUFFIX_CODE static bool suffix_run(struct suffix_trial *r, struct suffix_video_trial *video,
-                                   struct suffix_retained_trial *retained)
+                                   struct suffix_retained_trial *retained,
+                                   const struct suffix_close_plan *close_plan)
 {
     const uint32_t base = bus(commands), end = base + sizeof commands;
     volatile uint32_t *const list = UncachedAddr(commands);
@@ -423,7 +433,8 @@ SUFFIX_CODE static bool suffix_run(struct suffix_trial *r, struct suffix_video_t
     uint32_t lo, hi;
     bool ready;
     if (video) {
-        ready = retained ? suffix_retained_prepare(retained) : suffix_video_prepare(video->mode);
+        ready = close_plan ? suffix_close_prepare(retained, close_plan) :
+                retained ? suffix_retained_prepare(retained) : suffix_video_prepare(video->mode);
         video->origin = vi[1];
         video->width = vi[2];
         video->x_scale = vi[12];
@@ -454,8 +465,9 @@ SUFFIX_CODE static bool suffix_run(struct suffix_trial *r, struct suffix_video_t
     r->beam_after = vi[4];
 
     const bool scanning = video && video->mode == (retained ? SUFFIX_SETTLED_VISIBLE : SUFFIX_SCANNING);
+    const uint32_t expected_h = close_plan ? close_plan->after : scanning ? SUFFIX_VISIBLE_H : 0;
     if ((r->line & 0x3fe) != ANCHOR || r->vi_control != (stopped ? 0 : VI_CONTROL) ||
-        r->h_start != (scanning ? SUFFIX_VISIBLE_H : 0) ||
+        r->h_start != expected_h ||
         r->v_start != (stopped ? SUFFIX_EMPTY_V : SUFFIX_VISIBLE_V) ||
         r->trace.release.lo - r->trace.deadline > 128 || r->trace.release.hi - r->trace.release.lo > 128)
         r->flags |= BAD_BEAM;
@@ -522,16 +534,19 @@ SUFFIX_CODE static void suffix_scope(struct accu_result *result, uint32_t scope)
     sync_bus();
 
     const bool video = scope != ACCU_DMA_START_SUFFIX;
-    const bool retained = scope == ACCU_DMA_START_SUFFIX_RETAINED;
+    const bool close_sweep = scope == ACCU_DMA_START_CLOSE_APERTURE;
+    const bool retained = scope == ACCU_DMA_START_SUFFIX_RETAINED || close_sweep;
     uint8_t *const packet = retained ? ACCU_SCRATCH(rdp_suffix_retained_report) :
                             video ? ACCU_SCRATCH(rdp_suffix_vi_report) : ACCU_SCRATCH(probe_packet);
     const size_t stride = retained ? sizeof(struct suffix_retained_trial) :
                           video ? sizeof(struct suffix_video_trial) : sizeof(struct suffix_trial);
-    const unsigned total = retained ? SUFFIX_RETAINED_TOTAL : video ? SUFFIX_VIDEO_TOTAL : SUFFIX_LEGACY_TOTAL;
+    const unsigned total = close_sweep ? SUFFIX_CLOSE_TOTAL : retained ? SUFFIX_RETAINED_TOTAL :
+                           video ? SUFFIX_VIDEO_TOTAL : SUFFIX_LEGACY_TOTAL;
     const size_t packet_bytes = sizeof(struct suffix_header) + total * stride;
     memset(packet, 0, packet_bytes);
     struct suffix_header *const h = (void *)packet;
-    h->magic = retained ? SUFFIX_RETAINED_MAGIC : video ? SUFFIX_VI_MAGIC : SUFFIX_MAGIC;
+    h->magic = close_sweep ? SUFFIX_CLOSE_MAGIC : retained ? SUFFIX_RETAINED_MAGIC :
+               video ? SUFFIX_VI_MAGIC : SUFFIX_MAGIC;
     h->stride = stride;
     h->total = total;
     h->dmem_bus = bus(dmem_source);
@@ -578,29 +593,33 @@ SUFFIX_CODE static void suffix_scope(struct accu_result *result, uint32_t scope)
             r->visit = i / (total / SUFFIX_VISITS);
             unsigned key = r->visit ? total - i - 1 : i;
             if (v) {
-                const unsigned modes = retained ? SUFFIX_RETAINED_STATES : SUFFIX_VIDEO_STATES;
+                const unsigned modes = close_sweep ? SUFFIX_CLOSE_STATES :
+                                       retained ? SUFFIX_RETAINED_STATES : SUFFIX_VIDEO_STATES;
                 v->mode = key % modes;
                 key /= modes;
             }
-            r->dma = key & 1;
-            r->observer = key / 2;
+            r->dma = close_sweep ? 1 : key & 1;
+            r->observer = close_sweep ? key : key / 2;
             if (v && r->observer == SUFFIX_WORD)
                 v->word_wait = SUFFIX_WORD_WAIT + SUFFIX_WORD_STEP;
             const bool installed = !v || suffix_install_observer(r->observer == SUFFIX_WORD);
             if (!installed)
                 r->flags |= BAD_CLAIM;
-            const bool complete = installed && suffix_run(r, v, history);
+            const bool complete = installed && suffix_run(r, v, history, close_sweep ? &suffix_close_plans[v->mode] : NULL);
             h->flags |= r->flags;
             ++h->complete;
             if (!complete)
                 break;
         }
-        if (retained && !h->flags)
-            h->flags |= suffix_retained_contrasts((const void *)(packet + sizeof *h));
+        if (retained && !h->flags) {
+            const void *const rows = packet + sizeof *h;
+            h->flags |= close_sweep ? suffix_close_apertures(rows) : suffix_retained_contrasts(rows);
+        }
     }
     enable_interrupts();
-    data_cache_hit_writeback(packet, packet_bytes);
-    accu_probe_capture(PROBE_ID, packet, packet_bytes);
+    const size_t used = close_sweep ? sizeof *h + h->complete * stride : packet_bytes;
+    data_cache_hit_writeback(packet, used);
+    accu_probe_capture(PROBE_ID, packet, used);
     accu_exact_scored(result, h->flags, SUFFIX_BAD_CONTRAST);
 }
 
@@ -609,7 +628,8 @@ SUFFIX_CODE static void suffix_scope(struct accu_result *result, uint32_t scope)
 SUFFIX_CODE static void start_profile(struct accu_result *result)
 {
     const uint32_t scope = accu_test_argument();
-    if (scope - ACCU_DMA_START_SUFFIX <= ACCU_DMA_START_SUFFIX_RETAINED - ACCU_DMA_START_SUFFIX)
+    if (scope == ACCU_DMA_START_CLOSE_APERTURE ||
+        scope - ACCU_DMA_START_SUFFIX <= ACCU_DMA_START_SUFFIX_RETAINED - ACCU_DMA_START_SUFFIX)
         suffix_scope(result, scope);
     else if (scope - ACCU_DMA_START_LATE_REFILL <= ACCU_DMA_START_REFILL_SINGLE - ACCU_DMA_START_LATE_REFILL)
         late_refill_scope(result, scope);
