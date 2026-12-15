@@ -7989,3 +7989,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 crp1.z64 1510 00000016
 python3 -B tools/check_rdp_cache_pressure.py --require-complete cold-a/raw.bin cold-b/raw.bin
 python3 -B tools/check_rdp_cache_pressure.py --json cold-a/raw.bin cold-b/raw.bin
 ```
+
+### TPD1 triangle startup, sustained service and drain
+
+Select **Triangle startup/drain** in #1510's C-up options, or send
+`RUN 1510 00000017` followed by `RAW 1510`. TPD1 uses CRP1's fixed
+primer, 320-pixel pitch, RGBA16 scanout, mapped command address and
+separate color and Z planes. SP stays halted. Each visit submits a
+single END after the half-line 192 edge and finishes with one FullSync.
+
+The main series offers 1, 2, 4, 8 and 16 wide or tapered opcode 0E
+triangles, or 20×20 interpenetrating opcode 0F triangles. The 0F series
+also includes 64. Every list has an eight-byte slot between draws.
+The paired lists fill those slots with either NOPs or PipeSyncs, keeping
+triangle words and addresses fixed. The repeated 0F draws use descending
+depths with an identical prefix at each length. A disjoint grid verifies
+each far-cleared tile separately, and a mixed control seeds alternating
+four-pixel groups with near depth on that grid. The RGBA16 pitch is
+320 and the tile starts and widths are multiples of four pixels.
+
+The other arms cover aligned 40×10 and 16×25 rectangles at the same
+400-pixel area, a 20×20 parallelogram with four pixels of slope per
+row, reciprocal wide/taper order on disjoint footprints, and FullSync
+with zero or sixteen triangles' worth of NOPs. Each render checks
+whole-plane color and depth hashes, the expected changed pixels and
+the adjoining guards. The depth arms also check the exact written
+depth and the seeded near words that should survive.
+
+A warmed fixed-address sampler runs independent CURRENT and raw MI.DP
+visits at the same 96-Count cadence. CURRENT records the first qword,
+half and end of the first triangle, a midpoint draw boundary, the
+FullSync address and terminal CURRENT. Passages through several
+boundaries in one sample share that raw bracket. The packet includes
+the observed opening beam and the beam sampled immediately after each
+endpoint. RI is sampled outside the timed body. CPU, renderer and
+observer pairs keep their actual signed intervals. The guest scores
+the functional and aperture checks and retains timing for comparison.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 tpd1.z64 1510 00000017
+python3 -B tools/check_rdp_triangle_pipeline.py --require-complete cold-a/raw.bin cold-b/raw.bin
+python3 -B tools/check_rdp_triangle_pipeline.py --json cold-a/raw.bin cold-b/raw.bin
+```
