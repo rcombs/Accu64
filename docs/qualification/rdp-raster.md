@@ -4440,3 +4440,40 @@ tests passed. The controller-selected 46,168-byte optical packet
 matched RAW over USB. The 472-byte forced-incomplete mailbox
 also matched the USB copy, including its failure verdict.
 The existing LBC1 profile completed on the integrated candidate.
+
+## LPO1 RGBA16 LoadBlock page offsets
+
+The #1510:31 scope issues one or sixteen 13-qword groups containing
+width-one RGBA16 LoadBlocks with DXT 256 and no draws. It crosses
+offsets `0x1C0`, `0x1C8`, `0x0C8` and `0x3C8` in the same
+source page with H_START closed and visible. All lists have one
+mapped END and their matched masks replace the LoadSync and LoadBlock
+slots. Sparse CURRENT, terminal CURRENT and raw MI.DP use separate
+warmed visits. The timing grade uses the sparse visit's TMEM counter.
+
+Two independent NTSC Expansion Pak direct SummerCart64 boots passed
+all 192 records and the TMEM timing grade. With H_START closed, a
+single aligned load uses 820 TMEM ticks, and each of the three +8-phase
+starts uses 832. The sixteen-group `0x1C8` versus `0x1C0` difference
+is +172…+186 ticks closed and +248…+302 visible. For the closed
+`0x1C8` repeated list the upload-minus-mask effect is
++9,875…+10,094 Count at terminal CURRENT and +11,415…+11,625 at raw
+MI.DP. Both sealed engines retain the functional guards and expose
+zero TMEM ticks at all three +8-phase starts. Mupen still shows
+endpoint service at `0x0C8` and `0x3C8`.
+
+The scope ROM SHA-256 is
+`bd051067f67de7895b10f14903ac6f6881f3b048830d5d6987341bb66e8e447d`.
+The candidate ROM SHA-256 is
+`d6cd8fabce3f3cfc9ce7aaeff558cb939504785edd047bb3b2abd42ddb57b882`.
+It was built at `22493c0d` on main `1ea55cef` with libdragon
+`e356bf3f56f7` and no test exclusions. The archive keeps the scout
+that established the timing bands, both raw packets and exact native
+components with the phase-matched results.
+
+Cold Default and same-boot warm ALL each completed 1,318 rows with
+zero failures, unexpected skips or changed outcomes. All 165 host tests
+passed. The controller-selected 59,976-byte optical packet matched RAW
+over USB. The 448-byte forced-incomplete mailbox also matched the USB
+copy, including its failure verdict. The original LBC1 profile completed
+through USB on the integrated candidate.
