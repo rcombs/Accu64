@@ -8236,6 +8236,42 @@ python3 -B tools/check_rsp_descriptor_contention.py --check cold-a/mailbox.bin
 See [the direct-console qualification](qualification/rdp-raster.md#sdc1-sustained-sp-descriptor-contention)
 for the phase-matched comparisons and captured packets.
 
+### SDC2 SP write parcel drain
+
+Select **SP write parcel drain** in #1510's C-up options, or send
+`RUN 1510 00000024` followed by `RAW 1510`. SDC2 repeats the
+SDC1 parked-DPC matrix with H_START closed and visible. It adds
+single 88-, 128- and 136-byte outgoing descriptors. These use the
+first offer slot, with the second offer inert and both BUSY poll
+slots present. Each visit uses the same 64 groups, 256-byte write
+stride, cached eight-load CPU worker, scanout geometry and END and
+SP release gates.
+
+The serial and queued 88+88 treatments write the same 176 destination
+bytes per group. The queued worker submits the successor five RSP
+instruction slots after the first WR_LEN, samples DMA_FULL in the
+following slot and uses the original final BUSY poll. An inert
+one-wait worker uses the same timing and FULL sample. The RSP sums
+FULL observations in a register and publishes the count after all
+groups. Ordinary visits retain the SDC1 local checksum. The scope
+also verifies the settled backing words, unwritten skirts, cache
+tags, device state and SP acknowledgement.
+
+The packet records SP completion and CPU progress independently.
+The decoder retains signed comparisons at intersecting actual END
+and release brackets, including queued minus serial with the
+one-wait and two-wait local costs removed. The completion bracket
+includes the resident program's execution through BREAK. The
+settled backing guard confirms the transferred bytes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdc2.z64 1510 00000024
+python3 -B tools/check_rsp_descriptor_contention.py --check cold-a/mailbox.bin
+```
+
+See [the direct-console qualification](qualification/rdp-raster.md#sdc2-sp-write-parcel-drain)
+for the raw captures and signed comparisons.
+
 ### TPD1 triangle startup, sustained service and drain
 
 Select **Triangle startup/drain** in #1510's C-up options, or send
