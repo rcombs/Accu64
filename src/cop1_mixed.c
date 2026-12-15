@@ -320,8 +320,9 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
         cached_load_arithmetic(result);
     else if (accu_test_argument() == COP1_REFILL_OVERLAP)
         refill_spacing_overlap(result);
-    else if (accu_test_argument() == COP1_GROUPED_INTERLOCKS)
-        grouped_conversion_interlocks(result);
+    else if (accu_test_argument() == COP1_GROUPED_INTERLOCKS ||
+             accu_test_argument() == COP1_CONVERSION_THROUGHPUT)
+        grouped_conversion_interlocks(result, accu_test_argument() == COP1_CONVERSION_THROUGHPUT);
     else if (accu_test_argument() == COP1_REFILL_RECURRENCE ||
              accu_test_argument() == COP1_INTEGER_RECURRENCE)
         refill_recurrence_phase(result, accu_test_argument() == COP1_INTEGER_RECURRENCE);

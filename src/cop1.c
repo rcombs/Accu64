@@ -316,6 +316,7 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_GROUPED_INTERLOCKS, COP1_GROUPED_INTERLOCKS, 1, "Grouped conversion interlocks"},
     {COP1_REFILL_RECURRENCE, COP1_REFILL_RECURRENCE, 1, "Refill recurrence phase"},
     {COP1_INTEGER_RECURRENCE, COP1_INTEGER_RECURRENCE, 1, "Integer refill recurrence"},
+    {COP1_CONVERSION_THROUGHPUT, COP1_CONVERSION_THROUGHPUT, 1, "Independent conversions"},
 };
 
 static const struct accu_parameters parameters_797 = {

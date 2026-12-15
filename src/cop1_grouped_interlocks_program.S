@@ -2,7 +2,11 @@
 
     .set push
     .set noreorder
+#ifdef GCI_CONVERSION_TRAIN
+    .section .rodata.accu64.after_scopes.final.107.conversion_throughput,"a",@progbits
+#else
     .section .rodata.accu64.after_scopes.final.105.grouped_interlocks,"a",@progbits
+#endif
     .balign 32
     .globl gci_image, gci_open, gci_body, gci_close
 gci_image:
@@ -41,6 +45,15 @@ gci_image:
     bal    .Li_tags
      addiu $a2,$s1,GCI_I_PRE
 
+#ifdef GCI_CONVERSION_TRAIN
+    /* Consume all eight preloaded inputs only in the timed TRUNC slots. */
+    .irp reg,0,1,2,3,4,5,6,7
+    lwc1   $f\reg,4*\reg($a0)
+    .endr
+    .irp reg,8,9,10,11,12,13,14,15
+    mtc1   $zero,$f\reg
+    .endr
+#else
     lui    $t0,0x4780            /* 65536.0 */
     mtc1   $t0,$f16
     lui    $t0,0x3fa0            /* 1.25, the isolated multiplier's left operand */
@@ -51,10 +64,11 @@ gci_image:
     ori    $t0,$t0,0x4000        /* 81920 as a signed word */
     mtc1   $t0,$f18
     mtc1   $zero,$f8
+#endif
     ctc1   $zero,$31
     move   $t0,$zero
     lui    $t7,0xffff
-    addiu  $a3,$a0,1024
+    addiu  $a3,$a0,GCI_OUTPUT_OFFSET
     addiu  $t6,$zero,GCI_ROWS_PER_LOOP
     sync
     b      gci_open
@@ -98,6 +112,11 @@ gci_close:
     swc1   $f8,GCI_PRODUCT($s1)
     sw     $a0,GCI_END_INPUT($s1)
     sw     $a3,GCI_END_OUTPUT($s1)
+#ifdef GCI_CONVERSION_TRAIN
+    .irp reg,8,9,10,11,12,13,14,15
+    swc1   $f\reg,4*(\reg-8)($a3)
+    .endr
+#endif
     cfc1   $t0,$31
     nop
     nop

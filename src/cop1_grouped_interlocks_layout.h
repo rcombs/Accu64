@@ -8,6 +8,8 @@
 #define GCI_I_BASE 0x160
 #define GCI_I_LINES 8
 #define GCI_ROWS_PER_LOOP 64
+#define GCI_OUTPUT_OFFSET 1024
+#define ICT_LANES 8
 #define GCI_D_LINES (2 * GCI_ROWS_PER_LOOP)
 #define GCI_LIVE_OFFSET 0x1000
 #define GCI_OPEN 0
