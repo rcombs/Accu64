@@ -242,20 +242,25 @@ static bool submit(struct trial *t, unsigned slot, uint32_t due)
     o->due = due;
     o->address = report.sources[slot];
     o->length = lengths[slot];
-    o->before = sample(t->epoch);
-    const uint32_t flags = o->before.status & (BUSY | FULL);
+    const struct reading before = sample(t->epoch);
+    const uint32_t flags = before.status & (BUSY | FULL);
     if (flags != (t->offers ? BUSY : 0) ||
-        flags != (o->before.confirmed & (BUSY | FULL)) ||
-        (t->offers && !o->before.length) || (o->before.mi & MI_AI))
+        flags != (before.confirmed & (BUSY | FULL)) ||
+        (t->offers && !before.length) || (before.mi & MI_AI)) {
+        o->before = before;
         return false;
+    }
 
     ai[AI_ADDR] = o->address;
     sync_bus();
-    o->count.lo = TICKS_READ() - t->epoch;
+    const uint32_t lo = TICKS_READ() - t->epoch;
     ai[AI_LEN] = o->length;
     sync_bus();
-    o->count.hi = TICKS_READ() - t->epoch;
-    o->after = sample(t->epoch);
+    const uint32_t hi = TICKS_READ() - t->epoch;
+    const struct reading after = sample(t->epoch);
+    o->count = (struct bracket){lo, hi};
+    o->before = before;
+    o->after = after;
     ++t->offers;
     return true;
 }
@@ -264,23 +269,29 @@ static bool capture_irq(struct trial *t, struct bracket edge, const struct readi
 {
     if (t->irqs >= t->offers)
         return false;
+    const struct reading service = sample(t->epoch);
+    const struct bracket acknowledged = ack(&ai[AI_STATUS], t->epoch);
+    const uint32_t mi_after = *mi;
     struct audio_irq *const event = &t->audio[t->irqs++];
     event->edge = edge;
     event->prior = *prior;
-    event->service = sample(t->epoch);
-    event->ack = ack(&ai[AI_STATUS], t->epoch);
-    event->mi_after = *mi;
-    return (event->service.mi & MI_AI) && !(event->mi_after & MI_AI);
+    event->service = service;
+    event->ack = acknowledged;
+    event->mi_after = mi_after;
+    return (service.mi & MI_AI) && !(mi_after & MI_AI);
 }
 
 static bool capture_retrace(struct trial *t, struct bracket edge)
 {
+    const struct reading retrace = sample(t->epoch);
+    const struct bracket acknowledged = ack(&vi[VI_CURRENT], t->epoch);
+    const uint32_t mi_after = *mi;
     struct retrace *const field = &t->fields[t->retraces++];
     field->edge = edge;
-    field->sample = sample(t->epoch);
-    field->ack = ack(&vi[VI_CURRENT], t->epoch);
-    field->mi_after = *mi;
-    return (field->sample.mi & MI_VI) && !(field->mi_after & MI_VI);
+    field->sample = retrace;
+    field->ack = acknowledged;
+    field->mi_after = mi_after;
+    return (retrace.mi & MI_VI) && !(mi_after & MI_VI);
 }
 
 static unsigned observe(struct trial *t, bool reverse, bool late)

@@ -184,13 +184,13 @@ AG_CODE static bool ag_stage_graphics(void)
     return patches == OFFER_COUNT && !(*mi & (MI_DP | AG_MI_SP));
 }
 
-AG_CODE static void ag_poll(struct graphics_poll *out, unsigned tap, uint32_t deadline)
+AG_CODE static const struct graphics_poll *ag_poll(unsigned tap, uint32_t deadline)
 {
     struct graphics_poll *const live = (void *)ACCU_SCRATCH(ai_graphics_live);
     *live = ag_selectors[tap];
     live->deadline = deadline;
     ((void (*)(struct graphics_poll *))ACCU_SCRATCH(ai_graphics_code))(live);
-    *out = *live;
+    return live;
 }
 
 AG_CODE static bool ag_offer(struct ag_trial *r, unsigned slot)
@@ -332,14 +332,16 @@ AG_CODE static bool ag_measure(struct ag_trial *r)
     r->release.hi = TICKS_READ() - r->epoch;
     ag_delay(base + AG_OPEN);
     r->before = ag_peer_sample(r->epoch);
-    ag_poll(&r->edge, r->tap, base + AG_CLOSE);
-    r->after = ag_peer_sample(r->epoch);
+    const struct graphics_poll *const edge = ag_poll(r->tap, base + AG_CLOSE);
+    const struct ag_peer after = ag_peer_sample(r->epoch);
+    r->edge = *edge;
+    r->after = after;
 
     ag_delay(base + AG_LATER);
     r->later = sample(r->epoch);
     r->later_peer = ag_peer_sample(r->epoch);
     if (!r->edge.positive.hi)
-        ag_poll(&r->follow, r->tap, base + AG_EDGE_LIMIT);
+        r->follow = *ag_poll(r->tap, base + AG_EDGE_LIMIT);
     if (!ag_wait_irq(base, AG_EDGE_LIMIT))
         r->failed |= BAD_IRQ;
     r->promotion_ack = ack(&ai[AI_STATUS], r->epoch);

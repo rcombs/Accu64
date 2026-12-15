@@ -42,6 +42,18 @@ _Static_assert(ACCU_beam_counter_scanout_BYTES == 320 * 240 * 2, "RGBA16 scanout
 static struct blend_scan_report blend_scan ACCU_TRACE_STORAGE;
 static volatile const uint32_t *const blend_pi = (void *)0xa4600010, *const blend_si = (void *)0xa4800018;
 
+static inline __attribute__((always_inline)) void
+blend_scan_sample(volatile struct sample *out, uint32_t start)
+{
+    const struct sample s = sample_dpc(start);
+    out->ticks.lo = s.ticks.lo;
+    out->ticks.hi = s.ticks.hi;
+    out->end = s.end;
+    out->current = s.current;
+    out->status = s.status;
+    out->mi = s.mi;
+}
+
 BLEND_SCAN_CODE static void blend_scan_restore(void)
 {
     restore_extensions();
@@ -118,9 +130,9 @@ BLEND_SCAN_CODE static bool blend_scan_measure(struct blend_scan_trial *run)
     *live = (struct blend_launch){.from = r->from, .end = r->end};
     inflight = true;
     ((void (*)(struct blend_launch *))ACCU_SCRATCH(blend_scanout_code))(live);
-    run->launch = *live;
-    const struct blend_launch *const l = &run->launch;
+    const struct blend_launch *const l = live;
     if (!l->line) {
+        run->launch = *live;
         r->failed |= SCHEDULE;
         return false;
     }
@@ -134,11 +146,11 @@ BLEND_SCAN_CODE static bool blend_scan_measure(struct blend_scan_trial *run)
     r->offered.hi = l->offer_hi - start;
     for (unsigned i = 0; i < BULK_SAMPLES; ++i) {
         poll_bulk(r, start, bulk_targets[i]);
-        r->fixed[i] = observe(start);
+        blend_scan_sample(&r->fixed[i], start);
     }
     for (unsigned i = 0; i < BLEND_SCAN_LATE; ++i) {
         poll_bulk(r, start, blend_late_targets[i]);
-        run->late[i] = observe(start);
+        blend_scan_sample(&run->late[i], start);
     }
     poll_bulk(r, start, END_LIMIT);
     r->terminal = observe(start);
@@ -147,6 +159,7 @@ BLEND_SCAN_CODE static bool blend_scan_measure(struct blend_scan_trial *run)
         dma_barrier();
     }
     r->ack = *mi_interrupt;
+    run->launch = *live;
     run->sp_after = *sp_status;
     run->ai_len_after = ai[1];
     run->ai_status_after = ai[3];
