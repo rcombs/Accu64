@@ -4132,3 +4132,57 @@ passed all 1,318 cold Default and 1,318 warm ALL rows, including
 #1022 and #1525, with no failures or unexpected skips. The
 qualification comparisons retain the timing issues found in the
 first two candidates and their same-lease main controls.
+
+## TEB1 terminal END phase after long draws
+
+Two direct SummerCart64 cold boots of the [TEB1 scope](../rdp.md#teb1-terminal-end-phase-after-long-draws)
+passed all 48 visits and all 104 planned phase-matched comparisons
+per boot. The test used the NTSC console with Expansion Pak.
+The scope ROM SHA-256 is
+`a9e2f3e5944361709492f4aa9cc9e48b46a2db9ea1268ff3407f38b49e007294`.
+The RAW packet SHA-256 values are
+`24a54a0fcc2bf8fbbe65ad4a51d98fb2f6e0b5d620ee0238c5944e85770045df`
+and `8aa753304f865a18c75dff9d6fd314493b7ced61bc2fd27194f2cde6695cf3ce`.
+
+| Comparison | Terminal CURRENT, Count | Raw MI.DP, Count |
+| --- | ---: | ---: |
+| END `0x6f0` minus `0x640` | +40,561…+41,356 | −8…+393 |
+| One extra NOP at `0x640` | +40,562…+40,977 | −263…+263 |
+| One extra NOP at `0x6e0` | +40,690…+41,228 | −262…+262 |
+| One extra NOP at `0x6f0` | −524…+269 | −261…+136 |
+| Same actual END `0x648`, extra NOP versus shifted base | −271…+142 | −519…+8 |
+| Same actual END `0x6e8`, extra NOP versus shifted base | −397…+398 | −136…+390 |
+
+At base END `0x640` and `0x6e0`, terminal CURRENT arrived at
+44,035–44,307 Count. At base END `0x6f0`, a plateau with 16 unread
+bytes lasted at least 40,564 Count on the first boot, and terminal
+CURRENT arrived at 84,867–85,391 Count across the two boots. With
+the extra NOP at `0x640`, the analogous plateau has eight unread
+bytes. The terminal arrival in each individual visit was bracketed
+within 145 Count. Raw MI.DP across the entire matrix arrived at
+89,220–89,740 Count. The first terminal status sample was
+`060` or `068` at `0x640` and `0e0` or `0e8` at
+`0x6f0`. On the long nonterminal plateaus, all status reads
+shared bits `0x160` and their unions were `0x168` or `0x1e8`.
+The observations establish an address-sensitive
+CURRENT edge in this workload with the same rendered 45,568 pixels.
+Color and depth hashes were `2f5fec85` and `72c69dc5` in all 96
+hardware visits.
+
+The reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+The Ares reference reproduced the early and late groups. Its
+`0x6f0` minus `0x640` terminal contrast was +39,795…+40,079
+Count. Mupen64Plus returned −131…+131. Both completed all 48
+functional visits and reported raw MI.DP within the same band across
+the two placements on their respective stacks. The matched absolute
+raw-MI brackets were still earlier than hardware. The packet keeps
+the original read apertures and sampled status words.
+
+The unified candidate `1fbdd8f4` (ROM SHA-256
+`7c8b164c88e96c1ba7a06bece419323851f9c5f47dcb3c7944549a177d9000fb`)
+completed all 1,318 rows in cold Default and warm ALL with zero
+failures or unexpected skips. All 165 host tests passed.
+The controller-selected run and USB RUN each passed all 48 visits.
+The controller rerun's 168,848-byte packet matched over USB and 141
+optical chunks.
