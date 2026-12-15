@@ -4010,3 +4010,64 @@ The unified candidate at `d98934d4` (ROM SHA-256
 `4f0a5747b6539e5bdad089ea0dcc3e263ab5c86009c3028f60283c48d4ba28bd`)
 passed both 1,318-row cold Default and warm ALL reports, with no
 failures or unexpected skips in either.
+
+## TPD1 mapped triangle startup, marginal service and drain
+
+The [#1510 TPD1 scope](../rdp.md#tpd1-triangle-startup-sustained-service-and-drain)
+qualified all 200 visits and all 100 launch-matched CURRENT/raw MI.DP
+pairs on each of two direct NTSC Expansion Pak SC64 cold boots. Its
+scope ROM SHA-256 is
+`d803c02a8d9812d2a72b8b0608feadc702df3304287f843c2a171da235ff767a`.
+The raw packets are
+`547b786c395ab5901d3a5edf41c81ccf3604d58b299990015514743db000a1db`
+and `6e41cc298b85f57c0176e49e39d7739f5a1ae500f99fb31719a626bfc4397bac`.
+
+In the NOP-slot wide arm, terminal CURRENT was reached within the
+first sample for one triangle and at +99…+212 Count for two triangles.
+Raw MI.DP arrived at +42,530…+42,731 and +85,347…+85,545 Count,
+respectively. The 16-draw terminal CURRENT was +589,539…+590,607
+and raw MI.DP was +671,523…+672,394 Count. The beam progressed from
+half-line 192 to 62 after terminal CURRENT and to 116 after raw MI.DP
+in both reciprocal orders and both boots.
+
+For a wholly resident texture and NOP slots, adding eight draws
+from 8 to 16 increased the matched wide raw-MI interval by
++329,560…+330,919 Count, and the tapered interval by
++228,281…+228,967. Adding 48 all-pass Z-ramp draws after the
+16-draw prefix increased it by +120,568…+120,775 Count. The paired
+64-draw Z PipeSync arm added +1,527…+2,119 Count at raw MI.DP.
+The 16-draw wide and tapered PipeSync contrasts both span zero,
+as does the 16-draw reciprocal wide/taper order contrast.
+
+Every disjoint 20×20 Z tile was verified with a far-clear word
+of `0xfffc`. The mixed tile control retained its 160 near pixels
+per tile and wrote the other 240. At 64 tiles its raw-MI difference
+from the all-pass control spans zero on both boots. The aligned
+16×25 and 40×10 repeated rectangles each touch 400 pixels. At
+16 draws the taller shape adds +15,248…+15,471 Count at terminal
+CURRENT and +17,177…+17,481 Count at raw MI.DP. Pitch 320 sets a
+640-byte row stride. At the aligned left edge, 40-, 16- and 20-pixel
+rows cover 10, 4 and 5 eight-byte words respectively. The 20×20
+moving-edge parallelogram reaches 23 covered pixels in six words per
+row. Its 16-draw timing overlaps the stationary 20×20 rectangle.
+The NOP/PipeSync crossover uses the original wide and tapered 0E
+shapes and the stationary 20×20 0F shape.
+
+Mupen and Ares under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+matched all 200 command, color, depth and guard rows. At 16 wide
+draws they reached raw MI.DP near +639k and +638k Count. The
+64-draw Z-ramp IRQ was near +2.8k and +146.6k Count, versus +161k
+on hardware. The Ares replay reused the CRP1 extended capture
+frontend and the same sealed emulation objects.
+
+USB RUN and the controller rerun after #24 each passed all 200
+visits. The controller's 93,680-byte RAW packet matched 213 optical
+chunks. A diagnostic ROM forced an early exit after one visit. Its
+612-byte mailbox exported the same failure flag and partial row
+over USB and optical.
+
+The unified candidate `954b566b` (ROM SHA-256
+`59d45e988da9f73971e79fd80b63a7766e6f7ed10bc02340f6fb6ca8f4da53d5`)
+passed all 1,318 cold Default and 1,318 warm ALL rows, with zero
+failures or unexpected skips in both batches.
