@@ -40,6 +40,7 @@
 #include "sp_store_burst_layout.h"
 #include "rdp_compare_scanout_layout.h"
 #include "rdp_cache_pressure_layout.h"
+#include "rdp_isolated_fill_layout.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -67,6 +68,7 @@ extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
 enum {
     ACCU_cache_pressure_code_OFFSET = PRESS_CODE_OFFSET, ACCU_cache_pressure_code_BYTES = PRESS_CODE_BYTES,
     ACCU_cache_pressure_live_OFFSET = PRESS_LIVE_OFFSET, ACCU_cache_pressure_live_BYTES = PRESS_LIVE_BYTES,
+    ACCU_isolated_fill_live_OFFSET = IF_LIVE_OFFSET, ACCU_isolated_fill_live_BYTES = IF_LIVE_BYTES,
     ACCU_cache_pressure_sink_OFFSET = PRESS_SINK_OFFSET, ACCU_cache_pressure_sink_BYTES = 16,
     ACCU_semantic_code_OFFSET = 0, ACCU_semantic_code_BYTES = 0x400,
     ACCU_semantic_trap_OFFSET = 0x3000, ACCU_semantic_trap_BYTES = 0x80,
