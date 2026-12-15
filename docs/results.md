@@ -3107,3 +3107,21 @@ reciprocal visit. It retains actual common apertures,
 opening Count residues, signed work deltas and signed IRQ
 bounds. A first positive IRQ sample without a negative
 sample leaves the early side of the interval open.
+
+
+### MRW1 mixed SP DMA and mapped fetch
+
+#1156 parameter `00000008` exports MRW1 v1 with a 92-byte header
+and up to 1,472 rows of 176 bytes. Each row records visit order,
+mapped state, descriptor order, programmed gap, enabled offer
+slots and observer. Slot enable bits 0 and 1 select the first
+and second descriptor. The trace retains HALT-release, DPC-END,
+read and Cause marker Count apertures, local slot and value,
+settled cursors, both interrupt witnesses, ACK and four
+independent RAM/DMEM guard hashes.
+
+`tools/check_sp_mixed_dma.py` reports matched DPC CURRENT
+quartets using the actual offer and read brackets, together with
+signed tight-minus-drained comparisons. Local probes use RSP
+slot timing. Their separate CPU brackets time the marker
+after the sample and its observation through Cause.IP2.

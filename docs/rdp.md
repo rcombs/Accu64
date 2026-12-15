@@ -896,6 +896,46 @@ independent visits. Guest scoring checks the sentinels, final
 DMA state and IRQ/ACK. Transition times remain observations.
 [Console qualification](qualification/rsp-dma.md#predecessor-tail-and-queued-dma-admission)
 
+### Mixed queued SP reads and writes with mapped fetch
+
+`RUN 1156 00000008` or **Mixed SP read/write** selects MRW1.
+The 320-byte RSP-origin read starts at `0x1b97e0`, 32 bytes
+before a 2 KiB boundary, and fills DMEM `0x400`. The eight-byte
+write copies a distinct two-word tag from DMEM `0x600` to
+`0x1b9be0`. Neither descriptor touches the other operand or
+its guards.
+
+Both orders use the same two offer PCs. The second offer follows
+after three scheduled RSP slots, or after a 160-slot runway
+that lets the predecessor drain. Reciprocal visits include
+both descriptors, either slot alone and an all-sham arm. A
+first-only marker visit samples BUSY at the second offer PC.
+FULL and BUSY have independent post-offer visits; a fresh
+descriptor can pulse FULL even with an already drained predecessor.
+
+The same warmed CPU image brackets HALT release and an optional
+mapped DPC END for a 2 KiB NOP list ending in FullSync. VI is
+stopped. Local tail reads and offer markers use the independent
+Cause.IP2 sampler, with CPU interrupt delivery masked. The
+first marker is two RSP slots before the first offer and the
+second one is one slot after the successor offer. A CPU
+KSEG1 load samples the outgoing word in a separate visit
+from each one-shot CURRENT observation.
+
+The raw capture retains old and new words, local DMA status,
+terminal cursors and IRQ/ACK, guard hashes and RI at the endpoints.
+Use the actual apertures to pair mapped CURRENT. The decoder
+reports both-minus-singles plus sham and the tight-minus-drained
+contrast within matching cuts. The timing score covers the queue and
+offer-marker checks. Data publication and cursor cuts remain raw because
+reciprocal visits can reach different parcels within the same Count
+bracket. An overlapping bracket leaves strict publication order unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mrw1.z64 1156 00000008
+python3 -B tools/check_sp_mixed_dma.py --check mrw1.raw
+```
+
 ### Third SP read during predecessor drain
 
 `RUN 1156 00000006` selects MRQ3. The first two offers use the
@@ -6525,10 +6565,12 @@ moved. The lower and upper layouts use the same 2 KiB alignment.
 by 1 MiB. Its lower depth surface crosses 2 MiB. Each layout has its
 own signed command-list and color timing limits.
 
-The RSP stays halted, scanout is off and AI is idle. Each run
-verifies the surfaces, footprints, interior pixels and outside
-guards. It checks the command cursor, a fresh raw MI.DP and its
-acknowledgement. The lower, color-only and Z-only placements
+The RSP stays halted, scanout is off and AI is idle. Before the
+#1160 comparison, VI crosses an empty vertical field and stops.
+Each run verifies the surfaces, footprints, interior pixels and
+outside guards. It checks the command cursor, a fresh raw MI.DP and
+its acknowledgement. #1160 reports the worst normalized bound
+miss and emits the independent raw completion brackets. The lower, color-only and Z-only placements
 also run with image reads, Z compare and update, or both
 disabled. The full sequence runs forward and in reverse.
 
