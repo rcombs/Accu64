@@ -1506,3 +1506,73 @@ followed a separate USB test. The independent #1441 holdout
 retained both recognition cuts and passed all 130 arms.
 Complete and forced-incomplete
 optical captures matched USB byte for byte.
+
+## MI.SP assertion around a JR delay-slot SC
+
+JSI1 (#1533) passed 892 visits on each of two cold original
+NTSC SummerCart64 boots with an Expansion Pak. The same JR and
+SC run at `801AA1C4` and `801AA1C8`. A BREAK
+at `801AA048` seeds BD clear before each visit. The TLB
+probe finds no match for virtual page `0420A000` with ASID `9C`.
+
+| Target | Initial EXL | Vector | ExcCode | BD | EPC | BadVAddr | EntryHi |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| Aligned | 0 | Refill | TLBS (3) | 1 | `801AA1C4` | `0420A0E0` | `0420A09C` |
+| Aligned | 1 | General | TLBS (3) | 0 | `801AA048` | `0420A0E0` | `0420A09C` |
+| Misaligned | 0 | General | AdES (5) | 1 | `801AA1C4` | `0420A0E2` | `0420A09C` |
+| Misaligned | 1 | General | AdES (5) | 0 | `801AA048` | `0420A0E2` | `0420A09C` |
+
+The faulting SC preserved its store source and the guarded word.
+The mapped cleared-reservation control returned 0 with unchanged
+memory. The mapped LL/SC returned 1 and wrote `00005A21`.
+
+With 32 NOPs before RSP BREAK, both boots and both orders
+saw Cause.IP2 and raw MI.SP go from clear to set in all four fault
+arms. These sample bounds use the measured clear-HALT store
+bracket and are in CP0 Count.
+
+| Arm | Cause before JR | Cause in vector | Raw MI before JR | Raw MI in vector |
+| --- | ---: | ---: | ---: | ---: |
+| tlbs | 18–21 | 42–45 | 19–27 | 42–51 |
+| tlbs_exl | 18–21 | 42–45 | 18–27 | 42–51 |
+| ades | 18–21 | 42–45 | 18–27 | 42–51 |
+| ades_exl | 18–21 | 42–45 | 18–27 | 42–51 |
+
+Both cold packets also contain qualifying before and after edges
+in every reciprocal arm. With MI.SP held, the masked controls
+retain raw MI.SP while Cause.IP2 stays clear. The pending
+controls keep both bits set. Sampling raw MI before JR can move
+the later issue stamp. The analysis uses the independent
+raw-post visit for comparison with the exception sample.
+
+Cold Default and same-boot warm ALL passed 1,318 rows each
+with zero changed outcomes. On the integrated cartridge NBI1
+retained all 402 controls and its matched transitions. The
+controller selection and USB command passed. Complete and
+forced-incomplete USB and optical exports were byte-identical.
+
+An earlier controller repeat exposed that Context and XContext
+share a PTE base. The corrected cleanup writes XContext before
+Context, as in the existing TLB tests. Both raw VPN fields stay
+in the packet and the controller repeat verifies the full writable base.
+
+The pinned ares replay passes all 892 visits. The pinned Mupen
+replay retains the seed VPN2 on 444 AdES visits. It
+preserves ASID `9C`, class, BD, EPC, BadVAddr, and the SC
+result and memory. The raw IRQ timing remains separate.
+
+### Short-row END replay control
+
+The first integration opened #1156's last parked offer +215 and
++211 Count late on the cold and warm runs. The main ROM's two
+replays opened at +6 and +6 Count. The earlier DPC snapshot
+had already finished hundreds of Count before the offer. The
+revised anchor retains that snapshot in registers and publishes
+it after the END offer and post-offer sample. The replay allowance
+stays at 48 Count. The two final opens were +5 and +5 Count.
+The separate #1157 signed timing checks passed in both final batches.
+
+The first cold #1022 median SP delta was -27,560 bytes.
+The original lower bound of −27,500 bytes and the #1022 implementation
+were unchanged. The two final passes measured
+-26,824 and -26,696 bytes.
