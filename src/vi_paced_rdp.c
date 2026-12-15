@@ -2844,16 +2844,18 @@ void accu_vi_stop_scanout(void)
 #include "rdp_fill_end_pacing.inc"
 #include "rdp_fill_service_geometry.inc"
 #include "rdp_fill_pipe_sync.inc"
+#include "rdp_fill_mode_scissor.inc"
 
 void accu_vi_paced_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 static const struct accu_parameter_range ranges_378[] = {
     {0x1, 0x3, 1, "Fill pacing"},
+    {RDP_VI_FILL_MODE_SCISSOR, RDP_VI_FILL_MODE_SCISSOR, 1, "Fill mode and scissor"},
 };
 
 static const struct accu_parameters parameters_378 = {
     .ranges = ranges_378,
-    .range_count = 1
+    .range_count = sizeof ranges_378 / sizeof *ranges_378
 };
 
 static const struct accu_parameter_range ranges_1158[] = {
@@ -2880,7 +2882,7 @@ const struct accu_test_meta accu_meta_1158 = {
 };
 
 ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
-    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_pipe_sync, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW, .meta = &accu_meta_378},
+    {RDP_VI_FIRST, "rdp.vi-paced-fullsync.192", select_fill_mode_scissor, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW, .meta = &accu_meta_378},
     {RDP_VI_SECOND, "rdp.vi-paced-fullsync.416", paced_416, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_SLOW},
     {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
