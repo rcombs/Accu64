@@ -1935,3 +1935,34 @@ python3 -B tools/check_cop1_refill_recurrence.py 797.bin > decoded.json
 
 See [the two-boot qualification](qualification/cpu.md#integer-refill-pair-phase)
 for the per-pair and isolated-record comparisons.
+
+### Conversion operands and FPRs
+
+Select **Conversion operands and FPRs** under #797, or send
+`RUN 797 0000000E` and `RAW 797`. COV1 uses the CBS1 conversion-only
+loop at the same cached address. It moves the same NOP from the tail to
+immediately after the first conversion. The 64 repetitions keep the
+Count brackets, loop length and branches fixed.
+
+The first two preloaded values, encoded source FPRs and encoded destination
+FPRs can each be swapped. The eight combinations include the original
+first-pair instruction swap and a source-register swap that preserves
+the operand sequence. Uniform tuples also cross the sign and exactness
+of the operands. The two-active-lane reference replaces the last two
+conversion slots with NOPs and checks that their destination sentinels
+survive. Three matched two-lane arms read f8 then f9 and write f0→f2,
+f4→f2 or f2→f0. They isolate whether writing f0 in the first slot
+changes the benefit of spacing with the same operands and PCs.
+Each visit checks f0 through f4, FCSR, the
+operand arrays, backing guards and cache tags.
+
+The decoder retains the original Count triples, recovered half phases,
+register order, source and destination words, and the signed gap-minus-tail
+clock difference. The guest verdict checks only the functional results.
+See [console qualification](qualification/cpu.md#conversion-operands-and-fprs)
+for the signed comparison with the sealed references.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cov1.z64 797 0000000E
+python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
+```
