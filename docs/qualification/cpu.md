@@ -2206,3 +2206,38 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `9ff60d32cbf06eca222f69c59e153502e64de8ad137785488c61a4b01a07d661`.
 The raw captures and signed comparisons are under
 `Accu64Validation/runs/34fd83a4adfb0f30aca495e5758588a1bc7ba87eddffa26d007d697e45469ab9/`.
+
+## Conversion boundary subtractions
+
+The [CBS1 #797:12 profile](../cpu.md#conversion-boundary-subtractions)
+uses scope ROM `15fb68bc84c0ca4dd0b18b193010247b381d1e60c6d465ce2a8e5b418d032f5f` from candidate ROM
+`37625522d6f9f6cb02e0a1a62ebc63eab6fe48759128ed22c136608fc1e6ce1a` at source revision `8ad76b4`
+with libdragon `e356bf3f56f7`. Two 30-second-off direct SummerCart64
+NTSC Expansion Pak boots pass all 28 visits each.
+Their raw packet SHA-256 values are
+`3e5467547ac06585bb3f797ebe0297e7c09ce784d16d4d80584c6c728d9e1d81` and
+`b146e2f98bea566f7f7f78739d41efe88cbf2aebaeadddb8361ffc9dcd26f334`.
+
+Moving the tail NOP to immediately after the first conversion changes
+both console boots from 3,461 to 3,397 CPU clocks over 64 iterations.
+The saving survives removal of the timed LWC1s, MFC1s and packing,
+including when all three are removed together. Swapping only the first
+two conversions gives 3,461 clocks at either placement. The result
+depends on conversion order in this layout. The swap changes both
+the operand and register pair at the first slot, so their contributions
+remain unresolved. Both sealed emulators report zero for every signed
+placement change while passing all 28 functional visits.
+
+Cold Default and warm ALL each complete 1,318 rows
+with zero unexpected outcomes or verdict changes. The original
+60-visit GCI1 and 50-visit ICT1 scopes pass on this candidate.
+Controller and USB selection both produce a 5,184-byte CBS1 packet.
+The optical export matches the USB bytes and identity on the same
+visit. The deliberate one-visit cold diagnostic exports all
+388 bytes on both channels. Host tests run 165 cases
+with four optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `65e1ab391b7301f672cbd61b44fc8e0c780baa98b345181a2a902842d0d2a97e`.
+The raw captures and signed comparisons are under
+`Accu64Validation/runs/15fb68bc84c0ca4dd0b18b193010247b381d1e60c6d465ce2a8e5b418d032f5f/`.
