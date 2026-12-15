@@ -2126,3 +2126,44 @@ The exact reference lock is
 `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
 `09c47d9e4c02d7da680130b52670286907616ae797f04d0253e65e1602723f9a`. The cartridge, raw packets and signed comparisons are
 under `Accu64Validation/runs/f8778ea974d5e686aceae468ac09a07051b59124ee0865b69ec0feb67039d766/`.
+
+## Integer refill recurrence
+
+The [IRR1 #797:10 profile](../cpu.md#integer-refill-recurrence) uses
+scope ROM `73d9fb51c14758b53301fb18acc0f6d8421beac1b0e240b57ec876c48834bba6` from candidate ROM
+`22ee568af2e66822e8d4a8c6798887940910b602baef4f4279133f4857167be5` at source revision `6019890`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 144 visits each.
+Their raw packet SHA-256 values are
+`ddb781fc1a1044f38019fc41ec070f204a7d29897d43f86ad3038b1112c2c706` and
+`d7893660e3f91cc7bf251d1adb4cbe60e34e0211e55b4143313dfcb43b2cb603`.
+
+The warm-subtracted one-slot advance penalty survives in the integer
+variant. At zero and three recurrence NOPs it adds 43…47 Count
+over 32 records and 11…13 over eight. At one NOP it stays
+within -1…+2 Count at both lengths. The LWC1 arm with an
+integer final move shows the same three-slot pattern. These runs show
+that the effect persists without a timed LWC1 or MFC1, and the shorter
+train shows a smaller penalty. The test holds the cache preparation
+and issue geometry fixed while measuring the full train interval.
+Physical demand and alias addresses are 0x1bc1c0 and 0x1be1c0. The
+loop runs at cached PC 0x801ab840. Both are shared with RRP1.
+
+All 144 visits on each sealed engine preserve the functional witnesses
+and overlap the raw hardware opening brackets. With integer loads, ares
+gives zero and Mupen -1…+2 Count across the matrix. The original
+preloaded MFC1 arm gives ares 16 Count over 32 records at all three
+recurrences, including one NOP, and 4 over eight.
+
+Cold Default and warm ALL each complete 1,318 rows with zero
+unexpected outcomes or verdict changes. The original 360-visit RRP1
+scope also passes on this candidate. Controller and USB selection both produce a
+32,920-byte packet. The optical export matches the USB bytes
+and identity on the same visit. The deliberate one-visit cold mailbox
+exports all 380 bytes on both channels. Host tests run 165 cases with
+four optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `ed07e5032b3d9b19782942f42e9884d43a5b9ce7f1c3f6676ca2764fa492e6bb`.
+The raw captures and signed comparisons are under
+`Accu64Validation/runs/73d9fb51c14758b53301fb18acc0f6d8421beac1b0e240b57ec876c48834bba6/`.
