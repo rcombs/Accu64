@@ -3737,3 +3737,77 @@ The integrated archive is keyed by ROM SHA-256
 It retains the two unscored calibration boots, all scored packets
 and the independently decoded TNZ1 holdout.
 [Fixture and decoder](../rdp.md#mixed-z-words-within-narrow-textured-spans)
+
+## Single SP read during matched mapped END offers
+
+SSP1 (#1437 parameter `00000015`) passed 1,760 visits on each of two
+direct NTSC SummerCart64 cold boots with an Expansion Pak. The RDS1
+texture and 192×88 0F geometry use the same command and surface addresses
+in every pair. CPU-issued 320-byte SP reads and SP_MEM_ADDR shams share
+a Count schedule while the RSP is halted. H_START closes or opens after
+an empty field, retaining a live progressive beam in both cohorts.
+
+The parked draw bounds below combine the read brackets from independent
+visits. The early command frontier stays at START+400 at the plateau cut.
+These observer windows describe publicly visible state and can overlap
+across separate visits.
+
+| H_START | First fetch | First color | First depth | Beyond START+400 | Last color |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Closed | -115–42 | 138–352 | 138–348 | 60,541–60,657 | 60,559–60,682 |
+| Open | -136–72 | 144–365 | 144–361 | 68,645–68,735 | 68,326–68,591 |
+
+At the tag after START+400, bracket subtraction gives the following
+signed active-minus-sham intervals in Count, with the number of bounded
+pairs in parentheses. A pair enters this table when actual first END,
+successor END and SP or sham offer brackets intersect. The archive keeps
+the two launch directions, both boots, the inert controls, separately
+timed color and depth changes, and read openings for every pair.
+
+| Planned SP offset | Closed, in-page | Closed, seam | Open, in-page | Open, seam |
+| ---: | ---: | ---: | ---: | ---: |
+| -80 | -51 to +51 (2) | -51 to +53 (2) | -53 to +54 (2) | -74 to +52 (3) |
+| +16 | +8 to +114 (4) | -14 to +151 (4) | -52 to +60 (2) | -51 to +58 (2) |
+| +112 | -10 to +95 (4) | -9 to +94 (3) | -75 to +51 (3) | -52 to +54 (3) |
+| +256 | -13 to +94 (4) | -17 to +86 (1) | -52 to +52 (2) | -51 to +77 (3) |
+| +60,608 | -91 to +93 (3) | -91 to +93 (2) | -51 to +53 (2) | -56 to +169 (2) |
+| +68,736 | -55 to +55 (2) | -54 to +54 (1) | -68 to +60 (4) | -72 to +56 (4) |
+
+Two comparisons reproduce a positive bound in both reciprocal orders.
+With H_START closed, the in-page +16 offer delays the fetch beyond
+START+400. With H_START open, the seam +112 offer delays the first
+observed depth change. The actual offer and read brackets remain in
+the raw packets.
+
+| Comparison | First order (Count) | Reverse order (Count) |
+| --- | ---: | ---: |
+| Closed, in-page +16, fetch beyond START+400 | +8 to +113 | +10 to +114 |
+| Open, seam +112, first depth | +5 to +277 | +5 to +276 |
+
+| Observer | Draw later / earlier / bounded | Inert later / earlier / bounded |
+| --- | ---: | ---: |
+| first fetch | 0 / 0 / 48 | 0 / 0 / 44 |
+| first color | 0 / 0 / 64 | 0 / 0 / 0 |
+| first depth | 4 / 0 / 71 | 0 / 0 / 0 |
+| last color | 12 / 5 / 59 | 0 / 0 / 0 |
+| first past capacity | 8 / 0 / 64 | 0 / 0 / 76 |
+
+All 64 successor END reads saw the accepted final address at their
+first aperture, 803–835 Count after the first END. They provide
+upper bounds for its public acceptance.
+
+These counts use the sign of the whole interval. Inert pixel visits
+supply unchanged words at their scheduled cuts.
+
+The separate SP BUSY visit records the first state and brackets the
+return to idle. The packet also keeps the final transfer cursor and
+DMEM hashes.
+A first-positive sample has an open lower bound. The tag reports the
+first observed fetch beyond the plateau. The independent paint samples
+and END acceptance do not specify an internal grant or FIFO credit clock.
+
+The same build passed the original RDS1 scope, as well as both 1,316-row
+cold Default and same-boot warm ALL batches. The original #1157
+matched-END transfer traces passed separate checks in both batches.
+The manual command and controller selector passed. Complete and
+forced-incomplete optical packets matched their USB captures byte for byte.
