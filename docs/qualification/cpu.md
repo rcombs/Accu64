@@ -1684,3 +1684,54 @@ failure, unexpected skip or changed verdict. All 165 host tests
 passed. The controller-selected 30,928-byte payload and deliberately
 incomplete 1,108-byte cold mailbox both matched the USB originals.
 Existing CMX1 passed all 288 visits on the integrated ROM.
+
+## Repeated I-cache demand fills
+
+The on-demand [IDR1 #1513:1 profile](../cpu.md#repeated-i-cache-demand-fills)
+scope ROM is `2481185f6acce7ab4615cfedc843145c168bbbb5543a182f16d8f9c8e60c36e0`, selected from candidate ROM
+`46b2366b2c3a097a8528e960886b80fe16976f95e344e7688f0f649f6f87cb48` at code revision `c3e2c13` with libdragon
+`e356bf3f56f7`.
+Both 30-second-off direct SummerCart64 NTSC Expansion Pak
+boots passed all 96 visits and the timing grade. The addressed handoff
+revision is `3392c6f751af8f4a5c29f392318bcf1354e285a67b150f6cd82ea9ee4ee07fe8`.
+The raw packets are
+`aa80d1aaa428a0c0e331c84e4df480e098ad5d54d03c799803f6fc01cd5021ba` and
+`09335ca8fcb395a44e1fd1e950c93b158a5f2d61492a6d8f67dd668edb82ddb2`.
+
+The warm pairs took 7 Count for one pair and 89–90 for sixteen.
+Visible openings were 228–229 Count after the later
+halfline-192 stamp, with 28–30 Count edge brackets.
+The table uses signed collision minus its relocated warm control,
+paired within each reciprocal visit. The last column subtracts
+the one-pair penalty from the sixteen-pair penalty in the same
+entry, placement and scanout cohort.
+
+| Scanout | Separation | One pair | Sixteen pairs | Excess for 15 more pairs |
+| --- | --- | ---: | ---: | ---: |
+| Stopped | `24000` | +50 | +799…+837 | +749…+787 |
+| Stopped | `80000` | +46…+47 | +703…+738 | +656…+692 |
+| Visible AA0 | `24000` | +50…+51 | +885…+895 | +834…+844 |
+| Visible AA0 | `80000` | +46…+48 | +858…+883 | +811…+837 |
+
+At sixteen pairs visible scanout adds +49…+96 Count of
+collision cost at separation `24000` and +128…+180 at
+`80000`. The entry effect changes with placement and scanout.
+All offsets and signs are retained independently in the packet.
+
+The exact reference stacks under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+pass the returns, setup and backing guards on all 96 visits each. Ares reports a sixteen-pair visible-minus-stopped
+contrast of −2…0 Count and Mupen −2…+1. Their maximum timing-grade
+misses are −196 and −117 Count respectively. Ares prices the nonzero
+entry byte by about 80 Count across the sixteen stopped-VI pairs at
+either address separation. Mupen's corresponding difference is
+0…2 Count. The hardware differences vary by entry and placement,
+and bracket widths limit attribution to individual RDRAM events.
+
+Both landing batches produced 1,318 rows and zero unexpected
+outcomes. All 165 host tests passed. The controller, USB and optical paths agreed on the
+completed 6,080-byte export and the
+824-byte incomplete cold mailbox. USB also
+verified the legacy IRC1 run. ROMs, source, signed comparisons,
+packets and complete receipts are under
+`Accu64Validation/runs/2481185f6acce7ab4615cfedc843145c168bbbb5543a182f16d8f9c8e60c36e0/`.
