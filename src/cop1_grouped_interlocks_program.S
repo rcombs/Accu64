@@ -123,6 +123,10 @@ gci_close:
     sw     $t4,GCI_CLOSE+0($s1)
     sw     $t5,GCI_CLOSE+4($s1)
     sw     $v1,GCI_CLOSE+8($s1)
+#ifdef GCI_CONVERSION_BOUNDARY
+    .globl cbs_value_store
+cbs_value_store:
+#endif
     sw     $t0,GCI_VALUE($s1)
     swc1   $f0,GCI_CONVERTED($s1)
     swc1   $f8,GCI_PRODUCT($s1)

@@ -319,6 +319,7 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_CONVERSION_THROUGHPUT, COP1_CONVERSION_THROUGHPUT, 1, "Independent conversions"},
     {COP1_CONVERSION_BOUNDARY, COP1_CONVERSION_BOUNDARY, 1, "Conversion boundary subtractions"},
     {COP1_INTEGER_PAIR_PHASE, COP1_INTEGER_PAIR_PHASE, 1, "Integer refill pair phase"},
+    {COP1_CONVERSION_OPERANDS, COP1_CONVERSION_OPERANDS, 1, "Conversion operands and FPRs"},
 };
 
 static const struct accu_parameters parameters_797 = {
