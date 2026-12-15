@@ -1735,3 +1735,64 @@ completed 6,080-byte export and the
 verified the legacy IRC1 run. ROMs, source, signed comparisons,
 packets and complete receipts are under
 `Accu64Validation/runs/2481185f6acce7ab4615cfedc843145c168bbbb5543a182f16d8f9c8e60c36e0/`.
+
+## Cached COP1 load spacing
+
+The [CLS1 #797:4 profile](../cpu.md#cached-cop1-load-spacing) uses scope
+ROM `ead108778aad005ac43cad6a85927f25a922a400ff65e0c98e6cfe1ee92ee198` from candidate ROM
+`95e68f7ec81a4a3fbbde450b0820bf8f44da9e0405aa9c521082900cdff1ac76`. Code revision `85cb136`
+uses libdragon `e356bf3f56f7`. The two direct SummerCart64 NTSC
+Expansion Pak boots independently passed all 96 visits after
+30 seconds powered off. Their raw packets are
+`66578f186f4872ce5944bf347cb5e70559aae2904b40773837d7d57b31e46ca2` and
+`0d2cdcab1759805e5192e3fdc2c4c080cbcfd9337364946be99d01f4111796ea`.
+
+The table gives signed adjacent-minus-spaced CP0 Count after 32
+iterations. Each value pairs visits with the same operand addresses.
+The ranges span both line placements and both reciprocal orders.
+
+| Cached operation | Operations per body | N64 | Ares | Mupen |
+| --- | ---: | ---: | ---: | ---: |
+| LWC1, distinct FPRs | 2 | -1…+1 | +15…+16 | -1…+0 |
+| LWC1, distinct FPRs | 4 | -1…+1 | +47…+49 | +0…+1 |
+| LWC1, same FPR | 2 | +15…+17 | +15…+17 | -1…+1 |
+| LWC1, same FPR | 4 | +47…+49 | +47…+48 | +0…+1 |
+| LW, distinct GPRs | 2 | -1…+1 | -1…+0 | -1…+1 |
+| LW, distinct GPRs | 4 | -1…+1 | +0…+1 | +0…+1 |
+| LW, same GPR | 2 | +15…+17 | +0…+1 | +15…+17 |
+| LW, same GPR | 4 | +48…+49 | -1…+1 | +47…+48 |
+| LWC1 then independent SWC1 | 2 | -1…+1 | +15…+16 | -1…+0 |
+| SWC1 then independent LWC1 | 2 | +15…+17 | +16 | -1…+0 |
+
+The hardware's one-iteration resident body takes 7 Count for both
+load paths. An invalid first line raises the
+earliest LWC1 bracket to 25 Count and the earliest LW bracket
+to 25. The independent warmed operands retain valid tags.
+Individual cold samples reach 26 Count with refresh active,
+and CLS1 retains them separately from the lower-band grade.
+Ares and Mupen preserve all 96 functional visits on the same ROM.
+The signed results expose a surcharge on adjacent independent
+LWC1 in Ares and a missing surcharge for same-FPR LWC1 in Mupen.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+The addressed handoff SHA-256 is
+`f05271f6986ea1257f64fafc561fef2de82865c1bc9f3a61b326ea3a54ac21cd`.
+
+Cold Default and warm ALL each completed 1,318 rows without
+unexpected outcomes. All 165 host tests passed. The controller
+and USB paths matched all 12,040 optical payload bytes,
+and the deliberately incomplete cold mailbox matched all
+324 bytes. USB also ran the 32-visit DCT1 control.
+The initial landing candidate had a single 21-Count early timing miss
+in warm #1431. The same-lease baseline passed. The corrected CLS1 build
+passed the full repeat. Independent #1431 scopes passed all 20 visits per
+ROM and matched every command and cut signature. The corrected candidate's
+live-linear entry and raw DP brackets shifted about 190 Count earlier
+than main. Both post-admission intervals overlap. The timed overlay body
+and scratch addresses match between the ROMs. The evidence locates the
+scoped live-linear shift before successor entry. The original warm miss
+is retained separately.
+
+The scope, ELF, raw packets and signed comparisons are under
+`Accu64Validation/runs/ead108778aad005ac43cad6a85927f25a922a400ff65e0c98e6cfe1ee92ee198/`.
