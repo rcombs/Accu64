@@ -4477,3 +4477,40 @@ passed. The controller-selected 59,976-byte optical packet matched RAW
 over USB. The 448-byte forced-incomplete mailbox also matched the USB
 copy, including its failure verdict. The original LBC1 profile completed
 through USB on the integrated candidate.
+
+## SCA1 sustained RSP DMA with CPU and raster
+
+The [#1510:32 scope](../rdp.md#sca1-sustained-rsp-dma-with-cpu-and-raster-traffic)
+runs 320 interleaved incoming and outgoing SP descriptors with a matched
+warm, clean-refill or dirty-victim CPU loop and independently parked
+or live mapped textured-depth work. A local RSP arm leaves DMA disabled.
+DPC CURRENT at SP completion, terminal CURRENT and raw MI.DP are
+recorded separately under visible NTSC scanout.
+
+Both direct SummerCart64 cold boots with an Expansion Pak passed all
+26 reciprocal visits. Live raster added +2,185…+2,439 Count to the
+warm RSP stream. Clean CPU refills added +7,577…+8,254 Count to SP
+completion with RDP parked and +6,855…+8,382 Count with it live.
+In the live arm the same clean-refill treatment added
++11,617…+12,681 Count to terminal CURRENT and +11,625…+12,175 Count
+to raw MI.DP. Across reciprocal visits, dirty-minus-clean included zero
+at the one-store-per-eight-load cadence. The two native references
+preserved all functional witnesses. Selected ares gave −58…+195 Count
+for clean-minus-warm SP completion with live raster. Selected Mupen
+gave +11,477…+11,702 Count, and the warm terminal CURRENT and raw
+MI.DP samples were complete at their first endpoint polls.
+
+Scope ROM SHA-256
+`d5ae20467e5704cfd7bf48968d49097596f5d6b264491a6fcd2a00ccd72077af`.
+Full candidate ROM SHA-256
+`e8f2d98bbae185fa46a3bd49ac7f04d3d10fc7c9bb6c53d9a43a1f09cae86c2a`.
+Both were built at `d3f2afa6` on main `b229abf7` with libdragon
+`e356bf3f56f7` and no test exclusions. The raw packets, signed
+comparisons, exact binaries, and input pins are kept with the scope ROM.
+
+Cold Default and same-boot warm ALL each completed 1,318 rows, with
+zero failures, unexpected skips or changed outcomes. All 165 host tests
+passed. The controller-selected 8,856-byte payload and forced-incomplete
+520-byte mailbox matched their respective USB captures optically.
+The prior LoadBlock page-offset scope passed independently on the
+same integrated candidate.
