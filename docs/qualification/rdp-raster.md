@@ -4608,3 +4608,52 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `4c44be452dcec578190a0a9f0952d62e2f7fa2f4f2415591ce16525e2c4d17fd`.
 The raw captures and signed comparisons are under
 `Accu64Validation/runs/f7df72d74cb6f95321965c2b6bd6d5d3805d3d9fce65382f5a087752665b6c0e/`.
+
+## LPR1 RGBA16 LoadBlock recurrence
+
+The [LPR1 #1510:35 profile](../rdp.md#lpr1-rgba16-loadblock-recurrence)
+uses scope ROM `a3b8001b036ece0d9d490861a6eecc098abb1a4b94da0e649d89396207f6318c` from candidate ROM
+`d788b5bfb3651d245bb3baa3a3f30322aa50a7f07225d6d4fe71c0da71fae4ae` at source revision `0a15500`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 168 visits each.
+Their raw packet SHA-256 values are
+`d0a19affac498d3bd21582fd4b52fb8432efb4357bf7afe8012e766fb5516c53` and
+`898723a80b3f79559ab8e37634af681e61cee0b756bfba1bb558faf231b2354e`.
+
+Single-load sparse TMEM deltas are 820 ticks at `0x1c0` and
+832 at `0x1c8` at both gates. Two adjacent loads have zero
+excess in all four phase/source cohorts. At `0x1c0`, four
+adjacent loads add 66…70 ticks at the +224 gate and zero at
++736, where the eight-load excess is 166…232. Sixteen loads
+add 368…370 ticks at +224 and 306…320 at +736. At `0x1c8`
+the four-adjacent excess is 70…80 and 66…80 ticks at the
+two gates respectively.
+
+Four spaced loads at `0x1c0` add 28…32 TMEM ticks over four
+adjacent loads at the early gate and 164 at the later gate.
+Their terminal CURRENT arrives 561…782 Count sooner, while the
+raw MI.DP contrast includes zero. The staggered placement changes
+when real loads meet the same command and scanline schedule. The
+measured excess depends on spacing and launch age. In the
+aligned four-load comparisons, each boot has identical RI endpoints
+at both gates. Cold A reads `007e3634 → 007f3634` and cold B
+reads `007f3634 → 007e3634`. Those snapshots leave the intervening
+refresh edges unresolved.
+
+Both selected sealed engines pass all 168 visits and report zero
+excess and zero spacing interaction in the sparse TMEM counter at
+both source offsets. Their single aligned load counts 822 ticks.
+At the shifted start their TMEM counter stays zero even for the
+active load schedules.
+
+Cold Default and warm ALL each complete 1,318 rows with
+zero unexpected outcomes or verdict changes. The original 192-visit LPO1
+scope passes on the same candidate. The controller and USB paths export
+53,836 bytes. Both the complete optical packet and the deliberately
+incomplete 460-byte cold mailbox match USB byte for byte.
+Host tests run 165 cases with four optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `62406f94c9b48f66a97eba6c9c31147841feda32b37fdfd28b7a4c37412cdd09`.
+The raw captures and signed comparisons are under
+`Accu64Validation/runs/a3b8001b036ece0d9d490861a6eecc098abb1a4b94da0e649d89396207f6318c/`.
