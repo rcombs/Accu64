@@ -8302,3 +8302,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spx1.z64 1437 00000016
 python3 -B tools/check_rdp_span_cost.py --require-complete cold-a.bin cold-b.bin
 python3 -B tools/check_rdp_span_cost.py --json cold-a.bin cold-b.bin
 ```
+
+### HVR1 horizontal VI refill phase
+
+Select **Horizontal refill phase** under #1510, or send
+`RUN 1510 0000001D` followed by `RAW 1510`. HVR1 uses DFC1's
+320-wide RGBA16 plane at `0x560000`, X/Y scale `0x0200/0x0400`,
+vertical window `0x002501FF`, and NTSC half-line 192. It keeps SP
+halted, AI empty and the DPC drained, with no commands offered.
+RI refresh stays enabled. The five geometries use closed H_START,
+`0x006C02EC`, `0x007C02FC`, `0x008C030C`, and `0x006C02EC`
+with VI_ORIGIN at `0x560010`. Both horizontal edges move together.
+Both origins read the same constant texels.
+
+The copied, warmed sampler primes a clean cache line at `0x422800`
+after the preceding line transition. It then touches `0x424800`
+through KSEG1 in both arms, keeping the last deliberate CPU RDRAM read
+fixed. The miss arm invalidates the target cache line before the
+half-line 192 edge. The resident arm leaves that line valid. A single
+shared `MFC0 Count; LW; XORI; MFC0 Count` sequence measures the
+demand. Seventeen gates run from 1,160 to 1,288 Count in steps of
+eight, relative to the midpoint of the observed edge bracket.
+Each geometry, age and cache arm is visited in forward and reverse
+order. No device reads or result writes occur inside the timed body.
+
+HVR1 exports 340 visits with raw VI bracket reads before and after the
+demand, the priming interval, actual opening/return Count, data and
+cache tags, register echoes and RI/device snapshots. The guest checks
+completion, apertures, data and quiet device guards. Latencies and
+signed contrasts are measurements. The decoder keeps nominally paired
+visits and identifies which ones intersect in measured opening phase.
+Its optional 123.25-Count phase centroids describe the excess using
+aperture midpoints. The individual edge brackets establish the phase
+uncertainty.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hvr1.z64 1510 0000001D
+python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
+```
