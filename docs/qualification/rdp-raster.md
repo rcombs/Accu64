@@ -4186,3 +4186,64 @@ failures or unexpected skips. All 165 host tests passed.
 The controller-selected run and USB RUN each passed all 48 visits.
 The controller rerun's 168,848-byte packet matched over USB and 141
 optical chunks.
+
+## SZS1 short sloping depth service
+
+Two independent direct SummerCart64 cold boots of the
+[SZS1 scope](../rdp.md#szs1-short-sloping-depth-service) each completed
+84 functional visits, 42 matched CURRENT/IRQ endpoint pairs and
+44 matched signed contrasts. The NTSC console used an Expansion Pak,
+the approved four-neutral-port receiver and the isolated EEPROM seed.
+The scope ROM SHA-256 is
+`abf5a9099e1f03621bcbdef04e2cbd1cee07a6ce94d61d31944fc2a3544af1fc`.
+The two raw packet hashes are
+`fb1441ed82e1957955fc6825459b2dcecd80ace1bc25a5a68573996341fa2918`
+and `9958b336e79dd395d3ce6672cf133d5ae810aa8d6d113732c00a9bdf21692f58`.
+
+The 4×6 taper, 4×6 rectangle and 1×6 rectangle each touched six
+8-byte color words in six rows. They painted 16, 24 and six
+pixels respectively. The 8×9 taper touched 14 words over nine
+rows. At X+1 its 44 painted pixels spanned 17 words, compared to
+14 at X+4. The +0x800 depth-plane control preserved the masks
+and had a raw-MI contrast of −105…+199 Count.
+
+| Comparisons with 32 draws | SC64 terminal CURRENT | SC64 raw MI.DP | Ares raw MI.DP |
+| --- | ---: | ---: | ---: |
+| 4×6 taper minus 4×6 matched-word rectangle | −590…−180 | −584…−376 | −1,260…−1,042 |
+| 4×9 taper minus 4×6 taper | +5,652…+5,968 | +6,043…+6,437 | +6,130…+6,350 |
+| 8×9 taper minus 4×9 taper | +464…+687 | +571…+872 | +1,235…+1,453 |
+| 12×16 taper minus 12×9 taper | +13,808…+14,127 | +14,968…+15,273 | +16,595…+16,813 |
+| 8×9 equal-depth repeats minus passing ramp | −5,294…−5,075 | −5,768…−5,371 | −108…+108 |
+| 8×9 rejected minus passing ramp | −6,256…−6,032 | −6,727…−6,425 | −108…+108 |
+| 8×9 disjoint tiles minus repeated tile | −591…−178 | −681…−377 | −108…+108 |
+
+The fully covered 4×6 equal-depth rectangle retained the red first
+shade at all 24 pixels. Its MI.DP interval was 3,832–4,039 Count
+shorter than the matching passing train. The 8×9 equal-depth taper
+retained 36 red-dominant pixels and had four green-dominant and four
+even-hue pixels, with the same 44-pixel depth mask as the ramp.
+The near-clear arm left the planes unpainted. The disjoint arm
+painted 1,408 pixels across 448 words, 44 pixels in 14 words per
+tile. The raw records preserve the 1/8/32 series and the independent
+first and terminal brackets, including first polls that are already
+at END.
+
+Ares and Mupen64Plus under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+passed all 84 functional visits on the same ROM. Ares matched the
+4-pixel row-increase contrast and overcharged both fixed-height
+width increments. Its equal-depth, rejected and disjoint contrasts
+span zero. Mupen64Plus also returned intervals spanning zero for
+the geometry, depth and placement contrasts.
+
+The unified candidate `4a471c51` (ROM SHA-256
+`a7371c22a85fdca048a295268e8eebd34c3b715645afd49fab3b2227dcd41378`)
+completed 1,318 cold Default rows and 1,318 warm ALL rows with
+zero failures or unexpected skips. All 165 host tests passed.
+The cold #534 first bracket was 80,062–80,079 Count against a
+lower bound of 80,066. That row uses its documented observation
+result for an overlapping boundary. The warm bracket was fully
+in range at 80,095–80,112 Count and produced a timing verdict.
+The controller-selected rerun and USB RUN each completed all 84
+visits. The controller rerun's 45,788-byte packet matched USB
+over 98 optical chunks.
