@@ -32,6 +32,7 @@
 #include "icache_fill_layout.h"
 #include "rdp_current_response.h"
 #include "rdp_medium_row_layout.h"
+#include "rdp_matched_placement_layout.h"
 #include "icache_redirect_collision_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
@@ -333,6 +334,8 @@ enum {
 enum {
     ACCU_paced_scanout_OFFSET = 0x0ed80, ACCU_paced_scanout_BYTES = 0x25800,
     ACCU_mapped_sp_packet_OFFSET = 0x40000, ACCU_mapped_sp_packet_BYTES = 0x34400,
+    ACCU_matched_placement_code_OFFSET = 0x40000, ACCU_matched_placement_code_BYTES = MCP_CODE_BYTES,
+    ACCU_matched_placement_live_OFFSET = 0x41800, ACCU_matched_placement_live_BYTES = MCP_LIVE_BYTES,
     ACCU_matched_fetch_work_OFFSET = 0x35ac0, ACCU_matched_fetch_work_BYTES = 0xb000,
     ACCU_matched_fetch_release_OFFSET = 0x40ac0, ACCU_matched_fetch_release_BYTES = 0x400,
     ACCU_matched_fetch_code_OFFSET = 0x41000, ACCU_matched_fetch_code_BYTES = ACCU_MATCHED_FETCH_CODE_BYTES,
