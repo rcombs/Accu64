@@ -2287,3 +2287,51 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `847704a40fc6905336c6b3e8b13cf92018db12db7c80cbafc342f0daddde06b1`.
 The ROM, packets and signed comparisons are under
 `Accu64Validation/runs/f27f33b414a20c0addbd45ee3eb5a1b8bfb53ccc8ae84c520ec9524ead0ab67a/`.
+
+## Conversion operands and FPRs
+
+The [COV1 #797:14 profile](../cpu.md#conversion-operands-and-fprs)
+uses scoped ROM
+`09e02b02218401a21140240600dc92ba75491faec15589ec3cddb24973f7d547`.
+Both 30-second-off direct SummerCart64 Expansion Pak boots passed all 64
+visits. The timed loop and Count bracket PCs match CBS1. The cached body
+starts at `0x801ab7a0`.
+
+Both reciprocal visits on both boots give the following CPU clocks over
+64 loop iterations.
+
+| Arm | Tail NOP | NOP after first | Signed difference |
+|---|---:|---:|---:|
+| Four conversions, original destination order | 3,461 | 3,397 | −64 |
+| Four conversions, first two destinations swapped | 3,461 | 3,461 | 0 |
+| Four equal values, either sign and exactness | 3,461 | 3,397 | −64 |
+| Two conversions, f0→f1 | 2,949 | 2,885 | −64 |
+| Two conversions, f0→f2 | 2,949 | 2,885 | −64 |
+| Two conversions, f4→f2 | 2,885 | 2,885 | 0 |
+| Two conversions, f2→f0 | 2,885 | 2,885 | 0 |
+
+All four combinations of source-register order and preloaded value order
+agree within each destination order. Swapping the destination fields alone
+reproduces the original CBS1 first-pair swap. The three additional
+two-conversion pairs all use f8 then f9 and preserve both source values,
+the instruction slots and Count brackets. Only the pair writing f0
+first saves a clock per iteration when separated. That matches the
+unused-FT hypothesis for these three pairs, using normal TRUNC.W.S
+encodings. Each visit checks the active results and inactive FPR
+sentinels.
+
+The 52 timing visits that preceded the F0 crossover have the same
+whole-clock results and FCSR values on both amended boots.
+Sealed ares and Mupen under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+pass all 64 visits on the exact ROM. Both give 3,397 clocks for every
+four-conversion placement and 2,885 for every two-conversion placement.
+
+Addressed request SHA-256
+`79cac5b393520c0be705fed892f913386117907bb91edc84a2ef07d541dde008`.
+Raw Count triples, signed comparisons and loaded component identities
+are in `Accu64Validation/runs/09e02b02218401a21140240600dc92ba75491faec15589ec3cddb24973f7d547/`.
+
+The amended candidate's cold Default and warm ALL each complete 1,318
+rows with zero outcome changes against the qualified main base. Host
+tests run 165 cases with four optional scanner-dependent skips.
