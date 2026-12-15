@@ -80,8 +80,9 @@ static DTI_CODE void dti_install(uint32_t *code, unsigned gaps)
     accu_install_code(code, image, sizeof image);
 }
 
-static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, const uint32_t *alias,
-                                 const struct dct_clock *c, bool independent, unsigned records)
+static DTI_CODE void dti_payload_layout(struct dti_row *r, const uint32_t *target, const uint32_t *alias,
+                                        const struct dct_clock *c, bool independent, unsigned records,
+                                        bool mirror_first, unsigned odd_alias)
 {
     const uint32_t base = (uintptr_t)target;
     const volatile uint32_t *const ram = UncachedAddr(target);
@@ -97,7 +98,8 @@ static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, cons
             const unsigned bit = 1u << l;
             const unsigned index = g * DCT_ACTIVE_LINES + l;
             const uint32_t phys = PhysicalAddr(target) + g * DCT_STRIDE + l * DCT_LINE;
-            const uint32_t before = phys + (r->alias & bit ? DCT_ALIAS : 0);
+            const unsigned aliases = g & 1 ? odd_alias : r->alias;
+            const uint32_t before = phys + (aliases & bit ? DCT_ALIAS : 0);
             const uint32_t pre = c->pre_tags[index], post = c->post_tags[index];
             r->tag_errors += (r->invalid & bit) ? (pre & 0xc0) != 0 :
                              (pre & 0xffffffc0u) != (((before >> 4) & 0xffffff00u) | 0xc0);
@@ -110,7 +112,7 @@ static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, cons
         const unsigned line = (4 * i % DCT_STRIDE) / DCT_LINE;
         const bool written = i < records * DCT_STRIDE / 4 && i % 4 == 0 && (r->dirty & (1u << line));
         const uint32_t x = ram[i], y = backing[i];
-        r->data_errors += x != dct_demand(base, i);
+        r->data_errors += x != dct_demand_word(base, i, mirror_first);
         r->data_errors += y != (dct_victim(i) ^ (written ? 0xffffu : 0));
         hd = dct_hash_word(hd, x);
         hv = dct_hash_word(hv, y);
@@ -126,6 +128,12 @@ static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, cons
         r->flags |= DCT_BAD_DATA;
     if (r->tag_errors)
         r->flags |= DCT_BAD_TAG;
+}
+
+static inline void dti_payload(struct dti_row *r, const uint32_t *target, const uint32_t *alias,
+                               const struct dct_clock *c, bool independent, unsigned records)
+{
+    dti_payload_layout(r, target, alias, c, independent, records, false, r->alias);
 }
 
 static DTI_CODE void dti_measure(struct dti_row *r, const struct dti_report *report, uint32_t *code)

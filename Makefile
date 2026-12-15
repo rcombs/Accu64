@@ -114,7 +114,7 @@ late_test_objects += build/cop1_cache_triples_program.o
 late_test_objects += build/icache_demand_repeat.o build/icache_demand_repeat_program.o build/icache_demand_locality_program.o
 late_test_objects += build/cop1_load_spacing_program.o build/cop1_triple_issue_program.o
 late_test_objects += build/cop1_load_arithmetic_program.o build/cop1_refill_overlap_program.o build/fixture_dcache_word_store.o build/fixture_dcache_store_scanline.o build/cop1_grouped_interlocks_program.o build/cop1_refill_recurrence_program.o
-late_test_objects += build/cop1_conversion_throughput_program.o build/cop1_conversion_boundary_program.o
+late_test_objects += build/cop1_conversion_throughput_program.o build/cop1_conversion_boundary_program.o build/cop1_integer_backedge_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc

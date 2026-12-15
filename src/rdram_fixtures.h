@@ -22,6 +22,7 @@
 #define ACCU_MATCHED_FETCH_OFFER_CODE_BYTES 0x300
 #define ACCU_RASTER_FOOTPRINT_CODE_OFFSET 0x8000
 #define ACCU_RASTER_FOOTPRINT_CODE_BYTES 0x280
+#define ACCU_INTEGER_BACKEDGE_CODE_BYTES 0x440
 
 #ifndef __ASSEMBLER__
 #include "dcache_tlb_alias_layout.h"
@@ -477,6 +478,9 @@ enum {
     ACCU_fill_end_code_OFFSET = 0x0b600, ACCU_fill_end_code_BYTES = 0x400,
     ACCU_fill_end_work_OFFSET = ACCU_fill_end_code_OFFSET + ACCU_fill_end_code_BYTES,
     ACCU_fill_end_work_BYTES = 0x90,
+    /* Keep the refill observer's I-cache indices with room for a second body. */
+    ACCU_integer_backedge_code_OFFSET = ACCU_fill_end_code_OFFSET + 0x4000,
+    ACCU_integer_backedge_code_BYTES = ACCU_INTEGER_BACKEDGE_CODE_BYTES,
     ACCU_fill_geometry_far_OFFSET = 0x8ed80, ACCU_fill_geometry_far_BYTES = ACCU_timed_scanout_BYTES,
 };
 ACCU_SCRATCH_BEFORE(timed_scanout, timed_pixels);
@@ -487,6 +491,7 @@ ACCU_SCRATCH_BEFORE(retrace_queues_work, retrace_title_work);
 ACCU_SCRATCH_BEFORE(retrace_title_work, retrace_receive_work);
 ACCU_SCRATCH_BEFORE(retrace_receive_work, fill_end_code);
 ACCU_SCRATCH_BEFORE(fill_end_code, fill_end_work);
+ACCU_SCRATCH_BEFORE(fill_end_work, integer_backedge_code);
 ACCU_SCRATCH_BEFORE(fill_end_work, timed_scanout);
 ACCU_SCRATCH_BEFORE(timed_commands, fill_geometry_far);
 ACCU_SCRATCH_BEFORE(fill_geometry_far, probe_packet);
@@ -594,6 +599,7 @@ enum {
     ACCU_index_spacing_runner_OFFSET = ACCU_INDEX_SPACING_RUNNER_OFFSET, ACCU_index_spacing_runner_BYTES = 0x400,
     ACCU_dcache_index_sample_OFFSET = 0x1c778, ACCU_dcache_index_sample_BYTES = 0x84,
 };
+ACCU_SCRATCH_BEFORE(integer_backedge_code, cop1_cache_window);
 
 ACCU_SCRATCH_BEFORE(dcache_scratch, dcache_index_sample);
 ACCU_SCRATCH_BEFORE(mapped_sp_packet, opaque_workspace);

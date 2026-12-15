@@ -128,7 +128,14 @@ static inline bool dct_dirty(unsigned mode, unsigned line)
     return mode == DCT_DIRTY || (mode == DCT_MIXED && line == 1);
 }
 
-static DCT_CODE void dct_seed(uint32_t *target, uint32_t *alias)
+static inline uint32_t dct_demand_word(uint32_t base, unsigned i, bool mirror_first)
+{
+    /* The first line can expose the same link at both word offsets. */
+    const bool mirror = mirror_first && i % (DCT_STRIDE / 4) == DCT_FP_OFFSET / 4;
+    return dct_demand(base, i - mirror);
+}
+
+static DCT_CODE void dct_seed_layout(uint32_t *target, uint32_t *alias, bool mirror_first)
 {
     data_cache_hit_writeback_invalidate(target, DCT_BYTES);
     data_cache_hit_writeback_invalidate(alias, DCT_BYTES);
@@ -138,10 +145,15 @@ static DCT_CODE void dct_seed(uint32_t *target, uint32_t *alias)
     ram[DCT_BYTES / 4] = backing[DCT_BYTES / 4] = ~DCT_GUARD;
     const uint32_t base = (uintptr_t)target;
     for (unsigned i = 0; i < DCT_BYTES / 4; ++i) {
-        ram[i] = dct_demand(base, i);
+        ram[i] = dct_demand_word(base, i, mirror_first);
         backing[i] = dct_victim(i);
     }
     __asm__ volatile("sync" ::: "memory");
+}
+
+static inline void dct_seed(uint32_t *target, uint32_t *alias)
+{
+    dct_seed_layout(target, alias, false);
 }
 
 static DCT_CODE void dct_check_payload(struct dct_row *r, uint32_t *target, uint32_t *alias)

@@ -1,9 +1,15 @@
 #include "cop1_cache_triples_layout.h"
 
+#ifndef DCT_IMAGE_BYTES
+#define DCT_IMAGE_BYTES DCT_CODE_BYTES
+#endif
+
     .set push
     .set noreorder
     .set noat
-#if defined DCT_RECURRENCE_PROFILE
+#if defined DCT_BACKEDGE_PROFILE
+    .section .rodata.accu64.after_scopes.final.113.integer_backedge,"a",@progbits
+#elif defined DCT_RECURRENCE_PROFILE
     .section .rodata.accu64.after_scopes.final.106.refill_recurrence,"a",@progbits
 #elif defined DCT_REFILL_PROFILE
     .section .rodata.accu64.after_scopes.final.103.refill_overlap,"a",@progbits
@@ -31,7 +37,7 @@ accu_triples_image:
     bal     1f
      move   $s0,$a3
 1:  addiu   $t0,$ra,accu_triples_image-1b
-    addiu   $t1,$t0,DCT_CODE_BYTES
+    addiu   $t1,$t0,DCT_IMAGE_BYTES
 2:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,2b
@@ -87,6 +93,13 @@ accu_triples_image:
     addiu   $t0,$t0,DCT_LINE
     bnez    $t1,2b
      addiu  $t5,$t5,4
+#ifdef DCT_BACKEDGE_PROFILE
+    /* The low mask starts with even records. Bits 12–14 carry its
+       XOR with the odd mask, without touching the high record count. */
+    srl     $t7,$a1,12
+    andi    $t7,$t7,7
+    xor     $a1,$a1,$t7
+#endif
     addiu   $t6,$t6,-1
     bnez    $t6,1b
      addiu  $t4,$t4,DCT_STRIDE
@@ -156,6 +169,10 @@ accu_triples_image:
     or      $t3,$t3,$t4
     beqz    $t3,.Ledge
      subu   $t3,$t2,$t8
+#ifdef DCT_BACKEDGE_PROFILE
+    .globl irb_timeout
+irb_timeout:
+#endif
     bgez    $t3,.Lreturn
      addiu  $v0,$zero,1
     move    $t9,$t0
@@ -170,8 +187,10 @@ accu_triples_image:
     addiu   $t4,$t2,DCT_LAUNCH-128
 #ifdef DCT_RECURRENCE_PROFILE
     srl     $a1,$a1,16
+#ifndef DCT_BACKEDGE_PROFILE
     nop
     nop
+#endif
 #elif defined DCT_REFILL_PROFILE
     srl     $t3,$a1,16
     addu    $a0,$a0,$t3
@@ -188,7 +207,10 @@ accu_triples_image:
     sw      $t1,DCT_BEFORE+4($s0)
     sw      $t2,DCT_BEFORE+8($s0)
 
-#ifdef DCT_RECURRENCE_PROFILE
+#if defined DCT_BACKEDGE_PROFILE
+    /* The three alternating-mask instructions occupy the removed NOP
+       slots before the launch gate, preserving the copied body PCs. */
+#elif defined DCT_RECURRENCE_PROFILE
     nop
 #else
     addiu   $a1,$zero,DCT_RECORDS
@@ -262,6 +284,10 @@ rrp_backedge:
 #endif
     bnez    $a1,accu_triples_loop
      addu   $t8,$t8,$t6
+#ifdef DCT_BACKEDGE_PROFILE
+    .globl irb_close
+irb_close:
+#endif
     mfc0    $s6,$9
 #ifdef DCT_REFILL_PROFILE
     nop
@@ -347,6 +373,10 @@ rrp_last_witness:
     ld      $gp,80($sp)
     jr      $ra
      addiu  $sp,$sp,96
-    .org accu_triples_image + DCT_CODE_BYTES
+#ifdef DCT_BACKEDGE_PROFILE
+    .globl irb_code_end
+irb_code_end:
+#endif
+    .org accu_triples_image + DCT_IMAGE_BYTES
 accu_triples_end:
     .set pop

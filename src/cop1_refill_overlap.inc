@@ -66,15 +66,16 @@ static RSO_CODE void rso_install(uint32_t *code, unsigned advance, bool independ
     accu_install_code(code, image, sizeof image);
 }
 
-static RSO_CODE void rso_sample(struct rso_row *r, uint32_t *code, struct rso_observer *live,
-                                uint32_t scan, unsigned masks, unsigned records)
+static RSO_CODE void rso_sample_layout(struct rso_row *r, uint32_t *code, struct rso_observer *live,
+                                       uint32_t scan, unsigned masks, unsigned records,
+                                       bool mirror_first, unsigned odd_alias)
 {
     uint32_t *const target = (void *)(ACCU_SCRATCH(cop1_cache_window) + DCT_TARGET_OFFSET);
     uint32_t *const alias = target + DCT_ALIAS / sizeof *target;
     struct dti_row *const d = &r->dti;
     struct mix_state state;
     memset(live, 0, sizeof *live);
-    dct_seed(target, alias);
+    dct_seed_layout(target, alias, mirror_first);
     if (!dct_devices(&state, scan, d->visible)) {
         d->flags = DCT_BAD_SETUP;
         return;
@@ -105,7 +106,7 @@ static RSO_CODE void rso_sample(struct rso_row *r, uint32_t *code, struct rso_ob
         d->flags |= DCT_BAD_SETUP;
     d->mi_after = state.mi;
     d->ri_after = state.ri;
-    dti_payload(d, target, alias, c, r->independent, records);
+    dti_payload_layout(d, target, alias, c, r->independent, records, mirror_first, odd_alias);
     d->data_errors += r->tail_value != dct_demand((uintptr_t)target, (DCT_BYTES - DCT_LINE) / 4);
     d->data_errors += c->reserved != dct_float(records - 1, false);
     const uint32_t tail = PhysicalAddr(target) + DCT_BYTES - DCT_LINE;
@@ -116,6 +117,12 @@ static RSO_CODE void rso_sample(struct rso_row *r, uint32_t *code, struct rso_ob
         d->flags |= DCT_BAD_DATA;
     if (d->tag_errors)
         d->flags |= DCT_BAD_TAG;
+}
+
+static inline void rso_sample(struct rso_row *r, uint32_t *code, struct rso_observer *live,
+                              uint32_t scan, unsigned masks, unsigned records)
+{
+    rso_sample_layout(r, code, live, scan, masks, records, false, r->dti.alias);
 }
 
 static RSO_CODE void rso_measure(struct rso_row *r, const struct rso_report *report, uint32_t *code)
