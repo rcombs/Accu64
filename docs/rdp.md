@@ -5710,6 +5710,50 @@ unchanged color and depth, and all source and surface guards.
 
 [Console qualification](qualification/rdp-raster.md#empty-textured-triangles-during-mapped-uploads)
 
+#### Populated 0E tile pairs during mapped uploads
+
+Select **Populated 0E tile pairs** in #1510 or send
+`RUN 1510 0000001E` followed by `RAW 1510`. PTP1 crosses populated
+and degenerate 0E pairs with masked and active uploads, at 4 and 12
+pairs per offer. Each populated pair covers an 80×20 patch with two
+complementary triangles and a shared diagonal of −4 pixels per row.
+Groups tile adjacent patches, three across, alternating which triangle
+is issued first. The triangles sample a generated texel with red and green
+shades. The render target is a 320-wide RGBA16 image at the 2 KiB-aligned
+address `0x580000` with one-cycle mode `EF882C3F 00552048`.
+
+A settled primer clears the target and preloads the generated 3,200-byte
+texture from `0x57D1C0`. Its width-one RGBA16 source and tile 7 at TMEM
+zero use the LBC1 DXT-103 encoding. Each 344-byte group contains PipeSync,
+LoadSync, a LoadBlock or one NoOp qword, and the same two 0E slots.
+Short and long lists share their first four groups verbatim. A single
+mapped END exposes the entire selected list through its final FullSync.
+SP stays halted and the CPU observer runs from the warmed, fixed
+raster sampler.
+
+The active vertical window stays programmed in all visits. Closed and
+visible H_START launch at half-line 192. A third setup keeps H_START
+open and launches in vertical blank at half-line 24. The latter keeps
+scanout configured through completion, so long raster arms can cross
+into the visible window.
+
+Three independent observers retain CURRENT at the early +768 and +3072
+Count taps, terminal CURRENT, and raw MI.DP. Endpoint DPC_TMEM reads are
+outside each observer aperture. The 144 visits preserve raw Count and
+beam stamps, command and texture checksums, both per-patch color markers,
+the full settled color hash, guards, the fresh interrupt, and ACK. The
+guest checks the painted footprint, source, device state, and launch
+controls. The decoder reports signed timing and DPC_TMEM contrasts for
+the four work combinations, their interaction and the 12-minus-4 group
+comparison.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ptp1.z64 1510 0000001E
+python3 -B tools/check_rdp_populated_tile_pairs.py --check cold-a.bin > cold-a.json
+```
+
+[Console qualification](qualification/rdp-raster.md#ptp1-populated-0e-tile-pairs)
+
 #### LoadBlock with stale VI_CURRENT
 
 Select **LoadBlock live beam** in #1510's C-up Options, or send
