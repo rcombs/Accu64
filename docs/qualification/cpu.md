@@ -1796,3 +1796,62 @@ is retained separately.
 
 The scope, ELF, raw packets and signed comparisons are under
 `Accu64Validation/runs/ead108778aad005ac43cad6a85927f25a922a400ff65e0c98e6cfe1ee92ee198/`.
+
+## Dependent triple issue and writeback
+
+The [DTI1 #797:5 profile](../cpu.md#dependent-triple-issue-and-writeback)
+uses scope ROM
+`a06320d5fb4012a0d0de678f1334134e8af80e11944e968dbad8213599efb16a` from candidate ROM
+`857b44e0c0782244bb0e63bdd55af52ba13fdb5db209951d7da7a4b6097e2458`. Code revision `9f4b247`
+uses libdragon `e356bf3f56f7`. Two 30-second-off, direct
+SummerCart64 NTSC Expansion Pak boots passed all 184 visits each.
+Their raw packets are
+`b44f012dcde1dfa1d2fe1454bd40f04d69b53a100bd965a7b1fd1d0f2663148d` and
+`8cb72bb420c56b71b2880612a59363539e0094d2aa52be078c3c07887480c434`.
+
+The adjacent resident loop takes 338 Count on hardware
+for 32 records. The table gives signed issue timing after spacing
+minus the adjacent schedule, paired within each visit, scanout
+condition and address direction.
+
+| Spaced edge | N64 resident | N64 clean, empty V | N64 clean, visible | Ares resident | Mupen resident |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LW to independent SW | +0 | -47…-45 | -17…-1 | -16 | +0 |
+| SW to same-address LW | -16 | -46…-45 | -16…+8 | -16 | -16 |
+| LWC1 to MFC1 | -16 | -49…-47 | -16…-1 | -16 | +0 |
+| All three edges | -32 | -95…-92 | -17…-2 | -48 | -16 |
+
+Invalid indices minus clean aliases give -1…+1 Count with
+empty V and -15…+15 with visible scanout across the matching
+gap schedules. With just one aliased operand per
+record and the adjacent schedule, first-only misses cost +583…+706
+Count relative to resident and last-only misses cost +535…+650.
+Visible-minus-empty costs +317…+333 Count for adjacent clean aliases.
+
+The writeback table uses only visible visits and subtracts the
+matching all-clean-alias issue span. One dirty victim means one
+per record. First, middle and last refer to issue order in both
+address directions.
+
+| Dirty victims | N64 | Ares | Mupen |
+| --- | ---: | ---: | ---: |
+| First | +560…+584 | +704 | +688 |
+| Middle | +569…+589 | +704 | +704 |
+| Last | +575…+603 | +744 | +744 |
+| All | +1536…+1557 | +2152 | +2136 |
+
+Refill and writeback contrasts have larger spreads than the
+resident issue measurements. The packet preserves the separate
+Count stamps before and after SYNC so the comparison can retain
+issue and drain independently.
+
+Both exact emulator references passed all functional guards with lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`f275a514b310b5f731719d4a61c2af2712f0f9611f901e2ac4f285a1f1cba943`.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes. All 165 host tests passed. The 36,148-byte
+controller-selected export and the 344-byte incomplete
+cold mailbox matched USB. The same ROM passed the original 32-visit
+DCT1 scope. Source, raw packets and signed comparisons are under
+`Accu64Validation/runs/a06320d5fb4012a0d0de678f1334134e8af80e11944e968dbad8213599efb16a/`.
