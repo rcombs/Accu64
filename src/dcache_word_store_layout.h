@@ -1,0 +1,27 @@
+#ifndef ACCU64_DCACHE_WORD_STORE_LAYOUT_H
+#define ACCU64_DCACHE_WORD_STORE_LAYOUT_H
+
+#include "../tests/dcache_zero_phase/layout.h"
+
+#define WVS_CODE_BYTES 0x4000
+#define WVS_BODY_OFFSET 0x400
+#define WVS_LINES (WINDOW_BYTES / LINE_BYTES)
+#define WVS_MAX_GAP 48
+#define WVS_DELAY 512
+#define WVS_DIRTY 20
+#define WVS_OPEN 24
+#define WVS_FIRST 28
+#define WVS_EIGHTH 32
+#define WVS_LAST_OPEN 36
+#define WVS_LAST 40
+#define WVS_BODY_CLOSE 44
+#define WVS_SYNC 48
+#define WVS_END_BEAM 52
+#define WVS_END_COUNT 56
+#define WVS_PRE_TAGS 60
+#define WVS_POST_TAGS (WVS_PRE_TAGS + 4 * WVS_LINES)
+#define WVS_PRE_WORDS (WVS_POST_TAGS + 4 * WVS_LINES)
+#define WVS_PRIME (WVS_PRE_WORDS + 8)
+#define WVS_LIVE_BYTES (WVS_PRIME + 4)
+
+#endif

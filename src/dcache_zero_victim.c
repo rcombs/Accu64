@@ -4,8 +4,10 @@
 #define PROBE_ID ACCU_DCACHE_ZERO_VICTIM
 #define PROBE_WORKSPACE dcache_zero_victim
 #include "dcache_zero_phase.inc"
+#include "dcache_word_store.inc"
 
 ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
-    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", victim_select,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1472),
     {0},
 };
