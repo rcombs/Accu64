@@ -108,7 +108,7 @@ late_test_objects += build/cp0_state_semantics.o build/cp0_state_program.o
 late_test_objects += build/rsp_scalar_semantics.o
 late_test_objects += build/cop1_modes_semantics.o
 late_test_objects += build/rdp_wrap_program.o
-late_test_objects += build/rdp_matched_placement_program.o build/rdp_successor_primer_program.o build/rdp_sparse_writer_program.o build/rdp_cache_pressure_program.o build/rdp_triangle_pipeline_program.o build/rdp_isolated_fill_program.o
+late_test_objects += build/rdp_matched_placement_program.o build/rdp_successor_primer_program.o build/rdp_sparse_writer_program.o build/rdp_cache_pressure_program.o build/rdp_triangle_pipeline_program.o build/rdp_isolated_fill_program.o build/rdp_terminal_burst_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc

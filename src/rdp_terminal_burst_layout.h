@@ -1,0 +1,29 @@
+#ifndef ACCU64_RDP_TERMINAL_BURST_LAYOUT_H
+#define ACCU64_RDP_TERMINAL_BURST_LAYOUT_H
+
+#define TB_TRACE_OFFSET 0x4c000
+#define TB_CODE_BYTES 0x400
+#define TB_EVENTS 64
+#define TB_EVENT_BYTES 52
+#define TB_STEP 128
+#define TB_LIMIT 2000000
+
+#define TB_START 0
+#define TB_END 4
+#define TB_PORT 8
+#define TB_MASK 12
+#define TB_TARGET 16
+#define TB_PREVIOUS 20
+#define TB_BEAM 24
+#define TB_EDGE_LO 28
+#define TB_EDGE_HI 32
+#define TB_OFFER_LO 36
+#define TB_OFFER_HI 40
+#define TB_POLLS 44
+#define TB_USED 48
+#define TB_BEAM_END 52
+#define TB_FINAL 64
+#define TB_TRACE 80
+#define TB_TRACE_BYTES (TB_TRACE + TB_EVENTS * TB_EVENT_BYTES)
+
+#endif

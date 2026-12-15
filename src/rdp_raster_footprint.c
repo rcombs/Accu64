@@ -443,6 +443,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_cache_pressure.inc"
 #include "rdp_triangle_pipeline.inc"
 #include "rdp_isolated_fill.inc"
+#include "rdp_terminal_burst.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -487,6 +488,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_triangle_pipeline(result);
     else if (profile == ACCU_RDP_PUBLICATION_ISOLATED_FILL)
         raster_isolated_fill(result);
+    else if (profile == ACCU_RDP_PUBLICATION_TERMINAL_BURST)
+        raster_terminal_burst(result);
     else
         edge_coverage_dispatch(result);
 }
