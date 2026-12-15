@@ -2158,3 +2158,18 @@ The integrated ROM `8dc970097d2ba5e76e9241bc4c693d325409015ded4b2376a95ae9073d0d
 batches. The archive contains the raw captures, signed intervals,
 validated source and emulator build identities.
 [Scope and decoder](../contention.md#sp-interrupt-and-cause-sampling-phase)
+
+## CPU SIG0 yield across inert task kinds
+
+Two direct original-console cold boots of scoped ROM `1ea67e9339adf3aa5d6b1b785120f4860f713e51af995852681cd42d15004893`
+pass all 600 visits each. The CPU HALT release opens at target
++15 Count on the anchored phase grid. At planned +64 the
+original DMEM result remains present at 35–52 Count,
+the CPU writes SET_SIG0 at 67–69 and the worker yields.
+This holds in the idle and mapped-DPC arms for all three task
+kinds. The original SIP1 scope and the full cold and warm
+suites pass. USB and optical capture identity and payload agree.
+
+The validation archive `runs/1ea67e9339adf3aa5d6b1b785120f4860f713e51af995852681cd42d15004893` retains the ROM, ELF,
+two physical captures, signed comparisons, pinned native results
+and addressed handoff SHA-256 `0c952da21374fdbb835135a94dce8bebaa82106b120c25ad9c63ef27d2c35b9f`.
