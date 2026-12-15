@@ -85,6 +85,23 @@ static SHORT_Z_CODE bool short_z_prime(const struct short_z_row *r)
     return !(*mi & MI_DP) && dp[2] == PRESS_PRIMER + sizeof select_depth && !(dp[3] & DPC_IDLE_MASK);
 }
 
+static inline void short_z_triangle(uint32_t *tri, unsigned x, unsigned y, unsigned width,
+                                    unsigned height, bool right, uint32_t slope, bool green,
+                                    uint32_t depth)
+{
+    const unsigned bottom = (y + height) * 4;
+    memset(tri, 0, SHORT_Z_BYTES);
+    tri[0] = 0x0f000000 | (right ? 0 : 0x00800000) | bottom;
+    tri[1] = (bottom << 16) | y * 4;
+    tri[2] = tri[6] = (x + (right ? 0 : width)) << 16;
+    tri[4] = (x + (right ? width : 0)) << 16;
+    tri[3] = tri[7] = slope;
+    tri[8] = green ? 0x000000f0 : 0x00f00000;
+    tri[9] = 0x000000ff;
+    tri[25] = 0x00010000;
+    tri[40] = depth;
+}
+
 static SHORT_Z_CODE void short_z_list(struct short_z_row *r)
 {
     uint32_t *const list = pressure_ram(PRESS_COMMAND);
@@ -96,21 +113,8 @@ static SHORT_Z_CODE void short_z_list(struct short_z_row *r)
     for (unsigned i = 0; i < r->draws; ++i, tri += SHORT_Z_BYTES / 4) {
         const unsigned x = r->x + (r->tiled ? i % SHORT_Z_COLS * SHORT_Z_X_STEP : 0);
         const unsigned y = r->y + (r->tiled ? i / SHORT_Z_COLS * SHORT_Z_Y_STEP : 0);
-        const unsigned bottom = (y + r->height) * 4;
-        const unsigned major = (x + (right ? r->width : 0)) << 16;
-        const unsigned minor = (x + (right ? 0 : r->width)) << 16;
-        memset(tri, 0, SHORT_Z_BYTES);
-        tri[0] = 0x0f000000 | (right ? 0 : 0x00800000) | bottom;
-        tri[1] = (bottom << 16) | y * 4;
-        tri[2] = tri[6] = minor;
-        tri[4] = major;
-        tri[3] = tri[7] = r->slope;
-        /* Both histories start red and use the same green shade
-           thereafter. Near-clear visits replay the full ramp bytes. */
-        tri[8] = i ? 0x000000f0 : 0x00f00000;
-        tri[9] = 0x000000ff;
-        tri[25] = 0x00010000;
-        tri[40] = PIPE_DEPTH_INITIAL - (r->history == SHORT_Z_EQUAL ? 0 : i * PIPE_DEPTH_STEP);
+        short_z_triangle(tri, x, y, r->width, r->height, right, r->slope, i != 0,
+                         PIPE_DEPTH_INITIAL - (r->history == SHORT_Z_EQUAL ? 0 : i * PIPE_DEPTH_STEP));
     }
     tri[0] = 0xe9000000;
     tri[1] = 0;
@@ -226,17 +230,11 @@ static SHORT_Z_CODE void short_z_launch(struct short_z_row *r)
     }
 }
 
-static SHORT_Z_CODE void short_z_trial(struct short_z_row *r)
+static SHORT_Z_CODE bool short_z_finish(struct short_z_row *r)
 {
-    if (!quiet() || !short_z_prime(r)) {
-        r->errors |= BAD_SETUP;
-        return;
-    }
-    short_z_list(r);
-    short_z_launch(r);
     if (!accu_rdp_wait_dp()) {
         r->errors |= BAD_IRQ;
-        return;
+        return false;
     }
     r->start = dp[0];
     r->end = dp[1];
@@ -258,7 +256,19 @@ static SHORT_Z_CODE void short_z_trial(struct short_z_row *r)
         r->vi_control != VI_CONTROL || r->vi_origin != PRESS_SCAN ||
         r->vi_width != PRESS_WIDTH || r->h_start != H_OPEN || r->v_start != V_WINDOW)
         r->errors |= BAD_ORDER;
-    short_z_surface(r);
+    return true;
+}
+
+static SHORT_Z_CODE void short_z_trial(struct short_z_row *r)
+{
+    if (!quiet() || !short_z_prime(r)) {
+        r->errors |= BAD_SETUP;
+        return;
+    }
+    short_z_list(r);
+    short_z_launch(r);
+    if (short_z_finish(r))
+        short_z_surface(r);
 }
 
 static SHORT_Z_CODE void short_z_pairs(struct short_z_packet *p)
@@ -282,6 +292,23 @@ static SHORT_Z_CODE void short_z_pairs(struct short_z_packet *p)
                 p->flags |= BAD_PAIR;
         }
     }
+}
+
+static SHORT_Z_CODE bool short_z_video(void)
+{
+    uint32_t *const tex = pressure_ram(PRESS_TEXTURE);
+    uint32_t *const scan = pressure_ram(PRESS_SCAN);
+    for (unsigned i = 0; i < 16; ++i)
+        tex[i] = 0xd687d687;
+    for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
+        scan[i] = 0x39cf39cf;
+    data_cache_hit_writeback(tex, 64);
+    data_cache_hit_writeback(scan, PRESS_PIXELS * 2);
+    fence();
+    if (!texture_scanout_video(PRESS_SCAN, H_OPEN))
+        return false;
+    accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_triangle_pipeline_image, TP_CODE_BYTES);
+    return true;
 }
 
 static SHORT_Z_CODE void raster_short_depth(struct accu_result *result)
@@ -317,20 +344,10 @@ static SHORT_Z_CODE void raster_short_depth(struct accu_result *result)
     p->tile_y = SHORT_Z_Y_STEP;
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
-    uint32_t *const tex = pressure_ram(PRESS_TEXTURE);
-    uint32_t *const scan = pressure_ram(PRESS_SCAN);
-    for (unsigned i = 0; i < 16; ++i)
-        tex[i] = 0xd687d687;
-    for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
-        scan[i] = 0x39cf39cf;
-    data_cache_hit_writeback(tex, 64);
-    data_cache_hit_writeback(scan, PRESS_PIXELS * 2);
-    fence();
-    if (!texture_scanout_video(PRESS_SCAN, H_OPEN)) {
+    if (!short_z_video()) {
         p->flags = BAD_SETUP;
         goto done;
     }
-    accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_triangle_pipeline_image, TP_CODE_BYTES);
     for (unsigned visit = 0; visit < SHORT_Z_VISITS; ++visit) {
         for (unsigned i = 0; i < SHORT_Z_ARMS; ++i) {
             const unsigned arm = visit ? SHORT_Z_ARMS - 1 - i : i;

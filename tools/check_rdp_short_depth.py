@@ -57,6 +57,26 @@ def row_words(mask, x):
     return len({(x + bit) // 4 for bit in range(mask.bit_length()) if mask & (1 << bit)})
 
 
+def decode_row(raw, row):
+    row["masks"] = raw[len(ROW):len(ROW) + ROWS]
+    row["x_phase"] = row["x"] % 4
+    row["words_by_row"] = [row_words(mask, row["x"]) for mask in row["masks"]]
+    row["slope"] = (row["slope"] ^ (1 << 31)) - (1 << 31)
+    live = raw[len(ROW) + ROWS:]
+    row.update(zip(SAMPLE, live[:len(SAMPLE)], strict=True))
+    if row["seen"] > (1 if row["observer"] else len(LANDMARKS)):
+        raise ValueError("invalid short-depth landmark count")
+    row["phase"] = interval(row["offer_lo"], row["offer_hi"], row["edge_lo"], row["edge_hi"])
+    row["reads"] = {}
+    for j in range(row["seen"]):
+        name = "irq" if row["observer"] else LANDMARKS[j]
+        start = len(SAMPLE) + len(CUT) * j
+        sample = dict(zip(CUT, live[start:start + len(CUT)], strict=True))
+        sample["interval"] = interval(sample["last_lo"] or row["offer_lo"], sample["first_hi"],
+                                      row["offer_lo"], row["offer_hi"])
+        row["reads"][name] = sample
+
+
 def decode(data):
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
@@ -80,28 +100,12 @@ def decode(data):
         if (row["profile"], row["observer"], row["visit"]) != (arm // 2, arm % 2, i // runs):
             raise ValueError(f"unexpected SZS1 arm {i}")
         row["name"] = SCOPES[row["profile"]]
-        row["masks"] = raw[len(ROW):len(ROW) + ROWS]
-        row["x_phase"] = row["x"] % 4
-        row["words_by_row"] = [row_words(mask, row["x"]) for mask in row["masks"]]
-        row["slope"] = (row["slope"] ^ (1 << 31)) - (1 << 31)
-        live = raw[len(ROW) + ROWS:]
-        row.update(zip(SAMPLE, live[:len(SAMPLE)], strict=True))
-        if row["seen"] > (1 if row["observer"] else len(LANDMARKS)):
-            raise ValueError(f"invalid SZS1 landmark count at row {i}")
-        row["phase"] = interval(row["offer_lo"], row["offer_hi"], row["edge_lo"], row["edge_hi"])
-        row["reads"] = {}
-        for j in range(row["seen"]):
-            name = "irq" if row["observer"] else LANDMARKS[j]
-            start = len(SAMPLE) + len(CUT) * j
-            sample = dict(zip(CUT, live[start:start + len(CUT)], strict=True))
-            sample["interval"] = interval(sample["last_lo"] or row["offer_lo"], sample["first_hi"],
-                                          row["offer_lo"], row["offer_hi"])
-            row["reads"][name] = sample
+        decode_row(raw, row)
         rows.append(row)
     return h, rows
 
 
-def compare(rows):
+def compare(rows, contrasts=CONTRASTS):
     indexed = {(r["profile"], r["visit"], r["observer"]): r for r in rows if not r["errors"]}
     endpoints, comparisons = [], []
     for (profile, visit, observer), current in indexed.items():
@@ -116,7 +120,7 @@ def compare(rows):
         endpoints.append(dict(profile=profile, name=current["name"], visit=visit, shared_launch=launch,
                               current=terminal, irq=interrupt, drain=delta(interrupt, terminal)))
     by_arm = {(e["profile"], e["visit"]): e for e in endpoints}
-    for profile, control, label in CONTRASTS:
+    for profile, control, label in contrasts:
         for visit in (0, 1):
             a, b = by_arm.get((profile, visit)), by_arm.get((control, visit))
             if a is None or b is None:
