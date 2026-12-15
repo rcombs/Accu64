@@ -4329,3 +4329,42 @@ The unified candidate `cf12ae68` (ROM SHA-256
 `d5760422ed508677912c85f953dfbceb8b71d140d61534c157e29c3326f1544d`)
 completed all 1,318 rows in cold Default and warm ALL with zero failures,
 unexpected skips or changed verdicts. All 165 host tests passed.
+
+## DSW1 aligned depth span-width transition
+
+The direct SC64 scope
+`4baef3fed5c94905a7edc42a3c744ceaa2e91037bec07d38883eb98b4733d0ae`
+completes 148 functional visits per independent cold boot. The
+pinned Ares and Mupen replays preserve all 148 visits, command
+hashes and surface witnesses. Every endpoint pair shares its
+realized launch bracket in all four packets.
+
+At nine rows and sixteen draws, across the physical placements,
+the 3-to-4-qword increment adds +4,891…+5,288 Count at raw
+MI.DP for the passing ramp and +5,080…+5,385 with near-clear
+rejection. The next width increment adds +2,008…+2,407
+Count passing and −8…+296 rejected. The five-qword
+placement shifts span zero at both terminal observations.
+Selected Ares's original-placement 3-to-4 passing increment
+is +1,045…+1,261 Count, close to its own 4-to-5 increment
+of +1,139…+1,355. Selected Mupen spans zero at both widths.
+
+Alternating rejected rows reduce the painted taper from 24
+color qwords to 14 and save 1,530–1,833 Count at raw MI.DP.
+The two orders of the disjoint three- and four-word tiles
+keep 504 color qwords, 144 spans, the same per-tile masks and
+the same logical-order triangle hash. Interleaving offers 36
+more covered words in the first half, which is observed
+274–495 Count later at the mid-list CURRENT tap. The matched
+terminal differences span zero at CURRENT and raw MI.DP.
+
+In the first hardware scout the color-only +32-byte shift
+stalled before terminal CURRENT. The qualified matrix moves
+the color-only control by one aligned 2 KiB page. It retains the
+stalled scout separately.
+
+The full direct-boot candidate passes 1,318 rows in cold Default
+and 1,318 in same-boot warm ALL, with zero changed outcomes.
+All 165 host tests pass.
+
+[Fixture and decoder](../rdp.md#dsw1-aligned-depth-span-widths)
