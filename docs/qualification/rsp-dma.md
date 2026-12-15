@@ -3686,3 +3686,63 @@ The fixed RSP images and warmed CPU observer retain their
 bytes and addresses, while C collector addresses move.
 The strict #1157, #1158 and #1163 checks pass both batches.
 Host checks ran 133 tests with seven optional skips.
+
+## Mixed SP read/write under mapped fetch
+
+MRW1 (#1156 parameter `00000008`) completed 1,472 visits on each of
+two direct NTSC SummerCart64 cold boots with an Expansion Pak. Both
+visits of each condition used the same 320-byte row crossing,
+eight-byte writer, fixed RSP offer PCs and independent warm CPU
+observer. VI had stopped after an empty vertical window.
+
+In the isolated predecessor visits, local BUSY at the reserved
+successor slot was set in all 16 tight visits and clear in all 16
+drained visits. Both-enabled visits saw local FULL at slot +1 in all
+32 cases, including the drained arms. FULL at that cut alone cannot
+identify which descriptor still owns service.
+
+The first marker observation spanned 45–53 Count from release.
+The successor marker spanned 50–58 tight and 170–178 drained.
+These are separately observed marker and poll brackets.
+
+| Tight order | Local read tail at slot +72 | Local read tail at slot +88 | CPU writer word at +80 Count |
+| --- | --- | --- | --- |
+| read then write | 8 new | 8 new | 8 old |
+| write then read | 8 old | 8 new | 8 new |
+
+At the mapped +128 Count cut, intersecting END/release and read/release
+brackets gave the following CURRENT differences in bytes. Values are
+ordered by boot and reciprocal visit. Absolute samples include all visits.
+
+| Order | Tight CURRENT offset | Drained CURRENT offset | Tight minus drained on matched cuts |
+| --- | --- | --- | --- |
+| read then write | 160 | 232 | -72, -72, -72, -72 |
+| write then read | 160 | 240, 400 | -240, -80, -240, -240 |
+
+At the same cut, the fully intersecting tight quartets gave
+-72 and -24 bytes
+for both minus the two individual descriptors plus the sham, in
+read-first and write-first order. The drained write-first quartets
+varied across -160, +0 bytes.
+
+The raw decoder retains the signed both-minus-singles interaction and
+overlap status for each cut. The mapped cursor is a fetch witness.
+The separate data and marker visits leave strict grant order and any
+single per-descriptor penalty unresolved.
+
+The same build passed the original MRQ2 scope. The cold Default and
+warm ALL batches each completed 1,316 rows with no failures, unexpected
+skips or verdict changes. Both manual run paths passed. The complete
+and forced-incomplete optical exports matched their same-run USB bytes.
+
+The first landing attempt found a #1160 raw-DP bound miss of
+98 Count on its cold batch. Its warm batch and the corresponding
+current-main batches passed. A separate capture restored the #1160
+raw completion output and ran 16 repetitions. The cold miss did
+not recur there or in four alternate visits following visible #1158.
+The final build explicitly settles VI through an empty field before
+#1160. It reports a stable normalized score from the original bounds
+and retains the actual CURRENT and raw MI.DP intervals. Four paired
+post-#1158 controls passed after the change. Their 16-row color-placement
+raw-DP contrast was -365, -198 Count at the combined endpoints.
+The earlier cold bound miss remains unlocalized.
