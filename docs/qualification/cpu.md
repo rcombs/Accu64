@@ -1979,3 +1979,56 @@ The exact reference lock is `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538
 The addressed handoff SHA-256 is `0253720e2e41c46a62c0dfab390ef38b542c31b7bbb9b4b1e5dac9e0127c9fc0`.
 The scoped ROM, ELF, raw packets, and signed comparison are under
 `Accu64Validation/runs/af94f0299f779d3abf4879c5936fa293f9f09180b4279c1a2b243e6e44733b5b/`.
+
+## Consecutive refill spacing and overlap
+
+The [RSO1 #797:7 profile](../cpu.md#consecutive-refill-spacing-and-overlap)
+uses scope ROM
+`e3495b8c0fb680b37fc252c7d99a6b33e64cc4cd5ffce69cd39324ecc099a436` from candidate ROM
+`19a66ea6ea467727f69c7b8ae65332e4c78c7df0a6f7afffc3b5e3902f60d212` at source revision `3a37c48`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots passed all 164 visits each.
+Their raw packet hashes are
+`d194d5f19d5821216ff65c225d0f56e30d6d7b07027ae6f25ce6b7bdc41e4e19` and
+`f440bf58fed480ac618fb4128990691b1f6955589629a3faf9b44cf93dce059d`.
+
+With empty V and the dependent consumer, advancing the final load eight
+slots gives -45…-44 Count for three clean replacements, -23…-22 for
+middle/last replacements and -24…-23 for last-only. The warm reference
+gives -16 Count. Three clean replacements with the preloaded consumer
+give -1…+1 Count at eight slots, and +45…+46 and
++45…+46 Count at one and four slots. With one dirty middle victim the dependent
+contrast is +97…+99 Count, and with middle and last dirty it is
++4…+5 Count. All differences use each visit's zero-slot reference.
+
+Visible all-clean replacement gives -97…-71 Count at the early beam
+gate and -62…-28 Count at the later gate. The corresponding cold tail-load
+differences are -1…+0 and -16…-15 Count. The tail measurement is a
+demand completion bracket on the following cache line. Its timing can
+depend on the beam at that demand as well as on preceding memory work.
+
+The sealed ares and Mupen packets both pass all 164 visits' functional
+checks. Their empty-V three-clean eight-slot contrasts are +0 and +0
+Count, respectively. Their middle-dirty contrasts are +128 and +128.
+The signed comparison file retains actual native/physical aperture
+intersections for each matched-arm comparison.
+
+The initial scouts left an unrelated valid tag at the tail probe index
+in eight visits per cold boot. Both corrected calibration boots and
+both scored boots verified every tail index invalid before timing.
+Preparation installs the intended tail tag and then invalidates it
+before the beam gate. The early packets remain in the archive.
+
+Cold Default and warm ALL each completed 1,318 rows with zero
+unexpected outcomes and zero verdict changes. Host tests completed
+165 cases with four optional scanner-dependent skips. The original
+184-visit DTI1 scope passed on the same cartridge. Controller selection
+and optical export matched the complete 36,168-byte USB packet. The
+deliberate one-row incomplete cold profile matched all 372 exported
+bytes.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
+`d2b1855eca2739a2808d35ffdcd57b3ef56ede184f3a8cc29a63bf0f8808a94d`.
+The scoped ROM, ELF, raw packets and signed comparison are under
+`Accu64Validation/runs/e3495b8c0fb680b37fc252c7d99a6b33e64cc4cd5ffce69cd39324ecc099a436/`.

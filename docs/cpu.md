@@ -1728,3 +1728,5 @@ aperture for each comparison where the observed brackets overlap.
 ```sh
 python3 -B tools/check_cop1_refill_overlap.py 797.bin > decoded.json
 ```
+
+[Qualification](qualification/cpu.md#consecutive-refill-spacing-and-overlap)
