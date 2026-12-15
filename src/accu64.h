@@ -87,6 +87,7 @@ enum {
     ACCU_SKIP_CART_HEADER = 0x4000000u,
     ACCU_SKIP_RUNTIME_CONFIG = 0x8000000u,
     ACCU_SKIP_TV_REGION = 0x10000000u,
+    ACCU_SKIP_BOOT_DEVICE_STATE = 0x20000000u,
 };
 
 static inline bool accu_has_timing(const struct accu_result *result)

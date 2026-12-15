@@ -276,12 +276,14 @@ void ACCU_MODE_CAPTURE(void)
     disable_interrupts();
     report.before = state();
     const unsigned words = mode_observer_end - mode_observer;
+    bool rejected_device_state = false;
     if (report.tv != TV_NTSC || (report.size != 0x400000 && report.size != 0x800000) ||
         ledger[0] != BOOT_LEDGER || report.installed != (1u << slots) - 1)
         report.failed |= BAD_BOOT;
-    else if (!quiet(report.before))
+    else if (!quiet(report.before)) {
+        rejected_device_state = true;
         report.failed |= BAD_DEVICE;
-    else if (words * sizeof(uint32_t) > 4096)
+    } else if (words * sizeof(uint32_t) > 4096)
         report.failed |= BAD_KERNEL;
     else {
         for (unsigned s = 0; s < slots; ++s) {
@@ -334,5 +336,8 @@ void ACCU_MODE_CAPTURE(void)
     enable_interrupts();
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    accu_boot_probe_record(ACCU_MODE_ID, report.failed, &report, sizeof report);
+    if (rejected_device_state)
+        accu_boot_probe_reject_device_state(ACCU_MODE_ID, &report, sizeof report);
+    else
+        accu_boot_probe_record(ACCU_MODE_ID, report.failed, &report, sizeof report);
 }

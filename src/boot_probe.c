@@ -24,7 +24,7 @@ const void *accu_boot_probe_data(unsigned id, size_t *bytes)
 
 enum { CAPTURE_MISSING = 1u << 31 };
 static uint32_t failures[ACCU_BOOT_PROBE_ROWS];
-static bool skipped[ACCU_BOOT_PROBE_ROWS];
+static uint32_t skip_reason[ACCU_BOOT_PROBE_ROWS];
 
 void accu_boot_probe_record(unsigned id, uint32_t failed, const void *data, size_t bytes)
 {
@@ -34,7 +34,13 @@ void accu_boot_probe_record(unsigned id, uint32_t failed, const void *data, size
 
 void accu_boot_probe_skip(unsigned id)
 {
-    skipped[id - ACCU_BOOT_PROBE_FIRST] = true;
+    skip_reason[id - ACCU_BOOT_PROBE_FIRST] = ACCU_SKIP_BOOT_FIXTURE;
+}
+
+void accu_boot_probe_reject_device_state(unsigned id, const void *data, size_t bytes)
+{
+    skip_reason[id - ACCU_BOOT_PROBE_FIRST] = ACCU_SKIP_BOOT_DEVICE_STATE;
+    accu_probe_capture_boot(id, data, bytes);
 }
 
 void accu_boot_probe_unavailable(unsigned id)
@@ -65,8 +71,8 @@ void accu_boot_probe_capture(void)
 static void result(struct accu_result *out, unsigned id)
 {
     unsigned slot = id - ACCU_BOOT_PROBE_FIRST;
-    if (skipped[slot])
-        accu_skip(out, ACCU_SKIP_BOOT_FIXTURE);
+    if (skip_reason[slot])
+        accu_skip(out, skip_reason[slot]);
     else
         accu_exact(out, failures[slot], 0);
 }

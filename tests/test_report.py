@@ -462,8 +462,9 @@ class ReportTest(unittest.TestCase):
             1: ("EXPECTED", (0x24, 0, 0), "BREAK"),
             1357: ("SKIPPED", (0x1000000, 0, 0), "memory.rdram-mode-auto"),
             1358: ("SKIPPED", (0x400000, 0, 0), "memory.rdram-mode-settle"),
+            1359: ("SKIPPED", (0x20000000, 0, 0), "memory.rdram-mode-access"),
         }
-        self.assertEqual([r[0] for r in check_text.issues(rows)], [1358])
+        self.assertEqual([r[0] for r in check_text.issues(rows)], [1358, 1359])
 
     def test_visible_resume_skip_requires_a_non_ntsc_capture(self):
         rows = {

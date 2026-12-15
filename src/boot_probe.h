@@ -20,6 +20,7 @@ struct accu_result;
 void accu_boot_probe_capture(void);
 void accu_boot_probe_record(unsigned id, uint32_t failed, const void *data, size_t bytes);
 void accu_boot_probe_skip(unsigned id);
+void accu_boot_probe_reject_device_state(unsigned id, const void *data, size_t bytes);
 void accu_boot_probe_unavailable(unsigned id);
 
 void accu_boot_dpc_capture(void);

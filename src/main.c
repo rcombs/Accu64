@@ -1013,6 +1013,10 @@ static void draw_detail(surface_t *screen, const struct screen_style *style)
         draw_field(screen, style, 73, "Unavailable", "Boot fixture");
         return;
     }
+    if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_BOOT_DEVICE_STATE) {
+        draw_field(screen, style, 73, "Boot device state", "Probe did not start");
+        return;
+    }
     if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_NO_EEPROM) {
         draw_field(screen, style, 73, "Unavailable", "Cartridge EEPROM");
         return;
@@ -1354,12 +1358,20 @@ static void show_text_trace(unsigned index)
     trace_view.crc = crc;
 }
 
+static const void *row_raw_capture(const struct accu_row *row, size_t *bytes)
+{
+    const struct accu_result *r = &row->result;
+    if (r->kind == ACCU_PENDING ||
+        (r->kind == ACCU_SKIPPED && r->value != ACCU_SKIP_BOOT_DEVICE_STATE))
+        return NULL;
+    return accu_probe_data(row->test->id, bytes);
+}
+
 static void show_calibration_trace(unsigned index, bool edge)
 {
     const struct accu_row *row = &rows[index];
     size_t bytes = 0;
-    const void *data = row->result.kind != ACCU_PENDING && row->result.kind != ACCU_SKIPPED
-        ? accu_probe_data(row->test->id, &bytes) : NULL;
+    const void *data = row_raw_capture(row, &bytes);
     if (data)
         open_trace(row->test->id, data, bytes, edge ? "edge" : "raw");
     else
@@ -1821,8 +1833,8 @@ static __attribute__((noinline)) void choose_option(void)
         show_text_trace(selected);
     } else if (selected_option == 2) {
         size_t bytes = 0;
-        const void *data = accu_probe_data(rows[selected].test->id, &bytes);
-        if (data && rows[selected].result.kind != ACCU_SKIPPED && rows[selected].result.kind != ACCU_PENDING)
+        const void *data = row_raw_capture(&rows[selected], &bytes);
+        if (data)
             open_trace(rows[selected].test->id, data, bytes, "raw");
         else
             show_text_trace(selected);
