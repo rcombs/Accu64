@@ -7958,8 +7958,8 @@ rectangular list, or sixty-four 20×20 interpenetrating opcode 0F draws.
 Each list ends in FullSync. Color is at `0x508000` and depth at
 `0x730000`.
 
-The same warmed CPU sampler calls a two-instruction cache target and
-issues a dependent cached load/store in every work slot. Identical
+The same warmed CPU sampler calls a small cache target, issues a cached
+load and stores the slot ordinal in every work slot. Identical
 callee lines alias at 16 KiB, and identical data lines alias at 8 KiB.
 The resident, I-conflict, clean D-conflict, dirty D-conflict and mixed
 arms select addresses and a store destination. The sampler, ordinary

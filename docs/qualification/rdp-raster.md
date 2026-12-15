@@ -3955,3 +3955,58 @@ The integrated 1,318-row cold Default and same-boot warm ALL
 batches passed with identical verdicts and no unexpected skips.
 The legacy #1156 timing result and the #1157 raw timing checker
 passed both batches.
+
+## CRP1 cached CPU pressure during mapped raster service
+
+The [#1510 CRP1 scope](../rdp.md#crp1-cached-cpu-pressure-during-mapped-raster-service)
+was captured twice on original NTSC Expansion Pak hardware with independent
+direct SummerCart64 boots, four neutral controllers and the identified-read
+receiver. Scope ROM SHA-256
+`89d2f36277a5f1f388dfab06f497b81dd3164227a7ce62fe178ca261673c68c2`
+identifies the qualification archive. The cold packet hashes are
+`eabdc185dbaef9d554c56c1c50bc4611813d46251e8dc7d7f5dabeaa600cbc1b`
+and `e23bd77e6b4d3f31c50de110a288182d19e3ecf8cee2e80076ce16905191bdb3`.
+Each passed 160 functional visits. On each boot all 128 signed launch pairs
+and 928 retained paired cursor cuts had intersecting measured ages.
+The RI bank sample at launch agreed within 71 pairs per boot. The packet
+keeps both RI samples and the full beam echo with each selected cut.
+
+For the wide draw at the 48-Count setting, these are hulls of signed
+treatment-minus-resident intervals paired within each boot, address
+placement and visit. The first retained wide cursor cut showing a lag
+in every treatment was at a scheduled +49,152 Count. The no-draw control
+was already terminal at the first +1,536 cut in every arm, so its
+transient timing remains below this scope's resolution.
+
+| CPU traffic | Mid-list CURRENT | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: | ---: |
+| I conflicts | +49,134…+52,239 | +110,576…+115,215 | +125,944…+130,568 |
+| Clean D conflicts | +46,062…+49,168 | +105,969…+109,071 | +121,336…+124,424 |
+| Dirty D conflicts | +56,815…+61,455 | +127,472…+132,110 | +145,912…+150,535 |
+| Mixed | +73,710…+76,816 | +161,265…+167,439 | +185,848…+192,008 |
+
+The 64-Count wide runs had smaller single-mode penalties. Mixed traffic
+missed more scheduled slots and had similar terminal penalties at both
+settings. Both CPU address placements preserved the wide delay. The
+difference between their signed terminal penalties spanned zero in every
+matched wide comparison. The archive includes the per-arm transfer counts
+and the shorter tapered and narrow-Z results.
+
+Both native stacks under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+completed all 160 visits with the console's render and backing guards.
+Their wide effects were unresolved at the 1,536-Count sampling cadence.
+Mupen used its sealed executable and plugins. The sealed ares frontend
+reached its 1,100-field capture limit. Relinking only the frontend with
+an 8,192-field limit recovered CRP1 with all 22 sealed link inputs.
+The NZC3 native mailbox was byte-identical across the two ares frontends.
+
+USB RUN and the named controller selection both passed all visits.
+The controller rerun after #24 exported 153,672 bytes that matched all
+570 optical chunks. A forced one-row failure exported the same 1,096-byte
+mailbox over USB and optical, including its failure flag and partial row.
+
+The unified candidate at `d98934d4` (ROM SHA-256
+`4f0a5747b6539e5bdad089ea0dcc3e263ab5c86009c3028f60283c48d4ba28bd`)
+passed both 1,318-row cold Default and warm ALL reports, with no
+failures or unexpected skips in either.
