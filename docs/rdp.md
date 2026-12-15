@@ -8163,6 +8163,50 @@ python3 -B tools/check_rdp_short_depth.py --require-complete cold-a.bin cold-b.b
 python3 -B tools/check_rdp_short_depth.py --json cold-a.bin cold-b.bin
 ```
 
+### DSW1 aligned depth span widths
+
+Select **Depth span widths** under #1510, or run
+`RUN 1510 0000001C` followed by `RAW 1510`. DSW1 uses SZS1's
+`EF882C3F 00442478`, resident texture primer, split pitch-320
+planes and visible half-line 192 plus 576 Count gate. The SP
+stays halted. Every list has sixteen generated 0F draws and one
+terminal FullSync. The same warmed TPD1 sampler measures terminal
+CURRENT and raw MI.DP in independent reciprocal visits.
+
+The rectangular sweep covers 3, 4, 5, 6 and 8 aligned RGBA16
+qwords per row at nine rows. It pairs a passing depth ramp with
+the same command bytes over a near clear that rejects every draw.
+Each width uses the original placement, both planes shifted by
+`0x800`, and Z alone shifted by `0x800`. The five-qword case
+adds color alone shifted by `0x800` and an equal-depth ramp
+control at the original placement. The command arena, scanout
+image and texture origin stay fixed. These addresses identify
+physical page placements without assigning a memory bank.
+
+The 16-pixel taper has a passing-depth visit and one with
+alternating far and near rows. Its passing mask establishes the
+covered words for each mixed row. The order holdout uses sixteen
+disjoint tiles. Eight have three aligned words per row and eight
+have four. One list issues the two groups in blocks. The other
+alternates them in the same per-group order. The logical-order
+triangle hash confirms the same command multiset and both lists
+retain the same final color and depth.
+
+Raw records include the command hashes, color and depth
+fingerprints, per-tile settled masks, Count launch and read
+apertures, early CURRENT milestones and the raw IRQ and ACK.
+The decoder reports submitted span counts separately from
+settled word and span witnesses. It retains signed contrasts
+within matching launches, including the four-placement
+interaction at five qwords and the early and terminal cuts
+of the order pair.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsw1.z64 1510 0000001c
+python3 -B tools/check_rdp_depth_width.py --require-complete cold-a.bin cold-b.bin
+python3 -B tools/check_rdp_depth_width.py --json cold-a.bin cold-b.bin
+```
+
 ### DFC1 dense CPU fills with settled scanout
 
 Select **Dense CPU fills** in #1510's C-up menu, or send
