@@ -4562,6 +4562,53 @@ The exact reference lock is
 `a8b1af23d2fe4d3500d844bc3f8350da7de137680876b165a41b9d2d3be9845f`. The ROM, raw captures and signed comparisons are under
 `Accu64Validation/runs/d8e66cac0df2f5b0fae82843234f7e2b58a22a582179b2d18ec019f027e66b7c/`.
 
+## SDC2 SP write parcel drain
+
+The [#1510:36 scope](../rdp.md#sdc2-sp-write-parcel-drain) uses scope ROM
+`cdc8d7a5a919f6c6de43549129904433c41fb288682df959ba0d3fec3e37e1d0` from candidate ROM
+`ad7101a2a10b7c082cddd7aefeb5e2256a92d8dd3c61cc4771224ba6e8ceddeb` at source revision `f698f6e`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 80 visits each.
+Their raw packet SHA-256 values are
+`5194d8bc9e4fc9125259f7ceafed9cb185cdde7b8819c8cb277bdf5ce33a29e4` and
+`f36db0c7d75fb2651aa70a5573e3b3683feec77e07881e004d28c169276a1a67`.
+
+With a warm CPU, a 136-byte write takes +244…+308
+Count longer than a 128-byte write across 64 groups with H_START
+closed, and +301…+453 Count longer with scanout visible.
+Ares gives -19…+19 and
+-19…+19 Count respectively.
+Mupen's warm comparisons also span zero.
+
+Every console group in the queued treatment reports DMA_FULL at
+the instruction after the successor offer. Ares also reports FULL
+in all 64 groups of every queued visit. Mupen reports zero even
+though the settled payload matches. Both sealed engines pass all
+80 functional visits, and all 80 opening brackets overlap each
+console boot.
+
+After subtracting the matched inert wait costs, the signed warm
+queued-minus-serial difference is -1,051…-964
+Count with H_START closed and -1,008…-921
+Count with visible scanout. With clean CPU misses the
+adjusted difference is -458…+374 Count closed
+and -1,363…-521 visible. These intervals
+include the RSP program through BREAK. The destination bytes are
+checked after completion, leaving the individual publication edges open.
+CPU progress remains a separate count of loads issued before completion.
+
+Cold Default and warm ALL each complete 1,318 rows with zero
+unexpected outcomes or verdict changes. The 26-visit SCA1 and
+20-visit SDC1 scopes also pass on the same candidate. The controller,
+USB and optical exports agree on the complete 26,348-byte packet.
+The deliberate one-visit cold export matches all 500 mailbox bytes.
+Host tests run 165 cases with 4 optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `ad2be1d5a152b2d256a991b9f19f1705baf3eb3c9d89ef9b50a7398c2f06d6c8`.
+The ROM, raw captures and signed comparisons are under
+`Accu64Validation/runs/cdc8d7a5a919f6c6de43549129904433c41fb288682df959ba0d3fec3e37e1d0/`.
+
 ## NCC1 no-Z color and command credit
 
 The [NCC1 #1510:34 profile](../rdp.md#ncc1-no-z-color-and-command-credit)
