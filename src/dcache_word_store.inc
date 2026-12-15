@@ -132,9 +132,9 @@ static inline uint32_t wvs_valid_tag(uint32_t physical)
     return ((physical >> 4) & 0xffffff00u) | 0xc0;
 }
 
-static WVS_CODE void wvs_payload(struct wvs_row *r, uint32_t *const buffers[3], unsigned resident)
+static WVS_CODE void wvs_payload(struct wvs_row *r, uint32_t *const buffers[3], unsigned resident,
+                                 const struct wvs_live *live)
 {
-    const struct wvs_live *const live = &wvs_observer;
     const uint32_t pre_phys = PhysicalAddr(buffers[resident]), post_phys = PhysicalAddr(buffers[0]);
     for (unsigned i = 0; i < WVS_LINES; ++i) {
         r->tag_errors += (live->pre_tags[i] & 0xffffffc0u) != wvs_valid_tag(pre_phys + i * LINE_BYTES);
@@ -220,7 +220,7 @@ static WVS_CODE void wvs_measure(struct wvs_row *r, uint32_t *const buffers[3], 
         c->body_close - c->last > 256 || c->ordered - c->body_close > 256 ||
         beam < HALF_LINE || beam > HALF_LINE + 16 || c->beam_count - c->ordered > 256)
         r->flags |= BAD_EDGE;
-    wvs_payload(r, buffers, resident);
+    wvs_payload(r, buffers, resident, &wvs_observer);
 }
 
 static inline void wvs_configure(struct wvs_row *r, unsigned visit, unsigned cell)
