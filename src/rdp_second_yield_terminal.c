@@ -42,6 +42,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_DENSE_FILL, ACCU_RDP_PUBLICATION_DENSE_FILL, 1, "Dense CPU fills"},
     {ACCU_RDP_PUBLICATION_DEPTH_WIDTH, ACCU_RDP_PUBLICATION_DEPTH_WIDTH, 1, "Depth span widths"},
     {ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL, ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL, 1, "Horizontal refill phase"},
+    {ACCU_RDP_PUBLICATION_POPULATED_TILE_PAIRS, ACCU_RDP_PUBLICATION_POPULATED_TILE_PAIRS, 1, "Populated 0E tile pairs"},
 };
 
 static const struct accu_parameters parameters_1510 = {

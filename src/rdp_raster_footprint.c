@@ -448,6 +448,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_dense_fill.inc"
 #include "rdp_depth_width.inc"
 #include "rdp_horizontal_refill.inc"
+#include "rdp_populated_tile_pairs.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -502,6 +503,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_depth_width(result);
     else if (profile == ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL)
         raster_horizontal_refill(result);
+    else if (profile == ACCU_RDP_PUBLICATION_POPULATED_TILE_PAIRS)
+        raster_populated_tile_pairs(result);
     else
         edge_coverage_dispatch(result);
 }
