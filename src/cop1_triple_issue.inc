@@ -81,7 +81,7 @@ static DTI_CODE void dti_install(uint32_t *code, unsigned gaps)
 }
 
 static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, const uint32_t *alias,
-                                 const struct dct_clock *c)
+                                 const struct dct_clock *c, bool independent)
 {
     const uint32_t base = (uintptr_t)target;
     const volatile uint32_t *const ram = UncachedAddr(target);
@@ -117,7 +117,7 @@ static DTI_CODE void dti_payload(struct dti_row *r, const uint32_t *target, cons
     r->data_errors += ram[-1] != DCT_GUARD || backing[-1] != DCT_GUARD ||
                       ram[DCT_BYTES / 4] != ~DCT_GUARD || backing[DCT_BYTES / 4] != ~DCT_GUARD;
     r->data_errors += c->link_sum != links || c->spill_sum != links ||
-                      c->mid_sum != middles || c->end_sum != ends || c->fcsr ||
+                      c->mid_sum != middles || c->end_sum != (independent ? 0 : ends) || c->fcsr ||
                       c->next != base + DCT_BYTES + (r->descending ? 2 * DCT_LINE : 0);
     if (r->data_errors)
         r->flags |= DCT_BAD_DATA;
@@ -159,7 +159,7 @@ static DTI_CODE void dti_measure(struct dti_row *r, const struct dti_report *rep
         r->flags |= DCT_BAD_SETUP;
     r->mi_after = state.mi;
     r->ri_after = state.ri;
-    dti_payload(r, target, alias, c);
+    dti_payload(r, target, alias, c, false);
 }
 
 static inline uint32_t dti_issue(const struct dti_row *r)

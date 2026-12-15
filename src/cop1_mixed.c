@@ -299,6 +299,7 @@ static MIX_CODE void mixed(struct accu_result *result)
 #include "cop1_load_spacing.inc"
 #include "cop1_triple_issue.inc"
 #include "cop1_load_arithmetic.inc"
+#include "cop1_refill_overlap.inc"
 
 MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
@@ -315,6 +316,8 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
         triple_issue_writeback(result);
     else if (accu_test_argument() == COP1_LOAD_ARITHMETIC)
         cached_load_arithmetic(result);
+    else if (accu_test_argument() == COP1_REFILL_OVERLAP)
+        refill_spacing_overlap(result);
     else
         mixed(result);
 }

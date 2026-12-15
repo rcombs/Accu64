@@ -312,6 +312,7 @@ static const struct accu_parameter_range ranges_797[] = {
     {COP1_LOAD_SPACING, COP1_LOAD_SPACING, 1, "Cached load spacing"},
     {COP1_TRIPLE_ISSUE, COP1_TRIPLE_ISSUE, 1, "Triple issue and writeback"},
     {COP1_LOAD_ARITHMETIC, COP1_LOAD_ARITHMETIC, 1, "Load to arithmetic spacing"},
+    {COP1_REFILL_OVERLAP, COP1_REFILL_OVERLAP, 1, "Refill spacing overlap"},
 };
 
 static const struct accu_parameters parameters_797 = {

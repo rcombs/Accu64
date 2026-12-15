@@ -1,0 +1,12 @@
+#ifndef ACCU64_COP1_REFILL_OVERLAP_LAYOUT_H
+#define ACCU64_COP1_REFILL_OVERLAP_LAYOUT_H
+
+#include "cop1_cache_triples_layout.h"
+
+#define RSO_MAX_ADVANCE 8
+#define RSO_TAIL_PRE DCT_CLOCK_BYTES
+#define RSO_TAIL_CLOSE (RSO_TAIL_PRE + 4)
+#define RSO_TAIL_VALUE (RSO_TAIL_CLOSE + 4)
+#define RSO_TAIL_POST (RSO_TAIL_VALUE + 4)
+
+#endif

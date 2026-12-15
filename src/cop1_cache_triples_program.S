@@ -3,7 +3,9 @@
     .set push
     .set noreorder
     .set noat
-#ifdef DCT_ISSUE_PROFILE
+#if defined DCT_REFILL_PROFILE
+    .section .rodata.accu64.after_scopes.final.103.refill_overlap,"a",@progbits
+#elif defined DCT_ISSUE_PROFILE
     .section .rodata.accu64.after_scopes.final.100.triple_issue,"a",@progbits
 #else
     .section .rodata.accu64.after_scopes.final.97.cache_triples,"a",@progbits
@@ -119,6 +121,19 @@ accu_triples_image:
     bnez    $t6,2b
      addiu  $t4,$t4,DCT_STRIDE
 #endif
+#ifdef DCT_REFILL_PROFILE
+    /* Install the intended tag before hit-invalidate, even if an unrelated
+       valid line already occupies this index. */
+    addiu   $t2,$t4,-DCT_LINE
+    lw      $t1,0($t2)
+    cache   0x11,0($t2)
+    cache   0x05,0($t2)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,RSO_TAIL_PRE($s0)
+    mtc1    $zero,$f4
+#endif
     ctc1    $zero,$31
     sync
 
@@ -151,6 +166,11 @@ accu_triples_image:
     sw      $t2,DCT_EDGE+12($s0)
     addiu   $a0,$t2,DCT_LAUNCH
     addiu   $t4,$t2,DCT_LAUNCH-128
+#ifdef DCT_REFILL_PROFILE
+    srl     $t3,$a1,16
+    addu    $a0,$a0,$t3
+    addu    $t4,$t4,$t3
+#endif
 1:  mfc0    $t0,$9
     subu    $t1,$t0,$t4
     bltz    $t1,1b
@@ -195,17 +215,38 @@ accu_triples_middle:
     mfc1    $t6,$f0
     addu    $t5,$t5,$t6
     addiu   $a1,$a1,-1
-#ifdef DCT_ISSUE_PROFILE
+#if defined DCT_REFILL_PROFILE
+    .globl  rso_runway
+rso_runway:
+    .rept RSO_MAX_ADVANCE
+    nop
+    .endr
+#elif defined DCT_ISSUE_PROFILE
     .globl  dti_late_gap
 dti_late_gap:
-#endif
     nop
+#else
+    nop
+#endif
 accu_triples_last:
     lwc1    $f2,4($t2)
+#ifdef DCT_REFILL_PROFILE
+    .globl  rso_consumer
+rso_consumer:
+#endif
     mfc1    $t6,$f2
     bnez    $a1,accu_triples_loop
      addu   $t8,$t8,$t6
     mfc0    $s6,$9
+#ifdef DCT_REFILL_PROFILE
+    nop
+    nop
+    lw      $t9,-DCT_LINE($s4)
+    xori    $t9,$t9,0x1234
+    mfc0    $a2,$9
+    nop
+    nop
+#endif
     sync
     mfc0    $t0,$9
     mfc0    $t1,$9
@@ -224,6 +265,16 @@ accu_triples_last:
     sw      $t7,DCT_CHECKSUMS+12($s0)
     sw      $s4,DCT_CHECKSUMS+16($s0)
     sw      $t6,DCT_CHECKSUMS+20($s0)
+#ifdef DCT_REFILL_PROFILE
+    swc1    $f2,DCT_CHECKSUMS+24($s0)
+    sw      $a2,RSO_TAIL_CLOSE($s0)
+    sw      $t9,RSO_TAIL_VALUE($s0)
+    cache   0x05,-DCT_LINE($s4)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,RSO_TAIL_POST($s0)
+#endif
 
     addiu   $t5,$s0,DCT_POST_TAGS
     addiu   $t6,$zero,DCT_RECORDS

@@ -188,15 +188,20 @@ static DCT_CODE void dct_check_payload(struct dct_row *r, uint32_t *target, uint
         r->flags |= DCT_BAD_TAG;
 }
 
-static inline __attribute__((always_inline)) bool dct_clock_valid(const struct dct_clock *c, uint32_t duration)
+static inline __attribute__((always_inline)) bool dct_clock_at_launch(const struct dct_clock *c, uint32_t duration, unsigned launch)
 {
     return (c->previous & 0x3fe) == DCT_BEAM - 2 && (c->beam & 0x3fe) == DCT_BEAM &&
            (c->before.value & 0x3fe) == DCT_BEAM && c->edge_hi - c->edge_lo <= 128 &&
-           c->before.lo - c->edge_hi >= DCT_LAUNCH - 128 && c->before.hi - c->before.lo <= 128 &&
-           c->opening - c->edge_hi >= DCT_LAUNCH && c->opening - c->edge_hi <= DCT_LAUNCH + 32 &&
+           c->before.lo - c->edge_hi >= launch - 128 && c->before.hi - c->before.lo <= 128 &&
+           c->opening - c->edge_hi >= launch && c->opening - c->edge_hi <= launch + 32 &&
            duration && duration <= 24000 && c->ordered - c->issue <= 256 &&
            c->after.lo - c->ordered <= 32 && c->after.hi - c->after.lo <= 128 &&
            (c->after.value & 0x3fe) >= DCT_BEAM && (c->after.value & 0x3fe) <= DCT_BEAM + 32;
+}
+
+static inline __attribute__((always_inline)) bool dct_clock_valid(const struct dct_clock *c, uint32_t duration)
+{
+    return dct_clock_at_launch(c, duration, DCT_LAUNCH);
 }
 
 static DCT_CODE void dct_visit(struct dct_row *r, const struct dct_report *report)
