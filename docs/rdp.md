@@ -8731,3 +8731,40 @@ python3 -B tools/check_rdp_loadblock_page_offsets.py --check 1510.bin > decoded.
 
 See [the two-boot qualification](qualification/rdp-raster.md#lts1-loadsync-service)
 for the physical and emulator contrasts.
+
+### NCT1 no-Z tall successor credit
+
+Select **No-Z tall successor credit** under #1510, or send
+`RUN 1510 00000026` and `RAW 1510`. NCT1 keeps NCC1's first
+160-by-80 0E triangle, mode `EF882C3F 00552048`, resident texture,
+seven leading NOPs and single 8 KiB mapped offer. Each visit
+runs uninterrupted with SP halted and H_START either closed
+or open.
+
+The two successor lanes start at x=160 and x=240 on row 16.
+Both lanes use 80-by-40 triangles, 25-by-128 triangles, or
+25-by-128 triangles sheared right by a quarter pixel per row.
+The wider baseline in this scope uses the same two lanes.
+A 320-by-144 surface keeps the existing color base and pitch
+and reserves the extra rows in the No-Z scope's exclusive
+framebuffer scratch. The settled-image guard records the
+actual nonempty rows, changed pixels and covered 32-bit
+color words for each draw.
+
+The warmed sampler measures the initial frontier at +576 Count
+and independently polls the frontier plus 8, 168 and 328 bytes.
+Every crossing retains the target, previous and sampled CURRENT,
+beam and Count brackets. Terminal CURRENT, raw MI.DP and each
+late successor color word have separate visits. The decoder
+reports the first-to-second and second-to-third crossing
+intervals and retains one-sided color brackets when a marker
+has already changed at the first cut. The full packet keeps
+the settled image and command hashes and the IRQ acknowledgement.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 nct1.z64 1510 00000026
+python3 -B tools/check_rdp_no_z_tall_credit.py --check 1510.bin > decoded.json
+```
+
+See [the two-boot qualification](qualification/rdp-raster.md#nct1-no-z-tall-successor-credit)
+for per-transition timing and same-aperture shape contrasts.
