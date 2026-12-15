@@ -4704,3 +4704,51 @@ Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c
 Addressed request SHA-256 `62406f94c9b48f66a97eba6c9c31147841feda32b37fdfd28b7a4c37412cdd09`.
 The raw captures and signed comparisons are under
 `Accu64Validation/runs/a3b8001b036ece0d9d490861a6eecc098abb1a4b94da0e649d89396207f6318c/`.
+
+## LTS1 LoadSync service
+
+The [#1510:37 scope](../rdp.md#lts1-loadsync-service) uses scope ROM
+`853587ef8165431658853d2153f4d0094e622300a7c4f5a2954df88f6116d87c` from candidate ROM
+`4ec8e13b3c7004682bbd0f3ddb698866579680ca3958b3960a0692362d241f57` at source revision `feb8fea`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 120 visits each.
+Their raw packet SHA-256 values are
+`2279aa2783f1f33675f62141379eeb0708a27d9900f68ceac01694430394fd2d` and
+`1b2425e7b15d6aa92ca8f506d2c317c080326f8ab1fcc885dcce650a83991f76`.
+
+Sixteen LoadSync-only groups add +84…+304 Count to
+terminal CURRENT and +183…+393 Count to raw MI.DP across
+both cold boots and gates. The +768 sparse CURRENT is
+-312 bytes relative to the all-masked list,
+with +0 sparse TMEM ticks. Both sealed engines report zero
+sparse CURRENT and TMEM changes for this comparison. Their signed
+terminal and raw MI.DP brackets include zero.
+
+Adding 16 LoadBlock commands to that LoadSync list leaves
++810.00…+1,039.00 Count at +224 and +569.50…+884.00 Count at +736 after
+subtracting three quarters of the sparse TMEM difference. Both
+emulators' residual bands include zero. In the four-group short-END
+control, the corresponding physical residual stays positive at
++71.50…+375.50 and +122.00…+331.00 Count. Ending after
+four active groups changes the sparse TMEM count by only -2…+4
+ticks relative to the full offer with the same four active groups.
+
+The converted counter difference and MI.DP come from independent
+visits at intersecting launch brackets. Their difference therefore
+localizes the missing time outside this counter comparison while
+leaving individual setup and retirement delays unresolved.
+All 120 functional visits and launch comparisons pass on each
+sealed engine. The 48 matching full-list witnesses retain LPR1's
+command, group and backing hashes at their original addresses.
+
+Cold Default and warm ALL each complete 1,318 rows with zero
+unexpected outcomes or verdict changes. The original LPO1 and LPR1
+controls pass. The controller, USB and optical exports agree on the
+38,476-byte packet. The deliberate one-visit cold export matches
+all 460 mailbox bytes. Host tests run 165 cases with 4
+optional scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `ecd3d084ba4335a5639b5520b164caed79c8ff7535501ca436e34c164922bcbb`.
+The ROM, packets and signed comparisons are under
+`Accu64Validation/runs/853587ef8165431658853d2153f4d0094e622300a7c4f5a2954df88f6116d87c/`.
