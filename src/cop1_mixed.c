@@ -296,6 +296,7 @@ static MIX_CODE void mixed(struct accu_result *result)
 }
 
 #include "cop1_cache_triples.inc"
+#include "cop1_load_spacing.inc"
 
 MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
@@ -306,6 +307,8 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
     accu_cop1_edges_discard();
     if (accu_test_argument() == COP1_CACHE_TRIPLES)
         descending_triples(result);
+    else if (accu_test_argument() == COP1_LOAD_SPACING)
+        cached_load_spacing(result);
     else
         mixed(result);
 }
