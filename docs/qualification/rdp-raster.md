@@ -4561,3 +4561,50 @@ The exact reference lock is
 `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
 `a8b1af23d2fe4d3500d844bc3f8350da7de137680876b165a41b9d2d3be9845f`. The ROM, raw captures and signed comparisons are under
 `Accu64Validation/runs/d8e66cac0df2f5b0fae82843234f7e2b58a22a582179b2d18ec019f027e66b7c/`.
+
+## NCC1 no-Z color and command credit
+
+The [NCC1 #1510:34 profile](../rdp.md#ncc1-no-z-color-and-command-credit)
+uses scope ROM `f7df72d74cb6f95321965c2b6bd6d5d3805d3d9fce65382f5a087752665b6c0e` from candidate ROM
+`7a48d9a689649bbb94e7eabc6c28442685ddc561779471c95a03bbea1ee4523f` at source revision `fbfca31`
+with libdragon `e356bf3f56f7`. Two independent 30-second-off direct
+SummerCart64 NTSC Expansion Pak boots pass all 720 visits each.
+Their raw packet SHA-256 values are
+`0e76236a224f9ffabc45b1d4765aa12348e20a50cf565f6c471c021d0854d692` and
+`db794c1d52bbbee12db64bd425b6a94e80705685a481a1245062c08f55863108`.
+
+Across the two boots, one leading qword changes the held
+CURRENT from +400 to +480 bytes. First post-fill crossing times
+overlap within each VI setting for the two command placements.
+The early, middle-left, middle-right, and late color words all
+change before that crossing on hardware. Comparing each late word
+with its phase-matched cursor-only visit puts color ahead by
+192…688 Count with H_START closed and 358…752 with H_START open.
+The middle-row windows can overlap, leaving the order of those two
+words unresolved. The second and third crossings bracket
+14,306…14,418 and 17,378…17,490 Count with H_START closed,
+and 15,938…16,145 and 19,490…19,603 with H_START open.
+All four placement and VI combinations settle to the same surface
+hash. The seed-relative crossings are CPU-visible CURRENT thresholds.
+
+Ares preserves the +400/+480 fill frontier. Its first crossing minus
+late color interval is -278…+109 Count, which includes zero. Mupen
+shows +456/+464 at the seed and publishes all four color witnesses
+by the earliest cut at +101 Count. Both engines pass all 720
+functional visits. The selected ares packet frontend stops at
+1,100 fields before NCC1 can export. Its NCC1 replay uses a private
+copy with the host loop bound raised to 4,400. The PTP1 packet from
+that copy matches the original sealed capture byte for byte.
+
+Cold Default and warm ALL each complete 1,318 rows with zero
+unexpected outcomes or verdict changes. The original 144-visit PTP1
+scope passes on the same candidate. The controller and USB paths
+export 98,040 bytes. The complete optical packet and the
+deliberately incomplete 320-byte cold mailbox both
+match USB byte for byte. Host tests run 165 cases with four optional
+scanner-dependent skips.
+
+Exact reference lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Addressed request SHA-256 `4c44be452dcec578190a0a9f0952d62e2f7fa2f4f2415591ce16525e2c4d17fd`.
+The raw captures and signed comparisons are under
+`Accu64Validation/runs/f7df72d74cb6f95321965c2b6bd6d5d3805d3d9fce65382f5a087752665b6c0e/`.
