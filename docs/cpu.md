@@ -1966,3 +1966,35 @@ for the signed comparison with the sealed references.
 python3 -B tools/scope_mailbox.py select accu64.z64 cov1.z64 797 0000000E
 python3 -B tools/check_cop1_grouped_interlocks.py 797.bin > decoded.json
 ```
+
+### Integer refill and backedge
+
+Select **Integer refill and backedge** under #797, or send
+`RUN 797 0000000F` and `RAW 797`. IRB1 extends the integer-only IRP1
+schedule. The first load sees two identical link words at offsets +0 and
++4. The first-load factorial crosses those offsets with the original
+spill SW/LW and a register copy plus NOP in the same slots. Each combination
+retains its warm, first-only clean miss and last-only clean miss trains
+at zero, one and two backedge NOPs. A register-only arm with three
+NOPs extends the sweep so each spill arm also has a register control
+with one more recurrence NOP and a matching observed warm period.
+
+The redirect comparison runs two or 32 records with one recurrence NOP
+and final-load advance zero or one. In the paired body, the first branch
+falls through its original delay slot and one NOP into a copy of the
+body. The second branch still takes the backedge between pairs.
+Alternating tag preparation independently selects the final clean miss
+of the even record and the first or middle clean miss of the odd record.
+The single-body and paired visits have separate warm controls. Both
+prewarm the full scratch image at the original I-cache indices.
+
+The packet records the actual opening, issue, following demand and ordered
+Count stamps, both body placements, the even and odd cache masks, the
+odd-record tags, and the original checksum and backing guards. Signed
+timing remains diagnostic. See [console qualification](qualification/cpu.md#integer-refill-and-backedge)
+for the phase-matched contrasts.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 irb1.z64 797 0000000F
+python3 -B tools/check_cop1_integer_backedge.py 797.bin > decoded.json
+```
