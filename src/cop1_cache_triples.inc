@@ -188,6 +188,17 @@ static DCT_CODE void dct_check_payload(struct dct_row *r, uint32_t *target, uint
         r->flags |= DCT_BAD_TAG;
 }
 
+static inline __attribute__((always_inline)) bool dct_clock_valid(const struct dct_clock *c, uint32_t duration)
+{
+    return (c->previous & 0x3fe) == DCT_BEAM - 2 && (c->beam & 0x3fe) == DCT_BEAM &&
+           (c->before.value & 0x3fe) == DCT_BEAM && c->edge_hi - c->edge_lo <= 128 &&
+           c->before.lo - c->edge_hi >= DCT_LAUNCH - 128 && c->before.hi - c->before.lo <= 128 &&
+           c->opening - c->edge_hi >= DCT_LAUNCH && c->opening - c->edge_hi <= DCT_LAUNCH + 32 &&
+           duration && duration <= 24000 && c->ordered - c->issue <= 256 &&
+           c->after.lo - c->ordered <= 32 && c->after.hi - c->after.lo <= 128 &&
+           (c->after.value & 0x3fe) >= DCT_BEAM && (c->after.value & 0x3fe) <= DCT_BEAM + 32;
+}
+
 static DCT_CODE void dct_visit(struct dct_row *r, const struct dct_report *report)
 {
     uint32_t *const target = (void *)(uintptr_t)(report->demand | 0x80000000u);
@@ -207,13 +218,7 @@ static DCT_CODE void dct_visit(struct dct_row *r, const struct dct_report *repor
     r->clock = dct_live;
     const struct dct_clock *const c = &r->clock;
     r->duration = c->issue - c->opening;
-    if ((c->previous & 0x3fe) != DCT_BEAM - 2 || (c->beam & 0x3fe) != DCT_BEAM ||
-        (c->before.value & 0x3fe) != DCT_BEAM || c->edge_hi - c->edge_lo > 128 ||
-        c->before.lo - c->edge_hi < DCT_LAUNCH - 128 || c->before.hi - c->before.lo > 128 ||
-        c->opening - c->edge_hi < DCT_LAUNCH || c->opening - c->edge_hi > DCT_LAUNCH + 32 ||
-        !r->duration || r->duration > 24000 || c->ordered - c->issue > 256 ||
-        c->after.lo - c->ordered > 32 || c->after.hi - c->after.lo > 128 ||
-        (c->after.value & 0x3fe) < DCT_BEAM || (c->after.value & 0x3fe) > DCT_BEAM + 32)
+    if (!dct_clock_valid(c, r->duration))
         r->flags |= DCT_BAD_PHASE;
     if (!dct_devices(&r->after, report->scanout, r->visible) ||
         (r->before.ri ^ r->after.ri) & ~0x10000u)

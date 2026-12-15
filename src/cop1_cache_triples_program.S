@@ -3,7 +3,11 @@
     .set push
     .set noreorder
     .set noat
+#ifdef DCT_ISSUE_PROFILE
+    .section .rodata.accu64.after_scopes.final.100.triple_issue,"a",@progbits
+#else
     .section .rodata.accu64.after_scopes.final.97.cache_triples,"a",@progbits
+#endif
     .balign 32
     .globl accu_triples_image, accu_triples_loop, accu_triples_middle, accu_triples_last, accu_triples_end
 accu_triples_image:
@@ -45,6 +49,44 @@ accu_triples_image:
     mfc0    $fp,$28
     mfc0    $gp,$29
 
+#ifdef DCT_ISSUE_PROFILE
+    /* a1 has physical-line masks for aliases, dirty aliases and invalid
+       lines at bits 0, 4 and 8. A demand or alias is warmed before any
+       invalidation, so the finish of preparation is matched in setup. */
+    move    $t4,$s1
+    addiu   $t5,$s0,DCT_PRE_TAGS
+    addiu   $t6,$zero,DCT_RECORDS
+1:  move    $t0,$t4
+    addiu   $t3,$zero,1
+2:  and     $t1,$a1,$t3
+    beqz    $t1,3f
+     move   $t2,$t0
+    addiu   $t2,$t2,DCT_ALIAS
+3:  lw      $t1,0($t2)
+    sll     $t7,$t3,4
+    and     $t7,$a1,$t7
+    beqz    $t7,4f
+     xori   $t1,$t1,0xffff
+    sw      $t1,0($t2)
+4:  sll     $t7,$t3,8
+    and     $t7,$a1,$t7
+    beqz    $t7,5f
+     nop
+    cache   0x11,0($t2)
+5:  cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $t1,$28
+    sw      $t1,0($t5)
+    sll     $t3,$t3,1
+    sltiu   $t1,$t3,8
+    addiu   $t0,$t0,DCT_LINE
+    bnez    $t1,2b
+     addiu  $t5,$t5,4
+    addiu   $t6,$t6,-1
+    bnez    $t6,1b
+     addiu  $t4,$t4,DCT_STRIDE
+#else
     move    $t4,$s1
     beqz    $a1,1f
      addiu  $t5,$s0,DCT_PRE_TAGS
@@ -76,6 +118,7 @@ accu_triples_image:
     addiu   $t6,$t6,-1
     bnez    $t6,2b
      addiu  $t4,$t4,DCT_STRIDE
+#endif
     ctc1    $zero,$31
     sync
 
@@ -138,6 +181,10 @@ accu_triples_loop:
     lw      $t0,0($s4)
     sw      $s4,0($sp)
     lw      $t3,0($sp)
+#ifdef DCT_ISSUE_PROFILE
+    nop
+    nop
+#endif
     addu    $t1,$t0,$s2
     addu    $t2,$t0,$s3
 accu_triples_middle:
@@ -148,6 +195,10 @@ accu_triples_middle:
     mfc1    $t6,$f0
     addu    $t5,$t5,$t6
     addiu   $a1,$a1,-1
+#ifdef DCT_ISSUE_PROFILE
+    .globl  dti_late_gap
+dti_late_gap:
+#endif
     nop
 accu_triples_last:
     lwc1    $f2,4($t2)
