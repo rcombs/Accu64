@@ -1799,3 +1799,35 @@ available under #797 parameter 7.
 
 See [the two-boot qualification](qualification/cpu.md#cop1-refill-recurrence-phase)
 for the matched hardware and sealed-emulator comparisons.
+
+## Integer refill recurrence
+
+Select **Integer refill recurrence** under #797 or send
+`RUN 797 0000000A` and `RAW 797`. IRR1 uses the RRP1 scratch image,
+data addresses, quiet device checks, half-line 192 and +256 Count gate.
+It compares the original preloaded MFC1 with a one-slot integer move
+that returns the same zero. A third arm also replaces both LWC1s
+with LWs to independent GPRs, keeping the middle result move and last
+load witness in their original slots. The final consumer remains
+independent of the last load in each arm. The following cold LW still
+targets the same line, including on the short visit.
+
+Both reciprocal orders cover 8 and 32 records, zero or one slot of
+final-load advance, zero, one or three backedge NOPs, and warm or
+three clean replacements per record. The 144-visit IRR1 packet keeps
+both opening beam brackets, raw Count, tag and payload witnesses, and
+the following-demand and SYNC stamps. Timing is observational and
+the grade uses the functional checks. The separate RRP1 profile retains
+its original schedule and grade.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 irr1.z64 797 0000000A
+python3 -B tools/check_cop1_refill_recurrence.py 797.bin > decoded.json
+```
+
+Compare advance 1 minus advance 0 for the three-clean preparation,
+minus the same warm difference. The decoder retains the common opening
+aperture for each signed contrast.
+
+See [the two-boot qualification](qualification/cpu.md#integer-refill-recurrence)
+for the matched hardware and sealed-emulator comparisons.
