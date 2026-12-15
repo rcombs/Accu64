@@ -1636,3 +1636,51 @@ parameter both pass through USB. The controller rerun's optical bytes
 match USB, as does the independent forced-incomplete mailbox.
 
 [Profiles and decoder](../cpu.md#direct-boot-refresh-window-and-visible-refill-edge)
+
+### Dependent descending cache triples
+
+The [DCT1 #797:3 profile](../cpu.md#dependent-descending-cache-triples)
+runs a fixed 32-record LW/LWC1/LWC1 loop under visible NTSC AA0 and
+an enabled empty vertical window. Descending and ascending use the
+same touched lines and warmed code. Both include the cached spill
+and reload and both dependent scalar addresses. The four cache
+treatments verify all 96 tag identities and backing words.
+
+Both independent direct NTSC SummerCart64 cold boots passed all
+32 visits. All 84 signed comparisons in each boot use intersecting
+measured launch apertures. Every resident issue interval was
+306 Count. An additional Count spans the ending SYNC in every
+qualified hardware visit. For 32 descending records the observed
+issue times were:
+
+| Cache treatment | Empty vertical | Visible AA0 | Visible minus empty |
+| --- | ---: | ---: | ---: |
+| Resident | 306 | 306 | 0 |
+| Clean alias | 1,975…1,977 | 2,334…2,342 | +359…+366 |
+| One dirty line per record | 2,410…2,411 | 2,921…2,934 | +510…+523 |
+| All three alias lines dirty | 3,407…3,412 | 3,894…3,908 | +482…+497 |
+
+Across visible visits the signed descending-minus-ascending
+range was −7…+1 Count with clean aliases, 0…+37 with one dirty
+line per record, and −13…+9 with all three dirty. The native stacks
+both passed all 32 functional visits. Selected ares measured
+322 Count resident and 3,250 Count for visible one-dirty
+descending. Selected Mupen measured 290 and 3,266 respectively.
+Both gave zero visible-minus-empty cost for clean refills and
++1,330 Count with three dirty aliases, versus the hardware
+ranges above.
+
+The scope ROM SHA-256 is
+`75a8d04b87b69d0b7266a3e19f8c33743c3432006d184d145b89b63bf5eaa282`.
+The integrated candidate SHA-256 is
+`a90576ee42029c0aba0703627465e31c5e83633626aacaaac9d255c061d7af9d`.
+It was built at `e86353b5` on main `73430988` with libdragon
+`e356bf3f56f7` and the empty exclusion list. The archive retains
+both cold raw packets, exact native components, the early TagLo
+verification and the signed timing comparison.
+
+Cold Default and same-boot warm ALL each passed 1,318 rows without
+failure, unexpected skip or changed verdict. All 165 host tests
+passed. The controller-selected 30,928-byte payload and deliberately
+incomplete 1,108-byte cold mailbox both matched the USB originals.
+Existing CMX1 passed all 288 visits on the integrated ROM.
