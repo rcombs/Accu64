@@ -3,6 +3,7 @@
 
 enum {
     RRP_MAGIC = 0x52525031, /* RRP1 */
+    IRR_MAGIC = 0x49525231, /* IRR1 */
     RRP_VISITS = 2, RRP_GAPS = 6, RRP_CONSUMERS = 2,
     RRP_LIVE_DELTA = 0x31000,
 };
@@ -16,6 +17,15 @@ enum {
     RRP_ROWS = RRP_VISITS * RRP_VISIT_ROWS,
 };
 
+enum irr_mode {
+    IRR_PRELOADED_MFC1, IRR_LWC1_INTEGER_MOVE, IRR_LW_INTEGER_MOVE, IRR_MODES,
+};
+static const uint8_t irr_recurrence[] RRP_DATA = {0, 1, 3};
+enum {
+    IRR_ADVANCES = 2, IRR_CACHE_CASES = 2, IRR_LENGTHS = 2,
+    IRR_VISIT_ROWS = IRR_LENGTHS * IRR_MODES * IRR_CACHE_CASES * IRR_ADVANCES * sizeof irr_recurrence,
+};
+
 struct rrp_row {
     struct rso_row rso;
     uint32_t recurrence, records;
@@ -27,7 +37,8 @@ struct rrp_report {
     struct rrp_row rows[RRP_ROWS];
 };
 
-_Static_assert(sizeof(struct rrp_row) == 228 && offsetof(struct rrp_report, rows) == 88 &&
+_Static_assert((unsigned)IRR_VISIT_ROWS <= RRP_VISIT_ROWS &&
+               sizeof(struct rrp_row) == 228 && offsetof(struct rrp_report, rows) == 88 &&
                sizeof(struct rrp_report) <= RRP_LIVE_DELTA &&
                RRP_LIVE_DELTA + sizeof(struct rso_observer) <= ACCU_probe_packet_BYTES &&
                ((ACCU_probe_packet_OFFSET + RRP_LIVE_DELTA) & 0x1fff) ==
@@ -36,12 +47,25 @@ _Static_assert(sizeof(struct rrp_row) == 228 && offsetof(struct rrp_report, rows
 
 extern const uint32_t rrp_image[], rrp_end[], rrp_loop[], rrp_middle[], rrp_runway[], rrp_last[];
 extern const uint32_t rrp_consumer[], rrp_backedge[];
+extern const uint32_t rrp_middle_transfer[], rrp_last_witness[];
+extern const struct {
+    uint32_t middle_load, middle_move, last_load, independent_move, last_store;
+} rrp_integer_words;
 
-static RRP_CODE void rrp_install(uint32_t *code, const struct rrp_row *r)
+static RRP_CODE void rrp_install(uint32_t *code, const struct rrp_row *r, enum irr_mode mode)
 {
     uint32_t image[DCT_CODE_BYTES / 4];
     memcpy(image, rrp_image, sizeof image);
     rso_patch_body(image, rrp_last - rrp_image, rrp_consumer - rrp_image, r->rso.dti.gaps, r->rso.independent);
+
+    if (mode != IRR_PRELOADED_MFC1)
+        image[rrp_consumer - rrp_image] = rrp_integer_words.independent_move;
+    if (mode == IRR_LW_INTEGER_MOVE) {
+        image[rrp_middle - rrp_image] = rrp_integer_words.middle_load;
+        image[rrp_middle_transfer - rrp_image] = rrp_integer_words.middle_move;
+        image[rrp_last - rrp_image - r->rso.dti.gaps] = rrp_integer_words.last_load;
+        image[rrp_last_witness - rrp_image] = rrp_integer_words.last_store;
+    }
 
     const unsigned branch = rrp_backedge - rrp_image;
     const int displacement = (rrp_loop - rrp_backedge) - 1 - (int)r->recurrence;
@@ -62,6 +86,23 @@ static RRP_CODE void rrp_configure(struct rrp_row *r, unsigned visit, unsigned c
     d->alias = rrp_alias[d->profile];
 }
 
+static RRP_CODE enum irr_mode irr_configure(struct rrp_row *r, unsigned visit, unsigned cell)
+{
+    struct dti_row *const d = &r->rso.dti;
+    r->recurrence = irr_recurrence[cell % sizeof irr_recurrence];
+    cell /= sizeof irr_recurrence;
+    d->gaps = cell % IRR_ADVANCES;
+    cell /= IRR_ADVANCES;
+    d->profile = cell % IRR_CACHE_CASES;
+    d->alias = d->profile ? 7 : 0;
+    cell /= IRR_CACHE_CASES;
+    r->records = cell / IRR_MODES ? 8 : DCT_RECORDS;
+    r->rso.launch = DCT_LAUNCH;
+    r->rso.independent = 1;
+    d->visit = visit;
+    return cell % IRR_MODES;
+}
+
 static RRP_CODE void rrp_score(struct accu_result *result, const struct rrp_report *report)
 {
     for (unsigned i = 0; i < report->complete; ++i) {
@@ -78,7 +119,7 @@ static RRP_CODE void rrp_score(struct accu_result *result, const struct rrp_repo
     }
 }
 
-static RRP_CODE void refill_recurrence_phase(struct accu_result *result)
+static RRP_CODE void refill_recurrence_phase(struct accu_result *result, bool integer_control)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -89,10 +130,10 @@ static RRP_CODE void refill_recurrence_phase(struct accu_result *result)
     uint32_t *const code = (void *)ACCU_SCRATCH(fill_end_code);
     uint32_t *const scan = (void *)ACCU_SCRATCH(timed_scanout);
     memset(report, 0, sizeof *report);
-    report->magic = RRP_MAGIC;
+    report->magic = integer_control ? IRR_MAGIC : RRP_MAGIC;
     report->version = 1;
     report->stride = sizeof(struct rrp_row);
-    report->visit_rows = RRP_VISIT_ROWS;
+    report->visit_rows = integer_control ? IRR_VISIT_ROWS : RRP_VISIT_ROWS;
     report->demand = PhysicalAddr(ACCU_SCRATCH(cop1_cache_window) + DCT_TARGET_OFFSET);
     report->alias = report->demand + DCT_ALIAS;
     report->scan = PhysicalAddr(scan);
@@ -128,10 +169,15 @@ static RRP_CODE void refill_recurrence_phase(struct accu_result *result)
     }
 
     for (unsigned visit = 0; visit < RRP_VISITS; ++visit)
-        for (unsigned i = 0; i < RRP_VISIT_ROWS; ++i) {
+        for (unsigned i = 0; i < report->visit_rows; ++i) {
             struct rrp_row *const r = &report->rows[report->complete++];
-            rrp_configure(r, visit, visit ? RRP_VISIT_ROWS - 1 - i : i);
-            rrp_install(code, r);
+            const unsigned cell = visit ? report->visit_rows - 1 - i : i;
+            enum irr_mode mode = IRR_PRELOADED_MFC1;
+            if (integer_control)
+                mode = irr_configure(r, visit, cell);
+            else
+                rrp_configure(r, visit, cell);
+            rrp_install(code, r, mode);
             rso_sample(&r->rso, code, live, report->scan, r->rso.dti.alias | r->records << 16, r->records);
             report->flags |= r->rso.dti.flags;
             if (r->rso.dti.flags & (DCT_BAD_SETUP | DCT_BAD_PHASE))
@@ -145,7 +191,9 @@ done:
     data_cache_hit_writeback(report, bytes);
     accu_probe_capture(COP1_EDGE_ID, report, bytes);
     accu_exact(result, report->flags, 0);
-    if (!report->flags)
+    if (!report->flags && integer_control)
+        accu_exact(result, report->complete, RRP_VISITS * IRR_VISIT_ROWS);
+    else if (!report->flags)
         rrp_score(result, report);
 }
 

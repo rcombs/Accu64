@@ -229,6 +229,10 @@ accu_triples_middle:
     addu    $t4,$t4,$t0
     addu    $t7,$t7,$t3
     addiu   $s4,$s4,DCT_STRIDE
+#ifdef DCT_RECURRENCE_PROFILE
+    .globl  rrp_middle_transfer
+rrp_middle_transfer:
+#endif
     mfc1    $t6,$f0
     addu    $t5,$t5,$t6
     addiu   $a1,$a1,-1
@@ -291,6 +295,10 @@ rrp_backedge:
     sw      $s4,DCT_CHECKSUMS+16($s0)
     sw      $t6,DCT_CHECKSUMS+20($s0)
 #ifdef DCT_REFILL_PROFILE
+#ifdef DCT_RECURRENCE_PROFILE
+    .globl  rrp_last_witness
+rrp_last_witness:
+#endif
     swc1    $f2,DCT_CHECKSUMS+24($s0)
     sw      $a2,RSO_TAIL_CLOSE($s0)
     sw      $t9,RSO_TAIL_VALUE($s0)
