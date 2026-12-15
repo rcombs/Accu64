@@ -1361,6 +1361,40 @@ python3 -B tools/check_dcache_word_store.py 1472.bin > decoded.json
 
 [Qualification](qualification/memory.md#word-store-victim-spacing)
 
+### Word-store scanline crossing
+
+Select **Word-store scanline crossing** under #1474, or issue
+`RUN 1474 00000001` followed by `RAW 1474`. The SAS1 profile
+uses the WVS1 64-line stream with one cached word store per line
+at physical `406000`. The two dirty victims are `404000` and
+`504000`. The VI origin stays at `418000` in the target's 1 MiB
+region, with disjoint backing. H_START remains zero. The profile
+also runs resident targets at every phase and placement-independent
+gap. These regions describe physical addresses.
+
+Two reciprocal visits sweep different launch ages after the 382→384
+beam edge for dense and 32-NOP streams. The padding is between stores.
+The final six stores each retain a Count before issue and a cached
+CP0 Cause sample after return. Only VI can drive IP2, at halfline 386.
+A final Count samples store return, followed by a bracketed dependent
+consume of one independent cold cached LW at `406410`. The ordered
+and closing beam cuts follow. All first-store PCs and cache indices
+are pinned. Neither the store train nor its cold demand polls MMIO.
+
+The dense subset crosses passing and empty V_START. Refresh stays
+enabled, with RI readback before the body and after the closing cut.
+The original four-store #1474 profile remains selectable without a
+parameter and retains the guarded refresh-paused control. The SAS1
+grade checks the warm stream and the dense no-crossing dirty control.
+
+`tools/check_dcache_store_scanline.py` decodes the Count and beam
+brackets, the last store observed before IP2 and the first observed
+after it, and signed placement, vertical-window and
+launch-age contrasts. Cause brackets show when the CPU observed VI's
+interrupt. The later end-beam sample gives an independent coarse cut.
+The guest checks the target, both victim buffers, guards, cache tags,
+scanout data, and the cold demand's returned word and final tag.
+
 ## Short indexed writeback admission spacing
 
 ID 1361 visits the same 16 resident D-cache indices in order, with
