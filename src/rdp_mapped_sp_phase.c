@@ -1565,6 +1565,17 @@ static void profile_with_sp_cause_phase(struct accu_result *result)
         profile_with_sp_irq_publication(result);
 }
 
+enum { RSP_CPU_YIELD_SCOPE = 0xbc };
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.62.rsp_cpu_yield")))
+static void profile_with_rsp_cpu_yield(struct accu_result *result)
+{
+    if (accu_test_argument() == RSP_CPU_YIELD_SCOPE)
+        accu_rsp_cpu_yield(result);
+    else
+        profile_with_sp_cause_phase(result);
+}
+
 static const struct accu_parameter_alias aliases_1507[] = {
     {"parcels", &accu_mapped_sp_parcels, 1, sizeof accu_mapped_sp_parcels},
 };
@@ -1599,11 +1610,12 @@ static const struct accu_parameter_range ranges_1507[] = {
     {0xb0, ACCU_GRANT_SP_CAUSE_PENDING, 4, "Scope"},
     {0x80, 0x80, 4, "Scope"},
     {0x84, 0x84, 4, "Scope"},
+    {RSP_CPU_YIELD_SCOPE, RSP_CPU_YIELD_SCOPE, 1, "CPU yield task kind"},
 };
 
 static const struct accu_parameters parameters_1507 = {
     .ranges = ranges_1507,
-    .range_count = 29,
+    .range_count = sizeof ranges_1507 / sizeof *ranges_1507,
     .aliases = aliases_1507,
     .alias_count = 1
 };
@@ -1613,6 +1625,6 @@ const struct accu_test_meta accu_meta_1507 = {
 };
 
 ACCU_TEST_TABLE(accu_rdp_mapped_sp_phase_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_sp_cause_phase, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1507),
+    ACCU_ON_DEMAND(ACCU_RDP_MAPPED_SP_PHASE, "rdp.mapped-sp-phase", profile_with_rsp_cpu_yield, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1507),
     {0},
 };

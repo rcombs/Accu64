@@ -182,6 +182,7 @@ enum {
     ACCU_ic_fill_alias_OFFSET = ICF_ALIAS_OFFSET, ACCU_ic_fill_alias_BYTES = ICF_LINES * ICF_LINE_BYTES,
     ACCU_fill4_OFFSET = 0, ACCU_fill4_BYTES = 0x9b000,
     ACCU_depth_history_fill_OFFSET = 0x5000, ACCU_depth_history_fill_BYTES = 0x6040,
+    ACCU_yield_dpc_list_OFFSET = 0x72000, ACCU_yield_dpc_list_BYTES = 0x4000,
     ACCU_grant_order_code_OFFSET = 0x76000, ACCU_grant_order_code_BYTES = 0x400,
     ACCU_grant_inc_code_OFFSET = ACCU_grant_order_code_OFFSET, ACCU_grant_inc_code_BYTES = 0x800,
     ACCU_grant_release_code_OFFSET = ACCU_grant_inc_code_OFFSET, ACCU_grant_release_code_BYTES = 0xc00,
@@ -293,6 +294,8 @@ ACCU_SCRATCH_CHECK(grant_order_code, 0x400, 32);
 ACCU_SCRATCH_BEFORE(grant_order_code, probe_packet);
 ACCU_SCRATCH_CHECK(grant_inc_code, 0x800, 32);
 ACCU_SCRATCH_BEFORE(grant_inc_code, probe_packet);
+ACCU_SCRATCH_CHECK(yield_dpc_list, 0x4000, 64);
+ACCU_SCRATCH_BEFORE(yield_dpc_list, grant_release_code);
 ACCU_SCRATCH_CHECK(grant_release_code, 0xc00, 32);
 ACCU_SCRATCH_BEFORE(grant_release_code, probe_packet);
 

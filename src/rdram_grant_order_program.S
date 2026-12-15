@@ -1379,3 +1379,176 @@ accu_scp_spaced:
     .balign 32
 accu_scp_cpu_end:
     .set pop
+
+#include "rsp_cpu_yield_layout.h"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.accu64.after_scopes.final.62.rsp_cpu_yield,"a",@progbits
+    .balign 32
+    .globl accu_ytk_cpu, accu_ytk_offer, accu_ytk_release, accu_ytk_write, accu_ytk_tap
+accu_ytk_cpu:
+    /* a0 = trace, a1 = plan, a2 = installed image. Keep all stamps in
+       registers until the separate one-shot or polling observer closes. */
+    addiu   $sp,$sp,-64
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    addiu   $t0,$a2,YTK_IMAGE_BYTES
+1:  cache   0x14,0($a2)
+    addiu   $a2,$a2,32
+    bne     $a2,$t0,1b
+     nop
+    sync
+    addiu   $a3,$a2,.Lytk_release_pad-accu_ytk_cpu-YTK_IMAGE_BYTES
+    lw      $t0,0($a1)              /* Peer target and END or sham value. */
+    lw      $t1,4($a1)
+    lw      $t4,8($a1)              /* Wait in Count after release. */
+    lw      $t5,12($a1)             /* One observer address and polling mask. */
+    lw      $t7,16($a1)
+    lui     $t8,0xa404
+    ori     $t9,$zero,1
+    ori     $v1,$zero,0x400
+    mfc0    $s0,$9
+    ori     $t2,$zero,96
+    divu    $zero,$s0,$t2
+    mfhi    $t2
+    subu    $s0,$s0,$t2
+    addiu   $s0,$s0,192            /* Free-running Count grid, divisible by 3. */
+    addiu   $t2,$s0,-48
+2:  mfc0    $s2,$9
+    nop
+    subu    $t3,$s2,$t2
+    bltz    $t3,2b
+     nop
+accu_ytk_offer:
+    sw      $t1,0($t0)
+    sync
+    mfc0    $s3,$9
+3:  mfc0    $s1,$9
+    mfc0    $t6,$9
+    subu    $t3,$s1,$s0
+    bltz    $t3,3b
+     nop
+    /* Cancel the poll loop's age and half-Count at the release PC.
+       A deliberately bounded sled also keeps a bad emulated anchor safe. */
+    subu    $t0,$t6,$s1
+    andi    $t0,$t0,1
+    sll     $t3,$t3,1
+    addu    $t3,$t3,$t0
+    andi    $t3,$t3,15
+    sll     $t3,$t3,2
+    addu    $t3,$a3,$t3
+    jr      $t3
+     nop
+.Lytk_release_pad:
+    .rept 16
+    nop
+    .endr
+    mfc0    $s4,$9
+accu_ytk_release:
+    sw      $t9,16($t8)
+    sync
+    mfc0    $s5,$9
+    nop
+    addu    $a1,$s5,$t4
+    addiu   $t2,$a1,-YTK_PROBE_LEAD
+.Lytk_before_write:
+    mfc0    $t0,$9
+    nop
+    subu    $t3,$t0,$t2
+    bltz    $t3,.Lytk_before_write
+     nop
+    mfc0    $a2,$9
+    .globl accu_ytk_pre_tap
+accu_ytk_pre_tap:
+    lw      $t4,0($t5)             /* DMEM result or a register-only slot. */
+    or      $t4,$t4,$zero
+    mfc0    $a3,$9
+    move    $t2,$a1
+4:  mfc0    $t0,$9
+    nop
+    subu    $t3,$t0,$t2
+    bltz    $t3,4b
+     nop
+    mfc0    $s6,$9
+accu_ytk_write:
+    sw      $v1,16($t8)            /* Patched to NOP in the no-write arm. */
+    sync
+    mfc0    $s7,$9
+    move    $v0,$zero
+5:  mfc0    $t0,$9
+accu_ytk_tap:
+    lw      $t3,0($t5)             /* Or mfc0 $t3,Cause, at the same PC. */
+    or      $t3,$t3,$zero
+    mfc0    $t1,$9
+    beqz    $t7,6f
+     and    $t2,$t3,$t7
+    bnez    $t2,6f
+     nop
+    subu    $t2,$t1,$s5
+    sltiu   $t2,$t2,YTK_LIMIT
+    bnez    $t2,5b
+     move   $v0,$t0
+6:  sw      $s0,0($a0)
+    sw      $s1,4($a0)
+    sw      $s2,8($a0)
+    sw      $s3,12($a0)
+    sw      $s4,16($a0)
+    sw      $s5,20($a0)
+    sw      $s6,24($a0)
+    sw      $s7,28($a0)
+    sw      $t0,32($a0)
+    sw      $t1,36($a0)
+    sw      $t3,40($a0)
+    sw      $v0,44($a0)
+    sw      $t6,48($a0)
+    sw      $a2,52($a0)
+    sw      $a3,56($a0)
+    sw      $t4,60($a0)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+    .org accu_ytk_cpu + YTK_IMAGE_BYTES
+
+    .balign 16
+    .globl accu_ytk_rsp, accu_ytk_rsp_poll, accu_ytk_rsp_break, accu_ytk_rsp_end
+accu_ytk_rsp:
+    ori     $8,$zero,YTK_ITERATIONS
+    move    $9,$zero
+7:
+    .rept YTK_ADDITIONS
+    addiu   $9,$9,1
+    .endr
+accu_ytk_rsp_poll:
+    mfc0    $10,$4
+    andi    $10,$10,0x80           /* SIG0, the CPU's request. */
+    bnez    $10,8f
+     addiu  $8,$8,-1
+    bnez    $8,7b
+     nop
+    lui     $11,(YTK_NORMAL >> 16)
+    b       9f
+     ori    $11,$11,(YTK_NORMAL & 0xffff)
+8:  lui     $11,(YTK_YIELDED >> 16)
+    ori     $11,$11,(YTK_YIELDED & 0xffff)
+9:  sw      $9,YTK_WORK($zero)
+    sw      $11,YTK_RESULT($zero)
+accu_ytk_rsp_break:
+    break
+    sw      $11,YTK_GUARD($zero)
+accu_ytk_rsp_end:
+    .set pop

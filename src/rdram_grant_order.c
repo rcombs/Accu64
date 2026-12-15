@@ -1651,3 +1651,4 @@ ROW_CODE void accu_rdram_post_grant_row(struct accu_result *result, unsigned sco
 #undef RETIRE_SHARED_INLINE
 #include "rdram_sp_irq_publication.inc"
 #include "rdram_sp_cause_phase.inc"
+#include "rsp_cpu_yield.inc"

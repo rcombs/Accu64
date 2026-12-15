@@ -126,6 +126,7 @@ void accu_rdram_dpc_count(struct accu_result *, unsigned rotation);
 void accu_rdram_sp_pre_signal(struct accu_result *);
 void accu_rdram_sp_retirement(struct accu_result *);
 void accu_rdram_sp_interlock(struct accu_result *);
+void accu_rsp_cpu_yield(struct accu_result *);
 void accu_rdram_sp_irq_publication(struct accu_result *);
 void accu_rdram_sp_cause_phase(struct accu_result *, bool pending_vi);
 #endif
