@@ -7630,6 +7630,42 @@ Count brackets record the sampling aperture. Exact Count values and
 individual early busy-bit transitions are telemetry.
 [Console qualification](qualification/rdp-raster.md#rgba4-fill-triangle-writeback-and-fetch-backpressure)
 
+### TPR1 fill primer after a tapered draw
+
+Select **Tapered draw primer** in #1163's C-up options, or send
+`RUN 1163 00000004` followed by `RAW 1163`. TPR1 offers the
+seven-qword RGBA32 fill primer from the independent triangle
+matrix. It issues PipeSync, a width-four color image, fill mode,
+scissor, fill color `708090a0`, a one-pixel fill and FullSync.
+The marker begins at `10101010`, with three untouched words and
+guards on both sides. The CPU keeps the original order of
+DPC_STATUS `0x15`, MI.DP ACK, fresh START and END.
+
+The predecessor uses #1156's eight texture groups and 32 tapered
+shade/texture/Z triangles. The parked arm drains the same draws
+through their FullSync. The two live arms stop offering one qword
+short of that FullSync. One offers the primer while the predecessor
+CURRENT is still below END. The other waits for terminal CURRENT
+with the pipeline still busy. The live predecessor supplies no
+FullSync IRQ. SP remains halted, AI idle and VI stopped after an
+empty field.
+
+The warmed scratch sampler records the predecessor register tuple,
+the status and ACK aperture, and separate brackets for successor
+CURRENT admission, data fetch, terminal CURRENT, first changed
+marker and raw MI.DP. Each visit repeats the same primer on a
+fresh range in the same command page after drain. The final visit
+includes the #1338 stepped RGBA4 command sequence as an independent
+target witness, with its own hashes, guards and completion bracket.
+The guest checks the predecessors, rendered data and terminal and
+ACK witnesses. The old 400,000 Count deadline is retained as a
+comparison in the decoder.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 tpr1.z64 1163 00000004
+python3 -B tools/report_successor_primer.py tpr1.raw --check --json tpr1.json
+```
+
 ### Single-triangle raster controls
 
 The `moving-short` and `moving-long` cases each use one
