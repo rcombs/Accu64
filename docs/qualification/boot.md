@@ -650,3 +650,36 @@ The cold summary and results, timing detail and warm summary
 decoded to their USB reports. All 78 host tests passed.
 The USB transcript SHA-256 is
 `65dafbb3e4bcdb0f2bfa66751b9df56ac1635f3440a7fffdfa2eddd9a3100ecb`.
+
+## CPU identity, RDRAM MODE skips, and USB report backpressure
+
+The tested source `99f1f7a85ece36985c4ccb199d995e90c3d91dff` was rebased
+onto `e159214bfb6eefb3c96b534ed08b0e6e7c54ac5f`. The ROM SHA-256 is
+`83fb017a4240887baa9e8d6db238b1870b1f091d84b9c7b6dbd5a009472b5fbf`.
+The original NTSC console used an Expansion Pak, four neutral controllers,
+SummerCart64 firmware 2.20.2 in direct mode, and an isolated 4 Kbit EEPROM
+seed. The build used libdragon `e356bf3f56f7` with no batch exclusions.
+All 165 host tests passed.
+
+Cold Default and same-boot warm ALL each reported 1,316 rows with 1,075
+passes, 241 expected skips, zero failures, and zero unexpected skips.
+The main control ROM was built and the clean-candidate rule allowed the
+control boot to be omitted. #171 and the USB identity reported PRId
+`0x00000B22` in both batches. The decoded warm optical summary carried the
+same PRId. Its result pages and the targeted #24 timing screen matched
+their USB reports. #1357–1359 passed in both direct-boot batches.
+
+The earlier targeted qualification on the same console exercised the SD
+menu handoff and controlled USB reader pauses. The SD menu left
+`VI_CONTROL=0x00003342`, and #1357–1359 recorded unexpected skips with
+reason `0x20000000`. A warm #1357 rerun preserved the raw packet and the
+controller's optical raw-capture identity matched its USB checksum.
+With the bounded wait, reports survived receiver pauses of 250 ms and
+1 second. A 2.5-second pause left the report incomplete, and a subsequent
+`REPORT` recovered it without rebooting. The pre-wait control lost both
+shorter paused reports.
+
+The validation drive's `runs/83fb017a4240887baa9e8d6db238b1870b1f091d84b9c7b6dbd5a009472b5fbf`
+archive retains the exact candidate and main control ROMs, EEPROM seed,
+transcripts, native screenshots, and verification output. The targeted
+menu and pause controls are in `runs/2026-12-15-sc64-report-fix-8dd51ed`.
