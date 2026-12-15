@@ -26,6 +26,8 @@ enum {
     SC64_BUSY = 1u << 31,
     SC64_ERROR = 1u << 30,
     SC64_VERSION_GET = 'V',
+    SC64_USB_WRITE_STATUS = 'U',
+    SC64_USB_WRITE_BUSY = 1u << 31,
 };
 
 static struct accu_cart_identity boot_cart = {
@@ -57,18 +59,35 @@ bool accu_flashcart_unlock(void)
     return io_read(ED_VERSION) == boot_cart.signature;
 }
 
-static void capture_sc64_firmware(void)
+static bool sc64_command(unsigned command, uint32_t start, uint32_t timeout)
 {
     if (io_read(SC64_COMMAND) & SC64_BUSY)
-        return;
-    io_write(SC64_COMMAND, SC64_VERSION_GET);
-    const uint32_t start = TICKS_READ();
+        return false;
+    io_write(SC64_COMMAND, command);
     uint32_t status;
     while ((status = io_read(SC64_COMMAND)) & SC64_BUSY) {
-        if ((uint32_t)(TICKS_READ() - start) >= TICKS_FROM_MS(100))
-            return;
+        if ((uint32_t)(TICKS_READ() - start) >= timeout)
+            return false;
     }
-    if (!(status & SC64_ERROR)) {
+    return !(status & SC64_ERROR);
+}
+
+bool accu_sc64_wait_usb_write(void)
+{
+    const uint32_t start = TICKS_READ();
+    const uint32_t timeout = TICKS_FROM_MS(1500);
+    do {
+        if (!sc64_command(SC64_USB_WRITE_STATUS, start, timeout))
+            return false;
+        if (!(io_read(SC64_DATA0) & SC64_USB_WRITE_BUSY))
+            return true;
+    } while ((uint32_t)(TICKS_READ() - start) < timeout);
+    return false;
+}
+
+static void capture_sc64_firmware(void)
+{
+    if (sc64_command(SC64_VERSION_GET, TICKS_READ(), TICKS_FROM_MS(100))) {
         boot_cart.firmware_version = io_read(SC64_DATA0);
         boot_cart.firmware_revision = io_read(SC64_DATA1);
     }

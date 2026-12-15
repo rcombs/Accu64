@@ -423,6 +423,7 @@ static void run_all(const uint16_t *order)
 struct text_chunk {
     char bytes[TEXT_CHUNK_BYTES];
     size_t used;
+    bool usb_failed;
 };
 
 static bool has_last_trace(const struct accu_row *row)
@@ -490,8 +491,18 @@ static void flush_text(struct text_chunk *chunk)
 {
     if (!chunk->used)
         return;
-    if (usb_available)
-        usb_write(DATATYPE_TEXT, chunk->bytes, chunk->used);
+    if (usb_available && !chunk->usb_failed) {
+        const bool sc64 = usb_getcart() == CART_SC64;
+        /* An SDK timeout can leave the previous packet in flight. Let it
+         * drain before sending anything else, including an END marker. */
+        if (sc64 && usb_timedout() && !accu_sc64_wait_usb_write()) {
+            chunk->usb_failed = true;
+        } else {
+            usb_write(DATATYPE_TEXT, chunk->bytes, chunk->used);
+            if (sc64 && usb_timedout())
+                chunk->usb_failed = !accu_sc64_wait_usb_write();
+        }
+    }
     if (isviewer_available) {
         fwrite(chunk->bytes, 1, chunk->used, stderr);
         fflush(stderr);
