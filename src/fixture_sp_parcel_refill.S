@@ -5,7 +5,7 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.121.sp_parcel_refill,"a",@progbits
     .balign 32
-    .globl accu_pcr_cpu, accu_pcr_cpu_end, accu_pcr_release, accu_pcr_sled_end, accu_pcr_load
+    .globl accu_pcr_cpu, accu_pcr_cpu_end, accu_pcr_gate, accu_pcr_release, accu_pcr_sled_end, accu_pcr_load
 accu_pcr_cpu:
     sd      $s0,PCR_SAVED+0($a0)
     sd      $s1,PCR_SAVED+8($a0)
@@ -71,6 +71,7 @@ accu_pcr_cpu:
     sw      $t2,PCR_EDGE+4($s0)
     sw      $s6,PCR_EDGE+8($s0)
     sw      $t3,PCR_EDGE+12($s0)
+accu_pcr_gate:
     addiu   $t1,$t3,PCR_RELEASE_AGE
 2:  mfc0    $s6,$9
     subu    $t2,$s6,$t1
@@ -159,9 +160,14 @@ accu_pcr_rsp:
     ori     $2,$zero,PCR_LOCAL
     ori     $3,$zero,PCR_LENGTH-1
     move    $4,$zero
-    .rept 44
+    .rept 41
     nop
     .endr
+    .globl accu_pcr_pre_marker
+accu_pcr_pre_marker:
+    nop                         /* Marker and operand only in separate witness visits. */
+    nop
+    nop
     mtc0    $2,$0
     mtc0    $1,$1
 accu_pcr_rsp_offer:

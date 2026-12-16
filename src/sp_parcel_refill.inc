@@ -9,6 +9,7 @@ enum {
     PCR_SENTINEL = 0x709341c5, PCR_PRIME_WORD = 0xa5d7f163, PCR_CPU_WORD = 0x48c59ea1,
 };
 enum { PCR_LIVE_WARM, PCR_LIVE_MISS, PCR_DRY_WARM, PCR_DRY_MISS, PCR_PARKED_MISS, PCR_CURSOR, PCR_BUSY, PCR_ARMS };
+enum { PCR_OFFER_MARK = PCR_ARMS };
 
 static const uint16_t pcr_slots[] PCR_DATA = {
     0, 12, 24, 36, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120,
@@ -45,8 +46,8 @@ struct pcr_packet {
     struct pcr_row rows[PCR_ROWS];
 };
 
-extern const uint32_t accu_pcr_cpu[], accu_pcr_cpu_end[], accu_pcr_release[], accu_pcr_sled_end[], accu_pcr_load[];
-extern const uint32_t accu_pcr_rsp[], accu_pcr_rsp_end[], accu_pcr_rsp_offer[], accu_pcr_rsp_break[];
+extern const uint32_t accu_pcr_cpu[], accu_pcr_cpu_end[], accu_pcr_gate[], accu_pcr_release[], accu_pcr_sled_end[], accu_pcr_load[];
+extern const uint32_t accu_pcr_rsp[], accu_pcr_rsp_end[], accu_pcr_pre_marker[], accu_pcr_rsp_offer[], accu_pcr_rsp_break[];
 
 #define pcr_live (*(struct pcr_clock *)ACCU_SCRATCH(cache_pressure_live))
 _Static_assert(sizeof(struct pcr_clock) == PCR_SAVED &&
@@ -128,6 +129,12 @@ static PCR_CODE(stage) bool pcr_stage(unsigned arm)
         imem[PCR_RSP_START / 4 + i] = accu_pcr_rsp[i];
     if (!pcr_dma(arm))
         imem[pcr_sp_pc(accu_pcr_rsp_offer) / 4] = 0;
+    if (arm == PCR_OFFER_MARK) {
+        const unsigned slot = pcr_sp_pc(accu_pcr_pre_marker) / 4;
+        imem[slot] = 0x34040400;     /* ORI r4, zero, SET_SIG0. */
+        imem[slot + 1] = 0x40842000; /* MTC0 r4, SP_STATUS. */
+        imem[slot + 2] = 0x34040000; /* Restore the BUSY poll counter. */
+    }
     sca_dmem[(PCR_RSP_SAVED + 16) / 4] = SCA_SOURCE;
     sca_dmem[PCR_RSP_POLL_COUNT / 4] = PCR_SENTINEL;
     sca_dmem[PCR_LOCAL / 4 - 1] = sca_dmem[(PCR_LOCAL + PCR_LENGTH) / 4] = SCA_GUARD;
@@ -173,7 +180,7 @@ static PCR_CODE(payload) void pcr_payload(struct pcr_row *row)
         row->flags |= SCA_BAD_PAYLOAD;
 }
 
-static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row)
+static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row, uint32_t h_start, unsigned age)
 {
     unsigned flags = 0;
     const bool live = pcr_dma(row->arm), parked = row->arm == PCR_PARKED_MISS;
@@ -184,7 +191,8 @@ static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row)
         (live && (a->mem != PCR_LOCAL + PCR_LENGTH || a->dram != SCA_SOURCE + PCR_LENGTH)) ||
         (!live && ((a->mem != b->mem && a->mem != PCR_LOCAL) ||
                    (a->dram != b->dram && a->dram != SCA_SOURCE))) ||
-        a->rd != b->rd || a->wr != b->wr)
+        a->rd != b->rd || a->wr != b->wr ||
+        (row->arm == PCR_OFFER_MARK && ((b->status & SP_STATUS_SIG0) || !(a->status & SP_STATUS_SIG0))))
         flags |= SCA_BAD_SP;
     if ((row->pending & (SCA_MI_SP | MI_DP)) != (parked ? 0u : SCA_MI_SP) ||
         (row->ack & (SCA_MI_SP | MI_DP)) || (!!(c->cause & 0x400) != !parked) ||
@@ -201,13 +209,13 @@ static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row)
         (row->arm == PCR_BUSY && c->value > 1))
         flags |= BAD_DMA;
     if ((c->previous & 0x3fe) != PCR_LINE - 2 || (c->beam & 0x3fe) != PCR_LINE ||
-        c->edge_hi - c->edge_lo >= 128 || c->release_lo - c->edge_hi < PCR_RELEASE_AGE ||
-        c->release_lo - c->edge_hi >= PCR_RELEASE_AGE + 32 || c->release_hi - c->release_lo >= 64 ||
+        c->edge_hi - c->edge_lo >= 128 || c->release_lo - c->edge_hi < age ||
+        c->release_lo - c->edge_hi >= age + 32 || c->release_hi - c->release_lo >= 64 ||
         c->load_lo - c->release_hi < row->slots / 2 ||
         c->load_lo - c->release_hi > row->slots / 2 + 24 || c->load_hi - c->load_lo >= 256)
         flags |= BAD_PHASE;
     if (!(row->ri_before & row->ri_after & 0x20000) || row->vi[0] != VI_CONTROL ||
-        row->vi[1] != PRESS_SCAN || row->vi[2] != (row->video ? H_OPEN : 0) ||
+        row->vi[1] != PRESS_SCAN || row->vi[2] != h_start ||
         row->vi[3] != V_WINDOW || row->vi[4] != PRESS_WIDTH || row->vi[5] != 512 || row->vi[6] != 1024 ||
         row->dpc[0] != PRESS_COMMAND || row->dpc[1] != PRESS_COMMAND || row->dpc[2] != PRESS_COMMAND ||
         row->dpc[3] & SCA_IDLE_DPC)
@@ -215,7 +223,7 @@ static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row)
     return flags;
 }
 
-static PCR_CODE(visit) void pcr_visit(struct pcr_row *row)
+static PCR_CODE(visit) void pcr_visit(struct pcr_row *row, uint32_t h_start, unsigned age)
 {
     if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP)) || !pcr_stage(row->arm)) {
         row->flags = BAD_SETUP;
@@ -224,11 +232,13 @@ static PCR_CODE(visit) void pcr_visit(struct pcr_row *row)
     const bool parked = row->arm == PCR_PARKED_MISS;
     pcr_live = (struct pcr_clock){
         .address = row->arm == PCR_CURSOR ? 0xa4040004u :
-                   row->arm == PCR_BUSY ? 0xa4040018u : 0x80000000u | SCA_CPU_FIRST,
+                   row->arm == PCR_BUSY ? 0xa4040018u :
+                   row->arm == PCR_OFFER_MARK ? 0xa4040010u : 0x80000000u | SCA_CPU_FIRST,
         .seed = 0x80000000u | (pcr_miss(row->arm) ? SCA_CPU_ALIAS : SCA_CPU_FIRST),
         .entry = pcr_cpu_pc(accu_pcr_sled_end) - 4 * row->slots,
         .release_word = parked ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT,
         .expect_irq = !parked,
+        .reserved = row->arm == PCR_OFFER_MARK ? pcr_sp_pc(accu_pcr_pre_marker) + 4 : 0,
     };
     row->before = sdc_sp();
     row->ri_before = *(const volatile uint32_t *)FOOTPRINT_RI;
@@ -253,9 +263,31 @@ static PCR_CODE(visit) void pcr_visit(struct pcr_row *row)
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
     fence();
     row->ack = *mi;
-    row->flags = pcr_checks(row);
+    row->flags = pcr_checks(row, h_start, age);
     if (!(row->flags & SCA_BAD_SP))
         pcr_payload(row);
+}
+
+static PCR_CODE(prepare) bool pcr_prepare(struct pcr_packet *p)
+{
+    if (!quiet() || pcr_sp_pc(accu_pcr_rsp_end) > 4096 ||
+        4 * (accu_pcr_cpu_end - accu_pcr_cpu) != PCR_CODE_BYTES) {
+        p->flags = BAD_SETUP;
+        return false;
+    }
+    pcr_seed();
+    pressure_surface_init(PRESS_SCAN, 0x39cf);
+    const volatile uint32_t *const scan = sca_ram(PRESS_SCAN);
+    p->scan_hash = hash(scan - 8, PRESS_PIXELS / 2 + 16);
+    accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_pcr_cpu, PCR_CODE_BYTES);
+
+    *sca_mi_mask = 0x556;
+    dp[0] = PRESS_COMMAND;
+    dp[1] = PRESS_COMMAND;
+    fence();
+    const uint32_t start = TICKS_READ();
+    while (!pcr_parked() && TICKS_READ() - start < SCA_LIMIT) {}
+    return true;
 }
 
 static PCR_CODE(run) void raster_sp_parcel_refill(struct accu_result *result)
@@ -278,23 +310,9 @@ static PCR_CODE(run) void raster_sp_parcel_refill(struct accu_result *result)
         .sp_offer = pcr_sp_pc(accu_pcr_rsp_offer), .sp_break = pcr_sp_pc(accu_pcr_rsp_break),
         .scan = PRESS_SCAN, .dpc = PRESS_COMMAND, .line = PCR_LINE, .release_age = PCR_RELEASE_AGE,
     };
-    if (!quiet() || pcr_sp_pc(accu_pcr_rsp_end) > 4096 ||
-        4 * (accu_pcr_cpu_end - accu_pcr_cpu) != PCR_CODE_BYTES) {
-        p->flags = BAD_SETUP;
+    if (!pcr_prepare(p))
         goto done;
-    }
-    pcr_seed();
-    pressure_surface_init(PRESS_SCAN, 0x39cf);
     const volatile uint32_t *const scan = sca_ram(PRESS_SCAN);
-    p->scan_hash = hash(scan - 8, PRESS_PIXELS / 2 + 16);
-    accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_pcr_cpu, PCR_CODE_BYTES);
-
-    *sca_mi_mask = 0x556;
-    dp[0] = PRESS_COMMAND;
-    dp[1] = PRESS_COMMAND;
-    fence();
-    const uint32_t start = TICKS_READ();
-    while (!pcr_parked() && TICKS_READ() - start < SCA_LIMIT) {}
     for (unsigned display = 0; display < 2; ++display) {
         if (!pcr_parked() || *sca_mi_mask != SCA_MI_SP ||
             !texture_scanout_video(PRESS_SCAN, display ? H_OPEN : 0)) {
@@ -311,7 +329,7 @@ static PCR_CODE(run) void raster_sp_parcel_refill(struct accu_result *result)
                     .sequence = p->count, .video = display, .visit = visit,
                     .phase = slot / PCR_ARMS, .slots = slots[slot / PCR_ARMS], .arm = slot % PCR_ARMS,
                 };
-                pcr_visit(row);
+                pcr_visit(row, display ? H_OPEN : 0, PCR_RELEASE_AGE);
                 p->flags |= row->flags;
                 if (row->flags & (BAD_SETUP | SCA_BAD_SP))
                     goto done;
@@ -327,6 +345,8 @@ done:
     if (!p->flags)
         accu_exact(result, p->count, p->expected);
 }
+
+#include "sp_parcel_horizontal.inc"
 
 #undef pcr_live
 #undef PCR_DATA
