@@ -1,4 +1,5 @@
 #include "rdp_sustained_rsp_layout.h"
+#include "rdp_sustained_rsp_clock.h"
 
 #define SCA_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.95.sustained_rsp")))
 
@@ -13,21 +14,6 @@ enum {
     SCA_WRITES = SCA_GROUPS * 4, SCA_DESCRIPTORS = SCA_GROUPS * SCA_DESC_PER_GROUP,
     SCA_GUARD = 0x624bd739, SCA_UNWRITTEN = 0x624bd738, SCA_LOCAL = 0x426acf05,
     SCA_MI_SP = 1, SCA_IDLE_DPC = DPC_IDLE_MASK & ~0x20, SCA_BAD_SP = 1 << 16, SCA_BAD_PAYLOAD = 1 << 17,
-};
-
-struct sca_cut { uint32_t lo, value, hi; };
-
-struct sca_clock {
-    uint32_t end, first, second, store, observer, stage;
-    uint32_t previous, beam, edge_lo, edge_hi;
-    uint32_t offer_lo, offer_hi;
-    struct sca_cut before_sp;
-    uint32_t release_lo, release_hi, sp_last_lo, sp_last_hi, sp_first_lo, sp_first_hi, cause;
-    uint32_t iterations, next;
-    struct sca_cut current;
-    uint32_t dpc_status;
-    struct sca_cut dp_last, dp_first;
-    uint32_t pre_tags[2], post_tags[2], reserved[2];
 };
 
 struct sca_row {

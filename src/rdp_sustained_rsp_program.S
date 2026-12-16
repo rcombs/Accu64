@@ -257,6 +257,7 @@ accu_sca_save_cpu:
 accu_sca_cpu_padding:
     .org accu_sustained_cpu+SCA_CODE_BYTES
 
+#ifndef SCA_CPU_IMAGE_ONLY
     .balign 16
     .globl accu_sustained_rsp, accu_sustained_rsp_break, accu_sustained_rsp_end
 accu_sustained_rsp:
@@ -352,4 +353,5 @@ accu_crf_hook_end:
     .if accu_crf_hook_end - accu_crf_hook > 32
     .error "Refill prefix hooks must fit one warmed instruction line"
     .endif
+#endif
     .set pop
