@@ -7,6 +7,7 @@ enum {
     SWF_MAGIC = 0x53574631, /* SWF1 */
     SWI_MAGIC = 0x53574931, /* SWI1 */
     SWG_MAGIC = 0x53574731, /* SWG1 */
+    SWP_MAGIC = 0x53575031, /* SWP1 */
     SWF_SAMPLE = 0x180, SWF_SHAM_WORD = 0x6ce2,
     SWF_FIRST_GAP = 8, SWF_SECOND_GAP = 16,
 };
@@ -43,6 +44,7 @@ static const uint8_t swi_pair_busy[] SWF_DATA = {17, 32, 35, 36, 37, 38, 39, 40,
 static const uint8_t swg_widths[] SWF_DATA = {120, 128, 136, 144, 152, 160, 168, 176, 184, 192, SWG_MAX_WIDTH};
 /* First low slot at the closed-beam aperture, in swg_widths order. */
 static const uint8_t swg_clear[] SWF_DATA = {22, 24, 28, 28, 28, 30, 30, 32, 32, 34, 34};
+static const uint8_t swp_starts[] SWF_DATA = {6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 6, 13, 14, 15};
 
 enum {
     SWF_EARLY_CUTS = sizeof swf_early_full + sizeof swf_early_pair_busy + sizeof swf_early_first_busy +
@@ -51,7 +53,6 @@ enum {
         sizeof swf_inert_full + 2,
     SWF_PER_WIDTH = SWF_EARLY_CUTS + SWF_LATE_CUTS,
     SWF_PER_VISIT = SWF_PER_WIDTH * sizeof swf_widths,
-    SWF_ROWS = VISITS * SWF_PER_VISIT,
     SWI_FIRST = (SWI_BOTH + 1) * sizeof swi_first_busy,
     SWI_TAPS = SWI_FIRST + sizeof swi_pair_busy,
     SWI_CELL = SWI_TAPS + SWI_PAIR + 1 + 2 * SWI_PAD_MAX,
@@ -60,6 +61,16 @@ enum {
     SWG_SHIFT_WIDTHS = 7,
     SWG_CASES = SWG_WIDTHS + SWG_MAX_SHIFT * SWG_SHIFT_WIDTHS,
     SWG_PER_VISIT = SWG_CASES * SWG_CELL,
+    SWP_PAIRS = 11, SWP_TAPS = 14, SWP_CELL = SWP_TAPS + SWI_PAD_MAX + 1,
+    SWP_CASES = sizeof swp_starts, SWP_PER_VISIT = 2 * SWP_CASES * SWP_CELL,
+};
+
+/* Measured closed-beam first-low brackets in swp_starts order. */
+static const struct swp_bound { uint8_t low, high; } swp_clear[2][SWP_CASES] SWF_DATA = {
+    {{26, 26}, {22, 22}, {23, 23}, {22, 22}, {23, 23}, {22, 22}, {23, 23}, {22, 22},
+     {23, 23}, {18, 20}, {19, 21}, {26, 26}, {26, 26}, {25, 25}, {26, 26}},
+    {{30, 30}, {26, 26}, {27, 27}, {26, 26}, {27, 27}, {26, 26}, {27, 27}, {26, 26},
+     {27, 27}, {26, 26}, {27, 27}, {30, 30}, {30, 30}, {29, 29}, {30, 30}},
 };
 
 struct swf_row {
@@ -77,7 +88,7 @@ struct swf_packet {
     uint32_t scan, scan_hash, dpc, line, release_age;
     uint32_t rsp_start, first_offer, early_offer, late_offer, save_pc, break_pc;
     uint32_t cpu, cpu_release, cpu_irq, vi_control, vi_origin, vi_h, vi_v, vi_width, vi_x, vi_y;
-    struct swf_row rows[SWF_ROWS];
+    struct swf_row rows[VISITS * SWP_PER_VISIT];
 };
 
 #define swf_report (*(struct swf_packet *)ACCU_SCRATCH(probe_packet))
@@ -93,6 +104,8 @@ _Static_assert(SWG_PER_VISIT <= SWF_PER_VISIT && SWG_MAX_WIDTH <= SWD_RAM_WORDS 
     SWD_LOCAL0 + SWG_MAX_WIDTH + 4 < SWD_LOCAL1 - 4 &&
     SWG_MAX_SHIFT + 6 + 4 * ((SWG_MAX_WIDTH + 31) / 32) + 12 < SWI_BRANCH,
     "SWG1 payload guards and taps stay in the existing writer and packet");
+_Static_assert(SWP_PER_VISIT >= SWF_PER_VISIT && 36 < SWI_BRANCH,
+    "SWP1 taps precede the late path and the shared packet holds every profile");
 
 static SWF_CODE void swf_key(struct swf_row *r, unsigned arm)
 {
@@ -187,14 +200,35 @@ static SWF_CODE void swg_key(struct swf_row *r, unsigned arm)
         r->slot = cell <= SWG_SWEEP ? center - 7 + cell : center + 12;
 }
 
-static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *shape, struct swd_row *witness,
-                               unsigned writes, int pad, bool length)
+static SWF_CODE unsigned swp_key(struct swf_row *r, unsigned arm, int *pad)
 {
+    const unsigned which = arm / SWP_CELL, cell = arm % SWP_CELL;
+    const unsigned plan = which % SWP_CASES;
+    const unsigned start = swp_starts[plan];
+    const unsigned writes = plan < SWP_PAIRS ? SWI_BOTH : plan == SWP_PAIRS ? 0 : SWI_MEM;
+    r->arm = arm;
+    r->width = which < SWP_CASES ? 136 : 176;
+    /* The successor length is inert. Its slot fixes the address slots in swd_stage. */
+    r->gap = start + 2;
+    r->reg = cell < SWP_TAPS ? SWF_BUSY : SWF_SHAM;
+    r->slot = cell < SWP_TAPS - 1 ? 19 + cell : 36;
+    if (!cell)
+        r->slot = start >= 15 ? start - 1 : 16;
+    if (start == 19 && cell == 1)
+        r->slot = 32; /* Slot 20 holds the second address write. */
+    *pad = cell < SWP_TAPS ? 0 : cell - SWP_TAPS;
+    return writes;
+}
+
+static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *shape, struct swd_row *witness,
+                               unsigned writes, int pad, unsigned magic)
+{
+    const bool length = magic == SWG_MAGIC;
     const unsigned offer = accu_sp_drain_rsp_offer - accu_sp_drain_rsp;
     const unsigned save = accu_sp_drain_rsp_break - accu_sp_drain_rsp;
     const unsigned slot = r->slot + (length ? r->gap : 0);
     if (r->slot < 2 || r->slot >= SWD_WINDOW ||
-        (!length && r->slot >= r->gap - 2 && r->slot <= r->gap) ||
+        (!length && magic != SWP_MAGIC && r->slot >= r->gap - 2 && r->slot <= r->gap) ||
         swd_pc(accu_sp_drain_rsp_break) + 8 > 4096)
         return false;
     swd_seed(length ? SWG_MAX_WIDTH / 4 : SWD_LOCAL_WORDS);
@@ -244,7 +278,7 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     sca_regs[1] = SWD_PRIME;
     const struct swd_case shape = {.bytes = r->width, .gap = length ? 0 : r->gap};
     struct swd_row witness = {.kind = SWQ_HEAD, .active = r->active, .clock.mode = SWD_IRQ};
-    if (!swf_stage(r, &shape, &witness, writes, pad, length)) {
+    if (!swf_stage(r, &shape, &witness, writes, pad, p->magic)) {
         r->errors |= BAD_SETUP;
         return;
     }
@@ -285,6 +319,9 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     if ((r->after.status & 15u) != 3 || r->after.pc != p->break_pc + 4 ||
         !mem_ok || !dram_ok || r->after.rd != 0xff8 || r->after.wr != 0xff8)
         r->errors |= SCA_BAD_SP;
+    if (p->magic == SWP_MAGIC && (r->after.status & (SP_STATUS_SIG0 | SP_STATUS_SIG1)) !=
+        (SP_STATUS_SIG0 | SP_STATUS_SIG1))
+        r->errors |= SCA_BAD_SP;
     if ((r->pending & (SCA_MI_SP | MI_DP)) != SCA_MI_SP || !(r->cause & 0x400))
         r->errors |= BAD_IRQ;
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
@@ -311,13 +348,23 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     }
 }
 
-static SWF_CODE void swg_score(struct accu_result *result, const struct swf_packet *p)
+static SWF_CODE void swf_score_busy(struct accu_result *result, const struct swf_packet *p)
 {
-    for (unsigned start = 0; start < p->count; start += SWG_CELL) {
+    const bool aperture = p->magic == SWP_MAGIC;
+    const unsigned cell = aperture ? SWP_CELL : SWG_CELL;
+    for (unsigned start = 0; start < p->count; start += cell) {
         const struct swf_row *const rows = &p->rows[start];
-        const int32_t expected = swg_clear[swg_width_index(rows[0].arm / SWG_CELL)];
+        const unsigned which = rows[0].arm / cell;
+        int32_t first, last;
+        if (aperture) {
+            const struct swp_bound *const reference = &swp_clear[rows[0].width == 176][which % SWP_CASES];
+            first = reference->low;
+            last = reference->high;
+        } else {
+            first = last = swg_clear[swg_width_index(which)];
+        }
         int32_t lower = 0, upper = SWD_WINDOW;
-        for (unsigned i = 0; i < SWG_CELL; ++i) {
+        for (unsigned i = 0; i < cell; ++i) {
             if (rows[i].reg != SWF_BUSY)
                 continue;
             const int32_t slot = rows[i].slot;
@@ -328,10 +375,10 @@ static SWF_CODE void swg_score(struct accu_result *result, const struct swf_pack
         }
         /* Use the nearest supported bound when the sampled edge
            excludes the reference. Keep both directions if taps disagree. */
-        const int32_t early = upper < expected ? upper : expected;
-        const int32_t late = lower > expected ? lower : expected;
-        accu_timing_check(result, early, expected, expected);
-        accu_timing_check(result, late, expected, expected);
+        const int32_t early = upper < first ? upper : first;
+        const int32_t late = lower > last ? lower : last;
+        accu_timing_check(result, early, first, last);
+        accu_timing_check(result, late, first, last);
     }
 }
 
@@ -350,13 +397,15 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, unsi
     struct swd_packet setup;
     const bool issue = profile == ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE;
     const bool length = profile == ACCU_RDP_PUBLICATION_SP_WRITE_LAST_GROUP;
-    const unsigned magic = length ? SWG_MAGIC : issue ? SWI_MAGIC : SWF_MAGIC;
-    const unsigned per_visit = length ? SWG_PER_VISIT : issue ? SWI_PER_VISIT : SWF_PER_VISIT;
+    const bool aperture = profile == ACCU_RDP_PUBLICATION_SP_WRITE_ISSUE_APERTURE;
+    const unsigned magic = aperture ? SWP_MAGIC : length ? SWG_MAGIC : issue ? SWI_MAGIC : SWF_MAGIC;
+    const unsigned per_visit = aperture ? SWP_PER_VISIT : length ? SWG_PER_VISIT : issue ? SWI_PER_VISIT : SWF_PER_VISIT;
     swd_header(&setup, magic, 0);
     *p = (struct swf_packet){
         .magic = magic, .version = 1, .count = VISITS * per_visit, .stride = sizeof(struct swf_row), .per_visit = per_visit,
         .first_rdram = SWD_BASE, .second_rdram = SWD_SECOND, .first_local = SWD_LOCAL0, .second_local = SWD_LOCAL1,
-        .second_bytes = length ? 0 : SWD_SECOND_BYTES, .sample_local = SWF_SAMPLE, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
+        .second_bytes = length || aperture ? 0 : SWD_SECOND_BYTES,
+        .sample_local = SWF_SAMPLE, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
         .line = SWD_LINE, .release_age = SWD_RELEASE_AGE, .rsp_start = SWD_RSP_PC, .first_offer = setup.rsp_offer,
         .early_offer = setup.rsp_offer + 4 * (length ? 1 : SWF_FIRST_GAP),
         .late_offer = setup.rsp_offer + 4 * (length ? 2 : SWF_SECOND_GAP),
@@ -387,7 +436,9 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, unsi
             const unsigned arm = visit ? per_visit - 1 - i : i;
             unsigned writes = SWI_BOTH;
             int pad = -1;
-            if (length) {
+            if (aperture)
+                writes = swp_key(r, arm, &pad);
+            else if (length) {
                 swg_key(r, arm);
                 writes = 0;
                 pad = 0;
@@ -409,8 +460,8 @@ done:
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         accu_exact(result, p->complete, p->count);
-    if (length && !p->flags && p->complete == p->count)
-        swg_score(result, p);
+    if ((length || aperture) && !p->flags && p->complete == p->count)
+        swf_score_busy(result, p);
 }
 
 #undef SWF_DATA
