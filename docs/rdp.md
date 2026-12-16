@@ -9437,3 +9437,39 @@ record the opening Count halves and RI match.
 python3 -B tools/scope_mailbox.py select accu64.z64 sim1.z64 1510 00000037
 python3 -B tools/check_sp_instruction_miss.py mailbox.bin > decoded.json
 ```
+
+### SIE1 instruction refill at SP parcel edges
+
+Select **Instruction refill at SP parcel edges** under #1510 or
+send `RUN 1510 0000003A` followed by `RAW 1510`. The CPU sampler,
+target, alias, launch and worker addresses are the SIM1 addresses.
+H_START stays closed and the DPC stays parked. The unmodified
+cached sled covers every scalar slot 88 through 136. Each opening
+has a warm target and an I-cache-conflicting target for the dry
+worker, the 320-byte read and the 176-byte write. Separate warm
+cursor and BUSY observers run at seven openings through the same
+span.
+
+The predecessor controls replace the last eight sled NOPs with
+one uncached LW and cached stamps. Both placements execute the
+same copied image with the same branch, target and tag checks.
+An equal word at physical `0x440100` or `0x440900` is the only
+deliberate uncached CPU data access in the window. The addresses
+share a 2 KiB page offset. The first is on the target's page and
+the second is one page away in the same 1 MiB address region.
+The dry visits establish the isolated response before comparison
+with the live DMA visits. The decoder retains actual opening
+overlap and RI values, since the predecessor can itself move
+the branch aperture or compete with SP service.
+
+Both reciprocal visits retain the first-instruction Count pairs,
+local BUSY polls, release, raw IRQ and DMA data guards. The
+decoder retains same-slot signed comparisons and opening-matched
+predecessor comparisons when the read shifts the realized slot.
+The original coarse and D-miss controls remain at parameter
+`0x37`.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sie1.z64 1510 0000003A
+python3 -B tools/check_sp_instruction_parcel_edge.py mailbox.bin > decoded.json
+```
