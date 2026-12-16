@@ -80,6 +80,13 @@ Emulator disagreement alone does not justify discarding an original-console
 measurement.
 Documented launcher or fixture exceptions remain bugs, not passing results.
 
+If a candidate exposes an existing test's dependence on incidental code or
+data layout, diagnose and repair that test as part of qualifying the candidate,
+even when it belongs to another subsystem. Confirm the cause with a matched
+layout control and make the measurement path independent of unrelated layout
+changes. Then requalify the repaired test and rerun the full suite on original
+hardware with the existing timing bounds.
+
 ## Refresh observations during DMA
 
 Do not poll RI registers inside a scored SP/RDP completion loop. A matched
