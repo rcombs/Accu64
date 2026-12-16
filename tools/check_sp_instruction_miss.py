@@ -86,19 +86,21 @@ def decode(raw):
             row["release_window"] = interval(row["release_lo"], row["release_hi"], row["edge_lo"], row["edge_hi"])
             row["opening"] = interval(row["open"], row["open"], row["release_lo"], row["release_hi"])
             row["arrival"] = interval(row["entered"], row["entered"], row["release_lo"], row["release_hi"])
+            row["operand_bracket"] = interval(row["entered_after"], row["close"], row["release_lo"], row["release_hi"])
             timing(row)
         if row["cause"] & 0x400 and row["negative_hi"]:
             row["irq"] = interval(row["negative_lo"], row["positive_hi"], row["release_lo"], row["release_hi"])
         if row["mode"] == 3:
             row["progress"] = row["value"] - h["source"] if row["value"] != row["before_dram"] else None
         rows.append(row)
-    return dict(h, rows=rows, sha256=sha256(raw).hexdigest(), contrasts=contrasts(rows))
+    pairs, quartets = contrasts(rows)
+    return dict(h, rows=rows, sha256=sha256(raw).hexdigest(), contrasts=pairs, interactions=quartets)
 
 
 def contrasts(rows):
     demand = {(r["visit"], r["slots"], r["transfer"], r["mode"]): r for r in rows
               if r["mode"] < 3 and "irq" in r and not r["flags"]}
-    result = []
+    result, quartets = [], []
     for (visit, slot, dma, mode), row in demand.items():
         references = []
         if mode:
@@ -121,7 +123,31 @@ def contrasts(rows):
                 a, b = row[label], ref[label]
                 record[label] = a - b if a is not None and b is not None else None
             result.append(record)
-    return result
+        if dma and mode:
+            live_warm = demand.get((visit, slot, dma, 0))
+            dry_miss = demand.get((visit, slot, 0, mode))
+            dry_warm = demand.get((visit, slot, 0, 0))
+            if not all((live_warm, dry_miss, dry_warm)):
+                continue
+            cohort = (row, live_warm, dry_miss, dry_warm)
+            release = shared(row["release_window"], live_warm["release_window"])
+            opening = shared(row["opening"], live_warm["opening"])
+            for member in (dry_miss, dry_warm):
+                release = shared(release, member["release_window"]) if release else None
+                opening = shared(opening, member["opening"]) if opening else None
+            interaction = dict(visit=visit, slots=slot, transfer=row["transfer_name"], mode=row["mode_name"],
+                               arms=[r["arm"] for r in cohort], release=release, opening=opening,
+                               halves=[r["open_half"] for r in cohort],
+                               equal_ri_before=len({r["ri_before"] for r in cohort}) == 1,
+                               equal_ri_after=len({r["ri_after"] for r in cohort}) == 1,
+                               irq=delta(delta(row["irq"], live_warm["irq"]), delta(dry_miss["irq"], dry_warm["irq"])),
+                               busy_polls=row["busy_polls"] - live_warm["busy_polls"] -
+                               dry_miss["busy_polls"] + dry_warm["busy_polls"])
+            for label in ("entry_count", "tail_count", "whole_count", "entry_clocks", "tail_clocks"):
+                a, b, c, d = (r[label] for r in cohort)
+                interaction[label] = a - b - c + d if None not in (a, b, c, d) else None
+            quartets.append(interaction)
+    return result, quartets
 
 
 def check(data):
