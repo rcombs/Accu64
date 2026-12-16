@@ -5492,3 +5492,49 @@ from that elapsed interval.
 
 Cold Default and warm ALL each pass all 1,318 rows with unchanged
 verdicts against qualified main.
+
+## SWF1 outgoing SP queue release
+
+[SWF1](../rdp.md#swf1-sp-local-full-and-busy-on-outgoing-writes) ran on two independent
+cold NTSC Expansion Pak SummerCart64 direct boots. Both completed all
+920 visits with valid payload, beam, device, and interrupt guards.
+The reciprocal visits agreed on all resolved falling slots.
+
+| First bytes | Successor gap | Queued FULL fall | First-only BUSY fall | Queued BUSY fall |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 8 | Low at first sample (+9) | +22 | +31 |
+| 136 | 8 | +13 | +26 | +42 |
+| 152 | 8 | +13 | +26 | +42 |
+| 176 | 8 | +13 | +30 | +42 |
+| 128 | 16 | Low at first sample (+17) | +14…+17 | +34 |
+| 136 | 16 | Low at first sample (+17) | +22 | +38 |
+| 152 | 16 | Low at first sample (+17) | +22 | +38 |
+| 176 | 16 | Low at first sample (+17) | +26 | +38 |
+
+Slots are instruction positions relative to the first WR_LEN. The
+resolved FULL falls precede first-only BUSY by 13–17 slots and
+queued BUSY by 29 slots. A low first sample leaves earlier FULL
+behavior unresolved. CPU release-to-IP2 comparisons against the
+register-only shams include zero in the pooled signed window
+(−14…+14 Count). The packets retain actual CPU timing and VI/RI
+samples alongside the local register values. Local MFC0 response
+latency remains unresolved within each instruction slot.
+
+Scoped ROM SHA-256
+`6e92fa9503de5aa65c2f4a055941109395ef31203b67ce76c65cc91fb2d8ca9e`.
+Cold packet SHA-256 values are
+`d0143b7fb9a64e331992ffc84c6a5628c3ac7bbc2b97ea02d2a8ec62109efa96`
+and `232f966fc70c069f4ce4a4b91b8ebd191b67327cb68b0d81c512356f266b44a8`.
+
+Both native replays complete 920 functional visits under reference
+lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Selected Mupen samples zero in every local FULL and BUSY tap.
+With the sealed Ares device objects, the early queued FULL fall
+is at +15 for 136 bytes, bracketed by +17…+23 for 152, and by
++24…+32 for 176. Ares also sees FULL high on the 128-byte early
+arm. The Ares capture uses a relinked packet launcher with a larger
+host frame budget. The RWS1 control reproduces its selected packet
+byte for byte with the same launcher.
+
+Cold Default and warm ALL each pass all 1,318 rows with unchanged
+verdicts against qualified main.
