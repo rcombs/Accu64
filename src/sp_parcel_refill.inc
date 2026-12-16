@@ -43,11 +43,18 @@ struct pcr_packet {
     uint32_t closed_slots, visible_slots, arms, code, release, demand, live;
     uint32_t target, alias, source, length, local, primer, sp_start, sp_offer, sp_break;
     uint32_t scan, scan_hash, dpc, line, release_age;
-    struct pcr_row rows[PCR_ROWS];
+    struct pcr_row rows[];
 };
 
 extern const uint32_t accu_pcr_cpu[], accu_pcr_cpu_end[], accu_pcr_gate[], accu_pcr_release[], accu_pcr_sled_end[], accu_pcr_load[];
 extern const uint32_t accu_pcr_rsp[], accu_pcr_rsp_end[], accu_pcr_pre_marker[], accu_pcr_rsp_offer[], accu_pcr_rsp_break[];
+extern const uint32_t accu_pcr_rsp_length[];
+
+enum { PCR_NEAR_EDGES = 5 };
+struct pcr_edge {
+    uint32_t previous, beam, lo, hi;
+};
+static bool pcr3_trace_edges(struct pcr_edge *edges);
 
 #define pcr_live (*(struct pcr_clock *)ACCU_SCRATCH(cache_pressure_live))
 _Static_assert(sizeof(struct pcr_clock) == PCR_SAVED &&
@@ -59,7 +66,7 @@ _Static_assert(sizeof(struct pcr_clock) == PCR_SAVED &&
                PCR_SAVED + 64 <= ACCU_cache_pressure_live_BYTES &&
                PCR_CODE_BYTES <= ACCU_cache_pressure_code_BYTES &&
                sizeof(struct pcr_row) == 252 && offsetof(struct pcr_packet, rows) == 108 &&
-               sizeof(struct pcr_packet) + 64 <= ACCU_probe_packet_BYTES,
+               sizeof(struct pcr_packet) + PCR_ROWS * sizeof(struct pcr_row) + 64 <= ACCU_probe_packet_BYTES,
                "Single parcel packet and sampler layout");
 _Static_assert((SCA_SOURCE & 0x7ff) + PCR_LENGTH <= 2048 &&
                (SCA_CPU_FIRST & 0x1fff) == (SCA_CPU_ALIAS & 0x1fff) &&
@@ -119,7 +126,7 @@ static PCR_CODE(seed) void pcr_seed(void)
     fence();
 }
 
-static PCR_CODE(stage) bool pcr_stage(unsigned arm)
+static PCR_CODE(stage) bool pcr_stage(unsigned arm, unsigned length)
 {
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
                  SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
@@ -127,6 +134,8 @@ static PCR_CODE(stage) bool pcr_stage(unsigned arm)
     volatile uint32_t *const imem = (void *)0xa4001000u;
     for (unsigned i = 0; i < accu_pcr_rsp_end - accu_pcr_rsp; ++i)
         imem[PCR_RSP_START / 4 + i] = accu_pcr_rsp[i];
+    if (length != PCR_LENGTH)
+        imem[pcr_sp_pc(accu_pcr_rsp_length) / 4] = (*accu_pcr_rsp_length & 0xffff0000u) | (length - 1);
     if (!pcr_dma(arm))
         imem[pcr_sp_pc(accu_pcr_rsp_offer) / 4] = 0;
     if (arm == PCR_OFFER_MARK) {
@@ -153,7 +162,7 @@ static PCR_CODE(stage) bool pcr_stage(unsigned arm)
            sca_dmem[PCR_PRIME_LOCAL / 4 + 1] == ~PCR_PRIME_WORD;
 }
 
-static PCR_CODE(payload) void pcr_payload(struct pcr_row *row)
+static PCR_CODE(payload) void pcr_payload(struct pcr_row *row, unsigned length)
 {
     const volatile uint32_t *const local = sca_dmem + PCR_LOCAL / 4;
     const volatile uint32_t *const source = sca_ram(SCA_SOURCE);
@@ -161,11 +170,11 @@ static PCR_CODE(payload) void pcr_payload(struct pcr_row *row)
                    (source[-1] != SCA_GUARD) + (source[PCR_LENGTH / 4] != SCA_GUARD) +
                    (sca_dmem[PCR_PRIME_LOCAL / 4] != PCR_PRIME_WORD) +
                    (sca_dmem[PCR_PRIME_LOCAL / 4 + 1] != ~PCR_PRIME_WORD);
-    const bool live = pcr_dma(row->arm);
+    const unsigned transferred = pcr_dma(row->arm) ? length / 4 : 0;
     for (unsigned i = 0; i < PCR_LENGTH / 4; ++i) {
         const uint32_t word = sca_source_word(0, i);
         bad += source[i] != word;
-        bad += local[i] != (live ? word : PCR_SENTINEL);
+        bad += local[i] != (i < transferred ? word : PCR_SENTINEL);
     }
     row->dma_hash = hash(local, PCR_LENGTH / 4);
     const uint32_t addresses[] = {SCA_CPU_FIRST, SCA_CPU_ALIAS};
@@ -180,7 +189,7 @@ static PCR_CODE(payload) void pcr_payload(struct pcr_row *row)
         row->flags |= SCA_BAD_PAYLOAD;
 }
 
-static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row, uint32_t h_start, unsigned age)
+static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row, uint32_t h_start, unsigned age, unsigned length)
 {
     unsigned flags = 0;
     const bool live = pcr_dma(row->arm), parked = row->arm == PCR_PARKED_MISS;
@@ -188,7 +197,7 @@ static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row, uint32_t h
     const struct sdc_sp_state *const b = &row->before, *const a = &row->after;
     if ((b->status & 0xf) != 1 || (a->status & 0xf) != (parked ? 1u : 3u) ||
         a->pc != (parked ? PCR_RSP_START : pcr_sp_pc(accu_pcr_rsp_break) + 4) ||
-        (live && (a->mem != PCR_LOCAL + PCR_LENGTH || a->dram != SCA_SOURCE + PCR_LENGTH)) ||
+        (live && (a->mem != PCR_LOCAL + length || a->dram != SCA_SOURCE + length)) ||
         (!live && ((a->mem != b->mem && a->mem != PCR_LOCAL) ||
                    (a->dram != b->dram && a->dram != SCA_SOURCE))) ||
         a->rd != b->rd || a->wr != b->wr ||
@@ -205,7 +214,7 @@ static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row, uint32_t h
         flags |= PRESS_BAD_TAG;
     if ((row->arm < PCR_CURSOR && c->value != (PCR_CPU_WORD ^ SCA_CPU_FIRST)) ||
         (row->arm == PCR_CURSOR && (c->value & 7 ||
-          (c->value != b->dram && c->value - SCA_SOURCE > PCR_LENGTH))) ||
+          (c->value != b->dram && c->value - SCA_SOURCE > length))) ||
         (row->arm == PCR_BUSY && c->value > 1))
         flags |= BAD_DMA;
     if ((c->previous & 0x3fe) != PCR_LINE - 2 || (c->beam & 0x3fe) != PCR_LINE ||
@@ -223,9 +232,10 @@ static PCR_CODE(check) unsigned pcr_checks(const struct pcr_row *row, uint32_t h
     return flags;
 }
 
-static PCR_CODE(visit) void pcr_visit(struct pcr_row *row, uint32_t h_start, unsigned age)
+static PCR_CODE(visit) void pcr_visit_length(struct pcr_row *row, uint32_t h_start, unsigned age,
+                                            unsigned length, struct pcr_edge *edges)
 {
-    if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP)) || !pcr_stage(row->arm)) {
+    if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP)) || !pcr_stage(row->arm, length)) {
         row->flags = BAD_SETUP;
         return;
     }
@@ -242,6 +252,10 @@ static PCR_CODE(visit) void pcr_visit(struct pcr_row *row, uint32_t h_start, uns
     };
     row->before = sdc_sp();
     row->ri_before = *(const volatile uint32_t *)FOOTPRINT_RI;
+    if (edges && !pcr3_trace_edges(edges)) {
+        row->flags = BAD_PHASE;
+        return;
+    }
     void *const code = ACCU_SCRATCH(cache_pressure_code);
     typedef unsigned (*run_fn)(struct pcr_clock *, const void *);
     if (((run_fn)(uintptr_t)code)(&pcr_live, code)) {
@@ -263,9 +277,21 @@ static PCR_CODE(visit) void pcr_visit(struct pcr_row *row, uint32_t h_start, uns
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
     fence();
     row->ack = *mi;
-    row->flags = pcr_checks(row, h_start, age);
+    row->flags = pcr_checks(row, h_start, age, length);
+    if (edges) {
+        const uint32_t last = edges[PCR_NEAR_EDGES - 1].hi;
+        const uint32_t period = last - edges[PCR_NEAR_EDGES - 2].hi;
+        const uint32_t elapsed = row->clock.edge_hi - last;
+        if (elapsed < period / 2 || elapsed > period + period / 2)
+            row->flags |= BAD_PHASE;
+    }
     if (!(row->flags & SCA_BAD_SP))
-        pcr_payload(row);
+        pcr_payload(row, length);
+}
+
+static PCR_CODE(default_visit) void pcr_visit(struct pcr_row *row, uint32_t h_start, unsigned age)
+{
+    pcr_visit_length(row, h_start, age, PCR_LENGTH, NULL);
 }
 
 static PCR_CODE(prepare) bool pcr_prepare(struct pcr_packet *p)
@@ -347,6 +373,7 @@ done:
 }
 
 #include "sp_parcel_horizontal.inc"
+#include "sp_parcel_length.inc"
 
 #undef pcr_live
 #undef PCR_DATA

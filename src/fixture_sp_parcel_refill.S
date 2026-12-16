@@ -158,6 +158,8 @@ accu_pcr_rsp:
     sw      $4,PCR_RSP_SAVED+12($zero)
     lw      $1,PCR_RSP_SAVED+16($zero)
     ori     $2,$zero,PCR_LOCAL
+    .globl accu_pcr_rsp_length
+accu_pcr_rsp_length:
     ori     $3,$zero,PCR_LENGTH-1
     move    $4,$zero
     .rept 41

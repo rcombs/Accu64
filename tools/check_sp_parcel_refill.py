@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode PCR1 and PCR2 CPU refill and SP parcel observations."""
+"""Decode PCR1, PCR2 and PCR3 CPU refill and SP parcel observations."""
 
 import argparse
 from hashlib import sha256
@@ -11,8 +11,12 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">27I")
 ROW = Struct(">63I")
-SCOPED_ID, PARAMETER, SHIFT_PARAMETER = 1510, 44, 45
-PCR1, PCR2 = 0x50435231, 0x50435232
+SCOPED_ID, PARAMETER, SHIFT_PARAMETER, LENGTH_PARAMETER = 1510, 44, 45, 47
+PCR1, PCR2, PCR3 = 0x50435231, 0x50435232, 0x50435233
+LENGTH_EXTRA = Struct(">21I")
+LENGTH_ARMS = ((0, 128), (0, 256), (0, 320), (3, 320), (1, 320))
+LENGTH_OFFSETS = tuple(range(-16, 49, 4))
+CLOSED_PHASES = tuple(range(0, len(LENGTH_OFFSETS), 4))
 ARMS = ("live_warm", "live_miss", "dry_warm", "dry_miss", "parked_miss", "cursor", "busy")
 SLOTS = (
     (0, 12, 24, 36, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120,
@@ -63,6 +67,25 @@ def schedule_rows(shift):
     return schedule
 
 
+def length_schedule():
+    for visit, display_order in ((0, (1, 0)), (1, (0, 1))):
+        for display in display_order:
+            phases = tuple(range(len(LENGTH_OFFSETS))) if display else CLOSED_PHASES
+            cells = [(phase, arm, length) for phase in phases for arm, length in LENGTH_ARMS]
+            for phase, arm, length in reversed(cells) if visit else cells:
+                yield visit, display, phase, 160, arm, length
+
+
+def decode_edges(extra, c):
+    edges = [dict(zip(("previous", "beam", "lo", "hi"), extra[i:i+4], strict=True))
+             for i in range(1, len(extra), 4)]
+    edges.append(dict(previous=c["previous"], beam=c["beam"], lo=c["edge_lo"], hi=c["edge_hi"]))
+    for a, b in zip(edges, edges[1:]):
+        b["period"] = [elapsed(b["lo"], a["hi"]), elapsed(b["hi"], a["lo"])]
+        b["sample_to_sample"] = elapsed(b["hi"], a["hi"])
+    return edges
+
+
 def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
@@ -71,23 +94,32 @@ def decode(data):
         raise ValueError("Truncated PCR header")
     p = dict(zip(HEADER_FIELDS, HEADER.unpack_from(data), strict=True))
     shift = p["magic"] == PCR2
-    if p["magic"] not in (PCR1, PCR2):
+    length = p["magic"] == PCR3
+    modes = {PCR1: (PARAMETER, "PCR1"), PCR2: (SHIFT_PARAMETER, "PCR2"), PCR3: (LENGTH_PARAMETER, "PCR3")}
+    if p["magic"] not in modes:
         raise ValueError("Invalid PCR signature")
+    parameter, magic = modes[p["magic"]]
     if mailbox:
         key = (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"])
-        if key != (SCOPED_ID, SHIFT_PARAMETER if shift else PARAMETER, 0, "PCR2" if shift else "PCR1"):
-            raise ValueError("Expected the #1510 PCR1 or PCR2 mailbox")
-    counts = (len(SHIFT_LOADS), len(SHIFT_TAPS), 4) if shift else (len(SLOTS[0]), len(SLOTS[1]), len(ARMS))
-    if (p["version"], p["stride"], p["closed_slots"], p["visible_slots"], p["arms"]) != (1, ROW.size, *counts):
+        if key != (SCOPED_ID, parameter, 0, magic):
+            raise ValueError(f"Expected the #1510 {magic} mailbox")
+    stride = ROW.size
+    if length:
+        counts = (len(CLOSED_PHASES), len(LENGTH_OFFSETS), len(LENGTH_ARMS))
+        stride += LENGTH_EXTRA.size
+        schedule = list(length_schedule())
+    else:
+        counts = (len(SHIFT_LOADS), len(SHIFT_TAPS), 4) if shift else (len(SLOTS[0]), len(SLOTS[1]), len(ARMS))
+        schedule = schedule_rows(shift)
+    if (p["version"], p["stride"], p["closed_slots"], p["visible_slots"], p["arms"]) != (1, stride, *counts):
         raise ValueError("Invalid PCR layout")
-    schedule = schedule_rows(shift)
-    if p["expected"] != len(schedule) or p["count"] > p["expected"] or len(data) != HEADER.size + p["count"] * ROW.size:
+    if p["expected"] != len(schedule) or p["count"] > p["expected"] or len(data) != HEADER.size + p["count"] * stride:
         raise ValueError("Invalid PCR packet length")
     rows = []
-    for i, offset in enumerate(range(HEADER.size, len(data), ROW.size)):
+    for i, offset in enumerate(range(HEADER.size, len(data), stride)):
         vals = ROW.unpack_from(data, offset)
         r = dict(zip(ROW_FIELDS, vals[:9], strict=True))
-        if r["sequence"] != i + 1 or tuple(r[k] for k in ROW_FIELDS[1:6]) != schedule[i]:
+        if r["sequence"] != i + 1 or tuple(r[k] for k in ROW_FIELDS[1:6]) != schedule[i][:5]:
             raise ValueError(f"Invalid PCR visit order at row {i + 1}")
         r["arm_name"] = ARM_NAMES[r["arm"]]
         r["vi"] = list(vals[9:16])
@@ -113,6 +145,16 @@ def decode(data):
             r["line_opening"] = [elapsed(c["load_lo"], c["edge_hi"]), elapsed(c["load_lo"], c["edge_lo"])]
             if r["arm_name"] == "offer":
                 r["marker_seen"] = bool(c["value"] & 0x80)
+        if length:
+            extra = LENGTH_EXTRA.unpack_from(data, offset + ROW.size)
+            if extra[0] != schedule[i][5]:
+                raise ValueError(f"Invalid PCR3 descriptor at row {i + 1}")
+            r["descriptor_bytes"] = extra[0]
+            r["dma_bytes"] = 0 if r["arm_name"] == "dry_miss" else extra[0]
+            r["gate_offset"] = LENGTH_OFFSETS[r["phase"]]
+            r["group_name"] = "normal" if r["video"] else "closed"
+            r["edges"] = decode_edges(extra, c)
+            r["line_opening"] = [elapsed(c["load_lo"], c["edge_hi"]), elapsed(c["load_lo"], c["edge_lo"])]
         rows.append(r)
     return p | {"rows": rows, "sha256": sha256(data).hexdigest()}
 
@@ -131,8 +173,9 @@ def check(p):
                 or bool(r["irq"]) != (not parked) or r["sp_after"]["pc"] != (
                     p["sp_start"] if parked else p["sp_break"] + 4)):
             raise ValueError(f"Invalid PCR terminal witness at row {r['sequence']}")
-        if live and (r["sp_after"]["dram"] != p["source"] + p["length"] or
-                     r["sp_after"]["mem"] != p["local"] + p["length"]):
+        length = r.get("descriptor_bytes", p["length"])
+        if live and (r["sp_after"]["dram"] != p["source"] + length or
+                     r["sp_after"]["mem"] != p["local"] + length):
             raise ValueError(f"Invalid PCR terminal DMA at row {r['sequence']}")
         if c["entry"] != p["demand"] - 4 - 4 * r["slots"] or not 0 < r["load_count"] < 256:
             raise ValueError(f"Invalid PCR fixed LW aperture at row {r['sequence']}")
@@ -142,6 +185,40 @@ def check(p):
             marker = p["sp_offer"] - 16 if r["arm_name"] == "offer" else 0
             if r["vi"][2] != SHIFT_H_START[group] or r["release"][0] < age or c["reserved"] != marker:
                 raise ValueError(f"Invalid PCR2 layout or launch at row {r['sequence']}")
+        if p["magic"] == PCR3:
+            age = p["release_age"] + r["gate_offset"]
+            if (r["vi"][2] != SHIFT_H_START[r["video"]] or not age <= r["release"][0] < age + 32
+                    or r["opening"][0] < 80 or c["reserved"] != 0):
+                raise ValueError(f"Invalid PCR3 launch at row {r['sequence']}")
+            for beam, edge in zip(range(182, 193, 2), r["edges"], strict=True):
+                if ((edge["previous"] & 0x3fe, edge["beam"] & 0x3fe) != (beam - 2, beam)
+                        or not 0 < elapsed(edge["hi"], edge["lo"]) < 128
+                        or ("period" in edge and edge["period"][0] <= 0)):
+                    raise ValueError(f"Invalid PCR3 adjacent VI edge at row {r['sequence']}")
+
+
+def compare_length(p):
+    groups = {}
+    for r in p["rows"]:
+        if not r["flags"]:
+            group = groups.setdefault((r["visit"], r["video"], r["gate_offset"]), {})
+            name = f"warm_{r['dma_bytes']}" if r["arm_name"] == "live_warm" else r["arm_name"]
+            group[name] = r
+    for (visit, video, offset), group in groups.items():
+        for lhs, rhs in (("warm_256", "warm_128"), ("warm_320", "warm_256"),
+                         ("live_miss", "dry_miss"), ("live_miss", "warm_320")):
+            a, b = group.get(lhs), group.get(rhs)
+            if not a or not b:
+                continue
+            release = intersect([a["release"], b["release"]])
+            opening = intersect([a["opening"], b["opening"]])
+            irq = (subtract(a["irq"], b["irq"])
+                   if all(r["irq"] and r["irq"][0] is not None for r in (a, b)) else None)
+            yield dict(visit=visit, video=video, gate_offset=offset, operands=[lhs, rhs],
+                       release=release, opening=opening, cpu_delta=a["load_count"] - b["load_count"],
+                       busy_poll_delta=a["busy_polls"] - b["busy_polls"], irq_delta=irq,
+                       same_ri=all(a[k] == b[k] for k in ("ri_before", "ri_after")),
+                       rows=[a["sequence"], b["sequence"]])
 
 
 def subtract(a, b):
@@ -149,6 +226,9 @@ def subtract(a, b):
 
 
 def compare(p):
+    if p["magic"] == PCR3:
+        yield from compare_length(p)
+        return
     keys = ("visit", "video", "phase")
     indexed = {}
     for r in p["rows"]:
