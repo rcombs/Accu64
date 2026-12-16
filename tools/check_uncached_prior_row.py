@@ -27,7 +27,8 @@ def compare(rows):
     for (visit, slot, transfer, sham, prime), row in by_key.items():
         references = []
         if prime == PRIMES[1]:
-            references.append(("other_page_minus_same_page", (visit, slot, transfer, sham, PRIMES[0])))
+            for reference_visit in (visit, 1 - visit):
+                references.append(("other_page_minus_same_page", (reference_visit, slot, transfer, sham, PRIMES[0])))
         if not sham:
             references.append(("lw_minus_ori", (visit, slot, transfer, 1, prime)))
         for kind, key in references:
@@ -35,7 +36,7 @@ def compare(rows):
                 continue
             ref = by_key[key]
             yield dict(
-                kind=kind, visit=visit, slots=slot, transfer=TRANSFERS[transfer],
+                kind=kind, visit=visit, reference_visit=ref["visit"], slots=slot, transfer=TRANSFERS[transfer],
                 arms=[row["arm"], ref["arm"]], prime_addresses=[prime, ref["prime_address"]],
                 shams=[sham, ref["sham"]],
                 prime_count=row["prime_count"] - ref["prime_count"],

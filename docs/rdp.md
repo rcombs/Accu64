@@ -9702,3 +9702,32 @@ The original coarse and D-miss controls remain at parameter
 python3 -B tools/scope_mailbox.py select accu64.z64 sie1.z64 1510 0000003A
 python3 -B tools/check_sp_instruction_parcel_edge.py mailbox.bin > decoded.json
 ```
+
+### UPR1 uncached predecessor row
+
+Select **Uncached predecessor row** under #1510 or send
+`RUN 1510 00000041` followed by `RAW 1510`. UPR1 keeps SIE1's
+Count bracket around the uncached load from physical `0x440100`
+and the same subsequent I-cache conflict. A preceding uncached
+LW reads the same value at either `0x440180` or `0x440980`.
+The first prime is in the measured load's 2 KiB page and the
+second is in the adjacent page. Both have the same page offset.
+This describes the address geometry without assigning RDRAM
+banks or devices.
+
+A register-only ORI substitutes for the measured LW at the
+same PC. The dry worker and its 320-byte read run at each of
+four launch slots in forward and reverse order. H_START
+stays closed, with the same beam gate and parked DPC as SIE1.
+The prime and measured loads each have their own Count bracket.
+The prime's timestamps and data stay in registers through the
+conflict and Cause.IP2 observation. The packet retains the
+realized release, predecessor and conflict openings, the target
+entry Count pair, raw RI, IRQ, settled data and cache tags.
+The decoder reports signed comparisons for each slot and visit
+with their actual aperture overlap.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 upr1.z64 1510 00000041
+python3 -B tools/check_uncached_prior_row.py mailbox.bin > decoded.json
+```
