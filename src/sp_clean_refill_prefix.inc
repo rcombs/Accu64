@@ -29,7 +29,10 @@ static inline uint32_t rfp_branch(unsigned from, unsigned to)
     return 0x10000000u | ((to - from - 1) & 0xffffu);
 }
 
-static RFP_CODE void rfp_install(unsigned misses, bool observed)
+enum { RFH_DIRECT = -1, RFH_NOPS = 8, RFH_RUNWAY_BYTES = 64 };
+_Static_assert((RFH_NOPS + 2) * 4 <= RFH_RUNWAY_BYTES, "RFH1 runway includes a branch and delay slot");
+
+static RFP_CODE void rfp_install(unsigned misses, bool observed, int cpu_nops)
 {
     uint32_t image[SCA_CODE_BYTES / 4];
     memcpy(image, accu_sustained_cpu, sizeof image);
@@ -54,6 +57,17 @@ static RFP_CODE void rfp_install(unsigned misses, bool observed)
         image[padding] = rfp_branch(padding, load);
         image[save] = rfp_branch(save, publish);
         image[publish_return] = rfp_branch(publish_return, save + 2);
+        if (cpu_nops != RFH_DIRECT) {
+            const unsigned runway = padding + 32 / 4;
+            const unsigned return_slot = runway + RFH_NOPS;
+            /* The two timeout setup instructions execute in branch delay slots.
+               The warmed zero words vary the entry without moving either Count read. */
+            image[prepare] = rfp_branch(prepare, return_slot - (unsigned)cpu_nops);
+            image[prepare + 1] = accu_crf_prepare[0];
+            image[return_slot] = rfp_branch(return_slot, prepare + 2);
+            image[return_slot + 1] = accu_crf_prepare[1];
+            image[rfp_code_slot(accu_sca_warm_limit)] += RFH_RUNWAY_BYTES;
+        }
     }
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, sizeof image);
 }

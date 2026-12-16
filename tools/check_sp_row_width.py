@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode RWS1 row widths, RWP1 page orders and RFP1 CPU refill prefixes."""
+"""Decode SP row widths, page orders, CPU refill prefixes and handoff phases."""
 
 import argparse
 from collections import Counter
@@ -46,6 +46,16 @@ REFILL_PREFIXES = (0, 1, 2, 3, 4, 8, None)
 REFILL_REPEATS = 2
 REFILL_PROFILES = len(REFILL_PREFIXES) * 2
 REFILL_ARMS = len(REFILL_WIDTHS) * REFILL_PROFILES * REFILL_REPEATS
+HANDOFF_CASES = ((200, 1), (200, 2), (32, 2), (32, 3))
+HANDOFF_NOPS = (-1, *range(9))
+HANDOFF_ROWS = 4
+HANDOFF_PLACEMENTS = ("same-page", "adjacent-page")
+HANDOFF_DRY_NOPS = (-1, 0, 8)
+HANDOFF_PROFILES = (
+    tuple((place, nops) for place in HANDOFF_PLACEMENTS for nops in HANDOFF_NOPS)
+    + tuple(("dry", nops) for nops in HANDOFF_DRY_NOPS)
+)
+HANDOFF_ARMS = len(HANDOFF_CASES) * len(HANDOFF_PROFILES) * REFILL_REPEATS
 
 
 def decode(raw):
@@ -55,11 +65,14 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("short SP row header")
     h = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
-    if h["magic"] not in (0x52575331, 0x52575031, 0x52465031):
-        raise ValueError("expected RWS1, RWP1 or RFP1")
+    if h["magic"] not in (0x52575331, 0x52575031, 0x52465031, 0x52464831):
+        raise ValueError("expected RWS1, RWP1, RFP1 or RFH1")
     page_order = h["magic"] == 0x52575031
     refill = h["magic"] == 0x52465031
-    if refill:
+    handoff = h["magic"] == 0x52464831
+    if handoff:
+        scope, parameter, arms, profiles, singles = "RFH1", 68, HANDOFF_ARMS, len(HANDOFF_PROFILES), 0
+    elif refill:
         scope, parameter, arms, profiles, singles = "RFP1", 67, REFILL_ARMS, REFILL_PROFILES, 0
     elif page_order:
         scope, parameter, arms, profiles, singles = "RWP1", 53, PAGE_ARMS, len(PAGE_ORDERS), 0
@@ -67,8 +80,10 @@ def decode(raw):
         scope, parameter, arms, profiles, singles = "RWS1", 51, ARMS, len(PROFILES), len(SINGLES)
     if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, parameter, 0, scope):
         raise ValueError(f"expected the #1510 {scope} mailbox")
+    phases = 1 if refill or handoff else PHASES
+    size = HANDOFF_ROWS if handoff else REPETITIONS
     if (h["version"], h["count"], h["stride"], h["phases"], h["repetitions"],
-        h["profiles"], h["singles"]) != (1, 2 * arms, ROW.size, 1 if refill else PHASES, REPETITIONS, profiles, singles):
+        h["profiles"], h["singles"]) != (1, 2 * arms, ROW.size, phases, size, profiles, singles):
         raise ValueError(f"unexpected {scope} format")
     if h["completed"] > h["count"] or len(raw) != HEADER.size + h["completed"] * ROW.size:
         raise ValueError(f"invalid {scope} packet length")
@@ -84,7 +99,12 @@ def decode(raw):
         if visit:
             arm = arms - 1 - arm
         group, profile = divmod(arm, profiles)
-        if refill:
+        if handoff:
+            group, profile = divmod(arm // REFILL_REPEATS, len(HANDOFF_PROFILES))
+            width, misses = HANDOFF_CASES[group]
+            placement, cpu_nops = HANDOFF_PROFILES[profile]
+            direction, repetitions, phase, mode, observed = int(placement != "dry"), HANDOFF_ROWS, 0, 1, True
+        elif refill:
             width_index, profile = divmod(arm // REFILL_REPEATS, REFILL_PROFILES)
             misses, observed = REFILL_PREFIXES[profile // 2], bool(profile % 2)
             direction, width, repetitions, phase, mode = (1, REFILL_WIDTHS[width_index], REPETITIONS, 0, int(misses != 0))
@@ -118,7 +138,7 @@ def decode(raw):
             r["poll_histogram"] = dict(sorted(Counter(counts).items()))
             first_slot = h["issue_to_poll"] + phase
             r["first_clear_slots"] = [first_slot + (n - 1) * h["poll_period"] if n else None for n in counts]
-        if refill:
+        if refill or handoff:
             r.update(prefix_misses=misses, observed=observed, repeat=arm % REFILL_REPEATS,
                      initial_demands=[
                          ((h["cpu_first"], h["cpu_alias"])[i % 2] + (0 if misses is None else 4 * (i // 2)))
@@ -131,10 +151,17 @@ def decode(raw):
                 r["cpu_group_opening"] = interval(s["reserved0"], s["reserved0"], s["release_lo"], s["release_hi"])
         elif page_order:
             describe_page_order(r)
+        if handoff:
+            xor = 0xc00 if placement == "adjacent-page" else 0x400
+            r.update(placement=placement, cpu_nops=cpu_nops, head_polls=r["polls"][:HANDOFF_ROWS],
+                     source_addresses=[h["source"], h["source"] ^ xor] * 2 if direction else [])
         rows.append(r)
-    comparisons = refill_contrasts(rows) if refill else page_contrasts(rows) if page_order else contrasts(rows)
+    if handoff:
+        comparisons = handoff_contrasts(rows)
+    else:
+        comparisons = refill_contrasts(rows) if refill else page_contrasts(rows) if page_order else contrasts(rows)
     report = dict(h, rows=rows, sha256=sha256(raw).hexdigest(), contrasts=comparisons)
-    if page_order or refill:
+    if page_order or refill or handoff:
         report["scope"] = scope
     return report
 
@@ -244,6 +271,46 @@ def refill_contrasts(rows):
     return comparisons
 
 
+def handoff_contrasts(rows):
+    groups = {}
+    for row in rows:
+        if not row["errors"] and "cpu_group_count" in row:
+            key = row["visit"], row["width"], row["prefix_misses"], row["placement"], row["cpu_nops"]
+            groups.setdefault(key, []).append(row)
+
+    comparisons = []
+    for (visit, width, misses, placement, nops), samples in groups.items():
+        targets = []
+        if nops >= 0:
+            slots = HANDOFF_DRY_NOPS if placement == "dry" else HANDOFF_NOPS
+            targets.append(("phase_step", misses, placement, slots[slots.index(nops) - 1]))
+        if placement == "adjacent-page":
+            targets.append(("page_change", misses, "same-page", nops))
+        if misses == (2 if width == 200 else 3):
+            targets.append(("additional_miss", misses - 1, placement, nops))
+        for item in samples:
+            for kind, ref_misses, ref_place, ref_nops in targets:
+                candidates = groups.get((visit, width, ref_misses, ref_place, ref_nops), ())
+                ref = min(candidates, key=lambda r: (
+                    shared(item["release"], r["release"]) is None,
+                    item["ri_before"] != r["ri_before"],
+                    item["repeat"] != r["repeat"],
+                ), default=None)
+                if ref is None:
+                    continue
+                comparisons.append(dict(
+                    contrast=kind, visit=visit, width=width, arms=[item["arm"], ref["arm"]],
+                    misses=[misses, ref_misses], placements=[placement, ref_place], nops=[nops, ref_nops],
+                    release=shared(item["release"], ref["release"]),
+                    equal_ri_before=item["ri_before"] == ref["ri_before"],
+                    cpu_opening=delta(item["cpu_group_opening"], ref["cpu_group_opening"]),
+                    cpu_group_count=item["cpu_group_count"] - ref["cpu_group_count"],
+                    sp_complete=delta(item["sp_complete"], ref["sp_complete"]),
+                    head_poll_delta=[a - b for a, b in zip(item["head_polls"], ref["head_polls"], strict=True)],
+                ))
+    return comparisons
+
+
 def check(data):
     scope = data.get("scope", "RWS1")
     if data["errors"] or data["completed"] != data["count"] or any(r["errors"] for r in data["rows"]):
@@ -256,7 +323,9 @@ def check(data):
     for row in data["rows"]:
         s = row["clock"]
         n = row["repetitions"]
-        key = 0 if scope == "RFP1" else row["profile"], row["width"], n
+        key = row["profile"], row["width"], n
+        if scope in ("RFP1", "RFH1"):
+            key = row["direction"], row["width"], n
         if scope == "RWP1":
             last = row["source_addresses"][-1]
             if row["sp_dram"] != last + row["width"] or any(
@@ -273,6 +342,16 @@ def check(data):
             s["next"] != (0x80000000 | data["cpu_first" if row["prefix_misses"] is None else "cpu_hot"])
         ):
             raise ValueError(f"{scope} CPU prefix or final SP cursor at arm {row['arm']}")
+        if scope == "RFH1":
+            if row["direction"]:
+                cursor = data["local"] + row["width"], row["source_addresses"][-1] + row["width"], 0xff8, 0xff8
+            else:
+                cursor = tuple(row[f"before_{f}"] for f in ("mem", "dram", "rd", "wr"))
+            if (tuple(row[f"sp_{f}"] for f in ("mem", "dram", "rd", "wr")) != cursor or
+                    row["sp_pc"] != data["sp_break"] + 4 or
+                    not 0 < row.get("cpu_group_count", 0) <= 2048 or
+                    s["next"] != (0x80000000 | data["cpu_hot"])):
+                raise ValueError(f"{scope} CPU group or final cursor at arm {row['arm']}")
         payload = row["output_hash"], row["local_hash"], row["sum"]
         if (row["setup"] != 3 or s["stage"] != 3 or not s["iterations"] or row["groups"] != n or
             row["bad_payload"] or row["pending"] & 0x21 != 1 or row["ack"] & 0x21 or

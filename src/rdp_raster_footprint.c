@@ -567,7 +567,7 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
     else if (profile == ACCU_RDP_PUBLICATION_SP_CPU_PRESSURE)
         raster_sp_cpu_pressure(result);
     else if (profile == ACCU_RDP_PUBLICATION_SP_ROW_WIDTH || profile == ACCU_RDP_PUBLICATION_SP_ROW_PAGE_ORDER ||
-             profile == ACCU_RDP_PUBLICATION_SP_CLEAN_REFILL_PREFIX)
+             profile == ACCU_RDP_PUBLICATION_SP_CLEAN_REFILL_PREFIX || profile == ACCU_RDP_PUBLICATION_SP_FIRST_REFILL_HANDOFF)
         raster_sp_row_width(result, profile);
     else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL)
         raster_sp_write_full_local(result);
