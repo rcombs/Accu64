@@ -9367,6 +9367,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swi1.z64 1510 00000049
 python3 -B tools/check_sp_write_address_issue.py mailbox.bin > decoded.json
 ```
 
+### SWG1 outgoing BUSY by write length
+
+Select **SP outgoing BUSY by write length** under #1510, or send
+`RUN 1510 0000004a` followed by `RAW 1510`. SWG1 uses the SWI1
+resident writer and Cause sampler. Each visit offers a single
+120–200 byte write in eight-byte increments to `0x470000` from DMEM
+`0x200`. The first address writes stay fixed. The writer issues no
+successor addresses or lengths. The beam aperture, closed H_START,
+parked DPC, and launch and IRQ sampling path stay fixed.
+
+The main sweep issues WR_LEN at `0x5f0`. The 120–168 byte visits
+also issue at `0x5f4` and `0x5f8` in the same IMEM line, preserving
+each BUSY tap's slot relative to WR_LEN. Independent visits record
+one local BUSY sample through each transition and outside the main
+window. A register-only sham gives the independent fixed late BREAK
+bracket. CPU polling observes Cause.IP2.
+
+The packet keeps the actual offer shift and relative tap slot,
+original beam and raw RI snapshots, Count release and IRQ brackets,
+terminal SP registers, raw MI and ACK, and guarded payload hashes.
+The first DMEM guard lies beyond the largest payload. The decoder
+reports the last-high/first-low bracket and signed phase differences.
+The result row scores the measured BUSY edge bracket against the
+closed-beam reference in RSP slots after WR_LEN, after verifying
+the functional witnesses. The reference comes from the single-write
+measurements at this aperture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swg1.z64 1510 0000004a
+python3 -B tools/check_sp_write_last_group.py mailbox.bin > decoded.json
+```
+
 ### RWP1 closed SP row page order
 
 Select **Closed SP row page order** under #1510, or send
