@@ -682,3 +682,44 @@ The scoped ROM, two cold packets, pinned native replays and
 legacy extraction are in
 `Accu64Validation/runs/bece3d3d34c9b2251741192acb73c430a45ffac9bf243b7fe562c034f72dbfc4`.
 [Fixture and decoder](../ai.md#idle-ai_status-readback)
+
+## AAC1 AI successor address carry
+
+The `00000004` scope of #1402 uses direct AI_ADDR and AI_LEN stores.
+The same 4,096-byte silent predecessor ends at physical addresses
+`0x20dff8`, `0x20e000` and `0x210000`. The two candidate successor
+addresses are `0x214000` and `0x216000`. They hold independently
+ramped 1 kHz and 2 kHz stereo markers. The scope begins and ends with
+explicit plays of both addresses for comparison. The
+[Nintendo AI reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osAiSetNextBuffer.html)
+describes the SDK workaround for the middle exclusive end.
+
+The direct NTSC SummerCart64 A and B boots of scoped ROM
+`966feef76074f54532d4872800a23a2061cbc5a4117b6d9234f73cd138491eef`
+both passed all 16 register and buffer-guard visits. The queued
+successor offers start 4,242…4,256 Count after the previous offer
+closes. The idle successor offers start 47,023…47,050 Count after
+the first stable idle sample. The queued handoff reports LEN 4,096
+and a fresh raw MI.AI. The idle handoff reports LEN zero before the
+new offer. All trial IRQs acknowledge cleanly. The sealed Ares and
+Mupen under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+also pass the register checks. Their packets contain register
+observations.
+
+**Physical PCM address coverage is pending.** The register results
+leave the successor's physical source unresolved for all six
+comparisons. Both audio-only Cam Link recordings contained only zero-valued PCM
+and stalled before the explicit markers. A scout that opened the input before
+power-on also recorded only silence. The first combined video/audio
+attempt was rejected at 60 Hz. Sessions at the device-reported
+480-line mode delivered no PCM, including after USB-only port
+recovery. All five cold boots passed the guest register and guard
+checks. The capture archive carries the
+native packets, the cold USB packets, the audio attempts, and a
+decoder that requires successful explicit markers before classifying
+a successor address.
+
+Cold Default and warm ALL each reported 1,318 rows with the same
+verdicts as the qualified parent. The final ROM retains the qualified
+loaded bytes apart from the displayed Git revision.
