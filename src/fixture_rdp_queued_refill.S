@@ -6,6 +6,7 @@
     .section .rodata,"a",@progbits
     .balign 32
     .globl accu_qdr_code, accu_qdr_end, accu_qdr_offer, accu_qdr_lw
+    .globl accu_qdr_marker
 accu_qdr_code:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
@@ -179,6 +180,7 @@ accu_qdr_lw:
     bltz    $t3,.Lmarker
      nop
     mfc0    $t0,$9
+accu_qdr_marker:
     lhu     $t1,0($s6)
     b       .Lfirst
      mfc0   $t2,$9
