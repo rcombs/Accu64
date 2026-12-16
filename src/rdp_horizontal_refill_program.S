@@ -174,17 +174,19 @@ accu_horizontal_refill_image:
      ori    $v0,$zero,1
     .balign 32
 .Lhot_end:
-    /* The optional tail starts after the original LW and Count close.
-       Both tail variants execute the same slots and finish at the target tag. */
+    /* The tail starts after the original LW and Count close.
+       The operand offsets select the replacement prefix. */
 .Ltrain:
-.Ltrain_first_alias:
+.Ltrain_lw1:
     lw      $t0,HVR_OTHER_PAGE+4($s1)
     addu    $t1,$s4,$t0
+.Ltrain_lw2:
     lw      $t0,0($s1)
     addu    $t1,$t1,$t0
-.Ltrain_second_alias:
+.Ltrain_lw3:
     lw      $t0,HVR_OTHER_PAGE+4($s1)
     addu    $t1,$t1,$t0
+.Ltrain_lw4:
     lw      $t0,0($s1)
     addu    $t1,$t1,$t0
     mfc0    $t2,$9
@@ -194,6 +196,14 @@ accu_horizontal_refill_image:
      ori    $a0,$zero,HVR_BEAM
     .balign 32
 .Ltrain_end:
+.Ltrain_gap:
+    .rept HRP_GAP_NOPS
+    nop
+    .endr
+    b       .Ltrain
+     nop
+    .balign 32
+.Ltrain_gap_end:
     .org accu_horizontal_refill_image+HVR_CODE_BYTES
     .globl accu_horizontal_refill_patches
 accu_horizontal_refill_patches:
@@ -202,6 +212,10 @@ accu_horizontal_refill_patches:
     .word .Ltrain_end-.Lhot_end
     .word .Ltrain_branch_patch-accu_horizontal_refill_image
     .word 0x10000000 | ((.Ltrain-.Ltrain_branch_patch-4)/4)
-    .word .Ltrain_first_alias-accu_horizontal_refill_image
-    .word .Ltrain_second_alias-accu_horizontal_refill_image
+    .word .Ltrain_lw1-accu_horizontal_refill_image
+    .word .Ltrain_lw2-accu_horizontal_refill_image
+    .word .Ltrain_lw3-accu_horizontal_refill_image
+    .word .Ltrain_lw4-accu_horizontal_refill_image
+    .word .Ltrain_gap_end-.Lhot_end
+    .word 0x10000000 | ((.Ltrain_gap-.Ltrain_branch_patch-4)/4)
     .set pop

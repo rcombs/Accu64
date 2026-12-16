@@ -17,6 +17,8 @@
 #define HVR_OTHER_PAGE 0x2000
 #define HVR_SAME_PAGE 0x10
 #define HVR_TRAIN_LOADS 5
+#define HRP_GAP_NOPS 16
+#define HRP_GAP_SLOTS (HRP_GAP_NOPS + 2)
 #define HVR_BEAM 192
 
 #endif

@@ -5,6 +5,7 @@
 enum {
     HVR_MAGIC = 0x48565231, /* HVR1 */
     HRE_MAGIC = 0x48524531, /* HRE1 */
+    HRP_MAGIC = 0x48525031, /* HRP1 */
     HVR_TARGET = PRESS_CPU + PRESS_D_LINE,
     HVR_PREDECESSOR = HVR_TARGET + HVR_OTHER_PAGE,
     HRE_SAME_PREDECESSOR = HVR_TARGET + HVR_SAME_PAGE,
@@ -23,6 +24,8 @@ enum { HRE_SINGLE, HRE_ALTERNATING, HRE_RESIDENT_TAIL };
 static const uint16_t hre_row_ages[] = {1160, 1184, 1200, 1208, 1216, 1232, 1248, 1256, 1264, 1272, 1280, 1288};
 static const uint16_t hre_end_ages[] = {1200, 1208, 1216, 1248, 1256, 1264, 1272, 1280};
 static const uint16_t hre_train_ages[] = {1184, 1208, 1248, 1256, 1264, 1272};
+static const uint16_t hrp_ages[] = {1176, 1184, 1192, 1200, 1208, 1232, 1248, 1256, 1264, 1272, 1280};
+static const uint16_t hrp_gap_ages[] = {1184, 1208, 1248, 1256, 1264, 1272};
 #define HRE_CUTS(ages) (sizeof ages / sizeof *ages)
 
 struct hre_group {
@@ -44,7 +47,10 @@ static const struct hre_group hre_groups[] = {
 enum {
     HRE_ARMS = 12 * HRE_CUTS(hre_row_ages) + 4 * HRE_CUTS(hre_end_ages) + 4 * HRE_CUTS(hre_train_ages),
     HRE_ROWS = HRE_ARMS * PRESS_VISITS,
-    HVR_CAPACITY = HRE_ROWS > HVR_ROWS ? HRE_ROWS : HVR_ROWS,
+    HRP_PREFIXES = HVR_TRAIN_LOADS, HRP_REPEATS = 2,
+    HRP_NORMAL_ARMS = HRP_PREFIXES * HRE_CUTS(hrp_ages),
+    HRP_WINDOW_ARMS = HRP_NORMAL_ARMS + HRP_PREFIXES * HRE_CUTS(hrp_gap_ages),
+    HRP_ROWS = 2 * HRP_WINDOW_ARMS * HRP_REPEATS * PRESS_VISITS,
 };
 #undef HRE_CUTS
 
@@ -75,9 +81,10 @@ struct hvr_packet {
     union {
         struct { uint32_t first, step, cuts; };
         struct { uint32_t same_predecessor, train_loads, reserved; };
+        struct { uint32_t tail_loads, gap_slots, repeats; };
     };
     uint32_t scan_hash_before, scan_hash_after, guard_before, guard_after;
-    struct hvr_row rows[HVR_CAPACITY];
+    struct hvr_row rows[HRP_ROWS];
 };
 
 #define hvr_live (*(struct hvr_sample *)ACCU_SCRATCH(cache_pressure_live))
@@ -85,10 +92,12 @@ struct hvr_packet {
 
 extern const uint32_t accu_horizontal_refill_image[];
 extern const struct {
-    uint32_t prime, warm, warm_extension, branch, train_branch, first_alias, second_alias;
+    uint32_t prime, warm, warm_extension, branch, train_branch;
+    uint32_t load[HVR_TRAIN_LOADS - 1], gap_warm_extension, gap_branch;
 } accu_horizontal_refill_patches;
 
-_Static_assert(HVR_CODE_BYTES <= ACCU_cache_pressure_code_BYTES &&
+_Static_assert((unsigned)HRP_ROWS >= HVR_ROWS && HRP_ROWS >= HRE_ROWS &&
+               HVR_CODE_BYTES <= ACCU_cache_pressure_code_BYTES &&
                HVR_SAMPLE_BYTES <= ACCU_cache_pressure_live_BYTES,
                "HVR1 reuses the DFC1 code and data slots");
 ACCU_SCRATCH_BEFORE(cache_pressure_code, cache_pressure_live);
@@ -124,20 +133,22 @@ static HVR_CODE uint32_t hvr_h_start(unsigned mode)
     return H_OPEN + (shift << 16) + shift;
 }
 
-static HVR_CODE void hre_install(const struct hre_group *group)
+static HVR_CODE void hre_install(bool same_page, int replacements, bool gap)
 {
     uint32_t image[HVR_CODE_BYTES / 4];
     memcpy(image, accu_horizontal_refill_image, sizeof image);
     const typeof(accu_horizontal_refill_patches) *const p = &accu_horizontal_refill_patches;
-    if (group->same_page)
+    if (same_page)
         image[p->prime / 4] = (image[p->prime / 4] & 0xffff0000) | HVR_SAME_PAGE;
-    if (group->workload != HRE_SINGLE) {
-        image[p->warm / 4] += p->warm_extension;
-        image[p->branch / 4] = p->train_branch;
-    }
-    if (group->workload == HRE_RESIDENT_TAIL) {
-        image[p->first_alias / 4] &= ~HVR_OTHER_PAGE;
-        image[p->second_alias / 4] &= ~HVR_OTHER_PAGE;
+    if (replacements >= 0) {
+        image[p->warm / 4] += gap ? p->gap_warm_extension : p->warm_extension;
+        image[p->branch / 4] = gap ? p->gap_branch : p->train_branch;
+        for (int i = 0; i < HVR_TRAIN_LOADS - 1; ++i) {
+            /* Follow the alternating tags until the prefix ends, then keep that tag. */
+            const unsigned last = i < replacements ? i + 1 : replacements;
+            uint32_t *const load = &image[p->load[i] / 4];
+            *load = (*load & ~HVR_OTHER_PAGE) | ((last & 1) * HVR_OTHER_PAGE);
+        }
     }
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, sizeof image);
 }
@@ -173,7 +184,7 @@ static HVR_CODE bool hvr_edge_ok(const struct hvr_edge *e, uint32_t line)
            e->first.hi - e->first.lo < 128;
 }
 
-static HVR_CODE void hvr_visit(struct hvr_row *r, uint32_t origin, uint32_t h, bool train)
+static HVR_CODE void hvr_visit(struct hvr_row *r, uint32_t origin, uint32_t h, int replacements)
 {
     void (*const sample)(struct hvr_sample *, const uint32_t *, unsigned, unsigned) =
         (void (*)(struct hvr_sample *, const uint32_t *, unsigned, unsigned))
@@ -197,6 +208,7 @@ static HVR_CODE void hvr_visit(struct hvr_row *r, uint32_t origin, uint32_t h, b
         r->vi_hsync != 3093 || r->vi_h != h || r->vi_v != V_WINDOW || r->vi_x != 512 || r->vi_y != 1024)
         r->errors |= BAD_SETUP;
     const struct hvr_sample *const s = &r->sample;
+    const bool train = replacements >= 0;
     const uint32_t close = train ? s->train_close : s->close;
     if (s->progress != 3 || !hvr_edge_ok(&s->prime_edge, HVR_BEAM - 2) ||
         !hvr_edge_ok(&s->before, HVR_BEAM) || !hvr_edge_ok(&s->after, HVR_BEAM + 2) ||
@@ -211,8 +223,10 @@ static HVR_CODE void hvr_visit(struct hvr_row *r, uint32_t origin, uint32_t h, b
         (train && s->train_sum != (uint32_t)PRESS_DATA * 3u + (uint32_t)PRESS_BACKING * 2u))
         r->errors |= BAD_DMA;
     const uint32_t tag = ((HVR_TARGET >> 4) & 0xffffff00) | 0xc0;
+    const uint32_t end_tag = train && (replacements & 1) ?
+        ((HVR_PREDECESSOR >> 4) & 0xffffff00) | 0xc0 : tag;
     if ((r->cold ? (s->pre_tag & 0xc0) != 0 : (s->pre_tag & 0xffffffc0) != tag) ||
-        (s->post_tag & 0xffffffc0) != tag)
+        (s->post_tag & 0xffffffc0) != end_tag)
         r->errors |= PRESS_BAD_TAG;
 }
 
@@ -223,7 +237,7 @@ static HVR_CODE bool hvr_backing_ok(uint32_t addr)
            backing[2] == PRESS_D_GUARD_0 && backing[3] == PRESS_D_GUARD_1;
 }
 
-static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool row_and_end)
+static HVR_CODE void raster_horizontal_refill(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -232,9 +246,11 @@ static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool r
     if (!accu_probe_claim_rdp_video(result))
         return;
 
+    const bool row_and_end = profile == ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL_ROW;
+    const bool prefix = profile == ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL_PREFIX;
     struct hvr_packet *const p = &hvr_report;
-    *p = (struct hvr_packet){ .magic = row_and_end ? HRE_MAGIC : HVR_MAGIC, .version = 1,
-        .count = row_and_end ? HRE_ROWS : HVR_ROWS,
+    *p = (struct hvr_packet){ .magic = prefix ? HRP_MAGIC : row_and_end ? HRE_MAGIC : HVR_MAGIC, .version = 1,
+        .count = prefix ? HRP_ROWS : row_and_end ? HRE_ROWS : HVR_ROWS,
         .stride = sizeof(struct hvr_row), .sampler = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)),
         .live = PhysicalAddr(&hvr_live), .target = HVR_TARGET, .predecessor = HVR_PREDECESSOR,
         .scan = PRESS_SCAN, .beam = HVR_BEAM, .first = HVR_FIRST, .step = HVR_STEP, .cuts = HVR_CUTS };
@@ -242,10 +258,14 @@ static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool r
         p->same_predecessor = HRE_SAME_PREDECESSOR;
         p->train_loads = HVR_TRAIN_LOADS;
         p->reserved = 0;
+    } else if (prefix) {
+        p->tail_loads = HVR_TRAIN_LOADS - 1;
+        p->gap_slots = HRP_GAP_SLOTS;
+        p->repeats = HRP_REPEATS;
     }
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
-    if (!row_and_end)
+    if (!row_and_end && !prefix)
         accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_horizontal_refill_image, HVR_CODE_BYTES);
     uint32_t *const scan = pressure_ram(PRESS_SCAN);
     scan[-1] = scan[HVR_SCAN_WORDS] = HVR_GUARD;
@@ -262,7 +282,7 @@ static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool r
 
     unsigned last_mode = HVR_MODES;
     const unsigned arms = p->count / PRESS_VISITS;
-    unsigned last_group = sizeof hre_groups / sizeof *hre_groups;
+    unsigned last_group = ~0u;
     for (unsigned visit = 0; visit < PRESS_VISITS; ++visit) {
         for (unsigned arm = 0; arm < arms; ++arm) {
             unsigned index = visit ? arms - 1 - arm : arm;
@@ -270,8 +290,21 @@ static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool r
             unsigned mode = group;
             unsigned age = HVR_FIRST + (index / 2 % HVR_CUTS) * HVR_STEP;
             bool cold = index % 2;
-            bool train = false;
-            if (row_and_end) {
+            bool same_page = false, gap = false;
+            int replacements = -1;
+            if (prefix) {
+                const unsigned key = index / HRP_REPEATS;
+                mode = key / HRP_WINDOW_ARMS ? HVR_OPEN : HVR_CLOSED;
+                const unsigned within = key % HRP_WINDOW_ARMS;
+                gap = within >= HRP_NORMAL_ARMS;
+                const unsigned stride = gap ? sizeof hrp_gap_ages / sizeof *hrp_gap_ages :
+                                             sizeof hrp_ages / sizeof *hrp_ages;
+                const unsigned partial = gap ? within - HRP_NORMAL_ARMS : within;
+                replacements = partial / stride;
+                age = (gap ? hrp_gap_ages : hrp_ages)[partial % stride];
+                group = (mode * 2 + gap) * HRP_PREFIXES + replacements;
+                cold = true;
+            } else if (row_and_end) {
                 for (group = 0; group < sizeof hre_groups / sizeof *hre_groups; ++group) {
                     const struct hre_group *const plan = &hre_groups[group];
                     const unsigned states = plan->workload == HRE_SINGLE ? 2 : 1;
@@ -279,9 +312,9 @@ static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool r
                         mode = plan->geometry;
                         age = plan->ages[index / states];
                         cold = states == 1 || index % states;
-                        train = plan->workload != HRE_SINGLE;
-                        if (group != last_group)
-                            hre_install(plan);
+                        same_page = plan->same_page;
+                        replacements = plan->workload == HRE_SINGLE ? -1 :
+                                       plan->workload == HRE_ALTERNATING ? HVR_TRAIN_LOADS - 1 : 0;
                         break;
                     }
                     index -= plan->count * states;
@@ -290,8 +323,10 @@ static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool r
                     p->errors |= BAD_SETUP;
                     goto done;
                 }
-                last_group = group;
             }
+            if ((prefix || row_and_end) && group != last_group)
+                hre_install(same_page, replacements, gap);
+            last_group = group;
             const uint32_t h = mode == HRE_SHORT_END ? H_OPEN + (32u << 16) : hvr_h_start(mode);
             const uint32_t origin = PRESS_SCAN + (mode == HVR_ORIGIN_16 ? HVR_ORIGIN_SHIFT : 0);
             if (mode != last_mode && !texture_scanout_video(origin, h)) {
@@ -304,7 +339,7 @@ static HVR_CODE void raster_horizontal_refill(struct accu_result *result, bool r
             r->mode = group;
             r->cold = cold;
             r->age = age;
-            hvr_visit(r, origin, h, train);
+            hvr_visit(r, origin, h, replacements);
             p->errors |= r->errors;
             if (r->errors & BAD_SETUP || r->sample.progress != 3)
                 goto done;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #1510 HVR1 and HRE1 horizontal scanout and refill observations."""
+"""Decode #1510 horizontal scanout and refill observations."""
 
 import argparse
 import json
@@ -42,6 +42,18 @@ HRE_PLAN = tuple(
     for age in ages
     for cold in ((0, 1) if workload == "single" else (1,))
 )
+HRP_AGES = (1176, 1184, 1192, 1200, 1208, 1232, 1248, 1256, 1264, 1272, 1280)
+HRP_GAP_SLOTS = 18
+HRP_REPEATS = 2
+HRP_PLAN = tuple(
+    ((geometry * 2 + gap) * 5 + replacements, geometry, HRP_GAP_SLOTS * gap,
+     replacements, age, repeat)
+    for geometry in range(2)
+    for gap, ages in enumerate((HRP_AGES, TRAIN_AGES))
+    for replacements in range(5)
+    for age in ages
+    for repeat in range(HRP_REPEATS)
+)
 
 
 def point_age(stamp, reading):
@@ -54,25 +66,34 @@ def decode(data):
         mailbox, data = decode_mailbox(data)
     offset = len(HEADER) * 4
     if len(data) < offset:
-        raise ValueError("short HVR1 header")
+        raise ValueError("short horizontal refill header")
     h = dict(zip(HEADER, words(data, 0, len(HEADER)), strict=True))
     row_and_end = h["magic"] == 0x48524531
-    name = "HRE1" if row_and_end else "HVR1"
+    prefix = h["magic"] == 0x48525031
+    name, parameter = ("HRP1", 63) if prefix else ("HRE1", 61) if row_and_end else ("HVR1", 29)
     if mailbox is not None and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (
-            1510, 61 if row_and_end else 29, 0):
+            1510, parameter, 0):
         raise ValueError(f"expected a #1510 {name} mailbox")
     fields = (
         ROW + [f"{stage}_{key}" for stage in ("pre", "post") for key in DEVICE]
         + [f"{edge}_edge_{key}" for edge in EDGES for key in EDGE] + SAMPLE
     )
-    expected = (0x48524531, h["target"] + 16, 5, 0, len(HRE_PLAN) * 2) if row_and_end else (
-        0x48565231, 1160, 8, 17, 340)
+    if prefix:
+        expected = (0x48525031, 4, HRP_GAP_SLOTS, HRP_REPEATS, len(HRP_PLAN) * 2)
+    elif row_and_end:
+        expected = (0x48524531, h["target"] + 16, 5, 0, len(HRE_PLAN) * 2)
+    else:
+        expected = (0x48565231, 1160, 8, 17, 340)
     if (tuple(h[key] for key in ("magic", "first", "step", "cuts", "count")) != expected or
             (h["version"], h["stride"], h["beam"]) != (1, len(fields) * 4, 192)):
         raise ValueError(f"unsupported {name} header")
     if h["completed"] > h["count"] or len(data) != offset + h["completed"] * h["stride"]:
         raise ValueError(f"{name} size disagrees with visit count")
-    if row_and_end:
+    if prefix:
+        h["tail_loads"] = h.pop("first")
+        h["gap_slots"] = h.pop("step")
+        h["repeats"] = h.pop("cuts")
+    elif row_and_end:
         h["same_predecessor"] = h.pop("first")
         h["train_loads"] = h.pop("step")
         del h["cuts"]
@@ -82,7 +103,13 @@ def decode(data):
     for i in range(h["completed"]):
         row = dict(zip(fields, words(data, offset + i * h["stride"], len(fields)), strict=True))
         arm = i if i < h["count"] // 2 else h["count"] - 1 - i
-        if row_and_end:
+        if prefix:
+            mode, geometry, gap, replacements, age, repeat = HRP_PLAN[arm]
+            cold, workload = 1, "prefix"
+            row.update(arm=arm, mode_name=MODES[geometry], geometry=geometry, gap_slots=gap,
+                       replacements=replacements, repeat=repeat, predecessor=h["predecessor"],
+                       train_close=row.pop("reserved0"), train_sum=row.pop("reserved1"))
+        elif row_and_end:
             mode, cold, age = HRE_PLAN[arm]
             geometry, same, workload, _ = HRE_GROUPS[mode]
             row.update(mode_name=HRE_GEOMETRIES[geometry], geometry=geometry,
@@ -104,7 +131,7 @@ def decode(data):
             row["return_from_previous"] = point_age(row["close"], before)
             row["return_from_following"] = point_age(row["close"], after)
             row["elapsed"] = signed(row["close"], row["open"])
-            if row_and_end:
+            if prefix or row_and_end:
                 row["prime_group_count"] = signed(row["prime_close"], row["prime_open"])
                 row["prime_to_open"] = signed(row["open"], row["prime_close"])
                 if workload != "single":
@@ -131,6 +158,56 @@ def decode(data):
                 from_previous = shared(from_previous, [a + b for a, b in zip(from_following, common_line)])
             row[key] = from_previous
     return h, rows
+
+
+PREFIX_METRICS = ("elapsed", "tail_count", "train_count")
+
+
+def compare_hrp(rows):
+    groups = {}
+    for r in rows:
+        if r["errors"] or r.get("opening") is None:
+            continue
+        key = (r["visit"], r["age"], r["gap_slots"], r["replacements"])
+        groups.setdefault(key, ([], []))[r["geometry"]].append(r)
+
+    visible = {}
+    for (visit, age, gap, replacements), (closed, opened) in sorted(groups.items()):
+        # Identify the RI stratum before comparing the two successive field visits.
+        for cohort, (o, c) in enumerate(zip(
+                sorted(opened, key=lambda r: (r["pre_refresh"], r["repeat"])),
+                sorted(closed, key=lambda r: (r["pre_refresh"], r["repeat"])))):
+            key = (visit, age, gap, replacements, cohort)
+            visible[key] = dict(visit=visit, age=age, gap_slots=gap, replacements=replacements,
+                                cohort=cohort, arms=[o["arm"], c["arm"]],
+                                ri=[o["pre_refresh"], c["pre_refresh"]],
+                                match=shared(o["opening"], c["opening"]),
+                                first_close_match=shared(o["return"], c["return"]),
+                                visible=[o[k] for k in PREFIX_METRICS], closed=[c[k] for k in PREFIX_METRICS],
+                                signed={k: o[k] - c[k] for k in PREFIX_METRICS})
+
+    contrasts = []
+    for (visit, age, gap, replacements, cohort), row in visible.items():
+        candidates = []
+        if replacements:
+            candidates.extend((("prefix-minus-resident", gap, 0), ("next-replacement", gap, replacements - 1)))
+        if gap:
+            candidates.append(("gap-minus-adjacent", 0, replacements))
+        for name, peer_gap, peer_replacements in candidates:
+            peer = visible.get((visit, age, peer_gap, peer_replacements, cohort))
+            if peer is None:
+                continue
+            phase = shared(row["match"], peer["match"]) if row["match"] and peer["match"] else None
+            close = (shared(row["first_close_match"], peer["first_close_match"])
+                     if row["first_close_match"] and peer["first_close_match"] else None)
+            ri = row["ri"] + peer["ri"]
+            contrasts.append(dict(
+                visit=visit, age=age, gap_slots=gap, replacements=replacements, cohort=cohort,
+                comparison=name, ri=ri, arms=row["arms"] + peer["arms"], match=phase, first_close_match=close,
+                same_initial_ri=len(set(ri)) == 1,
+                signed={k: row["signed"][k] - peer["signed"][k] for k in PREFIX_METRICS},
+            ))
+    return dict(visible_pairs=list(visible.values()), contrasts=contrasts)
 
 
 def compare_hre(rows):
@@ -248,7 +325,13 @@ def main():
     parser.add_argument("--json", type=Path, help="also export all raw observations and signed pairs")
     args = parser.parse_args()
     h, rows = decode(args.packet.read_bytes())
-    if h["magic"] == 0x48524531:
+    if h["magic"] == 0x48525031:
+        pairs = compare_hrp(rows)
+        summary = dict(visible_pairs=len(pairs["visible_pairs"]), contrasts=len(pairs["contrasts"]),
+                       matched_pairs=sum(bool(r["match"]) for r in pairs["visible_pairs"]),
+                       matched_contrasts=sum(bool(r["match"]) for r in pairs["contrasts"]),
+                       matched_ri_contrasts=sum(bool(r["match"]) and r["same_initial_ri"] for r in pairs["contrasts"]))
+    elif h["magic"] == 0x48524531:
         pairs = compare_hre(rows)
         summary = dict(contrasts=len(pairs["contrasts"]), trains=len(pairs["trains"]),
                        matched_contrasts=sum(bool(r["match"]) for r in pairs["contrasts"]),
