@@ -10236,6 +10236,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dwc1.z64 1535
 python3 -B tools/check_sp_dirty_refill.py mailbox.bin > decoded.json
 ```
 
+### DWB1 outgoing SP BUSY cadence
+
+Select **Outgoing SP BUSY cadence** under #1535, or send
+`RUN 1535 00000001` followed by `RAW 1535`. DWB1 keeps the
+DWC1 writer, the WR_LEN at IMEM `0x5d8`, the DMEM source at
+`0x400`, and the RDRAM destination at `0x460000`. It crosses
+consecutive MEM_ADDR and DRAM_ADDR writes with a one-slot gap
+before WR_LEN. Both address writes move earlier together.
+The CPU sampler keeps H_START closed, the DPC parked, and the
+original beam edge and launch age. RI is sampled outside the
+timed window.
+
+The dry, 128-byte and 176-byte arms each use the original
+five-instruction loop, independent one-shot BUSY reads, a
+branch-free train of BUSY reads, and a scalar-only sham.
+The linear arms use slots +1, +6, through +71 from WR_LEN.
+Unused reads execute a register instruction at the same PC.
+The train keeps its samples in a register, with the earliest
+sample in the high bit. The linear arms store their result
+at a shared late slot. The original loop keeps its own exit
+and store, and all visits retain the fixed BREAK PC.
+
+The CPU runs the slot-48 clean refill and ordered uncached
+successor, or register instructions at the two load PCs.
+Both paths keep the original Count brackets and Cause poll.
+The guest visits each arm in reciprocal order, checks the
+guarded data and terminal SP state, and records Cause.IP2,
+raw MI.SP and ACK.
+The timing grade compares positive BUSY sample counts for
+all register-only arms and the 176-byte clean-ordered loop.
+The other clean-ordered timing rows remain available in the
+packet with their actual launch and read brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dwb1.z64 1535 00000001
+python3 -B tools/check_sp_write_busy_cadence.py mailbox.bin > decoded.json
+```
+
 ### TLP1 two uncached loads across SP read parcels
 
 Select **sp.two-load-late-prime** (#1536) or send `RUN 1536`
