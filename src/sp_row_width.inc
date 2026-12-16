@@ -1,0 +1,285 @@
+#include "sp_row_width_layout.h"
+
+#define RWS_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.126.sp_row_width")))
+#define RWS_DATA __attribute__((section(".rodata.accu64.after_scopes.final.126.sp_row_width_c")))
+
+enum { RWS_DRY, RWS_READ, RWS_WRITE };
+enum {
+    RWS_MAGIC = 0x52575331, /* RWS1 */
+    RWS_PAGE = RWS_SOURCE & ~(RWS_STRIDE - 1), RWS_OFFSET = RWS_SOURCE - RWS_PAGE,
+    RWS_PRIME_LOCAL = 0x300,
+};
+static const struct { uint16_t bytes, direction; } rws_profiles[] RWS_DATA = {
+    {320, RWS_DRY},
+    {32, RWS_READ}, {64, RWS_READ}, {72, RWS_READ}, {80, RWS_READ}, {128, RWS_READ},
+    {136, RWS_READ}, {200, RWS_READ}, {216, RWS_READ}, {232, RWS_READ}, {256, RWS_READ},
+    {320, RWS_READ},
+    {32, RWS_WRITE}, {80, RWS_WRITE}, {272, RWS_WRITE}, {544, RWS_WRITE},
+};
+/* These phase-zero visits independently bracket the first descriptor. */
+static const uint8_t rws_single[] RWS_DATA = {0, 1, 4, 7, 11, 15};
+enum {
+    RWS_PROFILES = sizeof rws_profiles / sizeof *rws_profiles,
+    RWS_SINGLES = sizeof rws_single / sizeof *rws_single,
+    RWS_ARMS = RWS_PROFILES * (RWS_PHASES + 1) + RWS_SINGLES,
+    RWS_VISITS = RWS_ARMS * VISITS,
+};
+
+struct rws_row {
+    struct sdc_row run;
+    uint32_t arm, width, direction, phase, repetitions, local_hash, polls[RWS_ROWS];
+};
+struct rws_packet {
+    uint32_t magic, version, completed, errors, count, stride;
+    uint32_t source, step, max_bytes, local, code, live, sp_start, sp_issue, sp_poll, sp_break;
+    uint32_t beam, end_age, release_age, scan, scan_hash, command;
+    uint32_t cpu_first, cpu_hot, cpu_alias, cpu_sink, issue_to_poll, poll_period;
+    uint32_t phases, repetitions, profiles, singles;
+    struct rws_row rows[RWS_VISITS];
+};
+
+#define rws_report (*(struct rws_packet *)ACCU_SCRATCH(probe_packet))
+extern const uint32_t accu_rws_rsp[], accu_rws_rsp_end[], accu_rws_issue[], accu_rws_poll[];
+extern const uint32_t accu_rws_after_pad[], accu_rws_break[];
+
+_Static_assert(sizeof(struct rws_row) == 596 && offsetof(struct rws_packet, rows) == 128 &&
+    sizeof rws_report <= ACCU_probe_packet_BYTES, "RWS1 packet layout");
+_Static_assert((RWS_PAGE & 0x7ff) == 0 && 2048 % RWS_STRIDE == 0 &&
+    RWS_OFFSET + RWS_MAX_BYTES < RWS_STRIDE &&
+    RWS_PAGE + RWS_ROWS * RWS_STRIDE <= SCA_DEST &&
+    RWS_POLLS + RWS_ROWS * 4 < RWS_PRIME_LOCAL &&
+    RWS_PRIME_LOCAL + 8 < RWS_LOCAL - 4 && RWS_LOCAL + RWS_MAX_BYTES + 4 < 4096,
+    "RWS1 in-page backing rows and separate local witnesses");
+
+static inline uint32_t rws_sp_pc(const uint32_t *word)
+{
+    return SCA_RSP_PC + 4 * (word - accu_rws_rsp);
+}
+
+static RWS_CODE bool rws_stage(const struct rws_row *row)
+{
+    volatile uint32_t *const imem = (void *)0xa4001000u;
+    const unsigned end = rws_sp_pc(accu_rws_rsp_end);
+    if (end > 4096)
+        return false;
+    for (unsigned pc = SCA_RSP_PC; pc < end; pc += 4)
+        imem[pc / 4] = accu_rws_rsp[(pc - SCA_RSP_PC) / 4];
+    const unsigned offer = rws_sp_pc(accu_rws_issue) / 4;
+    if (row->direction == RWS_DRY) {
+        imem[offer - 2] = 0;
+        imem[offer - 1] = 0;
+        imem[offer] = 0;
+    } else if (row->direction == RWS_WRITE) {
+        imem[offer] = *accu_rws_issue ^ (1u << 11);
+    }
+
+    for (unsigned i = 0; i < RWS_ROWS; ++i) {
+        volatile uint32_t *const ram = sca_ram(RWS_PAGE + i * RWS_STRIDE);
+        for (unsigned j = 0; j < RWS_STRIDE / 4; ++j)
+            ram[j] = sca_source_word(i, j);
+        sca_dmem[RWS_POLLS / 4 + i] = 0;
+    }
+
+    volatile uint32_t *const local = sca_dmem + RWS_LOCAL / 4;
+    local[-1] = local[RWS_MAX_BYTES / 4] = SCA_GUARD;
+    for (unsigned i = 0; i < RWS_MAX_BYTES / 4; ++i)
+        local[i] = sca_write_word(i);
+    sca_dmem[RWS_ADDRESS / 4] = RWS_SOURCE;
+    sca_dmem[RWS_LENGTH / 4] = row->width - 1;
+    sca_dmem[RWS_COUNT / 4] = row->repetitions;
+    sca_dmem[RWS_PRE_PC / 4] = rws_sp_pc(accu_rws_poll) - row->phase * 4;
+    sca_dmem[RWS_POST_PC / 4] = rws_sp_pc(accu_rws_after_pad) - (RWS_PHASES - 1 - row->phase) * 4;
+    sca_dmem[RWS_DONE / 4] = sca_dmem[RWS_SUM / 4] = 0;
+
+    /* Give every visit the same prior short descriptor and terminal registers. */
+    if (sca_arm_rsp())
+        return false;
+    sca_regs[0] = RWS_PRIME_LOCAL;
+    sca_regs[1] = PCR_PRIME;
+    fence();
+    sca_regs[2] = 7;
+    fence();
+    const uint32_t start = TICKS_READ();
+    while ((sca_regs[5] | sca_regs[6]) && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
+    return quiet() && !(sca_regs[5] | sca_regs[6]) &&
+        sca_dmem[RWS_PRIME_LOCAL / 4] == PCR_PRIME_WORD &&
+        sca_dmem[RWS_PRIME_LOCAL / 4 + 1] == ~PCR_PRIME_WORD;
+}
+
+static RWS_CODE void rws_payload(struct rws_row *row)
+{
+    struct sdc_row *const r = &row->run;
+    const bool read = row->direction == RWS_READ, write = row->direction == RWS_WRITE;
+    const unsigned words = row->width / 4;
+    const volatile uint32_t *const local = sca_dmem + RWS_LOCAL / 4;
+    unsigned bad = (local[-1] != SCA_GUARD) + (local[RWS_MAX_BYTES / 4] != SCA_GUARD);
+    uint32_t sum = 0;
+    for (unsigned i = 0; i < RWS_ROWS; ++i) {
+        const volatile uint32_t *const ram = sca_ram(RWS_PAGE + i * RWS_STRIDE);
+        for (unsigned j = 0; j < RWS_STRIDE / 4; ++j) {
+            const unsigned offset = j - RWS_OFFSET / 4;
+            const bool written = write && i < row->repetitions && offset < words;
+            bad += ram[j] != (written ? sca_write_word(offset) : sca_source_word(i, j));
+        }
+        row->polls[i] = sca_dmem[RWS_POLLS / 4 + i];
+        if (i >= row->repetitions) {
+            bad += row->polls[i] != 0;
+            continue;
+        }
+        bad += !row->polls[i] || (row->direction == RWS_DRY && row->polls[i] != 1);
+        sum += read ? sca_source_word(i, RWS_OFFSET / 4) + sca_source_word(i, RWS_OFFSET / 4 + words - 1) :
+            sca_write_word(0) + sca_write_word(words - 1);
+    }
+    for (unsigned i = 0; i < RWS_MAX_BYTES / 4; ++i)
+        bad += local[i] != (read && i < words ?
+            sca_source_word(row->repetitions - 1, RWS_OFFSET / 4 + i) : sca_write_word(i));
+    bad += r->sum != sum;
+    r->bad_payload = bad;
+    r->output_hash = hash(sca_ram(RWS_PAGE), RWS_ROWS * RWS_STRIDE / 4);
+    row->local_hash = hash(local - 1, RWS_MAX_BYTES / 4 + 2);
+    if (bad)
+        r->errors |= SCA_BAD_PAYLOAD;
+}
+
+static RWS_CODE void rws_trial(struct rws_row *row, const struct rws_packet *p)
+{
+    struct sdc_row *const r = &row->run;
+    if (!quiet() || !pcr_parked() || *sca_mi_mask != SCA_MI_SP || !rws_stage(row)) {
+        r->errors |= BAD_SETUP;
+        return;
+    }
+    r->setup = 3;
+    r->before = sdc_sp();
+    sca_stage_cpu(r->mode, PRESS_COMMAND, SCA_CURSOR);
+    fence();
+    r->ri_before = *(volatile const uint32_t *)FOOTPRINT_RI;
+    ((void (*)(struct sca_clock *))(uintptr_t)ACCU_SCRATCH(cache_pressure_code))(&sca_live);
+    r->clock = sca_live;
+    r->after = sdc_sp();
+    r->groups = sca_dmem[RWS_DONE / 4];
+    r->sum = sca_dmem[RWS_SUM / 4];
+    r->pending = *mi;
+    r->dpc_start = dp[0];
+    r->dpc_end = dp[1];
+    r->dpc_current = dp[2];
+    r->dpc_status = dp[3];
+    if ((r->after.status & 15u) != 3 || r->after.pc != p->sp_break + 4 ||
+        r->groups != row->repetitions || !(r->clock.cause & 0x400))
+        r->errors |= SCA_BAD_SP;
+    if (row->direction == RWS_DRY ?
+        (r->after.dram != r->before.dram || r->after.mem != r->before.mem ||
+         r->after.rd != r->before.rd || r->after.wr != r->before.wr) :
+        (r->after.dram != RWS_SOURCE + (row->repetitions - 1) * RWS_STRIDE + row->width ||
+         r->after.mem != RWS_LOCAL + row->width || r->after.rd != 0xff8 || r->after.wr != 0xff8))
+        r->errors |= BAD_DMA;
+    if (!sdc_clock_matches(&r->clock))
+        r->errors |= BAD_PHASE;
+    if (!pcr_parked() || r->clock.before_sp.value != PRESS_COMMAND ||
+        r->clock.current.value != PRESS_COMMAND || (r->clock.dpc_status & SCA_IDLE_DPC))
+        r->errors |= BAD_DMA;
+    if ((r->pending & (SCA_MI_SP | MI_DP)) != SCA_MI_SP)
+        r->errors |= BAD_IRQ;
+    *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
+    fence();
+    r->ack = *mi;
+    if (r->ack & (SCA_MI_SP | MI_DP))
+        r->errors |= BAD_IRQ;
+    if (r->errors & SCA_BAD_SP)
+        return;
+
+    r->ri_after = *(volatile const uint32_t *)FOOTPRINT_RI;
+    r->vi_control = vi[0];
+    r->vi_origin = vi[1];
+    r->vi_width = vi[2];
+    r->vi_h = vi[9];
+    r->vi_v = vi[10];
+    r->vi_x = vi[12];
+    r->vi_y = vi[13];
+    if (!(r->ri_before & r->ri_after & 0x20000) || r->vi_control != VI_CONTROL ||
+        r->vi_origin != PRESS_SCAN || r->vi_width != PRESS_WIDTH || r->vi_h ||
+        r->vi_v != V_WINDOW || r->vi_x != 512 || r->vi_y != 1024 || !quiet())
+        r->errors |= BAD_SETUP;
+    r->errors |= sca_finish_cpu(&r->clock, r->mode, &r->cpu_backing);
+    rws_payload(row);
+}
+
+static RWS_CODE void raster_sp_row_width(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    const uint32_t status = C0_STATUS();
+    C0_WRITE_STATUS(status & ~1u);
+    struct rws_packet *const p = &rws_report;
+    *p = (struct rws_packet){
+        .magic = RWS_MAGIC, .version = 1, .count = RWS_VISITS, .stride = sizeof(struct rws_row),
+        .source = RWS_SOURCE, .step = RWS_STRIDE, .max_bytes = RWS_MAX_BYTES, .local = RWS_LOCAL,
+        .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)), .live = PhysicalAddr(&sca_live),
+        .sp_start = SCA_RSP_PC, .sp_issue = rws_sp_pc(accu_rws_issue), .sp_poll = rws_sp_pc(accu_rws_poll),
+        .sp_break = rws_sp_pc(accu_rws_break), .beam = SCA_LINE, .end_age = SCA_END_AGE,
+        .release_age = SCA_SP_AGE, .scan = PRESS_SCAN, .command = PRESS_COMMAND,
+        .cpu_first = SCA_CPU_FIRST, .cpu_hot = SCA_CPU_HOT, .cpu_alias = SCA_CPU_ALIAS, .cpu_sink = SCA_CPU_SINK,
+        .issue_to_poll = 3, .poll_period = 3, .phases = RWS_PHASES, .repetitions = RWS_ROWS,
+        .profiles = RWS_PROFILES, .singles = RWS_SINGLES,
+    };
+
+    data_cache_hit_writeback_invalidate(pressure_ram(RWS_PAGE), RWS_ROWS * RWS_STRIDE);
+    data_cache_hit_writeback_invalidate(pressure_ram(PCR_PRIME), 16);
+    sca_ram(PCR_PRIME)[0] = PCR_PRIME_WORD;
+    sca_ram(PCR_PRIME)[1] = ~PCR_PRIME_WORD;
+    pressure_surface_init(PRESS_SCAN, 0x39cf);
+    const volatile uint32_t *const scan = sca_ram(PRESS_SCAN);
+    p->scan_hash = hash(scan - 8, PRESS_PIXELS / 2 + 16);
+    data_cache_hit_writeback_invalidate(pressure_ram(PRESS_COMMAND), 16);
+    sca_ram(PRESS_COMMAND)[0] = SDC_COMMAND_GUARD;
+    sca_ram(PRESS_COMMAND)[1] = ~SDC_COMMAND_GUARD;
+    fence();
+    if (!texture_scanout_video(PRESS_SCAN, 0)) {
+        p->errors |= BAD_SETUP;
+        goto done;
+    }
+    dp[0] = PRESS_COMMAND;
+    dp[1] = PRESS_COMMAND;
+    *sca_mi_mask = 0x556;
+    fence();
+    const uint32_t start = TICKS_READ();
+    while (!pcr_parked() && TICKS_READ() - start < SCA_LIMIT) {}
+    accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_sustained_cpu, SCA_CODE_BYTES);
+
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < RWS_ARMS; ++i) {
+            const unsigned arm = visit ? RWS_ARMS - 1 - i : i;
+            const bool single = arm >= RWS_ARMS - RWS_SINGLES;
+            const unsigned group = arm / RWS_PROFILES;
+            const unsigned profile = single ? rws_single[arm - (RWS_ARMS - RWS_SINGLES)] : arm % RWS_PROFILES;
+            const unsigned width = rws_profiles[profile].bytes;
+            const unsigned direction = rws_profiles[profile].direction;
+            const unsigned repetitions = single ? 1 : RWS_ROWS;
+            struct rws_row *const row = &p->rows[p->completed++];
+            *row = (struct rws_row){
+                .run = {.visit = visit, .profile = profile, .mode = !single && group == 1 ? SCA_CLEAN : SCA_HOT,
+                        .bytes = direction == RWS_DRY ? 0 : width * repetitions,
+                        .descriptors = direction == RWS_DRY ? 0 : repetitions},
+                .arm = arm, .width = width, .direction = direction,
+                .phase = !single && group > 1 ? group - 1 : 0, .repetitions = repetitions,
+            };
+            rws_trial(row, p);
+            p->errors |= row->run.errors;
+            if (row->run.errors & (BAD_SETUP | SCA_BAD_SP | BAD_DMA | BAD_IRQ))
+                goto done;
+        }
+done:
+    if (hash(scan - 8, PRESS_PIXELS / 2 + 16) != p->scan_hash ||
+        sca_ram(PRESS_COMMAND)[0] != SDC_COMMAND_GUARD || sca_ram(PRESS_COMMAND)[1] != ~SDC_COMMAND_GUARD)
+        p->errors |= BAD_RENDER;
+    C0_WRITE_STATUS(status);
+    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+                       offsetof(struct rws_packet, rows) + p->completed * sizeof(struct rws_row));
+    accu_exact(result, p->errors, 0);
+}
+
+#undef RWS_DATA
+#undef RWS_CODE
