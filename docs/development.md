@@ -102,6 +102,16 @@ the arena. Static report storage follows it at `0x2A0000`, and the SDK heap
 starts at the end of BSS. The menu uses one 320×240 SDK framebuffer with
 the Jumper Pak and two with the Expansion Pak.
 
+Every [guarded test call](../src/fault.c) starts on a shared 32 KiB stack
+at physical `0x198000–0x19FFFF` in base RDRAM. Each test starts at
+`0x8019FFE0` after startup, a warm suite, or an individual selection.
+The upper 32 bytes of the reservation hold the caller's argument slots.
+The runner keeps the fault checkpoint, cleanup callbacks and result
+publication on the caller's stack. A handled exception restores the
+caller's SP before recovery. Tests that need particular D-cache indices
+can still switch to a dedicated scratch stack around their measurement.
+Include that stack in the fixture's cache-index and buffer overlap checks.
+
 Give timing-sensitive buffers fixed addresses in the scratch arena. Use
 [rdram_fixtures.h](../src/rdram_fixtures.h) for their views and check their
 sizes and alignments with `ACCU_SCRATCH_CHECK`. Account for cache indices as
