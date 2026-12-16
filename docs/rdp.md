@@ -8829,3 +8829,32 @@ python3 -B tools/check_rsp_write_drain.py --check 1510.bin > decoded.json
 
 See [the two-boot qualification](qualification/rdp-raster.md#swd1-sp-write-drain-and-cursor)
 for the measured cursor, backing and poll-phase results.
+
+### NZF1 no-Z raster publication at FREEZE and thaw
+
+Select **No-Z freeze publication** under #1510 or send
+`RUN 1510 00000029` and `RAW 1510`. NZF1 reuses NCC1's seven-NOP
+placement, generated three-triangle list and resident image-read texture.
+Each arm offers the same mapped END at halfline 192. Closed and visible
+H_START use the same scanout surface and their own four cut ages.
+
+The warm fixed-address sampler brackets the DPC STATUS write and thaw
+with Count and keeps a matched zero-command sham. During the hold it
+reads six adjacent RGBA16 words in ascending address order along the
+selected row, followed by one early-row and one late-row word, at
++128 and +2048 Count from the freeze write's closing stamp.
+The matching CURRENT/STATUS visit reads no framebuffer words. The two
+color-only visitors watch one word each on the selected row and three
+rows later. They bracket the first observed word change after thaw.
+The CURRENT-only visitor tracks the first observed cursor change.
+A word already visible before thaw remains a one-sided result.
+
+The raw packet retains both reciprocal visit orders, beam and RI
+brackets, two held snapshots, the pre-thaw sample, and the last unchanged
+and first changed samples. Settled image, list, source, guards and raw
+MI.DP acknowledgement are checked. In-flight timing remains diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 nzf1.z64 1510 00000029
+python3 -B tools/check_rdp_no_z_freeze.py --check 1510.bin > decoded.json
+```
