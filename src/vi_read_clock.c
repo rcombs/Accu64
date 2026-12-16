@@ -1,6 +1,7 @@
 #include "fault.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
+#include "test_policy.h"
 
 #include <libdragon.h>
 #include <stddef.h>
@@ -234,7 +235,9 @@ static void read_clock(struct accu_result *result)
     accu_exact_scored(result, report.failed, BAD_COUNT);
 }
 
+#include "vi_leap_period.inc"
+
 ACCU_TEST_TABLE(accu_vi_read_clock_tests) = {
-    {ACCU_VI_READ_CLOCK, "vi.mmio-read-clock", read_clock, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ACCU_VI_READ_CLOCK, "vi.mmio-read-clock", vi_read_clock_select, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1400},
     {0},
 };
