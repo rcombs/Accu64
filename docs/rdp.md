@@ -9338,6 +9338,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rwe1.z64 1510 00000038
 python3 -B tools/check_sp_row_edge.py mailbox.bin > decoded.json
 ```
 
+### SLT1 local BUSY and DMEM observer timing
+
+Select **SP BUSY and DMEM tap timing** under #1510, or send
+`RUN 1510 0000003B` followed by `RAW 1510`. The scope reuses
+RWE1's cached CPU sampler, +1,152 Count opening from halfline
+192, closed horizontal and vertical windows, and parked DPC.
+The RSP alternates sources `0x460040` and `0x460440` within
+the same 2 KiB page for each 64-descriptor train.
+
+The fixed scalar worker offers 32, 128 or 200 bytes at IMEM
+PC `0x530`, then runs 288 consecutive instruction slots.
+It replaces one NOP at gap 4, 20 or 192 with MFC0 DMA_BUSY or
+an LW of disjoint DMEM at `0x700`. Gap zero is the first
+slot after RD_LEN. No instruction consumes the result. The
+inert-length control keeps the address writes and observer
+slots, using a NOP at the RD_LEN PC. The runtime verifies all
+eight final DMEM slots, their untouched tails, and the
+disjoint word.
+
+The same widths also run the original polling worker with
+either its two immediate post-poll DMEM loads or register-only
+zero assignments in those slots. The guest keeps the full
+per-descriptor poll log and checks backing data, incoming data,
+terminal registers, BREAK and interrupt acknowledgement.
+
+Each arm runs on consecutive fields in each direction of
+the schedule. The decoder pairs equal initial RI words and
+reports overlapping launch brackets, signed elapsed Count,
+and independent poll-count differences. Its polled residual
+uses the same 4.5 Count arithmetic as RWE1.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 slt1.z64 1510 0000003b
+python3 -B tools/check_sp_row_edge.py mailbox.bin > decoded.json
+```
+
 ### SWT1 third outgoing SP write admission
 
 Select **Third SP write admission** under #1510, or send
