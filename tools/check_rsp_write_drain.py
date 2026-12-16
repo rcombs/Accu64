@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SWD1 RSP write cursor, backing qword and BUSY poll visits."""
+"""Decode SWD1 write progress and SWL1 uncached load width visits."""
 
 import argparse
 from hashlib import sha256
@@ -43,6 +43,9 @@ AGES = {
 }
 BACKING = ("head", "qword16", "tail", "successor_head", "successor_tail")
 UNWRITTEN = 0x624bd738
+WIDTH_KINDS = ("ld_tail", "lw_tail", "ld_disjoint", "lw_disjoint", "register")
+WIDTH_AGES = (40, 48, 54, 60, 68, 88)
+SWD1, SWL1 = 0x53574431, 0x53574c31
 
 
 def layout():
@@ -59,6 +62,13 @@ def layout():
 
 
 SCHEDULE = tuple(layout())
+WIDTH_SCHEDULE = tuple(
+    (4, len(KINDS) + kind, phase, active, age)
+    for phase, age in enumerate(WIDTH_AGES)
+    for kind in range(len(WIDTH_KINDS))
+    for active in (0, 1)
+) + tuple((4, KINDS.index(name), 0, active, 0)
+          for name in ("pre", "post", "phase") for active in (0, 1))
 
 
 def elapsed(after, before):
@@ -90,7 +100,7 @@ def word_state(report, row):
     index = ((row["address"] & 0x1fffffff) - base) // 4
     old = [UNWRITTEN, UNWRITTEN]
     new = [write_word(successor, index), write_word(successor, index + 1)]
-    data = row["backing_qword"]
+    data = row["backing_qword"] if "backing_qword" in row else row["raw_value"]
     if data == old:
         return "old"
     if data == new:
@@ -104,14 +114,16 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, 40, 0, "SWD1"):
-        raise ValueError("Invalid SWD1 mailbox")
     if len(raw) < HEADER.size:
-        raise ValueError("Truncated SWD1 header")
+        raise ValueError("Truncated SP write header")
     report = dict(zip(HEADER_FIELDS, HEADER.unpack_from(raw), strict=True))
+    width = report["magic"] == SWL1
+    magic, parameter, schedule = ("SWL1", 46, WIDTH_SCHEDULE) if width else ("SWD1", 40, SCHEDULE)
+    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, parameter, 0, magic):
+        raise ValueError(f"Invalid {magic} mailbox")
     fields = ("magic", "version", "count", "stride", "per_visit")
-    if tuple(report[k] for k in fields) != (0x53574431, 1, 2 * len(SCHEDULE), ROW.size, len(SCHEDULE)):
-        raise ValueError("Invalid SWD1 header")
+    if tuple(report[k] for k in fields) != (SWL1 if width else SWD1, 1, 2 * len(schedule), ROW.size, len(schedule)):
+        raise ValueError(f"Invalid {magic} header")
     complete = report["complete"]
     if complete > report["count"] or len(raw) != HEADER.size + complete * ROW.size or (complete != report["count"] and not report["flags"]):
         raise ValueError("Invalid SWD1 packet length")
@@ -120,13 +132,13 @@ def decode(raw):
     rows = []
     for i, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         row = dict(zip(ROW_FIELDS, words[:16], strict=True))
-        visit, cell = divmod(i, len(SCHEDULE))
-        shape, kind, phase, active, age = SCHEDULE[-1-cell if visit else cell]
+        visit, cell = divmod(i, len(schedule))
+        shape, kind, phase, active, age = schedule[-1-cell if visit else cell]
         fields = ("sequence", "visit", "shape", "kind", "phase", "active")
         if tuple(row[k] for k in fields) != (i+1, visit, shape, kind, phase, active) or row["errors"] & ~report["flags"]:
-            raise ValueError(f"Invalid SWD1 schedule at row {i+1}")
+            raise ValueError(f"Invalid {magic} schedule at row {i+1}")
         size, shift, gap = SHAPES[shape]
-        name = KINDS[kind]
+        name = (KINDS + WIDTH_KINDS)[kind]
         previous, beam, edge_lo, edge_hi, release_lo, release_hi = words[39:45]
         samples = [dict(lo=lo, hi=hi, value=value) for lo, hi, value in zip(
             words[45:54:3], words[46:54:3], words[47:54:3], strict=True)]
@@ -142,7 +154,7 @@ def decode(raw):
                    launch=relative([release_lo, release_hi], [edge_lo, edge_hi]),
                    samples=samples, negative=list(words[54:56]))
         if not row["errors"] and age != row["age"]:
-            raise ValueError(f"Wrong SWD1 observer age at row {i+1}")
+            raise ValueError(f"Wrong {magic} observer age at row {i+1}")
         if name == "registers":
             row.update(busy=samples[0]["value"], full=samples[1]["value"], dram=samples[2]["value"])
         elif name == "cursor":
@@ -153,6 +165,29 @@ def decode(raw):
             if not row["errors"] and ((row["address"] & 0x1fffffff) != expected_address(report, name, size, shift)
                                       or row["publication"] == "invalid"):
                 raise ValueError(f"Wrong SWD1 backing witness at row {i+1}")
+        elif name in WIDTH_KINDS:
+            row["load_count"] = elapsed(samples[0]["hi"], samples[0]["lo"])
+            opening, closing = (samples[0][k] for k in ("lo", "hi"))
+            row["open_from_release"] = relative([opening, opening], row["release"])
+            row["close_from_release"] = relative([closing, closing], row["release"])
+            row["open_from_edge"] = relative([opening, opening], row["edge"])
+            row["raw_value"] = [words[56], samples[0]["value"]]
+            tail = name.endswith("_tail")
+            address = report["base"] + size - 8 if tail or name == "register" else report["successor"]
+            if name == "register":
+                valid = row["raw_value"] == [0, 0x6ce2]
+            elif name.startswith("ld"):
+                row["publication"] = word_state(report, row) if tail and active else (
+                    "old" if row["raw_value"] == [UNWRITTEN, UNWRITTEN] else "invalid")
+                valid = row["publication"] != "invalid"
+            else:
+                hi, value = row["raw_value"]
+                new = write_word(False, (size - 8) // 4)
+                row["publication"] = ("old" if value == UNWRITTEN else
+                                      "new" if tail and active and value == new else "invalid")
+                valid = row["publication"] != "invalid" and hi == (0xffffffff if value >> 31 else 0)
+            if not row["errors"] and (row["address"] != (0xa0000000 | address) or not valid):
+                raise ValueError(f"Wrong SWL1 load witness at row {i+1}")
         elif name != "sham":
             row["marker"] = relative([row["negative"][0], samples[0]["hi"]], row["release"])
         rows.append(row)
@@ -162,12 +197,12 @@ def decode(raw):
 def check(packet):
     if packet["flags"] or packet["complete"] != packet["count"]:
         failures = [(r["sequence"], r["errors"]) for r in packet["rows"] if r["errors"]]
-        raise ValueError(f"SWD1 guest {packet['complete']}/{packet['count']}, flags {packet['flags']:#x}, rows {failures[:12]}")
+        raise ValueError(f"SP write guest {packet['complete']}/{packet['count']}, flags {packet['flags']:#x}, rows {failures[:12]}")
     for r in packet["rows"]:
         if (r["vi_h"] or r["vi_origin"] != packet["scan"] or not r["ri_before"] & r["ri_after"] & 0x20000
                 or r["pending"] & 0x21 != 1 or r["ack"] & 0x21 or r["current"] != packet["dpc"]
                 or r["after"]["status"] & 15 != 3):
-            raise ValueError(f"SWD1 device guard at row {r['sequence']}")
+            raise ValueError(f"SP write device guard at row {r['sequence']}")
 
 
 def intersect(windows):
@@ -175,7 +210,42 @@ def intersect(windows):
     return [lo, hi] if lo <= hi else None
 
 
+def summarize_width(packet):
+    for visit in range(2):
+        rows = [r for r in packet["rows"] if r["visit"] == visit and not r["errors"]]
+        data = {(r["name"], r["age"], r["active"]): r for r in rows if r["name"] in WIDTH_KINDS}
+        markers = {(r["name"], r["active"]): r for r in rows if r["name"] not in WIDTH_KINDS}
+        for active in (0, 1):
+            if all((n, active) in markers for n in ("pre", "post", "phase")):
+                pre, post, done = (markers[n, active] for n in ("pre", "post", "phase"))
+                yield dict(visit=visit, active=active, kind="rsp_markers", pre=pre["marker"],
+                           post=post["marker"], completion=done["marker"],
+                           offer=[pre["marker"][0], post["marker"][1]],
+                           rows=[pre["sequence"], post["sequence"], done["sequence"]])
+        for age in WIDTH_AGES:
+            for akey, bkey, modes in (
+                *((n, n, ((1, 0),)) for n in WIDTH_KINDS),
+                ("ld_tail", "lw_tail", ((1, 1), (0, 0))),
+                ("ld_disjoint", "lw_disjoint", ((1, 1), (0, 0))),
+                ("ld_tail", "ld_disjoint", ((1, 1), (0, 0))),
+                ("lw_tail", "lw_disjoint", ((1, 1), (0, 0))),
+            ):
+                for amode, bmode in modes:
+                    a, b = data.get((akey, age, amode)), data.get((bkey, age, bmode))
+                    if a and b:
+                        launch = intersect([a["launch"], b["launch"]])
+                        opening = intersect([a["open_from_release"], b["open_from_release"]])
+                        yield dict(visit=visit, age=age, kind="cpu_delta", operands=[akey, bkey],
+                                   active=[amode, bmode], launch=launch, opening=opening,
+                                   signed_count=a["load_count"] - b["load_count"],
+                                   same_ri=all(a[k] == b[k] for k in ("ri_before", "ri_after")),
+                                   rows=[a["sequence"], b["sequence"]])
+
+
 def summarize(packet):
+    if packet["magic"] == SWL1:
+        yield from summarize_width(packet)
+        return
     key = lambda r: (r["visit"], r["shape"], r["name"] == "phase")
     for (visit, shape, phase), entries in groupby(packet["rows"], key=key):
         rows = [r for r in entries if not r["errors"]]

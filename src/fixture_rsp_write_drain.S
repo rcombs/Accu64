@@ -156,6 +156,8 @@ accu_sp_drain_cpu_regs:
      mfc0   $t1,$9
 accu_sp_drain_cpu_backing:
     mfc0    $a0,$9
+    .globl accu_sp_drain_cpu_access
+accu_sp_drain_cpu_access:
     ld      $a2,0($t8)
     b       .Lsingle
      mfc0   $a1,$9

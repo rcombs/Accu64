@@ -15,6 +15,12 @@ enum {
     SWD_SECOND_HEAD, SWD_SECOND_TAIL, SWD_IDLE, SWD_CURSOR, SWD_CASE_OBSERVERS, SWD_PHASE = SWD_CASE_OBSERVERS,
 };
 
+enum {
+    SWL_LD_TAIL = SWD_PHASE + 1, SWL_LW_TAIL, SWL_LD_SHAM, SWL_LW_SHAM, SWL_REGISTER,
+    SWL_BYTES = 176, SWL_SHAPE = 4, SWL_REGISTER_VALUE = 0x6ce2,
+};
+static const uint8_t swl_ages[] SWD_DATA = {40, 48, 54, 60, 68, 88};
+
 static const struct swd_case { uint8_t bytes, shift, gap; } swd_cases[] SWD_DATA = {
     {88, 0, 0}, {120, 0, 0}, {128, 0, 0}, {136, 0, 0}, {176, 0, 0}, {120, 8, 0}, {128, 8, 0},
     {88, 0, 8}, {128, 0, 8}, {136, 0, 8}, {176, 0, 8}, {136, 0, 16}, {136, 0, 28},
@@ -57,6 +63,7 @@ extern const uint32_t accu_sp_drain_rsp_break[], accu_sp_drain_queue[], accu_sp_
 extern const uint32_t accu_sp_drain_phase[], accu_sp_drain_phase_signal[], accu_sp_drain_phase_end[];
 extern const uint32_t accu_sp_drain_cpu[], accu_sp_drain_cpu_end[], accu_sp_drain_cpu_release[];
 extern const uint32_t accu_sp_drain_cpu_regs[], accu_sp_drain_cpu_backing[], accu_sp_drain_cpu_irq[];
+extern const uint32_t accu_sp_drain_cpu_access[];
 #define swd_live (*(struct swd_clock *)ACCU_SCRATCH(cache_pressure_live))
 
 _Static_assert(sizeof(struct swd_clock) == 84 && offsetof(struct swd_clock, previous) == SWD_EDGE &&
@@ -168,6 +175,16 @@ static SWD_CODE void swd_plan(struct swd_row *r, const struct swd_case *arm)
         c->address |= 0xa0000000u;
         break;
     }
+    case SWL_LD_TAIL:
+    case SWL_LW_TAIL:
+    case SWL_LD_SHAM:
+    case SWL_LW_SHAM:
+    case SWL_REGISTER:
+        c->mode = SWD_BACKING;
+        c->age = swl_ages[r->phase];
+        c->address = 0xa0000000u | ((r->kind == SWL_LD_SHAM || r->kind == SWL_LW_SHAM)
+                                   ? SWD_SECOND : SWD_BASE + SWL_BYTES - 8);
+        break;
     case SWD_IDLE:
         c->mode = SWD_SHAM;
         c->age = 68;
@@ -251,7 +268,20 @@ static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *a
         r->ram_hash[bank] = hash(ram, SWD_RAM_WORDS);
         r->local_hash[bank] = hash(local, SWD_LOCAL_WORDS);
     }
-    if (r->clock.mode == SWD_BACKING) {
+    if (r->kind >= SWL_LD_TAIL) {
+        const uint32_t first = r->clock.qword_hi, last = r->clock.sample[0].value;
+        const bool tail = r->kind == SWL_LD_TAIL || r->kind == SWL_LW_TAIL;
+        const unsigned index = (SWL_BYTES - 8) / 4;
+        const uint32_t old = SCA_UNWRITTEN;
+        const uint32_t new_first = tail && r->active ? swd_word(0, index) : old;
+        const uint32_t new_last = tail && r->active ? swd_word(0, index + 1) : old;
+        if (r->kind == SWL_REGISTER)
+            errors |= first != 0 || last != SWL_REGISTER_VALUE;
+        else if (r->kind == SWL_LW_TAIL || r->kind == SWL_LW_SHAM)
+            errors |= (last != old && last != new_first) || first != (last & 0x80000000u ? UINT32_MAX : 0);
+        else
+            errors |= (first != old && first != new_first) || (last != old && last != new_last);
+    } else if (r->clock.mode == SWD_BACKING) {
         const unsigned address = PhysicalAddr((void *)(uintptr_t)r->clock.address);
         const bool successor = address >= SWD_SECOND;
         const unsigned base = successor ? SWD_SECOND : SWD_BASE + arm->shift;
@@ -364,6 +394,61 @@ static SWD_CODE void swd_visit(struct swd_row *r)
         r->errors |= swd_payload(r, arm);
 }
 
+static SWD_CODE void swd_header(struct swd_packet *p, uint32_t magic, unsigned per_visit)
+{
+    const void *const code = ACCU_SCRATCH(cache_pressure_code);
+    *p = (struct swd_packet){
+        .magic = magic, .version = 1, .count = VISITS * per_visit, .stride = sizeof(struct swd_row),
+        .per_visit = per_visit, .base = SWD_BASE, .successor = SWD_SECOND, .local = SWD_LOCAL0,
+        .local_successor = SWD_LOCAL1, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
+        .line = SWD_LINE, .release_age = SWD_RELEASE_AGE, .rsp_start = SWD_RSP_PC,
+        .rsp_offer = swd_pc(accu_sp_drain_rsp_offer), .rsp_post = swd_pc(accu_sp_drain_rsp_post),
+        .rsp_break = swd_pc(accu_sp_drain_rsp_break), .cpu = (uintptr_t)code,
+        .cpu_release = (uintptr_t)code + 4 * (accu_sp_drain_cpu_release - accu_sp_drain_cpu),
+        .cpu_regs = (uintptr_t)code + 4 * (accu_sp_drain_cpu_regs - accu_sp_drain_cpu),
+        .cpu_backing = (uintptr_t)code + 4 * (accu_sp_drain_cpu_backing - accu_sp_drain_cpu),
+        .cpu_irq = (uintptr_t)code + 4 * (accu_sp_drain_cpu_irq - accu_sp_drain_cpu),
+    };
+}
+
+static SWD_CODE bool swd_prepare(struct swd_packet *p)
+{
+    uint32_t *const scan = pressure_ram(PRESS_SCAN);
+    void *const code = ACCU_SCRATCH(cache_pressure_code);
+    if (p->count > SWD_MAX_ROWS || swd_pc(accu_sp_drain_rsp_end) > 4096 ||
+        4 * (accu_sp_drain_cpu_end - accu_sp_drain_cpu) != SWD_CODE_BYTES ||
+        !quiet() || !swd_prime()) {
+        p->flags = BAD_SETUP;
+        return false;
+    }
+    *sca_mi_mask = 0x556;
+    fence();
+    dp[0] = PRESS_COMMAND;
+    dp[1] = PRESS_COMMAND;
+    fence();
+    const uint32_t start = TICKS_READ();
+    while ((dp[2] != PRESS_COMMAND || dp[3] & SCA_IDLE_DPC) && TICKS_READ() - start < SCA_LIMIT) {}
+    for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
+        scan[i] = 0x39cf39cf;
+    data_cache_hit_writeback(scan, PRESS_PIXELS * 2);
+    p->scan_hash = hash(UncachedAddr(scan), PRESS_PIXELS / 2);
+    if (!texture_scanout_video(PRESS_SCAN, 0) || *sca_mi_mask != SCA_MI_SP) {
+        p->flags = BAD_SETUP;
+        return false;
+    }
+    accu_install_code(code, accu_sp_drain_cpu, SWD_CODE_BYTES);
+    return true;
+}
+
+static SWD_CODE void swd_capture(const struct swd_packet *p, struct accu_result *result)
+{
+    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+                       offsetof(struct swd_packet, rows) + p->complete * p->stride);
+    accu_exact(result, p->flags, 0);
+    if (!p->flags)
+        accu_exact(result, p->complete, p->count);
+}
+
 static SWD_CODE void raster_sp_drain_cursor(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -379,42 +464,9 @@ static SWD_CODE void raster_sp_drain_cursor(struct accu_result *result)
         for (unsigned j = 0; j < SWD_CASE_OBSERVERS; ++j)
             per_visit += swd_cuts(&swd_cases[i], j);
     struct swd_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    uint32_t *const scan = pressure_ram(PRESS_SCAN);
-    void *const code = ACCU_SCRATCH(cache_pressure_code);
-    *p = (struct swd_packet){
-        .magic = SWD_MAGIC, .version = 1, .count = VISITS * per_visit, .stride = sizeof(struct swd_row),
-        .per_visit = per_visit, .base = SWD_BASE, .successor = SWD_SECOND, .local = SWD_LOCAL0,
-        .local_successor = SWD_LOCAL1, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
-        .line = SWD_LINE, .release_age = SWD_RELEASE_AGE, .rsp_start = SWD_RSP_PC,
-        .rsp_offer = swd_pc(accu_sp_drain_rsp_offer), .rsp_post = swd_pc(accu_sp_drain_rsp_post),
-        .rsp_break = swd_pc(accu_sp_drain_rsp_break), .cpu = (uintptr_t)code,
-        .cpu_release = (uintptr_t)code + 4 * (accu_sp_drain_cpu_release - accu_sp_drain_cpu),
-        .cpu_regs = (uintptr_t)code + 4 * (accu_sp_drain_cpu_regs - accu_sp_drain_cpu),
-        .cpu_backing = (uintptr_t)code + 4 * (accu_sp_drain_cpu_backing - accu_sp_drain_cpu),
-        .cpu_irq = (uintptr_t)code + 4 * (accu_sp_drain_cpu_irq - accu_sp_drain_cpu),
-    };
-    if (p->count > SWD_MAX_ROWS || swd_pc(accu_sp_drain_rsp_end) > 4096 ||
-        4 * (accu_sp_drain_cpu_end - accu_sp_drain_cpu) != SWD_CODE_BYTES ||
-        !quiet() || !swd_prime()) {
-        p->flags = BAD_SETUP;
+    swd_header(p, SWD_MAGIC, per_visit);
+    if (!swd_prepare(p))
         goto done;
-    }
-    *sca_mi_mask = 0x556;
-    fence();
-    dp[0] = PRESS_COMMAND;
-    dp[1] = PRESS_COMMAND;
-    fence();
-    const uint32_t start = TICKS_READ();
-    while ((dp[2] != PRESS_COMMAND || dp[3] & SCA_IDLE_DPC) && TICKS_READ() - start < SCA_LIMIT) {}
-    for (unsigned i = 0; i < PRESS_PIXELS / 2; ++i)
-        scan[i] = 0x39cf39cf;
-    data_cache_hit_writeback(scan, PRESS_PIXELS * 2);
-    p->scan_hash = hash(UncachedAddr(scan), PRESS_PIXELS / 2);
-    if (!texture_scanout_video(PRESS_SCAN, 0) || *sca_mi_mask != SCA_MI_SP) {
-        p->flags = BAD_SETUP;
-        goto done;
-    }
-    accu_install_code(code, accu_sp_drain_cpu, SWD_CODE_BYTES);
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < per_visit; ++i) {
             struct swd_row *const r = &p->rows[p->complete++];
@@ -425,15 +477,13 @@ static SWD_CODE void raster_sp_drain_cursor(struct accu_result *result)
             if (r->errors & (BAD_SETUP | SCA_BAD_SP))
                 goto done;
         }
-    if (hash(UncachedAddr(scan), PRESS_PIXELS / 2) != p->scan_hash)
+    if (hash(UncachedAddr(pressure_ram(PRESS_SCAN)), PRESS_PIXELS / 2) != p->scan_hash)
         p->flags |= BAD_RENDER;
 done:
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
-                       offsetof(struct swd_packet, rows) + p->complete * p->stride);
-    accu_exact(result, p->flags, 0);
-    if (!p->flags)
-        accu_exact(result, p->complete, p->count);
+    swd_capture(p, result);
 }
+
+#include "rsp_write_load_width.inc"
 
 #undef SWD_DATA
 #undef SWD_CODE

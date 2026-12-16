@@ -58,6 +58,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_FIXED_SPAN_LENGTH, ACCU_RDP_PUBLICATION_FIXED_SPAN_LENGTH, 1, "No-Z fixed span length"},
     {ACCU_RDP_PUBLICATION_SP_PARCEL_REFILL, ACCU_RDP_PUBLICATION_SP_PARCEL_REFILL, 1, "One CPU refill vs SP parcel"},
     {ACCU_RDP_PUBLICATION_SP_PARCEL_HORIZONTAL, ACCU_RDP_PUBLICATION_SP_PARCEL_HORIZONTAL, 1, "SP parcel horizontal phase"},
+    {ACCU_RDP_PUBLICATION_SP_WRITE_LOAD_WIDTH, ACCU_RDP_PUBLICATION_SP_WRITE_LOAD_WIDTH, 1, "SP write vs uncached LD and LW"},
 };
 
 static const struct accu_parameters parameters_1510 = {

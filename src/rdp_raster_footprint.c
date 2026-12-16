@@ -541,6 +541,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_sp_parcel_refill(result);
     else if (profile == ACCU_RDP_PUBLICATION_SP_PARCEL_HORIZONTAL)
         raster_sp_parcel_horizontal(result);
+    else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_LOAD_WIDTH)
+        raster_sp_write_load_width(result);
     else if (profile == ACCU_RDP_PUBLICATION_NO_Z_FREEZE)
         raster_no_z_freeze(result);
     else if (profile == ACCU_RDP_PUBLICATION_SPAN_BUFFER_COHERENCY)
