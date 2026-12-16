@@ -6354,3 +6354,62 @@ and `3572e9aed330f94b9f5f95e21cd649b63b0c4dcf5760819dbf873982d7eb85de`.
 Cold Default and same-boot warm ALL each complete 1,318 rows
 with all verdicts matching main. #395 measures 123,642 Count
 cold and 122,748 warm within its existing bounds.
+
+## RFP1 CPU refill prefix during SP reads
+
+[RFP1](../rdp.md#rfp1-cpu-refill-prefix-during-sp-reads) passes
+112 visits on each of two direct-SC64 NTSC Expansion Pak cold
+boots. The original CPU load group starts at installed PC
+`0x801ea1e4`. The SP worker retains RD_LEN at `0x530`
+and its phase-zero first-poll slot. All 152 decoded comparisons
+per boot have intersecting release brackets. Of those, 120
+on boot A and 122 on boot B also match the initial RI word.
+
+The first 12 finite-prefix poll counts agree across both
+orders, both boots, and quiet and bracketed visits. The 200-byte
+results below use Count between the first-group opening and
+the existing stamp after the sink store. The opening is
+bracketed at +5…+7 Count from release.
+
+| First-group CPU misses | First four SP poll counts, 200 bytes | CPU group Count |
+| ---: | --- | ---: |
+| 0 | 8, 8, 8, 8 | 9 |
+| 1 | 9, 8, 8, 8 | 30–31 |
+| 2 | 13, 8, 8, 8 | 60 |
+| 3 | 13, 8, 8, 8 | 84–85 |
+| 4 | 13, 9, 8, 8 | 106 |
+| 8 | 13, 13, 13, 8 | 211–212 |
+
+For the 32-byte arm the first descriptor remains at five
+polls. The second goes from four to five at two misses and
+to seven at three misses. Eight misses also move descriptors
+three and four to six. The shorter worker therefore changes
+the ordinal exposed by the same CPU prefix.
+
+The sustained 200-byte quiet control reproduces the original
+first 12 polls in all eight visits. Six finish at 802 polls
+and 184 CPU loads. Two reverse-order visits on boot B diverge
+starting at zero-based descriptor 24 and finish at 772 polls
+and 176 loads. The bracketed sustained control first diverges
+at zero-based descriptor 3 and finishes at 773 polls and 176
+loads. Its first-group duration is 211–212 Count. The quiet
+control supplies the original sustained poll sequence.
+Finite prefixes use different words within the original two
+conflicting cache lines to terminate the first sequence.
+
+Ares and Mupen under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+each pass all 112 functional visits. The 200-byte poll count
+stays at five per descriptor on selected Ares and one on
+selected Mupen. The second-miss group measures 52–53 and 56
+Count respectively, against 60 on the console. Timing
+comparisons remain diagnostic.
+
+Scoped ROM SHA-256
+`60379f8259508f430fe9074658dbca5ecda9f873c7447f01784e9c4c1f24abea`.
+Cold raw packet SHA-256 values
+`1cd4b5d61475efc28cab1c6dbbd4a42b8ecc21a9771cec2dff07d012eea1abf3`
+and `a68d2fd45dbe92150125751d31500c1b0abcd0d9082f3add96a80c538374a614`.
+Cold Default and same-boot warm ALL each pass 1,318 rows
+with all verdicts matching main. #395 measures 123,642 Count
+cold and 122,750 Count warm within its existing bounds.
