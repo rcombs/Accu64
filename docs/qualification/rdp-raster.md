@@ -5171,3 +5171,52 @@ that cut. Both preserve the settled payload, tags and IRQ/ACK guards.
 The original PCR1 selector passes 518 functional visits on each sealed
 reference. Cold Default and warm ALL each cover 1,318 rows with
 unchanged outcomes against the qualified main base.
+
+## SWL1 uncached CPU loads during a single SP write
+
+Two independent cold direct-boot NTSC SummerCart64 captures with an
+Expansion Pak pass all 132 visits each. The scope ROM SHA-256 is
+`dc4cc822047310323417b5d41ae71de06c06544092770b9c2a9c07b4504e63a3`.
+The installed SWD1 CPU sampler and RSP templates are byte-identical.
+The CPU releases SP at `0x801ea0cc` and executes the patched load
+or register control at `0x801ea158`. The same two prewarmed
+instruction-cache lines hold the Count bracket in every visit.
+The SP offers an aligned 176-byte DMA at IMEM `0x5f0`, from DMEM
+`0x200` to physical `0x470000`. The CPU reads physical
+`0x4700a8` or untouched `0x470200` within its 2 KiB page.
+
+| Nominal age | Active LD tail | Active LW tail | Active LD disjoint | Active LW disjoint | Active minus inert loads |
+|---|---:|---:|---:|---:|---:|
+| +40 | 18…19 | 17 | 18 | 17…18 | −1…+1 |
+| +48 | 18 | 17…18 | 18 | 17…18 | −1…+1 |
+| +54 | 31…32 | 30…31 | 31…32 | 30…31 | +13…+14 |
+| +60 | 29…30 | 29 | 30 | 28…29 | +10…+12 |
+| +68 | 22 | 21…22 | 22 | 21…22 | +3…+5 |
+| +88 | 18…19 | 17…18 | 18 | 18 | −1…+1 |
+
+The elapsed values are CPU Count. The last column uses reciprocal
+active/inert pairs with matching before/after RI words and intersecting
+launch and opening brackets. Inert LD takes 18…19 Count, inert LW
+17…18, and the register instruction 1…2 with either RSP worker.
+The same-row disjoint load shows the same service penalty as the
+destination. Both widths pay it.
+
+At nominal +48, both widths return old tail data in all eight active
+visits. They open at release +50…54 and close at +68…72, straddling
+the independent post-WR_LEN marker at +58…67 with matching launch
+brackets and RI words. Nominal +54 still returns old while closing at
++85…90. At nominal +60 both widths return new in all eight active
+visits. The separate early completion marker is +83…92 with the
+write and +58…67 in the dry control. The marker brackets are
+from distinct visits and leave the ordering of individual bus grants
+and exact tail publication unresolved.
+
+Both sealed reference stacks pass all 132 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares takes 1…2 Count for LD and 17…21 for LW. Its +54 LW still
+reads in 17…18 Count, and its +60 tail reads remain old. Mupen takes
+1…2 Count for both widths and returns the new tail data at +48.
+The original SWD1 selector passes all 1,094 visits on sealed Mupen.
+
+Cold Default and warm ALL each pass 1,318 rows with unchanged
+outcomes against the qualified main base.
