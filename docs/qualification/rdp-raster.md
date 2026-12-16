@@ -5051,3 +5051,65 @@ reference replays use the corrected ROM.
 
 Cold Default and warm ALL each cover 1,318 rows with unchanged
 outcomes against the qualified main base.
+
+## PCR1 one CPU refill against an SP parcel
+
+Two independent direct-boot NTSC SummerCart64 captures with an Expansion
+Pak pass all 518 reciprocal visits. The scope ROM SHA-256 is
+`39e685070ab109cfcace10d7a4e911105c0f6bddf67e951ced2080dd560851ac`.
+The initial halfline is 192, the scanout origin is `0x560000`, and
+mapped DPC START, END and CURRENT stay at `0x500000`. Normal refresh
+remains enabled. The sampled RI words are retained before and after
+each visit.
+
+A single RSP-origin read transfers 320 bytes from physical `0x460000`
+to DMEM `0x400`. The CPU always uses the LW at `0x801ea59c` for its
+single data demand at `0x422800`. The warm and miss visits change only
+the prepared tag at its index. The dry RSP worker replaces RD_LEN at
+IMEM `0x5d8` with a NOP. The extra halted arm retains the SP_STATUS
+store and holds HALT. Independent cursor and BUSY visits use the same
+CPU LW PC. BREAK at IMEM `0x0b0c` follows a fixed local tail and the
+RSP BUSY wait.
+
+| Scanout | Realized LW opening after release | Live minus dry clean LW | Live clean minus warm SP endpoint |
+|---|---:|---:|---:|
+| Closed | +45…49 | 0 | +1…+20 |
+| Closed | +49…53 | +16…+17 | +7…+26 |
+| Closed | +61…65 | +18…+19 | +9…+28 |
+| Closed | +77…81 | +11…+12 | −8…+11 |
+| Closed | +93…97 | 0 | −9…+9 |
+| Visible | +81…85 | +30…+31 | −8…+10 |
+
+All times are CP0 Count. The table combines both reciprocal visits
+on each boot. The CPU differences in these rows persist when both
+raw RI snapshots match. The SP intervals retain the last clear and
+first set Cause.IP2 samples and are confirmed by raw MI.SP and ACK.
+The dry sibling SP comparisons span zero at these cuts.
+
+In the closed sweep, the first +128, +256 and +320 public cursor
+values occur in CPU read apertures of release +45…63, +61…79 and
++74…91 Count. At +77…81 Count the matched cursor is terminal, the
+separate BUSY sample still reads high, and the CPU refill still costs
+extra with the eight warm-worker BUSY polls unchanged. At the earlier
++45…49 opening the CPU shows zero excess while the RSP wait records
+ten polls instead of eight. The samples establish a change in which
+participant waits. Their independent apertures leave individual grant
+order and timing within a parcel open.
+
+Both sealed reference stacks pass all 518 functional visits under
+lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares's closed live-minus-dry CPU contrast stays between −1 and
++3 Count. Its first observed +128 cursor lies at the later +57…72
+aperture on the forward visit. Mupen's closed contrast stays within
+±1 Count, and its cursor-only visits all retain the primer cursor with
+BUSY clear in the separate polls. Both complete the checked payload.
+
+The previously qualified SDC2 and SWD1 RSP templates and the SWD1 CPU
+sampler are byte-identical to the parent build. The SDC2 sealed Ares
+holdout passes all 80 visits and the SWD1 sealed Mupen holdout passes all
+1,094 visits on the candidate.
+
+Cold Default and warm ALL each report 1,318 rows with unchanged
+verdicts against the qualified main base. The landed ROM preserves the
+loaded segments, overlays and fixed PI payload, with only the displayed
+revision changing.
