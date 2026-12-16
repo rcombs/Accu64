@@ -1,0 +1,30 @@
+#ifndef ACCU64_SP_PARCEL_REFILL_LAYOUT_H
+#define ACCU64_SP_PARCEL_REFILL_LAYOUT_H
+
+#define PCR_CODE_BYTES 0x800
+#define PCR_SLED_SLOTS 288
+#define PCR_LINE 192
+#define PCR_RELEASE_AGE 1152
+#define PCR_FIELD_LIMIT 2600000
+#define PCR_IRQ_LIMIT 1536
+
+#define PCR_READ_ADDRESS 0
+#define PCR_SEED 4
+#define PCR_ENTRY 8
+#define PCR_RELEASE_WORD 12
+#define PCR_EXPECT_IRQ 16
+#define PCR_EDGE 20
+#define PCR_RELEASE 36
+#define PCR_LOAD 44
+#define PCR_IRQ 56
+#define PCR_TAG 76
+#define PCR_SAVED 96
+
+#define PCR_RSP_START 0x500
+#define PCR_LOCAL 0x400
+#define PCR_LENGTH 320
+#define PCR_RSP_POLL_COUNT 0xa0
+#define PCR_RSP_SAVED 0x40
+#define PCR_RSP_TAIL 320
+
+#endif
