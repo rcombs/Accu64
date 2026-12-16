@@ -5113,3 +5113,61 @@ Cold Default and warm ALL each report 1,318 rows with unchanged
 verdicts against the qualified main base. The landed ROM preserves the
 loaded segments, overlays and fixed PI payload, with only the displayed
 revision changing.
+
+## PCR2 horizontal scanout phase against one SP parcel
+
+Two independent cold direct-boot NTSC SummerCart64 captures with an
+Expansion Pak pass all 380 visits each. The PCR2 scope ROM SHA-256 is
+`7b477ed356ca97dff4b63f87b272988ae1c0f65e977edc8396e12657e641d964`.
+The PCR1 CPU and RSP templates are byte-identical. CPU release is
+`0x801ea104`, demand LW is `0x801ea59c`, and the RSP length write
+is at IMEM `0x5d8`. Physical CPU target and clean alias are
+`0x422800` and `0x424800`. The SP source is `0x460000`, local
+destination is `0x400` and VI origin is `0x560000`. All modes
+hold mapped DPC parked at `0x500000` and sample RI outside the
+scored interval. The alternate launch moves the Count gate from
+1152 to 1184 after the line-192 edge while preserving the release and
+load PCs.
+
+| H_START and launch | Nominal load age | Live clean LW | Dry clean LW | Live minus dry | SP BUSY polls, warm / clean |
+|---|---:|---:|---:|---:|---:|
+| Closed | +81 | 29…30 | 22 | +7…+8 | 8 / 8 |
+| Normal, including repeated group | +81 | 30 or 53 | 22…23 | +8 or +30…+31 | 8 / 8 |
+| Shifted +16 | +81 | 30…32 | 22…23 | +8…+10 | 8…10 / 8…13 |
+| Normal, including repeated group | +97 | 37 | 31…44 | −7…+6 | 8 / 8 |
+| Shifted +16 | +97 | 22…25 | 22…23 | 0…+3 | 10 / 8…10 |
+| Normal, launch +32 Count | +61 | 49…50 | 36…38 | +12…+13 | 12 / 15 |
+
+Times are CP0 Count. The ranges include both reciprocal orders and both
+boots. The normal +81 live load takes 53 Count in seven of eight visits,
+including all four visits in the repeated normal group. At that age,
+all live/dry clean pairs have overlapping release and read brackets and
+identical before/after RI words within each pair. At +97, same-RI dry
+reads with overlapping apertures take 9…22 fewer Count with the
+horizontal shift. A +32 Count launch change raises the warm worker from
+eight to twelve BUSY polls throughout and exposes a dry-load stall at
++61. Its beam-relative opening of line +1251…1280 Count intersects
+the normal +89 and +97 openings. At nominal +81 the clean-minus-warm
+Cause.IP2 difference with normal H_START always spans zero. With
+shifted H_START it is positive in three visits and negative in one.
+The sampled phases show launch-dependent redistribution of the CPU
+stall and SP polling. The discrete cuts leave the motion of individual
+fetch bursts and their grant boundaries unresolved.
+
+In the separate witness visits, the unmodified worker's first observed
+BUSY is at nominal +45 in every physical group. The marked worker first
+shows SIG0 at +41 in the normal groups and at +37 or +41 with the shifted
+window. The marker is four RSP instruction slots before RD_LEN. Both
+read apertures are retained independently of the CPU data visits. The
+packet also keeps raw MI.SP and the Cause.IP2 bracket after BREAK.
+
+Both reference emulators pass all 380 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Their +81 Count live-minus-dry difference in the normal and shifted
+windows stays within 2 Count, and their dry +97 loads take at most
+26 Count. Ares observes +45 BUSY, while Mupen reads zero through
+that cut. Both preserve the settled payload, tags and IRQ/ACK guards.
+
+The original PCR1 selector passes 518 functional visits on each sealed
+reference. Cold Default and warm ALL each cover 1,318 rows with
+unchanged outcomes against the qualified main base.
