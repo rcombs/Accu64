@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the UPR1 uncached predecessor priming comparison."""
+"""Decode UPR1 and PIE1 primed instruction refill comparisons."""
 
 import argparse
 from hashlib import sha256
@@ -19,6 +19,13 @@ PRIOR = 0xa0440100
 SLOTS = (16, 17, 44, 45)
 PLANS = [(slot, transfer, sham, prime) for slot in SLOTS for transfer in range(2)
          for sham in range(2) for prime in PRIMES]
+PIE_DRY_SLOTS = (16, 17, 21, 24, 40, 44, 45, 48, 52)
+PIE_PLANS = (
+    [(slot, 1, sham, PRIMES[0]) for slot in range(16, 65) for sham in range(2)]
+    + [(slot, 1, sham, PRIMES[1]) for slot in (*range(16, 29), *range(36, 55)) for sham in range(2)]
+    + [(slot, 0, sham, prime) for slot in PIE_DRY_SLOTS for sham in range(2) for prime in PRIMES]
+)
+FORMATS = {0x55505231: (65, "UPR1", PLANS), 0x50494531: (70, "PIE1", PIE_PLANS)}
 
 
 def compare(rows):
@@ -57,30 +64,61 @@ def compare(rows):
             )
 
 
+def edge_controls(rows):
+    """Compare same-page live visits at realized openings shared by a control."""
+    references = [r for r in rows if not r["flags"] and "irq" in r and
+                  (not r["transfer"] or r["prime_address"] == PRIMES[1])]
+    for row in rows:
+        if row["flags"] or "irq" not in row or not row["transfer"] or row["prime_address"] != PRIMES[0]:
+            continue
+        for ref in references:
+            if ref["sham"] != row["sham"] or (not ref["transfer"] and ref["prime_address"] != PRIMES[0]):
+                continue
+            release = shared(row["release_window"], ref["release_window"])
+            opening = shared(row["opening"], ref["opening"])
+            if release is None or opening is None:
+                continue
+            yield dict(
+                kind="same_minus_adjacent_prime" if ref["transfer"] else "live_minus_dry",
+                visits=[row["visit"], ref["visit"]], arms=[row["arm"], ref["arm"]],
+                slots=[row["slots"], ref["slots"]], operation=row["operation"],
+                release=release, opening=opening, halves=[row["open_half"], ref["open_half"]],
+                equal_ri_before=row["ri_before"] == ref["ri_before"],
+                equal_ri_after=row["ri_after"] == ref["ri_after"],
+                entry_count=row["entry_count"] - ref["entry_count"],
+                entry_clocks=(row["entry_clocks"] - ref["entry_clocks"]
+                              if None not in (row["entry_clocks"], ref["entry_clocks"]) else None),
+                busy_polls=row["busy_polls"] - ref["busy_polls"], irq=delta(row["irq"], ref["irq"]),
+            )
+
+
 def decode(raw):
+    info = None
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
-        if (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, 65, 0, "UPR1"):
-            raise ValueError("expected the #1510 UPR1 mailbox")
     if len(raw) < HEAD.size:
-        raise ValueError("short UPR1 header")
+        raise ValueError("short primed instruction refill header")
     h = dict(zip(HEADER, HEAD.unpack_from(raw), strict=True))
-    if (h["magic"], h["version"], h["count"], h["stride"], h["per_visit"]) != (
-        0x55505231, 1, 2 * len(PLANS), ENTRY.size, len(PLANS)
-    ):
-        raise ValueError("unexpected UPR1 format")
+    profile = FORMATS.get(h["magic"])
+    if profile is None:
+        raise ValueError("expected UPR1 or PIE1")
+    parameter, name, plans = profile
+    if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, parameter, 0, name):
+        raise ValueError(f"expected the #1510 {name} mailbox")
+    if (h["version"], h["count"], h["stride"], h["per_visit"]) != (1, 2 * len(plans), ENTRY.size, len(plans)):
+        raise ValueError(f"unexpected {name} format")
     if h["complete"] > h["count"] or len(raw) != HEAD.size + h["complete"] * ENTRY.size:
-        raise ValueError("invalid UPR1 packet length")
+        raise ValueError(f"invalid {name} packet length")
     rows = []
     for i, values in enumerate(ENTRY.iter_unpack(raw[HEAD.size:])):
         r = dict(zip(FIELDS, values, strict=True))
-        visit, arm = divmod(i, len(PLANS))
+        visit, arm = divmod(i, len(plans))
         if visit:
-            arm = len(PLANS) - 1 - arm
+            arm = len(plans) - 1 - arm
         if (r["visit"], r["arm"], r["mode"], (r["slots"], r["transfer"], r["sham"], r["prime_address"])) != (
-            visit, arm, 1, PLANS[arm]
+            visit, arm, 1, plans[arm]
         ):
-            raise ValueError(f"wrong UPR1 reciprocal order at row {i + 1}")
+            raise ValueError(f"wrong {name} reciprocal order at row {i + 1}")
         r["prime_page"] = "same" if r["prime_address"] == PRIMES[0] else "other"
         r["operation"] = "ori" if r["sham"] else "lw"
         r["transfer_name"] = TRANSFERS[r["transfer"]]
@@ -103,7 +141,10 @@ def decode(raw):
                                 r["release_lo"], r["release_hi"])
             r["irq_has_negative"] = bool(r["negative_hi"])
         rows.append(r)
-    return dict(h, rows=rows, sha256=sha256(raw).hexdigest(), contrasts=list(compare(rows)))
+    result = dict(h, rows=rows, sha256=sha256(raw).hexdigest(), contrasts=list(compare(rows)))
+    if name == "PIE1":
+        result["matched_openings"] = list(edge_controls(rows))
+    return result
 
 
 def check(data):
@@ -114,7 +155,7 @@ def check(data):
                 not 0 <= r["prime_count"] < 128 or not 0 <= r["prior_count"] < 128 or
                 not 0 <= r["prime_return_to_prior"] < 32 or
                 not 0 <= elapsed(r["open_before"], r["prior_hi"]) < 32):
-            raise ValueError(f"UPR1 predecessor witness mismatch in visit {r['visit']} arm {r['arm']}")
+            raise ValueError(f"Predecessor witness mismatch in visit {r['visit']} arm {r['arm']}")
 
 
 def main():
