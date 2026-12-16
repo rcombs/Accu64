@@ -589,8 +589,9 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
              profile == ACCU_RDP_PUBLICATION_SP_CLEAN_REFILL_PREFIX ||
              profile == ACCU_RDP_PUBLICATION_SP_FIRST_REFILL_HANDOFF || profile == ACCU_RDP_PUBLICATION_SP_REFILL_REGION)
         raster_sp_row_width(result, profile);
-    else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL)
-        raster_sp_write_full_local(result);
+    else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL ||
+             profile == ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE)
+        raster_sp_write_full_local(result, profile == ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE);
     else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_THIRD_OFFER || profile == ACCU_RDP_PUBLICATION_SP_OUTGOING_CURSOR ||
              profile == ACCU_RDP_PUBLICATION_SP_LOCAL_SECOND_END || profile == ACCU_RDP_PUBLICATION_SP_SECOND_ADDRESS_PHASE)
         raster_sp_write_third_offer(result, profile);

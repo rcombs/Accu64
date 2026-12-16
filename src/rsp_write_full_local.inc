@@ -5,9 +5,12 @@
 enum { SWF_FULL, SWF_BUSY, SWF_SHAM };
 enum {
     SWF_MAGIC = 0x53574631, /* SWF1 */
+    SWI_MAGIC = 0x53574931, /* SWI1 */
     SWF_SAMPLE = 0x180, SWF_SHAM_WORD = 0x6ce2,
     SWF_FIRST_GAP = 8, SWF_SECOND_GAP = 16,
 };
+enum { SWI_MEM = 1, SWI_DRAM = 2, SWI_BOTH = SWI_MEM | SWI_DRAM, SWI_PAIR };
+enum { SWI_PAD_MAX = 7, SWI_BRANCH = SWD_WINDOW - SWI_PAD_MAX - 2 };
 #define SWF_MFC0_FULL UINT32_C(0x400c2800)
 #define SWF_MFC0_BUSY UINT32_C(0x400c3000)
 #define SWF_SAVE_SAMPLE (UINT32_C(0xac0c0000) | SWF_SAMPLE)
@@ -31,6 +34,10 @@ static const uint8_t swf_late_first_busy[] SWF_DATA = {
     2, 5, 8, 12, 13, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36, 56, 95,
 };
 static const uint8_t swf_inert_full[] SWF_DATA = {1, 5, 12, 48}; /* Relative to the inert second offer. */
+static const uint8_t swi_first_busy[] SWF_DATA = {
+    2, 17, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 38, 48,
+};
+static const uint8_t swi_pair_busy[] SWF_DATA = {17, 32, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 48};
 
 enum {
     SWF_EARLY_CUTS = sizeof swf_early_full + sizeof swf_early_pair_busy + sizeof swf_early_first_busy +
@@ -40,6 +47,10 @@ enum {
     SWF_PER_WIDTH = SWF_EARLY_CUTS + SWF_LATE_CUTS,
     SWF_PER_VISIT = SWF_PER_WIDTH * sizeof swf_widths,
     SWF_ROWS = VISITS * SWF_PER_VISIT,
+    SWI_FIRST = (SWI_BOTH + 1) * sizeof swi_first_busy,
+    SWI_TAPS = SWI_FIRST + sizeof swi_pair_busy,
+    SWI_CELL = SWI_TAPS + SWI_PAIR + 1 + 2 * SWI_PAD_MAX,
+    SWI_PER_VISIT = 4 * SWI_CELL,
 };
 
 struct swf_row {
@@ -66,6 +77,8 @@ _Static_assert(sizeof(struct swf_row) == 144 && offsetof(struct swf_packet, rows
 _Static_assert(SWD_PRIME_LOCAL + 8 < SWF_SAMPLE && SWF_SAMPLE + 4 < SWD_LOCAL0 - 4 &&
     SWF_SECOND_GAP + 64 < SWD_WINDOW && 95 < SWD_WINDOW,
     "SWF1 result is disjoint and local taps stay before the retirement wait");
+_Static_assert(SWI_PER_VISIT <= SWF_PER_VISIT && SWI_BRANCH > 48,
+    "SWI1 shares the SWF1 packet and its late branch follows all local taps");
 
 static SWF_CODE void swf_key(struct swf_row *r, unsigned arm)
 {
@@ -109,7 +122,38 @@ static SWF_CODE void swf_key(struct swf_row *r, unsigned arm)
     }
 }
 
-static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *shape, struct swd_row *witness)
+static SWF_CODE unsigned swi_key(struct swf_row *r, unsigned arm, int *pad)
+{
+    const unsigned group = arm / SWI_CELL;
+    unsigned cell = arm % SWI_CELL;
+    r->arm = arm;
+    r->width = group < 2 ? 136 : 176;
+    r->gap = group & 1 ? SWF_SECOND_GAP : SWF_FIRST_GAP;
+    *pad = 0;
+    if (cell < SWI_TAPS) {
+        r->reg = SWF_BUSY;
+        if (cell < SWI_FIRST) {
+            r->slot = swi_first_busy[cell % sizeof swi_first_busy];
+            return cell / sizeof swi_first_busy;
+        }
+        r->slot = swi_pair_busy[cell - SWI_FIRST];
+        r->active = 1;
+        return SWI_BOTH;
+    }
+    r->reg = SWF_SHAM;
+    r->slot = r->gap + 1;
+    cell -= SWI_TAPS;
+    if (cell <= SWI_PAIR) {
+        r->active = cell == SWI_PAIR;
+        return r->active ? SWI_BOTH : cell;
+    }
+    cell -= SWI_PAIR + 1;
+    *pad = 1 + cell % SWI_PAD_MAX;
+    return cell < SWI_PAD_MAX ? 0 : SWI_BOTH;
+}
+
+static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *shape, struct swd_row *witness,
+                               unsigned writes, int pad)
 {
     const unsigned offer = accu_sp_drain_rsp_offer - accu_sp_drain_rsp;
     const unsigned save = accu_sp_drain_rsp_break - accu_sp_drain_rsp;
@@ -119,6 +163,18 @@ static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *s
     swd_seed();
     swd_stage(witness, shape);
     volatile uint32_t *const code = (void *)(0xa4001000u + SWD_RSP_PC);
+    if (!(writes & SWI_MEM))
+        code[offer + r->gap - 2] = 0;
+    if (!(writes & SWI_DRAM))
+        code[offer + r->gap - 1] = 0;
+    if (pad >= 0) {
+        /* Branch across a selected number of warm NOPs. All paths
+           reach the same late save and BREAK without a drain poll. */
+        code[offer + SWI_BRANCH] = 0x10000000u | (SWD_WINDOW - SWI_BRANCH - 1 - pad);
+        const unsigned wait = accu_sp_drain_rsp_wait - accu_sp_drain_rsp;
+        code[wait] = 0;
+        code[wait + 1] = 0;
+    }
     if (code[offer + r->slot] != 0)
         return false;
     const uint32_t tap = r->reg == SWF_FULL ? SWF_MFC0_FULL :
@@ -131,7 +187,7 @@ static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *s
     return true;
 }
 
-static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p)
+static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, unsigned writes, int pad)
 {
     if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP))) {
         r->errors |= BAD_SETUP;
@@ -143,7 +199,7 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p)
     sca_regs[1] = SWD_PRIME;
     const struct swd_case shape = {.bytes = r->width, .gap = r->gap};
     struct swd_row witness = {.kind = SWQ_HEAD, .active = r->active, .clock.mode = SWD_IRQ};
-    if (!swf_stage(r, &shape, &witness)) {
+    if (!swf_stage(r, &shape, &witness, writes, pad)) {
         r->errors |= BAD_SETUP;
         return;
     }
@@ -177,8 +233,10 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p)
 
     const unsigned local = r->active ? SWD_LOCAL1 + SWD_SECOND_BYTES : SWD_LOCAL0 + r->width;
     const uint32_t dram = r->active ? SWD_SECOND + SWD_SECOND_BYTES : SWD_BASE + r->width;
-    const bool mem_ok = r->after.mem == local || (!r->active && r->after.mem == SWD_LOCAL1);
-    const bool dram_ok = r->after.dram == dram || (!r->active && r->after.dram == SWD_SECOND);
+    const bool mem_ok = r->after.mem == local ||
+        (!r->active && (writes & SWI_MEM) && r->after.mem == SWD_LOCAL1);
+    const bool dram_ok = r->after.dram == dram ||
+        (!r->active && (writes & SWI_DRAM) && r->after.dram == SWD_SECOND);
     if ((r->after.status & 15u) != 3 || r->after.pc != p->break_pc + 4 ||
         !mem_ok || !dram_ok || r->after.rd != 0xff8 || r->after.wr != 0xff8)
         r->errors |= SCA_BAD_SP;
@@ -208,7 +266,7 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p)
     }
 }
 
-static SWF_CODE void raster_sp_write_full_local(struct accu_result *result)
+static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, bool issue)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -221,9 +279,11 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result)
 
     struct swf_packet *const p = &swf_report;
     struct swd_packet setup;
-    swd_header(&setup, SWF_MAGIC, 0);
+    const unsigned magic = issue ? SWI_MAGIC : SWF_MAGIC;
+    const unsigned per_visit = issue ? SWI_PER_VISIT : SWF_PER_VISIT;
+    swd_header(&setup, magic, 0);
     *p = (struct swf_packet){
-        .magic = SWF_MAGIC, .version = 1, .count = SWF_ROWS, .stride = sizeof(struct swf_row), .per_visit = SWF_PER_VISIT,
+        .magic = magic, .version = 1, .count = VISITS * per_visit, .stride = sizeof(struct swf_row), .per_visit = per_visit,
         .first_rdram = SWD_BASE, .second_rdram = SWD_SECOND, .first_local = SWD_LOCAL0, .second_local = SWD_LOCAL1,
         .second_bytes = SWD_SECOND_BYTES, .sample_local = SWF_SAMPLE, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
         .line = SWD_LINE, .release_age = SWD_RELEASE_AGE, .rsp_start = SWD_RSP_PC, .first_offer = setup.rsp_offer,
@@ -249,11 +309,17 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result)
         goto done;
     }
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned i = 0; i < SWF_PER_VISIT; ++i) {
+        for (unsigned i = 0; i < per_visit; ++i) {
             struct swf_row *const r = &p->rows[p->complete++];
             *r = (struct swf_row){.visit = visit};
-            swf_key(r, visit ? SWF_PER_VISIT - 1 - i : i);
-            swf_trial(r, p);
+            const unsigned arm = visit ? per_visit - 1 - i : i;
+            unsigned writes = SWI_BOTH;
+            int pad = -1;
+            if (issue)
+                writes = swi_key(r, arm, &pad);
+            else
+                swf_key(r, arm);
+            swf_trial(r, p, writes, pad);
             p->flags |= r->errors;
             if (r->errors & (BAD_SETUP | SCA_BAD_SP | BAD_IRQ))
                 goto done;

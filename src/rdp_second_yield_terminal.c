@@ -85,6 +85,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_PRIMED_INSTRUCTION_EDGES, ACCU_RDP_PUBLICATION_PRIMED_INSTRUCTION_EDGES, 1, "Primed instruction refill edges"},
     {ACCU_RDP_PUBLICATION_SP_VISIBLE_WRITE_PHASE, ACCU_RDP_PUBLICATION_SP_VISIBLE_WRITE_PHASE, 1, "SP write phase under scanout"},
     {ACCU_RDP_PUBLICATION_SP_REFILL_REGION, ACCU_RDP_PUBLICATION_SP_REFILL_REGION, 1, "CPU refill placement during SP reads"},
+    {ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE, ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE, 1, "SP outgoing address issue and drain"},
 };
 
 static const struct accu_parameters parameters_1510 = {
