@@ -2,11 +2,13 @@
 #define SWT_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.128.sp_write_third_offer")))
 #define SWT_DATA __attribute__((section(".rodata.accu64.after_scopes.final.128.sp_write_third_offer")))
 #define SLC_DATA __attribute__((section(".rodata.accu64.after_scopes.final.134.sp_outgoing_cursor")))
+#define SSE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.135.sp_second_end")))
 
 enum { SWT_QUIET, SWT_FULL, SWT_BUSY, SWT_CURSOR, SWT_CPU_CURSOR };
 enum {
     SWT_MAGIC = 0x53575431, /* SWT1 */
     SLC_MAGIC = 0x534c4331, /* SLC1 */
+    SSE_MAGIC = 0x53534531, /* SSE1 */
     SWT_THIRD = SWD_BASE + 0x400, SWT_LOCAL2 = 0x600, SWT_BYTES = 32,
     SWT_MEM = 1, SWT_DRAM = 2, SWT_ADDRESSES = SWT_MEM | SWT_DRAM,
     SWT_EARLY = 9, SWT_LATE = 54, SWT_SETTLED = 56, SWT_SEED_SLOT = 12,
@@ -78,6 +80,39 @@ static const struct swt_arm slc_arms[] SLC_DATA = {
     SLC_MARK_PAIR(0, 11), SLC_MARK_PAIR(12, 11), SLC_MARK_PAIR(0, 14), SLC_MARK_PAIR(12, 14),
     SWT_PAIR(SWT_EARLY, 0, SWT_QUIET, 0), SWT_PAIR(SWT_EARLY, 12, SWT_QUIET, 0),
 };
+
+#define SSE_PAIR(gap, tap) {gap, SWT_ADDRESSES, 1, 0, 0, SWT_CURSOR, tap}
+#define SSE_MARK(gap, tap) {gap, SWT_ADDRESSES, 1, 0, 0, SWT_QUIET, tap}
+#define SSE_MARKS(gap) \
+    SSE_MARK(gap, (gap) - 3), SSE_MARK(gap, (gap) - 3), \
+    SSE_MARK(gap, (gap) + 1), SSE_MARK(gap, (gap) + 1)
+static const struct swt_arm sse_arms[] SSE_DATA = {
+    SSE_MARKS(8),
+    SSE_PAIR(8, 9), SSE_PAIR(8, 10), SSE_PAIR(8, 11), SSE_PAIR(8, 12),
+    SSE_PAIR(8, 13), SSE_PAIR(8, 14), SSE_PAIR(8, 16), SSE_PAIR(8, 18),
+    SSE_PAIR(8, 20), SSE_PAIR(8, 21), SSE_PAIR(8, 22), SSE_PAIR(8, 24),
+    SSE_PAIR(8, 26), SSE_PAIR(8, 27), SSE_PAIR(8, 28), SSE_PAIR(8, 29),
+    SSE_PAIR(8, 30), SSE_PAIR(8, 31), SSE_PAIR(8, 32),
+    SSE_MARKS(16),
+    SSE_PAIR(16, 13), SSE_PAIR(16, 17), SSE_PAIR(16, 18), SSE_PAIR(16, 19),
+    SSE_PAIR(16, 20), SSE_PAIR(16, 21), SSE_PAIR(16, 22), SSE_PAIR(16, 23),
+    SSE_PAIR(16, 24), SSE_PAIR(16, 25), SSE_PAIR(16, 26), SSE_PAIR(16, 28),
+    SSE_PAIR(16, 29), SSE_PAIR(16, 30), SSE_PAIR(16, 31), SSE_PAIR(16, 32),
+    SSE_PAIR(16, 34), SSE_PAIR(16, 36), SSE_PAIR(16, 40),
+    SSE_MARKS(56),
+    SSE_PAIR(56, 53), SSE_PAIR(56, 57), SSE_PAIR(56, 58), SSE_PAIR(56, 59),
+    SSE_PAIR(56, 60), SSE_PAIR(56, 61), SSE_PAIR(56, 62), SSE_PAIR(56, 63),
+    SSE_PAIR(56, 64), SSE_PAIR(56, 65), SSE_PAIR(56, 66), SSE_PAIR(56, 70), SSE_PAIR(56, 76),
+};
+#undef SSE_MARKS
+#undef SSE_MARK
+#undef SSE_PAIR
+#define SSE_ISOLATED(tap) {0, 0, 0, 0, 0, SWT_CURSOR, tap}
+static const struct swt_arm sse_isolated_arms[] SSE_DATA = {
+    SSE_ISOLATED(2), SSE_ISOLATED(3), SSE_ISOLATED(4), SSE_ISOLATED(5),
+    SSE_ISOLATED(6), SSE_ISOLATED(8), SSE_ISOLATED(12), SSE_ISOLATED(16),
+};
+#undef SSE_ISOLATED
 #undef SLC_MARK_PAIR
 #undef SLC_THIRD
 #undef SLC_CURSORS
@@ -91,6 +126,9 @@ static const struct swt_arm slc_arms[] SLC_DATA = {
 enum {
     SWT_ARMS = sizeof swt_arms / sizeof *swt_arms,
     SLC_ARMS = sizeof slc_arms / sizeof *slc_arms,
+    SSE_ARMS = sizeof sse_arms / sizeof *sse_arms,
+    SSE_PAIRS_PER_VISIT = SSE_ARMS * sizeof swt_widths,
+    SSE_PER_VISIT = SSE_PAIRS_PER_VISIT + sizeof sse_isolated_arms / sizeof *sse_isolated_arms,
     SWT_PER_VISIT = SWT_ARMS * sizeof swt_widths,
     SWT_ROWS = VISITS * SWT_PER_VISIT,
 };
@@ -118,6 +156,7 @@ struct swt_packet {
 _Static_assert(sizeof(struct swt_row) == 952 && offsetof(struct swt_packet, rows) == 144 &&
     sizeof swt_report + 64 <= ACCU_probe_packet_BYTES, "SWT1 packet fits the scope mailbox");
 _Static_assert(SLC_ARMS <= SWT_ARMS, "SLC1 reuses the SWT1 packet capacity");
+_Static_assert(VISITS * SSE_PER_VISIT <= SWT_ROWS, "SSE1 reuses the SWT1 packet capacity");
 _Static_assert(SWT_THIRD + SWD_RAM_WORDS * 4 < SWD_BASE + 2048 &&
     SWD_LOCAL1 + SWD_LOCAL_WORDS * 4 + 4 < SWT_LOCAL2 - 4 &&
     SWT_LOCAL2 + SWD_LOCAL_WORDS * 4 + 4 < 4096 && SWT_SAMPLE + 4 < SWD_LOCAL0 - 4,
@@ -126,6 +165,11 @@ _Static_assert(SWT_THIRD + SWD_RAM_WORDS * 4 < SWD_BASE + 2048 &&
 static inline uint32_t swt_word(unsigned buffer, unsigned word)
 {
     return buffer == 2 ? sca_write_word(word) ^ 0xa67b2e59u : swd_word(buffer, word);
+}
+
+static inline bool swt_only_successor(const struct swt_row *r)
+{
+    return r->width == SWD_SECOND_BYTES && !r->gap;
 }
 
 static SWT_CODE void swt_seed(void)
@@ -152,6 +196,11 @@ static SWT_CODE bool swt_stage(const struct swt_row *r)
     swt_seed();
     swd_stage(&witness, &shape);
     volatile uint32_t *const code = (void *)(uintptr_t)(0xa4001000u + SWD_RSP_PC);
+    if (swt_only_successor(r)) {
+        const unsigned pre = accu_sp_drain_rsp_pre - accu_sp_drain_rsp;
+        code[pre - 2] = accu_sp_drain_queue[0]; /* mtc0 $5, SP_MEM_ADDR */
+        sca_dmem[SWD_INPUT / 4] = SWD_SECOND;
+    }
 
     /* Five scalar instructions replace early NOPs in every arm. */
     for (unsigned i = SWT_SEED_SLOT; i < SWT_SEED_SLOT + 5; ++i)
@@ -199,7 +248,9 @@ static SWT_CODE bool swt_stage(const struct swt_row *r)
 
 static SWT_CODE void swt_payload(struct swt_row *r, bool check_content)
 {
-    const unsigned bytes[] = {r->width, r->second_offer ? SWD_SECOND_BYTES : 0, r->third_offer ? SWT_BYTES : 0};
+    const bool only_successor = swt_only_successor(r);
+    const unsigned bytes[] = {only_successor ? 0 : r->width,
+        r->second_offer || only_successor ? SWD_SECOND_BYTES : 0, r->third_offer ? SWT_BYTES : 0};
     const unsigned local_offsets[] = {SWD_LOCAL0, SWD_LOCAL1, SWT_LOCAL2};
     bool standard = !r->third_stage && !r->third_offer && (r->second_offer || !r->second_addresses);
     standard |= r->third_stage == SWT_LATE && r->third_offer == SWT_SETTLED;
@@ -285,6 +336,14 @@ static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
     }
     if (swt_capture(r, p->break_pc)) {
         swt_payload(r, true);
+        if (p->magic == SSE_MAGIC) {
+            if ((r->observer == SWT_CURSOR && (r->local_value & 0xff000007u)) ||
+                r->after.dram != SWD_SECOND + SWD_SECOND_BYTES ||
+                r->after.mem != SWD_LOCAL1 + SWD_SECOND_BYTES ||
+                (r->after.rd != 0xff8 || r->after.wr != 0xff8))
+                r->errors |= BAD_DMA;
+            return;
+        }
         if (p->magic != SLC_MAGIC)
             return;
         if (r->observer == SWT_CURSOR && (r->local_value & 0xff000007u))
@@ -298,7 +357,7 @@ static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
     }
 }
 
-static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result, bool local_cursor)
+static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -310,13 +369,16 @@ static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result, boo
     C0_WRITE_STATUS(status & ~1u);
 
     struct swt_packet *const p = &swt_report;
-    const struct swt_arm *const arms = local_cursor ? slc_arms : swt_arms;
-    const unsigned arm_count = local_cursor ? SLC_ARMS : SWT_ARMS;
-    const unsigned per_visit = arm_count * sizeof swt_widths;
+    const bool local_cursor = profile == ACCU_RDP_PUBLICATION_SP_OUTGOING_CURSOR;
+    const bool second_end = profile == ACCU_RDP_PUBLICATION_SP_LOCAL_SECOND_END;
+    const struct swt_arm *const arms = second_end ? sse_arms : local_cursor ? slc_arms : swt_arms;
+    const unsigned arm_count = second_end ? SSE_ARMS : local_cursor ? SLC_ARMS : SWT_ARMS;
+    const unsigned per_visit = second_end ? SSE_PER_VISIT : arm_count * sizeof swt_widths;
     struct swd_packet setup;
     swd_header(&setup, SWT_MAGIC, 0);
     *p = (struct swt_packet){
-        .magic = local_cursor ? SLC_MAGIC : SWT_MAGIC, .version = 1, .count = VISITS * per_visit,
+        .magic = second_end ? SSE_MAGIC : local_cursor ? SLC_MAGIC : SWT_MAGIC,
+        .version = 1, .count = VISITS * per_visit,
         .stride = sizeof(struct swt_row), .per_visit = per_visit,
         .first_rdram = SWD_BASE, .second_rdram = SWD_SECOND, .third_rdram = SWT_THIRD,
         .first_local = SWD_LOCAL0, .second_local = SWD_LOCAL1, .third_local = SWT_LOCAL2,
@@ -346,10 +408,12 @@ static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result, boo
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < per_visit; ++i) {
             const unsigned arm = visit ? per_visit - 1 - i : i;
-            const struct swt_arm *const plan = &arms[arm % arm_count];
+            const bool isolated = second_end && arm >= SSE_PAIRS_PER_VISIT;
+            const struct swt_arm *const plan = isolated ? &sse_isolated_arms[arm - SSE_PAIRS_PER_VISIT] :
+                                                        &arms[arm % arm_count];
             struct swt_row *const r = &p->rows[p->complete++];
             *r = (struct swt_row){
-                .visit = visit, .arm = arm, .width = swt_widths[arm / arm_count],
+                .visit = visit, .arm = arm, .width = isolated ? SWD_SECOND_BYTES : swt_widths[arm / arm_count],
                 .gap = plan->gap, .second_addresses = plan->second_addresses, .second_offer = plan->second_offer,
                 .third_stage = plan->third_stage, .third_offer = plan->third_offer,
                 .observer = plan->observer, .cut = plan->cut,
@@ -373,3 +437,4 @@ done:
 #undef SWT_DATA
 #undef SWT_CODE
 #undef SLC_DATA
+#undef SSE_DATA

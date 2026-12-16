@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SWT1 third WR_LEN and SLC1 outgoing local cursor taps."""
+"""Decode SWT1, SLC1 and SSE1 outgoing SP write observations."""
 
 import argparse
 from hashlib import sha256
@@ -90,6 +90,19 @@ def local_plans():
 
 
 LOCAL_PLANS = tuple(local_plans())
+SECOND_CUTS = {
+    8: (9, 10, 11, 12, 13, 14, 16, 18, 20, 21, 22, 24, 26, 27, 28, 29, 30, 31, 32),
+    16: (13, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32, 34, 36, 40),
+    56: (53, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 70, 76),
+}
+ISOLATED_CUTS = (2, 3, 4, 5, 6, 8, 12, 16)
+SECOND_PLANS = tuple(
+    (width, (gap, 3, 1, 0, 0, observer, tap))
+    for width in WIDTHS
+    for gap, cuts in SECOND_CUTS.items()
+    for observer, tap in ((0, gap - 3), (0, gap - 3), (0, gap + 1), (0, gap + 1),
+                          *((3, cut) for cut in cuts))
+) + tuple((88, (0, 0, 0, 0, 0, 3, cut)) for cut in ISOLATED_CUTS)
 
 
 def tag(source, word):
@@ -127,14 +140,19 @@ def decode(raw):
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
     if len(raw) < HEAD.size:
-        raise ValueError("short SWT1/SLC1 header")
+        raise ValueError("short SP write header")
     h = dict(zip(HEADER, HEAD.unpack_from(raw), strict=True))
     local = h["magic"] == 0x534c4331
-    magic, parameter, name, schedule = (0x534c4331, 60, "SLC1", LOCAL_PLANS) if local else (
-        0x53575431, 54, "SWT1", PLANS)
+    second = h["magic"] == 0x53534531
+    if second:
+        magic, parameter, name, schedule = 0x53534531, 64, "SSE1", SECOND_PLANS
+    else:
+        magic, parameter, name, arms = (0x534c4331, 60, "SLC1", LOCAL_PLANS) if local else (
+            0x53575431, 54, "SWT1", PLANS)
+        schedule = tuple((width, arm) for width in WIDTHS for arm in arms)
     if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, parameter, 0, name):
         raise ValueError(f"expected the #1510 {name} mailbox")
-    per_visit = len(WIDTHS) * len(schedule)
+    per_visit = len(schedule)
     if (h["magic"], h["version"], h["count"], h["stride"], h["per_visit"], h["words"]) != (
         magic, 1, 2 * per_visit, ENTRY.size, per_visit, WORDS
     ):
@@ -147,13 +165,21 @@ def decode(raw):
         visit, arm = divmod(i, per_visit)
         if visit:
             arm = per_visit - 1 - arm
-        width_index, plan = divmod(arm, len(schedule))
+        width, plan = schedule[arm]
         if (row["visit"], row["arm"], row["width"], tuple(row[k] for k in ARM_FIELDS)) != (
-            visit, arm, WIDTHS[width_index], schedule[plan]
+            visit, arm, width, plan
         ):
             raise ValueError(f"wrong {name} reciprocal order at row {i + 1}")
         row["observer_name"] = OBSERVERS[row["observer"]]
-        if local:
+        if second:
+            row["schedule"] = "pair" if row["second_offer"] else "isolated_88"
+            row["from_offer_slot"] = row["cut"] - row["gap"]
+            row["cut_pc"] = h["first_offer"] + 4 * row["cut"]
+            if row["observer"] == 0:
+                row["observer_name"] = "irq_marker"
+            if row["observer"] == 3:
+                row["cursor_state"] = cursor_state(row["local_value"], row["width"], h)
+        elif local:
             row["schedule"] = ("first" if not row["second_offer"] else "pair" if not row["third_stage"] else
                                "staged" if not row["third_offer"] else "third")
             if row["observer"] == 0 and row["cut"]:
@@ -174,6 +200,9 @@ def decode(raw):
     report = dict(h, rows=rows, sha256=sha256(raw).hexdigest(), contrasts=contrasts(rows))
     if local:
         report["marker_contrasts"] = markers(rows)
+    if second:
+        report["cursor_windows"] = second_windows(rows, h["second_rdram"], h["second_bytes"])
+        report["second_marker_contrasts"] = second_markers(rows)
     return report
 
 
@@ -235,9 +264,56 @@ def markers(rows):
     return comparisons
 
 
+def second_windows(rows, base, length):
+    groups = {}
+    for r in rows:
+        if r["observer_name"] == "local_cursor" and not r["errors"] and "release" in r:
+            key = (r["visit"], r["width"], r["gap"])
+            groups.setdefault(key, []).append(r)
+    results = []
+    for (visit, width, gap), group in sorted(groups.items()):
+        ordered = sorted(group, key=lambda r: r["cut"])
+        entry = next((r for r in ordered if base <= r["local_value"] <= base + length), None)
+        results.append(dict(
+            visit=visit, width=width, gap=gap,
+            first_in_second_window=cursor_boundary(ordered, entry),
+            first_second_base_slot=next((r["cut"] for r in ordered if r["local_value"] == base), None),
+            second_end=cursor_boundary(ordered, next((r for r in ordered if r["local_value"] == base + length), None)),
+        ))
+    return results
+
+
+def cursor_boundary(ordered, first):
+    if first is None:
+        return None
+    earlier = next((r for r in reversed(ordered) if r["cut"] < first["cut"]), None)
+    samples = [earlier, first] if earlier else [first]
+    return dict(last_before_slot=earlier["cut"] if earlier else None, first_slot=first["cut"],
+                from_offer=[earlier["from_offer_slot"] if earlier else None, first["from_offer_slot"]],
+                arms=[r["arm"] for r in samples], ri=[r["ri_before"] for r in samples],
+                common_release=shared(*(r["release"] for r in samples)))
+
+
+def second_markers(rows):
+    groups = {}
+    for r in rows:
+        if r["observer_name"] == "irq_marker" and not r["errors"] and "irq_from_release" in r:
+            key = (r["visit"], r["width"], r["gap"], r["ri_before"])
+            groups.setdefault(key, ([], []))[int(r["from_offer_slot"] > 0)].append(r)
+    comparisons = []
+    for (visit, width, gap, ri), (before, after) in sorted(groups.items()):
+        for a, b in zip(before, after):
+            comparisons.append(dict(visit=visit, width=width, gap=gap, ri=ri, arms=[a["arm"], b["arm"]],
+                                    release=shared(a["release"], b["release"]),
+                                    before=a["irq_from_release"], after=b["irq_from_release"],
+                                    after_minus_before=delta(b["irq_from_release"], a["irq_from_release"])))
+    return comparisons
+
+
 def check(data):
     local = data["magic"] == 0x534c4331
-    name = "SLC1" if local else "SWT1"
+    second = data["magic"] == 0x53534531
+    name = "SSE1" if second else "SLC1" if local else "SWT1"
     if data["flags"] or data["complete"] != data["count"] or any(r["errors"] for r in data["rows"]):
         bad = [(r["visit"], r["arm"], r["errors"]) for r in data["rows"] if r["errors"]]
         raise ValueError(f"{name} {data['complete']}/{data['count']} with flags {data['flags']:#x}, errors {bad[:12]}")
@@ -254,6 +330,8 @@ def check(data):
             expected = ("complete", "complete", "complete")
         if local and r["schedule"] == "first":
             expected = ("complete", "old", "old")
+        if second and r["schedule"] == "isolated_88":
+            expected = ("old", "complete", "old")
         observed = tuple(r["destinations"][k]["tags"] for k in REGION)
         if (r["guards"] or r["status"] & 15 != 3 or r["pc"] != data["break_pc"] + 4 or
             r["dpc_current"] != data["dpc"] or r["pending"] & 0x21 != 1 or r["ack"] & 0x21 or
