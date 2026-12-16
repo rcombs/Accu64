@@ -9908,3 +9908,39 @@ and equal-RI status visible for each comparison. Timing is diagnostic.
 python3 -B tools/scope_mailbox.py select accu64.z64 pie1.z64 1510 00000046
 python3 -B tools/check_uncached_prior_row.py mailbox.bin > decoded.json
 ```
+
+### SVW1 SP write phase under scanout
+
+Select **SP write phase under scanout** under #1510 or send
+`RUN 1510 00000047` followed by `RAW 1510`. SVW1 uses the
+SDC2 SP writer and eight-dependent-load CPU loop, with parked
+DPC at `0x500000`, the original addresses, and the halfline-192
+anchor. Each pass crosses 8- and 176-byte outgoing descriptors,
+warm and clean CPU loads, and three settled horizontal windows:
+closed, visible `0x006c02ec`, and equal-width `0x007c02fc`.
+The vertical window, origin, scale and sampled launch gates are
+shared.
+
+The quiet 64-group controls use the original installed images.
+Separate quiet visits end at group 8 or 16 by changing the count
+immediate in the RSP setup, keeping the loop and BREAK addresses.
+Each visit records CPU loads and the SP completion bracket
+through BREAK. The 88+88 split runs quietly for 64 groups
+with the same two offer slots and destination.
+
+In the BUSY trace visits, an increment in the first BUSY branch
+delay slot counts the one-based ordinal of its first clear sample.
+A DMEM store in an existing NOP slot logs each group's ordinal.
+The first 16 and full 64 ordinals are available. Separate visits
+stamp the CPU's first load group through its sink store, using the
+existing warmed first-group route. Both observers have quiet
+counterparts. The raw report retains beam, END and HALT release
+apertures, SP completion and pending/ACK, CPU tags, RI, payload and
+untouched backing. Its signed comparisons use the measured openings.
+The count of BUSY samples describes the RSP poll loop and leaves
+individual DMA grants unobserved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 svw1.z64 1510 00000047
+python3 -B tools/check_sp_visible_write_phase.py mailbox.bin > decoded.json
+```
