@@ -587,11 +587,12 @@ The issue bracket excludes waiting for the deadline and
 includes SYNC and any END store. The signed CURRENT and DP
 contrasts use a shared launch origin in each arm. These
 device contrasts include the effects of CPU activity and
-sampling on RDP work. The active trial at `80276000` and the cached
-schedule table at `80277000` occupy disjoint VR4300 data-cache
-indices in the fixed test buffer. Moving the runner's stack leaves
-the schedule address unchanged. The guest copies the completed
-trace to retained storage.
+sampling on RDP work. The active trial at `80276000`, schedule stack at
+`80276c00–80276fff` and table at `80277000` use disjoint VR4300
+data-cache indices in the fixed test buffer. The scheduler switches
+to this stack for the slot loop and restores the caller's stack before
+settling the device. The guest copies the completed trace to retained
+storage.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/graphics-scheduling.md#cpu-work-at-paced-end-deadlines) ·
 [Trace placement control](qualification/rdp-raster.md#paced-end-trace-cache-index)
@@ -9943,4 +9944,48 @@ individual DMA grants unobserved.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 svw1.z64 1510 00000047
 python3 -B tools/check_sp_visible_write_phase.py mailbox.bin > decoded.json
+```
+
+### MCR1 mixed CPU refills during queued draws
+
+Select #1534 **rdp.mixed-cpu-refills** and press A, or send
+`RUN 1534` followed by `RAW 1534`. MCR1 has its own test
+overlay. The warmed CPU sampler and the target indices retain
+fixed scratch and RDRAM addresses after installation.
+
+The RSP stays halted. At the IFR1 halfline-192 END gate the CPU
+submits a generated 16-draw 96×224 textured 0E list, or an
+equal-sized NOP list ending with FullSync. The draw uses
+force blending, color reads, Z compare and Z writes with
+descending primitive depth. Color is at physical `0x508000`
+and depth is at `0x3c8000`, on opposite sides of the base
+memory boundary. Both vertical-phase controls use the same
+parameters and generated surfaces. H_START is either settled
+visible or closed.
+
+Every arm executes 64 dependent cached LWs and 64 calls to
+distinct 32-byte targets. The CPU always executes those same
+target addresses. Priming selects resident data, conflicting
+I tags alone, clean or dirty D victims alone, or each D treatment
+with conflicting I tags. In the close schedule four
+instructions separate the LW and target entry. The spaced
+schedule routes through 14 additional instructions before
+entry, with complementary spacing after entry in the close
+schedule. Both keep the total instruction count, measured PCs
+and target sequence fixed. Seeding, tag reads and record
+stores stay outside the timed body.
+
+The NOP list's FullSync is acknowledged before the CPU opening.
+An early raw interrupt in a live visit remains visible to the
+pre/post guards. A live visit must show a nonterminal busy
+CURRENT and clear MI.DP across the CPU interval. The packet
+retains both cuts, raw Count and beam brackets, all cache tags,
+dirty victim backing, eventual terminal state and acknowledgements,
+plus color and depth hashes and guards. Comparisons keep the
+signed live-minus-NOP cost and the mixed cost after accounting
+for both single-cache controls.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mcr1.z64 1534
+python3 -B tools/check_rdp_mixed_refills.py mailbox.bin > decoded.json
 ```

@@ -279,6 +279,12 @@ startup hooks and linker placement. Adding a test must not require adding
 its ID to common code. Generated indexes may derive these policies from
 the compiled tables; never maintain a second registration list by hand.
 
+Keep code and data dedicated to an individual test in its test overlay.
+Adding new dedicated test code or data to the main resident image requires
+explicit human maintainer approval. If the owning overlay is full, create
+or split an overlay while preserving the fixture's timed code and data
+placement.
+
 Use descriptor `flags` for the shared runner policies defined in
 [`accu64.h`](../src/accu64.h), including quiet preparation, cold-start
 requirements and targeted-only batch behavior. Use the nullable `meta`
