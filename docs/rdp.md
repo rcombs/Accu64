@@ -9840,3 +9840,39 @@ positive Cause bracket also closes that group.
 python3 -B tools/scope_mailbox.py select accu64.z64 rfh1.z64 1510 00000044
 python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
 ```
+
+### SPA1 outgoing SP address staging phase
+
+Select **Outgoing SP address staging phase** under #1510 or
+send `RUN 1510 00000045` followed by `RAW 1510`. SPA1 uses
+the SSE1 CPU sampler and its 88-byte outgoing write. The
+MEM_ADDR and DRAM_ADDR instructions move together from two
+and one scalar slots before WR_LEN, advancing by zero, one
+or two slots. Each context fixes WR_LEN. The isolated write
+uses `0x5f0`, the late successor uses `0x6d0`, and the
+early successor uses `0x630`. The two paired WR_LEN slots
+retain the resident writer instructions and source and
+destination addresses.
+
+The isolated and +56 successor visits sample the local DRAM
+cursor once at +1 through +6 relative to the 88-byte offer.
+The late case covers both 128- and 136-byte predecessors.
+A 136-byte predecessor with its +16 successor is sampled at
+absolute slots +24 through +29 relative to the first WR_LEN.
+The normalized isolated comparison moves SIG0 and SIG1 to
+fixed slots −5 and +7 so it can use adjacent address writes
+and the +1 cursor tap. A separate isolated anchor retains
+the original SSE1 signal slots and the +2 through +6 taps.
+
+Separate marker visits bracket the staging and offer with
+RSP IRQ signals at −6 and +2 relative to WR_LEN. Their raw
+CPU Count brackets supplement the instruction positions.
+Each cold packet keeps forward and reverse visits, raw
+cursor values, RI, settled cursors and backing words, guard
+checks, raw MI and ACK. The decoder exposes the installed
+instruction PCs and matched marker pairs.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spa1.z64 1510 00000045
+python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
+```
