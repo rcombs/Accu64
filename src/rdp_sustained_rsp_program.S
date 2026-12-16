@@ -22,16 +22,22 @@ accu_sustained_cpu:
     bgezal  $zero,1f
      move   $s0,$a0
 1:  addiu   $t0,$ra,.Lhot-1b
+    .globl accu_sca_warm_limit
+accu_sca_warm_limit:
     addiu   $t1,$ra,.Lhot_end-1b
 2:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,2b
      nop
 
-    .macro gate deadline
+    .macro gate deadline, patch
 1:  mfc0    $t0,$9
     subu    $t1,$t0,\deadline
     bltz    $t1,1b
+    .ifnb \patch
+    .globl \patch
+\patch:
+    .endif
      nop
     .endm
 
@@ -71,6 +77,8 @@ accu_sustained_cpu:
     lw      $s7,SCA_PLAN_OBSERVER($s0)
     lw      $a0,SCA_PLAN_STORE($s0)
     lw      $t0,4($a0)
+    .globl accu_sca_warm_first
+accu_sca_warm_first:
     lw      $t0,0($s1)
     lw      $t0,0($s2)
     mfc0    $fp,$28
@@ -122,10 +130,10 @@ accu_sustained_sp_age:
     sync
     mfc0    $t1,$9
     stamp   SCA_OFFER
-    gate    $a2
+    gate    $a2,accu_sca_pre_gate_slot
     read_reg $s4,8,SCA_BEFORE_SP
 
-    gate    $a3
+    gate    $a3,accu_sca_release_gate_slot
     ori     $t2,$zero,1
     mfc0    $t0,$9
     sw      $t2,16($s5)           /* Clear HALT; interrupt-on-BREAK is armed. */
@@ -136,10 +144,14 @@ accu_sustained_sp_age:
     sw      $t2,SCA_PROGRESS($s0)
     move    $a2,$t0               /* Last negative Cause aperture. */
     move    $a3,$t1
+    .globl accu_sca_prepare_loop
+accu_sca_prepare_loop:
     move    $t7,$zero
     lui     $t8,%hi(SCA_LIMIT)
     addiu   $t8,$t8,%lo(SCA_LIMIT)
     addu    $t8,$t8,$t1
+    .globl accu_sca_load_group
+accu_sca_load_group:
 .Lcpu:
     .rept SCA_LOADS
     lw      $s1,0($s1)
@@ -155,6 +167,8 @@ accu_sustained_sp_age:
     move    $a2,$t0
     bgez    $t3,.Lcpu_saved
      move   $a3,$t1
+    .globl accu_sca_repeat_loop
+accu_sca_repeat_loop:
     b       .Lcpu
      nop
 .Lsp_done:
@@ -162,6 +176,8 @@ accu_sustained_sp_age:
     sw      $t1,SCA_SP+12($s0)
     ori     $t0,$zero,3
     sw      $t0,SCA_PROGRESS($s0)
+    .globl accu_sca_save_cpu
+accu_sca_save_cpu:
 .Lcpu_saved:
     sw      $a2,SCA_SP+0($s0)
     sw      $a3,SCA_SP+4($s0)
@@ -237,6 +253,8 @@ accu_sustained_sp_age:
      addiu  $sp,$sp,96
     .balign 32
 .Lhot_end:
+    .globl accu_sca_cpu_padding
+accu_sca_cpu_padding:
     .org accu_sustained_cpu+SCA_CODE_BYTES
 
     .balign 16
@@ -303,4 +321,35 @@ accu_sustained_rsp_break:
     jr      $ra
      addiu  $4,$4,1
 accu_sustained_rsp_end:
+
+    .section .rodata.accu64.after_scopes.final.138.sp_clean_refill_prefix,"a",@progbits
+    .balign 16
+    .globl accu_crf_prepare, accu_crf_repeat, accu_crf_repeat_end, accu_crf_hook, accu_crf_hook_end
+    .globl accu_crf_latch_close, accu_crf_publish, accu_crf_publish_return, accu_crf_clear_counter
+accu_crf_prepare:
+    lui     $t8,%hi(SCA_LIMIT)
+    addiu   $t8,$t8,%lo(SCA_LIMIT)
+    addu    $t8,$t8,$t1
+    mfc0    $t5,$9
+accu_crf_repeat:
+    jr      $s7
+     move   $s7,$t6
+accu_crf_repeat_end:
+accu_crf_clear_counter:
+    move    $t7,$zero
+accu_crf_hook:
+    nop                         /* Branch to the original load group. */
+accu_crf_latch_close:
+     move   $t9,$t0
+accu_crf_publish:
+    sw      $a2,SCA_SP($s0)
+    sw      $t5,CRF_OPEN($s0)
+    sw      $t9,CRF_CLOSE($s0)
+accu_crf_publish_return:
+    nop                         /* Branch past the original two stores. */
+     nop
+accu_crf_hook_end:
+    .if accu_crf_hook_end - accu_crf_hook > 32
+    .error "Refill prefix hooks must fit one warmed instruction line"
+    .endif
     .set pop

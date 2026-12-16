@@ -20,6 +20,8 @@
 #define SCA_DP_FIRST 124
 #define SCA_PRE_TAGS 136
 #define SCA_POST_TAGS 144
+#define CRF_OPEN 152
+#define CRF_CLOSE 156
 
 #define SCA_LINE 192
 #define SCA_END_AGE 576

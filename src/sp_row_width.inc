@@ -204,8 +204,10 @@ static RWS_CODE void rwp_payload(struct rws_row *row, const struct rws_sequence 
         r->errors |= SCA_BAD_PAYLOAD;
 }
 
+#include "sp_clean_refill_prefix.inc"
+
 static RWS_CODE void rws_trial(struct rws_row *row, const struct rws_packet *p,
-                               const struct rws_sequence *seq)
+                               const struct rws_sequence *seq, unsigned misses, bool observed)
 {
     struct sdc_row *const r = &row->run;
     if (!quiet() || !pcr_parked() || *sca_mi_mask != SCA_MI_SP || !rws_stage(row, seq)) {
@@ -214,7 +216,10 @@ static RWS_CODE void rws_trial(struct rws_row *row, const struct rws_packet *p,
     }
     r->setup = 3;
     r->before = sdc_sp();
-    sca_stage_cpu(r->mode, PRESS_COMMAND, SCA_CURSOR);
+    if (misses != RFP_SUSTAINED || observed)
+        rfp_stage(r->mode, misses, observed);
+    else
+        sca_stage_cpu(r->mode, PRESS_COMMAND, SCA_CURSOR);
     fence();
     r->ri_before = *(volatile const uint32_t *)FOOTPRINT_RI;
     ((void (*)(struct sca_clock *))(uintptr_t)ACCU_SCRATCH(cache_pressure_code))(&sca_live);
@@ -263,15 +268,21 @@ static RWS_CODE void rws_trial(struct rws_row *row, const struct rws_packet *p,
         r->vi_origin != PRESS_SCAN || r->vi_width != PRESS_WIDTH || r->vi_h ||
         r->vi_v != V_WINDOW || r->vi_x != 512 || r->vi_y != 1024 || !quiet())
         r->errors |= BAD_SETUP;
-    r->errors |= sca_finish_cpu(&r->clock, r->mode, &r->cpu_backing);
+    if (observed && (r->clock.reserved[0] - r->clock.release_hi >= 64 ||
+                     r->clock.reserved[1] - r->clock.reserved[0] - 1 >= 2048))
+        r->errors |= BAD_PHASE;
+    r->errors |= misses == RFP_SUSTAINED ? sca_finish_cpu(&r->clock, r->mode, &r->cpu_backing) :
+        rfp_finish(&r->clock, misses, &r->cpu_backing);
     if (seq)
         rwp_payload(row, seq);
     else
         rws_payload(row);
 }
 
-static RWS_CODE void raster_sp_row_width(struct accu_result *result, bool page_order)
+static RWS_CODE void raster_sp_row_width(struct accu_result *result, unsigned profile_id)
 {
+    const bool page_order = profile_id == ACCU_RDP_PUBLICATION_SP_ROW_PAGE_ORDER;
+    const bool prefix = profile_id == ACCU_RDP_PUBLICATION_SP_CLEAN_REFILL_PREFIX;
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -281,9 +292,9 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, bool page_o
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     struct rws_packet *const p = &rws_report;
-    const unsigned arms = page_order ? RWP_ARMS : RWS_ARMS;
+    const unsigned arms = prefix ? RFP_ARMS : page_order ? RWP_ARMS : RWS_ARMS;
     *p = (struct rws_packet){
-        .magic = page_order ? RWP_MAGIC : RWS_MAGIC, .version = 1,
+        .magic = prefix ? RFP_MAGIC : page_order ? RWP_MAGIC : RWS_MAGIC, .version = 1,
         .count = VISITS * arms, .stride = sizeof(struct rws_row),
         .source = RWS_SOURCE, .step = RWS_STRIDE, .max_bytes = RWS_MAX_BYTES, .local = RWS_LOCAL,
         .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)), .live = PhysicalAddr(&sca_live),
@@ -291,8 +302,9 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, bool page_o
         .sp_break = rws_sp_pc(accu_rws_break), .beam = SCA_LINE, .end_age = SCA_END_AGE,
         .release_age = SCA_SP_AGE, .scan = PRESS_SCAN, .command = PRESS_COMMAND,
         .cpu_first = SCA_CPU_FIRST, .cpu_hot = SCA_CPU_HOT, .cpu_alias = SCA_CPU_ALIAS, .cpu_sink = SCA_CPU_SINK,
-        .issue_to_poll = 3, .poll_period = 3, .phases = RWS_PHASES, .repetitions = RWS_ROWS,
-        .profiles = page_order ? RWP_SEQUENCES : RWS_PROFILES, .singles = page_order ? 0 : RWS_SINGLES,
+        .issue_to_poll = 3, .poll_period = 3, .phases = prefix ? 1 : RWS_PHASES, .repetitions = RWS_ROWS,
+        .profiles = prefix ? RFP_PROFILES : page_order ? RWP_SEQUENCES : RWS_PROFILES,
+        .singles = prefix || page_order ? 0 : RWS_SINGLES,
     };
 
     const unsigned backing = page_order ? RWP_BACKING_BYTES : RWS_ROWS * RWS_STRIDE;
@@ -324,12 +336,30 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, bool page_o
     while (!pcr_parked() && TICKS_READ() - start < SCA_LIMIT) {}
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_sustained_cpu, SCA_CODE_BYTES);
 
+    if (prefix && (rfp_code_slot(accu_sca_cpu_padding) * 4 + 32 > SCA_CODE_BYTES ||
+                   accu_crf_repeat - accu_crf_prepare != 4 || accu_crf_repeat_end - accu_crf_repeat != 2)) {
+        p->errors |= BAD_SETUP;
+        goto done;
+    }
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < arms; ++i) {
             const unsigned arm = visit ? arms - 1 - i : i;
             struct rws_row *const row = &p->rows[p->completed++];
             const struct rws_sequence *seq = NULL;
-            if (page_order) {
+            unsigned misses = RFP_SUSTAINED;
+            bool observed = false;
+            if (prefix) {
+                const unsigned profile = arm / RFP_REPEATS % RFP_PROFILES;
+                const unsigned width = rfp_widths[arm / (RFP_REPEATS * RFP_PROFILES)];
+                misses = rfp_prefixes[profile / 2];
+                observed = profile % 2;
+                *row = (struct rws_row){
+                    .run = {.visit = visit, .profile = profile, .mode = misses ? SCA_CLEAN : SCA_HOT,
+                            .bytes = width * RWS_ROWS, .descriptors = RWS_ROWS},
+                    .arm = arm, .width = width, .direction = RWS_READ, .repetitions = RWS_ROWS,
+                };
+                rfp_install(misses, observed);
+            } else if (page_order) {
                 const unsigned profile = arm % RWP_SEQUENCES;
                 const unsigned width = rwp_widths[arm / RWP_SEQUENCES % RWP_WIDTHS];
                 seq = &rwp_sequences[profile];
@@ -354,7 +384,7 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, bool page_o
                     .phase = !single && group > 1 ? group - 1 : 0, .repetitions = repetitions,
                 };
             }
-            rws_trial(row, p, seq);
+            rws_trial(row, p, seq, misses, observed);
             p->errors |= row->run.errors;
             if (row->run.errors & (BAD_SETUP | SCA_BAD_SP | BAD_DMA | BAD_IRQ))
                 goto done;
