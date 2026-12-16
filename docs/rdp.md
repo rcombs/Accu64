@@ -9247,3 +9247,42 @@ registers, and the guarded backing and DMEM payload hashes.
 python3 -B tools/scope_mailbox.py select accu64.z64 swf1.z64 1510 00000034
 python3 -B tools/check_sp_write_full_local.py mailbox.bin > decoded.json
 ```
+
+### RWP1 closed SP row page order
+
+Select **Closed SP row page order** under #1510, or send
+`RUN 1510 00000035` followed by `RAW 1510`. This scope reuses
+the RWS1 warm CPU sampler, closed H_START, parked DPC, and
+SP RD_LEN and DMA_BUSY instruction addresses. It measures 64
+incoming descriptors per visit at widths 32, 128, 200 and 216
+bytes. Each order runs at three first-poll offsets and in two
+reciprocal visits.
+
+| Order | First physical byte | Address update |
+| --- | ---: | --- |
+| stride1024+64 | `0x460040` | +1024 |
+| stride1024+1088 | `0x460440` | +1024 |
+| stride2048+64 | `0x460040` | +2048 |
+| repeat+64 | `0x460040` | +0 |
+| repeat+1088 | `0x460440` | +0 |
+| same-page-alternate | `0x460040` | XOR `0x400` |
+| reverse1024 | `0x46fc40` | −1024 |
+| stride512+64 | `0x460040` | +512 |
+
+The source and one scalar instruction at IMEM `0x574` select the
+order. The poll loop, local destination, and inter-descriptor
+instruction slots are shared. The two same-page offsets and
+reversing the original address set help separate an offset effect
+from the identity of the preceding 2 KiB page. The first descriptor
+follows a common primer and is reported separately from later
+descriptors. Page identifies the physical address bits used by the
+experiment. The decode retains actual launch and completion
+brackets, RI words, raw poll counts, and same-address signed
+comparisons with the forward order. Poll numbers give ordinal
+instruction positions. Total elapsed Count is measured through
+the independent BREAK interrupt.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rwp1.z64 1510 00000035
+python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
+```
