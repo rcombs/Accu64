@@ -10567,3 +10567,37 @@ penalty after subtracting the separate CPU and SP penalties.
 python3 -B tools/scope_mailbox.py select accu64.z64 lcp2.z64 1546
 python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
 ```
+
+### QRV1 queued draw row visibility
+
+Select **rdp.queued-draw-row-visibility** on demand or send `RUN 1547`
+and `RAW 1547`. QRV1 uses QDR1's generated 96×48 rectangles and
+resident RGBA16 texture, at the same color, depth, texture and scanout
+addresses. The mapped list has one slot between the two shaded and
+textured no-Z draws. It contains either PipeSync or NoOp. The list
+length, command addresses and END aperture stay fixed. The primer
+chooses other mode `ef882c3f/005041c8` or `ef882c3f/00552048`
+before the timed offer. The SP stays parked.
+
+The installed QDR1 sampler at `0x801ea000` brackets one uncached
+RGBA16 LHU per marker visit. Both draws are sampled four pixels from
+their left edge, at row offsets 0, 24 and 47. Every crossed mode has
+the same programmed ages for a given marker, with finer spacing
+around the last predecessor and first successor rows. Two reciprocal
+orders retain actual Count and VI brackets, the initial and settled
+RI words, raw pixel data, expected rendered extents and surface
+hashes, guards, and acknowledgement. Terminal CURRENT and raw
+MI.DP are sampled on separate visits with no color read.
+
+The decoder uses a clear sample's issue stamp as the lower bound
+and a painted sample's return stamp as the upper bound. Each stamp
+is relative to the bracketed END. It retains censored and inverted
+intervals from independent visits. The timing grade uses one-sided
+hardware row visibility constraints and separate CURRENT and MI.DP
+windows. Use the signed row spans and last-to-first boundary to
+compare publication across modes and sync treatments.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 qrv1.z64 1547
+python3 -B tools/check_queued_row_visibility.py cold-a/mailbox.bin --check --rows
+```
