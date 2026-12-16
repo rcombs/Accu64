@@ -470,3 +470,37 @@ the four divider arms in register order, bit 4 marks the equal-pair check
 and bits 5–6 mark the lower and upper step controls. The expected failure
 word is zero. Cleanup drains the last silent descriptor before releasing
 the AI.
+
+## AAC1 successor address carry
+
+Send `RUN 1402 00000004` followed by `RAW 1402`. The scope uses raw
+AI address and length stores at DACRATE 1520. It holds the previous
+descriptor at 4096 bytes and varies the exclusive end modulo 16 KiB
+across `0x1ff8`, `0x2000` and `0x0000`. It either queues the next
+descriptor behind that transfer or submits it 1 ms after the first
+stable idle observation, with AI_CONTROL kept enabled. It visits the
+six cells in forward and reverse order.
+
+Each visit starts with a 500 Hz synchronization marker. The
+programmed successor and the address 8 KiB above it contain 1 kHz and
+2 kHz stereo markers respectively, at approximately −33 dBFS peak
+with 128-frame ramps. The previous descriptor plays silence. The
+binary packet includes the offers, detected BUSY and FULL transitions,
+LEN and raw MI.AI snapshots, acknowledgements, exact physical
+addresses, and verification of the PCM and adjacent guards.
+
+The console plays both successor addresses explicitly before and
+after the matrix. The decoder requires these controls, Count-aligned
+synchronization markers and an unambiguous successor tone to qualify
+the recorded PCM. The guest grade covers register and buffer guards.
+A register-only packet leaves the physical address result pending.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 aac1.z64 1402 00000004
+python3 -B tools/check_ai_address_carry.py raw.bin --check
+python3 -B tools/check_ai_address_carry.py raw.bin --wav capture.wav --require-pcm
+```
+
+The [Nintendo AI reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osAiSetNextBuffer.html)
+describes an address workaround for a previous end at `0x2000` modulo
+16 KiB. This fixture programs the requested address directly.
