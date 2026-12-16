@@ -7066,3 +7066,72 @@ Cold Default and same-boot warm `ALL` each pass 1,329 rows with
 ran 165 tests with nine optional optical skips. The shared header
 commit builds independently with identical loaded bytes to main
 apart from the displayed revision.
+
+## LCP2 LoadBlock joint cadence
+
+[LCP2](../rdp.md#lcp2-loadblock-joint-cadence) passes all 192 visits
+on each of two independent direct SummerCart64 NTSC Expansion Pak
+boots. The addressed request SHA-256 is
+`f578dc8c7d47e215b5d44a94955ffa6fc66bf95490c2374b7363499887106e68`.
+The scored cartridge is
+`dda52170a8edcacd4c3ef3cb5b66349d6d385fff4f34d75291dbf1351ca145b5`
+and the two raw packets are
+`09f89b6d2349fa94ed54ac28a9a2e075c3419f9a207e5604b16cccefb38ad2d0` and
+`908ca64d503e9036c8f05e8de5066e8b3366c30a9b398037862cf257113cba6d`.
+
+The commands start at `0x227800`, the compact texture at `0x57d1c8`,
+and the CPU demand group at `0x801ea16c`. Both boots share
++578…608 Count for END and +642…672 for HALT release relative to the
+halfline-192 edge. The RSP first offer is at `0x52c`, the 40-slot
+worker completes at BREAK `0x8f4`, and both reduced arms read the
+same 20 donor addresses in order. There are zero BUSY overruns in
+either boot. Every observer reaches its endpoint. The inherited
+LCP1 overlay has identical bytes before and after this addition.
+
+Quiet TMEM with clean CPU refills and full-rate SP reads settles
+at 9,908–10,290 ticks. The original 2,048-byte LCP1 anchor is
+9,902–10,284. After removing the masked controls and subtracting
+the two individual pressure effects, the remaining interaction is
++3,924…+4,360 ticks at full rate, +1,276…+1,374 alternating, and
++1,652…+1,748 when the same 20 reads run in the first half.
+Dense minus alternating is +306…+404 ticks with warm CPU and
++694…+750 with clean refills. The resulting difference of
+interactions is +290…+430 ticks. The forward cohort on each boot
+has the same initial and settled RI words throughout both
+reduced schedules and gives +290 and +430, respectively.
+This is a cadence effect at fixed
+descriptor number and source sequence. The experiment leaves the
+specific grant sequence and dependence on scanout phase unresolved.
+
+The independent dense-minus-alternating CURRENT and raw MI.DP
+interaction brackets span zero. The clean alternate arm's
+mid-TMEM observer opens at +1,701…1,746 Count from END, while the
+dense arm opens at +1,580…1,608. The decoder preserves these
+different apertures when comparing the partial counter. CPU loads,
+the first SP marker, the SP BREAK brackets, payload and terminal
+cursors, RI words, and the TMEM proof copies are retained per visit.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+the selected ares and Mupen stacks complete all 192 functional
+visits on the scored cartridge, with identical payloads, guard
+values and acknowledgements. Both return zero settled TMEM
+and miss the full-rate interaction's lower bound by 3,450 ticks.
+
+The first integrated cold Default reported a 16-Count #1431
+lower-bound miss. It was the only inherited verdict difference.
+The candidate warm ALL and both matched current-main batches
+passed. The candidate and main also passed all 20 visits on
+independent cold #1431 mailbox scopes. Their timing instructions,
+observer image, scratch and stack placement match. One live-wrap
+CURRENT bracket is earlier in the scoped candidate, with overlapping
+raw MI.DP brackets. The cold batch miss remains unlocalized and the
+#1431 score retains its existing bounds.
+
+The unchanged integrated ROM at source `ac95caaf`, SHA-256
+`3dc73e27f10bc0423c350a28fdab0d0063ef5155c31acf8da63903068ab92935`,
+passes the repeated cold Default and warm ALL with 1,330 rows each,
+255 expected skips and zero inherited verdict changes against the
+fresh main comparison. The host suite ran 165 tests with nine optional
+optical skips. Both gate runs and the paired #1431 diagnosis are
+retained in the scope archive.
