@@ -21,6 +21,13 @@ enum {
 };
 static const uint8_t swl_ages[] SWD_DATA = {40, 48, 54, 60, 68, 88};
 
+enum {
+    SWQ_HEAD = SWL_REGISTER + 1, SWQ_TAIL, SWQ_DISJOINT, SWQ_REGISTERS, SWQ_CURSOR,
+    SWQ_FIRST_PRE, SWQ_FIRST_POST, SWQ_SECOND_PRE, SWQ_SECOND_POST,
+    SWQ_UNTOUCHED = SWD_SECOND + 0x80,
+};
+static const uint8_t swq_ages[] SWD_DATA = {66, 68, 70, 72, 74, 72, 76, 78, 72, 80};
+
 static const struct swd_case { uint8_t bytes, shift, gap; } swd_cases[] SWD_DATA = {
     {88, 0, 0}, {120, 0, 0}, {128, 0, 0}, {136, 0, 0}, {176, 0, 0}, {120, 8, 0}, {128, 8, 0},
     {88, 0, 8}, {128, 0, 8}, {136, 0, 8}, {176, 0, 8}, {136, 0, 16}, {136, 0, 28},
@@ -80,6 +87,16 @@ _Static_assert(SWD_BASE % 2048 == 0 && SWD_RAM_WORDS * 4 < SWD_SECOND - SWD_BASE
                SWD_LOCAL0 + SCA_LONG_BYTES + 4 < SWD_LOCAL1 - 4 &&
                SWD_LOCAL1 + SCA_LONG_BYTES + 4 < 4096,
                "The aligned, shifted and successor writes stay on a single RDRAM page");
+
+static inline bool swd_primary_active(const struct swd_row *r)
+{
+    return r->active || r->kind >= SWQ_HEAD;
+}
+
+static inline bool swd_successor_active(const struct swd_row *r, const struct swd_case *arm)
+{
+    return arm->gap && (r->active || r->kind < SWQ_HEAD);
+}
 
 static inline unsigned swd_pc(const uint32_t *instruction)
 {
@@ -185,6 +202,19 @@ static SWD_CODE void swd_plan(struct swd_row *r, const struct swd_case *arm)
         c->address = 0xa0000000u | ((r->kind == SWL_LD_SHAM || r->kind == SWL_LW_SHAM)
                                    ? SWD_SECOND : SWD_BASE + SWL_BYTES - 8);
         break;
+    case SWQ_HEAD:
+    case SWQ_TAIL:
+    case SWQ_DISJOINT:
+        c->mode = SWD_BACKING;
+        c->age = swq_ages[r->phase];
+        c->address = 0xa0000000u | (r->kind == SWQ_HEAD ? SWD_SECOND :
+                                   r->kind == SWQ_TAIL ? SWD_SECOND + SWD_SECOND_BYTES - 8 : SWQ_UNTOUCHED);
+        break;
+    case SWQ_REGISTERS:
+    case SWQ_CURSOR:
+        c->mode = r->kind == SWQ_REGISTERS ? SWD_REGS : SWD_DRAM;
+        c->age = swq_ages[r->phase];
+        break;
     case SWD_IDLE:
         c->mode = SWD_SHAM;
         c->age = 68;
@@ -223,19 +253,28 @@ static SWD_CODE void swd_stage(const struct swd_row *r, const struct swd_case *a
     sca_dmem[SWD_INPUT / 4] = SWD_BASE + arm->shift;
     sca_dmem[SWD_INPUT / 4 + 1] = arm->bytes - 1;
     sca_dmem[SWD_INPUT / 4 + 2] = SWD_SECOND;
-    if (!r->active)
+    if (!swd_primary_active(r))
         code[offer] = 0;
-    if (arm->gap)
+    if (arm->gap) {
         for (unsigned i = 0; i < accu_sp_drain_queue_end - accu_sp_drain_queue; ++i)
             code[offer + arm->gap - 2 + i] = accu_sp_drain_queue[i];
+        if (!swd_successor_active(r, arm))
+            code[offer + arm->gap] = 0;
+    }
     switch (r->kind) {
     case SWD_PRE:
+    case SWQ_FIRST_PRE:
         code[pre] = irq;
         break;
     case SWD_POST:
+    case SWQ_FIRST_POST:
         code[post] = irq;
         break;
+    case SWQ_SECOND_PRE:
+        code[offer + arm->gap - 3] = irq;
+        break;
     case SWD_SUCCESSOR:
+    case SWQ_SECOND_POST:
         code[post + arm->gap] = irq;
         break;
     case SWD_PHASE:
@@ -255,7 +294,8 @@ static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *a
     unsigned errors = 0;
     for (unsigned bank = 0; bank < 2; ++bank) {
         const unsigned skip = bank ? 0 : arm->shift / 4;
-        const unsigned written = bank ? (arm->gap ? SWD_SECOND_BYTES / 4 : 0) : (r->active ? arm->bytes / 4 : 0);
+        const unsigned written = bank ? (swd_successor_active(r, arm) ? SWD_SECOND_BYTES / 4 : 0) :
+                                        (swd_primary_active(r) ? arm->bytes / 4 : 0);
         const volatile uint32_t *const guard_ram = sca_ram((bank ? SWD_SECOND : SWD_BASE) - 4);
         const volatile uint32_t *const guard_local = sca_dmem + ((bank ? SWD_LOCAL1 : SWD_LOCAL0) - 4) / 4;
         const volatile uint32_t *const ram = guard_ram + 1, *const local = guard_local + 1;
@@ -268,7 +308,7 @@ static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *a
         r->ram_hash[bank] = hash(ram, SWD_RAM_WORDS);
         r->local_hash[bank] = hash(local, SWD_LOCAL_WORDS);
     }
-    if (r->kind >= SWL_LD_TAIL) {
+    if (r->kind >= SWL_LD_TAIL && r->kind <= SWL_REGISTER) {
         const uint32_t first = r->clock.qword_hi, last = r->clock.sample[0].value;
         const bool tail = r->kind == SWL_LD_TAIL || r->kind == SWL_LW_TAIL;
         const unsigned index = (SWL_BYTES - 8) / 4;
@@ -287,8 +327,12 @@ static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *a
         const unsigned base = successor ? SWD_SECOND : SWD_BASE + arm->shift;
         const unsigned index = (address - base) / 4;
         const uint32_t lo = r->clock.sample[0].value, hi = r->clock.qword_hi;
-        errors |= (hi != SCA_UNWRITTEN && hi != swd_word(successor, index)) ||
-                  (lo != SCA_UNWRITTEN && lo != swd_word(successor, index + 1));
+        const bool may_write = r->kind != SWQ_DISJOINT &&
+                               (successor ? swd_successor_active(r, arm) : swd_primary_active(r));
+        const uint32_t expected_hi = may_write ? swd_word(successor, index) : SCA_UNWRITTEN;
+        const uint32_t expected_lo = may_write ? swd_word(successor, index + 1) : SCA_UNWRITTEN;
+        errors |= (hi != SCA_UNWRITTEN && hi != expected_hi) ||
+                  (lo != SCA_UNWRITTEN && lo != expected_lo);
     }
     return errors ? SCA_BAD_PAYLOAD : 0;
 }
@@ -314,7 +358,7 @@ static SWD_CODE bool swd_prime(void)
 static SWD_CODE void swd_visit(struct swd_row *r)
 {
     const struct swd_case *const arm = &swd_cases[r->shape];
-    const bool marker = r->kind <= SWD_SUCCESSOR || r->kind == SWD_PHASE;
+    const bool marker = r->kind <= SWD_SUCCESSOR || r->kind == SWD_PHASE || r->kind >= SWQ_FIRST_PRE;
     if (!quiet() || dp[2] != PRESS_COMMAND || dp[3] & SCA_IDLE_DPC || *mi & (SCA_MI_SP | MI_DP)) {
         r->errors = BAD_SETUP;
         return;
@@ -351,12 +395,17 @@ static SWD_CODE void swd_visit(struct swd_row *r)
     r->vi_x = vi[12];
     r->vi_y = vi[13];
 
-    const unsigned local = arm->gap ? SWD_LOCAL1 + SWD_SECOND_BYTES :
-                           r->active ? SWD_LOCAL0 + arm->bytes : SWD_LOCAL0;
-    const uint32_t dest = arm->gap ? SWD_SECOND + SWD_SECOND_BYTES :
-                          SWD_BASE + arm->shift + (r->active ? arm->bytes : 0);
-    const bool local_valid = r->after.mem == local || (!r->active && r->after.mem == r->before.mem);
-    const bool dest_valid = r->after.dram == dest || (!r->active && r->after.dram == r->before.dram);
+    const bool first = swd_primary_active(r), second = swd_successor_active(r, arm);
+    const bool inert_second = r->kind >= SWQ_HEAD && !second;
+    const unsigned local = second ? SWD_LOCAL1 + SWD_SECOND_BYTES :
+                           SWD_LOCAL0 + (first ? arm->bytes : 0);
+    const uint32_t dest = second ? SWD_SECOND + SWD_SECOND_BYTES :
+                          SWD_BASE + arm->shift + (first ? arm->bytes : 0);
+    /* Programming the inert descriptor can leave the second address latched. */
+    const bool local_valid = r->after.mem == local || (!first && r->after.mem == r->before.mem) ||
+                             (inert_second && r->after.mem == SWD_LOCAL1);
+    const bool dest_valid = r->after.dram == dest || (!first && r->after.dram == r->before.dram) ||
+                            (inert_second && r->after.dram == SWD_SECOND);
     if ((r->before.status & 15u) != 1 || (r->after.status & 15u) != 3 ||
         r->after.pc != swd_pc(accu_sp_drain_rsp_break) + 4 || !local_valid ||
         !dest_valid || r->after.rd != 0xff8 || r->after.wr != 0xff8)
@@ -484,6 +533,7 @@ done:
 }
 
 #include "rsp_write_load_width.inc"
+#include "rsp_write_queue_admission.inc"
 
 #undef SWD_DATA
 #undef SWD_CODE

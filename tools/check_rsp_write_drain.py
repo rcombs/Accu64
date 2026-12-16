@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SWD1 write progress and SWL1 uncached load width visits."""
+"""Decode SWD1 write progress, SWL1 load widths, and SWQ1 admission."""
 
 import argparse
 from hashlib import sha256
@@ -45,7 +45,12 @@ BACKING = ("head", "qword16", "tail", "successor_head", "successor_tail")
 UNWRITTEN = 0x624bd738
 WIDTH_KINDS = ("ld_tail", "lw_tail", "ld_disjoint", "lw_disjoint", "register")
 WIDTH_AGES = (40, 48, 54, 60, 68, 88)
-SWD1, SWL1 = 0x53574431, 0x53574c31
+SWD1, SWL1, SWQ1 = 0x53574431, 0x53574c31, 0x53575131
+QUEUE_LOADS = ("queued_head", "queued_tail", "same_row")
+QUEUE_REGS = ("queued_registers", "queued_cursor")
+QUEUE_MARKERS = ("first_pre", "first_post", "second_pre", "second_post")
+QUEUE_AGES = (66, 68, 70, 72, 74, 72, 76, 78, 72, 80)
+ALL_KINDS = KINDS + WIDTH_KINDS + QUEUE_LOADS + QUEUE_REGS + QUEUE_MARKERS
 
 
 def layout():
@@ -69,6 +74,21 @@ WIDTH_SCHEDULE = tuple(
     for active in (0, 1)
 ) + tuple((4, KINDS.index(name), 0, active, 0)
           for name in ("pre", "post", "phase") for active in (0, 1))
+
+
+def queue_layout():
+    for shape in (9, 11):
+        for phase, age in enumerate(QUEUE_AGES):
+            for name in QUEUE_LOADS:
+                for active in (0, 1):
+                    yield shape, ALL_KINDS.index(name), phase, active, age
+        for phase in (1, 3, 6):
+            for name in QUEUE_REGS:
+                for active in (0, 1):
+                    yield shape, ALL_KINDS.index(name), phase, active, QUEUE_AGES[phase]
+        for name in QUEUE_MARKERS:
+            for active in (0, 1):
+                yield shape, ALL_KINDS.index(name), 0, active, 0
 
 
 def elapsed(after, before):
@@ -95,7 +115,7 @@ def write_word(successor, index):
 
 
 def word_state(report, row):
-    successor = row["name"].startswith("successor_")
+    successor = row["name"].startswith("successor_") or row["name"] in QUEUE_LOADS
     base = report["successor"] if successor else report["base"] + row["shift"]
     index = ((row["address"] & 0x1fffffff) - base) // 4
     old = [UNWRITTEN, UNWRITTEN]
@@ -110,6 +130,16 @@ def word_state(report, row):
     return "invalid"
 
 
+def decode_load(row, hi):
+    sample = row["samples"][0]
+    opening, closing = sample["lo"], sample["hi"]
+    row["load_count"] = elapsed(closing, opening)
+    row["open_from_release"] = relative([opening, opening], row["release"])
+    row["close_from_release"] = relative([closing, closing], row["release"])
+    row["open_from_edge"] = relative([opening, opening], row["edge"])
+    row["raw_value"] = [hi, sample["value"]]
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
@@ -117,12 +147,16 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated SP write header")
     report = dict(zip(HEADER_FIELDS, HEADER.unpack_from(raw), strict=True))
-    width = report["magic"] == SWL1
-    magic, parameter, schedule = ("SWL1", 46, WIDTH_SCHEDULE) if width else ("SWD1", 40, SCHEDULE)
+    layouts = {SWD1: ("SWD1", 40, SCHEDULE), SWL1: ("SWL1", 46, WIDTH_SCHEDULE),
+               SWQ1: ("SWQ1", 48, tuple(queue_layout()))}
+    signature = report["magic"]
+    if signature not in layouts:
+        raise ValueError("Invalid SP write signature")
+    magic, parameter, schedule = layouts[signature]
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, parameter, 0, magic):
         raise ValueError(f"Invalid {magic} mailbox")
     fields = ("magic", "version", "count", "stride", "per_visit")
-    if tuple(report[k] for k in fields) != (SWL1 if width else SWD1, 1, 2 * len(schedule), ROW.size, len(schedule)):
+    if tuple(report[k] for k in fields) != (signature, 1, 2 * len(schedule), ROW.size, len(schedule)):
         raise ValueError(f"Invalid {magic} header")
     complete = report["complete"]
     if complete > report["count"] or len(raw) != HEADER.size + complete * ROW.size or (complete != report["count"] and not report["flags"]):
@@ -138,7 +172,7 @@ def decode(raw):
         if tuple(row[k] for k in fields) != (i+1, visit, shape, kind, phase, active) or row["errors"] & ~report["flags"]:
             raise ValueError(f"Invalid {magic} schedule at row {i+1}")
         size, shift, gap = SHAPES[shape]
-        name = (KINDS + WIDTH_KINDS)[kind]
+        name = ALL_KINDS[kind]
         previous, beam, edge_lo, edge_hi, release_lo, release_hi = words[39:45]
         samples = [dict(lo=lo, hi=hi, value=value) for lo, hi, value in zip(
             words[45:54:3], words[46:54:3], words[47:54:3], strict=True)]
@@ -155,9 +189,9 @@ def decode(raw):
                    samples=samples, negative=list(words[54:56]))
         if not row["errors"] and age != row["age"]:
             raise ValueError(f"Wrong {magic} observer age at row {i+1}")
-        if name == "registers":
+        if name in ("registers", "queued_registers"):
             row.update(busy=samples[0]["value"], full=samples[1]["value"], dram=samples[2]["value"])
-        elif name == "cursor":
+        elif name in ("cursor", "queued_cursor"):
             row["dram"] = samples[0]["value"]
         elif name in BACKING:
             row["backing_qword"] = [words[56], samples[0]["value"]]
@@ -165,13 +199,17 @@ def decode(raw):
             if not row["errors"] and ((row["address"] & 0x1fffffff) != expected_address(report, name, size, shift)
                                       or row["publication"] == "invalid"):
                 raise ValueError(f"Wrong SWD1 backing witness at row {i+1}")
+        elif name in QUEUE_LOADS:
+            decode_load(row, words[56])
+            address = report["successor"] + {"queued_head": 0, "queued_tail": 80, "same_row": 128}[name]
+            if active and name != "same_row":
+                row["publication"] = word_state(report, row)
+            else:
+                row["publication"] = "old" if row["raw_value"] == [UNWRITTEN, UNWRITTEN] else "invalid"
+            if not row["errors"] and (row["address"] != (0xa0000000 | address) or row["publication"] == "invalid"):
+                raise ValueError(f"Wrong SWQ1 qword witness at row {i+1}")
         elif name in WIDTH_KINDS:
-            row["load_count"] = elapsed(samples[0]["hi"], samples[0]["lo"])
-            opening, closing = (samples[0][k] for k in ("lo", "hi"))
-            row["open_from_release"] = relative([opening, opening], row["release"])
-            row["close_from_release"] = relative([closing, closing], row["release"])
-            row["open_from_edge"] = relative([opening, opening], row["edge"])
-            row["raw_value"] = [words[56], samples[0]["value"]]
+            decode_load(row, words[56])
             tail = name.endswith("_tail")
             address = report["base"] + size - 8 if tail or name == "register" else report["successor"]
             if name == "register":
@@ -190,6 +228,9 @@ def decode(raw):
                 raise ValueError(f"Wrong SWL1 load witness at row {i+1}")
         elif name != "sham":
             row["marker"] = relative([row["negative"][0], samples[0]["hi"]], row["release"])
+            if name in QUEUE_MARKERS:
+                delta = {"first_pre": -4, "first_post": 4, "second_pre": 4 * gap - 12, "second_post": 4 * gap + 4}
+                row["marker_pc"] = report["rsp_offer"] + delta[name]
         rows.append(row)
     return dict(report, sha256=sha256(raw).hexdigest(), rows=rows)
 
@@ -242,7 +283,36 @@ def summarize_width(packet):
                                    rows=[a["sequence"], b["sequence"]])
 
 
+def summarize_queue(packet):
+    key = lambda r: (r["visit"], r["gap"])
+    for (visit, gap), entries in groupby(packet["rows"], key=key):
+        rows = [r for r in entries if not r["errors"]]
+        markers = {(r["name"], r["active"]): r for r in rows if r["name"] in QUEUE_MARKERS}
+        for active in (0, 1):
+            for name in ("first", "second"):
+                pre, post = (markers.get((name + suffix, active)) for suffix in ("_pre", "_post"))
+                if pre and post:
+                    yield dict(visit=visit, gap=gap, kind="offer", descriptor=name, active=active,
+                               release=intersect([pre["launch"], post["launch"]]),
+                               marker_envelope=[pre["marker"][0], post["marker"][1]],
+                               rows=[pre["sequence"], post["sequence"]])
+        data = {(r["phase"], r["name"], r["active"]): r for r in rows if r["name"] in QUEUE_LOADS}
+        for phase, age in enumerate(QUEUE_AGES):
+            for name in QUEUE_LOADS:
+                a, b = data.get((phase, name, 1)), data.get((phase, name, 0))
+                if a and b:
+                    yield dict(visit=visit, gap=gap, phase=phase, age=age, kind="ld_delta", target=name,
+                               release=intersect([a["launch"], b["launch"]]),
+                               opening=intersect([a["open_from_release"], b["open_from_release"]]),
+                               same_ri=all(a[k] == b[k] for k in ("ri_before", "ri_after")),
+                               active_value=a["publication"], active_span=a["load_count"], inert_span=b["load_count"],
+                               signed_count=a["load_count"] - b["load_count"], rows=[a["sequence"], b["sequence"]])
+
+
 def summarize(packet):
+    if packet["magic"] == SWQ1:
+        yield from summarize_queue(packet)
+        return
     if packet["magic"] == SWL1:
         yield from summarize_width(packet)
         return
