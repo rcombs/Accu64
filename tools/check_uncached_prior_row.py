@@ -67,24 +67,30 @@ def compare(rows):
 def edge_controls(rows):
     """Compare same-page live visits at realized openings shared by a control."""
     references = [r for r in rows if not r["flags"] and "irq" in r and
-                  (not r["transfer"] or r["prime_address"] == PRIMES[1])]
+                  (not r["transfer"] or r["prime_address"] == PRIMES[1] or r["sham"])]
     for row in rows:
         if row["flags"] or "irq" not in row or not row["transfer"] or row["prime_address"] != PRIMES[0]:
             continue
         for ref in references:
-            if ref["sham"] != row["sham"] or (not ref["transfer"] and ref["prime_address"] != PRIMES[0]):
-                continue
+            if ref["transfer"] and ref["prime_address"] == PRIMES[0]:
+                if row["sham"]:
+                    continue
+                kind = "lw_minus_ori"
+            else:
+                if ref["sham"] != row["sham"] or (not ref["transfer"] and ref["prime_address"] != PRIMES[0]):
+                    continue
+                kind = "same_minus_adjacent_prime" if ref["transfer"] else "live_minus_dry"
             release = shared(row["release_window"], ref["release_window"])
             opening = shared(row["opening"], ref["opening"])
             if release is None or opening is None:
                 continue
             yield dict(
-                kind="same_minus_adjacent_prime" if ref["transfer"] else "live_minus_dry",
-                visits=[row["visit"], ref["visit"]], arms=[row["arm"], ref["arm"]],
+                kind=kind, visits=[row["visit"], ref["visit"]], arms=[row["arm"], ref["arm"]],
                 slots=[row["slots"], ref["slots"]], operation=row["operation"],
                 release=release, opening=opening, halves=[row["open_half"], ref["open_half"]],
                 equal_ri_before=row["ri_before"] == ref["ri_before"],
                 equal_ri_after=row["ri_after"] == ref["ri_after"],
+                prior_count=row["prior_count"] - ref["prior_count"],
                 entry_count=row["entry_count"] - ref["entry_count"],
                 entry_clocks=(row["entry_clocks"] - ref["entry_clocks"]
                               if None not in (row["entry_clocks"], ref["entry_clocks"]) else None),
