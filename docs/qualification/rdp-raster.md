@@ -6264,3 +6264,49 @@ and `e4aff5c7287b03d73f7c129297eeef4b45004a247b7010fe99ab0573d8e3d6bb`.
 Cold Default and same-boot warm ALL complete 1,318 rows each
 with all verdicts matching main. Test #395 measures 123,641
 and 122,750 Count within its existing bounds.
+
+## UPR1 uncached predecessor row
+
+[UPR1](../rdp.md#upr1-uncached-predecessor-row) completes all 64
+visits on each of two direct-SC64 NTSC Expansion Pak cold boots.
+The SP release, branch and return remain `0x801ea154`,
+`0x801ea510` and `0x801ea518`. The new priming LW is at
+`0x801ea4cc`. The measured LW and its ORI substitute share
+SIE1's `0x801ea4e8` slot and Count stamps.
+
+| Predecessor bracket | Same-page prime | Adjacent-page prime |
+| --- | ---: | ---: |
+| Dry LW | 17–18 Count | 21–22 Count |
+| LW in the 320-byte SP read arm | 17–18 Count | 21–22 Count |
+| ORI, dry and live | 1–2 Count | 1–2 Count |
+
+The primes themselves take 21–22 Count. Per boot and SP condition,
+all eight reciprocal LW pairs overlap in the release, prime and
+measured predecessor openings and match the initial raw RI word.
+Their adjacent-minus-same-page spread is +3…+5 Count across
+both boots. The corresponding ORI spread is −1…+1 Count.
+The fixed load's latency depends on the preceding page under
+this geometry. This leaves RDRAM device mapping open.
+
+Dry I-cache entry takes 46 CPU clocks after the measured same-page
+LW and 47 after a page change. The ORI leaves the priming page in
+place and exposes a +7…+8 CPU-clock contrast at entry. The live LW
+moves the realized conflict opening and introduces a signed entry
+difference of −8 clocks at slots 16/17 and −1 at slots 44/45. This
+leaves SP grant order unresolved. The timing comparisons are
+diagnostic. The ROM grades the functional guards and completion.
+
+The selected reference stacks use lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Both complete 64 of 64 visits. Ares gives 18 and 22 Count in the
+measured LW bracket and 1–2 for ORI. Its subsequent entry stays
+at 46 CPU clocks. Mupen gives 1–2 Count in all three cases.
+
+Scoped ROM SHA-256
+`d29e051838e8f920d9ed7caf0413530131044cd319a8606d2196fcda7cf7f559`.
+Cold raw packet SHA-256 values
+`6f3f423fccfb660457f659ff5d14c724c858ed858f9e642db9192872b85a8d2d`
+and `fdb8ace22d39ae5e0849c912843a8c53ddfb816f67f89fcdf73792940758db4f`.
+Cold Default and same-boot warm ALL complete 1,318 rows each
+with all verdicts matching main. Test #395 measures 123,643
+and 122,759 Count with its existing bounds.
