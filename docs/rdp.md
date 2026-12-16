@@ -10396,3 +10396,34 @@ deltas and their paired pressure contrasts.
 python3 -B tools/scope_mailbox.py select accu64.z64 lcp1.z64 1540
 python3 -B tools/check_loadblock_pressure.py raw.bin --check --rows
 ```
+
+### STR1 tiny incoming SP rows under CPU pressure
+
+Select **sp.tiny-read-pressure** on demand or send `RUN 1541` followed
+by `RAW 1541`. STR1 uses the RWS1 sampler and phase-zero BUSY loop at
+their original runtime addresses in a dedicated overlay. It keeps 64
+descriptor slots for each 8-, 16-, 32- and 48-byte row and its DMA-off
+control. The measured source alternates between `0x460040` and
+`0x460440` on one 2 KiB page, with destination DMEM `0x400` and no
+skip. The original short primer is independent of the measured rows.
+
+The main comparison parks the DPC and closes H_START. The CPU executes
+the same eight dependent loads per block using warm lines or alternating
+clean replacements at one D-cache index. The packet records Count at
+END, HALT release and the Cause.IP2 interrupt bracket. It retains CPU
+blocks, cache tags, all 64 first-clear ordinals, final cursors, source
+and destination guards, and the raw MI acknowledgement. The nominal
+first-clear slot for ordinal *n* is `3 + 3 × (n − 1)` from RD_LEN.
+BUSY interlocks and other stalls can change the elapsed time.
+
+The open-H_START 8/32-byte control also runs with a parked DPC and
+during the generated resident-texture SCA1 draw list. Separate visits
+bracket terminal CURRENT and raw MI.DP. The same render and memory
+guards apply to DMA and dry visits. RI is sampled before launch and
+after SP and DP settle. The quiet timing grade uses the release-to-SP
+interval for DMA minus dry and the additional clean-refill contrast.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 str1.z64 1541
+python3 -B tools/check_sp_tiny_read.py raw.bin --check --rows
+```
