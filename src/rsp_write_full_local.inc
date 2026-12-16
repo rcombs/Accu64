@@ -8,6 +8,7 @@ enum {
     SWI_MAGIC = 0x53574931, /* SWI1 */
     SWG_MAGIC = 0x53574731, /* SWG1 */
     SWP_MAGIC = 0x53575031, /* SWP1 */
+    SWS_MAGIC = 0x53575331, /* SWS1 */
     SWF_SAMPLE = 0x180, SWF_SHAM_WORD = 0x6ce2,
     SWF_FIRST_GAP = 8, SWF_SECOND_GAP = 16,
 };
@@ -45,6 +46,14 @@ static const uint8_t swg_widths[] SWF_DATA = {120, 128, 136, 144, 152, 160, 168,
 /* First low slot at the closed-beam aperture, in swg_widths order. */
 static const uint8_t swg_clear[] SWF_DATA = {22, 24, 28, 28, 28, 30, 30, 32, 32, 34, 34};
 static const uint8_t swp_starts[] SWF_DATA = {6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 6, 13, 14, 15};
+/* First BUSY-low slot in the closed-beam, +8 successor aperture. */
+static const struct sws_shape { uint8_t first, second, clear; } sws_shapes[] SWF_DATA = {
+    {136, 0, 26}, {136, 64, 40}, {136, 80, 42}, {136, 88, 42},
+    {136, 96, 44}, {136, 112, 46}, {136, 128, 48},
+    {176, 0, 30}, {176, 64, 40}, {176, 80, 42}, {176, 88, 42},
+    {176, 96, 44}, {176, 112, 46}, {176, 128, 48},
+    {128, 0, 22}, {128, 80, 31}, {128, 88, 31}, {128, 128, 37},
+};
 
 enum {
     SWF_EARLY_CUTS = sizeof swf_early_full + sizeof swf_early_pair_busy + sizeof swf_early_first_busy +
@@ -63,6 +72,9 @@ enum {
     SWG_PER_VISIT = SWG_CASES * SWG_CELL,
     SWP_PAIRS = 11, SWP_TAPS = 14, SWP_CELL = SWP_TAPS + SWI_PAD_MAX + 1,
     SWP_CASES = sizeof swp_starts, SWP_PER_VISIT = 2 * SWP_CASES * SWP_CELL,
+    SWS_FIRST_TAP = 21, SWS_LAST_TAP = 54, SWS_SENTINEL = 72,
+    SWS_CELL = SWS_LAST_TAP - SWS_FIRST_TAP + 3,
+    SWS_PER_VISIT = (sizeof sws_shapes / sizeof sws_shapes[0]) * SWS_CELL,
 };
 
 /* Measured closed-beam first-low brackets in swp_starts order. */
@@ -106,6 +118,8 @@ _Static_assert(SWG_PER_VISIT <= SWF_PER_VISIT && SWG_MAX_WIDTH <= SWD_RAM_WORDS 
     "SWG1 payload guards and taps stay in the existing writer and packet");
 _Static_assert(SWP_PER_VISIT >= SWF_PER_VISIT && 36 < SWI_BRANCH,
     "SWP1 taps precede the late path and the shared packet holds every profile");
+_Static_assert(SWS_PER_VISIT <= SWP_PER_VISIT && (int)SWS_SENTINEL < SWI_BRANCH && 128 <= SWD_LOCAL_WORDS * 4,
+    "SWS1 taps precede the late path and the packet and source fit");
 
 static SWF_CODE void swf_key(struct swf_row *r, unsigned arm)
 {
@@ -220,6 +234,18 @@ static SWF_CODE unsigned swp_key(struct swf_row *r, unsigned arm, int *pad)
     return writes;
 }
 
+static SWF_CODE void sws_key(struct swf_row *r, unsigned arm)
+{
+    const struct sws_shape *const shape = &sws_shapes[arm / SWS_CELL];
+    const unsigned cell = arm % SWS_CELL;
+    r->arm = arm;
+    r->width = shape->first;
+    r->active = shape->second; /* SWS1 stores bytes in the existing active field. */
+    r->gap = SWF_FIRST_GAP;
+    r->reg = SWF_BUSY;
+    r->slot = !cell ? 9 : cell == SWS_CELL - 1 ? SWS_SENTINEL : SWS_FIRST_TAP + cell - 1;
+}
+
 static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *shape, struct swd_row *witness,
                                unsigned writes, int pad, unsigned magic)
 {
@@ -240,6 +266,10 @@ static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *s
         code[offer + 1] = 0;
         code[offer + r->gap] = *accu_sp_drain_rsp_offer;
     } else {
+        if (magic == SWS_MAGIC && r->active) {
+            const unsigned immediate = accu_sp_drain_rsp_second_length - accu_sp_drain_rsp;
+            code[immediate] = (code[immediate] & 0xffff0000u) | (r->active - 1);
+        }
         if (!(writes & SWI_MEM))
             code[offer + r->gap - 2] = 0;
         if (!(writes & SWI_DRAM))
@@ -268,6 +298,7 @@ static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *s
 static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, unsigned writes, int pad)
 {
     const bool length = p->magic == SWG_MAGIC;
+    const unsigned second_bytes = p->magic == SWS_MAGIC ? r->active : r->active ? SWD_SECOND_BYTES : 0;
     if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP))) {
         r->errors |= BAD_SETUP;
         return;
@@ -310,8 +341,8 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     r->dpc_status = dp[3];
     r->ri_after = *(volatile const uint32_t *)FOOTPRINT_RI;
 
-    const unsigned local = r->active ? SWD_LOCAL1 + SWD_SECOND_BYTES : SWD_LOCAL0 + r->width;
-    const uint32_t dram = r->active ? SWD_SECOND + SWD_SECOND_BYTES : SWD_BASE + r->width;
+    const unsigned local = r->active ? SWD_LOCAL1 + second_bytes : SWD_LOCAL0 + r->width;
+    const uint32_t dram = r->active ? SWD_SECOND + second_bytes : SWD_BASE + r->width;
     const bool mem_ok = r->after.mem == local ||
         (!r->active && (writes & SWI_MEM) && r->after.mem == SWD_LOCAL1);
     const bool dram_ok = r->after.dram == dram ||
@@ -319,7 +350,7 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     if ((r->after.status & 15u) != 3 || r->after.pc != p->break_pc + 4 ||
         !mem_ok || !dram_ok || r->after.rd != 0xff8 || r->after.wr != 0xff8)
         r->errors |= SCA_BAD_SP;
-    if (p->magic == SWP_MAGIC && (r->after.status & (SP_STATUS_SIG0 | SP_STATUS_SIG1)) !=
+    if ((p->magic == SWP_MAGIC || p->magic == SWS_MAGIC) && (r->after.status & (SP_STATUS_SIG0 | SP_STATUS_SIG1)) !=
         (SP_STATUS_SIG0 | SP_STATUS_SIG1))
         r->errors |= SCA_BAD_SP;
     if ((r->pending & (SCA_MI_SP | MI_DP)) != SCA_MI_SP || !(r->cause & 0x400))
@@ -340,7 +371,7 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     if (!(r->ri_before & r->ri_after & 0x20000) || vi[9] != p->vi_h || vi[10] != p->vi_v)
         r->errors |= BAD_SETUP;
     if (!(r->errors & SCA_BAD_SP)) {
-        r->errors |= swd_payload(&witness, &shape, length ? SWG_MAX_WIDTH / 4 : SWD_LOCAL_WORDS);
+        r->errors |= swd_payload(&witness, &shape, length ? SWG_MAX_WIDTH / 4 : SWD_LOCAL_WORDS, second_bytes);
         for (unsigned i = 0; i < 2; ++i) {
             r->ram_hash[i] = witness.ram_hash[i];
             r->local_hash[i] = witness.local_hash[i];
@@ -351,12 +382,15 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
 static SWF_CODE void swf_score_busy(struct accu_result *result, const struct swf_packet *p)
 {
     const bool aperture = p->magic == SWP_MAGIC;
-    const unsigned cell = aperture ? SWP_CELL : SWG_CELL;
+    const bool successor = p->magic == SWS_MAGIC;
+    const unsigned cell = successor ? SWS_CELL : aperture ? SWP_CELL : SWG_CELL;
     for (unsigned start = 0; start < p->count; start += cell) {
         const struct swf_row *const rows = &p->rows[start];
         const unsigned which = rows[0].arm / cell;
         int32_t first, last;
-        if (aperture) {
+        if (successor) {
+            first = last = sws_shapes[which].clear;
+        } else if (aperture) {
             const struct swp_bound *const reference = &swp_clear[rows[0].width == 176][which % SWP_CASES];
             first = reference->low;
             last = reference->high;
@@ -398,13 +432,15 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, unsi
     const bool issue = profile == ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE;
     const bool length = profile == ACCU_RDP_PUBLICATION_SP_WRITE_LAST_GROUP;
     const bool aperture = profile == ACCU_RDP_PUBLICATION_SP_WRITE_ISSUE_APERTURE;
-    const unsigned magic = aperture ? SWP_MAGIC : length ? SWG_MAGIC : issue ? SWI_MAGIC : SWF_MAGIC;
-    const unsigned per_visit = aperture ? SWP_PER_VISIT : length ? SWG_PER_VISIT : issue ? SWI_PER_VISIT : SWF_PER_VISIT;
+    const bool successor = profile == ACCU_RDP_PUBLICATION_SP_WRITE_SUCCESSOR_LENGTH;
+    const unsigned magic = successor ? SWS_MAGIC : aperture ? SWP_MAGIC : length ? SWG_MAGIC : issue ? SWI_MAGIC : SWF_MAGIC;
+    const unsigned per_visit = successor ? SWS_PER_VISIT : aperture ? SWP_PER_VISIT :
+        length ? SWG_PER_VISIT : issue ? SWI_PER_VISIT : SWF_PER_VISIT;
     swd_header(&setup, magic, 0);
     *p = (struct swf_packet){
         .magic = magic, .version = 1, .count = VISITS * per_visit, .stride = sizeof(struct swf_row), .per_visit = per_visit,
         .first_rdram = SWD_BASE, .second_rdram = SWD_SECOND, .first_local = SWD_LOCAL0, .second_local = SWD_LOCAL1,
-        .second_bytes = length || aperture ? 0 : SWD_SECOND_BYTES,
+        .second_bytes = length || aperture || successor ? 0 : SWD_SECOND_BYTES,
         .sample_local = SWF_SAMPLE, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
         .line = SWD_LINE, .release_age = SWD_RELEASE_AGE, .rsp_start = SWD_RSP_PC, .first_offer = setup.rsp_offer,
         .early_offer = setup.rsp_offer + 4 * (length ? 1 : SWF_FIRST_GAP),
@@ -436,7 +472,10 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, unsi
             const unsigned arm = visit ? per_visit - 1 - i : i;
             unsigned writes = SWI_BOTH;
             int pad = -1;
-            if (aperture)
+            if (successor) {
+                sws_key(r, arm);
+                pad = 0;
+            } else if (aperture)
                 writes = swp_key(r, arm, &pad);
             else if (length) {
                 swg_key(r, arm);
@@ -460,7 +499,7 @@ done:
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         accu_exact(result, p->complete, p->count);
-    if ((length || aperture) && !p->flags && p->complete == p->count)
+    if ((length || aperture || successor) && !p->flags && p->complete == p->count)
         swf_score_busy(result, p);
 }
 

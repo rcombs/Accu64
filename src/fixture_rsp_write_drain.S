@@ -15,6 +15,8 @@ accu_sp_drain_rsp:
     lw      $3,SWD_INPUT+8($zero)
     ori     $4,$zero,SWD_LOCAL0
     ori     $5,$zero,SWD_LOCAL1
+.globl accu_sp_drain_rsp_second_length
+accu_sp_drain_rsp_second_length:
     ori     $6,$zero,87
     ori     $8,$zero,0x400       /* SET_SIG0 */
     ori     $9,$zero,0x1000      /* SET_SIG1 */

@@ -65,6 +65,7 @@ struct swd_packet {
 };
 
 extern const uint32_t accu_sp_drain_rsp[], accu_sp_drain_rsp_end[], accu_sp_drain_rsp_pre[];
+extern const uint32_t accu_sp_drain_rsp_second_length[];
 extern const uint32_t accu_sp_drain_rsp_offer[], accu_sp_drain_rsp_post[], accu_sp_drain_rsp_wait[];
 extern const uint32_t accu_sp_drain_rsp_break[], accu_sp_drain_queue[], accu_sp_drain_queue_end[];
 extern const uint32_t accu_sp_drain_phase[], accu_sp_drain_phase_signal[], accu_sp_drain_phase_end[];
@@ -290,13 +291,14 @@ static SWD_CODE void swd_stage(const struct swd_row *r, const struct swd_case *a
     fence();
 }
 
-static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *arm, unsigned first_local_words)
+static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *arm, unsigned first_local_words,
+                                    unsigned second_bytes)
 {
     unsigned errors = 0;
     for (unsigned bank = 0; bank < 2; ++bank) {
         const unsigned local_words = bank ? SWD_LOCAL_WORDS : first_local_words;
         const unsigned skip = bank ? 0 : arm->shift / 4;
-        const unsigned written = bank ? (swd_successor_active(r, arm) ? SWD_SECOND_BYTES / 4 : 0) :
+        const unsigned written = bank ? second_bytes / 4 :
                                         (swd_primary_active(r) ? arm->bytes / 4 : 0);
         const volatile uint32_t *const guard_ram = sca_ram((bank ? SWD_SECOND : SWD_BASE) - 4);
         const volatile uint32_t *const guard_local = sca_dmem + ((bank ? SWD_LOCAL1 : SWD_LOCAL0) - 4) / 4;
@@ -442,7 +444,7 @@ static SWD_CODE void swd_visit(struct swd_row *r)
     if (r->ack & (SCA_MI_SP | MI_DP))
         r->errors |= BAD_IRQ;
     if (!(r->errors & SCA_BAD_SP))
-        r->errors |= swd_payload(r, arm, SWD_LOCAL_WORDS);
+        r->errors |= swd_payload(r, arm, SWD_LOCAL_WORDS, second ? SWD_SECOND_BYTES : 0);
 }
 
 static SWD_CODE void swd_header(struct swd_packet *p, uint32_t magic, unsigned per_visit)
