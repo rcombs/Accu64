@@ -6087,3 +6087,56 @@ and `5cc8ec5caeb1604188ebf3465c22381b7fe39c2aedbe8370b0863ff9859a6490`.
 Cold Default and same-boot warm ALL each complete 1,318 rows
 with all verdicts matching main. Test #395 measures 123,648
 and 122,750 Count within its existing range.
+
+## LTE1 SP local read timing edges
+
+[LTE1](../rdp.md#lte1-local-read-timing-edges) passes 616 guarded
+visits on each of two direct-SC64 NTSC Expansion Pak cold boots.
+Every packet contains 308 visits in each of the two observed
+initial RI strata. All 552 observer-versus-NOP contrasts per boot
+pair equal initial RI and intersect in CPU release phase. Of
+these, 136 live rows also have an equal-RI release-matched dry
+observer and NOP at the measured control gaps. Local and backing
+hashes agree across reciprocal visits and both boots for each
+width and DMA state.
+
+Each read adds the same +25…+62 Count over the live NOP where
+the response is positive. Its bracket midpoint is +43.5 Count
+over the complete 64-descriptor train. Each listed gap appears
+in both reciprocal orders and both initial RI strata.
+
+| Incoming width | Sampled gaps with positive BUSY and DMEM-LW contrasts | Next tested gaps with zero midpoint |
+| ---: | --- | --- |
+| 32 bytes | 16, 18, 20 | 21, 22, 23, 24, 26 and later |
+| 200 bytes | 16, 18, 20, 22, 24, 26, 28, 32 | 36, 40, 44, 48, 52, 192 |
+
+Gaps 4, 12, 15 and 17 have zero midpoint at both widths,
+as do all measured odd gaps after 16. Gaps 29 through 31 and
+33 through 35 are outside this sweep. All same-slot dry reads
+and every measured ALU substitution have zero midpoint.
+Subtracting the dry observer cost at matched positive gaps
+preserves the +43.5 midpoint, with signed bounds +7…+80
+Count. Direct BUSY-minus-LW at the delayed slots is −18…+18
+Count, centered at zero. This places the added time at
+specific read slots with a width-dependent trailing edge.
+The tap uses an unused result. The timing bracket covers the
+whole train through Cause.IP2, leaving individual incoming beats unresolved.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both selected stacks finish all 616 visits. Each reports
+zero midpoint for every read, including the 88 comparisons
+that are positive per hardware boot. Ares retains the
+physical live NOP bracket of 14,514…14,533 Count and the dry
+bracket of 14,413…14,431. Mupen's live NOP bracket is
+14,500…14,518 and dry is 14,398…14,417. Both native stacks
+match the settled payload and backing hashes.
+
+Scoped ROM SHA-256
+`c4abe37dad6d772378ffa2ce5f222e315472d1f1f4528012b7ee0e3dd8465a3f`.
+Cold raw packet SHA-256 values
+`045c42891844b90d391f19e422b7c355b57d3ed108d6414ae6289e4e8a915fab`
+and `2cea8f24823ba03e5beabde95c4565ca03be03b40e1363e17bb2c1cafe2bbb4a`.
+Cold Default and same-boot warm ALL complete 1,318 rows each
+with all verdicts matching main. Test #395 measures 123,652
+and 122,750 Count within its existing bounds.
