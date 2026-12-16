@@ -9021,3 +9021,36 @@ open.
 python3 -B tools/scope_mailbox.py select accu64.z64 swl1.z64 1510 0000002e
 python3 -B tools/check_rsp_write_drain.py mailbox.bin --check > decoded.json
 ```
+
+### PCR3 SP parcel length and VI launch phase
+
+Select **SP parcel length and VI phase** under #1510, or send
+`RUN 1510 0000002f` followed by `RAW 1510`. PCR3 keeps the PCR2
+normal RGBA16 scanout geometry and +81 Count CPU LW entry. It moves
+the launch by −16 through +48 Count in steps of four relative to
+the original line-192 gate. Closed H_START anchors use −16, 0, +16,
++32 and +48. The second pass reverses the order of the video groups,
+gates and arms.
+
+Each gate pairs resident CPU loads with live 128-, 256- and 320-byte
+SP reads, and clean misses with dry and live 320-byte workers. The
+read lengths use one aligned source at `0x460000` and local
+destination `0x400`. The length immediate changes at a fixed RSP
+PC. The offer, BUSY poll and BREAK instructions keep the PCR2 PCs.
+The short reads verify both the transferred prefix and the untouched
+DMEM suffix. Every visit retains the CPU tag, backing data, raw
+Cause.IP2, MI.SP and ACK guards.
+
+An early sampler records the five adjacent beam transitions from
+182 through 190 before entering the original warm instruction sampler.
+The line-192 bracket remains the launch anchor and is joined with those
+five earlier brackets in the PCR3 packet. The entire sequence runs on
+the same VI cadence. No extra register or memory tap runs between
+release and the timed LW. Use the raw Count brackets for comparisons
+and state the constant-local-period assumption if using the fitted
+beam aperture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pcr3.z64 1510 0000002f
+python3 -B tools/check_sp_parcel_refill.py mailbox.bin --check > decoded.json
+```
