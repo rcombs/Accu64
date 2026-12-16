@@ -867,6 +867,34 @@ Selected ares RAM packet SHA-256 `1c227f2982b55d2ad8a12b5d46351079b540865c3bf3dc
 Scoped 60-clock ares RAM packet SHA-256 `25d57e308414a23e6ffcf3188140b1cd03fa19e03e743369108c8f1cd1fe3aeb`.
 Sealed Mupen RAM packet SHA-256 `5aa87e32597c687cc2ae5166409485993d722017842ba333f28dace823d2cad3`.
 
+### Checkpoint alias exposed by the SIM1 link
+
+The SIM1 calibration link moved the CPU checkpoint table from
+`0x80076fd0` to `0x80077010` with the timed instructions at the
+same addresses. The cohort-one taken-poll record's FULL upper
+stamp at `0x80125014` then shared D-cache index `0x1010` with
+the table. The poll reads both lines repeatedly while the SP
+transfer is active. The table placement and live result account
+for the extra cache traffic in that sample.
+
+The early-poll taken cursor fell from +26,800 bytes to +14,744
+and +14,872 in the two candidate batches. The straight stream
+stayed at +24,624. The delay-through-12,000 observer retained
++2,176 for the same pair. The same-lease main capture retained
+all six +2,176-byte comparisons.
+
+The repaired poll derives both deadlines in registers. Its cold
+Default and warm ALL batches each measure +2,176 for all six
+taken-minus-linear comparisons inside the original +1,024 to
++3,328-byte band. Both observers, the raw timing trace, and all
+functional guards remain active. A separate cold control moved
+the result array by 64 bytes and again measured six +2,176-byte
+comparisons. All 1,318 rows passed on that control. Its ROM
+SHA-256 is `fbcd743a729846eb74d419130df194198356dc21e23e768aeac6c991ff2b9194`.
+The full transcripts and
+linked instructions are archived with SIM1 at
+`Accu64Validation/runs/83795473c2266f5797e19df3faf0a489a5128edf2d8b21bccec9ba58c79ff0f9/`.
+
 ## Same-slot scalar fetch during wrapping IMEM DMA
 
 ID 397 was qualified from revision `805eece` with the pinned SDK.

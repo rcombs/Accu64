@@ -1096,6 +1096,8 @@ scheduled status/cursor read and release. The test records CPU
 FULL and primary promotion brackets, successor drain, and raw
 SP interrupt acknowledgement separately. Two active cursor samples
 at +32,768 and +65,536 support a separate payload-rate measurement.
+The CPU derives these deadlines in registers to avoid a D-cache
+index conflict with the live FULL sample.
 Each matched taken-minus-straight pair has a qualified range of
 +1,024 to +3,328 payload bytes. Workload retirement, external
 bandwidth and the CPU observer each have their own trace fields.

@@ -5657,3 +5657,67 @@ and `62ec10c6772190a8c3f487ea5c58cdb1bf49354971ac645c5c523bf929ab744d`.
 
 Cold Default and warm ALL each pass all 1,318 rows with unchanged
 verdicts against qualified main.
+
+## SIM1 one CPU instruction miss against an SP parcel
+
+[SIM1](../rdp.md#sim1-one-cpu-instruction-miss-against-an-sp-parcel)
+completed all 352 visits on each of two independent cold NTSC
+Expansion Pak SummerCart64 direct boots. The CPU opens at the
+same cached JALR and records the first MFC0 at the fixed target
+`0x80440000`. An aligned fill of `0x80444000` replaces the
+target tag for the I-miss arm. The target's adjacent line stays
+warm. The data comparator keeps the target resident and changes
+the D-cache seed for the same dependent LW. All tags, device
+brackets, payloads, and ACK guards pass. The PCR1 CPU sampler
+and SP worker template remain byte-identical to the original.
+
+Warm branch-to-entry is 3 CPU clocks in all hardware visits
+with normal data operands. With dry SP and the conflicting
+instruction tag it is 53–54 clocks, including the branch.
+The following interactions subtract the dry miss-minus-warm
+contrast from the live miss-minus-warm contrast. Reciprocal
+arms within each boot share actual launch and opening brackets
+and identical RI values at both ends.
+
+| SP transfer | CPU opening after HALT release, Count | Extra I-entry CPU clocks | Extra SP BUSY polls |
+| --- | ---: | ---: | ---: |
+| Read 320 | +47…+50 | −1…0 | +2 |
+| Read 320 | +51…+54 | +27…+29 | +3 |
+| Read 320 | +63…+67 | +32…+33 | +3 |
+| Write 176 | +47…+50 | 0 | +3 |
+| Write 176 | +59…+63 | +26 | 0 |
+
+At the earlier read phase, the matched data-miss control adds
+30–31 CPU clocks after target entry and three SP BUSY polls.
+This distinguishes that load response from the branch-target
+refill at the same programmed opening. The matched write
+comparison at the late +107…+110 opening still adds 2–4 CPU
+clocks to I entry with zero extra SP polls. The captures leave
+the cause of that late remainder unresolved.
+
+Independent read cursor visits show +128, +256 and +320 bytes
+in operand brackets +50…+68, +58…+77 and +86…+104 Count from
+release. BUSY is still high at the terminal cursor cut. The
+write shows +128 at +50…+67 and +176 at +58…+78, with BUSY
+still high at the latter cut. The CPU branch-opening stamps
+in the table precede these independent operand brackets.
+The raw SP BREAK and MI observations remain distinct from
+cursor and BUSY publication.
+
+Both sealed reference stacks complete all 352 functional visits
+under lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Dry conflict branch-to-entry is 46 CPU clocks on Ares and 51 on
+Mupen. Both have zero I-entry clock interaction and zero extra
+SP polls across the read and write sweeps.
+
+Scoped ROM SHA-256
+`83795473c2266f5797e19df3faf0a489a5128edf2d8b21bccec9ba58c79ff0f9`.
+Cold raw packet SHA-256 values
+`42a8c8942688ecbd96b615b051c0b05dc96d49804db4d217863fcd04d22578e5`
+and `4b18b97b378604bc47745a2379ead454c9175958fe0749921bef6e51f6f3502b`.
+
+The SIM1 link exposed an existing #398 checkpoint-table alias.
+The [register deadline repair](rsp-execution.md#checkpoint-alias-exposed-by-the-sim1-link)
+restores +2,176 bytes at all six comparisons in cold Default
+and warm ALL, each with 1,318 passing rows and no verdict
+changes against qualified main.
