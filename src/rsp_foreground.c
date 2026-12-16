@@ -260,7 +260,7 @@ done:
 extern void accu_rsp_foreground_dispatch(struct accu_result *result);
 
 static const struct accu_parameter_range ranges_1516[] = {
-    {RVI_SCOPE, RCI_SCOPE, 4, "Scope"},
+    {RVI_SCOPE, SEM_SCOPE, 4, "Scope"},
 };
 
 static const struct accu_parameters parameters_1516 = {
