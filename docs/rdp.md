@@ -9431,6 +9431,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swp1.z64 1510 0000004c
 python3 -B tools/check_sp_write_issue_aperture.py mailbox.bin > decoded.json
 ```
 
+### SWS1 outgoing successor length
+
+Select **SP outgoing successor length** under #1510, or send
+`RUN 1510 0000004d` followed by `RAW 1510`. The SWI1 writer
+retains its two signal markers, first WR_LEN at IMEM `0x5f0`,
+and successor WR_LEN at `0x610`. The two aligned destinations
+are `0x470000` and `0x470200` in one 2 KiB RDRAM page.
+H_START stays closed, the DPC is parked, and normal RI refresh
+stays enabled.
+
+The 136- and 176-byte first writes each pair with 64, 80, 88,
+96, 112, and 128 bytes. A 128-byte first write pairs with 80,
+88, and 128 bytes. Every first width has an inert-WR_LEN
+control that keeps the two successor address writes. Each
+shape runs in reciprocal order with one RSP-local BUSY read
+per visit at +9, +21 through +54, or the late +72 sentinel.
+Offsets are RSP instruction slots from the first WR_LEN.
+The late save and BREAK stay at `0x780` and `0x784`.
+
+The packet retains terminal SP registers and both guarded
+payloads, release and raw Cause brackets, RI snapshots, and
+MI.SP acknowledgment. For SWS1 the row's active field holds
+the actual successor byte count. After functional checks the
+result row grades local BUSY in instruction slots. The decoder
+keeps signed slot differences and the paired CPU release aperture.
+The 176+80 and 176+88 byte pairs both clear at +42 on direct SC64.
+These are local register observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sws1.z64 1510 0000004d
+python3 -B tools/check_sp_write_successor_length.py mailbox.bin > decoded.json
+```
+
 ### RWP1 closed SP row page order
 
 Select **Closed SP row page order** under #1510, or send
