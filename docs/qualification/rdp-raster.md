@@ -7009,3 +7009,60 @@ failures and 253 expected skips. Every inherited verdict matches the
 baseline. The host suite passed 165 tests with nine optional optical
 skips. The shared scaffold commit also builds separately with identical
 loaded bytes to the baseline apart from the displayed revision.
+
+## DSW2 moving depth span widths
+
+[DSW2](../rdp.md#dsw2-moving-depth-span-widths) passes all 128 visits
+on each of two independent direct SummerCart64 boots with an NTSC
+Expansion Pak and four neutral controllers. The exact request is
+`aa228dbfce843ada345571fbf044303d6ad454214a8cde1917fb95e31cf119cd`.
+The scoped ROM SHA-256 is
+`4d19d6e73355848500bdb628b6736621740dfd99d35e6435263cf7d74d1fb943`.
+The two raw packets are
+`755ec43f05e3dddf1a26673551cffe1f17f581a31a013dce420f31daa999e2a4` and
+`b3ee02ce7e25fbb3f202053837b2d3c8c148f81e300386dfc238c0bce81df61d`.
+
+The DSW1 sampler body is byte-identical at scratch address
+`0x801ea000`. Its 32 reciprocal profiles share the measured
++580…611 Count aperture from the halfline-192 edge. Passing bands
+paint and update Z on 12 or 16 stationary pixels, one extra pixel
+per row at an advance of one, and three extra at an advance of
+four. The far and near histories retain identical command hashes.
+The taper writes 32 passing rows or the 16 alternating passing
+rows. Per-visit output masks, final Z, full color and depth hashes,
+memory guards, RI words and raw acknowledgement are retained.
+
+The stationary 12-to-16 step costs +10,263…+10,857 Count passing
+and +11,512…+11,814 rejected at raw MI.DP. At 12 pixels the X+1
+stationary contrast lies in −105…+201, although the rows move from
+three to four touched qwords. Both 12-pixel moving bands also touch
+four qwords per row. Their passing residuals against the stationary
+four-qword anchor are +8,537…+8,840 for the one-pixel step and
++7,384…+7,593 for the four-pixel step. The mid-list CURRENT
+residuals are already +3,061…+3,470 and +2,672…+2,894.
+
+At 16 pixels the stationary X+1 passing contrast is +4,313…+4,713
+at raw MI.DP. For the four-pixel moving step, passing costs
++663…+1,257 Count and rejection saves 3,546–3,847 Count against
+their aligned stationary controls. Alternating rejection in the
+32-row taper saves 6,905–7,208 Count. The stationary row weights
+leave sizeable residuals under both nominal and swept coverage.
+Any service rule needs information beyond the number of geometric
+qwords each row touches. The packet leaves the internal RDRAM
+requests and their order unresolved.
+
+The Mupen reference and the ares reference device objects preserve
+all 128 command hashes, settled hashes, and row masks. Their worst
+timing misses are −7,702 and −7,690 Count respectively. The ares
+selected packet frontend stops at its fixed budget. DSW2 uses
+the previously verified DSW1 extended host with the same selected
+device objects, under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+The integrated ROM from `8464e0af` has SHA-256
+`5fa78b1bfb5188a8216ddd2af041bcc5906217cc7cef07365fccba7c81bd549d`.
+Cold Default and same-boot warm `ALL` each pass 1,329 rows with
+254 expected skips and no inherited verdict changes. The host suite
+ran 165 tests with nine optional optical skips. The shared header
+commit builds independently with identical loaded bytes to main
+apart from the displayed revision.
