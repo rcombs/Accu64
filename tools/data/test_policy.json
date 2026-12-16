@@ -1114,6 +1114,7 @@
     {"id": 1542, "name": "rdp.queued-draw-refill-crossover", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1543, "name": "sp.imem-dmem-pressure", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1545, "name": "rdp.moving-depth-span-width", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 1546, "name": "rdp.loadblock-joint-cadence", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

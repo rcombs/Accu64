@@ -192,11 +192,43 @@ accu_lcp_rsp:
     lw      $s1,LCP_SP_ARG_LOCAL($zero)
     lw      $s2,LCP_SP_ARG_LEN($zero)
     lw      $s3,LCP_SP_ARG_STRIDE($zero)
+#ifdef ACCU_LCP_CADENCE
+    move    $s4,$zero
+#else
     ori     $s4,$zero,LCP_SP_COUNT
+#endif
     move    $s5,$zero
     move    $s6,$zero
     move    $s7,$zero
     ori     $t3,$zero,0x400 /* SET_SIG0 */
+#ifdef ACCU_LCP_CADENCE
+    .macro cadence_slot
+    mtc0    $s1,$0
+    mtc0    $s0,$1
+    nop                     /* RD_LEN at the same PC for this slot in every arm. */
+    .word   0x0c000000 | ((SCA_RSP_PC + (.Lslot_body - accu_lcp_rsp)) / 4)
+     addiu  $s4,$s4,0       /* Patched to count an active read. */
+    addiu   $s0,$s0,0       /* Advance the donor only after an active read. */
+    .endm
+
+    .globl accu_lcp_rsp_first
+accu_lcp_rsp_first:
+    .rept LCP_SP_COUNT
+    cadence_slot
+    .endr
+    .set accu_lcp_rsp_offer,accu_lcp_rsp_first+8
+    sw      $s5,LCP_SP_DONE($zero)
+    sw      $s6,LCP_SP_SUM($zero)
+    sw      $s7,LCP_SP_OVERRUN($zero)
+    sw      $s4,LCP_SP_READS($zero)
+accu_lcp_rsp_break:
+    break   0
+     nop
+.Lslot_body:
+    bnez    $s5,.Lrunway
+     ori    $t0,$zero,LCP_SP_RUNWAY-1
+    mtc0    $t3,$4
+#else
 .Ldescriptor:
     mtc0    $s1,$0
     mtc0    $s0,$1
@@ -205,6 +237,7 @@ accu_lcp_rsp_offer:
     bnez    $s5,.Lrunway
      ori    $t0,$zero,LCP_SP_RUNWAY
     mtc0    $t3,$4
+#endif
 .Lrunway:
     addiu   $t0,$t0,-1
     bnez    $t0,.Lrunway
@@ -219,6 +252,10 @@ accu_lcp_rsp_offer:
     lw      $t2,SCA_RSP_READ_LOCAL($zero)
     addiu   $s5,$s5,1
     addu    $s6,$s6,$t2
+#ifdef ACCU_LCP_CADENCE
+    jr      $ra
+     nop
+#else
     bne     $s5,$s4,.Ldescriptor
      addu   $s0,$s0,$s3
     sw      $s5,LCP_SP_DONE($zero)
@@ -227,5 +264,6 @@ accu_lcp_rsp_offer:
 accu_lcp_rsp_break:
     break   0
      nop
+#endif
 accu_lcp_rsp_end:
     .set pop

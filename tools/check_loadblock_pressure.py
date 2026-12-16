@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Decode LCP1 and compare pressure within matched reciprocal launch phases."""
+"""Decode LoadBlock pressure and compare matched reciprocal launch phases."""
 
 from argparse import ArgumentParser
 from pathlib import Path
 from struct import Struct
 import json
 
+from scope_mailbox import decode as decode_mailbox
 
 HEADER_NAMES = (
     "magic version count completed errors stride per_visit command command_end primer scan resident color depth "
@@ -26,9 +27,11 @@ ROW_NAMES = (
 HEADER = Struct(">4s40I")
 ROW = Struct(">78I")
 PILOT_ROW = Struct(">72I")
+CADENCE_ROW = Struct(">79I")
 PILOT_FIELDS = {"tmem_at_close", "close_mi", "close_dp", "close_sp", "drain_lo", "drain_hi"}
 OBSERVERS = ("quiet", "current", "irq", "mid-tmem", "sp-start", "sp-end")
 DMA = ("local", "read", "write")
+CADENCES = ("local", "read", "alternate", "dense")
 
 
 def delta(a, b):
@@ -44,21 +47,36 @@ def anchored(row, lo, hi, anchor):
 
 
 def decode(data):
+    mailbox = None
+    if data.startswith(b"ASMB"):
+        mailbox, data = decode_mailbox(data)
+    if len(data) < HEADER.size:
+        raise ValueError("Short LoadBlock pressure header")
     packet = dict(zip(HEADER_NAMES, HEADER.unpack_from(data), strict=True))
-    if packet["magic"] != b"LCP1" or (packet["version"], packet["stride"]) not in ((2, ROW.size), (1, PILOT_ROW.size)):
-        raise ValueError("Unknown LCP1 packet format")
+    format_key = packet["magic"], packet["version"], packet["stride"]
+    formats = {
+        (b"LCP1", 2, ROW.size): (1540, ROW, ROW_NAMES, DMA),
+        (b"LCP1", 1, PILOT_ROW.size): (1540, PILOT_ROW,
+                                     [name for name in ROW_NAMES if name not in PILOT_FIELDS], DMA),
+        (b"LCP2", 1, CADENCE_ROW.size): (1546, CADENCE_ROW, [*ROW_NAMES, "sp_reads"], CADENCES),
+    }
+    if format_key not in formats:
+        raise ValueError("Unknown LoadBlock pressure packet format")
+    test_id, layout, names, dma_names = formats[format_key]
+    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (test_id, 0, 0):
+        raise ValueError("Wrong LoadBlock pressure mailbox selector")
     if packet["count"] != 2 * packet["per_visit"] or packet["completed"] > packet["count"]:
         raise ValueError("Invalid LCP1 row count")
-    layout = ROW if packet["stride"] == ROW.size else PILOT_ROW
-    names = ROW_NAMES if layout == ROW else [name for name in ROW_NAMES if name not in PILOT_FIELDS]
     if len(data) != HEADER.size + packet["completed"] * layout.size:
         raise ValueError("LCP1 byte count does not match the declared rows")
-    packet["magic"] = "LCP1"
+    packet["magic"] = packet["magic"].decode()
     rows = packet["rows"] = []
     for words in layout.iter_unpack(data[HEADER.size:]):
         r = dict(zip(names, words, strict=True))
+        if r["observer"] >= len(OBSERVERS) or r["dma"] >= len(dma_names):
+            raise ValueError("Unknown observer or SP treatment")
         r["observer"] = OBSERVERS[r["observer"]]
-        r["dma"] = DMA[r["dma"]]
+        r["dma"] = dma_names[r["dma"]]
         r["settled_tmem"] = (r["tmem_after"] - r["tmem_before"]) & 0xffffff
         r["end_open_count"] = anchored(r, "offer_lo", "offer_hi", "edge")
         r["release_open_count"] = anchored(r, "release_lo", "release_hi", "edge")
@@ -80,6 +98,9 @@ def decode(data):
             r["partial_tmem"] = (r["hit_value"] - r["tmem_before"]) & 0xffffff
         if r["observer"] == "sp-start" and r["hit_hi"]:
             r["busy_at_start_sample"] = bool(r["hit_value"] & 4)
+        if r["observer"] == "sp-end" and "event_count" in r:
+            r["sp_release_to_break_count"] = subtract(
+                r["event_count"], anchored(r, "release_lo", "release_hi", "offer"))
         rows.append(r)
     return packet
 
@@ -167,12 +188,57 @@ def summarize(packet):
             interaction["event_count"] = subtract(subtract(spans[0], spans[1]), subtract(spans[2], spans[3]))
             interaction["has_censored_event"] = any(r["left_censored"] or r.get("observer_closed_before_hit") for r in flattened)
         interactions[f"{visit}/{width}/{observer}/{dma}"] = interaction
-    return {"pairs": paired, "overlap": overlaps, "interactions": interactions}
+    summary = {"pairs": paired, "overlap": overlaps, "interactions": interactions}
+    if packet["magic"] == "LCP2":
+        summary["cadence"] = compare_cadence(rows, paired, interactions)
+    return summary
+
+
+def compare_cadence(rows, paired, interactions):
+    results = {}
+    for visit, width, observer, clean, dma, upload in rows:
+        if dma not in ("alternate", "dense") or not upload:
+            continue
+        for reference in ("read", "alternate"):
+            if dma == reference:
+                continue
+            names = [f"{visit}/{width}/{observer}/{clean}/{cadence}" for cadence in (dma, reference)]
+            a, b = [paired.get(name) for name in names]
+            if a is None or b is None:
+                continue
+            cohort = [rows[(visit, width, observer, clean, cadence, actual)]
+                      for cadence in (dma, reference) for actual in (0, 1)]
+            phase = joint_phase(cohort)
+            contrast = {
+                "phase": phase,
+                "upload_minus_masked_tmem_delta": a["tmem_upload_minus_nop"] - b["tmem_upload_minus_nop"],
+                "reads": [r["sp_reads"] for r in cohort],
+                "overruns": [r["sp_overrun"] for r in cohort],
+                "cpu_loads": [r["cpu_loads"] for r in cohort],
+            }
+            endpoint = "event_upload_minus_nop_count"
+            if endpoint in a and endpoint in b:
+                contrast["event_delta_count"] = subtract(a[endpoint], b[endpoint])
+                contrast["has_censored_event"] = a["has_censored_event"] or b["has_censored_event"]
+            if all("partial_tmem" in r for r in cohort):
+                contrast["mid_phase"] = max(r["cut_count"][0] for r in cohort) <= min(
+                    r["cut_count"][1] for r in cohort)
+                contrast["mid_delta_tmem"] = a["mid_upload_minus_nop"] - b["mid_upload_minus_nop"]
+            ia, ib = [interactions.get(f"{visit}/{width}/{observer}/{cadence}") for cadence in (dma, reference)]
+            if clean and ia and ib:
+                warm = [rows[(visit, width, observer, 0, cadence, actual)]
+                        for cadence in (dma, reference) for actual in (0, 1)]
+                contrast["interaction_phase"] = joint_phase((*cohort, *warm))
+                contrast["interaction_delta_tmem"] = ia["tmem"] - ib["tmem"]
+                if "event_count" in ia and "event_count" in ib:
+                    contrast["interaction_delta_count"] = subtract(ia["event_count"], ib["event_count"])
+            results[f"{names[0]}-{reference}"] = contrast
+    return results
 
 
 def check(packet):
     if packet["errors"] or packet["completed"] != packet["count"]:
-        raise ValueError("LCP1 failed or incomplete guest capture")
+        raise ValueError("LoadBlock pressure capture failed or is incomplete")
     rows = packet["rows"]
     n = packet["per_visit"]
     keys = ("bytes", "dxt", "source", "upload", "clean", "dma", "observer")
@@ -182,6 +248,11 @@ def check(packet):
     for r in rows:
         if r["flags"] or r["raw_mi"] & 0x21 != 0x21 or r["ack"] & 0x21 or r["sp_count"] != packet["descriptors"]:
             raise ValueError("LCP1 failed a per-visit guard")
+        if packet["magic"] == "LCP2":
+            n = packet["descriptors"]
+            expected = {"local": 0, "read": n, "alternate": n // 2, "dense": n // 2}
+            if (r["bytes"], r["dxt"], r["sp_reads"]) != (2048, 256, expected[r["dma"]]):
+                raise ValueError("LCP2 unexpected descriptor count or upload shape")
 
 
 def main():

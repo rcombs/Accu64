@@ -37,4 +37,19 @@
 #define LCP_SP_SUM 0x14
 #define LCP_SP_OVERRUN 0x18
 
+#define LCP_SP_READS 0x1c
+#define LCP_SP_SLOT_BYTES 24
+
+#ifdef ACCU_LCP_CADENCE
+#define accu_lcp_cpu accu_lcp_cadence_cpu
+#define accu_lcp_cpu_end accu_lcp_cadence_cpu_end
+#define accu_lcp_end_offer accu_lcp_cadence_end_offer
+#define accu_lcp_cpu_lw accu_lcp_cadence_cpu_lw
+#define accu_lcp_rsp accu_lcp_cadence_rsp
+#define accu_lcp_rsp_offer accu_lcp_cadence_rsp_offer
+#define accu_lcp_rsp_break accu_lcp_cadence_rsp_break
+#define accu_lcp_rsp_end accu_lcp_cadence_rsp_end
+#define accu_lcp_rsp_first accu_lcp_cadence_rsp_first
+#endif
+
 #endif
