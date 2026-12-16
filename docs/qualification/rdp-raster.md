@@ -6013,3 +6013,77 @@ and `5238f426238a78594dabae058b8a38a3fe6999331487ab2d83551e2b026d51d1`.
 Cold Default and same-boot warm ALL each complete 1,318 rows
 with no verdict changes from main. Test #395 measures 123,641
 and 122,751 Count within its existing 120,000…132,000 range.
+
+## HRE1 refill predecessor and horizontal end
+
+[HRE1](../rdp.md#hre1-refill-predecessor-and-horizontal-end)
+completes all 400 guarded visits on each of two direct-SC64 NTSC
+Expansion Pak cold boots. All 232 single-load and 12 train
+contrasts per boot have intersecting VI-relative opening
+intervals across their arms. The intervals are derived from the
+raw preceding and following VI_CURRENT samples. Across both
+boots the final priming stamp leads demand opening by
+4,032–4,180 Count. RI words are endpoint snapshots.
+
+The cached demand LW remains at `0x801ea164`, reading
+`0x422800`. The resident span is 2 Count throughout. With
+H_START closed, the invalid-target demand takes 22–23 Count
+after the `0x424800` prime and 18–19 after the `0x422810`
+prime. The signed −5…−3 Count difference holds in all 24
+same-visit, same-initial-RI cold pairs on each boot.
+
+| Programmed gate | Unshifted visible excess, other-page prime | Unshifted visible excess, same-page prime | Lead 140, early minus late end |
+| ---: | ---: | ---: | ---: |
+| 1208 | −1…+1 | 0 | −11…−2 |
+| 1256 | 0…+23 | 0 | −1…0 |
+| 1264 | +15…+21 | −1…0 | +23…+24 |
+| 1272 | +6…+13 | +17…+18 | +10…+15 |
+| 1280 | +1…+7 | +9…+12 | +5…+9 |
+
+The first two columns are open minus closed at each prime,
+after subtracting the resident span. Matching the initial RI
+word between the two cold open prime arms retains 23 of the
+24 pairs per boot. In that stratum same page minus other
+page is −24…−18 at gate 1264 and +1…+7 at 1272. The
++16 window also shows a prime-dependent response around
+1200–1216, with wider variation between boots.
+
+The early-end arm changes 780 to 748 while holding lead 140.
+Its later excess is +23…+24 Count over closed at gate 1264,
+also +23 with equal initial RI between the two cold arms on
+both boots. The normal lead 108 with end 748 has its excess
+earlier on some reciprocal visits at +1256. The direct
+end-748/end-780 cold pairs sample different initial RI words.
+The closed comparisons retain the earlier endpoint capture
+and the edge brackets leave the exact initiating request open.
+
+The five-load train begins at the same cold LW and brackets
+the tail independently. At gates 1184, 1208 and 1248 the
+first load's visible contrast is within one Count of zero.
+The whole alternating train adds +12…+16 Count with open
+VI, while the resident-tail train stays within one Count of
+zero. Subtracting the resident-tail contrast from the
+alternating contrast after the first close gives +12…+16
+Count there. At gates 1264 and 1272 the additional tail
+contrast is −1…+1, with most of the visible cost already
+present at the first close. This control uses four successive
+clean replacements after the first refill, at the two fixed
+physical pages `0x422800` and `0x424800`.
+
+Both selected emulators complete 400 guarded visits under
+lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares reproduces the absolute closed timings and gives 25 Count
+for both open primes and both shifted ends across the sweep.
+Its after-first train interaction is +4…+6 Count. Mupen's
+single refills all take 25–26 Count, its alternating train
+takes 127 Count in both beam states, and its after-first
+interaction varies from −2 to +1 Count.
+
+Scoped ROM SHA-256
+`1951ff1a9b546e260936a031903d192ec0a82b9237d880a4e49d5d55cf640d71`.
+Cold raw packet SHA-256 values
+`826123d1bbebff5d93764e7861b55b4ff32e3999d5dca484f99b2ea6f1b1b122`
+and `5cc8ec5caeb1604188ebf3465c22381b7fe39c2aedbe8370b0863ff9859a6490`.
+Cold Default and same-boot warm ALL each complete 1,318 rows
+with all verdicts matching main. Test #395 measures 123,648
+and 122,750 Count within its existing range.
