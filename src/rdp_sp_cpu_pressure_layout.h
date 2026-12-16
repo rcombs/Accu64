@@ -1,0 +1,35 @@
+#ifndef ACCU_RDP_SP_CPU_PRESSURE_LAYOUT_H
+#define ACCU_RDP_SP_CPU_PRESSURE_LAYOUT_H
+
+#define SCP_I_WARM 0
+#define SCP_I_CONFLICT 1
+#define SCP_D_WARM 2
+#define SCP_D_CLEAN 3
+#define SCP_D_DIRTY 4
+#define SCP_MODES 5
+#define SCP_STEPS 8
+#define SCP_TAP_AGE 6000
+
+#define SCP_MODE 0
+#define SCP_TAP_AGE_INPUT 4
+#define SCP_D_FIRST 8
+#define SCP_D_SECOND 12
+#define SCP_D_MASK 16
+#define SCP_D_STORE 20
+#define SCP_TARGETS 24
+#define SCP_STAGE 56
+#define SCP_EDGE 60
+#define SCP_END 76
+#define SCP_RELEASE 84
+#define SCP_SP 92
+#define SCP_WORK 112
+#define SCP_TAP 124
+#define SCP_BEAM_AFTER 140
+#define SCP_A_TAGS 144
+#define SCP_OPEN_TAGS 160
+#define SCP_CLOSE_TAGS 192
+#define SCP_D_OPEN_TAGS 224
+#define SCP_D_CLOSE_TAGS 232
+#define SCP_SAMPLE_BYTES 240
+
+#endif

@@ -62,6 +62,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_PARCEL_LENGTH, ACCU_RDP_PUBLICATION_SP_PARCEL_LENGTH, 1, "SP parcel length and VI phase"},
     {ACCU_RDP_PUBLICATION_SP_WRITE_QUEUE_ADMISSION, ACCU_RDP_PUBLICATION_SP_WRITE_QUEUE_ADMISSION, 1, "SP queued write admission"},
     {ACCU_RDP_PUBLICATION_MIXED_TILE_PAIRS, ACCU_RDP_PUBLICATION_MIXED_TILE_PAIRS, 1, "Blank tile pairs with mixed SP"},
+    {ACCU_RDP_PUBLICATION_SP_CPU_PRESSURE, ACCU_RDP_PUBLICATION_SP_CPU_PRESSURE, 1, "SP service under CPU refills"},
 };
 
 static const struct accu_parameters parameters_1510 = {
