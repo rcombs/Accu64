@@ -239,7 +239,7 @@ def decode(raw):
         for advance in ADDRESS_ADVANCES:
             subset = [r for r in rows if r["address_advance"] == advance]
             windows.extend(dict(address_advance=advance, **window)
-                           for window in second_windows(subset, h["second_rdram"], h["second_bytes"]))
+                           for window in second_windows(subset, h["second_rdram"], h["second_bytes"], staging=True))
             marks.extend(dict(address_advance=advance, **marker) for marker in second_markers(subset))
         report["cursor_windows"] = windows
         report["second_marker_contrasts"] = marks
@@ -304,7 +304,7 @@ def markers(rows):
     return comparisons
 
 
-def second_windows(rows, base, length):
+def second_windows(rows, base, length, *, staging=False):
     groups = {}
     for r in rows:
         if r["observer_name"] == "local_cursor" and not r["errors"] and "release" in r:
@@ -314,12 +314,22 @@ def second_windows(rows, base, length):
     for (visit, width, gap), group in sorted(groups.items()):
         ordered = sorted(group, key=lambda r: r["cut"])
         entry = next((r for r in ordered if base <= r["local_value"] <= base + length), None)
-        results.append(dict(
+        first_end = next((r for r in ordered if r["local_value"] == base + length), None)
+        end = first_end
+        if staging:
+            # The isolated +1 tap can echo an end address before later taps see the base.
+            last_nonterminal = next((i for i in reversed(range(len(ordered)))
+                                     if ordered[i]["local_value"] != base + length), -1)
+            end = next(iter(ordered[last_nonterminal + 1:]), None)
+        window = dict(
             visit=visit, width=width, gap=gap,
             first_in_second_window=cursor_boundary(ordered, entry),
             first_second_base_slot=next((r["cut"] for r in ordered if r["local_value"] == base), None),
-            second_end=cursor_boundary(ordered, next((r for r in ordered if r["local_value"] == base + length), None)),
-        ))
+            second_end=cursor_boundary(ordered, end),
+        )
+        if staging:
+            window["first_end_value"] = cursor_boundary(ordered, first_end)
+        results.append(window)
     return results
 
 
