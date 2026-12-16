@@ -10355,3 +10355,44 @@ than at an assumed cursor timestamp. Timing remains diagnostic.
 python3 -B tools/scope_mailbox.py select accu64.z64 pfg1.z64 1538
 python3 -B tools/check_sp_page_first_grant.py mailbox.bin > decoded.json
 ```
+
+### LCP1 mapped LoadBlock under CPU and SP traffic
+
+Select **rdp.loadblock-cpu-sp-pressure** on demand or send `RUN 1540`
+followed by `RAW 1540`. The standard optical viewer and cold mailbox
+use the same LCP1 packet.
+
+Four mapped LPO1 command groups contain either zero-origin RGBA16
+LoadBlocks or NoOps in their LoadSync and LoadBlock slots. The primary
+commands use tile 7 at TMEM zero, source `0x57d1c0`, 3,200 bytes and
+DXT 103. The holdout uses `0x57d1c8`, 2,048 bytes and DXT 256. Within
+each pair, command length, source, output addresses and FullSync remain
+fixed. No draw runs during the measured list. A separate copy witness
+after both devices drain reads from the uploaded part of TMEM and from
+a resident word outside either upload.
+
+Visible NTSC RGBA16 scanout holds H_START at `0x006c02ec`. The fixed
+sampler offers END at half-line 192 plus 576 Count and clears SP HALT at
+plus 640 Count. The CPU repeats the same eight dependent cached LWs on
+resident lines or alternating tags at one index. It reports completed
+loads and opening and closing tag values. The RSP uses a common
+descriptor slot for a local sham, disjoint 320-byte RDRAM-to-DMEM reads,
+or 8-byte DMEM-to-RDRAM writes. The per-slot runway is fixed across
+these arms. The trailing BUSY wait accounts for any overrun. The packet
+retains the completed descriptor count, payload hash, guard checks and
+final cursors.
+
+The quiet visitor reads DPC_TMEM before the launch and after settling.
+Independent visitors sample terminal CURRENT, raw MI.DP, one in-flight
+DPC_TMEM cut, the first SP signal and raw MI.SP at BREAK. The signal
+follows the first descriptor slot and bounds its issue in a separate
+visit. Register reads in those visits can affect the clock and CPU
+load count. The decoder records missed observation windows and keeps
+the pressure-stop and drain timestamps. RI is observed before launch and after both devices
+settle. The timing grade uses the settled quiet DPC_TMEM
+deltas and their paired pressure contrasts.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lcp1.z64 1540
+python3 -B tools/check_loadblock_pressure.py raw.bin --check --rows
+```
