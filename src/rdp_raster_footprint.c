@@ -461,6 +461,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_no_z_freeze.inc"
 #include "rdp_span_buffer_coherency.inc"
 #include "rdp_fixed_span_length.inc"
+#include "rdp_mixed_tile_pairs.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -553,6 +554,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_span_buffer_coherency(result);
     else if (profile == ACCU_RDP_PUBLICATION_FIXED_SPAN_LENGTH)
         raster_fixed_span_length(result);
+    else if (profile == ACCU_RDP_PUBLICATION_MIXED_TILE_PAIRS)
+        raster_mixed_tile_pairs(result);
     else
         edge_coverage_dispatch(result);
 }
