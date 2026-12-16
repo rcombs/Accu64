@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode RWS1 row-width, CPU-refill and RSP BUSY-phase comparisons."""
+"""Decode RWS1 row-width and RWP1 page-order comparisons."""
 
 import argparse
 from collections import Counter
@@ -29,22 +29,39 @@ ROW = Struct(f">{len(ROW_FIELDS) + len(CLOCK_FIELDS) + len(EXTRA) + 64}I")
 PHASES = 3
 REPETITIONS = 64
 ARMS = len(PROFILES) * (1 + PHASES) + len(SINGLES)
+PAGE_WIDTHS = (32, 128, 200, 216)
+PAGE_ORDERS = (
+    ("stride1024+64", 0x460040, 1024, 0),
+    ("stride1024+1088", 0x460440, 1024, 0),
+    ("stride2048+64", 0x460040, 2048, 0),
+    ("repeat+64", 0x460040, 0, 0),
+    ("repeat+1088", 0x460440, 0, 0),
+    ("same-page-alternate", 0x460040, 0, 1024),
+    ("reverse1024", 0x46FC40, -1024, 0),
+    ("stride512+64", 0x460040, 512, 0),
+)
+PAGE_ARMS = len(PAGE_ORDERS) * len(PAGE_WIDTHS) * PHASES
 
 
 def decode(raw):
+    info = None
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
-        if (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, 51, 0, "RWS1"):
-            raise ValueError("expected the #1510 RWS1 mailbox")
     if len(raw) < HEADER.size:
-        raise ValueError("short RWS1 header")
+        raise ValueError("short SP row header")
     h = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
-    if (h["magic"], h["version"], h["count"], h["stride"], h["phases"], h["repetitions"],
-        h["profiles"], h["singles"]) != (0x52575331, 1, 2 * ARMS, ROW.size, PHASES, REPETITIONS,
-                                         len(PROFILES), len(SINGLES)):
-        raise ValueError("unexpected RWS1 format")
+    if h["magic"] not in (0x52575331, 0x52575031):
+        raise ValueError("expected RWS1 or RWP1")
+    page_order = h["magic"] == 0x52575031
+    scope = "RWP1" if page_order else "RWS1"
+    arms, profiles, singles = (PAGE_ARMS, len(PAGE_ORDERS), 0) if page_order else (ARMS, len(PROFILES), len(SINGLES))
+    if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, 53 if page_order else 51, 0, scope):
+        raise ValueError(f"expected the #1510 {scope} mailbox")
+    if (h["version"], h["count"], h["stride"], h["phases"], h["repetitions"],
+        h["profiles"], h["singles"]) != (1, 2 * arms, ROW.size, PHASES, REPETITIONS, profiles, singles):
+        raise ValueError(f"unexpected {scope} format")
     if h["completed"] > h["count"] or len(raw) != HEADER.size + h["completed"] * ROW.size:
-        raise ValueError("invalid RWS1 packet length")
+        raise ValueError(f"invalid {scope} packet length")
     rows = []
     clock_end = len(ROW_FIELDS) + len(CLOCK_FIELDS)
     extra_end = clock_end + len(EXTRA)
@@ -53,22 +70,27 @@ def decode(raw):
         s = dict(zip(CLOCK_FIELDS, values[len(ROW_FIELDS):clock_end], strict=True))
         r.update(zip(EXTRA, values[clock_end:extra_end], strict=True))
         r["clock"] = s
-        visit, arm = divmod(index, ARMS)
+        visit, arm = divmod(index, arms)
         if visit:
-            arm = ARMS - 1 - arm
-        group, profile = divmod(arm, len(PROFILES))
-        single = group > PHASES
-        if single:
-            profile = SINGLES[profile]
-        direction, width = PROFILES[profile]
-        phase = max(0, group - 1) if not single else 0
-        repetitions = 1 if single else REPETITIONS
+            arm = arms - 1 - arm
+        group, profile = divmod(arm, profiles)
+        if page_order:
+            phase, width_index = divmod(group, len(PAGE_WIDTHS))
+            direction, width, repetitions, mode = 1, PAGE_WIDTHS[width_index], REPETITIONS, 0
+        else:
+            single = group > PHASES
+            if single:
+                profile = SINGLES[profile]
+            direction, width = PROFILES[profile]
+            phase = max(0, group - 1) if not single else 0
+            repetitions = 1 if single else REPETITIONS
+            mode = int(group == 1)
         descriptors = repetitions if direction else 0
         if (r["visit"], r["arm"], r["profile"], r["mode"], r["direction"], r["width"],
             r["phase"], r["repetitions"], r["descriptors"], r["bytes"]) != (
-                visit, arm, profile, int(group == 1), direction, width, phase,
+                visit, arm, profile, mode, direction, width, phase,
                 repetitions, descriptors, descriptors * width):
-            raise ValueError(f"wrong RWS1 reciprocal order at row {index + 1}")
+            raise ValueError(f"wrong {scope} reciprocal order at row {index + 1}")
         r["stimulus"] = f"{STIMULUS[direction]}{width}" if direction else "dry"
         r["cpu"] = "clean" if r["mode"] else "warm"
         r["polls"] = list(values[extra_end:])
@@ -82,8 +104,44 @@ def decode(raw):
             r["poll_histogram"] = dict(sorted(Counter(counts).items()))
             first_slot = h["issue_to_poll"] + phase
             r["first_clear_slots"] = [first_slot + (n - 1) * h["poll_period"] if n else None for n in counts]
+        if page_order:
+            describe_page_order(r)
         rows.append(r)
-    return dict(h, rows=rows, sha256=sha256(raw).hexdigest(), contrasts=contrasts(rows))
+    report = dict(h, rows=rows, sha256=sha256(raw).hexdigest(),
+                  contrasts=page_contrasts(rows) if page_order else contrasts(rows))
+    if page_order:
+        report["scope"] = scope
+    return report
+
+
+def describe_page_order(row):
+    order, start, step, toggle = PAGE_ORDERS[row["profile"]]
+    addresses = [(start + i * step) ^ (toggle if i % 2 else 0) for i in range(REPETITIONS)]
+    row.update(order=order, source_start=start, source_step=step, source_xor=toggle,
+               source_addresses=addresses)
+    counts = {}
+    for previous, address, polls in zip(addresses[:-1], addresses[1:], row["polls"][1:], strict=True):
+        predecessor = "same" if previous >> 11 == address >> 11 else "different"
+        offset = address & 0x7ff
+        counts.setdefault(predecessor, {}).setdefault(offset, Counter())[polls] += 1
+    row["polls_by_predecessor_and_offset"] = counts
+
+
+def page_contrasts(rows):
+    controls = {(r["visit"], r["width"], r["phase"]): r for r in rows if r["profile"] == 0}
+    records = []
+    for row in rows:
+        control = controls.get((row["visit"], row["width"], row["phase"]))
+        if row["profile"] == 0 or not control or any(r["errors"] or "sp_complete" not in r for r in (row, control)):
+            continue
+        records.append(dict(visit=row["visit"], width=row["width"], phase=row["phase"],
+                            order=row["order"], arms=[row["arm"], control["arm"]],
+                            release=shared(row["release"], control["release"]),
+                            offer=shared(row["offer"], control["offer"]),
+                            equal_ri_before=row["ri_before"] == control["ri_before"],
+                            count=delta(row["sp_complete"], control["sp_complete"]),
+                            ordinal_poll_delta=[a - b for a, b in zip(row["polls"], control["polls"], strict=True)]))
+    return records
 
 
 def contrasts(rows):
@@ -114,17 +172,25 @@ def contrasts(rows):
 
 
 def check(data):
+    scope = data.get("scope", "RWS1")
     if data["errors"] or data["completed"] != data["count"] or any(r["errors"] for r in data["rows"]):
         bad = [(r["arm"], r["visit"], r["errors"]) for r in data["rows"] if r["errors"]]
-        raise ValueError(f"RWS1 completed {data['completed']}/{data['count']}, flags {data['errors']:#x}, rows {bad}")
+        raise ValueError(f"{scope} completed {data['completed']}/{data['count']}, flags {data['errors']:#x}, rows {bad}")
     if (data["source"], data["step"], data["max_bytes"], data["local"], data["beam"],
         data["issue_to_poll"], data["poll_period"]) != (0x460040, 1024, 544, 0x400, 192, 3, 3):
-        raise ValueError("RWS1 placement or poll layout differs")
+        raise ValueError(f"{scope} placement or poll layout differs")
     hashes = {}
     for row in data["rows"]:
         s = row["clock"]
         n = row["repetitions"]
-        key = row["profile"], n
+        key = row["profile"], row["width"], n
+        if scope == "RWP1":
+            last = row["source_addresses"][-1]
+            if row["sp_dram"] != last + row["width"] or any(
+                not 0x460000 <= address < 0x480000 or address & 7 or
+                (address & 0x7ff) + row["width"] > 2048 for address in row["source_addresses"]
+            ):
+                raise ValueError(f"RWP1 source or final cursor differs at arm {row['arm']}")
         payload = row["output_hash"], row["local_hash"], row["sum"]
         if (row["setup"] != 3 or s["stage"] != 3 or not s["iterations"] or row["groups"] != n or
             row["bad_payload"] or row["pending"] & 0x21 != 1 or row["ack"] & 0x21 or
@@ -133,7 +199,7 @@ def check(data):
             not all(row["polls"][:n]) or any(row["polls"][n:]) or
             (not row["direction"] and set(row["polls"][:n]) != {1}) or
             hashes.setdefault(key, payload) != payload):
-            raise ValueError(f"RWS1 witness mismatch in visit {row['visit']} arm {row['arm']}")
+            raise ValueError(f"{scope} witness mismatch in visit {row['visit']} arm {row['arm']}")
 
 
 def main():

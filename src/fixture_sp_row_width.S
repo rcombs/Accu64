@@ -6,7 +6,7 @@
     .section .rodata.accu64.after_scopes.final.126.sp_row_width,"a",@progbits
     .balign 16
     .globl accu_rws_rsp, accu_rws_rsp_end, accu_rws_issue, accu_rws_break
-    .globl accu_rws_poll, accu_rws_after_pad
+    .globl accu_rws_poll, accu_rws_after_pad, accu_rws_advance
 accu_rws_rsp:
     lw      $s0,RWS_ADDRESS($zero)
     lw      $s1,RWS_LENGTH($zero)
@@ -43,6 +43,7 @@ accu_rws_after_pad:
     lw      $t2,-3($t3)
     addu    $s7,$s7,$t1
     addu    $s7,$s7,$t2
+accu_rws_advance:
     addiu   $s0,$s0,RWS_STRIDE
     addiu   $s5,$s5,4
     addiu   $s2,$s2,-1
