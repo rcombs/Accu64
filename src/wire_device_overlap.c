@@ -1348,6 +1348,7 @@ __attribute__((cold)) static void emit_imem_break(struct text_chunk *chunk, over
 
 enum { PAIR_FIRST, PAIR_START, PAIR_PREFIX, PAIR_SP, PAIR_DP, PAIR_EVENTS };
 enum { PAIR_ARMS = 3, PAIR_DRAINED_GATE = 2 };
+enum { PAIR_PREFIX_POLL_PERIOD = 128 };
 
 struct dma_pair_trial {
     struct imem_dpc_edge edge[PAIR_EVENTS];
@@ -1377,7 +1378,7 @@ static void restore_dma_pair_overlap(void)
 }
 
 static bool dma_pair_wait(struct dma_pair_trial *r, unsigned state, uint32_t start,
-                          uint32_t last_clear, uint32_t prefix)
+                          uint32_t last_clear)
 {
     do {
         uint32_t status = *sp_status;
@@ -1397,8 +1398,7 @@ static bool dma_pair_wait(struct dma_pair_trial *r, unsigned state, uint32_t sta
                 return true;
         } else {
             bool observed = state == PAIR_FIRST ? (status & (SP_STATUS_SIG1 | SP_STATUS_DMA_BUSY)) == SP_STATUS_SIG1 :
-                            state == PAIR_START ? (status & SP_STATUS_SIG2) != 0 :
-                            dpc[DPC_CURRENT] == prefix && !(dpc[DPC_STATUS] & (START_VALID | END_VALID));
+                            (status & SP_STATUS_SIG2) != 0;
             if (observed) {
                 imem_dpc_capture(&r->edge[state], last_clear, TICKS_READ() - start, mi);
                 return true;
@@ -1411,6 +1411,28 @@ static bool dma_pair_wait(struct dma_pair_trial *r, unsigned state, uint32_t sta
     return false;
 }
 
+static __attribute__((noinline)) bool dma_pair_wait_prefix(struct imem_dpc_edge *edge, uint32_t start,
+                                                          uint32_t release, uint32_t prefix)
+{
+    uint32_t last_clear = release;
+    for (uint32_t cut = release + PAIR_PREFIX_POLL_PERIOD; cut < TICKS_FROM_MS(20);
+         cut += PAIR_PREFIX_POLL_PERIOD) {
+        uint32_t now;
+        do {
+            now = TICKS_READ() - start;
+        } while (now < cut);
+        const uint32_t mi = *mi_interrupt;
+        if (dpc[DPC_CURRENT] == prefix && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
+            imem_dpc_capture(edge, last_clear, TICKS_READ() - start, mi);
+            return true;
+        }
+        if (mi & (MI_SP | MI_DP))
+            return false;
+        last_clear = now;
+    }
+    return false;
+}
+
 static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
 {
     if (!prime_imem_dpc(base))
@@ -1418,7 +1440,7 @@ static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
     accu_dma_pair_stage(&dma_pair_geometry, base, pair_spacing[arm], arm == PAIR_DRAINED_GATE);
     uint32_t start = TICKS_READ();
     accu_rsp_yield_start(RSP_GFX_ENTRY, false);
-    if (!dma_pair_wait(r, PAIR_FIRST, start, 0, 0))
+    if (!dma_pair_wait(r, PAIR_FIRST, start, 0))
         goto timeout;
     r->first_mem = sp_regs[0];
     r->first_dram = sp_regs[1];
@@ -1428,7 +1450,7 @@ static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
     r->release = TICKS_READ() - start;
     *sp_status = SP_WSTATUS_SET_SIG0;
     dma_barrier();
-    if (!dma_pair_wait(r, PAIR_START, start, r->release, 0))
+    if (!dma_pair_wait(r, PAIR_START, start, r->release))
         goto timeout;
 
     const struct imem_dpc_edge *offer = &r->edge[PAIR_START];
@@ -1447,7 +1469,7 @@ static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
     *sp_status = SP_WSTATUS_SET_SIG0;
     dma_barrier();
     uint32_t prefix = range + 8, end = range + 16;
-    if (!dma_pair_wait(r, PAIR_PREFIX, start, release, prefix))
+    if (!dma_pair_wait_prefix(&r->edge[PAIR_PREFIX], start, release, prefix))
         goto timeout;
     const struct imem_dpc_edge *accepted = &r->edge[PAIR_PREFIX];
     if (accepted->start != range || accepted->end != prefix || (accepted->mi & (MI_SP | MI_DP)))
@@ -1456,7 +1478,7 @@ static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
     release = TICKS_READ() - start;
     *sp_status = SP_WSTATUS_CLEAR_SIG0;
     dma_barrier();
-    if (!dma_pair_wait(r, PAIR_SP, start, release, 0))
+    if (!dma_pair_wait(r, PAIR_SP, start, release))
         goto timeout;
     const struct imem_dpc_edge *dp = &r->edge[PAIR_DP];
     if (dp->start != range || dp->end != end || dp->current != end || (dp->status & DPC_BUSY) ||
