@@ -5277,3 +5277,54 @@ raw IRQ/ACK guards.
 The original PCR2 selector passes 380 functional visits on each sealed
 reference. Cold Default and warm ALL each pass 1,318 rows with unchanged
 outcomes against the qualified main base.
+
+## SWQ1 queued SP write and CPU read admission
+
+Two independent direct cold NTSC SummerCart64 boots with an Expansion
+Pak pass all 320 visits each. Scope ROM SHA-256
+`3712a4858019a105ed15dd82384a3d2a2a1e54d2024740c38e48637b04d5d56a`.
+The SWD1 CPU and RSP templates, queue patch and marker template are
+byte-identical. The warmed CPU release SW and LD remain at
+`0x801ea0cc` and `0x801ea158`. The first WR_LEN is at IMEM
+`0x5f0`. With gaps of eight or sixteen instruction slots, the
+second WR_LEN is at `0x610` or `0x630`. The inert second offer
+uses the same primary write and programming instructions.
+
+The CPU data taps are the successor head `0x470200`, tail
+`0x470250`, and untouched qword `0x470280` in the same 2 KiB
+row. The table groups the nominal +72 visits by their measured
+release-relative opening. Times are CP0 Count.
+
+| Opening bracket | Active successor head or tail | Active untouched qword | Inert data loads |
+|---|---|---|---|
+| +73…76 | 25 old at 19 Count | 12 sentinel at 19 Count | 19 Count |
+| +75…78 | 23 new at 29…30 Count | 12 sentinel at 29…30 Count | 18…19 Count |
+
+Both offer gaps and both reciprocal orders contribute to these two
+groups. All active head and tail reads are old at nominal +70 and
+new at +74. With either gap, the same-RI matched active-minus-inert
+penalty at +74 is +10…+11 Count on the untouched qword. It drops
+to +8…+9 at +76. These results support shared bus admission delay:
+the untouched word incurs the same stall while its payload remains
+constant. The observed openings overlap and leave the exact
+successor grant edge unresolved.
+
+Independent physical marker envelopes are +53…67 for the first
+offer and +58…77 or +63…87 for the active second offers. The
+separate +68/+72/+76 register visits show BUSY high and FULL clear
+when the second offer is active, and BUSY/FULL both clear with the
+offer inert. The independent cursor visits show `0x470258` and
+`0x470088` respectively. The cursor read itself takes 12…14
+Count. Its aperture and the earlier old-data reads remain separate.
+
+Both sealed emulators pass all 320 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+They return in 1…2 Count for both offer gaps. At nominal +72
+selected Ares always returns old destination data and selected Mupen
+always returns new. Ares observes BUSY high at two of twelve active
+register visits, Mupen at zero of twelve, and each console at twelve
+of twelve. The original SWL1 selector passes all 132 visits
+on each sealed stack.
+
+Cold Default and warm ALL pass 1,318 rows each with unchanged
+verdicts against qualified main.
