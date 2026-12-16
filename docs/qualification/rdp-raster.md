@@ -4952,3 +4952,53 @@ surface hash as the console.
 
 Cold Default and the subsequent warm ALL each retain all 1,318 rows
 with no outcome changes against the qualified main base.
+
+## SBC1 span-buffer coherency
+
+Two independent NTSC Expansion Pak direct SummerCart64 cold boots of
+`c42fbed787b577925f6596acb8ae5f14ea3b1ab32b44cfb09657c71d1edbe3f8`
+passed all 112 visits. The paired mode word differs by `0x00800000`
+at byte 56 of the generated command list. The existing NCC1 sampler
+is byte-identical at its installed address `0x801a8000`.
+
+All disjoint visits offer `0x227800` through `0x229800`. Both lengths
+and both modes have an early CURRENT of START +320 on both consoles.
+The shared absolute threshold is `0x227d48` and the independently
+watched RGBA16 word is at `0x581aac`. The shared cursor and color
+contrasts remain in the packet.
+
+The table uses signed CP0 Count for single-primitive minus
+multiple-primitive mode. The last column subtracts the 12-draw
+contrast from the 48-draw contrast within each visit order and
+intersecting beam/offer window. All four early cursor readings agree
+within every hardware comparison.
+
+| H_START | Witness | 12 draws | 48 draws | Extra contrast for 36 draws |
+|---|---|---:|---:|---:|
+| Closed | Terminal CURRENT | −14…+207 | +466…+686 | +259…+700 |
+| Closed | Raw MI.DP | +87…+297 | +471…+681 | +174…+594 |
+| Visible | Terminal CURRENT | −14…+399 | +370…+686 | −27…+604 |
+| Visible | Raw MI.DP | +87…+297 | +183…+488 | −114…+401 |
+
+For closed H_START, the terminal difference corresponds to a
+CPU-visible average of 7.2…19.4 Count per added draw. This interval
+includes command and raster service under the measured aperture.
+The programming manual's proposed idle cycles describe internal
+pipeline behavior. [N64 Programming Manual, Span Buffer Coherency](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro12/12-02.html)
+
+The separate half-alpha overlap observes `548d4c4b` at
+`0x58413c` and the green-only control observes `1cd71495` at the
+same word. Both pipeline modes give those words in this geometry.
+The packet preserves each mode's full image hash and both witness
+words independently.
+
+Selected ares and Mupen each pass all 112 functional visits under
+lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+At 48 draws with closed H_START, ares has a terminal contrast of
+−6,060…−5,842 Count and Mupen has +28,412…+28,611. Ares opens at
+START +480 in both modes. Mupen opens at START +1,096 in
+multiple-primitive mode and +456 in single-primitive mode. The
+archive keeps those early cursor differences with the timing data.
+
+Cold Default and warm ALL each cover 1,318 rows with unchanged
+outcomes against the qualified main base.

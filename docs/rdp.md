@@ -8891,3 +8891,6 @@ an independent settled geometry check for each variant.
 python3 -B tools/scope_mailbox.py select accu64.z64 sbc1.z64 1510 0000002a
 python3 -B tools/check_rdp_span_buffer_coherency.py --check 1510.bin > decoded.json
 ```
+
+See [the two-boot qualification](qualification/rdp-raster.md#sbc1-span-buffer-coherency)
+for the measured mode contrasts and overlap words.
