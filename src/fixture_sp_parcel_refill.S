@@ -149,48 +149,11 @@ accu_pcr_load:
     .space PCR_CODE_BYTES - (. - accu_pcr_cpu)
 accu_pcr_cpu_end:
 
-    .balign 16
-    .globl accu_pcr_rsp, accu_pcr_rsp_end, accu_pcr_rsp_offer, accu_pcr_rsp_break
-accu_pcr_rsp:
-    sw      $1,PCR_RSP_SAVED+0($zero)
-    sw      $2,PCR_RSP_SAVED+4($zero)
-    sw      $3,PCR_RSP_SAVED+8($zero)
-    sw      $4,PCR_RSP_SAVED+12($zero)
-    lw      $1,PCR_RSP_SAVED+16($zero)
-    ori     $2,$zero,PCR_LOCAL
-    .globl accu_pcr_rsp_length
-accu_pcr_rsp_length:
-    ori     $3,$zero,PCR_LENGTH-1
-    move    $4,$zero
-    .rept 41
-    nop
-    .endr
-    .globl accu_pcr_pre_marker
-accu_pcr_pre_marker:
-    nop                         /* Marker and operand only in separate witness visits. */
-    nop
-    nop
-    mtc0    $2,$0
-    mtc0    $1,$1
-accu_pcr_rsp_offer:
-    mtc0    $3,$2
-4:  mfc0    $1,$6
-    beqz    $1,5f
-     nop
-    b       4b
-     addiu  $4,$4,1
-5:  sw      $4,PCR_RSP_POLL_COUNT($zero)
-    .rept PCR_RSP_TAIL
-    nop
-    .endr
-    lw      $1,PCR_RSP_SAVED+0($zero)
-    lw      $2,PCR_RSP_SAVED+4($zero)
-    lw      $3,PCR_RSP_SAVED+8($zero)
-    lw      $4,PCR_RSP_SAVED+12($zero)
-    nop
-    nop
-accu_pcr_rsp_break:
-    break   0
-    nop
-accu_pcr_rsp_end:
+#define PARCEL_RSP_START accu_pcr_rsp
+#define PARCEL_RSP_END accu_pcr_rsp_end
+#define PARCEL_RSP_LENGTH accu_pcr_rsp_length
+#define PARCEL_RSP_OFFER accu_pcr_rsp_offer
+#define PARCEL_RSP_BREAK accu_pcr_rsp_break
+#define PARCEL_RSP_PRE_MARKER accu_pcr_pre_marker
+#include "sp_parcel_worker.inc"
     .set pop

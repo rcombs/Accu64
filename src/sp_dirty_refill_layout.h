@@ -1,0 +1,25 @@
+#ifndef ACCU64_SP_DIRTY_REFILL_LAYOUT_H
+#define ACCU64_SP_DIRTY_REFILL_LAYOUT_H
+
+#define DWC_CODE_BYTES 0x800
+#define DWC_SLED_SLOTS 144
+#define DWC_VICTIM_WORD 0x6d357a19
+
+#define DWC_ADDRESS 0
+#define DWC_VICTIM 4
+#define DWC_NEXT 8
+#define DWC_SHAM 12
+#define DWC_ENTRY 16
+#define DWC_DIRTY 20
+#define DWC_EDGE 24
+#define DWC_RELEASE 40
+#define DWC_DEMAND 48
+#define DWC_SUCCESSOR 60
+#define DWC_IRQ 72
+#define DWC_RAW_MI 92
+#define DWC_TAG 104
+#define DWC_BACKING 112
+#define DWC_SAVED_TAGS 120
+#define DWC_SAVED 128
+
+#endif
