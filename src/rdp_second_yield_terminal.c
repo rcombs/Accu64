@@ -83,6 +83,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_FIRST_REFILL_HANDOFF, ACCU_RDP_PUBLICATION_SP_FIRST_REFILL_HANDOFF, 1, "First CPU refill and SP page handoff"},
     {ACCU_RDP_PUBLICATION_SP_SECOND_ADDRESS_PHASE, ACCU_RDP_PUBLICATION_SP_SECOND_ADDRESS_PHASE, 1, "Outgoing SP address staging phase"},
     {ACCU_RDP_PUBLICATION_PRIMED_INSTRUCTION_EDGES, ACCU_RDP_PUBLICATION_PRIMED_INSTRUCTION_EDGES, 1, "Primed instruction refill edges"},
+    {ACCU_RDP_PUBLICATION_SP_VISIBLE_WRITE_PHASE, ACCU_RDP_PUBLICATION_SP_VISIBLE_WRITE_PHASE, 1, "SP write phase under scanout"},
 };
 
 static const struct accu_parameters parameters_1510 = {

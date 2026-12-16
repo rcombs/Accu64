@@ -162,7 +162,7 @@ static SCA_CODE unsigned sca_stage_rsp(bool enabled)
     return sca_arm_rsp();
 }
 
-static SCA_CODE unsigned sca_check_inputs(bool read, uint32_t observed_sum)
+static SCA_CODE unsigned sca_check_inputs(bool read, uint32_t observed_sum, unsigned groups)
 {
     const volatile uint32_t *const local_read = sca_dmem + SCA_RSP_READ_LOCAL / 4;
     const volatile uint32_t *const local_write = sca_dmem + SCA_RSP_WRITE_LOCAL / 4;
@@ -174,11 +174,12 @@ static SCA_CODE unsigned sca_check_inputs(bool read, uint32_t observed_sum)
         bad += src[-1] != SCA_GUARD || src[SCA_READ_BYTES / 4] != SCA_GUARD;
         for (unsigned word = 0; word < SCA_READ_BYTES / 4; ++word)
             bad += src[word] != sca_source_word(i, word);
-        sum += read ? sca_source_word(i, 0) : SCA_LOCAL;
+        if (i < groups)
+            sum += read ? sca_source_word(i, 0) : SCA_LOCAL;
     }
     bad += observed_sum != sum;
     for (unsigned word = 0; word < SCA_READ_BYTES / 4; ++word)
-        bad += local_read[word] != (read ? sca_source_word(SCA_GROUPS - 1, word) : (SCA_LOCAL ^ word));
+        bad += local_read[word] != (read ? sca_source_word(groups - 1, word) : (SCA_LOCAL ^ word));
     for (unsigned word = 0; word < SCA_LONG_BYTES / 4; ++word)
         bad += local_write[word] != sca_write_word(word);
 
@@ -187,7 +188,7 @@ static SCA_CODE unsigned sca_check_inputs(bool read, uint32_t observed_sum)
 
 static SCA_CODE void sca_payload(struct sca_row *r)
 {
-    unsigned bad = sca_check_inputs(r->dma, r->sp_sum);
+    unsigned bad = sca_check_inputs(r->dma, r->sp_sum, SCA_GROUPS);
     const volatile uint32_t *const dest = sca_ram(SCA_DEST);
     bad += dest[-1] != SCA_GUARD || dest[SCA_WRITES * SCA_DEST_STEP / 4] != SCA_GUARD;
     for (unsigned i = 0; i < SCA_WRITES; ++i) {

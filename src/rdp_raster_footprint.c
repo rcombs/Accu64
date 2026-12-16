@@ -464,6 +464,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_mixed_tile_pairs.inc"
 #include "rdp_sp_cpu_pressure.inc"
 #include "sp_row_width.inc"
+#include "sp_visible_write_phase.inc"
 #include "rsp_write_full_local.inc"
 #include "rsp_write_third_offer.inc"
 #include "sp_instruction_miss.inc"
@@ -538,6 +539,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_sp_descriptors(result, false);
     else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_DRAIN)
         raster_sp_descriptors(result, true);
+    else if (profile == ACCU_RDP_PUBLICATION_SP_VISIBLE_WRITE_PHASE)
+        raster_sp_visible_write_phase(result);
     else if (profile == ACCU_RDP_PUBLICATION_NO_Z_CREDIT)
         raster_no_z_credit(result);
     else if (profile == ACCU_RDP_PUBLICATION_NO_Z_TALL_CREDIT)

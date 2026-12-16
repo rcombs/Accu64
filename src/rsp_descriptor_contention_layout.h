@@ -9,6 +9,7 @@
 #define SDC_RSP_LENGTH 24
 #define SDC_RSP_FULL_COUNT 28
 #define SDC_OFFER_WORD 4
+#define SDC_POLL_TRACE 0x600
 #define SDC_HALF_BYTES (SCA_LONG_BYTES / 2)
 
 #endif
