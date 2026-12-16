@@ -66,7 +66,9 @@ def decode(data):
         if row["first"]["hi"]:
             row["observation"] = relative(row, row["first"]["lo"], row["first"]["hi"])
         if row["mode"] in (TERMINAL, IRQ) and row["first"]["hi"]:
-            row["event"] = relative(row, row["prior"]["lo"] or row["offer_lo"], row["first"]["hi"])
+            row["left_censored"] = not row["prior"]["hi"]
+            row["event"] = relative(row, row["prior"]["lo"] if not row["left_censored"]
+                                    else row["offer_lo"], row["first"]["hi"])
         rows.append(row)
 
     def treatment(r):
@@ -108,7 +110,12 @@ def comparisons(head, rows):
             subset = [r for r in rows if r["visit"] == visit and r["mode"] == MARKER
                       and r["draw"] and not r["flags"] and r["watch"] == head[address]]
             if subset:
-                report["markers"][f"{visit}:{address}"] = publication(subset)
+                marker = publication(subset)
+                marker["by_ri"] = {
+                    f"{ri:08x}": publication([r for r in subset if r["ri_before"] == ri])
+                    for ri in sorted({r["ri_before"] for r in subset})
+                }
+                report["markers"][f"{visit}:{address}"] = marker
 
     paired = {}
     for r in rows:
@@ -118,6 +125,15 @@ def comparisons(head, rows):
         paired.setdefault(key, {})[r["refill"]] = r
 
     changes = {}
+    endpoint_observations = []
+    for r in rows:
+        if "event" in r:
+            endpoint_observations.append({
+                "visit": r["visit"], "draw": bool(r["draw"]), "refill": bool(r["refill"]),
+                "age": r["age"], "observer": MODES[r["mode"]], "phase": r["phase"],
+                "interval": r["event"], "left_censored": r["left_censored"],
+            })
+    report["endpoints"] = endpoint_observations
     for (visit, draw, age, mode), arms in sorted(paired.items()):
         if set(arms) != {0, 1}:
             continue
@@ -134,6 +150,7 @@ def comparisons(head, rows):
         }
         if "event" in warm and "event" in refill:
             entry["event_refill_minus_warm"] = delta(refill["event"], warm["event"])
+            entry["left_censored"] = warm["left_censored"] or refill["left_censored"]
         if mode == QUIET:
             marker = report["markers"].get(f"{visit}:successor")
             if draw and marker and marker["monotone_window"] and marker["common_offer_phase"]:
@@ -141,8 +158,12 @@ def comparisons(head, rows):
                 first, last = marker["window"]
                 phased = entry["common_offer_phase"] and shared(
                     marker["common_offer_phase"], entry["common_offer_phase"])
-                if phased and slot["opening"][1] < first and slot["close"][0] > last:
-                    entry["straddles_publication_window"] = True
+                if phased:
+                    entry["intersects_publication_window"] = bool(shared(
+                        [slot["opening"][0], slot["close"][1]], marker["window"]))
+                    entry["straddles_publication_window"] = (
+                        slot["opening"][1] < first and slot["close"][0] > last
+                    )
         changes[visit, draw, age, mode] = entry
         report["pairs"].append(entry)
 
@@ -155,12 +176,18 @@ def comparisons(head, rows):
         common = shared(first["common_offer_phase"], sham["common_offer_phase"])
         if not common:
             continue
+        slots = zip(*(r["slots"] for r in (
+            paired[visit, 0, age, mode][0], paired[visit, 0, age, mode][1],
+            paired[visit, 1, age, mode][0], paired[visit, 1, age, mode][1],
+        )))
         entry = {
             "visit": visit, "age": age, "observer": MODES[mode], "common_offer_phase": common,
+            "opening_matched": [bool(shared(*(s["opening"] for s in slot))) for slot in slots],
             "interaction": [b - a for a, b in zip(sham["refill_minus_warm"], first["refill_minus_warm"])],
         }
         if "event_refill_minus_warm" in first and "event_refill_minus_warm" in sham:
             entry["event_interaction"] = delta(first["event_refill_minus_warm"], sham["event_refill_minus_warm"])
+            entry["left_censored"] = first["left_censored"] or sham["left_censored"]
         report["crossover"].append(entry)
     return report
 
