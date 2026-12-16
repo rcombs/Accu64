@@ -9286,3 +9286,40 @@ the independent BREAK interrupt.
 python3 -B tools/scope_mailbox.py select accu64.z64 rwp1.z64 1510 00000035
 python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
 ```
+
+### SWT1 third outgoing SP write admission
+
+Select **Third SP write admission** under #1510, or send
+`RUN 1510 00000036` followed by `RAW 1510`. SWT1 reuses the SWQ1
+and SWF1 resident writer and cached CPU sampler at the closed-beam
+half-line 192 aperture with a parked DPC. The first write is 128
+or 136 bytes from DMEM `0x200` to RDRAM `0x470000`. The second
+offers 88 bytes at slot +8 from `0x400` to `0x470200`. Slots
+are relative to the first WR_LEN at IMEM `0x5f0`.
+
+The 32-byte third descriptor stages DMEM `0x600` and physical
+`0x470400` at fixed slots +9/+10. Its WR_LEN sweeps +11 through
++16, with a +56 repeat using those addresses and a positive
+control that stages them at +54/+55. Separate quiet controls hold
+WR_LEN inert or remove the third staging. First-only visits also
+cross inert second staging at +6/+7 and +14/+15, including
+MEM-only and DRAM-only variants of the later pair. Each visit
+exports all 64 raw words from each destination. The guest checks
+the guards, local tags, the unchanged two-write and quiet
+first-only payloads, and the late re-staged transfer. Other
+payload differences are observations of admission and placement.
+
+The local FULL, BUSY, and DRAM_ADDR taps each run in separate
+visits. An independent CPU SP_DRAM_ADDR load uses Count offsets
++64 and +80 from HALT release, with its actual read bracket.
+Quiet and local-tap arms retain the cached Cause.IP2 BREAK
+bracket. The RSP writes its tap result after the original BUSY
+wait to the disjoint DMEM word `0x180`. The decoder checks the
+reciprocal arm order and reports tag runs, raw cursor values,
+beam and RI brackets, and whether a probe changes its quiet
+control's payload.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swt1.z64 1510 00000036
+python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
+```
