@@ -9368,6 +9368,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swt1.z64 1510 00000036
 python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
 ```
 
+### SWA1 third SP address-write order
+
+Select **Third SP address-write order** under #1510, or send
+`RUN 1510 00000039` followed by `RAW 1510`. The SWT1 CPU sampler,
+resident writer, first WR_LEN at IMEM `0x5f0`, and +8 successor
+slots are shared. The first write is 128, 136 or 176 bytes. The
+successor is 88 bytes. H_START stays closed and the DPC stays
+parked. Each schedule runs in two reciprocal visits.
+
+The active third descriptor retains its +56 WR_LEN. With DRAM_ADDR
+at +55, MEM_ADDR runs at +9 through +15 or at +54. With DRAM_ADDR
+at +9, MEM_ADDR runs at +10 through +15 or at +54. The original
++9/+10 pair has separate late MEM-only and DRAM-only rewrites.
+The inert-successor variants keep both second address writes and
+replace the +8 WR_LEN with a NOP.
+
+Independent marker visits keep the third length inert and set MI.SP
+at scalar slot +20. No-address, MEM-only, DRAM-only and both
+early-order controls reach that marker at the same PC. The worker
+continues through its original BUSY loop and BREAK. CPU Cause.IP2
+and Count bracket the marker or BREAK independently of the
+settled STATUS, PC, DMA registers, data and IRQ ACK. Each backing
+window retains all 64 words and identifies the distinct source tags
+from DMEM `0x200`, `0x400` and `0x600`. The decoder compares each
+marker with its same-width sham and reports bracket overlap, RI
+agreement, signed IRQ differences and the three payload windows.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swa1.z64 1510 00000039
+python3 -B tools/check_sp_write_third_address.py mailbox.bin > decoded.json
+```
+
 ### SIM1 one CPU instruction miss against an SP parcel
 
 Select **One CPU instruction miss vs SP parcel** under #1510, or
