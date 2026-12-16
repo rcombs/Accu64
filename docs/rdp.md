@@ -9736,8 +9736,8 @@ python3 -B tools/check_uncached_prior_row.py mailbox.bin > decoded.json
 
 Select **SP local reads at later parcels** under #1510 or send
 `RUN 1510 00000042` followed by `RAW 1510`. LBP1 uses the
-same fixed LTE1 worker. Each visit runs 64 descriptors at the
-same RD_LEN PC. A single slot per descriptor can contain a
+same fixed LTE1 worker. Each visit executes 64 iterations
+with a fixed RD_LEN slot. A single slot per iteration can contain a
 disjoint DMEM LW at `0x700`, an SP DMA_BUSY read, or a NOP.
 The gap counts the slots before this instruction after RD_LEN.
 The LW and BUSY read write the unused scalar register `t1`.

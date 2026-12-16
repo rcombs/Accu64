@@ -6310,3 +6310,47 @@ and `fdb8ace22d39ae5e0849c912843a8c53ddfb816f67f89fcdf73792940758db4f`.
 Cold Default and same-boot warm ALL complete 1,318 rows each
 with all verdicts matching main. Test #395 measures 123,643
 and 122,759 Count with its existing bounds.
+
+## LBP1 SP local reads at later parcels
+
+[LBP1](../rdp.md#lbp1-sp-local-reads-at-later-parcels) passes
+264 visits on each of two direct-SC64 NTSC Expansion Pak cold
+boots. All 236 NOP comparisons per boot match initial RI and
+have intersecting release brackets. Both boots agree on every
+signed midpoint in forward and reverse order. Each delayed
+cell is +43.5 Count at the midpoint over the 64-slot train.
+Individual positive brackets lie within +25…+62 Count.
+Neutral cells are centered at zero and lie within −19…+19.
+
+| Transfer | Sampled delayed DMEM LW gaps |
+| ---: | --- |
+| 128 bytes | 32 |
+| 136 bytes | 32, 35, 37 |
+| 200 bytes | 28, 30, 32, then every odd gap from 35 through 45 |
+| 272 bytes | 16, 30, 35, 39, 43, 47, 54, 56 |
+
+In the 200-byte arm the second window begins at gap 35,
+19 slots after the first delayed slot in LTE1. BUSY and DMEM
+LW give the same midpoint at 35, 36, 39 and 40. Both dry
+observers are neutral at 35 and 36. The 136-byte control
+shows a short odd window, while the 128-byte control shows
+only the tail of the even window. At 272 bytes, the even
+delays at 54 and 56 are consistent with another restart.
+The sparse 272-byte sweep uses a 512-byte destination stride
+and leaves its exact window edges open.
+
+On reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+ares and Mupen each pass 264 functional visits. Both are
+centered at zero for every matched contrast. The decoder
+computes signed comparisons from the raw Count observations.
+The ROM grades the functional guards.
+
+Scoped ROM SHA-256
+`56e04e1eb613a387b81016564f83832d026e9e1dd3adc53d8c9394f4daf8bb21`.
+Cold payload SHA-256 values
+`1993ff5246917babddfed3cf091858eeacc17222b947643902f346501e7177f2`
+and `3572e9aed330f94b9f5f95e21cd649b63b0c4dcf5760819dbf873982d7eb85de`.
+Cold Default and same-boot warm ALL each complete 1,318 rows
+with all verdicts matching main. #395 measures 123,642 Count
+cold and 122,748 warm within its existing bounds.
