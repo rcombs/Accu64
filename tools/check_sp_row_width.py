@@ -134,13 +134,23 @@ def page_contrasts(rows):
         control = controls.get((row["visit"], row["width"], row["phase"]))
         if row["profile"] == 0 or not control or any(r["errors"] or "sp_complete" not in r for r in (row, control)):
             continue
+        control_indices = {address: i for i, address in enumerate(control["source_addresses"])}
+        same_address = []
+        for i, address in enumerate(row["source_addresses"]):
+            if address not in control_indices:
+                continue
+            j = control_indices[address]
+            same_address.append(dict(address=address, ordinals=[i, j],
+                                     predecessors=[row["source_addresses"][i - 1] if i else None,
+                                                   control["source_addresses"][j - 1] if j else None],
+                                     polls=row["polls"][i] - control["polls"][j]))
         records.append(dict(visit=row["visit"], width=row["width"], phase=row["phase"],
                             order=row["order"], arms=[row["arm"], control["arm"]],
                             release=shared(row["release"], control["release"]),
                             offer=shared(row["offer"], control["offer"]),
                             equal_ri_before=row["ri_before"] == control["ri_before"],
                             count=delta(row["sp_complete"], control["sp_complete"]),
-                            ordinal_poll_delta=[a - b for a, b in zip(row["polls"], control["polls"], strict=True)]))
+                            same_address=same_address, ordinal_poll_delta=[a - b for a, b in zip(row["polls"], control["polls"], strict=True)]))
     return records
 
 
