@@ -1,0 +1,32 @@
+#ifndef ACCU_RSP_WRITE_DRAIN_LAYOUT_H
+#define ACCU_RSP_WRITE_DRAIN_LAYOUT_H
+
+#define SWD_CODE_BYTES 0x400
+#define SWD_LINE 192
+#define SWD_RELEASE_AGE 1152
+#define SWD_PARK_AGE 240
+#define SWD_IRQ_LIMIT 480
+#define SWD_EDGE_LIMIT 2600000
+
+#define SWD_AGE 0
+#define SWD_ADDR 4
+#define SWD_CPU_MODE 8
+#define SWD_EDGE 12
+#define SWD_RELEASE 28
+#define SWD_SAMPLE 36
+#define SWD_NEGATIVE 72
+#define SWD_QWORD_HI 80
+
+#define SWD_REGS 0
+#define SWD_BACKING 1
+#define SWD_IRQ 2
+#define SWD_SHAM 3
+#define SWD_DRAM 4
+
+#define SWD_RSP_PC 0x500
+#define SWD_INPUT 0x40
+#define SWD_LOCAL0 0x200
+#define SWD_LOCAL1 0x400
+#define SWD_WINDOW 96
+
+#endif
