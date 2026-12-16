@@ -324,6 +324,26 @@ static void make_plan(struct plan *p)
     p[n++] = (struct plan){9728, QDR_MARKER, 0, 0, 0, SUCCESSOR};
 }
 
+static void score_timing(const struct packet *p)
+{
+    for (unsigned i = 0; i < p->completed; ++i) {
+        const struct row *const r = &p->row[i];
+        const struct clock *const c = &r->clock;
+        if (c->mode == QDR_TERMINAL) {
+            const uint32_t lo = c->prior.hi ? c->prior.lo : c->offer_lo;
+            accu_timing_overlaps((int32_t)(lo - c->offer_hi),
+                                 (int32_t)(c->first.hi - c->offer_lo), 80, 250);
+        }
+        if (c->mode == QDR_MARKER && r->draw && (c->port & 0x1fffffffu) == SUCCESSOR) {
+            /* Each independent marker gives one side of the public transition. */
+            if (c->first.value == BG)
+                accu_timing_at_most((int32_t)(c->first.lo - c->offer_hi), 9550);
+            else
+                accu_timing_at_least((int32_t)(c->first.hi - c->offer_lo), 9200);
+        }
+    }
+}
+
 static void queued_refill(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -381,6 +401,8 @@ done:
     accu_probe_capture(TEST_ID, p, offsetof(struct packet, row) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);
     accu_exact(result, p->completed, p->rows);
+    if (!p->flags && p->completed == p->rows)
+        score_timing(p);
 }
 
 ACCU_TEST_TABLE(accu_rdp_queued_refill_tests) = {
