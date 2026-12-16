@@ -6,11 +6,13 @@ enum { SWF_FULL, SWF_BUSY, SWF_SHAM };
 enum {
     SWF_MAGIC = 0x53574631, /* SWF1 */
     SWI_MAGIC = 0x53574931, /* SWI1 */
+    SWG_MAGIC = 0x53574731, /* SWG1 */
     SWF_SAMPLE = 0x180, SWF_SHAM_WORD = 0x6ce2,
     SWF_FIRST_GAP = 8, SWF_SECOND_GAP = 16,
 };
 enum { SWI_MEM = 1, SWI_DRAM = 2, SWI_BOTH = SWI_MEM | SWI_DRAM, SWI_PAIR };
 enum { SWI_PAD_MAX = 7, SWI_BRANCH = SWD_WINDOW - SWI_PAD_MAX - 2 };
+enum { SWG_MAX_WIDTH = 200, SWG_MAX_SHIFT = 2, SWG_SWEEP = 15, SWG_CELL = SWG_SWEEP + 3 };
 #define SWF_MFC0_FULL UINT32_C(0x400c2800)
 #define SWF_MFC0_BUSY UINT32_C(0x400c3000)
 #define SWF_SAVE_SAMPLE (UINT32_C(0xac0c0000) | SWF_SAMPLE)
@@ -38,6 +40,9 @@ static const uint8_t swi_first_busy[] SWF_DATA = {
     2, 17, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 38, 48,
 };
 static const uint8_t swi_pair_busy[] SWF_DATA = {17, 32, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 48};
+static const uint8_t swg_widths[] SWF_DATA = {120, 128, 136, 144, 152, 160, 168, 176, 184, 192, SWG_MAX_WIDTH};
+/* First low slot at the closed-beam aperture, in swg_widths order. */
+static const uint8_t swg_clear[] SWF_DATA = {22, 24, 28, 28, 28, 30, 30, 32, 32, 34, 34};
 
 enum {
     SWF_EARLY_CUTS = sizeof swf_early_full + sizeof swf_early_pair_busy + sizeof swf_early_first_busy +
@@ -51,6 +56,10 @@ enum {
     SWI_TAPS = SWI_FIRST + sizeof swi_pair_busy,
     SWI_CELL = SWI_TAPS + SWI_PAIR + 1 + 2 * SWI_PAD_MAX,
     SWI_PER_VISIT = 4 * SWI_CELL,
+    SWG_WIDTHS = sizeof swg_widths,
+    SWG_SHIFT_WIDTHS = 7,
+    SWG_CASES = SWG_WIDTHS + SWG_MAX_SHIFT * SWG_SHIFT_WIDTHS,
+    SWG_PER_VISIT = SWG_CASES * SWG_CELL,
 };
 
 struct swf_row {
@@ -79,6 +88,11 @@ _Static_assert(SWD_PRIME_LOCAL + 8 < SWF_SAMPLE && SWF_SAMPLE + 4 < SWD_LOCAL0 -
     "SWF1 result is disjoint and local taps stay before the retirement wait");
 _Static_assert(SWI_PER_VISIT <= SWF_PER_VISIT && SWI_BRANCH > 48,
     "SWI1 shares the SWF1 packet and its late branch follows all local taps");
+_Static_assert(SWG_PER_VISIT <= SWF_PER_VISIT && SWG_MAX_WIDTH <= SWD_RAM_WORDS * 4 &&
+    sizeof swg_clear == sizeof swg_widths &&
+    SWD_LOCAL0 + SWG_MAX_WIDTH + 4 < SWD_LOCAL1 - 4 &&
+    SWG_MAX_SHIFT + 6 + 4 * ((SWG_MAX_WIDTH + 31) / 32) + 12 < SWI_BRANCH,
+    "SWG1 payload guards and taps stay in the existing writer and packet");
 
 static SWF_CODE void swf_key(struct swf_row *r, unsigned arm)
 {
@@ -152,21 +166,51 @@ static SWF_CODE unsigned swi_key(struct swf_row *r, unsigned arm, int *pad)
     return cell < SWI_PAD_MAX ? 0 : SWI_BOTH;
 }
 
+static inline unsigned swg_width_index(unsigned which)
+{
+    return which < SWG_WIDTHS ? which : (which - SWG_WIDTHS) % SWG_SHIFT_WIDTHS;
+}
+
+static SWF_CODE void swg_key(struct swf_row *r, unsigned arm)
+{
+    const unsigned which = arm / SWG_CELL;
+    const unsigned cell = arm % SWG_CELL;
+    r->arm = arm;
+    r->width = swg_widths[swg_width_index(which)];
+    /* For SWG1 gap is the first WR_LEN shift. There is no successor. */
+    r->gap = which < SWG_WIDTHS ? 0 : 1 + (which - SWG_WIDTHS) / SWG_SHIFT_WIDTHS;
+    const unsigned center = 6 + 4 * ((r->width + 31) / 32);
+    r->reg = cell == SWG_CELL - 1 ? SWF_SHAM : SWF_BUSY;
+    if (!cell || r->reg == SWF_SHAM)
+        r->slot = 2;
+    else
+        r->slot = cell <= SWG_SWEEP ? center - 7 + cell : center + 12;
+}
+
 static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *shape, struct swd_row *witness,
-                               unsigned writes, int pad)
+                               unsigned writes, int pad, bool length)
 {
     const unsigned offer = accu_sp_drain_rsp_offer - accu_sp_drain_rsp;
     const unsigned save = accu_sp_drain_rsp_break - accu_sp_drain_rsp;
+    const unsigned slot = r->slot + (length ? r->gap : 0);
     if (r->slot < 2 || r->slot >= SWD_WINDOW ||
-        (r->slot >= r->gap - 2 && r->slot <= r->gap) || swd_pc(accu_sp_drain_rsp_break) + 8 > 4096)
+        (!length && r->slot >= r->gap - 2 && r->slot <= r->gap) ||
+        swd_pc(accu_sp_drain_rsp_break) + 8 > 4096)
         return false;
-    swd_seed();
+    swd_seed(length ? SWG_MAX_WIDTH / 4 : SWD_LOCAL_WORDS);
     swd_stage(witness, shape);
     volatile uint32_t *const code = (void *)(0xa4001000u + SWD_RSP_PC);
-    if (!(writes & SWI_MEM))
-        code[offer + r->gap - 2] = 0;
-    if (!(writes & SWI_DRAM))
-        code[offer + r->gap - 1] = 0;
+    if (length) {
+        code[offer - 1] = 0;
+        code[offer] = 0;
+        code[offer + 1] = 0;
+        code[offer + r->gap] = *accu_sp_drain_rsp_offer;
+    } else {
+        if (!(writes & SWI_MEM))
+            code[offer + r->gap - 2] = 0;
+        if (!(writes & SWI_DRAM))
+            code[offer + r->gap - 1] = 0;
+    }
     if (pad >= 0) {
         /* Branch across a selected number of warm NOPs. All paths
            reach the same late save and BREAK without a drain poll. */
@@ -175,11 +219,11 @@ static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *s
         code[wait] = 0;
         code[wait + 1] = 0;
     }
-    if (code[offer + r->slot] != 0)
+    if (code[offer + slot] != 0)
         return false;
     const uint32_t tap = r->reg == SWF_FULL ? SWF_MFC0_FULL :
         r->reg == SWF_BUSY ? SWF_MFC0_BUSY : (0x340c0000u | SWF_SHAM_WORD);
-    code[offer + r->slot] = tap;
+    code[offer + slot] = tap;
     code[save + 1] = code[save];
     code[save] = SWF_SAVE_SAMPLE;
     sca_dmem[SWF_SAMPLE / 4] = UINT32_MAX;
@@ -189,6 +233,7 @@ static SWF_CODE bool swf_stage(const struct swf_row *r, const struct swd_case *s
 
 static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, unsigned writes, int pad)
 {
+    const bool length = p->magic == SWG_MAGIC;
     if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP))) {
         r->errors |= BAD_SETUP;
         return;
@@ -197,9 +242,9 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
         SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_SET_INTR_BREAK;
     sca_regs[0] = SWD_PRIME_LOCAL;
     sca_regs[1] = SWD_PRIME;
-    const struct swd_case shape = {.bytes = r->width, .gap = r->gap};
+    const struct swd_case shape = {.bytes = r->width, .gap = length ? 0 : r->gap};
     struct swd_row witness = {.kind = SWQ_HEAD, .active = r->active, .clock.mode = SWD_IRQ};
-    if (!swf_stage(r, &shape, &witness, writes, pad)) {
+    if (!swf_stage(r, &shape, &witness, writes, pad, length)) {
         r->errors |= BAD_SETUP;
         return;
     }
@@ -258,7 +303,7 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     if (!(r->ri_before & r->ri_after & 0x20000) || vi[9] != p->vi_h || vi[10] != p->vi_v)
         r->errors |= BAD_SETUP;
     if (!(r->errors & SCA_BAD_SP)) {
-        r->errors |= swd_payload(&witness, &shape);
+        r->errors |= swd_payload(&witness, &shape, length ? SWG_MAX_WIDTH / 4 : SWD_LOCAL_WORDS);
         for (unsigned i = 0; i < 2; ++i) {
             r->ram_hash[i] = witness.ram_hash[i];
             r->local_hash[i] = witness.local_hash[i];
@@ -266,7 +311,31 @@ static SWF_CODE void swf_trial(struct swf_row *r, const struct swf_packet *p, un
     }
 }
 
-static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, bool issue)
+static SWF_CODE void swg_score(struct accu_result *result, const struct swf_packet *p)
+{
+    for (unsigned start = 0; start < p->count; start += SWG_CELL) {
+        const struct swf_row *const rows = &p->rows[start];
+        const int32_t expected = swg_clear[swg_width_index(rows[0].arm / SWG_CELL)];
+        int32_t lower = 0, upper = SWD_WINDOW;
+        for (unsigned i = 0; i < SWG_CELL; ++i) {
+            if (rows[i].reg != SWF_BUSY)
+                continue;
+            const int32_t slot = rows[i].slot;
+            if (rows[i].value && slot >= lower)
+                lower = slot + 1;
+            if (!rows[i].value && slot < upper)
+                upper = slot;
+        }
+        /* Use the nearest supported bound when the sampled edge
+           excludes the reference. Keep both directions if taps disagree. */
+        const int32_t early = upper < expected ? upper : expected;
+        const int32_t late = lower > expected ? lower : expected;
+        accu_timing_check(result, early, expected, expected);
+        accu_timing_check(result, late, expected, expected);
+    }
+}
+
+static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, unsigned profile)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -279,15 +348,18 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, bool
 
     struct swf_packet *const p = &swf_report;
     struct swd_packet setup;
-    const unsigned magic = issue ? SWI_MAGIC : SWF_MAGIC;
-    const unsigned per_visit = issue ? SWI_PER_VISIT : SWF_PER_VISIT;
+    const bool issue = profile == ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE;
+    const bool length = profile == ACCU_RDP_PUBLICATION_SP_WRITE_LAST_GROUP;
+    const unsigned magic = length ? SWG_MAGIC : issue ? SWI_MAGIC : SWF_MAGIC;
+    const unsigned per_visit = length ? SWG_PER_VISIT : issue ? SWI_PER_VISIT : SWF_PER_VISIT;
     swd_header(&setup, magic, 0);
     *p = (struct swf_packet){
         .magic = magic, .version = 1, .count = VISITS * per_visit, .stride = sizeof(struct swf_row), .per_visit = per_visit,
         .first_rdram = SWD_BASE, .second_rdram = SWD_SECOND, .first_local = SWD_LOCAL0, .second_local = SWD_LOCAL1,
-        .second_bytes = SWD_SECOND_BYTES, .sample_local = SWF_SAMPLE, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
+        .second_bytes = length ? 0 : SWD_SECOND_BYTES, .sample_local = SWF_SAMPLE, .scan = PRESS_SCAN, .dpc = PRESS_COMMAND,
         .line = SWD_LINE, .release_age = SWD_RELEASE_AGE, .rsp_start = SWD_RSP_PC, .first_offer = setup.rsp_offer,
-        .early_offer = setup.rsp_offer + 4 * SWF_FIRST_GAP, .late_offer = setup.rsp_offer + 4 * SWF_SECOND_GAP,
+        .early_offer = setup.rsp_offer + 4 * (length ? 1 : SWF_FIRST_GAP),
+        .late_offer = setup.rsp_offer + 4 * (length ? 2 : SWF_SECOND_GAP),
         .save_pc = setup.rsp_break, .break_pc = setup.rsp_break + 4,
         .cpu = setup.cpu, .cpu_release = setup.cpu_release, .cpu_irq = setup.cpu_irq,
     };
@@ -315,7 +387,11 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, bool
             const unsigned arm = visit ? per_visit - 1 - i : i;
             unsigned writes = SWI_BOTH;
             int pad = -1;
-            if (issue)
+            if (length) {
+                swg_key(r, arm);
+                writes = 0;
+                pad = 0;
+            } else if (issue)
                 writes = swi_key(r, arm, &pad);
             else
                 swf_key(r, arm);
@@ -333,6 +409,8 @@ done:
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         accu_exact(result, p->complete, p->count);
+    if (length && !p->flags && p->complete == p->count)
+        swg_score(result, p);
 }
 
 #undef SWF_DATA

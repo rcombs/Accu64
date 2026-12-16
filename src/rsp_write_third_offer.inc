@@ -190,7 +190,7 @@ static inline bool swt_only_successor(const struct swt_row *r)
 
 static SWT_CODE void swt_seed(void)
 {
-    swd_seed();
+    swd_seed(SWD_LOCAL_WORDS);
     data_cache_hit_writeback_invalidate(pressure_ram(SWT_THIRD - 16), (SWD_RAM_WORDS + 8) * 4);
     volatile uint32_t *const ram = sca_ram(SWT_THIRD);
     volatile uint32_t *const local = sca_dmem + SWT_LOCAL2 / 4;

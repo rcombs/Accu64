@@ -86,6 +86,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_VISIBLE_WRITE_PHASE, ACCU_RDP_PUBLICATION_SP_VISIBLE_WRITE_PHASE, 1, "SP write phase under scanout"},
     {ACCU_RDP_PUBLICATION_SP_REFILL_REGION, ACCU_RDP_PUBLICATION_SP_REFILL_REGION, 1, "CPU refill placement during SP reads"},
     {ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE, ACCU_RDP_PUBLICATION_SP_OUTGOING_ADDRESS_ISSUE, 1, "SP outgoing address issue and drain"},
+    {ACCU_RDP_PUBLICATION_SP_WRITE_LAST_GROUP, ACCU_RDP_PUBLICATION_SP_WRITE_LAST_GROUP, 1, "SP outgoing BUSY by write length"},
 };
 
 static const struct accu_parameters parameters_1510 = {

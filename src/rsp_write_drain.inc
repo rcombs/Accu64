@@ -224,18 +224,19 @@ static SWD_CODE void swd_plan(struct swd_row *r, const struct swd_case *arm)
     }
 }
 
-static SWD_CODE void swd_seed(void)
+static SWD_CODE void swd_seed(unsigned first_local_words)
 {
     for (unsigned bank = 0; bank < 2; ++bank) {
+        const unsigned local_words = bank ? SWD_LOCAL_WORDS : first_local_words;
         const uint32_t dest = bank ? SWD_SECOND : SWD_BASE;
         data_cache_hit_writeback_invalidate(pressure_ram(dest - 16), (SWD_RAM_WORDS + 8) * 4);
         volatile uint32_t *const guard_ram = sca_ram(dest - 4);
         volatile uint32_t *const guard_local = sca_dmem + ((bank ? SWD_LOCAL1 : SWD_LOCAL0) - 4) / 4;
         volatile uint32_t *const ram = guard_ram + 1, *const local = guard_local + 1;
-        *guard_ram = ram[SWD_RAM_WORDS] = *guard_local = local[SWD_LOCAL_WORDS] = SCA_GUARD;
+        *guard_ram = ram[SWD_RAM_WORDS] = *guard_local = local[local_words] = SCA_GUARD;
         for (unsigned i = 0; i < SWD_RAM_WORDS; ++i)
             ram[i] = SCA_UNWRITTEN;
-        for (unsigned i = 0; i < SWD_LOCAL_WORDS; ++i)
+        for (unsigned i = 0; i < local_words; ++i)
             local[i] = swd_word(bank, i);
     }
 }
@@ -289,10 +290,11 @@ static SWD_CODE void swd_stage(const struct swd_row *r, const struct swd_case *a
     fence();
 }
 
-static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *arm)
+static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *arm, unsigned first_local_words)
 {
     unsigned errors = 0;
     for (unsigned bank = 0; bank < 2; ++bank) {
+        const unsigned local_words = bank ? SWD_LOCAL_WORDS : first_local_words;
         const unsigned skip = bank ? 0 : arm->shift / 4;
         const unsigned written = bank ? (swd_successor_active(r, arm) ? SWD_SECOND_BYTES / 4 : 0) :
                                         (swd_primary_active(r) ? arm->bytes / 4 : 0);
@@ -300,10 +302,10 @@ static SWD_CODE unsigned swd_payload(struct swd_row *r, const struct swd_case *a
         const volatile uint32_t *const guard_local = sca_dmem + ((bank ? SWD_LOCAL1 : SWD_LOCAL0) - 4) / 4;
         const volatile uint32_t *const ram = guard_ram + 1, *const local = guard_local + 1;
         errors |= *guard_ram != SCA_GUARD || ram[SWD_RAM_WORDS] != SCA_GUARD ||
-                  *guard_local != SCA_GUARD || local[SWD_LOCAL_WORDS] != SCA_GUARD;
+                  *guard_local != SCA_GUARD || local[local_words] != SCA_GUARD;
         for (unsigned i = 0; i < SWD_RAM_WORDS; ++i)
             errors |= ram[i] != (i - skip < written ? swd_word(bank, i - skip) : SCA_UNWRITTEN);
-        for (unsigned i = 0; i < SWD_LOCAL_WORDS; ++i)
+        for (unsigned i = 0; i < local_words; ++i)
             errors |= local[i] != swd_word(bank, i);
         r->ram_hash[bank] = hash(ram, SWD_RAM_WORDS);
         r->local_hash[bank] = hash(local, SWD_LOCAL_WORDS);
@@ -369,7 +371,7 @@ static SWD_CODE void swd_visit(struct swd_row *r)
               (marker ? SP_WSTATUS_CLEAR_INTR_BREAK : SP_WSTATUS_SET_INTR_BREAK);
     sca_regs[0] = SWD_PRIME_LOCAL;
     sca_regs[1] = SWD_PRIME;
-    swd_seed();
+    swd_seed(SWD_LOCAL_WORDS);
     swd_stage(r, arm);
     swd_plan(r, arm);
     r->before = sdc_sp();
@@ -440,7 +442,7 @@ static SWD_CODE void swd_visit(struct swd_row *r)
     if (r->ack & (SCA_MI_SP | MI_DP))
         r->errors |= BAD_IRQ;
     if (!(r->errors & SCA_BAD_SP))
-        r->errors |= swd_payload(r, arm);
+        r->errors |= swd_payload(r, arm, SWD_LOCAL_WORDS);
 }
 
 static SWD_CODE void swd_header(struct swd_packet *p, uint32_t magic, unsigned per_visit)
