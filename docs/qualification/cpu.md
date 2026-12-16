@@ -2335,3 +2335,47 @@ are in `Accu64Validation/runs/09e02b02218401a21140240600dc92ba75491faec15589ec3c
 The amended candidate's cold Default and warm ALL each complete 1,318
 rows with zero outcome changes against the qualified main base. Host
 tests run 165 cases with four optional scanner-dependent skips.
+
+## Integer refill and backedge
+
+The [IRB1 #797:15 profile](../cpu.md#integer-refill-and-backedge)
+uses scoped ROM
+`c9d0f3e1f4971ff07e15a3de370939ee2cbed9cb3b434733b51f3bc8e989904d`.
+Both 30-second-off direct SummerCart64 Expansion Pak boots passed all
+180 visits. The larger copied image starts `0x4000` bytes above IRP1
+at the same I-cache indices. The spill, demand, alias and observer
+addresses match IRP1.
+
+The signed numbers below are CP0 Count over the issue interval. Comparisons
+use intersecting measured opening brackets within each reciprocal visit.
+
+| Control | Direct SC64 across both boots |
+|---|---:|
+| First-load offset +4 minus +0 after warm subtraction, first-only miss | −2 to +2 |
+| Register minus SW/LW with matched warm period, first-only miss | −49 to −46 |
+| Register minus SW/LW with matched warm period, last-only miss | −1 to +2 |
+| Fall-through minus taken after warm and single-miss subtraction | −2 to +2 |
+
+The register-only control uses one additional recurrence NOP to
+match the observed warm period of the SW/LW control within one Count.
+Across 32 records, its first-only miss saving is about three CPU clocks
+per record. This offset and spill crossover places the excess with the
+immediately following spill in this schedule. The two-record and
+32-record branch comparisons leave no resolved redirect effect in
+the pair interaction at the available Count resolution.
+
+Both pinned emulators pass all 180 visits. Mupen gives −17 to −15 Count
+for the comparable first-only, warm-period-matched spill contrast.
+Ares gives a longer SW/LW warm period that misses the one-Count
+matching criterion, so its absolute stamps and same-recurrence
+contrasts are retained separately. The selected reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+Addressed request SHA-256
+`50030229c4ac661f9a47f8dc2cc2567df7d14d2a41c56567117eb1c63ddad0ff`.
+Raw captures, loaded component identities and signed Count comparisons are in
+`Accu64Validation/runs/c9d0f3e1f4971ff07e15a3de370939ee2cbed9cb3b434733b51f3bc8e989904d/`.
+
+Cold Default and warm ALL each complete 1,318 rows with zero outcome
+changes against the qualified main base. Host tests run 165 cases with
+four optional scanner-dependent skips.
