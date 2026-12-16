@@ -28,6 +28,35 @@ ROW = Struct(">141I")
 TREATMENT = ("closed-park", "open-park", "draw-current", "draw-irq")
 
 
+def describe_row(packet, r):
+    c = r["clock"]
+    r["treatment"] = TREATMENT[r["treatment"]]
+    if c["stage"] & 3 == 3:
+        r["offer"] = interval(c["offer_lo"], c["offer_hi"], c["edge_lo"], c["edge_hi"])
+        r["release"] = interval(c["release_lo"], c["release_hi"], c["edge_lo"], c["edge_hi"])
+        r["sp_complete"] = interval(c["sp_last_lo"], c["sp_first_hi"], c["release_lo"], c["release_hi"])
+        r["sp_cursor"] = c["sp_current"] - packet["command"]
+        r["before_sp_cursor"] = c["before_sp_current"] - packet["command"]
+        r["cpu_loads"] = 8 * c["iterations"]
+        r["poll_histogram"] = dict(sorted(Counter(r["polls"]).items()))
+        r["nominal_first_clear_slots"] = [
+            packet["issue_to_poll"] + (n - 1) * packet["poll_period"] for n in r["polls"]
+        ]
+    if c["stage"] & 4:
+        # CURRENT is also sampled before HALT and at the SP interruption.
+        low, high = c["dp_last_lo"] or c["offer_lo"], c["dp_first_hi"]
+        if r["treatment"] == "draw-current":
+            if c["before_sp_current"] == packet["command_end"]:
+                high = c["before_sp_hi"]
+            elif c["sp_current"] == packet["command_end"]:
+                low, high = c["before_sp_lo"], c["current_hi"]
+            elif not c["dp_last_lo"]:
+                low = c["current_lo"]
+        r["dp_complete"] = interval(low, high, c["offer_lo"], c["offer_hi"])
+        r["dp_complete"][0] = max(0, r["dp_complete"][0])
+        r["first_terminal_sample"] = not c["dp_last_lo"]
+
+
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mail, raw = decode_mailbox(raw)
@@ -50,31 +79,7 @@ def decode(raw):
         c = dict(zip(CLOCK_FIELDS, values[len(ROW_FIELDS):clock_end], strict=True))
         r["clock"] = c
         r["polls"] = values[clock_end:]
-        r["treatment"] = TREATMENT[r["treatment"]]
-        if c["stage"] & 3 == 3:
-            r["offer"] = interval(c["offer_lo"], c["offer_hi"], c["edge_lo"], c["edge_hi"])
-            r["release"] = interval(c["release_lo"], c["release_hi"], c["edge_lo"], c["edge_hi"])
-            r["sp_complete"] = interval(c["sp_last_lo"], c["sp_first_hi"], c["release_lo"], c["release_hi"])
-            r["sp_cursor"] = c["sp_current"] - packet["command"]
-            r["before_sp_cursor"] = c["before_sp_current"] - packet["command"]
-            r["cpu_loads"] = 8 * c["iterations"]
-            r["poll_histogram"] = dict(sorted(Counter(r["polls"]).items()))
-            r["nominal_first_clear_slots"] = [
-                packet["issue_to_poll"] + (n - 1) * packet["poll_period"] for n in r["polls"]
-            ]
-        if c["stage"] & 4:
-            # CURRENT is also sampled before HALT and at the SP interruption.
-            low, high = c["dp_last_lo"] or c["offer_lo"], c["dp_first_hi"]
-            if r["treatment"] == "draw-current":
-                if c["before_sp_current"] == packet["command_end"]:
-                    high = c["before_sp_hi"]
-                elif c["sp_current"] == packet["command_end"]:
-                    low, high = c["before_sp_lo"], c["current_hi"]
-                elif not c["dp_last_lo"]:
-                    low = c["current_lo"]
-            r["dp_complete"] = interval(low, high, c["offer_lo"], c["offer_hi"])
-            r["dp_complete"][0] = max(0, r["dp_complete"][0])
-            r["first_terminal_sample"] = not c["dp_last_lo"]
+        describe_row(packet, r)
         rows.append(r)
     return packet
 
