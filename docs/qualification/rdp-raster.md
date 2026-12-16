@@ -6807,3 +6807,66 @@ Cold payload SHA-256 values
 Final cold Default and same-boot warm ALL pass all 1,321
 rows with matching inherited verdicts. #395 measures 123,642
 Count cold and 122,746 warm. #1153 passes both batches.
+
+## STR1 tiny incoming SP rows under CPU pressure
+
+[STR1](../rdp.md#str1-tiny-incoming-sp-rows-under-cpu-pressure) passed
+80/80 visits on each of two independent direct SummerCart64 cold boots
+with NTSC, an Expansion Pak and four neutral controllers.
+The exact scoped ROM SHA-256 is
+`89a97f1f60b870647262fdfdd7263b8a1677a435dc82374e5865aac5697ecb31`.
+The archive keyed by that hash includes both cold packets, the exact
+reference identities, and phase-paired signed readings.
+
+The original RWS1 CPU and RSP templates keep their link addresses and
+bytes. STR1 copies those same templates from its own overlay and
+installs them at the original runtime addresses. The only worker edits
+select the same-page alternating address sequence and the dry arm's
+inert DMA offer, as in the existing RWS1/RWP1 controls. The source
+sequence stays within one 2 KiB page throughout the 64 timed rows.
+
+With H_START closed and the DPC parked, warm CPU results are in the
+following bands. The refill contrast subtracts the warm DMA-minus-dry
+interval from the clean-refill DMA-minus-dry interval at intersecting
+END and HALT-release apertures. The decoder retains the raw RI words
+for each of the four reciprocal comparisons per width.
+
+| Bytes | Warm DMA Count | Warm DMA minus dry Count | Additional refill contrast in Count |
+| ---: | ---: | ---: | ---: |
+| 8 | 2,421…2,440 | +996…+1,034 | +380…+843 |
+| 16 | 2,407…2,439 | +983…+1,032 | +382…+828 |
+| 32 | 2,421…2,440 | +996…+1,034 | +474…+901 |
+| 48 | 2,407…2,439 | +982…+1,032 | +485…+924 |
+
+Poll four is the warm first-clear ordinal in 248–252 of 256
+observations per width. The warm 8-minus-32-byte completion bracket
+is -19…+19 Count. The 8-byte clean-refill arms complete 120
+dependent CPU loads through the SP interrupt, compared with 1,344
+in warm arms. The inherited CPU sampler uses one store to a resident
+sink per eight loads. Its Count endpoint includes the polling and
+that foreground work. The first-clear ordinals retain the distinct
+local observation.
+
+For the open-H_START 8-byte train with clean refills, the read-minus-dry
+contrast is +2,023…+2,339 Count at terminal CURRENT and +1,876…+2,694
+Count at raw MI.DP. The 32-byte control gives +1,741…+2,314 and
++1,878…+2,578 Count, respectively. The clean-refill 8-minus-32 raw MI.DP
+contrast spans -352…+469 Count. The SP observations precede
+terminal CURRENT in the physical draw visits. These intervals measure the effect
+of the coupled workload. They leave the individual bus grant order and
+the service displaced by one isolated descriptor unresolved.
+
+Both selected engines, under SM64 reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+completed all 80 functional visits and missed the timing grade.
+Ares returns poll four at 8, 16 and 48 bytes and poll one at 32 bytes
+with the beam closed and CPU warm. Mupen returns poll one at all four
+widths. With the active draw and clean refills, both engines' 8-byte
+read-minus-dry raw MI.DP intervals span zero.
+
+The integrated ROM from `998b5c05` on `586b5fbd` has SHA-256
+`3f50c5ab724ded427fa6403292ba43d0a34416dd625038e8b54b466c7b32df26`.
+Cold Default and same-boot warm `ALL` each completed 1,326 rows with
+zero failures and 251 expected skips. All inherited verdicts matched
+the published baseline. The host suite ran 165 tests with nine
+optional optical skips.
