@@ -9801,3 +9801,42 @@ changes with the actual release overlap and initial RI match.
 python3 -B tools/scope_mailbox.py select accu64.z64 rfp1.z64 1510 00000043
 python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
 ```
+
+### RFH1 first CPU refill and SP page handoff
+
+Select **First CPU refill and SP page handoff** under #1510 or
+send `RUN 1510 00000044` followed by `RAW 1510`. RFH1 reuses
+RFP1's bracketed CPU group and phase-zero SP worker for four
+descriptors. It measures one and two clean CPU misses with
+200-byte reads, and two and three with 32-byte reads. The
+first CPU LW, SP RD_LEN and BUSY poll remain at the same
+instruction addresses. H_START stays closed and DPC stays parked.
+
+Each pair has a direct-launch anchor. The phase sweep takes the
+same post-release branch route through zero to eight warm NOPs
+before the first CPU Count stamp. The two branches execute
+the original timeout setup operations in their delay slots.
+The routed zero therefore has a fixed cost relative to the
+direct anchor. The decoder retains both the programmed slots
+and actual Count brackets from release to CPU opening and return.
+The dry controls use the same four-descriptor poll train with
+the SP descriptor writes replaced by NOPs and sample direct, zero and
+eight warm slots.
+
+The live worker alternates `0x460040` with either `0x460440`
+or `0x460c40`. The second address changes page and retains
+its low 11 bits and payload. Both choices use the same source
+advance instruction with a different immediate. The following
+two descriptors repeat the pair. This placement describes the
+physical addresses without assigning a bank mapping.
+
+Both orders retain two visits per cell, all four BUSY poll
+ordinals, the CPU and SP release and return brackets, initial
+and final RI, cache and payload guards, and raw MI and ACK.
+If the first CPU group already sees Cause.IP2, the retained
+positive Cause bracket also closes that group.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rfh1.z64 1510 00000044
+python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
+```

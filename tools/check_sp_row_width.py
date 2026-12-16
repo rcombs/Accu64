@@ -286,6 +286,8 @@ def handoff_contrasts(rows):
             targets.append(("phase_step", misses, placement, slots[slots.index(nops) - 1]))
         if placement == "adjacent-page":
             targets.append(("page_change", misses, "same-page", nops))
+        if placement != "dry" and nops in HANDOFF_DRY_NOPS:
+            targets.append(("live_minus_dry", misses, "dry", nops))
         if misses == (2 if width == 200 else 3):
             targets.append(("additional_miss", misses - 1, placement, nops))
         for item in samples:
