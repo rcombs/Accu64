@@ -9411,6 +9411,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swt1.z64 1510 00000036
 python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
 ```
 
+### SLC1 local cursor during outgoing SP writes
+
+Select **Outgoing SP local cursor** under #1510, or send
+`RUN 1510 0000003C` followed by `RAW 1510`. The scope reuses
+the SWF1 cached CPU sampler and the SWT1 resident writer.
+The first WR_LEN at IMEM `0x5f0` offers 128 or 136 bytes to
+`0x470000`. The second offer is 88 bytes to `0x470200` at
+slot +8. H_START is closed and DPC stays parked.
+
+The first-only control writes the second MEM_ADDR and
+DRAM_ADDR at +6/+7 and leaves +8 inert. The pair runs with
+and without third-address staging at +9/+10. The staged
+pair is also compared with a live third WR_LEN of 32 bytes
+at +12. Each visit samples one RSP-local register at a
+fixed slot. The cursor sweep reaches from setup through the
+drain, and the live third offer has separate BUSY and FULL
+taps at selected slots. The result is exported after the
+original drain wait. The packet preserves all three raw
+destination windows and the guards around them and the
+local sources.
+
+Separate +11 and +14 marker visits compare staged inert and
+live third WR_LEN on both sides of the offer. The cached
+sampler brackets Cause.IP2 and then waits for the writer
+to settle before collecting the final registers and data.
+Each marker repeats on consecutive fields. The decoder
+pairs equal initial RI words, retains the launch brackets
+and reports the signed change across the offer. A local tap
+is labeled by its instruction slot. The marker measures an
+IRQ observation bracket on the CPU Count axis.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 slc1.z64 1510 0000003c
+python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
+```
+
 ### SWA1 third SP address-write order
 
 Select **Third SP address-write order** under #1510, or send
