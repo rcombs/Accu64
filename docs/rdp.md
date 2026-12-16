@@ -9451,6 +9451,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swt1.z64 1510 00000036
 python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
 ```
 
+### LTE1 local read timing edges
+
+Select **SP local read timing edges** under #1510, or send
+`RUN 1510 0000003E` followed by `RAW 1510`. LTE1 uses SLT1's
+fixed scalar worker and CPU sampler. The worker makes 64
+32- or 200-byte reads, alternating sources `0x460040` and
+`0x460440` and rotating through the eight local destinations.
+The dry control retains both descriptor address writes and
+leaves RD_LEN inert. Both VI windows stay closed and DPC
+stays parked.
+
+Each descriptor executes at most one replacement in the
+288-slot sled after RD_LEN. The sweep uses gaps 4, 12, 15–24,
+26, 28, 32, 36, 40, 44, 48, 52 and 192, with separate MFC0
+BUSY and disjoint DMEM LW visits. Gap zero would be the
+first slot after RD_LEN. Both reads target the unused RSP
+register `t1`. A scalar ADDU to `t1` uses selected slots
+throughout the sweep. Same-slot NOP, ADDU and read controls
+also run dry at gaps 4, 20 and 192, with additional dry reads
+at 16, 24, 32 and 52.
+
+The packet retains 616 visits in reciprocal order, including
+two consecutive fields per arm, raw VI edges, CPU release
+and Cause.IP2 completion brackets, both RI snapshots, raw SP
+and MI, and the backing and local guards. The scalar worker
+produces no per-descriptor poll values. The compact LTE1
+packet omits that array and the ROM still checks it is clear.
+The decoder compares each observation with the closest
+available byte-identical NOP body of the same width, DMA
+state, reciprocal visit, and initial RI. It reports the
+actual release intersection and the signed 64-descriptor
+contrast. Sparse dry controls also give a paired
+live-minus-dry comparison.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lte1.z64 1510 0000003E
+python3 -B tools/check_sp_row_edge.py cold-a.bin > decoded.json
+```
+
 ### SLC1 local cursor during outgoing SP writes
 
 Select **Outgoing SP local cursor** under #1510, or send
