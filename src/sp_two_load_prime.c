@@ -236,6 +236,8 @@ static void capture(struct row *r, const struct packet *p)
         return;
     }
     install(r->mode);
+    r->before = sp_snapshot();
+    r->ri_before = *ri;
     const uint32_t seed = r->mode >= LOCAL ? TARGET : ALIAS;
     tlp_live.clock = (struct sim_clock){
         .address = (uintptr_t)cached(DATA), .d_seed = (uintptr_t)cached(DATA),
@@ -247,8 +249,6 @@ static void capture(struct row *r, const struct packet *p)
     tlp_live.i_first = p->i_first;
     tlp_live.i_last = p->i_last;
     tlp_live.i_missing = UINT32_MAX;
-    r->before = sp_snapshot();
-    r->ri_before = *ri;
 
     void *const code = ACCU_SCRATCH(cache_pressure_code);
     typedef unsigned (*sampler)(struct sim_clock *, const void *);
@@ -308,7 +308,7 @@ static void capture(struct row *r, const struct packet *p)
     if ((c->previous & 0x3fe) != PCR_LINE - 2 || (c->beam & 0x3fe) != PCR_LINE ||
         c->edge_hi - c->edge_lo >= 128 || c->release_lo - c->edge_hi < PCR_RELEASE_AGE ||
         c->release_lo - c->edge_hi >= PCR_RELEASE_AGE + 32 || c->release_hi - c->release_lo >= 64 ||
-        opening < nominal || opening >= nominal + 32 ||
+        opening < nominal || opening >= nominal + 12 ||
         r->prime.hi - r->prime.lo >= 128 || r->second.lo - r->prime.hi >= 32 ||
         r->second.hi - r->second.lo >= 128 || c->open_before - r->second.hi >= 32 ||
         c->entered - c->open >= 256 || c->close - c->entered >= 256)

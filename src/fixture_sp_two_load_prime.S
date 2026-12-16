@@ -19,7 +19,9 @@
 #define accu_sim_after_capture accu_tlp_after_capture
 #define accu_sim_restore accu_tlp_restore
 #define accu_sim_spare accu_tlp_spare
+#define SIM_WARM_PRIOR
 #include "sp_instruction_clock.inc"
+#undef SIM_WARM_PRIOR
 
 #define accu_upr_sled accu_tlp_sled
 #define accu_upr_sled_end accu_tlp_sled_patch_end

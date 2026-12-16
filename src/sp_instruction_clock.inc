@@ -62,7 +62,11 @@ accu_sim_cpu:
     andi    $t5,$t2,0x3fe
     xori    $t5,$t5,PCR_LINE
     or      $t4,$t4,$t5
+#ifdef SIM_WARM_PRIOR
+    beqz    $t4,.Lwarm_prior
+#else
     beqz    $t4,.Lanchor
+#endif
      subu   $t4,$t3,$t9
     sltu    $t4,$t4,$a3
     beqz    $t4,.Lbeam_fail
@@ -162,6 +166,14 @@ accu_sim_restore:
     ld      $ra,SIM_SAVED+64($a0)
     jr      $ra
      nop
+#ifdef SIM_WARM_PRIOR
+.Lwarm_prior:
+    /* Keep the predecessor pointer resident before the release gate.
+       Report stores and stack spills happen before entering this image. */
+    lw      $t8,SIM_PRIOR($s0)
+    b       .Lanchor
+     nop
+#endif
     .globl accu_sim_spare
 accu_sim_spare:
     .space SIM_CODE_BYTES - (. - accu_sim_cpu)
