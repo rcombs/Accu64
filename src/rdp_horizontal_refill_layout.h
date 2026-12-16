@@ -12,6 +12,11 @@
 #define HVR_PROGRESS 108
 #define HVR_PRE_TAG 112
 #define HVR_POST_TAG 116
+#define HVR_TRAIN_CLOSE 120
+#define HVR_TRAIN_SUM 124
+#define HVR_OTHER_PAGE 0x2000
+#define HVR_SAME_PAGE 0x10
+#define HVR_TRAIN_LOADS 5
 #define HVR_BEAM 192
 
 #endif

@@ -521,8 +521,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_dense_fill(result);
     else if (profile == ACCU_RDP_PUBLICATION_DEPTH_WIDTH)
         raster_depth_width(result);
-    else if (profile == ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL)
-        raster_horizontal_refill(result);
+    else if (profile == ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL || profile == ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL_ROW)
+        raster_horizontal_refill(result, profile == ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL_ROW);
     else if (profile == ACCU_RDP_PUBLICATION_POPULATED_TILE_PAIRS)
         raster_populated_tile_pairs(result);
     else if (profile == ACCU_RDP_PUBLICATION_LOADBLOCK_PAGE_OFFSETS)

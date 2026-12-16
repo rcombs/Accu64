@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #1510 HVR1 horizontal scanout and isolated refill observations."""
+"""Decode #1510 HVR1 and HRE1 horizontal scanout and refill observations."""
 
 import argparse
 import json
@@ -23,6 +23,25 @@ SAMPLE = (
 ).split()
 MODES = ("closed", "unshifted", "H_START +16", "H_START +32", "VI_ORIGIN +16")
 PERIOD = 123.25
+ROW_AGES = (1160, 1184, 1200, 1208, 1216, 1232, 1248, 1256, 1264, 1272, 1280, 1288)
+END_AGES = (1200, 1208, 1216, 1248, 1256, 1264, 1272, 1280)
+TRAIN_AGES = (1184, 1208, 1248, 1256, 1264, 1272)
+HRE_GEOMETRIES = (*MODES[:4], "H_START +32, original end")
+# Geometry, same-page prime, workload, openings.
+HRE_GROUPS = (
+    (0, False, "single", ROW_AGES), (0, True, "single", ROW_AGES),
+    (1, False, "single", ROW_AGES), (1, True, "single", ROW_AGES),
+    (2, False, "single", ROW_AGES), (2, True, "single", ROW_AGES),
+    (3, False, "single", END_AGES), (4, False, "single", END_AGES),
+    (0, False, "alternating", TRAIN_AGES), (0, False, "resident_tail", TRAIN_AGES),
+    (1, False, "alternating", TRAIN_AGES), (1, False, "resident_tail", TRAIN_AGES),
+)
+HRE_PLAN = tuple(
+    (group, cold, age)
+    for group, (_, _, workload, ages) in enumerate(HRE_GROUPS)
+    for age in ages
+    for cold in ((0, 1) if workload == "single" else (1,))
+)
 
 
 def point_age(stamp, reading):
@@ -30,34 +49,52 @@ def point_age(stamp, reading):
 
 
 def decode(data):
+    mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (1510, 29, 0):
-            raise ValueError("expected a #1510 Horizontal refill phase mailbox")
     offset = len(HEADER) * 4
     if len(data) < offset:
         raise ValueError("short HVR1 header")
     h = dict(zip(HEADER, words(data, 0, len(HEADER)), strict=True))
+    row_and_end = h["magic"] == 0x48524531
+    name = "HRE1" if row_and_end else "HVR1"
+    if mailbox is not None and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (
+            1510, 61 if row_and_end else 29, 0):
+        raise ValueError(f"expected a #1510 {name} mailbox")
     fields = (
         ROW + [f"{stage}_{key}" for stage in ("pre", "post") for key in DEVICE]
         + [f"{edge}_edge_{key}" for edge in EDGES for key in EDGE] + SAMPLE
     )
-    if tuple(h[key] for key in ("magic", "version", "stride", "beam", "first", "step", "cuts", "count")) != (
-            0x48565231, 1, len(fields) * 4, 192, 1160, 8, 17, 340):
-        raise ValueError("unsupported HVR1 header")
+    expected = (0x48524531, h["target"] + 16, 5, 0, len(HRE_PLAN) * 2) if row_and_end else (
+        0x48565231, 1160, 8, 17, 340)
+    if (tuple(h[key] for key in ("magic", "first", "step", "cuts", "count")) != expected or
+            (h["version"], h["stride"], h["beam"]) != (1, len(fields) * 4, 192)):
+        raise ValueError(f"unsupported {name} header")
     if h["completed"] > h["count"] or len(data) != offset + h["completed"] * h["stride"]:
-        raise ValueError("HVR1 size disagrees with visit count")
+        raise ValueError(f"{name} size disagrees with visit count")
+    if row_and_end:
+        h["same_predecessor"] = h.pop("first")
+        h["train_loads"] = h.pop("step")
+        del h["cuts"]
 
     rows = []
     line_bounds = []
     for i in range(h["completed"]):
         row = dict(zip(fields, words(data, offset + i * h["stride"], len(fields)), strict=True))
         arm = i if i < h["count"] // 2 else h["count"] - 1 - i
-        mode, cut_arm = divmod(arm, h["cuts"] * 2)
-        if (row["visit"], row["mode"], row["cold"], row["age"]) != (
-                i // (h["count"] // 2), mode, cut_arm % 2, h["first"] + cut_arm // 2 * h["step"]):
-            raise ValueError(f"unexpected HVR1 arm {i}")
-        row["mode_name"] = MODES[mode]
+        if row_and_end:
+            mode, cold, age = HRE_PLAN[arm]
+            geometry, same, workload, _ = HRE_GROUPS[mode]
+            row.update(mode_name=HRE_GEOMETRIES[geometry], geometry=geometry,
+                       predecessor=h["same_predecessor" if same else "predecessor"],
+                       prime_kind="same_page" if same else "other_page", workload=workload,
+                       train_close=row.pop("reserved0"), train_sum=row.pop("reserved1"))
+        else:
+            mode, cut_arm = divmod(arm, h["cuts"] * 2)
+            cold, age = cut_arm % 2, h["first"] + cut_arm // 2 * h["step"]
+            row["mode_name"] = MODES[mode]
+        if (row["visit"], row["mode"], row["cold"], row["age"]) != (i // (h["count"] // 2), mode, cold, age):
+            raise ValueError(f"unexpected {name} arm {i}")
         if row["progress"] == 3:
             before, after = ({key: row[f"{edge}_edge_{key}"] for key in EDGE} for edge in ("before", "after"))
             row["line_period"] = interval(after["last_lo"], after["first_hi"],
@@ -67,6 +104,14 @@ def decode(data):
             row["return_from_previous"] = point_age(row["close"], before)
             row["return_from_following"] = point_age(row["close"], after)
             row["elapsed"] = signed(row["close"], row["open"])
+            if row_and_end:
+                row["prime_group_count"] = signed(row["prime_close"], row["prime_open"])
+                row["prime_to_open"] = signed(row["open"], row["prime_close"])
+                if workload != "single":
+                    row["train_return_from_previous"] = point_age(row["train_close"], before)
+                    row["train_return_from_following"] = point_age(row["train_close"], after)
+                    row["train_count"] = signed(row["train_close"], row["open"])
+                    row["tail_count"] = signed(row["train_close"], row["close"])
             if not row["errors"]:
                 line_bounds.append(row["line_period"])
         rows.append(row)
@@ -78,13 +123,62 @@ def decode(data):
     for row in rows:
         if row["progress"] != 3:
             continue
-        for key in ("opening", "return"):
+        keys = ("opening", "return", "train_return") if "train_count" in row else ("opening", "return")
+        for key in keys:
             from_previous = row[f"{key}_from_previous"]
             if common_line:
                 from_following = row[f"{key}_from_following"]
                 from_previous = shared(from_previous, [a + b for a, b in zip(from_following, common_line)])
             row[key] = from_previous
     return h, rows
+
+
+def compare_hre(rows):
+    valid = {(r["visit"], r["age"], r["mode"], r["cold"]): r
+             for r in rows if not r["errors"] and r["progress"] == 3 and r["opening"] is not None}
+    contrasts = []
+    plans = (
+        ("same_minus_other_closed", 1, 0), ("same_minus_other_open", 3, 2),
+        ("same_minus_other_shift16", 5, 4),
+        ("open_minus_closed_other", 2, 0), ("open_minus_closed_same", 3, 1),
+        ("shift16_minus_closed_other", 4, 0), ("shift16_minus_closed_same", 5, 1),
+        ("early_minus_late_end", 7, 6), ("shifted_minus_ordinary_lead_same_end", 7, 2),
+        ("late_end_minus_closed", 6, 0), ("early_end_minus_closed", 7, 0),
+    )
+    visits = sorted({key[:2] for key in valid})
+    for visit, age in visits:
+        for name, variant, control in plans:
+            legs = [valid.get((visit, age, group, cold))
+                    for group in (variant, control) for cold in (1, 0)]
+            if any(leg is None for leg in legs):
+                continue
+            vm, vh, cm, ch = legs
+            contrasts.append(dict(
+                visit=visit, age=age, comparison=name,
+                match=shared(*(r["opening"] for r in legs)),
+                variant=[vm["elapsed"], vh["elapsed"]], control=[cm["elapsed"], ch["elapsed"]],
+                cold_signed=vm["elapsed"] - cm["elapsed"],
+                resident_signed=vh["elapsed"] - ch["elapsed"],
+                signed=(vm["elapsed"] - vh["elapsed"]) - (cm["elapsed"] - ch["elapsed"]),
+                ri=[r["pre_refresh"] for r in legs],
+            ))
+
+    trains = []
+    for visit, age in visits:
+        legs = [valid.get((visit, age, group, 1)) for group in (10, 11, 8, 9)]
+        if any(leg is None for leg in legs):
+            continue
+        va, vr, ca, cr = legs
+        train = dict(visit=visit, age=age, match=shared(*(r["opening"] for r in legs)),
+                     ri=[r["pre_refresh"] for r in legs])
+        for key in ("elapsed", "tail_count", "train_count"):
+            train[key] = dict(open_alternating=va[key], open_resident_tail=vr[key],
+                              closed_alternating=ca[key], closed_resident_tail=cr[key],
+                              alternating_open_minus_closed=va[key] - ca[key],
+                              resident_tail_open_minus_closed=vr[key] - cr[key],
+                              interaction=(va[key] - ca[key]) - (vr[key] - cr[key]))
+        trains.append(train)
+    return dict(contrasts=contrasts, trains=trains)
 
 
 def compare(rows):
@@ -154,8 +248,14 @@ def main():
     parser.add_argument("--json", type=Path, help="also export all raw observations and signed pairs")
     args = parser.parse_args()
     h, rows = decode(args.packet.read_bytes())
-    pairs = compare(rows)
-    summary = summarize(pairs)
+    if h["magic"] == 0x48524531:
+        pairs = compare_hre(rows)
+        summary = dict(contrasts=len(pairs["contrasts"]), trains=len(pairs["trains"]),
+                       matched_contrasts=sum(bool(r["match"]) for r in pairs["contrasts"]),
+                       matched_trains=sum(bool(r["match"]) for r in pairs["trains"]))
+    else:
+        pairs = compare(rows)
+        summary = summarize(pairs)
     if args.json:
         args.json.write_text(json.dumps(dict(header=h, rows=rows, summary=summary, **pairs), indent=2) + "\n")
     print(json.dumps(dict(header=h, summary=summary), indent=2))

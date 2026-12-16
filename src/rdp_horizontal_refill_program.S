@@ -26,6 +26,7 @@ accu_horizontal_refill_image:
     bgezal  $zero,1f
      lui    $s6,0xa440
 1:  addiu   $t0,$ra,.Lhot-1b
+.Lwarm_end_patch:
     addiu   $t1,$ra,.Lhot_end-1b
 2:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -66,7 +67,8 @@ accu_horizontal_refill_image:
     or      $t0,$s1,$t0
     mfc0    $t1,$9
     lw      $t2,0($s1)
-    lw      $t3,0x2000($t0)
+.Lprime_patch:
+    lw      $t3,HVR_OTHER_PAGE($t0)
     xor     $t4,$t2,$t3
     mfc0    $t5,$9
     sw      $t1,HVR_PRIME+0($s0)
@@ -101,8 +103,10 @@ accu_horizontal_refill_image:
     xori    $s5,$s4,0xabcd
     mfc0    $fp,$9
     /* Save the demand stamps only after the following beam read. */
+.Ltrain_branch_patch:
     ori     $a0,$zero,HVR_BEAM
     ori     $a1,$zero,HVR_BEAM+2
+.Lafter_demand:
     bal     .Ledge
      nop
     sw      $s2,HVR_DEMAND+0($s0)
@@ -170,5 +174,34 @@ accu_horizontal_refill_image:
      ori    $v0,$zero,1
     .balign 32
 .Lhot_end:
+    /* The optional tail starts after the original LW and Count close.
+       Both tail variants execute the same slots and finish at the target tag. */
+.Ltrain:
+.Ltrain_first_alias:
+    lw      $t0,HVR_OTHER_PAGE+4($s1)
+    addu    $t1,$s4,$t0
+    lw      $t0,0($s1)
+    addu    $t1,$t1,$t0
+.Ltrain_second_alias:
+    lw      $t0,HVR_OTHER_PAGE+4($s1)
+    addu    $t1,$t1,$t0
+    lw      $t0,0($s1)
+    addu    $t1,$t1,$t0
+    mfc0    $t2,$9
+    sw      $t2,HVR_TRAIN_CLOSE($s0)
+    sw      $t1,HVR_TRAIN_SUM($s0)
+    b       .Lafter_demand
+     ori    $a0,$zero,HVR_BEAM
+    .balign 32
+.Ltrain_end:
     .org accu_horizontal_refill_image+HVR_CODE_BYTES
+    .globl accu_horizontal_refill_patches
+accu_horizontal_refill_patches:
+    .word .Lprime_patch-accu_horizontal_refill_image
+    .word .Lwarm_end_patch-accu_horizontal_refill_image
+    .word .Ltrain_end-.Lhot_end
+    .word .Ltrain_branch_patch-accu_horizontal_refill_image
+    .word 0x10000000 | ((.Ltrain-.Ltrain_branch_patch-4)/4)
+    .word .Ltrain_first_alias-accu_horizontal_refill_image
+    .word .Ltrain_second_alias-accu_horizontal_refill_image
     .set pop
