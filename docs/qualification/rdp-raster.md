@@ -6745,3 +6745,65 @@ Cold payload SHA-256 values
 Cold Default and warm ALL pass all 1,320 rows with unchanged
 inherited verdicts. #395 measures 123,659 Count cold and
 122,776 warm. #1153 passes in both batches.
+
+## TLP1 two uncached loads across SP read parcels
+
+[TLP1](../rdp.md#tlp1-two-uncached-loads-across-sp-read-parcels)
+passes all 468 visits on each of two cold direct-SC64 NTSC
+boots. The release, prime and second load PCs remain
+`0x801ea154`, `0x801ea4cc`, and `0x801ea4e8`. Both
+boots pass the installed I-cache tag census on every visit.
+The 320-byte two-LW opening brackets span +24 to +93 Count.
+In the original PIE1 arm 92, both reverse visits measured
+47 Count for the prime at +46…49. A report store aliases the
+cached pointer at `0x801eb0d0` and shifts that reverse opening
+by 20 Count relative to its forward visit. The archived
+visit therefore includes a pointer refill ahead of the first
+Count stamp. The first TLP1 build reproduced that report-index effect on four rows.
+The repaired sampler warms the pointer at the beam edge
+before the release gate. The four late openings disappear
+while the programmed sweep still covers the delayed-prime
+region. In both repaired captures the release-high-to-prime
+interval exceeds the programmed NOP duration by 2–3 Count
+in every visit. The installed PCs and the original PIE1 arms
+are retained.
+
+| Two-LW arm | Prime opening after release | Prime Count | Second Count | Entry CPU clocks | Positive SP BUSY polls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Slot 106, 320 bytes | 47…51 | 21…22 | 28…29 | 80 | 13 |
+| Slot 108, dry | 48…52 | 22 | 18 | 46 | 0 |
+| Slot 108, 128 bytes | 48…52 | 38…39 | 17…18 | 46 | 5 |
+| Slot 108, 320 bytes | 48…52 | 38…39 | 28…29 | 53…54 | 14 |
+| Slot 136, 320 bytes | 62…66 | 38…39 | 24 | 46…47 | 11 |
+| Slot 168, 320 bytes | 78…82 | 32 | 17…18 | 46 | 8 |
+| Slot 108, selected ares, 320 bytes | 48…52 | 22 | 33 | 46 | 10 |
+| Slot 108, selected Mupen, 320 bytes | 48…52 | 1…2 | 1…2 | 51 | 0 |
+
+At slot 108 the first-load hold appears in both live lengths.
+The 4 pairs with intersecting first openings and
+the same initial RI show a 320-minus-128 difference of
+−1…1 Count in the first response,
++10…+12 Count in the second response and
++9 BUSY polls. The independent 320-byte cursor visits
+at this slot read 128 bytes, and the separate
+DMEM read returns the new last word of the first parcel in
+4/4 visits after 58…59 Count.
+The DMEM issue bracket and returned word bracket publication
+through that port. Exact internal parcel grant times remain
+unresolved. The timing comparisons are diagnostic.
+
+The selected ares and Mupen stacks each pass 468 functional
+visits under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+The raw replay includes all realized openings, the ORI arms,
+and independent local and cursor samples.
+
+Scoped ROM SHA-256
+`8b145ce4fc303eeb8993f9ff1d994020b35cd93a385eecaf60727adeca2f41ac`.
+Cold payload SHA-256 values
+`423b1ad942485b49ae13ea52a732d261a9e1492414e312915939e0888a286902` and
+`22871dc4d48df30b0cc54bba6b3dc65cf7529b9447374f5333ece5656a3b289e`.
+
+Final cold Default and same-boot warm ALL pass all 1,321
+rows with matching inherited verdicts. #395 measures 123,642
+Count cold and 122,746 warm. #1153 passes both batches.
