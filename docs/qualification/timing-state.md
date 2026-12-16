@@ -799,3 +799,59 @@ calibration/holdout values and a refresh-guard model including retention,
 Count wrap, stalled refresh, pause overruns and exception cleanup. PAL
 needs a fresh capture of the refresh-disabled implementation; the earlier
 PAL cache measurements used a different refresh contract.
+
+## VLP1 progressive VI field and LEAP timing
+
+Two independent cold direct NTSC SummerCart64 captures with an
+Expansion Pak complete all 14 visits each. The VLP1 scope ROM
+SHA-256 is
+`fc2c7fd3ccf6bfb9f115997512eebd035e0de189b6aa8b2bc50883c73d01ed9b`.
+H_START is closed and the guest performs no drawing. The test
+retains both VI_CURRENT samples bounding each transition, plus
+the written and read-back geometry, bounded-wait progress, and
+restored VI state.
+
+| VLP1 control | Hardware signed Count per field against baseline |
+|---|---:|
+| Both LEAP halves −16 | −15.86…−14.91 |
+| Both LEAP halves +16 | +14.86…+15.98 |
+| H_SYNC +1, fixed LEAP | +251.81…+252.84 |
+| Both LEAP halves +128 | +122.72…+123.79 |
+
+The two baseline period fits are 783526.916…783527.172 and
+783526.784…783527.070 Count. Both use the 128-interval measurements
+and their repeated baseline. The intermediate field brackets and
+exact 64- and 128-interval totals are retained separately.
+
+The ordinary 194→520 span and the H_SYNC 1023 differential bound
+the number of H_SYNC-dependent lines to 261.988…262.013. The LEAP
+contrast accounts for one line. With 262 ordinary lines, their
+H_SYNC-only period difference is 262 × 2070 VI clocks. Dividing
+the measured Count difference by that value calibrates the clock
+ratio within each boot. The ordinary line then fits 3093.858…
+3094.137 VI clocks. The baseline and short-H_SYNC totals infer 3093.740…3094.252 and 3093.719…3094.269 VI clocks for that
+line. Both include the LEAP+1 duration, 3094, and exclude the
+literal 3093. The fitted Count per VI clock is about 0.9628921…
+0.9628933 across the two boots.
+
+The +128 LEAP control changes the observed 0→2 interval on both
+forward visits with VI_CURRENT bit 0 clear. The reverse visits
+show the change across raw 525→1 with bit 0 set. Other sampled
+adjacent intervals span zero contrast. Both LEAP halves remain
+equal. The test retains the association with the readback bit and
+the visit order for independent analysis.
+
+The reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares with the same device code and extended host capture horizon
+completes 14/14. Its line fit gives 3092.771…3093.211 clocks with
+the +128 effect at 2→4. Its independently fitted Count-to-VI
+ratio also differs from hardware. Selected Mupen completes 14/14
+and has 263 H_SYNC-dependent lines. Its LEAP-only field deltas
+all span zero. The sealed Ares frontend timed out on the shorter
+scout. The final Ares receipt identifies the previously verified
+frontend horizon variant.
+
+Cold Default and warm ALL each pass 1,318 rows with unchanged verdicts
+against qualified main. The original #1400 MMIO test retains its
+TIMING_MATCH on both console batches.
