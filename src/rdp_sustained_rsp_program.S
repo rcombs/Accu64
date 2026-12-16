@@ -5,7 +5,7 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.95.sustained_rsp,"a",@progbits
     .balign 32
-    .globl accu_sustained_cpu
+    .globl accu_sustained_cpu, accu_sustained_end_age, accu_sustained_pre_age, accu_sustained_sp_age
 accu_sustained_cpu:
     addiu   $sp,$sp,-96
     sd      $ra,0($sp)
@@ -110,8 +110,11 @@ accu_sustained_cpu:
     ori     $t0,$zero,1
     sw      $t0,SCA_PROGRESS($s0)
 
+accu_sustained_end_age:
     addiu   $a1,$t2,SCA_END_AGE
+accu_sustained_pre_age:
     addiu   $a2,$t2,SCA_PRE_AGE
+accu_sustained_sp_age:
     addiu   $a3,$t2,SCA_SP_AGE
     gate    $a1
     mfc0    $t0,$9

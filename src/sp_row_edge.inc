@@ -1,0 +1,347 @@
+#include "sp_row_edge_layout.h"
+
+#define RWE_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.130.sp_row_edge")))
+#define RWE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.130.sp_row_edge_c")))
+
+enum { RWE_FULL, RWE_PREFIX_BEFORE, RWE_PREFIX_AFTER, RWE_OFFER_BEFORE, RWE_OFFER_AFTER, RWE_CUTS,
+       RWE_SCALAR = RWE_CUTS };
+enum {
+    RWE_MAGIC = 0x52574531, /* RWE1 */
+    RWE_EMPTY_V = 0x03ff0000, RWE_WINDOWS = 2, RWE_AGES = 3, RWE_WIDTHS = 3,
+    RWE_SCALAR_ARMS = 3, RWE_ARMS = RWE_AGES * RWE_WIDTHS * RWE_CUTS + RWE_SCALAR_ARMS,
+    RWE_PER_VISIT = RWE_WINDOWS * RWE_ARMS, RWE_VISITS = VISITS * RWE_PER_VISIT,
+    RWE_PAGE_BYTES = 2048,
+};
+static const unsigned rwe_widths[RWE_WIDTHS] RWE_DATA = {32, 200, 272};
+static const int rwe_shifts[RWE_AGES] RWE_DATA = {-384, 0, 384};
+/* Short replays covering the expected nominal line-194 crossing.
+   The decoder retains the actual edge-relative samples from these replays. */
+static const unsigned rwe_prefix[RWE_AGES][RWE_WIDTHS] RWE_DATA = {
+    {60, 40, 39}, {50, 33, 32}, {39, 26, 25},
+};
+
+struct rwe_edge {
+    uint32_t previous, current, lo, hi;
+};
+struct rwe_row {
+    struct rws_row base;
+    uint32_t cut, release_age, visible, first_status;
+    struct rwe_edge line188, line190;
+    uint32_t ri_before_lo, ri_before_hi, ri_after_lo, ri_after_hi;
+};
+struct rwe_packet {
+    uint32_t magic, version, completed, errors, count, stride, per_visit;
+    uint32_t code, live, source, toggle, local, scalar_local, scalar_stride, scalar_delay;
+    uint32_t sp_start, sp_offer, sp_poll, sp_break, scalar_break;
+    uint32_t line, command, scan, scan_hash, hsync, leap, vsync;
+    struct rwe_row rows[RWE_VISITS];
+};
+
+extern const uint32_t accu_sustained_end_age[], accu_sustained_pre_age[], accu_sustained_sp_age[];
+extern const uint32_t accu_rwe_scalar[], accu_rwe_scalar_offer[], accu_rwe_scalar_break[], accu_rwe_scalar_end[];
+
+#define rwe_report (*(struct rwe_packet *)ACCU_SCRATCH(probe_packet))
+
+_Static_assert(sizeof(struct rwe_row) == 660 && offsetof(struct rwe_packet, rows) == 108 &&
+    sizeof rwe_report + 64 <= ACCU_probe_packet_BYTES, "RWE1 packet layout");
+_Static_assert(RWS_OFFSET + 1024 + 272 <= RWE_PAGE_BYTES &&
+    RWE_SCALAR_LOCAL + RWE_SCALAR_SLOTS * RWE_SCALAR_STRIDE == 4096 &&
+    RWE_SCALAR_LOCAL > RWS_LOCAL + RWS_MAX_BYTES && SCA_CODE_BYTES <= ACCU_cache_pressure_code_BYTES,
+    "RWE1 resident and backing bounds");
+
+static RWE_CODE void rwe_install_cpu(int shift)
+{
+    uint32_t image[SCA_CODE_BYTES / 4];
+    memcpy(image, accu_sustained_cpu, sizeof image);
+    image[accu_sustained_end_age - accu_sustained_cpu] = (*accu_sustained_end_age & 0xffff0000) | (SCA_END_AGE + shift);
+    image[accu_sustained_pre_age - accu_sustained_cpu] = (*accu_sustained_pre_age & 0xffff0000) | (SCA_PRE_AGE + shift);
+    image[accu_sustained_sp_age - accu_sustained_cpu] = (*accu_sustained_sp_age & 0xffff0000) | (SCA_SP_AGE + shift);
+    accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, sizeof image);
+}
+
+static RWE_CODE bool rwe_edge(unsigned line, struct rwe_edge *sample)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t previous = vi[4], lo = start;
+    do {
+        const uint32_t next_lo = TICKS_READ();
+        const uint32_t current = vi[4];
+        const uint32_t hi = TICKS_READ();
+        if ((previous & 0x3ff) == line - 2 && (current & 0x3ff) == line) {
+            *sample = (struct rwe_edge){previous, current, lo, hi};
+            return true;
+        }
+        previous = current;
+        lo = next_lo;
+    } while (lo - start < SCA_EDGE_LIMIT);
+    return false;
+}
+
+static RWE_CODE void rwe_stage_worker(const struct rwe_row *row)
+{
+    volatile uint32_t *const imem = (void *)0xa4001000u;
+    const unsigned offer = rws_sp_pc(accu_rws_issue) / 4;
+    if (row->cut == RWE_SCALAR) {
+        for (unsigned i = 0; i < accu_rwe_scalar_end - accu_rwe_scalar; ++i)
+            imem[SCA_RSP_PC / 4 + i] = accu_rwe_scalar[i];
+        if (row->base.direction == RWS_DRY)
+            imem[SCA_RSP_PC / 4 + (accu_rwe_scalar_offer - accu_rwe_scalar)] = 0;
+        for (unsigned i = RWE_SCALAR_LOCAL / 4; i < 4096 / 4; ++i)
+            sca_dmem[i] = sca_write_word(i);
+    } else if (row->cut == RWE_OFFER_BEFORE || row->cut == RWE_OFFER_AFTER) {
+        /* Stop in the length slot or the immediately following slot.
+           The latter keeps the real offer, so DMA can outlive BREAK. */
+        imem[offer + (row->cut == RWE_OFFER_AFTER)] = 0x0d;
+    }
+    fence();
+}
+
+static RWE_CODE void rwe_payload(struct rwe_row *row, const struct rws_sequence *seq)
+{
+    struct rws_row *const b = &row->base;
+    struct sdc_row *const r = &b->run;
+    const bool scalar = row->cut == RWE_SCALAR, read = b->direction == RWS_READ, write = b->direction == RWS_WRITE;
+    const unsigned words = b->width / 4;
+    const unsigned n = b->repetitions;
+    const uint32_t last = n ? rws_source(seq, n - 1) : seq->start;
+    const unsigned local_base = RWS_LOCAL / 4;
+    const volatile uint32_t *const local = sca_dmem + local_base;
+    unsigned bad = (local[-1] != SCA_GUARD) + (local[RWS_MAX_BYTES / 4] != SCA_GUARD);
+    uint32_t sum = 0;
+    const bool polled = row->cut <= RWE_PREFIX_AFTER;
+    for (unsigned i = 0; i < RWS_ROWS; ++i) {
+        b->polls[i] = sca_dmem[RWS_POLLS / 4 + i];
+        bad += !!b->polls[i] != (polled && i < n);
+        if (polled && i < n) {
+            const uint32_t address = rws_source(seq, i);
+            sum += read ? rwp_source_word(address) + rwp_source_word(address + b->width - 4) :
+                          sca_write_word(0) + sca_write_word(words - 1);
+        }
+    }
+    for (unsigned i = 0; i < RWS_MAX_BYTES / 4; ++i)
+        bad += local[i] != (!scalar && read && n && i < words ? rwp_source_word(last + 4 * i) : sca_write_word(i));
+    if (scalar) {
+        for (unsigned slot = 0; slot < RWE_SCALAR_SLOTS; ++slot) {
+            const unsigned start = (RWE_SCALAR_LOCAL + slot * RWE_SCALAR_STRIDE) / 4;
+            const uint32_t address = rws_source(seq, slot);
+            for (unsigned i = 0; i < RWE_SCALAR_STRIDE / 4; ++i)
+                bad += sca_dmem[start + i] != (read && i < words ?
+                    rwp_source_word(address + 4 * i) : sca_write_word(start + i));
+        }
+        b->local_hash = hash(sca_dmem + RWE_SCALAR_LOCAL / 4, (4096 - RWE_SCALAR_LOCAL) / 4);
+    } else {
+        b->local_hash = hash(local - 1, RWS_MAX_BYTES / 4 + 2);
+    }
+    const volatile uint32_t *const ram = sca_ram(RWS_PAGE);
+    for (unsigned i = 0; i < RWE_PAGE_BYTES / 4; ++i) {
+        const uint32_t address = RWS_PAGE + 4 * i;
+        const unsigned off = (address - seq->start) & (seq->toggle - 1);
+        const bool wrote = write && n && (n >= 2 || address < seq->start + seq->toggle) && off < b->width;
+        bad += ram[i] != (wrote ? sca_write_word(off / 4) : rwp_source_word(address));
+    }
+    r->output_hash = hash(ram, RWE_PAGE_BYTES / 4);
+    r->bad_payload = bad + (r->sum != sum);
+    if (r->bad_payload)
+        r->errors |= SCA_BAD_PAYLOAD;
+}
+
+static RWE_CODE void rwe_trial(struct rwe_row *row, const struct rwe_packet *p, int shift)
+{
+    static const struct rws_sequence seq RWE_DATA = {RWS_SOURCE, 0, 1024};
+    struct rws_row *const b = &row->base;
+    struct sdc_row *const r = &b->run;
+    volatile uint32_t *const ram = sca_ram(RWS_PAGE);
+    for (unsigned i = 0; i < RWE_PAGE_BYTES / 4; ++i)
+        ram[i] = rwp_source_word(RWS_PAGE + 4 * i);
+    if (!quiet() || !pcr_parked() || *sca_mi_mask != SCA_MI_SP || !rws_stage(b, &seq)) {
+        r->errors |= BAD_SETUP;
+        return;
+    }
+    rwe_stage_worker(row);
+    r->before = sdc_sp();
+    sca_stage_cpu(SCA_HOT, PRESS_COMMAND, SCA_CURSOR);
+    if (!rwe_edge(SCA_LINE - 4, &row->line188) || !rwe_edge(SCA_LINE - 2, &row->line190)) {
+        r->errors |= BAD_PHASE;
+        return;
+    }
+    row->ri_before_lo = TICKS_READ();
+    r->ri_before = *(volatile const uint32_t *)FOOTPRINT_RI;
+    row->ri_before_hi = TICKS_READ();
+
+    r->setup = 3;
+    ((void (*)(struct sca_clock *))(uintptr_t)ACCU_SCRATCH(cache_pressure_code))(&sca_live);
+    r->clock = sca_live;
+    row->first_status = *sp_status;
+    r->pending = *mi;
+    const uint32_t start = TICKS_READ();
+    while ((sca_regs[5] | sca_regs[6]) && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
+    r->after = sdc_sp();
+    if ((r->after.status & 15u) == 3) {
+        row->ri_after_lo = TICKS_READ();
+        r->ri_after = *(volatile const uint32_t *)FOOTPRINT_RI;
+        row->ri_after_hi = TICKS_READ();
+    }
+    r->groups = sca_dmem[RWS_DONE / 4];
+    r->sum = sca_dmem[RWS_SUM / 4];
+    r->dpc_start = dp[0];
+    r->dpc_end = dp[1];
+    r->dpc_current = dp[2];
+    r->dpc_status = dp[3];
+    *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
+    fence();
+    r->ack = *mi;
+
+    struct sca_clock *const s = &r->clock;
+    /* Compare to the same clock gates as RWP1 after removing the planned shift. */
+    struct sca_clock reference = *s;
+    reference.offer_lo -= shift;
+    reference.offer_hi -= shift;
+    reference.before_sp.lo -= shift;
+    reference.before_sp.hi -= shift;
+    reference.release_lo -= shift;
+    reference.release_hi -= shift;
+    reference.sp_last_lo -= shift;
+    reference.sp_first_hi -= shift;
+    reference.current.lo -= shift;
+    reference.current.hi -= shift;
+    if (!sdc_clock_matches(&reference) || s->edge_hi - row->line190.hi > 3400 ||
+        s->edge_hi - row->line190.hi < 2600 || row->line190.hi - row->line188.hi > 3400 ||
+        row->line190.hi - row->line188.hi < 2600)
+        r->errors |= BAD_PHASE;
+    const bool scalar = row->cut == RWE_SCALAR;
+    const bool marker = row->cut == RWE_OFFER_BEFORE || row->cut == RWE_OFFER_AFTER;
+    const unsigned break_pc = scalar ? p->scalar_break : marker ?
+        p->sp_offer + 4 * (row->cut == RWE_OFFER_AFTER) : p->sp_break;
+    if ((r->after.status & 15u) != 3 || r->after.pc != break_pc + 4 ||
+        r->groups != (marker ? 0 : b->repetitions) || !(s->cause & 0x400))
+        r->errors |= SCA_BAD_SP;
+    if (!pcr_parked() || s->before_sp.value != PRESS_COMMAND ||
+        s->current.value != PRESS_COMMAND || (s->dpc_status & SCA_IDLE_DPC))
+        r->errors |= BAD_DMA;
+    if (r->descriptors) {
+        const unsigned last = b->repetitions - 1;
+        const unsigned local = scalar ? RWE_SCALAR_LOCAL + last % RWE_SCALAR_SLOTS * RWE_SCALAR_STRIDE : RWS_LOCAL;
+        const unsigned mem = (local + b->width) & 0xff8;
+        if (r->after.dram != rws_source(&seq, last) + b->width || r->after.mem != mem ||
+            r->after.rd != 0xff8 || r->after.wr != 0xff8)
+            r->errors |= BAD_DMA;
+    } else if (r->before.rd != r->after.rd || r->before.wr != r->after.wr) {
+        r->errors |= BAD_DMA;
+    }
+    if ((r->pending & (SCA_MI_SP | MI_DP)) != SCA_MI_SP || r->ack & (SCA_MI_SP | MI_DP))
+        r->errors |= BAD_IRQ;
+
+    r->vi_control = vi[0];
+    r->vi_origin = vi[1];
+    r->vi_width = vi[2];
+    r->vi_h = vi[9];
+    r->vi_v = vi[10];
+    r->vi_x = vi[12];
+    r->vi_y = vi[13];
+    if (!(r->ri_before & r->ri_after & 0x20000) || r->vi_control != VI_CONTROL ||
+        r->vi_origin != PRESS_SCAN || r->vi_width != PRESS_WIDTH || r->vi_h ||
+        r->vi_v != (row->visible ? V_WINDOW : RWE_EMPTY_V) || r->vi_x != 512 || r->vi_y != 1024 || !quiet())
+        r->errors |= BAD_SETUP;
+    r->errors |= sca_finish_cpu(s, SCA_HOT, &r->cpu_backing);
+    if (!(r->errors & SCA_BAD_SP))
+        rwe_payload(row, &seq);
+}
+
+static RWE_CODE void raster_sp_row_edge(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    const uint32_t status = C0_STATUS();
+    C0_WRITE_STATUS(status & ~1u);
+    struct rwe_packet *const p = &rwe_report;
+    *p = (struct rwe_packet){
+        .magic = RWE_MAGIC, .version = 1, .count = RWE_VISITS, .stride = sizeof(struct rwe_row),
+        .per_visit = RWE_PER_VISIT, .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)),
+        .live = PhysicalAddr(&sca_live), .source = RWS_SOURCE, .toggle = 1024, .local = RWS_LOCAL,
+        .scalar_local = RWE_SCALAR_LOCAL, .scalar_stride = RWE_SCALAR_STRIDE, .scalar_delay = RWE_SCALAR_DELAY,
+        .sp_start = SCA_RSP_PC, .sp_offer = rws_sp_pc(accu_rws_issue), .sp_poll = rws_sp_pc(accu_rws_poll),
+        .sp_break = rws_sp_pc(accu_rws_break), .scalar_break = SCA_RSP_PC + 4 * (accu_rwe_scalar_break - accu_rwe_scalar),
+        .line = SCA_LINE, .command = PRESS_COMMAND, .scan = PRESS_SCAN,
+    };
+    data_cache_hit_writeback_invalidate(pressure_ram(RWS_PAGE), RWE_PAGE_BYTES);
+    data_cache_hit_writeback_invalidate(pressure_ram(PCR_PRIME), 16);
+    sca_ram(PCR_PRIME)[0] = PCR_PRIME_WORD;
+    sca_ram(PCR_PRIME)[1] = ~PCR_PRIME_WORD;
+    data_cache_hit_writeback_invalidate(pressure_ram(PRESS_COMMAND), 16);
+    sca_ram(PRESS_COMMAND)[0] = SDC_COMMAND_GUARD;
+    sca_ram(PRESS_COMMAND)[1] = ~SDC_COMMAND_GUARD;
+    pressure_surface_init(PRESS_SCAN, 0x39cf);
+    const volatile uint32_t *const scan = sca_ram(PRESS_SCAN);
+    p->scan_hash = hash(scan - 8, PRESS_PIXELS / 2 + 16);
+    fence();
+    if (!texture_scanout_video(PRESS_SCAN, 0) ||
+        accu_rwe_scalar_offer - accu_rwe_scalar != accu_rws_issue - accu_rws_rsp) {
+        p->errors |= BAD_SETUP;
+        goto done;
+    }
+    p->hsync = vi[7];
+    p->leap = vi[8];
+    p->vsync = vi[6];
+    dp[0] = PRESS_COMMAND;
+    dp[1] = PRESS_COMMAND;
+    *sca_mi_mask = 0x556;
+    fence();
+    const uint32_t start = TICKS_READ();
+    while (!pcr_parked() && TICKS_READ() - start < SCA_LIMIT) {}
+
+    unsigned previous_window = RWE_WINDOWS, previous_age = RWE_AGES;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < RWE_PER_VISIT; ++i) {
+            const unsigned arm = visit ? RWE_PER_VISIT - 1 - i : i;
+            const unsigned visible = arm / RWE_ARMS, mode = arm % RWE_ARMS;
+            const bool scalar = mode >= RWE_ARMS - RWE_SCALAR_ARMS;
+            const unsigned age = scalar ? 1 : mode / (RWE_CUTS * RWE_WIDTHS);
+            const unsigned profile = scalar ? mode + RWE_SCALAR_ARMS - RWE_ARMS : mode / RWE_CUTS % RWE_WIDTHS;
+            const unsigned cut = scalar ? RWE_SCALAR : mode % RWE_CUTS;
+            const unsigned width = scalar ? (profile == 0 ? 128 : 200) : rwe_widths[profile];
+            const unsigned direction = scalar ? (profile == 2 ? RWS_DRY : RWS_READ) :
+                (profile == 2 ? RWS_WRITE : RWS_READ);
+            unsigned n = RWS_ROWS;
+            if (cut == RWE_PREFIX_BEFORE)
+                n = rwe_prefix[age][profile] - 2;
+            if (cut == RWE_PREFIX_AFTER)
+                n = rwe_prefix[age][profile] + 2;
+            if (cut == RWE_OFFER_BEFORE || cut == RWE_OFFER_AFTER)
+                n = cut == RWE_OFFER_AFTER;
+            const unsigned descriptors = direction == RWS_DRY ? 0 : n;
+            if (visible != previous_window && !accu_vi_start_scanout(VI_CONTROL, 0, visible ? V_WINDOW : RWE_EMPTY_V)) {
+                p->errors |= BAD_SETUP;
+                goto done;
+            }
+            previous_window = visible;
+            if (age != previous_age)
+                rwe_install_cpu(rwe_shifts[age]);
+            previous_age = age;
+            struct rwe_row *const row = &p->rows[p->completed++];
+            *row = (struct rwe_row){
+                .base = {.run = {.visit = visit, .profile = profile, .mode = SCA_HOT,
+                                .bytes = width * descriptors, .descriptors = descriptors},
+                         .arm = arm, .width = width, .direction = direction, .repetitions = n},
+                .cut = cut, .release_age = SCA_SP_AGE + rwe_shifts[age], .visible = visible,
+            };
+            rwe_trial(row, p, rwe_shifts[age]);
+            p->errors |= row->base.run.errors;
+            if (row->base.run.errors & (BAD_SETUP | SCA_BAD_SP | BAD_DMA | BAD_IRQ))
+                goto done;
+        }
+done:
+    if (hash(scan - 8, PRESS_PIXELS / 2 + 16) != p->scan_hash ||
+        sca_ram(PRESS_COMMAND)[0] != SDC_COMMAND_GUARD || sca_ram(PRESS_COMMAND)[1] != ~SDC_COMMAND_GUARD)
+        p->errors |= BAD_RENDER;
+    C0_WRITE_STATUS(status);
+    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+                       offsetof(struct rwe_packet, rows) + p->completed * sizeof(struct rwe_row));
+    accu_exact(result, p->errors, 0);
+}
+
+#undef RWE_DATA
+#undef RWE_CODE

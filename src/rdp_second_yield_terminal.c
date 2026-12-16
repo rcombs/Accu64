@@ -68,6 +68,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_ROW_PAGE_ORDER, ACCU_RDP_PUBLICATION_SP_ROW_PAGE_ORDER, 1, "Closed SP row page order"},
     {ACCU_RDP_PUBLICATION_SP_WRITE_THIRD_OFFER, ACCU_RDP_PUBLICATION_SP_WRITE_THIRD_OFFER, 1, "Third SP write admission"},
     {ACCU_RDP_PUBLICATION_SP_INSTRUCTION_MISS, ACCU_RDP_PUBLICATION_SP_INSTRUCTION_MISS, 1, "One CPU instruction miss vs SP parcel"},
+    {ACCU_RDP_PUBLICATION_SP_LINE_EDGE, ACCU_RDP_PUBLICATION_SP_LINE_EDGE, 1, "SP row widths at the VI line edge"},
 };
 
 static const struct accu_parameters parameters_1510 = {
