@@ -457,6 +457,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_sustained_rsp.inc"
 #include "rsp_descriptor_contention.inc"
 #include "rsp_write_drain.inc"
+#include "rdp_no_z_freeze.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -533,6 +534,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_no_z_horizontal_credit(result);
     else if (profile == ACCU_RDP_PUBLICATION_SP_DRAIN_CURSOR)
         raster_sp_drain_cursor(result);
+    else if (profile == ACCU_RDP_PUBLICATION_NO_Z_FREEZE)
+        raster_no_z_freeze(result);
     else
         edge_coverage_dispatch(result);
 }

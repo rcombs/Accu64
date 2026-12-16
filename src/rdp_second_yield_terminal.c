@@ -53,6 +53,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_NO_Z_TALL_CREDIT, ACCU_RDP_PUBLICATION_NO_Z_TALL_CREDIT, 1, "No-Z tall successor credit"},
     {ACCU_RDP_PUBLICATION_NO_Z_HORIZONTAL_CREDIT, ACCU_RDP_PUBLICATION_NO_Z_HORIZONTAL_CREDIT, 1, "No-Z successor phase"},
     {ACCU_RDP_PUBLICATION_SP_DRAIN_CURSOR, ACCU_RDP_PUBLICATION_SP_DRAIN_CURSOR, 1, "SP write drain and cursor"},
+    {ACCU_RDP_PUBLICATION_NO_Z_FREEZE, ACCU_RDP_PUBLICATION_NO_Z_FREEZE, 1, "No-Z freeze publication"},
 };
 
 static const struct accu_parameters parameters_1510 = {

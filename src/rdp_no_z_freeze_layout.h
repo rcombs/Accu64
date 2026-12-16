@@ -1,0 +1,34 @@
+#ifndef ACCU64_RDP_NO_Z_FREEZE_LAYOUT_H
+#define ACCU64_RDP_NO_Z_FREEZE_LAYOUT_H
+
+#define NZF_ADDRESS 68
+#define NZF_AGE 72
+#define NZF_OBSERVER 76
+#define NZF_SET_WORD 80
+#define NZF_CLEAR_WORD 84
+#define NZF_EARLY_ADDRESS 88
+#define NZF_LATE_ADDRESS 92
+#define NZF_SET 96
+#define NZF_CLEAR 104
+#define NZF_FIRST 112
+#define NZF_SECOND 152
+#define NZF_BEFORE 192
+#define NZF_LAST 204
+#define NZF_NEXT 216
+#define NZF_POLLS 228
+#define NZF_LIVE_BYTES 232
+
+#define NZF_CURSOR 0
+#define NZF_STRIP 1
+#define NZF_COLOR 2
+#define NZF_FOLLOWING 3
+#define NZF_STRIP_WORDS 6
+#define NZF_FIRST_AGE 128
+#define NZF_SECOND_AGE 2048
+#define NZF_PRE_AGE 3968
+#define NZF_THAW_AGE 4096
+#define NZF_BACKGROUND 0x296b296b
+#define NZF_POLL_STEP 96
+#define NZF_POLL_LIMIT 28672
+
+#endif

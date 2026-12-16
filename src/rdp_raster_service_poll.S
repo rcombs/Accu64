@@ -4,7 +4,12 @@
     .set noreorder
     .set noat
     .set mips3
-#if defined(ACCU_NO_Z_CREDIT)
+#if defined(ACCU_NO_Z_FREEZE)
+#include "rdp_no_z_freeze_layout.h"
+#define POLL_ENTRY accu_no_z_freeze_poll
+#define POLL_BYTES RIGHT_EDGE_CODE_BYTES
+    .section .text.accu64.after_scopes.final.115.no_z_freeze_poll,"ax",@progbits
+#elif defined(ACCU_NO_Z_CREDIT)
 #include "rdp_no_z_credit_layout.h"
 #define POLL_ENTRY accu_no_z_credit_poll
 #define POLL_BYTES RIGHT_EDGE_CODE_BYTES
@@ -148,6 +153,11 @@ accu_right_edge_target_line:
     lw      $v0,NCC_AGE($a0)
     lw      $t5,NCC_TARGET($a0)
     lw      $t6,NCC_MASK($a0)
+#elif defined(ACCU_NO_Z_FREEZE)
+    lw      $v1,NZF_ADDRESS($a0)
+    lw      $v0,NZF_AGE($a0)
+    lw      $t5,NZF_OBSERVER($a0)
+    lw      $t6,NZF_SET_WORD($a0)
 #endif
 #if defined(ACCU_RASTER_RIGHT_EDGE) && !defined(ACCU_LOADBLOCK_INTAKE) && !defined(ACCU_LOADBLOCK_LIVE_BEAM)
     .globl accu_right_edge_launch_age
@@ -171,7 +181,9 @@ accu_right_edge_launch_age:
     sync
     mfc0    $a2,$9
 
-#if defined(ACCU_NO_Z_CREDIT)
+#if defined(ACCU_NO_Z_FREEZE)
+#include "rdp_no_z_freeze_observe.inc"
+#elif defined(ACCU_NO_Z_CREDIT)
     /* One address, one read PC. A mask of zero finishes after the first
        sample. Deadline visits hold the last negative sample in registers. */
     addu    $t0,$a2,$v0
