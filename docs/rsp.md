@@ -3208,3 +3208,29 @@ diagnostic. Filler slots are instruction positions in the body.
 python3 -B tools/scope_mailbox.py select accu64.z64 rci1.z64 1516 00000034
 python3 -B tools/check_rsp_cop2_issue.py --check 1516.bin > decoded.json
 ```
+
+### SEM1 CPU and RSP semaphore
+
+Use `RUN 1516 00000038` and `RAW 1516`. SEM1 starts each visit
+with a CPU write of zero to SP_SEMAPHORE. It reads twice from the
+CPU, twice from the RSP, then once from each in both orders. The
+two discarded-result arms execute RSP `MFC0 $0,$7` before either
+an adjacent RSP read or a CPU read after BREAK.
+
+The write matrix crosses CPU MMIO and RSP MTC0 writers with both
+readers. It uses zero and one from clear and held starting states.
+A held visit saves the CPU acquisition return before the write, and
+the observing agent then reads twice. The zero-write and read-and-set
+rows enforce their exact sequences. For a nonzero write, the first
+read records the resulting latch value and the second checks that
+it was set by the first.
+
+The CPU observes each RSP phase after a bounded wait for BREAK.
+No phase issues SP DMA, and the packet records the SP DMA register
+snapshots, halted PC, STATUS and raw MI. The final CPU read verifies
+the clear, and another zero write leaves the semaphore clear.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sem1.z64 1516 00000038
+python3 -B tools/check_rsp_semaphore.py --check sem1.bin > decoded.json
+```
