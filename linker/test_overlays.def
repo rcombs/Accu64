@@ -78,3 +78,4 @@ rdp_mixed_refills accu_rdp_mixed_refill_tests
 sp_dirty_refill accu_sp_dirty_refill_tests
 sp_two_load_prime accu_sp_two_load_prime_tests
 sp_read_pair accu_sp_read_pair_tests
+rdp_loadblock_pressure accu_rdp_loadblock_pressure_tests

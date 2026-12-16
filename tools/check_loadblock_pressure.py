@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Decode LCP1 and compare pressure within matched reciprocal launch phases."""
+
+from argparse import ArgumentParser
+from pathlib import Path
+from struct import Struct
+import json
+
+
+HEADER_NAMES = (
+    "magic version count completed errors stride per_visit command command_end primer scan resident color depth "
+    "sampler sampler_bytes end_offer_pc cpu_lw_pc rsp_start rsp_offer rsp_break cpu_a cpu_hot cpu_alias "
+    "sp_source sp_dest groups descriptors phase end_age release_age sample_step stop_age "
+    "vi_control vi_origin vi_width vi_vsync vi_hstart vi_vstart vi_x vi_y"
+).split()
+ROW_NAMES = (
+    "visit bytes dxt source upload clean dma observer flags ri_before ri_after vi_before vi_after "
+    "tmem_before tmem_at_close tmem_after command_hash source_hash source_guard close_mi close_dp close_sp "
+    "drain_lo drain_hi dp_start dp_end dp_current dp_status raw_mi ack "
+    "sp_status sp_pc sp_mem sp_dram sp_rd sp_wr sp_count sp_sum sp_overrun sp_hash sp_guards scan_hash "
+    "resident0 resident1 copy0 copy1 color_guard depth_guard "
+    "end first second watch mask match delay stage previous beam edge_lo edge_hi offer_lo offer_hi release_lo "
+    "release_hi cpu_lo cpu_hi blocks next last_lo last_value last_hi hit_lo hit_value hit_hi "
+    "open_tag0 open_tag1 close_tag0 close_tag1"
+).split()
+HEADER = Struct(">4s40I")
+ROW = Struct(">78I")
+PILOT_ROW = Struct(">72I")
+PILOT_FIELDS = {"tmem_at_close", "close_mi", "close_dp", "close_sp", "drain_lo", "drain_hi"}
+OBSERVERS = ("quiet", "current", "irq", "mid-tmem", "sp-start", "sp-end")
+DMA = ("local", "read", "write")
+
+
+def delta(a, b):
+    return ((a - b + 0x80000000) & 0xffffffff) - 0x80000000
+
+
+def subtract(a, b):
+    return a[0] - b[1], a[1] - b[0]
+
+
+def anchored(row, lo, hi, anchor):
+    return delta(row[lo], row[anchor + "_hi"]), delta(row[hi], row[anchor + "_lo"])
+
+
+def decode(data):
+    packet = dict(zip(HEADER_NAMES, HEADER.unpack_from(data), strict=True))
+    if packet["magic"] != b"LCP1" or (packet["version"], packet["stride"]) not in ((2, ROW.size), (1, PILOT_ROW.size)):
+        raise ValueError("Unknown LCP1 packet format")
+    if packet["count"] != 2 * packet["per_visit"] or packet["completed"] > packet["count"]:
+        raise ValueError("Invalid LCP1 row count")
+    layout = ROW if packet["stride"] == ROW.size else PILOT_ROW
+    names = ROW_NAMES if layout == ROW else [name for name in ROW_NAMES if name not in PILOT_FIELDS]
+    if len(data) != HEADER.size + packet["completed"] * layout.size:
+        raise ValueError("LCP1 byte count does not match the declared rows")
+    packet["magic"] = "LCP1"
+    rows = packet["rows"] = []
+    for words in layout.iter_unpack(data[HEADER.size:]):
+        r = dict(zip(names, words, strict=True))
+        r["observer"] = OBSERVERS[r["observer"]]
+        r["dma"] = DMA[r["dma"]]
+        r["settled_tmem"] = (r["tmem_after"] - r["tmem_before"]) & 0xffffff
+        r["end_open_count"] = anchored(r, "offer_lo", "offer_hi", "edge")
+        r["release_open_count"] = anchored(r, "release_lo", "release_hi", "edge")
+        r["cpu_count"] = anchored(r, "cpu_lo", "cpu_hi", "offer")
+        r["cpu_loads"] = r["blocks"] * 8
+        if r["hit_hi"]:
+            # An all-positive first poll gives a one-sided bound. A first
+            # offer can precede an SP marker only after the HALT release.
+            lo = delta(r["last_lo"], r["offer_hi"]) if r["last_hi"] else (
+                delta(r["release_lo"], r["offer_hi"]) if r["observer"] in ("sp-start", "sp-end") else 0)
+            r["event_count"] = lo, delta(r["hit_hi"], r["offer_lo"])
+            r["left_censored"] = not bool(r["last_hi"])
+        if r["observer"] in ("current", "irq", "sp-start", "sp-end") and not r["hit_hi"] and r.get("drain_hi"):
+            r["event_count"] = delta(r["last_lo"] or r["offer_hi"], r["offer_hi"]), delta(r["drain_hi"], r["offer_lo"])
+            r["left_censored"] = not bool(r["last_hi"])
+            r["observer_closed_before_hit"] = True
+        if r["observer"] == "mid-tmem" and r["hit_hi"]:
+            r["cut_count"] = anchored(r, "hit_lo", "hit_hi", "offer")
+            r["partial_tmem"] = (r["hit_value"] - r["tmem_before"]) & 0xffffff
+        if r["observer"] == "sp-start" and r["hit_hi"]:
+            r["busy_at_start_sample"] = bool(r["hit_value"] & 4)
+        rows.append(r)
+    return packet
+
+
+def joint_phase(rows):
+    phases = {}
+    for aperture in ("end_open_count", "release_open_count"):
+        opening = max(r[aperture][0] for r in rows)
+        closing = min(r[aperture][1] for r in rows)
+        if opening > closing:
+            return None
+        phases[aperture] = opening, closing
+    return phases
+
+
+def summarize(packet):
+    rows = {(r["visit"], r["bytes"], r["observer"], r["clean"], r["dma"], r["upload"]): r
+            for r in packet["rows"] if not r["flags"]}
+    paired = {}
+    for key, masked in rows.items():
+        visit, width, observer, clean, dma, upload = key
+        if upload:
+            continue
+        live = rows.get((*key[:-1], 1))
+        if not live:
+            continue
+        phase = joint_phase((masked, live))
+        name = f"{visit}/{width}/{observer}/{clean}/{dma}"
+        pair = {"phase": phase, "tmem_upload_minus_nop": live["settled_tmem"] - masked["settled_tmem"],
+                "loads_upload_minus_nop": live["cpu_loads"] - masked["cpu_loads"]}
+        if "event_count" in live and "event_count" in masked and observer != "mid-tmem":
+            pair["event_upload_minus_nop_count"] = subtract(live["event_count"], masked["event_count"])
+            pair["has_censored_event"] = any(r["left_censored"] or r.get("observer_closed_before_hit") for r in (live, masked))
+        if "partial_tmem" in live and "partial_tmem" in masked:
+            pair["mid_upload_minus_nop"] = live["partial_tmem"] - masked["partial_tmem"]
+            pair["mid_cuts_overlap"] = max(live["cut_count"][0], masked["cut_count"][0]) <= min(
+                live["cut_count"][1], masked["cut_count"][1])
+        base = rows.get((visit, width, observer, 0, "local", 0))
+        base_live = rows.get((visit, width, observer, 0, "local", 1))
+        if base and base_live and (clean or dma != "local"):
+            pair["four_arm_phase"] = joint_phase((base, base_live, masked, live))
+            pair["pressure_on_upload_minus_fetch_tmem"] = (
+                pair["tmem_upload_minus_nop"] - (base_live["settled_tmem"] - base["settled_tmem"]))
+            if "event_upload_minus_nop_count" in pair and "event_count" in base and "event_count" in base_live:
+                pair["pressure_on_upload_minus_fetch_count"] = subtract(
+                    pair["event_upload_minus_nop_count"], subtract(base_live["event_count"], base["event_count"]))
+                pair["has_censored_event"] |= any(r["left_censored"] or r.get("observer_closed_before_hit") for r in (base, base_live))
+        paired[name] = pair
+
+    overlaps = {}
+    for (visit, width, observer, clean, dma, upload), start in rows.items():
+        if observer != "sp-start":
+            continue
+        stop = rows.get((visit, width, "sp-end", clean, dma, upload))
+        cursor = rows.get((visit, width, "current", clean, dma, upload))
+        mid = rows.get((visit, width, "mid-tmem", clean, dma, upload))
+        if not stop or not cursor or not mid:
+            continue
+        phase = joint_phase((start, stop, cursor, mid))
+        events = [start.get("event_count"), stop.get("event_count"),
+                  cursor.get("event_count"), mid.get("cut_count")]
+        if any(event is None for event in events):
+            continue
+        opening, closing, terminal, tmem = events
+        overlaps[f"{visit}/{width}/{clean}/{dma}/{upload}"] = {
+            "phase": phase, "offer_marker_count": opening, "sp_break_count": closing,
+            "terminal_current_count": terminal, "tmem_cut_count": tmem,
+            "tmem_before_cut": mid["partial_tmem"], "tmem_settled": mid["settled_tmem"],
+            "sp_program_live_at_cut": bool(phase and opening[1] < tmem[0] and closing[0] > tmem[1]),
+        }
+    interactions = {}
+    for visit, width, observer, clean, dma, upload in rows:
+        if not clean or dma == "local" or not upload:
+            continue
+        keys = ((1, dma), (1, "local"), (0, dma), (0, "local"))
+        arms = [[rows.get((visit, width, observer, cpu, sp, live)) for live in (0, 1)] for cpu, sp in keys]
+        flattened = [r for pair in arms for r in pair]
+        if any(r is None for r in flattened):
+            continue
+        phase = joint_phase(flattened)
+        tmem = [real["settled_tmem"] - nop["settled_tmem"] for nop, real in arms]
+        interaction = {"phase": phase, "tmem": tmem[0] - tmem[1] - tmem[2] + tmem[3]}
+        if observer in ("current", "irq") and all("event_count" in r for r in flattened):
+            spans = [subtract(real["event_count"], nop["event_count"]) for nop, real in arms]
+            interaction["event_count"] = subtract(subtract(spans[0], spans[1]), subtract(spans[2], spans[3]))
+            interaction["has_censored_event"] = any(r["left_censored"] or r.get("observer_closed_before_hit") for r in flattened)
+        interactions[f"{visit}/{width}/{observer}/{dma}"] = interaction
+    return {"pairs": paired, "overlap": overlaps, "interactions": interactions}
+
+
+def check(packet):
+    if packet["errors"] or packet["completed"] != packet["count"]:
+        raise ValueError("LCP1 failed or incomplete guest capture")
+    rows = packet["rows"]
+    n = packet["per_visit"]
+    keys = ("bytes", "dxt", "source", "upload", "clean", "dma", "observer")
+    for a, b in zip(rows[:n], reversed(rows[n:]), strict=True):
+        if a["visit"] != 0 or b["visit"] != 1 or any(a[k] != b[k] for k in keys):
+            raise ValueError("LCP1 reciprocal order mismatch")
+    for r in rows:
+        if r["flags"] or r["raw_mi"] & 0x21 != 0x21 or r["ack"] & 0x21 or r["sp_count"] != packet["descriptors"]:
+            raise ValueError("LCP1 failed a per-visit guard")
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("raw", type=Path)
+    parser.add_argument("--rows", action="store_true", help="include all unrounded Count stamps and guard values")
+    parser.add_argument("--check", action="store_true", help="validate the completed reciprocal matrix")
+    args = parser.parse_args()
+    packet = decode(args.raw.read_bytes())
+    if args.check:
+        check(packet)
+    packet.update(summarize(packet))
+    if not args.rows:
+        del packet["rows"]
+    print(json.dumps(packet, indent=2))
+
+
+if __name__ == "__main__":
+    main()
