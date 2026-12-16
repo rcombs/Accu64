@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode RWE1, SLT1 and LTE1 RSP timing visits."""
+"""Decode RWE1, SLT1, LTE1 and LBP1 RSP timing visits."""
 
 import argparse
 from hashlib import sha256
@@ -65,6 +65,43 @@ EDGE_ARMS = tuple(edge_arms())
 EDGE_PER_VISIT = len(EDGE_WIDTHS) * len(EDGE_ARMS) * LOCAL_REPEATS
 
 
+BEAT_WIDTHS = (128, 136, 200, 272)
+
+
+def beat_arms():
+    for profile, width in enumerate(BEAT_WIDTHS):
+        if width in (128, 136):
+            nops, gaps, busy = (31,), (*range(31, 38), 41), ()
+        elif width == 200:
+            nops, gaps, busy = (28, 45), range(28, 46), (35, 36, 39, 40)
+        else:
+            nops = (29, 57)
+            gaps = (16, 29, 30, 33, 34, 35, 36, 39, 40, 43, 44, 47, 48, 53, 54, 56, 57)
+            busy = ()
+        for gap in gaps:
+            if gap in nops:
+                yield profile, 1, gap, "nop"
+            if gap in busy:
+                yield profile, 1, gap, "busy"
+            yield profile, 1, gap, "dmem"
+        if width == 200:
+            for gap, op in ((35, "nop"), (35, "busy"), (35, "dmem"), (36, "busy"), (36, "dmem")):
+                yield profile, 0, gap, op
+
+
+BEAT_ARMS = tuple(beat_arms())
+BEAT_PER_VISIT = len(BEAT_ARMS) * LOCAL_REPEATS
+
+
+def expected_beat(index):
+    visit, arm = divmod(index, BEAT_PER_VISIT)
+    if visit:
+        arm = BEAT_PER_VISIT - 1 - arm
+    mode = arm // LOCAL_REPEATS
+    profile, direction, _, _ = BEAT_ARMS[mode]
+    return visit, arm, 0, profile, FIRST_TAP + mode, 1152, BEAT_WIDTHS[profile], direction, 64
+
+
 def expected(index):
     visit, arm = divmod(index, PER_VISIT)
     if visit:
@@ -108,11 +145,15 @@ def decode(raw):
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
     if len(raw) < HEADER.size:
-        raise ValueError("short RWE1/SLT1/LTE1 header")
+        raise ValueError("short SP row-edge header")
     h = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
-    dense = h["magic"] == 0x4c544531
+    late = h["magic"] == 0x4c425031
+    dense = late or h["magic"] == 0x4c544531
     local = h["magic"] == 0x534c5431 or dense
-    if dense:
+    if late:
+        magic, parameter, name, per_visit, row_format, plan = (
+            0x4c425031, 66, "LBP1", BEAT_PER_VISIT, TAP_ROW, expected_beat)
+    elif dense:
         magic, parameter, name, per_visit, row_format, plan = (
             0x4c544531, 62, "LTE1", EDGE_PER_VISIT, TAP_ROW, expected_edge)
     elif local:
@@ -147,7 +188,11 @@ def decode(raw):
         if local:
             r["repeat"] = r["arm"] % LOCAL_REPEATS
         if dense:
-            _, gap, r["observer"] = EDGE_ARMS[cut - FIRST_TAP]
+            if late:
+                _, _, gap, r["observer"] = BEAT_ARMS[cut - FIRST_TAP]
+                r["destination_stride"] = 512 if r["width"] > h["scalar_stride"] else h["scalar_stride"]
+            else:
+                _, gap, r["observer"] = EDGE_ARMS[cut - FIRST_TAP]
             r["tap_slot"] = gap
             r["tap_pc"] = h["sp_offer"] + 4 * (gap + 1)
         elif cut >= FIRST_TAP:
@@ -365,9 +410,10 @@ def compare_edges(rows):
 
 
 def check(report):
-    dense = report["magic"] == 0x4c544531
+    late = report["magic"] == 0x4c425031
+    dense = late or report["magic"] == 0x4c544531
     local_scope = report["magic"] == 0x534c5431 or dense
-    name = "LTE1" if dense else "SLT1" if local_scope else "RWE1"
+    name = "LBP1" if late else "LTE1" if dense else "SLT1" if local_scope else "RWE1"
     failed = [(r["arm"], r["visit"], hex(r["errors"])) for r in report["rows"] if r["errors"]]
     if report["errors"] or failed or report["completed"] != report["count"]:
         raise ValueError(f"{name} completed {report['completed']}/{report['count']}, flags "
@@ -384,7 +430,9 @@ def check(report):
         polled = cut <= 2 or cut == NO_TOUCH
         scalar = cut == 5 or cut >= FIRST_TAP
         marker = cut in (3, 4)
-        local = report["scalar_local"] + ((reps - 1) % 8) * report["scalar_stride"] if scalar else report["local"]
+        stride = r.get("destination_stride", report["scalar_stride"])
+        slots = (4096 - report["scalar_local"]) // stride
+        local = report["scalar_local"] + ((reps - 1) % slots) * stride if scalar else report["local"]
         pc = (report["scalar_break"] if scalar else report["sp_offer"] + 4 * (cut == 4)
               if marker else report["sp_break"])
         if (r["setup"] != 3 or r["clock"]["stage"] != 3 or not r["clock"]["iterations"] or

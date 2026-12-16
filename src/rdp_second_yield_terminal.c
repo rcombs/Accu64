@@ -78,6 +78,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL_PREFIX, ACCU_RDP_PUBLICATION_HORIZONTAL_REFILL_PREFIX, 1, "Horizontal refill train prefixes"},
     {ACCU_RDP_PUBLICATION_SP_LOCAL_SECOND_END, ACCU_RDP_PUBLICATION_SP_LOCAL_SECOND_END, 1, "Outgoing SP second cursor end"},
     {ACCU_RDP_PUBLICATION_UNCACHED_PRIOR_ROW, ACCU_RDP_PUBLICATION_UNCACHED_PRIOR_ROW, 1, "Uncached predecessor row"},
+    {ACCU_RDP_PUBLICATION_SP_LOCAL_BEAT_PHASE, ACCU_RDP_PUBLICATION_SP_LOCAL_BEAT_PHASE, 1, "SP local reads at later parcels"},
 };
 
 static const struct accu_parameters parameters_1510 = {

@@ -43,12 +43,13 @@ accu_rwe_scalar_end:
 
     .section .rodata.accu64.after_scopes.final.133.sp_local_tap,"a",@progbits
     .balign 16
-    .globl accu_slt_worker, accu_slt_offer, accu_slt_break, accu_slt_end
+    .globl accu_slt_worker, accu_slt_stride, accu_slt_offer, accu_slt_break, accu_slt_end
 accu_slt_worker:
     lw      $s0,RWS_ADDRESS($zero)
     lw      $s1,RWS_LENGTH($zero)
     lw      $s2,RWS_COUNT($zero)
     ori     $s3,$zero,RWE_SCALAR_DELAY
+accu_slt_stride:
     ori     $s4,$zero,RWE_SCALAR_STRIDE
     ori     $s5,$zero,RWE_SCALAR_LOCAL-1
     ori     $s6,$zero,RWE_SCALAR_LOCAL
