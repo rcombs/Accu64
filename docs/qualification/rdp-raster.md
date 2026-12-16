@@ -5441,3 +5441,54 @@ and same-lease baseline are retained with the final qualification.
 
 The corrected cold Default and warm ALL each pass 1,318 rows
 with unchanged verdicts against qualified main. #551 matches in both.
+
+## RWS1 closed-beam SP row widths
+
+The [RWS1 scope](../rdp.md#rws1-closed-beam-sp-row-widths) completed
+all 140 visits on each of two independent direct NTSC SC64 cold
+boots. The exact cold scope ROM is
+`09c77bb105fe34d448abeb1586b97bb45f794e2567f693ea5bd91fb085450484`.
+The raw packets are
+`28d525065d63ec565b4f94603f88f56eef5727a9cf2f3534953744f52ae38e51`
+and `55a18cc6b4a8de9d3647c8d4105d9bb2fe01274f45bd8aa23db03b630812fb05`.
+The addressed handoff SHA-256 is
+`0a40b78cef280626cbecf4bfbc4a681c68ad27c20b1006ffa17bcb2d774d7b28`.
+The SDC2 and PCR3 sampler and worker images are byte-identical to
+the qualified parent.
+
+With a warm CPU and phase-zero BUSY polling, 64-row completion
+brackets measured from HALT release are as follows. All spans include
+the reciprocal visits.
+
+| Incoming width or control | SC64 Count | Ares Count | Mupen Count |
+| --- | ---: | ---: | ---: |
+| Local-only | 1,406…1,425 | 1,406…1,425 | 1,290…1,309 |
+| 32 bytes | 2,566…2,585 | 1,508…1,526 | 1,392…1,410 |
+| 200 bytes | 3,640…3,672 | 2,653…2,672 | 1,392…1,410 |
+| 320 bytes | 4,524…4,542 | 4,379…4,397 | 1,392…1,410 |
+
+The first clear sample is usually poll four or five for 32 bytes,
+poll eight for 200 bytes, and poll eleven for 320 bytes. The
+single-row visits consistently use five, eight, and eleven polls,
+respectively. Ares reports one, five, and eleven in phase zero.
+Mupen reports one at all widths and phases. Both selected stacks
+complete all 140 functional visits under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+Clean CPU replacements extend physical 64-row completion by
++416…+634 Count for 32 bytes, +1,239…+1,462 for 200, and
++2,704…+2,912 for 320 at the original poll phase. The 200-byte
+cohorts share the observed END and release brackets and opening
+RI word. The archive retains those fields for all comparisons.
+
+Adding one scalar slot before the first BUSY check while removing
+one after the loop shifts the physical 200-byte train by
+−192…−142 Count at matched apertures and opening RI. Its most
+frequent poll counts move from eight to seven or eight. The
+corresponding dry intervals overlap. Cumulative Count includes
+the repeated offer cadence and any stalls. The encoded first-clear
+slot and the individual poll counts remain available separately
+from that elapsed interval.
+
+Cold Default and warm ALL each pass all 1,318 rows with unchanged
+verdicts against qualified main.
