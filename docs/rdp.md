@@ -10030,3 +10030,47 @@ opening intervals overlap with the same beam and initial RI.
 python3 -B tools/scope_mailbox.py select accu64.z64 dwc1.z64 1535
 python3 -B tools/check_sp_dirty_refill.py mailbox.bin > decoded.json
 ```
+
+### TLP1 two uncached loads across SP read parcels
+
+Select **sp.two-load-late-prime** (#1536) or send `RUN 1536`
+followed by `RAW 1536`. The NTSC Expansion Pak scope uses its
+own overlay and installs the PIE1 sampler at the original scratch
+address. The HALT release, first LW and second LW/ORI remain
+at `0x801ea154`, `0x801ea4cc` and `0x801ea4e8`. The two
+uncached operands are physical `0x440180` and `0x440100`
+in the same 2 KiB page. The original I-cache conflict follows
+both access brackets. The target, alias and warm neighbor are
+`0x440000`, `0x444000` and `0x440020`.
+
+The sampler warms all its instruction lines before aligning at
+halfline 192. Thirty-one entry points in its aligned NOP sled
+move the first LW opening through roughly +25 to +90 Count
+after release. After the IRQ aperture it checks the I-cache
+tags from the release line through the closing Count stamp at
+the branch return. The deliberate target conflict is checked
+separately. The report retains the realized openings in each
+reciprocal visit, including visits that open later than their
+sled setting would predict.
+
+H_START stays zero and the DPC stays parked. The resident
+worker runs dry or issues the 128-byte or 320-byte incoming
+read from `0x460000` into DMEM `0x400`. The two-load visits
+cross LW and an ORI in the second load's slot. Separate visits
+use the first slot to read public SP_DRAM_ADDR or the final
+word of the first parcel at DMEM `0x47c`, and use a warm
+branch target and ORI afterward. The local-port read can wait
+for a parcel. Its old/new word is therefore interpreted with
+its own issue and return bracket.
+
+All 468 visits retain beam, release, RI, both access stamps,
+BUSY poll count, Cause.IP2, raw MI.SP, ACK and payload guards.
+The decoder joins actual first openings, reports the second
+and branch opening overlaps separately, and retains the
+signed timing without assigning a grant order. UPR1 and PIE1
+remain the earlier-opening controls.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 tlp1.z64 1536
+python3 -B tools/check_sp_two_load_prime.py mailbox.bin > decoded.json
+```
