@@ -66,6 +66,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_ROW_WIDTH, ACCU_RDP_PUBLICATION_SP_ROW_WIDTH, 1, "SP row widths and BUSY phase"},
     {ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL, ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL, 1, "SP-local write FULL and BUSY"},
     {ACCU_RDP_PUBLICATION_SP_ROW_PAGE_ORDER, ACCU_RDP_PUBLICATION_SP_ROW_PAGE_ORDER, 1, "Closed SP row page order"},
+    {ACCU_RDP_PUBLICATION_SP_WRITE_THIRD_OFFER, ACCU_RDP_PUBLICATION_SP_WRITE_THIRD_OFFER, 1, "Third SP write admission"},
 };
 
 static const struct accu_parameters parameters_1510 = {

@@ -1,0 +1,310 @@
+/* Retain SWF1's resident writer and move only the third length instruction. */
+#define SWT_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.128.sp_write_third_offer")))
+#define SWT_DATA __attribute__((section(".rodata.accu64.after_scopes.final.128.sp_write_third_offer")))
+
+enum { SWT_QUIET, SWT_FULL, SWT_BUSY, SWT_CURSOR, SWT_CPU_CURSOR };
+enum {
+    SWT_MAGIC = 0x53575431, /* SWT1 */
+    SWT_THIRD = SWD_BASE + 0x400, SWT_LOCAL2 = 0x600, SWT_BYTES = 32,
+    SWT_MEM = 1, SWT_DRAM = 2, SWT_ADDRESSES = SWT_MEM | SWT_DRAM,
+    SWT_EARLY = 9, SWT_LATE = 54, SWT_SETTLED = 56, SWT_SEED_SLOT = 12,
+    SWT_SAMPLE = 0x180, SWT_SHAM = 0x6ce2,
+};
+
+struct swt_arm {
+    uint8_t gap, second_addresses, second_offer, third_stage, third_offer, observer, cut;
+};
+
+#define SWT_PAIR(stage, offer, kind, time) {8, SWT_ADDRESSES, 1, stage, offer, kind, time}
+#define SWT_THIRD_TAPS(slot, stage) \
+    SWT_PAIR(stage, slot, SWT_FULL, (slot) + 1), SWT_PAIR(stage, slot, SWT_CURSOR, (slot) + 1)
+#define SWT_PAIR_TAPS(slot) SWT_PAIR(SWT_EARLY, 0, SWT_FULL, slot), SWT_PAIR(SWT_EARLY, 0, SWT_CURSOR, slot)
+#define SWT_BUSY_TAPS(gap, mask) \
+    {gap, mask, 0, 0, 0, SWT_BUSY, 17}, {gap, mask, 0, 0, 0, SWT_BUSY, 21}, \
+    {gap, mask, 0, 0, 0, SWT_BUSY, 24}, {gap, mask, 0, 0, 0, SWT_BUSY, 27}
+
+static const uint8_t swt_widths[] SWT_DATA = {128, 136};
+static const struct swt_arm swt_arms[] SWT_DATA = {
+    SWT_PAIR(SWT_EARLY, 11, SWT_QUIET, 0), SWT_PAIR(SWT_EARLY, 12, SWT_QUIET, 0),
+    SWT_PAIR(SWT_EARLY, 13, SWT_QUIET, 0), SWT_PAIR(SWT_EARLY, 14, SWT_QUIET, 0),
+    SWT_PAIR(SWT_EARLY, 15, SWT_QUIET, 0), SWT_PAIR(SWT_EARLY, 16, SWT_QUIET, 0),
+    SWT_PAIR(SWT_EARLY, SWT_SETTLED, SWT_QUIET, 0), SWT_PAIR(SWT_LATE, SWT_SETTLED, SWT_QUIET, 0),
+    SWT_PAIR(0, 0, SWT_QUIET, 0), SWT_PAIR(SWT_EARLY, 0, SWT_QUIET, 0),
+    {8, SWT_ADDRESSES, 0, SWT_EARLY, 0, SWT_QUIET, 0},
+    {8, SWT_ADDRESSES, 0, SWT_EARLY, 13, SWT_QUIET, 0},
+    {0, 0, 0, 0, 0, SWT_QUIET, 0},
+    {8, SWT_ADDRESSES, 0, 0, 0, SWT_QUIET, 0},
+    {16, SWT_ADDRESSES, 0, 0, 0, SWT_QUIET, 0},
+    SWT_THIRD_TAPS(11, SWT_EARLY), SWT_THIRD_TAPS(12, SWT_EARLY),
+    SWT_THIRD_TAPS(13, SWT_EARLY), SWT_THIRD_TAPS(14, SWT_EARLY),
+    SWT_THIRD_TAPS(15, SWT_EARLY), SWT_THIRD_TAPS(16, SWT_EARLY),
+    SWT_THIRD_TAPS(SWT_SETTLED, SWT_LATE),
+    SWT_PAIR_TAPS(12), SWT_PAIR_TAPS(13), SWT_PAIR_TAPS(14), SWT_PAIR_TAPS(17),
+    SWT_PAIR(SWT_EARLY, 12, SWT_CURSOR, 32), SWT_PAIR(SWT_EARLY, 13, SWT_CURSOR, 32),
+    SWT_PAIR(SWT_EARLY, 14, SWT_CURSOR, 32), SWT_PAIR(SWT_EARLY, 0, SWT_CURSOR, 32),
+    SWT_BUSY_TAPS(0, 0), SWT_BUSY_TAPS(8, SWT_ADDRESSES), SWT_BUSY_TAPS(16, SWT_ADDRESSES),
+    SWT_BUSY_TAPS(16, SWT_MEM), SWT_BUSY_TAPS(16, SWT_DRAM),
+    SWT_PAIR(SWT_EARLY, 12, SWT_CPU_CURSOR, 64), SWT_PAIR(SWT_EARLY, 12, SWT_CPU_CURSOR, 80),
+    SWT_PAIR(SWT_EARLY, 14, SWT_CPU_CURSOR, 64), SWT_PAIR(SWT_EARLY, 14, SWT_CPU_CURSOR, 80),
+    SWT_PAIR(SWT_EARLY, 0, SWT_CPU_CURSOR, 64), SWT_PAIR(SWT_EARLY, 0, SWT_CPU_CURSOR, 80),
+};
+
+#undef SWT_BUSY_TAPS
+#undef SWT_PAIR_TAPS
+#undef SWT_THIRD_TAPS
+#undef SWT_PAIR
+
+enum {
+    SWT_ARMS = sizeof swt_arms / sizeof *swt_arms,
+    SWT_PER_VISIT = SWT_ARMS * sizeof swt_widths,
+    SWT_ROWS = VISITS * SWT_PER_VISIT,
+};
+
+struct swt_row {
+    uint32_t visit, arm, width, errors;
+    uint32_t gap, second_addresses, second_offer, third_stage, third_offer, observer, cut;
+    uint32_t ri_before, ri_after, pending, ack, dpc_current, dpc_status, local_value, guards;
+    struct swd_clock clock;
+    struct sdc_sp_state after;
+    uint32_t ram[3][SWD_RAM_WORDS];
+};
+
+struct swt_packet {
+    uint32_t magic, version, count, complete, flags, stride, per_visit;
+    uint32_t first_rdram, second_rdram, third_rdram, first_local, second_local, third_local;
+    uint32_t second_bytes, third_bytes, sample_local, words;
+    uint32_t scan, scan_hash, dpc, line, release_age;
+    uint32_t rsp_start, first_offer, save_pc, break_pc, cpu, cpu_release, cpu_irq;
+    uint32_t vi_control, vi_origin, vi_h, vi_v, vi_width, vi_x, vi_y;
+    struct swt_row rows[SWT_ROWS];
+};
+
+#define swt_report (*(struct swt_packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof(struct swt_row) == 952 && offsetof(struct swt_packet, rows) == 144 &&
+    sizeof swt_report + 64 <= ACCU_probe_packet_BYTES, "SWT1 packet fits the scope mailbox");
+_Static_assert(SWT_THIRD + SWD_RAM_WORDS * 4 < SWD_BASE + 2048 &&
+    SWD_LOCAL1 + SWD_LOCAL_WORDS * 4 + 4 < SWT_LOCAL2 - 4 &&
+    SWT_LOCAL2 + SWD_LOCAL_WORDS * 4 + 4 < 4096 && SWT_SAMPLE + 4 < SWD_LOCAL0 - 4,
+    "SWT1 uses disjoint local and backing ranges");
+
+static inline uint32_t swt_word(unsigned buffer, unsigned word)
+{
+    return buffer == 2 ? sca_write_word(word) ^ 0xa67b2e59u : swd_word(buffer, word);
+}
+
+static SWT_CODE void swt_seed(void)
+{
+    swd_seed();
+    data_cache_hit_writeback_invalidate(pressure_ram(SWT_THIRD - 16), (SWD_RAM_WORDS + 8) * 4);
+    volatile uint32_t *const ram = sca_ram(SWT_THIRD);
+    volatile uint32_t *const local = sca_dmem + SWT_LOCAL2 / 4;
+    ram[-1] = ram[SWD_RAM_WORDS] = local[-1] = local[SWD_LOCAL_WORDS] = SCA_GUARD;
+    for (unsigned i = 0; i < SWD_RAM_WORDS; ++i)
+        ram[i] = SCA_UNWRITTEN;
+    for (unsigned i = 0; i < SWD_LOCAL_WORDS; ++i)
+        local[i] = swt_word(2, i);
+}
+
+static SWT_CODE bool swt_stage(const struct swt_row *r)
+{
+    const struct swd_case shape = {.bytes = r->width, .gap = r->gap};
+    const struct swd_row witness = {.kind = SWQ_HEAD, .active = r->second_offer};
+    const unsigned offer = accu_sp_drain_rsp_offer - accu_sp_drain_rsp;
+    const unsigned save = accu_sp_drain_rsp_break - accu_sp_drain_rsp;
+    if (swd_pc(accu_sp_drain_rsp_break) + 8 > 4096)
+        return false;
+    swt_seed();
+    swd_stage(&witness, &shape);
+    volatile uint32_t *const code = (void *)(uintptr_t)(0xa4001000u + SWD_RSP_PC);
+
+    /* Five scalar instructions replace early NOPs in every arm. */
+    for (unsigned i = SWT_SEED_SLOT; i < SWT_SEED_SLOT + 5; ++i)
+        if (code[i])
+            return false;
+    code[SWT_SEED_SLOT] = 0x34070000u | SWT_LOCAL2;          /* ori $7, $zero, local */
+    code[SWT_SEED_SLOT + 1] = 0x3c0d0000u | (SWT_THIRD >> 16); /* lui $13, backing >> 16 */
+    code[SWT_SEED_SLOT + 2] = 0x35ad0000u | (SWT_THIRD & 0xffff);
+    code[SWT_SEED_SLOT + 3] = 0x340e0000u | (SWT_BYTES - 1);
+    code[SWT_SEED_SLOT + 4] = 0x340c0000u | SWT_SHAM;
+
+    if (r->gap) {
+        if (!(r->second_addresses & SWT_MEM))
+            code[offer + r->gap - 2] = 0;
+        if (!(r->second_addresses & SWT_DRAM))
+            code[offer + r->gap - 1] = 0;
+    }
+    if (r->third_stage) {
+        if (code[offer + r->third_stage] || code[offer + r->third_stage + 1])
+            return false;
+        code[offer + r->third_stage] = 0x40870000u;     /* mtc0 $7, SP_MEM_ADDR */
+        code[offer + r->third_stage + 1] = 0x408d0800u; /* mtc0 $13, SP_DRAM_ADDR */
+    }
+    if (r->third_offer) {
+        if (code[offer + r->third_offer])
+            return false;
+        code[offer + r->third_offer] = 0x408e1800u;     /* mtc0 $14, SP_WR_LEN */
+    }
+    if (r->observer != SWT_QUIET && r->observer != SWT_CPU_CURSOR) {
+        if (code[offer + r->cut])
+            return false;
+        code[offer + r->cut] = r->observer == SWT_FULL ? 0x400c2800u :
+            r->observer == SWT_BUSY ? 0x400c3000u : 0x400c0800u;
+    }
+    code[save + 1] = code[save];
+    code[save] = 0xac0c0000u | SWT_SAMPLE;
+    sca_dmem[SWT_SAMPLE / 4] = UINT32_MAX;
+    fence();
+    return true;
+}
+
+static SWT_CODE void swt_payload(struct swt_row *r)
+{
+    const unsigned bytes[] = {r->width, r->second_offer ? SWD_SECOND_BYTES : 0, r->third_offer ? SWT_BYTES : 0};
+    const unsigned local_offsets[] = {SWD_LOCAL0, SWD_LOCAL1, SWT_LOCAL2};
+    bool standard = !r->third_stage && !r->third_offer && (r->second_offer || !r->second_addresses);
+    standard |= r->third_stage == SWT_LATE && r->third_offer == SWT_SETTLED;
+    for (unsigned buffer = 0; buffer < 3; ++buffer) {
+        const volatile uint32_t *const ram = sca_ram(SWD_BASE + buffer * 0x200);
+        const volatile uint32_t *const local = sca_dmem + local_offsets[buffer] / 4;
+        bool bad = ram[-1] != SCA_GUARD || ram[SWD_RAM_WORDS] != SCA_GUARD ||
+            local[-1] != SCA_GUARD || local[SWD_LOCAL_WORDS] != SCA_GUARD;
+        for (unsigned i = 0; i < SWD_LOCAL_WORDS; ++i)
+            bad |= local[i] != swt_word(buffer, i);
+        r->guards |= (uint32_t)bad << buffer;
+        for (unsigned i = 0; i < SWD_RAM_WORDS; ++i) {
+            r->ram[buffer][i] = ram[i];
+            if (standard && r->ram[buffer][i] != (i < bytes[buffer] / 4 ? swt_word(buffer, i) : SCA_UNWRITTEN))
+                r->errors |= SCA_BAD_PAYLOAD;
+        }
+    }
+    if (r->guards)
+        r->errors |= SCA_BAD_PAYLOAD;
+}
+
+static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
+{
+    if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP))) {
+        r->errors |= BAD_SETUP;
+        return;
+    }
+    *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
+        SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_SET_INTR_BREAK;
+    sca_regs[0] = SWD_PRIME_LOCAL;
+    sca_regs[1] = SWD_PRIME;
+    if (!swt_stage(r)) {
+        r->errors |= BAD_SETUP;
+        return;
+    }
+
+    const bool cpu_cursor = r->observer == SWT_CPU_CURSOR;
+    swd_live = (struct swd_clock){.mode = cpu_cursor ? SWD_DRAM : SWD_IRQ, .age = cpu_cursor ? r->cut : 0};
+    r->ri_before = *(volatile const uint32_t *)FOOTPRINT_RI;
+    const void *const code = ACCU_SCRATCH(cache_pressure_code);
+    typedef unsigned (*run_fn)(struct swd_clock *, const void *);
+    if (((run_fn)(uintptr_t)code)(&swd_live, code)) {
+        r->errors |= BAD_PHASE;
+        return;
+    }
+    r->clock = swd_live;
+    r->local_value = sca_dmem[SWT_SAMPLE / 4];
+    r->after = sdc_sp();
+    r->pending = *mi;
+    r->dpc_current = dp[2];
+    r->dpc_status = dp[3];
+    r->ri_after = *(volatile const uint32_t *)FOOTPRINT_RI;
+
+    if ((r->after.status & 15u) != 3 || r->after.pc != p->break_pc + 4)
+        r->errors |= SCA_BAD_SP;
+    const struct swd_clock *const c = &r->clock;
+    if ((r->pending & (SCA_MI_SP | MI_DP)) != SCA_MI_SP || (!cpu_cursor && !(c->sample[0].value & 0x400)))
+        r->errors |= BAD_IRQ;
+    *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    fence();
+    r->ack = *mi;
+    if (r->ack & (SCA_MI_SP | MI_DP))
+        r->errors |= BAD_IRQ;
+    if (!pcr_parked() || !quiet() ||
+        ((r->observer == SWT_QUIET || cpu_cursor) && r->local_value != SWT_SHAM) ||
+        ((r->observer == SWT_FULL || r->observer == SWT_BUSY) && r->local_value > 1))
+        r->errors |= BAD_DMA;
+    if ((c->previous & 0x3fe) != SWD_LINE - 2 || (c->beam & 0x3fe) != SWD_LINE ||
+        c->edge_hi - c->edge_lo >= 128 || c->release_hi - c->release_lo >= 64 ||
+        c->release_lo - c->edge_hi < SWD_RELEASE_AGE ||
+        c->release_lo - c->edge_hi >= SWD_RELEASE_AGE + 32 ||
+        c->sample[0].hi - c->sample[0].lo >= 128 || (!cpu_cursor && !c->negative_hi))
+        r->errors |= BAD_PHASE;
+    if (!(r->ri_before & r->ri_after & 0x20000) || vi[9] != p->vi_h || vi[10] != p->vi_v)
+        r->errors |= BAD_SETUP;
+    swt_payload(r);
+}
+
+static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+    const uint32_t status = C0_STATUS();
+    C0_WRITE_STATUS(status & ~1u);
+
+    struct swt_packet *const p = &swt_report;
+    struct swd_packet setup;
+    swd_header(&setup, SWT_MAGIC, 0);
+    *p = (struct swt_packet){
+        .magic = SWT_MAGIC, .version = 1, .count = SWT_ROWS, .stride = sizeof(struct swt_row), .per_visit = SWT_PER_VISIT,
+        .first_rdram = SWD_BASE, .second_rdram = SWD_SECOND, .third_rdram = SWT_THIRD,
+        .first_local = SWD_LOCAL0, .second_local = SWD_LOCAL1, .third_local = SWT_LOCAL2,
+        .second_bytes = SWD_SECOND_BYTES, .third_bytes = SWT_BYTES, .sample_local = SWT_SAMPLE, .words = SWD_RAM_WORDS,
+        .scan = PRESS_SCAN, .dpc = PRESS_COMMAND, .line = SWD_LINE, .release_age = SWD_RELEASE_AGE,
+        .rsp_start = SWD_RSP_PC, .first_offer = setup.rsp_offer,
+        .save_pc = setup.rsp_break, .break_pc = setup.rsp_break + 4,
+        .cpu = setup.cpu, .cpu_release = setup.cpu_release, .cpu_irq = setup.cpu_irq,
+    };
+    if (!swd_prepare(&setup)) {
+        p->flags |= BAD_SETUP;
+        goto done;
+    }
+    p->scan_hash = setup.scan_hash;
+    p->vi_control = vi[0];
+    p->vi_origin = vi[1];
+    p->vi_h = vi[9];
+    p->vi_v = vi[10];
+    p->vi_width = vi[2];
+    p->vi_x = vi[12];
+    p->vi_y = vi[13];
+    if (p->vi_control != VI_CONTROL || p->vi_origin != PRESS_SCAN || p->vi_h ||
+        p->vi_v != V_WINDOW || p->vi_width != PRESS_WIDTH || p->vi_x != 512 || p->vi_y != 1024) {
+        p->flags |= BAD_SETUP;
+        goto done;
+    }
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < SWT_PER_VISIT; ++i) {
+            const unsigned arm = visit ? SWT_PER_VISIT - 1 - i : i;
+            const struct swt_arm *const plan = &swt_arms[arm % SWT_ARMS];
+            struct swt_row *const r = &p->rows[p->complete++];
+            *r = (struct swt_row){
+                .visit = visit, .arm = arm, .width = swt_widths[arm / SWT_ARMS],
+                .gap = plan->gap, .second_addresses = plan->second_addresses, .second_offer = plan->second_offer,
+                .third_stage = plan->third_stage, .third_offer = plan->third_offer,
+                .observer = plan->observer, .cut = plan->cut,
+            };
+            swt_trial(r, p);
+            p->flags |= r->errors;
+            if (r->errors & (BAD_SETUP | SCA_BAD_SP | BAD_IRQ))
+                goto done;
+        }
+    if (hash(sca_ram(PRESS_SCAN), PRESS_PIXELS / 2) != p->scan_hash)
+        p->flags |= BAD_RENDER;
+done:
+    C0_WRITE_STATUS(status);
+    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+                       offsetof(struct swt_packet, rows) + p->complete * sizeof(struct swt_row));
+    accu_exact(result, p->flags, 0);
+    if (!p->flags)
+        accu_exact(result, p->complete, p->count);
+}
+
+#undef SWT_DATA
+#undef SWT_CODE
