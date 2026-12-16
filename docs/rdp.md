@@ -8670,6 +8670,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 hre1.z64 1510 0000003D
 python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
 ```
 
+### HRP1 horizontal refill train prefixes
+
+Select **Horizontal refill train prefixes** under #1510, or send
+`RUN 1510 0000003F` followed by `RAW 1510`. HRP1 keeps HRE1's
+other-page uncached prime, warmed sampler, Count opening and
+first cold LW at physical `0x422800`. The first close precedes
+the four tail loads. All variants execute those four loads and
+their dependent consumes at the same PCs. The loads alternate
+between `0x422800` and `0x424800` for the prescribed prefix of
+zero through four replacements, then stay on the last fetched
+cache line. The words at offsets zero and four are identical
+across the two lines. The two endpoints are HRE1's resident
+and fully alternating tails.
+
+The first and final Count stamps share the original HRE1 VI
+edge brackets. Closed and unshifted visible H_START run at
+eleven gates from +1176 through +1280 Count. A second series
+at +1184, +1208, +1248, +1256, +1264 and +1272 adds a
+warmed 18-slot scalar path after the first close. That path
+has 16 NOPs, a branch and its delay-slot NOP. The tail
+instructions and addresses remain paired across both
+paths. H_START, VI origin and width, initial RI, first and
+final cache tags, and the checksum and backing guards are
+retained in the packet.
+
+Each arm repeats on two consecutive fields, then the full
+matrix runs in reverse order for 680 visits. The decoder
+reports visible minus closed for the first load, the tail and
+the full train. It also compares the prefix with zero
+replacements, adjacent prefix lengths, and the delayed path.
+The results retain opening and first-return intersections,
+initial RI words and both absolute component times.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hrp1.z64 1510 0000003F
+python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
+```
+
 ### NCC1 no-Z color and command credit
 
 Select **No-Z color and command credit** under #1510, or send
