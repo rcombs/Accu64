@@ -149,7 +149,10 @@ accu_sim_return:
     sim_tag 0x04,$s2,SIM_TAGS+12
     sim_tag 0x04,$t2,SIM_TAGS+16
     sim_tag 0x05,$s4,SIM_TAGS+20
+    .globl accu_sim_after_capture, accu_sim_restore
+accu_sim_after_capture:
     move    $v0,$zero
+accu_sim_restore:
 .Lrestore:
     lw      $t1,SIM_SAVED_TAGS($s0)
     lw      $t2,SIM_SAVED_TAGS+4($s0)
@@ -167,6 +170,8 @@ accu_sim_return:
     ld      $ra,SIM_SAVED+64($a0)
     jr      $ra
      nop
+    .globl accu_sim_spare
+accu_sim_spare:
     .space SIM_CODE_BYTES - (. - accu_sim_cpu)
 accu_sim_cpu_end:
 
@@ -202,5 +207,47 @@ accu_sim_prior:
 accu_sim_prior_end:
     .if accu_sim_prior_end - accu_sim_prior != 4 * SIM_PRIOR_WORDS
     .error "SIM predecessor must occupy exactly eight sled slots"
+    .endif
+    .section .rodata.accu64.after_scopes.final.136.uncached_prior_row,"a",@progbits
+    .balign 32
+    .globl accu_upr_sled, accu_upr_sled_end, accu_upr_prime_lw, accu_upr_prior_lw, accu_upr_ori
+accu_upr_sled:
+    lw      $t8,SIM_PRIOR($s0)
+    lui     $t0,0xa044
+    mfc0    $s3,$9
+accu_upr_prime_lw:
+    lw      $a2,0x180($t0)       /* Select the physical priming page in this slot. */
+    addu    $a2,$a2,$zero
+    mfc0    $s5,$9
+    nop
+    nop
+
+    nop
+    mfc0    $t4,$9
+accu_upr_prior_lw:
+    lw      $t9,0($t8)           /* Same PC and brackets as SIE1. */
+    addu    $t9,$t9,$zero
+    mfc0    $t5,$9
+    sw      $t4,SIM_PRIOR+4($s0)
+    sw      $t5,SIM_PRIOR+8($s0)
+    sw      $t9,SIM_PRIOR+12($s0)
+accu_upr_sled_end:
+    .if accu_upr_sled_end - accu_upr_sled != 4 * UPR_SLED_WORDS
+    .error "UPR1 sequence must fit the final two sled lines"
+    .endif
+
+accu_upr_ori:
+    ori     $t9,$zero,0x39a8
+
+    .globl accu_upr_publish, accu_upr_publish_end
+accu_upr_publish:
+    sw      $s3,UPR_PRIME($s0)
+    sw      $s5,UPR_PRIME+4($s0)
+    sw      $a2,UPR_PRIME+8($s0)
+    nop                         /* Installed branch to restore. */
+     move   $v0,$zero
+accu_upr_publish_end:
+    .if accu_upr_publish_end - accu_upr_publish != 4 * UPR_PUBLISH_WORDS
+    .error "UPR1 post-capture publisher size"
     .endif
     .set pop

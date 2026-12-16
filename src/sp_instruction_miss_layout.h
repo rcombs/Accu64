@@ -19,5 +19,8 @@
 #define SIM_SAVED 128
 #define SIM_PRIOR 208
 #define SIM_PRIOR_WORDS 8
+#define UPR_PRIME 224
+#define UPR_SLED_WORDS 16
+#define UPR_PUBLISH_WORDS 5
 
 #endif

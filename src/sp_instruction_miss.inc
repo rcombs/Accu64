@@ -420,3 +420,5 @@ done:
 #undef SIM_DATA
 #undef SIE_CODE
 #undef SIE_DATA
+
+#include "uncached_prior_row.inc"
