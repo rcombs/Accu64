@@ -9213,3 +9213,37 @@ backing and local sentinels, and the terminal registers and IRQ ACK.
 python3 -B tools/scope_mailbox.py select accu64.z64 rws1.z64 1510 00000033
 python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
 ```
+
+### SWF1 SP-local FULL and BUSY on outgoing writes
+
+Select **SP-local write FULL and BUSY** under #1510, or send
+`RUN 1510 00000034` followed by `RAW 1510`. The SWQ1 worker
+writes from DMEM `0x200` and `0x400` to physical `0x470000` and
+`0x470200`. The first write is 128, 136, 152 or 176 bytes.
+The second is 88 bytes at the original eight-slot gap or the
+sixteen-slot gap. First-only arms keep the second address writes
+and replace its WR_LEN with a NOP. H_START is closed and the
+DPC stays parked.
+
+One slot in the resident program's quiet window becomes an MFC0
+of DMA_FULL or DMA_BUSY. The ordinal is relative to the first
+WR_LEN. FULL and BUSY use independent visits, with contiguous
+observation slots through the main transition window and late
+settled checks. The first-only BUSY sweep skips the programmed
+second descriptor slots. A register-only sham at the first
+post-offer slot keeps a matched run with no SP register read.
+The scalar result is saved to disjoint DMEM after the original
+drain wait. CPU code polls only Cause.IP2 before BREAK and exports
+the result after the sample window.
+
+The decoder records the last high and first low sample bounding
+the final fall, or the first observed zero when a high sample
+is absent. The slot identifies the MFC0 instruction in the
+program. Raw Count brackets measure CPU release and the later
+IRQ separately. Each visit retains VI and RI phase, raw final SP
+registers, and the guarded backing and DMEM payload hashes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swf1.z64 1510 00000034
+python3 -B tools/check_sp_write_full_local.py mailbox.bin > decoded.json
+```
