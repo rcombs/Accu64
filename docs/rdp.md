@@ -8795,3 +8795,34 @@ python3 -B tools/check_rdp_no_z_horizontal_credit.py --check 1510.bin > decoded.
 
 See [the two-boot qualification](qualification/rdp-raster.md#nch1-no-z-successor-horizontal-phase)
 for signed offsets and actual footprint counts.
+
+### SWD1 SP write drain and cursor
+
+Select **SP write drain and cursor** under #1510, or send
+`RUN 1510 00000028` and `RAW 1510`. The resident RSP worker writes
+aligned 88-, 128-, 136- and 176-byte rows from DMEM to RDRAM. The
+120- and 128-byte controls also move the destination by eight bytes
+while leaving the DMEM source at `0x200`. All primary rows and their
+88-byte successors stay inside the same 2 KiB page at `0x470000`. The
+successor uses local address `0x400` and physical address `0x470200`.
+
+The cached sampler follows a fresh VI transition at halfline 192 with
+H_START closed and refresh enabled. It retains separate Count windows
+for BUSY, FULL and DRAM_ADDR within each register visit, with earlier
+cursor-only visits to resolve the first advance. Each backing
+visit instead reads a single uncached qword, keeping both words at the
+head, 16th or last position as applicable. Cause.IP2-only visits bracket
+the WR_LEN offer and the queued offer. The phase controls move the first
+RSP BUSY poll by zero through five scalar slots after WR_LEN, paired with
+an inert offer at the same PC. The marker after the polling loop includes
+its sampling cadence. Cursor, payload and marker observations do not
+identify the same internal edge.
+
+Complete packets retain both visit orders, sampled Count, beam and RI
+windows, final SP state, raw MI and acknowledgement, DPC quiet checks,
+and the local, backing and scanout guards.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swd1.z64 1510 00000028
+python3 -B tools/check_rsp_write_drain.py --check 1510.bin > decoded.json
+```
