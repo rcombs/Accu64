@@ -10464,3 +10464,39 @@ remain diagnostic.
 python3 -B tools/scope_mailbox.py select accu64.z64 qdr1.z64 1542
 python3 -B tools/check_queued_draw_refill.py cold-a/mailbox.bin cold-b/mailbox.bin --rows
 ```
+
+### SMP1 incoming SP rows into DMEM and IMEM
+
+Select **sp.imem-dmem-pressure** on demand or send `RUN 1543` and
+`RAW 1543`. SMP1 compares 320-byte DMEM, 408-byte DMEM and IMEM,
+and 544-byte DMEM and IMEM with NTSC RGBA16 and H_START closed.
+The 408-byte companion opens H_START with the DPC parked and then
+repeats with the same generated resident-texture draw list already
+offered. Independent visits measure terminal CURRENT and raw MI.DP.
+
+Each visit uses 64 RSP-issued single rows, alternating the source
+between `0x460040` and `0x460440` within one 2 KiB page. The length
+offer is at RSP PC `0x530` and the first BUSY read is at `0x544`
+in all live arms. Destination offset `0x800` is the same in the two
+local banks. The resident instructions at `0x500…0x59b` and both
+scalar canary reads in DMEM are disjoint from either destination.
+The dry arm uses three NoOps in place of DMA programming, with the
+same remaining instructions and branch targets. The CPU sampler uses
+the same eight dependent LW slots and alternates warm hits or two
+clean conflicting lines. It retains CPU load counts and tags.
+
+The packet retains the VI edge, actual END and HALT release brackets,
+raw SP and DP interrupt observations, cursor snapshots, all per-row
+BUSY ordinals, and the guards of both local banks plus the full
+worker, source, color, and depth hashes. Compare Count independently
+of the BUSY ordinals. An IMEM transfer can leave fewer opportunities
+for the RSP to reach the polling instruction while it is active.
+RI is sampled before launch and after SP and DP settle. Signed
+comparisons retain the intersecting launch apertures and the initial
+RI words. The timing grade uses the dry-adjusted closed-beam CPU
+pressure contrasts and the warm 408-byte destination contrast.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 smp1.z64 1543
+python3 -B tools/check_sp_imem_pressure.py cold-a/mailbox.bin --check --rows
+```
