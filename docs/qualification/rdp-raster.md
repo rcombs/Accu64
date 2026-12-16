@@ -5835,3 +5835,71 @@ The maintained SWT1 profile passes 268 visits on the same link.
 All 268 destination windows and local samples match both
 original SWT1 cold captures. Cold Default and same-boot warm ALL
 each complete 1,318 rows with unchanged verdicts against main.
+
+## SIE1 instruction refill at SP parcel edges
+
+[SIE1](../rdp.md#sie1-instruction-refill-at-sp-parcel-edges)
+passes all 716 visits on each of two direct-SC64 NTSC Expansion
+Pak cold boots. The ordinary sampler, target and SP worker are
+byte-identical to SIM1. The installed release, branch and return
+remain `0x801ea154`, `0x801ea510` and `0x801ea518`. In the
+predecessor arms the substituted sled instructions start at
+`0x801ea4e0`.
+
+The adjacent-slot increases below cover both boots and reciprocal
+visits. Slot ranges denote the location of the upper sample in
+each observed step. CPU clocks come from the paired Count reads.
+
+| Transfer | Upper sled slot | Additional entry clocks | Change in SP BUSY polls |
+| --- | --- | --- | --- |
+| 320-byte read | 89–90 | +34…+35 | +1 |
+| 320-byte read | 114–115 | +27…+28 | 0 |
+| 176-byte write | 89–90 | +36…+37 | 0 |
+| 176-byte write | 110–111 | +10 | −3 |
+
+At slot 120 the read conflict takes 86–87 CPU clocks and 11
+BUSY polls. At slot 96 the write conflict takes 83–84 clocks and
+seven polls. Its slot-112 visits take 79–80 clocks and four polls.
+The independent warm cursor samples show +128 bytes for both
+directions at slot 96 and +256 read / +176 write at slot 104.
+The later read plateau still has a +256 cursor at slot 128,
+then +320 at slot 136. These are separate SP register visits and
+bound observed progress independently of the CPU miss.
+
+From the same-page versus neighboring-page predecessor, all
+24 dry same-slot pairs have overlapping Count openings. Target
+entry is 6–8 CPU clocks earlier with the same-page read. The
+13 pairs with equal opening halves also give 6–8 clocks.
+The two pairs that additionally match the initial RI word give
+7 and 8 clocks.
+The predecessor returns four or five Count before the first
+opening stamp. During the live read the same-slot overlapping
+comparison spans −8…+1 entry clocks with no poll-count change.
+During the live write it spans 0…+10 with one three-poll decrease.
+Actual halves and RI observations remain available per pair.
+The dry response effect and the phase-sensitive live effect
+leave the exact intra-line grant sequence unresolved.
+
+Both reference stacks complete all 716 functional visits under
+lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Mupen has 51 conflict entry clocks and zero BUSY polls throughout
+the dense sweep. The selected Ares device objects give 46
+conflict clocks, eight read polls and four write polls. For
+Ares the capture uses a 3,600-field host frontend in place of
+the sealed 1,100-field deadline. Its relink preserves every
+device input and reproduces the archived sealed SIM1 packet
+byte for byte. Both engines yield zero dry same-page entry
+contrast at the sampled openings.
+
+The maintained SIM1 profile passes all 352 visits on the same
+link. All data and tag witnesses match both archived cold
+packets. Its read D-miss poll counts differ by one on three
+visits against each archived boot.
+
+Scoped ROM SHA-256
+`1513e56378a6daf7335c439488fcf4b52ea75e247edade7e754d9e7a23b0f42f`.
+Cold raw packet SHA-256 values
+`f85e0cb403fb6730681faf59c44c3d74d1a3055f78a242e6fc3bf31c883e1545`
+and `ba2bef1ee8bb662889713171604f8766134e1a6cc8fa45631aa1f54cac4201f5`.
+Both full landing batches complete 1,318 rows with no verdict
+regressions.

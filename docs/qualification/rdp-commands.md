@@ -2893,6 +2893,40 @@ and supplies an independently observed START-to-NOP interval.
 
 Initial USB wire SHA-256 `fe444a11b0dbe629c71ec3a8b097119d4147f02f1c4173e7fb3c3e7d9a0889ef`.
 Initial USB text SHA-256 `4e65e2662d3d271e9f43c05a401fb25984cf64b86d978e2fc75458688c1e17fa`.
+
+### Layout check during SIE1 qualification
+
+Adding a separate SIE1 menu range moved the resident `pair_spacing`
+table from `0x80065510` to `0x80065548` and `dp_inflight` from
+`0x80077d7c` to `0x80077dbc`. The #390 data guards and the drained
+arm still passed. #395 measured 150,066 Count in cold Default and
+148,832 in warm ALL, while the same-lease parent measured 123,682 and
+122,826. An isolated cold #395 stayed inside the original window.
+
+Settling and stopping VI before #390 kept the relocated data and the
+batch delay, at 148,865 and 148,858 Count. Grouping the two
+consecutive SP parameter choices restores the original linked
+addresses and the byte-identical #390 CPU and RSP measurement bodies.
+The grouped build measures 123,644 Count in cold Default and 122,831
+in warm ALL. Removing the redundant cleanup store leaves the shifted
+build at 150,087 and 148,887 Count.
+
+The tight NOP-acceptance loop reloads its stacked prefix argument
+and the libdragon console type used by `TICKS_FROM_MS` in every
+iteration. In the cold batch the argument is at `0x807f8124` and
+the shifted console type is at `0x80078124`. They occupy different
+tags at D-cache index `0x120`. In the parent and grouped-range link,
+the console type is at `0x800780e4`, index `0x0e0`.
+
+The revised observer brackets NOP acceptance at 128-Count cuts
+using the same register-only loop on both layouts. It reads the
+console type before entering that loop and retains the target
+address in a register. The installed RSP program and the #395
+range stay fixed. On the shifted build, both 1,318-row suites pass.
+#395 measures 123,653 Count in cold Default on both layouts and
+122,751–122,753 in warm ALL. All 1,318 rows pass in the cold and
+warm batches of the grouped layout as well.
+
 Second USB wire SHA-256 `bb09f52f2ef104864e04440810f95adf65ee8ae6a33d3da9c04182ff820cf43a`.
 Second USB text SHA-256 `6bba06a5ec8546dc0fd09d5604e4cf2487268d4aa7cf6ef8974df7573570ab91`.
 ares RAM packet SHA-256 `2984b26fde2202e082e16d2291a379bef51f58b0916f40e0e712385053d9725b`.

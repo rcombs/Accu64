@@ -6715,6 +6715,13 @@ requires an Expansion Pak.
 [ID 391](rsp.md#serial-dma-before-a-wrapping-dmem-read) measures the
 first descriptor with and without a serial DMA prelude.
 
+For first-NOP acceptance the CPU samples raw MI and DPC CURRENT
+every 128 Count from the second SIG0 release stamp. It checks DPC
+STATUS when CURRENT reaches the NOP endpoint. Between cuts the
+sampler uses CP0 Count and registers, keeping stack and data reads
+outside the loop. SP_STATUS remains part of the separate DMA and
+START observations.
+
 ID 395 publishes the immediate, zero-spacing START-to-first-NOP
 interval from ID 390 as a signed timing result in CP0 Count. Each
 trial subtracts the observed START bracket from the first accepted
