@@ -10455,8 +10455,10 @@ a sparse terminal-CURRENT bracket or a sparse raw MI.DP bracket.
 The decoder keeps left-censored endpoints when the first poll already
 sees the event. It reports signed refill-minus-warm intervals and the
 successor interaction within matching measured END apertures. The test
-grades the tag, payload, render, guard and acknowledgement witnesses.
-The timing intervals remain raw observations.
+grades tag, payload, render, guards and acknowledgement. Its timing
+checks use the direct-console terminal CURRENT bracket and one-sided
+successor publication bounds. The signed CPU and MI.DP interactions
+remain diagnostic.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 qdr1.z64 1542
