@@ -10500,3 +10500,35 @@ pressure contrasts and the warm 408-byte destination contrast.
 python3 -B tools/scope_mailbox.py select accu64.z64 smp1.z64 1543
 python3 -B tools/check_sp_imem_pressure.py cold-a/mailbox.bin --check --rows
 ```
+
+### DSW2 moving depth span widths
+
+Select **rdp.moving-depth-span-width** on demand or send `RUN 1545`
+and `RAW 1545`. DSW2 uses the generated DSW1 texture, nearer-depth
+ramp and split color/depth placement. It offers 16 mapped draws in
+one range with a final FullSync. The command buffer starts at
+`0x500000`, color at `0x508000` and depth at `0x730000`. All visits
+use visible NTSC scanout and the same measured halfline-192 opening.
+
+The 20-row bands have nominal widths of 12 or 16 pixels. Both edges
+have a step of 0, 1 or 4 pixels per row and start on an aligned pixel
+or one pixel to its right. Every geometry uses far and near Z clears
+with identical command bytes. The 32-row profiles add the three
+aligned 16-pixel bands and a 16-pixel taper using far and alternating
+far/near rows. The packet retains each row's nominal left and right
+edges, observed pixel and qword masks for both surfaces, full output
+hashes, and guard and acknowledgement witnesses.
+
+The sampler records first qword, half triangle, first triangle,
+mid-list, FullSync position and terminal CURRENT on one visit and
+raw MI.DP on a separate visit. Each visit retains the beam and END
+brackets and the pre-launch and settled RI words. The decoder reports
+signed intervals within reciprocal cohorts. For comparable moving
+bands it also interpolates each endpoint from the two stationary
+alignments, weighting either nominal or swept qwords. These weights
+describe geometric coverage. They do not measure RDRAM requests.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsw2.z64 1545
+python3 -B tools/check_rdp_moving_depth.py cold-a/mailbox.bin --check --rows
+```
