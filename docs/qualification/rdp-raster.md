@@ -5778,3 +5778,60 @@ retained both raw #1431 packets and passed every guard. The
 failure remains unresolved. The archive retains the failed,
 diagnostic, and passing exact-ROM captures with the original
 #1431 guards and timing limits.
+
+## SWA1 third SP address-write order
+
+[SWA1](../rdp.md#swa1-third-sp-address-write-order) passes all
+192 visits on each of two independent direct-SC64 NTSC Expansion Pak
+cold boots. All backing words agree across the two packets.
+The installed CPU sampler, resident writer and successor template
+are byte-identical to SWT1. Experimental address writes and the
+early interrupt marker occupy the original NOP slots.
+
+With a 128-byte first transfer, every +56 third length copies the
+intended third source to `0x470400`. With a 136- or 176-byte first
+transfer and an active +8 successor, the result depends on the
+address slots.
+
+| Third-address schedule | Settled result of third WR_LEN at +56 |
+| --- | --- |
+| MEM +9…+12; DRAM +55 | Second local source at `0x470400` |
+| MEM +13…+15 or +54; DRAM +55 | Third local source at `0x470400` |
+| DRAM +9; MEM +10…+15 or +54 | Third local source at `0x470200`; `0x470400` untouched |
+| MEM +9; DRAM +10 | Second local source at `0x470400` |
+| MEM +9; DRAM +10; MEM rewrite +54 | Third local source at `0x470400` |
+| MEM +9; DRAM +10; DRAM rewrite +55 | Second local source at `0x470400` |
+
+The DRAM-first arms replace the first 32 bytes of the successor's
+88-byte output, retain its remaining bytes, and settle DRAM_ADDR
+at `0x470220`. All measured inert-successor arms deliver the third
+source to `0x470400` and leave the second window untouched.
+
+The independent +20 marker spans +73…+82 Count in the no-address
+shams. Staging an address at +9 with an active successor moves the
+entire observed bracket by five Count at every width. The signed
+interval is −4…+14 Count across the two independent observations.
+The inert-successor +9 controls and the MEM-only +12/+15 active
+controls have identical brackets to their shams. The issue delay
+within those bounds and when the address takes effect remain open.
+The marker shift occurs at 128 bytes with the correct third payload,
+and the +12 MEM write still gives the second-source substitution at
+136 and 176 bytes with the sham marker bracket.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+Ares and Mupen pass all 192 functional visits, use the intended
+third source and destination in all 126 +56 offers, and report
+identical +20 marker brackets within each matched-width cohort.
+Each misses the same 52 hardware payload decisions.
+
+Scoped ROM SHA-256
+`e0cb9161ca1dc1b753b25c08ed8bd89699bd368d64db8085a823fc19600266b6`.
+Cold raw packet SHA-256 values
+`0e2f7a97270a8097ccee8988e6afdc941a0a4b671a8c0e534634c3e8f64e967a`
+and `8e8571d70342c2ad0e9f8cb650a196f4afd2f88660a58dcb22191109df7c92c5`.
+
+The maintained SWT1 profile passes 268 visits on the same link.
+All 268 destination windows and local samples match both
+original SWT1 cold captures. Cold Default and same-boot warm ALL
+each complete 1,318 rows with unchanged verdicts against main.
