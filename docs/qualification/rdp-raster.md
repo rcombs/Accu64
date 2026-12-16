@@ -4905,3 +4905,50 @@ The archive retains the exact executable, difference record and sealed failure.
 
 The cold Default and warm ALL landing batches each contain 1,318
 rows with unchanged outcomes against the previously qualified main base.
+
+## NZF1 no-Z raster publication at FREEZE and thaw
+
+Two independent 30-second-off NTSC Expansion Pak SummerCart64 boots of
+`5bf1b3d02fb5d95d841d6de6f92dffc56edb846631103a6a30b870ca4e093e88`
+each completed 128 reciprocal visits. The same generated mapped list
+starts at `0x227800` and ends at `0x229800` in every arm. The command
+hash is `22aa172f` and the settled surface hash is `9c1ba4bd`.
+NCC1's existing measured sampler is byte-identical at its
+installed address `0x801a8000`. NZF1 uses its own warmed sampler
+at the same scratch address.
+
+The hardware CURRENT/STATUS visits all retain CURRENT `0x227990`
+and STATUS `0x162` at both held cuts. Every frozen strip retains
+the same RGBA16 values from the first snapshot to the second. At
+the closed +10,816 cut, three of the four reciprocal visits across the
+two boots already show the first 10 of the 12 sampled pixels on row 76.
+The other visit sees all 12 still clear. The later closed +11,008 cut
+shows all 12 painted on both boots. The sham arms include cases where
+the late-row marker becomes visible between the two snapshots.
+
+The signed intervals below use actual thaw and sampled-access windows
+from independent visits with overlapping launch, set and thaw brackets.
+The following-row marker is on row 79 for these late cases.
+
+| H_START, programmed set age | Following-row color from thaw | Next observed CURRENT from thaw | CURRENT minus color |
+|---|---:|---:|---:|
+| Closed, +10,816 | +122…+251 | +410…+523 | +160…+401 |
+| Closed, +11,008 | −129…+45 | +220…+329 | +175…+457 |
+| Visible, +12,096 | +219…+371 | +506…+618 | +137…+399 |
+| Visible, +12,288 | +26…+179 | +314…+425 | +135…+399 |
+
+Intervals are CP0 Count. A color interval crossing zero starts at the
+last unchanged pre-thaw sample and ends at the first changed post-thaw
+sample. The color reads bracket watched words only. Writes of identical
+values to pixels already painted remain unobservable.
+
+The selected ares and Mupen builds each pass 128 functional visits
+under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares leaves every sampled frozen pixel clear at both held cuts even
+when its CURRENT matches the console. Mupen has published every
+sampled frozen pixel by the first held cut. Both settle to the same
+surface hash as the console.
+
+Cold Default and the subsequent warm ALL each retain all 1,318 rows
+with no outcome changes against the qualified main base.

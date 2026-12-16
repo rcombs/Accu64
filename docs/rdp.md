@@ -8858,3 +8858,6 @@ MI.DP acknowledgement are checked. In-flight timing remains diagnostic.
 python3 -B tools/scope_mailbox.py select accu64.z64 nzf1.z64 1510 00000029
 python3 -B tools/check_rdp_no_z_freeze.py --check 1510.bin > decoded.json
 ```
+
+See [the two-boot qualification](qualification/rdp-raster.md#nzf1-no-z-raster-publication-at-freeze-and-thaw)
+for the held strip and separate thaw intervals.
