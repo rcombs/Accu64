@@ -1,10 +1,12 @@
 /* Retain SWF1's resident writer and move only the third length instruction. */
 #define SWT_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.128.sp_write_third_offer")))
 #define SWT_DATA __attribute__((section(".rodata.accu64.after_scopes.final.128.sp_write_third_offer")))
+#define SLC_DATA __attribute__((section(".rodata.accu64.after_scopes.final.134.sp_outgoing_cursor")))
 
 enum { SWT_QUIET, SWT_FULL, SWT_BUSY, SWT_CURSOR, SWT_CPU_CURSOR };
 enum {
     SWT_MAGIC = 0x53575431, /* SWT1 */
+    SLC_MAGIC = 0x534c4331, /* SLC1 */
     SWT_THIRD = SWD_BASE + 0x400, SWT_LOCAL2 = 0x600, SWT_BYTES = 32,
     SWT_MEM = 1, SWT_DRAM = 2, SWT_ADDRESSES = SWT_MEM | SWT_DRAM,
     SWT_EARLY = 9, SWT_LATE = 54, SWT_SETTLED = 56, SWT_SEED_SLOT = 12,
@@ -49,6 +51,38 @@ static const struct swt_arm swt_arms[] SWT_DATA = {
     SWT_PAIR(SWT_EARLY, 0, SWT_CPU_CURSOR, 64), SWT_PAIR(SWT_EARLY, 0, SWT_CPU_CURSOR, 80),
 };
 
+#define SLC_FIRST(slot) {8, SWT_ADDRESSES, 0, 0, 0, SWT_CURSOR, slot}
+#define SLC_PAIR(slot) SWT_PAIR(0, 0, SWT_CURSOR, slot)
+#define SLC_CURSORS(offer) \
+    SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 11), SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 13), \
+    SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 17), SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 21), \
+    SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 25), SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 29), \
+    SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 32), SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 36), \
+    SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 40), SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 42), \
+    SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 44), SWT_PAIR(SWT_EARLY, offer, SWT_CURSOR, 56)
+#define SLC_THIRD(reg, slot) SWT_PAIR(SWT_EARLY, 12, reg, slot)
+#define SLC_MARK_PAIR(offer, slot) \
+    SWT_PAIR(SWT_EARLY, offer, SWT_QUIET, slot), SWT_PAIR(SWT_EARLY, offer, SWT_QUIET, slot)
+
+static const struct swt_arm slc_arms[] SLC_DATA = {
+    SLC_FIRST(5), SLC_FIRST(9), SLC_FIRST(13), SLC_FIRST(17), SLC_FIRST(21),
+    SLC_FIRST(25), SLC_FIRST(29), SLC_FIRST(36), SLC_FIRST(56),
+    SLC_PAIR(5), SLC_PAIR(9), SLC_PAIR(13), SLC_PAIR(17), SLC_PAIR(24),
+    SLC_PAIR(30), SLC_PAIR(36), SLC_PAIR(42), SLC_PAIR(49), SLC_PAIR(72),
+    SLC_CURSORS(0), SLC_CURSORS(12),
+    SLC_THIRD(SWT_BUSY, 13), SLC_THIRD(SWT_BUSY, 24), SLC_THIRD(SWT_BUSY, 32), SLC_THIRD(SWT_BUSY, 40),
+    SLC_THIRD(SWT_BUSY, 42), SLC_THIRD(SWT_BUSY, 44), SLC_THIRD(SWT_BUSY, 48), SLC_THIRD(SWT_BUSY, 56),
+    SLC_THIRD(SWT_FULL, 11), SLC_THIRD(SWT_FULL, 13), SLC_THIRD(SWT_FULL, 20),
+    SLC_THIRD(SWT_FULL, 32), SLC_THIRD(SWT_FULL, 42),
+    /* Marker pairs include both observed RI phases without moving the marked instruction. */
+    SLC_MARK_PAIR(0, 11), SLC_MARK_PAIR(12, 11), SLC_MARK_PAIR(0, 14), SLC_MARK_PAIR(12, 14),
+    SWT_PAIR(SWT_EARLY, 0, SWT_QUIET, 0), SWT_PAIR(SWT_EARLY, 12, SWT_QUIET, 0),
+};
+#undef SLC_MARK_PAIR
+#undef SLC_THIRD
+#undef SLC_CURSORS
+#undef SLC_PAIR
+#undef SLC_FIRST
 #undef SWT_BUSY_TAPS
 #undef SWT_PAIR_TAPS
 #undef SWT_THIRD_TAPS
@@ -56,6 +90,7 @@ static const struct swt_arm swt_arms[] SWT_DATA = {
 
 enum {
     SWT_ARMS = sizeof swt_arms / sizeof *swt_arms,
+    SLC_ARMS = sizeof slc_arms / sizeof *slc_arms,
     SWT_PER_VISIT = SWT_ARMS * sizeof swt_widths,
     SWT_ROWS = VISITS * SWT_PER_VISIT,
 };
@@ -82,6 +117,7 @@ struct swt_packet {
 #define swt_report (*(struct swt_packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct swt_row) == 952 && offsetof(struct swt_packet, rows) == 144 &&
     sizeof swt_report + 64 <= ACCU_probe_packet_BYTES, "SWT1 packet fits the scope mailbox");
+_Static_assert(SLC_ARMS <= SWT_ARMS, "SLC1 reuses the SWT1 packet capacity");
 _Static_assert(SWT_THIRD + SWD_RAM_WORDS * 4 < SWD_BASE + 2048 &&
     SWD_LOCAL1 + SWD_LOCAL_WORDS * 4 + 4 < SWT_LOCAL2 - 4 &&
     SWT_LOCAL2 + SWD_LOCAL_WORDS * 4 + 4 < 4096 && SWT_SAMPLE + 4 < SWD_LOCAL0 - 4,
@@ -149,6 +185,10 @@ static SWT_CODE bool swt_stage(const struct swt_row *r)
             return false;
         code[offer + r->cut] = r->observer == SWT_FULL ? 0x400c2800u :
             r->observer == SWT_BUSY ? 0x400c3000u : 0x400c0800u;
+    } else if (r->observer == SWT_QUIET && r->cut) {
+        if (r->cut >= SWD_WINDOW || code[offer + r->cut])
+            return false;
+        code[offer + r->cut] = *accu_sp_drain_phase_signal;
     }
     code[save + 1] = code[save];
     code[save] = 0xac0c0000u | SWT_SAMPLE;
@@ -243,11 +283,22 @@ static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
         r->errors |= BAD_SETUP;
         return;
     }
-    if (swt_capture(r, p->break_pc))
+    if (swt_capture(r, p->break_pc)) {
         swt_payload(r, true);
+        if (p->magic != SLC_MAGIC)
+            return;
+        if (r->observer == SWT_CURSOR && (r->local_value & 0xff000007u))
+            r->errors |= BAD_DMA;
+        if (!r->second_offer) {
+            for (unsigned bank = 0; bank < 3; ++bank)
+                for (unsigned i = 0; i < SWD_RAM_WORDS; ++i)
+                    if (r->ram[bank][i] != (!bank && i < r->width / 4 ? swt_word(0, i) : SCA_UNWRITTEN))
+                        r->errors |= SCA_BAD_PAYLOAD;
+        }
+    }
 }
 
-static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result)
+static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result, bool local_cursor)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -259,10 +310,14 @@ static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result)
     C0_WRITE_STATUS(status & ~1u);
 
     struct swt_packet *const p = &swt_report;
+    const struct swt_arm *const arms = local_cursor ? slc_arms : swt_arms;
+    const unsigned arm_count = local_cursor ? SLC_ARMS : SWT_ARMS;
+    const unsigned per_visit = arm_count * sizeof swt_widths;
     struct swd_packet setup;
     swd_header(&setup, SWT_MAGIC, 0);
     *p = (struct swt_packet){
-        .magic = SWT_MAGIC, .version = 1, .count = SWT_ROWS, .stride = sizeof(struct swt_row), .per_visit = SWT_PER_VISIT,
+        .magic = local_cursor ? SLC_MAGIC : SWT_MAGIC, .version = 1, .count = VISITS * per_visit,
+        .stride = sizeof(struct swt_row), .per_visit = per_visit,
         .first_rdram = SWD_BASE, .second_rdram = SWD_SECOND, .third_rdram = SWT_THIRD,
         .first_local = SWD_LOCAL0, .second_local = SWD_LOCAL1, .third_local = SWT_LOCAL2,
         .second_bytes = SWD_SECOND_BYTES, .third_bytes = SWT_BYTES, .sample_local = SWT_SAMPLE, .words = SWD_RAM_WORDS,
@@ -289,12 +344,12 @@ static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result)
         goto done;
     }
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned i = 0; i < SWT_PER_VISIT; ++i) {
-            const unsigned arm = visit ? SWT_PER_VISIT - 1 - i : i;
-            const struct swt_arm *const plan = &swt_arms[arm % SWT_ARMS];
+        for (unsigned i = 0; i < per_visit; ++i) {
+            const unsigned arm = visit ? per_visit - 1 - i : i;
+            const struct swt_arm *const plan = &arms[arm % arm_count];
             struct swt_row *const r = &p->rows[p->complete++];
             *r = (struct swt_row){
-                .visit = visit, .arm = arm, .width = swt_widths[arm / SWT_ARMS],
+                .visit = visit, .arm = arm, .width = swt_widths[arm / arm_count],
                 .gap = plan->gap, .second_addresses = plan->second_addresses, .second_offer = plan->second_offer,
                 .third_stage = plan->third_stage, .third_offer = plan->third_offer,
                 .observer = plan->observer, .cut = plan->cut,
@@ -317,3 +372,4 @@ done:
 
 #undef SWT_DATA
 #undef SWT_CODE
+#undef SLC_DATA
