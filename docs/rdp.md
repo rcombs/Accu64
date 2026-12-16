@@ -10427,3 +10427,38 @@ interval for DMA minus dry and the additional clean-refill contrast.
 python3 -B tools/scope_mailbox.py select accu64.z64 str1.z64 1541
 python3 -B tools/check_sp_tiny_read.py raw.bin --check --rows
 ```
+
+### QDR1 CPU refill across queued draws
+
+Select **rdp.queued-draw-refill-crossover** on demand or send `RUN 1542`
+followed by `RAW 1542`. QDR1 primes a resident RGBA16 texture, keeps SP halted
+through the measured interval, and offers two generated no-Z shaded,
+textured rectangles in one mapped range. A control replaces the second
+triangle's 20 qwords with NoOps and preserves START, END and the final
+FullSync. Visible NTSC scanout starts from the same halfline transition
+in all visits. The packet retains both VI edge stamps, actual END offer
+stamps, and the pre-launch and settled RI words.
+
+The sampler runs at `0x801ea000` from a dedicated overlay. Both CPU
+treatments read `0x80422800` at the same LW instruction. The warm visit
+seeds the demand's own tag. The clean-refill visit seeds the same index
+with the alias at `0x80424800`. Tag, dependent result and Count are
+preserved per access. Each quiet visit measures one load. Separate
+raw MI.DP visits use up to four 96-Count-spaced loads at adjacent
+16-byte lines to make a small cumulative effect observable.
+
+Independent one-shot pixel visitors read the late predecessor word
+and the first sampled successor row. The CPU's access can be compared
+with that public color transition. It cannot directly timestamp when
+the GPU starts the triangle. Other visits retain one-shot CURRENT,
+a sparse terminal-CURRENT bracket or a sparse raw MI.DP bracket.
+The decoder keeps left-censored endpoints when the first poll already
+sees the event. It reports signed refill-minus-warm intervals and the
+successor interaction within matching measured END apertures. The test
+grades the tag, payload, render, guard and acknowledgement witnesses.
+The timing intervals remain raw observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 qdr1.z64 1542
+python3 -B tools/check_queued_draw_refill.py cold-a/mailbox.bin cold-b/mailbox.bin --rows
+```
