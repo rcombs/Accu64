@@ -5952,3 +5952,64 @@ Cold raw packet SHA-256 values
 and `ba2bef1ee8bb662889713171604f8766134e1a6cc8fa45631aa1f54cac4201f5`.
 Both full landing batches complete 1,318 rows with no verdict
 regressions.
+
+## SLC1 local outgoing SP cursor
+
+[SLC1](../rdp.md#slc1-local-cursor-during-outgoing-sp-writes)
+passes 264 guarded visits on each of two direct-SC64 NTSC Expansion
+Pak cold boots. Both boots and reciprocal visits agree on all 224
+local register observations per boot and on all destination words.
+The fixed writer offers the first DMA at IMEM `0x5f0`. The second
+and third WR_LEN slots are +8 and +12. H_START is closed and
+DPC stays parked.
+
+| First bytes | First-only with second addresses staged | Pair, third addresses staged | Live third |
+| --- | --- | --- | --- |
+| 128 | `0x470080` at +5 through +56 | `0x470258` at every tap from +11 | `0x470400` at +13/+17, `0x470420` at +21 |
+| 136 | `0x470080` at +5/+9/+13, `0x470088` at +17 | `0x470200` at +11 through +21, `0x470258` at +25 | `0x470258` at +21, `0x470400` at +25/+29, `0x470420` at +32 |
+
+The unstaged pair exposes `0x470200` at +9 for 128 bytes and
+at +13 through +24 for 136 bytes. Its first sampled second end
+is +13 and +30 respectively. The inert second length leaves both
+later RDRAM windows untouched. Every live third writes 32 bytes
+at `0x470400`. The 128-byte predecessor delivers the third
+local payload. The 136-byte predecessor delivers the first
+32 bytes of the second local payload at that address.
+
+The independent 128-byte live-third BUSY samples fall between
++24 and +32, and all FULL taps are clear. For the 136-byte
+predecessor, FULL is set at +13/+20 and clear at +32. BUSY is
+set at +40 and clear at +42, after the local cursor has already
+reached the third end in the separate +32 visit. Each one-shot
+register arm preserves the settled output of its quiet control
+where available.
+
+The +11 IRQ marker reads +73…+82 Count from release in every
+hardware visit. At +14 the staged control keeps that bracket
+and live third shifts both endpoints by five Count to +78…+87.
+Each boot yields one four-way match with equal initial RI and
+overlapping release brackets. It bounds live minus staged at
+−9…+9 before the offer and −4…+14 after. The resulting
+−13…+23 Count change across the offer leaves local issue
+interlock time unresolved. Slots identify positions in the
+installed RSP program.
+
+Both native stacks pass 264 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares matches 104/172 local cursor observations and 34/52
+BUSY/FULL observations. Its 136-byte third arm remains at
+`0x470258` with an untouched third destination. Mupen matches
+130/172 cursor and 36/52 BUSY/FULL observations. Its +13 cursor
+already reads `0x470420` at both widths and BUSY is clear at
+every tap. Mupen matches all settled destination words. Both
+engines report equal +11 and +14 IRQ brackets across staged
+and live offers.
+
+Scoped ROM SHA-256
+`ffe0a9f0b5de6f5d07656a351f799db0a64481aabf5ef03d8ddf30392b58609b`.
+Cold raw packet SHA-256 values
+`fa7d85445670676b5a28107284fa137d547fecd2a6bd46e4cbca7c28b4c4f4e0`
+and `5238f426238a78594dabae058b8a38a3fe6999331487ab2d83551e2b026d51d1`.
+Cold Default and same-boot warm ALL each complete 1,318 rows
+with no verdict changes from main. Test #395 measures 123,641
+and 122,751 Count within its existing 120,000…132,000 range.
