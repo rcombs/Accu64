@@ -3236,3 +3236,45 @@ the clear, and another zero write leaves the semaphore clear.
 python3 -B tools/scope_mailbox.py select accu64.z64 sem1.z64 1516 00000038
 python3 -B tools/check_rsp_semaphore.py --check sem1.bin > decoded.json
 ```
+
+## SRG1 incoming SP DMA read-pair granularity
+
+Select **sp.read-pair-granularity** on demand or send `RUN 1539`.
+`RAW 1539` and the optical trace viewer export the same SRG1 packet.
+`tools/scope_mailbox.py select` can select it at cold boot. Decode the
+packet with `python3 tools/check_sp_read_pair.py raw.bin`. Add `--rows`
+for the raw stamps, CPU Count contrasts and observed state of each byte.
+
+Each visit issues a 16-byte incoming primer followed by a single measured
+56–88, 120–168, 200 or 208-byte row. The primer and measured source occupy
+the same 2 KiB page at physical `0x460020` and `0x460040`. The measured
+DMEM destination is `0x800`. The fixture crosses an empty vertical window
+before stopping VI. RDP is parked and RI refresh runs throughout. It
+records RI before release and after the DMA window, with no RI or CPU SP
+accesses during the timed interval. The stackless CPU sampler is installed
+at `0x801ea000` and warms its four I-cache lines before clear-HALT.
+
+The two worker placements issue RD_LEN at IMEM `0x614` and `0x618`.
+Each placement keeps its address-write spacing and offer PC fixed across
+widths. The reciprocal visits run the matrix forward and backward. A
+one-shot `MFC0 t1,SP_DMA_BUSY` or `LW t1,offset(zero)` occupies the
+selected scalar slot. Its successor consumes the register and the fixed
+late epilogue saves it after the DMA window. The scalar, disjoint DMEM LW
+and two repeated BUSY polling cadences provide separate controls.
+
+The raw packet carries two independent offer-marker visits ending with
+BREAK at the offer slot or its successor. Their release-relative Count
+brackets locate the offer to the resolution of the CPU Cause sampler.
+They include marker publication and sampling latency. Nominal RSP slots
+do not capture all stalls during repeated polling. The fixed scalar
+BREAK measures worker progress and the early sign-dependent BREAK visits
+separately bracket when sampled data can drive a branch. Neither BREAK
+reports an internal DMA retirement timestamp. After a separate settling
+interval the CPU saves raw MI.SP and its ACK, the SP cursor and RD_LEN,
+the full destination hash and the surrounding guard hash.
+
+The timing grade uses the middle two of the four reciprocal first-low
+and last-high-plus-one BUSY observations per width, in RSP scalar slots.
+The packet retains the individual bounds, including open or nonmonotone
+observations. See the [qualification measurements](qualification/rsp-dma.md#srg1-incoming-sp-read-pairs)
+for the measured status and data edges.
