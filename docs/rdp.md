@@ -8630,6 +8630,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 hvr1.z64 1510 0000001D
 python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
 ```
 
+### HRE1 refill predecessor and horizontal end
+
+Select **Refill row and horizontal end** under #1510, or send
+`RUN 1510 0000003D` followed by `RAW 1510`. HRE1 uses HVR1's
+installed sampler, VI plane, launch brackets and cache tags.
+The cached demand stays at physical `0x422800`. The prior KSEG1
+load reads either `0x424800` or `0x422810`. Both locations hold
+the same words. The second is a distinct cache line in the
+demand's 2 KiB page. The only instruction change between those
+arms is the immediate offset in that uncached load. The spacing
+from bracketed priming to the demand is retained in each visit.
+
+The two primes run with a resident or invalidated target and
+closed, unshifted, or +16 H_START. A separate end control keeps
+the leading edge at 140 and compares ends 780 and 748. The
+unshifted geometry also ends at 748, with lead 108. These
+visits keep the other-page prime and the same VI_ORIGIN.
+
+The optional five-load comparison uses the same first cold LW
+and Count close. Four more loads with dependent consumes alternate targets at
+`0x422800` and `0x424804`. They replace one clean cache index.
+The matched tail reads `0x422804` instead of `0x424804`, keeping
+the four tail loads resident after the first fill. Both tails
+use the same instructions and consume the words in registers.
+Their final Count and checksum are saved after the tail. The
+train runs with unshifted visible and H-closed VI, using the
+other-page prime.
+
+The packet contains 400 visits in reciprocal order. The guest
+checks aperture, tags, data, final train checksum and device
+guards. The decoder retains raw prime and demand Count brackets,
+both adjacent VI transitions, RI snapshots and the final train
+stamp. It reports signed single-load and train contrasts with
+their shared opening intervals.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hre1.z64 1510 0000003D
+python3 -B tools/check_rdp_horizontal_refill.py --check --json cold-a.json cold-a.bin
+```
+
 ### NCC1 no-Z color and command credit
 
 Select **No-Z color and command credit** under #1510, or send
