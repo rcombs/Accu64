@@ -1998,3 +1998,27 @@ for the phase-matched contrasts.
 python3 -B tools/scope_mailbox.py select accu64.z64 irb1.z64 797 0000000F
 python3 -B tools/check_cop1_integer_backedge.py 797.bin > decoded.json
 ```
+
+### VLP1 progressive field and LEAP timing
+
+Select **Progressive H_SYNC and LEAP** under #1400, or run
+`RUN 1400 00000001` followed by `RAW 1400`. The baseline runs
+NTSC progressive with V_SYNC 525, H_SYNC 3093, both LEAP halves
+3093, and H_START closed. The reciprocal sweep includes LEAP −16,
++16 and +128, H_SYNC +1, an H_SYNC-only 1023 calibration, and a
+repeated baseline. The VI geometry and register readbacks are
+retained, and cleanup restores the caller's VI state.
+
+The guest records raw VI_CURRENT samples on each side of nine
+transitions per field, including 190→192→194 and
+520→522→524→0→2→4. Every visit retains 64 field intervals.
+The baseline and short-H_SYNC calibration visits continue the
+single line-192 observer to 128 intervals. The waits are bounded.
+The guest checks transition order, completion, register echoes, and
+restoration. Timing analysis uses the raw brackets and keeps the
+observed periods separate from any assumed VI-to-Count ratio.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vlp1.z64 1400 00000001
+python3 -B tools/check_vi_leap_period.py mailbox.bin --check > decoded.json
+```
