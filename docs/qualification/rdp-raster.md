@@ -5328,3 +5328,56 @@ on each sealed stack.
 
 Cold Default and warm ALL pass 1,318 rows each with unchanged
 verdicts against qualified main.
+
+## PTP2 mixed SP and CPU refill pressure
+
+The [PTP2 scope](../rdp.md#ptp2-mixed-sp-and-cpu-pressure-on-populated-0e-tiles)
+completed 96 visits on each of two direct-boot NTSC SC64 captures with
+an Expansion Pak. The exact cold scope SHA-256 is
+`31abcb9e85d347d9bc24f5e43fa41c684e9760c5beeb1798ef04701c9973504a`.
+The raw packets are
+`bf4078e6e1fd4bde120800cf1c9faa0a1faa95a9dcc59177bafa62fac97505b4`
+and `f8adae8bea6847a361f2b2f8f98b4df293ab9b6bb1b1c452526a23e2f33c7183`.
+The addressed request SHA-256 is
+`c4c7a8300e1c075802a75f9e237f89ea885a741923f9b91a4eefed2774f8273e`.
+
+All four physical reciprocal pairs agree at the two shared cuts. Byte
+advances are relative to the common mapped START. The four-way
+cohorts have intersecting Count and beam apertures. Both RI snapshots
+are retained and the opening RI word varies within those cohorts.
+
+| Treatment | CURRENT at +48,000 Count | CURRENT at +60,000 Count |
+| --- | ---: | ---: |
+| Warm CPU, parked SP | 4,176 | 5,136 |
+| Clean CPU, parked SP | 4,048 | 4,976 |
+| Warm CPU, mixed SP | 4,048 | 4,976 |
+| Clean CPU, mixed SP | 3,968 | 4,736 |
+| Clean-by-mixed signed interaction | +48 | −80 |
+
+The register-only parked and local-only RSP arms match the warm CPU,
+parked SP cursor at both cuts. The active worker adds 92 reads and 72
+writes across four rounds. Its independently observed fourth round
+completes at +78,114…78,386 Count, versus +72,739…72,884 for the
+local-only worker. Both arms continue through the +60,000 cut.
+The retained counter deltas span 33,466…33,600 DPC_TMEM ticks for
+parked SP and 33,928…34,240 for mixed SP on the first boot.
+
+Physical terminal CURRENT spans +114,308…114,452 Count with the CPU
+idle and SP parked, and +116,994…117,392 with mixed SP. The raw MI.DP
+visits bracket +118,275…118,412 and +120,451…120,716 respectively.
+The signed clean-by-mixed raw MI.DP intervals are positive in all four
+cohorts (+237…+913 Count across their bounds). The corresponding
+terminal CURRENT intervals span zero. The 128-Count endpoint polling
+cadence limits the timing resolution.
+Clean CPU loads with SP parked take 29 Count at the first bracket
+and 19…22 at the last, versus 2 at both with warm data.
+
+Both sealed native stacks pass the 96 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Both give zero clean-minus-warm cursor contrast at both cuts. Ares
+reproduces −160 bytes for mixed-minus-parked at +60,000, with zero at
++48,000. Mupen gives zero at both. The archive retains raw registers,
+individual Count brackets, and the signed phase-matched comparisons.
+
+Cold Default and warm ALL pass 1,318 rows each with unchanged
+verdicts against qualified main.
