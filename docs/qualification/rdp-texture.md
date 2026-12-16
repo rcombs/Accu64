@@ -1794,3 +1794,54 @@ The candidate passes the original NZC1 and NZC2 scopes,
 cold Default and warm ALL, and USB/optical parity. The validation
 archive `runs/baa74b88ab4e7d106bdfa522b780042e63c5391fb38c57b3d9f80112d857b8a1` retains the linked ELF, raw captures,
 signed comparisons and handoff SHA-256 `7c1f32f40b3e3c2438859f58527a1eadff56845f76233bc375c9ef4afa20442d`.
+
+## LCP1 mapped LoadBlock under CPU and SP traffic
+
+[LCP1](../rdp.md#lcp1-mapped-loadblock-under-cpu-and-sp-traffic) passed
+288/288 arms on each of two independent direct SummerCart64 cold boots
+with an NTSC Expansion Pak and four neutral controllers. The scoped
+cartridge SHA-256 is
+`0690c30d951282c67d39a111a88c80ce6f6adeb4336ed39dc76a01da7a2ddaf3`.
+The archive keyed by that hash retains both raw packets, the pilot and
+extended-window captures, the exact ELF, and the native component pins.
+
+The NoOp controls added zero DPC_TMEM ticks. The quiet 3,200-byte train
+with warm CPU and local SP took 5,660–5,686 DPC_TMEM ticks. The pressure
+contrast below subtracts each pressure arm's NoOp control and then the
+warm/local upload-minus-NoOp result. All four reciprocal observations
+for each row have intersecting END and SP release brackets.
+
+| Pressure | 3,200-byte DPC_TMEM contrast | 2,048-byte DPC_TMEM contrast |
+| --- | ---: | ---: |
+| CPU clean refills | +1,882…+2,000 | +1,212…+1,236 |
+| SP 320-byte reads | +1,638…+1,730 | +972…+1,072 |
+| SP 8-byte writes | +144…+200 | +52…+138 |
+| CPU refills and SP reads | +7,292…+7,474 | +6,170…+6,574 |
+| CPU refills and SP writes | +2,216…+2,326 | +1,460…+1,512 |
+
+For the 3,200-byte read crossover the quiet joint-minus-singles
+interaction is +3,654…+3,772 DPC_TMEM ticks. Terminal CURRENT carries
++2,836…+3,890 Count of the combined pressure contrast. Raw MI.DP carries
++4,717…+5,450 Count in its own visits. The matched SP offer-marker and
+BREAK brackets span all four mid-TMEM cuts with SP reads in each CPU
+mode. The worker can be in its fixed runway between descriptors. This
+places pressure inside the interval where DPC_TMEM accumulates and
+leaves per-descriptor grant ordering unresolved. All 40 descriptor slots
+completed in every physical arm with zero BUSY runway overruns. BUSY
+was high in 30/32 physical SP-read first-marker samples.
+
+Both selected references, under SM64 lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+passed the functional guards in all 288 arms. Both report 5,944
+DPC_TMEM ticks across all 3,200-byte upload arms, zero across the
+2,048-byte arms, and zero pressure contrast. The generated near and
+resident TMEM copy witnesses agree with hardware. Their timing grades
+remain out of range. The first-marker BUSY sample is high in all 16
+SP-read visits in ares and clear in all 16 in Mupen.
+
+The integrated ROM from `1b1f9d34` on `b5bf1156` has SHA-256
+`72058e5c47935976c6114cd2c0cc25552561284f4d2f8422ff3726dc31822687`.
+Cold Default and same-boot warm `ALL` each completed 1,325 rows with
+zero failures and 250 expected skips. All inherited verdicts matched
+the published baseline batches. The host suite ran 165 tests with
+nine optional optical skips.
