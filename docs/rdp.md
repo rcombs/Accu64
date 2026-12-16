@@ -8861,3 +8861,33 @@ python3 -B tools/check_rdp_no_z_freeze.py --check 1510.bin > decoded.json
 
 See [the two-boot qualification](qualification/rdp-raster.md#nzf1-no-z-raster-publication-at-freeze-and-thaw)
 for the held strip and separate thaw intervals.
+
+### SBC1 span-buffer coherency
+
+Select **Span buffer coherency** under #1510 or send
+`RUN 1510 0000002a` and `RAW 1510`. SBC1 pairs
+`EF882C3F 00552048` and `EF082C3F 00552048` for resident-texture
+0E draws. They differ only in the pipeline-mode bit. The short and
+long trains contain 12 and 48 disjoint tiles. NOPs fill the remaining
+slots so both offer the same 8 KiB mapped range once. There are no
+PipeSyncs between draws.
+
+The warmed NCC1 sampler takes independent visits for the early cursor
+sample, the shared absolute CURRENT crossing, a watched RGBA16 word,
+terminal CURRENT, and raw MI.DP. Both reciprocal orders retain the
+actual Count and beam windows, RI samples, command and surface hashes,
+and device guards. The decoder reports coherent minus multiple
+primitive timing within each length. The difference between those
+paired contrasts estimates the contribution of adding 36 draws. The
+record retains the early cursor for each member of a comparison.
+
+The half-alpha overlap and top-only control use the same separate
+forced-blend mode. The green triangle has the same command offset in
+both. The overlap adds a red triangle over the same pixels in the
+preceding slot. The color hash and words are retained by mode, with
+an independent settled geometry check for each variant.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbc1.z64 1510 0000002a
+python3 -B tools/check_rdp_span_buffer_coherency.py --check 1510.bin > decoded.json
+```
