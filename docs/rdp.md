@@ -8928,3 +8928,35 @@ python3 -B tools/check_rdp_fixed_span_length.py --check 1510.bin > decoded.json
 
 See [the two-boot qualification](qualification/rdp-raster.md#fsl1-no-z-fixed-span-length)
 for the measured per-width contrasts and matched capture archive.
+
+### PCR1 one CPU refill against an SP parcel
+
+Send `RUN 1510 0000002c` followed by `RAW 1510`. PCR1 uses the
+SDC2 DPC park, NTSC origin, halfline-192 anchor and normal RI refresh
+with an aligned 320-byte RSP-origin read. The physical source is
+`0x460000`, the DMEM destination is `0x400`, and the CPU always
+demands the same aligned word at `0x422800`. A clean seed at
+`0x424800` replaces the tag at that index for the miss arms.
+The report verifies both tags and the settled backing data.
+
+The timed CPU sampler uses a prewarmed instruction sled with no
+stack accesses. The number of NOPs selects the issue age while
+the LW and its dependent instruction stay at the same addresses.
+Each age has live and dry RSP workers crossed with warm and clean
+CPU states, plus a clean miss with SP held halted. All visits use
+a settled eight-byte cursor primer before the measured launch.
+An unchanged RSP tail follows the BUSY wait and places BREAK after
+the CPU demand. The guest records the last clear and first set
+Cause.IP2 apertures and checks raw MI.SP and its acknowledgement.
+
+Separate visits replace the LW data address with SP_DRAM_ADDR or
+SP_DMA_BUSY, keeping the observer instruction and its Count bracket
+fixed. These are public register samples. Elapsed Count and service
+order comparisons use the measured release and load apertures.
+The sweep runs in reciprocal order with closed H_START and repeats a
+subset with visible scanout.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pcr1.z64 1510 0000002c
+python3 -B tools/check_sp_parcel_refill.py raw.bin --check > decoded.json
+```
