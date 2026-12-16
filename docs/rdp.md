@@ -10112,3 +10112,40 @@ remain the earlier-opening controls.
 python3 -B tools/scope_mailbox.py select accu64.z64 tlp1.z64 1536
 python3 -B tools/check_sp_two_load_prime.py mailbox.bin > decoded.json
 ```
+
+### PFG1 first SP read service after a same-page or adjacent-page primer
+
+Select **sp.page-first-grant** (#1538) or send `RUN 1538` followed by
+`RAW 1538`. The timed worker starts at IMEM `0x500`, offers RD_LEN at
+`0x5d8` and issues BREAK at `0xb0c`. Its source is always physical
+`0x460000` and its DMEM destination is `0x400`. The length is 128
+or 320 bytes. The CPU uses the warmed TLP1 sampler with its HALT
+release at `0x801ea154` and observer at `0x801ea4cc`.
+
+After the halfline-192 anchor, the warmed sampler schedules the same
+eight-byte completed primer from `0x460700` or `0x460f00` into DMEM
+`0x100`. These addresses have the same page offset and differ by one
+2 KiB page. It records the primer offer, last observed BUSY, first idle
+and terminal cursor before releasing the worker at the original gate.
+H_START stays closed, DPC is parked, and refresh stays enabled.
+The raw RI samples flank the measurement. The code and parameter lines
+used between primer and release are warmed before the primer.
+
+Separate visits read public SP_DRAM_ADDR, SP_DMA_BUSY, or the first
+incoming DMEM word. The CPU uses the same observer PC with successive
+even and odd NOP counts for the two polling phases. Register-only
+visits retain the RSP-local BUSY poll count without a CPU device tap.
+The optional uncached LW from `0x440180` uses the same load PC and
+opens around the TLP1 transition, with earlier and later controls.
+Forward and reverse visits retain the selected address, cache tags,
+Count and beam, pre/post data, Cause.IP2, raw MI.SP and its ACK.
+
+The decoder brackets the first published cursor advance and BUSY
+clear separately from the local word. A CPU DMEM read may wait for
+the local port, so the word is available by the recorded return rather
+than at an assumed cursor timestamp. Timing remains diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pfg1.z64 1538
+python3 -B tools/check_sp_page_first_grant.py mailbox.bin > decoded.json
+```
