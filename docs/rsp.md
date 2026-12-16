@@ -3175,3 +3175,36 @@ guards and the restart markers and IRQ acknowledgement.
 python3 tools/scope_mailbox.py select accu64.z64 halt-phase.z64 1516 00000030
 python3 tools/check_rsp_halt_phase.py raw.bin --check
 ```
+
+### RCI1 resident COP2 issue and taken redirects
+
+Use `RUN 1516 00000034` and `RAW 1516`. RCI1 fixes the CPU sampler
+and its SP release bracket to the RVD1 layout. The resident worker
+executes 512 iterations and publishes SIG0 at the end of the timed
+loop, then exports its scalar and vector witnesses and executes BREAK.
+
+Dependent and independent MFC2 and CFC2 consumers use 0 through 3
+scalar filler slots. MTC2 and CTC2 use the same spacing with a
+vector consumer at the same PC in each pair. The adjacent MTC2
+pair shares a vector destination, giving both arms the same
+pairing restriction. The CTC2 control writes VCO and the dependent
+case writes the VCC consumed by VMRG.
+
+Each of the four COP2 moves also has independent DMEM LW-before
+and SW-after visits at instruction distances 1, 2 and 3. The
+match replaces the memory operation with register-only work at the
+same PC. The branch arms compare taken BNE, BGTZ, J and JR at the
+same PC with the same aligned target and delay-slot instruction. They
+cross an inert offer with RVD1's disjoint 320-byte read and take a
+separate early SP_STATUS sample.
+
+Every kernel has isolated Count-bracketed SIG0 visits in reciprocal
+order. The packet keeps the installed body, raw release, DMA offer
+and observer stamps, terminal PC and MI.SP acknowledgement, and
+settled registers and DMA guards. The signed timing ranges remain
+diagnostic. Filler slots are instruction positions in the body.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rci1.z64 1516 00000034
+python3 -B tools/check_rsp_cop2_issue.py --check 1516.bin > decoded.json
+```
