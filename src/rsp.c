@@ -4847,7 +4847,6 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     uint32_t clear = 0, pending = 0;
     bool resumed = !idle;
     bool first = true;
-    static const uint32_t checkpoints[] = {32768, 65536};
     for (uint32_t lo = 0; lo < limit; lo = progress_count() - start) {
         if (!resumed && lo >= RETIRE_RESUME_COUNT) {
             r->idle_lo = lo;
@@ -4879,7 +4878,9 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
             r->promote_hi = progress_count() - start;
         }
 
-        if (mark < 2 && lo >= checkpoints[mark]) {
+        /* Derive the deadline in a register. A table at the live result's
+         * D-cache index can make this poll itself contend with SP DMA. */
+        if (mark < 2 && lo >= (UINT32_C(32768) << mark)) {
             imem_queue_sample(&r->bands[mark], start, lo);
             ++mark;
         }
