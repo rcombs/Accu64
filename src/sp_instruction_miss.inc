@@ -1,3 +1,4 @@
+#include "sp_instruction_clock.h"
 #include "sp_instruction_miss_layout.h"
 
 #define SIM_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.129.sp_instruction_miss")))
@@ -37,23 +38,12 @@ enum {
     SIE_ROWS = VISITS * SIE_PER_VISIT,
 };
 
-struct sim_clock {
-    uint32_t address, d_seed, entry, i_seed, target;
-    uint32_t previous, beam, edge_lo, edge_hi;
-    uint32_t release_lo, release_hi;
-    uint32_t open_before, open, entered, entered_after, close, close_after, value, cookie;
-    uint32_t negative_lo, negative_hi, positive_lo, positive_hi, cause;
-    uint32_t i_before, next_before, d_before, i_after, next_after, d_after, saved_lo, saved_hi;
-};
 struct sim_row {
     uint32_t visit, arm, slots, transfer, mode, flags, ri_before, ri_after;
     uint32_t before_sp, before_mem, before_dram, before_rd, before_wr;
     struct sdc_sp_state after;
     uint32_t dpc[4], pending, ack, mi_lo, mi_hi, busy_polls, dma_hash, guard_errors;
     struct sim_clock clock;
-};
-struct sie_prior {
-    uint32_t address, lo, hi, value;
 };
 struct sie_row {
     struct sim_row sample;

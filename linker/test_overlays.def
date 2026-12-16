@@ -76,3 +76,4 @@ cop1_modes_semantics accu_cop1_modes_tests
 jr_sc_ip2 accu_jr_sc_ip2_tests
 rdp_mixed_refills accu_rdp_mixed_refill_tests
 sp_dirty_refill accu_sp_dirty_refill_tests
+sp_two_load_prime accu_sp_two_load_prime_tests
