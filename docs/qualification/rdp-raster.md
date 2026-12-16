@@ -6140,3 +6140,66 @@ and `2cea8f24823ba03e5beabde95c4565ca03be03b40e1363e17bb2c1cafe2bbb4a`.
 Cold Default and same-boot warm ALL complete 1,318 rows each
 with all verdicts matching main. Test #395 measures 123,652
 and 122,750 Count within its existing bounds.
+
+## HRP1 horizontal refill train prefixes
+
+[HRP1](../rdp.md#hrp1-horizontal-refill-train-prefixes)
+completes 680 guarded visits on each of two direct-SC64 NTSC
+Expansion Pak cold boots. The first LW remains at `0x801ea164`.
+The four tail loads keep their instruction PCs and select the
+two clean tags with their offsets. Odd-length prefixes leave
+the `0x424800` tag and even-length prefixes leave `0x422800`.
+All checksums and device guards pass. Both boots retain 340
+visible-minus-closed pairs and 664 prefix or gap contrasts with
+intersecting openings and first-close brackets. Of those, 329
+pairs and 629 contrasts per boot also share initial RI.
+
+| Gate | Adjacent tail, first prefix with a resolved excess | Visible minus closed after the first close |
+| ---: | ---: | ---: |
+| 1176 | 4 | +19…+21 |
+| 1184 | 4 | +13…+14 |
+| 1200 | 3 | +12…+15 |
+| 1208 | 3 | +13…+20 |
+| 1248 | 1 | +12…+16 |
+
+The table uses equal-initial-RI pairs. The earlier prefixes at
+those gates stay within one Count of zero. At gate 1192 the
+three-replacement prefix has both zero and positive tail
+samples. At gate 1248, prefixes one through four all land
+within +12…+16 Count on both boots, and the first load's
+visible contrast stays within ±1 Count.
+
+The scalar path adds 8–10 Count to the closed tail in
+initial-RI-matched comparisons. With the gap, gate 1184 can
+show an excess with three replacements (+18…+23 in five of
+eight pairs), and gate 1208 with two (+22…+24 in six of
+eight). At gate 1248 the one-replacement excess drops to
++3…+6 Count. At gate 1272 the adjacent four-replacement
+tail remains within ±1 Count. With the gap the same tail
+adds +23 Count in seven of eight equal-RI pairs while the
+first load still has a visible penalty. Gate 1264 shows
+a +23 Count delayed tail in six of eight four-replacement
+pairs. The prefix and gap comparisons localize the added
+time after the first close. They leave the ownership and
+exact timing of individual grants unresolved.
+
+The selected Mupen stack has first and tail contrasts
+within ±1 Count throughout. Ares with the selected device
+objects has +2…+3 at the first load and +5…+7 in the
+four-replacement tail at every sampled phase range, with
+gap-minus-adjacent contrasts within ±2 Count. The locked
+Ares packet frontend exhausted its 1,100-field budget.
+The relink extends the host deadline and supplies the original
+EEPROM seed explicitly. It replays the sealed HRE1 reference
+payload byte for byte.
+Both engines complete all 680 HRP1 visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+
+Scoped ROM SHA-256
+`8dc0ede6bf3193421d3a64675d14b5f24d3e7449a98caf17457fb59abc97b875`.
+Cold raw packet SHA-256 values
+`0ab75dd84953dbbfbf6ae60f4fc7675abb0d2331d1ea7f3be07a4259d98be668`
+and `a2f6ec8a0359755138e7b6d5c75500d923fb5b9afaf9ea12a2d56cd715ef1968`.
+Cold Default and same-boot warm ALL complete 1,318 rows each
+with every verdict matching main. Test #395 measures 123,642
+and 122,750 Count within its existing bounds.
