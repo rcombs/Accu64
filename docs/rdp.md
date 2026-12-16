@@ -9323,3 +9323,41 @@ control's payload.
 python3 -B tools/scope_mailbox.py select accu64.z64 swt1.z64 1510 00000036
 python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
 ```
+
+### SIM1 one CPU instruction miss against an SP parcel
+
+Select **One CPU instruction miss vs SP parcel** under #1510, or
+send `RUN 1510 00000037` followed by `RAW 1510`. SIM1 holds
+H_START closed and the DPC parked. It uses PCR1's resident worker
+and half-line 192 launch gate, with a dry local run, one
+320-byte RSP-origin read, and a separate 176-byte RSP-origin
+write. Both DMA directions use physical `0x460000` and DMEM
+`0x400`. The dry run replaces the length offer with a NOP.
+The write changes the length field and selects WR_LEN at the
+same IMEM PC.
+
+The CPU uses the same warmed branch path into `0x80440000` in
+every visit. The instruction-miss arm replaces its valid I-cache
+tag with `0x80444000` at the same index. The first Count read is
+word zero of the target line. The data comparator keeps the
+instruction line warm and changes the D-cache seed for the LW
+at word four. The LW uses physical `0x422800` in both memory
+comparisons. The return and delay slot fit in the same line.
+The sampler checks that the adjacent line stays warm.
+
+Paired Count samples retain the branch opening, first target
+instruction, and return after the dependent load. The decoder
+reports branch-to-entry and entry-to-return intervals separately
+and derives CPU clocks where the three-slot Count pairs identify
+their halves. A warmed NOP sled sweeps the branch through the SP
+transfer. Independent warm-code visits substitute SP_DRAM_ADDR or
+DMA_BUSY for the data operand at selected openings. Each row
+keeps the physical beam and RI, local BUSY poll count, CPU
+Cause.IP2 bracket through BREAK, raw MI.SP and ACK, and payload
+guards. Phase comparisons preserve actual launch brackets and
+record the opening Count halves and RI match.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sim1.z64 1510 00000037
+python3 -B tools/check_sp_instruction_miss.py mailbox.bin > decoded.json
+```
