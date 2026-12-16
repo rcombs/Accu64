@@ -9287,6 +9287,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rwp1.z64 1510 00000035
 python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
 ```
 
+### RWE1 SP row widths at the VI line edge
+
+Select **SP row widths at the VI line edge** under #1510, or send
+`RUN 1510 00000038` followed by `RAW 1510`. The RWP1 worker
+alternates physical `0x460040` and `0x460440`, with a fixed first
+poll three instruction slots after the length write. It runs
+64 contained reads of 32 or 200 bytes, or 64 writes of 272 bytes.
+H_START stays zero, DPC stays parked, and automatic refresh follows
+the native NTSC VI clock. The vertical window either passes halfline
+192 or is fully closed. Programmed release ages are +768, +1152 and
++1536 Count relative to the sampled line-192 transition.
+
+The CPU sampler retains the cached RWP1 code and data addresses.
+Only the three aperture immediates move with release age. The packet
+keeps Count brackets at halflines 188, 190 and 192, the empty END and
+release stores, the RI reads before release and after DMA drains,
+and the Cause.IP2 interrupt window. Two independent first-offer visits
+execute BREAK in the length slot and in its successor, respectively.
+They bracket the offer by a proxy through CPU observation. Two
+shorter replays stop either side of the expected line crossing with
+the original poll body and report all their polls and IRQ bounds.
+
+The output keeps every ordinal poll, including the first clear read.
+The decoder reports elapsed Count less 4.5 times the total poll count
+in twice-Count units. It estimates line 194 from the preceding line
+periods and reports signed prefix windows and an estimated position
+for the longest descriptor. These estimates and the overlapping
+release/RI cohorts support a comparison across visits. They do not
+timestamp an internal DMA grant or identify a refresh event.
+
+A separate nominal-age visit uses the same first offer PC for 64
+128-byte reads, 64 200-byte reads, and an inert length slot. Between
+offers the resident SP code executes a fixed scalar delay with no
+BUSY polls or local-memory operations. It rotates eight 256-byte
+DMEM slots, then verifies every final slot and its untouched tail
+along with the RDRAM backing, terminal registers, and IRQ ACK. The
+fixture checks data, cache residency, launch and completion. It
+does not score the poll durations or signed timing contrasts.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rwe1.z64 1510 00000038
+python3 -B tools/check_sp_row_edge.py mailbox.bin > decoded.json
+```
+
 ### SWT1 third outgoing SP write admission
 
 Select **Third SP write admission** under #1510, or send
