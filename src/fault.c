@@ -20,6 +20,7 @@ volatile uint32_t accu_exception_seen;
  * trampoline restores the test runner's stack. Longjmp from inside the
  * exception callback would bypass that unwind and CP0 state restoration. */
 extern void accu_fault_entry(void);
+extern void accu_call_test_on_stack(accu_test_fn, struct accu_result *);
 uintptr_t accu_fault_sp;
 
 _Noreturn void accu_fault_jump(void)
@@ -86,7 +87,7 @@ void accu_run_guarded(struct accu_row *row)
     __asm__ volatile("move %0,$sp" : "=r"(accu_fault_sp));
     if (setjmp(checkpoint) == 0) {
         armed = true;
-        run(active);
+        accu_call_test_on_stack(run, active);
     }
     armed = false;
     accu_services_cleanup(active);

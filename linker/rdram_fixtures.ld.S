@@ -3,6 +3,7 @@
 SECTIONS {
     .accu64_cold_scope : {
         *(.accu64_cold_scope.text)
+        *(.accu64_guarded_call.text)
     } :main
 }
 INSERT AFTER .sdata;
@@ -24,8 +25,16 @@ SECTIONS {
     .accu64_boot_probe ALIGN(64) (NOLOAD) : {
         *(.accu64_boot_probe)
     } :main
-    ASSERT(ADDR(.accu64_boot_probe) + SIZEOF(.accu64_boot_probe) <= ACCU_SCRATCH_BASE,
-           "Accu64 boot probe packet overlaps the shared scratch arena")
+    .accu64_test_stack 0x80198000 (NOLOAD) : {
+        . += 0x8000;
+        /* The o64 callee can spill argument registers into the caller's
+         * four eight-byte home slots above its entry SP. */
+        accu_test_stack_top = . - 32;
+    } :main
+    ASSERT(ADDR(.accu64_boot_probe) + SIZEOF(.accu64_boot_probe) <= ADDR(.accu64_test_stack),
+           "Accu64 boot probe packet overlaps the guarded test stack")
+    ASSERT((accu_test_stack_top & 15) == 0 && ADDR(.accu64_test_stack) + SIZEOF(.accu64_test_stack) <= ACCU_SCRATCH_BASE,
+           "Accu64 guarded test stack must be ABI-aligned and below scratch")
     /* Probe workspaces alias the scratch arena and must not consume RAM
      * from another load segment. */
 #define PROBE_WORKSPACE(name) \
