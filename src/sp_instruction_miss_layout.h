@@ -1,0 +1,21 @@
+#ifndef ACCU64_SP_INSTRUCTION_MISS_LAYOUT_H
+#define ACCU64_SP_INSTRUCTION_MISS_LAYOUT_H
+
+#define SIM_CODE_BYTES 0x800
+#define SIM_SLED_SLOTS 224
+#define SIM_COOKIE 0x6a3d
+
+#define SIM_ADDRESS 0
+#define SIM_D_SEED 4
+#define SIM_ENTRY 8
+#define SIM_I_SEED 12
+#define SIM_TARGET 16
+#define SIM_EDGE 20
+#define SIM_RELEASE 36
+#define SIM_TIMES 44
+#define SIM_IRQ 76
+#define SIM_TAGS 96
+#define SIM_SAVED_TAGS 120
+#define SIM_SAVED 128
+
+#endif
