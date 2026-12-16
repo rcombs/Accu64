@@ -9399,6 +9399,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swg1.z64 1510 0000004a
 python3 -B tools/check_sp_write_last_group.py mailbox.bin > decoded.json
 ```
 
+### SWP1 outgoing address write aperture
+
+Select **SP outgoing address write aperture** under #1510, or
+send `RUN 1510 0000004c` followed by `RAW 1510`. The SWI1
+writer offers one 136- or 176-byte transfer at IMEM `0x5f0`.
+The surrounding SIG0 and SIG1 writes, RDRAM and DMEM addresses,
+closed H_START, and parked DPC stay fixed. The successor WR_LEN
+is inert.
+
+MEM_ADDR and DRAM_ADDR occupy consecutive slots, starting at
++6 or every slot from +10 to +19 relative to the first WR_LEN.
+Independent controls omit both address writes or issue only
+MEM_ADDR at +13, +14, or +15. BUSY is read once per visit at
+each slot from +20 through +31 and at +36. An early tap uses
++16 or the slot just before address writes starting at +15 or
+later. For the pair starting at +19, slot +20 holds DRAM_ADDR,
+so the sampler uses +32 in place of +20.
+
+The independent sham visits retain the SWI1 zero-to-seven-slot
+late padding, save at `0x780` and BREAK at `0x784`. The packet
+keeps the actual address and tap slots, release, Cause and RI,
+terminal cursor, both signal bits, guarded payloads and MI.SP
+acknowledgment. The decoder compares the sampled BUSY brackets
+and the signed BREAK intervals separately. After functional
+verification, the result row scores the measured BUSY bracket
+against the console reference in RSP slots after WR_LEN.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swp1.z64 1510 0000004c
+python3 -B tools/check_sp_write_issue_aperture.py mailbox.bin > decoded.json
+```
+
 ### RWP1 closed SP row page order
 
 Select **Closed SP row page order** under #1510, or send
