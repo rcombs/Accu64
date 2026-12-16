@@ -6621,3 +6621,78 @@ and `105e759f786ffad54adc513d175fa791faa24e4513cb7b8808c66dd9646446ea`.
 Cold Default and same-boot warm ALL each pass 1,318 rows
 with all verdicts matching main. #395 measures 123,654 Count
 cold and 122,746 Count warm within its original bounds.
+
+## MCR1 mixed CPU refills during queued draws
+
+[MCR1](../rdp.md#mcr1-mixed-cpu-refills-during-queued-draws)
+passes all 96 visits on each of two direct-SC64 NTSC Expansion
+Pak cold boots. #1534 owns its overlay, including the sampled
+CPU image. The RSP stays halted. The list uses 16 wide opcode 0E draws with
+force blending, image reads and descending primitive depth
+at the physical planes `0x508000` and `0x3c8000`. The
+draw writes exactly 21,504 color and 21,504 depth pixels per
+visit. All NOP cases preserve both cleared planes.
+
+The 64-iteration work opens +49,154…+49,158 Count from the
+measured END bracket in the live visits. The longest sampled CPU body
+takes 5,861 Count. Every live visit keeps CURRENT below END,
+busy asserted and raw MI.DP clear across the measured body.
+The NOP FullSync is acknowledged before timing.
+Across both boots, visible live-minus-NOP totals are −1…0 Count for
+resident work, +107…+169 for I-only, +405…+497 for clean D-only, +394…+464
+for dirty D-only, +406…+483 for mixed clean and +792…+910 for mixed dirty.
+
+The mixed interaction subtracts the I-only and corresponding
+D-only costs and adds the resident cost, then subtracts the
+same quantity on the NOP list. These reciprocal cohorts have
+overlapping END and CPU-open brackets and equal opening beam.
+
+| Scanout | LW-to-I spacing | Mixed clean interaction | Mixed dirty interaction |
+| --- | ---: | ---: | ---: |
+| Closed | 4 instructions | −44…+2 Count | −152…−113 Count |
+| Closed | 18 instructions | −110…−90 Count | +28…+83 Count |
+| Visible | 4 instructions | −186…−96 Count | +258…+394 Count |
+| Visible | 18 instructions | −196…−116 Count | +195…+264 Count |
+
+The initial RI word also matches for boot B close spacing (8 combinations, +275…+297 Count).
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+ares with the archived IFR1 long host-capture frontend
+completes all 96 visits. Its visible mixed dirty interaction is
+−1…+1 Count across both spacings. Mupen completes all 96 visits
+and preserves the payloads. Its 48 live visits already show a
+terminal CURRENT and pending MI.DP at the CPU opening, so
+those CPU durations remain outside the requested draw aperture.
+
+Scoped ROM SHA-256
+`53d4243c181d41902dbe7ed1adaba4611b8045609af34ed8fb041e31547eef56`.
+Cold payload SHA-256 values
+`993ebf1a74e0d09095118c04272009436d6b9c47069478fe79498e5c6686021d`
+and `498fd7f651c0b903e7c8897016c4f8639d7f16e64db8afb93528e06cc3187bc0`.
+
+Cold Default and same-boot warm ALL each pass all 1,319
+rows with identical inherited verdicts. #395 measures
+123,581 Count cold and 122,813 Count warm within its original bounds.
+
+### #1153 END schedule stack placement
+
+The first MCR1 integration ROM failed #1153 in both full batches.
+The current main passed both in the same direct-console lease. The
+candidate retained the existing commands, sample addresses, 498-slot
+schedule, and render/IRQ witnesses. The three dense arms were late in
+fetch or DP timing. The executable instruction words at the original
+schedule PC were identical between the candidate and current main.
+
+A reciprocal diagnostic moved only the timed stack between tops
+`0x80277000` and `0x8027a0d0`, with the same schedule code, record
+and offer table. With the second stack, the repeatedly accessed
+schedule spill line aliases the live record's cached DP-edge line.
+The raw DP bracket moved later by 8,551–8,824 Count across all six dense
+pairs. The functional witnesses held. The test now uses a fixed stack
+within `0x80276c00–0x80276fff`, disjoint in D-cache indices from the
+live record at `0x80276000` and table at `0x80277000`. The original
+timing bounds and report fields are retained.
+
+The reciprocal diagnostic ROM SHA-256 is
+`a481f0a5f8e7cd619b2e8782e9a38086fd8540304c5d22905d1d2a00cd84ddcd`.
