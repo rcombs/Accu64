@@ -6413,3 +6413,52 @@ and `a68d2fd45dbe92150125751d31500c1b0abcd0d9082f3add96a80c538374a614`.
 Cold Default and same-boot warm ALL each pass 1,318 rows
 with all verdicts matching main. #395 measures 123,642 Count
 cold and 122,750 Count warm within its existing bounds.
+
+## RFH1 first CPU refill and SP page handoff
+
+[RFH1](../rdp.md#rfh1-first-cpu-refill-and-sp-page-handoff)
+passes all 368 visits on each of two direct-SC64 NTSC Expansion
+Pak cold boots. Both boots reproduce the same four poll counts
+in every phase, placement and reciprocal order. The first CPU
+LW stays at `0x801ea1e4` and RSP RD_LEN and BUSY at
+`0x530` and `0x544`.
+
+The first CPU group opens +5…+7 Count after release in the
+direct arm, +6…+8 with the zero-NOP route, and +10…+12 with
+eight NOPs. All 760 comparisons per boot overlap in release.
+Of those, 688 on boot A and 689 on boot B also match initial RI.
+
+| Read bytes | CPU misses | Routed NOP transition | BUSY polls affected |
+| ---: | ---: | --- | --- |
+| 200 | 1 | 3 → 4 | Descriptor 1 gains one, 9 → 10 |
+| 200 | 2 | 6 → 7 | Descriptor 1 gains one, 13 → 14 |
+| 32 | 2 | 0 → 1 | Descriptor 1 gains one, 5 → 6 |
+| 32 | 3 | 0 → 1 | Descriptors 1 and 2 move from 5,7 to 6,6 |
+| 32 | 3 | 6 → 7 | Descriptor 2 returns to seven |
+
+The first two poll counts follow the same phase transitions
+for both source placements. Moving the alternation from
+`0x460040` / `0x460440` to `0x460040` / `0x460c40`
+adds one poll at each of descriptors three and four in the
+32-byte arms. All four 200-byte poll counts agree across the
+two placements. The dry arms keep one clear poll per slot.
+In the matched dry-anchored comparisons the two-miss 200-byte
+CPU group is +8…+9 Count slower live. The one-miss arm is
+−1…+1 and the two 32-byte arms are +2…+4 Count across boots.
+The phase effects and later page contrast remain separate
+from any estimate of the first external grant.
+
+Selected ares and Mupen pass all 368 guards under reference
+lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares uses five polls throughout the 200-byte live arms and
+one in the 32-byte arms. Mupen reports one throughout.
+Neither shows the phase or page contrasts in these packets.
+
+Scoped ROM SHA-256
+`056d7bf0e5c597a8e47e63edf8bdeb7f0e9de77262229c260b837335e637bf8e`.
+Cold payload SHA-256 values
+`0a39b7aa8e40b6284e0bb4f9f07e2a4bdf0feb9384761b359715a846cfb91ecd`
+and `be93ef0ddb8815a79d448e4f42050253652b40b9e29ba9e8a69182ce1c40b0c5`.
+Cold Default and same-boot warm ALL each pass 1,318 rows
+with all verdicts matching main. #395 measures 123,653 Count
+cold and 122,751 Count warm within its existing bounds.
