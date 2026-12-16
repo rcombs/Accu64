@@ -6696,3 +6696,52 @@ timing bounds and report fields are retained.
 
 The reciprocal diagnostic ROM SHA-256 is
 `a481f0a5f8e7cd619b2e8782e9a38086fd8540304c5d22905d1d2a00cd84ddcd`.
+
+## DWC1 dirty refill during an outgoing SP continuation
+
+[DWC1](../rdp.md#dwc1-dirty-refill-during-an-outgoing-sp-continuation)
+passes 570/570 visits on each of two original NTSC cold boots
+over direct SummerCart64. All variants keep H_START zero and
+DPC parked. The fixed CPU demand and successor PCs are
+`0x801ea394` and `0x801ea3a4`. The RSP offer stays at IMEM
+`0x5d8`, with destination `0x460000` and local source
+`0x400`.
+
+In same-beam pairs with overlapping launch and demand brackets
+and the same initial RI word, the warm-successor 176-byte
+arms at sled slots 48 and 64 add +3 positive BUSY polls
+when the demand replaces a dirty line. The 128-byte control
+at those slots changes by 0 polls. The CPU opens
+at +26…+37 Count after release in the split pairs. Its
+refill changes by −1…+1 Count, and the signed RSP IRQ
+difference is +6…+29 Count. Independent cursor visits consistently
+show +128 bytes by slot 88 and +176 by slot 112.
+At the slots where every independent cursor sample reads +128,
+the warm-successor BUSY contrast is 0 polls.
+
+The immediate uncached victim read returns the new word in
+228/228 dirty ordered visits across the two boots. Its signed
+dirty penalty is +6…+8 Count dry, +5…+25 with
+128 bytes and +6…+40 with 176 bytes. At the two early slots,
+subtracting the single-parcel dirty contrast from the split
+contrast gives −4…+17 Count at slot 48 and
++15 Count at slot 64. At slots 88–92, the
+ordered-read split-minus-single BUSY contrast is −3 polls,
+compared with zero for the warm successor. The exact order
+of RDRAM grants remains unresolved by the public cursor and
+IRQ witnesses.
+
+Both selected engines pass all 570 functional visits. Ares and
+Mupen give zero extra early BUSY polls for the warm successor
+and at most one Count of ordered-read contrast at those early
+openings. Their cursor values and absolute timings are retained.
+
+Scoped ROM SHA-256
+`85aadf3d3fe9c336919458eabcb382a540b6a5b3b7499a564849eb9f28f91d25`.
+Cold payload SHA-256 values
+`47274c6fa10f9d5fc9de6f0b656b2069f4e1dfa698e841dd2761c3dd0ad776e7` and
+`ec0e215b2277f8d8b973306f5698d406dfcf6366ff02fcd624d4b151ec175f89`.
+
+Cold Default and warm ALL pass all 1,320 rows with unchanged
+inherited verdicts. #395 measures 123,659 Count cold and
+122,776 warm. #1153 passes in both batches.
