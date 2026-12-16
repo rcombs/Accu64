@@ -9731,3 +9731,38 @@ with their actual aperture overlap.
 python3 -B tools/scope_mailbox.py select accu64.z64 upr1.z64 1510 00000041
 python3 -B tools/check_uncached_prior_row.py mailbox.bin > decoded.json
 ```
+
+### LBP1 SP local reads at later parcels
+
+Select **SP local reads at later parcels** under #1510 or send
+`RUN 1510 00000042` followed by `RAW 1510`. LBP1 uses the
+same fixed LTE1 worker. Each visit runs 64 descriptors at the
+same RD_LEN PC. A single slot per descriptor can contain a
+disjoint DMEM LW at `0x700`, an SP DMA_BUSY read, or a NOP.
+The gap counts the slots before this instruction after RD_LEN.
+The LW and BUSY read write the unused scalar register `t1`.
+
+The 200-byte visits sweep every gap from 29 through 45, with gap
+28 as an LTE1 control. BUSY reads cover 35, 36, 39 and 40. Dry
+visits at 35 and 36 retain address programming and omit RD_LEN.
+The 128- and 136-byte controls sample 31–37 and 41. The 272-byte
+visits include the leading control at 16 and sample selected odd
+and even gaps through 57. This last group uses a 512-byte
+destination stride in the same worker instruction slot, so
+the four destination slots stay disjoint. The other widths
+retain LTE1's 256-byte stride and eight slots.
+
+H_START and the vertical window stay closed and DPC stays
+parked. The packet retains forward and reverse visits, the
+actual release and completion brackets, raw RI endpoints and
+their Count brackets, the device and interrupt observations,
+and settled payload guards. The decoder pairs each tap with
+a same-width, same-direction NOP with equal initial RI and
+reports the actual release overlap. The signed Count brackets
+cover the whole train. A BUSY instruction is a timing observer
+here and its per-descriptor return value is discarded.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lbp1.z64 1510 00000042
+python3 -B tools/check_sp_row_edge.py mailbox.bin > decoded.json
+```
