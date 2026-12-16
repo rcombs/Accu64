@@ -8826,3 +8826,6 @@ and the local, backing and scanout guards.
 python3 -B tools/scope_mailbox.py select accu64.z64 swd1.z64 1510 00000028
 python3 -B tools/check_rsp_write_drain.py --check 1510.bin > decoded.json
 ```
+
+See [the two-boot qualification](qualification/rdp-raster.md#swd1-sp-write-drain-and-cursor)
+for the measured cursor, backing and poll-phase results.

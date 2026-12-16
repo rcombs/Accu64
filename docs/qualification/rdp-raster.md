@@ -4842,3 +4842,66 @@ CURRENT and raw MI.DP separately.
 The sampler runs at the same cached address `0x801a8000` with the
 same instruction words as NCT1. The cold Default and warm ALL captures
 each cover 1,318 rows with no outcomes changed from the qualified main base.
+
+## SWD1 SP write drain and cursor
+
+Two independent NTSC Expansion Pak direct SummerCart64 boots of
+`b4a5e6231441fd18b52fa48bde0fddc5740fe6a84bbd57140d160241857b3871`
+each completed 1,094 visits with all data, beam, RI, cursor, and IRQ guards.
+The warmed CPU sampler runs at `0x801ea000`. The resident RSP worker
+starts at IMEM `0x500`, with WR_LEN at `0x5f0` and BREAK at `0x780`.
+H_START stays zero. The timed release follows the 190→192 transition.
+
+The ranges below describe the actual CPU read brackets. Ages are
+programmed Count offsets relative to release. Cursor and backing samples
+use different visits. An early cursor can be the previous descriptor's
+terminal value. The recorded pre-release cursor and offer markers
+bound that ambiguity.
+
+| Observation on the two consoles | Result |
+|---|---|
+| 128 last BUSY high / first later low | +62…+77 / +69…+85 Count |
+| 136 last BUSY high / first later low | +62…+79 / +69…+85 Count |
+| 176 last BUSY high / first later low | +69…+84 / +77…+92 Count |
+| 128+8 last BUSY high / first later low | +62…+77 / +70…+85 Count |
+| 136 plus 88 at slot 8 last BUSY high / first later low | +77…+92 / +90…+105 Count |
+| 136 plus 88 at slot 16 last BUSY high / first later low | +77…+92 / +89…+105 Count |
+| 136 plus 88 at slot 28 last BUSY high / first later low | +77…+94 / +89…+105 Count |
+| 128-byte last qword, last old / first new | +50…+72 / +56…+90 Count |
+| 136-byte last qword, last old / first new | +55…+90 / +63…+95 Count |
+| 176-byte last qword, last old / first new | +55…+90 / +63…+96 Count |
+
+At nominal +49/+54 the 136- and 176-byte transfers expose
+`0x470080` in all 16 cursor-only visits across both console boots.
+At the corresponding visits, ares reports `0x470000` and Mupen
+reports the relevant terminal cursor in every sample. The 128-byte transfer
+has that same endpoint, so its cursor taps leave arrival and retention
+indistinguishable. The 120- and 128-byte +8 controls
+remain on the same 2 KiB page. Their last-qword observation bins overlap
+the corresponding aligned arms. The observations leave the size of
+the device's internal transfers open.
+
+SC64 A positive DMA_FULL taps by primary bytes / successor bytes @ slot: `136/88@8` 2, `176/88@8` 1, `136/88@16` 1.
+
+SC64 B positive DMA_FULL taps by primary bytes / successor bytes @ slot: `136/88@8` 2, `176/88@8` 1, `136/88@16` 2.
+
+For the 128- and 136-byte arms, the measured phase contrast
+subtracts the inert-control Cause.IP2 interval from the active-transfer
+interval after intersecting the CPU launch brackets. It still includes
+the BUSY loop's sampling delay. The archive keeps the two marker windows
+and the signed intervals for all six offsets. At the first slot both
+consoles give +11…+29 Count for 128 bytes and +16…+34 for 136 bytes.
+At slots three and four both lengths give +6…+24. The intervals
+include the uncertainty of both marker reads.
+
+Both reference runs passed all 1,094 functional visits under lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Mupen reports BUSY and FULL clear at every serial register visit and
+new data at every independently sampled qword. Ares reaches all final
+guards and exposes positive BUSY and FULL samples, but the time and
+placement of intermediate states differ from the console.
+Ares used the selected device code with the verified host capture horizon
+increased from 1,100 to 4,400 fields. The sealed frontend hit its cutoff.
+The archive retains the exact executable, difference record and sealed failure.
+
+The cold Default and warm ALL landing batches each contain 1,318
+rows with unchanged outcomes against the previously qualified main base.
