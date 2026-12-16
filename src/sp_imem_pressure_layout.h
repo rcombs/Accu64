@@ -1,0 +1,9 @@
+#ifndef ACCU64_SP_IMEM_PRESSURE_LAYOUT_H
+#define ACCU64_SP_IMEM_PRESSURE_LAYOUT_H
+
+#define SIP_LOCAL       0x800
+#define SIP_LOCAL_BYTES 544
+#define SIP_DEST_ARG    0x1c
+#define SIP_PROOF_LOCAL 0x320
+
+#endif
