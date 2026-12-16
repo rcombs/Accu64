@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SWT1, SLC1 and SSE1 outgoing SP write observations."""
+"""Decode outgoing SP write admission, cursor and address staging observations."""
 
 import argparse
 from hashlib import sha256
@@ -105,6 +105,25 @@ SECOND_PLANS = tuple(
 ) + tuple((88, (0, 0, 0, 0, 0, 3, cut)) for cut in ISOLATED_CUTS)
 
 
+ADDRESS_SHAPES = ((88, 0, 1), (128, 56, 1), (136, 56, 1), (136, 16, 8))
+ADDRESS_ADVANCES = (0, 1, 2, None)
+ADDRESS_MARKERS = (-6, -6, 2, 2)
+
+
+def address_plans():
+    for width, gap, first in ADDRESS_SHAPES:
+        for advance in range(3):
+            for observer, cut in (*((0, cut) for cut in ADDRESS_MARKERS),
+                                  *((3, cut) for cut in range(first, first + 6))):
+                yield width, (gap, 3 if gap else 0, int(bool(gap)), 0, 0, observer, (gap + cut) & 0xffffffff), advance
+    for observer, cut in (*((0, cut) for cut in ADDRESS_MARKERS),
+                          *((3, cut) for cut in range(2, 7))):
+        yield 88, (0, 0, 0, 0, 0, observer, cut & 0xffffffff), None
+
+
+ADDRESS_PLANS = tuple(address_plans())
+
+
 def tag(source, word):
     return 0xE9C74D93 ^ ((word * 0x10204081) & 0xffffffff) ^ (0, 0x5937842D, 0xA67B2E59)[source]
 
@@ -144,7 +163,11 @@ def decode(raw):
     h = dict(zip(HEADER, HEAD.unpack_from(raw), strict=True))
     local = h["magic"] == 0x534c4331
     second = h["magic"] == 0x53534531
-    if second:
+    staging = h["magic"] == 0x53504131
+    if staging:
+        magic, parameter, name = 0x53504131, 69, "SPA1"
+        schedule = tuple((width, plan) for width, plan, _ in ADDRESS_PLANS)
+    elif second:
         magic, parameter, name, schedule = 0x53534531, 64, "SSE1", SECOND_PLANS
     else:
         magic, parameter, name, arms = (0x534c4331, 60, "SLC1", LOCAL_PLANS) if local else (
@@ -171,10 +194,18 @@ def decode(raw):
         ):
             raise ValueError(f"wrong {name} reciprocal order at row {i + 1}")
         row["observer_name"] = OBSERVERS[row["observer"]]
-        if second:
+        if second or staging:
             row["schedule"] = "pair" if row["second_offer"] else "isolated_88"
-            row["from_offer_slot"] = row["cut"] - row["gap"]
-            row["cut_pc"] = h["first_offer"] + 4 * row["cut"]
+            cut = row["cut"] if row["cut"] < 1 << 31 else row["cut"] - (1 << 32)
+            row["from_offer_slot"] = cut - row["gap"]
+            row["cut_pc"] = h["first_offer"] + 4 * cut
+            if staging:
+                advance = ADDRESS_PLANS[arm][2]
+                offer = h["first_offer"] + 4 * row["gap"]
+                row["address_advance"] = advance
+                row["offer_pc"] = offer
+                row["mem_pc"] = offer - (12 if advance is None else 4 * (2 + advance))
+                row["dram_pc"] = row["mem_pc"] + 4
             if row["observer"] == 0:
                 row["observer_name"] = "irq_marker"
             if row["observer"] == 3:
@@ -203,6 +234,15 @@ def decode(raw):
     if second:
         report["cursor_windows"] = second_windows(rows, h["second_rdram"], h["second_bytes"])
         report["second_marker_contrasts"] = second_markers(rows)
+    if staging:
+        windows, marks = [], []
+        for advance in ADDRESS_ADVANCES:
+            subset = [r for r in rows if r["address_advance"] == advance]
+            windows.extend(dict(address_advance=advance, **window)
+                           for window in second_windows(subset, h["second_rdram"], h["second_bytes"]))
+            marks.extend(dict(address_advance=advance, **marker) for marker in second_markers(subset))
+        report["cursor_windows"] = windows
+        report["second_marker_contrasts"] = marks
     return report
 
 
@@ -313,7 +353,8 @@ def second_markers(rows):
 def check(data):
     local = data["magic"] == 0x534c4331
     second = data["magic"] == 0x53534531
-    name = "SSE1" if second else "SLC1" if local else "SWT1"
+    staging = data["magic"] == 0x53504131
+    name = "SPA1" if staging else "SSE1" if second else "SLC1" if local else "SWT1"
     if data["flags"] or data["complete"] != data["count"] or any(r["errors"] for r in data["rows"]):
         bad = [(r["visit"], r["arm"], r["errors"]) for r in data["rows"] if r["errors"]]
         raise ValueError(f"{name} {data['complete']}/{data['count']} with flags {data['flags']:#x}, errors {bad[:12]}")
@@ -330,9 +371,15 @@ def check(data):
             expected = ("complete", "complete", "complete")
         if local and r["schedule"] == "first":
             expected = ("complete", "old", "old")
-        if second and r["schedule"] == "isolated_88":
+        if (second or staging) and r["schedule"] == "isolated_88":
             expected = ("old", "complete", "old")
         observed = tuple(r["destinations"][k]["tags"] for k in REGION)
+        if staging and (
+            (r["dram"], r["mem"], r["rd"], r["wr"]) != (
+                data["second_rdram"] + data["second_bytes"], data["second_local"] + data["second_bytes"], 0xff8, 0xff8)
+            or (r["observer"] == 3 and r["local_value"] & 0xff000007)
+        ):
+            raise ValueError(f"{name} cursor guard mismatch in visit {r['visit']} arm {r['arm']}")
         if (r["guards"] or r["status"] & 15 != 3 or r["pc"] != data["break_pc"] + 4 or
             r["dpc_current"] != data["dpc"] or r["pending"] & 0x21 != 1 or r["ack"] & 0x21 or
             r["beam"] & 0x3fe != data["line"] or (expected is not None and observed != expected)):

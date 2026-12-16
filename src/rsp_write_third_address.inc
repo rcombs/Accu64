@@ -74,7 +74,7 @@ static inline bool swa_patch(volatile uint32_t *code, unsigned slot, uint32_t in
 
 static SWA_CODE bool swa_stage(struct swa_row *r)
 {
-    if (!swt_stage(&r->sample))
+    if (!swt_stage(&r->sample, SPA_EXACT))
         return false;
     volatile uint32_t *const code = (void *)(uintptr_t)(0xa4001000u + swd_pc(accu_sp_drain_rsp_offer));
     const uint32_t mem = 0x40870000u, dram = 0x408d0800u, length = 0x408e1800u;
