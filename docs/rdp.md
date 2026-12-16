@@ -9085,3 +9085,44 @@ own apertures. No MMIO read accompanies a timed data load.
 python3 -B tools/scope_mailbox.py select accu64.z64 swq1.z64 1510 00000030
 python3 -B tools/check_rsp_write_drain.py mailbox.bin --check > decoded.json
 ```
+
+### PTP2 mixed SP and CPU pressure on populated 0E tiles
+
+Select **Blank tile pairs with mixed SP** under #1510, or send
+`RUN 1510 00000031` and `RAW 1510`. The fixed mapped list starts with
+H_START open at the raw VI_CURRENT 4→6 transition, before the vertical
+scanout window. Its single END covers 24 groups of 376 bytes and one
+FullSync. Each group loads the same 3,200 texture bytes at DXT 103 and
+draws two complementary 80×20 triangles in mode `EF882C3F/00552048`.
+The list draws the twelve PTP1 tiles twice under the original clip.
+Commands at `0x1b0000` and texture at `0x1b41c0` lie below 2 MiB.
+The color target at `0x580000`, VI plane at `0x1fe800`, SP source at
+`0x1c0040` and SP destination pages at `0x1c4000` are disjoint.
+
+Parked SP, a local-only worker, and the same worker with DMA enabled use
+the same END and HALT-write instruction addresses. The worker runs four
+paced rounds of 41 slots. Independent SP_STATUS visits bracket one
+sticky signal per round. Read counts and a sum of the final word of each
+read, the final local buffers, and every distinct write and guard
+verify the DMA stream. These visits describe cadence with the sampler
+present. The cursor visits have no SP_STATUS polling.
+
+The CPU crossover issues 256 dependent loads from one fixed LW PC at a
+128-Count cadence from +1024. Warm and clean-replacement visits differ
+in the resident tag at each demand index. The demand at `0x1e2000` and
+its 8 KiB alias at `0x1e4000` contain the same links. The fixed sampler
+records the first and last load apertures and raw initial and final
+tags. Each residency is paired with parked and mixed SP.
+
+The base visits sample CURRENT at +768, +3072, +16000, +32000, +48000,
+and +60000. The CPU crossover uses the common +48000 and +60000 cuts.
+Terminal CURRENT and raw MI.DP have separate visits and retain the
+last negative and first positive samples. RI, DPC_TMEM, VI readbacks
+and device guards are exported. The decoder keeps signed paired
+contrasts and labels the measured aperture intersection for each.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ptp2.z64 1510 00000031
+python3 -B tools/scope_mailbox.py extract mailbox.bin ptp2.bin --rom ptp2.z64
+python3 -B tools/check_rdp_mixed_tile_pairs.py ptp2.bin > decoded.json
+```
