@@ -1106,6 +1106,7 @@
     {"id": 1534, "name": "rdp.mixed-cpu-refills", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1535, "name": "sp.dirty-refill-write-continuation", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1536, "name": "sp.two-load-late-prime", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 1537, "name": "rdp.mixed-refill-depth-placement", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

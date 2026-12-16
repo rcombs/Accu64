@@ -33,6 +33,27 @@ def elapsed(after, before):
     return (after - before) & 0xFFFFFFFF
 
 
+def decode_work(r, words, sequence):
+    mode, spacing, visible = (r[key] for key in ("mode", "spacing", "visible"))
+    s = words[len(ROW_FIELDS):]
+    cut = len(SAMPLE_FIELDS)
+    sample = dict(zip(SAMPLE_FIELDS, s[:cut], strict=True))
+    sample["before"] = dict(zip(CUT_FIELDS, s[cut:cut + len(CUT_FIELDS)], strict=True))
+    cut += len(CUT_FIELDS)
+    sample["after"] = dict(zip(CUT_FIELDS, s[cut:cut + len(CUT_FIELDS)], strict=True))
+    cut += len(CUT_FIELDS)
+    sample["saved_lo"], sample["saved_hi"], sample["ack_mask"] = s[cut:cut + 3]
+    sample["tags"] = [dict(zip(TAG_FIELDS, s[j:j + 4], strict=True)) for j in range(44, len(s), 4)]
+    r.update(sequence=sequence, work=MODES[mode], gap=SPACING[spacing], scanout=VIDEO[visible], sample=sample)
+    if sample["offer_hi"]:
+        r["offer"] = interval(sample["offer_lo"], sample["offer_hi"], sample["edge_lo"], sample["edge_hi"])
+        r["opening"] = interval(sample["open"], sample["open"], sample["edge_lo"], sample["edge_hi"])
+        r["from_end"] = interval(sample["open"], sample["open"], sample["offer_lo"], sample["offer_hi"])
+        r["count"] = elapsed(sample["close"], sample["open"])
+        r["cursor_advance"] = sample["after"]["current"] - sample["before"]["current"]
+    return r
+
+
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mail, raw = decode_mailbox(raw)
@@ -57,22 +78,7 @@ def decode(raw):
         r = dict(zip(ROW_FIELDS, words[:len(ROW_FIELDS)], strict=True))
         if (r["visit"], r["visible"], r["draw"], r["spacing"], r["mode"]) != (visit, visible, draw, spacing, mode):
             raise ValueError(f"unexpected MCR1 schedule at row {i + 1}")
-        s = words[len(ROW_FIELDS):]
-        cut = len(SAMPLE_FIELDS)
-        sample = dict(zip(SAMPLE_FIELDS, s[:cut], strict=True))
-        sample["before"] = dict(zip(CUT_FIELDS, s[cut:cut + len(CUT_FIELDS)], strict=True))
-        cut += len(CUT_FIELDS)
-        sample["after"] = dict(zip(CUT_FIELDS, s[cut:cut + len(CUT_FIELDS)], strict=True))
-        cut += len(CUT_FIELDS)
-        sample["saved_lo"], sample["saved_hi"], sample["ack_mask"] = s[cut:cut + 3]
-        sample["tags"] = [dict(zip(TAG_FIELDS, s[j:j + 4], strict=True)) for j in range(44, len(s), 4)]
-        r.update(sequence=i + 1, work=MODES[mode], gap=SPACING[spacing], scanout=VIDEO[visible], sample=sample)
-        if sample["offer_hi"]:
-            r["offer"] = interval(sample["offer_lo"], sample["offer_hi"], sample["edge_lo"], sample["edge_hi"])
-            r["opening"] = interval(sample["open"], sample["open"], sample["edge_lo"], sample["edge_hi"])
-            r["from_end"] = interval(sample["open"], sample["open"], sample["offer_lo"], sample["offer_hi"])
-            r["count"] = elapsed(sample["close"], sample["open"])
-            r["cursor_advance"] = sample["after"]["current"] - sample["before"]["current"]
+        decode_work(r, words, i + 1)
         rows.append(r)
     packet.update(rows=rows, sha256=sha256(raw).hexdigest())
     packet["contrasts"] = list(compare(rows))
@@ -88,19 +94,19 @@ def contrast(terms, **labels):
                 count=sum(row["count"] * sign for row, sign in terms))
 
 
-def compare(rows):
-    index = {(r["visit"], r["visible"], r["draw"], r["spacing"], r["work"]): r for r in rows
-             if not r["errors"] and "count" in r}
-    for key, live in index.items():
-        visit, visible, draw, spacing, mode = key
+def compare(rows, axes=()):
+    index = {(tuple(r[axis] for axis in axes), r["visit"], r["visible"], r["draw"], r["spacing"], r["work"]): r
+             for r in rows if not r["errors"] and "count" in r}
+    for (conditions, visit, visible, draw, spacing, mode), live in index.items():
         if not draw:
             continue
         def paired(requested, live_draw):
-            return index.get((visit, visible, live_draw, spacing, requested))
+            return index.get((conditions, visit, visible, live_draw, spacing, requested))
         idle = paired(mode, 0)
         if idle is None:
             continue
-        label = dict(visit=visit, scanout=VIDEO[visible], gap=SPACING[spacing], work=mode)
+        label = dict(zip(axes, conditions, strict=True), visit=visit, scanout=VIDEO[visible],
+                     gap=SPACING[spacing], work=mode)
         yield contrast(((live, 1), (idle, -1)), kind="live_minus_nop", **label)
         resident = [(paired("resident", 1), -1), (paired("resident", 0), 1)]
         if mode != "resident" and all(r for r, _ in resident):

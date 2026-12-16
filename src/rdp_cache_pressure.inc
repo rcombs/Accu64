@@ -99,19 +99,19 @@ static inline __attribute__((always_inline)) void pressure_surface_init(uint32_t
         uncached[8 + i] = value * 0x10001u;
 }
 
-static inline __attribute__((always_inline)) bool pressure_prime_mode(uint32_t mode, uint32_t depth)
+static inline __attribute__((always_inline)) bool pressure_prime_surfaces(uint32_t mode, uint32_t color, uint32_t depth)
 {
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
     const uint32_t commands[] = {
         0xe7000000, 0, 0xed000000, (PRESS_WIDTH * 4 << 12) | PRESS_HEIGHT * 4,
-        0xff100000 | (PRESS_WIDTH - 1), PRESS_COLOR, 0xfe000000, depth,
+        0xff100000 | (PRESS_WIDTH - 1), color, 0xfe000000, depth,
         0xef882c3f, mode,
         0xfd100007, PRESS_TEXTURE, 0xf5100000, 0x07000000,
         0xe6000000, 0, 0xf3000000, 0x07007000, 0xe7000000, 0,
         0xf5100400, 0x00080200, 0xf2000000, 0x0001c000,
         0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner, 0xe9000000, 0,
     };
-    pressure_surface_init(PRESS_COLOR, BG);
+    pressure_surface_init(color, BG);
     pressure_surface_init(depth, FAR_Z);
     uint32_t *const primer = pressure_ram(PRESS_PRIMER);
     memcpy(primer, commands, sizeof commands);
@@ -126,6 +126,11 @@ static inline __attribute__((always_inline)) bool pressure_prime_mode(uint32_t m
     fence();
     return !(*mi & MI_DP) && dp[2] == PRESS_PRIMER + sizeof commands &&
            !(dp[3] & DPC_IDLE_MASK);
+}
+
+static inline __attribute__((always_inline)) bool pressure_prime_mode(uint32_t mode, uint32_t depth)
+{
+    return pressure_prime_surfaces(mode, PRESS_COLOR, depth);
 }
 
 static PRESSURE_CODE bool pressure_prime(bool z)
@@ -216,9 +221,10 @@ static PRESSURE_CODE void pressure_check_cache(struct pressure_row *r)
     }
 }
 
-static inline __attribute__((always_inline)) void pressure_measure_surface(struct pressure_row *r, uint32_t depth)
+static inline __attribute__((always_inline)) void pressure_measure_surfaces(struct pressure_row *r,
+    uint32_t color, uint32_t depth)
 {
-    volatile const uint16_t *const c = UncachedAddr(pressure_ram(PRESS_COLOR - 32));
+    volatile const uint16_t *const c = UncachedAddr(pressure_ram(color - 32));
     volatile const uint16_t *const z = UncachedAddr(pressure_ram(depth - 32));
     for (unsigned i = 0; i < PRESS_PIXELS; ++i) {
         r->color_touched += c[16 + i] != BG;
@@ -228,8 +234,13 @@ static inline __attribute__((always_inline)) void pressure_measure_surface(struc
         r->guards += c[i] != GUARD || z[i] != GUARD;
         r->guards += c[PRESS_PIXELS + 16 + i] != GUARD || z[PRESS_PIXELS + 16 + i] != GUARD;
     }
-    r->color_hash = raster_hash(UncachedAddr(pressure_ram(PRESS_COLOR)), PRESS_PIXELS / 2);
+    r->color_hash = raster_hash(UncachedAddr(pressure_ram(color)), PRESS_PIXELS / 2);
     r->depth_hash = raster_hash(UncachedAddr(pressure_ram(depth)), PRESS_PIXELS / 2);
+}
+
+static inline __attribute__((always_inline)) void pressure_measure_surface(struct pressure_row *r, uint32_t depth)
+{
+    pressure_measure_surfaces(r, PRESS_COLOR, depth);
 }
 
 static PRESSURE_CODE void pressure_check_surface(struct pressure_row *r)

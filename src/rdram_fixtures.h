@@ -76,6 +76,7 @@ enum {
     ACCU_cache_pressure_code_OFFSET = PRESS_CODE_OFFSET, ACCU_cache_pressure_code_BYTES = PRESS_CODE_BYTES,
     ACCU_cache_pressure_live_OFFSET = PRESS_LIVE_OFFSET, ACCU_cache_pressure_live_BYTES = PRESS_LIVE_BYTES,
     ACCU_isolated_fill_live_OFFSET = IF_LIVE_OFFSET, ACCU_isolated_fill_live_BYTES = IF_LIVE_BYTES,
+    ACCU_mixed_refill_color_OFFSET = 0x07fe0, ACCU_mixed_refill_color_BYTES = 0x25840,
     ACCU_terminal_burst_live_OFFSET = TB_TRACE_OFFSET, ACCU_terminal_burst_live_BYTES = TB_TRACE_BYTES,
     ACCU_dense_fill_live_OFFSET = DF_LIVE_OFFSET, ACCU_dense_fill_live_BYTES = DF_LIVE_BYTES,
     ACCU_cache_pressure_sink_OFFSET = PRESS_SINK_OFFSET, ACCU_cache_pressure_sink_BYTES = 16,
