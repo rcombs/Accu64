@@ -2081,3 +2081,56 @@ The reference lock is
 Raw packets and signed apertures are archived under integrated ROM
 SHA-256 `e3c4eeb7e2956d40de2ca0128146681ff13f5be82d107a223c1883c4f271d4ca`.
 [Fixture and decoder](../rsp.md#cpu-forced-halt-and-branch-restart)
+
+## RCI1 resident COP2 issue and redirects
+
+The `00000034` scope of #1516 passed all 176 reciprocal kernel groups and
+16 independent early DMA BUSY visits on each of two direct NTSC
+SummerCart64 cold boots with Expansion Pak. The cold mailbox ROM is
+`8d95c2568ec43df5d2ba33b1346b7e7d41f3e10007a0bba3046ad2d2335fe5e7`.
+Both boots retained the expected scalar and vector data, DMEM guards,
+final BREAK PC, DMA cursors and payload, and IRQ acknowledgement. Each
+clock below is a signed CP0 Count interval over 512 loop iterations with
+intersecting release apertures inside each boot and visit order.
+
+| Operation | Instruction slots | Hardware signed Count |
+|---|---|---|
+| MFC2 or CFC2 dependent minus independent | 0 / 1 | +1513…+1559 / +746…+791 |
+| MFC2 or CFC2 dependent minus independent | 2 / 3 | −24…+24 for each |
+| MTC2 dependent minus independent | 0 / 1 / 2 / 3 | +2281…+2326 / +2283…+2326 / +1514…+1559 / +745…+791 |
+| CTC2 VCC consumer minus VCO control | 0 through 3 | −24…+24 |
+| LW before and SW after any COP2 move, versus register sham | distance 2 | +746…+791 |
+| LW before and SW after any COP2 move, versus register sham | distance 1 or 3 | −24…+24 |
+| Taken BGTZ, J or JR minus taken BNE | parked or live offer | −22…+22 |
+| One disjoint 320-byte read minus parked | all redirects | −22…+22 |
+
+The early STATUS visits put BUSY at release +100…114 Count in all
+eight live arms per boot and clear in all eight parked arms. The
+redirect loop ends at release +7307…7329 Count on both boots. The packet bounds
+the early DMA overlap separately. MTC2 retains a contrast at the
+third programmed filler. The slot count describes the installed
+instructions. The guest clocks the loop as a whole. [SGI RSP Programmer’s Guide, p. 43](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=43)
+
+Both selected references under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+pass every functional group and early BUSY witness on the identical
+ROM. Ares reproduces the timing pattern, including the distance-two
+effect in both memory directions. Mupen reproduces the MTC2 contrast.
+Its scalar and structural contrasts remain within ±22 Count, and its
+BGTZ/J/JR redirects run 360…408 Count ahead of taken BNE when parked and
+368…415 Count ahead with the DMA offer. The physical intervals span
+zero at those redirect comparisons.
+
+The first scout exposed misencoded additive offsets in the worker's
+LQV/SQV instruction words. The second exposed a memory guard sharing
+the last word of the zero vector seed. The corrected ROM encodes the
+intended offsets and places both memory guard regions beyond the seed.
+The retained RVI1 worker and RVD1 CPU sampler templates match the
+parent byte for byte and use their original installed addresses.
+On the selected Ares stack, the prior and candidate ROMs have
+intersecting timing windows at all 96 RVI1 and 128 RVD1 edges.
+
+Cold Default and warm ALL each reported 1,318 rows and preserved
+every verdict of the qualified parent. The final ROM comparison
+verified the same loaded segments, overlays and fixed PI payload
+placement, with only the displayed revision changing.
