@@ -6948,3 +6948,64 @@ Cold Default and same-boot warm `ALL` both complete 1,327 rows with
 zero failures and 252 expected skips. Every inherited verdict
 matches the baseline. The host suite runs 165 tests with nine optional
 optical skips.
+
+## SMP1 incoming SP rows into DMEM and IMEM
+
+[SMP1](../rdp.md#smp1-incoming-sp-rows-into-dmem-and-imem) passes all 88
+functional and timing visits on each of two independent direct NTSC
+SummerCart64 boots with an Expansion Pak and four neutral controllers.
+The scoped ROM is
+`bdb1398678554eb5ae7e61722e98005689aba0f77cd5d69b6112e63709453de8`.
+The addressed request SHA-256 is
+`0f3294546501e826b4c7fc8a23e192e786a74e74b381df1bf4e34592dd05cedf`.
+The cold raw packets are
+`aa3dc9097390b2f97c66ee0f27980703d104c716c057a0d38ea04cd1a006e153`
+and `661711e210f4ed35f46110620d91d4be394d2cc164abe6b4555d1f8daf73129f`.
+
+The sampler uses the RWS1 image at `0x801ea000` and the original
+dependent LW group at `0x801ea1e4`. The resident RSP worker at
+`0x500` uses RD_LEN at `0x530` and BUSY at `0x544`. Both targets
+start at local offset `0x800`. The source locations `0x460040` and
+`0x460440` contain all 544 bytes within the same 2 KiB page. The
+closed-beam visits share END at +580…611 Count and HALT release at
++1157…1188 from the halfline-192 edge bracket. The raw packets retain
+the initial and settled RI samples. Individual contrasts may have
+different initial RI words.
+
+With warm CPU reads, the dry-adjusted 408-byte IMEM-minus-DMEM
+release-to-IRQ contrast is +137…+269 Count across the four reciprocal
+cohorts. Two reverse visits with the same initial RI word give
++137…+211 and +139…+209. Their CPU sampler completes 96 more loads.
+Across all four cohorts IMEM reaches 441–453 fewer BUSY polls in the
+64-row train. The 544-byte warm destination contrast spans −7…+92
+Count across cohorts. The clean-refill destination intervals for both
+widths span zero. The 408-byte clean-minus-warm pressure contrast
+after subtracting dry is +3325…+4005 Count for DMEM and +3135…+3779
+for IMEM. The 320-byte DMEM anchor gives +2632…+3048 Count.
+
+In the open-H_START mapped-draw companion, both 408-byte targets
+delay raw MI.DP relative to their corresponding dry arms. With warm
+CPU reads the individual intervals fall between +3705 and +4297
+Count. With clean CPU refills they lie between +9195 and +9785 Count.
+The destination interaction differs across reciprocal orders, and the
+terminal CURRENT and raw MI.DP visits remain independent. The SP
+completion contrast and per-row BUSY ordinals establish a local
+destination timing effect. They leave the precise grant and local port
+sequence unresolved.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both pinned native stacks pass all 88 functional visits. The measured
+closed-beam 408-byte destination contrasts and the individual raw
+MI.DP displacement intervals span zero. The worst ROM timing misses
+are −3265 Count in ares and −3478 Count in Mupen. The original STR1
+overlay remains byte-identical to main at SHA-256
+`74c574a5bc4d0c6bbeca2dfea5bed66bbd8a0b4196ed1477a2a5f17eea888e7d`.
+
+The integrated ROM from `d3ad2388` has SHA-256
+`20d0654f54a91d9b5aba34edff6d7335c0b0ed00af2de2072e1bf43c348497e1`.
+Cold Default and same-boot warm `ALL` each complete 1,328 rows with zero
+failures and 253 expected skips. Every inherited verdict matches the
+baseline. The host suite passed 165 tests with nine optional optical
+skips. The shared scaffold commit also builds separately with identical
+loaded bytes to the baseline apart from the displayed revision.
