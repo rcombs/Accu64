@@ -30,16 +30,21 @@ _Static_assert(offsetof(struct texture_scanout_packet, runs) == 68 &&
                (MTV_ORIGIN >> 20) == (FOOTPRINT_TEXELS >> 20) && MTC_ZERO_AREA == 1,
                "The second scan plane uses disjoint rows in the texture's address group");
 
-static TEXTURE_SCANOUT_CODE bool texture_scanout_video(uint32_t origin, unsigned horizontal)
+static inline __attribute__((always_inline)) bool texture_scanout_config(uint32_t origin, unsigned horizontal)
 {
     /* Let an empty field drain the previous arm, including any held
        H_START state. Program the origin while the pixel type is off. */
-    if (!video(0))
+    if (!raster_video(0))
         return false;
     vi[0] = 0;
     vi[1] = origin;
     fence();
     return accu_vi_start_scanout(VI_CONTROL, horizontal, V_WINDOW);
+}
+
+static TEXTURE_SCANOUT_CODE bool texture_scanout_video(uint32_t origin, unsigned horizontal)
+{
+    return texture_scanout_config(origin, horizontal);
 }
 
 static TEXTURE_SCANOUT_CODE void texture_scanout_trial(struct texture_scanout_result *entry, uint32_t origin)

@@ -43,7 +43,7 @@ static inline void fence(void)
     __asm__ volatile("sync" ::: "memory");
 }
 
-static FOOTPRINT_CODE uint32_t hash(const volatile uint32_t *data, unsigned words)
+static inline __attribute__((always_inline)) uint32_t raster_hash(const volatile uint32_t *data, unsigned words)
 {
     uint32_t h = 2166136261u;
     for (unsigned i = 0; i < words; ++i)
@@ -51,12 +51,22 @@ static FOOTPRINT_CODE uint32_t hash(const volatile uint32_t *data, unsigned word
     return h;
 }
 
-static FOOTPRINT_CODE bool quiet(void)
+static FOOTPRINT_CODE uint32_t hash(const volatile uint32_t *data, unsigned words)
+{
+    return raster_hash(data, words);
+}
+
+static inline __attribute__((always_inline)) bool raster_devices_idle(void)
 {
     return (*sp & 0xd) == 1 && !ai[1] && !(ai[3] & 0xc0000000u) && !((*pi | *si) & 3);
 }
 
-static FOOTPRINT_CODE bool video(unsigned horizontal)
+static FOOTPRINT_CODE bool quiet(void)
+{
+    return raster_devices_idle();
+}
+
+static inline __attribute__((always_inline)) bool raster_video(unsigned horizontal)
 {
     const uint32_t mode[] = {
         VI_CONTROL, PhysicalAddr(SCAN), 320, 1023, 0, 0x03e52239,
@@ -67,6 +77,11 @@ static FOOTPRINT_CODE bool video(unsigned horizontal)
         if (i != 4)
             vi[i] = mode[i];
     return accu_vi_start_scanout(mode[0], horizontal, V_WINDOW);
+}
+
+static FOOTPRINT_CODE bool video(unsigned horizontal)
+{
+    return raster_video(horizontal);
 }
 
 struct count_window { int32_t lo, hi; };
@@ -443,6 +458,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_cache_pressure.inc"
 #include "rdp_triangle_pipeline.inc"
 #include "rdp_isolated_fill.inc"
+#include "rdp_mixed_refills.inc"
 #include "rdp_terminal_burst.inc"
 #include "rdp_short_depth.inc"
 #include "rdp_dense_fill.inc"

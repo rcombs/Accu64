@@ -74,3 +74,4 @@ cpu_smc_semantics accu_cpu_smc_tests
 rsp_scalar_semantics accu_rsp_scalar_tests
 cop1_modes_semantics accu_cop1_modes_tests
 jr_sc_ip2 accu_jr_sc_ip2_tests
+rdp_mixed_refills accu_rdp_mixed_refill_tests

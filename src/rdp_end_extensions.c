@@ -2621,10 +2621,12 @@ static struct issue_trial *issue_trials;
 static unsigned issue_count;
 enum {
     ISSUE_ACTIVE = TEXTURE + 0x2000, ISSUE_TABLE = ISSUE_ACTIVE + 0x1000,
+    ISSUE_STACK = ISSUE_ACTIVE + 0xc00, ISSUE_STACK_BYTES = 0x400,
     ISSUE_TABLE_BYTES = (ISSUE_LAST + 1) * sizeof(struct issue_entry), ISSUE_CACHE_BYTES = 0x2000,
 };
 _Static_assert(ISSUE_ACTIVE >= TEXTURE + 2 * TEX_BANK_WORDS * sizeof(uint32_t) &&
-               ISSUE_ACTIVE + sizeof(struct issue_trial) <= ISSUE_TABLE &&
+               ISSUE_ACTIVE + sizeof(struct issue_trial) <= ISSUE_STACK &&
+               ISSUE_STACK + ISSUE_STACK_BYTES <= ISSUE_TABLE &&
                ISSUE_TABLE + ISSUE_TABLE_BYTES <= DEPTH,
                "The END issue trace and schedule fit between texture data and depth");
 _Static_assert((ACCU_SCRATCH_BASE + ACCU_opaque_workspace_OFFSET + ISSUE_ACTIVE) % ISSUE_CACHE_BYTES == 0 &&
@@ -2669,9 +2671,10 @@ static inline __attribute__((always_inline)) void wait_issue_sample(struct issue
  * not traverse the cached schedule. Register shadow visits every slot
  * but computes the same entries by induction. Inline the waits and samples
  * so helper placement cannot evict part of the active loop. */
-__attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
-                                                         const volatile struct issue_entry *table)
+__attribute__((noinline, used, aligned(32))) static void run_issue_schedule(void)
 {
+    struct issue_trial *const t = (void *)area(ISSUE_ACTIVE);
+    const volatile struct issue_entry *const table = (void *)area(ISSUE_TABLE);
     struct trial *const r = &t->stream;
     const unsigned arm = r->arm;
     const uint32_t start = t->start;
@@ -2741,6 +2744,33 @@ __attribute__((noinline)) static void run_issue_schedule(struct issue_trial *t,
     t->late = late;
     t->writes = writes;
 }
+
+/* Enter on the fixture's stack before any of the schedule's spills. Its
+ * live cache indices lie between the active record and the offer table. */
+extern void accu_issue_stack(void *stack_top);
+
+__asm__(
+    ".pushsection .text.accu64.after_scopes.final.60.issue_stack,\"ax\"\n"
+    ".set push\n"
+    ".set noreorder\n"
+    ".balign 16\n"
+    ".globl accu_issue_stack\n"
+    ".ent accu_issue_stack\n"
+    "accu_issue_stack:\n"
+    "move $t0,$sp\n"
+    "addiu $sp,$a0,-32\n"
+    "sd $t0,16($sp)\n"
+    "sd $ra,24($sp)\n"
+    "jal run_issue_schedule\n"
+    " nop\n"
+    "ld $ra,24($sp)\n"
+    "ld $sp,16($sp)\n"
+    "jr $ra\n"
+    " nop\n"
+    ".end accu_issue_stack\n"
+    ".set pop\n"
+    ".popsection\n"
+);
 
 static void settle_issue(struct issue_trial *t)
 {
@@ -2826,7 +2856,7 @@ static bool measure_end_issue(struct issue_trial *t, struct issue_entry *table)
     dma_barrier();
     inflight = true;
     t->start = TICKS_READ();
-    run_issue_schedule(t, table);
+    accu_issue_stack(area(ISSUE_STACK + ISSUE_STACK_BYTES));
     settle_issue(t);
 
     const bool bulk = r->arm == ISSUE_BULK || r->arm == ISSUE_SPARSE;

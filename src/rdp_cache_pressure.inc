@@ -86,7 +86,7 @@ static PRESSURE_CODE void pressure_install(bool dirty)
     }
 }
 
-static PRESSURE_CODE void pressure_surface_init(uint32_t address, unsigned value)
+static inline __attribute__((always_inline)) void pressure_surface_init(uint32_t address, unsigned value)
 {
     uint32_t *const base = pressure_ram(address - 32);
     data_cache_hit_writeback_invalidate(base, PRESS_PIXELS * 2 + 64);
@@ -99,20 +99,20 @@ static PRESSURE_CODE void pressure_surface_init(uint32_t address, unsigned value
         uncached[8 + i] = value * 0x10001u;
 }
 
-static PRESSURE_CODE bool pressure_prime(bool z)
+static inline __attribute__((always_inline)) bool pressure_prime_mode(uint32_t mode, uint32_t depth)
 {
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
     const uint32_t commands[] = {
         0xe7000000, 0, 0xed000000, (PRESS_WIDTH * 4 << 12) | PRESS_HEIGHT * 4,
-        0xff100000 | (PRESS_WIDTH - 1), PRESS_COLOR, 0xfe000000, PRESS_DEPTH,
-        0xef882c3f, z ? 0x00442478 : 0x005041c8,
+        0xff100000 | (PRESS_WIDTH - 1), PRESS_COLOR, 0xfe000000, depth,
+        0xef882c3f, mode,
         0xfd100007, PRESS_TEXTURE, 0xf5100000, 0x07000000,
         0xe6000000, 0, 0xf3000000, 0x07007000, 0xe7000000, 0,
         0xf5100400, 0x00080200, 0xf2000000, 0x0001c000,
         0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner, 0xe9000000, 0,
     };
     pressure_surface_init(PRESS_COLOR, BG);
-    pressure_surface_init(PRESS_DEPTH, FAR_Z);
+    pressure_surface_init(depth, FAR_Z);
     uint32_t *const primer = pressure_ram(PRESS_PRIMER);
     memcpy(primer, commands, sizeof commands);
     data_cache_hit_writeback(primer, sizeof commands);
@@ -128,7 +128,12 @@ static PRESSURE_CODE bool pressure_prime(bool z)
            !(dp[3] & DPC_IDLE_MASK);
 }
 
-static PRESSURE_CODE void pressure_list(struct pressure_row *r)
+static PRESSURE_CODE bool pressure_prime(bool z)
+{
+    return pressure_prime_mode(z ? 0x00442478 : 0x005041c8, PRESS_DEPTH);
+}
+
+static inline __attribute__((always_inline)) void pressure_list_depth(struct pressure_row *r, bool prim_depth)
 {
     const bool z = r->shape == PRESS_Z, taper = r->shape == PRESS_TAPER;
     const unsigned words = z ? 44 : 40, draws = z ? PRESS_Z_DRAWS : PRESS_DRAWS;
@@ -145,14 +150,26 @@ static PRESSURE_CODE void pressure_list(struct pressure_row *r)
     if (r->shape == PRESS_NOP)
         memset(triangle, 0, sizeof triangle);
     uint32_t *const list = pressure_ram(PRESS_COMMAND);
-    for (unsigned i = 0; i < draws; ++i)
-        memcpy(list + i * words, triangle, words * 4);
-    list[draws * words] = 0xe9000000;
-    list[draws * words + 1] = 0;
-    r->command_bytes = (draws * words + 2) * 4;
-    r->command_hash = hash(list, r->command_bytes / 4);
+    uint32_t *write = list;
+    for (unsigned i = 0; i < draws; ++i) {
+        if (prim_depth) {
+            *write++ = r->shape == PRESS_NOP ? 0 : 0xee000000;
+            *write++ = r->shape == PRESS_NOP ? 0 : ((0x6000u - i * 0x100u) << 16) | 1;
+        }
+        memcpy(write, triangle, words * 4);
+        write += words;
+    }
+    write[0] = 0xe9000000;
+    write[1] = 0;
+    r->command_bytes = (write - list + 2) * 4;
+    r->command_hash = raster_hash(list, r->command_bytes / 4);
     data_cache_hit_writeback(list, r->command_bytes);
     fence();
+}
+
+static PRESSURE_CODE void pressure_list(struct pressure_row *r)
+{
+    pressure_list_depth(r, false);
 }
 
 static PRESSURE_CODE void pressure_seed_line(uint32_t address)
@@ -199,10 +216,10 @@ static PRESSURE_CODE void pressure_check_cache(struct pressure_row *r)
     }
 }
 
-static PRESSURE_CODE void pressure_check_surface(struct pressure_row *r)
+static inline __attribute__((always_inline)) void pressure_measure_surface(struct pressure_row *r, uint32_t depth)
 {
     volatile const uint16_t *const c = UncachedAddr(pressure_ram(PRESS_COLOR - 32));
-    volatile const uint16_t *const z = UncachedAddr(pressure_ram(PRESS_DEPTH - 32));
+    volatile const uint16_t *const z = UncachedAddr(pressure_ram(depth - 32));
     for (unsigned i = 0; i < PRESS_PIXELS; ++i) {
         r->color_touched += c[16 + i] != BG;
         r->depth_touched += z[16 + i] != FAR_Z;
@@ -211,8 +228,13 @@ static PRESSURE_CODE void pressure_check_surface(struct pressure_row *r)
         r->guards += c[i] != GUARD || z[i] != GUARD;
         r->guards += c[PRESS_PIXELS + 16 + i] != GUARD || z[PRESS_PIXELS + 16 + i] != GUARD;
     }
-    r->color_hash = hash(UncachedAddr(pressure_ram(PRESS_COLOR)), PRESS_PIXELS / 2);
-    r->depth_hash = hash(UncachedAddr(pressure_ram(PRESS_DEPTH)), PRESS_PIXELS / 2);
+    r->color_hash = raster_hash(UncachedAddr(pressure_ram(PRESS_COLOR)), PRESS_PIXELS / 2);
+    r->depth_hash = raster_hash(UncachedAddr(pressure_ram(depth)), PRESS_PIXELS / 2);
+}
+
+static PRESSURE_CODE void pressure_check_surface(struct pressure_row *r)
+{
+    pressure_measure_surface(r, PRESS_DEPTH);
     if (r->guards || (r->shape == PRESS_NOP) != !r->color_touched ||
         (r->shape == PRESS_WIDE && r->color_touched != 96 * 224) ||
         (r->shape == PRESS_Z && (r->color_touched != 20 * 20 || r->depth_touched != 20 * 20)) ||

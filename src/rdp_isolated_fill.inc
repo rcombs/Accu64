@@ -79,7 +79,8 @@ _Static_assert(IF_D_ALIAS == PRESS_D_ALIAS &&
                    ((PRESS_CPU + PRESS_D_LINE) & 0x1fff),
                "IFR1 independent I, D, sampler and live indices");
 
-static FILL_CODE void fill_seed(uint32_t base, unsigned count)
+static inline __attribute__((always_inline)) void fill_seed_targets(uint32_t base, unsigned count,
+                                                                    const uint32_t *target)
 {
     const uint32_t data = base + PRESS_D_LINE;
     uint32_t *const primary = pressure_ram(data), *const alias = pressure_ram(data + IF_D_ALIAS);
@@ -87,8 +88,8 @@ static FILL_CODE void fill_seed(uint32_t base, unsigned count)
     data_cache_hit_writeback_invalidate(alias, count * 16);
     volatile uint32_t *const v = UncachedAddr(primary), *const w = UncachedAddr(alias);
     for (unsigned i = 0; i < count; ++i) {
-        accu_install_code(pressure_ram(base + 32 * i), accu_cache_pressure_target, 32);
-        accu_install_code(pressure_ram(base + PRESS_I_ALIAS + 32 * i), accu_cache_pressure_target, 32);
+        accu_install_code(pressure_ram(base + 32 * i), target, 32);
+        accu_install_code(pressure_ram(base + PRESS_I_ALIAS + 32 * i), target, 32);
         v[4 * i] = PRESS_DATA + i;
         w[4 * i] = ~PRESS_DATA - i;
         v[4 * i + 1] = w[4 * i + 1] = PRESS_BACKING;
@@ -96,6 +97,11 @@ static FILL_CODE void fill_seed(uint32_t base, unsigned count)
         v[4 * i + 3] = w[4 * i + 3] = PRESS_D_GUARD_1;
     }
     fence();
+}
+
+static FILL_CODE void fill_seed(uint32_t base, unsigned count)
+{
+    fill_seed_targets(base, count, accu_cache_pressure_target);
 }
 
 static FILL_CODE void fill_validate_cpu(struct fill_row *r)

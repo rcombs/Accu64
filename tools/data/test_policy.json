@@ -1103,6 +1103,7 @@
     {"id": 1531, "name": "rdp.cpu-current-response", "flags": 0, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1532, "name": "cpu.nested-branch-ip2", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1533, "name": "cpu.jr-sc-ip2", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 1534, "name": "rdp.mixed-cpu-refills", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
