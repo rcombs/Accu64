@@ -10532,3 +10532,38 @@ describe geometric coverage. They do not measure RDRAM requests.
 python3 -B tools/scope_mailbox.py select accu64.z64 dsw2.z64 1545
 python3 -B tools/check_rdp_moving_depth.py cold-a/mailbox.bin --check --rows
 ```
+
+### LCP2 LoadBlock joint cadence
+
+Select **rdp.loadblock-joint-cadence** on demand or send `RUN 1546`
+and `RAW 1546`. LCP2 uses LCP1's four 2,048-byte RGBA16 LoadBlock
+groups at DXT 256 and the corresponding slot-masked list. It keeps
+the open NTSC halfline-192 launch, mapped command and surface addresses,
+texture offset, and the fixed CPU deadline. The unchanged scratch
+sampler at `0x801ea000` uses the same eight dependent LW slots for
+warm data and alternating clean replacements.
+
+The RSP visits 40 slots in all arms. The local arm has no DMA.
+The full arm reads a 320-byte row in every slot. The alternating
+arm reads on slots 0, 2, …, 38 and the dense arm reads on slots
+0…19. Both reduced arms read the same 20 donors in order, beginning
+at `0x460000` with a 512-byte stride and a common DMEM destination
+at `0x400`. The first length offer is at RSP PC `0x52c`. Subsequent
+offer sites are 24 bytes apart. All arms use the same call and return
+slots and retain the nominal LCP1 period. The program counts each
+real offer and waits for BUSY to clear after each slot.
+
+Each reciprocal pass pairs upload and masked commands, warm and
+refilling CPU, and all four SP schedules. The quiet visit supplies
+settled DPC_TMEM for scoring. Other visits bracket terminal CURRENT,
+raw MI.DP, the mid-window TMEM read, the first SP marker and the SP
+BREAK interrupt. The packet retains actual beam and launch brackets,
+CPU completion and load count, SP slots, reads and overruns, settled
+payloads, and guards. RI is sampled before launch and after drain.
+The timing grade uses masked-adjusted quiet TMEM and the joint
+penalty after subtracting the separate CPU and SP penalties.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lcp2.z64 1546
+python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
+```
