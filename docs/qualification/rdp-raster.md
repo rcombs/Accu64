@@ -5595,3 +5595,65 @@ another on 4,192. The full packets retain the sporadic long polls.
 
 Cold Default and warm ALL each pass all 1,318 rows with unchanged
 verdicts against qualified main.
+
+## SWT1 third outgoing SP write
+
+[SWT1](../rdp.md#swt1-third-outgoing-sp-write-admission) completed
+all 268 visits on each of two cold NTSC Expansion Pak SummerCart64
+direct boots. The first two payloads, independent guards, and
+settled MI.SP and ACK checks all passed. The resident writer
+template and CPU sampler match SWF1 byte for byte. The third
+address setup uses scalar slots previously occupied by NOPs.
+
+| First write | Third address stage | Third WR_LEN | Data written at `0x470400` |
+| ---: | --- | --- | --- |
+| 128 | +9/+10 | +11…+16, +56 | 32 bytes from DMEM `0x600` |
+| 136 | +9/+10 | +11…+16, +56 | 32 bytes from DMEM `0x400` |
+| 128 or 136 | +54/+55 | +56 | 32 bytes from DMEM `0x600` |
+| 128 or 136, second length inert | +9/+10 | +13 | 32 bytes from DMEM `0x600` |
+
+All third writes reach settled DRAM_ADDR `0x470420`. The third
+destination stays untouched in the paired inert-length visits.
+In 136-byte arms the third length produces a write even before
+SWF1's +13 FULL edge. The copied words identify a second-source
+substitution despite acceptance of the third destination and
+length. The +56 early-stage arm retains the substitution after
+both earlier transfers drain. The observations leave open when
+the source address was overwritten or which write was lost.
+
+In the 136-byte staged-pair control, FULL is low at the first
+sample at +12 and remains low through +17. With a third length
+at +11…+16, each immediate next-slot FULL sample is high.
+The corresponding 128-byte early active taps read low.
+The independent CPU cursor reads for third slots +12 and +14
+see `0x470200` in the 136-byte arm and `0x470400` in the
+128-byte arm at +67…+82 Count from release. Later reads at
++84…+100 Count see `0x470420` in both. The staged no-third
+control ends at `0x470258`. All 352 tap-to-quiet comparisons
+across the boots agree on the whole backing payload.
+
+First-only local BUSY samples at slots +17/+21/+24/+27 are
+`1100` for 128 bytes and `1110` for 136 with no second setup
+or inert +6/+7 staging. Inert +14/+15 staging changes these to
+`0000` and `1100`. The late MEM-only control gives `1000`
+for 128 and `1110` for 136. Late DRAM-only reproduces the
+no-setup samples. This ties the earlier BUSY observation to
+the address programming on the tested schedule, with the second
+length always inert.
+
+Both sealed reference stacks complete all 268 visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares leaves the third destination untouched for the 128-byte
++11 offer and 136-byte +11/+12 offers. Afterwards it uses the
+intended third tag. Mupen uses the intended third tag for all
+six offers at either width and reports zero at all local
+FULL and BUSY taps.
+
+Scoped ROM SHA-256
+`f731224b7d8aebc8efcf257311a8ace21bb47d6f539f6a805a650c709086e7ee`.
+Cold raw packet SHA-256 values
+`613115f728f7074738cca9621b076b6d5f8e86adf3201104fcd63b4910f04c22`
+and `62ec10c6772190a8c3f487ea5c58cdb1bf49354971ac645c5c523bf929ab744d`.
+
+Cold Default and warm ALL each pass all 1,318 rows with unchanged
+verdicts against qualified main.
