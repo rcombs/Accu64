@@ -138,7 +138,7 @@ static void seed_memory(void)
     fence();
 }
 
-static bool stage(unsigned bytes)
+static bool stage_transfer(unsigned bytes)
 {
     if (sp[5] | sp[6])
         return false;
@@ -155,6 +155,13 @@ static bool stage(unsigned bytes)
     for (unsigned i = 0; i < PCR_LENGTH / 4; ++i)
         local[i] = SENTINEL;
     dmem[PRIMER_LOCAL / 4] = dmem[PRIMER_LOCAL / 4 + 1] = 0;
+    return true;
+}
+
+static bool stage(unsigned bytes)
+{
+    if (!stage_transfer(bytes))
+        return false;
     sp[0] = PRIMER_LOCAL;
     sp[1] = PRIMER;
     fence();
@@ -171,10 +178,9 @@ static uint32_t branch_word(unsigned from, unsigned to)
     return 0x10000000u | ((to - from - 1) & 0xffffu);
 }
 
-static void install(unsigned mode)
+static inline __attribute__((always_inline)) void tlp_image(uint32_t *image, unsigned mode)
 {
-    uint32_t image[SIM_CODE_BYTES / 4];
-    memcpy(image, accu_tlp_cpu, sizeof image);
+    memcpy(image, accu_tlp_cpu, SIM_CODE_BYTES);
     const unsigned sled = accu_tlp_sled_end - accu_tlp_cpu - UPR_SLED_WORDS;
     memcpy(image + sled, accu_tlp_sled, UPR_SLED_WORDS * 4);
     if (mode != PAIR_LW)
@@ -191,6 +197,12 @@ static void install(unsigned mode)
     memcpy(image + publish, accu_tlp_publish, (accu_tlp_publish_end - accu_tlp_publish) * 4);
     image[after] = branch_word(after, publish);
     image[tail] = branch_word(tail, accu_tlp_restore - accu_tlp_cpu);
+}
+
+static void install(unsigned mode)
+{
+    uint32_t image[SIM_CODE_BYTES / 4];
+    tlp_image(image, mode);
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, sizeof image);
 }
 
@@ -383,8 +395,12 @@ done:
         accu_exact(result, p->completed, p->count);
 }
 
+#include "sp_page_first_grant.inc"
+
 ACCU_TEST_TABLE(accu_sp_two_load_prime_tests) = {
     ACCU_ON_DEMAND(TLP_ID, "sp.two-load-late-prime", two_load_prime,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_ON_DEMAND(PFG_ID, "sp.page-first-grant", page_first_grant,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

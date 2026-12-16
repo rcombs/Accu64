@@ -1,5 +1,6 @@
 #include "sp_parcel_refill_layout.h"
 #include "sp_two_load_prime_layout.h"
+#include "sp_page_first_grant_layout.h"
 
     .set push
     .set noreorder
@@ -63,6 +64,55 @@ accu_tlp_resume_jump:
     nop                         /* Install a branch to the original restore. */
      move   $v0,$zero
 accu_tlp_publish_end:
+
+    .balign 4
+    .globl accu_pfg_prime, accu_pfg_prime_end, accu_pfg_prime_return, accu_pfg_prime_timeout
+accu_pfg_prime:
+    /* The beam and predecessor pointer are already captured. Touch the
+     * private report lines before the primer, then keep the CPU on cache. */
+    lw      $a0,PFG_PRIOR($s0)
+    lw      $a1,PFG_OFFER_HI($s0)
+    lw      $a2,PFG_IDLE_HI($s0)
+    addiu   $t5,$t3,PCR_RELEASE_AGE-PFG_PRIMER_LEAD
+1:  mfc0    $t8,$9
+    subu    $t4,$t8,$t5
+    bltz    $t4,1b
+     nop
+    ori     $t6,$zero,PFG_PRIMER_LOCAL
+    sw      $t6,0($t7)
+    sw      $a0,4($t7)
+    sync
+    ori     $t6,$zero,7
+    mfc0    $t8,$9
+    sw      $t6,8($t7)
+    sync
+    mfc0    $t9,$9
+    sw      $t8,PFG_OFFER_LO($s0)
+    sw      $t9,PFG_OFFER_HI($s0)
+    move    $v0,$zero
+    move    $v1,$zero
+    addiu   $t5,$t3,PCR_RELEASE_AGE-64
+2:  mfc0    $t8,$9
+    lw      $t4,24($t7)
+    mfc0    $t9,$9
+    beqz    $t4,3f
+     subu   $a3,$t9,$t5
+    move    $v0,$t8
+    bltz    $a3,2b
+     move   $v1,$t9
+accu_pfg_prime_timeout:
+    nop                         /* Install a branch to the original restore. */
+     ori    $v0,$zero,2
+3:  sw      $v0,PFG_BUSY_LO($s0)
+    sw      $v1,PFG_BUSY_HI($s0)
+    sw      $t8,PFG_IDLE_LO($s0)
+    sw      $t9,PFG_IDLE_HI($s0)
+    lw      $t4,4($t7)
+    sw      $t4,PFG_PRIMER_CURSOR($s0)
+accu_pfg_prime_return:
+    nop                         /* Install a branch to the original release gate. */
+     addiu  $t1,$t3,PCR_RELEASE_AGE
+accu_pfg_prime_end:
 
 #define PARCEL_RSP_START accu_tlp_rsp
 #define PARCEL_RSP_END accu_tlp_rsp_end

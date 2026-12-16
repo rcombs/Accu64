@@ -72,6 +72,16 @@ def realized_pairs(rows):
             }
 
 
+def decode_row(words):
+    offset = len(ROW)
+    r = dict(zip(ROW, words[:offset], strict=True))
+    for state in ("before", "after"):
+        r[state] = dict(zip(STATE, words[offset:offset + len(STATE)], strict=True))
+        offset += len(STATE)
+    r.update(zip(WITNESSES + CLOCK + LOADS, words[offset:], strict=True))
+    return r
+
+
 def decode(raw):
     if raw.startswith(b"ASMB"):
         header, raw = decode_mailbox(raw)
@@ -93,12 +103,7 @@ def decode(raw):
         visit, arm = divmod(index, len(PLANS))
         if visit:
             arm = len(PLANS) - 1 - arm
-        offset = len(ROW)
-        r = dict(zip(ROW, words[:offset], strict=True))
-        for state in ("before", "after"):
-            r[state] = dict(zip(STATE, words[offset:offset + len(STATE)], strict=True))
-            offset += len(STATE)
-        r.update(zip(WITNESSES + CLOCK + LOADS, words[offset:], strict=True))
+        r = decode_row(words)
         if (r["visit"], (r["slots"], r["transfer"], r["mode"])) != (visit, PLANS[arm]):
             raise ValueError(f"unexpected TLP1 reciprocal order at row {index + 1}")
         r.update(sequence=index + 1, transfer_name=TRANSFERS[r["transfer"]], mode_name=MODES[r["mode"]])
