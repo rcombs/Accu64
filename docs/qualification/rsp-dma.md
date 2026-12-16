@@ -3756,3 +3756,62 @@ and retains the actual CURRENT and raw MI.DP intervals. Four paired
 post-#1158 controls passed after the change. Their 16-row color-placement
 raw-DP contrast was -365, -198 Count at the combined endpoints.
 The earlier cold bound miss remains unlocalized.
+
+## SRG1 incoming SP read pairs
+
+[SRG1](../rsp.md#srg1-incoming-sp-dma-read-pair-granularity) passed
+3,270/3,270 visits on each of two independent direct SummerCart64 boots.
+The NTSC console used an Expansion Pak and four neutral controllers.
+The qualified cold ROM is
+`032cc99b08edc83f8a1f7d59c4c10b6f6f06957fdcde8e27426180d60185cf75`.
+Its linked ELF is
+`fb95408521413e0e8c314035919fe6e400c122867a05ed96cdf3eb60ccd32da5`.
+The archive under the scoped ROM hash contains both cold packets, the
+two exploratory captures, the decoder and exact native component pins.
+
+At 64 and 72 bytes the first low one-shot BUSY slot is +23 on both
+boots. At 72 bytes the word at DMEM +56 goes from old at slot +22
+to new at +23. The word at +64 goes from old at +24 to new at +25.
+At 144 and 152 bytes the first low BUSY slot is +36. In the 152-byte
+row the independent last-word read is still old at +37 and becomes new
+at +38. Across the 128-byte boundary, the +120 data becomes readable at
++31 on the 136-byte descriptor and the +128 data becomes readable at
++36. These are separately replayed read observations. The shared BUSY
+steps alone cannot account for the data-visibility steps.
+
+For 72 bytes, the poll cadences and starting slots put their nominal
+last samples at +19, +21 or +25 across the physically paired visits.
+The corresponding offer-proxy-to-BREAK brackets span +17…+38 Count.
+The two offer-marker brackets are +61…+69 and +61…+74 Count from
+clear-HALT. The late scalar BREAK spans +146…+154 Count with or
+without the measured DMA. The dependent-use visits retain BREAK PC
+and opening brackets independently of the long-tail value reads.
+RI-matched dependent-use-minus-NOP brackets span -8…+13 Count and
+all contain zero. The sampler does not resolve the local value-use
+latency within those windows.
+
+The raw packets retain distinct late or nonmonotone visits with their RI
+endpoints. All seven BUSY samples later than their cohort’s first low
+and all nine extended late-BREAK observations had different RI snapshots.
+The wider exploratory capture observed an old destination load
+at +80 on a visit with a changed RI snapshot and a fully correct settled
+destination. Each sampled word in the qualified cold runs is wholly old
+or wholly new. The stable-RI table includes the independently sampled
+halves of selected qwords. The resolution and probe interactions leave
+the internal transfer unit and the precise status-to-data ordering open.
+
+The selected ares and Mupen under SM64 reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+passed all 3,270 function checks. Their worst scored BUSY observations
+were respectively +2 and +1 scalar slots against +42…+46 on console.
+RWE1 and LBP1 remain separate controls. Their linked RSP images have
+the same addresses and bytes as on the published main baseline.
+
+The integrated ROM built from `454af879` on `19fdb251` is
+`f36059fa8ea7ddbc5fc4ee6a904ca3243483e21e8a8c5a46d2b6fb9eec39299d`.
+Cold Default and same-boot warm `ALL` each completed 1,324 rows
+with zero failures and 249 expected skips. All inherited verdicts
+matched the corresponding baseline batches. The host suite ran 165
+tests with nine optional optical skips.
+A controller-menu run also passed. Its complete 261,712-byte USB
+packet matched the optical decode and identity over 64 screens.
