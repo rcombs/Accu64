@@ -9766,3 +9766,38 @@ here and its per-descriptor return value is discarded.
 python3 -B tools/scope_mailbox.py select accu64.z64 lbp1.z64 1510 00000042
 python3 -B tools/check_sp_row_edge.py mailbox.bin > decoded.json
 ```
+
+### RFP1 CPU refill prefix during SP reads
+
+Select **CPU refill prefix during SP reads** under #1510 or send
+`RUN 1510 00000043` followed by `RAW 1510`. RFP1 runs
+the original 64-descriptor RWS1 phase-zero worker with 200-byte
+rows and with 32-byte one-parcel rows. The source sequence, VI
+line-192 gate, H_START zero and parked DPC are shared.
+
+The CPU executes the same eight dependent LW instructions at
+the RWS1 PCs. The finite prefix makes 0, 1, 2, 3, 4 or 8
+clean misses, then follows a self-link on the warmed line at
+`0x422810`. The conflicting data tags remain `0x422800` and
+`0x424800`. Successive entries in each line are four bytes
+apart to encode the number of remaining misses in the loaded
+pointer. The sustained reference follows the original two links
+with repeated conflicts. The backing links, pre/post cache tags,
+iteration count and settled SP data are checked in the guest.
+
+Quiet and bracketed visits share both address plans and the
+eight load slots. The first bracket opens before the first
+LW and closes at the existing Count stamp after the sink store.
+The bracketed path takes a two-instruction detour after its
+first negative Cause sample to preserve the closing stamp. Its
+subsequent loop entries use a register jump to the same LW PC.
+Quiet visits supply the independent poll sequence and finish
+control. Both orders retain all 64 descriptor poll counts,
+the release and raw interrupt brackets, RI words and guards.
+The decoder reports the first-group timing and signed poll
+changes with the actual release overlap and initial RI match.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rfp1.z64 1510 00000043
+python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
+```
