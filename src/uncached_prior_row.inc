@@ -11,7 +11,7 @@ enum {
 static const uint16_t upr_slots[] UPR_DATA = {16, 17, 44, 45};
 static const uint16_t pie_dry_slots[] UPR_DATA = {16, 17, 21, 24, 40, 44, 45, 48, 52};
 enum {
-    PIE_FIRST = UPR_SLED_WORDS, PIE_LAST = 64,
+    PIE_FIRST = UPR_SLED_WORDS, PIE_LAST = 64, PIE_OPEN_SLACK = 128,
     PIE_OTHER_FIRST = 16, PIE_OTHER_LAST = 28,
     PIE_OTHER_RESUME = 36, PIE_OTHER_END = 54,
     PIE_SAME_LIVE = 2 * (PIE_LAST - PIE_FIRST + 1),
@@ -121,8 +121,9 @@ static UPR_CODE void upr_trial(struct upr_row *row, unsigned visit, unsigned arm
     };
     struct sim_row *const r = &row->sample.sample;
     upr_install(row->prime_address, row->sham);
-    sim_trial(r, SIE_NEAR);
-    if (r->flags & (BAD_SETUP | BAD_PHASE))
+    /* The dense sweep preserves later openings with both reads still in the aperture. */
+    sim_trial(r, SIE_NEAR, edges ? PIE_OPEN_SLACK : SIE_PRIOR_OPEN_SLACK);
+    if ((r->flags & (BAD_SETUP | BAD_PHASE)) && (!edges || !r->clock.release_hi))
         return;
     const volatile struct sie_prior *const prior = (void *)(ACCU_SCRATCH(cache_pressure_live) + SIM_PRIOR);
     row->sample.prior = *prior;

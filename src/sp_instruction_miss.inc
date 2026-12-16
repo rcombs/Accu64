@@ -11,6 +11,7 @@ enum {
     SIM_MAGIC = 0x53494d31, /* SIM1 */
     SIM_I_TARGET = 0x440000, SIM_I_ALIAS = 0x444000, SIM_TARGET_BYTES = 64,
     SIM_WRITE_BYTES = 176,
+    SIM_OPEN_SLACK = 32, SIE_PRIOR_OPEN_SLACK = 96,
     SIE_MAGIC = 0x53494531, /* SIE1 */
     SIE_FIRST = 88, SIE_LAST = 136, SIE_MODES = 2,
     SIE_NEAR = SIM_I_TARGET + 0x100, SIE_FAR = SIE_NEAR + 0x800,
@@ -240,7 +241,7 @@ static inline bool sim_icode_tag(uint32_t raw, uint32_t address)
     return (raw & 0xffffffc0u) == (((address >> 4) & 0xffffff00u) | 0x80u);
 }
 
-static SIM_CODE void sim_trial(struct sim_row *r, unsigned prior)
+static SIM_CODE void sim_trial(struct sim_row *r, unsigned prior, unsigned open_slack)
 {
     if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP)) || !sim_stage(r->transfer)) {
         r->flags |= BAD_SETUP;
@@ -309,7 +310,7 @@ static SIM_CODE void sim_trial(struct sim_row *r, unsigned prior)
     if ((c->previous & 0x3fe) != PCR_LINE - 2 || (c->beam & 0x3fe) != PCR_LINE ||
         c->edge_hi - c->edge_lo >= 128 || c->release_lo - c->edge_hi < PCR_RELEASE_AGE ||
         c->release_lo - c->edge_hi >= PCR_RELEASE_AGE + 32 || c->release_hi - c->release_lo >= 64 ||
-        c->open - c->release_hi < r->slots / 2 || c->open - c->release_hi > r->slots / 2 + (prior ? 96 : 32) ||
+        c->open - c->release_hi < r->slots / 2 || c->open - c->release_hi > r->slots / 2 + open_slack ||
         c->entered - c->open >= 256 || c->close - c->entered >= 256)
         r->flags |= BAD_PHASE;
     if (!(r->ri_before & r->ri_after & 0x20000) || !pcr_parked() || vi[9] || vi[10] != V_WINDOW || !quiet())
@@ -379,7 +380,7 @@ static SIM_CODE void raster_sp_instruction_miss(struct accu_result *result, bool
                 prior_image = !!prior;
                 sie_install_sampler(prior_image);
             }
-            sim_trial(r, prior);
+            sim_trial(r, prior, prior ? SIE_PRIOR_OPEN_SLACK : SIM_OPEN_SLACK);
             if (edge_profile) {
                 struct sie_prior *const observed = &((struct sie_row *)r)->prior;
                 *observed = prior ? sie_live : (struct sie_prior){0};
