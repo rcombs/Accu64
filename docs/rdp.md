@@ -9054,3 +9054,34 @@ beam aperture.
 python3 -B tools/scope_mailbox.py select accu64.z64 pcr3.z64 1510 0000002f
 python3 -B tools/check_sp_parcel_refill.py mailbox.bin --check > decoded.json
 ```
+
+### SWQ1 CPU admission around a queued SP write
+
+Select **SP queued write admission** under #1510, or send
+`RUN 1510 00000030` followed by `RAW 1510`. SWQ1 keeps the SWD1
+RSP program and the SWL1 aligned KSEG1 LD at `0x801ea158`. The
+136-byte predecessor always writes from DMEM `0x200` to physical
+`0x470000`. The second offer is 8 or 16 resident RSP slots after
+the first and uses 88 bytes from DMEM `0x400` to `0x470200`.
+The inert second offer keeps its address programming and substitutes
+a NOP for the second WR_LEN. H_START stays closed.
+
+One LD per data visit samples the successor head at `0x470200`,
+tail at `0x470250`, or the untouched qword at `0x470280` in the
+same 2 KiB row. The nominal launch-relative ages run from +66 to +80
+Count in two-Count steps, with two extra +72 visits per condition.
+The reciprocal pass reverses the complete sequence. Raw paired
+qword values, signed CPU load timing, RI, beam, release, settled
+SP/payload and IRQ/ACK guards are retained.
+
+Separate visits sample SP_DRAM_ADDR alone or BUSY/FULL/SP_DRAM_ADDR
+at +68, +72 and +76. Four Cause.IP2-only visits bracket the first
+and second WR_LEN slots for each gap and active/inert condition.
+The second pre-marker is three RSP slots before WR_LEN, ahead of
+the two address writes. These are separate observations with their
+own apertures. No MMIO read accompanies a timed data load.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swq1.z64 1510 00000030
+python3 -B tools/check_rsp_write_drain.py mailbox.bin --check > decoded.json
+```
