@@ -6462,3 +6462,56 @@ and `be93ef0ddb8815a79d448e4f42050253652b40b9e29ba9e8a69182ce1c40b0c5`.
 Cold Default and same-boot warm ALL each pass 1,318 rows
 with all verdicts matching main. #395 measures 123,653 Count
 cold and 122,751 Count warm within its existing bounds.
+
+## SPA1 outgoing SP address staging phase
+
+[SPA1](../rdp.md#spa1-outgoing-sp-address-staging-phase)
+passes all 258 visits on each of two direct-SC64 NTSC
+Expansion Pak cold boots. All 154 local cursor taps and
+settled backing words agree across boots. The installed
+CPU release and IRQ sampler are at `0x801ea0cc` and
+`0x801ea174`, as in SSE1. The launch uses halfline 192 with
+H_START closed. The table gives
+the first sampled slot of the final run of terminal cursor
+values at `0x470258`, relative to the 88-byte WR_LEN.
+
+| Preceding write and gap | Adjacent address pair | One slot earlier | Two slots earlier |
+| --- | ---: | ---: | ---: |
+| Isolated 88 bytes | +5 | +5 | +5 |
+| 128 bytes, +56 | +5 | +5 | +5 |
+| 136 bytes, +56 | +5 | +5 | +5 |
+| 136 bytes, +16 | +9 | +11 | +11 |
+
+In the normalized isolated arms the +1 tap also returns
+`0x470258`, followed by `0x470200` at +2 through +4.
+The original isolated SSE1 anchor uses its original SIG0
+and SIG1 slots and reads base at +2 and end at +3. Its
+signal schedule differs from the normalized isolated arms.
+
+The late successor still shows the precursor end at +1 and
+the successor base at +2 through +4 with all three address
+placements. With a 136-byte predecessor and the +16 offer,
+advancing the staging pair moves the terminal sample from
+absolute +25 to +27 with the WR_LEN instruction fixed at
+`0x630`. At the same initial RI and overlapping release, the
++2 IRQ bracket shifts from +78…+87 to +73…+82 Count after
+release. These overlapping brackets leave internal WR_LEN
+acceptance and backing publication unresolved.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+selected ares and Mupen both pass all 258 functional visits.
+Ares shows the end at +12 in all early-successor visits and
+keeps the base through the last +6 cuts in the isolated
+and late cases. Mupen already shows the end at the first
+sample of each arm. Both engines keep their cursor sequence
+constant across the three address placements.
+
+Scoped ROM SHA-256
+`dec3328de84128b2692b3ab069ad065e5f9e95e443ad25cf6a05f3d759561659`.
+Cold payload SHA-256 values
+`68e2814a02e8cfc2a7d559acfec32b323694b9ec45d24a54de642e36dbb8faa0`
+and `d639db8fb90af536b526136279ba0a8da5231c0cb68dc2e5069093b95edb19b8`.
+Cold Default and same-boot warm ALL each pass 1,318 rows
+with every verdict matching main. #395 measures 123,652
+Count cold and 122,745 Count warm within its existing bounds.
