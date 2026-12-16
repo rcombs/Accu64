@@ -6515,3 +6515,55 @@ and `d639db8fb90af536b526136279ba0a8da5231c0cb68dc2e5069093b95edb19b8`.
 Cold Default and same-boot warm ALL each pass 1,318 rows
 with every verdict matching main. #395 measures 123,652
 Count cold and 122,745 Count warm within its existing bounds.
+
+## PIE1 primed instruction refill edges
+
+[PIE1](../rdp.md#pie1-primed-instruction-refill-edges) passes 396
+visits on each of two direct-SC64 NTSC Expansion Pak cold boots.
+Both boots match the UPR1 installed layout and functional
+witnesses at all 64 common anchors. The predecessor PC remains
+`0x801ea4e8`, with the branch at `0x801ea510` and the same
+physical target and warmed next line as UPR1.
+
+The live same-page LW branch-to-entry interval decreases
+from 86 CPU clocks at slot 16 to 65 at slot 38 in three-clock
+steps. At slot 39 it jumps to 91 clocks in all four reciprocal
+visits while both sides read 11 SP polls and the preceding LW
+remains at 17–18 Count. With ORI, entry jumps from 46 to 88 CPU
+clocks at slot 47 on boot A and 48 on boot B, with 10 → 11 SP
+polls. The ORI transition has intersecting Count apertures and
+the prime remains at 21–22 Count.
+
+Across both boots, 88 LW/ORI pairs share release and opening
+brackets, the same Count offset from the release high stamp,
+the observed opening half, and initial RI. LW minus ORI entry
+is +0…+1 CPU clocks and SP poll counts agree in every pair.
+Live-minus-dry LW entry is +31…+45 clocks under the same
+matching rule. Live same-page minus adjacent-page LW entry
+is −1…+1 clock in those matched openings. These joins
+discriminate the branch-entry hold from the prior LSU response.
+They leave the individual I-line half grants unobserved.
+
+The later live LW transition at slots 60–61 increases the
+predecessor from 17–18 to 38–39 Count while entry falls from
+91 to 80 clocks. At reverse slot 62 both boots retain a distinct
+prime of 47 Count, a prior LW of 29 Count, an opening at
++128…+131 Count from release, 54 entry clocks and 15 SP polls.
+PIE1 uses its own opening budget to retain that late aperture.
+UPR1 keeps its original budget and named profile.
+
+Selected ares and Mupen each complete all 396 visits under
+reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+The selected ares keeps all live same-page entries at 46 CPU
+clocks and the selected Mupen keeps them at 51. The steps remain
+diagnostic.
+
+Scoped ROM SHA-256
+`01ce972ba46c2bd0694f057ac35fb242e0f76b07e55a884767a84a4f81307ba4`.
+Cold payload SHA-256 values
+`603156a5bf1aaefb4e9557820de6345ab6ff8041a64bddd8f867edb4f49d33e1`
+and `349dd3e17148981aee19bd90a4a0b472d72596bfdf716049fa4d904a49c1d077`.
+Cold Default and same-boot warm ALL each pass 1,318 rows
+with all verdicts matching main. #395 measures 123,640 Count
+cold and 122,753 Count warm within the original bounds.
