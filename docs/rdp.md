@@ -8960,3 +8960,30 @@ subset with visible scanout.
 python3 -B tools/scope_mailbox.py select accu64.z64 pcr1.z64 1510 0000002c
 python3 -B tools/check_sp_parcel_refill.py raw.bin --check > decoded.json
 ```
+
+### PCR2 horizontal VI phase and a single SP parcel
+
+Send `RUN 1510 0000002d` followed by `RAW 1510`, or build a cold
+mailbox cartridge with the command below. PCR2 reuses the PCR1 source,
+destination, cache index, launch store and dependent LW. At seven
+nominal release-relative ages (+53, +61, +69, +73, +81, +89 and +97
+Count), it crosses the live and dry workers with a warm hit or a clean
+miss. Each reciprocal pass covers closed H_START, the normal RGBA16
+window, both horizontal edges shifted by +16, a normal window with
+the CPU and SP launch 32 Count later, and a second normal group.
+The halfline, vertical window, framebuffer, scale and refresh remain
+fixed. Use the measured brackets when comparing visits.
+
+The five early ages have separate SP_DMA_BUSY and SP_STATUS visits
+at the original LW PC. The STATUS visits replace three NOPs with a
+SIG0 marker and its setup and cleanup, four RSP slots before RD_LEN.
+The BUSY visits and all timed data loads use the original worker.
+These reads bound public observations of the marker and BUSY. The
+marker instruction is distinct from RD_LEN acceptance or first
+parcel service. Post-run payload hashes, tag and backing guards,
+poll counts, raw MI.SP and ACK are retained for the comparisons.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pcr2.z64 1510 0000002d
+python3 -B tools/check_sp_parcel_refill.py mailbox.bin --check > decoded.json
+```
