@@ -8,6 +8,7 @@ enum { RWE_FULL, RWE_PREFIX_BEFORE, RWE_PREFIX_AFTER, RWE_OFFER_BEFORE, RWE_OFFE
 enum {
     RWE_MAGIC = 0x52574531, /* RWE1 */
     SLT_MAGIC = 0x534c5431, /* SLT1 */
+    LTE_MAGIC = 0x4c544531, /* LTE1 */
     RWE_EMPTY_V = 0x03ff0000, RWE_WINDOWS = 2, RWE_AGES = 3, RWE_WIDTHS = 3,
     RWE_SCALAR_ARMS = 3, RWE_ARMS = RWE_AGES * RWE_WIDTHS * RWE_CUTS + RWE_SCALAR_ARMS,
     RWE_PER_VISIT = RWE_WINDOWS * RWE_ARMS, RWE_VISITS = VISITS * RWE_PER_VISIT,
@@ -20,9 +21,30 @@ enum {
 static const unsigned rwe_widths[RWE_WIDTHS] RWE_DATA = {32, 200, 272};
 static const unsigned slt_widths[RWE_WIDTHS] RWE_DATA = {32, 128, 200};
 static const unsigned slt_gaps[SLT_GAPS] RWE_DATA = {4, 20, 192};
-static const uint32_t slt_ops[SLT_OPS] RWE_DATA = {
+enum { LTE_NOP, LTE_BUSY, LTE_DMEM, LTE_ALU };
+static const uint32_t slt_ops[] RWE_DATA = {
     0, 0x40093000u, 0x8c090000u | SLT_LOCAL_TAP, /* NOP, MFC0 t1,BUSY, LW t1,tap(zero) */
+    0x00004821u, /* ADDU t1,zero,zero */
 };
+struct lte_arm { uint8_t direction, gap, op; };
+#define LTE_TAPS(mode, gap) {mode, gap, LTE_BUSY}, {mode, gap, LTE_DMEM}
+#define LTE_CONTROL(mode, gap) {mode, gap, LTE_NOP}, {mode, gap, LTE_ALU}
+static const struct lte_arm lte_arms[] RWE_DATA = {
+    LTE_CONTROL(RWS_READ, 4), LTE_TAPS(RWS_READ, 4), LTE_TAPS(RWS_READ, 12), LTE_TAPS(RWS_READ, 15),
+    {RWS_READ, 16, LTE_ALU}, LTE_TAPS(RWS_READ, 16), LTE_TAPS(RWS_READ, 17), LTE_TAPS(RWS_READ, 18),
+    {RWS_READ, 19, LTE_ALU}, LTE_TAPS(RWS_READ, 19), LTE_CONTROL(RWS_READ, 20), LTE_TAPS(RWS_READ, 20),
+    {RWS_READ, 21, LTE_ALU}, LTE_TAPS(RWS_READ, 21), LTE_TAPS(RWS_READ, 22), LTE_TAPS(RWS_READ, 23),
+    {RWS_READ, 24, LTE_ALU}, LTE_TAPS(RWS_READ, 24), LTE_TAPS(RWS_READ, 26), LTE_TAPS(RWS_READ, 28),
+    LTE_CONTROL(RWS_READ, 32), LTE_TAPS(RWS_READ, 32), LTE_TAPS(RWS_READ, 36),
+    {RWS_READ, 40, LTE_ALU}, LTE_TAPS(RWS_READ, 40), LTE_TAPS(RWS_READ, 44), LTE_TAPS(RWS_READ, 48),
+    LTE_CONTROL(RWS_READ, 52), LTE_TAPS(RWS_READ, 52), LTE_CONTROL(RWS_READ, 192), LTE_TAPS(RWS_READ, 192),
+    LTE_CONTROL(RWS_DRY, 4), LTE_TAPS(RWS_DRY, 4), LTE_TAPS(RWS_DRY, 16),
+    LTE_CONTROL(RWS_DRY, 20), LTE_TAPS(RWS_DRY, 20), LTE_TAPS(RWS_DRY, 24), LTE_TAPS(RWS_DRY, 32),
+    LTE_TAPS(RWS_DRY, 52), LTE_CONTROL(RWS_DRY, 192), LTE_TAPS(RWS_DRY, 192),
+};
+#undef LTE_CONTROL
+#undef LTE_TAPS
+static const unsigned lte_widths[] RWE_DATA = {32, 200};
 static const int rwe_shifts[RWE_AGES] RWE_DATA = {-384, 0, 384};
 /* Short replays covering the expected nominal line-194 crossing.
    The decoder retains the actual edge-relative samples from these replays. */
@@ -39,12 +61,26 @@ struct rwe_row {
     struct rwe_edge line188, line190;
     uint32_t ri_before_lo, ri_before_hi, ri_after_lo, ri_after_hi;
 };
+enum {
+    LTE_ARMS = sizeof lte_arms / sizeof *lte_arms,
+    LTE_WIDTHS = sizeof lte_widths / sizeof *lte_widths,
+    LTE_PER_VISIT = LTE_WIDTHS * LTE_ARMS * SLT_REPEATS, LTE_VISITS = VISITS * LTE_PER_VISIT,
+    LTE_PREFIX_BYTES = offsetof(struct rwe_row, base.polls),
+    LTE_SUFFIX = offsetof(struct rwe_row, cut),
+    LTE_ROW_BYTES = LTE_PREFIX_BYTES + sizeof(struct rwe_row) - LTE_SUFFIX,
+};
 struct rwe_packet {
     uint32_t magic, version, completed, errors, count, stride, per_visit;
     uint32_t code, live, source, toggle, local, scalar_local, scalar_stride, scalar_delay;
     uint32_t sp_start, sp_offer, sp_poll, sp_break, scalar_break;
     uint32_t line, command, scan, scan_hash, hsync, leap, vsync;
-    struct rwe_row rows[SLT_VISITS];
+    union {
+        struct rwe_row rows[SLT_VISITS];
+        struct {
+            uint8_t rows[LTE_VISITS][LTE_ROW_BYTES];
+            struct rwe_row staging;
+        } dense;
+    };
 };
 
 extern const uint32_t accu_sustained_end_age[], accu_sustained_pre_age[], accu_sustained_sp_age[];
@@ -55,6 +91,9 @@ extern const uint32_t accu_slt_worker[], accu_slt_offer[], accu_slt_break[], acc
 
 _Static_assert(sizeof(struct rwe_row) == 660 && offsetof(struct rwe_packet, rows) == 108 &&
     sizeof rwe_report + 64 <= ACCU_probe_packet_BYTES, "RWE1 packet layout");
+_Static_assert(LTE_ROW_BYTES == 404 && offsetof(struct rwe_packet, dense.rows) == 108 &&
+    offsetof(struct rwe_packet, dense.staging) == 108 + LTE_VISITS * LTE_ROW_BYTES,
+    "LTE1 stores the same observations except for the unused poll array");
 _Static_assert(RWS_OFFSET + 1024 + 272 <= RWE_PAGE_BYTES &&
     RWE_SCALAR_LOCAL + RWE_SCALAR_SLOTS * RWE_SCALAR_STRIDE == 4096 &&
     RWE_SCALAR_LOCAL > RWS_LOCAL + RWS_MAX_BYTES && SCA_CODE_BYTES <= ACCU_cache_pressure_code_BYTES,
@@ -102,7 +141,7 @@ static RWE_CODE bool rwe_edge(unsigned line, struct rwe_edge *sample)
     return false;
 }
 
-static RWE_CODE void rwe_stage_worker(const struct rwe_row *row)
+static RWE_CODE void rwe_stage_worker(const struct rwe_row *row, const struct lte_arm *edge)
 {
     volatile uint32_t *const imem = (void *)0xa4001000u;
     const unsigned offer = rws_sp_pc(accu_rws_issue) / 4;
@@ -117,8 +156,12 @@ static RWE_CODE void rwe_stage_worker(const struct rwe_row *row)
         for (unsigned i = RWE_SCALAR_LOCAL / 4; i < 4096 / 4; ++i)
             sca_dmem[i] = sca_write_word(i);
         if (tap) {
-            const unsigned selection = row->cut - SLT_FIRST_TAP;
-            imem[offer + 1 + slt_gaps[selection / SLT_OPS]] = slt_ops[selection % SLT_OPS];
+            if (edge) {
+                imem[offer + 1 + edge->gap] = slt_ops[edge->op];
+            } else {
+                const unsigned selection = row->cut - SLT_FIRST_TAP;
+                imem[offer + 1 + slt_gaps[selection / SLT_OPS]] = slt_ops[selection % SLT_OPS];
+            }
             sca_dmem[SLT_LOCAL_TAP / 4] = SLT_WORD;
         }
     } else if (row->cut == SLT_SCALAR_AFTER_POLL) {
@@ -185,7 +228,7 @@ static RWE_CODE void rwe_payload(struct rwe_row *row, const struct rws_sequence 
         r->errors |= SCA_BAD_PAYLOAD;
 }
 
-static RWE_CODE void rwe_trial(struct rwe_row *row, const struct rwe_packet *p, int shift)
+static RWE_CODE void rwe_trial(struct rwe_row *row, const struct rwe_packet *p, int shift, const struct lte_arm *edge)
 {
     static const struct rws_sequence seq RWE_DATA = {RWS_SOURCE, 0, 1024};
     struct rws_row *const b = &row->base;
@@ -197,7 +240,7 @@ static RWE_CODE void rwe_trial(struct rwe_row *row, const struct rwe_packet *p, 
         r->errors |= BAD_SETUP;
         return;
     }
-    rwe_stage_worker(row);
+    rwe_stage_worker(row, edge);
     r->before = sdc_sp();
     sca_stage_cpu(SCA_HOT, PRESS_COMMAND, SCA_CURSOR);
     if (!rwe_edge(SCA_LINE - 4, &row->line188) || !rwe_edge(SCA_LINE - 2, &row->line190)) {
@@ -287,7 +330,7 @@ static RWE_CODE void rwe_trial(struct rwe_row *row, const struct rwe_packet *p, 
         rwe_payload(row, &seq);
 }
 
-static RWE_CODE void raster_sp_row_edge(struct accu_result *result, bool local_taps)
+static RWE_CODE void raster_sp_row_edge(struct accu_result *result, unsigned profile_id)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -298,10 +341,13 @@ static RWE_CODE void raster_sp_row_edge(struct accu_result *result, bool local_t
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     struct rwe_packet *const p = &rwe_report;
-    const unsigned per_visit = local_taps ? SLT_PER_VISIT : RWE_PER_VISIT;
+    const bool local_taps = profile_id != ACCU_RDP_PUBLICATION_SP_LINE_EDGE;
+    const bool dense = profile_id == ACCU_RDP_PUBLICATION_SP_TAP_EDGES;
+    const unsigned per_visit = dense ? LTE_PER_VISIT : local_taps ? SLT_PER_VISIT : RWE_PER_VISIT;
     *p = (struct rwe_packet){
-        .magic = local_taps ? SLT_MAGIC : RWE_MAGIC, .version = 1, .count = VISITS * per_visit,
-        .stride = sizeof(struct rwe_row), .per_visit = per_visit, .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)),
+        .magic = dense ? LTE_MAGIC : local_taps ? SLT_MAGIC : RWE_MAGIC, .version = 1, .count = VISITS * per_visit,
+        .stride = dense ? LTE_ROW_BYTES : sizeof(struct rwe_row), .per_visit = per_visit,
+        .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)),
         .live = PhysicalAddr(&sca_live), .source = RWS_SOURCE, .toggle = 1024, .local = RWS_LOCAL,
         .scalar_local = RWE_SCALAR_LOCAL, .scalar_stride = RWE_SCALAR_STRIDE,
         .scalar_delay = local_taps ? SLT_DELAY_SLOTS : RWE_SCALAR_DELAY,
@@ -343,7 +389,18 @@ static RWE_CODE void raster_sp_row_edge(struct accu_result *result, bool local_t
         for (unsigned i = 0; i < per_visit; ++i) {
             const unsigned arm = visit ? per_visit - 1 - i : i;
             unsigned age, profile, cut, width, direction, visible;
-            if (local_taps) {
+            const struct lte_arm *edge = NULL;
+            if (dense) {
+                const unsigned key = arm / SLT_REPEATS;
+                const unsigned mode = key % LTE_ARMS;
+                edge = &lte_arms[mode];
+                visible = 0;
+                age = 1;
+                profile = key / LTE_ARMS;
+                width = lte_widths[profile];
+                direction = edge->direction;
+                cut = SLT_FIRST_TAP + mode;
+            } else if (local_taps) {
                 /* Consecutive visits retain both observed starting RI bank states. */
                 const unsigned key = arm / SLT_REPEATS;
                 const unsigned mode = key % SLT_PER_WIDTH;
@@ -381,14 +438,20 @@ static RWE_CODE void raster_sp_row_edge(struct accu_result *result, bool local_t
             if (age != previous_age)
                 rwe_install_cpu(rwe_shifts[age]);
             previous_age = age;
-            struct rwe_row *const row = &p->rows[p->completed++];
+            const unsigned index = p->completed++;
+            struct rwe_row *const row = dense ? &p->dense.staging : &p->rows[index];
             *row = (struct rwe_row){
                 .base = {.run = {.visit = visit, .profile = profile, .mode = SCA_HOT,
                                 .bytes = width * descriptors, .descriptors = descriptors},
                          .arm = arm, .width = width, .direction = direction, .repetitions = n},
                 .cut = cut, .release_age = SCA_SP_AGE + rwe_shifts[age], .visible = visible,
             };
-            rwe_trial(row, p, rwe_shifts[age]);
+            rwe_trial(row, p, rwe_shifts[age], edge);
+            if (dense) {
+                uint8_t *const output = p->dense.rows[index];
+                memcpy(output, row, LTE_PREFIX_BYTES);
+                memcpy(output + LTE_PREFIX_BYTES, &row->cut, sizeof *row - LTE_SUFFIX);
+            }
             p->errors |= row->base.run.errors;
             if (row->base.run.errors & (BAD_SETUP | SCA_BAD_SP | BAD_DMA | BAD_IRQ))
                 goto done;
@@ -399,7 +462,7 @@ done:
         p->errors |= BAD_RENDER;
     C0_WRITE_STATUS(status);
     accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
-                       offsetof(struct rwe_packet, rows) + p->completed * sizeof(struct rwe_row));
+                       offsetof(struct rwe_packet, rows) + p->completed * p->stride);
     accu_exact(result, p->errors, 0);
 }
 
