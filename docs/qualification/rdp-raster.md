@@ -6203,3 +6203,64 @@ and `a2f6ec8a0359755138e7b6d5c75500d923fb5b9afaf9ea12a2d56cd715ef1968`.
 Cold Default and same-boot warm ALL complete 1,318 rows each
 with every verdict matching main. Test #395 measures 123,642
 and 122,750 Count within its existing bounds.
+
+## SSE1 outgoing SP second cursor end
+
+[SSE1](../rdp.md#sse1-outgoing-sp-second-cursor-end)
+completes 268 guarded visits on each of two direct-SC64 NTSC
+Expansion Pak cold boots. All 220 local cursor values and all
+three settled destination windows agree across boots. Both
+reciprocal visits observe the same cursor trajectory. The 16
+common +8-gap cursor and payload observations per boot also
+match the archived SLC1 pair.
+
+| First bytes | Successor WR_LEN slot | First successor base sample | Last pre-end tap to first end tap | End sample relative to second offer |
+| ---: | ---: | ---: | --- | ---: |
+| 128 | +8 | +9 | +12 to +13 | +5 |
+| 128 | +16 | +17 | +20 to +21 | +5 |
+| 128 | +56 | +58 | +60 to +61 | +5 |
+| 136 | +8 | +13 | +28 to +29 | +21 |
+| 136 | +16 | +17 | +24 to +25 | +9 |
+| 136 | +56 | +58 | +60 to +61 | +5 |
+
+Except for the final column, the slots are relative to the
+first WR_LEN at `0x5f0`. The lower edge is the last tap before
+the end address appeared. The 136-byte case shows an earlier
+absolute second end when the offer moves from +8 to +16.
+At +56 both widths still expose the first end one slot after
+the second offer. They show the second base two slots after
+it. The isolated 88-byte write to `0x470200` from DMEM
+`0x400` shows that base at +2 and its end `0x470258` at +3
+relative to its first WR_LEN. The physical predecessor
+effect varies across the two early gaps even with identical
+second descriptor addresses and contents.
+
+Each boot supplies 23 equal-initial-RI marker pairs with
+overlapping CPU release apertures. At gap +8, both widths have
+the same release-to-IRQ intervals, +58…+67 Count for the
+pre-marker and +68…+77 for the post-marker, a signed
++1…+19 Count difference. Gap +16 spans +1…+24 Count
+across width and RI cohorts. Gap +56 spans −9…+14 Count.
+Those are independent markers around the two address
+writes and WR_LEN. The brackets include CPU polling and
+leave the exact device admission time unresolved. The
+local cursor samples establish register publication slots.
+
+Under lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+both native stacks complete all 268 guarded visits and
+match all settled destination words. The selected Ares
+matches 132 of 220 local values. It first exposes the
+second end in the +26 tap at gap +8 for both widths, at
++25/+28 for 128/136 bytes at gap +16, and at +65 for both
+widths at gap +56. Its isolated end is between +8 and +12.
+Mupen matches 138 of 220 local values. Its first post-offer
+sample already shows the end at every width and gap.
+
+Scoped ROM SHA-256
+`2aa64d25860a9ca564bc0030eb037dab1fcc426ac06bd9410bf380a7b9a08b36`.
+Cold raw packet SHA-256 values
+`a4a2f6b4740c3aa3c2da56bebb8c6bd5d5c89680d7148ca5201d8a6c1a73200b`
+and `e4aff5c7287b03d73f7c129297eeef4b45004a247b7010fe99ab0573d8e3d6bb`.
+Cold Default and same-boot warm ALL complete 1,318 rows each
+with all verdicts matching main. Test #395 measures 123,641
+and 122,750 Count within its existing bounds.
