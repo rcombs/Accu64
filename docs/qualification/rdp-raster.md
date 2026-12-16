@@ -5220,3 +5220,60 @@ The original SWD1 selector passes all 1,094 visits on sealed Mupen.
 
 Cold Default and warm ALL each pass 1,318 rows with unchanged
 outcomes against the qualified main base.
+
+## PCR3 SP parcel length across VI launch phase
+
+Two independent cold direct-boot NTSC SummerCart64 captures with an
+Expansion Pak pass all 220 visits each. The scope ROM SHA-256 is
+`cf6976b2fb6751e3835552aad69d4c40dca5b6815136c8c9c6eb593d36fa6dfe`.
+The CPU release and timed LW remain at `0x801ea104` and `0x801ea59c`.
+The CPU and RSP templates are byte-identical to PCR2. The launch gate
+immediate in the CPU scratch image and the read length immediate at
+IMEM `0x518` select the treatments. The RSP offer remains at
+`0x5d8`. The source is physically `0x460000`, DMEM is `0x400`,
+and the CPU demands the same word at `0x422800`. The scope verifies
+each short DMA's written prefix and untouched suffix.
+
+| Resident CPU, SP read bytes | Closed BUSY polls | First normal gate with extra polls | First normal gate with extra polls in every visit |
+|---:|---:|---:|---:|
+| 128 | 5 | +40 | +40, 9 polls |
+| 256 | 7 | +28 | +28, 11 polls |
+| 320 | 8 | +16 | +24, 12 polls |
+
+Each first increase and its rounded 12-Count nominal spacing
+reproduces on both cold boots. The 320-byte warm read still has
+8/12-poll splits at +16 and +20. The 256-byte warm read returns
+to 7 on one +32 visit and two +36 visits. The cold packets keep both
+orders and the actual beam and IRQ brackets.
+
+Closed CPU live-minus-dry clean misses add +7…+8 Count at all five
+anchors. The largest visible excess is +31 Count, reached at +8 on
+cold A and +4 on cold B. The warm 320-byte worker still polls eight
+times there. At +16, reciprocal comparisons with identical RI
+snapshots and overlapping fitted LW openings include −1 Count on
+cold A and 0 and +22 on cold B, all with fifteen polls in the live
+clean-miss worker. At +40 every visible visit adds five to seven
+Count in the same-RI comparisons, while the 128-byte warm worker
+adds four polls. The data show where the two effects coincide and
+where their onset separates. The cuts and brackets leave the exact
+reservation boundary and time within an individual parcel open.
+
+Five independently recorded VI transitions precede the original
+line-192 bracket. Successive same-geometry line-192 observations
+average 783527.38 and 783527.33 Count on the two cold boots. The
+six-edge constant-local-period fit leaves a 20…32 Count aperture
+for line 192. A separate fit imposing a constant field period
+over each uninterrupted same-geometry stretch gives about 12…20
+Count. The raw brackets and the phase pairs remain available
+independently of either fit.
+
+Both sealed emulators pass all 220 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares reports 2/4/9 warm polls at all visible offsets and 0…+2
+Count of visible live-minus-dry CPU excess. Mupen reports no positive
+polls and stays within ±1 Count. Both preserve the settled payload and
+raw IRQ/ACK guards.
+
+The original PCR2 selector passes 380 functional visits on each sealed
+reference. Cold Default and warm ALL each pass 1,318 rows with unchanged
+outcomes against the qualified main base.
