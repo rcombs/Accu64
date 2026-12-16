@@ -6870,3 +6870,81 @@ Cold Default and same-boot warm `ALL` each completed 1,326 rows with
 zero failures and 251 expected skips. All inherited verdicts matched
 the published baseline. The host suite ran 165 tests with nine
 optional optical skips.
+
+## QDR1 CPU refill across queued draws
+
+[QDR1](../rdp.md#qdr1-cpu-refill-across-queued-draws) completed 572 visits
+on each of two independent direct SummerCart64 NTSC boots with an Expansion
+Pak and four neutral controllers. The calibration scope ROM SHA-256 is
+`de8a4ff32223195cf46c7eb1741bdb63296813778ae7364005b3c705d830212e`.
+The addressed request SHA-256 is
+`72d68743e60e5e6886d592725aa6db6ff7662d6955fcb69f9151df2641e102c8`.
+The two raw QDR1 packets are
+`6e440847fb3fde38f45b6c8ab81eeb6d51cd287c26ed2d491d42a91eb9ef70b0` and
+`242c163f315c6792b410b9639dc4821b08854332cafdb033796a91f99950977a`.
+Both preserve the CPU payload and tag checks, the expected pixel counts
+and guards, the parked SP and the raw MI acknowledgment.
+
+The timing body and close stamp fit on the I-cache line at `0x801ea180`.
+The LW is at `0x801ea194` and the END store is at `0x801ea150`.
+Both boots share a +580…609 Count END opening relative to the bracketed
+VI halfline-192 transition. Each boot has 66 quiet CPU quartets with
+intersecting openings across both CPU treatments and both successor
+treatments. Warm reads take 2 Count, and clean refills take 22…52 Count.
+The post-draw color hashes are `5fa9c3c5` with the successor masked and
+`749103c5` with both drawn. The no-Z depth hash is `ce989dc5` in both.
+
+Independent CURRENT observations put terminal fetch at +104…188 Count.
+The successor's first sampled row transitions at +9332…9367 and
++9332…9369 on boot A, and +9332…9367 and +9332…9337 on boot B,
+in forward and reverse order respectively. In the reverse boot-B visit
+the +9320-gated refill opens at +9323…9325 and returns at +9346…9348.
+That spans the independently sampled successor window with matching
+END aperture and pre-launch RI word. The same gate's interaction
+`(refill − warm) both draws − (refill − warm) masked` is 0 and +8
+on boot A and +2 and 0 on boot B. The predecessor's late marker
+does not yield a monotone bound in two of the four visits. This records
+the public pixel crossover while leaving the exact raster issue edge
+and grant ownership unresolved.
+
+In all uncensored hardware quartets the four-load raw MI.DP interaction
+spans zero. Polling begins after the CPU train. Several later masked
+arms already have MI.DP pending at their first poll and retain those
+left-censored observations. Terminal CURRENT and raw MI.DP are recorded
+independently. On the scored ROM, eleven clean refills intersect
+their independent successor windows. Whole-window straddling was
+observed in calibration only. The ROM grade uses an 80…250 Count
+terminal CURRENT window and a +9200…9550 Count successor publication
+window. Each
+individual pixel sample supplies a one-sided constraint. The signed CPU
+and IRQ interactions stay as measured intervals.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+the pinned Mupen stack and ares device objects complete all 572
+functional visits. Both return zero in all 66 matched single-load
+interactions. Mupen exposes the successor by +8886 and ares still reads
+the clear word after +9732. With the early four-load train, both engines
+assert raw MI.DP about 1,000 Count before hardware in the two-draw arm.
+The exact ares executable exhausts its 1,100-field packet capture before
+the guest completes. A host-only relink at 2,200 fields completes the
+same ROM with the original device objects and reproduces the shorter
+pilot packet byte for byte.
+
+### Scored integrated qualification
+
+The scored scope ROM SHA-256 is
+`94906ca6d8d8afbec3bd63f5bf68c36f7a6f26436c2fda25b6165a488ea99452`. Its two cold packets
+`12d905cb0e08ce087b3e06faffaee9d712cf86c4f9adf653690ac91d4ad17add` and
+`f474dbf375213831a4174ca4ef178a28b2060be16c5b222b8ad60b1cae9de9b3`
+pass both the functional and timing verdicts. On that exact ROM the
+reference stacks preserve the functional witnesses and miss timing.
+The worst deviations are -314 Count in Mupen and
++182 Count in ares with the extended packet host.
+
+The integrated ROM from `f0fc34eb` has SHA-256
+`5ab8865cfe368666ab6674b3e6970efc7cd90dafbc083a9d152b3bb39a6f8eb2`.
+Cold Default and same-boot warm `ALL` both complete 1,327 rows with
+zero failures and 252 expected skips. Every inherited verdict
+matches the baseline. The host suite runs 165 tests with nine optional
+optical skips.
