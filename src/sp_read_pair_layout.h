@@ -1,0 +1,14 @@
+#ifndef ACCU64_SP_READ_PAIR_LAYOUT_H
+#define ACCU64_SP_READ_PAIR_LAYOUT_H
+
+#define SRG_ARG_SOURCE 0x00
+#define SRG_ARG_LENGTH 0x04
+#define SRG_ARG_TARGET 0x08
+#define SRG_RESULT     0x0c
+#define SRG_POLLS      0x10
+
+#define SRG_PRIMER_LOCAL 0x700
+#define SRG_RSP_START 0x500
+#define SRG_CPU_LIMIT 8192
+
+#endif
