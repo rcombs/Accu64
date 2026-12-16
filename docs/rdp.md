@@ -9174,3 +9174,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sic1.z64 1510 00000032
 python3 -B tools/scope_mailbox.py extract mailbox.bin sic1.bin --rom sic1.z64
 python3 -B tools/check_sp_cpu_pressure.py sic1.bin > decoded.json
 ```
+
+### RWS1 closed-beam SP row widths
+
+Select **SP row widths and BUSY phase** under #1510, or send
+`RUN 1510 00000033` and `RAW 1510`. The DPC stays parked at
+`0x500000`. The NTSC RGBA16 VI advances through halfline 192 with
+H_START zero. RWS1 uses the SDC2 CPU sampler and eight-dependent-load
+blocks with warmed data or a clean replacement at the same index.
+The raw packet keeps the VI edge, empty END, HALT release, last
+negative and first positive Cause.IP2, and the number of CPU blocks
+through that final sample.
+
+The resident SP worker repeats one contained, no-skip descriptor
+64 times per visit. Incoming widths are 32, 64, 72, 80, 128, 136,
+200, 216, 232, 256 and 320 bytes. Outgoing controls are 32, 80, 272
+and 544 bytes. Both directions use the same physical address sequence
+from `0x460040` at a 1 KiB stride, with each transfer at least
+64 bytes into its aligned 2 KiB page. DMEM starts at `0x400`.
+A short prior read seeds the SP registers and an independent canary
+before launch. The local-only case executes the same observer with
+the DMA offer inert. Short warm-CPU visits separately bracket single
+descriptors at 32, 80, 200 and 320 bytes incoming, 544 bytes outgoing,
+and the local-only control.
+
+The length write and the three-instruction BUSY loop each have a
+fixed IMEM PC. With the CPU warm, the first BUSY MFC0 is preceded by
+zero, one or two extra scalar NOPs, with complementary padding after
+the loop. The worker records each descriptor's poll count, including
+the first clear sample. For poll count (n), the code schedules
+that sample at scalar slot `3 + phase + 3 × (n − 1)` from the length
+offer, before any implementation-dependent stalls. The CPU interrupt
+bracket measures elapsed Count through BREAK independently. The guest
+checks the incoming words and sum, each outgoing row, the untouched
+backing and local sentinels, and the terminal registers and IRQ ACK.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rws1.z64 1510 00000033
+python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
+```
