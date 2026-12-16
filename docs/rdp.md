@@ -8987,3 +8987,37 @@ poll counts, raw MI.SP and ACK are retained for the comparisons.
 python3 -B tools/scope_mailbox.py select accu64.z64 pcr2.z64 1510 0000002d
 python3 -B tools/check_sp_parcel_refill.py mailbox.bin --check > decoded.json
 ```
+
+### SWL1 uncached LD and LW against one SP write
+
+Select **SP write vs uncached LD and LW** under #1510, or send
+`RUN 1510 0000002e` followed by `RAW 1510`. SWL1 reuses the SWD1
+worker for one aligned 176-byte RSP-origin write from DMEM
+`0x200` to physical `0x470000`. The dry worker substitutes a NOP
+at WR_LEN. H_START stays closed, the halfline anchor is 192, and
+mapped DPC is parked. The sweep visits nominal +40, +48, +54, +60,
++68 and +88 Count in reciprocal order.
+
+The warmed sampler changes one instruction at `0x801ea158`
+between LD, LW and register-only ORI. The opening Count, branch
+and closing Count in its delay slot keep their original SWD1
+addresses. Both instruction lines are prewarmed before release.
+LD uses the final aligned destination qword at physical `0x4700a8`
+or disjoint `0x470200` in the same 2 KiB row. LW uses the high
+word at the same address. The register control issues no memory
+request. The packet stores raw returned words, opening and closing
+Count, both RI snapshots, beam and release brackets, and settled
+destination, untouched data, SP cursor, MI and ACK guards.
+
+Independent visits bracket WR_LEN with RSP markers and report an
+early BUSY-poll completion marker before the common BREAK tail.
+Timed CPU load visits keep the common worker tail and do not poll
+during the measured aperture. A load can span the independently
+observed offer and still return old data. The markers and CPU
+bracket leave its precise bus grant and the source of any SP delay
+open.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swl1.z64 1510 0000002e
+python3 -B tools/check_rsp_write_drain.py mailbox.bin --check > decoded.json
+```
