@@ -9334,6 +9334,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swf1.z64 1510 00000034
 python3 -B tools/check_sp_write_full_local.py mailbox.bin > decoded.json
 ```
 
+### SWI1 outgoing SP address issue and drain
+
+Select **SP outgoing address issue and drain** under #1510, or send
+`RUN 1510 00000049` followed by `RAW 1510`. SWI1 uses SWF1's
+resident writer and cached CPU Cause sampler. The first WR_LEN
+offers 136 or 176 bytes at the same PC. The next descriptor has
+address slots +6/+7 or +14/+15. Independent visits execute neither
+write, MEM_ADDR alone, DRAM_ADDR alone, or both. WR_LEN stays
+inert in these visits. The active control executes both writes
+and an 88-byte WR_LEN at +8 or +16.
+
+The local BUSY taps occupy one slot at a time, with separate visits
+around the first-only and active falls. The Cause-only controls
+replace the tap with a register instruction. All visits branch
+through the late quiet window to the same save and BREAK PCs.
+The neither-write and both-write controls sweep zero to seven NOPs
+on that route. The fixed BREAK path has no terminal BUSY poll.
+This provides an elapsed-time observation independent of the
+sampled local BUSY value. The raw Count brackets retain the
+resolution of the CPU polling loop.
+
+The packet keeps both actual address-write slots, the local tap,
+the fixed BREAK PC, raw beam and RI, release and IRQ brackets,
+terminal SP register state and both guarded local and RDRAM
+payload hashes. These visits hold H_START closed and keep the DPC
+parked. The result row checks functional guards. SWF1 retains its
+original sampling path and result packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swi1.z64 1510 00000049
+python3 -B tools/check_sp_write_address_issue.py mailbox.bin > decoded.json
+```
+
 ### RWP1 closed SP row page order
 
 Select **Closed SP row page order** under #1510, or send
