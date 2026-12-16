@@ -9989,3 +9989,44 @@ for both single-cache controls.
 python3 -B tools/scope_mailbox.py select accu64.z64 mcr1.z64 1534
 python3 -B tools/check_rdp_mixed_refills.py mailbox.bin > decoded.json
 ```
+
+### DWC1 dirty refill during an outgoing SP continuation
+
+Select **sp.dirty-refill-write-continuation** (#1535), or send
+`RUN 1535` followed by `RAW 1535`. It runs on NTSC with an
+Expansion Pak and uses a dedicated test overlay. The timed CPU
+sampler is copied to the fixed cache-pressure scratch address.
+It warms every instruction line before aligning at halfline 192.
+H_START stays zero and DPC START, END and CURRENT stay parked.
+
+The cached demand at physical `0x424800` replaces the valid line
+at `0x422800`. Both variants put the same data in the victim
+line. The clean variant writes the line back before alignment.
+The dirty variant leaves the old word in its uncached backing
+until the demand evicts the line. The guest verifies the cached
+seed, initial backing, valid tag and final tag. The successor
+uses the same LW PC with either a prewarmed disjoint address
+or the uncached alias of the victim. It timestamps the refill
+and successor separately and retains the actual word returned.
+
+The resident RSP worker comes from SIE1 and uses the same
+release age, offer PC, destination `0x460000`, DMEM offset
+`0x400` and BUSY loop. It runs dry, writes one 128-byte
+parcel, or writes 176 bytes including the 48-byte continuation.
+At 19 sled slots the fixture crosses both victim states and
+successor choices. Separate visits substitute a single
+SP_DRAM_ADDR read at the demand PC. All 570 visits retain the
+beam and release brackets, raw RI, RSP BUSY poll count,
+Cause.IP2 and raw MI.SP brackets, ACK, final cursor, victim
+backing, and payload and guard checks.
+
+The decoder reports signed dirty-minus-clean results and
+compares those differences across dry, 128-byte and 176-byte
+arms. It retains within-visit comparisons and reports
+independent reciprocal pairs whose realized release and CPU
+opening intervals overlap with the same beam and initial RI.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dwc1.z64 1535
+python3 -B tools/check_sp_dirty_refill.py mailbox.bin > decoded.json
+```
