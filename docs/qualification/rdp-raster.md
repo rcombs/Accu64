@@ -5721,3 +5721,60 @@ The [register deadline repair](rsp-execution.md#checkpoint-alias-exposed-by-the-
 restores +2,176 bytes at all six comparisons in cold Default
 and warm ALL, each with 1,318 passing rows and no verdict
 changes against qualified main.
+
+## RWE1 SP row widths at the VI line edge
+
+[RWE1](../rdp.md#rwe1-sp-row-widths-at-the-vi-line-edge) passes
+all 192 visits on each of two independent direct-SC64 cold boots.
+The linked RWS1/RWP1 CPU sampler and resident worker templates
+are byte-identical. The paired first-offer BREAK proxies fall
+within +14…+33 Count of HALT release. The three consecutive beam
+edges before launch give a typical line period of about 2,975 Count.
+
+| Descriptor | Peak polls, V_START closed | Peak polls, V_START passing | Peak ordinal at ages +768 / +1152 / +1536 |
+| --- | ---: | ---: | --- |
+| 32-byte read | 7–13 | 11–16 | 59–60 / 49 / 38–39 |
+| 200-byte read | 9–10 | 14–21 | 39–40 / 32–33 / 25–26 |
+| 272-byte write | 17–18 | 20–22 | 39 / 32 / 25 |
+
+All 24 vertical comparisons with overlapping measured release
+windows and equal opening RI words give +2…+12 polls for
+passing minus closed V_START. The longest runs move earlier
+in the train as the launch moves later. Their reconstructed
+openings for 10 or more polls lie about −14…+58 Count from
+estimated line 194. The independent prefix replays retain their
+own IRQ brackets and match the corresponding leading poll list
+in 121 of 144 replays. Automatic refresh remains enabled, and
+the remaining closed-window peak does not identify which part
+of a transfer waited or whether service was interrupted.
+
+After subtracting 4.5 Count per poll, the 200-minus-32-byte
+contrast has bracket midpoints +40.5…+51.5 Count. In the
+independent scalar train with no BUSY polling, the 200-minus-128-byte
+completion brackets are within −18…+18 Count with zero midpoint
+difference in all eight pairs. Both live arms cost +83…+120 Count
+relative to the inert length slot. This bounds the width effect
+in the scalar program and leaves the excess in the polled program
+to be explained.
+
+Both SM64 references under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+complete all 192 visits. Ares peaks at 1, 5 and 6 polls by width,
+with a −6.5 Count polled residual midpoint. Mupen peaks at one
+poll for every width, with a zero residual midpoint.
+
+Scoped ROM SHA-256
+`89f630811a6226988862d859f6e65c85aca803adbe74369ae43a3ba93592098c`.
+Cold raw packet SHA-256 values
+`a016a721cd1743b2c6f39fb41dbc93c4328607f9994bc3131fd52ded1cf70bc4`
+and `4534265fa973ed89dc6d7987eda3f7ec9fc28eba94382007d9299c96da28f790`.
+
+The exact unscoped candidate repeated cold Default and same-boot
+warm ALL with all 1,318 rows per batch and unchanged verdicts.
+The initial warm ALL run rejected all 20 #1431 visits. The same-lease
+main ROM passed, and the linked #1431 measurement instructions
+and scratch image match. A diagnostic export after measurement
+retained both raw #1431 packets and passed every guard. The
+failure remains unresolved. The archive retains the failed,
+diagnostic, and passing exact-ROM captures with the original
+#1431 guards and timing limits.

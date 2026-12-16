@@ -9314,8 +9314,8 @@ The decoder reports elapsed Count less 4.5 times the total poll count
 in twice-Count units. It estimates line 194 from the preceding line
 periods and reports signed prefix windows and an estimated position
 for the longest descriptor. These estimates and the overlapping
-release/RI cohorts support a comparison across visits. They do not
-timestamp an internal DMA grant or identify a refresh event.
+release/RI cohorts support a comparison across visits. The internal
+DMA grant and individual refresh events remain unobserved.
 
 A separate nominal-age visit uses the same first offer PC for 64
 128-byte reads, 64 200-byte reads, and an inert length slot. Between
@@ -9323,8 +9323,8 @@ offers the resident SP code executes a fixed scalar delay with no
 BUSY polls or local-memory operations. It rotates eight 256-byte
 DMEM slots, then verifies every final slot and its untouched tail
 along with the RDRAM backing, terminal registers, and IRQ ACK. The
-fixture checks data, cache residency, launch and completion. It
-does not score the poll durations or signed timing contrasts.
+fixture checks data, cache residency, launch and completion and
+exports poll durations and signed timing contrasts as observations.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rwe1.z64 1510 00000038
