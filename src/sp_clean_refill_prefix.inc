@@ -72,29 +72,30 @@ static RFP_CODE void rfp_install(unsigned misses, bool observed, int cpu_nops)
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), image, sizeof image);
 }
 
-static inline uint32_t rfp_load_address(unsigned slot)
+static inline uint32_t rfp_load_address(uint32_t first, unsigned slot)
 {
-    return (slot & 1 ? SCA_CPU_ALIAS : SCA_CPU_FIRST) + (slot / 2) * 4;
+    return first + (slot & 1 ? PRESS_D_ALIAS : 0) + (slot / 2) * 4;
 }
 
-static RFP_CODE void rfp_stage(unsigned mode, unsigned misses, bool observed)
+static RFP_CODE void rfp_stage(unsigned mode, unsigned misses, bool observed, uint32_t first)
 {
     if (misses == RFP_SUSTAINED) {
         sca_stage_cpu(mode, PRESS_COMMAND, SCA_CURSOR);
     } else {
-        sca_cpu_line(SCA_CPU_FIRST, SCA_CPU_ALIAS);
-        sca_cpu_line(SCA_CPU_ALIAS, SCA_CPU_FIRST);
+        const uint32_t alias = first + PRESS_D_ALIAS;
+        sca_cpu_line(first, alias);
+        sca_cpu_line(alias, first);
         sca_cpu_line(SCA_CPU_HOT, SCA_CPU_HOT);
         sca_cpu_line(SCA_CPU_SINK, 0);
         sca_live = (struct sca_clock){
             .end = PRESS_COMMAND,
-            .first = 0x80000000u | (misses ? SCA_CPU_FIRST : SCA_CPU_HOT),
-            .second = 0x80000000u | SCA_CPU_ALIAS, .store = 0x80000000u | SCA_CPU_SINK,
+            .first = 0x80000000u | (misses ? first : SCA_CPU_HOT),
+            .second = 0x80000000u | alias, .store = 0x80000000u | SCA_CPU_SINK,
         };
         for (unsigned slot = 0; slot < misses; ++slot) {
             const unsigned next = slot + 1;
-            *sca_ram(rfp_load_address(slot)) =
-                0x80000000u | (next == misses ? SCA_CPU_HOT : rfp_load_address(next));
+            *sca_ram(rfp_load_address(first, slot)) =
+                0x80000000u | (next == misses ? SCA_CPU_HOT : rfp_load_address(first, next));
         }
     }
     if (observed)
@@ -106,18 +107,21 @@ static inline uint32_t rfp_tag(uint32_t address)
     return ((address >> 4) & 0xffffff00u) | 0xc0u;
 }
 
-static RFP_CODE unsigned rfp_finish(const struct sca_clock *s, unsigned misses, uint32_t *backing)
+static RFP_CODE unsigned rfp_finish(const struct sca_clock *s, unsigned misses, uint32_t first, uint32_t *backing)
 {
     const uint32_t hot = rfp_tag(SCA_CPU_HOT);
-    const uint32_t alias = rfp_tag(SCA_CPU_ALIAS);
-    const uint32_t last = rfp_tag(misses & 1 ? SCA_CPU_FIRST : SCA_CPU_ALIAS);
+    const uint32_t second = first + PRESS_D_ALIAS;
+    const uint32_t alias = rfp_tag(second);
+    const uint32_t last = rfp_tag(misses & 1 ? first : second);
     unsigned errors = 0;
-    if ((s->pre_tags[0] & 0xffffffc0u) != (misses ? alias : hot) || (s->pre_tags[1] & 0xffffffc0u) != alias ||
+    if (s->first != (0x80000000u | (misses ? first : SCA_CPU_HOT)) ||
+        s->second != (0x80000000u | second) || s->store != (0x80000000u | SCA_CPU_SINK) ||
+        (s->pre_tags[0] & 0xffffffc0u) != (misses ? alias : hot) || (s->pre_tags[1] & 0xffffffc0u) != alias ||
         (s->post_tags[0] & 0xffffffc0u) != hot || (s->post_tags[1] & 0xffffffc0u) != last ||
         !s->iterations || s->next != (0x80000000u | SCA_CPU_HOT))
         errors |= PRESS_BAD_TAG;
 
-    const uint32_t addresses[] = {SCA_CPU_FIRST, SCA_CPU_ALIAS};
+    const uint32_t addresses[] = {first, second};
     for (unsigned line = 0; line < 2; ++line) {
         const unsigned address = addresses[line];
         const uint32_t original[] = {0x80000000u | addresses[1 - line], 0, SCA_GUARD, SCA_GUARD ^ address};
@@ -126,7 +130,7 @@ static RFP_CODE unsigned rfp_finish(const struct sca_clock *s, unsigned misses, 
             const unsigned slot = 2 * word + line;
             const unsigned next = slot + 1;
             const uint32_t expected = slot < misses ?
-                (0x80000000u | (next == misses ? SCA_CPU_HOT : rfp_load_address(next))) : original[word];
+                (0x80000000u | (next == misses ? SCA_CPU_HOT : rfp_load_address(first, next))) : original[word];
             if (ram[word] != expected)
                 errors |= PRESS_BAD_BACKING;
         }

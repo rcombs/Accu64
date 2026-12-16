@@ -8,6 +8,7 @@ enum {
     RWS_MAGIC = 0x52575331, /* RWS1 */
     RWP_MAGIC = 0x52575031, /* RWP1 */
     RFH_MAGIC = 0x52464831, /* RFH1 */
+    RHR_MAGIC = 0x52485231, /* RHR1 */
     RFH_ROWS = 4, RFH_PAGE_TURN = 2048, RFH_SAME_XOR = 1024,
     RFH_OTHER_XOR = RFH_SAME_XOR | RFH_PAGE_TURN,
     RFH_BACKING_BYTES = 4096,
@@ -236,15 +237,43 @@ static RWS_CODE void rwp_payload(struct rws_row *row, const struct rws_sequence 
 #include "sp_clean_refill_prefix.inc"
 
 static const int8_t rfh_dry_slots[] RWS_DATA = {RFH_DIRECT, 0, RFH_NOPS};
+static const int8_t rhr_slots[] RWS_DATA = {RFH_DIRECT, 0, 1, 6, 7};
+enum { RHR_SHARED_CPU = RWS_PAGE + RFH_PAGE_TURN, RHR_REGION = 0x100000 };
+static const uint32_t rhr_cpu_first[] RWS_DATA = {
+    SCA_CPU_FIRST, SCA_CPU_FIRST + RHR_REGION, SCA_CPU_FIRST + PRESS_REGION, RHR_SHARED_CPU,
+};
 enum {
     RFH_PHASES = RFH_NOPS - RFH_DIRECT + 1,
     RFH_LIVE_PROFILES = 2 * RFH_PHASES,
     RFH_PROFILES = RFH_LIVE_PROFILES + sizeof rfh_dry_slots / sizeof *rfh_dry_slots,
     RFH_ARMS = sizeof rfh_cases / sizeof *rfh_cases * RFH_PROFILES * RFP_REPEATS,
+    RHR_PHASES = sizeof rhr_slots / sizeof *rhr_slots,
+    RHR_REGIONS = sizeof rhr_cpu_first / sizeof *rhr_cpu_first,
+    RHR_PROFILES = RHR_REGIONS * (2 * RHR_PHASES + 1),
+    RHR_SHORT = 2 * RHR_PROFILES,
+    RHR_ARMS = (RHR_SHORT + RHR_REGIONS * 3) * RFP_REPEATS,
 };
 _Static_assert(sizeof(struct rws_packet) + VISITS * RFH_ARMS * sizeof(struct rws_row) + 64 <= ACCU_probe_packet_BYTES &&
     RFH_OTHER_XOR + RWS_OFFSET + RWS_MAX_BYTES <= RFH_BACKING_BYTES,
     "RFH1 uses the row packet and leaves all four source blocks in bounds");
+_Static_assert(sizeof(struct rws_packet) + VISITS * RHR_ARMS * sizeof(struct rws_row) + 64 <= ACCU_probe_packet_BYTES &&
+    (RHR_SHARED_CPU & 0x1fff) == (SCA_CPU_FIRST & 0x1fff) &&
+    RWS_SOURCE + RFH_SAME_XOR + RWS_MAX_BYTES < RHR_SHARED_CPU &&
+    RHR_SHARED_CPU + 16 < RWS_SOURCE + RFH_OTHER_XOR &&
+    RHR_SHARED_CPU + PRESS_D_ALIAS >= RWS_PAGE + RFH_BACKING_BYTES &&
+    SCA_CPU_ALIAS + RHR_REGION + 16 < PRESS_TEXTURE,
+    "RHR1 keeps the conflict index and leaves the SP source windows disjoint");
+
+static RWS_CODE void rfh_arm(struct rws_row *row, unsigned visit, unsigned arm, unsigned profile,
+                             unsigned width, bool live)
+{
+    const unsigned descriptors = live ? RFH_ROWS : 0;
+    *row = (struct rws_row){
+        .run = {.visit = visit, .profile = profile, .mode = SCA_CLEAN,
+                .bytes = width * descriptors, .descriptors = descriptors},
+        .arm = arm, .width = width, .direction = live ? RWS_READ : RWS_DRY, .repetitions = RFH_ROWS,
+    };
+}
 
 static RWS_CODE const struct rws_sequence *rfh_plan(struct rws_row *row, unsigned visit, unsigned arm,
                                                      unsigned *misses)
@@ -253,21 +282,34 @@ static RWS_CODE const struct rws_sequence *rfh_plan(struct rws_row *row, unsigne
     const unsigned profile = key % RFH_PROFILES;
     const unsigned which = key / RFH_PROFILES;
     const bool live = profile < RFH_LIVE_PROFILES;
-    const unsigned width = rfh_cases[which].width;
-    const unsigned descriptors = live ? RFH_ROWS : 0;
     *misses = rfh_cases[which].misses;
-    *row = (struct rws_row){
-        .run = {.visit = visit, .profile = profile, .mode = SCA_CLEAN,
-                .bytes = width * descriptors, .descriptors = descriptors},
-        .arm = arm, .width = width, .direction = live ? RWS_READ : RWS_DRY, .repetitions = RFH_ROWS,
-    };
+    rfh_arm(row, visit, arm, profile, rfh_cases[which].width, live);
     const int nops = live ? RFH_DIRECT + (int)(profile % RFH_PHASES) : rfh_dry_slots[profile - RFH_LIVE_PROFILES];
     rfp_install(*misses, true, nops);
     return &rfh_sources[live ? profile / RFH_PHASES : 0];
 }
 
+static RWS_CODE const struct rws_sequence *rhr_plan(struct rws_row *row, unsigned visit, unsigned arm,
+                                                     unsigned *misses, uint32_t *first)
+{
+    const unsigned key = arm / RFP_REPEATS;
+    const bool wide = key >= RHR_SHORT;
+    const unsigned phases = wide ? 1 : RHR_PHASES;
+    const unsigned profiles = 2 * phases + 1;
+    const unsigned profile = wide ? key - RHR_SHORT : key % RHR_PROFILES;
+    const unsigned region = profile / profiles;
+    const unsigned leg = profile % profiles;
+    const bool live = leg < 2 * phases;
+    const int nops = live ? rhr_slots[leg % phases] : RFH_DIRECT;
+    *first = rhr_cpu_first[region];
+    *misses = wide ? 2 : 2 + key / RHR_PROFILES;
+    rfh_arm(row, visit, arm, profile, wide ? 200 : 32, live);
+    rfp_install(*misses, true, nops);
+    return &rfh_sources[live ? leg / phases : 0];
+}
+
 static RWS_CODE void rws_trial(struct rws_row *row, const struct rws_packet *p,
-                               const struct rws_sequence *seq, unsigned misses, bool observed)
+                               const struct rws_sequence *seq, unsigned misses, bool observed, uint32_t first)
 {
     struct sdc_row *const r = &row->run;
     if (!quiet() || !pcr_parked() || *sca_mi_mask != SCA_MI_SP || !rws_stage(row, seq)) {
@@ -277,7 +319,7 @@ static RWS_CODE void rws_trial(struct rws_row *row, const struct rws_packet *p,
     r->setup = 3;
     r->before = sdc_sp();
     if (misses != RFP_SUSTAINED || observed)
-        rfp_stage(r->mode, misses, observed);
+        rfp_stage(r->mode, misses, observed, first);
     else
         sca_stage_cpu(r->mode, PRESS_COMMAND, SCA_CURSOR);
     fence();
@@ -336,18 +378,25 @@ static RWS_CODE void rws_trial(struct rws_row *row, const struct rws_packet *p,
                      r->clock.reserved[1] - r->clock.reserved[0] - 1 >= 2048))
         r->errors |= BAD_PHASE;
     r->errors |= misses == RFP_SUSTAINED ? sca_finish_cpu(&r->clock, r->mode, &r->cpu_backing) :
-        rfp_finish(&r->clock, misses, &r->cpu_backing);
+        rfp_finish(&r->clock, misses, first, &r->cpu_backing);
     if (seq)
-        rwp_payload(row, seq, p->magic == RFH_MAGIC);
+        rwp_payload(row, seq, p->magic == RFH_MAGIC || p->magic == RHR_MAGIC);
     else
         rws_payload(row);
+    if (first == RHR_SHARED_CPU) {
+        volatile uint32_t *const ram = sca_ram(first);
+        for (unsigned word = 0; word < 4; ++word)
+            ram[word] = rfh_source_word(first + 4 * word);
+        fence();
+    }
 }
 
 static RWS_CODE void raster_sp_row_width(struct accu_result *result, unsigned profile_id)
 {
     const bool page_order = profile_id == ACCU_RDP_PUBLICATION_SP_ROW_PAGE_ORDER;
     const bool prefix = profile_id == ACCU_RDP_PUBLICATION_SP_CLEAN_REFILL_PREFIX;
-    const bool handoff = profile_id == ACCU_RDP_PUBLICATION_SP_FIRST_REFILL_HANDOFF;
+    const bool regions = profile_id == ACCU_RDP_PUBLICATION_SP_REFILL_REGION;
+    const bool handoff = regions || profile_id == ACCU_RDP_PUBLICATION_SP_FIRST_REFILL_HANDOFF;
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -357,9 +406,10 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, unsigned pr
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     struct rws_packet *const p = &rws_report;
-    const unsigned arms = handoff ? RFH_ARMS : prefix ? RFP_ARMS : page_order ? RWP_ARMS : RWS_ARMS;
+    const unsigned arms = regions ? RHR_ARMS : handoff ? RFH_ARMS : prefix ? RFP_ARMS : page_order ? RWP_ARMS : RWS_ARMS;
     *p = (struct rws_packet){
-        .magic = handoff ? RFH_MAGIC : prefix ? RFP_MAGIC : page_order ? RWP_MAGIC : RWS_MAGIC, .version = 1,
+        .magic = regions ? RHR_MAGIC : handoff ? RFH_MAGIC : prefix ? RFP_MAGIC : page_order ? RWP_MAGIC : RWS_MAGIC,
+        .version = 1,
         .count = VISITS * arms, .stride = sizeof(struct rws_row),
         .source = RWS_SOURCE, .step = RWS_STRIDE, .max_bytes = RWS_MAX_BYTES, .local = RWS_LOCAL,
         .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)), .live = PhysicalAddr(&sca_live),
@@ -369,7 +419,7 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, unsigned pr
         .cpu_first = SCA_CPU_FIRST, .cpu_hot = SCA_CPU_HOT, .cpu_alias = SCA_CPU_ALIAS, .cpu_sink = SCA_CPU_SINK,
         .issue_to_poll = 3, .poll_period = 3, .phases = prefix || handoff ? 1 : RWS_PHASES,
         .repetitions = handoff ? RFH_ROWS : RWS_ROWS,
-        .profiles = handoff ? RFH_PROFILES : prefix ? RFP_PROFILES : page_order ? RWP_SEQUENCES : RWS_PROFILES,
+        .profiles = regions ? RHR_PROFILES : handoff ? RFH_PROFILES : prefix ? RFP_PROFILES : page_order ? RWP_SEQUENCES : RWS_PROFILES,
         .singles = prefix || handoff || page_order ? 0 : RWS_SINGLES,
     };
 
@@ -416,7 +466,11 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, unsigned pr
             const struct rws_sequence *seq = NULL;
             unsigned misses = RFP_SUSTAINED;
             bool observed = false;
-            if (handoff) {
+            uint32_t first = SCA_CPU_FIRST;
+            if (regions) {
+                observed = true;
+                seq = rhr_plan(row, visit, arm, &misses, &first);
+            } else if (handoff) {
                 observed = true;
                 seq = rfh_plan(row, visit, arm, &misses);
             } else if (prefix) {
@@ -455,7 +509,7 @@ static RWS_CODE void raster_sp_row_width(struct accu_result *result, unsigned pr
                     .phase = !single && group > 1 ? group - 1 : 0, .repetitions = repetitions,
                 };
             }
-            rws_trial(row, p, seq, misses, observed);
+            rws_trial(row, p, seq, misses, observed, first);
             p->errors |= row->run.errors;
             if (row->run.errors & (BAD_SETUP | SCA_BAD_SP | BAD_DMA | BAD_IRQ))
                 goto done;

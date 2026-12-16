@@ -56,6 +56,19 @@ HANDOFF_PROFILES = (
     + tuple(("dry", nops) for nops in HANDOFF_DRY_NOPS)
 )
 HANDOFF_ARMS = len(HANDOFF_CASES) * len(HANDOFF_PROFILES) * REFILL_REPEATS
+REGION_FIRST = (0x422800, 0x522800, 0x622800, 0x460800)
+REGION_NOPS = (-1, 0, 1, 6, 7)
+REGION_LEGS = tuple((page, slot) for page in HANDOFF_PLACEMENTS for slot in REGION_NOPS) + (("dry", -1),)
+REGION_SHORT = tuple(
+    (32, misses, first, place, nops)
+    for misses in (2, 3) for first in REGION_FIRST for place, nops in REGION_LEGS
+)
+REGION_WIDE = tuple(
+    (200, 2, first, place, -1) for first in REGION_FIRST for place in (*HANDOFF_PLACEMENTS, "dry")
+)
+REGION_PROFILES = len(REGION_SHORT) // 2
+REGION_CASES = REGION_SHORT + REGION_WIDE
+REGION_ARMS = len(REGION_CASES) * REFILL_REPEATS
 
 
 def decode(raw):
@@ -65,12 +78,15 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("short SP row header")
     h = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
-    if h["magic"] not in (0x52575331, 0x52575031, 0x52465031, 0x52464831):
-        raise ValueError("expected RWS1, RWP1, RFP1 or RFH1")
+    if h["magic"] not in (0x52575331, 0x52575031, 0x52465031, 0x52464831, 0x52485231):
+        raise ValueError("expected RWS1, RWP1, RFP1, RFH1 or RHR1")
     page_order = h["magic"] == 0x52575031
     refill = h["magic"] == 0x52465031
-    handoff = h["magic"] == 0x52464831
-    if handoff:
+    regions = h["magic"] == 0x52485231
+    handoff = regions or h["magic"] == 0x52464831
+    if regions:
+        scope, parameter, arms, profiles, singles = "RHR1", 72, REGION_ARMS, REGION_PROFILES, 0
+    elif handoff:
         scope, parameter, arms, profiles, singles = "RFH1", 68, HANDOFF_ARMS, len(HANDOFF_PROFILES), 0
     elif refill:
         scope, parameter, arms, profiles, singles = "RFP1", 67, REFILL_ARMS, REFILL_PROFILES, 0
@@ -99,7 +115,18 @@ def decode(raw):
         if visit:
             arm = arms - 1 - arm
         group, profile = divmod(arm, profiles)
-        if handoff:
+        if regions:
+            key = arm // REFILL_REPEATS
+            width, misses, first, placement, cpu_nops = REGION_CASES[key]
+            profile = key % profiles if width == 32 else key - len(REGION_SHORT)
+            direction, repetitions, phase, mode, observed = int(placement != "dry"), HANDOFF_ROWS, 0, 1, True
+            r["cpu_first"] = s["first"] & 0x1fffffff
+            r["cpu_alias"] = s["second"] & 0x1fffffff
+            if not r["errors"] and (s["first"], s["second"], s["store"]) != (
+                0x80000000 | first, 0x80000000 | (first + 0x2000), 0x80000000 | h["cpu_sink"]
+            ):
+                raise ValueError(f"{scope} CPU demand plan differs at row {index + 1}")
+        elif handoff:
             group, profile = divmod(arm // REFILL_REPEATS, len(HANDOFF_PROFILES))
             width, misses = HANDOFF_CASES[group]
             placement, cpu_nops = HANDOFF_PROFILES[profile]
@@ -139,9 +166,10 @@ def decode(raw):
             first_slot = h["issue_to_poll"] + phase
             r["first_clear_slots"] = [first_slot + (n - 1) * h["poll_period"] if n else None for n in counts]
         if refill or handoff:
+            demand_lines = (r.get("cpu_first", h["cpu_first"]), r.get("cpu_alias", h["cpu_alias"]))
             r.update(prefix_misses=misses, observed=observed, repeat=arm % REFILL_REPEATS,
                      initial_demands=[
-                         ((h["cpu_first"], h["cpu_alias"])[i % 2] + (0 if misses is None else 4 * (i // 2)))
+                         demand_lines[i % 2] + (0 if misses is None else 4 * (i // 2))
                          if misses is None or i < misses else h["cpu_hot"]
                          for i in range(8)
                      ])
@@ -156,7 +184,9 @@ def decode(raw):
             r.update(placement=placement, cpu_nops=cpu_nops, head_polls=r["polls"][:HANDOFF_ROWS],
                      source_addresses=[h["source"], h["source"] ^ xor] * 2 if direction else [])
         rows.append(r)
-    if handoff:
+    if regions:
+        comparisons = region_contrasts(rows)
+    elif handoff:
         comparisons = handoff_contrasts(rows)
     else:
         comparisons = refill_contrasts(rows) if refill else page_contrasts(rows) if page_order else contrasts(rows)
@@ -313,6 +343,49 @@ def handoff_contrasts(rows):
     return comparisons
 
 
+def region_contrasts(rows):
+    cohorts = {}
+    for row in rows:
+        if not row["errors"] and "cpu_group_count" in row:
+            key = (row["visit"], row["width"], row["prefix_misses"], row["cpu_first"],
+                   row["placement"], row["cpu_nops"])
+            cohorts.setdefault(key, []).append(row)
+
+    comparisons = []
+    for (visit, width, misses, first, place, nops), samples in cohorts.items():
+        controls = []
+        if first != REGION_FIRST[0]:
+            controls.append(("cpu_placement", REGION_FIRST[0], place))
+        if place == "adjacent-page":
+            controls.append(("sp_page_change", first, "same-page"))
+        if place != "dry" and nops == -1:
+            controls.append(("live_minus_dry", first, "dry"))
+        for name, ref_first, ref_place in controls:
+            for item in samples:
+                candidates = cohorts.get((visit, width, misses, ref_first, ref_place, nops), ())
+                ref = min(candidates, key=lambda r: (
+                    shared(item["release"], r["release"]) is None,
+                    shared(item["cpu_group_opening"], r["cpu_group_opening"]) is None,
+                    item["ri_before"] != r["ri_before"], item["repeat"] != r["repeat"],
+                ), default=None)
+                if ref is None:
+                    continue
+                comparisons.append(dict(
+                    contrast=name, visit=visit, width=width, misses=misses,
+                    arms=[item["arm"], ref["arm"]], cpu_first=[first, ref_first],
+                    source_placements=[place, ref_place], cpu_nops=nops,
+                    offer=shared(item["offer"], ref["offer"]),
+                    release=shared(item["release"], ref["release"]),
+                    equal_ri_before=item["ri_before"] == ref["ri_before"],
+                    matched_cpu_opening=shared(item["cpu_group_opening"], ref["cpu_group_opening"]),
+                    cpu_opening_delta=delta(item["cpu_group_opening"], ref["cpu_group_opening"]),
+                    cpu_group_count=item["cpu_group_count"] - ref["cpu_group_count"],
+                    sp_complete=delta(item["sp_complete"], ref["sp_complete"]),
+                    head_poll_delta=[a - b for a, b in zip(item["head_polls"], ref["head_polls"], strict=True)],
+                ))
+    return comparisons
+
+
 def check(data):
     scope = data.get("scope", "RWS1")
     if data["errors"] or data["completed"] != data["count"] or any(r["errors"] for r in data["rows"]):
@@ -326,7 +399,7 @@ def check(data):
         s = row["clock"]
         n = row["repetitions"]
         key = row["profile"], row["width"], n
-        if scope in ("RFP1", "RFH1"):
+        if scope in ("RFP1", "RFH1", "RHR1"):
             key = row["direction"], row["width"], n
         if scope == "RWP1":
             last = row["source_addresses"][-1]
@@ -344,7 +417,7 @@ def check(data):
             s["next"] != (0x80000000 | data["cpu_first" if row["prefix_misses"] is None else "cpu_hot"])
         ):
             raise ValueError(f"{scope} CPU prefix or final SP cursor at arm {row['arm']}")
-        if scope == "RFH1":
+        if scope in ("RFH1", "RHR1"):
             if row["direction"]:
                 cursor = data["local"] + row["width"], row["source_addresses"][-1] + row["width"], 0xff8, 0xff8
             else:
