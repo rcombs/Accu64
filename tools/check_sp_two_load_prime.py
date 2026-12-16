@@ -41,8 +41,6 @@ ENTRY = Struct(f">{len(ROW) + 2 * len(STATE) + len(WITNESSES) + len(CLOCK) + len
 def realized_pairs(rows):
     valid = [r for r in rows if r["mode"] < 2 and not r["flags"] and "irq" in r]
     for row in valid:
-        if not row["transfer"]:
-            continue
         for ref in valid:
             if ref["beam"] != row["beam"]:
                 continue
@@ -64,7 +62,7 @@ def realized_pairs(rows):
                 "second_overlap": shared(row["second_opening"], ref["second_opening"]),
                 "branch_overlap": shared(row["opening"], ref["opening"]),
                 "equal_ri": row["ri_before"] == ref["ri_before"],
-                "entry_halves": [row["open_half"], ref["open_half"]],
+                "branch_halves": [row["open_half"], ref["open_half"]],
                 "prime_count": row["prime_count"] - ref["prime_count"],
                 "second_count": row["second_count"] - ref["second_count"],
                 "entry_clocks": (row["entry_clocks"] - ref["entry_clocks"]
