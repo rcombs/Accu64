@@ -5381,3 +5381,63 @@ individual Count brackets, and the signed phase-matched comparisons.
 
 Cold Default and warm ALL pass 1,318 rows each with unchanged
 verdicts against qualified main.
+
+## SIC1 SP service under CPU refills
+
+The [SIC1 scope](../rdp.md#sic1-sp-service-under-cpu-refills) passed
+50 visits on each of two independent direct NTSC SC64 cold boots with
+Expansion Pak. The exact scoped ROM is
+`28ed62956a77de6d8bbd553112ad63b2c7bd56fa1f9581496f92c4cd817bc63a`.
+The raw packets are
+`6f63cf0199eaf8656a617823ca2a757058a02c17dc987697c529c60307f353fb`
+and `b28cebb191014973eaa7c84981c4b55ce20810e5247c61eac69ebbdccf0c392c`.
+The addressed request SHA-256 is
+`50539125cde826a36d309624c8f352784bb91ce36f8cea82a32ee986109ea18a`.
+The compiled 268-byte RSP image matches the qualified SCA1 worker
+byte for byte. All live visits retire 320 descriptors and check the
+local payloads, every destination slice and the DMA guard words.
+
+| Signed completion difference | H_START closed, Count | H_START open, Count |
+| --- | ---: | ---: |
+| I-conflict minus I-warm with DMA | +2,496…+2,943 | +5,662…+6,362 |
+| I-conflict minus I-warm with dry worker | −117…+154 | −51…+204 |
+| Clean D replacement minus warm D with DMA | +5,166…+5,453 | +7,539…+8,028 |
+| Dirty minus clean D replacement with DMA | −128…+460 | −626…+360 |
+
+The table encloses signed reciprocal comparisons with intersecting
+launch and empty-END apertures. Comparing only equal opening RI words
+still gives +2,535…+2,943 Count closed and +6,004…+6,362 open for the
+live instruction contrast. Closed dry instruction visits enter 2,160
+warm targets and 216 conflicting targets through the observed
+completion, despite overlapping dry completion intervals. In the
+closed live-DMA visits the apertures and target counts are reported
+separately. The first four instruction tags, their replacement by the
+second four, the final tags and the eight-target execution count all
+agree with the prepared index mapping.
+
+The independent closed-beam cursor visits show the warm instruction
+arm in DMA group 23 or 24 at +6,013…+6,026 Count, and the conflicting
+arm in group 20 at the later +6,182…+6,204 aperture. Groups are
+zero-based, and the direction and byte offset are decoded from the raw
+RDRAM address. The late cut is taken at a CPU block boundary, so its
+aperture alone does not identify which DMA direction incurred the delay.
+
+Both selected native stacks pass 50 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Their live I-conflict completion contrasts overlap zero in each VI
+state. Ares also overlaps zero in clean-minus-warm D. Mupen adds
++5,395…+5,639 Count for clean versus warm D even on the closed dry
+worker, whose physical intervals overlap. The archive keeps the
+complete signed pairs and observations with and without the SP cursor
+tap.
+
+The initial landing candidate skipped #551 in warm ALL after an
+unsupported port-2 INFO classification (`0x402`). The neighboring
+single-port P2 rapid READ and all-port burst preflight recognized the
+controller, and both same-lease main batches passed #551. The rapid
+READ cases now share the existing bounded unsupported-type
+confirmation before entering the 256-read train. The initial failure
+and same-lease baseline are retained with the final qualification.
+
+The corrected cold Default and warm ALL each pass 1,318 rows
+with unchanged verdicts against qualified main. #551 matches in both.
