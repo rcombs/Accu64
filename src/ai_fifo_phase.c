@@ -4,6 +4,7 @@
 #include "memory_map.h"
 #include "device_overlap.h"
 #include "rdp_test.h"
+#include "rdp_vi.h"
 #include "scratch_code.h"
 #include "rdram_fixtures.h"
 
@@ -419,6 +420,7 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
 
 #include "ai_graphics_promotion.inc"
 #include "ai_idle_refill.inc"
+#include "ai_address_carry.inc"
 
 static void fifo_phase(struct accu_result *result)
 {
@@ -427,6 +429,10 @@ static void fifo_phase(struct accu_result *result)
         return;
     }
     const unsigned scope = accu_test_argument();
+    if (scope == ACCU_AI_ADDRESS_CARRY_SCOPE) {
+        ai_address_carry(result);
+        return;
+    }
     if (scope == ACCU_AI_IDLE_REFILL_SCOPE || scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE) {
         measure_idle_refill(result, scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE);
         return;
@@ -498,7 +504,7 @@ static void fifo_phase(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1402[] = {
-    {0x1, 0x3, 1, "AI refill"},
+    {0x1, 0x4, 1, "AI scope"},
 };
 
 static const struct accu_parameters parameters_1402 = {
