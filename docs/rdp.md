@@ -8894,3 +8894,34 @@ python3 -B tools/check_rdp_span_buffer_coherency.py --check 1510.bin > decoded.j
 
 See [the two-boot qualification](qualification/rdp-raster.md#sbc1-span-buffer-coherency)
 for the measured mode contrasts and overlap words.
+
+### FSL1 no-Z fixed span length
+
+Select **No-Z fixed span length** under #1510 or send
+`RUN 1510 0000002b` and `RAW 1510`. FSL1 keeps NCH1's generated
+first triangle, resident texture, RGBA16 color image, and single
+8 KiB mapped range. H_START stays closed. The primer uses no-Z
+image-read mode `EF882C3F 00552048`.
+
+Both successors use a vertical left major edge and a vertical right
+minor edge for all 128 rows starting at y16. Their widths are 4, 8,
+16 and 32 pixels, which cover 1, 2, 4 and 8 aligned 8-byte units per
+span. They start 96 pixels apart, with the same x phase. Both x
+positions move together in steps of four pixels through a 64-byte
+period. The settled image records the actual first and exclusive end
+pixel, aligned 8-byte units and aligned 64-byte units for every row
+of each successor. A full image check covers both successors, the
+original first triangle and the untouched background.
+
+The warmed NCC1 sampler retains the early seed and separately brackets
+CURRENT crossing the seed plus 8, 168 and 328 bytes, terminal CURRENT,
+and raw MI.DP. Reciprocal visits retain the actual launch brackets,
+command and color hashes, RI and device guards. The decoder keeps
+signed phase contrasts within each width and signed width contrasts
+at the same phase. These comparisons use a common observed seed and
+intersecting launch windows.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 fsl1.z64 1510 0000002b
+python3 -B tools/check_rdp_fixed_span_length.py --check 1510.bin > decoded.json
+```
