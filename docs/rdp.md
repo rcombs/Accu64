@@ -10044,14 +10044,15 @@ both access brackets. The target, alias and warm neighbor are
 `0x440000`, `0x444000` and `0x440020`.
 
 The sampler warms all its instruction lines before aligning at
-halfline 192. Thirty-one entry points in its aligned NOP sled
+halfline 192. It reloads the cached predecessor pointer after
+detecting the beam edge, before the SP release gate. Thirty-one
+entry points in its aligned NOP sled
 move the first LW opening through roughly +25 to +90 Count
 after release. After the IRQ aperture it checks the I-cache
 tags from the release line through the closing Count stamp at
 the branch return. The deliberate target conflict is checked
-separately. The report retains the realized openings in each
-reciprocal visit, including visits that open later than their
-sled setting would predict.
+separately. The test checks the realized prime opening against its
+sled setting and retains the raw brackets in both reciprocal visits.
 
 H_START stays zero and the DPC stays parked. The resident
 worker runs dry or issues the 128-byte or 320-byte incoming
