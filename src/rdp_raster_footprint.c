@@ -464,6 +464,7 @@ extern void accu_rdp_publication_select(struct accu_result *);
 #include "rdp_mixed_tile_pairs.inc"
 #include "rdp_sp_cpu_pressure.inc"
 #include "sp_row_width.inc"
+#include "rsp_write_full_local.inc"
 
 FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
 {
@@ -562,6 +563,8 @@ FOOTPRINT_CODE void accu_rdp_publication_dispatch(struct accu_result *result)
         raster_sp_cpu_pressure(result);
     else if (profile == ACCU_RDP_PUBLICATION_SP_ROW_WIDTH)
         raster_sp_row_width(result);
+    else if (profile == ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL)
+        raster_sp_write_full_local(result);
     else
         edge_coverage_dispatch(result);
 }

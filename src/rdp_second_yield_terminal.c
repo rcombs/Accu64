@@ -64,6 +64,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_MIXED_TILE_PAIRS, ACCU_RDP_PUBLICATION_MIXED_TILE_PAIRS, 1, "Blank tile pairs with mixed SP"},
     {ACCU_RDP_PUBLICATION_SP_CPU_PRESSURE, ACCU_RDP_PUBLICATION_SP_CPU_PRESSURE, 1, "SP service under CPU refills"},
     {ACCU_RDP_PUBLICATION_SP_ROW_WIDTH, ACCU_RDP_PUBLICATION_SP_ROW_WIDTH, 1, "SP row widths and BUSY phase"},
+    {ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL, ACCU_RDP_PUBLICATION_SP_WRITE_FULL_LOCAL, 1, "SP-local write FULL and BUSY"},
 };
 
 static const struct accu_parameters parameters_1510 = {
