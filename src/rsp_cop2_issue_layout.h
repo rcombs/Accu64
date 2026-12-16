@@ -1,0 +1,18 @@
+#ifndef ACCU64_RSP_COP2_ISSUE_LAYOUT_H
+#define ACCU64_RSP_COP2_ISSUE_LAYOUT_H
+
+#define RCI_ITERATIONS 512
+#define RCI_WORDS 16
+#define RCI_VALUE 0x5a57
+#define RCI_TRANSFER 0x00ff
+#define RCI_VCC 5
+#define RCI_MEM_SOURCE 0x0e4
+#define RCI_MEM_STORE 0x0d4
+#define RCI_EXTRA 0x2c0
+#define RCI_CONTROL 0x2d0
+#define RCI_VECTOR5 48
+#define RCI_VECTOR6 64
+#define RCI_REDIRECT_SLOT 4
+#define RCI_REDIRECT_TARGET 8
+
+#endif

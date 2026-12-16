@@ -441,6 +441,7 @@ static RVD_TEXT(other_scope) void run_other_scope(struct accu_result *result)
 static void hfp_dispatch_other(struct accu_result *result);
 #include "rsp_effect_publication.inc"
 #include "rsp_halt_phase.inc"
+#include "rsp_cop2_issue.inc"
 
 static RFR_TEXT(dispatch_other) void rfr_dispatch_other(struct accu_result *result)
 {
@@ -494,6 +495,8 @@ RVI_TEXT(dispatch) void accu_rsp_foreground_dispatch(struct accu_result *result)
 {
     if (accu_test_argument() == RVI_SCOPE)
         run_vector(result);
+    else if (accu_test_argument() == RCI_SCOPE)
+        rci_run(result);
     else
         rvc_dispatch_other(result);
 }
