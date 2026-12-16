@@ -47,7 +47,7 @@ def plans():
     yield (0, 0, 0, 0, 0, 0, 0)
     yield (8, 3, 0, 0, 0, 0, 0)
     yield (16, 3, 0, 0, 0, 0, 0)
-    for stage, slot in ((*((9, n) for n in range(11, 17)), (54, 56))):
+    for stage, slot in [(9, slot) for slot in range(11, 17)] + [(54, 56)]:
         for observer in (1, 3):
             yield pair(stage, slot, observer, slot + 1)
     for cut in (12, 13, 14, 17):
@@ -124,7 +124,8 @@ def decode(raw):
         ):
             raise ValueError(f"wrong SWT1 reciprocal order at row {i + 1}")
         row["observer_name"] = OBSERVERS[row["observer"]]
-        row["ram"] = [list(values[i:i + WORDS]) for i in range(len(ROW), ENTRY.size // 4, WORDS)]
+        row["ram"] = [list(values[offset:offset + WORDS])
+                      for offset in range(len(ROW), ENTRY.size // 4, WORDS)]
         row["destinations"] = describe(row["ram"], row["width"])
         if row["release_hi"]:
             row["release"] = interval(row["release_lo"], row["release_hi"], row["edge_lo"], row["edge_hi"])
