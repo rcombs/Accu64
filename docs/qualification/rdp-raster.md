@@ -5002,3 +5002,52 @@ archive keeps those early cursor differences with the timing data.
 
 Cold Default and warm ALL each cover 1,318 rows with unchanged
 outcomes against the qualified main base.
+
+## FSL1 no-Z fixed span length
+
+Two independent 30-second-off NTSC Expansion Pak SummerCart64 direct
+boots of `c8883f9ba0a7fe4c055bc0216de24e3a9b6681012e7d2fcefdc62bb413b0e982`
+pass all 384 visits with H_START closed. The `EF882C3F 00552048`
+primer, resident texture, first triangle, mapped START and END, and
+warmed sampler are shared across the 32 placements. The sampler
+installs the same 1,024 bytes at `0x801a8000` as NCH1. The seed is
+START +400 on both consoles. The raw CURRENT thresholds are START
++408, +568 and +728.
+
+Both successor spans cover exactly 4, 8, 16 or 32 RGBA16 pixels on every
+one of their 128 rows. Their left edges start at x160 and x256 plus the
+same shift. The table compares phase 56 with phase zero at each width.
+All intervals are signed CP0 Count joined within the same visit
+order, common seed and overlapping observed launch brackets.
+
+| Width (pixels) | 8-byte units per span | 64-byte units, phase 0→56 | Crossing 1→2 | Crossing 2→3 | Terminal CURRENT | Raw MI.DP |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 1 | 1→1 | +1,313…+1,853 | +1,315…+1,758 | +2,961…+3,279 | +2,967…+3,177 |
+| 8 | 2 | 1→2 | +2,274…+2,911 | +2,179…+2,715 | +4,787…+5,103 | +4,791…+5,001 |
+| 16 | 4 | 1→2 | +1,888…+2,431 | +1,793…+2,238 | +3,922…+4,239 | +3,927…+4,137 |
+| 32 | 8 | 1→2 | +261…+798 | +260…+793 | +753…+1,071 | +856…+1,065 |
+
+At four pixels, phase 24 already adds +658…+879 Count to terminal
+CURRENT with the same single 8- and 64-byte units. At 32 pixels,
+phase 8 adds a second 64-byte unit while the terminal contrast is
+−301…+15. At the same last-byte address in each row (phase 15), the
+eight-pixel phase-zero case reaches terminal CURRENT 370…686 Count
+earlier than the four-pixel phase-eight case. The aligned unit counts
+describe changed framebuffer coverage. The internal RDRAM requests
+remain unobserved. [N64 Programming Manual, Span Buffer Coherency](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro12/12-02.html)
+
+Both reference runs pass all 384 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Their four-pixel phase 56 versus zero terminal intervals span zero.
+Ares seeds at +400 and Mupen at +456. Ares uses the selected device
+code with the verified 4,400-field host capture limit. Its sealed
+1,100-field frontend reaches its timeout before the packet is exported.
+
+The first scout measured the same flat extents. Its verifier assigned
+upper rows of the first triangle to a successor before that successor
+began. The corrected verifier uses the entire row for the first
+triangle outside the successors' Y range. The qualified boots and
+reference replays use the corrected ROM.
+
+Cold Default and warm ALL each cover 1,318 rows with unchanged
+outcomes against the qualified main base.

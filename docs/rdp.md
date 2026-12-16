@@ -8925,3 +8925,6 @@ intersecting launch windows.
 python3 -B tools/scope_mailbox.py select accu64.z64 fsl1.z64 1510 0000002b
 python3 -B tools/check_rdp_fixed_span_length.py --check 1510.bin > decoded.json
 ```
+
+See [the two-boot qualification](qualification/rdp-raster.md#fsl1-no-z-fixed-span-length)
+for the measured per-width contrasts and matched capture archive.
