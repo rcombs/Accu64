@@ -9842,6 +9842,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rfh1.z64 1510 00000044
 python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
 ```
 
+### RHR1 CPU refill placement during SP reads
+
+Select **CPU refill placement during SP reads** under #1510 or
+send `RUN 1510 00000048` followed by `RAW 1510`. RHR1 keeps
+RFH1's four-descriptor worker, parked DPC, closed H_START, normal
+refresh and installed CPU load group. The live source alternates
+`0x460040` with `0x460440` or `0x460c40`. The two load chains
+demand first/alias, then optionally first+4, at one D-cache index.
+The resident tail and sink stay at `0x422810` and `0x422a00`.
+
+| CPU first line | Conflict alias | Placement |
+| --- | --- | --- |
+| `0x422800` | `0x424800` | RFH1, in the SP source's 1 MiB region |
+| `0x522800` | `0x524800` | +1 MiB |
+| `0x622800` | `0x624800` | +2 MiB |
+| `0x460800` | `0x462800` | First line in the same 2 KiB page as `0x460c40`, outside its payload |
+
+The first three pairs retain the low 20 address bits. The fourth
+retains the cache index. These are physical address relationships.
+RHR1 crosses 32-byte descriptors and two or three CPU misses with
+the direct release and routed +0, +1, +6 and +7 CPU NOP slots.
+The 200-byte two-miss controls use direct launch. Each placement and
+size retains a direct dry visit per repeat and direction. Each
+condition runs twice in a forward pass and twice in a reverse pass.
+
+The packet retains the actual CPU chain addresses and cache tags,
+all four BUSY poll counts, the CPU group's Count opening and close,
+the SP completion bracket, the beam and raw RI, payload guards,
+and raw MI and ACK. The decoder reports signed CPU and SP intervals
+and identifies comparisons with overlapping launch and CPU openings.
+The result row checks the functional guards. RFH1 retains its
+original profile and packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rhr1.z64 1510 00000048
+python3 -B tools/check_sp_row_width.py mailbox.bin > decoded.json
+```
+
 ### SPA1 outgoing SP address staging phase
 
 Select **Outgoing SP address staging phase** under #1510 or
