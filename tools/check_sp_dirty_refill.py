@@ -39,6 +39,29 @@ def signed(after, before):
     return ((after - before + (1 << 31)) & 0xFFFFFFFF) - (1 << 31)
 
 
+def decode_row(words, sequence, mode_name, destination):
+    at = len(ROW_FIELDS)
+    row = dict(zip(ROW_FIELDS, words[:at], strict=True))
+    for state in ("before", "after"):
+        row[state] = dict(zip(STATE, words[at:at + len(STATE)], strict=True))
+        at += len(STATE)
+    row.update(zip(AFTER_FIELDS, words[at:at + len(AFTER_FIELDS)], strict=True))
+    sample = dict(zip(SAMPLE_FIELDS, words[at + len(AFTER_FIELDS):], strict=True))
+    row.update(sequence=sequence, transfer_name=TRANSFERS[row["transfer"]], mode_name=mode_name, sample=sample)
+    if sample["release_lo"] or sample["release_hi"]:
+        release = sample["release_lo"], sample["release_hi"]
+        row["release_from_beam"] = interval(*release, sample["edge_lo"], sample["edge_hi"])
+        row["demand_from_release"] = interval(sample["demand_lo"], sample["demand_lo"], *release)
+        row["successor_from_release"] = interval(sample["successor_lo"], sample["successor_hi"], *release)
+        row["refill_count"] = signed(sample["demand_hi"], sample["demand_lo"])
+        row["successor_count"] = signed(sample["successor_hi"], sample["successor_lo"])
+        row["irq_from_release"] = interval(sample["negative_lo"], sample["positive_hi"], *release)
+        if mode_name == "cursor":
+            row["cursor_bytes"] = (sample["demand_value"] - destination
+                                   if sample["demand_value"] >= destination else None)
+    return row
+
+
 def compare(rows, *, reciprocal=False):
     visits = {(r["visit"], r["slot"], r["transfer_name"], r["mode_name"]): r
               for r in rows if not r["errors"] and "refill_count" in r}
@@ -121,28 +144,9 @@ def decode(raw):
             arm = per_visit - 1 - arm
         phase, mode = divmod(arm, len(MODES))
         phase, transfer = divmod(phase, len(TRANSFERS))
-        at = len(ROW_FIELDS)
-        r = dict(zip(ROW_FIELDS, words[:at], strict=True))
-        if (r["visit"], r["slot"], r["transfer"], r["mode"]) != (visit, SLOTS[phase], transfer, mode):
+        if words[:4] != (visit, SLOTS[phase], transfer, mode):
             raise ValueError(f"unexpected DWC1 visit at row {n + 1}")
-        for state in ("before", "after"):
-            r[state] = dict(zip(STATE, words[at:at + len(STATE)], strict=True))
-            at += len(STATE)
-        r.update(zip(AFTER_FIELDS, words[at:at + len(AFTER_FIELDS)], strict=True))
-        sample = dict(zip(SAMPLE_FIELDS, words[at + len(AFTER_FIELDS):], strict=True))
-        r.update(sequence=n + 1, transfer_name=TRANSFERS[transfer], mode_name=MODES[mode], sample=sample)
-        if sample["release_lo"] or sample["release_hi"]:
-            release = sample["release_lo"], sample["release_hi"]
-            r["release_from_beam"] = interval(*release, sample["edge_lo"], sample["edge_hi"])
-            r["demand_from_release"] = interval(sample["demand_lo"], sample["demand_lo"], *release)
-            r["successor_from_release"] = interval(sample["successor_lo"], sample["successor_hi"], *release)
-            r["refill_count"] = signed(sample["demand_hi"], sample["demand_lo"])
-            r["successor_count"] = signed(sample["successor_hi"], sample["successor_lo"])
-            r["irq_from_release"] = interval(sample["negative_lo"], sample["positive_hi"], *release)
-            if mode == MODES.index("cursor"):
-                r["cursor_bytes"] = (sample["demand_value"] - packet["destination"]
-                                     if sample["demand_value"] >= packet["destination"] else None)
-        rows.append(r)
+        rows.append(decode_row(words, n + 1, MODES[mode], packet["destination"]))
     pairs, interactions = compare(rows)
     matched_pairs, matched_interactions = compare(rows, reciprocal=True)
     packet.update(rows=rows, pairs=pairs, interactions=interactions, equal_ri_pairs=matched_pairs,

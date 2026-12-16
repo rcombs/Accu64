@@ -6,6 +6,7 @@
 #include "scratch_code.h"
 #include "sp_dirty_refill_layout.h"
 #include "sp_parcel_refill_layout.h"
+#include "test_policy.h"
 
 #include <libdragon.h>
 #include <stddef.h>
@@ -24,6 +25,12 @@ enum {
 enum { DRY, SINGLE, SPLIT, TRANSFERS };
 enum { CLEAN, DIRTY, CLEAN_ORDERED, DIRTY_ORDERED, CURSOR, MODES };
 enum { BAD_SETUP = 1, BAD_PHASE = 2, BAD_TAG = 4, BAD_CPU = 8, BAD_SP = 16, BAD_IRQ = 32, BAD_DATA = 64 };
+enum { DWB_SCOPE = 1, DWB_MAGIC = 0x44574231, CAUSE_ONLY = MODES };
+enum {
+    DWB_CPU_SLOT = 48, DWB_FIRST_TAP = 1, DWB_TAP_STEP = 5, DWB_TAPS = 15,
+    DWB_POLL_LOOP = 0, DWB_SHAM = -1, DWB_TRAIN = -2, DWB_SAVE = DWB_FIRST_TAP + DWB_TAP_STEP * DWB_TAPS,
+    DWB_CELL = DWB_TAPS + 3, DWB_PER_VISIT = TRANSFERS * 2 * 2 * DWB_CELL, DWB_ROWS = 2 * DWB_PER_VISIT,
+};
 
 static const uint32_t slots[] = {48, 64, 72, 76, 80, 84, 88, 90, 92, 94,
                                  96, 98, 100, 102, 104, 108, 112, 120, 136};
@@ -53,12 +60,20 @@ struct row {
     struct clock_sample sample;
 };
 
+struct cadence_row {
+    struct row capture;
+    uint32_t gap, tap;
+};
+
 struct packet {
     uint32_t magic, version, count, completed, errors, stride, per_visit;
     uint32_t code, live, release, demand_pc, successor_pc, victim, demand, warm;
     uint32_t destination, single_bytes, split_bytes, primer, local, rsp_start, rsp_offer, rsp_break;
     uint32_t beam, age, parked, vi[7];
-    struct row rows[ROWS];
+    union {
+        struct row original[ROWS];
+        struct cadence_row cadence[DWB_ROWS];
+    } rows;
 };
 
 extern const uint32_t accu_dwc_cpu[], accu_dwc_cpu_end[], accu_dwc_sled_end[], accu_dwc_release[];
@@ -88,6 +103,8 @@ _Static_assert(VICTIM % 16 == 0 && (DEMAND ^ VICTIM) == 0x6000 &&
     (WARM & 0x1fff) + 16 <= ((ACCU_SCRATCH_BASE + ACCU_cache_pressure_live_OFFSET) & 0x1fff) &&
     DWC_CODE_BYTES <= ACCU_cache_pressure_code_BYTES &&
     PCR_LOCAL + SPLIT_BYTES + 4 < 4096 && DESTINATION % 2048 == 0, "DWC1 disjoint fixture geometry");
+_Static_assert(sizeof(struct cadence_row) == 248 && sizeof(struct cadence_row) * DWB_ROWS <= sizeof(struct row) * ROWS &&
+    DWB_SAVE < PCR_RSP_TAIL, "DWB1 reciprocal rows and taps fit the DWC1 workspace");
 
 #include "sp_parcel_probe.inc"
 
@@ -105,13 +122,46 @@ static void seed_line(uint32_t address, uint32_t word)
         line[i] = word ^ i;
 }
 
-static bool stage(unsigned bytes)
+static void stage_cadence_rsp(const struct cadence_row *c)
+{
+    volatile uint32_t *const offer = imem + RSP_PC(accu_dwc_rsp_offer) / 4;
+    const unsigned address = accu_dwc_rsp_offer - accu_dwc_rsp - 2;
+    const uint32_t mem = accu_dwc_rsp[address], dram = accu_dwc_rsp[address + 1];
+    offer[-3] = c->gap ? mem : 0;
+    offer[-2] = c->gap ? dram : mem;
+    offer[-1] = c->gap ? 0 : dram;
+    for (unsigned i = 1; i <= DWB_SAVE; ++i)
+        offer[i] = c->tap == DWB_POLL_LOOP ? accu_dwc_rsp_offer[i] : 0;
+    if (c->tap != DWB_POLL_LOOP) {
+        const bool train = c->tap == (uint32_t)DWB_TRAIN;
+        for (unsigned i = DWB_FIRST_TAP; i < DWB_SAVE; i += DWB_TAP_STEP) {
+            offer[i] = train || i == c->tap ? accu_dwc_rsp_offer[1] : 0x34630000u; /* ori $3,$3,0 */
+            offer[i + 2] = 0x00042040u; /* sll $4,$4,1 */
+            offer[i + 4] = train ? 0x00812025u : 0x00802025u; /* or $4,$4,$1 or or $4,$4,$0 */
+        }
+        /* The train publishes its bit mask. A one-shot keeps the original MFC0 result live. */
+        const uint32_t store = train || c->tap == (uint32_t)DWB_SHAM ? 0xac040000u : 0xac010000u;
+        offer[DWB_SAVE] = store | PCR_RSP_POLL_COUNT;
+    }
+}
+
+static void stage_cadence_cpu(bool idle)
+{
+    const uint32_t demand = idle ? 0x02203025u : *accu_dwc_demand; /* or $6,$17,$0 */
+    const uint32_t successor = idle ? 0x0260c025u : *accu_dwc_successor; /* or $24,$19,$0 */
+    accu_install_code((void *)CPU_PC(accu_dwc_demand), &demand, sizeof demand);
+    accu_install_code((void *)CPU_PC(accu_dwc_successor), &successor, sizeof successor);
+}
+
+static bool stage(unsigned bytes, const struct cadence_row *cadence)
 {
     if (sp[5] | sp[6])
         return false;
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
         SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
     *pc = PCR_RSP_START;
+    if (cadence)
+        stage_cadence_rsp(cadence);
     imem[RSP_PC(accu_dwc_rsp_length) / 4] = (*accu_dwc_rsp_length & 0xffff0000) | (bytes ? bytes - 1 : SPLIT_BYTES - 1);
     imem[RSP_PC(accu_dwc_rsp_offer) / 4] = bytes ? *accu_dwc_rsp_offer ^ (1 << 11) : 0;
     dmem[(PCR_RSP_SAVED + 16) / 4] = DESTINATION;
@@ -172,7 +222,8 @@ static void check_payload(struct row *r, unsigned bytes, bool cursor)
     r->guard_errors = bad;
     if (bad)
         r->errors |= BAD_DATA;
-    if (r->sample.successor.value != DWC_VICTIM_WORD &&
+    const uint32_t successor = r->mode == CAUSE_ONLY ? r->sample.next : DWC_VICTIM_WORD;
+    if (r->sample.successor.value != successor &&
         (cursor || r->mode != DIRTY_ORDERED || r->sample.successor.value != OLD))
         r->errors |= BAD_CPU;
 }
@@ -182,16 +233,19 @@ static inline bool valid_tag(uint32_t tag, uint32_t address)
     return (tag & 0xffffffc0u) == ((address & ~0xfffu) >> 4 | 0xc0u);
 }
 
-static void capture(struct row *r)
+static void capture(struct row *r, const struct cadence_row *cadence)
 {
-    const bool cursor = r->mode == CURSOR, dirty = r->mode & 1;
+    const bool cursor = r->mode == CURSOR, idle = r->mode == CAUSE_ONLY;
+    const bool dirty = r->mode == DIRTY || r->mode == DIRTY_ORDERED;
     const bool ordered = r->mode == CLEAN_ORDERED || r->mode == DIRTY_ORDERED;
     const unsigned bytes = lengths[r->transfer];
-    if (!parked() || (*mi & (MI_SP | MI_DP)) || !stage(bytes)) {
+    if (!parked() || (*mi & (MI_SP | MI_DP)) || !stage(bytes, cadence)) {
         r->errors = BAD_SETUP;
         return;
     }
 
+    if (cadence)
+        stage_cadence_cpu(idle);
     r->before = sp_snapshot();
     r->ri_before = *ri;
     dwc_live = (struct clock_sample){
@@ -221,21 +275,24 @@ static void capture(struct row *r)
     r->ack = *mi;
 
     const struct clock_sample *const s = &r->sample;
+    const uint32_t max_busy = !bytes || (cadence && cadence->tap == (uint32_t)DWB_SHAM) ? 0 :
+        cadence && cadence->tap == (uint32_t)DWB_TRAIN ? (1u << DWB_TAPS) - 1 :
+        cadence && cadence->tap != DWB_POLL_LOOP ? 1 : 200;
     if ((r->before.status & 15) != 1 || (r->after.status & 15) != 3 ||
         r->before.pc != PCR_RSP_START || r->after.pc != RSP_PC(accu_dwc_rsp_break) + 4 ||
         r->after.rd != r->before.rd ||
         (bytes && (r->after.mem != PCR_LOCAL + bytes || r->after.dram != DESTINATION + bytes || r->after.wr != 0xff8)) ||
         (!bytes && ((r->after.mem != r->before.mem && r->after.mem != PCR_LOCAL) ||
                     (r->after.dram != r->before.dram && r->after.dram != DESTINATION) || r->after.wr != r->before.wr)) ||
-        (bytes ? r->busy_polls > 200 : r->busy_polls != 0))
+        r->busy_polls > max_busy)
         r->errors |= BAD_SP;
     if ((s->raw_mi.value & (MI_SP | MI_DP)) != MI_SP || (r->ack & (MI_SP | MI_DP)) ||
         !(s->cause & 0x400) || s->irq_positive.hi - s->release.hi >= PCR_IRQ_LIMIT)
         r->errors |= BAD_IRQ;
-    if (!valid_tag(s->tag_before, VICTIM) || !valid_tag(s->tag_after, cursor ? VICTIM : DEMAND))
+    if (!valid_tag(s->tag_before, VICTIM) || !valid_tag(s->tag_after, cursor || idle ? VICTIM : DEMAND))
         r->errors |= BAD_TAG;
     if (s->cached_victim != DWC_VICTIM_WORD || s->pre_backing != (dirty ? OLD : DWC_VICTIM_WORD) ||
-        (!cursor && s->demand.value != DEMAND_WORD) ||
+        (!cursor && s->demand.value != (idle ? s->address : DEMAND_WORD)) ||
         (cursor && s->demand.value != r->before.dram &&
          (s->demand.value & 7 || s->demand.value - DESTINATION > bytes)))
         r->errors |= BAD_CPU;
@@ -255,6 +312,54 @@ static void capture(struct row *r)
         check_payload(r, bytes, cursor);
 }
 
+static void capture_cadence(struct cadence_row *c, unsigned visit, unsigned arm)
+{
+    const unsigned shape = arm / DWB_CELL, cut = arm % DWB_CELL;
+    *c = (struct cadence_row){
+        .capture = {
+            .visit = visit, .slot = DWB_CPU_SLOT, .transfer = shape / 4,
+            .mode = shape & 1 ? CLEAN_ORDERED : CAUSE_ONLY,
+        },
+        .gap = shape / 2 % 2,
+        .tap = !cut ? DWB_POLL_LOOP : cut == DWB_CELL - 1 ? (uint32_t)DWB_SHAM :
+            cut == DWB_CELL - 2 ? (uint32_t)DWB_TRAIN :
+            DWB_FIRST_TAP + DWB_TAP_STEP * (cut - 1),
+    };
+    capture(&c->capture, c);
+}
+
+static void score_cadence(struct accu_result *result, const struct packet *p)
+{
+    /* Positive samples from the original loop, separate taps, and fixed-cadence train. */
+    static const uint8_t quiet_counts[TRANSFERS][3] = {{0, 0, 0}, {3, 5, 5}, {4, 7, 6}};
+    for (unsigned base = 0; base < p->count; base += DWB_CELL) {
+        const struct cadence_row *const group = &p->rows.cadence[base];
+        const unsigned transfer = group[0].capture.transfer;
+        if (group[0].capture.mode != CAUSE_ONLY) {
+            if (transfer == SPLIT) {
+                const unsigned loop = group[0].tap == DWB_POLL_LOOP ? 0 : DWB_CELL - 1;
+                accu_timing_check(result, group[loop].capture.busy_polls, 7, 7);
+            }
+            continue;
+        }
+        int32_t repeated = 0, independent = 0, train = 0;
+        for (unsigned i = 0; i < DWB_CELL; ++i) {
+            const struct cadence_row *const r = &group[i];
+            if (r->tap == DWB_POLL_LOOP)
+                repeated = r->capture.busy_polls;
+            else if (r->tap == (uint32_t)DWB_TRAIN) {
+                for (uint32_t bits = r->capture.busy_polls; bits; bits >>= 1)
+                    train += bits & 1;
+            } else if (r->tap != (uint32_t)DWB_SHAM)
+                independent += r->capture.busy_polls;
+        }
+        const uint8_t *const expected = quiet_counts[transfer];
+        accu_timing_check(result, repeated, expected[0], expected[0]);
+        accu_timing_check(result, independent, expected[1], expected[1]);
+        accu_timing_check(result, train, expected[2], expected[2]);
+    }
+}
+
 static void dirty_refill(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
@@ -266,9 +371,12 @@ static void dirty_refill(struct accu_result *result)
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
 
+    const bool cadence = accu_test_argument() == DWB_SCOPE;
+    const unsigned per_visit = cadence ? DWB_PER_VISIT : PER_VISIT;
     struct packet *const p = &report;
     *p = (struct packet){
-        .magic = DWC_MAGIC, .version = 1, .count = ROWS, .stride = sizeof(struct row), .per_visit = PER_VISIT,
+        .magic = cadence ? DWB_MAGIC : DWC_MAGIC, .version = 1, .count = 2 * per_visit,
+        .stride = cadence ? sizeof(struct cadence_row) : sizeof(struct row), .per_visit = per_visit,
         .code = CPU_PC(accu_dwc_cpu), .live = (uintptr_t)&dwc_live, .release = CPU_PC(accu_dwc_release),
         .demand_pc = CPU_PC(accu_dwc_demand), .successor_pc = CPU_PC(accu_dwc_successor),
         .victim = VICTIM, .demand = DEMAND, .warm = WARM, .destination = DESTINATION,
@@ -287,29 +395,46 @@ static void dirty_refill(struct accu_result *result)
         imem[PCR_RSP_START / 4 + i] = accu_dwc_rsp[i];
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_dwc_cpu, DWC_CODE_BYTES);
 
-    for (unsigned i = 0; i < ROWS; ++i) {
-        const unsigned ordinal = i % PER_VISIT, visit = i / PER_VISIT;
-        const unsigned arm = visit ? PER_VISIT - 1 - ordinal : ordinal;
-        struct row *const r = &p->rows[p->completed++];
-        *r = (struct row){
-            .visit = visit, .slot = slots[arm / (TRANSFERS * MODES)],
-            .transfer = arm / MODES % TRANSFERS, .mode = arm % MODES,
-        };
-        capture(r);
+    for (unsigned i = 0; i < p->count; ++i) {
+        const unsigned ordinal = i % per_visit, visit = i / per_visit;
+        const unsigned arm = visit ? per_visit - 1 - ordinal : ordinal;
+        struct row *const r = cadence ? &p->rows.cadence[i].capture : &p->rows.original[i];
+        ++p->completed;
+        if (cadence) {
+            capture_cadence(&p->rows.cadence[i], visit, arm);
+        } else {
+            *r = (struct row){
+                .visit = visit, .slot = slots[arm / (TRANSFERS * MODES)],
+                .transfer = arm / MODES % TRANSFERS, .mode = arm % MODES,
+            };
+            capture(r, NULL);
+        }
         p->errors |= r->errors;
         if (r->errors & (BAD_SETUP | BAD_SP | BAD_IRQ))
             break;
     }
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(DWC_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
+    accu_probe_capture(DWC_ID, p, offsetof(struct packet, rows) + p->completed * p->stride);
     accu_exact(result, p->errors, 0);
-    if (!p->errors)
+    if (!p->errors) {
         accu_exact(result, p->completed, p->count);
+        if (cadence && p->completed == p->count)
+            score_cadence(result, p);
+    }
 }
+
+static const struct accu_parameter_range dwc_ranges[] = {
+    {0, 0, 1, "Dirty refill and write continuation"},
+    {DWB_SCOPE, DWB_SCOPE, 1, "Outgoing SP BUSY cadence"},
+};
+static const struct accu_parameters dwc_parameters = {
+    .ranges = dwc_ranges, .range_count = sizeof dwc_ranges / sizeof dwc_ranges[0],
+};
+const struct accu_test_meta accu_meta_1535 = {.parameters = &dwc_parameters};
 
 ACCU_TEST_TABLE(accu_sp_dirty_refill_tests) = {
     ACCU_ON_DEMAND(DWC_ID, "sp.dirty-refill-write-continuation", dirty_refill,
-                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1535),
     {0},
 };
