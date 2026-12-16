@@ -186,4 +186,21 @@ accu_sim_load:
     .endif
     .space 32                  /* Warm the same adjacent line in all arms. */
 accu_sim_target_end:
+    .section .rodata.accu64.after_scopes.final.132.sp_instruction_parcel_edge,"a",@progbits
+    .balign 32
+    .globl accu_sim_prior, accu_sim_prior_end
+accu_sim_prior:
+    /* Replace the last eight sled NOPs in the independent predecessor arms. */
+    lw      $t8,SIM_PRIOR($s0)
+    mfc0    $t4,$9
+    lw      $t9,0($t8)
+    addu    $t9,$t9,$zero
+    mfc0    $t5,$9
+    sw      $t4,SIM_PRIOR+4($s0)
+    sw      $t5,SIM_PRIOR+8($s0)
+    sw      $t9,SIM_PRIOR+12($s0)
+accu_sim_prior_end:
+    .if accu_sim_prior_end - accu_sim_prior != 4 * SIM_PRIOR_WORDS
+    .error "SIM predecessor must occupy exactly eight sled slots"
+    .endif
     .set pop

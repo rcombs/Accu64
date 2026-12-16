@@ -17,5 +17,7 @@
 #define SIM_TAGS 96
 #define SIM_SAVED_TAGS 120
 #define SIM_SAVED 128
+#define SIM_PRIOR 208
+#define SIM_PRIOR_WORDS 8
 
 #endif
