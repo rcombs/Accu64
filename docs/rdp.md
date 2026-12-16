@@ -9876,3 +9876,35 @@ instruction PCs and matched marker pairs.
 python3 -B tools/scope_mailbox.py select accu64.z64 spa1.z64 1510 00000045
 python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
 ```
+
+### PIE1 primed instruction refill edges
+
+Select **Primed instruction refill edges** under #1510 or send
+`RUN 1510 00000046` followed by `RAW 1510`. PIE1 runs UPR1's
+bracketed predecessor LW and its ORI control before the same
+I-cache conflict. The predecessor PC is `0x801ea4e8`, the target
+is `0x440000`, and the conflicting tag comes from `0x444000`.
+The next I-cache line at `0x440020` stays warm. The CPU and
+RSP use the UPR1 release and observation code with H_START
+closed and DPC parked.
+
+With the 320-byte read active and prime at `0x440180`, PIE1
+visits every sled slot from 16 through 64. Slot 16 enters at the
+first instruction of the preserved priming sequence. Entering
+at a lower slot would skip part of that sequence. The adjacent
+prime at `0x440980` spans slots 16–28 and 36–54 with the same data
+and measured load at physical `0x440100`. Dry controls cover both
+primes at 16, 17, 21, 24, 40, 44, 45, 48 and 52. This retains all
+four original UPR1 slots in each of its eight conditions.
+
+The packet contains 198 visits in each direction. It retains the
+raw beam, RI, Count stamps, SP poll count, IRQ and ACK, cache tags
+and DMA guards. The decoder reports branch-to-entry CPU clocks
+from the Count pairs and compares controls with intersecting
+realized release and conflict openings. It keeps the Count halves
+and equal-RI status visible for each comparison. Timing is diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pie1.z64 1510 00000046
+python3 -B tools/check_uncached_prior_row.py mailbox.bin > decoded.json
+```
