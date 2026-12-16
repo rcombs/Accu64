@@ -9990,6 +9990,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mcr1.z64 1534
 python3 -B tools/check_rdp_mixed_refills.py mailbox.bin > decoded.json
 ```
 
+### MCR2 mixed refills with depth and color placement
+
+Select **rdp.mixed-refill-depth-placement** (#1537) or send
+`RUN 1537` followed by `RAW 1537`. MCR2 uses the MCR1 installed
+sampler, 64 instruction targets and 64 dependent loads at the
+original addresses. It uses the close four-instruction route,
+the same halfline-192 gate and the same 16-draw list at
+physical `0x500000`. The NOP control retains the list size and
+FullSync. Both visible and closed H_START use the six CPU
+controls, with forward and reverse visits to all 96 conditions.
+
+Only the color image moves, from physical `0x508000` to
+`0x1a8000`, across the 4 MiB boundary with the low 16 address
+bits preserved. The depth plane stays at `0x3c8000`, the texture
+at `0x555000`, and the scanout source at `0x560000`. Z compare
+and update switch together. Primitive depth commands, color
+format, blending and color image reads stay fixed. The guest
+expects identical painted color and intact surface guards.
+Depth must remain clear with Z off and change in the painted
+area with Z on.
+
+The packet retains raw Count around the VI edge and END, the CPU
+interval, and the two DPC CURRENT, BUSY, VI and raw MI cuts.
+The first device cut is scheduled 384 Count before the CPU
+opening. RI is sampled before launch and after completion.
+A live visit requires nonterminal CURRENT, busy DPC and clear
+MI.DP at both cuts, followed by completion and ACK. The
+decoder reports the signed live and NOP interactions and their
+difference, and the depth and placement contrasts with the
+intersection of their realized apertures and the equal-RI
+status. Timing remains diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mcr2.z64 1537
+python3 -B tools/check_rdp_mixed_refill_depth.py mailbox.bin > decoded.json
+```
+
 ### DWC1 dirty refill during an outgoing SP continuation
 
 Select **sp.dirty-refill-write-continuation** (#1535), or send
