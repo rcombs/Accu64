@@ -71,6 +71,7 @@ static const struct accu_parameter_range ranges_1510[] = {
     {ACCU_RDP_PUBLICATION_SP_LINE_EDGE, ACCU_RDP_PUBLICATION_SP_LINE_EDGE, 1, "SP row widths at the VI line edge"},
     {ACCU_RDP_PUBLICATION_SP_THIRD_ADDRESS, ACCU_RDP_PUBLICATION_SP_THIRD_ADDRESS, 1, "Third SP address-write order"},
     {ACCU_RDP_PUBLICATION_SP_INSTRUCTION_EDGE, ACCU_RDP_PUBLICATION_SP_INSTRUCTION_EDGE, 1, "Instruction refill at SP parcel edges"},
+    {ACCU_RDP_PUBLICATION_SP_LOCAL_TAP, ACCU_RDP_PUBLICATION_SP_LOCAL_TAP, 1, "SP BUSY and DMEM tap timing"},
 };
 
 static const struct accu_parameters parameters_1510 = {

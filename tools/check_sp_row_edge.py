@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode RWE1 SP row-width visits at a native VI line edge."""
+"""Decode RWE1 line-edge and SLT1 RSP local-tap timing visits."""
 
 import argparse
 from hashlib import sha256
@@ -30,6 +30,15 @@ SCALAR = ((128, 1), (200, 1), (200, 0))
 POLL_ARMS = len(WIDTHS) * len(AGES) * len(CUTS)
 ARMS = POLL_ARMS + len(SCALAR)
 PER_VISIT = 2 * ARMS
+LOCAL_WIDTHS = (32, 128, 200)
+LOCAL_GAPS = (4, 20, 192)
+LOCAL_OPS = ("nop", "busy", "dmem")
+LOCAL_TAPS = len(LOCAL_GAPS) * len(LOCAL_OPS)
+LOCAL_PER_WIDTH = 2 * LOCAL_TAPS + 2
+LOCAL_REPEATS = 2
+LOCAL_PER_VISIT = len(LOCAL_WIDTHS) * LOCAL_PER_WIDTH * LOCAL_REPEATS
+NO_TOUCH = 6
+FIRST_TAP = 7
 
 
 def expected(index):
@@ -47,20 +56,38 @@ def expected(index):
     return visit, arm, visible, profile, cut, AGES[age], WIDTHS[profile], 1 + (profile == 2), n
 
 
+def expected_local(index):
+    visit, arm = divmod(index, LOCAL_PER_VISIT)
+    if visit:
+        arm = LOCAL_PER_VISIT - 1 - arm
+    profile, mode = divmod(arm // LOCAL_REPEATS, LOCAL_PER_WIDTH)
+    if mode < 2 * LOCAL_TAPS:
+        cut = FIRST_TAP + mode % LOCAL_TAPS
+        direction = int(mode < LOCAL_TAPS)
+    else:
+        cut = 0 if mode == 2 * LOCAL_TAPS else NO_TOUCH
+        direction = 1
+    return visit, arm, 0, profile, cut, 1152, LOCAL_WIDTHS[profile], direction, 64
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
     if len(raw) < HEADER.size:
-        raise ValueError("short RWE1 header")
+        raise ValueError("short RWE1/SLT1 header")
     h = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, 56, 0, "RWE1"):
-        raise ValueError("expected the #1510 RWE1 mailbox")
+    local = h["magic"] == 0x534c5431
+    magic, parameter, name, per_visit = (0x534c5431, 59, "SLT1", LOCAL_PER_VISIT) if local else (
+        0x52574531, 56, "RWE1", PER_VISIT)
+    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (
+            1510, parameter, 0, name):
+        raise ValueError(f"expected the #1510 {name} mailbox")
     if (h["magic"], h["version"], h["count"], h["stride"], h["per_visit"]) != (
-            0x52574531, 1, 2 * PER_VISIT, ROW.size, PER_VISIT):
-        raise ValueError("unexpected RWE1 format")
+            magic, 1, 2 * per_visit, ROW.size, per_visit):
+        raise ValueError(f"unexpected {name} format")
     if h["completed"] > h["count"] or len(raw) != HEADER.size + h["completed"] * ROW.size:
-        raise ValueError("invalid RWE1 packet length")
+        raise ValueError(f"invalid {name} packet length")
 
     rows = []
     common_length = len(ROW_FIELDS + CLOCK_FIELDS + EXTRA)
@@ -72,15 +99,24 @@ def decode(raw):
         r.update(zip(EXTENSION, values[-len(EXTENSION):], strict=True))
         r["polls"] = list(values[common_length:common_length + 64])
         fields = "visit arm visible profile cut release_age width direction repetitions".split()
-        if tuple(r[key] for key in fields) != expected(index):
-            raise ValueError(f"wrong RWE1 reciprocal order at row {index + 1}")
+        if tuple(r[key] for key in fields) != (expected_local(index) if local else expected(index)):
+            raise ValueError(f"wrong {name} reciprocal order at row {index + 1}")
         r["clock"] = s
-        r["observer"] = (*CUTS, "scalar")[r["cut"]]
+        cut = r["cut"]
+        if local:
+            r["repeat"] = r["arm"] % LOCAL_REPEATS
+        if cut >= FIRST_TAP:
+            gap, operation = divmod(cut - FIRST_TAP, len(LOCAL_OPS))
+            r["observer"] = LOCAL_OPS[operation]
+            r["tap_slot"] = LOCAL_GAPS[gap]
+        else:
+            r["observer"] = (*CUTS, "scalar", "scalar-after-poll")[cut]
         r["addresses"] = [h["source"] ^ (h["toggle"] if i % 2 else 0) for i in range(r["descriptors"])]
         if s["stage"] == 3:
             describe_timing(r)
         rows.append(r)
-    return dict(h, rows=rows, sha256=sha256(raw).hexdigest(), comparisons=compare(rows))
+    return dict(h, rows=rows, sha256=sha256(raw).hexdigest(),
+                comparisons=compare_local(rows) if local else compare(rows))
 
 
 def describe_timing(r):
@@ -96,7 +132,7 @@ def describe_timing(r):
     # each interval independently and any variation between the two.
     r["line194_estimate"] = [min(x[0] for x in r["line_periods"]), max(x[1] for x in r["line_periods"])]
     r["interrupt_from_estimated_line194"] = delta(r["interrupt"], r["line194_estimate"])
-    if r["cut"] <= 2:
+    if r["cut"] <= 2 or r["cut"] == NO_TOUCH:
         poll_total = sum(r["polls"])
         peak = max(r["polls"])
         r["total_polls_including_clear"] = poll_total
@@ -184,21 +220,76 @@ def compare(rows):
     return comparisons
 
 
+def compare_local(rows):
+    taps, polled = {}, {}
+    for r in rows:
+        if r["errors"] or "elapsed" not in r:
+            continue
+        key = (r["visit"], r["width"], r["ri_before"])
+        if "tap_slot" in r:
+            group = taps.setdefault((*key, r["tap_slot"]), {})
+            group.setdefault((r["direction"], r["observer"]), []).append(r)
+        else:
+            group = polled.setdefault(key, {})
+            group.setdefault(r["cut"], []).append(r)
+
+    comparisons = []
+    for (visit, width, ri, gap), group in taps.items():
+        keys = tuple((state, operation) for state in (0, 1) for operation in LOCAL_OPS)
+        if set(group) != set(keys):
+            continue
+        for index, samples in enumerate(zip(*(group[key] for key in keys))):
+            idle_nop, idle_busy, idle_dmem, live_nop, live_busy, live_dmem = samples
+            common = dict(visit=visit, width=width, ri=ri, pair=index, tap_slot=gap)
+            for operation, idle, live in (("busy", idle_busy, live_busy), ("dmem", idle_dmem, live_dmem)):
+                idle_cost = delta(idle["elapsed"], idle_nop["elapsed"])
+                live_cost = delta(live["elapsed"], live_nop["elapsed"])
+                comparisons.append(dict(common, observer=operation, live_minus_nop=live_cost,
+                                        inert_minus_nop=idle_cost,
+                                        live_minus_inert_operand_cost=delta(live_cost, idle_cost),
+                                        arms=[r["arm"] for r in (live, live_nop, idle, idle_nop)],
+                                        release_overlap=shared(*(r["release"] for r in (live, live_nop, idle, idle_nop)))))
+            comparisons.append(dict(common, observer="busy-minus-dmem",
+                                    live_elapsed=delta(live_busy["elapsed"], live_dmem["elapsed"]),
+                                    inert_elapsed=delta(idle_busy["elapsed"], idle_dmem["elapsed"]),
+                                    arms=[r["arm"] for r in (live_busy, live_dmem, idle_busy, idle_dmem)],
+                                    release_overlap=shared(*(r["release"] for r in (live_busy, live_dmem, idle_busy, idle_dmem)))))
+    for (visit, width, ri), group in polled.items():
+        if set(group) != {0, NO_TOUCH}:
+            continue
+        for index, (original, scalar) in enumerate(zip(group[0], group[NO_TOUCH])):
+            comparisons.append(dict(visit=visit, width=width, ri=ri, pair=index, observer="scalar-after-poll",
+                                    scalar_minus_dmem_elapsed=delta(scalar["elapsed"], original["elapsed"]),
+                                    scalar_minus_dmem_polls=scalar["total_polls_including_clear"]
+                                    - original["total_polls_including_clear"],
+                                    scalar_minus_dmem_residual_x2=delta(scalar["elapsed_minus_4_5_total_polls_x2"],
+                                                                       original["elapsed_minus_4_5_total_polls_x2"]),
+                                    arms=[scalar["arm"], original["arm"]],
+                                    release_overlap=shared(scalar["release"], original["release"])))
+    return comparisons
+
+
 def check(report):
+    local_scope = report["magic"] == 0x534c5431
+    name = "SLT1" if local_scope else "RWE1"
     failed = [(r["arm"], r["visit"], hex(r["errors"])) for r in report["rows"] if r["errors"]]
     if report["errors"] or failed or report["completed"] != report["count"]:
-        raise ValueError(f"RWE1 completed {report['completed']}/{report['count']}, flags "
+        raise ValueError(f"{name} completed {report['completed']}/{report['count']}, flags "
                          f"{report['errors']:#x}, rows {failed}")
     fields = "source toggle local scalar_local scalar_stride scalar_delay sp_start sp_offer sp_poll sp_break line hsync leap vsync".split()
     if tuple(report[key] for key in fields) != (
-            0x460040, 1024, 0x400, 0x800, 256, 96, 0x500, 0x530, 0x544, 0x594, 192, 3093, 0x0c150c15, 525):
-        raise ValueError("RWE1 placement or video clock differs")
+            0x460040, 1024, 0x400, 0x800, 256, 288 if local_scope else 96, 0x500, 0x530, 0x544,
+            0x594, 192, 3093, 0x0c150c15, 525):
+        raise ValueError(f"{name} placement or video clock differs")
+    if local_scope and report["scalar_break"] != 0x9d8:
+        raise ValueError("SLT1 resident worker layout differs")
     for r in report["rows"]:
         cut, reps, n = r["cut"], r["repetitions"], r["descriptors"]
-        polled = cut <= 2
+        polled = cut <= 2 or cut == NO_TOUCH
+        scalar = cut == 5 or cut >= FIRST_TAP
         marker = cut in (3, 4)
-        local = report["scalar_local"] + ((reps - 1) % 8) * report["scalar_stride"] if cut == 5 else report["local"]
-        pc = (report["scalar_break"] if cut == 5 else report["sp_offer"] + 4 * (cut == 4)
+        local = report["scalar_local"] + ((reps - 1) % 8) * report["scalar_stride"] if scalar else report["local"]
+        pc = (report["scalar_break"] if scalar else report["sp_offer"] + 4 * (cut == 4)
               if marker else report["sp_break"])
         if (r["setup"] != 3 or r["clock"]["stage"] != 3 or not r["clock"]["iterations"] or
                 r["groups"] != (0 if marker else reps) or r["bad_payload"] or
@@ -213,7 +304,7 @@ def check(report):
                 (n and (r["sp_dram"] != r["addresses"][-1] + r["width"] or
                         r["sp_mem"] != (local + r["width"]) & 0xff8 or
                         (r["sp_rd"], r["sp_wr"]) != (0xff8, 0xff8)))):
-            raise ValueError(f"RWE1 functional guard at visit {r['visit']} arm {r['arm']}")
+            raise ValueError(f"{name} functional guard at visit {r['visit']} arm {r['arm']}")
 
 
 def main():

@@ -4,15 +4,25 @@
 #define RWE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.130.sp_row_edge_c")))
 
 enum { RWE_FULL, RWE_PREFIX_BEFORE, RWE_PREFIX_AFTER, RWE_OFFER_BEFORE, RWE_OFFER_AFTER, RWE_CUTS,
-       RWE_SCALAR = RWE_CUTS };
+       RWE_SCALAR = RWE_CUTS, SLT_SCALAR_AFTER_POLL, SLT_FIRST_TAP };
 enum {
     RWE_MAGIC = 0x52574531, /* RWE1 */
+    SLT_MAGIC = 0x534c5431, /* SLT1 */
     RWE_EMPTY_V = 0x03ff0000, RWE_WINDOWS = 2, RWE_AGES = 3, RWE_WIDTHS = 3,
     RWE_SCALAR_ARMS = 3, RWE_ARMS = RWE_AGES * RWE_WIDTHS * RWE_CUTS + RWE_SCALAR_ARMS,
     RWE_PER_VISIT = RWE_WINDOWS * RWE_ARMS, RWE_VISITS = VISITS * RWE_PER_VISIT,
     RWE_PAGE_BYTES = 2048,
+    SLT_GAPS = 3, SLT_OPS = 3, SLT_TAPS = SLT_GAPS * SLT_OPS,
+    SLT_PER_WIDTH = SLT_TAPS * 2 + 2, SLT_REPEATS = 2,
+    SLT_PER_VISIT = RWE_WIDTHS * SLT_PER_WIDTH * SLT_REPEATS, SLT_VISITS = VISITS * SLT_PER_VISIT,
+    SLT_WORD = 0x91b35d6f,
 };
 static const unsigned rwe_widths[RWE_WIDTHS] RWE_DATA = {32, 200, 272};
+static const unsigned slt_widths[RWE_WIDTHS] RWE_DATA = {32, 128, 200};
+static const unsigned slt_gaps[SLT_GAPS] RWE_DATA = {4, 20, 192};
+static const uint32_t slt_ops[SLT_OPS] RWE_DATA = {
+    0, 0x40093000u, 0x8c090000u | SLT_LOCAL_TAP, /* NOP, MFC0 t1,BUSY, LW t1,tap(zero) */
+};
 static const int rwe_shifts[RWE_AGES] RWE_DATA = {-384, 0, 384};
 /* Short replays covering the expected nominal line-194 crossing.
    The decoder retains the actual edge-relative samples from these replays. */
@@ -34,11 +44,12 @@ struct rwe_packet {
     uint32_t code, live, source, toggle, local, scalar_local, scalar_stride, scalar_delay;
     uint32_t sp_start, sp_offer, sp_poll, sp_break, scalar_break;
     uint32_t line, command, scan, scan_hash, hsync, leap, vsync;
-    struct rwe_row rows[RWE_VISITS];
+    struct rwe_row rows[SLT_VISITS];
 };
 
 extern const uint32_t accu_sustained_end_age[], accu_sustained_pre_age[], accu_sustained_sp_age[];
 extern const uint32_t accu_rwe_scalar[], accu_rwe_scalar_offer[], accu_rwe_scalar_break[], accu_rwe_scalar_end[];
+extern const uint32_t accu_slt_worker[], accu_slt_offer[], accu_slt_break[], accu_slt_end[];
 
 #define rwe_report (*(struct rwe_packet *)ACCU_SCRATCH(probe_packet))
 
@@ -48,6 +59,20 @@ _Static_assert(RWS_OFFSET + 1024 + 272 <= RWE_PAGE_BYTES &&
     RWE_SCALAR_LOCAL + RWE_SCALAR_SLOTS * RWE_SCALAR_STRIDE == 4096 &&
     RWE_SCALAR_LOCAL > RWS_LOCAL + RWS_MAX_BYTES && SCA_CODE_BYTES <= ACCU_cache_pressure_code_BYTES,
     "RWE1 resident and backing bounds");
+_Static_assert(RWE_VISITS <= SLT_VISITS &&
+    SLT_LOCAL_TAP > RWS_LOCAL + RWS_MAX_BYTES &&
+    SLT_LOCAL_TAP + 4 < RWE_SCALAR_LOCAL && 192 < SLT_DELAY_SLOTS,
+    "SLT1 packet size and a local tap clear of all destinations");
+
+static inline bool rwe_scalar(unsigned cut)
+{
+    return cut == RWE_SCALAR || cut >= SLT_FIRST_TAP;
+}
+
+static inline bool rwe_polled(unsigned cut)
+{
+    return cut <= RWE_PREFIX_AFTER || cut == SLT_SCALAR_AFTER_POLL;
+}
 
 static RWE_CODE void rwe_install_cpu(int shift)
 {
@@ -81,13 +106,26 @@ static RWE_CODE void rwe_stage_worker(const struct rwe_row *row)
 {
     volatile uint32_t *const imem = (void *)0xa4001000u;
     const unsigned offer = rws_sp_pc(accu_rws_issue) / 4;
-    if (row->cut == RWE_SCALAR) {
-        for (unsigned i = 0; i < accu_rwe_scalar_end - accu_rwe_scalar; ++i)
-            imem[SCA_RSP_PC / 4 + i] = accu_rwe_scalar[i];
+    if (rwe_scalar(row->cut)) {
+        const bool tap = row->cut >= SLT_FIRST_TAP;
+        const uint32_t *const body = tap ? accu_slt_worker : accu_rwe_scalar;
+        const uint32_t *const end = tap ? accu_slt_end : accu_rwe_scalar_end;
+        for (unsigned i = 0; i < end - body; ++i)
+            imem[SCA_RSP_PC / 4 + i] = body[i];
         if (row->base.direction == RWS_DRY)
-            imem[SCA_RSP_PC / 4 + (accu_rwe_scalar_offer - accu_rwe_scalar)] = 0;
+            imem[offer] = 0;
         for (unsigned i = RWE_SCALAR_LOCAL / 4; i < 4096 / 4; ++i)
             sca_dmem[i] = sca_write_word(i);
+        if (tap) {
+            const unsigned selection = row->cut - SLT_FIRST_TAP;
+            imem[offer + 1 + slt_gaps[selection / SLT_OPS]] = slt_ops[selection % SLT_OPS];
+            sca_dmem[SLT_LOCAL_TAP / 4] = SLT_WORD;
+        }
+    } else if (row->cut == SLT_SCALAR_AFTER_POLL) {
+        /* Keep the poll log, arithmetic slots and register dependencies. */
+        const unsigned after_pad = rws_sp_pc(accu_rws_after_pad) / 4;
+        imem[after_pad + 1] = 0x00004821u; /* ADDU t1,zero,zero */
+        imem[after_pad + 2] = 0x00005021u; /* ADDU t2,zero,zero */
     } else if (row->cut == RWE_OFFER_BEFORE || row->cut == RWE_OFFER_AFTER) {
         /* Stop in the length slot or the immediately following slot.
            The latter keeps the real offer, so DMA can outlive BREAK. */
@@ -100,7 +138,7 @@ static RWE_CODE void rwe_payload(struct rwe_row *row, const struct rws_sequence 
 {
     struct rws_row *const b = &row->base;
     struct sdc_row *const r = &b->run;
-    const bool scalar = row->cut == RWE_SCALAR, read = b->direction == RWS_READ, write = b->direction == RWS_WRITE;
+    const bool scalar = rwe_scalar(row->cut), read = b->direction == RWS_READ, write = b->direction == RWS_WRITE;
     const unsigned words = b->width / 4;
     const unsigned n = b->repetitions;
     const uint32_t last = n ? rws_source(seq, n - 1) : seq->start;
@@ -108,11 +146,11 @@ static RWE_CODE void rwe_payload(struct rwe_row *row, const struct rws_sequence 
     const volatile uint32_t *const local = sca_dmem + local_base;
     unsigned bad = (local[-1] != SCA_GUARD) + (local[RWS_MAX_BYTES / 4] != SCA_GUARD);
     uint32_t sum = 0;
-    const bool polled = row->cut <= RWE_PREFIX_AFTER;
+    const bool polled = rwe_polled(row->cut);
     for (unsigned i = 0; i < RWS_ROWS; ++i) {
         b->polls[i] = sca_dmem[RWS_POLLS / 4 + i];
         bad += !!b->polls[i] != (polled && i < n);
-        if (polled && i < n) {
+        if (polled && row->cut != SLT_SCALAR_AFTER_POLL && i < n) {
             const uint32_t address = rws_source(seq, i);
             sum += read ? rwp_source_word(address) + rwp_source_word(address + b->width - 4) :
                           sca_write_word(0) + sca_write_word(words - 1);
@@ -121,6 +159,8 @@ static RWE_CODE void rwe_payload(struct rwe_row *row, const struct rws_sequence 
     for (unsigned i = 0; i < RWS_MAX_BYTES / 4; ++i)
         bad += local[i] != (!scalar && read && n && i < words ? rwp_source_word(last + 4 * i) : sca_write_word(i));
     if (scalar) {
+        if (row->cut >= SLT_FIRST_TAP)
+            bad += sca_dmem[SLT_LOCAL_TAP / 4] != SLT_WORD;
         for (unsigned slot = 0; slot < RWE_SCALAR_SLOTS; ++slot) {
             const unsigned start = (RWE_SCALAR_LOCAL + slot * RWE_SCALAR_STRIDE) / 4;
             const uint32_t address = rws_source(seq, slot);
@@ -208,7 +248,7 @@ static RWE_CODE void rwe_trial(struct rwe_row *row, const struct rwe_packet *p, 
         s->edge_hi - row->line190.hi < 2600 || row->line190.hi - row->line188.hi > 3400 ||
         row->line190.hi - row->line188.hi < 2600)
         r->errors |= BAD_PHASE;
-    const bool scalar = row->cut == RWE_SCALAR;
+    const bool scalar = rwe_scalar(row->cut);
     const bool marker = row->cut == RWE_OFFER_BEFORE || row->cut == RWE_OFFER_AFTER;
     const unsigned break_pc = scalar ? p->scalar_break : marker ?
         p->sp_offer + 4 * (row->cut == RWE_OFFER_AFTER) : p->sp_break;
@@ -247,7 +287,7 @@ static RWE_CODE void rwe_trial(struct rwe_row *row, const struct rwe_packet *p, 
         rwe_payload(row, &seq);
 }
 
-static RWE_CODE void raster_sp_row_edge(struct accu_result *result)
+static RWE_CODE void raster_sp_row_edge(struct accu_result *result, bool local_taps)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -258,13 +298,16 @@ static RWE_CODE void raster_sp_row_edge(struct accu_result *result)
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     struct rwe_packet *const p = &rwe_report;
+    const unsigned per_visit = local_taps ? SLT_PER_VISIT : RWE_PER_VISIT;
     *p = (struct rwe_packet){
-        .magic = RWE_MAGIC, .version = 1, .count = RWE_VISITS, .stride = sizeof(struct rwe_row),
-        .per_visit = RWE_PER_VISIT, .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)),
+        .magic = local_taps ? SLT_MAGIC : RWE_MAGIC, .version = 1, .count = VISITS * per_visit,
+        .stride = sizeof(struct rwe_row), .per_visit = per_visit, .code = PhysicalAddr(ACCU_SCRATCH(cache_pressure_code)),
         .live = PhysicalAddr(&sca_live), .source = RWS_SOURCE, .toggle = 1024, .local = RWS_LOCAL,
-        .scalar_local = RWE_SCALAR_LOCAL, .scalar_stride = RWE_SCALAR_STRIDE, .scalar_delay = RWE_SCALAR_DELAY,
+        .scalar_local = RWE_SCALAR_LOCAL, .scalar_stride = RWE_SCALAR_STRIDE,
+        .scalar_delay = local_taps ? SLT_DELAY_SLOTS : RWE_SCALAR_DELAY,
         .sp_start = SCA_RSP_PC, .sp_offer = rws_sp_pc(accu_rws_issue), .sp_poll = rws_sp_pc(accu_rws_poll),
-        .sp_break = rws_sp_pc(accu_rws_break), .scalar_break = SCA_RSP_PC + 4 * (accu_rwe_scalar_break - accu_rwe_scalar),
+        .sp_break = rws_sp_pc(accu_rws_break), .scalar_break = SCA_RSP_PC + 4 * (local_taps ?
+            accu_slt_break - accu_slt_worker : accu_rwe_scalar_break - accu_rwe_scalar),
         .line = SCA_LINE, .command = PRESS_COMMAND, .scan = PRESS_SCAN,
     };
     data_cache_hit_writeback_invalidate(pressure_ram(RWS_PAGE), RWE_PAGE_BYTES);
@@ -279,7 +322,9 @@ static RWE_CODE void raster_sp_row_edge(struct accu_result *result)
     p->scan_hash = hash(scan - 8, PRESS_PIXELS / 2 + 16);
     fence();
     if (!texture_scanout_video(PRESS_SCAN, 0) ||
-        accu_rwe_scalar_offer - accu_rwe_scalar != accu_rws_issue - accu_rws_rsp) {
+        accu_rwe_scalar_offer - accu_rwe_scalar != accu_rws_issue - accu_rws_rsp ||
+        (local_taps && (accu_slt_offer - accu_slt_worker != accu_rws_issue - accu_rws_rsp ||
+                        (accu_slt_end - accu_slt_worker) * 4 + SCA_RSP_PC > 4096))) {
         p->errors |= BAD_SETUP;
         goto done;
     }
@@ -295,16 +340,31 @@ static RWE_CODE void raster_sp_row_edge(struct accu_result *result)
 
     unsigned previous_window = RWE_WINDOWS, previous_age = RWE_AGES;
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned i = 0; i < RWE_PER_VISIT; ++i) {
-            const unsigned arm = visit ? RWE_PER_VISIT - 1 - i : i;
-            const unsigned visible = arm / RWE_ARMS, mode = arm % RWE_ARMS;
-            const bool scalar = mode >= RWE_ARMS - RWE_SCALAR_ARMS;
-            const unsigned age = scalar ? 1 : mode / (RWE_CUTS * RWE_WIDTHS);
-            const unsigned profile = scalar ? mode + RWE_SCALAR_ARMS - RWE_ARMS : mode / RWE_CUTS % RWE_WIDTHS;
-            const unsigned cut = scalar ? RWE_SCALAR : mode % RWE_CUTS;
-            const unsigned width = scalar ? (profile == 0 ? 128 : 200) : rwe_widths[profile];
-            const unsigned direction = scalar ? (profile == 2 ? RWS_DRY : RWS_READ) :
-                (profile == 2 ? RWS_WRITE : RWS_READ);
+        for (unsigned i = 0; i < per_visit; ++i) {
+            const unsigned arm = visit ? per_visit - 1 - i : i;
+            unsigned age, profile, cut, width, direction, visible;
+            if (local_taps) {
+                /* Consecutive visits retain both observed starting RI bank states. */
+                const unsigned key = arm / SLT_REPEATS;
+                const unsigned mode = key % SLT_PER_WIDTH;
+                visible = 0;
+                age = 1;
+                profile = key / SLT_PER_WIDTH;
+                width = slt_widths[profile];
+                direction = mode >= SLT_TAPS && mode < 2 * SLT_TAPS ? RWS_DRY : RWS_READ;
+                cut = mode < 2 * SLT_TAPS ? SLT_FIRST_TAP + mode % SLT_TAPS :
+                    mode == 2 * SLT_TAPS ? RWE_FULL : SLT_SCALAR_AFTER_POLL;
+            } else {
+                const unsigned mode = arm % RWE_ARMS;
+                const bool scalar = mode >= RWE_ARMS - RWE_SCALAR_ARMS;
+                visible = arm / RWE_ARMS;
+                age = scalar ? 1 : mode / (RWE_CUTS * RWE_WIDTHS);
+                profile = scalar ? mode + RWE_SCALAR_ARMS - RWE_ARMS : mode / RWE_CUTS % RWE_WIDTHS;
+                cut = scalar ? RWE_SCALAR : mode % RWE_CUTS;
+                width = scalar ? (profile == 0 ? 128 : 200) : rwe_widths[profile];
+                direction = scalar ? (profile == 2 ? RWS_DRY : RWS_READ) :
+                    (profile == 2 ? RWS_WRITE : RWS_READ);
+            }
             unsigned n = RWS_ROWS;
             if (cut == RWE_PREFIX_BEFORE)
                 n = rwe_prefix[age][profile] - 2;
