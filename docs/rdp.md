@@ -9564,6 +9564,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 slc1.z64 1510 0000003c
 python3 -B tools/check_sp_write_third_offer.py mailbox.bin > decoded.json
 ```
 
+### SSE1 outgoing SP second cursor end
+
+Select **Outgoing SP second cursor end** under #1510, or send
+`RUN 1510 00000040` followed by `RAW 1510`. SSE1 uses SLC1's
+fixed CPU sampler and resident writer. The first WR_LEN at IMEM
+`0x5f0` offers 128 or 136 bytes to `0x470000`. The 88-byte
+successor goes from DMEM `0x400` to `0x470200` at +8, +16 or
++56 slots. Its MEM_ADDR and DRAM_ADDR writes stay two slots and
+one slot before its WR_LEN. The pair programs only these two
+descriptors. H_START stays closed and DPC stays parked.
+
+Each cursor visit reads local SP_DRAM_ADDR once. The decoder
+retains the raw address, the slot from the first offer and the
+signed slot relative to the second offer. An isolated 88-byte
+visit uses the same DMEM source, backing destination and first
+offer PC. Its first tap is +2, leaving the original signal at
++1 in place.
+
+Independent IRQ marker visits run three slots before and one
+slot after each second offer, preserving the actual descriptor
+writes in both visits. Their Count brackets include the
+observation latency. Each marker is repeated before the
+reciprocal pass so the decoder can pair equal initial RI and
+intersecting release apertures. The end of each visit retains
+raw SP and MI, the IRQ acknowledgement and all three guarded
+destination windows. The guest checks the final 88-byte
+descriptor cursor and payload in every arm.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sse1.z64 1510 00000040
+python3 -B tools/check_sp_write_third_offer.py cold-a.bin > decoded.json
+```
+
 ### SWA1 third SP address-write order
 
 Select **Third SP address-write order** under #1510, or send
