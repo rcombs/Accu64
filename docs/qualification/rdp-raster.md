@@ -5538,3 +5538,60 @@ byte for byte with the same launcher.
 
 Cold Default and warm ALL each pass all 1,318 rows with unchanged
 verdicts against qualified main.
+
+## RWP1 closed SP row page order
+
+[RWP1](../rdp.md#rwp1-closed-sp-row-page-order) completed all 192
+visits on each of two independent cold NTSC Expansion Pak
+SummerCart64 direct boots. The same cached CPU sampler and resident
+RWS1 worker kept the offer, poll, and BREAK PCs fixed. Checks
+covered the source backing, local contents and sentinels, terminal
+cursor, fresh MI.SP and ACK, and the parked DP and closed VI.
+
+The modal counts below use descriptors 2–64 across both visits and
+both boots. Each cell gives same-page / different-page predecessor.
+
+| Bytes | Initial poll slot +3 | +4 | +5 |
+| ---: | ---: | ---: | ---: |
+| 32 | 4 / 5 | 4 / 5 | 4 / 4 |
+| 128 | 6 / 7 | 6 / 7 | 6 / 6 |
+| 200 | 8 / 8 | 7 / 8 | 7 / 8 |
+| 216 | 8 / 9 | 8 / 9 | 8 / 8 |
+
+At the +3 poll offset, the 1024-byte forward and reverse orders
+move the modal extra poll with the page change at identical
+physical addresses. The 2048-byte train preserves the +64 offset
+and changes page on every request. The same-page alternating
+control preserves both offsets and gives the shorter modal
+count throughout the train. The 512-byte train shows the longer
+count every fourth request for the three widths that resolve
+the split at +3. The 200-byte split is visible at +4 and +5.
+Outlying samples remain in the raw packets. The measured poll
+steps constrain the service edge at the three guest offsets.
+
+Among +3 cohorts with overlapping launch and matching initial
+RI, 2048 stride minus forward 1024 stride is +156…+192 Count
+at 32 bytes, +127…+192 at 128, −18…+33 at 200, and +127…+178
+at 216. These signed totals include all 64 descriptors and end
+at the fresh BREAK interrupt.
+
+Both exact native reference stacks complete all 192 visits under
+lock `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares reports +3-phase poll counts of 1, 3, 5 and 5 for increasing
+width. Mupen reports one poll at each width. Both report identical
+poll counts across address orders at each width and phase.
+
+Scoped ROM SHA-256
+`a9302b0335e86f5024ae1eee1f44eb63d967bc836bf593aaa68fb6061c2b74e2`.
+Cold raw packet SHA-256 values
+`78e988f76550f7c77f3df6b28fe74951a3084f415a1da3d485bf86425620083a`
+and `9a4b98b7fcbe63b40af1b3ab25c565cbe95193605d0e69a5478438e0d5954c83`.
+
+The maintained RWS1 profile also completes all 140 visits on a
+separate cold boot. Its warm read rows reproduce all modal even
+and odd poll counts. They match 4,195 and 4,194 of 4,224 individual
+poll counts against the two original boots, which match one
+another on 4,192. The full packets retain the sporadic long polls.
+
+Cold Default and warm ALL each pass all 1,318 rows with unchanged
+verdicts against qualified main.
