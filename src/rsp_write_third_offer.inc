@@ -157,7 +157,7 @@ static SWT_CODE bool swt_stage(const struct swt_row *r)
     return true;
 }
 
-static SWT_CODE void swt_payload(struct swt_row *r)
+static SWT_CODE void swt_payload(struct swt_row *r, bool check_content)
 {
     const unsigned bytes[] = {r->width, r->second_offer ? SWD_SECOND_BYTES : 0, r->third_offer ? SWT_BYTES : 0};
     const unsigned local_offsets[] = {SWD_LOCAL0, SWD_LOCAL1, SWT_LOCAL2};
@@ -173,7 +173,8 @@ static SWT_CODE void swt_payload(struct swt_row *r)
         r->guards |= (uint32_t)bad << buffer;
         for (unsigned i = 0; i < SWD_RAM_WORDS; ++i) {
             r->ram[buffer][i] = ram[i];
-            if (standard && r->ram[buffer][i] != (i < bytes[buffer] / 4 ? swt_word(buffer, i) : SCA_UNWRITTEN))
+            if (check_content && standard &&
+                r->ram[buffer][i] != (i < bytes[buffer] / 4 ? swt_word(buffer, i) : SCA_UNWRITTEN))
                 r->errors |= SCA_BAD_PAYLOAD;
         }
     }
@@ -181,21 +182,19 @@ static SWT_CODE void swt_payload(struct swt_row *r)
         r->errors |= SCA_BAD_PAYLOAD;
 }
 
-static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
+static SWT_CODE bool swt_arm_sp(void)
 {
-    if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP))) {
-        r->errors |= BAD_SETUP;
-        return;
-    }
+    if (!quiet() || !pcr_parked() || (*mi & (SCA_MI_SP | MI_DP)))
+        return false;
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
         SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_SET_INTR_BREAK;
     sca_regs[0] = SWD_PRIME_LOCAL;
     sca_regs[1] = SWD_PRIME;
-    if (!swt_stage(r)) {
-        r->errors |= BAD_SETUP;
-        return;
-    }
+    return true;
+}
 
+static SWT_CODE bool swt_capture(struct swt_row *r, unsigned break_pc)
+{
     const bool cpu_cursor = r->observer == SWT_CPU_CURSOR;
     swd_live = (struct swd_clock){.mode = cpu_cursor ? SWD_DRAM : SWD_IRQ, .age = cpu_cursor ? r->cut : 0};
     r->ri_before = *(volatile const uint32_t *)FOOTPRINT_RI;
@@ -203,7 +202,7 @@ static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
     typedef unsigned (*run_fn)(struct swd_clock *, const void *);
     if (((run_fn)(uintptr_t)code)(&swd_live, code)) {
         r->errors |= BAD_PHASE;
-        return;
+        return false;
     }
     r->clock = swd_live;
     r->local_value = sca_dmem[SWT_SAMPLE / 4];
@@ -213,7 +212,7 @@ static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
     r->dpc_status = dp[3];
     r->ri_after = *(volatile const uint32_t *)FOOTPRINT_RI;
 
-    if ((r->after.status & 15u) != 3 || r->after.pc != p->break_pc + 4)
+    if ((r->after.status & 15u) != 3 || r->after.pc != break_pc + 4)
         r->errors |= SCA_BAD_SP;
     const struct swd_clock *const c = &r->clock;
     if ((r->pending & (SCA_MI_SP | MI_DP)) != SCA_MI_SP || (!cpu_cursor && !(c->sample[0].value & 0x400)))
@@ -233,9 +232,19 @@ static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
         c->release_lo - c->edge_hi >= SWD_RELEASE_AGE + 32 ||
         c->sample[0].hi - c->sample[0].lo >= 128 || (!cpu_cursor && !c->negative_hi))
         r->errors |= BAD_PHASE;
-    if (!(r->ri_before & r->ri_after & 0x20000) || vi[9] != p->vi_h || vi[10] != p->vi_v)
+    if (!(r->ri_before & r->ri_after & 0x20000) || vi[9] || vi[10] != V_WINDOW)
         r->errors |= BAD_SETUP;
-    swt_payload(r);
+    return true;
+}
+
+static SWT_CODE void swt_trial(struct swt_row *r, const struct swt_packet *p)
+{
+    if (!swt_arm_sp() || !swt_stage(r)) {
+        r->errors |= BAD_SETUP;
+        return;
+    }
+    if (swt_capture(r, p->break_pc))
+        swt_payload(r, true);
 }
 
 static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result)
