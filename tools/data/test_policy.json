@@ -1111,6 +1111,7 @@
     {"id": 1539, "name": "sp.read-pair-granularity", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1540, "name": "rdp.loadblock-cpu-sp-pressure", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1541, "name": "sp.tiny-read-pressure", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 1542, "name": "rdp.queued-draw-refill-crossover", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
