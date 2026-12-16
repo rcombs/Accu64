@@ -5779,6 +5779,55 @@ failure remains unresolved. The archive retains the failed,
 diagnostic, and passing exact-ROM captures with the original
 #1431 guards and timing limits.
 
+## SLT1 local BUSY and DMEM observer timing
+
+[SLT1](../rdp.md#slt1-local-busy-and-dmem-observer-timing)
+passes 240 visits on each of two direct-SC64 NTSC Expansion
+Pak cold boots. Each packet gives 120 signed comparisons
+with equal opening RI words and overlapping CPU release
+brackets. The RWE1 CPU sampler and resident worker images
+are byte-identical. The scalar tap offer stays at IMEM
+`0x530`, with tap PCs `0x544`, `0x584` and `0x834`.
+
+At gap 20 both BUSY and the disjoint DMEM LW add +25…+62
+Count relative to live NOP over 64 descriptors. Every
+midpoint is +43.5 across the three lengths and both RI
+strata. Subtracting the inert contrast gives +7…+80 Count,
+also centered at +43.5. The direct BUSY-minus-LW interval
+is −18…+18 Count with midpoint zero. All gap-4, gap-192
+and inert contrasts have midpoint zero. This locates a
+cost shared by the two observers at the tested gap. Their
+internal service order remains unobserved.
+
+Replacing the two post-poll DMEM loads with scalar zero
+assignments saves 29…72.5 Count by midpoint. Raw BUSY
+poll totals change by −5…+5. Using the inherited
+4.5 Count per poll calculation, the 200-minus-32-byte
+residual is +23…+70.5 Count with midpoints +40.5…+52.5
+with the loads, and +19…+68.5 with midpoints +37…+50.5
+with the scalar work. The width effect persists after
+changing those two instructions.
+
+Both locked native stacks pass all 240 functional visits
+and give zero midpoint at gap 20. Their 200-minus-32-byte
+polled residual midpoints with loads and with scalar work
+are −6.5 and +8 Count for Ares, and zero in both Mupen
+arms. These are descriptive timing results.
+
+The maintained RWE1 scope completes 192/192 visits on
+the same linked build, with the same payload hashes as
+both archived boots. The archive retains the individual
+polls and the same-RI launch comparisons.
+
+Scoped ROM SHA-256
+`d30272cfccc104c4db17df55f90620f133d9eb1c21801f3cd005a4428a88145a`.
+Cold raw SHA-256 values
+`9d81b19bc79f0cbfb4fbfc2ddf900459083d1c0cb5b5be87e901b6f4ac041dcc`
+and `29d6e991fb274317336516727fa736bf99f07c2ce581e5638a2126e73e6150cb`.
+
+The exact unscoped candidate completes all 1,318 rows in both
+cold Default and same-boot warm ALL with unchanged verdicts.
+
 ## SWA1 third SP address-write order
 
 [SWA1](../rdp.md#swa1-third-sp-address-write-order) passes all
