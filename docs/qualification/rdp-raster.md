@@ -6567,3 +6567,57 @@ and `349dd3e17148981aee19bd90a4a0b472d72596bfdf716049fa4d904a49c1d077`.
 Cold Default and same-boot warm ALL each pass 1,318 rows
 with all verdicts matching main. #395 measures 123,640 Count
 cold and 122,753 Count warm within the original bounds.
+
+## SVW1 outgoing SP write phase under scanout
+
+[SVW1](../rdp.md#svw1-sp-write-phase-under-scanout) passes all
+132 visits on each of two direct-SC64 NTSC Expansion Pak cold
+boots. The closed and normal visible quiet cases preserve the
+SDC2 layout and settled witnesses at all 24 common arms per
+boot. Each comparison below has intersecting END and HALT
+release brackets.
+
+| Clean outgoing write | First changed BUSY ordinal group, normal vs closed | First changed group, shifted vs closed | Quiet normal-minus-closed at group 8 |
+| --- | ---: | ---: | --- |
+| 8 bytes | 3, polls 4 → 7 | 2, polls 3 → 6 | −145…+282 Count and 0 loads |
+| 176 bytes | 2, polls 11 → 16…18 | 1, polls 11 → 19 | +58…+534 Count and +8 loads |
+
+The quiet 8-byte prefix at group 16 still spans zero
+through both scanout contrasts. At 64 groups its normal
+visible contrast is +94…+705 Count and +0…+8 loads. The
+176-byte normal visible contrast is positive by group 8
+and reaches +416…+1,321 Count and +8…+24 loads at 64 groups.
+The equal-width shifted window moves the first observed BUSY
+change one group earlier in each width. The measured first CPU
+group opens +5…+7 Count across the crossed conditions.
+The 8-byte clean first group takes 187 Count closed, 200–201
+visible and 221–224 shifted. The 176-byte clean first group
+takes 215–216, 217–260 and 232–241 Count respectively. Warm
+first groups take 9 Count. The quiet split 88+88 holdout
+takes fewer Count and completes fewer clean CPU loads than
+the paired 176-byte descriptor in all three windows.
+
+Both observers retain their quiet controls. Of 48 poll-trace
+pairs, 42 SP completion differences include zero and 30 have
+the same CPU load count. Of 48 CPU-first pairs, 42 include
+zero and 28 have the same load count. This bounds the observed
+effect of the measurement path and reciprocal phase variation.
+The first changed ordinal is a measurement of the BUSY loop.
+The individual DMA grant times remain unresolved.
+
+Selected ares and Mupen under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+each pass all 132 functional visits. Ares adds one BUSY poll
+starting at group 1 in both nonzero H_START windows for each
+width, with the same ordinal in every group. Mupen records one
+poll per group throughout. Neither selected engine reproduces
+the hardware's first-changed-group pattern.
+
+Scoped ROM SHA-256
+`e492ae4391d6985d7f7e16ec189bce2cfbe955d7bb8c21da22c2f456725c522b`.
+Cold payload SHA-256 values
+`254ac2a8f83c9629e988ea183173d54ff2f2ef83cda821e8cc5ed6f5d00f6a55`
+and `105e759f786ffad54adc513d175fa791faa24e4513cb7b8808c66dd9646446ea`.
+Cold Default and same-boot warm ALL each pass 1,318 rows
+with all verdicts matching main. #395 measures 123,654 Count
+cold and 122,746 Count warm within its original bounds.
