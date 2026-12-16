@@ -2134,3 +2134,42 @@ Cold Default and warm ALL each reported 1,318 rows and preserved
 every verdict of the qualified parent. The final ROM comparison
 verified the same loaded segments, overlays and fixed PI payload
 placement, with only the displayed revision changing.
+
+## SEM1 SP semaphore across CPU and RSP
+
+The `00000038` scope of #1516 passed all 22 ordered visits on two
+independent direct-boots on NTSC SummerCart64 hardware. The configured
+ROM SHA-256 is
+`efde33e27d40f0c5052924e292928072be2263bb034bf0aa5baa34128a3212f8`.
+The CPU and the RSP each read `0,1` following an explicit CPU clear.
+Both split-reader orders also return `0,1`. An RSP `MFC0 $0,$7`
+followed by either an adjacent RSP read or a CPU read after BREAK
+leaves the observed read at `1`. This is the hardware read-and-set
+side effect reaching either reader. [SGI RSP Programmer’s Guide, p. 88](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=88)
+
+CPU MMIO and RSP MTC0 writes of either zero or one give `0,1`
+on both readers, from both the clear and held starting states.
+The tested nonzero value is `1`. Its first return is recorded as an
+observation. The program checks the second return, completion PC,
+SP DMA register snapshots, DMEM guards and the final clear.
+No visit issues SP DMA or spins on the semaphore.
+
+The selected Ares packet is byte-identical to both cold packets under
+reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Selected Mupen with paraLLEl-RSP completes all 22 visits with intact
+transport and cleanup. Its 12 discrepancies all involve an RSP
+read failing to set the latch. CPU-to-RSP still returns `0,1`,
+while RSP-to-CPU and RSP-to-RSP return `0,0`. The first read after
+an RSP read to r0 is also `0` on either agent. Both writers produce
+the measured `0,1` sequence on the CPU reader.
+
+The existing RCI1 scope was replayed on the same Ares build after
+adding SEM1. All 176 launch and deadline brackets still intersect
+their original counterparts, with identical worker output and DMA
+payload hashes.
+
+Cold Default and warm ALL each reported 1,318 rows and preserved
+every verdict of the qualified parent. The final ROM comparison
+verified equal loaded segments, overlays and fixed PI payload
+placement apart from the displayed revision.
