@@ -9126,3 +9126,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 ptp2.z64 1510 00000031
 python3 -B tools/scope_mailbox.py extract mailbox.bin ptp2.bin --rom ptp2.z64
 python3 -B tools/check_rdp_mixed_tile_pairs.py ptp2.bin > decoded.json
 ```
+
+### SIC1 SP service under CPU refills
+
+Select **SP service under CPU refills** under #1510, or send
+`RUN 1510 00000032` and `RAW 1510`. SIC1 uses the SCA1 IMEM program
+at `0x500` and the same 64 groups at the same RDRAM and DMEM
+addresses. Each group reads 320 bytes and writes two pairs of 8 and
+176 bytes. Dry visits execute the same local worker with DMA
+disabled. The DPC receives an empty range at `0x500000`. Launch
+follows the observed VI_CURRENT 190→192 edge with separate END and
+HALT-release brackets. Closed and open H_START use the same VI
+origin and vertical window.
+
+The I-cache pair visits eight targets per CPU block. Four lines
+start at physical `0x440000` with 64-byte spacing. The second four
+start at `0x444200` in the warm loop and at `0x444000` in the
+conflicting loop. Corresponding conflict targets differ by
+16 KiB and use the same direct-mapped index. All target lines are
+32 bytes and carry the same three executed instructions per
+position. Each advances a register count before jumping to the
+next target. The packet verifies the first four tags before and
+after priming the second four and checks the retiring tags after
+the measured loop. The loop uses registers and samples Cause
+once per eight-target block.
+
+The data-only comparison uses the same eight dependent LW/SW
+pairs in warm, clean-replacement and dirty-replacement visits.
+The miss arms alternate the same two cached addresses 8 KiB apart
+at one D-cache index. The clean arm sends stores to a warmed
+sink. The dirty arm stores to each loaded line before the next
+replacement. The displaced line's natural backing write and the
+final flushed words are retained alongside the tags. The dry
+worker gives CPU iteration rates for each of the five CPU
+conditions. The two visits run in reciprocal order.
+
+Independent closed-beam DMA visits sample SP_DRAM_ADDR once at
+the first completed CPU block at or beyond +6,000 Count. The
+actual cut and descriptor-address region are retained. The
+untapped visits supply the completion comparison. The packet
+keeps the last negative and first positive Cause.IP2 brackets,
+raw MI.SP and its ACK, CPU block counts, VI and RI observations,
+and complete DMA payload and sentinel guards.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sic1.z64 1510 00000032
+python3 -B tools/scope_mailbox.py extract mailbox.bin sic1.bin --rom sic1.z64
+python3 -B tools/check_sp_cpu_pressure.py sic1.bin > decoded.json
+```
