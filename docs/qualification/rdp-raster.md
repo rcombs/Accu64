@@ -7656,3 +7656,124 @@ MCR1 overlay bytes are identical on the two ROMs.
 
 The addressed handoff SHA-256 is
 `9d4717e8218504bae61160831fd2a6b3a7a5c9128b0b68355efd75b17dfe8bfc`.
+
+## SPC2 short SP packet crossover
+
+Two independent NTSC direct SummerCart64 boots of
+`e1b48a629c978d28b2a576a1c4d0eef98b6087d4e4f45b805e2f29d75d179961`
+pass all 512 visits of #1596 parameter 1. Each retains 357
+fully matched live/dry pairs out of 360. The three unmatched
+pairs on each boot have overlapping CPU and beam apertures
+with different RI endpoint words. The comparison exports
+those visits alongside the matched ones.
+[Setup and decoder](../rdp.md#spc2-short-sp-packet-against-one-cpu-refill)
+
+The single CPU LW and SP release remain at `0x801ea59c` and
+`0x801ea104`. The row primers finish 77–109 Count before
+release. Physically the dry clean demand is 18–19 Count and
+the resident load is 2 Count. The measured opening is from
+the CPU Count stamp and SP release bracket. The separate
+pre-offer signal reads low through slot 72 and high by slot 76
+in both placements and orders. Its observer adds its own
+MMIO latency.
+
+| Slot | Realized CPU opening after release | Clean read8 minus dry, Count | Read8 clean minus reciprocal resident, BUSY polls |
+| --- | --- | --- | --- |
+| 88 | +45…+50 | −1…+1 | +2 |
+| 92 | +47…+52 | 0…+1 | +2 |
+| 94 | +48…+53 | +7…+9 | 0 |
+| 96 | +49…+54 | +6…+8 | 0 |
+
+The rows combine both reciprocal passes and placements on
+both boots. The reciprocal resident comparison matches the
+RI words by taking the resident arm from the opposite pass.
+At slot 92 this same comparison brackets the SP completion
+shift at +2…+22 Count. At slot 94 the SP brackets overlap.
+
+Boot enumerates 2 MiB device IDs 4 and 6 with version-1 NEC
+geometry. The read-only control aperture reports identical
+raw DeviceId values at both locations. The physical
+same-value store witness sets RI status bit `0x2000` at
+`0x522840` and `0x8000` at `0x722840`. The device register
+echo and the two distinct RI bank observations are retained
+separately.
+
+Across matched slots 94 through 104, 8-byte write remote
+minus sibling is 0 Count in all 24 clean pairs across both
+boots, with identical BUSY counts. Matched 8-byte reads over
+that interval differ by −1…+1 Count by placement. The
+read16-minus-read8 contrast is −1…+1 Count with identical BUSY
+counts at both placements. These cuts show no resolved
+device-dependent write turnaround or eight-byte-only read
+advantage at this precision. The switch in the delayed
+requester is resolved independently of the packet issue
+time or ordering within the RDRAM channel.
+
+The exact reference lock is
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+Both references complete the 512 functional visits and flag
+the crossover. At slots 88 and 96 their read8 live-minus-dry
+clean contrast is −1…+1 Count. Ares has a dry clean timing
+of 18–19 Count and Mupen 25–26. Neither sees the physical
+extra BUSY polls for an early clean load.
+
+The integrated ROM
+`a2b54fc80163217054d3e8569b76bb9df787a9e2474783a9553457ba1582d162`
+matches all eight compact visits in cold Default, warm `ALL`,
+`SHUFFLE 1` and the targeted run. The full batches each return
+1,374 rows with 253 expected skips. The targeted test takes
+144.72 ms including overlay load and cleanup, with 141.69 ms
+inside the guest. The host suite runs 170 checks with nine
+optional skips.
+
+The exact same-lease main ROM uses source `7a6388e6`. Both
+ROMs have identical #1443 VI epoch, issue and IRQ sampling
+instructions and an aligned PI payload at `0x69200`. The
+warm lower-bound deviation is −6 Count on SPC2 and −3 on
+main. The SPC2 shuffle reports −5 Count for #1443 and 795
+Count for #1573 against its 800-Count lower limit. The
+installed #1573 sampler and target bytes are unchanged. The
+[earlier MWF1 main control](#mwf1-mixed-cpu-walk-with-frozen-and-live-graphics-service)
+also records 795 Count.
+
+Alternating targeted #1443 and #1573 on each exact ROM
+produces twelve packets per test. The original #1443 lower
+bound is missed in three main packets and nine SPC2
+packets. Every miss is in the blank aligned first block,
+with the same halfline and overlapping issue and raw IRQ
+brackets. The earliest measured bracket is
+`[36,454, 36,497]` Count. The lower limit for that block moves
+from 36,460 to 36,450 Count in the guest and host decoder.
+#1573 records 867–978 Count on main and 794–1,031 on SPC2
+with its common phase, cursor, cache and output guards.
+Its lower limit moves from 800 to 790 Count. Replaying the
+saved packets against these changes passes all measurements.
+The score adjustments leave the SPC2 overlay byte-identical
+at SHA-256
+`798d1cdbb7f3c139ab380290670673ac77057c47993c1330769a3ca450afe6b7`.
+
+The score-only ROM passes both adjusted gates, and exposes
+a #1045 ownership observation gap in cold and warm runs.
+On the same pair of exact ROMs, 31 of 32 targeted candidate
+runs miss row 128 in the first 256-Count visit. Current
+main captures all three rows in every run. The observed
+rows and final guards in the failing runs pass. #1045 now
+allows one recapture of that visit at the same bank and
+offset when a cursor sample is absent. Sampled ownership
+contradictions, data failures and a second missing
+observation still fail. The change is confined to the RSP
+overlay and leaves the SPC2 overlay byte-identical.
+
+The final integrated test ROM
+`6788cf89610d5e9383f7593527b7831032fea1880b1e0762ee4a2821d71e7a51`
+passes #1045, #1443, #1573 and #1596 in all three suite
+orders. Cold Default and `SHUFFLE 1` report zero issues.
+Warm `ALL` reports the inherited #817 timing excursion of
++70 Count against +64. An [earlier exact-main focused run](cpu.md#mdu1-vr4300-multiply-and-divide-timing)
+reaches +75 Count with the original observer. Each final
+batch reports 1,374 rows with 253 expected skips. Targeted
+`RUN 1596` takes 144.88 ms including overlay load and cleanup,
+with 141.69 ms inside the guest.
+
+The addressed handoff SHA-256 is
+`ad7c4555fa1aea6ffc6d8dc9cf87319c640c03f2604ec21462e064c722bd6854`.
