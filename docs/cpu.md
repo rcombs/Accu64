@@ -2361,3 +2361,47 @@ python3 -B tools/check_single_refill.py sru1.bin --check --rows
 ```
 
 [Original-console and emulator qualification](qualification/cpu.md#sru1-single-cached-refill-and-independent-arithmetic)
+
+## Dirty refill return and page handoff
+
+**#1580** runs DPH1 in NTSC Default. Use `RUN 1580` and
+`RAW 1580` to export its 768 visits. This is the single-demand
+companion to [RSO1](#consecutive-refill-spacing-and-overlap) and
+[DTI1](#dependent-triple-issue-and-writeback).
+
+The fixed cached LW at `0x801a6300` misses at physical address
+`0x1bc140`. Its prepared victim is `0x1be140`, 8 KiB away.
+The independently addressed second LW reads either `0x1bc180`
+or `0x1be180`. These addresses have the same 2 KiB page offset
+and D-cache index and remain in the same 1 MiB address region.
+The second victim is at `0x1ba180`. Physical placement makes no
+assumption about RDRAM chip or bank selection.
+
+The worker warms its instruction lines, validates the prepared
+tags, observes an RI refresh-bank edge, and primes physical
+`0x1bc240` through its uncached alias. VI crosses a field with
+an empty vertical window before being stopped. Three clock
+residues and both Count halves give six verified launch phases.
+Two reciprocal passes cover 0, 12, 24, 32, 36, 40 and 48 NOPs
+between the independent load slots. At each placement the
+first-demand-only visit substitutes NOPs for the second and
+trailing loads. This places a Count observation one clock
+after the second load's would-be issue with the same register-only
+runway. The active pair keeps the first-to-second gap free of
+Count instructions. Subtracting the prefix bracket and adding
+one clock retains the full second-access interval.
+
+The active pair also measures the trailing cold LW at
+`0x1bc1c0`. The 0- and 12-clock gaps repeat with a dirty second
+victim and the same demand PCs. The packet preserves the Count
+triplets, the trailing close and SYNC stamps, both RI edge
+bounds, beam snapshots, cache tags and backing canaries. The
+manual's write buffer can hold displaced data across the read
+response. The page-dependent access times and the drain knee
+are calibrated from the console. [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Original-console and emulator qualification](qualification/cpu.md#dph1-dirty-refill-return-and-page-handoff)
+
+```sh
+python3 -B tools/check_dirty_page.py dph1.bin --check --rows
+```
