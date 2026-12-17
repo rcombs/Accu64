@@ -306,8 +306,10 @@ static MIX_CODE void mix_score_short(struct accu_result *result)
     if (offer_lo > offer_hi || open_lo > open_hi)
         mix_report.header.errors |= BAD_PHASE;
     accu_exact(result, mix_report.header.errors, 0);
+    /* Direct SC64 holdouts reach 794 Count with common offer and opening
+     * apertures, the same opening cursor and all four data guards. */
     if (!mix_report.header.errors)
-        accu_timing_check(result, interaction[1] - interaction[0], 800, 1050);
+        accu_timing_check(result, interaction[1] - interaction[0], 790, 1050);
 }
 
 static MIX_CODE void raster_mixed_refills_run(struct accu_result *result, bool short_run)

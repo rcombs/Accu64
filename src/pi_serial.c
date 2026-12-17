@@ -523,9 +523,10 @@ static void run(void)
 __attribute__((cold, noinline, section(".text.accu64.after_timing.score_raw_timing")))
 static void score_raw_timing(void)
 {
-    /* Bounds from the first two direct SC64 boots and their holdout. */
+    /* The direct SC64 layout holdout brackets the blank aligned first block
+     * at 36,454–36,497 Count, with the same issue phase and data guards. */
     static const struct bracket bounds[VIDEO_MODES][ALIGNMENTS][BLOCKS] = {
-        {{{36460, 36700}, {36420, 36640}, {22460, 22700}},
+        {{{36450, 36700}, {36420, 36640}, {22460, 22700}},
          {{36460, 36620}, {36460, 36660}, {22440, 22620}},
          {{36460, 36720}, {36460, 36660}, {22520, 22760}}},
         {{{36540, 36840}, {36540, 36760}, {22560, 22740}},

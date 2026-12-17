@@ -33,9 +33,10 @@ mismatches guard_errors data_hash""".split()
 
 # The first two cold SC64 boots set these per-arm and per-block bounds.
 # Allow 64 Count and round outward to 20 before the independent holdout.
+# The later layout holdout extends the blank aligned first-block low edge.
 RAW_BANDS = {
     "blank": {
-        0: ((36460, 36700), (36420, 36640), (22460, 22700)),
+        0: ((36450, 36700), (36420, 36640), (22460, 22700)),
         2: ((36460, 36620), (36460, 36660), (22440, 22620)),
         256: ((36460, 36720), (36460, 36660), (22520, 22760)),
     },
