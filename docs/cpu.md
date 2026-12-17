@@ -287,6 +287,45 @@ python3 -B tools/check_jr_sc_ip2.py --check-transition jsi2.bin
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1590
 ```
 
+## Nested likely branch and LLD exception frame
+
+**#1591 NLL1** executes a negative-source BGTZ, a BEQL in its delay slot,
+and an LLD in the next word. A misaligned LLD at
+`fffffffffffffb34` must take the general AdEL vector before either target
+marker executes. With EXL clear, BD is set, EPC is the assembled BEQL
+address, and the reported fault PC is EPC plus four. With EXL set, the
+fault preserves the incoming BD and seed EPC. The packet retains the
+assembled LLD PC and reports a derived fault PC only when the exception
+writes a new EPC.
+
+An aligned cached LLD and a NOP replacement reach the BEQL target.
+The unequal BEQL annuls the load and reaches the fallthrough marker.
+A separate preceding taken branch bypasses the sequence and reaches
+its own marker. The destination register and two private doublewords
+distinguish an actual aligned load from all other visits. Each arm
+runs in forward and reverse order with BGTZ `rt=0` and `rt=31`,
+both incoming EXL values, and both BD seeds. A standalone BREAK or a
+BREAK in a taken branch's delay slot seeds BD at the same EPC. A
+separate misaligned LW primes BadVAddr to `0000000000001235` before
+each BREAK. Each LLD fault must update that value and each control must
+preserve it. SP is parked throughout. The idle, latched-masked and latched-unmasked
+MI.SP states exercise Cause.IP2 with CPU interrupt delivery disabled.
+
+The VR4300 manual covers the individual BGTZ, BEQL and LLD rules,
+general address errors and exception restart. The nested outcome and
+reserved BGTZ operand field are original-console observations.
+[VR4300 Chapter 16, BGTZ](https://hack64.net/docs/VR43XX.pdf#page=391) ·
+[BEQL](https://hack64.net/docs/VR43XX.pdf#page=386) ·
+[LLD](https://hack64.net/docs/VR43XX.pdf#page=454) ·
+[§6.4.7](https://hack64.net/docs/VR43XX.pdf#page=186) ·
+[Figure 6-15](https://hack64.net/docs/VR43XX.pdf#page=203)
+
+```sh
+# Send RUN 1591 followed by RAW 1591.
+python3 -B tools/check_nested_likely_lld.py --check nll1.bin
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1591
+```
+
 ## ERET return targets and cached reservations
 
 The three arms write ordinary 32-bit EPC, ErrorEPC and Status

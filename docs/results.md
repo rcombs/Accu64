@@ -3188,3 +3188,19 @@ original independent raw MI visits and the actual seed EPC.
 Cold startup can export this same packet through ASMB.
 
 [Paired CPU fixture and commands](cpu.md#retained-bd-with-a-rising-interrupt)
+
+### NLL1 nested likely branch and LLD frame
+
+`RAW 1591` exports a 160-byte NLL1 version-1 header and 160-byte
+big-endian rows. The header retains the installed seed, bypass,
+BGTZ, BEQL and LLD PCs, vector and CP0 restoration witnesses, and
+guest setup-through-loop Count. Each row records its arm and flags,
+the fault PC derived from a newly written EPC when available, and
+three frames for the BREAK seed, entry to the branch sequence, and
+the fault or ordinary landing. Frame fields include 64-bit EPC and
+BadVAddr, Cause, Status, raw MI and vector ID. The final fields retain
+the destination register, backing and guard doublewords, the path
+marker, and the return witness. Cold startup exports the same packet
+through ASMB.
+
+[CPU fixture and commands](cpu.md#nested-likely-branch-and-lld-exception-frame)
