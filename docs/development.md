@@ -38,6 +38,14 @@ Exploratory measurements may remain observations where the evidence cannot
 yet support a repeatable verdict. Score the checks that are already qualified
 in the same workload or in a compact companion case.
 
+When measuring instruction performance, use independent operations to
+measure sustained issue throughput and a separate producer-to-dependent-use
+case to measure latency. Hold instruction placement fixed within each pair.
+Use an independent result or an arithmetic-free body to measure observation
+overhead, vary the number of intervening slots, and drain the final result.
+Report the measured issue-to-use interval and identify any latency component
+that the available dependency or timer cannot resolve.
+
 ### Default suite eligibility
 
 Every new test or added validation case that completes in **under 200 ms**

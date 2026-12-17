@@ -2189,11 +2189,21 @@ integer consumer leaves two intervening instruction slots before the next
 HI/LO writer. The final dependent read drains the result before the closing
 Count triplet.
 
+The single-operation companion measures 28 representative pairs across
+the same twelve opcodes. The producer has one fixed PC. The short bracket
+ends after the result transfer and its first GPR use, with an equal-length
+issue-only arm and an arithmetic-free control at each spacing. The COP1
+independent transfer holds the GPR result constant. A later Count stamp
+checks the final HI/LO or FPR read outside the short bracket. These visits
+locate the CPU-visible issue-to-use delay separately from the sustained
+issue interval the dense body measures.
+
 The ROM grades the exact result bits, HI/LO, FCSR, observed Count halves,
 absolute CPU-clock ranges, and signed differences against the same schedule
-with arithmetic removed. The packet includes the opening and closing
-Count triplets, the final drain, operands and witnesses. The decoder
-retains both Count and CPU-clock units for every signed comparison.
+with arithmetic removed, including the final result-read spacing. The packet
+includes the opening and closing Count triplets, the final drain, operands
+and witnesses for both measurements. The decoder retains both Count and
+CPU-clock units for every signed comparison.
 
 ```sh
 python3 -B tools/check_vr4300_md.py mdu1.bin --check --rows
