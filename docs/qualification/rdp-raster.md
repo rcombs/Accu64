@@ -7777,3 +7777,103 @@ with 141.69 ms inside the guest.
 
 The addressed handoff SHA-256 is
 `ad7c4555fa1aea6ffc6d8dc9cf87319c640c03f2604ec21462e064c722bd6854`.
+
+## CRP2 crossed CPU rows during mapped raster service
+
+Two independent NTSC direct SummerCart64 boots of
+`ca5712fa60f55aa12f48cb00118453bf258965e955d4606de2d87e1f071c8d3f`
+pass all 32 visits. The packet hashes are
+`228b743f9b80a89e5d8e265d68532dffbd27e82f28ccfe9e8552a6202e4ee578`
+and
+`89f5a1df93a19adf2489ec5f70a2ccf8adaffb03ebfd471d4582ea1f842f0ff5`.
+Both use the same isolated EEPROM seed and four-port neutral receiver
+and remain powered off for at least 91 seconds.
+
+The four physical demand addresses are `0x422800`, `0x424800`,
+`0x622800` and `0x624800`. On both boots a same-value store sets
+RI bit `0x1000` at each A address and `0x4000` at each B
+address. The cache tags, final backing words, SP and VI state,
+and acknowledged raw DP interrupt pass on every visit. The
+command and surface hashes reproduce the original CRP1 wide
+and NOP lists. CRP1 and DFC1's installed code templates remain
+byte-identical at their original linked addresses.
+[Setup and decoder](../rdp.md#crp2-crossed-cpu-rows-during-mapped-raster-service)
+
+The 48-Count sampler runs exactly 1,024 demands at
+`0x801ea1fc` in each arm. Both full boots retain common VI
+launch, CPU opening and midpoint ages in every quartet. The
+midpoint is at half-line 236 with CURRENT `0x500230` for the
+wide draw and terminal `0x500a08` for the NOPs. The NOP
+terminal and IRQ events are already positive at that cut.
+Their intervals span from END issue to the first sample.
+
+| Phase-matched contrast | Sum of CPU access brackets, Count | Terminal CURRENT, Count | Raw MI.DP, Count |
+| --- | ---: | ---: | ---: |
+| Wide single-bank clean minus resident | +28,037…+29,670 | +8,689…+10,893 | +8,186…+10,888 |
+| Wide crossed clean minus resident | +23,674…+24,140 | +5,873…+7,564 | +6,010…+7,432 |
+| Wide crossed minus single with resident controls | −5,725…−4,343 | −3,998…−1,125 | −3,983…−1,393 |
+| NOP crossed minus single with resident controls | −4,180…−3,634 | unresolved | unresolved |
+
+The hardware wide single-bank runs have 16–681 openings
+at least one full period late, versus 3–7 when crossed.
+The resident runs have zero. Every treatment completes all
+1,024 demands, so the wide IRQ difference corresponds to
+5.44–15.56 fewer master ticks of displacement per load
+when crossed. That ratio combines the effects of the CPU
+requests and concurrent raster and scanout service.
+
+Under sealed lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`,
+both references complete all 32 full and all three compact
+visits with timing flag `0x40` only. The exact full packet
+hashes are
+`519183a91de19e12058cb54ddb34ef7bf87e081b73ab750fe2641bed078f960d`
+in Ares and
+`3dbc6c5f91fb4de05b79d9553d35e2c952640205275ef757221f867b9b00cee3`
+in Mupen. The crossed placement reduces the wide accumulated
+CPU access brackets by approximately 2,046 and 4,706 Count
+respectively. Their signed IRQ intervals all include zero
+and neither records late opens. The wider scope retains the
+RI endpoint words alongside the signed comparisons.
+
+The first six-arm Default selector passes on original hardware
+with packet `778f4c96475d301fefb8d3ae4c6c359bd4094c85a50c5ddfb5d6316a1f3579c9`
+and takes 221.79 ms inside the guest. The three-arm selector
+keeps Single A, Crossed A and their shared resident arm.
+The full scope retains both placements and both visit orders.
+
+The first integrated cartridge exposed a timing assumption in
+#380's receive-then-VI boundary arm. Its receive fill took
+12,813–13,054 Count, versus 8,886–9,067 on the same-lease main
+cartridge. Pixel, cursor and acknowledge guards all passed. Closing
+only VI_V_START still gave 12,819–13,063 Count and left the ordering
+failure. The revised arm offers the draw at +256 Count from the same
+half-line 518 edge and keeps the token queued for 6,800 Count after
+the graphics receive. It retains the raw VI, acknowledgement and
+queue-order checks. Two targeted hardware runs put the raw VI edge
+1,288–1,473 Count after receive and 5,383–5,598 Count before token
+consumption across all six boundary visits.
+
+The integrated ROM SHA-256 is
+`4bc69097414bf77ed3e3ba2cb2af4c020620b2b850ce2f9f3c38bd008c8ba2b7`.
+Cold Default, warm `ALL` and `SHUFFLE 1` each complete 1,375 rows
+with 253 expected skips. #1597 passes all three visits and #380
+matches with zero deviation in each batch. Targeted `RUN 1597`
+takes 136.58 ms including overlay load and cleanup, with 121.48 ms
+inside the guest. The host suite runs 170 tests with nine optional
+skips.
+
+The candidate measures −252 and −249 Count in cold and shuffled
+#822, within the previous console excursions of −257…−249.
+Its timed load windows are unchanged. Only the launch-marker
+address changes in the linked sampler. Warm #1556 reaches 45 Count
+with the same installed sampler bytes as exact main. An earlier
+exact-main run also returned 45 Count with those bounds.
+Same-lease main `09557e07` completes 1,374 rows in each order with
+253 expected skips and zero issues. It measures −222, −206 and
+−222 Count for #822 and 1 Count for #1556 in all three batches.
+[Earlier #822 results](#mwf1-mixed-cpu-walk-with-frozen-and-live-graphics-service)
+and [earlier #1556 results](cpu.md#dph1-dirty-refill-return-and-page-handoff)
+
+The addressed handoff SHA-256 is
+`12617c397871953d68383dd0ff49e01781dede012b7d1551a9d599cc23dbfd50`.
