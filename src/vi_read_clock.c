@@ -238,6 +238,8 @@ static void read_clock(struct accu_result *result)
 #include "vi_leap_period.inc"
 
 ACCU_TEST_TABLE(accu_vi_read_clock_tests) = {
+    {LEAP_SHORT_ID, "vi.progressive-field-leap (Count)", progressive_leap_short,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {ACCU_VI_READ_CLOCK, "vi.mmio-read-clock", vi_read_clock_select, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1400},
     {0},
 };

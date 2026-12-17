@@ -12,6 +12,8 @@ from struct import Struct
 from scope_mailbox import decode as decode_mailbox
 
 ID, PARAMETER, MAGIC = 1400, 1, 0x564C5031
+SHORT_ID = 1572
+SHORT_MODES = (0, 3, 4)
 SCOUT_MODES = ((3093, 3093), (3093, 3077), (3093, 3109), (3094, 3093), (3093, 3221), (3093, 3093))
 SCOUT_NAMES = ("base", "leap_minus16", "leap_plus16", "hsync_plus1", "leap_plus128", "base_repeat")
 MODES = (*SCOUT_MODES[:-1], (1023, 3093), SCOUT_MODES[-1])
@@ -37,14 +39,18 @@ def edge(data, at):
 
 
 def decode(data):
+    identity = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"], mailbox["raw_magic"]) != (ID, PARAMETER, "VLP1"):
+        identity = (mailbox["id"], mailbox["parameter"])
+        if identity not in ((ID, PARAMETER), (SHORT_ID, 0)) or mailbox["raw_magic"] != "VLP1":
             raise ValueError("Expected the VLP1 mailbox")
     if len(data) < SCOUT_HEADER.size:
         raise ValueError("Truncated VLP1 header")
     version = Struct(">I").unpack_from(data, 4)[0]
-    if version == 2:
+    if identity not in (None, (SHORT_ID, 0) if version == 3 else (ID, PARAMETER)):
+        raise ValueError("VLP1 mailbox disagrees with packet version")
+    if version in (2, 3):
         fmt, modes, names = HEADER, MODES, NAMES
     elif version == 1:
         fmt, modes, names = SCOUT_HEADER, SCOUT_MODES, SCOUT_NAMES
@@ -53,8 +59,9 @@ def decode(data):
     header = fmt.unpack_from(data)
     p = dict(zip(PREFIX, header[:9], strict=True))
     p.update(saved=list(header[-28:-14]), restored=list(header[-14:]), raw_sha256=sha256(data).hexdigest())
+    expected_count, intervals = (len(SHORT_MODES), 1) if version == 3 else (len(modes) * 2, INTERVALS)
     if (p["magic"], p["expected"], p["stride"], p["intervals"], p["edges"]) != (
-            MAGIC, len(modes) * 2, STRIDE, INTERVALS, len(LINES)):
+            MAGIC, expected_count, STRIDE, intervals, len(LINES)):
         raise ValueError("Invalid VLP1 layout")
     extra_start = fmt.size + p["expected"] * STRIDE
     packet_size = (extra_start + 2 * len(CALIBRATIONS) * INTERVALS * EDGE.size
@@ -66,12 +73,12 @@ def decode(data):
         at = fmt.size + index * STRIDE
         row = MODE.unpack_from(data, at)
         visit, order = divmod(index, len(modes))
-        mode = len(modes) - 1 - order if visit else order
+        mode = SHORT_MODES[index] if version == 3 else len(modes) - 1 - order if visit else order
         h, leap = modes[mode]
         if row[:4] != (visit, mode, h, (leap << 16) | leap):
             raise ValueError(f"Invalid VLP1 schedule at visit {index + 1}")
         completed, flags = row[4:6]
-        size = (INTERVALS + 1) * len(LINES)
+        size = (intervals + 1) * len(LINES)
         if completed > size:
             raise ValueError(f"Invalid VLP1 progress at visit {index + 1}")
         first = at + MODE.size + EDGE.size
@@ -105,7 +112,7 @@ def check(p):
     if any(a != b for i, (a, b) in enumerate(zip(p["saved"], p["restored"], strict=True)) if i != 4):
         raise ValueError("VLP1 caller VI did not restore")
     for row in p["rows"]:
-        if row["flags"] or row["completed"] != (INTERVALS + 1) * len(LINES):
+        if row["flags"] or row["completed"] != (p["intervals"] + 1) * len(LINES):
             raise ValueError(f"VLP1 incomplete transition trace for {row['name']}")
         for echo in (row["vi_before"], row["vi_after"]):
             if (echo[0], echo[2], echo[6], echo[7], echo[8], echo[9]) != (
@@ -150,8 +157,8 @@ def band(a):
     return list(map(float, a)) if a else None
 
 
-def analyze(row):
-    if row["flags"] or row["completed"] != (INTERVALS + 1) * len(LINES):
+def analyze(row, intervals=INTERVALS):
+    if row["flags"] or row["completed"] != (intervals + 1) * len(LINES):
         return None
     anchor = row["edges"][0]["bracket"][0]
     windows = [[[elapsed(t, anchor) for t in edge["bracket"]]
@@ -163,7 +170,7 @@ def analyze(row):
     # Fold each transition around the middle field. A constant period is
     # bounded separately by every transition's own series.
     def folded(w):
-        weights = [INTERVALS // 2 - i for i in range(len(w))]
+        weights = [intervals // 2 - i for i in range(len(w))]
         return [max(span[0] + min(d * p for p in fit) for d, span in zip(weights, w, strict=True)),
                 min(span[1] + max(d * p for p in fit) for d, span in zip(weights, w, strict=True))]
 
@@ -189,7 +196,7 @@ def main():
         p = decode(args.packet.read_bytes())
         if args.check:
             check(p)
-        print(json.dumps(p | {"measurements": [analyze(row) for row in p["rows"]]}, indent=2))
+        print(json.dumps(p | {"measurements": [analyze(row, p["intervals"]) for row in p["rows"]]}, indent=2))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

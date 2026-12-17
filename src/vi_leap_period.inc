@@ -2,7 +2,7 @@
 #define LEAP_DATA __attribute__((section(".rodata.accu64.after_scopes.final.123.vi_leap_period")))
 
 enum {
-    LEAP_MAGIC = 0x564c5031, /* VLP1 */
+    LEAP_SHORT_ID = 1572, LEAP_MAGIC = 0x564c5031, /* VLP1 */
     LEAP_H = 3093, LEAP_V = 525, LEAP_CONTROL = 0x13016,
     LEAP_INTERVALS = 64, LEAP_PASSES = 2, LEAP_CALIBRATIONS = 3,
     LEAP_BAD_ECHO = 1, LEAP_BAD_EDGE = 2, LEAP_BAD_DEVICE = 4, LEAP_BAD_RESTORE = 8,
@@ -87,7 +87,7 @@ static LEAP_CODE bool leap_mode_echo(const uint32_t *regs, const struct leap_row
            regs[10] == 0x002501ff && regs[12] == 512 && regs[13] == 1024;
 }
 
-static LEAP_CODE unsigned leap_measure(struct leap_row *row)
+static LEAP_CODE unsigned leap_measure(struct leap_row *row, unsigned intervals)
 {
     vi[7] = row->h_sync;
     vi[8] = row->leap;
@@ -101,7 +101,7 @@ static LEAP_CODE unsigned leap_measure(struct leap_row *row)
     if (!leap_edge_at(&row->warmup, leap_lines[0]))
         return LEAP_BAD_EDGE;
 
-    for (unsigned field = 0; field <= LEAP_INTERVALS; ++field)
+    for (unsigned field = 0; field <= intervals; ++field)
         for (unsigned i = 0; i < LEAP_LINES; ++i) {
             struct leap_edge *const edge = &row->edge[field][i];
             if (!leap_edge_at(edge, leap_lines[i]))
@@ -110,7 +110,7 @@ static LEAP_CODE unsigned leap_measure(struct leap_row *row)
         }
     /* Extend the absolute-clock calibration with just the line-192 anchor. */
     const unsigned mode = row->mode;
-    if (mode == 0 || mode >= LEAP_MODES - 2) {
+    if (intervals == LEAP_INTERVALS && (mode == 0 || mode >= LEAP_MODES - 2)) {
         const unsigned slot = mode ? mode - (LEAP_MODES - LEAP_CALIBRATIONS) : 0;
         uint32_t *const count = &leap_packet.extra_count[row->pass][slot];
         for (unsigned i = 0; i < LEAP_INTERVALS; ++i) {
@@ -128,6 +128,56 @@ static LEAP_CODE unsigned leap_measure(struct leap_row *row)
     return 0;
 }
 
+enum { LEAP_SHORT_FIELDS = 1, LEAP_SHORT_ROWS = 3 };
+static const uint8_t leap_short_modes[LEAP_SHORT_ROWS] LEAP_DATA = {0, 3, 4};
+
+static inline uint32_t leap_midpoint(const struct leap_edge *edge)
+{
+    return edge->before.lo + (edge->after.hi - edge->before.lo) / 2;
+}
+
+static inline int32_t leap_span(const struct leap_edge *start, const struct leap_edge *end)
+{
+    return (int32_t)(leap_midpoint(end) - leap_midpoint(start));
+}
+
+static LEAP_CODE void leap_score_short(struct accu_result *result, struct leap_report *p)
+{
+    const struct leap_row *const rows = p->rows;
+    for (unsigned mode = 0; mode < p->count; ++mode) {
+        const struct leap_row *const row = &rows[mode];
+        if (row->complete != (LEAP_SHORT_FIELDS + 1) * LEAP_LINES)
+            p->flags |= LEAP_BAD_EDGE;
+        for (unsigned i = 0; i < row->complete; ++i) {
+            const struct leap_edge *const e = &row->edge[i / LEAP_LINES][i % LEAP_LINES];
+            if (e->after.hi - e->before.lo >= 80)
+                p->flags |= LEAP_BAD_EDGE;
+        }
+    }
+    if (p->count != p->expected)
+        p->flags |= LEAP_BAD_EDGE;
+    accu_exact(result, p->flags, 0);
+    if (p->flags)
+        return;
+
+    /* Lines 524 through 2 straddle both locations observed for the long
+     * LEAP line. The next ordinary line is a separate locality control. */
+    const int32_t base = leap_span(&rows[0].edge[0][0], &rows[0].edge[1][0]);
+    const int32_t hsync = leap_span(&rows[1].edge[0][0], &rows[1].edge[1][0]);
+    const int32_t leap = leap_span(&rows[2].edge[0][0], &rows[2].edge[1][0]);
+    accu_timing_check(result, base, 783480, 783575);
+    accu_timing_check(result, hsync - base, 205, 300);
+    accu_timing_check(result, leap - base, 75, 170);
+    for (unsigned field = 0; field <= LEAP_SHORT_FIELDS; ++field) {
+        const struct leap_edge *const standard = rows[0].edge[field];
+        const struct leap_edge *const long_leap = rows[2].edge[field];
+        const int32_t wrap = leap_span(&long_leap[5], &long_leap[7]) - leap_span(&standard[5], &standard[7]);
+        const int32_t ordinary = leap_span(&long_leap[7], &long_leap[8]) - leap_span(&standard[7], &standard[8]);
+        accu_timing_check(result, wrap, 100, 145);
+        accu_timing_check(result, ordinary, -20, 20);
+    }
+}
+
 static LEAP_CODE void leap_finish(struct accu_result *result)
 {
     struct leap_report *const p = &leap_packet;
@@ -135,25 +185,31 @@ static LEAP_CODE void leap_finish(struct accu_result *result)
     for (unsigned i = 0; i < VI_REGS; ++i)
         if (i != 4 && p->restored[i] != p->saved[i])
             p->flags |= LEAP_BAD_RESTORE;
-    data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_VI_READ_CLOCK, p, sizeof *p);
-    if (result->kind != ACCU_FAULT)
-        accu_exact(result, p->flags, 0);
+    const bool short_run = p->version == 3;
+    const size_t size = short_run ? offsetof(struct leap_report, rows) + p->count * sizeof p->rows[0] : sizeof *p;
+    if (result->kind != ACCU_FAULT) {
+        if (short_run)
+            leap_score_short(result, p);
+        else
+            accu_exact(result, p->flags, 0);
+    }
+    data_cache_hit_writeback(p, size);
+    accu_probe_capture(short_run ? LEAP_SHORT_ID : ACCU_VI_READ_CLOCK, p, size);
 }
 
-static LEAP_CODE void progressive_leap_period(struct accu_result *result)
+static LEAP_CODE void progressive_leap_run(struct accu_result *result, bool short_run)
 {
     if (get_tv_type() != TV_NTSC) {
-        accu_skip(result, ACCU_SKIP_TARGETED);
+        accu_skip(result, short_run ? ACCU_SKIP_TV_REGION : ACCU_SKIP_TARGETED);
         return;
     }
     struct leap_report *const p = &leap_packet;
-    memset(p, 0, sizeof *p);
+    memset(p, 0, short_run ? offsetof(struct leap_report, rows) + LEAP_SHORT_ROWS * sizeof p->rows[0] : sizeof *p);
     p->magic = LEAP_MAGIC;
-    p->version = 2;
-    p->expected = LEAP_ROWS;
+    p->version = short_run ? 3 : 2;
+    p->expected = short_run ? LEAP_SHORT_ROWS : LEAP_ROWS;
     p->stride = sizeof p->rows[0];
-    p->fields = LEAP_INTERVALS;
+    p->fields = short_run ? LEAP_SHORT_FIELDS : LEAP_INTERVALS;
     p->edges = LEAP_LINES;
     p->tv = get_tv_type();
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -165,16 +221,16 @@ static LEAP_CODE void progressive_leap_period(struct accu_result *result)
     program_video(0);
     vi[0] = LEAP_CONTROL;
     asm volatile("sync" ::: "memory");
-    for (unsigned pass = 0; pass < LEAP_PASSES; ++pass)
-        for (unsigned i = 0; i < LEAP_MODES; ++i) {
-            const unsigned mode = pass ? LEAP_MODES - 1 - i : i;
+    for (unsigned pass = 0; pass < (short_run ? 1 : LEAP_PASSES); ++pass)
+        for (unsigned i = 0; i < (short_run ? LEAP_SHORT_ROWS : LEAP_MODES); ++i) {
+            const unsigned mode = short_run ? leap_short_modes[i] : pass ? LEAP_MODES - 1 - i : i;
             struct leap_row *const row = &p->rows[p->count++];
             row->pass = pass;
             row->mode = mode;
             row->h_sync = leap_modes[mode].horizontal;
             const uint32_t leap = leap_modes[mode].leap;
             row->leap = (leap << 16) | leap;
-            row->flags = leap_measure(row);
+            row->flags = leap_measure(row, p->fields);
             p->flags |= row->flags;
             if (row->flags)
                 return;
@@ -184,9 +240,14 @@ static LEAP_CODE void progressive_leap_period(struct accu_result *result)
 static LEAP_CODE void vi_read_clock_select(struct accu_result *result)
 {
     if (accu_test_argument() == 1)
-        progressive_leap_period(result);
+        progressive_leap_run(result, false);
     else
         read_clock(result);
+}
+
+static LEAP_CODE void progressive_leap_short(struct accu_result *result)
+{
+    progressive_leap_run(result, true);
 }
 
 static const struct accu_parameter_range leap_range[] LEAP_DATA = {
