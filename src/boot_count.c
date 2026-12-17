@@ -24,8 +24,18 @@ extern volatile uint32_t accu_boot_entry_words[];
 void accu_boot_count_capture(void)
 {
     const volatile struct accu_ipl3_count *const ipl3 = (void *)ACCU_IPL3_COUNT_ADDRESS;
-    if (ipl3->magic == ACCU_IPL3_COUNT_MAGIC)
-        report.ipl3 = *ipl3;
+    const uint32_t magic = ipl3->magic;
+    if (magic == ACCU_IPL3_COUNT_MAGIC) {
+        /* SP DMEM requires word accesses. A structure copy can emit LD. */
+        report.ipl3 = (struct accu_ipl3_count){
+            .magic = magic,
+            .first = ipl3->first,
+            .before_reset = ipl3->before_reset,
+            .after_reset = ipl3->after_reset,
+            .stage2_offer = ipl3->stage2_offer,
+            .stage2_entry = ipl3->stage2_entry,
+        };
+    }
     const volatile uint32_t *const entry = UncachedAddr(accu_boot_entry_words);
     report.elf_count = entry[0];
 }
