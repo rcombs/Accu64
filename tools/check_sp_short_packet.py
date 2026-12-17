@@ -158,8 +158,12 @@ def contrasts(rows):
         dry = paired.get((visit, place, phase, "dry", tag))
         hot = paired.get((visit, place, phase, mode, "resident"))
         sibling = paired.get((visit, 0, phase, mode, tag))
+        reciprocal_hot = paired.get((1 - visit, place, phase, mode, "resident"))
+        short_read = paired.get((visit, place, phase, "read8", tag))
         pairs = (("live-minus-dry", dry if mode != "dry" else None),
                  ("clean-minus-resident", hot if tag == "clean" else None),
+                 ("clean-minus-reciprocal-resident", reciprocal_hot if tag == "clean" else None),
+                 ("read16-minus-read8", short_read if mode == "read16" else None),
                  ("remote-minus-sibling", sibling if place == 1 else None))
         for name, other in pairs:
             if other:

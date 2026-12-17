@@ -9182,6 +9182,66 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pcr3.z64 1510 0000002f
 python3 -B tools/check_sp_parcel_refill.py mailbox.bin --check > decoded.json
 ```
 
+### SPC2 short SP packet against one CPU refill
+
+Default #1596 measures the two crossover cuts with a single 8-byte
+incoming DMA. Send `RUN 1596 00000001` and `RAW 1596` for the full
+reciprocal sweep. It crosses resident and clean CPU loads with dry,
+8-byte read, 16-byte read and 8-byte write workers. The CPU demand
+stays at physical `0x422800`. The two SP addresses are `0x522840`
+and `0x722840`, with the same low 21 address bits. DPC is parked
+at `0x500000`, H_START is closed from an empty-field preparation,
+and automatic refresh stays enabled.
+
+Default runs the eight sibling-placement visits at slots 88 and
+96. The ROM requires intersecting CPU and beam apertures and
+matching RI endpoints for each live/dry pair. At 88 it checks a
+clean-load contrast within ±2 Count and at least one extra BUSY
+poll over the live resident load. At 96 it checks +4…+10 Count
+and a BUSY-count contrast within ±1. Resident loads stay within
+±1 Count of their dry controls. The full sweep checks both cuts
+for each placement and order. The length and placement
+contrasts travel in the raw packet.
+
+The SPC2 overlay installs the PCR1 CPU sampler at the same scratch
+address. A pre-release gate reads a displaced row and then the
+intended row at each placement after the beam wait. The release,
+LW and dependent consumer keep their original PCs. The RSP
+length immediate and offer opcode select the packet at fixed
+IMEM positions. Separate status visits sample the pre-offer
+signal with the DMA offer suppressed. The signal brackets provide
+an RSP-relative witness. The primary visits retain the fixed
+BUSY loop, Count brackets around Cause.IP2, settled cursors,
+payload, tag and raw MI.SP/ACK checks. RI samples surround the
+visit, outside the active DMA.
+
+The decoder keeps CPU live-minus-dry, SP clean-minus-resident and
+remote-minus-sibling contrasts separately. It marks whether the
+measured CPU opening and beam-relative release apertures intersect
+and includes the two RI endpoints. Compare measured openings
+within a visit before combining phase limits across boots. A
+BUSY loop count resolves a change in the worker's progress even
+when the two CP0 interrupt brackets intersect.
+
+The NEC transaction table gives a two-channel-clock gap after a
+memory read and a four-clock gap after a memory write when the
+next request is to the same device. It gives zero for the
+different-device write case. With the documented 10/4-clock
+read/write hit offsets and a four-clock octbyte, the 8-byte
+read ends at +14 and the 16-byte read at +18. The read-gap
+predictions are then +16 and +20. An 8-byte write ends at +8,
+giving +12 for the same-device successor and +8 for the remote
+successor. These are device timings in channel clocks. SPC2
+compares CPU and SP observations around the crossover and
+does not assign a bus issue timestamp to either endpoint.
+[NEC µPD488170L timing tables, printed pp. 298–299](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0) ·
+[OKI MSM5718B70 Figs. 6–8 and 15](https://dtsheet.com/doc/514665/oki-msm5718b70)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spc2.z64 1596 1
+python3 -B tools/check_sp_short_packet.py mailbox.bin --check --rows --contrasts
+```
+
 ### SWQ1 CPU admission around a queued SP write
 
 Select **SP queued write admission** under #1510, or send
