@@ -2125,10 +2125,10 @@ the resident sweep. All three nibble treatments gave the same result.
 
 In the 136-byte clean-miss visit at programmed slot 112, the actual CPU
 opening was 57–61 Count after HALT release. The original and same-value
-treatments added 13–14 Count to the CPU refill relative to the dry visit.
-The reduced setting added 4–5 Count, a signed change of −9 to −8 Count
+treatments added 12–14 Count to the CPU refill relative to the dry visit.
+The reduced setting added 4–5 Count, a signed change of −10 to −8 Count
 against the original setting. Its RSP BUSY loop took seven iterations
-instead of five. Its IRQ moved by −2 to +19 Count using the conservative
+instead of five. Its IRQ moved by −1 to +20 Count using the conservative
 paired brackets, so the IRQ alone leaves the shift unresolved. The ROM
 scores the signed CPU contrasts and the loop witness in both reciprocal
 visits after checking phase overlap. The complete sweep retains the

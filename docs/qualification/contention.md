@@ -2300,3 +2300,55 @@ The scope, ROMs, ELF, source bundle and raw records are in
 `runs/3259fdbb7ffc1be0610b4cb3b62c7ed303c3f5bffa8d6ef204ac926dce092791`.
 The addressed handoff SHA-256 is
 `374f1afb3a77d3615a41cb7aae41eff44a6630a56391fe508c2746ab61ec207e`.
+
+## RI_LATENCY readback and short SP DMA
+
+The direct-SC64 setup uses NTSC with an Expansion Pak, four neutral
+controllers, pinned libdragon `e356bf3f56f7` and an isolated EEPROM seed.
+The read-only #2405 scope ROM is
+`bb0f9bf493366d559d6a754992630fa68620b57a37a43737882bfef2bcb8ec8d`.
+The equivalent ares and Mupen cold mailboxes both return four zero RI
+words with the same reciprocal benign predecessors. Their exact loaded
+components are retained under reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+
+Both #2406 cold runs pass all 300 functional visits and the in-ROM
+timing comparisons with the same active scope ROM
+`f8d613998daba78f9b2610e540989b033b3a48448070d79496d2b66fa3c638a7`.
+Their RLD1 packets have SHA-256
+`2fd5a2148468e99df0f26c9389db1695e786d9c10dd93619e656e8c08ca18be3`
+and `d27ec65300b71e28507b1e822592c3b87c2ab34d6eb6391a1df01545de50f11e`.
+Both write preflights and every visit restore the original RI_LATENCY.
+All 160 setting-minus-original pairs per boot retain intersecting release
+and CPU opening brackets.
+
+Isolated completion brackets match across all three settings. In the
+136-byte clean-miss arm at slot 112, the original and same-value treatments
+add 12–14 Count to the refill relative to dry. The reduced setting adds
+4–5 Count and changes the signed CPU bracket by −10 to −8 Count relative
+to the original, with two extra BUSY-loop iterations on the RSP. The
+neighboring 96 and 144 cuts differ by at most 1 Count with the same
+loop counts. The independent IRQ difference spans −1 to +20 Count at
+slot 112. These measurements leave the internal burst length open.
+
+The rebased integrated ROM
+`ec8b4234b97c983a9f1b242d501ee9a9aec025e8c116a2bf690ec6bd35595879`
+runs 1,379 rows with 254 expected skips in cold Default, same-boot warm
+`ALL` and `SHUFFLE 1`. Default and warm `ALL` have zero failures.
+#2405 matches in every order and its targeted USB run takes 1.18 ms
+including overlay load and cleanup. #2406 remains opt-in. The host suite
+runs 170 checks with nine optional skips.
+
+The shuffled #817 result of +70 Count against +64 remains flagged at its
+original bound. The short and long measured sampler instructions and
+addresses are identical to current main. The earlier exact-main focused
+comparison reproduces +75 Count under the same bound. The same-lease
+current main `ede09d60` measures +50 Count in the shuffle and flags
+#1556 at 43 Count against 25–26 in cold Default. The candidate passes
+#1556 in all three orders. Both runs retain their original timing grades.
+[Existing #817 baseline](cpu.md#mdu1-vr4300-multiply-and-divide-timing)
+
+The scoped ROMs, raw packets, exact binaries and full-suite transcripts are
+in `runs/f8d613998daba78f9b2610e540989b033b3a48448070d79496d2b66fa3c638a7`.
+The addressed handoff SHA-256 is
+`22136c30007f1e8616a300cb2f1756cb224ea360d6ccb5ec1e7ecae1c659c1d6`.
