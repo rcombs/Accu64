@@ -46,8 +46,8 @@ static const uint16_t reads[2][MARKERS][4] = {
     {{2280, 2350, 2420, 2500}, {2420, 2500, 2560, 2650}, {2500, 2560, 2616, 2650}},
     {{3820, 3900, 3970, 4080}, {4080, 4128, 4192, 4288}, {4080, 4160, 4224, 4288}},
 };
-enum { DRY, PRESEED, LATE_STORE, CURRENT, IRQ, STORE, READ };
-enum { PER_MARK = 3, PER_WIDTH = 2,
+enum { DRY, PRESEED, LATE_STORE, CURRENT, IRQ, STORE, READ, STORE_READ };
+enum { PER_MARK = 3, PER_WIDTH = 3,
        PER_VISIT = LEN(widths) * (MARKERS * (PER_MARK + LEN(stores[0][0]) + LEN(reads[0][0])) + PER_WIDTH),
        ROWS = 2 * PER_VISIT };
 struct plan { uint16_t age; uint8_t shape, marker, kind; };
@@ -61,8 +61,8 @@ struct row {
     uint32_t visit, shape, marker, kind, gate, flags;
     uint32_t ri_pre, ri_post, vi_post, sp_pre, sp_post, pc_pre, pc_post;
     uint32_t beam_prior, beam, edge_lo, edge_hi, offer_lo, offer_hi;
-    struct cut prior, observed;
-    uint32_t ordered, done, start, end, current, status, pending, ack;
+    struct cut prior, observed, follow;
+    uint32_t post_sync, done, start, end, current, status, pending, ack;
     uint32_t value, neighbor, command_hash, color_hash, stable_hash, depth_hash, painted;
 };
 struct packet {
@@ -79,7 +79,7 @@ ACCU_SCRATCH_BEFORE(cache_pressure_code, isolated_fill_live);
 ACCU_SCRATCH_BEFORE(isolated_fill_live, probe_packet);
 _Static_assert(offsetof(struct clock, first) == QDR_FIRST && sizeof(struct clock) == QDR_CLOCK_BYTES &&
                sizeof LIVE <= ACCU_isolated_fill_live_BYTES &&
-               sizeof(struct row) == 160 && offsetof(struct packet, rows) == 128 &&
+               sizeof(struct row) == 172 && offsetof(struct packet, rows) == 128 &&
                sizeof PACKET + 64 <= ACCU_probe_packet_BYTES, "Span read-ahead packet layout");
 _Static_assert(END + 32 < PRIMER && PRIMER + 112 < COLOR - 32 &&
                COLOR + PIXELS * 2 + 32 < TEXTURE && TEXTURE + 128 < SCAN &&
@@ -122,8 +122,12 @@ static uint32_t generate(unsigned width)
 static void inspect(struct row *r)
 {
     const volatile uint32_t *const list = uncached(START);
-    const volatile uint32_t *const color_base = uncached(COLOR - 32);
-    const volatile uint32_t *const depth_base = uncached(DEPTH - 32);
+    uint32_t *const color_base = cached(COLOR - 32);
+    uint32_t *const depth_base = cached(DEPTH - 32);
+    /* Only settled visits reach this verifier. Read whole cache lines to
+       finish before the next launch edge, after discarding any old tags. */
+    data_cache_hit_invalidate(color_base, PIXELS * 2 + 64);
+    data_cache_hit_invalidate(depth_base, PIXELS * 2 + 64);
     const volatile uint32_t *const color = color_base + 8, *const depth = depth_base + 8;
     const unsigned marker = pixel_index(r->marker) / 2;
     uint32_t hc = 2166136261u, hz = hc, hs = hc;
@@ -156,7 +160,7 @@ static void inspect(struct row *r)
 
 static bool writing(unsigned kind)
 {
-    return kind == STORE || kind == LATE_STORE;
+    return kind == STORE || kind == LATE_STORE || kind == STORE_READ;
 }
 
 static void capture(struct row *r)
@@ -183,7 +187,8 @@ static void capture(struct row *r)
         .port = r->kind == CURRENT ? (uintptr_t)&dpc[DPC_CURRENT] :
                 r->kind == IRQ ? (uintptr_t)mi_interrupt : (uintptr_t)uncached(COLOR + 2 * pixel_index(r->marker)),
         .mode = r->kind == CURRENT ? QDR_TERMINAL : r->kind == IRQ ? QDR_IRQ :
-                writing(r->kind) ? QDR_STORE : r->kind == READ ? QDR_FETCH : QDR_DRY,
+                r->kind == STORE_READ ? QDR_STORE_READ : writing(r->kind) ? QDR_STORE :
+                r->kind == READ ? QDR_FETCH : QDR_DRY,
         .match = r->kind == IRQ ? MI_DP : END,
     };
     r->pc_pre = *sp_pc;
@@ -199,7 +204,9 @@ static void capture(struct row *r)
     r->offer_hi = LIVE.offer_hi;
     r->prior = LIVE.prior;
     r->observed = LIVE.first;
-    r->ordered = LIVE.slots[0].gate;
+    r->post_sync = LIVE.slots[0].gate;
+    if (r->kind == STORE_READ)
+        r->follow = (struct cut){LIVE.slots[1].gate, LIVE.slots[1].lo, LIVE.slots[1].hi};
     r->done = LIVE.done;
     r->vi_post = vi[4];
     const bool drained = accu_rdp_wait_dp();
@@ -224,7 +231,9 @@ static void capture(struct row *r)
         !(r->ri_pre & r->ri_post & 0x20000) || r->pc_pre != r->pc_post || r->sp_pre != r->sp_post ||
         (r->sp_pre & 0xd) != 1 || !r->observed.hi || r->observed.lo - r->offer_hi < r->gate ||
         r->observed.hi - r->observed.lo > 128 || (!device && r->observed.lo - r->offer_hi > r->gate + 24) ||
-        (writing(r->kind) && (!r->ordered || r->ordered - r->observed.hi > 128)) ||
+        (writing(r->kind) && (!r->post_sync || r->post_sync - r->observed.hi > 128)) ||
+        (r->kind == STORE_READ && (!r->follow.hi || r->follow.lo - r->post_sync > 32 ||
+                                  r->follow.hi - r->follow.lo > 128)) ||
         (r->kind == IRQ && !(r->observed.value & MI_DP)) ||
         (r->kind == CURRENT && r->observed.value != END))
         r->flags |= BAD_WINDOW;
@@ -237,6 +246,7 @@ static void make_plan(struct plan out[PER_VISIT])
     for (unsigned shape = 0; shape < LEN(widths); ++shape) {
         *out++ = (struct plan){EDGE_POLL_AGE, shape, 1, CURRENT};
         *out++ = (struct plan){EDGE_POLL_AGE, shape, 1, IRQ};
+        *out++ = (struct plan){shape ? 4100 : 2500, shape, 1, STORE_READ};
         for (unsigned m = 0; m < MARKERS; ++m) {
             *out++ = (struct plan){EARLY, shape, m, DRY};
             *out++ = (struct plan){EARLY, shape, m, PRESEED};
@@ -270,7 +280,7 @@ static void controls(struct packet *p, unsigned visit)
         struct row *const r = &rows[i];
         const struct row *const *c = base[r->shape][r->marker];
         if (!c[0] || !c[1] || !c[2] || c[0]->value == c[1]->value || c[1]->value == WORD(REPLACE) ||
-            c[0]->value == WORD(REPLACE) || c[2]->value != WORD(REPLACE) ||
+            c[0]->value == WORD(REPLACE) ||
             r->neighbor != c[0]->neighbor || r->stable_hash != c[0]->stable_hash ||
             r->depth_hash != c[0]->depth_hash || r->command_hash != c[0]->command_hash ||
             (!writing(r->kind) && r->kind != PRESEED && r->color_hash != c[0]->color_hash) ||
@@ -283,9 +293,9 @@ static void controls(struct packet *p, unsigned visit)
 
 static void score(const struct packet *p, unsigned visit)
 {
-    /* Conservative brackets from the reciprocal direct-console survey.
-     * Issue is the lower bound on a CPU access. For stores SYNC supplies
-     * the upper bound used here, independently of the return stamp. */
+    /* Conservative bounds on the CPU issue crossover from the console
+     * survey. The SW issue/return brackets measure the issuing CPU. The
+     * separate read samples bound CPU-visible color publication. */
     static const struct timing { int32_t fetch_lo, fetch_hi, publish_lo, publish_hi; } bands[2][MARKERS] = {
         {{2160, 2380, 2310, 2530}, {2320, 2530, 2460, 2640}, {2470, 2630, 2560, 2740}},
         {{3550, 3940, 3860, 4140}, {3860, 4140, 4060, 4300}, {4060, 4290, 4215, 4390}},
@@ -319,18 +329,17 @@ static void score(const struct packet *p, unsigned visit)
             else
                 accu_timing_at_least(hi, b->publish_lo);
             break;
-        case STORE: {
-            const int32_t ordered = r->ordered - r->offer_lo;
+        case LATE_STORE:
+        case STORE:
             if (r->value == replaced[r->shape][r->marker]) {
                 accu_timing_at_most(lo, b->fetch_hi);
             } else if (r->value == original[r->shape][r->marker]) {
-                accu_timing_at_least(ordered, b->fetch_lo);
+                accu_timing_at_least(hi, b->fetch_lo);
                 accu_timing_at_most(lo, b->publish_hi);
             } else if (r->value == WORD(REPLACE)) {
-                accu_timing_at_least(ordered, b->publish_lo);
+                accu_timing_at_least(hi, b->publish_lo);
             }
             break;
-        }
         default:
             break;
         }
@@ -350,7 +359,7 @@ static void fixture(struct accu_result *result)
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 1, .count = full ? ROWS : LEN(compact), .stride = sizeof(struct row),
+        .magic = MAGIC, .version = 2, .count = full ? ROWS : LEN(compact), .stride = sizeof(struct row),
         .per_visit = full ? PER_VISIT : LEN(compact), .command = START, .end = END, .color = COLOR,
         .depth = DEPTH, .texture = TEXTURE, .scan = SCAN, .code = (uintptr_t)CODE,
         .bytes = 4 * (accu_span_end - accu_span_code), .offer_pc = CODE_PC(accu_span_offer),

@@ -144,6 +144,8 @@ accu_qdr_lw:
 #ifdef QDR_STORE_SCOPE
     ori     $t0,$zero,QDR_STORE
     beq     $s7,$t0,.Lstore
+     ori    $t0,$zero,QDR_STORE_READ
+    beq     $s7,$t0,.Lstore
      ori    $t0,$zero,QDR_DRY
     beq     $s7,$t0,.Ldry
      nop
@@ -211,11 +213,21 @@ accu_qdr_marker:
 accu_span_store:
     sw      $s2,0($s6)
     mfc0    $t2,$9
+    /* VR4300 User's Manual §§4.9, 16.2 (SYNC). The post-SYNC stamp
+       preserves the instruction slot and does not prove write drain. */
     sync
     mfc0    $t3,$9
     sw      $t3,QDR_SLOT($s0)
-    b       .Lfirst
+    ori     $t4,$zero,QDR_STORE_READ
+    bne     $s7,$t4,.Lfirst
      move   $t1,$s2
+    mfc0    $t3,$9
+    lw      $t4,0($s6)
+    mfc0    $t5,$9
+    sw      $t3,QDR_SLOT+QDR_SLOT_BYTES($s0)
+    sw      $t4,QDR_SLOT+QDR_SLOT_BYTES+4($s0)
+    b       .Lfirst
+     sw     $t5,QDR_SLOT+QDR_SLOT_BYTES+8($s0)
 .Ldry:
     mfc0    $t0,$9
     subu    $t3,$t0,$s1

@@ -37,5 +37,6 @@
 #define QDR_IRQ           4
 #define QDR_STORE         5
 #define QDR_DRY           6
+#define QDR_STORE_READ    7
 
 #endif

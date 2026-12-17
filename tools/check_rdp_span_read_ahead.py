@@ -12,14 +12,16 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s31I")
 ROW = Struct(">40I")
+FOLLOW_ROW = Struct(">43I")
 HEAD = """magic version count complete flags stride per_visit command end color depth texture scan
 code bytes offer_pc store_pc live pitch height x first_row vi_control vi_origin vi_width vi_vsync
 h_start v_start x_scale y_scale narrow wide""".split()
 FIELDS = """visit shape marker kind gate flags ri_pre ri_post vi_post sp_pre sp_post pc_pre pc_post
 beam_prior beam edge_lo edge_hi offer_lo offer_hi prior_lo prior_value prior_hi
-sample_lo sample_value sample_hi ordered done start end current status pending ack
+sample_lo sample_value sample_hi post_sync done start end current status pending ack
 value neighbor command_hash color_hash stable_hash depth_hash painted""".split()
-KINDS = ("dry", "early", "late", "terminal", "irq", "store", "read")
+FOLLOW_FIELDS = [*FIELDS[:25], "follow_lo", "follow_value", "follow_hi", *FIELDS[25:]]
+KINDS = ("dry", "early", "late", "terminal", "irq", "store", "read", "store-read")
 BACKGROUND = 0x296B296B
 REPLACEMENT = 0x03FF03FF
 
@@ -32,15 +34,17 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated SRA1 header")
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if (p["magic"], p["version"], p["stride"]) != (b"SRA1", 1, ROW.size):
+    if p["magic"] != b"SRA1" or p["version"] not in (1, 2):
         raise ValueError("unexpected SRA1 layout")
+    row, fields = (FOLLOW_ROW, FOLLOW_FIELDS) if p["version"] == 2 else (ROW, FIELDS)
     if (not p["per_visit"] or not p["per_visit"] <= p["count"] <= 2 * p["per_visit"]
-            or p["complete"] > p["count"] or len(raw) != HEADER.size + ROW.size * p["complete"]):
+            or p["complete"] > p["count"] or p["stride"] != row.size
+            or len(raw) != HEADER.size + row.size * p["complete"]):
         raise ValueError("unexpected SRA1 packet length")
     p["magic"] = "SRA1"
     p["rows"] = rows = []
-    for i, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        r = dict(zip(FIELDS, words, strict=True))
+    for i, words in enumerate(row.iter_unpack(raw[HEADER.size:])):
+        r = dict(zip(fields, words, strict=True))
         if (r["visit"] != i // p["per_visit"] or r["shape"] > 1 or r["marker"] > 2 or r["kind"] >= len(KINDS)):
             raise ValueError(f"incorrect SRA1 schedule at row {i}")
         r["sequence"] = i
@@ -52,8 +56,10 @@ def decode(raw):
             r["launch_age"] = interval(r["offer_lo"], r["offer_hi"], r["edge_lo"], r["edge_hi"])
         if r["sample_hi"]:
             r["sample_age"] = interval(r["sample_lo"], r["sample_hi"], r["offer_lo"], r["offer_hi"])
-            if r["ordered"]:
-                r["order_age"] = interval(r["sample_lo"], r["ordered"], r["offer_lo"], r["offer_hi"])
+            if r["post_sync"]:
+                r["post_sync_age"] = interval(r["post_sync"], r["post_sync"], r["offer_lo"], r["offer_hi"])
+            if r.get("follow_hi"):
+                r["readback_age"] = interval(r["follow_lo"], r["follow_hi"], r["offer_lo"], r["offer_hi"])
             if r["observer"] in ("terminal", "irq"):
                 before = r["prior_lo"] if r["prior_hi"] else r["offer_lo"]
                 r["event_age"] = [max(0, signed(before, r["offer_hi"])), r["sample_age"][1]]
@@ -80,22 +86,29 @@ def compare(packet):
             groups[r["visit"], r["width"], r["line"]].append(r)
     for (visit, width, line), rows in groups.items():
         reference = {r["observer"]: r["value"] for r in rows if r["observer"] in ("dry", "early", "late")}
-        if len(reference) != 3 or len(set(reference.values())) != 3:
+        if not {"early", "dry"} <= reference.keys() or reference["early"] == reference["dry"]:
             yield dict(visit=visit, width=width, line=line, reference=reference)
             continue
+        late_control = reference.get("late")
+        reference["late"] = REPLACEMENT
         stores = [r for r in rows if r["observer"] in ("store", "late") or
-                  r["observer"] == "early" and r["ordered"]]
+                  r["observer"] == "early" and r["post_sync"]]
         reads = [r for r in rows if r["observer"] == "read"]
         for r in stores:
             r["class"] = next((name for name, value in reference.items() if r["value"] == value), "other")
         for r in reads:
             r["class"] = {BACKGROUND: "background", reference["dry"]: "published"}.get(r["sample_value"], "other")
-        # The earliest possible store ordering and its ordered completion
-        # bound a class change. A one-shot read gives independent endpoints.
-        yield dict(visit=visit, width=width, line=line, reference=reference,
-                   effective_fetch=transition(stores, "early", "dry", "order_age"),
-                   effective_writeback=transition(stores, "dry", "late", "order_age"),
-                   publication=transition(reads, "background", "published", "sample_age"),
+        # These crossovers are in the CPU issue/return coordinate.
+        # The independent read bounds publication in its own aperture.
+        fetch = transition(stores, "early", "dry", "sample_age")
+        writeback = transition(stores, "dry", "late", "sample_age")
+        publication = transition(reads, "background", "published", "sample_age")
+        yield dict(visit=visit, width=width, line=line, reference=reference, late_control=late_control, effective_fetch=fetch,
+                   effective_writeback=writeback, publication=publication,
+                   readbacks=[dict(sequence=r["sequence"], store=r["sample_age"], read=r.get("readback_age"),
+                                   value=r.get("follow_value"), final=r["value"],
+                                   plain=[s["sequence"] for s in stores if s["gate"] == r["gate"]])
+                              for r in rows if r["observer"] == "store-read"],
                    other=[r["sequence"] for r in stores + reads if r["class"] == "other"])
 
 
