@@ -2201,3 +2201,70 @@ Cold Default and warm ALL each reported 1,318 rows and preserved
 every verdict of the qualified parent. The final ROM comparison
 verified equal loaded segments, overlays and fixed PI payload
 placement apart from the displayed revision.
+
+## SYE1 SP yield across ERET and Status unmask
+
+[SYE1](../rsp.md#sp-yield-across-cpu-exception-return) passes
+all 38 visits on each of two independent NTSC direct
+SummerCart64 cold boots with an Expansion Pak and the
+standard four-port receiver. The addressed request SHA-256
+is `c9b1174b6747cdbea9e199dc91e4878a364cc6b41ffee989ceaaaa2621591008`.
+The scope ROM SHA-256 is
+`3169bc130b9a509558b46ee16d52c39ed3e48aa068426422efc3c8d387e59b4a`.
+The raw packets are
+`ad78ff733de85021b63ab08f8ae6ab2854bbe1a6913919e65f43bec9efed7b6a`
+and `acd5af87cb546096fb23f783135a8b9a33fe0ea8f27193068fbc44ec660d4afe`.
+
+All 28 SIG0 visits per boot retire 192 worker additions
+including both raw observers, with matching yield result
+and payload controls. The DMA arm samples BUSY at the
+pre-SIG0 status read and verifies all 320 bytes after the
+worker stops. Each live SIG0 visit has overlapping release
+and offer brackets with both of its same-order raw observers.
+
+| NOP slots before ERET | SP vector Count minus first return Count, dry | SP vector Count minus first return Count, DMA |
+| ---: | ---: | ---: |
+| 0 | +20…+31 | +21…+22 |
+| 16 | +12…+22 | +12…+23 |
+| 48 | +5…+6 | +5…+7 |
+| 128 | −33 | −33 |
+| 192 | −33 | −33 |
+
+The 48-slot visitors retire four to six markers before
+taking SP. At 128 and 192 slots the saved EPC is the first
+return instruction. The dry shortest-arm raw MI assertion
+lies inside +8…+26 Count from the SIG0 bracket and the
+DMA observations reach +36. At 48 slots all four dry
+raw MI.SP brackets end before the live pre-ERET Count
+stamp. Three of four DMA raw MI.SP brackets also end
+before the stamp and one overlaps it. The HALT brackets
+overlap that stamp in both treatments.
+
+With MI.SP already pending, both boots enter at
+`0x801a6244`, the second marker after `MTC0 Status` at
+`0x801a623c`. Cause.BD is clear and the first marker bit
+has retired. Both selected reference engines enter at
+`0x801a6240`, with BD clear and zero retired markers.
+The early-unmask visitors retire all eight markers before
+SP on both boots. The dry unmask visitors take no SP
+exception.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both engines pass all 38 functional visits. Ares with
+the verified extended packet frontend passes the guest
+endpoint timing checks. It moves SP before the first
+return instruction at all 48-slot cuts. Mupen does so
+at every live cut and misses the shortest-arm bound
+by 19 Count. In the shortest arms hardware issues SIG0
+41–46 Count from VI entry, compared with 44–46 in ares
+and 24–26 in Mupen. Mupen yields after 168 additions throughout.
+Ares yields after 168 or 192. The signed decoder preserves
+same-work raw comparisons and the independent unmask result.
+The installed worker matches YTK1 byte for byte.
+
+The integrated ROM from `29a686f1`, SHA-256
+`3fb831f476da8c956504db3315426cd634b9aea5bccf0f7a5d5c59a134af0013`,
+passes 1,338 rows in cold Default and same-boot warm ALL,
+with 263 expected skips and zero inherited verdict changes.
+The host suite ran 166 tests with nine optional optical skips.
