@@ -3203,3 +3203,114 @@ The #1575 grade remains in force.
 
 The addressed handoff SHA-256 is
 `c3679b5a1a5f4ff7e067ad8969d3a18480edd4a7ce24887b2c14eb3389784aa1`.
+
+## ADR1 adjacent dirty replacement cadence
+
+[ADR1](../cpu.md#adjacent-dirty-replacement-cadence) uses the fixed
+cached LW at `0x801a62a8`, demand page `0x1bc000` and victim page
+`0x1be000`. The prepared tags share D-cache indices. The loop visits
+1, 2, 4 or 16 lines at 16- and 64-byte stride. The paced branch adds
+64 cached instructions between loads. Both schedules issue the same LW
+at the same PC after the same read-only RI marker and demand-page prime.
+VI crosses a closed vertical field and stops. The test uses base RDRAM
+and restores video through the guarded runner. It leaves refresh enabled
+and checks that PI, SI, AI, SP and DP are idle.
+
+The two calibration boots each complete 420 visits, including the
+128-line tight control, with every tag, data, phase and RI witness.
+Every eight-arm aperture overlaps within the selected CPU-clock
+residue and Count half. The warm one-LW window is six CPU clocks.
+A single cold LW takes 39–40 including four loop slots and the
+Count runway, or 33–34 clocks above that resident control.
+
+| Prefix loads | Tight dirty minus clean, CPU clocks | Paced dirty minus clean, CPU clocks |
+| ---: | ---: | ---: |
+| 1 | 0 | 0 |
+| 2 | +33 | +10 |
+| 4 | +99 | +28 |
+| 16 | +495 | +136 |
+
+The signed penalty is identical at both physical strides in every
+compared short cohort. By load two, the penalty is already exposed
+by the loop. The resident spacer cuts that penalty and leaves
+a residual at both strides. The final SYNC bracket is two CPU clocks
+from the last closing Count read in every visit, including the warm
+control. It leaves the location of writeback within the preceding
+train and closing instructions unresolved. The in-ROM grade checks
+the absolute return and SYNC brackets, common phase and RI ages,
+dirty-minus-clean at the 16-byte stride and its change at 64 bytes.
+
+The independent 128-line tight walk keeps the original four-slot
+addressing and loop shape. Calibration gives 4,801–4,802 CPU clocks
+through loop return for clean and 9,051–9,056 for dirty. A
+subsequent scored boot reached 9,057 on a valid phase-4 visit.
+The grade includes that observed extent and the corresponding
++4,255-clock signed value. The short bands remain fixed across
+all four observations. Installed assembly bytes are identical
+across the calibration, first score and final grade ROMs. The dirty
+post-SYNC stamp falls at 4,529–4,532 Count from the opening stamp.
+The older external guest `6a36d5b5…` measures 4,531–4,571 Count
+for dirty LW across two cold boots. Its address, launch and stamp
+placement differ. The archive retains both historical receipts and
+their embedded raw packets as a separate comparison.
+
+Both final direct SummerCart64 cold boots pass all 420 visits
+and the in-ROM grade. The exact cold scope ROM SHA-256 is
+`5f720dd04170f69db315d8c87aa318f463a328a7fe874f3660b1b79dfeecd9e7`.
+Packet SHA-256 values are
+`67dbe319b1c5ed4f323e88f7b2e00072b717b13b3791edee5bc1b686d18711a7` and
+`21121ee58489063fc1aa0f51153ee7e3d0cb2aa8db2e9af0200fb9c63c0e5871`.
+The guest intervals are 108.83 and 109.02 ms.
+
+The selected reference lock is
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+Both references complete 420 visits with all data and cache-tag guards.
+Ares matches the one-load and paced controls and the tight 64-byte
+short prefixes. With the 16-byte tight stride its signed values are
++36…37, +103…104 and +505…506 clocks at loads 2, 4 and 16. Its
+16-load grade reports +506 against +495. Mupen's BANK bit stays
+stationary. Its unanchored one-load window takes 53 clocks and
+its tight 16-load dirty-minus-clean contrast is +300 at both strides.
+
+The integrated ROM SHA-256 is
+`14ac58816a37c343f5940472e1282c41f576e266f41013fab4ffdd37a45e1393`.
+Cold Default, same-boot warm `ALL` and `SHUFFLE 1` each return
+1,367 rows with 252 expected skips. DPH1, RRE1 and ADR1 match
+in all three orders. Targeted `RUN 1589` takes 111.02 ms
+including overlay load and cleanup, with 108.62 ms measured
+by guest Count. The host suite runs 170 checks with nine
+optional skips.
+
+Exact main `f5bdacdb` runs the three corresponding batches in
+the same console lease with 1,366 rows and 252 expected skips.
+It reproduces the −2 Count #1443 deviation and the 43 Count #1556
+timing outlier. The candidate's 44 Count #1556 cold result also
+appeared in the immediately preceding RRE1 qualification.
+The linked DPH1, RRE1 and #1556 sampler templates are byte-identical
+and the PI payload starts at the same aligned ROM address.
+
+The candidate warm #1217 maximum is 346 Count against the existing
+375–470 band. At phase 8 in reverse order the disabled completion
+is [7,377, 7,616] on both ROMs. The enabled bracket is
+[7,593, 7,855] on the candidate and [7,779, 8,016] on exact main.
+The enabled launch ages [779, 807] and [756, 785] intersect, as
+do the completion brackets. Both visits return the same cursor
+and parity. The sampler remains at the same PC with a relocated
+console-type load. The record retains the different upper-edge
+grades and the actual Count apertures.
+
+The 24 focused exact-main cohorts use the original expanded SP read
+probe and the same ROM. Recomputing the compact reduction from its
+phases 8 and 12 gives maxima of 400–410 Count. Twenty-eight
+enabled phase-8 visits share the candidate's RI snapshots, raw
+parity and final cursor with overlapping launch brackets. All
+28 completion brackets intersect the warm candidate bracket.
+A separate cold candidate boot repeats the same enabled completion
+bracket and scores a 356-Count compact maximum. Its eight focused
+expanded replays yield compact reductions in the same 400–410 Count
+range as exact main. The two compact upper-edge deviations fall
+within a single completion poll. The existing #1217 grade remains
+in force.
+
+The addressed handoff SHA-256 is
+`6047f73a1db972f8652e369cabecce214fc06fb942473d25e01ff28c160d462b`.
