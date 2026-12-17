@@ -10653,6 +10653,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 qrv1.z64 1547
 python3 -B tools/check_queued_row_visibility.py cold-a/mailbox.bin --check --rows
 ```
 
+### QRV2 color row granularity
+
+Select **rdp.color-row-granularity** on demand or send `RUN 1551`
+and `RAW 1551`. QRV2 uses QRV1's two generated 96×48 draws,
+surface and texture addresses, no-Z `ef882c3f/005041c8` mode, NoOp
+slot, open VI, parked SP and fixed END aperture. The sampler is
+the same installed image. Each marker visit performs one timed
+uncached LHU and retains its issue and return Count stamps.
+
+The first draw is sampled at x+4, x+48 and x+88 on rows 0, 24 and
+47. The three columns in each row use the same Count grid on
+separate visits. Left-only markers on rows 12 and 36 sample the
+row cadence. The matrix runs forward and in reverse. Separate
+visits retain terminal CURRENT and raw MI.DP. Each arm checks the
+settled color, unchanged depth, parked SP, command and surface
+guards. The guest retains QRV1's timing checks for the three
+original left markers and the two device visitors.
+
+The decoder bounds visibility with the latest clear issue and
+the earliest painted return at overlapping END apertures. It
+retains censored and inverted bounds and the raw pre-launch RI
+word. It reports signed column deltas by reciprocal visit and
+also by matching beam and pre-launch RI across the two passes.
+Middle minus linear subtracts the predicted time at x+48 on a
+straight line in X between the x+4 and x+88 intervals. Negative
+bounds put the middle ahead of that prediction. These intervals
+describe CPU-observed visibility and include the duration of
+the uncached access.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 qrv2.z64 1551
+python3 -B tools/check_queued_row_visibility.py cold-a/mailbox.bin --check --rows
+```
+
 ### DSW3 varying thin depth rows
 
 Select **rdp.varying-thin-depth-rows** on demand or send `RUN 1548`
