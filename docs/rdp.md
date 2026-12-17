@@ -8156,6 +8156,47 @@ python3 -B tools/check_rdp_cache_pressure.py --require-complete cold-a/raw.bin c
 python3 -B tools/check_rdp_cache_pressure.py --json cold-a/raw.bin cold-b/raw.bin
 ```
 
+### VPR1 mixed cache pressure across vertical blank
+
+Select **rdp.cache-pressure-vertical-edge** on demand or send
+`RUN 1555` followed by `RAW 1555`. VPR1 uses four of CRP1's 96×224
+opcode 0E draws and puts a PipeSync between their commands. The
+generated list has one END offer and ends in FullSync. It uses
+resident RGBA16 texture, no depth access, the same command and color
+addresses as CRP1, and a halted SP. The VI window stays fixed at
+`H_START=0x006c02ec` and `V_START=0x002501ff`. The two launch
+gates start at halflines 192 and 436.
+
+Each arm completes 512 groups, starting at +20,480 Count from the
+END bracket close and using a 192-Count group period. The resident
+control calls a warm stub, loads three warm data lines, and stores to
+a disjoint sink. The mixed arms alternate identical instruction stubs
+at 16 KiB cache aliases and three data lines at 8 KiB aliases. The
+dirty arm stores to the first of the three loaded lines, giving it
+one dirty victim on the next visit to that index. The clean arm uses
+the same sink as the resident control. All arms keep the same sampler
+and demand instruction addresses. The packet retains completed groups,
+late openings, raw cache tags and the two backing ordinals.
+
+A light CURRENT read every four groups sharpens its in-burst endpoint.
+Common full cuts retain the beam, CURRENT, STATUS and raw MI, followed
+by a resident wait that brackets terminal CURRENT and raw MI.DP
+separately. The burst must end before the last-clear raw MI cut. The
+guest also checks the associated command bytes, render footprint,
+color and depth guards, completed demand sequence and DP acknowledgement.
+
+The decoder keeps each measured launch aperture and reports late-minus-early
+and pressure-minus-control bounds within reciprocal visits. The interaction
+uses all four arms' common launch aperture. The late beam cuts bracket the
+programmed vertical edge with the VI mode unchanged.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vpr1.z64 1555
+python3 -B tools/check_rdp_pressure_vertical.py cold-a/mailbox.bin --check --rows
+```
+
+[Console qualification](qualification/rdp-raster.md#vpr1-mixed-cache-pressure-across-vertical-blank)
+
 ### SCA1 sustained RSP DMA with CPU and raster traffic
 
 Select **Sustained RSP with CPU and raster** in #1510's C-up options, or

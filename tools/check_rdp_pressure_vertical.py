@@ -144,19 +144,27 @@ def analysis(p):
             continue
         for mode in MODES:
             early, late = group["early", mode], group["late", mode]
-            out["late_minus_early"][mode] = compare(late, early)
-        for phase in PHASES:
-            base = group[phase, "resident"]
-            out["pressure"][phase] = {}
-            for mode in MODES[1:]:
-                r = group[phase, mode]
+            opening = shared(early["launch"], late["launch"])
+            out["late_minus_early"][mode] = {"shared_launch": opening,
+                                            "signed": compare(late, early) if opening else {}}
+        contrasts = (("mixed-clean", "resident"), ("mixed-dirty", "resident"), ("mixed-dirty", "mixed-clean"))
+        for mode, control in contrasts:
+            name = f"{mode}-minus-{control}"
+            within_phase = {}
+            for phase in PHASES:
+                r, base = group[phase, mode], group[phase, control]
                 opening = shared(r["launch"], base["launch"])
-                out["pressure"][phase][mode] = {"shared_launch": opening,
-                                                "minus_resident": compare(r, base) if opening else {}}
-        for mode in MODES[1:]:
-            early = out["pressure"]["early"][mode]["minus_resident"]
-            late = out["pressure"]["late"][mode]["minus_resident"]
-            out["interaction"][mode] = {key: delta(value, early[key]) for key, value in late.items() if key in early}
+                within_phase[phase] = compare(r, base) if opening else {}
+                out["pressure"].setdefault(phase, {})[name] = {
+                    "shared_launch": opening, "signed": within_phase[phase],
+                }
+            openings = shared(*(group[phase, m]["launch"] for phase in PHASES for m in (mode, control)))
+            early, late = within_phase["early"], within_phase["late"]
+            out["interaction"][name] = {
+                "shared_launch": openings,
+                "signed": {key: delta(value, early[key]) for key, value in late.items()
+                           if openings and key in early},
+            }
     return result
 
 
