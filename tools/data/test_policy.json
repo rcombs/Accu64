@@ -1121,6 +1121,7 @@
     {"id": 1550, "name": "rdp.depth-interior-edge", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1551, "name": "rdp.color-row-granularity", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1552, "name": "vi.handler-cache-displacement", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 1553, "name": "cpu.dp-vi-dispatch-order", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

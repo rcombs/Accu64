@@ -8,22 +8,7 @@
     .globl accu_vhc_handler, accu_vhc_handler_end, accu_vhc_dispatch
     .globl accu_vhc_runner, accu_vhc_runner_end, accu_vhc_spin, accu_vhc_spin_end, accu_vhc_resume
 
-    .macro context op
-    .set line,0
-    .irp reg,v0,v1,a0,a1,a2,a3,t0,t1,t2,t3,t4,t5,t6,t7,t8,t9
-    .ifc \op,seed
-    ori     $\reg,$zero,VHC_LINE_FIRST+line
-    .else
-    .ifc \op,check
-    xori    $k1,$\reg,VHC_LINE_FIRST+line
-    or      $k0,$k0,$k1
-    .else
-    \op     $\reg,16*line($sp)
-    .endif
-    .endif
-    .set line,line+1
-    .endr
-    .endm
+#include "vi_irq_context.inc"
 
 accu_vhc_handler:
     /* The fixed general vector stamps Count in its jump delay slot. */
