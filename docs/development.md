@@ -44,12 +44,23 @@ Every new test or added validation case that completes in **under 200 ms**
 and is safe to run automatically must run in **Default** with the standard
 catalog settings whenever its required hardware is present. The default
 path must execute the new checks without a parameter or catalog opt-in.
+For redundant sweeps, the requirement applies to the representative subset
+described below.
 Measure the complete case on original hardware in the suite, including overlay
 load, setup, retries, grading, and cleanup. For shared measurements, measure
-the whole cohort. Startup countdown and diagnostic export are outside the
-case. Check cold Default and warm and reordered runs. Document the measured
-time, required hardware or region, and recovery behavior in the qualification
-record.
+the whole cohort run by Default. Startup countdown and diagnostic export are
+outside the case. Check cold Default and warm and reordered runs. Document
+the measured time, required hardware or region, and recovery behavior in the
+qualification record.
+
+When a full sweep exceeds the budget and its individually fast variants
+mostly repeat the same behavior and timing, Default may run a small
+representative subset. Choose cases using the measured results so the subset
+covers each distinct qualified behavior and timing regime that can be
+exercised safely, including the controls and boundary cases needed to
+distinguish them. Measure the selected subset as a whole against the 200 ms
+budget. Document what the selected variants cover and keep the full sweep
+available through explicit selection.
 
 Safe cases must have bounded waits and recover without leaving active DMA,
 wedged devices, or altered state for the next test. Review whether a single
