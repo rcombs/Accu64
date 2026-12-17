@@ -932,3 +932,97 @@ Its installed CTR1 worker matches the exact-main ROM byte for byte.
 
 The addressed handoff SHA-256 is
 `68cac53d3307528796694b3f268ae9c04b092c92b36a8bce144ef523dc060114`.
+
+## RRE1 RI read service and BANK edge cadence
+
+[RRE1](../cpu.md#ri-register-read-cost-versus-bank-edge-intervals) passes
+on two independent direct SummerCart64 cold boots. Each completes
+120 read-timing visits, 96 consecutive BANK edges at each H_SYNC and
+84 independent collision visits. The exact ROM SHA-256 is
+`2a80a217554037c06d366aa96e39523ad12950f7522c47de62139dfda5a0c494`.
+The packet SHA-256 values are
+`dbf47db98ca7e5363adaa7c558492c3a0e04e4d00cea4a8e552c41d5c3abbd55`
+and `b2868cd43f6a62a5ccf09e011c32ba30b2c8267be36ea2c95e55eadbfbccb97f`.
+
+The fixed load PCs are `0x801ea1a0` and `0x801ea1ac`. The
+resident line sits at `0x801eb400`. The Count triplets retain both
+opening halves and the warmed I- and D-cache tags. The rows give
+these CPU-clock intervals.
+
+| Uncached reads in the six-slot body | Separated ANDs | Adjacent ANDs |
+| --- | ---: | ---: |
+| Zero, two resident loads | 8 | 10 |
+| One RI_REFRESH or RI_SELECT | 29–30 | 31–32 |
+| Two RI_REFRESH or RI_SELECT | 50–51 | 52–53 |
+
+One replacement adds 21–22 CPU clocks against a matched resident
+control. In 104 one-port and 102 two-port comparisons of
+RI_REFRESH against RI_SELECT, the durations are identical at the
+same Count half, CPU-clock phase and overlapping BANK age.
+The one-port adjacent-use contrast is two clocks for the two
+consumers. The two-read adjacent contrast is two to three clocks.
+The original SRU1 loop's last-zero-opening to first-one-close
+width is 30 Count in 215 visits, 31 in 11 and 32 in 14. The
+dense raw observer records both constant-state pairs and both
+transition directions. At normal H_SYNC its constant-state pairs
+take 31–32 Count and its transition pairs take 31–33. At the
+short H_SYNC the transition pairs extend to 34 Count.
+
+At H_SYNC 3093, 170 of 190 opposite-direction intervals span
+one nominal line and 20 span two. The two-line brackets span
+5,917–5,987 Count. Twenty of 94 rising-to-rising intervals span
+three lines at 8,893–8,976 Count, with the same three-line count
+for falling edges. At H_SYNC 2047 with LEAP fixed, 180 opposite
+intervals span one line at 1,924–2,016 Count, nine span two lines
+and one spans three. The change in the dominant interval follows
+the horizontal total. Potential update times can pass without an
+observed change of BANK.
+
+Across 84 phase-matched load/sham comparisons, 82 later
+confirmations see a change in both visitors. At the programmed
+−16 Count slot, two shot loads on boot B retain the old BANK
+through their later confirmation, once in each direction. Each
+matched sham sees a change. The unmatched refresh history and
+the naturally occurring two-line gaps limit attribution of
+those outcomes to the read itself. The collision cut remains
+diagnostic and retains both actual load apertures.
+
+The original-console grade includes the absolute read cost,
+phase-matched load-use contrast, SRU1 poll width and the
+opposite-direction line intervals. It requires a common phase
+control for each RI access pattern and Count half, and a
+longer-than-one-line witness in the normal setting.
+
+The exact reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Both references complete the 120 timed bodies with valid Count,
+data and cache-tag witnesses and both flag the stationary BANK.
+The unanchored absolute body timings are 28/29 and 48/48 CPU
+clocks for one and two RI loads in ares, and 8/9 and 8/8 in
+Mupen. The resident pair is 8/10 in both.
+
+The integrated ROM is `7b869e3fe078d65a24cb14a343fc4cd70d1c54e68c311b3fab78a18f2adbd776`.
+Cold Default, same-boot warm `ALL` and `SHUFFLE 1` each report
+1,366 rows with 252 expected skips and timing matches for #1579
+and #1588. Targeted `RUN 1588` takes 61.52 ms including overlay
+load and cleanup, with 57.91 ms measured by guest Count. The host
+suite runs 170 checks with nine optional skips.
+
+Exact main `7a282220` ran in the same lease with 1,365 rows and
+252 expected skips per batch. The candidate's warm #1556 sample
+of 43 Count compares with 44 and 45 Count in the exact-main cold
+and warm runs. Warm #1573 is 799 Count against the lower limit of
+800. The [previous MWF1 baseline](rdp-raster.md#mwf1-mixed-cpu-walk-with-frozen-and-live-graphics-service)
+recorded 795 Count
+in shuffled #1573. The #1556 and #1573 sampler templates are
+byte-identical on both ROMs. Outside those templates their overlays
+differ in relocated boot-state reads. The candidate shuffle's #817
+result of 70 Count and #1443 deviation of −2 Count are within the
+previously reproduced excursions of 75 and −3 respectively.
+The [MDU1 original-console checks](cpu.md#mdu1-vr4300-multiply-and-divide-timing)
+retain the matching main evidence. Both ROMs use PI payload base
+`0x69000`. The archived comparison retains all suite observations
+and preserves the existing timing ranges.
+
+The addressed handoff SHA-256 is
+`0a64486c847f635183fcd06257b863f9fae1932e6d495b341eeb539b9768830f`.
