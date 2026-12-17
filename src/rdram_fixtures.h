@@ -13,7 +13,6 @@
 #define ACCU_PENDING_WRAP_WORD_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5600)
 #define ACCU_PENDING_WRAP_SOURCE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x90d0)
 #define ACCU_REFILL_ARMED_OFFSET 0x067f8
-#define ACCU_CONTENTION_LAUNCHED_OFFSET 0x6775c
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 #define ACCU_CACHE_SPACING_CODE_OFFSET 0x39000
 #define ACCU_CACHE_SPACING_CODE_BYTES 0x400
@@ -364,7 +363,6 @@ enum {
     ACCU_contention_pi_OFFSET = 0x5bd00, ACCU_contention_pi_BYTES = 0x8000,
     ACCU_contention_audio_OFFSET = 0x66000, ACCU_contention_audio_BYTES = 0x400,
     ACCU_contention_commands_OFFSET = 0x66400, ACCU_contention_commands_BYTES = 0x48,
-    ACCU_contention_launched_OFFSET = ACCU_CONTENTION_LAUNCHED_OFFSET, ACCU_contention_launched_BYTES = 4,
     ACCU_contention_ring_OFFSET = 0x67fe0, ACCU_contention_ring_BYTES = 0x400,
     ACCU_contention_pif_OFFSET = 0x6c1f0, ACCU_contention_pif_BYTES = 0x40,
     ACCU_contention_si_OFFSET = 0x6d230, ACCU_contention_si_BYTES = 0x40,
@@ -430,8 +428,7 @@ ACCU_SCRATCH_BEFORE(contention_scanout, contention_sp);
 ACCU_SCRATCH_BEFORE(contention_sp, contention_pi);
 ACCU_SCRATCH_BEFORE(contention_pi, contention_audio);
 ACCU_SCRATCH_BEFORE(contention_audio, contention_commands);
-ACCU_SCRATCH_BEFORE(contention_commands, contention_launched);
-ACCU_SCRATCH_BEFORE(contention_launched, contention_ring);
+ACCU_SCRATCH_BEFORE(contention_commands, contention_ring);
 ACCU_SCRATCH_BEFORE(contention_ring, contention_pif);
 ACCU_SCRATCH_BEFORE(contention_pif, contention_si);
 ACCU_SCRATCH_BEFORE(contention_si, contention_pixels);
