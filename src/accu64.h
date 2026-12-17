@@ -69,6 +69,7 @@ struct accu_test {
 #define ACCU_EXPANSION_TEST(id, name, run, ...) {id, name, run, .expansion = true, __VA_ARGS__}
 
 uint32_t accu_test_argument(void);
+unsigned accu_test_running_id(void);
 
 enum {
     /* The low four bits hold a controller port mask for these two reasons. */

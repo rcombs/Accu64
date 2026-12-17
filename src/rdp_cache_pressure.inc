@@ -324,7 +324,7 @@ static PRESSURE_CODE void raster_cache_pressure(struct accu_result *result)
     }
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct pressure_packet, rows) + p->completed * sizeof(struct pressure_row));
     accu_exact(result, p->errors, 0);
 }

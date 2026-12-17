@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from check_rdp_triangle_pipeline import CUT, LANDMARKS, SAMPLE, delta, interval, shared, words
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = (
     "magic version completed flags count stride profiles command color depth texture scan sampler live "
@@ -80,7 +80,7 @@ def decode_row(raw, row):
 def decode(data):
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (1510, 26, 0):
+        if not publication_scope_matches(mailbox, 26):
             raise ValueError("expected a #1510 Short depth slopes mailbox")
     header_bytes = len(HEADER) * 4
     if len(data) < header_bytes:

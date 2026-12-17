@@ -355,7 +355,7 @@ done:
         (row_and_end && !hvr_backing_ok(HRE_SAME_PREDECESSOR)))
         p->errors |= PRESS_BAD_BACKING;
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct hvr_packet, rows) + p->completed * sizeof(struct hvr_row));
     accu_exact(result, p->errors, 0);
 }

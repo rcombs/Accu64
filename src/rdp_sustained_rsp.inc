@@ -448,7 +448,7 @@ done:
         hash(sca_ram(PRESS_COMMAND), list.command_bytes / 4) != list.command_hash)
         p->errors |= BAD_RENDER;
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct sca_packet, rows) + p->completed * sizeof(struct sca_row));
     accu_exact(result, p->errors, 0);
 }

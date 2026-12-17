@@ -8,7 +8,7 @@ from pathlib import Path
 from struct import Struct
 
 from check_rdp_triangle_pipeline import delta, interval, shared
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = """
 magic version count complete flags stride per_visit code live release branch resume target alias load data data_alias
@@ -62,7 +62,7 @@ def decode(raw):
     info = None
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
-    if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, 55, 0, "SIM1"):
+    if info and not publication_scope_matches(info, 55, "SIM1"):
         raise ValueError("expected the #1510 SIM1 mailbox")
     if len(raw) < HEAD.size:
         raise ValueError("short SIM1 header")

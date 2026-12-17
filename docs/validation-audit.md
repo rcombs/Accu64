@@ -15,7 +15,7 @@ which parameterized paths a batch exercises or which measurements a row
 grades. The findings below include gaps in ordinary scored rows and
 diagnostic scopes as well as in observation rows.
 [Descriptor policy at the audited revision](https://github.com/rcombs/Accu64/blob/d8bfdcc2/tools/data/test_policy.json) ·
-[#1510 dispatch](../src/rdp_raster_footprint.c#L490)
+[#1510 compatibility selectors](../src/rdp_second_yield_terminal.c)
 
 ## Implementation status
 
@@ -47,10 +47,9 @@ no-wire SI test grades first/last burst publication and MI.SI completion.
 [Contention](contention.md) · [SP DMA](rsp.md#serial-512-byte-sp-dma-rounds) · [SI](si.md)
 
 RFH1, SWF1, LBP1, and the other #1510 scopes below still need compact
-in-ROM timing checks. The #1510 overlay has insufficient room for the
-attempted RFH1 and SWF1 graders and needs to be split before those checks
-can be qualified. The original functional guards and on-demand captures
-are available. The remaining catalog entries below also describe historical
+in-ROM timing checks. The experiments now have individual rows in separate
+overlays. Existing #1510 selectors still run the same captures. The
+original functional guards and on-demand captures are available. The remaining catalog entries below also describe historical
 or fixture-dependent observations that still need calibration. The original
 #1434 startup DMA profile took about 228 ms in scoped USB measurement.
 The absent-RDRAM CPU load cases #1493 and #1494 remain explicit because

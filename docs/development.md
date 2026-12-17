@@ -53,6 +53,23 @@ overhead, vary the number of intervening slots, and drain the final result.
 Report the measured issue-to-use interval and identify any latency component
 that the available dependency or timer cannot resolve.
 
+### When to use a separate result row
+
+Give each row one hardware question and one verdict that answers it. Use
+parameters to vary conditions of that measurement, such as DMA length or
+launch phase. Keep a baseline and its treatments in the same row when the
+verdict compares them. A larger on-demand sweep can use the same row when
+it measures the same behavior.
+
+Register a separate row when a selector chooses an experiment with its own
+measurement and verdict. Independent controls, a distinct raw packet, or an
+unrelated failure mode are signs that the experiment should have its own
+ID. Share fixture setup, cleanup, and capture helpers across rows. Place
+rows in separate [overlays](#test-overlays) when they need independent code
+placement or no longer fit in one overlay's RAM window. Shared fixture code
+can be linked into multiple overlay images to keep each measurement
+self-contained.
+
 ### Default suite eligibility
 
 Every new test or added validation case that completes in **under 200 ms**

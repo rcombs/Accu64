@@ -16,7 +16,8 @@
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 #define ACCU_CACHE_SPACING_CODE_OFFSET 0x39000
 #define ACCU_CACHE_SPACING_CODE_BYTES 0x400
-#define ACCU_BEAM_COPY_CODE_OFFSET 0x3a000
+/* Keep the copied observer clear of the cache sustain caller and samplers. */
+#define ACCU_BEAM_COPY_CODE_OFFSET 0x3e200
 #define ACCU_BEAM_COPY_CODE_BYTES 0x400
 #define ACCU_MATCHED_FETCH_CODE_BYTES 0x200
 #define ACCU_MATCHED_FETCH_OFFER_CODE_BYTES 0x300
@@ -335,8 +336,8 @@ ACCU_SCRATCH_BEFORE(cache_probe_arena, cache_probe_code);
 ACCU_SCRATCH_BEFORE(cache_probe_code, probe_packet);
 ACCU_SCRATCH_BEFORE(cache_probe_code, cache_spacing_code);
 ACCU_SCRATCH_BEFORE(cache_spacing_code, probe_packet);
-ACCU_SCRATCH_BEFORE(cache_spacing_code, beam_copy_code);
-ACCU_SCRATCH_BEFORE(beam_copy_code, beam_copy_source);
+ACCU_SCRATCH_BEFORE(cache_spacing_code, beam_copy_source);
+ACCU_SCRATCH_BEFORE(beam_first_other, beam_copy_code);
 ACCU_SCRATCH_BEFORE(beam_copy_source, beam_first_same);
 ACCU_SCRATCH_BEFORE(beam_first_same, beam_copy_dest);
 ACCU_SCRATCH_BEFORE(beam_copy_dest, beam_store_trial);

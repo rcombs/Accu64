@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 
 from check_rdp_triangle_pipeline import interval, shared, signed, words
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = (
     "magic version completed errors count stride sampler live target predecessor scan "
@@ -71,8 +71,7 @@ def decode(data):
     row_and_end = h["magic"] == 0x48524531
     prefix = h["magic"] == 0x48525031
     name, parameter = ("HRP1", 63) if prefix else ("HRE1", 61) if row_and_end else ("HVR1", 29)
-    if mailbox is not None and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (
-            1510, parameter, 0):
+    if mailbox is not None and not publication_scope_matches(mailbox, parameter):
         raise ValueError(f"expected a #1510 {name} mailbox")
     fields = (
         ROW + [f"{stage}_{key}" for stage in ("pre", "post") for key in DEVICE]

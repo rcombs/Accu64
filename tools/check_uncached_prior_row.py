@@ -10,7 +10,7 @@ from struct import Struct
 from check_rdp_triangle_pipeline import delta, interval, shared
 from check_sp_instruction_miss import HEAD, HEADER, ROW, TRANSFERS, check as check_sim, elapsed, timing
 from check_sp_instruction_parcel_edge import EXTRA
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIELDS = ROW + EXTRA + "prime_lo prime_hi prime_value prime_address sham".split()
 ENTRY = Struct(f">{len(FIELDS)}I")
@@ -109,7 +109,7 @@ def decode(raw):
     if profile is None:
         raise ValueError("expected UPR1 or PIE1")
     parameter, name, plans = profile
-    if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, parameter, 0, name):
+    if info and not publication_scope_matches(info, parameter, name):
         raise ValueError(f"expected the #1510 {name} mailbox")
     if (h["version"], h["count"], h["stride"], h["per_visit"]) != (1, 2 * len(plans), ENTRY.size, len(plans)):
         raise ValueError(f"unexpected {name} format")

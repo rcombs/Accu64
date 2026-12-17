@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import struct
 
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 OFFSETS = (0x640, 0x648, 0x650, 0x6e0, 0x6e8, 0x6f0)
 HEADER = struct.Struct(">20I")
@@ -38,7 +38,7 @@ def intersect(a, b):
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mb, raw = decode_mailbox(raw)
-        if (mb["id"], mb["parameter"], mb["status"]) != (1510, 25, 0):
+        if not publication_scope_matches(mb, 25):
             raise ValueError("expected a #1510 Terminal END phase mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("short TEB1 header")

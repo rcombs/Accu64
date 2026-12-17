@@ -9,7 +9,7 @@ from struct import Struct
 
 from check_rdp_triangle_pipeline import delta, interval, shared
 from check_sp_write_third_offer import HEAD, HEADER, ROW, WORDS, describe
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 EXTRA = "mem_slot dram_slot mem_rewrite dram_rewrite length_slot irq_slot".split()
 ENTRY = Struct(f">{len(ROW + EXTRA) + 3 * WORDS}I")
@@ -43,8 +43,7 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (
-            1510, 57, 0, "SWA1"):
+    if mailbox and not publication_scope_matches(mailbox, 57, "SWA1"):
         raise ValueError("expected the #1510 SWA1 mailbox")
     if len(raw) < HEAD.size:
         raise ValueError("short SWA1 header")

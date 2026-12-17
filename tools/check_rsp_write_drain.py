@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = Struct(">25I")
 ROW = Struct(">57I")
@@ -153,7 +153,7 @@ def decode(raw):
     if signature not in layouts:
         raise ValueError("Invalid SP write signature")
     magic, parameter, schedule = layouts[signature]
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, parameter, 0, magic):
+    if mailbox and not publication_scope_matches(mailbox, parameter, magic):
         raise ValueError(f"Invalid {magic} mailbox")
     fields = ("magic", "version", "count", "stride", "per_visit")
     if tuple(report[k] for k in fields) != (signature, 1, 2 * len(schedule), ROW.size, len(schedule)):

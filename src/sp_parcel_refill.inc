@@ -365,7 +365,7 @@ static PCR_CODE(run) void raster_sp_parcel_refill(struct accu_result *result)
         p->flags |= BAD_RENDER;
 
 done:
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct pcr_packet, rows) + p->count * p->stride);
     accu_exact(result, p->flags, 0);
     if (!p->flags)

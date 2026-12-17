@@ -213,7 +213,7 @@ static LOAD_CLOCK_CODE void raster_loadblock_clock(struct accu_result *result)
         p->errors |= BAD_RENDER;
 finished:
     data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p);
     accu_exact(result, p->errors, 0);
     if (!p->errors)
         load_clock_score(p);

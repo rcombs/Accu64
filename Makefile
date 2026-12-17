@@ -258,7 +258,9 @@ build/optical_grid.o: build/hue_config
 build/optical_grid.o: CFLAGS += -DACCU64_HUE_PURPLE=$(ACCU64_HUE_PURPLE)
 # Rebuild the C objects when the shared compile flags change.
 $(c_objects): Makefile
-$(c_objects): CFLAGS += -Os
+# Test overlays can include helpers from any ROM C translation unit.
+# Keep compiler-generated fixed-size copies independent of libc placement.
+$(c_objects): CFLAGS += -Os -mno-memcpy
 build/main.o: CFLAGS += -Ibuild
 build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(overlay_names))
 build/main.o build/test_overlay.o: linker/test_overlays.def
@@ -269,9 +271,6 @@ build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
 build/main.o build/report.o build/datamatrix.o build/boot.o: CFLAGS += -falign-functions=4
 build/vr4300_reuse.o: CFLAGS += -fno-inline-functions-called-once
-# Keep small live samples in scalar code on these timing paths.
-build/ai_fifo_phase.o build/cache_probe_sustain.o build/rdp_startup.o build/rdp_empty_startup.o: CFLAGS += -mno-memcpy
-
 build/build_id.inc: tools/build_id.py force-build-id
 	python3 tools/build_id.py . $@
 

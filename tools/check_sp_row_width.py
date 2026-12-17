@@ -11,7 +11,7 @@ from struct import Struct
 from check_rdp_sustained_rsp import CLOCK_FIELDS
 from check_rdp_triangle_pipeline import delta, interval, shared
 from check_rsp_descriptor_contention import ROW_FIELDS
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIELDS = """
 magic version completed errors count stride source step max_bytes local code live
@@ -94,7 +94,7 @@ def decode(raw):
         scope, parameter, arms, profiles, singles = "RWP1", 53, PAGE_ARMS, len(PAGE_ORDERS), 0
     else:
         scope, parameter, arms, profiles, singles = "RWS1", 51, ARMS, len(PROFILES), len(SINGLES)
-    if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, parameter, 0, scope):
+    if info and not publication_scope_matches(info, parameter, scope):
         raise ValueError(f"expected the #1510 {scope} mailbox")
     phases = 1 if refill or handoff else PHASES
     size = HANDOFF_ROWS if handoff else REPETITIONS

@@ -288,7 +288,7 @@ static FILL_CODE void raster_isolated_fill(struct accu_result *result)
     }
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        write - (uint8_t *)p);
     accu_exact(result, p->errors, 0);
 }

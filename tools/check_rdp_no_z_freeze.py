@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = Struct(">32I")
 ROW = Struct(">95I")
@@ -76,7 +76,7 @@ def pixel(header, x, y):
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, 41, 0, "NZF1"):
+        if not publication_scope_matches(mailbox, 41, "NZF1"):
             raise ValueError("Invalid NZF1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Truncated NZF1 header")

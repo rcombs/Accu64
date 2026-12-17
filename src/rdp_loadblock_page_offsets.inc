@@ -222,7 +222,7 @@ done:
     if (hash(scan, SCAN_WORDS) != p->scan_hash)
         p->errors |= BAD_RENDER;
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct lpo_packet, rows) + p->completed * sizeof(struct lpo_row));
     accu_exact(result, p->errors, 0);
     if (!p->errors)

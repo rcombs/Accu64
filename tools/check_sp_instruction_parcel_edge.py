@@ -11,7 +11,7 @@ from check_rdp_triangle_pipeline import delta, interval, shared
 from check_sp_instruction_miss import (
     HEAD, HEADER, MODES, ROW, TRANSFERS, check as check_sim, contrasts as compare_sim, elapsed, timing,
 )
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 EXTRA = "prior_address prior_lo prior_hi prior_value".split()
 ENTRY = Struct(f">{len(ROW + EXTRA)}I")
@@ -31,8 +31,7 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (
-            1510, 58, 0, "SIE1"):
+    if mailbox and not publication_scope_matches(mailbox, 58, "SIE1"):
         raise ValueError("expected the #1510 SIE1 mailbox")
     if len(raw) < HEAD.size:
         raise ValueError("short SIE1 header")

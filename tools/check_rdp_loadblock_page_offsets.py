@@ -10,7 +10,7 @@ from struct import Struct
 from check_rdp_depth_footprint import intersection
 from check_rdp_mapped_texture_composition import common_launch
 from check_rdp_narrow_spans import decode_run
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIELDS = (
     "magic version completed errors count stride command scan primer_texture sampler phase age step cut1 cut2 "
@@ -46,8 +46,7 @@ def decode(raw):
     kind = {b"LPO1": "LPO1", b"LPR1": "LPR1", b"LTS1": "LTS1"}.get(raw[:4])
     if kind is None:
         raise ValueError("unknown LoadBlock layout")
-    if mail and (mail["id"], mail["parameter"], mail["status"], mail["raw_magic"]) != (
-            1510, {"LPO1": 31, "LPR1": 35, "LTS1": 37}[kind], 0, kind):
+    if mail and not publication_scope_matches(mail, {"LPO1": 31, "LPR1": 35, "LTS1": 37}[kind], kind):
         raise ValueError(f"expected a #1510 {kind} mailbox")
     recurrence = kind != "LPO1"
     header_type = RECURRENCE_HEADER if recurrence else HEADER

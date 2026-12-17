@@ -198,14 +198,6 @@ static EDGE_COVERAGE_CODE void raster_edge_coverage(struct accu_result *result)
         coverage_score();
 finished:
     data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p);
     accu_exact_scored(result, p->errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME);
-}
-
-static EDGE_COVERAGE_CODE void edge_coverage_dispatch(struct accu_result *result)
-{
-    if (accu_test_argument() == ACCU_RDP_PUBLICATION_EDGE_COVERAGE)
-        raster_edge_coverage(result);
-    else
-        accu_rdp_publication_select(result);
 }

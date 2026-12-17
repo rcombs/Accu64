@@ -296,7 +296,7 @@ export:
     if (hash(UncachedAddr(SCAN), SCAN_WORDS) != h->scan_hash)
         h->flags |= BAD_RENDER;
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, h, sizeof *h + h->complete * h->stride);
+    accu_probe_capture(accu_test_running_id(), h, sizeof *h + h->complete * h->stride);
     accu_exact(result, h->flags, 0);
     if (!h->flags)
         accu_exact(result, h->complete, h->count);

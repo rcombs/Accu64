@@ -9,7 +9,7 @@ from pathlib import Path
 
 from check_rdp_triangle_pipeline import delta, interval, shared
 from check_sp_write_full_local import ENTRY, HEAD, HEADER, REGS, ROW, check as check_payload
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIRST_TAPS = (2, 17, *range(20, 33), 34, 38, 48)
 PAIR_TAPS = (17, 32, *range(35, 45), 48)
@@ -98,7 +98,7 @@ def compare_breaks(breaks):
 def decode(raw):
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
-        if (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, 73, 0, "SWI1"):
+        if not publication_scope_matches(info, 73, "SWI1"):
             raise ValueError("expected the #1510 SWI1 mailbox")
     if len(raw) < HEAD.size:
         raise ValueError("short SWI1 header")

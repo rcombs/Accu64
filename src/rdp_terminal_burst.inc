@@ -290,7 +290,7 @@ static TERMINAL_CODE void raster_terminal_burst(struct accu_result *result)
         p->errors |= BAD_PAIR;
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct terminal_packet, rows) + p->completed * sizeof(struct terminal_row));
     accu_exact(result, p->errors, 0);
 }

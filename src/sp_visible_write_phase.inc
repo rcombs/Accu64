@@ -89,7 +89,7 @@ static SVW_CODE void raster_sp_visible_write_phase(struct accu_result *result)
 
 done:
     sdc_check_surfaces(p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct sdc_packet, rows) + p->completed * p->stride);
     accu_exact(result, p->errors, 0);
     if (!p->errors)

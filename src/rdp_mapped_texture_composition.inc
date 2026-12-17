@@ -319,6 +319,6 @@ static COMPOSITION_CODE void raster_texture_composition(struct accu_result *resu
         composition_score(p);
 finished:
     data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p);
     accu_exact_scored(result, p->errors, MTC_BAD_TERMINAL_TIME | MTC_BAD_IRQ_TIME);
 }

@@ -302,6 +302,6 @@ static LB_BEAM_CODE void raster_loadblock_live_beam(struct accu_result *result)
     load_beam_pairs(p, result);
 finished:
     data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p);
     accu_exact(result, p->errors, 0);
 }

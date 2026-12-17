@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import median
 import struct
 
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = (
     "magic version completed errors count stride list color depth texture scan sampler live "
@@ -69,7 +69,7 @@ def endpoint(row, name, mask, target):
 def decode(payload):
     if payload.startswith(b"ASMB"):
         mailbox, payload = decode_mailbox(payload)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (1510, 24, 0):
+        if not publication_scope_matches(mailbox, 24):
             raise ValueError("expected a #1510 Isolated CPU fills mailbox")
     if len(payload) < 80:
         raise ValueError("short IFR1 header")

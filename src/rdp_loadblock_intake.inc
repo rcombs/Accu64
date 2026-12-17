@@ -380,7 +380,7 @@ static LOAD_INTAKE_CODE void raster_loadblock_intake(struct accu_result *result,
     load_intake_check_pairs(p);
 finished:
     data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p);
     accu_exact(result, p->errors, 0);
     if (p->errors)
         return;

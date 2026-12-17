@@ -9,7 +9,7 @@ from pathlib import Path
 from struct import Struct
 
 from check_rdp_no_z_credit import CLEAR, HEADER_FIELDS, HEADER_V2, ROW_FIELDS, bounds, elapsed, event, intersect
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = Struct(">79I")
 ROW = Struct(">35I")
@@ -30,7 +30,7 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, 38, 0, "NCT1"):
+    if mailbox and not publication_scope_matches(mailbox, 38, "NCT1"):
         raise ValueError("Expected the #1510 NCT1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Truncated NCT1 header")

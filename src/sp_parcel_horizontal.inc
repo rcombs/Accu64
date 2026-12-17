@@ -81,7 +81,7 @@ static PCR_CODE(horizontal_run) void raster_sp_parcel_horizontal(struct accu_res
     if (hash(sca_ram(PRESS_SCAN) - 8, PRESS_PIXELS / 2 + 16) != p->scan_hash)
         p->flags |= BAD_RENDER;
 done:
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct pcr_packet, rows) + p->count * p->stride);
     accu_exact(result, p->flags, 0);
     if (!p->flags)

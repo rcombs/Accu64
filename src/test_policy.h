@@ -81,11 +81,13 @@ struct accu_test_meta {
     unsigned placement_count;
     const struct accu_prefill_contract *prefills;
     unsigned prefill_count;
+    /* Redirect the measurement while retaining the selected row and capture ID. */
+    const struct accu_test *(*select_run)(uint32_t);
 };
 
 /* tools/test_metadata.py reads the target layout from compiled objects. */
 #if UINTPTR_MAX == UINT32_MAX
-_Static_assert(sizeof(struct accu_test_meta) == 60 &&
+_Static_assert(sizeof(struct accu_test_meta) == 64 &&
                offsetof(struct accu_test_meta, service) == 8 &&
                offsetof(struct accu_test_meta, parameters) == 12 &&
                offsetof(struct accu_test_meta, before_park) == 40 &&

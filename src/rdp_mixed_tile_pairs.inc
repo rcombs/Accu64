@@ -501,7 +501,7 @@ static PTP2_CODE void raster_mixed_tile_pairs(struct accu_result *result)
         p->errors |= BAD_RENDER;
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
         offsetof(struct ptp2_packet, rows) + p->completed * sizeof(struct ptp2_row));
     accu_exact(result, p->errors, 0);
 }

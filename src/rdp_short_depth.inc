@@ -378,7 +378,7 @@ static SHORT_Z_CODE void raster_short_depth(struct accu_result *result)
     short_z_pairs(p);
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct short_z_packet, rows) + p->completed * sizeof(struct short_z_row));
     accu_exact(result, p->flags, 0);
 }

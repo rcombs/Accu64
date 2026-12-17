@@ -8,7 +8,7 @@ from pathlib import Path
 from struct import Struct
 
 from check_rdp_triangle_pipeline import delta, interval, shared
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = """
 magic version count complete flags stride per_visit first_rdram second_rdram third_rdram
@@ -173,7 +173,7 @@ def decode(raw):
         magic, parameter, name, arms = (0x534c4331, 60, "SLC1", LOCAL_PLANS) if local else (
             0x53575431, 54, "SWT1", PLANS)
         schedule = tuple((width, arm) for width in WIDTHS for arm in arms)
-    if info and (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, parameter, 0, name):
+    if info and not publication_scope_matches(info, parameter, name):
         raise ValueError(f"expected the #1510 {name} mailbox")
     per_visit = len(schedule)
     if (h["magic"], h["version"], h["count"], h["stride"], h["per_visit"], h["words"]) != (

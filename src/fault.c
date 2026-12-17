@@ -9,6 +9,7 @@
 static jmp_buf checkpoint;
 static volatile bool armed;
 static struct accu_result *active;
+static unsigned active_id;
 static void (*cleanup)(void);
 static void (*after_cleanup)(struct accu_result *);
 static unsigned expected_code;
@@ -68,16 +69,28 @@ void accu_expect_exception(unsigned code)
     expected_code = code;
 }
 
+unsigned accu_test_running_id(void)
+{
+    return active_id;
+}
+
 void accu_run_guarded(struct accu_row *row)
 {
-    accu_test_fn run = row->test->run;
+    const struct accu_test *test = row->test;
+    if (test->meta && test->meta->select_run) {
+        const struct accu_test *selected = test->meta->select_run(accu_test_argument());
+        if (selected)
+            test = selected;
+    }
+    accu_test_fn run = test->run;
     if (!run)
-        run = accu_overlay_test(row->test);
+        run = accu_overlay_test(test);
     if (!run) {
         accu_skip(&row->result, ACCU_SKIP_OVERLAY);
         return;
     }
     active = &row->result;
+    active_id = row->test->id;
     *active = (struct accu_result){0};
     accu_timing_reset();
     cleanup = NULL;
@@ -101,4 +114,5 @@ void accu_run_guarded(struct accu_row *row)
     if (active->kind == ACCU_PENDING)
         accu_skip(active, 0);
     active = NULL;
+    active_id = 0;
 }

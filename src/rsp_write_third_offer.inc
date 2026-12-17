@@ -495,7 +495,7 @@ static SWT_CODE void raster_sp_write_third_offer(struct accu_result *result, uns
         p->flags |= BAD_RENDER;
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct swt_packet, rows) + p->complete * sizeof(struct swt_row));
     accu_exact(result, p->flags, 0);
     if (!p->flags)

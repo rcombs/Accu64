@@ -8,7 +8,7 @@ from pathlib import Path
 from struct import Struct
 
 from check_rdp_triangle_pipeline import interval, shared
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIELDS = (
     "magic version completed errors count stride source dest source_step dest_step groups descriptors "
@@ -38,7 +38,7 @@ ARMS = 2 * len(MODES) * len(OBSERVERS) + 1
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mail, raw = decode_mailbox(raw)
-        if (mail["id"], mail["parameter"], mail["status"]) != (1510, 32, 0):
+        if not publication_scope_matches(mail, 32):
             raise ValueError("expected a #1510 Sustained RSP with CPU and raster mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("short SCA1 header")

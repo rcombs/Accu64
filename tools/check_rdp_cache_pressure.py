@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import struct
 
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = (
     "magic version completed errors count stride command color depth texture scan sampler "
@@ -53,7 +53,7 @@ def interval(lo, hi, start_lo, start_hi):
 def decode(data):
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (1510, 22, 0):
+        if not publication_scope_matches(mailbox, 22):
             raise ValueError("expected a completed #1510 Cached CPU pressure mailbox")
     if len(data) < 72:
         raise ValueError("truncated CRP1 header")

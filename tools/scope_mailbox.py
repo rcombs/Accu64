@@ -66,6 +66,13 @@ def decode(packet):
                 raw_magic=raw[:4].decode("ascii", errors="replace"), result=[kind, value, lower, upper]), raw
 
 
+def publication_scope_matches(mailbox, selector, magic=None):
+    """Accept a #1510 selector or the same experiment's dedicated row."""
+    location = mailbox["id"], mailbox["parameter"]
+    return (mailbox["status"] == 0 and location in ((1510, selector), (2500 + selector, 0))
+            and (magic is None or mailbox["raw_magic"] == magic))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)

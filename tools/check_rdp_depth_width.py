@@ -6,7 +6,7 @@ from pathlib import Path
 
 from check_rdp_short_depth import HEADER, ROW, compare, decode_row, row_words
 from check_rdp_triangle_pipeline import delta, shared, words
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 WIDTHS = (12, 16, 20, 24, 32)
 LAYOUTS = ("base", "both +0x800", "only Z +0x800", "only color +0x800")
@@ -36,7 +36,7 @@ def profile_name(kind, width, history, layout):
 def decode(data):
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (1510, 28, 0):
+        if not publication_scope_matches(mailbox, 28):
             raise ValueError("expected a #1510 Depth span widths mailbox")
     header_bytes = len(HEADER) * 4
     if len(data) < header_bytes:

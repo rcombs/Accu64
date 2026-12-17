@@ -410,6 +410,6 @@ static NARROW_CODE void raster_narrow(struct accu_result *result)
         narrow_offers();
 finished:
     data_cache_hit_writeback(&narrow_report, sizeof narrow_report);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, &narrow_report, sizeof narrow_report);
+    accu_probe_capture(accu_test_running_id(), &narrow_report, sizeof narrow_report);
     accu_exact(result, narrow_report.errors, 0);
 }

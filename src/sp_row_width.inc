@@ -525,7 +525,7 @@ done:
         sca_ram(PRESS_COMMAND)[0] != SDC_COMMAND_GUARD || sca_ram(PRESS_COMMAND)[1] != ~SDC_COMMAND_GUARD)
         p->errors |= BAD_RENDER;
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct rws_packet, rows) + p->completed * sizeof(struct rws_row));
     accu_exact(result, p->errors, 0);
 }

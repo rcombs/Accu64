@@ -302,6 +302,6 @@ static RIGHT_CODE void raster_right_edge(struct accu_result *result)
         right_score(p);
 finished:
     data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p);
     accu_exact_scored(result, p->errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME | RIGHT_BAD_TIME);
 }

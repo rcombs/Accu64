@@ -6,7 +6,7 @@ import zlib
 
 from tools.scope_mailbox import (
     CONFIG, CONFIG_OFFSET, HEADER, MAILBOX_ADDRESS, MAILBOX_MAGIC, OVERLAY_OFFSET,
-    PAYLOAD_ADDRESS, configure, decode, reserve, selection,
+    PAYLOAD_ADDRESS, configure, decode, publication_scope_matches, reserve, selection,
 )
 
 
@@ -41,6 +41,16 @@ class ScopeMailboxTests(unittest.TestCase):
         for broken in (bytes(4) + full[4:], full[:-1], full[:-1] + b"\xff"):
             with self.assertRaises(ValueError):
                 decode(broken)
+
+    def test_publication_decoder_accepts_both_row_addresses(self):
+        legacy = dict(id=1510, parameter=14, status=0, raw_magic="LBC1")
+        dedicated = dict(legacy, id=2514, parameter=0)
+        self.assertTrue(publication_scope_matches(legacy, 14, "LBC1"))
+        self.assertTrue(publication_scope_matches(dedicated, 14, "LBC1"))
+        self.assertFalse(publication_scope_matches(dedicated, 15, "LBC1"))
+        self.assertFalse(publication_scope_matches(dict(dedicated, parameter=14), 14))
+        self.assertFalse(publication_scope_matches(dict(dedicated, status=3), 14))
+        self.assertFalse(publication_scope_matches(dedicated, 14, "LBL1"))
 
     def test_decode_reports_a_failed_selection_without_a_payload(self):
         header = HEADER.pack(MAILBOX_MAGIC, 1, 2, 1508, 0xdead, 0, 0, 0,

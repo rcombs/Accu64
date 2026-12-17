@@ -495,7 +495,7 @@ static SWD_CODE bool swd_prepare(struct swd_packet *p)
 
 static SWD_CODE void swd_capture(const struct swd_packet *p, struct accu_result *result)
 {
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct swd_packet, rows) + p->complete * p->stride);
     accu_exact(result, p->flags, 0);
     if (!p->flags)

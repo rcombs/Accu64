@@ -494,7 +494,7 @@ static SWF_CODE void raster_sp_write_full_local(struct accu_result *result, unsi
         p->flags |= BAD_RENDER;
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct swf_packet, rows) + p->complete * sizeof(struct swf_row));
     accu_exact(result, p->flags, 0);
     if (!p->flags)

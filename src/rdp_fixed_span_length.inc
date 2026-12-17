@@ -210,7 +210,7 @@ export:
         p->flags |= BAD_RENDER;
     C0_WRITE_STATUS(status);
     const size_t bytes = offsetof(struct fsl_packet, rows) + p->complete * sizeof(struct nct_row);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, packet, bytes);
+    accu_probe_capture(accu_test_running_id(), packet, bytes);
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         accu_exact(result, p->complete, p->count);

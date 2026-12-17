@@ -9,7 +9,7 @@ from struct import Struct
 
 from check_rdp_no_z_credit import HEADER_FIELDS, HEADER_V2, ROW_FIELDS, bounds, elapsed, intersect
 from check_rdp_no_z_tall_credit import FIXED_CUTS, NAMES, ROW, WITNESS, subtract
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 CONFIG = Struct(">5I")
 GEOMETRY = Struct(">14I")
@@ -30,7 +30,7 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (1510, 39, 0, "NCH1"):
+    if mailbox and not publication_scope_matches(mailbox, 39, "NCH1"):
         raise ValueError("Expected the #1510 NCH1 mailbox")
     if len(raw) < DATA:
         raise ValueError("Truncated NCH1 header or footprint")

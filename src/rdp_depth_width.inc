@@ -318,7 +318,7 @@ static DEPTH_WIDTH_CODE void raster_depth_width(struct accu_result *result)
     depth_width_pairs(p);
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct depth_width_packet, rows) + p->completed * sizeof(struct depth_width_row));
     accu_exact(result, p->flags, 0);
 }

@@ -371,7 +371,7 @@ static NO_Z_CODE void no_z_capture(struct accu_result *result, struct no_z_packe
 {
     const unsigned bytes = sizeof *p + p->count * p->stride;
     data_cache_hit_writeback(p, bytes);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, bytes);
+    accu_probe_capture(accu_test_running_id(), p, bytes);
     accu_exact(result, p->errors, 0);
 }
 

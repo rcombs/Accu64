@@ -164,7 +164,7 @@ done:
     C0_WRITE_STATUS(status);
     const size_t bytes = offsetof(struct lpr_packet, rows) + p->completed * sizeof(struct lpr_row);
     data_cache_hit_writeback(p, bytes);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, bytes);
+    accu_probe_capture(accu_test_running_id(), p, bytes);
     accu_exact(result, p->errors, 0);
 }
 

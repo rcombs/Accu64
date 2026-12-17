@@ -244,6 +244,6 @@ static EDGE_CODE void raster_edge(struct accu_result *result)
         edge_score();
 finished:
     data_cache_hit_writeback(&edge_report, sizeof edge_report);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, &edge_report, sizeof edge_report);
+    accu_probe_capture(accu_test_running_id(), &edge_report, sizeof edge_report);
     accu_exact_scored(result, edge_report.errors, EDGE_BAD_TERMINAL_TIME | EDGE_BAD_IRQ_TIME);
 }

@@ -238,7 +238,7 @@ static SBC_CODE void raster_span_buffer_coherency(struct accu_result *result)
         p->flags |= BAD_RENDER;
 export:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p + p->complete * p->stride);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p + p->complete * p->stride);
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         accu_exact(result, p->complete, p->count);

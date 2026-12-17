@@ -7,11 +7,11 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 HEADER = Struct(">27I")
 ROW = Struct(">63I")
-SCOPED_ID, PARAMETER, SHIFT_PARAMETER, LENGTH_PARAMETER = 1510, 44, 45, 47
+PARAMETER, SHIFT_PARAMETER, LENGTH_PARAMETER = 44, 45, 47
 PCR1, PCR2, PCR3 = 0x50435231, 0x50435232, 0x50435233
 LENGTH_EXTRA = Struct(">21I")
 LENGTH_ARMS = ((0, 128), (0, 256), (0, 320), (3, 320), (1, 320))
@@ -100,8 +100,7 @@ def decode(data):
         raise ValueError("Invalid PCR signature")
     parameter, magic = modes[p["magic"]]
     if mailbox:
-        key = (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"])
-        if key != (SCOPED_ID, parameter, 0, magic):
+        if not publication_scope_matches(mailbox, parameter, magic):
             raise ValueError(f"Expected the #1510 {magic} mailbox")
     stride = ROW.size
     if length:

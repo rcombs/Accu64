@@ -1,3 +1,4 @@
+#include "rdp_publication.h"
 #include "memory_map.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
@@ -388,16 +389,12 @@ finished:
         report.vi[i] = vi[i];
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, &report, sizeof report);
+    accu_probe_capture(accu_test_running_id(), &report, sizeof report);
     accu_exact_scored(result, report.errors, BAD_CURSOR_TIME | BAD_IRQ_TIME | BAD_CURSOR_DELTA | BAD_IRQ_DELTA);
 }
 
-extern void accu_rdp_publication_legacy(struct accu_result *);
-
-RASTER_LATE void accu_rdp_publication_select(struct accu_result *result)
-{
-    if (accu_test_argument() == ACCU_RDP_PUBLICATION_RASTER)
-        raster_service(result);
-    else
-        accu_rdp_publication_legacy(result);
-}
+ACCU_TEST_TABLE(accu_rdp_publication_service_tests) = {
+    ACCU_ON_DEMAND(RDP_PUBLICATION_ROW(ACCU_RDP_PUBLICATION_RASTER), "rdp.mapped-raster-service",
+                   raster_service, .flags = RDP_PUBLICATION_FLAGS),
+    {0},
+};

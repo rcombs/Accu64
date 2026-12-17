@@ -5375,6 +5375,18 @@ eligible comparisons. The normal functional result and
 
 #### Final-row publication after a live second-yield handoff
 
+The original second-yield publication experiment remains row **#1510**.
+The associated on-demand experiments have their own rows. For an old
+`RUN 1510 <selector>` command, convert the hexadecimal selector to decimal
+and add 2500 to find the dedicated row. For example, `0E` is **#2514**
+(LoadBlock clock), `34` is **#2552** (SP queue release), and `44`
+is **#2568** (CPU refill and SP page handoff). Select the dedicated row by
+its name in the controller UI or run it with `RUN <id>` and no selector.
+
+Existing `RUN 1510 <selector>` and `RAW 1510` workflows remain supported.
+A capture from a dedicated row uses that row's ID in USB and optical
+exports and retains the experiment's original packet format.
+
 `RUN 1510` extends the #1475 producer and fixed SIG0/audio schedule.
 Two real graphics yields and two independent audio completions precede
 final SP. At that point the wrapped arm still reads upper CURRENT

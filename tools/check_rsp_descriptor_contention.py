@@ -9,7 +9,7 @@ from struct import Struct
 
 from check_rdp_sustained_rsp import CLOCK_FIELDS, difference
 from check_rdp_triangle_pipeline import interval, shared
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIELDS = (
     "magic version completed errors count stride groups source dest source_step dest_step command scan "
@@ -48,8 +48,7 @@ def decode(raw):
     names, sizes = (DRAIN_PROFILES, DRAIN_SIZES) if drain else (PROFILES, SIZES)
     per_beam = len(names) * len(CPU)
     arms = per_beam * (len(VIDEO) if drain else 1)
-    if mail and (mail["id"], mail["parameter"], mail["status"], mail["raw_magic"]) != (
-            1510, 36 if drain else 33, 0, label):
+    if mail and not publication_scope_matches(mail, 36 if drain else 33, label):
         raise ValueError(f"expected a #1510 {label} mailbox")
     if (h["magic"], h["version"], h["count"], h["stride"]) != (
             0x53444332 if drain else 0x53444331, 1, 2 * arms, layout.size):

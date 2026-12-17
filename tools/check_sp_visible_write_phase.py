@@ -10,7 +10,7 @@ from struct import Struct
 from check_rsp_descriptor_contention import CPU, DRAIN_PROFILES, DRAIN_SIZES, FIELDS, HEADER, ROW, ROW_FIELDS, effect
 from check_rdp_sustained_rsp import CLOCK_FIELDS
 from check_rdp_triangle_pipeline import interval
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 MAGIC = 0x53565731
 VIDEO = ("closed", "visible", "shifted")
@@ -25,7 +25,7 @@ TRACE = Struct(f">{ROW.size // 4 + 3 + 64}I")
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mail, raw = decode_mailbox(raw)
-        if (mail["id"], mail["parameter"], mail["status"], mail["raw_magic"]) != (1510, 71, 0, "SVW1"):
+        if not publication_scope_matches(mail, 71, "SVW1"):
             raise ValueError("expected a #1510 SVW1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("short SVW1 header")

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from check_rdp_triangle_pipeline import delta, interval, shared
 from check_sp_write_full_local import ENTRY, HEAD, HEADER, ROW
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 WIDTHS = tuple(range(120, 201, 8))
 SWEEPS = tuple((width, shift)
@@ -66,7 +66,7 @@ def decode(raw):
     info = None
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
-        if (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (1510, 74, 0, "SWG1"):
+        if not publication_scope_matches(info, 74, "SWG1"):
             raise ValueError("expected the #1510 SWG1 mailbox")
     if len(raw) < HEAD.size:
         raise ValueError("short SWG1 header")

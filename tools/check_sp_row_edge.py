@@ -9,7 +9,7 @@ from struct import Struct
 
 from check_rdp_triangle_pipeline import delta, interval, shared
 from check_sp_row_width import CLOCK_FIELDS, EXTRA, ROW_FIELDS
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIELDS = (
     "magic version completed errors count stride per_visit code live source toggle local scalar_local "
@@ -162,8 +162,7 @@ def decode(raw):
     else:
         magic, parameter, name, per_visit, row_format, plan = (
             0x52574531, 56, "RWE1", PER_VISIT, ROW, expected)
-    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"]) != (
-            1510, parameter, 0, name):
+    if mailbox and not publication_scope_matches(mailbox, parameter, name):
         raise ValueError(f"expected the #1510 {name} mailbox")
     if (h["magic"], h["version"], h["count"], h["stride"], h["per_visit"]) != (
             magic, 1, 2 * per_visit, row_format.size, per_visit):

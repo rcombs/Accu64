@@ -293,7 +293,7 @@ static MIXED_CODE void raster_mixed_z(struct accu_result *result)
         p->errors |= BAD_RENDER;
 finished:
     data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p, sizeof *p);
+    accu_probe_capture(accu_test_running_id(), p, sizeof *p);
     accu_exact(result, p->errors, 0);
     if (!p->errors)
         mixed_score(result, p);

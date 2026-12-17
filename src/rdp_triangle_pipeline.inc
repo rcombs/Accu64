@@ -394,7 +394,7 @@ static PIPE_CODE void raster_triangle_pipeline(struct accu_result *result)
     pipe_pairs(p);
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(ACCU_RDP_SECOND_YIELD_PUBLICATION, p,
+    accu_probe_capture(accu_test_running_id(), p,
                        offsetof(struct pipe_packet, rows) + p->completed * sizeof(struct pipe_row));
     accu_exact(result, p->errors, 0);
 }

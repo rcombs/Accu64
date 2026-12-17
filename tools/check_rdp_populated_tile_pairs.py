@@ -10,7 +10,7 @@ from struct import Struct
 from check_rdp_depth_footprint import intersection
 from check_rdp_mapped_texture_scanout import effect
 from check_rdp_narrow_spans import decode_run
-from scope_mailbox import decode as decode_mailbox
+from scope_mailbox import decode as decode_mailbox, publication_scope_matches
 
 FIELDS = (
     "magic version completed errors count stride command color scan source sampler load_bytes dxt group_bytes "
@@ -31,7 +31,7 @@ ARMS = len(VIDEO) * len(OBSERVERS) * len(GROUPS) * 4
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mail, raw = decode_mailbox(raw)
-        if (mail["id"], mail["parameter"], mail["status"]) != (1510, 30, 0):
+        if not publication_scope_matches(mail, 30):
             raise ValueError("expected a #1510 Populated 0E tile pairs mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("short PTP1 packet")

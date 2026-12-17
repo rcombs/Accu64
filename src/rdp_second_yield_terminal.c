@@ -8,22 +8,11 @@
 #define graphics_return accu_rdp_second_yield_terminal_graphics_return
 #define ACCU64_TERMINAL_PUBLICATION
 #define ACCU64_PUBLICATION_DISPATCH
-#define PROBE_ID ACCU_RDP_SECOND_YIELD_PUBLICATION
+#define PROBE_ID accu_test_running_id()
 #define PROBE_WORKSPACE rdp_second_yield_ordinary
 #include "rdp_second_yield.inc"
 
-#include "memory_map.h"
-
-void accu_rdp_second_yield_cadence(struct accu_result *);
-void accu_rdp_publication_dispatch(struct accu_result *);
-__attribute__((noinline, section(".text.accu64.after_timing.rdp_publication_select")))
-void accu_rdp_publication_legacy(struct accu_result *result)
-{
-    if (accu_test_argument() == ACCU_RDP_PUBLICATION_CADENCE)
-        accu_rdp_second_yield_cadence(result);
-    else
-        test(result);
-}
+#include "rdp_publication.h"
 
 static const struct accu_parameter_range ranges_1510[] = {
     {1, ACCU_RDP_PUBLICATION_LOADBLOCK_CLOCK, 1, "Publication"},
@@ -96,11 +85,18 @@ static const struct accu_parameters parameters_1510 = {
     .range_count = sizeof ranges_1510 / sizeof *ranges_1510
 };
 
+/* Keep the original USB, controller and cold-scope selectors working. */
+static const struct accu_test *publication_profile(uint32_t profile)
+{
+    return profile ? accu_test_find(RDP_PUBLICATION_ROW(profile)) : NULL;
+}
+
 const struct accu_test_meta accu_meta_1510 = {
+    .select_run = publication_profile,
     .parameters = &parameters_1510
 };
 
 ACCU_TEST_TABLE(accu_rdp_second_yield_terminal_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_PUBLICATION, "rdp.second-yield-publication", accu_rdp_publication_dispatch, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1510),
+    ACCU_ON_DEMAND(ACCU_RDP_SECOND_YIELD_PUBLICATION, "rdp.second-yield-publication", test, .flags = RDP_PUBLICATION_FLAGS, .meta = &accu_meta_1510),
     {0},
 };
