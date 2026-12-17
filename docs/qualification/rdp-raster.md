@@ -7305,3 +7305,60 @@ passes 1,333 rows each in cold Default and same-boot warm ALL with
 suite ran 166 tests with nine optional optical skips. The loaded
 timing images in the inherited LCP1 and LCP2 overlays match main.
 Those overlays' other differences are GP-relative flag relocations.
+
+## DSW4 depth interior edge
+
+[DSW4](../rdp.md#dsw4-depth-interior-edge) passes all 96 visits
+on each of two independent direct SummerCart64 NTSC Expansion Pak
+boots. The addressed request SHA-256 is
+`448fc353af74037ebc0a106909030276c37ed9d34889b3352806e52a4de4a0bb`.
+The scope cartridge SHA-256 is
+`ebc349ff5c24ed0b9687c177ab8547d9a76b01a0e29880c524aedce5d0f95b27`.
+The two raw packet hashes are
+`04488258c4af3064f67084d97856dea25518cdb3fdcb24689bb7f6e0ddb9ef98`
+and `fdbc753151841223113423c03bbe04dc00532b118532db67402e2f997cf442f2`.
+
+The 16-draw list at `0x500000` ends at `0x500b08`. The sampler
+matches DSW3 at `0x801ea000`. Both cold boots and both reciprocal
+passes share +580…611 Count from the halfline-192 edge to END.
+All passing geometries retain their row masks and final depth.
+All near-clear visits preserve empty write masks. Early cuts,
+mid-list CURRENT after eight draws, terminal CURRENT and the
+independent raw MI.DP brackets are retained.
+
+| Passing row-12 peak | Winding | Touched qwords per plane, vertical → walk | Raw MI.DP walk minus vertical |
+| --- | --- | --- | --- |
+| 8 pixels | Original | 37 → 52 | +568…+875 Count |
+| 8 pixels | Mirrored | 36 → 51 | −14,025…−13,434 Count |
+| 16 pixels | Original | 63 → 75 | +3,832…+4,041 Count |
+| 16 pixels | Mirrored | 60 → 73 | −10,566…−10,263 Count |
+
+All four mirrored 8-pixel IRQ pairs match the pre-launch RI word.
+The 8-pixel mirrored walk advances mid-list CURRENT by
+4,880–5,295 Count and terminal CURRENT by 11,987–12,399 Count.
+The mirrored vertical arms add about 15,000 Count to raw MI.DP
+relative to the original vertical arms at both widths. Their
+walking counterparts differ by at most 872 Count. Direction and
+surface-word placement vary together in the reflected geometry.
+
+Moving the 8-pixel peak up to row 4 retains the nominal area and
+the vertical arms' observed total and peak qwords. Both vertical
+raw MI.DP envelopes span zero. The walking arms advance raw MI.DP
+by 90–394 Count and 281–583 Count in original and mirrored
+winding, respectively, while retaining a three-qword peak.
+
+The selected ares and Mupen preserve all 96 functional witnesses
+under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+With the previously verified extended capture frontend and the
+selected device objects, ares gives +1,139…+1,358 Count and
+−685…−467 Count for the original and mirrored 8-pixel walk
+contrasts. Mupen spans zero for both. Signed timing stays
+diagnostic.
+
+The integrated ROM from `232b8e2b`, SHA-256
+`e36b829943240dd28017c7845775f983238f3196020355e265f84bc3403da150`,
+passes 1,334 rows each in cold Default and same-boot warm ALL,
+with 259 expected skips and zero inherited verdict changes. The
+host suite ran 166 tests with nine optional optical skips. The
+DSW3 overlay is byte-identical to the baseline.
