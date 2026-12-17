@@ -1,6 +1,12 @@
 #include "rdp_loadblock_pressure_layout.h"
 #include "rdp_sustained_rsp_layout.h"
 
+#ifdef ACCU_LCP_CPU_SPACING
+#define REPEAT_LW .Lrepeat
+#else
+#define REPEAT_LW accu_lcp_cpu_lw
+#endif
+
     .set push
     .set noreorder
     .set noat
@@ -26,7 +32,11 @@ accu_lcp_cpu:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
+#ifdef ACCU_LCP_CPU_SPACING
+     lw     $v0,LCP_PLAN_PERIOD($s0)
+#else
      nop
+#endif
     lw      $s3,LCP_PLAN_FIRST($s0)
     lw      $t2,LCP_PLAN_SECOND($s0)
     lw      $t0,0($s3)
@@ -125,9 +135,9 @@ accu_lcp_cpu_lw:
     subu    $t9,$t8,$s2
     bgez    $t9,.Lfinish
      nop
-    beqz    $s6,accu_lcp_cpu_lw
+    beqz    $s6,REPEAT_LW
      subu   $t9,$t8,$gp
-    bltz    $t9,accu_lcp_cpu_lw
+    bltz    $t9,REPEAT_LW
      addiu  $t9,$t8,LCP_SAMPLE_STEP
     mfc0    $t0,$9
     lw      $t1,0($s6)
@@ -138,12 +148,12 @@ accu_lcp_cpu_lw:
     move    $a1,$t0
     move    $a2,$t1
     move    $a3,$t2
-    b       accu_lcp_cpu_lw
+    b       REPEAT_LW
      move   $s6,$zero
 8:
     move    $t3,$t0
     move    $t4,$t1
-    b       accu_lcp_cpu_lw
+    b       REPEAT_LW
      move   $t5,$t2
 .Lfinish:
     sw      $s5,LCP_CPU($s0)
@@ -182,6 +192,23 @@ accu_lcp_cpu_lw:
     ld      $gp,72($sp)
     jr      $ra
      addiu  $sp,$sp,80
+#ifdef ACCU_LCP_CPU_SPACING
+.Lrepeat:
+    beqz    $v0,accu_lcp_cpu_lw
+     ori    $t9,$zero,1
+    bne     $s4,$t9,.Lpace
+     nop
+    addu    $v1,$s5,$v0
+.Lpace:
+    mfc0    $t8,$9
+    subu    $t9,$t8,$s2
+    bgez    $t9,.Lfinish
+     subu   $t9,$t8,$v1
+    bltz    $t9,.Lpace
+     nop
+    b       accu_lcp_cpu_lw
+     addu   $v1,$t8,$v0
+#endif
     .balign 32,0
 accu_lcp_cpu_end:
 

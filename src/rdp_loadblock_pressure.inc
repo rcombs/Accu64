@@ -17,7 +17,7 @@ extern const uint32_t accu_lcp_rsp_first[];
 
 enum {
 #if defined(ACCU_LCP_CPU_SPACING)
-    TEST_ID = 1549, MAGIC = 0x4c435033, VERSION = 1, SHAPES = 1, ROW_BYTES = 324, /* LCP3 */
+    TEST_ID = 1549, MAGIC = 0x4c435033, VERSION = 2, SHAPES = 1, ROW_BYTES = 328, /* LCP3 */
 #elif defined(ACCU_LCP_CADENCE)
     TEST_ID = 1546, MAGIC = 0x4c435032, VERSION = 1, SHAPES = 1, ROW_BYTES = 316, /* LCP2 */
 #else
@@ -73,7 +73,7 @@ struct row {
     uint32_t sp_reads;
 #endif
 #ifdef ACCU_LCP_CPU_SPACING
-    uint32_t miss_slots, cpu_refills;
+    uint32_t miss_slots, cpu_refills, cpu_period;
 #endif
 };
 
@@ -101,6 +101,7 @@ static volatile const uint32_t *const si = (void *)0xa4800018;
 
 #define REPORT (*(struct packet *)ACCU_SCRATCH(probe_packet))
 #define LIVE (*(struct clock *)ACCU_SCRATCH(cache_pressure_live))
+#define LIVE_PERIOD (*(uint32_t *)(ACCU_SCRATCH(cache_pressure_live) + LCP_PLAN_PERIOD))
 #define CPU ((void *)ACCU_SCRATCH(cache_pressure_code))
 #define SCAN ((uint32_t *)(accu_scratch + SCAN_OFFSET))
 #define PRIMER ((uint32_t *)(accu_scratch + PRIMER_OFFSET))
@@ -267,6 +268,9 @@ static void seed_link(unsigned addr, unsigned next)
 }
 
 #ifdef ACCU_LCP_CPU_SPACING
+_Static_assert(LCP_PLAN_PERIOD + sizeof LIVE_PERIOD <= ACCU_cache_pressure_live_BYTES,
+               "LCP3 sampler period scratch");
+
 static unsigned cpu_second_slots(unsigned mode)
 {
     /* One bit for each dependent LW. Set bits visit the congruent alias.
@@ -512,6 +516,10 @@ static void capture(struct row *r, const struct packet *p)
         return;
     }
     LIVE = clock_plan(r, p->command_end);
+#ifdef ACCU_LCP_CPU_SPACING
+    r->cpu_period = r->clean > CPU_FULL ? LCP_PACED_PERIOD : 0;
+    LIVE_PERIOD = r->cpu_period;
+#endif
     r->vi_before = vi[4];
     r->tmem_before = dpc[TMEM];
     r->ri_before = *ri;

@@ -28,7 +28,8 @@ HEADER = Struct(">4s40I")
 ROW = Struct(">78I")
 PILOT_ROW = Struct(">72I")
 CADENCE_ROW = Struct(">79I")
-SPACING_ROW = Struct(">81I")
+SPACING_PILOT_ROW = Struct(">81I")
+SPACING_ROW = Struct(">82I")
 PILOT_FIELDS = {"tmem_at_close", "close_mi", "close_dp", "close_sp", "drain_lo", "drain_hi"}
 OBSERVERS = ("quiet", "current", "irq", "mid-tmem", "sp-start", "sp-end")
 DMA = ("local", "read", "write")
@@ -62,8 +63,10 @@ def decode(data):
         (b"LCP1", 1, PILOT_ROW.size): (1540, PILOT_ROW,
                                      [name for name in ROW_NAMES if name not in PILOT_FIELDS], DMA),
         (b"LCP2", 1, CADENCE_ROW.size): (1546, CADENCE_ROW, [*ROW_NAMES, "sp_reads"], CADENCES),
-        (b"LCP3", 1, SPACING_ROW.size): (1549, SPACING_ROW,
+        (b"LCP3", 1, SPACING_PILOT_ROW.size): (1549, SPACING_PILOT_ROW,
                                         [*ROW_NAMES, "sp_reads", "miss_slots", "cpu_refills"], CADENCES[:2]),
+        (b"LCP3", 2, SPACING_ROW.size): (1549, SPACING_ROW,
+                                        [*ROW_NAMES, "sp_reads", "miss_slots", "cpu_refills", "cpu_period"], CADENCES[:2]),
     }
     if format_key not in formats:
         raise ValueError("Unknown LoadBlock pressure packet format")
@@ -91,6 +94,7 @@ def decode(data):
             if r["clean"] >= len(CPU_SPACING):
                 raise ValueError("Unknown CPU spacing profile")
             r["cpu_profile"] = CPU_SPACING[r["clean"]]
+            r.setdefault("cpu_period", 0)
         if r["hit_hi"]:
             # An all-positive first poll gives a one-sided bound. A first
             # offer can precede an SP marker only after the HALT release.
@@ -263,7 +267,7 @@ def compare_cpu_spacing(rows, interactions):
                      for mode in (cpu, 0) for sp in ("local", "read") for real in (0, 1))
         result = dict(joint)
         result["no_sp_overrun"] = not any(r["sp_overrun"] for r in arms)
-        for field in ("cpu_loads", "cpu_refills", "sp_reads", "sp_overrun"):
+        for field in ("cpu_loads", "cpu_refills", "cpu_period", "sp_reads", "sp_overrun"):
             result[field] = {
                 f"{r['cpu_profile']}/{r['dma']}/{r['upload']}": r[field] for r in arms
             }
@@ -307,7 +311,9 @@ def check(packet):
                 raise ValueError("Unexpected LoadBlock descriptor count or upload shape")
         if spacing:
             mask = MISS_SLOTS[r["clean"]]
-            if r["miss_slots"] != mask or r["cpu_refills"] != r["blocks"] * mask.bit_count():
+            period = 224 if packet["version"] == 2 and r["clean"] >= 2 else 0
+            if (r["miss_slots"], r["cpu_refills"], r["cpu_period"]) != (
+                    mask, r["blocks"] * mask.bit_count(), period):
                 raise ValueError("LCP3 unexpected refill count")
 
 
