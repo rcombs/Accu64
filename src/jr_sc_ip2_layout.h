@@ -20,5 +20,8 @@
 #define JSI_RETURNED 112
 #define JSI_LL_CLEARED 116
 #define JSI_FINAL_SR 120
+#define JSI_LATE_PRE 128
+#define JSI_FRAME_CLOSE 148
+#define JSI_EXTENDED_LIVE_BYTES 152
 
 #endif

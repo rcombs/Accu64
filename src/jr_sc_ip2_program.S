@@ -12,6 +12,8 @@ accu_jsi_code:
     .endm
     /* a0: live state, a1: demand address, a2: EXL / reserve flags. */
     address $t0,accu_jsi_code
+    .globl accu_jsi_warm_limit
+accu_jsi_warm_limit:
     address $t1,accu_jsi_end
 1:
     cache   0x14,0($t0)
@@ -36,7 +38,8 @@ accu_jsi_seed:
     b       return_to_c
      nop
 
-phase_start:
+    .globl accu_jsi_phase_start
+accu_jsi_phase_start:
     mfc0    $t0,$12
     mfc0    $t1,$10
     mfc0    $t2,$14
@@ -76,6 +79,8 @@ accu_jsi_pre:
     sw      $t0,JSI_PRE($a0)
     sw      $t1,JSI_PRE+4($a0)
     sw      $t2,JSI_PRE+8($a0)
+    .globl accu_jsi_late_slots
+accu_jsi_late_slots:
     .rept 24
     nop
     .endr
@@ -136,6 +141,8 @@ accu_jsi_post:
     sw      $a3,JSI_FRAME+36($a0)
     sw      $k0,JSI_FRAME+40($a0)
     address $t0,return_to_c
+    .globl accu_jsi_frame_exit
+accu_jsi_frame_exit:
     b       eret_to
      nop
 
@@ -147,7 +154,7 @@ seed_frame:
     sw      $t0,JSI_SEED+4($a0)
     sw      $t1,JSI_SEED+8($a0)
     sw      $t2,JSI_SEED+12($a0)
-    address $t0,phase_start
+    address $t0,accu_jsi_phase_start
     andi    $t1,$a2,1
     beqz    $t1,eret_to
      nop
@@ -179,3 +186,30 @@ accu_jsi_mi_post:
     .balign 32
     .globl accu_jsi_end
 accu_jsi_end:
+
+    /* Used only by the paired scope. The unpatched image above keeps
+       the original seed, vector and timing instructions. */
+    .globl accu_jsi_close_frame, accu_jsi_extended_end
+accu_jsi_close_frame:
+    mfc0    $t3,$9
+    sw      $t3,JSI_FRAME_CLOSE($a0)
+    b       eret_to
+     nop
+    .balign 32
+accu_jsi_extended_end:
+
+    .globl accu_jsi_extended_limit, accu_jsi_late_state, accu_jsi_late_state_end
+accu_jsi_extended_limit:
+    address $t1,accu_jsi_extended_end
+accu_jsi_late_state:
+    mfc0    $t0,$9
+    mfc0    $t1,$13
+    mfc0    $t2,$12
+    mfc0    $t3,$14
+    mfc0    $t4,$9
+    sw      $t0,JSI_LATE_PRE($a0)
+    sw      $t1,JSI_LATE_PRE+4($a0)
+    sw      $t2,JSI_LATE_PRE+8($a0)
+    sw      $t3,JSI_LATE_PRE+12($a0)
+    sw      $t4,JSI_LATE_PRE+16($a0)
+accu_jsi_late_state_end:

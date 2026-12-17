@@ -1147,6 +1147,7 @@
     {"id": 1587, "name": "rdp.mixed-walk-service (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 1588, "name": "ri.refresh-read-and-bank-edge (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1589, "name": "cpu.adjacent-dirty-replacement (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1590, "name": "cpu.jr-sc-retained-bd-ip2", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
