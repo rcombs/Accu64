@@ -495,6 +495,25 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
     return failed;
 }
 
+/* Paired Count extrema on the qualified NTSC Expansion Pak fixture. */
+static void report_metric(struct accu_result *r, enum probe probe, unsigned metric, uint32_t value)
+{
+    static const int16_t bounds[PROBE_COUNT][2] = {
+        [HIT_USE] = {30, 34}, [CLEAN_FILL] = {1120, 1152}, [DIRTY_EVICT] = {1015, 1064},
+        [UNCACHED_LOAD] = {975, 1010}, [STREAM_READ] = {975, 1010}, [STORE_DRAIN] = {416, 444},
+        [FETCH_FILL] = {682, 712}, [RAM_STRIDE] = {265, 305},
+        [SP_READ] = {815, 1050}, [SP_WRITE] = {875, 1080}, [VI_READ] = {-25, 45},
+        [RDP_READ] = {525, 735}, [AI_READ] = {-90, 95}, [PI_READ] = {-90, 110}, [SI_READ] = {-40, 220},
+    };
+    if ((metric == 4 || metric == 5) && probe != REFRESH_LOAD &&
+        get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
+        accu_exact(r, 0, 0);
+        accu_timing_check(r, (int32_t)value, bounds[probe][0], bounds[probe][1]);
+    } else {
+        accu_observe(r, value);
+    }
+}
+
 static void memory_case(struct accu_result *r, enum probe probe, unsigned metric)
 {
     if (batch_cohorts && cohorts[probe].valid) {
@@ -515,10 +534,14 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
     /* Each phase is measured in BOTH orders. Small delays step by an odd
      * number of CPU cycles (including the two halves of Count). The wider
      * coprime sweep avoids restricting samples to a small refresh window.
-     * This samples phase sensitivity; it does not assume phase lock to RI. */
-    unsigned phases = probe == VI_READ ? 16 : PHASES;
+     * The batch sample retains both Count halves, tight delays and
+     * spread-out anchors from the full CPU-only sweep. */
+    static const uint8_t quiet_phases[] = {0, 1, 7, 31, 63, 64, 96, 127};
+    const bool compact = batch_cohorts && probe < SP_READ;
+    const unsigned phases = compact ? sizeof quiet_phases / sizeof *quiet_phases :
+                            probe == VI_READ ? 16 : PHASES;
     for (unsigned n = 0; n < phases; ++n) {
-        unsigned phase = n * (PHASES / phases);
+        unsigned phase = compact ? quiet_phases[n] : n * (PHASES / phases);
         unsigned delay = phase < 64 ? phase : ((phase - 64) * 73 + 17) % 2048;
         if (probe == VI_READ)
             delay = n < 8 ? n : ((n - 8) * 293 + 17) % 2048;
@@ -567,10 +590,10 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
                          edge_width, phase_lo, phase_hi};
     if (batch_cohorts) {
         for (unsigned i = 0; i < 9; ++i)
-            accu_observe(&cohorts[probe].metrics[i], values[i]);
+            report_metric(&cohorts[probe].metrics[i], probe, i, values[i]);
         cohorts[probe].valid = true;
     }
-    accu_observe(r, values[metric]);
+    report_metric(r, probe, metric, values[metric]);
 }
 
 #define MEMORY_PROBES(X) \
@@ -627,68 +650,68 @@ ACCU_TEST_TABLE(accu_memory_tests) = {
     {900 +1, "mem." "dc-hit-use" ".control.max", mem_900_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {900 +2, "mem." "dc-hit-use" ".test.min", mem_900_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {900 +3, "mem." "dc-hit-use" ".test.max", mem_900_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {900 +4, "mem." "dc-hit-use" ".delta.min", mem_900_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {900 +5, "mem." "dc-hit-use" ".delta.max", mem_900_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {900 +4, "mem." "dc-hit-use" ".delta.min", mem_900_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {900 +5, "mem." "dc-hit-use" ".delta.max", mem_900_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {906, "mem." "dc-clean-fill" ".control.min", mem_906_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {906 +1, "mem." "dc-clean-fill" ".control.max", mem_906_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {906 +2, "mem." "dc-clean-fill" ".test.min", mem_906_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {906 +3, "mem." "dc-clean-fill" ".test.max", mem_906_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {906 +4, "mem." "dc-clean-fill" ".delta.min", mem_906_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {906 +5, "mem." "dc-clean-fill" ".delta.max", mem_906_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {906 +4, "mem." "dc-clean-fill" ".delta.min", mem_906_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {906 +5, "mem." "dc-clean-fill" ".delta.max", mem_906_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {912, "mem." "dc-dirty-evict" ".control.min", mem_912_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {912 +1, "mem." "dc-dirty-evict" ".control.max", mem_912_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {912 +2, "mem." "dc-dirty-evict" ".test.min", mem_912_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {912 +3, "mem." "dc-dirty-evict" ".test.max", mem_912_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {912 +4, "mem." "dc-dirty-evict" ".delta.min", mem_912_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {912 +5, "mem." "dc-dirty-evict" ".delta.max", mem_912_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {912 +4, "mem." "dc-dirty-evict" ".delta.min", mem_912_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {912 +5, "mem." "dc-dirty-evict" ".delta.max", mem_912_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {918, "mem." "uncached-load" ".control.min", mem_918_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {918 +1, "mem." "uncached-load" ".control.max", mem_918_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {918 +2, "mem." "uncached-load" ".test.min", mem_918_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {918 +3, "mem." "uncached-load" ".test.max", mem_918_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {918 +4, "mem." "uncached-load" ".delta.min", mem_918_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {918 +5, "mem." "uncached-load" ".delta.max", mem_918_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {918 +4, "mem." "uncached-load" ".delta.min", mem_918_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {918 +5, "mem." "uncached-load" ".delta.max", mem_918_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {924, "mem." "stream-read" ".control.min", mem_924_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {924 +1, "mem." "stream-read" ".control.max", mem_924_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {924 +2, "mem." "stream-read" ".test.min", mem_924_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {924 +3, "mem." "stream-read" ".test.max", mem_924_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {924 +4, "mem." "stream-read" ".delta.min", mem_924_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {924 +5, "mem." "stream-read" ".delta.max", mem_924_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {924 +4, "mem." "stream-read" ".delta.min", mem_924_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {924 +5, "mem." "stream-read" ".delta.max", mem_924_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {930, "mem." "store-drain" ".control.min", mem_930_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {930 +1, "mem." "store-drain" ".control.max", mem_930_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {930 +2, "mem." "store-drain" ".test.min", mem_930_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {930 +3, "mem." "store-drain" ".test.max", mem_930_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {930 +4, "mem." "store-drain" ".delta.min", mem_930_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {930 +5, "mem." "store-drain" ".delta.max", mem_930_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {930 +4, "mem." "store-drain" ".delta.min", mem_930_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {930 +5, "mem." "store-drain" ".delta.max", mem_930_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {936, "mem." "ic-fill" ".control.min", mem_936_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {936 +1, "mem." "ic-fill" ".control.max", mem_936_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {936 +2, "mem." "ic-fill" ".test.min", mem_936_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {936 +3, "mem." "ic-fill" ".test.max", mem_936_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {936 +4, "mem." "ic-fill" ".delta.min", mem_936_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {936 +5, "mem." "ic-fill" ".delta.max", mem_936_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {936 +4, "mem." "ic-fill" ".delta.min", mem_936_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {936 +5, "mem." "ic-fill" ".delta.max", mem_936_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {942, "mem." "ram-stride" ".control.min", mem_942_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {942 +1, "mem." "ram-stride" ".control.max", mem_942_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {942 +2, "mem." "ram-stride" ".test.min", mem_942_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {942 +3, "mem." "ram-stride" ".test.max", mem_942_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {942 +4, "mem." "ram-stride" ".delta.min", mem_942_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {942 +5, "mem." "ram-stride" ".delta.max", mem_942_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {942 +4, "mem." "ram-stride" ".delta.min", mem_942_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {942 +5, "mem." "ram-stride" ".delta.max", mem_942_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {948, "mem." "sp-read-load" ".control.min", mem_948_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {948 +1, "mem." "sp-read-load" ".control.max", mem_948_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {948 +2, "mem." "sp-read-load" ".test.min", mem_948_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {948 +3, "mem." "sp-read-load" ".test.max", mem_948_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {948 +4, "mem." "sp-read-load" ".delta.min", mem_948_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {948 +5, "mem." "sp-read-load" ".delta.max", mem_948_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {948 +4, "mem." "sp-read-load" ".delta.min", mem_948_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {948 +5, "mem." "sp-read-load" ".delta.max", mem_948_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {954, "mem." "sp-write-load" ".control.min", mem_954_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {954 +1, "mem." "sp-write-load" ".control.max", mem_954_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {954 +2, "mem." "sp-write-load" ".test.min", mem_954_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {954 +3, "mem." "sp-write-load" ".test.max", mem_954_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {954 +4, "mem." "sp-write-load" ".delta.min", mem_954_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {954 +5, "mem." "sp-write-load" ".delta.max", mem_954_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {954 +4, "mem." "sp-write-load" ".delta.min", mem_954_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {954 +5, "mem." "sp-write-load" ".delta.max", mem_954_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {960, "mem." "vi-load" ".control.min", mem_960_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {960 +1, "mem." "vi-load" ".control.max", mem_960_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {960 +2, "mem." "vi-load" ".test.min", mem_960_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {960 +3, "mem." "vi-load" ".test.max", mem_960_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {960 +4, "mem." "vi-load" ".delta.min", mem_960_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {960 +5, "mem." "vi-load" ".delta.max", mem_960_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {960 +4, "mem." "vi-load" ".delta.min", mem_960_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {960 +5, "mem." "vi-load" ".delta.max", mem_960_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {966, "mem." "refresh-load" ".control.min", mem_966_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {966 +1, "mem." "refresh-load" ".control.max", mem_966_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {966 +2, "mem." "refresh-load" ".test.min", mem_966_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
@@ -699,26 +722,26 @@ ACCU_TEST_TABLE(accu_memory_tests) = {
     {975 +1, "mem." "rdp-load" ".control.max", mem_975_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {975 +2, "mem." "rdp-load" ".test.min", mem_975_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {975 +3, "mem." "rdp-load" ".test.max", mem_975_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {975 +4, "mem." "rdp-load" ".delta.min", mem_975_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {975 +5, "mem." "rdp-load" ".delta.max", mem_975_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {975 +4, "mem." "rdp-load" ".delta.min", mem_975_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {975 +5, "mem." "rdp-load" ".delta.max", mem_975_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {981, "mem." "ai-load" ".control.min", mem_981_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {981 +1, "mem." "ai-load" ".control.max", mem_981_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {981 +2, "mem." "ai-load" ".test.min", mem_981_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {981 +3, "mem." "ai-load" ".test.max", mem_981_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {981 +4, "mem." "ai-load" ".delta.min", mem_981_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
-    {981 +5, "mem." "ai-load" ".delta.max", mem_981_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {981 +4, "mem." "ai-load" ".delta.min", mem_981_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
+    {981 +5, "mem." "ai-load" ".delta.max", mem_981_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {987, "mem." "pi-load" ".control.min", mem_987_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {987 +1, "mem." "pi-load" ".control.max", mem_987_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {987 +2, "mem." "pi-load" ".test.min", mem_987_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {987 +3, "mem." "pi-load" ".test.max", mem_987_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {987 +4, "mem." "pi-load" ".delta.min", mem_987_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {987 +5, "mem." "pi-load" ".delta.max", mem_987_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {987 +4, "mem." "pi-load" ".delta.min", mem_987_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {987 +5, "mem." "pi-load" ".delta.max", mem_987_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {993, "mem." "si-load" ".control.min", mem_993_cmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {993 +1, "mem." "si-load" ".control.max", mem_993_cmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {993 +2, "mem." "si-load" ".test.min", mem_993_tmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {993 +3, "mem." "si-load" ".test.max", mem_993_tmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {993 +4, "mem." "si-load" ".delta.min", mem_993_dmin, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {993 +5, "mem." "si-load" ".delta.max", mem_993_dmax, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {993 +4, "mem." "si-load" ".delta.min", mem_993_dmin, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {993 +5, "mem." "si-load" ".delta.max", mem_993_dmax, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {972, "mem.refresh.edge-width.max", refresh_width, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {973, "mem.refresh.start-phase.min", refresh_phase_lo, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {974, "mem.refresh.start-phase.max", refresh_phase_hi, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},

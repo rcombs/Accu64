@@ -11,6 +11,10 @@ except ImportError:
     import check_text
 
 
+COMPACT_PHASES = (0, 2, 8, 11, 12, 15)
+SP_READ_COMPACT_PHASES = (8, 12)
+WRITER_COMPACT_PHASES = (12,)
+
 FIELDS = ('id', 'cohort', 'index', 'phase', 'automatic', 'edge_lo', 'edge_hi',
           'start', 'lower', 'upper', 'edges', 'before', 'after', 'value')
 
@@ -37,14 +41,22 @@ def extrema(samples):
         if not ok:
             raise ValueError(message)
 
-    require(len(samples) == 64, 'Incomplete refresh cohort')
+    require(samples, 'Empty refresh cohort')
     first = samples[0]['id']
     base = 1200 if 1200 <= first <= 1224 else 1100
     require(first in {base + 6*i for i in range(5)}, 'Unknown refresh group')
+    phases = range(16)
+    if first in (1218, 1224) and len(samples) == 4 * len(WRITER_COMPACT_PHASES):
+        phases = WRITER_COMPACT_PHASES
+    elif first == 1212 and len(samples) == 4 * len(SP_READ_COMPACT_PHASES):
+        phases = SP_READ_COMPACT_PHASES
+    elif base == 1200 and len(samples) == 4 * len(COMPACT_PHASES):
+        phases = COMPACT_PHASES
+    require(len(samples) == 4 * len(phases), 'Incomplete refresh cohort')
     for index, s in enumerate(samples):
         require(s['id'] == first and s['cohort'] == samples[0]['cohort'],
                 'Mixed refresh cohort')
-        require(s['index'] == index and s['phase'] == index // 4 and
+        require(s['index'] == index and s['phase'] == phases[index // 4] and
                 s['automatic'] == (index % 2) ^ ((index // 2) % 2),
                 'Incorrect phase or paired visit order')
         require(0 < s['lower'] <= s['upper'] < 93750,
@@ -59,7 +71,7 @@ def extrema(samples):
                  s['edges'] == bool((s['before'] ^ s['after']) & 0x10000)),
                 'Incorrect refresh progress witness')
     pairs = []
-    for offset in range(0, 64, 2):
+    for offset in range(0, len(samples), 2):
         arms = {s['automatic']: s['upper'] for s in samples[offset:offset+2]}
         pairs.append((arms[0], arms[1], arms[1] - arms[0]))
     return [value for column in zip(*pairs) for value in (min(column), max(column))]
@@ -87,6 +99,8 @@ def verify(text):
         for base, key in active.items():
             for offset, expected in enumerate(values[key]):
                 kind, words, _ = rows[base + offset]
+                if kind == 'TIMING_MATCH' and offset >= 4 and words[0] == expected:
+                    continue
                 if kind != 'OBSERVED' or words[0] != expected % 2**32:
                     raise ValueError(f'Generation {generation} row {base+offset}: extrema mismatch')
     return values

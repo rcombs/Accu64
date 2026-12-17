@@ -249,6 +249,19 @@ static uint32_t verify(unsigned group, const struct refresh_contention_sample *s
     return failed;
 }
 
+/* The first write can inherit device state from another test. Complete
+ * and validate an enabled write before comparing steady-state refresh pairs. */
+static bool prime_writer(struct accu_result *r, unsigned group)
+{
+    struct refresh_contention_sample sample = {.automatic = true};
+    prepare(group);
+    device_sample(group, &sample);
+    const uint32_t failed = drain(group) ? verify(group, &sample) : 512;
+    if (failed)
+        accu_exact(r, failed, 0);
+    return !failed;
+}
+
 static void remember(unsigned group, const struct accu_result *r)
 {
     if (batch) {
@@ -257,6 +270,25 @@ static void remember(unsigned group, const struct accu_result *r)
         traces[group].valid = true;
     }
 }
+/* Enabled-minus-disabled Count, measured using identical observers. */
+static void report_metric(struct accu_result *r, unsigned group, unsigned metric, uint32_t value)
+{
+    static const int16_t bounds[REFRESH_CONTENTION_GROUPS][2][2] = {
+        {{-5, 1}, {-1, 6}},
+        {{1240, 1325}, {1300, 1380}},
+        {{160, 250}, {375, 470}},
+        {{360, 430}, {390, 480}},
+        {{370, 420}, {370, 420}},
+    };
+    if (metric >= 4 && get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
+        accu_exact(r, 0, 0);
+        const int16_t *band = bounds[group][metric - 4];
+        accu_timing_check(r, (int32_t)value, band[0], band[1]);
+    } else {
+        accu_observe(r, value);
+    }
+}
+
 static void contention_case(struct accu_result *r, unsigned group, unsigned metric)
 {
     if (batch && traces[group].valid) {
@@ -266,12 +298,26 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     traces[group].ready = true;
     traces[group].count = 0;
     traces[group].cohort = ++cohort;
-    if (!claim(r, group)) {
+    const bool writer = group == SP_WRITE || group == RDP_FILL;
+    if (!claim(r, group) || (writer && !prime_writer(r, group))) {
         remember(group, r);
         return;
     }
     int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
-    for (unsigned phase = 0; phase < REFRESH_CONTENTION_PHASES; ++phase) {
+    static const uint8_t phases[] = {0, 2, 8, 11, 12, 15};
+    /* SP reads have a short regime at phase 12 and a longer one at phase 8.
+     * The primed writers have one steady timing regime across the sweep. */
+    static const uint8_t sp_read_phases[] = {8, 12};
+    static const uint8_t writer_phases[] = {12};
+    const uint8_t *selected = writer ? writer_phases : phases;
+    unsigned short_count = writer ? sizeof writer_phases : sizeof phases;
+    if (group == SP_READ) {
+        selected = sp_read_phases;
+        short_count = sizeof sp_read_phases;
+    }
+    const unsigned count = batch ? short_count : REFRESH_CONTENTION_PHASES;
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned phase = batch ? selected[i] : i;
         for (unsigned order = 0; order < 2; ++order) {
             uint32_t elapsed[2];
             for (unsigned visit = 0; visit < 2; ++visit) {
@@ -324,7 +370,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     }
     uint32_t values[] = {lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]};
     for (unsigned i = 0; i < 6; ++i)
-        accu_observe(&traces[group].metrics[i], values[i]);
+        report_metric(&traces[group].metrics[i], group, i, values[i]);
     traces[group].valid = batch;
     *r = traces[group].metrics[metric];
 }
@@ -382,32 +428,32 @@ ACCU_TEST_TABLE(accu_refresh_contention_tests) = {
     {1200 + 1, "refresh." "cached-load" ".off.max", refresh_1200_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1200 + 2, "refresh." "cached-load" ".on.min", refresh_1200_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1200 + 3, "refresh." "cached-load" ".on.max", refresh_1200_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
-    {1200 + 4, "refresh." "cached-load" ".delta.min", refresh_1200_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
-    {1200 + 5, "refresh." "cached-load" ".delta.max", refresh_1200_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1200 + 4, "refresh." "cached-load" ".delta.min", refresh_1200_4, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1200 + 5, "refresh." "cached-load" ".delta.max", refresh_1200_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206, "refresh." "uncached-load" ".off.min", refresh_1206_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206 + 1, "refresh." "uncached-load" ".off.max", refresh_1206_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206 + 2, "refresh." "uncached-load" ".on.min", refresh_1206_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1206 + 3, "refresh." "uncached-load" ".on.max", refresh_1206_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
-    {1206 + 4, "refresh." "uncached-load" ".delta.min", refresh_1206_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
-    {1206 + 5, "refresh." "uncached-load" ".delta.max", refresh_1206_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206 + 4, "refresh." "uncached-load" ".delta.min", refresh_1206_4, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
+    {1206 + 5, "refresh." "uncached-load" ".delta.max", refresh_1206_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET},
     {1212, "refresh." "sp-read" ".off.min", refresh_1212_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1212 + 1, "refresh." "sp-read" ".off.max", refresh_1212_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1212 + 2, "refresh." "sp-read" ".on.min", refresh_1212_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1212 + 3, "refresh." "sp-read" ".on.max", refresh_1212_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {1212 + 4, "refresh." "sp-read" ".delta.min", refresh_1212_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {1212 + 5, "refresh." "sp-read" ".delta.max", refresh_1212_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1212 + 4, "refresh." "sp-read" ".delta.min", refresh_1212_4, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1212 + 5, "refresh." "sp-read" ".delta.max", refresh_1212_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1218, "refresh." "sp-write" ".off.min", refresh_1218_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1218 + 1, "refresh." "sp-write" ".off.max", refresh_1218_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1218 + 2, "refresh." "sp-write" ".on.min", refresh_1218_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1218 + 3, "refresh." "sp-write" ".on.max", refresh_1218_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {1218 + 4, "refresh." "sp-write" ".delta.min", refresh_1218_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {1218 + 5, "refresh." "sp-write" ".delta.max", refresh_1218_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218 + 4, "refresh." "sp-write" ".delta.min", refresh_1218_4, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1218 + 5, "refresh." "sp-write" ".delta.max", refresh_1218_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1224, "refresh." "rdp-fill" ".off.min", refresh_1224_0, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1224 + 1, "refresh." "rdp-fill" ".off.max", refresh_1224_1, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1224 + 2, "refresh." "rdp-fill" ".on.min", refresh_1224_2, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {1224 + 3, "refresh." "rdp-fill" ".on.max", refresh_1224_3, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {1224 + 4, "refresh." "rdp-fill" ".delta.min", refresh_1224_4, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {1224 + 5, "refresh." "rdp-fill" ".delta.max", refresh_1224_5, 1, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224 + 4, "refresh." "rdp-fill" ".delta.min", refresh_1224_4, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {1224 + 5, "refresh." "rdp-fill" ".delta.max", refresh_1224_5, .emit = accu_refresh_contention_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {0},
 };
 #undef ROWS

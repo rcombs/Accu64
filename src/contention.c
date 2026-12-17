@@ -346,6 +346,24 @@ static void remember(unsigned index, const struct accu_result *r)
     cohorts[index].valid = true;
 }
 
+/* Keep the full diagnostic schedules observable. Their coordinate grids
+ * and phase populations differ from the calibrated Default cohorts. */
+static void report_metric(struct accu_result *r, unsigned index, unsigned metric, uint32_t value)
+{
+    static const int16_t bounds[COHORTS][2] = {
+        [0] = {570, 760}, [1] = {-32, 96}, [2] = {-72, 64}, [3] = {-245, -70},
+        [PROFILE_COUNT] = {-120, 110}, [PROFILE_COUNT + 1] = {-280, 330},
+        [PROFILE_COUNT + 2] = {-55, 55}, [PROFILE_COUNT + 3] = {-260, -70},
+    };
+    if ((metric == 4 || metric == 5) && (index < 4 || index >= PROFILE_COUNT) &&
+        get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
+        accu_exact(r, 0, 0);
+        accu_timing_check(r, (int32_t)value, bounds[index][0], bounds[index][1]);
+    } else {
+        accu_observe(r, value);
+    }
+}
+
 static void contention_case(struct accu_result *r, unsigned index, unsigned metric)
 {
     const bool short_run = index >= PROFILE_COUNT;
@@ -388,10 +406,10 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     }
     uint32_t values[] = {lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], width, phase_lo, phase_hi};
     if (batch) {
-        for (unsigned i = 0; i < 9; ++i) accu_observe(&cohorts[index].metrics[i], values[i]);
+        for (unsigned i = 0; i < 9; ++i) report_metric(&cohorts[index].metrics[i], index, i, values[i]);
         cohorts[index].valid = true;
     }
-    accu_observe(r, values[metric]);
+    report_metric(r, index, metric, values[metric]);
 }
 
 #define CORE_PROFILES(X) \
@@ -454,26 +472,26 @@ ACCU_TEST_TABLE(accu_contention_tests) = {
     {800 +1, "mix." "vi-rdp" ".control.max", mix_800_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {800 +2, "mix." "vi-rdp" ".test.min", mix_800_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {800 +3, "mix." "vi-rdp" ".test.max", mix_800_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {800 +4, "mix." "vi-rdp" ".delta.min", mix_800_4, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {800 +5, "mix." "vi-rdp" ".delta.max", mix_800_5, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {800 +4, "mix." "vi-rdp" ".delta.min", mix_800_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {800 +5, "mix." "vi-rdp" ".delta.max", mix_800_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {806, "mix." "vi-ai" ".control.min", mix_806_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {806 +1, "mix." "vi-ai" ".control.max", mix_806_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {806 +2, "mix." "vi-ai" ".test.min", mix_806_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {806 +3, "mix." "vi-ai" ".test.max", mix_806_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {806 +4, "mix." "vi-ai" ".delta.min", mix_806_4, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {806 +5, "mix." "vi-ai" ".delta.max", mix_806_5, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {806 +4, "mix." "vi-ai" ".delta.min", mix_806_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {806 +5, "mix." "vi-ai" ".delta.max", mix_806_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {812, "mix." "vi-rdp-ai" ".control.min", mix_812_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {812 +1, "mix." "vi-rdp-ai" ".control.max", mix_812_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {812 +2, "mix." "vi-rdp-ai" ".test.min", mix_812_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {812 +3, "mix." "vi-rdp-ai" ".test.max", mix_812_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {812 +4, "mix." "vi-rdp-ai" ".delta.min", mix_812_4, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {812 +5, "mix." "vi-rdp-ai" ".delta.max", mix_812_5, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {812 +4, "mix." "vi-rdp-ai" ".delta.min", mix_812_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {812 +5, "mix." "vi-rdp-ai" ".delta.max", mix_812_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {818, "mix." "vi-rdp-ai-sp" ".control.min", mix_818_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {818 +1, "mix." "vi-rdp-ai-sp" ".control.max", mix_818_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {818 +2, "mix." "vi-rdp-ai-sp" ".test.min", mix_818_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {818 +3, "mix." "vi-rdp-ai-sp" ".test.max", mix_818_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {818 +4, "mix." "vi-rdp-ai-sp" ".delta.min", mix_818_4, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {818 +5, "mix." "vi-rdp-ai-sp" ".delta.max", mix_818_5, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {818 +4, "mix." "vi-rdp-ai-sp" ".delta.min", mix_818_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {818 +5, "mix." "vi-rdp-ai-sp" ".delta.max", mix_818_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {824, "mix." "vi-rdp-ai-pi" ".control.min", mix_824_0, .observation = 1, .on_demand = 1, .flags = ACCU_TEST_QUIET},
     {824 +1, "mix." "vi-rdp-ai-pi" ".control.max", mix_824_1, .observation = 1, .on_demand = 1, .flags = ACCU_TEST_QUIET},
     {824 +2, "mix." "vi-rdp-ai-pi" ".test.min", mix_824_2, .observation = 1, .on_demand = 1, .flags = ACCU_TEST_QUIET},
@@ -508,26 +526,26 @@ ACCU_TEST_TABLE(accu_contention_tests) = {
     {860 +1, "mix." "vi-rdp-ai-pi.short" ".control.max", mix_860_1, 1, .flags = ACCU_TEST_QUIET},
     {860 +2, "mix." "vi-rdp-ai-pi.short" ".test.min", mix_860_2, 1, .flags = ACCU_TEST_QUIET},
     {860 +3, "mix." "vi-rdp-ai-pi.short" ".test.max", mix_860_3, 1, .flags = ACCU_TEST_QUIET},
-    {860 +4, "mix." "vi-rdp-ai-pi.short" ".delta.min", mix_860_4, 1, .flags = ACCU_TEST_QUIET},
-    {860 +5, "mix." "vi-rdp-ai-pi.short" ".delta.max", mix_860_5, 1, .flags = ACCU_TEST_QUIET},
+    {860 +4, "mix." "vi-rdp-ai-pi.short" ".delta.min", mix_860_4, .flags = ACCU_TEST_QUIET},
+    {860 +5, "mix." "vi-rdp-ai-pi.short" ".delta.max", mix_860_5, .flags = ACCU_TEST_QUIET},
     {866, "mix." "vi-rdp-ai-si.short" ".control.min", mix_866_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {866 +1, "mix." "vi-rdp-ai-si.short" ".control.max", mix_866_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {866 +2, "mix." "vi-rdp-ai-si.short" ".test.min", mix_866_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {866 +3, "mix." "vi-rdp-ai-si.short" ".test.max", mix_866_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {866 +4, "mix." "vi-rdp-ai-si.short" ".delta.min", mix_866_4, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {866 +5, "mix." "vi-rdp-ai-si.short" ".delta.max", mix_866_5, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {866 +4, "mix." "vi-rdp-ai-si.short" ".delta.min", mix_866_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {866 +5, "mix." "vi-rdp-ai-si.short" ".delta.max", mix_866_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {872, "mix." "vi-rdp-ai-lock.short" ".control.min", mix_872_0, 1, .flags = ACCU_TEST_QUIET},
     {872 +1, "mix." "vi-rdp-ai-lock.short" ".control.max", mix_872_1, 1, .flags = ACCU_TEST_QUIET},
     {872 +2, "mix." "vi-rdp-ai-lock.short" ".test.min", mix_872_2, 1, .flags = ACCU_TEST_QUIET},
     {872 +3, "mix." "vi-rdp-ai-lock.short" ".test.max", mix_872_3, 1, .flags = ACCU_TEST_QUIET},
-    {872 +4, "mix." "vi-rdp-ai-lock.short" ".delta.min", mix_872_4, 1, .flags = ACCU_TEST_QUIET},
-    {872 +5, "mix." "vi-rdp-ai-lock.short" ".delta.max", mix_872_5, 1, .flags = ACCU_TEST_QUIET},
+    {872 +4, "mix." "vi-rdp-ai-lock.short" ".delta.min", mix_872_4, .flags = ACCU_TEST_QUIET},
+    {872 +5, "mix." "vi-rdp-ai-lock.short" ".delta.max", mix_872_5, .flags = ACCU_TEST_QUIET},
     {878, "mix." "vi-rdp-ai-sp-lock.short" ".control.min", mix_878_0, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {878 +1, "mix." "vi-rdp-ai-sp-lock.short" ".control.max", mix_878_1, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {878 +2, "mix." "vi-rdp-ai-sp-lock.short" ".test.min", mix_878_2, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {878 +3, "mix." "vi-rdp-ai-sp-lock.short" ".test.max", mix_878_3, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {878 +4, "mix." "vi-rdp-ai-sp-lock.short" ".delta.min", mix_878_4, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-    {878 +5, "mix." "vi-rdp-ai-sp-lock.short" ".delta.max", mix_878_5, 1, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {878 +4, "mix." "vi-rdp-ai-sp-lock.short" ".delta.min", mix_878_4, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
+    {878 +5, "mix." "vi-rdp-ai-sp-lock.short" ".delta.max", mix_878_5, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {884, "mix." "vi-rdp-ai.short" ".edge-width", mix_884_6, 1, .flags = ACCU_TEST_QUIET},
     {884 +1, "mix." "vi-rdp-ai.short" ".phase.min", mix_884_7, 1, .flags = ACCU_TEST_QUIET},
     {884 +2, "mix." "vi-rdp-ai.short" ".phase.max", mix_884_8, 1, .flags = ACCU_TEST_QUIET},
