@@ -13,6 +13,7 @@ enum {
     DMA_FLAGS = SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
     SP_IRQ = 1, DRAIN_HOLD = 128,
     SETUP = 1, OWNER = 2, QUEUE = 4, DATA = 8, TERMINAL = 16, IRQ = 32, REFRESH = 64,
+    OWNER_UNOBSERVED = 128,
     RI_REFRESH = 0xa4700010u, RI_ENABLE = 1u << 17, RI_BANK = 1u << 16,
     VI_CONTROL = 0xa4400000u, VI_H_TOTAL = 0xa440001cu, VI_LEAP = 0xa4400020u,
     VI_H_START = 0xa4400024u, VI_V_START = 0xa4400028u,
@@ -23,6 +24,7 @@ static const uint32_t sentinel[] = {0xc4376e81, 0x90f5a62b};
 static const uint32_t patterns[ARMS][2] = {{0xea4b1d28, 0x59398c00}, {0x64a91f30, 0xb5d2e077}};
 static const unsigned rows[] = {4, 128, 250};
 static const unsigned offsets[] = {256, 1536};
+enum { ROWS = sizeof rows / sizeof *rows };
 static const uintptr_t vi_registers[] = {VI_CONTROL, VI_H_TOTAL, VI_LEAP, VI_H_START, VI_V_START};
 static volatile uint32_t *const ai = (void *)0xa4500000;
 static volatile uint32_t *const regs = (void *)0xa4040000;
@@ -271,8 +273,10 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     if ((t->mailbox[0] & DMA_FLAGS) != SP_STATUS_DMA_BUSY || position(g->source, t->mailbox[1]) < 0 ||
         (t->mailbox[3] & DMA_FLAGS) != DMA_FLAGS || !t->busy.hi || !t->full.hi)
         t->failed |= QUEUE;
-    for (unsigned i = 0; i < sizeof rows / sizeof *rows; ++i)
-        if (!t->rows[i].ticks.hi || !pending_primary(&t->rows[i], g->source))
+    for (unsigned i = 0; i < ROWS; ++i)
+        if (!t->rows[i].ticks.hi)
+            t->failed |= OWNER_UNOBSERVED;
+        else if (!pending_primary(&t->rows[i], g->source))
             t->failed |= OWNER;
     if (!t->successor.hi || !t->visible.hi || !t->complete.hi ||
         t->visible.hi < t->rows[2].ticks.lo || t->complete.hi >= TICKS_FROM_MS(20))
@@ -326,6 +330,23 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     return t->irq.hi != 0;
 }
 
+__attribute__((noipa, section(".text.accu64.after_timing.imem_refresh_observe")))
+static bool measure_refresh(struct trial *t, const struct imem_short_write_geometry *g,
+                            unsigned arm, struct phase_run *phase, uint32_t bank, unsigned offset)
+{
+    /* A cursor poll can miss a row when its aperture straddles the
+       advance. Repeat the same bank/offset once for absent observations
+       only. A sampled contradiction or a failed end guard still fails. */
+    bool done = measure(t, g, arm, phase, bank, offset);
+    if (done && phase && t->failed == OWNER_UNOBSERVED) {
+        memset(phase, 0, sizeof *phase);
+        done = measure(t, g, arm, phase, bank, offset);
+    }
+    if (t->failed & OWNER_UNOBSERVED)
+        t->failed = (t->failed & ~OWNER_UNOBSERVED) | OWNER;
+    return done;
+}
+
 __attribute__((cold)) static bool prepare(struct accu_result *result, struct imem_short_write_geometry *g)
 {
     if (ai[1] || (ai[3] & 0x80000000u) || (dpc[DPC_STATUS] & DPC_BUSY)) {
@@ -373,8 +394,8 @@ __attribute__((cold, noinline, noclone)) static void run_case(struct accu_result
             } else {
                 t = &trace.trial[n][arm];
             }
-            const bool done = measure(t, &g, p ? 1 : arm, p,
-                                      n < PHASE_PAIRS / 2 ? 0 : RI_BANK, offsets[arm]);
+            const bool done = measure_refresh(t, &g, p ? 1 : arm, p,
+                                              n < PHASE_PAIRS / 2 ? 0 : RI_BANK, offsets[arm]);
             failed |= t->failed << (8 * arm);
             if (!done)
                 goto finish;
