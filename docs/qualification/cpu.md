@@ -2475,3 +2475,68 @@ The integrated ROM from `5b0afebe`, SHA-256
 passes 1,337 rows in cold Default and same-boot warm ALL,
 with 262 expected skips and zero inherited verdict changes.
 The host suite ran 166 tests with nine optional optical skips.
+
+## CTR1 Count in a jump delay slot
+
+Two cold direct SummerCart64 boots per profile passed all 88 visits of
+[CTR1](../cpu.md#count-in-a-jump-delay-slot). The console was NTSC with
+an Expansion Pak, four neutral controllers and an isolated 4 Kbit EEPROM
+seed. Each boot followed at least 30 seconds powered off. VI was stopped
+after crossing a field with empty scanout. The refresh-enabled test
+(#1556) kept RI enabled throughout. The explicit guarded test (#1557)
+resumed refresh after at most 1,284 Count and retained at least 45 ms of
+enabled recovery before the next visit. Its full guest body ran in
+about 3.98 seconds. The refresh-enabled body took 23.21 ms on each cold
+scope boot.
+
+The table reports signed displacement-minus-sham CP0 Count, matched
+by route, consumer, effective Count half and reciprocal visit. Each
+engine reproduces the same ranges in both refresh modes.
+
+| Run | Route | To immediate consumer | To delayed value | Delayed value to closing stamp | Enclosing |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Direct SC64 | First word, midline or sequential crossing | +25…+26 | +25…+26 | 0 | +25…+26 |
+| ares | First word | −1…0 | +21 | 0…+1 | +21…+22 |
+| ares | Midline | −1…0 | +23…+24 | 0…+1 | +24 |
+| ares | Sequential crossing | +21 | +21 | 0…+1 | +21…+22 |
+| Mupen | First word or midline | 0 | 0 | +24 | +24 |
+| Mupen | Sequential crossing | +22 | +22 | 0 | +22 |
+
+The warm-minus-sham timing contrasts are zero on original hardware.
+There the displacement adds 50–51 VR4300 clocks to the enclosing
+interval, and the immediate register and hot-store consumers already
+reflect the added time within one Count of rounding. The grade checks
+the enclosing contrast at +25…+26 Count and requires the cold-induced
+increase through the immediate consumer to agree with it within one
+Count. It also checks the warm absolute opening and enclosing times,
+the immediate-minus-delayed value at −1…0 Count, and the delayed
+value to closing stamp at 1 Count. The same-line sequential arms
+qualify the warm and sham paths while leaving the retiring code resident.
+
+The exact scoped ROMs are
+`894b1c6dfc448327499a01f5dbb1c271672f87c82b50817f6e14c01b92ff35de`
+and `786606d38c7280b302e6f718e4445bee61c0bd76704b4ead677ad6ab7403aa99`.
+Both reference engines pass all cache, data and phase guards and miss
+the in-ROM timing verdict on each ROM. ares replays use the selected
+device objects and the verified extended packet frontend. Mupen replays
+use the selected core, paraLLEl-RSP and Angrylion. The reference lock is
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+The archive keyed by the refresh-enabled scope ROM retains exact binaries,
+all four console packets, native receipts and the individual signed cuts.
+
+The integrated ROM SHA-256 is
+`ab2320e70cdd4763980774636cf6a7daae586dccc9cef44e3842c5e5b2ca38cc`.
+Cold Default, warm `ALL` and `SHUFFLE 1` each completed 1,341 rows with
+no failures or unexpected skips. #1556 scored `TIMING_MATCH` in each
+batch and in the targeted USB rerun. The runner's start-to-end progress
+bracket for that rerun, including overlay load and cleanup, was 25.49 ms.
+The guest body through cleanup was 23.21 ms. The case has no retries
+and keeps RDRAM refresh enabled. The guarded case stays on demand.
+
+The inherited #1038 serial DMA row reports `MATCH` instead of
+`TIMING_MATCH` when one of its observations fills the shared cache
+first in the shuffled batch. The Dec. 14 direct-console qualification
+for ROM `5315bb3d8a2eb93a4f26ce06553f546828d72f727a326918685ece5ba09a9cc6`
+documents the same order-dependent reporting behavior. The #1038
+reporting code is identical on the tested base and candidate. Cold
+Default and warm `ALL` retain all inherited verdicts.
