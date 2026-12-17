@@ -1414,6 +1414,8 @@ tags, and backing words confirm which dirty lines were published.
 [TagLo, Figure 5-18](https://hack64.net/docs/VR43XX.pdf#page=155) ·
 [Cache replacement, Table 11-1](https://hack64.net/docs/VR43XX.pdf#page=281)
 
+[Two-boot qualification and signed results](qualification/memory.md#shp1-halfword-write-allocation)
+
 ```sh
 python3 -B tools/check_sh_pointer.py 1577.bin --check --rows
 ```

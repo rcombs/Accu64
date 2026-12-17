@@ -2,6 +2,66 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../memory.md)
 
+## SHP1 halfword write allocation
+
+Two independent NTSC SummerCart64 ROM-direct cold boots with an
+Expansion Pak and four neutral ports completed all 200 visits apiece.
+The scoped ROM is
+`e7b754d85b86eeeb8e399596d8fd27111272628088af72bb732315b9a4df88cb`.
+Both guest verdicts passed, including all warm absolute checks,
+empty-VI absolute load/store bands and signed allocation checks.
+The raw packet hashes are
+`1843934b6506842b0f17ca9415a822545d1711e72920549a2932685cb5d572b9` and
+`c670f7249fd734b34c93be680023912beee377924aeaac6531bb43f2501e2ae6`.
+
+The table gives single `SH` minus `LW`, in CPU clocks, with a common
+horizontal opening bracket. The absolute sample, raw Count delta,
+RI bank readings and both beam brackets remain in each comparison.
+All console openings lie within the recorded +649…+683 Count
+brackets from their selected VI edges. The fixed SYNC stamp follows
+the final close stamp by 1–2 Count.
+
+| Empty VI, preparation | One record | Two records | Eight records |
+| --- | ---: | ---: | ---: |
+| Warm destination and source | 0 | 0 | 0 |
+| Invalid destination | +3…+4 | +5…+6 | +24 |
+| Dirty destination alias | +2…+3 | +3…+4 | +3…+4 |
+| Invalid source with warm destination | 0 | −1…0 | 0 |
+
+The one-to-two-record increment of the signed contrast is +1…+3
+CPU clocks for the invalid destination and 0…+2 for the dirty alias.
+From two to eight it is +18…+19 and 0 respectively. All dirty
+payload and eviction witnesses passed. Across the eight-record
+visible visits, the signed contrast is +52…+69 clocks with the
+invalid destination and −35…−16 with a dirty alias. Those observed
+values remain timing data in the packet. The empty-VI miss grade
+allows a clock at either edge of the measured contrast to cover
+variation across the reciprocal cold calibration captures.
+
+Warm three-store visits incur three extra clocks per record in
+both video conditions. Moving the gaps between stores and before
+the subsequent pointer read gives the same 106-clock total as the
+equal-slot warm sham. These arm predictions follow the load/store
+pipeline conflict in the [VR4300 manual §4.6.7](https://hack64.net/docs/VR43XX.pdf#page=111).
+
+Both reference stacks under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+completed all 200 visits with no functional flags. For the same
+empty-VI 1/2/8 lengths, ares gives −3/+2/+32 clocks for the invalid
+destination and +7/+13/+49 for the dirty alias. Mupen gives zero
+throughout both series. The archive retains the exact component
+identities, signed comparisons and complete console packets.
+
+The compact case passed cold Default, warm `ALL` and `SHUFFLE 1`
+with 1,355 rows and 249 expected skips per batch. A targeted
+`RUN 1577` took 147.50 ms including the overlay transition and
+cleanup. The 88-visit packet took 126.45 ms by guest Count. The
+test claims and restores AI and VI state through the guarded runner.
+The batch transcripts retain the existing #817 and #1443 timing
+misses with their original grades. Both values have prior
+original-console reproductions. [Earlier baseline comparisons](cpu.md#mdu1-vr4300-multiply-and-divide-timing)
+[Fixture and decoder](../memory.md#halfword-allocation-after-a-cached-pointer-read)
+
 ## Independent write-allocate and victim placement
 
 The [standalone victim placement cartridge](../memory.md#independent-write-allocate-and-victim-placement)
