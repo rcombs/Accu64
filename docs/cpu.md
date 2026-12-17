@@ -2444,6 +2444,56 @@ are calibrated from the console. [VR4300 manual §4.9](https://hack64.net/docs/V
 python3 -B tools/check_dirty_page.py dph1.bin --check --rows
 ```
 
+## Adjacent dirty replacement cadence
+
+**#1589** runs ADR1 in NTSC Default. Use `RUN 1589` followed by
+`RAW 1589` for the same comparison. It uses DPH1's quiet NTSC
+preparation, read-only refresh edge and Count-phase gate. The
+preparation crosses a field with the vertical window closed before
+stopping pixel output. Every visit records the RI edge bounds, both
+Count halves and RI and VI register values before and after the train.
+
+The cached LW at `0x801a62a8` reads from physical `0x1bc000` at
+16- or 64-byte stride. Each demand replaces a clean or dirty alias
+starting at `0x1be000`, exactly 8 KiB away at the same D-cache index.
+Both trains stay within the respective 2 KiB pages. A fixed uncached
+read of `0x1bc7f8` primes the demand page after the refresh marker.
+These addresses and strides describe the placement without assuming
+a RDRAM chip or bank mapping.
+
+Two reciprocal passes retain six launch phases for 1, 2, 4 and 16
+loads in each treatment. The four-slot body issues the independent LW,
+counter decrement, conditional branch and pointer increment in the
+delay slot. The paced branch adds 64 resident instruction slots
+between successive loads. The LW and its immediate successor stay at
+the same PCs. The 128-line tight 16-byte walk repeats the original
+loop shape as a separate holdout, including both victim states. A
+resident single-LW control measures the fixed contribution of the
+four slots and Count runway.
+
+The Count triplet closes as soon as the train falls through. A
+separate triplet endpoint and post-SYNC pair retain the remaining
+drain after that observation. The isolated one-load return and its
+resident control estimate the exposed first-miss cost. Longer
+prefixes retain the sustained cost with no intermediate timestamps.
+The manual describes buffering dirty data across the load response
+and an interlock on immediate use. The loop puts an independent
+decrement in that slot, so the measured dirty penalty can be compared
+with the separate drain. [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§4.6.5 and Figure 4-17](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§11.3.2 and Table 11-1](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+The guest checks the warmed instruction lines, every prepared and
+settled D-cache tag, every demand line and victim backing word, and
+the surrounding guards. The packet retains raw first and last tags
+and backing canaries. The decoder matches the programmed phase and
+intersecting RI edge ages, then reports signed dirty-minus-clean,
+stride and spacing contrasts in CPU clocks and Count.
+
+```sh
+python3 -B tools/check_adjacent_replacement.py adr1.bin --check --rows
+```
+
 ## Load return and resident store spacing
 
 **#1581** runs LRS1 in NTSC Default. Use `RUN 1581` and
