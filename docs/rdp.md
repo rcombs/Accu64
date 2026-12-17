@@ -10839,7 +10839,7 @@ The VR4300 write buffer can retain a dirty victim while the pipeline
 continues. The CPU manual describes that behavior and critical-word
 restart. VI takeover is measured by the difference between the first
 return and the following intervals. [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
-[§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=280)
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
 ```sh
 python3 -B tools/check_vi_refill_victim.py vrv1.bin --check --rows
