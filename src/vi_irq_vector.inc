@@ -1,9 +1,14 @@
 /* The owning probe supplies its VI, MI mask and general-vector pointers. */
 
-static struct {
+struct vi_irq_saved {
     uint32_t status, mask, vector[2], epc, taglo, taghi;
     bool armed;
-} saved;
+};
+#ifdef VI_IRQ_SAVE_STORAGE
+#define saved (*(struct vi_irq_saved *)VI_IRQ_SAVE_STORAGE)
+#else
+static struct vi_irq_saved saved;
+#endif
 
 static uint32_t status_read(void)
 {
