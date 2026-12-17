@@ -21,7 +21,8 @@ headers under `trace_headers`, even when a recording ends before the data.
 Capture identity includes the ROM header's CIC CRC1 and CRC2, build
 label, flashcart signature and version fields, USB cart family and
 status, RAM bytes, TV type, reset type, and the controller mask and
-styles for ports 1–4, and the raw CPU PRId word (`cpu_prid` in JSON).
+styles for ports 1–4, and the raw CP0 PRId and COP1 FCR0 words (`cpu_prid`
+and `cpu_fcr0` in JSON).
 The low bit of the mask represents port 1.
 Styles follow libdragon's numbering (0 none, 1 N64, 2 GameCube, 3 mouse).
 Accu64 samples controller state at startup or immediately before a
@@ -581,9 +582,10 @@ immediately, including `RUN <id>` to begin with one test. The first run
 publishes generation 1. A `REPORT` requested before any test runs returns
 pending results at generation 0.
 
-Identified optical summaries use `AS64` version 5 and trace identity pages
-use `AI64` version 2. Both append the big-endian 32-bit PRId word before
-the packet CRC-32. Older identity versions omit this field.
+Identified optical summaries use `AS64` version 6 and trace identity pages
+use `AI64` version 3. Both store the big-endian 32-bit PRId and FCR0 words
+in that order before the packet CRC-32. `AS64` version 5 and `AI64` version 2
+carry PRId alone. Earlier identity versions omit both words.
 
 An `ACCU64/1 IDENT` record follows the suite's `BEGIN` and precedes USB
 trace, raw, and cold-scope exports. Its fields are generation, trace ID,
@@ -591,7 +593,7 @@ payload byte count, payload CRC32, ROM CRC1, ROM CRC2, RAM bytes, cart
 signature, cart USB status, hardware revision, firmware version,
 firmware revision, USB cart family, TV type, reset type, controller mask,
 comma-separated controller styles, build label, and the trailing
-`prid=<8-digit hex word>` field. Trace ID and payload
+`prid=<8-digit hex word>` and `fcr0=<8-digit hex word>` fields. Trace ID and payload
 fields are zero for a suite. CRCs, RAM, cart words, and the controller
 mask are hexadecimal. The separate text record preserves the binary
 payload and its checksum.

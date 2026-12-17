@@ -4,13 +4,16 @@
 
 Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after libdragon's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
 
-### Processor revision
+### Processor and FPU revision
 
 ID 171 (`boot.cpu.prid`) observes the raw read-only CP0 PRId register.
 Bits 15–8 identify the processor implementation and bits 7–0 identify
 its stepping. A targeted rerun reads the register again. These fields
 describe the processor revision and are shared across consoles with the
-same CPU stepping.
+same CPU stepping. ID 172 (`boot.cpu.fcr0`) observes the raw COP1
+implementation and revision register. Bits 15–8 identify the FPU
+implementation and bits 7–0 identify its revision. Both raw words are
+also included in capture identity.
 
 ### Flashcart identification
 

@@ -1,10 +1,9 @@
 # Instruction and short-DMA semantics
 
-These 220 exact-result matrices extend the timing and workload checks with
-instruction corner cases. They run in the main ROM and score every comparison
-in their result rows. None uses an emulator result as its reference. Random
-register probes check exact instruction progression rather than elapsed-time
-bounds; other rows are untimed functional checks.
+These matrices extend the timing and workload checks with instruction corner
+cases. They run in the main ROM and score every comparison in their result rows.
+Most rows are untimed functional checks. The load interlock row also scores
+the cycle cost of a false dependency.
 
 The starting reference is
 [nemu64-test revision 9a8b9f7](https://github.com/thelemmy/nemu64-test/tree/9a8b9f7d94ee2f6f57d7feed70c98c22cdc30e6c).
@@ -29,11 +28,72 @@ neither repository is required to build Accu64.
 | 1611 | All six register and six immediate trap predicates, with signed/unsigned and equality controls, directly and in delay slots. |
 | 1612 | Misaligned integer and COP1 loads/stores. Check ExcCode, EPC, BD, BadVAddr, unchanged destination registers, backing data and adjacent guards. |
 | 1613 | Immediate HI/LO reads following multiply/divide operations. |
+| 1614 | `SRA` and `SRAV` shift from the full source and sign-extend the resulting low word, with kernel 64-bit addressing both enabled and disabled. |
+| 1615 | `MULT` uses the full first operand and sign-extends the second operand from bit 34. Check both sign-extended words of the resulting product. |
+| 1616 | `DIV` uses the signed low word of the dividend and the full divisor. Check HI and LO against the 67-bit carry recurrence, including operands whose divisor sign bits disagree. |
+| 1617 | Cached load interlocks use encoded register fields, including consecutive loads to the same destination and either field of `LUI`. Check the register-zero exemption, distinct targets, and both directions of GPR/FPR load pairs. |
 
 Word SRA on a non-sign-extended source is a silicon behavior rather than a
 portable MIPS programming technique: high source bits can reach the low word
 before the result is sign extended. The fixed fixtures keep this distinct
 from SRL and from doubleword arithmetic right shifts.
+
+### Signed word division on VR4300 revision 2.2
+
+The dividend magnitude is `abs(s32(rs))`. The sign of the low word of `rt`
+selects whether to negate the full 64-bit divisor. Sign-extend the resulting
+64-bit value to 67 bits to form `D`. When bits 31 and 63 of `rt` agree,
+this gives the ordinary signed quotient with a full 64-bit divisor. When
+they disagree, `D` is negative and the same carry recurrence produces the
+anomalous quotient.
+
+1. Start with a zero partial remainder, a zero quotient, and subtraction
+   selected.
+2. Shift the partial remainder left, feed in the next dividend magnitude
+   bit from bit 31 down to bit 0, and keep the low 67 bits.
+3. Add `D` or subtract `D` with a 67-bit adder. Subtraction means adding
+   `~D` and carry-in one. Keep the low 67 bits of the sum for the next
+   iteration. Append the carry-out to the quotient and select subtraction
+   for the next iteration when carry-out is one.
+4. Negate the quotient if bit 31 of `rs` and bit 31 of `rt` differ. Return
+   that sign-extended low word in LO. HI is the sign-extended low word of
+   `rs - LO * rt`.
+
+The branch condition is the adder's carry-out. For example, with
+`rt=0xFFFFFFFF00000003` and a small positive dividend, `D` represents
+`-0xFFFFFFFD`. The first subtraction produces `0xFFFFFFFD` without a
+carry. Adding `D` to twice that value retains `0xFFFFFFFD` and produces a
+carry. Repeating the alternating subtract/add decisions gives LO
+`0x55555555`. For other divisors the carries can break that pattern.
+
+For a positive divisor magnitude `D`, a no-carry step leaves the true
+partial remainder minus `D`. The next step doubles that value and adds
+`D`, which recovers the same trial subtraction as restoring the previous
+remainder first. Carry-out therefore selects the ordinary quotient bit.
+
+`RUN 1616 1` crosses dividend and divisor boundaries and walks individual
+upper divisor bits. `RUN 1616 2` repeats the same 2,048 independently seeded
+operand pairs with Status.KX clear and set. Both grade the captured HI and
+LO against the recurrence. The second also checks equality across KX and
+restoration of the saved Status. `RAW 1616` exports the `DVS1` packet for
+either selection, with PRId, starting Status, sample count, selector, a
+semantic log, and four big-endian 64-bit words per sample in `rs`, `rt`,
+LO, HI order. `python3 -B tools/check_cpu_divide.py capture.bin` compares a
+raw capture or cold mailbox with the host implementation.
+[Console qualification](qualification/cpu.md#vr4300-revision-and-errata)
+
+### Load interlock timing
+
+The interlock test compares an adjacent pair with the same two instructions
+separated by one NOP. Both sequences have four slots per repetition. The
+guest fills the fixed instruction image and primes the operand line before
+the Count window. Sixteen pairs amplify a one-cycle stall to eight Count
+ticks. Each of the two visits checks a 34-Count spaced control, the adjacent
+minus spaced delta, and the final destination value. The arm order and the
+adjacent/spaced order reverse on the second visit. `RAW 1617` records both
+intervals per case in each visit.
+[N64brew VR4300 behavior notes](https://n64brew.dev/wiki/VR4300) ·
+[Console qualification](qualification/cpu.md#vr4300-revision-and-errata)
 
 ## Linked loads and conditional stores
 
@@ -103,6 +163,7 @@ ASID/PTE-base fields where the case specifies them.
 | 1806 | MTC1/MFC1 and doubleword readback in FR=0/FR=1, including odd word registers and preserved upper halves. |
 | 1807 | Odd source and destination indices for double arithmetic in FR=0, inspected after returning to FR=1. |
 | 1808 | FCSR writes, masked causes and exceptions raised by CTC1 itself. |
+| 1809 | Back-to-back multiplies after a single- or double-precision producer. Test consecutive instructions, a taken branch's delay-slot/target pair, and a NOP-separated control. |
 
 Exception arms verify the faulting instruction and preserved destination,
 in addition to the FCSR flags, causes and enables. NaN expectations use raw
@@ -110,6 +171,16 @@ VR4300 encodings rather than the host language's NaN classification. Integer
 conversion results are sign extended at both widths. In FR=0 double
 arithmetic, an odd FS selects the even source, while an odd FT and FD
 retain their separate register selections.
+
+The multiply probe uses finite, zero, infinity, and signaling NaN producers,
+with the special value in either operand position. Followers include both FP
+precisions and signed and unsigned word and doubleword integer multiplies.
+Only PRId `0x00000B10` requires at least one corrupted follower. Every stepping
+requires exact results for the finite producer and the NOP-separated controls.
+The raw report retains PRId and each follower's result, HI where applicable,
+FCSR and exception count. The early-stepping verdict uses the presence of
+corruption because the corrupted bit patterns depend on the operands.
+[Nintendo developer notice](https://ultra64.ca/files/documentation/online-manuals/man/developerNews/news-02.html#1)
 
 ## RSP vector arithmetic and transfers
 
