@@ -1631,6 +1631,49 @@ python3 -B tools/check_cop1_load_spacing.py 797.bin > decoded.json
 
 [Qualification](qualification/cpu.md#cached-cop1-load-spacing)
 
+## Cross-bank cached load issue
+
+The ordinary #797 run also scores CLX1. Use `RUN 797` followed by
+`RAW 797`, or select #797 with parameter zero in a cold mailbox ROM.
+The original CLS1 packet is independently available through
+`RUN 797 00000004`.
+
+CLX1 warms and pins a six-slot body at `0x801ab720` and uses
+CLS1's quiet VI setup and cache operand window. The body compares
+LW→LWC1, LWC1→LW, LW→LW and LWC1→LWC1. The mixed paths use both
+equal and distinct numeric register indices across GPR and FPR banks.
+The second load uses a preseeded address or the true GPR result
+of the first LW. The paired schedule moves one NOP from the end
+to the space between the loads. The first and second operands lie
+either in one 16-byte line or in two adjacent lines.
+
+The one-iteration mixed controls invalidate the second clean
+line and retain a matched resident visit. A separate composition
+uses the same two LW pointer reads, the two LWC1 through those
+pointers, and a finite MUL.S in every arm. The only operation
+that changes order is an independent ADDIU, placed after load
+two, three or four. The guest keeps both Count triplets, the
+post-SYNC stamp, instruction words, raw register values, cache
+tags and backing guards for both reciprocal orders.
+
+The manual predicts one CPU clock for an independent cached
+load and one additional clock when the following instruction
+uses the loaded operand. The 512-iteration pair therefore
+predicts zero signed Count for independent loads and +256
+Count for the adjacent loaded-base dependency. For the
+composition, ADDIU after load four separates the final LWC1
+from MUL.S. The manual predicts that ADDIU after load two and
+after load three have the same latency and both take +256
+Count over the after-four schedule. The decoder reports the
+measured residual from each predicted warm interval.
+[NEC VR4300 manual, load scheduling](https://hack64.net/docs/VR43XX.pdf#page=61) ·
+[Section 4.6.5, load interlock](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[Section 7.5.6 and Table 7-14, COP1 timing](https://hack64.net/docs/VR43XX.pdf#page=230)
+
+```sh
+python3 -B tools/check_cop1_cross_bank.py 797.bin
+```
+
 ## Dependent triple issue and writeback
 
 Select **Triple issue and writeback** under #797, or send
