@@ -294,6 +294,16 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 #define ISSUE(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) { issue_timing(r, arm, control, lo, hi); }
 
+#define ISSUE_WITH_MULT_DIV(id, name, arm, control, lo, hi) \
+    static void cop1_##id(struct accu_result *r) \
+    { \
+        issue_timing(r, arm, control, lo, hi); \
+        if (get_tv_type() == TV_NTSC && accu_has_timing(r)) { \
+            accu_cop1_restore_timing(); \
+            accu_vr4300_mult_div(r); \
+        } \
+    }
+
 #define ISSUE_WITH_ZERO_STORE(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) \
     { \
@@ -310,11 +320,13 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 #undef CACHE_DELTA
 #undef ISSUE
 #undef ISSUE_WITH_ZERO_STORE
+#undef ISSUE_WITH_MULT_DIV
 
 #define CACHE_ABS(id, name, ...) {id, name, cop1_##id},
 #define CACHE_DELTA(id, name, ...) {id, name, cop1_##id},
 #define ISSUE(id, name, ...) {id, name, cop1_##id},
 #define ISSUE_WITH_ZERO_STORE ISSUE
+#define ISSUE_WITH_MULT_DIV ISSUE
 
 void accu_cop1_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 

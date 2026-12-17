@@ -27,6 +27,7 @@ struct range { unsigned id; int lower, upper; };
 #define CACHE_DELTA(id, name, op, state, base, base_state, lo, hi) {id, lo, hi},
 #define ISSUE(id, name, arm, control, lo, hi) {id, lo, hi},
 #define ISSUE_WITH_ZERO_STORE ISSUE
+#define ISSUE_WITH_MULT_DIV ISSUE
 static const struct range cache[] = {
 #include "cop1_cases.inc"
 };

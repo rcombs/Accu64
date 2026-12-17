@@ -23,6 +23,7 @@ enum {
 void accu_cop1_begin_timing(void);
 void accu_cop1_restore_timing(void);
 void accu_cop1_zero_store(struct accu_result *);
+void accu_vr4300_mult_div(struct accu_result *);
 void accu_cop1_pack(struct accu_result *);
 void accu_cop1_edges(struct accu_result *);
 void accu_cop1_edge_select(struct accu_result *);

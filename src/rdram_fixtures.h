@@ -82,6 +82,8 @@ enum {
 enum {
     ACCU_cop1_zero_code_OFFSET = 0x06000, ACCU_cop1_zero_code_BYTES = 0x500,
     ACCU_cop1_zero_live_OFFSET = 0x11c00, ACCU_cop1_zero_live_BYTES = 240,
+    ACCU_mult_div_code_OFFSET = 0x06800, ACCU_mult_div_code_BYTES = 0x280,
+    ACCU_mult_div_live_OFFSET = 0x11e00, ACCU_mult_div_live_BYTES = 192,
 };
 
 enum {
