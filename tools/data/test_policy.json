@@ -1150,6 +1150,8 @@
     {"id": 1590, "name": "cpu.jr-sc-retained-bd-ip2", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1591, "name": "cpu.nested-likely-lld-frame", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1592, "name": "cpu.resident-word-address-overlap (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1593, "name": "cpu.horizontal-return-to-hit (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1594, "name": "cpu.horizontal-return-to-hit-reciprocal (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

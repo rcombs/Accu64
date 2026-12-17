@@ -398,10 +398,15 @@ static void test(struct accu_result *result)
 }
 
 #include "resident_word_overlap.inc"
+#include "horizontal_return_to_hit.inc"
 
 ACCU_TEST_TABLE(accu_load_store_spacing_tests) = {
     {ID, "cpu.load-return-store-spacing (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {RWO_ID, "cpu.resident-word-address-overlap (CPU clocks)", rwo_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {RHT_ID, "cpu.horizontal-return-to-hit (CPU clocks)", rht_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    ACCU_ON_DEMAND(RHT_FULL_ID, "cpu.horizontal-return-to-hit-reciprocal (CPU clocks)", rht_full,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

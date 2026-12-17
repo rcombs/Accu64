@@ -1,0 +1,222 @@
+#include "horizontal_return_to_hit_layout.h"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.load_store_spacing_image,"a",@progbits
+    .balign 32
+    .globl rht_image, rht_end
+
+    .macro rht_dtags offset
+    .irp addr,a0,a2
+    cache   0x05,0($\addr)
+    nop
+    nop
+    mfc0    $t6,$28
+    nop
+    nop
+    .ifc \addr,a0
+    sw      $t6,\offset($a1)
+    .else
+    sw      $t6,\offset+4($a1)
+    .endif
+    .endr
+    .endm
+
+rht_image:
+    sd      $s0,RHT_SAVE_REGS($a1)
+    sd      $s1,RHT_SAVE_REGS+8($a1)
+    sd      $s2,RHT_SAVE_REGS+16($a1)
+    sd      $s3,RHT_SAVE_REGS+24($a1)
+    sd      $s4,RHT_SAVE_REGS+32($a1)
+    sd      $s5,RHT_SAVE_REGS+40($a1)
+    sd      $s6,RHT_SAVE_REGS+48($a1)
+    sd      $s7,RHT_SAVE_REGS+56($a1)
+    sd      $fp,RHT_SAVE_REGS+64($a1)
+    mfc0    $t6,$28
+    mfc0    $t7,$29
+    sw      $t6,RHT_SAVE_TAG($a1)
+    sw      $t7,RHT_SAVE_TAG+4($a1)
+    li      $t3,LRS_CODE
+    addiu   $t4,$t3,LRS_CODE_BYTES
+    li      $t0,0x0fffffc0
+    li      $t1,((LRS_CODE & 0x1ffff000) >> 4) | 0x80
+    /* Refill any absent instruction line without reissuing memory
+       requests for the already resident lines on every visit. */
+1:  cache   0x04,0($t3)
+    nop
+    nop
+    mfc0    $t6,$28
+    nop
+    nop
+    and     $t6,$t6,$t0
+    beq     $t6,$t1,2f
+     nop
+    cache   0x14,0($t3)
+2:  addiu   $t3,$t3,32
+    bne     $t3,$t4,1b
+     nop
+    lw      $t3,RHT_HOT_SEED($a1)
+    lw      $t0,0($t3)
+    lw      $t1,0($a2)
+    rht_dtags RHT_DPRE
+    itags   RHT_IPRE
+    sync
+
+    /* Identify one fresh adjacent-line edge. Keep the two Count
+       brackets in registers until after the final timed stamp. */
+    lw      $t0,RHT_LINE($a1)
+    addiu   $t1,$t0,-2
+    lui     $t2,0xa440
+    li      $t8,RHT_WAIT_LIMIT
+    mfc0    $t7,$9
+1:  mfc0    $t3,$9
+    lw      $t4,16($t2)
+    mfc0    $t5,$9
+    andi    $t6,$t4,0x3fe
+    beq     $t6,$t1,2f
+     subu   $t9,$t5,$t7
+    sltu    $t9,$t9,$t8
+    bnez    $t9,1b
+     nop
+    b       .Lrht_fail
+     nop
+2:  move    $s3,$t3
+    move    $s5,$t4
+    mfc0    $t3,$9
+    lw      $t4,16($t2)
+    mfc0    $t5,$9
+    andi    $t6,$t4,0x3fe
+    bne     $t6,$t1,3f
+     subu   $t9,$t5,$t7
+    sltu    $t9,$t9,$t8
+    bnez    $t9,2b
+     nop
+    b       .Lrht_fail
+     nop
+3:  bne     $t6,$t0,.Lrht_fail
+     move   $s4,$t5
+    sw      $t4,RHT_BEAM+4($a1)
+
+    /* Equal last deliberate read in the primary demand page.
+       The alternate lead crosses a 2 KiB page boundary. */
+    addiu   $t0,$s4,RHT_EDGE_AGE-RHT_PRIME_LEAD
+3:  mfc0    $t3,$9
+    subu    $t3,$t3,$t0
+    bltz    $t3,3b
+     nop
+    li      $t4,0xa0000000+(LRS_DEMAND & 0x1fffffff)+LRS_PRIME
+    mfc0    $s6,$9
+    lw      $fp,0($t4)
+    mfc0    $s7,$9
+    move    $s2,$zero
+    move    $s1,$zero
+    move    $s0,$zero
+
+    li      $t0,RHT_SENTINEL
+    move    $t1,$t0
+    mtc1    $t0,$f4
+    mtc1    $t0,$f6
+    li      $v0,LRS_STORE_WORD
+    li      $v1,LRS_RESIDENT
+    addiu   $t0,$s4,RHT_EDGE_AGE
+4:  mfc0    $t3,$9
+    subu    $t3,$t3,$t0
+    bltz    $t3,4b
+     nop
+    li      $t0,RHT_SENTINEL
+    li      $t9,LRS_CODE+LRS_PAD_OFF+20
+    accu_count_phase_jump
+
+    .org rht_image+LRS_PAD_OFF
+    .rept 5
+    nop
+    .endr
+    b       .Lrht_open
+     nop
+
+    .org rht_image+LRS_OPEN_OFF
+.Lrht_open:
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+    nop
+
+    .org rht_image+LRS_BODY_OFF
+    /* Slot zero is LW or LWC1. Move the independent operation
+       within the runway, keeping the same closing PC. In the
+       separate first-demand arm, issue the first MFC0 in slot one.
+       See VR4300 §3.2.1, Table 3-1 and §4.6.5/7. */
+    .rept LRS_BODY_CLOCKS
+    nop
+    .endr
+
+    .org rht_image+RHT_CLOSE
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    sync
+    mfc0    $a3,$9
+    sw      $t3,RHT_STAMPS($a1)
+    sw      $t4,RHT_STAMPS+4($a1)
+    sw      $t5,RHT_STAMPS+8($a1)
+    sw      $t6,RHT_STAMPS+12($a1)
+    sw      $t7,RHT_STAMPS+16($a1)
+    sw      $t8,RHT_STAMPS+20($a1)
+    sw      $a3,RHT_ORDERED($a1)
+    sw      $s0,RHT_FIRST($a1)
+    sw      $s1,RHT_FIRST+4($a1)
+    sw      $s2,RHT_FIRST+8($a1)
+    sw      $s3,RHT_EDGE($a1)
+    sw      $s4,RHT_EDGE+4($a1)
+    sw      $s5,RHT_BEAM($a1)
+    sw      $s6,RHT_PRIME($a1)
+    sw      $s7,RHT_PRIME+4($a1)
+    sw      $fp,RHT_PRIME+8($a1)
+    mfc1    $t2,$f4
+    mfc1    $t3,$f6
+    sw      $t0,RHT_VALUES($a1)
+    sw      $t1,RHT_VALUES+4($a1)
+    sw      $t2,RHT_VALUES+8($a1)
+    sw      $t3,RHT_VALUES+12($a1)
+    lui     $t3,0xa440
+    lw      $t4,16($t3)
+    sw      $t4,RHT_BEAM+8($a1)
+    rht_dtags RHT_DPOST
+    itags   RHT_IPOST
+    ori     $v0,$zero,1
+    b       .Lrht_done
+     nop
+.Lrht_fail:
+    sw      $t4,RHT_BEAM+8($a1)
+    sw      $t5,RHT_EDGE+4($a1)
+    move    $v0,$zero
+.Lrht_done:
+    lw      $t6,RHT_SAVE_TAG($a1)
+    lw      $t7,RHT_SAVE_TAG+4($a1)
+    mtc0    $t6,$28
+    mtc0    $t7,$29
+    ld      $s0,RHT_SAVE_REGS($a1)
+    ld      $s1,RHT_SAVE_REGS+8($a1)
+    ld      $s2,RHT_SAVE_REGS+16($a1)
+    ld      $s3,RHT_SAVE_REGS+24($a1)
+    ld      $s4,RHT_SAVE_REGS+32($a1)
+    ld      $s5,RHT_SAVE_REGS+40($a1)
+    ld      $s6,RHT_SAVE_REGS+48($a1)
+    ld      $s7,RHT_SAVE_REGS+56($a1)
+    ld      $fp,RHT_SAVE_REGS+64($a1)
+    jr      $ra
+     nop
+    .org rht_image+LRS_CODE_BYTES
+rht_end:
+    .set pop

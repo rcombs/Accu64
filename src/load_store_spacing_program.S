@@ -210,3 +210,5 @@ lrs_end:
     .set pop
 
 #include "resident_word_overlap_program.inc"
+
+#include "horizontal_return_to_hit_program.inc"
