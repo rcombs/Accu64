@@ -236,9 +236,12 @@ static void score_phase(struct accu_result *result, unsigned pass, unsigned phas
         PACKET.flags |= BAD_PAIR;
     score_row(result, warm, (struct range){6, 6});
     score_row(result, long_clean, (struct range){4801, 4802});
-    score_row(result, long_dirty, (struct range){9051, 9056});
+    /* The long dirty walk runs past a potential BANK opportunity.
+       Its additional variability is retained independently of the
+       short-prefix bands, which all finish before that opportunity. */
+    score_row(result, long_dirty, (struct range){9051, 9057});
     const int32_t long_delta = (int32_t)long_dirty->clocks - (int32_t)long_clean->clocks;
-    accu_timing_check(result, long_delta, 4249, 4254);
+    accu_timing_check(result, long_delta, 4249, 4255);
     for (unsigned shape = 0; shape < SHAPES; ++shape) {
         const struct row *arms[SHAPE_ARMS];
         for (unsigned i = 0; i < SHAPE_ARMS; ++i) {
