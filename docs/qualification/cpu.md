@@ -2,6 +2,87 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../cpu.md)
 
+## VR4300 revision and errata
+
+Candidate `7b168658` on main `3aba06e2` was built with libdragon
+`e356bf3f56f7` and an empty `ACCU64_SKIP_TESTS` list. The tested ROM has
+SHA-256 `c1ac01d697249ef77e3f1ae79575fe5b563d5b477cc6cf0ba2e11e2fe2726717`.
+On the original NTSC console, cold Default and same-boot warm `ALL` each
+reported 1,354 rows with 249 expected skips and zero failures or unexpected
+skips. The run used an Expansion Pak, SummerCart64 2.20.2 direct boot,
+four neutral controllers, and an isolated 4 Kbit EEPROM seed. Both USB
+`IDENT` lines reported `PRId=0x00000B22` and `FCR0=0x00000A00`. Tests 1614–1617
+and 1809 matched in both batches. The clean gate skipped booting the prepared
+main control. The host suite ran 170 tests with four optional skips. The
+`Accu64Validation/runs/c1ac01d697249ef77e3f1ae79575fe5b563d5b477cc6cf0ba2e11e2fe2726717-vr4300-landing/`
+archive retains the ROMs, source revisions, EEPROM seed, and USB transcripts.
+
+ROM `54584c852893c3142dd5997ce2883f78b971cf042b48d99c32e95bc08090bd1f`
+was built from `75d855d8` with the revision and errata changes and
+libdragon `e356bf3f56f7`. The NTSC console used an Expansion Pak,
+SummerCart64 2.20.2 direct boot, four neutral controller ports, and an
+isolated 4 Kbit EEPROM seed. USB `IDENT`, the optical summary, and boot
+rows 171–172 reported `PRId=0x00000B22` and `FCR0=0x00000A00`.
+The cold Default and same-boot `SHUFFLE OVERLAYS 00430430` runs each
+completed 1,345 rows with 264 expected skips and zero failures or
+unexpected skips. Reverse-order targeted reruns took 16.8–51.2 ms per
+new row, measured from the USB command through `PROGRESS TEST END`,
+including setup, overlay load, grading and cleanup.
+
+With a dividend of 101 and a divisor of `0x7FFFFFF800000003`, test 1616
+observed LO = 0 and HI = 101. Interpreting the divisor as a signed 35-bit
+value would yield LO = 33 and HI = 2. In the two divisor-sign-mismatch
+arms, divisors `0x00000000FFFFFFFD` and `0xFFFFFFFF00000003` gave LO
+of −1431655765 and +1431655765 respectively, with HI = 102 in both
+cases. The follow-up cold scope verified both anomalous quotients before
+the generalized model was added.
+
+The 7,156-case NTSC discovery capture (`DVS1`, SHA-256
+`0a930da0e9b49e11843d346a990d5019adc85f27898ca7adda4196adb2fa0b22`)
+recorded 3,578 matching-sign divisors and 3,578 sign mismatches. Ordinary
+signed division by the complete divisor explained every matching-sign
+case. Truncating the divisor to a signed 35-bit value missed 438 of those
+cases. In the sign-mismatch group, 3,398 quotients had magnitude
+`0x55555555` and 180 differed from it.
+
+The 67-bit carry recurrence predicted every LO and HI in that NTSC sweep
+and all 3,456 signed cases in each of two matching PAL captures on PRId
+`0x00000B22`. Those captures include 256 independently seeded malformed
+divisors and show other quotients beyond the alternating pattern. In the
+NTSC sweep, changing the recurrence to a 64-, 66-, or 68-bit partial
+remainder missed 1,400, 360, or 180 results respectively. The result row
+grades both registers against the 67-bit recurrence.
+[CrystalWorlds divider description](https://crystalworlds.media/n64-emulation-tab.js) ·
+[CrystalWorlds console captures](https://crystalworlds.media/downloads/n64-tests/n64-test-cartridges.zip)
+
+The separately seeded NTSC holdout (SHA-256
+`2bbd95a425101a1df48c057e1093c33050778a5d5c1a04085daa0cb50fab6a26`)
+ran 2,048 new operand pairs with Status.KX clear and set. All 4,096 HI/LO
+pairs matched the model frozen before the capture was opened, and each
+pair returned the same answer in both KX settings. The alternative 64-,
+66-, and 68-bit recurrences missed 912, 584, and 352 results respectively.
+The C scorer replayed all 11,252 NTSC discovery and holdout results on
+the host with exact agreement. The compiled scorer also passed all 12,291
+guest checks in a fresh cold mailbox run of the KX holdout (ROM SHA-256
+`6b1ccf86505297836d97a85f205b25835608f5c6691ba2367b7519dcfcb03065`).
+All 4,096 raw results matched the earlier holdout byte for byte. The guest
+logged 55.4 ms for sampling and grading. The full cold run of the rebuilt
+model ROM stopped before power-on when the SummerCart64 USB debug link
+failed to open. The earlier full cold and reordered run numbers above
+apply to the predecessor ROM.
+
+The load-interlock test measured 34 Count ticks for every spaced arm.
+Matching integer load destinations, matching FP load destinations, a
+dependent `ADDU`, and matches in either `LUI` register field added eight
+Count ticks across sixteen pairs. The distinct-destination, mixed GPR/FPR,
+and GPR-zero controls added zero. A separate direct boot of the
+development ROM and the final ROM's targeted USB rerun reproduced the
+interlock verdict and both visit sequences.
+
+All 288 multiply pairs matched on this PRId, including the taken-branch
+delay-slot and target pairs. Qualification of the required corrupt result
+on PRId `0x00000B10` remains open.
+
 ## CP0 Count visibility after MTC0
 
 Two independent direct SummerCart64 cold boots of ROM
