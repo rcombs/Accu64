@@ -1366,6 +1366,58 @@ python3 -B tools/check_dcache_word_store.py 1472.bin > decoded.json
 
 [Qualification](qualification/memory.md#word-store-victim-spacing)
 
+### Halfword allocation after a cached pointer read
+
+The NTSC Expansion Pak test **#1577** runs in Default. Use `RUN 1577`
+for the compact set or `RUN 1577 00000001` for all lengths and
+preparation states. Follow either with `RAW 1577` to export SHP1.
+The original #1472 word-store tests keep their own setup and verdicts.
+
+Each 16-byte record holds its successor, its destination pointer, and
+two guard words. The fixed loop reads the destination pointer with
+`LW`, leaves one NOP, executes three destination slots, then loads
+and follows the successor. The four bodies put three NOPs, a single
+`LW`, a single `SH`, or three `SH` at offsets 0, 2 and 4 in those
+slots. A register XOR retains the result of each destination load.
+The primary variants keep the pointer loads and all branch addresses
+fixed. A separate warm comparison interleaves NOPs between stores and
+before the next-pointer access, with an equally spaced no-store control.
+
+The record chain starts at physical `0x401000` and the 16-byte
+destinations at `0x400800`. The alias starting at `0x402800` shares
+the destination cache indices and holds different backing values.
+The copied loop runs at `0x801d0200`. Its launcher, timer and return
+are warmed together. The four preparation states are all warm, invalid
+destination, dirty destination alias, and invalid source with warm
+destination. The test captures pre- and post-access tags plus the old
+and settled target and alias words. It verifies every record, destination,
+victim and neighboring guard. A fixed SYNC follows the close bracket.
+The explicit writeback that verifies settled data follows the aperture.
+
+One-, two- and eight-record visits give a first-record cost, the change
+on adding a second record, and the accumulated cost of the longer
+chain. Default keeps all eight-record variants and the one-record
+load/store pair for an invalid destination or a dirty victim. The
+next-pointer load and branch are included in every bracket.
+The empty-VI and visible RGBA16 cases use the same NTSC beam geometry
+with idle SP, DP, AI, PI and SI. Each visit retains the actual opening
+through its VI edge bracket, the six raw Count stamps, the SYNC stamp,
+and pre/post device and RI observations. The order is reversed on the
+second visit for each video setup.
+
+The manual predicts one extra clock when a hit store immediately
+precedes another cache access. The three contiguous stores therefore
+add three clocks per record. The single store and the spaced cluster
+have an intervening slot after each store. TagLo identifies resident
+tags, and backing words confirm which dirty lines were published.
+[VR4300 manual §§3.2.1 and 4.6.7](https://hack64.net/docs/VR43XX.pdf#page=61) ·
+[TagLo, Figure 5-18](https://hack64.net/docs/VR43XX.pdf#page=155) ·
+[Cache replacement, Table 11-1](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+```sh
+python3 -B tools/check_sh_pointer.py 1577.bin --check --rows
+```
+
 ### Word-store scanline crossing
 
 Select **Word-store scanline crossing** under #1474, or issue
