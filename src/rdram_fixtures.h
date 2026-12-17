@@ -80,6 +80,11 @@ enum {
 };
 
 enum {
+    ACCU_cop1_zero_code_OFFSET = 0x06000, ACCU_cop1_zero_code_BYTES = 0x500,
+    ACCU_cop1_zero_live_OFFSET = 0x11c00, ACCU_cop1_zero_live_BYTES = 240,
+};
+
+enum {
     ACCU_ifetch_edge_code_OFFSET = PRESS_CODE_OFFSET, ACCU_ifetch_edge_code_BYTES = 0x400,
     ACCU_ifetch_edge_live_OFFSET = PRESS_LIVE_OFFSET, ACCU_ifetch_edge_live_BYTES = 144,
     ACCU_cache_pressure_code_OFFSET = PRESS_CODE_OFFSET, ACCU_cache_pressure_code_BYTES = PRESS_CODE_BYTES,
