@@ -2,7 +2,8 @@
 """Check refresh contention witnesses and reconstruct their reported extrema."""
 
 import argparse
-from collections import defaultdict
+import json
+from collections import Counter, defaultdict
 from pathlib import Path
 
 try:
@@ -106,12 +107,90 @@ def verify(text):
     return values
 
 
+def start_aperture(sample):
+    """CPU start stamp relative to the common preparation edge."""
+    return tuple((sample['start'] - sample[name]) % 2**32 for name in ('edge_hi', 'edge_lo'))
+
+
+def pair_apertures(samples):
+    for index in range(0, len(samples), 2):
+        pair = samples[index:index+2]
+        off, on = sorted(pair, key=lambda sample: sample['automatic'])
+        off_age, on_age = start_aperture(off), start_aperture(on)
+        yield dict(id=off['id'], cohort=off['cohort'], phase=off['phase'],
+                   order='ON/OFF' if pair[0]['automatic'] else 'OFF/ON',
+                   off_age=off_age, on_age=on_age,
+                   overlap=max(off_age[0], on_age[0]) <= min(off_age[1], on_age[1]),
+                   off_start_bank=(off['before'] >> 16) & 1, on_start_bank=(on['before'] >> 16) & 1,
+                   off_parity=((off['before'] ^ off['after']) >> 16) & 1,
+                   on_parity=((on['before'] ^ on['after']) >> 16) & 1,
+                   off_completion=(off['lower'], off['upper']), on_completion=(on['lower'], on['upper']),
+                   upper_delta=on['upper'] - off['upper'])
+
+
+def decode_ref_row(word):
+    return (word >> 25) | ((word >> 1) & 0x180), (word >> 19) & 1
+
+
+def ri_row_arms(text):
+    """Return distinct #1231 arms and deduplicate unchanged USB reprints."""
+    samples = []
+    seen = set()
+    for line in text.splitlines():
+        if line.startswith('ACCU64/1 RIROW 1231 '):
+            key = tuple(samples)
+            if key and key not in seen:
+                seen.add(key)
+                yield samples
+            samples = []
+        elif line.startswith('ACCU64/1 RIROWS 1231 '):
+            fields = line.split()[3:]
+            if len(fields) != 12:
+                raise ValueError('Incomplete RIROWS record')
+            samples.append(tuple(int(word, 10 if i < 7 else 16) for i, word in enumerate(fields)))
+    if samples and tuple(samples) not in seen:
+        yield samples
+
+
+def ri_row_diagnostic(text):
+    sample_counts = Counter()
+    steps = defaultdict(Counter)
+    gaps = defaultdict(list)
+    for arm in ri_row_arms(text):
+        prior = None
+        for number, phase, index, _, row_lo, row_hi, _, before, after, _, _, word in arm:
+            row, bank = decode_ref_row(word)
+            stable = not ((before ^ after) & 0x10000)
+            agrees = bank == ((before >> 16) & 1)
+            sample_counts['straddled' if not stable else 'agrees' if agrees else 'disagrees'] += 1
+            if stable and agrees and prior and prior[:3] == (number, phase, index - 1):
+                _, _, _, prev_row, prev_bank, prev_lo, prev_hi = prior
+                mode = ('enabled', 'gated', 'resumed')[phase]
+                category = f'{mode} bank {prev_bank}->{bank}'
+                steps[category][(row - prev_row) % 512] += 1
+                gaps[category].append((row_lo - prev_hi, row_hi - prev_lo))
+            prior = (number, phase, index, row, bank, row_lo, row_hi) if stable and agrees else None
+    return dict(samples=sample_counts, observed_adjacent_steps=dict(steps),
+                count_separation={kind: [min(lo for lo, _ in spans), max(hi for _, hi in spans)]
+                                  for kind, spans in gaps.items()})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('transcript', type=Path)
+    parser.add_argument('--apertures', action='store_true', help='Show paired CPU start apertures and parity')
+    parser.add_argument('--ri-rows', action='store_true', help='Summarize the observed #1231 cursor transitions')
     args = parser.parse_args()
-    for (base, cohort), values in verify(args.transcript.read_text()).items():
-        print(f'{base} cohort {cohort}: off {values[0:2]}, on {values[2:4]}, delta {values[4:6]} Count')
+    text = args.transcript.read_text()
+    if args.apertures or not args.ri_rows:
+        for (base, cohort), values in verify(text).items():
+            print(f'{base} cohort {cohort}: off {values[0:2]}, on {values[2:4]}, delta {values[4:6]} Count')
+    if args.apertures:
+        for samples in cohorts(text).values():
+            for pair in pair_apertures(samples):
+                print(json.dumps(pair))
+    if args.ri_rows:
+        print(json.dumps(ri_row_diagnostic(text), indent=2))
 
 
 if __name__ == '__main__':

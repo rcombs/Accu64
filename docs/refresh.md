@@ -106,6 +106,91 @@ completion. They are instrumented workload costs, not isolated RDRAM bus
 latencies. The accelerated schedule deliberately increases refresh pressure;
 these differences are not predictions for a native PAL or NTSC workload.
 
+Use `python3 -B tools/check_refresh.py console.txt --apertures` to
+inspect the actual CPU start apertures alongside the existing grades. A
+start stamp has age `[(start - edge_hi) mod 2^32, (start - edge_lo) mod 2^32]`
+relative to the preparation edge. The stamp precedes the RI read and
+device write. In the refresh-disabled arm this is elapsed time since
+preparation. Match actual apertures, visit order and starting BANK as well
+as the requested phase. An intersection only establishes a possible
+match. Ending BANK parity reports whether the two observed endpoints
+differ.
+
+The archived #1212 phase-8 data show why this matters. Across six
+cohorts, the OFF→ON order had disjoint CPU start apertures in all six
+and the ON→OFF order overlapped in all six. The enabled upper
+completion bound stayed within 8012–8016 Count, while the disabled bound
+moved from 7695–7712 to 7606–7616. The signed upper-bound contrast
+therefore moved from +304…+317 to +396…+410 Count. The completion
+brackets overlapped. Interpret this as order-dependent baseline
+variation. For attribution, match cache and victim state and consider
+a reciprocal OFF/OFF sham with the sampler prewarmed before each visit.
+Record the final RDRAM producer after preparation. A dirty CPU cache
+line and a modified RDRAM row are separate states.
+
+### REF_ROW cursor diagnostics
+
+`python3 -B tools/check_refresh.py console.txt --ri-rows` summarizes
+the raw #1231 `RIROWS` records, omitting unchanged transcript reprints.
+It brackets the addressed REF_ROW value with the two RI_REFRESH BANK
+samples and compares successive stable records within the same arm and
+phase. On the qualified version-1 NEC topology the row is
+`(word >> 25) | ((word >> 1) & 0x180)` and the sampled bank is bit 19.
+The archived ten batches had 3236 stable samples agreeing with RI BANK
+and 124 straddled samples. The reported adjacent enabled observations
+had 513 rising steps with the same row, 521 falling steps advancing
+by four modulo 512, and 1126 same-bank pairs retaining the row. All 1080
+gated pairs retained the row. Limit the single-transition interpretation
+to the measured aperture and active H_SYNC. The #1231 zero-V_SYNC
+control exercises cursor progress while the vertical beam is stationary.
+
+The four-row step implies 256 alternating transitions per cursor circuit
+on that topology. Keep the existing 512-transition recovery sweep and
+two-microsecond settling wait. Cursor progression alone cannot verify
+when every cell has completed restoration. Keep the write-on-change
+policy, the timeout and fault recovery, and the restriction on extra RI
+reads during DMA. The device's documented minimum retry intervals are
+22/30 Rambus clocks on clean/dirty conflicts and 213/221 on burst
+refresh. They describe device timing. [NEC µPD488170L, §§8.2.1–2 and p. 46](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+## Read-only RI bank status
+
+Default test #1595 reads physical `0x0470001c` with automatic
+refresh enabled, H_SYNC pinned and scanout stopped. The primary
+sampler warms its fixed I-cache lines at `0x801a6000`, primes
+`0x0d7000` or `0x1d7000`, then selects a same-address access or
+an address with the `0x800`, `0x100000`, or `0x100800` bits
+toggled. The same operation PC executes an uncached load, a
+same-value uncached store, or a register-only sham. Two different
+source words and reciprocal visit order distinguish the status
+signal from stale bus data. All arms use the same barriers. The
+status before and after the operation and after rereading the
+primed address travels with the raw Count brackets and memory
+guards. Trace writes follow those observations.
+
+The known 8 MiB NEC profile is identified by TYPE `0xB4190010`,
+manufacturer `0x500`, device ID zero and AddressSelect zero.
+The ROM scores a store-set bit of `0x100` or `0x200` in each
+address placement on that profile. It also checks that the load
+and sham visits do not set either bit. Other topologies retain the
+data, timing-integrity and layout checks. No arm writes BANK_STATUS
+or RI_REFRESH.
+
+Separate register-only timing visits start after an observed BANK
+flip into each phase. After matched loads and stores they sample
+status and reread at a short unchanged-BANK cut or after one or two
+observed flips. The packet retains the raw RI words, brackets and
+phase mismatch or timeout. These diagnostics leave timing and
+the exact refresh count open. Figure 37H of the controller patent
+and the device retry tables motivate the comparison. The device
+Row register itself is outside this measurement. [US 6,239,810 B1,
+Figures 37F–H](https://patentimages.storage.googleapis.com/46/94/02/b2012efd9f1ba8/US6239810.pdf#page=53)
+
+`RUN 1595` and `RAW 1595` retrieve the RBS1 packet.
+`python3 -B tools/check_ri_bank_status.py bank-status.bin --rows`
+shows the raw words, branch-independent Count cuts, and raw edge
+visits. The host totals and signed reread spans are informational.
+
 USB `ACCU64/1 REFRESH` records retain the group ID, cohort, sample index,
 phase, refresh enable state, edge bounds, start Count, elapsed completion
 bounds, bank-transition count (CPU) or parity (devices), RI before/after values and final
