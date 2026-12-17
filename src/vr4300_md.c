@@ -32,6 +32,10 @@ static const uint8_t single_fp_offsets[] __attribute__((section(".rodata.accu_md
     {0, 1, 4, 6, 11};
 _Static_assert(sizeof single_fp_offsets == SINGLE_FP, "Single-operation operand selection");
 struct timing_band { uint16_t low, high; int16_t delta_low, delta_high; };
+/* NEC VR4300 User's Manual U10504EJ7V0UM00, Table 3-12 specifies the
+ * integer pipeline stalls. Section 7.5.6 and Table 7-14 specify the COP1
+ * early exits, maximum issue costs, and immediate result-use interlock.
+ * The tables below use console brackets for these particular bodies. */
 #include "vr4300_md_bounds.inc"
 #include "vr4300_md_single_bounds.inc"
 struct live {
@@ -144,6 +148,8 @@ static void install(uint32_t image[MD_CODE_BYTES / 4], unsigned op, unsigned mod
                 body[slot] = arithmetic_word(op, slot % 8);
     } else {
         for (unsigned lane = 0; lane < MD_LANES; ++lane) {
+            /* Chapter 16, MFHI/MFLO, requires two intervening instructions
+             * before the next HI/LO writer. The group leaves at least two. */
             uint32_t *const group = body + (MD_SLOTS / MD_LANES) * lane;
             if (!control)
                 group[0] = arithmetic_word(op, lane);

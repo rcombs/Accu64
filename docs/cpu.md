@@ -2180,6 +2180,18 @@ and a clear flush bit. Its timed cases have finite inputs and normal or
 signed-zero results. #1802–1803 separately check exceptional COP1
 instruction behavior and exception state.
 
+The NEC manual specifies whole-pipeline integer costs of 5 and 8 clocks
+for word and doubleword multiply and 37 and 69 for word and doubleword
+divide. It gives ordinary COP1 multiply rates of 5 and 8 clocks and divide
+rates of 29 and 58. It predicts two clocks for multiplication by zero or
+an exact power of two and for division whose zero result is known in the
+first cycle. It also predicts one additional clock for immediate dependent
+COP1 use. The hardware sweep checks those predictions across the encoded
+operations, operand boundaries, and explicit result transfers.
+[NEC VR4300 manual, Table 3-12](https://hack64.net/docs/VR43XX.pdf#page=76) ·
+[Section 7.5.6, FPU execution time](https://hack64.net/docs/VR43XX.pdf#page=230) ·
+[Table 7-14, COP1 timing and interlocks](https://hack64.net/docs/VR43XX.pdf#page=233)
+
 Each pair runs in both orders through a 32-instruction dense body and
 four eight-slot groups. The latter place MFLO and MFHI (or MFC1 and
 DMFC1) immediately after issue or four instructions later. A same-value
@@ -2188,6 +2200,7 @@ integer-work arm replaces the four intervening NOPs with ADDIU. Every
 integer consumer leaves two intervening instruction slots before the next
 HI/LO writer. The final dependent read drains the result before the closing
 Count triplet.
+[NEC VR4300 manual, Chapter 16, MFHI and MFLO](https://hack64.net/docs/VR43XX.pdf#page=472)
 
 The single-operation companion measures 28 representative pairs across
 the same twelve opcodes. The producer has one fixed PC. The short bracket

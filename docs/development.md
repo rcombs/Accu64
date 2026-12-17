@@ -38,6 +38,13 @@ Exploratory measurements may remain observations where the evidence cannot
 yet support a repeatable verdict. Score the checks that are already qualified
 in the same workload or in a compact companion case.
 
+Before the first hardware run, check the relevant processor manual and
+errata. Cite the applicable sections in the test documentation and beside
+the timing or scheduling assumptions in code. Where the manual specifies
+timing, use it to predict the first scored run and use hardware to confirm
+the prediction. Reserve exploratory runs for behavior or observation
+overhead that the documentation leaves open.
+
 When measuring instruction performance, use independent operations to
 measure sustained issue throughput and a separate producer-to-dependent-use
 case to measure latency. Hold instruction placement fixed within each pair.
