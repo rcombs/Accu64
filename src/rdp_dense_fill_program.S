@@ -127,8 +127,12 @@ accu_rdp_dense_fill_image:
     sw      $t1,DF_OFFER+4($s0)
     addiu   $a1,$t1,PRESS_PAD
     sw      $a1,DF_FIRST_GATE($s0)
+#ifdef DENSE_FIXED_TRAIN
+    lw      $a2,DF_RESERVED($s0)
+#else
     addiu   $a0,$s0,DF_TRACE
     addiu   $a2,$a0,DF_SLOTS*8
+#endif
     or      $a3,$zero,$zero         /* Sum of access brackets. */
     or      $v0,$zero,$zero         /* Stub increments exactly once per demand. */
     or      $v1,$zero,$zero         /* OR of data mismatches. */
@@ -153,8 +157,10 @@ accu_rdp_dense_fill_store:
     count   $t7
     .globl accu_rdp_dense_fill_trace
 accu_rdp_dense_fill_trace:
+#ifndef DENSE_FIXED_TRAIN
     sw      $t6,0($a0)
     sw      $t7,4($a0)
+#endif
     xor     $t0,$t0,$t5
     or      $v1,$v1,$t0
     subu    $t0,$t7,$t6
@@ -185,8 +191,12 @@ accu_rdp_dense_fill_trace:
     move    $t0,$s6
     move    $s6,$s7
     move    $s7,$t0
+#ifdef DENSE_FIXED_TRAIN
+    bne     $v0,$a2,.Lslot
+#else
     addiu   $a0,$a0,8
     bne     $a0,$a2,.Lslot
+#endif
      addu   $a1,$a1,$gp
 
     sw      $t6,DF_LAST_OPEN($s0)
@@ -200,6 +210,7 @@ accu_rdp_dense_fill_trace:
     sw      $t8,DF_GATE_FIRST($s0)
     sw      $t9,DF_GATE_LAST($s0)
 
+#ifndef DENSE_FIXED_TRAIN
     /* No MMIO polling or RI sampling between the offer and the final
        demand. Keep the first post-train CURRENT and MI reads separate. */
     count   $t0
@@ -222,11 +233,13 @@ accu_rdp_dense_fill_trace:
     sw      $t7,DF_CUT+PS_STATUS($s0)
     sw      $t8,DF_CUT+PS_END($s0)
     sw      $t9,DF_CUT+PS_CLOSE($s0)
+#endif
 
     sw      $s5,DF_LAST_I($s0)
     sw      $s7,DF_LAST_D($s0)
     tag 0x04,$s5,DF_TAG_POST
     tag 0x05,$s7,DF_TAG_POST+4
+#ifndef DENSE_FIXED_TRAIN
     lw      $t2,DF_D0($s0)
     lw      $t3,DF_D1($s0)
     lui     $t0,0x2000
@@ -242,6 +255,7 @@ accu_rdp_dense_fill_trace:
     lw      $t1,4($t3)
     sw      $t0,DF_BACKING_AFTER($s0)
     sw      $t1,DF_BACKING_AFTER+4($s0)
+#endif
 .Lreturn:
     lw      $t0,DF_TAG_SAVE($s0)
     lw      $t1,DF_TAG_SAVE+4($s0)

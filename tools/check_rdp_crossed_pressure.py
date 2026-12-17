@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Decode CRP2 and retain CPU work and phase-matched DP effects separately."""
+
+import argparse
+import json
+from pathlib import Path
+import struct
+
+from scope_mailbox import decode as decode_mailbox
+
+ID, MAGIC = 1597, 0x43525032
+HEADER_NAMES = """magic version count complete stride flags layout elapsed code load live sink
+    command color depth texture scan slots cadence mid_age bytes""".split()
+ROW_NAMES = """visit shape place clean flags command_hash color_hash depth_hash colored guards
+    sp_before sp_after ri_before ri_after settled_start settled_end settled_current settled_status
+    pending ack""".split()
+SAMPLE_NAMES = """start end i0 i1 d0 d1 sink step dirty saved_i saved_d pre_i pre_d post_i post_d
+    before0 before1 after0 after1 previous beam edge_lo edge_hi offer_lo offer_hi first_gate
+    first_open first_close last_open last_close work data_or sum peak gate_peak late""".split()
+MID_NAMES = "current_lo current current_hi mi_lo mi mi_hi beam status".split()
+EDGE_NAMES = "last_negative first_positive_lo first_positive_hi".split()
+HEADER = struct.Struct(">47I")
+ROW = struct.Struct(">90I")
+PAIRS = ((0x422800, 0x424800), (0x622800, 0x624800),
+         (0x422800, 0x624800), (0x622800, 0x424800))
+COMPACT_ARMS = (0, 1, 5, 2, 3, 7)
+
+
+def delta(a, b):
+    return (a - b + 0x80000000) % 0x100000000 - 0x80000000
+
+
+def shared(*intervals):
+    lo = max(i[0] for i in intervals)
+    hi = min(i[1] for i in intervals)
+    return [lo, hi] if lo <= hi else None
+
+
+def difference(a, b):
+    return [a[0] - b[1], a[1] - b[0]]
+
+
+def decode(raw):
+    if raw.startswith(b"ASMB"):
+        header, raw = decode_mailbox(raw)
+        if (header["id"], header["raw_magic"], header["status"]) != (ID, "CRP2", 0):
+            raise ValueError("expected a CRP2 mailbox")
+    if len(raw) < HEADER.size:
+        raise ValueError("truncated CRP2 header")
+    words = HEADER.unpack_from(raw)
+    p = dict(zip(HEADER_NAMES, words[:21], strict=True))
+    if (p["magic"], p["version"], p["stride"]) != (MAGIC, 1, ROW.size):
+        raise ValueError("incorrect CRP2 packet identity")
+    if p["count"] not in (6, 32) or p["complete"] > p["count"] or len(raw) != HEADER.size + p["complete"] * ROW.size:
+        raise ValueError("incorrect CRP2 packet length")
+    p["vi"] = list(words[21:35])
+    p["banks"] = [dict(zip(("address", "before", "after"), words[i:i + 3], strict=True))
+                  for i in range(35, 47, 3)]
+    rows = []
+    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+        r = dict(zip(ROW_NAMES, words[:20], strict=True))
+        visit, arm = divmod(index, 16 if p["count"] == 32 else 6)
+        if p["count"] == 6:
+            arm = COMPACT_ARMS[arm] + 8
+        elif visit:
+            arm = 15 - arm
+        if (r["visit"], r["shape"], r["place"], r["clean"]) != (
+                visit, int(arm >= 8), (arm % 8) // 2, arm % 2):
+            raise ValueError(f"incorrect CRP2 schedule at row {index}")
+        r["sample"] = s = dict(zip(SAMPLE_NAMES, words[20:56], strict=True))
+        r["mid"] = m = dict(zip(MID_NAMES, words[76:84], strict=True))
+        r["terminal"] = dict(zip(EDGE_NAMES, words[84:87], strict=True))
+        r["irq"] = dict(zip(EDGE_NAMES, words[87:90], strict=True))
+        r["sequence"] = index
+        if s["offer_hi"] and r["terminal"]["first_positive_hi"] and r["irq"]["first_positive_hi"]:
+            r["launch"] = [delta(s["offer_lo"], s["edge_hi"]), delta(s["offer_hi"], s["edge_lo"])]
+            r["opening"] = [delta(s["first_open"], s["edge_hi"]), delta(s["first_open"], s["edge_lo"])]
+            r["cpu_span"] = delta(s["last_close"], s["first_open"])
+            r["mid_age"] = [delta(m["current_lo"], s["offer_hi"]), delta(m["current_hi"], s["offer_lo"])]
+            for cut in ("terminal", "irq"):
+                event = r[cut]
+                r[cut + "_age"] = [max(0, delta(event["last_negative"], s["offer_hi"])),
+                                    delta(event["first_positive_hi"], s["offer_lo"])]
+        rows.append(r)
+    p["rows"] = rows
+    return p
+
+
+def compare(packet):
+    rows = {(r["visit"], r["shape"], r["place"], r["clean"]): r
+            for r in packet["rows"] if not r["flags"] and "launch" in r}
+    pairs = {}
+    for (visit, shape, place, clean), r in rows.items():
+        resident_place = place % 2 if packet["count"] == 6 else place
+        if not clean or (visit, shape, resident_place, 0) not in rows:
+            continue
+        q = rows[visit, shape, resident_place, 0]
+        pairs[visit, shape, place] = pair = dict(
+            visit=visit, shape=shape, place=place, sequences=[r["sequence"], q["sequence"]],
+            launch=shared(r["launch"], q["launch"]), opening=shared(r["opening"], q["opening"]),
+            mid_age=shared(r["mid_age"], q["mid_age"]), same_mid_beam=r["mid"]["beam"] == q["mid"]["beam"],
+            same_ri=[r["ri_before"] == q["ri_before"], r["ri_after"] == q["ri_after"]],
+            operations=r["sample"]["work"], late=[r["sample"]["late"], q["sample"]["late"]],
+            skipped=[0, 0], cpu_span=r["cpu_span"] - q["cpu_span"],
+            cpu_access_sum=r["sample"]["sum"] - q["sample"]["sum"],
+            midpoint=r["mid"]["current"] - q["mid"]["current"],
+            terminal=difference(r["terminal_age"], q["terminal_age"]),
+            irq=difference(r["irq_age"], q["irq_age"]))
+        yield dict(kind="clean_minus_resident", **pair)
+    for (visit, shape, place), crossed in pairs.items():
+        if place < 2 or (visit, shape, place - 2) not in pairs:
+            continue
+        single = pairs[visit, shape, place - 2]
+        a, b, c, d = (packet["rows"][i] for i in crossed["sequences"] + single["sequences"])
+        yield dict(kind="crossed_minus_single", visit=visit, shape=shape, place=place,
+                   sequences=[r["sequence"] for r in (a, b, c, d)],
+                   launch=shared(*(r["launch"] for r in (a, b, c, d))),
+                   opening=shared(*(r["opening"] for r in (a, b, c, d))),
+                   mid_age=shared(*(r["mid_age"] for r in (a, b, c, d))),
+                   same_mid_beam=len({r["mid"]["beam"] for r in (a, b, c, d)}) == 1,
+                   ri=[(r["ri_before"], r["ri_after"]) for r in (a, b, c, d)],
+                   cpu_span=crossed["cpu_span"] - single["cpu_span"],
+                   cpu_access_sum=crossed["cpu_access_sum"] - single["cpu_access_sum"],
+                   midpoint=crossed["midpoint"] - single["midpoint"],
+                   terminal=difference(crossed["terminal"], single["terminal"]),
+                   irq=difference(crossed["irq"], single["irq"]))
+
+
+def check(p):
+    if p["flags"] or p["complete"] != p["count"]:
+        failures = [(r["sequence"], hex(r["flags"])) for r in p["rows"] if r["flags"]]
+        raise ValueError(f"guest flags {p['flags']:#x}, {p['complete']}/{p['count']} complete, rows {failures}")
+    for r in p["rows"]:
+        s = r["sample"]
+        first, last = PAIRS[r["place"]]
+        if not r["clean"]:
+            last = first
+        if (s["d0"] & 0xffffff, s["d1"] & 0xffffff, s["work"], s["step"]) != (first, last, p["slots"], p["cadence"]):
+            raise ValueError(f"wrong addresses or work at row {r['sequence']}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packets", nargs="+", type=Path)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--rows", action="store_true")
+    args = parser.parse_args()
+    output = {}
+    for path in args.packets:
+        p = decode(path.read_bytes())
+        if args.check:
+            check(p)
+        p["contrasts"] = list(compare(p))
+        if not args.rows:
+            del p["rows"]
+        output[str(path)] = p
+    print(json.dumps(output, indent=2))
+
+
+if __name__ == "__main__":
+    main()
