@@ -3372,3 +3372,65 @@ sampler images and PCs are byte-identical to current main. The PI DFS
 layout moves the aligned #1443 payload from `0x69000` to `0x69200`.
 #1443 passes on both ROMs in all three orders. The published
 comparison retains the full transcripts and timing bounds.
+
+## NLL1 nested likely branch and LLD frame
+
+The exact direct NTSC SummerCart64 scope
+`96efc4f791319c6d3987d6342a4380e0a83f96c25a7c71d104ade94a7cfc482f`
+passes all 240 visits on each of two independent cold boots. Packet SHA-256
+values are `9093294296606cd1fda7cad62236e86e66dbc40055c5ff21543ea9577cd7d13f`
+and `5e930f477c1734e70ff30fec00e2f11cbe49edd9132c1e4971591f2bc9da0f81`.
+The two packets have byte-identical arm rows. Setup through the test loop
+takes 11.988 and 11.979 ms by guest Count.
+
+With EXL clear the general AdEL frame records EPC `FFFFFFFF801AA0A0`
+at BEQL and BD=1. Its derived fault PC is `801AA0A4`, the assembled
+LLD. With EXL set it retains EPC `FFFFFFFF801AA044` and the chosen
+seed BD. All 48 fault visits per boot replace the primed BadVAddr
+`0000000000001235` with `FFFFFFFFFFFFFB34`, preserve the LLD
+destination and both private doublewords, and leave both target
+markers clear. All 192 controls preserve the primed BadVAddr.
+Aligned LLD and NOP reach the BEQL target. Annulment and bypass reach
+separate markers. The three interrupt conditions report
+MI.SP/IP2 of 0/0, 1/0, and 1/1 from the seed through the final frame.
+The two BGTZ encodings give the same observations.
+
+Under selected reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`,
+ares passes 240/240. Mupen passes the 192 controls and flags all 48
+misaligned cases. It records `00000000FFFFFB34` for BadVAddr with
+matching EPC, BD, exception code, destination register and path.
+The JSI1/JSI2 code images and installed symbol offsets are identical
+to exact main.
+
+The addressed handoff SHA-256 is
+`f2b2c22db3b2197fb69a890cdc76a39bdb253ee03971ca37a46358cac1151982`.
+
+The integrated ROM is
+`c694d9f55f42ac1ec2689f9248e32f8fa4fcdc3b8ce39649905084f0a10180d8`.
+Cold Default, warm `ALL` and `SHUFFLE 1` each report 1,369 rows and
+252 expected skips. #1590 and #1591 pass in all three orders.
+Targeted #1591 takes 16.17 ms including overlay load and cleanup.
+The host suite runs 170 checks with nine optional skips.
+
+Same-lease exact main `96313b9c` returns 1,368 rows per batch.
+It reproduces the low #1217 and −2 Count #1443 excursions. The
+matched #1217 disabled brackets are [7,446, 7,706] and [7,443, 7,703].
+The enabled brackets are [7,818, 8,058] and [7,819, 8,059].
+The matching visits share launch-age overlap, RI snapshots, parity
+and terminal cursor. The #1443 aligned ROM payload remains at
+`0x69200` in both cartridges. The candidate's #1556 excursions
+of 42–43 Count are within one Count of the JSI2 landing captures
+on the same main code, with byte-identical installed #1556 code.
+
+The first candidate cold run reports #1588's missing-phase-match flag
+before #1591 executes. Its installed template and placement match
+exact main byte for byte. Same-lease exact main passes #1588 in all
+three orders. A second exact-main cold boot and 32 targeted exact-main
+runs also pass. All 32 raw packets retain a matching phase aperture
+for each required RI port count and Count half.
+The independent cold rerun of the same candidate ROM passes #1588
+and #1591. Its only deviation is the measured −2 Count in #1443.
+The original #1588 missed match remains in the archive, alongside the
+cold rerun and exact-main packets. All original score bounds remain
+in force.
