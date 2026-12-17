@@ -7135,3 +7135,62 @@ passes the repeated cold Default and warm ALL with 1,330 rows each,
 fresh main comparison. The host suite ran 165 tests with nine optional
 optical skips. Both gate runs and the paired #1431 diagnosis are
 retained in the scope archive.
+
+## QRV1 queued draw row visibility
+
+[QRV1](../rdp.md#qrv1-queued-draw-row-visibility) passes 536 visits
+on each of two independent direct SummerCart64 cold boots with NTSC,
+an Expansion Pak and four neutral controllers. The addressed request
+SHA-256 is
+`dda3164dbacee80c06d7f789f93b7fe4f391411b9d0939dd7e5d035a5e524e00`.
+The scoped cartridge is
+`baa1e0bcb682dc2b7873ff7d2884a742f8f2de332bba7777ff7263eebb4de15f`.
+Its cold raw packets are
+`bbd295f684fa85e3043a953df2af8e07fff896c1f35a44b0c5b6fa796195fdc2` and
+`f9f876c88b2f3120bec9c99f7edd8ab0019f464eef36cf9a7160d37116d91129`.
+
+Both reciprocal orders and all four combinations share the measured
++580…609 Count END aperture at halfline 192. The QDR1 scratch image
+is byte-identical at `0x801ea000`. The END store is at `0x801ea150`
+and the one-shot LHU is at `0x801ea260`. The only timed list
+difference is the slot at `0x5000a0`. The texture and mode are
+primed before the offer. Each draw covers 4,608 pixels, and both
+sync treatments retain the same full surface hashes for each mode.
+
+The ordered first-to-last public paint spread is 8,889–9,092 Count
+for the predecessor and 8,833–9,170 for the successor. Both middle
+rows lie between their first and last rows. The matched last-to-first
+intervals are +108…+334 with NoOp and +230…+377 with PipeSync.
+Five of six usable paired first-successor contrasts are positive
+with PipeSync, ranging from +13 through +185 Count. The remaining
+pair spans zero, and two pairs are inverted and retained as raw data.
+All six usable last-predecessor contrasts span zero. The signed
+increase in the boundary interval resolves above zero in two of
+six pairs. These windows separate row progression from the
+successor onset delay. The exact drain and grant sequence remains
+unresolved.
+
+Terminal CURRENT is +104…188 Count across all hardware visits.
+Raw MI.DP is +18,462…18,676. Three of eight matched PipeSync IRQ
+contrasts are strictly positive. The other five include zero. Six
+individual marker windows on the second boot invert when ordered by
+Count. The decoder retains the contributing raw reads and omits an
+inverted bound from the signed differences.
+
+The selected native stacks under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+preserve all 536 functional visits, command hashes, full output hashes
+and marker values on each stack. The selected ares packet frontend
+reaches its field limit. The verified extended frontend runs the
+same pinned device objects. It still reads clear at the first
+successor marker at +9,860 Count. Mupen already reads paint by
++8,966 in every profile. Their raw MI.DP bounds are respectively
++17,340…17,492 and +17,465…17,538 Count, and both miss the timing grade.
+
+The integrated ROM from `346dbd9e`,
+SHA-256 `90e31f828668430946149ce8e0c2f58a77bf0286f0fb91f5eb1b1231e0124335`,
+passes 1,331 rows each in cold Default and same-boot warm ALL, with
+256 expected skips and zero inherited verdict changes. The host suite
+ran 165 tests with nine optional optical skips. The shared fixture
+commit builds with identical loaded bytes to main apart from the
+displayed revision.
