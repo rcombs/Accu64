@@ -3434,3 +3434,64 @@ and #1591. Its only deviation is the measured −2 Count in #1443.
 The original #1588 missed match remains in the archive, alongside the
 cold rerun and exact-main packets. All original score bounds remain
 in force.
+
+## RWO1 resident load/store address overlap
+
+RWO1 checks the absolute Count intervals and signed differences inside
+Default #1592. The timed instructions, both warm operands, and the
+store payload are held constant when changing the GPR base form.
+The old LRS1 installed worker at `0x801a6000` remains byte-identical.
+CWP1 retains the common-base same-word and same-line measurements.
+
+The addressed handoff SHA-256 is
+`49eebabef72c28c064a269dcb7e736e5a643e6a58f8e32cdd5b5cfae4dfeefa7`.
+The exact NTSC SummerCart64 scope ROM is
+`8afdfc237c44795ecb5af5ae4f9b8632f7815e84b4d7b1305cbd8c86199b722f`.
+
+Two independent cold boots pass all 1,680 visits each. The packet
+SHA-256 values are
+`e02c52d50566e7e3c667dee284cf5d1c94e76a6f415b77c5b51edd6f9883d590`
+and `879f61782d20871410f631a41a786fb10930eaa831f7305a32da92b8484d9f3c`.
+Guest Count records 102.703 and 102.681 ms through cleanup.
+
+Both boots measure 18 CPU clocks for the fixed bracket around each
+independent store, its ALU control, and the one-slot spaced dependent
+store. An immediate dependent LW/SW costs 19 clocks in the single
+pair and 22 in the four-pair train, or one extra clock per pair.
+The signed base-register and matched page-placement contrasts are
+zero. Every warm instruction/data tag, Count half, writeback and
+backing guard passes.
+
+With selected reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`,
+both emulators complete 1,680 visits with matching cache tags, data,
+and Count phase. Mupen matches every measured interval. Ares adds one
+clock per adjacent independent LW/SW and LWC1/SW pair in 20 of 21
+placement/base combinations, giving 320 absolute timing misses.
+The common-base +32 control agrees. Both emulators reproduce the
+immediate integer store-data interlock.
+
+The archived MRC1 visit 1 cut 30 reports zero cursor advance with and
+without the held SP DMA on both physical boots. The broad Ares trial
+has 64 and 32 bytes, respectively. Its conservative counterpart has
+64 bytes in both. The tap brackets overlap in Count and the native RI
+snapshot differs from physical. Thus the remaining mapped DPC progress
+discrepancy is visible even with SP parked. The available brackets
+do not separate DPC admission, fetch service and cursor publication.
+
+The integrated ROM SHA-256 is
+`4f6242b065fe9bba65505cb52c6757aa593ac95c5a01ace722f1f9489d1825e4`.
+Cold Default, warm `ALL` and `SHUFFLE 1` each report 1,370 rows
+with 252 expected skips and pass #1592. Targeted `RUN 1592` takes
+106.07 ms including overlay load and cleanup. The host suite runs
+170 tests with nine optional skips. The #1556, #1573, DPH1, RRE1
+and #1217 timed samplers match the corresponding exact-main bytes.
+The #1443 aligned PI payload base is `0x69200` in both cartridges.
+
+Same-lease exact main `e4aa5d1c` reports 1,369 rows per batch.
+It reproduces the existing #1556 timing excursion at 44 Count in
+cold Default and 43 Count in warm `ALL`. The candidate records
+42 Count only in warm `ALL`. The original bounds remain in force.
+Exact main also records −2 Count in warm #1443 and a 337 Count
+measurement against a 375–470 band in shuffled #1217. Both tests
+meet their bounds in all candidate batches.
