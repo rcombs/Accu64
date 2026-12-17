@@ -7415,3 +7415,67 @@ with 260 expected skips and zero inherited verdict changes.
 The host suite ran 166 tests with nine optional optical skips.
 The inherited QRV1 overlay has two pointer relocations outside
 its unchanged sampler.
+
+## VPR1 mixed cache pressure across vertical blank
+
+[VPR1](../rdp.md#vpr1-mixed-cache-pressure-across-vertical-blank)
+passes all 12 visits on each of two independent NTSC direct
+SummerCart64 cold boots with an Expansion Pak. It uses four
+resident-texture no-Z draws and one measured mapped END. The
+addressed request SHA-256 is
+`a900a80f515c342e2b8e75244b794098b363b3f767fae94b7a2bf3e465c0e535`.
+The scope ROM SHA-256 is
+`c94ef53796849bf3210e3b770910d85b4be5293fe08ca7f789164dc71fee1357`.
+The raw hardware packets are
+`f9ba4312632348912c3ea61855eaeebfab2fda2da9a7d3c72b76489d6027f213`
+and `49c4e698eefa53b9e96188fdf138b5d9944b502c07d5f98c9deb273f5b80afc7`.
+
+All visits complete 512 calls, 1,536 loads and 512 stores,
+with no openings a full 192-Count period late. The mixed
+arms alternate tags at each demand index. In the dirty
+arm the first D conflict in each group evicts a dirty
+victim, as checked by the backing ordinals and final tags.
+The last burst access closes by +118,751 Count. Raw MI.DP
+arrives after the workload in every visit. Terminal
+CURRENT can advance to END while the last draw's work is
+still outstanding.
+
+At the late launch, the last pre-blank and first post-blank
+cuts read halflines 506 and 516. Both show terminal CURRENT
+with PIPE_BUSY set and raw MI.DP clear. The fixed V_START
+ends at 511. These cuts bound the programmed VI transition
+while the RDP remains busy after intake of the fourth draw.
+
+The table shows hulls of signed Count intervals paired within
+a cold boot and reciprocal order. The four relative launch
+apertures intersect for every mixed-pressure interaction.
+
+| Matched contrast | Terminal CURRENT | Raw MI.DP |
+| --- | ---: | ---: |
+| Late minus early, resident | −783…+1,549 | −7,943…−6,907 |
+| Late minus early, mixed clean | −783…+783 | −10,502…−9,464 |
+| Late minus early, mixed dirty | −794…+791 | −10,760…−9,721 |
+| Change in mixed clean minus resident | −2,332…+1,566 | −3,341…−1,521 |
+| Change in mixed dirty minus resident | −2,343…+1,574 | −3,344…−2,035 |
+| Change in mixed dirty minus mixed clean | −1,576…+1,572 | −1,296…+527 |
+
+The same clean and dirty bursts add substantial absolute delay
+to terminal CURRENT in both phases. The phase interactions for
+that endpoint include zero. The raw interrupt shows a smaller
+mixed-pressure penalty at the late launch. The measured change
+in the additional dirty cost includes zero.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both reference stacks pass all 12 functional visits and preserve
+the hardware color hash `0x0b1d7bc5`. Ares uses the verified
+extended packet frontend. The resident raw MI.DP late-minus-early
+bands are −270…+270 in ares and −259…+259 in Mupen. Both
+engines' clean and dirty pressure interactions include zero.
+The original CRP1 timed image and demand stub remain byte-identical.
+
+The integrated ROM from `87b337ee`, SHA-256
+`1b701ae01f6a418109fe042604f6fc13aec1face4770460182e523d843b37faf`,
+passes 1,339 rows in cold Default and same-boot warm ALL,
+with 264 expected skips and zero inherited verdict changes.
+The host suite ran 166 tests with nine optional optical skips.
