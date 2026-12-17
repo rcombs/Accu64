@@ -203,7 +203,7 @@ static void include(struct window *w, int32_t lo, int32_t hi)
         w->hi = hi;
 }
 
-static bool fit_at(const struct packet *p, unsigned fraction, struct window w[FITS])
+static bool fit_at(const struct packet *p, unsigned period, unsigned fraction, struct window w[FITS])
 {
     for (unsigned i = 0; i < FITS; ++i)
         w[i] = (struct window){INT32_MIN, INT32_MAX};
@@ -211,10 +211,9 @@ static bool fit_at(const struct packet *p, unsigned fraction, struct window w[FI
     for (unsigned i = 0; i < p->completed; ++i) {
         const struct row *const r = &p->rows[i];
         const struct live *const s = &r->time;
-        /* The capture requires contiguous fields. Scan the measured
-           fraction of a Count above the VLP1 base period. One Count
-           covers timestamp quantization and field-period grid rounding. */
-        const uint32_t base = origin + i * FIELD_BASE + (i * fraction + 128) / 256;
+        /* Each bracket is on the same measured field clock. One Count
+           covers timestamp quantization and period grid rounding. */
+        const uint32_t base = origin + i * period + (i * fraction + 128) / 256;
         intersect(&w[ANCHOR_FIT], (int32_t)(s->anchor.last.lo - base) - 1,
                   (int32_t)(s->anchor.first.hi - base) + 1);
         struct window *const dst = &w[r->arm * ENDPOINTS];
@@ -253,10 +252,21 @@ static void score(struct accu_result *result, const struct packet *p)
     struct window offsets[MODES * ENDPOINTS];
     for (unsigned i = 0; i < MODES * ENDPOINTS; ++i)
         offsets[i] = (struct window){INT32_MAX, INT32_MIN};
+    /* Use the early line anchors to bracket the period independently
+       of the compare. Only observations within an arm constrain its
+       cutoff. All arms use the same feasible period. */
+    const unsigned fields = p->completed - 1;
+    const struct edge *const first = &p->rows[0].time.anchor;
+    const struct edge *const last = &p->rows[fields].time.anchor;
+    const uint32_t early = last->last.lo - first->first.hi;
+    const uint32_t late = last->first.hi - first->last.lo;
+    const unsigned period = early / fields;
+    const unsigned first_fraction = (early % fields) * 256 / fields;
+    const unsigned last_fraction = ((late - period * fields) * 256 + fields - 1) / fields;
     unsigned compatible = 0;
-    for (unsigned phase = 0; phase <= 256; ++phase) {
+    for (unsigned phase = first_fraction; phase <= last_fraction; ++phase) {
         struct window w[FITS];
-        if (!fit_at(p, phase, w))
+        if (!fit_at(p, period, phase, w))
             continue;
         ++compatible;
         const struct window cause_open = w[CAUSE * ENDPOINTS + OPEN];
