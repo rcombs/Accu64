@@ -1506,7 +1506,37 @@ static void si_burst_case(struct accu_result *result, unsigned id,
     accu_exact(result, failed, 0);
 }
 
-static void si_burst_no_wire(struct accu_result *r) { si_burst_case(r, SI_BURST_NO_WIRE, JOYBUS_READ, 0); }
+static void score_no_wire_bursts(struct accu_result *result)
+{
+    if (result->kind != ACCU_EQUAL)
+        return;
+    const struct si_burst_trace *const trace = burst_traces[0];
+    for (unsigned i = 0; i < BURST_REPEATS; ++i) {
+        const struct si_burst_trial *const r = &trace->trial[i];
+        const struct si_burst_edge *const first = &r->beat[0], *const last = &r->beat[BURSTS - 1];
+        const struct si_bus_edge *edge = NULL;
+        for (unsigned j = 0; j < r->count; ++j)
+            if (r->bus[j].sample.mi & MI_SI) {
+                edge = &r->bus[j];
+                break;
+            }
+        if (!edge || !first->old || !last->old) {
+            accu_exact(result, BURST_IRQ, 0);
+            return;
+        }
+        (void)accu_timing_overlaps(first->old, first->end, 29500, 30100);
+        (void)accu_timing_overlaps(last->old, last->end, 30800, 31550);
+        (void)accu_timing_overlaps(last->old - first->end, last->end - first->old, 1000, 1600);
+        (void)accu_timing_overlaps(edge->preceding, edge->sample.end, 30850, 31550);
+    }
+}
+
+static void si_burst_no_wire(struct accu_result *r)
+{
+    if (get_tv_type() == TV_NTSC)
+        accu_after_cleanup(score_no_wire_bursts);
+    si_burst_case(r, SI_BURST_NO_WIRE, JOYBUS_READ, 0);
+}
 static void si_burst_p1(struct accu_result *r) { si_burst_case(r, SI_BURST_P1, JOYBUS_READ, 1); }
 static void si_burst_read_2(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_2, JOYBUS_READ, 2); }
 static void si_burst_read_3(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_3, JOYBUS_READ, 3); }
@@ -1892,7 +1922,7 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SI_BURST_RESET_1, "si.reset.burst-one", si_reset_one_scope, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_557},
     {SI_BURST_RESET_4, "si.reset.burst-four", si_reset_four_profile, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_558},
-    {SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_559},
+    {SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_559},
     {SHORT_TIMING_ID + 0, "si.pif.read-timing-3us." "p1", short_timing_p1, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT_TIMING_ID + 1, "si.pif.read-timing-3us." "p2", short_timing_p2, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT_TIMING_ID + 2, "si.pif.read-timing-3us." "p3", short_timing_p3, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
@@ -1900,7 +1930,7 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SHORT_TIMING_ID + PORTS, "si.pif.read-timing-3us.batch", short_timing_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {575, "si.pif.fixture-read60.p1", fixture_single, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {576, "si.pif.fixture-read12.batch", fixture_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
-    {577, "si.pif.rx-size-bounds", rx_size_bounds, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {577, "si.pif.rx-size-bounds", rx_size_bounds, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT23_TIMING_ID + 0, "si.pif.read-timing-2.3us." "p1", short23_timing_p1, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT23_TIMING_ID + 1, "si.pif.read-timing-2.3us." "p2", short23_timing_p2, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT23_TIMING_ID + 2, "si.pif.read-timing-2.3us." "p3", short23_timing_p3, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
