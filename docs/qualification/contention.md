@@ -2173,3 +2173,130 @@ suites pass. USB and optical capture identity and payload agree.
 The validation archive `runs/1ea67e9339adf3aa5d6b1b785120f4860f713e51af995852681cd42d15004893` retains the ROM, ELF,
 two physical captures, signed comparisons, pinned native results
 and addressed handoff SHA-256 `0c952da21374fdbb835135a94dce8bebaa82106b120c25ad9c63ef27d2c35b9f`.
+
+## PIB1 PI staging boundary at fixed cartridge page count
+
+Two independent NTSC SummerCart64 ROM-direct boots of
+`3259fdbb7ffc1be0610b4cb3b62c7ed303c3f5bffa8d6ef204ac926dce092791`
+pass all 304 visits. Their packet SHA-256 values are
+`4db96e970bddbd2c2646718edeb1b022114f8b7ddd9cb4c947130e0c91a22535`
+and
+`b162d5425400769f6d8aa6f991b020194931b6ce37153e4929214efbb3186ead`.
+Both use the same isolated EEPROM seed and verified four-port
+neutral receiver, and remain off for at least 91 seconds.
+[Scope and decoder](../memory.md#pib1-pi-staging-boundary-at-fixed-cartridge-page-count)
+
+The generated asset begins at `0x10069240`. Each trio starts at
+`0x10069400` or `0x100695c0`, so only the latter crosses the
+configured boundary at `0x10069600`. The physical RDRAM destinations
+are `0x1a6200` and `0x1a6208`. The 416-byte installed sampler at
+`0x801ea000` issues WR_LEN at `0x801ea078`, taps a word at
+`0x801ea0b4` and polls MI.PI at `0x801ea120`. All WR_LEN brackets
+share +5 Count from their scheduled openings in both directions
+and boots. The adjacent Count stamps retain the within-Count phase.
+VI is stopped and the RI endpoints retain refresh enable. The two
+boots differ in their initial recorded RI bank bit.
+
+Raw MI.PI brackets below are in Count from WR_LEN. Both reciprocal
+orders verify the raw status, cursors, data, guards and ACK.
+
+| Cartridge pages | Destination | 120 bytes | 128 bytes | 136 bytes |
+| --- | --- | ---: | ---: | ---: |
+| One | aligned | 1,116–1,135 | 1,184–1,203 | 1,262–1,282 |
+| One | +8 | 1,116–1,135 | 1,184–1,204 | 1,263–1,282 |
+| Two | aligned | 1,175–1,194 | 1,243–1,263 | 1,321–1,341 |
+| Two | +8 | 1,174–1,194 | 1,243–1,262 | 1,321–1,341 |
+
+The phase-matched increments are +49…+88 Count for 120→128
+and +58…+98 for 128→136. The difference between those increments
+is −30…+49 Count. Introducing the cartridge page break adds
++39…+79 Count. The destination shift gives −20…+20 Count.
+The unmask-to-callback, callback-to-post and post-to-receive
+intervals independently span 222–417, 92–127 and 30–171 Count.
+
+The 136-byte word taps resolve two publication windows. The first
+prefix words are visible in 1,161–1,205 Count on one page and
+1,221–1,264 on two pages. Transfer offset +128 is later at both
+destinations, with envelopes of 1,249–1,287 and 1,304–1,347 Count.
+At physical `0x1a6280`, the +8 destination puts that word at
+transfer offset +120 and moves its visibility 40–126 Count earlier.
+When the shifted tap instead follows transfer offset +128 to
+`0x1a6288`, the signed interval is −40…+41 Count. At `0x1a627c`,
+which stays in the prefix at both destinations, the signed interval is
+−44…+43 Count. The pure raw IRQ brackets remain separate from these
+potentially intrusive loads.
+
+Under selected reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`,
+both emulators pass all 304 data and device guard checks. Mupen
+passes the timing grade and overlaps 21 of 24 unprobed raw console
+IRQ envelopes. The three remaining misses are single-page 136-byte transfers. Ares
+overlaps 4 of 24 and measures a nearly flat 120→128
+increment on one page and +126…+182 Count for 128→136. Its
+worst graded endpoint is 1,316 Count for a two-page 128-byte
+IRQ against 1,234–1,272. The retained packet hashes are
+`8d3e54420fc2a7050c8a3d96244f9cb8bb9e563517311b9d6259319b4fd8cc88`
+for Mupen and
+`e8b7e46e3522d9701d7f74856d13dc3451a4f1ea944f161a9a0a1d1cc3c7bf4b`
+for Ares.
+
+The initial integrated cartridge passed #1443 and #1599 in cold
+Default, warm `ALL` and `SHUFFLE 1`. The shuffled #871 SI contention
+upper endpoint reached +392 Count against its +380 bound. The
+same-lease run of main `301bb0ec` reached +128 Count at the same
+shuffle seed. The larger registry moved #871's launch flag from
+`0x8007975c` to `0x800797bc` at the same sampler PCs. The sampler
+accesses the flag between its device offers. The release layout puts
+it at `0x8007f75c`, retaining its original D-cache index and 2 KiB page
+offset. Only the launch flag uses this word in the gap below the overlay.
+
+Two intermediate scratch builds hold the sampler PCs fixed while shifting
+the flag from `0x8020775c` to `0x802077bc`. Both direct boots pass all 24
+targeted repeats at the existing bound. The original-index layout spans
+82–272 Count and the displaced one 84–247. The repeats leave the cause of
+the original shuffled excursion unresolved. Moving the flag into the main
+scratch arena changed the C caller's address calculation and moved
+`accu_refresh_load` by 32 bytes. That intermediate build's #1217 reaches
+212–229 Count against 375–470 and #1228/#1229 reach 592–610 Count against
+370–420. Its #380 also reports a timing deviation in all three orders.
+The below-overlay flag preserves the original GP-relative caller and
+restores the linked refresh sampler PCs. That change alone leaves the
+four flags in cold Default and warm `ALL`. The PI stage test keeps all
+its mutable state in scratch. Moving that state originally displaced
+the resident video and refresh state by 16 bytes. Aligning the existing
+PI DMEM save area restores the earlier placements. The aligned ROM is
+byte-identical to a link control that preserves the old small-data layout
+with eight bytes of diagnostic padding. The released source restores that
+layout by aligning the existing save area.
+
+The initial warm batch also returned 45 Count in #1556 against
+25–26. Its 5,072-byte overlay matches current main byte for byte.
+The same-lease main held its #1556 grade and returned an existing
+#1512 mismatch on startup. An earlier exact-main comparison had
+already captured the same 45-Count #1556 sample.
+[Historical main comparison](rdp-raster.md#crp2-crossed-cpu-rows-during-mapped-raster-service)
+
+The aligned integrated ROM
+`9902a9d366b526b1c9db653fd75b894760ec4fde3b07a7e09a0962e32fb99d24`
+completes 1,377 rows in cold Default, warm `ALL` and `SHUFFLE 1`,
+with 253 expected skips in each. #1443, #1599, #380, #871, #1217,
+#1228 and #1229 pass in each order. The targeted #1599 run takes
+77.59 ms including overlay load and cleanup. The host suite runs
+170 checks with nine optional skips.
+
+The shuffled batch records −249 Count in #822 against −245…−70,
+and 65 Count in #1556 against 25–26. Both cohorts execute before
+#1599 in that shuffle. Archived exact-main `632d49a` measured
+−254 Count in shuffled #822 with the same bound. Archived exact-main
+`7aa8944a` measured the identical 65 Count in `SHUFFLE 1` with a
+byte-identical installed #1556 sampler. The current main and candidate
+also have identical complete #1556 overlays. Both timing flags are
+retained at their existing bounds. Same-lease main `301bb0ec` holds both
+grades in all three orders and flags #1579 in the shuffled batch. #1579
+passes in all three candidate orders.
+[Earlier #822 qualification](rdp-raster.md#crp2-crossed-cpu-rows-during-mapped-raster-service)
+
+The scope, ROMs, ELF, source bundle and raw records are in
+`runs/3259fdbb7ffc1be0610b4cb3b62c7ed303c3f5bffa8d6ef204ac926dce092791`.
+The addressed handoff SHA-256 is
+`374f1afb3a77d3615a41cb7aae41eff44a6630a56391fe508c2746ab61ec207e`.
