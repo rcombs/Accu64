@@ -41,8 +41,8 @@ def metadata(cell):
 def decode(raw):
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (797, 0, 0):
-            raise ValueError("expected the #797 cross-bank cold mailbox")
+        if mailbox["id"] not in (733, 797) or mailbox["parameter"] or mailbox["status"]:
+            raise ValueError("expected the cross-bank cold mailbox")
     if len(raw) != HEADER.size + VISITS * CELLS * ROW.size:
         raise ValueError("wrong cross-bank packet size")
     fields = HEADER.unpack_from(raw)

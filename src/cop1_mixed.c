@@ -309,10 +309,6 @@ MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
     if (!accu_test_argument()) {
         accu_cop1_edges(result);
-        if (get_tv_type() == TV_NTSC && accu_has_timing(result)) {
-            accu_cop1_restore_timing();
-            cross_bank_loads(result);
-        }
         return;
     }
     accu_cop1_edges_discard();

@@ -160,12 +160,9 @@ static CLX_CODE void clx_measure(struct clx_row *row, uint32_t *code, uint32_t *
 
 static inline void clx_score_exact(struct accu_result *result, int32_t clocks, int32_t expected)
 {
-    /* The original #797 row reports Count units. Round a half-Count miss
-     * away from zero when forwarding it, while keeping exact clocks in RAW. */
-    const int32_t delta = clocks - expected;
-    if (delta)
-        accu_timing_check(result, expected / 2 + (delta + (delta > 0 ? 1 : -1)) / 2,
-                          expected / 2, expected / 2);
+    /* #733's original x2-Count result uses CPU-clock units as well. */
+    if (clocks != expected)
+        accu_timing_check(result, clocks, expected, expected);
 }
 
 static CLX_CODE void clx_score(struct accu_result *result, const struct clx_report *report)
@@ -201,10 +198,10 @@ static CLX_CODE void clx_capture(struct accu_result *result)
     (void)result;
     struct clx_report *const report = (void *)ACCU_SCRATCH(probe_packet);
     report->elapsed = TICKS_READ() - report->elapsed;
-    accu_probe_capture(COP1_EDGE_ID, report, sizeof *report);
+    accu_probe_capture(COP1_CROSS_BANK_ID, report, sizeof *report);
 }
 
-static CLX_CODE void cross_bank_loads(struct accu_result *result)
+CLX_CODE void accu_cop1_cross_bank(struct accu_result *result)
 {
     struct clx_report *const report = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const code = (void *)ACCU_SCRATCH(fill_end_code);
