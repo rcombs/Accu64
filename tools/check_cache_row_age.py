@@ -103,7 +103,8 @@ def decode(raw):
     failed, completed, arena, code, stack = h[3:8]
     vi, ri_initial, ri_final = h[8:22], h[22], h[23]
     errors = []
-    if (arena, code, stack) != (0x1d0000, 0x801da000, 0x801dac00):
+    # Older captures used the original beam-code cache slot.
+    if (arena, stack) != (0x1d0000, 0x801dac00) or code not in (0x801da000, 0x801de200):
         errors.append("Scratch placement")
     if (vi[0], vi[1], vi[2], vi[3], *vi[5:]) != (
             0, 0x1a6800, 320, 1023, 0x03e52239, 525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024):
