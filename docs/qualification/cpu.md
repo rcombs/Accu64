@@ -2726,3 +2726,153 @@ lower bound. Exact main at the same seed measured −236 Count.
 An earlier pre-grade boot of the same sweep, archived as
 `d30272cfccc1`, returned −252 Count. The result retains its original
 bound and is reported with both main controls.
+
+## MDU1 VR4300 multiply and divide timing
+
+[MDU1](../cpu.md#vr4300-multiply-and-divide-operand-timing) adds all twelve
+multiply and divide encodings to the existing #777 warmed timing test.
+Its 372 operand pairs each run six schedules in both reciprocal orders,
+plus twelve matched arithmetic-free controls per schedule and order.
+Every cold packet contains 4,608 visits. The two calibration captures
+agree on every reconstructed CPU-clock interval despite alternating
+Count halves. The ROM grades the calibrated absolute intervals and
+the signed intervals against each corresponding control.
+
+The measured integer costs match the NEC VR4300 manual's whole-pipeline
+timings. Its COP1 timing sections predict the ordinary rates, the
+finite two-clock cases, and the immediate-use interlock. The raw
+records independently test the exact operand boundaries and count
+the effect of an immediate MFC1 or DMFC1 in this layout.
+[NEC VR4300 manual, Table 3-12](https://hack64.net/docs/VR43XX.pdf#page=76) ·
+[Section 7.5.6, FPU execution time](https://hack64.net/docs/VR43XX.pdf#page=230) ·
+[Table 7-14, COP1 timing and interlocks](https://hack64.net/docs/VR43XX.pdf#page=233)
+
+The dense body issues 128 operations per visit. Subtracting the
+147-clock empty body gives the following signed CPU-clock costs.
+The final column includes each opcode's one issue clock.
+
+| Opcode | Dense minus empty, CPU clocks per batch | Effective CPU clocks per issue |
+| --- | ---: | ---: |
+| MULT, MULTU | +512 | 5 |
+| DMULT, DMULTU | +896 | 8 |
+| DIV, DIVU | +4,608 | 37 |
+| DDIV, DDIVU | +8,704 | 69 |
+| MUL.S | +128 or +512 | 2 or 5 |
+| MUL.D | +128 or +896 | 2 or 8 |
+| DIV.S | +128 or +3,584 | 2 or 29 |
+| DIV.D | +128 or +7,296 | 2 or 58 |
+
+All tested integer operand widths, source orders, signed extrema, zero
+divisors and signed minimum divided by −1 retain the corresponding
+integer timing in all six schedules. The immediate MFHI and MFLO arms
+and the four-instruction spaced controls have identical matched costs.
+Replacing four matched NOPs with independent ADDIU operations leaves
+the added arithmetic time unchanged in this aperture. The dependent
+final reads close before the Count triplet.
+
+For MUL.S and MUL.D, either signed zero or an exact power of two in
+either source selects the two-clock path. The neighbors of one and
+mixed significands stay in the ordinary band. This reproduces the
+MUL.S issue result from the independently published #775 signed-zero
+scope. For DIV.S and DIV.D the two-clock path appears with either sign
+of a zero numerator. Division by ±1 or other tested powers of two,
+equal nonzero operands, and exact or recurring nonzero quotients
+stay in the ordinary band.
+
+An immediately dependent MFC1 or DMFC1 adds one clock per operation
+relative to the matched independent register. Four intervening
+instructions absorb that dependency in this schedule. The raw report
+keeps full FCSR and the actual HI/LO or COP1 result witnesses.
+Finite, nontrapping COP1 timing is measured here. Timing of
+NaN, infinity, subnormals, zero divisors and exception delivery has
+no qualified bound from this sweep. #1802–1803 retain the independent
+functional exception observations.
+
+### Single-operation issue to use
+
+The same test also measures 28 representative operand pairs in six
+short schedules and both orders. This adds 480 visits with controls.
+The opening Count stamp is four scheduled clocks before issue. The
+immediate-use body then issues one arithmetic instruction, reads its
+result into a GPR, uses that GPR, and takes the closing stamp. The
+table gives the measured interval from issue to that stamp. The
+arithmetic-free immediate control takes three clocks in the same
+coordinates. The issue-only body closes at the same PC. Its final
+dependent architectural read occurs after the timestamp triplet.
+
+| Opcode | Immediate issue to close, CPU clocks | Issue-only, CPU clocks |
+| --- | ---: | ---: |
+| MULT, MULTU | 7 | 7 |
+| DMULT, DMULTU | 10 | 10 |
+| DIV, DIVU | 39 | 39 |
+| DDIV, DDIVU | 71 | 71 |
+| MUL.S | 5 or 8 | 4 or 7 |
+| MUL.D | 5 or 11 | 4 or 10 |
+| DIV.S | 5 or 32 | 4 or 31 |
+| DIV.D | 5 or 61 | 4 or 60 |
+
+The HI/LO transfers introduce no resolved wait beyond the delay
+seen by independent instructions. For COP1, transferring a preseeded
+independent FPR produces the issue-only interval, and transferring
+the operation's result costs one additional clock. The dependency
+cost disappears with four intervening slots. The measured end point
+includes the transfer and first GPR use. Internal result publication
+during the shared issue stall remains unresolved. The dense and one-operation paths grade the three-clock
+drain against the observed closing half phase.
+
+Both calibration boots reported the same CPU-clock elapsed and
+signed contrasts for all 5,088 visits. Raw Count endpoints and their
+half phases are retained. The scored ROM warms only the instruction
+lines that contain the timing windows. The producer, consumer and
+Count stamp PCs within each pair are fixed in scratch.
+
+With reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+ares preserved all 5,088 functional observations. It matched 3,864
+of 4,464 signed batch contrasts and 206 of 336 signed single-operation
+contrasts. It reproduced the integer timing and missed the immediate
+COP1 transfer wait and several operand-dependent COP1 classes.
+Mupen matched 400 batch and 60 single-operation contrasts. Its
+integer bodies advanced with the same elapsed clocks as their
+arithmetic-free controls. In 636 visits it returned FCSR zero where
+both consoles returned `0x1004` for an inexact result. The result
+bits still matched. The archive includes exact native packets,
+component pins and the independently joined signed results.
+
+The manual's documented timing classes predicted all 4,464 signed
+batch contrasts and all 336 signed single-operation contrasts in the
+independent cold holdout. The measured issue-to-close intervals also
+fix the contribution of the fixture's result transfer and first GPR
+use. The new development guidance makes these documented predictions
+the starting point for subsequent test designs.
+
+The scored holdout used ROM
+`ac4fad3115d7eb4b52c4fbaf9e4f46c61cd623413fe59f400fa72a5ce4ce01d3`.
+All 5,088 visits passed in 174.06 ms of guest time. An earlier holdout
+had a cold instruction fetch at the final drain stamp in spaced
+single-operation arms, while its measured issue intervals agreed.
+The final prewarm covers that stamp as well as the measurement
+window. The timed instructions and their scratch addresses match
+the calibration images.
+
+Cold Default, warm `ALL`, and `SHUFFLE 1` on the integrated
+ROM each completed 1,354 rows with 249 expected skips. The
+existing #775 and #777 results passed in every batch. The complete
+`RUN 777` took 196.63 ms with an overlay transition from group 61
+to group 2. MDU1 itself took 174.06 ms by guest Count. The host
+suite ran 170 checks with nine optional skips.
+
+The full-suite comparison used candidate source
+`a0352bfe49191b9bdf73f7e6a7c3c26b048ea4f0` and exact main
+`fdb9845c90bf62c8efe4be1a7aa5738c24c55adf` in the same console
+lease. The candidate's cold #817 result of +75 Count against
+an upper limit of +64 also occurred on exact main under the
+focused #817 repeat. Its warm #1443 result of −3 Count equals
+the same-lease warm main result. The candidate's cold #1443
+result of −3 also matches the independently archived cold main
+`8099593e` in the #775 qualification. The #817 and #1443
+overlay contents and load destinations are identical to current
+main. The inherited misses keep their existing timing grades.
+
+The addressed handoff SHA-256 is
+`966bf358cdf75c1247182cce92252ec4feecf495837b9981a4032c69df76607d`.
