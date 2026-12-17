@@ -75,29 +75,7 @@ _Static_assert(END < PRIMER && PRIMER + 128 < COLOR - 32 && COLOR + PIXELS * 2 +
     X + 1 + 4 * (MAX_ROWS - 1) + 16 < PITCH && Y + MAX_ROWS < LINES,
     "DSW2 disjoint surfaces, split placement and bounded edge motion");
 
-static volatile uint32_t *const vi = (void *)0xa4400000;
-static volatile const uint32_t *const ri = (void *)0xa4700010;
-static volatile const uint32_t *const ai = (void *)0xa4500000;
-static volatile const uint32_t *const pi = (void *)0xa4600010;
-static volatile const uint32_t *const si = (void *)0xa4800018;
-
-static inline uint32_t *cached(uint32_t address)
-{
-    return (void *)(uintptr_t)(address | 0x80000000u);
-}
-
-static uint32_t hash(const volatile uint32_t *w, unsigned count)
-{
-    uint32_t h = 2166136261u;
-    for (unsigned i = 0; i < count; ++i)
-        h = (h ^ w[i]) * 16777619u;
-    return h;
-}
-
-static bool quiet(void)
-{
-    return (*sp_status & 0xd) == 1 && !ai[1] && !(ai[3] & 0xc0000000u) && !((*pi | *si) & 3);
-}
+#include "rdp_split_depth_setup.inc"
 
 static uint32_t clear_depth(const struct row *r, unsigned y)
 {
@@ -118,51 +96,6 @@ static void init_plane(const struct row *r, uint32_t address)
             plane[8 + y * PITCH / 2 + x] = value * 0x10001u;
     }
     data_cache_hit_writeback_invalidate(plane, PIXELS * 2 + 64);
-}
-
-static bool setup_video(void)
-{
-    static const uint32_t mode[] = {
-        0x13016, SCAN, PITCH, 1023, 0, 0x03e52239, 525, 3093, 0x0c150c15,
-        0x006c02ec, 0x002501ff, 0x000e0204, 512, 1024,
-    };
-    uint32_t *const tex = cached(TEXTURE), *const scan = cached(SCAN);
-    for (unsigned i = 0; i < 16; ++i)
-        tex[i] = 0xd687d687;
-    for (unsigned i = 0; i < PIXELS / 2; ++i)
-        scan[i] = 0x39cf39cf;
-    data_cache_hit_writeback(tex, 64);
-    data_cache_hit_writeback(scan, PIXELS * 2);
-    vi[0] = 0;
-    for (unsigned i = 1; i < sizeof mode / sizeof *mode; ++i)
-        if (i != 4)
-            vi[i] = mode[i];
-    dma_barrier();
-    return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
-}
-
-static bool prime(void)
-{
-    const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
-    const uint32_t list[] = {
-        0xe7000000, 0, 0xed000000, (PITCH * 4 << 12) | LINES * 4,
-        0xff100000 | (PITCH - 1), COLOR, 0xfe000000, ZBUF, MODE_HI, MODE_LO,
-        0xfd100007, TEXTURE, 0xf5100000, 0x07000000,
-        0xe6000000, 0, 0xf3000000, 0x07007000, 0xe7000000, 0,
-        0xf5100400, 0x00080200, 0xf2000000, 0x0001c000,
-        0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner, 0xe9000000, 0,
-    };
-    memcpy(cached(PRIMER), list, sizeof list);
-    data_cache_hit_writeback(cached(PRIMER), sizeof list);
-    dma_barrier();
-    dpc[DPC_START] = PRIMER;
-    dpc[DPC_END] = PRIMER + sizeof list;
-    dma_barrier();
-    const bool done = accu_rdp_wait_dp();
-    *mi_mode = 0x800;
-    dma_barrier();
-    return done && dpc[DPC_CURRENT] == PRIMER + sizeof list &&
-        !(dpc[DPC_STATUS] & DPC_IDLE) && !(*mi_interrupt & MI_DP);
 }
 
 static void generate(struct row *r)
@@ -252,60 +185,7 @@ static void inspect(struct row *r)
         r->flags |= BAD_RENDER;
 }
 
-static void capture(struct row *r)
-{
-    if (!quiet() || !prime()) {
-        r->flags = BAD_SETUP;
-        return;
-    }
-    init_plane(r, COLOR);
-    init_plane(r, ZBUF);
-    generate(r);
-    const bool irq = r->observer == IRQ;
-    WORK = (struct pipe_sample){
-        .start = START, .end = END, .port = irq ? (uintptr_t)mi_interrupt : (uintptr_t)&dpc[DPC_CURRENT],
-        .mask = irq ? MI_DP : 0xffffff, .targets = irq ? 1 : TP_CUTS,
-        .target = {irq ? MI_DP : START + 8, START + TRI_BYTES / 2, START + TRI_BYTES,
-                   START + (DRAWS / 2) * TRI_BYTES, END - 8, END},
-    };
-    r->ri_before = *ri;
-    r->sp_before = *sp_status;
-    ((void (*)(struct pipe_sample *))CODE)(&WORK);
-    r->sample = WORK;
-    const bool drained = accu_rdp_wait_dp();
-    r->start = dpc[DPC_START];
-    r->end = dpc[DPC_END];
-    r->current = dpc[DPC_CURRENT];
-    r->status = dpc[DPC_STATUS];
-    r->pending = *mi_interrupt;
-    r->sp_after = *sp_status;
-    if (drained && !(r->status & DPC_BUSY))
-        r->ri_after = *ri;
-    *mi_mode = 0x800;
-    dma_barrier();
-    r->ack = *mi_interrupt;
-    if (!drained || r->start != START || r->end != END || r->current != END ||
-            (r->status & DPC_IDLE) || !(r->pending & MI_DP) || (r->ack & MI_DP) || !quiet())
-        r->flags |= BAD_DPC;
-    const struct pipe_sample *const s = &r->sample;
-    if ((s->previous & 0x3fe) != PRESS_BEAM - 2 || (s->beam & 0x3fe) != PRESS_BEAM ||
-            s->edge_hi - s->edge_lo >= 128 || s->offer_lo - s->edge_hi < PRESS_LAUNCH ||
-            s->offer_lo - s->edge_hi >= PRESS_LAUNCH + 32 || s->offer_hi - s->offer_lo >= 64 ||
-            r->sp_before != r->sp_after || !(r->ri_before & r->ri_after & 0x20000))
-        r->flags |= BAD_PHASE;
-    if (s->seen != s->targets || !s->polls || s->endpoint_end != END)
-        r->flags |= BAD_DPC;
-    for (unsigned i = 0; i < s->seen; ++i) {
-        const struct pipe_cut *const cut = &s->cuts[i];
-        if ((cut->first.value & s->mask) < cut->target ||
-                (cut->last.hi && (cut->last.value & s->mask) >= cut->target) ||
-                cut->target != s->target[i] || cut->first.hi - s->offer_hi >= TP_LIMIT ||
-                (!irq && (cut->first.value > END || (cut->first.value & 7))))
-            r->flags |= BAD_DPC;
-    }
-    if (!(r->flags & BAD_DPC))
-        inspect(r);
-}
+#include "rdp_split_depth_capture.inc"
 
 static void check_pairs(struct packet *p)
 {
