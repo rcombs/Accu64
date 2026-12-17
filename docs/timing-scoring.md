@@ -90,6 +90,9 @@ scopes of a shared row may have only functional or observed results.
 
 ## Suite audit
 
+For workloads that retain measurements without grading the underlying
+behavior or timing, see the [in-ROM validation audit](validation-audit.md).
+
 The suite-wide audit covers the ROM graders and shared include files,
 including on-demand scopes. It moves quantitative reference bands and
 latency/throughput contrasts out of Exact in these families:

@@ -17,12 +17,52 @@ Add new hardware tests to the main Accu64 ROM. A separate ROM or a new
 build-time configuration setting requires explicit approval from a human
 maintainer.
 
-Score hardware behavior in the ROM whenever the console can observe it.
-Report the verdict in the test's result row so the suite can score the
-test without a host decoder. Carry failed arm checks into the reported
-verdict even when the arm completed. Include the qualified timing,
-ordering, payload, and control checks that define the test's outcome.
-Put the scoring after measurement when it uses retained samples.
+Turn reproducible, console-visible findings into in-ROM regression checks
+when adding or extending a hardware workload, including a diagnostic scope.
+Score as much of the behavior as the fixture can qualify on original
+hardware. This includes intermediate register and payload values, event
+ordering, and timing, as well as the final state. A test must expose each
+advertised check through a result row that an emulator can run and interpret
+without a host decoder or reference capture. Carry failed arm checks into
+the verdict even when the arm completed. A missing required sample, failed
+control, or insufficient phase match must prevent a passing result.
+
+For timing, reproduce the result on independent original-console runs with
+documented starting state, controls, and sample requirements. Score the
+qualified absolute bands and signed contrasts that distinguish the behavior,
+using the measured phase and uncertainty. Apply the rules after collecting
+the retained samples so grading cannot perturb the measurement. Keep raw
+samples, units, and arm identifiers available for diagnosis. Document the
+evidence for each bound and any conditions still needed to grade a finding.
+Exploratory measurements may remain observations where the evidence cannot
+yet support a repeatable verdict. Score the checks that are already qualified
+in the same workload or in a compact companion case.
+
+### Default suite eligibility
+
+Every new test or added validation case that completes in **under 200 ms**
+and is safe to run automatically must run in **Default** with the standard
+catalog settings whenever its required hardware is present. The default
+path must execute the new checks without a parameter or catalog opt-in.
+Measure the complete case on original hardware in the suite, including overlay
+load, setup, retries, grading, and cleanup. For shared measurements, measure
+the whole cohort. Startup countdown and diagnostic export are outside the
+case. Check cold Default and warm and reordered runs. Document the measured
+time, required hardware or region, and recovery behavior in the qualification
+record.
+
+Safe cases must have bounded waits and recover without leaving active DMA,
+wedged devices, or altered state for the next test. Review whether a single
+bus transaction, a device command, or a failure during cleanup can hang the
+console even with a bounded CPU polling loop. Keep genuinely unsafe cases
+under explicit selection. When the full workload takes too long, needs an
+external fixture, or can hang, extract a safe and repeatable automatic case
+for any behavior that can be exercised independently within the budget.
+Retain the full diagnostic under its existing selection path where applicable.
+Document the concrete reason for any case that requires explicit selection.
+See [batch configuration](#batch-configuration) for the runner's suite policies.
+
+### Reporting and diagnostics
 
 Keep behavior and timing verdicts distinct. A test that checks both must
 report an exact mismatch only when a functional check fails. When behavior
@@ -54,13 +94,16 @@ integers that users must decode or traverse.
 
 Export raw packets for diagnostics and comparisons between independent
 captures. When migrating or changing a fixture, review any existing
-`--check` and `--check-timing` modes for checks the ROM can perform.
-Replay relevant captures and qualify the integrated measurement on
-original hardware before adopting standalone timing bands. Use host-side
-assertions for observations outside the console's view, such as the
-bytes actually sent by an external controller fixture.
+`--check` and `--check-timing` modes for checks the ROM can perform. Replay
+relevant captures and qualify the integrated measurement on original hardware
+before adopting standalone timing bands. Use host-side assertions for
+transport integrity, comparisons between independent captures, and signals
+outside the console's view, such as the bytes actually sent by an external
+controller fixture.
 For controller tests, document the expected input and have the ROM
 verify that it detected that input before scoring the behavior under test.
+See the [in-ROM validation audit](validation-audit.md) for existing gaps
+and compact cases to qualify.
 
 ## Build locally
 
