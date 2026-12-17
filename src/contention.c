@@ -80,13 +80,16 @@ static uint32_t saved_sp_mem, saved_sp_dram, saved_pi_mem, saved_pi_cart, saved_
 static bool saved_pi_irq;
 static unsigned owned, inflight, command_bytes, audio_bytes, pixel_words;
 static unsigned pending_drain;
-uint32_t volatile accu_mix_launched;
+/* The sampler reads and writes this word between device offers. Keep its
+ * cache index and RDRAM page offset fixed as the registry grows. */
+#define mix_launched (*(volatile uint32_t *)ACCU_SCRATCH(contention_launched))
+ACCU_SCRATCH_CHECK(contention_launched, sizeof(uint32_t), _Alignof(uint32_t));
 static bool in_kernel;
 static unsigned slot_extra;
 
 static unsigned launched_units(void)
 {
-    unsigned bits = accu_mix_launched;
+    unsigned bits = mix_launched;
     return (bits & 1 ? DP : 0) | (bits & 2 ? AI : 0) | (bits & 4 ? slot_extra : 0);
 }
 
@@ -302,7 +305,7 @@ static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
     if (!wait_line(line - 2) || !wait_line(line)) return 1;
     unsigned before_line = vi[4] & 0x3fe;
     slot_extra = extra;
-    accu_mix_launched = 0;
+    mix_launched = 0;
     in_kernel = true;
     if (p->long_window) accu_contention_load_long(s); else accu_contention_load(s);
     inflight = launched_units();
