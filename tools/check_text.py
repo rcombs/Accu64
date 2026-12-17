@@ -19,6 +19,7 @@ EXPANSION_IDS = frozenset({387, 389, 390, 391, 858, 1035, 1036, 1037, 1044, 1045
 TEST_POLICY = json.loads((Path(__file__).resolve().parent / "data/test_policy.json").read_text())["tests"]
 # Keep historical IDs above for archived ROMs; current policies belong to descriptors.
 ON_DEMAND_IDS |= frozenset(row["id"] for row in TEST_POLICY if row["on_demand"])
+EXPANSION_IDS |= frozenset(row["id"] for row in TEST_POLICY if row["expansion"])
 FAST_SKIP_IDS = frozenset(row["id"] for row in TEST_POLICY if row["flags"] & 2)
 HISTORICAL_FAST_SKIP_IDS = frozenset(range(412, 416)) | frozenset(range(824, 836))
 
@@ -94,9 +95,9 @@ def issues(rows, allowed_boot=(), allow_fast=False, require_reset_vi=False):
             continue  # The selected loader or video region cannot supply this boot fixture.
         if id in (589, 590) and kind == "SKIPPED" and values == (0x2000000, 0, 0):
             continue  # No recognized cartridge EEPROM.
-        if (id == 1158 and kind == "SKIPPED" and values == (0x10000000, 0, 0)
+        if (kind == "SKIPPED" and values == (0x10000000, 0, 0)
                 and tv_type in (("OBSERVED", (0, 0, 0)), ("OBSERVED", (2, 0, 0)))):
-            continue  # The visible resume fixture uses NTSC scanout.
+            continue  # The fixture declares a region restriction and the TV type is non-NTSC.
         if base_ram and id in EXPANSION_IDS and kind == "SKIPPED" and values == (0x200000, 0, 0):
             continue
         if (allow_fast and (id in FAST_SKIP_IDS or id in HISTORICAL_FAST_SKIP_IDS)
@@ -138,14 +139,14 @@ def changed_outcomes(reference, candidate):
 
 def timing_observations(rows):
     for test_id, (kind, values, name) in rows.items():
-        if kind != "OBSERVED":
+        if kind not in ("OBSERVED", "TIMING_MATCH"):
             continue
-        if 412 <= test_id <= 416:
+        if kind == "OBSERVED" and 412 <= test_id <= 416:
             yield test_id, None, values[0], name
-        elif 520 <= test_id <= 529:
+        elif kind == "OBSERVED" and 520 <= test_id <= 529:
             word = values[0]
             yield test_id, word >> 24, word & 0xFFFFFF, name
-        elif 570 <= test_id <= 574 or 580 <= test_id <= 584:
+        elif kind == "OBSERVED" and (570 <= test_id <= 574 or 580 <= test_id <= 584):
             word = values[0]
             yield test_id, word >> 24, word & 0xFFFFFF, name
         elif 900 <= test_id <= 998 or 700 <= test_id <= 798 and name.startswith("mem."):
@@ -153,19 +154,20 @@ def timing_observations(rows):
             slot = test_id - (900 if test_id >= 900 else 700)
             delta = (slot <= 71 and slot % 6 >= 4 or
                      slot >= 75 and (slot - 75) % 6 >= 4)
-            if delta and word & 0x80000000:
+            if kind == "OBSERVED" and delta and word & 0x80000000:
                 word -= 1 << 32
             yield test_id, "memory", word, name
         elif name.startswith("refresh.") and (1100 <= test_id <= 1129 or 1200 <= test_id <= 1229):
             word = values[0]
-            if (test_id - (1200 if test_id >= 1200 else 1100)) % 6 >= 4 and word & 0x80000000:
+            if (kind == "OBSERVED" and (test_id - (1200 if test_id >= 1200 else 1100)) % 6 >= 4
+                    and word & 0x80000000):
                 word -= 1 << 32
             yield test_id, "memory", word, name
         elif 800 <= test_id <= 853 or 860 <= test_id <= 889:
             word = values[0]
             delta = (800 <= test_id <= 847 and (test_id - 800) % 6 >= 4
                      or 860 <= test_id <= 883 and (test_id - 860) % 6 >= 4)
-            if delta and word & 0x80000000:
+            if kind == "OBSERVED" and delta and word & 0x80000000:
                 word -= 1 << 32
             yield test_id, "memory", word, name
 
