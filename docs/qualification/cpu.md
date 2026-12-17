@@ -3057,3 +3057,65 @@ ROMs. Earlier original-console cold comparisons also observed
 
 The addressed handoff SHA-256 is
 `5d64f6abdcc456ed9b1e7c89ef5b34b22f8b9b9af7bf0bbe5813fdafb4ee9f8b`.
+
+## DPH1 dirty refill return and page handoff
+
+[DPH1](../cpu.md#dirty-refill-return-and-page-handoff) runs as #1580
+in NTSC Default. Two independent direct SummerCart64 boots of
+`1fc12922266f180f719a6e14693e9b4113d11ebc6922613e05b51c000e14d2e6`
+passed all 768 visits and the in-ROM timing grade. The raw packet
+SHA-256 values are `d4eea4e0e230c2f749cff5a2c940af04401bd5d9b254a22327c91b7adb6045e5`
+and `647c12ba04955f07128c3505af0b3136eee7c7a79fa0ff24950dc60e0f3b774a`.
+Each boot has 384 intersecting pair/prefix RI apertures. The
+openings are 274–279 Count from their upper RI edge bound and
+304–311 from the lower bound. Both VI_CURRENT witnesses are zero.
+
+The first miss takes 34–35 CPU clocks. The phase-matched change
+from dirtying its victim is zero at every gap. The second miss's
+victim-page minus demand-page contrast is +7…+8 CPU clocks
+(+3…+4 Count) with a clean first victim and −11…−10 clocks
+(−6…−5 Count) with a dirty first victim. The sign holds
+through the 48-clock gap.
+
+| NOP gap | Second miss, demand page, CPU clocks | Second miss, victim page, CPU clocks |
+| ---: | ---: | ---: |
+| 0, first victim dirty | 70–71 | 60 |
+| 12, first victim dirty | 58–59 | 48 |
+| 24, first victim dirty | 46–47 | 36 |
+| 32–48, first victim dirty | 44–45 | 34–35 |
+
+The decline from the first dirty victim ends between the 24-
+and 32-clock gaps. Dirtying the second victim at gaps 0 and 12
+leaves the first two intervals at their single-dirty values.
+The extra cost appears at the trailing miss. It adds +28…+29 CPU
+clocks (+14…+15 Count) with the second demand on the demand page,
+or +21 clocks (+10…+11 Count) with it on the victim page.
+[VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+On reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both engines complete all 768 visits and agree with the data,
+tag and CPU phase guards. Their static RI bank bit fails the
+physical anchor. In the resulting unaligned raw intervals,
+both take 48 CPU clocks for the first miss and give zero page
+contrast. At gap zero, ares and Mupen take 71 and 72 clocks for
+the dirty second miss on either page. Both reach 48 by gap 24.
+
+Cold Default, warm `ALL`, and `SHUFFLE 1` on the candidate each
+completed 1,358 rows with 249 expected skips and passed #1580.
+The targeted runs took 127.20–127.33 ms including overlay load
+and cleanup. The guest intervals were 124.12–124.94 ms. The
+184-visit DTI1 and 164-visit RSO1 holdouts both passed their
+original timing grades. The host suite ran 170 checks with nine
+optional skips.
+
+The candidate's #1556 cold-refill outliers were +43…+45 Count and
+same-lease exact main `fd83f2be` reproduced +45. The #1556 overlay
+is byte-identical across the two builds. The candidate also recorded
+the previously measured #1443 PI outlier of −3 Count and #822
+mixed-device outlier of −249 Count. The warm #870 short SI case gave
+−283 Count. The same pre-grade #870 sweep in original-console archive
+`973d65e23ae1` reached −303 Count with its existing workload.
+
+The addressed handoff SHA-256 is
+`b9634fa89453c2f9d9745e900780802ecb14e1b18e4945e4e6318aa66f93226b`.
