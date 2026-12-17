@@ -7564,3 +7564,95 @@ candidate's reordered batch reports zero issues.
 
 The addressed handoff SHA-256 is
 `93d1c9c3441c540cbc1f18010bf0f9aec0a67cf212dd8b966121c977a53da6e9`.
+
+## MWF1 mixed CPU walk with frozen and live graphics service
+
+The [MWF1 scope](../rdp.md#mwf1-mixed-cpu-walk-with-drained-frozen-and-live-graphics)
+passes all 112 visits on each of two independent direct SummerCart64
+cold boots with an Expansion Pak. The ROM SHA-256 is
+`de1748f42f9d0b23b4334c9d679831a53f4365af68e6b651872b3b38d26bbc41`.
+The raw packet SHA-256 values are
+`d9e243cf6a794ff0e073ae926033fd27451bcd018ef79f8436ce9af682e80f32`
+and `d4210cb170f909997f5e74eed5696ee76f27f254c8d8c4e42574c563423191cb`.
+The cached load PC is `0x801ea27c` and the call PC is `0x801ea2c0`.
+The physical I/D lines start at `0x420000` and `0x422800`, with
+same-index alternatives at `0x424000` and `0x424800`.
+Every frozen visit has END at START+11,272 and CURRENT at START+240
+with DPC_STATUS `0x162` at both cuts. The first covered color and
+depth words remain clear at the pre-thaw observer. After thaw, all
+render, payload, tag, backing and IRQ acknowledgement witnesses pass.
+
+All eight full mixed comparisons per video condition share
+intersecting CPU issue apertures. The signed ranges below are in
+CP0 Count. The interaction subtracts both individual delays from
+the joint delay. Resident arms take 922–923 Count across all
+backgrounds.
+
+| Mixed walk contrast | H_START closed | Visible scanout |
+| --- | ---: | ---: |
+| Frozen minus drained | 0…+16 | −29…+29 |
+| Raster minus drained | +424…+524 | +824…+924 |
+| SP minus drained | +873…+956 | +917…+1,020 |
+| Joint minus drained | +1,114…+1,233 | +1,333…+1,655 |
+| Joint interaction | −271…−181 | −527…−251 |
+| SP with drained NOPs minus drained NOPs | +875…+956 | +896…+1,091 |
+
+The visible joint interaction is −527…−251 in the forward order
+and −415…−292 in reverse. The closed-H_START interaction is
+−271…−183 forward and −244…−181 in reverse. The 62-Count shift
+retains the same signs. In the visible arms, raster adds +2…+21
+Count to the first dependent return and 0…+10 through its
+successor. SP alone changes these intervals by −1…+20 and
+0…+14 Count, respectively.
+
+The earlier exact 1299af90 pair preserves the calibration residual.
+One forward, shifted, visible SP-only walk takes 5,554 Count. Its
+late interval grows after the same four traced accesses seen in
+a 5,251-Count visit. That cohort has common realized apertures and
+RI-before values, an SP-only delay of +1,323 Count, and a joint
+interaction of −859. The final visible timing grade includes this
+hardware result and preserves the distinction from zero interaction.
+
+For the mixed visible raster arm, terminal CURRENT is
+106,751…107,185 Count after END and raw MI.DP is
+109,944…110,357. With concurrent SP these brackets move to
+111,149…111,935 and 114,430…115,195. Under closed H_START
+the corresponding terminal and MI ranges are 90,967…91,313
+and 93,808…94,134 for raster, and 94,576…95,000 and
+97,418…97,734 for joint. These are observed Count brackets
+with sparse post-walk polling.
+
+With reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+ares passes all 112 functional visits and misses the live
+timing grade. Closing H_START gives +160…+161 Count for frozen
+minus drained in the mixed walk. Visible raster adds +144…+145
+and SP alone gives −1…+1. Mupen completes all visits with the
+settled data and guard witnesses. Its DPC reaches terminal by
+the last CPU cut in each live raster visit, and the mixed SP
+visits reach the SP interrupt before that cut.
+
+Compact Default #1587 passes all seven visits on cold autostart ROM
+`a80f5680f2df0f38c4039bfda0b6197907331a9bca2a853a62767bd2b2174336`.
+The guest interval is 167.80 ms. The mixed frozen-minus-drained
+contrast is −26 Count and the joint interaction is −331 Count.
+The packet SHA-256 is
+`ba6bff7af580cec6c4ea0ee544e848da4e4224d41d37a04a6e0ecce0b4d2efac`.
+Cold Default, warm `ALL` and `SHUFFLE 1` each return 1,365 rows
+with 252 expected skips and a timing match for #1587. Targeted
+`RUN 1587` measures 175.63 ms including overlay load and cleanup,
+with 167.69 ms of guest setup and measurement. The host suite
+runs 170 checks with nine optional skips.
+
+The candidate's warm #1443 PI deviation is −3 Count, matching the
+previous VCS1 qualification. The PI payload base is `0x69000` in
+both ROMs. Shuffled #822 measures −255 Count, within the earlier
+−257…−249 Count outliers on original hardware. Exact main
+`76632ecc` completes the same-lease cold, warm and shuffled runs
+with 1,363 rows and 251 expected skips each. It measures −236
+Count in shuffled #822, 43 Count in warm #1556, and 795 Count in
+shuffled #1573. The candidate passes #1556 and #1573. The installed
+MCR1 overlay bytes are identical on the two ROMs.
+
+The addressed handoff SHA-256 is
+`9d4717e8218504bae61160831fd2a6b3a7a5c9128b0b68355efd75b17dfe8bfc`.
