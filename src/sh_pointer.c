@@ -334,21 +334,22 @@ static void score_visit(struct accu_result *result, volatile struct shp_packet *
                 }
             }
             if (group[LOAD] && group[STORE_ONE] && !group[LOAD]->visible) {
-                /* Reciprocal cold captures include a one-clock change at
-                 * the two-record cut with the RI bank bit reversed. */
-                static const int8_t sh_delta[STATES][LENGTHS] = {
-                    [WARM] = {0, 0, 0}, [COLD] = {3, 5, 24}, [DIRTY_ALIAS] = {3, 2, 3},
-                    [COLD_SOURCE] = {0, -1, -1},
+                /* Original-console extrema across reciprocal cold runs.
+                 * The paired openings have a common horizontal aperture
+                 * but the RI bank bit can differ. Leave a clock of margin
+                 * on each miss contrast, as for the absolute bands. */
+                static const int8_t measured[STATES][LENGTHS][2] = {
+                    [WARM] = {{0, 0}, {0, 0}, {0, 0}},
+                    [COLD] = {{3, 4}, {5, 6}, {24, 25}},
+                    [DIRTY_ALIAS] = {{2, 4}, {2, 3}, {3, 4}},
+                    [COLD_SOURCE] = {{0, 0}, {-1, 0}, {-1, 0}},
                 };
-                static const uint8_t sh_range[STATES][LENGTHS] = {
-                    [WARM] = {0, 0, 0}, [COLD] = {1, 2, 2}, [DIRTY_ALIAS] = {1, 2, 1},
-                    [COLD_SOURCE] = {1, 2, 2},
-                };
-                const int32_t low = sh_delta[state][len], width = sh_range[state][len];
+                const int32_t low = measured[state][len][0], high = measured[state][len][1];
+                const int32_t margin = state != WARM;
                 const int32_t delta = (int32_t)group[STORE_ONE]->clocks - (int32_t)group[LOAD]->clocks;
                 if (!apertures_overlap(group[STORE_ONE], group[LOAD]))
                     packet->flags |= BAD_PAIR;
-                accu_timing_check(result, delta, low, low + width);
+                accu_timing_check(result, delta, low - margin, high + margin);
                 if (state != WARM) {
                     for (unsigned shape = LOAD; shape <= STORE_ONE; ++shape) {
                         const uint16_t *band = empty_lw_sh[state][len][shape - LOAD];
