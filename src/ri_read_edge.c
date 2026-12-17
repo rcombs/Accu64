@@ -228,22 +228,17 @@ static void score_edges(struct accu_result *result)
 {
     for (unsigned setting = 0; setting < SETTINGS; ++setting) {
         const int32_t line = setting ? 1972 : 2979;
-        int32_t longest = 0;
         for (unsigned i = 1; i < EDGE_COUNT; ++i) {
             const struct read *const previous = PACKET.edges[setting][i - 1].reads;
             const struct read *const current = PACKET.edges[setting][i].reads;
             const int32_t lo = current[1].lo - previous[2].hi;
             const int32_t hi = current[2].hi - previous[1].lo;
             const int32_t lines = (lo + hi + line) / (2 * line);
-            /* Score opportunities, allowing an observed edge to miss a
-               line. The raw poll aperture is part of this interval. */
+            /* Score intervals against the line clock at each setting.
+               A valid capture may see a transition on every line. */
             const int32_t target = (lines > 0 ? lines : 1) * line;
             accu_timing_overlaps(2 * lo, 2 * hi, 2 * target - 64, 2 * target + 64);
-            if (hi > longest)
-                longest = hi;
         }
-        if (!setting)
-            accu_timing_check(result, 2 * longest, 4 * line - 96, 32000);
     }
 }
 

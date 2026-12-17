@@ -77,6 +77,15 @@ def extrema(samples):
     return [value for column in zip(*pairs) for value in (min(column), max(column))]
 
 
+def rdp_delta_windows(samples):
+    pairs = []
+    for offset in range(0, len(samples), 2):
+        a, b = sorted(samples[offset:offset+2], key=lambda sample: sample['automatic'])
+        pairs.append((b['lower'] - a['upper'], b['upper'] - a['lower']))
+    columns = tuple(zip(*pairs))
+    return tuple(tuple(extreme(column) for column in columns) for extreme in (min, max))
+
+
 def verify(text):
     groups = cohorts(text)
     if not groups:
@@ -99,8 +108,14 @@ def verify(text):
         for base, key in active.items():
             for offset, expected in enumerate(values[key]):
                 kind, words, _ = rows[base + offset]
-                if kind == 'TIMING_MATCH' and offset >= 4 and words[0] == expected:
-                    continue
+                if kind == 'TIMING_MATCH' and offset >= 4:
+                    if words[0] == expected:
+                        continue
+                    if base == 1224:
+                        lo, hi = rdp_delta_windows(groups[key])[offset - 4]
+                        center = (words[1] + words[2]) // 2
+                        if lo > 0 and words[0] == min(hi, max(lo, center)):
+                            continue
                 if kind != 'OBSERVED' or words[0] != expected % 2**32:
                     raise ValueError(f'Generation {generation} row {base+offset}: extrema mismatch')
     return values

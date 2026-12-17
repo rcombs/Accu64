@@ -969,7 +969,7 @@
     {"id": 1359, "name": "memory.rdram-mode-access", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1360, "name": "vi.cadence-full", "flags": 65, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1361, "name": "cpu.dcache-index-writeback-spacing", "flags": 0, "on_demand": true, "expansion": false, "observation": false},
-    {"id": 1362, "name": "cpu.dcache-short-refill-history", "flags": 1, "on_demand": true, "expansion": true, "observation": false},
+    {"id": 1362, "name": "cpu.dcache-short-refill-history", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 1400, "name": "vi.mmio-read-clock", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1401, "name": "ai.mmio-read-clock", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1402, "name": "ai.fifo-retrace-phase", "flags": 19, "on_demand": false, "expansion": false, "observation": false},

@@ -97,6 +97,6 @@ ACCU_TEST_TABLE(accu_cache_victim_tests) = {
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 3, "cpu.dcache-victim-phase", accu_cache_phase, .flags = ACCU_TEST_QUIET),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 4, "cpu.dcache-victim-admission", accu_cache_admission, .flags = ACCU_TEST_QUIET),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 5, "cpu.dcache-victim-history", accu_cache_history, .flags = ACCU_TEST_QUIET),
-    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", cache_short_profile, .on_demand = true, .expansion = true, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1362},
+    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", cache_short_profile, .on_demand = true, .expansion = true, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1362},
     {0},
 };

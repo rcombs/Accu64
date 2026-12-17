@@ -852,7 +852,8 @@ timeout:
 
 /* The one-entry mailbox contains token 1 when the graphics receive begins. */
 enum { RECEIVE_EARLY, RECEIVE_INSIDE, RECEIVE_BOUNDARY, RECEIVE_ARMS };
-enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100, RECEIVE_BOUNDARY_WORK = 3600 };
+enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100, RECEIVE_BOUNDARY_WORK = 3600,
+       TITLE_OFFER_DELAY = 512 };
 static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 2750};
 
 static struct receive_queue_trace receive_queues[RETRACE_REPEATS][RECEIVE_ARMS]
@@ -941,7 +942,14 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
             goto timeout;
     } while (!slots.vi);
 
-    if (!title) {
+    if (title) {
+        /* Use the same early-field launch phase for each title-work arm.
+           Queue service and its cache misses must fit before this gate. */
+        const uint32_t gate = edges.vi[0].tick.hi + TITLE_OFFER_DELAY;
+        if (elapsed(&poll) >= gate)
+            goto timeout;
+        while (elapsed(&poll) < gate) {}
+    } else {
         /* Leave the early arm enough time to consume VI before the
          * next retrace even on the cold renderer path. */
         const unsigned phase = arm == RECEIVE_EARLY ? RECEIVE_OFFER_PHASE - 2 : RECEIVE_OFFER_PHASE;

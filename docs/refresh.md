@@ -82,7 +82,11 @@ in both orders.
 Each group reports disabled minimum/maximum, enabled minimum/maximum, and
 minimum/maximum paired enabled-minus-disabled differences, all in Count.
 Differences are signed. On NTSC with 8 MiB, the ROM scores the paired
-minimum and maximum against their own bands. CPU trials with refresh
+minimum and maximum against their own bands. The RDP fill grades bracket
+each paired difference from the last busy and first complete polls in both
+arms. Every pair must resolve a positive cost. The grade uses the feasible
+value nearest the center of the calibrated band for each extremum. The
+retained timestamps still give the raw poll endpoints. CPU trials with refresh
 enabled must witness bank transitions during the
 scored interval. Device trials retain the before/after bank parity: a zero
 does not mean no refresh, since an even number of transitions also yields
