@@ -3220,3 +3220,20 @@ before and after the explicit writeback. The cold ASMB export
 carries the same packet and the guest result.
 
 [CPU fixture and commands](cpu.md#resident-loadstore-address-overlap)
+
+### RHT1 horizontal video state and return to a resident hit
+
+`RAW 1593` exports the Default matrix with 444 visits. `RAW 1594`
+exports the same matrix in both orders, for 888 visits. The 236-byte
+header gives the ROM layout, scanout settings for each mode, Count
+gate, elapsed Count, and expected and observed visit counts. Each
+208-byte row retains the mode and visit, beam target, physical inputs,
+Count phase, timing flags, before/after RI and cache observations, and the data
+witnesses. The Count readings include the
+opening and closing triplets, a SYNC stamp, the uncached prime
+bracket and value, and the independent first-demand triplet on its
+own visits. The beam samples bracket the half-line edge and confirm
+the line after the closing stamp. Cold startup uses the same RHT1
+payload inside the ASMB mailbox.
+
+[CPU fixture and commands](cpu.md#horizontal-video-state-and-return-to-a-resident-hit)

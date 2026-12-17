@@ -2654,6 +2654,52 @@ python3 -B tools/check_resident_word_overlap.py rwo1.bin --check --rows
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1592
 ```
 
+## Horizontal video state and return to a resident hit
+
+**#1593 RHT1** retains LRS1's lead and closing PCs at `0x801a6300`
+and `0x801a6338` with a fixed 14-slot body. Its separate worker
+opens after a fresh NTSC half-line edge and recovers both Count halves.
+Three RGBA16 320-wide modes share the same sync, origin and scales.
+The empty vertical and horizontally closed modes use `H_START=0`.
+The closed and visible modes use the ordinary vertical window.
+LRS1 remains the independent stopped-VI control.
+
+The lead LW goes to physical `0x1bc200`. The resident LW, LWC1, and SW
+all use `0x1bc210` and have an independent register-only control. A
+warm lead visit retains the instructions and address and uses the
+same Count phase. The cold lead has a clean conflicting tag. The
+successor moves over a zero- to four-slot gap by exchanging its
+position with a runway NOP. The COP1 crossover uses a lead LWC1
+into FPR 4 and an independent LWC1 into FPR 6.
+
+The alternate lead at `0x1bca00` shares the same 2 KiB offset and
+has the same bytes. The last deliberate uncached prime stays at
+`0x1bc700`, and the resident successor stays at `0x1bc210`.
+This crosses a 2 KiB address boundary without assuming a RDRAM
+bank mapping. Independent first-demand visits take the closing
+Count triplet immediately after the lead. The successor visits
+time the full pair without those intervening reads. The linked
+Count triplets, beam brackets, RI snapshots, cache tags and
+backing guards are retained per visit.
+
+The VR4300 manual distinguishes a cached store/load structural
+interlock from a stall or a loaded-data dependency. The cold-minus-warm
+control subtracts ordinary issue time and the ALU path controls
+for the lead alone. The earlier one-shot LRS1 result predicts
+3, 2, 1, 0 and 0 extra CPU clocks as the gap grows. Visible
+scanout occasionally has a longer service interval whose timing
+varies with launch history. The ROM retains its raw observations
+and requires a nominal shared-opening quartet per comparison
+and visit order.
+[VR4300 §3.2.1 and Table 3-1](https://hack64.net/docs/VR43XX.pdf#page=61) ·
+[§4.6](https://hack64.net/docs/VR43XX.pdf#page=106)
+
+```sh
+# Send RUN 1593 and RAW 1593 for Default, or use 1594 in both commands for reciprocal visits.
+python3 -B tools/check_horizontal_return_to_hit.py rht1.bin --check --rows
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1594
+```
+
 ## RI register read cost versus BANK edge intervals
 
 **#1588** runs RRE1 in NTSC Default. Use `RUN 1588` and `RAW 1588`
