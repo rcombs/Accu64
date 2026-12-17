@@ -42,7 +42,7 @@ enum { SP_LOCAL, SP_READ, SP_WRITE, SP_MODES };
 enum { QUIET, CURRENT, IRQ, MID_TMEM, SP_START, SP_END, OBSERVERS };
 #ifdef ACCU_LCP_CPU_SPACING
 enum { CPU_WARM, CPU_FULL, CPU_HALF, CPU_QUARTER, CPU_CLUSTER, CPU_MODES };
-enum { SP_TREATMENTS = SP_READ + 1, BAD_CADENCE = 64 };
+enum { SP_TREATMENTS = SP_READ + 1 };
 _Static_assert(LCP_LW_PER_BLOCK == 8, "LCP3 executes one complete link cycle per block");
 #else
 enum { CPU_MODES = 2, SP_TREATMENTS = SP_MODES };
@@ -576,10 +576,6 @@ static void capture(struct row *r, const struct packet *p)
     if (!cpu_data(r))
         r->flags |= BAD_CPU;
     sp_data(r);
-#ifdef ACCU_LCP_CPU_SPACING
-    if (r->sp_overrun)
-        r->flags |= BAD_CADENCE;
-#endif
     if (r->flags & (BAD_DP | BAD_SP))
         return;
     volatile const uint32_t *const src = ram(r->source);

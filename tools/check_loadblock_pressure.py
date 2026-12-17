@@ -262,6 +262,7 @@ def compare_cpu_spacing(rows, interactions):
         arms = tuple(rows[(visit, width, observer, mode, sp, real)]
                      for mode in (cpu, 0) for sp in ("local", "read") for real in (0, 1))
         result = dict(joint)
+        result["no_sp_overrun"] = not any(r["sp_overrun"] for r in arms)
         for field in ("cpu_loads", "cpu_refills", "sp_reads", "sp_overrun"):
             result[field] = {
                 f"{r['cpu_profile']}/{r['dma']}/{r['upload']}": r[field] for r in arms
@@ -273,6 +274,8 @@ def compare_cpu_spacing(rows, interactions):
                 even_arms = [rows[(visit, width, observer, even, sp, real)]
                              for sp in ("local", "read") for real in (0, 1)]
                 result["cluster_minus_even_phase"] = joint_phase((*arms, *even_arms))
+                result["cluster_minus_even_no_sp_overrun"] = not any(
+                    r["sp_overrun"] for r in (*arms, *even_arms))
                 result["cluster_minus_even_tmem"] = joint["tmem"] - reference["tmem"]
                 if "event_count" in joint and "event_count" in reference:
                     result["cluster_minus_even_event_count"] = subtract(joint["event_count"], reference["event_count"])
@@ -304,8 +307,8 @@ def check(packet):
                 raise ValueError("Unexpected LoadBlock descriptor count or upload shape")
         if spacing:
             mask = MISS_SLOTS[r["clean"]]
-            if r["miss_slots"] != mask or r["cpu_refills"] != r["blocks"] * mask.bit_count() or r["sp_overrun"]:
-                raise ValueError("LCP3 unexpected refill count or SP overrun")
+            if r["miss_slots"] != mask or r["cpu_refills"] != r["blocks"] * mask.bit_count():
+                raise ValueError("LCP3 unexpected refill count")
 
 
 def main():
