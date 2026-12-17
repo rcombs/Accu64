@@ -160,7 +160,7 @@ static CLX_CODE void clx_measure(struct clx_row *row, uint32_t *code, uint32_t *
 
 static inline void clx_score_exact(struct accu_result *result, int32_t clocks, int32_t expected)
 {
-    /* #733's original x2-Count result uses CPU-clock units as well. */
+    /* #764's original x2-Count result uses CPU-clock units as well. */
     if (clocks != expected)
         accu_timing_check(result, clocks, expected, expected);
 }

@@ -291,20 +291,15 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
         const struct cache_arm control = {base_op, base_state}; \
         cache_timing(r, (struct cache_arm){op, state}, &control, lo, hi); \
     }
-#define CACHE_DELTA_WITH_CROSS_BANK(id, name, op, state, base_op, base_state, lo, hi) \
+#define ISSUE(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) \
     { \
-        const struct cache_arm control = {base_op, base_state}; \
-        cache_timing(r, (struct cache_arm){op, state}, &control, lo, hi); \
-        if (get_tv_type() == TV_NTSC && accu_has_timing(r)) { \
-            accu_refresh_cleanup(r); \
+        issue_timing(r, arm, control, lo, hi); \
+        if ((id) == COP1_CROSS_BANK_ID && get_tv_type() == TV_NTSC && accu_has_timing(r)) { \
             accu_cop1_restore_timing(); \
-            if (accu_has_timing(r)) \
-                accu_cop1_cross_bank(r); \
+            accu_cop1_cross_bank(r); \
         } \
     }
-#define ISSUE(id, name, arm, control, lo, hi) \
-    static void cop1_##id(struct accu_result *r) { issue_timing(r, arm, control, lo, hi); }
 
 #define ISSUE_WITH_MULT_DIV(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) \
@@ -330,14 +325,12 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
 
 #undef CACHE_ABS
 #undef CACHE_DELTA
-#undef CACHE_DELTA_WITH_CROSS_BANK
 #undef ISSUE
 #undef ISSUE_WITH_ZERO_STORE
 #undef ISSUE_WITH_MULT_DIV
 
 #define CACHE_ABS(id, name, ...) {id, name, cop1_##id},
 #define CACHE_DELTA(id, name, ...) {id, name, cop1_##id},
-#define CACHE_DELTA_WITH_CROSS_BANK CACHE_DELTA
 #define ISSUE(id, name, ...) {id, name, cop1_##id},
 #define ISSUE_WITH_ZERO_STORE ISSUE
 #define ISSUE_WITH_MULT_DIV ISSUE

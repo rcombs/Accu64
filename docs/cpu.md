@@ -1633,8 +1633,8 @@ python3 -B tools/check_cop1_load_spacing.py 797.bin > decoded.json
 
 ## Cross-bank cached load issue
 
-The ordinary #733 hot LWC1–LW row also scores CLX1. Use `RUN 733`
-followed by `RAW 733`, or select #733 in a cold mailbox ROM.
+The ordinary #764 NOP issue baseline also scores CLX1. Use `RUN 764`
+followed by `RAW 764`, or select #764 in a cold mailbox ROM.
 The original CLS1 packet is independently available through
 `RUN 797 00000004`.
 
@@ -1671,7 +1671,7 @@ measured residual from each predicted warm interval.
 [Section 7.5.6 and Table 7-14, COP1 timing](https://hack64.net/docs/VR43XX.pdf#page=230)
 
 ```sh
-python3 -B tools/check_cop1_cross_bank.py 733.bin
+python3 -B tools/check_cop1_cross_bank.py 764.bin
 ```
 
 ## Dependent triple issue and writeback
