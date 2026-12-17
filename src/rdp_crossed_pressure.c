@@ -18,7 +18,7 @@ enum {
     BG = 0x296b, FAR_Z = 0xfffc, GUARD = 0x38e7, DPC_IDLE_MASK = 0x772,
     H_OPEN = 0x006c02ec, V_WINDOW = 0x002501ff, VI_CONTROL = 0x13016,
     DRAWS = 16, DRAW_WORDS = 40, LIST_WORDS = DRAWS * DRAW_WORDS + 2,
-    VISITS = 2, PLACES = 4, MODES = 2, SHAPES = 2, COHORT = PLACES * MODES, COMPACT = 6,
+    VISITS = 2, PLACES = 4, MODES = 2, SHAPES = 2, COHORT = PLACES * MODES,
     ROWS = VISITS * SHAPES * COHORT, FULL = 1,
     SLOTS = 1024, CADENCE = 48, MID_AGE = 65536, TAIL_STEP = 128,
     BANK_BITS = 0xf000, RI_ENABLED = 0x20000, COMMAND_GUARD = 0x3af79168,
@@ -44,7 +44,8 @@ enum {
 
 static const uint32_t addresses[] = {A0, A1, B0, B1};
 static const uint8_t placements[PLACES][2] = {{0, 1}, {2, 3}, {0, 3}, {2, 1}};
-static const uint8_t compact_arms[] = {0, 1, 5, 2, 3, 7};
+static const uint8_t compact_arms[] = {0, 1, 5};
+enum { COMPACT = sizeof compact_arms / sizeof *compact_arms };
 
 struct stamps { uint32_t current_lo, current, current_hi, mi_lo, mi, mi_hi, beam, status; };
 struct endpoint { uint32_t last_negative, first_positive_lo, first_positive_hi; };
@@ -427,7 +428,7 @@ static void score(struct packet *p)
     }
     for (unsigned v = 0; v < (full ? VISITS : 1u); ++v)
         for (unsigned s = full ? 0 : 1; s < SHAPES; ++s)
-            for (unsigned i = 0; i < 2; ++i) {
+            for (unsigned i = 0; i < (full ? 2u : 1u); ++i) {
                 const struct row *const arms[] = {
                     refs[v][s][i][1], refs[v][s][i][0], refs[v][s][i + 2][1],
                     refs[v][s][full ? i + 2 : i][0],

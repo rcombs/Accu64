@@ -51,7 +51,7 @@ def decode(raw):
     p = dict(zip(HEADER_NAMES, words[:21], strict=True))
     if (p["magic"], p["version"], p["stride"]) != (MAGIC, 1, ROW.size):
         raise ValueError("incorrect CRP2 packet identity")
-    if p["count"] not in (6, 32) or p["complete"] > p["count"] or len(raw) != HEADER.size + p["complete"] * ROW.size:
+    if p["count"] not in (3, 6, 32) or p["complete"] > p["count"] or len(raw) != HEADER.size + p["complete"] * ROW.size:
         raise ValueError("incorrect CRP2 packet length")
     p["vi"] = list(words[21:35])
     p["banks"] = [dict(zip(("address", "before", "after"), words[i:i + 3], strict=True))
@@ -59,8 +59,8 @@ def decode(raw):
     rows = []
     for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         r = dict(zip(ROW_NAMES, words[:20], strict=True))
-        visit, arm = divmod(index, 16 if p["count"] == 32 else 6)
-        if p["count"] == 6:
+        visit, arm = divmod(index, min(p["count"], 16))
+        if p["count"] < 32:
             arm = COMPACT_ARMS[arm] + 8
         elif visit:
             arm = 15 - arm
@@ -91,7 +91,7 @@ def compare(packet):
             for r in packet["rows"] if not r["flags"] and "launch" in r}
     pairs = {}
     for (visit, shape, place, clean), r in rows.items():
-        resident_place = place % 2 if packet["count"] == 6 else place
+        resident_place = place % 2 if packet["count"] < 32 else place
         if not clean or (visit, shape, resident_place, 0) not in rows:
             continue
         q = rows[visit, shape, resident_place, 0]
