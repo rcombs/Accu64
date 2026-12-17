@@ -132,11 +132,11 @@ def decode(data):
     packets = []
     row_struct = ROW if version == 2 else ROW_V1
     for i, raw in enumerate(row_struct.iter_unpack(data[operand_end:])):
-        fcsr, flags = (raw[9], raw[8]) if version == 2 else (raw[8], raw[9])
+        fcsr, row_flags = (raw[9], raw[8]) if version == 2 else (raw[8], raw[9])
         packets.append(dict(
             case=i % (count + len(OPS)), visit=i // (modes * (count + len(OPS))),
             mode=i // (count + len(OPS)) % modes, clocks=raw[6], stamps=raw[:6],
-            drain=raw[7], fcsr=fcsr, flags=flags, lo=raw[10], hi=raw[11]))
+            drain=raw[7], fcsr=fcsr, flags=row_flags, lo=raw[10], hi=raw[11]))
     return dict(flags=flags, repeats=repeats, code=code, body=body, live=live, body_count=elapsed,
                 operands=operands, rows=packets)
 
