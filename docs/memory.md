@@ -2073,6 +2073,86 @@ The phase sweep is useful coverage of refresh-related variation, not a
 measurement of the RI refresh schedule itself. New timing bounds require
 repeated matching console samples, including supported memory configurations.
 
+## RI latency readback and DMA overlap
+
+### RLR1 read-only RI_LATENCY
+
+Test #2405 reads physical `0x04700014` after MI_VERSION and
+PI_BSD_DOM1_LAT in reciprocal order. Both predecessors are read-only
+accesses from this fixture. The guest grades the low nibble against
+`0xf` and checks that the two actual predecessor values are stable and
+distinct. It retains each full RI_LATENCY word, including its upper bits,
+and snapshots RI MODE, CONFIG, SELECT and REFRESH around the reads.
+The ELF entry Count and RI context come from the existing boot snapshot.
+The four read brackets show how long after that entry the observation
+was made. A cold scope includes the usual cartridge startup path up to
+the first guarded case.
+
+Both independent NTSC direct SummerCart64 calibration captures returned
+`0x0000000f` in all four reads. The preceding read returned
+`0x02020102` for MI_VERSION and `0x00000040` for PI_BSD_DOM1_LAT.
+The RI snapshots gave MODE `0x0e`, CONFIG `0x40`, SELECT `0x14`
+and REFRESH `0x007f3634`. This is the observed post-initialization
+state on that boot path.
+
+### RLD1 RI_LATENCY and one SP DMA
+
+Test #2406 runs by explicit selection. Its original-setting visits leave
+RI_LATENCY untouched. Same-value visits write the current word, and the
+reduced visits replace only the low nibble with `7`. Both write treatments
+first verify readback and restoration with the RSP DMA instruction
+disabled and a resident CPU load. All visits require the observed `0xf`
+input and automatic refresh enabled.
+
+The CPU sampler warms its complete image and establishes a resident target
+or a clean same-index victim. It brackets an RI bank transition before
+priming the source and offering the release at a fixed age. H_START is
+zero, VI pixel fetch is stopped, and the DPC is parked. The packet keeps
+the beam readback, release bracket, data-read bracket, and raw Cause.IP2
+samples bracketing the RSP BREAK interrupt. The RSP issues 64, 72, 128 or
+136 bytes into a guarded DMEM range, with every source contained in one
+2 KiB page. Dry visits replace the RSP offer with a NOP. A resident CPU
+load supplies a control for isolated SP service, while the matched clean
+miss adds one competing memory request. The retained RSP BUSY-loop count,
+settled cursor and transferred bytes give independent service witnesses.
+
+On two cold calibration boots the warm CPU load took 2 Count in every
+resident visit. The earliest resident cut put the release-to-IRQ
+brackets at 67–77 Count dry, 85–95 for 64 and 72 bytes, 91–101 for
+128 bytes and 97–107 for 136 bytes. The guest scores those brackets and
+checks the corresponding RSP BUSY-loop counts of 0, 3, 3, 4 and 5 across
+the resident sweep. All three nibble treatments gave the same result.
+
+In the 136-byte clean-miss visit at programmed slot 112, the actual CPU
+opening was 57–61 Count after HALT release. The original and same-value
+treatments added 13–14 Count to the CPU refill relative to the dry visit.
+The reduced setting added 4–5 Count, a signed change of −9 to −8 Count
+against the original setting. Its RSP BUSY loop took seven iterations
+instead of five. Its IRQ moved by −2 to +19 Count using the conservative
+paired brackets, so the IRQ alone leaves the shift unresolved. The ROM
+scores the signed CPU contrasts and the loop witness in both reciprocal
+visits after checking phase overlap. The complete sweep retains the
+neighboring apertures and their raw timings.
+
+The guest stops polling at its Count deadline and restores RI_LATENCY
+from the warmed sampler before writing the report. The guarded fault
+handler and cleanup restore RI before restoring SP, DPC and VI. Run the
+write scope through a console lease that can power-cycle a stopped guest.
+A bus transaction that never returns can prevent guest cleanup.
+
+The patent labels register 1060 as a DMA latency and overlap control.
+The measurements distinguish externally visible changes in timing and
+data. The sampled BUSY loop and interrupt timing leave the internal burst
+length unresolved. [US6239810B1, Fig. 37E](https://patents.google.com/patent/US6239810B1/en)
+
+```sh
+# Read-only USB: RUN 2405, then RAW 2405
+# Active USB: RUN 2406, then RAW 2406
+python3 tools/check_ri_latency.py --check report.bin
+```
+
+[Console qualification](qualification/contention.md#ri_latency-readback-and-short-sp-dma)
+
 ## Synchronizing to a refresh marker
 
 The additional refresh probe polls bit 16 of `RI_REFRESH`, the refresh bank
