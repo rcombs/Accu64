@@ -326,7 +326,9 @@ void accu_pi_unmapped_destination(struct accu_result *r)
 }
 
 static volatile uint32_t *const pi_probe_dmem = (void *)0xa4000000u;
-static uint32_t pi_probe_saved_dmem[2];
+/* Keep the DMEM save area on a D-cache line boundary when the preceding
+ * PI working state changes size. */
+static _Alignas(16) uint32_t pi_probe_saved_dmem[2];
 
 static void restore_pi_probe(void)
 {
