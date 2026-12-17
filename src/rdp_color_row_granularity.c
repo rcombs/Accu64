@@ -1,0 +1,6 @@
+#define ACCU_QRV_HORIZONTAL
+#define accu_qrv_code accu_qrv_horizontal_code
+#define accu_qrv_end accu_qrv_horizontal_end
+#define accu_qrv_offer accu_qrv_horizontal_offer
+#define accu_qrv_marker accu_qrv_horizontal_marker
+#include "rdp_queued_row_visibility.inc"

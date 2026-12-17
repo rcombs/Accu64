@@ -28,34 +28,51 @@ before_beam beam edge_lo edge_hi offer_lo offer_hi prior_lo prior_value prior_hi
 OBSERVERS = ("pre_first", "pre_middle", "pre_last", "succ_first", "succ_middle", "succ_last", "terminal", "irq")
 MODES = ("005041c8", "00552048")
 BG = 0x296b
+COLOR_POINTS = ((0, 4), (0, 48), (0, 88), (12, 4), (24, 4), (24, 48), (24, 88),
+                (36, 4), (47, 4), (47, 48), (47, 88))
+HORIZONTAL_MARKERS = len(COLOR_POINTS)
+EXTRA_MARKERS = HORIZONTAL_MARKERS - 6
+HORIZONTAL_HEAD = [*HEAD[:33], *(f"address{i}" for i in range(6, HORIZONTAL_MARKERS)), *HEAD[33:]]
+HORIZONTAL_FIELDS = [*FIELDS[:25], *(f"settled{i}" for i in range(6, HORIZONTAL_MARKERS)), *FIELDS[25:]]
+HORIZONTAL_HEADER = Struct(f">4s{40 + EXTRA_MARKERS}I")
+HORIZONTAL_ROW = Struct(f">{44 + EXTRA_MARKERS}I")
+HORIZONTAL_OBSERVERS = (*(f"r{row}_x{x}" for row, x in COLOR_POINTS), "terminal", "irq")
 
 
 def decode(raw):
+    mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (1547, 0, 0):
-            raise ValueError("expected the #1547 QRV1 mailbox")
-    if len(raw) < HEADER.size:
-        raise ValueError("truncated QRV1 header")
-    p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if (p["magic"], p["version"], p["stride"]) != (b"QRV1", 1, ROW.size):
-        raise ValueError("unsupported QRV1 packet")
+    horizontal = raw.startswith(b"QRV2")
+    header, layout = (HORIZONTAL_HEADER, HORIZONTAL_ROW) if horizontal else (HEADER, ROW)
+    names, fields = (HORIZONTAL_HEAD, HORIZONTAL_FIELDS) if horizontal else (HEAD, FIELDS)
+    observers = HORIZONTAL_OBSERVERS if horizontal else OBSERVERS
+    markers = len(observers) - 2
+    magic = b"QRV2" if horizontal else b"QRV1"
+    if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (
+            1551 if horizontal else 1547, 0, 0):
+        raise ValueError("unexpected QRV mailbox selector")
+    if len(raw) < header.size:
+        raise ValueError("truncated QRV header")
+    p = dict(zip(names, header.unpack_from(raw), strict=True))
+    if (p["magic"], p["version"], p["stride"]) != (magic, 1, layout.size):
+        raise ValueError("unsupported QRV packet")
     if (p["count"] != 2 * p["per_visit"] or p["completed"] > p["count"]
-            or len(raw) != HEADER.size + p["completed"] * ROW.size):
-        raise ValueError("QRV1 count or packet size mismatch")
-    p["magic"] = "QRV1"
+            or len(raw) != header.size + p["completed"] * layout.size):
+        raise ValueError("QRV count or packet size mismatch")
+    p["magic"] = magic.decode()
     rows = p["rows"] = []
-    for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        r = dict(zip(FIELDS, words, strict=True))
+    for index, words in enumerate(layout.iter_unpack(raw[header.size:])):
+        r = dict(zip(fields, words, strict=True))
         mode, sync, observer = r["mode"], r["sync"], r["observer"]
         if (r["visit"] != index // p["per_visit"] or mode >= len(MODES) or sync not in (0, 1)
-                or observer >= len(OBSERVERS)):
-            raise ValueError("invalid QRV1 visit selector")
+                or observer >= len(observers) or (horizontal and (mode or sync))):
+            raise ValueError("invalid QRV visit selector")
         r["render_mode"] = MODES[mode]
-        r["observation"] = OBSERVERS[observer]
+        r["observation"] = observers[observer]
         r["aperture"] = interval(r["offer_lo"], r["offer_hi"], r["edge_lo"], r["edge_hi"])
         if r["first_hi"]:
-            if observer < 6:
+            if observer < markers:
                 r["sample_count"] = interval(r["first_lo"], r["first_hi"], r["offer_lo"], r["offer_hi"])
                 r["painted"] = r["first_value"] != BG
             else:
@@ -67,31 +84,44 @@ def decode(raw):
 
 
 def check(p):
+    horizontal = p["magic"] == "QRV2"
+    observers = HORIZONTAL_OBSERVERS if horizontal else OBSERVERS
+    markers = len(observers) - 2
     if p["flags"] or p["completed"] != p["count"]:
-        raise ValueError(f"QRV1 incomplete or failed, {p['completed']}/{p['count']}, flags {p['flags']:#x}")
+        raise ValueError(f"QRV incomplete or failed, {p['completed']}/{p['count']}, flags {p['flags']:#x}")
     rows = p["rows"]
     keys = ("mode", "sync", "observer", "age")
     n = p["per_visit"]
     if any(tuple(a[k] for k in keys) != tuple(b[k] for k in keys)
            for a, b in zip(rows[:n], reversed(rows[n:]), strict=True)):
-        raise ValueError("QRV1 reciprocal ages differ")
+        raise ValueError("QRV reciprocal ages differ")
     plan = defaultdict(list)
     for r in rows[:n]:
         plan[r["mode"], r["sync"], r["observer"]].append(r["age"])
-    for observer in range(len(OBSERVERS)):
+    modes = 1 if horizontal else len(MODES)
+    syncs = 1 if horizontal else 2
+    for observer in range(len(observers)):
         ages = plan[0, 0, observer]
         if not ages or sorted(set(ages)) != ages or any(
-            plan[mode, sync, observer] != ages for mode in range(2) for sync in range(2)
+            plan[mode, sync, observer] != ages for mode in range(modes) for sync in range(syncs)
         ):
-            raise ValueError("QRV1 age gates differ across mode or PipeSync")
+            raise ValueError("QRV age gates differ across mode or PipeSync")
+    if horizontal:
+        for i, (row, x) in enumerate(COLOR_POINTS):
+            address = p["color"] + 2 * ((p["top"] + row) * p["pitch"] + 16 + x)
+            if p[f"address{i}"] != address:
+                raise ValueError("QRV2 marker is outside its intended pixel")
+        for i in (0, 4, 8):
+            if any(plan[0, 0, i] != plan[0, 0, i + j] for j in (1, 2)):
+                raise ValueError("QRV2 same-row columns use different ages")
     for r in rows:
         observer = r["observer"]
         if (r["flags"] or r["guards"] or not r["first_hi"] or r["start"] != p["command"] or
                 r["current"] != p["end"] or r["pending"] & 0x20 == 0 or r["ack"] & 0x20 or
                 r["sp_before"] != r["sp_after"] or r["pc_before"] != r["pc_after"]):
-            raise ValueError("QRV1 per-visit witness failure")
-        if observer < 6 and r["first_value"] not in (BG, r[f"settled{observer}"]):
-            raise ValueError("QRV1 unexpected pixel in the observation bracket")
+            raise ValueError("QRV per-visit witness failure")
+        if observer < markers and r["first_value"] not in (BG, r[f"settled{observer}"]):
+            raise ValueError("QRV unexpected pixel in the observation bracket")
 
 
 def visibility(rows):
@@ -115,7 +145,63 @@ def bound(value):
     return raw if raw and None not in raw and not value.get("nonmonotone") else None
 
 
+def interpolation_residual(sample, first, last, position, distance):
+    """Signed reading time relative to a straight line between two markers."""
+    lo = distance * sample[0] - (distance - position) * first[1] - position * last[1]
+    hi = distance * sample[1] - (distance - position) * first[0] - position * last[0]
+    return [lo // distance, -(-hi // distance)]
+
+
+def horizontal_cohort(cohort):
+    by_observer = defaultdict(list)
+    for r in cohort:
+        by_observer[r["observation"]].append(r)
+    aperture = shared(*(r["aperture"] for r in cohort))
+    timing = {name: visibility(by_observer[name]) for name in HORIZONTAL_OBSERVERS[:-2]
+              if by_observer[name]}
+    ends = {
+        name: [{"interval": r["event_count"], "left_censored": r["left_censored"], "visit": r["visit"]}
+               for r in by_observer[name] if "event_count" in r]
+        for name in ("terminal", "irq")
+    }
+    result = {"aperture": aperture, "samples": len(cohort), "timing": timing, "device": ends}
+    if not aperture:
+        return result
+    points = {name: bound(v) for name, v in timing.items()}
+    rows = result["horizontal"] = {}
+    for y in (0, 24, 47):
+        left, middle, right = (points.get(f"r{y}_x{x}") for x in (4, 48, 88))
+        pairs = ((middle, left, "middle_minus_left"), (right, middle, "right_minus_middle"),
+                 (right, left, "right_minus_left"))
+        row = {name: delta(a, b) for a, b, name in pairs if a is not None and b is not None}
+        if left is not None and middle is not None and right is not None:
+            row["middle_minus_linear"] = interpolation_residual(middle, left, right, 48 - 4, 88 - 4)
+        rows[str(y)] = row
+    left = {y: points.get(f"r{y}_x4") for y in (0, 12, 24, 36, 47)}
+    result["left_row_steps"] = {f"{a}-{b}": delta(left[b], left[a])
+                                for a, b in zip(left, list(left)[1:]) if left[a] is not None and left[b] is not None}
+    if left[0] is not None and left[47] is not None:
+        result["left_minus_linear"] = {
+            str(y): interpolation_residual(left[y], left[0], left[47], y, 47)
+            for y in (12, 24, 36) if left[y] is not None
+        }
+    return result
+
+
+def analyze_horizontal(p):
+    cohorts = defaultdict(list)
+    for r in p["rows"]:
+        if r["flags"]:
+            continue
+        cohorts[f"visit-{r['visit']}/beam-{r['beam']}"].append(r)
+        if r["observer"] < HORIZONTAL_MARKERS:
+            cohorts[f"beam-{r['beam']}/ri-{r['ri_before']:08x}"].append(r)
+    return {"profiles": {key: horizontal_cohort(rows) for key, rows in sorted(cohorts.items())}}
+
+
 def analyze(p):
+    if p["magic"] == "QRV2":
+        return analyze_horizontal(p)
     rows = defaultdict(list)
     for r in p["rows"]:
         if not r["flags"]:
