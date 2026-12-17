@@ -10800,3 +10800,47 @@ timings are diagnostic.
 python3 -B tools/scope_mailbox.py select accu64.z64 dsw4.z64 1550
 python3 -B tools/check_rdp_depth_interior.py cold-a/mailbox.bin --check --rows
 ```
+
+## VRV1 same-page refill and dirty victim under scanout
+
+Run `RUN 1582` followed by `RAW 1582` on an NTSC Expansion Pak
+console for the reciprocal sweep. Default #1583 uses eight visits
+at the +1232 and +1264 Count gates to check the first-return and
+tail regimes with both victim states. VRV1 reuses the HRP1
+320-wide AA0 beam geometry for a three-load
+train. Both video modes keep `H_START=006c02ec`. The control closes the
+vertical window and leaves the beam running. Each mode starts after a
+field with an empty window, and each pass keeps that mode programmed
+across the consecutive sampled fields.
+The full sweep repeats each arm in adjacent fields to balance the
+observed RI bank bit.
+
+The three cached LWs use physical addresses `422800`, `422810` and
+`422820`, with a KSEG1 prime at `422830` before the opening. All four
+addresses occupy the same 2 KiB page. The prepared tags for the
+replacements are `424800`, `424810` and `424820`. The dirty arm
+changes one backing word on the first alias and checks its eventual
+writeback. The other two aliases are clean. The resident control retains
+the three demand tags. The warmed instructions use the same PCs
+with both spacings. The spaced path adds 16 NOPs before the second
+load, with both paths executing the same branch and delay slot.
+
+The packet keeps absolute Count and VI_CURRENT read brackets at the
+line-192 and line-194 edges, along with the prime bracket and a Count
+opening and dependent-use close for each load. Data stores, tag
+inspection and RI samples are outside the measured train. The decoder
+fits the field period inside the measured edge brackets for each
+contiguous segment and preserves the original stamps. Compare
+visible-minus-empty and dirty-minus-clean intervals with intersecting
+first-load openings and prime returns. RI agreement remains a separate
+witness.
+
+The VR4300 write buffer can retain a dirty victim while the pipeline
+continues. The CPU manual describes that behavior and critical-word
+restart. VI takeover is measured by the difference between the first
+return and the following intervals. [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/check_vi_refill_victim.py vrv1.bin --check --rows
+```
