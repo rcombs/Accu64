@@ -19,7 +19,7 @@ diagnostic scopes as well as in observation rows.
 
 ## Implementation status
 
-The Default candidates below run bounded versions of their larger capture
+The Default cases below run bounded versions of their larger capture
 workloads. The result rows report a measured value and bounds. The
 compact captures also export the samples used by the grader. The compact
 raster probes retain the original launch windows and render geometry and
@@ -51,7 +51,11 @@ in-ROM timing checks. The #1510 overlay has insufficient room for the
 attempted RFH1 and SWF1 graders and needs to be split before those checks
 can be qualified. The original functional guards and on-demand captures
 are available. The remaining catalog entries below also describe historical
-or fixture-dependent observations that still need calibration.
+or fixture-dependent observations that still need calibration. The original
+#1434 startup DMA profile took about 228 ms in scoped USB measurement.
+The absent-RDRAM CPU load cases #1493 and #1494 remain explicit because
+an unresponsive bus transaction cannot be timed out by guest polling.
+[Default qualification and runtime](qualification/landing.md#compact-in-rom-validation-in-default)
 
 ## Priority at the audited revision
 

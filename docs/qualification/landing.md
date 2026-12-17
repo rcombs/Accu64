@@ -6123,3 +6123,69 @@ Subsequent documentation, screenshot and displayed-revision changes reuse
 this gate after checking all loaded section addresses, sizes and bytes:
 only the revision string changes. ROM header CRCs and the compressed
 representation change accordingly.
+
+
+## Compact in-ROM validation in Default
+
+ROM SHA-256
+`a3be4c6a837b73f9edddd6dffbe909e4dc1b261104335b5640535853875c84b5`
+was built from `e64aad8307aad35bf4397d9117a81d681ed313e9` above
+`251c9d0ddf0528dcdeddd867e2eda8e861765c07` with libdragon
+`e356bf3f56f7`. The original NTSC console used an Expansion Pak, direct
+SummerCart64 boot, four neutral controllers and an isolated 4 Kbit EEPROM.
+Cold Default, same-boot warm `ALL` and `SHUFFLE 1` each completed 1,348
+rows with zero failures and 249 expected skips. All 16 promoted rows
+ran in each batch and took 7.7–185.1 ms in the shuffle. The #1038 serial
+SP DMA result retained its timing verdict in all three orders. The host
+suite passed all 168 tests, including optical tests.
+
+Times below use the original console's shuffled USB progress brackets.
+They include overlay loading, setup, measurement, grading and cleanup for
+the selected case. For refresh, the measured row is the one that collects
+the entire shared cohort.
+
+| Case or cohort | Elapsed (ms) |
+| --- | ---: |
+| #1570 SP two-load publication | 168.9 |
+| #1571 SP dirty-victim write continuation | 184.8 |
+| #1572 VI field period and LEAP | 155.6 |
+| #1573 RDP mixed dirty refill | 172.0 |
+| #1574 AI absolute sample period | 72.7 |
+| #1575 RDP vertical-edge MI.DP timing | 103.8 |
+| #1576 SP wrapping DMA admission | 192.7 |
+| #1212 SP-read refresh | 176.2 |
+| #1218 SP-write refresh | 149.7 |
+| #1224 RDP-fill refresh | 147.6 |
+
+The earlier candidate
+`80b9df4552f13364faba63658874fd042f2fa8a1ed7a131586d7be2908678774`
+exposed first-operation variation in the new writer extrema. Its matched
+main boot had SP-write deltas of +301 and +302 Count for the first
+cold and warm pairs and +98 Count for the first shuffled pair. The
+remaining shuffled pairs spanned +382…+418 Count. The first RDP pair on
+main measured +516 Count cold and warm and +400 Count shuffled, followed
+by +394 Count in every later pair. Each matched main batch completed
+1,341 rows with zero failures and only expected skips. The two writers
+now complete and verify a
+refresh-enabled priming operation. Their Default cohorts keep both orders
+at phase 12. The SP-read cohort keeps phase 8 and phase 12 for its long
+and short regimes. Each explicit run retains the 16-phase sweep. The
+host checker reconstructed the typed extrema from all three final
+receipts.
+
+Scoped replays on pinned Mupen build `53d43052b429` produced guest-visible
+failures for six of the seven compact cases on the preceding revision.
+For example, #1572 measured 0 Count for the wrap-local contrast against
+a 100–145 Count band. The native receipts and independent scoped
+original-console packets are archived under `80b9df4552f1`. The two
+ROM-indexed validation archives retain the corresponding ROMs, builds,
+source bundles and synchronized USB reports.
+
+Controller selection of #1570 produced the same 2,640-byte TLP1 packet
+over USB and the optical trace viewer. The optical identity also matched
+USB, and the reconstructed packet SHA-256 is
+`910ef81bb716e40fadbf7a941913394b59cd382328beea339ee68379debb2f67`.
+The synchronized cold boots waited for the SummerCart64 deployer's
+`[Debug]: Started` before power-on.
+
+[Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
