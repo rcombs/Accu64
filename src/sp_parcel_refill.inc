@@ -1,4 +1,5 @@
 #include "sp_parcel_refill_layout.h"
+#include "sp_parcel_refill_clock.h"
 
 #define PCR_CODE(name) __attribute__((noipa, section(".text.accu64.after_scopes.final.121.sp_parcel_refill." #name)))
 #define PCR_DATA __attribute__((section(".rodata.accu64.after_scopes.final.121.sp_parcel_refill")))
@@ -24,13 +25,6 @@ enum {
     PCR_ROWS = VISITS * (PCR_CLOSED_SLOTS + PCR_VISIBLE_SLOTS) * PCR_ARMS,
 };
 
-struct pcr_clock {
-    uint32_t address, seed, entry, release_word, expect_irq;
-    uint32_t previous, beam, edge_lo, edge_hi;
-    uint32_t release_lo, release_hi, load_lo, load_hi, value;
-    uint32_t negative_lo, negative_hi, positive_lo, positive_hi, cause;
-    uint32_t tag_before, tag_after, saved_lo, saved_hi, reserved;
-};
 struct pcr_row {
     uint32_t sequence, visit, video, phase, slots, arm, flags, ri_before, ri_after;
     uint32_t vi[7];

@@ -106,3 +106,4 @@ ri_read_edge accu_ri_read_edge_tests
 adjacent_replacement accu_adjacent_replacement_tests
 
 ri_bank_status accu_ri_bank_status_tests
+sp_short_packet accu_sp_short_packet_tests

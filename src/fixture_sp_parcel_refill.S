@@ -73,10 +73,17 @@ accu_pcr_cpu:
     sw      $t3,PCR_EDGE+12($s0)
 accu_pcr_gate:
     addiu   $t1,$t3,PCR_RELEASE_AGE
+#ifdef PCR_SHORT_PACKET
+    b       .Lshort_prime
+     nop
+    nop
+    nop
+#else
 2:  mfc0    $s6,$9
     subu    $t2,$s6,$t1
     bltz    $t2,2b
      nop
+#endif
 accu_pcr_release:
     sw      $s4,16($t7)
     sync
@@ -146,6 +153,34 @@ accu_pcr_load:
     ld      $s7,PCR_SAVED+56($a0)
     jr      $ra
      nop
+#ifdef PCR_SHORT_PACKET
+.Lshort_prime:
+    /* Same gate and timed PCs as PCR1. Replace both rows before the
+       final gate so the beam wait cannot age the preparations. */
+    addiu   $t8,$t1,-SHORT_PRIME_LEAD
+6:  mfc0    $t0,$9
+    subu    $t2,$t0,$t8
+    bltz    $t2,6b
+     nop
+    lw      $t8,SHORT_PRIME_SOURCE($s0)
+    li      $t5,0xa0000000|SHORT_DEMAND
+    mfc0    $t0,$9
+    lw      $t2,SHORT_ROW_BYTES($t8)
+    lw      $t3,SHORT_ROW_BYTES($t5)
+    lw      $t2,0($t8)
+    lw      $t3,0($t5)
+    mfc0    $t4,$9
+    sw      $t0,SHORT_PRIME_REPORT($s0)
+    sw      $t4,SHORT_PRIME_REPORT+4($s0)
+    sw      $t2,SHORT_PRIME_REPORT+8($s0)
+    sw      $t3,SHORT_PRIME_REPORT+12($s0)
+7:  mfc0    $s6,$9
+    subu    $t2,$s6,$t1
+    bltz    $t2,7b
+     nop
+    b       accu_pcr_release
+     nop
+#endif
     .space PCR_CODE_BYTES - (. - accu_pcr_cpu)
 accu_pcr_cpu_end:
 
