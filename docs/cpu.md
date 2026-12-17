@@ -2096,3 +2096,36 @@ observed periods separate from any assumed VI-to-Count ratio.
 python3 -B tools/scope_mailbox.py select accu64.z64 vlp1.z64 1400 00000001
 python3 -B tools/check_vi_leap_period.py mailbox.bin --check > decoded.json
 ```
+
+## Count in a jump delay slot
+
+**cpu.count-delay-slot-target-refill** (#1556, CTR1) runs in Default
+with refresh enabled. **cpu.count-delay-slot-target-refill-guarded**
+(#1557) repeats the same sampler in bounded refresh pauses. It requires
+explicit selection because it pauses RI and allows at least 45 ms of
+refresh recovery per visit. Both require NTSC and park VI with an empty
+vertical window. They run from their own ROM overlay.
+
+The direct jump at `0x801A6224` reads Count in its delay slot. It lands
+at `0x801A4400` or 16 bytes into the same I-cache line. Sequential
+controls read Count just before a line boundary or within a single line.
+The resident, disjoint-fill sham, and same-index displacement visits
+use the same timed instructions. The first target instruction consumes
+Count in a register or writes it to a primed D-cache line at `0x801B1C00`.
+A later copy of the same value, enclosing Count triplets, and before
+and after cache tags establish where the elapsed time appears. Both
+Count phases are exercised twice in reciprocal order.
+
+The ROM grades the signed cold-minus-sham enclosing interval, the
+portion visible to the immediate consumer, and the absolute warm and
+delayed-to-closing intervals in CP0 Count. The diagnostic keeps the
+individual sweeps, phase stamps, and RI pause and recovery stamps.
+
+```sh
+# Over USB, run one of these pairs:
+# RUN 1556 followed by RAW 1556
+# RUN 1557 followed by RAW 1557
+python3 tools/check_count_target_refill.py report.bin --check --rows
+```
+
+[Console and reference qualification](qualification/cpu.md#ctr1-count-in-a-jump-delay-slot)
