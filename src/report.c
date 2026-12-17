@@ -354,6 +354,7 @@ static void put_identity(uint8_t **p, const struct accu_export_identity *identit
     for (unsigned i = 0; i < 4; ++i)
         *(*p)++ = identity->controller_styles[i];
     put_u32(p, identity->cpu_prid);
+    put_u32(p, identity->cpu_fcr0);
 }
 
 static uint8_t *summary_header(uint8_t *out, const struct accu_summary *summary,
@@ -381,7 +382,7 @@ size_t accu_summary_packet(uint8_t *out, const struct accu_summary *summary, uin
 size_t accu_summary_identified(uint8_t *out, const struct accu_summary *summary,
                               uint32_t generation, const struct accu_export_identity *identity)
 {
-    uint8_t *p = summary_header(out, summary, generation, 5);
+    uint8_t *p = summary_header(out, summary, generation, 6);
     put_identity(&p, identity);
     put_u32(&p, accu_report_crc32(out, p - out));
     return p - out;
@@ -392,7 +393,7 @@ size_t accu_trace_identity_packet(uint8_t *out, uint16_t id, uint32_t bytes, uin
 {
     uint8_t *p = out;
     put_u32(&p, 0x41493634); /* AI64 */
-    *p++ = 2;
+    *p++ = 3;
     put_u16(&p, id);
     put_u32(&p, bytes);
     put_u32(&p, crc);

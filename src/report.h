@@ -9,11 +9,14 @@
 #define ACCU_PACKET_MAX (ACCU_GRID_COLUMNS * ACCU_GRID_ROWS / 8)
 #define ACCU_BUILD_LABEL_BYTES 14
 #define ACCU_IDENTITY_V1_BYTES (ACCU_BUILD_LABEL_BYTES + 40)
-#define ACCU_IDENTITY_BYTES (ACCU_IDENTITY_V1_BYTES + 4)
+#define ACCU_IDENTITY_V2_BYTES (ACCU_IDENTITY_V1_BYTES + 4)
+#define ACCU_IDENTITY_BYTES (ACCU_IDENTITY_V2_BYTES + 4)
 #define ACCU_IDENT_V1_PACKET_BYTES (19 + ACCU_IDENTITY_V1_BYTES)
+#define ACCU_IDENT_V2_PACKET_BYTES (19 + ACCU_IDENTITY_V2_BYTES)
 #define ACCU_IDENT_PACKET_BYTES (19 + ACCU_IDENTITY_BYTES)
 #define ACCU_SUMMARY_V4_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_V1_BYTES)
-#define ACCU_SUMMARY_V5_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_BYTES)
+#define ACCU_SUMMARY_V5_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_V2_BYTES)
+#define ACCU_SUMMARY_V6_BYTES (15 + 2 * SUMMARY_KINDS + ACCU_IDENTITY_BYTES)
 #define ACCU_TRACE_CHUNK (ACCU_PACKET_MAX - 28)
 
 struct accu_row {
@@ -27,7 +30,7 @@ struct accu_cart_identity {
 
 struct accu_export_identity {
     char build[ACCU_BUILD_LABEL_BYTES + 1];
-    uint32_t rom_crc1, rom_crc2, ram_bytes, cpu_prid;
+    uint32_t rom_crc1, rom_crc2, ram_bytes, cpu_prid, cpu_fcr0;
     struct accu_cart_identity cart;
     uint8_t usb_cart, tv_type, reset_type, controller_mask, controller_styles[4];
 };

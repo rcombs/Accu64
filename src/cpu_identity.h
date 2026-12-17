@@ -10,4 +10,11 @@ static inline uint32_t accu_cpu_prid(void)
     return prid;
 }
 
+static inline uint32_t accu_cpu_fcr0(void)
+{
+    uint32_t fcr0;
+    __asm__ volatile("cfc1 %0,$0" : "=r"(fcr0));
+    return fcr0;
+}
+
 #endif

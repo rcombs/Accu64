@@ -28,13 +28,15 @@ SUMMARY_HEADER = struct.Struct(">4sBIH9H")
 SUMMARY_BUILD_BYTES = 14
 IDENTITY = struct.Struct(">14s8I8B")
 TRACE_IDENTITY_HEADER = struct.Struct(">4sBHII")
-PRID_WORD = struct.Struct(">I")
+IDENTITY_WORD = struct.Struct(">I")
 TRACE_IDENTITY_SIZES = {1: TRACE_IDENTITY_HEADER.size + IDENTITY.size + 4,
-                        2: TRACE_IDENTITY_HEADER.size + IDENTITY.size + PRID_WORD.size + 4}
+                        2: TRACE_IDENTITY_HEADER.size + IDENTITY.size + IDENTITY_WORD.size + 4,
+                        3: TRACE_IDENTITY_HEADER.size + IDENTITY.size + 2 * IDENTITY_WORD.size + 4}
 SUMMARY_SIZES = {1: SUMMARY_HEADER.size + 4, 2: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
                  3: SUMMARY_HEADER.size + SUMMARY_BUILD_BYTES + 4,
                  4: SUMMARY_HEADER.size + IDENTITY.size + 4,
-                 5: SUMMARY_HEADER.size + IDENTITY.size + PRID_WORD.size + 4}
+                 5: SUMMARY_HEADER.size + IDENTITY.size + IDENTITY_WORD.size + 4,
+                 6: SUMMARY_HEADER.size + IDENTITY.size + 2 * IDENTITY_WORD.size + 4}
 RAM_HEADER = struct.Struct(">4sIII")
 RECORD = struct.Struct(">HBIII")
 KINDS = ("pending", "match", "different", "timing", "observed", "skipped", "fault", "expected_fault", "timing_match")
@@ -81,8 +83,9 @@ def _decode_identity(packet):
                           "hardware_revision": available(hardware_revision),
                           "firmware_version": available(firmware_version),
                           "firmware_revision": available(firmware_revision)}}
-    if len(packet) > IDENTITY.size:
-        identity["cpu_prid"], = PRID_WORD.unpack_from(packet, IDENTITY.size)
+    for index, name in enumerate(("cpu_prid", "cpu_fcr0"), 1):
+        if len(packet) >= IDENTITY.size + index * IDENTITY_WORD.size:
+            identity[name], = IDENTITY_WORD.unpack_from(packet, IDENTITY.size + (index - 1) * IDENTITY_WORD.size)
     return identity
 
 
