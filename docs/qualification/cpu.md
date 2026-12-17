@@ -3119,3 +3119,87 @@ mixed-device outlier of −249 Count. The warm #870 short SI case gave
 
 The addressed handoff SHA-256 is
 `b9634fa89453c2f9d9745e900780802ecb14e1b18e4945e4e6318aa66f93226b`.
+
+## LRS1 load-return and resident store spacing
+
+[LRS1](../cpu.md#load-return-and-resident-store-spacing) is the
+Default NTSC companion to IRB1. Two independent direct
+SummerCart64 cold boots of
+`b7974a90dbec282a414b216e5111c7b6231a57c854b07cc2ecce8657b8e23e0e`
+passed the ROM's grade and all 544 visits each. Their raw packet
+SHA-256 values are `8ee8570e240cd706dc25dbedc4106bea0c5d878c12562d9526e309a80309ebbd`
+and `41b5f406b74eadd9cf285d8f19a287e7118507ff834e16ba0f1f862fa674e7e3`.
+Each boot has 304 signed comparisons with intersecting RI
+apertures. Openings lie 275–279 Count from the upper RI bracket
+and 305–311 from the lower bracket. Both beam witnesses are zero.
+
+The warm one-shot ALU, resident LW and resident SW brackets
+take 16 CPU clocks. The same-address SW/LW bracket takes 17.
+The cold ALU bracket takes 49–50 clocks with either LW or LWC1
+as the lead. The warm Default run exposed the 50-clock phase
+before the original absolute grade covered it. Two separate
+816-visit cold calibrations of `86458f2269f7cfdb5e32f01e7d05c741b8b5faab1be5f5ddea3abe5d06c8c58a`
+crossed all six phases and reproduced the same absolute envelopes
+and signed checks. The recalibrated scoped ROM
+`2751c7dd0f0aa4ae92e8752c115d5bc6b4908e68954194024ff7f222e461139b`
+passes all 544 visits with packet SHA-256
+`7951022f3c579ac69da4860488a66f0b680fe45b63b6f26d2b26dea4c09e85b9`.
+The two grades use byte-identical fixed workers.
+
+The table shows the residual for either independent
+resident LW or SW relative to the register ALU, after subtracting
+each arm's warm time. Values are CPU clocks.
+
+| Independent slots before the operation | One shot, LW or LWC1 | 32 LW records, tight | 32 LW records, one recurrence NOP |
+| ---: | ---: | ---: | ---: |
+| 0 | +3 | +96 | +96 |
+| 1 | +2 | +48…+50 | +94…+95 |
+| 2 | +1 | +1…+2 | +47…+48 |
+| 3 | 0 | 0 | 0 |
+| 4 | 0 | 0 | 0 |
+
+The isolated SW-plus-LW control adds one warm CPU clock and
+leaves the warm-subtracted excess identical to SW alone at
+both tested gaps. The two recurrences produce different
+32-record interactions, including a −31…−30-clock residual
+from adding the reload at gap zero in the tight train and
++15…+16 in the spaced train. The isolated hit/miss comparison
+locates the effect at a following cache user even without a
+reload. [VR4300 manual §3.2.1 and Table 3-1](https://hack64.net/docs/VR43XX.pdf#page=61) ·
+[§4.6](https://hack64.net/docs/VR43XX.pdf#page=106)
+
+Both reference stacks under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+preserve all 544 data, tag and Count-half witnesses. Their RI
+bank bit is static and the guest reports the missing phase
+anchor. The unaligned raw ares intervals show a one-clock
+warm cost for the adjacent SW and a warm-subtracted −1.
+Mupen adds one cold clock for adjacent resident LW or SW
+after an integer miss, and gives zero after a COP1 miss.
+Both have zero excess at gaps one through four in these
+one-shot controls.
+
+Cold Default, warm `ALL`, and `SHUFFLE 1` each passed #1581
+with 1,359 rows and 249 expected skips. Targeted `RUN 1581`
+took 168.76 ms including overlay load and cleanup, with a
+166.37 ms guest interval. The 184-visit DTI1 and 180-visit IRB1
+controls passed their independent grades. The host suite ran
+170 checks with nine optional skips.
+
+The same-lease baseline used exact main `1df5ceda`. It
+reproduced the candidate's #817 mixed-device timing deviation
+within one Count and reproduced the #1556 target-refill outlier
+at +44 Count. The shuffled #822 result was −254 Count. The
+earlier direct-console qualification of #1580 recorded −249
+Count for this check.
+
+The candidate warm batch recorded a −231 Count grade deviation
+on #1575. The scored upper edge of −11,001 lay inside the
+exact-main interval of −11,271…−10,745 Count. The two upper
+edges differ by one 256-Count poll. The #1575 overlay is
+byte-identical across the two ROMs. Each exact ROM then
+passed 16 focused repeats with all VPR1 witnesses intact.
+The #1575 grade remains in force.
+
+The addressed handoff SHA-256 is
+`c3679b5a1a5f4ff7e067ad8969d3a18480edd4a7ce24887b2c14eb3389784aa1`.
