@@ -10601,3 +10601,41 @@ compare publication across modes and sync treatments.
 python3 -B tools/scope_mailbox.py select accu64.z64 qrv1.z64 1547
 python3 -B tools/check_queued_row_visibility.py cold-a/mailbox.bin --check --rows
 ```
+
+### DSW3 varying thin depth rows
+
+Select **rdp.varying-thin-depth-rows** on demand or send `RUN 1548`
+and `RAW 1548`. DSW3 uses DSW2's generated RGBA16 textured 0F
+mode, resident texture, split color and Z placement, and original
+fixed sampler. Every arm offers 16 draws and a final FullSync at
+the shared open halfline-192 launch. Color is at `0x508000` and Z
+is at `0x730000`.
+
+The 8-to-1 tapers cover 12 or 24 rows. The left edge is stationary
+or advances one pixel per row. The right-edge slope narrows the
+nominal span to within 23 units of 16.16 precision of one pixel
+at the final row. The 24-row cases also include a half-pixel shift
+and a 16-to-1 width control. Every geometry has far-clear passing
+and near-clear rejection visits using the same command bytes.
+
+The mixed-height cases draw eight 12-row and eight 24-row tapers
+on disjoint footprints, in blocks or alternating. Each footprint
+retains its own depth ramp. Both schedules keep the full coverage,
+settled surfaces and END identical. The mid-list cut observes
+different prefixes of those schedules. The terminal and raw IRQ
+cuts compare equal full coverage.
+
+The packet retains each row's nominal 16.16 edges, observed color
+and Z pixel masks, observed qword masks, surface and command
+hashes, guards, and the realized launch aperture. The decoder also
+reports a geometric qword count for the subpixel sweep. The
+geometric and observed masks describe coverage. Physical request
+ownership remains unmeasured. Intermediate and terminal CURRENT
+come from a separate visit from raw MI.DP. The ROM grades coverage,
+payload, command, phase, interrupt and guard witnesses. Signed
+timing is retained for comparison without a timing threshold.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsw3.z64 1548
+python3 -B tools/check_rdp_thin_depth.py cold-a/mailbox.bin --check --rows
+```
