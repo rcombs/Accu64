@@ -2621,3 +2621,108 @@ for ROM `5315bb3d8a2eb93a4f26ce06553f546828d72f727a326918685ece5ba09a9cc6`
 documents the same order-dependent reporting behavior. The #1038
 reporting code is identical on the tested base and candidate. Cold
 Default and warm `ALL` retain all inherited verdicts.
+
+
+## ZSU1 signed-zero COP1 and SWC1
+
+[ZSU1](../cpu.md#cop1-signed-zero-store-use) measures 64 iterations of
+eight independent operations from warm cached code. The empty body and
+the store-only body both take 2,244 CPU clocks. The results below give
+CPU clocks above the empty body for each full train. The dense train
+and the independent-store train agree for each operand class.
+
+| Operands | Dense or independent SWC1 | Immediate dependent SWC1 | Two-NOP dependent SWC1 |
+| --- | ---: | ---: | ---: |
+| MUL.S, 1.5 and 2.5 | 2,048 | 2,560 | 2,048 |
+| MUL.S, either signed zero or ±1 | 512 | 1,024 | 512 |
+| ADD.S, 1.5 and 2.5 | 1,024 | 1,536 | 1,024 |
+| ADD.S, either signed zero | 512 | 1,024 | 512 |
+
+The signed-zero multiply takes two CPU clocks per operation including
+its issue slot. The ordinary multiply takes five. Either source can
+supply the zero, and the two-zero and zero-times-±1 controls have the
+same cost. ADD.S moves from three clocks to two when either input is
+zero. An immediately dependent cached store adds one clock per
+operation in every arithmetic class. The same-value independent store
+and the two-NOP dependent store incur no additional delay. The closing
+stamp to post-SYNC stamp spans four Count in every visit.
+
+The ROM grades exact elapsed times and signed operand and store
+contrasts in CPU clocks, including the opening half phase and both
+reciprocal orders. The post-SYNC check expresses its four-Count interval
+in the same half-Count unit as the other checks.
+
+Two original NTSC SummerCart64 cold boots passed all 520 functional and
+timing visits on scope ROM
+`8a65b0db8a14c83223eae615cebc46015dd7dbf8104678a0e570bda903c6cf3b`.
+The timed guest body through cleanup took 130.52 ms on both boots.
+The full packet retains operand order, FCSR, all result and store
+words, cache tags and signed visit comparisons.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+ares and Mupen pass all 520 functional visits and miss the timing
+grade. Both count the ordinary and signed-zero MUL.S trains equally
+when the other source is 2.5, and both miss the +256 Count immediate
+store contrast. ares charges an additional 224 Count in the spaced
+store schedule against its own independent-store control. The scope
+archive retains the exact reference binaries or component identities,
+the two physical packets and the signed comparison.
+
+The integrated ROM `0e16f9ba76536cb61d6f22532f642357d879650b8136deaa65886a8d9d091230`
+was built from `ef616e9eaac40934a411a11fff757aef83f0a388` over main
+`8099593ea067c76bcd0ee2c6c8698fc68bd07abf` with the pinned SDK
+`e356bf3f56f7` and an empty skip list. Direct-SC64 cold Default, same-boot
+warm `ALL` and `SHUFFLE 1` each completed 1,354 rows, with 249 expected
+skips. The cold #1443 miss of −3 Count matches the independent cold
+main receipt, and warm `ALL` passes. No inherited verdict regressed.
+The original #775 timing verdict is preserved.
+ZSU1 runs within #775 by default on NTSC, with the original multiply
+comparison first. The targeted case took 151.90 ms including
+overlay load and cleanup (136.59 ms for ZSU1 by guest Count).
+The copied 1,280-byte timing image and its scratch addresses match
+the earlier cold scope. On the maintained #775 mailbox ROM, both
+pinned native stacks pass 520 functional guards and reproduce the
+timing misses from the original scope.
+
+The original-console main comparison ran `7b168658`. The published
+revision `8099593ea067c76bcd0ee2c6c8698fc68bd07abf` changes only the displayed revision in
+loaded ROM contents. The host suite ran 170 checks with
+9 optional skips.
+The rebased shuffle retains the inherited #1038 timing verdict and
+the #1157 cursor grade.
+
+The earlier candidate against `251c9d0d` had a shuffled #1157 miss when
+the active DPC cursor advanced by one 160-byte command at its closing
+read. The exact previous main run passed at the same shuffle seed,
+which orders the larger candidate registry differently. In each base
+comparison the three #1157 timing helpers have the same bytes and
+addresses in main and candidate. Both earlier transcripts are retained.
+
+The first rebased candidate measured +335 Count in warm #871
+against its +330 upper bound. The same-lease main control measured
++165, and 48 targeted runs on exact main measured +75…+290. Two
+independent warm original-console records of the unchanged profile,
+archived as `d30272cfccc1` and `a9ce3641449f`, measured +356 and +363.
+The combined candidate uses +380 for the existing #870–871 grade.
+The profile executes the original measurement and functional guards. The
+same-lease main also recorded 796 Count in #1573 against its 800
+lower bound.
+
+A standalone #1558 registration on the newer base moved the resident
+data and BSS by 96 bytes. In both full batches it measured +465 Count
+for #1229 with an upper bound of +420 and missed #1443's PI band by
+two Count. Its exact main control measured +419 for cold #1229 and
+missed #1443's PI band by three Count. Running ZSU1 through the
+existing #775 registration preserves main's resident addresses,
+the #1443 overlay bytes and the #1229 sampling routine. Their
+existing bounds remain in force. The independently captured #1443
+packet locates the −2 Count miss in the blank, aligned first block
+of visit 1. The bracket is 36,458–36,501 Count, with 36,460 as the
+lower limit. Payload, guards and final cursors agree.
+
+The reordered run measured −249 Count in #822, against its −245
+lower bound. Exact main at the same seed measured −236 Count.
+An earlier pre-grade boot of the same sweep, archived as
+`d30272cfccc1`, returned −252 Count. The result retains its original
+bound and is reported with both main controls.
