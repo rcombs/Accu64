@@ -102,6 +102,44 @@ python3 tools/check_mi_branch_exl.py report.bin --check-phases --summary
 cuts over the sweep. The summary gives counts for both cuts
 by compare line. Omit `--summary` for each Count, MI, EPC and
 BD record. The per-arm phase and latency are observations.
+
+## VI handler cache displacement
+
+Select **vi.handler-cache-displacement** on demand or send `RUN 1552`
+then `RAW 1552`. VHC1 installs a fixed general-vector jump and
+waits for the real VI compare at halfline 514. The anchor is the
+508→510 beam transition. The fixture has an empty scanout window
+with SP and DP parked and refresh enabled. VI is the only
+unmasked interrupt. The cached Count loop exits on a deadline if
+the VI interrupt fails to arrive.
+
+The handler uses a 12-line I-cache image and a 28-line D-cache
+footprint. It saves and restores 16 integer registers in individual
+stack lines and branches to a second block that reads 12 independent
+data lines. Four reciprocal orders cross warm, I-only, clean D-only,
+both clean, and I plus dirty D victims. The peer fills use physical
+tags at the tested indices for displacement or disjoint indices for
+the sham. The dirty arm redirects a matched store from the disjoint
+sink to each conflicting D tag. The handler, wait loop, stack, data,
+and timing stores have fixed addresses and disjoint live indices
+within each cache.
+
+The packet keeps the actual pre/post cache tags, register and stack
+checks, guarded data and two uncached victim words read before
+arming and after the first return. It records when the handler
+entered, finished saving, reached the second block, finished its
+data reads, executed the ERET path and resumed. The original EPC
+and Cause are saved before the handler directs ERET to the fixed
+continuation. Raw MI and the VI ACK are retained. Each treatment
+takes a second VI interrupt with its cache state intact before
+returning to the C harness. The guest grades the functional and
+placement witnesses. The decoder reports the signed service
+segments and the combined clean cost minus the two isolated costs.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vhc1.z64 1552
+python3 -B tools/check_vi_handler_cache.py cold-a/mailbox.bin --check --rows
+```
 [Console qualification](qualification/cpu.md#mi-interrupt-recognition-and-nested-ri)
 
 ## MI.SP transition between nested branch-delay faults
