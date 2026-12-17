@@ -2216,7 +2216,8 @@ absolute CPU-clock ranges, and signed differences against the same schedule
 with arithmetic removed, including the final result-read spacing. The packet
 includes the opening and closing Count triplets, the final drain, operands
 and witnesses for both measurements. The decoder retains both Count and
-CPU-clock units for every signed comparison.
+CPU-clock units for every signed comparison. Its `--rows` output includes
+the manual's predicted CPU-clock contrast and the separate measured residual.
 
 ```sh
 python3 -B tools/check_vr4300_md.py mdu1.bin --check --rows

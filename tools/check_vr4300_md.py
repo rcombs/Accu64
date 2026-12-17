@@ -14,6 +14,8 @@ MODES = ("dense", "immediate-lo", "immediate-hi", "spaced-lo", "spaced-hi", "ove
 FP_MODES = ("dense", "immediate-result", "immediate-independent",
             "spaced-result", "spaced-independent", "overlap")
 SINGLE_FP_OFFSETS = (0, 1, 4, 6, 11)
+# NEC VR4300 User's Manual U10504EJ7V0UM00, Tables 3-12 and 7-14.
+MANUAL_CYCLES = (5, 5, 8, 8, 37, 37, 69, 69, 5, 8, 29, 58)
 MASK64 = (1 << 64) - 1
 HEADER = Struct(">12I")
 VECTOR = Struct(">QQQQII")
@@ -196,6 +198,24 @@ def check(packet):
         check(packet["single"])
 
 
+def manual_delta(a, b, op, mode, operations):
+    cycles = MANUAL_CYCLES[op]
+    if op >= 8:
+        # Section 7.5.6. The fixture uses finite normalized inputs or signed zero.
+        width, frac = (64, 52) if op & 1 else (32, 23)
+        magnitude = (1 << (width - 1)) - 1
+        fraction = (1 << frac) - 1
+        if op < 10:
+            early = (a & fraction) == 0 or (b & fraction) == 0
+        else:
+            early = (a & magnitude) == 0
+        if early:
+            cycles = 2
+        if mode == 1:
+            cycles += 1  # Immediate dependent transfer.
+    return operations * (cycles - 1)  # The matched control spends one issue slot.
+
+
 def signed_rows(packet):
     n = len(packet["operands"])
     reference = {(r["visit"], r["mode"], r["case"]): r for r in packet["rows"]}
@@ -209,13 +229,18 @@ def signed_rows(packet):
         schedule = (FP_MODES if op >= 8 else MODES)[mode]
         if single:
             schedule = "issue-only" if mode == 0 else schedule
+        operations = 1 if single else packet["repeats"] * (32 if mode == 0 else 4)
+        delta = r["clocks"] - control["clocks"]
+        prediction = manual_delta(a, b, op, mode, operations)
         yield dict(r, op=OPS[op], schedule=schedule,
-                   operations=1 if single else packet["repeats"] * (32 if mode == 0 else 4),
+                   operations=operations,
                    a=f"{a:016x}", b=f"{b:016x}", expected_lo=f"{lo:016x}",
                    expected_hi=f"{hi:016x}", expected_fcsr=csr,
                    open_half=count_delta(r["stamps"][1], r["stamps"][0]) - 1,
                    close_half=count_delta(r["stamps"][4], r["stamps"][3]) - 1,
-                   delta_clocks=r["clocks"] - control["clocks"],
+                   control_clocks=control["clocks"], delta_clocks=delta,
+                   manual_delta_clocks=prediction,
+                   measured_minus_manual_clocks=delta - prediction,
                    delta_count=count_delta(r["stamps"][3], r["stamps"][2])
                                - count_delta(control["stamps"][3], control["stamps"][2]))
 
