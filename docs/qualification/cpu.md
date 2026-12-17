@@ -2379,3 +2379,48 @@ Raw captures, loaded component identities and signed Count comparisons are in
 Cold Default and warm ALL each complete 1,318 rows with zero outcome
 changes against the qualified main base. Host tests run 165 cases with
 four optional scanner-dependent skips.
+
+## VHC1 VI handler cache displacement
+
+[VHC1](../cpu.md#vi-handler-cache-displacement) passes all 20
+treatment groups and all 20 intact repeats on each of two
+independent direct SummerCart64 NTSC cold boots. The addressed
+request SHA-256 is
+`621a543dab9734f48b616cec1cb23ec9fc0b8dce7a61789fde4dd8cdbce96d61`.
+The scope ROM SHA-256 is
+`35adbca4128d33df80670bf6e630171ae9acf41fda831d0f3f6f378ac8084e3b`.
+The raw packets are
+`9877ac0983f66cab8220dd26b7eea465452318b9a3046d931b8da1daf59c9f96`
+and `d3ba13c8276e72713afd571ba6e26a6768a0219f95d8e313b78257b76a58be10`.
+
+The fixed vector reaches the handler at `0x801a4400`, with
+dispatch at `0x801a4460`, the Count wait at `0x801a6240`, stack
+at `0x801b0800` and warm continuation at `0x801a6280`. All
+treatments and repeats share +29…58 Count for interrupt enable
+relative to the 508→510 beam bracket. The handler sees halfline
+514 in each visit. Both boots preserve the expected cache tag
+and dirty backing witnesses and restore all saved registers.
+
+From vector entry to the first instruction after ERET, warm
+service is 91–92 Count. Displacing I adds +238…+239 Count,
+displacing clean D adds +539…+541, and displacing both adds
++790…+792. The paired combined-minus-isolated interaction is
++11…+14 Count through return. Entry through dispatch gives
+−18…−16, followed by +23…+25 in the second block's data
+measure. Dirty D victims add +422…+424 Count over clean
+I+D. All intact repeats return to 91–92 Count.
+
+Both selected stacks pass the functional and placement witnesses
+under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Ares with the verified extended capture frontend gives +259
+Count for I-only, +502 for clean D-only, +12 for the interaction
+and +423 for dirty-over-clean. Mupen gives +267…+269,
++657…+659, −2…+2 and +302…+303 respectively. Timing remains
+diagnostic.
+
+The integrated ROM from `ed2c0f74`, SHA-256
+`de578af9692604e8ff8bdd912c4771e1912eef06ccf659cd810b9e0be9f7c716`,
+passes 1,336 rows each in cold Default and same-boot warm ALL,
+with 261 expected skips and zero inherited verdict changes.
+The host suite ran 166 tests with nine optional optical skips.
