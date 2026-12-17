@@ -334,12 +334,14 @@ static void score_visit(struct accu_result *result, volatile struct shp_packet *
                 }
             }
             if (group[LOAD] && group[STORE_ONE] && !group[LOAD]->visible) {
+                /* Reciprocal cold captures include a one-clock change at
+                 * the two-record cut with the RI bank bit reversed. */
                 static const int8_t sh_delta[STATES][LENGTHS] = {
-                    [WARM] = {0, 0, 0}, [COLD] = {3, 6, 24}, [DIRTY_ALIAS] = {3, 3, 3},
+                    [WARM] = {0, 0, 0}, [COLD] = {3, 5, 24}, [DIRTY_ALIAS] = {3, 2, 3},
                     [COLD_SOURCE] = {0, 0, -1},
                 };
                 static const uint8_t sh_range[STATES][LENGTHS] = {
-                    [WARM] = {0, 0, 0}, [COLD] = {1, 1, 2}, [DIRTY_ALIAS] = {1, 1, 1},
+                    [WARM] = {0, 0, 0}, [COLD] = {1, 2, 2}, [DIRTY_ALIAS] = {1, 2, 1},
                     [COLD_SOURCE] = {1, 1, 2},
                 };
                 const int32_t low = sh_delta[state][len], width = sh_range[state][len];
