@@ -7194,3 +7194,60 @@ passes 1,331 rows each in cold Default and same-boot warm ALL, with
 ran 165 tests with nine optional optical skips. The shared fixture
 commit builds with identical loaded bytes to main apart from the
 displayed revision.
+
+## DSW3 varying thin depth rows
+
+[DSW3](../rdp.md#dsw3-varying-thin-depth-rows) passes all 80 visits
+on each of two independent direct SummerCart64 NTSC Expansion Pak
+boots. The addressed request SHA-256 is
+`39c1d0b39b5f549de64900d11ab11eb479353d92f9d0bd679871cf51e99d87d0`.
+The scope cartridge SHA-256 is
+`ee21da71305fbee4a51b64402385764f3a796e555ba7777ff7263eebb4de15f`.
+The two raw packets are
+`3da5abd942b53742c08bd2a349c221cf78e182ffad2489ca33abef061bfc0ad7` and
+`7fb350901d23e25b67ca3e994fe14e3f9941b764c510afff4a8a89f575ebfcdd`.
+
+The DSW2 sampler is byte-identical at `0x801ea000`. Both boots
+and reciprocal orders share the +580…611 Count END aperture from
+the halfline-192 transition. All 16-draw arms end at `0x500b08`.
+Each far-clear row publishes color and Z. The near-clear visits
+retain empty write masks. The packet preserves both 16.16 edges,
+per-row coverage, guard words, the separate terminal CURRENT and
+raw MI.DP observations, and the pre-launch and settled RI words.
+
+For the aligned 8-to-1 taper, walking raises touched qwords per
+footprint from 19 to 25 at 12 rows and from 38 to 50 at 24 rows.
+The far walk-minus-stationary raw MI.DP contrast at 12 rows spans
+−9…+295 Count. At 24 rows it is +3,831…+4,041 Count passing
+and +2,873…+3,176 Count rejected. The 24-row 16-to-1 control moves
+from 63 to 73 observed qwords, with +11,223…+11,433 Count passing
+and +8,631…+8,841 rejected. The half-pixel shift at 24 rows adds
++183…+392 Count in the far 8-to-1 cases. The corresponding near
+envelopes include zero. The geometric word totals leave a substantial
+height and width dependence in the signed timings.
+
+The mixed trains retain the same 12- and 24-row footprints and
+settled surface hashes in both orders. Interleaving near-rejected
+draws delays terminal CURRENT by +563…+877 Count and advances raw
+MI.DP by 87–297 Count. The far comparison delays terminal CURRENT
+by +1,042…+1,264 Count, with a raw MI.DP envelope spanning zero.
+The mid-list cuts cover different prefixes of the two schedules.
+The terminal comparisons retain equal full coverage.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both native replays preserve all 80 command and surface witnesses.
+Selected ares gives +1,044…+1,260 Count for the 24-row 8-to-1
+passing walk and +849…+1,071 for the 16-to-1 passing walk. Selected
+Mupen spans zero in both. The sealed ares frontend reaches its
+packet budget. The verified extended frontend uses the same pinned
+device objects. The fixture grades the functional and phase
+witnesses. Signed timing remains diagnostic.
+
+The integrated ROM from `63ccde30`,
+SHA-256 `e34db20ec681aae09f5324def4840278e3c3809939b4af72f97fe7b71c3c29ed`,
+passes 1,332 rows each in cold Default and same-boot warm ALL, with
+257 expected skips and zero inherited verdict changes. The host suite
+ran 165 tests with nine optional optical skips. The shared fixture
+commit builds independently. The inherited DSW2 overlay differs only
+in the assertion's source-line immediate.
