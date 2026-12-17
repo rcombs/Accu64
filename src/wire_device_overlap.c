@@ -1837,10 +1837,6 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit_dma_serial(chunk, emit);
         return;
     }
-    if (id == SP_DMA_PAIR_ADMISSION_ID) {
-        emit_pair_admission(chunk, emit);
-        return;
-    }
     if (id == SP_DMA_PAIR_ID) {
         emit_dma_pair(chunk, emit);
         return;
@@ -1969,8 +1965,10 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
                         .emit = accu_wire_device_overlap_report),
     ACCU_EXPANSION_TEST(SP_DMA_PAIR_ID, "rdp.sequential-wrapping-dma-gate", dma_pair_case,
                         .emit = accu_wire_device_overlap_report),
-    {SP_DMA_PAIR_ADMISSION_ID, "rsp.sequential-wrapping-read-admission", dma_pair_admission_case, .on_demand = true,
-     .expansion = true},
+    ACCU_ON_DEMAND(SP_DMA_PAIR_ADMISSION_ID, "rsp.sequential-wrapping-read-admission", dma_pair_admission_case,
+                   .expansion = true, .emit = accu_pair_admission_report),
+    ACCU_EXPANSION_TEST(DMA_PAIR_ADMISSION_SHORT_ID, "rsp.wrapping-read-admission (Count)", dma_pair_admission_short,
+                        .flags = ACCU_TEST_QUIET, .emit = accu_pair_admission_report),
     ACCU_EXPANSION_TEST(SP_DMA_SERIAL_ID, "rsp.serial-dma-before-wrapping-read [ppm]", dma_serial_case,
                         .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_SLOW),
     ACCU_EXPANSION_TEST(SP_IMEM_QUEUE_ID, "rsp.imem-wrapping-queued-write", accu_rsp_imem_queue,

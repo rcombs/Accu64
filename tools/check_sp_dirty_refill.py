@@ -11,10 +11,15 @@ from check_rdp_triangle_pipeline import interval, shared
 from scope_mailbox import decode as decode_mailbox
 
 ID = 1535
+SHORT_ID = 1571
 MAGIC = 0x44574331
 SLOTS = (48, 64, 72, 76, 80, 84, 88, 90, 92, 94, 96, 98, 100, 102, 104, 108, 112, 120, 136)
 TRANSFERS = ("dry", "write128", "write176")
 MODES = ("clean", "dirty", "clean_ordered", "dirty_ordered", "cursor")
+SHORT_PLAN = ((64, 0, 0), (64, 0, 1), (64, 1, 0), (64, 1, 1), (64, 2, 0),
+              (64, 2, 1), (64, 2, 2), (64, 2, 3), (88, 2, 4), (112, 2, 4))
+FULL_PLAN = tuple((slot, transfer, mode) for slot in SLOTS
+                  for transfer in range(len(TRANSFERS)) for mode in range(len(MODES)))
 STATE = "status pc mem dram rd wr".split()
 VI = "control origin h_start v_start width x_scale y_scale".split()
 HEADER_FIELDS = (
@@ -120,19 +125,23 @@ def compare(rows, *, reciprocal=False):
 
 
 def decode(raw):
+    mailbox_id = None
     if raw.startswith(b"ASMB"):
         header, raw = decode_mailbox(raw)
-        if (header["id"], header["status"], header["raw_magic"]) != (ID, 0, "DWC1"):
+        mailbox_id = header["id"]
+        if mailbox_id not in (ID, SHORT_ID) or (header["status"], header["raw_magic"]) != (0, "DWC1"):
             raise ValueError("expected a DWC1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("short DWC1 header")
     words = HEADER.unpack_from(raw)
     packet = dict(zip(HEADER_FIELDS, words[:len(HEADER_FIELDS)], strict=True))
     packet["vi"] = dict(zip(VI, words[len(HEADER_FIELDS):], strict=True))
-    per_visit = len(SLOTS) * len(TRANSFERS) * len(MODES)
-    if (packet["magic"], packet["version"], packet["stride"], packet["per_visit"], packet["count"]) != (
-        MAGIC, 1, ROW.size, per_visit, 2 * per_visit
-    ):
+    version = packet["version"]
+    plan, visits = (SHORT_PLAN, 1) if version == 2 else (FULL_PLAN, 2)
+    per_visit = len(plan)
+    if (version not in (1, 2) or mailbox_id not in (None, SHORT_ID if version == 2 else ID) or
+            (packet["magic"], packet["stride"], packet["per_visit"], packet["count"]) !=
+            (MAGIC, ROW.size, per_visit, visits * per_visit)):
         raise ValueError("unsupported DWC1 layout")
     if packet["completed"] > packet["count"] or len(raw) != HEADER.size + packet["completed"] * ROW.size:
         raise ValueError("DWC1 length disagrees with completed count")
@@ -142,9 +151,8 @@ def decode(raw):
         visit, arm = divmod(n, per_visit)
         if visit:
             arm = per_visit - 1 - arm
-        phase, mode = divmod(arm, len(MODES))
-        phase, transfer = divmod(phase, len(TRANSFERS))
-        if words[:4] != (visit, SLOTS[phase], transfer, mode):
+        slot, transfer, mode = plan[arm]
+        if words[:4] != (visit, slot, transfer, mode):
             raise ValueError(f"unexpected DWC1 visit at row {n + 1}")
         rows.append(decode_row(words, n + 1, MODES[mode], packet["destination"]))
     pairs, interactions = compare(rows)

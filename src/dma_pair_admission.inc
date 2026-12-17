@@ -1,4 +1,7 @@
-enum { DMA_PAIR_PHASE_COUNT = 250000, DMA_PAIR_ADMISSION_ARMS = 2 };
+enum {
+    DMA_PAIR_PHASE_COUNT = 250000, DMA_PAIR_ADMISSION_ARMS = 2,
+    DMA_PAIR_ADMISSION_SHORT_ID = 1576, DMA_PAIR_ADMISSION_SHORT_REPEATS = 2,
+};
 enum { ADMIT_FIRST, ADMIT_ISSUE, ADMIT_ACTIVE, ADMIT_DRAIN, ADMIT_BREAK, ADMIT_EVENTS };
 
 struct dma_pair_sample {
@@ -13,8 +16,12 @@ struct dma_pair_admission_trial {
     uint32_t final_status, final_pc, final_mi, ack, words[5], failed;
 };
 
-static struct dma_pair_admission_trial pair_admission[OVERLAP_REPEATS][DMA_PAIR_ADMISSION_ARMS];
-static struct dma_pair_geometry pair_admission_geometry;
+struct dma_pair_admission_capture {
+    struct dma_pair_geometry geometry;
+    struct dma_pair_admission_trial visits[OVERLAP_REPEATS][DMA_PAIR_ADMISSION_ARMS];
+};
+
+static struct dma_pair_admission_capture pair_admission, pair_admission_short;
 
 static struct dma_pair_sample pair_dma_sample(uint32_t start)
 {
@@ -28,9 +35,9 @@ static struct dma_pair_sample pair_dma_sample(uint32_t start)
     return sample;
 }
 
-static bool pair_admission_run(struct dma_pair_admission_trial *t, bool autonomous)
+static bool pair_admission_run(const struct dma_pair_geometry *g,
+                               struct dma_pair_admission_trial *t, bool autonomous)
 {
-    const struct dma_pair_geometry *g = &pair_admission_geometry;
     const uint32_t initial_dp = dpc[DPC_CURRENT];
     accu_dma_pair_admission_stage(g, autonomous);
     uint32_t start = TICKS_READ();
@@ -127,9 +134,31 @@ static bool pair_admission_run(struct dma_pair_admission_trial *t, bool autonomo
     return true;
 }
 
-__attribute__((cold)) static void dma_pair_admission_case(struct accu_result *result)
+static void score_pair_admission(struct accu_result *result,
+                                 const struct dma_pair_admission_capture *capture, unsigned repeats)
 {
-    memset(pair_admission, 0, sizeof pair_admission);
+    if (result->kind != ACCU_EQUAL || get_tv_type() != TV_NTSC)
+        return;
+    for (unsigned n = 0; n < repeats; ++n) {
+        const struct dma_pair_admission_trial *const cpu = &capture->visits[n][0];
+        const struct dma_pair_admission_trial *const rsp = &capture->visits[n][1];
+        const struct onset_edge *const host = cpu->event, *const autonomous = rsp->event;
+        const int32_t accepted = autonomous[ADMIT_ACTIVE].lo - rsp->release_hi;
+        const int32_t drained = autonomous[ADMIT_DRAIN].lo - rsp->release_hi;
+        (void)accu_timing_overlaps(accepted, autonomous[ADMIT_ACTIVE].hi, 122660, 123060);
+        (void)accu_timing_overlaps(drained, autonomous[ADMIT_DRAIN].hi, 245460, 245780);
+        (void)accu_timing_overlaps(autonomous[ADMIT_DRAIN].lo - autonomous[ADMIT_ACTIVE].hi,
+                                   autonomous[ADMIT_DRAIN].hi - autonomous[ADMIT_ACTIVE].lo, 122540, 122980);
+        (void)accu_timing_overlaps(drained - (int32_t)host[ADMIT_DRAIN].hi,
+                                  (int32_t)autonomous[ADMIT_DRAIN].hi -
+                                      (int32_t)(host[ADMIT_DRAIN].lo - cpu->release_hi), -600, 85);
+    }
+}
+
+__attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
+                                                       struct dma_pair_admission_capture *capture, unsigned repeats)
+{
+    memset(capture, 0, sizeof *capture);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
     if ((dpc[DPC_STATUS] & DPC_BUSY) || (*mi_interrupt & MI_DP) || *ai || (ai[2] & AI_FIFO)) {
         accu_skip(result, 2);
@@ -139,7 +168,7 @@ __attribute__((cold)) static void dma_pair_admission_case(struct accu_result *re
         return;
     owned_sp = true;
     accu_on_cleanup(restore_dma_pair_overlap);
-    if (!accu_dma_pair_admission_prepare(&pair_admission_geometry)) {
+    if (!accu_dma_pair_admission_prepare(&capture->geometry)) {
         accu_exact(result, 1, 0);
         return;
     }
@@ -157,11 +186,11 @@ __attribute__((cold)) static void dma_pair_admission_case(struct accu_result *re
     dma_barrier();
 
     uint32_t failed = 0;
-    for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
+    for (unsigned n = 0; n < repeats; ++n) {
         for (unsigned i = 0; i < DMA_PAIR_ADMISSION_ARMS; ++i) {
             unsigned arm = i ^ (n & 1);
-            struct dma_pair_admission_trial *t = &pair_admission[n][arm];
-            bool complete = pair_admission_run(t, arm != 0);
+            struct dma_pair_admission_trial *t = &capture->visits[n][arm];
+            const bool complete = pair_admission_run(&capture->geometry, t, arm != 0);
             failed |= t->failed << (arm * 8);
             if (!complete)
                 goto done;
@@ -169,36 +198,56 @@ __attribute__((cold)) static void dma_pair_admission_case(struct accu_result *re
     }
 done:
     accu_exact(result, failed, 0);
+    score_pair_admission(result, capture, repeats);
 }
 
-__attribute__((cold)) static void emit_pair_admission(struct text_chunk *chunk, overlap_text_line emit)
+static void dma_pair_admission_case(struct accu_result *result)
 {
+    dma_pair_admission(result, &pair_admission, OVERLAP_REPEATS);
+}
+
+static void dma_pair_admission_short(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    dma_pair_admission(result, &pair_admission_short, DMA_PAIR_ADMISSION_SHORT_REPEATS);
+}
+
+void accu_pair_admission_report(unsigned id, const struct accu_result *result,
+                                struct text_chunk *chunk, overlap_text_line emit)
+{
+    if (result->kind == ACCU_SKIPPED || result->kind == ACCU_PENDING)
+        return;
+    const struct dma_pair_admission_capture *const capture =
+        id == DMA_PAIR_ADMISSION_SHORT_ID ? &pair_admission_short : &pair_admission;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         for (unsigned arm = 0; arm < DMA_PAIR_ADMISSION_ARMS; ++arm) {
-            const struct dma_pair_admission_trial *t = &pair_admission[n][arm];
+            const struct dma_pair_admission_trial *t = &capture->visits[n][arm];
             if (!t->release_hi && !t->failed)
                 continue;
             emit(chunk, "ACCU64/1 DMACHAIN %u %u %u %02x %06x %06x %06x %u %u %u %04x %06x %03x %03x %02x %02x\n",
-                 SP_DMA_PAIR_ADMISSION_ID, n, arm, t->failed, pair_admission_geometry.source,
-                 pair_admission_geometry.dmem_end, pair_admission_geometry.imem_end, t->release_hi,
+                 id, n, arm, t->failed, capture->geometry.source,
+                 capture->geometry.dmem_end, capture->geometry.imem_end, t->release_hi,
                  t->handshake_lo, t->handshake_hi, t->first_mem, t->first_dram,
                  t->final_status, t->final_pc, t->final_mi, t->ack);
             emit(chunk, "ACCU64/1 DMACHAINWORDS %u %u %u %08x %08x %08x %08x %08x\n",
-                 SP_DMA_PAIR_ADMISSION_ID, n, arm, t->words[0], t->words[1], t->words[2], t->words[3], t->words[4]);
+                 id, n, arm, t->words[0], t->words[1], t->words[2], t->words[3], t->words[4]);
             for (unsigned i = 0; i < ADMIT_EVENTS; ++i) {
                 const struct onset_edge *e = &t->event[i];
                 if (e->hi)
                     emit(chunk, "ACCU64/1 DMACHAINEDGE %u %u %u %u %u %u %03x\n",
-                         SP_DMA_PAIR_ADMISSION_ID, n, arm, i, e->lo, e->hi, e->status);
+                         id, n, arm, i, e->lo, e->hi, e->status);
             }
             const struct dma_pair_sample *const samples[] = {&t->accepted, &t->drained, &t->checkpoint};
             for (unsigned i = 0; i < sizeof samples / sizeof *samples; ++i) {
                 const struct dma_pair_sample *s = samples[i];
                 if (!s->sp.hi)
                     continue;
-                emit_sp(SP_DMA_PAIR_ADMISSION_ID, n, arm, i, &s->sp, chunk, emit);
+                emit_sp(id, n, arm, i, &s->sp, chunk, emit);
                 emit(chunk, "ACCU64/1 DMACHAINSTATE %u %u %u %u %03x %08x %08x %02x\n",
-                     SP_DMA_PAIR_ADMISSION_ID, n, arm, i, s->status_after, s->rd_len, s->wr_len, s->mi);
+                     id, n, arm, i, s->status_after, s->rd_len, s->wr_len, s->mi);
             }
         }
     }

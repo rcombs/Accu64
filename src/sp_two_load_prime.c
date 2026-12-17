@@ -13,7 +13,7 @@
 #include <string.h>
 
 enum {
-    TLP_ID = 1536, TLP_MAGIC = 0x544c5031, /* TLP1 */
+    TLP_ID = 1536, TLP_SHORT_ID = 1570, TLP_MAGIC = 0x544c5031, /* TLP1 */
     TARGET = 0x440000, ALIAS = 0x444000, DATA = 0x422800,
     PRIME = 0x440180, SECOND = 0x440100,
     SOURCE = 0x460000, PRIMER = SOURCE - 0x100, PRIMER_LOCAL = 0x100,
@@ -341,10 +341,50 @@ static struct row plan(unsigned visit, unsigned arm)
         .transfer = READ128 + tap / 2 % 2, .mode = LOCAL + (tap & 1)};
 }
 
-static void two_load_prime(struct accu_result *result)
+/* These openings exercise the distinct early, held, and late load paths.
+ * Count bands include the Count edge quantization of the installed sampler. */
+static const struct {
+    uint8_t slot, transfer, mode, polls;
+    uint8_t first_min, first_max, second_min, second_max;
+} short_arms[] = {
+    {60,  READ320, PAIR_LW,  11, 21, 22, 38, 39},
+    {108, DRY,     PAIR_LW,   0, 21, 22, 17, 18},
+    {108, READ128, PAIR_LW,   5, 38, 39, 17, 18},
+    {108, READ320, PAIR_LW,  14, 38, 39, 28, 29},
+    {108, READ320, PAIR_ORI, 11, 38, 39,  1,  2},
+    {108, READ320, LOCAL,     8, 58, 59,  1,  2},
+    {108, READ320, CURSOR,    8, 13, 14,  1,  2},
+    {168, READ320, PAIR_LW,   8, 31, 32, 17, 18},
+    {190, READ320, PAIR_LW,   8, 21, 22, 17, 18},
+};
+
+static void score_short(struct accu_result *result, struct packet *p)
+{
+    for (unsigned i = 0; i < p->count; ++i) {
+        struct row *const r = &p->rows[i];
+        if ((r->mode == LOCAL && r->prime.value != source_word((LOCAL_TAP - PCR_LOCAL) / 4)) ||
+            (r->mode == CURSOR && r->prime.value != SOURCE + SINGLE_BYTES)) {
+            r->flags |= BAD_CPU;
+            p->flags |= BAD_CPU;
+        }
+    }
+    accu_exact(result, p->flags, 0);
+    if (p->flags)
+        return;
+
+    accu_timing_relative();
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct row *const r = &p->rows[i];
+        (void)accu_timing_in_range(r->prime.hi - r->prime.lo, short_arms[i].first_min, short_arms[i].first_max);
+        (void)accu_timing_in_range(r->second.hi - r->second.lo, short_arms[i].second_min, short_arms[i].second_max);
+        (void)accu_timing_in_range(r->busy_polls, short_arms[i].polls, short_arms[i].polls);
+    }
+}
+
+static void two_load_prime_run(struct accu_result *result, bool short_run)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
-        accu_skip(result, ACCU_SKIP_TARGETED);
+        accu_skip(result, short_run ? ACCU_SKIP_TV_REGION : ACCU_SKIP_TARGETED);
         return;
     }
     if (!accu_probe_claim_rdp_sp_video(result))
@@ -352,8 +392,10 @@ static void two_load_prime(struct accu_result *result)
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &report;
+    const unsigned per_visit = short_run ? sizeof short_arms / sizeof *short_arms : PER_VISIT;
     *p = (struct packet){
-        .magic = TLP_MAGIC, .version = 1, .count = ROWS, .stride = sizeof(struct row), .per_visit = PER_VISIT,
+        .magic = TLP_MAGIC, .version = short_run ? 2 : 1, .count = short_run ? per_visit : ROWS,
+        .stride = sizeof(struct row), .per_visit = per_visit,
         .code = CPU_PC(accu_tlp_cpu), .code_bytes = SIM_CODE_BYTES, .live = (uintptr_t)&tlp_live,
         .i_first = CPU_PC(accu_tlp_release) & ~31u, .i_last = (CPU_PC(accu_tlp_return) + 12) & ~31u,
         .release = CPU_PC(accu_tlp_release), .prime_pc = SLED_PC(accu_tlp_prime_lw),
@@ -378,10 +420,12 @@ static void two_load_prime(struct accu_result *result)
         imem[PCR_RSP_START / 4 + i] = accu_tlp_rsp[i];
     seed_memory();
 
-    for (unsigned i = 0; i < ROWS; ++i) {
-        const unsigned visit = i / PER_VISIT, ordinal = i % PER_VISIT;
+    for (unsigned i = 0; i < p->count; ++i) {
+        const unsigned visit = i / per_visit, ordinal = i % per_visit;
         struct row *const r = &p->rows[p->completed++];
-        *r = plan(visit, visit ? PER_VISIT - 1 - ordinal : ordinal);
+        *r = short_run ? (struct row){.slots = short_arms[i].slot, .transfer = short_arms[i].transfer,
+                                    .mode = short_arms[i].mode}
+                       : plan(visit, visit ? per_visit - 1 - ordinal : ordinal);
         capture(r, p);
         p->flags |= r->flags;
         if (r->flags & (BAD_SETUP | BAD_SP | BAD_IRQ))
@@ -389,15 +433,24 @@ static void two_load_prime(struct accu_result *result)
     }
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(TLP_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
+    if (!p->flags) {
         accu_exact(result, p->completed, p->count);
+        if (short_run && p->completed == p->count)
+            score_short(result, p);
+    }
+    accu_probe_capture(short_run ? TLP_SHORT_ID : TLP_ID, p,
+                       offsetof(struct packet, rows) + p->completed * sizeof(struct row));
 }
+
+static void two_load_prime(struct accu_result *result) { two_load_prime_run(result, false); }
+static void two_load_prime_short(struct accu_result *result) { two_load_prime_run(result, true); }
 
 #include "sp_page_first_grant.inc"
 
 ACCU_TEST_TABLE(accu_sp_two_load_prime_tests) = {
+    ACCU_EXPANSION_TEST(TLP_SHORT_ID, "sp.two-load-publication [ppm]", two_load_prime_short,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_ON_DEMAND(TLP_ID, "sp.two-load-late-prime", two_load_prime,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_ON_DEMAND(PFG_ID, "sp.page-first-grant", page_first_grant,

@@ -12,6 +12,7 @@ from check_sp_instruction_miss import elapsed, timing
 from scope_mailbox import decode as decode_mailbox
 
 ID = 1536
+SHORT_ID = 1570
 MAGIC = 0x544C5031
 TRANSFERS = ("dry", "read128", "read320")
 MODES = ("lw", "ori", "local", "cursor")
@@ -21,6 +22,8 @@ TAPS = (60, 72, 84, 92, 96, 100, 104, 108, 116, 128, 152, 190)
 PLANS = tuple((slot, transfer, mode) for slot in SLOTS for transfer in range(3) for mode in range(2)) + tuple(
     (slot, transfer, mode) for slot in TAPS for transfer in (1, 2) for mode in (2, 3)
 )
+SHORT_PLANS = ((60, 2, 0), (108, 0, 0), (108, 1, 0), (108, 2, 0), (108, 2, 1),
+               (108, 2, 2), (108, 2, 3), (168, 2, 0), (190, 2, 0))
 HEADER = ("magic version count completed flags stride per_visit code code_bytes live i_first i_last release prime_pc "
           "second_pc branch resume prime second target alias data source local local_tap primer "
           "rsp_start rsp_offer rsp_break line age parked").split()
@@ -83,28 +86,32 @@ def decode_row(words):
 
 
 def decode(raw):
+    mailbox_id = None
     if raw.startswith(b"ASMB"):
         header, raw = decode_mailbox(raw)
-        if (header["id"], header["parameter"], header["status"], header["raw_magic"]) != (ID, 0, 0, "TLP1"):
+        mailbox_id = header["id"]
+        if mailbox_id not in (ID, SHORT_ID) or (header["parameter"], header["status"], header["raw_magic"]) != (0, 0, "TLP1"):
             raise ValueError("expected a TLP1 mailbox")
     if len(raw) < HEAD.size:
         raise ValueError("short TLP1 header")
     fields = HEAD.unpack_from(raw)
     packet = dict(zip(HEADER, fields[:len(HEADER)], strict=True))
     packet["vi"] = dict(zip(VI, fields[len(HEADER):], strict=True))
-    if (packet["magic"], packet["version"], packet["stride"], packet["per_visit"], packet["count"]) != (
-        MAGIC, 1, ENTRY.size, len(PLANS), 2 * len(PLANS)
-    ):
+    version = packet["version"]
+    plans, visits = (SHORT_PLANS, 1) if version == 2 else (PLANS, 2)
+    if (version not in (1, 2) or mailbox_id not in (None, SHORT_ID if version == 2 else ID) or
+            (packet["magic"], packet["stride"], packet["per_visit"], packet["count"]) !=
+            (MAGIC, ENTRY.size, len(plans), visits * len(plans))):
         raise ValueError("unexpected TLP1 format")
     if packet["completed"] > packet["count"] or len(raw) != HEAD.size + packet["completed"] * ENTRY.size:
         raise ValueError("TLP1 length disagrees with completed count")
     rows = []
     for index, words in enumerate(ENTRY.iter_unpack(raw[HEAD.size:])):
-        visit, arm = divmod(index, len(PLANS))
+        visit, arm = divmod(index, len(plans))
         if visit:
-            arm = len(PLANS) - 1 - arm
+            arm = len(plans) - 1 - arm
         r = decode_row(words)
-        if (r["visit"], (r["slots"], r["transfer"], r["mode"])) != (visit, PLANS[arm]):
+        if (r["visit"], (r["slots"], r["transfer"], r["mode"])) != (visit, plans[arm]):
             raise ValueError(f"unexpected TLP1 reciprocal order at row {index + 1}")
         r.update(sequence=index + 1, transfer_name=TRANSFERS[r["transfer"]], mode_name=MODES[r["mode"]])
         if r["release_hi"]:

@@ -12,7 +12,7 @@
 #include <stddef.h>
 
 enum {
-    DWC_ID = 1535, DWC_MAGIC = 0x44574331, /* DWC1 */
+    DWC_ID = 1535, DWC_SHORT_ID = 1571, DWC_MAGIC = 0x44574331, /* DWC1 */
     DEMAND = 0x424800, VICTIM = 0x422800, WARM = VICTIM + 0x200,
     DESTINATION = 0x460000, PRIMER = DESTINATION - 0x100, PRIMER_LOCAL = 0x100,
     CLOSED_ORIGIN = 0x560000, PARKED_DPC = 0x500000,
@@ -360,10 +360,53 @@ static void score_cadence(struct accu_result *result, const struct packet *p)
     }
 }
 
-static void dirty_refill(struct accu_result *result)
+static const struct {
+    uint8_t slot, transfer, mode;
+    uint8_t min_polls, max_polls, refill_min, refill_max, next_min, next_max;
+    uint8_t cursor;
+} short_arms[] = {
+    {64,  DRY,    CLEAN,         0, 0, 22, 23,  2,  2,   0},
+    {64,  DRY,    DIRTY,         0, 0, 22, 23,  2,  2,   0},
+    {64,  SINGLE, CLEAN,         3, 3, 22, 23,  2,  2,   0},
+    {64,  SINGLE, DIRTY,         3, 3, 22, 23,  2,  2,   0},
+    {64,  SPLIT,  CLEAN,         4, 4, 22, 23,  2,  2,   0},
+    {64,  SPLIT,  DIRTY,         7, 7, 22, 23,  2,  2,   0},
+    {64,  SPLIT,  CLEAN_ORDERED, 7, 7, 22, 23, 30, 33,   0},
+    {64,  SPLIT,  DIRTY_ORDERED, 7, 7, 22, 23, 51, 53,   0},
+    {88,  SPLIT,  CURSOR,        4, 5, 13, 15,  2,  2, 128},
+    {112, SPLIT,  CURSOR,        4, 4, 13, 15,  2,  2, 176},
+};
+
+static void score_short(struct accu_result *result, struct packet *p)
+{
+    for (unsigned i = 0; i < p->count; ++i) {
+        struct row *const r = &p->rows.original[i];
+        if ((r->mode == DIRTY_ORDERED && r->sample.successor.value != DWC_VICTIM_WORD) ||
+            (r->mode == CURSOR && r->sample.demand.value != DESTINATION + short_arms[i].cursor)) {
+            r->errors |= BAD_CPU;
+            p->errors |= BAD_CPU;
+        }
+    }
+    accu_exact(result, p->errors, 0);
+    if (p->errors)
+        return;
+
+    accu_timing_relative();
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct row *const r = &p->rows.original[i];
+        const struct clock_sample *const s = &r->sample;
+        (void)accu_timing_in_range(r->busy_polls, short_arms[i].min_polls, short_arms[i].max_polls);
+        (void)accu_timing_in_range(s->demand.time.hi - s->demand.time.lo,
+                                   short_arms[i].refill_min, short_arms[i].refill_max);
+        (void)accu_timing_in_range(s->successor.time.hi - s->successor.time.lo,
+                                   short_arms[i].next_min, short_arms[i].next_max);
+    }
+}
+
+static void dirty_refill_run(struct accu_result *result, bool short_run)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
-        accu_skip(result, ACCU_SKIP_TARGETED);
+        accu_skip(result, short_run ? ACCU_SKIP_TV_REGION : ACCU_SKIP_TARGETED);
         return;
     }
     if (!accu_probe_claim_rdp_sp_video(result))
@@ -371,11 +414,13 @@ static void dirty_refill(struct accu_result *result)
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
 
-    const bool cadence = accu_test_argument() == DWB_SCOPE;
-    const unsigned per_visit = cadence ? DWB_PER_VISIT : PER_VISIT;
+    const bool cadence = !short_run && accu_test_argument() == DWB_SCOPE;
+    const unsigned per_visit = short_run ? sizeof short_arms / sizeof *short_arms :
+                               cadence ? DWB_PER_VISIT : PER_VISIT;
     struct packet *const p = &report;
     *p = (struct packet){
-        .magic = cadence ? DWB_MAGIC : DWC_MAGIC, .version = 1, .count = 2 * per_visit,
+        .magic = cadence ? DWB_MAGIC : DWC_MAGIC, .version = short_run ? 2 : 1,
+        .count = short_run ? per_visit : 2 * per_visit,
         .stride = cadence ? sizeof(struct cadence_row) : sizeof(struct row), .per_visit = per_visit,
         .code = CPU_PC(accu_dwc_cpu), .live = (uintptr_t)&dwc_live, .release = CPU_PC(accu_dwc_release),
         .demand_pc = CPU_PC(accu_dwc_demand), .successor_pc = CPU_PC(accu_dwc_successor),
@@ -403,7 +448,9 @@ static void dirty_refill(struct accu_result *result)
         if (cadence) {
             capture_cadence(&p->rows.cadence[i], visit, arm);
         } else {
-            *r = (struct row){
+            *r = short_run ? (struct row){
+                .slot = short_arms[arm].slot, .transfer = short_arms[arm].transfer, .mode = short_arms[arm].mode,
+            } : (struct row){
                 .visit = visit, .slot = slots[arm / (TRANSFERS * MODES)],
                 .transfer = arm / MODES % TRANSFERS, .mode = arm % MODES,
             };
@@ -415,14 +462,22 @@ static void dirty_refill(struct accu_result *result)
     }
 done:
     C0_WRITE_STATUS(status);
-    accu_probe_capture(DWC_ID, p, offsetof(struct packet, rows) + p->completed * p->stride);
     accu_exact(result, p->errors, 0);
     if (!p->errors) {
         accu_exact(result, p->completed, p->count);
-        if (cadence && p->completed == p->count)
-            score_cadence(result, p);
+        if (p->completed == p->count) {
+            if (short_run)
+                score_short(result, p);
+            else if (cadence)
+                score_cadence(result, p);
+        }
     }
+    accu_probe_capture(short_run ? DWC_SHORT_ID : DWC_ID, p,
+                       offsetof(struct packet, rows) + p->completed * p->stride);
 }
+
+static void dirty_refill(struct accu_result *result) { dirty_refill_run(result, false); }
+static void dirty_refill_short(struct accu_result *result) { dirty_refill_run(result, true); }
 
 static const struct accu_parameter_range dwc_ranges[] = {
     {0, 0, 1, "Dirty refill and write continuation"},
@@ -434,6 +489,8 @@ static const struct accu_parameters dwc_parameters = {
 const struct accu_test_meta accu_meta_1535 = {.parameters = &dwc_parameters};
 
 ACCU_TEST_TABLE(accu_sp_dirty_refill_tests) = {
+    ACCU_EXPANSION_TEST(DWC_SHORT_ID, "sp.dirty-victim-write-continuation [ppm]", dirty_refill_short,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_ON_DEMAND(DWC_ID, "sp.dirty-refill-write-continuation", dirty_refill,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1535),
     {0},

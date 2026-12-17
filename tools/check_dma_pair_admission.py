@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode Accu64 #1050's sequential wrapping DMA admission and drain."""
+"""Decode Accu64 sequential wrapping DMA admission and drain."""
 
 import argparse
 from itertools import product
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from check_text import batches
 
-TEST_ID = 1050
+TEST_ID, SHORT_ID = 1050, 1576
 ARMS = ("cpu_handshake", "autonomous")
 EVENTS = ("first_sig1", "second_sig2", "second_busy", "second_drain", "raw_sp")
 SAMPLES = ("accepted", "drained", "count_250000")
@@ -30,10 +30,10 @@ def position(cursor, base, end):
     return row * WIDTH + column
 
 
-def decode(text, generation=None):
+def decode(text, generation=None, test_id=TEST_ID):
     by_generation = dict(batches(text))
     generation = generation if generation is not None else max(by_generation)
-    kind, words, label = by_generation[generation][TEST_ID]
+    kind, words, label = by_generation[generation][test_id]
     rows = {}
     active = False
     for line in text.splitlines():
@@ -45,7 +45,7 @@ def decode(text, generation=None):
         if active and code == "END":
             break
         if (not active or code not in ("DMACHAIN", "DMACHAINWORDS", "DMACHAINEDGE", "DMACHAINSTATE", "OVERLAPSP")
-                or fields[0] != str(TEST_ID)):
+                or fields[0] != str(test_id)):
             continue
         _, repeat, arm, *rest = fields
         key = int(repeat), int(arm)
@@ -101,16 +101,17 @@ def decode(text, generation=None):
             continue
         a, b = [rows[visit, arm]["timing"] for arm in range(2)]
         pairs.append(dict(visit=visit, autonomous_minus_cpu={k: minus(b[k], a[k]) for k in a.keys() & b.keys()}))
-    return dict(generation=generation, result=dict(kind=kind, words=words, label=label),
+    return dict(generation=generation, test_id=test_id, result=dict(kind=kind, words=words, label=label),
                 rows=list(rows.values()), pairs=pairs)
 
 
 def functional(report):
     errors = []
-    if report["result"]["kind"] != "MATCH" or report["result"]["words"] != (0, 0, 0):
+    kind, words = report["result"]["kind"], report["result"]["words"]
+    if kind != "TIMING_MATCH" and (kind != "MATCH" or words != (0, 0, 0)):
         errors.append("Guest functional bitmap")
     axes = {(t["visit"], t["arm"]) for t in report["rows"]}
-    if axes != set(product(range(3), ARMS)):
+    if axes != set(product(range(2 if report.get("test_id") == SHORT_ID else 3), ARMS)):
         errors.append("Incomplete visit matrix")
     for row in report["rows"]:
         if row["failed"] or set(row["events"]) != set(EVENTS) or set(row["samples"]) != set(SAMPLES):
@@ -141,13 +142,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("transcript", type=Path)
     parser.add_argument("--generation", type=int)
+    parser.add_argument("--test-id", type=int, choices=(TEST_ID, SHORT_ID), default=TEST_ID)
     parser.add_argument("--reference", type=Path, action="append", default=[])
     parser.add_argument("--check-timing", action="store_true")
     args = parser.parse_args()
     if args.check_timing and len(args.reference) < 2:
         parser.error("--check-timing requires two independent console transcripts")
     try:
-        report = decode(args.transcript.read_text(), args.generation)
+        report = decode(args.transcript.read_text(), args.generation, args.test_id)
         errors = functional(report)
         report.update(functional_issues=errors, windows=windows([report]))
         timing_issues = []
