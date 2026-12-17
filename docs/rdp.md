@@ -8156,6 +8156,60 @@ python3 -B tools/check_rdp_cache_pressure.py --require-complete cold-a/raw.bin c
 python3 -B tools/check_rdp_cache_pressure.py --json cold-a/raw.bin cold-b/raw.bin
 ```
 
+### CRP2 crossed CPU rows during mapped raster service
+
+Default #1597 uses Single A, Crossed A and their shared resident
+control. `RUN 1597 00000001` repeats all four
+placements with individual resident and clean-load controls in
+opposite visit orders, using the CRP1 rectangular draw and its
+equal-length NOP list. Each list has one mapped END and a final
+FullSync. `RAW 1597` exports the samples.
+
+| Placement | First physical line | Second physical line |
+| --- | --- | --- |
+| Single A | `0x422800` | `0x424800` |
+| Single B | `0x622800` | `0x624800` |
+| Crossed A | `0x422800` | `0x624800` |
+| Crossed B | `0x622800` | `0x424800` |
+
+The four lines share a D-cache index and a 2 KiB page offset.
+The single-bank visits alternate pages within one region. The
+crossed visits alternate regions using the same four addresses.
+The same-value store witness records RI bank
+bits for each address before any measured visit. Color, depth,
+and visible 320-wide scanout stay at `0x508000`, `0x730000`,
+and `0x560000`. SP stays halted.
+
+The sampler reuses DFC1's fixed layout and counts 1,024 loads
+at a 48-Count cadence. Each run warms the same call target,
+starts with the second D tag resident, and confirms the last
+I and D tags and all four backing lines after the aperture.
+The fixed train runs overdue loads and counts them as late.
+It exports the first and last access brackets, the sum of
+all brackets, and the number of late slots. No DPC, MI, VI
+or RI accesses occur during the train.
+
+The first post-train CURRENT and MI snapshots open at
++65,536 Count from the END close. Separate polls then
+bracket terminal CURRENT and raw MI.DP. The NOP list may
+already have completed by the first read, in which case
+the END issue supplies the lower bound. The decoder retains
+unmatched apertures and the actual RI words. For the wide
+list the ROM scores the intermediate cursor and absolute
+event bands, and grades crossed-minus-single effects after
+subtracting the corresponding resident control.
+
+The NEC data sheet specifies 22 and 30 Rambus clocks for clean
+and dirty row-miss retry spacing at the stated minimum device
+settings. The CPU load interval and the DP displacement in
+CRP2 measure two different effects on the console Count axis.
+[NEC µPD488170L §8.2 and p. 299](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 crp2.z64 1597 1
+python3 -B tools/check_rdp_crossed_pressure.py --check --rows cold-a/mailbox.bin cold-b/mailbox.bin
+```
+
 ### VPR1 mixed cache pressure across vertical blank
 
 Select **rdp.cache-pressure-vertical-edge** on demand or send
