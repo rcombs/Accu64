@@ -213,7 +213,7 @@ accu_qdr_marker:
 accu_span_store:
     sw      $s2,0($s6)
     mfc0    $t2,$9
-    /* VR4300 User's Manual §§4.9, 16.2 (SYNC). The post-SYNC stamp
+    /* VR4300 User's Manual §4.9 and the SYNC entry. The post-SYNC stamp
        preserves the instruction slot and does not prove write drain. */
     sync
     mfc0    $t3,$9

@@ -9077,6 +9077,51 @@ python3 -B tools/check_rdp_span_buffer_coherency.py --check 1510.bin > decoded.j
 See [the two-boot qualification](qualification/rdp-raster.md#sbc1-span-buffer-coherency)
 for the measured mode contrasts and overlap words.
 
+### SRA1 destination read-ahead in a blended span
+
+#1598 uses flat no-Z RGBA16 draws with the SBC1 half-alpha blend
+(`EF882C3F 005045C8`). The 48- and 96-pixel widths each draw 48 rows
+at a 320-pixel pitch. The program changes the right edge in the same
+command slots and offers one mapped END from the same NTSC half-line
+edge. H_START is closed, SP is parked and RI refresh stays enabled.
+The marked word begins at X=24 on rows 31, 32 and 33. The program
+checks the adjacent word, command and depth hashes, color coverage,
+the masked color hash and the outer guards after completion.
+
+The dry draw and a draw with the replacement word preseeded before
+START establish the two blended values. A settled-store control gives
+the raw replacement word. A single uncached aligned SW in a separate
+visit can leave the replacement blend, original blend, or unblended
+replacement. The sampler brackets SW issue and return and records
+the later SYNC stamp. The VR4300 can post uncached stores and executes
+SYNC as a NOP. The store sweep therefore reports crossovers on the CPU
+issue axis. Separate middle-row visits repeat the same SW and read the
+word back to time its visibility to the CPU. A one-shot uncached LW
+without a preceding store independently brackets color publication.
+[VR4300 User's Manual §4.9](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=120)
+and [SYNC instruction](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=524)
+
+Terminal CURRENT and raw MI.DP have independent
+observer visits and retain their last negative and first positive cuts.
+
+The manual describes prefetching framebuffer pixels into span storage.
+The patent describes storing blended results and writing them back later.
+SRA1 measures CPU-visible ordering windows for the selected word. Its
+decoder preserves a missing endpoint as a censored bound and retains
+any additional result word or overlapping observations in the raw rows.
+[N64 Programming Manual §12.2.3](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro12/12-02.html)
+and [US6239810B1 memory interface 512](https://patents.google.com/patent/US6239810B1/en)
+
+Default runs the 96-pixel middle-row controls. Select **Reciprocal
+two-width row sweep** under #1598 or send `RUN 1598 00000001` for
+both widths, all three rows and both visit orders. Use `RAW 1598`
+for the retained raw packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sra1.z64 1598 1
+python3 -B tools/check_rdp_span_read_ahead.py --check --rows cold-a/mailbox.bin cold-b/mailbox.bin
+```
+
 ### FSL1 no-Z fixed span length
 
 Select **No-Z fixed span length** under #1510 or send
