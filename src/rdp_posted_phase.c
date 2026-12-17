@@ -486,6 +486,6 @@ const struct accu_test_meta accu_meta_1514 = {
 };
 
 ACCU_TEST_TABLE(accu_rdp_posted_phase_tests) = {
-    ACCU_ON_DEMAND(ID, "cpu.rdp-posted-store-phase", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1514),
+    ACCU_EXPANSION_TEST(ID, "cpu.rdp-posted-store-phase", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1514),
     {0},
 };

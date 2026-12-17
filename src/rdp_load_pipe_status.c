@@ -89,7 +89,7 @@ const struct accu_test_meta accu_meta_1467 = {
 };
 
 ACCU_TEST_TABLE(accu_rdp_load_pipe_status_tests) = {
-    ACCU_ON_DEMAND(ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status [ppm]", freeze_profile,
-                   .options = &accu_rdp_load_pipe_options, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1467),
+    {ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status [ppm]", freeze_profile,
+                   .options = &accu_rdp_load_pipe_options, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1467},
     {0},
 };

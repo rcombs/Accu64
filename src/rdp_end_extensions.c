@@ -3216,7 +3216,7 @@ struct dma512_trace {
 static struct dma512_trace dma512_report ACCU_TRACE_STORAGE;
 static struct dma512_trace dma512_cadence_report ACCU_TRACE_STORAGE;
 static bool dma512_batch_enabled, dma512_cached;
-static struct accu_result dma512_verdict;
+static struct accu_result dma512_verdict, dma512_timing;
 
 static struct dma512_trace *dma512_trace(void)
 {
@@ -3370,6 +3370,27 @@ static void score_dma512(struct dma512_run *r, unsigned arm)
         r->failed |= DMA512_PROGRESS;
 }
 
+static void score_dma512_pairs(const struct dma512_trace *trace)
+{
+    static const struct {
+        uint8_t later, earlier;
+        int16_t lower, upper;
+    } pairs[] = {
+        {5, 3, 3800, 4150}, /* Read/read, split minus in-page B. */
+        {6, 4, 8200, 8700}, /* Read/write, split minus in-page B. */
+        {2, 1, -7000, -6450},
+        {4, 3, -7000, -6450},
+    };
+    for (unsigned v = 0; v < DMA512_VISITS; ++v)
+        for (unsigned i = 0; i < sizeof pairs / sizeof *pairs; ++i) {
+            const struct dma512_run *const a = &trace->runs[v][pairs[i].later];
+            const struct dma512_run *const b = &trace->runs[v][pairs[i].earlier];
+            const int32_t lo = (a->irq.lo - a->release[1].hi) - (b->irq.hi - b->release[1].lo);
+            const int32_t hi = (a->irq.hi - a->release[1].lo) - (b->irq.lo - b->release[1].hi);
+            (void)accu_timing_overlaps(lo, hi, pairs[i].lower, pairs[i].upper);
+        }
+}
+
 static struct refresh_vi_horizontal dma512_horizontal;
 
 static void restore_dma512(void)
@@ -3419,6 +3440,8 @@ __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *r
     }
 done:
     accu_exact_scored(result, failed, ~((1u << DMA512_ARMS) - 1));
+    if (result->kind == ACCU_EQUAL && get_tv_type() == TV_NTSC)
+        score_dma512_pairs(trace);
 }
 
 __attribute__((section(".text.accu64.after_timing.short_dma_512")))
@@ -3426,11 +3449,13 @@ static void short_dma_512(struct accu_result *result)
 {
     if (dma512_cached) {
         *result = dma512_verdict;
+        accu_timing_restore(dma512_timing);
         return;
     }
     collect_dma512(result);
     if (dma512_batch_enabled) {
         dma512_verdict = *result;
+        dma512_timing = accu_timing_checkpoint();
         dma512_cached = true;
     }
 }
