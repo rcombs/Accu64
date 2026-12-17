@@ -3,7 +3,9 @@
 
 #define QDR_LINE          192
 #define QDR_END_AGE       576
+#ifndef QDR_STOP_AGE
 #define QDR_STOP_AGE      48000
+#endif
 #define QDR_STEP          96
 #define QDR_POLL_STEP     64
 #define QDR_SLOTS         4
@@ -33,5 +35,7 @@
 #define QDR_FETCH         2
 #define QDR_TERMINAL      3
 #define QDR_IRQ           4
+#define QDR_STORE         5
+#define QDR_DRY           6
 
 #endif

@@ -141,6 +141,13 @@ accu_qdr_lw:
      addiu  $s1,$s1,QDR_STEP
 
 .Lobserve:
+#ifdef QDR_STORE_SCOPE
+    ori     $t0,$zero,QDR_STORE
+    beq     $s7,$t0,.Lstore
+     ori    $t0,$zero,QDR_DRY
+    beq     $s7,$t0,.Ldry
+     nop
+#endif
     beqz    $s7,.Lsettle
      ori    $t0,$zero,QDR_MARKER
     beq     $s7,$t0,.Lmarker
@@ -192,6 +199,33 @@ accu_qdr_marker:
     mfc0    $t0,$9
     lw      $t1,0($s6)
     mfc0    $t2,$9
+#ifdef QDR_STORE_SCOPE
+    b       .Lfirst
+     nop
+.Lstore:
+    mfc0    $t0,$9
+    subu    $t3,$t0,$s1
+    bltz    $t3,.Lstore
+     nop
+    mfc0    $t0,$9
+accu_span_store:
+    sw      $s2,0($s6)
+    mfc0    $t2,$9
+    sync
+    mfc0    $t3,$9
+    sw      $t3,QDR_SLOT($s0)
+    b       .Lfirst
+     move   $t1,$s2
+.Ldry:
+    mfc0    $t0,$9
+    subu    $t3,$t0,$s1
+    bltz    $t3,.Ldry
+     nop
+    mfc0    $t0,$9
+    nop
+    mfc0    $t2,$9
+    move    $t1,$zero
+#endif
 .Lfirst:
     sw      $t0,QDR_FIRST($s0)
     sw      $t1,QDR_FIRST+4($s0)

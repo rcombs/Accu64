@@ -22,7 +22,11 @@ static bool configure_video(void)
 {
     static const uint32_t mode[] = {
         0x13016, SCAN, WIDTH, 1023, 0, 0x03e52239, 525, 3093, 0x0c150c15,
+#ifdef QDR_CONTROLLED_GEOMETRY
+        0, 0x002501ff, 0x000e0204, 512, 1024,
+#else
         0x006c02ec, 0x002501ff, 0x000e0204, 512, 1024,
+#endif
     };
     uint32_t *const scan = cached(SCAN);
     for (unsigned i = 0; i < WIDTH * 240 / 2; ++i)
@@ -79,13 +83,20 @@ static bool prime(void)
         !(dpc[DPC_STATUS] & IDLE_DPC) && !(*mi_interrupt & MI_DP);
 }
 
+#ifdef QDR_CONTROLLED_GEOMETRY
+static void triangle(uint32_t *dest, unsigned left, unsigned width, unsigned shade, unsigned alpha)
+#else
 static void triangle(uint32_t *dest, unsigned left, unsigned shade)
+#endif
 {
-    const unsigned bottom = (Y + TRI_ROWS) * 4, right = (left + TRI_WIDTH) << 16;
+#ifndef QDR_CONTROLLED_GEOMETRY
+    const unsigned width = TRI_WIDTH, alpha = 0xff;
+#endif
+    const unsigned bottom = (Y + TRI_ROWS) * 4, right = (left + width) << 16;
     const uint32_t words[40] = {
         [0] = 0x0e800000 | bottom, [1] = bottom << 16 | Y * 4,
         [2] = right, [4] = left << 16, [6] = right,
-        [8] = shade, [9] = 0xff, [25] = 0x00010000,
+        [8] = shade, [9] = alpha, [25] = 0x00010000,
     };
     memcpy(dest, words, sizeof words);
 }
