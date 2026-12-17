@@ -852,8 +852,11 @@ timeout:
 
 /* The one-entry mailbox contains token 1 when the graphics receive begins. */
 enum { RECEIVE_EARLY, RECEIVE_INSIDE, RECEIVE_BOUNDARY, RECEIVE_ARMS };
-enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100, RECEIVE_BOUNDARY_WORK = 3600 };
-static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 2750};
+/* The direct-console fill brackets span roughly 9,000 or 13,000 Count.
+ * Leave room for either graphics return before the same second VI edge,
+ * then keep the old VI token queued through that edge in both regimes. */
+enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100, RECEIVE_BOUNDARY_WORK = 6800 };
+static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 256};
 
 static struct receive_queue_trace receive_queues[RETRACE_REPEATS][RECEIVE_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_receive_queues")));
@@ -1025,7 +1028,7 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
         !!(t->entry_status & DPC_BUSY) != !title || t->entry_mi & (MI_DP | MI_VI) || !(t->dp_mi & MI_DP) ||
         t->dp_after_ack & MI_DP || t->dp_current != end || *pixel != OLD_PIXEL || poll.dp_index != 1 ||
         t->dp.hi > t->dp_ack || t->dp_ack > t->post || t->post > t->receive.lo ||
-        !delay_within(t->end, t->dp, 7000, 12500)) {
+        !delay_within(t->end, t->dp, 7000, 13500)) {
         t->failed |= 2;
         if (((t->launch_vi & 0x3feu) != 192 || t->before != 1 || t->after != 1 || t->taken != 1 ||
              !!(t->entry_status & DPC_BUSY) != !title || t->entry_mi & (MI_DP | MI_VI) || !(t->dp_mi & MI_DP) ||

@@ -3863,9 +3863,10 @@ wait. [Raw report format](results.md#text)
 A matched three-arm extension of ID 380 starts each graphics receive
 with the first VI token already queued and the graphics mailbox
 empty. All arms submit the same prior fill and FullSync. The early
-arm submits at halfline 516. The other arms submit 9,000 and 3,400
-Count after halfline 518. Each arm performs the same 3,100-Count workload after receiving the graphics token. During
-that work it still services raw MI notifications. Only then does it
+arm submits at halfline 516. The inside-wait and boundary arms submit
+9,000 and 256 Count after halfline 518. After receiving the graphics
+token, the boundary arm services raw MI notifications for at least
+6,800 Count. The other arms use 3,100 Count. Only then does the guest
 consume the original VI token.
 
 | Arm | Nominal second VI | Result |
