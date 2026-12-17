@@ -11,6 +11,7 @@ VECTOR = struct.Struct(">24s4I4i5Q")
 ROW = struct.Struct(">8I14Q26I")
 MASK = 0xffffffff
 MODES = ("independent", "immediate", "spaced")
+BRANCH_KINDS = (6, 7)
 
 
 def elapsed(start, end):
@@ -87,7 +88,7 @@ def timing_residuals(packet):
         use = v["interlock"] if row["mode"] == "immediate" else 0
         if v["producer_clocks"] < 0 or use < 0:
             continue
-        taken = v["kind"] in (7, 8)
+        taken = v["kind"] in BRANCH_KINDS
         expected = 2 + row["repeats"] * (6 - taken + v["producer_clocks"] + v["consumer_clocks"] + use)
         if row["clocks"] != expected:
             residuals.append(dict(
