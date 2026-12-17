@@ -92,8 +92,8 @@ accu_md_return:
     .if (accu_md_open - accu_md_image) < MD_WARM_FIRST || (accu_md_save - accu_md_image) > MD_WARM_END
     .error "Multiply/divide cache warm-up does not cover the timed body"
     .endif
-    .if (accu_md_body - accu_md_image) + (7 * 4) + (accu_md_save - accu_md_close) > MD_SINGLE_WARM_END
-    .error "Single-operation cache warm-up does not cover the timed body"
+    .if (accu_md_body - accu_md_image) + (7 * 4) + (accu_md_save - accu_md_close) + (3 * 4) > MD_SINGLE_WARM_END
+    .error "Single-operation cache warm-up does not cover the timing and drain stamps"
     .endif
     .org accu_md_image + MD_CODE_BYTES
 accu_md_end:
