@@ -3495,3 +3495,97 @@ cold Default and 43 Count in warm `ALL`. The candidate records
 Exact main also records −2 Count in warm #1443 and a 337 Count
 measurement against a 375–470 band in shuffled #1217. Both tests
 meet their bounds in all candidate batches.
+
+## RHT1 horizontal video state and return to a resident hit
+
+RHT1 measures the LRS1 return-to-hit recovery at a fresh NTSC
+half-line with RGBA16 320-wide timing. The empty vertical and
+horizontally closed modes use zero H_START. The closed and visible
+modes use the normal vertical window. The original stopped-VI LRS1
+and resident RWO1 workers remain byte-identical and use their original
+installed PCs. Each condition uses the same row order and
+half-line targets for its respective visit. Quartets compare the
+observed relative beam apertures on successive trial lines.
+
+Both physical cold boots retain the exact +3, +2, +1, 0, 0
+CPU-clock recovery staircase at gaps zero to four. The same result
+holds for LW to LW, LWC1 or SW, and for independent LWC1 to LWC1 with
+different FPRs. A hot lead takes 3 clocks to the separate first-demand
+stamp and 16 clocks to the total close. A cold same-page lead at
+physical `0x1bc200` takes 36–37 clocks with the empty or closed window
+and 43–44 in the ordinary visible interval. The signed visible change
+is +7…+8. The separate-page lead `0x1bca00` takes 43–44 in the
+ordinary interval of all three modes. In both placements the primer
+is `0x1bc700` and the resident operand is `0x1bc210`.
+
+Some visible visits have longer service at overlapping opening
+brackets. The calibration and repeated captures include both Count
+phases and both RI bank-bit values. The longer outer ALU-equivalent
+measurements reached 88–103 CPU clocks in the reciprocal packets.
+An integrated cold visit took 86 clocks. Independent first-demand
+visits in the longer interval took 87–89 clocks. The distribution
+varies with launch history, and the cause remains open. The ROM
+retains the extended observations while scoring the reproducible
+nominal intervals. A signed recovery comparison in each visit order
+requires a matching nominal quartet. Extended visits still have to
+pass their beam, cache, backing and first-versus-total controls.
+
+The addressed handoff SHA-256 is
+`9680aa73338600c897eb989c6eda128a1f221865dc84f56b043c16c66f9d701d`.
+The reciprocal direct NTSC SummerCart64 ROM SHA-256 is
+`04216cb888d7bca74de07367ab7384512c03c617790d814a38c37362e8175764`.
+The integrated ROM SHA-256 is
+`0b21292d97a7a5a2146616b2c977c24ca8ae1b9269d0a381d1c6f0e01f3c4d4f`.
+
+Under reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`,
+Ares and Mupen both complete all 888 cache, operand, beam and phase
+checks. Ares matches the independent read recovery in the empty and
+closed modes. Its adjacent SW costs one clock when warm, giving a
+warm-subtracted +2 instead of +3. Its visible first-demand contrast
+is +10…+13 clocks at the primary address and +2 at the alternate.
+Its visible signed recovery also differs from console. Mupen records
++1 on adjacent integer LW or SW after LW and zero at later gaps or
+with either COP1 operand. Its first-demand interval is 50 clocks
+across all three modes and both placements.
+
+The archived Ares `75a079198a379340becc5a00077bad4e2a0a304f`
+stage completes every new witness on the identical cartridge.
+Its read controls report zero signed recovery at every gap with
+an empty vertical range or H_START zero and a normal vertical
+range. The selected stage reports the full console staircase.
+Both Ares stages take 37 clocks to the isolated primary first-demand
+stamp in those two modes.
+
+
+Both independent cold boots of the final reciprocal ROM pass all
+888 visits. The packet SHA-256 values are
+`f9afcb6bfec547fa5acb40883019a2645f87b9416a1bd8207990cb20dcb8a7b3`
+and `c1f3554e5b654a57ac9ed606d1816c3b89c397fb37662610e181225d5b063536`.
+Both runs take 234.122 ms by guest Count. They retain six and one
+extended visible intervals, respectively, including a phase-0
+90-clock outer interval. The opening brackets are contained in
++993…+1028 Count. The 444-visit Default case uses the same fixed
+body and every treatment once. Explicit #1594 retains both
+reciprocal orders.
+
+Cold Default, warm `ALL` and `SHUFFLE 1` each report 1,372 rows
+with 253 expected skips and pass #1593. The targeted 444-visit
+run takes 138.46 ms including overlay load and cleanup. The host
+suite runs 170 tests with nine optional skips. The #1581 and
+#1592 workers and the #1556, #1573, RRE1 and refresh-device
+samplers retain their installed code bytes. The #1443 PI payload
+has the same aligned base at `0x69200` on both cartridges.
+
+Same-lease exact main `8f0608aa` reports 1,370 rows per order.
+The candidate #1228 upper-endpoint metric is 344–345 Count against
+the existing 370–420 band. The matched phase-12 enabled completion
+brackets agree to one Count. Both disabled brackets overlap by
+at least 170 Count, with the same RI observations, parity and
+terminal cursor. On exact main, 16 focused sweeps reproduce the
+out-of-range #1228 grade at 360–364 Count over all phases. The 32
+phase-12 focused pairs take 393–395 Count. The candidate's
+shuffled −3 Count #1443 deviation matches earlier original-console
+captures.
+The archive retains both complete integrated runs, the raw
+refresh comparison and the focused exact-main transcripts.
