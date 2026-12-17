@@ -3204,3 +3204,19 @@ marker, and the return witness. Cold startup exports the same packet
 through ASMB.
 
 [CPU fixture and commands](cpu.md#nested-likely-branch-and-lld-exception-frame)
+
+### RWO1 resident load/store address overlap
+
+`RAW 1592` exports a 120-byte RWO1 version-1 header and 148-byte
+big-endian rows. The header gives the installed image and opening
+body PCs, closing Count PC, scratch location, quiet VI setup,
+device-busy observations and seven physical address pairs. Each row
+keeps its visit, address-pair index, base form, load and consumer
+form, gap, number of pairs and requested Count phase. The row also
+stores status flags, measured clocks, six raw Count readings, the
+post-SYNC reading, pre/post I- and D-cache tags, both register-file
+witnesses, the effective store target, and backing observations
+before and after the explicit writeback. The cold ASMB export
+carries the same packet and the guest result.
+
+[CPU fixture and commands](cpu.md#resident-loadstore-address-overlap)

@@ -2610,6 +2610,50 @@ recurrence effect come from the console measurements.
 python3 -B tools/check_load_store_spacing.py lrs1.bin --check --rows
 ```
 
+## Resident load/store address overlap
+
+**#1592 RWO1** uses the LRS1 scratch placement and Count triplets for a
+warm companion. The first load is at `0x801a6300` and the closing
+stamp is at `0x801a6340`. A single pair or four unrolled pairs fill
+the same 16 slots. The single-pair visit fills the other slots with
+NOPs. Both retain one trailing NOP after the latest possible store
+slot, so the following load cannot create a store-to-load interlock.
+Moving the independent instruction by one slot preserves the paths
+and Count window.
+
+| Load physical address | Store displacements | Physical boundaries crossed |
+| --- | --- | --- |
+| `0x1bc200` | +32, +124, +148 | Same 2 KiB and 4 KiB pages |
+| `0x1bc200` | +2760 | 2 KiB boundary within the same 4 KiB page |
+| `0x1bcfc0` | +124, +148, +2760 | Both 2 KiB and 4 KiB boundaries |
+
+For each effective-address pair, SW uses the original GPR base, a
+different GPR with the same base value and displacement, or a
+different GPR containing the target word address with displacement
+zero. Both integer store-data forms write the same bits. The
+independent form reads a preloaded GPR and the dependent form uses
+the just-loaded value. An equal-length independent OR controls the
+store slot. LWC1 with OR or independent integer SW changes the
+load's destination register file and retains the data addresses.
+CWP1 remains the separate same-word, same-line, and +32 control.
+The physical page comparisons do not assume a RDRAM bank mapping.
+
+The packet retains both Count halves in reciprocal order, the two
+operand tags, the timed instruction tags, raw Count and SYNC stamps,
+and the store word before and after explicit writeback. The ROM
+checks every word on both operand lines. The absolute intervals
+and signed comparisons distinguish exposed load-use delay from
+repeated issue cost. The separate one-shot and four-pair windows
+have the same fixed overhead. [VR4300 manual §3.2.1 and Table 3-1](https://hack64.net/docs/VR43XX.pdf#page=61) ·
+[Figures 4-9 and 4-10](https://hack64.net/docs/VR43XX.pdf#page=101) ·
+[§4.6.5 and §4.6.7](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+```sh
+# Send RUN 1592 followed by RAW 1592, or select the cold mailbox.
+python3 -B tools/check_resident_word_overlap.py rwo1.bin --check --rows
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1592
+```
+
 ## RI register read cost versus BANK edge intervals
 
 **#1588** runs RRE1 in NTSC Default. Use `RUN 1588` and `RAW 1588`
