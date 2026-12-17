@@ -1,0 +1,25 @@
+#ifndef ACCU64_RI_LATENCY_DMA_LAYOUT_H
+#define ACCU64_RI_LATENCY_DMA_LAYOUT_H
+
+#define RLD_CODE_BYTES 0x900
+#define RLD_SLED_SLOTS 160
+#define RLD_RELEASE_AGE 160
+#define RLD_EDGE_LIMIT 160000
+#define RLD_IRQ_LIMIT 768
+#define RLD_ADDRESS 0
+#define RLD_SEED 4
+#define RLD_ENTRY 8
+#define RLD_WRITE 12
+#define RLD_REQUESTED 16
+#define RLD_ORIGINAL 20
+#define RLD_SOURCE 24
+#define RLD_TAG 28
+#define RLD_EDGE 44
+#define RLD_APPLY 68
+#define RLD_RELEASE 80
+#define RLD_LOAD 88
+#define RLD_IRQ 100
+#define RLD_RESTORE 120
+#define RLD_SAVED 128
+
+#endif

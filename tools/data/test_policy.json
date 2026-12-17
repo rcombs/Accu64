@@ -1381,6 +1381,8 @@
     {"id": 2401, "name": "cop1.modes.odd-conversions", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2402, "name": "cop1.modes.word-upper-bits", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2403, "name": "cop1.modes.odd-comparisons", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2404, "name": "cop1.modes.mixed-fr-transitions", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2404, "name": "cop1.modes.mixed-fr-transitions", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2405, "name": "ri.latency-readback", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2406, "name": "ri.latency-dma-overlap", "flags": 17, "on_demand": true, "expansion": true, "observation": false}
   ]
 }

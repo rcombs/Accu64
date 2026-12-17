@@ -131,7 +131,7 @@ bool accu_probe_claim_sp_video(struct accu_result *result)
     return true;
 }
 
-static void restore_rdp_sp_video(void)
+void accu_probe_restore_rdp_sp_video(void)
 {
     accu_rdp_restore();
     accu_probe_restore_sp_video();
@@ -146,7 +146,7 @@ bool accu_probe_claim_rdp_sp_video(struct accu_result *result)
     saved_mi_mask = *mi_mask;
     if (!accu_probe_claim_rdp_video(result) || !accu_probe_claim_sp_video(result))
         return false;
-    accu_on_cleanup(restore_rdp_sp_video);
+    accu_on_cleanup(accu_probe_restore_rdp_sp_video);
     return true;
 }
 
