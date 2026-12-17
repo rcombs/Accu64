@@ -1,8 +1,11 @@
 #include "semantic.h"
+#include "cpu_identity.h"
+#include "probe_capture.h"
 #include "rdram_fixtures.h"
+#include "test_policy.h"
 #include <string.h>
 
-enum { FIRST = 1600, ROWS = 14 };
+enum { FIRST = 1600, ROWS = 18 };
 static struct semantic_log logs[ROWS];
 static struct semantic_cpu s;
 
@@ -337,6 +340,363 @@ static void hilo(struct accu_result *r)
     semantic_finish(r, l);
 }
 
+static void arithmetic_right_word(struct accu_result *r)
+{
+    struct semantic_log *l = &logs[14];
+    semantic_reset(l, FIRST + 14);
+    if (!semantic_cpu_begin(r))
+        return;
+    static const struct { uint64_t source, result; } cases[] = {
+        {UINT64_C(0x0123456789abcdef), UINT64_C(0x00000000456789ab)},
+        {UINT64_C(0xfedcba9876543210), UINT64_C(0xffffffffba987654)},
+        {UINT64_C(0xffffffff89abcdef), UINT64_C(0xffffffffffff89ab)},
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i)
+        for (unsigned kx = 0; kx < 2; ++kx) {
+            init();
+            s.status = (s.status & ~0x80u) | (kx << 7);
+            s.gpr[0] = cases[i].source;
+            s.gpr[1] = 16;
+            const uint32_t code[] = {SEM_R(0, 8, 10, 16, 3), SEM_R(9, 8, 11, 0, 7)};
+            const unsigned arm = 2 * i + kx;
+            run(l, arm, code, 2, 0, false);
+            semantic_check(l, arm, 6, s.gpr[2], cases[i].result);
+            semantic_check(l, arm, 7, s.gpr[3], cases[i].result);
+        }
+    semantic_cpu_end();
+    semantic_finish(r, l);
+}
+
+static void multiply_word_width(struct accu_result *r)
+{
+    struct semantic_log *l = &logs[15];
+    semantic_reset(l, FIRST + 15);
+    if (!semantic_cpu_begin(r))
+        return;
+    static const struct { uint64_t rs, rt, product; } cases[] = {
+        {UINT64_C(0xfffffffffffffffb), 3, UINT64_C(0xfffffffffffffff1)},
+        {UINT64_C(0x0000000100000003), 5, UINT64_C(0x000000050000000f)},
+        {5, UINT64_C(0x8000000100000003), UINT64_C(0x000000050000000f)},
+        {5, UINT64_C(0x0000000400000003), UINT64_C(0xffffffec0000000f)},
+        {UINT64_C(0x0000000100000003), UINT64_C(0x0000000400000003), UINT64_C(0xfffffff700000009)},
+    };
+    const uint32_t code[] = {SEM_R(8, 9, 0, 0, 0x18), 0, 0};
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        init();
+        s.gpr[0] = cases[i].rs;
+        s.gpr[1] = cases[i].rt;
+        run(l, i, code, 3, 0, false);
+        semantic_check(l, i, 6, s.hi, (int64_t)(int32_t)(cases[i].product >> 32));
+        semantic_check(l, i, 7, s.lo, (int64_t)(int32_t)cases[i].product);
+    }
+    semantic_cpu_end();
+    semantic_finish(r, l);
+}
+
+struct divide_sample {
+    uint64_t dividend, divisor, quotient, remainder;
+};
+
+struct divide_result { uint64_t lo, hi; };
+
+static struct divide_result predict_divide(uint64_t rs, uint64_t rt)
+{
+    /* The two extra quantities are the three high bits of a 67-bit word
+       and the carry out of its adder. Word DIV feeds in only 32 bits of rs. */
+    const uint32_t numerator = rs & 0x80000000u ? -(uint32_t)rs : (uint32_t)rs;
+    const uint64_t divisor = rt & 0x80000000u ? -rt : rt;
+    const unsigned divisor_high = divisor >> 63 ? 7 : 0;
+    uint64_t partial = 0;
+    unsigned partial_high = 0, subtract = 1;
+    uint32_t quotient = 0;
+    for (unsigned bit = 32; bit--;) {
+        const unsigned shifted_high = ((partial_high << 1) | (partial >> 63)) & 7;
+        const uint64_t shifted = partial << 1 | ((numerator >> bit) & 1);
+        const uint64_t addend = subtract ? ~divisor : divisor;
+        const unsigned addend_high = subtract ? divisor_high ^ 7 : divisor_high;
+        const uint64_t sum = shifted + addend;
+        partial = sum + subtract;
+        const unsigned high = shifted_high + addend_high + (sum < shifted) + (partial < sum);
+        partial_high = high & 7;
+        subtract = high >> 3;
+        quotient = quotient << 1 | subtract;
+    }
+    if ((rs ^ rt) & 0x80000000u)
+        quotient = -quotient;
+    const uint32_t remainder = (uint32_t)rs - quotient * (uint32_t)rt;
+    return (struct divide_result){(int64_t)(int32_t)quotient, (int64_t)(int32_t)remainder};
+}
+
+static void sample_divide(struct semantic_log *l, struct divide_sample *sample, unsigned arm)
+{
+    uint64_t lo, hi;
+    __asm__ volatile(".set push; .set noreorder; .set nomacro; nop; nop;"
+                     "div $zero,%2,%3; mflo %0; mfhi %1; .set pop"
+                     : "=r"(lo), "=r"(hi) : "r"(sample->dividend), "r"(sample->divisor)
+                     : "hi", "lo");
+    sample->quotient = lo;
+    sample->remainder = hi;
+    const struct divide_result expected = predict_divide(sample->dividend, sample->divisor);
+    semantic_check(l, arm, 6, lo, expected.lo);
+    semantic_check(l, arm, 7, hi, expected.hi);
+}
+
+static uint32_t divide_random(uint32_t *state)
+{
+    uint32_t value = *state;
+    value ^= value << 13;
+    value ^= value >> 17;
+    value ^= value << 5;
+    return *state = value;
+}
+
+static void divide_holdout(struct semantic_log *l, struct divide_sample *samples, unsigned pairs)
+{
+    const uint32_t status = C0_STATUS();
+    for (unsigned kx = 0; kx < 2; ++kx) {
+        C0_WRITE_STATUS((status & ~0x80u) | (kx << 7));
+        semantic_check(l, UINT32_MAX, 8, (C0_STATUS() >> 7) & 1, kx);
+        uint32_t state = 0xa16f924d;
+        for (unsigned i = 0; i < pairs; ++i) {
+            const uint32_t dividend = divide_random(&state);
+            const uint32_t dividend_high = divide_random(&state);
+            const uint32_t divisor = divide_random(&state);
+            const uint32_t divisor_high = divide_random(&state);
+            const unsigned arm = kx * pairs + i;
+            struct divide_sample *const sample = &samples[arm];
+            sample->dividend = (uint64_t)dividend_high << 32 | dividend;
+            switch (i & 3) {
+            case 0:
+                sample->divisor = (uint64_t)divisor_high << 32 | divisor;
+                break;
+            case 1:
+                sample->divisor = (uint64_t)divisor_high << 32 | (uint32_t)((int)(divisor & 1023) - 512);
+                break;
+            case 2:
+                sample->divisor = (UINT64_C(1) << (divisor_high & 63)) + (int)(divisor & 31) - 16;
+                if (divisor_high >> 31)
+                    sample->divisor = -sample->divisor;
+                break;
+            case 3:
+                sample->divisor = (int64_t)(int32_t)divisor;
+                break;
+            }
+            sample_divide(l, sample, arm);
+            if (kx) {
+                semantic_check(l, arm, 9, sample->quotient, samples[i].quotient);
+                semantic_check(l, arm, 10, sample->remainder, samples[i].remainder);
+            }
+        }
+    }
+    C0_WRITE_STATUS(status);
+    semantic_check(l, UINT32_MAX, 11, C0_STATUS(), status);
+}
+
+static void divide_survey(struct accu_result *r, struct semantic_log *l, unsigned profile)
+{
+    static const uint64_t dividends[] = {
+        0, 1, 2, 3, 4, 101, 0x40000000, 0x7fffffff,
+        UINT64_C(0xffffffff80000000), UINT64_C(0xffffffffaaaaaaab),
+        UINT64_C(0xffffffffffffff9b), UINT64_C(0xfffffffffffffffd),
+        UINT64_MAX, UINT64_C(0x8000000000000065), UINT64_C(0x5555555580000000),
+    };
+    static const uint32_t low[] = {
+        0, 1, 2, 3, 4, 5, 7, 8, 31, 0x40000000, 0x7ffffffe, 0x7fffffff,
+        0x80000000, 0x80000001, 0xaaaaaaab, 0xc0000000, 0xfffffff8, 0xfffffff9,
+        0xfffffffb, 0xfffffffc, 0xfffffffd, 0xfffffffe, 0xffffffff,
+    };
+    static const uint32_t high[] = {
+        0, 1, 2, 3, 4, 7, 8, 9, 0x40000000, 0x7fffffff, 0x80000000,
+        0x80000001, 0x80000004, 0x80000007, 0x80000008, 0xfffffff7,
+        0xfffffff8, 0xfffffffb, 0xfffffffe, 0xffffffff,
+    };
+    static const uint32_t walks[] = {3, 0x80000003, 0x7ffffffd, 0xfffffffd};
+    enum {
+        MATRIX = sizeof dividends / sizeof *dividends * (sizeof low / sizeof *low) * (sizeof high / sizeof *high),
+        WALKS = 2 * 32 * (sizeof walks / sizeof *walks),
+        HOLDOUT_PAIRS = 2048,
+        SAMPLES = MATRIX + WALKS,
+    };
+    struct divide_survey_report {
+        uint32_t magic, version, prid, status, samples, profile;
+        struct semantic_log log;
+        struct divide_sample sample[SAMPLES];
+    };
+    _Static_assert(2 * HOLDOUT_PAIRS <= SAMPLES &&
+                   sizeof(struct divide_survey_report) <= ACCU_probe_packet_BYTES, "Division survey fits scratch");
+    struct divide_survey_report *const report = (void *)ACCU_SCRATCH(probe_packet);
+    report->magic = 0x44565331; /* DVS1 */
+    report->version = 1;
+    report->prid = accu_cpu_prid();
+    report->status = C0_STATUS();
+    report->samples = 0;
+    report->profile = profile;
+    if (profile == 2) {
+        divide_holdout(l, report->sample, HOLDOUT_PAIRS);
+        report->samples = 2 * HOLDOUT_PAIRS;
+    } else {
+        for (unsigned i = 0; i < sizeof high / sizeof *high; ++i)
+            for (unsigned j = 0; j < sizeof low / sizeof *low; ++j)
+                for (unsigned k = 0; k < sizeof dividends / sizeof *dividends; ++k) {
+                    const unsigned arm = report->samples++;
+                    struct divide_sample *const sample = &report->sample[arm];
+                    sample->dividend = dividends[k];
+                    sample->divisor = (uint64_t)high[i] << 32 | low[j];
+                    sample_divide(l, sample, arm);
+                }
+        for (unsigned bit = 32; bit < 64; ++bit)
+            for (unsigned clear = 0; clear < 2; ++clear)
+                for (unsigned i = 0; i < sizeof walks / sizeof *walks; ++i) {
+                    const unsigned arm = report->samples++;
+                    struct divide_sample *const sample = &report->sample[arm];
+                    const uint64_t upper = (UINT64_C(1) << bit) ^ (clear ? UINT64_C(0xffffffff00000000) : 0);
+                    sample->dividend = 101;
+                    sample->divisor = upper | walks[i];
+                    sample_divide(l, sample, arm);
+                }
+    }
+    semantic_finish(r, l);
+    report->log = *l;
+    accu_probe_capture(l->id, report, offsetof(struct divide_survey_report, sample) +
+                                      report->samples * sizeof *report->sample);
+}
+
+static void divide_word_width(struct accu_result *r)
+{
+    struct semantic_log *l = &logs[16];
+    semantic_reset(l, FIRST + 16);
+    const unsigned profile = accu_test_argument();
+    if (profile) {
+        divide_survey(r, l, profile);
+        return;
+    }
+    if (!semantic_cpu_begin(r))
+        return;
+    static const struct { uint64_t rs, rt; } cases[] = {
+        {101, 3},
+        {UINT64_C(0x8000000000000065), 3},
+        {101, UINT64_C(0x0000000100000003)},
+        {101, UINT64_C(0x7ffffff800000003)},
+        {101, UINT64_C(0x80000007fffffffd)},
+        {UINT64_C(0x00000000ffffff9b), UINT64_C(0xfffffff7fffffffd)},
+        {101, UINT64_C(0x00000000fffffffd)},
+        {101, UINT64_C(0xffffffff00000003)},
+        {101, UINT64_C(0x8000000800000003)},
+        {UINT64_C(0xffffffffffffff9b), UINT64_C(0x8000000800000003)},
+        /* Both PAL captures vary these quotients beyond the alternating pattern. */
+        {UINT64_C(0x1a79312058b39663), UINT64_C(0xbca10c145535098f)},
+        {UINT64_C(0x39f1899f112d6bc4), UINT64_C(0xd6087d37490b4013)},
+        {UINT64_C(0x80792f8c2e4b4f0c), UINT64_C(0x52e0215af8019a92)},
+        {0, UINT64_C(0x0000000100000000)},
+        {UINT64_C(0x80000000ffffff9b), 0},
+        {UINT64_C(0xffffffff80000000), UINT64_MAX},
+    };
+    enum { CASES = sizeof cases / sizeof *cases };
+    struct div_report {
+        uint32_t magic, version;
+        struct semantic_log log;
+        struct { uint64_t quotient, remainder; } sample[CASES];
+    };
+    _Static_assert(sizeof(struct div_report) <= ACCU_probe_packet_BYTES, "Division capture fits scratch");
+    struct div_report *const report = (void *)ACCU_SCRATCH(probe_packet);
+    report->magic = 0x44565731; /* DVW1 */
+    report->version = 1;
+    const uint32_t code[] = {SEM_R(8, 9, 0, 0, 0x1a), 0, 0};
+    for (unsigned i = 0; i < CASES; ++i) {
+        init();
+        s.gpr[0] = cases[i].rs;
+        s.gpr[1] = cases[i].rt;
+        run(l, i, code, 3, 0, false);
+        report->sample[i].quotient = s.lo;
+        report->sample[i].remainder = s.hi;
+        const struct divide_result expected = predict_divide(cases[i].rs, cases[i].rt);
+        semantic_check(l, i, 6, s.lo, expected.lo);
+        semantic_check(l, i, 7, s.hi, expected.hi);
+    }
+    semantic_cpu_end();
+    semantic_finish(r, l);
+    report->log = *l;
+    accu_probe_capture(l->id, report, sizeof *report);
+}
+
+static void load_interlock(struct accu_result *r)
+{
+    enum { REPEATS = 16, WARM_LINES = 12, VISITS = 2, BASE = (4 * REPEATS + 4) / 2 };
+    enum { WORD0 = 0x31415926, WORD1 = 0x27182818, UPPER = 0x45670000 };
+    static const struct { uint32_t first, follower, readback, value; bool stalls; } cases[] = {
+        {SEM_I(35, 8, 9, 0), SEM_R(9, 0, 9, 0, 0x21), 0, WORD0, true}, /* LW / dependent ADDU */
+        {SEM_I(35, 8, 9, 0), SEM_I(35, 8, 9, 4), 0, WORD1, true},      /* LW / LW with same rt */
+        {SEM_I(35, 8, 9, 0), SEM_I(35, 8, 12, 4), SEM_R(12, 0, 9, 0, 0x25), WORD1, false},
+        {SEM_I(35, 8, 9, 0), SEM_I(15, 0, 9, UPPER >> 16), 0, UPPER, true}, /* LUI rt */
+        {SEM_I(35, 8, 9, 0), SEM_I(15, 9, 12, UPPER >> 16), SEM_R(12, 0, 9, 0, 0x25), UPPER, true}, /* LUI rs */
+        {SEM_I(35, 8, 0, 0), SEM_I(15, 0, 9, UPPER >> 16), 0, UPPER, false}, /* LW $zero */
+        {SEM_I(49, 8, 9, 0), SEM_I(49, 8, 9, 4), SEM_COP1(0, 9, 9, 0, 0), WORD1, true},
+        {SEM_I(49, 8, 9, 0), SEM_I(49, 8, 12, 4), SEM_COP1(0, 9, 12, 0, 0), WORD1, false},
+        {SEM_I(35, 8, 9, 0), SEM_I(49, 8, 9, 4), SEM_COP1(0, 9, 9, 0, 0), WORD1, false},
+        {SEM_I(49, 8, 9, 0), SEM_I(35, 8, 9, 4), 0, WORD1, false},
+    };
+    enum { CASES = sizeof cases / sizeof *cases, WORDS = 1 + WARM_LINES + 2 + 4 + 4 * REPEATS + 1 + 2 };
+    _Static_assert((WORDS + 2) * 4 <= WARM_LINES * 32, "Warm the complete load probe");
+    struct load_report {
+        uint32_t magic, version;
+        struct semantic_log log;
+        uint32_t count[VISITS][CASES][2];
+    };
+    _Static_assert(sizeof(struct load_report) <= ACCU_probe_packet_BYTES &&
+                   ACCU_semantic_data_OFFSET % 32 == 0, "Load interlock scratch layout");
+    uint32_t *const data = ACCU_SCRATCH_ARRAY(semantic_data, uint32_t);
+    struct load_report *const report = (void *)ACCU_SCRATCH(probe_packet);
+    struct semantic_log *l = &logs[17];
+    semantic_reset(l, FIRST + 17);
+    if (!semantic_cpu_begin(r))
+        return;
+    *report = (struct load_report){.magic = 0x4c444931, .version = 1}; /* LDI1 */
+    data[0] = WORD0;
+    data[1] = WORD1;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned i = 0; i < CASES; ++i)
+            for (unsigned pass = 0; pass < 2; ++pass) {
+                const unsigned arm = visit ? CASES - 1 - i : i;
+                const unsigned spaced = pass ^ visit;
+                uint32_t code[WORDS];
+                unsigned n = 0;
+                code[n++] = SEM_I(15, 0, 12, SEM_CODE >> 16);
+                for (unsigned line = 0; line < WARM_LINES; ++line)
+                    code[n++] = SEM_I(0x2f, 12, 0x14, 32 * line); /* Fill I-cache line. */
+                code[n++] = SEM_I(35, 8, 0, 0); /* Prime the D-cache line. */
+                code[n++] = 0;
+                code[n++] = 0x400a4800; /* MFC0 t2,Count */
+                code[n++] = 0;
+                code[n++] = 0;
+                code[n++] = 0;
+                for (unsigned j = 0; j < REPEATS; ++j) {
+                    code[n++] = cases[arm].first;
+                    code[n++] = spaced ? 0 : cases[arm].follower;
+                    code[n++] = spaced ? cases[arm].follower : 0;
+                    code[n++] = 0;
+                }
+                code[n++] = 0x400b4800; /* MFC0 t3,Count */
+                code[n++] = cases[arm].readback;
+                code[n++] = 0;
+                init();
+                s.gpr[0] = (int32_t)(uintptr_t)data;
+                run(l, (visit * CASES + arm) * 2 + spaced, code, n, 0, false);
+                semantic_check(l, (visit * CASES + arm) * 2 + spaced, 6, s.gpr[1], cases[arm].value);
+                report->count[visit][arm][spaced] = (uint32_t)s.gpr[3] - (uint32_t)s.gpr[2];
+            }
+    semantic_cpu_end();
+    semantic_finish(r, l);
+    report->log = *l;
+    accu_probe_capture(l->id, report, sizeof *report);
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned arm = 0; arm < CASES; ++arm) {
+            const int32_t adjacent = report->count[visit][arm][0], spaced = report->count[visit][arm][1];
+            const int32_t expected = cases[arm].stalls ? REPEATS / 2 : 0;
+            accu_timing_check(r, spaced, BASE, BASE);
+            accu_timing_check(r, adjacent - spaced, expected, expected);
+        }
+}
+
 static void div_s(struct accu_result *r) { division(r, 0); }
 static void div_u(struct accu_result *r) { division(r, 1); }
 static void ddiv_s(struct accu_result *r) { division(r, 2); }
@@ -350,6 +710,11 @@ void accu_cpu_semantic_emit(unsigned id, const struct accu_result *r, struct tex
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_cpu_semantic_emit, .flags = ACCU_TEST_QUIET}
+static const struct accu_parameter_range divide_profiles[] = {
+    {1, 1, 1, "Divisor and dividend sweep"}, {2, 2, 1, "Independent operands in both KX modes"},
+};
+static const struct accu_parameters divide_parameters = {.ranges = divide_profiles, .range_count = 2};
+const struct accu_test_meta accu_divide_word_meta = {.parameters = &divide_parameters};
 ACCU_TEST_TABLE(accu_cpu_semantic_tests) = {
     ROW(1600, "cpu.div.zero", div_s),
     ROW(1601, "cpu.divu.zero", div_u),
@@ -365,5 +730,10 @@ ACCU_TEST_TABLE(accu_cpu_semantic_tests) = {
     ROW(1611, "cpu.trap.predicates", traps),
     ROW(1612, "cpu.unaligned.frames", unaligned),
     ROW(1613, "cpu.hilo.immediate-read", hilo),
+    ROW(1614, "cpu.sra.upper-word", arithmetic_right_word),
+    ROW(1615, "cpu.mult.malformed-operands", multiply_word_width),
+    {1616, "cpu.div.malformed-operands", divide_word_width, .emit = accu_cpu_semantic_emit,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_divide_word_meta},
+    ROW(1617, "cpu.load.interlock-fields", load_interlock),
     {0},
 };
