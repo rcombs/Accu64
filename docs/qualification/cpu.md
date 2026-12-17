@@ -3004,3 +3004,56 @@ destinations match current main.
 
 The addressed handoff SHA-256 is
 `d9281b41047e7079eac44dee623c7884e172dee939a3342ead3577d75a94bb4a`.
+
+## SRU1 single cached refill and independent arithmetic
+
+[SRU1](../cpu.md#load-use-interlocks-across-one-refill) runs as #1579
+in NTSC Default. Both direct SummerCart64 cold boots of
+`1a2be28aeeb13a425502e19ce12d41bd9b5e661f071dd06443bb63dbace2b404`
+pass 320/320 visits and the in-ROM timing grade. The packet SHA-256
+values are `ea7e327bd30f77bee31f0247ca0dbdcad2037c7e7b2150912a0882bf8702befd`
+and `dc410ec0ba8ba82b03c2b3572415adca3055c4ba2c0391ce02319692be7bf268`.
+Their openings fall 266–268 Count from the upper RI edge bound and
+296–300 from the lower bound.
+
+| Comparison | Warm CPU clocks | Phase-matched cold CPU clocks |
+| --- | ---: | ---: |
+| Independent or one-slot-separated load use | 8 | 41–42 |
+| Immediate LW→ADDIU or LWC1→MFC1 minus independent | +1 | +1 |
+| One-slot-separated dependent use minus independent | 0 | 0 |
+| MUL.S before LW minus MOV.S before LW | +4 | +4 |
+| MUL.S after LW minus MOV.S after LW | +4 | 0 |
+
+The immediate use's signed raw Count difference is 0 or +1 at
+the two sampled halves. The cold multiply-before difference is
++2 Count, and multiply-after is 0. The warm four-clock cost also
+shifts the load phase in the multiply-before arm. Comparing at
+the bracket opening alone gives +3…+5 CPU clocks. The retained
+decoder shows both comparisons and retains the absolute intervals.
+[VR4300 manual §4.6.4–5 and Figure 4-17](https://hack64.net/docs/VR43XX.pdf#page=109) ·
+[§7.5.6 and Table 7-14](https://hack64.net/docs/VR43XX.pdf#page=233)
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both engines complete all 320 visits with their data and cache guards.
+Both expose a static RI bank bit, so the guest reports a missing phase
+anchor. The unaligned raw captures report a cold immediate LW use
+contrast of zero for ares and one CPU clock for Mupen. Both report zero
+for the immediate LWC1 contrast and charge four extra clocks for MUL.S
+on each side of the miss.
+
+Cold Default, warm `ALL`, and `SHUFFLE 1` each completed 1,357 rows
+with 249 expected skips. #1579 passed in all three batches. The
+complete targeted run took 66.03 ms including overlay load and
+cleanup. The corresponding guest interval was 63.80 ms. The host
+suite ran 170 checks with nine optional skips.
+
+The cold candidate recorded the known #1443 PI timing outlier at
+−2 Count. Same-lease exact main `7aa8944a` reproduced the outlier
+at −3 Count in warm `ALL`. The timed launch and raw interrupt
+poll are at the same addresses and have the same bytes in both
+ROMs. Earlier original-console cold comparisons also observed
+−3 Count with this calibration.
+
+The addressed handoff SHA-256 is
+`5d64f6abdcc456ed9b1e7c89ef5b34b22f8b9b9af7bf0bbe5813fdafb4ee9f8b`.

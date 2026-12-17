@@ -2359,3 +2359,5 @@ raises a setup failure.
 ```sh
 python3 -B tools/check_single_refill.py sru1.bin --check --rows
 ```
+
+[Original-console and emulator qualification](qualification/cpu.md#sru1-single-cached-refill-and-independent-arithmetic)
