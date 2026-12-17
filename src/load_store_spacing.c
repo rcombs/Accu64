@@ -397,7 +397,11 @@ static void test(struct accu_result *result)
         score(result);
 }
 
+#include "resident_word_overlap.inc"
+
 ACCU_TEST_TABLE(accu_load_store_spacing_tests) = {
     {ID, "cpu.load-return-store-spacing (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {RWO_ID, "cpu.resident-word-address-overlap (CPU clocks)", rwo_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

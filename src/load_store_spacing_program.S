@@ -208,3 +208,5 @@ lrs_image:
     .org lrs_image + LRS_CODE_BYTES
 lrs_end:
     .set pop
+
+#include "resident_word_overlap_program.inc"
