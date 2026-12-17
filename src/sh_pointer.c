@@ -338,11 +338,11 @@ static void score_visit(struct accu_result *result, volatile struct shp_packet *
                  * the two-record cut with the RI bank bit reversed. */
                 static const int8_t sh_delta[STATES][LENGTHS] = {
                     [WARM] = {0, 0, 0}, [COLD] = {3, 5, 24}, [DIRTY_ALIAS] = {3, 2, 3},
-                    [COLD_SOURCE] = {0, 0, -1},
+                    [COLD_SOURCE] = {0, -1, -1},
                 };
                 static const uint8_t sh_range[STATES][LENGTHS] = {
                     [WARM] = {0, 0, 0}, [COLD] = {1, 2, 2}, [DIRTY_ALIAS] = {1, 2, 1},
-                    [COLD_SOURCE] = {1, 1, 2},
+                    [COLD_SOURCE] = {1, 2, 2},
                 };
                 const int32_t low = sh_delta[state][len], width = sh_range[state][len];
                 const int32_t delta = (int32_t)group[STORE_ONE]->clocks - (int32_t)group[LOAD]->clocks;
