@@ -75,15 +75,15 @@ static struct geometry shape_for(const struct profile *p)
 {
     const int32_t sign = p->mirror ? -1 : 1;
     const int32_t major_step = p->walk ? sign * 0x8000 : 0;
-    const int32_t width = sign * p->width * 0x10000;
+    const int32_t width = p->width * 0x10000;
     /* Eight aligned 16.16 units keep the per-quarter steps exact at
      * the RDP's edge precision. Both mirrored slopes round toward zero. */
     const int32_t upper = width / (8 * p->midpoint) * 8;
     const int32_t lower = width / (8 * (ROWS - p->midpoint)) * 8;
     return (struct geometry){p->width, p->midpoint, p->mirror,
-        major_step, major_step + upper,
-        (X << 16) + p->midpoint * major_step + width,
-        major_step - lower};
+        major_step, major_step + sign * upper,
+        (X << 16) + p->midpoint * major_step + sign * width,
+        major_step - sign * lower};
 }
 
 static void init_plane(const struct row *r, uint32_t address)
