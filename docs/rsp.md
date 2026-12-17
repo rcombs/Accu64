@@ -2940,6 +2940,48 @@ python3 tools/scope_mailbox.py select accu64.z64 sp-vi-compare.z64 1516 00000014
 python3 tools/check_rsp_vi_compare.py raw.bin --check
 ```
 
+### SP yield across CPU exception return
+
+Select **cpu.sp-yield-eret-crossover** or send `RUN 1554` followed
+by `RAW 1554`. SYE1 uses YTK1's bounded resident scalar worker
+at its original IMEM address. At the real VI compare at halfline
+514, a fixed cached handler acknowledges VI and writes SIG0 to the
+running worker. The handler can issue one 320-byte RDRAM-to-DMEM
+read before SIG0 or execute a same-slot SP_STATUS zero-write sham.
+An eight-byte primer fixes the architectural cursor before each visit.
+H_START stays closed and the vertical window stays empty.
+
+The same handler runs the last 0, 16, 48, 128 or 192 NOP slots
+before a fixed ERET. The continuation samples Count and executes
+eight instructions that set distinct register bits. The SP vector
+records Count, EPC, Cause.BD, raw MI, the retired marker bits and its
+ACK bracket. Separate raw MI.SP and HALT visits issue the same yield
+with SP delivery masked at MI. Each retains the last clear and first
+set Count cuts. A VI-only interrupt control runs the worker with no
+yield request or SP interrupt. The decoder compares raw edges to
+the live ERET stamp when the actual launch and SIG0 brackets
+intersect and the worker's result and checksum agree.
+
+Three additional visits use the same cached MTC0 Status and
+straight-line marker sequence. IE and EXL start clear. One visit
+waits for sticky MI.SP before MTC0, one restores IE before SP
+completion, and one keeps MI.SP clear. The interrupted EPC
+identifies the marker instruction where the interrupt was taken.
+The marker mask records instructions that already retired.
+
+The ROM checks payload, worker result, cursor, device state, ACKs,
+and delivery witnesses. Timing is scored in signed Count for the
+shortest and longest ERET tails using SP entry minus the first
+executed return stamp. The intermediate tails and exact unmask
+position remain visible in the packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sye1.z64 1554
+python3 -B tools/check_sp_yield_eret.py cold-a/mailbox.bin --check --rows
+```
+
+[Console qualification](qualification/rsp-execution.md#sye1-sp-yield-across-eret-and-status-unmask)
+
 ### MI and SP register access around the resident handler
 
 `RUN 1516 00000018` selects RVA1. The original RVC1 handler is an
