@@ -7251,3 +7251,57 @@ passes 1,332 rows each in cold Default and same-boot warm ALL, with
 ran 165 tests with nine optional optical skips. The shared fixture
 commit builds independently. The inherited DSW2 overlay differs only
 in the assertion's source-line immediate.
+
+## LCP3 LoadBlock CPU refill spacing
+
+[LCP3](../rdp.md#lcp3-loadblock-cpu-refill-spacing) passes all 240
+visits in two independent direct SummerCart64 NTSC Expansion Pak cold
+boots. The addressed handoff SHA-256 is
+`7dbb24b75afab03b3d58dfc0b3e21e69fde1462eaea4ccfa0e2c2563664c9649`.
+The scope ROM SHA-256 is
+`cd77113f54aca8ed2579cb64f148746d8f529a88250940a8e4d701d074b11dc6`.
+Cold packets are
+`6958c57021fe378844b0022b4c10388179c813ee0891645abdeb92a82ceb2898` and
+`ba2549edee469c4ab59abe408a7266c27fa3b5f7cf0aeb18d4b2ecf57b87d9fe`.
+
+The mapped command address is `0x227800`, the source is `0x57d1c8`
+and the dependent LW group starts at `0x801ea16c`. The RSP worker
+matches LCP2 at offer PC `0x52c` and BREAK `0x8f4`. Both boots
+share +578…608 Count for END and +642…672 Count for HALT release
+relative to halfline 192. All full-SP arms complete 40 descriptors
+and both boots have zero BUSY overruns. The packet keeps the RI
+reads before and after the timed window.
+
+| CPU profile | Cold LW with full SP and quiet upload | Quiet TMEM interaction |
+| --- | ---: | ---: |
+| Full | 576–584 | +3,904…+4,040 |
+| Half, even | 284 | +1,162…+1,320 |
+| Quarter, even | 142 | +502…+660 |
+| Half, clustered | 284 | +1,156…+1,406 |
+
+Using a single constant cost per cold access across the entire
+recorded CPU window overpredicts the lower-rate interaction.
+The equal-miss cluster-minus-even contrast spans −6…+96 ticks.
+The measurements leave the precise grant phase unresolved. The
+half-rate raw MI.DP interaction is positive in all four cohorts
+for either half-rate pattern. The quarter-rate raw MI.DP and all
+reduced-rate terminal CURRENT interaction intervals span zero.
+The unpaced pair retains the original LCP2 sampler and shows why
+the extra Count gate matters. Its quarter-pattern visits still
+perform 492 cold loads with SP active, close to the full-rate arm.
+
+On lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+the selected ares and Mupen complete every visit with matching
+command, texture, SP payload, surface and ACK witnesses. Both
+return zero settled DPC_TMEM and miss the retained warm/local
+upload band's 3,300-tick lower bound. The guest preserves that
+timing control. The new spacing contrasts are diagnostic.
+
+The integrated ROM from `228193f9`,
+SHA-256 `74ad0503c3410d6ba6092575d59cb42d2e86cf976276f34bf6e4df64022c2384`,
+passes 1,333 rows each in cold Default and same-boot warm ALL with
+258 expected skips and zero inherited verdict changes. The host
+suite ran 166 tests with nine optional optical skips. The loaded
+timing images in the inherited LCP1 and LCP2 overlays match main.
+Those overlays' other differences are GP-relative flag relocations.
