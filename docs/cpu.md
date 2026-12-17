@@ -2131,3 +2131,35 @@ python3 tools/check_count_target_refill.py report.bin --check --rows
 ```
 
 [Console and reference qualification](qualification/cpu.md#ctr1-count-in-a-jump-delay-slot)
+
+## COP1 signed-zero store use
+
+Default runs ZSU1 as part of **MUL.S independent-NOP x2** (#775) on NTSC
+consoles. The original warmed multiply comparison runs first. ZSU1 keeps
+two operands in FPRs and executes 64 passes through eight independent
+destinations.
+MUL.S covers ordinary finite inputs, ±1.0 and both signs of zero, with the
+source order swapped. ADD.S uses ordinary and signed-zero
+operands with the same timing scaffold. The outputs include signed-zero
+results from zero multiplied by zero and zero multiplied by a power of two.
+
+The dense, immediate SWC1, independent SWC1 and two-NOP spaced schedules
+share the same body, backedge and Count bracket addresses. The independent
+store reads an FPR preloaded with the exact product or sum. It writes the
+same bits to the same cached word as the dependent store. An empty body and
+a store-only body establish the loop and store costs. The worker begins at
+`0x801A6000`, with the body at `0x801A6200` and the two hot store lines at
+`0x801B1C10` and `0x801B1C20`. The harness crosses a field with empty
+scanout, stops VI and checks that the other DMA requesters are idle.
+
+The guest records both Count halves in reciprocal order, with enclosing
+triplets, a separate post-SYNC stamp, exact result and store bits, FCSR,
+and I-cache and D-cache tags. It grades absolute CPU clocks and the
+signed ordinary-operand and store contrasts in-ROM. The decoder also
+reports Count intervals relative to the empty and store-only controls.
+[Console and reference qualification](qualification/cpu.md#zsu1-signed-zero-cop1-and-swc1)
+
+```sh
+# Send RUN 775, then RAW 775 over USB.
+python3 -B tools/check_cop1_zero_store.py zsu1.bin --check --rows
+```
