@@ -100,3 +100,4 @@ single_refill accu_single_refill_tests
 dirty_page accu_dirty_page_tests
 load_store_spacing accu_load_store_spacing_tests
 vi_refill_victim accu_vi_refill_victim_tests
+vi_compare_sample accu_vi_compare_sample_tests

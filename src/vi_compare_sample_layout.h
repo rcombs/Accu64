@@ -1,0 +1,21 @@
+#ifndef ACCU64_VI_COMPARE_SAMPLE_LAYOUT_H
+#define ACCU64_VI_COMPARE_SAMPLE_LAYOUT_H
+
+#define VCS_BYTES 0x300
+#define VCS_ANCHOR 190
+#define VCS_COMPARE 192
+#define VCS_BODY 0x140
+#define VCS_POLL_BUDGET 256
+
+#define VCS_ANCHOR_EDGE 0
+#define VCS_GATE 24
+#define VCS_LAST 28
+#define VCS_FIRST 40
+#define VCS_POLLS 52
+#define VCS_POSITIVE 56
+#define VCS_COMPLETE 60
+#define VCS_MASK 64
+#define VCS_EXPECT 68
+#define VCS_SINGLE 72
+
+#endif
