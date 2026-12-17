@@ -24,6 +24,25 @@ SPAN = "left right color depth color_qwords depth_qwords".split()
 SINGLE, BLOCKED, INTERLEAVED = range(3)
 
 
+def unpack_timing(r, raw, pos):
+    r.update(zip(SAMPLE, raw[pos:pos + len(SAMPLE)], strict=True))
+    pos += len(SAMPLE)
+    r["aperture"] = interval(r["offer_lo"], r["offer_hi"], r["edge_lo"], r["edge_hi"])
+    ends = ("irq",) if r["observer"] else LANDMARKS
+    if r["seen"] > len(ends):
+        raise ValueError("invalid depth landmark count")
+    r["cuts"] = {}
+    for cut in range(len(LANDMARKS)):
+        d = dict(zip(CUT, raw[pos:pos + len(CUT)], strict=True))
+        pos += len(CUT)
+        if cut < r["seen"]:
+            start = d["last_lo"] if d["last_hi"] else r["offer_lo"]
+            d["interval"] = interval(start, d["first_hi"], r["offer_lo"], r["offer_hi"])
+            d["left_censored"] = not d["last_hi"]
+            r["cuts"][ends[cut]] = d
+    return pos
+
+
 def decode(data):
     if data.startswith(b"ASMB"):
         h, data = decode_mailbox(data)
@@ -47,22 +66,7 @@ def decode(data):
             raise ValueError("DSW3 reciprocal profile or observer mismatch")
         if r["order"] not in (SINGLE, BLOCKED, INTERLEAVED) or r["shapes"] != 1 + (r["order"] != SINGLE):
             raise ValueError("DSW3 invalid footprint order")
-        pos = len(META)
-        r.update(zip(SAMPLE, raw[pos:pos + len(SAMPLE)], strict=True))
-        pos += len(SAMPLE)
-        r["aperture"] = interval(r["offer_lo"], r["offer_hi"], r["edge_lo"], r["edge_hi"])
-        ends = ("irq",) if r["observer"] else LANDMARKS
-        if r["seen"] > len(ends):
-            raise ValueError("DSW3 invalid landmark count")
-        r["cuts"] = {}
-        for cut in range(len(LANDMARKS)):
-            d = dict(zip(CUT, raw[pos:pos + len(CUT)], strict=True))
-            pos += len(CUT)
-            if cut < r["seen"]:
-                start = d["last_lo"] if d["last_hi"] else r["offer_lo"]
-                d["interval"] = interval(start, d["first_hi"], r["offer_lo"], r["offer_hi"])
-                d["left_censored"] = not d["last_hi"]
-                r["cuts"][ends[cut]] = d
+        pos = unpack_timing(r, raw, len(META))
         shapes = r["geometry"] = []
         for which in range(2):
             g = dict(zip(SHAPE, raw[pos:pos + len(SHAPE)], strict=True))

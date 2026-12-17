@@ -1,0 +1,2 @@
+#define accu_triangle_pipeline_image accu_depth_interior_image
+#include "rdp_triangle_pipeline_program.S"

@@ -121,6 +121,7 @@ late_test_objects += build/rdp_loadblock_joint_cadence.o build/fixture_rdp_loadb
 late_test_objects += build/rdp_queued_row_visibility.o build/fixture_rdp_queued_row_visibility.o
 late_test_objects += build/rdp_thin_depth.o build/fixture_rdp_thin_depth.o
 late_test_objects += build/rdp_loadblock_cpu_spacing.o build/fixture_rdp_loadblock_cpu_spacing.o
+late_test_objects += build/rdp_depth_interior.o build/fixture_rdp_depth_interior.o
 late_test_objects += build/rdp_no_z_credit_poll.o build/rdp_no_z_freeze_poll.o
 late_test_objects += build/cop1_cache_triples_program.o
 late_test_objects += build/icache_demand_repeat.o build/icache_demand_repeat_program.o build/icache_demand_locality_program.o
