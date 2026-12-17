@@ -10568,6 +10568,57 @@ python3 -B tools/scope_mailbox.py select accu64.z64 lcp2.z64 1546
 python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
 ```
 
+### LCP3 LoadBlock CPU refill spacing
+
+Select **rdp.loadblock-cpu-spacing** on demand or send `RUN 1549`
+and `RAW 1549`. LCP3 keeps LCP2's four 2,048-byte RGBA16 uploads,
+the corresponding slot-masked list, visible NTSC halfline 192, and
+the same mapped END and SP release targets. The RSP either runs the
+local sham or reads 40 successive 320-byte rows at the original offer
+sites. The test retains the number of offers and any BUSY overruns.
+
+The scratch sampler runs the same eight dependent LW instructions at
+the same PCs for every arm. The warm control uses two resident lines at
+`0x422800` and `0x422810`. The clean-refill arms use `0x422800` and
+`0x424800`, which share a D-cache index. The links walk words within
+each line to vary how often they change tags. With A and B denoting the
+two lines, the post-priming cycles are:
+
+| Profile | Eight LW slots | Refill slots (zero-based) |
+| --- | --- | --- |
+| Warm | ABABABAB | none |
+| Full | ABABABAB | 0–7 |
+| Half, even | AABBAABB | 0, 2, 4, 6 |
+| Quarter, even | AAAABBBB | 0, 4 |
+| Half, clustered | ABAAABBB | 0, 1, 2, 5 |
+
+The half- and quarter-rate arms wait at least 224 Count between block
+openings. The even and clustered layouts vary spacing within each block.
+The warm and full-rate arms run continuously. The unpaced pilot showed
+why the gate is needed. Blocks with more hits took less time, leaving
+their realized cold-load rate close to the full-rate control.
+
+The packet reports completed LW blocks, their refill-slot mask, and
+the number of executed cold loads implied by the checked links and
+opening and closing tags. These are CPU cache replacements. The test
+does not observe when each request received a memory grant. The fixed
+deadline can yield different numbers of completed blocks across arms.
+
+Two reciprocal passes cross CPU spacing, local/full SP, and masked
+versus uploading commands. Separate visits retain quiet settled TMEM,
+terminal CURRENT, raw MI.DP, an intermediate TMEM cut, the first SP
+marker and the SP BREAK interrupt. The decoder reports
+upload-minus-masked and joint-minus-singles differences at overlapping
+launch apertures, with executed refills in each arm. It flags comparisons
+where the RSP had to extend a slot to finish DMA. The guest grades
+the original warm/local upload and quiet masked timing controls. The
+spacing contrasts are diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lcp3.z64 1549
+python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
+```
+
 ### QRV1 queued draw row visibility
 
 Select **rdp.queued-draw-row-visibility** on demand or send `RUN 1547`
