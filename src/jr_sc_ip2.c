@@ -528,10 +528,13 @@ JSI_CODE static void run_test(struct accu_result *result, bool paired)
 static void test(struct accu_result *result) { run_test(result, false); }
 static void paired_test(struct accu_result *result) { run_test(result, true); }
 
+#include "nested_likely_lld.inc"
+
 ACCU_TEST_TABLE(accu_jr_sc_ip2_tests) = {
     ACCU_ON_DEMAND(ACCU_JR_SC_IP2, "cpu.jr-sc-ip2", test,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {PAIRED_ID, "cpu.jr-sc-retained-bd-ip2", paired_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {NLL_ID, "cpu.nested-likely-lld-frame", nll_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
