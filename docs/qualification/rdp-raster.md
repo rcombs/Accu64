@@ -7479,3 +7479,88 @@ The integrated ROM from `87b337ee`, SHA-256
 passes 1,339 rows in cold Default and same-boot warm ALL,
 with 264 expected skips and zero inherited verdict changes.
 The host suite ran 166 tests with nine optional optical skips.
+
+## VRV1 same-page refill and dirty victim under scanout
+
+[VRV1](../rdp.md#vrv1-same-page-refill-and-dirty-victim-under-scanout)
+passes all 816 visits on two direct SummerCart64 cold boots
+of ROM `1380f30240f279b88356ee60580a4a52af38a515575078423ad0820fdfcd2660`.
+The raw packet SHA-256 values are
+`3fedad9d247901bb1843d8f1e1ca061bcbd992c4c6318442ce8643b9559f0620`
+and `ba4c657a9528e236c7e7cda8bc8da15b202f8b709b006c48403fbc100127456a`.
+The measured load PCs are `801ea200`, `801ea258` and
+`801ea268`. The HRP1/HRE1/HVR1, DCT1 and RSO1 installed images are
+byte-identical to the baseline. The qualified profiles and both
+scout ROMs use the same VRV1 installed image and PC table.
+
+Each boot retains 794 visible-minus-empty comparisons with
+intersecting fitted first openings and prime returns. Of those,
+397 on boot A and 396 on boot B share both RI endpoint values.
+There are three contiguous field segments on each boot. Every
+sample keeps both raw VI_CURRENT read brackets and absolute Count.
+The field fit keeps the phase of each visit within the sampled
+brackets. The programmed gates below identify groups, and the
+packet retains each visit's observed opening.
+
+The ranges show visible minus empty in Count with common RI endpoints.
+The tail begins at the first-use close and ends at the third-use close.
+
+| Gate | First victim | Extra NOPs | First return | Second demand | Third demand | Tail |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1208 | Clean | 0 | −1…+1 | 0…+1 | 0…+1 | 0…+1 |
+| 1208 | Dirty | 0 | −1…+1 | 0…+1 | +13…+16 | +13…+16 |
+| 1232 | Clean | 0 | −1…0 | −1…+1 | +13…+14 | +12…+14 |
+| 1232 | Dirty | 0 | −1…+1 | +20…+23 | −1…+1 | +21…+24 |
+| 1248 | Clean | 0 | −1…+1 | +11…+19 | −1…+1 | +12…+19 |
+| 1248 | Clean | 16 | −1…+1 | +3…+5 | −1…0 | +3…+4 |
+| 1248 | Dirty | 16 | −1…+1 | +11…+18 | −1…+1 | +11…+19 |
+| 1264 | Clean | 0 | +12…+17 | −1…+1 | −1…+1 | 0…+1 |
+| 1264 | Dirty | 0 | +12…+21 | −1…+1 | −1…+1 | 0…+1 |
+
+The first return takes 18–19 Count with either victim in empty V.
+Dirtying the victim moves the following adjacent demand from
+18–19 to 33–34 Count. The 16-NOP gap reduces that demand to
+25–26 Count. The full train still pays for the victim. Each
+resident load takes 2 Count throughout the sweep.
+
+The scanout delay can appear after an unaffected first return or in that
+return itself. At +1232 the dirty treatment moves most of the visible
+delay from the third demand to the second. At +1248 the gap absorbs part
+of the clean tail effect while the dirty arm still sees an excess on the
+second demand. The measurements resolve which interval pays. Individual
+VI and CPU grant ownership within an interval remains unobserved.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both emulators complete all 816 visits with the tags and data intact.
+Ares uses the verified extended packet frontend and times the
+empty clean first return at 25 Count. Mupen takes 25–26 Count and
+flags 145 prime-to-opening intervals after its one-Count KSEG1
+prime. Both assign about +14 Count to the visible dirty second
+demand at every sampled gate. Their clean first returns lack
+the physical scanout step.
+
+Compact Default #1583 passes its eight cold visits on ROM
+`a3d34992293db032bc15aec13c3090bb1a97281e49da3d4c079b8218e5945fce`.
+Its packet SHA-256 is
+`c70e45e236646f98816b353a6eee1bb5ccf802e33724c9a3f8e8d29b7f04e199`.
+At +1232 the clean and dirty first-return contrasts are 0 and
++1 Count, with tail contrasts of +13 and +21. At +1264 the two
+first-return contrasts are +15 and +14, and both tail
+contrasts are +1. The cold guest interval is 181.27 ms.
+
+Cold Default, warm ALL and `SHUFFLE 1` each pass #1583 and
+complete 1,361 rows with 250 expected skips. Targeted
+`RUN 1583` takes 194.17 ms including overlay load and cleanup.
+The guest reports 181.23 ms for setup and the measurement.
+The host suite runs 170 checks with nine optional skips.
+
+The cold candidate measured −257 Count in #822. Exact main
+`11c0fa1b` measured −250 in the same lease and the preceding
+LRS1 qualification measured −254. The candidate's +43 and +45
+Count #1556 results match the prior target-refill timing outlier.
+Its installed worker is byte-identical to exact main. The
+candidate's reordered batch reports zero issues.
+
+The addressed handoff SHA-256 is
+`93d1c9c3441c540cbc1f18010bf0f9aec0a67cf212dd8b966121c977a53da6e9`.
