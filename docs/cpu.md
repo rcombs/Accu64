@@ -2484,3 +2484,45 @@ recurrence effect come from the console measurements.
 ```sh
 python3 -B tools/check_load_store_spacing.py lrs1.bin --check --rows
 ```
+
+## RI register read cost versus BANK edge intervals
+
+**#1588** runs RRE1 in NTSC Default. Use `RUN 1588` and `RAW 1588`
+or cold-select the same test for a raw mailbox. The sampler runs from
+warmed aligned cached code with a resident data line and both opening
+halves of CP0 Count. Six fixed instruction slots contain two loads
+at `0x801ea1a0` and `0x801ea1ac` and two AND consumers. The first slot
+after each load holds either its dependent consumer or an independent
+NOP. The load PCs and total
+instruction count stay fixed. Both results and both consumers are
+checked. Resident visits use two cached loads. The one- and two-port
+visits substitute uncached `RI_REFRESH` or stable `RI_SELECT` reads.
+The sampler checks I- and D-cache tags and compares dependencies at
+overlapping ages and the same CPU-clock phase modulo three.
+[VR4300 manual §4.6.5 and Figure 4-17](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[CP0 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RCP RI register addresses](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+For the resident case, the manual predicts one clock per adjacent
+consumer. The uncached measurements also include port service and
+any pipeline delay exposed by the Count brackets. Each timed visit
+records the original SRU1 zero-to-one edge aperture. The separate
+register-only polling loop keeps the last two old BANK observations
+and the first new one, with absolute Count brackets and raw RI words.
+Adjacent pairs expose both stable states and both transition directions.
+The decoder retains the intervals between adjacent opposite-direction
+edges and between successive edges of each direction.
+
+VI crosses a field with pixels suppressed before the test stops
+scanout. The normal geometry uses H_SYNC 3093 and equal LEAP.
+The second polling phase changes H_SYNC to 2047 with LEAP held fixed.
+RI stays enabled and SP, DP, AI, PI and SI stay idle. A separate normal-H
+comparison takes a single load or a resident sham near the next
+predicted BANK opportunity. A separate RI read 192 Count after its
+programmed gate checks whether the bit changed. The shot records retain
+both the actual opening brackets and the reference BANK direction.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rre1.z64 1588
+python3 -B tools/check_ri_read_edge.py mailbox.bin --check --rows
+```
