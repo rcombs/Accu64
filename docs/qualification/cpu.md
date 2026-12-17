@@ -3314,3 +3314,61 @@ in force.
 
 The addressed handoff SHA-256 is
 `6047f73a1db972f8652e369cabecce214fc06fb942473d25e01ff28c160d462b`.
+
+## JSI2 JR/SC retained BD and rising IP2
+
+The direct NTSC SummerCart64 scope
+`126132c600df6fff7bf6ebb6b442532f5c66ed8ecdb25c82e51ad45b396a5b23`
+passes all 680 visits on each of two cold boots. Packet SHA-256 values are
+`8030b890b84fb82d9822d3a86fc051141c407c2ea4a4534040f4fbfa794beda9` and
+`8ce63e51b03f0d87ba698b0c5e33a39136d5dcd6a697a8d18f21bc949b0f44da`.
+Each packet has 22 low, 47 rising and 8 high matched sweep cohorts across
+the two BD seeds, separate Cause/MI observations and reciprocal orders.
+Across the rising cohorts, the common windows from HALT release are
++19–21 Count at the first tap, +38–39 at JR issue, and +44–47 at the
+final tap. First release through last acknowledgement takes 37.00 ms
+in both packets.
+
+With EXL set, both stores retain EPC `801AA048`. In the rising cohorts
+their late pre-fault Cause is `00000024` or `80000024`, according to the
+BREAK seed. The fault changes it to `0000040C` or `8000040C` for TLBS,
+and `00000414` or `80000414` for AdES. The effective addresses are
+`0420A0E0` and `0420A0E2`, respectively. With EXL clear, both seeds
+produce BD=1 and the JR EPC `801AA1C4`. Both packets pass the masked,
+held-pending, cleared-reservation and mapped LL/SC controls.
+
+The selected reference lock is
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+Ares passes all 680 visits and the matched transition check. Mupen
+completes all 680, with 336 AdES failures at the existing EntryHi
+discrepancy (`0051E09C` versus physical `0420A09C`). Its TLBS and
+mapped rows pass. The legacy #1533 sampler is byte-identical to the
+pre-change build, including the seed, JR/SC and both tap PCs. The
+original two-console JSI1 scope remains
+`240d67afbcb432909fe44c309937fe165c86369a1752fe48d64ad44a4d355486`.
+
+The addressed handoff SHA-256 is
+`2af810590001f771f2134d3d160302dcc6eaadc4617173cb84239feb9ae1f23f`.
+
+The integrated ROM SHA-256 is
+`aec5a54da88f6290b16c2a2229ab1c5a50b23873cdf1ccc735d4d05969af20d5`.
+Cold Default, warm `ALL` and `SHUFFLE 1` each return 1,368 rows with
+252 expected skips. #1590 matches in all three orders. The targeted
+run takes 60.66 ms including overlay load and cleanup. Targeted #1533
+passes all 892 visits and the original transition check. The host suite
+runs 170 checks with nine optional skips.
+
+Same-lease exact main `96a165e8` returns 1,367 rows per batch and
+reproduces the 43-Count #1556 excursion and the low warm #1217 grade.
+The phase-8 disabled bracket [7,436, 7,698] is the same on both ROMs.
+The enabled brackets [7,819, 8,059] and [7,811, 8,049] overlap at
+matching release ages, RI snapshots, parity and cursor. The archived
+ADR1 run of the same main code also records cold #1556 excursions.
+
+The candidate's shuffled #1573 returns 795 Count against the existing
+800–1,050 band, within one Count of exact pre-change `3aba06e2` in
+the archived ZSU1 landing control. The installed #1556 and #1573
+sampler images and PCs are byte-identical to current main. The PI DFS
+layout moves the aligned #1443 payload from `0x69000` to `0x69200`.
+#1443 passes on both ROMs in all three orders. The published
+comparison retains the full transcripts and timing bounds.
