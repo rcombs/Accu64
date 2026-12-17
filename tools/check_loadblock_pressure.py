@@ -6,7 +6,10 @@ from pathlib import Path
 from struct import Struct
 import json
 
-from scope_mailbox import decode as decode_mailbox
+if __package__:
+    from .scope_mailbox import decode as decode_mailbox
+else:
+    from scope_mailbox import decode as decode_mailbox
 
 HEADER_NAMES = (
     "magic version count completed errors stride per_visit command command_end primer scan resident color depth "
@@ -188,7 +191,7 @@ def summarize(packet):
     for visit, width, observer, clean, dma, upload in rows:
         if not clean or dma == "local" or not upload:
             continue
-        keys = ((1, dma), (1, "local"), (0, dma), (0, "local"))
+        keys = ((clean, dma), (clean, "local"), (0, dma), (0, "local"))
         arms = [[rows.get((visit, width, observer, cpu, sp, live)) for live in (0, 1)] for cpu, sp in keys]
         flattened = [r for pair in arms for r in pair]
         if any(r is None for r in flattened):
