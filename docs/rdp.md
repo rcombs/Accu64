@@ -10844,3 +10844,55 @@ return and the following intervals. [VR4300 manual §4.9](https://hack64.net/doc
 ```sh
 python3 -B tools/check_vi_refill_victim.py vrv1.bin --check --rows
 ```
+
+### MWF1 mixed CPU walk with drained, frozen and live graphics
+
+Run `RUN 1586` and `RAW 1586` for the full sweep. Default #1587
+runs its compact live and frozen comparison. Both use a dedicated
+overlay and the same warmed sampler in cache-pressure scratch.
+The 64-step walk executes one cached dependent word load and one
+call to a fixed 32-byte target per step. In the mixed case both
+are replacements. The prepared data victims alternate between
+clean and dirty, and the same irregular instruction gaps separate
+the load dependency from the target call in all arms. The first
+four steps retain separate Count stamps for the load opening, its
+dependent return, and its successor return. The sampler writes
+these stamps and reads tags outside the timed walk. The line
+and tag geometry follows the VR4300 cache definitions. Count
+increments at half the processor clock.
+[VR4300 manual §11.2–11.3](https://hack64.net/docs/VR43XX.pdf#page=275) ·
+[VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The generated 64-triangle textured Z list and its FullSync occupy
+physical `0x500000…0x502c08`, with color at `0x508000` and depth
+at `0x3c8000` on opposite sides of 4 MiB. The frozen visitor
+offers the list with FREEZE set and leaves it held for the entire
+CPU interval. CURRENT must be stable and below the accepted END.
+PIPE_BUSY and DMA_BUSY are recorded at both edges because those
+bits can stay set in the frozen state. After the CPU walk a
+separate color/depth witness checks that the first covered words
+are still clear. Thaw then renders the same list and asserts
+a fresh raw MI.DP. The drained arms have already completed and
+acknowledged FullSync by the walk. The live arms offer END at the
+same line-192 gate as the frozen arms and record nonterminal
+CURRENT and PIPE_BUSY at both cuts.
+[RDP command and status registers](#rdp-command-interface)
+
+The SP-only and joint arms release the SCA1 read/write loop from
+IMEM `0x500`, with 32 groups. Each group reads 320 bytes and writes
+two pairs of 8 and 176 bytes. The RSP source and destination start
+at `0x460000` and `0x470000`. They remain disjoint from the
+command and surface rows. The SP-only comparison uses a drained
+copy of the same draw. The full sweep supplies equal-length
+drained NOP and NOP-plus-SP controls, a 62-Count CPU opening shift,
+settled open and closed H_START, and both visit orders. The VI
+origin stays at `0x560000` with 320-wide NTSC RGBA16. The sampler's
+first and last device reads occur outside the CPU interval. The
+packet retains Count brackets, RI endpoints, actual SP cursor and
+status, terminal CURRENT, raw MI.DP, and final payload, surface
+and acknowledgement witnesses.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mwf1.z64 1586
+python3 -B tools/check_rdp_mixed_walk.py mailbox.bin --check --rows
+```
