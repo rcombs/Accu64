@@ -7,12 +7,14 @@
     .section .rodata,"a",@progbits
     .balign 32
     .globl accu_md_image, accu_md_body, accu_md_drain, accu_md_end
+    .globl accu_md_warm_limit, accu_md_drain_stamp, accu_md_close, accu_md_save, accu_md_return
 
 accu_md_image:
-    /* Warm the entire sequence through the return after reaching scratch. */
+    /* Warm every timed line. Entry and post-bracket export use natural fetch. */
     lui     $10,%hi(MD_CODE)
-    addiu   $10,$10,%lo(MD_CODE)
-    addiu   $11,$10,MD_CODE_BYTES
+    addiu   $10,$10,%lo(MD_CODE+MD_WARM_FIRST)
+accu_md_warm_limit:
+    addiu   $11,$10,MD_WARM_END-MD_WARM_FIRST
 1:  cache   0x14,0($10)
     addiu   $10,$10,32
     bne     $10,$11,1b
@@ -33,6 +35,7 @@ accu_md_image:
     ctc1    $zero,$31
     or      $6,$zero,$zero
     ori     $5,$zero,MD_REPEATS
+accu_md_open:
     mfc0    $10,$9
     nop
     nop
@@ -50,11 +53,13 @@ accu_md_body:
     addiu   $5,$5,-1
     bne     $5,$zero,accu_md_body
      nop
+accu_md_drain_stamp:
     mfc0    $25,$9
 accu_md_drain:
     /* The installer selects HI/LO reads or a transfer from the last FPR. */
     mflo    $2
     mfhi    $3
+accu_md_close:
     mfc0    $8,$9
     nop
     nop
@@ -62,6 +67,7 @@ accu_md_drain:
     nop
     nop
     mfc0    $7,$9
+accu_md_save:
     sw      $10,MD_STAMPS+0($4)
     sw      $11,MD_STAMPS+4($4)
     sw      $24,MD_STAMPS+8($4)
@@ -82,6 +88,13 @@ accu_md_drain:
     sw      $2,MD_FCSR($4)
     jr      $ra
      nop
+accu_md_return:
+    .if (accu_md_open - accu_md_image) < MD_WARM_FIRST || (accu_md_save - accu_md_image) > MD_WARM_END
+    .error "Multiply/divide cache warm-up does not cover the timed body"
+    .endif
+    .if (accu_md_body - accu_md_image) + (7 * 4) + (accu_md_save - accu_md_close) > MD_SINGLE_WARM_END
+    .error "Single-operation cache warm-up does not cover the timed body"
+    .endif
     .org accu_md_image + MD_CODE_BYTES
 accu_md_end:
     .set pop

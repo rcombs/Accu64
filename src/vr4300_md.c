@@ -26,8 +26,14 @@ struct operand {
 #include "vr4300_md_vectors.inc"
 
 enum { CASES = sizeof inputs / sizeof *inputs, STRIDE = CASES + OPCODES };
+enum { SINGLE_INT = 1, SINGLE_FP = 5, SINGLE_CASES = FIRST_FLOAT * SINGLE_INT + 4 * SINGLE_FP,
+       SINGLE_STRIDE = SINGLE_CASES + OPCODES };
+static const uint8_t single_fp_offsets[] __attribute__((section(".rodata.accu_md_opcodes"))) =
+    {0, 1, 4, 6, 11};
+_Static_assert(sizeof single_fp_offsets == SINGLE_FP, "Single-operation operand selection");
 struct timing_band { uint16_t low, high; int16_t delta_low, delta_high; };
 #include "vr4300_md_bounds.inc"
+#include "vr4300_md_single_bounds.inc"
 struct live {
     uint64_t a, b, expected_lo, seed_lo, seed_hi;
     uint32_t stamp[6], drain, fcsr;
@@ -45,6 +51,8 @@ struct packet {
     uint32_t magic, version, cases, modes, visits, count, flags, repeats, code, body, live, elapsed;
     struct operand operands[CASES];
     struct row rows[VISITS][MODES][STRIDE];
+    uint32_t single_count, reserved;
+    struct row singles[VISITS][MODES][SINGLE_STRIDE];
 };
 
 #define LIVE (*(struct live *)ACCU_SCRATCH(mult_div_live))
@@ -63,6 +71,8 @@ _Static_assert(MD_CODE == ACCU_SCRATCH_BASE + ACCU_mult_div_code_OFFSET &&
                sizeof PACKET + 64 <= ACCU_probe_packet_BYTES, "Multiply/divide aperture and wire layout");
 
 extern const uint32_t accu_md_image[], accu_md_body[], accu_md_drain[], accu_md_end[];
+extern const uint32_t accu_md_drain_stamp[], accu_md_close[], accu_md_save[], accu_md_return[];
+extern const uint32_t accu_md_warm_limit[];
 static volatile const uint32_t *const vi = (void *)0xa4400000u;
 
 static bool floating(unsigned op) { return op >= FIRST_FLOAT; }
@@ -84,7 +94,36 @@ static uint32_t consume_word(unsigned op, unsigned target, unsigned source)
            target << 16 | source << 11;
 }
 
-static void install(uint32_t image[MD_CODE_BYTES / 4], unsigned op, unsigned mode, bool control)
+static void install_single(uint32_t *body, unsigned op, unsigned mode, bool control)
+{
+    const bool fp = floating(op);
+    const unsigned gap = mode >= SPACED_LO ? 4 : 0;
+    const unsigned offset = 1 + gap;
+    if (!control)
+        body[0] = arithmetic_word(op, 0);
+    if (mode != DENSE) {
+        const bool second = mode == IMMEDIATE_HI || mode == SPACED_HI;
+        const unsigned source = fp ? (second ? 12 : 4) : (second ? HI : LO);
+        if (mode == OVERLAP)
+            for (unsigned slot = 1; slot < offset; ++slot)
+                body[slot] = 0x24c60001; /* Independent ADDIU $6,$6,1. */
+        body[offset] = consume_word(op, 12, source);
+        body[offset + 1] = 0x01806025; /* Read the consumer's result into itself. */
+    }
+    /* The issue-only and immediate paths close at the same PC. The final
+     * architectural result reads are after the bracket and before export. */
+    uint32_t *cursor = body + offset + 2;
+    const unsigned stamps = accu_md_save - accu_md_close;
+    memcpy(cursor, accu_md_close, stamps * sizeof *cursor);
+    cursor += stamps;
+    *cursor++ = fp ? consume_word(op, 2, 4) : accu_md_drain[0];
+    *cursor++ = fp ? consume_word(op, 3, 4) : accu_md_drain[1];
+    *cursor++ = accu_md_drain_stamp[0]; /* Stamp after the final result reads. */
+    memcpy(cursor, accu_md_save, (accu_md_return - accu_md_save) * sizeof *cursor);
+}
+
+static void install(uint32_t image[MD_CODE_BYTES / 4], unsigned op, unsigned mode,
+                    bool control, bool single)
 {
     memcpy(image, accu_md_image, MD_CODE_BYTES);
     uint32_t *const body = image + (accu_md_body - accu_md_image);
@@ -92,6 +131,13 @@ static void install(uint32_t image[MD_CODE_BYTES / 4], unsigned op, unsigned mod
     const bool hi = mode == IMMEDIATE_HI || mode == SPACED_HI;
     const unsigned offset = mode < SPACED_LO ? 1 : 5;
 
+    if (single) {
+        uint32_t *const limit = image + (accu_md_warm_limit - accu_md_image);
+        *limit = (*limit & 0xffff0000u) | (MD_SINGLE_WARM_END - MD_WARM_FIRST);
+        install_single(body, op, mode, control);
+        accu_install_code((void *)MD_CODE, image, MD_CODE_BYTES);
+        return;
+    }
     if (mode == DENSE) {
         if (!control)
             for (unsigned slot = 0; slot < MD_SLOTS; ++slot)
@@ -130,7 +176,8 @@ static void capture_after_cleanup(struct accu_result *result)
     accu_probe_capture(ID, p, sizeof *p);
 }
 
-static void measure(struct row *r, const struct operand *input, unsigned mode, bool control)
+static void measure(struct row *r, const struct operand *input, unsigned mode,
+                    bool control, bool single)
 {
     const unsigned op = input->op;
     const bool hi = !floating(op) && (mode == IMMEDIATE_HI || mode == SPACED_HI);
@@ -146,20 +193,22 @@ static void measure(struct row *r, const struct operand *input, unsigned mode, b
 
     unsigned flags = 0;
     uint32_t clocks = 0;
-    const uint32_t drain = LIVE.stamp[3] - LIVE.drain;
-    const unsigned expected_work = mode == OVERLAP ? MD_REPEATS * MD_LANES * 4 : 0;
+    const uint32_t drain = single ? LIVE.drain - LIVE.stamp[5] : LIVE.stamp[3] - LIVE.drain;
+    const unsigned lanes = single ? 1 : MD_LANES;
+    const unsigned expected_work = mode == OVERLAP ? (single ? 4 : MD_REPEATS * MD_LANES * 4) : 0;
     if (!accu_count_phase_cycles(LIVE.stamp, &clocks) || clocks > UINT16_MAX || drain > UINT8_MAX)
         flags |= BAD_STAMP;
     if (LIVE.lo != input->lo || LIVE.hi != input->hi)
         flags |= BAD_FINAL;
     if (mode != DENSE)
-        for (unsigned lane = 0; lane < MD_LANES; ++lane)
+        for (unsigned lane = 0; lane < lanes; ++lane)
             if (LIVE.consumed[lane] != consumed)
                 flags |= BAD_CONSUMER;
     if (floating(op)) {
         const uint64_t mask = double_precision(op) ? UINT64_MAX : UINT32_MAX;
         for (unsigned lane = 0; lane < 8; ++lane) {
-            const uint64_t expected = mode == DENSE || lane < MD_LANES ? input->lo : seed;
+            const bool written = lane < lanes || (!single && mode == DENSE);
+            const uint64_t expected = written ? input->lo : seed;
             if ((LIVE.fpr[lane] ^ expected) & mask)
                 flags |= BAD_FPR;
         }
@@ -174,25 +223,51 @@ static void measure(struct row *r, const struct operand *input, unsigned mode, b
     };
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     PACKET.flags |= flags;
-    ++PACKET.count;
+}
+
+static void score_row(struct accu_result *result, const struct row *row, int32_t delta,
+                      const struct timing_band *band, bool single)
+{
+    /* Legacy #777 has already recorded a timing result. In-range
+     * samples cannot replace it in the worst-miss accumulator. */
+    if (row->clocks < band->low || row->clocks > band->high)
+        accu_timing_check(result, row->clocks, band->low, band->high);
+    if (delta < band->delta_low || delta > band->delta_high)
+        accu_timing_check(result, delta, band->delta_low, band->delta_high);
+    const int32_t close_spacing = row->stamp[4] - row->stamp[3];
+    const int32_t drain_clocks = 2 * row->drain + (single ? 3 - 2 * close_spacing
+                                                        : 2 * close_spacing - 3);
+    if (drain_clocks != 3)
+        accu_timing_check(result, drain_clocks, 3, 3);
 }
 
 static void score(struct accu_result *result, const struct packet *p)
 {
-    for (unsigned v = 0; v < VISITS; ++v)
-        for (unsigned m = 0; m < MODES; ++m)
+    for (unsigned v = 0; v < VISITS; ++v) {
+        for (unsigned m = 0; m < MODES; ++m) {
+            const struct row *const rows = p->rows[v][m];
             for (unsigned i = 0; i < STRIDE; ++i) {
                 const struct timing_band *const band = &timing_profiles[timing_index[i][m]];
-                const struct row *const rows = p->rows[v][m];
                 const unsigned op = i < CASES ? inputs[i].op : i - CASES;
-                const int32_t delta = (int32_t)rows[i].clocks - rows[CASES + op].clocks;
-                /* Legacy #777 has already recorded a timing result. In-range
-                 * samples cannot replace it in the worst-miss accumulator. */
-                if (rows[i].clocks < band->low || rows[i].clocks > band->high)
-                    accu_timing_check(result, rows[i].clocks, band->low, band->high);
-                if (delta < band->delta_low || delta > band->delta_high)
-                    accu_timing_check(result, delta, band->delta_low, band->delta_high);
+                score_row(result, &rows[i], (int32_t)rows[i].clocks - rows[CASES + op].clocks, band, false);
             }
+            const struct row *const singles = p->singles[v][m];
+            unsigned i = 0;
+            for (unsigned op = 0; op < OPCODES; ++op) {
+                const unsigned end = i + (floating(op) ? SINGLE_FP : SINGLE_INT);
+                for (; i < end; ++i) {
+                    const struct timing_band *const band =
+                        &single_timing_profiles[single_timing_index[i][m]];
+                    score_row(result, &singles[i],
+                              (int32_t)singles[i].clocks - singles[SINGLE_CASES + op].clocks, band, true);
+                }
+                const unsigned control = SINGLE_CASES + op;
+                const struct timing_band *const band =
+                    &single_timing_profiles[single_timing_index[control][m]];
+                score_row(result, &singles[control], 0, band, true);
+            }
+        }
+    }
 }
 
 void accu_vr4300_mult_div(struct accu_result *result)
@@ -203,11 +278,11 @@ void accu_vr4300_mult_div(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(restore);
     p->magic = MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->cases = CASES;
     p->modes = MODES;
     p->visits = VISITS;
-    p->count = p->flags = 0;
+    p->count = p->flags = p->single_count = p->reserved = 0;
     p->repeats = MD_REPEATS;
     p->code = MD_CODE;
     p->body = MD_CODE + 4 * (accu_md_body - accu_md_image);
@@ -222,13 +297,15 @@ void accu_vr4300_mult_div(struct accu_result *result)
         return;
     }
 
-    unsigned first[OPCODES + 1];
+    unsigned first[OPCODES + 1], single_first[OPCODES + 1];
     first[0] = 0;
+    single_first[0] = 0;
     for (unsigned op = 0; op < OPCODES; ++op) {
         unsigned next = first[op];
         while (next < CASES && inputs[next].op == op)
             ++next;
         first[op + 1] = next;
+        single_first[op + 1] = single_first[op] + (floating(op) ? SINGLE_FP : SINGLE_INT);
     }
     uint32_t image[MD_CODE_BYTES / 4];
     for (unsigned visit = 0; visit < VISITS; ++visit) {
@@ -239,22 +316,49 @@ void accu_vr4300_mult_div(struct accu_result *result)
                 const unsigned mode = visit ? MODES - 1 - j : j;
                 struct row *const rows = p->rows[visit][mode];
                 if (!visit) {
-                    install(image, op, mode, true);
-                    measure(&rows[CASES + op], &inputs[start], mode, true);
+                    install(image, op, mode, true, false);
+                    measure(&rows[CASES + op], &inputs[start], mode, true, false);
+                    ++p->count;
                 }
-                install(image, op, mode, false);
+                install(image, op, mode, false, false);
                 for (unsigned k = start; k < end; ++k) {
                     const unsigned arm = visit ? end - 1 - (k - start) : k;
-                    measure(&rows[arm], &inputs[arm], mode, false);
+                    measure(&rows[arm], &inputs[arm], mode, false, false);
+                    ++p->count;
                 }
                 if (visit) {
-                    install(image, op, mode, true);
-                    measure(&rows[CASES + op], &inputs[start], mode, true);
+                    install(image, op, mode, true, false);
+                    measure(&rows[CASES + op], &inputs[start], mode, true, false);
+                    ++p->count;
+                }
+
+                /* Each short body has the same PCs for every operand and its
+                 * no-operation control. Reverse controls and operands together. */
+                struct row *const singles = p->singles[visit][mode];
+                const unsigned begin = single_first[op];
+                const unsigned count = single_first[op + 1] - begin;
+                if (!visit) {
+                    install(image, op, mode, true, true);
+                    measure(&singles[SINGLE_CASES + op], &inputs[start], mode, true, true);
+                    ++p->single_count;
+                }
+                install(image, op, mode, false, true);
+                for (unsigned k = 0; k < count; ++k) {
+                    const unsigned arm = visit ? count - 1 - k : k;
+                    const unsigned offset = floating(op) ? single_fp_offsets[arm] : 6;
+                    measure(&singles[begin + arm], &inputs[start + offset], mode, false, true);
+                    ++p->single_count;
+                }
+                if (visit) {
+                    install(image, op, mode, true, true);
+                    measure(&singles[SINGLE_CASES + op], &inputs[start], mode, true, true);
+                    ++p->single_count;
                 }
             }
         }
     }
-    if (p->flags || p->count != VISITS * MODES * STRIDE)
+    if (p->flags || p->count != VISITS * MODES * STRIDE ||
+        p->single_count != VISITS * MODES * SINGLE_STRIDE)
         accu_exact(result, p->flags ? p->flags : BAD_SETUP, 0);
     else
         score(result, p);

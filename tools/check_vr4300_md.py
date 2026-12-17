@@ -13,6 +13,7 @@ OPS = ("MULT", "MULTU", "DMULT", "DMULTU", "DIV", "DIVU", "DDIV", "DDIVU",
 MODES = ("dense", "immediate-lo", "immediate-hi", "spaced-lo", "spaced-hi", "overlap")
 FP_MODES = ("dense", "immediate-result", "immediate-independent",
             "spaced-result", "spaced-independent", "overlap")
+SINGLE_FP_OFFSETS = (0, 1, 4, 6, 11)
 MASK64 = (1 << 64) - 1
 HEADER = Struct(">12I")
 VECTOR = Struct(">QQQQII")
@@ -120,25 +121,45 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("short MDU1 packet")
     magic, version, count, modes, visits, rows, flags, repeats, code, body, live, elapsed = HEADER.unpack_from(data)
-    if magic != 0x4D445531 or version not in (1, 2) or modes != len(MODES) or visits != 2 or repeats != 4:
+    if magic != 0x4D445531 or version not in (1, 2, 3) or modes != len(MODES) or visits != 2 or repeats != 4:
         raise ValueError("unsupported MDU1 layout")
     operand_end = HEADER.size + count * VECTOR.size
     expected = visits * modes * (count + len(OPS))
-    if rows != expected or len(data) != operand_end + rows * ROW.size:
+    repeat_end = operand_end + rows * ROW.size
+    if rows != expected or len(data) < repeat_end:
         raise ValueError(f"incomplete MDU1 packet ({rows}/{expected} rows)")
     operands = list(VECTOR.iter_unpack(data[HEADER.size:operand_end]))
     if operands != vectors():
         raise ValueError("unexpected operand matrix")
-    packets = []
-    row_struct = ROW if version == 2 else ROW_V1
-    for i, raw in enumerate(row_struct.iter_unpack(data[operand_end:])):
-        fcsr, row_flags = (raw[9], raw[8]) if version == 2 else (raw[8], raw[9])
-        packets.append(dict(
-            case=i % (count + len(OPS)), visit=i // (modes * (count + len(OPS))),
-            mode=i // (count + len(OPS)) % modes, clocks=raw[6], stamps=raw[:6],
-            drain=raw[7], fcsr=fcsr, flags=row_flags, lo=raw[10], hi=raw[11]))
-    return dict(flags=flags, repeats=repeats, code=code, body=body, live=live, body_count=elapsed,
-                operands=operands, rows=packets)
+    packet = dict(flags=flags, repeats=repeats, code=code, body=body, live=live, body_count=elapsed,
+                  operands=operands, rows=read_rows(data[operand_end:repeat_end], count, version))
+    if version == 3:
+        groups = [[operand for operand in operands if operand[-1] == i] for i in range(len(OPS))]
+        singles = [group[offset] for i, group in enumerate(groups)
+                   for offset in ((6,) if i < 8 else SINGLE_FP_OFFSETS)]
+        single_count, reserved = Struct(">II").unpack_from(data, repeat_end)
+        actual = data[repeat_end + 8:]
+        if (reserved or single_count != visits * modes * (len(singles) + len(OPS)) or
+                len(actual) != single_count * ROW.size):
+            raise ValueError("incomplete MDU1 single-issue packet")
+        packet["single"] = dict(flags=flags, repeats=1, operands=singles,
+                                controls=[group[0] for group in groups],
+                                rows=read_rows(actual, len(singles), version))
+    elif len(data) != repeat_end:
+        raise ValueError("unexpected trailing data in MDU1 packet")
+    return packet
+
+
+def read_rows(data, cases, version):
+    row_struct = ROW_V1 if version == 1 else ROW
+    stride = cases + len(OPS)
+    rows = []
+    for i, raw in enumerate(row_struct.iter_unpack(data)):
+        fcsr, row_flags = (raw[8], raw[9]) if version == 1 else (raw[9], raw[8])
+        rows.append(dict(case=i % stride, visit=i // (len(MODES) * stride),
+                         mode=i // stride % len(MODES), clocks=raw[6], stamps=raw[:6],
+                         drain=raw[7], fcsr=fcsr, flags=row_flags, lo=raw[10], hi=raw[11]))
+    return rows
 
 
 def count_delta(hi, lo):
@@ -150,7 +171,8 @@ def check(packet):
         bad = next((r for r in packet["rows"] if r["flags"]), None)
         raise ValueError(f"guest guards {packet['flags']:#x}, first affected row {bad}")
     operands = packet["operands"]
-    ordinary = {op: next(v for v in operands if v[-1] == op) for op in range(len(OPS))}
+    ordinary = packet.get("controls") or [next(v for v in operands if v[-1] == op)
+                                         for op in range(len(OPS))]
     for row in packet["rows"]:
         a, b, c, d, e, f = row["stamps"]
         first, last = count_delta(b, a), count_delta(e, d)
@@ -159,6 +181,9 @@ def check(packet):
             raise ValueError(f"invalid Count brackets {row}")
         if cycles != row["clocks"]:
             raise ValueError(f"Count phase mismatch {row}")
+        expected_drain = last if packet["repeats"] == 1 else 3 - last
+        if row["drain"] != expected_drain:
+            raise ValueError(f"result drain phase mismatch {row}")
         i = row["case"]
         if i < len(operands):
             _, _, lo, hi, fcsr, _ = operands[i]
@@ -167,6 +192,8 @@ def check(packet):
             fcsr = 0
         if (row["lo"], row["hi"], row["fcsr"]) != (lo, hi, fcsr):
             raise ValueError(f"result mismatch {row}")
+    if "single" in packet:
+        check(packet["single"])
 
 
 def signed_rows(packet):
@@ -178,8 +205,12 @@ def signed_rows(packet):
             continue
         a, b, lo, hi, csr, op = packet["operands"][i]
         control = reference[visit, mode, n + op]
-        yield dict(r, op=OPS[op], schedule=(FP_MODES if op >= 8 else MODES)[mode],
-                   operations=packet["repeats"] * (32 if mode == 0 else 4),
+        single = packet["repeats"] == 1
+        schedule = (FP_MODES if op >= 8 else MODES)[mode]
+        if single:
+            schedule = "issue-only" if mode == 0 else schedule
+        yield dict(r, op=OPS[op], schedule=schedule,
+                   operations=1 if single else packet["repeats"] * (32 if mode == 0 else 4),
                    a=f"{a:016x}", b=f"{b:016x}", expected_lo=f"{lo:016x}",
                    expected_hi=f"{hi:016x}", expected_fcsr=csr,
                    open_half=count_delta(r["stamps"][1], r["stamps"][0]) - 1,
@@ -189,12 +220,14 @@ def signed_rows(packet):
                                - count_delta(control["stamps"][3], control["stamps"][2]))
 
 
-def calibrate(paths):
+def calibrate(paths, single=False):
     if len(paths) < 2:
         raise ValueError("use independent hardware captures for calibration")
     packets = [decode(path.read_bytes()) for path in paths]
     for packet in packets:
         check(packet)
+    if single:
+        packets = [packet["single"] for packet in packets]
     n = len(packets[0]["operands"])
     profiles = {}
     by_case = [[] for _ in range(n + len(OPS))]
@@ -210,10 +243,12 @@ def calibrate(paths):
                     contrasts.append(clocks - lookup[n + op, mode, visit]["clocks"])
             band = (min(values), max(values), min(contrasts), max(contrasts))
             output.append(profiles.setdefault(band, len(profiles)))
+    label = "single_" if single else ""
+    stride = "SINGLE_STRIDE" if single else "STRIDE"
     lines = ["/* Original-console ranges in CPU clocks, including both visit orders. */",
-             "static const struct timing_band timing_profiles[] = {"]
+             f"static const struct timing_band {label}timing_profiles[] = {{"]
     lines.extend("    {" + ", ".join(map(str, band)) + "}," for band in profiles)
-    lines += ["};", "static const uint16_t timing_index[STRIDE][MODES] = {"]
+    lines += ["};", f"static const uint16_t {label}timing_index[{stride}][MODES] = {{"]
     lines.extend("    {" + ", ".join(map(str, row)) + "}," for row in by_case)
     return "\n".join(lines + ["};", ""])
 
@@ -226,6 +261,7 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--rows", action="store_true")
     parser.add_argument("--calibrate", nargs="+", type=Path, metavar="HARDWARE_PACKET")
+    parser.add_argument("--calibrate-single", nargs="+", type=Path, metavar="HARDWARE_PACKET")
     args = parser.parse_args()
     if args.generate:
         OUTPUT.write_text(render())
@@ -233,12 +269,16 @@ def main():
         raise SystemExit("regenerate vr4300_md_vectors.inc")
     if args.calibrate:
         print(calibrate(args.calibrate), end="")
+    if args.calibrate_single:
+        print(calibrate(args.calibrate_single, single=True), end="")
     if args.packet:
         packet = decode(args.packet.read_bytes())
         if args.check:
             check(packet)
         if args.rows:
             packet["comparisons"] = list(signed_rows(packet))
+            if "single" in packet:
+                packet["single"]["comparisons"] = list(signed_rows(packet["single"]))
         print(json.dumps(packet, indent=2))
 
 
