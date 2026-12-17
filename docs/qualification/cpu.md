@@ -2727,6 +2727,59 @@ An earlier pre-grade boot of the same sweep, archived as
 `d30272cfccc1`, returned −252 Count. The result retains its original
 bound and is reported with both main controls.
 
+## CMR1 mixed COP1 result interlocks
+
+Two independent NTSC SummerCart64 ROM-direct boots of
+`f114b8481c931d86f9c751f9e4a3c8d8397e9a923b530cb1e0acfc3cbbfc3460`
+pass all 720 visits each. The raw packet SHA-256 values are
+`450a805e1817768ecf6f040eb666831bcfc520bbe6b5830da706a26457bc8f37`
+and `e8500253b72f9dd0acf6cd4ae545b8a236b858e785b9733fae31bf5b76db2330`.
+Every visit passes its data, tag, FCSR and branch checks.
+The signed contrasts agree for both Count halves and visit orders.
+The final SYNC stamp is one Count after the last close stamp.
+
+| Pair or result case | Independent, CPU clocks over 512 | Adjacent minus independent |
+| --- | ---: | ---: |
+| ADD.S→MUL.S or MUL.S→ADD.S, either source | 7,170 | +256 Count |
+| SUB.D→SDC1 or MOV.S→ADD.S | 5,122 | +256 Count |
+| ADD.S→equal-numbered GPR read | 5,122 | 0 |
+| C.EQ.S→BC1T/F, both taken | 3,586 | 0 |
+| CVT.W.S→MFC1, all five inputs | 6,146 | +256 Count |
+| CVT.S.W→MOV.S, zero / nonzero | 4,610 / 6,146 | +256 Count |
+| SQRT.S/D→MOV.S/D, ordinary / signed zero | 18,434 / 33,282 ordinary, 4,610 zero | +256 Count |
+| SUB.S/D→MOV.S/D, zero source / cancellation | 4,610 / 5,122 | +256 Count |
+
+One moved NOP removes each positive contrast. The single-pair
+visits resolve the same cases as one extra CPU clock. The empty
+body takes 10 clocks for one pair and 4,098 for 512. Against that
+overhead the five CVT.W.S operands all take five issue clocks
+before the MFC1 consumer. CVT.S.W takes two for integer zero and
+five for 1 and 12,345. Square roots of +0 and −0 retain their
+sign bits and take two issue clocks in both formats. A zero
+SUB source takes two, while cancellation of nonzero values
+takes three. The 37.625 conversion returns 38 with the FCSR
+inexact cause and flag. [VR4300 manual §7.5.6](https://hack64.net/docs/VR43XX.pdf#page=230)
+
+On reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+ares and Mupen each complete all 720 functional visits. Both
+report zero for every adjacent-minus-independent contrast.
+Ares matches the five-clock independent CVT.W.S rate, while
+Mupen takes one. Ares charges the ordinary SQRT.D rate to its
+signed-zero cases. The archive preserves the exact component
+receipts and matches every reference row to both console boots
+at the same Count half.
+
+Cold Default, warm `ALL` and `SHUFFLE 1` each ran 1,356 rows
+with 249 expected skips. #1578 passed every batch. The complete
+targeted case took 75.60 ms including overlay load and cleanup.
+Its captured guest interval was 72.90 ms. The guarded cleanup
+restores FCSR and VI. The suite records the existing #817 timing
+miss with its original grade. The separate ZSU1, GCI1, ICT1
+and CBS1 replays preserve their original verdicts and complete
+520, 60, 50 and 28 raw visits respectively.
+[Fixture and decoder](../cpu.md#cop1-result-interlocks-across-opcodes)
+
 ## MDU1 VR4300 multiply and divide timing
 
 [MDU1](../cpu.md#vr4300-multiply-and-divide-operand-timing) adds all twelve

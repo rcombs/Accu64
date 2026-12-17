@@ -2249,7 +2249,9 @@ clock for a subsequent floating result use. The transfer caveat
 and convert shortcut description leave the SDC1, MFC1 and
 operand-specific boundaries to hardware measurement.
 [VR4300 manual §7.5.6 and Table 7-13](https://hack64.net/docs/VR43XX.pdf#page=230) ·
-[Figure 7-9 and Table 7-14](https://hack64.net/docs/VR43XX.pdf#page=233)
+[Figure 7-9](https://hack64.net/docs/VR43XX.pdf#page=231) ·
+[Table 7-14](https://hack64.net/docs/VR43XX.pdf#page=233) ·
+[Qualification](qualification/cpu.md#cmr1-mixed-cop1-result-interlocks)
 
 ```sh
 python3 -B tools/check_cop1_mixed_result.py 1578.bin --check --rows
