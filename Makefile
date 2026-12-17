@@ -126,6 +126,7 @@ late_test_objects += build/rdp_color_row_granularity.o build/fixture_rdp_color_r
 late_test_objects += build/vi_handler_cache.o build/fixture_vi_handler_cache.o
 late_test_objects += build/dp_vi_dispatch_order.o build/fixture_dp_vi_dispatch_order.o
 late_test_objects += build/sp_yield_eret.o build/fixture_sp_yield_eret.o
+late_test_objects += build/rdp_pressure_vertical.o build/fixture_rdp_pressure_vertical.o
 late_test_objects += build/rdp_no_z_credit_poll.o build/rdp_no_z_freeze_poll.o
 late_test_objects += build/cop1_cache_triples_program.o
 late_test_objects += build/icache_demand_repeat.o build/icache_demand_repeat_program.o build/icache_demand_locality_program.o

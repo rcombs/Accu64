@@ -1123,6 +1123,7 @@
     {"id": 1552, "name": "vi.handler-cache-displacement", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1553, "name": "cpu.dp-vi-dispatch-order", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 1554, "name": "cpu.sp-yield-eret-crossover", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
+    {"id": 1555, "name": "rdp.cache-pressure-vertical-edge", "flags": 17, "on_demand": true, "expansion": false, "observation": true},
     {"id": 1600, "name": "cpu.div.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1601, "name": "cpu.divu.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1602, "name": "cpu.ddiv.zero", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
