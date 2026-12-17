@@ -251,6 +251,42 @@ console apertures for each reciprocal fault arm. The guest verdict
 checks architectural state and fixed-level controls. Context and XContext
 export their read-only fault fields separately from the restored PTE bases.
 
+### Retained BD with a rising interrupt
+
+The JSI2 companion **#1590** runs in NTSC Default using the #1533
+overlay, fixed data addresses, and original JR/SC PCs. #1533 remains
+the full BD-clear sweep. The paired scope alternates a standalone BREAK
+with a taken branch containing BREAK in its delay slot. Both seed the
+same EPC, `0x801aa048`. For each seed it repeats aligned TLBS,
+misaligned AdES, both incoming EXL states, and mapped LL/SC success and
+cleared-reservation controls.
+
+A short late CP0 snapshot uses existing instruction slots before the
+JR. Its Count bracket retains Cause, Status and EPC separately from
+the earlier Cause or raw MI tap. A Count read after the fault-frame
+stores closes the vector bracket before ERET. The CPU interrupt mask
+and IE stay clear. Held MI.SP arms cross its MI mask; other arms
+vary the release-to-RSP-BREAK delay. Raw MI and Cause retain separate
+visits. Each scored interrupt state has a common early, late and
+JR-issue aperture across both seeds and both orders. The JR-issue
+comparison uses the Cause and raw-post visits because the raw-pre
+load can shift the issue.
+
+The expected fault uses the seeded BD and EPC when EXL remains set.
+With EXL clear, the JR delay-slot fault sets BD and records the JR
+PC. ExcCode, BadVAddr, the preserved store word and both memory guards
+are checked independently of IP2. The manual describes the BREAK
+seed, the nested TLB entry, and the read-only pending bits.
+[VR4300 manual §6.4.11](https://hack64.net/docs/VR43XX.pdf#page=192) ·
+[Figure 6-15](https://hack64.net/docs/VR43XX.pdf#page=203) ·
+[§6.3.6](https://hack64.net/docs/VR43XX.pdf#page=171)
+
+```sh
+# Send RUN 1590 followed by RAW 1590.
+python3 -B tools/check_jr_sc_ip2.py --check-transition jsi2.bin
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1590
+```
+
 ## ERET return targets and cached reservations
 
 The three arms write ordinary 32-bit EPC, ErrorEPC and Status

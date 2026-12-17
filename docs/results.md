@@ -3176,3 +3176,15 @@ caller translation, vector and interrupt state. The decoder preserves
 signed release-relative apertures and their intersections.
 
 [CPU fixture and commands](cpu.md#misp-transition-around-jr-with-sc-in-its-delay-slot)
+
+### JSI2 paired JR/SC retained BD and rising IP2
+
+`RAW 1590` exports a 208-byte JSI2 version-2 header, followed by
+224-byte big-endian rows. Each row begins with the JSI1 fields
+and adds the requested seed BD, the opening Count for the late
+pre-JR state, its Cause, Status and EPC, its closing Count, and
+the final Count of the vector snapshot. The packet keeps the
+original independent raw MI visits and the actual seed EPC.
+Cold startup can export this same packet through ASMB.
+
+[Paired CPU fixture and commands](cpu.md#retained-bd-with-a-rising-interrupt)
