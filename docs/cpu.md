@@ -704,6 +704,44 @@ against the two cold NTSC boots' bands. The decoder still reports all
 sample ranges.
 [Console qualification](qualification/timing-state.md#vi-register-read-timing)
 
+## VI_CURRENT read sample versus Cause.IP2
+
+VCS1 uses a progressive NTSC beam with V_SYNC 525, H_SYNC 3093,
+equal LEAP fields, and empty fetch windows. VI compare is 192.
+Only VI is enabled in MI. CPU Status.IE and interrupt mask bits
+stay clear while the guest reads Cause.IP2. The saved VI mode
+and MI mask are restored after acknowledging the test's VI latch.
+[N64 RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 manual §6.4.18](https://hack64.net/docs/VR43XX.pdf#page=199)
+
+The timed sampler uses a single warmed instruction address for
+`MFC0 Cause` or an uncached `LW` of VI_CURRENT or MI_INTR.
+Different visits run each source independently. The Count
+brackets enclose each read and its dependent mask. A VI_CURRENT
+read near line 190 provides an absolute field anchor outside the
+timed window. MI readback, Cause readback, and VI acknowledgement
+surround each trial. No handler runs during the measurement.
+
+Send `RUN 1584` followed by `RAW 1584` for the reciprocal sweep.
+The dense poll retains both the last old and first new samples
+at different Count gates. The one-shot visits use the same
+VI_CURRENT instruction and advance the gate by two Count. This
+checks the transition without repeated VI_CURRENT loads. Absolute
+Count stamps, raw line values, and field skips are retained.
+Default #1585 uses two fields per dense observer and one shot at
+each end of the sweep. The ROM scores return brackets and checks
+whether a common field clock permits the qualified relative cutoffs.
+
+The decoder fits one field period across the source blocks. It
+reports separate cutoffs at the opening and closing Count stamps.
+Cause.IP2 is the CPU-visible VI interrupt reference. The MI and
+Cause paths can have their own propagation delays.
+[Original-console qualification](qualification/timing-state.md#vcs1-vi-current-read-sample-versus-causeip2)
+
+```sh
+python3 -B tools/check_vi_compare_sample.py vcs1.bin --check --rows
+```
+
 ## RI refresh BANK period with scanout off
 
 ID 1230 requires idle SP, DP, AI, PI and SI, and masks CPU interrupts.
