@@ -34,7 +34,7 @@ _Static_assert(MIX_COLOR_OTHER + PRESS_PIXELS * 2 + 32 < 0x400000 &&
 
 static MIX_DEPTH_CODE void mix_depth_trial(struct mix_depth_row *r)
 {
-    mix_trial_at(&r->work, r->placement ? MIX_COLOR_OTHER : PRESS_COLOR, r->z);
+    mix_trial_at(&r->work, r->placement ? MIX_COLOR_OTHER : PRESS_COLOR, r->z, false);
 }
 
 static MIX_DEPTH_CODE void raster_mixed_refill_depth(struct accu_result *result)
@@ -54,7 +54,7 @@ static MIX_DEPTH_CODE void raster_mixed_refill_depth(struct accu_result *result)
         .header = mix_header(MIX_DEPTH_MAGIC, VISITS * MIX_DEPTH_ARMS, sizeof(struct mix_depth_row)),
         .color_other = MIX_COLOR_OTHER, .no_z = MIX_NO_Z, .draws = PRESS_DRAWS,
     };
-    if (!mix_prepare(header)) {
+    if (!mix_prepare(header, false)) {
         header->errors = BAD_SETUP;
         goto done;
     }

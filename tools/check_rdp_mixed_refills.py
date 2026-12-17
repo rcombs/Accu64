@@ -27,6 +27,8 @@ TAG_FIELDS = ("i_before", "d_before", "i_after", "d_after")
 HEADER = Struct(f">{len(FIELDS)}I")
 ROW = Struct(f">{len(ROW_FIELDS) + 44 + ITERATIONS * 4}I")
 ARMS = 2 * 2 * 2 * len(MODES)
+SHORT_CASES = {2: (0, 1, 3, 5), 3: (0, 5)}
+SHORT_ID = 1573
 
 
 def elapsed(after, before):
@@ -55,26 +57,34 @@ def decode_work(r, words, sequence):
 
 
 def decode(raw):
+    mailbox_id = None
     if raw.startswith(b"ASMB"):
         mail, raw = decode_mailbox(raw)
-        if (mail["id"], mail["parameter"], mail["status"], mail["raw_magic"]) != (1534, 0, 0, "MCR1"):
+        mailbox_id = mail["id"]
+        if mailbox_id not in (1534, SHORT_ID) or (mail["parameter"], mail["status"], mail["raw_magic"]) != (0, 0, "MCR1"):
             raise ValueError("expected a #1534 MCR1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("short MCR1 header")
     packet = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
-    if (packet["magic"], packet["version"], packet["count"], packet["stride"], packet["iterations"]) != (
-            MAGIC, 1, 2 * ARMS, ROW.size, ITERATIONS):
+    short = SHORT_CASES.get(packet["version"])
+    if (packet["version"] not in (1, 2, 3) or mailbox_id not in (None, SHORT_ID if short else 1534) or
+            (packet["magic"], packet["count"], packet["stride"], packet["iterations"]) !=
+            (MAGIC, 2 * (len(short) if short else ARMS), ROW.size, ITERATIONS)):
         raise ValueError("unsupported MCR1 packet format")
     if packet["completed"] > packet["count"] or len(raw) != HEADER.size + packet["completed"] * ROW.size:
         raise ValueError("MCR1 length disagrees with its completed count")
     rows = []
     for i, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        visit, arm = divmod(i, ARMS)
-        if visit:
-            arm = ARMS - 1 - arm
-        selection, mode = divmod(arm, len(MODES))
-        selection, spacing = divmod(selection, 2)
-        visible, draw = divmod(selection, 2)
+        if short:
+            draw, arm = divmod(i, len(short))
+            visit, visible, spacing, mode = 0, 1, 0, short[arm]
+        else:
+            visit, arm = divmod(i, ARMS)
+            if visit:
+                arm = ARMS - 1 - arm
+            selection, mode = divmod(arm, len(MODES))
+            selection, spacing = divmod(selection, 2)
+            visible, draw = divmod(selection, 2)
         r = dict(zip(ROW_FIELDS, words[:len(ROW_FIELDS)], strict=True))
         if (r["visit"], r["visible"], r["draw"], r["spacing"], r["mode"]) != (visit, visible, draw, spacing, mode):
             raise ValueError(f"unexpected MCR1 schedule at row {i + 1}")
@@ -135,7 +145,7 @@ def check(packet):
     outputs, backing = {}, {}
     for r in packet["rows"]:
         s = r["sample"]
-        pixels = 96 * 224 if r["draw"] else 0
+        pixels = (12 if packet["version"] == 3 else 96 * 224) if r["draw"] else 0
         hashes = r["command_hash"], r["color_hash"], r["depth_hash"]
         if (s["steps"] != ITERATIONS or r["bytes"] != 2696 or not 0 < r["count"] < 8192 or
             r["pixels"] != pixels or r["depth_pixels"] != pixels or r["guards"] or

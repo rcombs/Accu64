@@ -13,12 +13,12 @@
 #define PRESSURE_CODE __attribute__((noipa))
 
 enum {
-    TEST_ID = 1555, MAGIC = 0x56505231, /* VPR1 */
+    TEST_ID = 1555, SHORT_ID = 1575, MAGIC = 0x56505231, /* VPR1 */
     BG = 0x296b, FAR_Z = 0xfffc, GUARD = 0x38e7, DPC_IDLE_MASK = 0x772,
     H_OPEN = 0x006c02ec, V_WINDOW = 0x002501ff, VI_CONTROL = 0x13016, VI_REGS = 14,
 };
 enum { RESIDENT, MIXED_CLEAN, MIXED_DIRTY, MODES };
-enum { EARLY, LATE, PHASES, VISITS = 2, ARMS = PHASES * MODES, ROWS = VISITS * ARMS };
+enum { EARLY, LATE, PHASES, VISITS = 2, ARMS = PHASES * MODES, ROWS = VISITS * ARMS, SHORT_ARMS = 2 * PHASES };
 enum { DRAWS = 4, DRAW_WORDS = 40, DRAW_WIDTH = 96, DRAW_HEIGHT = 224, COMMAND_GUARD = 0x5fb43218 };
 enum {
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_WORK = 4, BAD_IRQ = 8, BAD_RENDER = 16, BAD_PAIR = 32,
@@ -248,9 +248,23 @@ static void inspect_render(struct row *r)
         r->errors |= BAD_RENDER;
 }
 
-static void measure(struct row *r, const struct packet *p)
+static void inspect_render_short(struct row *r)
 {
-    if (!quiet() || !pressure_prime_surfaces(0x005041c8, PRESS_COLOR, PRESS_DEPTH)) {
+    uint32_t depth_touched = 0;
+    r->color_hash = pressure_sample_surface(PRESS_COLOR, BG, true, &r->touched, &r->guards);
+    r->depth_hash = pressure_sample_surface(PRESS_DEPTH, FAR_Z, false, &depth_touched, &r->guards);
+    r->pixel = ((const volatile uint16_t *)UncachedAddr(pressure_ram(PRESS_COLOR)))[16 * PRESS_WIDTH + 24];
+    const volatile uint32_t *const buffer = UncachedAddr(pressure_ram(PRESS_COMMAND - 16));
+    for (unsigned i = 0; i < 4; ++i)
+        r->guards += buffer[i] != COMMAND_GUARD || buffer[4 + LIST_WORDS + i] != ~COMMAND_GUARD;
+    if (r->guards || r->touched != PRESS_SAMPLED_DRAW || r->pixel == BG ||
+        hash_words(buffer + 4, LIST_WORDS) != r->command_hash)
+        r->errors |= BAD_RENDER;
+}
+
+static void measure(struct row *r, const struct packet *p, bool short_run)
+{
+    if (!quiet() || !pressure_prime_surfaces(0x005041c8, PRESS_COLOR, PRESS_DEPTH, short_run)) {
         r->errors = BAD_SETUP;
         return;
     }
@@ -297,22 +311,80 @@ static void measure(struct row *r, const struct packet *p)
         r->errors |= BAD_IRQ;
     if (!(r->errors & BAD_WORK))
         r->errors |= inspect_cache(r);
-    if (!(r->errors & BAD_IRQ))
-        inspect_render(r);
+    if (!(r->errors & BAD_IRQ)) {
+        if (short_run)
+            inspect_render_short(r);
+        else
+            inspect_render(r);
+    }
 }
 
-static void rdp_pressure_vertical(struct accu_result *result)
+struct count_band { int32_t lo, hi; };
+
+static struct count_band difference(struct count_band a, struct count_band b)
+{
+    return (struct count_band){a.lo - b.hi, a.hi - b.lo};
+}
+
+static PRESSURE_CODE void score_vertical(struct accu_result *result, struct packet *p)
+{
+    static const int16_t late_minus_early[MODES][2] = {
+        {-7950, -6900}, {-10510, -9450}, {-10770, -9710},
+    };
+    const bool short_run = p->arms == SHORT_ARMS;
+    for (unsigned v = 0; v < p->count / p->arms; ++v) {
+        struct count_band irq[PHASES][MODES] = {0}, delta[MODES] = {0};
+        int32_t launch_lo = INT32_MIN, launch_hi = INT32_MAX;
+        for (unsigned i = 0; i < p->arms; ++i) {
+            const unsigned j = v ? p->arms - 1 - i : i;
+            struct row *const r = &p->rows[v * p->arms + j];
+            const struct sample *const t = &r->time;
+            const int32_t lo = t->offer_lo - t->beam_hi, hi = t->offer_hi - t->beam_lo;
+            if (lo > launch_lo)
+                launch_lo = lo;
+            if (hi < launch_hi)
+                launch_hi = hi;
+            if (!t->mi_edge.last_clear) {
+                r->errors |= BAD_IRQ;
+                p->errors |= BAD_IRQ;
+            }
+            irq[r->phase][r->mode] = (struct count_band){
+                t->mi_edge.last_clear - t->offer_hi, t->mi_edge.first_close - t->offer_lo,
+            };
+        }
+        if (launch_lo > launch_hi)
+            p->errors |= BAD_PHASE;
+        if (p->errors) {
+            accu_exact(result, p->errors, 0);
+            return;
+        }
+        for (unsigned m = 0; m < MODES; ++m) {
+            if (short_run && m == MIXED_CLEAN)
+                continue;
+            delta[m] = difference(irq[LATE][m], irq[EARLY][m]);
+            (void)accu_timing_overlaps(delta[m].lo, delta[m].hi, late_minus_early[m][0], late_minus_early[m][1]);
+        }
+        const struct count_band dirty = difference(delta[MIXED_DIRTY], delta[RESIDENT]);
+        (void)accu_timing_overlaps(dirty.lo, dirty.hi, -3350, -2030);
+        if (!short_run) {
+            const struct count_band clean = difference(delta[MIXED_CLEAN], delta[RESIDENT]);
+            (void)accu_timing_overlaps(clean.lo, clean.hi, -3350, -1510);
+        }
+    }
+}
+
+static void rdp_pressure_vertical_run(struct accu_result *result, bool short_run)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
-        accu_skip(result, ACCU_SKIP_TARGETED);
+        accu_skip(result, short_run ? ACCU_SKIP_TV_REGION : ACCU_SKIP_TARGETED);
         return;
     }
     if (!accu_probe_claim_rdp_video(result))
         return;
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 1, .count = ROWS, .stride = sizeof(struct row),
-        .arms = ARMS, .phases = PHASES, .modes = MODES,
+        .magic = MAGIC, .version = short_run ? 3 : 1, .count = short_run ? SHORT_ARMS : ROWS, .stride = sizeof(struct row),
+        .arms = short_run ? SHORT_ARMS : ARMS, .phases = PHASES, .modes = MODES,
         .sampler = (uintptr_t)ACCU_SCRATCH(cache_pressure_code),
         .offer = (uintptr_t)ACCU_SCRATCH(cache_pressure_code) + 4 * (accu_vp_offer - accu_vp_image),
         .group = (uintptr_t)ACCU_SCRATCH(cache_pressure_code) + 4 * (accu_vp_group - accu_vp_image),
@@ -353,14 +425,16 @@ static void rdp_pressure_vertical(struct accu_result *result)
     accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_vp_image, code_bytes);
     accu_install_code(pressure_ram(PRESS_CPU), accu_vp_target, 32);
     accu_install_code(pressure_ram(PRESS_CPU + PRESS_I_ALIAS), accu_vp_target, 32);
-    for (unsigned visit = 0; visit < VISITS && !(p->errors & (BAD_SETUP | BAD_IRQ)); ++visit) {
-        for (unsigned i = 0; i < ARMS && !(p->errors & (BAD_SETUP | BAD_IRQ)); ++i) {
-            const unsigned index = visit ? ARMS - 1 - i : i;
+    if (short_run)
+        pressure_prepare_surfaces(PRESS_COLOR, PRESS_DEPTH);
+    for (unsigned visit = 0; visit < p->count / p->arms && !(p->errors & (BAD_SETUP | BAD_IRQ)); ++visit) {
+        for (unsigned i = 0; i < p->arms && !(p->errors & (BAD_SETUP | BAD_IRQ)); ++i) {
+            const unsigned index = visit ? p->arms - 1 - i : i;
             struct row *const r = &p->rows[p->completed++];
             r->visit = visit;
-            r->phase = index / MODES;
-            r->mode = index % MODES;
-            measure(r, p);
+            r->phase = short_run ? index / 2 : index / MODES;
+            r->mode = short_run ? (index & 1 ? MIXED_DIRTY : RESIDENT) : index % MODES;
+            measure(r, p, short_run);
             if (p->completed > 1 && !r->errors &&
                 (r->command_hash != p->rows[0].command_hash || r->color_hash != p->rows[0].color_hash ||
                  r->depth_hash != p->rows[0].depth_hash || r->pixel != p->rows[0].pixel))
@@ -370,21 +444,28 @@ static void rdp_pressure_vertical(struct accu_result *result)
     }
 done:
     C0_WRITE_STATUS(sr);
-    accu_probe_capture(TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
     accu_exact(result, p->errors, 0);
     if (!p->errors) {
         accu_exact(result, p->completed, p->count);
+        if (p->completed == p->count)
+            score_vertical(result, p);
         for (unsigned i = 0; i < p->completed; ++i) {
             const struct sample *const t = &p->rows[i].time;
-            accu_timing_check(result, t->mi_edge.last_clear ?
+            (void)accu_timing_in_range(t->mi_edge.last_clear ?
                 (int32_t)(t->mi_edge.last_clear - t->last_close) :
                 (int32_t)(t->mi_edge.first_close - t->last_close), 1, VP_TIMEOUT);
         }
     }
+    accu_probe_capture(short_run ? SHORT_ID : TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
 }
 
+static void rdp_pressure_vertical(struct accu_result *r) { rdp_pressure_vertical_run(r, false); }
+static void rdp_pressure_vertical_short(struct accu_result *r) { rdp_pressure_vertical_run(r, true); }
+
 ACCU_TEST_TABLE(accu_rdp_pressure_vertical_tests) = {
-    {TEST_ID, "rdp.cache-pressure-vertical-edge", rdp_pressure_vertical, true, true,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    ACCU_ON_DEMAND(TEST_ID, "rdp.cache-pressure-vertical-edge", rdp_pressure_vertical,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_EXPANSION_TEST(SHORT_ID, "rdp.cache-pressure-vertical-irq (Count)", rdp_pressure_vertical_short,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

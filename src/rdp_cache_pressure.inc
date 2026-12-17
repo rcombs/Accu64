@@ -76,7 +76,7 @@ static PRESSURE_CODE void pressure_install(bool dirty)
 
 static inline __attribute__((always_inline)) bool pressure_prime_mode(uint32_t mode, uint32_t depth)
 {
-    return pressure_prime_surfaces(mode, PRESS_COLOR, depth);
+    return pressure_prime_surfaces(mode, PRESS_COLOR, depth, false);
 }
 
 static PRESSURE_CODE bool pressure_prime(bool z)

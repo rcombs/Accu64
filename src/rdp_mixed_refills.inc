@@ -4,7 +4,7 @@
 
 enum {
     MIX_MAGIC = 0x4d435231, /* MCR1 */
-    MIX_ID = 1534,
+    MIX_ID = 1534, MIX_SHORT_ID = 1573,
     MIX_RESIDENT = 0, MIX_I_ONLY, MIX_CLEAN_ONLY, MIX_DIRTY_ONLY, MIX_I_CLEAN, MIX_I_DIRTY, MIX_MODES,
     MIX_ARMS = 2 * 2 * 2 * MIX_MODES,
     MIX_MODE_LO = 0x005041c8 | SOM_Z_COMPARE | SOM_Z_WRITE | SOM_ZSOURCE_PRIM,
@@ -142,12 +142,12 @@ static MIX_CODE bool mix_wait_dp(void)
     return false;
 }
 
-static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r, uint32_t color, bool z)
+static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r, uint32_t color, bool z, bool short_run)
 {
     const unsigned horizontal = r->visible ? H_OPEN : 0;
     const uint32_t mode = z ? MIX_MODE_LO : MIX_MODE_LO & ~(SOM_Z_COMPARE | SOM_Z_WRITE);
-    if (!raster_devices_idle() || !texture_scanout_config(PRESS_SCAN, horizontal) ||
-        !pressure_prime_surfaces(mode, color, MIX_DEPTH)) {
+    if (!raster_devices_idle() || (!short_run && !texture_scanout_config(PRESS_SCAN, horizontal)) ||
+        !pressure_prime_surfaces(mode, color, MIX_DEPTH, short_run)) {
         r->errors |= BAD_SETUP;
         return;
     }
@@ -204,20 +204,26 @@ static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r
         r->h_start != horizontal || r->v_start != V_WINDOW || r->x_scale != 512 || r->y_scale != 1024)
         r->errors |= BAD_ORDER;
     mix_check_cpu(r);
-    pressure_measure_surfaces(&surface, color, MIX_DEPTH);
+    if (short_run) {
+        surface.color_hash = pressure_sample_surface(color, BG, r->draw, &surface.color_touched, &surface.guards);
+        surface.depth_hash = pressure_sample_surface(MIX_DEPTH, FAR_Z, r->draw && z,
+                                                     &surface.depth_touched, &surface.guards);
+    } else {
+        pressure_measure_surfaces(&surface, color, MIX_DEPTH);
+    }
     r->color_hash = surface.color_hash;
     r->depth_hash = surface.depth_hash;
     r->pixels = surface.color_touched;
     r->depth_pixels = surface.depth_touched;
     r->guards = surface.guards;
-    const unsigned pixels = r->draw ? 96 * 224 : 0;
+    const unsigned pixels = r->draw ? (short_run ? PRESS_SAMPLED_DRAW : 96 * 224) : 0;
     if (r->guards || r->pixels != pixels || r->depth_pixels != (z ? pixels : 0))
         r->errors |= BAD_RENDER;
 }
 
 static MIX_CODE void mix_trial(struct mix_row *r)
 {
-    mix_trial_at(r, PRESS_COLOR, true);
+    mix_trial_at(r, PRESS_COLOR, true, false);
 }
 
 static inline __attribute__((always_inline)) struct mix_header mix_header(unsigned magic, unsigned count, unsigned stride)
@@ -235,7 +241,19 @@ static inline __attribute__((always_inline)) struct mix_header mix_header(unsign
     };
 }
 
-static inline __attribute__((always_inline)) bool mix_prepare(struct mix_header *p)
+static MIX_CODE uint32_t mix_scan_hash(bool compact)
+{
+    uint32_t *const scan = pressure_ram(PRESS_SCAN);
+    if (compact) {
+        /* VI only reads the scan plane. Refill clean lines from RDRAM to
+         * check the same full plane without one uncached read per word. */
+        data_cache_hit_invalidate(scan, PRESS_PIXELS * 2);
+        return raster_hash(scan, PRESS_PIXELS / 2);
+    }
+    return raster_hash(UncachedAddr(scan), PRESS_PIXELS / 2);
+}
+
+static inline __attribute__((always_inline)) bool mix_prepare(struct mix_header *p, bool compact)
 {
     uint32_t *const tex = pressure_ram(PRESS_TEXTURE);
     uint32_t *const scan = pressure_ram(PRESS_SCAN);
@@ -246,7 +264,7 @@ static inline __attribute__((always_inline)) bool mix_prepare(struct mix_header 
     data_cache_hit_writeback(tex, 64);
     data_cache_hit_writeback(scan, PRESS_PIXELS * 2);
     fence();
-    p->scan_hash = raster_hash(UncachedAddr(scan), PRESS_PIXELS / 2);
+    p->scan_hash = mix_scan_hash(compact);
     const unsigned image_bytes = 4 * (accu_rdp_mixed_refills_image_end - accu_rdp_mixed_refills_image);
     if (!image_bytes || image_bytes > MIX_CODE_BYTES)
         return false;
@@ -254,10 +272,48 @@ static inline __attribute__((always_inline)) bool mix_prepare(struct mix_header 
     return true;
 }
 
-static MIX_CODE void raster_mixed_refills(struct accu_result *result)
+static const uint8_t mix_short_modes[] = {MIX_RESIDENT, MIX_I_DIRTY};
+enum { MIX_SHORT_MODES = sizeof mix_short_modes / sizeof *mix_short_modes };
+
+static MIX_CODE void mix_trial_short(struct mix_row *r)
+{
+    /* All selected arms use the same settled scanout geometry. */
+    mix_trial_at(r, PRESS_COLOR, true, true);
+}
+
+static MIX_CODE void mix_score_short(struct accu_result *result)
+{
+    static const int8_t signs[MIX_SHORT_MODES] = {-1, 1};
+    int32_t interaction[2] = {0};
+    int32_t offer_lo = 0, offer_hi = INT32_MAX, open_lo = 0, open_hi = INT32_MAX;
+    uint32_t beam = mix_report.rows[0].sample.before.beam & 0x3fe;
+    for (unsigned i = 0; i < 2 * MIX_SHORT_MODES; ++i) {
+        const struct mix_sample *const s = &mix_report.rows[i].sample;
+        if ((s->before.beam & 0x3fe) != beam)
+            mix_report.header.errors |= BAD_PHASE;
+        const int32_t end_lo = s->offer_lo - s->edge_hi, end_hi = s->offer_hi - s->edge_lo;
+        const int32_t body_lo = s->open - s->edge_hi, body_hi = s->open - s->edge_lo;
+        if (end_lo > offer_lo)
+            offer_lo = end_lo;
+        if (end_hi < offer_hi)
+            offer_hi = end_hi;
+        if (body_lo > open_lo)
+            open_lo = body_lo;
+        if (body_hi < open_hi)
+            open_hi = body_hi;
+        interaction[i / MIX_SHORT_MODES] += (int32_t)(s->close - s->open) * signs[i % MIX_SHORT_MODES];
+    }
+    if (offer_lo > offer_hi || open_lo > open_hi)
+        mix_report.header.errors |= BAD_PHASE;
+    accu_exact(result, mix_report.header.errors, 0);
+    if (!mix_report.header.errors)
+        accu_timing_check(result, interaction[1] - interaction[0], 800, 1050);
+}
+
+static MIX_CODE void raster_mixed_refills_run(struct accu_result *result, bool short_run)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
-        accu_skip(result, ACCU_SKIP_TARGETED);
+        accu_skip(result, short_run ? ACCU_SKIP_TV_REGION : ACCU_SKIP_TARGETED);
         return;
     }
     if (!accu_probe_claim_rdp_video(result))
@@ -266,21 +322,34 @@ static MIX_CODE void raster_mixed_refills(struct accu_result *result)
     C0_WRITE_STATUS(status & ~1u);
 
     struct mix_header *const p = &mix_report.header;
-    mix_report = (struct mix_packet){.header = mix_header(MIX_MAGIC, VISITS * MIX_ARMS, sizeof(struct mix_row))};
-    if (!mix_prepare(p)) {
+    const unsigned arms = short_run ? 2 * MIX_SHORT_MODES : MIX_ARMS;
+    const unsigned visits = short_run ? 1 : VISITS;
+    if (!short_run)
+        memset(&mix_report, 0, sizeof mix_report);
+    *p = mix_header(MIX_MAGIC, visits * arms, sizeof(struct mix_row));
+    p->version = short_run ? 3 : 1;
+    if (!mix_prepare(p, short_run) || (short_run && !texture_scanout_config(PRESS_SCAN, H_OPEN))) {
         p->errors = BAD_SETUP;
         goto done;
     }
+    if (short_run)
+        pressure_prepare_surfaces(PRESS_COLOR, MIX_DEPTH);
     uint32_t witness[2][3] = {{0}};
-    for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned ordinal = 0; ordinal < MIX_ARMS; ++ordinal) {
-            const unsigned arm = visit ? MIX_ARMS - 1 - ordinal : ordinal;
+    for (unsigned visit = 0; visit < visits; ++visit)
+        for (unsigned ordinal = 0; ordinal < arms; ++ordinal) {
+            const unsigned arm = visit ? arms - 1 - ordinal : ordinal;
             struct mix_row *const r = &mix_report.rows[p->completed++];
-            *r = (struct mix_row){
-                .visit = visit, .mode = arm % MIX_MODES, .spacing = arm / MIX_MODES % 2,
-                .draw = arm / (2 * MIX_MODES) % 2, .visible = arm / (4 * MIX_MODES),
-            };
-            mix_trial(r);
+            if (short_run) {
+                *r = (struct mix_row){.mode = mix_short_modes[arm % MIX_SHORT_MODES],
+                                      .draw = arm / MIX_SHORT_MODES, .visible = 1};
+                mix_trial_short(r);
+            } else {
+                *r = (struct mix_row){
+                    .visit = visit, .mode = arm % MIX_MODES, .spacing = arm / MIX_MODES % 2,
+                    .draw = arm / (2 * MIX_MODES) % 2, .visible = arm / (4 * MIX_MODES),
+                };
+                mix_trial(r);
+            }
             if (!r->errors) {
                 uint32_t *const first = witness[r->draw];
                 if (!first[0]) {
@@ -296,19 +365,27 @@ static MIX_CODE void raster_mixed_refills(struct accu_result *result)
                 goto done;
         }
 done:
-    if (raster_hash(UncachedAddr(pressure_ram(PRESS_SCAN)), PRESS_PIXELS / 2) != p->scan_hash)
+    if (mix_scan_hash(short_run) != p->scan_hash)
         p->errors |= BAD_RENDER;
     C0_WRITE_STATUS(status);
-    accu_probe_capture(MIX_ID, &mix_report,
-                       offsetof(struct mix_packet, rows) + p->completed * sizeof(struct mix_row));
     accu_exact(result, p->errors, 0);
-    if (!p->errors)
+    if (!p->errors) {
         accu_exact(result, p->completed, p->count);
+        if (short_run && p->completed == p->count)
+            mix_score_short(result);
+    }
+    accu_probe_capture(short_run ? MIX_SHORT_ID : MIX_ID, &mix_report,
+                       offsetof(struct mix_packet, rows) + p->completed * sizeof(struct mix_row));
 }
+
+static MIX_CODE void raster_mixed_refills(struct accu_result *result) { raster_mixed_refills_run(result, false); }
+static MIX_CODE void raster_mixed_refills_short(struct accu_result *result) { raster_mixed_refills_run(result, true); }
 
 #include "rdp_mixed_refill_depth.inc"
 
 ACCU_TEST_TABLE(accu_rdp_mixed_refill_tests) = {
+    ACCU_EXPANSION_TEST(MIX_SHORT_ID, "rdp.mixed-dirty-refill (Count)", raster_mixed_refills_short,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_ON_DEMAND(MIX_ID, "rdp.mixed-cpu-refills", raster_mixed_refills,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_ON_DEMAND(MIX_DEPTH_ID, "rdp.mixed-refill-depth-placement", raster_mixed_refill_depth,

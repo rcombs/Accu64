@@ -34,18 +34,21 @@ MODES = ("resident", "mixed-clean", "mixed-dirty")
 
 
 def decode(raw):
+    mailbox_id = None
     if raw.startswith(b"ASMB"):
         head, raw = decode_mailbox(raw)
-        if (head["id"], head["parameter"], head["status"]) != (1555, 0, 0):
+        mailbox_id = head["id"]
+        if mailbox_id not in (1555, 1575) or (head["parameter"], head["status"]) != (0, 0):
             raise ValueError("unexpected VPR1 mailbox selector")
     if len(raw) < HEADER.size:
         raise ValueError("VPR1 truncated header")
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if (p["magic"], p["version"], p["stride"], p["phases"], p["modes"], p["arms"]) != (
-        b"VPR1", 1, ROW.size, 2, 3, 6
-    ):
+    short = p["version"] in (2, 3)
+    sample_modes = (0, 2) if p["version"] == 3 else (0, 1, 2)
+    if (p["version"] not in (1, 2, 3) or mailbox_id not in (None, 1575 if short else 1555) or
+            (p["magic"], p["stride"], p["phases"], p["modes"], p["arms"]) != (b"VPR1", ROW.size, 2, 3, 2 * len(sample_modes))):
         raise ValueError("unsupported VPR1 packet")
-    if (p["count"] != 2 * p["arms"] or p["completed"] > p["count"] or
+    if (p["count"] != (1 if short else 2) * p["arms"] or p["completed"] > p["count"] or
             len(raw) != HEADER.size + p["completed"] * ROW.size):
         raise ValueError("VPR1 unexpected packet dimensions")
     p["magic"] = "VPR1"
@@ -53,7 +56,8 @@ def decode(raw):
     for i, values in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         row = dict(zip(ROW_FIELDS, values[:20], strict=True))
         visit, slot = divmod(i, p["arms"])
-        phase, mode = divmod(p["arms"] - 1 - slot if visit else slot, len(MODES))
+        phase, arm = divmod(p["arms"] - 1 - slot if visit else slot, len(sample_modes))
+        mode = sample_modes[arm]
         if (row["visit"], row["phase"], row["mode"]) != (visit, phase, mode):
             raise ValueError(f"VPR1 reciprocal arm mismatch at visit {visit}, slot {slot}")
         row["phase_name"], row["mode_name"] = PHASES[phase], MODES[mode]
@@ -71,7 +75,8 @@ def check(p):
         raise ValueError(f"VPR1 {p['completed']}/{p['count']}, errors {p['errors']:#x}, failed visits {bad}")
     for r in p["rows"]:
         t = r["time"]
-        if (r["errors"] or r["guards"] or r["after_ack"] & 0x20 or not r["final_mi"] & 0x20 or
+        touched = 12 if p["version"] == 3 else p["draw_width"] * p["draw_height"]
+        if (r["errors"] or r["guards"] or r["touched"] != touched or r["after_ack"] & 0x20 or not r["final_mi"] & 0x20 or
                 t["completed"] != p["groups"] or t["data_errors"] or r["final_current"] != t["end"]):
             raise ValueError(f"VPR1 missing witness in {r['visit']} {r['phase_name']} {r['mode_name']}")
 
@@ -142,13 +147,16 @@ def analysis(p):
         out = result[str(visit)] = {"arms": arms, "late_minus_early": {}, "pressure": {}, "interaction": {}}
         if len(group) != p["arms"]:
             continue
-        for mode in MODES:
+        modes = [mode for mode in MODES if ("early", mode) in group]
+        for mode in modes:
             early, late = group["early", mode], group["late", mode]
             opening = shared(early["launch"], late["launch"])
             out["late_minus_early"][mode] = {"shared_launch": opening,
                                             "signed": compare(late, early) if opening else {}}
         contrasts = (("mixed-clean", "resident"), ("mixed-dirty", "resident"), ("mixed-dirty", "mixed-clean"))
         for mode, control in contrasts:
+            if mode not in modes or control not in modes:
+                continue
             name = f"{mode}-minus-{control}"
             within_phase = {}
             for phase in PHASES:
