@@ -186,8 +186,12 @@ static void score(struct accu_result *result, const struct packet *p)
                 const struct row *const rows = p->rows[v][m];
                 const unsigned op = i < CASES ? inputs[i].op : i - CASES;
                 const int32_t delta = (int32_t)rows[i].clocks - rows[CASES + op].clocks;
-                accu_timing_check(result, rows[i].clocks, band->low, band->high);
-                accu_timing_check(result, delta, band->delta_low, band->delta_high);
+                /* Legacy #777 has already recorded a timing result. In-range
+                 * samples cannot replace it in the worst-miss accumulator. */
+                if (rows[i].clocks < band->low || rows[i].clocks > band->high)
+                    accu_timing_check(result, rows[i].clocks, band->low, band->high);
+                if (delta < band->delta_low || delta > band->delta_high)
+                    accu_timing_check(result, delta, band->delta_low, band->delta_high);
             }
 }
 
