@@ -448,6 +448,32 @@ static uint32_t measure_dac_edges(unsigned rate, uint32_t *period)
     return 0;
 }
 
+enum { DAC_ABSOLUTE_ID = 1574 };
+
+static void dac_absolute_short(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (!claim_ai(result))
+        return;
+    cleanup_time = TICKS_FROM_MS(100);
+    prepare_silence(EDGE_BUFFER_BYTES + 0x2000);
+    use_reference_vi_clock();
+    uint32_t period = 0;
+    const uint32_t failed = measure_dac_edges(1520, &period);
+    if (failed || !drain_ai(cleanup_time)) {
+        accu_exact(result, failed ? 1 : 2, 0);
+        return;
+    }
+    /* Count per stereo frame in Q16. The same-LEN-edge spacing contributes
+     * up to 0.125 Count/frame of observer uncertainty. */
+    accu_exact(result, 0, 0);
+    accu_timing_check(result, period, 1465 * Q16_ONE + Q16_ONE / 4,
+                                    1465 * Q16_ONE + 3 * Q16_ONE / 4);
+}
+
 /* Four independent sustained buffers isolate the divider from FIFO service.
  * Their tails are short enough to drain before the next clock is installed.
  * The physical periods give steps near two Count per frame and are within
@@ -860,6 +886,7 @@ ACCU_TEST_TABLE(accu_ai_tests) = {
     {416, "ai.dac.1520-queued-count", dac_416, 1, .emit = accu_ai_report, .flags = ACCU_TEST_SLOW},
     {417, "ai.dac.adjacent-divider", dac_pair_full, 0, 1, .emit = accu_ai_report},
     {421, "ai.dac.adjacent-divider-short", dac_pair_short, .emit = accu_ai_report},
+    {DAC_ABSOLUTE_ID, "ai.dac.1520-period (Q16 Count/frame)", dac_absolute_short, .flags = ACCU_TEST_QUIET},
     {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case, .emit = accu_ai_report, .meta = &accu_meta_418},
     {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup, .emit = accu_ai_report, .meta = &accu_meta_419},
     {AI_CONTINUITY_ID, "ai.dma-interrupt-masked-continuity", ai_continuity, .emit = accu_ai_report, .flags = ACCU_TEST_QUIET},
