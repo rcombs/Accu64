@@ -109,3 +109,4 @@ ri_bank_status accu_ri_bank_status_tests
 sp_short_packet accu_sp_short_packet_tests
 rdp_crossed_pressure accu_rdp_crossed_pressure_tests
 rdp_span_read_ahead accu_rdp_span_read_ahead_tests
+pi_staging accu_pi_staging_tests
