@@ -102,7 +102,7 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_sp_video(result))
         return;
-    if (!accu_probe_quiet_video()) {
+    if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, 1, 0);
         return;
     }
@@ -169,6 +169,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_sp_cache_conflict_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CACHE_CONFLICT, "sp.cache-conflict", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    {ACCU_SP_CACHE_CONFLICT, "sp.cache-conflict", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

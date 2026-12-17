@@ -324,6 +324,6 @@ const struct accu_test_meta accu_meta_1492 = {
 };
 
 ACCU_TEST_TABLE(accu_sp_cpu_issuer_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_CPU_ISSUER, "sp.cpu-issuer", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1492),
+    {ACCU_SP_CPU_ISSUER, "sp.cpu-issuer", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1492},
     {0},
 };

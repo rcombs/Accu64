@@ -336,7 +336,7 @@ static void test(struct accu_result *result)
     }
     if (!accu_probe_claim_sp_video(result))
         return;
-    if (!accu_probe_quiet_video()) {
+    if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, 1, 0);
         return;
     }

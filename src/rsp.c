@@ -5938,7 +5938,7 @@ ACCU_TEST_TABLE(accu_rsp_tests) = {
     {CPU_RSP_BLANK_LOADS, "rsp.cpu-overlap.vi-blank-loads", beam_blank_loads, .emit = accu_rsp_report, .flags = ACCU_TEST_QUIET},
     {CPU_RSP_VISIBLE_DMA, "rsp.cpu-overlap.vi-visible-dma", beam_visible_dma, .emit = accu_rsp_report, .flags = ACCU_TEST_QUIET},
     {CPU_RSP_BLANK_DMA, "rsp.cpu-overlap.vi-blank-dma", beam_blank_dma, .emit = accu_rsp_report, .flags = ACCU_TEST_QUIET},
-    {RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias, 0, 1, .emit = accu_rsp_report},
+    {RSP_STORE_ALIAS_ID, "rsp.scalar.store-opcode-aliases", accu_rsp_store_alias, .emit = accu_rsp_report},
     {0},
 };
 

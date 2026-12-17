@@ -268,7 +268,7 @@ const struct accu_test_meta accu_meta_1508 = {
 };
 
 ACCU_TEST_TABLE(accu_sp_dma_response_tests) = {
-    ACCU_ON_DEMAND(ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", sp_response_interlock_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1508),
+    {ACCU_SP_DMA_RESPONSE, "rsp.sp-dma-response", sp_response_interlock_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1508},
     {ACCU_SP_DMA_SHORT_BREAK, "rsp.sp-dma-short-break", accu_sp_dma_break_compact, .flags = ACCU_TEST_QUIET},
     {0},
 };
