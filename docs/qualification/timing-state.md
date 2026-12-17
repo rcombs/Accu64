@@ -855,3 +855,80 @@ frontend horizon variant.
 Cold Default and warm ALL each pass 1,318 rows with unchanged verdicts
 against qualified main. The original #1400 MMIO test retains its
 TIMING_MATCH on both console batches.
+
+## VCS1 VI_CURRENT read sample versus Cause.IP2
+
+[VCS1](../cpu.md#vi_current-read-sample-versus-causeip2) uses the
+observer at `801ea140` with 525/3093 progressive NTSC, equal LEAP,
+and an empty scanout window. Each full pass polls Cause.IP2,
+VI_CURRENT, and MI_INTR in consecutive fields, then sweeps a single
+VI_CURRENT load. The second pass reverses the observer and gate
+order. The line-190 reference read, raw IRQ witnesses, and
+acknowledgement are outside the compare aperture. The old HRE1,
+HRP1 and VRV1 installed workers are byte-identical to the baseline.
+
+Two independent direct SummerCart64 cold boots of ROM
+`d1ff68c1574ceea918021ebbe6ad224f35cecb80d2c18001839a36e6539b5bea`
+pass all 258 visits each, with consecutive fields throughout.
+The raw SHA-256 values are
+`c86f13f8d6a9c8e8543efbc25bcff8d1ac719caf53eca2d043a8a92b8ff73cea`
+and `aecc58ac58b846a9dd9dec5645082348e26c9f8b86e58fb9e0b26236a7923cdf`.
+Each joint fit requires one Count of bracket margin. The fitted
+field periods are 783526.841–783526.863 and 783526.911–783526.928
+Count per field, respectively. The Cause bracket is 2 Count and
+the MI_INTR bracket is 7. The VI_CURRENT first-new poll takes
+13–15 Count, and the one-shot brackets take 12–15.
+
+The fitted opening and closing cutoffs describe the Count where
+each instruction bracket changes from an old result to a new
+result. The fit shares the field period across observers and
+retains separate cutoffs for the one-shot path. The bracket widths
+include the dependent mask. The processor's Cause.IP2 edge is a
+reference for IRQ visibility at the CPU. The propagation delays
+from the VI compare through MI and to Cause remain unresolved.
+
+These are the hulls of the two cold fits relative to the Cause
+opening cutoff, in Count.
+
+| Observer | Opening cutoff | Closing cutoff |
+| --- | ---: | ---: |
+| MI_INTR | −8…−3 | −1…+4 |
+| VI_CURRENT poll | −10…−3 | +3…+10 |
+| VI_CURRENT single load | −9…−2 | +3…+10 |
+
+The VI and MI polling opening cutoffs differ by −3…+3 Count
+in both fits. Of the one-shot brackets that span the full fitted
+Cause aperture, boot A returns line 190 in seven visits and line
+192 in six. Boot B returns 190 in two visits and 192 in three.
+
+The selected ares and Mupen reference stacks through lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+both complete all 258 visits and pass the functional witnesses.
+With their own fitted field clocks, ares gives a VI_CURRENT opening
+cutoff of −4…+3 Count relative to Cause. Mupen gives −13…−11.
+The MI_INTR read brackets are 11–12 Count in ares and 1–2 in Mupen.
+Ares returns line 190 in all seven one-shot brackets that span its
+fitted Cause aperture. Mupen returns 192 in all twelve. The ares
+frontend has the extended packet deadline and the sealed device objects.
+
+The cold autostart profile for Default #1585 passes all eight visits
+in 140 ms of guest time on ROM
+`e339106c72d09009b0988f3cc8bb962617ab2922046cc63c893243ad0ee2bffc`.
+Its raw packet SHA-256 is
+`c37cbdf5c5be17d3e32728f092b03985e2db4f6cf2d6603e0917e5cd28b70b1c`.
+The same Default test scores a timing match in cold Default, warm
+`ALL`, and `SHUFFLE 1`, each with 1,363 rows and 251 expected skips.
+Targeted `RUN 1585` takes 165.42 ms including overlay load and
+cleanup, with 139.86 ms in the timed guest setup and measurement.
+The host suite runs 170 checks with nine optional skips.
+
+The candidate's #1443 PI timing deviations are −3 Count in warm
+`ALL` and −2 Count in `SHUFFLE 1`. Exact main `1894c1cd`
+reproduces −3 Count in cold Default in the same lease. Both ROMs
+use the same 512-byte-aligned PI payload base. The candidate's
+warm #1556 cold-refill outlier is 42 Count, compared with the
+43- and 45-Count captures from the preceding VRV1 qualification.
+Its installed CTR1 worker matches the exact-main ROM byte for byte.
+
+The addressed handoff SHA-256 is
+`68cac53d3307528796694b3f268ae9c04b092c92b36a8bce144ef523dc060114`.
