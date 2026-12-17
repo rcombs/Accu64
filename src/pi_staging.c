@@ -346,9 +346,11 @@ static void score(struct packet *p, unsigned visit)
     };
     const struct row *const rows = &p->rows[visit * p->per_visit];
     struct band irq[2][2][3] = {0};
-    for (unsigned i = 0; i < RAW_CASES; ++i) {
+    for (unsigned i = 0; i < p->per_visit; ++i) {
         const struct row *const r = &rows[i];
         const struct clock *const c = &r->clock;
+        if (c->tap_age)
+            continue;
         const unsigned n = (r->bytes - lengths[0]) / 8;
         const struct band allowed = raw_bands[r->page][n];
         const struct band observed = {(int32_t)(c->raw.lo - c->issue_hi), (int32_t)(c->raw.hi - c->phase[2])};
@@ -373,9 +375,11 @@ static void score(struct packet *p, unsigned visit)
             }
         }
     }
-    for (unsigned i = RAW_CASES; i < p->per_visit; ++i) {
+    for (unsigned i = 0; i < p->per_visit; ++i) {
         const struct row *const r = &rows[i];
         const struct clock *const c = &r->clock;
+        if (!c->tap_age)
+            continue;
         const struct band allowed = publication[r->page][r->probe >= BOUNDARY];
         if (c->tap.data == SENTINEL_WORD)
             accu_timing_at_most((int32_t)(c->tap.issue - c->issue_hi), allowed.hi);
