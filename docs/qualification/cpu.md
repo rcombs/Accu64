@@ -2424,3 +2424,54 @@ The integrated ROM from `ed2c0f74`, SHA-256
 passes 1,336 rows each in cold Default and same-boot warm ALL,
 with 261 expected skips and zero inherited verdict changes.
 The host suite ran 166 tests with nine optional optical skips.
+
+## DVO1 shared DP and VI dispatch
+
+[DVO1](../cpu.md#shared-dp-and-vi-interrupt-dispatch) passes all
+48 visits on each of two independent NTSC direct SummerCart64
+cold boots with an Expansion Pak and the standard four-port
+receiver. The addressed request SHA-256 is
+`43d5071728ca1864c4332e3fe24b7775793ed8df2d3de91504bea91e1611bb26`.
+The scope ROM SHA-256 is
+`04b25281bafc2b02c9bdf491278c32cc3313987ad2ecd9deeca8119b4650d2f1`.
+The raw packets are
+`ff63d12e4c8e9d34cdc02ce5c5df333e5b66bed39064487651e70f5c048be7df`
+and `bba560e8206fbdc8a025a92a116f1a9cffb7ebb8180333988ec56c4247d44100`.
+
+The early DP vector precedes VI by 15,654–15,682 Count. With
+the shared handler initially displaced, VI entry to first return
+takes 80 Count after a delivered DP and 634–635 with DP masked.
+The paired difference is −555…−554 Count. With warm tags,
+early DP changes the same interval by 0…+2 Count. The held
+visits see both bits pending before CPU unmask. In the second
+near-compare warm visit, DP interrupts the post-VI work and
+adds +102 Count to the paired VI-entry-to-post-close interval,
+with no change in the first return interval.
+
+The first near-compare warm visit orders DP before VI on both
+hardware boots and observes it inside the post-VI body on both
+selected reference stacks. Its masked offer apertures overlap across
+machines. The raw DP offer-to-assertion brackets are +109…+178
+Count later in ares and +139…+185 later in Mupen, comparing
+each engine against both hardware boots. In the second near-compare displaced visit, DP is already
+visible when VI reads MI. The console's entry-to-first-return
+contrast against the masked control increases by +108…+113 Count.
+Ares and Mupen give 0 for this contrast. The packet retains the
+MI and ACK stamps for further localization. In the third
+near-compare case, VI delays the live END offer past the post-VI
+work. The corresponding masked visit has a different actual
+offer aperture and is kept separate in the comparison.
+
+Both selected stacks pass all 48 functional visits under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+With the tested overlay's exact ROM, the early displaced
+entry-to-return contrast is −543 Count in ares with the
+verified extended capture frontend and −645…−643 in Mupen.
+The previous VHC1 fixed handler and runner match their
+qualified bytes. The scope retains signed timing for diagnosis.
+
+The integrated ROM from `5b0afebe`, SHA-256
+`8c78dbc7574387417ba4600505e90e1e70ee8faa5d25738e7c6fcc4d99bb91cb`,
+passes 1,337 rows in cold Default and same-boot warm ALL,
+with 262 expected skips and zero inherited verdict changes.
+The host suite ran 166 tests with nine optional optical skips.
