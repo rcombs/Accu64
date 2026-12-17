@@ -2207,6 +2207,54 @@ reports Count intervals relative to the empty and store-only controls.
 python3 -B tools/check_cop1_zero_store.py zsu1.bin --check --rows
 ```
 
+## COP1 result interlocks across opcodes
+
+**#1578** runs the CMR1 matrix in Default on NTSC. Use `RUN 1578`
+and `RAW 1578` for the packet, or select #1578 through the cold
+mailbox. The existing ZSU1, GCI1, ICT1 and CBS1 profiles are
+independent controls for stores and conversion scheduling.
+
+The worker copies its full instruction image to `0x801a6000`.
+Each arithmetic or transfer pair starts at `0x801a6200` with
+the same producer PC, loop backedge, closing Count and SYNC.
+The adjacent independent consumer reads a register preloaded
+with the producer's exact result. The spaced RAW moves one tail
+NOP between the two operations. Inputs stay fixed and neither
+result feeds the next iteration. One repetition measures the
+pair and its loop overhead. A 512-repeat train checks sustained
+issue and amplifies a one-clock dependency to 256 Count. The
+empty loop provides the fixed overhead at both lengths.
+
+ADD.S→MUL.S and MUL.S→ADD.S test FS and FT independently.
+SUB.D→SDC1 tests the store's FT against a hot aligned word pair.
+MOV.S→ADD.S checks a single-cycle producer. ADD.S followed by an
+integer read of GPR 4, with the floating result in FPR 4, checks
+the register-bank distinction. The BC1T/F arms keep the branch
+PC, taken target and witnessed delay slot fixed. A compare moves
+between the preceding two slots. A branch-only visit uses a
+preseeded FCC, and the dependent visits seed the opposite FCC
+so the first branch has to observe the compare result.
+
+CVT.W.S→MFC1 uses round-to-nearest and covers both signed zeros,
+1.0, 12,345.0 and 37.625. CVT.S.W→MOV.S covers 0, 1 and 12,345.
+SQRT.S/D cover 2.25 and both signed zeros. SUB.S/D each cross
+one zero source in either register with two nonzero inputs
+that cancel. The ROM checks exact results, the store and branch
+witnesses, FCSR, actual I-cache and D-cache tags, absolute CPU
+clocks and phase-matched signed differences. Both Count halves,
+both visit orders and the separate post-SYNC stamp are retained.
+
+The manual predicts the arithmetic issue rates and an extra
+clock for a subsequent floating result use. The transfer caveat
+and convert shortcut description leave the SDC1, MFC1 and
+operand-specific boundaries to hardware measurement.
+[VR4300 manual §7.5.6 and Table 7-13](https://hack64.net/docs/VR43XX.pdf#page=230) ·
+[Figure 7-9 and Table 7-14](https://hack64.net/docs/VR43XX.pdf#page=233)
+
+```sh
+python3 -B tools/check_cop1_mixed_result.py 1578.bin --check --rows
+```
+
 ## VR4300 multiply and divide operand timing
 
 The existing **DIV.S independent-NOP x2** test (#777) runs the MDU1 sweep on
