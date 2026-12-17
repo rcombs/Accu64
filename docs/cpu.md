@@ -2163,3 +2163,38 @@ reports Count intervals relative to the empty and store-only controls.
 # Send RUN 775, then RAW 775 over USB.
 python3 -B tools/check_cop1_zero_store.py zsu1.bin --check --rows
 ```
+
+## VR4300 multiply and divide operand timing
+
+The existing **DIV.S independent-NOP x2** test (#777) runs the MDU1 sweep on
+NTSC after its original comparison. Select `RUN 777` and then `RAW 777`
+for the full packet. The independently qualified signed-zero MUL.S and
+SWC1 case remains available through #775.
+
+The sweep issues all eight integer and four COP1 multiply/divide opcodes
+from a fixed scratch image. Its 372 operand pairs include reciprocal small
+and large sources, integer width boundaries, signed and unsigned extrema,
+integer divide by zero and minimum divided by −1, and normal COP1
+significands and exponents. COP1 uses round-to-nearest, masked exceptions
+and a clear flush bit. Its timed cases have finite inputs and normal or
+signed-zero results. #1802–1803 separately check exceptional COP1
+instruction behavior and exception state.
+
+Each pair runs in both orders through a 32-instruction dense body and
+four eight-slot groups. The latter place MFLO and MFHI (or MFC1 and
+DMFC1) immediately after issue or four instructions later. A same-value
+independent FPR is the COP1 control for both spacings. The independent
+integer-work arm replaces the four intervening NOPs with ADDIU. Every
+integer consumer leaves two intervening instruction slots before the next
+HI/LO writer. The final dependent read drains the result before the closing
+Count triplet.
+
+The ROM grades the exact result bits, HI/LO, FCSR, observed Count halves,
+absolute CPU-clock ranges, and signed differences against the same schedule
+with arithmetic removed. The packet includes the opening and closing
+Count triplets, the final drain, operands and witnesses. The decoder
+retains both Count and CPU-clock units for every signed comparison.
+
+```sh
+python3 -B tools/check_vr4300_md.py mdu1.bin --check --rows
+```
