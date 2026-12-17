@@ -94,3 +94,4 @@ dp_vi_dispatch_order accu_dp_vi_dispatch_order_tests
 sp_yield_eret accu_sp_yield_eret_tests
 rdp_pressure_vertical accu_rdp_pressure_vertical_tests
 count_target_refill accu_count_target_refill_tests
+sh_pointer accu_sh_pointer_tests
