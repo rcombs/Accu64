@@ -2876,3 +2876,78 @@ main. The inherited misses keep their existing timing grades.
 
 The addressed handoff SHA-256 is
 `966bf358cdf75c1247182cce92252ec4feecf495837b9981a4032c69df76607d`.
+
+## Cross-bank cached load issue
+
+[CLX1](../cpu.md#cross-bank-cached-load-issue) runs in Default through
+the existing #764 instruction baseline. The original NOP timing
+comparison runs first. #797 retains its original timing comparison
+and #797:4 retains the independently selectable CLS1 mailbox.
+The first scored cartridge used manual-derived expectations from
+the NEC VR4300 User's Manual, seventh edition.
+[Load interlock, §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[COP1 issue and dependency timing, §7.5.6 and Table 7-14](https://hack64.net/docs/VR43XX.pdf#page=230)
+
+Each original-console boot completed 86 visits, including 78 scored
+warm intervals and eight single clean misses. All warm intervals
+matched the prediction exactly across two cold boots on scope ROM
+`0a4b5e62c65fc7905fe17bb10aa7638bb0d55a94acdd225be3bc59785e140eb3`.
+The 512-iteration independent pairs took 2,305 Count in both schedules
+and both line placements. Equal numeric register indices across
+the two banks preserved that timing. The true GPR base dependency
+took 2,561 Count adjacent and 2,305 Count spaced for both integer
+and COP1 consumers. The one-iteration controls agree after half-Count
+reconstruction. The clean second miss added 16–18 Count, or 33–34
+CPU clocks. Its adjacent-versus-spaced interaction was −1…0 CPU
+clocks across four reciprocal pairs per direction.
+
+The fixed composition took 3,585 Count with ADDIU after load
+two or three, and 3,329 Count with ADDIU after load four.
+Both earlier schedules place the final LWC1 directly before MUL.S.
+The after-four schedule supplies one independent slot to absorb
+the load-use delay. The pointer loads, load order, raw operands
+and product are identical across all three placements.
+
+Under reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`,
+both native references preserve all 86 functional visits.
+Ares adds +256 Count for each adjacent independent mixed-bank
+train and for the independent LWC1/LWC1 control. It ties all three
+synthetic ADDIU placements, so the game's after-three divergence
+remains a separate holdout. Mupen reproduces the
+composition and independent pairs but misses the +256 Count
+true-base contrast from LW to LWC1. Its LW→LW base control agrees
+with hardware. The final native cold returns add 47 CPU clocks to
+their warm one-shot controls. The archive retains the exact
+reference component pins and all signed packets.
+
+The initial scored #797 integration matched every manual prediction
+on two cold boots. The 251.43 ms complete #797 run exceeded the
+Default budget for the combined case. An intermediate #733 entry's
+existing RI guard stopped both native references before they could
+export CLX1. The #764 entry passed the original NOP timing and
+exports all 86 visits on both references. The 608-byte scratch image
+at `0x801ab600` is identical across the initial and final builds.
+
+The full candidate completed 1,354 rows with 249 expected skips in cold
+Default, warm `ALL` and `SHUFFLE 1`. #764 and the original #797
+kept their grades in all three batches. The complete targeted #764
+run took 51.82 ms, including overlay load from group 61 to group 2.
+CLX1 itself took 31.20 ms by guest Count. The original #797:4 CLS1
+control independently passed all 96 visits. The host suite ran 170
+checks with nine optional skips.
+
+The full-suite candidate `3cc43de9` and exact main
+`3a96c2be99622f7b53b695ea99e711630cf74b28` use the same pinned
+SDK and controller seed. The candidate's warm #822 result was −250
+Count against the −245 lower limit. The same-lease main warm result
+was −222. The pre-grade original-console archive `d30272cfccc1`
+already recorded −252 on the same measurement loop. The candidate's
+warm #1443 result of −2 Count is within the previously recorded
+original-console variation. The preceding main qualification
+`ac4fad3115d7` observed −3 on the ROM with the same loaded contents
+as this main baseline. The #822 and #1443 overlay bytes and load
+destinations match current main.
+
+The addressed handoff SHA-256 is
+`d9281b41047e7079eac44dee623c7884e172dee939a3342ead3577d75a94bb4a`.
