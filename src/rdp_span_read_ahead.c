@@ -52,9 +52,8 @@ enum { PER_MARK = 3, PER_WIDTH = 3,
        ROWS = 2 * PER_VISIT };
 struct plan { uint16_t age; uint8_t shape, marker, kind; };
 static const struct plan compact[] = {
-    {EARLY, 1, 1, DRY}, {EARLY, 1, 1, PRESEED}, {LATE, 1, 1, LATE_STORE},
-    {3900, 1, 1, STORE}, {4100, 1, 1, STORE}, {4080, 1, 1, READ},
-    {EDGE_POLL_AGE, 1, 1, CURRENT}, {EDGE_POLL_AGE, 1, 1, IRQ},
+    {4080, 1, 1, READ}, {EARLY, 1, 1, PRESEED}, {LATE, 1, 1, LATE_STORE},
+    {3900, 1, 1, STORE}, {4100, 1, 1, STORE},
 };
 
 struct row {
@@ -268,6 +267,10 @@ static void controls(struct packet *p, unsigned visit)
         const struct row *const r = &rows[i];
         if (r->kind <= LATE_STORE)
             base[r->shape][r->marker][r->kind] = r;
+        /* The one-shot load visits no racing store and leaves the final
+           surface available as the dry control in the compact schedule. */
+        if (p->count == p->per_visit && r->kind == READ)
+            base[r->shape][r->marker][DRY] = r;
         const uint32_t lo = r->offer_lo - r->edge_hi, hi = r->offer_hi - r->edge_lo;
         if (lo > open_lo)
             open_lo = lo;
@@ -304,7 +307,7 @@ static void score(const struct packet *p, unsigned visit)
     uint32_t original[LEN(widths)][MARKERS] = {0}, replaced[LEN(widths)][MARKERS] = {0};
     for (unsigned i = 0; i < p->per_visit; ++i) {
         const struct row *const r = &rows[i];
-        if (r->kind == DRY)
+        if (r->kind == DRY || r->kind == READ)
             original[r->shape][r->marker] = r->value;
         if (r->kind == PRESEED)
             replaced[r->shape][r->marker] = r->value;

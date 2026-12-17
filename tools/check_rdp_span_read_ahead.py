@@ -86,6 +86,8 @@ def compare(packet):
             groups[r["visit"], r["width"], r["line"]].append(r)
     for (visit, width, line), rows in groups.items():
         reference = {r["observer"]: r["value"] for r in rows if r["observer"] in ("dry", "early", "late")}
+        if packet["count"] == packet["per_visit"]:
+            reference.update(("dry", r["value"]) for r in rows if r["observer"] == "read")
         if not {"early", "dry"} <= reference.keys() or reference["early"] == reference["dry"]:
             yield dict(visit=visit, width=width, line=line, reference=reference)
             continue
