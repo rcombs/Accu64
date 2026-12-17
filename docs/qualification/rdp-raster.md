@@ -7877,3 +7877,88 @@ and [earlier #1556 results](cpu.md#dph1-dirty-refill-return-and-page-handoff)
 
 The addressed handoff SHA-256 is
 `12617c397871953d68383dd0ff49e01781dede012b7d1551a9d599cc23dbfd50`.
+
+## SRA1 destination read-ahead in a blended span
+
+Both independent NTSC SummerCart64 ROM-direct boots pass all
+180 visits of `2864605c9b59692a5592b9d933de1de9ff4b71c175708bc2b656967c80934c7c`.
+They report packet SHA-256
+`7e260844f4e933bd9f3f25f5e3abf3f0608f80ac2dab5f553f7af2f967c04015`
+and
+`aa9607fdd8dc591cb498393c19c6e310916b5d94ef60ae170f0406862fd0e1c0`.
+Both use the same 4 Kbit EEPROM seed and verified four-port
+neutral receiver, and remain off for at least 91 seconds.
+[Setup and packet decoder](../rdp.md#sra1-destination-read-ahead-in-a-blended-span)
+
+The tested physical words are `0x50cdb0`, `0x50d030` and
+`0x50d2b0` at X=24 on rows 31–33. The solo CPU SW visits give
+the replacement blend, original blend and unblended replacement
+for all six row and width combinations in both orders. The dry
+and preseed controls differ even at the same draw position.
+On row 32 their words are `0x78d77895` and `0x6a2161df`, and
+the unblended replacement is `0x03ff03ff`. The immediate neighbor,
+masked color and depth hashes and outer guards match their controls
+in every visit.
+
+The 896-byte sampler is installed at `0x801ea000` with the DPC END
+store at `0x801ea150` and the color store at `0x801ea2c0`. Both boots retain
+the same common END aperture of 580–611 Count after the edge.
+VI_CURRENT is 192 at the opening and 202 at the end of the timed
+visit. All RI endpoints are `0x007f3634` and `0x007e3634`.
+
+These bands are in Count from the mapped END. The two store columns
+use the SW issue and return stamps for successive final color classes.
+The last column uses independent read-only visits. Their recorded launch
+apertures overlap within each comparison. The MFC0 after SYNC remains a
+separate raw stamp. The CPU write buffer makes the store-side crossovers
+measurements of the issuing CPU's window.
+
+| Width | Row | Replacement to original blend | Original blend to unblended replacement | Read-only publication |
+| ---: | ---: | ---: | ---: | ---: |
+| 48 | 31 | 2,304–2,357 | 2,394–2,447 | 2,424–2,523 |
+| 48 | 32 | 2,444–2,507 | 2,534–2,570 | 2,504–2,586 |
+| 48 | 33 | 2,564–2,607 | 2,634–2,670 | 2,619–2,673 |
+| 96 | 31 | 3,844–3,907 | 3,904–3,967 | 3,904–3,993 |
+| 96 | 32 | 4,034–4,107 | 4,104–4,155 | 4,084–4,151 |
+| 96 | 33 | 4,204–4,262 | 4,259–4,295 | 4,227–4,312 |
+
+The wider draw shifts the first crossover by +1,487…+1,698
+Count at the same row. Adjacent rows shift it by +57…+263 Count
+within a width. The 48-pixel row 31 publication interval follows
+the effective first crossover by +67…+219 Count. Other rows
+have smaller resolved gaps or overlapping endpoints.
+
+The extra row-32 visit reads the raw replacement by +2,541 Count
+at 48 pixels and +4,137 Count at 96 pixels. Both still settle to the
+original blend, exactly like their plain-store visits. This witnesses
+CPU-visible replacement while the original-background blend remains
+pending. The CPU brackets leave the RDP's internal request time and
+span-buffer occupancy unresolved. Raw terminal CURRENT is bracketed at
+35–120 and 35–118 Count. Raw MI.DP follows at 4,881–4,957 and
+8,088–8,165 Count respectively.
+
+Both selected references complete all 180 full and five compact
+visits with the functional guards intact. Under reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`,
+Ares produces the replacement blend at all 84 fine store cuts and
+Mupen produces the unblended replacement at all 84. Their final full
+packets are
+`b12b1b6dc561fe3b2f3739db847ac1026a2078fa89a254a1bca1cc08f551ec3e`
+and
+`51860ec27c7fdde0b14111ff5b64afe5d6e462b19779040ca070a3e6af37259b`.
+Ares's wide IRQ age is 14,213–14,295 Count. Mupen's first raw MI
+sample is positive by 38 Count at both widths. Both fail the new
+timing grade. Their censored endpoints remain in the decoder output.
+
+The integrated ROM
+`56dbc83c4cf481de1eb1e2786744a64dc0cccc92fa2f1289c6051582b3a9ae75`
+passes #1598 in cold Default, warm `ALL`, targeted `RUN 1598`
+and `SHUFFLE 1`. Each full suite completes 1,376 rows with 253
+expected skips and zero issues. Default's five wide middle-row
+visits cover the replacement blend, the original blend and the
+settled replacement. The independent load supplies the dry color
+control. The targeted case takes 184.77 ms including overlay load
+and cleanup. The host suite runs 170 checks with nine optional skips.
+
+The addressed handoff SHA-256 is
+`c7416e5063ab24ec45fe1ab12b43f85a16fd794e501c4ec82812cd8444f934c6`.
