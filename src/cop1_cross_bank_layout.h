@@ -1,0 +1,21 @@
+#ifndef ACCU64_COP1_CROSS_BANK_LAYOUT_H
+#define ACCU64_COP1_CROSS_BANK_LAYOUT_H
+
+#define CLX_CODE_BYTES 0x260
+#define CLX_BODY_OFFSET 0x120
+#define CLX_SLOTS 6
+#define CLX_REPEATS 512
+#define CLX_COLD 0x400
+#define CLX_STAMP 0
+#define CLX_ORDERED 24
+#define CLX_GPR 28
+#define CLX_FPR 36
+#define CLX_ADDITIONS 48
+#define CLX_FCSR 52
+#define CLX_PRE 56
+#define CLX_POST 72
+#define CLX_SAMPLE_BYTES 88
+#define CLX_SAVED_TAG 88
+#define CLX_WORK_BYTES 96
+
+#endif

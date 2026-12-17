@@ -303,11 +303,16 @@ static MIX_CODE void mixed(struct accu_result *result)
 #include "cop1_grouped_interlocks.inc"
 #include "cop1_refill_recurrence.inc"
 #include "cop1_integer_backedge.inc"
+#include "cop1_cross_bank.inc"
 
 MIX_CODE void accu_cop1_edge_select(struct accu_result *result)
 {
     if (!accu_test_argument()) {
         accu_cop1_edges(result);
+        if (get_tv_type() == TV_NTSC && accu_has_timing(result)) {
+            accu_cop1_restore_timing();
+            cross_bank_loads(result);
+        }
         return;
     }
     accu_cop1_edges_discard();
