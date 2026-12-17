@@ -368,8 +368,8 @@ Unimplemented Operation cause.
 ## Instruction-cache demand fetch
 
 ID 39 measures demand fetch after branching to each word of a single
-32-byte I-cache line. Select it explicitly with `RUN 39` or from the
-standard cartridge's results menu. The caller and both neighboring target lines are filled
+32-byte I-cache line. It runs in Default and can be rerun with `RUN 39`
+or from the standard cartridge's results menu. The caller and both neighboring target lines are filled
 before each visit, including the next line that holds word seven's return
 delay slot. Only the demand line differs between the warm and cold arms.
 The Count reads and JALR are at fixed addresses, and the generated code
@@ -378,7 +378,9 @@ measurement function. The entry wrapper tail-calls that function so grader
 locals do not change its live stack frame.
 
 The runner drains Joybus, parks scanout for a field, stops VI, and masks
-CPU interrupt delivery. Device snapshots check that SP is halted, DPC
+CPU interrupt delivery. The refresh guard opens a bounded quiet window
+for each warm/cold pair and restores automatic refresh between pairs.
+Device snapshots check that SP is halted, DPC
 has no command or DMA work and stable cursors, AI has no data queued,
 and PI and SI are idle. Eight visits reverse the slot and arm orders on
 alternate passes. `IFETCHSTATE` records the target line, caller PC, and raw

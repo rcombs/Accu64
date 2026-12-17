@@ -29,9 +29,11 @@ a `mem.*` row to the current ID. Their measurements and ROM identities are
 unchanged.
 
 IDs 900–998 measure CPU memory access costs with explicit cache preparation,
-paired controls and start-phase sweeps. All timing rows are **observations**:
-setup, data and overlap witnesses can fail, but there are no assumed timing
-bands. Baseline groups 900–947 disable automatic refresh during each probe;
+paired controls and start-phase sweeps. On NTSC with 8 MiB, the ROM grades
+the paired delta extrema for all groups except the phase-sensitive refresh
+synchronization group (966–974). The extrema remain readable as Count in
+the report. Setup, data and overlap witnesses are scored independently.
+Baseline groups 900–947 disable automatic refresh during each probe;
 refresh and peripheral-contention groups leave it enabled.
 [Refresh guard and calibration](cpu.md#refresh-free-memory-baselines) Compare captures from the same ROM with
 `python3 tools/check_text.py candidate.txt --timing-reference silicon.txt`.
@@ -47,8 +49,11 @@ the transcript checker decodes them into signed decimal Count ticks.
 During a full batch, each probe runs one measured cohort and supplies all six
 rows from it; the refresh uncertainty rows share that same refresh cohort.
 This avoids repeating the same sweep just to display another statistic.
-An explicit single-row run always measures a fresh cohort and replaces only
-that row, so rows in a partially rerun report can describe different samples.
+For groups 900–947, Default samples eight of the 128 CPU start phases in
+both orders. The sample spans the two Count halves, short delays, and the
+wider delay range. An explicit single-row run measures a fresh full sweep
+and replaces only that row, so a partially rerun report can contain
+measurements from different cohorts.
 
 | Base ID | Probe | Control | Treatment |
 |---|---|---|---|

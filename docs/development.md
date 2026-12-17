@@ -66,10 +66,12 @@ Safe cases must have bounded waits and recover without leaving active DMA,
 wedged devices, or altered state for the next test. Review whether a single
 bus transaction, a device command, or a failure during cleanup can hang the
 console even with a bounded CPU polling loop. Keep genuinely unsafe cases
-under explicit selection. When the full workload takes too long, needs an
-external fixture, or can hang, extract a safe and repeatable automatic case
-for any behavior that can be exercised independently within the budget.
-Retain the full diagnostic under its existing selection path where applicable.
+under explicit selection. If a workload starts out too slow for Default,
+construct a shorter version that exercises and scores the core behavior
+whenever a safe, repeatable case can fit the budget. Run that version in
+Default even when the broader sweep is worth keeping on demand. Apply the
+same rule to core behavior that can be isolated from a risky operation or
+an external fixture.
 Document the concrete reason for any case that requires explicit selection.
 See [batch configuration](#batch-configuration) for the runner's suite policies.
 

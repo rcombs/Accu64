@@ -21,7 +21,7 @@ DMA leaves its working cursor and residual length visible.
 
 ## Scalar store opcode aliases
 
-ID 233 is an on-demand test selected with `RUN 233`. It
+ID 233 runs in Default and can be selected with `RUN 233`. It
 compares NOP, SB, SH, SW and major opcodes `2A`, `2C`, `2D`, `2E`
 and `2F` with the same source register, base register and
 displacement. SW and `2F` also run at `253` and `FFF`, alongside
@@ -544,7 +544,8 @@ snapshot at the +2,048 Count target. Raw MI.SP, HALT, BROKE, the
 terminal cursor and both LEN aliases are retained at completion
 with the ACK result. The guest checks every source, destination
 and DMEM word and the adjoining guards. The seven arms run in
-both orders.
+both orders. The NTSC result also grades the signed split-minus-in-page
+and read/write-minus-read/read BREAK brackets.
 
 [Console qualification](qualification/rsp-dma.md#serial-512-byte-sp-dma-rounds)
 

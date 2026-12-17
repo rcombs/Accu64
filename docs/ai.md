@@ -444,6 +444,9 @@ their variation.
 
 Use `check_text.py report.txt --timing-reference silicon.txt` to
 compare the periods in Count per frame with signed offsets and distances.
+Default #1574 checks the absolute DACRATE-1520 period on NTSC with one
+short descriptor and the same two AI_LEN edges as #421. Its timing
+result is in Q16 Count per stereo frame.
 
 ID 417 runs four sustained single-descriptor measurements with shorter
 tails and checks the divider relationship seen on silicon. The periods

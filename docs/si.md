@@ -96,7 +96,7 @@ ordinary test condition for those default cases.
 | 547–551 | 256 consecutive READs for P1 through P4, then the batch, reusing one uploaded command list. |
 | 570–574 | On-demand 3 µs READ timing for P1 through P4, then the batch. |
 | 575–576 | On-demand fixture integrity: 64 sequenced CRC32 replies, one 60-byte reply on P1 or four 12-byte replies. |
-| 577 | On-demand PIF RX-size boundary checks; no special responder needed. |
+| 577 | Default PIF RX-size boundary checks. No special responder is needed. |
 | 580–584 | On-demand 2.3 µs READ timing for P1 through P4, then the batch. |
 
 The INFO type must begin `05 00` for the N64 pad state test. Other
@@ -823,7 +823,10 @@ three sequential MMIO reads. [Raw report format](results.md#text)
 
 The score requires an ordered split and an intermediate eight-byte
 cursor step sampled with DMA_BUSY set and MI.SI clear, each at least
-once across the repeats. Absolute Count values remain observations.
+once across the repeats. The NTSC no-wire test #552 also grades the
+first and last burst publication, their separation, and the raw MI.SI
+completion brackets. The controller-dependent timings remain available
+in the report.
 
 ### Reset/identify preparation before RD64B
 
@@ -1071,7 +1074,7 @@ replay. [Mixed-width qualification](qualification/si.md#mixed-width-joybus-read-
 
 ## Direct PIF write completion ownership
 
-ID 559 is an on-demand companion to memory-map IDs 1265 and
+ID 559 runs in Default alongside memory-map IDs 1265 and
 1266. The CPU writes two synthetic words in PIF RAM in three
 reciprocal arms. The first arm writes only word zero. The
 second uses #1266's adjacent store sequence across an IO_BUSY

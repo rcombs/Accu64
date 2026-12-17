@@ -17,7 +17,43 @@ diagnostic scopes as well as in observation rows.
 [Descriptor policy at the audited revision](https://github.com/rcombs/Accu64/blob/d8bfdcc2/tools/data/test_policy.json) ·
 [#1510 dispatch](../src/rdp_raster_footprint.c#L490)
 
-## First cases to qualify
+## Implementation status
+
+The Default candidates below run bounded versions of their larger capture
+workloads. The result rows report a measured value and bounds. The
+compact captures also export the samples used by the grader. The compact
+raster probes retain the original launch windows and render geometry and
+use bounded RDP fills before those windows. The full raster captures check
+every pixel.
+The broader captures retain their original explicit entry points.
+
+| Default row | In-ROM coverage | Full capture |
+| --- | --- | --- |
+| #1570 | Early, held, and late CPU loads during SP read continuation. Checks both load apertures and BUSY polls, with dry and ORI controls and independent DMEM and cursor values. | #1536 TLP1 |
+| #1571 | Clean and dirty victims with dry, single-parcel, and split outgoing SP transfers. Checks refill and successor apertures, BUSY polls, written-back data, and the mid/final cursor. | #1535 DWC1 and DWB1 |
+| #1572 | Nominal VI, `H_SYNC +1`, and `LEAP +128` in progressive mode. Checks one field interval and wrap-local timing against ordinary-line controls. | #1400 `01` VLP1 |
+| #1573 | Matched visible NOP and draw with resident and mixed-dirty CPU requests. Checks the extra mixed cost during live raster service and samples color and depth at the draw boundaries. | #1534 MCR1, including isolated I/D refills |
+| #1574 | One short AI_LEN aperture at DACRATE 1520 on NTSC. Checks the absolute sample period. | #412–416 absolute sweeps and #421 divider relationship |
+| #1575 | Early and late matches under resident and mixed-dirty CPU pressure. Checks raw MI.DP timing and the dirty interaction. Samples color and depth at the draw boundaries. | #1555 VPR1, including mixed-clean pressure |
+| #1576 | A CPU handshake and autonomous RSP admission run in both orders. Checks second-read BUSY, drain, service, and the paired drain difference. | #1050, with one additional repeated pair |
+
+The paired memory, refresh, and peripheral-contention rows now grade their
+calibrated Count extrema on NTSC with 8 MiB. The CPU-only memory and
+refresh-contention Default cohorts sample representative phases in both
+orders. Explicit single-row runs retain the full phase sweeps. The serial SP
+DMA cohort grades split-page and write-direction differences, and the
+no-wire SI test grades first/last burst publication and MI.SI completion.
+[Memory](memory.md#access-probes) · [Refresh](refresh.md#explicit-refresh-contention) ·
+[Contention](contention.md) · [SP DMA](rsp.md#serial-512-byte-sp-dma-rounds) · [SI](si.md)
+
+RFH1, SWF1, LBP1, and the other #1510 scopes below still need compact
+in-ROM timing checks. The #1510 overlay has insufficient room for the
+attempted RFH1 and SWF1 graders and needs to be split before those checks
+can be qualified. The original functional guards and on-demand captures
+are available. The remaining catalog entries below also describe historical
+or fixture-dependent observations that still need calibration.
+
+## Priority at the audited revision
 
 The recorded values identify controls worth carrying into the ROM. A compact
 case needs its own original-console calibration, measured suite runtime, and

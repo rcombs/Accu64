@@ -71,6 +71,8 @@ their costs cannot simply be summed to predict these results.
 The original full and fast USB batches took about 42.6 and 25.5 seconds respectively,
 before fast mode also omitted long-buffer audio observations (see [AI](ai.md)).
 Current builds select the shorter streaming cohorts in both batch modes.
+The paired delta extrema from Default cohorts are scored on NTSC with
+8 MiB. Full on-demand cohorts keep their original observation rows.
 
 IDs 848–850 report the maximum edge-detection width, minimum starting-phase
 lower bound and maximum starting-phase upper bound for group 836. IDs

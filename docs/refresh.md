@@ -63,8 +63,13 @@ IDs 1200–1229 compare enabled and disabled automatic refresh with VI output
 off. Both arms use the same accelerated HSYNC/LEAP and recovery sweeps.
 The enabled arm never rewrites an already-enabled RI register. Each pair
 starts from an observed refresh-bank transition, with Count bounds retained
-for that observation. Sixteen phase offsets and both visit orders
-produce 32 matched pairs per workload.
+for that observation. An individual run uses sixteen phase offsets and both
+visit orders. Default uses offsets 0, 2, 8, 11, 12 and 15 for CPU loads
+and offsets 8 and 12 for the longer and shorter SP-read regimes. Each
+selected offset runs in both orders. The SP write and RDP fill cohorts complete and verify an enabled
+priming write before sampling the paired timings. The primed writes remain
+in one timing regime across the phase sweep, so Default checks offset 12
+in both orders.
 
 | IDs | Workload |
 | --- | --- |
@@ -76,8 +81,9 @@ produce 32 matched pairs per workload.
 
 Each group reports disabled minimum/maximum, enabled minimum/maximum, and
 minimum/maximum paired enabled-minus-disabled differences, all in Count.
-Differences are signed. These are observations without calibrated timing
-bands. CPU trials with refresh enabled must witness bank transitions during the
+Differences are signed. On NTSC with 8 MiB, the ROM scores the paired
+minimum and maximum against their own bands. CPU trials with refresh
+enabled must witness bank transitions during the
 scored interval. Device trials retain the before/after bank parity: a zero
 does not mean no refresh, since an even number of transitions also yields
 zero. The bank edge before launch separately verifies that refresh runs.
