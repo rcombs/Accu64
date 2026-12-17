@@ -98,3 +98,4 @@ sh_pointer accu_sh_pointer_tests
 cop1_mixed_result accu_cop1_mixed_result_tests
 single_refill accu_single_refill_tests
 dirty_page accu_dirty_page_tests
+load_store_spacing accu_load_store_spacing_tests
