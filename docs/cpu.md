@@ -2405,3 +2405,44 @@ are calibrated from the console. [VR4300 manual §4.9](https://hack64.net/docs/V
 ```sh
 python3 -B tools/check_dirty_page.py dph1.bin --check --rows
 ```
+
+## Load return and resident store spacing
+
+**#1581** runs LRS1 in NTSC Default. Use `RUN 1581` and
+`RAW 1581` to export the same matrix. This companion to
+[IRB1](#integer-refill-and-backedge) separates the resident
+store from the following cached read.
+
+The warmed body at `0x801a6300` runs the lead load at one PC.
+The demand begins at physical `0x1bc200` and its prepared clean
+alias at `0x1be200`. The lead loads either hit or replace that
+clean line. The independent resident operation uses the next
+16-byte line in the demand page, beginning at `0x1bc210`.
+The integer ALU uses a preloaded register with the same value
+as the resident LW. The resident SW writes a different verified
+canary. The checksum reads and backing checks are outside the
+load-to-store gap. The SW-plus-LW controls at gaps zero and two
+read the same word immediately after the store.
+
+Moving zero through four NOPs from the trailing runway to the
+gap keeps the instruction count fixed. One-shot LW and LWC1
+visits use both Count halves. Two independent 32-record LW
+trains use the same body and closing stamp. One backedge starts
+at the lead load and the other executes one extra warmed NOP
+before it. The first opening is identical. Every visit retains
+its RI and beam observations, the Count triplets and post-SYNC
+stamp, the occupied tags, and load and settled-store witnesses.
+
+The ROM grades warm absolute intervals, measured cold bands
+and signed cold-minus-warm contrasts in each phase. The NEC
+manual gives the cache occupancy for a warm store followed by
+another cache access and distinguishes cache stalls from
+load-use interlocks. The load-return recovery window and the
+recurrence effect come from the console measurements.
+[VR4300 manual §3.2.1 and Table 3-1](https://hack64.net/docs/VR43XX.pdf#page=61) ·
+[§4.6](https://hack64.net/docs/VR43XX.pdf#page=106) ·
+[Original-console and emulator qualification](qualification/cpu.md#lrs1-load-return-and-resident-store-spacing)
+
+```sh
+python3 -B tools/check_load_store_spacing.py lrs1.bin --check --rows
+```
