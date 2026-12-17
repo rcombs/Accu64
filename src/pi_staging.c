@@ -45,6 +45,16 @@ struct clock {
     struct tap tap;
 };
 struct receipt { uint32_t enable, callback, posted, taken, callbacks, status, mi; };
+struct saved_device {
+    uint32_t sr, masked, mask, dram, cart, domain[4];
+    bool registered;
+};
+struct workspace {
+    struct clock clock;
+    struct saved_device saved;
+    volatile struct receipt *volatile active;
+    volatile uint32_t unexpected;
+};
 struct row {
     uint32_t visit, page, shift, bytes, probe, failed;
     uint32_t dram_before, cart_before, status_before, mi_before;
@@ -61,7 +71,8 @@ struct packet {
     struct row rows[ROWS];
 };
 #define CODE ACCU_SCRATCH(cache_pressure_code)
-#define LIVE (*(struct clock *)ACCU_SCRATCH(isolated_fill_live))
+#define WORKSPACE (*(struct workspace *)ACCU_SCRATCH(isolated_fill_live))
+#define LIVE WORKSPACE.clock
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
 #define DEST (ACCU_SCRATCH(semantic_data) + BUFFER_OFFSET)
 #define CODE_PC(symbol) ((uintptr_t)CODE + 4 * ((symbol) - accu_pi_stage_code))
@@ -69,7 +80,7 @@ struct packet {
 
 _Static_assert(sizeof(struct clock) == PIB_CLOCK_SIZE && offsetof(struct clock, phase) == PIB_PHASE &&
                offsetof(struct clock, raw) == PIB_RAW && offsetof(struct clock, tap) == PIB_TAP &&
-               sizeof LIVE <= ACCU_isolated_fill_live_BYTES && sizeof(struct row) == 196 &&
+               sizeof WORKSPACE <= ACCU_isolated_fill_live_BYTES && sizeof(struct row) == 196 &&
                offsetof(struct packet, rows) == 144 && sizeof PACKET + 64 <= ACCU_probe_packet_BYTES,
                "PI staging clock and packet layout");
 _Static_assert(!(BUFFER_OFFSET & 511) && BUFFER_OFFSET >= GUARD_BYTES &&
@@ -93,13 +104,6 @@ static volatile const uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const si = (void *)0xa4800018u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
 static volatile const uint32_t *const vi = (void *)0xa4400000u;
-
-static struct {
-    uint32_t sr, masked, mask, dram, cart, domain[4];
-    bool registered;
-} saved;
-static volatile struct receipt *volatile active;
-static volatile uint32_t unexpected;
 
 static void status_write(uint32_t value)
 {
@@ -126,9 +130,9 @@ static bool idle(void)
 static void pi_callback(void)
 {
     const uint32_t now = TICKS_READ();
-    volatile struct receipt *const r = active;
+    volatile struct receipt *const r = WORKSPACE.active;
     if (!r) {
-        ++unexpected;
+        ++WORKSPACE.unexpected;
         return;
     }
     if (++r->callbacks == 1) {
@@ -141,26 +145,27 @@ static void pi_callback(void)
 
 static void restore(void)
 {
-    status_write(saved.masked);
-    active = NULL;
-    if (saved.registered) {
+    struct saved_device *const saved = &WORKSPACE.saved;
+    status_write(saved->masked);
+    WORKSPACE.active = NULL;
+    if (saved->registered) {
         unregister_PI_handler(pi_callback);
-        saved.registered = false;
+        saved->registered = false;
     }
     if (!idle())
         pi[REG_STATUS] = 1;
     pi[REG_STATUS] = 2;
-    pi[REG_DRAM] = saved.dram;
-    pi[REG_CART] = saved.cart;
+    pi[REG_DRAM] = saved->dram;
+    pi[REG_CART] = saved->cart;
     for (unsigned i = 0; i < LEN(domain); ++i)
-        pi[DOM1_LAT + i] = saved.domain[i];
+        pi[DOM1_LAT + i] = saved->domain[i];
     uint32_t mask = 0x555;
     for (unsigned i = 0; i < 6; ++i)
-        if (saved.mask & (1u << i))
+        if (saved->mask & (1u << i))
             mask ^= 3u << (2 * i);
     *mi_mask = mask;
     accu_probe_restore_video();
-    status_write(saved.sr);
+    status_write(saved->sr);
 }
 
 static bool configure(struct packet *p)
@@ -174,15 +179,16 @@ static bool configure(struct packet *p)
         (p->si & 3) || !idle() || (pi[REG_STATUS] & 15) || (*mi & MI_PI))
         return false;
 
-    saved.sr = C0_STATUS();
-    saved.masked = (saved.sr & ~0xff01u) | IP2;
-    status_write(saved.masked);
-    saved.mask = *mi_mask;
-    saved.dram = pi[REG_DRAM];
-    saved.cart = pi[REG_CART];
-    saved.registered = false;
+    struct saved_device *const saved = &WORKSPACE.saved;
+    saved->sr = C0_STATUS();
+    saved->masked = (saved->sr & ~0xff01u) | IP2;
+    status_write(saved->masked);
+    saved->mask = *mi_mask;
+    saved->dram = pi[REG_DRAM];
+    saved->cart = pi[REG_CART];
+    saved->registered = false;
     for (unsigned i = 0; i < LEN(domain); ++i)
-        saved.domain[i] = pi[DOM1_LAT + i];
+        saved->domain[i] = pi[DOM1_LAT + i];
     accu_probe_save_video();
     accu_on_cleanup(restore);
 
@@ -195,7 +201,7 @@ static bool configure(struct packet *p)
     pi[REG_STATUS] = 2;
     *mi_mask = 0x555;
     register_PI_handler(pi_callback);
-    saved.registered = true;
+    saved->registered = true;
     set_PI_interrupt(1);
     for (unsigned i = 0; i < LEN(domain); ++i) {
         pi[DOM1_LAT + i] = domain[i];
@@ -290,14 +296,14 @@ static void sample(struct row *r, uint32_t gate, unsigned age)
                 c->tap.issue - c->tap.before > 64 || c->tap.after - c->tap.returned > 64))
         r->failed |= BAD_ISSUE;
 
-    active = &r->software;
+    WORKSPACE.active = &r->software;
     r->software.enable = TICKS_READ();
-    status_write(saved.masked | 1);
+    status_write(WORKSPACE.saved.masked | 1);
     volatile struct receipt *const token = &r->software;
     while (!token->posted && TICKS_READ() - token->enable < PIB_LIMIT) {}
     r->software.taken = TICKS_READ();
-    status_write(saved.masked);
-    active = NULL;
+    status_write(WORKSPACE.saved.masked);
+    WORKSPACE.active = NULL;
     r->status_after = pi[REG_STATUS];
     r->mi_after = *mi;
     r->cause_after = cause_read();
@@ -424,8 +430,8 @@ static void fixture(struct accu_result *result)
         .code = (uintptr_t)CODE, .bytes = 4 * (accu_pi_stage_end - accu_pi_stage_code),
         .issue_pc = CODE_PC(accu_pi_stage_issue), .poll_pc = CODE_PC(accu_pi_stage_raw),
         .tap_pc = CODE_PC(accu_pi_stage_tap), .live = (uintptr_t)&LIVE, .step = STEP, .first = FIRST};
-    active = NULL;
-    unexpected = 0;
+    WORKSPACE.active = NULL;
+    WORKSPACE.unexpected = 0;
     if (p->bytes > ACCU_cache_pressure_code_BYTES || !configure(p)) {
         p->flags |= BAD_SETUP;
         goto done;
@@ -457,12 +463,12 @@ static void fixture(struct accu_result *result)
     if (!p->flags) {
         p->ri_after = *ri;
         /* Reopen delivery after the SDK's last ACK to detect a duplicate. */
-        status_write(saved.masked | 1);
+        status_write(WORKSPACE.saved.masked | 1);
         const uint32_t begin = TICKS_READ();
         while (TICKS_READ() - begin < PIB_LIMIT) {}
-        status_write(saved.masked);
-        p->unexpected = unexpected;
-        if (unexpected || (*mi & MI_PI))
+        status_write(WORKSPACE.saved.masked);
+        p->unexpected = WORKSPACE.unexpected;
+        if (WORKSPACE.unexpected || (*mi & MI_PI))
             p->flags |= BAD_ACK;
         if (!matched_launch(p->rows) || !matched_launch(p->rows + PER_VISIT))
             p->flags |= BAD_PHASE;
