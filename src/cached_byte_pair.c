@@ -338,6 +338,6 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_cached_byte_pair_tests) = {
-    ACCU_ON_DEMAND(ACCU_CACHED_BYTE_PAIR, "cpu.cached-byte-pair", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_EXPANSION_TEST(ACCU_CACHED_BYTE_PAIR, "cpu.cached-byte-pair", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

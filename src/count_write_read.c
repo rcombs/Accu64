@@ -435,6 +435,6 @@ const struct accu_test_meta accu_meta_1512 = {
 };
 
 ACCU_TEST_TABLE(accu_count_write_read_tests) = {
-    ACCU_ON_DEMAND(ACCU_COUNT_WRITE_READ, "cpu.kseg1-read-count-write", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1512),
+    ACCU_EXPANSION_TEST(ACCU_COUNT_WRITE_READ, "cpu.kseg1-read-count-write", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1512),
     {0},
 };

@@ -115,8 +115,8 @@ void accu_eret_probe_report(unsigned, const struct accu_result *, struct text_ch
 
 ACCU_TEST_TABLE(accu_eret_tests) = {
     {ERET_EXL_ID, "cpu.eret.exl", eret_exl, .emit = accu_eret_probe_report},
-    ACCU_ON_DEMAND(ERET_ERL_EXL_ID, "cpu.eret.erl-exl", eret_erl_exl, .emit = accu_eret_probe_report),
-    ACCU_ON_DEMAND(ERET_ERL_ID, "cpu.eret.erl", eret_erl, .emit = accu_eret_probe_report),
+    {ERET_ERL_EXL_ID, "cpu.eret.erl-exl", eret_erl_exl, .emit = accu_eret_probe_report},
+    {ERET_ERL_ID, "cpu.eret.erl", eret_erl, .emit = accu_eret_probe_report},
     {0},
 };
 

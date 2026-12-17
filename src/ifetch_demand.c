@@ -1,5 +1,7 @@
 #include "ifetch_demand.h"
+#include "probe_devices.h"
 #include "rdp_vi.h"
+#include "refresh.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -89,8 +91,9 @@ static __attribute__((noinline)) void ifetch_demand(struct accu_result *result)
        stopping the counter, with interrupt delivery masked for the probe. */
     uint32_t status = C0_STATUS() & ~1u;
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(status) : "memory");
-    const bool parked = accu_vi_start_scanout(2, 0, 0x03ff0000);
-    accu_vi_stop_scanout();
+    accu_probe_save_video();
+    accu_on_cleanup(accu_probe_restore_video);
+    const bool parked = accu_probe_quiet_ntsc_video();
     snapshot(trace.before);
     uint32_t bad = parked ? 0 : BAD_VIDEO;
     if (!quiet(trace.before))
@@ -100,18 +103,25 @@ static __attribute__((noinline)) void ifetch_demand(struct accu_result *result)
         return;
     }
 
+    if (!accu_refresh_quiet_begin(result))
+        return;
     data_cache_hit_writeback_invalidate(line - SLOTS, 3 * LINE_BYTES);
     for (unsigned repeat = 0; repeat < REPEATS; ++repeat) {
         for (unsigned i = 0; i < SLOTS; ++i) {
             const unsigned slot = repeat & 1 ? SLOTS - 1 - i : i;
             struct ifetch_arm *const pair = trace.pair[repeat][slot];
             prepare(line, slot);
+            if (!accu_refresh_quiet_pause(result))
+                goto release_code;
+            accu_vi_stop_scanout();
             for (unsigned iarm = 0; iarm < ARMS; ++iarm) {
                 unsigned arm = iarm ^ (repeat & 1);
                 accu_ifetch_measure(line, line + slot, arm == COLD, &pair[arm]);
                 if (pair[arm].signature != (0x6a30 | slot) || !elapsed(&pair[arm]) || elapsed(&pair[arm]) >= 512)
                     bad |= BAD_SAMPLE;
             }
+            if (!accu_refresh_resume(result))
+                goto release_code;
             const int32_t delta = penalty(pair);
             /* Count rounds each interval independently. The standalone and
                integrated N64 receipts span 21–23 ticks across placements. */
@@ -130,8 +140,9 @@ static __attribute__((noinline)) void ifetch_demand(struct accu_result *result)
         if ((trace.before[i] ^ trace.after[i]) & mask)
             bad |= BAD_DEVICE;
     }
-    inst_cache_hit_invalidate(line - SLOTS, 3 * LINE_BYTES);
     accu_exact(result, bad, 0);
+release_code:
+    inst_cache_hit_invalidate(line - SLOTS, 3 * LINE_BYTES);
 }
 
 /* Keep grading outside the qualified measurement function. Even a grading
@@ -156,7 +167,7 @@ static void run_ifetch(struct accu_result *result)
 void accu_ifetch_demand_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 ACCU_TEST_TABLE(accu_ifetch_demand_tests) = {
-    ACCU_ON_DEMAND(IFETCH_DEMAND_ID, "cpu.icache.branch-demand", run_ifetch, .emit = accu_ifetch_demand_report, .flags = ACCU_TEST_QUIET),
+    {IFETCH_DEMAND_ID, "cpu.icache.branch-demand", run_ifetch, .emit = accu_ifetch_demand_report, .flags = ACCU_TEST_QUIET},
     {0},
 };
 
