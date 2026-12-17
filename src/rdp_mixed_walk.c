@@ -619,15 +619,16 @@ static void check_pair(struct accu_result *result, const struct row *after, cons
 static void grade_group(struct accu_result *result, const struct row *const arms[BACKGROUNDS],
                         bool mixed, bool visible, bool compact)
 {
-    /* Physical bands cover the two reciprocal cold captures and the
-       compact opening. Use each common aperture and retain its sign. */
+    /* Physical bands cover reciprocal cold captures and the compact
+       opening. Visible SP-only visits include a 5554-Count walk after
+       the same first four returns. Keep that late service in the grade. */
     static const struct range mixed_duration[VIDEO][BACKGROUNDS] = {
         {{3990, 4200}, {3990, 4200}, {4420, 4700}, {4830, 5170}, {5080, 5420}, {3990, 4200}, {4830, 5170}},
-        {{4120, 4350}, {4120, 4350}, {4900, 5290}, {5000, 5450}, {5410, 5990}, {4120, 4350}, {4980, 5440}},
+        {{4120, 4350}, {4120, 4350}, {4900, 5290}, {5000, 5710}, {5410, 5990}, {4120, 4350}, {4980, 5440}},
     };
     static const struct range mixed_delta[VIDEO][4] = {
         {{300, 620}, {720, 1070}, {-380, -65}, {720, 1090}},
-        {{680, 1090}, {810, 1170}, {-600, -125}, {730, 1170}},
+        {{680, 1090}, {810, 1460}, {-1000, -125}, {730, 1170}},
     };
     for (unsigned i = 0; i < BACKGROUNDS; ++i) {
         if (!arms[i])
