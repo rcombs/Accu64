@@ -1026,3 +1026,68 @@ and preserves the existing timing ranges.
 
 The addressed handoff SHA-256 is
 `0a64486c847f635183fcd06257b863f9fae1932e6d495b341eeb539b9768830f`.
+
+## RBS1 read-only RI bank status
+
+Two independent direct SummerCart64 cold boots of scope
+`29275a0d8fc63d7a994f93694606dd1e31b76bea703c10367bf740b1fa107100`
+pass all 96 primary #1595 visits and resolve all 48 BANK-edge
+visits per boot. The first-device identification is TYPE
+`B4190010`, manufacturer `00000500`, device ID zero and
+AddressSelect zero, with 8 MiB installed. Scanout is stopped at
+H_SYNC 3093 and refresh remains enabled. The guest body and setup
+take about 31 ms. [Fixture design and raw decoder](../refresh.md#read-only-ri-bank-status)
+
+For each boot, all 32 same-value stores set `0x100` for targets
+in the `0x0d7000` region or `0x200` for targets in the
+`0x1d7000` region. The low status byte stays at `0xff` in every
+sample with either seeded word. All 64 load and sham visits leave the raw
+word unchanged. All eight stores displaced by `0x800` lose
+their set bit on rereading the anchor, and the other 24 retain it.
+
+| Separate BANK cut | Store-set bit, per boot | Matched store-minus-load reread |
+| --- | --- | --- |
+| Unchanged-BANK sham | Retained 8/8 | −1…+1 Count |
+| One observed flip | Cleared 4/8, on rising BANK at `0x0d7000` or falling BANK at `0x1d7000` | +9…+10 Count |
+| Two observed flips | Cleared 8/8 | +9…+10 Count |
+
+The signed column uses pairs whose actual apertures intersect
+both relative to the preparation edge and relative to the last
+observed edge. The one-flip and two-flip columns have 2/3 and
+3/1 such pairs on boots A/B. Store visits reach their first
+subsequent observed flip about 2980 Count after preparation.
+Some load visits observe their first flip about 11900 Count after
+preparation. The packet keeps those longer gaps. It establishes
+the state exposed at the observed cuts and leaves the number of
+intervening refreshes and sensed-row retention unresolved.
+
+Selected references under lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`
+complete the 96 primary functional visits and report zero for
+all 288 status samples. Both fail the store-set grade. Ares
+observes all 48 BANK apertures with −1…0 Count of post-edge
+store-minus-load difference. Mupen times out on all 48 BANK
+visits. The physical and reference packets, decoder, exact ROMs
+and ELF are retained in the qualification archive keyed by the
+scope hash above.
+
+The integrated ROM
+`006481aa67748de36d548e72a83940039b866cb63e735e4319c9557e76da45ec`
+passes #1595 in both cold Default and warm `ALL` on two boots.
+Both cold batches have 1,373 rows, 253 expected skips and zero
+unexpected results. The second warm batch has only the existing
+#1443 PI timing flag (−2 Count, versus −3 in the prior qualification
+of exact main's code). The same-lease exact-main comparison
+reproduces #822 and #1228 timing flags, and archived main runs
+include the #817 timing range.
+
+The first warm batch also flagged #1508's data sample mask
+`0x100`. #1508 passes in the other three candidate batches,
+both exact-main full batches, and 24 targeted exact-main runs.
+Its overlay differs by one byte of the descriptor's relocated
+metadata pointer. The sampler and RSP image have identical
+bytes and addresses. The original warm flag remains in the
+qualification transcript.
+
+The addressed handoff SHA-256 is
+`7c02eb264173653d73d8663b277f35e940dc17c22c9957fa83aa4f7f511fa823`.

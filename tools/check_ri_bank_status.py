@@ -161,7 +161,10 @@ def main():
         report["rows"] = rows
         report["edges"] = edges
     print(json.dumps(report, indent=2))
-    return args.check and (report["flags"] != 0 or report["complete"] != report["count"] or any(r["flags"] for r in rows))
+    incomplete = report["complete"] != report["count"] or (
+        report.get("topology") and len(edges) != 2 * EDGE_CELLS
+    )
+    return args.check and (incomplete or report["flags"] != 0 or any(r["flags"] for r in rows))
 
 
 if __name__ == "__main__":
