@@ -2021,6 +2021,47 @@ ordinary IRQ entry separately.
 python3 tools/check_pi_serial.py cause.bin --check --summary --reference audio.bin
 ```
 
+#### PIB1 PI staging boundary at fixed cartridge page count
+
+#1599 is the small-transfer companion to #1443. It uses the same
+generated Game Pak payload and domain-1 settings `40/12/07/03`.
+The 120-, 128- and 136-byte reads start either at the same 512-byte
+page boundary or at the same address 64 bytes before a page break.
+All three reads in each set therefore visit one or two pages,
+respectively. Each trio runs at a 512-byte-aligned destination and
+again at destination +8. The schedule runs in both orders.
+
+SP, DP and AI stay quiet. VI crosses a field with the vertical
+window empty, then stops with H_START closed before the Count
+schedule begins. The fixed, warmed worker retains three adjacent
+Count stamps at the WR_LEN store and uses #1443's one-line raw
+MI.PI polling loop. The guest records PI_STATUS and both cursors
+before issue, at the raw interrupt, and after the SDK callback's
+ACK. Callback, posted token, and foreground receipt remain
+separate from that raw interrupt. The entire payload and both
+guards are checked after the transfer.
+
+In separate 136-byte visits a single uncached LW samples either
+of the destination words bracketing the aligned 128-byte crossing.
+These are transfer offsets 124/128 when aligned and 116/120 at +8.
+The +8 destination also repeats transfer offset 128 at its new
+physical address to separate placement from transferred length.
+The packet records the actual load aperture, old/new value and MI
+on both sides. The decoder retains missing endpoints as censored
+and keeps the unprobed IRQ visits as the timing controls.
+
+The programming manual identifies the domain timing settings. The
+patent describes a 16-doubleword PI register file. The length and
+placement cross tests the CPU-visible effect of the boundary on a
+retail unit.
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+and [US6239810B1 Fig. 44](https://patents.google.com/patent/US6239810B1/en)
+
+```sh
+# Send RUN 1599 and then RAW 1599 over USB.
+python3 tools/check_pi_staging.py --check --rows report.bin
+```
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
