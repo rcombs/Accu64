@@ -41,15 +41,20 @@
 #define LCP_SP_SLOT_BYTES 24
 
 #ifdef ACCU_LCP_CADENCE
-#define accu_lcp_cpu accu_lcp_cadence_cpu
-#define accu_lcp_cpu_end accu_lcp_cadence_cpu_end
-#define accu_lcp_end_offer accu_lcp_cadence_end_offer
-#define accu_lcp_cpu_lw accu_lcp_cadence_cpu_lw
-#define accu_lcp_rsp accu_lcp_cadence_rsp
-#define accu_lcp_rsp_offer accu_lcp_cadence_rsp_offer
-#define accu_lcp_rsp_break accu_lcp_cadence_rsp_break
-#define accu_lcp_rsp_end accu_lcp_cadence_rsp_end
-#define accu_lcp_rsp_first accu_lcp_cadence_rsp_first
+#ifdef ACCU_LCP_CPU_SPACING
+#define LCP_CADENCE_SYMBOL(name) accu_lcp_spacing_##name
+#else
+#define LCP_CADENCE_SYMBOL(name) accu_lcp_cadence_##name
+#endif
+#define accu_lcp_cpu LCP_CADENCE_SYMBOL(cpu)
+#define accu_lcp_cpu_end LCP_CADENCE_SYMBOL(cpu_end)
+#define accu_lcp_end_offer LCP_CADENCE_SYMBOL(end_offer)
+#define accu_lcp_cpu_lw LCP_CADENCE_SYMBOL(cpu_lw)
+#define accu_lcp_rsp LCP_CADENCE_SYMBOL(rsp)
+#define accu_lcp_rsp_offer LCP_CADENCE_SYMBOL(rsp_offer)
+#define accu_lcp_rsp_break LCP_CADENCE_SYMBOL(rsp_break)
+#define accu_lcp_rsp_end LCP_CADENCE_SYMBOL(rsp_end)
+#define accu_lcp_rsp_first LCP_CADENCE_SYMBOL(rsp_first)
 #endif
 
 #endif

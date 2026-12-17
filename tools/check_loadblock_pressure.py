@@ -28,10 +28,13 @@ HEADER = Struct(">4s40I")
 ROW = Struct(">78I")
 PILOT_ROW = Struct(">72I")
 CADENCE_ROW = Struct(">79I")
+SPACING_ROW = Struct(">81I")
 PILOT_FIELDS = {"tmem_at_close", "close_mi", "close_dp", "close_sp", "drain_lo", "drain_hi"}
 OBSERVERS = ("quiet", "current", "irq", "mid-tmem", "sp-start", "sp-end")
 DMA = ("local", "read", "write")
 CADENCES = ("local", "read", "alternate", "dense")
+CPU_SPACING = ("warm", "full", "half-even", "quarter-even", "half-clustered")
+MISS_SLOTS = (0, 0xff, 0x55, 0x11, 0x27)
 
 
 def delta(a, b):
@@ -59,6 +62,8 @@ def decode(data):
         (b"LCP1", 1, PILOT_ROW.size): (1540, PILOT_ROW,
                                      [name for name in ROW_NAMES if name not in PILOT_FIELDS], DMA),
         (b"LCP2", 1, CADENCE_ROW.size): (1546, CADENCE_ROW, [*ROW_NAMES, "sp_reads"], CADENCES),
+        (b"LCP3", 1, SPACING_ROW.size): (1549, SPACING_ROW,
+                                        [*ROW_NAMES, "sp_reads", "miss_slots", "cpu_refills"], CADENCES[:2]),
     }
     if format_key not in formats:
         raise ValueError("Unknown LoadBlock pressure packet format")
@@ -66,9 +71,9 @@ def decode(data):
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (test_id, 0, 0):
         raise ValueError("Wrong LoadBlock pressure mailbox selector")
     if packet["count"] != 2 * packet["per_visit"] or packet["completed"] > packet["count"]:
-        raise ValueError("Invalid LCP1 row count")
+        raise ValueError("Invalid LoadBlock pressure row count")
     if len(data) != HEADER.size + packet["completed"] * layout.size:
-        raise ValueError("LCP1 byte count does not match the declared rows")
+        raise ValueError("LoadBlock pressure byte count does not match the declared rows")
     packet["magic"] = packet["magic"].decode()
     rows = packet["rows"] = []
     for words in layout.iter_unpack(data[HEADER.size:]):
@@ -82,6 +87,10 @@ def decode(data):
         r["release_open_count"] = anchored(r, "release_lo", "release_hi", "edge")
         r["cpu_count"] = anchored(r, "cpu_lo", "cpu_hi", "offer")
         r["cpu_loads"] = r["blocks"] * 8
+        if packet["magic"] == "LCP3":
+            if r["clean"] >= len(CPU_SPACING):
+                raise ValueError("Unknown CPU spacing profile")
+            r["cpu_profile"] = CPU_SPACING[r["clean"]]
         if r["hit_hi"]:
             # An all-positive first poll gives a one-sided bound. A first
             # offer can precede an SP marker only after the HALT release.
@@ -187,10 +196,15 @@ def summarize(packet):
             spans = [subtract(real["event_count"], nop["event_count"]) for nop, real in arms]
             interaction["event_count"] = subtract(subtract(spans[0], spans[1]), subtract(spans[2], spans[3]))
             interaction["has_censored_event"] = any(r["left_censored"] or r.get("observer_closed_before_hit") for r in flattened)
-        interactions[f"{visit}/{width}/{observer}/{dma}"] = interaction
+        name = f"{visit}/{width}/{observer}/{dma}"
+        if packet["magic"] == "LCP3":
+            name += f"/{CPU_SPACING[clean]}"
+        interactions[name] = interaction
     summary = {"pairs": paired, "overlap": overlaps, "interactions": interactions}
     if packet["magic"] == "LCP2":
         summary["cadence"] = compare_cadence(rows, paired, interactions)
+    if packet["magic"] == "LCP3":
+        summary["spacing"] = compare_cpu_spacing(rows, interactions)
     return summary
 
 
@@ -236,6 +250,36 @@ def compare_cadence(rows, paired, interactions):
     return results
 
 
+def compare_cpu_spacing(rows, interactions):
+    results = {}
+    for visit, width, observer, cpu, dma, upload in rows:
+        if not cpu or dma != "read" or not upload:
+            continue
+        key = f"{visit}/{width}/{observer}/{dma}/{CPU_SPACING[cpu]}"
+        joint = interactions.get(key)
+        if joint is None:
+            continue
+        arms = tuple(rows[(visit, width, observer, mode, sp, real)]
+                     for mode in (cpu, 0) for sp in ("local", "read") for real in (0, 1))
+        result = dict(joint)
+        for field in ("cpu_loads", "cpu_refills", "sp_reads", "sp_overrun"):
+            result[field] = {
+                f"{r['cpu_profile']}/{r['dma']}/{r['upload']}": r[field] for r in arms
+            }
+        if cpu == CPU_SPACING.index("half-clustered"):
+            even = CPU_SPACING.index("half-even")
+            reference = interactions.get(f"{visit}/{width}/{observer}/{dma}/{CPU_SPACING[even]}")
+            if reference:
+                even_arms = [rows[(visit, width, observer, even, sp, real)]
+                             for sp in ("local", "read") for real in (0, 1)]
+                result["cluster_minus_even_phase"] = joint_phase((*arms, *even_arms))
+                result["cluster_minus_even_tmem"] = joint["tmem"] - reference["tmem"]
+                if "event_count" in joint and "event_count" in reference:
+                    result["cluster_minus_even_event_count"] = subtract(joint["event_count"], reference["event_count"])
+        results[key] = result
+    return results
+
+
 def check(packet):
     if packet["errors"] or packet["completed"] != packet["count"]:
         raise ValueError("LoadBlock pressure capture failed or is incomplete")
@@ -245,14 +289,23 @@ def check(packet):
     for a, b in zip(rows[:n], reversed(rows[n:]), strict=True):
         if a["visit"] != 0 or b["visit"] != 1 or any(a[k] != b[k] for k in keys):
             raise ValueError("LCP1 reciprocal order mismatch")
+    spacing = packet["magic"] == "LCP3"
+    if spacing:
+        keys_seen = {(r["visit"], r["clean"], r["dma"], r["upload"], r["observer"]) for r in rows}
+        if n != len(CPU_SPACING) * 2 * 2 * len(OBSERVERS) or len(keys_seen) != packet["count"]:
+            raise ValueError("LCP3 missing or duplicated CPU spacing arm")
     for r in rows:
         if r["flags"] or r["raw_mi"] & 0x21 != 0x21 or r["ack"] & 0x21 or r["sp_count"] != packet["descriptors"]:
             raise ValueError("LCP1 failed a per-visit guard")
-        if packet["magic"] == "LCP2":
+        if packet["magic"] in ("LCP2", "LCP3"):
             n = packet["descriptors"]
             expected = {"local": 0, "read": n, "alternate": n // 2, "dense": n // 2}
             if (r["bytes"], r["dxt"], r["sp_reads"]) != (2048, 256, expected[r["dma"]]):
-                raise ValueError("LCP2 unexpected descriptor count or upload shape")
+                raise ValueError("Unexpected LoadBlock descriptor count or upload shape")
+        if spacing:
+            mask = MISS_SLOTS[r["clean"]]
+            if r["miss_slots"] != mask or r["cpu_refills"] != r["blocks"] * mask.bit_count() or r["sp_overrun"]:
+                raise ValueError("LCP3 unexpected refill count or SP overrun")
 
 
 def main():

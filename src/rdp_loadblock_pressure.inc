@@ -16,7 +16,9 @@ extern const uint32_t accu_lcp_rsp_first[];
 #endif
 
 enum {
-#ifdef ACCU_LCP_CADENCE
+#if defined(ACCU_LCP_CPU_SPACING)
+    TEST_ID = 1549, MAGIC = 0x4c435033, VERSION = 1, SHAPES = 1, ROW_BYTES = 324, /* LCP3 */
+#elif defined(ACCU_LCP_CADENCE)
     TEST_ID = 1546, MAGIC = 0x4c435032, VERSION = 1, SHAPES = 1, ROW_BYTES = 316, /* LCP2 */
 #else
     TEST_ID = 1540, MAGIC = 0x4c435031, VERSION = 2, SHAPES = 2, ROW_BYTES = 312, /* LCP1 */
@@ -38,7 +40,14 @@ enum { SP_LOCAL, SP_READ, SP_ALTERNATE, SP_DENSE, SP_MODES };
 enum { SP_LOCAL, SP_READ, SP_WRITE, SP_MODES };
 #endif
 enum { QUIET, CURRENT, IRQ, MID_TMEM, SP_START, SP_END, OBSERVERS };
-enum { PER_VISIT = SHAPES * 2 * 2 * SP_MODES * OBSERVERS, ROWS = 2 * PER_VISIT };
+#ifdef ACCU_LCP_CPU_SPACING
+enum { CPU_WARM, CPU_FULL, CPU_HALF, CPU_QUARTER, CPU_CLUSTER, CPU_MODES };
+enum { SP_TREATMENTS = SP_READ + 1, BAD_CADENCE = 64 };
+_Static_assert(LCP_LW_PER_BLOCK == 8, "LCP3 executes one complete link cycle per block");
+#else
+enum { CPU_MODES = 2, SP_TREATMENTS = SP_MODES };
+#endif
+enum { PER_VISIT = SHAPES * 2 * CPU_MODES * SP_TREATMENTS * OBSERVERS, ROWS = 2 * PER_VISIT };
 
 struct cut { uint32_t lo, value, hi; };
 
@@ -62,6 +71,9 @@ struct row {
     struct clock clock;
 #ifdef ACCU_LCP_CADENCE
     uint32_t sp_reads;
+#endif
+#ifdef ACCU_LCP_CPU_SPACING
+    uint32_t miss_slots, cpu_refills;
 #endif
 };
 
@@ -254,6 +266,62 @@ static void seed_link(unsigned addr, unsigned next)
     dst[3] = ~GUARD;
 }
 
+#ifdef ACCU_LCP_CPU_SPACING
+static unsigned cpu_second_slots(unsigned mode)
+{
+    /* One bit for each dependent LW. Set bits visit the congruent alias.
+     * Warm and full repeat the original two links with distinct residency. */
+    static const uint8_t patterns[CPU_MODES] = {
+        [CPU_WARM] = 0xaa, [CPU_FULL] = 0xaa, [CPU_HALF] = 0xcc,
+        [CPU_QUARTER] = 0xf0, [CPU_CLUSTER] = 0xe2,
+    };
+    return patterns[mode];
+}
+
+static void cpu_links(unsigned mode, uint32_t words[2][4])
+{
+    const unsigned second = mode == CPU_WARM ? CPU_HOT : CPU_ALIAS;
+    const unsigned slots = cpu_second_slots(mode);
+    const unsigned count = mode <= CPU_FULL ? 2 : LCP_LW_PER_BLOCK;
+    const unsigned bases[] = {CPU_A, second};
+    unsigned used[2] = {0};
+    unsigned line[LCP_LW_PER_BLOCK], word[LCP_LW_PER_BLOCK];
+    for (unsigned i = 0; i < 2; ++i) {
+        words[i][0] = 0;
+        words[i][1] = bases[i] ^ GUARD;
+        words[i][2] = GUARD;
+        words[i][3] = ~GUARD;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        line[i] = slots >> i & 1;
+        word[i] = used[line[i]]++;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned next = (i + 1) & (count - 1);
+        words[line[i]][word[i]] = 0x80000000 | (bases[line[next]] + 4 * word[next]);
+    }
+}
+
+static void seed_cpu(unsigned mode)
+{
+    if (mode <= CPU_FULL) {
+        const unsigned second = mode == CPU_WARM ? CPU_HOT : CPU_ALIAS;
+        seed_link(CPU_A, second);
+        seed_link(second, CPU_A);
+        return;
+    }
+    uint32_t words[2][4];
+    cpu_links(mode, words);
+    const unsigned bases[] = {CPU_A, CPU_ALIAS};
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned base = bases[i];
+        data_cache_hit_writeback_invalidate(cached(base), 16);
+        for (unsigned j = 0; j < 4; ++j)
+            ram(base)[j] = words[i][j];
+    }
+}
+#endif
+
 static uint32_t sp_word(unsigned group, unsigned word)
 {
     return 0x367e194du ^ (group * 0x13579bdfu) ^ (word * 0x01000101u);
@@ -392,7 +460,7 @@ static bool arm_commands(const struct packet *p)
     return false;
 }
 
-static bool cpu_data(const struct row *r)
+static bool cpu_data(struct row *r)
 {
     const struct clock *const c = &r->clock;
     const unsigned second = r->clean ? CPU_ALIAS : CPU_HOT;
@@ -400,11 +468,25 @@ static bool cpu_data(const struct row *r)
     const uint32_t first_tag = r->clean ? second_tag : ((CPU_A >> 4) & 0xffffff00) | 0xc0;
     volatile const uint32_t *const a = ram(CPU_A);
     volatile const uint32_t *const b = ram(second);
-    return c->blocks && c->next == c->first &&
+    const bool tags = c->blocks && c->next == c->first &&
         (c->tags_open[0] & 0xffffffc0) == first_tag && (c->tags_close[0] & 0xffffffc0) == first_tag &&
-        (c->tags_open[1] & 0xffffffc0) == second_tag && (c->tags_close[1] & 0xffffffc0) == second_tag &&
-        a[0] == c->second && b[0] == c->first && a[1] == (CPU_A ^ GUARD) && b[1] == (second ^ GUARD) &&
+        (c->tags_open[1] & 0xffffffc0) == second_tag && (c->tags_close[1] & 0xffffffc0) == second_tag;
+#ifdef ACCU_LCP_CPU_SPACING
+    const unsigned slots = cpu_second_slots(r->clean);
+    /* Bit zero compares to the preceding block's last slot or the primed
+     * alias. No data access in the timed loop uses these indices except LW. */
+    r->miss_slots = r->clean ? slots ^ (((slots << 1) | (slots >> 7)) & 0xff) : 0;
+    r->cpu_refills = c->blocks * __builtin_popcount(r->miss_slots);
+    uint32_t words[2][4];
+    cpu_links(r->clean, words);
+    for (unsigned i = 0; i < 4; ++i)
+        if (a[i] != words[0][i] || b[i] != words[1][i])
+            return false;
+    return tags;
+#else
+    return tags && a[0] == c->second && b[0] == c->first && a[1] == (CPU_A ^ GUARD) && b[1] == (second ^ GUARD) &&
         a[2] == GUARD && b[2] == GUARD && a[3] == ~GUARD && b[3] == ~GUARD;
+#endif
 }
 
 static void capture(struct row *r, const struct packet *p)
@@ -418,8 +500,12 @@ static void capture(struct row *r, const struct packet *p)
     fill_backing(DEPTH, COLOR_WORDS, BACKGROUND);
     stage_list(r);
     stage_sp(r->dma);
+#ifdef ACCU_LCP_CPU_SPACING
+    seed_cpu(r->clean);
+#else
     seed_link(CPU_A, r->clean ? CPU_ALIAS : CPU_HOT);
     seed_link(r->clean ? CPU_ALIAS : CPU_HOT, CPU_A);
+#endif
     dma_barrier();
     if (!arm_commands(p)) {
         r->flags |= BAD_SETUP;
@@ -490,6 +576,10 @@ static void capture(struct row *r, const struct packet *p)
     if (!cpu_data(r))
         r->flags |= BAD_CPU;
     sp_data(r);
+#ifdef ACCU_LCP_CPU_SPACING
+    if (r->sp_overrun)
+        r->flags |= BAD_CADENCE;
+#endif
     if (r->flags & (BAD_DP | BAD_SP))
         return;
     volatile const uint32_t *const src = ram(r->source);
@@ -512,8 +602,8 @@ static struct row plan(unsigned visit, unsigned arm)
     const bool short_shape = arm / (PER_VISIT / 2);
 #endif
     return (struct row){.visit = visit, .observer = arm % OBSERVERS,
-        .dma = arm / OBSERVERS % SP_MODES, .clean = arm / (OBSERVERS * SP_MODES) % 2,
-        .upload = arm / (OBSERVERS * SP_MODES * 2) % 2,
+        .dma = arm / OBSERVERS % SP_TREATMENTS, .clean = arm / (OBSERVERS * SP_TREATMENTS) % CPU_MODES,
+        .upload = arm / (OBSERVERS * SP_TREATMENTS * CPU_MODES) % 2,
         .bytes = short_shape ? 2048 : 3200, .dxt = short_shape ? 256 : 103,
         .source = PAGE + (short_shape ? 0x1c8 : 0x1c0)};
 }
@@ -545,7 +635,23 @@ static bool matched_phase(const struct packet *p)
     return true;
 }
 
-#ifdef ACCU_LCP_CADENCE
+#if defined(ACCU_LCP_CPU_SPACING)
+static void score(const struct packet *p, struct accu_result *result)
+{
+    /* Keep the masked control and original warm/local upload band. The
+     * refill-spacing interaction itself has no calibrated timing band. */
+    for (unsigned i = 0; i < p->completed; ++i) {
+        const struct row *const r = &p->rows[i];
+        if (r->observer != QUIET)
+            continue;
+        const uint32_t ticks = (r->tmem_after - r->tmem_before) & TMEM_MASK;
+        if (!r->upload)
+            accu_timing_check(result, ticks, 0, 0);
+        else if (r->clean == CPU_WARM && r->dma == SP_LOCAL)
+            accu_timing_check(result, ticks, 3300, 4200);
+    }
+}
+#elif defined(ACCU_LCP_CADENCE)
 static void score(const struct packet *p, struct accu_result *result)
 {
     /* DPC_TMEM ticks from the direct-boot cadence pilot. */
@@ -687,7 +793,13 @@ done:
     }
 }
 
-#ifdef ACCU_LCP_CADENCE
+#if defined(ACCU_LCP_CPU_SPACING)
+ACCU_TEST_TABLE(accu_rdp_loadblock_cpu_spacing_tests) = {
+    ACCU_ON_DEMAND(TEST_ID, "rdp.loadblock-cpu-spacing", loadblock_pressure,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    {0},
+};
+#elif defined(ACCU_LCP_CADENCE)
 ACCU_TEST_TABLE(accu_rdp_loadblock_joint_cadence_tests) = {
     ACCU_ON_DEMAND(TEST_ID, "rdp.loadblock-joint-cadence", loadblock_pressure,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
