@@ -142,6 +142,42 @@ python3 -B tools/check_vi_handler_cache.py cold-a/mailbox.bin --check --rows
 ```
 [Console qualification](qualification/cpu.md#mi-interrupt-recognition-and-nested-ri)
 
+## Shared DP and VI interrupt dispatch
+
+Select **cpu.dp-vi-dispatch-order** on demand or send `RUN 1553` then
+`RAW 1553`. DVO1 anchors each visit at the 498→500 beam transition
+and uses the real VI compare at halfline 514 with empty scanout.
+A fixed mapped RGBA16 fill ends in FullSync. Reciprocal visits move
+the END offer from an early DP through a held-pending case, three
+near-compare cases and a late DP. An empty range provides the VI-only
+control. The early fill with MI.DP masked keeps the raster work
+while removing its CPU interrupt. VI gets software priority if
+both sources are pending when the handler samples MI.
+
+Both sources share the general vector, fixed cached prologue and
+sixteen register save lines. The displaced arm fills conflicting
+instruction and stack tags before the anchor. The warm arm runs
+the same prelude at disjoint indices. The first instruction after
+ERET samples Count with CPU interrupts masked. A second return
+restores delivery and enters the fixed post-VI workload or resumes
+the interrupted PC for DP. The packet retains entry, save, dispatch,
+ACK and return stamps, observed MI order, and the post-work close.
+
+Separate masked visits bracket the raw DP and VI edges from the last
+clear sample through the first set sample. Each visit keeps its actual
+END offer aperture. A live IRQ can move an offer beyond the masked
+visit, so a missing common offer aperture remains visible in the decoder.
+The guest checks source delivery, ACKs, cache tags, the full fill,
+stack guards and the post-work checksum. Timing and boundary order
+remain measured fields.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvo1.z64 1553
+python3 -B tools/check_dp_vi_dispatch_order.py cold-a/mailbox.bin --check --rows
+```
+
+[Console qualification](qualification/cpu.md#dvo1-shared-dp-and-vi-dispatch)
+
 ## MI.SP transition between nested branch-delay faults
 
 ID 1532 starts the same resident RSP NOP ramp at different PCs before a
