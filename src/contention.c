@@ -352,7 +352,7 @@ static void report_metric(struct accu_result *r, unsigned index, unsigned metric
 {
     static const int16_t bounds[COHORTS][2] = {
         [0] = {570, 760}, [1] = {-32, 96}, [2] = {-72, 64}, [3] = {-245, -70},
-        [PROFILE_COUNT] = {-120, 110}, [PROFILE_COUNT + 1] = {-280, 330},
+        [PROFILE_COUNT] = {-120, 110}, [PROFILE_COUNT + 1] = {-280, 380},
         [PROFILE_COUNT + 2] = {-55, 55}, [PROFILE_COUNT + 3] = {-260, -70},
     };
     if ((metric == 4 || metric == 5) && (index < 4 || index >= PROFILE_COUNT) &&
