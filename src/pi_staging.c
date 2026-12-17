@@ -346,6 +346,7 @@ static void score(struct packet *p, unsigned visit)
     };
     const struct row *const rows = &p->rows[visit * p->per_visit];
     struct band irq[2][2][3] = {0};
+    struct band visible[2][2][3] = {0};
     for (unsigned i = 0; i < p->per_visit; ++i) {
         const struct row *const r = &rows[i];
         const struct clock *const c = &r->clock;
@@ -381,10 +382,33 @@ static void score(struct packet *p, unsigned visit)
         if (!c->tap_age)
             continue;
         const struct band allowed = publication[r->page][r->probe >= BOUNDARY];
-        if (c->tap.data == SENTINEL_WORD)
-            accu_timing_at_most((int32_t)(c->tap.issue - c->issue_hi), allowed.hi);
-        else if (c->tap.data == r->expected)
-            accu_timing_at_least((int32_t)(c->tap.returned - c->phase[2]), allowed.lo);
+        const unsigned marker = r->probe >= BOUNDARY ? 2u : r->probe + r->shift >= BOUNDARY ? 1u : 0u;
+        struct band *const b = &visible[r->page][r->shift / 8][marker];
+        const int32_t lo = c->tap.issue - c->issue_hi, hi = c->tap.returned - c->phase[2];
+        if (c->tap.data != r->expected)
+            accu_timing_at_most(lo, allowed.hi);
+        if (c->tap.data != SENTINEL_WORD)
+            accu_timing_at_least(hi, allowed.lo);
+        if (c->tap.data == SENTINEL_WORD && lo > b->lo)
+            b->lo = lo;
+        if (c->tap.data == r->expected && (!b->hi || hi < b->hi))
+            b->hi = hi;
+    }
+    for (unsigned page = 0; page < 2; ++page) {
+        const struct band aligned = visible[page][0][2];
+        const struct band physical = visible[page][1][1];
+        const struct band transferred = visible[page][1][2];
+        /* Both comparisons share the aligned +128 read. Moving that
+           physical word into the prefix is earlier. Keeping transfer
+           offset +128 compares two different physical words. */
+        if (aligned.lo && aligned.hi && physical.lo && physical.hi) {
+            const struct band delta = difference(physical, aligned);
+            accu_timing_overlaps(delta.lo, delta.hi, -155, -25);
+        }
+        if (aligned.lo && aligned.hi && transferred.lo && transferred.hi) {
+            const struct band delta = difference(transferred, aligned);
+            accu_timing_overlaps(delta.lo, delta.hi, -55, 55);
+        }
     }
 }
 
