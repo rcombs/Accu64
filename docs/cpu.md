@@ -2315,3 +2315,47 @@ the manual's predicted CPU-clock contrast and the separate measured residual.
 ```sh
 python3 -B tools/check_vr4300_md.py mdu1.bin --check --rows
 ```
+
+## Load-use interlocks across one refill
+
+**#1579** runs SRU1 in NTSC Default. Use `RUN 1579` followed by
+`RAW 1579` to retrieve the same packet on demand.
+
+The six-slot body at `0x801a6280` places one cached load at
+`0x801a6284` and reads `0x801bc140`. LW feeds ADDIU and LWC1 feeds
+MFC1. Each dependency is tested adjacent to the load, one slot later,
+and against a same-value independent register. The positions and
+length of the opening and closing Count triplets are fixed. The ROM
+prewarms the five instruction lines and checks their tags around the
+bracket. It verifies the demand tag before and after each hit or
+clean invalidation, and checks the loaded, consumed and backing values.
+
+A second pair moves an independent `MUL.S` of 1.5 and 2.5 across the
+same LW. Each placement has a `MOV.S` control with the product
+already present in another FPR. The bracket measures the exposed
+arithmetic cost at each placement, and the later SYNC stamp and
+FPR check witness the settled result. The manual describes the
+load-use delay as one CPU clock beyond a refill, permits independent
+EX work during a DC stall, and lists five clocks for this MUL.S.
+[VR4300 manual §4.6.4–5 and Figure 4-17](https://hack64.net/docs/VR43XX.pdf#page=109) ·
+[§7.5.6 and Table 7-14](https://hack64.net/docs/VR43XX.pdf#page=233)
+
+Every opening follows the same read-only RI bank-transition marker,
+uncached prime of the demand address and register-only delay. The
+prime preserves the prepared D-cache state. VI is stopped after
+crossing a field with the vertical window closed. The packet keeps
+the RI edge bounds, both Count halves, the original Count triplets
+and the post-SYNC stamp for every reciprocal visit. The decoder
+reports signed differences in CPU clocks and Count, along with the
+observed RI aperture for each comparison. The timing score uses exact
+warm windows and cold ranges calibrated on original hardware. For
+the signed cold score it matches Count half, the load's CPU-clock
+residue modulo three and intersecting RI edge ages. When MUL.S
+precedes LW, the four clocks measured by the warm control shift
+that load's residue. A later repeat can supply a missing phase
+control. A static bank bit still exports the raw intervals and
+raises a setup failure.
+
+```sh
+python3 -B tools/check_single_refill.py sru1.bin --check --rows
+```
