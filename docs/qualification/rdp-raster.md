@@ -7362,3 +7362,56 @@ passes 1,334 rows each in cold Default and same-boot warm ALL,
 with 259 expected skips and zero inherited verdict changes. The
 host suite ran 166 tests with nine optional optical skips. The
 DSW3 overlay is byte-identical to the baseline.
+
+## QRV2 color row granularity
+
+[QRV2](../rdp.md#qrv2-color-row-granularity) passes all 624 visits
+on each of two independent direct SummerCart64 NTSC Expansion Pak
+boots. The addressed request SHA-256 is
+`61d080f2c41e7d9a6a4eb90c16c1782ffee2880d128f60d0755eda043e75779a`.
+The scope ROM SHA-256 is
+`ef20c624cf1f44b8716df0519991d335752ad2efcd0a7d7e85b3e1bc731b5efc`.
+The two raw packet hashes are
+`00def58c29af937117a10f1197950391a56a6678f50c2ceb6ea327b1f699b52a` and
+`ab0d04b8a786f563b235af736ff909a594e54d5d8ae722d9a5ee6bc614cc5072`.
+
+The sampler matches QRV1 byte for byte at `0x801ea000`. The two
+reciprocals on both boots share +580…609 Count from halfline 192
+to END. All settled witnesses agree with QRV1's NoOp force-blend
+control. Terminal CURRENT is +104…188 Count and raw MI.DP is
++18,462…18,607 on independent visits.
+
+With common programmed ages, matching pre-launch RI and actual
+overlapping LHU brackets, the left marker sees paint and the
+right marker sees clear in 51 pairs at row 0, 29 at row 24 and
+23 at row 47. The usable same-RI right-minus-left envelopes are
++83…+209, +58…+201 and +93…+153 Count, respectively. The probe
+measures CPU-observed visibility with a single uncached LHU per
+visit.
+
+No matched-RI cohort has a resolved middle lead relative to the
+line between the left and right observations. One pooled row-47
+pass gives −103…−28 Count. The two usable matched-RI row-47
+bounds are −35…+6 and +21…+32 Count. Open and inverted windows
+are preserved. The left-column row-24 observation is
+82–192 Count earlier than the interpolation between rows 0 and
+47 in all four matched-RI cohorts, with left-only rows 12 and 36
+retained in the same packet.
+
+The selected ares and Mupen stacks under lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`
+pass all 624 functional visits. Neither produces a matched
+mixed left/right observation. Raw MI.DP is +17,340…17,423
+Count on ares and +17,465…17,538 on Mupen. Ares uses the
+verified extended capture frontend with the selected device
+objects. The guest retains the inherited QRV1 timing grade for
+left anchors and device events. Horizontal comparisons remain
+diagnostic.
+
+The integrated ROM from `c50e1af0`, SHA-256
+`1a500c94d49093a38fc2ae6864e40ca21d4ab764b79c1d1da571d4b9e4ffb8f8`,
+passes 1,335 rows each in cold Default and same-boot warm ALL
+with 260 expected skips and zero inherited verdict changes.
+The host suite ran 166 tests with nine optional optical skips.
+The inherited QRV1 overlay has two pointer relocations outside
+its unchanged sampler.
