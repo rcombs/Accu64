@@ -103,3 +103,4 @@ vi_refill_victim accu_vi_refill_victim_tests
 vi_compare_sample accu_vi_compare_sample_tests
 rdp_mixed_walk accu_rdp_mixed_walk_tests
 ri_read_edge accu_ri_read_edge_tests
+adjacent_replacement accu_adjacent_replacement_tests
