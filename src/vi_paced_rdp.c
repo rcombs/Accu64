@@ -854,6 +854,7 @@ timeout:
 enum { RECEIVE_EARLY, RECEIVE_INSIDE, RECEIVE_BOUNDARY, RECEIVE_ARMS };
 enum { RECEIVE_OFFER_PHASE = 518, RECEIVE_WORK = 3100, RECEIVE_BOUNDARY_WORK = 3600,
        TITLE_OFFER_DELAY = 512 };
+enum { TITLE_LAUNCH_COMPLETE = 1, TITLE_LAUNCH_INFLIGHT };
 static const unsigned receive_offsets[RECEIVE_ARMS] = {0, 9000, 2750};
 
 static struct receive_queue_trace receive_queues[RETRACE_REPEATS][RECEIVE_ARMS]
@@ -868,6 +869,8 @@ ACCU_SCRATCH_CHECK(retrace_frames_work, sizeof frames_work, 8);
 ACCU_SCRATCH_CHECK(retrace_queues_work, sizeof queues_work, 8);
 ACCU_SCRATCH_CHECK(retrace_receive_work, sizeof receive_work, 8);
 ACCU_SCRATCH_CHECK(retrace_title_work, sizeof title_trace_work, 8);
+ACCU_SCRATCH_CHECK(retrace_title_code, 0x100, 32);
+extern const uint32_t rdp_title_launch_image[], rdp_title_launch_end[];
 
 __attribute__((cold, noinline)) static void service_receive_queue(struct frame_poll *poll,
                                                                  struct notification_slots *slots,
@@ -943,12 +946,32 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
     } while (!slots.vi);
 
     if (title) {
-        /* Use the same early-field launch phase for each title-work arm.
-           Queue service and its cache misses must fit before this gate. */
-        const uint32_t gate = edges.vi[0].tick.hi + TITLE_OFFER_DELAY;
-        if (elapsed(&poll) >= gate)
+        /* Preposted graphics uses one fixed launch and MI polling path.
+           Queue service resumes when that short RDP list has completed. */
+        if (slots.dp)
             goto timeout;
-        while (elapsed(&poll) < gate) {}
+        uint32_t marks[4];
+        unsigned (*const launch)(uint32_t, uint32_t, uint32_t, uint32_t *) =
+            (void *)ACCU_SCRATCH(retrace_title_code);
+        uint32_t gate = poll.start + edges.vi[0].tick.hi + TITLE_OFFER_DELAY;
+        t->offer_vi = paced_vi[4];
+        paced_inflight = true;
+        const unsigned status = launch(gate, base, end, marks);
+        if (status != TITLE_LAUNCH_COMPLETE) {
+            paced_inflight = status == TITLE_LAUNCH_INFLIGHT;
+            goto timeout;
+        }
+        service_receive_queue(&poll, &slots, t);
+        if (!slots.dp)
+            goto timeout;
+        t->end = (struct rdp_vi_bracket){marks[0] - poll.start, marks[1] - poll.start};
+        edges.dp[0].tick = (struct rdp_vi_bracket){marks[2] - poll.start, marks[3] - poll.start};
+        paced_inflight = false;
+        if (!paced_wait_line(TITLE_START_PHASE - 2) || !paced_wait_line(TITLE_START_PHASE))
+            goto timeout;
+        t->phase = elapsed(&poll);
+        title_work(&poll, &slots, title, TITLE_BEFORE, arm & 1 ? TITLE_LONG : TITLE_SHORT);
+        title->ready = slots.dp;
     } else {
         /* Leave the early arm enough time to consume VI before the
          * next retrace even on the cold renderer path. */
@@ -958,24 +981,10 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
         t->phase = elapsed(&poll);
         const unsigned offset = receive_offsets[arm];
         while (elapsed(&poll) - t->phase < offset) {}
-    }
-    t->offer_vi = paced_vi[4];
-    dpc[DPC_START] = base;
-    paced_inflight = true;
-    t->end = frame_offer(&poll, end);
-
-    if (title) {
-        while (!slots.dp) {
-            service_receive_queue(&poll, &slots, t);
-            if (elapsed(&poll) - t->end.hi >= TICKS_FROM_MS(15))
-                goto timeout;
-        }
-        paced_inflight = false;
-        if (!paced_wait_line(TITLE_START_PHASE - 2) || !paced_wait_line(TITLE_START_PHASE))
-            goto timeout;
-        t->phase = elapsed(&poll);
-        title_work(&poll, &slots, title, TITLE_BEFORE, arm & 1 ? TITLE_LONG : TITLE_SHORT);
-        title->ready = slots.dp;
+        t->offer_vi = paced_vi[4];
+        dpc[DPC_START] = base;
+        paced_inflight = true;
+        t->end = frame_offer(&poll, end);
     }
 
     t->entry_vi = paced_vi[4];
@@ -1179,6 +1188,12 @@ static void retrace_case(struct accu_result *result)
     data_cache_hit_writeback_invalidate(timed_pixels, sizeof timed_pixels);
     dma_barrier();
 
+    const size_t title_code_bytes = (rdp_title_launch_end - rdp_title_launch_image) * sizeof(uint32_t);
+    if (title_code_bytes > ACCU_retrace_title_code_BYTES) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+    accu_install_code(ACCU_SCRATCH(retrace_title_code), rdp_title_launch_image, title_code_bytes);
     uint32_t failed = 0;
     for (unsigned n = 0; n < RETRACE_REPEATS; ++n) {
         frame_count = n + 1;

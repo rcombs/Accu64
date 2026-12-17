@@ -1,5 +1,6 @@
 #include "sp_dma_response.h"
 #include "dcache_index_rsp_layout.h"
+#include "sru_refresh_poll.inc"
 
     .set noreorder
     .section .rodata.sp_dma_response,"a",@progbits
@@ -227,3 +228,46 @@ accu_sp_interlock_release:
 .Lisr_release_end:
     .end accu_sp_interlock_release
     .set pop
+
+
+    .section .rodata.sp_dma_response_release_image,"a",@progbits
+    .balign 32
+    .globl sp_response_release_image,sp_response_release_end
+sp_response_release_image:
+    li      $t0,RESPONSE_RSP_RELEASE_CODE
+    addiu   $t1,$t0,RESPONSE_RSP_RELEASE_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    /* a0 points at the uncached stamp. This is the only MMIO polling
+       before release. No RI or SP polls run with the RSP active. */
+    sru_refresh_poll
+    beqz    $v1,.Lrsp_no_anchor
+     addiu  $t8,$t7,RESPONSE_RELEASE_AGE
+    lui     $t0,0xa404
+    ori     $t1,$zero,INDEX_RSP_RELEASE
+1:  mfc0    $t2,$9
+    subu    $t3,$t2,$t8
+    bltz    $t3,1b
+     nop
+    mfc0    $t4,$9
+    sw      $t1,16($t0)
+    sync
+    mfc0    $t5,$9
+2:  mfc0    $t2,$9
+    subu    $t3,$t2,$t5
+    sltiu   $t3,$t3,RESPONSE_FINISH_WAIT
+    bnez    $t3,2b
+     nop
+    sw      $t4,RESPONSE_ISSUE_LO($a0)
+    sw      $t5,RESPONSE_ISSUE_HI($a0)
+    sw      $v0,RESPONSE_READ_LO($a0)
+    sw      $t7,RESPONSE_READ_HI($a0)
+    jr      $ra
+     ori    $v0,$zero,1
+.Lrsp_no_anchor:
+    jr      $ra
+     move   $v0,$zero
+    .org sp_response_release_image + RESPONSE_RSP_RELEASE_BYTES, 0
+sp_response_release_end:

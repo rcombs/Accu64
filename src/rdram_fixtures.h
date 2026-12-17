@@ -412,6 +412,7 @@ enum {
     ACCU_rsp_active_source_OFFSET = 0x03800, ACCU_rsp_active_source_BYTES = 0x1678,
     ACCU_rsp_imem_queue_work_OFFSET = 0x06720, ACCU_rsp_imem_queue_work_BYTES = 0x828,
     ACCU_sp_dma_response_source_OFFSET = 0x40000, ACCU_sp_dma_response_source_BYTES = 0x88,
+    ACCU_sp_dma_response_release_OFFSET = 0x40400, ACCU_sp_dma_response_release_BYTES = 0x100,
     ACCU_rsp_progress_source_OFFSET = 0x6f000, ACCU_rsp_progress_source_BYTES = 0x7eef0,
     ACCU_rsp_dma_scratch_OFFSET = 0x6e460, ACCU_rsp_dma_scratch_BYTES = 0x80,
     ACCU_rsp_branch_trials_OFFSET = 0x010e8, ACCU_rsp_branch_trials_BYTES = 0x600,
@@ -493,6 +494,7 @@ enum {
     ACCU_retrace_queues_work_OFFSET = 0x092f8, ACCU_retrace_queues_work_BYTES = 0x2a0,
     ACCU_retrace_title_work_OFFSET = 0x095d0, ACCU_retrace_title_work_BYTES = 0xcc0,
     ACCU_retrace_receive_work_OFFSET = 0x0ad18, ACCU_retrace_receive_work_BYTES = 0x804,
+    ACCU_retrace_title_code_OFFSET = 0x0b600, ACCU_retrace_title_code_BYTES = 0x100,
     ACCU_fill_end_code_OFFSET = 0x0b600, ACCU_fill_end_code_BYTES = 0x400,
     ACCU_fill_end_work_OFFSET = ACCU_fill_end_code_OFFSET + ACCU_fill_end_code_BYTES,
     ACCU_fill_end_work_BYTES = 0x90,
@@ -507,6 +509,8 @@ ACCU_SCRATCH_BEFORE(timed_commands, retrace_commands);
 ACCU_SCRATCH_BEFORE(retrace_frames_work, retrace_queues_work);
 ACCU_SCRATCH_BEFORE(retrace_queues_work, retrace_title_work);
 ACCU_SCRATCH_BEFORE(retrace_title_work, retrace_receive_work);
+ACCU_SCRATCH_BEFORE(retrace_receive_work, retrace_title_code);
+ACCU_SCRATCH_BEFORE(retrace_title_code, timed_scanout);
 ACCU_SCRATCH_BEFORE(retrace_receive_work, fill_end_code);
 ACCU_SCRATCH_BEFORE(fill_end_code, fill_end_work);
 ACCU_SCRATCH_BEFORE(fill_end_work, integer_backedge_code);

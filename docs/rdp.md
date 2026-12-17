@@ -3812,6 +3812,11 @@ The acceptance windows are +490,000 to +510,000 Count from launch
 to the first edge, 780,000–787,000 Count between consecutive edges,
 4,000–8,000 Count for construction, 8,000–12,000 Count from prior END to
 raw MI.DP and 8,500–11,600 Count from next END to raw MI.DP.
+The preposted title-work arms release the prior fill at a fixed Count age
+from the first raw VI observation. A warmed scratch image owns DPC launch
+and brackets the first MI.DP assertion. The queue handler acknowledges the
+interrupt after the image returns, before title building starts.
+
 [Console qualification](qualification/graphics-scheduling.md#second-retrace-deadline-with-a-graphics-handoff)
 
 A differing result marks the failing arms in bit order. Bits 0

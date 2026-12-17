@@ -63,8 +63,8 @@ def decode(raw):
         raise ValueError(f"Invalid SP response packet size {len(raw)}")
     (magic, version, ready, failed, completed, source, destination, offer_pc, sample_pc,
      *devices) = HEADER.unpack_from(raw)
-    if (magic, version, ready, source, destination, offer_pc, sample_pc) != (
-            b"SDR2", 1, 1, SOURCE, DESTINATION, 24, 28):
+    if version not in (1, 2) or (magic, ready, source, destination, offer_pc, sample_pc) != (
+            b"SDR2", 1, SOURCE, DESTINATION, 24, 28):
         raise ValueError("Invalid SP response header")
     errors = []
     if failed or completed != 2 * len(CASES):
@@ -105,6 +105,9 @@ def decode(raw):
             elapsed = [delta(read_lo, issue_hi), delta(read_hi, issue_lo)]
             if not 0 <= elapsed[0] < elapsed[1] < 512:
                 errors.append(f"{key}: CPU response bracket")
+        elif version == 2:
+            if not 0 < delta(read_hi, read_lo) < 128 or not 160 <= delta(issue_lo, read_hi) < 176:
+                errors.append(f"{key}: refresh release anchor")
         elif read_lo or read_hi:
             errors.append(f"{key}: RSP slot unexpectedly has a CPU sample bracket")
         accepted = expected_sample(length, cpu, slots, OBSERVERS[obs])
@@ -113,7 +116,8 @@ def decode(raw):
         rows[key] = dict(visit=visit, mode=TYPES[kind], gap=slots, observer=OBSERVERS[obs],
                          sequence=sequence, guest=guest, opcode_or_address=opcode, value=sample,
                          issue=[issue_lo, issue_hi], sample_count=[read_lo, read_hi] if cpu else None,
-                         response=elapsed, sp=[status, mem, dram, rd_len, wr_len, pc],
+                         response=elapsed, refresh_edge=[read_lo, read_hi] if not cpu and version == 2 else None,
+                         sp=[status, mem, dram, rd_len, wr_len, pc],
                          raw_mi=[raw_mi, ack], payload=payload, guard_errors=guard_errors)
     return dict(sha256=sha256(raw).hexdigest(), source=source, destination=destination, offer_pc=offer_pc,
                 sample_pc=sample_pc, devices=[before, after], completed=completed, errors=errors, rows=rows)

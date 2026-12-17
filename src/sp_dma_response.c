@@ -2,6 +2,7 @@
 #include "sp_dma_response_internal.h"
 #include "dcache_index_rsp_layout.h"
 #include "memory_map.h"
+#include "scratch_code.h"
 
 static const uint32_t bytes[] = {0, 8, 16, 48, 8, 48};
 static const uint8_t gaps[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, RESPONSE_MAX_GAP};
@@ -28,7 +29,12 @@ _Static_assert(sizeof(struct stamp) == RESPONSE_STAMP_BYTES &&
 _Static_assert(sizeof(struct arm) == 128 && sizeof(struct packet) == 86132, "Wire layout");
 _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Fits RAW capture arena");
 ACCU_SCRATCH_CHECK(sp_dma_response_source, PRIME_SOURCE + 8 - SOURCE, 16);
-ACCU_SCRATCH_BEFORE(sp_dma_response_source, probe_packet);
+ACCU_SCRATCH_CHECK(sp_dma_response_release, RESPONSE_RSP_RELEASE_BYTES, 32);
+ACCU_SCRATCH_BEFORE(sp_dma_response_source, sp_dma_response_release);
+ACCU_SCRATCH_BEFORE(sp_dma_response_release, probe_packet);
+_Static_assert(ACCU_SCRATCH_BASE + ACCU_sp_dma_response_release_OFFSET == RESPONSE_RSP_RELEASE_CODE,
+               "SP response release image address");
+extern const uint32_t sp_response_release_image[], sp_response_release_end[];
 extern const uint32_t sp_response_rsp[], sp_response_rsp_offer[], sp_response_rsp_slots[], sp_response_rsp_end[];
 extern void accu_sp_dma_response_cpu(uint32_t, uintptr_t, unsigned, volatile struct stamp *);
 
@@ -95,15 +101,11 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
         imem[slot] = r->opcode;
         *prior_slot = slot;
         sync_bus();
-        const uint32_t lo = TICKS_READ();
-        sp[4] = INDEX_RSP_RELEASE;
-        sync_bus();
-        const uint32_t hi = TICKS_READ();
-        /* One RSP observer per visit. No CPU device polls until the runway
-           and its BREAK have had time to finish. */
-        while (TICKS_READ() - hi < FINISH_WAIT) {}
-        r->stamp.issue_lo = lo;
-        r->stamp.issue_hi = hi;
+        /* Launch from a reproducible refresh phase. The image stays
+           warm through the anchor, release, and post-BREAK wait. */
+        bool (*const release)(volatile struct stamp *) = (void *)ACCU_SCRATCH(sp_dma_response_release);
+        if (!release(&r->stamp))
+            return BAD_SETUP;
         r->stamp.value = dmem[RESULT_WORD];
     }
     if (cpu) {
@@ -134,8 +136,17 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
     const uint32_t issue = stamp->issue_hi - stamp->issue_lo;
     const uint32_t response_lo = stamp->read_lo - stamp->issue_hi;
     const uint32_t response_hi = stamp->read_hi - stamp->issue_lo;
-    if (!issue || issue >= 512 || (cpu && (response_lo >= response_hi || response_hi >= 512)))
+    if (!issue || issue >= 512)
         failed |= BAD_STAMP;
+    if (cpu) {
+        if (response_lo >= response_hi || response_hi >= 512)
+            failed |= BAD_STAMP;
+    } else {
+        const uint32_t age = stamp->issue_lo - stamp->read_hi;
+        const uint32_t aperture = stamp->read_hi - stamp->read_lo;
+        if (!aperture || aperture >= 128 || age - RESPONSE_RELEASE_AGE >= 16)
+            failed |= BAD_STAMP;
+    }
 
     for (unsigned i = 0; i < PAYLOAD_WORDS; ++i) {
         r->payload[i] = dmem[RESPONSE_DESTINATION / 4 + i];
@@ -169,7 +180,7 @@ void accu_sp_dma_response_legacy(struct accu_result *result)
     data_cache_hit_writeback_invalidate(&report, sizeof report);
     volatile struct packet *const p = UncachedAddr(&report);
     p->magic = MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->source = SOURCE;
     p->destination = RESPONSE_DESTINATION;
     p->offer_pc = (sp_response_rsp_offer - sp_response_rsp) * 4;
@@ -192,6 +203,8 @@ void accu_sp_dma_response_legacy(struct accu_result *result)
         imem[i] = sp_response_rsp[i];
     sync_bus();
 
+    accu_install_code(ACCU_SCRATCH(sp_dma_response_release), sp_response_release_image,
+                      (sp_response_release_end - sp_response_release_image) * sizeof(uint32_t));
     unsigned prior_slot = p->sample_pc / 4;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned step = 0; step < PER_VISIT; ++step) {

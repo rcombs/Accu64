@@ -238,6 +238,8 @@ static void score_edges(struct accu_result *result)
                A valid capture may see a transition on every line. */
             const int32_t target = (lines > 0 ? lines : 1) * line;
             accu_timing_overlaps(2 * lo, 2 * hi, 2 * target - 64, 2 * target + 64);
+            if (!setting)
+                accu_timing_at_most(2 * hi, 32000);
         }
     }
 }

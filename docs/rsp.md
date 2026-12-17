@@ -2632,7 +2632,10 @@ the sampled instruction. The instruction runway and BREAK stay fixed.
 Reciprocal visits cover 0–64 intervening instructions, with 16- and
 48-byte controls beside the main 8-byte transfer.
 
-The CPU stays out of SP MMIO until the RSP runway has completed.
+A warmed scratch image brackets a rising RI refresh BANK edge, then
+releases the RSP 160 Count after the closing edge sample. The two timestamps
+are recorded in the SDR2 RSP rows. The CPU stays out of SP and RI MMIO until
+the RSP runway has completed.
 An independent CPU-offer control leaves the RSP halted and puts
 Count brackets around its one early or spaced read. Its preloader and
 timed body occupy distinct instruction-cache lines in one fixed-size
