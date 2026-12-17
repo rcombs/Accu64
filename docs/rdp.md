@@ -10690,3 +10690,38 @@ timing is retained for comparison without a timing threshold.
 python3 -B tools/scope_mailbox.py select accu64.z64 dsw3.z64 1548
 python3 -B tools/check_rdp_thin_depth.py cold-a/mailbox.bin --check --rows
 ```
+
+### DSW4 depth interior edge
+
+Select **rdp.depth-interior-edge** on demand or send `RUN 1550`
+and `RAW 1550`. DSW4 uses DSW3's resident texture and RGBA16
+0F mode, split color and Z planes, visible halfline-192 launch,
+and one END for 16 triangles followed by FullSync. The triangles
+are 24 rows high, from row 8 through row 31. The major edge
+starts at X=32. It is vertical or shifts by half a pixel per
+row. Horizontal reflection reverses the major edge's direction
+and switches which edge is left.
+
+The minor edge starts at the major edge, reaches an 8- or 16-pixel
+span at row 12, and meets the major edge again at the bottom
+to within the encoded slope precision. The 8-pixel case also peaks
+at row 4 with the same nominal area of 96 square pixels. With a walking
+major edge in this early-peak control, the two minor segments
+point in the same screen-X direction while the relative span
+still grows and shrinks. The packet records the encoded 16.16 slopes
+and midpoint coordinate, and observed RGBA16 and Z pixel and qword
+masks for each row. Discrete coverage may vary with edge position
+even at equal nominal area.
+
+Both reciprocal passes use paired far-clear and near-clear visits.
+The guest checks the expected interior and outer coverage, settled
+depth, unchanged rejected pixels, command and surface consistency,
+launch brackets, and drain and IRQ guards. The fixed sampler
+captures first-command, mid-list (eight draws), FullSync and
+terminal CURRENT cuts. Separate visits bracket raw MI.DP. Signed
+timings are diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsw4.z64 1550
+python3 -B tools/check_rdp_depth_interior.py cold-a/mailbox.bin --check --rows
+```
