@@ -1,0 +1,239 @@
+#include "ri_read_edge_layout.h"
+#include "sru_refresh_poll.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.ri_read_edge_image,"a",@progbits
+    .balign 32
+    .globl rre_image, rre_body, rre_end, rre_poll, rre_poll_lw, rre_shot, rre_shot_lw
+
+    .macro local reg,label
+    lui     \reg,(RRE_CODE >> 16)
+    ori     \reg,\reg,(RRE_CODE & 0xffff)+(\label-rre_image)
+    .endm
+
+    .macro warm from,to
+    local   $t0,\from
+    local   $t1,\to
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    .endm
+
+    .macro tags ip,dp
+    li      $t0,RRE_CODE+RRE_I_FIRST
+    addiu   $t1,$t0,32*RRE_I_LINES
+    addiu   $t2,$a0,\ip
+1:  cache   0x04,0($t0)
+    addiu   $t0,$t0,32
+    addiu   $t2,$t2,4
+    mfc0    $t3,$28
+    bne     $t0,$t1,1b
+     sw     $t3,-4($t2)
+    li      $t0,RRE_DATA
+    cache   0x05,0($t0)
+    nop
+    nop
+    mfc0    $t3,$28
+    sw      $t3,\dp($a0)
+    .endm
+
+    .macro gate target
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,\target
+    bltz    $t0,1b
+     nop
+    .endm
+
+rre_image:
+    mfc0    $t8,$28
+    mfc0    $t9,$29
+    sw      $t8,RRE_SAVED($a0)
+    sw      $t9,RRE_SAVED+4($a0)
+    warm    rre_image,.Lbody_end
+    li      $t0,RRE_DATA
+    lw      $t1,0($t0)
+    tags    RRE_IPRE,RRE_DPRE
+    sru_refresh_poll
+    sw      $v0,RRE_ANCHOR($a0)
+    sw      $t7,RRE_ANCHOR+4($a0)
+    sw      $v1,RRE_ANCHOR+8($a0)
+    lw      $t0,RRE_AGE($a0)
+    addu    $a1,$t7,$t0
+    lw      $a2,RRE_ADDR0($a0)
+    lw      $a3,RRE_ADDR1($a0)
+    lw      $t1,RRE_HALF($a0)
+    lui     $t8,1
+    gate    $a1
+    /* Count-half dispatch used by SRU1, with both halves at one PC. */
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    subu    $t6,$t7,$t6
+    addiu   $t6,$t6,-1
+    andi    $t6,$t6,1
+    xor     $t6,$t6,$t1
+    sll     $t6,$t6,2
+    local   $t1,.Lhalf
+    addu    $t6,$t6,$t1
+    li      $t0,RRE_CODE+RRE_BODY-40
+    nop
+    jr      $t6
+     nop
+.Lhalf:
+    nop
+    jr      $t0
+     nop
+
+    .org rre_image + RRE_BODY-40
+    /* VR4300 §6.3.3 and §4.6.5, Figure 4-17. The triplets recover
+       CPU clocks, including the resident one-clock load interlock. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+    nop
+rre_body:
+    .rept RRE_SLOTS
+    nop
+    .endr
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t5,$9
+    sw      $t0,RRE_STAMP($a0)
+    sw      $t1,RRE_STAMP+4($a0)
+    sw      $t2,RRE_STAMP+8($a0)
+    sw      $t3,RRE_STAMP+12($a0)
+    sw      $t4,RRE_STAMP+16($a0)
+    sw      $t5,RRE_STAMP+20($a0)
+    sw      $v0,RRE_VALUES($a0)
+    sw      $v1,RRE_VALUES+4($a0)
+    sw      $t6,RRE_USED($a0)
+    sw      $t7,RRE_USED+4($a0)
+    tags    RRE_IPOST,RRE_DPOST
+    lw      $t8,RRE_SAVED($a0)
+    lw      $t9,RRE_SAVED+4($a0)
+    mtc0    $t8,$28
+    mtc0    $t9,$29
+    nop
+    jr      $ra
+     nop
+    .balign 32
+.Lbody_end:
+
+/* Keep three consecutive raw RI samples in registers. Prefer the triple
+   with a same-state pair immediately before the new state. */
+rre_poll:
+    warm    rre_poll,.Lpoll_end
+    lui     $t9,0xa470
+    lui     $a2,1
+    ori     $a3,$zero,4096
+    move    $v0,$zero
+    mfc0    $t0,$9
+    lw      $t1,16($t9)
+    mfc0    $t2,$9
+    mfc0    $t3,$9
+    lw      $t4,16($t9)
+    mfc0    $t5,$9
+    b       .Lpoll_start
+     nop
+    .balign 32
+.Lpoll_start:
+    mfc0    $t6,$9
+rre_poll_lw:
+    lw      $t7,16($t9)
+    and     $t8,$t7,$a2
+    mfc0    $v1,$9
+    xor     $t8,$t7,$t4
+    and     $t8,$t8,$a2
+    bnez    $t8,.Lchanged
+     addiu  $a3,$a3,-1
+.Ladvance:
+    move    $t0,$t3
+    move    $t1,$t4
+    move    $t2,$t5
+    move    $t3,$t6
+    move    $t4,$t7
+    bnez    $a3,.Lpoll_start
+     move   $t5,$v1
+    b       .Lsave
+     nop
+.Lchanged:
+    xor     $t8,$t1,$t4
+    and     $t8,$t8,$a2
+    bnez    $t8,.Ladvance
+     nop
+    ori     $v0,$zero,1
+.Lsave:
+    sw      $t0,0($a0)
+    sw      $t1,4($a0)
+    sw      $t2,8($a0)
+    sw      $t3,12($a0)
+    sw      $t4,16($a0)
+    sw      $t5,20($a0)
+    sw      $t6,24($a0)
+    sw      $t7,28($a0)
+    sw      $v1,32($a0)
+    sw      $v0,RRE_EDGE_CAT($a0)
+    mfc0    $t0,$28
+    mfc0    $t1,$29
+    local   $t2,rre_poll_lw
+    cache   0x04,0($t2)
+    nop
+    nop
+    mfc0    $t3,$28
+    sw      $t3,RRE_EDGE_TAG($a0)
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    jr      $ra
+     nop
+    .balign 32
+.Lpoll_end:
+
+rre_shot:
+    warm    rre_shot,.Lshot_end
+    lw      $t9,RRE_SHOT_PORT($a0)
+    lw      $a1,RRE_SHOT_GATE($a0)
+    li      $t0,RRE_DATA
+    lw      $t1,0($t0)
+    b       .Lshot_start
+     nop
+    .balign 32
+.Lshot_start:
+    gate    $a1
+    mfc0    $t3,$9
+rre_shot_lw:
+    lw      $t4,0($t9)
+    mfc0    $t5,$9
+    addiu   $a1,$a1,RRE_SHOT_DELAY
+    lui     $t9,0xa470
+    gate    $a1
+    mfc0    $t6,$9
+    lw      $t7,16($t9)
+    mfc0    $t8,$9
+    sw      $t3,RRE_SHOT_TEST($a0)
+    sw      $t4,RRE_SHOT_TEST+4($a0)
+    sw      $t5,RRE_SHOT_TEST+8($a0)
+    sw      $t6,RRE_SHOT_CONFIRM($a0)
+    sw      $t7,RRE_SHOT_CONFIRM+4($a0)
+    sw      $t8,RRE_SHOT_CONFIRM+8($a0)
+    jr      $ra
+     nop
+    .balign 32
+.Lshot_end:
+rre_end:
+    .set pop
