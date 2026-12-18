@@ -4,8 +4,6 @@
     .set noreorder
     .set noat
     .section .rodata.load_store_spacing_image,"a",@progbits
-    .balign 32
-    .globl rht_image, rht_end
 
     .macro rht_dtags offset
     .irp addr,a0,a2
@@ -23,7 +21,10 @@
     .endr
     .endm
 
-rht_image:
+    .macro rht_worker name,end,pre=0
+    .balign 32
+    .globl \name, \end
+\name:
     sd      $s0,RHT_SAVE_REGS($a1)
     sd      $s1,RHT_SAVE_REGS+8($a1)
     sd      $s2,RHT_SAVE_REGS+16($a1)
@@ -38,7 +39,11 @@ rht_image:
     sw      $t6,RHT_SAVE_TAG($a1)
     sw      $t7,RHT_SAVE_TAG+4($a1)
     li      $t3,LRS_CODE
+    .if \pre
+    addiu   $t4,$t3,RPB_CODE_BYTES
+    .else
     addiu   $t4,$t3,LRS_CODE_BYTES
+    .endif
     li      $t0,0x0fffffc0
     li      $t1,((LRS_CODE & 0x1ffff000) >> 4) | 0x80
     /* Refill any absent instruction line without reissuing memory
@@ -74,14 +79,19 @@ rht_image:
     lw      $t4,16($t2)
     mfc0    $t5,$9
     andi    $t6,$t4,0x3fe
-    beq     $t6,$t1,2f
+    .if \pre
+    beq     $t6,$t1,.Lrpb_pre\@
+    .else
+    beq     $t6,$t1,.Lrht_track\@
+    .endif
      subu   $t9,$t5,$t7
     sltu    $t9,$t9,$t8
     bnez    $t9,1b
      nop
-    b       .Lrht_fail
+    b       .Lrht_fail\@
      nop
-2:  move    $s3,$t3
+.Lrht_track\@:
+    move    $s3,$t3
     move    $s5,$t4
     mfc0    $t3,$9
     lw      $t4,16($t2)
@@ -90,17 +100,22 @@ rht_image:
     bne     $t6,$t1,3f
      subu   $t9,$t5,$t7
     sltu    $t9,$t9,$t8
-    bnez    $t9,2b
+    bnez    $t9,.Lrht_track\@
      nop
-    b       .Lrht_fail
+    b       .Lrht_fail\@
      nop
-3:  bne     $t6,$t0,.Lrht_fail
+3:  bne     $t6,$t0,.Lrht_fail\@
      move   $s4,$t5
-    sw      $t4,RHT_BEAM+4($a1)
-
     /* Equal last deliberate read in the primary demand page.
        The alternate lead crosses a 2 KiB page boundary. */
+    .if \pre
+    b       .Lrpb_post\@
+     sw     $t4,RHT_BEAM+4($a1)
+    .else
+    sw      $t4,RHT_BEAM+4($a1)
     addiu   $t0,$s4,RHT_EDGE_AGE-RHT_PRIME_LEAD
+    .endif
+.Lrht_prime_gate\@:
 3:  mfc0    $t3,$9
     subu    $t3,$t3,$t0
     bltz    $t3,3b
@@ -128,15 +143,15 @@ rht_image:
     li      $t9,LRS_CODE+LRS_PAD_OFF+20
     accu_count_phase_jump
 
-    .org rht_image+LRS_PAD_OFF
+    .org \name+LRS_PAD_OFF
     .rept 5
     nop
     .endr
-    b       .Lrht_open
+    b       .Lrht_open\@
      nop
 
-    .org rht_image+LRS_OPEN_OFF
-.Lrht_open:
+    .org \name+LRS_OPEN_OFF
+.Lrht_open\@:
     mfc0    $t3,$9
     nop
     nop
@@ -148,7 +163,7 @@ rht_image:
     mfc0    $t5,$9
     nop
 
-    .org rht_image+LRS_BODY_OFF
+    .org \name+LRS_BODY_OFF
     /* Slot zero is LW or LWC1. Move the independent operation
        within the runway, keeping the same closing PC. In the
        separate first-demand arm, issue the first MFC0 in slot one.
@@ -157,7 +172,7 @@ rht_image:
     nop
     .endr
 
-    .org rht_image+RHT_CLOSE
+    .org \name+RHT_CLOSE
     mfc0    $t6,$9
     nop
     nop
@@ -195,13 +210,13 @@ rht_image:
     rht_dtags RHT_DPOST
     itags   RHT_IPOST
     ori     $v0,$zero,1
-    b       .Lrht_done
+    b       .Lrht_done\@
      nop
-.Lrht_fail:
+.Lrht_fail\@:
     sw      $t4,RHT_BEAM+8($a1)
     sw      $t5,RHT_EDGE+4($a1)
     move    $v0,$zero
-.Lrht_done:
+.Lrht_done\@:
     lw      $t6,RHT_SAVE_TAG($a1)
     lw      $t7,RHT_SAVE_TAG+4($a1)
     mtc0    $t6,$28
@@ -217,6 +232,39 @@ rht_image:
     ld      $fp,RHT_SAVE_REGS+64($a1)
     jr      $ra
      nop
-    .org rht_image+LRS_CODE_BYTES
-rht_end:
+    .if \pre
+.Lrpb_pre\@:
+    /* Both arms warm the cached sham before waiting. Keep the line
+       observer's prior sample in t3–t5 across the one-shot read. */
+    li      $t9,LRS_DEMAND+LRS_PRIME
+    lw      $fp,0($t9)
+    lw      $t6,RPB_POST_AGE($a1)
+    addiu   $t9,$t5,RPB_PRE_AGE
+21: mfc0    $t6,$9
+    subu    $t6,$t6,$t9
+    bltz    $t6,21b
+     nop
+    lw      $t9,RPB_PRE_ADDR($a1)
+    mfc0    $t6,$9
+    lw      $fp,0($t9)
+    or      $fp,$fp,$zero
+    mfc0    $t9,$9
+    sw      $t6,RPB_PRE_OPEN($a1)
+    sw      $t9,RPB_PRE_CLOSE($a1)
+    sw      $fp,RPB_PRE_WORD($a1)
+    b       .Lrht_track\@
+     nop
+.Lrpb_post\@:
+    lw      $t0,RPB_POST_AGE($a1)
+    b       .Lrht_prime_gate\@
+     addu   $t0,$s4,$t0
+    .org \name+RPB_CODE_BYTES
+    .else
+    .org \name+LRS_CODE_BYTES
+    .endif
+\end:
+    .endm
+
+    rht_worker rht_image,rht_end
+    rht_worker rpb_image,rpb_end,1
     .set pop

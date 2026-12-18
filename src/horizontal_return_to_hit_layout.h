@@ -28,4 +28,14 @@
 #define RHT_SAVE_REGS   160
 #define RHT_LIVE_BYTES  232
 
+/* Additional inputs and witnesses for the placement worker. */
+#define RPB_CODE_BYTES  0x680
+#define RPB_PRE_ADDR    232
+#define RPB_PRE_OPEN    236
+#define RPB_PRE_CLOSE   240
+#define RPB_PRE_WORD    244
+#define RPB_POST_AGE    248
+#define RPB_PRE_AGE     2600
+#define RPB_POST_SHIFT  2
+
 #endif

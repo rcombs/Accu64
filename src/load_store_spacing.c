@@ -407,6 +407,6 @@ ACCU_TEST_TABLE(accu_load_store_spacing_tests) = {
     {RHT_ID, "cpu.horizontal-return-to-hit (CPU clocks)", rht_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_ON_DEMAND(RHT_FULL_ID, "cpu.horizontal-return-to-hit-reciprocal (CPU clocks)", rht_full,
-                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1594),
     {0},
 };

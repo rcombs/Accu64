@@ -126,7 +126,7 @@ static uint32_t rht_seed(unsigned line, unsigned word)
     return (line == LRS_DEMAND + LRS_ALIAS || line == RHT_ALT + LRS_ALIAS) ? ~value : value;
 }
 
-static void rht_prepare(void)
+static void rht_prepare(uintptr_t framebuffer)
 {
     const unsigned lines[] = {LRS_DEMAND, RHT_HIT, RHT_ALT, LRS_DEMAND + LRS_ALIAS, RHT_ALT + LRS_ALIAS};
     for (unsigned i = 0; i < sizeof lines / sizeof *lines; ++i) {
@@ -136,9 +136,11 @@ static void rht_prepare(void)
         for (unsigned n = 0; n < 4; ++n)
             ram[n] = rht_seed(line, n);
     }
-    *(volatile uint32_t *)UncachedAddr((void *)(LRS_DEMAND + LRS_PRIME)) = LRS_PRIME_WORD;
-    data_cache_hit_writeback_invalidate((void *)RHT_FB, ACCU_timed_scanout_BYTES);
-    volatile uint32_t *const scan = UncachedAddr((void *)RHT_FB);
+    void *const primer = (void *)(LRS_DEMAND + LRS_PRIME);
+    data_cache_hit_writeback_invalidate(primer, 16);
+    *(volatile uint32_t *)UncachedAddr(primer) = LRS_PRIME_WORD;
+    data_cache_hit_writeback_invalidate((void *)framebuffer, ACCU_timed_scanout_BYTES);
+    volatile uint32_t *const scan = UncachedAddr((void *)framebuffer);
     for (unsigned i = 0; i < RHT_SCAN_WORDS; ++i)
         scan[i] = RHT_COLOR;
     __asm__ volatile("sync" ::: "memory");
@@ -154,20 +156,21 @@ static bool rht_wait_line(unsigned line)
     return false;
 }
 
-static bool rht_configure(void)
+static bool rht_configure(uintptr_t framebuffer)
 {
     static const uint32_t setup[] = {
-        0, RHT_FB & 0x1fffffffu, RHT_WIDTH, 1023, 0, 0x03e52239, 525, 3093,
+        0, 0, RHT_WIDTH, 1023, 0, 0x03e52239, 525, 3093,
         0x0c150c15, 0, RHT_V_EMPTY, 0x000e0204, 512, 1024,
     };
     accu_vi_stop_scanout();
-    for (unsigned i = 1; i < sizeof setup / sizeof *setup; ++i)
+    rht_vi[1] = framebuffer & 0x1fffffffu;
+    for (unsigned i = 2; i < sizeof setup / sizeof *setup; ++i)
         if (i != 4)
             rht_vi[i] = setup[i];
     return accu_vi_start_scanout(RHT_CTL, 0, RHT_V_EMPTY);
 }
 
-static bool rht_video(unsigned mode)
+static bool rht_video(unsigned mode, uint32_t video[14])
 {
     if (!rht_wait_line(0))
         return false;
@@ -177,9 +180,9 @@ static bool rht_video(unsigned mode)
     rht_vi[10] = vertical;
     __asm__ volatile("sync" ::: "memory");
     for (unsigned i = 0; i < 14; ++i)
-        RHT_REPORT.video[mode][i] = rht_vi[i];
-    return RHT_REPORT.video[mode][0] == RHT_CTL && RHT_REPORT.video[mode][2] == RHT_WIDTH &&
-           RHT_REPORT.video[mode][9] == horizontal && RHT_REPORT.video[mode][10] == vertical;
+        video[i] = rht_vi[i];
+    return video[0] == RHT_CTL && video[2] == RHT_WIDTH &&
+           video[9] == horizontal && video[10] == vertical;
 }
 
 static unsigned rht_backing(struct rht_row *r)
@@ -394,15 +397,15 @@ static void rht_run(struct accu_result *result, unsigned repeats)
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(rht_capture);
     RHT_REPORT.before = accu_refresh_devices_busy();
-    if (RHT_REPORT.before || 4 * (rht_end - rht_image) != LRS_CODE_BYTES || !rht_configure()) {
+    if (RHT_REPORT.before || 4 * (rht_end - rht_image) != LRS_CODE_BYTES || !rht_configure(RHT_FB)) {
         RHT_REPORT.flags = BAD_SETUP;
         goto done;
     }
 
-    rht_prepare();
+    rht_prepare(RHT_FB);
     accu_install_code((void *)LRS_CODE, rht_image, LRS_CODE_BYTES);
     for (unsigned mode = 0; mode < RHT_MODES; ++mode) {
-        if (!rht_video(mode)) {
+        if (!rht_video(mode, RHT_REPORT.video[mode])) {
             RHT_REPORT.flags |= BAD_SETUP;
             goto done;
         }
@@ -454,4 +457,13 @@ done:
 }
 
 static void rht_test(struct accu_result *result) { rht_run(result, 1); }
-static void rht_full(struct accu_result *result) { rht_run(result, RHT_REPEATS); }
+
+#include "vi_primer_bank_selection.inc"
+
+static void rht_full(struct accu_result *result)
+{
+    if (accu_test_argument() == RPB_PROFILE)
+        rpb_run(result);
+    else
+        rht_run(result, RHT_REPEATS);
+}

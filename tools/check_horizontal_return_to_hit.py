@@ -52,18 +52,22 @@ def decode(data):
             expected_demand, source, OPERATIONS.index(use), spacing, state // 2, state % 2,
         ):
             raise ValueError(f"Unexpected RHT1 visit {index}")
-        stamp, edge = words[16:22], words[26:28]
-        row = dict(mode=MODES[mode], visit=visit, ordinal=ordinal, line=line,
-                   demand=demand, lead=("lw", "lwc1")[lead], op=OPERATIONS[op], gap=gap,
-                   cold=bool(cold), phase=phase, flags=words[10], clocks=words[11],
-                   first_clocks=words[12], ri=words[13:15], backing=words[15],
-                   stamp=stamp, first_stamp=words[22:25], ordered=words[25], edge=edge,
-                   beam=words[28:31], prime=words[31:34], values=words[34:38],
-                   d_pre=words[38:40], d_post=words[40:42], i_pre=words[42:47], i_post=words[47:52],
-                   opening=[(stamp[2] - value) & 0xffffffff for value in reversed(edge)])
-        row["late_service"] = mode == 2 and bool(cold) and row["clocks"] >= 80
-        packet["rows"].append(row)
+        packet["rows"].append(decode_row(words))
     return packet
+
+
+def decode_row(words):
+    mode, visit, ordinal, line, demand, lead, op, gap, cold, phase = words[:10]
+    stamp, edge = words[16:22], words[26:28]
+    return dict(mode=MODES[mode], visit=visit, ordinal=ordinal, line=line,
+                demand=demand, lead=("lw", "lwc1")[lead], op=OPERATIONS[op], gap=gap,
+                cold=bool(cold), phase=phase, flags=words[10], clocks=words[11],
+                first_clocks=words[12], ri=words[13:15], backing=words[15],
+                stamp=stamp, first_stamp=words[22:25], ordered=words[25], edge=edge,
+                beam=words[28:31], prime=words[31:34], values=words[34:38],
+                d_pre=words[38:40], d_post=words[40:42], i_pre=words[42:47], i_post=words[47:52],
+                opening=[(stamp[2] - value) & 0xffffffff for value in reversed(edge)],
+                late_service=mode == 2 and bool(cold) and words[11] >= 80)
 
 
 def summary(rows):
