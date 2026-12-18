@@ -205,11 +205,11 @@ enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484333 }; /* OH
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
-enum { OUTSIDE_GATE = 2, OVERLONG_GATE = 3, OVERLONG_LATE = 9 };
+enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_EARLY = 2 };
 static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952, [OVERLONG_LATE] = 992, 1032, 1312,
 };
-static const uint32_t onset_delays[] = {232, 472, 832, 992};
+static const uint32_t onset_delays[] = {232, 472, [ONSET_EARLY] = 832, 992};
 static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
@@ -689,6 +689,29 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
         }
 }
 
+static bool score_overlong_peak(struct accu_result *result, unsigned rows_per_visit,
+                                unsigned probe, unsigned reference, int32_t lo, int32_t hi)
+{
+    int32_t maximum = INT32_MIN;
+    for (unsigned i = 0; i < VISITS; ++i) {
+        const volatile struct sample *const a = &overlong_rows[i * rows_per_visit + probe].row.timing;
+        for (unsigned j = 0; j < VISITS; ++j) {
+            const volatile struct sample *const b = &overlong_rows[j * rows_per_visit + reference].row.timing;
+            if (a->start - a->edge_hi <= b->start - b->edge_lo &&
+                b->start - b->edge_hi <= a->start - a->edge_lo) {
+                const int32_t delta = (int32_t)(a->first_store - a->start) -
+                                      (int32_t)(b->first_store - b->start);
+                if (maximum < delta)
+                    maximum = delta;
+            }
+        }
+    }
+    if (maximum == INT32_MIN)
+        return false;
+    accu_timing_check(result, maximum, lo, hi);
+    return true;
+}
+
 static void score_overlong(struct accu_result *result, volatile typeof(storage) *report,
                            unsigned expected)
 {
@@ -701,37 +724,22 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
         const volatile struct sample *const s = &row->timing;
         if (s->target_start == VICTIM_TAG)
             accu_timing_check(result, s->first_store - s->start, 1, 1);
-        else if (!row->h_start)
+        else if (!row->h_start || row->reserved == ONSET_BEFORE)
             accu_timing_check(result, s->first_store - s->start, 23, 24);
     }
 
-    /* At +992 the just-outside gate retains a narrow first-store delay.
-     * Grade its largest matched excess over the longer 812-pixel endpoint.
-     * A reciprocal visit may miss the narrow peak. */
+    /* With the reset, the 812 endpoint delays +992 at the settled line,
+     * and +832 at the first eligible line and its successor. */
     const bool compact = expected == OVERLONG_COMPACT_TRIALS;
     const unsigned stride = compact ? OVERLONG_CUTS : STATES * OVERLONG_DELAYS;
-    const unsigned cut = compact ? 0 : CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
-    const unsigned rows_per_visit = expected / VISITS;
-    int32_t maximum = INT32_MIN;
-    for (unsigned i = 0; i < VISITS; ++i) {
-        const volatile struct sample *const a = &overlong_rows[i * rows_per_visit +
-            OUTSIDE_GATE * stride + cut].row.timing;
-        for (unsigned j = 0; j < VISITS; ++j) {
-            const volatile struct sample *const b = &overlong_rows[j * rows_per_visit +
-                OVERLONG_GATE * stride + cut].row.timing;
-            if (a->start - a->edge_hi <= b->start - b->edge_lo &&
-                b->start - b->edge_hi <= a->start - a->edge_lo) {
-                const int32_t delta = (int32_t)(a->first_store - a->start) -
-                                      (int32_t)(b->first_store - b->start);
-                if (maximum < delta)
-                    maximum = delta;
-            }
-        }
-    }
-    if (maximum == INT32_MIN)
+    const unsigned settled = compact ? 0 : CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
+    const unsigned first = OVERLONG_STEADY + OVERLONG_ONSET + CLEAN * ONSET_DELAYS + ONSET_EARLY;
+    const unsigned next = first + OVERLONG_ONSET;
+    const unsigned overlong_onset = OVERLONG_GATE * STATES * ONSET_DELAYS;
+    if (!score_overlong_peak(result, expected / VISITS, settled + OVERLONG_GATE * stride, settled, 16, 27) ||
+        (!compact && (!score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, 12, 21) ||
+                      !score_overlong_peak(result, OVERLONG_PER_VISIT, next + overlong_onset, next, 6, 18))))
         accu_exact(result, BAD_EDGE, 0);
-    else
-        accu_timing_check(result, maximum, 8, 18);
 }
 #endif
 

@@ -155,7 +155,7 @@ def timing_issues(report, refs):
         for row in report["rows"]:
             if row["state"] == "warm":
                 low, high = 1, 1
-            elif row["mode"] == "closed":
+            elif row["mode"] == "closed" or ("gate_reset" in report["rows"][0] and row["line"] == 36):
                 low, high = OVERLONG_QUIET
             else:
                 continue
@@ -163,13 +163,17 @@ def timing_issues(report, refs):
                 issues.append(f"{row['visit']}/{row['mode']}/{row['state']}/{row['deadline']}: "
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
-            groups = visits(report)
-            late = pairs(groups["outside", "clean", 992], groups["overlong", "clean", 992])
-            maximum = max((row["first_store"] for row in late), default=None)
-            if maximum is None:
-                issues.append("No matched clean +992 openings")
-            elif not 8 <= maximum <= 18:
-                issues.append(f"Outside minus overlong clean +992: {maximum:+} Count outside +8…+18")
+            for line, age, low, high in ((384, 992, 16, 27), (38, 832, 12, 21), (40, 832, 6, 18)):
+                groups = visits(report, line)
+                if not groups:
+                    continue
+                matched = pairs(groups["overlong", "clean", age], groups["closed", "clean", age])
+                maximum = max((row["first_store"] for row in matched), default=None)
+                if maximum is None:
+                    issues.append(f"Line {line}: no matched clean +{age} openings")
+                elif not low <= maximum <= high:
+                    issues.append(f"Line {line}: overlong minus closed clean +{age} "
+                                  f"{maximum:+} Count outside {low:+}…{high:+}")
         return issues
     problems = []
     ranges = distribution(report)
