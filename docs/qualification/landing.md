@@ -6211,4 +6211,19 @@ its first pass. The host suite ran 170 tests with nine optional skips.
 The initial and final transcripts, focused packets and source are archived
 with the scoped SBT1 cartridge.
 
+## RI_LATENCY continuation window
+
+Candidate `3269471e` on main `5f004629` used libdragon `e356bf3f56f7`
+with an empty test exclusion list. The tested integrated ROM SHA-256 is
+`f272457088a31f9450c636fd79443f384932e487b82eed3bba0500ebde203152`.
+The original NTSC console used an Expansion Pak, direct SummerCart64
+boot, four neutral controllers and an isolated EEPROM seed. Cold Default,
+same-boot warm `ALL` and `SHUFFLE 1` each completed 1,383 results with
+zero failures and 256 expected skips. Both explicit #2406 profiles passed
+on the same warm boot, with 300 and 624 visits. The two independent cold
+continuation packets passed 624 visits each. The host suite ran 170
+checks with nine optional skips. The archive under the scoped ROM digest
+retains calibration and scored packets, integrated transcripts and source.
+[RLD1 continuation qualification](contention.md#ri_latency-continuation-window)
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)

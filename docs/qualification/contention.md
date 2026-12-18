@@ -2446,8 +2446,9 @@ The live-minus-dry difference of differences at slots 112–118 is
 that window the conservative setting-minus-original BREAK brackets
 span −2…+20 Count, including zero. At slot 120 the two earlier
 calibration boots also observed a reciprocal seven-loop result with
-a −9 Count refill contrast. Its CPU opening overlaps the five-loop
-class. The grade retains both possible joint outcomes at that cut.
+a −9 Count refill contrast. The scored warm repeat observes both
+classes: −8 Count with seven loops and 0 Count with five loops. Their
+CPU openings intersect. The grade retains both measured joint outcomes.
 The data localize a setting-sensitive arbitration window for this
 136-byte placement. Its internal grant boundary and any linear
 relationship to the nibble remain unmeasured.
