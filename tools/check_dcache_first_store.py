@@ -27,7 +27,9 @@ LAYOUTS = {
     b"OHS1": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
     b"OHS2": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
     b"OHS3": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
+    b"OHS4": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
     b"OHC2": (OVERLONG_GATES, (), struct.Struct(">33I")),
+    b"OHC3": (OVERLONG_GATES, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -37,9 +39,9 @@ def decode(raw):
     if raw[:4] not in LAYOUTS:
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
-    onset = raw[:4] in (b"OHS2", b"OHS3")
-    reset = raw[:4] in (b"OHS3", b"OHC2")
-    compact = raw[:4] == b"OHC2"
+    onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4")
+    reset = raw[:4] in (b"OHS3", b"OHS4", b"OHC2", b"OHC3")
+    compact = raw[:4] in (b"OHC2", b"OHC3")
     if compact:
         arms = tuple((line, gate, state, age)
                      for gate, (line, state, age) in product(gates, COMPACT_CUTS))
@@ -83,8 +85,7 @@ def decode(raw):
         if reset:
             cleared, restored, clear_beam, restore_beam = words[29:33]
             if not compact or sample_line == 384:
-                if ((clear_beam & 0x3fe, restore_beam & 0x3fe) != (514, 520)
-                        or not 6000 <= elapsed(restored, cleared) < 12000):
+                if clear_beam & 0x3fe != 514 or not 6000 <= elapsed(restored, cleared) < 12000:
                     raise ValueError(f"{visit}/{gate}/{sample_line}: invalid pixel-type reset")
                 row["gate_reset"] = dict(count=[cleared, restored], beam=[clear_beam, restore_beam])
             elif any(words[29:33]):
@@ -139,11 +140,13 @@ def contrasts(report):
 def distribution(report):
     groups = defaultdict(list)
     for row in report["rows"]:
-        groups[row["mode"], row["state"]].append(row["first_store"])
-    return {f"{mode}/{state}": dict(range=[min(values), max(values)],
-                                    delayed=sum(v > QUIET[1] for v in values),
-                                    samples=len(values))
-            for (mode, state), values in groups.items()}
+        line = row.get("line", 384)
+        prefix = "" if line == 384 else f"line-{line}/"
+        groups[f"{prefix}{row['mode']}/{row['state']}"].append(row["first_store"])
+    return {case: dict(range=[min(values), max(values)],
+                       delayed=sum(v > QUIET[1] for v in values),
+                       samples=len(values))
+            for case, values in groups.items()}
 
 
 def timing_issues(report, refs):
@@ -207,8 +210,11 @@ def comparison(report, references):
         result = output[ref["sha256"]] = {}
         for line in sorted({row.get("line", 384) for row in report["rows"]}):
             reference_groups = visits(ref, line)
+            groups = visits(report, line)
+            if groups.keys() != reference_groups.keys():
+                raise ValueError(f"Reference packets must have the same cohorts for halfline {line}")
             label = "" if line == 384 else f"line-{line}/"
-            for (mode, state, phase), rows in visits(report, line).items():
+            for (mode, state, phase), rows in groups.items():
                 result[f"{label}{mode}/{state}/{phase}"] = pairs(rows, reference_groups[mode, state, phase])
     return output
 

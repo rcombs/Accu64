@@ -201,7 +201,7 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485333, OVERLONG_COMPACT_MAGIC = 0x4f484332 }; /* OHS3 / OHC2 */
+enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484333 }; /* OHS4 / OHC3 */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
@@ -254,26 +254,26 @@ static void sample_refresh(volatile struct refresh_cut *cut)
     cut->high = TICKS_READ();
 }
 
-static bool clear_overlong_gate(volatile struct overlong_setup *setup)
+static bool program_overlong_gate(uint32_t horizontal, volatile struct overlong_setup *setup)
 {
     /* Clear a retained horizontal fetch aperture using the same pixel-type
-     * reset in every arm. Both cuts are outside the fixed vertical window. */
+     * reset in every arm. Use Count while the video output is disabled. */
     if (!wait_line(514))
         return false;
+    setup->closed_beam = vi[4];
     vi[9] = 0;
     vi[0] = VI_CONTROL & ~3u;
     fence();
-    setup->clear = TICKS_READ();
-    setup->closed_beam = vi[4];
-    if ((vi[0] & 3) || vi[9] || !wait_line(520))
-        return false;
+    const uint32_t clear = TICKS_READ();
+    setup->clear = clear;
+    while (TICKS_READ() - clear < 8940) {}
+    vi[9] = horizontal;
     vi[0] = VI_CONTROL;
     fence();
     setup->restore = TICKS_READ();
     setup->restored_beam = vi[4];
-    return vi[0] == VI_CONTROL && vi[9] == 0 &&
-           (setup->closed_beam & 0x3fe) == 514 && (setup->restored_beam & 0x3fe) == 520 &&
-           setup->restore - setup->clear >= 6000;
+    return vi[0] == VI_CONTROL && vi[9] == horizontal &&
+           (setup->closed_beam & 0x3fe) == 514 && wait_line(0);
 }
 
 #define scale_rows ((volatile struct scale_trial *)UncachedAddr( \
@@ -390,13 +390,12 @@ static unsigned measure(volatile struct row *r,
 #ifndef ZERO_FIRST_STORE
     const uint32_t h = gate[mode];
 #else
-    if (program_gate)
+    if (program_gate && overlong) {
+        if (!program_overlong_gate(h, &overlong->setup))
+            return BAD_VIDEO;
+    } else if (program_gate)
 #endif
     {
-#ifdef ZERO_FIRST_STORE
-        if (overlong && !clear_overlong_gate(&overlong->setup))
-            return BAD_VIDEO;
-#endif
         if (!wait_line(522))
             return BAD_VIDEO;
 #ifdef ZERO_ORIGIN
@@ -663,6 +662,8 @@ static void measure_overlong(volatile typeof(storage) *report)
             const unsigned age = delays[cell % phases];
             measure_overlong_arm(report, visit * OVERLONG_PER_VISIT + arm, mode, state, age,
                                  line, true);
+            if (report->failures)
+                return;
         }
 }
 
@@ -682,6 +683,8 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
                     if (ticks < 74000 || ticks > 93000)
                         report->failures |= BAD_EDGE;
                 }
+                if (report->failures)
+                    return;
             }
         }
 }
