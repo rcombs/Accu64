@@ -1394,6 +1394,7 @@
     {"id": 2419, "name": "cpu.clean-sw-return-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2420, "name": "cpu.icache-victim-vs-prime (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2421, "name": "vi.register-load-use (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2422, "name": "vi.register-poll-stalls (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2422, "name": "vi.register-poll-stalls (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2423, "name": "cpu.dcache-maintenance.delta (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
