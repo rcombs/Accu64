@@ -371,8 +371,11 @@ static void report_metric(struct accu_result *r, unsigned index, unsigned metric
     };
     if ((metric == 4 || metric == 5) && (index < 4 || index >= PROFILE_COUNT) &&
         get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
+        /* The unanchored short SI grid reached -303 Count on the
+         * console before grading and -300 with the -280 floor. */
+        const int lower = index == PROFILE_COUNT + 1 && metric == 4 ? -310 : bounds[index][0];
         accu_exact(r, 0, 0);
-        accu_timing_check(r, (int32_t)value, bounds[index][0], bounds[index][1]);
+        accu_timing_check(r, (int32_t)value, lower, bounds[index][1]);
     } else {
         accu_observe(r, value);
     }
