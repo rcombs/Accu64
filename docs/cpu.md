@@ -2893,7 +2893,7 @@ and 0 PClocks. The dirty-victim recovery and exposed dependency after
 the refill are measured separately.
 [VR4300 manual §§4.6.5–4.6.7](https://hack64.net/docs/VR43XX.pdf#page=110) ·
 [§4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
-[§11.4](https://hack64.net/docs/VR43XX.pdf#page=280)
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
 ```sh
 # Send RUN 2413 followed by RAW 2413, or select the cold mailbox.
