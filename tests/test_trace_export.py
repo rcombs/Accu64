@@ -56,7 +56,7 @@ int test_failure_capture(void) {
     accu_probe_capture(124, scratch, 4);
     struct accu_raw_capture raw = accu_probe_current(&other_test);
     if (raw.id != 124 || raw.data != scratch || raw.bytes != 4) return 1;
-    struct accu_failure_trace *first = accu_failure_reserve(other_test.id, raw.bytes, 1024);
+    struct accu_failure_trace *first = accu_failure_reserve(other_test.id, raw.bytes);
     if (!first) return 2;
     memcpy(first->data, raw.data, raw.bytes);
     memset(scratch, 'x', sizeof scratch);
@@ -64,12 +64,14 @@ int test_failure_capture(void) {
     if (accu_probe_current(&other_test).data || accu_probe_data(124, &bytes) != scratch) return 3;
     raw = accu_probe_current(&boot_test);
     if (raw.id != boot_test.id || raw.bytes != 4 || memcmp(raw.data, "BOOT", 4)) return 4;
-    if (accu_failure_reserve(other_test.id, 4, 1024) ||
-        accu_failure_reserve(boot_test.id, 1024, 1024)) return 5;
-    struct accu_failure_trace *second = accu_failure_reserve(boot_test.id, 4, 1024);
+    if (accu_failure_reserve(boot_test.id, SIZE_MAX)) return 5;
+    struct accu_failure_trace *second = accu_failure_reserve(boot_test.id, 4);
+    struct accu_failure_trace *repeat = accu_failure_reserve(other_test.id, 4);
     accu_probe_clear();
-    if (!second || accu_failure_first() != first || first->next != second ||
-        accu_failure_find(boot_test.id) != second ||
+    if (!second || !repeat || accu_failure_first() != first || first->next != second ||
+        second->next != repeat || accu_failure_find(boot_test.id, 0) != second ||
+        accu_failure_count(other_test.id) != 2 || accu_failure_find(other_test.id, 1) != repeat ||
+        accu_failure_find(other_test.id, 2) ||
         memcmp(first->data, "DATA", 4) || accu_probe_data(124, &bytes)) return 6;
     return 0;
 }
@@ -108,7 +110,7 @@ int test_failure_verdict(void) {
         cls.lib.accu_datamatrix.restype = ctypes.c_bool
         cls.addClassCleanup(cls.lib.accu_trace_stream_close)
 
-    def test_first_failure_survives_scratch_reuse_and_repeat(self):
+    def test_failure_history_survives_scratch_reuse_and_repeat(self):
         self.assertEqual(self.lib.test_failure_capture(), 0)
 
     def test_automatic_failure_export_uses_verdict(self):

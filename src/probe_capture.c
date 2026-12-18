@@ -45,29 +45,35 @@ struct accu_raw_capture accu_probe_current(const struct accu_test *test)
     return current ? last : (struct accu_raw_capture){0};
 }
 
-/* Keep the first failing payload per row for this boot. The working capture
- * can live in shared scratch, so saving its pointer would lose the evidence. */
+/* Keep failed attempts in execution order until reboot. Working captures can
+ * live in shared scratch, so saving their pointers would lose the evidence. */
 static struct accu_failure_trace *first_failure;
 static struct accu_failure_trace **next_failure = &first_failure;
-static size_t failure_bytes;
 
 const struct accu_failure_trace *accu_failure_first(void)
 {
     return first_failure;
 }
 
-const struct accu_failure_trace *accu_failure_find(unsigned id)
+unsigned accu_failure_count(unsigned id)
+{
+    unsigned count = 0;
+    for (const struct accu_failure_trace *trace = first_failure; trace; trace = trace->next)
+        count += trace->id == id;
+    return count;
+}
+
+const struct accu_failure_trace *accu_failure_find(unsigned id, unsigned occurrence)
 {
     for (const struct accu_failure_trace *trace = first_failure; trace; trace = trace->next)
-        if (trace->id == id)
+        if (trace->id == id && !occurrence--)
             return trace;
     return NULL;
 }
 
-struct accu_failure_trace *accu_failure_reserve(unsigned id, size_t bytes, size_t budget)
+struct accu_failure_trace *accu_failure_reserve(unsigned id, size_t bytes)
 {
-    if (bytes > budget || sizeof(struct accu_failure_trace) > budget - bytes ||
-        failure_bytes > budget - bytes - sizeof(struct accu_failure_trace) || accu_failure_find(id))
+    if (!bytes || bytes > SIZE_MAX - sizeof(struct accu_failure_trace))
         return NULL;
     const size_t allocation = sizeof(struct accu_failure_trace) + bytes;
     struct accu_failure_trace *trace = malloc(allocation);
@@ -76,6 +82,5 @@ struct accu_failure_trace *accu_failure_reserve(unsigned id, size_t bytes, size_
     *trace = (struct accu_failure_trace){.id = id, .bytes = bytes};
     *next_failure = trace;
     next_failure = &trace->next;
-    failure_bytes += allocation;
     return trace;
 }

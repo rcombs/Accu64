@@ -285,8 +285,9 @@ struct accu_failure_trace {
 };
 
 const struct accu_failure_trace *accu_failure_first(void);
-const struct accu_failure_trace *accu_failure_find(unsigned id);
-struct accu_failure_trace *accu_failure_reserve(unsigned id, size_t bytes, size_t budget);
+unsigned accu_failure_count(unsigned id);
+const struct accu_failure_trace *accu_failure_find(unsigned id, unsigned occurrence);
+struct accu_failure_trace *accu_failure_reserve(unsigned id, size_t bytes);
 extern uint32_t accu_load_pipe_plan;
 bool accu_load_pipe_select_plan(uint32_t);
 

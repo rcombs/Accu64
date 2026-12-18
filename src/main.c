@@ -22,6 +22,8 @@
 #include <assert.h>
 #include <inttypes.h>
 #include <libdragon.h>
+#include <limits.h>
+#include <malloc.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,7 +82,7 @@ static bool pads_running;
 static bool fast_mode;
 static struct accu_export_identity export_identity;
 static bool choosing_set, choosing_option;
-static unsigned selected_option, option_count;
+static unsigned selected_option, option_count, option_failures;
 static struct accu_run_form parameter_form;
 static bool choosing_parameters, editing_parameter;
 static unsigned parameter_row, parameter_place;
@@ -237,11 +239,15 @@ static void clear_idle_pi_interrupt(void)
     }
 }
 
+static unsigned display_buffers(void)
+{
+    return get_memory_size() <= ACCU_BASE_RAM_BYTES ? 1 : 2;
+}
+
 static void init_display(void)
 {
     presented_screen = NULL;
-    unsigned framebuffers = get_memory_size() <= ACCU_BASE_RAM_BYTES ? 1 : 2;
-    display_init(RESOLUTION_320x240, DEPTH_16_BPP, framebuffers, GAMMA_NONE, FILTERS_RESAMPLE);
+    display_init(RESOLUTION_320x240, DEPTH_16_BPP, display_buffers(), GAMMA_NONE, FILTERS_RESAMPLE);
 }
 
 static __attribute__((noinline)) void write_progress(const char *stage, unsigned value)
@@ -258,7 +264,7 @@ static inline void progress(const char *stage, unsigned value)
         write_progress(stage, value);
 }
 
-static void capture_failure(const struct accu_row *);
+static void capture_failure(const struct accu_row *, bool display_pending);
 static void flush_failure_traces(void);
 
 static __attribute__((always_inline)) inline void run_range_impl(
@@ -367,7 +373,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
         } else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
         if (failure_logging && accu_row_failed(&rows[i]))
-            capture_failure(&rows[i]);
+            capture_failure(&rows[i], !pads_running || reopen_display);
         if (trace_progress && (!quiet_bus || available))
             progress("TEST END", id);
     }
@@ -612,16 +618,35 @@ static FAILURE_EXPORT void write_failure_trace(const struct accu_failure_trace *
     write_failure_payload(&chunk, trace->raw_id, trace->data, trace->bytes);
 }
 
-static FAILURE_EXPORT void capture_failure(const struct accu_row *row)
+static FAILURE_EXPORT struct accu_failure_trace *retain_failure(unsigned id, size_t bytes, bool display_pending)
+{
+    if (!display_pending)
+        return accu_failure_reserve(id, bytes);
+
+    /* The cold batch and some targeted tests run with the display closed.
+     * Hold the allocations display_init needs while claiming trace storage. */
+    const unsigned buffers = display_buffers();
+    void *const surfaces = malloc(buffers * sizeof(surface_t));
+    void *const first = surfaces ? memalign(64, 320 * 240 * sizeof(uint16_t)) : NULL;
+    void *const second = first && buffers == 2 ? memalign(64, 320 * 240 * sizeof(uint16_t)) : NULL;
+    struct accu_failure_trace *saved = NULL;
+    if (first && (buffers == 1 || second))
+        saved = accu_failure_reserve(id, bytes);
+    free(second);
+    free(first);
+    free(surfaces);
+    return saved;
+}
+
+static FAILURE_EXPORT void capture_failure(const struct accu_row *row, bool display_pending)
 {
     const struct accu_raw_capture raw = accu_probe_current(row->test);
     const unsigned id = row->test->id;
     const unsigned raw_id = raw.data && raw.bytes ? raw.id : 0;
     const uint32_t argument = accu_test_argument();
-    const size_t budget = get_memory_size() > ACCU_BASE_RAM_BYTES ? 256 * 1024 : 16 * 1024;
     uint32_t crc = 0;
     const size_t bytes = raw_id ? raw.bytes : accu_text_export(emit_test_text, (void *)row, 0, NULL, 0, &crc);
-    struct accu_failure_trace *saved = accu_failure_reserve(id, bytes, budget);
+    struct accu_failure_trace *saved = retain_failure(id, bytes, display_pending);
     if (saved) {
         saved->generation = failure_generation;
         saved->argument = argument;
@@ -635,8 +660,8 @@ static FAILURE_EXPORT void capture_failure(const struct accu_row *row)
         }
         saved->crc = crc;
     } else if (usb_available || isviewer_available) {
-        /* A repeat or a capture larger than the retention budget must be
-         * sent before the next case can reuse its scratch. */
+        /* Without space for a copy, send the payload before the next case
+         * can reuse its scratch. */
         struct text_chunk chunk = {0};
         if (raw_id)
             crc = accu_report_crc32(raw.data, bytes);
@@ -665,8 +690,14 @@ static FAILURE_EXPORT void request_failure_trace(const char *digits)
 {
     char *end;
     const unsigned long id = strtoul(digits, &end, 10);
-    const struct accu_failure_trace *trace = *digits >= '0' && *digits <= '9' &&
-        !*end && id <= UINT16_MAX ? accu_failure_find(id) : NULL;
+    unsigned long occurrence = 1;
+    bool valid = *digits >= '0' && *digits <= '9' && id <= UINT16_MAX;
+    if (*end == ' ') {
+        digits = end + 1;
+        occurrence = strtoul(digits, &end, 10);
+        valid &= *digits >= '0' && *digits <= '9' && occurrence > 0 && occurrence <= UINT_MAX;
+    }
+    const struct accu_failure_trace *trace = valid && !*end ? accu_failure_find(id, occurrence - 1) : NULL;
     if (trace) {
         write_failure_trace(trace);
     } else {
@@ -1366,16 +1397,17 @@ static void render(surface_t *screen)
         draw_text(screen, &style, 10, 10, style.label, "Accu64   TEST OPTIONS");
         char label[48], parameter[24];
         const struct accu_test *test = rows[selected].test;
-        const bool has_failure = accu_failure_find(test->id) != NULL;
-        const unsigned settings = 3 + has_failure;
+        const unsigned settings = 3 + option_failures;
         const unsigned first = selected_option / 7 * 7;
         for (unsigned item = first; item < option_count && item < first + 7; ++item) {
             const char *name;
             if (item < 3) {
                 static const char *const actions[] = {"Run default", "Text diagnostics", "Raw capture"};
                 snprintf(label, sizeof label, "%s", actions[item]);
-            } else if (item == 3 && has_failure)
-                snprintf(label, sizeof label, "First failure");
+            } else if (item < settings) {
+                const struct accu_failure_trace *failure = accu_failure_find(test->id, item - 3);
+                snprintf(label, sizeof label, "Failure %u (run %" PRIu32 ")", item - 2, failure->generation);
+            }
             else if (item == settings && test->options)
                 snprintf(label, sizeof label, "Configure run...");
             else if (accu_test_option(test,
@@ -1981,7 +2013,8 @@ static void open_options(void)
 {
     selected_option = 0;
     const bool form = rows[selected].test->options != NULL;
-    const unsigned first_variant = 3 + (accu_failure_find(rows[selected].test->id) != NULL) + form;
+    option_failures = accu_failure_count(rows[selected].test->id);
+    const unsigned first_variant = 3 + option_failures + form;
     option_count = first_variant;
     char parameter[24];
     const char *name;
@@ -1996,8 +2029,7 @@ static __attribute__((noinline)) void choose_option(void)
 {
     const struct accu_test *test = rows[selected].test;
     const struct accu_run_schema *schema = test->options;
-    const struct accu_failure_trace *failure = accu_failure_find(test->id);
-    const unsigned settings = 3 + (failure != NULL);
+    const unsigned settings = 3 + option_failures;
     if (schema && selected_option == settings) {
         if (parameter_form.schema != schema)
             accu_run_form_init(&parameter_form, schema);
@@ -2016,8 +2048,8 @@ static __attribute__((noinline)) void choose_option(void)
             open_trace(rows[selected].test->id, data, bytes, "raw");
         else
             show_text_trace(selected);
-    } else if (selected_option == 3 && failure) {
-        open_failure_trace(failure);
+    } else if (selected_option >= 3 && selected_option < settings) {
+        open_failure_trace(accu_failure_find(test->id, selected_option - 3));
     } else {
         char parameter[24];
         const char *name;
