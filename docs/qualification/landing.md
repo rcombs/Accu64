@@ -6317,4 +6317,39 @@ SBQ1 overlay is identical between the initial and repaired integrated
 builds. The host suite ran 170 checks with nine optional skips.
 [ADR1 aperture evidence](cpu.md#adr1-phase-2-long-walk-calibration)
 
+## Sustained word stores and adjacent dirty-replacement calibration
+
+DWS1 and the ADR1 repair were tested together at `bcbf41bc` on
+main `b610d4ad` with libdragon `e356bf3f56f7` and no test
+exclusions. The integrated ROM SHA-256 is
+`71dac87833e99fc62b369be039d0ebcf15a5d86175f2b94098ba0bf710aad673`.
+Cold Default, warm ALL and SHUFFLE 1 each reported 1,384 rows,
+zero failures and 256 expected skips on the same original NTSC
+console with a direct SummerCart64 boot and Expansion Pak.
+The focused DWS1 repeat took 161.58 ms and completed 16 visits.
+The original #1472 WVS1 control passed all 160 visits. The host
+suite ran 170 checks with nine optional skips.
+The final #1589 run passed all 32 focused repeats of 420 visits,
+alternating the #1588 predecessor with back-to-back #1589. The
+9,058-clock value was retained in the intermediate packet.
+
+DWS1 adds a Default check for continuous cached stores during
+scanout and a cold reciprocal profile through D-cache index wrap.
+The initial integration passed cold Default and warm ALL. Its
+reordered run measured a late-minus-early change of −22 Count at
+1,024 lines against an upper bound of −23. Default may use different
+eligible scanlines, so it includes the measured beam-edge bracket
+uncertainty in this check and still requires a negative change.
+The full profile uses the fixed line and its original timing bounds.
+
+The matched baseline also reproduced a warm #1589 dirty-walk
+contrast of +4,256 CPU clocks against +4,249…+4,255. A focused repeat
+of the first combined candidate reproduced the 9,058-clock result
+at phase 1, overlapping the earlier phase-2 capture. The
+[ADR1 aperture calibration](cpu.md#adr1-long-walk-refresh-aperture)
+now uses the common measured opening and the same clean and RI
+endpoint guards. The timed sampler is shared by both grades.
+
+[DWS1 fixture qualification](memory.md#sustained-dense-word-stores-under-scanout)
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)

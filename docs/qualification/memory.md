@@ -3271,3 +3271,72 @@ The exact reference lock is
 `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`. The addressed handoff SHA-256 is
 `ebaf69574e7ae316a596290483cc8dc057b4fdfe971936b9a734281c4b46d71b`. The cartridge, raw packets and signed comparisons are
 under `Accu64Validation/runs/da3428fd24203bc82b2a9599513b3f42932ec60ab066c529bd222ea374a15469/`.
+
+## Sustained dense word stores under scanout
+
+The [#2415 DWS1 fixture](../memory.md#sustained-dense-word-stores-under-scanout)
+uses source revision `bcbf41bc` on main `b610d4ad` with libdragon
+`e356bf3f56f7`. The candidate ROM SHA-256 is
+`71dac87833e99fc62b369be039d0ebcf15a5d86175f2b94098ba0bf710aad673`,
+and the cold full-profile ROM is
+`ec31b58e736c37ea72c5093a5daced148d703482e1302771ca2cc945a0c30681`.
+Two independent ROM-direct NTSC SummerCart64 boots with an
+Expansion Pak and more than 90 seconds off passed all 80 visits
+and all in-ROM timing checks. Each boot produced 20 quartets with
+intersecting opening apertures at VI_CURRENT 192. The timed loop
+starts at `0x801d016c` in both packets.
+
+The ranges below pool the dense and single-store arms, each
+compared against its matching closed run. Values are CP0 Count
+from the opening stamp through the closing issue-loop stamp.
+
+| Lines | Early closed | Early visible minus closed | Late closed | Late visible minus closed |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 2,263…2,270 | +315…+324 | 2,296…2,299 | +281…+295 |
+| 128 | 4,579…4,586 | +600…+618 | 4,608…4,616 | +583…+599 |
+| 256 | 9,205…9,215 | +1,197…+1,213 | 9,173…9,180 | +1,234…+1,244 |
+| 512 | 18,390…18,400 | +2,507…+2,527 | 18,410…18,417 | +2,443…+2,455 |
+| 1,024 | 36,758…36,769 | +5,030…+5,042 | 36,778…36,787 | +4,972…+4,989 |
+
+With matched openings, subtracting the 512-line prefix from
+the 1,024-line prefix gives +2,506…+2,546 Count of additional
+visible cost as the stream evicts its own earlier stores.
+The same 1,024-line workload changes its visible-minus-closed
+contrast by −61…−47 Count when launched late. At 256 lines,
+it changes by +27…+44 Count and the visible observer crosses four
+lines at the late gate versus three at the early gate.
+The dense-minus-single issue difference is −12…+12 Count
+across the full matrix. SYNC closes one Count after the issue
+stamp in every visit. The ordered witness bound, which includes
+the intervening beam observation, closes 34…54 Count after it.
+The packet retains the independent Count and data witnesses.
+
+The separate scanout plane and both buffer guards passed. The
+target and original victim share the low D-cache index bits at
+`0x406000` and `0x402000`. The original victim stays fixed as the
+continuous target walks across `0x408000`, where target stores
+start to evict the first half. The test checked the evicted
+prefix in RDRAM before explicit writeback of the remaining lines.
+
+Both selected engines under reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`
+complete all 80 functional visits and overlap all 40 console
+quartets across both boots. At 512 lines the Ares visible
+issue span is 386…444 Count early, with closed 9…35 late.
+At 1,024 lines its visible span is 804…847 early and closed
+71…99 late. Mupen's visible span is 4,405…4,463 Count late
+at 512 lines and 8,866…8,910 late at 1,024 lines. The archive
+retains the paired signed intervals, phase shifts and exact
+component identities.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `dfb636f883ceea7d83eb341a2908fe470b7274fc5f4aa862b535332858d014c4` |
+| N64 B | `e98c151f5aa64e0f8cc18ff379add1d2b4b4886d3a2bd1d472d6b4f9c0de9475` |
+| Ares | `fd08a6d15454cba2848eed6e363cb37c575d094f62eba95459c86c2e88567149` |
+| Mupen | `fb683957c206352ccb6031ee51592a00df10cd843ed97bca07bfb13be1523a35` |
+
+The addressed handoff SHA-256 is
+`0390894769a216ffbc8c3d735e9d39e6db2dbb9a4d2c5f8eac9ede65a4759f9e`.
+The scope ROM, ELF, decoder and packets are indexed under
+`Accu64Validation/runs/ec31b58e736c37ea72c5093a5daced148d703482e1302771ca2cc945a0c30681/`.
