@@ -10821,6 +10821,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 lcp3.z64 1549
 python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
 ```
 
+### LCP4 LoadBlock SP donor placement
+
+Select **rdp.loadblock-sp-bank-placement** (#2425) on an NTSC console
+with the Expansion Pak. The full scope is parameter 1. It repeats
+LCP3's four 2,048-byte mapped uploads at DXT 256 and their slot-masked
+partners, with warm or continuously refilling CPU and local or incoming
+SP. The original LCP3 spacing case remains separately selectable.
+
+The 40 incoming rows begin at `0x460000` in the CPU aliases' 1 MiB
+address region, `0x240000` in base RDRAM, or `0x560000` in the texture
+source's 1 MiB region. All three start at offset zero within a 2 KiB
+page, with 512-byte stride and identical 320-byte payloads in the same
+order. The texture source remains `0x57d1c8`. The comparison groups
+addresses by their physical locations and leaves internal bank mapping
+open. The RSP length, count and skip fields and the local destination
+are independent of the donor address.
+[Nintendo RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The full scope retains reciprocal visits for the original observers
+and two independent register-only CPU cuts, targeted 3,000 and
+8,200 Count after the programmed release. The cuts change the
+sampler's deadline immediate at the same PC. The quiet full-window
+visits keep LCP3's original deadline. Compare the actual release
+and CPU close brackets to the separate raw SP interrupt visit before
+interpreting either short window. The packet retains completed CPU
+loads and implied clean refills, SP reads and overruns for both
+upload and mask, VI and RI snapshots, and settled donor, DMEM, texture,
+surface and ACK guards. The full scanout buffer is checked in eight
+sequential slices outside the timing windows.
+
+Default runs eight quiet visits. It compares full-rate CPU refills with
+local and active SP for all three donors, and runs the original masked
+and warm-upload controls. The guest scores signed CPU refill and TMEM
+contrasts, including the change in the SP surcharge between placements.
+The full scope also scores the mask-adjusted joint interaction.
+
+The decoder pairs each donor's SP-minus-local result and subtracts
+the original placement's contrast only at a common END and release
+aperture. For full visits it also retains the upload-minus-mask
+interaction after subtracting the CPU-only and SP-only costs.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lcp4.z64 2425 1
+python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
+```
+
 ### QRV1 queued draw row visibility
 
 Select **rdp.queued-draw-row-visibility** on demand or send `RUN 1547`
