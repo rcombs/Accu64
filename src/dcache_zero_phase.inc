@@ -750,7 +750,11 @@ static void test(struct accu_result *result)
 #endif
 {
     if (get_tv_type() != TV_NTSC) {
+#ifdef ZERO_FIRST_STORE
+        accu_skip(result, compact ? ACCU_SKIP_TV_REGION : ACCU_SKIP_TARGETED);
+#else
         accu_skip(result, ACCU_SKIP_TARGETED);
+#endif
         return;
     }
 #ifdef ZERO_VICTIM
