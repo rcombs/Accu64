@@ -2898,3 +2898,4 @@ python3 -B tools/check_icache_victim_prime.py --json ivp1.bin
 `RUN 2420` and `RAW 2420` expose the same packet. The decoder reports
 signed contrasts for intersecting beam brackets at the same actual
 opening phase, alongside the absolute times for every arm.
+[Original-console calibration](qualification/cpu.md#ivp1-i-cache-victim-and-last-rdram-page)

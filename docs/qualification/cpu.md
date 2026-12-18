@@ -3730,3 +3730,51 @@ indexed under
 `Accu64Validation/runs/af574d046254e438c85e22e444f343541f47a60f96a8128fd4c5112e298de1ed/`.
 
 [Full-suite landing gate](landing.md#icl1-closed-line-instruction-refill)
+
+## IVP1 I-cache victim and last RDRAM page
+
+The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
+primes physical `0x1a0500` or `0x1a0d00` before one jump into the
+same target I-cache line at `0x1a0400`. This table gives the complete
+opening-to-return interval in CPU cycles. All three entry offsets and
+all prepared tags share the indicated timing band.
+
+| Prepared index | Target-page prime | Other-page prime |
+| --- | ---: | ---: |
+| Resident target | 6 | 6 |
+| Same 1 MiB region victim | 49 | 56–57 |
+| Other 1 MiB region victim | 49 | 56–57 |
+| Invalid | 49 | 56–57 |
+
+At matching demand phases and intersecting beam brackets, the
+other-page prime adds +7…+8 CPU cycles to misses and zero to hits.
+The uncached prime itself takes 21–22 CP0 Count in either placement.
+At each matched same-prime opening, changing the discarded tag or
+changing the entry from byte 0 to 8 or 24 changes the measured interval
+by zero. Both Count halves are present for all treatment cells.
+These results cover one physical target and the closed-H late window.
+
+Two independent direct NTSC SummerCart64 boots passed 288 visits
+each. The measured openings span +827…+862 Count from the beam
+edge. Six programmed prime phases produce four observed demand
+residues, 0, 2, 3 and 5 modulo six CPU cycles.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `9cffd2457d6c8dba126464badb6b4fc438b2fc64f19995a2d2780e0b9217ba60` |
+| N64 B | `11f3af942574c1dcd515d7879d2e79f66ec0d78379a69493cd3aedf7aa1d322b` |
+
+The addressed request SHA-256 is
+`fd2e569e17790da7cf2c73455afb166309e19ced0f2a6b21e9a22af95c659756`.
+The cold scope ROM SHA-256 is
+`ab3e61b6f295170c29d9307df3c4263feabfd2c9fe5f0cac7cb1ceb66d07e216`.
+Selected reference lock
+`e0b6a88e50c1758d246683c20e09bfc89a42af8ca7ffe9c86ac8e5168d4af9d0`
+produces the same six-cycle warm controls and verifies the tags,
+data, and aperture on all 288 visits in each engine. Ares gives
+49 cycles at byte 0 and 54 at bytes 8 and 24, for both prime
+pages. Mupen gives 54 cycles at all three entries and both
+prime pages. The page contrast is zero in both engines. The prime
+itself takes 18–22 Count in Ares and 1–2 Count in Mupen.
+
+[Combined original-console qualification](landing.md#combined-icl1-closed-line-and-ivp1-page-prime-qualification)

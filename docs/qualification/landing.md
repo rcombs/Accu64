@@ -6278,4 +6278,21 @@ The existing IDL1 #1513:2 profile passed all 488 visits on the same
 warm console boot. The host suite ran 170 tests with nine optional skips.
 [ICL1 scope qualification](cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
 
+## Combined ICL1 closed-line and IVP1 page-prime qualification
+
+Candidate `3c8900f9` on main `03e3c64c` used the pinned libdragon
+`e356bf3f56f7` and the empty test-exclusion list. Its integrated
+ROM SHA-256 is
+`25d95c0580c1034eb40ec4323761068a89f94385ac61bbfe5451970bd039d2db`.
+The NTSC console used direct SummerCart64 boot, an Expansion Pak,
+four neutral controllers and an isolated 4 Kbit EEPROM seed.
+
+Cold Default, warm ALL and SHUFFLE 1 each reported 1,388 rows with
+zero failures and 256 expected skips. All 1,386 existing verdicts
+agree with the archived exact-main qualification. The focused
+IVP1 run passed 288 visits in 62.92 ms between progress markers.
+The same console session also passed the 128-visit ICL1 and
+488-visit IDL1 holds. The host suite ran 170 tests with nine
+optional skips. [IVP1 cold scope](cpu.md#ivp1-i-cache-victim-and-last-rdram-page)
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
