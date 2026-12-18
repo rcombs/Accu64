@@ -3639,3 +3639,94 @@ relative to console. Ares raises the miss-minus-hit value by 31
 cycles at gap 1 and leaves it constant through gap 6. Mupen's
 miss-minus-hit value is constant at every gap. Their equal-slot
 four-SW interactions are −32 and 0 cycles, respectively.
+
+## Demand I-cache refill across a closed VI line
+
+Two independent 90-second-off ROM-direct NTSC SummerCart64 boots
+with an Expansion Pak passed all 128 ICL1 visits and the in-ROM
+timing grade. The [#2414 fixture](../cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
+used source revision `f5b714c0` on main `b610d4ad`, with
+libdragon `e356bf3f56f7`.
+The graded candidate ROM is
+`ba33aadb5674c0c511df58d2a53ef2812853fe0899fa7ff0eba3545c5d331e72`.
+The exact cold scope ROM is
+`af574d046254e438c85e22e444f343541f47a60f96a8128fd4c5112e298de1ed`.
+
+All 32 quartets per boot overlap in actual beam-opening age.
+The intervals below subtract the late collision-minus-relocation
+penalty in the same placement, V mode and reciprocal visit.
+The V column subtracts the empty-V penalty from the passing-V
+penalty within the immediate aperture.
+
+| Cut | Opening from line edge (Count) | Empty V increment | Passing V increment | Passing minus empty |
+| --- | ---: | ---: | ---: | ---: |
+| One pair before the early window | −120…−87 | −1…+1 | −1…+1 | −2…+1 |
+| One pair immediately before the edge | −40…−7 | +27…+36 | +45…+58 | +14…+27 |
+| One pair just after the edge | +13…+42 | +5…+13 | +20…+31 | +14…+19 |
+| One pair after the early window | +55…+84 | 0 | −1…+1 | −1…0 |
+| Sixteen pairs crossing the edge | −432…−416 | +23…+39 | +49…+53 | +12…+27 |
+
+Both helper lines remain resident at the relocated placement. The
+relocated sixteen-pair arms finish before the edge at the same
+launch phases as the colliding train. The separate late sixteen-pair
+control finishes within its starting line for both placements. Its
+collision penalty is +800…+802 Count near and +706…+708 far.
+The late one-pair penalty is +50…+51 near and +47 far. Moving the
+helper entry from byte zero to byte 24 at the late one-pair gate
+changes the excess by −1…+1 Count.
+
+The runner is installed at `0x801a8000` with the opening stamp,
+first call, and closing stamp at `0x801a8100`, `0x801a810c`, and
+`0x801a8128` in both packets. These are the same scratch PCs
+used by IDL1.
+
+The pre-edge row can interpolate the line edge from its two
+neighboring hardware observations. The packet retains the original
+brackets and marks which edge is interpolated. The RI snapshots
+record endpoints. ICL1 keeps refresh enabled in all arms.
+[The separate #1456 branch comparison](#branch-demand-with-matched-refresh-and-vi-windows)
+isolates a bounded refresh pause with an empty AI queue.
+
+Calibration retained a +36 Count near-placement post-edge V
+contrast on two boots above the original +32 bound. Cold Default
+also reached +36 far against +35, and the original complete case
+took 280.08 ms in a warm repeat. All existing rows agreed with
+the exact earlier-main baseline in cold, warm and reordered
+comparisons. The first continuous-beam revision still missed
+whole fields while reinstalling the helper images at phase
+boundaries. The final schedule reserves an eight-halfline gap
+there and flags any intra-mode wait over 2 ms.
+
+One cold calibration visit at the final scanline placements
+had zero far empty-V increment immediately before the line edge
+and +56 Count with V passing. Its matched aperture intersects the
+other early visits. At the edge and across the train, the final
+grade allows for half the widest opening bracket in each quartet.
+It scores the per-mode increments, positive V contribution, and
+positive empty-V train increment. The earlier calibration ROMs
+and packets retain the observed variation and their timing grades.
+
+The two sealed references under lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`
+both returned all 128 functional visits. Each overlaps all 64
+console quartets across both boots. Their immediate pre-edge and
+post-edge V contrasts are zero. The console adds +12…+27 Count
+of V effect on the crossing train, while the native crossing
+contrasts remain within two Count. Ares's in-ROM worst result is
++687 against +799…+803 Count for the late near train. Mupen's is
++768 against +706…+709 Count for the late far train.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `4cf006007e80f00e64311aafc8e0ec3583ce61cc395a9ff3a62f435f3069a7bb` |
+| N64 B | `65f8d3525ba2f44fc1a43b0ebc550ef084543c3d58d46f0d5d69499808df291f` |
+| Ares | `7725b396257032bf919dc8487ccbcbcfaeab0e4387e5830fdaaad8a299314425` |
+| Mupen | `08fe9771d35c42245cec41f557c6b3084b3d64dabfb6899b76fc43f102998d7a` |
+
+The addressed handoff SHA-256 is
+`ba1e4dd648f144d7653e71f173a77375e6fe60cd68cbf2dae7ba8de137ba553f`.
+The scope ROM, ELF, decoder, raw packets and signed comparisons are
+indexed under
+`Accu64Validation/runs/af574d046254e438c85e22e444f343541f47a60f96a8128fd4c5112e298de1ed/`.
+
+[Full-suite landing gate](landing.md#icl1-closed-line-instruction-refill)

@@ -6262,4 +6262,20 @@ repeat passed 216 visits and took 125.46 ms between guarded progress
 markers. The host suite ran 170 checks with nine optional skips.
 [CSW1 calibration](cpu.md#csw1-clean-allocating-sw-return-phase)
 
+## ICL1 closed-line instruction refill
+
+Candidate `f5b714c0` on main `b610d4ad` used libdragon `e356bf3f56f7`
+with no test exclusions. The tested ROM SHA-256 is
+`ba33aadb5674c0c511df58d2a53ef2812853fe0899fa7ff0eba3545c5d331e72`.
+On the original NTSC console with an Expansion Pak, direct SummerCart64
+boot, four neutral controllers and an isolated 4 Kbit EEPROM, cold Default,
+warm `ALL` and `SHUFFLE 1` each completed 1,384 rows with zero failures
+and 256 expected skips. The clean gate skipped the prepared main baseline.
+
+The focused #2414 repeat took 140.87 ms from runner entry to cleanup
+completion, including overlay handling, and passed all 128 visits.
+The existing IDL1 #1513:2 profile passed all 488 visits on the same
+warm console boot. The host suite ran 170 tests with nine optional skips.
+[ICL1 scope qualification](cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
