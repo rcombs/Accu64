@@ -14,4 +14,15 @@
 #define RP_EDGE_BYTES   12
 #define RP_CODE_BYTES   0x200
 
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct count_bracket { uint32_t lo, hi; };
+struct edge { struct count_bracket count; uint32_t ri; };
+struct observer {
+    uint32_t start, initial, last, elapsed, count, stop, last_edge, last_lo;
+    struct edge edges[RP_MAX_EDGES];
+};
+#endif
+
 #endif

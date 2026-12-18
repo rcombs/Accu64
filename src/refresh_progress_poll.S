@@ -103,3 +103,7 @@ accu_refresh_progress_no_pre_count:
     move    $t3,$zero
     nop
     move    $t4,$t3
+
+    .section .rodata.refresh_vertical_poll,"a",@progbits
+    .balign 32
+    observer accu_refresh_vertical_poll,0

@@ -18,12 +18,6 @@ enum {
     BAD_HORIZON = 32, BAD_CADENCE = 64,
 };
 
-struct count_bracket { uint32_t lo, hi; };
-struct edge { struct count_bracket count; uint32_t ri; };
-struct observer {
-    uint32_t start, initial, last, elapsed, count, stop, last_edge, last_lo;
-    struct edge edges[RP_MAX_EDGES];
-};
 struct arm {
     uint32_t sequence, target, observer, setup;
     struct count_bracket line_zero, line_two, park;
