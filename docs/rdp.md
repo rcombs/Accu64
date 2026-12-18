@@ -9317,6 +9317,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pcr3.z64 1510 0000002f
 python3 -B tools/check_sp_parcel_refill.py mailbox.bin --check > decoded.json
 ```
 
+### PCR4 CPU refill opening at the final SP parcel
+
+Select **sp.refill-opening-at-final-parcel** (#2412), or send
+`RUN 2412` followed by `RAW 2412`. PCR4 is PCR3's fixed 320-byte
+follow-up. It keeps the same warmed CPU and resident RSP programs at
+their original scratch and IMEM addresses. The clean demand is
+`0x422800`, its cache-index alias is `0x424800`, the SP source is
+`0x460000`, and the destination starts at DMEM `0x400`. DPC
+stays parked at `0x500000`. The role with no measured DMA keeps the
+original pre-release primer and replaces the same RSP offer slot
+with a NOP.
+
+At line 192, the SP release uses PCR3's gates at +0, +8 and +16 Count
+relative to the original release age. The same LW is reached by
+starting at different slots in the original NOP sled. Each gate
+sweeps nominal release-relative openings of +77 through +89 Count
+in steps of two, with the actual release-write and LW brackets
+retained. The closed H_START anchors use +83 at all three gates.
+There are two forward and two reverse passes through the three
+roles, live with a resident LW, live with a clean refill, and dry
+with a clean refill. Positive SP BUSY iterations and Cause.IP2
+brackets after BREAK accompany each individual LW measurement.
+
+The additional VI sampler observes lines 134–172, ahead of the PCR3
+brackets at 182–192. The decoder keeps the raw brackets and can
+bound the launch relative to the beam under a constant line cadence,
+a constant field cadence, or both. Signed role comparisons retain
+their contributing rows, matching RI snapshots and actual aperture
+overlap. Use the joint LW duration and BUSY count when assessing an
+individual state.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pcr4.z64 2412
+python3 -B tools/check_sp_parcel_refill.py mailbox.bin --check > decoded.json
+```
+
 ### SPC2 short SP packet against one CPU refill
 
 Default #1596 measures the two crossover cuts with a single 8-byte
