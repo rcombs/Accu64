@@ -2856,6 +2856,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 crs1.z64 2424
 python3 -B tools/check_clean_return_spacing.py crs1.bin --check --rows
 ```
 
+## Dirty replacement, resident hit and dependent spill
+
+**#2413 DHR1** uses RHT1's horizontally closed RGBA16 setup, copied
+worker, half-line gate, and both Count halves. It keeps the single
+lead LW at `0x801a6300` and the closing Count read at `0x801a6338`.
+The demand, conflicting tag and independent hot word are physical
+`0x1bc200`, `0x1be200` and `0x1bc210`. Both replacement treatments
+load the demand first and then displace it with the conflicting tag.
+The dirty treatment changes the conflicting word before the gate.
+The last uncached primer remains at `0x1bc700`. The worker uses
+registers and fixed scratch during the timed interval.
+
+The isolated comparison moves an independent resident LW or ALU
+instruction over zero through four intervening slots. The hot lead
+and first-demand-only visits distinguish recovery after the refill
+from the refill itself. A separate train alternates four conflicting
+loads. It keeps the stores and independent successors in fixed slots.
+The dirty train stores into the first tag before it is displaced.
+The clean train stores to the adjacent word of the already resident
+successor line, leaving both alternating victim tags clean.
+
+The spill crossover uses a clean or warm lead, one or three slots,
+then a resident SW of the loaded GPR or an independent GPR. The
+reload treatment places a dependent-memory LW in the next slot.
+The post-close SYNC stamp, backing canaries, cache tags and beam
+and RI observations travel with the timing stamps. The decoder
+retains the individual operands and shared openings behind signed
+comparisons.
+
+The manual documents temporary buffering of a dirty victim and the
+separate load-use and store-to-cache interlocks. The warm SW followed
+immediately by LW predicts one extra PClock over the SW-only control.
+The earlier RHT1 clean return-to-hit controls predict +3, +2, +1, 0
+and 0 PClocks. The dirty-victim recovery and exposed dependency after
+the refill are measured separately.
+[VR4300 manual §§4.6.5–4.6.7](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.4](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+# Send RUN 2413 followed by RAW 2413, or select the cold mailbox.
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 2413
+python3 -B tools/check_dirty_return_to_hit.py mailbox.bin --check > decoded.json
+```
+
 ## RI register read cost versus BANK edge intervals
 
 **#1588** runs RRE1 in NTSC Default. Use `RUN 1588` and `RAW 1588`
