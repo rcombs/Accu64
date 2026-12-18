@@ -163,7 +163,7 @@ def timing_issues(report, refs):
                 issues.append(f"{row['visit']}/{row['mode']}/{row['state']}/{row['deadline']}: "
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
-            for line, age, low, high in ((384, 992, 16, 27), (38, 832, 12, 21), (40, 832, 6, 18)):
+            for line, age, low, high in ((384, 992, 16, 27), (38, 992, -1, 1), (40, 992, -1, 1)):
                 groups = visits(report, line)
                 if not groups:
                     continue

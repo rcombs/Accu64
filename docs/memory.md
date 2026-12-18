@@ -935,9 +935,12 @@ coarse endpoints outside the timed store.
 The decoder reports signed differences for intersecting launch
 apertures at each halfline. Across the reciprocal visits, the ROM
 grades the largest matched clean-store excess of H_END 812 over
-closed at +992 Count on halfline 384 and at +832 on halflines 38
-and 40. It also grades the warm hits, closed misses, and the
-misses before the programmed vertical onset.
+closed at +992 Count on halflines 38, 40, and 384. This cut detects
+the late settled-line delay and checks that the first two eligible
+lines are quiet at the same age. The earlier onset cuts retain
+their measured durations because the peak moves across boots.
+The ROM also grades the warm hits, closed misses, and the misses
+before the programmed vertical onset.
 [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 

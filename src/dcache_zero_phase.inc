@@ -205,11 +205,11 @@ enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484333 }; /* OH
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
-enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_EARLY = 2 };
+enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_LATE = 3 };
 static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952, [OVERLONG_LATE] = 992, 1032, 1312,
 };
-static const uint32_t onset_delays[] = {232, 472, [ONSET_EARLY] = 832, 992};
+static const uint32_t onset_delays[] = {232, 472, 832, [ONSET_LATE] = 992};
 static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
@@ -728,17 +728,19 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
             accu_timing_check(result, s->first_store - s->start, 23, 24);
     }
 
-    /* With the reset, the 812 endpoint delays +992 at the settled line,
-     * and +832 at the first eligible line and its successor. */
+    /* The +992 cut has a delay at the settled line and is quiet on
+     * the first two eligible lines. Keep the rising +832 onset in
+     * the packet: its height and the successor line's peak move
+     * within the observed opening and refresh phase. */
     const bool compact = expected == OVERLONG_COMPACT_TRIALS;
     const unsigned stride = compact ? OVERLONG_CUTS : STATES * OVERLONG_DELAYS;
     const unsigned settled = compact ? 0 : CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
-    const unsigned first = OVERLONG_STEADY + OVERLONG_ONSET + CLEAN * ONSET_DELAYS + ONSET_EARLY;
+    const unsigned first = OVERLONG_STEADY + OVERLONG_ONSET + CLEAN * ONSET_DELAYS + ONSET_LATE;
     const unsigned next = first + OVERLONG_ONSET;
     const unsigned overlong_onset = OVERLONG_GATE * STATES * ONSET_DELAYS;
     if (!score_overlong_peak(result, expected / VISITS, settled + OVERLONG_GATE * stride, settled, 16, 27) ||
-        (!compact && (!score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, 12, 21) ||
-                      !score_overlong_peak(result, OVERLONG_PER_VISIT, next + overlong_onset, next, 6, 18))))
+        (!compact && (!score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, -1, 1) ||
+                      !score_overlong_peak(result, OVERLONG_PER_VISIT, next + overlong_onset, next, -1, 1))))
         accu_exact(result, BAD_EDGE, 0);
 }
 #endif
