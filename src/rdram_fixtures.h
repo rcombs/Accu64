@@ -422,6 +422,8 @@ enum {
     ACCU_rsp_cpu_words_OFFSET = 0x03680, ACCU_rsp_cpu_words_BYTES = 0x20,
     ACCU_overlap_commands_OFFSET = 0xfb870, ACCU_overlap_commands_BYTES = 0x30,
     ACCU_overlap_draw_OFFSET = 0xfb8c0, ACCU_overlap_draw_BYTES = 0x3000,
+    ACCU_overlap_admission_short_OFFSET = 0x008c0, ACCU_overlap_admission_short_BYTES = 0x5f8,
+    ACCU_overlap_admission_OFFSET = 0x00eb8, ACCU_overlap_admission_BYTES = 0x5f8,
     ACCU_overlap_onset_work_OFFSET = 0x05b20, ACCU_overlap_onset_work_BYTES = 0x2b8,
     ACCU_overlap_audio_work_OFFSET = 0x05dd8, ACCU_overlap_audio_work_BYTES = 0x3c0,
     ACCU_overlap_poll_work_OFFSET = 0x06198, ACCU_overlap_poll_work_BYTES = 0x410,
@@ -473,6 +475,8 @@ ACCU_SCRATCH_BEFORE(si_visibility, si_scratch);
 ACCU_SCRATCH_BEFORE(si_scratch, rsp_progress_source);
 ACCU_SCRATCH_BEFORE(rsp_progress_source, overlap_commands);
 ACCU_SCRATCH_BEFORE(overlap_commands, overlap_draw);
+ACCU_SCRATCH_BEFORE(overlap_admission_short, overlap_admission);
+ACCU_SCRATCH_BEFORE(overlap_admission, overlap_draw);
 ACCU_SCRATCH_BEFORE(rsp_active_source, overlap_onset_work);
 ACCU_SCRATCH_BEFORE(overlap_onset_work, overlap_audio_work);
 ACCU_SCRATCH_BEFORE(overlap_audio_work, overlap_poll_work);

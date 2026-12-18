@@ -131,7 +131,7 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
                              volatile const uint32_t *output, uint32_t origin)
 {
     uint32_t last_not_busy = 0, last_not_full = 0, last_active = 0, last_primary = 0;
-    uint32_t unchanged = 0, partial = 0;
+    uint32_t unchanged = 0, partial = 0, early_mi = 0;
     unsigned row = 0;
     do {
         const uint32_t lo = TICKS_READ() - origin;
@@ -144,20 +144,22 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
         const bool sample_row = primary && row < sizeof rows / sizeof *rows && rows[row] == cursor_row;
         const uint32_t mem = sample_row ? regs[0] : 0;
         const uint32_t mi = *mi_interrupt;
-        t->early_mi |= mi;
         const uint32_t w0 = output[0], w1 = output[1];
         if (sample_row) {
-            /* Bracket the payload reads with this poll's cursor. Starting
-             * another full poll here can miss a short row on hardware. */
-            struct sample s = {
-                .ticks.lo = lo, .status = status, .dram = {dram, regs[1]},
+            /* Keep the opening and closing observations contiguous.
+             * Storing the sample into the trace can refill a cache line. */
+            const uint32_t last_dram = regs[1];
+            const uint32_t end_status = *sp_status;
+            const uint32_t close = TICKS_READ() - origin;
+            const struct sample s = {
+                .ticks = {lo, close}, .status = status, .dram = {dram, last_dram},
                 .mem = mem, .mi = mi, .word = {w0, w1},
+                .end_status = end_status,
             };
-            s.end_status = *sp_status;
-            s.ticks.hi = TICKS_READ() - origin;
             if (same_row(&s, g->source, rows[row]))
                 t->rows[row++] = s;
         }
+        early_mi |= mi;
         const uint32_t hi = TICKS_READ() - origin;
 
         if (status & SP_STATUS_DMA_BUSY) {
@@ -204,6 +206,7 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
                 break;
         }
     } while (TICKS_READ() - origin < TICKS_FROM_MS(20));
+    t->early_mi |= early_mi;
 }
 
 /* All RI polling finishes before the cached settling wait and SP release.

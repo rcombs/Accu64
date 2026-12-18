@@ -22,6 +22,8 @@ struct dma_pair_admission_capture {
 };
 
 static struct dma_pair_admission_capture pair_admission, pair_admission_short;
+ACCU_SCRATCH_CHECK(overlap_admission_short, sizeof(struct dma_pair_admission_capture), 8);
+ACCU_SCRATCH_CHECK(overlap_admission, sizeof(struct dma_pair_admission_capture), 8);
 
 /* Write directly into the visit slot. A structure return and the copy
  * into the slot can call libc while the SP transfer is still active. */
@@ -162,8 +164,10 @@ static void score_pair_admission(struct accu_result *result,
 }
 
 __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
+                                                       struct dma_pair_admission_capture *report,
                                                        struct dma_pair_admission_capture *capture, unsigned repeats)
 {
+    memset(report, 0, sizeof *report);
     memset(capture, 0, sizeof *capture);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
     if ((dpc[DPC_STATUS] & DPC_BUSY) || (*mi_interrupt & MI_DP) || *ai || (ai[2] & AI_FIFO)) {
@@ -205,11 +209,13 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
 done:
     accu_exact(result, failed, 0);
     score_pair_admission(result, capture, repeats);
+    *report = *capture;
 }
 
 static void dma_pair_admission_case(struct accu_result *result)
 {
-    dma_pair_admission(result, &pair_admission, OVERLAP_REPEATS);
+    dma_pair_admission(result, &pair_admission,
+                       (void *)ACCU_SCRATCH(overlap_admission), OVERLAP_REPEATS);
 }
 
 static void dma_pair_admission_short(struct accu_result *result)
@@ -218,7 +224,9 @@ static void dma_pair_admission_short(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    dma_pair_admission(result, &pair_admission_short, DMA_PAIR_ADMISSION_SHORT_REPEATS);
+    /* Preserve the qualified D-cache indices while polling both DMA legs. */
+    dma_pair_admission(result, &pair_admission_short,
+                       (void *)ACCU_SCRATCH(overlap_admission_short), DMA_PAIR_ADMISSION_SHORT_REPEATS);
 }
 
 void accu_pair_admission_report(unsigned id, const struct accu_result *result,
