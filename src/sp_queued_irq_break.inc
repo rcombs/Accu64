@@ -406,10 +406,11 @@ static unsigned score(const struct arm *r, bool breaks, bool defer)
                  r->edge[SECOND_EDGE].hi > r->edge[ACK_SECOND].lo
                : r->edge[CLEAR_OWNER].hi > r->edge[RESUME].lo))
         failed |= BAD_OWNER;
-    /* Quiet HALT reaches either end of its two known NOP slots while IMEM
-       DMA is active. BREAK has a precise retirement PC. */
+    /* Quiet HALT can stop at the start of its landing pad or after either
+       of its two NOPs while IMEM DMA is active. BREAK has a precise PC. */
     const bool stopped = breaks ? done->pc == BREAK_PC + 4 :
-                         done->pc == QUIET_PC + 4 || done->pc == QUIET_PC + 8;
+                         done->pc == QUIET_PC || done->pc == QUIET_PC + 4 ||
+                         done->pc == QUIET_PC + 8;
     if (r->opcode != (breaks ? BREAK_WORD : 0) || before->pc != ENTRY_PC ||
         !stopped || r->point[SECOND].pc != done->pc)
         failed |= BAD_PC;
