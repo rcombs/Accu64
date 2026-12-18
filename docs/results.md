@@ -371,16 +371,16 @@ without a current raw capture uses its text result instead. Pending and
 skipped results never export stale samples. A startup probe that recorded
 its rejected device state exports that packet from the current boot.
 
-Ordinary runs log failed results automatically. The runner takes the
-available capture after the test and its cleanup. When the fixture provides
+Ordinary runs send failures and explicitly requested traces as soon as the
+test finishes cleanup, before the next test starts. When the fixture provides
 a raw packet, the USB deployer saves its full bytes as a `binaryout-*.bin`
-file. On ISViewer, `ACCU64/1 FAILURE_DATA` carries the same raw bytes as hex
+file. On ISViewer, `ACCU64/1 TRACE_DATA` carries the same raw bytes as hex
 with a decimal byte offset. Tests without a raw packet log the complete
-text diagnostic. Each `ACCU64/1 FAILURE` header gives the report generation, failing test ID,
-hexadecimal RUN argument, result kind, capture ID (zero for text), byte
-length, CRC-32 and a retention flag. The capture ID can differ from the
-failing test ID when several rows share a fixture. Keep the binary files
-with the transcript.
+text diagnostic. Each `ACCU64/1 FAILURE` or `ACCU64/1 CAPTURE` header gives
+the report generation, test ID, hexadecimal RUN argument, result kind,
+capture ID (zero for text), byte length, CRC-32 and a retention flag. The
+capture ID can differ from the failing test ID when several rows share a
+fixture. Keep the binary files with the transcript.
 
 Accu64 stores failures and explicitly requested traces in one static
 archive. A batch publishes a result row for every test and captures the
@@ -388,9 +388,8 @@ details of failed tests, including repeated failures of the same ID.
 Individual `RUN` commands and the controller's trace actions request a
 trace. If a request needs room, the archive drops recent unrequested
 failures first and preserves earlier failures when possible. USB and
-ISViewer still log failures that cannot fit before the next test reuses
-scratch. The controller Options menu shows each retained trace with its
-report generation. USB
+ISViewer send traces regardless of available archive space. The controller
+Options menu shows each retained trace with its report generation. USB
 `FAILURE <id> [occurrence]` retrieves a retained trace even after a passing
 rerun. Occurrences are numbered from 1 and default to the earliest retained
 failure for the ID. The auto-pager plays the retained traces after the
