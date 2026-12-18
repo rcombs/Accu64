@@ -2153,6 +2153,83 @@ python3 tools/check_ri_latency.py --check report.bin
 
 [Console qualification](qualification/contention.md#ri_latency-readback-and-short-sp-dma)
 
+## RI error latches and CURRENT_LOAD readback
+
+### RIE1 read-only status snapshot
+
+Test #2407 reads all eight controller words at physical `0x04700000`
+through `0x0470001c`, including the readback at the normally write-only
+CURRENT_LOAD port. The warmed sampler reads forward and backward
+with MI_VERSION and PI_BSD_DOM1_LAT as alternate predecessors. Each
+RI read immediately follows a load of the selected predecessor at
+the same instruction PCs. The sampler holds the eight returned words
+in registers until the closing Count stamp. The packet retains
+the first complete sample, both predecessor readbacks, the VI phase,
+the REFRESH value within each read sequence and the ELF-entry boot
+metadata. The direct SummerCart64 receipts also identify the launch
+path. This is a post-initialization snapshot.
+
+The independent [#2405 low-nibble check](#rlr1-read-only-ri_latency)
+and [#1595 bank-status sweep](refresh.md#read-only-ri-bank-status)
+cover RI_LATENCY and the changing bank-status bits. RIE1 keeps the
+raw BANK_STATUS word. The read order and refresh phase can affect
+its dirty bits.
+
+### RIE1 explicit error-latch controls
+
+Test #2408 saves the read-only snapshot before touching the latch.
+With video quiescent and other requesters idle, it first samples the
+inherited latch at each of the four previously tested clock-stop
+settings. Those visits preserve the latch. The later reciprocal
+matrix uses a single aligned uncached LW at one fixed PC. It reads
+MI_VERSION, installed physical `0x003e0804`, or the previously tested
+out-of-range `0x00be0804` from #1494. The installed word and its two
+neighbors carry canaries. The last address couples absence and
+address range. The fixture leaves independent ACK/NACK causes open.
+
+The measured path clears ERROR at physical `0x04700018` at the start
+of each stimulus visit, records ERROR and CURRENT_LOAD before the LW,
+then observes both twice after the LW. It repeats the observations
+with the assigned clock-stop bits and after a zero or one write to
+ERROR. It changes only the already tested STOP_T and STOP_R bits
+in the clock-mode arms and reads back the original MODE before any
+report store. RI_CONFIG, RI_SELECT, CURRENT_LOAD and BANK_STATUS
+stay passive. The runtime never reconstructs an inherited latch after
+clearing it, so #2408 requires explicit selection. The console runner
+uses a separate cold boot for each replicate.
+
+Both NTSC direct-SC64 calibration boots start with ERROR `0x07`.
+The absent read returns zero, sets ERROR to `0x05` and keeps that word
+through both rereads. The installed and MMIO controls leave it clear.
+Both ERROR clear values return the latch to zero. CURRENT_LOAD is
+`0x1e` when ERROR bit 0 is clear and `0x1f` when it is set. Clearing
+STOP_R changes those values to `0x16` and `0x17`, respectively.
+Clearing STOP_T alone leaves them unchanged. The guest scores the
+low five CURRENT_LOAD bits with SELECT held at `0x14`.
+
+The raw single-load brackets on these boots are 7–8 Count for MI_VERSION,
+17–18 for the absent read and 17–18 for the installed read with no
+observed bank transition. Each boot has one 25-Count installed read in
+a bank-transition visit. The guest allows 6–9 Count for MI_VERSION,
+16–20 for either RDRAM target, and up to 27 for an installed read in
+the transition class. The sampled ERROR stores take 2–3 Count within
+the scored 2–4 Count interval. The recorded bank parity brackets the
+visit and leaves the refresh event's position within it unresolved.
+
+The register assignments and error clear come from the controller
+description. The readback at CURRENT_LOAD and the meaning of each
+error bit under the absent stimulus are hardware observations.
+[SGI RCP register header](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[US6239810B1, Figs. 36–37](https://patents.google.com/patent/US6239810B1/en)
+
+```sh
+# RUN 2407, then RAW 2407
+# RUN 2408, then RAW 2408
+python3 tools/check_ri_status.py --check report.bin
+```
+
+[Console qualification](qualification/contention.md#ri-status-and-error-latches)
+
 ## Synchronizing to a refresh marker
 
 The additional refresh probe polls bit 16 of `RI_REFRESH`, the refresh bank
