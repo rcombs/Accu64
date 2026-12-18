@@ -187,6 +187,8 @@ static bool crs_apertures_overlap(const struct crs_row *const group[4])
 
 static void crs_score(struct accu_result *result)
 {
+    struct accu_result visible[2][CRS_VISITS * 2 * CRS_SHAPES];
+    unsigned visible_count[2] = {0};
     for (unsigned mode = 0; mode < 2; ++mode)
         for (unsigned form = 0; form < CRS_SHAPES; ++form) {
             const unsigned placement = crs_shapes[form].placement;
@@ -212,22 +214,28 @@ static void crs_score(struct accu_result *result)
                                             !mode && placement == CRS_REMOTE ? 33 : 40;
                     const int32_t maximum = minimum + (placement != CRS_DISJOINT);
                     const int32_t extra = (int32_t)target->clocks - (int32_t)warm->clocks;
-                    if (mode && placement != CRS_DISJOINT)
+                    if (mode && placement != CRS_DISJOINT) {
+                        const unsigned region = placement == CRS_REMOTE;
+                        accu_timing_check(result, extra, minimum, INT32_MAX);
                         accu_timing(&samples[count++], extra, minimum, maximum);
-                    else
+                        visible[region][visible_count[region]++] = samples[count - 1];
+                    } else {
                         accu_timing_check(result, extra, minimum, maximum);
+                    }
                 }
                 if (!matched) {
                     accu_exact(result, BAD_EDGE, 0);
                     return;
                 }
             }
-            /* Visible visits occasionally include extended service at the
-               returning load. Require a majority in the nominal service
-               cost and preserve all extended intervals in the raw packet. */
+            /* Keep a matched nominal witness for each treatment. The
+               visible scout can select extended service twice in one
+               treatment even when nominal service dominates the region. */
             if (count)
-                accu_timing_require(samples, count, count / 2 + 1);
+                accu_timing_require(samples, count, 1);
         }
+    for (unsigned region = 0; region < 2; ++region)
+        accu_timing_require(visible[region], visible_count[region], visible_count[region] / 2 + 1);
 }
 
 static void crs_finish(struct accu_result *result)
