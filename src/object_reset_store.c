@@ -48,11 +48,13 @@ struct live {
     uint32_t mask, dirty, phase, first_offset, saved_tag[2];
     uint64_t saved_regs[8];
     uint32_t pre[OMS_MAX_RECORDS][OMS_LINES], post[OMS_MAX_RECORDS][OMS_LINES];
+    uint32_t last_line, drain_close, drain_word;
 };
 struct row {
     uint32_t visit, mode, form, records, state, phase, cycles, flags;
     uint32_t pre_tags[2], post_tags[2], target_words[2], errors;
     struct sample sample;
+    uint32_t drain_close, drain_word;
 };
 struct packet {
     uint32_t magic, version, stride, complete, flags, elapsed;
@@ -86,7 +88,10 @@ _Static_assert(sizeof(struct sample) == OMS_SAMPLE_BYTES && offsetof(struct samp
                offsetof(struct sample, old_target) == OMS_OLD_TARGET &&
                offsetof(struct live, phase) == OMS_PHASE && offsetof(struct live, saved_regs) == OMS_SAVED_REGS &&
                offsetof(struct live, pre) == OMS_PRE && offsetof(struct live, post) == OMS_POST &&
-               offsetof(struct packet, rows) == 136 && sizeof(struct row) == 156 &&
+               offsetof(struct live, last_line) == OMS_LAST_LINE &&
+               offsetof(struct live, drain_close) == OMS_DRAIN_CLOSE &&
+               offsetof(struct live, drain_word) == OMS_DRAIN_WORD &&
+               offsetof(struct packet, rows) == 136 && sizeof(struct row) == 164 &&
                sizeof(struct packet) <= ACCU_probe_packet_BYTES, "Mixed-store report and assembly layout");
 
 extern const uint32_t oms_image[];
@@ -183,7 +188,7 @@ static unsigned inspect_payload(struct row *r)
     const uint32_t old_victim = WORD_FILL(VICTIM_BYTE);
     const uint32_t new_victim = r->state == DIRTY ? OMS_DIRTY_VALUE : old_victim;
     const uint32_t old_target = WORD_FILL(TARGET_BYTE);
-    unsigned errors = r->sample.prime != old_target;
+    unsigned errors = (r->sample.prime != old_target) + (r->drain_word != new_victim);
     for (unsigned i = 0; i < 2; ++i)
         errors += r->sample.old_victim[i] != old_victim || r->sample.new_victim[i] != new_victim ||
                   r->sample.old_target[i] != old_target;
@@ -230,6 +235,7 @@ static unsigned inspect_time(struct row *r)
     if (!accu_count_phase_cycles(s->stamp, &r->cycles) ||
         (2 * (s->stamp[2] % 3) + half) % 6 != r->phase ||
         s->ordered - s->stamp[5] > 128 ||
+        r->drain_close == s->ordered || r->drain_close - s->ordered > 256 ||
         s->last_close - s->last_open > 256 ||
         s->stamp[3] - s->last_close > 128)
         flags |= BAD_PHASE;
@@ -251,11 +257,14 @@ static bool measure(struct row *r)
     LIVE.dirty = r->state == DIRTY;
     LIVE.phase = r->phase;
     LIVE.first_offset = offset_at(r->form, 0);
+    LIVE.last_line = offset_at(r->form, sizeof stores / sizeof *stores - 1) & ~15u;
     const uintptr_t prepared = r->state == RESIDENT ? OMS_TARGET : OMS_VICTIM;
     if (((unsigned (*)(uintptr_t, uintptr_t, struct live *, unsigned))OMS_CODE)
         (OMS_TARGET, prepared, &LIVE, r->records))
         return false;
     r->sample = LIVE.sample;
+    r->drain_close = LIVE.drain_close;
+    r->drain_word = LIVE.drain_word;
     r->cycles = 0;
     r->flags = inspect_time(r);
     if (inspect_tags(r))
@@ -399,7 +408,7 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, offsetof(struct packet, rows));
     PACKET.magic = MAGIC;
-    PACKET.version = 2;
+    PACKET.version = 3;
     PACKET.stride = sizeof(struct row);
     PACKET.elapsed = start;
     PACKET.code = OMS_CODE;

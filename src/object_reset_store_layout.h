@@ -40,6 +40,9 @@
 #define OMS_SAVED_REGS     120
 #define OMS_PRE            184
 #define OMS_POST           (OMS_PRE + OMS_MAX_RECORDS * OMS_LINES * 4)
-#define OMS_LIVE_BYTES     (OMS_POST + OMS_MAX_RECORDS * OMS_LINES * 4)
+#define OMS_LAST_LINE      (OMS_POST + OMS_MAX_RECORDS * OMS_LINES * 4)
+#define OMS_DRAIN_CLOSE    (OMS_LAST_LINE + 4)
+#define OMS_DRAIN_WORD     (OMS_LAST_LINE + 8)
+#define OMS_LIVE_BYTES     (OMS_LAST_LINE + 16)
 
 #endif

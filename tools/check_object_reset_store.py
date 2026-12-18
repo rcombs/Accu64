@@ -9,7 +9,8 @@ import struct
 
 HEADER_V1 = struct.Struct(">33I")
 HEADER = struct.Struct(">34I")
-ROW = struct.Struct(">39I")
+ROW_V2 = struct.Struct(">39I")
+ROW = struct.Struct(">41I")
 MODES = "closed", "visible"
 FORMS = "mixed", "same-offset SW", "contiguous SW"
 STATES = "resident", "clean", "dirty"
@@ -26,24 +27,27 @@ def relative(a, b):
 def decode(raw):
     if len(raw) < HEADER_V1.size:
         raise ValueError("Truncated OMS1 header")
-    legacy = struct.unpack_from(">I", raw, 4)[0] == 1
+    packet_version = struct.unpack_from(">I", raw, 4)[0]
+    legacy = packet_version == 1
     header = HEADER_V1 if legacy else HEADER
+    row_layout = ROW if packet_version == 3 else ROW_V2
     if len(raw) < header.size:
         raise ValueError("Truncated OMS1 profile header")
     h = header.unpack_from(raw)
     magic, version, stride, complete, flags, elapsed = h[:6]
     code, body, target, victim, screen, record_bytes, body_slots = h[6:13]
-    if magic != 0x4f4d5331 or version not in (1, 2) or (stride, record_bytes, body_slots) != (ROW.size, 0x260, 184):
+    if (magic != 0x4f4d5331 or version not in (1, 2, 3) or
+            (stride, record_bytes, body_slots) != (row_layout.size, 0x260, 184)):
         raise ValueError("Unknown OMS1 layout")
     full = 1 if legacy else h[13]
     cells = tuple(product(range(len(FORMS)), LENGTHS, range(len(STATES)))) if full else DEFAULT
     expected = [(visit, mode ^ visit, *cell) for visit in range(2 if full else 1) for mode in range(len(MODES))
                 for cell in (reversed(cells) if visit else cells)]
-    if full not in (0, 1) or complete > len(expected) or header.size + ROW.size * complete != len(raw):
+    if full not in (0, 1) or complete > len(expected) or header.size + row_layout.size * complete != len(raw):
         raise ValueError("Invalid OMS1 packet length")
 
     rows = []
-    for index, words in enumerate(ROW.iter_unpack(raw[header.size:])):
+    for index, words in enumerate(row_layout.iter_unpack(raw[header.size:])):
         visit, mode, form, records, state, phase, cycles, row_flags = words[:8]
         if (visit, mode, form, records, state) != expected[index]:
             raise ValueError(f"Unexpected OMS1 visit at row {index}")
@@ -58,6 +62,9 @@ def decode(raw):
                          age=(relative(stamp[2], edge[1]), relative(stamp[2], edge[0])),
                          first_count=relative(s[6], stamp[2]), last_count=relative(s[8], s[7]),
                          tail_count=relative(stamp[3], s[8]), sync_count=relative(s[9], stamp[5])))
+        if packet_version == 3:
+            close, data = words[39:]
+            rows[-1].update(drain_close=close, drain_word=data, drain_count=relative(close, s[9]))
     names = "control", "origin", "width", "v_sync", "h_sync", "leap", "h_start", "v_start", "x_scale", "y_scale"
     video_start = 13 if legacy else 14
     return dict(complete=complete, expected=len(expected), full=full, flags=flags, elapsed_count=elapsed,
@@ -84,6 +91,8 @@ def contrast(rows, axis, base, alternate):
             pairs.append(dict(zip(keys, key)) | dict(age=(lo, hi), cycles=cycles, first_count=first_count,
                 final_tail_cycles=cycles - 2 * first_count, last_count=r["last_count"] - a["last_count"],
                 sync_count=r["sync_count"] - a["sync_count"]))
+            if "drain_count" in r:
+                pairs[-1]["drain_count"] = r["drain_count"] - a["drain_count"]
     return pairs
 
 
@@ -117,6 +126,8 @@ def main():
             continue
         print(f"{path}: {data['complete']}/{data['expected']}, flags {data['flags']:#x}, "
               f"{data['elapsed_count']} Count")
+        if rows and "drain_count" in rows[0]:
+            print(f"Last-victim read bracket: {span([r['drain_count'] for r in rows])} Count")
         print("mode     form                records  resident       clean       dirty  (CPU cycles)")
         for m, f, length in product(range(len(MODES)), range(len(FORMS)), LENGTHS):
             print(f"{MODES[m]:8} {FORMS[f]:19} {length:>7}", end="")

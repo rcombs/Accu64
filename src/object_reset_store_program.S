@@ -76,6 +76,8 @@ oms_image:
     lw      $t2,12($s4)
     sw      $t1,OMS_OLD_VICTIM($s1)
     sw      $t2,OMS_OLD_VICTIM+4($s1)
+    lw      $t0,OMS_LAST_LINE($s1)
+    addu    $s2,$s4,$t0
     li      $t0,OMS_TARGET+0x20000000
     lw      $t1,0x84($t0)
     sw      $t1,OMS_PRIME($s1)
@@ -132,6 +134,8 @@ oms_image:
     sw      $t4,OMS_LAST_OPEN($s1)
     sw      $t5,OMS_LAST_CLOSE($s1)
     sw      $t9,OMS_ORDERED($s1)
+    sw      $v1,OMS_DRAIN_CLOSE($s1)
+    sw      $v0,OMS_DRAIN_WORD($s1)
     lw      $t0,16($s5)
     lui     $t1,0xa470
     lw      $t1,16($t1)
@@ -231,6 +235,13 @@ oms_body:
     mfc0    $t8,$9
     sync
     mfc0    $t9,$9
+    nop
+    nop
+    /* The dependent instruction holds the closing stamp until the last
+       victim's backing word has returned through its uncached alias. */
+    lw      $v0,12($s2)
+    or      $v0,$v0,$zero
+    mfc0    $v1,$9
     b       .Lreport
      nop
     .org oms_image+OMS_CODE_BYTES
