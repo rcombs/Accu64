@@ -210,7 +210,7 @@ static void crs_score(struct accu_result *result)
                        Count phase match the visits for subtraction. */
                     const int32_t minimum = placement == CRS_DISJOINT ? 0 :
                                             !mode && placement == CRS_REMOTE ? 33 : 40;
-                    const int32_t maximum = minimum == 40 ? 41 : minimum;
+                    const int32_t maximum = minimum + (placement != CRS_DISJOINT);
                     const int32_t extra = (int32_t)target->clocks - (int32_t)warm->clocks;
                     if (mode && placement != CRS_DISJOINT)
                         accu_timing(&samples[count++], extra, minimum, maximum);
