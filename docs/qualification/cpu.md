@@ -4026,3 +4026,84 @@ prime pages. The page contrast is zero in both engines. The prime
 itself takes 18–22 Count in Ares and 1–2 Count in Mupen.
 
 [Combined original-console qualification](landing.md#combined-icl1-closed-line-and-ivp1-page-prime-qualification)
+
+## DHR1 dirty replacement and return to a resident hit
+
+Two independent cold direct SummerCart64 NTSC Expansion Pak runs of
+#2413 pass all 212 visits and the in-ROM timing grade. They take 90.314 and
+90.318 ms by guest Count, with opening brackets within +993…+1026 Count. The cold scope ROM SHA-256 is
+`8d7bbe68540ec70d5e2df0f1a4e61377c3f67a993ca1d00907e9e49ed0259f1c`.
+The packet SHA-256 values are
+`072dc892e192b966b40a88cebac944d2656af4d79a0afaaf0fa57b1ec8d2a99b`
+and `eb03d2b95304800d236e2ac7467a4c73732fac41be39196ab3ff00ba6c019280`.
+Addressed request SHA-256
+`84073afca5e29e8027da27d38d56c6e8dc97647d9db8b6931b55def04179d59b`.
+
+| Measurement in PClocks | Warm lead | Clean victim | Dirty victim |
+|---|---:|---:|---:|
+| First-demand cut | 3 | 36 | 36 |
+| Lead plus independent ALU with fixed tail | 16 | 49 | 49 |
+| Lead plus independent LW at gap zero | 16 | 52 | 52 |
+| Warm-subtracted return-to-hit at gaps 0–4 | — | +3, +2, +1, 0, 0 | +3, +2, +1, 0, 0 |
+| Four alternating demands with ALU successors | — | 179–180 | 197–198 |
+| Four alternating demands with resident LW successors | — | 185–187 | 203–204 |
+
+On each boot, the dirty-minus-clean comparison is zero for the
+first-demand stamp and for the adjacent independent LW. The individual
+LW and ALU comparisons include matching RI endpoints and opening
+brackets in both Count phases. The four-operand contrasts require the
+same Count half and a shared beam aperture. The raw report identifies
+the subset also matching both RI snapshots. Both train comparisons
+have same-RI matches and reproduce the +18 and +17…+18 PClock costs.
+
+With one intervening slot, both warm spills take 16 PClocks alone
+and 17 with the adjacent reload. Both cold spills take 51 and 52.
+With three slots, the corresponding cold values are 49 and 50.
+The loaded-GPR and unrelated-GPR stores have zero signed difference
+in every matching comparison. The independent store and spill both
+retain the one-PClock adjacent store-to-cache interlock. The
+post-close SYNC stamp trails the last Count stamp by one Count
+in every console visit. The backing witness verifies dirty eviction
+by that post-window observation, with its exact drain time unresolved.
+
+The RHT1 and DHR1 installed CPU template is byte-identical before
+patching the same fixed body. The observed stack pointer is
+`0x8019fed0`. The timed instructions and stamps use registers, and the
+worker saves state to the original fixed sampler area. Horizontal
+scanout remains closed with the ordinary vertical window and
+RGBA16 selected.
+
+The RHT1 reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`
+was replayed on the exact cartridge. Both engines deliver all 212
+functional witnesses. Ares takes 37 PClocks to either first-demand
+stamp and reproduces the clean recovery schedule, while its dirty
+recovery is zero at every gap. At gap zero its dirty LW is three
+PClocks faster than its clean LW. Its dirty train costs +14 with
+ALU successors and +7 with LW successors. Mupen takes 50 PClocks
+to either first-demand stamp and gives one PClock of recovery for
+the immediate clean or dirty LW. Both retain the zero dependent
+spill contrast. Both miss the scored timing bands.
+
+The raw console packets, signed comparisons, original scout,
+pinned native replays, ROM, ELF and source bundle are filed in
+Accu64Validation under the cold scope ROM SHA-256.
+
+
+The initial train score associated individual timings with a Count
+half. The same ROM measured 185 instead of 187 in warm ALL, and
+187 instead of 185 in the reordered and focused runs. The retained
+warm packet reproduces the latter timing result with all witnesses.
+Its train timings exchange Count halves relative to the cold visits,
+while both signed dirty-minus-clean contrasts stay in their original
+bands. The calibrated suite scores the observed absolute train bands
+across Count halves and retains the same phase-matched signed checks.
+
+The integrated ROM SHA-256 is
+`d289253278915dd29af1f03373571bf08f21bbd924ad724f4815444fd9d74d30`.
+Cold Default, warm ALL and SHUFFLE 1 each reported 1,384 rows with
+no failures, unexpected skips or verdict changes. The focused
+212-visit warm rerun took 95.76 ms including test dispatch and
+cleanup. The separately retained warm ALL packet confirms the
++17…+18 PClock dirty LW train contrast. The original #1593 row
+passed all three batches.
