@@ -22,6 +22,7 @@ struct accu_refresh_edge { uint32_t lower, upper; };
 /* Matched contention windows retain refresh in the treatment. Both modes
  * use the same edge witness and settling delay; ending restores refresh. */
 bool accu_refresh_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);
+bool accu_refresh_rising_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);
 /* For a register-only dwell with automatic refresh continuously enabled
  * since calibration or the preceding resume. Still align to a live bank edge. */
 bool accu_refresh_dwell_window(struct accu_result *, bool automatic);

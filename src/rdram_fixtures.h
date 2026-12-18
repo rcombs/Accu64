@@ -596,6 +596,7 @@ ACCU_SCRATCH_BEFORE(rdp_tmem_seed, rdp_copy_latch);
 
 enum {
     ACCU_refresh_memory_OFFSET = 0xd6000, ACCU_refresh_memory_BYTES = 0x10000,
+    ACCU_refresh_sp_dma_code_OFFSET = 0xe6000, ACCU_refresh_sp_dma_code_BYTES = 0x100,
     ACCU_refresh_commands_OFFSET = 0xfbea0, ACCU_refresh_commands_BYTES = 0x30,
     ACCU_copy_marks_OFFSET = 0x03c80, ACCU_copy_marks_BYTES = 0x10,
     ACCU_copy_texture_OFFSET = 0x03cc0, ACCU_copy_texture_BYTES = 0x20,

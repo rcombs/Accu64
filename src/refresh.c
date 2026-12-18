@@ -167,7 +167,7 @@ bool accu_refresh_quiet_begin(struct accu_result *r)
 }
 
 static bool open_window(struct accu_result *r, bool automatic,
-                        struct accu_refresh_edge *edge, bool quiet)
+                        struct accu_refresh_edge *edge, bool quiet, bool rising)
 {
     if (!active || window_open || quiet != quiet_mode)
         return reject(r, 0, 1);
@@ -183,9 +183,9 @@ static bool open_window(struct accu_result *r, bool automatic,
         uint32_t before = refresh_count();
         uint32_t next = refresh_read(RI_REFRESH) & BANK;
         upper = refresh_count();
-        /* Cache and refill probes start at the same refresh bank edge on
-         * every visit. Contention probes still sample either transition. */
-        if (next != bank && (!quiet || next))
+        /* The matched launch modes require a zero-to-one transition.
+         * The original contention window can use either direction. */
+        if (next != bank && (!(quiet || rising) || next))
             break;
         bank = next;
         lower = before;
@@ -229,7 +229,12 @@ static bool open_window(struct accu_result *r, bool automatic,
 
 bool accu_refresh_window(struct accu_result *r, bool automatic, struct accu_refresh_edge *edge)
 {
-    return open_window(r, automatic, edge, false);
+    return open_window(r, automatic, edge, false, false);
+}
+
+bool accu_refresh_rising_window(struct accu_result *r, bool automatic, struct accu_refresh_edge *edge)
+{
+    return open_window(r, automatic, edge, false, true);
 }
 
 bool accu_refresh_pause(struct accu_result *r)
@@ -239,7 +244,7 @@ bool accu_refresh_pause(struct accu_result *r)
 
 bool accu_refresh_quiet_pause(struct accu_result *r)
 {
-    return open_window(r, false, NULL, true);
+    return open_window(r, false, NULL, true, true);
 }
 
 bool accu_refresh_resume(struct accu_result *r)

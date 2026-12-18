@@ -13,8 +13,11 @@ except ImportError:
 
 
 COMPACT_PHASES = (0, 2, 8, 11, 12, 15)
-SP_READ_COMPACT_PHASES = (8, 12)
-WRITER_COMPACT_PHASES = (12,)
+DEVICE_COMPACT_PHASES = {
+    1212: ((0, 5), (8, 12)),
+    1218: ((0, 13), (12,)),
+    1224: ((12,),),
+}
 
 FIELDS = ('id', 'cohort', 'index', 'phase', 'automatic', 'edge_lo', 'edge_hi',
           'start', 'lower', 'upper', 'edges', 'before', 'after', 'value')
@@ -47,10 +50,9 @@ def extrema(samples):
     base = 1200 if 1200 <= first <= 1224 else 1100
     require(first in {base + 6*i for i in range(5)}, 'Unknown refresh group')
     phases = range(16)
-    if first in (1218, 1224) and len(samples) == 4 * len(WRITER_COMPACT_PHASES):
-        phases = WRITER_COMPACT_PHASES
-    elif first == 1212 and len(samples) == 4 * len(SP_READ_COMPACT_PHASES):
-        phases = SP_READ_COMPACT_PHASES
+    if first in DEVICE_COMPACT_PHASES and len(samples) != 4 * len(phases):
+        phases = tuple(s['phase'] for s in samples[::4])
+        require(phases in DEVICE_COMPACT_PHASES[first], 'Incorrect phase selection')
     elif base == 1200 and len(samples) == 4 * len(COMPACT_PHASES):
         phases = COMPACT_PHASES
     require(len(samples) == 4 * len(phases), 'Incomplete refresh cohort')
@@ -78,6 +80,19 @@ def extrema(samples):
     return [value for column in zip(*pairs) for value in (min(column), max(column))]
 
 
+def device_delta_windows(samples):
+    pairs = []
+    for offset in range(0, len(samples), 2):
+        a, b = sorted(samples[offset:offset+2], key=lambda sample: sample['automatic'])
+        pairs.append((b['lower'] - a['upper'], b['upper'] - a['lower']))
+    columns = tuple(zip(*pairs))
+    return tuple(tuple(extreme(column) for column in columns) for extreme in (min, max))
+
+
+# Archived RDP qualification scripts import the original helper name.
+rdp_delta_windows = device_delta_windows
+
+
 def verify(text):
     groups = cohorts(text)
     if not groups:
@@ -100,8 +115,14 @@ def verify(text):
         for base, key in active.items():
             for offset, expected in enumerate(values[key]):
                 kind, words, _ = rows[base + offset]
-                if kind == 'TIMING_MATCH' and offset >= 4 and words[0] == expected:
-                    continue
+                if kind == 'TIMING_MATCH' and offset >= 4:
+                    if words[0] == expected:
+                        continue
+                    if base in (1212, 1218, 1224):
+                        lo, hi = device_delta_windows(groups[key])[offset - 4]
+                        center = (words[1] + words[2]) // 2
+                        if lo > 0 and words[0] == min(hi, max(lo, center)):
+                            continue
                 if kind != 'OBSERVED' or words[0] != expected % 2**32:
                     raise ValueError(f'Generation {generation} row {base+offset}: extrema mismatch')
     return values
