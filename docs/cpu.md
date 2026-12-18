@@ -647,6 +647,41 @@ python3 -B tools/check_icache_index_timing.py 1524.bin > decoded.json
 
 [Qualification](qualification/cpu.md#i-cache-index-invalidate-timing)
 
+## D-cache maintenance timing
+
+Default #2423 (DMT1) measures `CACHE 0x11` (Hit Invalidate D) and
+`CACHE 0x05` (Index Load Tag D) on cached, unmapped RDRAM. Each
+operation replaces a NOP at the same aligned PC (`0x801ea200`).
+The scratch worker enters with six Count phases and repeats the
+comparisons in reciprocal order with VI stopped and H_START closed.
+There is no visible scanout or other active RCP memory requester.
+
+The throughput runs process 16 distinct D-cache indices. A separate
+single operation uses a clean matching tag, an invalid tag, or a clean
+different tag at the same index. The same three preparations apply to
+the trains. The alternate seed at `0x801bca00` aliases the indices of
+the measured `0x801baa00` operand. Tag witnesses and backing checks
+sit outside the timed interval. The store control uses a disjoint
+warmed line at `0x801eb100`.
+
+A single Hit Invalidate can occupy a taken branch's delay slot or
+follow four warm stores. Index Load Tag runs with no consumer or
+with `MFC0 TagLo` after one, two or four independent slots. A
+dependent register use consumes the returned value before the outer
+Count close. The sham retains the same consumer slots and returns
+the seeded TagLo. The shortest legal gap checks result availability
+in the measured sequence. The timing grade measures outer CPU clocks
+and the paired CACHE cost. [VR4300 CACHE entry, ch. 16](https://hack64.net/docs/VR43XX.pdf#page=402) ·
+[CP0 hazards, Table 19-1 and note b](https://hack64.net/docs/VR43XX.pdf#page=621)
+
+```sh
+# Send RUN 2423 followed by RAW 2423.
+python3 -B tools/scope_mailbox.py select accu64.z64 dmt1.z64 2423
+python3 -B tools/check_dcache_maintenance.py dmt1.bin --check
+```
+
+[Qualification](qualification/cpu.md#dmt1-d-cache-maintenance-timing)
+
 ## Explicit I-cache fill timing
 
 ID 1528 measures `CACHE 0x14` from a single warm cached line at

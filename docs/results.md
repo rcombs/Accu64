@@ -3271,3 +3271,16 @@ than a steady iteration. Compare signed residuals at intersecting
 initial apertures to cancel that fixed offset. Full raw stamps remain
 available through `--json`.
 [CPU fixture and commands](cpu.md#vi_current-and-mi_intr-read-cadence)
+
+### DMT1 D-cache maintenance timing
+
+`RAW 2423` exports the 648 visits, also available in an ASMB cold
+mailbox. The 220-byte header records the fixed PCs and operand
+addresses, saved CP0 tag registers, and VI and RI snapshots at each
+group boundary. Each 192-byte row retains the reciprocal visit,
+video mode, tag preparation, Count phase, code shape and CACHE
+selection, plus the six Count stamps, resolved CPU clocks,
+consumed TagLo and both untimed tag arrays. Single-operation rows use
+the first entry of each tag array. The decoder compares consecutive
+CACHE and NOP rows at the same Count phase and preserves the signed
+CPU-clock contrast. [CPU fixture and commands](cpu.md#d-cache-maintenance-timing)
