@@ -382,15 +382,19 @@ length, CRC-32 and a retention flag. The capture ID can differ from the
 failing test ID when several rows share a fixture. Keep the binary files
 with the transcript.
 
-Accu64 keeps failure traces in execution order until reboot, including
-repeated failures of the same test. It uses available heap and preserves
-space to reopen the display. A capture that cannot fit still goes to the
-log before the next test reuses scratch. The controller Options menu shows
-each retained **Failure** with its report generation. USB
+Accu64 stores failures and explicitly requested traces in one static
+archive. A batch publishes a result row for every test and captures the
+details of failed tests, including repeated failures of the same ID.
+Individual `RUN` commands and the controller's trace actions request a
+trace. If a request needs room, the archive drops recent unrequested
+failures first and preserves earlier failures when possible. USB and
+ISViewer still log failures that cannot fit before the next test reuses
+scratch. The controller Options menu shows each retained trace with its
+report generation. USB
 `FAILURE <id> [occurrence]` retrieves a retained trace even after a passing
 rerun. Occurrences are numbered from 1 and default to the earliest retained
-failure for the ID. The auto-pager plays retained failures after the result
-grids and before the scheduled diagnostic traces.
+failure for the ID. The auto-pager plays the retained traces after the
+result grids.
 
 Select a variant in Options and press A to run it. Up/down moves one entry,
 left/right moves seven, and L/R jumps 1,000 entries in long parameter lists.
@@ -430,10 +434,9 @@ Examples of retained diagnostic data include:
 | #1505, **R Edge** | Refresh-edge measurements and fixture state |
 
 **R Edge** is available from either the #1505 result or its trace view.
-On #383 and #1157, **R Last** opens the retained trace from the previous
-execution, including the default batch. **A Run** runs the selected test again.
-Default also plays these two retained traces automatically, followed by the
-#1010–1017 and #1038 refresh comparisons for tests included in that run.
+On #383 and #1157, **R Last** opens an available retained trace.
+**A Run** runs the selected test again and requests its trace. The
+#1010–1017 and #1038 refresh comparisons remain available through **R A/B**.
 Traces open in **Hue** by default. **C-right** cycles **Hue → Mono → Data
 Matrix → Hue**, including for cold-scope mailboxes. All three modes carry
 the same canonical chunks. The header shows the visible chunk range and

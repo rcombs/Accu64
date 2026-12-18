@@ -430,7 +430,10 @@ dictionary across records and screens. Keep raw binary reports binary;
 verify decoded output against the original USB bytes and CRC. Perform
 compression and allocate its bounded working memory only after measurement,
 and release it before the next test. Preserve a complete raw fallback when
-compression cannot help. The
+compression cannot help. Keep live records in the fixture's scratch. The
+runner copies failures and explicitly requested captures into the shared
+trace archive before the next test reuses scratch. The archive gives
+requested captures priority over automatically retained failures. The
 **C-up Options** menu exposes text and raw exports plus per-test variants.
 Keep variant labels, numeric selectors, named profiles and address ranges
 with the owning test or group, referenced through its descriptor. Share
