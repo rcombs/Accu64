@@ -371,6 +371,26 @@ without a current raw capture uses its text result instead. Pending and
 skipped results never export stale samples. A startup probe that recorded
 its rejected device state exports that packet from the current boot.
 
+Ordinary runs log failed results automatically. The runner takes the
+available capture after the test and its cleanup. When the fixture provides
+a raw packet, the USB deployer saves its full bytes as a `binaryout-*.bin`
+file. On ISViewer, `ACCU64/1 FAILURE_DATA` carries the same raw bytes as hex
+with a decimal byte offset. Tests without a raw packet log the complete
+text diagnostic. Each
+`ACCU64/1 FAILURE` header gives the report generation, failing test ID,
+hexadecimal RUN argument, result kind, capture ID (zero for text), byte
+length, CRC-32 and a retention flag. The capture ID can differ from the
+failing test ID when several rows share a fixture. Keep the binary files
+with the transcript.
+
+Accu64 keeps the first failure trace per test until reboot, as space permits.
+The trace budget is 16 KiB with base RAM and 256 KiB with the Expansion Pak.
+Repeated failures and captures that exceed available space still go to USB
+before the next test reuses scratch. The controller's **First failure**
+option and USB `FAILURE <id>` retrieve the retained trace even after a passing
+rerun. The auto-pager plays retained failures after the result grids and
+before the scheduled diagnostic traces.
+
 Select a variant in Options and press A to run it. Up/down moves one entry,
 left/right moves seven, and L/R jumps 1,000 entries in long parameter lists.
 Numeric entries show the hexadecimal selector used by USB `RUN`; named
@@ -612,6 +632,7 @@ For bidirectional cartridge USB, send these UNFLoader text commands.
 | `REPORT` | Send the current report again. |
 | `PROGRESS ON` / `PROGRESS OFF` | Enable or disable live USB progress messages. Off at boot. |
 | `ALL` / `FAST` | Rerun the automatic batch with the selected [mode label](contention.md#full-and-fast-modes). |
+| `FAILURE <id>` | Export the first retained failure trace and its original report generation. |
 | `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. |
 | `SHUFFLE OVERLAYS <seed>` | Shuffle the overlays and the tests within each overlay. Run each overlay as a block. |
 | `SHOW <id>` | Open the detail view for a test. |
