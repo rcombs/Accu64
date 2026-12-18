@@ -295,6 +295,11 @@ static bool same_opening(const struct row *a, const struct row *b)
     return a_lo <= b_hi && b_lo <= a_hi;
 }
 
+static int32_t final_record_tail(const struct row *r)
+{
+    return (int32_t)r->cycles - 2 * (int32_t)(r->sample.first - r->sample.stamp[2]);
+}
+
 struct band { uint16_t lo, hi; };
 
 static struct band demand_band(struct accu_result *result, const struct row *r)
@@ -327,6 +332,11 @@ static struct band demand_band(struct accu_result *result, const struct row *r)
                               long_prefix ? 258 : 305, long_prefix ? 280 : 342);
             if (long_prefix)
                 return (struct band){5265, 5295};
+        } else {
+            /* The accumulated prefix can move at intersecting opening
+               brackets, even when the final record's tail is steady. */
+            accu_timing_check(result, first_of_last, 4880, 4932);
+            accu_timing_check(result, final_record_tail(r), 550, 558);
         }
     }
     return band[r->mode][length][r->state - CLEAN];
@@ -351,6 +361,10 @@ static void score(struct accu_result *result)
                 PACKET.flags |= BAD_EDGE;
                 accu_exact(result, PACKET.flags, 0);
                 return;
+            }
+            if (r->mode == VISIBLE && r->records == OMS_MAX_RECORDS) {
+                accu_timing_check(result, final_record_tail(r) - final_record_tail(word), -8, 8);
+                continue;
             }
             const struct band other = demand_band(result, word);
             const bool same_band = cycles.lo == other.lo;
