@@ -34,7 +34,9 @@
        or $t4,$t0,$zero
       ori $t5,$zero,64
 1:
-      cache 0x15,0($t4)  /* Hit Writeback Invalidate D: target starts absent. */
+      /* Use Index Write Back Invalidate (VR4300 manual ch. 16, CACHE).
+       * A hit operation leaves unrelated dirty tags for the timed load to evict. */
+      cache 0x01,0($t4)
       bnez $t2,2f
        nop
       lw $t1,0($t4)     /* HIT: target present and clean. */
