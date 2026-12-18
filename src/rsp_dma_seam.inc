@@ -51,10 +51,8 @@ static uint32_t score_dma_seam(struct seam_trial (*observers)[SEAM_ARMS])
 
 __attribute__((cold)) static void rsp_dma_seam(struct accu_result *result)
 {
-    if (!seam_trace) {
-        static __typeof__(*seam_trace) storage[ROW_PASSES] ACCU_TRACE_STORAGE;
-        seam_trace = storage;
-    }
+    static __typeof__(*seam_trace) layout[ROW_PASSES] ACCU_TRACE_LAYOUT;
+    seam_trace = accu_trace_work(&layout, sizeof layout);
     memset(seam_trace, 0, ROW_PASSES * sizeof *seam_trace);
     const unsigned words = accu_rsp_row_end - accu_rsp_row_begin;
     if (!prepare_dma_row(result, words))

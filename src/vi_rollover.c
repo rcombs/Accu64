@@ -507,10 +507,8 @@ static uint32_t promotion_pair(void)
 
 void accu_vi_rollover(struct accu_result *result)
 {
-    if (!trace) {
-        static __typeof__(*trace) storage ACCU_TRACE_STORAGE;
-        trace = &storage;
-    }
+    static __typeof__(*trace) layout ACCU_TRACE_LAYOUT;
+    trace = accu_trace_work(&layout, sizeof layout);
     *trace = (struct vi_trial){0};
     const volatile uint32_t *const pi_status = (void *)0xa4600010;
     if ((*pi_status & 3u) || (dpc[DPC_STATUS] & DPC_BUSY) || (vi[CONTROL] & 3u)) {

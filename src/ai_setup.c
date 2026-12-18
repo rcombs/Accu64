@@ -204,10 +204,8 @@ void accu_ai_boot_setup(struct accu_result *r)
         ai_divider_scope(r);
         return;
     }
-    if (!boot_trace) {
-        static __typeof__(*boot_trace) storage[BOOT_ARMS] ACCU_TRACE_STORAGE;
-        boot_trace = storage;
-    }
+    static __typeof__(*boot_trace) layout[BOOT_ARMS] ACCU_TRACE_LAYOUT;
+    boot_trace = accu_trace_work(&layout, sizeof layout);
     memset(boot_trace, 0, BOOT_ARMS * sizeof *boot_trace);
     uint32_t status;
     __asm__ volatile("mfc0 %0,$12" : "=r"(status));

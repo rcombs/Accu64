@@ -403,14 +403,14 @@ const struct accu_test_meta accu_meta_1018 = {
 };
 
 ACCU_TEST_TABLE(accu_reuse_tests) = {
-    {REUSE_FIRST + 0, "dcache.reuse." "clean.pair", reuse_0, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(3), .meta = &accu_meta_1010},
-    {REUSE_FIRST + 1, "dcache.reuse." "clean.local", reuse_1, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(4), .meta = &accu_meta_1011},
-    {REUSE_FIRST + 2, "dcache.reuse." "clean.distant", reuse_2, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(5), .meta = &accu_meta_1012},
-    {REUSE_FIRST + 3, "dcache.reuse." "dirty.pair", reuse_3, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(6), .meta = &accu_meta_1013},
-    {REUSE_FIRST + 4, "dcache.reuse." "dirty.local", reuse_4, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(7), .meta = &accu_meta_1014},
-    {REUSE_FIRST + 5, "dcache.reuse." "dirty.distant", reuse_5, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(8), .meta = &accu_meta_1015},
-    {REUSE_FIRST + 6, "dcache.reuse." "clean.distance", reuse_6, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(9), .meta = &accu_meta_1016},
-    {REUSE_FIRST + 7, "dcache.reuse." "dirty.distance", reuse_7, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(10), .meta = &accu_meta_1017},
+    {REUSE_FIRST + 0, "dcache.reuse." "clean.pair", reuse_0, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1010},
+    {REUSE_FIRST + 1, "dcache.reuse." "clean.local", reuse_1, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1011},
+    {REUSE_FIRST + 2, "dcache.reuse." "clean.distant", reuse_2, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1012},
+    {REUSE_FIRST + 3, "dcache.reuse." "dirty.pair", reuse_3, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1013},
+    {REUSE_FIRST + 4, "dcache.reuse." "dirty.local", reuse_4, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1014},
+    {REUSE_FIRST + 5, "dcache.reuse." "dirty.distant", reuse_5, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1015},
+    {REUSE_FIRST + 6, "dcache.reuse." "clean.distance", reuse_6, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1016},
+    {REUSE_FIRST + 7, "dcache.reuse." "dirty.distance", reuse_7, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1017},
     {CPU_WALK_ID, "cpu.parser-and-weighted-traversal", walk_case, .emit = accu_vr4300_reuse_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1018},
     {0},
 };

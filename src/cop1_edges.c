@@ -217,10 +217,8 @@ void accu_cop1_edges_discard(void)
 
 __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
 {
-    if (!edge_trace) {
-        static __typeof__(*edge_trace) storage[TRIALS] ACCU_TRACE_STORAGE;
-        edge_trace = storage;
-    }
+    static __typeof__(*edge_trace) layout[TRIALS] ACCU_TRACE_LAYOUT;
+    edge_trace = accu_trace_work(&layout, sizeof layout);
     memset(edge_trace, 0, TRIALS * sizeof *edge_trace);
     accu_cop1_begin_timing();
     if (!devices_idle(&idle[0], &ai[0])) {
@@ -305,10 +303,8 @@ static void fr_score_timing(struct accu_result *result)
 
 __attribute__((cold)) static void cop1_fr(struct accu_result *result)
 {
-    if (!fr_trace) {
-        static __typeof__(*fr_trace) storage ACCU_TRACE_STORAGE;
-        fr_trace = &storage;
-    }
+    static __typeof__(*fr_trace) layout ACCU_TRACE_LAYOUT;
+    fr_trace = accu_trace_work(&layout, sizeof layout);
     memset(fr_trace, 0, sizeof *fr_trace);
     fr_trace->entry = read_status();
     accu_cop1_begin_timing();

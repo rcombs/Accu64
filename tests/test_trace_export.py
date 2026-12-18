@@ -49,30 +49,45 @@ static const struct accu_test boot_test = {.id = 1358, .meta = &boot_meta};
 static const struct accu_test other_test = {.id = 123};
 const struct accu_test *accu_test_find(unsigned id) { return id == boot_test.id ? &boot_test : NULL; }
 int test_failure_capture(void) {
+    static _Alignas(64) unsigned char work[0x4000], archive[512];
+    accu_trace_storage_init(work, sizeof work, archive, sizeof archive);
+    accu_trace_work_begin();
+    const void *template = work + 0x2100;
+    void *live = accu_trace_work(template, 16);
+    if (live != work + 0x100) return 1;
+    if (accu_trace_work(template, 16) != work + 0x2100) return 2;
+    accu_trace_work_begin();
+    if (accu_trace_work(template, 16) != live) return 3;
     size_t bytes = 0;
     char scratch[] = "DATA";
     accu_probe_clear();
     accu_probe_begin();
     accu_probe_capture(124, scratch, 4);
     struct accu_raw_capture raw = accu_probe_current(&other_test);
-    if (raw.id != 124 || raw.data != scratch || raw.bytes != 4) return 1;
-    struct accu_failure_trace *first = accu_failure_reserve(other_test.id, raw.bytes);
-    if (!first) return 2;
+    if (raw.id != 124 || raw.data != scratch || raw.bytes != 4) return 4;
+    struct accu_saved_trace *first = accu_saved_trace_reserve(other_test.id, raw.bytes, false);
+    if (!first) return 5;
     memcpy(first->data, raw.data, raw.bytes);
     memset(scratch, 'x', sizeof scratch);
     accu_probe_begin();
-    if (accu_probe_current(&other_test).data || accu_probe_data(124, &bytes) != scratch) return 3;
+    if (accu_probe_current(&other_test).data || accu_probe_data(124, &bytes) != scratch) return 6;
     raw = accu_probe_current(&boot_test);
-    if (raw.id != boot_test.id || raw.bytes != 4 || memcmp(raw.data, "BOOT", 4)) return 4;
-    if (accu_failure_reserve(boot_test.id, SIZE_MAX)) return 5;
-    struct accu_failure_trace *second = accu_failure_reserve(boot_test.id, 4);
-    struct accu_failure_trace *repeat = accu_failure_reserve(other_test.id, 4);
+    if (raw.id != boot_test.id || raw.bytes != 4 || memcmp(raw.data, "BOOT", 4)) return 7;
+    if (accu_saved_trace_reserve(boot_test.id, SIZE_MAX, true)) return 8;
+    struct accu_saved_trace *second = accu_saved_trace_reserve(boot_test.id, 40, false);
+    struct accu_saved_trace *repeat = accu_saved_trace_reserve(other_test.id, 64, false);
     accu_probe_clear();
-    if (!second || !repeat || accu_failure_first() != first || first->next != second ||
-        second->next != repeat || accu_failure_find(boot_test.id, 0) != second ||
-        accu_failure_count(other_test.id) != 2 || accu_failure_find(other_test.id, 1) != repeat ||
-        accu_failure_find(other_test.id, 2) ||
-        memcmp(first->data, "DATA", 4) || accu_probe_data(124, &bytes)) return 6;
+    if (!second || !repeat || accu_saved_trace_first() != first || first->next != second ||
+        second->next != repeat || accu_saved_trace_find(boot_test.id, 0, true) != second ||
+        accu_saved_trace_count(other_test.id) != 2 || accu_saved_trace_find(other_test.id, 1, true) != repeat ||
+        accu_saved_trace_find(other_test.id, 2, false) ||
+        memcmp(first->data, "DATA", 4) || accu_probe_data(124, &bytes)) return 9;
+    struct accu_saved_trace *requested = accu_saved_trace_reserve(456, 248, true);
+    if (!requested || accu_saved_trace_count(other_test.id) != 1 ||
+        accu_saved_trace_find(456, 0, true) || accu_saved_trace_latest(456, false) != requested ||
+        requested->previous != second || second->next != requested) return 10;
+    if (accu_saved_trace_reserve(457, 168, true) || accu_saved_trace_reserve(457, 168, false) ||
+        first->next != second || memcmp(first->data, "DATA", 4)) return 11;
     return 0;
 }
 int test_failure_verdict(void) {

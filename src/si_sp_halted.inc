@@ -212,10 +212,8 @@ __attribute__((cold)) static void si_sp_halted_case(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!sip_halt_trace) {
-        static __typeof__(*sip_halt_trace) storage ACCU_TRACE_STORAGE;
-        sip_halt_trace = &storage;
-    }
+    static __typeof__(*sip_halt_trace) layout ACCU_TRACE_LAYOUT;
+    sip_halt_trace = accu_trace_work(&layout, sizeof layout);
     struct sip_halt_trace *const trace = sip_halt_trace;
     if (!accu_overlap_si_claim(result, &trace->mask))
         return;

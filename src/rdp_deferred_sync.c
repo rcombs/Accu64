@@ -220,10 +220,8 @@ static bool run_trial(struct sync_trial *r, unsigned arm)
 
 __attribute__((cold)) void accu_rdp_deferred_sync(struct accu_result *result)
 {
-    if (!trials) {
-        static __typeof__(*trials) storage[ARMS] ACCU_TRACE_STORAGE;
-        trials = storage;
-    }
+    static __typeof__(*trials) layout[ARMS] ACCU_TRACE_LAYOUT;
+    trials = accu_trace_work(&layout, sizeof layout);
     memset(trials, 0, ARMS * sizeof *trials);
     const unsigned profile = accu_test_argument();
     if (profile == RDP_DEFERRED_THAW_SCOPE || profile == RDP_DEFERRED_PIPE_SCOPE) {

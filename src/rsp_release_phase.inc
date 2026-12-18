@@ -134,10 +134,8 @@ static bool prepare_release_phase(struct accu_result *result)
 
 __attribute__((cold)) static void rsp_release_phase(struct accu_result *result)
 {
-    if (!phase_trace) {
-        static __typeof__(*phase_trace) storage[PHASE_PASSES] ACCU_TRACE_STORAGE;
-        phase_trace = storage;
-    }
+    static __typeof__(*phase_trace) layout[PHASE_PASSES] ACCU_TRACE_LAYOUT;
+    phase_trace = accu_trace_work(&layout, sizeof layout);
     memset(phase_trace, 0, PHASE_PASSES * sizeof *phase_trace);
     if (!prepare_release_phase(result))
         return;

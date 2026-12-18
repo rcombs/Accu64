@@ -224,10 +224,8 @@ static bool prepare_dma_row(struct accu_result *result, unsigned words)
 __attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *result)
 {
     const unsigned words = accu_rsp_row_end - accu_rsp_row_begin;
-    if (!row_trace) {
-        static __typeof__(*row_trace) storage[ROW_PASSES] ACCU_TRACE_STORAGE;
-        row_trace = storage;
-    }
+    static __typeof__(*row_trace) layout[ROW_PASSES] ACCU_TRACE_LAYOUT;
+    row_trace = accu_trace_work(&layout, sizeof layout);
     memset(row_trace, 0, ROW_PASSES * sizeof *row_trace);
     if (!prepare_dma_row(result, words))
         return;

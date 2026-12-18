@@ -39,7 +39,9 @@ _Static_assert(sizeof(struct blend_launch) == BLEND_LAUNCH_BYTES &&
 ACCU_SCRATCH_BEFORE(beam_counter_scanout, opaque_workspace);
 _Static_assert(ACCU_beam_counter_scanout_BYTES == 320 * 240 * 2, "RGBA16 scanout backing");
 
-static struct blend_scan_report blend_scan ACCU_TRACE_STORAGE;
+static struct blend_scan_report blend_scan_layout ACCU_TRACE_LAYOUT;
+static struct blend_scan_report *blend_scan_trace;
+#define blend_scan (*blend_scan_trace)
 static volatile const uint32_t *const blend_pi = (void *)0xa4600010, *const blend_si = (void *)0xa4800018;
 
 static inline __attribute__((always_inline)) void
@@ -240,6 +242,7 @@ BLEND_SCAN_CODE static void blend_scanout_scope(struct accu_result *result)
         BLEND_SCAN_CONTROL, scanout, 320, 1023, 0, 0x03e52239, 525, 3093, 0x0c150c15,
         0, BLEND_SCAN_V, 0x000e0204, 0x200, 0x400,
     };
+    blend_scan_trace = accu_trace_work(&blend_scan_layout, sizeof blend_scan_layout);
     memset(&blend_scan, 0, sizeof blend_scan);
     blend_scan.magic = BLEND_SCAN_MAGIC;
     blend_scan.rows = BLEND_SCAN_VISITS * per_visit;

@@ -2890,7 +2890,7 @@ ACCU_TEST_TABLE(accu_rdp_vi_tests) = {
     {RDP_VI_RETRACE, "rdp.vi-second-retrace-deadline", retrace_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {RDP_VI_YIELD, "rdp.rsp-graphics-yield-drain", yield_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
     {RDP_VI_PREEMPT, "rdp.rsp-graphics-audio-deadline", preempt_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
-    {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_RETAINED_TRACE | ACCU_TEST_AUTO_TRACE(1), .meta = &accu_meta_383},
+    {RDP_VI_PRODUCER, "rdp.rsp-graphics-producer-clock", producer_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_RETAINED_TRACE, .meta = &accu_meta_383},
     {RDP_VI_CENSUS, "rdp.rsp-cpu-sampling", census_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     {RDP_FILL_COST, "rdp.fill-rectangle-completion", fill_cost_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},
     {RDP_VI_YIELD_WRAP, "rdp.rsp-graphics-yield-wrap", live_wrap_case, .emit = accu_vi_paced_rdp_report, .flags = ACCU_TEST_QUIET},

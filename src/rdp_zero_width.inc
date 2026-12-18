@@ -62,7 +62,9 @@ _Static_assert((ZERO_WORDS + 1) * 4 < COMMANDS - COLOR &&
 ACCU_SCRATCH_CHECK(blend_zero_workspace, ACCU_blend_zero_workspace_BYTES, ACCU_OPAQUE_ALIGN);
 _Static_assert(Y_TOP + 108 < ZERO_SURFACE_ROWS, "Keep an untouched bottom border");
 
-static struct zero_report zero_trace ACCU_TRACE_STORAGE;
+static struct zero_report zero_layout ACCU_TRACE_LAYOUT;
+static struct zero_report *zero_report;
+#define zero_trace (*zero_report)
 
 ZERO_CODE static void build_zero_width_list(struct zero_trial *run)
 {
@@ -271,6 +273,7 @@ ZERO_CODE static void blend_zero_width_scope(struct accu_result *result)
         BLEND_SCAN_CONTROL, bus(ACCU_SCRATCH(beam_counter_scanout)), 320, 1023, 0,
         0x03e52239, 525, 3093, 0x0c150c15, 0, BLEND_SCAN_V, 0x000e0204, 0x200, 0x400,
     };
+    zero_report = accu_trace_work(&zero_layout, sizeof zero_layout);
     memset(&zero_trace, 0, sizeof zero_trace);
     zero_trace.magic = ZERO_MAGIC;
     zero_trace.rows = ZERO_VISITS * ZERO_PER_VISIT;

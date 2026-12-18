@@ -266,10 +266,8 @@ timeout:
 
 __attribute__((cold)) static void vic_case(struct accu_result *result)
 {
-    if (!vic_trace) {
-        static __typeof__(*vic_trace) storage ACCU_TRACE_STORAGE;
-        vic_trace = &storage;
-    }
+    static __typeof__(*vic_trace) layout ACCU_TRACE_LAYOUT;
+    vic_trace = accu_trace_work(&layout, sizeof layout);
     memset(vic_trace, 0, sizeof *vic_trace);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
     if (!accu_overlap_si_claim(result, &vic_trace->connected))

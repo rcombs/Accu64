@@ -152,10 +152,8 @@ timeout:
 
 __attribute__((cold)) static void prior_release_case(struct accu_result *result)
 {
-    if (!prior_release_trace) {
-        static __typeof__(*prior_release_trace) storage[OVERLAP_REPEATS] ACCU_TRACE_STORAGE;
-        prior_release_trace = storage;
-    }
+    static __typeof__(*prior_release_trace) layout[OVERLAP_REPEATS] ACCU_TRACE_LAYOUT;
+    prior_release_trace = accu_trace_work(&layout, sizeof layout);
     memset(prior_release_trace, 0, OVERLAP_REPEATS * sizeof *prior_release_trace);
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
     if (!accu_rdp_claim(result))

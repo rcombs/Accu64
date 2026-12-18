@@ -57,7 +57,14 @@ struct ag_report {
     struct ag_trial trials[AG_VISITS][AG_TAPS][AG_MODES];
 };
 
-static struct ag_report ag_report ACCU_TRACE_STORAGE;
+static struct ag_report ag_layout ACCU_TRACE_LAYOUT;
+static struct ag_report *ag_trace;
+#define ag_report (*ag_trace)
+/* Keep the working records past the audio donor at the same cache index. */
+enum { ACCU_ag_trace_OFFSET = 0xb0000, ACCU_ag_trace_BYTES = 0x4000 };
+ACCU_SCRATCH_CHECK(ag_trace, 0x4000, 0x2000);
+ACCU_SCRATCH_BEFORE(ai_pcm, ag_trace);
+_Static_assert(sizeof ag_layout + 0x1fff <= ACCU_ag_trace_BYTES, "AI graphics trace and phase must fit");
 static uint32_t ag_saved_mask;
 
 AG_CODE static void ag_restore(void)
@@ -410,6 +417,7 @@ AG_CODE static void graphics_promotion(struct accu_result *result)
     if (!claimed)
         return;
 
+    ag_trace = (void *)(ACCU_SCRATCH(ag_trace) + ((uintptr_t)&ag_layout & 0x1fffu));
     memset(&ag_report, 0, sizeof ag_report);
     ag_report.magic = AG_MAGIC;
     ag_report.rows = AG_ROWS;

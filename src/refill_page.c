@@ -150,13 +150,10 @@ static void score_timing(struct accu_result *result, const struct page_trace *tr
 
 static void page_refill(struct accu_result *result, bool quiet)
 {
-    struct page_trace *trace = refill_pages[quiet];
-    if (!trace) {
-        static struct page_trace storage[2] ACCU_TRACE_STORAGE;
-        trace = &storage[quiet];
-        refill_pages[quiet] = trace;
-        data_cache_hit_writeback(refill_pages, sizeof refill_pages);
-    }
+    static struct page_trace layout[2] ACCU_TRACE_LAYOUT;
+    struct page_trace *const trace = accu_trace_work(&layout[quiet], sizeof *trace);
+    refill_pages[quiet] = trace;
+    data_cache_hit_writeback(refill_pages, sizeof refill_pages);
     memset(trace, 0, sizeof *trace);
     accu_cop1_begin_timing();
     trace->setup_ai[0] = accu_ai_sample_status();

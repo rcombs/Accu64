@@ -219,10 +219,8 @@ static uint32_t run_arm(struct block_trace *r, const struct block_arm *arm)
 static void block_case(struct accu_result *result, unsigned profile,
                        const struct block_arm *arms, unsigned count)
 {
-    if (!block_trace) {
-        static __typeof__(*block_trace) storage[CASES] ACCU_TRACE_STORAGE;
-        block_trace = storage;
-    }
+    static __typeof__(*block_trace) layout[CASES] ACCU_TRACE_LAYOUT;
+    block_trace = accu_trace_work(&layout, sizeof layout);
     struct block_case *const trace = &block_trace[profile];
     memset(trace, 0, sizeof *trace);
     if ((*sp_status & 15) != 1 || (*mi_interrupt & 1)) {

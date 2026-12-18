@@ -1,4 +1,5 @@
 #include "sp_io_full.h"
+#include "rdram_fixtures.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -65,9 +66,10 @@ struct sp_io_trace {
     uint32_t before, settled, failed;
 };
 
-/* Retain the complete trace for later USB reports. */
-static struct sp_io_trace sp_io_results[ARMS][FENCES][PADS][REPEATS]
-    __attribute__((section(".accu64_trace"), aligned(16)));
+typedef struct sp_io_trace sp_io_runs[ARMS][FENCES][PADS][REPEATS];
+static sp_io_runs sp_io_layout __attribute__((section(".accu64_trace_layout"), aligned(16)));
+static sp_io_runs *sp_io_trace;
+#define sp_io_results (*sp_io_trace)
 static unsigned samples_taken;
 static uint32_t probe[160] __attribute__((aligned(32)));
 extern const uint32_t accu_sp_io_prefix[], accu_sp_io_reads[], accu_sp_io_end[];
@@ -163,6 +165,7 @@ static uint32_t verify_trial(const struct sp_io_sample *sample, unsigned arm)
 static void sp_io_full(struct accu_result *r)
 {
     samples_taken = 0;
+    sp_io_trace = accu_trace_work(&sp_io_layout, sizeof sp_io_layout);
     uint32_t cpu_status;
     __asm__ volatile("mfc0 %0,$12" : "=r"(cpu_status));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(cpu_status & ~1u) : "memory");

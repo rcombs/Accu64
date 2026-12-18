@@ -181,10 +181,8 @@ static void pack_score_timing(struct accu_result *result)
 
 __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
 {
-    if (!pack_trace) {
-        static __typeof__(*pack_trace) storage[PACK_TRIALS] ACCU_TRACE_STORAGE;
-        pack_trace = storage;
-    }
+    static __typeof__(*pack_trace) layout[PACK_TRIALS] ACCU_TRACE_LAYOUT;
+    pack_trace = accu_trace_work(&layout, sizeof layout);
     memset(pack_trace, 0, PACK_TRIALS * sizeof *pack_trace);
     accu_cop1_begin_timing();
     if (!pack_idle(0)) {

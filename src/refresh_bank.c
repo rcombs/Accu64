@@ -382,10 +382,8 @@ static void sample_rows(struct row_arm *r, unsigned phase, uint32_t epoch)
 
 static void row_witness(struct accu_result *r)
 {
-    if (!row_runs) {
-        static __typeof__(*row_runs) storage[ROW_ARMS] ACCU_TRACE_STORAGE;
-        row_runs = storage;
-    }
+    static __typeof__(*row_runs) layout[ROW_ARMS] ACCU_TRACE_LAYOUT;
+    row_runs = accu_trace_work(&layout, sizeof layout);
     memset(row_runs, 0, ROW_ARMS * sizeof *row_runs);
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));

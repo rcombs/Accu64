@@ -276,18 +276,23 @@ struct accu_raw_capture {
 struct accu_test;
 struct accu_raw_capture accu_probe_current(const struct accu_test *);
 
-struct accu_failure_trace {
-    struct accu_failure_trace *next;
+struct accu_saved_trace {
+    struct accu_saved_trace *next, *previous, *older_unrequested;
     uint32_t generation, argument, crc;
     unsigned id, raw_id, kind;
     size_t bytes;
+    bool failed, logged;
     uint8_t data[];
 };
 
-const struct accu_failure_trace *accu_failure_first(void);
-unsigned accu_failure_count(unsigned id);
-const struct accu_failure_trace *accu_failure_find(unsigned id, unsigned occurrence);
-struct accu_failure_trace *accu_failure_reserve(unsigned id, size_t bytes);
+void accu_trace_storage_init(void *work, size_t work_bytes, void *archive, size_t archive_bytes);
+void accu_trace_work_begin(void);
+void *accu_trace_work(const void *layout, size_t bytes);
+const struct accu_saved_trace *accu_saved_trace_first(void);
+unsigned accu_saved_trace_count(unsigned id);
+const struct accu_saved_trace *accu_saved_trace_find(unsigned id, unsigned occurrence, bool failures_only);
+const struct accu_saved_trace *accu_saved_trace_latest(unsigned id, bool raw);
+struct accu_saved_trace *accu_saved_trace_reserve(unsigned id, size_t bytes, bool requested);
 extern uint32_t accu_load_pipe_plan;
 bool accu_load_pipe_select_plan(uint32_t);
 

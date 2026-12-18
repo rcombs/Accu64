@@ -53,8 +53,12 @@
 extern _Alignas(0x2000) uint8_t accu_scratch[ACCU_SCRATCH_BYTES];
 extern _Alignas(0x800) uint8_t accu_original_opaque[ACCU_ORIGINAL_OPAQUE_BYTES];
 
-/* Retained report data survives reuse of the shared scratch arena. */
-#define ACCU_TRACE_STORAGE __attribute__((section(".accu64_trace"), aligned(64)))
+/* A layout declaration supplies an index to accu_trace_work. Its address
+ * is a linker token. Access the returned live workspace instead. */
+#define ACCU_TRACE_LAYOUT __attribute__((section(".accu64_trace_layout"), aligned(64)))
+/* Working state shared by more than one scored row in the same batch. */
+#define ACCU_TRACE_STATE __attribute__((section(".accu64_trace_state"), aligned(64)))
+void *accu_trace_work(const void *layout, size_t bytes);
 
 /* These views expire after each guarded test and its hardware cleanup.
  * Retained results, saved device state and heap allocations live outside it. */
@@ -138,6 +142,9 @@ enum {
     ACCU_dmem_grant_next_OFFSET = 0xd9ffc, ACCU_dmem_grant_next_BYTES = 0x208,
     ACCU_dmem_grant_alternate_OFFSET = 0xda3fc, ACCU_dmem_grant_alternate_BYTES = 0x208,
     ACCU_probe_packet_OFFSET = ACCU_PROBE_PACKET_OFFSET, ACCU_probe_packet_BYTES = 0x40000,
+    /* Live records for test paths that do not use this scratch interval. */
+    ACCU_trace_work_BYTES = 0x18000,
+    ACCU_trace_work_OFFSET = 0x80000,
     ACCU_cache_triples_live_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x9000, ACCU_cache_triples_live_BYTES = 0x360,
     ACCU_wide_arbiter_code_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x12000,
     ACCU_wide_arbiter_code_BYTES = 0x1000,

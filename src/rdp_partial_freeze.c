@@ -215,10 +215,8 @@ static bool trial(struct freeze_trial *r, unsigned slots, bool freeze)
 
 __attribute__((cold)) void accu_rdp_partial_freeze(struct accu_result *result)
 {
-    if (!trials) {
-        static __typeof__(*trials) storage[TRIALS] ACCU_TRACE_STORAGE;
-        trials = storage;
-    }
+    static __typeof__(*trials) layout[TRIALS] ACCU_TRACE_LAYOUT;
+    trials = accu_trace_work(&layout, sizeof layout);
     memset(trials, 0, TRIALS * sizeof *trials);
     if (!accu_rdp_partial_rsp_prepare(result))
         return;

@@ -128,9 +128,9 @@ void accu_memory_map_begin(unsigned id)
 {
     if (id < MAP_FIRST || id >= MAP_END)
         return;
-    if (id < MAP_FIRST + DEFERRED_TRACES && !deferred_traces) {
-        static struct map_trace storage[DEFERRED_TRACES] ACCU_TRACE_STORAGE;
-        deferred_traces = storage;
+    if (id < MAP_FIRST + DEFERRED_TRACES) {
+        static struct map_trace layout[DEFERRED_TRACES] ACCU_TRACE_LAYOUT;
+        deferred_traces = accu_trace_work(layout, sizeof layout);
     }
     struct map_trace *const trace = trace_for(id);
     if (trace)

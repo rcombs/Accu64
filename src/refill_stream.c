@@ -89,7 +89,8 @@ struct refill_report {
     struct stream_report stream;
     struct spacing_report spacing;
 };
-static struct stream_report stream ACCU_TRACE_STORAGE;
+static struct stream_report stream_layout ACCU_TRACE_LAYOUT;
+ACCU_SCRATCH_BEFORE(trace_work, probe_packet);
 
 extern const uint32_t accu_refill_stream_immediate[], accu_refill_stream_immediate_end[];
 extern const uint32_t accu_refill_stream_spaced[], accu_refill_stream_spaced_end[];
@@ -797,9 +798,10 @@ static void test(struct accu_result *result)
     memset(packet, 0, sizeof *packet);
     data_cache_hit_writeback_invalidate(packet, sizeof *packet);
     volatile struct refill_report *const capture = UncachedAddr(packet);
-    memset(&stream, 0, sizeof stream);
-    data_cache_hit_writeback_invalidate(&stream, sizeof stream);
-    volatile struct stream_report *const p = UncachedAddr(&stream);
+    struct stream_report *const stream = accu_trace_work(&stream_layout, sizeof stream_layout);
+    memset(stream, 0, sizeof *stream);
+    data_cache_hit_writeback_invalidate(stream, sizeof *stream);
+    volatile struct stream_report *const p = UncachedAddr(stream);
     p->magic = MAGIC;
     p->version = 3;
     p->tv = get_tv_type();
@@ -819,7 +821,7 @@ static void test(struct accu_result *result)
     const bool calibrated = p->tv == TV_NTSC;
     if (!p->failed)
         p->failed = score(p, calibrated) | score_spacing(&capture->spacing, calibrated);
-    memcpy((void *)&capture->stream, (const void *)p, sizeof stream);
+    memcpy((void *)&capture->stream, (const void *)p, sizeof *stream);
     fence();
     capture->stream.ready = 1;
     fence();

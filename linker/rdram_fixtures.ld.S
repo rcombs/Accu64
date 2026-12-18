@@ -47,12 +47,21 @@ SECTIONS {
     ASSERT(SIZEOF(.accu64_probe_##name) <= ACCU_PROBE_PACKET_OFFSET, "probe buffers overlap the RAW packet")
 #include "probe_workspaces.def"
 #undef PROBE_WORKSPACE
+    /* Keep the original D-cache indices without allocating this layout. */
+    .accu64_trace_layout (ACCU_SCRATCH_BASE + ACCU_SCRATCH_BYTES) (INFO) : {
+        *(.accu64_trace_layout)
+    } :NONE
     .accu64_scratch ACCU_SCRATCH_BASE (NOLOAD) : {
         accu_scratch = .;
         . += ACCU_SCRATCH_BYTES;
     } :main
     .accu64_traces ALIGN(64) (NOLOAD) : {
-        *(.accu64_trace)
+        *(.accu64_trace_state)
+        . = 0x1d80;
+        *(.accu64_trace_saved_sp)
+        accu_trace_archive_start = .;
+        . = 0x93168;
+        accu_trace_archive_end = .;
     } :main
     PROVIDE(accu_writeback_rodata_start = ADDR(.rodata));
     PROVIDE(accu_writeback_rodata_end = ADDR(.rodata) + SIZEOF(.rodata));

@@ -242,10 +242,8 @@ __attribute__((cold)) void accu_cpu_copy64_case(struct accu_result *r)
         accu_skip(r, 1);
         return;
     }
-    if (!trace) {
-        static __typeof__(*trace) storage ACCU_TRACE_STORAGE;
-        trace = &storage;
-    }
+    static __typeof__(*trace) layout ACCU_TRACE_LAYOUT;
+    trace = accu_trace_work(&layout, sizeof layout);
     *trace = (struct copy_trace){
         .sp = *sp_status, .dp = dpc[DPC_STATUS],
         .ai_len = ai[1], .ai_status = ai[3], .pi_status = pi[4], .si_status = si[6],

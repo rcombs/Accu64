@@ -492,8 +492,9 @@ static void capture_boot_tmem(struct accu_result *result)
 {
     if (!accu_rdp_claim(result))
         return;
-    static uint16_t storage[TAG_PIXELS + 2 * TAG_GUARD] ACCU_TRACE_STORAGE;
-    const size_t count = sizeof storage / sizeof *storage;
+    static uint16_t layout[TAG_PIXELS + 2 * TAG_GUARD] ACCU_TRACE_LAYOUT;
+    uint16_t *const storage = accu_trace_work(layout, sizeof layout);
+    const size_t count = sizeof layout / sizeof *storage;
     for (unsigned i = 0; i < count; ++i)
         storage[i] = TMEM_READBACK_FILL;
     data_cache_hit_writeback_invalidate(storage, count * sizeof *storage);
@@ -527,10 +528,8 @@ void accu_rdp_boot_tmem_result(struct accu_result *result)
 
 static void copy_tmem_seed(struct accu_result *result, unsigned variant)
 {
-    if (!seed_runs) {
-        static __typeof__(*seed_runs) storage[TAG_CASES] ACCU_TRACE_STORAGE;
-        seed_runs = storage;
-    }
+    static __typeof__(*seed_runs) layout[TAG_CASES] ACCU_TRACE_LAYOUT;
+    seed_runs = accu_trace_work(&layout, sizeof layout);
     const unsigned seed = variant == TAG_SEED_B;
     const unsigned line = variant == TAG_LINE_HOLDOUT ? COPY_HOLDOUT_LINE : COPY_RENDER_LINE;
     struct seed_run *const r = &seed_runs[variant];
@@ -556,8 +555,8 @@ void accu_copy_tmem_line(struct accu_result *r) { copy_tmem_seed(r, TAG_LINE_HOL
 
 static void latch_case(struct accu_result *result, unsigned profile)
 {
-    static struct latch_run storage[LATCH_ARMS] ACCU_TRACE_STORAGE;
-    latch_runs = storage;
+    static struct latch_run layout[LATCH_ARMS] ACCU_TRACE_LAYOUT;
+    latch_runs = accu_trace_work(layout, sizeof layout);
     struct latch_run *const r = &latch_runs[profile];
     memset(r, 0, sizeof *r);
     if (!accu_rdp_claim(result))

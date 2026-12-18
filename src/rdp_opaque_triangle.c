@@ -271,10 +271,8 @@ static bool prepare_opaque(struct accu_result *result)
 
 __attribute__((cold)) void accu_rdp_opaque_triangle(struct accu_result *result)
 {
-    if (!opaque_trace) {
-        static __typeof__(*opaque_trace) storage[TRIALS] ACCU_TRACE_STORAGE;
-        opaque_trace = storage;
-    }
+    static __typeof__(*opaque_trace) layout[TRIALS] ACCU_TRACE_LAYOUT;
+    opaque_trace = accu_trace_work(&layout, sizeof layout);
     memset(opaque_trace, 0, TRIALS * sizeof *opaque_trace);
     if (!prepare_opaque(result))
         return;
@@ -425,10 +423,8 @@ static uint32_t mode_timing_failures(void)
 
 __attribute__((cold)) void accu_rdp_opaque_mode(struct accu_result *result)
 {
-    if (!opaque_modes) {
-        static __typeof__(*opaque_modes) storage[MODE_TRIALS] ACCU_TRACE_STORAGE;
-        opaque_modes = storage;
-    }
+    static __typeof__(*opaque_modes) layout[MODE_TRIALS] ACCU_TRACE_LAYOUT;
+    opaque_modes = accu_trace_work(&layout, sizeof layout);
     memset(opaque_modes, 0, MODE_TRIALS * sizeof *opaque_modes);
     if (!prepare_opaque(result))
         return;
@@ -539,11 +535,13 @@ static bool placement_trial(struct placement_trial *r, unsigned rows, unsigned m
 #define CROSS_LIST_DP_MAX (-50)
 
 enum { CROSS_LIST_RETRY, CROSS_COLOR_RETRY, CROSS_RETRIES };
-static struct placement_retry {
+struct placement_retry {
     struct opaque_span current[2], dp[2];
     uint32_t failures;
     bool attempted;
-} cross_retries[CROSS_RETRIES] ACCU_TRACE_STORAGE;
+};
+static struct placement_retry cross_retry_layout[CROSS_RETRIES] ACCU_TRACE_LAYOUT;
+static struct placement_retry *cross_retries;
 
 __attribute__((noinline, section(".text.accu64.after_timing.opaque_list_retry")))
 static uint32_t retry_cross_placement(unsigned retry, struct mode_delta band, unsigned bit)
@@ -630,12 +628,14 @@ static uint32_t placement_timing_failures(const struct placement_trial *placemen
 
 __attribute__((cold)) static void opaque_placement(struct accu_result *result, bool crossing)
 {
-    static struct placement_trial storage[2][PLACEMENT_TRIALS] ACCU_TRACE_STORAGE;
-    struct placement_trial *const placement_trace = storage[crossing];
+    static struct placement_trial layout[2][PLACEMENT_TRIALS] ACCU_TRACE_LAYOUT;
+    struct placement_trial *const placement_trace = accu_trace_work(layout[crossing], sizeof layout[0]);
     placement_traces[crossing] = placement_trace;
     memset(placement_trace, 0, PLACEMENT_TRIALS * sizeof *placement_trace);
-    if (crossing)
-        memset(cross_retries, 0, sizeof cross_retries);
+    if (crossing) {
+        cross_retries = accu_trace_work(cross_retry_layout, sizeof cross_retry_layout);
+        memset(cross_retries, 0, sizeof cross_retry_layout);
+    }
     if (!prepare_opaque(result))
         return;
     if (crossing) {
@@ -746,10 +746,8 @@ static struct placement_trial *device_placement_trace;
 
 __attribute__((cold)) void accu_rdp_opaque_device_placement(struct accu_result *result)
 {
-    if (!device_placement_trace) {
-        static __typeof__(*device_placement_trace) storage[DEVICE_TRIALS] ACCU_TRACE_STORAGE;
-        device_placement_trace = storage;
-    }
+    static __typeof__(*device_placement_trace) layout[DEVICE_TRIALS] ACCU_TRACE_LAYOUT;
+    device_placement_trace = accu_trace_work(&layout, sizeof layout);
     memset(device_placement_trace, 0, DEVICE_TRIALS * sizeof *device_placement_trace);
     if (!prepare_opaque(result))
         return;

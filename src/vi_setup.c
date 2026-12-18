@@ -331,10 +331,8 @@ static void measure_restart(struct vi_restart_trial *t, uint32_t delay)
 
 void accu_vi_restart_witness(struct accu_result *result)
 {
-    if (!vi_restart_trace) {
-        static __typeof__(*vi_restart_trace) storage ACCU_TRACE_STORAGE;
-        vi_restart_trace = &storage;
-    }
+    static __typeof__(*vi_restart_trace) layout ACCU_TRACE_LAYOUT;
+    vi_restart_trace = accu_trace_work(&layout, sizeof layout);
     struct vi_restart_trace *const t = vi_restart_trace;
     memset(t, 0, sizeof *t);
     snapshot(t->saved);
@@ -494,10 +492,8 @@ static void measure_publication(struct vi_pub_trial *t, uint32_t delay)
 
 void accu_vi_publication_witness(struct accu_result *result)
 {
-    if (!vi_pub_trace) {
-        static __typeof__(*vi_pub_trace) storage ACCU_TRACE_STORAGE;
-        vi_pub_trace = &storage;
-    }
+    static __typeof__(*vi_pub_trace) layout ACCU_TRACE_LAYOUT;
+    vi_pub_trace = accu_trace_work(&layout, sizeof layout);
     struct vi_pub_trace *const t = vi_pub_trace;
     memset(t, 0, sizeof *t);
     snapshot(t->saved);

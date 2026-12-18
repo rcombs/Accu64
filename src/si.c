@@ -1441,9 +1441,9 @@ static void si_burst_case(struct accu_result *result, unsigned id,
 {
     if (!claim_si(result))
         return;
-    static struct si_burst_trace storage[sizeof burst_traces / sizeof *burst_traces] ACCU_TRACE_STORAGE;
+    static struct si_burst_trace layout[sizeof burst_traces / sizeof *burst_traces] ACCU_TRACE_LAYOUT;
     const unsigned index = id - SI_BURST_NO_WIRE;
-    struct si_burst_trace *const trace = &storage[index];
+    struct si_burst_trace *const trace = accu_trace_work(&layout[index], sizeof *trace);
     burst_traces[index] = trace;
     memset(trace, 0, sizeof *trace);
     struct accu_si_poll_window preflight;
@@ -2107,10 +2107,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         si_posted_scope_profiles(result);
         return;
     }
-    if (!owner_trials) {
-        static __typeof__(*owner_trials) storage[OWNER_TRIALS] ACCU_TRACE_STORAGE;
-        owner_trials = storage;
-    }
+    static __typeof__(*owner_trials) layout[OWNER_TRIALS] ACCU_TRACE_LAYOUT;
+    owner_trials = accu_trace_work(&layout, sizeof layout);
     if (!claim_si(result))
         return;
     unsigned failed = 0;

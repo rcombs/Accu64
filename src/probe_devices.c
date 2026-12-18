@@ -12,7 +12,9 @@ static volatile uint32_t *const sp = (void *)0xa4040000u;
 static volatile uint32_t *const sp_memory = (void *)0xa4000000u;
 static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
 static uint32_t saved_vi[14];
-static uint32_t saved_sp_memory[2048] ACCU_TRACE_STORAGE;
+/* Device restoration can run alongside a full-size scratch packet. */
+static uint32_t saved_sp_memory[2048] __attribute__((section(".accu64_trace_saved_sp"), aligned(64)));
+static __typeof__(saved_sp_memory) saved_sp_layout ACCU_TRACE_LAYOUT __attribute__((used));
 static uint32_t saved_sp_status, saved_mem_addr, saved_dram_addr;
 static uint32_t saved_mi_mask;
 

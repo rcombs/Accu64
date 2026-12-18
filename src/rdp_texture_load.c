@@ -450,10 +450,8 @@ static void release_dxt(const struct dxt_state *state, uint32_t failed)
 
 __attribute__((cold)) void accu_rdp_texture_dxt(struct accu_result *result)
 {
-    if (!dxt_runs) {
-        static __typeof__(*dxt_runs) storage[PASSES] ACCU_TRACE_STORAGE;
-        dxt_runs = storage;
-    }
+    static __typeof__(*dxt_runs) layout[PASSES] ACCU_TRACE_LAYOUT;
+    dxt_runs = accu_trace_work(&layout, sizeof layout);
     memset(dxt_runs, 0, PASSES * sizeof *dxt_runs);
     struct dxt_state state;
     if (!claim_dxt(result, &state))
@@ -606,10 +604,8 @@ static bool readback_source(struct width_trial *r)
 
 __attribute__((cold)) void accu_rdp_texture_width(struct accu_result *result)
 {
-    if (!width_trace) {
-        static __typeof__(*width_trace) storage ACCU_TRACE_STORAGE;
-        width_trace = &storage;
-    }
+    static __typeof__(*width_trace) layout ACCU_TRACE_LAYOUT;
+    width_trace = accu_trace_work(&layout, sizeof layout);
     memset(width_trace->runs, 0, sizeof width_trace->runs);
     struct dxt_state state;
     if (!claim_dxt(result, &state))

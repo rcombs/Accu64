@@ -51,6 +51,8 @@ static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const ai = (void *)0xa4500000;
 #define accu_opaque_workspace ACCU_SCRATCH_ARRAY(opaque_workspace, uint8_t)
 ACCU_SCRATCH_CHECK(opaque_workspace, (ACCU_OPAQUE_BYTES) * sizeof(uint8_t), ACCU_OPAQUE_ALIGN);
+ACCU_SCRATCH_BEFORE(trace_work, opaque_workspace);
+ACCU_SCRATCH_BEFORE(trace_work, refresh_cadence_text);
 
 struct bracket { uint32_t lo, hi; };
 struct sample {
@@ -445,10 +447,8 @@ __attribute__((cold)) void accu_rdp_end_extensions(struct accu_result *result)
     trial_count = 0;
     if (!idle(result))
         return;
-    if (!trials) {
-        static __typeof__(*trials) storage[TRIALS] ACCU_TRACE_STORAGE;
-        trials = storage;
-    }
+    static __typeof__(*trials) layout[TRIALS] ACCU_TRACE_LAYOUT;
+    trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
 
@@ -480,10 +480,8 @@ __attribute__((cold)) void accu_rdp_texture_use(struct accu_result *result)
     texture_trial_count = 0;
     if (!idle(result))
         return;
-    if (!texture_trials) {
-        static __typeof__(*texture_trials) storage[TEXTURE_TRIALS] ACCU_TRACE_STORAGE;
-        texture_trials = storage;
-    }
+    static __typeof__(*texture_trials) layout[TEXTURE_TRIALS] ACCU_TRACE_LAYOUT;
+    texture_trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
 
@@ -854,10 +852,8 @@ __attribute__((cold)) void accu_rdp_first_extension(struct accu_result *result)
     first_cache_scope = accu_test_argument();
     if (!idle(result))
         return;
-    if (!first_trials) {
-        static __typeof__(*first_trials) storage[FIRST_TRIALS] ACCU_TRACE_STORAGE;
-        first_trials = storage;
-    }
+    static __typeof__(*first_trials) layout[FIRST_TRIALS] ACCU_TRACE_LAYOUT;
+    first_trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
 
@@ -1166,10 +1162,8 @@ __attribute__((cold)) void accu_rdp_blend_fifo(struct accu_result *result)
     }
     if (!idle(result))
         return;
-    if (!blend_trials) {
-        static __typeof__(*blend_trials) storage[BLEND_TRIALS] ACCU_TRACE_STORAGE;
-        blend_trials = storage;
-    }
+    static __typeof__(*blend_trials) layout[BLEND_TRIALS] ACCU_TRACE_LAYOUT;
+    blend_trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
     uint32_t failed = 0;
@@ -1346,10 +1340,8 @@ __attribute__((cold)) void accu_rdp_opaque_opcode(struct accu_result *result)
     opaque_trial_count = 0;
     if (!idle(result))
         return;
-    if (!opaque_trials) {
-        static __typeof__(*opaque_trials) storage[OPAQUE_TRIALS] ACCU_TRACE_STORAGE;
-        opaque_trials = storage;
-    }
+    static __typeof__(*opaque_trials) layout[OPAQUE_TRIALS] ACCU_TRACE_LAYOUT;
+    opaque_trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
 
@@ -1932,10 +1924,8 @@ __attribute__((cold)) void accu_rdp_nop_lookahead(struct accu_result *result)
     lookahead_count = 0;
     if (!idle(result))
         return;
-    if (!lookahead_trials) {
-        static __typeof__(*lookahead_trials) storage[LOOKAHEAD_TRIALS] ACCU_TRACE_STORAGE;
-        lookahead_trials = storage;
-    }
+    static __typeof__(*lookahead_trials) layout[LOOKAHEAD_TRIALS] ACCU_TRACE_LAYOUT;
+    lookahead_trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
     uint32_t failed = 0;
@@ -2557,10 +2547,8 @@ __attribute__((cold)) void accu_rdp_shade_blend(struct accu_result *result)
 
 __attribute__((cold)) void accu_rdp_shade_narrow(struct accu_result *result)
 {
-    if (!shade_narrow_trials) {
-        static __typeof__(*shade_narrow_trials) storage[2 * SHADE_NARROW_ARMS] ACCU_TRACE_STORAGE;
-        shade_narrow_trials = storage;
-    }
+    static __typeof__(*shade_narrow_trials) layout[2 * SHADE_NARROW_ARMS] ACCU_TRACE_LAYOUT;
+    shade_narrow_trials = accu_trace_work(&layout, sizeof layout);
     shade_blend_case(result, shade_narrow_trials, &shade_narrow_count, SHADE_NARROW_WIDTH, SHADE_NARROW_ARMS);
 }
 
@@ -2893,10 +2881,8 @@ __attribute__((cold)) static void end_issue(struct accu_result *result)
     issue_count = 0;
     if (!idle(result))
         return;
-    if (!issue_trials) {
-        static __typeof__(*issue_trials) storage[ISSUE_TRIALS] ACCU_TRACE_STORAGE;
-        issue_trials = storage;
-    }
+    static __typeof__(*issue_trials) layout[ISSUE_TRIALS] ACCU_TRACE_LAYOUT;
+    issue_trials = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
 
@@ -3142,10 +3128,8 @@ __attribute__((cold)) static void short_sp_matched_end(struct accu_result *resul
     short_sp_count = 0;
     if (!idle(result))
         return;
-    if (!short_sp_runs) {
-        static __typeof__(*short_sp_runs) storage[SHORT_SP_TRIALS] ACCU_TRACE_STORAGE;
-        short_sp_runs = storage;
-    }
+    static __typeof__(*short_sp_runs) layout[SHORT_SP_TRIALS] ACCU_TRACE_LAYOUT;
+    short_sp_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_short_sp);
@@ -3213,14 +3197,16 @@ struct dma512_trace {
     unsigned count;
     uint32_t env[4];
 };
-static struct dma512_trace dma512_report ACCU_TRACE_STORAGE;
-static struct dma512_trace dma512_cadence_report ACCU_TRACE_STORAGE;
+/* Default SP512 observation rows reuse one measured cohort across rows. */
+static struct dma512_trace dma512_report ACCU_TRACE_STATE;
+static struct dma512_trace dma512_cadence_layout ACCU_TRACE_LAYOUT;
+static struct dma512_trace *dma512_cadence_report;
 static bool dma512_batch_enabled, dma512_cached;
 static struct accu_result dma512_verdict, dma512_timing;
 
 static struct dma512_trace *dma512_trace(void)
 {
-    return accu_refresh_cadence_total ? &dma512_cadence_report : &dma512_report;
+    return accu_refresh_cadence_total ? dma512_cadence_report : &dma512_report;
 }
 
 void accu_rsp_dma512_batch(bool enabled)
@@ -3401,6 +3387,8 @@ static void restore_dma512(void)
 
 __attribute__((cold, noinline)) static void collect_dma512(struct accu_result *result)
 {
+    if (accu_refresh_cadence_total)
+        dma512_cadence_report = accu_trace_work(&dma512_cadence_layout, sizeof dma512_cadence_layout);
     struct dma512_trace *const trace = dma512_trace();
     trace->count = 0;
     if (!idle(result))
@@ -3589,6 +3577,8 @@ ACCU_TEST_TABLE(accu_dma512_count_tests) = {
 __attribute__((cold)) static void emit_short_dma(struct text_chunk *chunk, rdp_text_line emit)
 {
     const struct dma512_trace *const trace = dma512_trace();
+    if (!trace)
+        return;
     if (trace->count)
         emit(chunk, "ACCU64/1 SP512ENV %03x %08x %u %08x\n",
              trace->env[0], trace->env[1], trace->env[2], trace->env[3]);
@@ -3735,10 +3725,8 @@ __attribute__((cold)) static void ring_restart(struct accu_result *result)
     restart_count = 0;
     if (!idle(result))
         return;
-    if (!restart_runs) {
-        static __typeof__(*restart_runs) storage[RESTART_ARMS * RESTART_VISITS] ACCU_TRACE_STORAGE;
-        restart_runs = storage;
-    }
+    static __typeof__(*restart_runs) layout[RESTART_ARMS * RESTART_VISITS] ACCU_TRACE_LAYOUT;
+    restart_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
     uint32_t failed = 0;
@@ -3923,10 +3911,8 @@ __attribute__((cold)) static void dma_visibility512(struct accu_result *result)
     visibility_count = 0;
     if (!idle(result))
         return;
-    if (!visibility_runs) {
-        static __typeof__(*visibility_runs) storage[VIS512_VISITS] ACCU_TRACE_STORAGE;
-        visibility_runs = storage;
-    }
+    static __typeof__(*visibility_runs) layout[VIS512_VISITS] ACCU_TRACE_LAYOUT;
+    visibility_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_short_sp);
@@ -4264,10 +4250,8 @@ __attribute__((cold, noipa)) static void short_rows_matched_end(struct accu_resu
     row_count = 0;
     if (!idle(result))
         return;
-    if (!row_runs) {
-        static __typeof__(*row_runs) storage[ROW_PAIRS] ACCU_TRACE_STORAGE;
-        row_runs = storage;
-    }
+    static __typeof__(*row_runs) layout[ROW_PAIRS] ACCU_TRACE_LAYOUT;
+    row_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     for (unsigned i = 0; i < 14; ++i)
@@ -4549,10 +4533,8 @@ __attribute__((cold, noipa)) static void dmem_read_during_dma(struct accu_result
     dmem_read_visits = 0;
     if (!idle(result))
         return;
-    if (!dmem_read_runs) {
-        static __typeof__(*dmem_read_runs) storage[DMEM_READ_VISITS] ACCU_TRACE_STORAGE;
-        dmem_read_runs = storage;
-    }
+    static __typeof__(*dmem_read_runs) layout[DMEM_READ_VISITS] ACCU_TRACE_LAYOUT;
+    dmem_read_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_short_sp);
@@ -5098,10 +5080,8 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
     fetch_cohorts = fetch_cursor_retries = 0;
     if (!idle(result))
         return;
-    if (!fetch_runs) {
-        static __typeof__(*fetch_runs) storage[FETCH_COHORTS] ACCU_TRACE_STORAGE;
-        fetch_runs = storage;
-    }
+    static __typeof__(*fetch_runs) layout[FETCH_COHORTS] ACCU_TRACE_LAYOUT;
+    fetch_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result) || !accu_overlap_sp_claim(result))
         return;
     for (unsigned i = 0; i < 14; ++i)
@@ -5903,11 +5883,11 @@ ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
      .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1163},
     {RDP_END_ISSUE_ID, "rdp.end-offer-issue-timing", end_issue, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
     {RDP_SHORT_SP_ID, "rdp.short-sp-matched-end", short_sp_matched_end, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
-    {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE | ACCU_TEST_AUTO_TRACE(11), .meta = &accu_meta_1038},
+    {RSP_DMA_512_ID, "rsp.dma.serial-512", short_dma_512, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_CADENCE_TRACE, .meta = &accu_meta_1038},
     {RDP_RING_RESTART_ID, "rdp.drained-ring-restart", ring_restart, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
     {RSP_DMA_512_VIS_ID, "rsp.dma.rsp-busy-512 [ppm]", dma_visibility512, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
     {RDP_SHORT_ROWS_ID, "rdp.short-row-matched-end [ppm]", short_rows_dispatch, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta = &accu_meta_1156},
-    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_RETAINED_TRACE | ACCU_TEST_AUTO_TRACE(2), .meta = &accu_meta_1157},
+    {RDP_FETCH_DMA_ID, "rdp.dma-fetch-matched-end [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_RETAINED_TRACE, .meta = &accu_meta_1157},
     {RDP_LATE_SP_ID, "rdp.late-sp-retirement [ppm]", matched_fetch_dma, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta = &accu_meta_1162},
     {RSP_DMEM_READ_ID, "rsp.dma.cpu-dmem-read-during-queue", dmem_read_dispatch,
      .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1040},

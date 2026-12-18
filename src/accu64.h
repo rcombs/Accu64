@@ -39,7 +39,6 @@ enum accu_test_flags {
     ACCU_TEST_RETAINED_TRACE = 1u << 8,
     ACCU_TEST_CADENCE_TRACE = 1u << 9,
 };
-#define ACCU_TEST_AUTO_TRACE(order) ((uint32_t)(order) << 16)
 
 struct accu_test {
     uint16_t id;

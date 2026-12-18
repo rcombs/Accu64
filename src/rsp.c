@@ -2345,10 +2345,8 @@ __attribute__((cold)) static void rsp_dma_prefix(struct accu_result *result)
 {
     const unsigned words = accu_rsp_prefix_end - accu_rsp_prefix_begin;
     const unsigned regs[] = {1, 2, 3, 4, 5, 6, 7};
-    if (!prefix_trace) {
-        static __typeof__(*prefix_trace) storage ACCU_TRACE_STORAGE;
-        prefix_trace = &storage;
-    }
+    static __typeof__(*prefix_trace) layout ACCU_TRACE_LAYOUT;
+    prefix_trace = accu_trace_work(&layout, sizeof layout);
     memset(prefix_trace, 0, sizeof *prefix_trace);
     prefix_saved_mask = *mi_mask;
     if (!claim_rsp(result, &restore.state))
@@ -4779,10 +4777,13 @@ struct imem_retire_run {
 
 static struct imem_retire_run imem_retire_runs[RETIRE_VI_STATES][OVERLAP_REPEATS][RETIRE_MODES][RETIRE_OBSERVERS]
     __attribute__((section(".gnu.linkonce.b.accu64_imem_retire")));
-static struct {
+struct imem_retire_warmup {
     uint32_t source, phase, full, drain, failed, ack;
     int32_t bytes;
-} imem_retire_warmup ACCU_TRACE_STORAGE;
+};
+static struct imem_retire_warmup imem_retire_layout ACCU_TRACE_LAYOUT;
+static struct imem_retire_warmup *imem_retire_sample;
+#define imem_retire_warmup (*imem_retire_sample)
 
 extern const uint32_t accu_imem_retire_head[], accu_imem_retire_head_end[];
 extern const uint32_t accu_imem_retire_taken[], accu_imem_retire_linear[], accu_imem_retire_idle[];
@@ -4961,6 +4962,8 @@ static void restore_imem_retire_scanout(void)
 
 __attribute__((cold)) static void imem_retire(struct accu_result *result, enum retire_vi vi)
 {
+    imem_retire_sample = accu_trace_work(&imem_retire_layout, sizeof imem_retire_layout);
+    imem_retire_warmup.source = 0;
     struct imem_retire_run (*const runs)[RETIRE_MODES][RETIRE_OBSERVERS] = imem_retire_runs[vi];
     const bool stop_vi = vi == RETIRE_VI_STOPPED;
     if (stop_vi)

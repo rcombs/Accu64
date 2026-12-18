@@ -339,10 +339,8 @@ static void release_eeprom(void)
 
 __attribute__((cold)) static void eeprom_timing(struct accu_result *result)
 {
-    if (!trace) {
-        static __typeof__(*trace) storage ACCU_TRACE_STORAGE;
-        trace = &storage;
-    }
+    static __typeof__(*trace) layout ACCU_TRACE_LAYOUT;
+    trace = accu_trace_work(&layout, sizeof layout);
     memset(trace, 0, sizeof *trace);
     packet = accu_si_claim_eeprom(result);
     if (!packet)

@@ -274,10 +274,8 @@ __attribute__((cold)) void accu_rdp_triangle_visibility(struct accu_result *resu
         accu_skip(result, 1);
         return;
     }
-    if (!visibility_trials) {
-        static __typeof__(*visibility_trials) storage[TRIALS] ACCU_TRACE_STORAGE;
-        visibility_trials = storage;
-    }
+    static __typeof__(*visibility_trials) layout[TRIALS] ACCU_TRACE_LAYOUT;
+    visibility_trials = accu_trace_work(&layout, sizeof layout);
     if (!accu_rdp_claim(result))
         return;
     inflight = false;
@@ -529,10 +527,8 @@ __attribute__((cold)) void accu_rdp_disjoint_triangle(struct accu_result *result
         accu_skip(result, 1);
         return;
     }
-    if (!split_trials) {
-        static __typeof__(*split_trials) storage[SPLIT_TRIALS] ACCU_TRACE_STORAGE;
-        split_trials = storage;
-    }
+    static __typeof__(*split_trials) layout[SPLIT_TRIALS] ACCU_TRACE_LAYOUT;
+    split_trials = accu_trace_work(&layout, sizeof layout);
     if (!accu_rdp_claim(result))
         return;
     inflight = false;
