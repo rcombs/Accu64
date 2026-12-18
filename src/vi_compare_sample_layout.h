@@ -18,4 +18,10 @@
 #define VCS_EXPECT 68
 #define VCS_SINGLE 72
 
+#define VRC_BYTES 0x400
+#define VRC_SHIFT 76
+#define VRC_OLD 80
+#define VRC_INITIAL 84
+#define VRC_MAX_POLLS 512
+
 #endif

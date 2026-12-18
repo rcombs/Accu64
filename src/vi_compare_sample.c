@@ -3,6 +3,7 @@
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 #include "vi_compare_sample_layout.h"
 
 #include <libdragon.h>
@@ -395,11 +396,24 @@ done:
     p->elapsed = TICKS_READ() - start;
 }
 
-static void run(struct accu_result *result) { run_scope(result, false); }
+#include "vi_register_cadence.inc"
+
+static void run(struct accu_result *result)
+{
+    unsigned profile = accu_test_argument();
+    if (profile)
+        vrc_run(result, ID, profile == VRC_TRAIN, false);
+    else
+        run_scope(result, false);
+}
 static void compact(struct accu_result *result) { run_scope(result, true); }
 
 ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
-    ACCU_ON_DEMAND(ID, "vi.current-sample-vs-cause", run, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_ON_DEMAND(ID, "vi.current-sample-vs-cause", run, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+                   .meta = &accu_meta_1584),
     {SHORT_ID, "vi.compare-sample-edge (Count)", compact, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {VRC_EDGE_ID, "vi.register-load-use (Count)", vrc_edge_compact, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    ACCU_EXPANSION_TEST(VRC_TRAIN_ID, "vi.register-poll-stalls (Count)", vrc_train_compact,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };
