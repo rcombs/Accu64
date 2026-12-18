@@ -6226,4 +6226,24 @@ checks with nine optional skips. The archive under the scoped ROM digest
 retains calibration and scored packets, integrated transcripts and source.
 [RLD1 continuation qualification](contention.md#ri_latency-continuation-window)
 
+## CI SP and refresh contention repairs
+
+GitHub Actions run [50240074464](https://github.com/rcombs/Accu64/actions/runs/50240074464)
+built candidate `d7a37cdc` on main `c894adc5` with pinned libdragon
+`e356bf3f56f7` and no test exclusions. The tested ROM SHA-256 is
+`59d8e1046c030076ba5452d8848ff2813583956b3cf5f050ac1c984ad3956c61`.
+On the original NTSC console with an Expansion Pak, direct SummerCart64
+boot, four neutral controllers and an isolated 4 Kbit EEPROM seed,
+cold Default, same-boot warm `ALL` and `SHUFFLE 1` each reported
+1,383 rows with zero failures and 256 expected skips. Both #2406 profiles
+passed packet checks with 300 and 624 visits.
+
+The prior main CI ROM failed #1508 and #1576 in all three orders
+and #1228 in `SHUFFLE 1`. The repair fixes the #1508 launch phase,
+writes #1576 timed samples directly to their destination, and moves
+the #1228 short-cost sample away from the launch-phase boundary.
+The existing bands and payload checks remain in use. All three rows
+passed every full batch on the repaired CI ROM, which is archived
+with the USB reports and scope packets under its ROM digest.
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
