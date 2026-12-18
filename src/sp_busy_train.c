@@ -262,9 +262,32 @@ static bool same_opening(const struct clock_trace *a, const struct clock_trace *
            b->load.lo - b->release.hi <= a->load.lo - a->release.lo;
 }
 
+struct matched_visits { struct row *single, *one_prior, *train, *dependent, *ready; };
+static const uint8_t matched_cuts[] = {21, 23, 26};
+
+static void score_pair(const struct row *control, struct row *probe, int32_t marker_lo, int32_t marker_hi,
+                       int32_t difference_lo, int32_t difference_hi)
+{
+    if (!control || !probe || !same_opening(&control->clock, &probe->clock)) {
+        PACKET.flags |= BAD_PHASE;
+        if (probe)
+            probe->failed |= BAD_PHASE;
+        return;
+    }
+    const int32_t alo = control->clock.negative.lo - control->clock.release.hi;
+    const int32_t ahi = control->clock.positive.hi - control->clock.release.lo;
+    const int32_t blo = probe->clock.negative.lo - probe->clock.release.hi;
+    const int32_t bhi = probe->clock.positive.hi - probe->clock.release.lo;
+    accu_timing_overlaps(alo, ahi, 69, 79);
+    accu_timing_overlaps(blo, bhi, marker_lo, marker_hi);
+    accu_timing_overlaps(blo - ahi, bhi - alo, difference_lo, difference_hi);
+}
+
 static void score(struct accu_result *result)
 {
-    struct row *single[2][2] = {{0}}, *one_prior[2][2] = {{0}}, *train[2][2] = {{0}};
+    /* Cold direct-SC64 calibration and supported Count apertures are
+     * recorded in docs/qualification/rsp-dma.md under SBT1. */
+    struct matched_visits pairs[sizeof matched_cuts][2][2] = {0};
     for (unsigned i = 0; i < PACKET.count; ++i) {
         struct row *const r = &PACKET.rows[i];
         const struct clock_trace *const c = &r->clock;
@@ -282,40 +305,53 @@ static void score(struct accu_result *result)
             if ((preceding(r->schedule) && !r->first) || (r->schedule == TWICE && !r->second) ||
                 r->sample != (r->observer == BUSY ? 1 : OLD))
                 r->failed |= BAD_GRADE;
+        } else if (r->length == LENGTH && r->cut >= 21 && r->cut <= 23) {
+            const bool five_slot_history = r->schedule == BEFORE_5 || r->schedule == TWICE;
+            const bool busy = r->cut == 21 && !five_slot_history;
+            const bool visible = r->cut == 23 && five_slot_history;
+            if ((preceding(r->schedule) && r->first != 1) || (r->schedule == TWICE && r->second != 1) ||
+                r->sample != (r->observer == BUSY ? busy : visible ? final : OLD))
+                r->failed |= BAD_GRADE;
         } else if (r->length == LENGTH && r->cut == 26) {
             if (r->sample != (r->observer == BUSY ? 0 : final) ||
                 (r->schedule == BEFORE_4 && r->first != 0) ||
-                ((r->schedule == BEFORE_5 || r->schedule == BEFORE_6) && r->first != 1) ||
+                ((r->schedule == BEFORE_5 || r->schedule == BEFORE_6 ||
+                  r->schedule == DEPENDENT || r->schedule == READY) && r->first != 1) ||
                 (r->schedule == TWICE && (r->second != 1 || r->first != 0)))
                 r->failed |= BAD_GRADE;
-            if (r->schedule == SINGLE)
-                single[r->visit][r->observer] = r;
-            if (r->schedule == BEFORE_5)
-                one_prior[r->visit][r->observer] = r;
-            if (r->schedule == TWICE)
-                train[r->visit][r->observer] = r;
+        }
+        if (r->length == LENGTH) {
+            for (unsigned j = 0; j < sizeof matched_cuts; ++j) {
+                if (r->cut != matched_cuts[j])
+                    continue;
+                struct matched_visits *const pair = &pairs[j][r->visit][r->observer];
+                if (r->schedule == SINGLE)
+                    pair->single = r;
+                if (r->schedule == BEFORE_5)
+                    pair->one_prior = r;
+                if (r->schedule == TWICE)
+                    pair->train = r;
+                if (r->schedule == DEPENDENT)
+                    pair->dependent = r;
+                if (r->schedule == READY)
+                    pair->ready = r;
+            }
         }
         PACKET.flags |= r->failed;
         accu_timing_check(result, c->load.hi - c->load.lo, 2, 2);
     }
-    for (unsigned visit = 0; visit < 2; ++visit) {
-        for (unsigned observer = BUSY; observer <= TAIL; ++observer) {
-            struct row *const a = single[visit][observer], *const b = train[visit][observer];
-            const struct row *const prior = one_prior[visit][observer];
-            if (!a || !b || !prior || !same_opening(&a->clock, &b->clock) ||
-                !same_opening(&prior->clock, &b->clock)) {
-                PACKET.flags |= BAD_PHASE;
-                if (b)
-                    b->failed |= BAD_PHASE;
-                continue;
+    for (unsigned j = 0; j < sizeof matched_cuts; ++j) {
+        for (unsigned visit = 0; visit < 2; ++visit) {
+            for (unsigned observer = BUSY; observer <= TAIL; ++observer) {
+                const struct matched_visits *const pair = &pairs[j][visit][observer];
+                score_pair(pair->single, pair->one_prior, 69, 79, -10, 10);
+                if (matched_cuts[j] == 26) {
+                    score_pair(pair->one_prior, pair->train, 75, 84, -4, 15);
+                    score_pair(pair->ready, pair->dependent, 75, 84, -4, 15);
+                } else {
+                    score_pair(pair->single, pair->train, 69, 79, -10, 10);
+                }
             }
-            const int32_t alo = a->clock.negative.lo - a->clock.release.hi;
-            const int32_t ahi = a->clock.positive.hi - a->clock.release.lo;
-            const int32_t blo = b->clock.negative.lo - b->clock.release.hi;
-            const int32_t bhi = b->clock.positive.hi - b->clock.release.lo;
-            accu_timing_overlaps(alo, ahi, 69, 79);
-            accu_timing_overlaps(blo, bhi, 75, 84);
-            accu_timing_overlaps(blo - ahi, bhi - alo, -4, 15);
         }
     }
 }
