@@ -80,6 +80,25 @@ physical and native captures and handoff revision
 
 [Scope and decoder](../rdp.md#short-loadblock-ownership-and-retirement)
 
+### CLOCK stamp cache placement
+
+Two direct-console runs of the unchanged scoped ROM
+`5734d16e112b92ef92ea5918278386eaa4107b0b92c85acfbfa18a256b0a7b87`
+put the ordinary idle CLOCK close-to-END lead at eight Count.
+The pre-offer snapshots of rows 125, 165, 205 and 406 share cache
+index `0x440` with the CLOCK stamp line. Those rows take 26–27
+Count on the repeat. Row 165 takes 38 Count and exceeds the
+existing 32-Count guard on the first boot.
+
+The sampler now loads the CLOCK stamp line in a preamble delay slot.
+The repaired ROM
+`e7e03b6920b66960227eef16e539c58cc3cb251dbc3fbaee93021cc0257cd938`
+measures eight Count in all 504 visits, including the four aliasing
+rows. The sampler PCs, programmed cuts and bounds match the original.
+The original and repaired packets are retained with the DRP1
+console archive under scope ROM
+`836c78ad00898a035a0b201b71ba085207c8b39d86d05982d9a4201ddf5c79e7`.
+
 ## Short LoadBlock running clocks
 
 [TMR1](../rdp.md#short-tmem-running-clocks) passed all 498 visits on
