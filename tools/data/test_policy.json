@@ -1391,6 +1391,7 @@
     {"id": 2414, "name": "cpu.icache-refill-closed-line", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2417, "name": "cpu.dcache-overlong-horizontal-end", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2418, "name": "ri.refresh-with-zero-vertical-total (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2419, "name": "cpu.clean-sw-return-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2419, "name": "cpu.clean-sw-return-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2420, "name": "cpu.icache-victim-vs-prime (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

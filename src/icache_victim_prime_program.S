@@ -1,0 +1,189 @@
+#include "icache_victim_prime_layout.h"
+#include "count_phase_gate.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.icache_victim_prime_image,"a",@progbits
+    .balign 32
+    .globl ivp_image, ivp_offer, ivp_return, ivp_target, ivp_target_end
+ivp_image:
+    /* a0 = target PC, a1 = line to make resident (zero for invalid),
+       a2 = fixed live work area, a3 = requested prime issue phase. */
+    sd      $s0,IVP_SAVED_REGS($a2)
+    sd      $s1,IVP_SAVED_REGS+8($a2)
+    sd      $s2,IVP_SAVED_REGS+16($a2)
+    sd      $s3,IVP_SAVED_REGS+24($a2)
+    sd      $s4,IVP_SAVED_REGS+32($a2)
+    sd      $s5,IVP_SAVED_REGS+40($a2)
+    sd      $s6,IVP_SAVED_REGS+48($a2)
+    sd      $s7,IVP_SAVED_REGS+56($a2)
+    move    $s7,$ra
+    mfc0    $t3,$28
+    mfc0    $t4,$29
+    sw      $t3,IVP_SAVED_TAG($a2)
+    sw      $t4,IVP_SAVED_TAG+4($a2)
+    lw      $s0,IVP_PRIME_ADDR($a2)
+    li      $t3,IVP_CODE
+    addiu   $t4,$t3,IVP_CODE_BYTES
+1:  cache   0x14,0($t3)
+    addiu   $t3,$t3,32
+    bne     $t3,$t4,1b
+     nop
+
+    cache   0x00,0($a0)
+    beqz    $a1,2f
+     nop
+    cache   0x14,0($a1)
+2:  sync
+    /* Figure 5-18 of the VR4300 User's Manual defines the I-cache
+       tag valid bit. Tag observation has no external data read. */
+    cache   0x04,0($a0)
+    nop
+    nop
+    mfc0    $t3,$28
+    lui     $t4,0xa470
+    lw      $s1,16($t4)
+    sw      $t3,IVP_TAGS($a2)
+    sync
+
+    /* The counter stays enabled with H_START zero, as in ICL1.
+       Use a fresh ordinary line inside the passing V window. */
+    lui     $s5,0xa440
+    mfc0    $s2,$9
+    lw      $s4,16($s5)
+    lui     $t5,0x0010
+    addu    $t5,$t5,$s2
+3:  mfc0    $t6,$9
+    lw      $t4,16($s5)
+    mfc0    $s3,$9
+    addiu   $t0,$s4,2
+    xor     $t0,$t0,$t4
+    sltiu   $t1,$t4,IVP_FIRST_LINE
+    or      $t0,$t0,$t1
+    sltiu   $t1,$t4,IVP_LAST_LINE+1
+    xori    $t1,$t1,1
+    or      $t0,$t0,$t1
+    beqz    $t0,4f
+     subu   $t2,$s3,$t5
+    bgez    $t2,.Labort
+     move   $s4,$t4
+    b       3b
+     move   $s2,$t6
+4:  move    $s4,$t4
+    li      $t9,IVP_CODE+IVP_PAD+20
+    mfc0    $t6,$9
+5:  subu    $t6,$t6,$s3
+    sltiu   $t6,$t6,IVP_AGE
+    bnez    $t6,5b
+     mfc0   $t6,$9
+    accu_count_phase_jump
+
+.Lreport:
+    sw      $t3,IVP_PRIME_STAMPS($a2)
+    sw      $t4,IVP_PRIME_STAMPS+4($a2)
+    sw      $t5,IVP_PRIME_STAMPS+8($a2)
+    sw      $a1,IVP_PRIME_RETURN($a2)
+    sw      $s6,IVP_PRIME_DATA($a2)
+    sw      $t6,IVP_STAMPS($a2)
+    sw      $t7,IVP_STAMPS+4($a2)
+    sw      $t8,IVP_STAMPS+8($a2)
+    sw      $t0,IVP_STAMPS+12($a2)
+    sw      $t1,IVP_STAMPS+16($a2)
+    sw      $t2,IVP_STAMPS+20($a2)
+    sw      $v0,IVP_MARKER($a2)
+    lw      $t4,16($s5)
+    lui     $t3,0xa470
+    lw      $t3,16($t3)
+    sw      $s4,IVP_BEAM($a2)
+    sw      $t4,IVP_BEAM+4($a2)
+    sw      $s2,IVP_EDGE($a2)
+    sw      $s3,IVP_EDGE+4($a2)
+    sw      $s1,IVP_RI($a2)
+    sw      $t3,IVP_RI+4($a2)
+    cache   0x04,0($a0)
+    nop
+    nop
+    mfc0    $t4,$28
+    nop
+    sw      $t4,IVP_TAGS+4($a2)
+    b       .Ldone
+     move   $v0,$zero
+.Labort:
+    ori     $v0,$zero,1
+.Ldone:
+    lw      $t3,IVP_SAVED_TAG($a2)
+    lw      $t4,IVP_SAVED_TAG+4($a2)
+    mtc0    $t3,$28
+    mtc0    $t4,$29
+    move    $ra,$s7
+    ld      $s0,IVP_SAVED_REGS($a2)
+    ld      $s1,IVP_SAVED_REGS+8($a2)
+    ld      $s2,IVP_SAVED_REGS+16($a2)
+    ld      $s3,IVP_SAVED_REGS+24($a2)
+    ld      $s4,IVP_SAVED_REGS+32($a2)
+    ld      $s5,IVP_SAVED_REGS+40($a2)
+    ld      $s6,IVP_SAVED_REGS+48($a2)
+    ld      $s7,IVP_SAVED_REGS+56($a2)
+    jr      $ra
+     nop
+
+    .org ivp_image+IVP_PAD
+    .rept 5
+    nop
+    .endr
+    b       .Lprime
+     nop
+    .org ivp_image+IVP_PRIME
+.Lprime:
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+    lw      $s6,0($s0)
+    or      $s6,$s6,$zero
+    mfc0    $a1,$9
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t8,$9
+    nop
+ivp_offer:
+    jalr    $a0
+     nop
+ivp_return:
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    mfc0    $t2,$9
+    b       .Lreport
+     nop
+    .org ivp_image+IVP_CODE_BYTES
+
+    /* Every entry returns within its requested line. §4.6.3 and
+       §11.3.3 describe a complete sequential refill before restart. */
+ivp_target:
+    jr      $ra
+     ori    $v0,$zero,0x1c40
+    jr      $ra
+     ori    $v0,$zero,0x1c41
+    nop
+    nop
+    jr      $ra
+     ori    $v0,$zero,0x1c42
+    .org ivp_target+64
+ivp_target_end:
+    .set pop
