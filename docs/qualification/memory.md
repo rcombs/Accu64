@@ -924,6 +924,87 @@ engine packets and research hashes are in
 `Accu64Validation/runs/9a6386ec4fdc4bcccde8d4a04adde5ffad69342d7ca28e95f3a75e7e0f611bba/`.
 [Fixture and decoder](../memory.md#first-cached-store-under-shifted-vi-h_start)
 
+### First cached store across the horizontal line end
+
+The OHS5 ROM
+`a861f8f9067291623d1cba3573271cd744d7e2025127bffcbefa38e7f40092b8`
+passed all 744 visits on each of two independent direct SummerCart64
+boots. The NTSC console used an Expansion Pak and four neutral
+controllers. The target, victim and scanout origin are `1A2000`,
+`1A4000` and `1A4400`. The first timed SW is at `80087A00`
+in the qualified ELF. All warm stores took 1 Count. Cold stores
+with H_START closed and on the blank predecessor at halfline 36
+took 23–24 Count.
+
+The table gives H_END 812 minus closed for clean first stores paired
+at intersecting Count openings. Each row also has matching RI
+pre-sample readbacks on both boots.
+
+| Halfline | Programmed Count age | Boot A | Boot B |
+| ---: | ---: | ---: | ---: |
+| 38, first eligible | +832 | +16…+17 | +5…+7 |
+| 38, first eligible | +992 | 0 | 0…+1 |
+| 40, second eligible | +472 | −1…+4 | −1…+8 |
+| 40, second eligible | +992 | 0…+1 | 0…+1 |
+| 384, settled | +992 | +1…+19 | 0…+23 |
+| 384, settled | +996 | +15…+21 | +13…+21 |
+
+At +996 in steady scanout, the 773-arm clean stores took 34–40
+Count on A and 23–34 on B. The 774 stores took 31–34 and 24–34.
+The 812 stores took 38–44 and 37–44. At +1004 the 774 arm can be
+slower than 812. The timing near the line end depends on the
+opening, and the delay is already visible at vertical onset at an
+earlier age. The CPU store and coarse RI brackets leave individual
+scanout requests unresolved.
+
+The ROM grades the largest excess across the +984…+1,012 sweep
+on halfline 384. Earlier exact runs captured a 14-Count peak at
+the single +992 cut despite a delay on other visits. The sweep
+keeps +992 and grades the late peak across the measured aperture.
+The +992 cut stays independently scored at onset with the closed,
+blank-predecessor and warm controls.
+
+The OHC7 Default companion, captured separately with ROM
+`c277732a43c84a573e23ef03a89f1645d351a963e62740111a5721ad86e3a4b1`,
+passed all 40 visits. At +984 on halfline 256 the phase-matched
+812-minus-closed range was +1…+28. The separate +992 line-384 cut
+was 0…+23. The +472 dirty and warm controls were retained. The
+compact case uses two gates and two reciprocal visits. The earlier
+one-cut, four-gate case took 216.6 ms through the guarded runner.
+The finer three-gate calibration reproduced the +28 early peak
+against its preceding 16–27 bound. The revised compact sweep bounds
+the measured peak at 16–32 with allowance for the sampled beam edge.
+
+The integrated ROM
+`47567047375ab82d96d7dd97abe100e302fc4b2f5236a0f119885962858598f9`
+passed cold Default, warm ALL and SHUFFLE 1 on the same console.
+Each batch had 1,384 rows and matched all 1,383 existing outcomes
+from the exact main baseline. The targeted #2417 run took 165.4 ms
+from the runner's begin marker to its end marker. Cold, warm and
+targeted runs retained the compact packet. The shuffled batch
+retains the #2417 verdict and a later #1010 trace. The original
+#1473 profile completed all 408 visits with no guard failures.
+
+Both native stacks completed all functional visits under reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+The sealed ares frontend reached its collection limit on the
+larger packet. A frontend-only relink increased the limit, kept
+the selected device objects and reproduced the compact packet
+byte for byte. On the settled line its clean 812-minus-closed
+range was +2…+3 throughout the late sweep. Mupen's range was
+−1…+1. Neither reproduces the hardware's late peak.
+
+| Cold capture | Raw packet SHA-256 |
+| --- | --- |
+| OHS5 A | `35c6e92d84e222b621563d328801083c35eda9a572aafbdfb0ffc580828686da` |
+| OHS5 B | `657eded88647f710ec5f2dab62e0699e2a3162529a31de6dc30da443a429ca9d` |
+| OHC7 | `b92d4cadf590cf0b2c9316dfaef4c854d302d2b1951922d62b9dc8ab909362e9` |
+
+The archive indexed by the OHS5 ROM hash retains the cold packets,
+the compact companion, signed timings, native component receipts
+and earlier calibration runs.
+[Fixture and decoder](../memory.md#first-cached-store-across-the-horizontal-line-end)
+
 ### Fixed-aperture VI source advance
 
 ROM `d2970d53d3e67223f3a5560576d9461a078ee76076ca1ed4d2410d1e081e1768`
