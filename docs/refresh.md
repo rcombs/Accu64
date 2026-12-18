@@ -210,6 +210,68 @@ control. These are retained unqualified fixture measurements, excluded
 explicitly from valid visible-mode calibration. The new refresh cohorts
 and all 83 cache/refill baseline timings passed in that batch.
 
+## Programmed RI refresh delays
+
+On-demand #2409 (`ri.refresh-programmed-delay`, packet RFD1) uses
+an NTSC horizontal total of 3093 with an empty horizontal window,
+stopped pixel fetch and automatic refresh continuously enabled. The
+probe saves the inherited controller state, including RI_ERROR. Its
+programmed arms compare a same-value RI_REFRESH store with a +8
+increment of either the dirty or the clean byte. It holds
+MultiBank, optimization, enable and the operating mode constant.
+Write and restore readback comparisons mask the moving BANK bit.
+The test first checks each setting in a parked, no-demand visitor.
+`RUN 2409 00000001` selects the no-write stock comparison.
+
+The warmed instruction image at `0x801ea000` offers the RI store at a
+fixed Count age from a falling BANK observation. It brackets the write
+and the next rising edge, then measures a rising-to-falling interval
+under the selected setting. A later rising edge and that interval
+project the following falling edge. The CPU opens its LW at a few
+signed offsets from the projection. Separately repeated no-demand
+visitors continue to the first observed falling edge, providing a
+measured bracket for the projection error. Raw phase fields distinguish
+this witness from an individually observed crossing.
+
+The precursor primes physical `0x501080` with an uncached read. The
+committed-store arm writes the same word back and executes SYNC.
+The fixture retains BANK_STATUS around this preparation. The CPU
+demand uses `0x501080`, `0x401080` or `0x335080`. On the known
+NEC topology the first two are opposite bank halves of selector 2,
+and the last is on selector 1. The scope reads their type, device ID,
+AddressSelect and maker without changing the device settings. The
+independent [manual-current routing comparison](memory-map.md#reciprocal-manual-current-routing)
+established the selector placements.
+
+The separate live-SP arms launch one resident 320-byte RSP read
+from disjoint physical `0x622840`. Their paired parked visits use
+the same CPU launch slot. The guest retains the HALT release,
+demand open and return, and the RSP BREAK interrupt bracket via
+Cause.IP2. No RI register is polled between release and BREAK.
+The packet includes the independent SP payload, cursor, pending
+and ACK checks. The sampler logs after the demand and restores
+the original RI refresh policy before returning. The guarded
+fault path restores refresh policy and the claimed devices.
+
+The RI byte settings are observed independently from the request
+latency and overlap. For the controller fields and device refresh
+minima see [US6239810B1, Fig. 37F](https://patents.google.com/patent/US6239810B1/en)
+and [NEC µPD488170L, §§8.2.1–2 and p. 46](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0).
+
+Send `RAW 2409` after either run. The decoder reports signed CPU
+spans, projected apertures, and overlapping witness intervals.
+The signed programmed-minus-sham and live-minus-parked rows retain
+both the projected opening and the write-to-observed-edge intervals.
+An interval match identifies a possible phase match across independent
+visits. The guest checks functional and restoration witnesses. It exports
+the signed timing for analysis.
+
+```sh
+python3 tools/check_ri_refresh_delay.py --check report.bin
+```
+
+[Original-console qualification](qualification/contention.md#programmed-ri-refresh-delays)
+
 ## Long refresh-bank progress scope
 
 Default row #1525 runs this NTSC check. Use `RUN 1525` and `RAW 1525`
