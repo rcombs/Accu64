@@ -7252,8 +7252,10 @@ A separate 512-byte load and its NoOp control keep the other settings.
 The fixed cached sampler brackets END and polls either both
 TMEM_BUSY transitions, terminal CURRENT, or raw MI.DP. Other visits
 take one STATUS, DPC_TMEM or DPC_CLOCK sample at each programmed
-age. An idle CLOCK bracket immediately before END anchors clock
-progress. All counter taps record their actual CPU read brackets.
+age. The sampler warms the cache line that holds the idle CLOCK
+bracket before opening it, after the caller records its pre-offer
+snapshot. The idle bracket anchors clock progress immediately
+before END. All counter taps record their actual CPU read brackets.
 The decoder uses overlap between those openings to compare the
 separate taps and the LoadSync/NoOp control. A busy STATUS belongs
 to its independently timed visit.
