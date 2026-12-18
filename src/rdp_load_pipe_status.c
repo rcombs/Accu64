@@ -10,6 +10,7 @@
 #include "rdp_fullsync_producer.inc"
 
 #include "run_options.h"
+#include "rdp_load_pipe_running.inc"
 
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 
@@ -91,5 +92,7 @@ const struct accu_test_meta accu_meta_1467 = {
 ACCU_TEST_TABLE(accu_rdp_load_pipe_status_tests) = {
     {ACCU_RDP_LOAD_PIPE_STATUS, "rdp.load-pipe-status [ppm]", freeze_profile,
                    .options = &accu_rdp_load_pipe_options, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1467},
+    {RUNNING_ID, "rdp.short-tmem-running", running_tmem, .options = &accu_rdp_short_running_options,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2428},
     {0},
 };

@@ -10,7 +10,8 @@ enum {
     SHORT_TMEM_BUSY = 0x10, SHORT_SETTLE = 1536, SHORT_MASK = 0xffffff,
     SHORT_BYTES = 24, SHORT_VISITS = 2, SHORT_PROFILES = 3,
 };
-enum { SHORT_STATUS, SHORT_CURRENT, SHORT_IRQ, SHORT_TAP_STATUS, SHORT_TAP_TMEM, SHORT_TAP_CLOCK };
+enum { SHORT_STATUS, SHORT_CURRENT, SHORT_IRQ, SHORT_TAP_STATUS, SHORT_TAP_TMEM, SHORT_TAP_CLOCK,
+       SHORT_TAP_CURRENT };
 enum {
     SHORT_CUTS = 13,
     SHORT_OBSERVERS = 3 + 3 * SHORT_CUTS,
@@ -183,9 +184,8 @@ static inline __attribute__((always_inline)) struct short_state short_state(void
     return state;
 }
 
-SHORT_CODE static bool short_trial(struct short_row *r, unsigned cut)
+SHORT_CODE static bool short_trial(struct short_row *r, struct short_geometry g, unsigned age)
 {
-    const struct short_geometry g = short_geometry[r->profile];
     uint16_t *const source = source_page + (PAGE + g.offset) / sizeof(uint16_t);
     r->source = PhysicalAddr(source);
     r->bytes = g.bytes;
@@ -210,11 +210,13 @@ SHORT_CODE static bool short_trial(struct short_row *r, unsigned cut)
         break;
     default:
         short_live.kind = SHORT_TAP;
-        short_live.age = short_ages[cut];
+        short_live.age = age;
         if (r->observer == SHORT_TAP_TMEM)
             address = dp + TMEM;
         else if (r->observer == SHORT_TAP_CLOCK)
             address = dp + CLOCK;
+        else if (r->observer == SHORT_TAP_CURRENT)
+            address = dp + CURRENT;
         break;
     }
     /* Separate the priming FullSync and ACK from the measured offer. */
@@ -341,7 +343,7 @@ SHORT_CODE static void short_tmem(struct accu_result *result)
             r->profile = key / (2 * SHORT_OBSERVERS);
             r->load = (key / SHORT_OBSERVERS) & 1;
             r->observer = slot < 3 ? slot : SHORT_TAP_STATUS + (slot - 3) % 3;
-            if (!short_trial(r, slot < 3 ? 0 : (slot - 3) / 3)) {
+            if (!short_trial(r, short_geometry[r->profile], slot < 3 ? 0 : short_ages[(slot - 3) / 3])) {
                 short_packet.flags |= BAD_DP;
                 break;
             }

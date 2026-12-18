@@ -6,6 +6,7 @@
     .balign 32
     .globl accu_rdp_short_tmem, accu_rdp_short_tmem_end
     .globl accu_rdp_short_tmem_offer, accu_rdp_short_tmem_read
+    .globl accu_rdp_short_tmem_phase
 
 /* a0: fixed plan, a1: sampled register, a2: mask, a3: expected value.
    Keep both BUSY edges in registers until the second transition or timeout. */
@@ -49,6 +50,12 @@ accu_rdp_short_tmem:
     move    $t3,$zero
     move    $t4,$zero
     move    $t5,$zero
+accu_rdp_short_tmem_phase:
+    /* TMR1 patches the first padding slot to branch over two or
+       four instructions. The END and tap PCs stay fixed. */
+    .rept 6
+    nop
+    .endr
     .balign 32
 accu_rdp_short_tmem_offer:
     mfc0    $s0,$9

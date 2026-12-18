@@ -31,20 +31,26 @@ def run_c(program, modules):
 class RunOptionsTests(unittest.TestCase):
     def test_all_load_variants_through_the_owning_descriptor(self):
         group = (ROOT / "src/rdp_load_pipe_status.c").read_text()
+        running = (ROOT / "src/rdp_load_pipe_running.inc").read_text()
         program = '#include "test_policy.h"\n#include "run_options.h"\n#include "probe_capture.h"\n#include <assert.h>\n#include <stdio.h>\n#include <string.h>\n'
         program += group[group.index("#define COUNT"):group.index("SHORT_CODE static void profile")]
         program += group[group.index("uint32_t accu_load_pipe_plan"):group.index("ACCU_TEST_TABLE(")]
+        program += definition(running, "enum {")
+        program += running[running.index("static const struct accu_run_profile running_options"):]
         program += '\nstatic void freeze_profile(struct accu_result *r) { (void)r; }\n'
+        program += 'static void running_tmem(struct accu_result *r) { (void)r; }\n'
         program += '#undef ACCU_TEST_TABLE\n#define ACCU_TEST_TABLE(name) const struct accu_test name[]\n'
         program += definition(group, "ACCU_TEST_TABLE(accu_rdp_load_pipe_status_tests)")
         program += r'''
-const struct accu_test *const accu_test_registry[] = {accu_rdp_load_pipe_status_tests, NULL};
+const struct accu_test *const accu_test_registry[] = {
+    accu_rdp_load_pipe_status_tests, accu_rdp_load_pipe_status_tests + 1, NULL,
+};
 const struct accu_test_service *const accu_test_services[] = {NULL};
 int main(void)
 {
     const struct accu_test *test = accu_test_registry[0];
     const struct accu_run_schema *schema = test->options;
-    assert(schema && !accu_rdp_load_pipe_status_tests[1].options);
+    assert(schema && !accu_rdp_load_pipe_status_tests[2].options);
     assert(accu_test_find(test->id) == test && !accu_test_find(1));
     struct accu_run_form form;
     accu_run_form_init(&form, schema);
@@ -91,6 +97,17 @@ int main(void)
     accu_run_form_change(&form, 2, -20000); assert(form.values[2] == 1);
     accu_run_form_profile(&form, -1); assert(form.profile == schema->profile_count - 1);
     accu_run_form_profile(&form, 1); assert(form.profile == 0);
+
+    const struct accu_test *running_test = accu_test_find(RUNNING_ID);
+    assert(running_test && running_test->options);
+    accu_run_form_init(&form, running_test->options);
+    assert(accu_run_form_encode(&form) == 0);
+    accu_run_form_profile(&form, 1);
+    assert(accu_run_form_encode(&form) == RUNNING_DENSE);
+    assert(accu_test_select(running_test, RUNNING_DENSE));
+    assert(accu_test_selected_argument == RUNNING_DENSE);
+    assert(!accu_test_select(running_test, RUNNING_DENSE + 1));
+    assert(accu_test_configure(running_test, "") && accu_test_selected_argument == 0);
 
     const struct accu_run_choice choices[] = {{"Three", 3}, {"Nine", 9}};
     const struct accu_run_field fields[] = {

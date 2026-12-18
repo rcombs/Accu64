@@ -1399,6 +1399,7 @@
     {"id": 2424, "name": "cpu.clean-return-spacing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2425, "name": "rdp.loadblock-sp-bank-placement", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2426, "name": "rdp.loadblock-sp-length-steps", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2427, "name": "ri.bank-status-sp-handoff", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2427, "name": "ri.bank-status-sp-handoff", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2428, "name": "rdp.short-tmem-running", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
