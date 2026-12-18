@@ -2,6 +2,42 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## Mixed-device and refresh contention flake repair
+
+Candidate `c740fe02` on main `ce9c64dd` uses pinned libdragon
+`e356bf3f56f7` and no build-time exclusions. The tested ROM SHA-256 is
+`b2a7960387df80225c41a8390b5f07b0268ff06da3aeca34ecce2717fc719df0`.
+Cold Default, same-boot warm `ALL` and `SHUFFLE 1` each reported
+1,382 rows with 256 expected skips, zero failures and zero unexpected
+skips on the NTSC N64 with Expansion Pak, direct SummerCart64 boot,
+four neutral controllers and an isolated 4 Kbit EEPROM seed.
+
+| Row | Cold | Warm | Shuffled |
+| --- | ---: | ---: | ---: |
+| 817 | 52 | 28 | 41 |
+| 822 | −199 | −199 | −198 |
+| 1228 | 500 | 500 | 500 |
+| 1229 | 550 | 550 | 550 |
+
+Exact main previously measured 77 Count against the 64-Count ceiling
+in #817. Archived exact main measured −250 and −254 Count against
+the −245 floor in #822. The revised mixed-device cohorts keep the
+existing bands, establish a common offer phase after a rising BANK
+edge, and check both launch-age brackets. Scoped repeats at two code
+placements measured 26–41 Count in #817 and −212…−185 Count in #822.
+
+The prior RDP sampler's completion brackets spanned 221–241 Count
+per arm on the same fixture. The new matched sweeps at both code
+placements measured 16-Count brackets per arm. The full-sweep minimum
+difference was bracketed within 483–522 Count and the maximum
+within 531–573 Count. Both RDP grades use these completion witnesses
+with the existing payload and cursor guards. The RDP tests passed
+all repeats at both placements.
+
+The host suite ran 170 tests with nine optional skips. The original
+comparison, both placement controls and full-suite transcripts are
+in the hardware archive keyed by the tested ROM digest.
+
 ## Matched refresh phase for SP DMA and target refill
 
 Candidate `b6c9fa5f` on main `190eceda` uses pinned libdragon
