@@ -7270,6 +7270,37 @@ IRQ independently of the owner interval.
 python3 -B tools/check_rdp_short_tmem.py --check report.bin
 ```
 
+#### Short TMEM running clocks
+
+#2428 (TMR1) runs a representative set in Default. The **Dense sweep**
+run option selects the full one-shot sweep. It uses TMS1's stopped VI,
+physical command address `0x1a30c0`, texture source `0x1a4800`,
+tagged TMEM primer and COPY guards. Each measured list is LoadSync,
+an aligned width-32 RGBA16 LoadBlock with DXT 256 or a NoOp, and
+FullSync. The active lengths are 128, 256 and 512 bytes.
+[N64 Programming Manual, §13.9.3](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro13/13-09.html)
+
+Each STATUS observer submits a fresh list and reads STATUS once after
+END. The dense sweep targets +8…80 Count for NoOp, +52…116 for
+128 bytes, +52…180 for 256 bytes and +52…228 for 512 bytes, at
+two-Count steps. The 512-byte schedule includes +197. The cached
+sampler keeps END and the read at the same PCs. The reverse pass
+executes two more CPU instruction slots before END. The packet
+retains the actual idle CLOCK, END and read brackets. The programmed
+age names the intended opening relative to the first END stamp.
+
+Separate launches record CURRENT and DPC_TMEM at fixed cuts and
+bracket terminal CURRENT and raw MI.DP independently. The decoder
+reports raw STATUS and adjacent observations of GCLK, CMD_BUSY and
+TMEM_BUSY. Each pair comes from two separate launches, with a
+separate read interval for each sample. [SGI RSP Programmer’s Guide, Table 4-4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=90)
+
+```sh
+# RUN 2428 00000001
+# RAW 2428
+python3 -B tools/check_rdp_short_running.py --check report.bin
+```
+
 ### Short mapped FullSync retirement
 
 `RUN 1467 05000000` selects SFR1. It uses the same 480-byte cached
