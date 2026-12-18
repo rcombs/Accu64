@@ -3659,6 +3659,29 @@ captures.
 The archive retains both complete integrated runs, the raw
 refresh comparison and the focused exact-main transcripts.
 
+### Reciprocal holdout and extended service
+
+During CRS1 integration, the original #1594 holdout returned all 888
+RHT1 visits with zero data, tag, phase, and per-visit edge errors.
+Three reverse visible cases lacked a nominal quartet. These were
+LWC1 at gap four and SW at gaps zero and one. Their beam-age
+brackets intersected, and each phase had an extended return in the
+treatment or its ALU control. The raw packet SHA-256 is
+`6eb26cc8e32b214b7733834401feeb8f3875f31880ec00414a2cd29391cd6831`.
+The reciprocal scope can gather bounded supplementary rows on
+fresh visible lines in the same order. The ROM requires an actual
+nominal quartet with intersecting openings and scores its original
+recovery cost. Packet version 2 preserves the first 888 records and
+appends each supplementary observation. The installed sampler image
+matches the pre-change image byte for byte.
+
+The final same-console gate passed both targeted #1594 repeats.
+The second appended eight visits in two reverse quartets at lines
+60–88. With intersecting openings, the gap-zero and gap-two LWC1
+successors give +3 and +1 CPU clocks of warm-subtracted recovery.
+Its version 2 packet SHA-256 is
+`125622faac66353a432b1735026afe33992ca12d099d887e6a3c063306f74aa7`.
+
 ## RPB1 VI primer and framebuffer placement
 
 The addressed request SHA-256 is
@@ -3723,6 +3746,76 @@ passed the full cold Default and warm ALL batches. Both matched the
 exact-main outcomes across 1,388 rows, including 256 expected skips.
 
 [RPB1 fixture and commands](../cpu.md#vi-primer-response-across-framebuffer-placements)
+
+## CRS1 clean return spacing under scanout
+
+[Default #2424](../cpu.md#clean-return-spacing-under-scanout) addresses
+request SHA-256
+`3deaa5396074d8013bb56f5d4fa026ebc1f40bda53b1d9933f53a6ced9067c07`.
+Both direct NTSC SummerCart64 boots of
+`e52fc95dcbf8d05025a7bc840761fcdb842e2636a611c3f38c7caa800827ecb8`
+pass all 224 visits. All 112 target/shadow pairs per boot share the
+final opening with the corresponding quiet +120 Count pair. Relative
+to the beam-edge high stamp, the final opening is +992…996 Count.
+The actual middle-to-final spacing is 75…232 Count. The dense
+three-load arm issues the middle LW 44…46 Count after the first.
+
+| Middle physical address | H closed final LW | Visible final LW |
+| --- | ---: | ---: |
+| `0x4BE200`, same index | +40…41 | +40…41 |
+| `0x4BE210`, different index | 0 | 0 |
+| `0x5BC200`, 1 MiB away, same index | +33…34 | +40…41 |
+
+The table shows nominal CPU clocks above the three-clock resident
+shadow at physical `0x4BC220`. The matched spacing changes and
+dense-first comparisons give zero across both boots. The independent
+uncached gap read takes 21–22 Count. Its paired nominal contrast
+is zero in the nominal visits as well. The first boot of the release
+cartridge records five extended visible returns at +66…75 clocks.
+The second records nominal service in all paired visits.
+The short and long near controls sample a single final beam aperture.
+
+The first scout's 48-Count setting moved the final opening late.
+The qualified 80-Count setting maintains the opening with the
+longer spacings. The old RHT1, RPB1 and LRS1 installed images are
+byte-identical. The packet SHA-256 values are
+`c47584a7c83d5885a10ac093b8b587bdfaaf09a0d4f6fd62eb87bf05020bdf7e`
+and `5fd3d9136a0efd3ffa329550bee9d151e4ca0f21065caefc4054c98ad312a712`.
+
+The initial integrated code at `125e946d` reports a one-clock edge
+in both full batches. A repeated cold Default run of the same ROM
+exports the failing packet
+`c5911d983ccdeb8c3ed28441f4f98703bb1fe0936bd9d888efb570c98a26a7c2`.
+Its near return takes +41 at phase zero and its closed remote return
+takes +34 at phase one, with the same clean tags, resident cost,
+and intersecting final openings. The nominal bands admit these
+hardware timings while the paired comparisons still require the
+same Count phase and a common beam aperture.
+
+A repeat on the earlier score records two longer visible
+returns in the dense-first treatment, one in each order. It measures
++72 and +93 clocks with overlapping openings and a clean three-clock
+shadow. Both reciprocal orders also contain a nominal return.
+The grade requires a matched nominal visit for each treatment and
+a majority within each visible placement, and scores the nominal
+lower bound on every matched visit. The packet retains the individual
+longer intervals and phase evidence.
+
+Selected reference lock
+`a6c6bf721e37e3015c22c6c42b88d17190628a3d52f5a7c4e51337708263bf1a`
+gives 224 completed functional visits in both engines. Ares takes
+four CPU clocks on resident controls. It gives +41 near and +33
+remote when closed and nominal +39…40 when visible. Mupen takes
+three resident clocks, +47 near and +38 remote in both modes.
+
+The release code ROM
+`3dbe6a58729ea1e3d666b73400cb96ca3ac596ed7a2c62656ffc42c2baf2c9fb`
+passes cold Default and warm ALL, with 1,392 rows and 256 expected skips
+in each batch. A reordered #2424 passes 224 visits in 102.68 ms,
+including the overlay and cleanup. The full warm packet passes all
+phase, data, and tag checks. The transcripts, scoped ROMs, raw packets,
+and source bundle are in
+`Accu64Validation/runs/e52fc95dcbf8d05025a7bc840761fcdb842e2636a611c3f38c7caa800827ecb8/`.
 
 ## CSW1 clean allocating SW return phase
 
