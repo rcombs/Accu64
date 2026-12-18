@@ -8,10 +8,18 @@
     mfc0    $t4,$9
     lw      $v1,16($s2)
     andi    $t1,$v1,0x3fe
+#ifdef ZERO_FIRST_STORE
+    xor     $t1,$t1,$a2
+#else
     xori    $t1,$t1,HALF_LINE
+#endif
     bnez    $t1,.Lnext
      andi   $t1,$s5,0x3fe
+#ifdef ZERO_FIRST_STORE
+    xor     $t1,$t1,$a3
+#else
     xori    $t1,$t1,HALF_LINE-2
+#endif
     beqz    $t1,.Ledge
      nop
 .Lnext:

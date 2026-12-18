@@ -1387,6 +1387,7 @@
     {"id": 2407, "name": "ri.status-readback", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2408, "name": "ri.error-latch", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 2409, "name": "ri.refresh-programmed-delay", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
-    {"id": 2410, "name": "sp.busy-poll-train", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2410, "name": "sp.busy-poll-train", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2417, "name": "cpu.dcache-overlong-horizontal-end", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

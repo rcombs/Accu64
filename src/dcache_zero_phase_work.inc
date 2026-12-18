@@ -73,6 +73,13 @@ zero_phase_work:
     sw      $t1,ALIAS_START($s1)
     sw      $t2,ALIAS_END($s1)
 
+#ifdef ZERO_FIRST_STORE
+    /* Reuse the launch alignment padding for the sampled halfline.
+     * The older profiles supply HALF_LINE and retain the same SW PC. */
+    srl     $a2,$s3,16
+    andi    $s3,$s3,0xffff
+    addiu   $a3,$a2,-2
+#endif
 #ifdef ZERO_CROSSING
     lui     $s6,0xa470
     la      $s7,zero_cross_saved_refresh

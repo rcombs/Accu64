@@ -17,40 +17,92 @@ else:
 GATES = {"closed": 0, "earlier": 0x002c02ac, "nominal": 0x006c02ec, "later": 0x00ac032c}
 DELAYS = (152, 192, 232, 272, 312, 352, 392, 432, 472, 512, 592, 672, 832, 992, 1312, 1632, 2272)
 CASES = tuple(product(range(2), GATES, STATES, DELAYS))
-ROW = struct.Struct(">23I")
+OVERLONG_GATES = {"closed": 0, "inside": 0x00ac0305, "outside": 0x00ac0306, "overlong": 0x00ac032c}
+OVERLONG_DELAYS = (152, 232, 312, 392, 472, 592, 672, 832, 952, 992, 1032, 1312)
+ONSET_LINES = (36, 38, 40)
+ONSET_DELAYS = (232, 472, 832, 992)
+COMPACT_CUTS = ((384, "clean", 992), (440, "dirty", 472), (496, "warm", 232))
+LAYOUTS = {
+    b"ZFS1": (GATES, DELAYS, struct.Struct(">23I")),
+    b"OHS1": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
+    b"OHS2": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
+    b"OHS3": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
+    b"OHC2": (OVERLONG_GATES, (), struct.Struct(">33I")),
+}
 QUIET = (24, 25)
+OVERLONG_QUIET = (23, 24)
 
 
 def decode(raw):
-    if raw[:4] != b"ZFS1" or len(raw) != HEADER.size + len(CASES) * ROW.size:
+    if raw[:4] not in LAYOUTS:
+        raise ValueError("Invalid first-store packet magic")
+    gates, delays, record = LAYOUTS[raw[:4]]
+    onset = raw[:4] in (b"OHS2", b"OHS3")
+    reset = raw[:4] in (b"OHS3", b"OHC2")
+    compact = raw[:4] == b"OHC2"
+    if compact:
+        arms = tuple((line, gate, state, age)
+                     for gate, (line, state, age) in product(gates, COMPACT_CUTS))
+    else:
+        arms = tuple(product((384,), gates, STATES, delays))
+    if onset:
+        arms += tuple(product(ONSET_LINES, gates, STATES, ONSET_DELAYS))
+    cases = [(visit, *arm) for visit, arm in product(range(2), arms)]
+    if len(raw) != HEADER.size + len(cases) * record.size:
         raise ValueError("Invalid first-store packet magic or size")
     _, version, ready, failed, tv, complete, target, alias, origin, line, *vi = HEADER.unpack_from(raw)
-    if ((version, ready, failed, tv, complete, line) != (1, 1, 0, 1, len(CASES), 384)
+    if ((version, ready, failed, tv, complete, line) != (1, 1, 0, 1, len(cases), 384)
             or not target or not alias or target == alias or (target | alias) & 8191
             or (vi[0], vi[1], vi[2], vi[6], vi[7], vi[8], vi[9], vi[10]) !=
             (0x13016, origin, 320, 525, 3093, 0x0c150c15, 0, VI_WINDOW)):
         failures = [(case, words[0]) for case, words in zip(
-                    CASES, ROW.iter_unpack(raw[HEADER.size:]), strict=True) if words[0]]
-        raise ValueError(f"First-store setup or guards {failed:#x}, {complete}/{len(CASES)} arms, {failures[:5]}")
+                    cases, record.iter_unpack(raw[HEADER.size:]), strict=True) if words[0]]
+        raise ValueError(f"First-store setup or guards {failed:#x}, {complete}/{len(cases)} arms, {failures[:5]}")
+    if gates == OVERLONG_GATES and vi[12:14] != [512, 1024]:
+        raise ValueError("Overlong gate scale changed")
 
     rows = []
-    for (visit, gate, state, delay), words in zip(CASES, ROW.iter_unpack(raw[HEADER.size:]), strict=True):
-        row = decode_row(words[:-1], visit, gate, state, delay, GATES[gate])
-        first_stamp, start = words[-1], row["count"][0]
+    for (visit, sample_line, gate, state, delay), words in zip(
+            cases, record.iter_unpack(raw[HEADER.size:]), strict=True):
+        row = decode_row(words[:22], visit, gate, state, delay, gates[gate], line=sample_line)
+        first_stamp, start = words[22], row["count"][0]
         first = elapsed(first_stamp, start)
-        if words[7] or not 0 < first < row["first_eight"]:
+        if words[7] != (sample_line if onset or compact else 0) or not 0 < first < row["first_eight"]:
             raise ValueError(f"{visit}/{gate}/{state}/{delay}: invalid first-store stamp")
         row.update(first_store=first, first_store_stamp=first_stamp,
                    first_store_from_edge=[age + first for age in row["opening"]])
+        if gates == OVERLONG_GATES:
+            before, after = words[23:26], words[26:29]
+            if (not before[1] & 0x20000 or (before[1] ^ after[1]) & ~0x10000
+                    or not 0 < elapsed(before[2], before[0]) < 256
+                    or not 0 < elapsed(after[2], after[0]) < 256
+                    or elapsed(start, before[2]) >= 2_000_000
+                    or elapsed(after[0], row["count"][-1]) >= 2_000_000):
+                raise ValueError(f"{visit}/{gate}/{state}/{delay}: invalid RI snapshot")
+            row.update(ri_before=before, ri_after=after, line=sample_line)
+        if reset:
+            cleared, restored, clear_beam, restore_beam = words[29:33]
+            if not compact or sample_line == 384:
+                if ((clear_beam & 0x3fe, restore_beam & 0x3fe) != (514, 520)
+                        or not 6000 <= elapsed(restored, cleared) < 12000):
+                    raise ValueError(f"{visit}/{gate}/{sample_line}: invalid pixel-type reset")
+                row["gate_reset"] = dict(count=[cleared, restored], beam=[clear_beam, restore_beam])
+            elif any(words[29:33]):
+                raise ValueError(f"{visit}/{gate}/{sample_line}: gate reset within a continuous field")
+        if compact and sample_line != 384:
+            interval = elapsed(row["edge"][1], rows[-1]["edge"][1])
+            if not 74000 <= interval <= 93000:
+                raise ValueError(f"{visit}/{gate}/{sample_line}: compact visits did not share a field")
         rows.append(row)
     return dict(sha256=sha256(raw).hexdigest(), target=target, alias=alias, origin=origin, vi=vi,
-                gates=GATES, rows=rows)
+                gates=gates, rows=rows, complete=len(rows), flags=failed)
 
 
-def visits(report):
+def visits(report, line=384):
     groups = defaultdict(list)
     for row in report["rows"]:
-        groups[row["mode"], row["state"], row["deadline"]].append(row)
+        if row.get("line", 384) == line:
+            groups[row["mode"], row["state"], row["deadline"]].append(row)
     return groups
 
 
@@ -61,16 +113,26 @@ def pairs(samples, controls):
 
 
 def contrasts(report):
-    groups = visits(report)
     measurements = {}
-    for mode, state, phase in product(("earlier", "nominal", "later"), STATES, DELAYS):
-        controls = ("closed",) if mode == "nominal" else ("closed", "nominal")
-        for control in controls:
-            measurements[f"{mode}-minus-{control}/{state}/{phase}"] = pairs(
-                groups[mode, state, phase], groups[control, state, phase])
-    for mode, phase in product(GATES, DELAYS):
-        measurements[f"{mode}/dirty-minus-clean/{phase}"] = pairs(
-            groups[mode, "dirty", phase], groups[mode, "clean", phase])
+    if report.get("gates") == OVERLONG_GATES:
+        gates, anchor = OVERLONG_GATES, "inside"
+    else:
+        gates, anchor = GATES, "nominal"
+    for line in sorted({row.get("line", 384) for row in report["rows"]}):
+        groups = visits(report, line)
+        cohorts = sorted({(state, age) for _, state, age in groups})
+        label = "" if line == 384 else f"line-{line}/"
+        for mode, (state, phase) in product(tuple(gates)[1:], cohorts):
+            controls = ("closed",) if mode == anchor else ("closed", anchor)
+            if mode == "overlong":
+                controls += ("outside",)
+            for control in controls:
+                measurements[f"{label}{mode}-minus-{control}/{state}/{phase}"] = pairs(
+                    groups[mode, state, phase], groups[control, state, phase])
+        for mode, phase in product(gates, sorted({age for _, age in cohorts})):
+            if (mode, "dirty", phase) in groups and (mode, "clean", phase) in groups:
+                measurements[f"{label}{mode}/dirty-minus-clean/{phase}"] = pairs(
+                    groups[mode, "dirty", phase], groups[mode, "clean", phase])
     return measurements
 
 
@@ -85,6 +147,27 @@ def distribution(report):
 
 
 def timing_issues(report, refs):
+    if report.get("gates") == OVERLONG_GATES:
+        issues = []
+        for row in report["rows"]:
+            if row["state"] == "warm":
+                low, high = 1, 1
+            elif row["mode"] == "closed":
+                low, high = OVERLONG_QUIET
+            else:
+                continue
+            if not low <= row["first_store"] <= high:
+                issues.append(f"{row['visit']}/{row['mode']}/{row['state']}/{row['deadline']}: "
+                              f"{row['first_store']} Count outside {low}…{high}")
+        if "gate_reset" in report["rows"][0]:
+            groups = visits(report)
+            late = pairs(groups["outside", "clean", 992], groups["overlong", "clean", 992])
+            maximum = max((row["first_store"] for row in late), default=None)
+            if maximum is None:
+                issues.append("No matched clean +992 openings")
+            elif not 8 <= maximum <= 18:
+                issues.append(f"Outside minus overlong clean +992: {maximum:+} Count outside +8…+18")
+        return issues
     problems = []
     ranges = distribution(report)
     physical = [distribution(ref) for ref in refs]
@@ -117,15 +200,16 @@ def timing_issues(report, refs):
 
 
 def comparison(report, references):
-    groups = visits(report)
     output = {}
     for ref in references:
         if any(ref[key] != report[key] for key in ("target", "alias", "origin", "gates")):
             raise ValueError("Reference packets must have the same physical layout and gates")
-        reference_groups = visits(ref)
-        output[ref["sha256"]] = {
-            f"{mode}/{state}/{phase}": pairs(rows, reference_groups[mode, state, phase])
-            for (mode, state, phase), rows in groups.items()}
+        result = output[ref["sha256"]] = {}
+        for line in sorted({row.get("line", 384) for row in report["rows"]}):
+            reference_groups = visits(ref, line)
+            label = "" if line == 384 else f"line-{line}/"
+            for (mode, state, phase), rows in visits(report, line).items():
+                result[f"{label}{mode}/{state}/{phase}"] = pairs(rows, reference_groups[mode, state, phase])
     return output
 
 
