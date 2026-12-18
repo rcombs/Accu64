@@ -295,14 +295,45 @@ static bool same_opening(const struct row *a, const struct row *b)
     return a_lo <= b_hi && b_lo <= a_hi;
 }
 
-static void score(struct accu_result *result)
+struct band { uint16_t lo, hi; };
+
+static struct band demand_band(struct accu_result *result, const struct row *r)
 {
-    /* CPU clocks. Bounds span the measured fixed-line opening brackets,
-       including the compact 8-record launch and both reciprocal phases. */
-    static const struct { uint16_t lo, hi; } band[MODES][LENGTHS][2] = {
+    static const struct band band[MODES][LENGTHS][2] = {
         {{{456, 456}, {587, 587}}, {{3582, 3582}, {4682, 4682}}, {{7248, 7290}, {9390, 9440}}},
         {{{465, 512}, {640, 660}}, {{3876, 3912}, {5208, 5250}}, {{7840, 7920}, {10320, 10420}}},
     };
+    const unsigned length = r->records == 1 ? 0 : r->records == 8 ? 1 : 2;
+    if (r->mode == VISIBLE && r->state == DIRTY) {
+        const struct sample *const s = &r->sample;
+        const uint32_t last_access = s->last_close - s->last_open;
+        const uint32_t first_of_last = s->first - s->stamp[2];
+        if (r->records == 1) {
+            /* Both cold boots reproduced a shorter approach to the
+               last store paired with a longer last access. Verify
+               both cuts before choosing its full-body band. */
+            const bool long_last = last_access >= 42;
+            accu_timing_check(result, s->last_open - s->stamp[2],
+                              long_last ? 231 : 249, long_last ? 236 : 259);
+            accu_timing_check(result, last_access, long_last ? 46 : 33, long_last ? 50 : 38);
+            if (long_last)
+                return (struct band){630, 640};
+        } else if (r->records == 8) {
+            /* A separate longer prefix appears even at intersecting
+               beam brackets. Its last-record remainder is shorter. */
+            const bool long_prefix = first_of_last >= 2340;
+            accu_timing_check(result, first_of_last, long_prefix ? 2355 : 2278, long_prefix ? 2388 : 2310);
+            accu_timing_check(result, s->stamp[3] - s->first,
+                              long_prefix ? 258 : 305, long_prefix ? 280 : 342);
+            if (long_prefix)
+                return (struct band){5265, 5295};
+        }
+    }
+    return band[r->mode][length][r->state - CLEAN];
+}
+
+static void score(struct accu_result *result)
+{
     for (unsigned i = 0; i < PACKET.complete; ++i) {
         const struct row *const r = &PACKET.rows[i];
         if (r->state == RESIDENT) {
@@ -310,9 +341,8 @@ static void score(struct accu_result *result)
             accu_timing_check(result, r->cycles, expected, expected);
             continue;
         }
-        const unsigned length = r->records == 1 ? 0 : r->records == 8 ? 1 : 2;
-        const unsigned state = r->state - CLEAN;
-        accu_timing_check(result, r->cycles, band[r->mode][length][state].lo, band[r->mode][length][state].hi);
+        const struct band cycles = demand_band(result, r);
+        accu_timing_check(result, r->cycles, cycles.lo, cycles.hi);
         if (r->form == MIXED && r->state == DIRTY) {
             const unsigned partner = PACKET.full ? (r->visit ? i - LENGTHS * STATES : i + LENGTHS * STATES)
                                                 : i + DEFAULT_CELLS / 2;
@@ -322,9 +352,11 @@ static void score(struct accu_result *result)
                 accu_exact(result, PACKET.flags, 0);
                 return;
             }
-            /* The remaining difference is small in the matched
-               dirty streams, including under visible scanout. */
-            accu_timing_check(result, (int32_t)r->cycles - (int32_t)word->cycles, -24, 24);
+            const struct band other = demand_band(result, word);
+            const bool same_band = cycles.lo == other.lo;
+            const int32_t lo = same_band ? -24 : (int32_t)cycles.lo - other.hi;
+            const int32_t hi = same_band ? 24 : (int32_t)cycles.hi - other.lo;
+            accu_timing_check(result, (int32_t)r->cycles - (int32_t)word->cycles, lo, hi);
         }
     }
 }
