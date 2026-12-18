@@ -6,9 +6,12 @@
 #include "dcache_zero_phase.inc"
 #include "dcache_word_store.inc"
 #include "dcache_store_scanline.inc"
+#include "dcache_dense_word.inc"
 
 ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
     ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", victim_select,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1472),
+    {DWS_ID, "cpu.dcache-dense-word-sweep", dws_test, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2415},
     {0},
 };

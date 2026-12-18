@@ -1,0 +1,35 @@
+#ifndef ACCU64_DCACHE_DENSE_WORD_LAYOUT_H
+#define ACCU64_DCACHE_DENSE_WORD_LAYOUT_H
+
+#define DWS_ID 2415
+#define DWS_IMAGE_BYTES 0x600
+#define DWS_CACHE_BYTES 0x2000
+#define DWS_MIN_BEAM 64
+#define DWS_MAX_BEAM 360
+
+#define DWS_LINES 0
+#define DWS_AGE 4
+#define DWS_ANCHOR 8
+#define DWS_WITNESS 12
+#define DWS_PREVIOUS 16
+#define DWS_BEAM 20
+#define DWS_EDGE_LO 24
+#define DWS_EDGE_HI 28
+#define DWS_OPEN 32
+#define DWS_CLOSE 36
+#define DWS_SYNC 40
+#define DWS_END_LO 44
+#define DWS_END_BEAM 48
+#define DWS_END_HI 52
+#define DWS_ORDERED 56
+#define DWS_WORD 60
+#define DWS_PRIME 64
+#define DWS_PRE_ERRORS 68
+#define DWS_PRE_FIRST 72
+#define DWS_PRE_LAST 76
+#define DWS_POST_ERRORS 80
+#define DWS_POST_FIRST 84
+#define DWS_POST_LAST 88
+#define DWS_SAMPLE_BYTES 92
+
+#endif
