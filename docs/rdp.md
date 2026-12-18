@@ -7316,8 +7316,10 @@ poll stays active through its bounded timeout. The packet retains
 the last negative and first positive reads, actual END bracket,
 settled registers and separately bracketed MI ACK readback.
 VI stops after empty-window fields. SP stays halted and AI, PI and
-SI stay idle. RI and the stopped beam are sampled outside the
-live observation. The command words and trailing guard are read
+SI stay idle. Each END offer opens 512–896 Count after an observed
+RI_REFRESH BANK change. RI polling finishes before END, and the
+packet retains BANK and the beam before and after the visit.
+The command words and trailing guard are read
 back after settlement. The guest scores terminal and IRQ timing,
 the CURRENT-to-IRQ separation, the PipeSync prefix contrast and
 NoOp interrupt freshness. The decoder reports signed contrasts

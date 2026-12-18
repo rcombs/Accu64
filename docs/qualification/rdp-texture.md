@@ -80,6 +80,82 @@ physical and native captures and handoff revision
 
 [Scope and decoder](../rdp.md#short-loadblock-ownership-and-retirement)
 
+## Short LoadBlock running clocks
+
+[TMR1](../rdp.md#short-tmem-running-clocks) passed all 498 visits on
+each of two independent direct SummerCart64 NTSC Expansion Pak boots.
+Both used the same scope ROM
+`595e9e1f23d1d16907db475dda4b95af37d13e2010f025f153d11813b48d9643`.
+The addressed request SHA-256 is
+`79e55031047e5af252f581bddb0032a229b256c8924944cac50fdaaa14316eac`.
+The raw packets are
+`e447a92f4e378fa4315561814cbf113173274ac4071a90c2ce15dba604ad9fbf`
+and `00b43dbd9bd8491c64895c605fcbb418f6d438576c1226a330d448a801ea577f`.
+
+The 512-byte +180 cut returns `0xb0` in both passes on both boots.
+TMEM_BUSY remains set and CMD_BUSY is clear. At the reverse +197
+cut, the two boots return `0xf0` and `0xb8` within the same
++194…+209 Count read bracket. Across the four cohorts, the last
+positive CMD_BUSY cut varies from nominal +178 to +200 Count.
+CMD_BUSY is clear at every later sampled cut in each cohort.
+Among the 512-byte visits returning TMEM_BUSY, adjacent cuts show
+12–16 GCLK changes per boot and launch pass.
+Of 450 STATUS pairs, 401 overlap at the issue stamp across boots
+and 21 of those return different raw status. The retained brackets
+span 12–15 Count. The exact pulse period and final edge remain open.
+
+Terminal CURRENT is already reached at the first sampled aperture
+in all 16 independent terminal-cursor visits. Raw MI.DP arrives
+later and separates the active lengths.
+
+| List | END to raw MI.DP, CP0 Count | DPC_TMEM increment at nominal +197 |
+| --- | ---: | ---: |
+| LoadSync / NoOp / FullSync | 67–89 | 0 |
+| 128-byte LoadBlock | 118–153 | 34 |
+| 256-byte LoadBlock | 169–216 | 86 |
+| 512-byte LoadBlock | 245–267 | 156 |
+
+The guest checks the early terminal cursor, separate raw IRQ bands,
+payload and untouched texels, data guards and ACK. Each active
+length must show TMEM ownership, and each 512-byte pass must show
+TMEM_BUSY with CMD_BUSY clear at a late cut. The NoOp keeps TMEM_BUSY
+clear and adds zero DPC_TMEM ticks. GCLK pulse placement remains diagnostic.
+The scored terminal CURRENT bracket must intersect 0–40 Count.
+The raw IRQ brackets must intersect 62–95, 110–155, 165–210 and
+242–273 Count for the NoOp, 128-, 256- and 512-byte lists.
+The dense case takes 409.03–409.05 ms from first END to the last
+settled observation. Default uses 96 representative visits.
+
+On the same scoped ROM, the earlier sealed emulator pair under
+lock `a6c6bf721e37e3015c22c6c42b88d17190628a3d52f5a7c4e51337708263bf1a`
+completes all 498 visits on both engines. Both return settled STATUS
+`0x80` at every active-list cut, with IRQ at +1…+28 Count in
+ares and +15…+26 Count in Mupen across the active lengths.
+
+Two more independent cold boots repeat all 498 visits on the combined
+ROM with the SFR1 refresh-phase repair. The scoped ROM SHA-256 is
+`79ee97592d8a7e199b99103e91a60dc1aa771f20e686bcbed296ef47a7c6eff1`.
+Its raw packet hashes are
+`9d293dc36d95877d63a43037da2c65b8c1d2056787ab99055a70f5db9e9f6625`
+and `a47aad507b114389ddc336eddad8fe41080c7c5d7081e761789d600cc00cf6e7`.
+All four +180 observations still return `0xb0` and all four +197
+observations now return `0xb8`. Later positive CMD_BUSY cuts
+still appear as late as +200. The new packets have 400 overlapping
+STATUS issue pairs and 22 differing values in those pairs.
+Both sealed engine replays of this exact scoped ROM reproduce
+the active-list STATUS and raw IRQ discrepancies above.
+
+The final integrated ROM SHA-256 is
+`df3cd1057c796ae7a57a34490366e0b7d6731369bd0ce97f815fcc596fa4dd5c`.
+Cold Default and same-boot warm ALL each report 1,396 rows with
+256 expected skips and zero failures. The reordered 96-visit case
+passes in 116.74 ms including overlay load and cleanup. The
+final explicit dense replay passes all 498 visits. Its warm raw
+packet SHA-256 is
+`8ef3834a1395ab440fd530024d14aaa6f9f1015cb7186aa5d99b82b86380deb2`.
+TMS1 passes all 504 control visits. The host suite completes 170
+checks with nine optional skips.
+
 ## Short mapped FullSync retirement
 
 Two direct SummerCart64 cold boots on the NTSC Expansion Pak console
@@ -114,6 +190,33 @@ Count on two cold boots. Two other cold runs put that visit at
 +80…+101. The captured opening and poll cadence leave the cause
 unresolved. The score requires at least three bare visits in the
 ordinary bracket and retains a separate bounded late band.
+
+The warm SFR1 control after the first TMR1 landing replay saw
+LoadSync CURRENT at +39…+72 Count and raw MI.DP at +118…+140,
+on separate launches. The exact predecessor ROM
+`e22d5b06e9229ecdef0c7c0c644b31c927aaa719fd15c27c69916a6c12ae500b`
+reproduced late LoadSync IRQs in five of eight repeats after TMS1.
+The late brackets open at +105…+118 Count and all coincide with
+a BANK change across the pre- and post-visit snapshots. The
+candidate and predecessor retain overlapping pre-offer CLOCK and
+END brackets. The BANK echo covers time on both sides of the live
+observation, which leaves the precise interaction unresolved.
+
+The repaired scope offers END 512–896 Count after an observed
+RI_REFRESH BANK change. It verifies that the pre-offer BANK echo
+matches the observed phase. The settled BANK echo may change.
+The sampler, command layout, timing bands and reciprocal visits
+are preserved.
+
+The phase gate runs after instruction prefill. An initial scout
+measured 849–1,063 Count between the prefill's preceding state
+stamp and END, outside the proposed offer gate when alignment
+ran in the caller. Moving the alignment inside the warmed sampler
+preserves the END and observer PCs. The cold scout passes all
+40 visits, and all nine warm repeats after full-suite execution
+pass all 40 visits per repeat. Across the 36 warm LoadSync pairs,
+terminal CURRENT falls within +1…+36 Count and raw MI.DP within
++67…+89 Count.
 
 The scoped ROM is
 `0c3b9ec82bad8b6cb100034ac430d2c19973d615453d65bfbca53d061dbc58c8`.
