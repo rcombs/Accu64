@@ -201,13 +201,15 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484337 }; /* OHS4 / OHC7 */
+enum { OVERLONG_MAGIC = 0x4f485335, OVERLONG_COMPACT_MAGIC = 0x4f484337 }; /* OHS5 / OHC7 */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
-enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_LATE = 3 };
+enum { OVERLONG_GATE = 3, LATE_FIRST = 9, LATE_LAST = 16, ONSET_LATE = 3 };
 static const uint32_t overlong_delays[] = {
-    152, 232, 312, 392, 472, 592, 672, 832, 952, [OVERLONG_LATE] = 992, 1032, 1312,
+    152, 232, 312, 392, 472, 592, 672, 832, 952,
+    [LATE_FIRST] = 984, 988, 992, 996, 1000, 1004, 1008, [LATE_LAST] = 1012,
+    1032, 1312,
 };
 static const uint32_t onset_delays[] = {232, 472, 832, [ONSET_LATE] = 992};
 static const uint8_t overlong_compact_gates[] = {0, OVERLONG_GATE};
@@ -740,10 +742,9 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
             accu_timing_check(result, s->first_store - s->start, 23, 24);
     }
 
-    /* The +992 cut has a delay at the settled line and is quiet on
-     * the first two eligible lines. Keep the rising +832 onset in
-     * the packet: its height and the successor line's peak move
-     * within the observed opening and refresh phase. */
+    /* The settled peak moves within the bracket for a single beam
+     * reading. Use the narrow sweep while retaining +992 separately
+     * at onset, where that cut is quiet. */
     if (expected == OVERLONG_COMPACT_TRIALS) {
         /* A single polled beam edge can land on the shoulder of the
          * service peak. Sweep nearby ages in the same field. */
@@ -766,13 +767,23 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
         accu_timing_check(result, maximum, 16, 32);
         return;
     }
-    const unsigned settled = CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
+    int32_t maximum = INT32_MIN;
+    for (unsigned i = LATE_FIRST; i <= LATE_LAST; ++i) {
+        const unsigned settled = CLEAN * OVERLONG_DELAYS + i;
+        const int32_t delta = overlong_peak(OVERLONG_PER_VISIT,
+                                           settled + OVERLONG_GATE * STATES * OVERLONG_DELAYS, settled);
+        if (delta == INT32_MIN) {
+            accu_exact(result, BAD_EDGE, 0);
+            return;
+        }
+        if (maximum < delta)
+            maximum = delta;
+    }
+    accu_timing_check(result, maximum, 16, 32);
     const unsigned first = OVERLONG_STEADY + OVERLONG_ONSET + CLEAN * ONSET_DELAYS + ONSET_LATE;
     const unsigned next = first + OVERLONG_ONSET;
     const unsigned overlong_onset = OVERLONG_GATE * STATES * ONSET_DELAYS;
-    if (!score_overlong_peak(result, OVERLONG_PER_VISIT,
-                             settled + OVERLONG_GATE * STATES * OVERLONG_DELAYS, settled, 16, 27) ||
-        !score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, -1, 1) ||
+    if (!score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, -1, 1) ||
         !score_overlong_peak(result, OVERLONG_PER_VISIT, next + overlong_onset, next, -1, 1))
         accu_exact(result, BAD_EDGE, 0);
 }

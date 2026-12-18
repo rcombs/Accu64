@@ -21,6 +21,8 @@ OVERLONG_GATES = {"closed": 0, "inside": 0x00ac0305, "outside": 0x00ac0306, "ove
 COMPACT_GATES = {name: gate for name, gate in OVERLONG_GATES.items() if name != "outside"}
 COMPACT_PAIR = {name: OVERLONG_GATES[name] for name in ("closed", "overlong")}
 OVERLONG_DELAYS = (152, 232, 312, 392, 472, 592, 672, 832, 952, 992, 1032, 1312)
+LATE_SWEEP = tuple(range(984, 1013, 4))
+DENSE_DELAYS = (*OVERLONG_DELAYS[:9], *LATE_SWEEP, *OVERLONG_DELAYS[-2:])
 ONSET_LINES = (36, 38, 40)
 ONSET_DELAYS = (232, 472, 832, 992)
 COMPACT_CUTS = ((384, "clean", 992), (440, "dirty", 472), (496, "warm", 232))
@@ -34,6 +36,7 @@ LAYOUTS = {
     b"OHS2": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
     b"OHS3": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
     b"OHS4": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
+    b"OHS5": (OVERLONG_GATES, DENSE_DELAYS, struct.Struct(">33I")),
     b"OHC2": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC3": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC4": (OVERLONG_GATES, (), struct.Struct(">33I")),
@@ -49,9 +52,9 @@ def decode(raw):
     if raw[:4] not in LAYOUTS:
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
-    onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4")
+    onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4", b"OHS5")
     compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4", b"OHC5", b"OHC6", b"OHC7")
-    reset = raw[:4] in (b"OHS3", b"OHS4") or compact
+    reset = raw[:4] in (b"OHS3", b"OHS4", b"OHS5") or compact
     if raw[:4] in (b"OHC6", b"OHC7"):
         cuts = COMPACT_SWEEP
     elif raw[:4] in (b"OHC4", b"OHC5"):
@@ -184,10 +187,13 @@ def timing_issues(report, refs):
                 groups = visits(report, line)
                 if not groups:
                     continue
-                matched = pairs(groups["overlong", "clean", age], groups["closed", "clean", age])
-                maximum = max((row["first_store"] for row in matched), default=None)
+                dense = line == 384 and ("overlong", "clean", 984) in groups
+                phases = LATE_SWEEP if dense else (age,)
+                matched = [pairs(groups["overlong", "clean", phase], groups["closed", "clean", phase])
+                           for phase in phases]
+                maximum = max(row["first_store"] for phase in matched for row in phase) if all(matched) else None
                 if line == 384:
-                    if report["gates"] == COMPACT_PAIR:
+                    if dense or report["gates"] == COMPACT_PAIR:
                         high = 32
                     for extra_line, state, cutoff in compact_cuts:
                         extra = visits(report, extra_line)

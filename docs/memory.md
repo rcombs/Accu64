@@ -910,7 +910,7 @@ python3 -B tools/check_dcache_first_store.py report.bin \
 
 ### First cached store across the horizontal line end
 
-Send `RUN 1473 00000007` and `RAW 1473` for OHS4.
+Send `RUN 1473 00000007` and `RAW 1473` for OHS5.
 The visible arms all start at horizontal pixel 172. Their right
 edges are 773, 774, and 812. The fourth arm closes H_START.
 NTSC H_SYNC is 3093 quarter-pixels and both LEAP counts are 3093.
@@ -923,7 +923,7 @@ It holds that state for 8,940 Count, then programs the gate and
 restores pixel type. The packet brackets the clear and restore. This uses
 the pixel-type reset that clears a retained aperture in VHS3.
 The full sweep compares clean and dirty replacement and a warm
-hit at 12 launch ages on halfline 384. Four of those ages also
+hit at 19 launch ages on halfline 384. Four of those ages also
 run at halflines 36, 38, and 40, spanning the programmed V_START
 of 37 after the blank predecessor. These cuts keep the origin
 fixed. The first and settled lines can address different source rows.
@@ -935,10 +935,10 @@ coarse endpoints outside the timed store.
 The decoder reports signed differences for intersecting launch
 apertures at each halfline. Across the reciprocal visits, the ROM
 grades the largest matched clean-store excess of H_END 812 over
-closed at +992 Count on halflines 38, 40, and 384. This cut detects
-the late settled-line delay and checks that the first two eligible
-lines are quiet at the same age. The earlier onset cuts retain
-their measured durations because the peak moves across boots.
+closed between +984 and +1,012 Count on halfline 384. The +992
+cut remains quiet on the first two eligible lines. The earlier
+onset cuts retain their measured durations because the peak
+moves across boots.
 The ROM also grades the warm hits, closed misses, and the misses
 before the programmed vertical onset.
 [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
