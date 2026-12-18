@@ -333,7 +333,10 @@ def relative_field_phase(a, b):
     x, y = a["clock"], b["clock"]
     release = [elapsed(x["release_lo"], y["release_hi"]), elapsed(x["release_hi"], y["release_lo"])]
     opening = elapsed(x["load_lo"], y["load_lo"])
-    return dict(fields=n, release=subtract(release, shift), opening=subtract([opening, opening], shift))
+    # The two Count stamps can have different fractions of a Count tick.
+    # Expand the signed intervals by one Count at each end.
+    return dict(fields=n, release=subtract([release[0] - 1, release[1] + 1], shift),
+                opening=subtract([opening - 1, opening + 1], shift))
 
 
 def compare_opening(p):

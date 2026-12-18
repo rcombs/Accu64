@@ -9347,7 +9347,8 @@ a constant field cadence, or both. Signed role comparisons retain
 their contributing rows, matching RI snapshots and actual aperture
 overlap. Within one uninterrupted scanout series the decoder also
 subtracts pairs of launch and LW timestamps on the same field clock.
-This cancels the unknown absolute field origin. The ROM grades
+This cancels the unknown absolute field origin and allows for the two
+Count stamps' unknown fractional ticks. The ROM grades
 resident and closed controls and checks for both visible deadline
 states, using the longest LW span in each BUSY class adjusted back
 to the nominal +83 Count opening. Use the joint LW duration and BUSY
