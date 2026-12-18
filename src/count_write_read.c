@@ -12,6 +12,7 @@
 enum {
     ID = ACCU_COUNT_WRITE_READ, MAGIC = 0x43575231, VISITS = 12,
     MODES = 7, READS = 4, SLIDES = 6, CASES = MODES * READS * SLIDES,
+    LEGACY_ROWS = VISITS * CASES, MAX_LEGACY_ROWS = LEGACY_ROWS + 2 * CASES,
     FIRST_WORD = 0x13572468, NEXT_WORD = 0x89abcdef,
     BAD_DEVICE = 1, BAD_WORD = 2, BAD_COUNT = 4, BAD_COHORT = 8, TIMER_IRQ = 0x8000,
     COUNT_PHASES = 3, COUNT_HALVES = 2, SOURCE = 0x520000,
@@ -52,7 +53,7 @@ struct phase_report {
     uint32_t magic, version, ready, failed, completed, tv, address, prime_end;
     struct devices before, after;
     union {
-        struct row rows[VISITS * CASES];
+        struct row rows[MAX_LEGACY_ROWS];
         struct visibility_row visibility[VISIBILITY_VISITS * VISIBILITY_CASES];
     };
 };
@@ -192,7 +193,10 @@ static unsigned pre_write_phase(const struct sample *s)
     return phase_at(s->reference, s->pre, s->pre_next - s->pre);
 }
 
-__attribute__((cold, noinline)) static bool check_cohorts(void)
+/* Returns false only for a sampled contradiction. Reacquisition may fill a
+ * missing exact minimum or rollover label, while all earlier rows still
+ * contribute to the same grade. */
+__attribute__((cold, noinline)) static bool check_cohorts(unsigned needs[READS])
 {
     static const unsigned shortest[READS] = {36, 35, 67, 67};
     uint16_t minimum[READS][COUNT_PHASES][COUNT_HALVES][MODES] = {0};
@@ -224,12 +228,59 @@ __attribute__((cold, noinline)) static bool check_cohorts(void)
         for (unsigned phase = 0; phase < COUNT_PHASES; ++phase)
             for (unsigned half = 0; half < COUNT_HALVES; ++half) {
                 if (rollover_labels[read][phase][half] != (1u << COUNT_PHASES) - 1)
-                    return false;
-                for (unsigned mode = 0; mode < MODES; ++mode)
-                    if (minimum[read][phase][half][mode] != shortest[read] + (phase != (mode ? 2 : 0)))
+                    needs[read] |= 0x70; /* The three rollover-write modes. */
+                for (unsigned mode = 0; mode < MODES; ++mode) {
+                    const unsigned observed = minimum[read][phase][half][mode];
+                    const unsigned expected = shortest[read] + (phase != (mode ? 2 : 0));
+                    if (observed && observed < expected)
                         return false;
+                    if (observed != expected)
+                        needs[read] |= 1u << mode;
+                }
             }
     return true;
+}
+
+static inline __attribute__((always_inline)) void measure_read(unsigned visit, unsigned seq)
+{
+    static const void *const reads[] = {
+        accu_count_read_dependent, accu_count_read_independent, accu_count_read_same, accu_count_read_next,
+    };
+    const unsigned k = visit & 1 ? CASES - 1 - seq : seq;
+    struct row *const r = &report.rows[report.completed++];
+    r->visit = visit;
+    r->read = k / (SLIDES * MODES);
+    r->slide = k / MODES % SLIDES;
+    r->mode = k % MODES;
+    const bool wrap = r->mode >= 4;
+    const uint32_t delta = r->mode ? (r->mode - 1) % 3 : 0;
+    const struct plan plan = {reads[r->read], r->mode ? accu_count_read_write : accu_count_read_nop,
+                              wrap ? 0 : UINT32_MAX, (wrap ? 0xfffffff0u : 3) + delta, r->slide};
+    accu_count_read_trial(&plan, &r->sample);
+    report.failed |= check_row(r);
+}
+
+__attribute__((cold, noinline)) static bool complete_cohorts(void)
+{
+    for (unsigned visit = VISITS; !report.failed; ++visit) {
+        unsigned needs[READS] = {0};
+        if (!check_cohorts(needs))
+            return false;
+        if (!(needs[0] | needs[1] | needs[2] | needs[3]))
+            return true;
+        if (report.completed == MAX_LEGACY_ROWS)
+            return false;
+
+        /* The original-console predecessor replay left only a 69-clock
+         * return in one dependent-read cohort scored at 37 clocks. Keep
+         * that row and revisit deficient read/mode pairs at all six slides. */
+        for (unsigned seq = 0; seq < CASES && report.completed < MAX_LEGACY_ROWS; ++seq) {
+            const unsigned k = visit & 1 ? CASES - 1 - seq : seq;
+            if (needs[k / (SLIDES * MODES)] & (1u << (k % MODES)))
+                measure_read(visit, seq);
+        }
+    }
+    return false;
 }
 
 static unsigned label_clocks(uint32_t start, unsigned half, uint32_t end, uint32_t next)
@@ -339,9 +390,6 @@ static void measure_visibility(void)
 
 static void test(struct accu_result *result)
 {
-    static const void *const reads[] = {
-        accu_count_read_dependent, accu_count_read_independent, accu_count_read_same, accu_count_read_next,
-    };
     if (get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
@@ -382,22 +430,11 @@ static void test(struct accu_result *result)
     const bool timer_pending = C0_CAUSE() & TIMER_IRQ;
     if (visibility)
         measure_visibility();
-    for (unsigned visit = 0; !visibility && visit < VISITS; ++visit) {
-        for (unsigned seq = 0; seq < CASES; ++seq) {
-            const unsigned k = visit & 1 ? CASES - 1 - seq : seq;
-            struct row *const r = &report.rows[report.completed++];
-            r->visit = visit;
-            r->read = k / (SLIDES * MODES);
-            r->slide = k / MODES % SLIDES;
-            r->mode = k % MODES;
-            const bool wrap = r->mode >= 4;
-            const uint32_t delta = r->mode ? (r->mode - 1) % 3 : 0;
-            const struct plan plan = {reads[r->read], r->mode ? accu_count_read_write : accu_count_read_nop,
-                                      wrap ? 0 : UINT32_MAX, (wrap ? 0xfffffff0u : 3) + delta, r->slide};
-            accu_count_read_trial(&plan, &r->sample);
-            report.failed |= check_row(r);
-        }
-    }
+    for (unsigned visit = 0; !visibility && visit < VISITS; ++visit)
+        for (unsigned seq = 0; seq < CASES; ++seq)
+            measure_read(visit, seq);
+    if (!visibility && !report.failed && !complete_cohorts())
+        report.failed |= BAD_COHORT;
     if (!timer_pending && (C0_CAUSE() & TIMER_IRQ))
         C0_WRITE_COMPARE(compare);
     C0_WRITE_STATUS(status);
@@ -405,8 +442,6 @@ static void test(struct accu_result *result)
     report.after = snapshot();
     if (visibility && report.completed)
         score_visibility();
-    if (!visibility && !report.failed && !check_cohorts())
-        report.failed |= BAD_COHORT;
     if (!quiet(&report.after) || (report.before.refresh ^ report.after.refresh) & ~0x10000u)
         report.failed |= BAD_DEVICE;
     if (source[0] != FIRST_WORD || source[1] != NEXT_WORD ||
@@ -414,8 +449,10 @@ static void test(struct accu_result *result)
         report.failed |= BAD_WORD;
 finish:
     report.ready = 1;
+    const unsigned legacy_rows = report.completed < LEGACY_ROWS ? LEGACY_ROWS : report.completed;
     const size_t size = visibility ? offsetof(struct phase_report, visibility) +
-                        report.completed * sizeof(struct visibility_row) : sizeof report;
+                        report.completed * sizeof(struct visibility_row) :
+                        offsetof(struct phase_report, rows) + legacy_rows * sizeof(struct row);
     data_cache_hit_writeback(&report, size);
     accu_probe_capture(ID, &report, size);
     accu_exact(result, report.failed, 0);
