@@ -449,6 +449,13 @@ read. Five is coprime with Count's two-cycle cadence and the three-CPU-cycle
 period of the CPU/RCP clock relationship. No later MMIO can erase that
 intended delay before the first Count stamp.
 
+The Default RDP+AI and RDP+AI+SP groups also wait for a rising BANK
+edge after warming. They retain their 16-coordinate beam and delay grid.
+Both arms offer the devices at a fixed Count age from the edge and must
+have overlapping offer-age brackets. The copied sampler and its live
+block have fixed scratch addresses. The load train still starts after the
+last device status read and the requested delay.
+
 The anchored groups use fine delays 0–31 and scanlines across 80–328.
 Both arms wait for RI_REFRESH bank 0→1 **before launching traffic**, after
 warming. They preserve the Count bracket around the observed edge and the

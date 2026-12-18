@@ -50,6 +50,15 @@ from the code that relies on them. Put newly required data before its
 consumers, adjusting the category order above as needed to keep each commit
 buildable and testable.
 
+## Flaky tests
+
+Flaky tests are prohibited. Any agent that encounters a flaky test must
+diagnose and fix it as part of the current task, including tests outside
+the subsystem being changed. This applies to flakes already present on
+main. Keep the failing evidence and verify the repair under the conditions
+that exposed the flake. A passing retry does not resolve a flaky test.
+Do not suppress the failure or weaken the check to make it pass.
+
 ## Original-console calibration
 
 Before landing, rebase onto current `main`, then run the full default suite
