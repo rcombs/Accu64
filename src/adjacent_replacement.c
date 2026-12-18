@@ -196,9 +196,8 @@ static const struct row *cell_at(unsigned pass, unsigned shape, unsigned phase)
     return &PACKET.rows[pass * CELLS + (pass & 1 ? CELLS - 1 - cell : cell)];
 }
 
-static bool common_age(const struct row *const *rows, unsigned count)
+static bool common_age(const struct row *const *rows, unsigned count, unsigned lo, unsigned hi)
 {
-    unsigned lo = 0, hi = UINT32_MAX;
     for (unsigned i = 0; i < count; ++i) {
         const struct row *const r = rows[i];
         const unsigned lower = r->stamp[2] - r->edge[1], upper = r->stamp[2] - r->edge[0];
@@ -232,23 +231,26 @@ static void score_phase(struct accu_result *result, unsigned pass, unsigned phas
     const struct row *const long_clean = cell_at(pass, MATRIX + 1, phase);
     const struct row *const long_dirty = cell_at(pass, MATRIX + 2, phase);
     const struct row *const controls[] = {warm, cell_at(pass, 0, phase), long_clean, long_dirty};
-    if (!common_age(controls, sizeof controls / sizeof *controls))
+    if (!common_age(controls, sizeof controls / sizeof *controls, 0, UINT32_MAX))
         PACKET.flags |= BAD_PAIR;
     score_row(result, warm, (struct range){6, 6});
     score_row(result, long_clean, (struct range){4801, 4802});
-    /* The long dirty walk runs past a potential BANK opportunity.
-       Its additional variability is retained independently of the
-       short-prefix bands, which all finish before that opportunity. */
-    score_row(result, long_dirty, (struct range){9051, 9057});
+    /* Both phase 1 and phase 2 can reach 9058 around the same RI
+       BANK edge. Qualify the extra clock by the intersecting
+       launch brackets and the dirty walk's clear endpoint BANK bits. */
+    const bool calibrated_age = long_clean->clocks == 4802 &&
+        common_age(controls, sizeof controls / sizeof *controls, 273, 304) &&
+        !((long_dirty->ri[0] | long_dirty->ri[1]) & 0x10000u);
+    score_row(result, long_dirty, (struct range){9051, calibrated_age ? 9058 : 9057});
     const int32_t long_delta = (int32_t)long_dirty->clocks - (int32_t)long_clean->clocks;
-    accu_timing_check(result, long_delta, 4249, 4255);
+    accu_timing_check(result, long_delta, 4249, calibrated_age ? 4256 : 4255);
     for (unsigned shape = 0; shape < SHAPES; ++shape) {
         const struct row *arms[SHAPE_ARMS];
         for (unsigned i = 0; i < SHAPE_ARMS; ++i) {
             arms[i] = cell_at(pass, SHAPE_ARMS * shape + i, phase);
             score_row(result, arms[i], train[shape][i / 2 % 2][i % 2]);
         }
-        if (!common_age(arms, sizeof arms / sizeof *arms))
+        if (!common_age(arms, sizeof arms / sizeof *arms, 0, UINT32_MAX))
             PACKET.flags |= BAD_PAIR;
         for (unsigned spacing = 0; spacing < 2; ++spacing) {
             const unsigned i = 2 * spacing, j = i + STRIDE_ARMS;
