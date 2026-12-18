@@ -1167,6 +1167,82 @@ qualification transcript.
 The addressed handoff SHA-256 is
 `7c02eb264173653d73d8663b277f35e940dc17c22c9957fa83aa4f7f511fa823`.
 
+## RBS2 RI bank status across CPU and SP
+
+[RBS2](../refresh.md#cpusp-handoff) passes all 104 visits on both
+independent direct SummerCart64 NTSC Expansion Pak cold boots.
+The addressed request SHA-256 is
+`b88b81895965b98ee6168666c2fdb120d904dbda35a8c7c4272f76f277115df5`.
+The scoped ROM SHA-256 is
+`dd03916f2ca820e13a9911eadccaeda87359752a38718adae2bea897e06cb11b`.
+The raw packets are
+`52fbae4d00f818db01f32debbd727e6dff1685e192759b0a2ea8c64ebb98b807`
+and `6a1c145af89dd7ab430f49ee65e669f5a2e3ffb72b09e15d60feaadecc80302c`.
+
+Both recorded selectors expose the qualified NEC type and maker
+with AddressSelect zero. On each boot the 72 handoff and control
+visits stay within their initial BANK phases. The first and second
+requests open +514…516 and +1090…1092 Count from the upper edge
+stamp. Both writer types set the target bit, and the two directions
+give the same placement-dependent outcome.
+
+| Second address | Dirty bit after the read across both boots |
+| --- | --- |
+| Same row | Retained 16/16 |
+| +0x800, another row in the same bank | Cleared 16/16 |
+| +0x100000, another bank | Retained 16/16 |
+
+The read-only controls keep the target bit clear. The parked
+controls retain the CPU store-set bit and keep the target clear
+when the SP writer is parked. The guarded same-value DMA payloads,
+CPU values and completion witnesses pass throughout.
+
+Each boot has 31 adjacent observed edge brackets at 2940–3014
+Count and one longer interval. Each bank half and final BANK
+phase is covered by the adjacent brackets on both boots. The
+`0x400` and `0x1000` bits clear on a rising BANK observation,
+and `0x800` and `0x2000` clear on a falling observation.
+Long gaps remain recorded as observed cuts with an unresolved
+number of intervening refreshes.
+
+At +0x800 the paired second-request duration is +1…+2 Count
+for a CPU read after an SP write versus after an SP read. It is
+−1…0 Count for an SP read after a CPU store versus after a CPU
+read. Both comparisons include SYNC and the SP_BUSY witness.
+The guest grades the status transitions. The raw Count brackets
+leave the individual device retry interval open.
+
+The sealed ares under lock
+`a6c6bf721e37e3015c22c6c42b88d17190628a3d52f5a7c4e51337708263bf1a`
+passes all 104 visits on the same scoped ROM. Selected Mupen
+times out at initial BANK alignment in all 104 visits.
+
+The initial cumulative ROM reports all 104 RBS2 visits in cold
+Default and warm ALL. Both batches uncover a #1576 drain
+bracket outside the existing timing band. Its first autonomous
+visit reaches the first busy and final drain observations near
+154,000 and 308,000 Count, respectively, in both batches.
+The short live trace moved from `0x801388c0` in the previously
+qualified LCP5 build to `0x801388d0`. The warm batch also misses
+row 128 in one #1045 visit with matching settled data and guards.
+Exact main `396f0164` passes both tests in the same console lease
+in cold Default and warm ALL. The repair pins the #1576 live
+trace at its qualified D-cache indices and stores #1045's
+observation after its closing Count stamp.
+
+The repaired integrated ROM SHA-256 is
+`8a081a5d620f8ec843dbb74c3bed5f899084179d746d7423a5276402e0692b5b`.
+Cold Default and same-boot warm ALL each report 1,395 rows,
+256 expected skips, and zero failures. The #1576 drain and
+all #1045 ownership samples pass with their original checks.
+Four focused runs of each pass, along with the original #1044
+control. After RBS1 passes its 96 handoff and 48 edge visits,
+reordered RBS2 passes all 104 visits. It takes 39.17 ms including
+overlay load and cleanup, with 36.71 ms inside the guest sampler
+and its setup. The original-console runs use direct SummerCart64
+boot on the NTSC console with an Expansion Pak, the pinned SDK,
+four neutral controllers, and an isolated 4 Kbit EEPROM image.
+
 ## Automatic RI refresh with zero vertical total
 
 Accu64 #2418 ran on two independent direct SummerCart64 cold
