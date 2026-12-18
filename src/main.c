@@ -264,7 +264,6 @@ static inline void progress(const char *stage, unsigned value)
 }
 
 static void capture_result_trace(const struct accu_row *, bool failed, bool requested);
-static void flush_failure_traces(void);
 
 static __attribute__((always_inline)) inline void run_range_impl(
     unsigned first, unsigned last, bool batch, const uint16_t *order, bool trace_progress)
@@ -433,7 +432,6 @@ static inline void dispatch_range(unsigned first, unsigned last, bool batch, con
     else
         run_range(first, last, batch, order);
     failure_logging = false;
-    flush_failure_traces();
 }
 
 static void run_all(const uint16_t *order)
@@ -569,15 +567,17 @@ static void text_line(struct text_chunk *chunk, const char *format, ...)
     chunk->used += length;
 }
 
-static FAILURE_EXPORT void failure_header(struct text_chunk *chunk, uint32_t gen, unsigned id, uint32_t argument,
-                                          unsigned kind, unsigned raw_id, size_t bytes, uint32_t crc, bool retained)
+static FAILURE_EXPORT void trace_header(struct text_chunk *chunk, bool failed, uint32_t gen, unsigned id,
+                                        uint32_t argument, unsigned kind, unsigned raw_id, size_t bytes,
+                                        uint32_t crc, bool retained)
 {
-    text_line(chunk, "ACCU64/1 FAILURE %" PRIu32 " %u %08" PRIx32 " %s %u %" PRIu32 " %08" PRIx32 " %u\n",
-              gen, id, argument, accu_kind_name(kind), raw_id, (uint32_t)bytes, crc, retained);
+    text_line(chunk, "ACCU64/1 %s %" PRIu32 " %u %08" PRIx32 " %s %u %" PRIu32 " %08" PRIx32 " %u\n",
+              failed ? "FAILURE" : "CAPTURE", gen, id, argument, accu_kind_name(kind), raw_id, (uint32_t)bytes,
+              crc, retained);
 }
 
-static FAILURE_EXPORT void write_failure_payload(struct text_chunk *chunk, unsigned raw_id,
-                                                 const void *data, size_t bytes)
+static FAILURE_EXPORT void write_trace_payload(struct text_chunk *chunk, unsigned raw_id,
+                                               const void *data, size_t bytes)
 {
     flush_text(chunk);
     if (raw_id) {
@@ -602,7 +602,7 @@ static FAILURE_EXPORT void write_failure_payload(struct text_chunk *chunk, unsig
                     encoded[2 * i + 1] = hex[value & 15];
                 }
                 encoded[2 * count] = 0;
-                text_line(chunk, "ACCU64/1 FAILURE_DATA %" PRIu32 " %s\n", (uint32_t)offset, encoded);
+                text_line(chunk, "ACCU64/1 TRACE_DATA %" PRIu32 " %s\n", (uint32_t)offset, encoded);
             }
             flush_text(chunk);
         }
@@ -625,12 +625,12 @@ static FAILURE_EXPORT void write_failure_payload(struct text_chunk *chunk, unsig
     }
 }
 
-static FAILURE_EXPORT void write_failure_trace(const struct accu_saved_trace *trace)
+static FAILURE_EXPORT void write_saved_trace(const struct accu_saved_trace *trace)
 {
     struct text_chunk chunk = {0};
-    failure_header(&chunk, trace->generation, trace->id, trace->argument, trace->kind, trace->raw_id,
-                   trace->bytes, trace->crc, true);
-    write_failure_payload(&chunk, trace->raw_id, trace->data, trace->bytes);
+    trace_header(&chunk, trace->failed, trace->generation, trace->id, trace->argument, trace->kind, trace->raw_id,
+                 trace->bytes, trace->crc, true);
+    write_trace_payload(&chunk, trace->raw_id, trace->data, trace->bytes);
 }
 
 static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool failed, bool requested)
@@ -639,47 +639,40 @@ static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool
     const unsigned id = row->test->id;
     const unsigned raw_id = raw.data && raw.bytes ? raw.id : 0;
     const uint32_t argument = accu_test_argument();
+    const bool can_log = usb_available || isviewer_available;
     uint32_t crc = 0;
     const size_t bytes = raw_id ? raw.bytes : accu_text_export(emit_test_text, (void *)row, 0, NULL, 0, &crc);
     struct accu_saved_trace *saved = accu_saved_trace_reserve(id, bytes, requested);
+    if (raw_id && (can_log || saved))
+        crc = accu_report_crc32(raw.data, bytes);
     if (saved) {
         saved->generation = failure_generation;
         saved->argument = argument;
         saved->kind = row->result.kind;
         saved->raw_id = raw_id;
         saved->failed = failed;
-        if (raw_id) {
+        if (raw_id)
             memcpy(saved->data, raw.data, bytes);
-            crc = accu_report_crc32(saved->data, bytes);
-        } else {
+        else
             accu_text_export(emit_test_text, (void *)row, 0, saved->data, bytes, NULL);
-        }
         saved->crc = crc;
-    } else if (failed && (usb_available || isviewer_available)) {
-        /* Without space for a copy, send the payload before the next case
-         * can reuse its scratch. */
+    }
+    if (can_log) {
+        /* Send the live capture before the next test can reuse its scratch.
+         * USB does not require a slot in the optical archive. */
+        const volatile uint32_t *const pi_status = (void *)0xa4600010u;
+        const bool inherited_pi_pending = usb_available && (*pi_status & 8u);
         struct text_chunk chunk = {0};
+        trace_header(&chunk, failed, failure_generation, id, argument, row->result.kind, raw_id, bytes, crc,
+                     saved != NULL);
         if (raw_id)
-            crc = accu_report_crc32(raw.data, bytes);
-        failure_header(&chunk, failure_generation, id, argument, row->result.kind, raw_id, bytes, crc, false);
-        if (raw_id)
-            write_failure_payload(&chunk, raw_id, raw.data, bytes);
+            write_trace_payload(&chunk, raw_id, raw.data, bytes);
         else {
             emit_test_text((void *)row, &chunk, text_line);
             flush_text(&chunk);
         }
-    }
-}
-
-static FAILURE_EXPORT void flush_failure_traces(void)
-{
-    if (!usb_available && !isviewer_available)
-        return;
-    for (struct accu_saved_trace *trace = (void *)accu_saved_trace_first(); trace; trace = trace->next) {
-        if (trace->failed && !trace->logged) {
-            write_failure_trace(trace);
-            trace->logged = true;
-        }
+        if (usb_available && !inherited_pi_pending)
+            clear_idle_pi_interrupt();
     }
 }
 
@@ -696,7 +689,7 @@ static FAILURE_EXPORT void request_failure_trace(const char *digits)
     }
     const struct accu_saved_trace *trace = valid && !*end ? accu_saved_trace_find(id, occurrence - 1, true) : NULL;
     if (trace) {
-        write_failure_trace(trace);
+        write_saved_trace(trace);
     } else {
         static const char error[] = "ACCU64/1 ERROR no retained failure for ID\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
@@ -1605,7 +1598,7 @@ static void write_open_trace(void)
         flush_text(&chunk);
     } else if (trace_view.saved_text) {
         struct text_chunk chunk = {0};
-        write_failure_payload(&chunk, 0, trace_view.data, trace_view.bytes);
+        write_trace_payload(&chunk, 0, trace_view.data, trace_view.bytes);
     } else if (trace_view.data && usb_available) {
         usb_write(DATATYPE_RAWBINARY, trace_view.data, trace_view.bytes);
     }

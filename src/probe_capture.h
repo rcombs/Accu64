@@ -281,7 +281,7 @@ struct accu_saved_trace {
     uint32_t generation, argument, crc;
     unsigned id, raw_id, kind;
     size_t bytes;
-    bool failed, logged;
+    bool failed;
     uint8_t data[];
 };
 
