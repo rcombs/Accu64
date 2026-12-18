@@ -305,10 +305,22 @@ struct band { uint16_t lo, hi; };
 static struct band demand_band(struct accu_result *result, const struct row *r)
 {
     static const struct band band[MODES][LENGTHS][2] = {
-        {{{456, 456}, {587, 587}}, {{3582, 3582}, {4682, 4682}}, {{7248, 7290}, {9390, 9440}}},
+        {{{456, 458}, {587, 588}}, {{3582, 3584}, {4682, 4683}}, {{7248, 7290}, {9390, 9440}}},
         {{{465, 512}, {640, 660}}, {{3876, 3912}, {5208, 5250}}, {{7840, 7920}, {10320, 10420}}},
     };
     const unsigned length = r->records == 1 ? 0 : r->records == 8 ? 1 : 2;
+    if (r->mode == CLOSED && length < 2) {
+        /* Warm repeats move the short clean and dirty totals by two and
+         * one cycles respectively. Grade their service cuts separately. */
+        static const struct band first[][2] = {
+            {{25, 26}, {1587, 1589}}, {{25, 26}, {2072, 2073}},
+        };
+        const struct band prefix = first[r->state - CLEAN][length];
+        const struct sample *const s = &r->sample;
+        const unsigned last = r->state == DIRTY ? 35 : 19;
+        accu_timing_check(result, s->first - s->stamp[2], prefix.lo, prefix.hi);
+        accu_timing_check(result, s->last_close - s->last_open, last, last + 1);
+    }
     if (r->mode == VISIBLE && r->state == DIRTY) {
         const struct sample *const s = &r->sample;
         const uint32_t last_access = s->last_close - s->last_open;

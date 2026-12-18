@@ -79,8 +79,11 @@ def contrast(rows, axis, base, alternate):
             continue
         lo, hi = max(a["age"][0], r["age"][0]), min(a["age"][1], r["age"][1])
         if lo <= hi:
-            pairs.append(dict(zip(keys, key)) | dict(age=(lo, hi), cycles=r["cycles"] - a["cycles"],
-                last_count=r["last_count"] - a["last_count"], sync_count=r["sync_count"] - a["sync_count"]))
+            cycles = r["cycles"] - a["cycles"]
+            first_count = r["first_count"] - a["first_count"]
+            pairs.append(dict(zip(keys, key)) | dict(age=(lo, hi), cycles=cycles, first_count=first_count,
+                final_tail_cycles=cycles - 2 * first_count, last_count=r["last_count"] - a["last_count"],
+                sync_count=r["sync_count"] - a["sync_count"]))
     return pairs
 
 
