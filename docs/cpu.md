@@ -2772,6 +2772,11 @@ scanout occasionally has a longer service interval whose timing
 varies with launch history. The ROM retains its raw observations
 and requires a nominal shared-opening quartet per comparison
 and visit order.
+When extended service covers both available phases of a reciprocal
+visible comparison, #1594 visits fresh lines in the same order and
+retains those supplementary samples. It requires a nominal quartet
+with intersecting beam openings and applies the same recovery score
+to that quartet.
 [VR4300 §3.2.1 and Table 3-1](https://hack64.net/docs/VR43XX.pdf#page=61) ·
 [§4.6](https://hack64.net/docs/VR43XX.pdf#page=106)
 

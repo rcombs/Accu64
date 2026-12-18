@@ -3237,6 +3237,14 @@ own visits. The beam samples bracket the half-line edge and confirm
 the line after the closing stamp. Cold startup uses the same RHT1
 payload inside the ASMB mailbox.
 
+When the reciprocal scope needs another visible timing quartet,
+RHT1 packet version 2 appends the supplementary samples after the
+original 888 rows. The header's planned count still identifies the
+original matrix and the complete count includes appended rows.
+Each appended row carries its actual line and original logical
+treatment, phase, and order. The decoder exposes the appended rows
+as `supplementary`.
+
 [CPU fixture and commands](cpu.md#horizontal-video-state-and-return-to-a-resident-hit)
 
 ### RPB1 VI primer and framebuffer placement
