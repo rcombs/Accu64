@@ -81,8 +81,8 @@ SECTIONS {
            - accu_sp_response_interlock_start <= 0x4000,
            "SP interlock observer and caller must fit in separate I-cache indices")
     ASSERT(ADDR(.accu64_overlay_sp_dma_response_probes) + SIZEOF(.accu64_overlay_sp_dma_response_probes)
-           - accu_sp_response_pc_start <= accu_sp_dma_response_cpu - ADDR(.accu64_overlay_sp_dma_response_probes),
-           "SP PC scope tail aliases a response sampler")
+           - accu_sp_response_pc_start <= accu_sp_dma_break_sample - ADDR(.accu64_overlay_sp_dma_response_probes),
+           "SP PC scope tail aliases the BREAK sampler")
     ASSERT(icache_index_program_end - icache_index_program <= IC_INDEX_CODE_BYTES,
            "Indexed I-cache timing image exceeds its scratch view")
     accu_refill_stream_armed = ACCU_SCRATCH_BASE + ACCU_REFILL_ARMED_OFFSET;

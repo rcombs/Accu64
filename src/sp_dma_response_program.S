@@ -1,5 +1,6 @@
 #include "sp_dma_response.h"
 #include "dcache_index_rsp_layout.h"
+#include "sru_refresh_poll.inc"
 
     .set noreorder
     .section .rodata.sp_dma_response,"a",@progbits
@@ -24,31 +25,38 @@ sp_response_rsp_slots:
      nop
 sp_response_rsp_end:
 
-    .section .text.accu_sp_dma_response_cpu,"ax",@progbits
+    .section .rodata.sp_dma_response_legacy,"a",@progbits
     .balign 32
-    .globl accu_sp_dma_response_cpu
-    .ent accu_sp_dma_response_cpu
-accu_sp_dma_response_cpu:
-    /* a0 = RD_LEN, a1 = sample register or zero, a2 = gap, a3 = stamp. */
-    la      $t0,.Lcpu_offer
-    la      $t1,.Lcpu_end
+    .globl accu_sp_response_legacy_image, accu_sp_response_legacy_image_end
+accu_sp_response_legacy_image:
+    /* a0 is RD_LEN or -1 for RSP release. a1 is the CPU tap,
+       a2 the CPU gap and a3 the destination stamp. */
+    li      $t0,RESPONSE_LEGACY_CODE
+    addiu   $t1,$t0,RESPONSE_LEGACY_BYTES
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
      nop
     sync
+    sru_refresh_poll
+    beqz    $v1,.Llegacy_failed
+     subu   $t0,$t7,$v0
+    sltiu   $t0,$t0,64
+    beqz    $t0,.Llegacy_failed
+     addiu  $t7,$t7,RESPONSE_LEGACY_AGE
     lui     $t1,0xa404
-    la      $t9,.Lcpu_read
+    bltz    $a0,.Llegacy_rsp_wait
+     nop
+
+    li      $t9,RESPONSE_LEGACY_CODE
+    addiu   $t9,$t9,.Llegacy_cpu_read-accu_sp_response_legacy_image
     sll     $a2,$a2,2
     subu    $t9,$t9,$a2
     ori     $t4,$zero,RESPONSE_SHAM_VALUE
-    b       .Lcpu_offer
+1:  mfc0    $t0,$9
+    subu    $t2,$t0,$t7
+    bltz    $t2,1b
      nop
-
-    /* Keep the cache-fill loop and the timed body in distinct lines of
-       this contiguous 288-byte image. Reject growth past either boundary. */
-    .org accu_sp_dma_response_cpu + 0x60, 0
-.Lcpu_offer:
     mfc0    $t0,$9
     sw      $a0,8($t1)
     mfc0    $t5,$9
@@ -57,7 +65,7 @@ accu_sp_dma_response_cpu:
     .rept 32
     nop
     .endr
-.Lcpu_read:
+.Llegacy_cpu_read:
     mfc0    $t2,$9
     bnezl   $a1,2f
      lw     $t4,0($a1)
@@ -66,11 +74,34 @@ accu_sp_dma_response_cpu:
     sw      $t5,RESPONSE_ISSUE_HI($a3)
     sw      $t2,RESPONSE_READ_LO($a3)
     sw      $t3,RESPONSE_READ_HI($a3)
+    sw      $t4,RESPONSE_VALUE($a3)
     jr      $ra
-     sw     $t4,RESPONSE_VALUE($a3)
-    .org accu_sp_dma_response_cpu + 0x120, 0
-.Lcpu_end:
-    .end accu_sp_dma_response_cpu
+     ori    $v0,$zero,1
+
+.Llegacy_rsp_wait:
+    ori     $t4,$zero,INDEX_RSP_RELEASE
+1:  mfc0    $t0,$9
+    subu    $t2,$t0,$t7
+    bltz    $t2,1b
+     nop
+    mfc0    $t0,$9
+    sw      $t4,16($t1)
+    sync
+    mfc0    $t5,$9
+2:  mfc0    $t2,$9
+    subu    $t3,$t2,$t5
+    sltiu   $t3,$t3,RESPONSE_FINISH_WAIT
+    bnez    $t3,2b
+     nop
+    sw      $t0,RESPONSE_ISSUE_LO($a3)
+    sw      $t5,RESPONSE_ISSUE_HI($a3)
+    jr      $ra
+     ori    $v0,$zero,1
+.Llegacy_failed:
+    jr      $ra
+     move   $v0,$zero
+    .org accu_sp_response_legacy_image + RESPONSE_LEGACY_BYTES, 0
+accu_sp_response_legacy_image_end:
 
     .section .rodata.accu64.after_timing.sp_response_address,"a",@progbits
     .balign 16

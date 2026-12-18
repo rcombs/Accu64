@@ -413,6 +413,7 @@ enum {
     ACCU_rsp_active_source_OFFSET = 0x03800, ACCU_rsp_active_source_BYTES = 0x1678,
     ACCU_rsp_imem_queue_work_OFFSET = 0x06720, ACCU_rsp_imem_queue_work_BYTES = 0x828,
     ACCU_sp_dma_response_source_OFFSET = 0x40000, ACCU_sp_dma_response_source_BYTES = 0x88,
+    ACCU_sp_dma_response_code_OFFSET = 0x40400, ACCU_sp_dma_response_code_BYTES = 0x240,
     ACCU_rsp_progress_source_OFFSET = 0x6f000, ACCU_rsp_progress_source_BYTES = 0x7eef0,
     ACCU_rsp_dma_scratch_OFFSET = 0x6e460, ACCU_rsp_dma_scratch_BYTES = 0x80,
     ACCU_rsp_branch_trials_OFFSET = 0x010e8, ACCU_rsp_branch_trials_BYTES = 0x600,

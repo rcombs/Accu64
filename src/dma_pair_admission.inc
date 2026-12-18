@@ -23,16 +23,22 @@ struct dma_pair_admission_capture {
 
 static struct dma_pair_admission_capture pair_admission, pair_admission_short;
 
-static struct dma_pair_sample pair_dma_sample(uint32_t start)
+/* Write directly into the visit slot. A structure return and the copy
+ * into the slot can call libc while the SP transfer is still active. */
+static __attribute__((noinline, aligned(32))) void pair_dma_sample(
+    struct dma_pair_sample *sample, uint32_t start)
 {
-    struct dma_pair_sample sample;
-    sample.sp = sample_sp(start, NULL);
-    sample.rd_len = sp_regs[2];
-    sample.wr_len = sp_regs[3];
-    sample.status_after = *sp_status;
-    sample.mi = *mi_interrupt;
-    sample.sp.hi = TICKS_READ() - start;
-    return sample;
+    sample->sp.lo = TICKS_READ() - start;
+    sample->sp.status = *sp_status;
+    sample->sp.pc = *sp_pc;
+    sample->sp.dram_before = sp_regs[1];
+    sample->sp.mem = sp_regs[0];
+    sample->sp.dram_after = sp_regs[1];
+    sample->rd_len = sp_regs[2];
+    sample->wr_len = sp_regs[3];
+    sample->status_after = *sp_status;
+    sample->mi = *mi_interrupt;
+    sample->sp.hi = TICKS_READ() - start;
 }
 
 static bool pair_admission_run(const struct dma_pair_geometry *g,
@@ -68,16 +74,16 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
             last_busy = lo;
             if (!t->event[ADMIT_ACTIVE].hi) {
                 t->event[ADMIT_ACTIVE] = (struct onset_edge){last_unaccepted, hi, status};
-                t->accepted = pair_dma_sample(start);
+                pair_dma_sample(&t->accepted, start);
             }
         } else if (t->event[ADMIT_ACTIVE].hi && !t->event[ADMIT_DRAIN].hi) {
             t->event[ADMIT_DRAIN] = (struct onset_edge){last_busy, hi, status};
-            t->drained = pair_dma_sample(start);
+            pair_dma_sample(&t->drained, start);
         } else if (!issued) {
             last_unaccepted = lo;
         }
         if (hi >= DMA_PAIR_PHASE_COUNT && !t->checkpoint.sp.hi)
-            t->checkpoint = pair_dma_sample(start);
+            pair_dma_sample(&t->checkpoint, start);
         if (first && (status & 0xfu) == 3u) {
             uint32_t irq_lo = TICKS_READ() - start;
             t->final_mi = *mi_interrupt;
@@ -99,7 +105,7 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
     }
     if (!t->checkpoint.sp.hi) {
         while (TICKS_READ() - start < DMA_PAIR_PHASE_COUNT) {}
-        t->checkpoint = pair_dma_sample(start);
+        pair_dma_sample(&t->checkpoint, start);
     }
     t->final_status = *sp_status;
     t->final_pc = *sp_pc;

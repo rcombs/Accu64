@@ -2,6 +2,7 @@
 #include "sp_dma_response_internal.h"
 #include "dcache_index_rsp_layout.h"
 #include "memory_map.h"
+#include "scratch_code.h"
 
 static const uint32_t bytes[] = {0, 8, 16, 48, 8, 48};
 static const uint8_t gaps[] = {0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, RESPONSE_MAX_GAP};
@@ -30,7 +31,12 @@ _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Fits RAW capture arena
 ACCU_SCRATCH_CHECK(sp_dma_response_source, PRIME_SOURCE + 8 - SOURCE, 16);
 ACCU_SCRATCH_BEFORE(sp_dma_response_source, probe_packet);
 extern const uint32_t sp_response_rsp[], sp_response_rsp_offer[], sp_response_rsp_slots[], sp_response_rsp_end[];
-extern void accu_sp_dma_response_cpu(uint32_t, uintptr_t, unsigned, volatile struct stamp *);
+extern const uint32_t accu_sp_response_legacy_image[], accu_sp_response_legacy_image_end[];
+ACCU_SCRATCH_CHECK(sp_dma_response_code, RESPONSE_LEGACY_BYTES, 32);
+ACCU_SCRATCH_BEFORE(sp_dma_response_source, sp_dma_response_code);
+ACCU_SCRATCH_BEFORE(sp_dma_response_code, probe_packet);
+_Static_assert(ACCU_SCRATCH_BASE + ACCU_sp_dma_response_code_OFFSET == RESPONSE_LEGACY_CODE,
+               "Fixed legacy SP response worker");
 
 static bool quiet(struct device_state state)
 {
@@ -82,11 +88,14 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
     if (!prepare(length))
         return BAD_SETUP;
 
+    bool (*const sample)(uint32_t, uintptr_t, unsigned, volatile struct stamp *) =
+        (void *)ACCU_SCRATCH(sp_dma_response_code);
     if (cpu) {
         sp[0] = RESPONSE_DESTINATION;
         sp[1] = SOURCE;
         sync_bus();
-        accu_sp_dma_response_cpu(length - 1, addresses[r->observer], r->gap, &r->stamp);
+        if (!sample(length - 1, addresses[r->observer], r->gap, &r->stamp))
+            return BAD_SETUP;
     } else {
         const unsigned offer = sp_response_rsp_offer - sp_response_rsp;
         const unsigned slot = sp_response_rsp_slots - sp_response_rsp + r->gap;
@@ -95,15 +104,8 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
         imem[slot] = r->opcode;
         *prior_slot = slot;
         sync_bus();
-        const uint32_t lo = TICKS_READ();
-        sp[4] = INDEX_RSP_RELEASE;
-        sync_bus();
-        const uint32_t hi = TICKS_READ();
-        /* One RSP observer per visit. No CPU device polls until the runway
-           and its BREAK have had time to finish. */
-        while (TICKS_READ() - hi < FINISH_WAIT) {}
-        r->stamp.issue_lo = lo;
-        r->stamp.issue_hi = hi;
+        if (!sample(UINT32_MAX, 0, 0, &r->stamp))
+            return BAD_SETUP;
         r->stamp.value = dmem[RESULT_WORD];
     }
     if (cpu) {
@@ -192,6 +194,8 @@ void accu_sp_dma_response_legacy(struct accu_result *result)
         imem[i] = sp_response_rsp[i];
     sync_bus();
 
+    accu_install_code(ACCU_SCRATCH(sp_dma_response_code), accu_sp_response_legacy_image,
+                      (accu_sp_response_legacy_image_end - accu_sp_response_legacy_image) * sizeof(uint32_t));
     unsigned prior_slot = p->sample_pc / 4;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned step = 0; step < PER_VISIT; ++step) {
