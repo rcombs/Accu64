@@ -6352,4 +6352,46 @@ endpoint guards. The timed sampler is shared by both grades.
 
 [DWS1 fixture qualification](memory.md#sustained-dense-word-stores-under-scanout)
 
+## Mixed record stores and clean-fill index preparation
+
+The first integration of OMS1 and DWS1 changed the clean-fill maximum
+at #911 to 1,153–1,154 Count in cold Default, warm ALL and SHUFFLE 1.
+The exact current-main controls returned 1,136–1,139 in the same three
+orders. The 64-line ring starts at `0x80206000`. In the first integrated
+ELF, the refresh pause bookkeeping at `0x8007A1AC` and `0x8007A1CF`
+shared the ring's D-cache indices. The earlier layout placed them at
+`0x80079FCC` and `0x80079FEF`. A hit invalidation in the clean-miss
+preparation left the aliased tags for the measured loads to replace.
+
+The correction writes back and invalidates each selected index before
+installing the test tag. The timed dependent load instructions stay at
+their existing addresses. The #911 timing bounds stay at 1,120–1,152
+Count. A separate RDRAM row-prime experiment measured 1,158 Count in the
+standalone sweep. [VR4300 User’s Manual, chapter 16, CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+In the standalone sweep, the unchanged candidate measured 1,160 Count
+and the index-cleared control measured 1,139. Both ROMs put the refresh
+state, stack, ring and load worker at the same addresses. Within that
+worker only the cache preparation opcode changes, at `0x8008CEFC`.
+The matched control ROM SHA-256 is
+`d2c941c8085f9a926ddaa3e8158872a102be3b3102e7bb4b402f48a4fbf023e7`.
+
+The final integrated ROM SHA-256 is
+`216c1c9966cf4ac9c632a17ec406020d98756c32ad0a3bb171b195d96b739d29`.
+It was built from `e9b02558` on main `396f0164` with libdragon
+`e356bf3f56f7` and an empty test-exclusion list. The NTSC console
+used direct SummerCart64 boot, an Expansion Pak, four neutral inputs
+and an isolated 4 Kbit EEPROM seed.
+
+Cold Default, warm ALL and SHUFFLE 1 each completed 1,390 rows
+with zero failures and 256 expected skips. All 1,388 existing
+verdicts match the exact main controls. The corrected #911 maximum
+was 1,137–1,138 Count. The compact OMS1 run completed eight visits
+in 168.96 ms between progress markers. Three full warm OMS1
+captures passed 108 visits each. The focused DWS1 and WVS1 controls
+passed all 80 and 160 visits, respectively. The host suite ran
+170 checks with nine optional skips.
+
+[OMS1 cold qualification and native references](memory.md#oms1-mixed-record-stores)
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)

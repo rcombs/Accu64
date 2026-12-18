@@ -3340,3 +3340,86 @@ The addressed handoff SHA-256 is
 `0390894769a216ffbc8c3d735e9d39e6db2dbb9a4d2c5f8eac9ede65a4759f9e`.
 The scope ROM, ELF, decoder and packets are indexed under
 `Accu64Validation/runs/ec31b58e736c37ea72c5093a5daced148d703482e1302771ca2cc945a0c30681/`.
+
+## OMS1 mixed record stores
+
+The [OMS1 record stream](../memory.md#mixed-store-allocations-on-a-short-record-stream)
+holds the opening half-line at 192 and the horizontal age near +670
+Count. It uses target `0x1bc120`, same-index alias `0x1cc120`, and
+scanout origin `0x22ed80`. All seven first-touch PCs, both Count
+triplets and the loop branch are identical across the three forms.
+
+The original moving-line calibration showed that matching horizontal
+edge brackets alone could leave wide signed differences when visible
+scanout drew different source lines. The fixed-line controls retain
+the initial discard as well as both later provisional ROMs and their
+independent cold packets.
+
+On the first scored ROM, both cold boots reproduced the shorter
+635-cycle visible dirty one-record case. In that case the last store
+opens at +233 Count and its local bracket is 48 Count. The other
+observed class opens that store at +252…+255 Count with a 35–36
+Count local bracket. At eight records the slower 5,279–5,280-cycle
+class has the first-store successor of the final record at
++2,371…+2,372 Count, compared with +2,286…+2,296 in the shorter
+class. Both classes are graded using their independent stamps.
+
+The second scored ROM reproduced long visible dirty signed pairs of
+−33 and −47 CPU cycles. The separately observed prefix accounted
+for −32 and −48 cycles. After the final record's first-store
+successor the signed residuals were −1 and +1 cycle. The final ROM
+grades the prefix, full span and final-record tail separately. The
+packet still exports the whole signed comparison.
+
+The original integrated ROM also reproduced a two-cycle shift in each
+short closed-H clean arm, with the last store opening one Count later.
+A second integrated boot reproduced warm dirty totals of 588 and 4,683
+cycles in both the mixed and same-offset word forms. Their cold totals
+were 587 and 4,682 cycles. The worker, guarded stack and test addresses
+matched the cold scope. The final grade checks the short total, the
+first store successor in the last record and the last-store access
+bracket in each closed-H arm.
+
+The addressed request SHA-256 is
+`0f504a608391f067b063e2d59628432238de7c7ef1779da38e1727c789a3d69f`.
+The final cold scope ROM SHA-256 is
+`3c407f2c94930ab26435e0105ce1b1b5210bec7cba2507e3efc8c84a6b83adb3`.
+Both final direct NTSC SummerCart64 cold boots passed 108 visits.
+The opening brackets lie within +672…+704 Count of the edge.
+The post-SYNC stamp is one Count after the closing triplet. That
+stamp opens the uncached last-victim read bracket. The final read
+and its dependent instruction take 18–41 Count through the closing
+stamp on N64. All visits return the expected backing marker. Dirty
+rows take 19–40 Count with H_START closed and 18–41 with scanout.
+The raw records also retain the last-store brackets and endpoint
+RI readings.
+
+| Records | Closed-H dirty total | Visible minus closed, dirty | Visible mixed minus same-offset SW |
+| ---: | ---: | ---: | ---: |
+| 1 | 587 | +48…+66 | −18…+3 |
+| 8 | 4,682 | +534…+600 | −50…+63 |
+| 16 | 9,416 | +924…+982 | −54…+36 |
+
+Values are CPU cycles. The first two columns pool all three forms
+within their corresponding dirty controls. The closed-H dirty
+mixed-minus-SW and contiguous-minus-same-offset-SW contrasts are
+zero at every prefix. For 16 records with scanout, the final-record
+mixed-minus-SW tail is −2…0 cycles after accounting for the
+independent prefix stamp, including its half-Count uncertainty.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| N64 A | `d33fd61158694f86e82f70cc6847999e192fc7071c7cfeb05aa93d8c62ee9f18` |
+| N64 B | `61efe39145cf326ccc0f4009d3bce3e53abeb77f19cba52ed11572151eb4b51b` |
+
+Selected reference lock
+`e0b6a88e50c1758d246683c20e09bfc89a42af8ca7ffe9c86ac8e5168d4af9d0`
+preserves all 108 functional and aperture visits in each engine.
+Ares adds two CPU cycles per warm mixed record and reports 10,466
+cycles for the visible 16-record dirty train. Mupen measures all
+warm timings exactly and reports 11,442 cycles on that dirty train.
+Ares measures 19–42 Count at the last-victim read and Mupen measures
+2–3 Count. The signed comparisons retain per-visit apertures and
+the prefix, tail, SYNC and victim-read stamps separately.
+
+[Combined landing qualification](landing.md#mixed-record-stores-and-clean-fill-index-preparation)

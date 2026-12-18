@@ -55,6 +55,11 @@ wider delay range. An explicit single-row run measures a fresh full sweep
 and replaces only that row, so a partially rerun report can contain
 measurements from different cohorts.
 
+The cached worker writes back and invalidates each selected D-cache index
+before placing the test tag. The clean-fill treatment leaves those indices
+empty. This retires any same-index dirty line from refresh setup before the
+timing bracket. [VR4300 User’s Manual, chapter 16, CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
+
 | Base ID | Probe | Control | Treatment |
 |---|---|---|---|
 | 900 | Cached load-use | 64 dependent integer moves | 64 dependent loads through 64 warm D-cache lines |
@@ -3142,13 +3147,15 @@ two Count phases in reciprocal order. Default runs the 1- and
 8-record dirty mixed and same-offset SW controls in both modes.
 
 The packet records Count on the last record's first-store
-successor, on either side of its final store, at the end of the
-body, and after SYNC. The opening and body close triplets give
-exact CPU-cycle spans. The guest checks position-specific tags,
-victim backing words before and after the train, the halfword
-merge on the target, and neighboring data before exporting the
-packet. At a miss, the VR4300 retrieves the line for the store
-merge and services the outgoing dirty line separately.
+successor, on either side of its final store, and at the end of
+the body. The opening and body close triplets give exact CPU-cycle
+spans. After SYNC, an uncached read brackets when the last victim
+word is observable in RDRAM. The read supplies a visibility upper
+bound and leaves the new target lines resident. The guest checks
+the returned marker, position-specific tags, victim backing words,
+the halfword merge and neighboring data before exporting the packet.
+At a miss, the VR4300 retrieves the line for the store merge and
+services the outgoing dirty line separately.
 [VR4300 User's Manual §4.6.7 and §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
 ```sh
@@ -3159,3 +3166,4 @@ python3 -B tools/check_object_reset_store.py --json oms1.bin
 
 Use `RUN 2430 00000001` and `RAW 2430` for the same full
 packet over USB.
+[Original-console calibration](qualification/memory.md#oms1-mixed-record-stores)
