@@ -189,6 +189,7 @@ def timing_issues(report, refs):
                     continue
                 dense = line == 384 and ("overlong", "clean", 984) in groups
                 phases = LATE_SWEEP if dense else (age,)
+                label = "clean late sweep" if dense else f"clean +{age}"
                 matched = [pairs(groups["overlong", "clean", phase], groups["closed", "clean", phase])
                            for phase in phases]
                 maximum = max(row["first_store"] for phase in matched for row in phase) if all(matched) else None
@@ -199,15 +200,16 @@ def timing_issues(report, refs):
                         extra = visits(report, extra_line)
                         if not extra:
                             continue
+                        label = "compact clean sweep"
                         extra_pairs = pairs(extra["overlong", state, cutoff], extra["closed", state, cutoff])
                         if not extra_pairs:
                             issues.append(f"Line {extra_line}: no matched compact +{cutoff} openings")
                         elif maximum is not None:
                             maximum = max(maximum, *(row["first_store"] for row in extra_pairs))
                 if maximum is None:
-                    issues.append(f"Line {line}: no matched clean +{age} openings")
+                    issues.append(f"Line {line}: no matched {label} openings")
                 elif not low <= maximum <= high:
-                    issues.append(f"Line {line}: overlong minus closed clean +{age} "
+                    issues.append(f"Line {line}: overlong minus closed {label} "
                                   f"{maximum:+} Count outside {low:+}…{high:+}")
         return issues
     problems = []
