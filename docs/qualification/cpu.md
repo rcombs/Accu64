@@ -3384,6 +3384,27 @@ in force.
 The addressed handoff SHA-256 is
 `6047f73a1db972f8652e369cabecce214fc06fb942473d25e01ff28c160d462b`.
 
+### ADR1 phase-2 long-walk calibration
+
+The SBQ1 integration exposed a warm #1589 long dirty walk of 9,058
+CPU clocks against 9,051–9,057. The same-lease baseline batches passed.
+Focused replays on exact main `c894adc5` reproduced the excursion twice
+in 26 runs. The unrepaired candidate reproduced it seven times in 16
+runs. Every excursion had zero data, tag, phase or device guard flags.
+The captured forward phase-2 visit brackets the launch at 273–303
+Count after the RI edge. Both dirty endpoint witnesses read `0x7e3634`.
+The clean comparison takes 4,802 CPU clocks, giving a +4,256-clock
+penalty. Trials shifting the launch by −96, +6 and +96 Count retain the
+clean behavior and reach 9,074 clocks in the dirty walk.
+
+The grade accepts the observed extra clock in the witnessed forward
+phase-2 cohort with the same 4,802-clock clean control and clear endpoint
+BANK bits. The original launch and the exact 1,344-byte copied
+sampler are used on both sides of the calibration. The repaired ROM
+passes 34 focused runs, including two visits with the reproduced
+9,058-clock result and +4,256-clock contrast. The raw records and
+exercised layout control accompany the [SBQ1 qualification](rsp-dma.md#last-cpu-prime-and-sp-publication).
+
 ## JSI2 JR/SC retained BD and rising IP2
 
 The direct NTSC SummerCart64 scope

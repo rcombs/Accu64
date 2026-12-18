@@ -6295,4 +6295,26 @@ The same console session also passed the 128-visit ICL1 and
 488-visit IDL1 holds. The host suite ran 170 tests with nine
 optional skips. [IVP1 cold scope](cpu.md#ivp1-i-cache-victim-and-last-rdram-page)
 
+## SP publication across CPU prime rows
+
+Candidate `a9338430` on main `c894adc5` used libdragon `e356bf3f56f7`
+with an empty test exclusion list. The tested integrated ROM SHA-256 is
+`76799a4c9f4eaea552fe8b1891aae0bb617011fe9bcae181613b687f7e415501`.
+The NTSC console used an Expansion Pak, direct SummerCart64 boot, four
+neutral controllers and an isolated EEPROM seed. Cold Default, warm
+`ALL` and `SHUFFLE 1` each completed 1,384 results with 256 expected
+skips and zero failures. The warm #2411 repeat took 126.34 ms and
+matched all 588 cold tuples. The first interactive run after cold startup
+took 128.28 ms including overlay load. The #2410 baseline also passed in
+all three orders. [SBQ1 qualification](rsp-dma.md#last-cpu-prime-and-sp-publication)
+
+The initial landing attempt exposed a #1589 timing miss. The same-lease
+main batches passed. Focused exact-main replays reproduced the original
+9,058-clock dirty walk twice, and the original candidate reproduced it
+seven times. The repaired grade passes all 34 focused runs, including
+two reproductions at the matched forward phase-2 aperture. The compiled
+SBQ1 overlay is identical between the initial and repaired integrated
+builds. The host suite ran 170 checks with nine optional skips.
+[ADR1 aperture evidence](cpu.md#adr1-phase-2-long-walk-calibration)
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)

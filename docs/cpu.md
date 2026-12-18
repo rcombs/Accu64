@@ -2646,6 +2646,11 @@ and backing canaries. The decoder matches the programmed phase and
 intersecting RI edge ages, then reports signed dirty-minus-clean,
 stride and spacing contrasts in CPU clocks and Count.
 
+The 128-line grade includes the measured 9,058-clock dirty result and
++4,256-clock penalty at the forward phase-2 edge-age bracket
+273–303 Count. This calibration uses a 4,802-clock clean control and
+requires clear BANK at both dirty-walk endpoints.
+
 ```sh
 python3 -B tools/check_adjacent_replacement.py adr1.bin --check --rows
 ```
