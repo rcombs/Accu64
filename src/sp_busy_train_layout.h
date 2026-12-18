@@ -13,6 +13,8 @@
 #define SBT_IRQ 36
 #define SBT_PRIME 56
 #define SBT_CLOCK_BYTES 60
+#define SBT_PRIME_SPAN SBT_CLOCK_BYTES
+#define SBT_PRIME_AGE 64
 
 #define SBT_RSP_RESULT 0xb0
 #define SBT_HEADROOM 80

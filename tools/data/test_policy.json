@@ -1388,6 +1388,7 @@
     {"id": 2408, "name": "ri.error-latch", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 2409, "name": "ri.refresh-programmed-delay", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 2410, "name": "sp.busy-poll-train", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2411, "name": "sp.busy-poll-row-prime", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2414, "name": "cpu.icache-refill-closed-line", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2417, "name": "cpu.dcache-overlong-horizontal-end", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2418, "name": "ri.refresh-with-zero-vertical-total (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},

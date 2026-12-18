@@ -10,6 +10,9 @@ from scope_mailbox import decode as decode_mailbox
 
 ID = 2410
 MAGIC = b"SBT1"
+ROW_ID = 2411
+ROW_MAGIC = b"SBQ1"
+PRIME_FIELDS = ("prime_address", "prime_operation", "prime_lo", "prime_hi")
 SCHEDULES = ("single", "before4", "before5", "before6", "twice", "dependent", "ready")
 OBSERVERS = ("busy", "tail", "anchor")
 HEADER = """magic version stride expected count flags source demand dmem code release load offer tap marker drain
@@ -35,7 +38,8 @@ def words(raw, offset, names):
 
 
 def key(r):
-    return tuple(r[k] for k in ("length", "cut", "schedule", "observer"))
+    base = tuple(r[k] for k in ("length", "cut", "schedule", "observer"))
+    return base + tuple(r[k] for k in PRIME_FIELDS[:2] if k in r)
 
 
 def decode(raw):
@@ -43,17 +47,20 @@ def decode(raw):
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
     p, offset = words(raw, 0, HEADER)
+    magic = p["magic"].to_bytes(4, "big")
+    row_prime = magic == ROW_MAGIC
     if p["version"] == 2:
         meta, offset = words(raw, offset, ("parameter",))
         p.update(meta)
     else:
         p["parameter"] = 0
-    if (p["magic"] != int.from_bytes(MAGIC, "big") or p["version"] not in (1, 2) or p["stride"] != 4 * len(ROW)
+    if (magic not in (MAGIC, ROW_MAGIC) or p["version"] not in (1, 2) or p["stride"] != 4 * len(ROW)
             or p["parameter"] not in (0, 1)
             or p["count"] > p["expected"] or p["expected"] > 640
-            or len(raw) != offset + p["count"] * p["stride"]):
+            or row_prime and (p["version"] != 1 or p["expected"] not in (0, 588))
+            or len(raw) != offset + p["count"] * (p["stride"] + (16 if row_prime else 0))):
         raise ValueError("unexpected SBT1 packet header")
-    p["magic"] = MAGIC.decode()
+    p["magic"] = magic.decode()
     p["rows"] = []
     for _ in range(p["count"]):
         r, offset = words(raw, offset, ROW)
@@ -78,8 +85,18 @@ def decode(raw):
             [signed(r["negative_lo"], r["release_hi"]) if r["negative_hi"] else None,
              signed(r["positive_hi"], r["release_lo"])] if observed else None)
         p["rows"].append(r)
+    if row_prime:
+        for r in p["rows"]:
+            prime, offset = words(raw, offset, PRIME_FIELDS)
+            r.update(prime)
+            r["prime_span"] = signed(r["prime_hi"], r["prime_lo"])
+            r["prime_to_release"] = [signed(r["release_lo"], r["prime_hi"]), signed(r["release_hi"], r["prime_lo"])]
+            r["prime_issue_to_release"] = [signed(r["release_lo"], r["prime_lo"]),
+                                            signed(r["release_hi"], r["prime_lo"])]
+            r["prime_return_to_release"] = [signed(r["release_lo"], r["prime_hi"]),
+                                             signed(r["release_hi"], r["prime_hi"])]
     if info:
-        if (info["status"] or info["id"] != ID or info["parameter"] != p["parameter"]
+        if (info["status"] or info["id"] != (ROW_ID if row_prime else ID) or info["parameter"] != p["parameter"]
                 or info["raw_magic"] != p["magic"]):
             raise ValueError("unexpected SBT1 cold mailbox")
         p["result"] = info["result"]
@@ -92,14 +109,14 @@ def overlaps(a, b):
 
 def compare(p):
     index = {(r["visit"], *key(r)): r for r in p["rows"] if r["marker_from_release"]}
-    for (visit, length, cut, schedule, observer), row in index.items():
+    for (visit, length, cut, schedule, observer, *prime), row in index.items():
         if not schedule or observer == 2:
             continue
-        control = index.get((visit, length, cut, 6 if schedule == 5 else 0, observer))
+        control = index.get((visit, length, cut, 6 if schedule == 5 else 0, observer, *prime))
         if control is None:
             continue
         a, b = row["marker_from_release"], control["marker_from_release"]
-        yield {
+        result = {
             "visit": visit, "length": length, "cut": cut, "observer": row["kind"],
             "schedule": row["prefix"], "control": control["prefix"],
             "release_phase_overlap": overlaps(row["release_from_edge"], control["release_from_edge"]),
@@ -108,6 +125,35 @@ def compare(p):
                                   a[1] - b[0] if b[0] is not None else None],
             "sample": [control["sample"], row["sample"]] if observer == 0 else [control["tail"], row["tail"]],
         }
+        if prime:
+            result.update(zip(PRIME_FIELDS[:2], prime, strict=True))
+        yield result
+
+
+def compare_primes(p):
+    index = {(r["visit"], *key(r)): r for r in p["rows"] if r["marker_from_release"]}
+    for (visit, length, cut, schedule, observer, address, operation), r in index.items():
+        controls = []
+        if address != p["source"]:
+            controls.append(("address", p["source"], operation))
+        if operation == 1:
+            controls.append(("write_minus_read", address, 0))
+        for comparison, base_address, base_operation in controls:
+            a = index.get((visit, length, cut, schedule, observer, base_address, base_operation))
+            if a is None:
+                continue
+            x, y = a["marker_from_release"], r["marker_from_release"]
+            yield dict(visit=visit, length=length, cut=cut, observer=r["kind"], prefix=r["prefix"],
+                       comparison=comparison, prime_address=address, prime_operation=operation,
+                       release_overlap=overlaps(a["release_from_edge"], r["release_from_edge"]),
+                       cpu_overlap=overlaps(a["cpu_opening"], r["cpu_opening"]),
+                       prime_overlap=overlaps(a["prime_to_release"], r["prime_to_release"]),
+                       prime_issue_overlap=overlaps(a["prime_issue_to_release"], r["prime_issue_to_release"]),
+                       prime_return_overlap=overlaps(a["prime_return_to_release"], r["prime_return_to_release"]),
+                       marker_difference=[y[0] - x[1] if y[0] is not None else None,
+                                          y[1] - x[0] if x[0] is not None else None],
+                       change=[a["busy"], r["busy"]] if observer == 0 else
+                              [a["tail"], r["tail"]] if observer == 1 else [a["polls"], r["polls"]])
 
 
 def check(p):
@@ -121,6 +167,13 @@ def check(p):
     if not middle or p["count"] % 2 or any(key(a) != key(b) or a["visit"] != 0 or b["visit"] != 1
           for a, b in zip(p["rows"][:middle], reversed(p["rows"][middle:]), strict=True)):
         raise ValueError("SBT1 visits are not reciprocal")
+    if p["magic"] == ROW_MAGIC.decode():
+        addresses = (p["source"], p["source"] ^ 0x800, p["source"] ^ 0x200000)
+        treatments = [(address, operation) for operation in (0, 1) for address in addresses]
+        for i in range(0, middle, len(treatments)):
+            group = [key(r) for r in p["rows"][i:i + len(treatments)]]
+            if group != [group[0][:4] + t for t in treatments]:
+                raise ValueError(f"SBQ1 prime treatments do not match at row {i}")
 
 
 def main():
@@ -134,6 +187,8 @@ def main():
         if args.check:
             check(packet)
         packet["comparison"] = list(compare(packet))
+        if packet["magic"] == ROW_MAGIC.decode():
+            packet["prime_comparison"] = list(compare_primes(packet))
         output[str(name)] = packet
     print(json.dumps(output, indent=2))
 

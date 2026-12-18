@@ -5,9 +5,10 @@
     .set noreorder
     .set noat
     .section .rodata,"a",@progbits
+    .macro sampler code,end,release,load,row=0
     .balign 32
-    .globl sbt_cpu,sbt_cpu_end,sbt_release,sbt_load
-sbt_cpu:
+    .globl \code,\end,\release,\load
+\code:
     addiu   $t0,$a1,SBT_CODE_BYTES
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32
@@ -16,15 +17,21 @@ sbt_cpu:
     sync
     li      $t6,SBT_DEMAND
     lw      $t0,0($t6)
+    .if \row
+    b       .Lwarm_clock\@
+     nop
+.Lclock_warm\@:
+    .else
     lui     $t7,0xa470
     mfc0    $t9,$9
+    .endif
     li      $t5,SBT_EDGE_LIMIT
 2:  mfc0    $t0,$9
     lw      $t2,16($t7)
     mfc0    $a1,$9
     subu    $t4,$a1,$t9
     sltu    $t4,$t4,$t5
-    beqz    $t4,.Ledge_timeout
+    beqz    $t4,.Ledge_timeout\@
      sll    $t4,$t2,15
     bltz    $t4,2b
      nop
@@ -35,7 +42,7 @@ sbt_cpu:
     mfc0    $a1,$9
     subu    $t4,$a1,$t9
     sltu    $t4,$t4,$t5
-    beqz    $t4,.Ledge_timeout
+    beqz    $t4,.Ledge_timeout\@
      sll    $t4,$t2,15
     bgez    $t4,3b
      nop
@@ -44,15 +51,28 @@ sbt_cpu:
     sw      $a1,SBT_BANK+4($a0)
     sw      $t3,SBT_BANK+8($a0)
     sw      $t2,SBT_BANK+12($a0)
+    .if \row
+    b       .Lprime_gate\@
+     nop
+.Lprime_return\@:
+    lui     $t7,0xa404
+    nop
+    nop
+    .else
     li      $t0,SBT_SOURCE
     lw      $a3,0($t0)           /* Last bus access before release primes the source. */
     lui     $t7,0xa404
     ori     $t0,$zero,1
+    .endif
 4:  mfc0    $v0,$9
     subu    $t2,$v0,$t1
     bltz    $t2,4b
+    .if \row
+     ori    $t0,$zero,1
+    .else
      nop
-sbt_release:
+    .endif
+\release:
     sw      $t0,16($t7)
     sync
     mfc0    $v1,$9
@@ -61,7 +81,7 @@ sbt_release:
     nop
     .endr
     mfc0    $t8,$9
-sbt_load:
+\load:
     lw      $a2,0($t6)
     addu    $a2,$a2,$zero
     mfc0    $t9,$9
@@ -94,14 +114,60 @@ sbt_load:
     sw      $t1,SBT_IRQ+12($a0)
     sw      $t2,SBT_IRQ+16($a0)
     sw      $a3,SBT_PRIME($a0)
+    .if \row
+    sw      $at,SBT_PRIME_SPAN($a0)
+    sw      $a1,SBT_PRIME_SPAN+4($a0)
+    .endif
     andi    $v0,$t2,0x400
     jr      $ra
      sltiu  $v0,$v0,1
-.Ledge_timeout:
+.Ledge_timeout\@:
     jr      $ra
      ori    $v0,$zero,2
-    .space SBT_CODE_BYTES-(.-sbt_cpu)
-sbt_cpu_end:
+    .if \row
+.Lwarm_clock\@:
+    /* The case record can share this D-cache index. Warm the bank
+       witness line inside the image before aligning to the edge. */
+    lw      $t0,SBT_BANK($a0)
+    lui     $t7,0xa470
+    b       .Lclock_warm\@
+     mfc0   $t9,$9
+.Lprime_gate\@:
+    /* Gate the same uncached issue slot even if a preceding RI sample or
+       scratch access took a different amount of time. The full image was
+       prefetched on entry. Release still uses the original edge age. */
+    addiu   $t0,$a1,SBT_PRIME_AGE
+7:  mfc0    $at,$9
+    subu    $t2,$at,$t0
+    bltz    $t2,7b
+     nop
+    mfc0    $at,$9
+    .globl sbt_row_prime
+sbt_row_prime:
+    lw      $a3,0($a2)
+    addu    $a3,$a3,$zero
+    mfc0    $a1,$9
+    b       .Lprime_return\@
+     nop
+    .endif
+    .space SBT_CODE_BYTES-(.-\code)
+\end:
+    .endm
+
+    sampler sbt_cpu,sbt_cpu_end,sbt_release,sbt_load
+    sampler sbt_row_cpu,sbt_row_cpu_end,sbt_row_release,sbt_row_load,1
+
+    .if (sbt_release-sbt_cpu) != (sbt_row_release-sbt_row_cpu)
+    .error "SBT1 prime changes the HALT release PC"
+    .endif
+    .if (sbt_load-sbt_cpu) != (sbt_row_load-sbt_row_cpu)
+    .error "SBT1 prime changes the resident load PC"
+    .endif
+
+    .globl sbt_store_prime
+sbt_store_prime:
+    sw      $a3,0($a2)
+    sync
 
 /* Anchor is the RLD1/PCR1 offer path, polling loop and finish marker. */
 #undef PCR_RSP_TAIL
