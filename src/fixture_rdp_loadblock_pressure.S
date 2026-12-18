@@ -83,6 +83,10 @@ accu_lcp_cpu:
     sw      $t0,LCP_EDGE+8($s0)
     sw      $t4,LCP_EDGE+12($s0)
     addiu   $s1,$t4,LCP_END_AGE
+#ifdef ACCU_LCP_SP_PLACEMENT
+    .globl accu_lcp_cpu_deadline
+accu_lcp_cpu_deadline:
+#endif
     addiu   $s2,$t4,LCP_STOP_AGE
     lw      $s5,LCP_PLAN_END($s0)
     lw      $s6,LCP_PLAN_WATCH($s0)

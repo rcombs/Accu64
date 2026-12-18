@@ -43,7 +43,10 @@
 #define LCP_SP_SLOT_BYTES 24
 
 #ifdef ACCU_LCP_CADENCE
-#ifdef ACCU_LCP_CPU_SPACING
+#if defined(ACCU_LCP_SP_PLACEMENT)
+#define LCP_CADENCE_SYMBOL(name) accu_lcp_placement_##name
+#define accu_lcp_cpu_deadline LCP_CADENCE_SYMBOL(cpu_deadline)
+#elif defined(ACCU_LCP_CPU_SPACING)
 #define LCP_CADENCE_SYMBOL(name) accu_lcp_spacing_##name
 #else
 #define LCP_CADENCE_SYMBOL(name) accu_lcp_cadence_##name
