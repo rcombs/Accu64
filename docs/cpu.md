@@ -2752,3 +2752,42 @@ both the actual opening brackets and the reference BANK direction.
 python3 -B tools/scope_mailbox.py select accu64.z64 rre1.z64 1588
 python3 -B tools/check_ri_read_edge.py mailbox.bin --check --rows
 ```
+
+## Clean allocating word-store return phase
+
+**#2419** runs CSW1 in NTSC Default. It warms a fixed instruction image
+and compares clean-conflict and resident-hit stores at the same PCs.
+The 32 consecutive 16-byte demand lines start at physical `0x1bc200`
+and fit within one 2 KiB page. The clean seed uses the same indices at
+`0x1be200`. Adjacent guard lines, prepared tags, and backing bytes
+before and after ordered writeback are checked in the guest.
+
+Each gap from zero to six independent NOP slots is replayed at six
+opening Count phases in reciprocal order. An isolated SW measures
+its return to CPU issue. A four-store line is compared with one store
+and three NOPs at the same addresses and slot count. Opening and closing
+Count triplets yield exact CPU cycles between the bracket marks, which
+include two fixed cycles beyond the instruction slots. A separate
+post-`SYNC` mark records ordered completion. Setup settles both fetch
+windows through an empty field. Each visit starts the beam counter to
+bracket a line edge and stops VI before the timed window. H_START stays
+zero throughout. The packet retains the beam samples, stopped control
+readback and surrounding RI samples.
+
+The VR4300 manual describes the data-cache miss and busy interlocks in
+§4.6.6–7. A following data access can wait an extra CPU cycle for a
+store's writeback stage, even with a warm line. Figure 5-18 specifies
+that Index Load Tag reports both valid D-cache states identically.
+The load-only preparation establishes clean victims independently of
+that tag readback. [VR4300 User's Manual](https://hack64.net/docs/VR43XX.pdf#page=111)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 csw1.z64 2419
+python3 -B tools/scope_mailbox.py extract mailbox.bin csw1.bin --rom csw1.z64
+python3 -B tools/check_clean_sw_return.py csw1.bin
+```
+
+Use `RUN 2419` and `RAW 2419` for the same guest packet over USB.
+The decoder's `--json` output includes each warm/miss pair, the
+change in miss-minus-hit at every added gap slot, and the four-SW
+interaction within the same visit and opening phase.
