@@ -2153,6 +2153,37 @@ python3 tools/check_ri_latency.py --check report.bin
 
 [Console qualification](qualification/contention.md#ri_latency-readback-and-short-sp-dma)
 
+#### Continuation-window profile
+
+Choose **Continuation window** for #2406 or send `RUN 2406 00000001`,
+then `RAW 2406`. The original command retains its 300-visit sweep and
+version 1 packet. The new version 2 packet adds a 624-visit reciprocal
+sweep using the same warmed CPU and RSP images, physical placements,
+readback preflights and restoration. All 13 cuts include dry, 72-,
+128- and 136-byte visits with resident and clean CPU tags. Cuts 84,
+88 and 92 exercise the CPU-first regime. Cuts 96, 100, 104, 108,
+110, 112, 114, 116, 118 and 120 resolve the continuation window.
+
+The guest grades the dry refill, exact BUSY-loop classes, absolute IRQ
+brackets for the late 136-byte cuts and the signed setting effect on
+clean CPU service. The signed comparisons require intersecting release
+and CPU openings. The result also checks the setting change after
+subtracting each treatment's own dry refill. At slot 120 the 136-byte
+reduced setting admits either observed BUSY-loop class and checks its
+corresponding CPU contrast. Raw Count stamps, refresh bank and beam
+witnesses are retained for every visit.
+
+The RSP guide defines BUSY as a completion witness. The RI register
+description specifies latency and overlap. Neither specifies how this
+CPU refill changes the next DMA grant. The two write treatments stay
+within the previously qualified setup, with original `0xf` and reduced
+`7`. The profile stays explicit because a stalled RI bus transaction
+can prevent the guest's restoration code from running.
+[RSP Programmer's Guide, pp. 88 and 96](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96) ·
+[US6239810B1, Fig. 37E](https://patents.google.com/patent/US6239810B1/en)
+
+[Continuation-window qualification](qualification/contention.md#ri_latency-continuation-window)
+
 ## RI error latches and CURRENT_LOAD readback
 
 ### RIE1 read-only status snapshot

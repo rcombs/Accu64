@@ -2414,6 +2414,55 @@ in `runs/f8d613998daba78f9b2610e540989b033b3a48448070d79496d2b66fa3c638a7`.
 The addressed handoff SHA-256 is
 `22136c30007f1e8616a300cb2f1756cb224ea360d6ccb5ec1e7ecae1c659c1d6`.
 
+### RI_LATENCY continuation window
+
+Both independent direct-SC64 boots of #2406 parameter `1` pass all
+624 visits and the in-ROM score. All corresponding openings intersect
+across boots. Each row brackets RI refresh from `0x7e3634` to
+`0x7f3634`, reads VI_CURRENT zero and restores the original RI_LATENCY
+word `0xf`. Each boot has 156 matched four-arm contention contrasts
+covering both write treatments, all live lengths, all cuts and both
+orders.
+
+The 72- and 128-byte clean refills change by at most one Count under
+setting `7` at all cuts. At slot 88 the clean 72-byte visit takes five
+BUSY-loop iterations and the clean 128-byte visit takes six, at all
+three settings. The clean 136-byte visit takes six or seven, with
+CPU timing within one Count of dry. Its actual CPU opening is
+45–49 Count after release. At slot 96 the 128- and 136-byte clean
+refills both add 11–13 Count over dry in all three treatments.
+
+| 136-byte clean miss slot | CPU Count, untouched | CPU Count, setting 7 | Signed 7 minus untouched | BUSY loops, untouched → 7 |
+| --- | --- | --- | --- | --- |
+| 110 | 27–28 | 27–28 | −1…+1 | 7 → 7 |
+| 112 | 35–36 | 26–27 | −10…−8 | 5 → 7 |
+| 114 | 35 | 25–26 | −10…−9 | 5 → 7 |
+| 116 | 33–34 | 24–25 | −10…−8 | 5 → 7 |
+| 118 | 32–33 | 23–24 | −10…−9 | 5 → 7 |
+| 120 | 31–32 | 31–32 | 0…+1 | 5 → 5 |
+
+The live-minus-dry difference of differences at slots 112–118 is
+−10…−8 Count. Slot 112 opens at 57–61 Count after release. Over
+that window the conservative setting-minus-original BREAK brackets
+span −2…+20 Count, including zero. At slot 120 the two earlier
+calibration boots also observed a reciprocal seven-loop result with
+a −9 Count refill contrast. Its CPU opening overlaps the five-loop
+class. The grade retains both possible joint outcomes at that cut.
+The data localize a setting-sensitive arbitration window for this
+136-byte placement. Its internal grant boundary and any linear
+relationship to the nibble remain unmeasured.
+
+The scoped ROM SHA-256 is
+`59946716b6de0db4f44be8b04b3f8d6015184c2ea6f296a7281dbcbd2d9bbe06`.
+Raw cold packet hashes are
+`fe04e37378ee0890400fe6cd9ad466dd6683c1e3a3127a93f17b480495334cff`
+and
+`40aa6bbba73fb0adb466e5fee5558be91afe3cee92df68d3b01b4e4ead8e56be`.
+The exact binaries, both pairs of cold packets and signed comparisons
+are in `runs/59946716b6de0db4f44be8b04b3f8d6015184c2ea6f296a7281dbcbd2d9bbe06`.
+The addressed handoff revision is
+`e1b13f9e3ba1d3133611ec18b82971161fe9cc49bf027d1821258875e0c8b61a`.
+
 ## RI status and error latches
 
 The read-only #2407 and explicit #2408 scopes use direct SummerCart64
