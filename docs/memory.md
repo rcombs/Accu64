@@ -3056,3 +3056,106 @@ for the individual brackets. The two optional timing checks score
 the grouping benefit and the active-minus-empty contrast separately.
 The decoder retains the signed stride and placement differences.
 [Console qualification](qualification/memory.md#closed-aperture-d-cache-traversal-with-silent-ai)
+
+## Sustained dense word stores under scanout
+
+#2415 extends the #1472 WVS1 comparison to a consecutive write
+allocation stream. Default runs 64 and 512 lines at the early gate
+and 1,024 lines at both gates. Each cut compares one or four word
+stores per line under closed and visible horizontal windows.
+Use `RUN 2415 00000001` and `RAW 2415` for the
+reciprocal matrix with all five lengths and both launch phases.
+The full cold mailbox selects #2415 with argument one.
+
+The installed loop writes two adjacent aligned lines per iteration.
+The one-store arm replaces only the six follow-up store slots with
+NOPs at the same PCs. There are no reads or intermediate Count
+stamps inside the loop. The closing stamp follows the last loop
+branch and its delay slot in both arms. The packet then brackets
+SYNC, the closing VI_CURRENT observation, and an ordered read of
+the last known victim. The timed drain excludes flushing the
+dirty lines that remain resident.
+
+The target starts at physical `0x406000`, the original victim at
+`0x402000`, and the scanout plane at `0x418000`. The target and
+victim start on 2 KiB page boundaries in the same 1 MiB address
+region. In the 1,024-line arm the first 512 stores install the
+target tags and the remaining 512 evict the stream's own dirty
+lines. The test checks every prepared and final cache tag, the
+original victim markers, and the first half's backing data before
+explicitly flushing the remaining target lines.
+
+The full matrix uses fixed NTSC 320 RGBA16 AA0 geometry and
+anchors each visit at VI_CURRENT 192. The early and late
+gates open 24 and 2,560 Count after the high stamp of the
+anchor bracket. The packet retains both opening bounds and
+the closing beam. The grade checks closed issue time, visible
+and store-density contrasts, and the signed change between
+launch phases at lengths with both cuts. The decoder pairs
+intersecting apertures and subtracts separately launched
+prefixes to expose the 512-to-1,024-line increment.
+Default takes the next eligible scanline to fit its runtime budget.
+Its phase check includes the uncertainty of both measured edge
+brackets and still requires the 1,024-line visible contrast to fall
+at the late gate.
+
+The processor's store miss retrieves a line and merges the
+store word into it. The former dirty line has a separate
+writeback, and consecutive stores have a data-cache interlock.
+The relevant sections are [VR4300 User's Manual §12.5.3, Store Miss](https://hack64.net/docs/VR43XX.pdf#page=304)
+and [§4.6.7, Data Cache Busy](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=111).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dws1.z64 2415 1
+python3 -B tools/check_dcache_dense_word.py 2415.bin > decoded.json
+```
+
+[Qualification](qualification/memory.md#sustained-dense-word-stores-under-scanout)
+
+## Mixed store allocations on a short record stream
+
+OMS1 (**#2430**) starts at physical `0x1bc120` and advances
+`0x260` per record. The clean and dirty controls prepare
+same-index victims at `0x1cc120` in the same 1 MiB region. The
+resident control warms the target indices. VI uses the separate
+region at `0x22ed80` with 320-wide NTSC RGBA16 AA0 geometry.
+The two modes use the same passing vertical window and start
+from half-line 192 with a fixed late horizontal opening.
+
+| Retired slot | Mixed store | Offset |
+| ---: | --- | ---: |
+| 1 | SH | `0x7c` |
+| 42 | SH | `0x08` |
+| 46 | SW | `0x10` |
+| 58 | SWC1 | `0x28` |
+| 64 | SWC1 | `0x30` |
+| 109 | SW | `0x58` |
+| 111 | SH | `0x40` |
+
+One SW control retains the addresses and uses the same 32-bit
+payload in the touched word. The contiguous control keeps the
+slots and uses offsets `0x00` through `0x60` at 16-byte stride.
+The loop uses a fixed 184-slot body with warmed register-only
+fillers, the same branch and stride update, and no timed stack
+or report writes. The full matrix runs 1, 8 and 16 records at
+two Count phases in reciprocal order. Default runs the 1- and
+8-record dirty mixed and same-offset SW controls in both modes.
+
+The packet records Count on the last record's first-store
+successor, on either side of its final store, at the end of the
+body, and after SYNC. The opening and body close triplets give
+exact CPU-cycle spans. The guest checks position-specific tags,
+victim backing words before and after the train, the halfword
+merge on the target, and neighboring data before exporting the
+packet. At a miss, the VR4300 retrieves the line for the store
+merge and services the outgoing dirty line separately.
+[VR4300 User's Manual §4.6.7 and §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 oms1.z64 2430 00000001
+python3 -B tools/scope_mailbox.py extract mailbox.bin oms1.bin --rom oms1.z64
+python3 -B tools/check_object_reset_store.py --json oms1.bin
+```
+
+Use `RUN 2430 00000001` and `RAW 2430` for the same full
+packet over USB.
