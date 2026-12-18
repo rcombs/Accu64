@@ -10,7 +10,7 @@ from check_rdp_triangle_pipeline import signed
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s27I")
-ROW = Struct(">43I")
+ROWS = {1: Struct(">43I"), 2: Struct(">47I")}
 HEAD = """
 magic version count completed errors stride arms paths consumers halves runner jump jump_delay target middle
 landing_tail alias sham live devices_busy pause_limit recovery_min vi_control vi_hstart vi_vstart initial_ri final_ri body_count
@@ -35,16 +35,17 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated CTR1 header")
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if (p["magic"], p["version"], p["stride"], p["arms"], p["paths"], p["consumers"], p["halves"]) != (
-        b"CTR1", 1, ROW.size, len(PLANS), len(PATHS), len(CONSUMERS), 2
+    layout = ROWS.get(p["version"])
+    if not layout or (p["magic"], p["stride"], p["arms"], p["paths"], p["consumers"], p["halves"]) != (
+        b"CTR1", layout.size, len(PLANS), len(PATHS), len(CONSUMERS), 2
     ):
         raise ValueError("unsupported CTR1 header")
     if (p["count"] != 2 * len(PLANS) or p["completed"] > p["count"] or
-            len(raw) != HEADER.size + p["completed"] * ROW.size):
+            len(raw) != HEADER.size + p["completed"] * layout.size):
         raise ValueError("CTR1 unexpected packet dimensions")
     p["magic"] = "CTR1"
     rows = p["rows"] = []
-    for i, values in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, values in enumerate(layout.iter_unpack(raw[HEADER.size:])):
         row = dict(zip(ROW_FIELDS, values[:19], strict=True))
         visit, ordinal = divmod(i, len(PLANS))
         if visit & 1:
@@ -56,6 +57,8 @@ def decode(raw):
                    copy=values[39], store=values[40], delayed=values[41], done=values[42],
                    path_name=PATHS[row["path"]], consumer_name=CONSUMERS[row["consumer"]],
                    state_name=STATES[row["state"]])
+        if p["version"] == 2:
+            row["edge_lo"], row["edge_hi"], row["anchor_valid"], _ = values[43:]
         rows.append(row)
     return p
 
@@ -68,6 +71,11 @@ def check(p):
     for row in p["rows"]:
         if not row["done"] or row["errors"] or bool(row["refresh_during"] & 0x20000) == bool(p["pause_limit"]):
             raise ValueError("CTR1 missing timing or refresh witness")
+        if p["version"] == 2 and not p["pause_limit"]:
+            width = (row["edge_hi"] - row["edge_lo"]) & 0xFFFFFFFF
+            age = (row["stamps"][2] - row["edge_hi"]) & 0xFFFFFFFF
+            if not row["anchor_valid"] or not 0 < width < 64 or not 256 <= age < 288:
+                raise ValueError("CTR1 missing or late refresh edge anchor")
 
 
 def summarize(row):

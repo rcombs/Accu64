@@ -26,6 +26,7 @@ enum { BAD_SETUP = 1, BAD_REFRESH = 2, BAD_TAG = 4, BAD_PHASE = 8, BAD_SAMPLE = 
 struct live {
     uint32_t store, pre_tags[5], post_tags[5], taglo, taghi, source;
     uint32_t stamps[6], copy, hot_store, delayed, done;
+    uint32_t edge_lo, edge_hi, anchor_valid, reserved;
 };
 
 struct row {
@@ -76,7 +77,8 @@ _Static_assert(CTR_RUNNER == ACCU_SCRATCH_BASE + ACCU_count_target_runner_OFFSET
                "CTR only replaces the first landing line");
 _Static_assert(sizeof(struct live) == CTR_LIVE_BYTES && offsetof(struct live, pre_tags) == CTR_PRE_TAGS &&
                offsetof(struct live, stamps) == CTR_STAMPS && offsetof(struct live, done) == CTR_DONE &&
-               sizeof(struct row) == 172 && offsetof(struct packet, rows) == 112 &&
+               offsetof(struct live, edge_lo) == CTR_EDGE_LO && offsetof(struct live, edge_hi) == CTR_EDGE_HI &&
+               offsetof(struct live, anchor_valid) == CTR_ANCHOR_VALID && sizeof(struct row) == 188 && offsetof(struct packet, rows) == 112 &&
                sizeof PACKET + 64 <= ACCU_probe_packet_BYTES, "CTR assembly and packet layout");
 
 static void sync_bus(void)
@@ -157,6 +159,9 @@ static unsigned inspect(const struct row *r, bool pause)
         errors |= BAD_SAMPLE;
     if (s->stamps[1] - s->stamps[0] != 1 + r->half)
         errors |= BAD_PHASE;
+    if (!pause && (!s->anchor_valid || s->edge_hi == s->edge_lo || s->edge_hi - s->edge_lo >= 64 ||
+                   a - s->edge_hi - CTR_ANCHOR_AGE >= 32))
+        errors |= BAD_REFRESH;
     const uint32_t expected = pause ? r->refresh_before & ~RI_ENABLE : r->refresh_before;
     if (!(r->refresh_before & RI_ENABLE) ||
         ((r->refresh_before ^ r->refresh_after) & ~RI_BANK) ||
@@ -209,7 +214,8 @@ static bool measure(struct row *r, bool pause)
     const uint32_t ready = TICKS_READ();
     const bool refresh_on = during & RI_ENABLE;
     if (refresh_on != pause)
-        ((void (*)(struct live *, uint32_t, uint32_t, unsigned))CTR_RUNNER)(&LIVE, r->route, r->peer, r->half);
+        ((void (*)(struct live *, uint32_t, uint32_t, unsigned))CTR_RUNNER)(
+            &LIVE, r->route, r->peer, r->half | (pause ? 0 : CTR_ANCHOR_FLAG));
     const uint32_t closed = TICKS_READ();
 
     uint32_t resume = 0;
@@ -263,6 +269,12 @@ static void score_order(struct accu_result *result, const struct packet *p)
         const bool follows_sham = cold != (r->visit != 0);
         const struct row *const sham = follows_sham ? r - 1 : r + 1;
         const uint32_t *const control = sham->time.stamps;
+        if (r->time.anchor_valid &&
+            (s[2] - r->time.edge_hi > control[2] - sham->time.edge_lo ||
+             control[2] - sham->time.edge_hi > s[2] - r->time.edge_lo)) {
+            accu_exact(result, BAD_REFRESH, 0);
+            return;
+        }
         const uint32_t sham_entry = sham->consumer == COPY ? sham->time.copy : sham->time.hot_store;
         const int32_t change = (int32_t)((s[3] - s[2]) - (control[3] - control[2]));
         const int32_t entry_change = (int32_t)((entry - s[2]) - (sham_entry - control[2]));
@@ -294,7 +306,7 @@ static void run(struct accu_result *result, bool pause)
     }
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 1, .count = ROWS, .stride = sizeof(struct row),
+        .magic = MAGIC, .version = 2, .count = ROWS, .stride = sizeof(struct row),
         .arms = ARMS, .paths = PATHS, .consumers = CONSUMERS, .halves = HALVES,
         .runner = CTR_RUNNER, .jump = CTR_RUNNER + 4 * (accu_ctr_jump - accu_ctr_runner),
         .jump_delay = CTR_RUNNER + 4 * (accu_ctr_jump - accu_ctr_runner) + 4,

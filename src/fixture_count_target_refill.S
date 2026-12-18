@@ -1,4 +1,5 @@
 #include "count_target_refill_layout.h"
+#include "sru_refresh_poll.inc"
 
     .set push
     .set noreorder
@@ -74,6 +75,10 @@ accu_ctr_runner:
     sw      $t1,CTR_TAGHI($a0)
     all_tags CTR_PRE_TAGS
 
+    andi    $t0,$a3,CTR_ANCHOR_FLAG
+    bnez    $t0,.Lanchor
+     andi   $a3,$a3,1
+.Lphase_setup:
     li      $t3,CTR_ENTRY_SENTINEL
     li      $t4,CTR_COPY_SENTINEL
     li      $v0,CTR_RUNNER
@@ -129,6 +134,32 @@ accu_ctr_finish:
     ori     $t0,$zero,1
     jr      $v1
      sw     $t0,CTR_DONE($a0)
+
+    .org accu_ctr_runner + CTR_ANCHOR_OFF
+.Lanchor:
+    /* The fetch and tag preparation has finished. Hold the same
+       cache state through the refresh edge and both Count halves. */
+    sru_refresh_poll
+    beqz    $v1,.Lanchor_timeout
+     nop
+    sw      $v0,CTR_EDGE_LO($a0)
+    sw      $t7,CTR_EDGE_HI($a0)
+    sw      $v1,CTR_ANCHOR_VALID($a0)
+    move    $v1,$ra
+    addiu   $t7,$t7,CTR_ANCHOR_AGE
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t7
+    bltz    $t0,1b
+     nop
+    b       .Lphase_setup
+     nop
+.Lanchor_timeout:
+    lw      $t0,CTR_TAGLO($a0)
+    lw      $t1,CTR_TAGHI($a0)
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    jr      $ra
+     nop
 
     .balign 32,0
 accu_ctr_runner_end:
