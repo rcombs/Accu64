@@ -361,6 +361,8 @@ enum {
     ACCU_contention_scanout_OFFSET = 0x16480, ACCU_contention_scanout_BYTES = 0x25800,
     ACCU_contention_sp_OFFSET = 0x3bd00, ACCU_contention_sp_BYTES = 0x20000,
     ACCU_contention_pi_OFFSET = 0x5bd00, ACCU_contention_pi_BYTES = 0x8000,
+    ACCU_contention_matched_code_OFFSET = 0x63f00, ACCU_contention_matched_code_BYTES = 0x400,
+    ACCU_contention_matched_live_OFFSET = 0x64300, ACCU_contention_matched_live_BYTES = 0x70,
     ACCU_contention_audio_OFFSET = 0x66000, ACCU_contention_audio_BYTES = 0x400,
     ACCU_contention_commands_OFFSET = 0x66400, ACCU_contention_commands_BYTES = 0x48,
     ACCU_contention_ring_OFFSET = 0x67fe0, ACCU_contention_ring_BYTES = 0x400,
@@ -426,7 +428,9 @@ enum {
 
 ACCU_SCRATCH_BEFORE(contention_scanout, contention_sp);
 ACCU_SCRATCH_BEFORE(contention_sp, contention_pi);
-ACCU_SCRATCH_BEFORE(contention_pi, contention_audio);
+ACCU_SCRATCH_BEFORE(contention_pi, contention_matched_code);
+ACCU_SCRATCH_BEFORE(contention_matched_code, contention_matched_live);
+ACCU_SCRATCH_BEFORE(contention_matched_live, contention_audio);
 ACCU_SCRATCH_BEFORE(contention_audio, contention_commands);
 ACCU_SCRATCH_BEFORE(contention_commands, contention_ring);
 ACCU_SCRATCH_BEFORE(contention_ring, contention_pif);
@@ -596,7 +600,7 @@ ACCU_SCRATCH_BEFORE(rdp_tmem_seed, rdp_copy_latch);
 
 enum {
     ACCU_refresh_memory_OFFSET = 0xd6000, ACCU_refresh_memory_BYTES = 0x10000,
-    ACCU_refresh_sp_dma_code_OFFSET = 0xe6000, ACCU_refresh_sp_dma_code_BYTES = 0x100,
+    ACCU_refresh_device_code_OFFSET = 0xe6000, ACCU_refresh_device_code_BYTES = 0x100,
     ACCU_refresh_commands_OFFSET = 0xfbea0, ACCU_refresh_commands_BYTES = 0x30,
     ACCU_copy_marks_OFFSET = 0x03c80, ACCU_copy_marks_BYTES = 0x10,
     ACCU_copy_texture_OFFSET = 0x03cc0, ACCU_copy_texture_BYTES = 0x20,

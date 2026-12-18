@@ -16,7 +16,7 @@ COMPACT_PHASES = (0, 2, 8, 11, 12, 15)
 DEVICE_COMPACT_PHASES = {
     1212: ((0, 5), (8, 12)),
     1218: ((0, 13), (12,)),
-    1224: ((12,),),
+    1224: ((3, 8), (12,)),
 }
 
 FIELDS = ('id', 'cohort', 'index', 'phase', 'automatic', 'edge_lo', 'edge_hi',

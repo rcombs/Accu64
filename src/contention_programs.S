@@ -20,12 +20,20 @@
 1:
     .endm
 
-    .macro mixed_program name, long=0
+    .macro mixed_program name, long=0, matched=0
     .section .text.\name,"ax",@progbits
     .p2align 5
     .globl \name
     .ent \name
 \name:
+    .if \matched
+      li $t0,MIX_MATCHED_CODE
+      addiu $t1,$t0,MIX_MATCHED_BYTES
+12:   cache 0x14,0($t0)
+      addiu $t0,$t0,32
+      bne $t0,$t1,12b
+       nop
+    .endif
     or $a3,$zero,$zero
     lw $t0,MIX_DATA($a0)
     .if \long
@@ -80,6 +88,15 @@
 9:
     sw $a1,MIX_EDGE_LO($a0)
     sw $t7,MIX_EDGE_HI($a0)
+    .if \matched
+      /* Use a common offer age after the observed BANK transition. */
+      addiu $t7,$t7,MIX_OFFER_AGE
+13:   mfc0 $t6,$9
+      subu $t2,$t6,$t7
+      bltz $t2,13b
+       nop
+      sw $t6,MIX_START($a0)
+    .endif
 6:
     launch MIX_SLOT0, 1, 1
     launch MIX_SLOT1, 2
@@ -144,7 +161,9 @@
     sw $a1,MIX_POST+8($a0)
     sw $v0,MIX_ELAPSED($a0)
     sw $t0,MIX_FINAL($a0)
-    sw $t6,MIX_START($a0)
+    .if !\matched
+      sw $t6,MIX_START($a0)
+    .endif
     jr $ra
      nop
     .end \name
@@ -152,3 +171,8 @@
 
     mixed_program accu_contention_load
     mixed_program accu_contention_load_long, 1
+
+    mixed_program accu_contention_load_matched, 0, 1
+    .org accu_contention_load_matched + MIX_MATCHED_BYTES, 0
+    .globl accu_contention_load_matched_end
+accu_contention_load_matched_end:

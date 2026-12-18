@@ -4,6 +4,7 @@
 #include "device_overlap.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
+#include "scratch_code.h"
 
 #include <limits.h>
 #include <libdragon.h>
@@ -13,13 +14,13 @@ enum { SP_BYTES = 128 * 1024, PI_BYTES = 32 * 1024, GPU_WORDS = 512 * 512 / 2 };
 enum { FILL = 0x39cf39cf, TAG = 0x6d3a52c7 };
 struct profile {
     unsigned background, treatment, phases;
-    bool anchored, long_window;
+    bool anchored, long_window, matched_offers;
 };
 static const struct profile profiles[] = {
     {0, DP, 16, false, false},
     {0, AI, 16, false, false},
-    {DP, DP | AI, 16, false, false},
-    {DP | AI, DP | AI | SP, 16, false, false},
+    {DP, DP | AI, 16, .matched_offers = true},
+    {DP | AI, DP | AI | SP, 16, .matched_offers = true},
     {DP | AI, DP | AI | PI, 128, false, false},
     {DP | AI, DP | AI | SI, 128, false, true},
     {DP, DP | AI, 32, true, false},
@@ -66,6 +67,12 @@ ACCU_SCRATCH_CHECK(contention_pi, (PI_BYTES / 4) * sizeof(uint32_t), 16);
 ACCU_SCRATCH_CHECK(contention_si, (16) * sizeof(uint32_t), 16);
 #define pif_words ACCU_SCRATCH_ARRAY(contention_pif, uint32_t)
 ACCU_SCRATCH_CHECK(contention_pif, (16) * sizeof(uint32_t), _Alignof(uint32_t));
+extern const uint32_t accu_contention_load_matched[], accu_contention_load_matched_end[];
+ACCU_SCRATCH_CHECK(contention_matched_code, MIX_MATCHED_BYTES, 32);
+ACCU_SCRATCH_CHECK(contention_matched_live, sizeof(struct contention_sample), 16);
+_Static_assert(ACCU_SCRATCH_BASE + ACCU_contention_matched_code_OFFSET == MIX_MATCHED_CODE,
+               "Fixed mixed-device sampler address");
+
 static uint32_t sp_backup[1024], rom_words[2];
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile uint32_t *const dp = (void *)0xa4100000;
@@ -275,7 +282,7 @@ static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
                        unsigned line, struct contention_sample *s)
 {
     *s = (struct contention_sample){.data = (uintptr_t)uncached(ring), .delay = delay,
-        .lock = p->anchored, .slot = {{0, 0, 0xa410000c, 0x160},
+        .lock = p->anchored || p->matched_offers, .slot = {{0, 0, 0xa410000c, 0x160},
         {0, 0, 0xa450000c, 0x40000000u}, {0, 0, 0xa4040018, 1}}};
     /* Match untimed buffer writes in both arms as well as the measured body. */
     volatile uint32_t *fb = uncached(pixels);
@@ -306,7 +313,12 @@ static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
     slot_extra = extra;
     accu_mix_launched = 0;
     in_kernel = true;
-    if (p->long_window) accu_contention_load_long(s); else accu_contention_load(s);
+    if (p->matched_offers)
+        ((void (*)(struct contention_sample *))ACCU_SCRATCH(contention_matched_code))(s);
+    else if (p->long_window)
+        accu_contention_load_long(s);
+    else
+        accu_contention_load(s);
     inflight = launched_units();
     in_kernel = false;
     unsigned after_line = vi[4] & 0x3fe;
@@ -373,6 +385,9 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
     const struct profile *p = &profiles[profile];
     if (batch && cohorts[index].valid) { *r = cohorts[index].metrics[metric]; return; }
     if (!claim(r, p)) { remember(index, r); return; }
+    if (p->matched_offers)
+        accu_install_code(ACCU_SCRATCH(contention_matched_code), accu_contention_load_matched,
+                          (accu_contention_load_matched_end - accu_contention_load_matched) * sizeof(uint32_t));
     int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
     uint32_t width = 0, phase_lo = UINT32_MAX, phase_hi = 0;
     const unsigned visits = short_run ? SHORT_PHASES : p->phases;
@@ -389,7 +404,11 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
             struct contention_sample s[2];
             for (unsigned a = 0; a < 2; ++a) {
                 unsigned arm = a ^ order;
-                unsigned failed = sample(p, arm ? p->treatment : p->background, delay, line, &s[arm]);
+                struct contention_sample *const live = p->matched_offers
+                    ? (struct contention_sample *)ACCU_SCRATCH(contention_matched_live) : &s[arm];
+                unsigned failed = sample(p, arm ? p->treatment : p->background, delay, line, live);
+                if (p->matched_offers)
+                    s[arm] = *live;
                 if (failed) {
                     accu_exact(r, failed | arm << 12 | n << 16 | order << 24, 0);
                     remember(index, r); return;
@@ -401,6 +420,15 @@ static void contention_case(struct accu_result *r, unsigned index, unsigned metr
                     if (l < phase_lo) phase_lo = l;
                     if (h > phase_hi) phase_hi = h;
                 }
+            }
+            if (p->matched_offers &&
+                (s[0].start - s[0].edge_hi > s[1].start - s[1].edge_lo ||
+                 s[1].start - s[1].edge_hi > s[0].start - s[0].edge_lo ||
+                 s[0].start - s[0].edge_hi - MIX_OFFER_AGE >= 16 ||
+                 s[1].start - s[1].edge_hi - MIX_OFFER_AGE >= 16)) {
+                accu_exact(r, 1u << 6 | n << 16 | order << 24, 0);
+                remember(index, r);
+                return;
             }
             int32_t v[3] = {s[0].elapsed, s[1].elapsed, (int32_t)s[1].elapsed - (int32_t)s[0].elapsed};
             for (unsigned i = 0; i < 3; ++i) { if (v[i] < lo[i]) lo[i] = v[i]; if (v[i] > hi[i]) hi[i] = v[i]; }

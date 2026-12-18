@@ -17,6 +17,9 @@
 #define MIX_START 104
 #define MIX_DP_BASE 108
 #define MIX_SIZE 112
+#define MIX_MATCHED_CODE 0x80203f00
+#define MIX_MATCHED_BYTES 0x400
+#define MIX_OFFER_AGE 128
 
 #ifndef __ASSEMBLER__
 #include <stdbool.h>

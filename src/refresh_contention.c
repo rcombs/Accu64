@@ -46,10 +46,11 @@ static struct {
 static uint32_t cohort;
 extern void accu_refresh_load(uintptr_t, unsigned, struct refresh_contention_sample *);
 extern const uint32_t accu_refresh_sp_dma_image[], accu_refresh_sp_dma_image_end[];
-ACCU_SCRATCH_CHECK(refresh_sp_dma_code, REFRESH_SP_DMA_BYTES, 32);
-ACCU_SCRATCH_BEFORE(refresh_memory, refresh_sp_dma_code);
-ACCU_SCRATCH_BEFORE(refresh_sp_dma_code, refresh_commands);
-_Static_assert(ACCU_SCRATCH_BASE + ACCU_refresh_sp_dma_code_OFFSET == REFRESH_SP_DMA_CODE,
+extern const uint32_t accu_refresh_rdp_fill_image[], accu_refresh_rdp_fill_image_end[];
+ACCU_SCRATCH_CHECK(refresh_device_code, REFRESH_DEVICE_BYTES, 32);
+ACCU_SCRATCH_BEFORE(refresh_memory, refresh_device_code);
+ACCU_SCRATCH_BEFORE(refresh_device_code, refresh_commands);
+_Static_assert(ACCU_SCRATCH_BASE + ACCU_refresh_device_code_OFFSET == REFRESH_DEVICE_CODE,
                "Fixed SP DMA sampler address");
 _Static_assert(offsetof(struct refresh_contention_sample, start) == REFRESH_SAMPLE_START &&
                    offsetof(struct refresh_contention_sample, lower) == REFRESH_SAMPLE_LOWER &&
@@ -186,20 +187,15 @@ static void prepare(unsigned group)
     sync_cpu();
 }
 
-/* Do not read RI during an active RCP transfer. The matched console
- * control lost SP payload blocks and RDP completion with those reads,
- * including when refresh remained enabled. Poll only the device here. */
-static void device_sample(unsigned group, struct refresh_contention_sample *s)
+/* Complete and verify one unscored writer before the paired trials. */
+static void prime_sample(unsigned group, struct refresh_contention_sample *s)
 {
-    uint32_t phase_start = TICKS_READ();
-    while ((uint32_t)(TICKS_READ() - phase_start) < s->phase * 64) {
-    }
     s->start = TICKS_READ();
     s->before = *ri;
     if (group == RDP_FILL)
         dp[1] = phys(commands) + sizeof commands;
     else
-        sp[group == SP_READ ? 2 : 3] = 65535; /* 16 wrapping 4 KiB rows. */
+        sp[3] = 65535; /* 16 wrapping 4 KiB rows. */
     sync_cpu();
     do {
         uint32_t lo = TICKS_READ();
@@ -218,16 +214,18 @@ static void device_sample(unsigned group, struct refresh_contention_sample *s)
     s->value = group == RDP_FILL ? dp[2] : sp[1];
 }
 
-static __attribute__((noinline)) bool sample_sp_dma(struct refresh_contention_sample *s, unsigned group)
+static __attribute__((noinline)) bool sample_device(struct refresh_contention_sample *s, unsigned group)
 {
     const uint32_t age = 1024 + s->phase * 64;
     bool (*const sample)(struct refresh_contention_sample *, uint32_t, unsigned) =
-        (void *)ACCU_SCRATCH(refresh_sp_dma_code);
-    if (!sample(s, s->edge_hi + age, group == SP_READ ? 8 : 12))
+        (void *)ACCU_SCRATCH(refresh_device_code);
+    const unsigned argument = group == RDP_FILL ? phys(commands) + sizeof commands :
+                              group == SP_READ ? 8 : 12;
+    if (!sample(s, s->edge_hi + age, argument))
         return false;
     s->after = *ri;
     s->edges = !!((s->before ^ s->after) & RI_BANK);
-    s->value = sp[1];
+    s->value = group == RDP_FILL ? dp[2] : sp[1];
     return s->lower && s->upper - s->lower < 96 && s->start - s->edge_hi - age < 16;
 }
 
@@ -278,7 +276,7 @@ static bool prime_writer(struct accu_result *r, unsigned group)
 {
     struct refresh_contention_sample sample = {.automatic = true};
     prepare(group);
-    device_sample(group, &sample);
+    prime_sample(group, &sample);
     const uint32_t failed = drain(group) ? verify(group, &sample) : 512;
     if (failed)
         accu_exact(r, failed, 0);
@@ -301,7 +299,7 @@ static void report_metric(struct accu_result *r, unsigned group, unsigned metric
         {{1240, 1325}, {1300, 1380}},
         {{235, 320}, {290, 370}},
         {{240, 315}, {295, 375}},
-        {{370, 420}, {370, 420}},
+        {{475, 525}, {525, 575}},
     };
     if (metric >= 4 && get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
         accu_exact(r, 0, 0);
@@ -314,7 +312,7 @@ static void report_metric(struct accu_result *r, unsigned group, unsigned metric
 
 /* Run the interval-based grade after collection. The paired timing
    driver need not carry extra state across the launch and poll. */
-static __attribute__((noinline)) void grade_sp_delta(unsigned group)
+static __attribute__((noinline)) void grade_device_delta(unsigned group)
 {
     const struct refresh_contention_sample *const samples = traces[group].samples;
     int32_t lo[2] = {INT32_MAX, INT32_MIN};
@@ -362,21 +360,23 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     traces[group].count = 0;
     traces[group].cohort = ++cohort;
     const bool writer = group == SP_WRITE || group == RDP_FILL;
-    const bool sp_dma = group == SP_READ || group == SP_WRITE;
+    const bool device = group >= SP_READ;
     if (!claim(r, group) || (writer && !prime_writer(r, group))) {
         remember(group, r);
         return;
     }
-    if (sp_dma)
-        accu_install_code(ACCU_SCRATCH(refresh_sp_dma_code), accu_refresh_sp_dma_image,
-                          (accu_refresh_sp_dma_image_end - accu_refresh_sp_dma_image) * sizeof(uint32_t));
+    if (device) {
+        const uint32_t *image = group == RDP_FILL ? accu_refresh_rdp_fill_image : accu_refresh_sp_dma_image;
+        const uint32_t *end = group == RDP_FILL ? accu_refresh_rdp_fill_image_end : accu_refresh_sp_dma_image_end;
+        accu_install_code(ACCU_SCRATCH(refresh_device_code), image, (end - image) * sizeof(*image));
+    }
 
     int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
     static const uint8_t phases[] = {0, 2, 8, 11, 12, 15};
     /* Keep the short and long refresh-cost regimes from the paired sweep. */
     static const uint8_t sp_read_phases[] = {0, 5};
     static const uint8_t sp_write_phases[] = {0, 13};
-    static const uint8_t rdp_phases[] = {12};
+    static const uint8_t rdp_phases[] = {3, 8};
     const uint8_t *selected = phases;
     unsigned short_count = sizeof phases;
     switch (group) {
@@ -404,7 +404,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 struct refresh_contention_sample *s = &traces[group].samples[traces[group].count++];
                 *s = (struct refresh_contention_sample){.phase = phase, .automatic = automatic};
                 struct accu_refresh_edge edge;
-                const bool window = sp_dma
+                const bool window = device
                     ? accu_refresh_rising_window(r, automatic, &edge)
                     : accu_refresh_window(r, automatic, &edge);
                 if (!window) {
@@ -417,10 +417,8 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 if (group < SP_READ)
                     accu_refresh_load((uintptr_t)(group == HOT ? accu_refresh_memory : UncachedAddr(accu_refresh_memory)),
                                       phase, s);
-                else if (sp_dma)
-                    sampled = sample_sp_dma(s, group);
                 else
-                    device_sample(group, s);
+                    sampled = sample_device(s, group);
                 if (!accu_refresh_resume(r)) {
                     remember(group, r);
                     return;
@@ -455,8 +453,8 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     uint32_t values[] = {lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]};
     for (unsigned i = 0; i < 6; ++i)
         report_metric(&traces[group].metrics[i], group, i, values[i]);
-    if (sp_dma && traces[group].metrics[4].kind == ACCU_TIMING_MATCH)
-        grade_sp_delta(group);
+    if (device && traces[group].metrics[4].kind == ACCU_TIMING_MATCH)
+        grade_device_delta(group);
     traces[group].valid = batch;
     *r = traces[group].metrics[metric];
 }
