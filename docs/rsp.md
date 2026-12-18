@@ -2680,9 +2680,11 @@ Reciprocal visits cover 0–64 intervening instructions, with 16- and
 
 The CPU stays out of SP MMIO until the RSP runway has completed.
 An independent CPU-offer control leaves the RSP halted and puts
-Count brackets around its one early or spaced read. Its preloader and
-timed body occupy distinct instruction-cache lines in one fixed-size
-assembly section. The DMA source and primer use a fixed scratch view.
+Count brackets around its one early or spaced read. A copied scratch worker
+warms its whole image and finds a rising RI BANK edge before either offer.
+It releases the RSP or submits the CPU DMA at a fixed age from that edge,
+outside the refresh contention window. The RSP runway and CPU observer
+gaps remain unchanged. The DMA source and primer use a fixed scratch view.
 The RSP rows record a CPU release bracket and the actual instruction slot.
 The separate observations retain the raw register values, sampled
 word, terminal cursors, all twelve destination words, guards and

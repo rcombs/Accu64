@@ -97,7 +97,8 @@ the launch-age brackets overlap. The scratch sampler reads RI shortly
 before the gate, then waits for the tail of the transfer before polling
 SP_STATUS or the MI DP interrupt. It timestamps the last busy and first
 complete samples without another RI read. Default retains read phases 0 and 5 and write phases 0
-and 13. RDP fill uses phases 3 and 8. These phases cover the short
+and 13. RDP fill uses phases 2 and 8. Phase 2 stays within the short-cost regime
+when the refresh edge falls anywhere in its observed polling bracket. These phases cover the short
 and long refresh costs from the full sweep.
 On the calibration console, each SP completion bracket was 26–28 Count
 wide, and the full-sweep maximum difference was bracketed by 307–361
