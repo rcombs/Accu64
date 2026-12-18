@@ -24,6 +24,9 @@ ONSET_LINES = (36, 38, 40)
 ONSET_DELAYS = (232, 472, 832, 992)
 COMPACT_CUTS = ((384, "clean", 992), (440, "dirty", 472), (496, "warm", 232))
 COMPACT_PHASES = ((344, "clean", 984), *COMPACT_CUTS)
+COMPACT_SWEEP = ((256, "clean", 984), (280, "clean", 988), (304, "clean", 996), (328, "clean", 1000),
+                 (352, "clean", 1004), (384, "clean", 992), (412, "clean", 1008), (440, "dirty", 472),
+                 (468, "clean", 1012), (496, "warm", 232))
 LAYOUTS = {
     b"ZFS1": (GATES, DELAYS, struct.Struct(">23I")),
     b"OHS1": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
@@ -34,6 +37,7 @@ LAYOUTS = {
     b"OHC3": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC4": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC5": (COMPACT_GATES, (), struct.Struct(">33I")),
+    b"OHC6": (COMPACT_GATES, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -44,9 +48,9 @@ def decode(raw):
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
     onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4")
-    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4", b"OHC5")
+    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4", b"OHC5", b"OHC6")
     reset = raw[:4] in (b"OHS3", b"OHS4") or compact
-    cuts = COMPACT_PHASES if raw[:4] in (b"OHC4", b"OHC5") else COMPACT_CUTS
+    cuts = {b"OHC4": COMPACT_PHASES, b"OHC5": COMPACT_PHASES, b"OHC6": COMPACT_SWEEP}.get(raw[:4], COMPACT_CUTS)
     if compact:
         arms = tuple((line, gate, state, age)
                      for gate, (line, state, age) in product(gates, cuts))
@@ -167,19 +171,24 @@ def timing_issues(report, refs):
                 issues.append(f"{row['visit']}/{row['mode']}/{row['state']}/{row['deadline']}: "
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
-            early = visits(report, 344)
+            compact_cuts = [cut for cut in COMPACT_SWEEP if cut[1] == "clean" and cut[0] != 384]
+            compact_cuts.append(COMPACT_PHASES[0])
             for line, age, low, high in ((384, 992, 16, 27), (38, 992, -1, 1), (40, 992, -1, 1)):
                 groups = visits(report, line)
                 if not groups:
                     continue
                 matched = pairs(groups["overlong", "clean", age], groups["closed", "clean", age])
                 maximum = max((row["first_store"] for row in matched), default=None)
-                if line == 384 and early:
-                    early_pairs = pairs(early["overlong", "clean", 984], early["closed", "clean", 984])
-                    if not early_pairs or maximum is None:
-                        issues.append("No matched compact openings at both 344/+984 and 384/+992")
-                        continue
-                    maximum = max(maximum, *(row["first_store"] for row in early_pairs))
+                if line == 384:
+                    for extra_line, state, cutoff in compact_cuts:
+                        extra = visits(report, extra_line)
+                        if not extra:
+                            continue
+                        extra_pairs = pairs(extra["overlong", state, cutoff], extra["closed", state, cutoff])
+                        if not extra_pairs:
+                            issues.append(f"Line {extra_line}: no matched compact +{cutoff} openings")
+                        elif maximum is not None:
+                            maximum = max(maximum, *(row["first_store"] for row in extra_pairs))
                 if maximum is None:
                     issues.append(f"Line {line}: no matched clean +{age} openings")
                 elif not low <= maximum <= high:

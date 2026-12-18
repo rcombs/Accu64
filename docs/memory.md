@@ -944,9 +944,9 @@ before the programmed vertical onset.
 [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
-**#2417** runs OHC5 in NTSC Default. It compares phase-matched
-clean +984 and +992 cuts at halflines 344 and 384, and grades the
-largest excess found across the two cuts. The dirty and warm
+**#2417** runs OHC6 in NTSC Default. It compares clean cuts from
++984 to +1,012 Count, including +992 at halfline 384, and grades the
+largest excess across intersecting opening brackets. The dirty and warm
 controls run in the same field at halflines 440 and 496. The
 closed, 773 and 812 gates repeat in reciprocal order. The
 full sweep also measures 774. Send `RUN 2417`, then

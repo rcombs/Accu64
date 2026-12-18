@@ -201,11 +201,11 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484335 }; /* OHS4 / OHC5 */
+enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484336 }; /* OHS4 / OHC6 */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
-enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_LATE = 3, COMPACT_EARLY = 0, COMPACT_LATE = 1 };
+enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_LATE = 3 };
 static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952, [OVERLONG_LATE] = 992, 1032, 1312,
 };
@@ -215,9 +215,9 @@ static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
 } overlong_compact[] = {
-    [COMPACT_EARLY] = {344, 984, CLEAN},
-    [COMPACT_LATE] = {HALF_LINE, 992, CLEAN},
-    {440, 472, DIRTY}, {496, 232, WARM},
+    {256, 984, CLEAN}, {280, 988, CLEAN}, {304, 996, CLEAN}, {328, 1000, CLEAN},
+    {352, 1004, CLEAN}, {HALF_LINE, 992, CLEAN}, {412, 1008, CLEAN},
+    {440, 472, DIRTY}, {468, 1012, CLEAN}, {496, 232, WARM},
 };
 enum {
     OVERLONG_GATES = sizeof overlong_gates / sizeof *overlong_gates,
@@ -746,15 +746,22 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
      * within the observed opening and refresh phase. */
     if (expected == OVERLONG_COMPACT_TRIALS) {
         /* A single polled beam edge can land on the shoulder of the
-         * service peak. Sample a second age earlier in the same field. */
+         * service peak. Sweep nearby ages in the same field. */
         const unsigned stride = (OVERLONG_COMPACT_GATES - 1) * OVERLONG_CUTS;
         const unsigned rows = expected / VISITS;
-        const int32_t early = overlong_peak(rows, stride + COMPACT_EARLY, COMPACT_EARLY);
-        const int32_t late = overlong_peak(rows, stride + COMPACT_LATE, COMPACT_LATE);
-        if (early == INT32_MIN || late == INT32_MIN)
-            accu_exact(result, BAD_EDGE, 0);
-        else
-            accu_timing_check(result, early > late ? early : late, 16, 27);
+        int32_t maximum = INT32_MIN;
+        for (unsigned i = 0; i < OVERLONG_CUTS; ++i) {
+            if (overlong_compact[i].state != CLEAN)
+                continue;
+            const int32_t delta = overlong_peak(rows, stride + i, i);
+            if (delta == INT32_MIN) {
+                accu_exact(result, BAD_EDGE, 0);
+                return;
+            }
+            if (maximum < delta)
+                maximum = delta;
+        }
+        accu_timing_check(result, maximum, 16, 27);
         return;
     }
     const unsigned settled = CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
