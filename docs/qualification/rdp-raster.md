@@ -8074,3 +8074,69 @@ and cleanup. The host suite runs 170 checks with nine optional skips.
 
 The addressed handoff SHA-256 is
 `c7416e5063ab24ec45fe1ab12b43f85a16fd794e501c4ec82812cd8444f934c6`.
+
+## PCR4 CPU refill opening at the final SP parcel
+
+On-demand #2412 passed 288 visits on each of two independent direct
+SummerCart64 NTSC Expansion Pak boots. The scope ROM SHA-256 is
+`f02e61393aab0c85881a88d3047e50a92c2c7b2c8286953f85d4f5cfcb9c8deb`.
+Addressed request SHA-256
+`6bfd359e091c8530a6ba07f6fb8ad33f7ed2a8fb5720ea2b8329d690a12fb092`.
+
+PCR4 installs the same 2,048 CPU and 1,556 RSP instruction bytes as
+PCR3. The release write and demanded LW are at `0x801ea104` and
+`0x801ea59c`. The RSP read offer is at IMEM `0x5d8`, it transfers
+320 bytes from physical `0x460000` to DMEM `0x400`, and DPC stays
+parked at `0x500000`. The CPU reads physical `0x422800`. The
+warm, dry and live clean-miss arms retain their cache tags,
+pre-release primer, payload, Cause.IP2 BREAK bracket, and MI.SP/ACK
+checks. The sweep repeats both visit orders.
+
+| Gate and scanout | Result on each console boot |
+|---|---|
+| Closed, all three gates | Clean live loads took 29–30 Count with eight positive BUSY polls. Dry took 22–23 Count. |
+| Visible, +0 | The warm worker always recorded eight polls. The live refill could finish on the short or long path at the +83 opening. |
+| Visible, +8 | All 28 live refills used eight polls. Raising the nominal LW opening from +77 to +89 reduced the load from 59 to 47 Count. Actual closing brackets all fit within +134…+138 Count of release. |
+| Visible, +16 | 24 of 28 live refills took the fifteen-poll path, with closing brackets within +125…+129 Count of release. At the +83 opening, all four refills took 44 Count. The remaining four refills took the eight-poll path. |
+
+The earlier 20 VI brackets precede the five PCR3 brackets and
+line-192 launch anchor. Joint line and field fits put the absolute
+line-192 edge in brackets 14–22.27 Count wide. In each capture,
+shared-field fits bound all 72 adjacent-cut differences in LW
+opening to brackets 2.97–3.92 Count wide, including Count
+quantization. The corresponding release differences have
+8.97–9.92 Count of uncertainty. The tighter relative fits and
+matching endpoint RI readings support +6…+8 Count live-minus-dry
+in the closed controls. Under visible scanout the broad beam
+brackets still admit same-RI live/dry pairs. The tighter relative
+fits admit zero such pairs there.
+
+The three short returns at the +0 gate and nominal +83 cut actually
+opened about 5–13 Count earlier than their adjacent nominal +81
+visits, whose returns were long. The SP release also moved 4–18
+Count earlier on the fitted field clock, despite the shared
+programmed gate. Those adjacent comparisons have different RI
+snapshots. The repeatable closing bands identify two completion
+states. The ordering of video readiness and CPU admission remains
+unresolved.
+
+The exact PCR4 cartridge ran on the PCR3 reference lock
+`071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
+Both native stacks pass 288 functional visits and miss the timing
+grade. Visible Ares live refills take 25 Count with nine BUSY
+polls. Mupen takes 25–26 Count with zero polls.
+
+The first-to-last hardware interval is about 4.89 seconds before
+setup and cleanup. The case stays on demand. Two release gates
+with all three controls in both orders already require 12 field
+visits before VI preparation or a closed anchor. A single
+representative field would also lose the observed phase split.
+
+The exact console mailboxes, signed comparisons, emulator
+receipts, ROM, ELF and source bundle are filed in the validation
+archive under the scope ROM hash above.
+
+The integrated console ROM SHA-256 is
+`79794ed5d36957cb405123eacff5be5d089299f326d265262bfc7c5fd3612532`.
+Cold Default and warm ALL each reported 1,384 rows with no
+failures, unexpected skips or verdict changes.
