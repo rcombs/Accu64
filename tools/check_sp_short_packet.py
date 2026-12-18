@@ -123,6 +123,8 @@ def difference(a, b):
 
 
 def compare(a, b):
+    launch_a = a["clock"]["reserved"] or a["ri_before"]
+    launch_b = b["clock"]["reserved"] or b["ri_before"]
     return dict(
         flags=(a["flags"], b["flags"]),
         open_a=cpu_open(a), open_b=cpu_open(b),
@@ -130,8 +132,9 @@ def compare(a, b):
         opening_overlap=intersect(cpu_open(a), cpu_open(b)),
         beam_overlap=intersect(beam_age(a), beam_age(b)),
         same_field=(a["clock"]["beam"] & 1) == (b["clock"]["beam"] & 1),
-        same_ri=(a["ri_before"], a["ri_after"]) == (b["ri_before"], b["ri_after"]),
-        same_start_bank=((a["ri_before"] ^ b["ri_before"]) & BANK) == 0,
+        ri_at_launch=(launch_a, launch_b),
+        same_ri=(launch_a, a["ri_after"]) == (launch_b, b["ri_after"]),
+        same_start_bank=((launch_a ^ launch_b) & BANK) == 0,
         cpu_count=duration(a) - duration(b),
         sp_count=difference(retirement(a), retirement(b)),
         busy_polls=a["polls"] - b["polls"],

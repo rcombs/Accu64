@@ -86,6 +86,7 @@ static uint32_t restore_mode;
 #define RSP_PC(symbol) (PCR_RSP_START + 4 * ((symbol) - accu_short_packet_rsp))
 
 _Static_assert(sizeof(struct pcr_clock) == PCR_SAVED && offsetof(struct pcr_clock, load_lo) == PCR_LOAD &&
+    offsetof(struct pcr_clock, reserved) == SHORT_LAUNCH_RI &&
     offsetof(struct live, source) == SHORT_PRIME_SOURCE && offsetof(struct live, prime) == SHORT_PRIME_REPORT &&
     sizeof(LIVE) <= ACCU_cache_pressure_live_BYTES && PCR_CODE_BYTES <= ACCU_cache_pressure_code_BYTES &&
     sizeof(struct row) == 232 && offsetof(struct packet, rows) == 168 &&
@@ -320,7 +321,8 @@ static unsigned check(const struct row *r, unsigned source)
         c->load_hi - c->load_lo >= 256 || c->release_lo - r->prime.hi >= SHORT_PRIME_LEAD ||
         r->prime.hi - r->prime.lo > SHORT_PRIME_LEAD)
         flags |= BAD_PHASE;
-    if (!(r->ri_before & r->ri_after & RI_ENABLE) || ((r->ri_before ^ r->ri_after) & ~BANK))
+    if (!(r->ri_before & c->reserved & r->ri_after & RI_ENABLE) ||
+        (((r->ri_before ^ r->ri_after) | (c->reserved ^ r->ri_after)) & ~BANK))
         flags |= BAD_SETUP;
     if (r->dpc[0] != COMMAND || r->dpc[1] != COMMAND || r->dpc[2] != COMMAND || (r->dpc[3] & DP_ACTIVE))
         flags |= BAD_DP;
@@ -386,7 +388,7 @@ static bool aligned(const struct row *a, const struct row *b)
 
 static bool dry_match(const struct row *live, const struct row *dry)
 {
-    return live->ri_before == dry->ri_before && live->ri_after == dry->ri_after && aligned(live, dry);
+    return live->clock.reserved == dry->clock.reserved && live->ri_after == dry->ri_after && aligned(live, dry);
 }
 
 static int load_delta(const struct row *live, const struct row *dry)

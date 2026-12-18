@@ -162,6 +162,11 @@ accu_pcr_load:
     subu    $t2,$t0,$t8
     bltz    $t2,6b
      nop
+    /* Observe BANK in this launch's beam aperture, before the row primers.
+       The caller's earlier RI read may precede a wait of an entire field. */
+    lui     $t4,0xa470
+    lw      $t4,16($t4)
+    sw      $t4,SHORT_LAUNCH_RI($s0)
     lw      $t8,SHORT_PRIME_SOURCE($s0)
     li      $t5,0xa0000000|SHORT_DEMAND
     mfc0    $t0,$9
