@@ -31,17 +31,68 @@ class TraceExportTests(unittest.TestCase):
         path = Path(cls.work.name)
         (path / 'libdragon.h').write_text(GRAPHICS_STUB)
         (path / 'bridge.c').write_text('''#include "trace_stream.h"
+#include "probe_capture.h"
+#include "test_policy.h"
 #include <string.h>
 static void text(void *p, struct text_chunk *c, accu_text_line line) {
  const char *s=p; size_t n=strlen(s);
  for(size_t i=0;i<n;i+=400) line(c,"%.*s",(int)(n-i<400?n-i:400),s+i);
 }
 uint32_t test_text_open(const char *s) { return accu_trace_stream_open(NULL,strlen(s),text,(void*)s); }
+static const void *boot_capture(unsigned id, size_t *bytes) {
+    (void)id;
+    *bytes = 4;
+    return "BOOT";
+}
+static const struct accu_test_meta boot_meta = {.capture = boot_capture};
+static const struct accu_test boot_test = {.id = 1358, .meta = &boot_meta};
+static const struct accu_test other_test = {.id = 123};
+const struct accu_test *accu_test_find(unsigned id) { return id == boot_test.id ? &boot_test : NULL; }
+int test_failure_capture(void) {
+    size_t bytes = 0;
+    char scratch[] = "DATA";
+    accu_probe_clear();
+    accu_probe_begin();
+    accu_probe_capture(124, scratch, 4);
+    struct accu_raw_capture raw = accu_probe_current(&other_test);
+    if (raw.id != 124 || raw.data != scratch || raw.bytes != 4) return 1;
+    struct accu_failure_trace *first = accu_failure_reserve(other_test.id, raw.bytes, 1024);
+    if (!first) return 2;
+    memcpy(first->data, raw.data, raw.bytes);
+    memset(scratch, 'x', sizeof scratch);
+    accu_probe_begin();
+    if (accu_probe_current(&other_test).data || accu_probe_data(124, &bytes) != scratch) return 3;
+    raw = accu_probe_current(&boot_test);
+    if (raw.id != boot_test.id || raw.bytes != 4 || memcmp(raw.data, "BOOT", 4)) return 4;
+    if (accu_failure_reserve(other_test.id, 4, 1024) ||
+        accu_failure_reserve(boot_test.id, 1024, 1024)) return 5;
+    struct accu_failure_trace *second = accu_failure_reserve(boot_test.id, 4, 1024);
+    accu_probe_clear();
+    if (!second || accu_failure_first() != first || first->next != second ||
+        accu_failure_find(boot_test.id) != second ||
+        memcmp(first->data, "DATA", 4) || accu_probe_data(124, &bytes)) return 6;
+    return 0;
+}
+int test_failure_verdict(void) {
+    struct accu_row row = {.test = &other_test, .result = {ACCU_TIMING_MATCH, 12, 10, 12}};
+    if (accu_row_failed(&row)) return 1;
+    row.result.value++;
+    if (!accu_row_failed(&row)) return 2;
+    accu_skip(&row.result, ACCU_SKIP_RUNTIME_CONFIG);
+    if (accu_row_failed(&row)) return 3;
+    accu_skip(&row.result, ACCU_SKIP_BOOT_DEVICE_STATE);
+    if (!accu_row_failed(&row)) return 4;
+    row.result.kind = ACCU_EXPECTED_FAULT;
+    if (accu_row_failed(&row)) return 5;
+    row.result.kind = ACCU_FAULT;
+    return accu_row_failed(&row) ? 0 : 6;
+}
 ''')
         library = path / 'trace.so'
         subprocess.run([os.environ.get('CC', 'cc'), '-shared', '-fPIC', '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-I', str(path), '-I', str(ROOT / 'src'),
-                        *[str(ROOT / 'src' / n) for n in ('report.c', 'optical_grid.c', 'trace_stream.c', 'text_export.c', 'datamatrix.c')],
+                        *[str(ROOT / 'src' / n) for n in ('report.c', 'optical_grid.c', 'trace_stream.c',
+                                                         'text_export.c', 'datamatrix.c', 'probe_capture.c')],
                         str(path / 'bridge.c'), '-o', str(library)], check=True)
         cls.lib = ctypes.CDLL(str(library))
         cls.lib.accu_trace_stream_open.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
@@ -56,6 +107,12 @@ uint32_t test_text_open(const char *s) { return accu_trace_stream_open(NULL,strl
         cls.lib.accu_datamatrix.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
         cls.lib.accu_datamatrix.restype = ctypes.c_bool
         cls.addClassCleanup(cls.lib.accu_trace_stream_close)
+
+    def test_first_failure_survives_scratch_reuse_and_repeat(self):
+        self.assertEqual(self.lib.test_failure_capture(), 0)
+
+    def test_automatic_failure_export_uses_verdict(self):
+        self.assertEqual(self.lib.test_failure_verdict(), 0)
 
     def packets(self, raw, text=False):
         length = self.lib.test_text_open(raw) if text else self.lib.accu_trace_stream_open(raw, len(raw), None, None)

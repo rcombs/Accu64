@@ -262,7 +262,7 @@ void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t 
     accu_trace_packet_slice(out, id, data + (size_t)page * ACCU_TRACE_CHUNK, bytes, page, checksum);
 }
 
-static enum accu_skip_class classify_skip(const struct accu_row *row)
+enum accu_skip_class accu_classify_skip(const struct accu_row *row)
 {
     uint32_t reason = row->result.value;
     switch (reason) {
@@ -307,7 +307,7 @@ struct accu_summary accu_summarize(const struct accu_row *rows, size_t count)
         case ACCU_TIMING: kind = accu_outside(r) ? SUMMARY_TIMING_OUT : SUMMARY_TIMING_IN; break;
         case ACCU_OBSERVED: kind = SUMMARY_OBSERVED; break;
         case ACCU_SKIPPED: {
-            enum accu_skip_class skip = classify_skip(row);
+            enum accu_skip_class skip = accu_classify_skip(row);
             ++summary.skips[skip];
             failed_skip = skip != ACCU_SKIP_EXPECTED;
             missing &= skip == ACCU_SKIP_UNEXPECTED;

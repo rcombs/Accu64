@@ -44,6 +44,7 @@
 #define STARTUP_SECONDS 5
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
+#define FAILURE_EXPORT __attribute__((noipa, section(".accu64_failure_export.text")))
 #define LIST_NAME_COLUMNS 20
 #define DETAIL_NAME_COLUMNS 31
 
@@ -62,6 +63,10 @@ static unsigned row_count;
 static uint32_t generation;
 static uint32_t suite_trace_generation;
 static unsigned suite_trace_next;
+static const struct accu_failure_trace *suite_failure_next;
+static const struct accu_failure_trace *logged_failure;
+static uint32_t failure_generation;
+static bool failure_logging;
 static unsigned selected;
 static bool rotating;
 static bool detail;
@@ -95,6 +100,7 @@ static struct {
     uint16_t id;
     accu_text_source source;
     void *context;
+    bool failure;
     bool playing, automatic, parked;
 } trace_view;
 enum { TEST_SET_DEFAULT, TEST_SET_FAST, TEST_SET_CATALOG };
@@ -252,6 +258,9 @@ static inline void progress(const char *stage, unsigned value)
         write_progress(stage, value);
 }
 
+static void capture_failure(const struct accu_row *);
+static void flush_failure_traces(void);
+
 static __attribute__((always_inline)) inline void run_range_impl(
     unsigned first, unsigned last, bool batch, const uint16_t *order, bool trace_progress)
 {
@@ -289,6 +298,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
         unsigned i = order ? order[position] : position;
         unsigned id = rows[i].test->id;
         const struct accu_test *test = rows[i].test;
+        accu_probe_begin();
         if (test->meta && test->meta->begin) test->meta->begin(id);
         if (batch && (test->flags & ACCU_TEST_BATCH_TARGETED)) {
             accu_skip(&rows[i].result, ACCU_SKIP_TARGETED);
@@ -354,10 +364,12 @@ static __attribute__((always_inline)) inline void run_range_impl(
                 if (!restored && !overlay_failed)
                     accu_exact(&rows[i].result, 8, 0);
             }
-            if (trace_progress)
-                progress("TEST END", id);
         } else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
+        if (failure_logging && accu_row_failed(&rows[i]))
+            capture_failure(&rows[i]);
+        if (trace_progress && (!quiet_bus || available))
+            progress("TEST END", id);
     }
     accu_services_batch(false);
     if (!(saved_control & 3u) || !accu_vi_start_scanout(saved_control, saved_h_video, saved_v_video)) {
@@ -398,20 +410,25 @@ static __attribute__((noinline)) void capture_export_controllers(void)
     }
 }
 
-static inline void dispatch_range(unsigned first, unsigned last, bool batch, const uint16_t *order)
+static inline void dispatch_range(unsigned first, unsigned last, bool batch, const uint16_t *order,
+                                  bool new_report)
 {
     if (pads_running)
         capture_export_controllers();
+    failure_generation = generation + new_report;
+    failure_logging = true;
     if (usb_progress && usb_available)
         run_range_with_progress(first, last, batch, order);
     else
         run_range(first, last, batch, order);
+    failure_logging = false;
+    flush_failure_traces();
 }
 
 static void run_all(const uint16_t *order)
 {
-    dispatch_range(0, row_count, true, order);
-    suite_trace_generation = fast_mode ? 0 : generation + 1;
+    dispatch_range(0, row_count, true, order, true);
+    suite_trace_generation = generation + 1;
     selected = 0;
     choosing_parameters = editing_parameter = choosing_option = choosing_set = false;
     detail = false;
@@ -529,6 +546,133 @@ static void text_line(struct text_chunk *chunk, const char *format, ...)
         flush_text(chunk);
     memcpy(chunk->bytes + chunk->used, line, length);
     chunk->used += length;
+}
+
+static FAILURE_EXPORT void failure_header(struct text_chunk *chunk, uint32_t gen, unsigned id, uint32_t argument,
+                                          unsigned kind, unsigned raw_id, size_t bytes, uint32_t crc, bool retained)
+{
+    text_line(chunk, "ACCU64/1 FAILURE %" PRIu32 " %u %08" PRIx32 " %s %u %zu %08" PRIx32 " %u\n",
+              gen, id, argument, accu_kind_name(kind), raw_id, bytes, crc, retained);
+}
+
+static FAILURE_EXPORT void write_failure_payload(struct text_chunk *chunk, unsigned raw_id,
+                                                 const void *data, size_t bytes)
+{
+    flush_text(chunk);
+    if (raw_id) {
+        if (usb_available && !chunk->usb_failed) {
+            usb_write(DATATYPE_RAWBINARY, data, bytes);
+            if (usb_getcart() != CART_SC64 || !usb_timedout() || accu_sc64_wait_usb_write())
+                return;
+        }
+        if (isviewer_available) {
+            /* ISViewer only carries text. Leave the raw packet recoverable
+             * without adding a separate capture format to the fixture. */
+            const uint8_t *raw = data;
+            static const char hex[] = "0123456789abcdef";
+            char encoded[2 * 96 + 1];
+            const size_t block = (sizeof encoded - 1) / 2;
+            chunk->usb_failed = true;
+            for (size_t offset = 0; offset < bytes; offset += block) {
+                const size_t count = bytes - offset < block ? bytes - offset : block;
+                for (size_t i = 0; i < count; ++i) {
+                    const uint8_t value = raw[offset + i];
+                    encoded[2 * i] = hex[value >> 4];
+                    encoded[2 * i + 1] = hex[value & 15];
+                }
+                encoded[2 * count] = 0;
+                text_line(chunk, "ACCU64/1 FAILURE_DATA %zu %s\n", offset, encoded);
+            }
+            flush_text(chunk);
+        }
+    } else {
+        /* The saved text uses the same complete diagnostic stream as TRACE. */
+        const char *text = data;
+        if (usb_available && !chunk->usb_failed) {
+            while (bytes) {
+                const size_t count = bytes < sizeof chunk->bytes ? bytes : sizeof chunk->bytes;
+                memcpy(chunk->bytes, text, count);
+                chunk->used = count;
+                flush_text(chunk);
+                text += count;
+                bytes -= count;
+            }
+        } else if (isviewer_available) {
+            fwrite(data, 1, bytes, stderr);
+            fflush(stderr);
+        }
+    }
+}
+
+static FAILURE_EXPORT void write_failure_trace(const struct accu_failure_trace *trace)
+{
+    struct text_chunk chunk = {0};
+    failure_header(&chunk, trace->generation, trace->id, trace->argument, trace->kind, trace->raw_id,
+                   trace->bytes, trace->crc, true);
+    write_failure_payload(&chunk, trace->raw_id, trace->data, trace->bytes);
+}
+
+static FAILURE_EXPORT void capture_failure(const struct accu_row *row)
+{
+    const struct accu_raw_capture raw = accu_probe_current(row->test);
+    const unsigned id = row->test->id;
+    const unsigned raw_id = raw.data && raw.bytes ? raw.id : 0;
+    const uint32_t argument = accu_test_argument();
+    const size_t budget = get_memory_size() > ACCU_BASE_RAM_BYTES ? 256 * 1024 : 16 * 1024;
+    uint32_t crc = 0;
+    const size_t bytes = raw_id ? raw.bytes : accu_text_export(emit_test_text, (void *)row, 0, NULL, 0, &crc);
+    struct accu_failure_trace *saved = accu_failure_reserve(id, bytes, budget);
+    if (saved) {
+        saved->generation = failure_generation;
+        saved->argument = argument;
+        saved->kind = row->result.kind;
+        saved->raw_id = raw_id;
+        if (raw_id) {
+            memcpy(saved->data, raw.data, bytes);
+            crc = accu_report_crc32(saved->data, bytes);
+        } else {
+            accu_text_export(emit_test_text, (void *)row, 0, saved->data, bytes, NULL);
+        }
+        saved->crc = crc;
+    } else if (usb_available || isviewer_available) {
+        /* A repeat or a capture larger than the retention budget must be
+         * sent before the next case can reuse its scratch. */
+        struct text_chunk chunk = {0};
+        if (raw_id)
+            crc = accu_report_crc32(raw.data, bytes);
+        failure_header(&chunk, failure_generation, id, argument, row->result.kind, raw_id, bytes, crc, false);
+        if (raw_id)
+            write_failure_payload(&chunk, raw_id, raw.data, bytes);
+        else {
+            emit_test_text((void *)row, &chunk, text_line);
+            flush_text(&chunk);
+        }
+    }
+}
+
+static FAILURE_EXPORT void flush_failure_traces(void)
+{
+    if (!usb_available && !isviewer_available)
+        return;
+    const struct accu_failure_trace *trace = logged_failure ? logged_failure->next : accu_failure_first();
+    for (; trace; trace = trace->next) {
+        write_failure_trace(trace);
+        logged_failure = trace;
+    }
+}
+
+static FAILURE_EXPORT void request_failure_trace(const char *digits)
+{
+    char *end;
+    const unsigned long id = strtoul(digits, &end, 10);
+    const struct accu_failure_trace *trace = *digits >= '0' && *digits <= '9' &&
+        !*end && id <= UINT16_MAX ? accu_failure_find(id) : NULL;
+    if (trace) {
+        write_failure_trace(trace);
+    } else {
+        static const char error[] = "ACCU64/1 ERROR no retained failure for ID\n";
+        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+    }
 }
 
 bool accu_console_interactive(void)
@@ -805,6 +949,8 @@ static __attribute__((noinline)) void draw_trace(surface_t *screen, const struct
     if (trace_view.screen)
         snprintf(title, sizeof title, "%u %s %u-%u/%u", trace_view.id, mode,
                  first + 1, (unsigned)trace_view.end, (unsigned)trace_view.chunks);
+    else if (trace_view.failure)
+        snprintf(title, sizeof title, "%u %s failure g%" PRIu32, trace_view.id, mode, trace_view.generation);
     else
         snprintf(title, sizeof title, "%u %s capture info", trace_view.id, mode);
     draw_text(screen, style, 10, 4, style->value, title);
@@ -818,7 +964,7 @@ static __attribute__((noinline)) void draw_trace(surface_t *screen, const struct
         draw_button(screen, style, 84, 232, "B", "Back");
     draw_button(screen, style, 146, 232, "D-pad", "Page");
     const struct accu_trace_action *action = trace_action(accu_test_find(trace_view.id));
-    if (action && action->in_view)
+    if (!trace_view.failure && action && action->in_view)
         draw_button(screen, style, 242, 232, "R", action->label);
 }
 
@@ -1219,16 +1365,21 @@ static void render(surface_t *screen)
     if (choosing_option) {
         draw_text(screen, &style, 10, 10, style.label, "Accu64   TEST OPTIONS");
         char label[48], parameter[24];
+        const struct accu_test *test = rows[selected].test;
+        const bool has_failure = accu_failure_find(test->id) != NULL;
+        const unsigned settings = 3 + has_failure;
         const unsigned first = selected_option / 7 * 7;
         for (unsigned item = first; item < option_count && item < first + 7; ++item) {
             const char *name;
             if (item < 3) {
                 static const char *const actions[] = {"Run default", "Text diagnostics", "Raw capture"};
                 snprintf(label, sizeof label, "%s", actions[item]);
-            } else if (item == 3 && rows[selected].test->options)
+            } else if (item == 3 && has_failure)
+                snprintf(label, sizeof label, "First failure");
+            else if (item == settings && test->options)
                 snprintf(label, sizeof label, "Configure run...");
-            else if (accu_test_option(rows[selected].test,
-                                item - 3 - !!rows[selected].test->options,
+            else if (accu_test_option(test,
+                                item - settings - !!test->options,
                                 parameter, sizeof parameter, &name))
                 snprintf(label, sizeof label, "%.19s %.8s", name, parameter);
             else
@@ -1320,7 +1471,7 @@ static void render(surface_t *screen)
 
 static void rerun(unsigned index)
 {
-    dispatch_range(index, index + 1, false, NULL);
+    dispatch_range(index, index + 1, false, NULL, true);
     generation++;
     publish();
 }
@@ -1345,6 +1496,14 @@ static void open_trace(unsigned id, const void *data, size_t bytes, const char *
     trace_view.playing = false;
     trace_view.automatic = false;
     trace_view.parked = false;
+    trace_view.failure = false;
+}
+
+static void open_failure_trace(const struct accu_failure_trace *failure)
+{
+    open_trace(failure->id, failure->data, failure->bytes, "failure");
+    trace_view.generation = failure->generation;
+    trace_view.failure = true;
 }
 
 static void show_text_trace(unsigned index)
@@ -1417,7 +1576,7 @@ static __attribute__((noinline)) void run_visit_trace(unsigned index)
                       id, (unsigned)get_tv_type(), visits);
     for (unsigned visit = 0; visit < visits; ++visit) {
         action->select(action->visits[visit]);
-        dispatch_range(index, index + 1, false, NULL);
+        dispatch_range(index, index + 1, false, NULL, false);
         const struct accu_result *const r = &row->result;
         action->emit(id, visit, chunk, optical_text_line);
         optical_text_line(chunk, "ACCU64/1 %s %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
@@ -1454,7 +1613,16 @@ static unsigned find_test(uint32_t id)
 static __attribute__((noinline)) void advance_suite_trace(void)
 {
     trace_view.data = NULL;
-    for (;;) {
+    if (suite_failure_next) {
+        open_failure_trace(suite_failure_next);
+        const unsigned index = find_test(suite_failure_next->id);
+        if (index < row_count)
+            selected = index;
+        suite_failure_next = suite_failure_next->next;
+        trace_view.playing = trace_view.automatic = true;
+        return;
+    }
+    while (!fast_mode) {
         unsigned index = row_count, rank = 256;
         for (unsigned i = 0; i < row_count; ++i) {
             unsigned order = (rows[i].test->flags >> 16) & 255;
@@ -1683,6 +1851,8 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         publish();
     } else if (!strcmp(command, "SCREENSHOT")) {
         screenshot_pending = true;
+    } else if (!strncmp(command, "FAILURE ", 8)) {
+        request_failure_trace(command + 8);
     } else if (!strncmp(command, "RAW ", 4)) {
         const char *digits = command + 4;
         if (*digits >= '0' && *digits <= '9') {
@@ -1738,6 +1908,7 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
                 usb_write(DATATYPE_TEXT, error, sizeof error - 1);
                 return false;
             }
+            trace_view.data = NULL;
             selected = index;
             choosing_set = false;
             choosing_parameters = editing_parameter = choosing_option = false;
@@ -1754,7 +1925,7 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id, TRACE id [edge|cadence] or RUN id [hex parameter]\n";
+        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id, FAILURE id, TRACE id [edge|cadence] or RUN id [hex parameter]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
@@ -1810,10 +1981,11 @@ static void open_options(void)
 {
     selected_option = 0;
     const bool form = rows[selected].test->options != NULL;
-    option_count = 3 + form;
+    const unsigned first_variant = 3 + (accu_failure_find(rows[selected].test->id) != NULL) + form;
+    option_count = first_variant;
     char parameter[24];
     const char *name;
-    while (accu_test_option(rows[selected].test, option_count - 3 - form, parameter, sizeof parameter, &name))
+    while (accu_test_option(rows[selected].test, option_count - first_variant, parameter, sizeof parameter, &name))
         ++option_count;
     choosing_parameters = editing_parameter = false;
     choosing_option = true;
@@ -1822,8 +1994,11 @@ static void open_options(void)
 
 static __attribute__((noinline)) void choose_option(void)
 {
-    const struct accu_run_schema *schema = rows[selected].test->options;
-    if (schema && selected_option == 3) {
+    const struct accu_test *test = rows[selected].test;
+    const struct accu_run_schema *schema = test->options;
+    const struct accu_failure_trace *failure = accu_failure_find(test->id);
+    const unsigned settings = 3 + (failure != NULL);
+    if (schema && selected_option == settings) {
         if (parameter_form.schema != schema)
             accu_run_form_init(&parameter_form, schema);
         parameter_row = 0;
@@ -1841,13 +2016,15 @@ static __attribute__((noinline)) void choose_option(void)
             open_trace(rows[selected].test->id, data, bytes, "raw");
         else
             show_text_trace(selected);
+    } else if (selected_option == 3 && failure) {
+        open_failure_trace(failure);
     } else {
         char parameter[24];
         const char *name;
         if (!selected_option) {
             snprintf(menu_run_command, sizeof menu_run_command, "RUN %u", rows[selected].test->id);
             menu_run_pending = true;
-        } else if (accu_test_option(rows[selected].test, selected_option - 3 - !!schema,
+        } else if (accu_test_option(test, selected_option - settings - !!schema,
                               parameter, sizeof parameter, &name)) {
             snprintf(menu_run_command, sizeof menu_run_command, "RUN %u %s", rows[selected].test->id, parameter);
             menu_run_pending = true;
@@ -2140,7 +2317,7 @@ int main(void)
         joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
         bool refresh = usb_command();
         unsigned page = selected / ACCU_PAGE_SIZE;
-        if (trace_view.data &&
+        if (trace_view.data && !trace_view.failure &&
                 (trace_view.generation != generation || rows[selected].test->id != trace_view.id))
             trace_view.data = NULL;
         if (choosing_parameters) {
@@ -2167,7 +2344,8 @@ int main(void)
                 trace_view.data = NULL;
             } else if (buttons.c_right)
                 trace_change_view();
-            else if (buttons.r && trace_action(rows[selected].test) && trace_action(rows[selected].test)->in_view)
+            else if (buttons.r && !trace_view.failure && trace_action(rows[selected].test) &&
+                     trace_action(rows[selected].test)->in_view)
                 rerun_with_trace(selected, true);
             else if (buttons.a)
                 trace_view.playing = !trace_view.playing;
@@ -2280,6 +2458,7 @@ int main(void)
                             suite_trace_generation) {
                         suite_trace_generation = 0;
                         suite_trace_next = 0;
+                        suite_failure_next = accu_failure_first();
                         advance_suite_trace();
                     } else if (!selected) {
                         results_view = EXPORT_TEXT;

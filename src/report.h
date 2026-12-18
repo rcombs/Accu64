@@ -76,5 +76,16 @@ void accu_trace_packet(uint8_t out[ACCU_PACKET_MAX], unsigned id, const uint8_t 
 int64_t accu_offset(const struct accu_result *);
 int64_t accu_outside(const struct accu_result *);
 const char *accu_kind_name(uint32_t kind);
+enum accu_skip_class accu_classify_skip(const struct accu_row *);
+
+static inline bool accu_row_failed(const struct accu_row *row)
+{
+    const struct accu_result *r = &row->result;
+    if (r->kind == ACCU_SKIPPED)
+        return accu_classify_skip(row) == ACCU_SKIP_UNEXPECTED;
+    return r->kind == ACCU_DIFFERENT || r->kind == ACCU_FAULT ||
+           (accu_has_timing(r) && accu_outside(r)) ||
+           (row->test->observation && r->kind != ACCU_OBSERVED && r->kind != ACCU_PENDING);
+}
 
 #endif

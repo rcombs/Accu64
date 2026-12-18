@@ -263,9 +263,30 @@ extern enum pending_wrap_profile accu_pending_wrap_profile;
 extern enum cache_short_profile accu_cache_short_profile;
 
 void accu_probe_clear(void);
+void accu_probe_begin(void);
 void accu_probe_capture_boot(unsigned id, const void *data, size_t bytes);
 void accu_probe_capture(unsigned id, const void *data, size_t bytes);
 const void *accu_probe_data(unsigned id, size_t *bytes);
+/* The current execution can export a packet under a shared fixture ID. */
+struct accu_raw_capture {
+    unsigned id;
+    const void *data;
+    size_t bytes;
+};
+struct accu_test;
+struct accu_raw_capture accu_probe_current(const struct accu_test *);
+
+struct accu_failure_trace {
+    struct accu_failure_trace *next;
+    uint32_t generation, argument, crc;
+    unsigned id, raw_id, kind;
+    size_t bytes;
+    uint8_t data[];
+};
+
+const struct accu_failure_trace *accu_failure_first(void);
+const struct accu_failure_trace *accu_failure_find(unsigned id);
+struct accu_failure_trace *accu_failure_reserve(unsigned id, size_t bytes, size_t budget);
 extern uint32_t accu_load_pipe_plan;
 bool accu_load_pipe_select_plan(uint32_t);
 
