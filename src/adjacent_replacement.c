@@ -243,7 +243,10 @@ static void score_phase(struct accu_result *result, unsigned pass, unsigned phas
         !((long_dirty->ri[0] | long_dirty->ri[1]) & 0x10000u);
     score_row(result, long_dirty, (struct range){9051, calibrated_age ? 9058 : 9057});
     const int32_t long_delta = (int32_t)long_dirty->clocks - (int32_t)long_clean->clocks;
-    accu_timing_check(result, long_delta, 4249, calibrated_age ? 4256 : 4255);
+    /* A matched 4801-clock clean control also gives a 4256-clock
+       difference at the ordinary 9057-clock dirty bound. */
+    const bool extra_clock = calibrated_age || long_clean->clocks == 4801;
+    accu_timing_check(result, long_delta, 4249, extra_clock ? 4256 : 4255);
     for (unsigned shape = 0; shape < SHAPES; ++shape) {
         const struct row *arms[SHAPE_ARMS];
         for (unsigned i = 0; i < SHAPE_ARMS; ++i) {
