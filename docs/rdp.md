@@ -10867,6 +10867,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 lcp4.z64 2425 1
 python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
 ```
 
+### LCP5 LoadBlock SP length steps
+
+Select **rdp.loadblock-sp-length-steps** (#2426) on an NTSC console
+with Expansion Pak. Parameter 1 runs 144 visits in reciprocal order.
+The SP uses the LCP3 worker and the LCP4 original donor address,
+`0x460000`, with a 512-byte stride and local destination `0x400`.
+The local sham and 320-byte read anchor a sweep through 120, 128,
+136, 144, 248, 256 and 264 bytes. Each row is within one 2 KiB page.
+The worker visits all 40 offer slots in every arm and records any
+slot extended by BUSY. Count and skip are zero. The length field is
+the number of bytes minus one, with eight-byte granularity. [SGI RSP Programmer’s Guide, DMA Addressing Bits](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=97)
+
+The crossed controls preserve the 2,048-byte uploads or their
+slot masks, warm or alternating clean CPU loads, and the visible
+halfline-192 END and release apertures. RI_LATENCY retains the
+programmed value, sampled once before the first visit and once after
+the last. Every arm verifies the last transferred DMEM prefix, its
+untouched suffix, donor and local guards, final addresses, and RDP
+output and ACK. The quiet visits measure settled TMEM and full-window
+CPU work. Separate visits move only the CPU deadline to near +3,000
+Count from release and preserve the actual close stamp and load count.
+
+The decoder subtracts the matching mask from the upload at each
+length. It then subtracts the local-SP arm to measure the SP effect
+for warm and refilling CPUs, and differences those two effects to
+remove the single pressures. Adjacent-length comparisons report the
+change for eight more bytes per descriptor in a common aperture.
+The measured change covers the whole 40-slot workload, with
+individual RI grants unobserved.
+
+Default uses eight quiet visits at local, 128 and 136 bytes. It scores
+the 128→136 warm and joint TMEM increases with the local mask and
+upload controls. The full sweep also scores the mask-adjusted
+256→264 increases. The smaller eight-byte steps and CPU progress
+deltas remain diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lcp5.z64 2426 1
+python3 -B tools/check_loadblock_pressure.py cold-a/mailbox.bin --check --rows
+```
+
 ### QRV1 queued draw row visibility
 
 Select **rdp.queued-draw-row-visibility** on demand or send `RUN 1547`
