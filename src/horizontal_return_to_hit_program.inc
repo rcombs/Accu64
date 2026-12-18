@@ -5,6 +5,12 @@
     .set noat
     .section .rodata.load_store_spacing_image,"a",@progbits
 
+    .macro rht_beam_read
+    mfc0    $t3,$9
+    lw      $t4,16($t2)
+    mfc0    $t5,$9
+    .endm
+
     .macro rht_dtags offset
     .irp addr,a0,a2
     cache   0x05,0($\addr)
@@ -75,9 +81,7 @@
     lui     $t2,0xa440
     li      $t8,RHT_WAIT_LIMIT
     mfc0    $t7,$9
-1:  mfc0    $t3,$9
-    lw      $t4,16($t2)
-    mfc0    $t5,$9
+1:  rht_beam_read
     andi    $t6,$t4,0x3fe
     .if \pre
     beq     $t6,$t1,.Lrpb_pre\@
@@ -93,9 +97,7 @@
 .Lrht_track\@:
     move    $s3,$t3
     move    $s5,$t4
-    mfc0    $t3,$9
-    lw      $t4,16($t2)
-    mfc0    $t5,$9
+    rht_beam_read
     andi    $t6,$t4,0x3fe
     bne     $t6,$t1,3f
      subu   $t9,$t5,$t7

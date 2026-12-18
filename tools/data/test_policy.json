@@ -1395,6 +1395,7 @@
     {"id": 2420, "name": "cpu.icache-victim-vs-prime (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2421, "name": "vi.register-load-use (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2422, "name": "vi.register-poll-stalls (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2423, "name": "cpu.dcache-maintenance.delta (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2423, "name": "cpu.dcache-maintenance.delta (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2424, "name": "cpu.clean-return-spacing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
