@@ -22,8 +22,10 @@ accu_rdp_short_tmem:
     sw      $s6,24($sp)
     sw      $s7,28($sp)
     move    $v1,$ra
+    /* The caller's retained pre-offer snapshot can evict this plan line.
+       Give the three CLOCK stamps their cached line before timing. */
     bgezal  $zero,1f
-     nop
+     lw     $t3,SHORT_CLOCK($a0)
 1:
     addiu   $v0,$ra,accu_rdp_short_tmem-1b
     addiu   $t0,$ra,accu_rdp_short_tmem_end-1b

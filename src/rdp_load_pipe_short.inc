@@ -56,6 +56,7 @@ struct short_report {
 
 ACCU_SCRATCH_CHECK(rdp_short_tmem_code, 0x400, 32);
 ACCU_SCRATCH_CHECK(rdp_short_tmem_plan, 0x60, 16);
+_Static_assert(SHORT_CLOCK / 16 == (SHORT_CLOCK + 8) / 16, "TMS1 CLOCK stamps share the warmed data line");
 ACCU_SCRATCH_BEFORE(rdp_short_tmem_code, rdp_short_tmem_plan);
 ACCU_SCRATCH_BEFORE(rdp_short_tmem_plan, probe_packet);
 _Static_assert(SOURCE + sizeof source_page <= (ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_rdp_short_tmem_code_OFFSET &&
