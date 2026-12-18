@@ -15,6 +15,32 @@ disabled, followed by fast recovery sweeps. Index timing, baseline memory
 observations and explicit refresh-contention groups retain their preceding
 clock setup.
 
+## Automatic refresh with zero vertical total
+
+NTSC Default test #2418 compares VI V_TOTAL 0 and 525 with CONTROL
+zero and automatic RI refresh enabled. It repeats the comparison at
+H_TOTAL 1023 and 3093, with both LEAP values equal to H_TOTAL. The
+four configurations run in forward and reverse order. The packet
+records the inherited ELF-entry V_TOTAL from the boot probe, the
+registers before the comparison and the restored state. The test
+leaves RI_REFRESH untouched.
+
+The fixed post-only sampler from #1230 brackets 17 observed BANK
+changes in each visit. It keeps the raw RI words, elapsed Count,
+timeout reason and consecutive edge brackets. The no-edge cutoff
+is 200 µs at 1023 and 400 µs at 3093, with a 5 ms cap per visit.
+The ROM requires
+progress and scores the shortest witnessed gap against the respective
+horizontal period. Polling can skip an opportunity, so longer gaps
+remain in the packet. This measures BANK readback while the picture is
+off. The RCP register definitions separate vertical, horizontal and
+LEAP settings. [Nintendo RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Use `RUN 2418` and `RAW 2418` for RVZ1. Decode the raw packet with
+`python3 -B tools/check_ri_refresh_vertical.py capture.bin --check`.
+The decoder reports zero-minus-525 shortest-gap brackets for each
+horizontal setting and reciprocal visit.
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
