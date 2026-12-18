@@ -82,11 +82,29 @@ in both orders.
 Each group reports disabled minimum/maximum, enabled minimum/maximum, and
 minimum/maximum paired enabled-minus-disabled differences, all in Count.
 Differences are signed. On NTSC with 8 MiB, the ROM scores the paired
-minimum and maximum against their own bands. CPU trials with refresh
+minimum and maximum against their own bands. The SP DMA grades bracket
+each paired difference from the last busy and first complete polls in both
+arms. Every pair must resolve a positive cost. The grade uses the feasible
+value nearest the center of the calibrated band for each extremum. The
+retained timestamps still give the raw poll endpoints. CPU trials with refresh
 enabled must witness bank transitions during the
 scored interval. Device trials retain the before/after bank parity: a zero
 does not mean no refresh, since an even number of transitions also yields
 zero. The bank edge before launch separately verifies that refresh runs.
+For SP DMA both visits use a rising BANK edge and a launch gate at
+`1024 + 64 × phase` Count after its upper timestamp. The ROM checks that
+the launch-age brackets overlap. The scratch sampler reads RI shortly
+before the gate, then waits for the tail of the transfer before polling
+SP_STATUS. It timestamps the last busy and first complete samples without
+another RI read. Default retains read phases 0 and 5 and write phases 0
+and 13, covering the short and long refresh costs from the full sweep.
+On the calibration console, each SP completion bracket was 26–28 Count
+wide, and the full-sweep maximum difference was bracketed by 307–361
+Count for reads and 310–365 Count for writes across two sweeps.
+The read minimum brackets from the full sweeps and the cold and warm
+compact cohorts span 247–309 Count. The 235–320 Count band grades this
+matched-phase minimum with the completion bracket. The old first-poll
+minimum was sensitive to where the transfer completed between status reads.
 Data and device completion checks must pass before any
 cohort is accepted; a failed witness produces an exact failure.
 
