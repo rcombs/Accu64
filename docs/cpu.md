@@ -2791,3 +2791,4 @@ Use `RUN 2419` and `RAW 2419` for the same guest packet over USB.
 The decoder's `--json` output includes each warm/miss pair, the
 change in miss-minus-hit at every added gap slot, and the four-SW
 interaction within the same visit and opening phase.
+[Original-console calibration](qualification/cpu.md#csw1-clean-allocating-sw-return-phase)

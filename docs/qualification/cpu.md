@@ -3589,3 +3589,53 @@ shuffled −3 Count #1443 deviation matches earlier original-console
 captures.
 The archive retains both complete integrated runs, the raw
 refresh comparison and the focused exact-main transcripts.
+
+## CSW1 clean allocating SW return phase
+
+The fixed #2419 worker measures 32 successive word-store allocations
+after clean replacements and repeats the same instructions with hits.
+The first SW and the three additional within-line SWs have separate
+one-store and equal-slot controls. Both orders cover six Count phases.
+The CPU and control addresses are listed in the [test description](../cpu.md#clean-allocating-word-store-return-phase).
+
+| Slots after each SW | Hit cycles | Clean-miss cycles | Miss minus hit |
+| ---: | ---: | ---: | ---: |
+| 0 | 65 | 1,249–1,250 | +1,184…+1,185 |
+| 1 | 66 | 1,250–1,251 | +1,184…+1,185 |
+| 2 | 98 | 1,297–1,298 | +1,199…+1,200 |
+| 3 | 130 | 1,344–1,346 | +1,214…+1,216 |
+| 4 | 162 | 1,346–1,347 | +1,184…+1,185 |
+| 5 | 194 | 1,393–1,394 | +1,199…+1,200 |
+| 6 | 226 | 1,440–1,442 | +1,214…+1,216 |
+| Four SWs per line | 257 | 1,441–1,442 | +1,184…+1,185 |
+| One SW total | 3 | 40–41 | +37…+38 |
+
+Adding three slots to gaps 1, 2 and 3 adds exactly 96 cycles
+in matched visits. With the hit cost subtracted, the recurring
+increments are +15…+16, +14…+16 and −31…−30 cycles across the
+32 lines. At equal slot count, four stores cost 127 additional
+cycles on hits and 96–97 on clean replacements, giving a signed
+interaction of −31…−30 cycles. This recovers the throughput step
+separately from the isolated return. The measurement leaves the
+exact admission and return edges unresolved.
+
+The addressed request SHA-256 is
+`b77119d4c7085a8d8eba3bf5c9ea201f5d7e5eaa70e67b4fd3f5f8917e1b422b`.
+The cold-scope ROM SHA-256 is
+`9691a7d48635ab688920774ea62fc2f0d9c68a353d6a7debc1da01d7aa9dbc8a`.
+Two direct NTSC SummerCart64 cold boots passed 216 visits each.
+The actual opening brackets span +672…+704 Count from the fresh
+line edge and the closing brackets end at +1,426 Count or earlier.
+The final ordered stamp is one Count after the close triplet.
+Raw packets are
+`fe24e51065075ddcc3523d34a95d84e36e5f0b1d76963811cdc212edf6664caf`
+and `d1e84edee9d9f69af0008092a7e11162b794565dcff7f4b7e2ff006f3e64fdd0`.
+
+Both selected engines under reference lock
+`e0b6a88e50c1758d246683c20e09bfc89a42af8ca7ffe9c86ac8e5168d4af9d0`
+preserve all 216 cache, data and aperture witnesses and every warm
+timing. Both measure 50 cycles to the isolated close, +9…+10
+relative to console. Ares raises the miss-minus-hit value by 31
+cycles at gap 1 and leaves it constant through gap 6. Mupen's
+miss-minus-hit value is constant at every gap. Their equal-slot
+four-SW interactions are −32 and 0 cycles, respectively.

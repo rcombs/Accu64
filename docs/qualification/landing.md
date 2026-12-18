@@ -6246,4 +6246,20 @@ The existing bands and payload checks remain in use. All three rows
 passed every full batch on the repaired CI ROM, which is archived
 with the USB reports and scope packets under its ROM digest.
 
+## CSW1 clean word-store return
+
+Candidate `1107cb96` on main `219ab04f` used pinned libdragon
+`e356bf3f56f7` with no exclusions. The integrated ROM SHA-256 is
+`2f6cf018c7157903ee64cd41f6e793b17bc2dbd39e736a6a819cfbd4d7df216d`.
+Qualified on original NTSC hardware with an Expansion Pak, direct
+SummerCart64 boot, four neutral controllers and an isolated 4 Kbit
+EEPROM seed.
+
+Cold Default, warm ALL and SHUFFLE 1 each reported 1,386 rows with
+256 expected skips and zero failures. All 1,385 existing verdicts
+match the archived exact-main qualification. The focused #2419
+repeat passed 216 visits and took 125.46 ms between guarded progress
+markers. The host suite ran 170 checks with nine optional skips.
+[CSW1 calibration](cpu.md#csw1-clean-allocating-sw-return-phase)
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
