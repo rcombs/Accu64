@@ -201,7 +201,7 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484334 }; /* OHS4 / OHC4 */
+enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484335 }; /* OHS4 / OHC5 */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
@@ -210,6 +210,7 @@ static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952, [OVERLONG_LATE] = 992, 1032, 1312,
 };
 static const uint32_t onset_delays[] = {232, 472, 832, [ONSET_LATE] = 992};
+static const uint8_t overlong_compact_gates[] = {0, 1, OVERLONG_GATE};
 static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
@@ -227,8 +228,9 @@ enum {
     OVERLONG_ONSET = OVERLONG_GATES * STATES * ONSET_DELAYS,
     OVERLONG_PER_VISIT = OVERLONG_STEADY + ONSET_LINES * OVERLONG_ONSET,
     OVERLONG_TRIALS = VISITS * OVERLONG_PER_VISIT,
+    OVERLONG_COMPACT_GATES = sizeof overlong_compact_gates / sizeof *overlong_compact_gates,
     OVERLONG_CUTS = sizeof overlong_compact / sizeof *overlong_compact,
-    OVERLONG_COMPACT_TRIALS = VISITS * OVERLONG_GATES * OVERLONG_CUTS,
+    OVERLONG_COMPACT_TRIALS = VISITS * OVERLONG_COMPACT_GATES * OVERLONG_CUTS,
 };
 struct refresh_cut {
     uint32_t low, value, high;
@@ -673,11 +675,12 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
 {
     /* The aperture advances within each field, with gate order reciprocal. */
     for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned m = 0; m < OVERLONG_GATES; ++m) {
-            const unsigned mode = visit ? OVERLONG_GATES - 1 - m : m;
+        for (unsigned m = 0; m < OVERLONG_COMPACT_GATES; ++m) {
+            const unsigned gate_slot = visit ? OVERLONG_COMPACT_GATES - 1 - m : m;
+            const unsigned mode = overlong_compact_gates[gate_slot];
             for (unsigned i = 0; i < OVERLONG_CUTS; ++i) {
                 const struct overlong_cut *const cut = &overlong_compact[i];
-                const unsigned index = (visit * OVERLONG_GATES + mode) * OVERLONG_CUTS + i;
+                const unsigned index = (visit * OVERLONG_COMPACT_GATES + gate_slot) * OVERLONG_CUTS + i;
                 measure_overlong_arm(report, index, mode, cut->state, cut->age, cut->line, !i);
                 if (i && !overlong_rows[index].row.failure && !overlong_rows[index - 1].row.failure) {
                     const uint32_t ticks = overlong_rows[index].row.timing.edge_hi -
@@ -744,7 +747,7 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
     if (expected == OVERLONG_COMPACT_TRIALS) {
         /* A single polled beam edge can land on the shoulder of the
          * service peak. Sample a second age earlier in the same field. */
-        const unsigned stride = OVERLONG_GATE * OVERLONG_CUTS;
+        const unsigned stride = (OVERLONG_COMPACT_GATES - 1) * OVERLONG_CUTS;
         const unsigned rows = expected / VISITS;
         const int32_t early = overlong_peak(rows, stride + COMPACT_EARLY, COMPACT_EARLY);
         const int32_t late = overlong_peak(rows, stride + COMPACT_LATE, COMPACT_LATE);

@@ -18,6 +18,7 @@ GATES = {"closed": 0, "earlier": 0x002c02ac, "nominal": 0x006c02ec, "later": 0x0
 DELAYS = (152, 192, 232, 272, 312, 352, 392, 432, 472, 512, 592, 672, 832, 992, 1312, 1632, 2272)
 CASES = tuple(product(range(2), GATES, STATES, DELAYS))
 OVERLONG_GATES = {"closed": 0, "inside": 0x00ac0305, "outside": 0x00ac0306, "overlong": 0x00ac032c}
+COMPACT_GATES = {name: gate for name, gate in OVERLONG_GATES.items() if name != "outside"}
 OVERLONG_DELAYS = (152, 232, 312, 392, 472, 592, 672, 832, 952, 992, 1032, 1312)
 ONSET_LINES = (36, 38, 40)
 ONSET_DELAYS = (232, 472, 832, 992)
@@ -32,6 +33,7 @@ LAYOUTS = {
     b"OHC2": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC3": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC4": (OVERLONG_GATES, (), struct.Struct(">33I")),
+    b"OHC5": (COMPACT_GATES, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -42,9 +44,9 @@ def decode(raw):
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
     onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4")
-    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4")
+    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4", b"OHC5")
     reset = raw[:4] in (b"OHS3", b"OHS4") or compact
-    cuts = COMPACT_PHASES if raw[:4] == b"OHC4" else COMPACT_CUTS
+    cuts = COMPACT_PHASES if raw[:4] in (b"OHC4", b"OHC5") else COMPACT_CUTS
     if compact:
         arms = tuple((line, gate, state, age)
                      for gate, (line, state, age) in product(gates, cuts))
@@ -63,7 +65,7 @@ def decode(raw):
         failures = [(case, words[0]) for case, words in zip(
                     cases, record.iter_unpack(raw[HEADER.size:]), strict=True) if words[0]]
         raise ValueError(f"First-store setup or guards {failed:#x}, {complete}/{len(cases)} arms, {failures[:5]}")
-    if gates == OVERLONG_GATES and vi[12:14] != [512, 1024]:
+    if gates != GATES and vi[12:14] != [512, 1024]:
         raise ValueError("Overlong gate scale changed")
 
     rows = []
@@ -76,7 +78,7 @@ def decode(raw):
             raise ValueError(f"{visit}/{gate}/{state}/{delay}: invalid first-store stamp")
         row.update(first_store=first, first_store_stamp=first_stamp,
                    first_store_from_edge=[age + first for age in row["opening"]])
-        if gates == OVERLONG_GATES:
+        if gates != GATES:
             before, after = words[23:26], words[26:29]
             if (not before[1] & 0x20000 or (before[1] ^ after[1]) & ~0x10000
                     or not 0 < elapsed(before[2], before[0]) < 256
@@ -119,17 +121,15 @@ def pairs(samples, controls):
 
 def contrasts(report):
     measurements = {}
-    if report.get("gates") == OVERLONG_GATES:
-        gates, anchor = OVERLONG_GATES, "inside"
-    else:
-        gates, anchor = GATES, "nominal"
+    gates = report.get("gates", GATES)
+    anchor = "nominal" if gates == GATES else "inside"
     for line in sorted({row.get("line", 384) for row in report["rows"]}):
         groups = visits(report, line)
         cohorts = sorted({(state, age) for _, state, age in groups})
         label = "" if line == 384 else f"line-{line}/"
         for mode, (state, phase) in product(tuple(gates)[1:], cohorts):
             controls = ("closed",) if mode == anchor else ("closed", anchor)
-            if mode == "overlong":
+            if mode == "overlong" and "outside" in gates:
                 controls += ("outside",)
             for control in controls:
                 measurements[f"{label}{mode}-minus-{control}/{state}/{phase}"] = pairs(
@@ -154,7 +154,7 @@ def distribution(report):
 
 
 def timing_issues(report, refs):
-    if report.get("gates") == OVERLONG_GATES:
+    if report.get("gates", GATES) != GATES:
         issues = []
         for row in report["rows"]:
             if row["state"] == "warm":
