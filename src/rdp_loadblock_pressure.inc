@@ -6,7 +6,7 @@
 #include "rdp_test.h"
 #include "rdp_vi.h"
 #include "scratch_code.h"
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
 #include "test_policy.h"
 #endif
 
@@ -19,7 +19,9 @@ extern const uint32_t accu_lcp_rsp_first[];
 #endif
 
 enum {
-#if defined(ACCU_LCP_SP_PLACEMENT)
+#if defined(ACCU_LCP_SP_LENGTH)
+    TEST_ID = 2426, MAGIC = 0x4c435035, VERSION = 1, SHAPES = 1, ROW_BYTES = 336, /* LCP5 */
+#elif defined(ACCU_LCP_SP_PLACEMENT)
     TEST_ID = 2425, MAGIC = 0x4c435034, VERSION = 1, SHAPES = 1, ROW_BYTES = 336, /* LCP4 */
 #elif defined(ACCU_LCP_CPU_SPACING)
     TEST_ID = 1549, MAGIC = 0x4c435033, VERSION = 2, SHAPES = 1, ROW_BYTES = 328, /* LCP3 */
@@ -45,8 +47,11 @@ enum { SP_LOCAL, SP_READ, SP_ALTERNATE, SP_DENSE, SP_MODES };
 enum { SP_LOCAL, SP_READ, SP_WRITE, SP_MODES };
 #endif
 enum { QUIET, CURRENT, IRQ, MID_TMEM, SP_START, SP_END,
+#ifdef ACCU_LCP_PROGRESS
+    EARLY_CPU,
+#endif
 #ifdef ACCU_LCP_SP_PLACEMENT
-    EARLY_CPU, LATE_CPU,
+    LATE_CPU,
 #endif
     OBSERVERS
 };
@@ -57,21 +62,37 @@ _Static_assert(LCP_LW_PER_BLOCK == 8, "LCP3 executes one complete link cycle per
 #else
 enum { CPU_MODES = 2, SP_TREATMENTS = SP_MODES };
 #endif
-#ifdef ACCU_LCP_SP_PLACEMENT
+#if defined(ACCU_LCP_PROGRESS)
 enum {
-    DONOR_BASE = 0x240000, DONOR_TEXTURE = 0x560000, DONOR_BYTES = LCP_SP_COUNT * SCA_SOURCE_STEP,
-    EARLY_AGE = LCP_SP_AGE + 3000, LATE_AGE = LCP_SP_AGE + 8200,
-    FULL_MATRIX = 1, ACTIVE_CPU_MODES = CPU_FULL + 1,
+    DONOR_BYTES = LCP_SP_COUNT * SCA_SOURCE_STEP, EARLY_AGE = LCP_SP_AGE + 3000,
+    FULL_MATRIX = 1, ACTIVE_CPU_MODES = CPU_FULL + 1, SCAN_CHECK_VISITS = 8,
+    SCAN_HASH = 0x73ef1bc5, /* FNV-1a of the generated 320x240 scanout words. */
 };
+#ifdef ACCU_LCP_SP_LENGTH
+enum { LEN_LOCAL, LEN_120, LEN_128, LEN_136, LEN_144, LEN_248, LEN_256, LEN_264, LEN_320, LENGTHS };
+static const unsigned sp_lengths[LENGTHS] = {
+    [LEN_LOCAL] = 0, [LEN_120] = 120, [LEN_128] = 128, [LEN_136] = 136, [LEN_144] = 144,
+    [LEN_248] = 248, [LEN_256] = 256, [LEN_264] = 264, [LEN_320] = SCA_READ_BYTES,
+};
+enum {
+    LENGTH_OBSERVERS = 2,
+    COHORT = 2 * ACTIVE_CPU_MODES * LENGTH_OBSERVERS,
+    PER_VISIT = LENGTHS * COHORT, ROWS = 2 * PER_VISIT, COMPACT_ROWS = 8,
+};
+_Static_assert(SCA_READ_BYTES == 320 && (120 | 128 | 136 | 144 | 248 | 256 | 264 | 320) % 8 == 0 &&
+    (SCA_SOURCE & 0x7ff) == 0 && 0x800 % SCA_SOURCE_STEP == 0 && SCA_READ_BYTES < SCA_SOURCE_STEP,
+    "LCP5 aligned, in-page single rows with one unchanged donor stride");
+#else
+enum { DONOR_BASE = 0x240000, DONOR_TEXTURE = 0x560000, LATE_AGE = LCP_SP_AGE + 8200 };
 static const unsigned donors[] = {SCA_SOURCE, DONOR_BASE, DONOR_TEXTURE};
 enum {
     COHORT = 2 * ACTIVE_CPU_MODES * SP_TREATMENTS * OBSERVERS,
     PLACEMENTS = sizeof donors / sizeof *donors, PER_VISIT = PLACEMENTS * COHORT, ROWS = 2 * PER_VISIT,
-    COMPACT_ROWS = 2 * PLACEMENTS + 2, SCAN_CHECK_VISITS = 8,
-    SCAN_HASH = 0x73ef1bc5, /* FNV-1a of the generated 320x240 scanout words. */
+    COMPACT_ROWS = 2 * PLACEMENTS + 2,
 };
+#endif
 _Static_assert(SCAN_WORDS % SCAN_CHECK_VISITS == 0 && ROWS % SCAN_CHECK_VISITS == 0 &&
-    COMPACT_ROWS % SCAN_CHECK_VISITS == 0, "LCP4 scan guard covers the entire buffer");
+    COMPACT_ROWS % SCAN_CHECK_VISITS == 0, "LoadBlock scan guard covers the entire buffer");
 extern const uint32_t accu_lcp_cpu_deadline[];
 #else
 enum { PER_VISIT = SHAPES * 2 * CPU_MODES * SP_TREATMENTS * OBSERVERS, ROWS = 2 * PER_VISIT };
@@ -103,8 +124,13 @@ struct row {
 #ifdef ACCU_LCP_CPU_SPACING
     uint32_t miss_slots, cpu_refills, cpu_period;
 #endif
-#ifdef ACCU_LCP_SP_PLACEMENT
-    uint32_t donor, donor_guard;
+#if defined(ACCU_LCP_SP_LENGTH)
+    uint32_t sp_bytes;
+#elif defined(ACCU_LCP_SP_PLACEMENT)
+    uint32_t donor;
+#endif
+#ifdef ACCU_LCP_PROGRESS
+    uint32_t donor_guard;
 #endif
 };
 
@@ -114,8 +140,13 @@ struct packet {
     uint32_t sampler, sampler_bytes, end_offer_pc, cpu_lw_pc, rsp_start, rsp_offer, rsp_break;
     uint32_t cpu_a, cpu_hot, cpu_alias, sp_source, sp_dest, groups, descriptors;
     uint32_t phase, end_age, release_age, sample_step, stop_age, vi[8];
-#ifdef ACCU_LCP_SP_PLACEMENT
-    uint32_t elapsed, early_age, late_age;
+#ifdef ACCU_LCP_PROGRESS
+    uint32_t elapsed, early_age;
+#endif
+#if defined(ACCU_LCP_SP_LENGTH)
+    uint32_t ri_latency_before, ri_latency_after;
+#elif defined(ACCU_LCP_SP_PLACEMENT)
+    uint32_t late_age;
 #endif
     struct row rows[ROWS];
 };
@@ -129,6 +160,9 @@ static volatile uint32_t *const dmem = (void *)0xa4000000;
 static volatile uint32_t *const imem = (void *)0xa4001000;
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile const uint32_t *const ri = (void *)0xa4700010;
+#ifdef ACCU_LCP_SP_LENGTH
+static volatile const uint32_t *const ri_latency = (void *)0xa4700014;
+#endif
 static volatile const uint32_t *const ai = (void *)0xa4500000;
 static volatile const uint32_t *const pi = (void *)0xa4600010;
 static volatile const uint32_t *const si = (void *)0xa4800018;
@@ -149,7 +183,9 @@ _Static_assert(sizeof(struct clock) == LCP_CLOCK_BYTES && offsetof(struct clock,
     offsetof(struct clock, last) == LCP_NEGATIVE && offsetof(struct clock, first_hit) == LCP_POSITIVE &&
     offsetof(struct clock, tags_open) == LCP_OPEN_TAG && offsetof(struct clock, tags_close) == LCP_CLOSE_TAG &&
     sizeof(struct row) == ROW_BYTES &&
-#ifdef ACCU_LCP_SP_PLACEMENT
+#if defined(ACCU_LCP_SP_LENGTH)
+    offsetof(struct packet, rows) == 180 &&
+#elif defined(ACCU_LCP_SP_PLACEMENT)
     offsetof(struct packet, rows) == 176 &&
 #else
     offsetof(struct packet, rows) == 164 &&
@@ -383,11 +419,9 @@ static uint32_t sp_word(unsigned group, unsigned word)
     return 0x367e194du ^ (group * 0x13579bdfu) ^ (word * 0x01000101u);
 }
 
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
 static void seed_donor(unsigned base)
 {
-    /* Only SP_DRAM_ADDR changes. Ultra64 Programmer's Manual, RSP Register
-     * Descriptions: RD_LEN supplies length, count and skip independently. */
     fill_backing(base, DONOR_BYTES / 4, GUARD);
     for (unsigned i = 0; i < LCP_SP_COUNT; ++i)
         for (unsigned j = 0; j < SCA_READ_BYTES / 4; ++j)
@@ -397,7 +431,7 @@ static void seed_donor(unsigned base)
 static uint32_t donor_guard(unsigned base)
 {
     const volatile uint32_t *const data = ram(base);
-    uint32_t mismatch = (data[-1] ^ GUARD) | (data[DONOR_BYTES / 4] ^ GUARD);
+    uint32_t mismatch = (*ram(base - 4) ^ GUARD) | (data[DONOR_BYTES / 4] ^ GUARD);
     for (unsigned i = 0; i < LCP_SP_COUNT; ++i)
         for (unsigned j = 0; j < SCA_SOURCE_STEP / 4; ++j)
             mismatch |= data[i * (SCA_SOURCE_STEP / 4) + j] ^
@@ -415,6 +449,18 @@ static unsigned sp_source(const struct row *r)
     return SCA_SOURCE;
 #endif
 }
+
+#ifdef ACCU_LCP_CADENCE
+static unsigned sp_read_bytes(const struct row *r)
+{
+#ifdef ACCU_LCP_SP_LENGTH
+    return r->sp_bytes ? r->sp_bytes : SCA_READ_BYTES;
+#else
+    (void)r;
+    return SCA_READ_BYTES;
+#endif
+}
+#endif
 
 #ifdef ACCU_LCP_CADENCE
 static bool active_slot(unsigned mode, unsigned slot)
@@ -442,7 +488,9 @@ static void stage_sp(const struct row *r)
     *pc = SCA_RSP_PC;
     dmem[LCP_SP_ARG_DRAM / 4] = sp_source(r);
     dmem[LCP_SP_ARG_LOCAL / 4] = SCA_RSP_READ_LOCAL;
-    dmem[LCP_SP_ARG_LEN / 4] = SCA_READ_BYTES - 1;
+    /* RSP Programmer's Guide, DMA Addressing Bits: length is encoded as
+     * bytes minus one. Count and skip stay zero for every incoming row. */
+    dmem[LCP_SP_ARG_LEN / 4] = sp_read_bytes(r) - 1;
     dmem[LCP_SP_ARG_STRIDE / 4] = SCA_SOURCE_STEP;
     dmem[LCP_SP_READS / 4] = 0;
 #else
@@ -474,19 +522,21 @@ static void sp_data(struct row *r)
     }
     const unsigned last = reads ? reads - 1 : 0;
     const bool read = reads != 0, write = false;
+    const unsigned bytes = sp_read_bytes(r);
     if (r->sp_reads != reads)
         r->flags |= BAD_SP;
 #else
     const bool read = r->dma == SP_READ;
     const bool write = r->dma == SP_WRITE;
     const unsigned last = read ? LCP_SP_COUNT - 1 : 0;
+    const unsigned bytes = SCA_READ_BYTES;
     uint32_t expected_sum = 0;
 #endif
     volatile const uint32_t *const local = dmem + SCA_RSP_READ_LOCAL / 4;
     r->sp_hash = hash(local, SCA_READ_BYTES / 4);
     r->sp_guards = (local[-1] ^ GUARD) | (local[SCA_READ_BYTES / 4] ^ GUARD);
     for (unsigned i = 0; i < SCA_READ_BYTES / 4; ++i)
-        r->sp_guards |= local[i] ^ sp_word(last, i);
+        r->sp_guards |= local[i] ^ sp_word(i < bytes / 4 ? last : 0, i);
     for (unsigned i = 0; i < LCP_SP_COUNT; ++i) {
 #ifndef ACCU_LCP_CADENCE
         expected_sum += sp_word(read ? i : 0, 0);
@@ -503,8 +553,8 @@ static void sp_data(struct row *r)
         r->sp_count != LCP_SP_COUNT)
         r->flags |= BAD_SP;
     if (read &&
-            (r->sp_mem != SCA_RSP_READ_LOCAL + SCA_READ_BYTES || r->sp_rd != 0xff8 ||
-                 r->sp_dram != sp_source(r) + last * SCA_SOURCE_STEP + SCA_READ_BYTES))
+            (r->sp_mem != SCA_RSP_READ_LOCAL + bytes || r->sp_rd != 0xff8 ||
+                 r->sp_dram != sp_source(r) + last * SCA_SOURCE_STEP + bytes))
         r->flags |= BAD_SP;
     if (write && (r->sp_mem != SCA_RSP_WRITE_LOCAL + SCA_SHORT_BYTES || r->sp_wr != 0xff8 ||
                   r->sp_dram != SCA_DEST + (LCP_SP_COUNT - 1) * SCA_DEST_STEP + SCA_SHORT_BYTES))
@@ -583,11 +633,13 @@ static bool cpu_data(struct row *r)
 
 static unsigned stop_age(unsigned observer)
 {
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
     if (observer == EARLY_CPU)
         return EARLY_AGE;
+#ifdef ACCU_LCP_SP_PLACEMENT
     if (observer == LATE_CPU)
         return LATE_AGE;
+#endif
 #else
     (void)observer;
 #endif
@@ -684,9 +736,16 @@ static void capture(struct row *r, const struct packet *p)
         r->flags |= BAD_DP;
     if (!cpu_data(r))
         r->flags |= BAD_CPU;
+#ifdef ACCU_LCP_SP_LENGTH
+    /* The post-return status must still show the resident RSP in flight.
+     * These observations follow the last measured CPU load. */
+    if (r->observer == EARLY_CPU &&
+        ((r->close_mi & MI_SP) || (r->close_sp & 0x83) != SP_STATUS_SIG0))
+        r->flags |= BAD_PHASE;
+#endif
     sp_data(r);
-#ifdef ACCU_LCP_SP_PLACEMENT
-    r->donor_guard = donor_guard(r->donor);
+#ifdef ACCU_LCP_PROGRESS
+    r->donor_guard = donor_guard(sp_source(r));
     if (r->donor_guard)
         r->flags |= BAD_DATA;
 #endif
@@ -697,7 +756,7 @@ static void capture(struct row *r, const struct packet *p)
     for (unsigned i = 0; i < r->bytes / 4; ++i)
         r->source_guard |= src[i] ^ UPLOAD_WORD;
     r->source_hash = hash(src, r->bytes / 4);
-#ifndef ACCU_LCP_SP_PLACEMENT
+#ifndef ACCU_LCP_PROGRESS
     r->scan_hash = hash(UncachedAddr(SCAN), SCAN_WORDS);
 #endif
     if (r->source_guard ||
@@ -708,7 +767,14 @@ static void capture(struct row *r, const struct packet *p)
 
 static struct row plan(unsigned visit, unsigned arm)
 {
-#ifdef ACCU_LCP_SP_PLACEMENT
+#if defined(ACCU_LCP_SP_LENGTH)
+    const unsigned bytes = sp_lengths[arm / COHORT];
+    arm %= COHORT;
+    return (struct row){.visit = visit, .observer = arm % LENGTH_OBSERVERS ? EARLY_CPU : QUIET,
+        .dma = bytes ? SP_READ : SP_LOCAL, .clean = arm / LENGTH_OBSERVERS % ACTIVE_CPU_MODES,
+        .upload = arm / (LENGTH_OBSERVERS * ACTIVE_CPU_MODES), .bytes = 2048, .dxt = 256,
+        .source = PAGE + 0x1c8, .sp_bytes = bytes};
+#elif defined(ACCU_LCP_SP_PLACEMENT)
     const unsigned donor = donors[arm / COHORT];
     arm %= COHORT;
     return (struct row){.visit = visit, .observer = arm % OBSERVERS, .donor = donor,
@@ -756,7 +822,7 @@ static bool matched_phase(const struct packet *p)
     return true;
 }
 
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
 static void install_sampler(unsigned bytes, unsigned age)
 {
     accu_install_code(CPU, accu_lcp_cpu, bytes);
@@ -772,6 +838,15 @@ static void install_sampler(unsigned bytes, unsigned age)
 
 static unsigned compact_arm(unsigned index)
 {
+#ifdef ACCU_LCP_SP_LENGTH
+    /* Run both pressures at the first boundary and the local control.
+     * The last two quiet arms are the masked local CPU controls. */
+    static const unsigned selected[] = {LEN_LOCAL, LEN_128, LEN_136};
+    if (index >= 2 * (sizeof selected / sizeof *selected))
+        return (index - 2 * (sizeof selected / sizeof *selected)) * LENGTH_OBSERVERS;
+    return selected[index / ACTIVE_CPU_MODES] * COHORT + COHORT / 2 +
+        index % ACTIVE_CPU_MODES * LENGTH_OBSERVERS;
+#else
     const unsigned full_local = CPU_FULL * SP_TREATMENTS * OBSERVERS;
     const unsigned upload = COHORT / 2;
     if (index == COMPACT_ROWS - 2)
@@ -779,10 +854,58 @@ static unsigned compact_arm(unsigned index)
     if (index == COMPACT_ROWS - 1)
         return upload;
     return index / SP_TREATMENTS * COHORT + upload + full_local + index % SP_TREATMENTS * OBSERVERS;
+#endif
 }
 #endif
 
-#if defined(ACCU_LCP_SP_PLACEMENT)
+#if defined(ACCU_LCP_SP_LENGTH)
+static void score(const struct packet *p, struct accu_result *result)
+{
+    /* NTSC reciprocal pilot: 128→136 added 332–356 warm and 1118–1414
+     * joint TMEM ticks. The 256→264 holdout added 250–430 and 1386–1400.
+     * Grade those continuation steps. Leave the smaller neighbors and
+     * CPU progress cuts as signed measurements. */
+    static const struct {
+        unsigned lower, upper;
+        struct range sp_only, joint;
+    } steps[] = {
+        {LEN_128, LEN_136, {180, 520}, {700, 1800}},
+        {LEN_256, LEN_264, {120, 600}, {900, 1850}},
+    };
+    const bool full = p->count != p->per_visit;
+    for (unsigned visit = 0; visit < p->count / p->per_visit; ++visit) {
+        int32_t ticks[LENGTHS][ACTIVE_CPU_MODES][2] = {0};
+        for (unsigned i = 0; i < p->per_visit; ++i) {
+            const struct row *const r = &p->rows[visit * p->per_visit + i];
+            if (r->observer != QUIET)
+                continue;
+            const uint32_t tmem = (r->tmem_after - r->tmem_before) & TMEM_MASK;
+            if (!r->upload)
+                accu_timing_check(result, tmem, 0, 0);
+            else if (r->clean == CPU_WARM && r->dma == SP_LOCAL)
+                accu_timing_check(result, tmem, 3300, 4200);
+            for (unsigned length = 0; length < LENGTHS; ++length)
+                if (r->sp_bytes == sp_lengths[length]) {
+                    ticks[length][r->clean][r->upload] = tmem;
+                    break;
+                }
+        }
+        const unsigned count = full ? sizeof steps / sizeof *steps : 1;
+        for (unsigned i = 0; i < count; ++i) {
+            const int32_t (*before)[2] = ticks[steps[i].lower];
+            const int32_t (*after)[2] = ticks[steps[i].upper];
+            /* In Default the active masks are omitted. The warm and full
+             * local mask controls still grade the zero-TMEM witness. */
+            const int32_t warm = (after[CPU_WARM][1] - after[CPU_WARM][0]) -
+                                 (before[CPU_WARM][1] - before[CPU_WARM][0]);
+            const int32_t refilling = (after[CPU_FULL][1] - after[CPU_FULL][0]) -
+                                      (before[CPU_FULL][1] - before[CPU_FULL][0]);
+            accu_timing_check(result, warm, steps[i].sp_only.lo, steps[i].sp_only.hi);
+            accu_timing_check(result, refilling - warm, steps[i].joint.lo, steps[i].joint.hi);
+        }
+    }
+}
+#elif defined(ACCU_LCP_SP_PLACEMENT)
 static void score(const struct packet *p, struct accu_result *result)
 {
     /* Reciprocal NTSC scout bands, in TMEM ticks and completed CPU loads.
@@ -926,7 +1049,7 @@ static void loadblock_pressure(struct accu_result *result)
         return;
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
     const uint32_t begin = TICKS_READ();
     const bool full = accu_test_argument() == FULL_MATRIX;
     const unsigned total = full ? ROWS : COMPACT_ROWS;
@@ -944,8 +1067,11 @@ static void loadblock_pressure(struct accu_result *result)
         .cpu_a = CPU_A, .cpu_hot = CPU_HOT, .cpu_alias = CPU_ALIAS, .sp_source = SCA_SOURCE, .sp_dest = SCA_DEST,
         .groups = GROUPS, .descriptors = LCP_SP_COUNT, .phase = LCP_LINE, .end_age = LCP_END_AGE,
         .release_age = LCP_SP_AGE, .sample_step = LCP_SAMPLE_STEP, .stop_age = LCP_STOP_AGE,
+#ifdef ACCU_LCP_PROGRESS
+        .early_age = EARLY_AGE,
+#endif
 #ifdef ACCU_LCP_SP_PLACEMENT
-        .early_age = EARLY_AGE, .late_age = LATE_AGE,
+        .late_age = LATE_AGE,
 #endif
     };
 #ifdef ACCU_LCP_CADENCE
@@ -962,13 +1088,16 @@ static void loadblock_pressure(struct accu_result *result)
     for (unsigned i = 0; i < SCAN_WORDS; ++i)
         SCAN[i] = 0x39cf39cf ^ ((i & 15) << 17);
     data_cache_hit_writeback(SCAN, SCAN_WORDS * 4);
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
     uint32_t scan_hash = 2166136261u;
 #else
     const uint32_t scan_hash = hash(UncachedAddr(SCAN), SCAN_WORDS);
 #endif
     fill_backing(RESIDENT, 4096 / 4, RESIDENT_WORD);
-#ifdef ACCU_LCP_SP_PLACEMENT
+#if defined(ACCU_LCP_SP_LENGTH)
+    seed_donor(SCA_SOURCE);
+    p->ri_latency_before = *ri_latency;
+#elif defined(ACCU_LCP_SP_PLACEMENT)
     for (unsigned i = 0; i < sizeof donors / sizeof *donors; ++i)
         seed_donor(donors[i]);
 #else
@@ -987,14 +1116,14 @@ static void loadblock_pressure(struct accu_result *result)
     for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
         p->vi[i] = vi[regs[i]];
     accu_install_code(CPU, accu_lcp_cpu, p->sampler_bytes);
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
     unsigned installed_age = LCP_STOP_AGE;
 #endif
     for (unsigned i = 0; i < total; ++i) {
         const unsigned visit = i / per_visit, index = i % per_visit;
         struct row *const r = &p->rows[p->completed++];
         const unsigned arm = visit ? per_visit - 1 - index : index;
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
         *r = plan(visit, full ? arm : compact_arm(arm));
         const unsigned age = stop_age(r->observer);
         if (age != installed_age) {
@@ -1005,7 +1134,7 @@ static void loadblock_pressure(struct accu_result *result)
         *r = plan(visit, arm);
 #endif
         capture(r, p);
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
         /* Verify the whole immutable scanout array over eight consecutive
          * visits so hashing does not skip the next field. */
         const unsigned slice = i % SCAN_CHECK_VISITS, words = SCAN_WORDS / SCAN_CHECK_VISITS;
@@ -1027,8 +1156,14 @@ static void loadblock_pressure(struct accu_result *result)
     }
     if (!p->flags && p->completed == p->count && !matched_phase(p))
         p->flags |= BAD_PHASE;
+#ifdef ACCU_LCP_SP_LENGTH
+    /* Sample RI only outside the launch and completion paths. */
+    p->ri_latency_after = *ri_latency;
+    if (p->ri_latency_before != p->ri_latency_after)
+        p->flags |= BAD_SETUP;
+#endif
 done:
-#ifdef ACCU_LCP_SP_PLACEMENT
+#ifdef ACCU_LCP_PROGRESS
     p->elapsed = TICKS_READ() - begin;
 #endif
     C0_WRITE_STATUS(status);
@@ -1041,7 +1176,19 @@ done:
     }
 }
 
-#if defined(ACCU_LCP_SP_PLACEMENT)
+#if defined(ACCU_LCP_SP_LENGTH)
+static const struct accu_parameter_range ranges[] = {
+    {FULL_MATRIX, FULL_MATRIX, 1, "Reciprocal DMA length sweep with early CPU progress"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_2426 = {.parameters = &parameters};
+
+ACCU_TEST_TABLE(accu_rdp_loadblock_sp_length_tests) = {
+    ACCU_EXPANSION_TEST(TEST_ID, "rdp.loadblock-sp-length-steps", loadblock_pressure,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2426),
+    {0},
+};
+#elif defined(ACCU_LCP_SP_PLACEMENT)
 static const struct accu_parameter_range ranges[] = {
     {FULL_MATRIX, FULL_MATRIX, 1, "Reciprocal donor placement and independent CPU progress"},
 };

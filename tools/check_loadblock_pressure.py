@@ -29,6 +29,7 @@ ROW_NAMES = (
 ).split()
 HEADER = Struct(">4s40I")
 PLACEMENT_HEADER = Struct(">4s43I")
+LENGTH_HEADER = Struct(">4s44I")
 ROW = Struct(">78I")
 PILOT_ROW = Struct(">72I")
 CADENCE_ROW = Struct(">79I")
@@ -39,6 +40,8 @@ PILOT_FIELDS = {"tmem_at_close", "close_mi", "close_dp", "close_sp", "drain_lo",
 OBSERVERS = ("quiet", "current", "irq", "mid-tmem", "sp-start", "sp-end")
 PLACEMENT_OBSERVERS = (*OBSERVERS, "early-cpu", "late-cpu")
 PLACEMENTS = (0x460000, 0x240000, 0x560000)
+SP_LENGTHS = (0, 120, 128, 136, 144, 248, 256, 264, 320)
+LENGTH_OBSERVERS = ("quiet", "early-cpu")
 DMA = ("local", "read", "write")
 CADENCES = ("local", "read", "alternate", "dense")
 CPU_SPACING = ("warm", "full", "half-even", "quarter-even", "half-clustered")
@@ -64,10 +67,17 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("Short LoadBlock pressure header")
     placement = data.startswith(b"LCP4")
-    header = PLACEMENT_HEADER if placement else HEADER
+    length = data.startswith(b"LCP5")
+    if length:
+        header = LENGTH_HEADER
+        header_names = (*HEADER_NAMES, "elapsed", "early_age", "ri_latency_before", "ri_latency_after")
+    elif placement:
+        header = PLACEMENT_HEADER
+        header_names = (*HEADER_NAMES, "elapsed", "early_age", "late_age")
+    else:
+        header, header_names = HEADER, HEADER_NAMES
     if len(data) < header.size:
-        raise ValueError("Short LCP4 placement header")
-    header_names = (*HEADER_NAMES, "elapsed", "early_age", "late_age") if placement else HEADER_NAMES
+        raise ValueError("Short LoadBlock scope header")
     packet = dict(zip(header_names, header.unpack_from(data), strict=True))
     format_key = packet["magic"], packet["version"], packet["stride"]
     formats = {
@@ -82,13 +92,17 @@ def decode(data):
         (b"LCP4", 1, PLACEMENT_ROW.size): (2425, PLACEMENT_ROW,
                                         [*ROW_NAMES, "sp_reads", "miss_slots", "cpu_refills", "cpu_period",
                                          "donor", "donor_guard"], CADENCES[:2]),
+        (b"LCP5", 1, PLACEMENT_ROW.size): (2426, PLACEMENT_ROW,
+                                        [*ROW_NAMES, "sp_reads", "miss_slots", "cpu_refills", "cpu_period",
+                                         "sp_bytes", "donor_guard"], CADENCES[:2]),
     }
     if format_key not in formats:
         raise ValueError("Unknown LoadBlock pressure packet format")
     test_id, layout, names, dma_names = formats[format_key]
-    compact = placement and packet["count"] == 8
+    progress = placement or length
+    compact = progress and packet["count"] == 8
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (
-            test_id, int(placement and not compact), 0):
+            test_id, int(progress and not compact), 0):
         raise ValueError("Wrong LoadBlock pressure mailbox selector")
     if packet["count"] != (1 if compact else 2) * packet["per_visit"] or packet["completed"] > packet["count"]:
         raise ValueError("Invalid LoadBlock pressure row count")
@@ -96,7 +110,7 @@ def decode(data):
         raise ValueError("LoadBlock pressure byte count does not match the declared rows")
     packet["magic"] = packet["magic"].decode()
     rows = packet["rows"] = []
-    observers = PLACEMENT_OBSERVERS if placement else OBSERVERS
+    observers = PLACEMENT_OBSERVERS if progress else OBSERVERS
     for words in layout.iter_unpack(data[header.size:]):
         r = dict(zip(names, words, strict=True))
         if r["observer"] >= len(observers) or r["dma"] >= len(dma_names):
@@ -108,12 +122,12 @@ def decode(data):
         r["release_open_count"] = anchored(r, "release_lo", "release_hi", "edge")
         r["cpu_count"] = anchored(r, "cpu_lo", "cpu_hi", "offer")
         r["cpu_loads"] = r["blocks"] * 8
-        if packet["magic"] in ("LCP3", "LCP4"):
+        if packet["magic"] in ("LCP3", "LCP4", "LCP5"):
             if r["clean"] >= len(CPU_SPACING):
                 raise ValueError("Unknown CPU spacing profile")
             r["cpu_profile"] = CPU_SPACING[r["clean"]]
             r.setdefault("cpu_period", 0)
-        if placement:
+        if progress:
             r["cpu_close_from_release"] = anchored(r, "cpu_hi", "cpu_hi", "release")
         if r["hit_hi"]:
             # An all-positive first poll gives a one-sided bound. A first
@@ -150,6 +164,8 @@ def joint_phase(rows):
 
 
 def summarize(packet):
+    if packet["magic"] == "LCP5":
+        return summarize_length_steps(packet)
     if packet["magic"] == "LCP4":
         return summarize_placement(packet)
     rows = {(r["visit"], r["bytes"], r["observer"], r["clean"], r["dma"], r["upload"]): r
@@ -232,6 +248,57 @@ def summarize(packet):
     if packet["magic"] in ("LCP3", "LCP4"):
         summary["spacing"] = compare_cpu_spacing(rows, interactions)
     return summary
+
+
+def summarize_length_steps(packet):
+    rows = {(r["visit"], r["observer"], r["sp_bytes"], r["clean"], r["upload"]): r
+            for r in packet["rows"] if not r["flags"]}
+    effects = {}
+    comparisons = {}
+    full = packet["per_visit"] != packet["count"]
+    for visit in range(packet["count"] // packet["per_visit"]):
+        for observer in LENGTH_OBSERVERS:
+            def cohort(a, b):
+                keys = [(visit, observer, size, cpu, upload) for size in (a, b)
+                        for cpu in (0, 1) for upload in ((0, 1) if full else (1,))]
+                group = [rows.get(key) for key in keys]
+                return group if all(group) else []
+
+            def effect(a, b):
+                group = cohort(a, b)
+                if not group or (phase := joint_phase(group)) is None:
+                    return None
+
+                def arm(size, cpu, upload):
+                    return rows[visit, observer, size, cpu, upload]
+
+                def tmem(size, cpu):
+                    live = arm(size, cpu, 1)["settled_tmem"]
+                    return live - arm(size, cpu, 0)["settled_tmem"] if full else live
+
+                warm = tmem(b, 0) - tmem(a, 0)
+                refilling = tmem(b, 1) - tmem(a, 1)
+                record = {
+                    "phase": phase,
+                    "cpu_loads": [r["cpu_loads"] for r in group],
+                    "sp_overruns": [r["sp_overrun"] for r in group],
+                    "refills_upload_delta": arm(b, 1, 1)["cpu_refills"] - arm(a, 1, 1)["cpu_refills"],
+                    "cpu_close_from_release": [r["cpu_close_from_release"] for r in group],
+                }
+                if full:
+                    record["refills_mask_delta"] = arm(b, 1, 0)["cpu_refills"] - arm(a, 1, 0)["cpu_refills"]
+                if observer == "quiet":
+                    record.update(sp_only_tmem=warm, sp_with_refills_tmem=refilling,
+                                  interaction_tmem=refilling - warm, mask_adjusted=full)
+                return record
+
+            for size in SP_LENGTHS[1:]:
+                if (record := effect(0, size)) is not None:
+                    effects[f"{visit}/{observer}/{size}"] = record
+            for lower, upper in zip(SP_LENGTHS, SP_LENGTHS[1:]):
+                if upper - lower == 8 and (record := effect(lower, upper)) is not None:
+                    comparisons[f"{visit}/{observer}/{lower}-{upper}"] = record
+    return {"length_effects": effects, "eight_byte_steps": comparisons}
 
 
 def summarize_placement(packet):
@@ -399,13 +466,16 @@ def check(packet):
     n = packet["per_visit"]
     keys = ("bytes", "dxt", "source", "upload", "clean", "dma", "observer")
     placement = packet["magic"] == "LCP4"
+    length = packet["magic"] == "LCP5"
     if placement:
         keys += ("donor",)
+    if length:
+        keys += ("sp_bytes",)
     if packet["count"] != n:
         for a, b in zip(rows[:n], reversed(rows[n:]), strict=True):
             if a["visit"] != 0 or b["visit"] != 1 or any(a[k] != b[k] for k in keys):
                 raise ValueError("LoadBlock pressure reciprocal order mismatch")
-    spacing = packet["magic"] in ("LCP3", "LCP4")
+    spacing = packet["magic"] in ("LCP3", "LCP4", "LCP5")
     if packet["magic"] == "LCP3":
         keys_seen = {(r["visit"], r["clean"], r["dma"], r["upload"], r["observer"]) for r in rows}
         if n != len(CPU_SPACING) * 2 * 2 * len(OBSERVERS) or len(keys_seen) != packet["count"]:
@@ -422,10 +492,22 @@ def check(packet):
                         for cpu in range(2) for dma in ("local", "read") for upload in range(2)}
         if len(rows) != len(expected) or actual != expected:
             raise ValueError("LCP4 missing or duplicated placement arm")
+    if length:
+        actual = {(r["visit"], r["observer"], r["sp_bytes"], r["clean"], r["upload"]) for r in rows}
+        if packet["count"] == n:
+            expected = {(0, "quiet", size, cpu, 1) for size in (0, 128, 136) for cpu in range(2)}
+            expected.update((0, "quiet", 0, cpu, 0) for cpu in range(2))
+        else:
+            expected = {(v, observer, size, cpu, upload) for v in range(2) for observer in LENGTH_OBSERVERS
+                        for size in SP_LENGTHS for cpu in range(2) for upload in range(2)}
+        if len(rows) != len(expected) or actual != expected:
+            raise ValueError("LCP5 missing or duplicated length arm")
+        if packet["ri_latency_before"] != packet["ri_latency_after"]:
+            raise ValueError("LCP5 RI_LATENCY changed")
     for r in rows:
         if r["flags"] or r["raw_mi"] & 0x21 != 0x21 or r["ack"] & 0x21 or r["sp_count"] != packet["descriptors"]:
             raise ValueError("LCP1 failed a per-visit guard")
-        if packet["magic"] in ("LCP2", "LCP3", "LCP4"):
+        if packet["magic"] in ("LCP2", "LCP3", "LCP4", "LCP5"):
             n = packet["descriptors"]
             expected = {"local": 0, "read": n, "alternate": n // 2, "dense": n // 2}
             if (r["bytes"], r["dxt"], r["sp_reads"]) != (2048, 256, expected[r["dma"]]):
@@ -436,13 +518,19 @@ def check(packet):
             if (r["miss_slots"], r["cpu_refills"], r["cpu_period"]) != (
                     mask, r["blocks"] * mask.bit_count(), period):
                 raise ValueError("LCP3 unexpected refill count")
-        if placement:
-            if r["donor_guard"] or r["dma"] == "read" and r["sp_dram"] != r["donor"] + 39 * 512 + 320:
-                raise ValueError("LCP4 failed donor or terminal address witness")
-            age = {"early-cpu": packet["early_age"], "late-cpu": packet["late_age"]}.get(
+        if placement or length:
+            size = r["sp_bytes"] if length else 320
+            donor = packet["sp_source"] if length else r["donor"]
+            if r["donor_guard"] or r["dma"] == "read" and r["sp_dram"] != donor + 39 * 512 + size:
+                raise ValueError("LoadBlock failed donor or terminal address witness")
+            if length and ((size == 0) != (r["dma"] == "local") or size and r["sp_mem"] != 0x400 + size):
+                raise ValueError("LCP5 SP descriptor or terminal local address mismatch")
+            if length and r["observer"] == "early-cpu" and (r["close_mi"] & 1 or r["close_sp"] & 0x83 != 0x80):
+                raise ValueError("LCP5 early CPU sample missed the live RSP window")
+            age = {"early-cpu": packet["early_age"], "late-cpu": packet.get("late_age")}.get(
                 r["observer"], packet["stop_age"])
             if delta(r["cpu_hi"], r["edge_hi"]) < age:
-                raise ValueError("LCP4 CPU window closed before its deadline")
+                raise ValueError("LoadBlock CPU window closed before its deadline")
 
 
 def main():
