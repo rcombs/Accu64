@@ -2417,3 +2417,50 @@ are under
 `runs/8cb91b781951209eba85fc0cdb73e3569b2a5f85c2a7a4fe8c68149bef5398c6`.
 The addressed handoff SHA-256 is
 `0d57243ca5eaf2623e2324d96d08a8579820e4f25763123674d891af33f56a7a`.
+
+## Programmed RI refresh delays
+
+On-demand #2409 RFD1 completed 180 reciprocal visits in each of two
+independent NTSC direct SummerCart64 boots. The separate no-write stock
+ROM completed 60. The parked-SP preflight, original writable RI_REFRESH
+fields, RI_ERROR, SP payload and terminal cursor, and RDRAM guards passed
+on all three boots. BANK_STATUS read 0x00ff after every clean preparation
+and 0x20ff after every committed store, starting at 0x00ff in both cases.
+[Guest and decoder](../refresh.md#programmed-ri-refresh-delays)
+
+At the projected zero-age CPU-only cut, these signed programmed-minus-sham
+contrasts repeat at the same placement and visit order on both boots. The
+independent opening-to-edge and write-to-edge brackets overlap within each
+pair.
+
+| Field increment and preparation | Physical demand | Visit order | Boot A | Boot B |
+| --- | --- | --- | ---: | ---: |
+| Dirty +8, committed store | 0x501080, anchor bank half | Forward | +6 | +5 |
+| Dirty +8, committed store | 0x401080, sibling half | Reverse | +6 | +6 |
+| Clean +8, clean row | 0x501080, anchor bank half | Forward | +26 | +25 |
+| Clean +8, clean row | 0x501080, anchor bank half | Reverse | +29 | +29 |
+
+Other near-edge cohorts include zero and negative contrasts. The no-write
+stock CPU loads take 24–47 Count at the zero-age cut. The late CPU-only
+cut takes 18–19 Count across all settings. At the +24 cut, the stock SP
+read increases the paired CPU span by +7…+19 Count. The corresponding
+SP BREAK witness is 148–169 Count from HALT release. The independent
+phase witnesses and raw individual brackets leave the units of the
+programmable fields and the arbitration order open.
+
+The exact programmed ROM is
+`d07e6c6a2c533d438fb84501806b621e15fb9540a656839b1b13a33a007c4982`.
+Ares completes 180 visits and reports −1…+1 Count for both programmed
+differences. Mupen times out before the first programmed write while
+waiting for the initial BANK transition. Its partial packet preserves
+that timeout. The two pinned stacks use reference lock
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+
+The integrated ROM
+`8beb9fc3ee65a6f6c0ad60584c2d2285f77e28aae0f46f3754424defa99348a8`
+passes all 1,382 cold Default and 1,382 warm ALL rows, including 256
+expected skips per batch. Hardware and native packets, the scoped ROMs,
+matched intervals and full-suite evidence are in
+`runs/d07e6c6a2c533d438fb84501806b621e15fb9540a656839b1b13a33a007c4982`.
+The addressed handoff revision is
+`aad8dbe199f632a3b69bae590b5f43feaecc3f176275d0279f82cc0ce8200183`.
