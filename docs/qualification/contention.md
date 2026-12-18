@@ -2,6 +2,31 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## Matched refresh phase for SP DMA and target refill
+
+Candidate `b6c9fa5f` on main `190eceda` uses pinned libdragon
+`e356bf3f56f7` with no build-time exclusions. The tested ROM SHA-256 is
+`19b3950246a1e8c308690b70847b32c3cce78549da6e2786d19febcada63a808`.
+Cold Default and same-boot warm `ALL` each reported 1,382 rows with 256
+expected skips, zero failures and zero unexpected skips. The original NTSC
+console used an Expansion Pak, direct SummerCart64 boot, four neutral
+controllers and an isolated 4 Kbit EEPROM seed. The clean gate skipped
+booting the prepared main control.
+
+The matched SP read minimum was bracketed by 249–302 Count
+cold and 249–303 warm. The paired maximum was 307–361
+cold and 307–361 warm. #1216, #1217, #1222, #1223 and #1556
+passed both batches. Both #822 grades passed with the existing band.
+The host suite ran 170 tests with nine optional skips.
+
+The prior `9a5f8b59` warm report exposed the old #1216 band's dependency
+on the first complete poll. Its matched-phase interval was 256–309 Count
+against the previous 160–250 Count band. The full sweeps and compact
+captures support the new 235–320 Count band for the phase-matched minimum.
+
+The archive keyed by the tested ROM digest contains the ROMs, full USB
+transcripts and refresh-witness verification.
+
 ## Short SP DMA control-register interlock
 
 Source `78087f24` with libdragon `e356bf3f56f7` qualified ISD1
