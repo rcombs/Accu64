@@ -319,6 +319,21 @@ def opening_phase(rows):
                 period, edges = fit
                 for i, row in enumerate(segment):
                     row[name] = fit_aperture(row, anchor, edges[i], period)
+                    row["field_series"] = segment[0]["sequence"]
+                    row["field_index"] = i
+
+
+def relative_field_phase(a, b):
+    """Compare release and LW stamps with the common field origin canceled."""
+    if not a.get("field_series") or a["field_series"] != b.get("field_series"):
+        return None
+    fit = a["joint_fit"] if "joint_fit" in a else a["field_fit"]
+    n = a["field_index"] - b["field_index"]
+    shift = sorted(n * p for p in fit["period"])
+    x, y = a["clock"], b["clock"]
+    release = [elapsed(x["release_lo"], y["release_hi"]), elapsed(x["release_hi"], y["release_lo"])]
+    opening = elapsed(x["load_lo"], y["load_lo"])
+    return dict(fields=n, release=subtract(release, shift), opening=subtract([opening, opening], shift))
 
 
 def compare_opening(p):
@@ -332,6 +347,11 @@ def compare_opening(p):
         for (visit, arm), live in group.items():
             if arm != "live_miss":
                 continue
+            previous_group = groups.get((video, offset, opening - 2), {})
+            if previous := previous_group.get((visit, arm)):
+                live["previous_cut"] = dict(row=previous["sequence"], load_delta=live["load_count"] - previous["load_count"],
+                                            busy_delta=live["busy_polls"] - previous["busy_polls"],
+                                            field_phase=relative_field_phase(live, previous))
             for mate in (visit, visit ^ 1):
                 controls = [group.get((mate, a)) for a in ("dry_miss", "live_warm")]
                 if None in controls:
@@ -343,12 +363,16 @@ def compare_opening(p):
                     if all(method in r for r in rows):
                         fits[method] = {k: intersect(r[method][k] for r in rows)
                                         for k in ("release", "opening")}
+                pairs = {"live_minus_dry": dry, "live_minus_warm": warm}
                 yield dict(video=video, gate_offset=offset, nominal_opening=opening,
                            visit=visit, control_visit=mate,
                            release=intersect(r["release"] for r in rows),
                            opening=intersect(r["opening"] for r in rows),
                            same_ri=all(live[k] == dry[k] == warm[k] for k in ("ri_before", "ri_after")),
-                           fits=fits, rows=[r["sequence"] for r in rows],
+                           pair_ri={k: [live["ri_before"] == r["ri_before"], live["ri_after"] == r["ri_after"]]
+                                    for k, r in pairs.items()},
+                           fits=fits, relative_phase={k: relative_field_phase(live, r) for k, r in pairs.items()},
+                           rows=[r["sequence"] for r in rows],
                            load_counts=[r["load_count"] for r in rows],
                            busy_polls=[r["busy_polls"] for r in rows],
                            live_minus_dry=live["load_count"] - dry["load_count"],

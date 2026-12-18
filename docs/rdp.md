@@ -9345,8 +9345,13 @@ brackets at 182–192. The decoder keeps the raw brackets and can
 bound the launch relative to the beam under a constant line cadence,
 a constant field cadence, or both. Signed role comparisons retain
 their contributing rows, matching RI snapshots and actual aperture
-overlap. Use the joint LW duration and BUSY count when assessing an
-individual state.
+overlap. Within one uninterrupted scanout series the decoder also
+subtracts pairs of launch and LW timestamps on the same field clock.
+This cancels the unknown absolute field origin. The ROM grades
+resident and closed controls and checks for both visible deadline
+states, using the longest LW span in each BUSY class adjusted back
+to the nominal +83 Count opening. Use the joint LW duration and BUSY
+count when assessing an individual state.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pcr4.z64 2412
