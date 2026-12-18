@@ -856,6 +856,81 @@ Cold Default and warm ALL each pass 1,318 rows with unchanged verdicts
 against qualified main. The original #1400 MMIO test retains its
 TIMING_MATCH on both console batches.
 
+## VRC1 VI and MI register cadence
+
+Accu64 #1584 parameters one and two select the independent transition
+and counted-polling sweeps. The addressed handoff SHA-256 is
+`74d6d73e322cba60e746952998f27b7cda985905eb17a9204ec5061bb2def7b7`.
+[Fixture and commands](../cpu.md#vi_current-and-mi_intr-read-cadence)
+
+The two cold direct-SummerCart64 transition runs of ROM
+`259445cc1592066f9976fd4258edcaf50846fc64adfc7c9d735090f81b4605da`
+pass 288 visits each. Their raw SHA-256 values are
+`f4279f5a68be80c8182b70548df6182f8bad931bf8361e07c29a92fb50dbe120`
+and `95453033559a0b45b863c6ae6ea8d337bd188cfa6703d5d5b925e78bedb04008`.
+Return brackets are in CP0 Count.
+
+| Register and close | Last old | First new |
+| --- | ---: | ---: |
+| VI, dependent AND | 13 | 13–15 |
+| VI, independent AND | 12–13 | 12–14 |
+| VI, adjacent Count | 11–12 | 11–14 |
+| MI, dependent or independent AND | 7 | 7 |
+| MI, adjacent Count | 6–7 | 6–7 |
+
+Earlier dependent VI reads take 12–13 Count. The first-new dependent
+VI read also takes 13–15 Count with compare moved to line 194.
+Moving compare changes the first-new duration by −2…+2 Count in
+24 aperture-matched pairs per boot. The 190→192 read can stretch
+before the programmed interrupt assertion. The measurements preserve
+a distinction between the operand dependency and the line transition.
+
+Both cold counted-polling runs pass 160 visits on ROM
+`d0feee729e1e644a99eb70395793cba54ba9fea2816da29e360020bc78200717`.
+Their raw packets are
+`4092c94f60fec2dbd2e0532c70bca61f6d6b58f8dcc66504df65feae790b2430`
+and `f7e41f44637a0c7bf27f5b6fde47737b8eed9e4cfb30f6f1f724db76231aa737`.
+Every final VI poll interval remains 18 Count. The table compares
+elapsed Count minus 18 times the observed number of poll intervals
+at each width against the empty window. Each range combines eight
+phase-matched pairs per boot after retaining the raw endpoints.
+
+| Visible pixels | Early VI residual delta | Late VI residual delta |
+| ---: | ---: | ---: |
+| 32 | −1…+3 | −1…+1 |
+| 160 | +3…+7 | +1…+5 |
+| 320 | +9…+12 | +6…+10 |
+| 640 | +20…+26 | +17…+22 |
+
+The MI control runs at 12¾ Count per regular iteration. Its matched
+640-pixel residual difference stays between −1 and +1¼ Count.
+The counted loop therefore resolves a width-dependent VI polling cost
+even where the last two poll openings remain 18 Count apart.
+
+Both selected engines complete the functional checks in both profiles
+under lock `e0b6a88e50c1758d246683c20e09bfc89a42af8ca7ffe9c86ac8e5168d4af9d0`.
+The reference Ares and Mupen both keep the VI residual change within
+one Count of zero at 640 pixels. Their short MI return times are
+11–12 and 1–2 Count, respectively, against the console's 6–7 with
+the adjacent close. The ROM reports quantitative timing misses.
+
+The first integrated cold Default passed. In warm `ALL`, both VRC1
+rows passed and the existing #870 minimum measured −300 Count against
+its −280 floor. Exact main measured −168 cold and −174 warm during the
+same lease. Earlier original-console captures retained −283 with the
+same floor and −303 before grading. The revised #870 floor is −310.
+The measured workload and the remaining contention grades retain their
+prior definitions. [Earlier short-SI console evidence](cpu.md#dph1-dirty-refill-return-and-page-handoff)
+
+Final integrated ROM
+`74e81c65e419c4828305a5e35babb313f81b79880b174fa4c50f3ea79592840b`
+passed cold Default and warm `ALL`, each with 1,390 rows, 256 expected
+skips and zero failures. Reordering #2422 before #2421 took 128.76 and
+126.69 ms, respectively, including overlay load and cleanup. The
+original 258-visit #1584 and eight-visit #1585 both passed on the same
+boot. Eight further #870 runs measured −213…−94 Count. The host suite
+ran 170 checks with nine optional dependency skips.
+
 ## VCS1 VI_CURRENT read sample versus Cause.IP2
 
 [VCS1](../cpu.md#vi_current-read-sample-versus-causeip2) uses the
