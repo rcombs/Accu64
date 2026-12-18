@@ -112,6 +112,7 @@ sbt_cpu_end:
 #define PARCEL_RSP_OFFER sbt_offer
 #define PARCEL_RSP_BREAK sbt_break
 #define PARCEL_RSP_PRE_MARKER sbt_pre
+#define PARCEL_RSP_RESTORE sbt_restore_rsp
 #include "sp_parcel_worker.inc"
 
     .globl sbt_tap,sbt_marker,sbt_return,sbt_rsp_end
@@ -121,15 +122,15 @@ sbt_cpu_end:
 sbt_tap:
     nop                         /* CPU patches only these selected RSP slots. */
 sbt_marker:
-    mtc0    $8,$4                /* Sticky MI.SP, with CPU interrupts masked. */
+    mtc0    $4,$4                /* Sticky MI.SP, with CPU interrupts masked. */
     .rept 132
     nop
     .endr
-    sw      $5,SBT_RSP_RESULT($zero)
-    sw      $6,SBT_RSP_RESULT+4($zero)
-    sw      $7,SBT_RSP_RESULT+8($zero)
+    sw      $1,SBT_RSP_RESULT($zero)
+    sw      $2,SBT_RSP_RESULT+4($zero)
+    sw      $3,SBT_RSP_RESULT+8($zero)
 sbt_return:
-    nop                         /* Jump to the same BREAK as the poll loop. */
+    nop                         /* Jump to the anchor's register restore and BREAK. */
     nop
 sbt_rsp_end:
     .set pop

@@ -33,6 +33,10 @@ PARCEL_RSP_OFFER:
     .rept PCR_RSP_TAIL
     nop
     .endr
+#ifdef PARCEL_RSP_RESTORE
+    .globl PARCEL_RSP_RESTORE
+PARCEL_RSP_RESTORE:
+#endif
     lw      $1,PCR_RSP_SAVED+0($zero)
     lw      $2,PCR_RSP_SAVED+4($zero)
     lw      $3,PCR_RSP_SAVED+8($zero)

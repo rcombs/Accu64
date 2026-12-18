@@ -49,7 +49,8 @@ struct packet {
 };
 struct work {
     struct clock_trace clock;
-    uint32_t saved_cpu, seeded, source[LENGTH / 4 + 2];
+    uint32_t saved_cpu, seeded, claimed, mask, pc, vi_control, h_start, v_start;
+    uint32_t source[LENGTH / 4 + 2];
 };
 
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
@@ -60,7 +61,7 @@ struct work {
 
 extern const uint32_t sbt_cpu[], sbt_cpu_end[], sbt_release[], sbt_load[];
 extern const uint32_t sbt_rsp[], sbt_rsp_end[], sbt_length[], sbt_offer[], sbt_break[];
-extern const uint32_t sbt_tap[], sbt_marker[], sbt_return[];
+extern const uint32_t sbt_tap[], sbt_marker[], sbt_return[], sbt_restore_rsp[];
 
 _Static_assert(sizeof(struct clock_trace) == SBT_CLOCK_BYTES && offsetof(struct clock_trace, release) == SBT_RELEASE &&
                offsetof(struct clock_trace, load) == SBT_LOAD && offsetof(struct clock_trace, negative) == SBT_IRQ &&
@@ -96,6 +97,7 @@ static bool parked(void)
 
 static void restore(void)
 {
+    accu_probe_restore_rdp_sp_video();
     if (WORK.seeded) {
         data_cache_hit_invalidate((void *)SBT_DEMAND, 16);
         *cpu_backing = WORK.saved_cpu;
@@ -165,21 +167,21 @@ static bool prepare(const struct row *r)
          * The jump and its delay slot take the first two slots after the
          * offer. The runway keeps the final sample address fixed. */
         offer[1] = rsp_jump(RSP_PC(sbt_tap) - 4 * (r->cut - 3));
-        offer[2] = 0x34080010u;  /* ori $8,$zero,SET_INTR in the jump delay slot. */
+        offer[2] = 0x34040010u;  /* ori $4,$zero,SET_INTR in the jump delay slot. */
         for (int i = -10; i < 0; ++i)
             tap[i] = 0;
         const unsigned gap = preceding(r->schedule);
         if (gap)
-            tap[-(int)gap] = 0x40053000u;
+            tap[-(int)gap] = 0x40013000u;
         if (r->schedule == TWICE)
-            tap[-10] = 0x40063000u;
+            tap[-10] = 0x40023000u;
         /* Both branch paths reach the same next instruction after the
          * delay slot. READY substitutes an always-ready operand. */
         if (r->schedule == DEPENDENT || r->schedule == READY)
-            tap[-4] = r->schedule == DEPENDENT ? 0x10a00001u : 0x10000001u;
-        tap[0] = r->observer == BUSY ? 0x40073000u : 0x8c070000u | (PCR_LOCAL + r->length - 4);
+            tap[-4] = r->schedule == DEPENDENT ? 0x10200001u : 0x10000001u;
+        tap[0] = r->observer == BUSY ? 0x40033000u : 0x8c030000u | (PCR_LOCAL + r->length - 4);
         if (r->observer == TAIL && !r->length)
-            tap[0] = 0x8c070000u | (PCR_LOCAL + LENGTH - 4);
+            tap[0] = 0x8c030000u | (PCR_LOCAL + LENGTH - 4);
     }
     dma_barrier();
     return true;
@@ -397,7 +399,9 @@ static void plan(void)
 static void capture(struct accu_result *result)
 {
     PACKET.latency_after = ri[5];
-    if (PACKET.latency_before != PACKET.latency_after)
+    if (PACKET.latency_before != PACKET.latency_after ||
+        (WORK.claimed && (*mask != WORK.mask || *pc != WORK.pc || vi[0] != WORK.vi_control ||
+                          vi[9] != WORK.h_start || vi[10] != WORK.v_start)))
         PACKET.flags |= BAD_STATE;
     if (PACKET.flags && result->kind != ACCU_FAULT)
         accu_exact(result, PACKET.flags, 0);
@@ -419,13 +423,20 @@ static void run(struct accu_result *result)
     };
     accu_after_cleanup(capture);
     WORK.seeded = 0;
+    WORK.claimed = 0;
     if (!(ri[4] & RI_ENABLE) || accu_refresh_devices_busy()) {
         PACKET.flags = BAD_SETUP;
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    WORK.mask = *mask;
+    WORK.pc = *pc;
+    WORK.vi_control = vi[0];
+    WORK.h_start = vi[9];
+    WORK.v_start = vi[10];
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
+    WORK.claimed = 1;
     accu_on_cleanup(restore);
     if (!accu_probe_quiet_ntsc_video() || 4 * (sbt_cpu_end - sbt_cpu) != SBT_CODE_BYTES ||
         RSP_PC(sbt_rsp_end) > 4096) {
@@ -449,7 +460,7 @@ static void run(struct accu_result *result)
     accu_install_code(CODE, sbt_cpu, SBT_CODE_BYTES);
     for (unsigned i = 0; i < sbt_rsp_end - sbt_rsp; ++i)
         imem[PCR_RSP_START / 4 + i] = sbt_rsp[i];
-    imem[RSP_PC(sbt_return) / 4] = rsp_jump(RSP_PC(sbt_break));
+    imem[RSP_PC(sbt_return) / 4] = rsp_jump(RSP_PC(sbt_restore_rsp));
 
     plan();
     for (unsigned i = 0; i < PACKET.expected; ++i) {
