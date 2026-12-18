@@ -547,6 +547,43 @@ python3 -B tools/check_sp_busy_train.py --check mailbox.bin
 
 [Original-console qualification](qualification/rsp-dma.md#sbt1-sp-dma_busy-poll-trains)
 
+#### Last CPU prime and SP publication
+
+#2411 SBQ1 runs the SBT1 worker with six final CPU prime treatments.
+The CPU reads or stores the same value at physical `0x522840`, `0x522040`,
+or `0x722840`. The first address is the DMA source. The second moves
+one 2 KiB page within the same 1 MiB address region. The third moves to
+another region with the same low 21 address bits. The test keeps the
+actual device and bank mapping open.
+
+The CPU sets the final prime at a fixed Count age from the rising RI
+BANK witness and brackets both the CPU access and HALT release. It
+warms the bank snapshot's cache line inside the installed sampler
+before acquiring the edge. The CPU release and resident read PCs, the
+RSP offer, tap and marker PCs, and the stopped-VI and parked-DPC setup
+match SBT1. The final prime at `0x801ea290` and its dependent instruction
+or SYNC occupy fixed slots. The CPU-side write bracket measures the
+store instruction and SYNC. It leaves external write publication
+open. RI_LATENCY remains untouched.
+
+The dry, 64-byte and 72-byte loop anchors and the independent BUSY and
+terminal-word taps share the same guarded transfer. Single 72-byte
+taps cover slots 20–30. Five-slot predecessors cover both source-row
+transitions and later cuts through slot 26. The raw packet keeps the
+last prime address, operation and both Count stamps for every visit.
+The ROM grades the sampled state, loop count, matched prime and
+release apertures and marker timing.
+[RSP Programmer's Guide, pp. 88 and 96](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=88)
+
+Use `RUN 2411` and `RAW 2411` for the Default case.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbq1.z64 2411
+python3 -B tools/check_sp_busy_train.py --check mailbox.bin
+```
+
+[SBQ1 console qualification](qualification/rsp-dma.md#last-cpu-prime-and-sp-publication)
+
 ### Ordinary DMA prefix to BREAK
 
 ID 1027 runs one program with 24 pairs of short RSP-issued descriptors.

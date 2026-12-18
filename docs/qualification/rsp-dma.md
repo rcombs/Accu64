@@ -3889,3 +3889,59 @@ The first interactive run after cold startup takes 113.45 ms,
 including overlay load. The scoped and integrated builds use identical
 SBT1 overlay bytes with SHA-256
 `a82f19b28fc28286ebafcab2d7310665eef94fccfec88816194c08ef07912105`.
+
+### Last CPU prime and SP publication
+
+Both original NTSC direct SummerCart64 boots pass all 588 SBQ1 #2411
+visits and agree on all sampled tuples. The prime opens 66–67 Count
+after the rising RI BANK bracket closes. RI BANK advances from
+`0x7e3634` to `0x7f3634`, VI_CURRENT is zero, and RI_LATENCY remains
+at its initial setting. All 392 same-operation address comparisons on
+each boot have overlapping release, CPU and prime brackets. The
+resident CPU load takes 2 Count in every visit.
+
+The table gives the first sampled slot with BUSY clear or with the
+new tail on the 72-byte path. Independent visits sample the two values.
+All slots 20–30 have single taps. The five-slot predecessor is sampled
+at 20–24 and 26, so its final tap at 26 only bounds the late edge.
+
+| Last prime address and operation | Single BUSY clear / new tail | Five-slot predecessor BUSY clear / new tail |
+| --- | --- | --- |
+| Source `0x522840`, LW or SW | 22 / 24 | 21 / 23 |
+| Same-region `0x522040`, LW | 27 / 29 | by 26 / after 26 |
+| Same-region `0x522040`, SW | 29 / after 30 | after 26 / after 26 |
+| Other region `0x722840`, LW or SW | 27 / 29 | by 26 / after 26 |
+
+The read treatments isolate a five-slot shift in the sampled clear
+and tail transitions. The source-prime anchor takes three iterations
+and BREAK is bracketed at 85–95 Count. Both alternate placements take
+four iterations and bracket BREAK at 91–101. This also holds for the
+64-byte anchor. In the 64-byte single taps, the source prime shows
+clear and new at slot 22. Both alternate primes remain busy and old at
+26 and show clear and new at 30. The dry anchor takes zero iterations.
+
+The CPU read return-to-release brackets span 73–77 Count for the source
+and 76–79 for both alternate addresses. The SW/SYNC arm spans 93–97
+Count. Its prime issue brackets overlap the matching LW visits. Its
+CPU return brackets are earlier and the external write completion time
+remains unresolved. For 72-byte anchors, the conservative signed
+alternate-minus-source marker interval is −4…+15 Count. The independent
+marker brackets preserve this uncertainty in the internal completion
+clock even where the ordered samples differ exactly.
+
+The initial calibration retained a late-prime case at the same reciprocal
+cut on both boots. The active prime record shares the D-cache index of
+the bank witness line at that cut. The final image warms the witness line
+before aligning and gates the prime at a fixed age after the RI sample.
+The two fixed-age calibration boots reproduce the state table above.
+
+The scoped ROM SHA-256 is
+`f276ad24ae62841c29552c9d39cdd23c7b9e58be8cd63afa33db4477c6d9cf43`.
+Its two cold guest packets have SHA-256
+`190458f596e98d8d1a7c39f6586fac709bc0d241d71437677b587c9a2d3b4ce9`
+and
+`dae17215bc4a8c6f76434eacafdada2e4fd9dcb503abe12114706596839f3b98`.
+The exact ROMs, packets and signed comparisons are under
+`runs/f276ad24ae62841c29552c9d39cdd23c7b9e58be8cd63afa33db4477c6d9cf43`.
+The addressed handoff revision is
+`9ac00168edac3ba06c52602672cc12504f41ce347c3567078ffb920e2d6882f6`.
