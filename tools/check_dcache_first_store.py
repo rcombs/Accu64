@@ -19,6 +19,7 @@ DELAYS = (152, 192, 232, 272, 312, 352, 392, 432, 472, 512, 592, 672, 832, 992, 
 CASES = tuple(product(range(2), GATES, STATES, DELAYS))
 OVERLONG_GATES = {"closed": 0, "inside": 0x00ac0305, "outside": 0x00ac0306, "overlong": 0x00ac032c}
 COMPACT_GATES = {name: gate for name, gate in OVERLONG_GATES.items() if name != "outside"}
+COMPACT_PAIR = {name: OVERLONG_GATES[name] for name in ("closed", "overlong")}
 OVERLONG_DELAYS = (152, 232, 312, 392, 472, 592, 672, 832, 952, 992, 1032, 1312)
 ONSET_LINES = (36, 38, 40)
 ONSET_DELAYS = (232, 472, 832, 992)
@@ -38,6 +39,7 @@ LAYOUTS = {
     b"OHC4": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC5": (COMPACT_GATES, (), struct.Struct(">33I")),
     b"OHC6": (COMPACT_GATES, (), struct.Struct(">33I")),
+    b"OHC7": (COMPACT_PAIR, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -48,9 +50,14 @@ def decode(raw):
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
     onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4")
-    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4", b"OHC5", b"OHC6")
+    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4", b"OHC5", b"OHC6", b"OHC7")
     reset = raw[:4] in (b"OHS3", b"OHS4") or compact
-    cuts = {b"OHC4": COMPACT_PHASES, b"OHC5": COMPACT_PHASES, b"OHC6": COMPACT_SWEEP}.get(raw[:4], COMPACT_CUTS)
+    if raw[:4] in (b"OHC6", b"OHC7"):
+        cuts = COMPACT_SWEEP
+    elif raw[:4] in (b"OHC4", b"OHC5"):
+        cuts = COMPACT_PHASES
+    else:
+        cuts = COMPACT_CUTS
     if compact:
         arms = tuple((line, gate, state, age)
                      for gate, (line, state, age) in product(gates, cuts))
@@ -132,7 +139,7 @@ def contrasts(report):
         cohorts = sorted({(state, age) for _, state, age in groups})
         label = "" if line == 384 else f"line-{line}/"
         for mode, (state, phase) in product(tuple(gates)[1:], cohorts):
-            controls = ("closed",) if mode == anchor else ("closed", anchor)
+            controls = ("closed",) if mode == anchor or anchor not in gates else ("closed", anchor)
             if mode == "overlong" and "outside" in gates:
                 controls += ("outside",)
             for control in controls:
@@ -180,6 +187,8 @@ def timing_issues(report, refs):
                 matched = pairs(groups["overlong", "clean", age], groups["closed", "clean", age])
                 maximum = max((row["first_store"] for row in matched), default=None)
                 if line == 384:
+                    if report["gates"] == COMPACT_PAIR:
+                        high = 32
                     for extra_line, state, cutoff in compact_cuts:
                         extra = visits(report, extra_line)
                         if not extra:

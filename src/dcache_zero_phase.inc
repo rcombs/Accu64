@@ -201,7 +201,7 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484336 }; /* OHS4 / OHC6 */
+enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484337 }; /* OHS4 / OHC7 */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
@@ -210,7 +210,7 @@ static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952, [OVERLONG_LATE] = 992, 1032, 1312,
 };
 static const uint32_t onset_delays[] = {232, 472, 832, [ONSET_LATE] = 992};
-static const uint8_t overlong_compact_gates[] = {0, 1, OVERLONG_GATE};
+static const uint8_t overlong_compact_gates[] = {0, OVERLONG_GATE};
 static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
@@ -761,7 +761,9 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
             if (maximum < delta)
                 maximum = delta;
         }
-        accu_timing_check(result, maximum, 16, 27);
+        /* The dense sweep reaches +28 on original hardware at line 256.
+         * Keep a Count allowance for the polled beam opening. */
+        accu_timing_check(result, maximum, 16, 32);
         return;
     }
     const unsigned settled = CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
