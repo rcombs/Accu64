@@ -245,6 +245,44 @@ Figures 37F–H](https://patentimages.storage.googleapis.com/46/94/02/b2012efd9f
 shows the raw words, branch-independent Count cuts, and raw edge
 visits. The host totals and signed reread spans are informational.
 
+### CPU/SP handoff
+
+The RBS2 companion (#2427) keeps automatic refresh enabled and stops
+scanout after an empty vertical field. It runs a cached sampler at
+`0x801a6000` with DP idle and the RSP halted. On NTSC with an
+Expansion Pak, it uses owned regions at `0x235080` and `0x435080`
+with second addresses at +0, +0x800 or +0x100000. The first access
+primes then stores one unchanged word from the CPU or writes one
+unchanged eight-byte row through SP DMA. The second access is an SP
+read or a CPU uncached read. Read-only and parked-SP controls use
+the same access slots, Count gates and barriers. An active DMA
+completion loop reads only SP_BUSY. [SGI RSP Programmer’s Guide,
+DMA Wait and DMA Addressing Bits](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+
+The sampler retains the last old and first new BANK read, and raw
+BANK_STATUS before, between and after the requests, with Count and
+RI_REFRESH at each cut. It opens the requests at +512 and +1088
+Count relative to the observed BANK edge. The status observations
+and the whole handoff fit within one unchanged-BANK aperture.
+Separate visitors start with either bank half of each device and
+observe the first subsequent BANK flip after a CPU or SP store.
+They carry their own edge bracket and sample the status again after
+settling. The device manual distinguishes dirty row replacement
+from the restoration performed during refresh. [NEC µPD488170L,
+sections 8.2.1 and 8.2.2](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+Test code only reads RI registers. It reports the device identity,
+raw timing, observed edges, CPU result, settled SP cursors and data
+guards. Verification reads and trace stores follow the sampled window.
+The guest grades the dirty-bit transitions on the qualified NEC
+profile. On refresh visitors it grades parity for adjacent observed
+edges and retains longer intervals with their raw observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rbs2.z64 2427
+python3 -B tools/check_ri_bank_sp_handoff.py cold-a/mailbox.bin --check --rows
+```
+
 USB `ACCU64/1 REFRESH` records retain the group ID, cohort, sample index,
 phase, refresh enable state, edge bounds, start Count, elapsed completion
 bounds, bank-transition count (CPU) or parity (devices), RI before/after values and final
