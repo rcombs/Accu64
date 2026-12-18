@@ -1385,6 +1385,7 @@
     {"id": 2405, "name": "ri.latency-readback", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2406, "name": "ri.latency-dma-overlap", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
     {"id": 2407, "name": "ri.status-readback", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2408, "name": "ri.error-latch", "flags": 17, "on_demand": true, "expansion": true, "observation": false}
+    {"id": 2408, "name": "ri.error-latch", "flags": 17, "on_demand": true, "expansion": true, "observation": false},
+    {"id": 2409, "name": "ri.refresh-programmed-delay", "flags": 17, "on_demand": true, "expansion": true, "observation": false}
   ]
 }

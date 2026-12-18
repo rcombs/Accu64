@@ -1,0 +1,31 @@
+#ifndef ACCU64_RI_REFRESH_DELAY_LAYOUT_H
+#define ACCU64_RI_REFRESH_DELAY_LAYOUT_H
+
+#define RFD_CODE 0x801ea000
+#define RFD_CODE_BYTES 0x800
+#define RFD_RI 0xa4700010
+#define RFD_ANCHOR 0xa0501080
+#define RFD_EDGE_LIMIT 24000
+#define RFD_IRQ_LIMIT 1200
+
+#define RFD_TARGET 0
+#define RFD_AGE 4
+#define RFD_DIRTY 8
+#define RFD_SP 12
+#define RFD_ORIGINAL 16
+#define RFD_REQUESTED 20
+#define RFD_AVAILABLE 24
+
+#define RFD_EDGES 28
+#define RFD_OFFER 76
+#define RFD_PREDICT 88
+#define RFD_PREP 92
+#define RFD_PRE 112
+#define RFD_RELEASE 124
+#define RFD_LOAD 132
+#define RFD_IRQ 148
+#define RFD_POST 160
+#define RFD_RESTORED 172
+#define RFD_TRACE_BYTES 180
+
+#endif
