@@ -281,3 +281,4 @@ finish:
 }
 
 #include "icache_demand_locality.inc"
+#include "icache_closed_line.inc"

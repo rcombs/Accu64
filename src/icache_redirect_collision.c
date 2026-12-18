@@ -1,4 +1,5 @@
 #include "fault.h"
+#include "icache_demand_locality_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_test.h"
@@ -180,6 +181,7 @@ finish:
 
 void accu_icache_demand_repeat(struct accu_result *);
 void accu_icache_demand_locality(struct accu_result *);
+void accu_icache_closed_line(struct accu_result *);
 
 static void __attribute__((section(".text.accu64.after_scopes.final.98.icache_demand_repeat")))
 dispatch(struct accu_result *result)
@@ -209,5 +211,7 @@ const struct accu_test_meta accu_meta_1513 = {
 ACCU_TEST_TABLE(accu_icache_redirect_collision_tests) = {
     ACCU_ON_DEMAND(ID, "cpu.icache-redirect-collision", dispatch,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1513),
+    {ACCU_ICACHE_CLOSED_LINE, "cpu.icache-refill-closed-line", accu_icache_closed_line,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

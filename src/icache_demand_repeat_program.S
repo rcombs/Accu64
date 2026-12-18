@@ -3,7 +3,9 @@
     .set push
     .set noreorder
     .set nomacro
-#ifdef IDR_LOCALITY_PROFILE
+#ifdef IDR_CLOSED_PROFILE
+    .section .rodata.accu64.after_scopes.final.102.icache_closed_line,"a",@progbits
+#elif defined(IDR_LOCALITY_PROFILE)
     .section .rodata.accu64.after_scopes.final.101.icache_demand_locality,"a",@progbits
 #else
     .section .rodata.accu64.after_scopes.final.98.icache_demand_repeat,"a",@progbits
@@ -72,8 +74,14 @@ idr_runner:
     mfc0  $t1,$9
     lw    $t4,16($t8)
     mfc0  $t3,$9
+#ifdef IDR_CLOSED_PROFILE
+    addiu $t0,$s1,-2
+    xor   $t0,$t7,$t0
+    xor   $t2,$t4,$s1
+#else
     xori  $t0,$t7,IDR_BEAM-2
     xori  $t2,$t4,IDR_BEAM
+#endif
     or    $t0,$t0,$t2
     beqz  $t0,.Lgate
      subu $t2,$t3,$t5
@@ -100,6 +108,9 @@ idr_runner:
     /* Prime and sham paths have the same issue slots. The independent
        gate precedes the prime. The demand opens at a fixed instruction
        distance from the dependent use of the returned data. */
+#ifdef IDR_CLOSED_PROFILE
+    or    $s1,$zero,$zero
+#endif
     beqz  $s1,.Lsham
      mfc0 $s0,$9
     lw    $s1,0($s1)
@@ -111,6 +122,10 @@ idr_runner:
      or   $s1,$s1,$zero
 .Lprimed:
     mfc0  $a2,$9
+#endif
+#ifdef IDR_CLOSED_PROFILE
+    /* Keep the measured IDL1 body at its original scratch PC. */
+    .org idr_runner + 0x100
 #endif
     .balign IDR_LINE
 idr_open:
@@ -129,8 +144,13 @@ idr_close:
     mfc0  $t2,$9
     nop
     nop
+#ifdef IDR_CLOSED_PROFILE
+    lw    $t5,16($t8)
+    mfc0  $t6,$9
+#else
     lw    $a0,16($t8)
     mfc0  $a1,$9
+#endif
     nop
     nop
     sw    $t7,IDR_PREVIOUS($a3)
@@ -139,14 +159,34 @@ idr_close:
     sw    $t4,IDR_BEAM_VALUE($a3)
     sw    $t0,IDR_OPEN($a3)
     sw    $t2,IDR_CLOSE($a3)
+#ifdef IDR_CLOSED_PROFILE
+    sw    $t5,IDR_AFTER($a3)
+    sw    $t6,IDR_AFTER_COUNT($a3)
+    /* VR4300 manual §5.4.8. Observe both final tags without touching
+       either helper, and return the caller's TagLo. */
+    mfc0  $t5,$28
+    cache 0x04,0($a0)
+    nop
+    nop
+    mfc0  $t6,$28
+    cache 0x04,0($a1)
+    sw    $t6,ICL_TAG_A($a3)
+    nop
+    mfc0  $t6,$28
+    mtc0  $t5,$28
+    sw    $t6,ICL_TAG_B($a3)
+#else
     sw    $a0,IDR_AFTER($a3)
     sw    $a1,IDR_AFTER_COUNT($a3)
+#endif
     sw    $v0,IDR_RETURN_A($a3)
     sw    $v1,IDR_RETURN_B($a3)
 #ifdef IDR_LOCALITY_PROFILE
     sw    $s0,IDL_PRIME_OPEN($a3)
     sw    $a2,IDL_PRIME_CLOSE($a3)
+#ifndef IDR_CLOSED_PROFILE
     sw    $s1,IDL_PRIME_WORD($a3)
+#endif
     b     .Ldone
      or   $v0,$zero,$zero
 .Lfailure:
