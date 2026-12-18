@@ -201,11 +201,11 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484333 }; /* OHS4 / OHC3 */
+enum { OVERLONG_MAGIC = 0x4f485334, OVERLONG_COMPACT_MAGIC = 0x4f484334 }; /* OHS4 / OHC4 */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
-enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_LATE = 3 };
+enum { OVERLONG_GATE = 3, OVERLONG_LATE = 9, ONSET_LATE = 3, COMPACT_EARLY = 0, COMPACT_LATE = 1 };
 static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952, [OVERLONG_LATE] = 992, 1032, 1312,
 };
@@ -214,7 +214,9 @@ static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
 } overlong_compact[] = {
-    {HALF_LINE, 992, CLEAN}, {440, 472, DIRTY}, {496, 232, WARM},
+    [COMPACT_EARLY] = {344, 984, CLEAN},
+    [COMPACT_LATE] = {HALF_LINE, 992, CLEAN},
+    {440, 472, DIRTY}, {496, 232, WARM},
 };
 enum {
     OVERLONG_GATES = sizeof overlong_gates / sizeof *overlong_gates,
@@ -680,7 +682,8 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
                 if (i && !overlong_rows[index].row.failure && !overlong_rows[index - 1].row.failure) {
                     const uint32_t ticks = overlong_rows[index].row.timing.edge_hi -
                                            overlong_rows[index - 1].row.timing.edge_hi;
-                    if (ticks < 74000 || ticks > 93000)
+                    unsigned half_lines = cut->line - overlong_compact[i - 1].line;
+                    if (ticks < half_lines * 1320 || ticks > half_lines * 1660)
                         report->failures |= BAD_EDGE;
                 }
                 if (report->failures)
@@ -689,8 +692,7 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
         }
 }
 
-static bool score_overlong_peak(struct accu_result *result, unsigned rows_per_visit,
-                                unsigned probe, unsigned reference, int32_t lo, int32_t hi)
+static int32_t overlong_peak(unsigned rows_per_visit, unsigned probe, unsigned reference)
 {
     int32_t maximum = INT32_MIN;
     for (unsigned i = 0; i < VISITS; ++i) {
@@ -706,6 +708,13 @@ static bool score_overlong_peak(struct accu_result *result, unsigned rows_per_vi
             }
         }
     }
+    return maximum;
+}
+
+static bool score_overlong_peak(struct accu_result *result, unsigned rows_per_visit,
+                                unsigned probe, unsigned reference, int32_t lo, int32_t hi)
+{
+    const int32_t maximum = overlong_peak(rows_per_visit, probe, reference);
     if (maximum == INT32_MIN)
         return false;
     accu_timing_check(result, maximum, lo, hi);
@@ -732,15 +741,27 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
      * the first two eligible lines. Keep the rising +832 onset in
      * the packet: its height and the successor line's peak move
      * within the observed opening and refresh phase. */
-    const bool compact = expected == OVERLONG_COMPACT_TRIALS;
-    const unsigned stride = compact ? OVERLONG_CUTS : STATES * OVERLONG_DELAYS;
-    const unsigned settled = compact ? 0 : CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
+    if (expected == OVERLONG_COMPACT_TRIALS) {
+        /* A single polled beam edge can land on the shoulder of the
+         * service peak. Sample a second age earlier in the same field. */
+        const unsigned stride = OVERLONG_GATE * OVERLONG_CUTS;
+        const unsigned rows = expected / VISITS;
+        const int32_t early = overlong_peak(rows, stride + COMPACT_EARLY, COMPACT_EARLY);
+        const int32_t late = overlong_peak(rows, stride + COMPACT_LATE, COMPACT_LATE);
+        if (early == INT32_MIN || late == INT32_MIN)
+            accu_exact(result, BAD_EDGE, 0);
+        else
+            accu_timing_check(result, early > late ? early : late, 16, 27);
+        return;
+    }
+    const unsigned settled = CLEAN * OVERLONG_DELAYS + OVERLONG_LATE;
     const unsigned first = OVERLONG_STEADY + OVERLONG_ONSET + CLEAN * ONSET_DELAYS + ONSET_LATE;
     const unsigned next = first + OVERLONG_ONSET;
     const unsigned overlong_onset = OVERLONG_GATE * STATES * ONSET_DELAYS;
-    if (!score_overlong_peak(result, expected / VISITS, settled + OVERLONG_GATE * stride, settled, 16, 27) ||
-        (!compact && (!score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, -1, 1) ||
-                      !score_overlong_peak(result, OVERLONG_PER_VISIT, next + overlong_onset, next, -1, 1))))
+    if (!score_overlong_peak(result, OVERLONG_PER_VISIT,
+                             settled + OVERLONG_GATE * STATES * OVERLONG_DELAYS, settled, 16, 27) ||
+        !score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, -1, 1) ||
+        !score_overlong_peak(result, OVERLONG_PER_VISIT, next + overlong_onset, next, -1, 1))
         accu_exact(result, BAD_EDGE, 0);
 }
 #endif

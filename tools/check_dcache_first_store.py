@@ -22,6 +22,7 @@ OVERLONG_DELAYS = (152, 232, 312, 392, 472, 592, 672, 832, 952, 992, 1032, 1312)
 ONSET_LINES = (36, 38, 40)
 ONSET_DELAYS = (232, 472, 832, 992)
 COMPACT_CUTS = ((384, "clean", 992), (440, "dirty", 472), (496, "warm", 232))
+COMPACT_PHASES = ((344, "clean", 984), *COMPACT_CUTS)
 LAYOUTS = {
     b"ZFS1": (GATES, DELAYS, struct.Struct(">23I")),
     b"OHS1": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
@@ -30,6 +31,7 @@ LAYOUTS = {
     b"OHS4": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
     b"OHC2": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC3": (OVERLONG_GATES, (), struct.Struct(">33I")),
+    b"OHC4": (OVERLONG_GATES, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -40,11 +42,12 @@ def decode(raw):
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
     onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4")
-    reset = raw[:4] in (b"OHS3", b"OHS4", b"OHC2", b"OHC3")
-    compact = raw[:4] in (b"OHC2", b"OHC3")
+    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4")
+    reset = raw[:4] in (b"OHS3", b"OHS4") or compact
+    cuts = COMPACT_PHASES if raw[:4] == b"OHC4" else COMPACT_CUTS
     if compact:
         arms = tuple((line, gate, state, age)
-                     for gate, (line, state, age) in product(gates, COMPACT_CUTS))
+                     for gate, (line, state, age) in product(gates, cuts))
     else:
         arms = tuple(product((384,), gates, STATES, delays))
     if onset:
@@ -84,15 +87,16 @@ def decode(raw):
             row.update(ri_before=before, ri_after=after, line=sample_line)
         if reset:
             cleared, restored, clear_beam, restore_beam = words[29:33]
-            if not compact or sample_line == 384:
+            if not compact or sample_line == cuts[0][0]:
                 if clear_beam & 0x3fe != 514 or not 6000 <= elapsed(restored, cleared) < 12000:
                     raise ValueError(f"{visit}/{gate}/{sample_line}: invalid pixel-type reset")
                 row["gate_reset"] = dict(count=[cleared, restored], beam=[clear_beam, restore_beam])
             elif any(words[29:33]):
                 raise ValueError(f"{visit}/{gate}/{sample_line}: gate reset within a continuous field")
-        if compact and sample_line != 384:
+        if compact and sample_line != cuts[0][0]:
             interval = elapsed(row["edge"][1], rows[-1]["edge"][1])
-            if not 74000 <= interval <= 93000:
+            distance = sample_line - rows[-1]["line"]
+            if not 1320 * distance <= interval <= 1660 * distance:
                 raise ValueError(f"{visit}/{gate}/{sample_line}: compact visits did not share a field")
         rows.append(row)
     return dict(sha256=sha256(raw).hexdigest(), target=target, alias=alias, origin=origin, vi=vi,
@@ -163,12 +167,19 @@ def timing_issues(report, refs):
                 issues.append(f"{row['visit']}/{row['mode']}/{row['state']}/{row['deadline']}: "
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
+            early = visits(report, 344)
             for line, age, low, high in ((384, 992, 16, 27), (38, 992, -1, 1), (40, 992, -1, 1)):
                 groups = visits(report, line)
                 if not groups:
                     continue
                 matched = pairs(groups["overlong", "clean", age], groups["closed", "clean", age])
                 maximum = max((row["first_store"] for row in matched), default=None)
+                if line == 384 and early:
+                    early_pairs = pairs(early["overlong", "clean", 984], early["closed", "clean", 984])
+                    if not early_pairs or maximum is None:
+                        issues.append("No matched compact openings at both 344/+984 and 384/+992")
+                        continue
+                    maximum = max(maximum, *(row["first_store"] for row in early_pairs))
                 if maximum is None:
                     issues.append(f"Line {line}: no matched clean +{age} openings")
                 elif not low <= maximum <= high:
