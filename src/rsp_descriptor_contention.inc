@@ -19,9 +19,8 @@ static const unsigned sdc_sizes[SDC_DRAIN_PROFILES] SDC_DATA = {
 };
 enum { SDC_COMMAND_GUARD = 0xa5072ef4 };
 
-struct sdc_sp_state {
-    uint32_t status, pc, mem, dram, rd, wr;
-};
+#include "rsp_descriptor_contention_state.inc"
+
 struct sdc_row {
     uint32_t visit, profile, mode, errors, setup, bytes, descriptors;
     uint32_t ri_before, ri_after, vi_control, vi_origin, vi_h, vi_v, vi_width, vi_x, vi_y;
@@ -64,11 +63,6 @@ _Static_assert(SCA_SOURCE % 2048 == 0 && SCA_DEST % 2048 == 0 &&
 static inline unsigned sdc_pc(const uint32_t *symbol)
 {
     return SCA_RSP_PC + 4 * (symbol - accu_descriptor_rsp);
-}
-
-static SDC_CODE struct sdc_sp_state sdc_sp(void)
-{
-    return (struct sdc_sp_state){*sp_status, *sca_pc, sca_regs[0], sca_regs[1], sca_regs[2], sca_regs[3]};
 }
 
 static inline bool sdc_queued(unsigned profile)

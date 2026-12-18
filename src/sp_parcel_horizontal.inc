@@ -15,14 +15,6 @@ enum {
 
 _Static_assert((unsigned)PCR2_ROWS <= PCR_ROWS, "PCR2 fits the PCR1 packet arena");
 
-static PCR_CODE(gate_age) void pcr_set_gate(unsigned age)
-{
-    void *const word = (void *)(uintptr_t)pcr_cpu_pc(accu_pcr_gate);
-    *(volatile uint32_t *)UncachedAddr(word) = (*accu_pcr_gate & 0xffff0000u) | age;
-    fence();
-    inst_cache_hit_invalidate((void *)((uintptr_t)word & ~31u), 32);
-}
-
 static PCR_CODE(horizontal_run) void raster_sp_parcel_horizontal(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {

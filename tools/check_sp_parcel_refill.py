@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Decode PCR1, PCR2 and PCR3 CPU refill and SP parcel observations."""
+"""Decode CPU refill and SP parcel observations from PCR1 through PCR4."""
 
 import argparse
+from fractions import Fraction
 from hashlib import sha256
+from itertools import combinations, groupby
 import json
+from math import ceil, floor
 from pathlib import Path
 from struct import Struct
 
@@ -12,8 +15,14 @@ from scope_mailbox import decode as decode_mailbox
 HEADER = Struct(">27I")
 ROW = Struct(">63I")
 SCOPED_ID, PARAMETER, SHIFT_PARAMETER, LENGTH_PARAMETER = 1510, 44, 45, 47
-PCR1, PCR2, PCR3 = 0x50435231, 0x50435232, 0x50435233
+PCR1, PCR2, PCR3, PCR4 = 0x50435231, 0x50435232, 0x50435233, 0x50435234
+OPENING_ID = 2412
+OPENING_PHASES = (4, 6, 8)
+OPENING_SLOTS = tuple(range(148, 173, 4))
+OPENING_ARMS = (0, 3, 1)
+OPENING_LINES = (*range(134, 173, 2), *range(182, 193, 2))
 LENGTH_EXTRA = Struct(">21I")
+OPENING_EXTRA = Struct(">101I")
 LENGTH_ARMS = ((0, 128), (0, 256), (0, 320), (3, 320), (1, 320))
 LENGTH_OFFSETS = tuple(range(-16, 49, 4))
 CLOSED_PHASES = tuple(range(0, len(LENGTH_OFFSETS), 4))
@@ -46,7 +55,10 @@ def elapsed(after, before):
 
 
 def intersect(windows):
-    a, b = max(w[0] for w in windows), min(w[1] for w in windows)
+    windows = iter(windows)
+    a, b = next(windows)
+    for lo, hi in windows:
+        a, b = max(a, lo), min(b, hi)
     return [a, b] if a <= b else None
 
 
@@ -76,6 +88,16 @@ def length_schedule():
                 yield visit, display, phase, 160, arm, length
 
 
+def opening_schedule():
+    for visit in range(4):
+        reverse = visit % 2
+        for display in ((0, 1) if reverse else (1, 0)):
+            slots = OPENING_SLOTS if display else (160,)
+            cells = [(phase, slot, arm) for phase in OPENING_PHASES for slot in slots for arm in OPENING_ARMS]
+            for phase, slot, arm in reversed(cells) if reverse else cells:
+                yield visit, display, phase, slot, arm, 320
+
+
 def decode_edges(extra, c):
     edges = [dict(zip(("previous", "beam", "lo", "hi"), extra[i:i+4], strict=True))
              for i in range(1, len(extra), 4)]
@@ -95,19 +117,25 @@ def decode(data):
     p = dict(zip(HEADER_FIELDS, HEADER.unpack_from(data), strict=True))
     shift = p["magic"] == PCR2
     length = p["magic"] == PCR3
-    modes = {PCR1: (PARAMETER, "PCR1"), PCR2: (SHIFT_PARAMETER, "PCR2"), PCR3: (LENGTH_PARAMETER, "PCR3")}
+    opening = p["magic"] == PCR4
+    modes = {PCR1: (SCOPED_ID, PARAMETER, "PCR1"), PCR2: (SCOPED_ID, SHIFT_PARAMETER, "PCR2"),
+             PCR3: (SCOPED_ID, LENGTH_PARAMETER, "PCR3"), PCR4: (OPENING_ID, 0, "PCR4")}
     if p["magic"] not in modes:
         raise ValueError("Invalid PCR signature")
-    parameter, magic = modes[p["magic"]]
+    test_id, parameter, magic = modes[p["magic"]]
     if mailbox:
         key = (mailbox["id"], mailbox["parameter"], mailbox["status"], mailbox["raw_magic"])
-        if key != (SCOPED_ID, parameter, 0, magic):
-            raise ValueError(f"Expected the #1510 {magic} mailbox")
+        if key != (test_id, parameter, 0, magic):
+            raise ValueError(f"Expected the #{test_id} {magic} mailbox")
     stride = ROW.size
     if length:
         counts = (len(CLOSED_PHASES), len(LENGTH_OFFSETS), len(LENGTH_ARMS))
         stride += LENGTH_EXTRA.size
         schedule = list(length_schedule())
+    elif opening:
+        counts = (len(OPENING_PHASES), len(OPENING_PHASES) * len(OPENING_SLOTS), len(OPENING_ARMS))
+        stride += OPENING_EXTRA.size
+        schedule = list(opening_schedule())
     else:
         counts = (len(SHIFT_LOADS), len(SHIFT_TAPS), 4) if shift else (len(SLOTS[0]), len(SLOTS[1]), len(ARMS))
         schedule = schedule_rows(shift)
@@ -145,14 +173,19 @@ def decode(data):
             r["line_opening"] = [elapsed(c["load_lo"], c["edge_hi"]), elapsed(c["load_lo"], c["edge_lo"])]
             if r["arm_name"] == "offer":
                 r["marker_seen"] = bool(c["value"] & 0x80)
-        if length:
-            extra = LENGTH_EXTRA.unpack_from(data, offset + ROW.size)
+        if length or opening:
+            layout = OPENING_EXTRA if opening else LENGTH_EXTRA
+            extra = layout.unpack_from(data, offset + ROW.size)
             if extra[0] != schedule[i][5]:
-                raise ValueError(f"Invalid PCR3 descriptor at row {i + 1}")
+                raise ValueError(f"Invalid {magic} descriptor at row {i + 1}")
             r["descriptor_bytes"] = extra[0]
             r["dma_bytes"] = 0 if r["arm_name"] == "dry_miss" else extra[0]
             r["gate_offset"] = LENGTH_OFFSETS[r["phase"]]
             r["group_name"] = "normal" if r["video"] else "closed"
+            if opening:
+                # The shared runner writes lines 182–190 ahead of the added earlier witnesses.
+                extra = (extra[0], *extra[LENGTH_EXTRA.size // 4:], *extra[1:LENGTH_EXTRA.size // 4])
+                r["nominal_opening"] = 83 + (r["slots"] - 160) // 2
             r["edges"] = decode_edges(extra, c)
             r["line_opening"] = [elapsed(c["load_lo"], c["edge_hi"]), elapsed(c["load_lo"], c["edge_lo"])]
         rows.append(r)
@@ -185,16 +218,17 @@ def check(p):
             marker = p["sp_offer"] - 16 if r["arm_name"] == "offer" else 0
             if r["vi"][2] != SHIFT_H_START[group] or r["release"][0] < age or c["reserved"] != marker:
                 raise ValueError(f"Invalid PCR2 layout or launch at row {r['sequence']}")
-        if p["magic"] == PCR3:
+        if p["magic"] in (PCR3, PCR4):
             age = p["release_age"] + r["gate_offset"]
             if (r["vi"][2] != SHIFT_H_START[r["video"]] or not age <= r["release"][0] < age + 32
-                    or r["opening"][0] < 80 or c["reserved"] != 0):
-                raise ValueError(f"Invalid PCR3 launch at row {r['sequence']}")
-            for beam, edge in zip(range(182, 193, 2), r["edges"], strict=True):
+                    or r["opening"][0] < r["slots"] // 2 or c["reserved"] != 0):
+                raise ValueError(f"Invalid PCR launch at row {r['sequence']}")
+            lines = OPENING_LINES if p["magic"] == PCR4 else range(182, 193, 2)
+            for beam, edge in zip(lines, r["edges"], strict=True):
                 if ((edge["previous"] & 0x3fe, edge["beam"] & 0x3fe) != (beam - 2, beam)
                         or not 0 < elapsed(edge["hi"], edge["lo"]) < 128
                         or ("period" in edge and edge["period"][0] <= 0)):
-                    raise ValueError(f"Invalid PCR3 adjacent VI edge at row {r['sequence']}")
+                    raise ValueError(f"Invalid PCR adjacent VI edge at row {r['sequence']}")
 
 
 def compare_length(p):
@@ -225,9 +259,111 @@ def subtract(a, b):
     return [a[0] - b[1], a[1] - b[0]]
 
 
+def project_edges(samples, anchor):
+    """Bound a common cadence between samples (ordinal, Count lo, Count hi)."""
+    windows = [(i, elapsed(lo, anchor), elapsed(hi, anchor)) for i, lo, hi in samples]
+    allowed = intersect(
+        [Fraction(b_lo - a_hi, b - a), Fraction(b_hi - a_lo, b - a)]
+        for (a, a_lo, a_hi), (b, b_lo, b_hi) in combinations(windows, 2))
+    if allowed is None:
+        return None
+    edges = {}
+    for target, _, _ in windows:
+        edges[target] = intersect(
+            [lo + min((target - i) * p for p in allowed),
+             hi + max((target - i) * p for p in allowed)]
+            for i, lo, hi in windows)
+    return allowed, edges
+
+
+def fit_aperture(row, anchor, edge, period):
+    c = row["clock"]
+    release = [elapsed(c[k], anchor) for k in ("release_lo", "release_hi")]
+    opening = elapsed(c["load_lo"], anchor)
+    return dict(edge=list(map(float, edge)), period=list(map(float, period)),
+                release=list(map(float, subtract(release, edge))),
+                opening=list(map(float, subtract([opening, opening], edge))))
+
+
+def opening_phase(rows):
+    """Keep single-field line fits and consecutive-field fits independent."""
+    for row in rows:
+        if row["flags"]:
+            continue
+        samples = [((e["beam"] & 0x3fe) // 2, e["lo"], e["hi"]) for e in row["edges"]]
+        anchor = samples[0][1]
+        fit = project_edges(samples, anchor)
+        if fit:
+            period, edges = fit
+            row["line_fit"] = fit_aperture(row, anchor, edges[samples[-1][0]], period)
+
+    for _, group in groupby(rows, key=lambda r: r["video"]):
+        segment = list(group)
+        samples = [(i, r["clock"]["edge_lo"], r["clock"]["edge_hi"]) for i, r in enumerate(segment)]
+        # Check that no whole fields or geometry changes intervene.
+        if len(samples) < 2 or any(r["flags"] for r in segment):
+            continue
+        if any(not 780000 < elapsed(b[2], a[2]) < 787000 for a, b in zip(samples, samples[1:])):
+            continue
+        local_samples = []
+        for (i, lo, hi), row in zip(samples, segment, strict=True):
+            if "line_fit" in row:
+                a, b = row["line_fit"]["edge"]
+                early = row["edges"][0]["lo"]
+                lo, hi = (early + floor(a)) & 0xffffffff, (early + ceil(b)) & 0xffffffff
+            local_samples.append((i, lo, hi))
+        anchor = samples[0][1]
+        for name, inputs in (("field_fit", samples), ("joint_fit", local_samples)):
+            fit = project_edges(inputs, anchor)
+            if fit:
+                period, edges = fit
+                for i, row in enumerate(segment):
+                    row[name] = fit_aperture(row, anchor, edges[i], period)
+
+
+def compare_opening(p):
+    opening_phase(p["rows"])
+    groups = {}
+    for r in p["rows"]:
+        if not r["flags"]:
+            key = (r["video"], r["gate_offset"], r["nominal_opening"])
+            groups.setdefault(key, {})[r["visit"], r["arm_name"]] = r
+    for (video, offset, opening), group in groups.items():
+        for (visit, arm), live in group.items():
+            if arm != "live_miss":
+                continue
+            for mate in (visit, visit ^ 1):
+                controls = [group.get((mate, a)) for a in ("dry_miss", "live_warm")]
+                if None in controls:
+                    continue
+                dry, warm = controls
+                rows = (live, dry, warm)
+                fits = {}
+                for method in ("line_fit", "field_fit", "joint_fit"):
+                    if all(method in r for r in rows):
+                        fits[method] = {k: intersect(r[method][k] for r in rows)
+                                        for k in ("release", "opening")}
+                yield dict(video=video, gate_offset=offset, nominal_opening=opening,
+                           visit=visit, control_visit=mate,
+                           release=intersect(r["release"] for r in rows),
+                           opening=intersect(r["opening"] for r in rows),
+                           same_ri=all(live[k] == dry[k] == warm[k] for k in ("ri_before", "ri_after")),
+                           fits=fits, rows=[r["sequence"] for r in rows],
+                           load_counts=[r["load_count"] for r in rows],
+                           busy_polls=[r["busy_polls"] for r in rows],
+                           live_minus_dry=live["load_count"] - dry["load_count"],
+                           live_minus_warm=live["load_count"] - warm["load_count"],
+                           busy_live_minus_warm=live["busy_polls"] - warm["busy_polls"],
+                           break_live_minus_warm=subtract(live["irq"], warm["irq"])
+                           if all(r["irq"] and r["irq"][0] is not None for r in (live, warm)) else None)
+
+
 def compare(p):
     if p["magic"] == PCR3:
         yield from compare_length(p)
+        return
+    if p["magic"] == PCR4:
+        yield from compare_opening(p)
         return
     keys = ("visit", "video", "phase")
     indexed = {}

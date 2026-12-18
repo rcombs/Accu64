@@ -24,28 +24,6 @@ _Static_assert(offsetof(struct pcr3_row, length) == sizeof(struct pcr_row) &&
                sizeof(struct pcr_packet) + PCR3_ROWS * sizeof(struct pcr3_row) + 64 <= ACCU_probe_packet_BYTES,
                "PCR3 extended rows fit the packet arena");
 
-static PCR_CODE(trace_edges) bool pcr3_trace_edges(struct pcr_edge *edges)
-{
-    const uint32_t start = TICKS_READ();
-    uint32_t prev = UINT32_MAX, prev_lo = start;
-    unsigned target = PCR_LINE - 2 * PCR_NEAR_EDGES;
-    while (target < PCR_LINE) {
-        uint32_t lo, beam, hi;
-        /* Independent early witness. Nothing is sampled here after line 190. */
-        asm volatile("mfc0 %0,$9\n\tlw %1,0(%3)\n\tmfc0 %2,$9"
-                     : "=&r"(lo), "=&r"(beam), "=&r"(hi) : "r"(vi + 4) : "memory");
-        if ((prev & 0x3fe) == target - 2 && (beam & 0x3fe) == target) {
-            *edges++ = (struct pcr_edge){prev, beam, prev_lo, hi};
-            target += 2;
-        }
-        if (hi - start >= PCR_FIELD_LIMIT)
-            return false;
-        prev = beam;
-        prev_lo = lo;
-    }
-    return true;
-}
-
 static PCR_CODE(length_run) void raster_sp_parcel_length(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {

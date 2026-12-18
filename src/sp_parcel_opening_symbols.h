@@ -1,0 +1,12 @@
+#define accu_pcr_cpu accu_parcel_opening_cpu
+#define accu_pcr_cpu_end accu_parcel_opening_cpu_end
+#define accu_pcr_gate accu_parcel_opening_gate
+#define accu_pcr_release accu_parcel_opening_release
+#define accu_pcr_sled_end accu_parcel_opening_sled_end
+#define accu_pcr_load accu_parcel_opening_load
+#define accu_pcr_rsp accu_parcel_opening_rsp
+#define accu_pcr_rsp_end accu_parcel_opening_rsp_end
+#define accu_pcr_rsp_length accu_parcel_opening_rsp_length
+#define accu_pcr_pre_marker accu_parcel_opening_pre_marker
+#define accu_pcr_rsp_offer accu_parcel_opening_rsp_offer
+#define accu_pcr_rsp_break accu_parcel_opening_rsp_break

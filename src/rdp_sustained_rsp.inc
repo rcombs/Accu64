@@ -1,4 +1,4 @@
-#include "rdp_sustained_rsp_layout.h"
+#include "rdp_sustained_rsp_common.inc"
 #include "rdp_sustained_rsp_clock.h"
 
 #define SCA_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.95.sustained_rsp")))
@@ -9,11 +9,9 @@ enum {
     SCA_MAGIC = 0x53434131, /* SCA1 */
     SCA_DMA_ARMS = SCA_CPU_MODES * 2 * SCA_OBSERVERS,
     SCA_ARMS = SCA_DMA_ARMS + 1, SCA_VISITS = VISITS * SCA_ARMS,
-    SCA_CPU_FIRST = PRESS_CPU + PRESS_D_LINE, SCA_CPU_HOT = SCA_CPU_FIRST + 16,
-    SCA_CPU_ALIAS = SCA_CPU_FIRST + PRESS_D_ALIAS, SCA_CPU_SINK = SCA_CPU_FIRST + 512,
+    SCA_CPU_HOT = SCA_CPU_FIRST + 16, SCA_CPU_SINK = SCA_CPU_FIRST + 512,
     SCA_WRITES = SCA_GROUPS * 4, SCA_DESCRIPTORS = SCA_GROUPS * SCA_DESC_PER_GROUP,
-    SCA_GUARD = 0x624bd739, SCA_UNWRITTEN = 0x624bd738, SCA_LOCAL = 0x426acf05,
-    SCA_MI_SP = 1, SCA_IDLE_DPC = DPC_IDLE_MASK & ~0x20, SCA_BAD_SP = 1 << 16, SCA_BAD_PAYLOAD = 1 << 17,
+    SCA_UNWRITTEN = 0x624bd738, SCA_LOCAL = 0x426acf05,
 };
 
 struct sca_row {
@@ -67,21 +65,6 @@ _Static_assert(sizeof(struct sca_clock) == SCA_SAMPLE_BYTES &&
                offsetof(struct sca_packet, rows) == 120 && sizeof(struct sca_row) == 336 &&
                sizeof sca_report + 64 < ACCU_probe_packet_BYTES,
                "SCA1 raw clock and packet layout");
-
-static volatile uint32_t *const sca_dmem = (void *)0xa4000000u;
-static volatile uint32_t *const sca_regs = (void *)0xa4040000u;
-static volatile uint32_t *const sca_pc = (void *)0xa4080000u;
-static volatile uint32_t *const sca_mi_mask = (void *)0xa430000cu;
-
-static inline volatile uint32_t *sca_ram(uint32_t address)
-{
-    return UncachedAddr(pressure_ram(address));
-}
-
-static inline uint32_t sca_source_word(unsigned group, unsigned word)
-{
-    return 0x367e194du ^ (group * 0x13579bdfu) ^ (word * 0x01000101u);
-}
 
 static inline uint32_t sca_write_word(unsigned word)
 {
