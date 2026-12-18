@@ -2810,6 +2810,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rpb1.z64 1594 1
 python3 -B tools/check_vi_primer_bank_selection.py rpb1.bin --check
 ```
 
+### Clean return spacing under scanout
+
+**#2424 CRS1** runs a reciprocal sequence at the RHT1 worker address.
+It uses RHT1's adjacent-line observation, Count phase gate, and closed
+and visible 320-wide RGBA16 modes. SP, DP, and the other DMA engines
+are idle. The final independent LW has a fixed PC and beam-relative
+opening. Changing the middle gate moves B while the regular first A
+gate stays fixed. An additional short-gap arm moves the first A
+closer to B. The guest records the actual first and middle brackets,
+the gap access, the final Count triples, VI_CURRENT, and RI endpoints.
+
+The physical addresses are A at `0x4BC200`, B at `0x4BE200`,
+the nonconflicting line at `0x4BE210`, and the same-index remote
+line at `0x5BC200`. The framebuffer starts at `0x4CED80`. These
+addresses preserve the original demand's page offset and D-cache
+index and define the 8 KiB and 1 MiB separations. The test requires
+an Expansion Pak and leaves the internal bank mapping open.
+
+The delay uses registers and the Count reads in both arms. Two
+additional forms issue one uncached LW from `0x4A8200` during
+the gap. Each final demand has a resident shadow control at
+`0x4BC220`. The shadow uses the same first and middle requests,
+timing slots, and final LW instruction and returns the same word.
+Pre- and post-window tags verify the clean victims and resident
+shadow. Instruction tags across the warmed image and backing
+canaries check the fixture separately. The nominal spacings
+bracket 123 Count as a measurement guide.
+[VR4300 D-cache indices and line size, §11.2.2–3](https://hack64.net/docs/VR43XX.pdf#page=277) ·
+[VR4300 load delay, §4.3](https://hack64.net/docs/VR43XX.pdf#page=95)
+
+```sh
+# RUN 2424 and RAW 2424, or cold-select the same test.
+python3 -B tools/scope_mailbox.py select accu64.z64 crs1.z64 2424
+python3 -B tools/check_clean_return_spacing.py crs1.bin --check --rows
+```
+
 ## RI register read cost versus BANK edge intervals
 
 **#1588** runs RRE1 in NTSC Default. Use `RUN 1588` and `RAW 1588`

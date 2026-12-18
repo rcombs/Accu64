@@ -3253,6 +3253,21 @@ The decoder retains raw visits and signed contrasts at intersecting
 cached-demand openings. Primer contrasts additionally require
 intersecting primer openings. [CPU fixture and commands](cpu.md#vi-primer-response-across-framebuffer-placements)
 
+### CRS1 clean return spacing under scanout
+
+`RAW 2424` exports the same `CRS1` packet as the cold ASMB mailbox.
+Its 184-byte header records the fixed instruction and operand addresses,
+both VI configurations, peripheral busy witnesses, and elapsed Count.
+The 224 rows carry the programmed treatment, reciprocal visit, final
+Count phase, physical half-line, clean tags, register values, and RI
+endpoints. Each row includes the edge brackets, the first and middle
+LW brackets, the gap access, and the final LW Count triples.
+
+The decoder reports actual spacing and the signed excess over the
+resident shadow. Cross-treatment differences require a common final
+opening in all four contributing visits.
+[CPU fixture and commands](cpu.md#clean-return-spacing-under-scanout)
+
 ### VRC1 VI and MI register cadence
 
 `RAW 1584` exports VRC1 after parameter one or two. `RAW 2421` and
