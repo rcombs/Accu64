@@ -7,6 +7,7 @@ enum {
     SFR_LISTS = 5, SFR_OBSERVERS = 2, SFR_VISITS = 4,
     SFR_ARMS = SFR_LISTS * SFR_OBSERVERS, SFR_TOTAL = SFR_VISITS * SFR_ARMS,
     SFR_WORDS = 8, SFR_GUARD = 0x735ac36du, SFR_RI = 0xa4700010, SFR_BAD_ORDER = 0x20,
+    SFR_REFRESH_ENABLE = 0x20000,
 };
 enum { SFR_CURRENT, SFR_IRQ };
 
@@ -34,9 +35,19 @@ struct fullsync_report {
 
 #define fullsync_packet (*(struct fullsync_report *)ACCU_SCRATCH(probe_packet))
 
+struct fullsync_refresh {
+    uint32_t edge, phase, resume;
+};
+#define fullsync_live (*(struct fullsync_refresh *)(ACCU_SCRATCH(rdp_short_tmem_plan) + SHORT_PLAN_BYTES))
+extern const uint32_t accu_rdp_short_tmem_clock[], accu_rdp_short_refresh[], accu_rdp_short_refresh_end[];
+
 _Static_assert(offsetof(struct fullsync_report, rows) == 56 && sizeof(struct fullsync_row) == 260 &&
                sizeof fullsync_packet <= ACCU_probe_packet_BYTES && sizeof commands >= SFR_WORDS * 4 &&
-               COMMANDS % 64 == 0, "FullSync sampler and source placement");
+               COMMANDS % 64 == 0 && SHORT_PLAN_BYTES + sizeof fullsync_live <= ACCU_rdp_short_tmem_plan_BYTES &&
+               SHORT_PLAN_BYTES == SHORT_REFRESH_EDGE &&
+               SHORT_PLAN_BYTES + offsetof(struct fullsync_refresh, phase) == SHORT_REFRESH_PHASE &&
+               SHORT_PLAN_BYTES + offsetof(struct fullsync_refresh, resume) == SHORT_REFRESH_RESUME,
+               "FullSync sampler and source placement");
 
 FULLSYNC_CODE static struct fullsync_devices fullsync_devices(void)
 {
@@ -73,6 +84,10 @@ FULLSYNC_CODE static void fullsync_trial(struct fullsync_row *r)
     const uint32_t mask = irq ? MI_DP : UINT32_MAX;
     const uint32_t expected = irq ? MI_DP : end;
     short_live = (struct short_plan){.end = end, .kind = SHORT_EDGE};
+    fullsync_live = (struct fullsync_refresh){
+        .resume = (uintptr_t)ACCU_SCRATCH(rdp_short_tmem_code) +
+                  (accu_rdp_short_tmem_clock - accu_rdp_short_tmem + 2) * sizeof(uint32_t),
+    };
 
     wait_until(TICKS_READ(), 256);
     r->devices_before = fullsync_devices();
@@ -94,6 +109,11 @@ FULLSYNC_CODE static void fullsync_trial(struct fullsync_row *r)
     wait_until(epoch, SHORT_SETTLE);
     r->after = short_state();
     r->plan = short_live;
+    const unsigned refresh_age = epoch - fullsync_live.edge;
+    const bool aligned = (fullsync_live.phase & SFR_REFRESH_ENABLE) &&
+                         refresh_age >= SHORT_REFRESH_AGE && refresh_age <= SHORT_REFRESH_LATEST;
+    if (aligned)
+        r->devices_before.ri = fullsync_live.phase;
     uint32_t ack_open, ack_value, ack_close;
     /* Keep the call and cached report stores out of the ACK aperture. */
     __asm__ volatile(
@@ -142,7 +162,7 @@ FULLSYNC_CODE static void fullsync_trial(struct fullsync_row *r)
         r->plan.clock.hi - r->plan.clock.lo > 128 || (int32_t)(epoch - r->before.ticks.hi) < 0 ||
         r->after.ticks.lo - epoch < SHORT_SETTLE || (int32_t)(r->ack_ticks.lo - r->after.ticks.hi) < 0 ||
         r->ack_ticks.hi - r->ack_ticks.lo > 128 || r->beam_before != r->beam_after ||
-        vi[0] || vi[9] || vi[10] != fullsync_packet.v_start)
+        vi[0] || vi[9] || vi[10] != fullsync_packet.v_start || !aligned)
         r->flags |= BAD_PACE;
 }
 
@@ -239,11 +259,23 @@ FULLSYNC_CODE static void short_fullsync(struct accu_result *result)
     fullsync_packet.settle = SHORT_SETTLE;
     fullsync_packet.visits = SFR_VISITS;
     const size_t bytes = (accu_rdp_short_tmem_end - accu_rdp_short_tmem) * sizeof(uint32_t);
-    if (bytes > ACCU_rdp_short_tmem_code_BYTES) {
+    const size_t refresh_bytes = (accu_rdp_short_refresh_end - accu_rdp_short_refresh) * sizeof(uint32_t);
+    if (bytes > SHORT_REFRESH_CODE_OFFSET ||
+        SHORT_REFRESH_CODE_OFFSET + refresh_bytes > ACCU_rdp_short_tmem_code_BYTES) {
         fullsync_packet.flags = BAD_SETUP;
         goto export;
     }
     accu_install_code(ACCU_SCRATCH(rdp_short_tmem_code), accu_rdp_short_tmem, bytes);
+    uint8_t *const refresh_code = ACCU_SCRATCH(rdp_short_tmem_code) + SHORT_REFRESH_CODE_OFFSET;
+    accu_install_code(refresh_code, accu_rdp_short_refresh, refresh_bytes);
+    uint32_t *const clock = (uint32_t *)ACCU_SCRATCH(rdp_short_tmem_code) +
+                            (accu_rdp_short_tmem_clock - accu_rdp_short_tmem);
+    /* The phase gate performs the idle CLOCK read on its return. */
+    const uint32_t skip = ((uintptr_t)refresh_code - (uintptr_t)(clock + 1)) / sizeof *clock;
+    clock[0] = 0x10000000u | skip;
+    clock[1] = 0;
+    data_cache_hit_writeback(clock, 2 * sizeof *clock);
+    inst_cache_hit_invalidate(clock, 2 * sizeof *clock);
     const uint32_t saved_sr = C0_STATUS();
     C0_WRITE_STATUS(saved_sr & ~1u);
     if (!prepare_quiet()) {

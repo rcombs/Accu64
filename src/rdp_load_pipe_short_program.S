@@ -7,6 +7,7 @@
     .globl accu_rdp_short_tmem, accu_rdp_short_tmem_end
     .globl accu_rdp_short_tmem_offer, accu_rdp_short_tmem_read
     .globl accu_rdp_short_tmem_phase
+    .globl accu_rdp_short_tmem_clock
 
 /* a0: fixed plan, a1: sampled register, a2: mask, a3: expected value.
    Keep both BUSY edges in registers until the second transition or timeout. */
@@ -39,6 +40,7 @@ accu_rdp_short_tmem:
     lui     $t8,0xa410
     /* Read the free-running counter after warming the body, while
        the RDP is idle. Use the same baseline in every observer visit. */
+accu_rdp_short_tmem_clock:
     mfc0    $t0,$9
     lw      $t1,16($t8)
     or      $t1,$t1,$zero
@@ -138,6 +140,48 @@ accu_rdp_short_tmem_read:
      addiu  $sp,$sp,32
     .balign 32
 accu_rdp_short_tmem_end:
+
+    .section .text.accu64.after_scopes.final.9.rdp_short_refresh,"ax",@progbits
+    .balign 32
+    .globl accu_rdp_short_refresh, accu_rdp_short_refresh_end
+
+/* SFR1 branches here after the sampler's prefill and before the idle
+   CLOCK read. The measured END body and observer keep their original PCs. */
+accu_rdp_short_refresh:
+    lui     $s4,0xa470
+    lw      $s5,16($s4)
+    mfc0    $s6,$9
+    lui     $s7,1
+.Lrefresh_poll:
+    lw      $t6,16($s4)
+    xor     $t7,$t6,$s5
+    beq     $t7,$s7,.Lrefresh_edge
+     mfc0   $t0,$9
+    subu    $t7,$t0,$s6
+    sltiu   $t7,$t7,32760
+    bnez    $t7,.Lrefresh_poll
+     nop
+    b       .Lrefresh_return
+     nop
+.Lrefresh_edge:
+    sw      $t0,SHORT_REFRESH_EDGE($a0)
+    addiu   $t1,$t0,SHORT_REFRESH_AGE
+.Lrefresh_gap:
+    mfc0    $t0,$9
+    subu    $t7,$t0,$t1
+    bltz    $t7,.Lrefresh_gap
+     nop
+    lw      $t7,16($s4)
+    bne     $t6,$t7,.Lrefresh_return
+     nop
+    sw      $t7,SHORT_REFRESH_PHASE($a0)
+.Lrefresh_return:
+    lw      $t2,SHORT_REFRESH_RESUME($a0)
+    mfc0    $t0,$9
+    jr      $t2
+     lw     $t1,16($t8)
+    .balign 32
+accu_rdp_short_refresh_end:
 
     .section .rodata.accu64.after_scopes.final.45.rdp_fullsync_producer,"a",@progbits
     .balign 4
