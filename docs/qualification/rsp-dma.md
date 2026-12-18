@@ -3815,3 +3815,63 @@ matched the corresponding baseline batches. The host suite ran 165
 tests with nine optional optical skips.
 A controller-menu run also passed. Its complete 261,712-byte USB
 packet matched the optical decode and identity over 64 screens.
+
+## SBT1 SP DMA_BUSY poll trains
+
+Both independent NTSC direct SummerCart64 boots pass all 586 #2410
+visits. All 586 ordered BUSY, tail or anchor tuples agree, with
+intersecting release and marker apertures at every corresponding arm.
+RI_LATENCY remains `0x0f`, the resident CPU LW takes 2 Count, and the
+original polling loop takes three iterations for both the contained
+64- and 72-byte reads, with BREAK 85–95 Count after CPU release. The dry
+anchor takes zero iterations and brackets BREAK at 69–79 Count.
+[Geometry and observation order](../rsp.md#sp-dma_busy-poll-trains-and-single-taps)
+
+For 72 bytes, the table pairs the end of the BUSY sequence with the
+independent tail visit. Bits list the earlier reads in chronological order
+and then the final BUSY value. The two-read visitor places its earlier
+reads ten and five slots before the sample.
+
+| Scheduled slot after RD_LEN | Single sample | One BUSY read five slots earlier | Two earlier BUSY reads |
+| --- | --- | --- | --- |
+| 21 | 1 / old | 10 / old | 110 / old |
+| 22 | 0 / old | 10 / old | 110 / old |
+| 23 | 0 / old | 10 / new | 110 / new |
+| 26 | 0 / new | 10 / new | 100 / new |
+
+At slot 21 the four- and six-slot predecessor controls keep the final
+BUSY bit high. At slot 23 they keep the old tail. At slot 26, the
+five-slot predecessor reads high alone and clear when the earlier slot
+16 also reads BUSY. The same phase-controlled comparison brackets the
+marker at 69–79 and 74–84 Count, respectively. The dependent and ready branch pair at
+slot 26 gives the same final data and BUSY values, with the dependent
+marker at 74–84 Count and the ready marker at 69–79. Their conservative
+signed difference is −5…+15 Count for both the branch and two-read
+comparisons. The slot-21 and slot-23 marker differences lie within
+−10…+10 Count. These apertures keep the exact MFC0 issue and DMA
+publication times open. The ROM grades the stable sampled values,
+opening overlap and marker intervals, with independent guards for
+payload, cursor, and IRQ acknowledgement.
+
+The scoped ROM is
+`85c54b0f1f625416bea59c72e8e23355cd9a9b98c7be0750ecf4976680268832`.
+Its cold packets are
+`24423f8a79d69b7b1a49cf9f1c467982e62f89c57b2505d3945ef06efee85837`
+and
+`33b4384ef38b5c137ca33736c47418c8bf01e45b9b14e09bb7f3b935a8165202`.
+Pinned ares completes 586 visits with 380 matching tuples and 582
+intersecting marker brackets. Its 72-byte anchor takes four iterations.
+At slot 26 it returns 110 and keeps the old tail in the two-read visits.
+Pinned Mupen reaches the bounded RI BANK-edge timeout before SP release.
+The native reference lock SHA-256 is
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+
+The console packets, exact ROM and ELF, scoped decoder, native replay
+receipts and signed pairs are under
+`runs/85c54b0f1f625416bea59c72e8e23355cd9a9b98c7be0750ecf4976680268832`.
+The addressed handoff revision is
+`a9f6e4a03fd62e1d1a952302fdeca1a4eb5963b74be923954646a9079775b318`.
+The first interactive run after cold startup takes 113.45 ms,
+including overlay load. The scoped and integrated builds use identical
+SBT1 overlay bytes with SHA-256
+`a82f19b28fc28286ebafcab2d7310665eef94fccfec88816194c08ef07912105`.

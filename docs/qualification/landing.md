@@ -6188,4 +6188,27 @@ USB, and the reconstructed packet SHA-256 is
 The synchronized cold boots waited for the SummerCart64 deployer's
 `[Debug]: Started` before power-on.
 
+## SP DMA_BUSY poll trains and phase-fixture repairs
+
+Candidate `e24720f4` on main `29fcd5c4` used pinned libdragon
+`e356bf3f56f7` with an empty test exclusion list. The tested ROM SHA-256 is
+`34b1a4c712882cc7c0999c29f951b6b2981840c46d925e3a4e7ac19b21c5c63e`.
+The NTSC console used an Expansion Pak, direct SummerCart64 boot, four
+neutral controllers and an isolated 4 Kbit EEPROM. Cold Default, same-boot
+warm `ALL` and `SHUFFLE 1` each completed 1,383 rows with zero failures
+and 256 expected skips. The clean gate skipped the prepared main baseline.
+In a warm focused repeat, #2410 took 111.08 ms and reproduced all 586
+scoped tuples with intersecting release and marker brackets.
+[SBT1 qualification](rsp-dma.md#sbt1-sp-dma_busy-poll-trains)
+
+The initial integrated gate found a shuffled #1596 phase mismatch and a
+cold #1512 coverage miss on the exact main baseline. #1596 now matches
+the refresh bank at the beam-aligned launch. It passes 16 focused repeats
+and all 512 full-scope visits. #1512 retains its original minima and phase
+labels and can reacquire deficient cohorts within a fixed budget. It
+passes all 64 focused repeats; each collected the required cohorts on
+its first pass. The host suite ran 170 tests with nine optional skips.
+The initial and final transcripts, focused packets and source are archived
+with the scoped SBT1 cartridge.
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
