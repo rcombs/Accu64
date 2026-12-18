@@ -285,11 +285,15 @@ static void dhr_score(struct accu_result *result)
             const int32_t span = base + recovery + reload;
             accu_timing_check(result, r->clocks, span, span + (r->state != DHR_HIT));
         } else {
-            static const uint16_t train_clocks[2][2][RHT_PHASES] = {
+            /* The cold and warm receipts exchange the train times
+               between Count halves, even at intersecting VI openings.
+               Retain both halves and score the measured absolute band
+               with the separate phase-matched dirty/clean contrast. */
+            static const struct band train_clocks[2][2] = {
                 {{179, 180}, {197, 198}}, {{185, 187}, {203, 204}},
             };
-            const int32_t span = train_clocks[r->op - DHR_TRAIN_ALU][r->state - DHR_CLEAN][r->phase];
-            accu_timing_check(result, r->clocks, span, span);
+            const struct band span = train_clocks[r->op - DHR_TRAIN_ALU][r->state - DHR_CLEAN];
+            accu_timing_check(result, r->clocks, span.min, span.max);
         }
     }
 
