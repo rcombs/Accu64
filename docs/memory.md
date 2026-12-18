@@ -908,6 +908,51 @@ python3 -B tools/check_dcache_first_store.py report.bin \
 
 [Console qualification](qualification/memory.md#first-cached-store-under-shifted-vi-h_start)
 
+### First cached store across the horizontal line end
+
+Send `RUN 1473 00000007` and `RAW 1473` for OHS4.
+The visible arms all start at horizontal pixel 172. Their right
+edges are 773, 774, and 812. The fourth arm closes H_START.
+NTSC H_SYNC is 3093 quarter-pixels and both LEAP counts are 3093.
+The RGBA16 control, 320-pixel pitch, framebuffer origin, X/Y scales,
+and V_START stay fixed across the sweep.
+[RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The fixture clears VI pixel type with H_START zero at halfline 514.
+It holds that state for 8,940 Count, then programs the gate and
+restores pixel type. The packet brackets the clear and restore. This uses
+the pixel-type reset that clears a retained aperture in VHS3.
+The full sweep compares clean and dirty replacement and a warm
+hit at 12 launch ages on halfline 384. Four of those ages also
+run at halflines 36, 38, and 40, spanning the programmed V_START
+of 37 after the blank predecessor. These cuts keep the origin
+fixed. The first and settled lines can address different source rows.
+
+The first cached SW and its two Count stamps use the shared #1473
+body. The return through the eighth and 64th lines and the backing
+guards are retained. The RI reads retain refresh-bank parity at
+coarse endpoints outside the timed store.
+The decoder reports signed differences for intersecting launch
+apertures at each halfline. Across the reciprocal visits, the ROM
+grades the largest matched clean-store excess of H_END 812 over
+closed at +992 Count on halfline 384 and at +832 on halflines 38
+and 40. It also grades the warm hits, closed misses, and the
+misses before the programmed vertical onset.
+[VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+**#2417** runs OHC3 in NTSC Default. It measures the clean +992
+cut on halfline 384 and takes dirty and warm controls on the same
+field at halflines 440 and 496. It retains the four gate choices
+and repeats them in reciprocal order. Send `RUN 2417`, then
+`RAW 2417` to retrieve the compact packet.
+
+```sh
+python3 -B tools/check_dcache_first_store.py report.bin \
+  --reference cold-a/raw.bin --reference cold-b/raw.bin \
+  --check-timing --json decoded.json
+```
+
 ### Fixed-aperture VI source advance
 
 The `scale` mode of ID 1473 keeps the nominal 640-dot H_START
