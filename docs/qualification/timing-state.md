@@ -1091,3 +1091,57 @@ qualification transcript.
 
 The addressed handoff SHA-256 is
 `7c02eb264173653d73d8663b277f35e940dc17c22c9957fa83aa4f7f511fa823`.
+
+## Automatic RI refresh with zero vertical total
+
+Accu64 #2418 ran on two independent direct SummerCart64 cold
+boots of the NTSC console under scope ROM
+`4739d8a311500a46ab3158033bea503cad930354d5c0e95b295d46a423b9fb42`.
+Both boots recorded V_TOTAL zero at ELF entry and at test entry.
+Every visit collected 17 BANK transitions with VI_CONTROL zero
+and automatic RI refresh enabled. The register echoes confirmed
+each requested V_TOTAL and matched H_TOTAL and LEAP. Cleanup
+restored the inherited VI registers. The preceding cartridge
+`8a716d9671eca6e55db0d7c43c0542969790947dd2e3d0aecea8c1ae1dcf5a95`
+also reports a zero ELF-entry vertical total in #124 and #183
+alongside completed timing rows for #32–35.
+
+| H_TOTAL | V_TOTAL 0 shortest gap | V_TOTAL 525 shortest gap |
+| ---: | ---: | ---: |
+| 1023 | 936…1,017 | 936…1,017 |
+| 3093 | 2,936…3,018 | 2,936…3,018 |
+
+Values are the pooled endpoints of the shortest consecutive BANK
+gap in each reciprocal visit, in CP0 Count. The zero-minus-525
+shortest-gap brackets include zero in all eight comparisons. At
+3093, both vertical settings also saw gaps around 11,875…11,957
+Count. Those gaps motivate the 400 µs per-edge cutoff at 3093.
+The 1023 runs use the cache-timing guard's 200 µs cutoff. A scout
+using 200 µs at 3093 retained 9–12 changes before timing out.
+The observations establish continued BANK progress with V_TOTAL
+zero and distinguish the two horizontal rates. They leave fine
+differences inside the polling brackets unresolved.
+
+Under reference lock
+`e0b6a88e50c1758d246683c20e09bfc89a42af8ca7ffe9c86ac8e5168d4af9d0`,
+ares completed all 17 observations on each V_TOTAL 525 arm and
+returned zero transitions on each V_TOTAL 0 arm. Mupen returned
+zero transitions on all eight arms. Both used the exact cold
+cartridge and the normal reference components.
+
+| Cold boot | RAW 2418 SHA-256 |
+| --- | --- |
+| A | `49dd56bbb21cdf6c4784f479818f6f3a71d41bda0b9c325a80132c070e6456e1` |
+| B | `9e5fb39be1852cbfbe50442ec2a1ef580f472507255da5ffd2fff6257860ecd7` |
+
+The integrated candidate
+`519635bc268307dc401dfd9a14fd349f4e0d297b0475d3d4781728943e54b25c`
+passed cold Default, warm ALL and SHUFFLE 1. Each batch had
+1,385 rows and matched all 1,384 existing outcomes from the
+qualified main baseline. The guarded #2418 run took 13.7 ms.
+The integrated cold, warm and targeted packets all record zero
+at ELF entry and 525 at test entry.
+
+The archive indexed by the RVZ1 ROM hash retains the exact boots,
+native component receipts and signed gap comparisons.
+[Fixture and decoder](../refresh.md#automatic-refresh-with-zero-vertical-total)
