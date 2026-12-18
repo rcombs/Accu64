@@ -2268,8 +2268,12 @@ The direct jump at `0x801A6224` reads Count in its delay slot. It lands
 at `0x801A4400` or 16 bytes into the same I-cache line. Sequential
 controls read Count just before a line boundary or within a single line.
 The resident, disjoint-fill sham, and same-index displacement visits
-use the same timed instructions. The first target instruction consumes
-Count in a register or writes it to a primed D-cache line at `0x801B1C00`.
+use the same timed instructions. With refresh enabled, the scratch runner
+warms the code and records the cache tags before waiting for a rising RI
+BANK edge. After a 256 Count wait, it selects the requested Count half
+and requires overlapping launch-age brackets for the displaced visit
+and its sham. The first target instruction consumes Count in a register
+or writes it to a primed D-cache line at `0x801B1C00`.
 A later copy of the same value, enclosing Count triplets, and before
 and after cache tags establish where the elapsed time appears. Both
 Count phases are exercised twice in reciprocal order.
