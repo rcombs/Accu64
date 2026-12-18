@@ -3223,8 +3223,9 @@ carries the same packet and the guest result.
 
 ### RHT1 horizontal video state and return to a resident hit
 
-`RAW 1593` exports the Default matrix with 444 visits. `RAW 1594`
-exports the same matrix in both orders, for 888 visits. The 236-byte
+`RAW 1593` exports the Default matrix with 444 visits. After `RUN 1594`
+with parameter zero, `RAW 1594` exports the same matrix in both orders,
+for 888 visits. The 236-byte
 header gives the ROM layout, scanout settings for each mode, Count
 gate, elapsed Count, and expected and observed visit counts. Each
 208-byte row retains the mode and visit, beam target, physical inputs,
@@ -3237,3 +3238,17 @@ the line after the closing stamp. Cold startup uses the same RHT1
 payload inside the ASMB mailbox.
 
 [CPU fixture and commands](cpu.md#horizontal-video-state-and-return-to-a-resident-hit)
+
+### RPB1 VI primer and framebuffer placement
+
+`RUN 1594 00000001` selects the 576-visit RPB1 packet for `RAW 1594`.
+The 576-byte header records the three placements and VI modes through
+their register snapshots, the fixed worker and demand apertures, and the
+guest's setup and completion flags. Each 232-byte row carries the RHT1
+isolated-demand witnesses, placement, precursor type, programmed primer
+shift, and Count issue/return stamps and data for the pre-edge read.
+The same packet is available in the ASMB mailbox on cold startup.
+
+The decoder retains raw visits and signed contrasts at intersecting
+cached-demand openings. Primer contrasts additionally require
+intersecting primer openings. [CPU fixture and commands](cpu.md#vi-primer-response-across-framebuffer-placements)

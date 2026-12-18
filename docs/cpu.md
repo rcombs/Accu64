@@ -2711,6 +2711,35 @@ python3 -B tools/check_horizontal_return_to_hit.py rht1.bin --check --rows
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1594
 ```
 
+### VI primer response across framebuffer placements
+
+`RUN 1594 00000001` runs RPB1 on an NTSC console with an Expansion Pak.
+It uses the RHT1 isolated first-demand body and the same physical primer
+(`0x1bc700`), primary (`0x1bc200`) and alternate (`0x1bca00`) operands.
+Both cache states and Count phases run at a fresh line 192 in reciprocal
+order. The three scanout modes use the original geometry and window values.
+
+The framebuffer origins are `0x1ced80`, `0x0ded80` and `0x3ced80`.
+The first two cross 1 MiB address regions within the first 2 MiB.
+The third crosses the 2 MiB boundary while matching the original origin's
+low 21 bits. All three match in the low 16 bits. The comparison describes
+these physical placements and leaves the internal bank selection open.
+
+A read late in the preceding line uses either the warmed cached alias or
+the uncached alias of `0x1bc700`. An independent two-Count shift changes
+the post-edge primer gate while the cached demand keeps its original gate.
+The packet captures both read brackets, the beam edge, and the actual
+post-edge primer return-to-demand interval. The ROM grades the median
+primer response and isolated cold refill independently at each placement,
+video mode and Count phase. The raw packet retains individual delayed
+visits. Parameter zero retains RHT1.
+
+```sh
+# Send RUN 1594 00000001 and RAW 1594 for USB capture.
+python3 -B tools/scope_mailbox.py select accu64.z64 rpb1.z64 1594 1
+python3 -B tools/check_vi_primer_bank_selection.py rpb1.bin --check
+```
+
 ## RI register read cost versus BANK edge intervals
 
 **#1588** runs RRE1 in NTSC Default. Use `RUN 1588` and `RAW 1588`

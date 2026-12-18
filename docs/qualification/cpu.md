@@ -3590,6 +3590,71 @@ captures.
 The archive retains both complete integrated runs, the raw
 refresh comparison and the focused exact-main transcripts.
 
+## RPB1 VI primer and framebuffer placement
+
+The addressed request SHA-256 is
+`cf89b75b931b594df87e02b5a9365f027cafb9e9f969ac6354d64df037f55441`.
+The scored scope ROM SHA-256 is
+`a8af9daa889f253c04acc94dbf745ae04b495ebf13d3723653814120be840ce5`.
+It uses #1594 parameter one. The parameter-zero holdout ROM
+`e57e3ac2105983c56c1687dccd168320979c3765bed98d91ea69c02328e923c2`
+passed all 888 original reciprocal visits. Its packet SHA-256 is
+`3efaaf2ad7776016aa31fe3acdd11569f47c3c889e464470f64786e262dc3315`.
+
+Both direct NTSC SummerCart64 cold boots passed 576 scored visits.
+The packet SHA-256 values are
+`327ee4a2ae2ec44b3f5c1018e3cfedaa2904e17a28a446649cb942d8b709ba14`
+and `68c1f709130b1477927a646bbffe6731cbd6cb2521d15fa6b0e56d8d2d9c05d3`.
+The primer medians below are in CP0 Count.
+
+| Physical VI origin | Empty V | Closed H | Visible |
+| --- | ---: | ---: | ---: |
+| `0x1ced80` | 17 | 21 | 21 |
+| `0x0ded80` | 17 | 17 | 17 |
+| `0x3ced80` | 17 | 17 | 17 |
+
+All 256 closed-H and visible primers at `0x1ced80` take 20–21 Count.
+At both moved origins 16–17 Count dominates, with occasional 20–21
+Count visits in each window. The primary cold refill takes 36 CPU
+clocks at the original origin with empty V or closed H and 43–44
+with visible scanout. At the moved origins the nominal primary
+interval is 36 clocks in every window. The alternate nominal
+interval is 43–44 throughout. Two late visible cold demands at
+`0x3ced80` take 81 and 87 clocks and remain in the raw data.
+
+The pre-edge read closes 301–381 Count ahead of the edge. Both the
+cached and uncached precursor arms retain the nominal placement
+contrasts. The shifted post-edge primer opens at a median +839 Count
+from the upper edge stamp, compared with +837. Its return-to-demand
+gap moves from a median 141 to 140 Count. These measurements localize
+both effects to the tested framebuffer placements. Internal bank
+selection remains open.
+
+The phase-resolved scope grades the nominal primer interval and the
+isolated primary and alternate cold-refill intervals independently.
+Both engine replays complete all 576 functional visits under
+reference lock `e0b6a88e50c1758d246683c20e09bfc89a42af8ca7ffe9c86ac8e5168d4af9d0`.
+The pinned Ares reports a 17-Count median for the original origin with
+H_START closed. The pinned Mupen reports 1 Count for every post-edge
+uncached primer. Both miss the scored 20–21 Count original closed-H
+interval.
+
+Integration also exercised two older timing tests. Prior layout-matched
+console runs traced #911's excess latency to unrelated dirty tags in
+its measured cache indices. The test now clears those indices before
+timing and uses its original bounds. The first RPB1 integration passed
+cold Default. Warm ALL reached the independently reproduced 9,058-clock
+#1589 dirty-walk interval. The exact-main control passed both batches.
+The integrated revision admits the extra clock only when the matched
+Count brackets overlap the calibrated refresh aperture, both endpoint
+BANK bits are clear, and the paired clean walk takes 4,802 clocks.
+
+Integrated ROM `a64b47d5b1f612f56ce05a8d1e79288e61e73fb61dd015cf69ab4b9945e2ef91`
+passed the full cold Default and warm ALL batches. Both matched the
+exact-main outcomes across 1,388 rows, including 256 expected skips.
+
+[RPB1 fixture and commands](../cpu.md#vi-primer-response-across-framebuffer-placements)
+
 ## CSW1 clean allocating SW return phase
 
 The fixed #2419 worker measures 32 successive word-store allocations
