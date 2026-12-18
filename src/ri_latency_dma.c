@@ -24,11 +24,20 @@ enum { ORIGINAL, SAME, REDUCED, SETTINGS };
 enum { RESIDENT, CLEAN, TAGS };
 
 static const uint16_t phases[] = {64, 88, 96, 112, 144};
+static const uint16_t continuation_phases[] = {84, 88, 92, 96, 100, 104, 108, 110, 112, 114, 116, 118, 120};
 static const uint16_t lengths[] = {0, 64, 72, 128, MAX_BYTES};
 enum {
     PHASES = sizeof phases / sizeof *phases, LENGTHS = sizeof lengths / sizeof *lengths,
-    PER_VISIT = SETTINGS * LENGTHS * PHASES * TAGS, ROWS = 2 * PER_VISIT, CROSSOVER_PHASE = 3,
+    CONTINUATION_PHASES = sizeof continuation_phases / sizeof *continuation_phases,
+    CONTINUATION_LENGTHS = LENGTHS - 1, CONTINUATION = 1,
+    MAX_ROWS = 2 * SETTINGS * CONTINUATION_LENGTHS * CONTINUATION_PHASES * TAGS,
 };
+struct sweep {
+    const uint16_t *phases;
+    unsigned phase_count, length_count, crossover;
+};
+static const struct sweep original_sweep = {phases, PHASES, LENGTHS, 3};
+static const struct sweep continuation = {continuation_phases, CONTINUATION_PHASES, CONTINUATION_LENGTHS, 8};
 
 struct clocks {
     uint32_t address, seed, entry, write, requested, original;
@@ -77,7 +86,8 @@ _Static_assert(offsetof(struct clocks, address) == RLD_ADDRESS && offsetof(struc
                "RI latency sampler offsets");
 _Static_assert(RLD_CODE_BYTES <= ACCU_cache_pressure_code_BYTES &&
                sizeof(LIVE) <= ACCU_cache_pressure_live_BYTES && sizeof(struct row) == 228 &&
-               offsetof(struct packet, rows) + ROWS * sizeof(struct row) + 64 <= ACCU_probe_packet_BYTES,
+               offsetof(struct packet, rows) + MAX_ROWS * sizeof(struct row) + 64 <= ACCU_probe_packet_BYTES &&
+               MAX_ROWS >= 2 * SETTINGS * LENGTHS * PHASES * TAGS,
                "RI latency sampler and packet storage");
 _Static_assert(SOURCE % 8 == 0 && (SOURCE & 0x7ff) + MAX_BYTES < 0x800 &&
                (DEMAND & 0x1fff) == (VICTIM & 0x1fff) && VICTIM < SOURCE &&
@@ -291,10 +301,17 @@ static void visit(struct row *r)
         r->failed |= BAD_PHASE;
 }
 
-static const struct row *arm(unsigned visit, unsigned setting, unsigned phase, unsigned length, unsigned tag)
+static unsigned length_index(const struct sweep *sweep, unsigned index)
 {
-    const unsigned index = ((setting * PHASES + phase) * LENGTHS + length) * TAGS + tag;
-    return &REPORT.rows[visit ? ROWS - 1 - index : index];
+    /* The continuation scope uses 72 bytes for the CPU-first control. */
+    return index + (sweep->length_count == CONTINUATION_LENGTHS && index != 0);
+}
+
+static const struct row *arm(const struct sweep *sweep, unsigned visit, unsigned setting,
+                             unsigned phase, unsigned length, unsigned tag)
+{
+    const unsigned index = ((setting * sweep->phase_count + phase) * sweep->length_count + length) * TAGS + tag;
+    return &REPORT.rows[visit ? REPORT.expected - 1 - index : index];
 }
 
 static bool matched(const struct clocks *a, const struct clocks *b)
@@ -310,36 +327,105 @@ static int32_t load_span(const struct row *r)
     return r->clock.load_hi - r->clock.load_lo;
 }
 
-static void score(struct accu_result *result)
+static void score_continuation_cut(struct accu_result *result, const struct row *live,
+                                   const struct row *dry, const struct row *original,
+                                   const struct row *original_dry)
+{
+    const unsigned slot = live->slots;
+    const bool reduced = live->setting == REDUCED;
+    const bool longest = live->length == MAX_BYTES;
+    const unsigned polls = live->busy_polls;
+    /* The RSP guide (pp. 88, 96) defines DMA_BUSY as a completion
+     * witness. These loop classes come from hardware, including both
+     * observed transition classes at 136 bytes, slot 120. */
+    const bool continued = longest && reduced && slot >= 112 && (slot < 120 || polls == 7);
+    unsigned expected;
+    if (!longest)
+        expected = (live->length == 72 ? 3 : 4) + (slot < 96 ? 2 : 0);
+    else if (slot < 92)
+        expected = slot == 88 && polls == 7 ? 7 : 6;
+    else
+        expected = slot < 112 || continued ? 7 : 5;
+    if (polls != expected)
+        REPORT.failed |= BAD_WITNESS;
+
+    const int32_t extra = load_span(live) - load_span(dry);
+    const int32_t previous = load_span(original) - load_span(original_dry);
+    const int32_t signed_span = load_span(live) - load_span(original);
+    accu_timing_check(result, signed_span, continued ? -11 : -2, continued ? -7 : 2);
+    accu_timing_check(result, extra - previous, continued ? -12 : -2, continued ? -6 : 2);
+    if (slot <= 92 || (!longest && slot == 120))
+        accu_timing_check(result, extra, -2, 2);
+    if (slot == 96)
+        accu_timing_check(result, extra, live->length == 72 ? 5 : 10, live->length == 72 ? 9 : 14);
+    if (longest && slot >= 112) {
+        const struct clocks *const c = &live->clock;
+        if (!c->negative_hi)
+            REPORT.failed |= BAD_WITNESS;
+        else
+            accu_timing_overlaps(c->negative_lo - c->release_hi, c->positive_hi - c->release_lo,
+                                 continued ? 108 : 99, continued ? 122 : 112);
+    }
+}
+
+static void score_continuation(struct accu_result *result, const struct sweep *sweep)
+{
+    for (unsigned v = 0; v < 2; ++v) {
+        for (unsigned p = 0; p < sweep->phase_count; ++p) {
+            const struct row *const original_dry = arm(sweep, v, ORIGINAL, p, 0, CLEAN);
+            for (unsigned s = 0; s < SETTINGS; ++s) {
+                const struct row *const dry = arm(sweep, v, s, p, 0, CLEAN);
+                accu_timing_check(result, load_span(dry), 22, 23);
+                for (unsigned n = 1; n < sweep->length_count; ++n) {
+                    const struct row *const live = arm(sweep, v, s, p, n, CLEAN);
+                    const struct row *const original = arm(sweep, v, ORIGINAL, p, n, CLEAN);
+                    const struct row *const resident = arm(sweep, v, s, p, n, RESIDENT);
+                    if (!matched(&live->clock, &dry->clock) || !matched(&live->clock, &resident->clock) ||
+                        !matched(&live->clock, &original->clock) || !matched(&live->clock, &original_dry->clock) ||
+                        !matched(&dry->clock, &original_dry->clock) || !matched(&original->clock, &original_dry->clock) ||
+                        !matched(&dry->clock, &original->clock)) {
+                        REPORT.failed |= BAD_PHASE;
+                        continue;
+                    }
+                    score_continuation_cut(result, live, dry, original, original_dry);
+                }
+            }
+        }
+    }
+}
+
+static void score(struct accu_result *result, const struct sweep *sweep)
 {
     /* Independent cold SC64 calibration in docs/memory.md. CPU timing is
      * in Count. The RSP loop counter is a separate exact witness. */
     static const uint8_t polls[] = {0, 3, 3, 4, 5};
     static const uint8_t irq[][2] = {{67, 77}, {85, 95}, {85, 95}, {91, 101}, {97, 107}};
     static const int8_t contention[][2] = {{12, 15}, {12, 15}, {3, 6}};
+    const unsigned longest = sweep->length_count - 1;
 
     for (unsigned v = 0; v < 2; ++v) {
-        const struct row *const original = arm(v, ORIGINAL, CROSSOVER_PHASE, LENGTHS - 1, CLEAN);
+        const struct row *const original = arm(sweep, v, ORIGINAL, sweep->crossover, longest, CLEAN);
         for (unsigned s = 0; s < SETTINGS; ++s) {
-            for (unsigned n = 0; n < LENGTHS; ++n) {
-                const struct row *const r = arm(v, s, 0, n, RESIDENT);
+            for (unsigned n = 0; n < sweep->length_count; ++n) {
+                const unsigned k = length_index(sweep, n);
+                const struct row *const r = arm(sweep, v, s, 0, n, RESIDENT);
                 const struct clocks *const c = &r->clock;
                 if (!c->negative_hi)
                     REPORT.failed |= BAD_WITNESS;
                 else
                     accu_timing_overlaps(c->negative_lo - c->release_hi, c->positive_hi - c->release_lo,
-                                         irq[n][0], irq[n][1]);
-                for (unsigned p = 0; p < PHASES; ++p) {
-                    const struct row *const isolated = arm(v, s, p, n, RESIDENT);
-                    if (isolated->busy_polls != polls[n])
+                                         irq[k][0], irq[k][1]);
+                for (unsigned p = 0; p < sweep->phase_count; ++p) {
+                    const struct row *const isolated = arm(sweep, v, s, p, n, RESIDENT);
+                    if (isolated->busy_polls != polls[k])
                         REPORT.failed |= BAD_WITNESS;
                     accu_timing_check(result, load_span(isolated), 2, 2);
                 }
             }
 
-            const struct row *const live = arm(v, s, CROSSOVER_PHASE, LENGTHS - 1, CLEAN);
-            const struct row *const dry = arm(v, s, CROSSOVER_PHASE, 0, CLEAN);
-            const struct row *const isolated = arm(v, s, CROSSOVER_PHASE, LENGTHS - 1, RESIDENT);
+            const struct row *const live = arm(sweep, v, s, sweep->crossover, longest, CLEAN);
+            const struct row *const dry = arm(sweep, v, s, sweep->crossover, 0, CLEAN);
+            const struct row *const isolated = arm(sweep, v, s, sweep->crossover, longest, RESIDENT);
             if (!matched(&live->clock, &dry->clock) || !matched(&live->clock, &isolated->clock) ||
                 !matched(&live->clock, &original->clock)) {
                 REPORT.failed |= BAD_PHASE;
@@ -354,6 +440,8 @@ static void score(struct accu_result *result)
                 accu_timing_check(result, load_span(live) - load_span(original), -10, -7);
         }
     }
+    if (sweep == &continuation)
+        score_continuation(result, sweep);
     if (REPORT.failed)
         accu_exact(result, REPORT.failed, 0);
 }
@@ -364,8 +452,13 @@ static void run(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+    const bool dense = accu_test_argument() == CONTINUATION;
+    const struct sweep *const sweep = dense ? &continuation : &original_sweep;
+    const unsigned per_setting = sweep->phase_count * sweep->length_count * TAGS;
+    const unsigned per_visit = SETTINGS * per_setting;
     REPORT = (struct packet){
-        .magic = MAGIC, .version = 1, .expected = ROWS, .stride = sizeof(struct row), .mi_version = *MI_VERSION,
+        .magic = MAGIC, .version = dense ? 2 : 1, .expected = 2 * per_visit,
+        .stride = sizeof(struct row), .mi_version = *MI_VERSION,
         .code = (uintptr_t)CODE, .write_pc = CPU_PC(accu_rld_write), .release_pc = CPU_PC(accu_rld_release),
         .demand_pc = CPU_PC(accu_rld_load), .restore_pc = CPU_PC(accu_rld_restore),
         .offer_pc = RSP_PC(accu_rld_rsp_offer), .break_pc = RSP_PC(accu_rld_rsp_break),
@@ -415,12 +508,13 @@ static void run(struct accu_result *result)
         if (REPORT.failed)
             goto done;
     }
-    for (unsigned i = 0; i < ROWS; ++i) {
-        const unsigned slot = i < PER_VISIT ? i : ROWS - 1 - i;
+    for (unsigned i = 0; i < REPORT.expected; ++i) {
+        const unsigned slot = i < per_visit ? i : REPORT.expected - 1 - i;
         struct row *const r = &REPORT.rows[REPORT.count++];
-        *r = (struct row){.visit = i / PER_VISIT, .tag = slot % TAGS,
-            .length = lengths[slot / TAGS % LENGTHS], .slots = phases[slot / (TAGS * LENGTHS) % PHASES],
-            .setting = slot / (TAGS * LENGTHS * PHASES)};
+        *r = (struct row){.visit = i / per_visit, .tag = slot % TAGS,
+            .length = lengths[length_index(sweep, slot / TAGS % sweep->length_count)],
+            .slots = sweep->phases[slot / (TAGS * sweep->length_count) % sweep->phase_count],
+            .setting = slot / per_setting};
         visit(r);
         REPORT.failed |= r->failed;
         if (REPORT.failed & (BAD_SETUP | BAD_TIMEOUT | BAD_READBACK | BAD_EDGE))
@@ -429,11 +523,15 @@ static void run(struct accu_result *result)
 done:
     accu_exact(result, REPORT.failed, 0);
     if (!REPORT.failed && REPORT.count == REPORT.expected)
-        score(result);
+        score(result, sweep);
 }
+
+static const struct accu_parameter_range profiles[] = {{CONTINUATION, CONTINUATION, 1, "Continuation window"}};
+static const struct accu_parameters parameters = {.ranges = profiles, .range_count = 1};
+const struct accu_test_meta accu_meta_2406 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_ri_latency_dma_tests) = {
     {ID, "ri.latency-dma-overlap", run, .on_demand = 1, .expansion = 1,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2406},
     {0},
 };

@@ -62,7 +62,7 @@ def decode(raw):
     info = None
     if raw.startswith(b"ASMB"):
         info, raw = decode_mailbox(raw)
-        if info["status"] or info["id"] not in (2405, 2406) or info["parameter"]:
+        if info["status"] or (info["id"], info["parameter"]) not in ((2405, 0), (2406, 0), (2406, 1)):
             raise ValueError("unexpected RI latency mailbox")
     magic = raw[:4]
     if magic == b"RLR1":
@@ -92,7 +92,9 @@ def decode(raw):
                 p[target].append(sample)
     else:
         raise ValueError("unexpected RI latency packet")
-    if offset != len(raw) or p["version"] != 1 or (info and info["raw_magic"] != magic.decode()):
+    versions = (1, 2) if magic == b"RLD1" else (1,)
+    if (offset != len(raw) or p["version"] not in versions or
+            (info and (info["raw_magic"] != magic.decode() or info["parameter"] != p["version"] - 1))):
         raise ValueError("incorrect RI latency packet size or version")
     p["magic"] = magic.decode()
     if info:
@@ -128,6 +130,14 @@ def comparisons(p):
                        "irq": difference(r["irq"], q["irq"]) if "irq" in r and "irq" in q else None,
                        "polls": r["busy_polls"] - q["busy_polls"],
                        "beam": [r["clock"]["beam"], q["clock"]["beam"]]}
+        if p["version"] == 2 and setting and tag:
+            controls = [rows.get((visit, mode, slots, size, tag))
+                        for mode, size in ((setting, 0), (0, length), (0, 0))]
+            if all(q and matches(r, q) for q in controls):
+                dry, original, original_dry = controls
+                if all(matches(a, b) for a, b in ((dry, original), (dry, original_dry), (original, original_dry))):
+                    yield {"kind": "setting_contention_delta", "key": k,
+                           "cpu": r["cpu_span"] - dry["cpu_span"] - original["cpu_span"] + original_dry["cpu_span"]}
 
 
 def check(p):
@@ -147,6 +157,12 @@ def check(p):
     if len(left) != len(right) or any(tuple(a[k] for k in keys) != tuple(b[k] for k in keys)
                                      for a, b in zip(left, reversed(right))):
         raise ValueError("DMA matrix is not reciprocal")
+    if p["version"] == 2:
+        phases = (84, 88, 92, 96, 100, 104, 108, 110, 112, 114, 116, 118, 120)
+        planned = [(p, n, s, t) for s in range(3) for p in phases for n in (0, 72, 128, 136) for t in range(2)]
+        if [tuple(r[k] for k in keys) for r in left] != planned or any(r["visit"] != 0 for r in left) or any(
+                r["visit"] != 1 for r in right):
+            raise ValueError("wrong continuation sweep schedule")
 
 
 def main():
