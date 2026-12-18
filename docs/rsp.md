@@ -1901,7 +1901,8 @@ and separate Count brackets for the offers, observations, FULL clear,
 and drain. It verifies the queued words, two DMEM guards and the
 copied IMEM code after drain so the data reads do not stall the
 active transfer. BREAK leaves PC at `0x7F8`. The quiet HALT can
-stop after either trailing NOP with PC `0x804` or `0x808`.
+stop before the first trailing NOP at `0x800`, or after either
+trailing NOP at `0x804` or `0x808`.
 The test requires PC to remain stable through DMA drain.
 
 ```sh
