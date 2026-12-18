@@ -3252,3 +3252,22 @@ The same packet is available in the ASMB mailbox on cold startup.
 The decoder retains raw visits and signed contrasts at intersecting
 cached-demand openings. Primer contrasts additionally require
 intersecting primer openings. [CPU fixture and commands](cpu.md#vi-primer-response-across-framebuffer-placements)
+
+### VRC1 VI and MI register cadence
+
+`RAW 1584` exports VRC1 after parameter one or two. `RAW 2421` and
+`RAW 2422` export the compact cases. The same bytes are available in
+the cold ASMB mailbox. The 64-byte header identifies the fixture,
+loaded observer, programmed video, MI mask and elapsed Count. Each
+156-byte row contains the programmed gate, issue shift and compare,
+field continuity, raw MI and VI guard values, and Count/value/Count
+triples at the anchor and measured transition. Counted polling adds
+the initial read triple and actual number of reads.
+
+The decoder reports adjacent poll cadence and total elapsed Count
+minus the number of intervals times the steady poll period. VI uses
+18 Count per interval and MI uses 12¾. The initial entry is shorter
+than a steady iteration. Compare signed residuals at intersecting
+initial apertures to cancel that fixed offset. Full raw stamps remain
+available through `--json`.
+[CPU fixture and commands](cpu.md#vi_current-and-mi_intr-read-cadence)

@@ -817,6 +817,41 @@ Cause paths can have their own propagation delays.
 python3 -B tools/check_vi_compare_sample.py vcs1.bin --check --rows
 ```
 
+### VI_CURRENT and MI_INTR read cadence
+
+VRC1 keeps the VCS1 observer at `0x801ea140`. `RUN 1584 00000001`
+compares a dependent AND, an independent AND, and an adjacent Count
+stamp after the same uncached LW. The branch and mask after the Count
+close stay in the same slots. Each of eight warmed issue shifts has
+last-old and first-new brackets and three independently sampled
+pre-transition brackets. The line transition is always 190 to 192.
+VI_CURRENT is also measured with the interrupt compare moved to 194.
+The original parameter-zero VCS1 and #1585 remain available.
+[VR4300 pipeline and interlocks, §§3.2.1 and 4.6](https://hack64.net/docs/VR43XX.pdf#page=61)
+
+`RUN 1584 00000002` keeps the HVR1 scanout origin at physical
+`0x560000`, with ordinary progressive NTSC vertical scanout and H_START
+108. The H_END sweep covers 0, 32, 160, 320 and 640 pixels in both
+orders. The poll loop uses the HVR1 adjacent Count/LW/Count body. Its
+original deadline slots carry an iteration count and a bounded poll
+limit. The guest stores samples after the edge. The independent MI
+control uses the same loop with the line-192 interrupt latch as its
+endpoint. The early and late starts are approximately +64 and +576
+Count from the previous line edge. Actual apertures are recorded.
+
+Default #2421 runs the transition controls at one shift. Default #2422
+runs the empty and 640-pixel cases for both registers with an Expansion
+Pak. Both require NTSC. The full sweeps use reciprocal fields and
+additional phase, width and issue-age coverage. Programming, IRQ
+acknowledgement and RI checks are outside the measured windows.
+
+```sh
+# Send RAW 1584 after either parameterized run.
+python3 -B tools/scope_mailbox.py select accu64.z64 vrc-edge.z64 1584 1
+python3 -B tools/scope_mailbox.py select accu64.z64 vrc-train.z64 1584 2
+python3 -B tools/check_vi_register_cadence.py vrc-edge.bin vrc-train.bin --check
+```
+
 ## RI refresh BANK period with scanout off
 
 ID 1230 requires idle SP, DP, AI, PI and SI, and masks CPU interrupts.
