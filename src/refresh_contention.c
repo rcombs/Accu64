@@ -376,7 +376,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     /* Keep the short and long refresh-cost regimes from the paired sweep. */
     static const uint8_t sp_read_phases[] = {0, 5};
     static const uint8_t sp_write_phases[] = {0, 13};
-    static const uint8_t rdp_phases[] = {3, 8};
+    static const uint8_t rdp_phases[] = {2, 8};
     const uint8_t *selected = phases;
     unsigned short_count = sizeof phases;
     switch (group) {
