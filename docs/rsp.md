@@ -501,6 +501,50 @@ python3 -B tools/check_rsp_scalar_pacing.py report.bin \
 
 [Console qualification](qualification/rsp-execution.md#dma-idle-rsp-loop-and-straight-line-pacing)
 
+### SP DMA_BUSY poll trains and single taps
+
+#2410 SBT1 uses the RLD1/PCR1 worker with the original five-instruction
+BUSY loop as an anchor. The RSP offers a 72-byte transfer from the primed
+physical page at `0x522840` to DMEM `0x400`. A 64-byte transfer and a dry
+RD_LEN NOP use the same installed code, source, and destination. The
+CPU releases SP after a measured rising RI BANK edge, with H_START
+closed, VI stopped after an empty vertical field, and DPC parked.
+The only timed CPU data access is a warm cached read at `0x80422800`.
+RI_LATENCY is read outside the window and left untouched.
+
+The single-tap path jumps to a NOP runway immediately after the same
+RD_LEN instruction at `0x5d8`. Its final sample at `0x784` reads either
+SP_DMA_BUSY or the last DMEM word in separate visits. The NOP-only
+predecessor runs at the same PCs as one BUSY read four, five, or six
+slots earlier and two reads ten and five slots earlier. In the branch
+comparison, a branch uses the preceding BUSY result or an always-ready
+operand. Both branch paths execute the same subsequent PCs. At `0x788`,
+the RSP asserts a sticky interrupt immediately after the final tap. The
+CPU brackets this mark with Cause.IP2 and its interrupts disabled. The
+guest retains the preceding and final values, then verifies the complete
+settled payload, cursor, DMEM guards and IRQ acknowledgment after the
+window. Both observers return to the original BREAK at `0x63c`.
+
+The [RSP Programmer's Guide, pp. 88 and 96](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=88)
+describes the read-only BUSY register and single-ported local memory.
+[MRH2](rdp.md#paired-busy-and-tail-publication-for-72-byte-sp-reads)
+and [RLD1](memory.md#rld1-ri_latency-and-one-sp-dma) give the independent
+one-shot and loop references. The reported cut is the scheduled slot
+after RD_LEN. The marker bounds the observation with its actual stalls,
+while its exact instruction issue clock remains unresolved.
+
+Default runs the complete reciprocal matrix. `RUN 2410` repeats it,
+and `RAW 2410` exports the most recent packet. The decoder retains
+paired signed marker differences and labels the release and CPU opening
+overlaps.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbt1.z64 2410 0
+python3 -B tools/check_sp_busy_train.py --check mailbox.bin
+```
+
+[Original-console qualification](qualification/rsp-dma.md#sbt1-sp-dma_busy-poll-trains)
+
 ### Ordinary DMA prefix to BREAK
 
 ID 1027 runs one program with 24 pairs of short RSP-issued descriptors.
