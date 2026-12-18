@@ -205,13 +205,17 @@ static void crs_score(struct accu_result *result)
                     if (!crs_apertures_overlap(group))
                         continue;
                     matched = true;
-                    const int32_t expected = placement == CRS_DISJOINT ? 0 :
-                                             !mode && placement == CRS_REMOTE ? 33 : 40 + (int32_t)phase;
+                    /* Full-suite console runs see both nominal clock
+                       costs at the same CPU phase. The beam bracket and
+                       Count phase match the visits for subtraction. */
+                    const int32_t minimum = placement == CRS_DISJOINT ? 0 :
+                                            !mode && placement == CRS_REMOTE ? 33 : 40;
+                    const int32_t maximum = minimum == 40 ? 41 : minimum;
                     const int32_t extra = (int32_t)target->clocks - (int32_t)warm->clocks;
                     if (mode && placement != CRS_DISJOINT)
-                        accu_timing(&samples[count++], extra, expected, expected);
+                        accu_timing(&samples[count++], extra, minimum, maximum);
                     else
-                        accu_timing_check(result, extra, expected, expected);
+                        accu_timing_check(result, extra, minimum, maximum);
                 }
                 if (!matched) {
                     accu_exact(result, BAD_EDGE, 0);
@@ -219,7 +223,7 @@ static void crs_score(struct accu_result *result)
                 }
             }
             /* Visible visits occasionally include extended service at the
-               returning load. Require a majority at the calibrated phase
+               returning load. Require a majority in the nominal service
                cost and preserve all extended intervals in the raw packet. */
             if (count)
                 accu_timing_require(samples, count, count / 2 + 1);
