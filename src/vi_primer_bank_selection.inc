@@ -1,8 +1,10 @@
 #include "test_policy.h"
+#include "probe_timing.h"
 
 enum {
     RPB_PROFILE = 1, RPB_MAGIC = 0x52504231, /* RPB1 */
     RPB_LINE = 192, RPB_PLACEMENTS = 3, RPB_CELLS = 32,
+    RPB_PHASE_ROWS = RHT_REPEATS * RPB_CELLS / RHT_PHASES,
     RPB_OTHER = 0x800ded80, RPB_REMOTE = 0x803ced80,
     RPB_ROWS = RPB_PLACEMENTS * RHT_MODES * RHT_REPEATS * RPB_CELLS,
     ACCU_rpb_code_OFFSET = ACCU_load_store_code_OFFSET, ACCU_rpb_code_BYTES = RPB_CODE_BYTES,
@@ -83,6 +85,48 @@ static unsigned rpb_measure(struct rpb_row *row)
         r->s.prime[0] - (r->s.edge[1] + RPB_WORK.post_age) > 32)
         flags |= BAD_EDGE;
     return flags;
+}
+
+static void rpb_score(struct accu_result *result)
+{
+    for (unsigned i = 0; i < RPB_REPORT.complete; ++i) {
+        const struct rht_row *const r = &RPB_REPORT.rows[i].worker;
+        accu_timing_check(result, (int32_t)r->clocks - (int32_t)r->first_clocks, 13, 13);
+        if (!r->cold)
+            accu_timing_check(result, r->first_clocks, 3, 3);
+    }
+
+    /* The exact measurements can occasionally select the other service
+       interval. Grade each phase's median and retain every observation. */
+    for (unsigned placement = 0; placement < RPB_PLACEMENTS; ++placement)
+        for (unsigned mode = 0; mode < RHT_MODES; ++mode)
+            for (unsigned phase = 0; phase < RHT_PHASES; ++phase) {
+                struct signed_window primer[RPB_PHASE_ROWS];
+                struct signed_window cold[2][RPB_PHASE_ROWS / 4];
+                unsigned primes = 0, demands[2] = {0};
+                for (unsigned i = 0; i < RPB_REPORT.complete; ++i) {
+                    const struct rpb_row *const row = &RPB_REPORT.rows[i];
+                    const struct rht_row *const r = &row->worker;
+                    if (row->placement != placement || r->mode != mode || r->phase != phase)
+                        continue;
+                    /* The owning result row uses CPU clocks. */
+                    const int32_t post = 2 * (r->s.prime[1] - r->s.prime[0]);
+                    primer[primes++] = (struct signed_window){post, post};
+                    if (r->cold) {
+                        const unsigned alternate = r->demand == RHT_ALT;
+                        const int32_t first = r->first_clocks;
+                        cold[alternate][demands[alternate]++] = (struct signed_window){first, first};
+                    }
+                }
+                const bool original = placement == 0;
+                const struct signed_window post = original && mode != RHT_EMPTY ?
+                    (struct signed_window){40, 42} : (struct signed_window){32, 34};
+                const struct signed_window primary = original && mode == RHT_VISIBLE ?
+                    (struct signed_window){43, 44} : (struct signed_window){36, 37};
+                accu_score_median_overlaps(primer, primes, post);
+                accu_score_median_overlaps(cold[0], demands[0], primary);
+                accu_score_median_overlaps(cold[1], demands[1], (struct signed_window){43, 44});
+            }
 }
 
 static void rpb_run(struct accu_result *result)
@@ -167,13 +211,8 @@ done:
     if (RPB_REPORT.after)
         RPB_REPORT.flags |= BAD_DEVICE;
     accu_exact(result, RPB_REPORT.flags, 0);
-    if (!RPB_REPORT.flags)
-        for (unsigned i = 0; i < RPB_REPORT.complete; ++i) {
-            const struct rht_row *const r = &RPB_REPORT.rows[i].worker;
-            accu_timing_check(result, (int32_t)r->clocks - (int32_t)r->first_clocks, 13, 13);
-            if (!r->cold)
-                accu_timing_check(result, r->first_clocks, 3, 3);
-        }
+    if (!RPB_REPORT.flags && RPB_REPORT.complete == RPB_ROWS)
+        rpb_score(result);
 }
 
 static const struct accu_parameter_range rpb_ranges[] = {
