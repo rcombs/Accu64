@@ -2792,3 +2792,109 @@ The decoder's `--json` output includes each warm/miss pair, the
 change in miss-minus-hit at every added gap slot, and the four-SW
 interaction within the same visit and opening phase.
 [Original-console calibration](qualification/cpu.md#csw1-clean-allocating-sw-return-phase)
+
+## Demand I-cache refill across a closed VI line
+
+#2414 runs the ICL1 matrix in Default on NTSC. Send `RUN 2414`
+and `RAW 2414` to collect the same packet interactively. The cold
+mailbox profile selects #2414 with argument zero.
+
+The timed loop and the original near and far helper addresses come
+from IDL1. Each arm warms the driver, runs both helpers, then times
+one or sixteen call pairs. Each helper
+returns through the CPU's jump delay slot and increments its
+own register. Moving only B by `0x200` retains both I-cache lines
+for the equal-instruction-count control. A remains at physical
+`0x1a0400`. Near B is `0x1c4400`, and far B is `0x220400`.
+These placements cross different physical address boundaries.
+The test leaves their device mapping unspecified.
+
+The beam runs in NTSC 320 RGBA16 AA0 with H_START zero, normal
+RDRAM refresh, and a passing or empty V window. The test uses
+successive scanlines to avoid changing the request cadence inside
+the timed loop. The beam stays running between visits. Changes to
+V_START settle across a full field with H_START still closed.
+The two visits exchange the colliding and relocated order and
+the V-window order. A longer gap between phase groups leaves
+time to reinstall the helpers before the next anchor. Single-pair
+cuts cover early and late openings near a measured line transition.
+The late comparison enters the same helper line at byte 0 or 24. The sixteen-pair
+comparison uses an opening before the transition and a late
+opening that leaves the entire train in one line.
+
+The packet retains absolute Count stamps, VI_CURRENT brackets,
+RI snapshots, helper PCs and final I-cache tags. When a sequence
+spans the target line edge, the decoder may interpolate the edge
+bracket from the two adjacent line transitions in the same field.
+The output labels this estimate and also retains the direct
+post-loop VI_CURRENT. The signed increments subtract the late
+collision-minus-relocated contrast for the same placement and
+length. The entry-byte comparison uses the late byte-zero arm
+as its reference. Passing-minus-empty comparisons carry the
+intersection of the four actual opening apertures.
+
+The early timing grade uses the measured opening uncertainty.
+A single empty-V pair can finish before the periodic grant
+affects it. The sixteen-pair crossing grade requires added
+service with V empty and a positive passing-minus-empty
+contrast. The settled and relocated controls keep their
+tighter Count bounds.
+
+The separate [#1456 single-branch control](#branch-demand-with-matched-refresh-and-vi-windows)
+crosses the same H_START and vertical-window conditions with
+bounded refresh pauses. Its pause results apply to that branch
+fixture. ICL1 leaves normal refresh enabled throughout.
+
+The VR4300 fetches a whole sequential line before retrying a
+missed instruction fetch. The processor specifies 14–15 CPU clocks
+per miss plus external memory service time. The one-pair contrast
+bounds the added response time of two serialized demand fetches.
+The sixteen-pair contrast retains the cost of sustaining the stream
+through a line transition. See [VR4300
+User's Manual §11.3.3, Instruction Cache Line Replacement](https://hack64.net/docs/VR43XX.pdf#page=282).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 icl1.z64 2414 0
+python3 -B tools/check_icache_closed_line.py 2414.bin > decoded.json
+```
+
+[Qualification](qualification/cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
+
+## I-cache victim identity and last RDRAM read
+
+**#2420** runs IVP1 in NTSC Default. Each visit measures one cached
+jump to physical `0x1a0400` at byte offset 0, 8 or 24. A single
+instruction line contains the three entry points and their return
+witnesses. The runner's warmed indices are disjoint from all target
+and victim instructions. Index Invalidate I followed by an optional
+explicit Fill I prepares an invalid index or the same index tagged for
+the resident target, `0x1c4400` in its 1 MiB region, or `0x220400`
+in a different region. Index Load Tag verifies both ends of the demand.
+
+After preparation, all arms follow the same instructions to a late
+opening on a fresh closed-H NTSC line with the normal vertical window.
+The last deliberate RDRAM access before the jump is an uncached LW
+at page offset `0x500`. The word is identical at both addresses,
+`0x1a0500` in the target's 2 KiB page and `0x1a0d00` one page away.
+The load's Count stamps include a dependent use. A separate Count
+triplet opens the jump, and another closes on the first instruction
+after its return. The six programmed prime phases run in both orders.
+The packet retains the actual demand phase, edge bracket, and raw
+beam and RI endpoint observations. The address choices make no
+assumption about physical bank mapping.
+
+The VR4300 manual specifies a complete sequential I-cache refill
+from word zero for any entry in the line. An entry-dependent result
+under a matched prime is therefore evidence about the measured
+system or instruction path beyond the specified transfer order.
+[VR4300 User's Manual, §4.6.3, §11.3.3 and §12.2.1](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ivp1.z64 2420
+python3 -B tools/scope_mailbox.py extract mailbox.bin ivp1.bin --rom ivp1.z64
+python3 -B tools/check_icache_victim_prime.py --json ivp1.bin
+```
+
+`RUN 2420` and `RAW 2420` expose the same packet. The decoder reports
+signed contrasts for intersecting beam brackets at the same actual
+opening phase, alongside the absolute times for every arm.
