@@ -67,6 +67,11 @@ def check(p):
     v = p["video"]
     if (v[0], v[2], v[9], v[10]) != (0x13016, 320, 0, 0x002501ff) or p["before"] or p["after"]:
         raise ValueError("Invalid closed-H_START setup or unsettled device")
+    geometry = tuple(p[k] for k in ("code", "body", "close", "demand", "victim", "hit", "primer"))
+    if geometry != (0x801a6000, 0x801a6300, 0x801a6338, 0x801bc200, 0x801be200, 0x801bc210, 0x801bc700):
+        raise ValueError("Invalid DHR1 timing or cache placement")
+    if not 0x80198000 <= p["sp"] < 0x801a0000 or p["sp"] % 16:
+        raise ValueError("DHR1 ran outside the guarded test stack")
     for r in p["rows"]:
         s = r["stamp"]
         if (phase_cycles(s) != r["clocks"] or (2 * (s[2] % 3) + elapsed(s[1], s[0]) - 1) % 6 != r["phase"]
@@ -88,6 +93,8 @@ def comparisons(rows):
 
     for vp in ((v, p) for v in range(2) for p in range(2)):
         for gap in range(5):
+            for op in ("alu", "lw"):
+                yield pair(f"dirty_minus_clean_{op}_{gap}", [(op, gap, "dirty"), (op, gap, "clean")], [1, -1])
             for state in ("clean", "dirty"):
                 yield pair(f"{state}_recovery_{gap}",
                            [("lw", gap, state), ("alu", gap, state), ("lw", gap, "warm"), ("alu", gap, "warm")],
