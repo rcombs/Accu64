@@ -30,20 +30,28 @@ def decode(data):
         raise ValueError("Truncated RHT1 header")
     magic, version, stride, count, complete, flags, elapsed, *values = HEADER.unpack_from(data)
     per_repeat = len(MODES) * CELLS
-    if (magic, version, stride) != (MAGIC, 1, ROW.size) or count not in (per_repeat, REPEATS * per_repeat):
+    if (magic, stride) != (MAGIC, ROW.size) or version not in (1, 2) or count not in (per_repeat, REPEATS * per_repeat):
         raise ValueError("Unsupported RHT1 layout")
-    if complete > count or len(data) != HEADER.size + complete * ROW.size:
+    if (version == 1 and complete > count or version == 2 and
+        (count != REPEATS * per_repeat or not count < complete <= count + 192)
+        or len(data) != HEADER.size + complete * ROW.size):
         raise ValueError("Invalid RHT1 packet size")
     keys = ("worker", "body", "close", "hit", "primer", "scan", "line_base", "age", "before", "after")
     packet = dict(zip(keys, values[:10], strict=True))
     packet.update(count=count, complete=complete, flags=flags, elapsed_count=elapsed)
     packet["video"] = {name: values[10 + 14 * i:24 + 14 * i] for i, name in enumerate(MODES)}
     packet["rows"] = []
+    packet["supplementary"] = []
     for index, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         mode, visit, ordinal, line, demand, lead, op, gap, cold, phase = words[:10]
-        expected_mode, rem = divmod(index, count // len(MODES))
-        expected_visit, cell = divmod(rem, CELLS)
-        expected = CELLS - 1 - cell if expected_visit else cell
+        if index >= count:
+            if visit >= REPEATS or ordinal >= CELLS:
+                raise ValueError(f"Unexpected RHT1 supplementary visit {index}")
+            expected_mode, expected_visit, expected, cell = 2, visit, ordinal, index - count
+        else:
+            expected_mode, rem = divmod(index, count // len(MODES))
+            expected_visit, cell = divmod(rem, CELLS)
+            expected = CELLS - 1 - cell if expected_visit else cell
         form, state = divmod(expected, 4)
         source, use, spacing, alternate = CUTS[form]
         expected_demand = 0x801bca00 if alternate else 0x801bc200
@@ -52,7 +60,7 @@ def decode(data):
             expected_demand, source, OPERATIONS.index(use), spacing, state // 2, state % 2,
         ):
             raise ValueError(f"Unexpected RHT1 visit {index}")
-        packet["rows"].append(decode_row(words))
+        packet["supplementary" if index >= count else "rows"].append(decode_row(words))
     return packet
 
 
@@ -110,12 +118,17 @@ def main():
     args = parser.parse_args()
     data = decode(args.packet.read_bytes())
     rows = data.pop("rows")
-    data["row_flags"] = Counter(r["flags"] for r in rows)
+    supplementary = data.pop("supplementary")
+    data["row_flags"] = Counter(r["flags"] for r in rows + supplementary)
+    data["additional_visits"] = len(supplementary)
     data["timing"] = summary(rows)
     if args.rows:
         data["rows"] = rows
+        if supplementary:
+            data["supplementary"] = supplementary
     print(json.dumps(data, indent=2))
-    return args.check and (data["flags"] != 0 or data["complete"] != data["count"] or any(r["flags"] for r in rows))
+    return args.check and (data["flags"] != 0 or len(rows) != data["count"]
+                           or any(r["flags"] for r in rows + supplementary))
 
 
 if __name__ == "__main__":
