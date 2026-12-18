@@ -123,6 +123,7 @@ late_test_objects += build/rdp_thin_depth.o build/fixture_rdp_thin_depth.o
 late_test_objects += build/rdp_loadblock_cpu_spacing.o build/fixture_rdp_loadblock_cpu_spacing.o
 late_test_objects += build/rdp_loadblock_sp_placement.o build/fixture_rdp_loadblock_sp_placement.o
 late_test_objects += build/rdp_loadblock_sp_length.o build/fixture_rdp_loadblock_sp_length.o
+late_test_objects += build/ri_bank_sp_handoff.o build/ri_bank_sp_handoff_program.o
 late_test_objects += build/rdp_depth_interior.o build/fixture_rdp_depth_interior.o
 late_test_objects += build/rdp_color_row_granularity.o build/fixture_rdp_color_row_granularity.o
 late_test_objects += build/vi_handler_cache.o build/fixture_vi_handler_cache.o
