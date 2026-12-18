@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Decode DHR1 dirty refill, resident spill and alternating replacement timings."""
+
+import argparse
+from collections import Counter, defaultdict
+from hashlib import sha256
+import json
+from pathlib import Path
+from struct import Struct
+
+from check_timing_state import phase_cycles
+from scope_mailbox import decode as mailbox
+
+ID = 2413
+HEADER = Struct(">4s31I")
+ROW = Struct(">52I")
+STATES = ("warm", "clean", "dirty")
+OPS = ("alu", "lw", "first", "sw", "sw_dep", "sw_lw", "sw_dep_lw", "train_alu", "train_lw")
+CASES = ([(op, gap, state) for op in range(2) for gap in range(5) for state in range(3)]
+         + [(2, 0, state) for state in range(3)]
+         + [(op, gap, state) for gap in (1, 3) for op in range(3, 7) for state in range(2)]
+         + [(op, 0, state) for op in (7, 8) for state in (1, 2)])
+HEADER_KEYS = "version stride count complete flags elapsed code body close demand victim hit primer scan sp before after".split()
+
+
+def elapsed(after, before):
+    return (after - before) & 0xffffffff
+
+
+def decode(data):
+    info = None
+    if data.startswith(b"ASMB"):
+        info, data = mailbox(data)
+        if (info["id"], info["parameter"], info["status"], info["raw_magic"]) != (ID, 0, 0, "DHR1"):
+            raise ValueError("Expected the #2413 cold mailbox")
+    if len(data) < HEADER.size:
+        raise ValueError("Truncated DHR1 header")
+    magic, *words = HEADER.unpack_from(data)
+    p = dict(zip(HEADER_KEYS, words[:17], strict=True))
+    if (magic, p["version"], p["stride"], p["count"]) != (b"DHR1", 1, ROW.size, 4 * len(CASES)):
+        raise ValueError("Unsupported DHR1 layout")
+    if p["complete"] > p["count"] or len(data) != HEADER.size + p["complete"] * ROW.size:
+        raise ValueError("Invalid DHR1 packet size")
+    p.update(magic="DHR1", sha256=sha256(data).hexdigest(), video=words[17:], mailbox=info, rows=[])
+    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+        visit, cell, line, phase, state, op, gap, flags, clocks, first = w[:10]
+        order, index = divmod(i, 2 * len(CASES))
+        expected_cell, expected_phase = divmod(2 * len(CASES) - 1 - index if order else index, 2)
+        observed = (visit, cell, line, phase, op, gap, state)
+        if observed != (order, expected_cell, 60 + 4 * (index % 76), expected_phase, *CASES[expected_cell]):
+            raise ValueError(f"Unexpected DHR1 visit {i}")
+        stamp, first_stamp, edge = w[16:22], w[22:25], w[26:28]
+        p["rows"].append(dict(i=i, visit=visit, cell=cell, line=line, phase=phase, op=OPS[op], gap=gap,
+                              state=STATES[state], flags=flags, clocks=clocks, first=first, ri=w[10:12],
+                              backing=w[12:16], stamp=stamp, first_stamp=first_stamp, ordered=w[25], edge=edge,
+                              beam=w[28:31], prime=w[31:34], values=w[34:38], d_pre=w[38:40],
+                              d_post=w[40:42], i_pre=w[42:47], i_post=w[47:52],
+                              opening=[elapsed(stamp[2], e) for e in reversed(edge)],
+                              drain_count=elapsed(w[25], stamp[5])))
+    return p
+
+
+def check(p):
+    flagged = [(r["i"], r["flags"]) for r in p["rows"] if r["flags"]]
+    if p["flags"] or p["count"] != p["complete"] or flagged:
+        raise ValueError(f"Invalid DHR1 run {p['complete']}/{p['count']}, flags {p['flags']:#x}, rows {flagged[:12]}")
+    v = p["video"]
+    if (v[0], v[2], v[9], v[10]) != (0x13016, 320, 0, 0x002501ff) or p["before"] or p["after"]:
+        raise ValueError("Invalid closed-H_START setup or unsettled device")
+    for r in p["rows"]:
+        s = r["stamp"]
+        if (phase_cycles(s) != r["clocks"] or (2 * (s[2] % 3) + elapsed(s[1], s[0]) - 1) % 6 != r["phase"]
+                or (r["op"] == "first" and phase_cycles((*s[:3], *r["first_stamp"])) != r["first"])):
+            raise ValueError(f"Inconsistent Count half or timing at row {r['i']}")
+
+
+def comparisons(rows):
+    index = {(r["visit"], r["phase"], r["op"], r["gap"], r["state"]): r for r in rows if not r["flags"]}
+
+    def pair(name, keys, signs, field="clocks"):
+        group = [index.get((*vp, *key)) for key in keys]
+        if None in group:
+            return
+        lo, hi = max(r["opening"][0] for r in group), min(r["opening"][1] for r in group)
+        return dict(name=name, visit=vp[0], phase=vp[1], clocks=sum(k * r[field] for k, r in zip(signs, group, strict=True)),
+                    opening=[lo, hi] if lo <= hi else None, same_ri=len({r["ri"] for r in group}) == 1,
+                    rows=[r["i"] for r in group])
+
+    for vp in ((v, p) for v in range(2) for p in range(2)):
+        for gap in range(5):
+            for state in ("clean", "dirty"):
+                yield pair(f"{state}_recovery_{gap}",
+                           [("lw", gap, state), ("alu", gap, state), ("lw", gap, "warm"), ("alu", gap, "warm")],
+                           [1, -1, -1, 1])
+            yield pair(f"dirty_minus_clean_recovery_{gap}",
+                       [("lw", gap, "dirty"), ("alu", gap, "dirty"), ("lw", gap, "clean"), ("alu", gap, "clean")],
+                       [1, -1, -1, 1])
+        yield pair("dirty_minus_clean_first", [("first", 0, "dirty"), ("first", 0, "clean")], [1, -1], "first")
+        for gap in (1, 3):
+            for state in ("warm", "clean"):
+                for dep in ("sw", "sw_dep"):
+                    yield pair(f"{state}_{dep}_reload_{gap}", [(dep + "_lw", gap, state), (dep, gap, state)], [1, -1])
+                for suffix in ("", "_lw"):
+                    yield pair(f"{state}_dependent{suffix}_{gap}",
+                               [("sw_dep" + suffix, gap, state), ("sw" + suffix, gap, state)], [1, -1])
+        for op in ("train_alu", "train_lw"):
+            yield pair(op + "_dirty_minus_clean", [(op, 0, "dirty"), (op, 0, "clean")], [1, -1])
+        yield pair("dirty_minus_clean_train_recovery",
+                   [("train_lw", 0, "dirty"), ("train_alu", 0, "dirty"),
+                    ("train_lw", 0, "clean"), ("train_alu", 0, "clean")], [1, -1, -1, 1])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packet", type=Path)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    try:
+        p = decode(args.packet.read_bytes())
+        if args.check:
+            check(p)
+        p["comparisons"] = [c for c in comparisons(p["rows"]) if c is not None]
+        groups = defaultdict(Counter)
+        for r in p["rows"]:
+            if not r["flags"]:
+                groups[f"{r['op']}/{r['gap']}/{r['state']}"][r["first"] if r["op"] == "first" else r["clocks"]] += 1
+        p["timing"] = groups
+        print(json.dumps(p, indent=2))
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()
