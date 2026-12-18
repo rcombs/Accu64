@@ -7306,6 +7306,66 @@ suite ran 166 tests with nine optional optical skips. The loaded
 timing images in the inherited LCP1 and LCP2 overlays match main.
 Those overlays' other differences are GP-relative flag relocations.
 
+## LCP4 LoadBlock SP donor placement
+
+[LCP4](../rdp.md#lcp4-loadblock-sp-donor-placement) passes all 384
+visits on each of two independent direct SummerCart64 NTSC Expansion
+Pak boots. The addressed request SHA-256 is
+`5f088d1ee2b2f1e8264eb3ac02450eeafca3f00a9f6df607416ccead1c9084f7`.
+The scoped ROM SHA-256 is
+`04e6281622fbdd607d121b51c5666ff61828e61468e7dc71a9e63143d4cd024e`.
+The raw packet hashes are
+`e688e3effdffa1b92c5254bf1d9087f8e99030264d24e7ea4ce1d88bb0168bac`
+and `b628f8c99e0a88cc432f88976347edc18f9e120027a868d63b2202520eb94fc3`.
+
+The full-window CPU and RSP images match LCP3 byte for byte. The
+first dependent CPU LW is at `0x801ea16c` and the first SP RD_LEN
+offer is at `0x52c`. The mapped texture source stays at `0x57d1c8`.
+Each active SP arm issues 40 reads of 320 bytes at a 512-byte stride.
+Both boots observe zero SP overruns across all arms. Every reciprocal
+cohort has an intersecting halfline-192 END and HALT release aperture.
+The early and late CPU cuts cover +3,007…3,218 and +8,207…8,438
+Count from release, respectively. They fall on opposite sides of the
+independent raw SP interrupt in all 96 matched cohorts over the two boots.
+
+| SP donor | Quiet joint TMEM penalty | Change from original placement | Masked CPU refill change | Uploading CPU refill change |
+| --- | ---: | ---: | ---: | ---: |
+| `0x460000` | +3,838…+3,970 | — | −40 | −48 |
+| `0x240000` | +2,568…+2,886 | −1,402…−958 | −40 | −56…−48 |
+| `0x560000` | +2,458…+2,532 | −1,474…−1,306 | −32 | −48 |
+
+The TMEM term subtracts the isolated CPU and SP effects after pairing
+uploads with their masks. The last two columns compare active SP with
+local SP in the same quiet full-rate CPU arm. Changing the donor region
+reduces the joint texture penalty while preserving a substantial CPU
+refill deficit with masked commands. This identifies a placement
+dependence in the measured interaction and leaves individual bank
+mapping and grant priority open.
+
+The reverse original-versus-texture quiet cohorts also match the
+pre-launch RI word across all relevant visits on each boot. The signed
+TMEM contrast in those cohorts is −1,474 and −1,306 ticks.
+The independent terminal CURRENT and raw MI.DP placement intervals
+span zero in every cohort. Those intervals include masked witnesses
+that were already positive at the first poll.
+
+On reference lock
+`a6c6bf721e37e3015c22c6c42b88d17190628a3d52f5a7c4e51337708263bf1a`,
+selected ares and Mupen complete all 384 functional visits each.
+Both report zero TMEM interaction at every donor. The full-rate
+quiet upload SP contrast is −8 CPU refills in ares and zero in Mupen
+at all three placements.
+
+Integrated ROM `51f375529ab4fe38bfb465dd4257a8aaca43522fd63330d9f8751c502240a774`
+at `1199c8a6` passes cold Default and same-boot warm ALL, each with
+1,393 rows, 256 expected skips and zero unexpected outcomes. The
+original 240-visit #1549 holdout passes after the reordered run. The
+eight-visit Default case takes 167.3 ms in the guest and
+174.6 ms end to end in the reordered run after #1546. This covers
+overlay load, setup, scoring, and guarded SP, DP, and VI cleanup. The
+explicit 384-visit scope takes about 6.45 seconds in the guest. The
+host suite ran 170 tests with nine optional skips.
+
 ## DSW4 depth interior edge
 
 [DSW4](../rdp.md#dsw4-depth-interior-edge) passes all 96 visits
