@@ -9295,8 +9295,8 @@ and automatic refresh stays enabled.
 
 Default runs the eight sibling-placement visits at slots 88 and
 96. The ROM requires intersecting CPU and beam apertures and
-matching RI endpoints for each live/dry pair. At 88 it checks a
-clean-load contrast within ±2 Count and at least one extra BUSY
+matching launch and post-run RI samples for each live/dry pair.
+At 88 it checks a clean-load contrast within ±2 Count and at least one extra BUSY
 poll over the live resident load. At 96 it checks +4…+10 Count
 and a BUSY-count contrast within ±1. Resident loads stay within
 ±1 Count of their dry controls. The full sweep checks both cuts
@@ -9304,8 +9304,9 @@ for each placement and order. The length and placement
 contrasts travel in the raw packet.
 
 The SPC2 overlay installs the PCR1 CPU sampler at the same scratch
-address. A pre-release gate reads a displaced row and then the
-intended row at each placement after the beam wait. The release,
+address. After the beam wait, the pre-release gate samples RI BANK,
+then reads a displaced row and the intended row at each placement.
+The packet also retains the earlier setup sample. The release,
 LW and dependent consumer keep their original PCs. The RSP
 length immediate and offer opcode select the packet at fixed
 IMEM positions. Separate status visits sample the pre-offer
@@ -9318,7 +9319,7 @@ visit, outside the active DMA.
 The decoder keeps CPU live-minus-dry, SP clean-minus-resident and
 remote-minus-sibling contrasts separately. It marks whether the
 measured CPU opening and beam-relative release apertures intersect
-and includes the two RI endpoints. Compare measured openings
+and includes the setup, launch and post-run RI values. Compare measured openings
 within a visit before combining phase limits across boots. A
 BUSY loop count resolves a change in the worker's progress even
 when the two CP0 interrupt brackets intersect.

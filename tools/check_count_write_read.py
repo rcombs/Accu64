@@ -16,6 +16,8 @@ VISITS, MODES, READS, SLIDES = 12, 7, 4, 6
 VISIBILITY_VISITS, VISIBILITY_MODES = 8, 4
 GAPS = (0, 1, 2, 3, 5, 8)
 CASES = MODES * READS * SLIDES
+LEGACY_ROWS = VISITS * CASES
+MAX_LEGACY_ROWS = LEGACY_ROWS + 2 * CASES
 MODE_NAMES = ("no_write", "write_0", "write_1", "write_2", "wrap_0", "wrap_1", "wrap_2")
 READ_NAMES = ("dependent", "independent", "same_word", "next_word")
 SHORT = (36, 35, 67, 67)
@@ -65,11 +67,13 @@ def launch_phase(first, second, pre, pre_half):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + VISITS * CASES * ROW.size:
+    if len(raw) < HEADER.size:
         raise ValueError(f"Incorrect #1512 packet size {len(raw)}")
     magic, version, ready, failed, completed, tv, address, end, *devices = HEADER.unpack_from(raw)
     if (magic, version, ready) != (0x43575231, 1, 1):
         raise ValueError("Missing completed #1512 packet header")
+    if completed > MAX_LEGACY_ROWS or len(raw) != HEADER.size + max(LEGACY_ROWS, completed) * ROW.size:
+        raise ValueError(f"Incorrect #1512 packet size {len(raw)} for {completed} completed rows")
     rows = []
     for visit, mode, read, slide, *words in ROW.iter_unpack(raw[HEADER.size:]):
         refs = [aperture(words[:6]), aperture(words[6:12])]
@@ -145,15 +149,24 @@ def visibility_cohorts(rows):
 
 def verify(data):
     issues = []
-    if (data["failed"], data["completed"], data["tv"], data["address"]) != (0, VISITS * CASES, 1, 0xa0520000):
+    if ((data["failed"], data["tv"], data["address"]) != (0, 1, 0xa0520000)
+            or not LEGACY_ROWS <= data["completed"] <= MAX_LEGACY_ROWS):
         issues.append(f"Guest status {data['failed']:x}, completed {data['completed']}")
         return issues
+    last = (VISITS - 1, CASES - 1)
     for index, r in enumerate(data["rows"]):
-        visit, seq = divmod(index, CASES)
-        k = CASES - 1 - seq if visit & 1 else seq
-        mode, read = k % MODES, k // (MODES * SLIDES)
-        if (r["visit"], r["mode"], r["read"], r["slide"]) != (visit, mode, read, k // MODES % SLIDES):
+        visit, mode, read, slide = (r[key] for key in ("visit", "mode", "read", "slide"))
+        if mode >= MODES or read >= READS or slide >= SLIDES:
+            issues.append(f"Row {index}: invalid read, mode or slide")
+            continue
+        k = (read * SLIDES + slide) * MODES + mode
+        position = (visit, CASES - 1 - k if visit & 1 else k)
+        if index < LEGACY_ROWS and position != divmod(index, CASES):
             issues.append(f"Row {index}: wrong reciprocal traversal")
+        if index >= LEGACY_ROWS:
+            if position <= last or visit > last[0] + 1:
+                issues.append(f"Row {index}: wrong reciprocal reacquisition traversal")
+            last = position
         t = r["target"]
         if (t["second"] != (WORD if read == 2 else NEXT if read == 3 else 0)
                 or any(a["word"] != WORD for a in [*r["reference"], t])):

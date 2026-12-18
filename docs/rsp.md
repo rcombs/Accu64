@@ -523,7 +523,9 @@ the RSP asserts a sticky interrupt immediately after the final tap. The
 CPU brackets this mark with Cause.IP2 and its interrupts disabled. The
 guest retains the preceding and final values, then verifies the complete
 settled payload, cursor, DMEM guards and IRQ acknowledgment after the
-window. Both observers return to the original BREAK at `0x63c`.
+window. Both observers restore the worker's saved scalar registers and
+return to the original BREAK at `0x63c`. Cleanup verifies the restored
+SP PC, MI mask and VI settings.
 
 The [RSP Programmer's Guide, pp. 88 and 96](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=88)
 describes the read-only BUSY register and single-ported local memory.

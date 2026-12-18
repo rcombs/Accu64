@@ -1574,6 +1574,13 @@ The seeded apertures also check their absolute opening label
 `tools/check_count_write_read.py` decodes the labels, phase
 witnesses and slower samples.
 
+The default run first collects 2,016 samples. If a required
+cohort lacks its minimum return class, or a rollover seed lacks
+a phase, a bounded follow-up samples only the affected read and
+write modes across the six launch slides. The raw packet keeps
+the original observations and any additional samples. The same
+minimum and rollover requirements apply to the combined packet.
+
 ### Count visibility immediately after MTC0
 
 Send `RUN 1512 0000000C` and then `RAW 1512`. The quiet profile
