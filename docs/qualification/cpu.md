@@ -1445,6 +1445,75 @@ The ROMs, signed comparisons and raw records are archived under
 
 [Fixture and decoder](../cpu.md#i-cache-index-invalidate-timing)
 
+## DMT1 D-cache maintenance timing
+
+Default #2423 addresses handoff SHA-256
+`eebc37b6dcc1283f5d6677d3b9171a9f1f4eeb83232f5e3c31e6847ba2b37f9b`.
+Both direct NTSC SummerCart64 cold boots of
+`e57cdd0798dfa9e00df17d81eb4d4ad217baee1248939f941845c89efe3feec8`
+pass all 648 visits. The 324 CACHE/NOP pairs agree on every measured
+CPU-clock interval and consumed TagLo across both boots. Their raw
+packet SHA-256 values are
+`48ff6581beb70f25e89825ab65991dafebccd8d8e5d6eceb97df60a8489a7838`
+and `13d5d62562ef9d6a9642cb673ef1281db881cc0a5b439a7285872cc0c7b287d7`.
+[Fixture and commands](../cpu.md#d-cache-maintenance-timing)
+
+| Operation | Matching line | Invalid line | Different tag |
+| --- | ---: | ---: | ---: |
+| One Hit Invalidate D | +6 | +4 | +4 |
+| Sixteen Hit Invalidate D operations | +96 | +64 | +64 |
+| One Index Load Tag D | +5 | +5 | +5 |
+| Sixteen Index Load Tag D operations | +80 | +80 | +80 |
+
+The table gives CPU clocks above the equal-length NOP controls.
+Stopped VI and enabled VI with H_START closed agree. The invalidate
+delta stays the same in a taken branch delay slot and after four
+disjoint warm SWs. The store burst increases its sham from 34 to 37
+clocks. The tag consumer returns the sampled tag with one, two and
+four independent slots before MFC0 TagLo. Each schedule, including
+the no-consumer control, adds five clocks for Index Load Tag.
+[VR4300 CACHE operations, ch. 16](https://hack64.net/docs/VR43XX.pdf#page=402) ·
+[VR4300 minimum TagLo spacing, Table 19-1 note b](https://hack64.net/docs/VR43XX.pdf#page=621)
+
+An ordinary load prepares the clean matching or alternate line,
+encoded as raw state `0xc0` by Index Load Tag. The preserved scout
+first established that encoding and the timing bands. The qualified
+ROM scores tag semantics, reconstructed clock phases, backing words,
+and the paired timing. In the HRE1 post-primer sequence, the extra
+invalidate targets the line just loaded by the cached primer. DMT1
+resolves that matching operation's three-Count cost independently
+of the stores and the next VI poll's phase.
+
+Both selected native references complete all 648 visits with clean
+functional guards under lock
+`e0b6a88e50c1758d246683c20e09bfc89a42af8ca7ffe9c86ac8e5168d4af9d0`.
+Both match the 34/37-clock sham and report zero CACHE-minus-NOP
+clocks for the individual operations and the trains. The ROM records
+a 96-clock shortfall on the 16-hit invalidate train.
+
+The first full-suite integration exposed #1462's quiet self-HALT at the
+entry to its NOP landing pad and a one-clock miss in #1589's 128-load
+paired score. The exact pre-repair integrated ROM is
+`f0a9e8e18e89c20a11ee8be0df4d8e1872cee53914228d2f1cbeacfbc8e38b47`.
+The landing-pad correction keeps the exact BREAK PC. The dirty-replacement
+correction permits +4,256 clocks when the matched clean control is 4,801
+and the ordinary dirty band ends at 9,057. A 9,058-clock dirty sample
+requires the calibrated RI condition and a 4,802-clock clean control.
+The older score reports an equally large absolute miss before it reports
+a signed miss, which identifies the 4,801/9,057 pair from the full-suite
+verdict. The raw intervals from the isolated replays and the full-suite
+diagnostic build give lower signed contrasts.
+[SP HALT evidence](rsp-dma.md#running-sp-interrupt-and-break-during-queued-dma)
+
+The repaired full-suite ROM
+`47dac523254af2b819c51309279fb4cb0f9235bb2734be35b077695282878528`
+passes all applicable checks in cold Default and warm ALL. Each batch
+contains 1,391 rows and 256 expected skips. After #2420, #2423 passes
+all 648 visits in 101.77 ms including overlay load and cleanup. Its
+linked overlay is byte-identical to the calibrated scope's base ROM.
+The console transcripts, packets, ROMs and source bundle are archived in
+`Accu64Validation/runs/e57cdd0798dfa9e00df17d81eb4d4ad217baee1248939f941845c89efe3feec8/`.
+
 ## Explicit I-cache fill service
 
 The #1528 scope `6afff804c6d72e5fe1f0913a3933d0ee06f9c4eba322ed291647a076dd5668ab`

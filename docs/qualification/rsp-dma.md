@@ -343,6 +343,20 @@ words, both guards and resident instructions verified. The
 signed intervals include the sampling aperture and are
 retained separately from the structural pass conditions.
 
+The DMT1 integration reproduced a #1462 PC mismatch on the cold Default
+and warm ALL paths, then in two targeted visits on the same unmodified
+ROM. Quiet self-HALT consistently reported `0x800` at the first HALT
+sample, after the ACK write, and after DMA drain. The immediately
+preceding instruction is MTC0 Set HALT at `0x7FC`. The corresponding
+BREAK continued to report `0x7F8` at every stopped sample. The raw quiet
+IRQ remained clear and the DMA, owner, and payload guards passed.
+The quiet-arm check now covers the entry to the two-NOP landing pad
+as well as the PC after either NOP. Stability through drain is still
+required. The pre-change raw packet SHA-256 values are
+`4ac08c41d8d0577d9b3c4f011a0d0f8dd6d90b079e2ef8612dbd2c46dcd5ec0d`
+and `afa02164cca5d74410275e739eb29b6f409a5fa8ece8e331d21947bba60d7434`.
+[DMT1 qualification](cpu.md#dmt1-d-cache-maintenance-timing)
+
 Pinned ares passed all groups on the exact ROM. Pinned
 Mupen64Plus delivered and cleared both IRQs as expected and
 passed the owner, opcode and payload checks. It reached
