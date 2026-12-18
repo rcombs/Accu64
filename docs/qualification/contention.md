@@ -2352,3 +2352,68 @@ The scoped ROMs, raw packets, exact binaries and full-suite transcripts are
 in `runs/f8d613998daba78f9b2610e540989b033b3a48448070d79496d2b66fa3c638a7`.
 The addressed handoff SHA-256 is
 `22136c30007f1e8616a300cb2f1756cb224ea360d6ccb5ec1e7ecae1c659c1d6`.
+
+## RI status and error latches
+
+The read-only #2407 and explicit #2408 scopes use direct SummerCart64
+NTSC cold boots with an Expansion Pak. The tested read-only ROM is
+`46975265e118248180b62409e704f600c702f986ec6f91701f4586b2e9b7f8eb`;
+the active ROM is
+`8cb91b781951209eba85fc0cdb73e3569b2a5f85c2a7a4fe8c68149bef5398c6`.
+The two predecessor values are MI_VERSION `0x02020102` and
+PI_BSD_DOM1_LAT `0x00000040`. Both orders preserve the initial
+`0x07` ERROR and `0x1f` CURRENT_LOAD. BANK_STATUS's low byte
+is `0xff` while its high bits change among the snapshots.
+
+With ERROR cleared, each absent access at `0x00be0804` returns zero
+and sets ERROR `0x05`, retained by both reads. The installed and
+MMIO controls leave ERROR clear. Both zero and one writes clear the
+latch. With STOP_R asserted, CURRENT_LOAD is `0x1e` when ERROR bit
+0 is clear and `0x1f` when set. With STOP_R cleared it is `0x16`
+and `0x17` respectively. STOP_T alone leaves the observed bits
+unchanged. The original MODE reads back as `0x0e` after all active
+visits. This addresses the out-of-range read class as a whole and
+leaves ACK/NACK attribution open.
+
+Both active cold boots pass all 56 functional and timing visits. The
+single-load brackets are 7–8 Count for MI_VERSION, 18 for installed
+RDRAM and 17–18 for the absent target on both boots. Their raw packet
+hashes are
+`d895cc6bb18e1acdc6fd17242b4a928ecda148de491309dca268bb23cd93cbac`
+and `ca60dba95d98911ecbf810386836c28c202de5f7106dec4f430b9cacaa561a1a`.
+
+The pinned ares and Mupen reference stacks both complete 56 active
+visits with the exact scoped ROM. Both expose zero for BANK_STATUS
+and leave the error latch clear after absent reads. Ares reproduces
+the STOP_R-dependent CURRENT_LOAD bits with ERROR clear. Mupen
+returns zero at CURRENT_LOAD and retains a one written to ERROR.
+The reference lock SHA-256 is
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+
+The integrated ROM
+`5a40c013c2bc8a9cae483469abb2b1946ff04897d28595ec7ba2027350e1cb11`
+completes 1,381 rows with 255 expected skips in cold Default, same-boot
+warm `ALL` and `SHUFFLE 1`. #2407, #2405 and #1595 match in all
+three orders. #2408 remains opt-in. The targeted #2407 USB run takes
+2.02 ms including overlay loading and cleanup. The host suite runs
+170 checks with nine optional skips.
+
+The exact `c725ff04` main ROM completed 1,379 rows in all three
+batches in the same lease. The candidate retains the existing #1217
+timing flags at 337 Count in cold Default and warm `ALL`, and
+319 Count in the shuffle. Earlier exact main reported the same 337.
+The same-lease phase-8 reverse-order pair shares the candidate's
+launch aperture, RI snapshots, parity and terminal cursor in the
+shuffle. Enabled completion is [7,754, 7,992] Count on both ROMs;
+disabled completion is [7,434, 7,673] and [7,360, 7,598], respectively.
+The measured sampler bytes and addresses match. The candidate
+shuffle's #822 value of −249 Count is also a previously reproduced
+excursion with the same installed sampler. Both original grades
+are retained. [Existing #1217 baseline](cpu.md#rwo1-resident-loadstore-address-overlap) ·
+[Existing #822 baseline](rdp-raster.md#crp2-crossed-cpu-rows-during-mapped-raster-service)
+
+The ROMs, ELF, raw captures, native identities and decoded packets
+are under
+`runs/8cb91b781951209eba85fc0cdb73e3569b2a5f85c2a7a4fe8c68149bef5398c6`.
+The addressed handoff SHA-256 is
+`0d57243ca5eaf2623e2324d96d08a8579820e4f25763123674d891af33f56a7a`.
