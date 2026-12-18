@@ -7366,6 +7366,58 @@ overlay load, setup, scoring, and guarded SP, DP, and VI cleanup. The
 explicit 384-visit scope takes about 6.45 seconds in the guest. The
 host suite ran 170 tests with nine optional skips.
 
+## LCP5 LoadBlock SP length steps
+
+[LCP5](../rdp.md#lcp5-loadblock-sp-length-steps) passes all 144
+visits on each of two independent direct SummerCart64 NTSC Expansion
+Pak boots. The addressed request SHA-256 is
+`ed7f63022894b4fef3f1920e1cbfcbc1265c74502ee17722d8b19d68468d2874`.
+The scoped ROM SHA-256 is
+`008146b651b08d040c985029c0d793ae368a7806ade628a2edecff608c9571a9`.
+The raw packet hashes are
+`ac6e6c487b0b049d11868854b9fbc175d566a9feffa5a0de250ea6963899fc63`
+and `75bba0afaaf845d13b1937ae62f3a2e2171d3c5ab6ac078b0e0b527201cfb795`.
+
+The quiet sampler and resident RSP images match LCP3 and LCP4.
+The END and release apertures across both boots intersect at
++578…608 and +642…672 Count from halfline 192, respectively.
+RI_LATENCY reads `0x0f` before and after each complete sweep. Both boots
+observe zero SP BUSY overruns. Every early CPU visit closes
++3,006…3,219 Count from release and has SIG0 set with HALT, BROKE
+and raw MI.SP clear in the post-return snapshot.
+
+| SP bytes per descriptor | SP-only TMEM step | Joint TMEM step | Full-window masked CPU refill step |
+| --- | ---: | ---: | ---: |
+| 120→128 | +2…+60 | −128…+28 | 0 |
+| 128→136 | +332…+364 | +1,234…+1,572 | −8 |
+| 136→144 | −62…+8 | −198…+328 | 0 |
+| 248→256 | +6…+116 | +168…+272 | 0 |
+| 256→264 | +268…+388 | +1,234…+1,424 | −8 |
+
+The TMEM steps are within-visit differences after subtracting masks.
+The joint step subtracts the warm-CPU SP step from the refilling-CPU
+SP step. At both boundaries the early masked visits preserve the
+same completed CPU refill count, with one fewer eight-load block by
+the full quiet close. The increments above 128 and 256 bytes are
+larger than their adjacent controls. They delimit a continuation
+effect in the workload and leave individual request-grant timing open.
+
+On reference lock
+`a6c6bf721e37e3015c22c6c42b88d17190628a3d52f5a7c4e51337708263bf1a`,
+selected ares and Mupen complete all 144 functional visits each.
+Both report zero TMEM steps and read RI_LATENCY as zero at the
+unchanged endpoints. The console's warm baseline and continuation
+timing bands remain active in the guest.
+
+Integrated ROM `53d43fbd88b535fe75af3c43c450849aeb6e319ece1bfbed3a1640ec6f5b81bd`
+at `ab34233e` passes cold Default and warm ALL with 1,394 rows
+and 256 expected skips in each. The original 240-visit LCP3 and
+384-visit LCP4 controls pass in the same boot. The eight-visit
+Default case takes 160.3 ms in the guest and 167.6 ms end to end
+after #1546, including the overlay load, setup, scoring and SP, DP,
+and VI cleanup. The explicit scope takes about 2.43 seconds in the
+guest. The host suite ran 170 tests with nine optional optical skips.
+
 ## DSW4 depth interior edge
 
 [DSW4](../rdp.md#dsw4-depth-interior-edge) passes all 96 visits
