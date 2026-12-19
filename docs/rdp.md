@@ -1025,6 +1025,11 @@ hashes, RI snapshots, and IRQ/ACK. Extract the packet with `RAW 2431`
 after `RUN 2431`, or select #2431 with the cold mailbox tool and decode
 with [check_sp_medium_latch.py](../tools/check_sp_medium_latch.py).
 
+The in-ROM verdict checks both cursor and FULL pairs, terminal cursors,
+destination words and guards, and the independently bracketed pre-offer
+marker. The stopped-VI phase sweep has its own reference. The original
+MRQ4 scope retains the separate visit history that exposed the slip.
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
