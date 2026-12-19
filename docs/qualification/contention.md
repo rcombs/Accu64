@@ -2855,3 +2855,141 @@ The exact ROM also passed 1,406 cold Default and 1,406 same-boot warm
 ALL rows, each with zero failures and 257 expected skips. Both verdict
 tables agree with the archived main by test ID. The host suite ran 178
 checks with nine optional skips.
+
+## CPU, SP, DPC, AI and VI arbitration controls
+
+The exact integrated cartridge has SHA-256
+`9b9b67bb874b92ceb4b48754ca410a981f78b9473a3f4d0fa3a51b5eb285033f`.
+It was built at `fad51908b59dabd30be832e79f987ae44d63485a`
+on PI-qualified main `e46be41790874bcfdf9a2f65a5baaeefae3bd4df`
+with SDK `e356bf3f56f7` and no exclusions. The
+[scope and decoder descriptions](../contention.md#arbitration-history-and-sustained-request-controls)
+give the fixture addresses and match rules. Both original-console
+captures use direct SummerCart64 boot on NTSC with four neutral
+ports and the Expansion Pak.
+
+The earlier [SRC1 readied-row crossover](rdp-raster.md#src1-fixed-device-cpusp-row-crossover)
+remains the fixed-demand, displaced-row qualification. The new
+cartridge retains #1596 parameter `02` for SRC1 and #1434
+parameter `38` for the independent DSA1 scanout-close control.
+Both holdouts passed on the rebased cartridge. AQR1 uses #1434
+parameter `3C`.
+
+| Scope | Valid visits on each cold boot |
+| --- | ---: |
+| SPW1 | 176 |
+| SPW2 | 192 |
+| AQR1 | 252 |
+| ZVB3 | 306 |
+| MST1 | 120 |
+
+### Previous reader before the CPU/SP race
+
+SPW1 uses a CPU KSEG1 LD and an SP qword read in both reciprocal
+orders. SPW2 gives each visit a mapped DPC NOP fetch as a third
+reader while holding the qword and CPU/RSP race fixed. The
+matched order comparison subtracts each order's own solo
+before comparing across predecessor clients. The packet keeps
+CPU return, SP idle and DPC terminal CURRENT separate. The
+following SP release, actual CPU opening and stage publication
+retain their own brackets.
+
+Across the two boots and two reciprocal passes, the slot-92
+opening spans +47…+52 Count from release. Every matched
+predecessor and gap produces two extra SP BUSY polls over its
+own solo, while the CPU stays within one Count of its solo.
+At slot 94, the matching openings are +49…+53 Count, the CPU
+takes +7…+9 Count over solo, and SP adds zero polls. Changing
+the previous reader moves the CPU's joint-minus-solo contrast
+by −1…+2 Count in these rebased captures. The SP contrast is
+invariant. The common predecessor-to-release brackets span
+23–30 Count short and 200–207 Count settled. The independent
+slot-22 word is old for joint and new for solo at cut 92, and
+new in both at cut 94. The measured boundaries leave shorter
+idle gaps and internal grant times open.
+
+### Audio reserve and visible-window phase
+
+AQR1 compares an empty FIFO, one active PCM descriptor and
+the same descriptor with a 256-byte successor queued. The
+same-page and delayed-offer witnesses retain WIA1's original
+demand and AI source. The public LEN steps are sampled on
+separate visits. The decoder labels cohorts where the demand
+apertures intersect and the independent LEN cuts also match.
+
+The active descriptor reduces CPU time by 3–5 Count in 26
+phase-matched early cohorts relative to the empty arm. Adding
+the queued descriptor changes that CPU span by −1…+1 Count.
+That range also holds in the nine early cohorts whose
+independent length observations match. Both active modes see
+496 bytes at +2,428…+2,430 Count after the offer and
+488 at +2,555…+2,557 in each reciprocal pass and cold boot.
+That bracket locates a change of the public LEN witness.
+Individual AI fetch clocks and priority remain unresolved.
+
+ZVB3 shifts both H_START endpoints by 32 screen-pixel units at
+fixed X_SCALE, origin, programmed width and halfline. It compares
+same-issue-age intervals against a settled closed window. The
+packet retains the independent beam bracket and prior-field
+prime dwell. Observable CPU delay establishes where contention
+changes. FIFO occupancy and individual VI fetch grants remain
+unresolved.
+
+Each boot has 272 paced slots with common openings and
+prime dwell. The ordinary window adds at least eight Count
+in 47 and 48 slots, and the shifted window in 38 and 42.
+Across both boots the ordinary-minus-closed range is
+−1…+31 Count and the shifted-minus-closed range is −1…+28.
+Shifted minus ordinary spans −31…+28 at the matched slots.
+
+### Sustained register reads and RDRAM pressure
+
+MST1 keeps the timed access at `0x801db104` and the autonomous
+RSP offer at `0x75c`. The RSP transfers between DMEM and
+`0x1bb340`. The CPU pressure load reads `0x1bbf30`, in the
+same 2 KiB page as the DMA's last words. The RSP counts local
+BUSY polls independently. The CPU retains the first opening, last
+return and deadline slip. The
+MMIO result is a comparison at this sustained cadence. The
+earlier [PSR1](#psr1-cpu-register-access-across-sp-dma-return)
+continues to cover one SP_STATUS read at a narrow return edge.
+
+Every matched MI_INTR, SP_STATUS and parked DPC_CLOCK train
+adds zero local BUSY polls. At 64 Count spacing, SP_STATUS
+still takes +1…+4 Count summed over the CPU train with
+DMA live, compared with its parked-SP control.
+
+| Cadence | DMA direction | RDRAM minus register-only SP polls | Live minus parked CPU sum |
+| ---: | --- | ---: | ---: |
+| 24 Count | Incoming | +18 | +117…+135 Count |
+| 24 Count | Outgoing | +21 | +127…+138 Count |
+| 64 Count | Incoming | +11 | +65…+71 Count |
+| 64 Count | Outgoing | +13 | +71…+81 Count |
+
+The compact Default path completes #2433 in 171.6 ms from
+guarded test begin through cleanup, including overlay load.
+A separately reordered `500 2433 501` run passes the same score.
+
+### Pinned replay comparisons
+
+The reference lock is
+`37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
+Ares returns zero extra SP polls in the MST1 RDRAM pressure
+control and adds only 14–27 Count at the dense CPU cadence
+and 8–10 at the spaced cadence. Its SPW1/SPW2 controls
+complete but miss the extra SP polls and late CPU delay. Mupen stops before SP release in the three
+RI-edge-anchored scopes. Both complete AQR1. Mupen takes
+26 Count on the delayed CPU control. Both ZVB3 replays
+complete all visits and miss the visible stall score.
+Ares sees at most +3 Count and Mupen at most +1 in the
+matched paced open-minus-closed comparisons.
+
+The release ROM hash identifies the archive. It contains both
+cold packets, the independent holdouts, exact native mailbox
+ROMs, component identities, raw signed contrasts and all
+physical calibration receipts.
+
+Cold Default and warm ALL each completed 1,407 rows with
+257 expected skips and zero changed verdicts against the
+qualified PI main. The host suite completed 178 tests with
+nine optional skips.
