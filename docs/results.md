@@ -290,8 +290,10 @@ of physical displays have not yet been qualified.
 ## Video decoding
 
 `tools/decode_video.py` requires `ffmpeg` and `ffprobe` on PATH. Packed Hue
-and Mono grids need no Python packages. Data Matrix video additionally
-uses Pillow and ZXing-C++ from `tools/requirements-decode.txt`. It streams frames without saving images and samples
+and Mono grids need no Python packages for basic decoding. Install
+`tools/requirements-decode.txt` for NumPy-based Hue trace calibration
+and for Data Matrix video (Pillow and ZXing-C++). The decoder streams
+frames without saving images and samples
 once per second by default. Record every export screen or a full rotation
 of the legacy results view. Use a higher
 `--fps` for faster manual navigation or captures with damaged/transitional frames.
@@ -328,6 +330,13 @@ checksummed portions of that grid and checked against the transmitted CRC.
 For multicolor packets, it can also try a bounded set of alternate symbols
 from those frames and use repeated fields within the report to repair
 ambiguous symbols. Recovered pages must pass the transmitted packet CRC32.
+
+With `--recover --trace-dir` and NumPy installed, incomplete v4 Hue
+traces with checksummed chunks get a second pass over the affected
+video frames at the source cadence. It learns colors and neighboring-cell
+bleed from the verified chunks and only adds recovered chunks when the
+complete trace passes its checksum. A lower initial `--fps` can speed up
+long recordings as long as it samples the trace screens.
 The decoder needs only the video. Pages can still be missing when too little
 of a screen is readable. Legacy grids and individual frames are decoded as
 usual.
