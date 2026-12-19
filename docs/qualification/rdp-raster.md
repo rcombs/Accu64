@@ -8140,3 +8140,73 @@ The integrated console ROM SHA-256 is
 `79794ed5d36957cb405123eacff5be5d089299f326d265262bfc7c5fd3612532`.
 Cold Default and warm ALL each reported 1,384 rows with no
 failures, unexpected skips or verdict changes.
+
+## SRC1 fixed-device CPU/SP row crossover
+
+Two direct SummerCart64 boots of
+`ed2469b15e22829179a04ede40c4deef117e87609afeed5745ff26132f9ee9c6`
+pass both reciprocal orders, 164 visits per boot. The raw packet
+hashes are
+`87c150e42ef7fd136df569d843a455596d6840047799cef2163c5ea2e4a7cf64` and
+`865e02d0597cfa84c03bd5f4bf4dd88a4bb7b69a1d6bdba3cebb9e0cab9ac011`.
+The console archive is keyed by the integrated ROM SHA-256.
+
+#1596 parameter `00000002` keeps the clean CPU refill at physical
+`0x422800` and one 8-byte RSP read at `0x722840`. VI uses the
+settled closed window. A sampled RI bank edge precedes all six
+primer loads. The final SP and CPU primer openings target 96 and
+52 Count before release. Each history changes only the order of
+the two clean same-device row accesses that follow its neutral
+primer. Record and match the actual final primer and CPU opening
+brackets as well as the RI samples.
+
+An isolated CPU refill takes 18–19 Count warm and 22–23 after
+displacement. Across the phase-matched solo controls, displacing
+the CPU row adds +3…+4 Count and displacing the SP row adds one
+BUSY poll. The SP-only control keeps the clean CPU alias and
+annuls memory access at the same CPU slot.
+
+| Cut | CPU opening from SP release | CPU joint minus own solo, SP row warm / displaced | SP joint minus own solo, CPU row warm / displaced |
+| --- | --- | --- | --- |
+| 88 | +45…+50 Count | 0 / 0 Count | +2 / +2 polls |
+| 92 | +47…+52 Count | −1…+1 / −1…+1 Count | +2 / +3 polls |
+| 94 | +49…+53 Count | +7 / +11 Count | 0 / 0 polls |
+| 98 | +51…+55 Count | +5 / +9…+10 Count | 0 / 0 polls |
+
+For slot 92, in the independent word-only visits the joint SP
+destination remains old at RSP slot 22. The corresponding SP-only
+visit has the new word at that slot, including with its row
+displaced. The word-only CPU openings, including the allowance
+between the Count stamp and LW, end by +54 Count. The RSP cannot
+reach the slot-22 sample before +57 Count from release. The CPU
+opens before a confirmed old-word sample and its duration stays
+within one Count of its matched solo. These measurements support
+overlap while the SP data is pending. At slot 94, displacing the
+SP row adds +4 Count to the CPU's joint-minus-solo contrast.
+The word-only visits already see the new word at the slot-22 tap. This constrains delay
+propagation at the later opening. The observations leave the
+precise admission clocks and physical arbitration mechanism open.
+
+The separated controls at slots 40 and 140 keep the CPU within
+one Count of its solo duration and SP at its solo poll count.
+The ROM grades the solo penalties, the two central contrasts,
+the separated controls and the independent word-only witnesses.
+The 164-visit scope takes 2.75 seconds including setup and cleanup.
+One representative paired block needs at least 18 field-aligned
+visits to cover both openings, the three row histories and each
+requester's solo baseline. At one field per visit this exceeds
+the six-frame Default budget. The existing SPC2 Default control still
+exercises the short-packet crossover.
+
+[Fixture and decoder](../rdp.md#src1-fixed-device-clean-row-crossover)
+
+The selected ares run completes all 164 visits and reproduces a
++3…+5 Count solo CPU penalty. Its SP solo poll count is insensitive
+to row displacement and it misses the joint crossover. Selected
+Mupen reaches VI halfline 192 and expires at the RI bank-edge
+gate before SP release. The two native raw packets, cold mailbox
+ROM and exact reference lock are in the console archive.
+
+The same source passed cold Default and warm ALL on original
+hardware, each with 1,406 rows, 257 expected skips and no verdict
+changes against the archived main batches.
