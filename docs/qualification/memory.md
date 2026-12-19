@@ -222,6 +222,84 @@ The ROM, ELF, exact component receipts, packets and phase-matched
 comparisons are under
 `Accu64Validation/runs/5bf7c48f79edde02729ae5439744cba7d1a5bfedfcc4444c2909d9e5d338f948/`.
 
+### Isolated store after a target-page prime
+
+[ISP1 #1472:3 and Default #2435](../memory.md#isolated-store-after-a-target-page-prime)
+were built at `e4e2b1c1` with libdragon `e356bf3f56f7`. Two independent
+SummerCart64 direct boots on an NTSC Expansion Pak with four neutral
+ports passed all 88 visits. The scoped ROM SHA-256 is
+`30db4c92b3559d9ed66db162a8bf5fcf8c79eea2e17ff2d830d66edad4ea434f`.
+The raw packet hashes are
+`06d3c291a20fd28a07b58a5beea9e63e42f74a1026fc42c33b74352222a75779` and
+`aa724238c5d052cac8b6df053364e4c13aa2e60bfa69fabdfea18fe25e7cb968`.
+Both boots kept the console off for at least 61 seconds.
+
+The store and successor PCs were `801d0274` and `801d0688`.
+Common read issue opened +515…+547 Count after the halfline-192
+edge, final prime issue +553…+585, and store issue +575…+607,
+including the uncertainty in the observed edge. The last RI reads
+closed by +793 Count. The beam and RI bank snapshots agree at the
+ends of every measured aperture, with both initial bank values
+represented equally. The early bank-poll survey timed out on the
+second physical visit and the first Mupen visit. The qualified
+aperture takes its phase from VI and keeps RI observations outside
+the timed memory sequence.
+
+| Prepared state | Store after same page | Store after adjacent page | Immediate refill | Aged refill | Three-store tail |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Warm target | 1 | 1 | 19 | 18…19 | |
+| Clean near or far | 19…20 | 23 | 18…19 | 18…19 | |
+| Dirty near | 19…20 | 23 | 27…28 | 18…19 | 104…105 |
+| Dirty far | 19…20 | 23 | 23…24 | 18…19 | 77…78 |
+
+All entries are CP0 Count. The immediate and aged openings follow
+the first store's closing stamp by 1…2 and 129…130 Count.
+For dirty victims, switching to the adjacent prime adds +3…+4 Count
+at the store. SB minus SW is −1…+1 Count in the matched dirty pairs.
+With the same-page prime the immediate far-minus-near SW contrast
+is 0…+1 Count at the store and −4…−3 at the successor. The SB
+contrasts are zero at the store and −4 at the successor. The SW
+contrast at the aged successor is −1…0 Count and the same-page
+three-store SW tail gives −27 Count. These comparisons
+retain the paired opening intervals and use the original 64-line WVS1
+and paired WPS1 as independent long-stream controls.
+
+The ROM grades the absolute prime, store, successor and suffix
+intervals and the matched page, victim, spacing and width contrasts.
+It checks phase intersections before grading a pair. On the exact ROM
+both sealed engines finish all 88 visits with zero functional flags.
+Ares measures 25…26 Count at the first dirty store under either
+prime, and Mupen measures 24…25 Count. Ares measures 27…28 Count
+for the immediate dirty refill at either placement, and Mupen
+measures 35 Count. The far-minus-near three-store contrast is
+−1…+1 Count in ares and zero in Mupen for the same-page prime.
+The sealed reference lock SHA-256 is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+
+The first integrated ROM `547980aa93c123e11a098621e26db3f9fcdb7fbee540d67295bf9c946ec1fa16`
+returned skip `0x080f` at cold #556 and matched in warm ALL. All
+four ports responded, and the skip came from an unsupported type
+in the untimed INFO preflight. The burst fixture now uses the
+existing controller timing confirmation before accepting an
+unsupported type. The first integrated transcript and its ISP1
+packets remain in the calibration archive. [SI burst fixture](../si.md#si-read-burst-timeline)
+
+The final integrated ROM SHA-256 is
+`aa9b33ad033d2f389cad76620817d44bcd6a784a7b53bb4dd9e71ff00143462b`.
+Cold Default and warm ALL passed all 1,410 rows with no unexpected
+results. Both batches and a separate `552 553 554 555 556 557 558`
+replay passed the SI burst group with all four controllers at #556.
+The compact ISP1 test passed the reordered `500 2435 501` sequence
+and all 24 standalone visits. The standalone command took 120.090 ms
+through test end, including overlay setup and guarded cleanup.
+Host checks ran 178 cases with nine optional skips.
+
+The handoff SHA-256 is
+`b86e5ca32d58f8ddfdcded8a7d1fbda984b7756a95178be4d6f7352767b855f2`.
+The scoped ROM, ELF, raw packets, native receipts and signed
+comparisons are under
+`Accu64Validation/runs/30db4c92b3559d9ed66db162a8bf5fcf8c79eea2e17ff2d830d66edad4ea434f/`.
+
 ## Cached byte stores under AA scanout
 
 ROM `329d9c000f34c5b2fd358ae229d8fa1d4b50ccd6d469f6ebf66938449b4c91d0`
