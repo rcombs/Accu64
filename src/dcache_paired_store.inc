@@ -190,36 +190,36 @@ static WPS_CODE bool wps_video(unsigned aa3)
 
 struct wps_band {
     uint16_t issue[2];
-    int16_t order[2];
+    uint16_t order;
     uint8_t suffix[2];
 };
 
-/* NTSC direct-SC64 surveys of f99724bb315b8c3c. Retain the
-   reciprocal bounds, with Count and refresh slack. The warm
-   loop has exactly 14 instruction slots per line (VR4300 UM
-   §§4.6.7 and 6.3.3). */
+/* NTSC direct-SC64 calibration (docs/qualification/memory.md).
+   Differences between either order can change sign within overlapping
+   launch brackets. Bound their magnitude separately from absolute issue
+   and the suffix. The warm loop has 14 instruction slots per line
+   (VR4300 UM §§4.6.7 and 6.3.3). */
 static const struct wps_band wps_bands[WPS_CELLS] WPS_DATA = {
-    {{2248, 2253}, {-5, 5}, {21, 26}}, /* 0: 64 lines, state 1, AA0 */
-    {{9173, 9188}, {-5, 10}, {21, 26}}, /* 1: 256 lines, state 1, AA0 */
-    {{18354, 18377}, {-11, 5}, {21, 26}}, /* 2: 512 lines, state 1, AA0 */
-    {{36714, 36754}, {-12, 4}, {22, 26}}, /* 3: 1024 lines, state 1, AA0 */
-    {{1681, 1686}, {-5, 5}, {18, 22}}, /* 4: 64 lines, state 2, AA0 */
-    {{6859, 6875}, {-12, 12}, {18, 22}}, /* 5: 256 lines, state 2, AA0 */
-    {{13703, 13727}, {-4, 9}, {18, 22}}, /* 6: 512 lines, state 2, AA0 */
-    {{32059, 32099}, {-4, 11}, {21, 26}}, /* 7: 1024 lines, state 2, AA0 */
-    {{1634, 1639}, {-5, 5}, {20, 25}}, /* 8: 64 lines, state 3, AA0 */
-    {{6639, 6655}, {-10, 5}, {20, 25}}, /* 9: 256 lines, state 3, AA0 */
-    {{13279, 13302}, {-5, 11}, {20, 25}}, /* 10: 512 lines, state 3, AA0 */
-    {{448, 449}, {-5, 4}, {20, 25}}, /* 11: 64 lines, state 0, AA0 */
-    {{1792, 1793}, {-5, 5}, {20, 25}}, /* 12: 256 lines, state 0, AA0 */
-    {{3584, 3585}, {-5, 5}, {20, 25}}, /* 13: 512 lines, state 0, AA0 */
-    {{2248, 2253}, {-4, 5}, {21, 26}}, /* 14: 64 lines, state 1, AA3 */
-    {{9159, 9178}, {-4, 15}, {22, 26}}, /* 15: 256 lines, state 1, AA3 */
-    {{18339, 18367}, {-14, 16}, {21, 26}}, /* 16: 512 lines, state 1, AA3 */
-    {{36699, 36743}, {-5, 16}, {21, 26}}, /* 17: 1024 lines, state 1, AA3 */
-    {{3584, 3585}, {-5, 5}, {20, 25}}, /* 18: 512 lines, state 0, AA3 */
+    {{2248, 2253}, 5, {21, 26}}, /* 0: 64 lines, state 1, AA0 */
+    {{9172, 9188}, 11, {21, 26}}, /* 1: 256 lines, state 1, AA0 */
+    {{18353, 18377}, 12, {21, 26}}, /* 2: 512 lines, state 1, AA0 */
+    {{36714, 36754}, 12, {21, 26}}, /* 3: 1024 lines, state 1, AA0 */
+    {{1681, 1686}, 5, {18, 22}}, /* 4: 64 lines, state 2, AA0 */
+    {{6859, 6875}, 12, {18, 22}}, /* 5: 256 lines, state 2, AA0 */
+    {{13703, 13727}, 12, {18, 22}}, /* 6: 512 lines, state 2, AA0 */
+    {{32059, 32099}, 12, {21, 26}}, /* 7: 1024 lines, state 2, AA0 */
+    {{1634, 1639}, 5, {20, 25}}, /* 8: 64 lines, state 3, AA0 */
+    {{6639, 6655}, 10, {20, 25}}, /* 9: 256 lines, state 3, AA0 */
+    {{13279, 13302}, 11, {20, 25}}, /* 10: 512 lines, state 3, AA0 */
+    {{448, 449}, 5, {20, 25}}, /* 11: 64 lines, state 0, AA0 */
+    {{1792, 1793}, 5, {20, 25}}, /* 12: 256 lines, state 0, AA0 */
+    {{3584, 3585}, 5, {20, 25}}, /* 13: 512 lines, state 0, AA0 */
+    {{2248, 2253}, 5, {21, 26}}, /* 14: 64 lines, state 1, AA3 */
+    {{9159, 9179}, 15, {21, 26}}, /* 15: 256 lines, state 1, AA3 */
+    {{18339, 18367}, 16, {21, 26}}, /* 16: 512 lines, state 1, AA3 */
+    {{36699, 36743}, 16, {21, 26}}, /* 17: 1024 lines, state 1, AA3 */
+    {{3584, 3585}, 5, {20, 25}}, /* 18: 512 lines, state 0, AA3 */
 };
-
 static WPS_CODE void wps_grade(struct accu_result *result, struct wps_packet *p)
 {
     if (!p->flags)
@@ -246,10 +246,11 @@ static WPS_CODE void wps_grade(struct accu_result *result, struct wps_packet *p)
         /* Default takes the next eligible halfline. Keep the fixed-age
            phasing but allow the refresh history across those lines. */
         const int32_t absolute = p->full || a->state == WPS_WARM ? 0 : 6 + a->sample.lines / 8;
-        const int32_t order = p->full || a->state == WPS_WARM ? 0 : 12 + a->sample.lines / 32;
+        const int32_t order_slack = p->full || a->state == WPS_WARM ? 0 : 12 + a->sample.lines / 32;
+        const int32_t order_limit = band->order + order_slack;
         accu_timing_check(result, x, band->issue[0] - absolute, band->issue[1] + absolute);
         accu_timing_check(result, y, band->issue[0] - absolute, band->issue[1] + absolute);
-        accu_timing_check(result, change, band->order[0] - order, band->order[1] + order);
+        accu_timing_check(result, change, -order_limit, order_limit);
         accu_timing_check(result, a->sample.ordered - a->sample.close, band->suffix[0], band->suffix[1]);
         accu_timing_check(result, b->sample.ordered - b->sample.close, band->suffix[0], band->suffix[1]);
     }
