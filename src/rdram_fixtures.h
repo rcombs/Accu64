@@ -535,6 +535,8 @@ enum {
     ACCU_ai_graphics_live_OFFSET = 0x8400, ACCU_ai_graphics_live_BYTES = 0x40,
     ACCU_ai_idle_refill_code_OFFSET = ACCU_ai_graphics_code_OFFSET,
     ACCU_ai_idle_refill_code_BYTES = AI_REFILL_CODE_BYTES,
+    ACCU_ai_restart_code_OFFSET = ACCU_ai_graphics_code_OFFSET,
+    ACCU_ai_restart_code_BYTES = 0x2c0,
     ACCU_ai_idle_refill_live_OFFSET = ACCU_ai_graphics_live_OFFSET,
     ACCU_ai_idle_refill_live_BYTES = AIR_LIVE_BYTES,
     ACCU_ai_idle_refill_report_OFFSET = ACCU_PROBE_PACKET_OFFSET + 0x2000,

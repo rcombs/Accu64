@@ -438,7 +438,7 @@ AG_CODE static void graphics_promotion(struct accu_result *result)
     ai[AI_RATE] = DACRATE;
     ai[AI_BITRATE] = PRECISION;
     ai[AI_CONTROL] = 1;
-    if (!drain_audio() || !configure_video()) {
+    if (!drain_audio() || !configure_video(report.vi)) {
         ag_report.failed = BAD_AUDIO | BAD_BEAM;
         goto done;
     }

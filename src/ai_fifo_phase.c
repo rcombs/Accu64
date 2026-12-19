@@ -167,7 +167,7 @@ static bool wait_blank(void)
     return false;
 }
 
-static bool configure_video(void)
+static bool configure_video(uint32_t registers[VI_REGS])
 {
     // Keep the NTSC beam running without framebuffer or vertical fetch.
     const uint32_t mode[VI_REGS] = {
@@ -182,7 +182,7 @@ static bool configure_video(void)
     vi[VI_CONTROL] = mode[VI_CONTROL];
     sync_bus();
     for (unsigned i = 0; i < VI_REGS; ++i)
-        report.vi[i] = vi[i];
+        registers[i] = vi[i];
     return true;
 }
 
@@ -421,6 +421,7 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
 #include "ai_graphics_promotion.inc"
 #include "ai_idle_refill.inc"
 #include "ai_address_carry.inc"
+#include "ai_restart_train.inc"
 
 static void fifo_phase(struct accu_result *result)
 {
@@ -429,6 +430,10 @@ static void fifo_phase(struct accu_result *result)
         return;
     }
     const unsigned scope = accu_test_argument();
+    if (scope == ACCU_AI_RESTART_TRAIN_SCOPE) {
+        ai_restart_train(result);
+        return;
+    }
     if (scope == ACCU_AI_ADDRESS_CARRY_SCOPE) {
         ai_address_carry(result);
         return;
@@ -465,7 +470,7 @@ static void fifo_phase(struct accu_result *result)
         ai[AI_CONTROL] = 1;
         if (!drain_audio()) {
             report.failed = BAD_AUDIO;
-        } else if (!configure_video()) {
+        } else if (!configure_video(report.vi)) {
             report.failed = BAD_BEAM;
         } else {
             (void)ack(&ai[AI_STATUS], 0);
@@ -504,7 +509,7 @@ static void fifo_phase(struct accu_result *result)
 }
 
 static const struct accu_parameter_range ranges_1402[] = {
-    {0x1, 0x4, 1, "AI scope"},
+    {0x1, 0x5, 1, "AI scope"},
 };
 
 static const struct accu_parameters parameters_1402 = {

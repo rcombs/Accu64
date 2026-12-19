@@ -250,7 +250,7 @@ AIR_CODE static void measure_idle_refill(struct accu_result *result, bool scan)
         air_trace.failed = BAD_AUDIO;
         goto finish;
     }
-    if (!configure_video()) {
+    if (!configure_video(report.vi)) {
         air_trace.failed = BAD_BEAM;
         goto finish;
     }
