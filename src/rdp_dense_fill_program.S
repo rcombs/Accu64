@@ -239,7 +239,13 @@ accu_rdp_dense_fill_trace:
     sw      $s7,DF_LAST_D($s0)
     tag 0x04,$s5,DF_TAG_POST
     tag 0x05,$s7,DF_TAG_POST+4
-#ifndef DENSE_FIXED_TRAIN
+#ifdef DENSE_DISCARD_FINAL
+    /* VR4300 CACHE Hit_Invalidate_D discards the final hit-store.
+       Sample it while resident, before the caller can replace the tag. */
+    lw      $t0,4($s7)
+    cache   0x11,0($s7)
+    sw      $t0,DF_BACKING_BEFORE($s0)
+#elif !defined(DENSE_FIXED_TRAIN)
     lw      $t2,DF_D0($s0)
     lw      $t3,DF_D1($s0)
     lui     $t0,0x2000

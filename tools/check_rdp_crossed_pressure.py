@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode CRP2 and retain CPU work and phase-matched DP effects separately."""
+"""Decode CRP2 and CRP3 and retain CPU work and phase-matched DP effects separately."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ import struct
 from scope_mailbox import decode as decode_mailbox
 
 ID, MAGIC = 1597, 0x43525032
+PAIR_ID, PAIR_MAGIC = 2443, 0x43525033
 HEADER_NAMES = """magic version count complete stride flags layout elapsed code load live sink
     command color depth texture scan slots cadence mid_age bytes""".split()
 ROW_NAMES = """visit shape place clean flags command_hash color_hash depth_hash colored guards
@@ -41,33 +42,51 @@ def difference(a, b):
 
 
 def decode(raw):
+    mailbox = None
     if raw.startswith(b"ASMB"):
-        header, raw = decode_mailbox(raw)
-        if (header["id"], header["raw_magic"], header["status"]) != (ID, "CRP2", 0):
-            raise ValueError("expected a CRP2 mailbox")
+        mailbox, raw = decode_mailbox(raw)
     if len(raw) < HEADER.size:
-        raise ValueError("truncated CRP2 header")
+        raise ValueError("truncated crossed-pressure header")
     words = HEADER.unpack_from(raw)
     p = dict(zip(HEADER_NAMES, words[:21], strict=True))
-    if (p["magic"], p["version"], p["stride"]) != (MAGIC, 1, ROW.size):
-        raise ValueError("incorrect CRP2 packet identity")
-    if p["count"] not in (3, 6, 32) or p["complete"] > p["count"] or len(raw) != HEADER.size + p["complete"] * ROW.size:
-        raise ValueError("incorrect CRP2 packet length")
+    if p["magic"] not in (MAGIC, PAIR_MAGIC) or (p["version"], p["stride"]) != (1, ROW.size):
+        raise ValueError("incorrect crossed-pressure packet identity")
+    paired = p["magic"] == PAIR_MAGIC
+    if mailbox is not None and (mailbox["id"], mailbox["raw_magic"], mailbox["status"]) != (
+            (PAIR_ID, "CRP3", 0) if paired else (ID, "CRP2", 0)):
+        raise ValueError("crossed-pressure mailbox does not match its packet")
+    valid_counts = (3, 24) if paired else (3, 6, 32)
+    if (p["count"] not in valid_counts or p["complete"] > p["count"] or
+            len(raw) != HEADER.size + p["complete"] * ROW.size):
+        raise ValueError("incorrect crossed-pressure packet length")
     p["vi"] = list(words[21:35])
     p["banks"] = [dict(zip(("address", "before", "after"), words[i:i + 3], strict=True))
                   for i in range(35, 47, 3)]
     rows = []
     for index, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         r = dict(zip(ROW_NAMES, words[:20], strict=True))
-        visit, arm = divmod(index, min(p["count"], 16))
-        if p["count"] < 32:
-            arm = COMPACT_ARMS[arm] + 8
-        elif visit:
-            arm = 15 - arm
-        if (r["visit"], r["shape"], r["place"], r["clean"]) != (
-                visit, int(arm >= 8), (arm % 8) // 2, arm % 2):
-            raise ValueError(f"incorrect CRP2 schedule at row {index}")
+        if paired:
+            visit, arm = divmod(index, min(p["count"], 12))
+            arm = 11 - arm if visit else arm
+            r["mode"] = r.pop("clean")
+            actual = r["visit"], r["shape"], r["place"], r["mode"]
+            expected = visit, 1, arm // 3, arm % 3
+        else:
+            visit, arm = divmod(index, min(p["count"], 16))
+            if p["count"] < 32:
+                arm = COMPACT_ARMS[arm] + 8
+            elif visit:
+                arm = 15 - arm
+            actual = r["visit"], r["shape"], r["place"], r["clean"]
+            expected = visit, int(arm >= 8), (arm % 8) // 2, arm % 2
+        if actual != expected:
+            raise ValueError(f"incorrect crossed-pressure schedule at row {index}")
         r["sample"] = s = dict(zip(SAMPLE_NAMES, words[20:56], strict=True))
+        s.update(zip(("last_i", "last_d", "start_gate", "late_first", "late_last", "programmed"),
+                     words[67:73], strict=True))
+        if paired:
+            r["cached_last"] = s["before0"]
+            r["backing"] = list(words[56:60])
         r["mid"] = m = dict(zip(MID_NAMES, words[76:84], strict=True))
         r["terminal"] = dict(zip(EDGE_NAMES, words[84:87], strict=True))
         r["irq"] = dict(zip(EDGE_NAMES, words[87:90], strict=True))
@@ -87,6 +106,9 @@ def decode(raw):
 
 
 def compare(packet):
+    if packet["magic"] == PAIR_MAGIC:
+        yield from compare_pairs(packet)
+        return
     rows = {(r["visit"], r["shape"], r["place"], r["clean"]): r
             for r in packet["rows"] if not r["flags"] and "launch" in r}
     pairs = {}
@@ -126,6 +148,50 @@ def compare(packet):
                    irq=difference(crossed["irq"], single["irq"]))
 
 
+def compare_pairs(packet):
+    rows = {(r["visit"], r["place"], r["mode"]): r
+            for r in packet["rows"] if not r["flags"] and "launch" in r}
+    increments = {}
+
+    def aperture(*arms):
+        return dict(sequences=[r["sequence"] for r in arms],
+                    launch=shared(*(r["launch"] for r in arms)),
+                    opening=shared(*(r["opening"] for r in arms)),
+                    mid_age=shared(*(r["mid_age"] for r in arms)),
+                    same_mid_beam=len({r["mid"]["beam"] & 0x3fe for r in arms}) == 1,
+                    ri=[(r["ri_before"], r["ri_after"]) for r in arms])
+
+    for (visit, place, mode), r in rows.items():
+        if not mode:
+            continue
+        for control in range(mode):
+            q = rows.get((visit, place, control))
+            if q is None:
+                continue
+            fields = ("resident", "clean", "dirty")
+            record = dict(kind=f"{fields[mode]}_minus_{fields[control]}", visit=visit, place=place,
+                          **aperture(r, q),
+                          work=[r["sample"]["work"], q["sample"]["work"]],
+                          late=[r["sample"]["late"], q["sample"]["late"]],
+                          cpu_span=r["cpu_span"] - q["cpu_span"],
+                          cpu_access_sum=r["sample"]["sum"] - q["sample"]["sum"],
+                          midpoint=r["mid"]["current"] - q["mid"]["current"],
+                          terminal=difference(r["terminal_age"], q["terminal_age"]),
+                          irq=difference(r["irq_age"], q["irq_age"]))
+            if mode == 2 and control == 1:
+                increments[visit, place] = record
+            yield record
+    for (visit, place), crossed in increments.items():
+        single = increments.get((visit, place - 2))
+        if single is None:
+            continue
+        arms = [packet["rows"][i] for i in crossed["sequences"] + single["sequences"]]
+        yield dict(kind="crossed_minus_single_dirty_increment", visit=visit, place=place,
+                   **aperture(*arms), cpu_access_sum=crossed["cpu_access_sum"] - single["cpu_access_sum"],
+                   terminal=difference(crossed["terminal"], single["terminal"]),
+                   irq=difference(crossed["irq"], single["irq"]))
+
+
 def check(p):
     if p["flags"] or p["complete"] != p["count"]:
         failures = [(r["sequence"], hex(r["flags"])) for r in p["rows"] if r["flags"]]
@@ -133,10 +199,18 @@ def check(p):
     for r in p["rows"]:
         s = r["sample"]
         first, last = PAIRS[r["place"]]
-        if not r["clean"]:
+        if not r.get("mode", r.get("clean")):
             last = first
         if (s["d0"] & 0xffffff, s["d1"] & 0xffffff, s["work"], s["step"]) != (first, last, p["slots"], p["cadence"]):
             raise ValueError(f"wrong addresses or work at row {r['sequence']}")
+        if p["magic"] == PAIR_MAGIC:
+            dirty = r["mode"] == 2
+            marker = p["slots"] if dirty else 0x31415926
+            backing = [p["slots"] - 1 if dirty and address == first else
+                       p["slots"] - 2 if dirty and address == last else 0x31415926
+                       for address in (0x422800, 0x424800, 0x622800, 0x624800)]
+            if s["late"] or r["cached_last"] != marker or r["backing"] != backing:
+                raise ValueError(f"wrong cadence or dirty publication at row {r['sequence']}")
 
 
 def main():

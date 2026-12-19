@@ -1,0 +1,6 @@
+#define DENSE_FIXED_TRAIN 1
+#define DENSE_DISCARD_FINAL 1
+#define accu_rdp_dense_fill_image accu_crossed_pair_image
+#define accu_rdp_dense_fill_store accu_crossed_pair_store
+#define accu_rdp_dense_fill_trace accu_crossed_pair_first_result
+#include "rdp_dense_fill_program.S"
