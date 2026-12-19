@@ -140,10 +140,11 @@ static void measure(unsigned pass, unsigned index, unsigned half)
 static unsigned expected_clocks(const struct arm *arm)
 {
     /* VR4300 Table 3-1 and §§4.5.2, 4.6.5 predict one clock for
-       adjacent target use. LCR1 also observes one for destination
-       reuse. Each hop issues two slots, the jump, its NOP and its
-       target marker. The final branch and its NOP bring us to Count. */
-    const bool interlock = !arm->gap && (arm->use == TARGET || arm->use == LINK);
+       adjacent target use. Hardware shows the same timing as the
+       independent control when LW instead writes JALR's link register.
+       Each hop issues two slots, the jump, its NOP and its target
+       marker. The final branch and its NOP bring us to Count. */
+    const bool interlock = !arm->gap && arm->use == TARGET;
     return (5 + interlock) * arm->hops + 3;
 }
 
