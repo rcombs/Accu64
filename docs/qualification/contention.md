@@ -3076,3 +3076,54 @@ The same cartridge completed all 1,409 rows in cold Default and
 warm ALL, with 257 expected skips per batch and zero changed
 outcomes against qualified main `76dc7e14`. The host suite passed
 178 cases with nine optional skips.
+
+## MST6 first SP grants with one uncached CPU load
+
+Two independent direct NTSC SummerCart64 cold boots with Expansion Pak
+completed all 624 visits each. The scored mailbox ROM SHA-256 is
+`a0c988192606b7535d06ad169678aece83168019018cbc985dc7933217302484`.
+The raw packet hashes are
+`9261b355421c53494c389b7dae506077e0f2648054010917ed13285f5553f2d6`
+and `94d91bb32efd75b02ce9a2ca5b2db92e98c3a07faad2eb3d3d32fd41594a8f`.
+Both retain the MST3 CPU load at `0x801db104` and SP offer at IMEM
+`0x75c`. All payload, canary, terminal cursor, interrupt and ACK checks pass.
+
+| Bytes and RDRAM base | +48 incoming | +48 outgoing | +56 incoming | +56 outgoing |
+| --- | ---: | ---: | ---: | ---: |
+| 128 at `1bb340` | +12 | +12…15 | +2 | +4 |
+| 256 at `1bb340` | +10…12 | +12…15 | +16 | +18 |
+| 2,048 at `1bb340` | +12…13 | +12…14 | +16 | +17…18 |
+| 256 at `1bb7c0` | +4…8 | +8…10 | +15…16 | +17…18 |
+
+Numbers are signed live-minus-parked Count for the LW of physical
+`3ba730`. The columns give programmed ages from SP release. The
+matched opening brackets span +49…54 and +59…62 respectively.
+At programmed +42, every CPU contrast is zero and every live
+descriptor takes one additional RSP BUSY poll over its register-only
+twin. At +48 the 256-byte descriptor adds two more polls than the
+128-byte descriptor after subtracting each dry twin, with a −2…0
+Count CPU contrast. At +56 the same descriptor comparison adds
++14 Count in every reciprocal cohort and gives zero poll interaction.
+
+Moving the 256-byte source to `1bb7c0` moves the first 2 KiB seam
+to byte 64. Relative to the regular 256-byte source, this subtracts
+2…8 Count at +48. At +56 the contrast is −1…0 Count and +2 polls.
+The +68 reference retains individual openings for the two timing
+groups of the 2,048-byte transfer. The exact grant acceptance
+and CPU load-return edges remain unresolved within those brackets.
+
+The sealed references use lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+Ares completes all 624 visits and matches all 208 timing-cohort
+openings against each console boot. On the regular 256-byte shape,
+its signed CPU-delay errors are −15…−10 Count at +48 and −15…−13
+at +56. Mupen reaches the same unsampled RI-edge setup condition
+on the first visit of MST6 and the original MST3 mailbox.
+
+The rebased integrated ROM passes cold Default and warm ALL with
+1,411 rows and 257 expected skips per batch. The `500 2433 501`
+replay and separate USB MST3 and MST6 runs pass. The host suite
+ran 179 tests with ten optional skips. The archive is
+`Accu64Validation/runs/a0c988192606b7535d06ad169678aece83168019018cbc985dc7933217302484/`.
+
+[Fixture and decoder](../contention.md#first-sp-grant-and-the-short-transfer-boundary)
