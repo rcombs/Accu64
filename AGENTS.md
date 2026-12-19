@@ -66,8 +66,8 @@ lease for unchanged repeats. Use the next run to distinguish plausible
 causes of the divergence.
 
 For a same-order shuffle replay, use the original ROM, test selection and
-shuffle mode. Across builds, verify the actual test order before using a
-shuffle as a matched control. A shared seed does not establish a match.
+shuffle mode. Skip cross-build shuffle replays when the test order changes.
+Verify the order before queuing a cross-build shuffle as a matched control.
 See [console repeatability checks](docs/development.md#check-a-console-run).
 
 ## Original-console calibration
