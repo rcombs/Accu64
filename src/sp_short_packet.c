@@ -20,7 +20,7 @@ enum {
     PRIMER = 0x45ff00, PRIME_LOCAL = 0x100, WORDS = 4,
     GUARD = 0x3851e2cd, PRIME_WORD = 0xa5d7f163, CPU_WORD = 0x48c59ea1,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_SP = 4, BAD_IRQ = 8, BAD_CACHE = 16, BAD_DATA = 32, BAD_DP = 64,
-    BAD_CROSSOVER = 128, FULL = 1, ROW_CROSS = 2,
+    BAD_CROSSOVER = 128, FULL = 1, ROW_CROSS = 2, PREVIOUS = 3, PREVIOUS_DPC = 4,
 };
 enum { DRY, READ8, READ16, WRITE8, MARK, MODES = MARK };
 enum { RESIDENT, CLEAN, TAGS };
@@ -462,6 +462,7 @@ static bool prepare(void)
 }
 
 #include "sp_short_row_cross.inc"
+#include "sp_short_predecessor.inc"
 
 static void run(struct accu_result *result)
 {
@@ -478,10 +479,12 @@ static void run(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool rows = profile == ROW_CROSS;
+    const bool previous_dpc = profile == PREVIOUS_DPC;
+    const bool previous = previous_dpc || profile == PREVIOUS;
     REPORT = (struct packet){
-        .magic = rows ? RC_MAGIC : MAGIC, .version = 1,
-        .expected = rows ? 2 * RC_VISIT : full ? ROWS : COMPACT_ROWS,
-        .stride = rows ? sizeof(struct rc_row) : sizeof(struct row),
+        .magic = previous_dpc ? OWN_DPC_MAGIC : previous ? OWN_MAGIC : rows ? RC_MAGIC : MAGIC, .version = 1,
+        .expected = previous ? own_count(previous_dpc) : rows ? 2 * RC_VISIT : full ? ROWS : COMPACT_ROWS,
+        .stride = previous_dpc ? sizeof(struct own_dpc_row) : previous ? sizeof(struct own_row) : rows ? sizeof(struct rc_row) : sizeof(struct row),
         .code = (uintptr_t)CODE, .demand_pc = CPU_PC(accu_short_packet_load),
         .release_pc = CPU_PC(accu_short_packet_release), .live_address = (uintptr_t)&LIVE,
         .sp_start = PCR_RSP_START, .offer = RSP_PC(accu_short_packet_rsp_offer),
@@ -504,6 +507,10 @@ static void run(struct accu_result *result)
         goto done;
     }
 
+    if (previous) {
+        run_previous(result, previous_dpc);
+        return;
+    }
     if (rows) {
         run_row_cross(result);
         return;
@@ -558,6 +565,8 @@ done:
 static const struct accu_parameter_range ranges[] = {
     {FULL, FULL, 1, "Reciprocal short-packet sweep"},
     {ROW_CROSS, ROW_CROSS, 1, "Fixed-device clean-row crossover"},
+    {PREVIOUS, PREVIOUS, 1, "Previous CPU or SP reader at the short-packet crossover"},
+    {PREVIOUS_DPC, PREVIOUS_DPC, 1, "Previous CPU, SP or mapped DPC reader"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_1596 = {.parameters = &parameters};

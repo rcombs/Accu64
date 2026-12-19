@@ -32,4 +32,12 @@
 #define ROW_CPU_LEAD 52
 #define ROW_EDGE_LIMIT 160000
 
+#define OWN_SOURCE 240
+#define OWN_FIRST 244
+#define OWN_LAST 248
+#define OWN_STAMPS 252
+#define OWN_MIDDLE 300
+#define OWN_PRIME_LEAD 476
+#define OWN_SP_LIMIT 128
+
 #endif

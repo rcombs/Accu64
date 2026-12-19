@@ -103,4 +103,5 @@ accu_short_row_primer:
 5:  jr      $v1
      nop
 accu_short_row_primer_end:
+#include "sp_short_predecessor_program.inc"
     .set pop
