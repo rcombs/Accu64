@@ -1248,6 +1248,7 @@ the packet samples RI in setup and after drain. This follows the
 | `4` | CPU/SP local-port crossover with resident RSP and both SP DMA directions | CPU return, RSP-local tag and cursor, separate CP0 Cause cut |
 | `5` | CPU PIF data read during an autonomous RSP-issued DMA, SI idle | CPU Count, fixed-slot DMEM tags and local BUSY, sticky SP IRQ |
 | `6` | Same PIF/SP crossover with a preceding SI RD64B | Same cuts, SI offer bracket and settled packet guards |
+| `7` | MI_INTR and SP_STATUS across a primed SP DMA return | Half-Count CPU bracket, separate RSP head, tail and BUSY cuts |
 
 The ordered paths use documented addressing as a functional control.
 The RSP executes scalar local reads with high address tags and separate
@@ -1343,4 +1344,47 @@ slot and do not timestamp an individual grant.
 # RUN 2433 00000006    # SI RD64B control and overlap
 # RAW 2433
 python3 -B tools/check_mmio_pif_sp.py --check --summary psp.bin
+```
+
+### CPU registers across SP DMA return
+
+PSR1 uses the PSP1 release and Count sampler with a fixed cached LW,
+a half-Count stamp on each edge and a register-only sham. The RSP starts
+from IMEM `0x680` and offers one 8- or 128-byte read to DMEM `0x200`.
+Both reads start at the same physical address in one 2 KiB page. The
+parked control keeps the resident instruction path and leaves the DMA
+offer slot empty. VI is stopped. After sampling an RI bank edge, the
+CPU primes the source with one uncached LW and records its bracket and
+data. The next deliberate RI register read follows DMA retirement.
+
+The worker samples head visibility in slots 12–22 and tail visibility
+in slots 24–84 after RD_LEN. Word-only visits use DMEM reads.
+Independent BUSY visits use local COP0 at the same observation slots.
+A focused 256-byte secondary control uses the same source and one
+DMA offer, with both word-only and marked visits. Marked visits assert
+a sticky SP interrupt immediately after the slot-18 head observation. A positive Cause
+sample before the CPU LW can bound head visibility. To certify a
+same-visit head-before and tail-after witness, the decoder also
+requires an old tail at a slot whose earliest possible scalar issue
+falls after the CPU opening. The bound uses the architectural
+CPU/RSP ratio and the fixed straight-line worker. The marker's own
+effect on the observation is visible in the word-only control.
+[SGI RSP Programmer’s Guide, chapter 2](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26) ·
+[VR4300 User’s Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=171)
+
+The independent parked and dry visits retain the CPU return costs.
+Compare the local sample slots at matched observed phase. SP_DRAM_ADDR
+is a settled payload guard. The fixture measures internal publication
+and CPU return with one offer. It leaves external Rambus packet spacing
+and the internal grant sequence open.
+[Coprocessor interconnect, figures 6A and 38](https://patents.justia.com/patent/6593929)
+
+Default runs a short subset covering the parked, early, launch and
+settled CPU cases and the independent word and BUSY transitions.
+The full reciprocal sweep runs on demand.
+
+```sh
+# RUN 2433 00000007
+# RAW 2433
+python3 -B tools/check_mmio_sp_return.py --check --summary psr1.bin
 ```

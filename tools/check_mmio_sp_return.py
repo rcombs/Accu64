@@ -86,6 +86,21 @@ def configured(r):
     return (r["visit"], r["phase"], r["programmed_cycles"])
 
 
+def opening_apertures(r):
+    edge, release, prime = r["edge"], r["release"], r["prime"]
+    return ((relative(edge[1], release[0]), relative(edge[0], release[1])),
+            (relative(release[1], prime[0]), relative(release[0], prime[1])),
+            (relative(release[1], r["cpu"][0]), relative(release[0], r["cpu"][0])))
+
+
+def intersecting_phase(left, right):
+    if (left["phase"], left["opening_phase"], left["ri"][:2]) != (
+            right["phase"], right["opening_phase"], right["ri"][:2]):
+        return False
+    return all(max(a[0], b[0]) <= min(a[1], b[1])
+               for a, b in zip(opening_apertures(left), opening_apertures(right), strict=True))
+
+
 def summarize(packet):
     rows = [r for r in packet["rows"] if not r["flags"]]
     slots = packet["slots"]
@@ -93,27 +108,32 @@ def summarize(packet):
     for r in rows:
         by_geometry[r["length"], r["observer"], r["arm"]].append(r)
 
-    phase_matched = {(configured(r), r["length"], r["observer"], r["arm"], phase_key(r)): r for r in rows}
+    scheduled = {(configured(r), r["length"], r["observer"], r["arm"]): r for r in rows}
     contrasts = []
     for r in rows:
         key = configured(r)
         phase = phase_key(r)
         for control in ("dry-a", "dry-b"):
-            ref = phase_matched.get((key, r["length"], r["observer"], control, phase))
-            if ref and (r["arm"] in ("mi", "status") or (r["arm"] == "dry-b" and control == "dry-a")):
+            ref = scheduled.get((key, r["length"], r["observer"], control))
+            if (ref and intersecting_phase(r, ref) and
+                    (r["arm"] in ("mi", "status") or (r["arm"] == "dry-b" and control == "dry-a"))):
                 changed = {slot: [ref["samples"][slot], r["samples"][slot]]
                            for slot in slots if ref["samples"][slot] != r["samples"][slot]}
                 contrasts.append(dict(visit=r["visit"], length=r["length"], observer=r["observer"],
                                       programmed_cycles=r["programmed_cycles"], opening=r["opening"],
-                                      phase_key=phase, arm=r["arm"], control=control,
+                                      phase_key=phase, exact_phase=phase == phase_key(ref),
+                                      apertures=[opening_apertures(r), opening_apertures(ref)],
+                                      arm=r["arm"], control=control,
                                       cpu_extra_clocks=r["cpu_clocks"] - ref["cpu_clocks"], changed=changed,
                                       head_before_cpu_tail_after=r["head_before_cpu_tail_after"]))
         if r["length"] and r["observer"] == "words" and r["arm"] in ("mi", "status"):
-            ref = phase_matched.get((key, 0, "words", r["arm"], phase))
-            if ref:
+            ref = scheduled.get((key, 0, "words", r["arm"]))
+            if ref and intersecting_phase(r, ref):
                 contrasts.append(dict(visit=r["visit"], length=r["length"], observer="words",
                                       programmed_cycles=r["programmed_cycles"], opening=r["opening"],
-                                      phase_key=phase, arm=r["arm"], control="parked",
+                                      phase_key=phase, exact_phase=phase == phase_key(ref),
+                                      apertures=[opening_apertures(r), opening_apertures(ref)],
+                                      arm=r["arm"], control="parked",
                                       cpu_extra_clocks=r["cpu_clocks"] - ref["cpu_clocks"]))
 
     def transition(group, slots, before):
