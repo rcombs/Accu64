@@ -817,7 +817,8 @@ For an order-sensitive failure, replay the original ROM with the saved
 selection, shuffle mode and starting conditions. Verify the test order
 before queuing a cross-build replay and skip the replay if the order changes.
 If a cross-build comparison is needed, use a focused predecessor-and-target
-control that preserves the relevant setup and execution sequence.
+control or [explicit batch replay](results.md#replay-a-batch-order) that
+preserves the relevant setup and execution sequence.
 Run a different shuffle order only when independent order coverage is the goal.
 USB progress can help identify the executed sequence in a diagnostic run.
 Leave it off for timing qualification as described in the

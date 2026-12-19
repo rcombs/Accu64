@@ -638,6 +638,8 @@ For bidirectional cartridge USB, send these UNFLoader text commands.
 | `FAILURE <id> [occurrence]` | Export a retained failure trace and its original report generation. |
 | `SHUFFLE <seed>` | Rerun the full batch in a seeded order derived from the current test table. |
 | `SHUFFLE OVERLAYS <seed>` | Shuffle the overlays and the tests within each overlay. Run each overlay as a block. |
+| `ORDER` | Export the last completed batch's scheduled IDs, in execution order. |
+| `REPLAY BEGIN`, `REPLAY <id> …`, `REPLAY RUN <count>` | Load and run an explicit sequence of test IDs through the ordinary batch dispatcher. |
 | `SHOW <id>` | Open the detail view for a test. |
 | `RUN <id>` | Rerun a test and publish the updated report. |
 | `TRACE <id>` | Send retained text diagnostics and open their optical viewer. |
@@ -662,6 +664,32 @@ work happens:
 Progress is independent of the machine-readable result rows. The USB
 transfers between tests can shift timing or affect hardware state, so
 leave progress off for timing qualification.
+
+### Replay a batch order
+
+After the original batch, send `ORDER` and save it with the full report.
+The response includes the batch generation and scheduler-skipped IDs.
+Generate commands with `python3 tools/replay_order.py commands original.txt`.
+Send each line separately. Wait for `ACCU64/1 REPLAY READY <count>` after
+the begin command and each ID chunk. The final command runs the batch and
+publishes a normal result report. The ROM rejects unknown or repeated IDs
+and requires the final count to match the number of IDs received.
+
+Replay uses ordinary non-FAST batch policy and marks unlisted rows
+`PENDING`. Keep hardware and runtime selection settings matched, and
+preserve any setup batches needed before the replay. A legacy plain
+`SHUFFLE` can be reconstructed from its full result report using
+`--legacy-seed SEED --generation GENERATION`. A legacy overlay shuffle
+requires a saved order with overlay membership or a separate observer.
+
+Use `--through ID` to replay only the prefix through the row of interest.
+With `--common-with other-list.txt`, the helper keeps IDs present in the
+other ROM's `LIST` capture. Run that same reduced sequence on both builds
+and verify that it still reproduces the issue on the original build.
+Capture `ORDER` after each run and use
+`python3 tools/replay_order.py compare first.txt second.txt` to verify
+matching scheduled IDs and skip reasons. Inspect the timing and trace
+results separately.
 
 A batch begins with `ACCU64/1 BEGIN <generation> <count>` and ends with
 `ACCU64/1 END <generation>`. Each record uses the prefix `ACCU64/1`, followed
