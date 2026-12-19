@@ -174,6 +174,7 @@ until it has been run under those conditions.
 | 1529 | [Reserved KSU on a cached data load](cpu.md#reserved-ksu-on-a-cached-data-load) | Same mapped instruction PC and private KSEG0 word under KSU 0 and 3, exact AdEL frame and destination, normal continuation and TLB/Status restoration |
 | 1530 (on demand) | [Cacheable TLB aliases with different virtual bit 12](memory.md#cacheable-tlb-aliases-with-different-virtual-bit-12) | KSEG0 and two 4 KiB C=3 aliases at both physical bit-12 placements, indexed tags, dirty peer visibility, guarded writeback and signed Count |
 | 1531 | [CPU response to a DPC CURRENT read](rdp.md#cpu-response-to-a-dpc-current-read) | On-demand cached-issuer read latency, six phase positions, independent CPU and RSP cursor cuts, with mapped fetch and SP DMA controls |
+| 2437 | [Warm doubleword loads and context return](qualification/cpu.md#warm-doubleword-loads-and-context-return) | Exact CPU-clock LD, LW and NOP throughput, load-use and same-destination pairs, and a fixed-PC EPC/Status restore crossover |
 
 The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
 integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations

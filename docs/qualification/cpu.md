@@ -4107,3 +4107,69 @@ no failures, unexpected skips or verdict changes. The focused
 cleanup. The separately retained warm ALL packet confirms the
 +17…+18 PClock dirty LW train contrast. The original #1593 row
 passed all three batches.
+
+## Warm doubleword loads and context return
+
+LCR1 (#2437) places its load train at the same cached PC for every
+operand and stride choice. Each independent load reads a separate
+16-byte line from the same prewarmed frame at `0x801b0800`.
+It compares 1, 2, 8 and 16 aligned `LD` instructions against
+matched `LW` and NOP trains. Immediate and one-slot-spaced address
+dependencies and a two-load, same-destination pair distinguish
+load-use latency and destination reuse from independent throughput.
+All 16 register witnesses and the backing data are checked after the
+last Count stamp. Three Count samples at each edge recover the start
+and end half-phase.
+
+The measurements follow the [VR4300 User's Manual §3.2.1](https://hack64.net/docs/VR43XX.pdf#page=61)
+and [§4.6.5 Figure 4-16](https://hack64.net/docs/VR43XX.pdf#page=110)
+for the one-clock D-cache-hit load-use interlock, and
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) for Count's
+one increment per two PClocks.
+
+The synchronous exception uses the same saved-register set and
+16-byte strides as PDT1 and VHC1. It crosses an EPC write with
+EPC plus Status and crosses the register restores with an
+instruction-count matched sham. Each variation uses the same
+exception vector, resume address, frame, and patch sites.
+The EPC and Status writes meet the ERET hazards in
+[Table 19-2](https://hack64.net/docs/VR43XX.pdf#page=625).
+Raw endpoints include vector entry, the completed save, return-tail
+start, the pre-ERET stamp, and the first resumed instruction.
+The return tail and first resumed instruction also have separate
+half-phase witnesses. The test verifies CP0 state and all 16 saved
+and resumed values.
+
+The test runs in Default. For a standalone packet, send `RUN 2437`
+and `RAW 2437`. For cold autostart, use
+`python3 tools/scope_mailbox.py select accu64.z64 lcr1.z64 2437 0`.
+Decode the raw packet or whole mailbox with
+`python3 tools/check_cached_ld_return.py capture.bin`.
+
+Each of two independent NTSC SummerCart64 cold boots passed all
+80 visits. The three independent trains give 2, 3, 9 and 17 PClocks,
+including the closing-stamp edge. The adjacent address dependency and
+same-destination pair each add one PClock. The spaced dependency
+matches its independent control. Return-tail to resume takes 28
+PClocks after an EPC write and 29 after EPC plus Status. Restoring
+the 16 registers matches the NOP sham in each case.
+
+| LCR1 artifact | SHA-256 |
+| --- | --- |
+| Cold mailbox ROM | `8b630924b509b92300ac4001ae99394e133640632bf303f9deed2d096c6bcace` |
+| Cold A packet | `e97c994840f4a827e9e00162ee0a55c5079d59b49f13d275662a6834343781fb` |
+| Cold B packet | `59e482436e264e9ff3948215dfbcd625f61106e71b33654401e91e778725118b` |
+
+Under lock `90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`,
+the selected ares and Mupen binaries pass all data and exception
+witnesses on the exact ROM. They take 33 and 32 PClocks respectively
+for the 16-LD bracket. The restore increases their return bracket by
+16 and 15 PClocks respectively. Both give the same timing with and
+without the additional Status write. The raw packets and exact inputs
+are in Accu64Validation under the cold mailbox ROM SHA-256.
+
+The integrated ROM `f16d3d332f6c25983bc1ad952912c526393c4ee4c0e3e5238c1858399dd31e17`
+passed both cold Default and warm ALL. Each reported 1,412 rows and
+257 expected skips, with zero failures or changed verdicts. The
+standalone warm rerun also passed all 80 visits. The host suite
+completed 179 tests with 10 optional skips.
