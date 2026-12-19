@@ -80,6 +80,40 @@ a contention test confirms a fresh FullSync.
 The DAC-rate and precision registers are write-only, so the tests own their
 settings. The separate silicon DAC samples-per-field sweeps are tracked in
 [coverage.md](coverage.md).
+
+### CPU delivery after AI_LEN
+
+ID 422 (AIE1) measures the CPU exception caused by a silent
+256-byte AI_LEN offer at DACRATE 1520 and BITRATE 15. Each visit
+leaves scanout stopped and allows only MI.AI to drive CPU IP2.
+The controls mask CPU delivery or queue behind a still-active
+descriptor whose admission IRQ was acknowledged. Both controls
+use the same offer and readback instructions as the empty,
+unmasked arm.
+
+The warmed sampler puts AI_LEN at `0x801A8880`, the start of a
+32-byte I-cache line. A Count read immediately precedes the store.
+The following Count read moves by zero through four NOPs within
+that line. All five gaps run in forward and reverse order through
+the three treatments. A straight-line runway keeps branch
+boundaries out of the initial delivery window.
+
+The vector timestamps entry before reading Cause, EPC, Status
+and raw MI. The handler preserves the offer's Count register,
+acknowledges AI and returns through a one-instruction Count
+sampler before replaying the original EPC. The packet records
+both the register as seen by the handler and the eventually
+observed Count, plus the original EPC and BD. The return stamp
+includes the instrumented handler and is separate from entry.
+The [VR4300 User's Manual §6.4.18](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=199)
+defines EPC, BD and interrupt masking. Count increments every
+two CPU clocks under §6.3.3.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 aie1.z64 422
+python3 -B tools/check_ai_admission_epc.py capture.bin --check --raw
+```
+
 ## Disabled descriptor setup for #380
 
 The retrace test requires halted SP and an idle AI. It brackets
