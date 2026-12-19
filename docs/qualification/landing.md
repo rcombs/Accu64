@@ -6434,3 +6434,42 @@ progress bracket for #2417 is 152.06 ms. The host suite runs 172
 checks with nine optional skips.
 
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
+
+## Pending-wrap cadence and Count phase controls
+
+The #1431 phase-walking observer keeps the average interval at 192
+Count with seven 193-Count steps and one 185-Count step. Two original
+console boots complete 200 phase-walk visits within the existing timing
+bands. The reciprocal fixed-cadence comparison shows that a constant
+191-Count poll enters the successor about 2,200–2,600 Count earlier
+than the 192-Count observer despite issuing more polls. The 193-Count
+observer also enters earlier. Opening CURRENT, the offer brackets and
+the settled color and depth checks match. The fixed early and late
+observers remain available for comparison.
+
+A warm #1588 packet retained all 120 measured bodies and flagged a
+missing phase match. For the single-refresh half-one cell, the age
+brackets overlap at +181–208 Count. The adjacent schedule occupies
+residues one and two, and the separated schedule occupies residue
+zero. The repaired sampler selects both the Count half and residue
+from one origin at the same load addresses. Sixteen focused captures
+match all three residues in each required cell and reproduce +2 CPU
+clocks for one RI port and +2–3 for two ports.
+
+The #2364 dry control uses the same phase gate and six-stamp decoder.
+All six phases measure 25 CPU clocks on the original console and the
+sealed Mupen reference. The in-ROM checks also translate the measured
+stamps to exercise wrap before the opening and within the bracket.
+
+The integrated ROM SHA-256 is
+`cb1d753e1388ed2ed5dba4a48da2a227b1b530fb7015e9593cc2e4af79790297`.
+It was built from `2c256d1abfa7b0ef996fbdc0c1aa8495fa473d60` on main
+`4db0af72` with libdragon `e356bf3f56f7` and an empty exclusion list.
+Cold Default, warm `ALL`, `SHUFFLE 1` and `SHUFFLE OVERLAYS 1` each
+pass 1,402 rows with 257 expected skips. All 1,401 pre-existing
+verdicts match archived main by ID in every order. The targeted
+phase-walking, fixed early, late, RI and Count packets also pass.
+The host suite runs 173 checks with nine optional skips. The exact
+ROM, ELF, raw packets and comparison are in the validation archive
+under the ROM hash. The separate #2429 experiments are retained in
+`Accu64Validation/research/drp1-rpw1-physical-2026-12-18`.
