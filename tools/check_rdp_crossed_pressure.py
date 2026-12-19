@@ -151,7 +151,7 @@ def compare(packet):
 def compare_pairs(packet):
     rows = {(r["visit"], r["place"], r["mode"]): r
             for r in packet["rows"] if not r["flags"] and "launch" in r}
-    increments = {}
+    dirty_deltas = {}
 
     def aperture(*arms):
         return dict(sequences=[r["sequence"] for r in arms],
@@ -178,15 +178,16 @@ def compare_pairs(packet):
                           midpoint=r["mid"]["current"] - q["mid"]["current"],
                           terminal=difference(r["terminal_age"], q["terminal_age"]),
                           irq=difference(r["irq_age"], q["irq_age"]))
-            if mode == 2 and control == 1:
-                increments[visit, place] = record
+            if mode == 2:
+                dirty_deltas[visit, place, control] = record
             yield record
-    for (visit, place), crossed in increments.items():
-        single = increments.get((visit, place - 2))
+    for (visit, place, control), crossed in dirty_deltas.items():
+        single = dirty_deltas.get((visit, place - 2, control))
         if single is None:
             continue
         arms = [packet["rows"][i] for i in crossed["sequences"] + single["sequences"]]
-        yield dict(kind="crossed_minus_single_dirty_increment", visit=visit, place=place,
+        measure = "dirty_increment" if control else "dirty_total"
+        yield dict(kind=f"crossed_minus_single_{measure}", visit=visit, place=place,
                    **aperture(*arms), cpu_access_sum=crossed["cpu_access_sum"] - single["cpu_access_sum"],
                    terminal=difference(crossed["terminal"], single["terminal"]),
                    irq=difference(crossed["irq"], single["irq"]))

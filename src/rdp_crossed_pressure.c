@@ -480,7 +480,6 @@ static void score_pairs(struct packet *p)
         {{597200, 601000}, {682800, 687200}}, /* Crossed dirty. */
     };
     const struct row *refs[VISITS][PLACES][PAIR_MODES] = {0};
-    struct band extra[VISITS][PLACES][2];
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct row *const r = &p->rows[i];
         const unsigned arm = r->mode == RESIDENT ? 0 : r->mode + (r->place >= 2 ? 2 : 0);
@@ -494,6 +493,8 @@ static void score_pairs(struct packet *p)
     }
     const bool full = p->count == PAIR_ROWS;
     for (unsigned visit = 0; visit < (full ? VISITS : 1u); ++visit) {
+        int32_t dirty_cpu_delta[PLACES];
+        struct band dirty_dp_delta[PLACES][2];
         for (unsigned place = 0; place < (full ? PLACES : 1u); ++place) {
             const struct row *const *arms = refs[visit][place];
             const struct row *const resident = arms[RESIDENT], *const clean = arms[CLEAN], *const dirty = arms[DIRTY];
@@ -504,6 +505,7 @@ static void score_pairs(struct packet *p)
                 p->flags |= BAD_PHASE;
             const int32_t clean_cpu = (int32_t)WORD(clean, DF_SUM) - (int32_t)WORD(resident, DF_SUM);
             const int32_t dirty_cpu = (int32_t)WORD(dirty, DF_SUM) - (int32_t)WORD(clean, DF_SUM);
+            dirty_cpu_delta[place] = dirty_cpu;
             if (WORD(resident, DF_SUM) != 4 * SLOTS ||
                 clean_cpu < (crossed ? 21200 : 24800) || clean_cpu > (crossed ? 25700 : 29500) ||
                 dirty_cpu < (crossed ? -1800 : -5600) || dirty_cpu > (crossed ? 1800 : -2000))
@@ -513,18 +515,24 @@ static void score_pairs(struct packet *p)
             const struct band victim[] = {age(dirty, dirty->terminal), age(dirty, dirty->irq)};
             for (unsigned edge = 0; edge < 2; ++edge) {
                 const struct band increment = difference(victim[edge], load[edge]);
-                extra[visit][place][edge] = increment;
+                dirty_dp_delta[place][edge] = difference(victim[edge], base[edge]);
                 if (!overlaps(difference(load[edge], base[edge]), crossed ? 4300 : 9100, crossed ? 8500 : 13300) ||
                     !overlaps(increment, crossed ? 2450 : 900, crossed ? 5700 : 3400))
                     p->flags |= BAD_TIMING;
             }
             if (crossed) {
                 const struct row *const *single = refs[visit][place - 2];
-                const struct row *const quartet[] = {clean, dirty, single[CLEAN], single[DIRTY]};
-                if (!matched(quartet, 4, false))
+                const struct row *const cohort[] = {resident, clean, dirty, single[RESIDENT], single[CLEAN], single[DIRTY]};
+                if (!matched(cohort, sizeof cohort / sizeof *cohort, false))
                     p->flags |= BAD_PHASE;
+                const int32_t cpu = dirty_cpu - dirty_cpu_delta[place - 2];
+                if (cpu < 2000 || cpu > 5400)
+                    p->flags |= BAD_TIMING;
+                /* The crossed effect on the incremental dirty DP penalty
+                   changes sign across boots. Use the reproducible total
+                   dirty delay relative to the resident control here. */
                 for (unsigned edge = 0; edge < 2; ++edge)
-                    if (!overlaps(difference(extra[visit][place][edge], extra[visit][place - 2][edge]), 400, 3900))
+                    if (!overlaps(difference(dirty_dp_delta[place][edge], dirty_dp_delta[place - 2][edge]), -5900, -650))
                         p->flags |= BAD_TIMING;
             }
         }
