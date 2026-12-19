@@ -3,6 +3,7 @@
 
 enum { AWO_PRESET, AWO_EARLY, AWO_LATE };
 enum { AWO_MAGIC = 0x41574f31, AWO_BITRATE = 6 }; /* AWO1 */
+enum { AWO_BAD_WRITE_ORDER = 1u << 10 };
 
 struct awo_arm {
     struct afd_arm afd;
@@ -70,6 +71,19 @@ static unsigned awo_check(const struct awo_arm *trial)
     if ((a->pairs[0].status | a->pairs[0].confirmed) & 0xffff)
         flags |= AFD_BAD_ENTRY;
 
+    const struct afd_bracket *const writes[] = {&a->seed, &a->bit, &trial->late};
+    const struct afd_bracket *const bit = writes[a->mode];
+    for (unsigned i = 0; i < AWO_APERTURE_COUNT; ++i) {
+        const struct divider_pair *const pair = &trial->aperture[i];
+        const bool before_bit = (int32_t)(pair->hi - bit->lo) <= 0;
+        const bool after_bit = (int32_t)(pair->lo - bit->hi) >= 0;
+        const bool running = ((pair->status | pair->confirmed) & 0xffff) != 0;
+        if (!before_bit && !after_bit)
+            flags |= AFD_BAD_PHASE;
+        else if (running != after_bit)
+            flags |= AWO_BAD_WRITE_ORDER;
+    }
+
     if (!a->open_len.value || a->open_len.value > AFD_PCM_BYTES || (a->open_len.value & 7) ||
         !divider_empty(&a->drain.sample) ||
         ((a->counter.status | a->counter.confirmed) & (AI_BUSY | AI_FULL)) ||
@@ -95,8 +109,8 @@ static unsigned awo_check(const struct awo_arm *trial)
     if (spacing_lo > cadence + 48 || spacing_hi < cadence - 48)
         flags |= AFD_BAD_CADENCE;
 
-    /* Score the settled rate. The first pairs are retained for the
-       origin analysis without assuming which write starts the counter. */
+    /* Score the settled rate. Keep the fine origin and STATUS bit
+       transitions as observations at their actual read apertures. */
     const struct divider_pair *const begin = &a->pairs[AFD_PRE_PAIRS + 8];
     const struct divider_pair *const end = &a->pairs[AFD_PRE_PAIRS + AFD_POST_PAIRS - 1];
     unsigned wraps = 0, previous = begin->status & 0xffff;
@@ -212,5 +226,6 @@ static AWO_CODE void ai_write_order_scope(struct accu_result *r, unsigned varian
     report->ready = 1;
     data_cache_hit_writeback(report, sizeof *report);
     accu_probe_capture(AI_BOOT_SETUP_ID, report, sizeof *report);
-    accu_exact_scored(r, report->flags, AFD_BAD_CLOCK | AFD_BAD_LEN | AFD_BAD_CADENCE);
+    accu_exact_scored(r, report->flags,
+                     AFD_BAD_CLOCK | AFD_BAD_LEN | AFD_BAD_CADENCE | AWO_BAD_WRITE_ORDER);
 }
