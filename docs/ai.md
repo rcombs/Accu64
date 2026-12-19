@@ -182,6 +182,55 @@ python3 tools/scope_mailbox.py select accu64.z64 ai-divider.z64 419 2
 
 [Console qualification](qualification/ai.md#divider-and-bitrate-readout-with-an-empty-fifo)
 
+### First DACRATE programming and the first timed LEN steps
+
+The AFD1 cold mailbox selects #419 parameters 3 through 8. Each cold
+boot observes one first programming event. The two parameters in each
+row use retrace-relative starts 389 CP0 Count apart.
+
+| Parameters | DACRATE | BITRATE |
+| --- | ---: | ---: |
+| `00000003`, `00000004` | 1520 | 22 |
+| `00000005`, `00000006` | 1520 | 6 |
+| `00000007`, `00000008` | 1520 | 15 |
+
+The fixed cached sampler captures 16 STATUS pairs before the stores and
+128 after them. DACRATE and BITRATE have individual Count brackets.
+Each arm then offers the same silent 128-byte buffer near the middle
+of a closed NTSC line and brackets LEN 112→104 and 104→96. It keeps
+the preceding STATUS countdown, raw MI.AI, the ACK, and the settled
+FIFO state. The first arm enables DMA after the idle STATUS trace.
+
+Warm controls leave DMA enabled through an idle sham, a same-value
+DACRATE write and a 1008→1520 write. The rate-change arm establishes
+1008 before its retrace gate and records the seed store and old counter.
+The two visit orders reverse the rewrite and rate-change controls. All
+warm arms retain the previously programmed BITRATE.
+
+The scope records the early ELF-entry AI registers and boot metadata
+as well as the pre-test state. Libdragon's IPL3 loader acknowledges AI
+STATUS in `rcp_reset()`. AFD1 makes the first DACRATE and BITRATE stores
+in the Accu64 application path on a fresh mailbox boot. A previous
+Accu64 test or a warm launch can leave a programmed divider. The first
+arm requires a cold boot for qualification.
+
+CP0 Count uses the half-PClock rate from the [VR4300 User's Manual,
+§6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=179).
+The [N64 Programming Manual §8.8](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro08/08-08.html)
+describes the frequency divisors and remaining DMA length. The STATUS
+countdown scale and bit-19 transitions come from AIS2. AFD1 reports
+the observed wrap parity and preserves the individual Count brackets.
+The ROM grades the first wrap, countdown continuity, eight-byte LEN
+steps, and the phase of each step relative to the sampled divider.
+The cold precondition excludes this scope from Default.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 afd1.z64 419 00000003
+python3 -B tools/check_ai_first_divider.py capture.bin --check --summary
+```
+
+[Console qualification](qualification/ai.md#first-dacrate-programming-and-stereo-len-phase)
+
 ## DMA continuity with CPU interrupt delivery masked
 
 ID 420 runs the same two silent, 8 KiB-separated descriptors in
