@@ -1567,3 +1567,31 @@ controls. [SGI RSP Programmer's Guide, §§4.2–4.4](https://ultra64.ca/files/d
 # RUN 2433 00000009 or 0000000A, then RAW 2433
 python3 -B tools/check_mmio_sp_train.py report.bin --check
 ```
+
+#### First SP grant and the short-transfer boundary
+
+`RUN 2433 0000000B` selects MST6. It uses the same fixed LW site,
+resident bidirectional SP worker, independent other-bank primer and
+early RI-relative release as MST3. The measured load targets physical
+`0x3ba730`. The linear descriptors transfer 128, 256 or 2,048 bytes
+between physical `0x1bb340` and DMEM `0x200`. An additional 256-byte
+descriptor begins at `0x1bb7c0`, 64 bytes before the next 2 KiB
+boundary. Both physical placements use the same pre-release read of
+`0x1bb330` as the last primer. VI is stopped during capture.
+
+One-shot visits use programmed ages 40 through 62 in steps of two
+Count, and a +68 anchor. Each descriptor and age runs with the SP
+transfer annulled, incoming, and outgoing, crossed with the timed
+LW and the register-only twin. The second visit reverses the entire
+order. The packet retains actual release, LW open and return,
+RI phase, local BUSY poll counts, completion, and data guards.
+The ROM grades phase-matched CPU delay at +42, +48, +56 and +62,
+including the signed 256-minus-128 contrast at +56. The decoder
+also compares BUSY counts and the two 256-byte placements using
+each configuration's own controls. [DMA encoding and setup, pp. 84 and 96](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84) ·
+[CP0 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# RUN 2433 0000000B, then RAW 2433
+python3 -B tools/check_mmio_sp_train.py report.bin --check
+```
