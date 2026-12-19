@@ -4420,3 +4420,34 @@ USB test-end markers. The host suite ran 180 tests with 10 optional
 skips. The scoped ROMs, ELF, raw packets, settings, signed comparisons
 and reference lock are preserved under the RFW1 ROM digest
 `05c8b5e55a9024d686b111eed1d55cfc5259b78458c49f2ef39274f2d4a00b0f`.
+
+## IPD1 interleaved pointer reads and dirty refill pairs
+
+Two independent direct-SummerCart64 cold boots of
+`a64ad8c2d424d1a739a06c7758ac4d6baffbcf91fc6a7641d6eb2569c24916f7`
+passed all 256 visits. [#2445](../cpu.md#interleaved-pointer-reads-and-dirty-refill-pairs)
+uses SW A at `0x80206af0` and LW B at `0x801baaf0`. Its resident B
+control is `0x801baaa0`. The warm and cold walks use the same two
+low-memory address sequences. All 128 quartets share their beam-relative
+opening brackets across the four cache treatments.
+
+| Iterations | Spill NOPs | Cold walks minus resident | Dirty pair minus resident | Combined minus resident | Interaction |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1 | 84…86 | 82…98 | 167…183 | −7…+8 |
+| 1 | 3 | 80…82 | 90…91 | 170…173 | −1…+1 |
+| 8 | 1 | 679…681 | 656…676 | 1,337…1,369 | −8…+17 |
+| 8 | 3 | 654…656 | 656…676 | 1,304…1,324 | −18…+4 |
+
+All values are CPU clocks. Interaction is `combined − walk − dirty +
+resident`, calculated within each matched quartet. The resident controls
+take 66 and 521 clocks. The eight-iteration cut with one spill NOP has
+a 17–24-clock interaction swing across the four SW A spacings within
+each visit order and Count half. Shift one gives −8…−4 clocks. Shifts
+zero and two give +11…+17 and +11…+15 respectively. The ROM scores
+absolute and signed timings, including the swing over matched openings.
+
+Both pinned native references pass the data and cache witnesses and
+record zero interaction across the matrix. On the eight-iteration cut
+with one spill NOP, Ares adds 704 clocks for the walks and 648 for the
+dirty pair. Mupen adds 752 and 705 respectively. The raw archive retains
+the actual Count triplets, beam and RI samples, tags, and backing words.

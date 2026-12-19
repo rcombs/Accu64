@@ -2743,6 +2743,44 @@ python3 -B tools/check_resident_word_overlap.py rwo1.bin --check --rows
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1592
 ```
 
+## Interleaved pointer reads and dirty refill pairs
+
+**#2445 IPD1** extends the XDS1 cache fixture with a four-way timing
+comparison. Every visit executes the pointer block and the store/refill
+block. The pointer lines can start resident or invalid, and the store/refill
+block uses either resident lines or a conflicting dirty pair.
+
+The store uses `0x80206af0`. The load uses `0x801baaf0` for the conflict
+and `0x801baaa0` for the resident control, in the same 2 KiB page. The
+walker addresses start at `0x800ab000` and `0x800a5100` and advance by
+16 bytes per iteration. Their indices are disjoint from the dirty pair,
+spill line, and live trace. The first walk reads word 0 and spills and
+reloads that word. The second reads word 1, spills it, then reloads a
+different word from the resident spill line.
+
+One iteration and the eight-iteration train run the same 61-slot loop.
+With one NOP before each spill, the first two loads are five slots apart.
+With three NOPs they are seven apart. From the second load to SW A there
+are 24 slots plus the 0–3-slot sweep. SW A and LW B stay five slots apart.
+At the one-NOP opening with zero extra slots, 27 slots separate LW B
+from the next first load. The tail supplies the slots moved into the
+opening and store gaps. The close PC stays fixed throughout.
+
+The ROM checks the prepared and returned tags, both spilled pointer words,
+the dirty values in backing RAM, and the last resident reads. The closed
+horizontal VI aperture and a common uncached primer precede the Count
+triplet. The timed loop runs from warm code and retains its witnesses in
+registers. The decoder forms `combined − walk − dirty + resident` for
+each phase-matched quartet in CPU clocks. The VR4300 manual describes the
+cache-port interlock and refill ordering used in the controls.
+[VR4300 User's Manual §§4.6 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106) ·
+[Cache-line replacement §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 ipd1.z64 2445 0
+python3 tools/check_interleaved_dirty_walk.py --check --rows cold-a/mailbox.bin
+```
+
 ## Resident LW before JR and JALR
 
 **#2444 RLJ1** compares a warm `LW` followed by `JR` or `JALR`.
