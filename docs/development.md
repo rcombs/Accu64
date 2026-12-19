@@ -38,6 +38,12 @@ Exploratory measurements may remain observations where the evidence cannot
 yet support a repeatable verdict. Score the checks that are already qualified
 in the same workload or in a compact companion case.
 
+Apply the same qualification standard to every scored case, including cases
+selected outside Default. Default eligibility governs when a case runs
+automatically. Each scored result must give emulator developers a dependable
+comparison with original hardware in the documented configuration. Report an
+invalid fixture setup distinctly from a mismatch observed in a valid sample.
+
 Before the first hardware run, check the relevant processor manual and
 errata. Cite the applicable sections in the test documentation and beside
 the timing or scheduling assumptions in code. Where the manual specifies
@@ -431,10 +437,12 @@ verify decoded output against the original USB bytes and CRC. Perform
 compression and allocate its bounded working memory only after measurement,
 and release it before the next test. Preserve a complete raw fallback when
 compression cannot help. Keep live records in the fixture's scratch. The
-runner copies failures and explicitly requested captures into the shared
-trace archive before the next test reuses scratch. The archive gives
-requested captures priority over automatically retained failures. The
-**C-up Options** menu exposes text and raw exports plus per-test variants.
+fixture must save the raw observations behind a failing verdict before
+cleanup can overwrite them. The runner copies failures and explicitly
+requested captures into the shared trace archive before the next test
+reuses scratch. The archive gives requested captures priority over
+automatically retained failures. The **C-up Options** menu exposes text,
+raw exports and per-test variants.
 Keep variant labels, numeric selectors, named profiles and address ranges
 with the owning test or group, referenced through its descriptor. Share
 that data between USB validation and controller selection. Extend the
@@ -509,11 +517,67 @@ Bound polling loops and put timed instruction sequences in assembly.
 Include a control when ordinary CPU phase, a stale latch, or a competing
 bus master could explain the result.
 
+### Qualify phase-dependent checks
+
+Identify the hardware event that sets the phase for the result being scored.
+Finish untimed setup that can move the offer, including tag preparation and
+cache warming, before acquiring the phase anchor. Record the anchor and the
+actual offer or observation with enclosing timestamps. Use the realized
+interval to check that the visit falls within the qualified window. Equal
+programmed delays or equal low CP0 Count bits alone do not establish equal
+VI, refresh, or device phase.
+
+For paired grades, compare visits that satisfy the same qualified phase
+window and propagate timestamp uncertainty through the contrast. When polling
+for completion, retain the last negative and first positive reads. If a
+check intentionally spans several phases, qualify the allowed results across
+that range and use phase-specific bounds where the outcomes differ.
+The [SP DMA and target-refill controls](qualification/contention.md#matched-refresh-phase-for-sp-dma-and-target-refill)
+use a sampled RI BANK transition to match launches and bracket completion.
+
+Keep missed apertures and valid samples that violate a bound separate in the
+diagnostics. A bounded retake can replace a visit whose measured opening
+missed the required window. Keep evidence of the miss and fail the acquisition
+check if the required visits cannot be collected. Preserve and score a valid
+out-of-range sample even if a later visit passes. If the anchor itself is
+under test, check it separately so a missing hardware event can be
+distinguished from a late sampler.
+
 See [exception recovery](recovery.md) for the runner's cleanup and fault
 handling, [research coverage](coverage.md) for existing tests and separate
 fixtures, and [boot measurements](boot.md) for startup capture boundaries.
 
 ## Timing-sensitive code and scratch
+
+### Review the measurement path
+
+During implementation, trace each distinct timing path from final setup
+through cache warming, the phase anchor, the hardware offer, every
+observation, and return. Follow both outcomes of a poll and the work that
+happens before the next one. Use this review to choose the code and data
+that need fixed placement or warming.
+
+- **After final setup**, identify the last calls, copies, and scratch writes
+  that can displace the sampler or change the launch phase. Warm the required
+  lines after those operations, then acquire the anchor. Include the code
+  that returns from a warmed helper and reaches the offer.
+- **Between observations**, include sample stores, record copies, and the
+  decision to poll again. A closing stamp ends one read bracket while work
+  after that stamp can still delay the next read. In #1140, assigning a
+  sample struct emitted `memcpy` between polls and widened the NOP arm's
+  completion bracket. The repaired sampler stores fields directly.
+  [Bulk sampler](../src/rdp_end_extensions.c).
+- **For each live cache line**, check the accesses that occur after it was
+  warmed. Include the stack, spills, constants, schedules, and trace writes.
+  Two disjoint buffers can share a D-cache index. In TMS1, writing a pre-offer
+  snapshot evicted the CLOCK stamp line at index `0x440`. Warming that line
+  after the snapshot restored the original timing at the same PCs.
+  [CLOCK stamp qualification](qualification/rdp-texture.md#clock-stamp-cache-placement).
+- **When C supplies any part of the path**, manually spot-check the linked
+  instructions during development for generated calls, spills, and copies.
+  If an operation's timing or cache footprint needs tighter control, use
+  explicit stores, a fixed assembly path, or move the operation beyond the
+  last observation it can affect.
 
 ### Allow video capture to settle
 

@@ -12,11 +12,12 @@ a test. Score console-visible behavior in the ROM's result row. A test
 whose advertised check can fail only in a host decoder is incomplete.
 Keep capture comparisons and external fixture checks on the host.
 
-Give live timing state and preloaded code verifiable placement. Check
-the complete measurement path, including polling state, any learned
-schedule, and code executed before returning from a warmed target.
-Use the shared scratch installer and placement patterns in
-[Timing-sensitive code and scratch](docs/development.md#timing-sensitive-code-and-scratch).
+Give live timing state and preloaded code verifiable placement. During
+implementation, trace the path from final setup through warming, launch,
+every observation, and return. Include work between polls and check that
+stack, sample, and schedule accesses preserve the live cache lines. Use the
+[measurement path review](docs/development.md#review-the-measurement-path)
+and the shared scratch installer.
 
 Adding or extending binary-inspection validation passes for code shape, call
 graphs, symbols or timing/cache placement requires explicit human authorization.
