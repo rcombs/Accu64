@@ -1436,7 +1436,7 @@ python3 -B tools/check_sp_short_predecessor.py report.bin --check
 
 ### Audio reserve and shifted scanout windows
 
-`RUN 1434 00000038` selects AQR1, a WIA1 companion. The
+`RUN 1434 0000003C` selects AQR1, a WIA1 companion. The
 same cached demand at `0x276a40` competes with a 512-byte
 silent AI descriptor at `0x276800`, with the SP offer annulled
 and VI stopped after beam alignment. The active offer is
@@ -1465,7 +1465,7 @@ VI fetches remain unobserved.
 [Nintendo RCP register definitions, VI horizontal video](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
 ```sh
-# RUN 1434 00000038, then RAW 1434
+# RUN 1434 0000003C, then RAW 1434
 python3 -B tools/check_rsp_wide_arbiter.py aqr1.bin --check
 # RUN 1509 00000003, then RAW 1509
 python3 -B tools/check_vi_service.py zvb3.bin --check

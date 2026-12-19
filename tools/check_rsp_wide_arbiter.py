@@ -34,7 +34,7 @@ def audio(words):
 def decode(raw):
     if raw[:4] == b"ASMB":
         receipt, raw = mailbox(raw)
-        if receipt["id"] != 1434 or receipt["parameter"] not in (0x28, 0x38) or receipt["status"]:
+        if receipt["id"] != 1434 or receipt["parameter"] not in (0x28, 0x38, 0x3c) or receipt["status"]:
             raise ValueError("Expected the #1434 arbiter or AI reserve mailbox")
     reserve = raw[:4] == b"AQR1"
     schedule, leads = (RESERVE_PLAN, RESERVE_LEADS) if reserve else (PLAN, LEADS)
