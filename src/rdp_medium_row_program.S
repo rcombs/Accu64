@@ -65,8 +65,9 @@ accu_medium_rsp_end:
     /* Linked as a branch-relative image and installed at a fixed I-cache index.
        a0 points to inputs, a1 to post-aperture output, and a2 is the
        installed entry address used to prefill the timed lines. */
-accu_medium_cpu:
-    addiu   $t7,$a2,accu_medium_cpu_end-accu_medium_cpu
+    .macro MEDIUM_CPU entry, phased=0
+\entry:
+    addiu   $t7,$a2,\entry\()_end-\entry
 0:  cache   0x14,0($a2)
     addiu   $a2,$a2,32
     bne     $a2,$t7,0b
@@ -80,10 +81,16 @@ accu_medium_cpu:
     ori     $t4,$zero,1                /* SP clear HALT */
     ori     $v1,$zero,0x2bc1          /* Register-only tap marker */
     or      $t8,$zero,$zero
+    .if \phased
+    b       .Lmedium_phase
+     or     $t9,$zero,$zero
+    .else
     or      $t9,$zero,$zero
+    .endif
     .balign 32
+\entry\()_open:
     mfc0    $v0,$9
-accu_medium_cpu_release:
+\entry\()_release:
     sw      $t4,16($t2)
     sync
     mfc0    $t4,$9
@@ -94,40 +101,40 @@ accu_medium_cpu_release:
     bnez    $t7,1b
      nop
     mfc0    $t5,$9
-accu_medium_cpu_dpc:
+\entry\()_dpc:
     bnezl   $a2,2f
      sw     $a2,4($t3)
 2:  sync
     mfc0    $t6,$9
-    beqz    $t1,.Lmedium_fixed
+    beqz    $t1,.Lmedium_fixed\@
      nop
 
-.Lmedium_cause:
+.Lmedium_cause\@:
     mfc0    $a0,$9
     mfc0    $v1,$13
     mfc0    $a2,$9
     andi    $t7,$v1,0x400
-    bnez    $t7,.Lmedium_park
+    bnez    $t7,.Lmedium_park\@
      subu   $t7,$a2,$v0
     or      $t8,$a0,$zero
     sltiu   $t7,$t7,MEDIUM_CAUSE_TIMEOUT
-    bnez    $t7,.Lmedium_cause
+    bnez    $t7,.Lmedium_cause\@
      or     $t9,$a2,$zero
-    b       .Lmedium_park
+    b       .Lmedium_park\@
      nop
 
-.Lmedium_fixed:
+.Lmedium_fixed\@:
 3:  mfc0    $t7,$9
     subu    $t7,$t7,$v0
     subu    $t7,$t7,$a3
     bltz    $t7,3b
      nop
     mfc0    $a0,$9
-accu_medium_cpu_read:
+\entry\()_read:
     bnezl   $t0,4f
      lw     $v1,0($t0)
 4:  mfc0    $a2,$9
-.Lmedium_park:
+.Lmedium_park\@:
 5:  mfc0    $t7,$9
     subu    $t7,$t7,$v0
     sltiu   $t7,$t7,MEDIUM_WAIT
@@ -141,11 +148,144 @@ accu_medium_cpu_read:
     sw      $a2,MEDIUM_CLOCK_TAP+4($a1)
     sw      $t8,MEDIUM_CLOCK_NEGATIVE($a1)
     sw      $t9,MEDIUM_CLOCK_NEGATIVE+4($a1)
+    .if \phased
+    b       .Lmedium_phase_done
+     sw     $v1,MEDIUM_CLOCK_VALUE($a1)
+    .else
     jr      $ra
      sw     $v1,MEDIUM_CLOCK_VALUE($a1)
+    .endif
     .balign 32
-accu_medium_cpu_end:
+    .if !\phased
+\entry\()_end:
+    .endif
+    .endm
+
+    MEDIUM_CPU accu_medium_cpu
     .org accu_medium_cpu + MEDIUM_CODE_BYTES,0
+
+    .section .rodata.accu64.after_scopes.final.30.medium_phase_cpu,"a",@progbits
+    .balign 32
+    .globl accu_medium_phase_cpu,accu_medium_phase_cpu_end
+    .globl accu_medium_phase_cpu_release,accu_medium_phase_cpu_read,accu_medium_phase_cpu_dpc
+    MEDIUM_CPU accu_medium_phase_cpu,1
+.Lmedium_phase:
+    addiu   $sp,$sp,-64
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    lw      $t0,MEDIUM_PHASE_MODE($a1)
+    lw      $t1,MEDIUM_PHASE_DELAY($a1)
+
+    /* Scanout windows were closed across a field in third_install.
+       Run the line counter only to acquire the 6-to-8 transition. */
+    lui     $t5,0xa440
+    lui     $t6,1
+    ori     $t6,$t6,0x3016
+    sw      $t6,0($t5)
+    sync
+    mfc0    $s0,$9
+    lui     $s6,0x20
+    addu    $s6,$s6,$s0
+    move    $s1,$zero
+    move    $s2,$zero
+    move    $s3,$zero
+    move    $s4,$zero
+    move    $s5,$zero
+
+6:  mfc0    $s0,$9
+    lw      $a3,16($t5)
+    andi    $t7,$a3,0x3fe
+    addiu   $t6,$zero,6
+    beq     $t7,$t6,7f
+     subu   $t7,$s0,$s6
+    bltz    $t7,6b
+     nop
+    b       .Lmedium_phase_fail
+     nop
+
+7:  mfc0    $v0,$9
+    lw      $a3,16($t5)
+    mfc0    $t7,$9
+    andi    $s7,$a3,0x3fe
+    addiu   $t6,$zero,8
+    beq     $s7,$t6,8f
+     subu   $s7,$t7,$s6
+    bltzl   $s7,7b
+     move   $s0,$v0
+    b       .Lmedium_phase_fail
+     nop
+
+8:  move    $s1,$t7
+    sw      $zero,0($t5)
+    sync
+    lui     $t6,0xa470
+    mfc0    $s2,$9
+    lw      $s4,16($t6)
+    beqz    $t0,.Lmedium_phase_schedule
+     move   $s7,$s1
+
+    /* Match the 0-to-1 BANK transition in both offer arms. RI reads end
+       before SP release. Later parity does not count refresh events. */
+    addiu   $s6,$s2,8192
+9:  mfc0    $v0,$9
+    lw      $s5,16($t6)
+    mfc0    $t7,$9
+    xor     $t5,$s4,$s5
+    and     $t5,$t5,$s5
+    sll     $t5,$t5,15
+    bltz    $t5,.Lmedium_phase_ri_edge
+     subu   $t5,$t7,$s6
+    move    $s4,$s5
+    bltzl   $t5,9b
+     move   $s2,$v0
+    b       .Lmedium_phase_fail
+     nop
+
+.Lmedium_phase_ri_edge:
+    move    $s3,$t7
+    move    $s7,$s3
+.Lmedium_phase_schedule:
+    addu    $s7,$s7,$t1
+    move    $t0,$zero
+    ori     $t1,$zero,1                /* Observe Cause in the shared worker. */
+10: mfc0    $t7,$9
+    subu    $t7,$t7,$s7
+    bltz    $t7,10b
+     nop
+    b       accu_medium_phase_cpu_open
+     nop
+
+.Lmedium_phase_fail:
+    lui     $t5,0xa440
+    sw      $zero,0($t5)
+    sync
+.Lmedium_phase_done:
+    sw      $a3,MEDIUM_PHASE_BEAM($a1)
+    sw      $s0,MEDIUM_PHASE_LINE($a1)
+    sw      $s1,MEDIUM_PHASE_LINE+4($a1)
+    sw      $s2,MEDIUM_PHASE_RI($a1)
+    sw      $s3,MEDIUM_PHASE_RI+4($a1)
+    sw      $s4,MEDIUM_PHASE_BANK($a1)
+    sw      $s5,MEDIUM_PHASE_BANK+4($a1)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+    .balign 32
+accu_medium_phase_cpu_end:
+    .org accu_medium_phase_cpu + MEDIUM_CODE_BYTES,0
 
     .section .rodata.accu64.after_scopes.final.3.medium_paired_rsp,"a",@progbits
     .balign 16

@@ -182,12 +182,8 @@ static THIRD_CODE bool third_quiet(struct queue_row *q)
            !((reg(0xa4600010u) | reg(0xa4800018u)) & 3) && *mask == MI_SP;
 }
 
-static THIRD_CODE unsigned third_capture(struct queue_row *q, struct third_taps *results)
+static THIRD_CODE unsigned third_observe(struct queue_row *q, struct third_taps *results)
 {
-    work.plan = (struct medium_plan){.cause = 1};
-    typedef void (*run_fn)(const struct medium_plan *, struct medium_clock *, const void *);
-    const void *const code = ACCU_SCRATCH(medium_code);
-    ((run_fn)(uintptr_t)code)(&work.plan, &work.clock, code);
     q->clock = work.clock;
     unsigned failure = 0;
     if (q->clock.release.hi - q->clock.release.lo >= 128 ||
@@ -210,6 +206,20 @@ static THIRD_CODE unsigned third_capture(struct queue_row *q, struct third_taps 
         (q->raw_sp & (MI_SP | MI_DP)) != MI_SP || results->full_before > 1 || results->full_after > 1)
         failure |= BAD_SP;
     return failure;
+}
+
+static THIRD_CODE void third_run(void)
+{
+    work.plan = (struct medium_plan){.cause = 1};
+    typedef void (*run_fn)(const struct medium_plan *, struct medium_clock *, const void *);
+    const void *const code = ACCU_SCRATCH(medium_code);
+    ((run_fn)(uintptr_t)code)(&work.plan, &work.clock, code);
+}
+
+static THIRD_CODE unsigned third_capture(struct queue_row *q, struct third_taps *results)
+{
+    third_run();
+    return third_observe(q, results);
 }
 
 static THIRD_CODE unsigned third_finish(struct queue_row *q, unsigned failure)

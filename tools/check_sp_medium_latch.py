@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode MRQ4 source, destination and length latch observations."""
+"""Decode MRQ4 latch and MRQ5 pre-offer cursor observations."""
 
 import argparse
 from hashlib import sha256
@@ -15,6 +15,11 @@ FIELDS = (*FIELDS, "third_source", "third_bytes", "placement", "marker", "third_
           "full_before", "dram_before", "tail_before", "full_after", "dram_after", "tail_after", "timeout")
 SECOND_WORDS, THIRD_WORDS = 52, 14
 ROW = struct.Struct(f">{len(FIELDS) + SECOND_WORDS + THIRD_WORDS}I")
+PHASE_FIELDS = ("delay", "anchor", "line", "line_lo", "line_hi", "refresh_lo", "refresh_hi",
+                "bank_before", "bank_after")
+PHASE_ROW = struct.Struct(f">{ROW.size // 4 + len(PHASE_FIELDS)}I")
+PHASE_DELAYS = (64, 68, 72, 76, 80, 96, 128, 192)
+PHASE_ANCHORS = ("line", "refresh")
 TREATMENTS = ("two-only", "address-only", "third-offer")
 PLACEMENTS = ("original", "mem-early", "both-early")
 MARKERS = ("observe", "pre-offer", "post-offer")
@@ -41,6 +46,11 @@ def matrix():
                            for mark in modes for place in PLACEMENTS for length in LENGTHS)
             if slot in EDGES[first]:
                 forward.extend((first, slot, "third-offer", "original", length, "legacy-tail") for length in LENGTHS)
+    return [(0, *key) for key in forward] + [(1, *key) for key in reversed(forward)]
+
+
+def phase_matrix():
+    forward = [(mode, delay, offer) for mode in PHASE_ANCHORS for delay in PHASE_DELAYS for offer in (False, True)]
     return [(0, *key) for key in forward] + [(1, *key) for key in reversed(forward)]
 
 
@@ -88,23 +98,50 @@ def brackets(rows):
     return result
 
 
+def phase_pairs(rows):
+    groups = {}
+    for row in rows:
+        phase = row["phase"]
+        groups.setdefault((row["visit"], phase["anchor"], phase["delay"]), {})[row["treatment"]] = row
+    comparisons = []
+    for group, arms in groups.items():
+        if not {"address-only", "third-offer"} <= arms.keys():
+            continue
+        dry, live = (arms[arm] for arm in ("address-only", "third-offer"))
+        dry_phase, live_phase = dry["phase"], live["phase"]
+        dry_release, live_release = (phase["release_from_anchor"] for phase in (dry_phase, live_phase))
+        dry_marker, live_marker = (row["marker_from_release"] for row in (dry, live))
+        comparisons.append(dict(
+            key=group, dry_row=dry["sequence"], live_row=live["sequence"],
+            same_bank_before=dry_phase["bank_before"] == live_phase["bank_before"],
+            live_minus_dry_release=delta(live_release, dry_release) if live_release and dry_release else None,
+            live_minus_dry_marker=delta(live_marker, dry_marker) if live_marker and dry_marker else None,
+            before_dram=(dry["dram_before"], live["dram_before"]),
+            after_dram=(dry["dram_after"], live["dram_after"]),
+        ))
+    return comparisons
+
+
 def decode(raw):
     (magic, version, count, complete, flags, stride, local, offer, probe, cpu,
      cpu_read, cpu_dpc, commands, end) = HEADER.unpack_from(raw)
-    if (magic, version, count, stride) != (b"MRQ4", 4, len(matrix()), ROW.size):
-        raise ValueError("Unexpected MRQ4 header")
+    phased = magic == b"MRQ5"
+    row_struct = PHASE_ROW if phased else ROW
+    expected = (b"MRQ5", 5, len(phase_matrix())) if phased else (b"MRQ4", 4, len(matrix()))
+    if (magic, version, count) != expected or stride != row_struct.size:
+        raise ValueError("Unexpected latch packet header")
     if len(raw) != HEADER.size + count * stride or complete > count:
         raise ValueError("Unexpected MRQ4 size")
     rows = []
     for i in range(complete):
-        values = ROW.unpack_from(raw, HEADER.size + i * stride)
+        values = row_struct.unpack_from(raw, HEADER.size + i * stride)
         row = dict(zip(FIELDS, values[:len(FIELDS)], strict=True))
         row["treatment"] = TREATMENTS[row["kind"]]
         row["address_placement"] = PLACEMENTS[row["placement"]]
         row["marker_kind"] = (*MARKERS, "legacy-tail")[row["marker"]]
         row["second_bytes"] = 272 - row["first_bytes"]
         row["second_words"] = values[len(FIELDS):len(FIELDS) + SECOND_WORDS]
-        row["third_words"] = values[-THIRD_WORDS:]
+        row["third_words"] = values[ROW.size // 4 - THIRD_WORDS:ROW.size // 4]
         for buffer, old in (("second", OLD), ("third", THIRD_OLD)):
             sources = classify_words(row[f"{buffer}_words"], old)
             row[f"{buffer}_tag_spans"] = sources
@@ -119,24 +156,47 @@ def decode(raw):
         row["tail_before_class"] = (None if row["marker_kind"] == "pre-offer"
                                     else tail_tags.get(row["tail_before"], "other"))
         row["tail_after_class"] = tail_tags.get(row["tail_after"], "other")
+        if phased:
+            phase = dict(zip(PHASE_FIELDS, values[ROW.size // 4:], strict=True))
+            phase["anchor"] = PHASE_ANCHORS[phase["anchor"]]
+            anchor = phase["anchor"]
+            phase["release_from_anchor"] = None if not row["release_hi"] else [
+                signed(row["release_lo"], phase[f"{anchor}_hi"]),
+                signed(row["release_hi"], phase[f"{anchor}_lo"]),
+            ]
+            row["phase"] = phase
         rows.append(row)
-    return dict(magic="MRQ4", sha256=sha256(raw).hexdigest(), count=count, complete=complete, flags=flags,
-                tap_slots=TAP_SLOTS, write_slots=WRITE_SLOTS, rows=rows, offer_brackets=brackets(rows),
-                layout=dict(third_local=local, second_offer_pc=offer, probe_pc=probe, third_offer_pc=probe + 24,
-                            cpu_pc=cpu, cpu_read=cpu_read, cpu_dpc=cpu_dpc, command_start=commands, command_end=end))
+    result = dict(magic=magic.decode(), sha256=sha256(raw).hexdigest(), count=count, complete=complete, flags=flags,
+                  tap_slots=TAP_SLOTS, write_slots=WRITE_SLOTS, rows=rows, offer_brackets=brackets(rows),
+                  layout=dict(third_local=local, second_offer_pc=offer, probe_pc=probe, third_offer_pc=probe + 24,
+                              cpu_pc=cpu, cpu_read=cpu_read, cpu_dpc=cpu_dpc, command_start=commands, command_end=end))
+    if phased:
+        result["phase_pairs"] = phase_pairs(rows)
+    return result
 
 
 def check(report):
     if report["complete"] != report["count"] or report["flags"]:
         failed = [(r["sequence"], r["flags"]) for r in report["rows"] if r["flags"]]
-        raise ValueError(f"MRQ4 incomplete or flagged ({report['complete']}, {report['flags']:#x}) {failed[:24]}")
+        raise ValueError(f"{report['magic']} incomplete or flagged ({report['complete']}, {report['flags']:#x}) "
+                         f"{failed[:24]}")
+    phased = report["magic"] == "MRQ5"
     layout = report["layout"]
     if ((layout["third_local"], layout["second_offer_pc"], layout["probe_pc"], layout["third_offer_pc"],
          layout["cpu_pc"]) != (0x800, 0x868, 0xAFC, 0xB14, 0x801DB000)):
-        raise ValueError("Unexpected MRQ4 code or buffer placement")
-    for index, (row, expected) in enumerate(zip(report["rows"], matrix(), strict=True), start=1):
+        raise ValueError("Unexpected latch code or buffer placement")
+    for index, (row, expected) in enumerate(zip(report["rows"], phase_matrix() if phased else matrix(),
+                                                strict=True), start=1):
         marker = row["marker_from_release"]
-        if (row["sequence"] != index or (*key(row), row["marker_kind"]) != expected
+        identity = (*key(row), row["marker_kind"])
+        if phased:
+            phase = row["phase"]
+            live = row["kind"] == 2
+            identity = row["visit"], phase["anchor"], phase["delay"], live
+            if (row["first_bytes"], row["third_bytes"], row["slot"], row["placement"], row["marker"],
+                    row["kind"], phase["line"] & 0x3FE) != (72, 16, 12, 0, 1, 2 if live else 1, 8):
+                raise ValueError(f"Unexpected MRQ5 arm in visit {index}")
+        if (row["sequence"] != index or identity != expected
                 or (row["first_source"], row["second_source"], row["third_source"]) != (0x1B97E0, 0x1B9BE0, 0x1B9CE0)
                 or row["vi_control"] & 3 or row["vi_h"] or row["vi_v"] != 0x03FF0000
                 or row["before_status"] & 0xD != 1 or row["marker_left_censored"] or marker is None

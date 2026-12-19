@@ -9,6 +9,7 @@
 #define MEDIUM_QUEUE_THIRD_SCOPE 6
 #define MEDIUM_QUEUE_LATCH_SCOPE 7
 #define MEDIUM_MIXED_SCOPE 8
+#define MEDIUM_PREOFFER_ID 2431
 #define MEDIUM_QUEUE_LOCAL 0x600
 #define MEDIUM_THIRD_LOCAL 0x800
 #define MEDIUM_THIRD_INPUT 0x340
@@ -33,6 +34,12 @@
 #define MEDIUM_CLOCK_TAP 16
 #define MEDIUM_CLOCK_NEGATIVE 24
 #define MEDIUM_CLOCK_VALUE 32
+#define MEDIUM_PHASE_DELAY 36
+#define MEDIUM_PHASE_MODE 40
+#define MEDIUM_PHASE_BEAM 44
+#define MEDIUM_PHASE_LINE 48
+#define MEDIUM_PHASE_RI 56
+#define MEDIUM_PHASE_BANK 64
 
 #ifndef __ASSEMBLER__
 #include <stdbool.h>
@@ -41,6 +48,7 @@ void accu_rdp_medium_row(struct accu_result *, unsigned profile);
 void accu_rdp_medium_queue(struct accu_result *, unsigned scope);
 void accu_rdp_medium_third(struct accu_result *);
 void accu_rdp_medium_latch(struct accu_result *);
+void accu_rdp_medium_preoffer(struct accu_result *);
 void accu_rdp_medium_mixed(struct accu_result *);
 #endif
 

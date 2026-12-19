@@ -159,18 +159,21 @@ static LATCH_CODE bool latch_cursor(const struct latch_row *r, unsigned second_b
                             cursor - r->dma.source[1] <= second_bytes || cursor - r->source <= LATCH_MAX_BYTES);
 }
 
-static LATCH_CODE unsigned latch_visit(struct latch_row *r)
+static LATCH_CODE bool latch_prepare(struct latch_row *r, unsigned second_bytes)
 {
     struct queue_row *const q = &r->dma;
-    const unsigned second_bytes = sizes[READ_72] + sizes[READ_200] - q->first_bytes;
     r->source = PhysicalAddr(ACCU_SCRATCH(medium_rows)) + THIRD_SOURCE;
     if (!third_prepare(q, second_bytes))
-        return BAD_SETUP;
+        return false;
     latch_seed(r);
     latch_stage(r, second_bytes);
-    if (!third_quiet(q))
-        return BAD_SETUP;
-    unsigned failure = third_capture(q, &r->taps);
+    return third_quiet(q);
+}
+
+static LATCH_CODE unsigned latch_finish(struct latch_row *r, unsigned second_bytes)
+{
+    struct queue_row *const q = &r->dma;
+    unsigned failure = third_observe(q, &r->taps);
     if (!latch_cursor(r, second_bytes, r->taps.dram_before) ||
         !latch_cursor(r, second_bytes, r->taps.dram_after) ||
         !latch_cursor(r, second_bytes, q->sp_dram) || (q->sp_mem & 7u) ||
@@ -204,6 +207,15 @@ static LATCH_CODE unsigned latch_visit(struct latch_row *r)
         (q->slot == SETTLED_SLOT && (q->sp_rd != 0xff8 || q->sp_wr != 0xff8)))
         failure |= BAD_SP;
     return third_finish(q, failure);
+}
+
+static LATCH_CODE unsigned latch_visit(struct latch_row *r)
+{
+    const unsigned second_bytes = sizes[READ_72] + sizes[READ_200] - r->dma.first_bytes;
+    if (!latch_prepare(r, second_bytes))
+        return BAD_SETUP;
+    third_run();
+    return latch_finish(r, second_bytes);
 }
 
 LATCH_CODE void accu_rdp_medium_latch(struct accu_result *result)
