@@ -72,6 +72,32 @@ static PREOFFER_CODE unsigned preoffer_visit(struct preoffer_row *r)
     return failure;
 }
 
+static PREOFFER_CODE unsigned preoffer_grade(const struct latch_row *r)
+{
+    const struct queue_row *const q = &r->dma;
+    const bool offer = q->kind == LATCH_OFFER;
+    unsigned failure = 0;
+    /* Both cold phase sweeps see the first row's page boundary before
+       the writes and the second source at the following DRAM_ADDR tap. */
+    if (r->taps.dram_before != q->source[0] + 32 || r->taps.full_before != 1 ||
+        r->taps.dram_after != q->source[1] || r->taps.full_after != offer ||
+        q->sp_mem != (offer ? MEDIUM_THIRD_LOCAL + PREOFFER_BYTES : MEDIUM_QUEUE_LOCAL + sizes[READ_200]) ||
+        q->sp_dram != (offer ? r->source + PREOFFER_BYTES : q->source[1] + sizes[READ_200]))
+        failure |= BAD_SP;
+    if ((q->sample & 3) != 3)
+        failure |= BAD_PAYLOAD;
+    for (int i = 0; i < LATCH_MAX_BYTES / 4; ++i) {
+        const uint32_t seed = offer && i < PREOFFER_BYTES / 4 ? THIRD_SEED_RAM : THIRD_SEED_LOCAL;
+        if (r->third_words[i + 1] != tag(seed, i))
+            failure |= BAD_PAYLOAD;
+    }
+    if (q->clock.negative.hi &&
+        !accu_timing_overlaps(q->clock.negative.lo - q->clock.release.hi,
+                              q->clock.tap.hi - q->clock.release.lo, 55, 63))
+        failure |= BAD_APERTURE;
+    return failure;
+}
+
 PREOFFER_CODE void accu_rdp_medium_preoffer(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -115,6 +141,13 @@ PREOFFER_CODE void accu_rdp_medium_preoffer(struct accu_result *result)
             if (q->flags & BAD_SETUP)
                 goto done;
         }
+    }
+    /* Keep the qualified checks outside the acquisition sequence. */
+    for (unsigned i = 0; i < report.complete; ++i) {
+        struct latch_row *const r = &rows[i].latch;
+        if (!(r->dma.flags & PREOFFER_GATE))
+            r->dma.flags |= preoffer_grade(r);
+        report.flags |= r->dma.flags;
     }
 done:
     if (report.complete != report.count)
