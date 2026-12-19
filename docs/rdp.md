@@ -1125,11 +1125,13 @@ last pre-END read can catch that advance in progress. When the
 active cursor before the advance is 1,648 bytes behind the halted
 cursor after the final offer, the ROM checks their read brackets.
 With intersecting post-END brackets, the halted cursor can stay fixed
-or cross its observed 80-byte step. The ROM retains the first pair
+or advance by 80 or 160 bytes. The ROM retains the first draw pair
 and collects one fresh active and halted pair in the same order.
 The fresh pair replays the learned END schedule, must have intersecting
 post-END read brackets, and uses the original timing and payload checks.
-The decoder can independently replay both timing checks.
+Eligibility uses the original draw pair's timing checks. The NOP pair
+keeps its original score even when the draw cursor is retaken.
+The decoder can independently replay these checks.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
 [Console qualification](qualification/rdp-commands.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
 

@@ -1705,6 +1705,9 @@ peripheral reads, and final checks are outside the Count window.
 Each sweep records its snapshots in a fixed scratch slot within one
 RDRAM page. This keeps the last store before Count from crossing a
 page boundary when the retained report moves in the linked ROM.
+For the 128-dirty-line case, eight uncached reads after the snapshots
+give each sweep the same final access sequence. The reads use the page
+after the first writeback page and finish before Count starts.
 Afterward the test checks all backing words. It writes a new word
 to each physical line and verifies that the first KSEG0 load of
 every index sees that word, which checks invalidation independently

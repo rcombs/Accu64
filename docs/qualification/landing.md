@@ -118,6 +118,35 @@ suite passed with nine optional skips out of 164 tests. The tested ROM,
 complete console transcripts and decoded #1157 traces are in the
 qualification archive named by the ROM digest.
 
+## Indexed writeback and matched-END draw retake
+
+The #34 timing window keeps its 3,249–3,255 Count limits. On original
+NTSC hardware, the unprimed diagnostic reached 3,256–3,258 Count after
+adjacent-page writes at fixed launch phase. Eight uncached reads from
+the adjacent page before the timing window held all 512 primed sweeps
+to 3,249–3,254 Count across both refresh-bank polarities, all six observed
+launch phases, and four preceding traffic patterns.
+
+For #1157 the visible draw pair can be retaken when the halted cursor
+also advances 160 bytes and the original draw timing and cursor-bracket
+guards pass. The NOP pair keeps its independent score. Both changes are
+qualified on NTSC. Retesting on the original PAL EverDrive setup remains
+pending.
+
+Candidate `644daa4d` on main `83605e52` was built with libdragon
+`e356bf3f56f7` and no build-time exclusions. Its ROM SHA-256 is
+`cbc8788c3b804fcee5690444f52c3031cd7807747228d72da7ddcec0912d561f`.
+The original NTSC console had an Expansion Pak, a SummerCart64 in
+direct boot mode, four neutral controller responders and an isolated
+4 Kbit EEPROM. Cold Default and same-boot warm `ALL` each completed
+1,414 rows with 1,157 passes, 257 expected skips and no failures or
+unexpected skips. Both runs reported 3,249 Count for #34 and 0 ppm for
+#1157. All 180 host tests passed. The clean candidate gate skipped
+booting the prepared main ROM. The qualification archive under the
+candidate digest retains the ROMs, metadata and full reports.
+
+[Indexed writeback fixture](../cpu.md#d-cache-index-writeback-and-invalidate-timing)
+
 ## Capture identity
 
 Candidate `d9044777` on main `eeacdc16` uses libdragon `e356bf3f56f7`
