@@ -149,6 +149,84 @@ It records handoff revision
 `92c35fe82a3238586c8da73fe9e3f8b70d4ff7631cfcb24dd95c39c7c603a2d2`.
 [Fixture and decoder](../ai.md#divider-and-bitrate-readout-with-an-empty-fifo)
 
+## First DACRATE programming and stereo LEN phase
+
+AFD1 uses a dedicated cold mailbox of #419, parameters 3–8. The
+application records the first DACRATE and BITRATE writes after the
+direct loader. The libdragon loader's RCP reset acknowledges AI
+STATUS. The packet retains the earlier ELF-entry AI status, LEN and
+MI, then samples the inherited state again before any AFD1 write.
+The pre-programming countdown is zero in the cold console captures.
+The earlier #419 native PIF trace records DRAM_ADDR and LEN both
+written as zero before the loader ACK. The physical AFD1 packet
+starts after that boot path. [Boot write trace](#quiet-refill-ai-startup)
+
+The scratch sampler at `0x801A8000` records 16 STATUS pairs before
+the programming stores and 128 after them. Then it issues the 128-byte
+silent offer at the same retrace-relative gate. Timed LEN reads witness
+112→104 and 104→96, after the two opening prefetch beats. All arms
+retain the independently bracketed offer, pre-offer countdown,
+raw MI.AI and ACK. The scratch PCM begins at physical `0x20A100`.
+
+The six calibration boots cross BITRATE 22, 6 and 15 with two
+programming-delay settings at DACRATE 1520. The scored image keeps
+the calibration sampler and offer schedule. It requires
+the first raw wrap bracket to intersect +710…+780 Count from DACRATE.
+It checks idle countdown continuity through a sham, a same-value
+rewrite, and a 1008→1520 write. When the changed-rate write straddles
+a wrap, the grade allows either observed reload period. The decoder
+records the reload sizes consistent with the raw timestamps.
+
+Both LEN steps must agree with the measured stereo cadence. Their
+spacing bracket must intersect 2,920–2,945 Count and their individual
+phase brackets must intersect +190…+280 Count for BITRATE 6 and 22
+or +465…+585 for BITRATE 15. Phase is relative to the projected
+STATUS wrap and is measured modulo the observed half-period wrap.
+The grade runs after collection. The untouched-divider precondition
+requires a separate cold launch and keeps the scope out of Default.
+
+Six independent cold direct SummerCart64 NTSC Expansion Pak boots
+of the scored image pass all 24 arms. The offer stays on half-line
+54. The first DACRATE-relative STATUS wrap is +725…+795 Count
+across all three BITRATE settings. The first bit-19 edge moves by
+about 277 Count at BITRATE 15 while BITRATE 6 and 22 overlap.
+
+| BITRATE | First bit-19 edge from DACRATE | LEN−24 phase | LEN−32 phase |
+| ---: | ---: | ---: | ---: |
+| 22 | +203…+254 | +204.01…+262.14 | +203.42…+262.24 |
+| 6 | +203…+254 | +204.11…+258.41 | +201.45…+262.09 |
+| 15 | +464…+515 | +478.51…+538.14 | +483.93…+562.50 |
+
+Each phase column encloses the individual LEN brackets from the first,
+sham, rewrite and rate-change arms. Compared at the same program delay
+and control, BITRATE 6 minus 22 encloses −58.03…+50.82 Count at LEN−24
+and −53.18…+51.66 at LEN−32. BITRATE 15 minus 22 gives
++222.07…+327.99 and +224.99…+351.51 Count respectively. The LEN
+phase moves with the bit-19 timing. The raw countdown wrap itself
+overlaps across the three settings.
+
+All warm-control countdown discontinuity brackets include zero after
+accounting for wraps. On two boots, the sample interval straddling
+the 1008→1520 store accepts the old 1,010-tick reload. The later
+wraps follow the 1,522-tick period. The packet retains the per-arm
+wrap parity and raw bit-19 transitions.
+
+Both sealed emulators drain all four descriptors at each of the three
+early-delay selectors. They expose a constant low-16-bit STATUS
+readout and score `0x2A4` in each replay. The first LEN−24 bracket
+stays at +2,891…+2,921 in ares and +5,841…+5,873 in Mupen across
+all three BITRATE settings. The physical offer and emulator offers
+intersect on half-line 54.
+
+The qualification archive is indexed by parameter 3 ROM SHA-256
+`f5c7550c94028a28daeefc39455c0ae34d27f79a8977fb1cce96ce4a8b2fc925`.
+It retains the other five selected ROMs, the exact ELF, the two
+independent hardware runs per BITRATE, and the per-arm signed analysis.
+The sealed reference lock is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+The addressed handoff SHA-256 is
+`97d5161c603d0cd9dbf01e64d4fc76847051857311963c7a4b043275bebffcf4`.
+
 ## Opening LEN and the first two refill beats
 
 Two independent direct SummerCart64 NTSC Expansion Pak boots passed
