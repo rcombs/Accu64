@@ -11,8 +11,9 @@
 
 #define RRE_ADDR0 0
 #define RRE_ADDR1 4
-#define RRE_HALF 8
+#define RRE_PHASE 8
 #define RRE_AGE 12
+#define RRE_PHASE_GATE_LEAD 12
 #define RRE_STAMP 16
 #define RRE_VALUES 40
 #define RRE_USED 48

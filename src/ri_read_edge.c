@@ -24,7 +24,7 @@ enum {
 
 struct read { uint32_t lo, word, hi; };
 struct live {
-    uint32_t addr[2], half, age;
+    uint32_t addr[2], phase, age;
     uint32_t stamp[6], value[2], used[2], edge[2], anchored;
     uint32_t i_pre[RRE_I_LINES], i_post[RRE_I_LINES], d_pre, d_post, saved[2];
 };
@@ -111,7 +111,7 @@ static void patch(bool adjacent)
     inst_cache_hit_invalidate((void *)(RRE_CODE + RRE_BODY), 32);
 }
 
-static unsigned inspect(struct row *r)
+static unsigned inspect(struct row *r, uint32_t origin)
 {
     const struct live *const s = &r->live;
     unsigned flags = 0;
@@ -130,11 +130,14 @@ static unsigned inspect(struct row *r)
     if (!s->anchored || s->stamp[2] - s->edge[1] < s->age || s->stamp[2] - s->edge[1] - s->age >= 48 ||
         s->edge[1] - s->edge[0] > 96)
         flags |= BAD_EDGE;
-    r->phase = (2 * (s->stamp[2] % PHASES) + r->half) % PHASES;
+    const unsigned phase = 2 * ((s->stamp[2] - origin) % PHASES) + r->half;
+    if (phase != s->phase)
+        flags |= BAD_COUNT;
+    r->phase = phase % PHASES;
     return flags;
 }
 
-static void measure(struct row *r, unsigned pass, unsigned cell)
+static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t origin)
 {
     const unsigned half = cell % HALVES, adjacent = cell / HALVES % SCHEDULES;
     const unsigned source = cell / (HALVES * SCHEDULES);
@@ -143,11 +146,12 @@ static void measure(struct row *r, unsigned pass, unsigned cell)
     *r = (struct row){.pass = pass, .source = source, .adjacent = adjacent, .half = half};
     patch(adjacent);
     LIVE = (struct live){
-        .addr = {first[source], second[source]}, .half = half, .age = EDGE_AGE + 2 * (pass % PHASES),
+        .addr = {first[source], second[source]}, .phase = 2 * (pass % PHASES) + half,
+        .age = EDGE_AGE + 2 * (pass % PHASES),
     };
-    ((void (*)(struct live *))RRE_CODE)(&LIVE);
+    ((void (*)(struct live *, uint32_t))RRE_CODE)(&LIVE, origin);
     r->live = LIVE;
-    r->flags = inspect(r);
+    r->flags = inspect(r, origin);
 }
 
 static bool edge_valid(const struct edge *e)
@@ -313,7 +317,7 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, sizeof PACKET);
     PACKET.magic = MAGIC;
-    PACKET.version = 1;
+    PACKET.version = 2;
     PACKET.count = ROWS;
     PACKET.stride = sizeof(struct row);
     PACKET.edge_stride = sizeof(struct edge);
@@ -361,7 +365,7 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < CELLS; ++i) {
             const unsigned cell = pass & 1 ? CELLS - 1 - i : i;
             struct row *const r = &PACKET.rows[PACKET.complete++];
-            measure(r, pass, cell);
+            measure(r, pass, cell, start);
             PACKET.flags |= r->flags;
         }
     if (!collect(0)) {

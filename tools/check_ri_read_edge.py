@@ -49,8 +49,8 @@ def decode(raw):
         return {"reads": reads, "captured": captured, "tag": tag}
 
     header = dict(zip(HEADER, read(len(HEADER))))
-    if (header["version"], header["count"], header["stride"], header["edge_stride"], header["shot_stride"]) != (
-        1, ROWS, 144, 44, 88
+    if header["version"] not in (1, 2) or (header["count"], header["stride"], header["edge_stride"], header["shot_stride"]) != (
+        ROWS, 144, 44, 88
     ) or any(header[k] > limit for k, limit in (("complete", ROWS), ("edge0", EDGE_COUNT),
                                                 ("edge1", EDGE_COUNT), ("shots", SHOT_COUNT))):
         raise ValueError("invalid RRE1 packet header")
@@ -58,7 +58,10 @@ def decode(raw):
     for i in range(ROWS):
         row = dict(zip(("pass", "source", "adjacent", "half", "phase", "clocks", "flags"), read(7)))
         row["addresses"] = read(2)
-        row["target_half"], row["target_age"] = read(2)
+        phase, row["target_age"] = read(2)
+        row["target_half"] = phase & 1 if header["version"] == 2 else phase
+        if header["version"] == 2:
+            row["target_phase"] = phase
         row["stamp"] = read(6)
         row["words"] = read(2)
         row["and"] = read(2)

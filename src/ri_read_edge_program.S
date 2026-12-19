@@ -1,4 +1,5 @@
 #include "ri_read_edge_layout.h"
+#include "count_phase_gate.inc"
 #include "sru_refresh_poll.inc"
 
     .set push
@@ -53,6 +54,7 @@ rre_image:
     sw      $t8,RRE_SAVED($a0)
     sw      $t9,RRE_SAVED+4($a0)
     warm    rre_image,.Lbody_end
+    warm    .Lphase_gate,rre_end
     li      $t0,RRE_DATA
     lw      $t1,0($t0)
     tags    RRE_IPRE,RRE_DPRE
@@ -60,37 +62,23 @@ rre_image:
     sw      $v0,RRE_ANCHOR($a0)
     sw      $t7,RRE_ANCHOR+4($a0)
     sw      $v1,RRE_ANCHOR+8($a0)
+    move    $v0,$a1
     lw      $t0,RRE_AGE($a0)
+    /* Keep the opening age near the old half-only gate by allowing
+       for the longer phase dispatch before the Count triplet. */
+    addiu   $t0,$t0,-RRE_PHASE_GATE_LEAD
     addu    $a1,$t7,$t0
     lw      $a2,RRE_ADDR0($a0)
-    lw      $a3,RRE_ADDR1($a0)
-    lw      $t1,RRE_HALF($a0)
+    lw      $v1,RRE_ADDR1($a0)
+    lw      $a3,RRE_PHASE($a0)
     lui     $t8,1
     gate    $a1
-    /* Count-half dispatch used by SRU1, with both halves at one PC. */
-    mfc0    $t6,$9
-    nop
-    nop
-    mfc0    $t7,$9
-    nop
-    nop
-    subu    $t6,$t7,$t6
-    addiu   $t6,$t6,-1
-    andi    $t6,$t6,1
-    xor     $t6,$t6,$t1
-    sll     $t6,$t6,2
-    local   $t1,.Lhalf
-    addu    $t6,$t6,$t1
-    li      $t0,RRE_CODE+RRE_BODY-40
-    nop
-    jr      $t6
-     nop
-.Lhalf:
-    nop
+    local   $t0,.Lphase_gate
     jr      $t0
      nop
 
     .org rre_image + RRE_BODY-40
+.Lopen:
     /* VR4300 §6.3.3 and §4.6.5, Figure 4-17. The triplets recover
        CPU clocks, including the resident one-clock load interlock. */
     mfc0    $t0,$9
@@ -235,5 +223,18 @@ rre_shot_lw:
      nop
     .balign 32
 .Lshot_end:
+
+/* a3 selects both the Count half and RCP residue. Preserve the two
+   staged addresses until the branch to the unchanged timed body. */
+.Lphase_gate:
+    local   $t9,.Lphase_runway+20
+    accu_count_phase_jump $v0
+.Lphase_runway:
+    .rept 5
+    nop
+    .endr
+    b       .Lopen
+     move   $a3,$v1
+    .balign 32
 rre_end:
     .set pop
