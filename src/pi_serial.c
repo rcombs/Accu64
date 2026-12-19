@@ -5,6 +5,7 @@
 #define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
 
 #include "probe_devices.h"
+#include "ai_setup.h"
 #include "probe_capture.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"

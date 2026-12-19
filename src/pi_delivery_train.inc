@@ -43,7 +43,7 @@ struct pdt_packet {
     struct pdt_arm arms[2 * PDT_MODES];
 };
 struct pdt_save {
-    uint32_t sr, mask, epc, taglo, taghi, dram, cart, ai_rate, ai_control;
+    uint32_t sr, mask, epc, taglo, taghi, dram, cart;
     uint32_t domain[4], vector[3];
     bool armed, vector_installed;
 };
@@ -101,8 +101,6 @@ static PDT_CODE void pdt_restore(void)
     pi[REG_CART] = pdt_saved.cart;
     for (unsigned i = 0; i < 4; ++i)
         pi[DOM1_LAT + i] = pdt_saved.domain[i];
-    ai[4] = pdt_saved.ai_rate;
-    ai[2] = pdt_saved.ai_control;
     accu_probe_restore_video();
     __asm__ volatile("mtc0 %0,$14; mtc0 %1,$28; mtc0 %2,$29; nop; nop; nop"
                      :: "r"(pdt_saved.epc), "r"(pdt_saved.taglo), "r"(pdt_saved.taghi) : "memory");
@@ -122,7 +120,7 @@ static PDT_CODE bool pdt_begin(struct pdt_packet *p)
         (*si_status & 3) || !wait_pi_idle() || (pi[REG_STATUS] & 15) || (*mi & MI_PI))
         return false;
     pdt_saved = (struct pdt_save){.sr = sr, .mask = *mi_mask, .dram = pi[REG_DRAM],
-        .cart = pi[REG_CART], .ai_rate = ai[4], .ai_control = ai[2]};
+        .cart = pi[REG_CART]};
     __asm__ volatile("mfc0 %0,$14; mfc0 %1,$28; mfc0 %2,$29"
                      : "=r"(pdt_saved.epc), "=r"(pdt_saved.taglo), "=r"(pdt_saved.taghi));
     for (unsigned i = 0; i < 3; ++i)
@@ -136,8 +134,12 @@ static PDT_CODE bool pdt_begin(struct pdt_packet *p)
     *mi_mask = 0x555;
     p->asset = serial_payload();
     p->source = ((p->asset + 511u) & ~511u) + 384;
+    /* Preserve the free-running AI divider when the FIFO is already empty.
+       A boot may leave a disabled zero-length descriptor to retire. */
+    const uint32_t audio = ai[3] & 0xc0000000u;
     if (!p->asset || (p->asset & 1) || p->source + PDT_BYTES > p->asset + ASSET_BYTES ||
-        !quiet_ai() || !configure_video(p->vi))
+        ai[1] || (audio & 0x80000000u) || (audio && !accu_ai_finish_empty()) ||
+        !configure_video(p->vi))
         return false;
     for (unsigned i = 0; i < 4; ++i) {
         pi[DOM1_LAT + i] = domain[i];
