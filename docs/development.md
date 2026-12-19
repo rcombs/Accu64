@@ -595,7 +595,8 @@ that need fixed placement or warming.
   after the snapshot restored the original timing at the same PCs.
   [CLOCK stamp qualification](qualification/rdp-texture.md#clock-stamp-cache-placement).
 - **When C supplies any part of the path**, manually spot-check the linked
-  instructions during development for generated calls, spills, and copies.
+  instructions during development for generated calls, spills, copies, and
+  loads from library or other externally placed data.
   If an operation's timing or cache footprint needs tighter control, use
   explicit stores, a fixed assembly path, or move the operation beyond the
   last observation it can affect.
@@ -623,6 +624,17 @@ warming the measurement path and taking the first timing anchor. Keep the
 code through the last timed observation inside the controlled footprint,
 then assemble the report. This includes calls the compiler emits for
 structure copies and initialization.
+
+Keep accesses to SDK and other unpinned data symbols out of the timed
+path, including poll conditions and work between observations. Macros and
+inline functions can introduce those loads. Read configuration values
+before warming the sampler and carry them in registers or in the test's
+fixed, warmed scratch. Use an immediate Count budget when the measurement
+only needs a bounded wait. In #1576, evaluating `TICKS_FROM_MS(20)` on
+each pass reloaded libdragon's console-type word. Its D-cache index
+overlapped a live edge flag after an unrelated layout change, so the poll
+kept refilling from RDRAM during SP DMA. A fixed Count timeout removed
+that dependency. [Wrapping DMA admission poll](../src/dma_pair_admission.inc).
 
 Use a fixed instruction sequence when a copy or other operation is a
 scored part of the workload. A measurement of an SDK routine's performance

@@ -15,7 +15,9 @@ Keep capture comparisons and external fixture checks on the host.
 Give live timing state and preloaded code verifiable placement. During
 implementation, trace the path from final setup through warming, launch,
 every observation, and return. Include work between polls and check that
-stack, sample, and schedule accesses preserve the live cache lines. Use the
+stack, sample, and schedule accesses preserve the live cache lines. Read
+SDK and other unpinned data symbols before warming, including reads hidden
+in macros and inline functions. Use the
 [measurement path review](docs/development.md#review-the-measurement-path)
 and the shared scratch installer.
 

@@ -1218,3 +1218,77 @@ python3 tools/check_sp_status_interlock.py report.bin --check --json decoded.jso
 ```
 
 [Cold qualification](qualification/contention.md#short-sp-dma-control-register-interlock)
+
+## Non-RDRAM register and requester pairs
+
+#2433 (MBC1) uses single, aligned CPU word reads from a fixed warmed
+instruction slot. It measures CPU return and an independent one-shot
+peer observation from separate Count brackets. Default visits the
+quiet control, SP/PI/SI/AI DMA, and the mapped and XBUS DPC routes.
+The full scope adds phased apertures, resident RSP issue and a settled
+VI horizontal-window comparison. Reciprocal visits reverse port and
+cut order. A register-only control and an uncached RDRAM word share the
+same CPU slot. The CPU target map includes DMEM, IMEM, SP_STATUS,
+DPC_STATUS, DPC_CLOCK, DPS BIST, MI_INTR, VI_CURRENT, AI_LEN, PI_STATUS,
+RI_REFRESH, SI_STATUS, the cartridge header, and a PIF RAM data word.
+The PIF visit reads an ordinary data word and uses RD64B with the
+existing idle packet. It never writes a PIF command or control byte.
+
+| Selector | Workload | Observable |
+| --- | --- | --- |
+| Default | One cut per CPU access and quiet, SP, mapped DP, XBUS DP, PI, SI or AI, plus reciprocal DMEM tags | CPU return, peer progress, and producer/consumer visibility |
+| `1` | Six phase cuts per CPU access across all peers | CPU return, cursor, BUSY, remaining length, or beam |
+| `2` | Ordered CPU target pairs, two read spacings, and address-routing controls | Both read durations and actual gap, RSP local alias tag, DPC terminal cursor |
+| `3` | Ordered offers between distinct requesters, quiet and settled VI background controls | Primary progress, contender offer bracket, and independent settled witnesses |
+| `4` | CPU/SP local-port crossover with resident RSP and both SP DMA directions | CPU return, RSP-local tag and cursor, separate CP0 Cause cut |
+
+The ordered paths use documented addressing as a functional control.
+The RSP executes scalar local reads with high address tags and separate
+SP and DPC COP0 reads. The DPC starts a mapped list with high bits tagged
+and checks the terminal cursor and FullSync at the expected 24-bit
+address. XBUS has its own FullSync list in DMEM. The RDP command DMA
+offers these two memory paths; the RSP COP0 map supplies SP and DPC
+registers. Arbitrary CPU-space register reads are outside those native
+instruction interfaces.
+[SGI RSP Programmer's Guide, chapter 4 and XBUS command intake](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82) ·
+[Nintendo SDK register map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The ROM checks the timed dry arm, the quiet and active SP-memory response,
+functional route witnesses, DMA payload markers and retirement, and the
+realized Count brackets. The two stable endpoints of each DMEM tag
+transition are scored in the ROM. The host keeps both absolute access
+intervals and signed differences.
+Progress comparisons require intersecting actual observation brackets.
+A late CPU return can push an observation past its nominal cut. The
+packet retains that shift so a later read cannot stand in for peer
+progress at the earlier cut. VI_CURRENT records beam phase. The packet
+does not expose individual VI fetch grants.
+
+The SP-local crossover uses one CPU LW or SW and a fixed RSP worker.
+The RSP samples the tag at word slot 40, BUSY at slot 41, and the DMA
+cursor at slot 44. A separate CPU read of CP0 Cause samples RSP BREAK
+at one of two scheduled cuts. The CPU reads the RSP's saved samples
+only after the aperture. Same-word CPU and RSP stores run in separate
+producer/consumer arms. The DMA arms keep the offer PC and 320-byte
+transfer fixed and compare a word near a parcel boundary, an interior
+word and a disjoint DMEM word. The IMEM port uses an unused word beyond
+the resident program. Version 2 retains the half-Count opening phase.
+In the local-port comparisons, the decoder pairs each access with the
+register-only control at the same measured release and opening phase and
+the same preceding RI sample. It reports paired RSP cursor, tag, and BUSY
+values even when a CPU stall makes the separate Cause cut too late to match.
+
+Figures 6A and 38 of the hardware patent distinguish the internal
+address and data paths. The packet separates CPU return, RSP issue
+and payload visibility so a stalled CPU instruction cannot stand in
+for the duration of a data grant.
+[Coprocessor interconnect and CPU interface](https://patents.justia.com/patent/6593929)
+
+```sh
+# RUN 2433 00000001   # Phase matrix
+# RUN 2433 00000002   # Ordered reads and address routing
+# RUN 2433 00000003   # Requester pairs
+# RUN 2433 00000004   # CPU/SP local-port cuts
+# RAW 2433
+python3 -B tools/check_mmio_bus.py --check --summary mbc.bin
+```
