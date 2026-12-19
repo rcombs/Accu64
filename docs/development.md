@@ -558,6 +558,18 @@ fixtures, and [boot measurements](boot.md) for startup capture boundaries.
 
 ## Timing-sensitive code and scratch
 
+The Default Count phase control (#2364) runs the shared assembly phase gate
+and six-stamp decoder through all six CPU/RCP phase labels. The warmed
+register-only span is 25 CPU clocks. The ROM also translates the captured
+stamps to exercise a wrap between the gate origin and opening and a wrap
+inside the measured span. The translations preserve the live CP0 Count and
+Compare state. See the VR4300 User's Manual §6.3.3 for Count's half-rate
+increment.
+
+Use an in-fixture dry control to measure the specific observer, cache
+placement and predecessor costs of a device test. The shared row checks
+the timing primitives used to interpret those controls.
+
 ### Review the measurement path
 
 During implementation, trace each distinct timing path from final setup

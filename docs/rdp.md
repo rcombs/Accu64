@@ -6377,9 +6377,12 @@ The timed observer runs from a fixed instruction-cache view. Its
 trial, snapshots, and saved registers use fixed, disjoint data-cache
 indices. Every poll reads CURRENT, STATUS, START, END, raw MI,
 SP_STATUS, and VI_CURRENT in that order and copies the snapshot
-with explicit word operations. Ordinary polls use 192-Count slots.
-The first snapshot and any transition record reserve a further four
-slots before polling resumes. The ROM checks the first actual
+with explicit word operations. The early observer walks the poll
+phase with seven 193-Count steps and one 185-Count step, averaging
+192 Count. The fixed early control (`RUN 1431 00000034`) and the
+late observer use 192-Count slots. The first snapshot and any
+transition record reserve a further 768 Count before polling resumes.
+The ROM checks the first actual
 poll and greatest lateness against the programmed Count schedule.
 Each phase appears once in forward order and once in reverse order.
 The test copies each completed trial into the USB packet.
@@ -6414,8 +6417,9 @@ CUT and SETTLED, and the raw DP event when observed. On a poll
 timeout, SETTLED records the final poll even when completion and
 raw DP are still absent. Setup 3 keeps the warmup with zero
 numbered trials. Setup 1 or 2 reports the entry state and a null
-warmup. The decoder still reads the historical version 1 and 2
-packets.
+warmup. Version 7 keeps the version 3 packet layout and identifies
+the phase-walking early observer. The decoder still reads historical
+version 1 and 2 packets.
 
 Use a fresh boot and the B shortcut before `RUN 1431` or
 `RUN 1511` for isolated timing. The full default batch is a
