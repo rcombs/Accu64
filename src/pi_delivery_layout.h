@@ -1,0 +1,80 @@
+#ifndef ACCU64_PI_DELIVERY_LAYOUT_H
+#define ACCU64_PI_DELIVERY_LAYOUT_H
+
+#define PDT_ID 2436
+#define PDT_PARAMETER 0xc4
+#define PDT_HANDLER 0x801d4400
+#define PDT_RUNNER 0x801d6000
+#define PDT_I_ALIAS 0x801d8400
+#define PDT_I_SHAM 0x801d9400
+#define PDT_FRAME 0x801e0800
+#define PDT_D_SHAM 0x801e1800
+#define PDT_LIVE 0x801e1c00
+#define PDT_SAVED 0x801e2400
+#define PDT_CALL_STACK 0xa01e2600
+#define PDT_D_ALIAS 0x801e2800
+#define PDT_DEST 0x1e8800
+#define PDT_CHUNKS 4
+#define PDT_TAIL 1168
+#define PDT_BYTES (3 * 4096 + PDT_TAIL)
+#define PDT_H_BYTES 0x400
+#define PDT_RUN_BYTES 0x800
+#define PDT_FRAME_BYTES 0x100
+#define PDT_MARK 0xc2641f3a
+#define PDT_OPEN 512
+#define PDT_WAIT 62000
+#define PDT_EDGE_LIMIT 2000000
+
+#define PDT_SOURCE 0
+#define PDT_LINE 4
+#define PDT_PRE_BEAM 8
+#define PDT_BEAM 12
+#define PDT_EDGE_LO 16
+#define PDT_EDGE_HI 20
+#define PDT_STOP 24
+#define PDT_DONE 28
+#define PDT_I_PRE 32
+#define PDT_D_PRE 40
+#define PDT_I_POST 48
+#define PDT_D_POST 56
+#define PDT_VICTIM_PRE 64
+#define PDT_VICTIM_POST 72
+#define PDT_RAW 80
+#define PDT_ROWS 96
+#define PDT_ROW_BYTES 128
+#define PDT_LIVE_BYTES (PDT_ROWS + PDT_CHUNKS * PDT_ROW_BYTES)
+
+#define PDT_ISSUE_LO 0
+#define PDT_ISSUE_HI 4
+#define PDT_BEAM_LO 8
+#define PDT_BEAM_HI 12
+#define PDT_START_MI 16
+#define PDT_START_PI 20
+#define PDT_ENTRY 24
+#define PDT_CONTEXT 28
+#define PDT_EPC 32
+#define PDT_CAUSE 36
+#define PDT_ENTRY_SR 40
+#define PDT_RAW_LO 44
+#define PDT_RAW_HI 48
+#define PDT_RAW_CAUSE 52
+#define PDT_MI_LO 56
+#define PDT_MI_HI 60
+#define PDT_MI 64
+#define PDT_IRQ_PI 68
+#define PDT_ACK_LO 72
+#define PDT_ACK_HI 76
+#define PDT_CLEAR_LO 80
+#define PDT_CLEAR_HI 84
+#define PDT_CLEAR_MI 88
+#define PDT_ERET 92
+#define PDT_RESUME 96
+#define PDT_EXIT_SR 100
+#define PDT_REG_ERRORS 104
+#define PDT_END_DRAM 108
+#define PDT_END_CART 112
+#define PDT_END_PI 116
+#define PDT_END_MI 120
+#define PDT_BYTES_FIELD 124
+
+#endif

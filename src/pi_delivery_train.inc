@@ -1,0 +1,386 @@
+#include "pi_delivery_layout.h"
+
+#define PDT_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.128.pi_delivery")))
+#define PDT_DATA __attribute__((section(".rodata.accu64.after_scopes.final.128.pi_delivery")))
+
+enum { PDT_HELD, PDT_WARM, PDT_I_CONFLICT, PDT_D_DIRTY, PDT_MODES };
+enum {
+    PDT_MAGIC = 0x50445431, /* PDT1 */
+    PDT_FAIL_TAG = 0x100, PDT_FAIL_RESTORE = 0x200, PDT_FAIL_MATCH = 0x400,
+    PDT_GUARD = 16, PDT_TAG_MASK = 0x0fffffc0, PDT_FILL = 0x59cd38a7,
+};
+
+struct pdt_block {
+    struct bracket issue;
+    uint32_t beam_before, beam_after, start_mi, start_pi;
+    uint32_t entry, context, epc, cause, entry_sr;
+    struct bracket raw;
+    uint32_t raw_cause;
+    struct bracket recognition;
+    uint32_t mi, irq_pi;
+    struct bracket ack, clear;
+    uint32_t clear_mi, eret, resume, exit_sr, reg_errors;
+    uint32_t end_dram, end_cart, end_pi, end_mi, bytes;
+};
+struct pdt_live {
+    uint32_t source, line, pre_beam, beam;
+    struct bracket edge;
+    uint32_t stop, complete, i_pre[2], d_pre[2], i_post[2], d_post[2], victim_pre[2], victim_post[2];
+    uint32_t raw, unused[3];
+    struct pdt_block blocks[PDT_CHUNKS];
+};
+struct pdt_arm {
+    uint32_t visit, mode, flags, elapsed, payload_errors, guard_errors, victim_errors, data_hash;
+    uint32_t sp_before, dp_before, ai_before, si_before, ri_before;
+    uint32_t sp_after, dp_after, ai_after, si_after, ri_after;
+    struct pdt_live time;
+};
+struct pdt_packet {
+    uint32_t magic, version, full, expected, complete, flags, stride, elapsed;
+    uint32_t asset, source, dest, vector, handler, runner, offer, spin, spin_end, resume, frame;
+    uint32_t domain[4], vi[VI_REGS];
+    struct accu_result grade;
+    struct pdt_arm arms[2 * PDT_MODES];
+};
+struct pdt_save {
+    uint32_t sr, mask, epc, taglo, taghi, dram, cart, ai_rate, ai_control;
+    uint32_t domain[4], vector[3];
+    bool armed, vector_installed;
+};
+
+#define PDT_WORK (*(struct pdt_live *)PDT_LIVE)
+#define pdt_saved (*(struct pdt_save *)(PDT_SAVED | 0x20000000u))
+
+_Static_assert(sizeof(struct pdt_block) == PDT_ROW_BYTES && offsetof(struct pdt_block, entry) == PDT_ENTRY &&
+               offsetof(struct pdt_block, bytes) == PDT_BYTES_FIELD &&
+               sizeof PDT_WORK == PDT_LIVE_BYTES && offsetof(struct pdt_live, blocks) == PDT_ROWS &&
+               offsetof(struct pdt_live, raw) == PDT_RAW && offsetof(struct pdt_live, d_post) == PDT_D_POST &&
+               sizeof(struct pdt_arm) == 680 && offsetof(struct pdt_packet, arms) == 164 &&
+               sizeof(struct pdt_packet) <= ACCU_probe_packet_BYTES && sizeof(struct pdt_save) <= 128,
+               "PDT1 assembly and wire layout");
+_Static_assert((PDT_HANDLER & 0x3fff) == (PDT_I_ALIAS & 0x3fff) &&
+               (PDT_I_SHAM & 0x3fff) == 0x1400 && (PDT_RUNNER & 0x3fff) == 0x2000 &&
+               (PDT_FRAME & 0x1fff) == (PDT_D_ALIAS & 0x1fff) &&
+               (PDT_FRAME & 0x1fff) == 0x800 && (PDT_D_SHAM & 0x1fff) == 0x1800 &&
+               (PDT_LIVE & 0x1fff) == 0x1c00 && PDT_FRAME_BYTES == 16 * 16 &&
+               PDT_LIVE_BYTES < 0x400 && PDT_SAVED + 128 <= (PDT_CALL_STACK & ~0x20000000u) - 96 &&
+               (PDT_DEST & 0xfff) == 0x800 && PDT_I_SHAM + PDT_H_BYTES < PDT_FRAME &&
+               (PDT_DEST | 0x80000000) + PDT_BYTES + PDT_GUARD < ACCU_SCRATCH_BASE + ACCU_PROBE_PACKET_OFFSET &&
+               PDT_HANDLER >= ACCU_SCRATCH_BASE && PDT_BYTES + 511 + 384 <= ASSET_BYTES,
+               "PDT1 disjoint cache indices and generated data ranges");
+
+extern const uint32_t pdt_handler[], pdt_handler_end[], pdt_runner[], pdt_runner_end[];
+extern const uint32_t pdt_offer[], pdt_spin[], pdt_spin_end[], pdt_resume[], pdt_cause_poll[];
+
+static inline uint32_t pdt_pc(const uint32_t *label)
+{
+    return PDT_RUNNER + ((uintptr_t)label - (uintptr_t)pdt_runner);
+}
+
+static PDT_CODE void pdt_vector(const uint32_t words[3])
+{
+    for (unsigned i = 0; i < 3; ++i)
+        irq_vector[i] = words[i];
+    data_cache_hit_writeback((void *)irq_vector, 12);
+    inst_cache_hit_invalidate((void *)irq_vector, 12);
+    sync_bus();
+}
+
+static PDT_CODE void pdt_restore(void)
+{
+    if (!pdt_saved.armed)
+        return;
+    set_cpu_status(pdt_saved.sr & ~0xff01u);
+    *mi_mask = 0x555;
+    if (pdt_saved.vector_installed)
+        pdt_vector(pdt_saved.vector);
+    if (!wait_pi_idle())
+        pi[REG_STATUS] = 1;
+    pi[REG_STATUS] = PI_ACK;
+    pi[REG_DRAM] = pdt_saved.dram;
+    pi[REG_CART] = pdt_saved.cart;
+    for (unsigned i = 0; i < 4; ++i)
+        pi[DOM1_LAT + i] = pdt_saved.domain[i];
+    ai[4] = pdt_saved.ai_rate;
+    ai[2] = pdt_saved.ai_control;
+    accu_probe_restore_video();
+    __asm__ volatile("mtc0 %0,$14; mtc0 %1,$28; mtc0 %2,$29; nop; nop; nop"
+                     :: "r"(pdt_saved.epc), "r"(pdt_saved.taglo), "r"(pdt_saved.taghi) : "memory");
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < 6; ++i)
+        mask |= (pdt_saved.mask & (1u << i) ? 2u : 1u) << (2 * i);
+    *mi_mask = mask;
+    sync_bus();
+    pdt_saved.armed = false;
+    set_cpu_status(pdt_saved.sr);
+}
+
+static PDT_CODE bool pdt_begin(struct pdt_packet *p)
+{
+    const uint32_t sr = cpu_status();
+    if ((sr & 0x40001eu) || (*sp_status & 0xdu) != 1 || (*dp_status & 0x742) ||
+        (*si_status & 3) || !wait_pi_idle() || (pi[REG_STATUS] & 15) || (*mi & MI_PI))
+        return false;
+    pdt_saved = (struct pdt_save){.sr = sr, .mask = *mi_mask, .dram = pi[REG_DRAM],
+        .cart = pi[REG_CART], .ai_rate = ai[4], .ai_control = ai[2]};
+    __asm__ volatile("mfc0 %0,$14; mfc0 %1,$28; mfc0 %2,$29"
+                     : "=r"(pdt_saved.epc), "=r"(pdt_saved.taglo), "=r"(pdt_saved.taghi));
+    for (unsigned i = 0; i < 3; ++i)
+        pdt_saved.vector[i] = irq_vector[i];
+    for (unsigned i = 0; i < 4; ++i)
+        pdt_saved.domain[i] = pi[DOM1_LAT + i];
+    set_cpu_status(sr & ~0xff01u);
+    accu_probe_save_video();
+    pdt_saved.armed = true;
+    accu_on_cleanup(pdt_restore);
+    *mi_mask = 0x555;
+    p->asset = serial_payload();
+    p->source = ((p->asset + 511u) & ~511u) + 384;
+    if (!p->asset || (p->asset & 1) || p->source + PDT_BYTES > p->asset + ASSET_BYTES ||
+        !quiet_ai() || !configure_video(p->vi))
+        return false;
+    for (unsigned i = 0; i < 4; ++i) {
+        pi[DOM1_LAT + i] = domain[i];
+        sync_bus();
+        p->domain[i] = pi[DOM1_LAT + i];
+        if (p->domain[i] != domain[i])
+            return false;
+    }
+    const uint32_t code[] = {0x401b4800, 0x08000000u | ((PDT_HANDLER >> 2) & 0x03ffffffu), 0};
+    pdt_vector(code);
+    pdt_saved.vector_installed = true;
+    *mi_mask = 0x655; /* PI only. */
+    sync_bus();
+    return *mi_mask == MI_PI && !(pi[REG_STATUS] & 15) && !(*mi & MI_PI);
+}
+
+static inline uint32_t pdt_tag(uint32_t address, uint32_t state)
+{
+    return ((address & 0x1ffff000u) >> 4) | state;
+}
+
+static PDT_CODE void pdt_seed_frame(uint32_t address)
+{
+    data_cache_hit_writeback_invalidate((void *)(uintptr_t)(address - 16), PDT_FRAME_BYTES + 32);
+    volatile uint32_t *const words = (void *)(uintptr_t)((address - 16) | 0x20000000u);
+    for (unsigned i = 0; i < PDT_FRAME_BYTES / 4 + 8; ++i)
+        words[i] = PDT_FILL;
+}
+
+static PDT_CODE void pdt_snapshots(struct pdt_arm *a, bool after)
+{
+    const uint32_t sp = *sp_status, dp = *dp_status, sound = ai[1] | (ai[3] & 0xc0000000u);
+    const uint32_t si = *si_status, ri = *(volatile const uint32_t *)0xa4700010u;
+    if (after) {
+        a->sp_after = sp;
+        a->dp_after = dp;
+        a->ai_after = sound;
+        a->si_after = si;
+        a->ri_after = ri;
+    } else {
+        a->sp_before = sp;
+        a->dp_before = dp;
+        a->ai_before = sound;
+        a->si_before = si;
+        a->ri_before = ri;
+    }
+    if ((sp & 0xdu) != 1 || (dp & 0x742) || sound || (si & 3) || !(ri & 0x20000) || vi[9])
+        a->flags |= BAD_SETUP;
+}
+
+static PDT_CODE unsigned pdt_block_flags(const struct pdt_packet *p, const struct pdt_arm *a, unsigned i)
+{
+    const struct pdt_live *const s = &a->time;
+    const struct pdt_block *const b = &s->blocks[i];
+    const bool held = a->mode == PDT_HELD;
+    const uint32_t bytes = i == PDT_CHUNKS - 1 ? PDT_TAIL : 4096;
+    unsigned flags = 0;
+    if (b->bytes != bytes || b->issue.hi - b->issue.lo > 48 ||
+        (!i && (b->issue.lo - s->edge.hi < PDT_OPEN || b->issue.hi - s->edge.lo > PDT_OPEN + 192 ||
+                (b->beam_before & 0x3fe) != s->beam || (b->beam_after & 0x3fe) != s->beam)) ||
+        (i && b->issue.lo - s->blocks[i - 1].resume > 2048))
+        flags |= BAD_ISSUE;
+    if ((b->start_mi & MI_PI) || (b->start_pi & 15) || !(b->mi & MI_PI) ||
+        (b->mi & ~MI_PI) != b->start_mi || (b->irq_pi & 15) != PI_IRQ ||
+        b->clear_mi != b->start_mi || b->end_mi != b->start_mi || (b->end_pi & 15) ||
+        (b->exit_sr & 0xff07u) != (held ? CAUSE_IP2 : CAUSE_IP2 | 1u))
+        flags |= BAD_IRQ;
+    if (held) {
+        if (b->entry || b->eret || !(b->raw_cause & CAUSE_IP2) ||
+            b->raw.hi - b->raw.lo > 64 || b->raw.lo - b->issue.hi > PDT_WAIT ||
+            b->recognition.lo - b->raw.hi > 128)
+            flags |= BAD_DELIVERY;
+    } else if (b->raw.lo || b->raw.hi || (b->cause & 0xff7cu) != CAUSE_IP2 ||
+               (b->entry_sr & 0xff07u) != (CAUSE_IP2 | 3u) ||
+               b->epc < p->spin || b->epc >= p->spin_end || b->reg_errors ||
+               b->entry - b->issue.hi > PDT_WAIT || b->context - b->entry > 4096 ||
+               b->recognition.lo - b->context > 2048 || b->eret - b->clear.hi > 4096 ||
+               b->resume - b->eret > 512) {
+        flags |= BAD_DELIVERY;
+    }
+    if (b->recognition.hi - b->recognition.lo > 128 || b->ack.lo - b->recognition.hi > 256 ||
+        b->ack.hi - b->ack.lo > 64 || b->clear.lo - b->ack.hi > 256 ||
+        b->clear.hi - b->clear.lo > 128 || b->resume - b->clear.hi > 4096)
+        flags |= BAD_IRQ;
+    if (b->end_cart != p->source + 4096 * i + bytes || b->end_dram != p->dest + 4096 * i + bytes)
+        flags |= BAD_DATA;
+    return flags;
+}
+
+static PDT_CODE void pdt_measure(const struct pdt_packet *p, struct pdt_arm *a)
+{
+    const uint32_t begin = TICKS_READ();
+    const bool dirty = a->mode == PDT_D_DIRTY, conflict = a->mode == PDT_I_CONFLICT, held = a->mode == PDT_HELD;
+    volatile uint16_t *const dest = (void *)(0xa0000000u | PDT_DEST);
+    data_cache_hit_writeback_invalidate((void *)(0x80000000u + PDT_DEST - PDT_GUARD), PDT_BYTES + 2 * PDT_GUARD);
+    for (int i = -PDT_GUARD / 2; i < (PDT_BYTES + PDT_GUARD) / 2; ++i)
+        dest[i] = SENTINEL;
+    pdt_seed_frame(PDT_FRAME);
+    pdt_seed_frame(PDT_D_SHAM);
+    pdt_seed_frame(PDT_D_ALIAS);
+    memset(&PDT_WORK, 0, sizeof PDT_WORK);
+    PDT_WORK.source = p->source;
+    PDT_WORK.line = PIG_LINE;
+    PDT_WORK.raw = held;
+    const uint32_t instruction = held ? *pdt_cause_poll : 0x0000d025u; /* OR k0, zero, zero */
+    accu_install_code((void *)(p->spin + 4), &instruction, sizeof instruction);
+    pdt_snapshots(a, false);
+    sync_bus();
+    if (a->flags)
+        return;
+    const uint32_t sr = (pdt_saved.sr & ~0xff01u) | CAUSE_IP2 | !held;
+    typedef void (*runner)(struct pdt_live *, uint32_t, uint32_t, uint32_t);
+    ((runner)PDT_RUNNER)(&PDT_WORK, sr, conflict ? PDT_I_ALIAS : PDT_I_SHAM,
+                          dirty ? PDT_D_ALIAS : PDT_D_SHAM);
+    pdt_snapshots(a, true);
+    a->time = PDT_WORK;
+    const struct pdt_live *const s = &a->time;
+    if (s->stop || s->complete != PDT_CHUNKS || s->edge.hi - s->edge.lo > 128 ||
+        s->beam != PIG_LINE || s->pre_beam != PIG_LINE - 2)
+        a->flags |= BAD_BEAM;
+    if ((a->ri_before ^ a->ri_after) & ~0x10000u)
+        a->flags |= BAD_SETUP;
+    if (s->stop || s->complete != PDT_CHUNKS)
+        return;
+    for (unsigned i = 0; i < PDT_CHUNKS; ++i)
+        a->flags |= pdt_block_flags(p, a, i);
+
+    const unsigned handler_tail = (uintptr_t)pdt_handler_end - (uintptr_t)pdt_handler - 32;
+    const uint32_t i_tag = conflict ? PDT_I_ALIAS : PDT_HANDLER, d_tag = dirty ? PDT_D_ALIAS : PDT_FRAME;
+    for (unsigned i = 0; i < 2; ++i) {
+        a->flags |= ((s->i_pre[i] & PDT_TAG_MASK) != pdt_tag(i_tag + i * handler_tail, 0x80) ||
+                     (s->i_post[i] & PDT_TAG_MASK) != pdt_tag(PDT_HANDLER + i * handler_tail, 0x80) ||
+                     (s->d_pre[i] & PDT_TAG_MASK) != pdt_tag(d_tag + i * (PDT_FRAME_BYTES - 16), 0xc0) ||
+                     (s->d_post[i] & PDT_TAG_MASK) != pdt_tag(PDT_FRAME + i * (PDT_FRAME_BYTES - 16), 0xc0)) ? PDT_FAIL_TAG : 0;
+        a->victim_errors += (s->victim_pre[i] != PDT_FILL) +
+                            (s->victim_post[i] != (dirty ? PDT_MARK : PDT_FILL));
+    }
+    const volatile uint32_t *const victim = (void *)(PDT_D_ALIAS | 0x20000000u);
+    const volatile uint32_t *const frame = (void *)(PDT_FRAME | 0x20000000u);
+    data_cache_hit_writeback((void *)PDT_FRAME, PDT_FRAME_BYTES);
+    for (int i = -4; i < PDT_FRAME_BYTES / 4 + 4; ++i) {
+        const bool active = i >= 0 && i < PDT_FRAME_BYTES / 4;
+        const uint32_t frame_word = active && !held && (i & 3) < 2 ? ((i & 3) ? 0x5200u + i / 4 : 0) : PDT_FILL;
+        const uint32_t victim_word = active && dirty && (i & 3) == 2 ? PDT_MARK : PDT_FILL;
+        a->victim_errors += (victim[i] != victim_word) + (frame[i] != frame_word);
+    }
+    const unsigned source_word = (p->source - p->asset) / 2;
+    uint32_t hash = 2166136261u;
+    for (int i = -PDT_GUARD / 2; i < (PDT_BYTES + PDT_GUARD) / 2; ++i) {
+        const uint16_t observed = dest[i];
+        if (i < 0 || i >= PDT_BYTES / 2) {
+            a->guard_errors += observed != SENTINEL;
+        } else {
+            const unsigned at = source_word + i;
+            const uint16_t expected = at * 0x9e37u ^ (at >> 3) ^ 0x4567u;
+            a->payload_errors += observed != expected;
+            hash = (hash ^ observed) * 16777619u;
+        }
+    }
+    a->data_hash = hash;
+    if (a->payload_errors || a->guard_errors || a->victim_errors)
+        a->flags |= BAD_DATA;
+    a->elapsed = TICKS_READ() - begin;
+}
+
+static PDT_CODE void pdt_grade(struct accu_result *result, struct pdt_packet *p)
+{
+    accu_exact(result, p->flags, 0);
+}
+
+static PDT_CODE void pdt_run(struct accu_result *result, bool full)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const uint32_t begin = TICKS_READ();
+    struct pdt_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
+    memset(p, 0, sizeof *p);
+    p->magic = PDT_MAGIC;
+    p->version = 1;
+    p->full = full;
+    p->expected = full ? 2 * PDT_MODES : PDT_MODES;
+    p->stride = sizeof(struct pdt_arm);
+    p->dest = PDT_DEST;
+    p->vector = (uintptr_t)irq_vector;
+    p->handler = PDT_HANDLER;
+    p->runner = PDT_RUNNER;
+    p->offer = pdt_pc(pdt_offer);
+    p->spin = pdt_pc(pdt_spin);
+    p->spin_end = pdt_pc(pdt_spin_end);
+    p->resume = pdt_pc(pdt_resume);
+    p->frame = PDT_FRAME;
+    pdt_saved.armed = false;
+    if (!pdt_begin(p)) {
+        p->flags = BAD_SETUP;
+    } else {
+        const size_t bytes = (uintptr_t)pdt_handler_end - (uintptr_t)pdt_handler;
+        const size_t runner_bytes = (uintptr_t)pdt_runner_end - (uintptr_t)pdt_runner;
+        if (bytes > PDT_H_BYTES || runner_bytes > PDT_RUN_BYTES) {
+            p->flags = BAD_SETUP;
+        } else {
+            accu_install_code((void *)PDT_HANDLER, pdt_handler, bytes);
+            accu_install_code((void *)PDT_I_ALIAS, pdt_handler, bytes);
+            accu_install_code((void *)PDT_I_SHAM, pdt_handler, bytes);
+            accu_install_code((void *)PDT_RUNNER, pdt_runner, runner_bytes);
+            for (unsigned i = 0; i < p->expected; ++i) {
+                struct pdt_arm *const a = &p->arms[p->complete++];
+                a->visit = i / PDT_MODES;
+                a->mode = a->visit ? PDT_MODES - 1 - i % PDT_MODES : i % PDT_MODES;
+                pdt_measure(p, a);
+                p->flags |= a->flags;
+                if (a->flags & (BAD_IRQ | BAD_BEAM | BAD_SETUP))
+                    break;
+            }
+        }
+    }
+    const bool armed = pdt_saved.armed;
+    pdt_restore();
+    if (armed) {
+        for (unsigned i = 0; i < 3; ++i)
+            if (irq_vector[i] != pdt_saved.vector[i])
+                p->flags |= PDT_FAIL_RESTORE;
+        for (unsigned i = 0; i < 4; ++i)
+            if (pi[DOM1_LAT + i] != pdt_saved.domain[i])
+                p->flags |= PDT_FAIL_RESTORE;
+        if (cpu_status() != pdt_saved.sr || *mi_mask != pdt_saved.mask || (pi[REG_STATUS] & 15))
+            p->flags |= PDT_FAIL_RESTORE;
+    }
+    if (p->complete != p->expected)
+        p->flags |= BAD_SETUP;
+    pdt_grade(result, p);
+    p->grade = *result;
+    p->elapsed = TICKS_READ() - begin;
+    const size_t bytes = offsetof(struct pdt_packet, arms) + sizeof(struct pdt_arm) * p->complete;
+    data_cache_hit_writeback(p, bytes);
+    accu_probe_capture(full ? PROBE_ID : PDT_ID, p, bytes);
+}
+
+static PDT_CODE void pdt_default(struct accu_result *result)
+{
+    pdt_run(result, false);
+}
+
+#undef PDT_CODE
+#undef PDT_DATA

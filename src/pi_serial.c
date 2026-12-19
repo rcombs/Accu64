@@ -223,7 +223,7 @@ static void restore(void)
     sync_bus();
 }
 
-static bool configure_video(void)
+static bool configure_video(uint32_t *snapshot)
 {
     const uint32_t mode[VI_REGS] = {
         VI_CONTROL, PhysicalAddr(scanout), WIDTH, 1023, 0, 0x03e52239,
@@ -242,7 +242,7 @@ static bool configure_video(void)
     vi[10] = 0x002501ff;
     sync_bus();
     for (unsigned i = 0; i < VI_REGS; ++i)
-        report.vi[i] = vi[i];
+        snapshot[i] = vi[i];
     return true;
 }
 
@@ -429,13 +429,9 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
 #include "pi_serial_cause.inc"
 #include "pi_serial_lengths.inc"
 
-static void run(void)
+static uint32_t serial_payload(void)
 {
     static uint32_t source;
-    if (!wait_pi_idle() || (pi[REG_STATUS] & (PI_ERROR | PI_IRQ)) || (*mi & MI_PI)) {
-        report.failed = BAD_SETUP;
-        return;
-    }
     if (!source) {
         if (dfs_init(DFS_DEFAULT_LOCATION) == DFS_ESUCCESS && dfs_rom_size("/payload.bin") == ASSET_BYTES)
             source = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
@@ -446,6 +442,18 @@ static void run(void)
             sync_bus();
         }
     }
+    return source;
+}
+
+#include "pi_delivery_train.inc"
+
+static void run(void)
+{
+    if (!wait_pi_idle() || (pi[REG_STATUS] & (PI_ERROR | PI_IRQ)) || (*mi & MI_PI)) {
+        report.failed = BAD_SETUP;
+        return;
+    }
+    const uint32_t source = serial_payload();
     report.source = source;
     if (!source || (source & 1) || (pi[REG_STATUS] & (DMA_BUSY | IO_BUSY | PI_ERROR | PI_IRQ)) || (*mi & MI_PI)) {
         report.failed = BAD_SETUP;
@@ -485,7 +493,7 @@ static void run(void)
     saved.registered = true;
     set_PI_interrupt(1);
     sync_bus();
-    if (!configure_video()) {
+    if (!configure_video(report.vi)) {
         report.failed |= BAD_BEAM;
     } else if (accu_pi_serial_profile == PI_SERIAL_LENGTHS) {
         run_grant();
@@ -558,6 +566,10 @@ static void score_raw_timing(void)
 
 static void test(struct accu_result *result)
 {
+    if (accu_pi_serial_profile == PI_SERIAL_DELIVERY) {
+        pdt_run(result, true);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -593,13 +605,14 @@ static const struct accu_parameter_alias aliases_1443[] = {
     {"audio", &accu_pi_serial_profile, 2, sizeof accu_pi_serial_profile},
     {"cause", &accu_pi_serial_profile, PI_SERIAL_CAUSE, sizeof accu_pi_serial_profile},
     {"lengths", &accu_pi_serial_profile, PI_SERIAL_LENGTHS, sizeof accu_pi_serial_profile},
+    {"delivery", &accu_pi_serial_profile, PI_SERIAL_DELIVERY, sizeof accu_pi_serial_profile},
 };
 
 static bool select_pi_profile(uint32_t value)
 {
     if (!value)
         accu_pi_serial_profile = PI_SERIAL_DEFAULT;
-    else if (value >= 0xc0 && value <= 0xc3)
+    else if (value >= 0xc0 && value <= PDT_PARAMETER)
         accu_pi_serial_profile = PI_SERIAL_PHASE + (value - 0xc0);
     else
         return false;
@@ -618,5 +631,7 @@ const struct accu_test_meta accu_meta_1443 = {
 
 ACCU_TEST_TABLE(accu_pi_serial_tests) = {
     {ACCU_PI_SERIAL, "pi.serial-dma", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1443},
+    {PDT_ID, "pi.delivery-service-train (Count)", pdt_default,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

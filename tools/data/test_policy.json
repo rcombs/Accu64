@@ -1414,6 +1414,7 @@
     {"id": 2432, "name": "cpu.dcache-dense-word-silent-ai", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2433, "name": "bus.non-rdram-pairs", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2434, "name": "cpu.dcache-paired-word-stores (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2435, "name": "cpu.dcache-primed-store (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2435, "name": "cpu.dcache-primed-store (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2436, "name": "pi.delivery-service-train (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
