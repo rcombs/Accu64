@@ -757,6 +757,8 @@ Use a cold SummerCart64 direct boot as the reference launch for Accu64.
 Entry checks report the state captured during that launch on every
 rerun. Workload tests program the device state they need before
 measuring behavior.
+Use the standard launcher's power-off timing for routine direct boots.
+Record the reason for any longer delay required by the experiment.
 
 Save the complete USB transcript and run
 `python3 tools/check_text.py report.txt`. For a known EverDrive launch
@@ -771,9 +773,11 @@ the batch.
 Before landing, the rebased candidate must pass a warm `ALL` rerun of the
 full default suite on original hardware. Run it after the cold startup batch
 without resetting the console or changing the test selection.
-If the full-suite candidate runs have no failures or unexpected skips, you
-can skip rerunning the current `main` ROM. Otherwise, run the full default
+When a failure or unexpected skip needs attribution, run the full default
 suite on current `main` with the same setup and compare verdicts by test ID.
+Skip a fresh baseline when both batches pass or existing evidence establishes
+that every issue is specific to the candidate. Retain the evidence, resolve
+the candidate's issues, and requalify its fix before landing.
 
 To check repeatability, capture the startup report, send `ALL` at least
 twice, then send `SHUFFLE 1`, `SHUFFLE 3735928559` and `SHUFFLE 1`, waiting
