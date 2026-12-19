@@ -238,6 +238,65 @@ The same-build cold AIF1 holdout passed 216/216 visits. For 128 bytes
 its early pooled edges were +43…54 and +55…66 Count. Its late
 edges were 0…+33 and +27…45.
 
+## LEN phase after a drained FIFO restarts
+
+Two independent cold direct SummerCart64 boots on an NTSC Expansion
+Pak console passed all 20 ART1 train visits and eight idle divider
+controls per boot. The scoped #1402 parameter 5 ROM SHA-256 is
+`ef69e2df958b47f54565ca50e46c51f9e5b8473c8f4fbb3c753b94c52888843a`.
+The fixed sampler runs at `0x801A8000`. Both grouping arms play from
+the same physical PCM range, `0x20C100–0x213F7F`. The first offer has
+beam 46 throughout. Its actual Count bracket starts 38–41 Count
+after the programmed retrace-relative gate and closes 80–83 Count
+after it, including uncertainty in the retrace edge.
+
+These are enclosing intervals from the restart offer, in CP0 Count.
+Individual console LEN brackets are 28–30 Count wide.
+
+| Cumulative LEN progress in bytes | 15 offers | Eight grouped offers |
+| ---: | ---: | ---: |
+| 32 | 4,576–5,821 | 4,436–5,898 |
+| 1,920 | 696,309–697,555 | 696,172–697,621 |
+| 15,168 | 5,550,120–5,551,351 | 5,549,978–5,551,440 |
+| 29,952 | 10,966,674–10,967,919 | 10,966,536–10,967,997 |
+
+The first timed LEN read always returns the full offer. The 32-byte
+edge moves by more than 1,400 Count across visits. Relative to the
+pre-offer STATUS countdown, its phase falls in +201…+267 Count modulo
+one divider wrap. This supports a running divider through restart.
+Every grouped-minus-separate interval measured from that early edge
+contains zero. At the late 328-to-320 cut those intervals lie inside
+−80…+90 Count. The late edge is +24…+139 Count from the nominal
+rate projection based on the first edge. The scope resolves no
+grouping-dependent phase reset across the extra promotions.
+
+At both rewrite gates, all eight same-value DACRATE writes across
+the two boots cover zero projected shift, with intervals contained
+in −14…+13 Count. All eight sham intervals cover zero as well.
+The measurement is modulo the observed divider period.
+
+Both sealed reference engines complete all 20 trains on the same
+ROM. Their first reads are 16 bytes below the offer in ares and
+eight below it in Mupen. The raw STATUS countdown is constant
+in both replays. In the 40 comparisons matched on realized offer
+bracket and beam, ares minus console at the late cut is
+−584…+1,191 Count and Mupen minus console is +2,817…+4,296.
+Anchoring to the early edge reduces those late signed intervals to
+−176…+6 and −158…+21 Count, respectively. The signed comparisons
+retain the individual visits and their raw divider state.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| SC64 A | `f4dca40f8c462eea902fd92caab17ad9369433b01c48c95f96fd1ff6a7ca5109` |
+| SC64 B | `bca1c88e10650def93be9fea06048b57b82ebb10d827b33de4c317d254b8506e` |
+| Sealed ares | `0c55d53df3e262d83fdbdd6a88dee4858458ff497ccd0101675daf454e079956` |
+| Sealed Mupen | `38ca05f80589304c6471422a99a52e3cc52492e9cbcb53528b345a4a628e9bd5` |
+
+The archive is indexed by scoped ROM SHA-256. It retains the exact ELF,
+reference lock `90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+and handoff revision
+`8b8eb4f65122089a667a70329eae15478af88371744a9f3f1e7fc8f46d348335`.
+
 ## First FIFO promotion during paced graphics
 
 Two independent cold direct SummerCart64 boots on an original NTSC N64

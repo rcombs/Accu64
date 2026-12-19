@@ -432,6 +432,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 art1.z64 1402 00000005
 python3 -B tools/check_ai_restart_train.py capture.bin --check --summary
 ```
 
+[Console qualification](qualification/ai.md#len-phase-after-a-drained-fifo-restarts)
+
 ## DACRATE and sample clock
 
 Both automatic batch modes run the descriptor/interrupt checks 400–411,
