@@ -48,6 +48,91 @@ sweep and four reciprocal #423 replays passed with the
 
 [Fixture and decoder](../memory.md#pi-delivery-and-restart-with-a-resident-interrupt-handler)
 
+## PI register returns after completion and ACK
+
+PAR1 (#2438) prewarms one cached instruction image. It completes a
+32-byte domain-1 cartridge-to-RDRAM transfer, observes raw MI.PI and
+acknowledges the interrupt before each visit. All visits keep H_START
+zero on enabled NTSC VI. Fresh and aged visits use the same source,
+destination, offer and ACK instructions. The packet records the actual
+Count apertures and VI and RI snapshots outside the DMA polling loop.
+
+The fixed body uses two empty slots, one selected LW, and one XOR.
+The no-read control uses three empty slots. The PDT1 sequence uses
+three consecutive LWs in DRAM_ADDR, CART_ADDR, STATUS order. For each
+case the XOR consumes the last result or uses an independent register
+at the same PC. Count triplets recover half-phase at both ends. The
+[VR4300 User's Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+describes the immediate load-use interlock, and
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) describes Count.
+[Chapter 12](https://hack64.net/docs/VR43XX.pdf#page=298) describes
+external read service. The PI and MI return bands use console
+measurements.
+
+The ROM checks payload, neighboring guards, both final address
+registers, MI.PI assertion and clear, timing phase and the selected
+read and XOR witnesses. The timing score uses three of four reciprocal
+visits per phase and treatment. It checks absolute brackets, paired
+load-use and dwell effects, address-register equality, and the
+three-read interval against the sum of the corresponding single-read
+costs above the dry control. Every individual sample remains in the
+packet. The development pilot recorded one extra three-clock delay
+in a fresh dependent STATUS visit with an RI bank bit change across
+the outer observation window. This identifies the affected aperture
+and leaves the source of the delay open.
+
+PAR1 runs in Default. Use `RUN 2438` and `RAW 2438` for a warm
+standalone capture, or
+`python3 tools/scope_mailbox.py select accu64.z64 par1.z64 2438 0`
+for direct cold autostart. Read either capture with
+`python3 tools/check_pi_address_return.py capture.bin`.
+
+Two independent direct SummerCart64 cold boots passed all 576 visits
+each. The transfer used cartridge `0x1006bc00` and RDRAM `0x1b2800`.
+The body starts at `0x801a62a4`. Measured openings were 36–39 Count
+after the ACK high stamp in the fresh arms and 226–231 in the aged
+arms. The phase-matched scored result gives zero fresh-minus-aged
+shift for all targets.
+
+| Body | Independent CPU clocks | Immediate-use CPU clocks |
+| --- | ---: | ---: |
+| No read | 5 | 5 |
+| PI_DRAM_ADDR | 26–27 | 27–28 |
+| PI_CART_ADDR | 26–27 | 27–28 |
+| PI_STATUS | 26–27 | 27–28 |
+| MI_INTR | 15–16 | 16–17 |
+| Three consecutive PI reads | 69–70 | 70–71 |
+
+The table gives the repeatable bands. Nine of 1,152 raw samples
+take three clocks more than their corresponding phase and treatment
+median. All nine have a changed RI bank bit across the outer
+observations. The signed archive retains those samples and their
+controls. Above the five-clock dry bracket, the scored excess for
+the three-read sequence is within two clocks of the sum of the
+matched single-read excesses.
+
+The selected ares stack measures 25 CPU clocks for the two independent
+address reads, 29–30 for STATUS and 25 for MI_INTR. Its independent
+three-read total is 69–70. Selected Mupen gives five clocks for every
+bracket. Both pass the functional guards on the exact ROM.
+
+| PAR1 artifact | SHA-256 |
+| --- | --- |
+| Cold mailbox ROM | `d99c0322d8fac5c1086ab8df0e1ed2b3e64bcac0ecb36414c46d761dca728edb` |
+| Cold A packet | `81093022b9bb42250e96ed9e5c54dd0e097cbcbc5c7877301941307813c4c184` |
+| Cold B packet | `16088a0261d76d628abecb9d122dc7d1da5a5e60b02a5f7815bcb80f197ca583` |
+
+The reference lock, packets, signed comparisons and cold mailbox
+decoder are in Accu64Validation under the cold ROM SHA-256.
+
+The integrated ROM `ef8bbece3156c5af70364bf7d1cabe9d8e398be81ccf46208fec4892267088f4`
+passed cold Default and warm ALL. Both reported 1,413 rows and 257
+expected skips, with no failures or verdict changes. The reordered
+`2437 2436 2438` replay also passed. The standalone dispatch measured
+78.256–86.952 ms through the USB test-end marker and retained both raw
+samples, including the warm repeat on the same unmodified release ROM.
+The host suite completed 179 tests with 10 optional skips.
+
 ## SHP1 halfword write allocation
 
 Two independent NTSC SummerCart64 ROM-direct cold boots with an
