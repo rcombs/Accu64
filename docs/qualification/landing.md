@@ -6394,4 +6394,43 @@ passed all 80 and 160 visits, respectively. The host suite ran
 
 [OMS1 cold qualification and native references](memory.md#oms1-mixed-record-stores)
 
+## Count rollover and compact VI repairs
+
+The repair-only candidate includes the previously qualified
+#1581 and #1593 rollover handling, the #305 worker cleanup that
+repairs #1596, and the matched #2415 late dense-store aperture.
+It also applies continuous Count phase to #1579, #1589 and #2419.
+
+The reciprocal forced-Count control uses six starts per test.
+Five starts cross rollover in both ROMs. The original grade
+fails five #1579 runs, four #1589 runs and four #2419 runs.
+All three complete their functional samples. The repaired ROM
+passes all 18 result rows and 5,736
+samples. The decoders reconstruct the continuous phase from the
+packet origin and retain support for the earlier packet layouts.
+#1579 corrects the observed phase used for matching. #1589 and
+#2419 also gate the timed body relative to the same Count origin.
+
+OHC8 (#2417) keeps the reciprocal fields and the original line
+spacing. It moves the clean cuts on half-lines 304, 352 and 412
+earlier, using the response measured in the line/age crossover.
+At half-line 352, the old cut reaches +0…+8 Count in six scoped
+runs. The revised cut reaches +8…+19 in 16 scoped runs, with 12
+at or above +16. The whole sweep measures +20…+27 Count and all
+16 runs pass the existing +16…+32 grade. Runner progress brackets
+span 151.80–168.17 ms. The original cold miss and the earlier
+compact layout remain available as comparisons.
+
+The before-and-after ROMs, raw packets and analysis are under
+`Accu64Validation/runs/301267e46cff84453d0fb59515a20c5feb7a33fdd9208e5d10a31320094134cc/`.
+
+The repair-only ROM was built from `9a48fe49` on main `8f175d57`.
+Cold Default, warm `ALL`, `SHUFFLE 1` and `SHUFFLE OVERLAYS 1`
+each pass 1,401 result rows with the same 257 expected skips as
+the exact main baseline. The ordinary shuffle resolves the
+baseline #1596 dry-poll failure. The post-suite scoped replays
+also pass #1579, #1589, #2419 and #2417. The overlay-order
+progress bracket for #2417 is 152.06 ms. The host suite runs 172
+checks with nine optional skips.
+
 [Scope selection and open coverage gaps](../validation-audit.md#implementation-status)
