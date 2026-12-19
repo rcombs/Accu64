@@ -23,6 +23,31 @@ _Static_assert(sizeof(struct cause_witness) == 44 && offsetof(struct cause_witne
                "Cause assembly witness layout");
 extern void accu_pi_cause_poll(struct cause_witness *, uint32_t, uint32_t, const volatile uint32_t *);
 extern const unsigned char accu_pi_cause_poll_end[];
+extern const uint32_t accu_pi_phase_launch[];
+
+struct phase_issue_record {
+    uint32_t beam_open, before;
+    struct bracket issue;
+    uint32_t after, beam_close;
+};
+_Static_assert(sizeof(struct phase_issue_record) == 24 && sizeof(struct phase_issue_record) <= PIG_LIVE_BYTES,
+               "Phase launch image and live layout");
+ACCU_SCRATCH_CHECK(pi_phase_code, PIG_PHASE_BYTES, 32);
+ACCU_SCRATCH_BEFORE(pi_grant_stack, pi_phase_code);
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.127.pi_phase_issue")))
+static void phase_install_issue(void)
+{
+    accu_install_code(ACCU_SCRATCH(pi_phase_code), accu_pi_phase_launch, PIG_PHASE_BYTES);
+}
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.127.pi_phase_issue")))
+static void phase_warm_issue(void)
+{
+    for (unsigned offset = 0; offset < PIG_PHASE_BYTES; offset += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"(ACCU_SCRATCH(pi_phase_code) + offset) : "memory");
+    sync_bus();
+}
 
 static const unsigned phase_lines[] = {208, 288};
 static const unsigned phase_offsets[] = {0, 2, 192};
@@ -48,6 +73,19 @@ struct pi_phase_report {
     uint32_t header[offsetof(struct pi_serial_report, trials) / sizeof(uint32_t)];
     struct phase_trial trials[PHASE_REPEATS][PHASE_LINES][PHASE_OFFSETS][VIDEO_MODES][2][PHASE_VISITS];
 };
+
+__attribute__((noipa, section(".text.accu64.after_scopes.final.127.pi_phase_issue")))
+static void phase_issue(struct phase_trial *t, struct transfer *block)
+{
+    struct phase_issue_record *const live = (void *)ACCU_SCRATCH(pi_grant_live);
+    ((void (*)(uint32_t, uint32_t, struct phase_issue_record *))ACCU_SCRATCH(pi_phase_code))(
+        epoch + block->target, block->bytes - 1, live);
+    t->beam_issue = (struct bracket){live->beam_open - epoch, live->beam_close - epoch};
+    t->beam_before = live->before;
+    t->beam_after = live->after;
+    block->beam = live->before;
+    block->issue = (struct bracket){live->issue.lo - epoch, live->issue.hi - epoch};
+}
 #define phase_report (*(struct pi_phase_report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof phase_report <= ACCU_probe_packet_BYTES, "Phase packet scratch capacity");
 _Static_assert(sizeof(struct phase_trial) == (26 + 27 + 60 + 5 * TAP_COUNT) * 4, "Phase trial wire layout");
@@ -287,21 +325,13 @@ static bool phase_observe(struct phase_trial *t, bool queued, struct cause_trial
     if (observer == PHASE_DELIVERY)
         enable_delivery(block);
     block->target = t->edge.hi + PHASE_DELAY;
-    while (elapsed() < block->target) {}
-    t->beam_issue.lo = elapsed();
-    t->beam_before = vi[4];
-    block->beam = t->beam_before;
-    block->issue.lo = elapsed();
-    pi[REG_WR_LEN] = block->bytes - 1;
-    sync_bus();
-    block->issue.hi = elapsed();
-    t->beam_after = vi[4];
-    t->beam_issue.hi = elapsed();
+    phase_issue(t, block);
     block->busy_status = pi[REG_STATUS];
 
     if ((block->busy_status & 15) != DMA_BUSY)
         block->failed |= BAD_ISSUE;
-    if ((t->beam_before & 0x3fe) != line || (t->beam_after & 0x3fe) != line)
+    if ((t->beam_before & 0x3fe) != line || (t->beam_after & 0x3fe) != line ||
+        block->issue.lo - t->edge.hi < PHASE_DELAY || block->issue.hi - t->edge.lo > 768)
         t->failed |= BAD_BEAM;
     if (observer != PHASE_DELIVERY) {
         if (cause)
@@ -391,6 +421,7 @@ static bool phase_measure(struct phase_trial *t, unsigned line, unsigned offset,
     prepare_buffer(destination);
     if (!phase_prepare(t) || !phase_stage(t, false))
         return false;
+    phase_warm_issue();
     if (!phase_edge(line, &t->edge)) {
         t->failed |= BAD_BEAM;
         return false;
@@ -405,6 +436,7 @@ static void run_phase(void)
         report.failed |= BAD_SETUP;
         return;
     }
+    phase_install_issue();
     bool complete = true;
     for (unsigned n = 0; n < PHASE_REPEATS && complete; ++n)
         for (unsigned l = 0; l < PHASE_LINES && complete; ++l)

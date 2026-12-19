@@ -20,5 +20,6 @@
 #define PIG_BEAM_AFTER   36
 #define PIG_WITNESS      40
 #define PIG_LIVE_BYTES   84
+#define PIG_PHASE_BYTES   0x80
 
 #endif

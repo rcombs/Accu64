@@ -210,6 +210,7 @@ enum {
     ACCU_pi_grant_code_OFFSET = 0x28800, ACCU_pi_grant_code_BYTES = PIG_CODE_BYTES,
     ACCU_pi_grant_live_OFFSET = 0x29400, ACCU_pi_grant_live_BYTES = PIG_LIVE_BYTES,
     ACCU_pi_grant_stack_OFFSET = 0x2af00, ACCU_pi_grant_stack_BYTES = PIG_STACK_BYTES,
+    ACCU_pi_phase_code_OFFSET = 0x2bf00, ACCU_pi_phase_code_BYTES = PIG_PHASE_BYTES,
     ACCU_ai_divider_code_OFFSET = 0x8000, ACCU_ai_divider_code_BYTES = 0x200,
     ACCU_ai_first_code_OFFSET = ACCU_ai_divider_code_OFFSET, ACCU_ai_first_code_BYTES = AFD_CODE_BYTES,
     ACCU_ai_write_order_code_OFFSET = ACCU_ai_first_code_OFFSET, ACCU_ai_write_order_code_BYTES = AWO_CODE_BYTES,

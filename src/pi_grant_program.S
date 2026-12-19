@@ -100,3 +100,32 @@ accu_pi_grant_store:
     jr      $ra
      move   $sp,$t0
     .org accu_pi_grant_launch + PIG_LAUNCH_BYTES
+
+    .section .rodata.accu64.after_scopes.final.127.pi_phase_launch,"a",@progbits
+    .balign 32
+    .globl accu_pi_phase_launch
+accu_pi_phase_launch:
+    /* a0 = Count gate, a1 = WR_LEN, a2 = result.
+       Warm this image before acquiring the calling beam anchor. */
+    lui     $t1,0xa460
+    lui     $t4,0xa440
+2:  mfc0    $t2,$9
+    subu    $t3,$t2,$a0
+    bltz    $t3,2b
+     nop
+    mfc0    $t5,$9
+    lw      $t6,16($t4)
+    mfc0    $t7,$9
+    sw      $a1,12($t1)
+    sync
+    mfc0    $t8,$9
+    lw      $t9,16($t4)
+    mfc0    $v0,$9
+    sw      $t5,0($a2)
+    sw      $t6,4($a2)
+    sw      $t7,8($a2)
+    sw      $t8,12($a2)
+    sw      $t9,16($a2)
+    jr      $ra
+     sw     $v0,20($a2)
+    .org accu_pi_phase_launch + PIG_PHASE_BYTES

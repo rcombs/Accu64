@@ -155,6 +155,7 @@ static bool audio_measure(struct audio_trial *t, unsigned line, unsigned visible
     }
     if (!phase_stage(p, queued))
         return false;
+    phase_warm_issue();
     if (!phase_edge(line, &p->edge)) {
         p->failed |= BAD_BEAM;
         return false;
@@ -187,6 +188,7 @@ static bool prepare_audio(void)
         report.failed |= BAD_SETUP;
         return false;
     }
+    phase_install_issue();
     audio_report.prior_dest = PhysicalAddr(short_buffer + GUARD_WORDS);
     audio_report.pcm = PhysicalAddr(pcm_buffer);
     audio_report.rate = AUDIO_RATE;
