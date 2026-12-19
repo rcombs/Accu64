@@ -25,6 +25,16 @@
 #define PSP_SI_LO         72
 #define PSP_SI_HI         76
 
+#define PSR_SOURCE        80
+#define PSR_PRIME_LO      84
+#define PSR_PRIME_HI      88
+#define PSR_PRIME_WORD    92
+#define PSR_RUNWAY        88
+#define PSR_GATE          99
+#define PSR_SETTLE        512
+#define PSR_RSP_RUNWAY    126
+#define PSR_MARKER_SLOT   19
+
 #define PSP_DMA_BYTES     64
 #define PSP_LOCAL         0x200
 #define PSP_RESULT        0x100

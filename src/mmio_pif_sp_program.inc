@@ -2,16 +2,21 @@
 
     .section .rodata.mmio_pif_sp_image,"a",@progbits
     .balign 32
-    .globl accu_psp_image,accu_psp_image_end,accu_psp_access
-accu_psp_image:
-    addiu   $sp,$sp,-48
+    .macro psp_cpu image,end,access,psr=0
+    .globl \image,\end,\access
+\image:
+    addiu   $sp,$sp,-64+16*(1-\psr)
+    .if \psr
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    .endif
     sd      $s0,0($sp)
     sd      $s1,8($sp)
     sd      $s2,16($sp)
     sd      $s3,24($sp)
     sd      $s4,32($sp)
     sd      $s5,40($sp)
-    addiu   $t0,$a1,accu_psp_image_end-accu_psp_image
+    addiu   $t0,$a1,\end-\image
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32
     bne     $a1,$t0,1b
@@ -19,6 +24,9 @@ accu_psp_image:
     lw      $a2,PSP_TARGET($a0)
     lw      $a3,PSP_PHASE($a0)
     lw      $v0,PSP_SI_TARGET($a0)
+    .if \psr
+    lw      $a1,PSR_SOURCE($a0)
+    .endif
     lui     $t7,0xa470
     li      $t6,PSP_EDGE_LIMIT
     mfc0    $t9,$9
@@ -49,6 +57,12 @@ accu_psp_image:
     move    $s1,$t1
     move    $s3,$t2
     addu    $t3,$t1,$a3
+    .if \psr
+    mfc0    $s6,$9
+    lw      $a3,0($a1)
+    xor     $a3,$a3,$zero
+    mfc0    $s7,$9
+    .endif
     lui     $t7,0xa404
     ori     $t1,$zero,1
 4:  mfc0    $s4,$9
@@ -59,28 +73,47 @@ accu_psp_image:
     sync
     mfc0    $s5,$9
 
+    .if \psr
+    addiu   $t3,$s4,PSR_GATE
+    .else
     li      $t2,0x1fc007c0
     mfc0    $a3,$9
-    bnezl   $v0,.Lpsp_si_offered
+    bnezl   $v0,.Lpsp_si_offered\@
      sw     $t2,0($v0)
-.Lpsp_si_offered:
+.Lpsp_si_offered\@:
     sync
     mfc0    $v0,$9
     addiu   $t3,$s4,PSP_CPU_AGE
+    .endif
 5:  mfc0    $t0,$9
     subu    $t4,$t0,$t3
     bltz    $t4,5b
      nop
+    .if \psr
+    jr      $v0
+     nop
+    .globl accu_psr_pad_end
+    .rept PSR_RUNWAY
+    nop
+    .endr
+accu_psr_pad_end:
+    .endif
     move    $v1,$zero
     mfc0    $a1,$9
     mfc0    $t5,$13
+    .if \psr
+    nop
+    .endif
     mfc0    $t6,$9
     bnezl   $a2,6f
-accu_psp_access:
+\access:
      lw     $v1,0($a2)
 6:  xor     $v1,$v1,$zero
     mfc0    $t7,$9
     mfc0    $t8,$13
+    .if \psr
+    nop
+    .endif
 
     /* The CPU only observes Cause after the load. No SP/RI/MMIO
        reads or logging can compete with the worker inside the window. */
@@ -88,12 +121,12 @@ accu_psp_access:
     move    $t9,$t1
     move    $a2,$zero
     andi    $t4,$t5,0x400
-    beqz    $t4,.Lpsp_before_low
+    beqz    $t4,.Lpsp_before_low\@
      move   $t0,$a1
     move    $t0,$s4
     b       9f
      move   $t1,$t6
-.Lpsp_before_low:
+.Lpsp_before_low\@:
     andi    $t4,$t8,0x400
     bnez    $t4,9f
      nop
@@ -112,7 +145,18 @@ accu_psp_access:
      ori    $a2,$zero,2
 8:  b       10f
      ori    $v0,$zero,1
-9:  sw      $s0,PSP_EDGE_LO($a0)
+9:
+    .if \psr
+12: mfc0    $t4,$9
+    subu    $t4,$t4,$s4
+    sltiu   $t4,$t4,PSR_SETTLE
+    bnez    $t4,12b
+     nop
+    sw      $s6,PSR_PRIME_LO($a0)
+    sw      $s7,PSR_PRIME_HI($a0)
+    sw      $a3,PSR_PRIME_WORD($a0)
+    .endif
+    sw      $s0,PSP_EDGE_LO($a0)
     sw      $s1,PSP_EDGE_HI($a0)
     sw      $s2,PSP_RI_LO($a0)
     sw      $s3,PSP_RI_HI($a0)
@@ -127,8 +171,10 @@ accu_psp_access:
     sw      $t1,PSP_IRQ_HI($a0)
     sw      $a1,PSP_CAUSE_OPEN($a0)
     sw      $t9,PSP_CAUSE_CLOSE($a0)
+    .if !\psr
     sw      $a3,PSP_SI_LO($a0)
     sw      $v0,PSP_SI_HI($a0)
+    .endif
     move    $v0,$a2
 10: ld      $s0,0($sp)
     ld      $s1,8($sp)
@@ -136,10 +182,18 @@ accu_psp_access:
     ld      $s3,24($sp)
     ld      $s4,32($sp)
     ld      $s5,40($sp)
+    .if \psr
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    .endif
     jr      $ra
-     addiu  $sp,$sp,48
+     addiu  $sp,$sp,64-16*(1-\psr)
     .balign 32
-accu_psp_image_end:
+\end:
+    .endm
+
+    psp_cpu accu_psp_image,accu_psp_image_end,accu_psp_access
+    psp_cpu accu_psr_image,accu_psr_image_end,accu_psr_access,1
 
     .section .rodata.mmio_pif_sp_worker,"a",@progbits
     .balign 8
@@ -186,3 +240,32 @@ accu_psp_worker_delay:
     break   0
      nop
 accu_psp_worker_end:
+
+
+    .section .rodata.mmio_sp_return_worker,"a",@progbits
+    .balign 8
+    .globl accu_psr_worker,accu_psr_descriptor,accu_psr_offer,accu_psr_worker_end
+accu_psr_worker:
+    .irp r,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
+    sw      $\r,PSP_REG_SAVE+4*(\r-8)($zero)
+    .endr
+    .rept PSR_RSP_RUNWAY
+    nop
+    .endr
+accu_psr_descriptor:
+    ori     $8,$zero,0
+    ori     $9,$zero,0x10       /* SET_INTR for the marked word visit only. */
+accu_psr_offer:
+    nop                         /* RD_LEN or parked control. */
+    .rept 64
+    nop                         /* Fixed observation slots patched during setup. */
+    .endr
+    .irp r,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
+    sw      $\r,PSP_RESULT+4*(\r-10)($zero)
+    .endr
+    .irp r,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
+    lw      $\r,PSP_REG_SAVE+4*(\r-8)($zero)
+    .endr
+    break   0
+     nop
+accu_psr_worker_end:
