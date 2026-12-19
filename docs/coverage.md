@@ -177,6 +177,8 @@ until it has been run under those conditions.
 | 2437 | [Warm doubleword loads and context return](qualification/cpu.md#warm-doubleword-loads-and-context-return) | Exact CPU-clock LD, LW and NOP throughput, load-use and same-destination pairs, and a fixed-PC EPC/Status restore crossover |
 | 2438 | [PI register returns after completion and ACK](qualification/memory.md#pi-register-returns-after-completion-and-ack) | Separate PI address and status reads, consecutive restart reads, MI and no-read controls, immediate-use pairs, and six fixed-PC Count phases |
 | 2439 | [Same-index SW allocation and LW return](qualification/cpu.md#same-index-sw-allocation-and-lw-return) | Local and cross-2-MiB dirty replacement, isolated store and pair cuts, eight-iteration trains, and live backing and flush witnesses |
+| 2440 | [First refill word and successor use](qualification/cpu.md#first-refill-word-and-successor-use) | Independent first cut, warm and replacement loads at +0 and +4, dependent ALU and base, and same-line and resident cache successors |
+| 2441 | [Cross-region dirty successor train](qualification/cpu.md#cross-region-dirty-successor-train) | XDS1 four-slot dirty train with fixed-length arithmetic, resident, and same-line successor controls |
 
 The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
 integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations

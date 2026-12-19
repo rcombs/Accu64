@@ -4266,3 +4266,126 @@ XDS1 run passed. The standalone took 126.162 ms through the USB
 test-end marker. The archive retains the same-ROM reports and
 the controls for the [LoadBlock](rdp-texture.md#refresh-phase-at-start)
 and [PI return](memory.md#pi-offer-phase-control) timing repairs.
+
+## First refill word and successor use
+
+RFW1 (#2440) uses DHR1's physical demand `0x1bc200`, conflicting
+victim `0x1be200`, resident line `0x1bc210`, and same-page uncached
+primer `0x1bc700`. It retains enabled NTSC VI with H_START zero.
+The worker warms its copied instructions before the half-line anchor.
+It dirties the selected victim after the caller's last report access.
+It takes the same primer read before every demand and checks
+the initial and final data and instruction tags, loaded values,
+victim backing after SYNC, and beam and refresh witnesses.
+
+The cached LW at `0x801a6300` selects the +0 or +4 word. Each is
+a pointer to the corresponding +0 or +4 word in the resident line.
+The successor uses one slot after 0, 1, or 3 independent slots.
+It executes independent ADDU, dependent ADDU, a resident LW,
+a loaded-base LW to that same resident word, or an independent-base
+LW from +4 or +8 of the filling line. The closing Count triplet
+stays at `0x801a6338`. The dedicated first cut also places an
+independent Count read in the slot immediately after LW.
+
+The [VR4300 User's Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+predicts a one-clock immediate load-use interlock.
+[§4.6.7](https://hack64.net/docs/VR43XX.pdf#page=111) describes the
+separate data cache busy interlock.
+[§4.9](https://hack64.net/docs/VR43XX.pdf#page=120) covers the write
+buffer, and [§11.7](https://hack64.net/docs/VR43XX.pdf#page=280) and
+[§12.2.1](https://hack64.net/docs/VR43XX.pdf#page=290) describe
+critical-doubleword-first replacement. The first cut times CPU
+issue after the requested word. The paired cuts measure the
+successor and remaining cache recovery with data and address dependencies.
+
+The two reciprocal passes each sweep both Count halves. Raw packets
+retain six Count samples per final bracket, the extra first-cut
+triplet, the real beam-edge bracket, and RI and VI settings. The
+timing grade requires a scheduled opening in both Count halves for
+each absolute or paired check. Paired checks use intersecting beam
+apertures. The scout retained two deferred openings at +1,015
+Count, with 57-clock refill brackets. A scored opening bracket
+starts by +1,008 Count from the edge's closing stamp.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 rfw1.z64 2440 0
+python3 tools/check_refill_first_word_use.py capture.bin
+```
+
+Two independent direct-SC64 cold boots each pass all 456 visits.
+At the scheduled openings the +0 and +4 leads agree, and the clean
+and dirty replacements agree. The first cut is 3 CPU clocks when
+warm and 36 with a replacement. In the full cut the independent ALU
+takes 16 clocks warm and 49 cold. Immediate dependent ADDU adds one
+clock in both states. With one instruction between load and use,
+the difference is zero.
+
+| Successor after a miss | Gap 0 | Gap 1 | Gap 3 |
+| --- | ---: | ---: | ---: |
+| Independent ADDU | 49 | 49 | 49 |
+| Dependent ADDU | 50 | 49 | 49 |
+| Resident LW | 52 | 51 | 49 |
+| Loaded-base LW to the resident word | 52 | 51 | 49 |
+| LW from +4 or +8 of the filling line | 52 | 51 | 49 |
+
+Values are CPU clocks. Each boot also retains two visits whose
+opening bracket starts past the programmed aperture. Both pass the
+functional checks and report 56–57 clocks. Their matched scheduled
+visits take 49 clocks.
+
+The pinned ares first cut is 4 clocks warm and 37 cold. At +0 and
+gap zero, its resident LW adds three clocks after the clean refill
+and zero after the dirty refill. Its cold dependent ADDU has no
+resolved extra clock in that cut. The pinned Mupen first cut is 3
+clocks warm and 50 cold. Its gap-zero resident LW adds one clock
+after either replacement. Both native packets retain all functional
+visits.
+
+## Cross-region dirty successor train
+
+XFU1 (#2441) reuses XDS1's `0x1baaf0` and `0x206af0` lines, four
+independent slots from SW A to LW B, and eight iterations. The
+LW B, redirty store, loop branch and final cut keep their PCs.
+The immediate successor selects independent or dependent ADDU,
+the original resident LW, or a read from +4 or +8 of B. Another
+pair computes the same resident address from known or loaded bits
+of B. Both use the same ANDI, ADDU and LW slots. The mask keeps
+any address in the guarded resident line.
+
+Quiet closed VI, the actual opening phase, the alternating dirty
+word, the expected successor result throughout the train, and both
+ordered and final backing words are verified. Both reciprocal
+passes sample four CPU phases. The signed train comparisons use
+intersecting opening brackets from both passes and at least two phases.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 xfu1.z64 2441 0
+python3 tools/check_cross_dirty_store.py capture.bin
+```
+
+The two direct-SC64 cold boots each pass 56 visits. All 16 paired
+openings per contrast intersect.
+
+| Successor | Train CPU clocks | Matched delta |
+| --- | ---: | ---: |
+| Resident LW | 1,513–1,515 | Reference |
+| Independent ADDU | 1,489–1,491 | −24 against resident LW |
+| Dependent ADDU | 1,501–1,502 | +10…+12 against independent ADDU |
+| LW from B+4 or B+8 | 1,513–1,515 | 0 against resident LW |
+| Address from known B bits | 1,501–1,502 | −14…−12 against resident LW |
+| Address from loaded B bits | 1,501–1,502 | 0 against known B bits |
+
+The pinned native stacks both complete all functional visits. Ares
+uses 1,505 clocks throughout the matrix. Mupen uses 1,562 for the
+independent ADDU and known-address arms and 1,570 for the other arms.
+
+The combined release ROM
+`e38a6ed5897c963681cc88e558230fcec9e830fe3be4534e3865a5fb0e6ff806`
+passed cold Default and warm ALL. Both completed 1,416 rows with
+257 expected skips and zero failures. The inverse-order
+`2441 2413 2440 2439` replay and standalone runs passed.
+RFW1 and XFU1 took 161.521 ms and 71.003 ms through their respective
+USB test-end markers. The host suite ran 180 tests with 10 optional
+skips. The scoped ROMs, ELF, raw packets, settings, signed comparisons
+and reference lock are preserved under the RFW1 ROM digest
+`05c8b5e55a9024d686b111eed1d55cfc5259b78458c49f2ef39274f2d4a00b0f`.
