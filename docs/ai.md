@@ -116,6 +116,45 @@ python3 -B tools/check_ai_admission_epc.py capture.bin --check --raw
 
 [Original-console qualification](qualification/ai.md#cpu-exception-after-an-idle-ai_len-store)
 
+### AI admission, Cause.IP2 and acknowledgement
+
+#423 (AIP1) uses the AIE1 offer PC, guarded PCM buffers and
+exception runway. Its full scope sweeps zero through 32 slots
+between AI_LEN and one Cause, MI_INTR or AI_STATUS read. The
+CPU holds IE clear. The empty, MI-masked and already-queued
+arms use the same instruction positions at each gap. The last
+gap slot, when present, reads Count immediately before the
+sample. The zero-gap aperture opens at the pre-store Count.
+The closing Count follows consumption of the sample.
+
+Separate visits enable CPU delivery and either write AI_STATUS
+or execute a sham at the same slot. A handler can still run
+after the foreground ACK has cleared raw MI.AI. Another pair
+starts with MI.AI already set and replaces AI_LEN with an
+MI_MASK write, keeping the offer PC and exception runway fixed.
+The final cleanup ACK has an independent Count and Cause
+bracket, with the raw MI read after the Cause samples.
+
+The measured edges bracket observed register values. An
+uncached load can consume several Count ticks, so a positive
+MI read in an overlapping aperture cannot locate the exact
+acceptance of AI_LEN. The R4300 interrupt mask and pending
+fields are defined in [VR4300 User's Manual §§6.4.18 and 14.5](https://hack64.net/docs/VR43XX.pdf#page=199).
+The [N64 Functions Reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osAiGetStatus.html)
+describes the AI_STATUS FIFO and BUSY flags.
+
+Default runs 32 representative visits. `RUN 423 00000001`
+or the cold selector below runs all 698, including the reciprocal
+gap sweep. Both versions score the register states and Count
+windows on the console.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 aip1.z64 423 00000001
+python3 -B tools/check_ai_admission_ip2.py capture.bin --check-timing --raw
+```
+
+[Original-console qualification](qualification/ai.md#ai-admission-pending-and-acknowledgement)
+
 ## Disabled descriptor setup for #380
 
 The retrace test requires halted SP and an idle AI. It brackets

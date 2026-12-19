@@ -377,6 +377,75 @@ The addressed handoff SHA-256 is
 
 [Fixture and decoder](../ai.md#cpu-delivery-after-ai_len)
 
+## AI admission, pending and acknowledgement
+
+AIP1 (#423) keeps AIE1's warmed offer at `0x801A8880` and
+the same exception runway. Both silent buffers are 256 bytes at
+physical `0x20A040` and `0x20C040`. The N64 has stopped scanout,
+an idle predecessor or an acknowledged active descriptor, and
+DACRATE 1520 with BITRATE 15. The only possible CPU interrupt
+source under observation is MI.AI.
+
+Two independent NTSC direct-SummerCart64 surveys on ROM
+`1dd75bd5c6bf2d40ef0ecc7aae4fdcef93fe15d6feacf36f54460f7d884405d1`
+set the score windows. In the two surveys, a foreground ACK
+before the exception cleared raw MI.AI without canceling
+delivery. The early runs keep the original results from a
+preliminary guard that required the raw latch to remain set
+at handler entry. The scored fixture accepts that pending
+delivery and checks the early and late handler witnesses.
+
+The scored ROM is
+`731de7d0046e5b620bafb9b554552968809b73f2c43fdaf86ef9765fafee2ff3`.
+All 698 reciprocal visits pass on both cold boots. Every tap
+retains its opening and closing Count and the full value.
+The main findings are:
+
+| Control | Last-clear / first-set Cause tap slots | CPU exception entry, Count |
+| --- | --- | ---: |
+| Idle AI_LEN admission | 20–21 / 21–22 | +14…+15 |
+| Already-pending MI.AI unmasked with MI_MASK | 11–12 / 12–13 | +9…+10 |
+
+Slot 1 is the first instruction after the store. The raw MI.AI
+and AI_STATUS reads at slot 1 already publish the enabled
+admission in both boots. Their longer Count apertures close at +12…+13 Count for MI and +17…+18 for AI_STATUS.
+The MI aperture overlaps the AI_LEN Cause edge at +10…+13 Count.
+The already-pending unmask edge spans +5…+9 Count. The result brackets visibility
+to the guest and leaves exact AI_LEN acceptance and any
+ordering effect of MMIO reads unresolved.
+
+Across matched visits, admission enters the CPU vector 4–6 Count
+later than unmasking an already-pending latch. The handler
+resumes 37–38 Count after entry in both controls. All foreground ACKs at gaps 0, 4, 8, 12 and 16
+leave a CPU exception with raw MI.AI clear by the handler read.
+At gaps 24, 28 and 32, the handler sees the latch still set.
+The gap-20 scout visits saw both latch values, so this gap
+remains an observation. A separate ACK of an already
+observed pending Cause clears within 12–13 Count of
+the pre-ACK stamp. The MI-masked and queued quiet controls
+have no pending Cause before that ACK.
+
+Both pinned emulator builds expose Cause.IP2 at the first
+sample after AI_LEN. Ares takes the admission exception at
+slot 1. Mupen misses it, and does take an exception when the
+same worker unmasks an already-pending MI.AI. The native
+receipts identify the exact core, firmware and loaded plugins.
+
+The 32-visit Default subset keeps early and late Cause,
+independent raw MI and AI_STATUS, masked and queued arms,
+the pending MI unmask, and reciprocal early/late ACK controls.
+Cold Default and warm ALL each passed all 1,408 rows with 257 expected
+skips and no unexpected results. The `500 423 501` replay passed. A
+targeted run after the SI overlay took 143.184 ms from command through
+test end, with 108.895 ms in the guest fixture. #422 passed in both
+full batches on the same ROM. The exact cartridges, ELF and reports
+are archived under the scored cold ROM hash.
+The full measured sweep takes 2.470 seconds per boot
+from entry through cleanup.
+
+[Fixture and decoder](../ai.md#ai-admission-causeip2-and-acknowledgement)
+
+
 ## Opening LEN and the first two refill beats
 
 Two independent direct SummerCart64 NTSC Expansion Pak boots passed
