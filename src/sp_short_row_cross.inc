@@ -179,6 +179,85 @@ static void rc_seed_source(void)
     dma_barrier();
 }
 
+static const struct rc_row *rc_at(unsigned visit, unsigned index)
+{
+    return &RC_ROWS[visit * RC_VISIT + (visit ? RC_VISIT - 1 - index : index)];
+}
+
+static bool rc_match(const struct rc_row *a, const struct rc_row *b)
+{
+    const struct pcr_clock *const x = &a->base.clock, *const y = &b->base.clock;
+    return a->ri_lo == b->ri_lo && a->ri_hi == b->ri_hi &&
+        !((a->base.ri_after ^ b->base.ri_after) & BANK) &&
+        overlap(x->release_lo - a->bank_hi, x->release_hi - a->bank_lo,
+                y->release_lo - b->bank_hi, y->release_hi - b->bank_lo) &&
+        overlap(x->load_lo - x->release_hi, x->load_lo - x->release_lo,
+                y->load_lo - y->release_hi, y->load_lo - y->release_lo) &&
+        overlap(x->release_lo - a->sp_prime_hi, x->release_hi - a->sp_prime_hi,
+                y->release_lo - b->sp_prime_hi, y->release_hi - b->sp_prime_hi) &&
+        overlap(x->release_lo - a->base.prime.hi, x->release_hi - a->base.prime.hi,
+                y->release_lo - b->base.prime.hi, y->release_hi - b->base.prime.hi);
+}
+
+static bool rc_score_cut(unsigned visit, unsigned phase)
+{
+    const unsigned first = phase * RC_HISTORIES * RC_ROLES;
+    const struct rc_row *const warm_cpu = rc_at(visit, first + RC_CPU);
+    const struct rc_row *const warm_sp = rc_at(visit, first + RC_SP);
+    const struct rc_row *const displaced_cpu = rc_at(visit, first + RC_CPU_COLD * RC_ROLES + RC_CPU);
+    const struct rc_row *const displaced_sp = rc_at(visit, first + RC_SP_COLD * RC_ROLES + RC_SP);
+    const int cpu_miss = load_delta(&displaced_cpu->base, &warm_cpu->base);
+    if (!rc_match(warm_cpu, displaced_cpu) || !rc_match(warm_sp, displaced_sp) ||
+        cpu_miss < 3 || cpu_miss > 4 || displaced_sp->base.polls != warm_sp->base.polls + 1)
+        return false;
+
+    const unsigned slots = rc_slots[phase];
+    if (slots == 88 || slots == 98)
+        return true;
+    int cpu_delta[RC_HISTORIES];
+    int sp_delta[RC_HISTORIES];
+    for (unsigned history = 0; history < RC_HISTORIES; ++history) {
+        const unsigned base = first + history * RC_ROLES;
+        const struct rc_row *const cpu = rc_at(visit, base + RC_CPU);
+        const struct rc_row *const sp_only = rc_at(visit, base + RC_SP);
+        const struct rc_row *const joint = rc_at(visit, base + RC_JOINT);
+        if (!rc_match(cpu, joint) || !rc_match(sp_only, joint))
+            return false;
+        cpu_delta[history] = load_delta(&joint->base, &cpu->base);
+        sp_delta[history] = (int)joint->base.polls - (int)sp_only->base.polls;
+    }
+    if (slots == 92)
+        return cpu_delta[RC_WARM] == 0 && cpu_delta[RC_SP_COLD] == 0 && cpu_delta[RC_CPU_COLD] == 0 &&
+            sp_delta[RC_WARM] == 2 && sp_delta[RC_SP_COLD] == 2 && sp_delta[RC_CPU_COLD] == 3;
+    if (slots == 94) {
+        const int follower = cpu_delta[RC_SP_COLD] - cpu_delta[RC_WARM];
+        return cpu_delta[RC_WARM] >= 7 && cpu_delta[RC_WARM] <= 8 && follower >= 3 && follower <= 4 &&
+            cpu_delta[RC_CPU_COLD] == 8 && sp_delta[RC_WARM] == 0 &&
+            sp_delta[RC_SP_COLD] == 0 && sp_delta[RC_CPU_COLD] == 0;
+    }
+    for (unsigned history = 0; history < RC_HISTORIES; ++history)
+        if (cpu_delta[history] < -1 || cpu_delta[history] > 1 || sp_delta[history])
+            return false;
+    return true;
+}
+
+static bool rc_score_words(unsigned visit)
+{
+    const unsigned offer = (accu_short_packet_rsp_offer - accu_short_packet_rsp);
+    for (unsigned i = RC_PRIMARY + RC_MARKS; i < RC_VISIT; i += 2) {
+        const struct rc_row *const solo = rc_at(visit, i), *const joint = rc_at(visit, i + 1);
+        const bool during = joint->base.slots == 92;
+        const uint32_t solo_word = joint->tap == 16 ? local_word(0) : source_word(0);
+        const uint32_t joint_word = during ? local_word(0) : solo_word;
+        if (!rc_match(solo, joint) || solo->word != solo_word || joint->word != joint_word)
+            return false;
+        if (during && joint->tap == 22 &&
+            joint->base.clock.load_lo - joint->base.clock.release_lo + 2 >= (offer + joint->tap) * 3 / 4)
+            return false;
+    }
+    return true;
+}
+
 static void run_row_cross(struct accu_result *result)
 {
     /* Both addressed NEC registers return the same DeviceId echo on
@@ -218,6 +297,13 @@ static void run_row_cross(struct accu_result *result)
             if (r->base.flags & (BAD_SETUP | BAD_SP | BAD_IRQ | BAD_DP))
                 goto done;
         }
+    for (unsigned visit = 0; visit < 2; ++visit) {
+        for (unsigned phase = 0; phase < RC_PHASES; ++phase)
+            if (!rc_score_cut(visit, phase))
+                REPORT.flags |= BAD_CROSSOVER;
+        if (!rc_score_words(visit))
+            REPORT.flags |= BAD_CROSSOVER;
+    }
 done:
     accu_exact(result, REPORT.flags, 0);
     if (!REPORT.flags)
