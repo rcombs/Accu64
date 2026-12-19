@@ -114,6 +114,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 aie1.z64 422
 python3 -B tools/check_ai_admission_epc.py capture.bin --check --raw
 ```
 
+[Original-console qualification](qualification/ai.md#cpu-exception-after-an-idle-ai_len-store)
+
 ## Disabled descriptor setup for #380
 
 The retrace test requires halted SP and an idle AI. It brackets

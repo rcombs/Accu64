@@ -312,6 +312,71 @@ with the write-order verdict. The addressed handoff SHA-256 is
 
 [Fixture and decoder](../ai.md#bitrate-write-order-at-first-dacrate-programming)
 
+## CPU exception after an idle AI_LEN store
+
+AIE1 (#422) checks CPU delivery separately from the raw MI.AI
+admission witness. The N64 uses 256-byte silent descriptors at
+DACRATE 1520 and BITRATE 15, with scanout stopped. Two reciprocal
+orders run five Count-read slots with unmasked empty, masked
+empty, and unmasked queued offers. The queued arm acknowledges
+the first admission while its descriptor stays active.
+
+The warmed AI_LEN store is at `0x801A8880`. The Count read
+occupies slot 1 through 5. On both calibration boots all 20
+unmasked idle interrupts restart at slot 21 or 22
+(`0x801A88D4` or `0x801A88D8`), after every tested Count read.
+Cause reports IP2 with BD clear. The vector delay-slot Count
+is +14…+15, the raw MI read is bracketed at +23…+30, and the
+first resumed Count is +51…+52 relative to the pre-store Count.
+Entry to resumed instruction is 37 Count with this handler.
+
+The successor stamp across all treatments takes 1 Count at
+zero NOPs, 1–2 at one NOP, 2 at two NOPs, 2–3 at three and
+3 at four. The enabled-minus-control contrasts are within one
+Count in both orders. The masked idle arm retains raw MI.AI.
+The queued arm retains BUSY and FULL without AI pending inside
+the runway. Neither control enters the handler. The unmasked
+handler witnesses and clears MI.AI, samples Count at the first
+resumed instruction, and replays the saved EPC.
+
+The ROM checks FIFO, IRQ, Cause and resume guards before scoring
+the opening Count, restart slot, vector entry, handler span
+and paired timing. Report values use CPU clocks. The Count
+checks use two clocks per tick, while each straight-line EPC
+slot represents one issue clock of the warmed runway. Raw Count
+timestamps and EPC remain independent in the packet.
+
+On the pinned ares integration every first idle interrupt
+restarts at slot 1, with the Count successor still unexecuted.
+Its entry is +2 Count on the calibration image and the measured
+successor includes the handler. The pinned Mupen integration
+asserts raw MI.AI without taking an exception in the measured
+runway. Its Count successor stays within the physical control
+range. These are synthetic instruction boundaries and provide
+no precise timestamp of the AI_LEN bus acceptance.
+
+The calibration cartridge SHA-256 is
+`23a7838ac7a476cfaaea23f7982ad52c26d8bf0d6c0cb6d3a79cf0f4c547ec76`.
+The archive is indexed by the scored cold scope SHA-256
+`570d4650770b003d8e5de7230d9dd7e4620866471345232fb92556e783b7116c`.
+Both scored cold runs repeat the EPC and Count windows and pass all
+30 visits. Cold Default and warm ALL on the rebased cartridge
+`6e8aaeb454687df0a30af9cec12b075d77f1034f97f2ad7de0b563a1fbe8c1ba`
+pass all 1,407 rows with 257 expected skips per suite and no
+unexpected results. The `500 422 501` reordered check passes
+after switching from the SI overlay. A targeted run from SI takes
+142.529 ms from the USB command through the test end, including the
+overlay load and cleanup. The retained guest interval is 111.100 ms.
+Its entry-to-resume span is 37–38 Count. EPC spans slots 21–22
+and vector entry spans +14…+15 Count. The qualification record retains
+the full transcripts and both identical USB copies of the targeted
+packet.
+
+The addressed handoff SHA-256 is
+`e3f6f2aa183eb8c2d5701634f99677278c3554679554a9edf786b3802d493db2`.
+
+[Fixture and decoder](../ai.md#cpu-delivery-after-ai_len)
+
 ## Opening LEN and the first two refill beats
 
 Two independent direct SummerCart64 NTSC Expansion Pak boots passed
