@@ -399,6 +399,39 @@ python3 -B tools/check_ai_idle_refill.py capture.bin --check
 
 [Console qualification](qualification/ai.md#idle-refill-across-a-scanline)
 
+## LEN phase after restarting a drained FIFO
+
+`RUN 1402 00000005` selects ART1. A silent 64-byte primer drains before
+the restart. The DAC stays enabled at DACRATE 1520 and BITRATE 22.
+With quiet progressive NTSC timing, the first train offer moves
+through five offsets spanning 1,465 CP0 Count, about one stereo sample.
+The remaining offers have fixed offsets from their assigned retraces.
+The final offer is 16,384 Count later within its retrace to leave
+room for the late LEN cut. The two visits reverse the offset and
+grouping order.
+
+Both trains play the same 32,384 bytes from the same RDRAM range.
+One makes 15 offers at consecutive
+retraces. The other groups adjacent descriptors into eight offers
+two retraces apart. The sampler brackets the same cumulative LEN
+positions in both, including 328 to 320 bytes remaining in descriptor
+14 of the original train. It records the actual LEN store and beam,
+the preceding pair of raw STATUS reads, and each raw MI.AI promotion
+and ACK. During the LEN cut, the fixed scratch sampler reads only
+AI_LEN and keeps the endpoints in registers.
+
+Separate idle arms take AIS2-style STATUS pairs immediately before
+and after a same-value DACRATE rewrite or a sham at two retrace
+offsets. These arms run after the trains. The packet retains the
+full STATUS words and the tool reports modulo-divider phase shifts.
+The guest checks acceptance, uninterrupted queue service, promotion
+count and ACK, exact eight-byte transitions and PCM guards.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 art1.z64 1402 00000005
+python3 -B tools/check_ai_restart_train.py capture.bin --check --summary
+```
+
 ## DACRATE and sample clock
 
 Both automatic batch modes run the descriptor/interrupt checks 400–411,
