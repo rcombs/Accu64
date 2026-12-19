@@ -110,7 +110,23 @@ def pair(a, b):
 
 
 def qualified(pairing):
-    return all(pairing[key] for key in ("refresh_match", "opening_overlap", "release_overlap", "prime_opening_overlap", "prime_spacing_overlap"))
+    return all(pairing[key] for key in ("refresh_match", "final_bank_match", "opening_overlap",
+                                       "release_overlap", "prime_opening_overlap", "prime_spacing_overlap"))
+
+
+def follower_contrast(history, group):
+    """Subtract the warm overlap cost from the displaced overlap cost."""
+    follower = "cpu-only" if history == "sp-displaced" else "sp-only"
+    cold = pair(group[history, "joint"], group[history, follower])
+    warm = pair(group["warm", "joint"], group["warm", follower])
+    same = pair(group[history, "joint"], group["warm", "joint"])
+    result = dict(follower=follower, matched=all(map(qualified, (cold, warm, same))))
+    if follower == "cpu-only":
+        result["additional_cpu_count"] = cold["cpu"] - warm["cpu"]
+    else:
+        result["additional_busy_polls"] = cold["polls"] - warm["polls"]
+        result["additional_irq_count"] = difference(cold["irq"], warm["irq"])
+    return result
 
 
 def differences(packet):
@@ -142,7 +158,12 @@ def differences(packet):
                 warm = group.get(("warm", penalty_role))
                 if active and warm:
                     cell["displaced_solo_minus_warm_solo"] = pair(active, warm)
-                cell["joint_minus_warm_joint"] = pair(joint, group["warm", "joint"])
+                warm_joint = group.get(("warm", "joint"))
+                if warm_joint:
+                    cell["joint_minus_warm_joint"] = pair(joint, warm_joint)
+                follower = "cpu-only" if history == "sp-displaced" else "sp-only"
+                if solo_cpu and warm_joint and ("warm", follower) in group:
+                    cell["follower_minus_warm_overlap"] = follower_contrast(history, group)
             results.append(cell)
     return results, markers
 
@@ -168,8 +189,13 @@ def summarize(packet):
         matched = [p for p in pairs if qualified(p)]
         solo[history] = dict(comparisons=len(pairs), matched=len(matched), signed=band(p[metric] for p in matched),
                              all=band(p[metric] for p in pairs))
+    word_controls = [
+        dict(visit=r["visit"], slots=r["slots"], tap=r["tap"], values=r["displaced_solo_minus_warm_solo"]["word"],
+             matched=qualified(r["displaced_solo_minus_warm_solo"]))
+        for r in diffs if r["tap"] and r["history"] == "sp-displaced" and "displaced_solo_minus_warm_solo" in r
+    ]
     return dict(sha256=packet["sha256"], complete=packet["complete"], flags=packet["flags"],
-                raw_bands=bands, solo=solo, markers=markers, comparisons=diffs,
+                raw_bands=bands, solo=solo, sp_solo_word_controls=word_controls, markers=markers, comparisons=diffs,
                 flagged_rows=[r for r in packet["rows"] if r["flags"]])
 
 
