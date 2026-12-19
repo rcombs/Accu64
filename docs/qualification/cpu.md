@@ -4173,3 +4173,96 @@ passed both cold Default and warm ALL. Each reported 1,412 rows and
 257 expected skips, with zero failures or changed verdicts. The
 standalone warm rerun also passed all 80 visits. The host suite
 completed 179 tests with 10 optional skips.
+
+## Same-index SW allocation and LW return
+
+XDS1 (#2439) holds A at physical `0x1baaf0`. B is either
+`0x1bcaf0` at +8 KiB in the same region, or `0x206af0` across
+the 2 MiB boundary. The three lines use the same cache index and
+have equal offsets within their 2 KiB rows. Each visit primes A
+and then B, with either a clean B line or an extra hit store to B.
+The program reuses the same fixed cached store PC in all treatments.
+For each gap, the successor LW and adjacent independent resident LW
+also use matching PCs across placement and state.
+
+The isolated cut closes immediately after SW A. The pair cut
+closes after the independent resident LW. It varies zero, four,
+and 24 intervening slots between SW A and LW B. The eight-iteration
+train compensates the gap with idle slots and retains its loop
+length. The dirty train restores the initial state through a hit
+store to B at the fixed redirty slot. Both trains have at least
+36 slots between the final LW pair and the redirty slot.
+
+The [VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+and [§11.7](https://hack64.net/docs/VR43XX.pdf#page=281) describe
+write-buffer use when a store or load evicts a dirty line.
+Three Count reads at each edge recover both half-phases as in
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164). The cuts
+measure the CPU path. TagLo, returned values, ordered backing
+words, and final flush guards verify the replacement. The sampler
+reads backing through KSEG1 before returning to code that could
+displace the resident line.
+
+Enabled NTSC VI runs with H_START closed and refresh left enabled.
+The sampler records an actual half-line edge and opens at a
+programmed Count phase. It takes the next adjacent edge after
+warming, including when setup crosses a field. Patching changed
+instructions reduced the missed-line intervals in the fixed-line
+pilot. The pilot packets retain the long intervals and drained
+AI buffers that led to acquiring the actual edge.
+
+A resident hit SW replaces the first idle slot in the four-slot
+control. With an Expansion Pak, two independent cold walks from
+`0x6265c0` and `0x626dd0` precede the Count opening in separate
+visits. The packet brackets those walks and preserves the interval
+to the measured SW. The secondary AI visits check a live silent
+queue around the cuts. The scored absolute and signed bands use
+quiet matched visits. Walker and AI timing remains in the raw
+packet with their functional checks.
+
+Run #2439 from Default or use `RUN 2439` for a standalone capture.
+Select cold autostart with
+`python3 tools/scope_mailbox.py select accu64.z64 xds1.z64 2439 0`.
+Decode either packet with
+`python3 tools/check_cross_dirty_store.py capture.bin`.
+
+Both independent NTSC SummerCart64 cold boots pass all 336 visits and
+the in-ROM timing score. At the four-slot dirty cut, all 16 openings per
+placement intersect their corresponding native Count brackets.
+
+| Placement | First SW | Four-slot SW/LW pair | Eight-iteration train |
+| --- | ---: | ---: | ---: |
+| Same region | 46–47 | 106–107 | 1,611–1,613 |
+| Across 2 MiB | 39–40 | 91–92 | 1,513–1,515 |
+
+These are absolute CPU clocks. At four slots, dirty B adds 10–11
+clocks to the pair at either placement. It adds 92–95 clocks to the
+local train and 73–76 across 2 MiB. At 24 slots, the dirty-minus-clean
+train contrast is −70 locally and zero across the boundary.
+The resident gap store preserves the quiet four-slot pair and train
+contrasts on the matched visits. The ordered B and A backing
+observations and the final flush witnesses pass in both placements.
+
+Both selected native stacks deliver all 336 functional visits. At
+four slots, the selected ares pair is +3…+4 CPU clocks locally and
+−1…0 across 2 MiB. Its signed train results are +44…+46 and
+−10…−8 respectively. Selected Mupen gives +15…+16 and +21…+22
+for the pair, and +148…+150 and +55…+57 for the train.
+
+| XDS1 artifact | SHA-256 |
+| --- | --- |
+| Cold mailbox ROM | `2c79ab9a7544aebba29880e0f1af7e127a44830c4446b6181636c0b7f4bcbb09` |
+| Cold A packet | `b93045daae0479e5b3d38afe170938ba6bf599d85d12e1f512d8ad37d20e71ba` |
+| Cold B packet | `9abe7f32091db0b79e3d567929e695aeadd8e8f73f644d4d64e290f0fd3e5c21` |
+
+The packets, exact selected lock, and signed comparisons are in
+Accu64Validation under the cold mailbox ROM SHA-256.
+
+The combined release ROM
+`c52f5ed505c1c56e72b2336b430faed899b813d113ad2d972487b035312b1e86`
+passed cold Default and warm ALL with 1,414 rows and 257 expected
+skips per batch. The reordered `2413 2438 2439` replay and standalone
+XDS1 run passed. The standalone took 126.162 ms through the USB
+test-end marker. The archive retains the same-ROM reports and
+the controls for the [LoadBlock](rdp-texture.md#refresh-phase-at-start)
+and [PI return](memory.md#pi-offer-phase-control) timing repairs.

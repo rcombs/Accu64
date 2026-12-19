@@ -7191,8 +7191,12 @@ caller assembles the arm report after timing ends. Each cut brackets
 CURRENT itself before reading END, STATUS, MI and TMEM for context.
 Between cuts it polls CURRENT alone, at 32 Count near expected completion.
 MI.DP stays latched until ACK, so the fixed cuts and the pre-FullSync
-sample can detect an early interrupt. The version 3 packet and timing
-bounds are unchanged. The v4 reference keeps the
+sample can detect an early interrupt. Before START, the warmed program
+waits for a refresh BANK transition and opens at a prescribed age.
+The forward passes use 1,024 Count. The reverse passes use 512 and
+1,536 Count. Packet version 4 records the BANK sample, edge Count and
+pre-START Count for each arm. The program performs all RI reads
+before START. The timing bounds remain those of the v4 reference, which keeps the
 original brackets and uses a separate terminal floor for the 2 KiB
 NOP pair when the single-upload prefix is drained and the repeated
 prefix has exactly 1,520 unread bytes before the final END. It

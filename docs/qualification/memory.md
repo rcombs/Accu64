@@ -133,6 +133,22 @@ expected skips, with no failures or verdict changes. The reordered
 samples, including the warm repeat on the same unmodified release ROM.
 The host suite completed 179 tests with 10 optional skips.
 
+### PI offer phase control
+
+A later reordered replay completed all 576 visits with the same
+payload and IRQ witnesses. Two fresh independent triple reads took
+73 and 74 CPU clocks in a cohort whose other two visits took 70.
+Those two longer visits crossed an RI BANK change. The fresh-to-aged
+and immediate-use comparisons failed for that cohort.
+
+The warmed sampler now waits for an RI BANK edge before the PI
+offer. The version 2 packet retains the edge Count and BANK word.
+The independent cold control placed every offer 516–517 Count
+after the observed edge. The fresh and aged ACK-to-open brackets
+remained 36–39 and 226–231 Count. Every triple read returned to the
+existing 69–70 and 70–71 CPU-clock bands. The timing bounds and
+the offer, ACK, and read PCs remain the same.
+
 ## SHP1 halfword write allocation
 
 Two independent NTSC SummerCart64 ROM-direct cold boots with an

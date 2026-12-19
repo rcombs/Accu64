@@ -372,6 +372,26 @@ The diagnostic packets, original cold suite and corrected
 qualification are retained in
 `Accu64Validation/runs/ade069223ec93ce1270fd630e71cada1f974d55a4c1ab24763612f666eb20ab9/`.
 
+### Refresh phase at START
+
+A warm XDS1 landing run completed every #1464 data and schedule
+check. The repeated 2 KiB PipeSync arm's extra unread bytes at the
+last cursor cut were +1,384, +1,296, +1,456 and +1,384 across the
+four passes. Its median was 72 bytes below the +1,456-byte floor.
+Current main passed both batches with the same installed sampler.
+An independent cold visit on the candidate also measured +1,296 at
+the same read bracket as a low warm visit.
+
+Two cold controls varied the launch age from the observed RI BANK
+transition and preserved the END schedule and all four cursor
+cuts. Programmed ages of 512, 1,024 and 1,536 Count produced
++1,456, +1,536 and +1,456 unread bytes on both boots. Moving only
+the final CURRENT read earlier still produced below-floor visits.
+The scored fixture now anchors each launch before START. The
+four passes use programmed ages of 1,024, 512, 1,024 and 1,536
+Count. Packet version 4 records the edge and opening. The cursor
+and terminal reference bounds are unchanged.
+
 ### Two-upload END spacing
 
 Two independent direct SummerCart64 NTSC boots of ROM

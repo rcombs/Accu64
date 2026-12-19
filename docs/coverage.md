@@ -176,6 +176,7 @@ until it has been run under those conditions.
 | 1531 | [CPU response to a DPC CURRENT read](rdp.md#cpu-response-to-a-dpc-current-read) | On-demand cached-issuer read latency, six phase positions, independent CPU and RSP cursor cuts, with mapped fetch and SP DMA controls |
 | 2437 | [Warm doubleword loads and context return](qualification/cpu.md#warm-doubleword-loads-and-context-return) | Exact CPU-clock LD, LW and NOP throughput, load-use and same-destination pairs, and a fixed-PC EPC/Status restore crossover |
 | 2438 | [PI register returns after completion and ACK](qualification/memory.md#pi-register-returns-after-completion-and-ack) | Separate PI address and status reads, consecutive restart reads, MI and no-read controls, immediate-use pairs, and six fixed-PC Count phases |
+| 2439 | [Same-index SW allocation and LW return](qualification/cpu.md#same-index-sw-allocation-and-lw-return) | Local and cross-2-MiB dirty replacement, isolated store and pair cuts, eight-iteration trains, and live backing and flush witnesses |
 
 The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
 integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations
