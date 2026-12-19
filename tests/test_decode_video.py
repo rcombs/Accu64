@@ -9,9 +9,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import zlib
 
-from tools import decode, decode_video, optical_neighbors
+from tools import decode, decode_video, optical_calibration, optical_neighbors
 from tools.optical_phase import average_frames, opposite_pair
 from tools.optical_recovery import RepeatedGrid, _recover_packet
 
@@ -127,6 +128,42 @@ class VideoDecodeTests(unittest.TestCase):
         pages[0] = packet(generation=2, pages=4)
         with self.assertRaisesRegex(ValueError, "generation"):
             decode.optical_pages(frame(pages))
+
+    @unittest.skipIf(optical_calibration.np is None, "requires NumPy")
+    def test_hue_calibration_validates_the_whole_trace_before_recovery(self):
+        calibration = optical_calibration
+        np = calibration.np
+        raw = bytes(range(256)) * 2
+        known = {page: raw[page * calibration.CHUNK:(page + 1) * calibration.CHUNK]
+                 for page in range(4)}
+
+        for wrong_checksum in (False, True):
+            with self.subTest(wrong_checksum=wrong_checksum):
+                checksum = zlib.crc32(raw) ^ int(wrong_checksum)
+                layout = calibration.TraceLayout(34, checksum, len(raw), len(raw), False, 4)
+                actual = calibration.labels(layout, 0, known)
+                # Give each symbol a distinct color and vary brightness
+                # between the two exposures.
+                colors = np.column_stack((24 + 12 * np.arange(16),
+                                          60 + 9 * (np.arange(16) ^ 7),
+                                          100 + 4 * np.arange(16))).astype(np.uint8)
+                samples = np.broadcast_to(colors[actual, :, None, None], (4800, 3, 7, 18))
+                screen = calibration.ScreenSamples()
+                screen.add(samples - 1)
+                screen.add(samples + 1)
+                collector = decode_video.Collector()
+                for page in (0, 2, 3):
+                    data = layout.header(page) + known[page]
+                    collector.add_trace(decode.decode(data + zlib.crc32(data).to_bytes(4, "big")))
+                recovery = calibration.HueTraceCalibration()
+                recovery.windows[layout.identity] = (4.0, 4.2)
+                with patch.object(calibration, "sample_trace", return_value={0: screen}):
+                    recovered = list(recovery.recover(collector.traces, lambda *_: (), 640, 480, 5))
+                if wrong_checksum:
+                    self.assertEqual(recovered, [])
+                else:
+                    self.assertEqual([p["page"] for p in recovered], [1])
+                    self.assertEqual(bytes.fromhex(recovered[0]["payload"]), known[1])
 
     def test_missing_pages_and_distinct_generations(self):
         collector = decode_video.Collector()

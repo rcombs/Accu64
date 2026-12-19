@@ -18,10 +18,12 @@ import zlib
 
 if __package__:
     from . import decode as codec
+    from .optical_calibration import HueTraceCalibration
     from .optical_phase import Carrier, PhaseFrames, average_frames
     from .optical_recovery import RepeatedGrid, _packet_size
 else:
     import decode as codec
+    from optical_calibration import HueTraceCalibration
     from optical_phase import Carrier, PhaseFrames, average_frames
     from optical_recovery import RepeatedGrid, _packet_size
 
@@ -210,6 +212,36 @@ def read_frame(stream, size):
     return bytes(data)
 
 
+def video_frames(source, pixels, *, fps=None, window=None):
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-noautorotate"]
+    if window is not None:
+        first, last = window
+        command.extend(("-ss", str(first)))
+    command.extend(("-i", str(source), "-map", "0:v:0"))
+    if window is not None:
+        command.extend(("-t", str(last - first)))
+    if fps is not None:
+        command.extend(("-vf", f"fps={fps}:start_time=0"))
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen([*command, "-pix_fmt", "yuvj444p", "-f", "rawvideo", "-"],
+                                   stdout=subprocess.PIPE, stderr=errors)
+        try:
+            while (data := read_frame(process.stdout, 3 * pixels)) is not None:
+                yield data
+            if process.wait() != 0:
+                errors.seek(0)
+                raise ValueError("FFmpeg failed: " + errors.read().decode(errors="replace").strip())
+        finally:
+            process.stdout.close()
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
 def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False, datamatrix=False):
     probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
                             "-show_entries", "stream=width,height", "-of", "json", str(source)],
@@ -231,6 +263,7 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False, dat
     repeated = RepeatedGrid()
     phase = PhaseFrames(width, height)
     screen_pages = {}
+    calibration = HueTraceCalibration() if recover and trace_dir is not None else None
 
     def finish_screen():
         nonlocal repeated, phase
@@ -252,111 +285,101 @@ def decode_video(source, fps=1, grid=None, *, trace_dir=None, recover=False, dat
         repeated = RepeatedGrid()
         phase = PhaseFrames(width, height)
         screen_pages.clear()
-    with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-noautorotate",
-                                    "-i", str(source), "-map", "0:v:0", "-vf",
-                                    f"fps={fps}:start_time=0", "-pix_fmt", "yuvj444p",
-                                    "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stderr=errors)
-        try:
-            pixels = width * height
-            while (data := read_frame(process.stdout, 3 * pixels)) is not None:
-                luma = data[:pixels]
-                if datamatrix:
-                    try:
-                        decoded = codec.photograph(Image.frombytes("L", (width, height), luma))
-                    except ValueError:
-                        pass
-                    else:
-                        for page in decoded if isinstance(decoded, list) else [decoded]:
-                            collector.add(page, frames / fps)
-                        valid += 1
-                    frames += 1
-                    continue
-                if grid is None:
-                    try:
-                        planes = (luma, data[pixels:2 * pixels], data[2 * pixels:])
-                        if recover:
-                            votes = []
-                            offsets, payload = codec.optical_grid.unpack(planes, width, height, votes=votes)
-                            if not repeated.same_screen(offsets, payload):
-                                finish_screen()
-                            repeated.add(offsets, payload, votes, frames / fps)
-                            if len(votes[0]) == 16:
-                                phase.add(planes)
-                            pages = recovery_frame_pages(planes, width, height, offsets, payload)
-                            screen_pages.update((page_key(p), p) for p in pages)
-                            if len(screen_pages) >= len(offsets):
-                                phase.frames.clear()
-                        else:
-                            pages = codec.packed_optical_pages(planes, width, height)
-                    except ValueError:
-                        pass
-                    else:
-                        for page in pages:
-                            collector.add(page, frames / fps)
-                        valid += 1
-                        frames += 1
-                        continue
-                frame = GrayFrame(luma, width, height)
-                trace_pages = set()
-                trace_expected = 4
-                candidates = [*trace_grids, *([cached_grid] if cached_grid else [])]
-                if grid is None:
-                    # Reacquire after a crop, scale, or input-mode change.
-                    candidates = iter_candidates(candidates, frame, fullscreen=trace_dir is not None)
-                detected = {}
-                best_count = 0
-                for candidate in candidates:
-                    try:
-                        pages = codec.optical_pages(frame, *candidate)
-                    except ValueError:
-                        continue
-                    if pages[0].get("type") == "trace":
-                        if trace_dir is not None:
-                            page = pages[0]
-                            if not trace_pages:
-                                trace_grids = stacked_grids(candidate, page["page"] % 4)
-                                trace_expected = min(4, page["pages"] - page["page"] // 4 * 4)
-                            collector.add(page, frames / fps)
-                            trace_pages.add(page["page"])
-                            if len(trace_pages) == trace_expected:
-                                break
-                        continue
-                    if len(pages) > best_count:
-                        cached_grid = candidate
-                        best_count = len(pages)
-                    anchor = pages[0]
-                    if anchor.get("type") in ("summary", "trace_identity"):
-                        detected = {None: anchor}
-                        break
-                    for page in pages:
-                        detected.setdefault((page["generation"], page["page"]), page)
-                    start = anchor["page"] // codec.GRID_STACK_PAGES * codec.GRID_STACK_PAGES
-                    count = min(codec.GRID_STACK_PAGES, anchor["pages"] - start)
-                    if all((anchor["generation"], i) in detected for i in range(start, start + count)):
-                        break
-                if recover and (detected or trace_pages) and repeated.samples:
-                    finish_screen()
-                if detected:
-                    for page in detected.values():
-                        collector.add(page, frames / fps)
-                if detected or trace_pages:
-                    valid += 1
+    pixels = width * height
+    for data in video_frames(source, pixels, fps=fps):
+        luma = data[:pixels]
+        if datamatrix:
+            try:
+                decoded = codec.photograph(Image.frombytes("L", (width, height), luma))
+            except ValueError:
+                pass
+            else:
+                for page in decoded if isinstance(decoded, list) else [decoded]:
+                    collector.add(page, frames / fps)
+                valid += 1
+            frames += 1
+            continue
+        if grid is None:
+            try:
+                planes = (luma, data[pixels:2 * pixels], data[2 * pixels:])
+                if recover:
+                    votes = []
+                    offsets, payload = codec.optical_grid.unpack(planes, width, height, votes=votes)
+                    if not repeated.same_screen(offsets, payload):
+                        finish_screen()
+                    repeated.add(offsets, payload, votes, frames / fps)
+                    if len(votes[0]) == 16:
+                        phase.add(planes)
+                        if calibration is not None:
+                            calibration.observe(offsets, payload, frames / fps)
+                    pages = recovery_frame_pages(planes, width, height, offsets, payload)
+                    screen_pages.update((page_key(p), p) for p in pages)
+                    if len(screen_pages) >= len(offsets):
+                        phase.frames.clear()
+                else:
+                    pages = codec.packed_optical_pages(planes, width, height)
+            except ValueError:
+                pass
+            else:
+                for page in pages:
+                    collector.add(page, frames / fps)
+                valid += 1
                 frames += 1
-            if recover:
-                finish_screen()
-            if process.wait() != 0:
-                errors.seek(0)
-                raise ValueError("FFmpeg failed: " + errors.read().decode(errors="replace").strip())
-        finally:
-            process.stdout.close()
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                continue
+        frame = GrayFrame(luma, width, height)
+        trace_pages = set()
+        trace_expected = 4
+        candidates = [*trace_grids, *([cached_grid] if cached_grid else [])]
+        if grid is None:
+            # Reacquire after a crop, scale, or input-mode change.
+            candidates = iter_candidates(candidates, frame, fullscreen=trace_dir is not None)
+        detected = {}
+        best_count = 0
+        for candidate in candidates:
+            try:
+                pages = codec.optical_pages(frame, *candidate)
+            except ValueError:
+                continue
+            if pages[0].get("type") == "trace":
+                if trace_dir is not None:
+                    page = pages[0]
+                    if not trace_pages:
+                        trace_grids = stacked_grids(candidate, page["page"] % 4)
+                        trace_expected = min(4, page["pages"] - page["page"] // 4 * 4)
+                    collector.add(page, frames / fps)
+                    trace_pages.add(page["page"])
+                    if len(trace_pages) == trace_expected:
+                        break
+                continue
+            if len(pages) > best_count:
+                cached_grid = candidate
+                best_count = len(pages)
+            anchor = pages[0]
+            if anchor.get("type") in ("summary", "trace_identity"):
+                detected = {None: anchor}
+                break
+            for page in pages:
+                detected.setdefault((page["generation"], page["page"]), page)
+            start = anchor["page"] // codec.GRID_STACK_PAGES * codec.GRID_STACK_PAGES
+            count = min(codec.GRID_STACK_PAGES, anchor["pages"] - start)
+            if all((anchor["generation"], i) in detected for i in range(start, start + count)):
+                break
+        if recover and (detected or trace_pages) and repeated.samples:
+            finish_screen()
+        if detected:
+            for page in detected.values():
+                collector.add(page, frames / fps)
+        if detected or trace_pages:
+            valid += 1
+        frames += 1
+    if recover:
+        finish_screen()
+    if calibration is not None:
+        def native_frames(first, last):
+            return video_frames(source, pixels, window=(first, last))
+
+        for chunk in calibration.recover(collector.traces, native_frames, width, height, fps):
+            collector.add_trace(chunk)
     trace_headers = [
         {"id": test_id, "crc32": f"{crc:08x}", "bytes": size, "identity": identity}
         for (test_id, crc, size), identities in sorted(collector.trace_identities.items())
