@@ -210,7 +210,7 @@ static PDT_CODE unsigned pdt_block_flags(const struct pdt_packet *p, const struc
             b->raw.hi - b->raw.lo > 64 || b->raw.lo - b->issue.hi > PDT_WAIT ||
             b->recognition.lo - b->raw.hi > 128)
             flags |= BAD_DELIVERY;
-    } else if (b->raw.lo || b->raw.hi || (b->cause & 0xff7cu) != CAUSE_IP2 ||
+    } else if (b->raw.lo || b->raw.hi || (b->cause & 0x47cu) != CAUSE_IP2 ||
                (b->entry_sr & 0xff07u) != (CAUSE_IP2 | 3u) ||
                b->epc < p->spin || b->epc >= p->spin_end || b->reg_errors ||
                b->entry - b->issue.hi > PDT_WAIT || b->context - b->entry > 4096 ||
@@ -303,9 +303,82 @@ static PDT_CODE void pdt_measure(const struct pdt_packet *p, struct pdt_arm *a)
     a->elapsed = TICKS_READ() - begin;
 }
 
+struct pdt_band { int32_t lo, hi; };
+
+static inline struct pdt_band pdt_subtract(struct bracket later, struct bracket earlier)
+{
+    return (struct pdt_band){
+        (int32_t)(later.lo - earlier.hi), (int32_t)(later.hi - earlier.lo),
+    };
+}
+
+static inline struct pdt_band pdt_arrival(const struct pdt_block *b, bool held)
+{
+    return pdt_subtract(held ? b->raw : (struct bracket){b->entry, b->entry}, b->issue);
+}
+
 static PDT_CODE void pdt_grade(struct accu_result *result, struct pdt_packet *p)
 {
+    for (unsigned i = 0; !p->flags && i < p->complete; ++i) {
+        struct pdt_arm *const a = &p->arms[i];
+        const unsigned base = a->visit * PDT_MODES;
+        const struct pdt_arm *const held = &p->arms[base + (a->visit ? PDT_MODES - 1 - PDT_HELD : PDT_HELD)];
+        const struct pdt_band phase = pdt_subtract(a->time.blocks[0].issue, a->time.edge);
+        const struct pdt_band reference = pdt_subtract(held->time.blocks[0].issue, held->time.edge);
+        if (a->time.beam != held->time.beam || phase.lo > reference.hi || reference.lo > phase.hi) {
+            a->flags |= PDT_FAIL_MATCH;
+            p->flags |= PDT_FAIL_MATCH;
+        }
+    }
     accu_exact(result, p->flags, 0);
+    if (p->flags)
+        return;
+
+    /* The first offer shares the physical beam gate. Later offers retain
+       their own Count brackets because handler work shifts the next launch.
+       Console calibration and bracket margins are in qualification/memory. */
+    static const struct pdt_band arrivals[PDT_CHUNKS] PDT_DATA = {
+        {36550, 36595}, {36530, 36636}, {36539, 36655}, {10502, 10578},
+    };
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct pdt_arm *const a = &p->arms[i];
+        const unsigned base = a->visit * PDT_MODES;
+        const struct pdt_arm *const h = &p->arms[base + (a->visit ? PDT_MODES - 1 - PDT_HELD : PDT_HELD)];
+        const struct pdt_arm *const warm = &p->arms[base + (a->visit ? PDT_MODES - 1 - PDT_WARM : PDT_WARM)];
+        const bool held = a->mode == PDT_HELD;
+        const struct pdt_band arrival = pdt_arrival(&a->time.blocks[0], held);
+        const struct pdt_band raw = pdt_arrival(&h->time.blocks[0], true);
+        ACCU_TIMING_WINDOW(pdt_subtract(a->time.blocks[0].issue, a->time.edge), (struct pdt_band){553, 595});
+        if (!held)
+            accu_timing_overlaps(arrival.lo - raw.hi, arrival.hi - raw.lo, -12, 12);
+        for (unsigned b = 0; b < PDT_CHUNKS; ++b) {
+            const struct pdt_block *const sample = &a->time.blocks[b];
+            const bool cold_i = b == 0 && a->mode == PDT_I_CONFLICT;
+            const bool cold_d = b == 0 && a->mode == PDT_D_DIRTY;
+            const struct bracket resume = {sample->resume, sample->resume};
+            const struct pdt_band io = pdt_arrival(sample, held);
+            const struct pdt_band service = pdt_subtract(sample->ack, sample->recognition);
+            const struct pdt_band depart = pdt_subtract(resume, sample->ack);
+            accu_timing_overlaps(io.lo, io.hi, arrivals[b].lo, arrivals[b].hi);
+            accu_timing_in_range(sample->recognition.hi - sample->recognition.lo, cold_d ? 10 : 5, cold_d ? 14 : 8);
+            accu_timing_overlaps(service.lo, service.hi, cold_i ? 36 : 14, cold_i ? 48 : 28);
+            accu_timing_overlaps(depart.lo, depart.hi, held ? 12 : cold_i ? 132 : 24, held ? 16 : cold_i ? 139 : 29);
+            if (!held) {
+                const uint32_t saved = sample->context - sample->entry;
+                accu_timing_in_range(saved, cold_i ? 85 : cold_d ? 548 : 17, cold_i ? 91 : cold_d ? 564 : 19);
+                accu_timing_in_range(sample->resume - sample->eret, 2, 3);
+                if (cold_i || cold_d) {
+                    const struct pdt_block *const control = &warm->time.blocks[0];
+                    const int32_t cost = saved - (control->context - control->entry);
+                    accu_timing_in_range(cost, cold_i ? 66 : 528, cold_i ? 74 : 548);
+                }
+            }
+            if (b + 1 < PDT_CHUNKS)
+                ACCU_TIMING_WINDOW(pdt_subtract(a->time.blocks[b + 1].issue, resume),
+                                   (struct pdt_band){held ? 90 : 108, held ? 97 : 116});
+        }
+    }
+    accu_timing_finish(result);
 }
 
 static PDT_CODE void pdt_run(struct accu_result *result, bool full)
@@ -356,6 +429,8 @@ static PDT_CODE void pdt_run(struct accu_result *result, bool full)
         }
     }
     const bool armed = pdt_saved.armed;
+    if (armed && ((*mi & MI_PI) || (pi[REG_STATUS] & 15)))
+        p->flags |= BAD_LATE_IRQ;
     pdt_restore();
     if (armed) {
         for (unsigned i = 0; i < 3; ++i)
