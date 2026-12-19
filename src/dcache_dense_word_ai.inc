@@ -24,7 +24,9 @@ static const struct dwa_cell {
     {64, DWA_LONG, DWA_SINGLE}, {64, DWA_SHORT, DWA_FULL}, {1600, DWA_SHORT, DWA_FULL},
 };
 enum { DWA_CELLS = sizeof dwa_cells / sizeof *dwa_cells, DWA_ROWS = 8 * DWA_CELLS };
-static const uint8_t dwa_default[] DWA_DATA = {0, 4};
+/* The same offer phase opens at a different point in the AI cycle at
+   the compact visible anchor. Use its later crossing control. */
+static const uint8_t dwa_default[2][2] DWA_DATA = {{0, 4}, {0, 6}};
 
 struct dwa_tap { uint32_t lo, len, status, hi; };
 struct dwa_edge { uint32_t lo, hi, len; };
@@ -183,11 +185,59 @@ static DWA_CODE unsigned dwa_audio_guards(const struct dwa_row *r)
         return DWA_FIFO_ERROR;
     if (r->audio == DWA_EMPTY)
         return (r->before.len | r->after.len | r->history[0].len | r->history[1].len) ? DWA_FIFO_ERROR : 0;
+    const unsigned consumed = r->before.len - r->after.len;
     if (r->before.len >= DWA_PCM_BYTES || !r->after.len || r->after.len > r->before.len ||
-        (r->before.len | r->after.len) & 7 || r->history[0].len - r->history[1].len != 8 ||
-        r->history[1].len < r->before.len)
+        ((r->before.len | r->after.len) & 7) || r->history[0].len > DWA_PCM_BYTES ||
+        r->history[0].len - r->history[1].len != 8 || r->history[1].len < r->before.len ||
+        (r->store.sample.lines == DWA_SHORT && consumed > 8))
         return DWA_FIFO_ERROR;
     return 0;
+}
+
+struct dwa_band {
+    uint16_t absolute_lo, absolute_hi;
+    int16_t delta_lo, delta_hi;
+};
+/* Calibrate the absolute issue times and signed empty-to-active pairs
+   independently for each horizontal window. Match apertures before
+   scoring the signed contrast. The long-arm contrast also needs both
+   recorded RI endpoints to agree. */
+static const struct dwa_band dwa_bands[2][2] DWA_DATA = {
+    {{548, 565, -5, 12}, {18300, 18430, -18, 18}},
+    {{604, 645, -22, 22}, {20410, 20600, -35, 35}},
+};
+static const struct dwa_band dwa_compact_visible DWA_DATA = {575, 620, -22, 22};
+
+static DWA_CODE bool dwa_score(struct accu_result *result, const struct dwa_report *p)
+{
+    unsigned spans[2] = {0};
+    bool unmatched = false;
+    for (unsigned i = 0; i < p->complete; i += 2) {
+        const struct dwa_row *const first = &p->row[i], *const next = &p->row[i + 1];
+        const struct dwa_row *const empty = first->audio == DWA_EMPTY ? first : next;
+        const struct dwa_row *const active = first->audio == DWA_EMPTY ? next : first;
+        const struct dws_sample *const a = &active->store.sample, *const e = &empty->store.sample;
+        const unsigned visible = empty->store.visible;
+        const bool long_train = e->lines == DWA_LONG;
+        const struct dwa_band *const band = !p->sweep && visible ? &dwa_compact_visible
+                                                                : &dwa_bands[visible][long_train];
+        const int32_t empty_issue = e->close - e->open, active_issue = a->close - a->open;
+        accu_timing_check(result, empty_issue, band->absolute_lo, band->absolute_hi);
+        accu_timing_check(result, active_issue, band->absolute_lo, band->absolute_hi);
+        const int32_t lower = (a->open - a->edge_lo) - (e->open - e->edge_hi);
+        const int32_t upper = (e->open - e->edge_lo) - (a->open - a->edge_hi);
+        if (a->beam != e->beam || lower < 0 || upper < 0) {
+            unmatched = true;
+            continue;
+        }
+        const bool same_ri = active->store.ri_before == empty->store.ri_before &&
+                             active->store.ri_after == empty->store.ri_after;
+        if (!long_train || same_ri)
+            accu_timing_check(result, active_issue - empty_issue, band->delta_lo, band->delta_hi);
+        if (!long_train && active->audio == DWA_SINGLE)
+            spans[visible] |= active->before.len == active->after.len ? 1 : 2;
+    }
+    return !unmatched && (!p->sweep || (spans[0] == 3 && spans[1] == 3));
 }
 
 static DWA_CODE void dwa_test(struct accu_result *result)
@@ -200,7 +250,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool sweep = accu_test_argument() == DWA_SWEEP;
-    const unsigned visits = sweep ? 2 : 1, cells = sweep ? DWA_CELLS : sizeof dwa_default;
+    const unsigned visits = sweep ? 2 : 1, cells = sweep ? DWA_CELLS : sizeof dwa_default[0];
     struct dwa_report *const p = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const code = (void *)ACCU_SCRATCH(cache_probe_arena);
     uint32_t *const screen = &regions[1].words[SCREEN_OFFSET / 4];
@@ -239,7 +289,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
                 goto done;
             }
             for (unsigned slot = 0; slot < cells; ++slot) {
-                const unsigned cell = sweep ? (visit ? cells - 1 - slot : slot) : dwa_default[slot];
+                const unsigned cell = sweep ? (visit ? cells - 1 - slot : slot) : dwa_default[visible][slot];
                 const struct dwa_cell *const plan = &dwa_cells[cell];
                 for (unsigned arm = 0; arm < 2; ++arm) {
                     /* Adjacent fields reversed the settled RI bank in
@@ -275,10 +325,14 @@ static DWA_CODE void dwa_test(struct accu_result *result)
 done:
     if (p->complete != p->expected)
         p->flags |= BAD_EDGE;
+    accu_exact(result, p->flags, 0);
+    if (!p->flags && !dwa_score(result, p)) {
+        p->flags = DWA_APERTURE_ERROR;
+        accu_exact(result, p->flags, 0);
+    }
     const size_t bytes = offsetof(struct dwa_report, row) + p->complete * sizeof(struct dwa_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(DWA_ID, p, bytes);
-    accu_exact(result, p->flags, 0);
 }
 
 static const struct accu_parameter_range dwa_ranges[] = {
