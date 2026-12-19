@@ -16,6 +16,7 @@ static const struct accu_parameter_range ranges_1434[] = {
     {0x4, 0x24, 4, "Scope"},
     {0x28, 0x2c, 4, "Scope"},
     {0x30, 0x34, 4, "Scope"},
+    {0x38, 0x38, 1, "AI queued reserve at a matched refill"},
     {ACCU_DMA_START_CLOSE_APERTURE, ACCU_DMA_START_CLOSE_APERTURE, 1, "Scanout close aperture"},
 };
 

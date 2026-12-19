@@ -620,6 +620,8 @@ accu_wide_arbiter_access:
     ori     $t4,$zero,WIDE_ARBITER_NEXT_BYTES
     beqz    $gp,.Larb_offer_close
      mfc0   $gp,$9
+    .globl accu_wide_arbiter_queue
+accu_wide_arbiter_queue:
     sw      $t4,4($t6)
 .Larb_offer_close:
     sync

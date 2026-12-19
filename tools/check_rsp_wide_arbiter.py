@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #1434 WIA1 AI/SP single-refill brackets and paired contrasts."""
+"""Decode the #1434 AI/SP refill and AI reserve comparisons."""
 
 import argparse
 from collections import defaultdict
@@ -10,12 +10,16 @@ import struct
 
 from check_rsp_wide_imem import delta
 from check_rsp_wide_single import aperture, intersection
+from scope_mailbox import decode as mailbox
 
 
 HEADER = struct.Struct(">17I")
 ROW = struct.Struct(">55I")
 MODES = ("cpu", "cpu+ai", "cpu+sp", "cpu+ai+sp")
-TAPS = ("demand", "sp-cursor", "sp-status", "ai-len")
+TAPS = ("demand", "sp-cursor", "sp-status", "ai-len", "registers")
+RESERVE = {0: "empty", 4: "single-ai", 1: "queued-ai"}
+RESERVE_PLAN = tuple((mode, tap) for mode in RESERVE for tap in (0, 3, 4))
+RESERVE_LEADS = (0, 2560, 2624, 2688, 2752, 2816, 2944)
 PLAN = ((0, 0), (1, 0), (2, 0), (3, 0), (2, 1), (3, 1), (2, 2), (3, 2), (1, 3), (3, 3))
 LEADS = (0, 384, 2560, 2624, 2688, 2752, 2816, 2944)
 ARMS = 2 * len(PLAN) * len(LEADS)
@@ -27,11 +31,18 @@ def audio(words):
 
 
 def decode(raw):
-    if len(raw) != HEADER.size + 2 * ARMS * ROW.size or raw[:4] != b"WIA1":
-        raise ValueError("Invalid WIA1 packet size or magic")
+    if raw[:4] == b"ASMB":
+        receipt, raw = mailbox(raw)
+        if receipt["id"] != 1434 or receipt["parameter"] not in (0x28, 0x38) or receipt["status"]:
+            raise ValueError("Expected the #1434 arbiter or AI reserve mailbox")
+    reserve = raw[:4] == b"AQR1"
+    schedule, leads = (RESERVE_PLAN, RESERVE_LEADS) if reserve else (PLAN, LEADS)
+    arms = len(schedule) * len(leads) * (1 if reserve else 2)
+    if len(raw) != HEADER.size + 2 * arms * ROW.size or (not reserve and raw[:4] != b"WIA1"):
+        raise ValueError("Invalid #1434 arbiter packet size or magic")
     (_, stride, planned, done, failed, code, access_pc, demand, victim,
      source, length, local, pcm0, pcm1, next_pcm, pcm_bytes, rate) = HEADER.unpack_from(raw)
-    if (stride != ROW.size or planned != 2 * ARMS or done > planned or code & 31
+    if (stride != ROW.size or planned != 2 * arms or done > planned or code & 31
             or not code <= access_pc < code + 0x1000 or access_pc & 3
             or (demand, victim, source, length, local) != (0x276a40, 0x570a40, 0x270330, 0xf80, 0x1080)
             or (pcm0, pcm1, next_pcm, pcm_bytes, rate) != (0x275800, 0x276800, 0x275000, 512, 1520)):
@@ -40,12 +51,12 @@ def decode(raw):
     for index in range(done):
         words = ROW.unpack_from(raw, HEADER.size + index * stride)
         visit, placement, lead, mode, tap, flags = words[:6]
-        want_visit, arm = divmod(index, ARMS)
+        want_visit, arm = divmod(index, arms)
         if want_visit:
-            arm = ARMS - 1 - arm
-        plan, tap_id = divmod(arm, len(PLAN))
-        want_place, gate = divmod(plan, len(LEADS))
-        if (visit, placement, lead, (mode, tap)) != (want_visit, want_place, LEADS[gate], PLAN[tap_id]):
+            arm = arms - 1 - arm
+        plan, tap_id = divmod(arm, len(schedule))
+        want_place, gate = divmod(plan, len(leads))
+        if (visit, placement, lead, (mode, tap)) != (want_visit, 1 if reserve else want_place, leads[gate], schedule[tap_id]):
             raise ValueError(f"Unexpected WIA1 row order at {index}")
 
         previous, line = words[6:8]
@@ -53,7 +64,7 @@ def decode(raw):
         value, irq_lo, irq_hi, cause, tag_before, tag_after = words[16:22]
         late_fields = ("before", "mem", "dram", "rd_len", "wr_len", "after", "mi", "pc")
         final_fields = ("sp", "mi", "ack_mi", "work", "imem_hash", "source_hash", "resident_hash", "guards")
-        row = dict(index=index, visit=visit, placement=placement, lead=lead, mode=MODES[mode],
+        row = dict(index=index, visit=visit, placement=placement, lead=lead, mode=(RESERVE if reserve else MODES)[mode],
                    tap=TAPS[tap], flags=flags, value=value, previous_line=previous, line=line,
                    beam=beam, release=release, offer=offer, queued_offer=list(words[22:24]), access=access,
                    irq=[irq_lo, irq_hi], cause=cause, tag_before=tag_before, tag_after=tag_after,
@@ -77,7 +88,7 @@ def decode(raw):
         if tap == 2:
             row["sp_busy"] = bool(value & 4)
         rows.append(row)
-    return dict(sha256=sha256(raw).hexdigest(), trials=planned, completed=done, failed=failed,
+    return dict(magic=raw[:4].decode(), sha256=sha256(raw).hexdigest(), trials=planned, completed=done, failed=failed,
                 code=code, access_pc=access_pc, demand=demand, victim=victim, source=source,
                 length=length, local=local, pcm=[pcm0, pcm1], next_pcm=next_pcm,
                 pcm_bytes=pcm_bytes, rate=rate, rows=rows)
@@ -92,7 +103,10 @@ def common_opening(rows):
     phase = {field: intersection(rows, field) for field in fields}
     offered = [row for row in rows if row["lead"] and "ai" in row["mode"]]
     if offered:
-        for field in ("offer_age", "queued_offer_age", "opening_from_offer"):
+        fields = ("offer_age", "opening_from_offer")
+        if all(row["mode"] not in RESERVE.values() for row in offered):
+            fields += ("queued_offer_age",)
+        for field in fields:
             phase[field] = intersection(offered, field)
     return phase
 
@@ -134,6 +148,36 @@ def contrasts(capture):
             phase_match=matched(phase), phase=phase, witnesses=witnesses, combined_taps=combined,
         ))
     return comparisons
+
+
+def reserve_contrasts(capture):
+    groups = defaultdict(dict)
+    for row in capture["rows"]:
+        if not row["flags"] and "count" in row:
+            groups[cohort_key(row)][row["mode"], row["tap"]] = row
+    result = []
+    for (visit, _, lead), group in sorted(groups.items()):
+        modes = tuple(RESERVE.values())
+        try:
+            demand = [group[mode, "demand"] for mode in modes]
+            length = [group[mode, "ai-len"] for mode in modes]
+            dry = [group[mode, "registers"] for mode in modes]
+        except KeyError:
+            continue
+        empty, single, queued = (r["count"] for r in demand)
+        demand_phase = common_opening(demand)
+        # An equal public LEN at a matching opening is a progression
+        # control. It does not give an individual AI fetch timestamp.
+        length_phase = common_opening([*demand, *length])
+        result.append(dict(visit=visit, lead=lead, demand_phase=demand_phase, length_phase=length_phase,
+                           demand_matched=matched(demand_phase), length_matched=matched(length_phase),
+                           rows=[r["index"] for r in demand + length + dry],
+                           length=[r["value"] for r in length],
+                           post_length=[r["observed"]["length"] for r in demand],
+                           same_active_length=length[1]["value"] == length[2]["value"],
+                           absolute=[empty, single, queued], single_minus_empty=single-empty,
+                           queued_minus_empty=queued-empty, queued_minus_single=queued-single))
+    return result
 
 
 def absolute_bands(capture):
@@ -183,9 +227,11 @@ def main():
     parser.add_argument("--check", action="store_true", help="Require the guest verdict and all planned visits")
     args = parser.parse_args()
     capture = decode(args.packet.read_bytes())
-    capture["contrasts"] = contrasts(capture)
+    reserve = capture["magic"] == "AQR1"
+    capture["contrasts"] = reserve_contrasts(capture) if reserve else contrasts(capture)
     capture["absolute_bands"] = absolute_bands(capture)
-    capture["placement_contrasts"] = placement_contrasts(capture, capture["contrasts"])
+    if not reserve:
+        capture["placement_contrasts"] = placement_contrasts(capture, capture["contrasts"])
     capture["capture_minus_reference"] = [
         cross_capture(capture, decode(path.read_bytes())) for path in args.reference
     ]

@@ -4,7 +4,8 @@
 #define ARB_DATA __attribute__((section(".rodata.accu64.after_scopes.final.3.wide_arbiter")))
 enum {
     ARB_MAGIC = 0x57494131, /* WIA1 */
-    ARB_AI = 1, ARB_DMA = 2, ARB_VISITS = 2,
+    ARB_RESERVE_MAGIC = 0x41515231, /* AQR1 */
+    ARB_AI = 1, ARB_DMA = 2, ARB_PRIMARY = 4, ARB_VISITS = 2,
     ARB_BASE_ADDR = 0x275800, ARB_NEAR_ADDR = 0x276800,
     ARB_RATE = 1520,
     ARB_AI_LEN = 1, ARB_AI_CONTROL = 2, ARB_AI_STATUS = 3, ARB_AI_RATE = 4, ARB_AI_PRECISION = 5,
@@ -13,7 +14,16 @@ enum {
 #define ARB_FIFO 0xc0000000u
 static const uint16_t arb_leads[] ARB_DATA = {0, 384, 2560, 2624, 2688, 2752, 2816, 2944};
 static const uint32_t arb_pcm[] ARB_DATA = {ARB_BASE_ADDR, ARB_NEAR_ADDR};
-enum { ARB_LOAD, ARB_CURSOR, ARB_STATUS, ARB_LENGTH };
+enum { ARB_LOAD, ARB_CURSOR, ARB_STATUS, ARB_LENGTH, ARB_REGISTER };
+static const uint16_t arb_reserve_leads[] ARB_DATA = {0, 2560, 2624, 2688, 2752, 2816, 2944};
+static const uint8_t arb_reserve_taps[] ARB_DATA = {ARB_LOAD, ARB_LENGTH, ARB_REGISTER};
+static const uint8_t arb_reserve_modes[] ARB_DATA = {0, ARB_PRIMARY, ARB_AI};
+enum {
+    ARB_RESERVE_TAPS = sizeof arb_reserve_taps / sizeof *arb_reserve_taps,
+    ARB_RESERVE_MODES = sizeof arb_reserve_modes / sizeof *arb_reserve_modes,
+    ARB_RESERVE_VISIT = sizeof arb_reserve_leads / sizeof *arb_reserve_leads *
+                        ARB_RESERVE_MODES * ARB_RESERVE_TAPS,
+};
 static const uint8_t arb_taps[][2] ARB_DATA = {
     {0, ARB_LOAD}, {ARB_AI, ARB_LOAD}, {ARB_DMA, ARB_LOAD}, {ARB_AI | ARB_DMA, ARB_LOAD},
     {ARB_DMA, ARB_CURSOR}, {ARB_AI | ARB_DMA, ARB_CURSOR},
@@ -57,6 +67,7 @@ struct arb_report {
 };
 
 extern const uint32_t accu_wide_arbiter[], accu_wide_arbiter_access[], accu_wide_arbiter_end[];
+extern const uint32_t accu_wide_arbiter_queue[];
 struct arb_work {
     struct arb_sample sample;
     uint32_t pcm, queued;
@@ -111,7 +122,7 @@ static ARB_TEXT struct arb_audio arb_audio_sample(void)
     return s;
 }
 
-static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
+static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source, bool reserve)
 {
     struct trial *const r = &register_temp;
     memset(r, 0, offsetof(struct trial, samples));
@@ -120,6 +131,7 @@ static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
     uint32_t *const victim = (void *)(uintptr_t)(0x80000000 | SINGLE_ALT_VICTIM);
     volatile uint32_t *const ram = (void *)(uintptr_t)(0xa0000000 | source);
     const bool live = row->mode & ARB_DMA, queued = row->mode & ARB_AI;
+    const bool active = queued || (row->mode & ARB_PRIMARY);
     memset(&arb_state, 0, sizeof arb_state);
     if (!configure_video())
         return BAD_SETUP;
@@ -138,7 +150,14 @@ static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
     arb_ai[ARB_AI_CONTROL] = 1;
     arb_ai[ARB_AI_STATUS] = 0;
     arb_state.pcm = arb_pcm[row->placement];
-    arb_state.queued = queued;
+    arb_state.queued = active;
+    if (reserve) {
+        uint32_t *const code = (void *)ACCU_SCRATCH(wide_arbiter_code);
+        const uint32_t load = row->tap == ARB_REGISTER ? 0x00a05025u : *accu_wide_arbiter_access;
+        const uint32_t offer = queued ? *accu_wide_arbiter_queue : 0;
+        accu_install_code(code + (accu_wide_arbiter_access - accu_wide_arbiter), &load, sizeof load);
+        accu_install_code(code + (accu_wide_arbiter_queue - accu_wide_arbiter), &offer, sizeof offer);
+    }
     dma_barrier();
     row->before_offer = arb_audio_sample();
     row->initial_mem = sp[SP_MEM];
@@ -148,7 +167,7 @@ static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
     r->initial_current = dpc[DPC_CURRENT];
     r->initial_mi = *mi_interrupt;
 
-    const volatile uint32_t *const taps[] = {target, sp + SP_DRAM, sp_status, arb_ai + ARB_AI_LEN};
+    const volatile uint32_t *const taps[] = {target, sp + SP_DRAM, sp_status, arb_ai + ARB_AI_LEN, target};
     ((arb_sampler)ACCU_SCRATCH(wide_arbiter_code))(&arb_state, taps[row->tap], row->lead, victim);
     row->s = arb_state.sample;
     row->s.value ^= WIDE_SINGLE_COOKIE;
@@ -187,10 +206,10 @@ static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
                    : s->offer.lo - s->access.hi > 48) || vi[0] || vi[9] || vi[10] != 0x03ff0000)
         failed |= BAD_PHASE;
     if ((row->before_offer.status & ARB_FIFO) || row->before_offer.length || (row->before_offer.mi & 4) ||
-        (row->observed.status & ARB_FIFO) != (queued ? ARB_FIFO : ARB_AI_EMPTY) ||
-        (queued ? (!row->observed.length || row->observed.length > WIDE_ARBITER_PCM_BYTES)
+        (row->observed.status & ARB_FIFO) != (queued ? ARB_FIFO : active ? 0x40000000u : ARB_AI_EMPTY) ||
+        (active ? (!row->observed.length || row->observed.length > WIDE_ARBITER_PCM_BYTES)
                 : row->observed.length || ((row->before_offer.mi | row->observed.mi) & 4)) ||
-        (row->tap == ARB_LENGTH && (row->lead ? !s->value || s->value > WIDE_ARBITER_PCM_BYTES : s->value)))
+        (row->tap == ARB_LENGTH && (row->lead && active ? !s->value || s->value > WIDE_ARBITER_PCM_BYTES : s->value)))
         failed |= ARB_BAD_AI;
 
     if ((row->tap == ARB_STATUS && !(s->value & BUSY)) ||
@@ -201,6 +220,7 @@ static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
     if ((s->tag_before & 0xffffffc0u) != refill_expected_tag(victim) ||
         (s->tag_after & 0xffffffc0u) != refill_expected_tag(load ? target : victim) ||
         (load && s->value != demand_word(0)) ||
+        (row->tap == ARB_REGISTER && s->value != (uintptr_t)target) ||
         (row->tap == ARB_CURSOR && s->value != row->initial_dram &&
          (s->value < source || s->value > source + WIDE_IMEM_LENGTH || s->value & 7)) ||
         (row->tap == ARB_STATUS && (s->value & (SP_STATUS_HALTED | FULL))))
@@ -225,7 +245,7 @@ static ARB_TEXT uint32_t arb_measure(struct arb_row *row, uint32_t source)
     return failed | r->failed;
 }
 
-static ARB_TEXT __attribute__((noipa)) void wide_arbiter_observer(struct accu_result *result)
+static ARB_TEXT __attribute__((noipa)) void wide_arbiter_observer(struct accu_result *result, bool reserve)
 {
     if (get_tv_type() != TV_NTSC || !accu_expansion_workspace(SINGLE_ALT_VICTIM, WIDE_REFILL_STRIDE)) {
         accu_skip(result, get_tv_type() == TV_NTSC ? ACCU_SKIP_EXPANSION : ACCU_SKIP_TARGETED);
@@ -235,9 +255,10 @@ static ARB_TEXT __attribute__((noipa)) void wide_arbiter_observer(struct accu_re
         return;
     struct arb_report *const report = (void *)(ACCU_SCRATCH(probe_packet) + ARB_PACKET_OFFSET);
     memset(report, 0, sizeof *report);
-    report->magic = ARB_MAGIC;
+    const unsigned per_visit = reserve ? ARB_RESERVE_VISIT : ARB_PER_VISIT;
+    report->magic = reserve ? ARB_RESERVE_MAGIC : ARB_MAGIC;
     report->stride = sizeof(struct arb_row);
-    report->trials = ARB_TRIALS;
+    report->trials = ARB_VISITS * per_visit;
     report->code = (uintptr_t)ACCU_SCRATCH(wide_arbiter_code);
     report->access_pc = report->code + (accu_wide_arbiter_access - accu_wide_arbiter) * 4;
     report->target = SINGLE_LOCAL_DEMAND;
@@ -267,16 +288,23 @@ static ARB_TEXT __attribute__((noipa)) void wide_arbiter_observer(struct accu_re
         arb_pcm_guard(WIDE_ARBITER_NEXT_ADDR, WIDE_ARBITER_NEXT_BYTES, true);
         arb_ai[ARB_AI_RATE] = ARB_RATE;
         arb_ai[ARB_AI_PRECISION] = 15;
-        for (unsigned i = 0; i < ARB_TRIALS; ++i) {
+        for (unsigned i = 0; i < report->trials; ++i) {
             struct arb_row *const row = &report->rows[i];
-            const unsigned visit = i / ARB_PER_VISIT, ordinal = i % ARB_PER_VISIT;
-            const unsigned arm = visit ? ARB_PER_VISIT - 1 - ordinal : ordinal;
+            const unsigned visit = i / per_visit, ordinal = i % per_visit;
+            const unsigned arm = visit ? per_visit - 1 - ordinal : ordinal;
             row->visit = visit;
-            row->placement = arm / (ARB_PHASES * ARB_TAPS);
-            row->lead = arb_leads[arm / ARB_TAPS % ARB_PHASES];
-            row->mode = arb_taps[arm % ARB_TAPS][0];
-            row->tap = arb_taps[arm % ARB_TAPS][1];
-            row->errors = arb_measure(row, report->source);
+            if (reserve) {
+                row->placement = 1;
+                row->lead = arb_reserve_leads[arm / (ARB_RESERVE_TAPS * ARB_RESERVE_MODES)];
+                row->mode = arb_reserve_modes[arm / ARB_RESERVE_TAPS % ARB_RESERVE_MODES];
+                row->tap = arb_reserve_taps[arm % ARB_RESERVE_TAPS];
+            } else {
+                row->placement = arm / (ARB_PHASES * ARB_TAPS);
+                row->lead = arb_leads[arm / ARB_TAPS % ARB_PHASES];
+                row->mode = arb_taps[arm % ARB_TAPS][0];
+                row->tap = arb_taps[arm % ARB_TAPS][1];
+            }
+            row->errors = arb_measure(row, report->source, reserve);
             ++report->completed;
             report->errors |= row->errors;
             if (row->errors & (BAD_SETUP | BAD_END))
@@ -284,7 +312,8 @@ static ARB_TEXT __attribute__((noipa)) void wide_arbiter_observer(struct accu_re
         }
     }
     enable_interrupts();
-    data_cache_hit_writeback(report, sizeof *report);
-    accu_probe_capture(ACCU_RDP_DMA_START, report, sizeof *report);
+    const size_t bytes = offsetof(struct arb_report, rows) + report->trials * sizeof(struct arb_row);
+    data_cache_hit_writeback(report, bytes);
+    accu_probe_capture(ACCU_RDP_DMA_START, report, bytes);
     accu_exact(result, report->errors, 0);
 }
