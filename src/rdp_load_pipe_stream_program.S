@@ -7,7 +7,7 @@
     .globl accu_rdp_load_pipe_stream_program
     .type accu_rdp_load_pipe_stream_program,@object
 accu_rdp_load_pipe_stream_program:
-    /* a0: fixed work, a1: DPC START, a2: fine-poll offset from final END */
+    /* a0: fixed work, a1: DPC START, a2: fine-poll offset, a3: refresh age */
     addiu   $sp,$sp,-80
     sd      $ra,72($sp)
     sd      $s8,64($sp)
@@ -23,6 +23,7 @@ accu_rdp_load_pipe_stream_program:
     lui     $s1,0xa410
     lui     $s2,0xa430
     addiu   $s8,$a2,LOAD_PIPE_STREAM_FINAL
+    move    $s7,$a3
 
     bal     1f
      nop
@@ -40,7 +41,7 @@ accu_rdp_load_pipe_stream_program:
     addiu   $t0,$t0,16
     bne     $t0,$t1,3b
      nop
-    b       .Ltimed
+    b       .Lphase
      sync
 
     .macro wait_count target
@@ -258,5 +259,36 @@ accu_rdp_load_pipe_stream_program:
 
     .balign 32
 .Lwarm_end:
+/* The refresh witness is outside the live DPC range. Leave the observer PCs
+   fixed and do not issue any RI reads between the DPC START and ACK. */
+.Lphase:
+    lui     $t6,0xa470
+    nop
+    lw      $t5,16($t6)
+    mfc0    $t4,$9
+    lui     $t3,1
+.Lphase_poll:
+    lw      $t2,16($t6)
+    xor     $t1,$t2,$t5
+    beq     $t1,$t3,.Lphase_edge
+     mfc0   $t0,$9
+    move    $t5,$t2
+    subu    $t1,$t0,$t4
+    sltiu   $t1,$t1,32760
+    bnez    $t1,.Lphase_poll
+     nop
+    b       .Ltimed
+     nop
+.Lphase_edge:
+    sw      $t2,LOAD_PIPE_STREAM_REFRESH_VALUE($s0)
+    sw      $t0,LOAD_PIPE_STREAM_REFRESH_EDGE($s0)
+    addu    $t4,$t0,$s7
+.Lphase_gap:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$t4
+    bltz    $t1,.Lphase_gap
+     nop
+    b       .Ltimed
+     sw     $t0,LOAD_PIPE_STREAM_REFRESH_OPEN($s0)
     .org accu_rdp_load_pipe_stream_program + LOAD_PIPE_STREAM_CODE_BYTES
     .size accu_rdp_load_pipe_stream_program,.-accu_rdp_load_pipe_stream_program

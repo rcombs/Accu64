@@ -24,6 +24,9 @@ _Static_assert(sizeof(struct trial) == LOAD_PIPE_STREAM_WORK_BYTES &&
                offsetof(struct trial, offers) == LOAD_PIPE_STREAM_OFFERS &&
                offsetof(struct trial, start_tmem) == LOAD_PIPE_STREAM_START_TMEM &&
                offsetof(struct trial, ack) == LOAD_PIPE_STREAM_ACK &&
+               offsetof(struct trial, refresh_value) == LOAD_PIPE_STREAM_REFRESH_VALUE &&
+               offsetof(struct trial, refresh_edge) == LOAD_PIPE_STREAM_REFRESH_EDGE &&
+               offsetof(struct trial, refresh_open) == LOAD_PIPE_STREAM_REFRESH_OPEN &&
                sizeof(struct offer) == LOAD_PIPE_STREAM_OFFER_BYTES &&
                sizeof(struct sample) == 28,
                "Stream observer layout");
@@ -35,7 +38,23 @@ _Static_assert(FIRST == LOAD_PIPE_STREAM_STEP && STEP == LOAD_PIPE_STREAM_STEP &
                "Stream observer schedule");
 
 extern const uint32_t accu_rdp_load_pipe_stream_program[LOAD_PIPE_STREAM_CODE_BYTES / sizeof(uint32_t)];
-typedef bool stream_program_fn(struct trial *work, uint32_t start, uint32_t fine_begin);
+typedef bool stream_program_fn(struct trial *work, uint32_t start, uint32_t fine_begin, uint32_t refresh_age);
+
+/* The forward passes repeat the middle age. The reverse passes cover the
+   neighboring ages with the same END schedule and cursor read PCs. */
+static unsigned stream_refresh_age(unsigned sequence)
+{
+    static const unsigned ages[PASSES] = {1024, 512, 1024, 1536};
+    return ages[sequence ? (sequence - 1) / (PROFILES * ARMS) : 0];
+}
+
+static bool stream_refresh_matches(const struct trial *r)
+{
+    const uint32_t actual = r->refresh_open - r->refresh_edge;
+    const unsigned target = stream_refresh_age(r->sequence);
+    return (r->refresh_value & LOAD_PIPE_STREAM_REFRESH_ENABLE) &&
+           actual >= target && actual <= target + LOAD_PIPE_STREAM_REFRESH_SLOP;
+}
 
 static bool paced(struct trial *r)
 {
@@ -43,7 +62,7 @@ static bool paced(struct trial *r)
     stream_program_fn *const run = (void *)ACCU_SCRATCH(load_pipe_stream_code);
     const unsigned fine_begin = r->arm & REPEATED ? (r->profile ? 9216 : 4096) : 384;
     memset(work, 0, sizeof *work);
-    const bool complete = run(work, report.base, fine_begin);
+    const bool complete = run(work, report.base, fine_begin, stream_refresh_age(r->sequence));
 
     r->start_tmem = work->start_tmem;
     r->data_current = work->data_current;
@@ -53,6 +72,9 @@ static bool paced(struct trial *r)
     r->before_sync = work->before_sync;
     r->terminal = work->terminal;
     r->ack = work->ack;
+    r->refresh_value = work->refresh_value;
+    r->refresh_edge = work->refresh_edge;
+    r->refresh_open = work->refresh_open;
     memcpy(r->offers, work->offers, sizeof r->offers);
     memcpy(r->cuts, work->cuts, sizeof r->cuts);
     for (unsigned i = 0; i < OFFERS; ++i) {

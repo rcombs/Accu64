@@ -10,6 +10,7 @@ from check_rdp_vi_fetch import subtract
 
 HEADER = struct.Struct(">16I")
 ROW = struct.Struct(">235I")
+PHASE_ROW = struct.Struct(">238I")
 PAIR_ROW = struct.Struct(">109I")
 PROFILES = ("2048_dxt256", "3200_dxt103")
 SIZE_LAYOUTS = ((0, 1024, 0x100), (0x0c8, 1024, 0x100), (0x3c8, 1024, 0x100),
@@ -28,6 +29,7 @@ OFFERS = 17
 STEP = 384
 SYNC_TARGET = OFFERS * STEP + 32768
 CUTS = (128, 384, 768, 1536)
+STREAM_REFRESH_AGES = (1024, 512, 1024, 1536)
 MI_DP = 0x20
 GATES = (
     "repeated_minus_single",
@@ -72,6 +74,9 @@ def trial(words, data_end, pair=False):
             last_data_pending=sample(words[pos + 6:pos + 13]),
             first_data_done=sample(words[pos + 13:pos + 20]),
         )
+    elif len(words) == 238:
+        value, edge, opening = words[pos + 6:pos + 9]
+        data.update(refresh_value=value, refresh_edge=edge, refresh_open=opening)
     return data
 
 
@@ -93,7 +98,7 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     size = h[0] == 0x4c505a31
     pair = size or h[0] == 0x4c505032
-    row = PAIR_ROW if pair else ROW
+    row = PAIR_ROW if pair else PHASE_ROW if h[1] == 4 else ROW
     names = PAIR_PROFILES if pair else PROFILES
     if size:
         names = SIZE_PROFILES
@@ -101,7 +106,7 @@ def decode(raw):
     expected = body + GEOMETRY.size * len(names) if size else body
     if len(raw) != expected:
         raise ValueError(f"Expected {expected} bytes, got {len(raw)}")
-    versions = (1, 2) if pair else (1, 2, 3)
+    versions = (1, 2) if pair else (1, 2, 3, 4)
     if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1] not in versions or h[2] != 1
             or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET,
                             len(names), len(ARMS), PASSES)):
@@ -343,6 +348,15 @@ def timing_issues(data, reference):
     if "layouts" in data:
         return size_timing_issues(data, reference)
     errors = []
+    if data["version"] == 4:
+        for index, visit in enumerate(data["passes"]):
+            target = STREAM_REFRESH_AGES[index]
+            for profile, rows in visit.items():
+                for arm in ARMS:
+                    row = rows[arm]
+                    age = (row["refresh_open"] - row["refresh_edge"]) & 0xffffffff
+                    if not (row["refresh_value"] & 0x20000 and target <= age <= target + 3):
+                        errors.append(f"pass {index + 1} {profile} {arm}: invalid pre-START RI phase")
     pair = tuple(data["passes"][0]) == PAIR_PROFILES
     for profile in data["passes"][0]:
         for name in GATES:

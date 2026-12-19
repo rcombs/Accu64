@@ -117,6 +117,9 @@ struct trial {
 #endif
     struct offer offers[OFFERS];
     uint32_t pixels[4], start_tmem, ack;
+#ifdef LOAD_PIPE_STREAM
+    uint32_t refresh_value, refresh_edge, refresh_open;
+#endif
 #if defined(LOAD_PIPE_PAIR) && !defined(LOAD_PIPE_STATUS)
     struct sample last_data_pending, first_data_done;
 #endif
@@ -140,6 +143,8 @@ _Static_assert(sizeof(struct trial) == 216 && sizeof report == 6992, "Status USB
 _Static_assert(sizeof(struct trial) == 436 && sizeof report == 70024, "Size comparison USB layout");
 #elif defined(LOAD_PIPE_PAIR)
 _Static_assert(sizeof(struct trial) == 436 && sizeof report == 14016, "Paired USB layout");
+#elif defined(LOAD_PIPE_STREAM)
+_Static_assert(sizeof(struct trial) == 952 && sizeof report == 30528, "Stream USB layout");
 #else
 _Static_assert(sizeof(struct trial) == 940 && sizeof report == 30144, "Timed USB layout");
 #endif
@@ -655,9 +660,14 @@ static unsigned score(void)
 #else
             const unsigned final_target = END_TARGET;
 #endif
-            for (unsigned arm = 0; arm < ARMS; ++arm)
+            for (unsigned arm = 0; arm < ARMS; ++arm) {
                 if (!valid_schedule(&arms[arm], final_target))
                     failed |= BAD_PACE;
+#ifdef LOAD_PIPE_STREAM
+                if (!stream_refresh_matches(&arms[arm]))
+                    failed |= BAD_REFERENCE;
+#endif
+            }
         }
     if (!failed)
         for (unsigned profile = 0; profile < PROFILES; ++profile)
@@ -684,6 +694,8 @@ static void test(struct accu_result *result)
     report.version = 1;
 #elif defined(LOAD_PIPE_PAIR)
     report.version = 2; /* Data cuts bracket CURRENT alone. */
+#elif defined(LOAD_PIPE_STREAM)
+    report.version = 4; /* Retain the pre-START refresh witness. */
 #else
     report.version = 3; /* Separate cursor cuts and completion polling. */
 #endif
