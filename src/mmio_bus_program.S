@@ -73,4 +73,5 @@ accu_mbc_witness:
     .balign 32
 accu_mbc_image_end:
 #include "mmio_pif_sp_program.inc"
+#include "mmio_sp_train_program.inc"
     .set pop
