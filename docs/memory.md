@@ -1422,6 +1422,54 @@ python3 -B tools/check_dcache_word_store.py 1472.bin > decoded.json
 
 [Qualification](qualification/memory.md#word-store-victim-spacing)
 
+### Paired word-store write allocation
+
+**#2434** runs the compact WPS1 timing check in Default. Send
+`RUN 1472 00000002` followed by `RAW 1472` for the full reciprocal
+profile, or `RUN 2434` and `RAW 2434` for the compact packet.
+
+The fixed seven-instruction loop advances the pointer, executes three
+independent slots, stores in slot 5, branches, and stores again in the
+delay slot. Two iterations fill a 16-byte D-cache line. The reverse
+order is +4, +0, +12, +8. The forward order is +0, +4, +8, +12.
+Both run at the same cached PC with the same store value and branch
+schedule. The installed worker and its uncached scratch stack keep
+instruction warming and stack traffic independent of the tested lines.
+The two warm iterations occupy 14 CPU cycles, or seven Count ticks
+per line, with one tick of possible endpoint rounding.
+
+The expanded profile uses 64, 256, 512 and 1,024 lines with the
+destination at physical `406000`, the near victim at `402000`, and
+the far victim at `502000`. Warm destination and clean near-alias
+controls run through 512 lines. In a 1,024-line visit, the second half
+replaces the dirty lines written by the first half. The near placement
+leaves room for independent guard words on both buffers, including
+at 512 lines. These addresses specify the placement without assuming
+an RDRAM bank mapping.
+
+Both AA modes keep H_START closed with VI counters and RI refresh
+running. The full profile gates from halfline 384 at +512 Count and
+reverses the order of cells and stores on the second pass. Default
+uses the next eligible halfline at the same programmed age. Issue
+ends after the final delay-slot store. A separate SYNC and dependent
+uncached backing read record the ordered suffix. Cache tags, evicted
+backing words, still-resident backing words, the final payload, and
+the scanout seed are checked outside the issue interval. The ROM
+grades issue, the signed forward-minus-reverse contrast, and the
+ordered suffix. The host decoder retains separate SYNC and read
+intervals and the measured launch intersection.
+
+See the VR4300 User's Manual for [pipeline timing (§4.6.7)](https://hack64.net/docs/VR43XX.pdf#page=111),
+[write buffering (§4.9)](https://hack64.net/docs/VR43XX.pdf#page=120),
+[Count (§6.3.3)](https://hack64.net/docs/VR43XX.pdf#page=164)
+and [store misses (§12.5.3)](https://hack64.net/docs/VR43XX.pdf#page=304).
+
+```sh
+python3 -B tools/check_dcache_paired_store.py 1472.bin --summary --check-timing
+```
+
+[Qualification](qualification/memory.md#paired-word-store-write-allocation)
+
 ### Halfword allocation after a cached pointer read
 
 The NTSC Expansion Pak test **#1577** runs in Default. Use `RUN 1577`
