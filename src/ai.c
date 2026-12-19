@@ -841,6 +841,7 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 }
 
 void accu_ai_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+void accu_ai_admission_epc(struct accu_result *);
 
 static const struct accu_parameter_range ranges_419[] = {
     {0x1, 0x2, 1, "AI setup"},
@@ -888,6 +889,7 @@ ACCU_TEST_TABLE(accu_ai_tests) = {
     {416, "ai.dac.1520-queued-count", dac_416, 1, .emit = accu_ai_report, .flags = ACCU_TEST_SLOW},
     {417, "ai.dac.adjacent-divider", dac_pair_full, 0, 1, .emit = accu_ai_report},
     {421, "ai.dac.adjacent-divider-short", dac_pair_short, .emit = accu_ai_report},
+    {AIE_ID, "ai.admission-epc", accu_ai_admission_epc, .flags = ACCU_TEST_QUIET},
     {DAC_ABSOLUTE_ID, "ai.dac.1520-period (Q16 Count/frame)", dac_absolute_short, .flags = ACCU_TEST_QUIET},
     {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case, .emit = accu_ai_report, .meta = &accu_meta_418},
     {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup, .emit = accu_ai_report, .meta = &accu_meta_419},
