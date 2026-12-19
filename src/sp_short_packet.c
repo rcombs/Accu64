@@ -20,7 +20,7 @@ enum {
     PRIMER = 0x45ff00, PRIME_LOCAL = 0x100, WORDS = 4,
     GUARD = 0x3851e2cd, PRIME_WORD = 0xa5d7f163, CPU_WORD = 0x48c59ea1,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_SP = 4, BAD_IRQ = 8, BAD_CACHE = 16, BAD_DATA = 32, BAD_DP = 64,
-    BAD_CROSSOVER = 128, FULL = 1,
+    BAD_CROSSOVER = 128, FULL = 1, ROW_CROSS = 2,
 };
 enum { DRY, READ8, READ16, WRITE8, MARK, MODES = MARK };
 enum { RESIDENT, CLEAN, TAGS };
@@ -46,6 +46,9 @@ struct live {
     uint64_t saved[8];
     uint32_t source;
     struct prime prime;
+    uint32_t sp_first, cpu_first, sp_last, cpu_last, release_pc, timeout_pc;
+    uint32_t bank_lo, bank_hi, ri_lo, ri_hi, sp_prime_hi;
+    uint32_t sp_prime_lo, cpu_prime_lo, sp_neutral, cpu_neutral;
 };
 struct row {
     uint32_t visit, place, phase, slots, mode, tag, flags, ri_before, ri_after;
@@ -228,16 +231,19 @@ static unsigned bytes(unsigned mode)
     return mode == READ16 ? 16 : mode == READ8 || mode == WRITE8 ? 8 : 0;
 }
 
-static bool stage(unsigned mode, unsigned source)
+static bool stage(unsigned mode, unsigned source, bool prepared)
 {
     if (accu_refresh_devices_busy() || !parked() || (*mi_interrupt & (MI_DP | MI_SP)))
         return false;
 
     volatile uint32_t *const src = ram(source);
     volatile uint32_t *const local = dmem + PCR_LOCAL / 4;
-    src[-1] = src[WORDS] = local[-1] = local[WORDS] = GUARD;
+    local[-1] = local[WORDS] = GUARD;
+    if (!prepared)
+        src[-1] = src[WORDS] = GUARD;
     for (unsigned i = 0; i < WORDS; ++i) {
-        src[i] = source_word(i);
+        if (!prepared)
+            src[i] = source_word(i);
         local[i] = local_word(i);
     }
     const unsigned length = bytes(mode);
@@ -332,7 +338,7 @@ static unsigned check(const struct row *r, unsigned source)
 static void visit(struct row *r)
 {
     const unsigned source = sources[r->place];
-    if (!stage(r->mode, source)) {
+    if (!stage(r->mode, source, false)) {
         r->flags = BAD_SETUP;
         return;
     }
@@ -368,7 +374,7 @@ static void visit(struct row *r)
 static void capture(struct accu_result *result)
 {
     REPORT.elapsed = TICKS_READ() - REPORT.elapsed;
-    accu_probe_capture(ID, &REPORT, offsetof(struct packet, rows) + REPORT.complete * sizeof(struct row));
+    accu_probe_capture(ID, &REPORT, offsetof(struct packet, rows) + REPORT.complete * REPORT.stride);
 }
 
 static bool overlap(unsigned alo, unsigned ahi, unsigned blo, unsigned bhi)
@@ -421,38 +427,8 @@ static bool score_cut(unsigned visit_id, unsigned place, unsigned cut)
                       clean >= 4 && clean <= 10 && polls >= -1 && polls <= 1;
 }
 
-static void run(struct accu_result *result)
+static bool prepare(void)
 {
-    const bool full = accu_test_argument() == FULL;
-    const uint32_t entry = TICKS_READ();
-    if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
-        accu_skip(result, ACCU_SKIP_TARGETED);
-        return;
-    }
-    if (accu_refresh_devices_busy()) {
-        accu_exact(result, BAD_SETUP, 0);
-        return;
-    }
-    C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    REPORT = (struct packet){
-        .magic = MAGIC, .version = 1, .expected = full ? ROWS : COMPACT_ROWS, .stride = sizeof(struct row),
-        .code = (uintptr_t)CODE, .demand_pc = CPU_PC(accu_short_packet_load),
-        .release_pc = CPU_PC(accu_short_packet_release), .live_address = (uintptr_t)&LIVE,
-        .sp_start = PCR_RSP_START, .offer = RSP_PC(accu_short_packet_rsp_offer),
-        .marker = RSP_PC(accu_short_packet_pre_marker) + 4, .sp_break = RSP_PC(accu_short_packet_rsp_break),
-        .demand = SHORT_DEMAND, .alias = SHORT_ALIAS, .local = PCR_LOCAL, .scan = SCAN, .command = COMMAND,
-        .elapsed = entry,
-    };
-    accu_after_cleanup(capture);
-    observe_mapping();
-    if (!accu_probe_claim_rdp_sp_video(result))
-        return;
-
-    if (4 * (accu_short_packet_cpu_end - accu_short_packet_cpu) != PCR_CODE_BYTES ||
-        RSP_PC(accu_short_packet_rsp_end) > 4096) {
-        REPORT.flags = BAD_SETUP;
-        goto done;
-    }
     seed_ram();
     accu_install_code(CODE, accu_short_packet_cpu, PCR_CODE_BYTES);
     copy_worker();
@@ -472,8 +448,7 @@ static void run(struct accu_result *result)
             vi[i] = video[i];
     dma_barrier();
     if (!parked() || !accu_vi_start_scanout(VI_CONTROL, 0, V_START)) {
-        REPORT.flags = BAD_SETUP;
-        goto done;
+        return false;
     }
     REPORT.beam = PCR_LINE;
     REPORT.control = vi[0];
@@ -482,6 +457,57 @@ static void run(struct accu_result *result)
     REPORT.h_sync = vi[7];
     REPORT.leap = vi[8];
     observe_banks();
+
+    return true;
+}
+
+#include "sp_short_row_cross.inc"
+
+static void run(struct accu_result *result)
+{
+    const unsigned profile = accu_test_argument();
+    const bool full = profile == FULL;
+    const uint32_t entry = TICKS_READ();
+    if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    if (accu_refresh_devices_busy()) {
+        accu_exact(result, BAD_SETUP, 0);
+        return;
+    }
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    const bool rows = profile == ROW_CROSS;
+    REPORT = (struct packet){
+        .magic = rows ? RC_MAGIC : MAGIC, .version = 1,
+        .expected = rows ? 2 * RC_VISIT : full ? ROWS : COMPACT_ROWS,
+        .stride = rows ? sizeof(struct rc_row) : sizeof(struct row),
+        .code = (uintptr_t)CODE, .demand_pc = CPU_PC(accu_short_packet_load),
+        .release_pc = CPU_PC(accu_short_packet_release), .live_address = (uintptr_t)&LIVE,
+        .sp_start = PCR_RSP_START, .offer = RSP_PC(accu_short_packet_rsp_offer),
+        .marker = RSP_PC(accu_short_packet_pre_marker) + 4, .sp_break = RSP_PC(accu_short_packet_rsp_break),
+        .demand = SHORT_DEMAND, .alias = SHORT_ALIAS, .local = PCR_LOCAL, .scan = SCAN, .command = COMMAND,
+        .elapsed = entry,
+    };
+    accu_after_cleanup(capture);
+    observe_mapping();
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return;
+
+    if (4 * (accu_short_packet_cpu_end - accu_short_packet_cpu) != PCR_CODE_BYTES ||
+        RSP_PC(accu_short_packet_rsp_end) > 4096) {
+        REPORT.flags = BAD_SETUP;
+        goto done;
+    }
+    if (!prepare()) {
+        REPORT.flags = BAD_SETUP;
+        goto done;
+    }
+
+    if (rows) {
+        run_row_cross(result);
+        return;
+    }
 
     if (!full) {
         for (unsigned i = 0; i < COMPACT_ROWS; ++i) {
@@ -529,8 +555,11 @@ done:
         accu_exact(result, REPORT.complete, REPORT.expected);
 }
 
-static const struct accu_parameter_range ranges[] = {{FULL, FULL, 1, "Reciprocal short-packet sweep"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {FULL, FULL, 1, "Reciprocal short-packet sweep"},
+    {ROW_CROSS, ROW_CROSS, 1, "Fixed-device clean-row crossover"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_1596 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_sp_short_packet_tests) = {

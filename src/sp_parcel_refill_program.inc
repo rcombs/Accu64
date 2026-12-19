@@ -16,6 +16,10 @@ accu_pcr_cpu:
     sd      $s6,PCR_SAVED+48($a0)
     sd      $s7,PCR_SAVED+56($a0)
     move    $s0,$a0
+#ifdef PCR_SHORT_PACKET
+    .globl accu_short_packet_warm_limit
+accu_short_packet_warm_limit:
+#endif
     addiu   $t0,$a1,PCR_CODE_BYTES
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32
@@ -64,6 +68,10 @@ accu_pcr_cpu:
     b       .Lbeam
      move   $s6,$t1
 .Lbeam_fail:
+#ifdef PCR_SHORT_PACKET
+    .globl accu_short_packet_timeout
+accu_short_packet_timeout:
+#endif
     b       .Lrestore
      ori    $v0,$zero,1
 .Lanchor:
@@ -155,6 +163,8 @@ accu_pcr_load:
      nop
 #ifdef PCR_SHORT_PACKET
 .Lshort_prime:
+    .globl accu_short_packet_original_primer
+accu_short_packet_original_primer:
     /* Same gate and timed PCs as PCR1. Replace both rows before the
        final gate so the beam wait cannot age the preparations. */
     addiu   $t8,$t1,-SHORT_PRIME_LEAD
