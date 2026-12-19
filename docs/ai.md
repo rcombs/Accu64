@@ -134,6 +134,9 @@ starts with MI.AI already set and replaces AI_LEN with an
 MI_MASK write, keeping the offer PC and exception runway fixed.
 The final cleanup ACK has an independent Count and Cause
 bracket, with the raw MI read after the Cause samples.
+When Cause starts pending, the ROM grades the last-pending and
+first-clear bracket against the existing transition window and
+checks the four-to-five-Count observer cadence separately.
 
 The measured edges bracket observed register values. An
 uncached load can consume several Count ticks, so a positive
