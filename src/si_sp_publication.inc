@@ -19,6 +19,17 @@ struct sip_trace {
     uint32_t latency[SIP_BANKS];
     struct sip_trial runs[SIP_BANKS][SIP_VISITS][SIP_ARMS];
 };
+enum { ACCU_si_sp_trace_OFFSET = 0xf0000, ACCU_si_sp_trace_BYTES = 0x4000 };
+ACCU_SCRATCH_CHECK(si_sp_trace, 0x4000, 0x2000);
+ACCU_SCRATCH_BEFORE(rsp_progress_source, si_sp_trace);
+_Static_assert(sizeof(struct sip_trace) + 0x1fff <= ACCU_si_sp_trace_BYTES,
+               "Preserve the report cache index after the SP source");
+
+static inline void *sip_trace_workspace(const void *layout)
+{
+    return ACCU_SCRATCH(si_sp_trace) + ((uintptr_t)layout & 0x1fffu);
+}
+
 static struct sip_trace *sip_trace;
 static bool sip_si_owned, sip_sp_owned;
 static volatile uint32_t *const sip_dmem = (void *)0xa4000000;
@@ -261,14 +272,13 @@ static bool sip_measure(struct sip_trial *r, volatile uint32_t *source, bool ime
 __attribute__((cold)) static void si_sp_publication_case(struct accu_result *result)
 {
     sip_si_owned = sip_sp_owned = false;
-    if (sip_trace)
-        *sip_trace = (struct sip_trace){0};
+    static __typeof__(*sip_trace) layout ACCU_TRACE_LAYOUT;
+    sip_trace = sip_trace_workspace(&layout);
+    *sip_trace = (struct sip_trace){0};
     if ((vi[0] & 3u) || ai[0] || (ai[2] & 0x80000000u) || (dpc[DPC_STATUS] & DPC_BUSY)) {
         accu_skip(result, 1);
         return;
     }
-    static __typeof__(*sip_trace) layout ACCU_TRACE_LAYOUT;
-    sip_trace = accu_trace_work(&layout, sizeof layout);
     struct sip_trace *const trace = sip_trace;
     if (!accu_overlap_si_claim(result, &trace->mask))
         return;

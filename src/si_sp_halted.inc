@@ -17,6 +17,8 @@ struct sip_halt_trace {
     uint32_t source, packet, latency;
     struct sip_halt_trial runs[SIP_HALT_VISITS][SIP_HALT_MODES][SIP_ARMS];
 };
+_Static_assert(sizeof(struct sip_halt_trace) + 0x1fff <= ACCU_si_sp_trace_BYTES,
+               "The halted case shares the report space after the SP source");
 static struct sip_halt_trace *sip_halt_trace;
 
 static void sip_halt_prepare_rows(volatile uint32_t *source)
@@ -206,14 +208,13 @@ static bool sip_halt_measure(struct sip_halt_trial *r, volatile uint32_t *source
 __attribute__((cold)) static void si_sp_halted_case(struct accu_result *result)
 {
     sip_si_owned = sip_sp_owned = false;
-    if (sip_halt_trace)
-        *sip_halt_trace = (struct sip_halt_trace){0};
+    static __typeof__(*sip_halt_trace) layout ACCU_TRACE_LAYOUT;
+    sip_halt_trace = sip_trace_workspace(&layout);
+    *sip_halt_trace = (struct sip_halt_trace){0};
     if ((vi[0] & 3u) || ai[0] || (ai[2] & 0x80000000u) || (dpc[DPC_STATUS] & DPC_BUSY)) {
         accu_skip(result, 1);
         return;
     }
-    static __typeof__(*sip_halt_trace) layout ACCU_TRACE_LAYOUT;
-    sip_halt_trace = accu_trace_work(&layout, sizeof layout);
     struct sip_halt_trace *const trace = sip_halt_trace;
     if (!accu_overlap_si_claim(result, &trace->mask))
         return;
