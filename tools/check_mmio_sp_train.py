@@ -80,6 +80,10 @@ def decode(data):
         if not row["flags"]:
             row["launch"] = interval(row["release_lo"], row["release_hi"], row["edge_lo"], row["edge_hi"])
             row["opening"] = interval(row["first_open"], row["first_open"], row["release_lo"], row["release_hi"])
+            row["first_return"] = interval(row["first_close"], row["first_close"],
+                                           row["release_lo"], row["release_hi"])
+            row["last_opening"] = interval(row["last_open"], row["last_open"],
+                                           row["release_lo"], row["release_hi"])
             row["return"] = interval(row["last_close"], row["last_close"], row["release_lo"], row["release_hi"])
             row["first_count"] = delta(row["first_close"], row["first_open"])
             row["last_count"] = delta(row["last_close"], row["last_open"])

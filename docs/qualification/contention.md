@@ -2993,3 +2993,86 @@ Cold Default and warm ALL each completed 1,407 rows with
 257 expected skips and zero changed verdicts against the
 qualified PI main. The host suite completed 178 tests with
 nine optional skips.
+
+## MST2 and MST3 CPU load placement during SP DMA
+
+Two independent direct NTSC SummerCart64 cold boots of ROM
+`7d0e126a41c98f8acc25e9d71b9f5243b1da852e4b3561a99a77334c0de3361f`
+completed 120 train and 210 single-read visits each, with all
+payload, guard, cursor and IRQ checks passing. They also
+repeated the 120-visit MST1 control. The full new scopes took
+103.94–103.95 ms and 159.36–159.49 ms from guarded entry through
+cleanup. [Fixture, addresses and decoder](../contention.md#uncached-cpu-load-placement-during-the-same-sp-transfer)
+
+The two scored cold boots of
+`7449407e7d8b412ab589b57f6448f822fa8c71f96de60d8c0756733b5886f7fc`
+passed all three scopes. The compact #2433 Default case took
+180.17–185.45 ms from guarded entry through cleanup, including
+overlay load. A `500 2433 501` reordered run also passed.
+
+The table uses the scored ROM. CPU numbers are sums of the twelve brackets with DMA
+live minus the parked SP at the same address. SP numbers are
+signed local BUSY poll counts minus the register-only CPU
+visit in the same direction. Each entry uses matched RI strata,
+release and first-read apertures within one reciprocal cohort.
+There are eight comparisons per entry across both boots.
+
+| CPU placement | 24 Count incoming | 24 Count outgoing | 64 Count incoming | 64 Count outgoing |
+| --- | --- | --- | --- | --- |
+| First page | +108…120 Count / +16 polls | +119…133 / +19 | +75…78 / +10 | +91…97 / +12 |
+| Last page | +116…128 / +18 | +115…139 / +21 | +57…66 / +11 | +68…75 / +13 |
+| Disjoint, same bank | +137…155 / +22 | +148…155 / +24 | +65…78 / +14 | +87…94 / +15 |
+| Other bank | +79…95 / +12 | +91…113 / +16 | +60…65 / +6…7 | +70…75 / +10 |
+
+In the dense train, the disjoint same-bank minus other-bank
+interaction is +42…71 Count incoming and +40…61 outgoing.
+The SP difference is +10 and +8 polls respectively. At the
+spaced cadence the CPU interaction narrows to 0…+13 incoming
+and +12…24 outgoing. The first bracket still grows by
++9…16 Count over its own parked control across placements and
+cadences. The last bracket changes by at most one Count.
+The positive other-bank residual establishes shared service
+contention without repeatedly displacing the SP page. The
+device change also permits a different turnaround cost, and the
+read and BUSY brackets leave the internal grant and return
+intervals unresolved.
+
+At the single-read programmed +42 Count opening, the CPU
+bracket matches its parked control at all four addresses and
+the SP already takes one or two extra polls. At +48 the
+CPU takes +10…16 Count, and at +56 it takes +15…20. At the
+other-bank +56 opening the actual first stamp lies at
++59…62 Count relative to SP release. The parked read takes
+17–18 Count and the live incoming and outgoing reads take
+34 and 36. The +68 cut has two CPU timing groups. The packet
+preserves their individual openings and signed results.
+
+The ROM grades Count with separate absolute signed bands for
+the four placements and both cadences, plus the stable dense
+and spaced-outgoing same-bank interactions. The single-read
+score uses a band per programmed cut and retains the raw phase.
+Local SP polls and the exact span of the CPU stall inside a
+bracket remain independent observations. The native ares
+reference under lock `37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`
+completed both scored mailbox images without a guard failure.
+It shows zero extra SP polls and +14…28 Count in the dense
+train over all placements. Its other-bank CPU delay at the
+single +56 cut is +3…4 Count relative to parked. Both miss
+the ROM's CPU timing bounds.
+
+| Packet or image | SHA-256 |
+| --- | --- |
+| Cold A MST2 | `0a07d46a1530629cad19b20558092a65f4219b3fb3b36dbb801e953b420e3dfb` |
+| Cold B MST2 | `974689c9f2120101fe30516f3e6fda0c5219581a6c0013ae612feb2a61d0ab83` |
+| Cold A MST3 | `f6a34d9631ce8a86b6ed8c20625bd5d20bb779e06ca240b90c757f98efb36670` |
+| Cold B MST3 | `1737e42e8684d533bedd29deb49fde113d73e475cfd7ebc87c8852240c3e5092` |
+| Cold mailbox MST2 ROM | `031dbc13c8da5aba871827fd356b431f7f74357ef8d15cc80c92a3a8144e06bb` |
+| Cold mailbox MST3 ROM | `9dabb9524af48498c8c5834fedee2508877b48686c9c8619702e4e829bdff69d` |
+
+The ROM, ELF, both cold packets, unchanged MST1 controls,
+decoder, native receipts and per-visit signed comparisons are
+in `Accu64Validation/runs/7449407e7d8b412ab589b57f6448f822fa8c71f96de60d8c0756733b5886f7fc/`.
+The same cartridge completed all 1,409 rows in cold Default and
+warm ALL, with 257 expected skips per batch and zero changed
+outcomes against qualified main `76dc7e14`. The host suite passed
+178 cases with nine optional skips.
