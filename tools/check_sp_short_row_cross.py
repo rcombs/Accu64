@@ -61,14 +61,26 @@ def decode(data):
         history, role, tap, word, lo, hi, ri_lo, ri_hi, sp_prime_hi, sp_prime_lo, cpu_prime_lo = raw[58:]
         if (visit, slots, history, role, tap) != expected_row(index) or (place, cache_state) != (1, 1):
             raise ValueError(f"Unexpected SRC1 row selectors at {index}")
-        rows.append(dict(visit=visit, slots=slots, history=HISTORIES[history], role=ROLES[role],
+        row = dict(visit=visit, slots=slots, history=HISTORIES[history], role=ROLES[role],
                          mode=mode, tap=tap, word=word, flags=flags,
                          ri_before=ri_before, ri_after=ri_after,
                          before=fields(SP_KEYS, raw[9:15]), after=fields(SP_KEYS, raw[15:21]),
                          pending=raw[21], ack=raw[22], mi=raw[23:25], polls=raw[25], dpc=raw[26:30],
                          clock=fields(CLOCK_KEYS, raw[30:54]),
                          prime=fields(("lo", "hi", "source", "demand"), raw[54:58]),
-                         bank_edge=[lo, hi], bank_words=[ri_lo, ri_hi], sp_prime_hi=sp_prime_hi, sp_prime_lo=sp_prime_lo, cpu_prime_lo=cpu_prime_lo))
+                         bank_edge=[lo, hi], bank_words=[ri_lo, ri_hi], sp_prime_hi=sp_prime_hi, sp_prime_lo=sp_prime_lo, cpu_prime_lo=cpu_prime_lo)
+        if not flags:
+            # SGI RSP Programmer's Guide chapter 2. The worker can issue
+            # one scalar per RCP cycle, at three CPU clocks per two RCP
+            # cycles. Local sample bounds leave external service open.
+            offer = (result["offer"] - result["sp_start"]) // 4
+            if tap:
+                tail = (result["sp_break"] - result["offer"]) // 4 - tap
+                row["local_word_age"] = [(offer + tap) * 3 // 4,
+                                         retirement(row)[1] - tail * 3 // 4 + 1]
+            elif row["polls"]:
+                row["last_busy_earliest"] = (offer + 1 + 5 * (row["polls"] - 1)) * 3 // 4
+        rows.append(row)
     result["rows"] = rows
     return result
 
@@ -90,7 +102,8 @@ def relative_ages(row):
                 cpu_prime_open_to_release=[delta(c["release_lo"], row["cpu_prime_lo"]),
                                            delta(c["release_hi"], row["cpu_prime_lo"])],
                 sp_prime_to_release=[delta(c["release_lo"], row["sp_prime_hi"]),
-                                     delta(c["release_hi"], row["sp_prime_hi"])])
+                                     delta(c["release_hi"], row["sp_prime_hi"])],
+                local_word=row.get("local_word_age"), last_busy_earliest=row.get("last_busy_earliest"))
 
 
 def pair(a, b):
