@@ -30,7 +30,7 @@ struct mst_packet {
 
 
 extern const uint32_t accu_mst_image[], accu_mst_image_end[], accu_mst_access[];
-extern const uint32_t accu_mst_worker[], accu_mst_worker_end[], accu_mst_offer[];
+extern const uint32_t accu_mst_worker[], accu_mst_worker_end[], accu_mst_offer[], accu_mst_length[];
 
 static const uint8_t mst_targets[] = {DRY, MI, T_SP_STATUS, T_DP_CLOCK, RAM};
 static const uint8_t mst_periods[] = {24, 64};
@@ -49,24 +49,26 @@ _Static_assert(offsetof(struct mst_clock, slip) == MST_SLIP &&
                    MST_DIRECTIONS * MST_TARGETS * sizeof(struct mst_row) <= ACCU_probe_packet_BYTES,
                "MST1 code and data layout");
 
-static void mst_stage(unsigned direction, volatile uint32_t *ram, uint32_t physical)
+static void mst_stage(unsigned direction, volatile uint32_t *ram, unsigned bytes)
 {
     volatile uint32_t *const work = imem + RSP_ENTRY / 4;
     const unsigned words = accu_mst_worker_end - accu_mst_worker;
     for (unsigned i = 0; i < words; ++i)
         work[i] = accu_mst_worker[i];
+    /* A single row encodes bytes minus one (RSP Programmer's Guide, p. 84). */
+    work[accu_mst_length - accu_mst_worker] = (*accu_mst_length & 0xffff0000u) | (bytes - 1);
     work[accu_mst_offer - accu_mst_worker] = direction == MST_IN ? 0x40881000 :
                                              direction == MST_OUT ? 0x40881800 : 0;
-    ram[-1] = ram[MST_BYTES / 4] = GUARD;
-    dmem[MST_LOCAL / 4 - 1] = dmem[(MST_LOCAL + MST_BYTES) / 4] = GUARD;
-    for (unsigned i = 0; i < MST_BYTES / 4; ++i) {
+    ram[-1] = ram[bytes / 4] = GUARD;
+    dmem[MST_LOCAL / 4 - 1] = dmem[(MST_LOCAL + bytes) / 4] = GUARD;
+    for (unsigned i = 0; i < bytes / 4; ++i) {
         ram[i] = direction == MST_OUT ? NEW_TAG : source_word(i);
         dmem[MST_LOCAL / 4 + i] = direction == MST_OUT ? source_word(i) : NEW_TAG;
     }
     dmem[MST_RESULT / 4] = dmem[MST_RESULT / 4 + 1] = GUARD;
     *sp_pc = RSP_ENTRY;
     sp[0] = MST_LOCAL;
-    sp[1] = physical;
+    sp[1] = PhysicalAddr(ram);
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR |
                  SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
     dma_barrier();
@@ -74,7 +76,7 @@ static void mst_stage(unsigned direction, volatile uint32_t *ram, uint32_t physi
     (void)ram[0];
 }
 
-static uint32_t mst_collect(struct mst_row *row, volatile uint32_t *ram, unsigned samples,
+static uint32_t mst_collect(struct mst_row *row, volatile uint32_t *ram, unsigned bytes, unsigned samples,
                             unsigned age, uint32_t expected_word)
 {
     const uint32_t physical = PhysicalAddr(ram);
@@ -103,11 +105,11 @@ static uint32_t mst_collect(struct mst_row *row, volatile uint32_t *ram, unsigne
         (!row->target && (c->value != SEED || c->sum > 2 * samples)) ||
         (expected_word && c->value != expected_word))
         flags |= MST_SAMPLER;
-    if (ram[-1] != GUARD || ram[MST_BYTES / 4] != GUARD ||
-        dmem[MST_LOCAL / 4 - 1] != GUARD || dmem[(MST_LOCAL + MST_BYTES) / 4] != GUARD ||
-        (row->direction && row->cursor != physical + MST_BYTES))
+    if (ram[-1] != GUARD || ram[bytes / 4] != GUARD ||
+        dmem[MST_LOCAL / 4 - 1] != GUARD || dmem[(MST_LOCAL + bytes) / 4] != GUARD ||
+        (row->direction && row->cursor != physical + bytes))
         flags |= MST_PAYLOAD;
-    for (unsigned i = 0; i < MST_BYTES / 4; ++i)
+    for (unsigned i = 0; i < bytes / 4; ++i)
         if (ram[i] != source_word(i) ||
             dmem[MST_LOCAL / 4 + i] != (row->direction ? source_word(i) : NEW_TAG))
             flags |= MST_PAYLOAD;
@@ -122,7 +124,7 @@ static uint32_t mst_trial(struct mst_row *row, volatile uint32_t *ram)
     const unsigned target = mst_targets[row->target];
     const uint32_t slot = target == DRY ? 0x00c01025u : *accu_mst_access; /* OR v0,a2,zero. */
     accu_install_code((uint32_t *)code + (accu_mst_access - accu_mst_image), &slot, sizeof slot);
-    mst_stage(row->direction, ram, PhysicalAddr(ram));
+    mst_stage(row->direction, ram, MST_BYTES);
     *plan = row->cpu;
     plan->target = addresses[target];
     if (sampler(plan, code))
@@ -143,7 +145,7 @@ static uint32_t mst_trial(struct mst_row *row, volatile uint32_t *ram)
     row->cpu = *plan;
     if (!irq)
         return MST_IRQ;
-    return mst_collect(row, ram, MST_SAMPLES, MST_START_AGE, target == RAM ? GUARD : 0);
+    return mst_collect(row, ram, MST_BYTES, MST_SAMPLES, MST_START_AGE, target == RAM ? GUARD : 0);
 }
 
 /* The compact cohort keeps both rates, directions and all five CPU

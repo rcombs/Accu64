@@ -92,17 +92,17 @@ static void mst_install_pages(uint32_t *code, unsigned samples)
     mst_page_instruction(code, accu_mst_first_slot, (*accu_mst_first_slot & 0xffff0000u) | samples);
 }
 
-static uint32_t mst_page_trial(struct mst_page_row *visit, volatile uint32_t *ram, unsigned samples)
+static uint32_t mst_page_trial(struct mst_page_row *visit, volatile uint32_t *ram,
+                               unsigned bytes, unsigned samples)
 {
     struct mst_row *const row = &visit->row;
     struct mst_page_clock *const plan = (void *)ACCU_SCRATCH(rdp_restart_offer_live);
     void *const code = ACCU_SCRATCH(dcr_code);
     unsigned (*const sampler)(struct mst_clock *, void *) = code;
-    /* The LW slot, result consumer, Count brackets and SP worker are MST1's.
-       Only the dry opcode, sample count and programmed deadline can vary. */
+    /* Install the dry opcode and deadline before warming the fixed sampler. */
     mst_page_instruction(code, accu_mst_access, row->target == PAGE_DRY ? 0x00c01025u : *accu_mst_access);
     mst_page_instruction(code, accu_mst_age_slot, (*accu_mst_age_slot & 0xffff0000u) | visit->age);
-    mst_stage(row->direction, ram, PhysicalAddr(ram));
+    mst_stage(row->direction, ram, bytes);
     *plan = (struct mst_page_clock){.cpu = row->cpu, .first_pointer = mst_page_addresses[PAGE_FIRST],
         .other_pointer = mst_page_addresses[PAGE_OTHER]};
     plan->cpu.target = mst_page_addresses[row->target];
@@ -113,7 +113,7 @@ static uint32_t mst_page_trial(struct mst_page_row *visit, volatile uint32_t *ra
     visit->other_word = plan->other_word;
     if (status)
         return status == 2 ? MST_IRQ : MST_SETUP;
-    unsigned flags = mst_collect(row, ram, samples, visit->age, row->target == PAGE_DRY ? SEED : GUARD);
+    unsigned flags = mst_collect(row, ram, bytes, samples, visit->age, row->target == PAGE_DRY ? SEED : GUARD);
     if (visit->first_word != GUARD || visit->other_word != GUARD ||
         visit->prime.lo - row->cpu.edge.hi >= row->cpu.phase ||
         visit->prime.hi - row->cpu.edge.hi >= row->cpu.phase)
@@ -186,6 +186,26 @@ static bool mst_page_score(struct accu_result *result, const struct mst_page_pac
     return true;
 }
 
+static bool mst_prepare_pages(uint32_t addresses_out[PAGE_TARGETS - 1], bool compact)
+{
+    const void *const remote = accu_expansion_workspace(MST_OTHER_PHYSICAL, 4);
+    /* The Default MST1 cohort has already crossed the empty VI field. */
+    if (!remote || (compact ? (vi[0] & 3) != 0 : !accu_probe_quiet_ntsc_video()) ||
+        (dpc[DPC_STATUS] & DPC_BUSY) || (sp[5] | sp[6]) ||
+        (accu_mst_pages_end - accu_mst_image) * 4 > ACCU_dcr_code_BYTES ||
+        (accu_mst_worker_end - accu_mst_worker) * 4 > 4096 - RSP_ENTRY)
+        return false;
+    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
+    for (unsigned target = PAGE_FIRST; target < PAGE_TARGETS; ++target) {
+        const uint32_t address = mst_page_addresses[target];
+        addresses_out[target - 1] = address & 0x7fffff;
+        data_cache_hit_writeback_invalidate(CachedAddr((void *)(uintptr_t)(address & ~15u)), 16);
+        *(volatile uint32_t *)(uintptr_t)address = GUARD;
+    }
+    *(volatile uint32_t *)0xa430000cu = 0x556; /* SP alone drives IP2. */
+    return true;
+}
+
 static void sp_train_pages(struct accu_result *result, bool single, bool compact)
 {
     void *const code = ACCU_SCRATCH(dcr_code);
@@ -201,26 +221,13 @@ static void sp_train_pages(struct accu_result *result, bool single, bool compact
         .access_pc = (uintptr_t)code + 4 * (accu_mst_access - accu_mst_image),
         .rsp_offer_pc = RSP_ENTRY + 4 * (accu_mst_offer - accu_mst_worker),
     };
-    const void *const remote = accu_expansion_workspace(MST_OTHER_PHYSICAL, 4);
-    /* The Default MST1 cohort has already crossed the empty VI field. */
-    if (!remote || (compact ? (vi[0] & 3) != 0 : !accu_probe_quiet_ntsc_video()) ||
-        (dpc[DPC_STATUS] & DPC_BUSY) || (sp[5] | sp[6]) ||
-        (accu_mst_pages_end - accu_mst_image) * 4 > ACCU_dcr_code_BYTES ||
-        (accu_mst_worker_end - accu_mst_worker) * 4 > 4096 - RSP_ENTRY) {
+    if (!mst_prepare_pages(report->addresses, compact)) {
         report->flags = MST_SETUP;
         goto export;
     }
     report->video = vi[0];
     report->h = vi[9];
     report->v = vi[10];
-    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
-    for (unsigned target = PAGE_FIRST; target < PAGE_TARGETS; ++target) {
-        const uint32_t address = mst_page_addresses[target];
-        report->addresses[target - 1] = address & 0x7fffff;
-        data_cache_hit_writeback_invalidate(CachedAddr((void *)(uintptr_t)(address & ~15u)), 16);
-        *(volatile uint32_t *)(uintptr_t)address = GUARD;
-    }
-    *(volatile uint32_t *)0xa430000cu = 0x556; /* SP alone drives IP2. */
     mst_install_pages(code, report->samples);
     const unsigned schedules = single ? (compact ? PSP_COUNT(mst_compact_ages) : PSP_COUNT(mst_single_ages)) :
         (compact ? 1 : PSP_COUNT(psp_phases) * PSP_COUNT(mst_periods));
@@ -239,7 +246,7 @@ static void sp_train_pages(struct accu_result *result, bool single, bool compact
                     .cpu.period = single ? 0 : mst_periods[schedule % PSP_COUNT(mst_periods)]},
                 .age = single ? (compact ? mst_compact_ages[schedule] : mst_single_ages[schedule]) : MST_START_AGE,
             };
-            sample->row.flags = mst_page_trial(sample, ram, report->samples);
+            sample->row.flags = mst_page_trial(sample, ram, MST_BYTES, report->samples);
             report->flags |= sample->row.flags;
             if (sample->row.flags & (MST_SETUP | MST_IRQ))
                 goto export;
@@ -260,3 +267,5 @@ export:
         accu_probe_capture(ID, report, bytes);
     }
 }
+
+#include "mmio_sp_train_grant.inc"

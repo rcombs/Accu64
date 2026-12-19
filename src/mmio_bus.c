@@ -19,7 +19,7 @@ enum { QUIET, SP_DMA, DP_MAPPED, DP_XBUS, PI_DMA, SI_DMA, AI_DMA,
        SP_LOCAL, SP_COP0, DP_COP0, VI_CLOSED, VI_OPEN, PEERS, PAIRS = PEERS, ALIAS, DP_ALIAS,
        PORT_ALU, PORT_LW, PORT_CPU_SW, PORT_RSP_SW, PORT_DMA_IN, PORT_DMA_OUT, PORT_END };
 enum { MATRIX = 1, ORDERED = 2, REQUESTERS = 3, SP_PORTS = 4, PIF_SP_SCOPE = 5, PIF_SP_RD64B = 6, SP_RETURN_SCOPE = 7, SP_TRAIN_SCOPE = 8 };
-enum { SP_TRAIN_PAGES = 9, SP_SINGLE_PAGES = 10 };
+enum { SP_TRAIN_PAGES = 9, SP_SINGLE_PAGES = 10, SP_FIRST_GRANT = 11 };
 enum { DMA_BYTES = 512, COMMAND_BYTES = 896, XBUS_START = 0x400,
        RSP_ENTRY = 0x680, RSP_RESULT = 0x114, SP_DEST = 0x200,
        LIMIT = 131072, H_OPEN = 0x006c02ec, V_OPEN = 0x002501ff, LINE = 104 };
@@ -729,7 +729,7 @@ static void mmio_bus(struct accu_result *result)
 {
     const unsigned mode = accu_test_argument();
     const bool scanout = mode == MATRIX || mode == REQUESTERS;
-    const bool placed = mode == SP_TRAIN_PAGES || mode == SP_SINGLE_PAGES;
+    const bool placed = mode == SP_TRAIN_PAGES || mode == SP_SINGLE_PAGES || mode == SP_FIRST_GRANT;
     if (get_tv_type() != TV_NTSC || ((scanout || placed) && get_memory_size() <= 4 * 1024 * 1024)) {
         accu_skip(result, get_tv_type() == TV_NTSC ? ACCU_SKIP_EXPANSION : ACCU_SKIP_TV_REGION);
         return;
@@ -751,6 +751,10 @@ static void mmio_bus(struct accu_result *result)
     io_owned = true;
     if (mode == SP_TRAIN_SCOPE) {
         sp_register_train(result, false);
+        return;
+    }
+    if (mode == SP_FIRST_GRANT) {
+        sp_first_grant(result);
         return;
     }
     if (placed) {
@@ -832,6 +836,7 @@ static const struct accu_parameter_range profiles[] = {
     {SP_TRAIN_SCOPE, SP_TRAIN_SCOPE, 1, "Paced CPU register reads during bidirectional SP DMA"},
     {SP_TRAIN_PAGES, SP_TRAIN_PAGES, 1, "Paced uncached loads across SP DMA pages"},
     {SP_SINGLE_PAGES, SP_SINGLE_PAGES, 1, "Single uncached load across the SP DMA offer"},
+    {SP_FIRST_GRANT, SP_FIRST_GRANT, 1, "Single uncached load across the first SP memory grants"},
 };
 static const struct accu_parameters parameters = {
     .ranges = profiles, .range_count = sizeof profiles / sizeof *profiles,

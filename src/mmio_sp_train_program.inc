@@ -166,11 +166,12 @@ accu_mst_pages_end:
 
     .section .rodata.mmio_sp_train_worker,"a",@progbits
     .balign 8
-    .globl accu_mst_worker,accu_mst_worker_end,accu_mst_offer
+    .globl accu_mst_worker,accu_mst_worker_end,accu_mst_offer,accu_mst_length
 accu_mst_worker:
     .irp r,8,9,10,11
     sw      $\r,MST_SAVE+4*(\r-8)($zero)
     .endr
+accu_mst_length:
     ori     $8,$zero,MST_BYTES-1
     ori     $10,$zero,0
     ori     $11,$zero,0x4000
