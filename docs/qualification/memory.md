@@ -149,6 +149,86 @@ remained 36–39 and 226–231 Count. Every triple read returned to the
 existing 69–70 and 70–71 CPU-clock bands. The timing bounds and
 the offer, ACK, and read PCs remain the same.
 
+## PI register pairs after DMA ACK
+
+PRP1 (#2442) reuses [PAR1](#pi-register-returns-after-completion-and-ack)
+and its pre-offer RI BANK anchor. The fixture transfers 32 bytes
+from the same patterned cartridge payload, waits for raw MI.PI,
+acknowledges it, and applies the 192-Count age gate. It retains
+the offer at `0x801a6078`, ACK at `0x801a60bc`, first LW at
+`0x801a62a4`, and a common close at `0x801a62bc`. PI, MI, payload
+and neighboring guard witnesses verify that every sample follows
+the same completed DMA. NTSC VI stays enabled with H_START zero.
+
+The pair inserts zero to three NOPs before the second independent
+LW. It compares STATUS→STATUS, DRAM_ADDR→CART_ADDR,
+CART_ADDR→DRAM_ADDR, STATUS→MI_INTR and MI_INTR→STATUS.
+The dry control has all five observation slots empty. Each register
+also has a single-read control in the first slot and at each
+possible second slot. The original DRAM_ADDR, CART_ADDR, STATUS
+triple fills the first three slots. Five observation slots and the
+neutral XOR give a seven-clock dry bracket. The Count triplets
+enclose the full body, leaving the two loads uninterrupted by
+instrumentation.
+
+Each boot runs four reciprocal passes through the six Count phases.
+The [VR4300 User's Manual §12.6.4](https://hack64.net/docs/VR43XX.pdf#page=311)
+describes flow control for processor read requests. The register
+offsets follow the [RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm).
+For this particular aperture, the isolated PI reads add 22, 21
+and 21 CPU clocks by phase with a three-clock period. MI adds
+11, 10 and 11. The first read's cost shifts the issue phase of the
+next read. The in-ROM check scores absolute and incremental pair
+times at every phase, with at least three valid visits. One phase
+rotation, selected from the independent head-slot STATUS controls,
+accounts for the inherited alignment between CP0 Count and PI service.
+The same rotation scores all other slots and read orders. In warm ALL,
+the controls moved by one CPU clock relative to Count and the pairs
+moved with them. The raw packet retains individual read values and
+both Count halves alongside their refresh and ACK brackets.
+
+Use `RUN 2442` for a standalone result and `RAW 2442` for its packet.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 prp1.z64 2442 0
+python3 tools/check_pi_address_return.py capture.bin --json
+```
+
+The scoped ROM is
+`4adac59fe9b06d405cc6b2510554ee8a18b491381d5ebb944145383184871d0c`.
+Both direct-SC64 cold boots passed all 1,008 visits and every
+absolute and incremental timing check. The PI address orders and
+STATUS/STATUS agree at every gap. Phases 3–5 repeat phases 0–2.
+Offers open 515–518 Count after the observed RI edge, and the
+last opening stamp is 226–231 Count after the ACK high stamp.
+
+| NOPs between reads | Second PI read at phases 0, 1, 2 | Whole PI pair at phases 0, 1, 2 |
+| --- | --- | --- |
+| 0 | 21, 21, 22 | 50, 49, 50 |
+| 1 | 22, 22, 21 | 51, 50, 49 |
+| 2 | 21, 21, 21 | 50, 49, 49 |
+| 3 | 21, 21, 22 | 50, 49, 50 |
+
+All spans are CPU clocks. The second-read term subtracts the
+aligned head single from the corresponding pair. The isolated
+phase schedule predicts every observed PI and PI/MI pair.
+The triple is 72/71/71 clocks at phases 0–2 and adds exactly
+43 clocks over its aligned head single throughout the sweep.
+The residual against free-slot timing is nonzero at some phases.
+It vanishes when the first-read delay advances the second issue
+phase. All qualified visits stay on their phase values. The
+earlier refresh-related excursions remain visible in the PAR1
+packets.
+
+The exact selected ares packet matches the functional witnesses and
+has a 55–56 clock adjacent STATUS pair and a 51–52 clock adjacent
+STATUS→MI pair. Hardware measures 49–50 and 39–40 respectively.
+The selected Mupen returns the seven-clock dry span throughout
+and records no RI BANK-edge witness. Both native configurations
+complete all 1,008 visits. The archived signed comparisons retain
+the actual openings and distinguish matching Count phases from
+overlapping ACK-to-open brackets.
+
 ## SHP1 halfword write allocation
 
 Two independent NTSC SummerCart64 ROM-direct cold boots with an
