@@ -2673,3 +2673,57 @@ matched intervals and full-suite evidence are in
 `runs/d07e6c6a2c533d438fb84501806b621e15fb9540a656839b1b13a33a007c4982`.
 The addressed handoff revision is
 `aad8dbe199f632a3b69bae590b5f43feaecc3f176275d0279f82cc0ce8200183`.
+
+## PSP1 autonomous SP DMA during a CPU PIF read
+
+The tested ROM, built from `aa57236340093a55a048e052ae3520ed9de4bbbe`
+with SDK `e356bf3f56f7` and no exclusions, has SHA-256
+`8a160e71c93d37298d343833c9925abafc71a5c21e5fe66fdc56d7932a77cc84`.
+Two independent direct-SummerCart64 boots used the original NTSC N64,
+Expansion Pak, four neutral controllers and an isolated 4 Kbit EEPROM
+seed. Both boots passed all 336 idle-SI and 512 active-RD64B visits.
+Boot B reversed the profile order. Each profile reverses the visit order
+within the ROM.
+
+| CPU bracket | SI idle (Count) | After RD64B offer (Count) |
+| --- | ---: | ---: |
+| Register-only dry | 2 | 2 |
+| MI_INTR | 7–8 | 7–8 |
+| PIF data LW | 979–1,074 | 8,932–9,060 |
+
+The CPU LW opens at +261…262 Count from release after a sampled
+28–31 Count RI bank-edge bracket. The 200- and 336-iteration
+worker delays give conservative earliest offers at +450 and +756
+Count. In every one of these interior visits, the worker saw
+both DMA tags and BUSY clear at its last tap and had already
+raised SP IRQ at the first post-load Cause read. That Cause
+bracket closes one Count after the load close. The last local
+BUSY sample precedes BREAK by at least 32 RSP scalar slots.
+This puts DMA publication and retirement inside the pending CPU
+load on both boots, including with RD64B. The tested RDRAM-to-DMEM
+path remains available during the CPU PIF wait.
+
+In RD64B-only dry visits, the early post-BREAK status is
+`0x141`. The other dry visits and all PIF visits observe
+settled SI_STATUS `0x1000` at that cut. All active visits return
+the same guarded 64-byte SI packet. At matched RI and CPU
+openings, RD64B adds +7,890…+8,054 Count to the PIF data read,
+with an unchanged dry bracket and a −1…+1 Count MI contrast.
+
+The edge comparisons use each boot's actual RI sample words, sampled
+edge width, release timing and CPU opening. All 113 matched late SP IRQ
+contrasts between PIF and dry or MI include zero. There are sparse
+local slot-18 changes, also seen between RD64B-only dry repeats.
+The PIF-specific local changes lack a cross-boot repeat at the same
+captured phase. A short request or return conflict remains unresolved
+inside the observer resolution. The packet retains the raw intervals
+and taps for both edges.
+
+Exact ROM, ELF, both boot packets, release transcripts and comparisons
+are under
+`runs/8a160e71c93d37298d343833c9925abafc71a5c21e5fe66fdc56d7932a77cc84`.
+
+The same ROM passed the full 1,406-row cold Default and same-boot warm
+ALL batches, each with 257 expected skips and zero failures. Both
+verdict tables agree with the archived main results by test ID.
+The host suite ran 178 checks with nine optional skips.
