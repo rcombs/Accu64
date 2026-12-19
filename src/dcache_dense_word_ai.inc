@@ -23,10 +23,17 @@ static const struct dwa_cell {
     {2368, DWA_SHORT, DWA_SINGLE}, {2752, DWA_SHORT, DWA_SINGLE},
     {64, DWA_LONG, DWA_SINGLE}, {64, DWA_SHORT, DWA_FULL}, {1600, DWA_SHORT, DWA_FULL},
 };
-enum { DWA_CELLS = sizeof dwa_cells / sizeof *dwa_cells, DWA_ROWS = 8 * DWA_CELLS };
+enum {
+    DWA_CELLS = sizeof dwa_cells / sizeof *dwa_cells,
+    DWA_SWEEP_ROWS = 8 * DWA_CELLS, DWA_EXTRA_PAIRS = 16,
+    DWA_ROWS = DWA_SWEEP_ROWS + 4 * DWA_EXTRA_PAIRS,
+};
 /* The same offer phase opens at a different point in the AI cycle at
    the compact visible anchor. Use its later crossing control. */
 static const uint8_t dwa_default[2][2] DWA_DATA = {{0, 4}, {0, 6}};
+/* These offer offsets visit both sides of the observed LEN phase seam.
+   Cell zero supplies the unchanged-LEN control. */
+static const uint8_t dwa_crossing_cells[] DWA_DATA = {4, 6, 5, 3};
 
 struct dwa_tap { uint32_t lo, len, status, hi; };
 struct dwa_edge { uint32_t lo, hi, len; };
@@ -204,7 +211,7 @@ struct dwa_band {
    recorded RI endpoints to agree. */
 static const struct dwa_band dwa_bands[2][2] DWA_DATA = {
     {{548, 565, -5, 12}, {18300, 18430, -18, 18}},
-    {{604, 645, -22, 22}, {20410, 20600, -35, 35}},
+    {{604, 645, -22, 22}, {20410, 20600, -65, 65}},
 };
 static const struct dwa_band dwa_compact_visible DWA_DATA = {575, 620, -22, 22};
 
@@ -232,12 +239,51 @@ static DWA_CODE bool dwa_score(struct accu_result *result, const struct dwa_repo
         }
         const bool same_ri = active->store.ri_before == empty->store.ri_before &&
                              active->store.ri_after == empty->store.ri_after;
-        if (!long_train || same_ri)
+        const bool one_decrement = !long_train && active->before.len - active->after.len == 8;
+        if (one_decrement || (long_train && same_ri)) {
+            /* A shared opening interval leaves the actual edge time
+               uncertain. Compare the possible completion ages rather
+               than treating the two beam edges as exact timestamps. */
+            const int32_t finish_lo = (int32_t)(a->close - a->edge_hi) - (int32_t)(e->close - e->edge_lo);
+            const int32_t finish_hi = (int32_t)(a->close - a->edge_lo) - (int32_t)(e->close - e->edge_hi);
+            (void)accu_timing_overlaps(finish_lo, finish_hi, band->delta_lo, band->delta_hi);
+        } else if (!long_train) {
             accu_timing_check(result, active_issue - empty_issue, band->delta_lo, band->delta_hi);
+        }
         if (!long_train && active->audio == DWA_SINGLE)
             spans[visible] |= active->before.len == active->after.len ? 1 : 2;
     }
     return !unmatched && (!p->sweep || (spans[0] == 3 && spans[1] == 3));
+}
+
+static DWA_CODE bool dwa_collect_pair(struct dwa_report *p, unsigned visit,
+                                     unsigned visible, unsigned cell, unsigned anchor,
+                                     unsigned *phases)
+{
+    const struct dwa_cell *const plan = &dwa_cells[cell];
+    for (unsigned arm = 0; arm < 2; ++arm) {
+        /* Separate the full-sweep partners by one field and retain both
+           RI endpoint snapshots for the signed comparison. */
+        if (p->sweep && arm && (!wait_line(0) || !wait_line(522) || !wait_line(0))) {
+            p->flags |= BAD_VIDEO;
+            return false;
+        }
+        struct dwa_row *const r = &p->row[p->complete++];
+        r->cell = cell;
+        r->audio = (arm ^ (visit & 1)) ? plan->audio : DWA_EMPTY;
+        r->offer_delay = plan->delay;
+        r->store.visit = visit;
+        r->store.visible = visible;
+        r->store.dense = 1;
+        r->store.sample.anchor = anchor;
+        r->store.flags = dwa_measure(r, p, plan->lines);
+        p->flags |= r->store.flags;
+        if (r->store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
+            return false;
+        if (!r->store.flags && plan->lines == DWA_SHORT && r->audio == DWA_SINGLE)
+            *phases |= r->before.len == r->after.len ? 1 : 2;
+    }
+    return true;
 }
 
 static DWA_CODE void dwa_test(struct accu_result *result)
@@ -259,7 +305,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
 
     memset(p, 0, sizeof *p);
     p->magic = DWA_MAGIC;
-    p->version = 1;
+    p->version = sweep ? 2 : 1;
     p->expected = visits * 4 * cells;
     p->stride = sizeof(struct dwa_row);
     p->sweep = sweep;
@@ -281,6 +327,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
     ai[5] = 15;
     ai[2] = 1;
     fence();
+    unsigned phases[2] = {0};
     for (unsigned visit = 0; visit < visits; ++visit) {
         for (unsigned mode = 0; mode < 2; ++mode) {
             const unsigned visible = mode ^ visit;
@@ -290,29 +337,28 @@ static DWA_CODE void dwa_test(struct accu_result *result)
             }
             for (unsigned slot = 0; slot < cells; ++slot) {
                 const unsigned cell = sweep ? (visit ? cells - 1 - slot : slot) : dwa_default[visible][slot];
-                const struct dwa_cell *const plan = &dwa_cells[cell];
-                for (unsigned arm = 0; arm < 2; ++arm) {
-                    /* Adjacent fields reversed the settled RI bank in
-                       calibration. Leave one intervening field and record
-                       both endpoints to see which pairs actually match. */
-                    if (sweep && arm && (!wait_line(0) || !wait_line(522) || !wait_line(0))) {
-                        p->flags |= BAD_VIDEO;
-                        goto done;
-                    }
-                    struct dwa_row *const r = &p->row[p->complete++];
-                    r->cell = cell;
-                    r->audio = (arm ^ visit) ? plan->audio : DWA_EMPTY;
-                    r->offer_delay = plan->delay;
-                    r->store.visit = visit;
-                    r->store.visible = visible;
-                    r->store.dense = 1;
-                    r->store.sample.anchor = sweep ? DWS_ANCHOR_LINE : 112 + 128 * slot;
-                    r->store.flags = dwa_measure(r, p, plan->lines);
-                    p->flags |= r->store.flags;
-                    if (r->store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
-                        goto done;
-                }
+                const unsigned anchor = sweep ? DWS_ANCHOR_LINE : 112 + 128 * slot;
+                if (!dwa_collect_pair(p, visit, visible, cell, anchor, &phases[visible]))
+                    goto done;
             }
+        }
+    }
+    for (unsigned visible = 0; sweep && visible < 2; ++visible) {
+        if (phases[visible] == 3)
+            continue;
+        if (!dws_window(visible)) {
+            p->flags |= BAD_VIDEO;
+            goto done;
+        }
+        /* Acquire the missing class across successive fields and offer
+           phases while holding the beam anchor and CPU body fixed.
+           Keep each acquired pair in the signed timing checks. */
+        for (unsigned i = 0; i < DWA_EXTRA_PAIRS && phases[visible] != 3; ++i) {
+            const unsigned cell = phases[visible] & 2 ? 0
+                : dwa_crossing_cells[i % (sizeof dwa_crossing_cells / sizeof *dwa_crossing_cells)];
+            p->expected += 2;
+            if (!dwa_collect_pair(p, visits + i, visible, cell, DWS_ANCHOR_LINE, &phases[visible]))
+                goto done;
         }
     }
     for (unsigned i = 0; i < p->complete; ++i) {

@@ -45,11 +45,14 @@ def classify(row):
 
 def compare(active, empty):
     age = intersection(active["opening_age"], empty["opening_age"]) if active["edge"][1] == empty["edge"][1] else None
+    a_lo, a_hi = (signed(active["count"][1], active["edge"][i]) for i in (3, 2))
+    e_lo, e_hi = (signed(empty["count"][1], empty["edge"][i]) for i in (3, 2))
     return dict(visit=active["visit"], empty_visit=empty["visit"], mode=active["mode"],
                 cell=active["cell"], lines=active["lines"], audio=active["audio"],
                 common_age=age, ri_equal=active["ri"] == empty["ri"],
                 issue=[empty["issue"], active["issue"]],
                 issue_delta=active["issue"] - empty["issue"],
+                beam_relative_finish_delta=[a_lo - e_hi, a_hi - e_lo],
                 sync_delta=active["through_sync"] - empty["through_sync"],
                 ordered_delta=active["through_ordered_read"] - empty["through_ordered_read"],
                 publication=active["publication"])
@@ -60,9 +63,10 @@ def decode(raw):
         raise ValueError("Truncated DWA1 header")
     (magic, version, complete, expected, flags, stride, sweep, target, victim, origin,
      pcm, second, code, first_pc, scan_hash, *vi) = HEADER.unpack_from(raw)
-    if (magic, version, stride) != (0x44574131, 1, ROW.size):
+    if magic != 0x44574131 or version not in (1, 2) or stride != ROW.size:
         raise ValueError("Invalid DWA1 packet header")
-    if (sweep not in (0, 1) or expected not in ((80, 88) if sweep else (8,))
+    valid_counts = range(88, 153, 2) if version == 2 else (80, 88) if sweep else (8,)
+    if (sweep not in (0, 1) or (version == 2 and not sweep) or expected not in valid_counts
             or not 0 <= complete <= expected or len(raw) != HEADER.size + complete * stride):
         raise ValueError("Invalid DWA1 packet length")
     rows = []
@@ -95,7 +99,7 @@ def decode(raw):
             continue
         active, empty = arms[False], arms[True]
         comparisons.append(compare(active, empty))
-        other = pairs.get((1 - key[0], key[1], key[2]), {}).get(True)
+        other = pairs.get((1 - key[0], key[1], key[2]), {}).get(True) if key[0] < 2 else None
         if other:
             reciprocal.append(compare(active, other))
     return dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected, flags=flags,
