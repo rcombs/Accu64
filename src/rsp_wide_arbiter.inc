@@ -1,3 +1,6 @@
+/* Nintendo PR/rcp.h defines AI_LEN and the AI_STATUS BUSY and FULL
+   bits. In the reserve scope the first descriptor is the same in
+   both active arms. The second LEN store alone offers the reserve. */
 /* The wide IMEM program supplies both the live RSP requester and its
    matched NOP-offer control. The CPU sampler makes one timed access. */
 #define ARB_TEXT __attribute__((section(".text.accu64.after_scopes.final.3.wide_arbiter")))
@@ -15,7 +18,9 @@ enum {
 static const uint16_t arb_leads[] ARB_DATA = {0, 384, 2560, 2624, 2688, 2752, 2816, 2944};
 static const uint32_t arb_pcm[] ARB_DATA = {ARB_BASE_ADDR, ARB_NEAR_ADDR};
 enum { ARB_LOAD, ARB_CURSOR, ARB_STATUS, ARB_LENGTH, ARB_REGISTER };
-static const uint16_t arb_reserve_leads[] ARB_DATA = {0, 2560, 2624, 2688, 2752, 2816, 2944};
+static const uint16_t arb_reserve_leads[] ARB_DATA = {
+    0, 384, 768, 1280, 1792, 2048, 2304, 2432, 2560, 2624, 2688, 2752, 2816, 2944,
+};
 static const uint8_t arb_reserve_taps[] ARB_DATA = {ARB_LOAD, ARB_LENGTH, ARB_REGISTER};
 static const uint8_t arb_reserve_modes[] ARB_DATA = {0, ARB_PRIMARY, ARB_AI};
 enum {

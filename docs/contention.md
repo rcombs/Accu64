@@ -1460,8 +1460,8 @@ window and register-only body provide separate controls.
 Each pair retains programmed and observed ages, the independent
 Cause.IP2 edge, prior-field prime dwell and beam/RI snapshots.
 The CPU delay pattern can resolve motion of the observable
-service window. It does not expose the number, occupancy
-or priority of pending VI fetches.
+service window. The number, occupancy and priority of pending
+VI fetches remain unobserved.
 [Nintendo RCP register definitions, VI horizontal video](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
 ```sh

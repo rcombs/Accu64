@@ -19,7 +19,8 @@ MODES = ("cpu", "cpu+ai", "cpu+sp", "cpu+ai+sp")
 TAPS = ("demand", "sp-cursor", "sp-status", "ai-len", "registers")
 RESERVE = {0: "empty", 4: "single-ai", 1: "queued-ai"}
 RESERVE_PLAN = tuple((mode, tap) for mode in RESERVE for tap in (0, 3, 4))
-RESERVE_LEADS = (0, 2560, 2624, 2688, 2752, 2816, 2944)
+RESERVE_SCOUT_LEADS = (0, 2560, 2624, 2688, 2752, 2816, 2944)
+RESERVE_LEADS = (0, 384, 768, 1280, 1792, 2048, 2304, 2432, 2560, 2624, 2688, 2752, 2816, 2944)
 PLAN = ((0, 0), (1, 0), (2, 0), (3, 0), (2, 1), (3, 1), (2, 2), (3, 2), (1, 3), (3, 3))
 LEADS = (0, 384, 2560, 2624, 2688, 2752, 2816, 2944)
 ARMS = 2 * len(PLAN) * len(LEADS)
@@ -37,6 +38,8 @@ def decode(raw):
             raise ValueError("Expected the #1434 arbiter or AI reserve mailbox")
     reserve = raw[:4] == b"AQR1"
     schedule, leads = (RESERVE_PLAN, RESERVE_LEADS) if reserve else (PLAN, LEADS)
+    if reserve and len(raw) == HEADER.size + 2 * len(RESERVE_PLAN) * len(RESERVE_SCOUT_LEADS) * ROW.size:
+        leads = RESERVE_SCOUT_LEADS
     arms = len(schedule) * len(leads) * (1 if reserve else 2)
     if len(raw) != HEADER.size + 2 * arms * ROW.size or (not reserve and raw[:4] != b"WIA1"):
         raise ValueError("Invalid #1434 arbiter packet size or magic")

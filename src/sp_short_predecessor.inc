@@ -38,7 +38,7 @@ static unsigned own_arm(unsigned client, unsigned gap, unsigned lead)
 {
     /* Low two bits select the client. The SP and DPC leads allow
        for observation of DMA_BUSY and terminal CURRENT. */
-    const unsigned age = (gap == OWN_SHORT ? 48 : 224) + lead + 26 * (client == OWN_SP_LAST) +
+    const unsigned age = (gap == OWN_SHORT ? 48 : 224) + lead + 12 * (client == OWN_SP_LAST) +
                          12 * (client == OWN_DPC_LAST);
     return 4 * age + client;
 }
