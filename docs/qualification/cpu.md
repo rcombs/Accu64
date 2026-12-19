@@ -4174,6 +4174,37 @@ passed both cold Default and warm ALL. Each reported 1,412 rows and
 standalone warm rerun also passed all 80 visits. The host suite
 completed 179 tests with 10 optional skips.
 
+## RLJ1 resident word loads before register jumps
+
+Two cold direct-SummerCart64 boots of
+`b278212ada280648bdef07c53ceb3e7edc39b39fbb7093602fb899e5e2690432`
+pass all 184 visits in [RLJ1](../cpu.md#resident-lw-before-jr-and-jalr).
+Each recipe runs four times in each Count half. Both `JR` and `JALR`
+use the same jump PC at `0x801a6208` and the same closing Count PC at
+`0x801a6290`. Each hop verifies its load, target and, for `JALR`, link.
+
+| Condition | Single bracket | Four-hop bracket |
+| --- | ---: | ---: |
+| Adjacent LW, independent target | 8 | 23 |
+| Adjacent LW, dependent target | 9 | 27 |
+| One intervening NOP, either target source | 8 | 23 |
+
+Brackets are in CPU clocks. An independent ALU instruction between LW
+and either jump also takes eight clocks. Loading the following `JALR`'s
+link destination takes eight clocks at both gaps and leaves PC+8.
+The first hardware capture corrected the initial nine-clock prediction
+for the adjacent link overwrite. Its data and link guards already
+matched. Direct `J` takes eight clocks with the dry, adjacent SW and
+spaced SW controls. The one-clock adjacent target-use difference follows
+the documented load interlock. [VR4300 User's Manual Table 3-1](https://hack64.net/docs/VR43XX.pdf#page=62) ·
+[Load interlock §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+The pinned LCR1 reference emulators complete the same 184 functional
+visits. Ares measures nine clocks for either adjacent target source and
+27 for both four-hop trains. Mupen measures eight and 23 respectively.
+The signed comparison uses the same visit, jump, train length and Count
+half for the independent and dependent readings.
+
 ## Same-index SW allocation and LW return
 
 XDS1 (#2439) holds A at physical `0x1baaf0`. B is either

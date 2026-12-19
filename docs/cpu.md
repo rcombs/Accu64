@@ -2743,6 +2743,35 @@ python3 -B tools/check_resident_word_overlap.py rwo1.bin --check --rows
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1592
 ```
 
+## Resident LW before JR and JALR
+
+**#2444 RLJ1** compares a warm `LW` followed by `JR` or `JALR`.
+The independent register and the loaded word resolve to the same warm
+target. The two forms use the same jump PC, destination, load value,
+instruction count and NOP delay slot. Moving one NOP between the load
+and jump creates the one-slot gap. Count triplets resolve CPU clocks at
+both opening halves. A four-hop unrolled version measures repeated
+issue with no memory logging between hops.
+
+An independent `ADDIU` fills the gap in a separate control. The link
+destination case loads the register that the following `JALR` writes.
+It verifies the surviving PC+8 link. The independent case checks the
+same load word. A direct `J` with an adjacent or spaced warm `SW` uses
+the same first jump PC and checks the stored word. The dry `J` supplies
+its timing reference. The raw packet also retains each hop's load and
+link values and the target visitation mask.
+
+The processor manual describes a load interlock when the next instruction
+requires the fetched data. A cache hit predicts one extra clock in the
+adjacent target-dependent arm and no extra clock if the target comes
+from an independent register or if one instruction separates the load
+and use. [VR4300 User's Manual Table 3-1, §§3.2.1 and 4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 rlj1.z64 2444 0
+python3 tools/check_resident_lw_jump.py --check --rows cold-a/mailbox.bin
+```
+
 ## Horizontal video state and return to a resident hit
 
 **#1593 RHT1** retains LRS1's lead and closing PCs at `0x801a6300`
