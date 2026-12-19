@@ -636,7 +636,7 @@ For bidirectional cartridge USB, send these UNFLoader text commands.
 | `PROGRESS ON` / `PROGRESS OFF` | Enable or disable live USB progress messages. Off at boot. |
 | `ALL` / `FAST` | Rerun the automatic batch with the selected [mode label](contention.md#full-and-fast-modes). |
 | `FAILURE <id> [occurrence]` | Export a retained failure trace and its original report generation. |
-| `SHUFFLE <seed>` | Rerun the full batch in a reproducible shuffled order. |
+| `SHUFFLE <seed>` | Rerun the full batch in a seeded order derived from the current test table. |
 | `SHUFFLE OVERLAYS <seed>` | Shuffle the overlays and the tests within each overlay. Run each overlay as a block. |
 | `SHOW <id>` | Open the detail view for a test. |
 | `RUN <id>` | Rerun a test and publish the updated report. |

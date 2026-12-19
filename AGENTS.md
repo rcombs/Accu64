@@ -65,6 +65,11 @@ and locate the earliest observed divergence before using another console
 lease for unchanged repeats. Use the next run to distinguish plausible
 causes of the divergence.
 
+For a same-order shuffle replay, use the original ROM, test selection and
+shuffle mode. Across builds, verify the actual test order before using a
+shuffle as a matched control. A shared seed does not establish a match.
+See [console repeatability checks](docs/development.md#check-a-console-run).
+
 ## Original-console calibration
 
 Before landing, rebase onto current `main`, then run the full default suite

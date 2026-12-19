@@ -806,6 +806,22 @@ for each batch to finish. Save those full batches in one transcript and run
 `python3 tools/check_text.py report.txt --compare-runs`. The comparison
 checks exact results, faults, skips, timing bounds and timing verdicts by
 ID. It also counts changed timing samples and observations across batches.
+
+Those seeds exercise order dependence on one ROM. The shuffle operates
+on the ROM's ordered test table. A row added, removed or reordered can
+change the permutation for the same seed. `SHUFFLE OVERLAYS` also depends
+on overlay membership. Runtime skips can change which tests execute.
+The result rows are emitted in table order.
+
+For an order-sensitive failure, replay the original ROM with the saved
+selection, shuffle mode and starting conditions. For a cross-build control,
+verify the relevant execution sequence and its preceding setup. Use a
+focused predecessor-and-target control when it can preserve that setup.
+Treat a shuffle with a different sequence as independent order coverage.
+USB progress can help identify the executed sequence in a diagnostic run.
+Leave it off for timing qualification as described in the
+[USB results guide](results.md#text).
+
 Every batch drains SDK Joybus traffic before executing its first test.
 The runner suspends scanout and the SDK display interrupt for the duration
 of a run. VI fixtures program their own scanout and stop it during vertical
