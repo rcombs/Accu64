@@ -253,6 +253,12 @@ Count. The +560 gate starts 128 STATUS pairs. The sampler then
 offers AFD1's silent buffer at the same closed NTSC beam aperture
 and brackets LEN−24 and LEN−32, with raw MI.AI and ACK.
 
+The ROM checks that both samples in each pre-BITRATE pair read a zero
+low counter and that each post-BITRATE pair contains a running
+counter. It also checks the actual apertures, settled divider period,
+and LEN cadence. The first origin estimate and the STATUS bit 16/19
+edges remain measurements.
+
 The decoder projects wrap origins from the low-16 counter using
 the AIS2 scale, the entire DACRATE store bracket and ±2 divider
 ticks. It folds the result modulo the measured divider period.
@@ -269,6 +275,8 @@ mailbox launch preserves the first-programming precondition.
 python3 -B tools/scope_mailbox.py select accu64.z64 awo1.z64 419 00000009
 python3 -B tools/check_ai_first_divider.py capture.bin --check --summary
 ```
+
+[Original-console qualification](qualification/ai.md#cold-ai-divider-and-bitrate-write-order)
 
 ## DMA continuity with CPU interrupt delivery masked
 

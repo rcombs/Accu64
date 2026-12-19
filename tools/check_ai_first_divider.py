@@ -201,8 +201,8 @@ def order_summary(arm):
     early = list(observations(arm["apertures"]))
     tail = list(observations(arm["post"]))
 
-    def origin(samples):
-        return intersection([conditional_origin(value, stamps, dac, period) for value, stamps in samples])
+    def origin(samples, reference=dac):
+        return intersection([conditional_origin(value, stamps, reference, period) for value, stamps in samples])
 
     def view(value, stamps):
         raw_interval = conditional_origin(value, stamps, dac, period)
@@ -228,6 +228,7 @@ def order_summary(arm):
                 pre=[view(*sample) for sample in observations(arm["pre"])],
                 apertures=[view(*sample) for sample in early],
                 dense_count=len(tail), dense_origin=origin(tail), all_post_origin=origin(early + tail),
+                dense_bitrate_origin=origin(tail, write),
                 before_bit_origin=origin([(value, stamps) for value, stamps in early
                                           if difference(write[0], stamps[1]) >= 0]),
                 after_bit_origin=origin([(value, stamps) for value, stamps in early + tail

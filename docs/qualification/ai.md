@@ -227,6 +227,34 @@ The sealed reference lock is
 The addressed handoff SHA-256 is
 `97d5161c603d0cd9dbf01e64d4fc76847051857311963c7a4b043275bebffcf4`.
 
+## Cold AI divider and BITRATE write order
+
+AWO1 (#419, parameters `0x09`–`0x0E`) uses one cold visit per
+selector. The scratch sampler at `0x801A8000` keeps the DACRATE
+store PC, retrace-relative gate, later AI_STATUS load PCs and LEN
+measurement fixed. The BITRATE 6 store occupies one slot at
+−384, +80 or +384 Count. The other two slots execute a sham.
+The shifted control delays just the first STATUS pair by 32 Count.
+The lower DACRATE control repeats the preset and late writes at
+1008 instead of 1520. All arms offer the same silent PCM at
+half-line 54.
+
+A late BITRATE store gives STATUS low bits of zero during the
+early samples. The counter runs in samples after the write. When
+BITRATE is preset, the first STATUS pair after DACRATE already
+shows a running counter. The ROM scores those paired observations
+against the complete BITRATE bracket, along with the settled
+period, LEN cadence and data and interrupt guards. The finer
+projected phase and STATUS bits 16 and 19 remain in the raw packet.
+
+The shift of both countdown readback and stereo LEN timing
+requires an explanation that includes divider readback as well
+as sample delivery. STATUS and LEN can establish that external
+behavior. The internal state before the write and its exact
+acceptance clock remain unresolved.
+
+[Fixture and decoder](../ai.md#bitrate-write-order-at-first-dacrate-programming)
+
 ## Opening LEN and the first two refill beats
 
 Two independent direct SummerCart64 NTSC Expansion Pak boots passed
