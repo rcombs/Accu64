@@ -3117,6 +3117,47 @@ python3 -B tools/check_dcache_dense_word.py 2415.bin > decoded.json
 
 [Qualification](qualification/memory.md#sustained-dense-word-stores-under-scanout)
 
+### Dense word stores with silent AI
+
+#2432 (DWA1) uses the eight-store DWS1 loop and its dirty indexed
+aliases at physical `0x406000` and `0x402000`. Within each comparison
+the instruction addresses and CPU beam opening are shared by the empty
+and occupied AI arms. Scanout uses `0x518000`. Silent PCM uses guarded
+512-byte buffers at `0x624000` and `0x624800`.
+
+The reciprocal scope sweeps the AI offer across one nominal eight-byte
+period before the fixed launch. It compares a 16-line train with AI
+enabled and empty or steadily playing a descriptor at DACRATE 1520.
+A 512-line pair and short FULL pairs retain the same store
+slots. The second descriptor stays queued throughout the FULL train.
+Both horizontal windows use the same initial coordinates per pair
+and normal refresh. Full-sweep comparison arms leave an intervening
+field and keep the two observed RI bank snapshots for matching.
+Default uses two short pairs per horizontal window. The two comparisons
+keep matching beam coordinates within each pair and target the unchanged
+LEN interval and a predicted decrement.
+
+The sampler brackets two preceding public AI_LEN changes, then
+samples AI_LEN and AI_STATUS on both sides of the timed region.
+The inner store issue span, SYNC, closing beam read and ordered victim
+read stay separate. The decoder distinguishes unchanged outer LEN,
+a single decrement with publication projected inside the issue
+interval, and unresolved edge samples. Public AI_LEN is a progress
+witness. Its timestamps leave the exact RDRAM request clock unresolved.
+The projection uses the observed preceding LEN edges. See the
+[DACRATE clock control](ai.md#dacrate-and-sample-clock) for the
+independent stereo-frame period.
+
+The ROM checks FIFO state, source and destination guards, dirty tags,
+absolute issue time, and the signed contrasts of phase-matched pairs.
+The signed 512-line timing check also requires matching RI snapshots.
+The full sweep requires both unchanged LEN and an 8-byte decrement
+with a single descriptor in each horizontal mode.
+
+Use `RUN 2432 00000001` and `RAW 2432` for the full sweep, or load the
+same selector with `tools/scope_mailbox.py`.
+[Packet decoder](../tools/check_dcache_dense_word_ai.py)
+
 ## Mixed store allocations on a short record stream
 
 OMS1 (**#2430**) starts at physical `0x1bc120` and advances
