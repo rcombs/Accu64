@@ -208,7 +208,7 @@ static bool rc_score_cut(unsigned visit, unsigned phase)
     const struct rc_row *const displaced_sp = rc_at(visit, first + RC_SP_COLD * RC_ROLES + RC_SP);
     const int cpu_miss = load_delta(&displaced_cpu->base, &warm_cpu->base);
     if (!rc_match(warm_cpu, displaced_cpu) || !rc_match(warm_sp, displaced_sp) ||
-        cpu_miss < 3 || cpu_miss > 4 || displaced_sp->base.polls != warm_sp->base.polls + 1)
+        cpu_miss < 3 || cpu_miss > 5 || displaced_sp->base.polls != warm_sp->base.polls + 1)
         return false;
 
     const unsigned slots = rc_slots[phase];
@@ -226,13 +226,20 @@ static bool rc_score_cut(unsigned visit, unsigned phase)
         cpu_delta[history] = load_delta(&joint->base, &cpu->base);
         sp_delta[history] = (int)joint->base.polls - (int)sp_only->base.polls;
     }
-    if (slots == 92)
-        return cpu_delta[RC_WARM] == 0 && cpu_delta[RC_SP_COLD] == 0 && cpu_delta[RC_CPU_COLD] == 0 &&
-            sp_delta[RC_WARM] == 2 && sp_delta[RC_SP_COLD] == 2 && sp_delta[RC_CPU_COLD] == 3;
+    /* The SPC2 Count stamps cover whole Count ticks. The clean solo
+       apertures span adjacent values even at matched openings. Score
+       the two service classes with that quantization, separately
+       from the RSP's exact local BUSY poll contrast. */
+    if (slots == 92) {
+        for (unsigned history = 0; history < RC_HISTORIES; ++history)
+            if (cpu_delta[history] < -1 || cpu_delta[history] > 1)
+                return false;
+        return sp_delta[RC_WARM] == 2 && sp_delta[RC_SP_COLD] == 2 && sp_delta[RC_CPU_COLD] == 3;
+    }
     if (slots == 94) {
         const int follower = cpu_delta[RC_SP_COLD] - cpu_delta[RC_WARM];
-        return cpu_delta[RC_WARM] >= 7 && cpu_delta[RC_WARM] <= 8 && follower >= 3 && follower <= 4 &&
-            cpu_delta[RC_CPU_COLD] == 8 && sp_delta[RC_WARM] == 0 &&
+        return cpu_delta[RC_WARM] >= 6 && cpu_delta[RC_WARM] <= 9 && follower >= 2 && follower <= 5 &&
+            cpu_delta[RC_CPU_COLD] >= 7 && cpu_delta[RC_CPU_COLD] <= 9 && sp_delta[RC_WARM] == 0 &&
             sp_delta[RC_SP_COLD] == 0 && sp_delta[RC_CPU_COLD] == 0;
     }
     for (unsigned history = 0; history < RC_HISTORIES; ++history)
