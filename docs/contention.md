@@ -1292,3 +1292,5 @@ for the duration of a data grant.
 # RAW 2433
 python3 -B tools/check_mmio_bus.py --check --summary mbc.bin
 ```
+
+[Two-boot qualification](qualification/contention.md#mbc1-non-rdram-bus-and-sp-local-timing).

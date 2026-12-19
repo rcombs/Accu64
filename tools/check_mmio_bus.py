@@ -26,6 +26,9 @@ HEADER = Struct(">4s13I")
 ROW = Struct(">28I")
 SCOUT_ROW = Struct(">26I")
 MASK = 0xffffffff
+SP_PORT_DMA_BYTES = 320
+SP_PORT_OUTPUT_OFFSET = 0xa00
+CAUSE_IP2 = 1 << 10
 
 
 def delta(new, old):
@@ -112,6 +115,23 @@ def port_comparisons(report):
     return pairs
 
 
+def port_cursor_phase(report):
+    bases = {"sp-dma-in": report["source"], "sp-dma-out": report["source"] + SP_PORT_OUTPUT_OFFSET}
+    by_ri = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+    after_break = []
+    for row in report["rows"]:
+        if row["peer"] not in bases or row["rsp_cursor"] is None:
+            continue
+        progress = row["rsp_cursor"] - bases[row["peer"]]
+        ri = "equal" if row["ri"][0] == row["ri"][1] else "different"
+        by_ri[row["peer"]][ri][progress] += 1
+        if 0 <= progress < SP_PORT_DMA_BYTES and row["cause"][0] & CAUSE_IP2:
+            after_break.append(dict(peer=row["peer"], target=row["target"], visit=row["visit"],
+                                    age=row["age"], cut=row["cut"], open_age=row["open_age"],
+                                    progress=progress, busy=row["sp_busy"], ri=row["ri"]))
+    return dict(by_ri_endpoints=by_ri, partial_with_ip2_before_cpu_access=after_break)
+
+
 def summarize(report):
     cpu = defaultdict(list)
     peer = []
@@ -156,6 +176,7 @@ def summarize(report):
     return dict(flags=report["flags"], visits=report["count"],
                 cpu_count_bands={"/".join(key): [min(values), max(values)] for key, values in sorted(cpu.items())},
                 matched_progress=peer, cpu_ordered_contrasts=gaps, sp_port_pairs=port_comparisons(report),
+                sp_cursor_phase=port_cursor_phase(report),
                 sp_port_values={f"{peer}/{target}/{age}": values
                                 for (peer, target, age), values in sorted(visibility.items())})
 
