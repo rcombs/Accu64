@@ -2051,6 +2051,13 @@ visits. The PCM arms explicitly program DACRATE `05F0` and bitrate
 15, then verify the original descriptor lengths, admission stamps
 and LEN progress.
 
+Cold mailbox parameters `000000C1` and `000000C2` select the
+audio and Cause profiles. The parameter can be written into a
+copy of the normal ROM with `tools/scope_mailbox.py`. The
+phase profile uses `000000C0`. The three profiles use the
+same fixed, warmed WR_LEN offer image and retain the opening
+and closing VI_CURRENT samples.
+
 During each aperture MI_MASK enables only PI and CP0 Status.IE
 is clear. The warmed assembly polls Count and Cause only. It
 keeps the last clear and first set IP2 brackets. At each of three
@@ -2075,6 +2082,48 @@ ordinary IRQ entry separately.
 ```sh
 # USB commands on accu64.z64: RUN 1443 cause, then RAW 1443
 python3 tools/check_pi_serial.py cause.bin --check --summary --reference audio.bin
+```
+
+#### PI Cause and final-word timing by transfer length
+
+`RUN 1443 lengths` or cold parameter `000000C3` selects version 5.
+It measures 128, 160, 256, 512, 1024, 2048, 2528, 2560 and 4096
+bytes. The 160-byte transfer ends with a 32-byte tail after the
+first 128 bytes. The 2528-byte transfer ends with a 96-byte tail.
+Each size starts at a 512-byte source page boundary and again at
+offset 192 from that boundary, with the same 512-byte-aligned
+RDRAM destination, domain-1 `40/12/07/03`, idle AI and
+PI-only MI mask. The offset is a source address displacement.
+The warmed issue gate opens 512 Count after the detected VI
+halfline 208 edge in both H_START states.
+
+The sampler runs from a fixed scratch address with warmed
+instructions and a fixed stack. The PI offer and the last-clear
+and first-pending Cause reads have independent Count brackets.
+The paired observer runs a register-only sham or one uncached
+32-bit read of the final destination word. It retains Cause
+before and after that read and verifies the settled buffer and
+guards after acknowledgement. The decoder reports phase-matched
+scanout, placement, length and tap contrasts separately.
+Each length, placement and video state uses fixed tap gates at
+−224, −48, +48 and +224 Count around its calibrated quiet endpoint.
+The ROM scores the sham completion intervals, signed beam- and
+source-placement contrasts, and early-new or late-old word returns.
+See the [two-boot calibration](qualification/contention.md#pi-length-and-final-word-timing)
+for timing bands and overlap limits.
+
+The [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+defines the independent Game Pak timing fields. The
+[VR4300 User's Manual §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+defines the two-CPU-clock Count tick. The timing compares the
+observed bus schedule as the source crosses pages and the
+transfer crosses multiples of 128 bytes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 audio.z64 1443 000000c1
+python3 -B tools/scope_mailbox.py select accu64.z64 cause.z64 1443 000000c2
+python3 -B tools/scope_mailbox.py select accu64.z64 lengths.z64 1443 000000c3
+python3 -B tools/check_pi_serial.py lengths.bin --check-timing --summary
 ```
 
 #### PIB1 PI staging boundary at fixed cartridge page count

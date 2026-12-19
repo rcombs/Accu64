@@ -1705,6 +1705,73 @@ The completed comparison and raw Cause, PCM, phase and default
 packets are retained under the measured ROM hash.
 [Fixture and decoder](../memory.md#pi-only-causeip2-near-the-final-word)
 
+### PI length and final-word timing
+
+The #1443 cold mailbox selects the original phase, PCM and Cause
+packets with parameters C0, C1 and C2. The offer code for these
+profiles runs from a warmed scratch image. An initial C1 run
+recorded a WR_LEN bracket at +706…+769 Count from the beam edge,
+one Count past the existing upper gate. The archive retains that
+run and the fixed-launch captures under their respective ROM hashes.
+Both C1 boots pass all 96 arms with aggregate WR_LEN openings
+within +526…+686 Count of the beam edge. Both C2 boots pass all
+192 arms. The exact ROM SHA-256 values are
+`b689642cacd3e8436697398f2d1b3337e76b82de3c918b5f2304444ca5a5d56f`
+and
+`fea6d71ce71831e6bbdf0f22fdbccd343aa3f8d428ad9362b9744071fba5bc52`.
+
+C3 runs the version 5 PIG1 sweep. The measurements use original
+NTSC N64 hardware with an Expansion Pak, direct SummerCart64
+boot, four neutral ports, idle AI and PI-only IP2 with CPU IRQ
+delivery held. The source starts at cartridge address `0x1006ba00`
+or `0x1006bac0`. RDRAM destination `0x001c5a00` and VI origin
+`0x001a0000` remain fixed. The offer is at PC `0x801c88f0`,
+the Cause observer starts at `0x801c8b00` and the timing
+stack starts at `0x801cb000`. Both H_START states use the
+same beam gate at halfline 208 and retain RI reads outside the
+observation window.
+
+The two 648-visit surveys of ROM
+`8f48ca4d20228f4b2f48ceb176ece29ef2213fd0c9350e3be67899de0e7df893`
+set the fixed tap gates and the scored envelopes. The absolute
+sham limits include every observed Count bracket plus 18 Count.
+The signed intervals and last-word limits include a 24-Count
+margin beyond the paired and publication brackets. Final
+qualification uses two independent boots of fixed-gate ROM
+`58bf6f766c866babe4f3977dc93ba7c6c28d99e8b98fe777f4b310306e59fe7b`.
+All 648 visits pass on both boots. Actual WR_LEN brackets span
++524…+562 Count relative to the measured line edge. All 72
+visible–blank and all 72 source-placement pairs intersect in
+phase across the two boots.
+
+| Phase-matched comparison | Signed Count |
+| --- | ---: |
+| 4,096 bytes, visible minus blank, aligned source | +108…+136 |
+| 4,096 bytes, visible minus blank, source offset 192 | +31…+76 |
+| 512 bytes, source offset 192 minus aligned, blank | +49…+68 |
+| 2,560 minus 2,528 bytes, source offset 192, blank | +260…+298 |
+
+Each boot returns the old word with Cause clear on 133 visits
+and the final word with Cause already pending on 144. Eleven
+reads per boot return the final word and straddle the observed
+Cause transition. That aperture permits either ordering within
+the read. The raw exports retain each Count bracket, full
+Cause bits and the word for every visit.
+
+Both native replay stacks complete the 648 functional visits
+and miss the timing grade. At 4,096 bytes their visible and
+blank Cause windows overlap. The exact native component receipts,
+the two surveys and the two scored cold packets are retained
+under the fixed-gate ROM hash.
+
+The full length scope is opt-in. The measured interval from
+first to last offer takes 21.63 seconds on each boot. Each visit
+settles video over two fields, and a single-length cohort crosses both source
+placements, both scanout states and reciprocal observations. The
+existing Default #1443 and #1599 paths retain staged DMA and
+small-transfer timing checks.
+[Fixture and decoder](../memory.md#pi-cause-and-final-word-timing-by-transfer-length)
+
 ## PI entry drain and INFO timing bounds
 
 ### Landing integration on current main
