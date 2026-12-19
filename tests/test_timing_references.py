@@ -21,6 +21,7 @@ PROGRAM = r'''
 #include <stdio.h>
 #include "accu64.h"
 #include "cpu_rsp_timing.h"
+#include "dcache_index.h"
 #include "rdp_vi.h"
 struct range { unsigned id; int lower, upper; };
 #define CACHE_ABS(id, name, op, state, lo, hi) {id, lo, hi},

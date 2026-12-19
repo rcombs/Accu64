@@ -100,6 +100,21 @@ accu_index_sweep:
     cache   0x14,32($t0)
     devices DCACHE_INDEX_BEFORE
     sync
+
+    /* Match the last RDRAM traffic in the 128-dirty-line arm. This
+       uncached read sequence follows the snapshot stores and primes the
+       page adjacent to the first writeback, without filling D-cache. */
+    li      $t4,DCACHE_INDEX_PRIMED_DIRTY
+    bne     $a2,$t4,.Lindex_launch
+     addiu  $t7,$a1,DCACHE_INDEX_RDRAM_PAGE_BYTES
+    li      $t4,8
+.Lindex_prime:
+    lw      $t2,0($t7)
+    addiu   $t4,$t4,-1
+    bnez    $t4,.Lindex_prime
+     addiu  $t7,$t7,16
+    sync
+.Lindex_launch:
     move    $t0,$a0
     li      $t1,DCACHE_INDICES
     b       measure_index

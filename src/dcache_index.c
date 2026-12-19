@@ -7,12 +7,12 @@
 
 enum {
     LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES,
-    RDRAM_PAGE_BYTES = 0x800, DPC_ACTIVE = 0x740,
+    DPC_ACTIVE = 0x740,
 };
 ACCU_SCRATCH_CHECK(dcache_scratch, (CACHE_BYTES / 4) * sizeof(uint32_t), CACHE_BYTES);
 ACCU_SCRATCH_CHECK(dcache_index_sample, sizeof(struct dcache_index_sample), 4);
-_Static_assert((ACCU_SCRATCH_BASE + ACCU_dcache_index_sample_OFFSET) % RDRAM_PAGE_BYTES +
-               sizeof(struct dcache_index_sample) <= RDRAM_PAGE_BYTES,
+_Static_assert((ACCU_SCRATCH_BASE + ACCU_dcache_index_sample_OFFSET) % DCACHE_INDEX_RDRAM_PAGE_BYTES +
+               sizeof(struct dcache_index_sample) <= DCACHE_INDEX_RDRAM_PAGE_BYTES,
                "Index sweep snapshots must stay within one RDRAM page");
 /* Keep reporting storage after the qualified RDRAM working sets. */
 static struct dcache_index_trace index_traces[DCACHE_INDEX_ARMS]
@@ -56,7 +56,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
 {
     /* Refresh-free bands include the observed Count and CPU/RCP phases. */
     static const struct { unsigned dirty, lower, upper; } cases[] = {
-        {0, 2561, 2562}, {16, 2633, 2639}, {128, 3249, 3255}, {512, 5378, 5389},
+        {0, 2561, 2562}, {16, 2633, 2639}, {DCACHE_INDEX_PRIMED_DIRTY, 3249, 3255}, {512, 5378, 5389},
     };
     index_ready[arm] = false;
     uint32_t sr;
