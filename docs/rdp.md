@@ -9496,6 +9496,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spc2.z64 1596 1
 python3 -B tools/check_sp_short_packet.py mailbox.bin --check --rows --contrasts
 ```
 
+#### SRC1 fixed-device clean-row crossover
+
+`RUN 1596 00000002` keeps the SPC2 8-byte RSP-origin read at
+`0x722840` and the clean CPU refill at `0x422800`. The fixed CPU LW,
+SP release and RSP offer PCs are shared with SPC2. The device census
+and bank-bit witnesses travel with the packet. H_START stays closed.
+Every launch uses a sampled low-to-high RI bank edge. RI sampling
+resumes after the worker completes.
+
+For each requester, the last two uncached primer reads visit the
+target row and its adjacent row in the same device. Reversing those
+two addresses changes which row is left open. The per-device primer
+order, gated final primer openings and elapsed time to SP release are
+recorded. Both requests are primed warm, or exactly one is displaced.
+The CPU cache starts with the same clean alias at `0x424800` in every
+arm. The SP-only visit uses the register sham at the CPU load PC.
+The CPU-only visit keeps the RSP resident path and annuls its offer.
+
+Slots 88, 92, 94 and 98 bracket the SPC2 switch. Slots 40 and 140
+provide wider separation. Compare the displaced solo with the warm
+solo before interpreting that requester's joint timing. The decoder
+reports the two signed joint-minus-solo contrasts and the paired
+refresh, primer and opening apertures. At slots 92 and 94, RSP-local
+word-only visits sample DMEM after the offer on their own launches.
+The BUSY worker and pre-offer SIG0 witness remain separate. Publication,
+poll counts and interrupt brackets bound observable progress. The
+internal request service and grant order remain open.
+[NEC µPD488170L clean row miss timing, printed p. 299](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+```sh
+# RUN 1596 00000002
+# RAW 1596
+python3 -B tools/check_sp_short_row_cross.py report.bin --check --rows
+```
+
 ### SWQ1 CPU admission around a queued SP write
 
 Select **SP queued write admission** under #1510, or send
