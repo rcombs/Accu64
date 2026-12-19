@@ -8,6 +8,7 @@
 #include "dcache_store_scanline.inc"
 #include "dcache_dense_word.inc"
 #include "dcache_dense_word_ai.inc"
+#include "dcache_paired_store.inc"
 
 ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
     ACCU_ON_DEMAND(ACCU_DCACHE_ZERO_VICTIM, "cpu.dcache-zero-victim", victim_select,
@@ -16,5 +17,7 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2415},
     {DWA_ID, "cpu.dcache-dense-word-silent-ai", dwa_test, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2432},
+    {WPS_ID, "cpu.dcache-paired-word-stores (Count)", paired_store_default, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

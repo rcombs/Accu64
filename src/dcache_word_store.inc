@@ -1,4 +1,5 @@
 #include "dcache_word_store_layout.h"
+#include "dcache_paired_store_layout.h"
 #include "scratch_code.h"
 #include "test_policy.h"
 
@@ -340,16 +341,21 @@ done:
         wvs_score(result, report);
 }
 
+static void paired_store_full(struct accu_result *result);
+
 static void victim_select(struct accu_result *result)
 {
     if (accu_test_argument() == WVS_PROFILE)
         word_store_victim_spacing(result);
+    else if (accu_test_argument() == WPS_PROFILE)
+        paired_store_full(result);
     else
         test(result);
 }
 
 static const struct accu_parameter_range wvs_ranges[] = {
     {WVS_PROFILE, WVS_PROFILE, 1, "Word-store victim spacing"},
+    {WPS_PROFILE, WPS_PROFILE, 1, "Paired word-store orders and lengths"},
 };
 static const struct accu_parameters wvs_parameters = {
     .ranges = wvs_ranges, .range_count = sizeof wvs_ranges / sizeof *wvs_ranges,
