@@ -194,6 +194,7 @@ static uint32_t boot_sequence(struct boot_edge trace[BOOT_EDGES], unsigned arm)
 static void ai_idle_scope(struct accu_result *r);
 static void ai_divider_scope(struct accu_result *r);
 static void ai_first_divider_scope(struct accu_result *r, unsigned variant);
+static void ai_write_order_scope(struct accu_result *r, unsigned variant);
 
 void accu_ai_boot_setup(struct accu_result *r)
 {
@@ -203,6 +204,10 @@ void accu_ai_boot_setup(struct accu_result *r)
     }
     if (accu_test_argument() == ACCU_AI_DIVIDER_SCOPE) {
         ai_divider_scope(r);
+        return;
+    }
+    if (accu_test_argument() >= ACCU_AI_WRITE_ORDER) {
+        ai_write_order_scope(r, accu_test_argument() - ACCU_AI_WRITE_ORDER);
         return;
     }
     if (accu_test_argument() >= ACCU_AI_FIRST_DIVIDER) {
@@ -439,3 +444,4 @@ done:
 
 #include "ai_divider.inc"
 #include "ai_first_divider.inc"
+#include "ai_write_order.inc"

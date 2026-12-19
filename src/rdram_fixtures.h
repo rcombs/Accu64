@@ -207,6 +207,7 @@ enum {
     ACCU_idl_prime_remote_OFFSET = 0x6500, ACCU_idl_prime_remote_BYTES = 16,
     ACCU_ai_divider_code_OFFSET = 0x8000, ACCU_ai_divider_code_BYTES = 0x200,
     ACCU_ai_first_code_OFFSET = ACCU_ai_divider_code_OFFSET, ACCU_ai_first_code_BYTES = AFD_CODE_BYTES,
+    ACCU_ai_write_order_code_OFFSET = ACCU_ai_first_code_OFFSET, ACCU_ai_write_order_code_BYTES = AWO_CODE_BYTES,
     ACCU_rdp_0e_code_OFFSET = 0x8000, ACCU_rdp_0e_code_BYTES = 0x400,
     ACCU_rdp_0e_plan_OFFSET = 0x8400, ACCU_rdp_0e_plan_BYTES = 0x80,
     ACCU_rdp_stagger_plan_OFFSET = 0x8500, ACCU_rdp_stagger_plan_BYTES = 0x450,

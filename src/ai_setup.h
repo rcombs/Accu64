@@ -6,6 +6,7 @@
 
 enum { AI_SETUP_ID = 418, AI_BOOT_SETUP_ID = 419, ACCU_AI_IDLE_SCOPE = 1, ACCU_AI_DIVIDER_SCOPE = 2, AI_CONTINUITY_ID = 420, ACCU_SHORT_DAC_ROWS = 1 };
 enum { ACCU_AI_FIRST_DIVIDER = 3, ACCU_AI_FIRST_DIVIDER_LAST = 8 };
+enum { ACCU_AI_WRITE_ORDER = 9, ACCU_AI_WRITE_ORDER_LAST = 14 };
 struct accu_ai_sample {
     uint32_t status, length, confirmed, mi, mask;
 };

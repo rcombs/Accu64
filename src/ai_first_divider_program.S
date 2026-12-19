@@ -29,61 +29,7 @@
      nop
     .endm
 
-accu_ai_first_divider_program:
-    move    $v1,$ra
-    bal     1f
-     nop
-1:  addiu   $t0,$ra,accu_ai_first_divider_program-1b
-    addiu   $t1,$t0,AFD_CODE_BYTES
-2:  cache   0x14,0($t0)
-    addiu   $t0,$t0,32
-    bne     $t0,$t1,2b
-     nop
-    sync
-
-    lui     $t9,0xa450
-    lw      $t8,AFD_MODE($a0)
-    lw      $t7,AFD_START_AT($a0)
-    lw      $t6,AFD_BITRATE($a0)
-    ori     $t5,$zero,1520
-    addiu   $a1,$a0,AFD_PAIRS
-    ori     $a2,$zero,AFD_PRE_PAIRS
-    afd_wait $t7
-3:  afd_pair $a1
-    addiu   $a2,$a2,-1
-    bnez    $a2,3b
-     addiu  $a1,$a1,20
-
-    /* Mode 1 reserves the DACRATE store slot as a sham. Only the
-       opening mode programs BITRATE. Neither trace has an intervening
-       register load outside the recorded STATUS pairs. */
-    ori     $t7,$zero,1
-    beq     $t8,$t7,4f
-     mfc0   $t0,$9
-    b       5f
-     sw     $t5,16($t9)
-4:  b       5f
-     nop
-5:  sync
-    mfc0    $t1,$9
-    bnez    $t8,6f
-     mfc0   $t2,$9
-    b       7f
-     sw     $t6,20($t9)
-6:  b       7f
-     nop
-7:  sync
-    mfc0    $t3,$9
-    sw      $t0,AFD_DAC($a0)
-    sw      $t1,AFD_DAC+4($a0)
-    sw      $t2,AFD_BIT($a0)
-    sw      $t3,AFD_BIT+4($a0)
-    ori     $a2,$zero,AFD_POST_PAIRS
-8:  afd_pair $a1
-    addiu   $a2,$a2,-1
-    bnez    $a2,8b
-     addiu  $a1,$a1,20
-
+    .macro afd_offer
     lw      $t7,AFD_OFFER_AT($a0)
     lw      $t6,AFD_ADDRESS($a0)
     ori     $t5,$zero,1
@@ -170,4 +116,158 @@ accu_ai_first_divider_program:
      addiu  $a1,$a1,AFD_CUT_BYTES
     jr      $v1
      nop
+    .endm
+
+accu_ai_first_divider_program:
+    move    $v1,$ra
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,accu_ai_first_divider_program-1b
+    addiu   $t1,$t0,AFD_CODE_BYTES
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    sync
+
+    lui     $t9,0xa450
+    lw      $t8,AFD_MODE($a0)
+    lw      $t7,AFD_START_AT($a0)
+    lw      $t6,AFD_BITRATE($a0)
+    ori     $t5,$zero,1520
+    addiu   $a1,$a0,AFD_PAIRS
+    ori     $a2,$zero,AFD_PRE_PAIRS
+    afd_wait $t7
+3:  afd_pair $a1
+    addiu   $a2,$a2,-1
+    bnez    $a2,3b
+     addiu  $a1,$a1,20
+
+    /* Mode 1 reserves the DACRATE store slot as a sham. Only the
+       opening mode programs BITRATE. Neither trace has an intervening
+       register load outside the recorded STATUS pairs. */
+    ori     $t7,$zero,1
+    beq     $t8,$t7,4f
+     mfc0   $t0,$9
+    b       5f
+     sw     $t5,16($t9)
+4:  b       5f
+     nop
+5:  sync
+    mfc0    $t1,$9
+    bnez    $t8,6f
+     mfc0   $t2,$9
+    b       7f
+     sw     $t6,20($t9)
+6:  b       7f
+     nop
+7:  sync
+    mfc0    $t3,$9
+    sw      $t0,AFD_DAC($a0)
+    sw      $t1,AFD_DAC+4($a0)
+    sw      $t2,AFD_BIT($a0)
+    sw      $t3,AFD_BIT+4($a0)
+    ori     $a2,$zero,AFD_POST_PAIRS
+8:  afd_pair $a1
+    addiu   $a2,$a2,-1
+    bnez    $a2,8b
+     addiu  $a1,$a1,20
+
+    afd_offer
     .org accu_ai_first_divider_program + AFD_CODE_BYTES
+
+    .section .rodata.accu64.after_scopes.final.123.ai_write_order_program,"a",@progbits
+    .balign 32
+    .globl accu_ai_write_order_program
+
+/* All arms execute the same three BITRATE slots. A single slot writes
+   BITRATE and the other two execute the matched branch with a NOP. */
+    .macro awo_bit mode, result
+    ori     $t4,$zero,\mode
+    bne     $t8,$t4,.Lsham\@
+     mfc0   $t0,$9
+    b       .Ldone\@
+     sw     $t6,20($t9)
+.Lsham\@:
+    b       .Ldone\@
+     nop
+.Ldone\@:
+    sync
+    mfc0    $t1,$9
+    sw      $t0,\result($a0)
+    sw      $t1,\result+4($a0)
+    .endm
+
+    .macro awo_status age, offset
+    addiu   $t7,$v0,\age
+    addiu   $a1,$a0,AWO_APERTURES+\offset
+    afd_wait $t7
+    afd_pair $a1
+    .endm
+
+accu_ai_write_order_program:
+    move    $v1,$ra
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,accu_ai_write_order_program-1b
+    addiu   $t1,$t0,AWO_CODE_BYTES
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    sync
+    lui     $t9,0xa450
+    lw      $t8,AFD_MODE($a0)
+    lw      $t6,AFD_BITRATE($a0)
+    lw      $t5,AWO_RATE($a0)
+    lw      $v0,AFD_START_AT($a0)
+
+    addiu   $t7,$v0,-512
+    addiu   $a1,$a0,AFD_PAIRS
+    afd_wait $t7
+    afd_pair $a1
+    addiu   $t7,$v0,AWO_PRESET_AGE
+    afd_wait $t7
+    awo_bit 0, 24
+    addiu   $t7,$v0,-144
+    addiu   $a1,$a0,AFD_PAIRS+20
+    afd_wait $t7
+    afd_pair $a1
+
+    /* The first DACRATE write has the same PC and retrace gate in
+       every selector. Keep its opening stamp for the later gates. */
+    afd_wait $v0
+    mfc0    $v0,$9
+    sw      $t5,16($t9)
+    sync
+    mfc0    $t1,$9
+    sw      $v0,AFD_DAC($a0)
+    sw      $t1,AFD_DAC+4($a0)
+
+    lw      $t7,AWO_FIRST_DELAY($a0)
+    addiu   $a1,$a0,AWO_APERTURES
+    addu    $t7,$t7,$v0
+    afd_wait $t7
+    afd_pair $a1
+    addiu   $t7,$v0,AWO_EARLY_AGE
+    afd_wait $t7
+    awo_bit 1, AFD_BIT
+    awo_status 140, 20
+    awo_status 300, 40
+    addiu   $t7,$v0,AWO_LATE_AGE
+    afd_wait $t7
+    awo_bit 2, AWO_LATE_BIT
+    awo_status 445, 60
+
+    addiu   $t7,$v0,AWO_DENSE_AGE
+    addiu   $a1,$a0,AFD_PAIRS+AFD_PRE_PAIRS*20
+    ori     $a2,$zero,AFD_POST_PAIRS
+    afd_wait $t7
+3:  afd_pair $a1
+    addiu   $a2,$a2,-1
+    bnez    $a2,3b
+     addiu  $a1,$a1,20
+
+    move    $t8,$zero
+    afd_offer
+    .org accu_ai_write_order_program + AWO_CODE_BYTES

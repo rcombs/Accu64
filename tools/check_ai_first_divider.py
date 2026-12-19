@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode cold AFD1 DACRATE, STATUS and settled LEN observations."""
+"""Decode AFD1 and AWO1 cold AI divider observations."""
 
 import argparse
 import json
@@ -10,14 +10,19 @@ from check_ai_restart_train import COUNT_HZ, DAC_HZ, PERIOD, difference, divider
 
 
 MODES = ("first", "sham", "rewrite", "rate-change")
+ORDER_MODES = ("preset", "early", "late")
 PRE_PAIRS = 16
 POST_PAIRS = 128
+ORDER_PAIRS = 4
 
 
 def decode(data):
     arm_words = 68 + (PRE_PAIRS + POST_PAIRS) * 5
-    if len(data) != 4 * (35 + len(MODES) * arm_words):
-        raise ValueError(f"unexpected AFD1 packet size {len(data)}")
+    order = data.startswith(b"AWO1")
+    count = 1 if order else len(MODES)
+    order_words = 4 + 5 * ORDER_PAIRS if order else 0
+    if len(data) != 4 * (35 + count * arm_words + order_words):
+        raise ValueError(f"unexpected AI divider packet size {len(data)}")
     words = (word for word, in iter_unpack(">I", data))
 
     def take(n):
@@ -37,12 +42,12 @@ def decode(data):
 
     report = record("magic", "version", "ready", "flags", "complete", "variant", "code", "source",
                     "boot_count", "boot_status", "boot_len", "boot_mi", "boot_metadata", "cpu_status")
-    if report["magic"] != 0x41464431 or report["version"] != 1:
-        raise ValueError("unexpected AFD1 header")
+    if report["magic"] != (0x41574F31 if order else 0x41464431) or report["version"] != 1:
+        raise ValueError("unexpected AI divider header")
     report["vi"] = take(14)
     report["entry"] = state()
     report["arms"] = []
-    for _ in MODES:
+    for _ in range(count):
         arm = record("mode", "flags", "start_at", "offer_at", "address", "bitrate")
         for name in ("seed", "anchor", "dac", "bit", "enable"):
             arm[name] = take(2)
@@ -54,6 +59,11 @@ def decode(data):
         arm["after_ack"], arm["drain"] = read(), state()
         arm["pre"] = [pair() for _ in range(PRE_PAIRS)]
         arm["post"] = [pair() for _ in range(POST_PAIRS)]
+        if order:
+            arm["rate"], arm["initial_delay"] = take(2)
+            arm["late_bit"] = take(2)
+            arm["apertures"] = [pair() for _ in range(ORDER_PAIRS)]
+            arm["pre"] = arm["pre"][:2]
         report["arms"].append(arm)
     return report
 
@@ -64,7 +74,7 @@ def observations(pairs):
         yield sample["confirmed"], (sample["middle"], sample["hi"])
 
 
-def wraps_and_toggles(pairs, period=1522):
+def wraps_and_toggles(pairs, period=1522, bit=19):
     wraps, toggles = [], []
     previous, window = None, None
     # A last-negative opening and first-positive close bound each event.
@@ -74,7 +84,7 @@ def wraps_and_toggles(pairs, period=1522):
             old = previous & 0xffff
             if count > old and count - old > period // 2:
                 wraps.append(dict(edge=(window[0], now[1]), old=previous, new=value))
-            if (value ^ previous) & (1 << 19):
+            if (value ^ previous) & (1 << bit):
                 toggles.append(dict(edge=(window[0], now[1]), old=previous, new=value,
                                     wraps=len(wraps)))
         previous, window = value, now
@@ -161,10 +171,80 @@ def arm_summary(arm):
                 if all(cut["since_offer"] for cut in cuts) else None)
 
 
+def conditional_origin(value, stamps, dac, period, slack_ticks=2):
+    """Fold a projected wrap around the DACRATE window, in Count."""
+    ticks = value & 0xFFFF
+    if ticks >= period:
+        return None
+    lo, hi = interval(stamps, dac)
+    count_per_tick = COUNT_HZ / (2 * DAC_HZ)
+    lo += (ticks - slack_ticks) * count_per_tick
+    hi += (ticks + slack_ticks) * count_per_tick
+    orbit = period * count_per_tick
+    shift = round((lo + hi) / (2 * orbit)) * orbit
+    return lo - shift, hi - shift
+
+
+def intersection(windows):
+    if not windows or any(window is None for window in windows):
+        return None
+    lo, hi = max(w[0] for w in windows), min(w[1] for w in windows)
+    return [round(lo, 3), round(hi, 3)] if lo <= hi else None
+
+
+def order_summary(arm):
+    dac, offer = arm["dac"], arm["offer"]
+    mode = ORDER_MODES[arm["mode"]]
+    period = arm["rate"] + 2
+    stores = (arm["seed"], arm["bit"], arm["late_bit"])
+    write = stores[arm["mode"]]
+    early = list(observations(arm["apertures"]))
+    tail = list(observations(arm["post"]))
+
+    def origin(samples):
+        return intersection([conditional_origin(value, stamps, dac, period) for value, stamps in samples])
+
+    def view(value, stamps):
+        raw_interval = conditional_origin(value, stamps, dac, period)
+        return dict(value=value, low16=value & 0xffff, bit16=(value >> 16) & 1, bit19=(value >> 19) & 1,
+                    since_dac=interval(stamps, dac),
+                    conditional_origin=[round(n, 3) for n in raw_interval] if raw_interval else None,
+                    before_bit=bool(difference(write[0], stamps[1]) >= 0),
+                    after_bit=bool(difference(stamps[0], write[1]) >= 0))
+
+    running = [p for p in arm["apertures"] if p["status"] & 0xffff] + arm["post"]
+    wraps, toggles = wraps_and_toggles(running, period)
+    _, bit16 = wraps_and_toggles(arm["pre"] + arm["apertures"] + arm["post"], period, bit=16)
+    cuts = []
+    for cut in arm["cuts"]:
+        old, new = cut["old"], cut["next"]
+        time = old["lo"], new["hi"]
+        cuts.append(dict(old=old["value"], new=new["value"], status=cut["status"],
+                         since_offer=interval(time, offer) if old["value"] else None,
+                         since_dac=interval(time, dac) if old["value"] else None))
+    return dict(mode=mode, rate=arm["rate"], bitrate=arm["bitrate"], first_read_delay=arm["initial_delay"],
+                flags=arm["flags"], dac_from_anchor=interval(dac, arm["anchor"]),
+                bit_from_dac=interval(write, dac), bit_slots=[interval(s, dac) for s in stores],
+                pre=[view(*sample) for sample in observations(arm["pre"])],
+                apertures=[view(*sample) for sample in early],
+                dense_count=len(tail), dense_origin=origin(tail), all_post_origin=origin(early + tail),
+                before_bit_origin=origin([(value, stamps) for value, stamps in early
+                                          if difference(write[0], stamps[1]) >= 0]),
+                after_bit_origin=origin([(value, stamps) for value, stamps in early + tail
+                                         if difference(stamps[0], write[1]) >= 0]),
+                wraps=[dict(item, since_dac=interval(item["edge"], dac)) for item in wraps],
+                bit16=[dict(item, since_dac=interval(item["edge"], dac)) for item in bit16],
+                bit19=[dict(item, since_dac=interval(item["edge"], dac)) for item in toggles],
+                offer_from_anchor=interval(offer, arm["anchor"]), beam=[arm["beam_before"], arm["beam_after"]],
+                first_len=arm["open_len"]["value"], mi_before_ack=arm["before_ack"]["mi"],
+                mi_after_ack=arm["after_ack"]["value"], cuts=cuts)
+
+
 def summarize(report):
     keys = ("flags", "complete", "variant", "boot_count", "boot_status", "boot_len", "boot_mi", "boot_metadata", "entry")
-    return dict({key: report[key] for key in keys}, expected=len(MODES),
-                arms=[arm_summary(arm) for arm in report["arms"] if arm["address"]])
+    summary = order_summary if report["magic"] == 0x41574F31 else arm_summary
+    return dict({key: report[key] for key in keys}, expected=len(report["arms"]),
+                arms=[summary(arm) for arm in report["arms"] if arm["address"]])
 
 
 def main():
@@ -177,8 +257,9 @@ def main():
         report = decode(args.packet.read_bytes())
     except ValueError as error:
         parser.error(str(error))
-    if args.check and (report["ready"], report["complete"], report["flags"]) != (1, len(MODES), 0):
-        parser.exit(1, f"AFD1 flags {report['flags']:#x}, completed {report['complete']}/{len(MODES)}\n")
+    expected = len(report["arms"])
+    if args.check and (report["ready"], report["complete"], report["flags"]) != (1, expected, 0):
+        parser.exit(1, f"AI divider flags {report['flags']:#x}, completed {report['complete']}/{expected}\n")
     print(json.dumps(summarize(report) if args.summary else report, indent=2))
 
 

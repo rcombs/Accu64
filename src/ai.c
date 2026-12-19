@@ -845,6 +845,7 @@ void accu_ai_report(unsigned, const struct accu_result *, struct text_chunk *, a
 static const struct accu_parameter_range ranges_419[] = {
     {0x1, 0x2, 1, "AI setup"},
     {ACCU_AI_FIRST_DIVIDER, ACCU_AI_FIRST_DIVIDER_LAST, 1, "AI first divider"},
+    {ACCU_AI_WRITE_ORDER, ACCU_AI_WRITE_ORDER_LAST, 1, "AI first write order"},
 };
 
 static const struct accu_parameters parameters_419 = {
