@@ -2727,3 +2727,64 @@ The same ROM passed the full 1,406-row cold Default and same-boot warm
 ALL batches, each with 257 expected skips and zero failures. Both
 verdict tables agree with the archived main results by test ID.
 The host suite ran 178 checks with nine optional skips.
+
+## PSR1 CPU register access across SP DMA return
+
+The tested source is `b1d1814119812949e560497ede69b4cad233f440` with
+SDK `e356bf3f56f7` and no test exclusions. ROM SHA-256 is
+`ddfe8ce0e122aa295a887800c2b55f3af14e6dd4f32da0c2d24d5a3cca3400b7`.
+Both original NTSC Expansion Pak direct SummerCart64 boots, with
+four neutral controllers and the isolated 4 Kbit EEPROM seed, pass
+all 1,184 scoped visits. The physical source is `0x1bb330`, the
+local destination is `0x200`, and the cached CPU LW is at
+`0x801db284`. VI is stopped, and the CPU primes the source before
+releasing the resident RSP.
+
+The parked SP_STATUS bracket takes 26–27 CPU clocks. The launch
+cuts at +114…118 Count from release take 29–30 in the delayed
+phase for both 8 and 128 bytes. All 11 positive paired live-minus-parked
+contrasts are +3 CPU clocks, including three pairs with exact
+recorded phase. The other 38 matched SP_STATUS contrasts are zero.
+All 49 matched MI_INTR contrasts are zero, with the absolute
+MI_INTR bracket at 15–16 CPU clocks. Dry is four CPU clocks.
+
+At the 128-byte +114 Count opening, both boots reproduce a
+phase-matched SP_STATUS local shift in the same reciprocal 800-Count
+refresh stratum. Its head is old at slot 18 and its tail is old at
+slot 32. The paired dry visit sees new at both slots. This is an early
+collision that can affect the first publication as well as the tail.
+The 8-byte head also moves across slot 18 on both boots. In separate
+BUSY-only visits, boot A includes a +114 Count match with BUSY set
+at slot 24 against clear in the dry arm. Boot B has the same two
+slot-24 BUSY-set observations among its raw rows, with different
+matching control apertures. BUSY brackets describe those visits.
+
+The word-only 128-byte visits have old tails through slot 30 and
+new tails by slot 35 on both boots. In the same-page 256-byte
+control, the marked and word-only schedules agree on head and tail:
+new head at slot 18, old tail at slot 43 and new tail at slot 51.
+At +142…143 Count the positive pre-load Cause sample confirms head
+visibility before the CPU test slot. At the closest confirmed
+opening, the earliest possible old-tail sample precedes the CPU
+issue upper bound by four CPU clocks. This leaves a later tail-only collision
+unresolved. The matched late CPU return intervals stay in the
+parked bracket.
+
+The initial scout retained the prior SP_DRAM_ADDR in parked visits,
+which carry no DMA offer. The next cartridge showed wider word-edge
+variation than the first scout. The final ROM grades the stable
+endpoints and keeps the intermediate words and BUSY states.
+The 160-visit Default subset retains the early/late and parked
+controls plus the independent short/long word and BUSY checks.
+Its guarded #2433 runtime is 112.36–113.17 ms across six repeats
+following the explicit PSR1 scope. The two focused replay orders
+also passed #2433. The scheduler skipped on-demand #1507 in both.
+
+The ROM, ELF, two boot packets, exact and intersecting-phase
+comparisons, and the earlier captures are in
+`runs/ddfe8ce0e122aa295a887800c2b55f3af14e6dd4f32da0c2d24d5a3cca3400b7`.
+
+The exact ROM also passed 1,406 cold Default and 1,406 same-boot warm
+ALL rows, each with zero failures and 257 expected skips. Both verdict
+tables agree with the archived main by test ID. The host suite ran 178
+checks with nine optional skips.
