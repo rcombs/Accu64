@@ -72,4 +72,5 @@ accu_mbc_witness:
      sw     $t8,MBC_CAUSE_AFTER($a0)
     .balign 32
 accu_mbc_image_end:
+#include "mmio_pif_sp_program.inc"
     .set pop

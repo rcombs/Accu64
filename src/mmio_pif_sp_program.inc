@@ -1,0 +1,188 @@
+#include "mmio_pif_sp_layout.h"
+
+    .section .rodata.mmio_pif_sp_image,"a",@progbits
+    .balign 32
+    .globl accu_psp_image,accu_psp_image_end,accu_psp_access
+accu_psp_image:
+    addiu   $sp,$sp,-48
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    addiu   $t0,$a1,accu_psp_image_end-accu_psp_image
+1:  cache   0x14,0($a1)
+    addiu   $a1,$a1,32
+    bne     $a1,$t0,1b
+     nop
+    lw      $a2,PSP_TARGET($a0)
+    lw      $a3,PSP_PHASE($a0)
+    lw      $v0,PSP_SI_TARGET($a0)
+    lui     $t7,0xa470
+    li      $t6,PSP_EDGE_LIMIT
+    mfc0    $t9,$9
+    sync
+
+    /* Require an observed low sample followed by a high sample.
+       Keep both sample words and the transition bracket in registers. */
+2:  mfc0    $t0,$9
+    lw      $t2,16($t7)
+    mfc0    $t1,$9
+    subu    $t4,$t1,$t9
+    sltu    $t4,$t4,$t6
+    beqz    $t4,8f
+     sll    $t4,$t2,15
+    bltz    $t4,2b
+     nop
+3:  move    $s0,$t0
+    move    $s2,$t2
+    mfc0    $t0,$9
+    lw      $t2,16($t7)
+    mfc0    $t1,$9
+    subu    $t4,$t1,$t9
+    sltu    $t4,$t4,$t6
+    beqz    $t4,8f
+     sll    $t4,$t2,15
+    bgez    $t4,3b
+     nop
+    move    $s1,$t1
+    move    $s3,$t2
+    addu    $t3,$t1,$a3
+    lui     $t7,0xa404
+    ori     $t1,$zero,1
+4:  mfc0    $s4,$9
+    subu    $t4,$s4,$t3
+    bltz    $t4,4b
+     nop
+    sw      $t1,16($t7)
+    sync
+    mfc0    $s5,$9
+
+    li      $t2,0x1fc007c0
+    mfc0    $a3,$9
+    bnezl   $v0,.Lpsp_si_offered
+     sw     $t2,0($v0)
+.Lpsp_si_offered:
+    sync
+    mfc0    $v0,$9
+    addiu   $t3,$s4,PSP_CPU_AGE
+5:  mfc0    $t0,$9
+    subu    $t4,$t0,$t3
+    bltz    $t4,5b
+     nop
+    move    $v1,$zero
+    mfc0    $a1,$9
+    mfc0    $t5,$13
+    mfc0    $t6,$9
+    bnezl   $a2,6f
+accu_psp_access:
+     lw     $v1,0($a2)
+6:  xor     $v1,$v1,$zero
+    mfc0    $t7,$9
+    mfc0    $t8,$13
+
+    /* The CPU only observes Cause after the load. No SP/RI/MMIO
+       reads or logging can compete with the worker inside the window. */
+    mfc0    $t1,$9
+    move    $t9,$t1
+    move    $a2,$zero
+    andi    $t4,$t5,0x400
+    beqz    $t4,.Lpsp_before_low
+     move   $t0,$a1
+    move    $t0,$s4
+    b       9f
+     move   $t1,$t6
+.Lpsp_before_low:
+    andi    $t4,$t8,0x400
+    bnez    $t4,9f
+     nop
+    move    $t0,$t7
+7:  mfc0    $t2,$9
+    mfc0    $t4,$13
+    mfc0    $t1,$9
+    andi    $t4,$t4,0x400
+    bnez    $t4,9f
+     nop
+    subu    $t4,$t1,$s4
+    sltiu   $t4,$t4,PSP_DONE_AGE
+    bnez    $t4,7b
+     move   $t0,$t2
+    b       9f
+     ori    $a2,$zero,2
+8:  b       10f
+     ori    $v0,$zero,1
+9:  sw      $s0,PSP_EDGE_LO($a0)
+    sw      $s1,PSP_EDGE_HI($a0)
+    sw      $s2,PSP_RI_LO($a0)
+    sw      $s3,PSP_RI_HI($a0)
+    sw      $s4,PSP_RELEASE_LO($a0)
+    sw      $s5,PSP_RELEASE_HI($a0)
+    sw      $t6,PSP_OPEN($a0)
+    sw      $t7,PSP_CLOSE($a0)
+    sw      $v1,PSP_VALUE($a0)
+    sw      $t5,PSP_CAUSE_BEFORE($a0)
+    sw      $t8,PSP_CAUSE_AFTER($a0)
+    sw      $t0,PSP_IRQ_LO($a0)
+    sw      $t1,PSP_IRQ_HI($a0)
+    sw      $a1,PSP_CAUSE_OPEN($a0)
+    sw      $t9,PSP_CAUSE_CLOSE($a0)
+    sw      $a3,PSP_SI_LO($a0)
+    sw      $v0,PSP_SI_HI($a0)
+    move    $v0,$a2
+10: ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    jr      $ra
+     addiu  $sp,$sp,48
+    .balign 32
+accu_psp_image_end:
+
+    .section .rodata.mmio_pif_sp_worker,"a",@progbits
+    .balign 8
+    .globl accu_psp_worker,accu_psp_worker_delay,accu_psp_worker_end
+accu_psp_worker:
+    .irp r,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
+    sw      $\r,PSP_REG_SAVE+4*(\r-8)($zero)
+    .endr
+accu_psp_worker_delay:
+    ori     $8,$zero,0
+    ori     $9,$zero,PSP_DMA_BYTES-1
+11: addiu   $8,$8,-1
+    bnez    $8,11b
+     nop
+    mtc0    $9,$2               /* SP_RD_LEN. */
+    .macro psp_tap head,tail,busy
+    lw      $\head,PSP_LOCAL($zero)
+    lw      $\tail,PSP_LOCAL+PSP_DMA_BYTES-4($zero)
+    mfc0    $\busy,$6           /* SP_DMA_BUSY. */
+    .endm
+    psp_tap 10,11,12             /* Slots 1, 2, 3 after the offer. */
+    .rept 4
+    nop
+    .endr
+    psp_tap 13,14,15             /* Slots 8, 9, 10. */
+    .rept 7
+    nop
+    .endr
+    psp_tap 16,17,18             /* Slots 18, 19, 20. */
+    .rept 13
+    nop
+    .endr
+    psp_tap 19,20,21             /* Slots 34, 35, 36. */
+    .rept 21
+    nop
+    .endr
+    psp_tap 22,23,24             /* Slots 58, 59, 60. */
+    .irp r,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
+    sw      $\r,PSP_RESULT+4*(\r-10)($zero)
+    .endr
+    .irp r,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
+    lw      $\r,PSP_REG_SAVE+4*(\r-8)($zero)
+    .endr
+    break   0
+     nop
+accu_psp_worker_end:

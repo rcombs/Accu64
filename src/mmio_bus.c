@@ -18,7 +18,7 @@ enum { DRY, DMEM, IMEM, T_SP_STATUS, T_DP_STATUS, T_DP_CLOCK, DPS,
 enum { QUIET, SP_DMA, DP_MAPPED, DP_XBUS, PI_DMA, SI_DMA, AI_DMA,
        SP_LOCAL, SP_COP0, DP_COP0, VI_CLOSED, VI_OPEN, PEERS, PAIRS = PEERS, ALIAS, DP_ALIAS,
        PORT_ALU, PORT_LW, PORT_CPU_SW, PORT_RSP_SW, PORT_DMA_IN, PORT_DMA_OUT, PORT_END };
-enum { MATRIX = 1, ORDERED = 2, REQUESTERS = 3, SP_PORTS = 4 };
+enum { MATRIX = 1, ORDERED = 2, REQUESTERS = 3, SP_PORTS = 4, PIF_SP_SCOPE = 5, PIF_SP_RD64B = 6 };
 enum { DMA_BYTES = 512, COMMAND_BYTES = 896, XBUS_START = 0x400,
        RSP_ENTRY = 0x680, RSP_RESULT = 0x114, SP_DEST = 0x200,
        LIMIT = 131072, H_OPEN = 0x006c02ec, V_OPEN = 0x002501ff, LINE = 104 };
@@ -720,6 +720,8 @@ static void score(struct accu_result *result)
     }
 }
 
+#include "mmio_pif_sp.inc"
+
 static void mmio_bus(struct accu_result *result)
 {
     const unsigned mode = accu_test_argument();
@@ -743,6 +745,10 @@ static void mmio_bus(struct accu_result *result)
     }
     SAVED = (struct saved){pi[0], pi[1], si[0], *mi_interrupt};
     io_owned = true;
+    if (mode == PIF_SP_SCOPE || mode == PIF_SP_RD64B) {
+        pif_sp(result, pif[0], PhysicalAddr(BUFFER), mode == PIF_SP_RD64B);
+        return;
+    }
     REPORT = (struct packet){.magic = MAGIC, .version = 3, .mode = mode, .stride = sizeof(struct row),
         .access_pc = (uintptr_t)ACCU_SCRATCH(dcr_code) + (accu_mbc_access - accu_mbc_image) * 4,
         .pif = pif[0], .sp_source = PhysicalAddr(BUFFER), .dp_source = PhysicalAddr(commands), .pi_source = 0x10001000};
@@ -791,6 +797,8 @@ static const struct accu_parameter_range profiles[] = {
     {ORDERED, ORDERED, 1, "Ordered CPU pairs and RSP address aliases"},
     {REQUESTERS, REQUESTERS, 1, "Reciprocal requester overlap"},
     {SP_PORTS, SP_PORTS, 1, "CPU and SP local memory"},
+    {PIF_SP_SCOPE, PIF_SP_SCOPE, 1, "CPU PIF read and RSP DMA overlap"},
+    {PIF_SP_RD64B, PIF_SP_RD64B, 1, "CPU PIF read and RSP DMA during SI RD64B"},
 };
 static const struct accu_parameters parameters = {
     .ranges = profiles, .range_count = sizeof profiles / sizeof *profiles,
