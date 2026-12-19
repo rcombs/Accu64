@@ -6,6 +6,7 @@
 
 #include "probe_devices.h"
 #include "probe_capture.h"
+#include "probe_timing.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 #include "fault.h"
@@ -577,6 +578,8 @@ static void test(struct accu_result *result)
     run();
     if (!report.failed && accu_pi_serial_profile == PI_SERIAL_DEFAULT)
         score_raw_timing();
+    if (!report.failed && accu_pi_serial_profile == PI_SERIAL_LENGTHS)
+        score_grant();
     report.ready = 1;
     data_cache_hit_writeback(&report, bytes);
     accu_probe_capture(PROBE_ID, &report, bytes);

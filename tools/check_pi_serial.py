@@ -11,7 +11,7 @@ from check_rdp_vi_fetch import VI_NAMES, subtract, union
 from pi_serial_phase import decode_phase, phase_issues, phase_summary
 from pi_serial_cause import decode_cause, cause_issues, cause_summary
 from pi_serial_audio import decode_audio, audio_issues, audio_summary
-from pi_serial_grant import decode_grant, grant_issues, grant_summary
+from pi_serial_grant import decode_grant, grant_issues, grant_summary, grant_timing_issues
 
 MAGIC, VERSION = 0x50495331, 1
 REPEATS = 3
@@ -222,6 +222,8 @@ def main():
                 raise ValueError("The PI grant reference must be a valid version 5 packet")
             if args.check or args.check_timing:
                 issues = grant_issues(data)
+                if args.check_timing and not issues:
+                    issues = grant_timing_issues(data)
                 if issues:
                     raise ValueError("\n".join(issues[:20]))
             print(json.dumps(grant_summary(data, reference) if args.summary else data, indent=2))

@@ -14,6 +14,75 @@ static const uint16_t grant_sizes[] GRANT_DATA = {128, 160, 256, 512, 1024, 2048
 static const int16_t grant_ages[] GRANT_DATA = {-224, -48, 48, 224};
 static const uint16_t grant_offsets[] GRANT_DATA = {192, 0};
 
+struct grant_limits { uint16_t lo, hi; };
+struct grant_band { uint16_t anchor; struct grant_limits irq, word; };
+struct grant_delta { int16_t lo, hi; };
+
+/* Two NTSC direct-SC64 surveys of ROM 8f48ca4d20228f4b2. The IRQ window
+ * covers every clear-to-pending sham plus 18 Count. The signed and word
+ * windows retain the paired phase and read uncertainty plus 24 Count.
+ * The inner and outer gates use the measured quiet edge across both boots. */
+static const struct grant_band grant_bands[GRANT_CASES][GRANT_PAGES][VIDEO_MODES] GRANT_DATA = {
+    { /* 128 bytes */
+        {{1199, {1173, 1221}, {1137, 1296}}, {1199, {1173, 1222}, {1137, 1300}}},
+        {{1199, {1173, 1221}, {1137, 1296}}, {1199, {1173, 1221}, {1137, 1300}}},
+    },
+    { /* 160 bytes */
+        {{1487, {1459, 1507}, {1425, 1584}}, {1496, {1470, 1529}, {1258, 1531}}},
+        {{1487, {1459, 1507}, {1425, 1584}}, {1501, {1468, 1530}, {1258, 1539}}},
+    },
+    { /* 256 bytes */
+        {{2324, {2296, 2344}, {2262, 2421}}, {2329, {2301, 2349}, {2266, 2426}}},
+        {{2324, {2296, 2344}, {2262, 2421}}, {2328, {2301, 2349}, {2266, 2426}}},
+    },
+    { /* 512 bytes */
+        {{4632, {4607, 4655}, {4570, 4729}}, {4642, {4614, 4662}, {4580, 4761}}},
+        {{4574, {4546, 4596}, {4512, 4671}}, {4583, {4555, 4603}, {4521, 4684}}},
+    },
+    { /* 1024 bytes */
+        {{9195, {9168, 9215}, {9133, 9293}}, {9209, {9181, 9236}, {9147, 9311}}},
+        {{9137, {9109, 9157}, {9075, 9234}}, {9151, {9125, 9173}, {9088, 9251}}},
+    },
+    { /* 2048 bytes */
+        {{18335, {18307, 18359}, {18102, 18432}}, {18376, {18334, 18398}, {18305, 18476}}},
+        {{18281, {18249, 18305}, {18219, 18381}}, {18308, {18276, 18337}, {18241, 18419}}},
+    },
+    { /* 2528 bytes */
+        {{22619, {22584, 22641}, {22552, 22716}}, {22659, {22632, 22693}, {22598, 22774}}},
+        {{22556, {22528, 22583}, {22494, 22657}}, {22605, {22575, 22635}, {22364, 22645}}},
+    },
+    { /* 2560 bytes */
+        {{22889, {22863, 22920}, {22827, 22991}}, {22939, {22911, 22972}, {22876, 23044}}},
+        {{22835, {22807, 22862}, {22773, 22937}}, {22885, {22850, 22912}, {22818, 23005}}},
+    },
+    { /* 4096 bytes */
+        {{36600, {36568, 36623}, {36534, 36698}}, {36645, {36613, 36699}, {36417, 36743}}},
+        {{36515, {36489, 36546}, {36453, 36617}}, {36636, {36604, 36666}, {36399, 36727}}},
+    },
+};
+static const struct grant_delta grant_page[GRANT_CASES][VIDEO_MODES] GRANT_DATA = {
+    {{-34, 34}, {-34, 34}},
+    {{-34, 34}, {-48, 47}},
+    {{-34, 34}, {-34, 33}},
+    {{25, 92}, {25, 91}},
+    {{25, 92}, {25, 96}},
+    {{16, 92}, {25, 102}},
+    {{25, 97}, {11, 101}},
+    {{20, 92}, {17, 96}},
+    {{47, 119}, {-25, 52}},
+};
+static const struct grant_delta grant_visible[GRANT_CASES][GRANT_PAGES] GRANT_DATA = {
+    {{-34, 34}, {-34, 34}},
+    {{-25, 56}, {-25, 57}},
+    {{-29, 38}, {-29, 39}},
+    {{-24, 42}, {-24, 43}},
+    {{-20, 51}, {-20, 47}},
+    {{-2, 75}, {-11, 70}},
+    {{7, 92}, {12, 93}},
+    {{12, 83}, {7, 87}},
+    {{12, 88}, {83, 165}},
+};
+
 struct grant_live {
     uint32_t length, age, word, beam_limit;
     struct bracket edge, issue;
@@ -152,17 +221,15 @@ static GRANT_CODE bool grant_measure(struct grant_row *r)
 }
 
 static GRANT_CODE bool grant_trial(unsigned repeat, unsigned visible, unsigned offset, unsigned bytes,
-                                  unsigned observer, int age, uint32_t anchors[VIDEO_MODES])
+                                  unsigned observer, int age, const struct grant_band *band)
 {
     struct grant_row *const r = &grant_report.rows[report.completed];
     *r = (struct grant_row){.sequence = report.completed + 1, .repeat = repeat, .visible = visible,
                            .offset = offset, .bytes = bytes, .observer = observer,
-                           .age_from_anchor = age, .delay = observer ? anchors[visible] + age : 96};
+                           .age_from_anchor = age, .delay = observer ? band->anchor + age : 96};
     const bool complete = grant_measure(r);
     report.failed |= r->failed;
     report.completed += complete;
-    if (complete && observer == GRANT_BASIS)
-        anchors[visible] = r->clock.witness.edge.hi - r->clock.issue.hi;
     return complete && !r->failed;
 }
 
@@ -195,17 +262,88 @@ static GRANT_CODE void run_grant(void)
             const unsigned at = n ? GRANT_CASES * GRANT_PAGES - 1 - j : j;
             const unsigned offset = grant_offsets[at % GRANT_PAGES];
             const unsigned len = grant_sizes[at / GRANT_PAGES];
-            uint32_t anchors[VIDEO_MODES];
+            const struct grant_band *const bands = grant_bands[at / GRANT_PAGES][at % GRANT_PAGES];
             for (unsigned v = 0; v < VIDEO_MODES; ++v)
-                if (!grant_trial(n, v ^ n, offset, len, GRANT_BASIS, 0, anchors))
+                if (!grant_trial(n, v ^ n, offset, len, GRANT_BASIS, 0, &bands[v ^ n]))
                     return;
             for (unsigned k = 0; k < 2 * GRANT_TAPS; ++k) {
                 const unsigned pass = n ? 2 * GRANT_TAPS - 1 - k : k;
                 const unsigned observer = pass & 1 ? GRANT_WORD : GRANT_SHAM;
                 for (unsigned v = 0; v < VIDEO_MODES; ++v)
-                    if (!grant_trial(n, v ^ n, offset, len, observer, grant_ages[pass / 2], anchors))
+                    if (!grant_trial(n, v ^ n, offset, len, observer, grant_ages[pass / 2], &bands[v ^ n]))
                         return;
             }
+        }
+    }
+}
+
+static GRANT_CODE struct signed_window grant_irq(const struct grant_row *r)
+{
+    return (struct signed_window){
+        (int32_t)(r->clock.witness.edge.lo - r->clock.issue.hi),
+        (int32_t)(r->clock.witness.edge.hi - r->clock.issue.lo),
+    };
+}
+
+static GRANT_CODE struct signed_window grant_phase(const struct grant_row *r)
+{
+    return (struct signed_window){
+        (int32_t)(r->clock.issue.lo - r->clock.edge.hi),
+        (int32_t)(r->clock.issue.hi - r->clock.edge.lo),
+    };
+}
+
+static GRANT_CODE void grant_score_row(struct grant_row *r, const struct grant_band *band)
+{
+    bool passing = true;
+    if (r->observer != GRANT_WORD) {
+        const struct signed_window irq = grant_irq(r);
+        passing = accu_timing_overlaps(irq.lo, irq.hi, band->irq.lo, band->irq.hi);
+    } else if (band->word.hi) {
+        const struct cause_witness *const w = &r->clock.witness;
+        if (w->value == LAST_SENTINEL)
+            passing = accu_timing_at_most((int32_t)(w->read_lo - r->clock.issue.hi), band->word.hi);
+        else
+            passing = accu_timing_at_least((int32_t)(w->read_hi - r->clock.issue.lo), band->word.lo);
+    }
+    if (!passing)
+        r->failed |= BAD_RAW_TIMING;
+    report.failed |= r->failed;
+}
+
+static GRANT_CODE void grant_score_contrast(struct grant_row *treatment, const struct grant_row *control,
+                                          struct grant_delta delta)
+{
+    const struct signed_window t_phase = grant_phase(treatment), c_phase = grant_phase(control);
+    if (t_phase.lo > c_phase.hi || c_phase.lo > t_phase.hi) {
+        treatment->failed |= BAD_BEAM;
+    } else {
+        const struct signed_window t = grant_irq(treatment), c = grant_irq(control);
+        if (!accu_timing_overlaps(t.lo - c.hi, t.hi - c.lo, delta.lo, delta.hi))
+            treatment->failed |= BAD_RAW_TIMING;
+    }
+    report.failed |= treatment->failed;
+}
+
+static GRANT_CODE void score_grant(void)
+{
+    const unsigned placements = GRANT_CASES * GRANT_PAGES;
+    const unsigned group_size = VIDEO_MODES * GRANT_VISITS;
+    for (unsigned n = 0; n < GRANT_REPEATS; ++n) {
+        for (unsigned j = 0; j < placements; ++j) {
+            const unsigned at = n ? placements - 1 - j : j;
+            const struct grant_band *const bands = grant_bands[at / GRANT_PAGES][at % GRANT_PAGES];
+            const struct grant_delta delta = grant_visible[at / GRANT_PAGES][at % GRANT_PAGES];
+            struct grant_row *const rows = &grant_report.rows[(n * placements + j) * group_size];
+            grant_score_contrast(&rows[1 ^ n], &rows[n], delta);
+            if (at % GRANT_PAGES == 0) {
+                const struct grant_row *const aligned = &grant_report.rows[
+                    (n * placements + (j ^ 1)) * group_size];
+                for (unsigned v = 0; v < VIDEO_MODES; ++v)
+                    grant_score_contrast(&rows[v ^ n], &aligned[v ^ n], grant_page[at / GRANT_PAGES][v]);
+            }
+            for (unsigned i = 0; i < group_size; ++i)
+                grant_score_row(&rows[i], &bands[rows[i].visible]);
         }
     }
 }

@@ -14,6 +14,7 @@ MODES = ("basis", "sham", "word")
 HEADER = Struct(">8I")
 ROW = Struct(">56I")
 COUNT = 2 * len(SIZES) * len(OFFSETS) * len(VIDEO) * (1 + 2 * len(AGES))
+TIMING_FLAG = 0x80
 HEADER_FIELDS = "code cause_code issue_pc live_address stack_top cases row_words limit".split()
 ROW_FIELDS = """sequence repeat visible offset bytes observer failed age_from_anchor delay expected setup_beam h_start
 mask_before mask_after cpu_before cpu_after mi_before pi_before ri_before ri_after
@@ -82,16 +83,21 @@ def grant_issues(data):
         expected.add((repeat, off, size, video, "basis", 0))
         expected.update((repeat, off, size, video, mode, age) for mode, age in product(MODES[1:], AGES))
     problems = []
-    if (data["failed"], data["tv"], data["complete"], data["unexpected"]) != (0, 1, COUNT, 0):
+    if (data["failed"] & ~TIMING_FLAG, data["tv"], data["complete"], data["unexpected"]) != (0, 1, COUNT, 0):
         problems.append(f"Guest flags {data['failed']:#x}, {data['complete']}/{COUNT} complete")
     keys = {row_key(row) for row in data["trials"]}
     if keys != expected or len(keys) != len(data["trials"]):
         problems.append("Missing or repeated PI grant treatment")
     if data["dest"] & 511 or data["source_base"] & 511 or data["issue_pc"] & 3:
         problems.append("PI grant memory placement disagrees with the header")
-    if any(r["sequence"] != n or r["failed"] for n, r in enumerate(data["trials"], 1)):
+    if any(r["sequence"] != n or r["failed"] & ~TIMING_FLAG for n, r in enumerate(data["trials"], 1)):
         problems.append("A PI grant arm failed or its sequence was corrupted")
     return problems
+
+
+def grant_timing_issues(data):
+    return [f"Guest timing mismatch in PI grant arm {row_key(row)}"
+            for row in data["trials"] if row["failed"] & TIMING_FLAG]
 
 
 def paired(end, start):
@@ -148,5 +154,6 @@ def grant_summary(data, reference=None):
         if k in reference_rows and (pair := paired(r, reference_rows[k])):
             timing_matches["/".join(map(str, k))] = pair
     return dict(complete=data["complete"], functional_issues=grant_issues(data),
+                timing_issues=grant_timing_issues(data),
                 groups=groups, visible_minus_blank=contrasts, service_contrasts=slopes,
                 reference_contrasts=timing_matches)
