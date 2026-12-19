@@ -146,6 +146,7 @@ late_test_objects += build/cop1_conversion_throughput_program.o build/cop1_conve
 late_test_objects += build/cop1_cross_bank_program.o
 late_test_objects += build/cached_ld_return.o build/fixture_cached_ld_return.o
 late_test_objects += build/pi_address_return.o build/pi_address_return_program.o
+late_test_objects += build/cross_dirty_store.o build/cross_dirty_store_program.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
