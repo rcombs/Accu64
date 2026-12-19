@@ -1,6 +1,7 @@
 #include "accu64.h"
 #include "device_overlap.h"
 #include "probe_capture.h"
+#include "report.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 

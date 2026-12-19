@@ -250,7 +250,17 @@ static AIP_CODE void aip_grade_row(struct accu_result *result, const struct aip_
         }
     }
     const bool ack_pending = r->post_cause & CPU_IP2;
-    accu_timing_check(result, r->ack.clear - r->ack.offer_lo, ack_pending ? 11 : 1, ack_pending ? 14 : 3);
+    const int32_t clear = r->ack.clear - r->ack.offer_lo;
+    if (ack_pending && (r->ack.first_cause & CPU_IP2)) {
+        /* Cause is sampled immediately before each closing Count stamp.
+           Keep the existing deadline and justify it with both sides of
+           the observed transition. A poll round takes four or five Count. */
+        const int32_t pending = r->ack.last_pending - r->ack.offer_lo;
+        accu_timing_in_range(clear - pending, 4, 5);
+        accu_timing_overlaps(pending - 1, clear, 11, 14);
+    } else {
+        accu_timing_check(result, clear, ack_pending ? 11 : 1, ack_pending ? 14 : 3);
+    }
     if (r->delivery) {
         const bool pending = r->mode == AIP_PENDING;
         accu_timing_check(result, s->entry - s->pre, pending ? 8 : 13, pending ? 11 : 16);
@@ -283,6 +293,7 @@ static AIP_CODE void aip_grade(struct accu_result *result)
     }
     for (unsigned order = 0; order < 2; ++order)
         accu_timing_check(result, entry[order][0] - entry[order][1], 3, 7);
+    accu_timing_finish(result);
 }
 
 AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
