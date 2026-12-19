@@ -304,6 +304,39 @@ VI_SERVICE_CODE static void service_window_visits(struct service_report *p)
         }
 }
 
+VI_SERVICE_CODE static unsigned service_window_grade(const struct service_report *p)
+{
+    unsigned flags = 0;
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned window = 1; window < SERVICE_WINDOWS; ++window) {
+            int32_t largest = INT32_MIN;
+            for (unsigned phase = 0; phase < SERVICE_PHASES; ++phase) {
+                const struct service_row *const closed = &p->windows[visit][phase][0][SERVICE_TRAIN];
+                const struct service_row *const opened = &p->windows[visit][phase][window][SERVICE_TRAIN];
+                const struct service_sample *const a = &closed->sample, *const b = &opened->sample;
+                if (a->cuts[0].issue - closed->prime_close > b->cuts[0].issue - opened->prime_start ||
+                    b->cuts[0].issue - opened->prime_close > a->cuts[0].issue - closed->prime_start)
+                    continue;
+                for (unsigned i = 0; i < VI_SERVICE_MARKS; ++i) {
+                    const struct service_cut x = a->cuts[i], y = b->cuts[i];
+                    if (x.issue - a->edge_hi <= y.issue - b->edge_lo &&
+                        y.issue - b->edge_hi <= x.issue - a->edge_lo) {
+                        const int32_t added = (y.close - y.issue) - (x.close - x.issue);
+                        if (added > largest)
+                            largest = added;
+                    }
+                }
+            }
+            /* Both windows retain a delayed CPU slot. The position
+               and size of a shift between open windows stay raw. */
+            if (largest == INT32_MIN)
+                flags |= SERVICE_BAD_MATCH;
+            else if (!accu_timing_at_least(largest, 8))
+                flags |= SERVICE_BAD_PATTERN;
+        }
+    return flags;
+}
+
 VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -373,8 +406,8 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
                 p->complete += !r->flags;
             }
     }
-    if (!window && p->complete == SERVICE_ROWS)
-        p->flags |= service_grade(p);
+    if (p->complete == p->total)
+        p->flags |= window ? service_window_grade(p) : service_grade(p);
     const size_t bytes = offsetof(struct service_report, rows) + p->total * sizeof(struct service_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(ACCU_DCACHE_ZERO_BANK, p, bytes);

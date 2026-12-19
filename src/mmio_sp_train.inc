@@ -142,6 +142,37 @@ static uint32_t mst_trial(struct mst_row *row, volatile uint32_t *ram)
 
 /* The compact cohort keeps both rates, directions and all five CPU
    treatments. It uses the first RI launch stratum. */
+static bool mst_matched(const struct mst_clock *a, const struct mst_clock *b)
+{
+    return a->ri_lo == b->ri_lo && a->ri_hi == b->ri_hi &&
+        a->release.lo - a->edge.hi <= b->release.hi - b->edge.lo &&
+        b->release.lo - b->edge.hi <= a->release.hi - a->edge.lo &&
+        a->first.lo - a->release.hi <= b->first.lo - b->release.lo &&
+        b->first.lo - b->release.hi <= a->first.lo - a->release.lo;
+}
+
+/* Compare the RDRAM pressure control to the same CPU train with
+   the SP offer annulled. Keep the score in the owning row's Count
+   unit. The RSP's local poll deltas have their own raw witness. */
+static bool mst_score(struct accu_result *result, const struct mst_packet *report)
+{
+    enum { CELLS = MST_DIRECTIONS * MST_TARGETS };
+    for (unsigned first = 0; first < report->count; first += CELLS) {
+        const struct mst_row *const rows = &report->rows[first];
+        const bool reverse = rows[0].visit != 0;
+        const struct mst_clock *const parked = &rows[reverse ? CELLS - 1 - MST_RAM : MST_RAM].cpu;
+        for (unsigned direction = MST_IN; direction <= MST_OUT; ++direction) {
+            const unsigned cell = MST_TARGETS * direction + MST_RAM;
+            const struct mst_clock *const live = &rows[reverse ? CELLS - 1 - cell : cell].cpu;
+            if (!mst_matched(parked, live))
+                return false;
+            const int32_t extra = (int32_t)live->sum - (int32_t)parked->sum;
+            accu_timing_check(result, extra, live->period == 24 ? 100 : 52, live->period == 24 ? 150 : 94);
+        }
+    }
+    return true;
+}
+
 static void sp_register_train(struct accu_result *result, bool compact)
 {
     void *const code = ACCU_SCRATCH(dcr_code);
@@ -185,10 +216,15 @@ static void sp_register_train(struct accu_result *result, bool compact)
         }
     }
 export:
+    if (!compact || report->flags)
+        accu_exact(result, report->flags, 0);
+    if (!report->flags && !mst_score(result, report)) {
+        report->flags = MST_SAMPLER;
+        accu_exact(result, report->flags, 0);
+    }
     if (!compact || report->flags) {
         const size_t bytes = sizeof *report + report->count * sizeof(struct mst_row);
         data_cache_hit_writeback(report, bytes);
         accu_probe_capture(ID, report, bytes);
-        accu_exact(result, report->flags, 0);
     }
 }

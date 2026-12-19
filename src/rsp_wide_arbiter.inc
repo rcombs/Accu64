@@ -321,4 +321,12 @@ static ARB_TEXT __attribute__((noipa)) void wide_arbiter_observer(struct accu_re
     data_cache_hit_writeback(report, bytes);
     accu_probe_capture(ACCU_RDP_DMA_START, report, bytes);
     accu_exact(result, report->errors, 0);
+    if (reserve && !report->errors)
+        for (unsigned i = 0; i < report->completed; ++i) {
+            const struct arb_row *const row = &report->rows[i];
+            /* Every delayed-offer arm opens before AI can fetch.
+               Both cold calibrations take 22–23 Count at this PC. */
+            if (!row->lead && row->tap == ARB_LOAD)
+                accu_timing_check(result, row->s.access.hi - row->s.access.lo, 21, 24);
+        }
 }

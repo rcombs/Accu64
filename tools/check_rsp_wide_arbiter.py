@@ -183,6 +183,23 @@ def reserve_contrasts(capture):
     return result
 
 
+def reserve_transitions(capture):
+    groups = defaultdict(list)
+    for row in capture["rows"]:
+        if (row["mode"] != "empty" and row["tap"] == "ai-len" and row["lead"] and
+                not row["flags"] and "opening_from_offer" in row):
+            groups[row["visit"], row["mode"]].append(row)
+    changes = []
+    for (visit, mode), rows in sorted(groups.items()):
+        ordered = sorted(rows, key=lambda row: row["lead"])
+        for a, b in zip(ordered, ordered[1:]):
+            if a["value"] != b["value"]:
+                changes.append(dict(visit=visit, mode=mode, rows=[a["index"], b["index"]],
+                                    length=[a["value"], b["value"]],
+                                    sampled_age=[a["opening_from_offer"], b["opening_from_offer"]]))
+    return changes
+
+
 def absolute_bands(capture):
     groups = defaultdict(list)
     for row in capture["rows"]:
@@ -233,7 +250,9 @@ def main():
     reserve = capture["magic"] == "AQR1"
     capture["contrasts"] = reserve_contrasts(capture) if reserve else contrasts(capture)
     capture["absolute_bands"] = absolute_bands(capture)
-    if not reserve:
+    if reserve:
+        capture["length_transitions"] = reserve_transitions(capture)
+    else:
         capture["placement_contrasts"] = placement_contrasts(capture, capture["contrasts"])
     capture["capture_minus_reference"] = [
         cross_capture(capture, decode(path.read_bytes())) for path in args.reference
