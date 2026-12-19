@@ -105,12 +105,25 @@ def has_counter(pair):
     return a < 1522 and b < 1522 and a != b
 
 
+def divider_phase(edge, wrap):
+    """Express an edge relative to the projected countdown wrap."""
+    half = PERIOD / 2
+    lo, hi = edge[0] - wrap[1], edge[1] - wrap[0]
+    base = ((lo + hi) / 2 // half) * half
+    return [round(lo - base, 2), round(hi - base, 2)]
+
+
 def summarize(report):
     runs = []
     for row in report["rows"]:
         first = row["offer"][0]
         store = first["store"]
         start = row["epoch"]
+        p = first["divider"]
+        status_windows = [[p["lo"], p["middle"]], [p["middle"], p["hi"]]]
+        to_wrap = ([next_wrap(p[key], window, store[0])
+                    for key, window in zip(("status", "confirmed"), status_windows)]
+                   if has_counter(p) else None)
         first_edge = row["edge"][0]
         first_cut = (first_edge["previous"][0], first_edge["next"][1]) if any(first_edge["previous"]) else None
         edges = []
@@ -122,23 +135,21 @@ def summarize(report):
             edge = (cut["previous"][0], cut["next"][1])
             promotion = row["promotion"][cut["descriptor"]]["edge"]
             since_first = interval(edge, first_cut) if first_cut else None
+            since_offer = interval(edge, store)
             ideal = (STREAM_POSITIONS[index] - STREAM_POSITIONS[0]) * PERIOD / 4
             edges.append(dict(position=STREAM_POSITIONS[index], remaining=cut["remaining"],
-                              returned=cut["length"], since_offer=interval(edge, store),
+                              returned=cut["length"], since_offer=since_offer,
                               since_promotion=interval(edge, [start + x for x in promotion]),
                               since_first=since_first, width=difference(edge[1], edge[0]),
+                              phase_from_countdown=divider_phase(since_offer, to_wrap[1]) if to_wrap else None,
                               residual=[round(point - ideal, 2) for point in since_first] if since_first else None))
-        p = first["divider"]
-        status_windows = [[p["lo"], p["middle"]], [p["middle"], p["hi"]]]
         runs.append(dict(visit=row["visit"], mode=row["mode"], offset=row["offset"], failed=row["failed"],
                          offered=row["offered"], irqs=row["irqs"], first_length=first["first_length"],
                          restart_delay=interval(store, [start + x for x in row["retrace"][1]])
                          if row["offered"] else None,
                          restart_beam=first["beam"], edges=edges,
                          restart_countdown=[p["status"] & 0xFFFF, p["confirmed"] & 0xFFFF],
-                         to_wrap=[next_wrap(p[key], window, store[0])
-                                  for key, window in zip(("status", "confirmed"), status_windows)]
-                         if has_counter(p) else None))
+                         to_wrap=to_wrap))
 
     rewrites = []
     for row in report["rewrite"]:
