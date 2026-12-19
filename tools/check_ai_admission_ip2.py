@@ -13,6 +13,7 @@ from check_ai_admission_epc import delta
 HEADER = Struct(">24I")
 ROW = Struct(">38I")
 FULL_ROWS = 698
+COMPACT_ROWS = 32
 MODES = ("enabled", "masked", "queued", "pending-unmask")
 TAPS = ("cause", "mi", "status", "ack", "sham")
 HEADER_FIELDS = """
@@ -29,6 +30,8 @@ ack_lo ack_hi first_ack_cause first_ack_close last_ack_pending ack_clear final_a
 
 
 def decode(data):
+    if len(data) < HEADER.size:
+        raise ValueError("truncated AIP1 packet")
     report = dict(zip(HEADER_FIELDS, HEADER.unpack_from(data), strict=True))
     if ((report["magic"], report["version"], report["row_words"]) != (0x41495031, 1, ROW.size // 4)
             or not 0 <= report["scope"] <= 1 or report["complete"] > FULL_ROWS
@@ -42,6 +45,29 @@ def decode(data):
         rows.append(row)
     report["rows"] = rows
     return report
+
+
+def pending_edges(rows, expected):
+    edges = []
+    for order in range(2):
+        groups = defaultdict(list)
+        half = expected // 2
+        for row in rows[order * half:(order + 1) * half]:
+            if row["tap"] < len(TAPS) - 2:
+                groups[row["mode"], row["tap"]].append(row)
+        for (mode, tap), visits in sorted(groups.items()):
+            bit = (0x400, 4, 0x80000000 if mode == 2 else 0x40000000)[tap]
+            clear = [r for r in visits if not r["tap_word"] & bit]
+            pending = [r for r in visits if r["tap_word"] & bit]
+
+            def aperture(row):
+                return {"gap": row["gap"], "count": [delta(row[key], row["pre"])
+                                                     for key in ("tap_open", "tap_close")]}
+
+            edges.append(dict(order=order, mode=MODES[mode], tap=TAPS[tap], bit=bit,
+                              last_clear=aperture(max(clear, key=lambda r: r["gap"])) if clear else None,
+                              first_set=aperture(min(pending, key=lambda r: r["gap"])) if pending else None))
+    return edges
 
 
 def summarize(report, details=False):
@@ -62,22 +88,29 @@ def summarize(report, details=False):
         if details and row["last_ack_pending"]:
             values["last_pending_from_ack"] = delta(row["last_ack_pending"], row["ack_lo"])
         groups["/".join(map(str, key))].append(values)
-    return dict({key: val for key, val in report.items() if key != "rows"}, groups=groups)
+    return dict({key: val for key, val in report.items() if key != "rows"}, groups=groups,
+                sampled_edges=pending_edges(report["rows"], FULL_ROWS if report["scope"] else COMPACT_ROWS))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     parser.add_argument("--raw", action="store_true", help="Include the original Count stamps and status words.")
-    parser.add_argument("--check", action="store_true", help="Check the completed full fixture and its functional flags.")
+    parser.add_argument("--check", action="store_true", help="Check the selected fixture and its functional flags.")
+    parser.add_argument("--check-timing", action="store_true", help="Require the in-ROM timing verdict to pass.")
     args = parser.parse_args()
     try:
         report = decode(args.packet.read_bytes())
     except (ValueError, OSError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(summarize(report, details=args.raw), indent=2))
-    if args.check and (report["ready"], report["complete"], report["flags"]) != (1, FULL_ROWS, 0):
-        parser.exit(1, f"AIP1 flags {report['flags']:#x}, {report['complete']}/{FULL_ROWS} visits\n")
+    expected = FULL_ROWS if report["scope"] else COMPACT_ROWS
+    if (args.check or args.check_timing) and (report["ready"], report["complete"], report["flags"]) != (1, expected, 0):
+        parser.exit(1, f"AIP1 flags {report['flags']:#x}, {report['complete']}/{expected} visits\n")
+    if args.check_timing:
+        value, lo, hi = (delta(report[name], 0) for name in ("value", "lower", "upper"))
+        if report["kind"] != 8 or not lo <= value <= hi:
+            parser.exit(1, f"AIP1 timing result {value} Count, expected {lo}…{hi}\n")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
     .set noreorder
     .section .rodata.accu64.after_scopes.final.124.ai_admission_image,"a",@progbits
     .balign 32
-    .globl accu_aie_image, accu_aie_handler, accu_aie_close, accu_aie_return
+    .globl accu_aie_image, accu_aie_handler, accu_aie_close, accu_aie_return, accu_aie_setup_patch
 accu_aie_image:
     /* a0 is the fixed cached record, a1 the length, a2 the trial
        Status, and a3 Status with CPU delivery disabled. */
@@ -31,7 +31,10 @@ accu_aie_image:
     nop
     nop
     nop
-    .org accu_aie_image + AIE_OFFER_OFFSET - 4
+    .org accu_aie_image + AIE_OFFER_OFFSET - 12
+accu_aie_setup_patch:
+    nop
+    nop
     mfc0    $t4,$9
     sw      $a1,4($t8)
     /* The installer slides this one MFC0 inside the same cached line. */
@@ -53,7 +56,8 @@ accu_aie_return:
     jr      $v1
      nop
 
-    .balign 32
+    /* AIP1 also owns the return padding before the shared handler. */
+    .org accu_aie_return + 20
 accu_aie_handler:
     /* The vector delay slot sampled Count into k1. EPC and Cause
        describe the restart PC and branch delay state (VR4300 UM
@@ -127,7 +131,7 @@ accu_aip_patch:
 accu_aip_ack:
     /* The final ACK is independent of the single timed observation. Sample
        CPU pending immediately and again until clear. The first raw MI read
-       follows these Cause samples (VR4300 UM §§6.4.17, 14.5). */
+       follows these Cause samples (VR4300 UM §§6.4.18, 14.5). */
     addiu   $t0,$a1,AIP_ACK_BYTES
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32

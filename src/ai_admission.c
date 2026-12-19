@@ -103,6 +103,34 @@ static AIE_CODE void restore(void)
     status_write(saved.status);
 }
 
+static AIE_CODE void prepare_pcm(void)
+{
+    uint8_t *const pcm = ACCU_SCRATCH(ai_pcm);
+    const unsigned offsets[] = {AIE_FIRST, AIE_SECOND};
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t *const buffer = (void *)(pcm + offsets[i]);
+        buffer[-1] = 0x41694952u;
+        memset(buffer, 0, AIE_PCM_BYTES);
+        buffer[AIE_PCM_BYTES / 4] = ~0x41694952u;
+        data_cache_hit_writeback(buffer - 1, AIE_PCM_BYTES + 8);
+    }
+}
+
+static AIE_CODE unsigned check_pcm(void)
+{
+    const uint8_t *const pcm = ACCU_SCRATCH(ai_pcm);
+    const unsigned offsets[] = {AIE_FIRST, AIE_SECOND};
+    for (unsigned i = 0; i < 2; ++i) {
+        const volatile uint32_t *const buffer = UncachedAddr(pcm + offsets[i]);
+        if (buffer[-1] != 0x41694952u || buffer[AIE_PCM_BYTES / 4] != ~0x41694952u)
+            return AIE_BAD_PCM;
+        for (unsigned word = 0; word < AIE_PCM_BYTES / 4; ++word)
+            if (buffer[word])
+                return AIE_BAD_PCM;
+    }
+    return 0;
+}
+
 static AIE_CODE unsigned check(const struct aie_row *row)
 {
     const struct aie_sample *const s = &row->sample;
@@ -253,15 +281,7 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
                    0x401b4800); /* mfc0 k1, Count */
         ai[AI_DACRATE] = trace.rate;
         ai[AI_BITRATE] = trace.bitrate;
-        uint32_t *const pcm = (void *)ACCU_SCRATCH(ai_pcm);
-        const unsigned offsets[] = {AIE_FIRST / 4, AIE_SECOND / 4};
-        for (unsigned i = 0; i < 2; ++i) {
-            uint32_t *const buffer = pcm + offsets[i];
-            buffer[-1] = 0x41694952u;
-            memset(buffer, 0, AIE_PCM_BYTES);
-            buffer[AIE_PCM_BYTES / 4] = ~0x41694952u;
-            data_cache_hit_writeback(buffer - 1, AIE_PCM_BYTES + 8);
-        }
+        prepare_pcm();
         for (unsigned i = 0; i < AIE_ROWS; ++i) {
             const unsigned pair = i < AIE_ROWS / 2 ? i : AIE_ROWS - 1 - i;
             struct aie_row *const row = &trace.rows[i];
@@ -273,14 +293,7 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
             if (row->error & AIE_BAD_DRAIN)
                 break;
         }
-        for (unsigned i = 0; i < 2; ++i) {
-            const volatile uint32_t *const buffer = UncachedAddr(pcm + offsets[i]);
-            if (buffer[-1] != 0x41694952u || buffer[AIE_PCM_BYTES / 4] != ~0x41694952u)
-                trace.errors |= AIE_BAD_PCM;
-            for (unsigned word = 0; word < AIE_PCM_BYTES / 4; ++word)
-                if (buffer[word])
-                    trace.errors |= AIE_BAD_PCM;
-        }
+        trace.errors |= check_pcm();
         restore();
     }
     grade(result);

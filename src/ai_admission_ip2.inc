@@ -38,8 +38,23 @@ struct aip_patch {
     uint32_t finish[4];
 };
 
+struct aip_case { uint8_t mode, tap, gap, delivery; };
+/* Retain the quiet and MI-unmask edges, the FIFO and MI controls, and
+   both sides of the foreground ACK crossing in the Default suite. */
+static const struct aip_case aip_compact[] = {
+    {AIP_ENABLED, AIP_CAUSE, 0, false}, {AIP_ENABLED, AIP_CAUSE, 18, false},
+    {AIP_ENABLED, AIP_CAUSE, 24, false}, {AIP_ENABLED, AIP_MI, 0, false},
+    {AIP_ENABLED, AIP_STATUS, 0, false}, {AIP_MASKED, AIP_CAUSE, 32, false},
+    {AIP_MASKED, AIP_MI, 0, false}, {AIP_QUEUED, AIP_CAUSE, 32, false},
+    {AIP_QUEUED, AIP_MI, 0, false}, {AIP_QUEUED, AIP_STATUS, 0, false},
+    {AIP_PENDING, AIP_CAUSE, 0, false}, {AIP_PENDING, AIP_CAUSE, 16, false},
+    {AIP_ENABLED, AIP_ACK, 0, true}, {AIP_ENABLED, AIP_ACK, 24, true},
+    {AIP_ENABLED, AIP_SHAM, 0, true}, {AIP_PENDING, AIP_SHAM, 0, true},
+};
+_Static_assert(sizeof aip_compact / sizeof *aip_compact == 16, "AIP1 default visit count");
+
 extern const struct aip_patch accu_aip_patch;
-extern const uint32_t accu_aip_ack[], accu_aie_return[];
+extern const uint32_t accu_aip_ack[], accu_aie_setup_patch[], accu_aie_return[];
 #define aip (*(struct aip_packet *)ACCU_SCRATCH(probe_packet))
 #define aip_live (*(struct aip_sample *)ACCU_SCRATCH(ai_admission_live))
 ACCU_SCRATCH_CHECK(ai_admission_live, sizeof aip_live, 16);
@@ -110,8 +125,11 @@ static AIP_CODE void aip_check(struct aip_row *r)
         r->flags |= AIE_BAD_FIFO;
     if (r->ack_mi & MI_AI || r->ack.final_cause & CPU_IP2)
         r->flags |= AIE_BAD_DRAIN;
-    if ((s->epc && (!r->delivery || (s->cause & 0x8000047cu) != CPU_IP2 ||
-                   !(s->mi & MI_AI) || s->acked & MI_AI || r->post_mi & MI_AI ||
+    /* A racing foreground ACK can clear the source before the handler reads
+       it. A delivered interrupt still needs the expected vector and EPC. */
+    if ((s->epc && (!r->delivery || (s->cause & 0x8000007cu) ||
+                   (r->tap != AIP_ACK && (!(s->cause & CPU_IP2) || !(s->mi & MI_AI))) ||
+                   s->acked & MI_AI || r->post_mi & MI_AI ||
                    s->epc < aip.offer + 4 || s->epc > aip.close || s->epc & 3)) ||
         (r->mode == AIP_MASKED && (r->post_cause & CPU_IP2)) ||
         (r->mode == AIP_QUEUED && (r->post_mi & MI_AI || r->post_cause & CPU_IP2)) ||
@@ -179,6 +197,94 @@ static AIP_CODE void aip_sweep(uint32_t cpu_masked)
     }
 }
 
+static AIP_CODE void aip_run_compact(uint32_t cpu_masked)
+{
+    const unsigned cases = sizeof aip_compact / sizeof *aip_compact;
+    for (unsigned i = 0; i < 2 * cases; ++i) {
+        const struct aip_case c = aip_compact[i < cases ? i : 2 * cases - 1 - i];
+        if (!aip_visit(cpu_masked, c.mode, c.tap, c.gap, c.delivery))
+            return;
+    }
+}
+
+static AIP_CODE unsigned aip_observation_errors(const struct aip_row *r)
+{
+    const struct aie_sample *const s = &r->sample.exception;
+    const bool expected_pending = r->mode == AIP_ENABLED || r->mode == AIP_PENDING;
+    unsigned flags = 0;
+    if (r->delivery) {
+        /* On hardware even the early ACK leaves a CPU delivery. At the
+           boundary the handler may see the MI latch on either side of ACK. */
+        if (!s->epc || (r->tap == AIP_ACK &&
+            ((r->gap <= 16 && (s->mi & MI_AI)) || (r->gap >= 24 && !(s->mi & MI_AI)))))
+            flags |= AIE_BAD_DELIVERY;
+    } else {
+        if (!!(r->post_cause & CPU_IP2) != expected_pending ||
+            (r->tap == AIP_MI && !!(r->sample.tap_word & MI_AI) != (r->mode != AIP_QUEUED)) ||
+            (r->tap == AIP_CAUSE && !expected_pending && (r->sample.tap_word & CPU_IP2)))
+            flags |= AIE_BAD_DELIVERY;
+        if (r->tap == AIP_STATUS && (r->sample.tap_word & (AI_BUSY | AI_FULL)) !=
+            (AI_BUSY | (r->mode == AIP_QUEUED ? AI_FULL : 0)))
+            flags |= AIE_BAD_FIFO;
+    }
+    return flags;
+}
+
+static AIP_CODE void aip_grade_row(struct accu_result *result, const struct aip_row *r)
+{
+    const struct aie_sample *const s = &r->sample.exception;
+    /* Two NTSC direct-SC64 boots of 1dd75bd5c6bf2d40. Retain
+       uncertainty around the sampled edges, including the Count half tick
+       and RCP response variation. The limits describe observed reads. */
+    static const uint8_t gap_zero[][2] = {{1, 4}, {11, 14}, {15, 19}};
+    static const uint8_t spaced[][2] = {{1, 3}, {6, 14}, {11, 18}};
+    if (r->tap < AIP_ACK) {
+        const uint8_t *const bounds = r->gap ? spaced[r->tap] : gap_zero[r->tap];
+        accu_timing_check(result, s->after - r->sample.tap_open, bounds[0], bounds[1]);
+        if (r->tap == AIP_CAUSE && (r->mode == AIP_ENABLED || r->mode == AIP_PENDING)) {
+            const bool pending = r->mode == AIP_PENDING;
+            if (r->sample.tap_word & CPU_IP2)
+                accu_timing_check(result, s->after - s->pre, pending ? 5 : 9, INT32_MAX);
+            else
+                accu_timing_check(result, r->sample.tap_open - s->pre, 0, pending ? 9 : 13);
+        }
+    }
+    const bool ack_pending = r->post_cause & CPU_IP2;
+    accu_timing_check(result, r->ack.clear - r->ack.offer_lo, ack_pending ? 11 : 1, ack_pending ? 14 : 3);
+    if (r->delivery) {
+        const bool pending = r->mode == AIP_PENDING;
+        accu_timing_check(result, s->entry - s->pre, pending ? 8 : 13, pending ? 11 : 16);
+        accu_timing_check(result, s->resume - s->entry, 36, 39);
+    }
+}
+
+static AIP_CODE void aip_grade(struct accu_result *result)
+{
+    const unsigned expected = aip.scope == AIP_FULL_SCOPE ?
+        AIP_MAX_ROWS : 2 * (sizeof aip_compact / sizeof *aip_compact);
+    if (aip.complete != expected)
+        aip.flags |= AIE_BAD_SETUP;
+    if (!aip.flags)
+        for (unsigned i = 0; i < aip.complete; ++i) {
+            struct aip_row *const r = &aip.rows[i];
+            r->flags |= aip_observation_errors(r);
+            aip.flags |= r->flags;
+        }
+    accu_exact(result, aip.flags, 0);
+    if (aip.flags)
+        return;
+    int32_t entry[2][2] = {};
+    for (unsigned i = 0; i < aip.complete; ++i) {
+        const struct aip_row *const r = &aip.rows[i];
+        aip_grade_row(result, r);
+        if (r->tap == AIP_SHAM && !r->gap)
+            entry[i >= aip.complete / 2][r->mode == AIP_PENDING] =
+                r->sample.exception.entry - r->sample.exception.pre;
+    }
+    for (unsigned order = 0; order < 2; ++order)
+        accu_timing_check(result, entry[order][0] - entry[order][1], 3, 7);
+}
+
 AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -220,7 +326,8 @@ AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
         const uint32_t cpu_masked = (saved.status & ~0xff07u) | CPU_IP2;
         status_write(cpu_masked);
         accu_install_code((void *)aip.code, accu_aie_image, AIE_CODE_BYTES);
-        accu_install_code((void *)(aip.offer - 12), accu_aip_patch.setup, sizeof accu_aip_patch.setup);
+        const uintptr_t setup = aip.code + ((uintptr_t)accu_aie_setup_patch - (uintptr_t)accu_aie_image);
+        accu_install_code((void *)setup, accu_aip_patch.setup, sizeof accu_aip_patch.setup);
         const uintptr_t tail = aip.code + ((uintptr_t)accu_aie_return - (uintptr_t)accu_aie_image);
         accu_install_code((void *)tail, accu_aip_patch.finish, sizeof accu_aip_patch.finish);
         accu_install_code((void *)aip.ack_code, accu_aip_ack, AIP_ACK_BYTES);
@@ -229,33 +336,15 @@ AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
         ai[AI_DACRATE] = aip.rate;
         ai[AI_BITRATE] = aip.bit_rate;
 
-        /* Keep the original silence, physical addresses and data guards. */
-        uint32_t *const pcm = (void *)ACCU_SCRATCH(ai_pcm);
-        const unsigned offsets[] = {AIE_FIRST / 4, AIE_SECOND / 4};
-        for (unsigned i = 0; i < 2; ++i) {
-            uint32_t *const buffer = pcm + offsets[i];
-            buffer[-1] = 0x41694952u;
-            memset(buffer, 0, AIE_PCM_BYTES);
-            buffer[AIE_PCM_BYTES / 4] = ~0x41694952u;
-            data_cache_hit_writeback(buffer - 1, AIE_PCM_BYTES + 8);
-        }
+        prepare_pcm();
         if (aip.scope == AIP_FULL_SCOPE)
             aip_sweep(cpu_masked);
         else
-            for (unsigned tap = AIP_CAUSE; tap <= AIP_STATUS; ++tap)
-                if (!aip_visit(cpu_masked, AIP_ENABLED, tap, AIP_MAX_GAP, false))
-                    break;
-        for (unsigned i = 0; i < 2; ++i) {
-            const volatile uint32_t *const buffer = UncachedAddr(pcm + offsets[i]);
-            if (buffer[-1] != 0x41694952u || buffer[AIE_PCM_BYTES / 4] != ~0x41694952u)
-                aip.flags |= AIE_BAD_PCM;
-            for (unsigned j = 0; j < AIE_PCM_BYTES / 4; ++j)
-                if (buffer[j])
-                    aip.flags |= AIE_BAD_PCM;
-        }
+            aip_run_compact(cpu_masked);
+        aip.flags |= check_pcm();
         restore();
     }
-    accu_exact(result, aip.flags, 0);
+    aip_grade(result);
     aip.grade = *result;
     aip.elapsed = TICKS_READ() - start;
     aip.ready = 1;
