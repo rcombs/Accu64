@@ -133,7 +133,7 @@ static WPS_CODE void wps_measure(struct wps_row *r, struct wps_packet *p, uint32
     live->lines = lines;
     live->age = WVS_DELAY;
     live->anchor = p->full ? HALF_LINE : 0;
-    live->pre_state = dirty ? WPS_DIRTY_TAG : WPS_CLEAN_TAG;
+    live->pre_state = dirty ? WPS_PREPARE_DIRTY : 0;
     live->witness = (uintptr_t)UncachedAddr(buffers[witness_role] + resident - 1);
 
     struct devices before, after;
@@ -186,6 +186,73 @@ static WPS_CODE bool wps_video(unsigned aa3)
     vi[0] = control;
     fence();
     return wait_line(0);
+}
+
+struct wps_band {
+    uint16_t issue[2];
+    int16_t order[2];
+    uint8_t suffix[2];
+};
+
+/* NTSC direct-SC64 surveys of f99724bb315b8c3c. Retain the
+   reciprocal bounds, with Count and refresh slack. The warm
+   loop has exactly 14 instruction slots per line (VR4300 UM
+   §§4.6.7 and 6.3.3). */
+static const struct wps_band wps_bands[WPS_CELLS] WPS_DATA = {
+    {{2248, 2253}, {-5, 5}, {21, 26}}, /* 0: 64 lines, state 1, AA0 */
+    {{9173, 9188}, {-5, 10}, {21, 26}}, /* 1: 256 lines, state 1, AA0 */
+    {{18354, 18377}, {-11, 5}, {21, 26}}, /* 2: 512 lines, state 1, AA0 */
+    {{36714, 36754}, {-12, 4}, {22, 26}}, /* 3: 1024 lines, state 1, AA0 */
+    {{1681, 1686}, {-5, 5}, {18, 22}}, /* 4: 64 lines, state 2, AA0 */
+    {{6859, 6875}, {-12, 12}, {18, 22}}, /* 5: 256 lines, state 2, AA0 */
+    {{13703, 13727}, {-4, 9}, {18, 22}}, /* 6: 512 lines, state 2, AA0 */
+    {{32059, 32099}, {-4, 11}, {21, 26}}, /* 7: 1024 lines, state 2, AA0 */
+    {{1634, 1639}, {-5, 5}, {20, 25}}, /* 8: 64 lines, state 3, AA0 */
+    {{6639, 6655}, {-10, 5}, {20, 25}}, /* 9: 256 lines, state 3, AA0 */
+    {{13279, 13302}, {-5, 11}, {20, 25}}, /* 10: 512 lines, state 3, AA0 */
+    {{448, 449}, {-5, 4}, {20, 25}}, /* 11: 64 lines, state 0, AA0 */
+    {{1792, 1793}, {-5, 5}, {20, 25}}, /* 12: 256 lines, state 0, AA0 */
+    {{3584, 3585}, {-5, 5}, {20, 25}}, /* 13: 512 lines, state 0, AA0 */
+    {{2248, 2253}, {-4, 5}, {21, 26}}, /* 14: 64 lines, state 1, AA3 */
+    {{9159, 9178}, {-4, 15}, {22, 26}}, /* 15: 256 lines, state 1, AA3 */
+    {{18339, 18367}, {-14, 16}, {21, 26}}, /* 16: 512 lines, state 1, AA3 */
+    {{36699, 36743}, {-5, 16}, {21, 26}}, /* 17: 1024 lines, state 1, AA3 */
+    {{3584, 3585}, {-5, 5}, {20, 25}}, /* 18: 512 lines, state 0, AA3 */
+};
+
+static WPS_CODE void wps_grade(struct accu_result *result, struct wps_packet *p)
+{
+    if (!p->flags)
+        for (unsigned i = 0; i < p->complete; i += 2) {
+            struct wps_row *const a = &p->rows[i];
+            struct wps_row *const b = &p->rows[i + 1];
+            const struct wps_sample *const x = &a->sample, *const y = &b->sample;
+            if (x->open - x->edge_hi > y->open - y->edge_lo ||
+                y->open - y->edge_hi > x->open - x->edge_lo ||
+                (p->full && x->beam != y->beam)) {
+                a->flags |= WPS_PHASE_ERROR;
+                p->flags |= WPS_PHASE_ERROR;
+            }
+        }
+    accu_exact(result, p->flags, 0);
+    if (p->flags)
+        return;
+    for (unsigned i = 0; i < p->complete; i += 2) {
+        const struct wps_row *const a = &p->rows[i], *const b = &p->rows[i + 1];
+        const struct wps_band *const band = &wps_bands[a->cell];
+        const int32_t x = a->sample.close - a->sample.open;
+        const int32_t y = b->sample.close - b->sample.open;
+        const int32_t change = a->forward ? x - y : y - x;
+        /* Default takes the next eligible halfline. Keep the fixed-age
+           phasing but allow the refresh history across those lines. */
+        const int32_t absolute = p->full || a->state == WPS_WARM ? 0 : 6 + a->sample.lines / 8;
+        const int32_t order = p->full || a->state == WPS_WARM ? 0 : 12 + a->sample.lines / 32;
+        accu_timing_check(result, x, band->issue[0] - absolute, band->issue[1] + absolute);
+        accu_timing_check(result, y, band->issue[0] - absolute, band->issue[1] + absolute);
+        accu_timing_check(result, change, band->order[0] - order, band->order[1] + order);
+        accu_timing_check(result, a->sample.ordered - a->sample.close, band->suffix[0], band->suffix[1]);
+        accu_timing_check(result, b->sample.ordered - b->sample.close, band->suffix[0], band->suffix[1]);
+    }
 }
 
 static WPS_CODE void wps_run(struct accu_result *result, bool full)
@@ -251,7 +318,7 @@ static WPS_CODE void wps_run(struct accu_result *result, bool full)
 finish:
     if (p->complete != p->expected)
         p->flags |= BAD_EDGE;
-    accu_exact(result, p->flags, 0);
+    wps_grade(result, p);
     p->grade = *result;
     p->elapsed = TICKS_READ() - start;
     const size_t bytes = offsetof(struct wps_packet, rows) + p->complete * sizeof(struct wps_row);

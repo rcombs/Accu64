@@ -40,13 +40,14 @@ wps_image:
      nop
     sync
 
-    /* TagLo verification implements the 16-byte write-back geometry
-       from VR4300 UM §§11.2.2 and 12.5.3. Prepare before the beam gate. */
+    /* Prepare before the beam gate. Index Load Tag reports the same
+       valid PState for clean and dirty lines (VR4300 UM §5.4.8), so
+       distinguish them with load-only or marker-store preparation. */
     move    $t0,$s1
     addu    $t1,$s1,$s4
     lw      $a2,WPS_PRE_STATE($s2)
     li      $t3,WPS_VICTIM_WORD
-    beq     $a2,WPS_DIRTY_TAG,.Ldirty
+    bnez    $a2,.Ldirty
      nop
 .Lclean:
     lw      $t2,0($t0)
@@ -159,9 +160,8 @@ wps_loop:
     lw      $t2,4($t2)
     sw      $t1,WPS_RETAIN_LO($s2)
     sw      $t2,WPS_RETAIN_HI($s2)
-    move    $a1,$s4
     bal     .Ltags
-     addiu  $a2,$zero,WPS_DIRTY_TAG
+     move   $a1,$s4
     sw      $v0,WPS_POST_ERRORS($s2)
     sw      $v1,WPS_POST_FIRST($s2)
     sw      $t3,WPS_POST_LAST($s2)
@@ -196,7 +196,7 @@ wps_loop:
     srl     $t2,$a0,4
     and     $t2,$t2,$t4
     mfc0    $t3,$28
-    or      $t2,$t2,$a2
+    ori     $t2,$t2,WPS_VALID_TAG
     bnez    $v1,2f
      and    $t8,$t3,$t5
     move    $v1,$t3

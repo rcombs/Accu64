@@ -37,7 +37,7 @@
 
 #define WPS_WRITE_WORD  0x13579bdf
 #define WPS_VICTIM_WORD 0x6f51a2d3
-#define WPS_CLEAN_TAG   0x80
-#define WPS_DIRTY_TAG   0xc0
+#define WPS_PREPARE_DIRTY 1
+#define WPS_VALID_TAG  0xc0
 
 #endif
