@@ -587,8 +587,12 @@ static const struct accu_parameter_alias aliases_1443[] = {
 
 static bool select_pi_profile(uint32_t value)
 {
-    if (value != 0 && value != 0xc0) return false;
-    accu_pi_serial_profile = value ? PI_SERIAL_PHASE : PI_SERIAL_DEFAULT;
+    if (!value)
+        accu_pi_serial_profile = PI_SERIAL_DEFAULT;
+    else if (value >= 0xc0 && value <= 0xc2)
+        accu_pi_serial_profile = PI_SERIAL_PHASE + (value - 0xc0);
+    else
+        return false;
     return true;
 }
 
