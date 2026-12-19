@@ -844,11 +844,12 @@ void accu_ai_report(unsigned, const struct accu_result *, struct text_chunk *, a
 
 static const struct accu_parameter_range ranges_419[] = {
     {0x1, 0x2, 1, "AI setup"},
+    {ACCU_AI_FIRST_DIVIDER, ACCU_AI_FIRST_DIVIDER_LAST, 1, "AI first divider"},
 };
 
 static const struct accu_parameters parameters_419 = {
     .ranges = ranges_419,
-    .range_count = 1
+    .range_count = sizeof ranges_419 / sizeof *ranges_419
 };
 
 static uint32_t accu_ai_setup_enabled = 0;

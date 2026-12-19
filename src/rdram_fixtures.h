@@ -40,6 +40,7 @@
 #include "icache_demand_locality_layout.h"
 #include "ai_graphics_layout.h"
 #include "ai_idle_refill_layout.h"
+#include "ai_first_divider_layout.h"
 #include "sp_store_burst_layout.h"
 #include "rdp_compare_scanout_layout.h"
 #include "rdp_cache_pressure_layout.h"
@@ -205,6 +206,7 @@ enum {
     ACCU_idl_prime_far_OFFSET = ACCU_idr_far_OFFSET + IDL_PRIME_OFFSET, ACCU_idl_prime_far_BYTES = 16,
     ACCU_idl_prime_remote_OFFSET = 0x6500, ACCU_idl_prime_remote_BYTES = 16,
     ACCU_ai_divider_code_OFFSET = 0x8000, ACCU_ai_divider_code_BYTES = 0x200,
+    ACCU_ai_first_code_OFFSET = ACCU_ai_divider_code_OFFSET, ACCU_ai_first_code_BYTES = AFD_CODE_BYTES,
     ACCU_rdp_0e_code_OFFSET = 0x8000, ACCU_rdp_0e_code_BYTES = 0x400,
     ACCU_rdp_0e_plan_OFFSET = 0x8400, ACCU_rdp_0e_plan_BYTES = 0x80,
     ACCU_rdp_stagger_plan_OFFSET = 0x8500, ACCU_rdp_stagger_plan_BYTES = 0x450,

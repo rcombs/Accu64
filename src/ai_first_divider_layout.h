@@ -1,0 +1,26 @@
+#ifndef ACCU64_AI_FIRST_DIVIDER_LAYOUT_H
+#define ACCU64_AI_FIRST_DIVIDER_LAYOUT_H
+
+#define AFD_CODE_BYTES 0x400
+#define AFD_PRE_PAIRS 16
+#define AFD_POST_PAIRS 128
+#define AFD_PCM_BYTES 128
+#define AFD_MODE 0
+#define AFD_START_AT 8
+#define AFD_OFFER_AT 12
+#define AFD_ADDRESS 16
+#define AFD_BITRATE 20
+#define AFD_DAC 40
+#define AFD_BIT 48
+#define AFD_ENABLE 56
+#define AFD_BEAM_BEFORE 64
+#define AFD_BEAM_AFTER 68
+#define AFD_COUNTER 72
+#define AFD_OFFER 92
+#define AFD_OPEN_LEN 100
+#define AFD_OPEN_MI 112
+#define AFD_CUT 124
+#define AFD_CUT_BYTES 36
+#define AFD_PAIRS 272
+
+#endif
