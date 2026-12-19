@@ -231,6 +231,45 @@ python3 -B tools/check_ai_first_divider.py capture.bin --check --summary
 
 [Console qualification](qualification/ai.md#first-dacrate-programming-and-stereo-len-phase)
 
+### BITRATE write order at first DACRATE programming
+
+AWO1 extends the cold #419 mailbox with fixed BITRATE 6 store slots
+before and after the first DACRATE write. Each selector takes one
+original-console cold boot. The other two slots use a matching sham.
+
+| Parameter | DACRATE | BITRATE slot from DACRATE | First STATUS pair |
+| --- | ---: | ---: | --- |
+| `00000009` | 1520 | −384 Count | Earliest |
+| `0000000A` | 1520 | +80 Count | Earliest |
+| `0000000B` | 1520 | +384 Count | Earliest |
+| `0000000C` | 1520 | −384 Count | +32 Count |
+| `0000000D` | 1008 | −384 Count | Earliest |
+| `0000000E` | 1008 | +384 Count | Earliest |
+
+The table gives programmed gates. The packet retains the actual
+store and read brackets. All selectors use the same DACRATE store
+instruction and later STATUS gates at +140, +300, +445 and +560
+Count. The +560 gate starts 128 STATUS pairs. The sampler then
+offers AFD1's silent buffer at the same closed NTSC beam aperture
+and brackets LEN−24 and LEN−32, with raw MI.AI and ACK.
+
+The decoder projects wrap origins from the low-16 counter using
+the AIS2 scale, the entire DACRATE store bracket and ±2 divider
+ticks. It folds the result modulo the measured divider period.
+The per-read, early, and dense windows keep the origin estimate
+conditional on those timing apertures. Bits 16 and 19 are reported
+alongside the raw STATUS words. As in AFD1, Count uses the
+[VR4300 User's Manual §6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164)
+rate, and the
+[N64 Programming Manual §8.8](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro08/08-08.html)
+describes the AI frequency and remaining-length registers. A cold
+mailbox launch preserves the first-programming precondition.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 awo1.z64 419 00000009
+python3 -B tools/check_ai_first_divider.py capture.bin --check --summary
+```
+
 ## DMA continuity with CPU interrupt delivery masked
 
 ID 420 runs the same two silent, 8 KiB-separated descriptors in

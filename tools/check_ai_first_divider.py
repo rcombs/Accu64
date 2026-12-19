@@ -207,7 +207,7 @@ def order_summary(arm):
     def view(value, stamps):
         raw_interval = conditional_origin(value, stamps, dac, period)
         return dict(value=value, low16=value & 0xffff, bit16=(value >> 16) & 1, bit19=(value >> 19) & 1,
-                    since_dac=interval(stamps, dac),
+                    since_dac=interval(stamps, dac), width=difference(stamps[1], stamps[0]),
                     conditional_origin=[round(n, 3) for n in raw_interval] if raw_interval else None,
                     before_bit=bool(difference(write[0], stamps[1]) >= 0),
                     after_bit=bool(difference(stamps[0], write[1]) >= 0))
