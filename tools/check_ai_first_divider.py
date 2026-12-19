@@ -100,17 +100,28 @@ def arm_summary(arm):
         projected = None
     last = arm["pre"][-1]
     opening = arm["post"][0]
+    programming_bit19 = (interval((last["middle"], opening["middle"]), dac)
+                         if (last["confirmed"] ^ opening["status"]) & (1 << 19) else None)
     # These are raw-counter predictions from each side of DACRATE. The
     # first-write predecessor divider and its power-on value are unknown.
     prior = projection(last["confirmed"], (last["middle"], last["hi"]), dac[0],
                        1010 if mode == "rate-change" else 1522) if mode != "first" and projected else None
     successor = projection(opening["status"], (opening["lo"], opening["middle"]), dac[0], 1522) if projected else None
     shift = None
+    delta = None
+    reloads = []
     if prior and successor:
-        delta = [successor[0] - prior[1], successor[1] - prior[0]]
-        half_period = PERIOD / 2
-        correction = round(sum(delta) / (2 * half_period)) * half_period
-        shift = [round(value - correction, 2) for value in delta]
+        delta = [round(successor[0] - prior[1], 2), round(successor[1] - prior[0], 2)]
+        before, after = last["confirmed"] & 0xffff, opening["status"] & 0xffff
+        if after <= before:
+            shift = delta
+        else:
+            tick_count = COUNT_HZ / (2 * DAC_HZ)
+            candidates = (1010, 1522) if mode == "rate-change" else (1522,)
+            reloads = [ticks for ticks in candidates if after < ticks and
+                       delta[0] - 4 * tick_count <= ticks * tick_count <= delta[1] + 4 * tick_count]
+            if len(reloads) == 1:
+                shift = [round(value - reloads[0] * tick_count, 2) for value in delta]
     cuts = []
     for cut in arm["cuts"]:
         before, after = cut["old"], cut["next"]
@@ -138,7 +149,9 @@ def arm_summary(arm):
                 beam=[arm["beam_before"], arm["beam_after"]],
                 first_len=arm["open_len"]["value"], first_mi=arm["open_mi"]["value"],
                 before_rate_status=last["confirmed"], after_rate_status=opening["status"],
-                previous_wrap_prediction=prior, new_wrap_prediction=successor, projected_wrap_shift=shift,
+                programming_bit19=programming_bit19,
+                previous_wrap_prediction=prior, new_wrap_prediction=successor, raw_wrap_delta=delta,
+                compatible_reload_ticks=reloads, projected_wrap_shift=shift,
                 first_wrap_from_dac=interval(first_wrap, dac) if first_wrap else None,
                 wraps=[dict(item, since_dac=interval(item["edge"], dac)) for item in wraps],
                 bit19=[dict(item, since_dac=interval(item["edge"], dac)) for item in toggles],

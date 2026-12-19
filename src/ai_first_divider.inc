@@ -12,7 +12,7 @@ enum {
     AFD_PCM_OFFSET = 0x100, AFD_GUARD = 0x35ec719a,
     AFD_BAD_ENTRY = 1, AFD_BAD_PHASE = 2, AFD_BAD_FIFO = 4, AFD_BAD_IRQ = 8,
     AFD_BAD_LEN = 16, AFD_BAD_CLOCK = 32, AFD_BAD_PCM = 64,
-    AFD_BAD_OPENING = 128, AFD_BAD_CADENCE = 256,
+    AFD_BAD_OPENING = 128, AFD_BAD_CADENCE = 256, AFD_BAD_STEREO_PHASE = 512,
 };
 
 struct afd_read { uint32_t lo, value, hi; };
@@ -103,6 +103,24 @@ static bool afd_anchor(struct afd_bracket *edge)
     return false;
 }
 
+static bool afd_stereo_phase(const struct afd_arm *arm, const struct afd_cut *cut)
+{
+    /* Project the second pre-offer STATUS read to its next wrap. Use
+     * one common wrap number for both ends of the LEN-edge interval.
+     * Keep the two measured BITRATE bands in Count rather than rounding
+     * the projection to a single clock or choosing a wrap parity. */
+    const unsigned countdown = arm->counter.confirmed & 0xffff;
+    const int64_t remaining = (int64_t)countdown * DIVIDER_COUNT_HZ;
+    const int64_t period = (int64_t)AFD_PERIOD * DIVIDER_COUNT_HZ;
+    const int64_t lo = (int64_t)(uint32_t)(cut->old.lo - arm->counter.hi) * DIVIDER_TICK_HZ - remaining;
+    const int64_t hi = (int64_t)(uint32_t)(cut->next.hi - arm->counter.middle) * DIVIDER_TICK_HZ - remaining;
+    const int64_t origin = (lo + hi) / (2 * period) * period;
+    const bool bitrate15 = arm->bitrate == 15;
+    const int64_t band_lo = (int64_t)(bitrate15 ? 465 : 190) * DIVIDER_TICK_HZ;
+    const int64_t band_hi = (int64_t)(bitrate15 ? 585 : 280) * DIVIDER_TICK_HZ;
+    return countdown < AFD_PERIOD && lo - origin <= band_hi && hi - origin >= band_lo;
+}
+
 static unsigned afd_check(const struct afd_arm *arm)
 {
     unsigned flags = 0;
@@ -124,6 +142,8 @@ static unsigned afd_check(const struct afd_arm *arm)
         if (cut->old.value != want + 8 || cut->next.value != want ||
             cut->next.hi - cut->old.lo > 128 || (int32_t)(cut->old.lo - arm->offer.hi) < 0)
             flags |= AFD_BAD_LEN;
+        else if (!afd_stereo_phase(arm, cut))
+            flags |= AFD_BAD_STEREO_PHASE;
     }
     const int32_t spacing_lo = arm->cut[1].old.lo - arm->cut[0].next.hi;
     const int32_t spacing_hi = arm->cut[1].next.hi - arm->cut[0].old.lo;
@@ -306,5 +326,6 @@ static AFD_CODE void ai_first_divider_scope(struct accu_result *r, unsigned vari
     report->ready = 1;
     data_cache_hit_writeback(report, sizeof *report);
     accu_probe_capture(AI_BOOT_SETUP_ID, report, sizeof *report);
-    accu_exact_scored(r, report->flags, AFD_BAD_CLOCK | AFD_BAD_LEN | AFD_BAD_OPENING | AFD_BAD_CADENCE);
+    accu_exact_scored(r, report->flags,
+                      AFD_BAD_CLOCK | AFD_BAD_LEN | AFD_BAD_OPENING | AFD_BAD_CADENCE | AFD_BAD_STEREO_PHASE);
 }
