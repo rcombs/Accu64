@@ -10,7 +10,7 @@ enum {
     ISP_WORDS = 4 * ISP_TRAIN_LINES, ISP_REGIONS = 7,
     ISP_CELLS = ISP_STATES * 2 * 2 * 2, ISP_TRAIN_CELLS = 4,
     ISP_ROWS = 2 * (ISP_CELLS + ISP_TRAIN_CELLS),
-    ISP_BANK = 0x10000, ISP_TAG_ERROR = 32, ISP_RI_ERROR = 64, ISP_PAIR_ERROR = 128,
+    ISP_TAG_ERROR = 32, ISP_RI_ERROR = 64, ISP_PAIR_ERROR = 128,
 };
 
 enum { ISP_TARGET_DATA, ISP_NEAR_DATA, ISP_FAR_DATA, ISP_NEXT_DATA, ISP_SAME_DATA, ISP_ADJACENT_DATA, ISP_COMMON_DATA };
@@ -31,11 +31,11 @@ static const uint8_t isp_default[] ISP_DATA = {
 
 struct isp_sample {
     uint32_t beam_lo, beam_hi, previous, beam;
-    uint32_t ri_lo, ri_hi, ri_old, ri_new;
+    uint32_t ri_before_lo, ri_before_hi, ri_before, ri_after_hi;
     uint32_t common_open, common_close, common_word;
     uint32_t prime_open, prime_close, prime_word;
     uint32_t store_open, store_close, next_open, next_close, next_word;
-    uint32_t sync, ri_end, beam_end;
+    uint32_t sync, ri_after, beam_end;
     uint32_t pre[3], post[3], backing_before, backing_after[ISP_TRAIN_LINES];
 };
 struct isp_live {
@@ -145,14 +145,17 @@ static ISP_CODE unsigned isp_check_data(struct isp_row *r, unsigned resident)
 static ISP_CODE unsigned isp_check_phase(const struct isp_row *r, bool full)
 {
     const struct isp_sample *const s = &r->sample;
-    const uint32_t age = s->common_open - s->ri_hi, span = s->sync - s->ri_hi;
+    const uint32_t age = s->common_open - s->beam_hi, span = s->ri_after_hi - s->beam_hi;
     const uint32_t next_gap = s->next_open - s->store_close;
     const uint32_t delay = r->gap == ISP_AGED ? ISP_WAIT_SLOTS / 2 : 0;
-    return (s->ri_new ^ s->ri_old) != ISP_BANK || s->ri_new != s->ri_end ||
-           !(s->ri_new & WVS_REFRESH_ENABLED) || s->ri_hi - s->ri_lo > 128 ? ISP_RI_ERROR :
+    if (s->ri_after != s->ri_before || !(s->ri_before & WVS_REFRESH_ENABLED) ||
+        s->ri_before_hi - s->ri_before_lo > 128 || s->ri_before_lo - s->beam_hi < ISP_RI_AGE ||
+        s->ri_before_lo - s->beam_hi > ISP_RI_AGE + 16)
+        return ISP_RI_ERROR;
+    return
            (s->previous + 2 != s->beam || s->beam < 128 || s->beam > 400 ||
-            (full && s->beam != ISP_BEAM) || s->beam_end < s->beam || s->beam_end > s->beam + 6 ||
-            s->beam_hi - s->beam_lo > 128 || s->ri_hi - s->beam_hi > 5000 + ISP_BANK_POLL_AGE ||
+            (full && s->beam != ISP_BEAM) || s->beam_end != s->beam ||
+            s->beam_hi - s->beam_lo > 128 ||
             age < ISP_LAUNCH_AGE || age > ISP_LAUNCH_AGE + 16 || span > 1024 ||
             s->common_close - s->common_open > 256 || s->prime_open - s->common_close < 16 ||
             s->prime_open - s->common_close > 17 || s->prime_close - s->prime_open > 256 ||
@@ -186,10 +189,11 @@ static ISP_CODE void isp_measure(struct isp_packet *p, struct isp_row *r)
     live->dirty = r->state >= ISP_NEAR_DIRTY;
     live->anchor = p->full ? ISP_BEAM : 0;
     typedef unsigned (*worker)(volatile struct isp_live *, uintptr_t);
+    memset((void *)&live->sample, 0, sizeof live->sample);
     const unsigned stop = ((worker)code)(live, p->stack);
     r->sample = live->sample;
     if (stop) {
-        r->flags = stop == 2 ? ISP_RI_ERROR : BAD_EDGE;
+        r->flags = BAD_EDGE;
         return;
     }
     sample_devices(&after);
@@ -249,7 +253,7 @@ static ISP_CODE void isp_run(struct accu_result *result, bool full)
     const unsigned cells = full ? ISP_CELLS + ISP_TRAIN_CELLS : sizeof isp_default;
     memset(p, 0, sizeof *p);
     p->magic = ISP_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->stride = sizeof(struct isp_row);
     p->full = full;
     p->expected = 2 * cells;

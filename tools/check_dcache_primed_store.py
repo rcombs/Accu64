@@ -39,7 +39,7 @@ def decode(data):
     words = HEADER.unpack_from(data)
     keys = "magic version stride full expected complete flags elapsed".split()
     p = dict(zip(keys, words[:8], strict=True))
-    if ((p["magic"], p["version"], p["stride"]) != (MAGIC, 1, ROW.size)
+    if ((p["magic"], p["stride"]) != (MAGIC, ROW.size) or p["version"] not in (1, 2)
             or p["full"] not in (0, 1) or p["complete"] > p["expected"]
             or p["expected"] != (88 if p["full"] else 24)
             or len(data) != HEADER.size + p["complete"] * ROW.size):
@@ -52,16 +52,25 @@ def decode(data):
         for name in ("value", "lower", "upper"):
             p["grade"][name] = signed(p["grade"][name])
     p["rows"] = []
+    beam_anchored = p["version"] == 2
+    p["phase_source"] = "beam" if beam_anchored else "refresh-transition"
+    fields = ROW_FIELDS
+    if beam_anchored:
+        aliases = {"ri_lo": "ri_before_lo", "ri_hi": "ri_before_hi", "ri_old": "ri_before",
+                   "ri_new": "ri_after_hi", "ri_end": "ri_after"}
+        fields = [aliases.get(name, name) for name in ROW_FIELDS]
     for words in ROW.iter_unpack(data[HEADER.size:]):
-        r = dict(zip(ROW_FIELDS, words, strict=True))
+        r = dict(zip(fields, words, strict=True))
         if (r["visit"] > 1 or r["cell"] >= 44 or r["state"] >= len(STATES)
                 or r["gap"] >= len(GAPS) or r["byte"] > 1 or r["adjacent"] > 1):
             raise ValueError("invalid ISP1 treatment")
         for name, (lo, hi) in TIMES.items():
             r[name] = ticks(r[hi], r[lo])
-        r["phase"] = {name: [ticks(r[f"{name}_open"], r["ri_hi"]), ticks(r[f"{name}_open"], r["ri_lo"])]
+        lo, hi = (("beam_lo", "beam_hi") if beam_anchored else ("ri_lo", "ri_hi"))
+        r["phase"] = {name: [ticks(r[f"{name}_open"], r[hi]), ticks(r[f"{name}_open"], r[lo])]
                       for name in ("common", "prime", "store", "next")}
-        r["ri_from_beam"] = [ticks(r["ri_lo"], r["beam_hi"]), ticks(r["ri_hi"], r["beam_lo"])]
+        r["ri_from_beam"] = [ticks(r.get("ri_before_lo", r.get("ri_lo")), r["beam_hi"]),
+                             ticks(r.get("ri_before_hi", r.get("ri_hi")), r["beam_lo"])]
         p["rows"].append(r)
     return p
 
@@ -70,7 +79,7 @@ def comparison(a, b):
     return dict(
         cells=[a["cell"], b["cell"]],
         beam=[a["beam"], b["beam"]],
-        ri=[a["ri_new"], b["ri_new"]],
+        ri=[r.get("ri_before", r.get("ri_new")) for r in (a, b)],
         phase={name: intersection(a["phase"][name], b["phase"][name]) for name in a["phase"]},
         delta={key: b[key] - a[key] for key in TIMES},
     )
@@ -99,6 +108,8 @@ def summarize(packet, reference=None):
     result["contrasts"] = contrasts
     result["timings"] = [{k: r[k] for k in ("visit", "cell", "flags", "phase", *TIMES)} for r in packet["rows"]]
     if reference is not None:
+        if reference["phase_source"] != packet["phase_source"]:
+            raise ValueError("ISP1 phase anchors differ")
         baseline = {(r["visit"], r["cell"]): r for r in reference["rows"] if not r["flags"]}
         result["packet_minus_reference"] = {
             f"{r['visit']}/{r['cell']}": comparison(baseline[(r["visit"], r["cell"])], r)

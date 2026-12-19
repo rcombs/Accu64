@@ -115,30 +115,18 @@ isp_image:
     sw      $t3,ISP_BEAM_HI($s0)
     sw      $t0,ISP_PREVIOUS($s0)
     sw      $t2,ISP_BEAM_VALUE($s0)
-    addiu   $t6,$t3,(ISP_BANK_POLL_AGE + 5000)
-    addiu   $t5,$t3,ISP_BANK_POLL_AGE
+    addiu   $a1,$t3,ISP_LAUNCH_AGE
+    addiu   $t5,$t3,ISP_RI_AGE
 1:  mfc0    $t0,$9
     subu    $t1,$t0,$t5
     bltz    $t1,1b
      nop
-    lw      $t2,16($s5)
-.Lri:
-    move    $t3,$t0
-    move    $t4,$t2
     mfc0    $t0,$9
     lw      $t2,16($s5)
     mfc0    $t1,$9
-    subu    $t7,$t1,$t6
-    bgez    $t7,.Lri_timeout
-     xor    $t7,$t2,$t4
-    sll     $t7,$t7,15
-    bgez    $t7,.Lri
-     nop
-    sw      $t3,ISP_RI_LO($s0)
-    sw      $t1,ISP_RI_HI($s0)
-    sw      $t4,ISP_RI_OLD($s0)
-    sw      $t2,ISP_RI_NEW($s0)
-    addiu   $a1,$t1,ISP_LAUNCH_AGE
+    sw      $t0,ISP_RI_BEFORE_LO($s0)
+    sw      $t1,ISP_RI_BEFORE_HI($s0)
+    sw      $t2,ISP_RI_BEFORE($s0)
     li      $a0,(0xa0000000 | ISP_COMMON)
     sync
 .Llaunch:
@@ -191,6 +179,7 @@ isp_train:
     sync
     mfc0    $a3,$9
     lw      $a2,16($s5)
+    mfc0    $a0,$9
     lw      $a1,16($s6)
     sw      $t0,ISP_COMMON_OPEN($s0)
     sw      $t1,ISP_COMMON_CLOSE($s0)
@@ -204,7 +193,8 @@ isp_train:
     sw      $t9,ISP_NEXT_CLOSE($s0)
     sw      $v1,ISP_NEXT_WORD($s0)
     sw      $a3,ISP_SYNC($s0)
-    sw      $a2,ISP_RI_END($s0)
+    sw      $a2,ISP_RI_AFTER($s0)
+    sw      $a0,ISP_RI_AFTER_HI($s0)
     sw      $a1,ISP_BEAM_END($s0)
     isp_tags ISP_POST_TAGS
     /* Sample settled victim backing before cached caller bookkeeping
@@ -219,10 +209,7 @@ isp_train:
     b       .Lreturn
      move   $v0,$zero
 .Lbeam_timeout:
-    b       .Lreturn
-     addiu  $v0,$zero,1
-.Lri_timeout:
-    addiu   $v0,$zero,2
+    addiu   $v0,$zero,1
 .Lreturn:
     lw      $t1,80($sp)
     lw      $t2,84($sp)
