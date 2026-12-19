@@ -32,4 +32,10 @@
 #define DWS_POST_LAST 88
 #define DWS_SAMPLE_BYTES 92
 
+#define DWA_ID 2432
+#define DWA_BEFORE 92
+#define DWA_AFTER 108
+#define DWA_HISTORY 124
+#define DWA_WORK_BYTES 148
+
 #endif

@@ -25,6 +25,22 @@ def intersection(*bounds):
     return [lo, hi] if lo <= hi else None
 
 
+def decode_sample(words):
+    (lines, age, anchor, witness, previous, beam, edge_lo, edge_hi,
+     opening, close, sync, end_lo, end_beam, end_hi, ordered, word,
+     prime, pre_errors, pre_first, pre_last, post_errors, post_first,
+     post_last) = words
+    return dict(lines=lines, programmed_age=age, programmed_line=anchor,
+                edge=[previous, beam, edge_lo, edge_hi],
+                opening_age=[elapsed(edge_hi, opening), elapsed(edge_lo, opening)],
+                count=[opening, close, sync, ordered], issue=elapsed(opening, close),
+                through_sync=elapsed(opening, sync), through_ordered_read=elapsed(opening, ordered),
+                closing_beam=[end_beam, end_lo, end_hi], line_transitions=(end_beam - beam) // 2,
+                witness_address=witness & 0x1fffffff, witness_word=word, prime=prime,
+                tag_errors=[pre_errors, post_errors], first_last_pre_tags=[pre_first, pre_last],
+                first_last_post_tags=[post_first, post_last])
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated DWS1 header")
@@ -40,10 +56,9 @@ def decode(raw):
     seen = set()
     for row in ROW.iter_unpack(raw[HEADER.size:]):
         (visit, mode, dense, phase, failed, horizontal, ri_before, ri_after, mi_before, mi_after,
-         evicted_first, evicted_last, eviction_errors, data_errors, lines, age, anchor,
-         witness, previous, beam, edge_lo, edge_hi, opening, close, sync, end_lo,
-         end_beam, end_hi, ordered, word, prime, pre_errors, pre_first, pre_last,
-         post_errors, post_first, post_last) = row
+         evicted_first, evicted_last, eviction_errors, data_errors) = row[:14]
+        sample = decode_sample(row[14:])
+        lines = sample["lines"]
         if visit > 1 or mode > 1 or dense > 1 or phase > 1:
             raise ValueError("Invalid DWS1 arm")
         if lines not in LENGTHS and not failed:
@@ -53,20 +68,10 @@ def decode(raw):
             raise ValueError("Duplicate DWS1 arm")
         seen.add(key)
         rows.append(dict(visit=visit, mode=MODES[mode], dense=bool(dense), phase=PHASES[phase],
-                         lines=lines, flags=failed, horizontal=horizontal,
+                         flags=failed, horizontal=horizontal,
                          ri=[ri_before, ri_after], mi=[mi_before, mi_after],
                          eviction=[evicted_first, evicted_last], eviction_errors=eviction_errors,
-                         data_errors=data_errors, programmed_age=age, programmed_line=anchor,
-                         edge=[previous, beam, edge_lo, edge_hi],
-                         opening_age=[elapsed(edge_hi, opening), elapsed(edge_lo, opening)],
-                         count=[opening, close, sync, ordered],
-                         issue=elapsed(opening, close), through_sync=elapsed(opening, sync),
-                         through_ordered_read=elapsed(opening, ordered),
-                         closing_beam=[end_beam, end_lo, end_hi],
-                         line_transitions=(end_beam - beam) // 2,
-                         witness_address=witness & 0x1fffffff, witness_word=word, prime=prime,
-                         tag_errors=[pre_errors, post_errors], first_last_pre_tags=[pre_first, pre_last],
-                         first_last_post_tags=[post_first, post_last]))
+                         data_errors=data_errors, **sample))
     return dict(sha256=sha256(raw).hexdigest(), complete=complete, expected=expected,
                 flags=flags, full=bool(full), target=target, victim=victim, origin=origin,
                 placement={name: dict(region=addr >> 20, page=addr >> 11, page_offset=addr & 0x7ff)
