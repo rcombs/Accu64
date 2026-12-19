@@ -74,6 +74,46 @@ static void mst_stage(unsigned direction, volatile uint32_t *ram, uint32_t physi
     (void)ram[0];
 }
 
+static uint32_t mst_collect(struct mst_row *row, volatile uint32_t *ram, unsigned samples,
+                            unsigned age, uint32_t expected_word)
+{
+    const uint32_t physical = PhysicalAddr(ram);
+    row->polls = dmem[MST_RESULT / 4];
+    row->busy = dmem[MST_RESULT / 4 + 1];
+    row->status = *sp_status;
+    row->cursor = sp[1];
+    row->mi = *mi_interrupt;
+    row->ri_after = ri[4];
+    *sp_status = SP_WSTATUS_CLEAR_INTR;
+    dma_barrier();
+    row->ack = *mi_interrupt;
+
+    unsigned flags = 0;
+    const struct mst_clock *const c = &row->cpu;
+    if (!(c->ri_hi & PSP_BANK) || (c->ri_lo & PSP_BANK) ||
+        c->release.lo - c->edge.hi < c->phase || c->release.lo - c->edge.hi > c->phase + 8 ||
+        (row->status & 0xf) != 3 || row->busy ||
+        !row->polls || row->polls > 0x4000 || (row->direction == MST_QUIET && row->polls != 1))
+        flags |= MST_SETUP;
+    if (!(row->mi & 1) || (row->ack & 1))
+        flags |= MST_IRQ;
+    if (c->first.lo - c->release.lo < age ||
+        (samples > 1 && c->last.lo - c->first.lo < (samples - 1) * c->period - 8) ||
+        c->last.hi - c->first.lo >= PSP_DONE_AGE || c->sum < samples ||
+        (!row->target && (c->value != SEED || c->sum > 2 * samples)) ||
+        (expected_word && c->value != expected_word))
+        flags |= MST_SAMPLER;
+    if (ram[-1] != GUARD || ram[MST_BYTES / 4] != GUARD ||
+        dmem[MST_LOCAL / 4 - 1] != GUARD || dmem[(MST_LOCAL + MST_BYTES) / 4] != GUARD ||
+        (row->direction && row->cursor != physical + MST_BYTES))
+        flags |= MST_PAYLOAD;
+    for (unsigned i = 0; i < MST_BYTES / 4; ++i)
+        if (ram[i] != source_word(i) ||
+            dmem[MST_LOCAL / 4 + i] != (row->direction ? source_word(i) : NEW_TAG))
+            flags |= MST_PAYLOAD;
+    return flags;
+}
+
 static uint32_t mst_trial(struct mst_row *row, volatile uint32_t *ram)
 {
     struct mst_clock *const plan = (void *)ACCU_SCRATCH(rdp_restart_offer_live);
@@ -82,8 +122,7 @@ static uint32_t mst_trial(struct mst_row *row, volatile uint32_t *ram)
     const unsigned target = mst_targets[row->target];
     const uint32_t slot = target == DRY ? 0x00c01025u : *accu_mst_access; /* OR v0,a2,zero. */
     accu_install_code((uint32_t *)code + (accu_mst_access - accu_mst_image), &slot, sizeof slot);
-    const uint32_t physical = PhysicalAddr(ram);
-    mst_stage(row->direction, ram, physical);
+    mst_stage(row->direction, ram, PhysicalAddr(ram));
     *plan = row->cpu;
     plan->target = addresses[target];
     if (sampler(plan, code))
@@ -104,40 +143,7 @@ static uint32_t mst_trial(struct mst_row *row, volatile uint32_t *ram)
     row->cpu = *plan;
     if (!irq)
         return MST_IRQ;
-    row->polls = dmem[MST_RESULT / 4];
-    row->busy = dmem[MST_RESULT / 4 + 1];
-    row->status = *sp_status;
-    row->cursor = sp[1];
-    row->mi = *mi_interrupt;
-    row->ri_after = ri[4];
-    *sp_status = SP_WSTATUS_CLEAR_INTR;
-    dma_barrier();
-    row->ack = *mi_interrupt;
-
-    unsigned flags = 0;
-    const struct mst_clock *const c = &row->cpu;
-    if (!(c->ri_hi & PSP_BANK) || (c->ri_lo & PSP_BANK) ||
-        c->release.lo - c->edge.hi < c->phase || c->release.lo - c->edge.hi > c->phase + 8 ||
-        (row->status & 0xf) != 3 || row->busy ||
-        !row->polls || row->polls > 0x4000 || (row->direction == MST_QUIET && row->polls != 1))
-        flags |= MST_SETUP;
-    if (!(row->mi & 1) || (row->ack & 1))
-        flags |= MST_IRQ;
-    if (c->first.lo - c->release.lo < MST_START_AGE ||
-        c->last.lo - c->first.lo < (MST_SAMPLES - 1) * c->period - 8 ||
-        c->last.hi - c->first.lo >= PSP_DONE_AGE || c->sum < MST_SAMPLES ||
-        (target == DRY && (c->value != SEED || c->sum > 2 * MST_SAMPLES)) ||
-        (target == RAM && c->value != GUARD))
-        flags |= MST_SAMPLER;
-    if (ram[-1] != GUARD || ram[MST_BYTES / 4] != GUARD ||
-        dmem[MST_LOCAL / 4 - 1] != GUARD || dmem[(MST_LOCAL + MST_BYTES) / 4] != GUARD ||
-        (row->direction && row->cursor != physical + MST_BYTES))
-        flags |= MST_PAYLOAD;
-    for (unsigned i = 0; i < MST_BYTES / 4; ++i)
-        if (ram[i] != source_word(i) ||
-            dmem[MST_LOCAL / 4 + i] != (row->direction ? source_word(i) : NEW_TAG))
-            flags |= MST_PAYLOAD;
-    return flags;
+    return mst_collect(row, ram, MST_SAMPLES, MST_START_AGE, target == RAM ? GUARD : 0);
 }
 
 /* The compact cohort keeps both rates, directions and all five CPU
@@ -228,3 +234,5 @@ export:
         accu_probe_capture(ID, report, bytes);
     }
 }
+
+#include "mmio_sp_train_pages.inc"

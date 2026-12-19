@@ -19,6 +19,7 @@ enum { QUIET, SP_DMA, DP_MAPPED, DP_XBUS, PI_DMA, SI_DMA, AI_DMA,
        SP_LOCAL, SP_COP0, DP_COP0, VI_CLOSED, VI_OPEN, PEERS, PAIRS = PEERS, ALIAS, DP_ALIAS,
        PORT_ALU, PORT_LW, PORT_CPU_SW, PORT_RSP_SW, PORT_DMA_IN, PORT_DMA_OUT, PORT_END };
 enum { MATRIX = 1, ORDERED = 2, REQUESTERS = 3, SP_PORTS = 4, PIF_SP_SCOPE = 5, PIF_SP_RD64B = 6, SP_RETURN_SCOPE = 7, SP_TRAIN_SCOPE = 8 };
+enum { SP_TRAIN_PAGES = 9, SP_SINGLE_PAGES = 10 };
 enum { DMA_BYTES = 512, COMMAND_BYTES = 896, XBUS_START = 0x400,
        RSP_ENTRY = 0x680, RSP_RESULT = 0x114, SP_DEST = 0x200,
        LIMIT = 131072, H_OPEN = 0x006c02ec, V_OPEN = 0x002501ff, LINE = 104 };
@@ -728,7 +729,8 @@ static void mmio_bus(struct accu_result *result)
 {
     const unsigned mode = accu_test_argument();
     const bool scanout = mode == MATRIX || mode == REQUESTERS;
-    if (get_tv_type() != TV_NTSC || (scanout && get_memory_size() <= 4 * 1024 * 1024)) {
+    const bool placed = mode == SP_TRAIN_PAGES || mode == SP_SINGLE_PAGES;
+    if (get_tv_type() != TV_NTSC || ((scanout || placed) && get_memory_size() <= 4 * 1024 * 1024)) {
         accu_skip(result, get_tv_type() == TV_NTSC ? ACCU_SKIP_EXPANSION : ACCU_SKIP_TV_REGION);
         return;
     }
@@ -749,6 +751,10 @@ static void mmio_bus(struct accu_result *result)
     io_owned = true;
     if (mode == SP_TRAIN_SCOPE) {
         sp_register_train(result, false);
+        return;
+    }
+    if (placed) {
+        sp_train_pages(result, mode == SP_SINGLE_PAGES, false);
         return;
     }
     if (mode == SP_RETURN_SCOPE) {
@@ -804,6 +810,11 @@ export:
             if (bytes <= PSR_DEFAULT_OFFSET) {
                 sp_return(result, REPORT.sp_source, true);
                 sp_register_train(result, true);
+                if (result->kind != ACCU_DIFFERENT && get_memory_size() > 4 * 1024 * 1024) {
+                    sp_train_pages(result, false, true);
+                    if (result->kind != ACCU_DIFFERENT)
+                        sp_train_pages(result, true, true);
+                }
             } else
                 accu_exact(result, PSR_BAD_SETUP, 0);
         }
@@ -819,6 +830,8 @@ static const struct accu_parameter_range profiles[] = {
     {PIF_SP_RD64B, PIF_SP_RD64B, 1, "CPU PIF read and RSP DMA during SI RD64B"},
     {SP_RETURN_SCOPE, SP_RETURN_SCOPE, 1, "CPU MMIO at the SP DMA return edges"},
     {SP_TRAIN_SCOPE, SP_TRAIN_SCOPE, 1, "Paced CPU register reads during bidirectional SP DMA"},
+    {SP_TRAIN_PAGES, SP_TRAIN_PAGES, 1, "Paced uncached loads across SP DMA pages"},
+    {SP_SINGLE_PAGES, SP_SINGLE_PAGES, 1, "Single uncached load across the SP DMA offer"},
 };
 static const struct accu_parameters parameters = {
     .ranges = profiles, .range_count = sizeof profiles / sizeof *profiles,

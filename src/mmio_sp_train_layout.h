@@ -17,4 +17,11 @@
 #define MST_LOCAL        0x200
 #define MST_RUNWAY       48
 
+#define MST_PRIME_FIRST  96
+#define MST_PRIME_OTHER  100
+#define MST_PRIME_OPEN   104
+#define MST_PRIME_CLOSE  108
+#define MST_FIRST_WORD   112
+#define MST_OTHER_WORD   116
+
 #endif

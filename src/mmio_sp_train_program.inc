@@ -3,10 +3,13 @@
     .section .rodata.mmio_sp_train_image,"a",@progbits
     .balign 32
     .globl accu_mst_image,accu_mst_image_end,accu_mst_access
+    .globl accu_mst_warm_limit,accu_mst_prime_hook,accu_mst_finish_hook
+    .globl accu_mst_count_slot,accu_mst_age_slot,accu_mst_first_slot
 accu_mst_image:
     addiu   $sp,$sp,-16
     sd      $s0,0($sp)
     sd      $s1,8($sp)
+accu_mst_warm_limit:
     addiu   $t0,$a1,accu_mst_image_end-accu_mst_image
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32
@@ -43,9 +46,12 @@ accu_mst_image:
     sw      $t1,PSP_EDGE_HI($a0)
     sw      $v1,PSP_RI_LO($a0)
     sw      $t2,PSP_RI_HI($a0)
+accu_mst_prime_hook:
     addu    $t3,$t1,$a3
     lui     $t7,0xa404
+accu_mst_prime_resume:
     ori     $t1,$zero,1
+accu_mst_count_slot:
     ori     $t2,$zero,MST_SAMPLES
     move    $t9,$zero
     move    $a3,$zero
@@ -57,6 +63,7 @@ accu_mst_image:
     sync
     mfc0    $s1,$9
     move    $s0,$t0
+accu_mst_age_slot:
     addiu   $t3,$t0,MST_START_AGE
 
     /* VR4300 User's Manual §§4.6.5, 6.3.3. Consume each word
@@ -79,6 +86,7 @@ accu_mst_access:
     mfc0    $t6,$9
     subu    $t4,$t6,$t5
     addu    $t9,$t9,$t4
+accu_mst_first_slot:
     xori    $t4,$t2,MST_SAMPLES
     bnez    $t4,6f
      nop
@@ -89,8 +97,10 @@ accu_mst_access:
      addu   $t3,$t3,$a1
 
     mfc0    $t4,$13
+accu_mst_finish_hook:
     sw      $s0,PSP_RELEASE_LO($a0)
     sw      $s1,PSP_RELEASE_HI($a0)
+accu_mst_finish_resume:
     sw      $t1,MST_FIRST_OPEN($a0)
     sw      $t7,MST_FIRST_CLOSE($a0)
     sw      $t5,MST_LAST_OPEN($a0)
@@ -109,6 +119,50 @@ accu_mst_access:
      addiu  $sp,$sp,16
     .balign 32
 accu_mst_image_end:
+
+    .globl accu_mst_prime,accu_mst_finish,accu_mst_pages_end
+accu_mst_prime:
+    lw      $v0,MST_PRIME_OTHER($a0)
+    lw      $v1,MST_PRIME_FIRST($a0)
+    mfc0    $t4,$9
+    lw      $v0,0($v0)
+    lw      $v1,0($v1)
+    xor     $t0,$v0,$v1
+    mfc0    $t6,$9
+    sw      $t4,MST_PRIME_OPEN($a0)
+    sw      $t6,MST_PRIME_CLOSE($a0)
+    sw      $v0,MST_OTHER_WORD($a0)
+    sw      $v1,MST_FIRST_WORD($a0)
+    b       accu_mst_prime_resume
+     addu   $t3,$t1,$a3
+
+/* In a short visit the SP may still be busy when the final LW returns.
+   Keep the sampler resident and use Cause alone until BREAK. */
+accu_mst_finish:
+    andi    $t2,$t4,0x400
+    move    $t0,$s0
+    bnez    $t2,3f
+     mfc0   $v1,$9
+1:  mfc0    $a1,$9
+    mfc0    $t2,$13
+    mfc0    $v1,$9
+    andi    $t2,$t2,0x400
+    bnez    $t2,3f
+     nop
+    move    $t0,$a1
+    subu    $t3,$v1,$s0
+    sltiu   $t3,$t3,PSP_DONE_AGE
+    bnez    $t3,1b
+     nop
+    b       10b
+     ori    $v0,$zero,2
+3:  sw      $t0,PSP_IRQ_LO($a0)
+    sw      $v1,PSP_IRQ_HI($a0)
+    sw      $s0,PSP_RELEASE_LO($a0)
+    b       accu_mst_finish_resume
+     sw     $s1,PSP_RELEASE_HI($a0)
+    .balign 32
+accu_mst_pages_end:
 
     .section .rodata.mmio_sp_train_worker,"a",@progbits
     .balign 8
