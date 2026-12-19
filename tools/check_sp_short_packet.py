@@ -118,6 +118,10 @@ def intersect(a, b):
     return max(a[0], b[0]) <= min(a[1], b[1])
 
 
+def common_interval(a, b):
+    return (max(a[0], b[0]), min(a[1], b[1])) if intersect(a, b) else None
+
+
 def difference(a, b):
     return a[0] - b[1], a[1] - b[0]
 

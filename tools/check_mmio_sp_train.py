@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from check_sp_short_packet import delta, intersect
+from check_sp_short_packet import delta, common_interval
 from scope_mailbox import decode as mailbox
 
 HEADER = Struct(">13I")
@@ -71,9 +71,9 @@ def decode(data):
 def pair(a, b):
     return dict(row=a["index"], reference=b["index"],
                 phase=dict(refresh=(a["ri_lo"], a["ri_hi"]) == (b["ri_lo"], b["ri_hi"]),
-                           release=intersect(a["launch"], b["launch"]),
-                           first=intersect(a["opening"], b["opening"]),
-                           last=intersect(a["return"], b["return"])),
+                           release=common_interval(a["launch"], b["launch"]),
+                           first=common_interval(a["opening"], b["opening"]),
+                           last=common_interval(a["return"], b["return"])),
                 summed_read_count=a["sum"] - b["sum"], elapsed=a["elapsed"] - b["elapsed"],
                 polls=a["polls"] - b["polls"])
 

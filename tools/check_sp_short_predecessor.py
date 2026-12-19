@@ -9,7 +9,7 @@ from struct import Struct
 
 from check_sp_short_packet import (
     BANK, CLOCK_KEYS, DEVICE_KEYS, HEADER, HEADER_KEYS, SP_KEYS,
-    cpu_open, delta, difference, duration, fields, intersect, retirement,
+    cpu_open, delta, difference, duration, fields, common_interval, retirement,
 )
 from scope_mailbox import decode as mailbox
 
@@ -89,8 +89,8 @@ def pair(a, b):
                 sp_polls=a["polls"] - b["polls"], irq_count=difference(retirement(a), retirement(b)),
                 words=[a["word"], b["word"]], refresh=a["bank_words"] == b["bank_words"] and
                     (a["ri_after"] ^ b["ri_after"]) & BANK == 0,
-                launch=intersect(a["launch"], b["launch"]), opening=intersect(a["opening"], b["opening"]),
-                idle_gap=intersect(a["idle_gap"], b["idle_gap"]))
+                launch=common_interval(a["launch"], b["launch"]), opening=common_interval(a["opening"], b["opening"]),
+                idle_gap=common_interval(a["idle_gap"], b["idle_gap"]))
 
 
 def matched(p):
