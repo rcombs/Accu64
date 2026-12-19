@@ -9,6 +9,7 @@ from struct import Struct
 
 HEADER = Struct(">16I")
 ROW = Struct(">26I")
+GRADE = Struct(">4I")
 ROWS = 30
 MODES = ("empty", "masked", "queued")
 HEADER_FIELDS = (
@@ -23,13 +24,22 @@ ROW_FIELDS = (
 
 
 def decode(data):
-    if len(data) != HEADER.size + ROWS * ROW.size:
+    cutoff = HEADER.size + ROWS * ROW.size
+    if len(data) not in (cutoff, cutoff + GRADE.size):
         raise ValueError(f"unexpected AIE1 packet size {len(data)}")
     report = dict(zip(HEADER_FIELDS, HEADER.unpack_from(data), strict=True))
-    if report["magic"] != 0x41494531 or report["version"] != 1 or report["complete"] > ROWS:
+    if (report["magic"] != 0x41494531 or report["complete"] > ROWS or
+            report["version"] != (1 if len(data) == cutoff else 2)):
         raise ValueError("unexpected AIE1 header")
+    if report["version"] == 2:
+        kind, value, lower, upper = GRADE.unpack_from(data, cutoff)
+        if kind in (3, 8):
+            value, lower, upper = (delta(word, 0) for word in (value, lower, upper))
+        report["grade"] = dict(kind=kind, value=value, lower=lower, upper=upper)
     report["rows"] = [dict(zip(ROW_FIELDS, row, strict=True))
-                      for row in ROW.iter_unpack(data[HEADER.size:])][:report["complete"]]
+                      for row in ROW.iter_unpack(data[HEADER.size:cutoff])][:report["complete"]]
+    if any(row["mode"] >= len(MODES) or row["nops"] > 4 for row in report["rows"]):
+        raise ValueError("unexpected AIE1 treatment")
     return report
 
 
@@ -65,6 +75,10 @@ def main():
     print(json.dumps(summarize(report, details=args.raw), indent=2))
     if args.check and (report["ready"], report["complete"], report["errors"]) != (1, ROWS, 0):
         parser.exit(1, f"AI admission errors {report['errors']:#x}, completed {report['complete']}/{ROWS}\n")
+    if args.check and "grade" in report:
+        grade = report["grade"]
+        if grade["kind"] != 8 or not grade["lower"] <= grade["value"] <= grade["upper"]:
+            parser.exit(1, f"AI admission timing result {grade}\n")
 
 
 if __name__ == "__main__":

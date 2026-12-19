@@ -36,6 +36,7 @@ struct aie_report {
     uint32_t magic, version, ready, complete, errors, code, offer, close;
     uint32_t rate, bitrate, pcm, bytes, elapsed, vi_control, saved_status, saved_mask;
     struct aie_row rows[AIE_ROWS];
+    struct accu_result grade;
 };
 struct aie_context {
     uint32_t status, mask, vector[2], epc, taglo, taghi;
@@ -117,7 +118,7 @@ static AIE_CODE unsigned check(const struct aie_row *row)
         error |= AIE_BAD_FIFO;
     if (!!(row->after_mi & MI_AI) != (row->mode == AIE_MASKED) || !!s->epc != delivered)
         error |= AIE_BAD_DELIVERY;
-    if (s->after - s->pre >= s->runway - s->pre)
+    if (s->runway - s->pre >= 2048 || s->after - s->pre >= s->runway - s->pre)
         error |= AIE_BAD_RESUME;
     if (!delivered || !s->epc)
         return error;
@@ -135,6 +136,37 @@ static AIE_CODE unsigned check(const struct aie_row *row)
                             s->saved_after != s->after || after > entry))
         error |= AIE_BAD_RESUME;
     return error;
+}
+
+static AIE_CODE void grade(struct accu_result *result)
+{
+    accu_exact(result, trace.errors, 0);
+    if (trace.errors)
+        return;
+    for (unsigned i = 0; i < AIE_ROWS; ++i) {
+        const struct aie_row *const row = &trace.rows[i];
+        const struct aie_sample *const s = &row->sample;
+        /* Count has two CPU clocks per tick (VR4300 UM §6.3.3).
+           The restart slot uses the same clock scale because the
+           measured EPC is on the one-clock warmed NOP runway. */
+        accu_timing_check(result, 2 * (s->after - s->pre),
+                          2 * (1 + row->nops / 2), 2 * (1 + (row->nops + 1) / 2));
+        if (row->mode == AIE_EMPTY) {
+            accu_timing_check(result, (s->epc - trace.offer) / 4, 21, 22);
+            accu_timing_check(result, 2 * (s->entry - s->pre), 28, 30);
+            accu_timing_check(result, 2 * (s->resume - s->entry), 72, 76);
+        }
+    }
+    for (unsigned first = 0; first < AIE_ROWS; first += AIE_MODES) {
+        const bool reverse = first >= AIE_ROWS / 2;
+        const struct aie_sample *const empty = &trace.rows[first + (reverse ? 2 : 0)].sample;
+        const struct aie_sample *const masked = &trace.rows[first + 1].sample;
+        const struct aie_sample *const queued = &trace.rows[first + (reverse ? 0 : 2)].sample;
+        const int32_t enabled_count = empty->after - empty->pre;
+        /* The visits can start on opposite halves of a Count tick. */
+        accu_timing_check(result, 2 * (enabled_count - (int32_t)(masked->after - masked->pre)), -2, 2);
+        accu_timing_check(result, 2 * (enabled_count - (int32_t)(queued->after - queued->pre)), -2, 2);
+    }
 }
 
 static AIE_CODE void measure(struct aie_row *row, uint32_t masked, unsigned mode, unsigned nops)
@@ -186,7 +218,7 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&trace, 0, sizeof trace);
     trace.magic = AIE_MAGIC;
-    trace.version = 1;
+    trace.version = 2;
     trace.code = (uintptr_t)ACCU_SCRATCH(ai_admission_code);
     trace.offer = trace.code + AIE_OFFER_OFFSET;
     trace.close = trace.code + 4 * (accu_aie_close - accu_aie_image);
@@ -251,8 +283,9 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
         }
         restore();
     }
+    grade(result);
+    trace.grade = *result;
     trace.elapsed = TICKS_READ() - start;
     trace.ready = 1;
     accu_probe_capture(AIE_ID, &trace, sizeof trace);
-    accu_exact(result, trace.errors, 0);
 }
