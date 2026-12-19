@@ -30,6 +30,9 @@ COMPACT_PHASES = ((344, "clean", 984), *COMPACT_CUTS)
 COMPACT_SWEEP = ((256, "clean", 984), (280, "clean", 988), (304, "clean", 996), (328, "clean", 1000),
                  (352, "clean", 1004), (384, "clean", 992), (412, "clean", 1008), (440, "dirty", 472),
                  (468, "clean", 1012), (496, "warm", 232))
+COMPACT_SHOULDERS = ((256, "clean", 984), (280, "clean", 988), (304, "clean", 984), (328, "clean", 1000),
+                     (352, "clean", 984), (384, "clean", 992), (412, "clean", 984), (440, "dirty", 472),
+                     (468, "clean", 1012), (496, "warm", 232))
 LAYOUTS = {
     b"ZFS1": (GATES, DELAYS, struct.Struct(">23I")),
     b"OHS1": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
@@ -43,6 +46,7 @@ LAYOUTS = {
     b"OHC5": (COMPACT_GATES, (), struct.Struct(">33I")),
     b"OHC6": (COMPACT_GATES, (), struct.Struct(">33I")),
     b"OHC7": (COMPACT_PAIR, (), struct.Struct(">33I")),
+    b"OHC8": (COMPACT_PAIR, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -53,9 +57,11 @@ def decode(raw):
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
     onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4", b"OHS5")
-    compact = raw[:4] in (b"OHC2", b"OHC3", b"OHC4", b"OHC5", b"OHC6", b"OHC7")
+    compact = raw[:3] == b"OHC"
     reset = raw[:4] in (b"OHS3", b"OHS4", b"OHS5") or compact
-    if raw[:4] in (b"OHC6", b"OHC7"):
+    if raw[:4] == b"OHC8":
+        cuts = COMPACT_SHOULDERS
+    elif raw[:4] in (b"OHC6", b"OHC7"):
         cuts = COMPACT_SWEEP
     elif raw[:4] in (b"OHC4", b"OHC5"):
         cuts = COMPACT_PHASES
@@ -115,7 +121,7 @@ def decode(raw):
             if not 1320 * distance <= interval <= 1660 * distance:
                 raise ValueError(f"{visit}/{gate}/{sample_line}: compact visits did not share a field")
         rows.append(row)
-    return dict(sha256=sha256(raw).hexdigest(), target=target, alias=alias, origin=origin, vi=vi,
+    return dict(magic=raw[:4].decode(), sha256=sha256(raw).hexdigest(), target=target, alias=alias, origin=origin, vi=vi,
                 gates=gates, rows=rows, complete=len(rows), flags=failed)
 
 
@@ -181,7 +187,8 @@ def timing_issues(report, refs):
                 issues.append(f"{row['visit']}/{row['mode']}/{row['state']}/{row['deadline']}: "
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
-            compact_cuts = [cut for cut in COMPACT_SWEEP if cut[1] == "clean" and cut[0] != 384]
+            sweep = COMPACT_SHOULDERS if report.get("magic") == "OHC8" else COMPACT_SWEEP
+            compact_cuts = [cut for cut in sweep if cut[1] == "clean" and cut[0] != 384]
             compact_cuts.append(COMPACT_PHASES[0])
             for line, age, low, high in ((384, 992, 16, 27), (38, 992, -1, 1), (40, 992, -1, 1)):
                 groups = visits(report, line)

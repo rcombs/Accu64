@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import struct
 
+from check_timing_state import continuous_phase
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = struct.Struct(">20I")
@@ -32,12 +33,14 @@ def coordinates(position):
 
 def decode(data):
     magic, version, stride, expected, complete, flags, duration, cells, *setup = HEADER.unpack_from(data)
-    if (magic, version, stride, expected, cells) != (0x41445231, 1, ROW.size, 2 * CELLS, CELLS):
+    if (magic, stride, expected, cells) != (0x41445231, ROW.size, 2 * CELLS, CELLS) or version not in (1, 2):
         raise ValueError("unsupported ADR1 header")
-    if complete > expected or len(data) != HEADER.size + complete * ROW.size:
+    header_size = HEADER.size + (4 if version == 2 else 0)
+    if complete > expected or len(data) != header_size + complete * ROW.size:
         raise ValueError("invalid ADR1 packet size")
+    origin = struct.unpack_from(">I", data, HEADER.size)[0] if version == 2 else None
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, w in enumerate(ROW.iter_unpack(data[header_size:])):
         if w[:6] != coordinates(i):
             raise ValueError(f"invalid ADR1 row {i}")
         visit, phase, length, step, gap, state, clocks, drain, errors = w[:9]
@@ -45,7 +48,7 @@ def decode(data):
         opening_half = elapsed(stamp[0], stamp[1]) - 1
         closing_half = elapsed(stamp[3], stamp[4]) - 1
         sync_half = elapsed(*synced) - 1
-        observed = (2 * (stamp[2] % 3) + opening_half) % 6
+        observed = continuous_phase(stamp[2], opening_half, origin)
         count = elapsed(stamp[2], stamp[3])
         sync_count = elapsed(stamp[5], synced[0])
         phase_ok = (all(half in (0, 1) for half in (opening_half, closing_half, sync_half))
@@ -63,6 +66,7 @@ def decode(data):
     names = ("code", "loop", "spacer", "live", "demand", "victim", "prime", "vi_control",
              "vi_h", "vi_v", "busy_before", "busy_after")
     return dict(magic="ADR1", expected=expected, complete=complete, flags=flags, elapsed=duration,
+                version=version, phase_origin=origin,
                 sha256=sha256(data).hexdigest(), rows=rows, **dict(zip(names, setup)))
 
 

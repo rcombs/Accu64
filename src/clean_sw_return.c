@@ -32,6 +32,7 @@ struct packet {
     uint32_t magic, version, stride, complete, flags, elapsed;
     uint32_t code, body, demand, alias, prime, lines, phase_count, visits;
     uint32_t control, h_start, v_start, h_sync, v_sync, leap, busy[2];
+    uint32_t phase_origin;
     struct row rows[VISITS * CELLS];
 };
 
@@ -62,7 +63,7 @@ _Static_assert(offsetof(struct live, post) == CSW_POST && offsetof(struct live, 
                offsetof(struct live, i_post) == CSW_IPOST && offsetof(struct live, stamp) == CSW_STAMP &&
                offsetof(struct live, cold) == CSW_COLD && offsetof(struct live, saved_regs) == CSW_SAVED_REGS &&
                sizeof PACKET <= ACCU_probe_packet_BYTES && sizeof(struct row) == 108 &&
-               offsetof(struct packet, rows) == 88, "Store phase layout");
+               offsetof(struct packet, rows) == 92, "Store phase layout");
 
 extern const uint32_t csw_image[], csw_close[], csw_end[];
 static volatile const uint32_t *const vi = (void *)0xa4400000u;
@@ -121,7 +122,7 @@ static bool tagged(uint32_t raw, uintptr_t address, uint32_t valid)
     return (raw & 0x0fffffc0u) == (((address & 0x1ffff000u) >> 4) | valid);
 }
 
-static unsigned inspect(struct row *r)
+static unsigned inspect(struct row *r, uint32_t phase_origin)
 {
     unsigned flags = 0;
     const unsigned count = lines(r->form);
@@ -168,8 +169,10 @@ static unsigned inspect(struct row *r)
         flags |= BAD_BACKING;
 
     const uint32_t half = LIVE.stamp[1] - LIVE.stamp[0] - 1;
+    const unsigned phase = accu_count_phase_unwrap(2 * (LIVE.stamp[2] % 3) + half,
+                                                   LIVE.stamp[2], phase_origin);
     if (!accu_count_phase_cycles(LIVE.stamp, &r->cycles) ||
-        (2 * (LIVE.stamp[2] % 3) + half) % 6 != r->phase ||
+        phase % PHASES != r->phase ||
         LIVE.ordered - LIVE.stamp[5] > 64)
         flags |= BAD_PHASE;
     if (LIVE.beam[0] >= 525 || LIVE.control ||
@@ -249,9 +252,10 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, offsetof(struct packet, rows));
     PACKET.magic = MAGIC;
-    PACKET.version = 1;
+    PACKET.version = 2;
     PACKET.stride = sizeof(struct row);
     PACKET.elapsed = start;
+    PACKET.phase_origin = start;
     PACKET.code = CSW_CODE;
     PACKET.body = CSW_CODE + CSW_BODY;
     PACKET.demand = CSW_DEMAND;
@@ -298,8 +302,8 @@ static void test(struct accu_result *result)
                 }
                 LIVE.cold = r->cold;
                 ((void (*)(const uint32_t *, struct live *, unsigned, unsigned))CSW_CODE)
-                    ((void *)CSW_DEMAND, &LIVE, 0, r->phase);
-                r->flags = inspect(r);
+                    ((void *)CSW_DEMAND, &LIVE, start, accu_count_phase_relative(r->phase, start));
+                r->flags = inspect(r, start);
                 PACKET.flags |= r->flags;
                 memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
                 memcpy(r->edge, LIVE.edge, sizeof r->edge);

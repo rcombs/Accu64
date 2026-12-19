@@ -33,6 +33,7 @@ struct row {
 struct packet {
     uint32_t magic, version, stride, expected, complete, flags, elapsed, cells;
     uint32_t code, loop, spacer, live, demand, victim, prime, vi[3], before, after;
+    uint32_t phase_origin;
     struct row rows[ROWS];
 };
 
@@ -53,7 +54,7 @@ _Static_assert(ADR_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
 _Static_assert(offsetof(struct live, stamp) == ADR_STAMP && offsetof(struct live, synced) == ADR_SYNC &&
                offsetof(struct live, i_post) == ADR_IPOST && offsetof(struct live, saved) == ADR_SAVE &&
                offsetof(struct live, d_pre) == ADR_DPRE && offsetof(struct live, d_post) == ADR_DPOST &&
-               offsetof(struct packet, rows) == 80 && sizeof(struct row) == 124, "ADR1 packet layout");
+               offsetof(struct packet, rows) == 84 && sizeof(struct row) == 124, "ADR1 packet layout");
 
 static uint32_t seed(uintptr_t address)
 {
@@ -116,7 +117,7 @@ static bool data_is(uintptr_t address, bool uncached, bool changed)
     return true;
 }
 
-static unsigned inspect(struct row *r)
+static unsigned inspect(struct row *r, uint32_t phase_origin)
 {
     unsigned flags = 0;
     const unsigned last = r->length - 1;
@@ -148,9 +149,11 @@ static unsigned inspect(struct row *r)
     const unsigned open_half = LIVE.stamp[1] - LIVE.stamp[0] - 1;
     const unsigned close_half = LIVE.stamp[4] - LIVE.stamp[3] - 1;
     const unsigned sync_half = LIVE.synced[1] - LIVE.synced[0] - 1;
+    const unsigned phase = accu_count_phase_unwrap(2 * (LIVE.stamp[2] % 3) + open_half,
+                                                   LIVE.stamp[2], phase_origin);
     r->drain = 2 * (LIVE.synced[0] - LIVE.stamp[5]) + sync_half - close_half;
     if (!accu_count_phase_cycles(LIVE.stamp, &r->clocks) ||
-        (2 * (LIVE.stamp[2] % 3) + open_half) % PHASES != r->phase ||
+        phase % PHASES != r->phase ||
         sync_half > 1 || r->drain < 2 || r->drain > 160)
         flags |= BAD_CLOCK;
     r->first_pre = LIVE.d_pre[0];
@@ -163,7 +166,7 @@ static unsigned inspect(struct row *r)
     return flags;
 }
 
-static void measure(struct row *r, unsigned pass, unsigned cell)
+static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_origin)
 {
     static const uint8_t lengths[SHAPES] = {1, 2, 4, 16};
     const unsigned shape = cell / PHASES;
@@ -176,10 +179,11 @@ static void measure(struct row *r, unsigned pass, unsigned cell)
     };
     patch(r->stride, r->gap);
     LIVE.length = r->length;
+    LIVE.prime = phase_origin;
     prepare(r);
     void (*const run)(const void *, struct live *, unsigned, unsigned) = (void *)ADR_CODE;
-    run((void *)ADR_DEMAND, &LIVE, r->stride, r->phase);
-    r->flags = inspect(r);
+    run((void *)ADR_DEMAND, &LIVE, r->stride, accu_count_phase_relative(r->phase, phase_origin));
+    r->flags = inspect(r, phase_origin);
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     memcpy(r->synced, LIVE.synced, sizeof r->synced);
     memcpy(r->edge, LIVE.edge, sizeof r->edge);
@@ -290,7 +294,8 @@ static void test(struct accu_result *result)
     }
     const unsigned start = TICKS_READ();
     PACKET = (struct packet){
-        .magic = MAGIC, .version = 1, .stride = sizeof(struct row), .expected = ROWS,
+        .magic = MAGIC, .version = 2, .stride = sizeof(struct row), .expected = ROWS,
+        .phase_origin = start,
         .elapsed = start, .cells = CELLS, .code = ADR_CODE, .loop = ADR_CODE + ADR_LOOP,
         .spacer = ADR_CODE + ADR_SPACER, .live = ADR_LIVE, .demand = ADR_DEMAND,
         .victim = ADR_VICTIM, .prime = ADR_PRIME,
@@ -316,7 +321,7 @@ static void test(struct accu_result *result)
                    Keep the plan on the runner's disjoint stack until the
                    assembly tag and Count observations are complete. */
                 struct row row;
-                measure(&row, pass, pass & 1 ? CELLS - 1 - i : i);
+                measure(&row, pass, pass & 1 ? CELLS - 1 - i : i, start);
                 PACKET.rows[PACKET.complete++] = row;
                 PACKET.flags |= row.flags;
             }

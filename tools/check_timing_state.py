@@ -11,6 +11,11 @@ from pathlib import Path
 MASK = 2**32 - 1
 
 
+def continuous_phase(stamp, half, origin=None):
+    """Return the modulo-six CPU phase with any single Count lap restored."""
+    return (2 * (stamp % 3) + half + 2 * (origin is not None and stamp < origin)) % 6
+
+
 def phase_cycles(stamps):
     """Recover CPU cycles from checked 3/5-cycle start and 3/3-cycle end reads.
 

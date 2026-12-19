@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 import struct
 
+from check_timing_state import continuous_phase
+
 HEADER = struct.Struct(">17I")
-ROWS = {1: struct.Struct(">40I"), 2: struct.Struct(">44I")}
+ROWS = {1: struct.Struct(">40I"), 2: struct.Struct(">44I"), 3: struct.Struct(">44I")}
 MASK = (1 << 32) - 1
 PATHS = (
     "lw-independent", "lw-immediate", "lw-spaced",
@@ -35,16 +37,20 @@ def decode(data):
     row_format = ROWS.get(version)
     if magic != 0x53525531 or row_format is None or stride != row_format.size or expected % CELLS or complete > expected:
         raise ValueError("unsupported SRU1 header")
-    if len(data) != HEADER.size + complete * stride:
+    header_size = HEADER.size + (4 if version == 3 else 0)
+    if len(data) != header_size + complete * stride:
         raise ValueError("invalid SRU1 packet size")
+    origin = struct.unpack_from(">I", data, HEADER.size)[0] if version == 3 else None
     rows = []
-    for ordinal, w in enumerate(row_format.iter_unpack(data[HEADER.size:])):
+    for ordinal, w in enumerate(row_format.iter_unpack(data[header_size:])):
         visit, cell = divmod(ordinal, CELLS)
         if visit & 1:
             cell = CELLS - 1 - cell
         if w[:4] != (visit, cell // 4, cell % 2, cell // 2 % 2):
             raise ValueError(f"invalid SRU1 row {ordinal}")
         stamp = w[8:14]
+        if origin is not None and not w[4] and w[6] != continuous_phase(stamp[2], w[2], origin) % 3:
+            raise ValueError(f"inconsistent SRU1 Count phase at row {ordinal}")
         rows.append(dict(
             visit=visit, path=PATHS[w[1]], half=w[2], cold=bool(w[3]), flags=w[4],
             clocks=w[5], phase=w[6], backing=w[7], computed_clocks=cpu_clocks(stamp),
@@ -52,14 +58,14 @@ def decode(data):
             ri=w[15:17], gpr=w[17:20], fpr=w[20:25], fcsr=w[25],
             i_pre=w[26:31], i_post=w[31:36], d_pre=w[36], d_post=w[37],
         ))
-        if version == 2:
+        if version >= 2:
             rows[-1].update(
                 edge=w[40:42], prime=w[42], anchored=bool(w[43]),
                 edge_age=(elapsed(w[41], stamp[2]), elapsed(w[40], stamp[2])) if w[43] else None,
             )
     return dict(
         magic="SRU1", version=version, expected=expected, complete=complete, flags=flags, elapsed=duration,
-        sha256=sha256(data).hexdigest(), rows=rows,
+        sha256=sha256(data).hexdigest(), phase_origin=origin, rows=rows,
         **dict(zip(("code", "body", "demand", "scratch", "fcsr", "vi_control", "vi_h", "vi_v", "before", "after"), setup)),
     )
 

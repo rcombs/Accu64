@@ -34,12 +34,13 @@ def decode(data):
     magic, version, stride, expected, complete, flags, duration, *setup = HEADER.unpack_from(data)
     cells = setup[-1]
     phases, remainder = divmod(cells, len(WINDOWS) * FORMS * 2)
-    if ((magic, version, stride) != (0x4c525331, 1, ROW.size)
+    if (magic != 0x4c525331 or version not in (1, 2) or stride != ROW.size
             or phases not in (2, 6) or remainder or expected not in (cells, 2 * cells)):
         raise ValueError("unsupported LRS1 header")
     if complete > expected or len(data) != HEADER.size + complete * stride:
         raise ValueError("invalid LRS1 packet size")
     rows = []
+    first_count = None
     for i, r in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         if r[:6] != coordinates(i, cells, phases):
             raise ValueError(f"invalid LRS1 row {i}")
@@ -51,6 +52,10 @@ def decode(data):
                  and elapsed(stamp[0], stamp[2]) == 4 and elapsed(stamp[3], stamp[5]) == 3)
         count = elapsed(stamp[2], stamp[3])
         age = (elapsed(r[16], stamp[2]), elapsed(r[15], stamp[2])) if r[21] else None
+        if first_count is None:
+            first_count = stamp[2]
+        observed_phase = (2 * (stamp[2] % 3) + opening_half) % 6 if valid else None
+        continuous_phase = (observed_phase + 2 * (stamp[2] < first_count)) % 6 if valid else None
         rows.append(dict(
             visit=visit, window=WINDOWS[window], op=OPS[op], gap=gap, cold=bool(cold), phase=phase,
             records=32 if window >= 2 else 1, recurrence=int(window == 3),
@@ -59,17 +64,17 @@ def decode(data):
             prime_value=r[24], backing_hash=r[25], first_pre=r[26:28], first_post=r[28:30],
             last_pre=r[30:32], last_post=r[32:34], i_pre=r[34:39], i_post=r[39:44],
             computed_clocks=(2 * count + closing_half - opening_half) if valid else None,
-            observed_phase=(2 * (stamp[2] % 3) + opening_half) % 6 if valid else None,
+            observed_phase=observed_phase, continuous_phase=continuous_phase,
         ))
     names = ("code", "body", "backedge", "demand", "alias", "resident", "prime", "scratch",
              "vi_control", "vi_h", "vi_v", "before", "after", "cells")
-    return dict(magic="LRS1", expected=expected, complete=complete, flags=flags, elapsed=duration,
+    return dict(magic="LRS1", version=version, expected=expected, complete=complete, flags=flags, elapsed=duration,
                 sha256=sha256(data).hexdigest(), rows=rows, **dict(zip(names, setup)))
 
 
 def intersection(cohort):
     ages = [row["edge_age"] for row in cohort]
-    if all(ages) and len({row["observed_phase"] for row in cohort}) == 1:
+    if all(ages) and len({row["continuous_phase"] for row in cohort}) == 1:
         lo, hi = max(a[0] for a in ages), min(a[1] for a in ages)
         if lo <= hi:
             return (lo, hi)
@@ -127,7 +132,8 @@ def main():
     opts = args.parse_args()
     packet = decode(opts.raw.read_bytes())
     packet.update(comparisons(packet))
-    invalid = any(r["clocks"] != r["computed_clocks"] or r["phase"] != r["observed_phase"] or r["flags"]
+    phase_field = "continuous_phase" if packet["version"] == 2 else "observed_phase"
+    invalid = any(r["clocks"] != r["computed_clocks"] or r["phase"] != r[phase_field] or r["flags"]
                   for r in packet["rows"])
     if not opts.rows:
         del packet["rows"]

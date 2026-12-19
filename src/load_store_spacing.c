@@ -125,7 +125,7 @@ static bool tag_is(uint32_t raw, uintptr_t address, uint32_t state)
     return (raw & 0x0fffffc0u) == (((address & 0x1ffff000u) >> 4) | state);
 }
 
-static unsigned inspect(struct row *r, unsigned count)
+static unsigned inspect(struct row *r, unsigned count, uint32_t phase_origin)
 {
     unsigned flags = 0;
     uint32_t sum = 0, hash = 2166136261u;
@@ -167,8 +167,9 @@ static unsigned inspect(struct row *r, unsigned count)
         flags |= BAD_DATA;
     r->backing_hash = hash;
     const uint32_t half = LIVE.stamp[1] - LIVE.stamp[0] - 1;
+    const unsigned phase = accu_count_phase_unwrap(2 * (LIVE.stamp[2] % 3) + half, LIVE.stamp[2], phase_origin);
     if (!accu_count_phase_cycles(LIVE.stamp, &r->clocks) ||
-        (2 * (LIVE.stamp[2] % 3) + half) % 6 != r->phase ||
+        phase % 6 != r->phase ||
         LIVE.ordered - LIVE.stamp[5] > 64)
         flags |= BAD_CLOCK;
     if (!(LIVE.ri[0] & 0x20000u) || ((LIVE.ri[0] ^ LIVE.ri[1]) & ~0x10000u))
@@ -326,7 +327,7 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, offsetof(struct packet, rows));
     PACKET.magic = MAGIC;
-    PACKET.version = 1;
+    PACKET.version = 2;
     PACKET.stride = sizeof(struct row);
     PACKET.expected = ROWS;
     PACKET.elapsed = start;
@@ -354,6 +355,7 @@ static void test(struct accu_result *result)
         accu_install_code((void *)LRS_CODE, lrs_image, LRS_CODE_BYTES);
         seed_backing();
         unsigned previous = CELLS;
+        uint32_t phase_origin = 0;
         for (unsigned pass = 0; pass < REPEATS; ++pass) {
             for (unsigned i = 0; i < CELLS; ++i) {
                 const unsigned cell = pass & 1 ? CELLS - 1 - i : i;
@@ -367,9 +369,19 @@ static void test(struct accu_result *result)
                 const unsigned count = records(r->window);
                 prepare(count);
                 LIVE.cold = r->cold;
+                /* Allow the warmed setup and bounded RI edge poll to finish
+                   before Count wraps. On the far side, 2 * 2^32 contributes
+                   two modulo six, so ask the gate for four more CPU clocks. */
+                uint32_t now;
+                do {
+                    now = TICKS_READ();
+                } while (now >= UINT32_MAX - TICKS_FROM_MS(3));
+                if (PACKET.complete == 1)
+                    phase_origin = now;
+                const unsigned issue_phase = r->phase + (now < phase_origin ? 4 : 0);
                 ((void (*)(const uint32_t *, struct live *, unsigned, unsigned))LRS_CODE)
-                    ((void *)LRS_DEMAND, &LIVE, count, r->phase);
-                r->flags = inspect(r, count);
+                    ((void *)LRS_DEMAND, &LIVE, count, issue_phase);
+                r->flags = inspect(r, count, phase_origin);
                 PACKET.flags |= r->flags;
                 memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
                 r->ordered = LIVE.ordered;

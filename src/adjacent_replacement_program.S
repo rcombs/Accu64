@@ -69,6 +69,8 @@ adr_image:
     lui     $t0,ADR_PRIME >> 16
     ori     $t0,$t0,ADR_PRIME & 0xffff
     lw      $s3,0($t0)
+    /* The primer output slot holds the cohort origin until close. */
+    lw      $t8,ADR_PRIMED($a1)
     mfc0    $t6,$9
 1:  subu    $t6,$t6,$s1
     sltiu   $t6,$t6,ADR_EDGE_AGE
@@ -77,7 +79,7 @@ adr_image:
     lw      $v1,ADR_LENGTH($a1)
     lui     $t9,ADR_CODE >> 16
     ori     $t9,$t9,(ADR_CODE + ADR_PAD + 20) & 0xffff
-    accu_count_phase_jump
+    accu_count_phase_jump $t8
 
     .org adr_image + ADR_PAD
     .rept 5

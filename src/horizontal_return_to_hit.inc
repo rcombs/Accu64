@@ -68,6 +68,7 @@ _Static_assert(sizeof RHT_WORK == RHT_LIVE_BYTES && RHT_LIVE_BYTES <= ACCU_load_
 ACCU_SCRATCH_BEFORE(timed_scanout, probe_packet);
 
 extern const uint32_t rht_image[], rht_end[];
+extern const uint32_t rht_epoch_image[], rht_epoch_end[];
 static volatile uint32_t *const rht_vi = (void *)0xa4400000u;
 static volatile const uint32_t *const rht_ri = (void *)0xa4700010u;
 
@@ -214,7 +215,7 @@ static unsigned rht_backing(struct rht_row *r)
     return flags;
 }
 
-static unsigned rht_inspect(struct rht_row *r)
+static unsigned rht_inspect(struct rht_row *r, uint32_t phase_origin)
 {
     const struct rht_sample *const s = &r->s;
     unsigned flags = 0;
@@ -237,8 +238,9 @@ static unsigned rht_inspect(struct rht_row *r)
         s->prime[2] != LRS_PRIME_WORD)
         flags |= BAD_DATA;
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
+    const unsigned phase = accu_count_phase_unwrap(2 * (s->stamp[2] % 3) + half, s->stamp[2], phase_origin);
     if (!accu_count_phase_cycles(s->stamp, &r->clocks) ||
-        (2 * (s->stamp[2] % 3) + half) % 6 != r->phase ||
+        phase % 6 != r->phase ||
         s->ordered - s->stamp[5] > 64)
         flags |= BAD_CLOCK;
     if (r->op == RHT_FIRST_ONLY) {
@@ -345,17 +347,22 @@ static bool rht_score_pair(struct accu_result *result, const struct rht_row *con
     return true;
 }
 
-static bool rht_measure(struct rht_row *r)
+static bool rht_measure(struct rht_row *r, uint32_t phase_origin)
 {
     RHT_WORK.line = r->line;
     RHT_WORK.seed = r->demand + (r->cold ? LRS_ALIAS : 0);
+    /* 2 * 2^32 is two modulo six. Gate relative to one Count
+       origin so the same raw phase does not select a different RCP
+       residue on the far side of a wrap. */
+    RHT_WORK.s.prime[2] = phase_origin;
+    const unsigned phase = accu_count_phase_relative(r->phase, phase_origin);
     r->ri[0] = *rht_ri;
     const unsigned completed = ((unsigned (*)(const void *, struct rht_live *, const void *, unsigned))LRS_CODE)
-        ((const void *)r->demand, &RHT_WORK, (const void *)RHT_HIT, r->phase);
+        ((const void *)r->demand, &RHT_WORK, (const void *)RHT_HIT, phase);
     r->ri[1] = *rht_ri;
     if (completed) {
         r->s = RHT_WORK.s;
-        r->flags = rht_inspect(r);
+        r->flags = rht_inspect(r, phase_origin);
     } else {
         memset(&r->s, 0, sizeof r->s);
         r->s.edge[1] = RHT_WORK.s.edge[1];
@@ -366,7 +373,7 @@ static bool rht_measure(struct rht_row *r)
     return completed;
 }
 
-static const struct rht_row *rht_recover_row(const struct rht_row *original)
+static const struct rht_row *rht_recover_row(const struct rht_row *original, uint32_t phase_origin)
 {
     const unsigned index = RHT_REPORT.complete - RHT_ROWS;
     if (index == RHT_EXTRA_ROWS || (!(index % RHT_LINES_PER_FIELD) && !rht_wait_line(0))) {
@@ -379,10 +386,11 @@ static const struct rht_row *rht_recover_row(const struct rht_row *original)
     r->line = RHT_LINE_BASE + 4 * (index % RHT_LINES_PER_FIELD);
     r->clocks = r->first_clocks = 0;
     rht_install_slots(r);
-    return rht_measure(r) && !r->flags ? r : NULL;
+    return rht_measure(r, phase_origin) && !r->flags ? r : NULL;
 }
 
-static bool rht_recover_pair(struct accu_result *result, const struct rht_row *r, unsigned repeats)
+static bool rht_recover_pair(struct accu_result *result, const struct rht_row *r, unsigned repeats,
+                             uint32_t phase_origin)
 {
     if (repeats != RHT_REPEATS || r->mode != RHT_VISIBLE)
         return false;
@@ -402,7 +410,7 @@ static bool rht_recover_pair(struct accu_result *result, const struct rht_row *r
             const unsigned size = r->op == RHT_FIRST_ONLY ? 2 : 4;
             for (unsigned i = 0; i < size; ++i) {
                 const unsigned member = r->visit ? i : size - i - 1;
-                const struct rht_row *const sample = rht_recover_row(group[member]);
+                const struct rht_row *const sample = rht_recover_row(group[member], phase_origin);
                 if (!sample)
                     return false;
                 group[member] = sample;
@@ -414,7 +422,7 @@ static bool rht_recover_pair(struct accu_result *result, const struct rht_row *r
     return false;
 }
 
-static void rht_score(struct accu_result *result, unsigned repeats)
+static void rht_score(struct accu_result *result, unsigned repeats, uint32_t phase_origin)
 {
     bool matched[RHT_MODES][RHT_REPEATS][RHT_FORMS] = {0};
     /* VR4300 §3.2.1 and §4.6 separate a structural cache interlock
@@ -434,7 +442,7 @@ static void rht_score(struct accu_result *result, unsigned repeats)
                 const struct rht_row *const r = &RHT_REPORT.rows[(mode * repeats + visit) * RHT_CELLS];
                 const struct rht_row *const arm = rht_at(r, repeats, mode, form, false);
                 if (rht_needs_pair(arm) && !matched[mode][visit][form] &&
-                    !rht_recover_pair(result, arm, repeats)) {
+                    !rht_recover_pair(result, arm, repeats, phase_origin)) {
                     RHT_REPORT.flags |= BAD_EDGE;
                     accu_exact(result, RHT_REPORT.flags, 0);
                     return;
@@ -476,13 +484,13 @@ static void rht_run(struct accu_result *result, unsigned repeats)
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(rht_capture);
     RHT_REPORT.before = accu_refresh_devices_busy();
-    if (RHT_REPORT.before || 4 * (rht_end - rht_image) != LRS_CODE_BYTES || !rht_configure(RHT_FB)) {
+    if (RHT_REPORT.before || 4 * (rht_epoch_end - rht_epoch_image) != LRS_CODE_BYTES || !rht_configure(RHT_FB)) {
         RHT_REPORT.flags = BAD_SETUP;
         goto done;
     }
 
     rht_prepare(RHT_FB);
-    accu_install_code((void *)LRS_CODE, rht_image, LRS_CODE_BYTES);
+    accu_install_code((void *)LRS_CODE, rht_epoch_image, LRS_CODE_BYTES);
     for (unsigned mode = 0; mode < RHT_MODES; ++mode) {
         if (!rht_video(mode, RHT_REPORT.video[mode])) {
             RHT_REPORT.flags |= BAD_SETUP;
@@ -502,7 +510,7 @@ static void rht_run(struct accu_result *result, unsigned repeats)
                 rht_select(r, mode, visit, i);
                 if (!(i % RHT_GROUP))
                     rht_install_slots(r);
-                if (!rht_measure(r))
+                if (!rht_measure(r, start))
                     goto done;
             }
         }
@@ -516,7 +524,7 @@ done:
         RHT_REPORT.flags |= BAD_DEVICE;
     accu_exact(result, RHT_REPORT.flags, 0);
     if (!RHT_REPORT.flags && RHT_REPORT.complete == RHT_REPORT.count) {
-        rht_score(result, repeats);
+        rht_score(result, repeats, start);
         if (RHT_REPORT.version == 2 && (RHT_REPORT.after = accu_refresh_devices_busy())) {
             RHT_REPORT.flags |= BAD_DEVICE;
             accu_exact(result, RHT_REPORT.flags, 0);

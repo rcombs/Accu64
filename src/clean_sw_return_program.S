@@ -93,6 +93,7 @@ csw_image:
     lui     $t3,0x2000
     or      $t3,$a0,$t3
     lw      $v1,CSW_PRIME($t3)
+    move    $t8,$a2
     lui     $a2,CSW_CODE>>16
     ori     $a2,$a2,(CSW_CODE & 0xffff)+(.Lreport-csw_image)
     li      $t9,CSW_CODE+CSW_PAD+20
@@ -101,7 +102,7 @@ csw_image:
     sltiu   $t6,$t6,CSW_AGE
     bnez    $t6,5b
      mfc0   $t6,$9
-    accu_count_phase_jump
+    accu_count_phase_jump $t8
 
 .Lreport:
     sw      $t3,CSW_STAMP($a1)

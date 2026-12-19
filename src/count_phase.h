@@ -4,6 +4,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* Restore the two-CPU-clock residue of a Count lap before reducing the
+ * phase modulo three or six. Use free-running Count for less than one lap. */
+static inline unsigned accu_count_phase_unwrap(unsigned raw_phase, uint32_t stamp, uint32_t origin)
+{
+    return raw_phase + 2u * (stamp < origin);
+}
+
+/* Convert a phase label into the goal for a gate based on Count - origin. */
+static inline unsigned accu_count_phase_relative(unsigned phase, uint32_t origin)
+{
+    return (phase + 6u - 2u * (origin % 3u)) % 6u;
+}
+
 /* Count reads spaced 3/5 CPU cycles before the window and 3/3 afterward.
  * Unsigned differences handle Count wrap. Reject inconsistent timestamp
  * spacing instead of manufacturing a sub-Count measurement. */

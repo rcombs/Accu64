@@ -15,9 +15,10 @@
     subu    $t7,$t7,$t3
     .endm
 
-    /* a3 carries the desired phase. t9 points just past five NOPs
-       followed by a branch and delay slot into the Count triplet. */
-    .macro accu_count_phase_jump
+    /* a3 carries the desired phase relative to anchor, or raw Count
+       when omitted. t9 points just past five NOPs followed by a
+       branch and delay slot into the Count triplet. */
+    .macro accu_count_phase_jump anchor=
     /* The two Count reads are three CPU clocks apart. Compute the phase
        of the second read and select 0..5 further clocks. The fixed path
        from that read to the final opening read spans 54 clocks. */
@@ -25,10 +26,17 @@
     nop
     nop
     mfc0    $t7,$9
+    .ifnb \anchor
+    nop
+    ori     $t3,$zero,2
+    subu    $t6,$t7,$t6
+    subu    $t7,$t7,\anchor
+    .else
     nop
     nop
     subu    $t6,$t7,$t6
     ori     $t3,$zero,2
+    .endif
     subu    $t6,$t3,$t6
     fold    16,0xffff
     fold    8,0xff

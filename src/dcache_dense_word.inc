@@ -153,7 +153,10 @@ static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t sca
     dws_seed(victim, original, 1);
     live->lines = lines;
     live->age = dws_ages[r->phase];
-    live->anchor = full ? DWS_ANCHOR_LINE : 0;
+    /* The compact late 1,024-line pair is sensitive to the chosen
+       scanline. Match both visits to the sparse control's half-line. */
+    const unsigned anchor = full ? DWS_ANCHOR_LINE : lines == 1024 && r->phase ? DWS_MIN_BEAM : 0;
+    live->anchor = anchor;
     live->witness = (uintptr_t)UncachedAddr(witness);
     struct devices before, after;
     sample_devices(&before);
@@ -182,7 +185,7 @@ static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t sca
     const struct dws_sample *const c = &r->sample;
     const uint32_t run = c->close - c->open;
     if (c->beam != c->previous + 2 || c->beam < DWS_MIN_BEAM || c->beam > DWS_MAX_BEAM ||
-        (full && c->beam != DWS_ANCHOR_LINE) || c->edge_hi - c->edge_lo > 128 ||
+        (anchor && c->beam != anchor) || c->edge_hi - c->edge_lo > 128 ||
         c->open - c->edge_hi < c->age || c->open - c->edge_hi > c->age + 16 ||
         !run || run >= 250000 || c->sync - c->close > 256 ||
         c->end_hi - c->end_lo > 128 || c->ordered - c->sync > 512 ||

@@ -201,7 +201,7 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485335, OVERLONG_COMPACT_MAGIC = 0x4f484337 }; /* OHS5 / OHC7 */
+enum { OVERLONG_MAGIC = 0x4f485335, OVERLONG_COMPACT_MAGIC = 0x4f484338 }; /* OHS5 / OHC8 */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
@@ -217,8 +217,10 @@ static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
 } overlong_compact[] = {
-    {256, 984, CLEAN}, {280, 988, CLEAN}, {304, 996, CLEAN}, {328, 1000, CLEAN},
-    {352, 1004, CLEAN}, {HALF_LINE, 992, CLEAN}, {412, 1008, CLEAN},
+    /* The line/age crossover found earlier service on 304, 352 and 412.
+     * Keep the line spacing for cache preparation within one field. */
+    {256, 984, CLEAN}, {280, 988, CLEAN}, {304, 984, CLEAN}, {328, 1000, CLEAN},
+    {352, 984, CLEAN}, {HALF_LINE, 992, CLEAN}, {412, 984, CLEAN},
     {440, 472, DIRTY}, {468, 1012, CLEAN}, {496, 232, WARM},
 };
 enum {

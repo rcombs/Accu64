@@ -381,6 +381,29 @@ __attribute__((cold)) static void wrap_trial(struct wrap_run *r, bool fullsync)
     dma_barrier();
 }
 
+static bool finish_wrap_rsp(void)
+{
+    /* A CPU HALT in the delay slot can keep the loop's redirect across
+     * an SP_PC write. Run through a BREAK before returning IMEM to the
+     * caller. The old redirect and the new entry both land at SP_CODE. */
+    *sp_status = SP_WSTATUS_SET_HALT;
+    dma_barrier();
+    sp_imem[SP_CODE / 4] = 0;
+    sp_imem[SP_CODE / 4 + 1] = 0;
+    sp_imem[SP_CODE / 4 + 2] = 0x0000000d; /* BREAK */
+    *sp_pc = SP_CODE;
+    dma_barrier();
+    *sp_status = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
+                 SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_INTR_BREAK;
+    const uint32_t stopped = SP_STATUS_HALTED | SP_STATUS_BROKE;
+    const uint32_t start = TICKS_READ();
+    while ((*sp_status & stopped) != stopped) {
+        if (TICKS_READ() - start >= TICKS_FROM_MS(10))
+            return false;
+    }
+    return *sp_pc == SP_CODE + 12 && !(*mi_interrupt & 1u);
+}
+
 __attribute__((cold)) static void wrapped_fullsync(struct accu_result *result)
 {
     for (unsigned i = 0; i < 2; ++i)
@@ -400,9 +423,10 @@ __attribute__((cold)) static void wrapped_fullsync(struct accu_result *result)
     if (!(wrap_runs[0].failed & 128))
         wrap_trial(&wrap_runs[1], false);
 
+    const bool stopped = finish_wrap_rsp();
     wrap_restore();
     accu_exact(result, wrap_runs[0].failed | (wrap_runs[1].failed << 8) |
-               ((uint32_t)!wrap_restored << 16), 0);
+               ((uint32_t)!wrap_restored << 16) | ((uint32_t)!stopped << 17), 0);
 }
 
 __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *chunk,

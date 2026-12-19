@@ -27,6 +27,7 @@ struct row {
 struct packet {
     uint32_t magic, version, stride, expected, complete, flags, elapsed;
     uint32_t code, body, demand, scratch, fcsr, vi_control, vi_h, vi_v, before, after;
+    uint32_t phase_origin;
     struct row rows[ROWS];
 };
 #define LIVE (*(struct live *)ACCU_SCRATCH(cop1_zero_live))
@@ -43,7 +44,7 @@ _Static_assert(SRU_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                sizeof(struct live) == SRU_LIVE_BYTES && offsetof(struct live, gpr) == SRU_GPR &&
                offsetof(struct live, i_pre) == SRU_IPRE && offsetof(struct live, saved_tag) == SRU_SAVED_TAG &&
                offsetof(struct live, edge) == SRU_EDGE && offsetof(struct live, anchored) == SRU_ANCHORED &&
-               sizeof(struct row) == 176 && offsetof(struct packet, rows) == 68 &&
+               sizeof(struct row) == 176 && offsetof(struct packet, rows) == 72 &&
                sizeof PACKET <= ACCU_probe_packet_BYTES, "Single-refill scratch and packet layout");
 
 extern const uint32_t sru_image[];
@@ -89,7 +90,7 @@ static bool tag_is(uint32_t raw, uintptr_t address, uint32_t state)
     return (raw & 0x0fffffc0u) == (((address & 0x1ffff000u) >> 4) | state);
 }
 
-static unsigned inspect(struct row *r)
+static unsigned inspect(struct row *r, uint32_t phase_origin)
 {
     const struct live *const s = &r->live;
     const bool fp = is_fp_load(r->path), arithmetic = r->path >= MOVE_BEFORE;
@@ -119,11 +120,12 @@ static unsigned inspect(struct row *r)
         flags |= BAD_DEVICE;
     if (!s->anchored || s->stamp[2] - s->edge[1] < SRU_EDGE_AGE)
         flags |= BAD_ANCHOR;
-    r->phase = (2 * (s->stamp[2] % 3) + r->half) % 3;
+    r->phase = accu_count_phase_unwrap(2 * (s->stamp[2] % 3) + r->half,
+                                      s->stamp[2], phase_origin) % 3;
     return flags;
 }
 
-static void measure(struct row *r, unsigned pass, unsigned cell)
+static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_origin)
 {
     r->pass = pass;
     r->path = cell / (STATES * HALVES);
@@ -135,7 +137,7 @@ static void measure(struct row *r, unsigned pass, unsigned cell)
     ((void (*)(const uint32_t *, struct live *, unsigned, unsigned))SRU_CODE)
         ((void *)SRU_DEMAND, &LIVE, r->cold, r->half);
     r->live = LIVE;
-    r->flags = inspect(r);
+    r->flags = inspect(r, phase_origin);
 }
 
 static const struct row *cell_at(unsigned pass, unsigned path, unsigned cold, unsigned half)
@@ -224,10 +226,11 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, offsetof(struct packet, rows));
     PACKET.magic = MAGIC;
-    PACKET.version = 2;
+    PACKET.version = 3;
     PACKET.stride = sizeof(struct row);
     PACKET.expected = ROWS;
     PACKET.elapsed = start;
+    PACKET.phase_origin = start;
     PACKET.code = SRU_CODE;
     PACKET.body = SRU_CODE + SRU_BODY_OFF;
     PACKET.demand = SRU_DEMAND;
@@ -254,7 +257,7 @@ static void test(struct accu_result *result)
         for (unsigned pass = 0; pass < PASSES; ++pass) {
             for (unsigned i = 0; i < CELLS; ++i) {
                 struct row *const r = &PACKET.rows[PACKET.complete++];
-                measure(r, pass, pass & 1 ? CELLS - 1 - i : i);
+                measure(r, pass, pass & 1 ? CELLS - 1 - i : i, start);
                 PACKET.flags |= r->flags;
             }
         }

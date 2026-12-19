@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import struct
 
+from check_timing_state import continuous_phase
+
 
 HEADER = struct.Struct(">22I")
 ROW = struct.Struct(">27I")
@@ -18,25 +20,32 @@ def decode(raw):
     (magic, version, stride, complete, flags, elapsed, code, body, demand, alias, prime,
      lines, phases, visits, control, h_start, v_start, h_sync, v_sync, leap,
      busy_start, busy_end) = HEADER.unpack_from(raw)
-    if (magic, version, stride, lines, phases, visits) != (0x43535731, 1, ROW.size, 32, 6, 2):
+    if (magic, stride, lines, phases, visits) != (0x43535731, ROW.size, 32, 6, 2) or version not in (1, 2):
         raise ValueError("Unknown CSW1 layout")
     order = list(product(range(len(FORMS)), range(phases), range(2)))
     expected = [(visit, *cell) for visit in range(visits)
                 for cell in (reversed(order) if visit else order)]
-    if complete > len(expected) or HEADER.size + ROW.size * complete != len(raw):
+    header_size = HEADER.size + (4 if version == 2 else 0)
+    if complete > len(expected) or header_size + ROW.size * complete != len(raw):
         raise ValueError("Invalid CSW1 packet length")
+    origin = struct.unpack_from(">I", raw, HEADER.size)[0] if version == 2 else None
 
     rows = []
-    for index, fields in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, fields in enumerate(ROW.iter_unpack(raw[header_size:])):
         visit, form, phase, cold, row_flags, cycles = fields[:6]
         if (visit, form, phase, cold) != expected[index]:
             raise ValueError(f"Unexpected CSW1 visit at row {index}")
+        stamp = fields[6:12]
+        half = ((stamp[1] - stamp[0]) & 0xffffffff) - 1
+        if origin is not None and not row_flags and continuous_phase(stamp[2], half, origin) != phase:
+            raise ValueError(f"Inconsistent CSW1 Count phase at row {index}")
         rows.append(dict(visit=visit, form=form, phase=phase, cold=cold, flags=row_flags,
-                         cycles=cycles, stamp=fields[6:12], ordered=fields[12],
+                         cycles=cycles, stamp=stamp, ordered=fields[12],
                          edge=fields[13:15], beam=fields[15:17], ri=fields[17:19],
                          prime=fields[19], control=fields[20], first_tag=fields[21:23],
                          last_tag=fields[23:25], backing_hashes=fields[25:27]))
     return dict(complete=complete, expected=len(expected), flags=flags, elapsed_count=elapsed,
+                version=version, phase_origin=origin,
                 code=code, body=body, demand=demand, alias=alias, prime=prime,
                 lines=lines, vi=dict(control=control, h_start=h_start, v_start=v_start,
                                       h_sync=h_sync, v_sync=v_sync, leap=leap),

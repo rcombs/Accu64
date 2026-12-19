@@ -27,7 +27,7 @@
     .endr
     .endm
 
-    .macro rht_worker name,end,pre=0
+    .macro rht_worker name,end,pre=0,phased=0
     .balign 32
     .globl \name, \end
 \name:
@@ -136,6 +136,7 @@
     mtc1    $t0,$f6
     li      $v0,LRS_STORE_WORD
     li      $v1,LRS_RESIDENT
+    .if !\phased
     addiu   $t0,$s4,RHT_EDGE_AGE
 4:  mfc0    $t3,$9
     subu    $t3,$t3,$t0
@@ -144,6 +145,19 @@
     li      $t0,RHT_SENTINEL
     li      $t9,LRS_CODE+LRS_PAD_OFF+20
     accu_count_phase_jump
+    .else
+    addiu   $t8,$s4,RHT_EDGE_AGE
+4:  mfc0    $t3,$9
+    subu    $t3,$t3,$t8
+    bltz    $t3,4b
+     nop
+    /* Reuse the sentinel already in t0. Read the caller's Count
+       origin from the primer output slot before the phase gate. */
+    lw      $t8,RHT_PRIME+8($a1)
+    nop
+    li      $t9,LRS_CODE+LRS_PAD_OFF+20
+    accu_count_phase_jump $t8
+    .endif
 
     .org \name+LRS_PAD_OFF
     .rept 5
@@ -269,4 +283,5 @@
 
     rht_worker rht_image,rht_end
     rht_worker rpb_image,rpb_end,1
+    rht_worker rht_epoch_image,rht_epoch_end,0,1
     .set pop

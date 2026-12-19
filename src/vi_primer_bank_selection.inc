@@ -78,7 +78,7 @@ static unsigned rpb_measure(struct rpb_row *row)
     }
     r->s = RHT_WORK.s;
     memcpy(row->pre, RPB_WORK.pre, sizeof row->pre);
-    unsigned flags = rht_inspect(r);
+    unsigned flags = rht_inspect(r, 0);
     if (row->pre[2] != LRS_PRIME_WORD)
         flags |= BAD_DATA;
     if (row->pre[1] - row->pre[0] > 100 || (int32_t)(r->s.edge[0] - row->pre[1]) < 0 ||

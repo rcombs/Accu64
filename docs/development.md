@@ -527,6 +527,15 @@ interval to check that the visit falls within the qualified window. Equal
 programmed delays or equal low CP0 Count bits alone do not establish equal
 VI, refresh, or device phase.
 
+CP0 Count rolls over about every 92 seconds on the NTSC CPU. Unsigned
+subtraction measures elapsed Count across a rollover. Reducing a raw
+stamp modulo three or six can still rotate the device phase by two CPU
+clocks. For a cohort shorter than one free-running Count lap, use the
+same Count origin for each phase gate and for the grade. The shared
+assembly Count phase gate accepts an origin, and `accu_count_phase_unwrap` in
+`src/count_phase.h` applies the carry to raw phase stamps. Compare the
+controls with Count near rollover when pairing visits by phase.
+
 For paired grades, compare visits that satisfy the same qualified phase
 window and propagate timestamp uncertainty through the contrast. When polling
 for completion, retain the last negative and first positive reads. If a
