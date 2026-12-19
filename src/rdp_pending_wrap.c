@@ -20,11 +20,12 @@ static const struct accu_parameter_alias aliases_1431[] = {
 
 static const struct accu_parameter_range ranges_1431[] = {
     {0x20, 0x30, 4, "Scope"},
+    {RPW_FIXED_OBSERVER, RPW_FIXED_OBSERVER, 1, "Fixed 192-Count observer"},
 };
 
 static const struct accu_parameters parameters_1431 = {
     .ranges = ranges_1431,
-    .range_count = 1,
+    .range_count = sizeof ranges_1431 / sizeof *ranges_1431,
     .aliases = aliases_1431,
     .alias_count = 2
 };

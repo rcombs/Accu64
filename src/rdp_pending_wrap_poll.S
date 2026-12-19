@@ -23,7 +23,7 @@
 1:
     .endm
 
-    .macro observer name,layout,step,cadence=0
+    .macro observer name,layout,step,cadence=0,walk=0
     .globl \name
     .type \name,@object
 \name:
@@ -54,6 +54,10 @@
     sd      $fp,RPW_SAVED_FP($s3)
     lw      $fp,RPW_SNAPSHOT($s3)
     sw      $sp,RPW_STACK($s3)
+    .endif
+    .if \walk
+    sd      $fp,RPW_SAVED_FP($s3)
+    move    $fp,$zero
     .endif
 
     /* Wait in a register-only loop during the late interval. Prime the
@@ -187,8 +191,20 @@ accu_rdp_pending_wrap_cadence_toggle:
     /* Reserve fixed time for the first snapshot and any event records.
        Resume at the next planned slot instead of doing catch-up polls. */
     or      $t9,$a2,$a3
+    .if \walk
+    /* Seven 193-Count steps and one 185-Count step walk the phase
+       without changing the average period or the observation count per cycle. */
+    addiu   $fp,$fp,1
+    andi    $t0,$fp,7
+    sltiu   $t0,$t0,1
+    sll     $t0,$t0,3
+    addiu   $s2,$s2,RPW_STEP+1
+    beqz    $t9,3f
+     subu   $s2,$s2,$t0
+    .else
     beqz    $t9,3f
      addiu  $s2,$s2,\step
+    .endif
     addiu   $s2,$s2,RPW_RECORD_PAUSE
 3:  li      $v0,RPW_LIMIT
     sltu    $v0,$s2,$v0
@@ -208,6 +224,9 @@ accu_rdp_pending_wrap_cadence_toggle:
     .endif
     ld      $fp,RPW_SAVED_FP($s3)
     .endif
+    .if \walk
+    ld      $fp,RPW_SAVED_FP($s3)
+    .endif
     ld      $s0,0($s3)
     ld      $s1,8($s3)
     ld      $s2,16($s3)
@@ -225,6 +244,7 @@ accu_rdp_pending_wrap_cadence_toggle:
     observer accu_rdp_pending_wrap_poll,0,RPW_STEP
     observer accu_rdp_pending_wrap_layout,1,RPW_LAYOUT_STEP
     observer accu_rdp_pending_wrap_cadence,1,RPW_LAYOUT_STEP,1
+    observer accu_rdp_pending_wrap_walk,0,RPW_STEP,0,1
 
     .section .rodata.accu64.after_scopes.final.5.pending_wrap_word,"a",@progbits
     .balign RPW_ICACHE_LINE

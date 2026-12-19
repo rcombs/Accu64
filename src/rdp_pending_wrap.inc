@@ -192,6 +192,8 @@ _Static_assert(offsetof(struct rdp_pending_wrap_report, late) == 17056 &&
                sizeof report == 18148 && sizeof packet == 18432, "USB packet layout");
 
 extern const uint32_t accu_rdp_pending_wrap_poll[RPW_CODE_BYTES / 4];
+extern const uint32_t accu_rdp_pending_wrap_walk[RPW_CODE_BYTES / 4];
+enum { RPW_FIXED_OBSERVER = 0x34, RPW_WALK_VERSION = 7 };
 extern const uint32_t accu_rdp_pending_wrap_layout[RPW_CODE_BYTES / 4];
 extern const uint32_t accu_rdp_pending_wrap_cadence[RPW_CODE_BYTES / 4];
 extern const uint32_t accu_rdp_pending_wrap_cadence_toggle[];
@@ -373,6 +375,7 @@ static bool sp_break(struct trial *r)
 static void install_observer(void)
 {
     const uint32_t *const template = report.version == 5 ? accu_rdp_pending_wrap_cadence :
+        report.version == RPW_WALK_VERSION ? accu_rdp_pending_wrap_walk :
         accu_pending_wrap_profile ? accu_rdp_pending_wrap_layout : accu_rdp_pending_wrap_poll;
     void *const code = ACCU_SCRATCH(pending_wrap_code);
     volatile uint32_t *words = UncachedAddr(code);
@@ -763,15 +766,17 @@ static void test(struct accu_result *result, bool late)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const uint32_t selection = accu_test_argument();
+    const bool fixed = selection == RPW_FIXED_OBSERVER;
     const bool retention = !late && selection == ACCU_WRAP_WORD_RETENTION;
-    const bool cadence = !late && selection && !retention;
-    const bool layout = !late && (cadence || accu_pending_wrap_profile != PENDING_WRAP_DEFAULT);
+    const bool cadence = !late && selection && !retention && !fixed;
+    const bool layout = !late && !fixed && (cadence || accu_pending_wrap_profile != PENDING_WRAP_DEFAULT);
+    const bool walk = !late && !fixed && !layout && !retention;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     if (retention)
         memset(word_samples, 0, sizeof word_samples);
     memset(&report, 0, offsetof(struct rdp_pending_wrap_report, warmup));
     report.magic = MAGIC;
-    report.version = retention ? WORD_VERSION : cadence ? 5 : layout ? 4 : 3;
+    report.version = retention ? WORD_VERSION : cadence ? 5 : layout ? 4 : walk ? RPW_WALK_VERSION : 3;
     report.late = late;
     report.tv = get_tv_type();
     report.visits = VISITS;

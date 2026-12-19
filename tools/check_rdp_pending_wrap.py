@@ -80,7 +80,7 @@ def read_trial(r, old_start):
 
 
 def decode(raw):
-    sizes = {1: SIZE, 2: SCORED_SIZE, 3: WARMUP_SIZE, 4: LAYOUT_SIZE, 5: CADENCE_SIZE}
+    sizes = {1: SIZE, 2: SCORED_SIZE, 3: WARMUP_SIZE, 4: LAYOUT_SIZE, 5: CADENCE_SIZE, 7: WARMUP_SIZE}
     if len(raw) not in sizes.values():
         raise ValueError(f"Invalid post-yield wrap packet size ({len(raw)} bytes)")
     h = HEADER.unpack_from(raw)
@@ -91,7 +91,7 @@ def decode(raw):
     rows = ROW.iter_unpack(raw[HEADER.size:SIZE])
     polls = POLL.iter_unpack(raw[SIZE + 4:SCORED_SIZE]) if h[1] >= 2 else None
     late = struct.unpack_from(">I", raw, SIZE)[0] if polls is not None else None
-    if late not in (None, 0, 1):
+    if late not in (None, 0, 1) or (h[1] == 7 and late):
         raise ValueError("Invalid late-observer selector")
     for visit in range(VISITS):
         for i in range(len(MODES)):
@@ -112,6 +112,8 @@ def decode(raw):
                   old_bytes=h[10], next_bytes=h[11], frame=h[12], depth=h[13], old_hash=h[14], next_hash=h[15],
                   device_entry=dict(zip(("sp", "dp", "mi", "ai", "ai_len", "pi", "si", "vi"),
                                         h[16:24], strict=True)), trials=runs)
+    if h[1] == 7:
+        result["poll_steps"] = [193] * 7 + [185]
     if h[1] >= 3:
         warmup = ROW.unpack_from(raw, SCORED_SIZE)
         if h[3] in (1, 2):
@@ -122,7 +124,7 @@ def decode(raw):
             result["warmup"] = read_trial(warmup, h[8])
         else:
             raise ValueError("Invalid drained-wrap warmup record")
-    if h[1] >= 4:
+    if h[1] in (4, 5):
         profile, source, snapshot, tag, errors, ai_control, ri_before, ri_after = LAYOUT_HEADER.unpack_from(
             raw, WARMUP_SIZE)
         names = CADENCE_PROFILES if h[1] == 5 else ("conflict", "disjoint")

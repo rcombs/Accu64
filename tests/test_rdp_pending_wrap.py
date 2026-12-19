@@ -4,7 +4,7 @@ from tools.check_rdp_pending_wrap import HEADER, MODES, ROW, SCORED_SIZE, STATES
 
 
 def packet(setup, *, version=3):
-    size = WARMUP_SIZE if version == 3 else SCORED_SIZE
+    size = WARMUP_SIZE if version in (3, 7) else SCORED_SIZE
     raw = bytearray(size)
     HEADER.pack_into(raw, 0, 0x52505731, version, 1, setup, 1, 0, VISITS,
                      len(MODES), 0x266000, 0x264800, 13728, 5728, *([0] * 10), 8, 0)
@@ -13,13 +13,18 @@ def packet(setup, *, version=3):
 
 class PendingWrapWarmupTests(unittest.TestCase):
     def test_setup_rejection_has_no_trials_or_warmup(self):
-        for version in (2, 3):
+        for version in (2, 3, 7):
             with self.subTest(version=version):
                 decoded = decode(packet(1, version=version))
                 self.assertEqual(decoded["trials"], [])
                 self.assertIsNone(decoded.get("warmup"))
                 self.assertEqual(decoded["device_entry"]["si"], 8)
                 self.assertEqual(summary(decoded), {})
+
+    def test_phase_walk_keeps_the_warmup_packet_layout(self):
+        decoded = decode(packet(1, version=7))
+        self.assertEqual(decoded["poll_steps"], [193] * 7 + [185])
+        self.assertNotIn("cache_layout", decoded)
 
     def test_warmup_timeout_retains_last_state(self):
         raw = packet(3)
