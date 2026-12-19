@@ -1002,6 +1002,29 @@ source and destination combinations near the edge.
 `tools/check_sp_medium_latch.py raw.bin --check` decodes MRQ4.
 [Console qualification](qualification/rsp-dma.md#third-sp-read-source-length-and-local-address)
 
+#### Pre-offer cursor phase sweep
+
+#2431 (MRQ5) repeats MRQ4's 72 → 200 → 16-byte read at slot 12 with the
+pre-offer marker and original address-write slots. In its paired control the
+third RD_LEN slot is a NOP and both address writes still execute. The first
+two source addresses are `0x1B97E0` and `0x1B9BE0`, with destinations
+`0x400` and `0x600`. The 16-byte descriptor stages `0x1B9CE0` and `0x800`.
+The initial row crosses `0x1B9800` after 32 bytes.
+
+Both axes acquire the line 6-to-8 transition with empty horizontal and
+vertical windows, then stop VI before releasing SP. One schedules from the
+observed VI edge and the other from the next observed RI_REFRESH BANK
+0-to-1 transition. Each sweeps eight Count delays from 64 to 192 with the live
+offer and NOP in reciprocal order. RI acquisition finishes before release
+and the CPU reads only Count and Cause during the DMA observation.
+
+The MRQ5 packet keeps the line and BANK brackets, actual release and
+marker brackets, ordered pre- and post-offer DRAM_ADDR and FULL, terminal
+MEM/DRAM and length registers, both candidate destinations, first-transfer
+hashes, RI snapshots, and IRQ/ACK. Extract the packet with `RAW 2431`
+after `RUN 2431`, or select #2431 with the cold mailbox tool and decode
+with [check_sp_medium_latch.py](../tools/check_sp_medium_latch.py).
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
