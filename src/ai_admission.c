@@ -47,7 +47,7 @@ struct aie_context {
 #define saved (*(struct aie_context *)ACCU_SCRATCH(ai_admission_context))
 
 ACCU_SCRATCH_CHECK(ai_admission_code, AIE_CODE_BYTES, 32);
-ACCU_SCRATCH_CHECK(ai_admission_live, sizeof live, 16);
+ACCU_SCRATCH_CHECK(ai_admission_live, AIP_SAMPLE_BYTES, 16);
 ACCU_SCRATCH_CHECK(ai_admission_context, sizeof saved, 16);
 ACCU_SCRATCH_BEFORE(ai_admission_code, ai_admission_live);
 ACCU_SCRATCH_BEFORE(ai_admission_live, ai_admission_context);
@@ -289,3 +289,5 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
     trace.ready = 1;
     accu_probe_capture(AIE_ID, &trace, sizeof trace);
 }
+
+#include "ai_admission_ip2.inc"

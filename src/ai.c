@@ -842,6 +842,7 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
 
 void accu_ai_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 void accu_ai_admission_epc(struct accu_result *);
+void accu_ai_admission_ip2(struct accu_result *);
 
 static const struct accu_parameter_range ranges_419[] = {
     {0x1, 0x2, 1, "AI setup"},
@@ -869,6 +870,16 @@ const struct accu_test_meta accu_meta_419 = {
     .catalog_modes = 2
 };
 
+static const struct accu_parameter_range ranges_423[] = {
+    {AIP_FULL_SCOPE, AIP_FULL_SCOPE, 1, "Full AI admission sweep"},
+};
+
+static const struct accu_parameters parameters_423 = {
+    .ranges = ranges_423, .range_count = sizeof ranges_423 / sizeof *ranges_423,
+};
+
+const struct accu_test_meta accu_meta_423 = {.parameters = &parameters_423};
+
 ACCU_TEST_TABLE(accu_ai_tests) = {
     {400, "AI " "8" "/" "0" " @" "1520", beat_400, .emit = accu_ai_report},
     {401, "AI " "16" "/" "0" " @" "1520", beat_401, .emit = accu_ai_report},
@@ -890,6 +901,7 @@ ACCU_TEST_TABLE(accu_ai_tests) = {
     {417, "ai.dac.adjacent-divider", dac_pair_full, 0, 1, .emit = accu_ai_report},
     {421, "ai.dac.adjacent-divider-short", dac_pair_short, .emit = accu_ai_report},
     {AIE_ID, "ai.admission-epc (CPU clocks)", accu_ai_admission_epc, .flags = ACCU_TEST_QUIET},
+    {AIP_ID, "ai.admission-ip2 (Count)", accu_ai_admission_ip2, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_423},
     {DAC_ABSOLUTE_ID, "ai.dac.1520-period (Q16 Count/frame)", dac_absolute_short, .flags = ACCU_TEST_QUIET},
     {AI_SETUP_ID, "ai.disabled-descriptor-setup", accu_ai_setup_case, .emit = accu_ai_report, .meta = &accu_meta_418},
     {AI_BOOT_SETUP_ID, "AI disabled boot zero and ACK", accu_ai_boot_setup, .emit = accu_ai_report, .meta = &accu_meta_419},

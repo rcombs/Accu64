@@ -3,7 +3,7 @@
     .set noreorder
     .section .rodata.accu64.after_scopes.final.124.ai_admission_image,"a",@progbits
     .balign 32
-    .globl accu_aie_image, accu_aie_handler, accu_aie_close
+    .globl accu_aie_image, accu_aie_handler, accu_aie_close, accu_aie_return
 accu_aie_image:
     /* a0 is the fixed cached record, a1 the length, a2 the trial
        Status, and a3 Status with CPU delivery disabled. */
@@ -49,6 +49,7 @@ accu_aie_close:
     sw      $t5,AIE_POST_COUNT($a0)
     sw      $t6,AIE_RUNWAY_CLOSE($a0)
     sw      $t7,AIE_RESUME_COUNT($a0)
+accu_aie_return:
     jr      $v1
      nop
 
@@ -100,3 +101,64 @@ accu_aie_handler:
     j       inthandler
      nop
     .org accu_aie_image + AIE_CODE_BYTES
+
+    .section .rodata.accu64.after_scopes.final.128.ai_admission_ip2,"a",@progbits
+    .balign 32
+    .globl accu_aip_patch
+accu_aip_patch:
+    /* Templates installed into the AIE1 NOP slots and return padding. */
+    lui     $t3,0xa430
+    move    $v0,$zero
+    sw      $a1,12($t3)
+    mfc0    $a2,$9
+    mfc0    $v0,$13
+    lw      $v0,8($t3)
+    lw      $v0,12($t8)
+    sw      $zero,12($t8)
+    move    $v0,$v0
+    mfc0    $t5,$9
+    sw      $a2,AIP_TAP_OPEN($a0)
+    sw      $v0,AIP_TAP_WORD($a0)
+    jr      $v1
+     nop
+
+    .balign 32
+    .globl accu_aip_ack
+accu_aip_ack:
+    /* The final ACK is independent of the single timed observation. Sample
+       CPU pending immediately and again until clear. The first raw MI read
+       follows these Cause samples (VR4300 UM §§6.4.17, 14.5). */
+    addiu   $t0,$a1,AIP_ACK_BYTES
+1:  cache   0x14,0($a1)
+    addiu   $a1,$a1,32
+    bne     $a1,$t0,1b
+     nop
+    sync
+    lui     $t0,0xa450
+    move    $t8,$zero
+    mfc0    $t1,$9
+    sw      $zero,12($t0)
+    mfc0    $t2,$9
+    mfc0    $t3,$13
+    mfc0    $t4,$9
+    move    $t5,$t3
+    move    $t6,$t4
+    addiu   $t9,$t1,1024
+2:  andi    $t7,$t5,0x400
+    beqz    $t7,3f
+     subu   $t7,$t6,$t9
+    move    $t8,$t6
+    bgez    $t7,3f
+     nop
+    mfc0    $t5,$13
+    b       2b
+     mfc0   $t6,$9
+3:  sw      $t1,0($a0)
+    sw      $t2,4($a0)
+    sw      $t3,8($a0)
+    sw      $t4,12($a0)
+    sw      $t8,16($a0)
+    sw      $t6,20($a0)
+    jr      $ra
+     sw     $t5,24($a0)
+    .org accu_aip_ack + AIP_ACK_BYTES

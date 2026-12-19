@@ -356,6 +356,7 @@
     {"id": 420, "name": "ai.dma-interrupt-masked-continuity", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 421, "name": "ai.dac.adjacent-divider-short", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 422, "name": "ai.admission-epc (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 423, "name": "ai.admission-ip2 (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 500, "name": "si.read.single-destination", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 501, "name": "si.read.busy-address-rejected", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 502, "name": "si.read.busy-start-rejected", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

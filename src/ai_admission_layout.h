@@ -2,6 +2,8 @@
 #define ACCU64_AI_ADMISSION_LAYOUT_H
 
 #define AIE_ID             422
+#define AIP_ID             423
+#define AIP_FULL_SCOPE      1
 #define AIE_CODE_BYTES     0x1a00
 #define AIE_OFFER_OFFSET   0x80
 #define AIE_RUNWAY_SLOTS   1536
@@ -22,5 +24,9 @@
 #define AIE_ACKED_MI       48
 #define AIE_BEFORE_ERET    52
 #define AIE_SAMPLE_BYTES   56
+#define AIP_TAP_OPEN       56
+#define AIP_TAP_WORD       60
+#define AIP_SAMPLE_BYTES   64
+#define AIP_ACK_BYTES      0x100
 
 #endif
