@@ -7990,6 +7990,44 @@ and [earlier #1556 results](cpu.md#dph1-dirty-refill-return-and-page-handoff)
 The addressed handoff SHA-256 is
 `12617c397871953d68383dd0ff49e01781dede012b7d1551a9d599cc23dbfd50`.
 
+## CRP3 dirty refill pairs during mapped raster service
+
+Both cold direct-SummerCart64 boots of
+`a2c4fc6644ec4ce3420d60900ec1940361753692dd52106afc29b98ec10e1e3c`
+pass all 24 visits. The [#2443 workload](../rdp.md#crp3-dirty-refill-pairs-during-mapped-raster-service)
+reuses the wide CRP2 list, scanout and four measured address placements.
+Every arm executes 1,024 loads and stores at a 96-Count cadence with
+zero whole-slot overruns. The exact fill target reads and backing markers
+verify the cache treatment. All hardware visits read CURRENT `0x5002d0`
+at the midpoint on half-line 268 while raw MI.DP remains clear.
+
+| Placement | Dirty minus clean CPU access sum | Dirty minus clean terminal CURRENT | Dirty minus clean raw MI.DP |
+| --- | --- | --- | --- |
+| Single A | −4,055…−3,791 | +1,523…+2,704 | +1,529…+2,826 |
+| Single B | −3,929…−3,654 | +1,393…+2,447 | +1,784…+2,311 |
+| Crossed A | −150…+232 | +2,802…+4,111 | +3,064…+3,719 |
+| Crossed B | −562…+38 | +3,312…+5,261 | +3,320…+5,000 |
+
+Values are CP0 Count. The intervals come from matched END and first-load
+windows within each reciprocal visit and boot. Moving from the same-region
+pair to the crossed pair lowers resident-referenced dirty terminal CURRENT
+by 1,253–4,250 Count and raw MI.DP by 1,395–4,367 Count. The CPU bracket sum
+and the terminal raster displacement measure separate effects.
+
+On an earlier scored cold boot the reverse Crossed A clean endpoint moved
+627–910 Count later than on its paired boot. The matched reverse A quartet's
+crossed-minus-single dirty increment became −411…+155 Count at terminal
+CURRENT and −781…−242 at MI.DP. Work, late slots, launch windows and midpoint
+CURRENT still agreed. The in-ROM score uses the repeatable dirty increment
+within each placement and the total dirty delay relative to resident for the
+crossing contrast. The raw comparison retains the variation in the smaller
+second difference.
+
+Both pinned CRP2 reference emulators complete all 24 rows with the functional
+guards intact. Their dirty-minus-clean terminal and MI.DP intervals include
+zero at every placement and they fail the in-ROM timing checks. The console
+captures and emulator packets share the exact scoped ROM.
+
 ## SRA1 destination read-ahead in a blended span
 
 Both independent NTSC SummerCart64 ROM-direct boots pass all

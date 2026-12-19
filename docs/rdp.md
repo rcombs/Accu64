@@ -8328,6 +8328,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 crp2.z64 1597 1
 python3 -B tools/check_rdp_crossed_pressure.py --check --rows cold-a/mailbox.bin cold-b/mailbox.bin
 ```
 
+### CRP3 dirty refill pairs during mapped raster service
+
+Default #2443 runs resident, clean alternating and dirty alternating
+loads in Single A. `RUN 2443 00000001` repeats the three controls at all
+four [CRP2 placements](#crp2-crossed-cpu-rows-during-mapped-raster-service)
+in both visit orders. `RAW 2443` exports the samples. The wide list,
+color, depth, visible NTSC scanout and halted SP follow CRP2.
+
+All arms run 1,024 load/store slots at a 96-Count cadence. A warm cached
+store to a disjoint scratch line serves as the sham. The dirty arm
+targets the just-loaded line at the same store PC and starts with a
+pre-dirtied opposite tag, so every conflicting load replaces a dirty
+line. The sampler reads the last cached store value and discards that
+line with Hit Invalidate after closing the final access bracket. This
+keeps a final cleanup writeback out of the raster timing. The raw packet
+retains initial and final tags, backing words, work and late slots, the
+sum of CPU access brackets, and separate terminal CURRENT and MI.DP
+brackets.
+
+The VR4300 moves a dirty victim into its write buffer during cache-line
+replacement. The cache tag readback and the backing-word witnesses serve
+different purposes. The tag identifies the resident line, and the words
+verify that its predecessors were written back. The NEC device timing
+tables describe row-miss retries in Rambus clocks. The raster delay here
+includes the RDP's response to the competing requests on the console Count
+axis. [VR4300 User's Manual §§5.4.8, 11.3.1–2 and CACHE](https://hack64.net/docs/VR43XX.pdf) ·
+[NEC µPD488170L §8.2 and p. 299](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 crp3.z64 2443 1
+python3 -B tools/check_rdp_crossed_pressure.py --check --rows cold-a/mailbox.bin cold-b/mailbox.bin
+```
+
 ### VPR1 mixed cache pressure across vertical blank
 
 Select **rdp.cache-pressure-vertical-edge** on demand or send

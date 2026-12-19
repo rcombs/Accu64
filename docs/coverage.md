@@ -180,6 +180,7 @@ until it has been run under those conditions.
 | 2440 | [First refill word and successor use](qualification/cpu.md#first-refill-word-and-successor-use) | Independent first cut, warm and replacement loads at +0 and +4, dependent ALU and base, and same-line and resident cache successors |
 | 2441 | [Cross-region dirty successor train](qualification/cpu.md#cross-region-dirty-successor-train) | XDS1 four-slot dirty train with fixed-length arithmetic, resident, and same-line successor controls |
 | 2442 | [PI register pairs after DMA ACK](qualification/memory.md#pi-register-pairs-after-dma-ack) | Slot-aligned singles, reciprocal PI address and PI/MI pairs at four gaps, and a triple control at all six CPU phases |
+| 2443 | [Dirty refill pairs during mapped raster service](qualification/rdp-raster.md#crp3-dirty-refill-pairs-during-mapped-raster-service) | Fixed-count resident, clean and dirty cache pairs with same-region and crossed controls, separate CURRENT and DP IRQ bounds, and writeback witnesses |
 
 The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
 integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations
