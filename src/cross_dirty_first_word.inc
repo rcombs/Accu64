@@ -103,7 +103,7 @@ static void cross_dirty_first_word(struct accu_result *result)
     REPORT.b[1] = XDS_B_FAR;
     REPORT.origin = TICKS_READ();
     accu_after_cleanup(xfu_capture);
-    if (xds_end - xds_image > XDS_CODE_MAX / 4 || accu_refresh_devices_busy() || !configure_video()) {
+    if (xds_end - xds_image > XDS_CODE_MAX / 4 || accu_refresh_devices_busy() || !configure_video(REPORT.video)) {
         REPORT.flags = BAD_SETUP;
         goto done;
     }
