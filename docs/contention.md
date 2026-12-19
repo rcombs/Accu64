@@ -1512,3 +1512,58 @@ The explicit profile retains both strata and reciprocal order.
 # RUN 2433 00000008, then RAW 2433
 python3 -B tools/check_mmio_sp_train.py report.bin --check
 ```
+
+#### Uncached CPU load placement during the same SP transfer
+
+`RUN 2433 00000009` selects MST2, a reciprocal placement sweep of
+the twelve-load 24/64-Count MST1 trains. `RUN 2433 0000000A`
+selects MST3, which runs one load per visit at programmed release
+ages 28, 36, 42, 48, 56, 68 and 92 Count. Both use MST1's cached
+LW site `0x801db104` and RSP offer at IMEM `0x75c`, with the
+same direction, slot, and transfer of `0x800` bytes between
+physical `0x1bb340` and DMEM `0x200`. Parked SP and register-only
+visits use the same release and timing code with the respective
+memory operations annulled.
+
+| CPU treatment | Physical address | Placement |
+| --- | --- | --- |
+| First page | `0x1bb330` | 16 bytes before the transfer, in page `0x1bb000` |
+| Last page | `0x1bbf30` | MST1 control, beyond the transfer in page `0x1bb800` |
+| Disjoint page, same bank | `0x1ba730` | Page `0x1ba000`, in the same 1 MiB region |
+| Other bank | `0x3ba730` | Same low 21 address bits as `0x1ba730`, on the other 2 MiB base-memory device on the qualification console |
+
+The first-page address shares the low ten bits with the other
+three. Matching bit 10 as well would put the first-page word
+inside the 2,048-byte transfer. The other-bank arm changes
+the device as well as the physical bank. Its residual includes
+shared service costs and any same-device versus other-device
+turnaround differences. [OKI MSM5718B70, Figs. 6–8 and 15](https://dtsheet.com/doc/514665/oki-msm5718b70)
+
+After a sampled refresh-bank edge, the warmed sampler reads
+`0x3ba730` then `0x1bb330` before every release, including the
+dry visits. The packet retains the primer bracket and both
+returned words. MST2 retains both original refresh launch
+ages. MST3 uses the early refresh age. VI is stopped and MI.SP
+alone can drive Cause.IP2. Between release and BREAK, CPU
+observations stay in registers and the early-finishing single
+load waits in cached code on Cause alone. RI, SP status and
+payload reads happen after retirement.
+
+The decoder keeps signed CPU live-minus-parked timings and
+SP live-minus-register-only poll counts for each placement.
+It compares those CPU interactions across placements using
+each placement's own parked cost. Actual first and last read
+stamps, summed Count, worst slip, and the sampled RI stratum
+remain available. SP BUSY polls measure RSP progress and the
+Count brackets measure CPU elapsed time. The ROM scores the
+phase-matched CPU contrasts and checks the payloads, guard words,
+SP retirement and ACK. Default with an Expansion Pak adds one
+dense cohort with all placements and both directions, plus the
+other-bank single load at +42 and +56 with its dry and parked
+controls. [SGI RSP Programmer's Guide, §§4.2–4.4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf) ·
+[VR4300 User's Manual, §§4.6.5, 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+```sh
+# RUN 2433 00000009 or 0000000A, then RAW 2433
+python3 -B tools/check_mmio_sp_train.py report.bin --check
+```
