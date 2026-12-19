@@ -1449,7 +1449,10 @@ stay outside the CPU demand. The phase sweep brackets WIA1's
 first observed post-prefill LEN change. Queue state and
 equal public LEN are observable conditions. The packet's
 offer-relative age and LEN comparison leave the exact AI
-fetch opportunity and internal priority open.
+fetch opportunity and internal priority open. The ROM scores
+21–24 Count for the delayed-offer CPU load, which closes before
+either descriptor offer. The single-versus-queued contrast
+remains an observation.
 
 `RUN 1509 00000003` selects ZVB3. It uses the ZVB2 sampler
 at halfline 384, X_SCALE `0200`, with the same origin and
@@ -1461,7 +1464,10 @@ Each pair retains programmed and observed ages, the independent
 Cause.IP2 edge, prior-field prime dwell and beam/RI snapshots.
 The CPU delay pattern can resolve motion of the observable
 service window. The number, occupancy and priority of pending
-VI fetches remain unobserved.
+VI fetches remain unobserved. Each open window must include
+a phase-matched paced slot with at least eight Count of added
+latency. The offset and size of the differences between the
+two open windows remain observations.
 [Nintendo RCP register definitions, VI horizontal video](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
 ```sh
@@ -1493,7 +1499,12 @@ progress in the RSP program independently of CPU reads.
 The decoder reports live-minus-parked CPU spans and
 register-read-minus-dry SP counts, retaining actual windows
 and refresh brackets. Payload, terminal cursor, interrupt and
-ACK are checked by the ROM.
+ACK are checked by the ROM. The RDRAM pressure control must add
+100–150 Count across the dense train and 52–94 Count across
+the spaced train, each relative to its phase-matched parked-SP
+arm. Default runs one refresh stratum with both cadences, all
+five CPU slots, and the parked, incoming and outgoing SP arms.
+The explicit profile retains both strata and reciprocal order.
 [SGI RSP Programmer's Guide, §§4.2–4.4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf) ·
 [VR4300 User's Manual, §§4.6.5, 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
 
