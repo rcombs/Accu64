@@ -46,6 +46,7 @@
 #define TEXT_CHUNK_BYTES 2048
 #define COMPLETE_MAGIC 0x41433634
 #define FAILURE_EXPORT __attribute__((noipa, section(".accu64_failure_export.text")))
+#define REPLAY_USB __attribute__((noipa, section(".accu64_replay.text")))
 #define LIST_NAME_COLUMNS 20
 #define DETAIL_NAME_COLUMNS 31
 
@@ -60,6 +61,10 @@ static unsigned build_skip_count;
 
 static struct accu_row *rows;
 static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
+static unsigned order_count;
+static uint32_t order_generation;
+static bool order_uses_indices;
+static bool replay_loading;
 static unsigned row_count;
 static uint32_t generation;
 static uint32_t suite_trace_generation;
@@ -435,10 +440,14 @@ static inline void dispatch_range(unsigned first, unsigned last, bool batch, con
     failure_logging = false;
 }
 
-static void run_all(const uint16_t *order)
+static void run_batch(const uint16_t *order, unsigned count)
 {
-    dispatch_range(0, row_count, true, order, true);
+    dispatch_range(0, count, true, order, true);
     accu_probe_clear();
+    order_count = count;
+    order_generation = generation + 1;
+    order_uses_indices = order != NULL;
+    replay_loading = false;
     suite_trace_generation = generation + 1;
     selected = 0;
     choosing_parameters = editing_parameter = choosing_option = choosing_set = false;
@@ -447,6 +456,11 @@ static void run_all(const uint16_t *order)
     show_summary = true;
     results_view = EXPORT_TEXT;
     last_page_change = TICKS_READ();
+}
+
+static void run_all(const uint16_t *order)
+{
+    run_batch(order, row_count);
 }
 
 struct text_chunk {
@@ -1726,6 +1740,8 @@ static bool configure(char *setting)
     accu_catalog_set(target, mode);
     const unsigned selected_id = rows[selected].test->id;
     choosing_parameters = editing_parameter = choosing_option = false;
+    order_count = 0;
+    replay_loading = false;
     register_tests();
     selected = find_test(selected_id);
     if (selected == row_count) { selected = 0; detail = false; }
@@ -1780,6 +1796,98 @@ static void shuffle_tests(uint32_t seed, bool by_overlay)
         shuffle_order(shuffled_order + first, count - first, &seed);
     }
     assert(count == row_count);
+}
+
+static REPLAY_USB void report_order(void)
+{
+    if (!order_count || replay_loading) {
+        static const char error[] = "ACCU64/1 ERROR no completed batch order\n";
+        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        return;
+    }
+    struct text_chunk chunk = {0};
+    text_line(&chunk, "ACCU64/1 ORDER BEGIN %" PRIu32 " %u\n", order_generation, order_count);
+    for (unsigned i = 0; i < order_count; ++i) {
+        unsigned index = order_uses_indices ? shuffled_order[i] : i;
+        text_line(&chunk, "ACCU64/1 ORDER ID %u\n", rows[index].test->id);
+    }
+    text_line(&chunk, "ACCU64/1 ORDER END %" PRIu32 "\n", order_generation);
+    flush_text(&chunk);
+}
+
+static REPLAY_USB bool append_replay_ids(const char *digits)
+{
+    if (!*digits)
+        return false;
+    while (*digits) {
+        if (*digits < '0' || *digits > '9' || order_count == row_count)
+            return false;
+        char *end;
+        unsigned long id = strtoul(digits, &end, 10);
+        if (id > UINT16_MAX || (*end && *end != ' '))
+            return false;
+        unsigned index = find_test(id);
+        if (index == row_count)
+            return false;
+        for (unsigned i = 0; i < order_count; ++i)
+            if (shuffled_order[i] == index)
+                return false;
+        shuffled_order[order_count++] = index;
+        digits = *end ? end + 1 : end;
+    }
+    return true;
+}
+
+static REPLAY_USB void clear_unreplayed_results(void)
+{
+    uint8_t visited[(MAX_TESTS + 7) / 8] = {0};
+    for (unsigned i = 0; i < order_count; ++i) {
+        unsigned index = shuffled_order[i];
+        visited[index / 8] |= 1u << (index % 8);
+    }
+    for (unsigned i = 0; i < row_count; ++i)
+        if (!(visited[i / 8] & (1u << (i % 8))))
+            rows[i].result = (struct accu_result){0};
+}
+
+static REPLAY_USB void report_replay_ready(void)
+{
+    char line[48];
+    int length = snprintf(line, sizeof line, "ACCU64/1 REPLAY READY %u\n", order_count);
+    usb_write(DATATYPE_TEXT, line, length);
+}
+
+static REPLAY_USB bool replay_command(const char *request)
+{
+    if (!strcmp(request, "BEGIN")) {
+        order_count = 0;
+        replay_loading = true;
+    } else if (replay_loading && !strncmp(request, "RUN ", 4)) {
+        const char *digits = request + 4;
+        char *end;
+        unsigned long count = strtoul(digits, &end, 10);
+        if (*digits >= '0' && *digits <= '9' && !*end && count && count == order_count) {
+            fast_mode = false;
+            run_batch(shuffled_order, order_count);
+            clear_unreplayed_results();
+            ++generation;
+            publish();
+            return true;
+        }
+        goto invalid;
+    } else if (!replay_loading || !append_replay_ids(request)) {
+        goto invalid;
+    }
+    report_replay_ready();
+    return false;
+
+invalid:
+    if (replay_loading)
+        order_count = 0;
+    replay_loading = false;
+    static const char error[] = "ACCU64/1 ERROR invalid replay schedule or count\n";
+    usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+    return false;
 }
 
 static __attribute__((noinline)) void usb_screenshot(void)
@@ -1863,6 +1971,10 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         generation++;
         publish();
         return true;
+    } else if (!strcmp(command, "ORDER")) {
+        report_order();
+    } else if (!strncmp(command, "REPLAY ", 7)) {
+        return replay_command(command + 7);
     } else if (!strncmp(command, "SHUFFLE ", 8)) {
         const char *digits = command + 8;
         static const char overlays[] = "OVERLAYS ";
@@ -1967,7 +2079,7 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
-        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id, FAILURE id, TRACE id [edge|cadence] or RUN id [hex parameter]\n";
+        static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, ORDER, REPLAY, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id, FAILURE id, TRACE id [edge|cadence] or RUN id [hex parameter]\n";
         usb_write(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;

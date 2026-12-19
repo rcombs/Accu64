@@ -1,10 +1,11 @@
-/* Append resident cold-run and failure-export code after initialized data. The measured
+/* Append resident cold-run and diagnostic commands after initialized data. The measured
  * routines and their original cache indices precede it. */
 SECTIONS {
     .accu64_cold_scope : {
         *(.accu64_cold_scope.text)
         *(.accu64_guarded_call.text)
         *(.accu64_failure_export.text)
+        *(.accu64_replay.text)
     } :main
 }
 INSERT AFTER .sdata;
