@@ -27,7 +27,7 @@
     .endr
     .endm
 
-    .macro rht_worker name,end,pre=0,phased=0
+    .macro rht_worker name,end,pre=0,phased=0,replacement=0
     .balign 32
     .globl \name, \end
 \name:
@@ -67,8 +67,14 @@
 2:  addiu   $t3,$t3,32
     bne     $t3,$t4,1b
      nop
+    .if \replacement
+    b       .Lrfw_seed\@
+     lw     $t3,RHT_HOT_SEED($a1)
+.Lrfw_seeded\@:
+    .else
     lw      $t3,RHT_HOT_SEED($a1)
     lw      $t0,0($t3)
+    .endif
     lw      $t1,0($a2)
     rht_dtags RHT_DPRE
     itags   RHT_IPRE
@@ -276,6 +282,18 @@
      addu   $t0,$s4,$t0
     .org \name+RPB_CODE_BYTES
     .else
+    .if \replacement
+/* Dirty the seeded tag after the caller's final report access. The
+   workspace and resident successor are at separate D-cache indices. */
+.Lrfw_seed\@:
+    lw      $t0,0($t3)
+    lw      $t1,RHT_FIRST($a1)
+    nop
+    beqz    $t1,.Lrfw_seeded\@
+     nop
+    b       .Lrfw_seeded\@
+     sw     $t1,0($t3)
+    .endif
     .org \name+LRS_CODE_BYTES
     .endif
 \end:
@@ -284,4 +302,5 @@
     rht_worker rht_image,rht_end
     rht_worker rpb_image,rpb_end,1
     rht_worker rht_epoch_image,rht_epoch_end,0,1
+    rht_worker rfw_image,rfw_end,0,1,1
     .set pop

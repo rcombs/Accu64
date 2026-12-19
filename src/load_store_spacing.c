@@ -413,6 +413,7 @@ static void test(struct accu_result *result)
 #include "horizontal_return_to_hit.inc"
 #include "clean_return_spacing.inc"
 #include "dirty_return_to_hit.inc"
+#include "refill_first_word_use.inc"
 
 ACCU_TEST_TABLE(accu_load_store_spacing_tests) = {
     {ID, "cpu.load-return-store-spacing (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -425,6 +426,8 @@ ACCU_TEST_TABLE(accu_load_store_spacing_tests) = {
     ACCU_EXPANSION_TEST(CRS_ID, "cpu.clean-return-spacing (CPU clocks)", crs_test,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {DHR_ID, "cpu.dirty-return-to-resident-hit (CPU clocks)", dhr_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {RFW_ID, "cpu.refill-first-word-use (CPU clocks)", rfw_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

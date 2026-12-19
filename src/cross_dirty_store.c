@@ -21,6 +21,7 @@ enum { ID = 2439, MAGIC = 0x58445331, /* XDS1 */
        GUARD = 0x169ce738 };
 enum { FIRST, PAIR, TRAIN };
 enum { QUIET, GAP_STORE, WALKERS, LIVE_AI };
+enum { XFU_ALU = LIVE_AI + 1, XFU_USE, XFU_SAME4, XFU_SAME8, XFU_ADDR, XFU_BASE };
 enum { BAD_SETUP = 1, BAD_BEAM = 2, BAD_STAMP = 4, BAD_TAG = 8, BAD_DATA = 16, BAD_DEVICE = 32 };
 
 struct plan {
@@ -90,6 +91,7 @@ _Static_assert((XDS_A & 0x1fff) == (XDS_B_NEAR & 0x1fff) &&
     "XDS1 conflicting cached operands, row placement and scratch guards");
 
 extern const uint32_t xds_image[], xds_end[], xds_store[], xds_walk[], xds_redirty[], xds_close[], xds_finish[];
+extern const uint32_t xds_expect[], xds_verify[];
 static volatile uint32_t *const vi = (void *)0xa4400000;
 static volatile const uint32_t *const ai = (void *)0xa4500000;
 static volatile const uint32_t *const ri = (void *)0xa4700010;
@@ -163,6 +165,17 @@ static uint32_t seed(uint32_t first, int word)
     return word >= 0 && word < 4 ? first ^ ((unsigned)word * 0x07030101u) : GUARD;
 }
 
+static uint32_t xds_successor_value(const struct plan *p, uint32_t expected_b)
+{
+    if (p->form == FIRST)
+        return XDS_SENTINEL;
+    if (p->stimulus == XFU_ALU || p->stimulus == XFU_USE)
+        return expected_b;
+    if (p->stimulus == XFU_SAME4 || p->stimulus == XFU_SAME8)
+        return seed(XDS_B_SEED, p->stimulus - XFU_SAME4 + 1);
+    return XDS_HIT_WORD;
+}
+
 static void initialize_line(uint32_t address, uint32_t first)
 {
     data_cache_hit_writeback_invalidate((void *)(address - 16), 48);
@@ -233,7 +246,7 @@ static void sample(struct row *r, const struct plan *p, uint32_t b)
         r->flags |= BAD_TAG;
     if (w->seed[0] != XDS_A_SEED || w->seed[1] != XDS_B_SEED || w->errors ||
         w->reads[0] != (first ? XDS_SENTINEL : expected_b) ||
-        w->reads[1] != (first ? XDS_SENTINEL : XDS_HIT_WORD) ||
+        w->reads[1] != xds_successor_value(p, expected_b) ||
         w->walker_value[0] != (walk ? XDS_A_SEED : XDS_SENTINEL) ||
         w->walker_value[1] != (walk ? XDS_B_SEED : XDS_SENTINEL))
         r->flags |= BAD_DATA;
@@ -434,8 +447,12 @@ static void cross_dirty_store(struct accu_result *result)
         accu_exact(result, REPORT.done, REPORT.count);
 }
 
+#include "cross_dirty_first_word.inc"
+
 ACCU_TEST_TABLE(accu_cross_dirty_store_tests) = {
     {ID, "cpu.cross-region-dirty-store-load (CPU clocks)", cross_dirty_store,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {XFU_ID, "cpu.cross-region-dirty-successor (CPU clocks)", cross_dirty_first_word,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

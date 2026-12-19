@@ -7,6 +7,7 @@
     .section .rodata.cross_dirty_store_image,"a",@progbits
     .balign 32
     .globl xds_image, xds_end, xds_store, xds_walk, xds_redirty, xds_close, xds_finish
+    .globl xds_expect, xds_verify
 
     .macro xds_tags offset
     cache   0x05,0($s1)
@@ -124,6 +125,7 @@ xds_walk:
     sw      $a0,XDS_WALK_VALUE($s0)
     sw      $a2,XDS_WALK_VALUE+4($s0)
     move    $t0,$zero
+xds_expect:
     li      $t1,XDS_HIT_WORD
     li      $t2,XDS_A_MARK
     ori     $v0,$zero,XDS_SENTINEL
@@ -160,6 +162,7 @@ xds_store:
     .endr
     xor     $t9,$v0,$s4
     or      $t0,$t0,$t9
+xds_verify:
     xor     $t9,$v1,$t1
     or      $t0,$t0,$t9
     xor     $s4,$s4,$s5

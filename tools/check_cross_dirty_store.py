@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode XDS1 cached SW/LW timing and ordered dirty-eviction witnesses."""
+"""Decode XDS1 and XFU1 SW/LW timing and ordered dirty-eviction witnesses."""
 
 import argparse
 import json
@@ -11,7 +11,9 @@ from scope_mailbox import ERRORS, decode as decode_mailbox
 HEADER = struct.Struct(">35I")
 ROW = struct.Struct(">56I")
 FORMS = ("first", "pair", "train")
-STIMULI = ("quiet", "gap-store", "walkers", "live-ai")
+STIMULI = ("quiet", "gap-store", "walkers", "live-ai", "alu", "use",
+           "same+4", "same+8", "independent-base", "loaded-base")
+IDS = {0x58445331: 2439, 0x58465531: 2441}
 PLACES = ("same-region", "across-2mib")
 
 
@@ -20,24 +22,29 @@ def diff(end, start):
 
 
 def decode(data):
+    mailbox_id = None
     if data[:4] == b"ASMB":
         mailbox, data = decode_mailbox(data)
-        if (mailbox["id"], mailbox["parameter"]) != (2439, 0):
-            raise ValueError("mailbox did not select #2439 parameter zero")
+        mailbox_id = mailbox["id"]
+        if mailbox_id not in IDS.values() or mailbox["parameter"]:
+            raise ValueError("expected a #2439 or #2441 mailbox at parameter zero")
         if mailbox["status"]:
             raise ValueError(ERRORS.get(mailbox["status"], f"mailbox status {mailbox['status']}"))
     if len(data) < HEADER.size:
         raise ValueError("truncated XDS1 header")
     (magic, version, stride, count, done, flags, elapsed, expansion, code, store, hit, a, near, far,
      walk0, walk1, stack, origin, h_after, ri_after, busy_after, *video) = HEADER.unpack_from(data)
-    if (magic, version, stride) != (0x58445331, 1, ROW.size):
+    if magic not in IDS or (version, stride) != (1, ROW.size):
         raise ValueError("unrecognized XDS1 packet layout")
+    if mailbox_id is not None and IDS[magic] != mailbox_id:
+        raise ValueError("mailbox ID does not match the packet")
     if len(data) != HEADER.size + done * stride or done > count:
         raise ValueError("inconsistent XDS1 row count")
     rows = []
     for row in ROW.iter_unpack(data[HEADER.size:]):
         visit, form, gap, dirty, stimulus, place, bad, clocks, beam_after = row[:9]
-        if form >= len(FORMS) or stimulus >= len(STIMULI) or place >= len(PLACES):
+        valid_stimulus = stimulus < 4 if IDS[magic] == 2439 else stimulus == 0 or 4 <= stimulus < len(STIMULI)
+        if form >= len(FORMS) or not valid_stimulus or place >= len(PLACES):
             raise ValueError("invalid XDS1 treatment")
         (b, line, phase, origin_tick, dirty_seed, iterations, *live) = row[21:]
         edge, beam = live[:2], live[2:4]
