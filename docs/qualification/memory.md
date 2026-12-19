@@ -155,6 +155,73 @@ The exact reference lock is
 The scoped ROM, ELF, raw packets and signed comparison are under
 `Accu64Validation/runs/ad47378b67fc9f2237d80984ab67386c61b1bee7cb457c35f00a61e458540484/`.
 
+### Paired word-store write allocation
+
+[WPS1 #1472:2 and Default #2434](../memory.md#paired-word-store-write-allocation)
+were built at `1269fe0b` with libdragon `e356bf3f56f7`.
+Two independent direct-boot SummerCart64 runs on an NTSC Expansion Pak
+completed all 76 visits and passed the in-ROM timing checks. The scoped ROM
+SHA-256 is `5bf7c48f79edde02729ae5439744cba7d1a5bfedfcc4444c2909d9e5d338f948`.
+The raw packet hashes are
+`36128e8b1400f4bb676497709fef853d6385d5cd789eb00207bf1662af251372` and
+`8a771f8ebdb40baf1e58f156c2d481e1835f1ce8477cb3e5e13488b0056d5bbd`.
+Both boots used four neutral controllers and at least 61 seconds off.
+The loop PC was `801d018c` and the stack top `a01d1000` in all visits.
+
+All issue brackets opened within +515…+547 Count from the halfline-384
+edge, with an intersection for every reciprocal pair. The table uses
+those pairs. The first two columns of timings combine both store orders.
+The signed columns compare forward with reverse within each pair.
+All values are CP0 Count ticks.
+
+| Lines | AA0 near dirty issue | AA0 far dirty issue | Near order contrast, AA0 | Near order contrast, AA3 |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 2,250…2,251 | 1,683…1,684 | 0…+1 | −1…+1 |
+| 256 | 9,177…9,184 | 6,862…6,870 | 0…+6 | −2…+12 |
+| 512 | 18,361…18,369 | 13,711…13,719 | −7…+6 | −1…+11 |
+| 1,024 | 36,736…36,738 | 32,075…32,083 | −1…+2 | −1…+12 |
+
+The paired far-minus-near contrast is −567 Count at 64 lines,
+−4,656…−4,644 at 512 and −4,662…−4,655 at 1,024. Both
+placements recycle their own dirty writes after line 512. The clean
+near-alias control takes 6,643…6,651 Count at 256 lines. Warm controls
+take exactly seven Count per line with at most one Count of endpoint
+rounding. The data rule out an accumulating half Count per line due
+to store order in this setup. The SYNC bracket spans one Count, followed by a
+19-Count far read or a 22…23-Count near read at 64 lines. The
+suffix-order contrasts stay within one Count in the full sweep.
+
+Calibration retains both unscored surveys and the first scored boots.
+The surveys attempted to distinguish valid clean and dirty tags by
+Index Load Tag. The VR4300 reports the valid encoding for either, so
+the qualified test checks residency and verifies the load-only or
+marker-store preparations with data and tag witnesses. The first scored
+boots reproduced the issue and suffix bands, and reversed some of the
+observed signed order contrasts. The final in-ROM order check bounds
+the magnitude. It retains the individual absolute bands and all signed
+samples. See [VR4300 User's Manual §5.4.8](https://hack64.net/docs/VR43XX.pdf#page=155).
+
+On the exact scoped ROM, both sealed engines completed all 76 visits
+with zero functional flags. Ares reported zero near/far contrast at
+every length. Mupen reported −1…0 Count. Both missed the calibrated
+absolute timing, and Mupen's ordered near read at 64 lines took one
+Count. Their lock SHA-256 is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+
+The integrated ROM SHA-256 is
+`6db92a206e935f4386e7c126389a2cb33fc4237a84c142c3b85ab90ed7527b9b`.
+Cold Default and warm ALL each completed 1,409 rows with no unexpected
+results. The reordered `500 2434 501` sequence and the standalone
+12-visit #2434 run passed. The targeted run took 158.377 ms from
+the USB command through test end, including overlay setup and guarded
+cleanup. The host suite ran 178 cases with nine optional skips.
+
+The addressed handoff SHA-256 is
+`561d2afcd0690e22be280899c17e1f77d93237d9e2478f78cb8808b7711a3422`.
+The ROM, ELF, exact component receipts, packets and phase-matched
+comparisons are under
+`Accu64Validation/runs/5bf7c48f79edde02729ae5439744cba7d1a5bfedfcc4444c2909d9e5d338f948/`.
+
 ## Cached byte stores under AA scanout
 
 ROM `329d9c000f34c5b2fd358ae229d8fa1d4b50ccd6d469f6ebf66938449b4c91d0`
