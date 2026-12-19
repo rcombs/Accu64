@@ -425,6 +425,24 @@ observed pending Cause clears within 12–13 Count of
 the pre-ACK stamp. The MI-masked and queued quiet controls
 have no pending Cause before that ACK.
 
+A warm replay of unchanged main `d405da26`, using
+`420 421 422 423`, recorded a positive sample at +12 and
+the first clear sample at +17 Count. An independent aperture
+survey reproduced the same endpoints. The former score used
+the first clear sample as the transition time. The current
+score checks the last-pending to first-clear bracket against
+the original 11–14 Count window and independently requires the
+four-to-five-Count sample interval. The masked and queued
+quiet ACK checks retain their original bounds.
+
+The revised full-sweep ROM
+`a2bd6e1b3e2e80cd909213fe7c4681b17f66c8d3c65cf7c3209bf588d22737bd`
+passes all 698 visits on a direct SummerCart64 cold boot. Its raw
+packet SHA-256 is
+`6cb0b33248c9195b6977a616fba020893907ea1b9c71a11a275f8fa0a6943e8e`.
+The PDT1 archive retains the failing pre-change replay and the
+independent bracket survey.
+
 Both pinned emulator builds expose Cause.IP2 at the first
 sample after AI_LEN. Ares takes the admission exception at
 slot 1. Mupen misses it, and does take an exception when the

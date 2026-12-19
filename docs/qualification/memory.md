@@ -2,6 +2,52 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../memory.md)
 
+## PI delivery and restart with a resident interrupt handler
+
+Two independent NTSC SummerCart64 direct cold boots with Expansion Pak
+completed eight trains and 32 transfers each, with all timing, cache,
+state and data guards passing. The PDT1 scoped ROM SHA-256 is
+`742ca4a4161e8ee72fa0225b3ab8cd39c0fa89b287c11d93c0e4c7068b295e34`.
+The raw packets are
+`3c724407c67fc26950b9c43dcd68ab838077647c88673f88588b1262497f9e50` and
+`d2c286b4f0189d4c56afeb5b3c11984f54b731d3eaa3e81857ae97cdea2be76a`.
+Both boots transfer from cartridge bus address `1006bd80` to physical
+RDRAM `1e8800`, with halfline 208 first offers at +558…+591 Count.
+
+| First 4 KiB transfer | Offer to Cause or vector | Vector to saved context | MI read | ACK to resume | Resume to next offer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Held | 36,563…36,580 | | 6 | 13…14 | 93…94 |
+| Warm | 36,569…36,577 | 18 | 6…7 | 26…27 | 111…113 |
+| I-cache conflict | 36,570…36,577 | 88 | 6…7 | 135…136 | 111…113 |
+| Dirty frame victims | 36,569…36,573 | 555…556 | 12 | 26…27 | 111…113 |
+
+The entries are Count intervals. Paired first vector minus held Cause
+spans −11…+10 across the reciprocal visits. The context-save contrasts
+are +70 for displaced handler instructions and +537…+538 for dirty
+frame victims. Later saves always take 18 Count. The first MI read
+opens 24…25 Count after vector entry warm, 115…116 with the I-cache
+conflict, and 561…562 with dirty victims. ERET stamp to first resumed
+instruction takes 2…3 Count. Raw MI is `0x18` at recognition,
+including masked VI, and returns to `0x08` after PI ACK.
+
+Both sealed references under lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+completed all 32 transfers with zero functional flags on the exact
+cartridge. Across both phase-matched console comparisons, the warm
+vector bracket is +256…+265 Count on ares and +55…+64 on Mupen.
+Warm ACK to resume is +10…+12 and −1…+1 respectively. Resume to the
+next offer is +6…+9 and −61…−58. Later offers keep their absolute
+intervals and individual beam observations in the archive.
+
+Cold Default and warm ALL passed all 1,411 result rows with
+257 expected skips per batch. #2436 also passed the
+`500 2436 501` replay. A standalone run took 109.012 ms through
+test end, with 81.305 ms measured by the guest. The full #423
+sweep and four reciprocal #423 replays passed with the
+[ACK bracket correction](ai.md#ai-admission-pending-and-acknowledgement).
+
+[Fixture and decoder](../memory.md#pi-delivery-and-restart-with-a-resident-interrupt-handler)
+
 ## SHP1 halfword write allocation
 
 Two independent NTSC SummerCart64 ROM-direct cold boots with an
