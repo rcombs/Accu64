@@ -124,3 +124,4 @@ sp_parcel_opening accu_sp_parcel_opening_tests
 object_reset_store accu_object_reset_store_tests
 mmio_bus accu_mmio_bus_tests
 cached_ld_return accu_cached_ld_return_tests
+pi_address_return accu_pi_address_return_tests
