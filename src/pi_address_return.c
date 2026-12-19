@@ -51,7 +51,7 @@ struct work {
     uint32_t source, age, address, phase;
     uint32_t stamp[6];
     struct bracket offer, raw, ack;
-    uint32_t value[3], used, raw_mi;
+    uint32_t value[3], used, raw_mi, refresh_edge, refresh_phase;
 };
 
 struct row {
@@ -75,8 +75,9 @@ extern const uint32_t par_image[], par_end[], par_body[], par_offer[], par_ack[]
 #define PC(label) (PAR_CODE + 4 * ((label) - par_image))
 
 _Static_assert(offsetof(struct work, stamp) == PAR_STAMPS && offsetof(struct work, offer) == PAR_OFFER &&
-    offsetof(struct work, raw_mi) == PAR_RAW_MI && sizeof(struct work) == PAR_LIVE_BYTES &&
-    sizeof(struct row) == 140 && offsetof(struct packet, rows) == 96 &&
+    offsetof(struct work, raw_mi) == PAR_RAW_MI && offsetof(struct work, refresh_edge) == PAR_RI_EDGE &&
+    offsetof(struct work, refresh_phase) == PAR_RI_PHASE && sizeof(struct work) == PAR_LIVE_BYTES &&
+    sizeof(struct row) == 148 && offsetof(struct packet, rows) == 96 &&
     sizeof REPORT <= ACCU_probe_packet_BYTES, "PAR1 wire layout");
 _Static_assert((PAR_CODE & 0x3fff) == 0x2000 && (PAR_LIVE & 0x1fff) == 0x1c00 &&
     (PAR_DMA & 0x1fff) == 0x0800 && PAR_CODE >= ACCU_SCRATCH_BASE &&
@@ -301,6 +302,14 @@ static __attribute__((noinline)) void score(struct accu_result *result)
         [TARGET_PI_CART] = {26, 27, 1}, [TARGET_PI_STATUS] = {26, 27, 1},
         [TARGET_MI_INTR] = {15, 16, 1}, [TARGET_TRIPLE] = {69, 70, 1},
     };
+    for (unsigned i = 0; i < REPORT.done; ++i) {
+        const struct row *r = &REPORT.rows[i];
+        const uint32_t opener = r->work.offer.lo - r->work.refresh_edge;
+        const bool aligned = (r->work.refresh_phase & 0x20000) &&
+                             opener >= PAR_RI_AGE && opener <= PAR_RI_AGE + 32 &&
+                             r->ri_after == r->work.refresh_phase;
+        accu_timing_in_range(aligned ? 0 : -1, 0, 0);
+    }
     for (unsigned kind = 0; kind < TARGETS; ++kind)
         for (unsigned phase = 0; phase < PHASES; ++phase) {
             struct accu_result age_delta[USES][PASSES];
@@ -351,7 +360,7 @@ static void pi_address_return(struct accu_result *result)
     }
     const uint32_t start = TICKS_READ();
     REPORT = (struct packet){
-        .magic = MAGIC, .version = 1, .expected = VISITS, .stride = sizeof(struct row),
+        .magic = MAGIC, .version = 2, .expected = VISITS, .stride = sizeof(struct row),
         .runner = PAR_CODE, .offer = PC(par_offer), .ack = PC(par_ack), .body = PC(par_body),
         .dest = PAR_DMA, .bytes = PAR_BYTES,
     };

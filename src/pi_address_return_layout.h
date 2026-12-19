@@ -20,7 +20,11 @@
 #define PAR_VALUE       64
 #define PAR_USED        76
 #define PAR_RAW_MI      80
-#define PAR_LIVE_BYTES  84
+#define PAR_RI_EDGE     84
+#define PAR_RI_PHASE    88
+#define PAR_LIVE_BYTES  92
+#define PAR_RI_AGE      512
+#define PAR_RI_LIMIT    12000
 #define PAR_SEED        0x197a
 #define PAR_XOR         0x6d4c
 

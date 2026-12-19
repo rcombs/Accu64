@@ -37,8 +37,8 @@ par_image:
     sw      $t2,0($t0)
     sw      $t3,4($t0)
     ori     $t4,$zero,PAR_BYTES-1
-    sync
-    mfc0    $s1,$9
+    b       .Lrefresh
+     sync
 par_offer:
     sw      $t4,12($t0)
     mfc0    $s2,$9
@@ -142,6 +142,38 @@ par_body:
     ld      $s7,56($sp)
     jr      $ra
      addiu  $sp,$sp,64
+
+/* Anchor the offer before PI has any live traffic. The offer, ACK and
+   read body keep their original PCs. No RI reads occur in the DMA or
+   CPU response interval. */
+.Lrefresh:
+    lui     $t5,0xa470
+    lw      $t6,16($t5)
+    mfc0    $t9,$9
+    lui     $a0,1
+.Lrefresh_poll:
+    lw      $t7,16($t5)
+    xor     $t8,$t7,$t6
+    beq     $t8,$a0,.Lrefresh_edge
+     mfc0   $t8,$9
+    subu    $t6,$t8,$t9
+    sltiu   $t6,$t6,PAR_RI_LIMIT
+    bnez    $t6,.Lrefresh_poll
+     move   $t6,$t7
+    b       par_offer
+     mfc0   $s1,$9
+.Lrefresh_edge:
+    sw      $t8,PAR_RI_EDGE($s0)
+    sw      $t7,PAR_RI_PHASE($s0)
+    addiu   $t9,$t8,PAR_RI_AGE
+.Lrefresh_wait:
+    mfc0    $t8,$9
+    subu    $t8,$t8,$t9
+    bltz    $t8,.Lrefresh_wait
+     nop
+    sync
+    b       par_offer
+     mfc0   $s1,$9
     .balign 32,0
 par_end:
     .set pop
