@@ -1,6 +1,7 @@
 enum {
     DMA_PAIR_PHASE_COUNT = 250000, DMA_PAIR_ADMISSION_ARMS = 2,
     DMA_PAIR_ADMISSION_SHORT_ID = 1576, DMA_PAIR_ADMISSION_SHORT_REPEATS = 2,
+    DMA_PAIR_TIMEOUT_COUNT = 1440000,
 };
 enum { ADMIT_FIRST, ADMIT_ISSUE, ADMIT_ACTIVE, ADMIT_DRAIN, ADMIT_BREAK, ADMIT_EVENTS };
 
@@ -53,7 +54,10 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
     t->release_hi = TICKS_READ() - start;
 
     uint32_t previous = 0, last_unaccepted = 0, last_busy = 0, last_no_irq = 0;
-    while (TICKS_READ() - start < TICKS_FROM_MS(20)) {
+    /* A runtime time conversion reloads libdragon's console type on each pass.
+     * Its cache line can alias the visit's live edge flags and repeatedly
+     * refill from RDRAM during this otherwise resident completion poll. */
+    while (TICKS_READ() - start < DMA_PAIR_TIMEOUT_COUNT) {
         uint32_t lo = TICKS_READ() - start;
         uint32_t status = *sp_status;
         uint32_t hi = TICKS_READ() - start;
