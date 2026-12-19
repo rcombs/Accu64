@@ -272,11 +272,12 @@ bank_profile(struct accu_result *result)
 
 static const struct accu_parameter_range ranges_1509[] = {
     {0x1, 0x2, 1, "VI service"},
+    {0x3, 0x3, 1, "VI service with a shifted horizontal window"},
 };
 
 static const struct accu_parameters parameters_1509 = {
     .ranges = ranges_1509,
-    .range_count = 1
+    .range_count = sizeof ranges_1509 / sizeof *ranges_1509
 };
 
 const struct accu_test_meta accu_meta_1509 = {

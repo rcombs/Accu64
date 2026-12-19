@@ -24,14 +24,18 @@ enum { BAD_DEVICE = 1, BAD_VIDEO = 2, BAD_APERTURE = 4, BAD_DATA = 8 };
 enum {
     SERVICE_MAGIC = 0x5a564231, /* ZVB1 */
     SERVICE_STANDARD_MAGIC = 0x5a564232, /* ZVB2 */
+    SERVICE_WINDOW_MAGIC = 0x5a564233, /* ZVB3 */
     SERVICE_PHASES = 17, SERVICE_FIRST_AGE = 1568, SERVICE_AGE_STEP = 8,
     SERVICE_SCALES = 2, SERVICE_GATES = 2, SERVICE_BODIES = 3,
     SERVICE_ARMS = ORIGINS * SERVICE_SCALES * SERVICE_GATES * SERVICE_BODIES * SERVICE_PHASES,
     SERVICE_ROWS = VISITS * SERVICE_ARMS,
+    SERVICE_WINDOWS = 3, SERVICE_WINDOW_ARMS = SERVICE_PHASES * SERVICE_WINDOWS * SERVICE_BODIES,
+    SERVICE_WINDOW_ROWS = VISITS * SERVICE_WINDOW_ARMS,
 };
 enum { SERVICE_SINGLE, SERVICE_TRAIN, SERVICE_REGISTERS };
 enum {
     SERVICE_H_OPEN = 0x006c02ec, SERVICE_X_SLOW = 0x100, SERVICE_X_FAST = 0x1c0,
+    SERVICE_H_SHIFTED = SERVICE_H_OPEN + 0x00200020,
     SERVICE_X_STANDARD = 0x200, SERVICE_SECOND_LINE = 400, SERVICE_ARM_LEAD = 4,
     SERVICE_MI_VI = 8, SERVICE_CLEAR_MASK = 0x555, SERVICE_SET_VI = 0x80,
     SERVICE_BAD_EDGE = 0x100, SERVICE_BAD_CADENCE = 0x200,
@@ -54,7 +58,10 @@ struct service_row {
 struct service_report {
     uint32_t magic, version, stride, total, complete, flags, target, near, far, code, load_pc;
     uint32_t halfline, first_age, step, period, saved_mask;
-    struct service_row rows[VISITS][SERVICE_PHASES][ORIGINS][SERVICE_GATES][SERVICE_SCALES][SERVICE_BODIES];
+    union {
+        struct service_row rows[VISITS][SERVICE_PHASES][ORIGINS][SERVICE_GATES][SERVICE_SCALES][SERVICE_BODIES];
+        struct service_row windows[VISITS][SERVICE_PHASES][SERVICE_WINDOWS][SERVICE_BODIES];
+    };
 };
 #define service_packet (*(struct service_report *)ACCU_SCRATCH(probe_packet))
 #define service_live (*(struct service_sample *)ACCU_SCRATCH(vi_service_sample))
@@ -275,6 +282,28 @@ VI_SERVICE_CODE static unsigned service_grade(const struct service_report *p)
     return flags;
 }
 
+VI_SERVICE_CODE static void service_window_visits(struct service_report *p)
+{
+    /* Nintendo PR/rcp.h defines the H_START endpoints in screen
+       pixels. Move both by 32 horizontal units. Width, scale,
+       source and requested pixel count are identical in the two
+       open windows. Measure the resulting phases independently. */
+    static const uint32_t h_start[] = {0, SERVICE_H_OPEN, SERVICE_H_SHIFTED};
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned step = 0; step < SERVICE_WINDOW_ARMS; ++step) {
+            const unsigned arm = visit ? SERVICE_WINDOW_ARMS - 1 - step : step;
+            const unsigned body = arm % SERVICE_BODIES;
+            const unsigned window = arm / SERVICE_BODIES % SERVICE_WINDOWS;
+            const unsigned phase = arm / (SERVICE_BODIES * SERVICE_WINDOWS);
+            struct service_row *const r = &p->windows[visit][phase][window][body];
+            r->sequence = visit * SERVICE_WINDOW_ARMS + step + 1;
+            r->flags = service_measure(r, p->near, h_start[window], SERVICE_X_STANDARD,
+                                       SERVICE_FIRST_AGE + phase * SERVICE_AGE_STEP, body, HALF_LINE);
+            p->flags |= r->flags;
+            p->complete += !r->flags;
+        }
+}
+
 VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -295,11 +324,13 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
     accu_on_cleanup(service_restore);
     *service_mi_mask = SERVICE_CLEAR_MASK;
     *service_mi_mask = SERVICE_SET_VI;
-    const bool standard = accu_test_argument() == ACCU_VI_SERVICE_STANDARD_SCALE;
-    p->magic = standard ? SERVICE_STANDARD_MAGIC : SERVICE_MAGIC;
-    p->version = standard ? 2 : 1;
+    const unsigned scope = accu_test_argument();
+    const bool standard = scope == ACCU_VI_SERVICE_STANDARD_SCALE;
+    const bool window = scope == ACCU_VI_SERVICE_SHIFTED_WINDOW;
+    p->magic = window ? SERVICE_WINDOW_MAGIC : standard ? SERVICE_STANDARD_MAGIC : SERVICE_MAGIC;
+    p->version = window ? 3 : standard ? 2 : 1;
     p->stride = sizeof(struct service_row);
-    p->total = SERVICE_ROWS;
+    p->total = window ? SERVICE_WINDOW_ROWS : SERVICE_ROWS;
     p->target = PhysicalAddr(target_ptr);
     p->near = PhysicalAddr(framebuffer);
     p->far = PhysicalAddr(far);
@@ -319,7 +350,9 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
         for (unsigned i = 0; i < VI_WIDTH * VI_HEIGHT; ++i)
             near_pixels[i] = far_pixels[i] = i / VI_WIDTH & 16 ? 0x2151 : 0x39ad;
         fence();
-        for (unsigned visit = 0; visit < VISITS; ++visit)
+        if (window)
+            service_window_visits(p);
+        for (unsigned visit = 0; !window && visit < VISITS; ++visit)
             for (unsigned step = 0; step < SERVICE_ARMS; ++step) {
                 unsigned arm = visit ? SERVICE_ARMS - 1 - step : step;
                 const unsigned body = arm % SERVICE_BODIES;
@@ -340,9 +373,10 @@ VI_SERVICE_CODE void accu_vi_service_test(struct accu_result *result)
                 p->complete += !r->flags;
             }
     }
-    if (p->complete == SERVICE_ROWS)
+    if (!window && p->complete == SERVICE_ROWS)
         p->flags |= service_grade(p);
-    data_cache_hit_writeback(p, sizeof *p);
-    accu_probe_capture(ACCU_DCACHE_ZERO_BANK, p, sizeof *p);
+    const size_t bytes = offsetof(struct service_report, rows) + p->total * sizeof(struct service_row);
+    data_cache_hit_writeback(p, bytes);
+    accu_probe_capture(ACCU_DCACHE_ZERO_BANK, p, bytes);
     accu_exact_scored(result, p->flags, SERVICE_BAD_PATTERN);
 }
