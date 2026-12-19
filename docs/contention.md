@@ -1388,3 +1388,116 @@ The full reciprocal sweep runs on demand.
 # RAW 2433
 python3 -B tools/check_mmio_sp_return.py --check --summary psr1.bin
 ```
+
+## Arbitration history and sustained request controls
+
+[SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the
+fixed-address row-readiness crossover. Its two independent solo
+arms establish the clean row penalties for the CPU and SP.
+
+### Previous reader at the short SP packet crossover
+
+`RUN 1596 00000003` selects SPW1. It retains the CPU LW and SP
+release at `0x801ea59c` and `0x801ea104` and the RSP length offer
+at IMEM `0x5d8`. The demand and SP source are `0x422800` and
+`0x722840`. VI uses a closed window. Each visit gates release
+after a sampled RI bank edge. The CPU first primes its demand
+page. The two predecessors read the same qword at `0x722880`,
+once through a CPU KSEG1 LD and once through SP DMA into a
+separate DMEM slot. CPU-last and SP-last arms contain both
+operations. Their order changes. The race uses the same tagged
+CPU victim and RSP worker, with CPU-only, SP-only and joint visits.
+
+`RUN 1596 00000004` adds a mapped DPC predecessor reading a single
+NOP qword from the common address. Each visit performs all three
+predecessors, reversing the order of the first two on the
+reciprocal pass. The guest brackets the END store and the first
+terminal CURRENT read. The terminal DPC state and absent DP
+interrupt are checked separately. The measured race offers no
+new DPC work.
+
+The scope records both short and settled gaps and saves the
+predecessor offer and retirement witnesses, release and CPU
+return, and independent RSP-local BUSY counts. Separate visits
+at cuts 92 and 94 read the destination word at RSP slot 22
+with the local BUSY loop removed. The decoder reports each
+joint result against its own solo, then compares those contrasts
+across previous readers. It requires an overlapping realized
+predecessor-to-release interval when labelling a comparison
+phase matched. The CPU dependent-return stamp, SP idle read,
+and DPC CURRENT are different public endpoints.
+[VR4300 User's Manual, §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf) ·
+[SGI RSP Programmer's Guide, §§4.2–4.4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf)
+
+```sh
+# RUN 1596 00000003 or 00000004, then RAW 1596
+python3 -B tools/check_sp_short_predecessor.py report.bin --check
+```
+
+### Audio reserve and shifted scanout windows
+
+`RUN 1434 00000038` selects AQR1, a WIA1 companion. The
+same cached demand at `0x276a40` competes with a 512-byte
+silent AI descriptor at `0x276800`, with the SP offer annulled
+and VI stopped after beam alignment. The active offer is
+identical for a single descriptor and one with a 256-byte
+successor queued at `0x275000`. Empty and delayed-offer
+controls run at the same cached access PC. Independent visits
+patch that PC to take one AI_LEN sample or to do register
+work, and the outer AI_STATUS, AI_LEN and raw MI samples
+stay outside the CPU demand. The phase sweep brackets WIA1's
+first observed post-prefill LEN change. Queue state and
+equal public LEN are observable conditions. The packet's
+offer-relative age and LEN comparison leave the exact AI
+fetch opportunity and internal priority open.
+
+`RUN 1509 00000003` selects ZVB3. It uses the ZVB2 sampler
+at halfline 384, X_SCALE `0200`, with the same origin and
+dependent KSEG1 target. The two open windows advance both
+H_START endpoints by 32 horizontal units between arms, holding
+the programmed width and source geometry fixed. The closed
+window and register-only body provide separate controls.
+Each pair retains programmed and observed ages, the independent
+Cause.IP2 edge, prior-field prime dwell and beam/RI snapshots.
+The CPU delay pattern can resolve motion of the observable
+service window. It does not expose the number, occupancy
+or priority of pending VI fetches.
+[Nintendo RCP register definitions, VI horizontal video](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+```sh
+# RUN 1434 00000038, then RAW 1434
+python3 -B tools/check_rsp_wide_arbiter.py aqr1.bin --check
+# RUN 1509 00000003, then RAW 1509
+python3 -B tools/check_vi_service.py zvb3.bin --check
+```
+
+### Sustained CPU register reads during autonomous SP DMA
+
+`RUN 2433 00000008` selects MST1. A fixed warmed CPU sampler
+paces twelve operations at 24- or 64-Count deadlines from SP
+release. It compares MI_INTR, SP_STATUS, parked DPC_CLOCK,
+a KSEG1 RDRAM load and an equal-schedule register-only slot.
+The same issue PC executes every treatment. The CPU retains
+the first and last apertures, summed issue-to-dependent-use
+Count and worst deadline slip in registers. There are two
+matched launch ages after a sampled RI bank edge. The guest
+stops VI before taking the edge and leaves RI alone until the
+worker settles.
+
+The RSP independently starts a 2,048-byte DMA in each direction,
+or annuls its offer for the parked CPU baseline. It counts
+local DMA_BUSY polls in a register until it observes idle.
+The CPU publishes timing only after its last read and polls
+Cause for completion after that point. BUSY counts measure
+progress in the RSP program independently of CPU reads.
+The decoder reports live-minus-parked CPU spans and
+register-read-minus-dry SP counts, retaining actual windows
+and refresh brackets. Payload, terminal cursor, interrupt and
+ACK are checked by the ROM.
+[SGI RSP Programmer's Guide, §§4.2–4.4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf) ·
+[VR4300 User's Manual, §§4.6.5, 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+```sh
+# RUN 2433 00000008, then RAW 2433
+python3 -B tools/check_mmio_sp_train.py report.bin --check
+```
