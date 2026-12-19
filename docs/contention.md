@@ -1246,6 +1246,8 @@ the packet samples RI in setup and after drain. This follows the
 | `2` | Ordered CPU target pairs, two read spacings, and address-routing controls | Both read durations and actual gap, RSP local alias tag, DPC terminal cursor |
 | `3` | Ordered offers between distinct requesters, quiet and settled VI background controls | Primary progress, contender offer bracket, and independent settled witnesses |
 | `4` | CPU/SP local-port crossover with resident RSP and both SP DMA directions | CPU return, RSP-local tag and cursor, separate CP0 Cause cut |
+| `5` | CPU PIF data read during an autonomous RSP-issued DMA, SI idle | CPU Count, fixed-slot DMEM tags and local BUSY, sticky SP IRQ |
+| `6` | Same PIF/SP crossover with a preceding SI RD64B | Same cuts, SI offer bracket and settled packet guards |
 
 The ordered paths use documented addressing as a functional control.
 The RSP executes scalar local reads with high address tags and separate
@@ -1300,3 +1302,45 @@ python3 -B tools/check_mmio_bus.py --check --summary mbc.bin
 ```
 
 [Two-boot qualification](qualification/contention.md#mbc1-non-rdram-bus-and-sp-local-timing).
+
+### CPU PIF read and an autonomous SP DMA
+
+PSP1 starts the resident RSP worker at IMEM `0x680`. A scalar delay
+changes the age of its 64-byte RDRAM-to-DMEM offer while keeping the
+offer PC and CPU LW slot fixed. The two dry visits annul the LW, and
+the register sham reads MI_INTR. The PIF arm reads the ordinary word
+at physical `0x1fc007c0`. The RD64B variant offers an independent SI
+read with the existing no-command PIF packet after SP release. Each
+CPU treatment has an RD64B-only dry control at the same scheduled
+opening. Both profiles leave VI stopped.
+
+The CPU warms the entire sampler before observing a low-to-high
+RI_REFRESH bank transition. Both launch ages retain the actual RI
+edge and release brackets. The CPU holds Count, value and Cause
+samples in registers until after the LW aperture and the independent
+SP interrupt. The worker keeps the DMEM head word, tail word and
+DMA_BUSY in registers at fixed instruction slots. The head slots
+are 1, 8, 18, 34 and 58 after RD_LEN. Their tail and BUSY samples
+follow one and two slots later. A sticky SP interrupt from BREAK
+marks the end of the worker, after it has saved the samples.
+CPU interrupts stay disabled. RI is sampled again after both
+devices have settled.
+
+The ROM requires an interior completion at two fixed delay settings.
+The programmed scalar loop gives a conservative earliest offer
+after the CPU opening, and a positive post-load Cause sample plus
+the worker's final new tags and clear BUSY bound DMA completion
+before CPU return. The worker executes at least 32 scalar slots
+between that BUSY sample and BREAK. The IRQ interval is wider when
+the first positive Cause value is sampled directly after the load.
+Use the independently polled late IRQ brackets and local tags for
+edge comparisons. The local samples identify changes by instruction
+slot and do not timestamp an individual grant.
+[SGI RSP Programmer’s Guide, chapter 2](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26)
+
+```sh
+# RUN 2433 00000005    # SI idle
+# RUN 2433 00000006    # SI RD64B control and overlap
+# RAW 2433
+python3 -B tools/check_mmio_pif_sp.py --check --summary psp.bin
+```

@@ -86,6 +86,7 @@ def summary(packet):
         # The same nominal refresh phase still spans two sampled RI reads.
         # Report the realized release and CPU-opening brackets for every cohort.
         phases = [(r["release_age"], r["release_width"], span(*r["ri_edge"])) for r in arms.values()]
+        settled_before_break = pif["local"][TAPS[-1]] == [*packet["new_tags"], 0]
         contrasts.append(dict(
             visit=visit, phase=phase, delay_iterations=delay, earliest_offer=pif["earliest_offer"],
             openings=bounds(openings), release_age=bounds(age for age, _, _ in phases),
@@ -101,10 +102,12 @@ def summary(packet):
             irq_by_return=bool(pif["cause"][1] & IP2),
             cause_close_lag=span(pif["cpu"][1], pif["cause_bracket"][1]),
             offer_after_open=pif["earliest_offer"] > pif["opening"] + 4,
+            settled_before_break=settled_before_break,
             changed_taps_vs_mi=[slot for slot in TAPS if pif["local"][slot] != mi["local"][slot]],
             changed_taps_vs_dry_a=[slot for slot in TAPS if pif["local"][slot] != dry_a["local"][slot]],
             changed_taps_between_dry=[slot for slot in TAPS if dry_a["local"][slot] != dry_b["local"][slot]]))
-    interior = sum(pair["offer_after_open"] and pair["irq_by_return"] and pair["cause_close_lag"] <= 16
+    interior = sum(pair["offer_after_open"] and pair["settled_before_break"] and
+                   pair["irq_by_return"] and pair["cause_close_lag"] <= 16
                    for pair in contrasts)
     return dict(sha256=packet["sha256"], flags=packet["flags"], rd64b=bool(packet["si_destination"]),
                 rows=len(rows), cohorts=len(contrasts),
