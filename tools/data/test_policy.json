@@ -1367,6 +1367,7 @@
     {"id": 2361, "name": "cp0.state.return-register-widths", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2362, "name": "cp0.state.unused-register-read-bus", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2363, "name": "cp0.state.count-write-hazards-rollover", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2364, "name": "cpu.count-phase-control (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2380, "name": "rsp.scalar.add-sub-aliases", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2381, "name": "rsp.scalar.logical-aliases", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2382, "name": "rsp.scalar.signed-unsigned-compare", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

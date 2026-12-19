@@ -36,6 +36,14 @@ class CountPhaseTests(unittest.TestCase):
             test = '!accu_count_phase_cycles(s,&cycles)' if expected is None else (
                 f'accu_count_phase_cycles(s,&cycles) && cycles=={expected}u')
             program += '{uint32_t s[6]={' + vector + '};if(!(' + test + '))return 1;}\n'
+        for origin in (0, 1, 2, 0xfffffffe, 0xffffffff):
+            for ticks in range(6):
+                stamp = (origin + ticks) & 0xffffffff
+                for half in (0, 1):
+                    raw = 2 * (stamp % 3) + half
+                    phase = (2 * ticks + half) % 6
+                    program += (f'if(accu_count_phase_relative(accu_count_phase_unwrap({raw}u,'
+                                f'{stamp}u,{origin}u),{origin}u)!={phase}u)return 2;\n')
         program += 'return 0;}\n'
         with TemporaryDirectory() as d:
             p = Path(d);(p/'phase.c').write_text(program)

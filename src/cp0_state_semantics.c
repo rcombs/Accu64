@@ -1,9 +1,11 @@
 #include "cp0_state_program.h"
+#include "count_phase.h"
+#include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 #include "semantic_cases.h"
 
-enum { FIRST = 2360, ROWS = 4 };
+enum { FIRST = 2360, ROWS = 4, COUNT_PHASE_ID = 2364, COUNT_PHASES = 6 };
 static struct semantic_log logs[ROWS];
 static uint64_t config, lladdr, perr, taglo, taghi;
 static uint32_t compare;
@@ -198,6 +200,65 @@ static void counter(struct accu_result *r)
     cleanup();
     semantic_finish(r, l);
 }
+
+static void count_phase_control(struct accu_result *r)
+{
+    struct phase_control_packet {
+        uint32_t magic, expected, count, errors;
+        struct cp0_phase_sample samples[COUNT_PHASES];
+        uint32_t cycles[COUNT_PHASES];
+    };
+    ACCU_SCRATCH_CHECK(semantic_phase_code, CP0_PHASE_CODE_BYTES, 32);
+    ACCU_SCRATCH_BEFORE(semantic_phase_code, probe_packet);
+    _Static_assert(sizeof(struct phase_control_packet) <= ACCU_probe_packet_BYTES,
+                   "Count phase packet fits the capture buffer");
+    struct phase_control_packet *const packet = (void *)ACCU_SCRATCH(probe_packet);
+    void *const entry = ACCU_SCRATCH(semantic_phase_code);
+
+    accu_install_code(entry, accu_cp0_phase_program, CP0_PHASE_CODE_BYTES);
+    *packet = (struct phase_control_packet){.magic = 0x43504331, .expected = CP0_PHASE_SPAN};
+    const uint32_t status = C0_STATUS();
+    C0_WRITE_STATUS(status & ~1u);
+    for (unsigned phase = 0; phase < COUNT_PHASES; ++phase) {
+        ((void (*)(struct cp0_phase_sample *, unsigned, void *, unsigned))entry)
+            (&packet->samples[phase], 0, entry, phase);
+        ++packet->count;
+    }
+    C0_WRITE_STATUS(status);
+
+    for (unsigned phase = 0; phase < COUNT_PHASES; ++phase) {
+        const struct cp0_phase_sample *const sample = &packet->samples[phase];
+        const uint32_t *const stamp = sample->stamp;
+        uint32_t cycles;
+        if (!accu_count_phase_cycles(stamp, &cycles)) {
+            packet->errors |= 1u << phase;
+            continue;
+        }
+        packet->cycles[phase] = cycles;
+        const unsigned half = stamp[1] - stamp[0] - 1;
+        const uint32_t shifts[] = {0, UINT32_MAX - 3 - sample->origin, UINT32_MAX - 3 - stamp[2]};
+        /* Translate the hardware stamps so the same measured interval also
+           exercises wrap before and within its bracket without writing Count. */
+        for (unsigned i = 0; i < sizeof shifts / sizeof *shifts; ++i) {
+            uint32_t translated[6];
+            for (unsigned j = 0; j < 6; ++j)
+                translated[j] = stamp[j] + shifts[i];
+            const uint32_t origin = sample->origin + shifts[i];
+            const unsigned raw = 2 * (translated[2] % 3) + half;
+            const unsigned absolute = accu_count_phase_unwrap(raw, translated[2], origin);
+            uint32_t recovered;
+            if (accu_count_phase_relative(absolute, origin) != phase ||
+                !accu_count_phase_cycles(translated, &recovered) || recovered != cycles)
+                packet->errors |= 1u << phase;
+        }
+    }
+    data_cache_hit_writeback(packet, sizeof *packet);
+    accu_probe_capture(COUNT_PHASE_ID, packet, sizeof *packet);
+    accu_exact(r, packet->errors, 0);
+    if (!packet->errors)
+        for (unsigned phase = 0; phase < COUNT_PHASES; ++phase)
+            accu_timing_check(r, packet->cycles[phase], CP0_PHASE_SPAN, CP0_PHASE_SPAN);
+}
 void accu_cp0_state_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                          accu_text_line emit)
 {
@@ -210,4 +271,6 @@ ACCU_TEST_TABLE(accu_cp0_state_tests) = {ROW(0, "non-tlb-write-masks", masks),
                                          ROW(1, "return-register-widths", return_widths),
                                          ROW(2, "unused-register-read-bus", unused_bus),
                                          ROW(3, "count-write-hazards-rollover", counter),
+                                         {COUNT_PHASE_ID, "cpu.count-phase-control (CPU clocks)", count_phase_control,
+                                          .flags = ACCU_TEST_QUIET},
                                          {0}};

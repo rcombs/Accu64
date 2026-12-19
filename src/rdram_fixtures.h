@@ -106,6 +106,7 @@ enum {
     ACCU_semantic_data_OFFSET = 0x6000, ACCU_semantic_data_BYTES = 0x2000,
     ACCU_semantic_count_code_OFFSET = 0x4000, ACCU_semantic_count_code_BYTES = 0x100,
     ACCU_semantic_count_sample_OFFSET = 0x4400, ACCU_semantic_count_sample_BYTES = 0x1c,
+    ACCU_semantic_phase_code_OFFSET = 0x4000, ACCU_semantic_phase_code_BYTES = 0x200,
     ACCU_semantic_flow_pages_OFFSET = 0x10000, ACCU_semantic_flow_pages_BYTES = 0x3000,
     ACCU_ksu_code_OFFSET = 0x4000, ACCU_ksu_code_BYTES = KSU_IMAGE_BYTES,
     ACCU_nested_ip2_code_OFFSET = NBI_CODE_OFFSET, ACCU_nested_ip2_code_BYTES = NBI_CODE_BYTES,
