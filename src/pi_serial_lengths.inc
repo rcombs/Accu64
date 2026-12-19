@@ -55,6 +55,8 @@ ACCU_SCRATCH_CHECK(pi_grant_stack, PIG_STACK_BYTES, 16);
 ACCU_SCRATCH_BEFORE(pi_grant_code, pi_grant_live);
 ACCU_SCRATCH_BEFORE(pi_grant_live, pi_grant_stack);
 ACCU_SCRATCH_BEFORE(pi_grant_stack, probe_packet);
+_Static_assert(sizeof destination + sizeof scanout + 512 <= ACCU_pi_grant_code_OFFSET,
+               "The timed image and workspace follow the PI destination and VI framebuffer");
 
 static GRANT_CODE bool grant_measure(struct grant_row *r)
 {
@@ -185,6 +187,9 @@ static GRANT_CODE void run_grant(void)
     grant_report.cases = GRANT_ROWS;
     grant_report.row_words = sizeof(struct grant_row) / 4;
     grant_report.limit = 0x10000;
+    report.launch_line = PIG_LINE;
+    report.first = PIG_ISSUE_DELAY;
+    report.step = 0;
     for (unsigned n = 0; n < GRANT_REPEATS; ++n) {
         for (unsigned j = 0; j < GRANT_CASES * GRANT_PAGES; ++j) {
             const unsigned at = n ? GRANT_CASES * GRANT_PAGES - 1 - j : j;

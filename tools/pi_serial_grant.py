@@ -68,6 +68,7 @@ def decode_grant(header, payload):
         rows.append(r)
     result = phase_packet(header, rows)
     result.update(meta)
+    result.update(launch_line=header[11], issue_delay=header[12])
     return result
 
 
@@ -95,7 +96,9 @@ def grant_issues(data):
 
 def paired(end, start):
     if end and start and (phase := intersection(end["phase"], start["phase"])):
-        return dict(phase=phase, signed=difference(end["issue_to_ip2"], start["issue_to_ip2"]))
+        return dict(phase=phase, signed=difference(end["issue_to_ip2"], start["issue_to_ip2"]),
+                    ri_before=[start["ri_before"], end["ri_before"]],
+                    ri_after=[start["ri_after"], end["ri_after"]])
     return None
 
 
@@ -130,12 +133,10 @@ def grant_summary(data, reference=None):
                 basis_rows=len(basis), word_rows=len(words), published_before_ip2=published_before,
                 sentinel_after_ip2=still_old_after, taps=taps,
             )
-            key = f"{off}/{size}/{video}"
-            slopes[key] = {
-                "source_192_minus_aligned": [paired(rows.get((n, 192, size, video, "basis", 0)),
-                                                   rows.get((n, 0, size, video, "basis", 0)))
-                                              for n in range(2)] if off == 192 else None,
-            }
+            if off == 192:
+                slopes[f"{size}/{video}/192-minus-aligned"] = [
+                    paired(rows.get((n, 192, size, video, "basis", 0)),
+                           rows.get((n, 0, size, video, "basis", 0))) for n in range(2)]
     for off, video, lengths in product(OFFSETS, VIDEO, ((128, 160), (160, 256), (128, 256), (256, 512),
                                                          (512, 1024), (1024, 2048), (2048, 2560),
                                                          (2528, 2560), (2560, 4096))):
