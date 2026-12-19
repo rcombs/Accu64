@@ -1447,7 +1447,7 @@ static void si_burst_case(struct accu_result *result, unsigned id,
     burst_traces[index] = trace;
     memset(trace, 0, sizeof *trace);
     struct accu_si_poll_window preflight;
-    if (detect_controllers(ALL_PORTS, &trace->info, &preflight)) {
+    if (detect_timing_controllers(ALL_PORTS, &trace->info, &preflight)) {
         accu_exact(result, BURST_UPLOAD, 0);
         return;
     }
