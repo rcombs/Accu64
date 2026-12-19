@@ -26,6 +26,7 @@
     lw      $v0,PSP_SI_TARGET($a0)
     .if \psr
     lw      $a1,PSR_SOURCE($a0)
+    lw      $t5,PSR_CPU_GATE($a0)
     .endif
     lui     $t7,0xa470
     li      $t6,PSP_EDGE_LIMIT
@@ -74,7 +75,7 @@
     mfc0    $s5,$9
 
     .if \psr
-    addiu   $t3,$s4,PSR_GATE
+    addu    $t3,$s4,$t5
     .else
     li      $t2,0x1fc007c0
     mfc0    $a3,$9
@@ -257,7 +258,7 @@ accu_psr_descriptor:
     ori     $9,$zero,0x10       /* SET_INTR for the marked word visit only. */
 accu_psr_offer:
     nop                         /* RD_LEN or parked control. */
-    .rept 64
+    .rept 110
     nop                         /* Fixed observation slots patched during setup. */
     .endr
     .irp r,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24

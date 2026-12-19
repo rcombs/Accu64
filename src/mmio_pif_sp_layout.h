@@ -29,6 +29,7 @@
 #define PSR_PRIME_LO      84
 #define PSR_PRIME_HI      88
 #define PSR_PRIME_WORD    92
+#define PSR_CPU_GATE      96
 #define PSR_RUNWAY        88
 #define PSR_GATE          99
 #define PSR_SETTLE        512

@@ -7,9 +7,11 @@ import json
 from pathlib import Path
 from struct import Struct
 
-HEADER = Struct(">16I")
-ROW = Struct(">49I")
-SLOTS = (12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 35, 40, 47, 58)
+HEADER_V1 = Struct(">16I")
+ROW_V1 = Struct(">49I")
+HEADER = Struct(">17I")
+ROW = Struct(">50I")
+SLOTS = (12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 35, 43, 51, 84)
 ARMS = ("dry-a", "mi", "status", "dry-b")
 OBSERVERS = ("words", "busy", "marked")
 IP2 = 0x400
@@ -29,31 +31,38 @@ def band(values):
 
 
 def decode(data):
+    _, version = Struct(">II").unpack_from(data)
+    provisional = version == 1
+    header = HEADER_V1 if provisional else HEADER
+    row = ROW_V1 if provisional else ROW
+    slots = (*SLOTS[:12], 40, 47, 58) if provisional else SLOTS
     (magic, version, count, stride, flags, pc, source, vi, h, v, offer_slots,
-     marker, old, head, short, long) = HEADER.unpack_from(data)
-    if (magic, version, stride, len(data)) != (0x50535231, 1, ROW.size, HEADER.size + count * ROW.size):
+     marker, old, head, short, long, *extra) = header.unpack_from(data)
+    if magic != 0x50535231 or version not in (1, 2) or stride != row.size or len(data) != header.size + count * stride:
         raise ValueError("invalid PSR1 packet framing")
     rows = []
-    for words in ROW.iter_unpack(data[HEADER.size:]):
+    for words in row.iter_unpack(data[header.size:]):
+        if provisional:
+            words = (*words[:24], 99, *words[24:])
         (target, phase, edge_lo, edge_hi, ri_lo, ri_hi, release_lo, release_hi, open_, close, value,
          cause_before, cause_after, irq_lo, irq_hi, cause_lo, cause_hi, runway, _, _, source_ptr,
-         prime_lo, prime_hi, prime_word, visit, length, observer, arm, cycles, row_flags, ri_after,
+         prime_lo, prime_hi, prime_word, gate, visit, length, observer, arm, cycles, row_flags, ri_after,
          status, cursor, mi, *samples) = words
         open_half = 2 - elapsed(cause_lo, open_)
         close_half = elapsed(close, cause_hi) - 1
         open_age = elapsed(release_lo, open_)
-        taps = dict(zip(SLOTS, samples, strict=True))
+        taps = dict(zip(slots, samples, strict=True))
         certified = []
-        if observer == 2 and cause_before & IP2 and any(taps[slot] == head for slot in SLOTS[:6] if slot < marker):
+        if observer == 2 and cause_before & IP2 and any(taps[slot] == head for slot in slots[:6] if slot < marker):
             # SGI RSP guide chapter 2. One scalar per RCP cycle, at 3 CPU
             # clocks per 2 RCP cycles. Round the earliest sample down.
             # CPU release stamp is followed by SUBU, BLTZ and NOP before SW.
             # Leave four CPU clocks from the opening MFC0 to the actual LW.
-            certified = [slot for slot in SLOTS[6:] if taps[slot] == old
+            certified = [slot for slot in slots[6:] if taps[slot] == old
                          and (offer_slots + slot) * 3 // 2 + 3 > 2 * open_age + open_half + 4]
         rows.append(dict(
             visit=visit, length=length, observer=OBSERVERS[observer], arm=ARMS[arm], phase=phase,
-            programmed_cycles=cycles, target=target, runway=runway, flags=row_flags,
+            programmed_cycles=cycles, target=target, runway=runway, gate=gate, flags=row_flags,
             edge=[edge_lo, edge_hi], ri=[ri_lo, ri_hi, ri_after], release=[release_lo, release_hi],
             source_ptr=source_ptr, prime=[prime_lo, prime_hi], prime_word=prime_word,
             cpu=[open_, close], value=value, halves=[open_half, close_half],
@@ -62,9 +71,9 @@ def decode(data):
             cause=[cause_before, cause_after], cause_bracket=[cause_lo, cause_hi], irq=[irq_lo, irq_hi],
             irq_age=[relative(release_hi, irq_lo), relative(release_lo, irq_hi)],
             status=status, cursor=cursor, mi=mi, samples=taps, head_before_cpu_tail_after=certified))
-    return dict(sha256=sha256(data).hexdigest(), count=count, flags=flags, access_pc=pc, source=source,
+    return dict(sha256=sha256(data).hexdigest(), version=version, count=count, flags=flags, access_pc=pc, source=source,
                 video=[vi, h, v], offer_slots=offer_slots, marker_slot=marker, old_tag=old, head=head,
-                tails={8: short, 128: long}, rows=rows)
+                tails=dict(zip((8, 128, 256), (short, long, *extra))), slots=slots, rows=rows)
 
 
 def phase_key(r):
@@ -79,6 +88,7 @@ def configured(r):
 
 def summarize(packet):
     rows = [r for r in packet["rows"] if not r["flags"]]
+    slots = packet["slots"]
     by_geometry = defaultdict(list)
     for r in rows:
         by_geometry[r["length"], r["observer"], r["arm"]].append(r)
@@ -92,7 +102,7 @@ def summarize(packet):
             ref = phase_matched.get((key, r["length"], r["observer"], control, phase))
             if ref and (r["arm"] in ("mi", "status") or (r["arm"] == "dry-b" and control == "dry-a")):
                 changed = {slot: [ref["samples"][slot], r["samples"][slot]]
-                           for slot in SLOTS if ref["samples"][slot] != r["samples"][slot]}
+                           for slot in slots if ref["samples"][slot] != r["samples"][slot]}
                 contrasts.append(dict(visit=r["visit"], length=r["length"], observer=r["observer"],
                                       programmed_cycles=r["programmed_cycles"], opening=r["opening"],
                                       phase_key=phase, arm=r["arm"], control=control,
@@ -116,7 +126,7 @@ def summarize(packet):
                             cpu_clocks=band(r["cpu_clocks"] for r in group),
                             opening=band(r["opening"] for r in group),
                             certified=sum(bool(r["head_before_cpu_tail_after"]) for r in group),
-                            slots=transition(group, SLOTS, 1 if observer == "busy" else packet["old_tag"])))
+                            slots=transition(group, slots, 1 if observer == "busy" else packet["old_tag"])))
     return dict(sha256=packet["sha256"], count=packet["count"], flags=packet["flags"],
                 flagged_rows=[r for r in packet["rows"] if r["flags"]], windows=windows,
                 certified=[r for r in rows if r["head_before_cpu_tail_after"]],
@@ -134,7 +144,7 @@ def main():
     for path in args.packet:
         packet = decode(path.read_bytes())
         output.append(summarize(packet) if args.summary else packet)
-        if args.check and (packet["flags"] or packet["count"] != 1200):
+        if args.check and (packet["flags"] or packet["version"] != 2 or packet["count"] != 1184):
             failed.append(str(path))
     print(json.dumps(output[0] if len(output) == 1 else output, indent=2))
     if failed:
