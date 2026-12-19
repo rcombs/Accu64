@@ -2914,7 +2914,11 @@ instruction count stay fixed. Both results and both consumers are
 checked. Resident visits use two cached loads. The one- and two-port
 visits substitute uncached `RI_REFRESH` or stable `RI_SELECT` reads.
 The sampler checks I- and D-cache tags and compares dependencies at
-overlapping ages and the same CPU-clock phase modulo three.
+overlapping ages and the same CPU-clock phase modulo three. Each pass
+selects the RCP residue and each cell selects the Count half at the
+same opening PC. The phase gate uses elapsed Count from the test's
+origin across rollover. RRE1 version 2 retains the full requested phase
+in the former target-half word.
 [VR4300 manual §4.6.5 and Figure 4-17](https://hack64.net/docs/VR43XX.pdf#page=110) ·
 [CP0 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [RCP RI register addresses](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
