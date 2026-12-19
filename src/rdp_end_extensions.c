@@ -5358,12 +5358,13 @@ static inline __attribute__((always_inline)) bool fetch_cursor_edge(const struct
     const struct offer *const b = &runs[1].stream.offers[last];
     const uint32_t prior = runs[0].stream.offers[last - 1].after.current;
     const uint32_t idle_step = b->after.current - b->before.current;
-    /* The previous active cut precedes the 160-byte step. Compare it to
-       the halted arm's later cut, which can itself cross an 80-byte step. */
+    /* The previous active cut precedes the 160-byte step. The halted arm
+       can advance by 80 or 160 bytes before its later cut. */
     return fetch_cursor_overlap(runs) &&
            (int32_t)(prior - b->after.current) == -1648 &&
            prior <= a->before.current && a->before.current <= a->after.current &&
-           a->after.current - prior == 160 && (idle_step == 0 || idle_step == 80);
+           a->after.current - prior == 160 &&
+           (idle_step == 0 || idle_step == 80 || idle_step == 160);
 }
 
 __attribute__((cold, noinline, section(".text.accu64.after_timing.retry_fetch_cursor")))
@@ -5420,12 +5421,12 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
             failed |= FETCH_PAIR_STATE;
 
         if (mode == RDP_FETCH_DEFAULT) {
-            uint32_t pair_fail = 0;
-            for (unsigned arm = 0; arm < FETCH_WORKLOADS; ++arm)
-                pair_fail |= score_fetch_pair(&runs[2 * arm], &runs[2 * arm + 1], visible, arm);
-            failed |= pair_fail;
+            const uint32_t draw_fail = score_fetch_pair(&runs[0], &runs[1], visible, FETCH_DRAW);
+            failed |= draw_fail | score_fetch_pair(&runs[2], &runs[3], visible, FETCH_NOP);
+            /* The retake replaces only the draw cursor. The independently
+               scored NOP pair still contributes its original verdict. */
             if (!fetch_cursor_in_band(runs, visible))
-                failed |= visible && !pair_fail && fetch_cursor_edge(runs) ?
+                failed |= visible && !draw_fail && fetch_cursor_edge(runs) ?
                           retry_fetch_cursor(visit, runs) : FETCH_CURSOR_SCORE;
             const struct fetch_dma_run *const selected =
                 fetch_cursor_retries & (1u << visit) ? fetch_cursor_retry(visit) : runs;

@@ -290,7 +290,7 @@ def final_cursor_edge(runs):
             and prior - idle_current == -1648
             and prior <= active["before"]["current"] <= active["after"]["current"]
             and active["after"]["current"] - prior == 160
-            and idle_current - idle["before"]["current"] in (0, 80))
+            and idle_current - idle["before"]["current"] in (0, 80, 160))
 
 
 def timing_issues(cohorts):
@@ -304,7 +304,8 @@ def timing_issues(cohorts):
         in_band = want - 128 <= draw <= want + 128
         retry = c.get("retry")
         if retry:
-            if in_band or not visible or not final_cursor_edge(c["runs"]):
+            if (in_band or not visible or not final_cursor_edge(c["runs"])
+                    or pair_timing_issues(i, "draw", c["active_minus_idle"]["draw"], visible)):
                 failures.append(f"Visit {i} retry has no eligible final cursor edge")
             pair = retry["active_minus_idle"]
             draw = pair["cursor"][-1]["after"]

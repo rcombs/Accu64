@@ -1,6 +1,6 @@
 import unittest
 
-from tools.check_rdp_sp_fetch import ID, RUNS, attach_fetch_diagnostics, final_cursor_edge, parse
+from tools.check_rdp_sp_fetch import ID, RUNS, attach_fetch_diagnostics, final_cursor_edge, parse, timing_issues
 
 
 class MatchedEndDiagnosticsTests(unittest.TestCase):
@@ -12,6 +12,9 @@ class MatchedEndDiagnosticsTests(unittest.TestCase):
         runs = [dict(offers=[dict(after=dict(current=0x270AD0)), active]),
                 dict(offers=[halted])]
         self.assertTrue(final_cursor_edge(runs))
+        # The PAL capture advances both cursors across the final offer.
+        halted.update(hi=67592, before=dict(current=0x2710A0))
+        self.assertTrue(final_cursor_edge(runs))
         halted["before"]["current"] = halted["after"]["current"]
         self.assertTrue(final_cursor_edge(runs))
         halted["before"]["current"] -= 88
@@ -19,6 +22,30 @@ class MatchedEndDiagnosticsTests(unittest.TestCase):
         halted["before"]["current"] = 0x2710F0
         halted["cursor_count"] = [67612, 67625]
         self.assertFalse(final_cursor_edge(runs))
+
+    def test_valid_draw_retake_preserves_nop_failure(self):
+        active = dict(lo=67591, hi=67593, cursor_count=[67593, 67608],
+                      before=dict(current=0x270AD0), after=dict(current=0x270B70))
+        halted = dict(lo=67591, hi=67592, cursor_count=[67593, 67606],
+                      before=dict(current=0x2710A0), after=dict(current=0x271140))
+        nop_run = dict(offers=[dict(end=0x271D70)], opening=[dict(current=0x271000)],
+                       **{"from": 0x270000, "arm": 2})
+        runs = [dict(offers=[dict(after=dict(current=0x270AD0)), active]),
+                dict(offers=[halted]), nop_run, dict(nop_run, arm=3)]
+        opening = [dict(bytes=-600), dict(bytes=-1050)]
+        draw = dict(opening=opening, end_to_current=[209314, 209403],
+                    end_to_dp=[223175, 223228], current_to_dp=[13775, 13911],
+                    cursor=[dict(after=-1488)])
+        nop = dict(opening=opening, end_to_current=[762, 854],
+                   end_to_dp=[799, 852], current_to_dp=[-52, 87])
+        retry_runs = [dict(offers=[dict(active, after=dict(current=0x270AD0))]), runs[1]]
+        retake = dict(draw, cursor=[dict(after=-1648)])
+        cohort = dict(visible=True, runs=runs, active_minus_idle=dict(draw=draw, nop=nop),
+                      retry=dict(runs=retry_runs, active_minus_idle=retake))
+        nop_failure = "Visit 0 nop end_to_dp: [799, 852] outside (425, 850)"
+        self.assertEqual(timing_issues([cohort]), [nop_failure])
+        draw["end_to_dp"] = [223175, 249001]
+        self.assertIn("Visit 0 retry has no eligible final cursor edge", timing_issues([cohort]))
 
     def test_mixed_result_preserves_final_offer_and_completion(self):
         lines = ["ACCU64/1 BEGIN 1 1",
