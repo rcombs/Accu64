@@ -60,6 +60,11 @@ main. Keep the failing evidence and verify the repair under the conditions
 that exposed the flake. A passing retry does not resolve a flaky test.
 Do not suppress the failure or weaken the check to make it pass.
 
+When a failing packet exists, compare it with the closest passing control
+and locate the earliest observed divergence before using another console
+lease for unchanged repeats. Use the next run to distinguish plausible
+causes of the divergence.
+
 ## Original-console calibration
 
 Before landing, rebase onto current `main`, then run the full default suite
