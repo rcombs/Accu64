@@ -3150,9 +3150,17 @@ independent stereo-frame period.
 
 The ROM checks FIFO state, source and destination guards, dirty tags,
 absolute issue time, and the signed contrasts of phase-matched pairs.
-The signed 512-line timing check also requires matching RI snapshots.
+The short pairs with an observed eight-byte AI_LEN step and the 512-line
+pairs compare completion relative to the measured beam-edge intervals.
+The 512-line check also requires matching RI snapshots. The decoder
+retains each arm's absolute issue duration and signed issue delta.
 The full sweep requires both unchanged LEN and an 8-byte decrement
-with a single descriptor in each horizontal mode.
+with a single descriptor in each horizontal mode. The audio divider
+keeps running across offers. If the initial 88 visits miss either
+phase, the scope acquires successive beam-aligned pairs for that mode
+across the appropriate AI offer delays. It records and scores every
+pair with matching CPU placement. The version 2 packet keeps up to 16
+additional pairs per horizontal mode.
 
 Use `RUN 2432 00000001` and `RAW 2432` for the full sweep, or load the
 same selector with `tools/scope_mailbox.py`.

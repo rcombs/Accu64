@@ -3423,3 +3423,44 @@ Ares measures 19–42 Count at the last-victim read and Mupen measures
 the prefix, tail, SYNC and victim-read stamps separately.
 
 [Combined landing qualification](landing.md#mixed-record-stores-and-clean-fill-index-preparation)
+
+## DWA1 silent AI phase coverage
+
+Exact main `c232d3df` reproduced the compact visible +23 Count
+contrast under the original +22 bound. The two failing compact
+packets have intersecting beam apertures and opposite RI endpoint
+pairings. Both cross a public eight-byte AI_LEN decrement. A
+24-visit control with an intervening field matches the RI snapshots
+on every compact visible phase-6 pair. It still reaches +23 on two
+visits. Two subsequent compact visible visits reach +27, with
+beam-relative completion intervals of −4…+58 and −5…+57 Count.
+Both intervals overlap the original −22…+22 band. The ROM grades
+completion relative to the measured beam edge when a short visit
+crosses the eight-byte LEN step.
+
+In 16 exact-main full sweeps, four miss a short LEN phase class.
+The long visible matched pairs take −34…+65 Count relative to
+the empty control while consuming 56 bytes. The independent
+intervening-field control measures −46 Count on the same long
+geometry. The symmetric long visible limit uses the 65-Count
+observed magnitude. An offer delay alone cannot control the
+running DAC divider phase. Additional beam-aligned pairs acquire
+missing short phase classes while retaining the CPU address and
+beam aperture. The packet retains each acquired pair and its
+full hardware checks.
+
+Varying the supplemental AI offer offset as well as the field
+acquires both phases in all 16 calibration sweeps. Six add pairs.
+The two remaining long issue deltas outside the scalar limits
+are +20 Count closed and +67 visible. Their beam-relative finish
+intervals are −12…+50 and +38…+97 Count. The ROM uses these
+measured beam-edge brackets for the long comparison and continues
+to check each absolute issue duration.
+
+On guarded release ROM
+`f4fd8c965b77e994c46d8b8f2a47586e0fabdf04729e152242f744359b8a0dd7`,
+all 24 compact runs and eight wide sweeps pass. Two wide sweeps
+acquire three additional pairs each. Visible long issue contrasts
+span −13…+67 Count in these sweeps. The exact-main reproduction,
+intervening-field control and integrated release packets are retained
+under the guarded ROM digest.

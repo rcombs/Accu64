@@ -1234,6 +1234,11 @@ RI_REFRESH, SI_STATUS, the cartridge header, and a PIF RAM data word.
 The PIF visit reads an ordinary data word and uses RD64B with the
 existing idle packet. It never writes a PIF command or control byte.
 
+RI_REFRESH runs as a timed CPU target in quiet, ordered-register
+and compatible peer arms. During SP DMA and both DPC fetch paths,
+the packet samples RI in setup and after drain. This follows the
+[RI observer interference control](refresh.md#explicit-refresh-contention).
+
 | Selector | Workload | Observable |
 | --- | --- | --- |
 | Default | One cut per CPU access and quiet, SP, mapped DP, XBUS DP, PI, SI or AI, plus reciprocal DMEM tags | CPU return, peer progress, and producer/consumer visibility |
@@ -1272,7 +1277,8 @@ only after the aperture. Same-word CPU and RSP stores run in separate
 producer/consumer arms. The DMA arms keep the offer PC and 320-byte
 transfer fixed and compare a word near a parcel boundary, an interior
 word and a disjoint DMEM word. The IMEM port uses an unused word beyond
-the resident program. Version 2 retains the half-Count opening phase.
+the resident program. Versions 2 and 3 retain the half-Count opening
+phase. Version 3 has the guarded RI coverage described above.
 In the local-port comparisons, the decoder pairs each access with the
 register-only control at the same measured release and opening phase and
 the same preceding RI sample. It reports paired RSP cursor, tag, and BUSY

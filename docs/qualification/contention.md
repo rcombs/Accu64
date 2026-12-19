@@ -2,6 +2,104 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## MBC1 non-RDRAM bus and SP-local timing
+
+Source `0920f90f` on main `c232d3df` used pinned libdragon
+`e356bf3f56f7` with no test exclusions. The tested ROM SHA-256 is
+`5a19f72319ff7f5536108cf2487cf6994243f7c06382b77a6d613008c1f464fd`.
+The physical fixture used an original NTSC N64 with Expansion Pak,
+direct SummerCart64 boot, four neutral controllers and an isolated
+4 Kbit EEPROM seed.
+
+Both cold boots passed all five MBC1 profiles with 244 Default,
+2,304 phase-matrix, 1,020 ordered-read, 850 requester, and 2,120
+SP-local visits per boot. Cold Default and same-boot warm ALL
+each reported 1,406 rows, 257 expected skips and zero failures.
+Five guarded Default visits took 71.58–73.51 ms including loading
+the overlay, setup, scoring and cleanup.
+
+| CPU target and cut | Quiet Count | With peer Count |
+| --- | ---: | ---: |
+| DMEM or unused IMEM, +32 | 16 | 48–49 with SP DMA |
+| MI_INTR, +32 | 8 | 8 with SP DMA |
+| RI_REFRESH, +32 | 13 | 13 with SP DMA |
+| Cartridge header, +64 | 109 | 15 with PI DMA |
+| PIF data, +128 | 995–1,007 | 9,054–9,095 with SI RD64B |
+
+The cartridge overlap returns the active PI source word and sets
+PI_ERROR while DMA remains active. The source payload guards pass.
+The PIF read retains the same data. The DPC mapped address tag
+aliases to the guarded 24-bit list, and XBUS reaches its separate
+DMEM list.
+
+The reciprocal DMEM producer/consumer visits cross between +16
+and +32. The RSP reads the CPU's new tag at +16 and the old tag at
++32. The reciprocal CPU load reads old at +16 and new at +32.
+
+Both boots reproduce two forward-order incoming-DMA cursor
+contrasts at RSP slot 44. The interior DMEM load with CPU opening
++36…+38 and the SP_STATUS load with opening +41…+43 each show
++128 bytes against +320 in the dry arm. The matching uses each
+boot's opening phase, release width and RI sample. The phase
+labels themselves differ between boots. BUSY remains high at
+slot 41 in each pair. The SP_STATUS and dry Cause reads agree at
++79…+83 on both boots. The interior DMEM load pushes its Cause
+observation later. The outgoing-DMA IMEM case reproduces +256
+bytes against +320 at the +46…+48 CPU opening, and the outgoing
+SP_STATUS case shows the opposite signed direction at +41…+43.
+The dry control itself sees +128 at incoming age 56 and outgoing
+age 38. The outgoing MI_INTR and disjoint store visits also see
++128 at age 144, with Cause.IP2 already set before the CPU
+access. All 49 incomplete cursors have different RI endpoint
+words, as do 1,108 terminal cursors. The paired differences
+therefore leave refresh phase and DMA retirement unresolved.
+The 80 equal-aperture Cause comparisons in the resident RSP
+arms agree with the register-only control.
+
+The initial integrated layout shifted libdragon's console-type word
+from `0x8007c754` to `0x8007c8d4`, aliasing #1576's live edge
+word at `0x801a08d4`. The loop read the console type through
+`TICKS_FROM_MS(20)` and the trace word on every poll after SIG1.
+The affected DMA leg moved the first manual drain to
++276,388…+276,543 Count across cold and warm batches. The other
+arms drained around +245,600…+245,780. Exact main passed both
+batches in the same lease. The repair retains the conflicting
+addresses and uses an immediate Count timeout. The original #1576
+bounds and checks pass cold and warm in the repaired build.
+
+An expanded-matrix control reproduced the RI observer hazard with
+a single CPU RI_REFRESH load during mapped DPC intake. The opening
+was +66…+68 Count from DPC END. The observed cursor was +240 of
+896 bytes and FullSync timed out. The exact failure packet has
+SHA-256 `9bdd03f003cf95fb75a8201342d142017c4b55aba747df95fff621bbcea1574b`.
+Version 3 brackets RI around SP DMA and DPC work and retains timed
+register comparisons in the other apertures.
+
+The guarded release uses source `52a3fc39` on main `afea4ad1`
+and ROM SHA-256
+`f4fd8c965b77e994c46d8b8f2a47586e0fabdf04729e152242f744359b8a0dd7`.
+Cold Default, warm ALL and warm overlay shuffle each complete
+1,406 rows with zero failures and 257 expected skips. The guarded
+profiles pass on two independent cold boots with 238 Default,
+2,268 phase-matrix, 1,018 ordered-read, 850 requester and 2,120
+SP-local arms per boot. Three guarded Default
+repeats take 71.42–73.34 ms. The host suite runs 178 checks with
+nine optional skips.
+
+The two sealed reference stacks under lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+keep the 2,304 matrix visits and their functional witnesses. At
++128, the SI-active PIF read takes 12 Count in ares and 2 in Mupen.
+In the independent 2,120-visit SP-local profile, ares exposes a
+new consumer tag in eight old-tag visits. Mupen exposes an
+outgoing cursor of `0x140` in all 360 outgoing visits, outside
+the physical destination range.
+
+The archives keyed by the two integrated ROM digests include the ELF,
+exact-main comparison, failing layout control, reciprocal scoped
+packets, decoder and sealed emulator component receipts.
+[Test setup and selectors](../contention.md#non-rdram-register-and-requester-pairs).
+
 ## Mixed-device and refresh contention flake repair
 
 Candidate `c740fe02` on main `ce9c64dd` uses pinned libdragon
