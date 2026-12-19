@@ -326,7 +326,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
         }
         if (rows[i].test->expansion && !expansion) {
             accu_skip(&rows[i].result, ACCU_SKIP_EXPANSION);
-            continue;
+            goto record_trace;
         }
         if (fast && (test->flags & ACCU_TEST_SLOW)) {
             accu_skip(&rows[i].result, ACCU_SKIP_FAST_MODE);
@@ -334,11 +334,11 @@ static __attribute__((always_inline)) inline void run_range_impl(
         }
         if (overlay_failed) {
             accu_skip(&rows[i].result, ACCU_SKIP_OVERLAY_ABORT);
-            continue;
+            goto record_trace;
         }
         if (!accu_test_workspaces_available()) {
             accu_skip(&rows[i].result, 1); /* A transfer still owns shared RDRAM. */
-            continue;
+            goto record_trace;
         }
         const bool quiet_bus = (test->flags & ACCU_TEST_QUIET) != 0;
         /* Drain SDK Joybus before the first batch case, whichever test the
@@ -371,13 +371,14 @@ static __attribute__((always_inline)) inline void run_range_impl(
             }
         } else
             accu_skip(&rows[i].result, 0x100); /* SDK Joybus queue failed to drain. */
+        if (trace_progress && (!quiet_bus || available))
+            progress("TEST END", id);
+    record_trace:
         if (failure_logging) {
             const bool failed = accu_row_failed(&rows[i]);
             if (failed || retain_requested_trace)
                 capture_result_trace(&rows[i], failed, retain_requested_trace);
         }
-        if (trace_progress && (!quiet_bus || available))
-            progress("TEST END", id);
     }
     accu_services_batch(false);
     if (!(saved_control & 3u) || !accu_vi_start_scanout(saved_control, saved_h_video, saved_v_video)) {
@@ -635,11 +636,15 @@ static FAILURE_EXPORT void write_saved_trace(const struct accu_saved_trace *trac
 
 static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool failed, bool requested)
 {
-    const struct accu_raw_capture raw = accu_probe_current(row->test);
+    const bool raw_ready = row->result.kind != ACCU_SKIPPED || row->result.value == ACCU_SKIP_BOOT_DEVICE_STATE;
+    const struct accu_raw_capture raw = raw_ready ? accu_probe_current(row->test) : (struct accu_raw_capture){0};
     const unsigned id = row->test->id;
     const unsigned raw_id = raw.data && raw.bytes ? raw.id : 0;
     const uint32_t argument = accu_test_argument();
-    const bool can_log = usb_available || isviewer_available;
+    const volatile uint32_t *const pi_status = (void *)0xa4600010u;
+    const uint32_t inherited_pi = usb_available ? *pi_status : 0;
+    const bool can_usb = usb_available && !(inherited_pi & 3u);
+    const bool can_log = can_usb || isviewer_available;
     uint32_t crc = 0;
     const size_t bytes = raw_id ? raw.bytes : accu_text_export(emit_test_text, (void *)row, 0, NULL, 0, &crc);
     struct accu_saved_trace *saved = accu_saved_trace_reserve(id, bytes, requested);
@@ -660,9 +665,7 @@ static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool
     if (can_log) {
         /* Send the live capture before the next test can reuse its scratch.
          * USB does not require a slot in the optical archive. */
-        const volatile uint32_t *const pi_status = (void *)0xa4600010u;
-        const bool inherited_pi_pending = usb_available && (*pi_status & 8u);
-        struct text_chunk chunk = {0};
+        struct text_chunk chunk = {.usb_failed = !can_usb};
         trace_header(&chunk, failed, failure_generation, id, argument, row->result.kind, raw_id, bytes, crc,
                      saved != NULL);
         if (raw_id)
@@ -671,7 +674,7 @@ static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool
             emit_test_text((void *)row, &chunk, text_line);
             flush_text(&chunk);
         }
-        if (usb_available && !inherited_pi_pending)
+        if (can_usb && !(inherited_pi & 8u))
             clear_idle_pi_interrupt();
     }
 }
@@ -2521,8 +2524,7 @@ int main(void)
                 render(screen);
                 display_show(screen);
                 presented_screen = screen;
-                /* Preparing the next automatic trace can run a test before
-                 * a framebuffer is available. Time the page from display. */
+                /* Time each prepared page from display. */
                 last_page_change = TICKS_READ();
             }
         }
