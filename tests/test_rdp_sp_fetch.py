@@ -1,9 +1,25 @@
 import unittest
 
-from tools.check_rdp_sp_fetch import ID, RUNS, attach_fetch_diagnostics, parse
+from tools.check_rdp_sp_fetch import ID, RUNS, attach_fetch_diagnostics, final_cursor_edge, parse
 
 
 class MatchedEndDiagnosticsTests(unittest.TestCase):
+    def test_final_cursor_edge_with_halted_arm_step(self):
+        active = dict(lo=67591, hi=67593, cursor_count=[67593, 67608],
+                      before=dict(current=0x270AD0), after=dict(current=0x270B70))
+        halted = dict(lo=67591, hi=67593, cursor_count=[67593, 67606],
+                      before=dict(current=0x2710F0), after=dict(current=0x271140))
+        runs = [dict(offers=[dict(after=dict(current=0x270AD0)), active]),
+                dict(offers=[halted])]
+        self.assertTrue(final_cursor_edge(runs))
+        halted["before"]["current"] = halted["after"]["current"]
+        self.assertTrue(final_cursor_edge(runs))
+        halted["before"]["current"] -= 88
+        self.assertFalse(final_cursor_edge(runs))
+        halted["before"]["current"] = 0x2710F0
+        halted["cursor_count"] = [67612, 67625]
+        self.assertFalse(final_cursor_edge(runs))
+
     def test_mixed_result_preserves_final_offer_and_completion(self):
         lines = ["ACCU64/1 BEGIN 1 1",
                  "ACCU64/1 1157 TIMING_MATCH 0 0 0 +0 +0 rdp.dma-fetch-matched-end"]

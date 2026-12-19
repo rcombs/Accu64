@@ -282,6 +282,17 @@ def final_cursor_overlap(runs):
     return max(left[0], right[0]) <= min(left[1], right[1])
 
 
+def final_cursor_edge(runs):
+    active, idle = (run["offers"][-1] for run in runs[:2])
+    prior = runs[0]["offers"][-2]["after"]["current"]
+    idle_current = idle["after"]["current"]
+    return (final_cursor_overlap(runs)
+            and prior - idle_current == -1648
+            and prior <= active["before"]["current"] <= active["after"]["current"]
+            and active["after"]["current"] - prior == 160
+            and idle_current - idle["before"]["current"] in (0, 80))
+
+
 def timing_issues(cohorts):
     failures = []
     for i, c in enumerate(cohorts):
@@ -293,13 +304,7 @@ def timing_issues(cohorts):
         in_band = want - 128 <= draw <= want + 128
         retry = c.get("retry")
         if retry:
-            active, idle = (r["offers"][-1] for r in c["runs"][:2])
-            prior = c["runs"][0]["offers"][-2]["after"]["current"]
-            if (in_band or not visible or not final_cursor_overlap(c["runs"])
-                    or prior - idle["before"]["current"] != want
-                    or not prior <= active["before"]["current"] <= active["after"]["current"]
-                    or active["after"]["current"] - prior != 160
-                    or idle["after"]["current"] != idle["before"]["current"]):
+            if in_band or not visible or not final_cursor_edge(c["runs"]):
                 failures.append(f"Visit {i} retry has no eligible final cursor edge")
             pair = retry["active_minus_idle"]
             draw = pair["cursor"][-1]["after"]

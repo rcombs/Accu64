@@ -5357,12 +5357,13 @@ static inline __attribute__((always_inline)) bool fetch_cursor_edge(const struct
     const struct offer *const a = &runs[0].stream.offers[last];
     const struct offer *const b = &runs[1].stream.offers[last];
     const uint32_t prior = runs[0].stream.offers[last - 1].after.current;
-    /* The 160-byte advance can already be in progress at the last pre-END
-       read. Anchor it to the preceding post-END read and retain both cuts. */
+    const uint32_t idle_step = b->after.current - b->before.current;
+    /* The previous active cut precedes the 160-byte step. Compare it to
+       the halted arm's later cut, which can itself cross an 80-byte step. */
     return fetch_cursor_overlap(runs) &&
-           (int32_t)(prior - b->before.current) == -1648 &&
+           (int32_t)(prior - b->after.current) == -1648 &&
            prior <= a->before.current && a->before.current <= a->after.current &&
-           a->after.current - prior == 160 && b->after.current == b->before.current;
+           a->after.current - prior == 160 && (idle_step == 0 || idle_step == 80);
 }
 
 __attribute__((cold, noinline, section(".text.accu64.after_timing.retry_fetch_cursor")))
