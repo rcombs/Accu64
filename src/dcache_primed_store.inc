@@ -80,11 +80,6 @@ static inline uintptr_t isp_offset(const uint32_t *label)
     return (uintptr_t)label - (uintptr_t)isp_image;
 }
 
-static inline uint32_t isp_seed(unsigned role, int word)
-{
-    return wvs_seed(role, word);
-}
-
 static ISP_CODE void isp_prepare(void)
 {
     for (unsigned role = 0; role < ISP_REGIONS; ++role) {
@@ -93,7 +88,7 @@ static ISP_CODE void isp_prepare(void)
         data_cache_hit_writeback_invalidate(address - GUARDS, (words + 2 * GUARDS) * sizeof *address);
         volatile uint32_t *const ram = UncachedAddr(address);
         for (int i = -GUARDS; i < words + GUARDS; ++i)
-            ram[i] = isp_seed(role, i);
+            ram[i] = wvs_seed(role, i);
     }
     fence();
 }
@@ -113,13 +108,13 @@ static ISP_CODE unsigned isp_check_data(struct isp_row *r, unsigned resident)
     tags += (s->post[1] & 0xffffffc0u) != wvs_valid_tag((train ? ISP_TARGET : isp_addresses[resident]) + last);
     tags += train ? !!(s->post[2] & 0x80) : (s->post[2] & 0xffffffc0u) != wvs_valid_tag(ISP_NEXT);
 
-    r->data_errors = (s->backing_before != isp_seed(resident, 3)) +
-                     (s->common_word != isp_seed(ISP_COMMON_DATA, 0)) +
-                     (s->prime_word != isp_seed(ISP_SAME_DATA + r->adjacent, 0)) +
-                     (s->next_word != (train ? 0 : isp_seed(ISP_NEXT_DATA, 0)));
+    r->data_errors = (s->backing_before != wvs_seed(resident, 3)) +
+                     (s->common_word != wvs_seed(ISP_COMMON_DATA, 0)) +
+                     (s->prime_word != wvs_seed(ISP_SAME_DATA + r->adjacent, 0)) +
+                     (s->next_word != (train ? 0 : wvs_seed(ISP_NEXT_DATA, 0)));
     for (unsigned line = 0; line < ISP_TRAIN_LINES; ++line)
         r->data_errors += s->backing_after[line] !=
-                          (dirty && line < written ? ISP_VICTIM_WORD : isp_seed(resident, 4 * line + 3));
+                          (dirty && line < written ? ISP_VICTIM_WORD : wvs_seed(resident, 4 * line + 3));
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | ISP_TARGET), ISP_WORDS * sizeof(uint32_t));
     if (dirty)
         data_cache_hit_writeback_invalidate((void *)(0x80000000u | isp_addresses[resident]),
@@ -129,7 +124,7 @@ static ISP_CODE unsigned isp_check_data(struct isp_row *r, unsigned resident)
         const volatile uint32_t *const ram = (void *)(0xa0000000u | isp_addresses[role]);
         const int words = role <= ISP_FAR_DATA ? ISP_WORDS : 4;
         for (int i = -GUARDS; i < words + GUARDS; ++i) {
-            uint32_t want = isp_seed(role, i);
+            uint32_t want = wvs_seed(role, i);
             if (i >= 0 && i < (int)(4 * written)) {
                 if (role == ISP_TARGET_DATA && !(i & 3))
                     want = r->byte ? (want & 0xffffff) | (ISP_TARGET_WORD & 0xff) << 24 : ISP_TARGET_WORD;
@@ -224,18 +219,90 @@ static ISP_CODE void isp_describe(struct isp_row *r, unsigned visit, unsigned ce
     r->gap = cell % 2;
 }
 
+struct isp_limits {
+    int16_t lo, hi;
+};
+
+static inline bool isp_overlap(const struct isp_sample *a, const struct isp_sample *b, uint32_t x, uint32_t y)
+{
+    return x - a->beam_hi <= y - b->beam_lo && y - b->beam_hi <= x - a->beam_lo;
+}
+
+static ISP_CODE void isp_compare(struct accu_result *result, struct isp_packet *p,
+                                 struct isp_row *a, const struct isp_row *b,
+                                 struct isp_limits stores, struct isp_limits successors)
+{
+    if (!b)
+        return;
+    const struct isp_sample *const x = &a->sample, *const y = &b->sample;
+    if ((p->full && x->beam != y->beam) || !isp_overlap(x, y, x->prime_open, y->prime_open) ||
+        !isp_overlap(x, y, x->store_open, y->store_open)) {
+        a->flags |= ISP_PAIR_ERROR;
+        p->flags |= ISP_PAIR_ERROR;
+        return;
+    }
+    const int32_t store = (y->store_close - y->store_open) - (x->store_close - x->store_open);
+    const int32_t next = (y->next_close - y->next_open) - (x->next_close - x->next_open);
+    accu_timing_check(result, store, stores.lo, stores.hi);
+    accu_timing_check(result, next, successors.lo, successors.hi);
+}
+
 static ISP_CODE void isp_grade(struct accu_result *result, struct isp_packet *p)
 {
     accu_exact(result, p->flags, 0);
     if (p->flags)
         return;
-    for (unsigned i = 0; i < p->complete; ++i) {
-        const struct isp_row *const r = &p->rows[i];
-        /* A warm aligned store occupies one slot, between two Count
-           reads two CPU cycles apart (VR4300 UM §§4.6.7, 6.3.3). */
-        if (r->state == ISP_WARM)
-            accu_timing_check(result, r->sample.store_close - r->sample.store_open, 1, 1);
+    const struct isp_limits same = {-2, 2};
+    for (unsigned visit = 0; visit < 2; ++visit) {
+        struct isp_row *by_cell[ISP_CELLS + ISP_TRAIN_CELLS] = {0};
+        const unsigned count = p->complete / 2;
+        for (unsigned i = visit * count; i < (visit + 1) * count; ++i)
+            by_cell[p->rows[i].cell] = &p->rows[i];
+        for (unsigned cell = 0; cell < sizeof by_cell / sizeof *by_cell; ++cell) {
+            struct isp_row *const r = by_cell[cell];
+            if (!r)
+                continue;
+            const struct isp_sample *const s = &r->sample;
+            const bool warm = r->state == ISP_WARM, dirty = r->state >= ISP_NEAR_DIRTY;
+            const bool near = r->state == ISP_NEAR_DIRTY;
+            const bool train = r->gap == ISP_TRAIN;
+
+            /* Two original-console reciprocal surveys. A warm store
+               occupies one slot (VR4300 UM §§4.6.7 and 6.3.3).
+               Allow one Count outside the cold sampled bands. */
+            struct isp_limits store = warm ? (struct isp_limits){1, 1} :
+                r->adjacent ? (struct isp_limits){22, 24} : (struct isp_limits){18, 21};
+            struct isp_limits next = {17, 20};
+            if (train)
+                next = near ? (struct isp_limits){103, 106} : (struct isp_limits){76, 79};
+            else if (dirty && r->gap == ISP_SOON)
+                next = near ? (struct isp_limits){26, 29} : (struct isp_limits){22, 25};
+            accu_timing_check(result, s->common_close - s->common_open, 20, 23);
+            accu_timing_check(result, s->prime_close - s->prime_open, 20, 23);
+            accu_timing_check(result, s->store_close - s->store_open, store.lo, store.hi);
+            accu_timing_check(result, s->next_close - s->next_open, next.lo, next.hi);
+            accu_timing_check(result, s->sync - s->next_close, 1, 3);
+
+            if (!r->adjacent)
+                isp_compare(result, p, r, by_cell[cell + (train ? 1 : 2)],
+                            warm ? same : (struct isp_limits){2, 5}, same);
+            if (train) {
+                if (near)
+                    isp_compare(result, p, r, by_cell[cell + 2], same, (struct isp_limits){-30, -24});
+                continue;
+            }
+            if (!r->byte)
+                isp_compare(result, p, r, by_cell[cell + 4], same, same);
+            if (r->gap == ISP_SOON)
+                isp_compare(result, p, r, by_cell[cell + 1], same,
+                            !dirty ? same : near ? (struct isp_limits){-11, -7} : (struct isp_limits){-7, -3});
+            if (r->state == ISP_NEAR_CLEAN || near)
+                isp_compare(result, p, r, by_cell[cell + 8], same,
+                            near && r->gap == ISP_SOON ? (struct isp_limits){-6, -2} : same);
+        }
     }
+    if (p->flags)
+        accu_exact(result, p->flags, 0);
 }
 
 static ISP_CODE void isp_run(struct accu_result *result, bool full)
