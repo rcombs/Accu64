@@ -792,7 +792,9 @@ token. Signed Count brackets are retained with the raw events.
 | 557–558 | Reset/identify (`0xff`) | First one or four present standard controllers |
 
 Each case detects all four ports with INFO and reports both the
-detected mask and the selected command mask. The multi-port READ and
+detected mask and the selected command mask. The shared timing
+preflight confirms an unsupported controller type outside the burst
+window. The multi-port READ and
 reset cases skip with reason `0x800 | connected` when too few standard
 controllers are available. Unselected slots in the command packet
 advance the channel without a wire transaction. The reference runs
