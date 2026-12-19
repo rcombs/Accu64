@@ -247,11 +247,68 @@ against the complete BITRATE bracket, along with the settled
 period, LEN cadence and data and interrupt guards. The finer
 projected phase and STATUS bits 16 and 19 remain in the raw packet.
 
+All 12 direct SummerCart64 cold captures completed, with two per
+selector. Between each paired write-order arm and its preset, the
+DACRATE and offer brackets intersect and the offer beam matches.
+Both reads at every unchanged early STATUS slot also intersect.
+The table gives raw LEN brackets relative to the offer and the
+common low-16 projection window across both boots. The projection
+uses the complete DACRATE bracket, the measured divider rate and
+two ticks of allowance. The earliest nonzero sample selects the
+wrap period displayed on the DACRATE-relative axis.
+
+| Parameter | Actual BITRATE from DACRATE | Projected origin from DACRATE | LEN−24 from offer | LEN−32 from offer |
+| --- | ---: | ---: | ---: | ---: |
+| 09 | −385…−379 | −1.73…+11.25 | 2179…2210 | 5105…5136 |
+| 0A | +81…+86 | +83.44…+83.96 | 2248…2296 | 5191…5223 |
+| 0B | +387…+391 | +390.24…+393.39 | 2558…2591 | 5486…5533 |
+| 0C | −383…−379 | −0.04…+4.86 | 2179…2210 | 5105…5136 |
+| 0D | −385…−379 | +1.17…+11.77 | 1851…1899 | 3811…3843 |
+| 0E | +385…+390 | +392.44…+399.19 | 1282…1313 | 3227…3258 |
+
+Projecting directly from the actual BITRATE bracket gives
++0.44…+0.96, +1.24…+4.39 and +4.44…+11.19 Count in the
+three delayed arms. The shifted first read moves from +6…+20
+to +34…+47 Count. Both LEN brackets overlap between that arm
+and the unshifted preset. The first observed bit-19 edge is
++153…+316 Count across the preset and +80 arms, and +572…+635
+across both +384 arms. The later read schedule bounds those
+edges.
+
+Within each boot's matched pair, LEN−24 moves +39…+117 Count
+for the +80 write, +348…+412 for +384 at rate 1520, and
+−617…−538 for +384 at rate 1008. The shorter period changes
+the phase at the fixed offer. Both delayed rates move the
+projected divider origin later.
+
+The final scored +80 confirmation passed its ROM checks and
+retained the pre-write zeros. Its first running pairs project
++81.07…+95.87 Count from DACRATE. Two of its 256 dense samples
+produce an empty common origin interval with the fixed two-tick
+allowance. The raw STATUS words are `0x01180306` at +2582…+2596
+and `0x011005DE` at +3763…+3776. The table reports the two
+calibration boots. The confirmation retains all samples and
+keeps the fine projection outside the ROM verdict.
+
 The shift of both countdown readback and stereo LEN timing
 requires an explanation that includes divider readback as well
 as sample delivery. STATUS and LEN can establish that external
 behavior. The internal state before the write and its exact
 acceptance clock remain unresolved.
+
+The pinned ares and Mupen integration candidates both complete
+the scored preset control. Both set the write-order failure
+for +80 at rate 1520 and +384 at rate 1008. Their low counters
+already advance in the reads before BITRATE. The selected
+sealed reference runs additionally expose a settled counter
+failure.
+
+The qualification archive is indexed by scope ROM SHA-256
+`f32d98d08ef15d548b758f905f77ff57b125dffcbaa157147f1e57e4e1a4a7ee`.
+It retains the six scope cartridges, exact ELFs, both raw cold
+packets per selector, the signed comparison, and the final ROM
+with the write-order verdict. The addressed handoff SHA-256 is
+`f77451d086570744dcbad1c8ff4a68d46eb2339a393ce49a9b9d6a0825c8eff1`.
 
 [Fixture and decoder](../ai.md#bitrate-write-order-at-first-dacrate-programming)
 
