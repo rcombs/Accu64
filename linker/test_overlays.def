@@ -122,3 +122,4 @@ rdp_loadblock_sp_length accu_rdp_loadblock_sp_length_tests
 ri_bank_sp_handoff accu_ri_bank_sp_handoff_tests
 sp_parcel_opening accu_sp_parcel_opening_tests
 object_reset_store accu_object_reset_store_tests
+mmio_bus accu_mmio_bus_tests

@@ -1409,6 +1409,7 @@
     {"id": 2429, "name": "rdp.dpc-idle-read-pairs (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2430, "name": "cpu.object-reset-mixed-stores (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2431, "name": "rsp.dma.medium-preoffer-cursor", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2432, "name": "cpu.dcache-dense-word-silent-ai", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2432, "name": "cpu.dcache-dense-word-silent-ai", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2433, "name": "bus.non-rdram-pairs", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
