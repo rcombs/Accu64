@@ -144,6 +144,7 @@ late_test_objects += build/cop1_load_arithmetic_program.o build/cop1_refill_over
 late_test_objects += build/fixture_dcache_dense_word.o
 late_test_objects += build/cop1_conversion_throughput_program.o build/cop1_conversion_boundary_program.o build/cop1_integer_backedge_program.o
 late_test_objects += build/cop1_cross_bank_program.o
+late_test_objects += build/cached_ld_return.o build/fixture_cached_ld_return.o
 objects := $(filter-out $(late_test_objects),$(objects)) $(late_test_objects)
 
 build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
