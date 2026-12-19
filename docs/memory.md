@@ -1470,6 +1470,50 @@ python3 -B tools/check_dcache_paired_store.py 1472.bin --summary --check-timing
 
 [Qualification](qualification/memory.md#paired-word-store-write-allocation)
 
+### Isolated store after a target-page prime
+
+**#2435** runs the compact ISP1 check in Default. Send
+`RUN 1472 00000003` and `RAW 1472` for the full reciprocal sweep,
+or `RUN 2435` and `RAW 2435` for the compact packet.
+
+The full profile crosses aligned SB and SW at physical `406000`
+with warm, clean near/far, and dirty near/far preparations. The
+victims at `404000` and `504000` share the target's D-cache index.
+The final uncached LW uses `406100` or `406900`, on the target's
+2 KiB page or the adjacent page. Both are reached after a common
+uncached read at `407100`. The addresses specify the experiment's
+placement without assigning them to RDRAM banks. The byte store
+changes the high byte of the aligned word on the big-endian CPU.
+
+The copied worker fills its instruction cache after preparing the
+data tags. VI runs with H_START closed. The common read opens about
+512 Count after the VI CURRENT edge bracket closes. One RI snapshot
+about 256 Count into the line and one after the timed sequence
+verify that the interior aperture stays within the same observed
+refresh-bank phase. A fixed 32-slot gap follows the common read, then
+the final prime and first store each have their own Count bracket.
+The first close precedes the fixed independent cached LW at
+`6265c0`, either after three instruction slots or after 256 additional
+NOPs. The dependent use of the loaded value precedes its closing
+stamp. The separate train arm follows the first SW with three
+consecutive SWs on the next lines.
+
+The sample records SYNC and the ending RI and VI observations after the
+last timed instruction. The worker checks the first and last tags
+and samples all four victim backing words before the cached caller
+can evict untouched tags. The guest also checks the settled payload,
+untouched words and scanout guard. Store issue, later refill time and
+settled writeback are separate observations. The ordering and buffering
+contracts are in the VR4300 User's Manual.
+[§4.9 Write Buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§12.5.3 Store Miss](https://hack64.net/docs/VR43XX.pdf#page=304)
+
+```sh
+python3 -B tools/check_dcache_primed_store.py 1472.bin --summary --check-timing
+```
+
+[Qualification](qualification/memory.md#isolated-store-after-a-target-page-prime)
+
 ### Halfword allocation after a cached pointer read
 
 The NTSC Expansion Pak test **#1577** runs in Default. Use `RUN 1577`
