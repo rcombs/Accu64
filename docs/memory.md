@@ -2218,6 +2218,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 lengths.z64 1443 000000c3
 python3 -B tools/check_pi_serial.py lengths.bin --check-timing --summary
 ```
 
+#### PI delivery and restart with a resident interrupt handler
+
+Use `RUN 1443 delivery` or cold mailbox parameter `000000C4` for
+PDT1. **#2436** runs one visit per treatment in Default. Send
+`RAW 1443` for the full packet or `RAW 2436` for the compact one.
+
+Each train reads three contiguous 4,096-byte blocks followed by
+1,168 bytes from the generated Game Pak payload. The first
+cartridge address is 384 modulo 512, with the original domain-1
+settings `40/12/07/03`. The RDRAM destination starts at `1e8800`
+with the same low 12 address bits as the motivating startup
+transfer. H_START is closed, SP, DP, AI and SI are idle, and
+the MI mask admits PI alone. The guest retains the full MI word,
+including any masked, co-pending source.
+
+Each reciprocal visit pairs a delivery-held Cause.IP2 sampler
+with warm, I-cache-displaced and dirty-frame-victim exception
+arms. The vector's first instruction samples Count. The handler
+saves the caller-saved registers to a fixed frame, samples MI and
+PI status, brackets the PI ACK and observes its clear. ERET returns
+to a fixed in-train resume PC. The runner stamps its first resumed
+instruction and the subsequent WR_LEN offer. Cache displacement
+precedes the first offer. Later exceptions in the same train use
+the frame and instructions warmed by the first handler.
+
+The held control samples Cause with CPU delivery disabled and uses
+the same PI ACK operations as the exception path. The first offers
+share the halfline-208 gate. Subsequent offers keep separate Count
+and beam observations because the preceding handler changes their
+opening. The ROM checks publication or vector timing, context save,
+MI recognition and ACK, resumption, and restart against original
+console apertures. Cache tags, victim backing, terminal cursors,
+every transferred halfword and the buffer skirts provide separate
+guards.
+
+The domain fields, interrupt handling and return sequence follow
+the [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+and [VR4300 User's Manual §6.4.18](https://hack64.net/docs/VR43XX.pdf#page=199)
+and [ERET](https://hack64.net/docs/VR43XX.pdf#page=434).
+
+```sh
+python3 -B tools/check_pi_delivery_train.py capture.bin --summary --check-timing
+```
+
+[Console qualification](qualification/memory.md#pi-delivery-and-restart-with-a-resident-interrupt-handler)
+
 #### PIB1 PI staging boundary at fixed cartridge page count
 
 #1599 is the small-transfer companion to #1443. It uses the same
