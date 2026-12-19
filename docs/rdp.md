@@ -764,6 +764,49 @@ CPU return intervals, with RDRAM grant order left open.
 
 [Console qualification](qualification/rdp-commands.md#cpu-response-to-a-dpc-current-read)
 
+### CPU return timing for STATUS and CLOCK reads
+
+#2429 (DRP1) measures single DPC_STATUS and DPC_CLOCK reads and all four
+ordered pairs. The warmed sampler keeps the first load at `0x801db1a4`
+and places the second load in the next slot or one slot later. The
+spacer is either a NOP or an immediate use of the first return. A dry
+arm uses preloaded register values in the same timing scaffold.
+[VR4300 User’s Manual, §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+Each reciprocal pass covers six opening phases. Three Count stamps per
+edge recover the half-Count phase. The score uses the single STATUS reads
+to identify the RCP rotation and applies it across the idle matrix. The
+packet keeps the raw Count, half phases and DPC_CLOCK values so CPU
+completion and RDP clock advance can be compared independently.
+[VR4300 User’s Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[SGI RSP Programmer’s Guide, STATUS and CLOCK](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=90)
+
+VI is stopped after an empty field and the SP stays halted. A priming
+FullSync leaves the DP drained. After instruction prefill and the CPU
+store drain, each idle visit brackets one RI refresh-bank edge and
+waits at least 4,096 Count so the read opens away from the transition.
+The DRP2 packet records the observed edge and the actual ensuing age.
+The [independent RI period test](cpu.md#ri-refresh-bank-period-with-scanout-off)
+measures the edge cadence separately.
+The runner stages one row at a time and publishes completed rows through
+KSEG1 outside the Count bracket. On two original-console boots the same
+matrix produced late device results in ten of 24 sweeps with cached
+trace output and none of 24 with uncached trace output. Dry spans stayed
+at six CPU clocks. The cached trace and deliberate writeback comparisons
+are retained under `Accu64Validation/research/dpc-read-grants-2026-12-18`.
+The active control bypasses RI observation and uses its own gate
+relative to the NOP list's END offer.
+It records the active STATUS and checks terminal CURRENT, raw MI.DP,
+acknowledgement and command guards after the sample. The host decoder
+reports signed differences from the phase-matched dry arm and from the
+two matching single reads.
+
+```sh
+# RUN 2429
+# RAW 2429
+python3 -B tools/check_dpc_idle_pairs.py --check report.bin
+```
+
 ### Medium single-row SP DMA visibility
 
 `RUN 1156 00000001` selects the MRH1 scope. A cold scope ROM can select the
@@ -1080,8 +1123,9 @@ the report. In the visible draw case, the active cursor can advance
 160 bytes between the penultimate and final post-END reads. The
 last pre-END read can catch that advance in progress. When the
 active cursor before the advance is 1,648 bytes behind the halted
-cursor at the final offer, the halted cursor stays fixed, and the
-post-END read brackets intersect, the ROM retains the first pair
+cursor after the final offer, the ROM checks their read brackets.
+With intersecting post-END brackets, the halted cursor can stay fixed
+or cross its observed 80-byte step. The ROM retains the first pair
 and collects one fresh active and halted pair in the same order.
 The fresh pair replays the learned END schedule, must have intersecting
 post-END read brackets, and uses the original timing and payload checks.
