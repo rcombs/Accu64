@@ -11,6 +11,7 @@ from check_rdp_vi_fetch import VI_NAMES, subtract, union
 from pi_serial_phase import decode_phase, phase_issues, phase_summary
 from pi_serial_cause import decode_cause, cause_issues, cause_summary
 from pi_serial_audio import decode_audio, audio_issues, audio_summary
+from pi_serial_grant import decode_grant, grant_issues, grant_summary
 
 MAGIC, VERSION = 0x50495331, 1
 REPEATS = 3
@@ -73,6 +74,8 @@ def decode(raw):
         h = HEADER.unpack_from(raw)
         if h[:3] == (MAGIC, 2, 1):
             return decode_phase(h, raw[HEADER.size:], block)
+        if h[:3] == (MAGIC, 5, 1):
+            return decode_grant(h, raw[HEADER.size:])
         if h[:3] == (MAGIC, 4, 1):
             return decode_cause(h, raw[HEADER.size:], block)
         if h[:3] == (MAGIC, 3, 1):
@@ -213,6 +216,16 @@ def main():
     args = parser.parse_args()
     try:
         data = decode(args.packet.read_bytes())
+        if data.get("version") == 5:
+            reference = decode(args.reference.read_bytes()) if args.reference else None
+            if reference and (reference.get("version") != 5 or grant_issues(reference)):
+                raise ValueError("The PI grant reference must be a valid version 5 packet")
+            if args.check or args.check_timing:
+                issues = grant_issues(data)
+                if issues:
+                    raise ValueError("\n".join(issues[:20]))
+            print(json.dumps(grant_summary(data, reference) if args.summary else data, indent=2))
+            return
         if data.get("version") == 4:
             reference = decode(args.reference.read_bytes()) if args.reference else None
             if reference:

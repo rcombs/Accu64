@@ -42,6 +42,7 @@
 #include "ai_idle_refill_layout.h"
 #include "ai_first_divider_layout.h"
 #include "ai_admission_layout.h"
+#include "pi_grant_layout.h"
 #include "sp_store_burst_layout.h"
 #include "rdp_compare_scanout_layout.h"
 #include "rdp_cache_pressure_layout.h"
@@ -206,6 +207,9 @@ enum {
     ACCU_idl_prime_near_OFFSET = ACCU_idr_near_OFFSET + IDL_PRIME_OFFSET, ACCU_idl_prime_near_BYTES = 16,
     ACCU_idl_prime_far_OFFSET = ACCU_idr_far_OFFSET + IDL_PRIME_OFFSET, ACCU_idl_prime_far_BYTES = 16,
     ACCU_idl_prime_remote_OFFSET = 0x6500, ACCU_idl_prime_remote_BYTES = 16,
+    ACCU_pi_grant_code_OFFSET = 0x4800, ACCU_pi_grant_code_BYTES = PIG_CODE_BYTES,
+    ACCU_pi_grant_live_OFFSET = 0x5400, ACCU_pi_grant_live_BYTES = PIG_LIVE_BYTES,
+    ACCU_pi_grant_stack_OFFSET = 0x6f00, ACCU_pi_grant_stack_BYTES = PIG_STACK_BYTES,
     ACCU_ai_divider_code_OFFSET = 0x8000, ACCU_ai_divider_code_BYTES = 0x200,
     ACCU_ai_first_code_OFFSET = ACCU_ai_divider_code_OFFSET, ACCU_ai_first_code_BYTES = AFD_CODE_BYTES,
     ACCU_ai_write_order_code_OFFSET = ACCU_ai_first_code_OFFSET, ACCU_ai_write_order_code_BYTES = AWO_CODE_BYTES,

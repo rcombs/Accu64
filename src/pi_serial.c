@@ -7,6 +7,7 @@
 #include "probe_devices.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
+#include "scratch_code.h"
 #include "fault.h"
 
 #include <libdragon.h>
@@ -425,6 +426,7 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
 #include "pi_serial_phase.inc"
 #include "pi_serial_audio.inc"
 #include "pi_serial_cause.inc"
+#include "pi_serial_lengths.inc"
 
 static void run(void)
 {
@@ -484,6 +486,8 @@ static void run(void)
     sync_bus();
     if (!configure_video()) {
         report.failed |= BAD_BEAM;
+    } else if (accu_pi_serial_profile == PI_SERIAL_LENGTHS) {
+        run_grant();
     } else if (accu_pi_serial_profile == PI_SERIAL_CAUSE) {
         run_cause();
     } else if (accu_pi_serial_profile == PI_SERIAL_AUDIO) {
@@ -513,7 +517,8 @@ static void run(void)
     report.unexpected = unexpected;
     if (unexpected || (*mi & MI_PI))
         report.failed |= BAD_LATE_IRQ;
-    const unsigned expected = accu_pi_serial_profile == PI_SERIAL_CAUSE ? CAUSE_CASES :
+    const unsigned expected = accu_pi_serial_profile == PI_SERIAL_LENGTHS ? GRANT_ROWS :
+        accu_pi_serial_profile == PI_SERIAL_CAUSE ? CAUSE_CASES :
         accu_pi_serial_profile == PI_SERIAL_AUDIO ? AUDIO_CASES :
         accu_pi_serial_profile == PI_SERIAL_PHASE ? PHASE_CASES : REPEATS * VIDEO_MODES * ALIGNMENTS * OBSERVERS;
     if (report.completed != expected)
@@ -558,7 +563,8 @@ static void test(struct accu_result *result)
     }
     unexpected = 0;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
-    const size_t bytes = accu_pi_serial_profile == PI_SERIAL_CAUSE ? sizeof cause_report :
+    const size_t bytes = accu_pi_serial_profile == PI_SERIAL_LENGTHS ? sizeof grant_report :
+        accu_pi_serial_profile == PI_SERIAL_CAUSE ? sizeof cause_report :
         accu_pi_serial_profile == PI_SERIAL_AUDIO ? sizeof audio_report :
         accu_pi_serial_profile == PI_SERIAL_PHASE ? sizeof phase_report : sizeof report;
     memset(&report, 0, bytes);
@@ -582,14 +588,15 @@ enum pi_serial_profile accu_pi_serial_profile;
 static const struct accu_parameter_alias aliases_1443[] = {
     {"phase", &accu_pi_serial_profile, 1, sizeof accu_pi_serial_profile},
     {"audio", &accu_pi_serial_profile, 2, sizeof accu_pi_serial_profile},
-    {"cause", &accu_pi_serial_profile, 3, sizeof accu_pi_serial_profile},
+    {"cause", &accu_pi_serial_profile, PI_SERIAL_CAUSE, sizeof accu_pi_serial_profile},
+    {"lengths", &accu_pi_serial_profile, PI_SERIAL_LENGTHS, sizeof accu_pi_serial_profile},
 };
 
 static bool select_pi_profile(uint32_t value)
 {
     if (!value)
         accu_pi_serial_profile = PI_SERIAL_DEFAULT;
-    else if (value >= 0xc0 && value <= 0xc2)
+    else if (value >= 0xc0 && value <= 0xc3)
         accu_pi_serial_profile = PI_SERIAL_PHASE + (value - 0xc0);
     else
         return false;
@@ -598,7 +605,7 @@ static bool select_pi_profile(uint32_t value)
 
 static const struct accu_parameters parameters_1443 = {
     .aliases = aliases_1443,
-    .alias_count = 3,
+    .alias_count = sizeof aliases_1443 / sizeof *aliases_1443,
     .select = select_pi_profile
 };
 
