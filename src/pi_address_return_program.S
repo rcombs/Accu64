@@ -5,10 +5,11 @@
     .set noreorder
     .set noat
     .section .rodata.pi_address_return_image,"a",@progbits
+    .macro par_worker image,end,body,offer,ack,extra=0
     .balign 32
-    .globl par_image, par_end, par_body, par_offer, par_ack
+    .globl \image, \end, \body, \offer, \ack
 
-par_image:
+\image:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
     sd      $s1,8($sp)
@@ -20,11 +21,11 @@ par_image:
     sd      $s7,56($sp)
     move    $s0,$a0
     li      $t0,PAR_CODE
-    addiu   $t1,$t0,par_end-par_image
-.Lwarm:
+    addiu   $t1,$t0,\end-\image
+.Lwarm\@:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
-    bne     $t0,$t1,.Lwarm
+    bne     $t0,$t1,.Lwarm\@
      nop
 
     lui     $t0,0xa460
@@ -37,58 +38,58 @@ par_image:
     sw      $t2,0($t0)
     sw      $t3,4($t0)
     ori     $t4,$zero,PAR_BYTES-1
-    b       .Lrefresh
+    b       .Lrefresh\@
      sync
-par_offer:
+\offer:
     sw      $t4,12($t0)
     mfc0    $s2,$9
     ori     $t4,$zero,PAR_LIMIT
     addu    $t4,$t4,$s2
     move    $s3,$s2
-.Lpoll:
+.Lpoll\@:
     mfc0    $t5,$9
     lw      $s7,8($t1)
     mfc0    $s4,$9
     andi    $t6,$s7,0x10
-    bnez    $t6,.Lraw
+    bnez    $t6,.Lraw\@
      subu   $t7,$s4,$t4
-    bltz    $t7,.Lpoll
+    bltz    $t7,.Lpoll\@
      move   $s3,$t5
-    b       .Lexit
+    b       .Lexit\@
      ori    $v0,$zero,1
-.Lraw:
+.Lraw\@:
     ori     $t1,$zero,2
     mfc0    $s5,$9
-par_ack:
+\ack:
     sw      $t1,16($t0)
     mfc0    $s6,$9
     sync
     addu    $a2,$a2,$s6
-.Lage:
+.Lage\@:
     mfc0    $t5,$9
     subu    $t5,$t5,$a2
-    bltz    $t5,.Lage
+    bltz    $t5,.Lage\@
      nop
 
     /* Setup stays in registers from ACK until after the closing triplet.
        The common phase gate positions the last opening Count read. */
     li      $t9,PAR_CODE
-    addiu   $t9,$t9,.Lrunway-par_image+20
+    addiu   $t9,$t9,.Lrunway\@-\image+20
     ori     $v0,$zero,PAR_SEED
     ori     $v1,$zero,PAR_SEED
     ori     $t2,$zero,PAR_SEED
     ori     $t1,$zero,PAR_XOR
     accu_count_phase_jump
 
-.Lrunway:
+.Lrunway\@:
     .rept 5
     nop
     .endr
-    b       .Lopen
+    b       .Lopen\@
      nop
 
-    .org par_image+PAR_OPEN
-.Lopen:
+    .org \image+PAR_OPEN
+.Lopen\@:
     /* VR4300 User's Manual §§4.6.5, 6.3.3 and Ch. 12.
        Timestamp the immediate consumer and matched independent paths
        with 3/5 and 3/3 CPU clock spacing to recover both Count halves. */
@@ -101,11 +102,14 @@ par_ack:
     nop
     nop
     mfc0    $t5,$9
-par_body:
+\body:
     nop                         /* PDT1 DRAM_ADDR, or empty. */
     nop                         /* PDT1 CART_ADDR, or empty. */
     nop                         /* PI register, MI_INTR, or empty. */
-    xor     $t6,$zero,$t1        /* Patched to consume t2 immediately. */
+    .rept \extra
+    nop
+    .endr
+    xor     $t6,$zero,$t1        /* Patched to consume t2 immediately in PAR1. */
     mfc0    $t7,$9
     nop
     nop
@@ -131,7 +135,7 @@ par_body:
     sw      $t6,PAR_USED($s0)
     sw      $s7,PAR_RAW_MI($s0)
     move    $v0,$zero
-.Lexit:
+.Lexit\@:
     ld      $s0,0($sp)
     ld      $s1,8($sp)
     ld      $s2,16($sp)
@@ -146,34 +150,38 @@ par_body:
 /* Anchor the offer before PI has any live traffic. The offer, ACK and
    read body keep their original PCs. No RI reads occur in the DMA or
    CPU response interval. */
-.Lrefresh:
+.Lrefresh\@:
     lui     $t5,0xa470
     lw      $t6,16($t5)
     mfc0    $t9,$9
     lui     $a0,1
-.Lrefresh_poll:
+.Lrefresh_poll\@:
     lw      $t7,16($t5)
     xor     $t8,$t7,$t6
-    beq     $t8,$a0,.Lrefresh_edge
+    beq     $t8,$a0,.Lrefresh_edge\@
      mfc0   $t8,$9
     subu    $t6,$t8,$t9
     sltiu   $t6,$t6,PAR_RI_LIMIT
-    bnez    $t6,.Lrefresh_poll
+    bnez    $t6,.Lrefresh_poll\@
      move   $t6,$t7
-    b       par_offer
+    b       \offer
      mfc0   $s1,$9
-.Lrefresh_edge:
+.Lrefresh_edge\@:
     sw      $t8,PAR_RI_EDGE($s0)
     sw      $t7,PAR_RI_PHASE($s0)
     addiu   $t9,$t8,PAR_RI_AGE
-.Lrefresh_wait:
+.Lrefresh_wait\@:
     mfc0    $t8,$9
     subu    $t8,$t8,$t9
-    bltz    $t8,.Lrefresh_wait
+    bltz    $t8,.Lrefresh_wait\@
      nop
     sync
-    b       par_offer
+    b       \offer
      mfc0   $s1,$9
     .balign 32,0
-par_end:
+\end:
+    .endm
+
+    par_worker par_image,par_end,par_body,par_offer,par_ack
+    par_worker prp_image,prp_end,prp_body,prp_offer,prp_ack,2
     .set pop

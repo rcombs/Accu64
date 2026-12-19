@@ -24,6 +24,13 @@ enum {
     REG_STATUS = 4, DOM1_LAT = 5, MI_PI = 0x10,
     PI_ACK = 2, PI_BUSY = 3, GUARD = 0x6152c3d7,
 };
+enum {
+    PRP_ID = 2442, PRP_MAGIC = 0x50525031, /* PRP1 */
+    PRP_GAPS = 4, PRP_REGS = TARGET_TRIPLE - TARGET_PI_DRAM, PRP_ORDERS = 5,
+    PRP_DRY = 0, PRP_TRIPLE = 1, PRP_HEAD = 2, PRP_TAIL = PRP_HEAD + PRP_REGS,
+    PRP_PAIR = PRP_TAIL + PRP_REGS * PRP_GAPS, PRP_CASES = PRP_PAIR + PRP_ORDERS * PRP_GAPS,
+    PRP_VISITS = PRP_CASES * PHASES * PASSES,
+};
 enum { BAD_SETUP = 1, BAD_IRQ = 2, BAD_STAMP = 4, BAD_DATA = 8, BAD_VALUE = 16, BAD_RESTORE = 32 };
 
 static volatile uint32_t *const pi = (void *)0xa4600000;
@@ -66,7 +73,7 @@ struct packet {
     uint32_t runner, offer, ack, body, source, dest, bytes;
     uint32_t control, h_start, v_start, width;
     uint32_t domain[4], elapsed, beam_after, h_after;
-    struct row rows[VISITS];
+    struct row rows[PRP_VISITS];
 };
 
 extern const uint32_t par_image[], par_end[], par_body[], par_offer[], par_ack[];
@@ -226,13 +233,13 @@ static bool values(const struct row *r)
         r->work.value[2] == final && r->work.used == (PAR_XOR ^ (r->use ? final : 0));
 }
 
-static void sample(struct row *r, unsigned age, const uint32_t *expected)
+static void sample(struct row *r, unsigned age, uint32_t address, const uint32_t *expected)
 {
     volatile uint32_t *const data = (void *)(PAR_DMA | 0xa0000000);
     data_cache_hit_writeback_invalidate((void *)((PAR_DMA | 0x80000000) - 16), PAR_BYTES + 32);
     for (int i = -4; i < PAR_BYTES / 4 + 4; ++i)
         data[i] = GUARD;
-    WORK = (struct work){.source = REPORT.source, .age = age, .address = target_addr[r->kind], .phase = r->phase};
+    WORK = (struct work){.source = REPORT.source, .age = age, .address = address, .phase = r->phase};
 
     r->beam_before = vi[4];
     r->ri_before = *ri;
@@ -250,7 +257,7 @@ static void sample(struct row *r, unsigned age, const uint32_t *expected)
 
     if (r->status_after & 15 || r->mi_after & MI_PI || !(r->work.raw_mi & MI_PI))
         r->flags |= BAD_IRQ;
-    if (r->dram_after != PAR_DMA + PAR_BYTES || r->cart_after != REPORT.source + PAR_BYTES || !values(r))
+    if (r->dram_after != PAR_DMA + PAR_BYTES || r->cart_after != REPORT.source + PAR_BYTES)
         r->flags |= BAD_VALUE;
     if (!accu_count_phase_cycles(r->work.stamp, &r->cycles) ||
         2 * (r->work.stamp[2] % 3u) + (r->work.stamp[1] - r->work.stamp[0]) - 1 != r->phase ||
@@ -263,17 +270,22 @@ static void sample(struct row *r, unsigned age, const uint32_t *expected)
             r->flags |= BAD_DATA;
 }
 
-static void measure(void)
+static bool pi_seed(uint32_t expected[PAR_BYTES / 4])
 {
     const volatile uint32_t *const source = (void *)(REPORT.source | 0xa0000000);
-    uint32_t expected[PAR_BYTES / 4];
     for (unsigned i = 0; i < PAR_BYTES / 4; ++i)
         expected[i] = source[i];
-    if (!wait_idle()) {
-        REPORT.flags = BAD_SETUP;
-        return;
-    }
+    if (wait_idle())
+        return true;
+    REPORT.flags = BAD_SETUP;
+    return false;
+}
 
+static void measure(void)
+{
+    uint32_t expected[PAR_BYTES / 4];
+    if (!pi_seed(expected))
+        return;
     for (unsigned pass = 0; pass < PASSES && !(REPORT.flags & BAD_IRQ); ++pass)
         for (unsigned arm = 0; arm < TARGETS * USES && !(REPORT.flags & BAD_IRQ); ++arm) {
             const unsigned choice = pass & 1 ? TARGETS * USES - 1 - arm : arm;
@@ -283,7 +295,9 @@ static void measure(void)
                 const unsigned slot = pass & 1 ? PHASES * AGES - 1 - i : i;
                 struct row *const r = &REPORT.rows[REPORT.done++];
                 *r = (struct row){.pass = pass, .kind = kind, .use = use, .phase = slot / AGES};
-                sample(r, slot % AGES ? AGED : 0, expected);
+                sample(r, slot % AGES ? AGED : 0, target_addr[kind], expected);
+                if (!(r->flags & BAD_IRQ) && !values(r))
+                    r->flags |= BAD_VALUE;
                 REPORT.flags |= r->flags;
             }
         }
@@ -295,6 +309,14 @@ static int32_t cycles(unsigned pass, unsigned kind, unsigned use, unsigned phase
     return REPORT.rows[pass * COHORT + (pass & 1 ? COHORT - 1 - pos : pos)].cycles;
 }
 
+static bool refresh_aligned(const struct row *r)
+{
+    const uint32_t opener = r->work.offer.lo - r->work.refresh_edge;
+    return (r->work.refresh_phase & 0x20000) &&
+           opener >= PAR_RI_AGE && opener <= PAR_RI_AGE + 32 &&
+           r->ri_after == r->work.refresh_phase;
+}
+
 static __attribute__((noinline)) void score(struct accu_result *result)
 {
     static const struct { int32_t lo, hi, use; } physical[TARGETS] = {
@@ -302,14 +324,8 @@ static __attribute__((noinline)) void score(struct accu_result *result)
         [TARGET_PI_CART] = {26, 27, 1}, [TARGET_PI_STATUS] = {26, 27, 1},
         [TARGET_MI_INTR] = {15, 16, 1}, [TARGET_TRIPLE] = {69, 70, 1},
     };
-    for (unsigned i = 0; i < REPORT.done; ++i) {
-        const struct row *r = &REPORT.rows[i];
-        const uint32_t opener = r->work.offer.lo - r->work.refresh_edge;
-        const bool aligned = (r->work.refresh_phase & 0x20000) &&
-                             opener >= PAR_RI_AGE && opener <= PAR_RI_AGE + 32 &&
-                             r->ri_after == r->work.refresh_phase;
-        accu_timing_in_range(aligned ? 0 : -1, 0, 0);
-    }
+    for (unsigned i = 0; i < REPORT.done; ++i)
+        accu_timing_in_range(refresh_aligned(&REPORT.rows[i]) ? 0 : -1, 0, 0);
     for (unsigned kind = 0; kind < TARGETS; ++kind)
         for (unsigned phase = 0; phase < PHASES; ++phase) {
             struct accu_result age_delta[USES][PASSES];
@@ -352,22 +368,23 @@ static __attribute__((noinline)) void score(struct accu_result *result)
     accu_exact(result, REPORT.done, VISITS);
 }
 
-static void pi_address_return(struct accu_result *result)
+static void pi_report_begin(uint32_t magic, unsigned expected, uintptr_t offer, uintptr_t ack, uintptr_t body)
 {
-    if (get_tv_type() != TV_NTSC) {
-        accu_skip(result, ACCU_SKIP_TV_REGION);
-        return;
-    }
-    const uint32_t start = TICKS_READ();
-    REPORT = (struct packet){
-        .magic = MAGIC, .version = 2, .expected = VISITS, .stride = sizeof(struct row),
-        .runner = PAR_CODE, .offer = PC(par_offer), .ack = PC(par_ack), .body = PC(par_body),
-        .dest = PAR_DMA, .bytes = PAR_BYTES,
-    };
-    if (par_end - par_image > PAR_CODE_MAX / 4 || !prepare())
-        REPORT.flags |= BAD_SETUP;
-    else
-        measure();
+    memset(&REPORT, 0, offsetof(struct packet, rows));
+    REPORT.magic = magic;
+    REPORT.version = 2;
+    REPORT.expected = expected;
+    REPORT.stride = sizeof(struct row);
+    REPORT.runner = PAR_CODE;
+    REPORT.offer = offer;
+    REPORT.ack = ack;
+    REPORT.body = body;
+    REPORT.dest = PAR_DMA;
+    REPORT.bytes = PAR_BYTES;
+}
+
+static bool pi_report_finish(unsigned id, uint32_t start, struct accu_result *result)
+{
     REPORT.beam_after = vi[4];
     REPORT.h_after = vi[9];
     if (saved.armed) {
@@ -380,15 +397,35 @@ static void pi_address_return(struct accu_result *result)
                 REPORT.flags |= BAD_RESTORE;
     }
     REPORT.elapsed = TICKS_READ() - start;
-    accu_probe_capture(ID, &REPORT, offsetof(struct packet, rows) + REPORT.done * sizeof(struct row));
+    accu_probe_capture(id, &REPORT, offsetof(struct packet, rows) + REPORT.done * sizeof(struct row));
     if (REPORT.flags) {
         accu_exact(result, REPORT.flags, 0);
+        return false;
+    }
+    accu_exact(result, REPORT.done, REPORT.expected);
+    return REPORT.done == REPORT.expected;
+}
+
+static void pi_address_return(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    score(result);
+    const uint32_t start = TICKS_READ();
+    pi_report_begin(MAGIC, VISITS, PC(par_offer), PC(par_ack), PC(par_body));
+    if (par_end - par_image > PAR_CODE_MAX / 4 || !prepare())
+        REPORT.flags |= BAD_SETUP;
+    else
+        measure();
+    if (pi_report_finish(ID, start, result))
+        score(result);
 }
+
+#include "pi_register_pairs.inc"
 
 ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
     {ID, "pi.address-register-return (CPU clocks)", pi_address_return, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {PRP_ID, "pi.register-pair-phase (CPU clocks)", pi_register_pairs, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

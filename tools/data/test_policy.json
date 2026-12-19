@@ -1420,6 +1420,7 @@
     {"id": 2438, "name": "pi.address-register-return (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2439, "name": "cpu.cross-region-dirty-store-load (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2440, "name": "cpu.refill-first-word-use (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2441, "name": "cpu.cross-region-dirty-successor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2441, "name": "cpu.cross-region-dirty-successor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2442, "name": "pi.register-pair-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
