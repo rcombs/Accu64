@@ -248,6 +248,17 @@ static inline __attribute__((always_inline)) struct sample sample_dpc(uint32_t s
     return s;
 }
 
+static inline __attribute__((always_inline)) void sample_dpc_into(volatile struct sample *out, uint32_t start)
+{
+    const struct sample s = sample_dpc(start);
+    out->ticks.lo = s.ticks.lo;
+    out->ticks.hi = s.ticks.hi;
+    out->end = s.end;
+    out->current = s.current;
+    out->status = s.status;
+    out->mi = s.mi;
+}
+
 static struct sample observe(uint32_t start)
 {
     return sample_dpc(start);
@@ -1042,19 +1053,26 @@ static void check_blend(struct bulk_trial *r)
     check_blend_render(r);
 
     uint32_t previous = r->from;
-    uint32_t fetch_lower = r->fetched.lo, dp_lower = r->dp.lo;
+    struct bracket fetched = r->fetched, dp = r->dp;
     for (unsigned i = 0; i < BULK_SAMPLES; ++i) {
         const struct sample *const s = &r->fixed[i];
         if (s->end != r->end || s->current < previous || s->current > r->end ||
             (s->current & 7u) || (s->status & FREEZE))
             r->failed |= REGISTER_STATE;
         previous = s->current;
-        /* Polling stops while each fixed snapshot is taken. An unfinished
-         * read in that gap gives a tighter lower bound than the poll. */
-        if (s->current != r->end && s->ticks.lo > fetch_lower)
-            fetch_lower = s->ticks.lo;
-        if (!(s->mi & MI_DP) && s->ticks.lo > dp_lower)
-            dp_lower = s->ticks.lo;
+        /* Fixed snapshots also bound events seen between poll iterations. */
+        if (s->current == r->end) {
+            if (s->ticks.hi < fetched.hi)
+                fetched.hi = s->ticks.hi;
+        } else if (s->ticks.lo > fetched.lo) {
+            fetched.lo = s->ticks.lo;
+        }
+        if (s->mi & MI_DP) {
+            if (s->ticks.hi < dp.hi)
+                dp.hi = s->ticks.hi;
+        } else if (s->ticks.lo > dp.lo) {
+            dp.lo = s->ticks.lo;
+        }
     }
     const struct sample *const first = &r->fixed[BLEND_FIRST_STALL];
     const struct sample *const second = &r->fixed[BLEND_SECOND_STALL];
@@ -1067,11 +1085,10 @@ static void check_blend(struct bulk_trial *r)
             (first->status & busy) != busy || (second->status & busy) != busy || ((first->mi | second->mi) & MI_DP))
             r->failed |= FETCH_BACKLOG;
     }
-    const struct bracket events[] = {r->fetched, r->dp};
-    const uint32_t observed_lower[] = {fetch_lower, dp_lower};
+    const struct bracket events[] = {fetched, dp};
     for (unsigned i = 0; i < sizeof events / sizeof *events; ++i) {
         const uint32_t lower = r->offered.hi + elapsed[r->arm][i][0];
-        if ((!accu_timing_at_least(observed_lower[i], lower) ||
+        if ((!accu_timing_at_least(events[i].lo, lower) ||
              !accu_timing_at_most(events[i].hi, r->offered.lo + elapsed[r->arm][i][1])))
             r->failed |= BLEND_TIMING;
     }
@@ -1087,6 +1104,12 @@ static bool measure_bulk(struct bulk_trial *r)
         r->failed = SETUP;
         return false;
     }
+    /* Warm the poll and the report lines after constructing the list. */
+    poll_bulk(r, TICKS_READ(), 0);
+    r->fetched.hi = r->dp.hi = 0;
+    const volatile uint8_t *const report = (const volatile uint8_t *)r;
+    for (size_t offset = 0; offset < sizeof *r; offset += 16)
+        (void)report[offset];
     dpc[DPC_START] = r->from;
     dma_barrier();
     inflight = true;
@@ -1097,7 +1120,8 @@ static bool measure_bulk(struct bulk_trial *r)
     r->offered.hi = TICKS_READ() - start;
     for (unsigned i = 0; i < BULK_SAMPLES; ++i) {
         poll_bulk(r, start, bulk_targets[i]);
-        r->fixed[i] = observe(start);
+        /* Publish each field directly to keep memcpy out of the sample gap. */
+        sample_dpc_into(&r->fixed[i], start);
     }
     poll_bulk(r, start, END_LIMIT);
     r->terminal = observe(start);
