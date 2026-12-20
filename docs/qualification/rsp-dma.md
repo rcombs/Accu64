@@ -4040,3 +4040,69 @@ The two scope ROMs are
 under the first ROM's hash in `Accu64Validation/runs/`.
 The addressed handoff SHA-256 is
 `2e5ee53253fa11a633aecb1ec7e4adbdc015cbe256d25a3491479b84bc0d5054`.
+
+## BRV1 one-shot data and BUSY on the 320-byte read
+
+On the NTSC Expansion Pak console, the quiet read exposes byte 0 at
+slot 24 for target BANK 0 and slot 22 for target BANK 1. Byte 312
+becomes visible in the same nominal slot as DMA_BUSY clears for each
+polarity. At the selected crossing, the first word is unchanged and
+the final word and BUSY edges move 54 slots later. Each endpoint is
+measured on its own RSP launch. Disjoint loads with intersecting
+release brackets showed fixed-BREAK IRQ upper endpoints within one
+Count of their matching data taps in both scouts.
+[Fixture and decoder](../rsp.md#brv1-one-shot-visibility-of-an-in-page-sp-read)
+
+| Nominal offset (Count) | Tap | BANK 0 last old/high → first new/clear | BANK 1 last old/high → first new/clear |
+| ---: | --- | ---: | ---: |
+| −768 | Byte 0 | 23 → 24 | 21 → 22 |
+| −768 | Byte 128 | 42 → 43 | 40 → 41 |
+| −768 | Byte 256 | 61 → 62 | 59 → 60 |
+| −768 | Byte 312 and DMA_BUSY | 67 → 68 | 65 → 66 |
+| −336 | Byte 312 and DMA_BUSY, two-slot sweep | 66 → 68 | 64 → 66 |
+| −320 | Byte 128 | 42 → 43 | 40 → 41 |
+| −312 | Byte 0 | 23 → 24 | 21 → 22 |
+| −312 | Byte 256, two-slot sweep | 114 → 116 | 112 → 114 |
+| −312 | Byte 312 and DMA_BUSY | 121 → 122 | 119 → 120 |
+| −304 | Byte 128 | 96 → 97 | 94 → 95 |
+
+Byte 128 at −312 can appear early or be delayed past slot 90.
+In the reverse scout, the early and delayed samples separate into
+projected BANK brackets with different lower endpoints. Their
+uncertainty intervals still overlap. The separate offset sweep
+produced new data at slot 70 on all six visits at −320 and old data
+on all six at −304. Dense taps put the transitions 54 slots apart
+in each polarity. At −292 all six byte-0 samples were still old at
+slot 40. The compact grade selects these offsets directly. The broad
+profiles keep the overlapping apertures at −312 (byte 128), −292
+(dense byte-0 taps), −288 and −264 as diagnostic observations.
+
+Both scored cold orders pass all 1,272 visits. Every corresponding
+pair has intersecting projected BANK brackets. There are 44 sample
+changes in the diagnostic apertures and the scored checkpoints pass
+in both orders. The 56-visit compact Default passes in 138.654 ms
+from USB dispatch through the guest's test-end marker. The earlier
+112-visit compact variant passed its guest grade in 200.472 ms.
+Removing the duplicate traversal retains all scored phases, taps and
+both BANK polarities. The host suite runs 181 checks with ten
+optional skips.
+
+A source-matched rebuild of the ares trial at
+`47ac6dbb0d208775e5d989ae40603803a7aa0b0a` reproduced the two earlier
+BVR1 emulator packets byte for byte. Its BRV1 quiet first word became
+visible at slot 5 and its quiet final word and BUSY transition were
+at slot 63. At −336 it cleared BUSY between slots 110 and 112 for
+BANK 0 and between 112 and 114 for BANK 1 in the reverse scout.
+The corresponding hardware brackets were 66–68 and 64–66. The model
+difference is already observable at the first word in the quiet case
+and at the tail in the −336 crossing approach.
+
+The original-console scope ROMs are
+`8b96e9559fd16681f1a4562c5d34ad4a8176de0b5e46b66189022d3bf6e661cf`
+(forward) and
+`ea934081040dc6f57ac52fd7e19c5ad7d598cbba18e127cb2701e4bdb7d5a70c`
+(reverse), built from `4e58a666da85f1916ff14250d063ff8ccf48c2d9`
+with libdragon `e356bf3f56f7` and an empty exclusion list. The raw
+packets, receipts and contrast grid are archived under the first ROM's
+hash in `Accu64Validation/runs/`. The addressed handoff SHA-256 is
+`86d7270b1c436fbe31be009029fbb1570ef0a4c16807416c775d17d3723fce0d`.
