@@ -84,6 +84,7 @@ enum {
     ACCU_count_target_sham_OFFSET = 0x09400, ACCU_count_target_sham_BYTES = 32,
     ACCU_count_target_live_OFFSET = 0x11c00, ACCU_count_target_live_BYTES = 112,
     ACCU_count_target_guard_OFFSET = 0x11d00, ACCU_count_target_guard_BYTES = 16,
+    ACCU_refresh_field_code_OFFSET = ACCU_count_target_runner_OFFSET, ACCU_refresh_field_code_BYTES = 0x600,
 };
 
 enum {

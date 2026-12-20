@@ -1447,6 +1447,7 @@
     {"id": 2463, "name": "pi.cartridge-page-separation (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2464, "name": "cpu.posted-word-after-victim (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2465, "name": "cpu.count-delay-slot-successor (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2466, "name": "cpu.posted-word-before-icache-refill (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2466, "name": "cpu.posted-word-before-icache-refill (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2467, "name": "ri.refresh-before-first-field (Count)", "flags": 21, "on_demand": true, "expansion": false, "observation": false}
   ]
 }

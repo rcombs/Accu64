@@ -107,3 +107,5 @@ accu_refresh_progress_no_pre_count:
     .section .rodata.refresh_vertical_poll,"a",@progbits
     .balign 32
     observer accu_refresh_vertical_poll,0
+
+#include "ri_refresh_field_program.inc"

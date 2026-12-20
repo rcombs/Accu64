@@ -192,7 +192,11 @@ static void test(struct accu_result *result)
     accu_probe_capture(ID, &PACKET, sizeof PACKET);
 }
 
+#include "ri_refresh_field.inc"
+
 ACCU_TEST_TABLE(accu_ri_refresh_vertical_tests) = {
     {ID, "ri.refresh-with-zero-vertical-total (Count)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    ACCU_ON_DEMAND(RFH_ID, "ri.refresh-before-first-field (Count)", refresh_field_service,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_COLD | ACCU_TEST_CLEAR_PI),
     {0},
 };
