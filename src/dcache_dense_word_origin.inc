@@ -7,9 +7,10 @@ enum {
     DWO_ROWS = VISITS * MODES * DWO_ORIGINS * DWO_CELLS,
     DWO_SCREEN_BYTES = 320 * 240 * 2,
 };
-/* The two dense cuts retain the short late aperture and sustained
-   origin effect within the Default dispatch budget. */
-static const uint8_t dwo_default[] DWO_DATA = {1, 4};
+/* The late dense openings retain both prefix lengths in Default.
+   The 512-line early opening straddles a service change on the
+   relocated visible arm. The full sweep still measures that cut. */
+static const uint8_t dwo_default[] DWO_DATA = {1, 5};
 
 struct dwo_row {
     uint32_t region, spacing, origin_before, origin_after;
@@ -186,7 +187,7 @@ static DWO_CODE void dwo_test(struct accu_result *result)
     struct dwo_report *const p = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const code = (void *)ACCU_SCRATCH(cache_probe_arena);
     *p = (struct dwo_report){
-        .magic = DWO_MAGIC, .version = 1, .expected = visits * origins * MODES * cells,
+        .magic = DWO_MAGIC, .version = full ? 1 : 2, .expected = visits * origins * MODES * cells,
         .stride = sizeof(struct dwo_row), .full = full, .code = (uintptr_t)code,
         .target = LOW_REGION + DWS_TARGET_OFFSET, .victim = LOW_REGION + DWS_VICTIM_OFFSET,
         .first_pc = {(uintptr_t)code + 4 * (dws_loop - dws_image),

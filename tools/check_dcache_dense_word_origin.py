@@ -15,11 +15,11 @@ HEADER = struct.Struct(">33I")
 ROW = struct.Struct(">41I")
 ORIGINS = (0x418000, 0x518000, 0x618000)
 METRICS = ("issue", "through_sync", "through_ordered_read")
-DEFAULT_CELLS = (1, 4)
+DEFAULT_CELLS = {1: (1, 4), 2: (1, 5)}
 
 
-def schedule(full):
-    groups = list(product(MODES, range(3 if full else 2), range(8) if full else DEFAULT_CELLS))
+def schedule(full, version=1):
+    groups = list(product(MODES, range(3 if full else 2), range(8) if full else DEFAULT_CELLS[version]))
     result = [(0, mode, origin, cell) for mode, origin, cell in groups]
     if full:
         result.extend((1, mode, origin, cell) for mode, origin, cell in reversed(groups))
@@ -36,9 +36,11 @@ def decode(raw):
         raise ValueError("truncated DWO1 header")
     (magic, version, complete, expected, flags, stride, full, elapsed_count, target, victim,
      *tail) = HEADER.unpack_from(raw)
-    visits = schedule(full)
-    if (magic, version, stride, expected) != (MAGIC, 1, ROW.size, len(visits)) or full not in (0, 1):
+    if (magic, stride) != (MAGIC, ROW.size) or version not in DEFAULT_CELLS or full not in (0, 1):
         raise ValueError("incorrect DWO1 header")
+    visits = schedule(full, version)
+    if expected != len(visits):
+        raise ValueError("incorrect DWO1 visit count")
     if mailbox and mailbox["parameter"] != full:
         raise ValueError("DWO1 mailbox profile mismatch")
     if complete > expected or len(raw) != HEADER.size + complete * ROW.size:
