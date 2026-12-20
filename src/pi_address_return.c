@@ -423,9 +423,12 @@ static void pi_address_return(struct accu_result *result)
 }
 
 #include "pi_register_pairs.inc"
+#include "pi_posted_store.inc"
 
 ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
     {ID, "pi.address-register-return (CPU clocks)", pi_address_return, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {PRP_ID, "pi.register-pair-phase (CPU clocks)", pi_register_pairs, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    ACCU_EXPANSION_TEST(PAS_ID, "pi.command-after-posted-ram-store (Count)", pi_posted_store,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2460),
     {0},
 };
