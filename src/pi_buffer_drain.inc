@@ -90,7 +90,8 @@ static void pbd_payload(const struct pbd_header *h, struct pbd_row *r)
         r->flags |= BAD_DATA;
 }
 
-static bool pbd_transfer(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age)
+static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age,
+                                 uint32_t beam[3])
 {
     uint32_t *const buffer = (void *)(uintptr_t)(PBD_DEST - PBD_GUARD);
     for (unsigned i = 0; i < (PBD_MAX + 2 * PBD_GUARD) / 4; ++i)
@@ -116,6 +117,12 @@ static bool pbd_transfer(struct pbd_header *h, struct pbd_row *r, uint32_t sourc
     PBD_LIVE = (struct pbd_clock){.length = r->bytes - 1, .prime = h->primes[r->prime] | 0xa0000000u,
                                  .tap_age = age, .tap_address = tap_address};
     ((void (*)(struct pbd_clock *, void *))CODE)(&PBD_LIVE, CODE);
+    if (beam) {
+        const uint32_t lo = TICKS_READ(), line = vi[4], hi = TICKS_READ();
+        beam[0] = lo;
+        beam[1] = line;
+        beam[2] = hi;
+    }
     *c = PBD_LIVE;
     const uint32_t half = c->phase[1] - c->phase[0] - 1;
     if (half > 1 || c->phase[2] - c->phase[0] != 4 ||
@@ -162,6 +169,11 @@ static bool pbd_transfer(struct pbd_header *h, struct pbd_row *r, uint32_t sourc
     pbd_payload(h, r);
     h->flags |= r->flags;
     return !(r->flags & (BAD_SETUP | BAD_ACK));
+}
+
+static bool pbd_transfer(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age)
+{
+    return pbd_transfer_observe(h, r, source, age, NULL);
 }
 
 static bool pbd_sample(struct pbd_packet *p, unsigned visit, unsigned length, unsigned prime,

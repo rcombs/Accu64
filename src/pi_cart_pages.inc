@@ -43,16 +43,16 @@ _Static_assert(PCS_CODE_BYTES <= ACCU_cache_pressure_code_BYTES && !(PCS_CODE_BY
 
 extern const uint32_t pcs_warm_end[], pcs_before_prime[], pcs_anchor[];
 
-static void pcs_install(void)
+static void pcs_install_image(unsigned bytes, const uint32_t *anchor)
 {
-    uint32_t image[PCS_CODE_BYTES / 4];
-    memcpy(image, pbd_runner, sizeof image);
-    /* Warm the appended pre-prime gate along with the exact PBD1 sampler. */
-    image[pcs_warm_end - pbd_runner] = (*pcs_warm_end & 0xffff0000u) | PCS_CODE_BYTES;
+    uint32_t image[PBV_CODE_BYTES / 4];
+    memcpy(image, pbd_runner, bytes);
+    /* Warm the selected pre-prime gate along with the exact PBD1 sampler. */
+    image[pcs_warm_end - pbd_runner] = (*pcs_warm_end & 0xffff0000u) | bytes;
     image[pcs_before_prime - pbd_runner] =
-        0x10000000u | ((pcs_anchor - pcs_before_prime - 1) & 0xffffu);
+        0x10000000u | ((anchor - pcs_before_prime - 1) & 0xffffu);
     image[pcs_before_prime - pbd_runner + 1] = 0;
-    accu_install_code(CODE, image, sizeof image);
+    accu_install_code(CODE, image, bytes);
 }
 
 static bool pcs_visit(struct pcs_packet *p, unsigned visit, unsigned cell)
@@ -244,7 +244,7 @@ static void pcs_test(struct accu_result *result)
         goto finish;
     }
 
-    pcs_install();
+    pcs_install_image(PCS_CODE_BYTES, pcs_anchor);
     for (unsigned visit = 0; visit < PBD_VISITS; ++visit)
         for (unsigned i = 0; i < cells; ++i)
             if (!pcs_visit(p, visit, visit ? cells - 1 - i : i))

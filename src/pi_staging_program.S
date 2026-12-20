@@ -279,3 +279,50 @@ pcs_anchor:
     b       .Lpcs_prime
      lw     $s7,16($t0)
     .org pbd_runner + PCS_CODE_BYTES
+
+    /* PBV1 keeps the PCS1 stopped prelude and the same prime, WR_LEN
+       and held Cause PCs in all four video modes. The running prelude
+       anchors on the exact VI 190->192 read transition, before the
+       final RI read and RDRAM prime. No VI reads follow the prime. */
+    .globl pbv_anchor
+pbv_anchor:
+    lw      $t8,PBV_TARGET_LINE($s0)
+    beqz    $t8,pcs_anchor
+     lui    $t0,0xa440
+    mfc0    $t3,$9
+    li      $t7,PBV_BEAM_LIMIT
+    addu    $t3,$t3,$t7
+    addiu   $v0,$t8,-2
+    move    $t2,$zero
+1:  mfc0    $t4,$9
+    lw      $t5,16($t0)
+    andi    $t7,$t5,0x3fe
+    bne     $t7,$v0,3f
+     mfc0   $t6,$9
+    move    $a0,$t4
+    move    $a3,$t5
+    b       1b
+     move   $t2,$t7
+3:  bne     $t7,$t8,4f
+     nop
+    beq     $t2,$v0,5f
+     nop
+4:  subu    $t7,$t6,$t3
+    bltz    $t7,1b
+     move   $t2,$zero
+    b       6f
+     nop
+5:  sw      $a0,PCS_RI_EDGE($s0)
+    sw      $t6,PCS_RI_EDGE+4($s0)
+    sw      $a3,PBV_BEAM_BEFORE($s0)
+    sw      $t5,PBV_BEAM_BEFORE+4($s0)
+6:  lw      $t3,PCS_RI_AGE($s0)
+    addu    $t6,$t6,$t3
+7:  mfc0    $t7,$9
+    subu    $t7,$t7,$t6
+    bltz    $t7,7b
+     nop
+    lui     $t0,0xa470
+    b       .Lpcs_prime
+     lw     $s7,16($t0)
+    .org pbd_runner + PBV_CODE_BYTES

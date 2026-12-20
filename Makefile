@@ -154,6 +154,9 @@ build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_
 overlay_names := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' linker/test_overlays.def)
 overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
 # n64tool offsets are relative to the end of the 4 KiB cartridge header.
+# Fix the shared PI DragonFS at 0x6c4d0 so its payload begins at 0x6c6d0
+# and the first aligned cartridge page remains 0x6c800 as in PCS1.
+pi_serial_dfs_offset := 439504
 cart_write_probe_offset := 1048320
 overlay_rom_offset := 1048576
 
@@ -170,8 +173,8 @@ accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/p
 	$(N64_SYM) $<.resident $<.sym
 	$(N64_STRIP) -s -o $<.stripped $<.resident
 	$(N64_ELFCOMPRESS) -o $(dir $<) -c $(N64_ROM_ELFCOMPRESS) $<.stripped
-	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped --align 8 $<.sym \
-	    --align 16 build/pi_serial.dfs \
+	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped \
+	    --offset $(pi_serial_dfs_offset) build/pi_serial.dfs --align 8 $<.sym \
 	    --offset $(cart_write_probe_offset) build/pi_cart_probe.bin \
 	    --offset $(overlay_rom_offset) build/test_overlays.bin
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@

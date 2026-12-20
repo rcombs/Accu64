@@ -21,5 +21,9 @@
 #define PCS_RI_AGE         72
 #define PCS_RI_EDGE        76
 #define PCS_RI_LIMIT       24000
+#define PBV_CODE_BYTES     0x500
+#define PBV_TARGET_LINE    84
+#define PBV_BEAM_BEFORE    88
+#define PBV_BEAM_LIMIT     2000000
 
 #endif

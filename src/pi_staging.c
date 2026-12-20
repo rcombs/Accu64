@@ -3,6 +3,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
+#include "rdp_vi.h"
 #include "scratch_code.h"
 
 #include <libdragon.h>
@@ -103,7 +104,7 @@ static volatile const uint32_t *const dp = (void *)0xa410000cu;
 static volatile const uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const si = (void *)0xa4800018u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
-static volatile const uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const vi = (void *)0xa4400000u;
 
 static void status_write(uint32_t value)
 {
@@ -485,6 +486,7 @@ done:
 
 #include "pi_buffer_drain.inc"
 #include "pi_cart_pages.inc"
+#include "pi_buffer_video.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -492,5 +494,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
      .meta = &accu_meta_2453},
     {PCS_ID, "pi.cartridge-page-separation (Count)", pcs_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
      .meta = &accu_meta_2463},
+    ACCU_EXPANSION_TEST(PBV_ID, "pi.buffer-video-phase (Count)", pbv_test,
+                       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2478),
     {0},
 };

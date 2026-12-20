@@ -1457,6 +1457,7 @@
     {"id": 2473, "name": "cpu.icache-index-restart-page (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2474, "name": "sp.read-victims-refresh-phase (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2475, "name": "vi.aa-horizontal-admission (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2476, "name": "rdp.retained-z-alignment (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2476, "name": "rdp.retained-z-alignment (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2478, "name": "pi.buffer-video-phase (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
