@@ -934,6 +934,49 @@ python3 -B tools/scope_mailbox.py extract mailbox.bin vcp1.bin --rom vcp1.z64
 python3 -B tools/check_vi_control_pair.py --json vcp1.bin
 ```
 
+### MI mask reads and the context-store dependency
+
+**#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
+same aligned KSEG1 load PC and a NOP scaffold on one warm KSEG0
+instruction line. The next slot either uses an independent register or
+immediately consumes the load. Additional MASK arms use an independent
+taken branch followed by a SW in its delay slot, consuming either the
+MASK value or a separate register. The same-slot NOP/context arm
+controls the branch and store. The sink is resident before launch.
+Indexed tags, the cached result, the pre-writeback backing word and the
+settled word with guards are retained separately.
+
+A zero command at MI_INTR_MASK immediately precedes the MASK load in
+the posted arms. Zero contains no mask set or clear bits. The matched
+zero-only and read-only arms separate the costs in the Count window.
+The adjacent MASK pair and two corresponding single slots measure the
+increment of a second independent read. All timed words and both
+closing Count triples are copied into scratch before cache warming.
+
+The sampler keeps H_START closed, uses regular progressive NTSC VI
+geometry with an empty vertical window, and brackets the opening from
+an early scanline edge. CPU interrupt delivery is masked. MI.VI is
+enabled in setup and its previous state is restored during cleanup.
+The two groups sample with the raw VI interrupt clear or held from
+the real early half-line compare at 8. MI pending, mask, Cause.IP2, VI
+beam and RI snapshots are retained. The guest scores absolute
+CPU-clock spans and signed matched contrasts after all visits. The
+window includes the CPU's read and return, so agreement across the
+three registers leaves their internal bridge implementation open.
+
+[VR4300 User's Manual §4.6.5, load interlock](https://datasheets.pl/elementy_czynne/IC/VR/VR4300.pdf#page=110) ·
+[§12.5.4, uncached transfers](https://hack64.net/docs/VR43XX.pdf#page=305) ·
+[RCP MI register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Default takes both CPU half-phases in both reciprocal orders.
+`RUN 2458 00000001` sweeps all six issue phases, and `RAW 2458`
+exports the corresponding MIM1 packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mim1.z64 2458 1
+python3 -B tools/check_mi_mask_context.py --json mailbox.bin
+```
+
 ## RI refresh BANK period with scanout off
 
 ID 1230 requires idle SP, DP, AI, PI and SI, and masks CPU interrupts.
