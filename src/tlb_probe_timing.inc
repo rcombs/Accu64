@@ -43,7 +43,6 @@ static void tlb_clock_align(struct tlb_clock_row *row, const volatile uint32_t *
         if ((current ^ prior) == TLB_CLOCK_RI_BANK && (current & TLB_CLOCK_RI_BANK)) {
             row->edge_lo = before;
             row->edge_hi = after;
-            while ((int32_t)(C0_COUNT() - after) < TLB_CLOCK_AGE) {}
             return;
         }
         prior = current;
@@ -78,7 +77,7 @@ static void probe_timing(struct accu_result *result)
     p->h_start = vi[9];
     void *const code = (void *)TLB_CLOCK_CODE;
     accu_install_code(code, tlb_probe_timing_image, 4 * (tlb_probe_timing_end - tlb_probe_timing_image));
-    void (*const run)(struct tlb_clock_sample *, unsigned, void *) =
+    void (*const run)(struct tlb_clock_sample *, unsigned, void *, uint32_t) =
         (void *)(TLB_CLOCK_CODE + 4 * (tlb_probe_timing_entry - tlb_probe_timing_image));
     struct entry probe = {.hi = VA | TLB_CLOCK_ASID, .index = SLOT, .lo0 = TLB_CLOCK_LO0, .lo1 = TLB_CLOCK_LO1};
     write_entry(probe);
@@ -94,7 +93,8 @@ static void probe_timing(struct accu_result *result)
             regs(probe);
             tlb_clock_align(r, ri_refresh);
             r->ri_before = *ri_refresh;
-            run(&r->sample, warm, code);
+            const uint32_t deadline = r->edge_lo || r->edge_hi ? r->edge_hi + TLB_CLOCK_AGE : C0_COUNT();
+            run(&r->sample, warm, code, deadline);
             r->ri_after = *ri_refresh;
         }
     cleanup();

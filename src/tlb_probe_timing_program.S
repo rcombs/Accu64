@@ -62,6 +62,7 @@ tlb_probe_timing_image:
        choice of branch path. Only the TLBP result controls that branch. */
     .org tlb_probe_timing_image+0xe0
 tlb_probe_timing_entry:
+    move  $t7,$a3
     cache 0x14,0x00($a2)
     cache 0x14,0x20($a2)
     /* The second TLBR-path line always starts resident. Only the
@@ -83,6 +84,11 @@ tlb_probe_timing_entry:
 .Lfill_return:
     cache 0x14,0x80($a2)
 .Lready:
+    /* Reacquire the same Count age after the residency treatments. */
+    mfc0  $a3,$9
+    subu  $a3,$a3,$t7
+    bltz  $a3,.Lready
+     nop
     move  $t2,$zero
     move  $t3,$zero
     move  $t8,$zero
