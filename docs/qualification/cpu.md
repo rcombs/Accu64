@@ -2761,6 +2761,69 @@ The exact request revision
 the ROMs, ELF, raw receipts and signed contrasts are preserved in
 `Accu64Validation/runs/3e2532734e600cbb1b715873da312861b60b24395a6697862bfe6e49206a0e6e/`.
 
+## PWI1 posted words before a demand I-cache refill
+
+Two independent direct NTSC SummerCart64 boots pass all 72
+visits of #2466. Each boot supplies 36 phase-matched comparisons.
+All corresponding openings overlap across boots. Their enclosing
+times differ by at most one CPU clock. The compact Default case
+takes 64.537 ms over USB including setup and cleanup.
+[Fixture and replay](../cpu.md#posted-words-before-a-demand-i-cache-refill)
+
+The opening-to-delay-slot interval stays at four CP0 Count. The
+table reports enclosing Count after subtracting each cell's
+phase-matched zero-store control. The interaction subtracts the
+warm-successor posted effect from the cold-successor posted effect.
+
+| Cached `SW` at target +28 | Posted words | Warm successor | Cold successor | Interaction |
+| --- | ---: | ---: | ---: | ---: |
+| Hit | 2 | 0 | +14 | +14 |
+| Hit | 4 | 0 | +30…+31 | +30…+31 |
+| Clean allocation | 2 | +14…+15 | +14…+15 | −1…+1 |
+| Clean allocation | 4 | +30…+31 | +30…+31 | −1…+1 |
+| Dirty-victim allocation | 2 | +14…+15 | +14…+15 | 0…+1 |
+| Dirty-victim allocation | 4 | +30…+31 | +30…+31 | −1…+1 |
+
+With the cached store hitting and the successor cold, two to four
+posted words adds +16…+17 Count. The enclosing absolute bands for
+zero, two and four stores are 32…33, 46…47 and 63…64 Count.
+With zero posted words, the cold instruction line adds +25…+26
+Count whether the data store hits or allocates. With a data
+allocation the posted cost is present in the warm-successor arm
+and the extra instruction refill stays at +25…+26 Count. The dirty
+victim backing word is verified before explicit writeback of the
+demand line. The dirty and clean allocation arms give overlapping
+elapsed bands. Individual write-buffer retirement times remain
+unresolved.
+
+The two reference stacks use lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+Ares matches all 72 openings against each boot and passes all
+functional guards. In the isolated cold I-cache arm it records
+29, 29 and 33…34 Count for zero, two and four words. Its signed
+emulator-minus-console differences are −4…−3, −18…−17 and
+−31…−29 Count. Mupen returns 29 Count in all three arms. Its
+static RI bank leaves all 72 visits unanchored, and it passes the
+other raw guards. The Mupen values are within-run observations.
+
+The scoped ROM SHA-256 is
+`648e4d12a9b2ce2315c2c2194d87af02cdf0c90fb6e12101752eab4c7eb861ab`.
+The physical raw packet hashes are
+`1b68d2dba14b18c4cb0f32f9569711b2ef4c66e021ab6490ff1cd8c1d232bc7a`
+and `24b5954adefd69d4215bbf78f198f6c01dfaa25a94d345bcfb061d309edf8514`.
+The exact handoff revision
+`0052be7fab1e05d5ade4fd57aab44a76e8613161d845236a15545bf4b41b6609`,
+ROMs, ELF, receipts and signed comparisons are preserved in
+`Accu64Validation/runs/648e4d12a9b2ce2315c2c2194d87af02cdf0c90fb6e12101752eab4c7eb861ab/`.
+
+
+The unprofiled ROM
+`32c7357668f79e20023e8d352ac0562eff419aa8076f7d63889b604d36dc8e51`
+passes cold Default and warm `ALL` with 1,443 rows and 257 expected
+skips in each batch. PWI1 adds the only verdict change relative to
+the qualified `main` run. The cold replay of `2466 2465 2464 1556`
+passes all four timing rows. Host checks ran 181 tests with ten
+optional skips.
 
 ## ZSU1 signed-zero COP1 and SWC1
 
