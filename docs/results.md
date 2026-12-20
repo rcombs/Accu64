@@ -3008,6 +3008,31 @@ counter difference in DPC_TMEM ticks. The 3,200-byte bands are
 bands are 800–845 closed and 890–985 visible.
 [Fixture](rdp.md#single-mapped-loadblock-clock)
 
+### LBH1 LoadBlock horizontal phase
+
+Test #2477 exports LBH1 through USB RAW and the optical trace viewer.
+The version 2 big-endian 140-byte header records the visit dimensions,
+offered ages, compare lines and fixed fixture addresses. The body uses the
+336-byte LBL1 record, with observers 0, 1 and 2 for settled TMEM,
+terminal CURRENT and raw MI.DP. The indices order visits, closed
+then open H_START, phase, upload length, mask then upload, and
+observer. The second sweep executes the reverse order and retains
+the same indices within its visit.
+
+The four-visit Default packet uses the primary compare lines for the
+mask and the secondary compare lines for the upload. The full sweep
+uses the primary lines for both. The packet also retains Count stamps
+at test entry and before capture.
+
+For each four-arm cohort, the decoder emits the common actual END
+aperture relative to the half-line compare. TMEM differences use
+DPC_TMEM ticks. CURRENT and raw MI.DP use Count intervals formed by
+subtracting the END bracket from the endpoint bracket. Each signed
+contrast subtracts the two intervals with their uncertainty retained.
+The interaction subtracts the closed upload-minus-mask interval
+from the corresponding visible interval. RI snapshots remain raw
+endpoint observations.
+
 ### LBL1 LoadBlock with one early VI_CURRENT read
 
 `RUN 1510 0000000F` exports LBL1 through `RAW 1510` or through

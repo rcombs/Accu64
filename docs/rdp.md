@@ -6016,6 +6016,56 @@ python3 -B tools/scope_mailbox.py select accu64.z64 lbl1.z64 1510 0000000F
 python3 -B tools/check_rdp_loadblock_live_beam.py report.bin --check
 ```
 
+#### Horizontal phase of a single LoadBlock
+
+Select **Full LoadBlock phase sweep** under #2477 or send
+`RUN 2477 00000001`, then `RAW 2477`. LBH1 uses LBL1's
+4 KiB TMEM initialization and narrow primer, width-one RGBA16
+source at `0x57D1C0`, and 128-qword mapped list. All arms
+end with FullSync and leave the guarded color and depth planes
+untouched. The two mask slots substitute NoOps for LoadSync
+and LoadBlock. VI runs with H_START zero or `0x006C02EC` in
+each pair, while SP, AI, PI and SI stay idle.
+
+Each full sweep visit reads VI_CURRENT at the early raw MI.VI
+compare on half-line 24. It then brackets the raw compare on
+half-line 192 and schedules DPC_END from the closing Count stamp.
+The actual offer bracket includes the uncertainty of both the
+compare and END. START prepares the address latch before the
+offer deadline. Each forward and reverse sweep runs both the
+3,200-byte DXT-103 upload and the 2,048-byte DXT-256 control.
+Independent visits observe the settled TMEM counter, terminal
+DPC_CURRENT, or raw MI.DP. A TMEM-only visit spins on Count from
+END through the settling interval.
+
+The SDK reference describes DXT and texture placement. The TMEM
+counter counts RDP clocks spent loading TMEM.
+[SDK LoadBlock reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/gdp/gDPLoadBlock.html) ·
+[RSP Programmer's Guide, p. 93](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=93)
+The VI compare and END brackets use free-running CP0 Count.
+[VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+H_START gives the programmed video window. The HRE1 refill
+apertures and LBH1's measured offers supply the phase reference
+for memory service. An END after the late fetch window can
+still leave upload work active during another window.
+
+Default runs the 3,200-byte counter comparison at the +224 Count
+deadline. It gives each H_START arm one masked and one upload
+visit. The compact mask and upload use half-lines 120 and 480
+respectively, with the same half-line and measured horizontal
+phase for each closed/visible pair. The full sweep compares all
+four treatments at half-line 192. The Timing row combines counter
+and elapsed Count checks using the shared signed ppm scale.
+[Timing scoring](timing-scoring.md#common-measurement-scale)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lbh1.z64 2477 00000001
+python3 -B tools/check_rdp_loadblock_horizontal.py --check raw.bin > decoded.json
+```
+
+[Raw packet and signed comparisons](results.md#lbh1-loadblock-horizontal-phase)
+
 #### Absolute LoadBlock intake and refill
 
 Select **LoadBlock intake** in #1510's C-up Options, or send
