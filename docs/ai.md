@@ -114,6 +114,12 @@ python3 -B tools/scope_mailbox.py select accu64.z64 aie1.z64 422
 python3 -B tools/check_ai_admission_epc.py capture.bin --check --raw
 ```
 
+AIE1 warms the offer and vector before acquiring a rising RI bank edge.
+It schedules the same AI_LEN offer about 512 Count later, clear of the
+edge. The version 3 packet adds both RI edge stamps to every visit.
+The worker and handler retain their original timed PCs and the
+established timing bands.
+
 [Original-console qualification](qualification/ai.md#cpu-exception-after-an-idle-ai_len-store)
 
 ### AI admission, Cause.IP2 and acknowledgement
