@@ -7769,6 +7769,25 @@ MCR1 overlay bytes are identical on the two ROMs.
 The addressed handoff SHA-256 is
 `9d4717e8218504bae61160831fd2a6b3a7a5c9128b0b68355efd75b17dfe8bfc`.
 
+### MWF1 compact shifted opening
+
+The BFT1 landing comparison reproduced a warm #1587 miss on the
+pre-change main ROM. All seven visits and all functional guards
+completed. The visible quartet measured 4,250 Count drained, 5,139
+raster, 5,112 SP-only and 5,904 joint, giving −97 Count of interaction
+against the previous −1,000…−125 band. The opening brackets and first
+four dependency samples overlap or nearly agree with the archived
+passing compact packet. Most of the difference appears after that
+prefix.
+
+The compact profile now uses the full sweep's existing +62 Count
+opening. The worker, address placements, live and frozen checks and
+timing bands stay the same. Two direct cold controls give −450 and
+−354 Count of interaction, inside the −527…−365 range of the original
+shifted full controls or within 11 Count of its endpoint. Both pass all
+seven visits and all in-ROM grades. The full sweep still includes
+both openings.
+
 ## SPC2 short SP packet crossover
 
 Two independent NTSC direct SummerCart64 boots of

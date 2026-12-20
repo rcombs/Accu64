@@ -4706,6 +4706,26 @@ anchors far enough apart for consecutive visits within each
 cache mode to share a field. The host suite runs 180 tests with
 10 optional skips.
 
+### DLC1 compact late opening
+
+Cold Default on the initial BFT1 integration exposed a late walk-only
+visit with zero added clocks in the first Count half. The other half
+added 98 clocks. The dirty-only and combined arms stayed in range, and
+all data, tag and beam guards passed. The first-half opening bracket was
+−192…−159 Count from the next line, overlapping the earlier passing
+compact capture at −185…−153. The archived full sweep shows the
+walk-only transition moving within that neighborhood. The raw Count
+brackets leave its exact sub-aperture unresolved.
+
+Compact now programs 2,768 Count for the late opening at the same
+half-line in each Count half. The fixed loop, memory and tag setup and
+all timing bands stay the same. Three cold controls place that cut at
+−153…−120 Count. Relative to the no-crossing control, the resident
+walk adds zero CPU clocks, the cold walk adds 75–99, dirty-only adds
+66–87, and combined adds 108–126. All 24 visits pass in each control.
+The 2,736-Count full-sweep visit remains available in the unchanged
+full profile.
+
 ## DWO1 dense word stores and VI origin
 
 Two independent NTSC Expansion Pak boots of the direct-SummerCart64
@@ -4856,3 +4876,57 @@ retained packet SHA-256
 The first failed packet, the qualified compact main control and the
 paired phase comparison are retained with the PBD1 capture at
 `Accu64Validation/runs/afd6a38c3425934e82489769df760ada81fccc556833e5de874f50459dffbc3c/`.
+
+## BFT1 branch fallthrough tag
+
+[BFT1 (#2459)](../cpu.md#i-cache-tag-after-a-branch-or-jump) completed
+1,728 visits on each of two direct SC64 cold boots with neutral controllers
+and an Expansion Pak. All 1,728 cross-boot pairs had intersecting
+edge-relative openings at the same Count phase. All tags, branch cycles
+and alias-call intervals agreed across those pairs.
+
+With the alias initially hot, each boot retained it in all 432 visits
+that used neither the next-line delay slot nor a next-line destination.
+Each displaced it in all 432 visits that needed the follower. The
+taken BEQ at +20 and the backward BEQ `$zero,$zero` at +24 with a NOP
+slot both take eight CPU cycles from the caller's opening stamp to the
+return stamp. The subsequent hot-alias call takes 2–3 Count. A required
+follower fill adds 50–51 CPU cycles against the phase-matched warm
+follower. The later call to the displaced alias takes 27–28 Count.
+The backward BEQ is a single redirect with a warm JR exit and PI idle.
+
+Both native stacks under reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+agree with all physical tags and functional guards. Their in-ROM timing
+verdicts differ. The signed differences below compare each engine with
+both hardware boots. The archive preserves the raw tags and RI samples
+alongside the intervals.
+
+| Alias-prepared arm | Ares branch CPU cycles | Mupen branch CPU cycles | Ares witness Count | Mupen witness Count |
+| --- | ---: | ---: | ---: | ---: |
+| Taken BEQ +20, NOP | 0 | +44 | 0 | +24 |
+| Backward BEQ +24, NOP | 0 | +44 | 0 | +24 |
+| Required +28 slot, all paths | −8…−7 | −7…−6 | −4…−3 | −2…0 |
+
+The +44/+24 Mupen difference also occurs for taken BNE, J, and JAL at
++20 and +24 in both slot treatments. The indexed tag at those cuts still
+reads as the prepared alias. The measured delay and the architectural
+tag are separate observations.
+
+The full mailbox ROM SHA-256 is
+`5a9d6b16e978e8dd9a81ba7382afbe5569f3c763ddb0f816c7b42a83a95a9ea6`.
+The two physical packet hashes are
+`5eb34b468abdb558907a6eeb2e33d0f41b19829f9fff4a14b5e60153cde7ef50` and
+`c1a844a950a039bc0c056086a2e5dbca88d5fd009c7d030c9b5de7312f1ca6dc`.
+The compact profile passed 432 visits at 125.903 ms from USB dispatch
+to test end. The archive records the addressed request
+`5b2519c5c92712fe3c5c5c12b3b2e01fcd4d7196f6b270374940fc84946e3d42`,
+both raw captures, the exact ROM and ELF, and the native component pins
+in `Accu64Validation/runs/5a9d6b16e978e8dd9a81ba7382afbe5569f3c763ddb0f816c7b42a83a95a9ea6/`.
+
+The combined release ROM SHA-256 is
+`080d2ed82ea6fa37568902716b635559bb26e272e6e5322b37595b045ec83a6f`.
+Cold Default and warm ALL each report 1,434 rows, 257 expected skips
+and zero failures. Every existing verdict agrees with the last clean
+main run. A reordered `2452 1587 2459 2449` replay passes all four
+tests. The host suite runs 180 checks with ten optional skips.
