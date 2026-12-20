@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from check_pi_delivery_train import HEADER_FIELDS, MODES, decode_arm, interval, signed, subtract, times
+from check_pi_delivery_train import HEADER_FIELDS, MODES, decode_arm, interval, signed, subtract, ticks, times
 from scope_mailbox import decode as decode_mailbox
 
 ID, MAGIC = 2451, 0x50445631
@@ -52,7 +52,7 @@ def decode(raw):
     packet = dict(zip(HEADER_FIELDS, w[:19], strict=True))
     visits = list(schedule(packet["full"]))
     if ((packet["magic"], packet["expected"], packet["stride"])
-            != (MAGIC, len(visits), ROW.size) or packet["version"] not in (2, 3) or packet["full"] not in (0, 1)
+            != (MAGIC, len(visits), ROW.size) or packet["version"] not in (2, 3, 4) or packet["full"] not in (0, 1)
             or packet["complete"] > packet["expected"] or len(raw) != HEADER.size + packet["complete"] * ROW.size
             or (box and box["parameter"] != packet["full"])):
         raise ValueError("incorrect PDV1 header or schedule length")
@@ -83,7 +83,7 @@ def check(p, timing=False):
     if (p["origins"] != ORIGINS or p["domain"] != (0x40, 0x12, 7, 3) or p["dest"] != 0x1E8800
             or p["screen_hashes"][0] != p["screen_hashes"][1]):
         raise ValueError("unexpected PDV1 origin, destination or domain")
-    neutral_line = 512 if p["version"] == 3 and not p["full"] else 520
+    neutral_line = 512 if p["version"] >= 3 and not p["full"] else 520
     for r in p["rows"]:
         a = r["train"]
         if (a["flags"] or a["complete"] != 4 or a["beam"] != 208 or r["setup_beam"] & 0x3fe != 522
@@ -91,6 +91,8 @@ def check(p, timing=False):
                 or r["vertical_before"] != WINDOWS[r["window"]] or r["origin_before"] != r["origin_after"]
                 or r["vertical_before"] != r["vertical_after"] or a["source"] != p["source"]):
             raise ValueError(f"incorrect PDV1 train {r['sequence']}")
+        if p["version"] == 4 and not p["full"] and ticks(a["edge_hi"], a["edge_lo"]) > 16:
+            raise ValueError(f"wide VI compare aperture for PDV1 train {r['sequence']}")
     if timing:
         g = p["grade"]
         if g["kind"] != 8 or not g["lower"] <= g["value"] <= g["upper"]:

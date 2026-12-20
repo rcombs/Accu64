@@ -74,6 +74,8 @@ _Static_assert((PDT_HANDLER & 0x3fff) == (PDT_I_ALIAS & 0x3fff) &&
 
 extern const uint32_t pdt_handler[], pdt_handler_end[], pdt_runner[], pdt_runner_end[];
 extern const uint32_t pdt_offer[], pdt_spin[], pdt_spin_end[], pdt_resume[], pdt_cause_poll[];
+extern const uint32_t pdt_runner_prefill[], pdt_beam_poll[], pdt_open_wait[];
+extern const uint32_t pdt_compare_end[], pdt_compare_prefill[], pdt_compare_branch[], pdt_compare_open[];
 
 static inline uint32_t pdt_pc(const uint32_t *label)
 {

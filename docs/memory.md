@@ -2333,8 +2333,10 @@ writes. The full scope installs the origin at halfline 520 with the
 vertical window empty and programs treatment at halfline 522 after
 one empty field. Default installs the origin at halfline 512, five
 lines before the same treatment gate at 522.
-The original worker opens the first WR_LEN offer after halfline
-208. The ROM checks the first-offer overlap and allows up to 32
+The worker opens the first WR_LEN offer after halfline 208. Default
+uses the VI compare interrupt to bracket this edge and acknowledges
+it before the first offer. The full scope retains the CURRENT poll.
+The ROM checks the first-offer overlap and allows up to 32
 Count of measured dwell separation across the four arms, reflecting
 the polling aperture. Later blocks preserve their actual Count
 and beam brackets.

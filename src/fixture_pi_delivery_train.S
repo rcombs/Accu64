@@ -7,6 +7,8 @@
     .balign 32
     .globl pdt_handler, pdt_handler_end, pdt_runner, pdt_runner_end
     .globl pdt_offer, pdt_spin, pdt_spin_end, pdt_resume, pdt_cause_poll
+    .globl pdt_runner_prefill, pdt_beam_poll, pdt_open_wait
+    .globl pdt_compare_end, pdt_compare_prefill, pdt_compare_branch, pdt_compare_open
 
 #include "vi_irq_context.inc"
 
@@ -115,6 +117,7 @@ pdt_runner:
 .Lpc:
     addiu   $s5,$ra,pdt_resume-.Lpc
     li      $t0,PDT_RUNNER
+pdt_runner_prefill:
     addiu   $t1,$t0,pdt_runner_end-pdt_runner
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -168,6 +171,7 @@ pdt_runner:
     mfc0    $t0,$9
     lw      $t1,16($a0)
 .Lfind:
+pdt_beam_poll:
     mfc0    $t2,$9
     lw      $t3,16($a0)
     mfc0    $t4,$9
@@ -189,6 +193,7 @@ pdt_runner:
     sw      $t4,PDT_EDGE_HI($s4)
     sw      $t1,PDT_PRE_BEAM($s4)
     sw      $t3,PDT_BEAM($s4)
+pdt_open_wait:
     addiu   $t4,$t4,PDT_OPEN
 1:  mfc0    $t0,$9
     subu    $t1,$t0,$t4
@@ -311,6 +316,62 @@ pdt_resume:
      move   $sp,$t0
     .balign 32,0
 pdt_runner_end:
+
+.Lpdv_compare:
+    /* The preceding CURRENT line admits the arm. The VI compare edge
+       itself is observed in Cause with only VI unmasked at MI. */
+    addiu   $t6,$a1,-2
+.Lpdv_prev:
+    andi    $t7,$t3,0x3fe
+    beq     $t7,$t6,.Lpdv_arm
+     nop
+    mfc0    $t2,$9
+    lw      $t3,16($a0)
+    subu    $t7,$t2,$t5
+    bltz    $t7,.Lpdv_prev
+     nop
+    b       .Lfailure
+     ori    $t0,$zero,1
+.Lpdv_arm:
+    move    $t1,$t6
+    lui     $v0,0xa430
+    ori     $t7,$zero,0x180    /* Clear PI mask, set VI mask. */
+    sw      $t7,12($v0)
+    sw      $zero,16($a0)
+    sync
+    mfc0    $t0,$9
+.Lpdv_poll:
+    mfc0    $t2,$9
+    mfc0    $t7,$13
+    andi    $t7,$t7,0x400
+    bnez    $t7,.Lpdv_seen
+     subu   $t7,$t2,$t5
+    bltz    $t7,.Lpdv_poll
+     move   $t0,$t2
+    b       .Lpdv_restore
+     move   $t3,$zero
+.Lpdv_seen:
+    mfc0    $t4,$9
+    lw      $t3,16($a0)
+    andi    $t3,$t3,0x3fe
+.Lpdv_restore:
+    ori     $t7,$zero,0x240    /* Restore the PDT1 PI-only mask. */
+    sw      $zero,16($a0)
+    sw      $t7,12($v0)
+    sync
+    beq     $t3,$a1,.Ledge
+     nop
+    b       .Lfailure
+     ori    $t0,$zero,1
+    .balign 32,0
+pdt_compare_end:
+
+pdt_compare_prefill:
+    addiu   $t1,$t0,pdt_compare_end-pdt_runner
+pdt_compare_branch:
+    .word   0x10000000 | (((.Lpdv_compare-pdt_beam_poll-4) >> 2) & 0xffff)
+pdt_compare_open:
+    addiu   $t4,$t4,PDT_OPEN + 12
 pdt_cause_poll:
     mfc0    $k0,$13
 

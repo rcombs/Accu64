@@ -108,7 +108,19 @@ static PDT_CODE void pdv_measure(const struct pdt_fixture *f, struct pdv_row *r,
         r->train.flags |= BAD_SETUP;
         return;
     }
+    if (!full) {
+        vi[3] = PIG_LINE;
+        vi[4] = 0;
+        sync_bus();
+    }
     pdt_measure(f, &r->train);
+    if (!full) {
+        vi[3] = f->vi[3];
+        vi[4] = 0;
+        sync_bus();
+        if (r->train.time.edge.hi - r->train.time.edge.lo > 16)
+            r->train.flags |= BAD_BEAM;
+    }
     r->origin_after = vi[1];
     r->vertical_after = vi[10];
     if (r->origin_after != r->origin_before || r->vertical_after != r->vertical_before)
@@ -206,6 +218,19 @@ static PDT_CODE void pdv_grade(struct accu_result *result, struct pdv_packet *p)
     accu_timing_finish(result);
 }
 
+static PDT_CODE bool pdv_compare_image(void)
+{
+    /* Install the compact reference without moving the PI offer or poll. */
+    const size_t bytes = (uintptr_t)pdt_compare_end - (uintptr_t)pdt_runner;
+    if (bytes > PDT_RUN_BYTES)
+        return false;
+    accu_install_code((void *)PDT_RUNNER, pdt_runner, bytes);
+    accu_install_code((void *)pdt_pc(pdt_runner_prefill), pdt_compare_prefill, sizeof(uint32_t));
+    accu_install_code((void *)pdt_pc(pdt_beam_poll), pdt_compare_branch, sizeof(uint32_t));
+    accu_install_code((void *)pdt_pc(pdt_open_wait), pdt_compare_open, sizeof(uint32_t));
+    return true;
+}
+
 static PDT_CODE void pdv_run(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -217,11 +242,11 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     const unsigned visits = full ? PDV_VISITS : 1, modes = full ? PDV_DELIVERY_MODES : 1;
     const unsigned cells = modes * PDV_ORIGINS * PDV_WINDOWS;
     struct pdv_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct pdv_packet){.magic = PDV_MAGIC, .version = 3, .full = full,
+    *p = (struct pdv_packet){.magic = PDV_MAGIC, .version = 4, .full = full,
         .expected = visits * cells, .stride = sizeof(struct pdv_row)};
     memcpy(p->origins, pdv_origins, sizeof pdv_origins);
     const size_t gate_bytes = (uintptr_t)pdv_gate_end - (uintptr_t)pdv_gate;
-    if (!pdt_setup(&p->fixture) || gate_bytes > PDV_GATE_BYTES) {
+    if (!pdt_setup(&p->fixture) || gate_bytes > PDV_GATE_BYTES || (!full && !pdv_compare_image())) {
         p->flags = BAD_SETUP;
     } else {
         accu_install_code((void *)PDV_GATE, pdv_gate, gate_bytes);
