@@ -9909,6 +9909,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swq1.z64 1510 00000030
 python3 -B tools/check_rsp_write_drain.py mailbox.bin --check > decoded.json
 ```
 
+### SLO1 SP read after a buffered CPU store
+
+Default #2488 compares a resident SP read against one or four KSEG1
+word stores. The one-store path replaces the three leading stores
+with NOPs and uses the same final SW PC. The leading stores write
+their existing values to disjoint words. The last store changes the
+tag. The SP reads an aligned eight-byte parcel, either the tagged
+parcel or an untouched parcel on the same 2 KiB row. A CPU-sham arm
+omits the tag store, and an SP-sham arm keeps the address setup and
+omits RD_LEN. Scanout stops after an empty field. The two reciprocal
+passes start from opposite RI BANK transitions and share the same
+settle delay and row primer.
+
+The warmed CPU path retains the release and tag issue brackets.
+Separate SP visits assert an interrupt before RD_LEN, just after it,
+or after BUSY clears. The CPU polls Cause.IP2 for these visits. Another
+visit brackets SYNC and the dependent return of a following uncached
+same-row load. Read the DMEM tag and guards after retirement. The
+marker brackets and ordered read describe separate observations of
+the race. [VR4300 write buffer §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[RSP DMA and alignment](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+
+The Default row grades the early, split and late controls on both
+refresh phases. The full scope adds intervening launch positions.
+At overlapping positions it retains the returned value and all
+brackets for analysis. [Console qualification](qualification/rdp-raster.md#slo1-buffered-store-and-later-sp-read)
+
+```text
+RUN 2488 00000001
+RAW 2488
+```
+
+```sh
+python3 -B tools/check_sp_late_offer.py mailbox.bin
+```
+
 ### PTP2 mixed SP and CPU pressure on populated 0E tiles
 
 Select **Blank tile pairs with mixed SP** under #1510, or send
