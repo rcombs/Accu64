@@ -3049,7 +3049,7 @@ line-relative openings, and closed and visible H_START.
 Each cell uses a fixed half-line across origins and H_START.
 The full profile launches both store patterns on half-line 96 for
 64 lines and half-line 192 for 512 lines. Default samples the
-64-line late and 512-line early dense cuts at the two origins on
+64-line and 512-line late dense cuts at the two origins on
 the same 2 MiB interval. The full profile also runs the spaced cuts
 and the third origin.
 Count stamps retain issue, SYNC, and a subsequent uncached read of

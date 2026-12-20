@@ -3565,7 +3565,8 @@ Both have a NOP command sham. The immediate bracket keeps the RAM
 predecessor, opening MFC0 Count, PI store, and closing MFC0 Count in one
 warmed instruction-cache line. The predecessor is either a NOP or one
 uncached SW to expansion RDRAM at physical `0x6265c0`, with 0, 1, 3, or
-12 intervening NOPs before the opening MFC0. PI uses a guarded buffer at
+12 intervening slots before the opening MFC0. The 12-slot gap includes
+the two earlier Count reads used to recover the issue phase. PI uses a guarded buffer at
 `0x1b2800` and a separate page-aligned cartridge payload. Each real
 transfer checks all its bytes, both guards, final PI cursors and raw
 MI.PI. The ACK sham starts with the same pending interrupt.
