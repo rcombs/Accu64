@@ -11,7 +11,7 @@ import struct
 from check_dcache_index_vi import DEVICES, elapsed, quiet
 from check_rdp_vi_fetch import VI_NAMES
 
-MAGIC, VERSION = 0x44485631, 1
+MAGIC, VERSION = 0x44485631, 2
 VISITS = 2
 MODES = ("blank", "visible")
 LINES = (4, 114)
@@ -41,30 +41,39 @@ SHORT_COUNTS = {
 }
 
 
+def phase(stamp, half, origin):
+    if half not in (0, 1):
+        return None
+    return (2 * (stamp + (stamp < origin)) + half) % 6
+
+
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    if len(raw) not in (SIZE, SIZE + 4):
+        raise ValueError(f"Expected {SIZE} or {SIZE + 4} bytes, got {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (MAGIC, VERSION, 1):
+    version = VERSION if len(raw) == SIZE + 4 else 1
+    if h[:3] != (MAGIC, version, 1):
         raise ValueError("Missing completed Hit Writeback Invalidate D report")
+    origin = struct.unpack_from(">I", raw, SIZE)[0] if version == VERSION else 0
     rows = []
-    for key, w in zip(SHAPE, TRIAL.iter_unpack(raw[HEADER.size:]), strict=True):
+    for key, w in zip(SHAPE, TRIAL.iter_unpack(raw[HEADER.size:SIZE]), strict=True):
         if not w[1]:
             continue
         visit, mode, line, shift, body, requested, mask = key
         opened, forwarded, half, closed = w[13:17]
+        opening = phase(opened, half, origin)
         rows.append(dict(
             visit=visit, mode=mode, line=line, shift=shift, body=body, requested=requested, mask=mask,
             failed=w[0], sequence=w[1], anchor=[w[2], w[3]], anchor_beam=w[4], guard_errors=w[5],
             control=w[6], h_start=w[7], target=w[8], deadline=w[9], selector_count=w[10],
             selector_tag=w[11], attempts=w[12], open=opened, forwarded=forwarded,
             half=half, close=closed, count=elapsed(closed, opened),
-            opening_phase=2 * (opened % 3) + half if half in (0, 1) else None,
-            opening_cycle_mod3=(2 * opened + half) % 3 if half in (0, 1) else None,
+            opening_phase=opening, selector_phase=phase(w[10], w[11] >> 8, origin),
+            opening_cycle_mod3=opening % 3 if opening is not None else None,
             cached=list(w[17:21]), backing=list(w[21:25]), published=list(w[25:29]), refill=list(w[29:33]),
             post_beam=w[33], post_beam_count=list(w[34:36]),
         ))
-    return dict(failed=h[3], tv=h[4], complete=h[5], arena=h[6], code=h[7], left=h[8], right=h[9],
+    return dict(version=version, origin=origin, failed=h[3], tv=h[4], complete=h[5], arena=h[6], code=h[7], left=h[8], right=h[9],
                 screen=h[10], short_bytes=h[11], full_bytes=h[12], beam_delay=h[13],
                 vi=dict(zip(VI_NAMES, h[14:28], strict=True)),
                 before=dict(zip(DEVICES, h[28:41], strict=True)), after=dict(zip(DEVICES, h[41:54], strict=True)),
@@ -108,6 +117,9 @@ def check(data):
                 r["target"] != ((phase // 2) | ((phase & 1) << 8)) or
                 any(r[k] != expected for k, expected in expect_words(r["mask"], r["body"]).items())):
             raise ValueError(f"{tag}: cached/backing data, publication or refill")
+        if data["version"] == VERSION and (r["attempts"] != 1 or r["selector_phase"] != phase or
+                r["opening_phase"] != (phase + 2) % 6 or elapsed(r["open"], r["selector_count"]) != 4):
+            raise ValueError(f"{tag}: missed one-shot selector or eight-clock opening")
         lo, hi = r["anchor"]
         post_lo, post_hi = r["post_beam_count"]
         line = r["line"]
@@ -161,19 +173,19 @@ def pooled(samples):
 def phase_map(data):
     phases = defaultdict(set)
     for r in data["rows"]:
-        if r["target"] == r["selector_tag"] and r["opening_phase"] is not None:
+        if r["requested"] == r["selector_phase"] and r["opening_phase"] is not None:
             phases[r["requested"]].add(r["opening_phase"])
     return {k: sorted(v) for k, v in sorted(phases.items())}
 
 
 def phase_issues(data, _phases):
     problems = []
-    misses = sum(r["target"] != r["selector_tag"] for r in data["rows"])
+    misses = sum(r["requested"] != r["selector_phase"] for r in data["rows"])
     if misses:
-        problems.append(f"{misses} selector requests exhausted the retry budget")
+        problems.append(f"{misses} selector phases missed their targets")
     coverage = defaultdict(set)
     for row in data["rows"]:
-        if row["opening_phase"] is not None and row["target"] == row["selector_tag"]:
+        if row["opening_phase"] is not None and row["requested"] == row["selector_phase"]:
             coverage[row["mode"], row["body"], row["mask"]].add(row["opening_phase"])
     for key, phases in coverage.items():
         if phases != set(PHASES):
@@ -204,7 +216,7 @@ def summarize(data, short_body="cache-sync"):
         contrast[key].append((r["opening_phase"], r["count"] - baseline["count"]))
     phases = phase_map(data)
     return dict(failed=data["failed"], complete=data["complete"],
-                selector_misses=sum(r["target"] != r["selector_tag"] for r in data["rows"]),
+                selector_misses=sum(r["requested"] != r["selector_phase"] for r in data["rows"]),
                 matched_request_to_opening=phases, phase_issues=phase_issues(data, phases),
                 console_counts=dict(short=SHORT_COUNTS[short_body], full=CONSOLE_COUNTS["full"]),
                 timing_misses=len(timing_issues(data, short_body)) if not data["failed"] else None,

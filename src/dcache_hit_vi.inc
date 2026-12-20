@@ -69,10 +69,11 @@ struct dcache_hit_vi_report {
     uint32_t vi[VI_REGS];
     struct devices before, after;
     struct trial trials[VISITS][APERTURES][WINDOWS][SHIFTS][BODIES][PHASES][MASKS];
+    uint32_t origin;
 };
 #define storage (*(struct dcache_hit_vi_report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof storage <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
-_Static_assert(sizeof(struct trial) == 144 && sizeof storage == 110808, "USB packet layout");
+_Static_assert(sizeof(struct trial) == 144 && sizeof storage == 110812, "USB packet layout");
 
 extern const uint8_t hit_short[], hit_short_end[], hit_full[], hit_full_end[];
 extern const uint32_t hit_measure[];
@@ -341,7 +342,8 @@ static void test(struct accu_result *result)
     accu_install_code(HIT_GATE, hit_measure, gate_size);
     phase_origin = TICKS_READ();
     r->magic = MAGIC;
-    r->version = 1;
+    r->version = 2;
+    r->origin = phase_origin;
     r->tv = get_tv_type();
     r->arena = PhysicalAddr(arena);
     r->code = (uintptr_t)hit_code;

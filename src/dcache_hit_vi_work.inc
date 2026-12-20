@@ -102,9 +102,8 @@ physical_seed:
     mfc0    $v0,$9
     or      $t0,$v0,$zero
     subu    $v1,$v0,$t0
-    nop
-    nop
-    nop
+    /* The dependent Count sequence already includes three interlock
+       clocks. Only the jump and delay slot remain before the body. */
     jalr    $t8
      nop
 #if DCACHE_HIT_SHORT_BODY != HIT_SHORT_CACHE_SYNC
