@@ -7498,7 +7498,7 @@ CURRENT itself before reading END, STATUS, MI and TMEM for context.
 Between cuts it polls CURRENT alone, at 32 Count near expected completion.
 MI.DP stays latched until ACK, so the fixed cuts and the pre-FullSync
 sample can detect an early interrupt. Before START, the warmed program
-waits for a refresh BANK transition and opens at a prescribed age.
+waits for a falling refresh BANK transition and opens at a prescribed age.
 The forward passes use 1,024 Count. The reverse passes use 512 and
 1,280 Count. The last launch avoids the cursor transition observed
 at the third 3,200-byte PipeSync cut with the version 4 age of

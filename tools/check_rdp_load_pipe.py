@@ -29,7 +29,7 @@ OFFERS = 17
 STEP = 384
 SYNC_TARGET = OFFERS * STEP + 32768
 CUTS = (128, 384, 768, 1536)
-STREAM_REFRESH_AGES = (1024, 512, 1024, 1536)
+STREAM_REFRESH_AGES = {4: (1024, 512, 1024, 1536), 5: (1024, 512, 1024, 1280)}
 MI_DP = 0x20
 GATES = (
     "repeated_minus_single",
@@ -348,15 +348,17 @@ def timing_issues(data, reference):
     if "layouts" in data:
         return size_timing_issues(data, reference)
     errors = []
-    if data["version"] in (4, 5):
-        ages = STREAM_REFRESH_AGES if data["version"] == 4 else (1024, 512, 1024, 1280)
+    if data["version"] in STREAM_REFRESH_AGES:
+        ages = STREAM_REFRESH_AGES[data["version"]]
         for index, visit in enumerate(data["passes"]):
             target = ages[index]
             for profile, rows in visit.items():
                 for arm in ARMS:
                     row = rows[arm]
                     age = (row["refresh_open"] - row["refresh_edge"]) & 0xffffffff
-                    if not (row["refresh_value"] & 0x20000 and target <= age <= target + 3):
+                    falling = not (row["refresh_value"] & 0x10000)
+                    if not (row["refresh_value"] & 0x20000 and target <= age <= target + 3
+                            and (data["version"] == 4 or falling)):
                         errors.append(f"pass {index + 1} {profile} {arm}: invalid pre-START RI phase")
     pair = tuple(data["passes"][0]) == PAIR_PROFILES
     for profile in data["passes"][0]:

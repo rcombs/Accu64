@@ -258,7 +258,6 @@ accu_rdp_load_pipe_stream_program:
      nop
 
     .balign 32
-.Lwarm_end:
 /* The refresh witness is outside the live DPC range. Leave the observer PCs
    fixed and do not issue any RI reads between the DPC START and ACK. */
 .Lphase:
@@ -270,8 +269,14 @@ accu_rdp_load_pipe_stream_program:
 .Lphase_poll:
     lw      $t2,16($t6)
     xor     $t1,$t2,$t5
-    beq     $t1,$t3,.Lphase_edge
+    /* Require BANK 1 -> 0. The opposite edge can put the third
+       wide PipeSync cut on the next CURRENT step. */
+    bne     $t1,$t3,.Lphase_next
      mfc0   $t0,$9
+    and     $t1,$t2,$t3
+    beqz    $t1,.Lphase_edge
+     nop
+.Lphase_next:
     move    $t5,$t2
     subu    $t1,$t0,$t4
     sltiu   $t1,$t1,32760
@@ -290,5 +295,7 @@ accu_rdp_load_pipe_stream_program:
      nop
     b       .Ltimed
      sw     $t0,LOAD_PIPE_STREAM_REFRESH_OPEN($s0)
+    .balign 32
+.Lwarm_end:
     .org accu_rdp_load_pipe_stream_program + LOAD_PIPE_STREAM_CODE_BYTES
     .size accu_rdp_load_pipe_stream_program,.-accu_rdp_load_pipe_stream_program

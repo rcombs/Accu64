@@ -55,6 +55,7 @@ static bool stream_refresh_matches(const struct trial *r)
     const uint32_t actual = r->refresh_open - r->refresh_edge;
     const unsigned target = stream_refresh_age(r->sequence);
     return (r->refresh_value & LOAD_PIPE_STREAM_REFRESH_ENABLE) &&
+           !(r->refresh_value & LOAD_PIPE_STREAM_REFRESH_BANK) &&
            actual >= target && actual <= target + LOAD_PIPE_STREAM_REFRESH_SLOP;
 }
 
