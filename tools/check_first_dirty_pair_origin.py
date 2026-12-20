@@ -20,11 +20,12 @@ INTERVALS = ("store", "pair", "one", "two", "after_store_to_pair", "after_pair_t
 
 
 def schedule(full):
-    profiles = range(3) if full else (0,)
-    placements = range(4) if full else (0, 3)
-    cuts = range(4) if full else (2,)
-    cells = list(product(profiles, placements, cuts, range(2), range(2)))
-    for visit in range(2 if full else 1):
+    if not full:
+        for placement, dirty, visit, phase in product((0, 3), range(2), range(3), range(2)):
+            yield visit, 2, 0, phase, dirty, placement
+        return
+    cells = list(product(range(3), range(4), range(4), range(2), range(2)))
+    for visit in range(2):
         for profile, placement, cut, dirty, phase in cells[::1 if not visit else -1]:
             yield visit, cut, profile, phase, dirty, placement
 
@@ -77,8 +78,9 @@ def check(p):
         phase = 2 * (udelta(s[2], r["origin"]) % 3) + udelta(s[1], s[0]) - 1
         origin = ORIGINS[r["placement"]]
         video = p["video"][r["profile"] * 4 + r["placement"]]
+        slot = r["phase"] if p["full"] else r["phase"] + 2 * r["pass_index"]
         if (r["flags"] or exact_clocks(s) != r["clocks"] or phase != r["phase"]
-                or r["beam"][1] != 192 + 24 * r["phase"] or r["origin_before"] != origin
+                or r["beam"][1] != 192 + 24 * slot or r["origin_before"] != origin
                 or r["origin_after"] != origin or video[1] != origin or video[9]
                 or video[10] != (0x03FF0000 if r["profile"] == 1 else 0x002501FF)):
             raise ValueError(f"incorrect FDO1 sample at row {r['sequence']}")

@@ -3,7 +3,7 @@
 
 enum {
     FDO_ID = 2450, FDO_MAGIC = 0x46444f31, /* FDO1 */
-    FDO_FULL = 1, FDO_ORIGINS = 4, FDO_DEFAULT_ORIGINS = 2,
+    FDO_FULL = 1, FDO_ORIGINS = 4, FDO_DEFAULT_ORIGINS = 2, FDO_DEFAULT_REPEATS = 3,
 };
 enum { FDO_PASSING, FDO_EMPTY, FDO_B_PRIMER, FDO_PROFILES };
 enum {
@@ -106,7 +106,8 @@ static void fdo_install(unsigned cut)
 static void fdo_measure(struct fdo_row *r)
 {
     struct fdh_row *const s = &r->pair;
-    const unsigned anchor = 192 + 24 * s->phase;
+    const unsigned beam_slot = s->phase + (FDO_REPORT.full ? 0 : s->pass * IPD_HALVES);
+    const unsigned anchor = 192 + 24 * beam_slot;
     const bool same_b = s->profile == FDO_B_PRIMER;
     const uint32_t b = ipd_prepare_memory(s->dirty);
     FDO_WORK = (struct fdo_work){
@@ -139,28 +140,30 @@ static void fdo_measure(struct fdo_row *r)
         s->flags |= BAD_BEAM;
 }
 
-static void fdo_sweep(unsigned visits, unsigned placements, unsigned profiles, unsigned cuts)
+static void fdo_sweep(unsigned visits, unsigned placements, unsigned profiles, unsigned cuts, unsigned repeats)
 {
-    const unsigned cells = placements * profiles * cuts * 2 * IPD_HALVES;
+    const unsigned shots = repeats * IPD_HALVES, cut_cells = 2 * shots;
+    const unsigned cells = placements * profiles * cuts * cut_cells;
     for (unsigned pass = 0; pass < visits; ++pass)
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned index = pass ? cells - 1 - i : i;
-            const unsigned phase = index % IPD_HALVES, dirty = (index / IPD_HALVES) % 2;
-            const unsigned group = index / (2 * IPD_HALVES);
+            const unsigned phase = index % IPD_HALVES, dirty = (index / shots) % 2;
+            const unsigned replicate = FDO_REPORT.full ? pass : index % shots / IPD_HALVES;
+            const unsigned group = index / cut_cells;
             const unsigned cut = FDO_REPORT.full ? group % cuts : FDH_ONE_CUT;
             const unsigned placement = fdo_placement(group / cuts % placements);
             const unsigned profile = group / (cuts * placements);
-            if (i % (cuts * 2 * IPD_HALVES) == 0 &&
+            if (i % (cuts * cut_cells) == 0 &&
                 !configure_video_origin(FDO_REPORT.video[profile][placement],
                                         fdh_windows[profile == FDO_EMPTY], fdo_origins[placement])) {
                 FDO_REPORT.flags |= BAD_SETUP;
                 return;
             }
-            if (i % (2 * IPD_HALVES) == 0)
+            if (i % cut_cells == 0)
                 fdo_install(cut);
             struct fdo_row *const r = &FDO_REPORT.rows[FDO_REPORT.done++];
             *r = (struct fdo_row){.placement = placement,
-                .pair = {.pass = pass, .cut = cut, .profile = profile, .phase = phase, .dirty = dirty}};
+                .pair = {.pass = replicate, .cut = cut, .profile = profile, .phase = phase, .dirty = dirty}};
             fdo_measure(r);
             FDO_REPORT.flags |= r->pair.flags;
             if (r->pair.flags & (BAD_BEAM | BAD_DEVICE))
@@ -174,7 +177,7 @@ static const struct fdo_row *fdo_at(struct fdo_probe probe, unsigned pass, unsig
 {
     if (!FDO_REPORT.full) {
         const unsigned placement = probe.placement ? 1 : 0;
-        return &FDO_REPORT.rows[(placement * 2 + dirty) * IPD_HALVES + phase];
+        return &FDO_REPORT.rows[((placement * 2 + dirty) * FDO_DEFAULT_REPEATS + pass) * IPD_HALVES + phase];
     }
     const unsigned group = (probe.profile * FDO_ORIGINS + probe.placement) * FDH_CUT_COUNT + probe.cut;
     const unsigned cell = (group * 2 + dirty) * IPD_HALVES + phase;
@@ -200,7 +203,7 @@ static bool fdo_shared(const struct fdo_row *const rows[], unsigned count)
 
 static bool fdo_grade(struct fdo_probe probe, const struct fdo_probe *reference, struct band band, unsigned visits)
 {
-    struct accu_result samples[PASSES * IPD_HALVES];
+    struct accu_result samples[FDO_DEFAULT_REPEATS * IPD_HALVES];
     unsigned n = 0;
     for (unsigned pass = 0; pass < visits; ++pass)
         for (unsigned phase = 0; phase < IPD_HALVES; ++phase) {
@@ -216,7 +219,9 @@ static bool fdo_grade(struct fdo_probe probe, const struct fdo_probe *reference,
                 cost -= (int32_t)rows[3]->pair.clocks - rows[2]->pair.clocks;
             accu_timing(&samples[n++], cost, band.lo, band.hi);
         }
-    const unsigned required = visits == PASSES ? 3 : IPD_HALVES;
+    /* A majority must include both Count halves. The compact path
+       independently observes three line openings for each half. */
+    const unsigned required = FDO_REPORT.full ? 3 : 4;
     if (n < required)
         return false;
     accu_timing_require(samples, n, required);
@@ -288,9 +293,10 @@ static void first_dirty_pair_origin(struct accu_result *result)
     const bool full = accu_test_argument() == FDO_FULL;
     const unsigned visits = full ? PASSES : 1, placements = full ? FDO_ORIGINS : FDO_DEFAULT_ORIGINS;
     const unsigned profiles = full ? FDO_PROFILES : 1, cuts = full ? FDH_CUT_COUNT : 1;
+    const unsigned repeats = full ? 1 : FDO_DEFAULT_REPEATS;
     FDO_REPORT = (struct fdo_report){
         .magic = FDO_MAGIC, .version = 1, .stride = sizeof(struct fdo_row), .elapsed = start,
-        .count = visits * placements * profiles * cuts * 2 * IPD_HALVES, .full = full,
+        .count = visits * placements * profiles * cuts * repeats * 2 * IPD_HALVES, .full = full,
         .code = IPD_CODE, .body = FDO_PC(fdo_body), .close = FDO_PC(fdo_close),
         .a = IPD_A, .b = IPD_B, .resident_b = IPD_B_HIT, .walk = {IPD_WALK0, IPD_WALK1},
         .spill = IPD_SPILL, .hit = IPD_HIT, .origin = TICKS_READ(),
@@ -310,7 +316,7 @@ static void first_dirty_pair_origin(struct accu_result *result)
             fdo_seed_origin(fdo_placement(i));
         dma_barrier();
         accu_install_code((void *)IPD_CODE, fdo_image, 4 * (fdo_end - fdo_image));
-        fdo_sweep(visits, placements, profiles, cuts);
+        fdo_sweep(visits, placements, profiles, cuts, repeats);
         if (vi[9] || accu_refresh_devices_busy())
             FDO_REPORT.flags |= BAD_DEVICE;
         accu_vi_stop_scanout();
@@ -320,7 +326,7 @@ static void first_dirty_pair_origin(struct accu_result *result)
             FDO_REPORT.flags |= BAD_DATA;
     }
     if (!FDO_REPORT.flags && FDO_REPORT.done == FDO_REPORT.count &&
-        !fdo_score(visits, placements, profiles))
+        !fdo_score(visits * repeats, placements, profiles))
         FDO_REPORT.flags |= BAD_BEAM;
     if (FDO_REPORT.flags)
         accu_exact(result, FDO_REPORT.flags, 0);
