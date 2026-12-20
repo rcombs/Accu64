@@ -98,7 +98,7 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     size = h[0] == 0x4c505a31
     pair = size or h[0] == 0x4c505032
-    row = PAIR_ROW if pair else PHASE_ROW if h[1] == 4 else ROW
+    row = PAIR_ROW if pair else PHASE_ROW if h[1] in (4, 5) else ROW
     names = PAIR_PROFILES if pair else PROFILES
     if size:
         names = SIZE_PROFILES
@@ -106,7 +106,7 @@ def decode(raw):
     expected = body + GEOMETRY.size * len(names) if size else body
     if len(raw) != expected:
         raise ValueError(f"Expected {expected} bytes, got {len(raw)}")
-    versions = (1, 2) if pair else (1, 2, 3, 4)
+    versions = (1, 2) if pair else (1, 2, 3, 4, 5)
     if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1] not in versions or h[2] != 1
             or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET,
                             len(names), len(ARMS), PASSES)):
@@ -348,9 +348,10 @@ def timing_issues(data, reference):
     if "layouts" in data:
         return size_timing_issues(data, reference)
     errors = []
-    if data["version"] == 4:
+    if data["version"] in (4, 5):
+        ages = STREAM_REFRESH_AGES if data["version"] == 4 else (1024, 512, 1024, 1280)
         for index, visit in enumerate(data["passes"]):
-            target = STREAM_REFRESH_AGES[index]
+            target = ages[index]
             for profile, rows in visit.items():
                 for arm in ARMS:
                     row = rows[arm]

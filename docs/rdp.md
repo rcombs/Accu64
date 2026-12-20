@@ -7500,7 +7500,9 @@ MI.DP stays latched until ACK, so the fixed cuts and the pre-FullSync
 sample can detect an early interrupt. Before START, the warmed program
 waits for a refresh BANK transition and opens at a prescribed age.
 The forward passes use 1,024 Count. The reverse passes use 512 and
-1,536 Count. Packet version 4 records the BANK sample, edge Count and
+1,280 Count. The last launch avoids the cursor transition observed
+at the third 3,200-byte PipeSync cut with the version 4 age of
+1,536 Count. Packet version 5 records the BANK sample, edge Count and
 pre-START Count for each arm. The program performs all RI reads
 before START. The timing bounds remain those of the v4 reference, which keeps the
 original brackets and uses a separate terminal floor for the 2 KiB

@@ -129,10 +129,10 @@ check. The ROM row separates their functional and timing verdicts.
 
 The landing rebase also covers mapped texture composition (MTC1), visible
 scanout/origin contrasts (MTV2), and short FullSync prefixes (SFR1). Their
-state, surface, TMEM and event-order checks remain functional. SFR1 keeps
-its existing allowance for one bare IRQ in the qualified late band; only
-additional late visits fail Timing. The load-pipe feasible median also
-keeps current main's per-trial lower bound for the advanced 2 KiB NOP arm.
+state, surface, TMEM and event-order checks remain functional. Each SFR1 bare
+IRQ must now meet the ordinary band. Each load-pipe trial must
+meet the cursor bounds and intersect its own terminal timing band,
+including the backlog-specific bound for the advanced 2 KiB NOP arm.
 
 SFR1 retains its original `0x20` flag for IRQ-minus-CURRENT and cross-prefix
 latency contrasts. These compare independent observer trials and contribute
