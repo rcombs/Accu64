@@ -1913,16 +1913,17 @@ pair shares the second demand with the crossing arm. Each pair
 varies independently whether the first and second lines are
 resident. Before the timed body, each arm warms the code and
 reads the same two uncached words from other pages. Visit order
-reverses. This sweep keeps refresh enabled and uses the
-original fixture's quiet video and idle-device checks.
+reverses. Each arm waits for RI BANK to rise with refresh enabled,
+reads the two uncached words and opens 192–207 Count after the
+upper edge stamp. Both demand indices are written back and
+invalidated before warming the selected lines.
 
 The spacing rows retain the four hardware timestamps, both loaded
 words, execution length and refresh readback. The trace uses the fixed shared
 probe buffer and is available through the usual last-test RAW command.
 Timing bit `0x400` reports spacing failures. The guest scores the
 resident intervals on every region. On NTSC, it also scores the
-matched-destination median contrasts separately for short, near-64
-and long measured gaps. The decoder
+matched-destination contrasts at every measured gap in both orders. The decoder
 reports each load interval, measured return-to-request gap,
 cold-minus-hot demands, the interaction with primary residency,
 and crossing-minus-same-page differences for both comparisons.

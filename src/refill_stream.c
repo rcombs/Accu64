@@ -99,7 +99,7 @@ typedef void refill_runner(const uint32_t *, const struct plan *, volatile struc
 
 extern const uint32_t accu_refill_spacing_code[], accu_refill_spacing_timed[];
 extern const uint32_t accu_refill_spacing_next[];
-extern void accu_refill_spacing_run(const struct spacing_plan *, volatile struct spacing_sample *,
+extern unsigned accu_refill_spacing_run(const struct spacing_plan *, volatile struct spacing_sample *,
                                     const void *, const void *);
 
 static const struct {
@@ -285,7 +285,8 @@ static unsigned measure_spacing(volatile struct spacing_row *r, const uint32_t *
     r->ri_before = *ri;
     if (!(r->ri_before & STREAM_RI_ENABLE))
         return BAD_REFRESH;
-    accu_refill_spacing_run(&plan, &r->sample, entry, prime);
+    if (!accu_refill_spacing_run(&plan, &r->sample, entry, prime))
+        return BAD_REFRESH;
     fence();
     r->ri_after = *ri;
 
@@ -439,11 +440,6 @@ static int32_t next_count(const volatile struct spacing_row *row)
 static __attribute__((noinline)) unsigned score_spacing(const volatile struct spacing_report *spacing,
                                                         bool calibrated)
 {
-    enum { BIAS = 1024 };
-    /* Score the short, near-64 and longer ages independently. Visits can
-       hit refresh during a cold demand, so retain every value and grade
-       the median of each measured age group. */
-    static const uint8_t groups[] = {1, 4, 8, SPACING_GAPS};
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned gap = 0; gap < SPACING_GAPS; ++gap)
             for (unsigned page = 0; page < SPACING_PAGES; ++page) {
@@ -465,22 +461,16 @@ static __attribute__((noinline)) unsigned score_spacing(const volatile struct sp
                 }
             }
 
-    if (!calibrated)
-        return 0;
-    for (unsigned group = 0; group + 1 < sizeof groups / sizeof *groups; ++group) {
-        uint32_t crossing[VISITS * SPACING_GAPS], primary[VISITS * SPACING_GAPS];
-        unsigned count = 0;
+    if (calibrated)
         for (unsigned visit = 0; visit < VISITS; ++visit)
-            for (unsigned gap = groups[group]; gap < groups[group + 1]; ++gap) {
+            for (unsigned gap = 1; gap < SPACING_GAPS; ++gap) {
                 const volatile struct spacing_row *const r = &spacing->rows[visit][gap * SPACING_PAGES * SPACING_STATES];
                 const volatile struct spacing_row *const same = r + SAME_DESTINATION * SPACING_STATES;
-                crossing[count] = BIAS + next_count(r + CROSS_PAGE * SPACING_STATES) - next_count(same);
-                primary[count++] = BIAS + next_count(same) - next_count(same + FIRST_HOT);
+                const int32_t crossing = next_count(r + CROSS_PAGE * SPACING_STATES) - next_count(same);
+                const int32_t primary = next_count(same) - next_count(same + FIRST_HOT);
+                if (!in_band(crossing, (struct band){2, 6}) || !in_band(primary, (struct band){-6, -2}))
+                    return BAD_SPACING_TIME;
             }
-        if (!in_band(accu_twice_median(crossing, count) - 2 * BIAS, (struct band){4, 12}) ||
-                !in_band(accu_twice_median(primary, count) - 2 * BIAS, (struct band){-12, -4}))
-            return BAD_SPACING_TIME;
-    }
     return 0;
 }
 

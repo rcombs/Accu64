@@ -1,4 +1,5 @@
 #include "refill_stream_layout.h"
+#include "sru_refresh_poll.inc"
 
     .set noreorder
     .section .rodata.refill_stream_runner,"a",@progbits
@@ -216,15 +217,14 @@ accu_refill_spacing_run:
     sd      $ra,0($sp)
     sd      $s0,8($sp)
     move    $s0,$a1
-    move    $t9,$a2
-    move    $t6,$a3
+    move    $t5,$a3
     lw      $t2,SPACING_HOT($a0)
     lw      $a3,SPACING_JUMP($a0)
     lw      $a1,SPACING_NEXT($a0)
     lw      $a0,SPACING_FIRST($a0)
 
-    cache   0x15,0($a0)
-    cache   0x15,0($a1)
+    cache   0x01,0($a0)
+    cache   0x01,0($a1)
     sync
     andi    $t0,$t2,1
     beqz    $t0,1f
@@ -251,13 +251,27 @@ accu_refill_spacing_run:
 
     .balign 32
 .Lspacing_launch:
-    /* Use the same uncached precondition after warming the controls. */
-    lw      $t0,0($t6)
-    lw      $t8,0x800($t6)
+    /* Wait for a complete BANK rise with refresh running. The two
+       uncached reads establish the page state before the fixed gate.
+       Only registers and prefetched instructions are live here. */
+    sru_refresh_poll
+    beqz    $v1,.Lspacing_failed
+     subu   $t1,$t7,$v0
+    sltiu   $t1,$t1,96
+    beqz    $t1,.Lspacing_failed
+     addiu  $t9,$t7,192
+    lw      $t0,0($t5)
+    lw      $t8,0x800($t5)
     xor     $t8,$t8,$t0
+.Lspacing_wait:
+    mfc0    $t0,$9
+    nop
+    subu    $t0,$t0,$t9
+    bltz    $t0,.Lspacing_wait
+     nop
     move    $v1,$zero
     move    $t3,$zero
-    jalr    $t9
+    jalr    $a2
      move   $t2,$zero
     sw      $v0,SPACING_START($s0)
     sw      $v1,SPACING_RETURN($s0)
@@ -267,6 +281,12 @@ accu_refill_spacing_run:
     sw      $t5,SPACING_NEXT_WORD($s0)
     sw      $t2,SPACING_WORK($s0)
     sw      $t8,SPACING_PRIME($s0)
+    subu    $v0,$v0,$t9
+    b       .Lspacing_exit
+     sltiu  $v0,$v0,16
+.Lspacing_failed:
+    move    $v0,$zero
+.Lspacing_exit:
     ld      $ra,0($sp)
     ld      $s0,8($sp)
     jr      $ra
