@@ -4,6 +4,7 @@
 enum {
     DLC_ID = 2449, DLC_MAGIC = 0x444c4331, /* DLC1 */
     DLC_FULL = 1, DLC_WINDOWS = 2, DLC_CELLS = 13, DLC_ITERATIONS = 3,
+    DLC_COMPACT_LATE = 2768,
     DLC_ROWS = PASSES * DLC_WINDOWS * IPD_MODES * DLC_CELLS * IPD_HALVES,
 };
 static const uint8_t dlc_scored_cells[] = {0, 5, 12};
@@ -40,8 +41,14 @@ _Static_assert(offsetof(struct dlc_work, age) == DLC_AGE && offsetof(struct dlc_
     sizeof(struct dlc_row) == 396 && offsetof(struct dlc_report, rows) == 192 &&
     sizeof DLC_REPORT + 64 <= ACCU_probe_packet_BYTES, "DLC1 sampler and wire layout");
 
-static unsigned dlc_age(unsigned cell)
+static unsigned dlc_age(unsigned cell, bool full)
 {
+    /* The compact schedule uses later beam lines than the full sweep.
+       At 2736 its walk-only path could reach the transition before the
+       extra service appeared. Open 32 Count later for that compact cut,
+       keeping the resident body before the edge and the full sweep intact. */
+    if (!full && cell == DLC_CELLS - 1)
+        return DLC_COMPACT_LATE;
     return cell ? 2604 + 12 * (cell - 1) : 768;
 }
 
@@ -74,7 +81,7 @@ static bool dlc_find_edge(unsigned line, struct dlc_edge *edge)
 static void dlc_measure(struct dlc_row *r)
 {
     struct ipd_row *const s = &r->store;
-    const unsigned age = dlc_age(r->cell), anchor = dlc_anchor(r->cell, s->phase);
+    const unsigned age = dlc_age(r->cell, DLC_REPORT.full), anchor = dlc_anchor(r->cell, s->phase);
     const uint32_t b = ipd_prepare_memory(s->mode & IPD_DIRTY);
     DLC_WORK = (struct dlc_work){
         .pair = {.b = b, .cold = !!(s->mode & IPD_WALK), .iterations = DLC_ITERATIONS,
@@ -231,7 +238,7 @@ static void dirty_walk_line(struct accu_result *result)
     const unsigned windows = full ? DLC_WINDOWS : 1;
     const unsigned cells = full ? DLC_CELLS : sizeof dlc_scored_cells;
     DLC_REPORT = (struct dlc_report){
-        .magic = DLC_MAGIC, .version = 1, .stride = sizeof(struct dlc_row),
+        .magic = DLC_MAGIC, .version = full ? 1 : 2, .stride = sizeof(struct dlc_row),
         .count = visits * windows * IPD_MODES * cells * IPD_HALVES, .elapsed = start, .full = full,
         .code = IPD_CODE, .body = DLC_PC(dlc_body), .close = DLC_PC(dlc_close),
         .a = IPD_A, .b = IPD_B, .resident_b = IPD_B_HIT, .walk = {IPD_WALK0, IPD_WALK1},

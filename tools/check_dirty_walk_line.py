@@ -61,9 +61,10 @@ def decode(raw):
     words = HEADER.unpack_from(raw)
     packet = dict(zip(FIELDS, words[:20], strict=True))
     visits = list(schedule(packet["full"]))
-    if (packet["magic"], packet["version"], packet["stride"], packet["count"]) != (MAGIC, 1, ROW.size, len(visits)):
+    if (packet["magic"], packet["stride"], packet["count"]) != (MAGIC, ROW.size, len(visits)):
         raise ValueError("incorrect DLC1 identity")
-    if packet["full"] not in (0, 1) or (mailbox and packet["full"] != mailbox["parameter"]):
+    if packet["version"] not in (1, 2) or packet["full"] not in (0, 1) or (
+            mailbox and packet["full"] != mailbox["parameter"]):
         raise ValueError("incorrect DLC1 profile")
     if packet["done"] > packet["count"] or len(raw) != HEADER.size + packet["done"] * ROW.size:
         raise ValueError("incorrect DLC1 packet length")
@@ -73,9 +74,12 @@ def decode(raw):
         window, cell = w[:2]
         if (r["pass_index"], window, r["mode"], cell, r["phase"]) != visits[i]:
             raise ValueError(f"incorrect DLC1 schedule at row {i}")
+        age = 2604 + 12 * (cell - 1) if cell else 768
+        if packet["version"] == 2 and not packet["full"] and cell == CELLS[-1]:
+            age = 2768
         r.update(sequence=i, window=WINDOWS[window], cell=cell, after=w[90:93],
                  target_edge=w[93:96], next_edge=w[96:99],
-                 programmed_age=2604 + 12 * (cell - 1) if cell else 768)
+                 programmed_age=age)
         if not r["flags"]:
             r["target_opening"] = edge_age(r, r["stamps"][2])
             r["target_closing"] = edge_age(r, r["stamps"][3])
