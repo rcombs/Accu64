@@ -59,12 +59,16 @@ def decode(raw):
             raise ValueError(f"Unexpected MPT1 visit at row {i}")
         row = dict(zip("visit cell phase first second words split drain flags".split(), r[:9]))
         c = r[45:55]
-        issue = 2 * delta(c[3], c[2]) + delta(c[4], c[3]) - delta(c[1], c[0])
-        read = 2 * delta(c[6], c[5]) + delta(c[7], c[6]) - delta(c[4], c[3])
+        clock_valid = (delta(c[2], c[0]) == 4 and delta(c[5], c[3]) == delta(c[8], c[6]) == 3
+                       and all(delta(c[i + 1], c[i]) in (1, 2) for i in (0, 3, 6)))
+        issue_count, read_count = delta(c[3], c[2]), delta(c[6], c[5])
+        issue = 2 * issue_count + delta(c[4], c[3]) - delta(c[1], c[0]) if clock_valid else None
+        read = 2 * read_count + delta(c[7], c[6]) - delta(c[4], c[3]) if clock_valid else None
         row.update(before=dict(zip(STATE, r[9:21])), after=dict(zip(STATE, r[21:33])), addresses=r[34:37],
                    values=r[37:39], ri=r[39:43], beam=r[43:45], stamps=c, echo=r[55], done=r[56],
-                   tags=r[57:60], ram=r[60:63], dmem=r[63:66], issue_cycles=issue, read_cycles=read,
-                   through_read=issue + 6 + read, sync_count=delta(c[9], c[8]),
+                   tags=r[57:60], ram=r[60:63], dmem=r[63:66], clock_valid=clock_valid,
+                   issue_count=issue_count, read_count=read_count, issue_cycles=issue, read_cycles=read,
+                   through_read=issue + 6 + read if clock_valid else None, sync_count=delta(c[9], c[8]),
                    age=(delta(c[2], r[40]), delta(c[2], r[39])) if r[39] or r[40] else None)
         rows.append(row)
     packet["rows"] = rows
@@ -85,13 +89,15 @@ def contrasts(packet):
         if not r["words"] or (visit, phase, r["drain"]) not in cells:
             continue
         sham = cells[visit, phase, r["drain"]]
+        if not r["clock_valid"] or not sham["clock_valid"]:
+            continue
         values = dict(visit=visit, phase=phase, matched=matched(r, sham),
                       signed={k: r[k] - sham[k] for k in windows})
         if r["first"] != r["second"]:
             index = LENGTHS.index(r["words"])
             a = cells.get((visit, phase, 6 + r["first"] * 5 + index))
             b = cells.get((visit, phase, 6 + r["second"] * 5 + index))
-            if a and b:
+            if a and b and a["clock_valid"] and b["clock_valid"]:
                 values.update(homogeneous_match=matched(r, a, b), issue_minus_first=r["issue_cycles"] - a["issue_cycles"],
                               issue_minus_second=r["issue_cycles"] - b["issue_cycles"])
         groups[cell].append(values)
@@ -110,6 +116,9 @@ def main():
             print(json.dumps(dict(path=str(path), packet=packet, paired=paired)))
             continue
         print(f"{path}: {packet['complete']}/{packet['expected']} visits, flags {packet['flags']:#x}")
+        invalid = sum(not row["clock_valid"] for row in packet["rows"])
+        if invalid:
+            print(f"  {invalid} inconsistent Count sequences retained as raw stamps")
         for cell, rows in sorted(paired.items()):
             a, b, words, split, read = PLANS[cell]
             metrics = {k: (min(r["signed"][k] for r in rows), max(r["signed"][k] for r in rows))
