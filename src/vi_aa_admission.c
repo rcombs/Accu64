@@ -423,6 +423,7 @@ static void score(struct accu_result *result, struct packet *p)
 {
     const unsigned profile = p->profile;
     bool valid = true;
+    int32_t coverage_peak = INT32_MIN;
     for (unsigned i = 0; i < p->rows; ++i) {
         const struct row *const r = &p->row[i];
         if (r->mode != CLOSED)
@@ -440,12 +441,24 @@ static void score(struct accu_result *result, struct packet *p)
             const struct row *const partial_near = sample_at(p, v, AA1, 1, BURST, 1728, 1);
             const struct row *const full_far = sample_at(p, v, AA1, 0, BURST, 1728, 0);
             const struct row *const partial_far = sample_at(p, v, AA1, 0, BURST, 1728, 1);
-            valid &= score_delta(result, full_near, partial_near, 1, 18, 30);
+            /* At +1728 the phase bracket can include the two interior
+               stalls or only the tail stall. Both visits preserve the
+               first demand; the reciprocal peak witnesses the long case. */
+            if (paired(full_near, partial_near)) {
+                accu_timing_check(result, span(partial_near, 0) - span(full_near, 0), -2, 2);
+                const int32_t excess = total(partial_near) - total(full_near);
+                if (excess > coverage_peak)
+                    coverage_peak = excess;
+            } else {
+                valid = false;
+            }
             valid &= score_delta(result, full_far, partial_far, 0, -2, 9);
-            valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1088, 0),
-                                 sample_at(p, v, AA1, 1, BURST, 1088, 1), 0, -3, 3);
+            valid &= score_delta(result, sample_at(p, v, AA1, 0, BURST, 1280, 0),
+                                 sample_at(p, v, AA1, 0, BURST, 1280, 1), 0, -2, 3);
             valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1160, 0),
                                  sample_at(p, v, AA1, 1, BURST, 1160, 1), 1, 3, 9);
+            valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1280, 0),
+                                 sample_at(p, v, AA1, 1, BURST, 1280, 1), 1, 3, 9);
             valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1200, 0),
                                  sample_at(p, v, AA1, 1, BURST, 1200, 1), 3, -12, -2);
             continue;
@@ -470,6 +483,8 @@ static void score(struct accu_result *result, struct packet *p)
                                  sample_at(p, v, AA0, 0, BYTE, 2496, 0), 0, 8, 16);
         }
     }
+    if (profile == COVERAGE && valid)
+        accu_timing_check(result, coverage_peak, 18, 30);
     if (!valid) {
         p->errors |= BAD_BEAM;
         accu_exact(result, p->errors, 0);

@@ -65,7 +65,7 @@ def key(r):
 
 
 def compare(a, b):
-    if a["flags"] or b["flags"] or not a["edge"][1] or not b["edge"][1]:
+    if a["flags"] or b["flags"] or any(delta(r["edge"][1], r["edge"][0]) <= 0 for r in (a, b)):
         return None
     lo = max(a["opening"][0], b["opening"][0])
     hi = min(a["opening"][1], b["opening"][1])
