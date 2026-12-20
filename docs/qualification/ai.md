@@ -1097,3 +1097,26 @@ a successor address.
 Cold Default and warm ALL each reported 1,318 rows with the same
 verdicts as the qualified parent. The final ROM retains the qualified
 loaded bytes apart from the displayed Git revision.
+
+## AIE1 fixed refresh opening
+
+During the VWT1 integration, warm ALL measured 78 CPU clocks from
+#422 exception entry to resume against the 72–76 bound. The candidate
+cold Default and both current-main batches passed. The failed packet
+and the closest earlier passing control share EPC slot 21, entry
++14 Count and raw MI bracket +23…+29. The following pre-ERET stamp
+is +51 on the failure and +48 on the passing control. The ACK and
+second MI read fall in that interval. The original failure has 39 Count
+from entry to resume. The matching control has 37.
+
+AIE1 now waits for a rising RI bank edge after warming its worker and
+vector, then opens at age 516–529 Count on the two physical cold boots.
+Both boots pass all 30 visits and retain 37–38 Count from entry to resume.
+All original offer, Count, vector and handler PCs remain fixed. The ROM
+uses the original timing bounds. Independent diagnostic openings between
+age 2841 and 3034 also give 37–38 Count. Those controls leave the original
+delay localized after the first MI read without establishing its trigger.
+
+The [VWT1 qualification](timing-state.md#vwt1-vi-posted-write-train-across-one-cached-load)
+archive retains the initial warm failure, closest passing packet, exact
+diagnostic and repaired ROMs, both cold captures and final landing run.

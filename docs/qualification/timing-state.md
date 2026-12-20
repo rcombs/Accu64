@@ -1413,3 +1413,68 @@ at ELF entry and 525 at test entry.
 The archive indexed by the RVZ1 ROM hash retains the exact boots,
 native component receipts and signed gap comparisons.
 [Fixture and decoder](../refresh.md#automatic-refresh-with-zero-vertical-total)
+
+## VWT1 VI posted write train across one cached load
+
+[VWT1 (#2462)](../cpu.md#vi-posted-write-train-across-one-cached-load)
+completed all 96 visits on each of two independent NTSC direct
+SummerCart64 boots. All 96 cross-boot openings intersect at the same
+CPU phase and refresh-bank value. The three group intervals, cached
+tail, ordered read and SYNC intervals agree across every pair. The
+32-visit Default profile passed in 62.941 ms from USB dispatch to test
+end, including device setup and restoration.
+
+| Feeder | First five SW | Middle three SW | Last five SW | Cached SWs | Drain read |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Register | 7 | 12–13 | 26–27 | 2 | 31 |
+| Hot LW | 7 | 12–13 | 26–27 | 2 | 31 |
+| Clean miss | 7 | 51–52 | 13 | 2 | 26 |
+| Dirty miss | 7 | 51–52 | 21–22 | 2 | 31 |
+
+Measurements are in CP0 Count. The NOP scaffold takes 7, 6 and 13 Count
+with the hot LW, or 7, 26–27 and 13 when the LW replaces either victim.
+In all NOP arms the cached pair takes 2 Count and the VI read takes
+12–13. SYNC adds one Count in every arm.
+
+The cold-minus-hot LW comparison after subtracting the matched NOP
+contrast is +17…+19 Count in the middle three stores for either victim.
+For a clean victim the same interaction is −14…−13 in the last group
+and −6…−4 at the read. For a dirty victim it is −6…−4 and −1…+1.
+Through the read return, the paired cumulative interaction is
+−1…+1 with a clean victim and +12…+14 with a dirty victim. The first
+group and the two cached stores have zero interaction. The later CPU
+brackets constrain outstanding service while leaving the internal VI
+request and completion timestamps unresolved.
+
+The same ROM was replayed on the sealed Ares and Mupen stacks under
+reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+Both completed all visits and passed the register, cache-tag and data
+checks. All 96 Ares apertures match both console packets. The table
+shows signed Ares-minus-console Count for the real VI write arms.
+Mupen's RI bank bit stays static, so its raw intervals are retained
+without a refresh-phase comparison. Its real and NOP write-train
+intervals agree, with 1–2 Count for the read in both treatments.
+
+| Feeder | Middle three | Last five | Drain read |
+| --- | ---: | ---: | ---: |
+| Hot LW | −7…−6 | −14…−13 | −20…−19 |
+| Clean miss | −25…−24 | 0 | −15…−14 |
+| Dirty miss | −13…−12 | −9…−8 | −20…−19 |
+
+The scoped ROM SHA-256 is
+`63442681708b69710c0ef036e73c41975618a4a1a668252f84bc64fc437c8e3f`.
+The two physical raw packet hashes are
+`f42ba17b37be30ab9b4a5da84d8981613e5757366596a67d925451039a70352f`
+and `5b1e121c1525a2fb47375bc5e04e0a312757698d40c955d1c9a2dce99bdbbfb9`.
+The exact ROM, ELF, component receipts and signed comparisons are in
+`Accu64Validation/runs/63442681708b69710c0ef036e73c41975618a4a1a668252f84bc64fc437c8e3f/`.
+
+Final release ROM
+`f760cf3ed95f95fa678f1bd2421404721c9b6fd0ec972d5f1e4874344ccf2a4c`
+passed cold Default and warm ALL with 1,437 rows and 257 expected
+skips in each batch. The only new row is #2462. The warm #422 miss in
+the initial candidate is preserved alongside its independently
+qualified [launch-phase control](ai.md#aie1-fixed-refresh-opening).
+Host validation ran 181 checks with ten optional skips.
+The reordered `2454 2462 422 2458` replay passed all four timing rows.
