@@ -1441,6 +1441,7 @@
     {"id": 2459, "name": "cpu.icache-branch-fallthrough (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2460, "name": "pi.command-after-posted-ram-store (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2461, "name": "cpu.dirty-ld-context-train (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2462, "name": "vi.posted-write-train (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2462, "name": "vi.posted-write-train (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2463, "name": "pi.cartridge-page-separation (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

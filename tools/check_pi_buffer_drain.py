@@ -33,6 +33,26 @@ def order(full, version):
                         yield from ((visit, length, prime, kind) for _ in range(cursors_per_kind))
 
 
+def decode_row(w):
+    visit, length, prime, probe, row_flags = w[:5]
+    stamps, issue_hi = w[13:16], w[16]
+    issue_lo = stamps[2]
+    half = delta(stamps[1], stamps[0]) - 1
+    phase = ((2 * (issue_lo % 3) + half) % 6 if half in (0, 1)
+             and delta(issue_lo, stamps[0]) == 4 else None)
+    tap = None
+    if probe:
+        tap = dict(address=w[8], target=w[7], lo=w[17], hi=w[19], value=w[18],
+                   age=(delta(w[17], issue_hi), delta(w[19], issue_lo)))
+    irq_age = (delta(w[20], issue_hi) if w[20] != issue_lo else 0, delta(w[21], issue_lo))
+    return dict(visit=visit, length=length, prime=prime, probe=KINDS[probe], flags=row_flags,
+                     prime_read=(w[6], w[10], w[11], w[12]), issue_phase=phase,
+                     phase_stamps=stamps, issue=(issue_lo, issue_hi), issue_width=delta(issue_hi, issue_lo),
+                     irq=(w[20], w[21]), irq_age=irq_age, cause=w[22], tap=tap, ri=(w[9], w[43]),
+                     start=w[23:27], terminal=w[27:31], receipt=w[31:38], settled=w[38:43],
+                     mismatches=w[44], guards=w[45], payload_hash=w[46])
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated PBD1 header")
@@ -48,22 +68,7 @@ def decode(raw):
         visit, length, prime, probe, row_flags = w[:5]
         if (visit, length, prime, probe) != schedule[index]:
             raise ValueError(f"Unexpected PBD1 visit at row {index}")
-        stamps, issue_hi = w[13:16], w[16]
-        issue_lo = stamps[2]
-        half = delta(stamps[1], stamps[0]) - 1
-        phase = ((2 * (issue_lo % 3) + half) % 6 if half in (0, 1)
-                 and delta(issue_lo, stamps[0]) == 4 else None)
-        tap = None
-        if probe:
-            tap = dict(address=w[8], target=w[7], lo=w[17], hi=w[19], value=w[18],
-                       age=(delta(w[17], issue_hi), delta(w[19], issue_lo)))
-        irq_age = (delta(w[20], issue_hi) if w[20] != issue_lo else 0, delta(w[21], issue_lo))
-        rows.append(dict(visit=visit, length=length, prime=prime, probe=KINDS[probe], flags=row_flags,
-                         prime_read=(w[6], w[10], w[11], w[12]), issue_phase=phase,
-                         phase_stamps=stamps, issue=(issue_lo, issue_hi), issue_width=delta(issue_hi, issue_lo),
-                         irq=(w[20], w[21]), irq_age=irq_age, cause=w[22], tap=tap, ri=(w[9], w[43]),
-                         start=w[23:27], terminal=w[27:31], receipt=w[31:38], settled=w[38:43],
-                         mismatches=w[44], guards=w[45], payload_hash=w[46]))
+        rows.append(decode_row(w))
     fields = ("asset", "source", "dest", "prime_same", "prime_other", "code", "offer", "poll",
               "cause_tap", "cursor_tap")
     return dict(zip(fields, h[8:18])) | dict(

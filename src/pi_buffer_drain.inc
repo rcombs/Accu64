@@ -69,12 +69,12 @@ static void pbd_capture(struct accu_result *result)
     accu_probe_capture(PBD_ID, p, offsetof(struct pbd_packet, rows) + p->header.complete * sizeof(struct pbd_row));
 }
 
-static void pbd_payload(const struct pbd_packet *p, struct pbd_row *r)
+static void pbd_payload(const struct pbd_header *h, struct pbd_row *r)
 {
     const uint16_t *const buffer = (void *)(uintptr_t)(PBD_DEST - PBD_GUARD);
     data_cache_hit_invalidate((void *)buffer, PBD_MAX + 2 * PBD_GUARD);
     const unsigned first = PBD_GUARD / 2, last = first + r->bytes / 2;
-    const unsigned source_index = (p->header.source - p->header.asset) / 2;
+    const unsigned source_index = (r->start_cart - h->asset) / 2;
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < (PBD_MAX + 2 * PBD_GUARD) / 2; ++i) {
         const uint16_t word = buffer[i];
@@ -90,33 +90,30 @@ static void pbd_payload(const struct pbd_packet *p, struct pbd_row *r)
         r->flags |= BAD_DATA;
 }
 
-static bool pbd_sample(struct pbd_packet *p, unsigned visit, unsigned length, unsigned prime,
-                       unsigned probe, uint32_t age)
+static bool pbd_transfer(struct pbd_header *h, struct pbd_row *r, uint32_t source, uint32_t age)
 {
-    struct pbd_row *r = &p->rows[p->header.complete++];
-    *r = (struct pbd_row){.visit = visit, .bytes = length, .prime = prime, .probe = probe};
     uint32_t *const buffer = (void *)(uintptr_t)(PBD_DEST - PBD_GUARD);
     for (unsigned i = 0; i < (PBD_MAX + 2 * PBD_GUARD) / 4; ++i)
         buffer[i] = SENTINEL_WORD;
     data_cache_hit_writeback_invalidate(buffer, PBD_MAX + 2 * PBD_GUARD);
     if (!idle()) {
-        p->header.flags |= r->flags = BAD_SETUP;
+        h->flags |= r->flags = BAD_SETUP;
         return false;
     }
     r->start_status = pi[REG_STATUS];
     r->start_mi = *mi;
-    pi[REG_DRAM] = p->header.dest;
-    pi[REG_CART] = p->header.source;
+    pi[REG_DRAM] = h->dest;
+    pi[REG_CART] = source;
     r->start_dram = pi[REG_DRAM];
     r->start_cart = pi[REG_CART];
-    if ((r->start_status & 15) || (r->start_mi & MI_PI) || r->start_dram != p->header.dest || r->start_cart != p->header.source) {
-        p->header.flags |= r->flags = BAD_SETUP;
+    if ((r->start_status & 15) || (r->start_mi & MI_PI) || r->start_dram != h->dest || r->start_cart != source) {
+        h->flags |= r->flags = BAD_SETUP;
         return false;
     }
     struct pbd_clock *const c = &r->time;
-    const uint32_t tap_address = probe == PBD_CART_SAMPLE ? 0xa4600004u :
-                                 probe == PBD_DRAM_SAMPLE ? 0xa4600000u : 0;
-    PBD_LIVE = (struct pbd_clock){.length = length - 1, .prime = p->header.primes[prime] | 0xa0000000u,
+    const uint32_t tap_address = r->probe == PBD_CART_SAMPLE ? 0xa4600004u :
+                                 r->probe == PBD_DRAM_SAMPLE ? 0xa4600000u : 0;
+    PBD_LIVE = (struct pbd_clock){.length = r->bytes - 1, .prime = h->primes[r->prime] | 0xa0000000u,
                                  .tap_age = age, .tap_address = tap_address};
     ((void (*)(struct pbd_clock *, void *))CODE)(&PBD_LIVE, CODE);
     *c = PBD_LIVE;
@@ -137,8 +134,8 @@ static bool pbd_sample(struct pbd_packet *p, unsigned visit, unsigned length, un
     r->irq_cart = pi[REG_CART];
     if (!(c->cause & IP2) || c->raw.hi - c->phase[2] > PBD_LIMIT ||
         (r->irq_status & 15) != PI_IRQ || !(r->irq_mi & MI_PI) ||
-        r->irq_dram != p->header.dest + length || r->irq_cart != p->header.source + length) {
-        p->header.flags |= r->flags |= BAD_IRQ;
+        r->irq_dram != h->dest + r->bytes || r->irq_cart != source + r->bytes) {
+        h->flags |= r->flags |= BAD_IRQ;
         return false;
     }
 
@@ -162,9 +159,17 @@ static bool pbd_sample(struct pbd_packet *p, unsigned visit, unsigned length, un
         r->flags |= BAD_ACK;
     if (!(c->ri_before & 0x20000) || ((c->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_SETUP;
-    pbd_payload(p, r);
-    p->header.flags |= r->flags;
+    pbd_payload(h, r);
+    h->flags |= r->flags;
     return !(r->flags & (BAD_SETUP | BAD_ACK));
+}
+
+static bool pbd_sample(struct pbd_packet *p, unsigned visit, unsigned length, unsigned prime,
+                       unsigned probe, uint32_t age)
+{
+    struct pbd_row *r = &p->rows[p->header.complete++];
+    *r = (struct pbd_row){.visit = visit, .bytes = length, .prime = prime, .probe = probe};
+    return pbd_transfer(&p->header, r, p->header.source, age);
 }
 
 static bool pbd_cell(struct pbd_packet *p, unsigned v, unsigned bytes, unsigned prime)
@@ -244,14 +249,9 @@ static void pbd_score(struct pbd_packet *p, struct accu_result *result)
         accu_exact(result, p->header.flags, 0);
 }
 
-static void pbd_test(struct accu_result *result)
+static bool pbd_setup(struct pbd_header *h, uint32_t started, bool full,
+                      uint32_t magic, unsigned version, unsigned stride, unsigned expected, unsigned extra)
 {
-    if (get_tv_type() != TV_NTSC) {
-        accu_skip(result, ACCU_SKIP_TV_REGION);
-        return;
-    }
-    const uint32_t started = TICKS_READ();
-    const bool full = accu_test_argument() == PBD_FULL;
     WORKSPACE.active = NULL;
     WORKSPACE.unexpected = 0;
     /* Shared PIB1 setup and cleanup own the PI handler, timing registers,
@@ -260,8 +260,8 @@ static void pbd_test(struct accu_result *result)
     memset(setup, 0, offsetof(struct packet, rows));
     const bool ready = configure(setup);
     const struct pbd_header header = {
-        .magic = PBD_MAGIC, .version = 2, .stride = sizeof(struct pbd_row),
-        .expected = full ? PBD_ROWS : PBD_VISITS * PBD_CELLS * PBD_POLLS, .elapsed = started, .full = full,
+        .magic = magic, .version = version, .stride = stride,
+        .expected = expected, .elapsed = started, .full = full,
         .asset = setup->asset, .source = setup->page_base, .dest = PhysicalAddr((void *)PBD_DEST),
         .primes = {PhysicalAddr((void *)PBD_SAME), PhysicalAddr((void *)PBD_OTHER)},
         .code = (uintptr_t)CODE, .offer = PBD_PC(pbd_offer), .poll = PBD_PC(pbd_poll),
@@ -270,10 +270,37 @@ static void pbd_test(struct accu_result *result)
         .sp = setup->sp, .dp = setup->dp, .ai_len = setup->ai_len, .ai_status = setup->ai_status,
         .si = setup->si, .vi_control = setup->vi_control, .h_start = setup->h_start, .start_current = setup->current,
     };
+    *h = header;
+    return ready && header.source + extra + PBD_MAX <= header.asset + ASSET_BYTES;
+}
+
+static void pbd_final_checks(struct pbd_header *h)
+{
+    if (vi[0] != h->vi_control || vi[9] != h->h_start ||
+        (*sp & 0xdu) != 1 || (*dp & 0x742) || ai[1] || (ai[3] & 0xc0000000u) || (*si & 3))
+        h->flags |= BAD_SETUP;
+    status_write(WORKSPACE.saved.masked | 1);
+    const uint32_t begin = TICKS_READ();
+    while (TICKS_READ() - begin < 256) {}
+    status_write(WORKSPACE.saved.masked);
+    h->unexpected = WORKSPACE.unexpected;
+    if (h->unexpected || (*mi & MI_PI))
+        h->flags |= BAD_ACK;
+}
+
+static void pbd_test(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const uint32_t started = TICKS_READ();
+    const bool full = accu_test_argument() == PBD_FULL;
     struct pbd_packet *p = &PBD_PACKET;
-    p->header = header;
+    const unsigned expected = full ? PBD_ROWS : PBD_VISITS * PBD_CELLS * PBD_POLLS;
+    const bool ready = pbd_setup(&p->header, started, full, PBD_MAGIC, 2, sizeof(struct pbd_row), expected, 0);
     accu_after_cleanup(pbd_capture);
-    if (!ready || p->header.source + PBD_MAX > p->header.asset + ASSET_BYTES) {
+    if (!ready) {
         p->header.flags |= BAD_SETUP;
         goto finish;
     }
@@ -288,16 +315,7 @@ static void pbd_test(struct accu_result *result)
             if (!pbd_cell(p, v, pbd_lengths[cell / PBD_PRIMES], cell % PBD_PRIMES))
                 goto finish;
         }
-    if (vi[0] != p->header.vi_control || vi[9] != p->header.h_start ||
-        (*sp & 0xdu) != 1 || (*dp & 0x742) || ai[1] || (ai[3] & 0xc0000000u) || (*si & 3))
-        p->header.flags |= BAD_SETUP;
-    status_write(WORKSPACE.saved.masked | 1);
-    const uint32_t begin = TICKS_READ();
-    while (TICKS_READ() - begin < 256) {}
-    status_write(WORKSPACE.saved.masked);
-    p->header.unexpected = WORKSPACE.unexpected;
-    if (p->header.unexpected || (*mi & MI_PI))
-        p->header.flags |= BAD_ACK;
+    pbd_final_checks(&p->header);
 finish:
     if (p->header.complete != p->header.expected)
         p->header.flags |= BAD_SETUP;

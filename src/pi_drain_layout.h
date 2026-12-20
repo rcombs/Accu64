@@ -17,5 +17,9 @@
 #define PBD_RAW            60
 #define PBD_CAUSE          68
 #define PBD_CLOCK_BYTES    72
+#define PCS_CODE_BYTES     0x400
+#define PCS_RI_AGE         72
+#define PCS_RI_EDGE        76
+#define PCS_RI_LIMIT       24000
 
 #endif

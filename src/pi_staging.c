@@ -484,10 +484,13 @@ done:
 }
 
 #include "pi_buffer_drain.inc"
+#include "pi_cart_pages.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {PBD_ID, "pi.buffer-drain-slopes (Count)", pbd_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
      .meta = &accu_meta_2453},
+    {PCS_ID, "pi.cartridge-page-separation (Count)", pcs_test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_meta_2463},
     {0},
 };

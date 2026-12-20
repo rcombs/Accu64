@@ -109,6 +109,7 @@ accu_pi_stage_end:
 
     .balign 32
     .globl pbd_runner, pbd_offer, pbd_poll, pbd_cause_tap, pbd_cursor_tap
+    .globl pcs_warm_end, pcs_before_prime, pcs_anchor
 pbd_runner:
     /* a0 = fixed scratch, a1 = cached image base. Every memory operand
        after the page prime and before the exit is either the WR_LEN
@@ -127,6 +128,7 @@ pbd_runner:
     sd      $fp,72($sp)
     move    $s0,$a0
     move    $t0,$a1
+pcs_warm_end:
     addiu   $t1,$a1,PBD_CODE_BYTES
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -138,8 +140,10 @@ pbd_runner:
     lw      $s2,PBD_TAP_ADDR($s0)
     addiu   $t9,$a1,.Lpbd_pad-pbd_runner+20
     lui     $v1,0xa460
+pcs_before_prime:
     lui     $t0,0xa470
     lw      $s7,16($t0)
+.Lpcs_prime:
     mfc0    $fp,$9
     lw      $s6,0($t1)
     xor     $s6,$s6,$zero
@@ -240,3 +244,38 @@ pbd_poll:
     jr      $ra
      move   $sp,$t0
     .org pbd_runner + PBD_CODE_BYTES
+
+    /* PCS1 installs this pre-prime branch in its local copy. The original
+       PBD1 instructions and the common prime, offer and observer PCs stay
+       fixed. Do all RI polling before the final uncached RDRAM LW. */
+pcs_anchor:
+    lui     $t0,0xa470
+    lw      $t2,16($t0)
+    mfc0    $t3,$9
+    ori     $t7,$zero,PCS_RI_LIMIT
+    addu    $t3,$t3,$t7
+    lui     $t8,1
+6:  mfc0    $t4,$9
+    lw      $t5,16($t0)
+    mfc0    $t6,$9
+    xor     $t7,$t2,$t5
+    bne     $t7,$t8,7f
+     and    $t7,$t5,$t8
+    bnez    $t7,8f
+     nop
+7:  subu    $t7,$t6,$t3
+    bltz    $t7,6b
+     move   $t2,$t5
+    b       9f
+     nop
+8:  sw      $t4,PCS_RI_EDGE($s0)
+    sw      $t6,PCS_RI_EDGE+4($s0)
+9:  lw      $t3,PCS_RI_AGE($s0)
+    addu    $t6,$t6,$t3
+10: mfc0    $t7,$9
+    subu    $t7,$t7,$t6
+    bltz    $t7,10b
+     nop
+    b       .Lpcs_prime
+     lw     $s7,16($t0)
+    .org pbd_runner + PCS_CODE_BYTES
