@@ -3392,8 +3392,11 @@ service time open. Expect nine cycles for the complete resident interval
 and a second line fill only on the late cold-follower paths.
 [VR4300 User's Manual §§4.6.3, 11.3.3 and Table 11-2](https://hack64.net/docs/VR43XX.pdf#page=282)
 
-Default and `RUN 2452` select a compact issue-phase matrix.
-`RUN 2452 00000001` sweeps six programmed phases with the same worker.
+Default and `RUN 2452` use six prime phases for the target-page
+prime in the empty V window. Prime return timing there can differ
+between warm and conflicting follower preparation. The other cells
+use three phases. `RUN 2452 00000001` sweeps six programmed phases
+in every cell with the same worker.
 Use `RAW 2452` or the cold mailbox:
 
 ```sh
