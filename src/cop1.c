@@ -276,10 +276,13 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
         if (control >= 0 && !(i & 1) && !sample_issue(r, control, &baseline[i]))
             return;
     }
-    int32_t count = accu_twice_median(measured, REPEATS);
-    if (control >= 0)
-        count -= accu_twice_median(baseline, REPEATS);
-    accu_timing(r, count, lo, hi);
+    /* The warmed register-only loop takes an even number of CPU clocks.
+     * Either Count half gives the same duration. Keep each reciprocal
+     * pair together so opposite misses cannot cancel across visits. */
+    for (unsigned i = 0; i < REPEATS; ++i) {
+        const uint32_t reference = control >= 0 ? baseline[i] : 0;
+        accu_timing_check(r, (int32_t)(2u * (measured[i] - reference)), lo, hi);
+    }
 }
 
 #define CACHE_ABS(id, name, op, state, lo, hi) \

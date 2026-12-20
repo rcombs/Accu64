@@ -1520,8 +1520,16 @@ eight destinations. Each dependent arm feeds the output back into the
 next instance of the same opcode. The guest reloads its inputs and sets
 round-to-nearest before each sample. It checks all eight destinations
 and permits only the FCSR inexact flag and cause. Rows 764–772 report the
-absolute NOP, chain and independent costs. The NOP median was 1,222 Count.
-These measurements also use half-Count units in the report.
+absolute NOP, chain and independent costs. Each of four visits must
+meet the exact cost in half-Count units. Rows 773–780 check each paired
+difference separately, reversing measurement order on alternate visits.
+
+The assembly probe executes two warmup iterations through the loop and
+readback, then reloads the operands and FCSR without returning to C.
+The timed path uses only registers. The NOP control takes 4 opening
+clocks, 128 × 19 loop clocks and 8 result transfers, or 2,444 CPU clocks
+(1,222 Count). Each additional cost below also spans an even number of
+CPU clocks, so the initial Count half cannot change the measured duration.
 
 | Opcode | Independent-NOP ID | Count above NOP | Chain-independent ID | Additional Count |
 | --- | --- | ---: | --- | ---: |
