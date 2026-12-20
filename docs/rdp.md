@@ -807,6 +807,41 @@ two matching single reads.
 python3 -B tools/check_dpc_idle_pairs.py --check report.bin
 ```
 
+### Idle END and uncached RAM return phase
+
+**#2482 ERA1** compares an idle DPC_END read and a reserved KSEG1 word
+in base RDRAM. Both use the same LW at `0x801db1a4`. The following
+instruction either uses the result or copies a fixed register to the
+same destination. Both arms copy and check the loaded word later.
+A register-only sham uses the same timing instructions and both
+consumer placements.
+
+After a priming FullSync the DP stays drained. The SP is halted, the
+other DMA engines stay idle, and VI crosses an empty vertical window
+before scanout stops. The sampler fills its I-cache lines, waits
+512 Count past an observed RI BANK edge, and reads one disjoint
+word in the same 2 KiB page as the RAM target for every launch.
+It keeps the prime and phase gate in the same copied code. Between
+the primer and the closing Count stamps the measured LW is the only
+instruction that can access external memory.
+
+Each order samples all six openings. A single STATUS reference
+set at the start identifies the RCP rotation for both targets.
+A separate STATUS sweep at the end verifies the original anchor.
+Each order grades the anchored absolute timings, the cost of the
+immediate consumer, and the RAM-minus-END interval.
+The RAW packet retains the absolute Count triplets, opening and
+closing halves, and the CPU residue before any phase adjustment.
+The half-Count reconstruction and the immediate consumer follow the
+Count and load-interlock definitions in the VR4300 manual.
+[Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Load interlock, §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+`RUN 2482` runs the Default test, and `RAW 2482` exports its packet.
+Use `python3 -B tools/check_rdp_end_ram.py packet.bin` for the phase
+cells or add `--json` for the raw samples.
+[Console qualification](qualification/rdp-commands.md#era1-idle-end-and-ram-returns)
+
 ### Medium single-row SP DMA visibility
 
 `RUN 1156 00000001` selects the MRH1 scope. A cold scope ROM can select the
