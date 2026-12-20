@@ -14,6 +14,12 @@
 #define POLL_ENTRY accu_no_z_credit_poll
 #define POLL_BYTES RIGHT_EDGE_CODE_BYTES
     .section .text.accu64.after_scopes.final.108.no_z_credit_poll,"ax",@progbits
+#elif defined(ACCU_LOADBLOCK_HORIZONTAL)
+#include "rdp_loadblock_live_beam_layout.h"
+#include "rdp_loadblock_horizontal_layout.h"
+#define POLL_ENTRY accu_loadblock_horizontal_poll
+#define POLL_BYTES LB_BEAM_CODE_BYTES
+    .section .text.accu64.after_scopes.final.55.loadblock_horizontal_poll,"ax",@progbits
 #elif defined(ACCU_LOADBLOCK_INTAKE)
 #include "rdp_loadblock_live_beam_layout.h"
 #include "rdp_loadblock_intake_layout.h"
@@ -44,7 +50,13 @@
     .globl POLL_ENTRY
     .ent POLL_ENTRY
 POLL_ENTRY:
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    addiu   $sp,$sp,-64
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+#else
     addiu   $sp,$sp,-48
+#endif
     sd      $s0,0($sp)
     sd      $s1,8($sp)
     sd      $s2,16($sp)
@@ -65,15 +77,25 @@ POLL_ENTRY:
     lui     $s3,0xa410
     lui     $s4,0xa430
     li      $s5,2200000
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    lw      $v1,LB_HORIZONTAL_AGE($a0)
+    lw      $a3,LB_HORIZONTAL_EARLY_LINE($a0)
+    lw      $v0,LB_HORIZONTAL_LATE_LINE($a0)
+    lw      $t7,RIGHT_EDGE_OBSERVER($a0)
+#endif
 #ifdef ACCU_LOADBLOCK_LIVE_BEAM
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    move    $t0,$a3
+#else
     addiu   $t0,$zero,LB_BEAM_EARLY_LINE
+#endif
     sw      $t0,12($s2)
     sw      $zero,16($s2)
     sync
 
     /* Latch the beam once, then anchor the measured offer to the later
        interrupt. Neither polling loop reads VI_CURRENT. */
-    .macro beam_compare opening, closing, pending
+    .macro beam_compare opening, closing, pending, retain=0
     mfc0    $t8,$9
     move    $t9,$t8
 1:  mfc0    $t1,$9
@@ -85,11 +107,23 @@ POLL_ENTRY:
     sltu    $t4,$t4,$s5
     bnez    $t4,1b
      move   $t9,$t1
+    .if \retain
+    /* Retire a prepared START with an empty range on compare timeout. */
+    sw      $s0,4($s3)
+    sync
+    .endif
     b       .Lreturn
      nop
-2:  sw      $t9,\opening($a0)
+2:
+    .if \retain
+    move    $s6,$t9
+    move    $s7,$t3
+    move    $s0,$t2
+    .else
+    sw      $t9,\opening($a0)
     sw      $t3,\closing($a0)
     sw      $t2,\pending($a0)
+    .endif
     .endm
 
     beam_compare LB_BEAM_EARLY_LO,LB_BEAM_EARLY_HI,LB_BEAM_EARLY_MI
@@ -101,12 +135,24 @@ accu_loadblock_live_vi_read:
     sw      $t1,LB_BEAM_READ_LO($a0)
     sw      $t3,LB_BEAM_READ_HI($a0)
     sw      $t2,LB_BEAM_READ_VALUE($a0)
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    move    $t0,$v0
+#else
     addiu   $t0,$zero,RASTER_PHASE
+#endif
     sw      $t0,12($s2)
     sw      $zero,16($s2)
     sync
 
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    /* Stage START before the final anchor. Keep the compare stamps in
+       registers through the END deadline and the selected observation. */
+    sw      $s0,0($s3)
+    sync
+    beam_compare RASTER_EDGE_LO,RASTER_EDGE_HI,LB_BEAM_LATE_MI,1
+#else
     beam_compare RASTER_EDGE_LO,RASTER_EDGE_HI,LB_BEAM_LATE_MI
+#endif
 #else
     mfc0    $t8,$9
     lw      $t0,16($s2)
@@ -163,7 +209,12 @@ accu_right_edge_target_line:
     .globl accu_right_edge_launch_age
 accu_right_edge_launch_age:
 #endif
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    /* VR4300 User's Manual §6.3.3. Count is free-running and wraps. */
+    addu    $t0,$t3,$v1
+#else
     addiu   $t0,$t3,RASTER_AGE
+#endif
 .Llaunch:
     mfc0    $t1,$9
     subu    $t2,$t1,$t0
@@ -174,8 +225,10 @@ accu_right_edge_launch_age:
 #else
     lw      $a3,16($s2)
 #endif
+#ifndef ACCU_LOADBLOCK_HORIZONTAL
     sw      $s0,0($s3)
     sync
+#endif
     mfc0    $a1,$9
     sw      $s1,4($s3)
     sync
@@ -323,6 +376,10 @@ accu_footprint_last_cut_guard:
     sw      $t8,RASTER_LAST_ACTIVE($a0)
 #endif
 .Lreturn:
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+#endif
     ld      $s5,40($sp)
     ld      $s4,32($sp)
     ld      $s3,24($sp)
@@ -330,6 +387,10 @@ accu_footprint_last_cut_guard:
     ld      $s1,8($sp)
     ld      $s0,0($sp)
     jr      $ra
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+     addiu  $sp,$sp,64
+#else
      addiu  $sp,$sp,48
+#endif
     .org POLL_ENTRY + POLL_BYTES
     .end POLL_ENTRY

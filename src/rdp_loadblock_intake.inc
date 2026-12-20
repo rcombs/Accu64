@@ -1,8 +1,5 @@
 #include "rdp_loadblock_intake_layout.h"
 
-#define LOAD_INTAKE_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.55.loadblock_intake")))
-#define LOAD_INTAKE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.55.loadblock_intake")))
-
 static const uint32_t load_intake_ages[] LOAD_INTAKE_DATA = {
     20, 40, 64, 96, 136, 176, 648, 736, 816, 896, 976, 1056, 1168, 1344,
 };
@@ -16,7 +13,6 @@ enum {
     LOAD_INTAKE_OBSERVERS = 3 + 3 * LOAD_INTAKE_AGES,
     LOAD_INTAKE_PER_VIDEO = 2 * LB_BEAM_SHAPES * LOAD_INTAKE_OBSERVERS,
     LOAD_INTAKE_ARMS = 2 * LOAD_INTAKE_PER_VIDEO,
-    LOAD_INTAKE_LIVE_OFFSET = 0x3c000,
 };
 
 static const uint32_t ia16_intake_ages[LOAD_INTAKE_AGES] LOAD_INTAKE_DATA = {
@@ -101,41 +97,6 @@ static LOAD_INTAKE_CODE void load_intake_check_sample(struct load_beam_row *row,
         (s->polls != 1 || first->lo - s->offer_hi < age ||
          first->lo - s->offer_hi >= age + 32 || first->hi - first->lo >= RIGHT_EDGE_STEP))
         r->errors |= BAD_PHASE;
-}
-
-static LOAD_INTAKE_CODE uint32_t load_intake_check_plane(struct footprint_result *r, unsigned address,
-                                                        unsigned fill, uint32_t *touched)
-{
-    uint32_t *const plane = (uint32_t *)footprint_surface(address);
-    /* DMA has retired. Discard cached copies before reading the complete
-       plane in one pass, including both guard rails. */
-    data_cache_hit_invalidate(plane, SURFACE_BYTES);
-    const uint32_t guard_word = GUARD * 0x10001u;
-    const uint32_t fill_word = fill * 0x10001u;
-    uint32_t h = 2166136261u;
-    for (unsigned i = 0; i < SURFACE_BYTES / 4; ++i) {
-        const uint32_t word = plane[i];
-        h = (h ^ word) * 16777619u;
-        if (i < GUARDS / 2 || i >= (GUARDS + WIDTH * HEIGHT) / 2)
-            r->guards += word != guard_word;
-        else if (word != fill_word)
-            *touched += (word >> 16 != fill) + ((word & 0xffff) != fill);
-    }
-    return h;
-}
-
-static LOAD_INTAKE_CODE void load_intake_check_surfaces(struct composition_result *data)
-{
-    struct footprint_result *const r = &data->run;
-    const uint16_t *const color = footprint_surface(r->color);
-    const uint16_t *const depth = footprint_surface(r->depth);
-    r->color_hash = load_intake_check_plane(r, r->color, BG, &r->color_touched);
-    r->depth_hash = load_intake_check_plane(r, r->depth, FAR_Z, &r->depth_touched);
-    r->color_pixel = color[GUARDS + Y * WIDTH + X];
-    r->depth_pixel = depth[GUARDS + Y * WIDTH + X];
-    data->second_pixel = color[GUARDS + (Y + MTC_Y_STRIDE) * WIDTH + X + MTC_X_STRIDE];
-    if (r->color_touched || r->depth_touched || r->guards)
-        r->errors |= BAD_RENDER;
 }
 
 static LOAD_INTAKE_CODE void ia16_intake_stage_list(struct load_clock_row *row)

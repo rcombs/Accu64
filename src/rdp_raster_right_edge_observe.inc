@@ -1,5 +1,9 @@
     /* Use the unchanged raster offer prefix. Each visit has one observer. */
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    move    $s2,$t7
+#else
     lw      $s2,RIGHT_EDGE_OBSERVER($a0)
+#endif
     beqz    $s2,.Lright_early
     .globl accu_right_edge_pre_tap
 accu_right_edge_pre_tap:
@@ -56,6 +60,18 @@ accu_right_edge_limit:
     b       .Lright_done
      sw     $t3,RASTER_MI($a0)
 
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+.Lright_early:
+    /* TMEM-only visit: let the upload settle without a CURRENT, STATUS
+       or MI read, or a return to C, during service. */
+    li      $t0,LB_HORIZONTAL_SETTLE
+1:  mfc0    $t1,$9
+    subu    $t1,$t1,$a2
+    sltu    $t1,$t1,$t0
+    bnez    $t1,1b
+     nop
+    addiu   $v0,$zero,1
+#else
     .macro right_cut age, opening, value, closing, slot
     addiu   $t0,$a2,\age
 1:  mfc0    $t8,$9
@@ -82,7 +98,13 @@ accu_right_edge_cut_1_save:
 accu_right_edge_cut_2_save:
     sw      $t5,FOOTPRINT_CUT2+8($a0)
     addiu   $v0,$zero,2
+#endif
 .Lright_done:
+#ifdef ACCU_LOADBLOCK_HORIZONTAL
+    sw      $s6,RASTER_EDGE_LO($a0)
+    sw      $s7,RASTER_EDGE_HI($a0)
+    sw      $s0,LB_BEAM_LATE_MI($a0)
+#endif
     sw      $a1,RASTER_OFFER_LO($a0)
     sw      $a2,RASTER_OFFER_HI($a0)
     sw      $a3,RASTER_BEAM($a0)

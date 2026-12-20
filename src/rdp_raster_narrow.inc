@@ -1,6 +1,5 @@
 #include "rdp_narrow_offer.h"
 
-#define NARROW_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.4.raster_narrow")))
 #define NARROW_CONST __attribute__((section(".rodata.accu64.after_scopes.final.4.raster_narrow")))
 
 enum {
@@ -9,7 +8,7 @@ enum {
     NARROW_PHASE_BORDER = 8, NARROW_FIRST_POLL = 2, NARROW_LAST_POLL = 8,
     NARROW_GROUPS = 32, NARROW_SHAPES = 6, NARROW_SHAPE_SHIFT = 8,
     NARROW_BASE_ARMS = NARROW_SHAPES * 32, NARROW_ARMS = NARROW_BASE_ARMS + 2 * 16,
-    NARROW_LIVE_OFFSET = 0x22000, NARROW_OFFERS = 16,
+    NARROW_OFFERS = 16,
     OFFER_PIXEL = 4, OFFER_LATE = 8, OFFER_EARLY_AGE = 3072, OFFER_LATE_AGE = 12288,
 
 };
@@ -229,14 +228,9 @@ static NARROW_CODE void narrow_check_pairs(void)
 
 static NARROW_CODE void narrow_seed(void)
 {
-    const uint32_t tile[] = {0xc63f2953, 0xf0595617, 0x0c7f7ba9, 0xe1b1855d};
-    uint32_t *const texture = (void *)(0x80000000u | FOOTPRINT_TEXELS);
-    memcpy(texture, tile, sizeof tile);
-    data_cache_hit_writeback(texture, sizeof tile);
+    narrow_seed_texture();
     data_cache_hit_writeback_invalidate(SCAN, SCAN_WORDS * 4);
-    volatile uint32_t *const scan = UncachedAddr(SCAN);
-    for (unsigned i = 0; i < SCAN_WORDS; ++i)
-        scan[i] = (i / 160 & 16) ? 0x6329294bu : 0x20d93defu;
+    narrow_seed_scan(UncachedAddr(SCAN));
 }
 
 static NARROW_CODE bool narrow_offer_install(bool split)

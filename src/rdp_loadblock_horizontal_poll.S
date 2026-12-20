@@ -1,0 +1,7 @@
+#define ACCU_RASTER_RIGHT_EDGE
+#define ACCU_LOADBLOCK_LIVE_BEAM
+#define ACCU_LOADBLOCK_HORIZONTAL
+#define accu_loadblock_live_vi_read accu_loadblock_horizontal_vi_read
+#define accu_right_edge_pre_tap accu_loadblock_horizontal_pre_tap
+#define accu_right_edge_limit accu_loadblock_horizontal_limit
+#include "rdp_raster_service_poll.S"

@@ -1,29 +1,3 @@
-#include "rdp_loadblock_live_beam_layout.h"
-
-#define LB_BEAM_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.54.loadblock_live")))
-#define LB_BEAM_DATA __attribute__((section(".rodata.accu64.after_scopes.final.54.loadblock_live")))
-
-enum {
-    LB_BEAM_MAGIC = 0x4c424c31, /* LBL1 */
-    LB_BEAM_TMEM_BYTES = 4096, LB_BEAM_SHAPES = 2,
-    LB_BEAM_PER_VIDEO = LB_BEAM_SHAPES * 2 * LB_OBSERVERS,
-    LB_BEAM_ARMS = LB_BEAM_PER_VIDEO * 2,
-};
-
-struct load_beam_marks {
-    uint32_t early_lo, early_hi, early_mi, read_lo, read_hi, read_value, late_mi;
-};
-
-struct load_beam_live {
-    struct right_live right;
-    struct load_beam_marks beam;
-};
-
-struct load_beam_row {
-    struct load_clock_row load;
-    struct load_beam_marks beam;
-};
-
 struct load_beam_packet {
     uint32_t magic, version, completed, errors, count, stride, command, scan, primer_texture, sampler;
     uint32_t phase, age, step, cut1, cut2, words, scan_hash, early_line;
@@ -120,33 +94,6 @@ static LB_BEAM_CODE void load_beam_observe(struct load_beam_row *row)
     }
 }
 
-static LB_BEAM_CODE bool load_beam_seed_tmem(void)
-{
-    /* One 64 x 32 RGBA16 LoadTile fills all 4 KiB, including the
-       part of TMEM that the original narrow primer does not write. */
-    static const uint32_t commands[] LB_BEAM_DATA = {
-        0xe7000000, 0,
-        0xef000000, 0,
-        0xfd10003f, FOOTPRINT_TEXELS,
-        0xf5102000, 0x07000000,
-        0xe6000000, 0,
-        0xf4000000, 0x070fc07c,
-        0xe9000000, 0,
-    };
-    memcpy(PRIMER, commands, sizeof commands);
-    data_cache_hit_writeback(PRIMER, sizeof commands);
-    fence();
-    const uint32_t start = PhysicalAddr(PRIMER);
-    dp[0] = start;
-    dp[1] = start + sizeof commands;
-    fence();
-    const bool complete = accu_rdp_wait_dp();
-    *mi_mode = 0x800;
-    fence();
-    return complete && !(*mi & MI_DP) && dp[2] == start + sizeof commands &&
-           !(dp[3] & (DPC_IDLE_MASK | MTC_TMEM_BUSY));
-}
-
 static LB_BEAM_CODE bool load_beam_finish_devices(struct load_beam_row *row)
 {
     struct composition_result *const data = &row->load.sample;
@@ -156,17 +103,6 @@ static LB_BEAM_CODE bool load_beam_finish_devices(struct load_beam_row *row)
     if (vi[2] != 320 || vi[12] != 512 || vi[13] != 1024)
         r->errors |= BAD_PHASE;
     return !(r->errors & (BAD_DMA | BAD_IRQ | BAD_SETUP));
-}
-
-static LB_BEAM_CODE void load_beam_check_source(struct load_beam_row *row)
-{
-    struct footprint_result *const r = &row->load.sample.run;
-    const volatile uint32_t *const source = (void *)(uintptr_t)(0xa0000000u | row->load.shape.source);
-    const unsigned words = row->load.shape.bytes / 4;
-    row->load.source_guard = (source[-2] ^ LB_SOURCE_GUARD) | (source[-1] ^ LB_SOURCE_GUARD) |
-                             (source[words] ^ LB_SOURCE_GUARD) | (source[words + 1] ^ LB_SOURCE_GUARD);
-    if (row->load.source_guard || hash(source, words) != row->load.source_hash)
-        r->errors |= BAD_RENDER;
 }
 
 static LB_BEAM_CODE void load_beam_trial(struct load_beam_row *row)

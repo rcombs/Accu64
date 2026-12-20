@@ -1,22 +1,3 @@
-#define COMPOSITION_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.9.raster_z_texture_composition")))
-
-enum {
-    MTC_MAGIC = 0x4d544331, /* MTC1 */
-    MTC_GROUPS = 16, MTC_TRIANGLES = 4, MTC_TEXTURE_BYTES = 2048,
-    MTC_LOAD_ONLY = 0, MTC_ZERO_AREA = 1, MTC_FLAT = 2,
-    MTC_DRAW_MODES = 3, MTC_ARMS = MTC_DRAW_MODES * 2 * RIGHT_OBSERVERS,
-    MTC_GROUP_WORDS = 4 + MTC_TRIANGLES * 8,
-    MTC_WORDS = MTC_GROUPS * MTC_GROUP_WORDS + 2,
-    MTC_TMEM_BUSY = 0x10, MTC_TMEM_COUNTER = 7, MTC_RED = 0xf801,
-    MTC_BAD_TERMINAL_TIME = 0x1000, MTC_BAD_IRQ_TIME = 0x2000,
-    MTC_WIDTH = 16, MTC_ROWS = 4, MTC_X_STRIDE = 32, MTC_Y_STRIDE = 8,
-};
-
-struct composition_result {
-    struct footprint_result run;
-    uint32_t observer, settled_mi, settled_count, tmem_before, tmem_after, second_pixel;
-};
-
 struct composition_packet {
     uint32_t magic, version, completed, errors, count, stride, command, scan, texture, sampler;
     uint32_t phase, age, step, cut1, cut2;
@@ -166,42 +147,7 @@ static COMPOSITION_CODE void composition_surface(struct composition_result *entr
 
 static COMPOSITION_CODE void composition_finish(struct composition_result *entry, uint32_t origin, unsigned words)
 {
-    struct footprint_result *const r = &entry->run;
-    const struct raster_sample *const s = &r->sample.endpoints;
-    const uint32_t begin = s->offer_hi ? s->offer_hi : TICKS_READ();
-    while (TICKS_READ() - begin < RIGHT_EDGE_LIMIT) {}
-    entry->settled_count = TICKS_READ();
-    entry->settled_mi = *mi;
-    entry->tmem_after = dp[MTC_TMEM_COUNTER];
-    r->final_start = dp[0];
-    r->final_end = dp[1];
-    r->final_current = dp[2];
-    r->status = dp[3];
-    *mi_mode = 0x800;
-    fence();
-    r->mi_after_ack = *mi;
-    r->ri_after = *(const volatile uint32_t *)FOOTPRINT_RI;
-    r->sp = *sp;
-    r->ai_len = ai[1];
-    r->ai_status = ai[3];
-    r->pi = *pi;
-    r->si = *si;
-    r->final_beam = vi[4];
-    r->vi_control = vi[0];
-    r->vi_origin = vi[1];
-    r->final_h_start = vi[9];
-    r->final_v_start = vi[10];
-    r->texture_hash = hash((const uint32_t *)(0xa0000000u | FOOTPRINT_TEXELS), MTC_TEXTURE_BYTES / 4);
-    if (hash(UncachedAddr(COMMANDS), words) != r->command_hash)
-        r->errors |= BAD_RENDER;
-    if (r->final_start != s->start || r->final_end != s->end || r->final_current != s->end ||
-        (r->status & (DPC_IDLE_MASK | MTC_TMEM_BUSY)) || !quiet())
-        r->errors |= BAD_DMA;
-    if (!(entry->settled_mi & MI_DP) || r->mi_after_ack & MI_DP)
-        r->errors |= BAD_IRQ;
-    if (r->vi_control != VI_CONTROL || r->vi_origin != origin ||
-        r->final_h_start != r->h_start || r->final_v_start != V_WINDOW || !(r->ri_before & r->ri_after & 0x20000))
-        r->errors |= BAD_PHASE;
+    composition_finish_at(entry, origin, words, RIGHT_EDGE_LIMIT);
 }
 
 static COMPOSITION_CODE void composition_pairs(struct composition_packet *p)

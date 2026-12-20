@@ -4,7 +4,7 @@
 
 enum {
     RIGHT_MAGIC = 0x54455734, /* TEW4 */
-    RIGHT_SHAPES = 6, RIGHT_DEPTHS = 2, RIGHT_OBSERVERS = 3,
+    RIGHT_SHAPES = 6, RIGHT_DEPTHS = 2,
     RIGHT_CONDITIONS = RIGHT_DEPTHS * RIGHT_OBSERVERS,
     RIGHT_ARMS = RIGHT_SHAPES * RIGHT_CONDITIONS,
     RIGHT_WINDOW = 40,
@@ -12,10 +12,6 @@ enum {
     RIGHT_COLOR_DARK = 0xb801, RIGHT_COLOR_LIGHT = 0xc001, RIGHT_DEPTH = 0x3540,
 };
 
-struct right_live {
-    struct footprint_sample sample;
-    uint32_t observer;
-};
 struct right_line {
     uint32_t color_mask[2], depth_mask[2];
     uint32_t color_boundary[2], depth_boundary[2];
