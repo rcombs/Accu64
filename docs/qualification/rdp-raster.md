@@ -5329,6 +5329,55 @@ on each sealed stack.
 Cold Default and warm ALL pass 1,318 rows each with unchanged
 verdicts against qualified main.
 
+## SLO1 buffered store and later SP read
+
+Two direct cold N64 boots pass all 500 visits each with the scored
+SLO1 ROM. The one-store and four-store arms both return the old tag
+with a 44-slot delay and the new tag at 188 slots. At 116 slots the
+one-store arm returns new and the four-store arm returns old on
+both RI BANK phases and both boots. The diagnostic sweep puts the
+first sampled new tag at slot 100 with one store and 136 with four.
+[Fixture and decoder](../rdp.md#slo1-sp-read-after-a-buffered-cpu-store)
+
+At slot 116 the four-store issue aperture is +89…+93 Count from
+release. The separate leading and trailing SP markers are
++101…+108 and +109…+116 Count. The leading marker precedes RD_LEN
+by eight resident RSP slots. Across the separate visits, its
+earliest bracket endpoint is at least eight Count after the
+latest CPU issue endpoint. The old DMEM tag, followed by the new
+tag in backing RDRAM, shows that the later SP offer can read ahead
+of the buffered write. These brackets locate the CPU and SP
+observations around that window and leave the precise RI grant
+time open.
+
+Independent four-store SYNC brackets are +91…+94 Count at slot
+116. The following same-row read closes at +144…+145, compared
+with +116 after one store. The four-store tagged and untouched
+same-row SP reads both retire at +129…+136, versus +117…+124 for
+the SP sham. The bundled controls score the late ordered read,
+the post-issue offer and the retirement delay separately.
+
+The compact Default case passes all 150 cold visits and takes
+94.638 ms on the normal warm USB path. The 500-visit USB sweep
+passes in 192.301 ms. The compact case covers every scored anchor
+and keeps the extra launch positions available through the sweep.
+The inherited SWQ1 holdout passes all 320 visits.
+
+The source-matched ares reference passes the SLO1 verdict. It
+first returns the new one-store tag at slot 108 and returns the
+four-store new tag at 136. The hash-matched Mupen reference with
+both trials enabled reproduces the tag split at slot 116. Its
+tagged, untouched and inert retirement brackets overlap there.
+The ROM reports −7 Count against a minimum resolved lead of +1
+from the sham to active retirement. With both trials disabled,
+the same Mupen executable returns the new tag after four stores
+at slot 116 and fails the payload ordering check.
+
+The exact scoped ROM and packets are archived under
+`runs/85b2d372ff64d7208b75106937c6f4068958b7872f7bfc4752dfa0b01a10a2e7`.
+The addressed request SHA-256 is
+`7efd13cb49b44e4a4c47a768d61480122bd9ea98fdd6ab3deda92d8e798ae447`.
+
 ## PTP2 mixed SP and CPU refill pressure
 
 The [PTP2 scope](../rdp.md#ptp2-mixed-sp-and-cpu-pressure-on-populated-0e-tiles)
