@@ -598,6 +598,22 @@ that range and use phase-specific bounds where the outcomes differ.
 The [SP DMA and target-refill controls](qualification/contention.md#matched-refresh-phase-for-sp-dma-and-target-refill)
 use a sampled RI BANK transition to match launches and bracket completion.
 
+Compare the admitted spread in offer timing and setup dwell with the size
+of the effect being scored. Overlapping launch brackets can still admit
+visits on opposite sides of a service boundary. When launch variation
+could change the verdict, use a matching phase sweep or deliberately move
+the offer across the accepted window, including near its edges, with the
+other controls fixed. If the observed variation can change the verdict,
+tighten the anchor or accepted window, or score the phases in separate
+arms. Qualify the final scored path, including compact variants with
+different settling or observation code.
+
+In [#2451 PDV1](memory.md#pi-delivery-across-vi-origin-and-vertical-window),
+first-offer brackets fit a 32-Count envelope and the held first-transfer
+contrast was about 20 Count. Both passing and failing visits met the
+original launch check. The compact repair uses the VI compare interrupt
+to obtain a tighter offer bracket in the scored path.
+
 Keep missed apertures and valid samples that violate a bound separate in the
 diagnostics. A bounded retake can replace a visit whose measured opening
 missed the required window. Keep evidence of the miss and fail the acquisition
