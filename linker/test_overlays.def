@@ -127,3 +127,4 @@ cached_ld_return accu_cached_ld_return_tests
 resident_lw_jump accu_resident_lw_jump_tests
 pi_address_return accu_pi_address_return_tests
 cross_dirty_store accu_cross_dirty_store_tests
+vi_aa_admission accu_vi_aa_admission_tests

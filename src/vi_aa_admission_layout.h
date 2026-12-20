@@ -1,0 +1,21 @@
+#ifndef ACCU64_VI_AA_ADMISSION_LAYOUT_H
+#define ACCU64_VI_AA_ADMISSION_LAYOUT_H
+
+#define VAA_BEAM 200
+#define VAA_REQUESTS 4
+#define VAA_CODE_BYTES 640
+#define VAA_PRIME_DISP 0x100
+#define VAA_EDGE_LO 0
+#define VAA_EDGE_HI 4
+#define VAA_OPEN 8
+#define VAA_CLOSE 24
+#define VAA_VALUE 40
+#define VAA_RETURN_LO 56
+#define VAA_RETURN_VI 60
+#define VAA_RETURN_HI 64
+#define VAA_PRIME_LO 68
+#define VAA_PRIME_VALUE 72
+#define VAA_PRIME_HI 76
+#define VAA_SAMPLE_BYTES 80
+
+#endif
