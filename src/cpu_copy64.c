@@ -20,9 +20,7 @@ enum {
     BEAM_DEADLINE = 2000000, COPY_DEADLINE = 100000,
     SETUP = 1, BEAM_PHASE = 2, TIMEOUT = 4, DATA = 8,
     BACKING = 16, GUARD = 32, SOURCE = 64, LAST_READ = 128, LOOP_TIMING = 256, STACK_GUARD = 512,
-    /* The original console showed +1770 to +2397 Count in the first
-       placement. Keep headroom for a different page seam and beam phase. */
-    UNCACHED_LOOP_MIN = 1024, UNCACHED_LOOP_MAX = 3072,
+    BAD_OPENING = 1024,
 };
 enum { CACHED, UNCACHED };
 enum { QUIET, VISIBLE };
@@ -38,8 +36,10 @@ static volatile const uint32_t *const si = (void *)0xa4800000;
 
 struct clock_sample {
     uint32_t start, loop, sync, read, last_hi, last_lo;
+    uint32_t delay, edge_lo, edge_hi, beam;
 };
-_Static_assert(sizeof(struct clock_sample) == 24, "assembly writes six timing and data words");
+_Static_assert(offsetof(struct clock_sample, delay) == 24 && sizeof(struct clock_sample) == 40,
+               "copy launch and result slots");
 
 struct sample {
     struct clock_sample clock;
@@ -55,7 +55,7 @@ struct copy_trace {
 };
 static struct copy_trace *trace;
 
-extern void accu_cpu_copy64_loop(const uint64_t *source, uint64_t *dest,
+extern int accu_cpu_copy64_loop(const uint64_t *source, uint64_t *dest,
                                  unsigned doublewords, struct clock_sample *);
 extern uint32_t accu_cpu_copy64_stack(uint32_t (*measure)(void), void *stack_top);
 
@@ -160,22 +160,27 @@ static void readback(struct sample *s, unsigned count, unsigned destination)
         s->failed |= GUARD;
 }
 
-static uint32_t take_sample(struct sample *out, unsigned context, unsigned count, unsigned destination)
+static uint32_t take_sample(struct sample *out, unsigned context, unsigned count, unsigned destination,
+                            unsigned delay)
 {
-    struct sample sample = {0};
+    struct sample sample = {.clock.delay = delay};
     __asm__ volatile("move %0,$sp" : "=r"(sample.stack));
     warm(count);
     sample.control = vi[CONTROL];
     sample.h_start = vi[H_START];
     sample.v_start = vi[V_START];
-    if (context == VISIBLE && (!wait_line(BEAM - 2) || !wait_line(BEAM))) {
+    if (context == VISIBLE && (!wait_line(BEAM - 4) || !wait_line(BEAM - 2))) {
         sample.failed = BEAM_PHASE;
         *out = sample;
         return sample.failed;
     }
-    sample.beam_before = vi[CURRENT];
-    accu_cpu_copy64_loop(source, destination == CACHED ? target : UncachedAddr(target),
-                         count, &sample.clock);
+    if (!accu_cpu_copy64_loop(source, destination == CACHED ? target : UncachedAddr(target),
+                              count, &sample.clock)) {
+        sample.failed = BAD_OPENING;
+        *out = sample;
+        return sample.failed;
+    }
+    sample.beam_before = sample.clock.beam;
     sample.beam_after = vi[CURRENT];
     sample.timed = true;
 
@@ -183,6 +188,9 @@ static uint32_t take_sample(struct sample *out, unsigned context, unsigned count
     const uint32_t loop = t->loop - t->start;
     const uint32_t sync = t->sync - t->start;
     const uint32_t read = t->read - t->start;
+    if (t->edge_hi - t->edge_lo > 96 || t->start - t->edge_hi < delay ||
+        t->start - t->edge_hi > delay + 32)
+        sample.failed |= BAD_OPENING;
     if ((count && !loop) || loop > sync || sync > read || read >= COPY_DEADLINE)
         sample.failed |= TIMEOUT;
     const uint64_t expected = !count ? guard : destination == CACHED ? sentinel : word(count - 1);
@@ -209,12 +217,13 @@ static uint32_t measure_copies(void)
             if (!video_setup(context, trace->origin)) {
                 return failed | SETUP;
             }
-            failed |= take_sample(&trace->empty[rep][context], context, 0, CACHED);
+            const unsigned delay = context == VISIBLE ? 0 : (rep == 1 || rep == 2 ? 800 : 160);
+            failed |= take_sample(&trace->empty[rep][context], context, 0, CACHED, delay);
             for (unsigned j = 0; j < COPY_COUNTS * DESTINATIONS; ++j) {
                 const unsigned arm = rep & 1 ? COPY_COUNTS * DESTINATIONS - 1 - j : j;
                 const unsigned n = arm / DESTINATIONS, alias = arm % DESTINATIONS;
                 failed |= take_sample(&trace->copies[rep][context][n][alias],
-                                      context, doublewords[n], alias);
+                                      context, doublewords[n], alias, delay);
             }
             for (unsigned n = 0; n < COPY_COUNTS; ++n) {
                 struct sample *pair = trace->copies[rep][context][n];
@@ -224,10 +233,56 @@ static uint32_t measure_copies(void)
                     (pair[UNCACHED].failed | pair[CACHED].failed) & TIMEOUT)
                     continue;
                 const int32_t difference = (int32_t)(u->loop - u->start) - (int32_t)(c->loop - c->start);
-                if (!accu_timing_in_range(difference, UNCACHED_LOOP_MIN, UNCACHED_LOOP_MAX)) {
+                /* With VI stopped, the +800 start shifts a refresh into the loop.
+                 * Visible pairs use the same 190 to 192 boundary. */
+                static const int stopped[2][COPY_COUNTS][2] = {
+                    {{1770, 1784}, {1818, 1832}}, {{1808, 1823}, {1856, 1871}},
+                };
+                static const int visible[COPY_COUNTS][2] = {{2336, 2356}, {2384, 2405}};
+                const int *band = context == VISIBLE ? visible[n] : stopped[delay == 800][n];
+                if (!accu_timing_in_range(difference, band[0], band[1])) {
                     pair[UNCACHED].failed |= LOOP_TIMING;
                     failed |= LOOP_TIMING;
                 }
+            }
+        }
+        if (failed)
+            continue;
+        /* Eight additional copies must have the right cost on each
+         * alias, independently of any common shift of the two loops. */
+        for (unsigned alias = CACHED; alias < DESTINATIONS; ++alias) {
+            int32_t loop[CONTEXTS][COPY_COUNTS];
+            for (unsigned c = 0; c < CONTEXTS; ++c) {
+                for (unsigned n = 0; n < COPY_COUNTS; ++n) {
+                    const struct clock_sample *s = &trace->copies[rep][c][n][alias].clock;
+                    loop[c][n] = s->loop - s->start;
+                }
+                if (alias == CACHED) {
+                    if (!accu_timing_in_range(loop[c][1] - loop[c][0], 21, 27))
+                        failed |= LOOP_TIMING;
+                } else {
+                    /* Each size starts on a different edge. The uncached
+                     * tail can stall on scanout or refresh before the
+                     * loop stamp or in the subsequent dependent read.
+                     * Compare loop completions from the actual edge
+                     * brackets. Eight more stores cost 8 * 9 Count. */
+                    const struct clock_sample *a = &trace->copies[rep][c][0][alias].clock;
+                    const struct clock_sample *b = &trace->copies[rep][c][1][alias].clock;
+                    const int32_t lo = (int32_t)(b->loop - b->edge_hi) - (int32_t)(a->loop - a->edge_lo);
+                    const int32_t hi = (int32_t)(b->loop - b->edge_lo) - (int32_t)(a->loop - a->edge_hi);
+                    if (!accu_timing_overlaps(lo, hi, 72, 72))
+                        failed |= LOOP_TIMING;
+                }
+            }
+            for (unsigned n = 0; n < COPY_COUNTS; ++n) {
+                const int scanout = alias == CACHED ? 0 :
+                    trace->copies[rep][QUIET][n][alias].clock.delay == 800 ? 531 : 570;
+                /* The visible opening can move within a single CURRENT
+                 * poll. The cached path never goes to the bus. */
+                const struct clock_sample *s = &trace->copies[rep][VISIBLE][n][alias].clock;
+                const int margin = alias == CACHED ? 3 : (s->edge_hi - s->edge_lo + 1) / 2;
+                if (!accu_timing_in_range(loop[VISIBLE][n] - loop[QUIET][n], scanout - margin, scanout + margin))
+                    failed |= LOOP_TIMING;
             }
         }
     }
@@ -287,6 +342,8 @@ __attribute__((cold)) static void emit_sample(struct text_chunk *chunk, line_emi
     if (!s->timed && !s->failed)
         return;
     const struct clock_sample *t = &s->clock;
+    emit(chunk, "ACCU64/1 LDSDOPEN %u %u %u %u %u %08x %08x\n",
+         rep, context, count, alias, t->delay, t->edge_lo, t->edge_hi);
     emit(chunk, "ACCU64/1 LDSD %u %u %u %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
          " %08" PRIx32 "%08" PRIx32 " %03" PRIx32 " %03" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
          " %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32 " %02" PRIx32 "\n",

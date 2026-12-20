@@ -1,7 +1,32 @@
 #include "vr4300_reuse.h"
+#include "sru_refresh_poll.inc"
 
     .set noreorder
     .section .text.accu_cpu_parse,"ax",@progbits
+    /* Keep the launch outside the invalidated parser lines. No data
+       access between the BANK edge and entry to either workload. */
+    .macro walk_gate name
+    .balign 32
+    .globl \name
+\name:
+    la      $t0,\name
+    la      $t1,8f
+7:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,7b
+     nop
+    sru_refresh_poll
+    move    $t8,$v0
+    move    $t9,$t7
+    addu    $t6,$t7,$a3
+7:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,7b
+     nop
+    .balign 32
+8:
+    .endm
+
     .macro record bank, offset
     lw      $t0,\offset+4(\bank)
     lw      $t1,\offset+8(\bank)
@@ -15,6 +40,7 @@
     /* Two banks with the same stride. Code and instructions are identical
        for both cache layouts and both I-cache preparations. */
     .balign 32
+    walk_gate accu_cpu_parse_gate
     .globl accu_cpu_walk_parse
     .ent accu_cpu_walk_parse
 accu_cpu_walk_parse:
@@ -40,6 +66,9 @@ accu_cpu_walk_parse:
     nop
     nop
     subu    $t5,$t5,$t4
+    sw      $t4,12($a2)
+    sw      $t8,16($a2)
+    sw      $t9,20($a2)
     sw      $t5,0($a2)
     sw      $v0,4($a2)
     jr      $ra
@@ -51,6 +80,7 @@ accu_cpu_walk_parse_end:
 
     .section .text.accu_cpu_weighted_walk,"ax",@progbits
     .balign 32
+    walk_gate accu_cpu_weighted_gate
     .globl accu_cpu_weighted_walk
     .ent accu_cpu_weighted_walk
 accu_cpu_weighted_walk:
@@ -79,10 +109,9 @@ accu_cpu_weighted_walk:
     nop
     nop
     subu    $t5,$t5,$t4
-#ifdef ACCU64_WEIGHTED_WALK_STAMP
-    /* The standalone observer needs the actual in-kernel Count anchor. */
     sw      $t4,12($a1)
-#endif
+    sw      $t8,16($a1)
+    sw      $t9,20($a1)
     sw      $t5,0($a1)
     sw      $v0,4($a1)
     jr      $ra

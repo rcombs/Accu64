@@ -2,6 +2,7 @@
 #include "vr4300_reuse.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
+#include "probe_devices.h"
 #include "refresh_hw.h"
 
 #include <inttypes.h>
@@ -194,7 +195,8 @@ static void reuse_case(struct accu_result *result, unsigned index)
 }
 
 enum { PARSE, WALK, WALK_PHASES, WALK_ARMS = 4 };
-struct walk_sample { uint32_t count, signature, end; };
+struct walk_sample { uint32_t count, signature, end, start, edge_lo, edge_hi; };
+_Static_assert(sizeof(struct walk_sample) == 24, "walk sampler output");
 struct walk_trace {
     uint32_t base[2][2];
     struct walk_sample phase[WALK_PHASES][REPEATS][WALK_ARMS];
@@ -205,7 +207,16 @@ static struct walk_trace cpu_walk_trace
 
 extern void accu_cpu_walk_parse(uint32_t *, uint32_t *, struct walk_sample *);
 extern const char accu_cpu_walk_parse_end[];
+extern void accu_cpu_parse_gate(uint32_t *, uint32_t *, struct walk_sample *, unsigned);
+extern void accu_cpu_weighted_gate(uint32_t *, struct walk_sample *, unsigned, unsigned);
+
 extern void accu_cpu_weighted_walk(uint32_t *, struct walk_sample *);
+
+static void restore_walk(void)
+{
+    accu_probe_restore_video();
+    restore_vi();
+}
 
 static unsigned link_next(unsigned node, bool grouped)
 {
@@ -257,9 +268,16 @@ static void walk_case(struct accu_result *result)
     memset(&cpu_walk_trace, 0, sizeof cpu_walk_trace);
     if (!claim_quiet_bus(result))
         return;
+    accu_probe_save_video();
+    accu_on_cleanup(restore_walk);
+    if (!(get_tv_type() == TV_NTSC ? accu_probe_quiet_ntsc_video() : accu_probe_quiet_video())) {
+        accu_exact(result, 1, 0);
+        return;
+    }
     uint32_t failed = 0;
     uint32_t *const home = reuse_ram + SLOT_OFFSET / 4;
     for (unsigned n = 0; n < REPEATS; ++n) {
+        const unsigned delay = n == 1 || n == 2 ? 800 : 160;
         for (unsigned phase = PARSE; phase < WALK_PHASES; ++phase) {
             for (unsigned i = 0; i < WALK_ARMS; ++i) {
                 const unsigned arm = (n + i) % WALK_ARMS;
@@ -268,31 +286,38 @@ static void walk_case(struct accu_result *result)
                 cpu_walk_trace.base[conflict][0] = (uintptr_t)banks[0];
                 cpu_walk_trace.base[conflict][1] = (uintptr_t)banks[1];
                 const uint32_t expected = stage_walk(banks, phase == WALK && cold_or_grouped, phase == PARSE);
-                struct walk_sample warm, *const measured = &cpu_walk_trace.phase[phase][n][arm];
+                /* Spare cache lines outside the 0x110..0x91f node indices. */
+                struct walk_sample *const warm = (void *)(reuse_ram + 0x1000 / 4);
+                struct walk_sample *const measured = warm + 1;
                 uintptr_t expected_end = (uintptr_t)home;
                 if (phase == PARSE) {
-                    accu_cpu_walk_parse(banks[0], banks[1], &warm);
+                    accu_cpu_walk_parse(banks[0], banks[1], warm);
                     if (cold_or_grouped) {
                         const uintptr_t code = (uintptr_t)accu_cpu_walk_parse;
                         inst_cache_hit_invalidate((void *)code, (uintptr_t)accu_cpu_walk_parse_end - code);
                     }
-                    accu_cpu_walk_parse(banks[0], banks[1], measured);
+                    accu_cpu_parse_gate(banks[0], banks[1], measured, delay);
                     expected_end += CPU_WALK_NODES / 2 * (2 * LINE);
                 } else {
-                    accu_cpu_weighted_walk(home, &warm);
-                    accu_cpu_weighted_walk(home, measured);
+                    accu_cpu_weighted_walk(home, warm);
+                    accu_cpu_weighted_gate(home, measured, 0, delay);
                 }
-                if (!measured->count || warm.signature != expected || measured->signature != expected ||
-                    measured->end != expected_end || warm.end != expected_end)
+                cpu_walk_trace.phase[phase][n][arm] = *measured;
+                const unsigned width = measured->edge_hi - measured->edge_lo;
+                const unsigned age = measured->start - measured->edge_hi;
+                if (!width || width > 64 || age < delay || age > delay + (cold_or_grouped && phase == PARSE ? 96 : 24))
+                    failed |= 1u << 16;
+                if (!measured->count || warm->signature != expected || measured->signature != expected ||
+                    measured->end != expected_end || warm->end != expected_end)
                     failed |= 1u << (phase * WALK_ARMS + arm);
             }
         }
         /* Count windows for the paired effects on the authored schedules. */
         static const int32_t minimum[WALK_PHASES][WALK_ARMS] = {
-            {2600, 2600, 200, 200}, {84000, 73000, -32, -13000},
+            {2820, 2810, 316, 285}, {89165, 77265, -2, -11970},
         };
         static const int32_t maximum[WALK_PHASES][WALK_ARMS] = {
-            {3100, 3100, 480, 480}, {95000, 83000, 32, -10500},
+            {2898, 2890, 330, 365}, {89270, 77440, 2, -11760},
         };
         for (unsigned phase = PARSE; phase < WALK_PHASES; ++phase) {
             int32_t delta[WALK_ARMS];
@@ -321,6 +346,9 @@ static void emit_cpu_walk(struct text_chunk *chunk, reuse_text_line emit)
                 emit(chunk, "ACCU64/1 CPUWALKROW 1018 %u %u %u %u %08x %08x\n",
                      phase, n, arm, s[arm].count, s[arm].signature, s[arm].end);
             int32_t delta[WALK_ARMS];
+            for (unsigned arm = 0; arm < WALK_ARMS; ++arm)
+                emit(chunk, "ACCU64/1 CPUWALKOPEN 1018 %u %u %u %08x %08x %08x\n",
+                     phase, n, arm, s[arm].edge_lo, s[arm].edge_hi, s[arm].start);
             walk_deltas(s, delta);
             emit(chunk, "ACCU64/1 CPUWALKDELTA 1018 %u %u %+d %+d %+d %+d\n", phase, n,
                  delta[0], delta[1], delta[2], delta[3]);
