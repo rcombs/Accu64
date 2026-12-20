@@ -81,6 +81,7 @@ late_test_objects += build/cache_beam_gates.o build/si_posted_control_program.o
 late_test_objects += build/si_posted_phase_program.o
 late_test_objects += build/sp_dma_break.o build/sp_dma_break_program.o build/si_eeprom_irq_program.o build/sp_dma_pc.o
 late_test_objects += build/rsp_vector_issue.o build/fixture_rsp_vector_issue.o build/fixture_rsp_vector_dma.o build/fixture_rsp_cop2_issue.o
+late_test_objects += build/rsp_posted_signal.o build/fixture_rsp_posted_signal.o
 late_test_objects += build/fixture_ai_graphics_producer.o build/ai_graphics_poll.o
 late_test_objects += build/ai_idle_refill_program.o build/ai_restart_train_program.o
 late_test_objects += build/ai_first_divider_program.o

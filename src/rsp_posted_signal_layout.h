@@ -1,0 +1,25 @@
+#ifndef ACCU64_RSP_POSTED_SIGNAL_LAYOUT_H
+#define ACCU64_RSP_POSTED_SIGNAL_LAYOUT_H
+
+#include "rdram_fixtures.h"
+
+#define PSO_CODE (ACCU_SCRATCH_BASE + 0x6000)
+#define PSO_CODE_BYTES 0x600
+#define PSO_PREFIX 8
+#define PSO_WIDTH 320
+#define PSO_STORE_WORD 0x51d689a3
+#define PSO_WAIT 1024
+#define PSO_PHASE 0
+#define PSO_RAM 4
+#define PSO_STAMPS 8
+
+#define PSO_IMEM 0x080
+#define PSO_SAVE 0x080
+#define PSO_BEGIN 0x084
+#define PSO_END 0x088
+#define PSO_SAMPLES 0x100
+#define PSO_SAMPLE_COUNT 128
+#define PSO_BEGIN_WORD 0x6251
+#define PSO_END_WORD 0x7629
+
+#endif
