@@ -12,6 +12,20 @@
     .globl \name
     .ent \name
 \name:
+    .if !\fetch
+      /* Refresh setup between the dry and scored calls can evict runner
+       * lines. Fill this leaf after that setup, before preparing data. */
+      lui $t4,%hi(\name)
+      addiu $t4,$t4,%lo(\name)
+      lui $t5,%hi(18f)
+      addiu $t5,$t5,%lo(18f)
+17:
+      cache 0x14,0($t4)
+      addiu $t4,$t4,32
+      sltu $t2,$t4,$t5
+      bnez $t2,17b
+       nop
+    .endif
     lw $t0,MEM_DATA($a0)
     lw $t2,MEM_PREP($a0)
     lw $t3,MEM_VICTIM($a0)
@@ -162,6 +176,7 @@
     sw $t6,MEM_START($a0)
     jr $ra
      nop
+18:
     .end \name
     .endm
 

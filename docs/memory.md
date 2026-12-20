@@ -60,6 +60,10 @@ before placing the test tag. The clean-fill treatment leaves those indices
 empty. This retires any same-index dirty line from refresh setup before the
 timing bracket. [VR4300 User’s Manual, chapter 16, CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
 
+Each timing leaf fills its own instruction lines after the final call from
+the C runner. The refresh helper can displace lines touched by an earlier
+dry run. The leaf fills its code before preparing the timed data lines.
+
 | Base ID | Probe | Control | Treatment |
 |---|---|---|---|
 | 900 | Cached load-use | 64 dependent integer moves | 64 dependent loads through 64 warm D-cache lines |
