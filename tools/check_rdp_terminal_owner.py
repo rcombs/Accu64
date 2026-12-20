@@ -132,10 +132,19 @@ def check(report, *, check_fetch=False, check_chronology=False):
         offer = states["offer"]
         status_mask = 0x703 if completed else 0x763
         observed_mi = [run["offer_mi"], offer["mi_before"], offer["mi_after"]]
-        if (offer["current"] != (end if completed else start)
+        settled = states["first_end"] if completed else None
+        has_settled = bool(settled and settled["hi"])
+        offer_cursor_matches = start <= offer["current"] <= end if has_settled else (
+            offer["current"] == (end if completed else start))
+        if (not offer_cursor_matches
                 or offer["status"] & status_mask != (0 if completed else 0x160)
                 or any(bool(mi & MI_DP) != completed for mi in observed_mi)):
             raise ValueError(f"{tag}: unexpected ownership or raw MI.DP at the offer")
+        if has_settled and (settled["current"] != end or settled["status"] & status_mask
+                            or not settled["mi_before"] & settled["mi_after"] & MI_DP
+                            or not 256 <= settled["lo"] - edges["successor_offer"][1] <= 320
+                            or not settled["lo"] <= settled["hi"] <= states["old_ack"]["lo"]):
+            raise ValueError(f"{tag}: late-aperture terminal cursor or raw MI.DP")
         if completed and edges["old_dp"][1] > edges["successor_offer"][0]:
             raise ValueError(f"{tag}: missing completed FullSync before the offer")
         if not completed and edges["old_dp"][1] < offer["hi"]:
@@ -152,7 +161,7 @@ def check(report, *, check_fetch=False, check_chronology=False):
             raise ValueError(f"{tag}: original render or successor marker/guards")
         for stage in ("first_advance", "first_end"):
             sample = states[stage]
-            if not sample["hi"]:
+            if not sample["hi"] or has_settled and stage == "first_end":
                 continue
             if (completed or pending(sample) or not start < sample["current"] <= end
                     or stage == "first_end" and sample["current"] != end

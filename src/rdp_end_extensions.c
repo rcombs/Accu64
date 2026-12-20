@@ -5485,6 +5485,7 @@ enum {
     OWNER_COMMANDS = COMMANDS + 0x3000, OWNER_MARKER = COMMANDS + 0x3800,
     OWNER_WORDS = 16, OWNER_SENTINEL = 0x11231123, OWNER_PAINT = 0x913f913f,
     OWNER_WATCH = 4096, OWNER_FETCH_FAIL = 128, OWNER_PAINT_FAIL = 256,
+    OWNER_COMPLETED_AGE = 256, OWNER_COMPLETED_SLACK = 64,
     OWNER_PIPE_BUSY = 0x20, OWNER_FLAGS = DPC_BUSY | OWNER_PIPE_BUSY | FREEZE | 1,
 };
 enum { OWNER_OFFER, OWNER_ADVANCE, OWNER_END, OWNER_OLD_DP, OWNER_ACK, OWNER_NEW_DP, OWNER_SAMPLES };
@@ -5653,14 +5654,25 @@ static bool observe_owner(struct owner_run *r, bool completed)
     offered->mi_after = *mi_interrupt;
     offered->count.hi = TICKS_READ() - r->epoch;
 
-    if (r->accepted_start != r->next_start || r->accepted_end != r->next_end ||
-        (completed ? !(r->offer_mi & offered->mi_before & offered->mi_after & MI_DP) ||
-                     offered->current != r->next_end || (offered->status & (START_VALID | END_VALID | DMA_BUSY | FREEZE | 1))
-                   : ((r->offer_mi | offered->mi_before | offered->mi_after) & MI_DP) ||
-                     offered->current != r->next_start || (offered->status & OWNER_FLAGS) != 0x160))
+    if (r->accepted_start != r->next_start || r->accepted_end != r->next_end)
         r->failed |= SUCCESSOR_STATE;
 
-    if (!completed) {
+    if (completed) {
+        /* The first snapshot can catch the last word still being fetched.
+         * Score the terminal cursor at a fixed age with old DP still held. */
+        const uint32_t mask = START_VALID | END_VALID | DMA_BUSY | FREEZE | 1;
+        wait_for_count(r->epoch, r->offered.hi + OWNER_COMPLETED_AGE);
+        const struct owner_sample settled = sample_owner(r->epoch);
+        r->samples[OWNER_END] = settled;
+        if (!(r->offer_mi & offered->mi_before & offered->mi_after & settled.mi_before & settled.mi_after & MI_DP) ||
+            offered->current < r->next_start || offered->current > r->next_end ||
+            ((offered->status | settled.status) & mask) || settled.current != r->next_end ||
+            settled.count.lo - r->offered.hi - OWNER_COMPLETED_AGE > OWNER_COMPLETED_SLACK)
+            r->failed |= SUCCESSOR_STATE;
+    } else {
+        if (((r->offer_mi | offered->mi_before | offered->mi_after) & MI_DP) ||
+            offered->current != r->next_start || (offered->status & OWNER_FLAGS) != 0x160)
+            r->failed |= SUCCESSOR_STATE;
         if (!owner_wait_dp(r, true, true))
             return false;
         if (!r->samples[OWNER_END].count.hi)

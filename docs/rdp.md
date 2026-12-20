@@ -1519,6 +1519,10 @@ The first snapshot brackets the offer with raw MI.DP and
 retains the accepted START, END, CURRENT and STATUS.
 The completed control waits for the old raw interrupt,
 leaves it pending, and issues the same START and END.
+Its immediate snapshot can catch CURRENT within the successor.
+The completed control checks the terminal cursor and STATUS at
+an aperture opened 256 Count after the closing offer stamp,
+with the old raw interrupt still pending.
 
 The early arm also samples successor progress through
 the first old interrupt. A pre-interrupt fetch observation
