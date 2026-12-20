@@ -48,6 +48,90 @@ sweep and four reciprocal #423 replays passed with the
 
 [Fixture and decoder](../memory.md#pi-delivery-and-restart-with-a-resident-interrupt-handler)
 
+## PDV1 PI delivery across VI origin and window
+
+Two direct-SummerCart64 cold boots of
+`f170e49ca7107602fe71b6651905b680934e3080e82527bed706756575a99636`
+pass all 16 trains and 64 transfers of
+[#2451](../memory.md#pi-delivery-across-vi-origin-and-vertical-window).
+Each boot yields 28 launch- and dwell-matched comparisons. The full
+scope takes 606.148 ms of guest time. Each train starts from cartridge
+`0x1006c580` through the original WR_LEN PC `0x801d624c`, using
+physical destination `0x1e8800` and the original domain-1 fields.
+The source and payload stay fixed across the scope.
+
+All first offers fall within +558…+590 Count of halfline 208. The
+final VI setup bracket to first offer spans 316,210–316,235 Count.
+The previous empty-window setup to final setup spans
+786,492–786,513 Count. Across launch-matched four-cell comparisons,
+the largest gap between actual dwell brackets is 16 Count. The
+packet retains both write stamps, the two beam edges and the
+per-train RI endpoints.
+
+These are absolute offer-to-Cause or offer-to-vector bracket
+envelopes in CP0 Count on the two boots.
+
+| Observer | Origin and vertical window | 4 KiB 1 | 4 KiB 2 | 4 KiB 3 | 1,168 B tail |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Held Cause | Same, passing | 36,571…36,580 | 36,553…36,562 | 36,607…36,620 | 10,521…10,530 |
+| Held Cause | Disjoint, passing | 36,549…36,562 | 36,553…36,567 | 36,513…36,526 | 10,512…10,521 |
+| Held Cause | Same, empty | 36,526…36,540 | 36,517…36,526 | 36,513…36,567 | 10,512…10,521 |
+| Held Cause | Disjoint, empty | 36,531…36,540 | 36,517…36,526 | 36,513…36,566 | 10,512…10,521 |
+| Warm vector | Same, passing | 36,569…36,587 | 36,559…36,561 | 36,612…36,615 | 10,562…10,564 |
+| Warm vector | Disjoint, passing | 36,556…36,559 | 36,520…36,521 | 36,533…36,536 | 10,517…10,519 |
+| Warm vector | Same, empty | 36,531…36,539 | 36,520…36,521 | 36,533…36,535 | 10,517…10,519 |
+| Warm vector | Disjoint, empty | 36,529…36,543 | 36,520…36,521 | 36,533…36,535 | 10,517…10,519 |
+
+The signed rows compare same minus disjoint within each reciprocal
+visit. The interaction subtracts that empty-window contrast from
+the passing-window contrast. These ranges describe the midpoints
+of the signed brackets in CP0 Count. The archive also gives the
+full signed uncertainty intervals and separates later blocks whose
+actual issue brackets or beam values diverge.
+
+| Observer and contrast | 4 KiB 1 | 4 KiB 2 | 4 KiB 3 | 1,168 B tail |
+| --- | ---: | ---: | ---: | ---: |
+| Held, passing | +17.5…+22.5 | −5…+0.5 | +90…+99 | +9…+9.5 |
+| Held, empty | −5…+0.5 | −0.5…+0.5 | −44.5…+45.5 | −0.5…0 |
+| Held, interaction | +17.5…+23 | −5…0 | +45…+135 | +9…+10 |
+| Warm, passing | +13…+29 | +39…+40 | +78…+79 | +44…+45 |
+| Warm, empty | −11…+9 | 0 | −1…+1 | 0 |
+| Warm, interaction | +4…+40 | +39…+40 | +78…+80 | +44…+45 |
+
+The held passing pairs share issue brackets and beam observations
+on chunks 1–3 in all four cohorts. The third chunk's full signed
+bracket is +82…+107 Count, so the origin effect is already visible
+with CPU interrupt delivery held. The warm passing pairs share
+the first two offers. Their third- and fourth-chunk differences
+include the train's changing launch history. The warm cohort with
+identical RI endpoints has +29, +39, +79 and +44 Count. The held
+passing comparisons retain differing RI endpoints. ACK to resume
+stays 13–14 Count held and 26–27 Count warm. The empty-window held
+third chunk is variable across visits. These observations support
+an origin-dependent PI service effect while leaving the number and
+timing of individual RDRAM turns unresolved.
+
+Both sealed reference stacks under lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+complete all trains and data guards on the same ROM. The ares
+passing-minus-empty origin interactions stay within 2 Count of
+zero, and Mupen's stay within 0.5 Count. Both miss the console
+timing grade. Mupen's third-chunk same-minus-disjoint arm reports
+1 Count against the scored +52…+114 Count band.
+
+The integrated release ROM
+`5ccc89706d175a74e68be4bfb73bcab85debe3abd5a74b40ef9c0bda8aff0cdd`
+passes cold Default and warm ALL with 1,426 rows and 257
+expected skips. Every previous row retains its verdict against
+the prior qualified release. The `2451 2436 500 501` reordered
+replay and the original eight-train `RUN 1443 000000C4` scope
+both pass. Standalone PDV1 takes 166.954 ms from USB dispatch
+through test end, with 135.176 ms of guest time. The compact
+profile keeps the four held comparisons and the original time
+from setup to issue. It uses one empty line before setup so the
+case fits the Default budget. The host suite runs 180 tests with
+10 optional skips.
+
 ## PI register returns after completion and ACK
 
 PAR1 (#2438) prewarms one cached instruction image. It completes a
