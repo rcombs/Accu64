@@ -931,6 +931,64 @@ original 258-visit #1584 and eight-visit #1585 both passed on the same
 boot. Eight further #870 runs measured −213…−94 Count. The host suite
 ran 170 checks with nine optional dependency skips.
 
+## VCP1 VI CONTROL and CURRENT return timing
+
+[Fixture and decoder](../cpu.md#vi-control-current-and-width-return-timing)
+
+Two independent SummerCart64 ROM-direct NTSC boots with an Expansion
+Pak each pass all 936 visits on the scoped #2454 ROM
+`a637431e831d895285b5442eaadc7887ff6063a016e821a160c75fba2ed8f3a5`.
+The packet SHA-256 values are
+`292bb8250f7a7ab31b253b3ba8ac42145265985419234503862e4dab0a8faf72`
+and
+`3eafe58ce9a9136a5d49841474cbdaeca174046ba1ef37c39910b3b91da1ea1c`.
+The Default profile runs 312 visits using two launch phases. The full
+profile runs each of the six phases in both orders.
+
+With either VI window, the NOP body is four CPU clocks. All isolated
+VI registers in either load slot take 25–26 CPU clocks (12–13 Count).
+Every adjacent pair takes 46–47 clocks (23–24 Count). The signed
+pair-minus-singles interaction, with the NOP body added back, is
+exactly zero in all 96 phase- and aperture-matched adjacent quartets
+on each boot. The 1- and 4-NOP spacings each give 0…+1 CPU clocks
+across 96 quartets per boot. This hot sequence gives no evidence
+that overlapping returns reduce the pair's CPU-visible elapsed time.
+
+| Adjacent body | Closed VI, Count | Active VI, Count |
+| --- | ---: | ---: |
+| N64, CONTROL alone | 12–13 | 12–13 |
+| N64, CURRENT then CONTROL | 23–24 | 23–24 |
+| Ares, CONTROL alone | 12 | 12 |
+| Ares, CURRENT then CONTROL | 23 | 22 |
+| Mupen, CONTROL alone | 2 | 2 |
+| Mupen, CURRENT then CONTROL | 13 | 13 |
+
+On both boots, cold minus warm for the shifted CURRENT/CONTROL pair
+is +43…+44 CPU clocks with the VI window closed and +51 with active
+scanout. The matched shifted NOP changes by +43…+44 and +50…+51
+clocks respectively. The four-store prefix adds +54…+56 CPU clocks to
+the aligned pair with either VI window. The measured prefix is still
+seven Count, and the matched NOP body changes by zero. This places
+the added CPU-visible cost after the opening stamp. The load issue
+and response edges inside the pair remain unresolved.
+
+The sealed reference lock is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+Both reference emulators complete all functional visits and match
+all 936 actual phases and half-line-relative aperture intervals
+against each console boot. The native-minus-console range for the
+adjacent pair is −1…0 CPU clocks closed and −3…−2 active on Ares,
+and −21…−20 in either VI mode on Mupen. Mupen's CONTROL alone is
+−22…−21 CPU clocks. Ares adds +49…+50 CPU clocks after the stores
+and Mupen adds zero.
+
+The integrated ROM
+`ac27c112e55053d75bac82445cb09d91efafc7b647133f1209d03512543326f7`
+passes cold Default and warm `ALL` on direct SC64. Each report has
+1,429 rows, 257 expected skips and zero failures. Both retain the
+prior main outcomes by ID and add the passing #2454 timing row.
+The host suite ran 180 checks with ten optional skips.
+
 ## VCS1 VI_CURRENT read sample versus Cause.IP2
 
 [VCS1](../cpu.md#vi_current-read-sample-versus-causeip2) uses the
