@@ -270,6 +270,7 @@ build/ram_budget.ld: force-batch-config
 	@rm -f $@.tmp
 
 build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
+build/sp_dma_response_program.o build/sp_bank_eligibility_program.o: src/sp_dma_response_address_image.inc
 
 build/main.o: build/batch_config.inc build/build_id.inc build/test_count.inc
 build/optical_grid.o: build/hue_config
