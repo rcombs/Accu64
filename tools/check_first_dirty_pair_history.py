@@ -25,6 +25,20 @@ PROFILES = (
 )
 
 
+def decode_row(w):
+    r = dict(zip(ROW_FIELDS, w[:10], strict=True))
+    t = w[16:]
+    r.update(final=w[10:16], b=t[0], cold=t[1], iterations=t[2], origin=t[4],
+             edge=t[5:7], beam=t[7:9], seed=t[9:11], pre_tags=t[11:15], post_tags=t[15:19],
+             walker_pre=(t[19:27], t[27:35]), walker_post=(t[35:43], t[43:51]), stamps=t[51:57],
+             values=t[57:64], errors=t[64], ordered=t[65], backing=t[66:68], saved_tag=t[68:70],
+             primer=t[70], primer_address=t[71], fresh=t[72], prep=t[73:75], primer_read=t[75:77])
+    r["opening"] = [udelta(r["stamps"][2], edge) for edge in reversed(r["edge"])]
+    r["prep_age"] = udelta(r["stamps"][2], r["prep"][1])
+    r["primer_count"] = udelta(r["primer_read"][1], r["primer_read"][0])
+    return r
+
+
 def decode(raw):
     box = None
     if raw.startswith(b"ASMB"):
@@ -42,21 +56,13 @@ def decode(raw):
     p.update(mailbox=box, primers=words[20:25], h_after=words[25],
              video=(words[26:40], words[40:54]), rows=[])
     for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        r = dict(zip(ROW_FIELDS, w[:10], strict=True))
+        r = decode_row(w)
         visit, cell = divmod(i, 128)
         cell = 127 - cell if visit else cell
         expected = visit, cell // 4 % 4, cell // 16, cell // 2 % 2, cell % 2
         if tuple(r[key] for key in ROW_FIELDS[:5]) != expected:
             raise ValueError(f"incorrect FDH1 schedule at row {i}")
-        t = w[16:]
-        r.update(sequence=i, final=w[10:16], b=t[0], cold=t[1], iterations=t[2], origin=t[4],
-                 edge=t[5:7], beam=t[7:9], seed=t[9:11], pre_tags=t[11:15], post_tags=t[15:19],
-                 walker_pre=(t[19:27], t[27:35]), walker_post=(t[35:43], t[43:51]), stamps=t[51:57],
-                 values=t[57:64], errors=t[64], ordered=t[65], backing=t[66:68], saved_tag=t[68:70],
-                 primer=t[70], primer_address=t[71], fresh=t[72], prep=t[73:75], primer_read=t[75:77])
-        r["opening"] = [udelta(r["stamps"][2], edge) for edge in reversed(r["edge"])]
-        r["prep_age"] = udelta(r["stamps"][2], r["prep"][1])
-        r["primer_count"] = udelta(r["primer_read"][1], r["primer_read"][0])
+        r["sequence"] = i
         p["rows"].append(r)
     return p
 

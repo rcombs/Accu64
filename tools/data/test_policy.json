@@ -1428,6 +1428,7 @@
     {"id": 2446, "name": "cpu.first-dirty-pair-history (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2447, "name": "cpu.dirty-walk-recurrence (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2448, "name": "cpu.dcache-dense-word-origin (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2449, "name": "cpu.dirty-walk-line-crossing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2449, "name": "cpu.dirty-walk-line-crossing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2450, "name": "cpu.first-dirty-pair-vi-origin (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }

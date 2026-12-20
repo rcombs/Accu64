@@ -4,7 +4,10 @@
     .set push
     .set noreorder
     .set noat
-#ifdef IPD_HISTORY
+#ifdef IPD_HISTORY_ORIGIN
+    .section .rodata.first_dirty_pair_origin_image,"a",@progbits
+    .globl fdh_finish
+#elif defined(IPD_HISTORY)
     .section .rodata.first_dirty_pair_history_image,"a",@progbits
     .globl fdh_finish
 #elif defined(IPD_EXTRA_SLOT)
@@ -119,7 +122,9 @@ ipd_image:
     /* Warm all trace and witness lines before the beam anchor. The A
        then B read leaves the intended tag at the replacement index. */
     move    $t0,$s0
-#ifdef IPD_HISTORY
+#ifdef IPD_HISTORY_ORIGIN
+    addiu   $t1,$s0,(FDO_BYTES+15)&-16
+#elif defined(IPD_HISTORY)
     addiu   $t1,$s0,(FDH_BYTES+15)&-16
 #elif defined(IPD_LINE_CROSSING)
     addiu   $t1,$s0,(DLC_BYTES+15)&-16
@@ -132,7 +137,37 @@ ipd_image:
      nop
     lw      $t0,0($fp)
     lw      $t0,0($s3)
-#ifdef IPD_HISTORY
+#ifdef IPD_HISTORY_ORIGIN
+    /* Align preparation before loading A/B. No cache maintenance or
+       result publication runs between preparation and the first pair. */
+    lui     $t0,0xa440
+    lw      $v1,FDO_ANCHOR($s0)
+    addiu   $v1,$v1,-2
+    mfc0    $t3,$9
+    lw      $t2,16($t0)
+    andi    $t2,$t2,0x3fe
+    li      $t4,XDS_EDGE_LIMIT
+    addu    $t4,$t4,$t3
+.Lfdo_prep_edge:
+    mfc0    $t7,$9
+    lw      $t5,16($t0)
+    mfc0    $t6,$9
+    andi    $t5,$t5,0x3fe
+    subu    $t8,$t6,$t4
+    bgez    $t8,.Ltimeout
+     addiu  $t1,$t2,2
+    bne     $t5,$v1,.Lfdo_prep_next
+     nop
+    beq     $t5,$t1,.Lfdo_prep_found
+     nop
+.Lfdo_prep_next:
+    move    $t2,$t5
+    b       .Lfdo_prep_edge
+     move   $t3,$t7
+.Lfdo_prep_found:
+    sw      $t3,FDO_PREP_EDGE($s0)
+    sw      $t6,FDO_PREP_EDGE+4($s0)
+#elif defined(IPD_HISTORY)
     lw      $t3,FDH_FRESH($s0)
     bnez    $t3,.Lbefore_edge
      nop
@@ -146,7 +181,9 @@ ipd_image:
     andi    $t2,$t2,0x3fe
     li      $t4,XDS_EDGE_LIMIT
     addu    $t4,$t4,$t3
-#ifdef IPD_LINE_CROSSING
+#if defined(IPD_HISTORY_ORIGIN)
+    lw      $v1,FDO_ANCHOR($s0)
+#elif defined(IPD_LINE_CROSSING)
     lw      $v1,DLC_ANCHOR($s0)
 #endif
 .Ledge:
@@ -157,7 +194,7 @@ ipd_image:
     subu    $t8,$t6,$t4
     bgez    $t8,.Ltimeout
      addiu  $t1,$t2,2
-#ifdef IPD_LINE_CROSSING
+#if defined(IPD_HISTORY_ORIGIN) || defined(IPD_LINE_CROSSING)
     bne     $t5,$v1,.Lnext_edge
      nop
 #endif

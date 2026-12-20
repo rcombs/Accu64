@@ -40,19 +40,26 @@ _Static_assert(offsetof(struct fdh_work, primer_addr) == FDH_PRIMER_ADDR &&
     sizeof FDH_REPORT + 64 <= ACCU_probe_packet_BYTES,
     "FDH1 live image and packet layout");
 
+static unsigned fdh_build_cut(uint32_t body[IPD_PATCH_SLOTS], unsigned cut,
+                              const uint32_t *close, ptrdiff_t finish_slot)
+{
+    const unsigned store = ipd_build_body(body, 3, 0);
+    if (cut < FDH_ONE_CUT) {
+        const unsigned end = store + (cut == FDH_STORE_CUT ? 1 : 6);
+        memcpy(&body[end], close, 7 * sizeof *body);
+        /* Branch to the shared register-only publication path. */
+        body[end + 7] = 0x10000000u | ((finish_slot - end - 8) & 0xffff);
+        body[end + 8] = 0;
+    }
+    return store;
+}
+
 static void fdh_install(unsigned cut)
 {
     uint32_t body[IPD_PATCH_SLOTS] = {0};
-    const unsigned store = ipd_build_body(body, 3, 0);
+    const unsigned store = fdh_build_cut(body, cut, fdh_close, fdh_finish - fdh_body);
     FDH_REPORT.store = FDH_PC(fdh_body + store);
     FDH_REPORT.load = FDH_PC(fdh_body + store + 5);
-    if (cut < FDH_ONE_CUT) {
-        const unsigned end = store + (cut == FDH_STORE_CUT ? 1 : 6);
-        memcpy(&body[end], fdh_close, 7 * sizeof *body);
-        /* Branch to the shared register-only publication path. */
-        body[end + 7] = 0x10000000u | ((fdh_finish - (fdh_body + end + 8)) & 0xffff);
-        body[end + 8] = 0;
-    }
     accu_install_code((void *)FDH_PC(fdh_body), body, sizeof body);
 }
 
@@ -61,33 +68,10 @@ static bool fdh_empty(unsigned profile)
     return profile >= 6;
 }
 
-static void fdh_measure(struct fdh_row *r)
+static void fdh_validate(struct fdh_row *r)
 {
-    const uint32_t b = r->dirty ? IPD_B : IPD_B_HIT;
-    const unsigned primer = r->profile < FDH_PRIMERS ? r->profile : 0;
-    const bool fresh = r->profile == 5 || r->profile == 7;
-    initialize_line(IPD_A, XDS_A_SEED);
-    initialize_line(b, XDS_B_SEED);
-    initialize_line(IPD_HIT, XDS_HIT_WORD);
-    initialize_line(IPD_SPILL, GUARD);
-    ram(IPD_SPILL)[2] = XDS_HIT_WORD;
-    FDH_WORK = (struct fdh_work){
-        .pair = {.b = b, .iterations = r->cut == FDH_TWO_CUT ? 2 : 1,
-                 .origin = FDH_REPORT.origin, .phase = r->phase},
-        .primer_addr = fdh_primers[primer] | 0x20000000,
-        .fresh = fresh,
-    };
-    dma_barrier();
-    r->ri[0] = *ri;
-    const unsigned bad = ((unsigned (*)(struct fdh_work *))IPD_CODE)(&FDH_WORK);
-    r->ri[1] = *ri;
-    r->beam_after = vi[4];
-    r->live = FDH_WORK;
-    if (bad) {
-        r->flags |= BAD_BEAM;
-        return;
-    }
     const struct ipd_work *const w = &r->live.pair;
+    const bool fresh = r->live.fresh;
     const bool store_only = r->cut == FDH_STORE_CUT;
     if (!ipd_tags(w, r->dirty, store_only))
         r->flags |= BAD_TAG;
@@ -110,6 +94,28 @@ static void fdh_measure(struct fdh_row *r)
         r->flags |= BAD_BEAM;
     if (!(r->ri[0] & r->ri[1] & 0x20000) || ((r->ri[0] ^ r->ri[1]) & ~0x10000u))
         r->flags |= BAD_DEVICE;
+}
+
+static void fdh_measure(struct fdh_row *r)
+{
+    const unsigned primer = r->profile < FDH_PRIMERS ? r->profile : 0;
+    const uint32_t b = ipd_prepare_memory(r->dirty);
+    FDH_WORK = (struct fdh_work){
+        .pair = {.b = b, .iterations = r->cut == FDH_TWO_CUT ? 2 : 1,
+                 .origin = FDH_REPORT.origin, .phase = r->phase},
+        .primer_addr = fdh_primers[primer] | 0x20000000,
+        .fresh = r->profile == 5 || r->profile == 7,
+    };
+    dma_barrier();
+    r->ri[0] = *ri;
+    const unsigned bad = ((unsigned (*)(struct fdh_work *))IPD_CODE)(&FDH_WORK);
+    r->ri[1] = *ri;
+    r->beam_after = vi[4];
+    r->live = FDH_WORK;
+    if (bad)
+        r->flags |= BAD_BEAM;
+    else
+        fdh_validate(r);
 }
 
 static void fdh_sweep(void)

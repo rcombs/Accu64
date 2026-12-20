@@ -106,10 +106,10 @@ static bool wait_line(unsigned line)
     return false;
 }
 
-static bool configure_video_window(uint32_t *video, uint32_t v_start)
+static bool configure_video_origin(uint32_t *video, uint32_t v_start, uint32_t origin)
 {
     const uint32_t mode[VIDEO_WORDS] = {
-        0, (ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET) & 0x1fffffffu,
+        0, origin,
         320, 1023, 0, 0x03e52239, 525, 3093, 0x0c150c15, 0,
         0x03ff0000, 0x000e0204, 512, 1024,
     };
@@ -122,6 +122,11 @@ static bool configure_video_window(uint32_t *video, uint32_t v_start)
     for (unsigned i = 0; i < VIDEO_WORDS; ++i)
         video[i] = vi[i];
     return video[0] == 0x13016 && !video[9] && video[10] == v_start;
+}
+
+static bool configure_video_window(uint32_t *video, uint32_t v_start)
+{
+    return configure_video_origin(video, v_start, PhysicalAddr(ACCU_SCRATCH(timed_scanout)));
 }
 
 static bool configure_video(uint32_t *video)
@@ -457,6 +462,7 @@ static void cross_dirty_store(struct accu_result *result)
 #include "first_dirty_pair_history.inc"
 #include "dirty_walk_recurrence.inc"
 #include "dirty_walk_line.inc"
+#include "first_dirty_pair_origin.inc"
 
 ACCU_TEST_TABLE(accu_cross_dirty_store_tests) = {
     {ID, "cpu.cross-region-dirty-store-load (CPU clocks)", cross_dirty_store,
@@ -471,5 +477,7 @@ ACCU_TEST_TABLE(accu_cross_dirty_store_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {DLC_ID, "cpu.dirty-walk-line-crossing (CPU clocks)", dirty_walk_line,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2449},
+    {FDO_ID, "cpu.first-dirty-pair-vi-origin (CPU clocks)", first_dirty_pair_origin,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .expansion = true, .meta = &accu_meta_2450},
     {0},
 };
