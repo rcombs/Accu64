@@ -11323,7 +11323,8 @@ python3 -B tools/check_vi_refill_victim.py vrv1.bin --check --rows
 ### MWF1 mixed CPU walk with drained, frozen and live graphics
 
 Run `RUN 1586` and `RAW 1586` for the full sweep. Default #1587
-runs its compact live and frozen comparison. Both use a dedicated
+runs its compact live and frozen comparison at the existing +62 Count
+launch shift. Both use a dedicated
 overlay and the same warmed sampler in cache-pressure scratch.
 The 64-step walk executes one cached dependent word load and one
 call to a fixed 32-byte target per step. In the mixed case both
