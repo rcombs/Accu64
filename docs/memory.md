@@ -3551,6 +3551,57 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dsv1.z64 2455 1
 python3 -B tools/check_dcache_dirty_vertical.py --json mailbox.bin
 ```
 
+### Posted word admission after a dirty victim
+
+**#2464 DPA1** isolates DSV1's last allocating store and first
+dirty successor. The targets are physical `0x4063f0` and `0x406400`,
+with prepared victims at `0x4023f0` and `0x402400`. The uncached
+sink stays at `0x601dc0`. The copied, warmed worker starts at
+`0x801d0000`. The predecessor SW is at `0x801d02bc`, the seven
+posted slots start at the DSV1 address `0x801d02c8`, and the
+successor SW is at `0x801d02ec`.
+
+The seven slots contain zero to seven aligned word stores and
+NOPs. At three, four and five stores, additional arms shift one or
+two NOPs from after the stores to before them. The predecessor
+victim is clean or dirty and the successor victim is always dirty.
+The same two Count brackets separate posted-store admission from
+the first successor allocation. Adjacent MFC0 pairs recover the
+half-Count at boundary stamps, so each interval is reported in CPU
+clocks. The six CPU phase classes use Count modulo three and the
+observed half. The packet also keeps the raw RI and beam brackets
+for comparing openings.
+
+Every visit uses closed H_START and an empty vertical window with
+normal refresh, AI idle and the other DMA engines quiet. A rising
+RI bank edge anchors the Count-only opening so the full reciprocal
+matrix can run in Default without waiting for a specific half-line
+on each visit. The timed stamps stay in registers through the
+successor, and tag, backing, payload and guard checks follow the
+timed window. The ROM scores the absolute intervals and the
+dirty-minus-clean difference after subtracting each victim's
+matched zero-store control. The decoder also reports signed
+adjacent-length and leading-slot contrasts.
+
+The outgoing write buffer and dirty replacement rules motivate
+timing both windows. The source of the measured stalls within the
+RDRAM transaction remains unresolved.
+[VR4300 User's Manual §4.9](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=120) ·
+[§11.3.2](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=280) ·
+[§§12.5.3–12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=304) ·
+[Matched DPC-phase control #1514](rdp.md#cpu-posted-stores-at-matched-dpc-phases)
+
+`RUN 2464` and `RAW 2464` run and export the same 336-visit matrix
+over USB. The cold mailbox also exports the exact same layout.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpa1.z64 2464
+python3 -B tools/scope_mailbox.py extract mailbox.bin dpa1.bin --rom dpa1.z64
+python3 -B tools/check_dcache_posted_admission.py --json dpa1.bin
+```
+
+[Original-console qualification](qualification/memory.md#dpa1-posted-word-admission-after-a-dirty-victim)
+
 ## Mixed store allocations on a short record stream
 
 OMS1 (**#2430**) starts at physical `0x1bc120` and advances
