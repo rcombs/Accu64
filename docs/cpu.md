@@ -3401,3 +3401,5 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dsc1.z64 2452 1
 python3 -B tools/scope_mailbox.py extract mailbox.bin dsc1.bin --rom dsc1.z64
 python3 -B tools/check_icache_sequential_crossing.py --json dsc1.bin
 ```
+
+[Original-console qualification](qualification/cpu.md#dsc1-demand-and-sequential-i-cache-refill)

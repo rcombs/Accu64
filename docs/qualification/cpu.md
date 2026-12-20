@@ -4768,3 +4768,66 @@ replay and all 96 full-profile visits pass. Standalone Default
 DWO1 takes 182.675 ms through its USB test-end marker. The host
 suite runs 180 tests with 10 optional skips. This release also
 qualifies the [VI-plus-AI offer-phase repair](contention.md#vi-and-ai-offer-phase).
+## DSC1 demand and sequential I-cache refill
+
+[DSC1 (#2452)](../cpu.md#i-cache-demand-followed-by-a-sequential-line-crossing)
+retains the IVP1 caller geometry and observes the whole path across two
+adjacent 32-byte lines. All four visits in a contrast share an actual
+CPU half-Count residue modulo six cycles and an intersecting opening
+age from the line edge. The packet retains the actual beam line and RI
+samples for each member.
+
+The resident interval is nine CPU cycles. The byte-0 control keeps its
+follower tag unchanged, even when the demand line is cold. An isolated
+demand adds 43 cycles after the target-page prime or 50–51 after the
+adjacent-page prime. Invalid and conflicting demand indices share
+these bands.
+
+| Entry | Prime | Isolated follower cost | Follower after demand | Pair minus both isolated costs |
+| ---: | --- | ---: | ---: | ---: |
+| 24 | Target page | 43–44 | 43 | −1…0 |
+| 28 | Target page | 43–44 | 43–44 | −1…+1 |
+| 24 | Adjacent page | 50–51 | 43 | −8…−7 |
+| 28 | Adjacent page | 51 | 43–44 | −8…−7 |
+
+These CPU-cycle bands hold for both vertical windows with H_START zero.
+The sequential cost is consistent with a second refill receiving
+same-page service. The CPU endpoint brackets leave SysAD grant
+timestamps unresolved. With an empty V window the target-page prime sometimes
+returns in 17–18 Count against 21–22 Count on the other arms. The decoder
+matches actual demand openings after that read.
+
+Two independent NTSC SummerCart64 direct boots each pass all 864 visits
+and supply all 48 signed cohorts. The demand openings span +823…+863 CP0
+Count from the recorded line edge. The full mailbox ROM SHA-256 is
+`4a145416845b21828a97af1a1b1500155d7c36dc7a7f3d47eb4693a197ab7702`.
+The two packet SHA-256 values are
+`a54bc3fa5a8f66bc2c82f45e021e42094e343e7a968aac46c39aa5b36e1671c4`
+and `29d2133e5f56993286dd3930cacc7843d4e9377f211bd5d508bdc187b118a9f8`.
+
+Reference lock `90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+runs the exact same mailbox ROM. Both engines pass all tag, beam, and
+marker guards and give zero for the adjacent-page interaction. Ares
+charges the follower 43 cycles alone or after a demand miss. Mupen
+charges 44 in both conditions. The in-ROM grade flags the calibrated
+timing differences in both builds. The archive contains the joint
+comparisons, native component identities, and exact addressed handoff
+revision `2090d477f00a08b3ca0ea211658143dba7468fc8bc26bdc2737f0e53bd1c6d16`.
+
+The landing ROM SHA-256 is
+`098fb6dacb9e22f6fb3d56ac4596bc66d683ca2c035086338ef9552de4cb0e5d`.
+Cold Default and warm ALL each passed 1,427 rows with 257 expected
+skips and all existing verdicts preserved. The reordered DSC1, IVP1,
+closed-line refill and controller control passed. Standalone DSC1
+passed 432 visits in 165.928 ms from USB dispatch to test end.
+The original IVP1 run passed all 288 visits. Host checks ran 180 tests
+with ten optional skips.
+
+The matched quartets share timing relative to their respective
+half-line edges. The visits use separate half-lines within the same
+programmed vertical treatment. A full visit measures one demand and
+at most one sequential follower. The archive retains the six-phase
+matrix and the compact Default run.
+
+Artifacts and the signed per-visit comparisons are under
+`Accu64Validation/runs/4a145416845b21828a97af1a1b1500155d7c36dc7a7f3d47eb4693a197ab7702/`.
