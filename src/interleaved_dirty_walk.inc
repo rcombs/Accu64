@@ -194,27 +194,20 @@ static bool ipd_backing(const struct ipd_work *w, uint32_t final[6], bool dirty,
     return true;
 }
 
-static void ipd_measure(struct ipd_row *r, unsigned iterations, uint32_t origin)
+static uint32_t ipd_prepare_memory(bool dirty)
 {
-    const bool dirty = r->mode & IPD_DIRTY;
     const uint32_t b = dirty ? IPD_B : IPD_B_HIT;
     initialize_line(IPD_A, XDS_A_SEED);
     initialize_line(b, XDS_B_SEED);
     initialize_line(IPD_HIT, XDS_HIT_WORD);
     initialize_line(IPD_SPILL, GUARD);
     ram(IPD_SPILL)[2] = XDS_HIT_WORD;
-    IPD_WORK = (struct ipd_work){.b = b, .cold = !!(r->mode & IPD_WALK),
-        .iterations = iterations, .origin = origin, .phase = r->phase};
-    dma_barrier();
-    r->ri[0] = *ri;
-    const unsigned bad = ((unsigned (*)(struct ipd_work *))IPD_CODE)(&IPD_WORK);
-    r->ri[1] = *ri;
-    r->beam_after = vi[4];
-    r->live = IPD_WORK;
-    if (bad) {
-        r->flags |= BAD_BEAM;
-        return;
-    }
+    return b;
+}
+
+static void ipd_validate(struct ipd_row *r, unsigned gate)
+{
+    const bool dirty = r->mode & IPD_DIRTY;
     const struct ipd_work *const w = &r->live;
     if (!ipd_tags(w, dirty, false))
         r->flags |= BAD_TAG;
@@ -226,10 +219,27 @@ static void ipd_measure(struct ipd_row *r, unsigned iterations, uint32_t origin)
         r->flags |= BAD_STAMP;
     const uint32_t age = w->stamp[2] - w->edge[1];
     if (w->beam[1] != w->beam[0] + 2 || w->edge[1] - w->edge[0] > 150 ||
-        age < IPD_EDGE_AGE || age > IPD_EDGE_AGE + 180)
+        age < gate || age > gate + 180)
         r->flags |= BAD_BEAM;
     if (!(r->ri[0] & r->ri[1] & 0x20000) || ((r->ri[0] ^ r->ri[1]) & ~0x10000u))
         r->flags |= BAD_DEVICE;
+}
+
+static void ipd_measure(struct ipd_row *r, unsigned iterations, uint32_t origin)
+{
+    const uint32_t b = ipd_prepare_memory(r->mode & IPD_DIRTY);
+    IPD_WORK = (struct ipd_work){.b = b, .cold = !!(r->mode & IPD_WALK),
+        .iterations = iterations, .origin = origin, .phase = r->phase};
+    dma_barrier();
+    r->ri[0] = *ri;
+    const unsigned bad = ((unsigned (*)(struct ipd_work *))IPD_CODE)(&IPD_WORK);
+    r->ri[1] = *ri;
+    r->beam_after = vi[4];
+    r->live = IPD_WORK;
+    if (bad)
+        r->flags |= BAD_BEAM;
+    else
+        ipd_validate(r, IPD_EDGE_AGE);
 }
 
 static void ipd_sweep(void)

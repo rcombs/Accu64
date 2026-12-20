@@ -9,6 +9,8 @@
     .globl fdh_finish
 #elif defined(IPD_EXTRA_SLOT)
     .section .rodata.dirty_walk_recurrence_image,"a",@progbits
+#elif defined(IPD_LINE_CROSSING)
+    .section .rodata.dirty_walk_line_image,"a",@progbits
 #else
     .section .rodata.interleaved_dirty_walk_image,"a",@progbits
 #endif
@@ -119,6 +121,8 @@ ipd_image:
     move    $t0,$s0
 #ifdef IPD_HISTORY
     addiu   $t1,$s0,(FDH_BYTES+15)&-16
+#elif defined(IPD_LINE_CROSSING)
+    addiu   $t1,$s0,(DLC_BYTES+15)&-16
 #else
     addiu   $t1,$s0,(IPD_BYTES+15)&-16
 #endif
@@ -142,6 +146,9 @@ ipd_image:
     andi    $t2,$t2,0x3fe
     li      $t4,XDS_EDGE_LIMIT
     addu    $t4,$t4,$t3
+#ifdef IPD_LINE_CROSSING
+    lw      $v1,DLC_ANCHOR($s0)
+#endif
 .Ledge:
     mfc0    $t7,$9
     lw      $t5,16($t0)
@@ -150,8 +157,13 @@ ipd_image:
     subu    $t8,$t6,$t4
     bgez    $t8,.Ltimeout
      addiu  $t1,$t2,2
+#ifdef IPD_LINE_CROSSING
+    bne     $t5,$v1,.Lnext_edge
+     nop
+#endif
     beq     $t5,$t1,.Lfound
      nop
+.Lnext_edge:
     move    $t2,$t5
     b       .Ledge
      move   $t3,$t7
@@ -171,7 +183,12 @@ ipd_image:
 .Lafter_prepare:
     lw      $t6,IPD_EDGE+4($s0)
 #endif
+#ifdef IPD_LINE_CROSSING
+    lw      $t4,DLC_AGE($s0)
+    addu    $t6,$t6,$t4
+#else
     addiu   $t6,$t6,IPD_EDGE_AGE
+#endif
 1:  mfc0    $t4,$9
     subu    $t4,$t4,$t6
     bltz    $t4,1b
@@ -251,6 +268,16 @@ fdh_finish:
     sync
     mfc0    $t3,$9
     sw      $t3,IPD_ORDER($s0)
+#ifdef IPD_LINE_CROSSING
+    /* The measured body and SYNC are complete before this VI read. */
+    lui     $t4,0xa440
+    mfc0    $t5,$9
+    lw      $t6,16($t4)
+    mfc0    $t7,$9
+    sw      $t5,DLC_AFTER($s0)
+    sw      $t6,DLC_AFTER+4($s0)
+    sw      $t7,DLC_AFTER+8($s0)
+#endif
     tag $s1,IPD_POSTTAG
     tag $s2,IPD_POSTTAG+4
     tag $s3,IPD_POSTTAG+8
@@ -288,7 +315,7 @@ fdh_finish:
     .balign 32
 ipd_end:
 
-#if !defined(IPD_HISTORY) && !defined(IPD_EXTRA_SLOT)
+#if !defined(IPD_HISTORY) && !defined(IPD_EXTRA_SLOT) && !defined(IPD_LINE_CROSSING)
     /* The overlay sorter places this marker after the measured code
        and its C caller. The guest checks the low-memory pages against it. */
     .section .rodata.accu64.after_scopes.final.999.ipd_limit,"a",@progbits

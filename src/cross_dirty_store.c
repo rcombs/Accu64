@@ -456,6 +456,7 @@ static void cross_dirty_store(struct accu_result *result)
 #include "interleaved_dirty_walk.inc"
 #include "first_dirty_pair_history.inc"
 #include "dirty_walk_recurrence.inc"
+#include "dirty_walk_line.inc"
 
 ACCU_TEST_TABLE(accu_cross_dirty_store_tests) = {
     {ID, "cpu.cross-region-dirty-store-load (CPU clocks)", cross_dirty_store,
@@ -468,5 +469,7 @@ ACCU_TEST_TABLE(accu_cross_dirty_store_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {DWR_ID, "cpu.dirty-walk-recurrence (CPU clocks)", dirty_walk_recurrence,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {DLC_ID, "cpu.dirty-walk-line-crossing (CPU clocks)", dirty_walk_line,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2449},
     {0},
 };
