@@ -2312,6 +2312,73 @@ two raw console packets, preflight, native receipts and full landing
 captures are retained under the scoped ROM hash in Accu64Validation.
 [Fixture and decoder](../rdp.md#retained-0f-depth-alignment-and-draw-cadence)
 
+### Retained 0F depth span boundaries
+
+RZB1 (#2480 parameter 1) runs 352 visits with eight repeated straight
+spans as its main comparison. Each geometry has separate terminal
+CURRENT and raw MI.DP observations in both orders and both placements.
+The color and depth checks verify every covered pixel, including the
+last pixel of the one-pixel endpoint steps. The existing sloping
+reference and the new aligned straight span use the same
+1/2/8/16-draw series.
+
+With the left edge at byte phase 0, moving the geometric right edge
+from one pixel short to exactly on either boundary adds time while
+the number of covered 64-bit words stays fixed. Moving one pixel
+beyond it adds a covered word. The equal-width phase-32 span crosses
+an additional 64-byte boundary relative to phase 0 and finishes
+slightly earlier. The phase-8 span crosses an additional 32-byte
+boundary relative to phase 32 and finishes later. These comparisons
+constrain a model that prices crossings by geometric phase. They
+leave the individual color and depth contributions unresolved.
+
+The signed contrasts below use phase-matched visits from the two
+qualified cold SummerCart64 boots. Each figure is in Count for the
+eight-draw list.
+
+| Equal-width contrast | Shared CURRENT | Shared MI.DP | Split CURRENT | Split MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| Phase 32 minus phase 0 | −270…−49 | −393…−185 | −335…−112 | −327…−183 |
+| Phase 8 minus phase 32 | +3,249…+3,469 | +4,408…+4,553 | +1,074…+1,296 | +1,335…+1,479 |
+
+At phase 0 on the shared placement, moving to the exact 32-byte
+edge adds +3,897…+4,167 Count to raw MI.DP. The exact 64-byte edge
+adds +9,976…+10,122 relative to its own one-pixel-short control.
+At phase 32, stepping the pitch to 520 bytes adds +3,320…+3,464
+Count to shared raw MI.DP.
+
+The original two-scout calibration rejected one scored full boot.
+All functional checks and all 176 MI.DP timing intervals passed.
+Twenty-five absolute CURRENT intervals missed. The largest miss
+was on the 16-draw aligned shared arm, which reached END six
+64-Count polls later. The START and END offer brackets intersect,
+and the independent MI.DP visits for that arm stay within one poll.
+The underlying CURRENT phase is unresolved. The four prequalification
+packets define the CURRENT bands, with one poll of margin per endpoint.
+The raw MI.DP bands and the three-visit Default grade retain the
+original two-scout calibration. RZA1 retains its original grade and
+the warm comparison reports signed CURRENT observations against
+both of its original cold boots.
+
+Both cold scored boots passed 352/352 visits on exact scope ROM
+`06126ecfb0a343a55c2c791104fe849228027b8e3d51796aec15e809cf1f2ee7`.
+All launch brackets intersect across boots. Three raw CURRENT brackets
+were disjoint and all independent MI.DP brackets overlap. The warm
+RZA1 full and compact checks passed between compact RZB1 visits.
+The three-visit NTSC Expansion Pak Default check took 189.595 ms
+from USB RUN to test end. The cold compact mailbox passed as well.
+
+Pinned Mupen completed 352/352 visits and overlapped eight hardware
+timing brackets on each boot. Pinned ares completed the three compact
+visits after the full scout reached the packet driver's timeout. Both
+native runs preserve the data guards. Their shared phase-8 minus
+phase-32 raw MI.DP contrasts are −65…+65 and −76…+76 Count respectively.
+The Accu64Validation archive under the scoped ROM hash contains the
+exact request, original and revised calibration data, launch brackets,
+component receipts, and signed comparisons.
+
+[Fixture and decoder](../rdp.md#retained-0f-depth-span-boundaries)
+
 ## Visible graphics yield with mapped work unread
 
 ID 1158 matched on two independent cold SummerCart64 direct NTSC

@@ -3210,6 +3210,52 @@ python3 -B tools/check_rdp_retained_z.py cold-a.bin --reference cold-b.bin --jso
 
 [Console qualification](qualification/graphics-scheduling.md#retained-0f-depth-alignment-and-draw-cadence)
 
+#### Retained 0F depth span boundaries
+
+**#2480 RZB1** uses RZA1's resident texture, shaded 0F mode
+`EF882C3F 00552078`, decreasing all-pass Z, surface bases and
+two pinned END offers. It holds H_START at zero with AA0 running
+and takes independent terminal CURRENT and raw MI.DP timestamps.
+The same sampler and Count brackets serve both tests.
+
+The main matrix draws eight identical 32-row spans. Their left
+edges are at byte phases 0, 8, 24, 32 and 56 modulo 64 in
+both RGBA16 and Z. For each left edge it sets the right edge just
+before, exactly at and one pixel beyond a 32-byte or 64-byte
+boundary. The two endpoint groups sit in the next 64-byte block.
+The upper minor edge has zero slope in the same 0F command slots.
+Every visible color and depth pixel and the surrounding clear
+pixels are checked, including the two halves of a partially
+covered 32-bit word.
+
+The equal-width arms fix the span at 32 pixels. Phase 0 and phase
+32 both touch eight 64-bit words and cross one 32-byte boundary
+per row. Phase 32 crosses a 64-byte boundary as well. Phase 8
+adds a 32-byte boundary relative to phase 32 with the same count
+of 64-byte crossings. Two controls step the pitch from 512 to
+520 bytes, rotating the phase by 8 bytes per row. The original
+sloping shape A and the aligned straight span retain the 1/2/8/16
+draw series. Each full arm runs in both orders, on the shared
+and split placements, with the same independent timing observers.
+The two planes share the same geometric phase. Color stays at
+`0x1bb820`. The depth base is `0x1cc020` for shared placement
+and `0x3cc020` for split placement.
+
+The Default row uses one forward set of three equal-width shared
+arms with the independent DP interrupt observer. It checks the
+absolute interrupt intervals and the two signed crossing contrasts.
+
+[RDP Command Summary, Triangle Commands](https://hcs64.com/files/RDP_COMMANDS.pdf#page=12) ·
+[Image alignment and Z format](https://jrra.zone/n64/doc/pro-man/pro15/15-05.htm)
+
+```sh
+# USB: RUN 2480 00000001, then RAW 2480
+python3 -B tools/scope_mailbox.py select accu64.z64 rzb1.z64 2480 1
+python3 -B tools/check_rdp_retained_z_boundaries.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Console qualification](qualification/graphics-scheduling.md#retained-0f-depth-span-boundaries)
+
 #### Long mapped RDP tail after final SP
 
 ID 1485 uses the same VI settle,
