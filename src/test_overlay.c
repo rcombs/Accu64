@@ -94,7 +94,7 @@ static bool load_overlay(unsigned group)
     return true;
 }
 
-accu_test_fn accu_overlay_test(const struct accu_test *test)
+static const struct accu_test *overlay_test(const struct accu_test *test)
 {
     const unsigned group = test->overlay;
     if (!group || group > ACCU_OVERLAY_GROUPS || (group != loaded_group && !load_overlay(group)))
@@ -104,9 +104,28 @@ accu_test_fn accu_overlay_test(const struct accu_test *test)
         const struct accu_test *const tests = overlay_table(table);
         for (unsigned j = 0; j < table->count; ++j)
             if (tests[j].id == test->id)
-                return tests[j].run;
+                return &tests[j];
     }
     return NULL;
+}
+
+accu_test_fn accu_overlay_test(const struct accu_test *test)
+{
+    const struct accu_test *entry = overlay_test(test);
+    return entry ? entry->run : NULL;
+}
+
+bool accu_test_emit(const struct accu_test *test, const struct accu_result *result,
+                    struct text_chunk *chunk, accu_text_line line)
+{
+    if (test->flags & ACCU_TEST_OVERLAY_EMIT) {
+        test = overlay_test(test);
+        if (!test || !test->emit)
+            return false;
+    }
+    if (test->emit)
+        test->emit(test->id, result, chunk, line);
+    return true;
 }
 
 uint32_t accu_overlay_rom_span(const void *bytes, size_t size)

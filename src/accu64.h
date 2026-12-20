@@ -38,6 +38,7 @@ enum accu_test_flags {
     ACCU_TEST_PREPARE_VI = 1u << 7,
     ACCU_TEST_RETAINED_TRACE = 1u << 8,
     ACCU_TEST_CADENCE_TRACE = 1u << 9,
+    ACCU_TEST_OVERLAY_EMIT = 1u << 10, /* Set in the generated resident catalog. */
 };
 
 struct accu_test {
@@ -48,7 +49,7 @@ struct accu_test {
     bool on_demand; /* Requires explicit selection; excluded from ALL and FAST. */
     bool expansion; /* Requires RDRAM above the base four MiB. */
     uint8_t overlay; /* Zero for resident code, otherwise a ROM overlay ID. */
-    accu_emit_fn emit; /* Optional resident diagnostic reporter; never measures hardware. */
+    accu_emit_fn emit; /* Optional diagnostic reporter; never measures hardware. */
     const struct accu_run_schema *options; /* Optional resident parameter form. */
     uint32_t flags;
     const struct accu_test_meta *meta;

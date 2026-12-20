@@ -54,7 +54,8 @@ _Static_assert(sizeof LIVE <= ACCU_cache_pressure_live_BYTES && VCS_BYTES <= ACC
                "VCS1 sampler and raw packet layout");
 ACCU_SCRATCH_BEFORE(cache_pressure_code, cache_pressure_live);
 
-extern const uint32_t accu_vi_compare_sample_image[], accu_vi_compare_sample_opcodes[2];
+/* These assembly labels are in the overlay, outside the small-data area. */
+extern const uint32_t accu_vi_compare_sample_image[], accu_vi_compare_sample_opcodes[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const mask = (void *)0xa430000cu;
 static volatile const uint32_t *const pending = (void *)0xa4300008u;

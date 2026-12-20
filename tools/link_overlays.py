@@ -198,8 +198,9 @@ def generate(objects, groups):
     roots = {(obj, index) for obj, index in sections
              if len(owners[obj, index]) != 1 or obj.sections[index].flags & SHF_WRITE
              or not obj.names[index].startswith((".text", ".rodata", ".rdata"))}
-    # Reporters and parameter schemas are used after other overlays have
-    # replaced the test code. Keep their full dependency graphs resident.
+    # Selectors and parameter forms are used before an overlay is loaded.
+    # Reporters are resolved through the loaded test descriptor instead.
+    emit_roots = set()
     for group_tables in tables.values():
         for _, obj, table in group_tables:
             for offset, (symbol_index, _) in obj.relocations[table.section].items():
@@ -208,8 +209,10 @@ def generate(objects, groups):
                     if metadata is None:
                         raise ValueError(f"{obj.path}: unresolved test metadata")
                     metadata_obj, symbol = metadata
-                    roots.add((metadata_obj, symbol.section))
+                    (emit_roots if offset % DESCRIPTOR_SIZE == 16 else roots).add(
+                        (metadata_obj, symbol.section))
     resident = closure(roots, edges)
+    moved_reports = closure(emit_roots, edges) - resident
     members = defaultdict(list)
     for obj, index in sections:
         if (obj, index) not in resident:
@@ -218,7 +221,6 @@ def generate(objects, groups):
     linker = ['#include "test_overlay.h"', "SECTIONS {"]
     catalog = ['#include "accu64.h"']
     outputs = []
-    emit_declarations = set()
     option_declarations = set()
     meta_declarations = set()
     for group_id, (group, group_tables) in enumerate(tables.items(), 1):
@@ -253,17 +255,12 @@ def generate(objects, groups):
                     raise ValueError(f"{name}: test {test_id} entry {run_obj.names[run.section]} is resident")
                 if owners[run_obj, run.section] != {group}:
                     raise ValueError(f"{name}: test {test_id} entry belongs to another overlay")
-                emit_name = "NULL"
+                emit_flag = ""
                 if offset + 16 in relocation:
                     emit_symbol, emit_kind = relocation[offset + 16]
-                    emit_obj, emitter = target(obj, emit_symbol)
-                    if emit_kind != R_MIPS_32 or not emitter.info >> 4:
-                        raise ValueError(f"{name}: test {test_id} emitter must be global")
-                    emit_name = emitter.name
-                    if emit_name not in emit_declarations:
-                        catalog.insert(1, f"extern void {emit_name}(unsigned, const struct accu_result *, "
-                                          "struct text_chunk *, accu_text_line);")
-                        emit_declarations.add(emit_name)
+                    if emit_kind != R_MIPS_32:
+                        raise ValueError(f"{name}: test {test_id} emitter must be a function pointer")
+                    emit_flag = " | ACCU_TEST_OVERLAY_EMIT"
                 options_name = "NULL"
                 if offset + 20 in relocation:
                     options_symbol, options_kind = relocation[offset + 20]
@@ -288,7 +285,8 @@ def generate(objects, groups):
                         meta_declarations.add(meta.name)
                 flags, = unpack_from(">I", data, offset + 24)
                 catalog.append(f"    {{{test_id}, {json.dumps(test_name)}, NULL, "
-                               f"{observation}, {on_demand}, {expansion}, {group_id}, {emit_name}, {options_name}, {flags}u, {meta_name}}},")
+                               f"{observation}, {on_demand}, {expansion}, {group_id}, NULL, "
+                               f"{options_name}, {flags}u{emit_flag}, {meta_name}}},")
             catalog += ["    {0},", "};"]
         for obj, index in members[group]:
             if (obj, index) in table_sections:
@@ -300,13 +298,18 @@ def generate(objects, groups):
             if row["table"] in names:
                 for rule in row["placements"]:
                     if rule not in rules: rules.append(rule)
-        ordered = sorted(members[group], key=lambda member: section_order(member, rules))
+        # Append relocated reporters after the existing overlay sections so
+        # adding a diagnostic cannot shift the timed bodies in this group.
+        ordered = sorted(members[group],
+                         key=lambda member: (member in moved_reports, section_order(member, rules)))
         placed = set()
         for obj, index in ordered:
             if (obj, index) in table_sections: continue
             rank = section_order((obj,index), rules)
             for number, rule in enumerate(rules):
-                if rule["object"] or rule["section"] or rule["rank"] != rank or number in placed: continue
+                if ((obj, index) in moved_reports or rule["object"] or rule["section"]
+                        or rule["rank"] != rank or number in placed):
+                    continue
                 for key in ("end_symbol", "start_symbol"):
                     if rule[key] and not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", rule[key]):
                         raise ValueError("invalid placement symbol")

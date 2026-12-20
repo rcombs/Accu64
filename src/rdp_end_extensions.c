@@ -3522,7 +3522,7 @@ static void dma512_count_arm(struct accu_result *result, unsigned arm)
 DMA512_COUNT_CASES(DMA512_COUNT_FN)
 #undef DMA512_COUNT_FN
 
-void accu_rdp_end_extensions_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
+static void accu_rdp_end_extensions_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 void accu_rdp_report(unsigned, const struct accu_result *, struct text_chunk *, accu_text_line);
 
 static const struct accu_parameter_range ranges_1156[] = {
@@ -3588,13 +3588,13 @@ const struct accu_test_meta accu_meta_1163 = {
 };
 
 ACCU_TEST_TABLE(accu_dma512_count_tests) = {
-    {RSP_DMA_512_COUNT_FIRST + 0, "sp512." "nop" ".count", dma512_count_0, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
-    {RSP_DMA_512_COUNT_FIRST + 1, "sp512." "rr-a" ".count", dma512_count_1, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
-    {RSP_DMA_512_COUNT_FIRST + 2, "sp512." "rw-a" ".count", dma512_count_2, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
-    {RSP_DMA_512_COUNT_FIRST + 3, "sp512." "rr-b" ".count", dma512_count_3, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
-    {RSP_DMA_512_COUNT_FIRST + 4, "sp512." "rw-b" ".count", dma512_count_4, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
-    {RSP_DMA_512_COUNT_FIRST + 5, "sp512." "rr-split" ".count", dma512_count_5, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
-    {RSP_DMA_512_COUNT_FIRST + 6, "sp512." "rw-split" ".count", dma512_count_6, 1, .emit = accu_rdp_end_extensions_report, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 0, "sp512." "nop" ".count", dma512_count_0, 1, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 1, "sp512." "rr-a" ".count", dma512_count_1, 1, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 2, "sp512." "rw-a" ".count", dma512_count_2, 1, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 3, "sp512." "rr-b" ".count", dma512_count_3, 1, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 4, "sp512." "rw-b" ".count", dma512_count_4, 1, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 5, "sp512." "rr-split" ".count", dma512_count_5, 1, .flags = ACCU_TEST_QUIET},
+    {RSP_DMA_512_COUNT_FIRST + 6, "sp512." "rw-split" ".count", dma512_count_6, 1, .flags = ACCU_TEST_QUIET},
     {0},
 };
 
@@ -5771,7 +5771,7 @@ ACCU_TEST_TABLE(accu_rdp_end_issue_tests) = {
     {0},
 };
 
-void accu_rdp_end_extensions_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
+static void accu_rdp_end_extensions_report(unsigned id, const struct accu_result *r, struct text_chunk *chunk, accu_text_line line)
 {
     if (r->kind == ACCU_SKIPPED || r->kind == ACCU_PENDING)
         return;

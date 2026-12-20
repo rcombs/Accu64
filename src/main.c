@@ -530,13 +530,21 @@ static void emit_result_text(void *context, struct text_chunk *chunk, accu_text_
          row->test->id, (unsigned)get_tv_type(), accu_kind_name(r->kind), r->value, r->lower, r->upper);
 }
 
+static __attribute__((noinline)) void emit_diagnostics(const struct accu_row *row,
+                                                       struct text_chunk *chunk, accu_text_line line)
+{
+    if (!accu_test_emit(row->test, &row->result, chunk, line))
+        line(chunk, "ACCU64/1 ERROR diagnostic overlay load failed for test %u (group %u)\n",
+             row->test->id, row->test->overlay);
+}
+
 static void emit_test_text(void *context, struct text_chunk *chunk, accu_text_line line)
 {
     const struct accu_row *row = context;
     const struct accu_result *r = &row->result;
     emit_result_text(context, chunk, line);
-    if (row->test->emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
-        row->test->emit(row->test->id, r, chunk, line);
+    if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
+        emit_diagnostics(row, chunk, line);
 }
 
 static void flush_text(struct text_chunk *chunk)
@@ -794,8 +802,8 @@ static void publish(void)
                       id, accu_kind_name(r->kind),
                       r->value, r->lower, r->upper, test->name);
         }
-        if (test->emit && id == diagnostic_id)
-            test->emit(id, r, &chunk, text_line);
+        if (id == diagnostic_id)
+            emit_diagnostics(&rows[i], &chunk, text_line);
     }
     text_line(&chunk, "ACCU64/1 END %" PRIu32 "\n", generation);
     flush_text(&chunk);
@@ -1628,7 +1636,6 @@ static __attribute__((noinline)) void run_visit_trace(unsigned index)
     struct accu_row *const row = &rows[index];
     const struct accu_result saved = row->result;
     const unsigned id = row->test->id;
-    const accu_emit_fn emit = row->test->emit;
     struct optical_text_chunk trace = {.data = action->buffer, .capacity = action->capacity};
     struct text_chunk *const chunk = &trace.chunk;
 
@@ -1642,8 +1649,8 @@ static __attribute__((noinline)) void run_visit_trace(unsigned index)
         optical_text_line(chunk, "ACCU64/1 %s %u %u %s %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
                           action->result_tag, id, visit, accu_kind_name(r->kind),
                           (uint32_t)r->value, (uint32_t)r->lower, (uint32_t)r->upper);
-        if (emit && r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
-            emit(id, r, chunk, optical_text_line);
+        if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING)
+            emit_diagnostics(row, chunk, optical_text_line);
     }
     action->select(0);
     row->result = saved;

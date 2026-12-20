@@ -56,7 +56,7 @@ class OverlayCatalogTests(unittest.TestCase):
         self.assertNotIn("fixture.o(.rodata.metadata)", linker)
         self.assertNotIn("fixture.o(.rodata.service)", linker)
         self.assertIn("extern const struct accu_test_meta fixture_meta;", catalog)
-        self.assertIn("NULL, 7u, &fixture_meta}", catalog)
+        self.assertIn("NULL, 7u | ACCU_TEST_OVERLAY_EMIT, &fixture_meta}", catalog)
 
     def test_generated_stack_and_service_index_deduplicates_table_metadata(self):
         obj = self.with_metadata()
@@ -122,22 +122,23 @@ class OverlayCatalogTests(unittest.TestCase):
                 generate([obj], {"sample":["fixture_tests"]})
             obj.symbols.pop()
 
-    def test_reporter_and_schema_dependencies_remain_resident(self):
+    def test_reporter_moves_into_overlay_after_the_test_body(self):
         linker, catalog = generate([FixtureObject()], {"sample": ["fixture_tests"]})
         self.assertIn("fixture.o(.text.measure)", linker)
         self.assertIn("KEEP(fixture.o(.rodata.accu64.tests.fixture_tests))", linker)
         for name in ("schema", "choices", "field_label"):
             self.assertNotIn(f"fixture.o(.rodata.{name})", linker)
-        self.assertNotIn("fixture.o(.text.report)", linker)
+        self.assertIn("fixture.o(.text.report)", linker)
+        self.assertLess(linker.index("fixture.o(.text.measure)"), linker.index("fixture.o(.text.report)"))
         self.assertIn("extern const struct accu_run_schema fixture_options;", catalog)
-        self.assertIn("1, report, &fixture_options, 7u, NULL}", catalog)
+        self.assertIn("1, NULL, &fixture_options, 7u | ACCU_TEST_OVERLAY_EMIT, NULL}", catalog)
 
     def test_optional_schema_does_not_need_a_parallel_registry(self):
         obj = FixtureObject()
         del obj.relocations[1][20]
         _, catalog = generate([obj], {"sample": ["fixture_tests"]})
         self.assertNotIn("fixture_options", catalog)
-        self.assertIn("1, report, NULL, 7u, NULL}", catalog)
+        self.assertIn("1, NULL, NULL, 7u | ACCU_TEST_OVERLAY_EMIT, NULL}", catalog)
 
     def test_schema_must_be_linkable_from_the_resident_catalog(self):
         for info in (1, 0x12): # A private object or a global function is invalid.
