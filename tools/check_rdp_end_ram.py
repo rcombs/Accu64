@@ -16,6 +16,21 @@ ROW = struct.Struct(">27I")
 TARGETS = ("STATUS", "END", "RAM", "sham")
 
 
+def decode_row(words, origin, anchor):
+    target, dep, phase, order, bad, clocks, opening, closing, residue, relative, status_lo, status_hi = words[:12]
+    if target >= len(TARGETS) or dep > 1 or phase >= 6 or order > 1:
+        raise ValueError("Unexpected ERA1 row selector")
+    stamps, bank_edge, ri, measurements = words[12:18], words[18:20], words[20:22], words[22:]
+    prime_stamp, prime_value, value, used, early = measurements
+    close_residue = (2 * (stamps[3] % 3) + closing + 2 * (stamps[3] < origin)) % 3
+    return dict(target=TARGETS[target], dependent=bool(dep), phase=phase, order=order, flags=bad,
+                clocks=clocks, opening_half=opening, closing_half=closing, residue=residue,
+                absolute_open_residue=phase % 3, absolute_close_residue=(2 * (stamps[3] % 3) + closing) % 3,
+                relative=relative, relative_close=(close_residue - anchor) % 3,
+                status=[status_lo, status_hi], stamps=stamps, bank_edge=bank_edge, ri=ri,
+                prime_stamp=prime_stamp, prime_value=prime_value, value=value, used=used, early=early)
+
+
 def decode(raw):
     mailbox = None
     if raw[:4] == b"ASMB":
@@ -29,20 +44,7 @@ def decode(raw):
         raise ValueError("Unexpected ERA1 packet size")
     fields = ("ri_before", "ri_after", "ram", "primer", "end", "status", "code", "open", "load",
               "close", "vi_control", "vi_h", "vi_v", "elapsed")
-    rows = []
-    for words in ROW.iter_unpack(raw[HEADER.size:]):
-        target, dep, phase, order, bad, clocks, opening, closing, residue, relative, status_lo, status_hi = words[:12]
-        if target >= len(TARGETS) or dep > 1 or phase >= 6 or order > 1:
-            raise ValueError("Unexpected ERA1 row selector")
-        stamps, bank_edge, ri, measurements = words[12:18], words[18:20], words[20:22], words[22:]
-        prime_stamp, prime_value, value, used, early = measurements
-        close_residue = (2 * (stamps[3] % 3) + closing + 2 * (stamps[3] < origin)) % 3
-        rows.append(dict(target=TARGETS[target], dependent=bool(dep), phase=phase, order=order, flags=bad,
-                         clocks=clocks, opening_half=opening, closing_half=closing, residue=residue,
-                         absolute_open_residue=phase % 3, absolute_close_residue=(2 * (stamps[3] % 3) + closing) % 3,
-                         relative=relative, relative_close=(close_residue - anchor) % 3,
-                         status=[status_lo, status_hi], stamps=stamps, bank_edge=bank_edge, ri=ri,
-                         prime_stamp=prime_stamp, prime_value=prime_value, value=value, used=used, early=early))
+    rows = [decode_row(words, origin, anchor) for words in ROW.iter_unpack(raw[HEADER.size:])]
     return dict(zip(fields, config)) | dict(total=total, complete=complete, flags=flags, origin=origin,
                                            anchor=anchor, end_anchor=end_anchor, rows=rows, mailbox=mailbox)
 

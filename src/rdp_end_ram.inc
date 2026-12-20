@@ -10,6 +10,9 @@ enum {
 };
 enum { ERA_STATUS, ERA_END, ERA_RAM, ERA_SHAM };
 
+static const uint8_t era_single[] = {28, 27, 27};
+static const uint8_t era_ram[] = {38, 37, 38};
+
 struct era_sample {
     uint32_t stamp[6], edge[2], ri[2], prime_stamp, prime_value, value, used, early;
 };
@@ -18,9 +21,14 @@ struct era_row {
     uint32_t status_before, status_after;
     struct era_sample raw;
 };
+struct era_context {
+    uint32_t ram, primer, end, status;
+};
 struct era_packet {
     uint32_t magic, stride, count, complete, flags, origin, anchor, end_anchor;
-    uint32_t ri_before, ri_after, ram, primer, end, status, code, open, load, close;
+    uint32_t ri_before, ri_after;
+    struct era_context context;
+    uint32_t code, open, load, close;
     uint32_t vi_control, vi_h, vi_v, elapsed;
     struct era_row rows[ERA_ROWS];
 };
@@ -38,12 +46,12 @@ _Static_assert(sizeof(struct era_row) == 108 && offsetof(struct era_packet, rows
     offsetof(struct era_sample, prime_stamp) == ERA_PRIME_STAMP &&
     offsetof(struct era_sample, early) == ERA_EARLY, "ERA1 raw layout");
 
-static void era_capture_row(struct era_packet *p, unsigned target, unsigned dep, unsigned phase, unsigned order)
+static void era_measure(struct era_row *r, const struct era_context *context, uint32_t *origin,
+                        bool first, unsigned target, unsigned dep, unsigned phase, unsigned order)
 {
     static const uintptr_t registers[] = {0xa410000c, 0xa4100004};
-    struct era_row *const r = &p->rows[p->complete++];
     *r = (struct era_row){.target = target, .dependent = dep, .phase = phase, .order = order};
-    const uintptr_t address = target == ERA_RAM ? p->ram : target == ERA_SHAM ? 0 : registers[target];
+    const uintptr_t address = target == ERA_RAM ? context->ram : target == ERA_SHAM ? 0 : registers[target];
     const uint32_t ops[] = {target == ERA_SHAM ? 0x00a01025 : 0x8c820000,
                            dep ? 0x00403825 : 0x00a03825}; /* OR a3,v0/a1,zero */
     accu_install_code(ACCU_SCRATCH(dcr_code) + ERA_BODY, ops, sizeof ops);
@@ -51,13 +59,14 @@ static void era_capture_row(struct era_packet *p, unsigned target, unsigned dep,
     *sample = (struct era_sample){0};
     r->status_before = dpc[DPC_STATUS];
     while (TICKS_READ() >= UINT32_MAX - 32768u) {}
-    ((era_sampler *)(uintptr_t)ERA_CODE)(address, p->primer, sample, phase);
+    ((era_sampler *)(uintptr_t)ERA_CODE)(address, context->primer, sample, phase);
     r->raw = *sample;
     r->status_after = dpc[DPC_STATUS];
     const struct era_sample *const s = &r->raw;
-    const uint32_t expected = target == ERA_STATUS ? p->status : target == ERA_END ? p->end :
+    const uint32_t expected = target == ERA_STATUS ? context->status : target == ERA_END ? context->end :
                               target == ERA_RAM ? ERA_RAM_WORD : ERA_SHAM_WORD;
-    if (r->status_before != p->status || r->status_after != p->status || dpc[DPC_CURRENT] != p->end ||
+    if (r->status_before != context->status || r->status_after != context->status ||
+        dpc[DPC_CURRENT] != context->end ||
         (*mi_interrupt & MI_DP))
         r->flags |= ERA_BAD_DEVICE;
     const uint32_t post_ri = *ri;
@@ -70,11 +79,18 @@ static void era_capture_row(struct era_packet *p, unsigned target, unsigned dep,
     if (s->prime_value != ERA_PRIMER_WORD || s->value != expected || s->used != expected ||
         s->early != (dep ? expected : ERA_SHAM_WORD))
         r->flags |= ERA_BAD_VALUE;
-    if (p->complete == 1)
-        p->origin = s->stamp[2];
+    if (first)
+        *origin = s->stamp[2];
     r->open_half = s->stamp[1] - s->stamp[0] - 1;
     r->close_half = s->stamp[4] - s->stamp[3] - 1;
-    r->residue = accu_count_phase_unwrap(phase, s->stamp[2], p->origin) % 3;
+    r->residue = accu_count_phase_unwrap(phase, s->stamp[2], *origin) % 3;
+}
+
+static void era_capture_row(struct era_packet *p, unsigned target, unsigned dep, unsigned phase, unsigned order)
+{
+    struct era_row *const r = &p->rows[p->complete];
+    era_measure(r, &p->context, &p->origin, !p->complete, target, dep, phase, order);
+    ++p->complete;
     p->flags |= r->flags;
 }
 
@@ -90,10 +106,15 @@ static unsigned era_reference(const struct era_row *rows)
     return 3;
 }
 
+static unsigned era_expected(const struct era_row *r)
+{
+    if (r->target == ERA_SHAM)
+        return 6;
+    return (r->target == ERA_RAM ? era_ram[r->relative] : era_single[r->relative]) + r->dependent;
+}
+
 static void era_grade(struct accu_result *result, struct era_packet *p)
 {
-    static const uint8_t single[] = {28, 27, 27};
-    static const uint8_t ram[] = {38, 37, 38};
     p->anchor = era_reference(p->rows);
     p->end_anchor = era_reference(p->rows + ERA_ROWS - PHASES);
     if (p->anchor == 3 || p->anchor != p->end_anchor)
@@ -104,8 +125,7 @@ static void era_grade(struct accu_result *result, struct era_packet *p)
     for (unsigned i = 0; i < ERA_ROWS; ++i) {
         struct era_row *const r = &p->rows[i];
         r->relative = (r->residue + 3 - p->anchor) % 3;
-        const unsigned expected = r->target == ERA_SHAM ? 6 :
-            (r->target == ERA_RAM ? ram[r->relative] : single[r->relative]) + r->dependent;
+        const unsigned expected = era_expected(r);
         accu_timing_check(result, r->clocks, expected, expected);
     }
     for (unsigned phase = 0; phase < PHASES; ++phase)
@@ -119,6 +139,44 @@ static void era_grade(struct accu_result *result, struct era_packet *p)
             accu_timing_check(result, (int)ram_free[step].clocks - (int)ram_free->clocks, 1, 1);
             accu_timing_check(result, (int)ram_free->clocks - (int)end->clocks, distance, distance);
         }
+}
+
+static bool era_setup(struct era_context *context)
+{
+    volatile uint32_t *const ram = UncachedAddr(ACCU_SCRATCH(dcr_source) + ERA_RAM_OFFSET);
+    volatile uint32_t *const prime = UncachedAddr(ACCU_SCRATCH(dcr_source) + ERA_PRIMER_OFFSET);
+    context->ram = (uintptr_t)ram;
+    context->primer = (uintptr_t)prime;
+    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
+    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_commands), ACCU_dcr_commands_BYTES);
+    *ram = ERA_RAM_WORD;
+    *prime = ERA_PRIMER_WORD;
+    volatile uint32_t *const commands = UncachedAddr(ACCU_SCRATCH(dcr_commands));
+    commands[0] = 0xe9000000;
+    commands[1] = 0;
+    const uint32_t begin = PhysicalAddr(commands);
+    context->end = begin + 8;
+    dma_barrier();
+    dpc[DPC_START] = begin;
+    dpc[DPC_END] = context->end;
+    dma_barrier();
+    if (!drp_wait(context->end, true))
+        return false;
+    *mi_mode = 0x800;
+    dma_barrier();
+    if (!drp_wait(context->end, false) || (dpc[DPC_STATUS] & IDLE_GCLK_PIPE))
+        return false;
+    context->status = dpc[DPC_STATUS];
+    accu_install_code(ACCU_SCRATCH(dcr_code), accu_era_image,
+                      (accu_era_end - accu_era_image) * sizeof *accu_era_image);
+    return true;
+}
+
+static bool era_idle_state(const struct era_context *context)
+{
+    return drp_idle() && dpc[DPC_END] == context->end &&
+        *(const volatile uint32_t *)context->ram == ERA_RAM_WORD &&
+        *(const volatile uint32_t *)context->primer == ERA_PRIMER_WORD;
 }
 
 static void era_test(struct accu_result *result)
@@ -146,41 +204,14 @@ static void era_test(struct accu_result *result)
     p->open = ERA_CODE + ERA_OPEN;
     p->load = ERA_CODE + ERA_BODY;
     p->close = ERA_CODE + ERA_CLOSE;
-    volatile uint32_t *const ram = UncachedAddr(ACCU_SCRATCH(dcr_source) + ERA_RAM_OFFSET);
-    volatile uint32_t *const prime = UncachedAddr(ACCU_SCRATCH(dcr_source) + ERA_PRIMER_OFFSET);
-    p->ram = (uintptr_t)ram;
-    p->primer = (uintptr_t)prime;
     p->ri_before = *ri;
     if (!drp_idle() || !(p->ri_before & ERA_RI_ENABLE) || !accu_probe_quiet_ntsc_video())
         goto bad_device;
     p->vi_control = vi[0];
     p->vi_h = vi[9];
     p->vi_v = vi[10];
-    if (p->vi_control || p->vi_h || p->vi_v != 0x03ff0000u || !drp_idle())
+    if (p->vi_control || p->vi_h || p->vi_v != 0x03ff0000u || !drp_idle() || !era_setup(&p->context))
         goto bad_device;
-
-    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
-    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_commands), ACCU_dcr_commands_BYTES);
-    *ram = ERA_RAM_WORD;
-    *prime = ERA_PRIMER_WORD;
-    volatile uint32_t *const commands = UncachedAddr(ACCU_SCRATCH(dcr_commands));
-    commands[0] = 0xe9000000;
-    commands[1] = 0;
-    const uint32_t begin = PhysicalAddr(commands);
-    p->end = begin + 8;
-    dma_barrier();
-    dpc[DPC_START] = begin;
-    dpc[DPC_END] = p->end;
-    dma_barrier();
-    if (!drp_wait(p->end, true))
-        goto bad_device;
-    *mi_mode = 0x800;
-    dma_barrier();
-    if (!drp_wait(p->end, false) || (dpc[DPC_STATUS] & IDLE_GCLK_PIPE))
-        goto bad_device;
-    p->status = dpc[DPC_STATUS];
-    accu_install_code(ACCU_SCRATCH(dcr_code), accu_era_image,
-                      (accu_era_end - accu_era_image) * sizeof *accu_era_image);
 
     /* Leave room for both reference sweeps and the reciprocal matrix.
        Count rollover would rotate the raw modulo-three phase labels. */
@@ -194,8 +225,7 @@ static void era_test(struct accu_result *result)
         }
     for (unsigned phase = 0; phase < PHASES; ++phase)
         era_capture_row(p, ERA_STATUS, 0, PHASES - 1 - phase, 1);
-    if (!drp_idle() || vi[0] || vi[9] || vi[10] != p->vi_v || dpc[DPC_END] != p->end ||
-        *ram != ERA_RAM_WORD || *prime != ERA_PRIMER_WORD)
+    if (!era_idle_state(&p->context) || vi[0] || vi[9] || vi[10] != p->vi_v)
         p->flags |= ERA_BAD_DEVICE;
     goto finish;
 

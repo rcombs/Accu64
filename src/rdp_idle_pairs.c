@@ -3,6 +3,7 @@
 #include "probe_devices.h"
 #include "rdp_current_response.h"
 #include "rdp_idle_pairs_layout.h"
+#include "rdp_vi.h"
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
@@ -76,7 +77,7 @@ _Static_assert(offsetof(struct drp_sample, stamp) == DRP_STAMP &&
 extern const uint32_t drp_image[], drp_body[], drp_end[];
 typedef void (*drp_run)(uintptr_t first, uintptr_t second, struct drp_sample *, unsigned phase);
 
-static volatile const uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u;
@@ -359,11 +360,14 @@ export:
 }
 
 #include "rdp_end_ram.inc"
+#include "rdp_end_ram_scanout.inc"
 
 ACCU_TEST_TABLE(accu_dpc_idle_pairs_tests) = {
     {DRP_ID, "rdp.dpc-idle-read-pairs (CPU clocks)", dpc_idle_pairs,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
-    {ERA_ID, "rdp.end-ram-phase-anchor (CPU clocks)", era_test,
+    {ERA_ID, "rdp.end-ram-phase-anchor (CPU clocks)", era_run,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2482},
+    {ERA_SCAN_SHORT_ID, "rdp.end-ram-vi-compare (CPU clocks)", era_scan_default,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

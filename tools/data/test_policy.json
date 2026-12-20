@@ -1466,6 +1466,7 @@
     {"id": 2482, "name": "rdp.end-ram-phase-anchor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2483, "name": "rdp.empty-successor-during-draw (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2484, "name": "rdp.split-plane-opaque-taper (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2485, "name": "rdp.freeze-command-prefetch (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2485, "name": "rdp.freeze-command-prefetch (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2486, "name": "rdp.end-ram-vi-compare (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
