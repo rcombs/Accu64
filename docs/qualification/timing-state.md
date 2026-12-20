@@ -1489,6 +1489,89 @@ qualified main run. The reordered `2418 2414 2466 1556` replay
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
 
+## PSW1 posted-store widths
+
+Two direct NTSC SummerCart64 calibration boots and two scored boots each
+complete 792 visits with all RDRAM byte lanes, DMEM word effects, scratch
+guards and restoration checks intact. All 792 corresponding opening
+brackets intersect and each timing interval is identical across the
+four boots. Each scored packet contains 744 store-minus-empty comparisons
+and independently matched width, head substitution and SYNC controls.
+The two-phase Default matrix takes 137.664 ms from the USB RUN command
+through test completion.
+[Fixture and decoder](../cpu.md#posted-store-widths-to-scratch-memory)
+
+The first issue delay occurs at five stores for all four widths in both
+memories. The table gives the signed issue excess over the matching
+all-NOP train in CPU clocks. RDRAM SB, SH and SW match exactly within
+each launch phase. DMEM shares their initial knee and has a smaller
+sustained issue cost.
+
+| Stores | RDRAM SB/SH/SW | RDRAM SD | DMEM SB/SH/SW | DMEM SD |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 0 | 0 | 0 |
+| 3 | 0 | 0 | | |
+| 4 | 0 | 0 | 0 | 0 |
+| 5 | +1…+2 | +3…+4 | +1…+2 | +3…+4 |
+| 6 | +24…+25 | +27…+28 | | |
+| 7 | +40…+41 | +44…+45 | +20…+21 | +22…+23 |
+| 16 | +179…+180 | +197…+198 | +106…+107 | +107…+108 |
+
+The separate 7-to-16 issue increment is 139–140 clocks for RDRAM
+SB/SH/SW and 153 for SD. The RDRAM SD-minus-SW contrast at 16 stores
+is +18 for issue, +6 for the ordered read window and +24 through read
+return. Substituting one SD at the head of a 5-, 7- or 16-store SW
+train gives +1…+2 through return. The reciprocal substitution gives
+−2…−1. DMEM SD and SW match through return from 1 to 16 stores. In
+the 5-, 7- and 16-store DMEM arms, SD shifts 1–2 clocks from the
+ordered read window into issue.
+
+Each measured SYNC window takes two CPU clocks between the adjacent
+Count reads. All ten same-slot SYNC and NOP comparisons per
+phase and reciprocal order are equal at issue, SYNC and ordered
+return. This confirms the manual's NOP behavior in this setup.
+The common issue knee and width-dependent sustained rates constrain
+buffer admission and service. The exact number of simultaneously
+occupied entries and the external transfer boundary remain unobserved.
+
+The sealed emulator lock is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+Ares matches all 792 physical launch brackets. With 16 RDRAM stores,
+SW takes 189–190 CPU clocks to the issue stamp while SB, SH and SD
+still take 17. The matching hardware issue spans are 196–197 for
+SB/SH/SW and 214–215 for SD. Mupen completes all 792 payload and
+guard checks and has a static RI bank. Its raw measurements give
+the same 17-clock issue window and zero within-run timing excess
+for every width and count.
+
+The initial scout faulted in the post-measurement tag
+observer. Its assembler expansion lost the fixed scratch address's
+high bits. Loading the base and applying the local offset separately
+repaired the observer. The original fault packet and exact ROM are
+retained alongside the two passing calibration captures.
+
+On the same build, VWT1 passes all 96 visits, SWB1 passes all 1,536
+visits and the compact DSV1 posted-tail control passes all three.
+The original SWB1 receipt records its lower timing limit as signed
+−1. The host check decodes the signed result fields before comparing
+the recorded range.
+
+Cold Default and warm ALL each report 1,447 rows, including 258
+expected skips. Every inherited verdict matches the qualified main
+reference. The reordered `2470 2456 2462 2468` replay passes all four
+timing rows. Host validation ran 181 tests with ten optional skips.
+
+The scoped ROM SHA-256 is
+`79cae90bf5ed996ce297cbfb04cfe6cbac023f285b41ad2c86698eca14498d1e`.
+The two scored cold packet hashes are
+`f5edccd15f8ae455754432b9b26a3752ee6e89cb7932734a71f17848b9f6e75f`
+and `f2907c79525bc0c73e2ce0ed666b4d1e9ab6db7186e62a6b9d5c5c952ba172e3`.
+The ROMs, ELF, decoder, raw packets and signed comparisons address
+request SHA-256
+`9d8a7a90feaa999e59c636d39291386c6d1c9b13991676e44320cdfa40368e60`
+and are archived at
+`Accu64Validation/runs/79cae90bf5ed996ce297cbfb04cfe6cbac023f285b41ad2c86698eca14498d1e/`.
+
 ## VIF1 VI posting and a demand I-cache refill
 
 Two direct NTSC SummerCart64 calibration boots and two subsequent

@@ -1080,6 +1080,62 @@ python3 -B tools/check_vi_posted_ifetch.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/timing-state.md#vif1-vi-posting-and-a-demand-i-cache-refill)
 
+### Posted-store widths to scratch memory
+
+**#2470 PSW1** issues aligned SB, SH, SW or SD from an installed and
+prefilled KSEG0 worker at `0x801a6000`. Its 16 fixed instruction
+slots begin at `0x801a6264`. Every store slot has the same
+eight-byte-stride address for all widths. Shorter trains occupy
+the last slots, keeping the final destination common. The RDRAM
+addresses are in one 2 KiB page starting at physical `0x1b0a00`.
+The halted SP DMEM arm has the same low address bits at
+`0x04000a00`. The scratch spans have two guard words at each end.
+
+RDRAM covers 0, 1, 3, 4, 5, 6, 7 and 16 stores. DMEM covers
+0, 1, 4, 5, 7 and 16. The RDRAM 5-, 7- and 16-store mixes replace
+the first SW with SD or the first SD with SW. Independent 5- and
+16-store SW/SD pairs, with their empty controls, substitute NOP
+at the SYNC PC in each memory. All comparisons share one installed
+layout. The opening phase uses the same rising RI bracket as VWT1.
+
+The issue triplet begins at `0x801a62a4`, immediately after the last
+store slot. SYNC or NOP at `0x801a62c0` and the following triplet
+provide a separate window. A dependent uncached LW from the
+last destination at `0x801a62e0` provides the ordered CPU readback.
+No sample stores, stack accesses or code changes enter the timed
+path. The VR4300 manual describes four address entries with up to a
+doubleword per entry and specifies a single data cycle for ordinary
+1–4-byte writes versus a block request for an aligned doubleword.
+It specifies SYNC as a NOP. The N64 service at each width is measured
+by the qualified comparisons.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§12.6.3, processor write requests](https://hack64.net/docs/VR43XX.pdf#page=309) ·
+[§16, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+RDRAM writes check the modified lanes and every untouched byte.
+DMEM checks its full-word effect for SB and SH and the upper word
+of SD, with the other word untouched. #1262 independently exercises
+SP access width behavior. The scope saves and restores the entire
+DMEM span and the original VI settings, keeps H_START closed
+with an empty vertical window, and preserves interrupt state.
+No partial stores target device registers.
+[SP access-width fixture](../src/memory_bus.c)
+
+The ROM grades absolute issue, SYNC and ordered-read clocks, the
+matched NOP excess, width and first-store contrasts, and the
+7-to-16 issue slope. It also checks identical timing for the
+same-slot SYNC and NOP pairs. Default runs the full arm matrix at
+two launch phases. `RUN 2470 1` uses all six. The packet retains
+all Count stamps, readback, settled words and guards, RI and
+beam samples, and code tags. Use `RAW 2470` or a cold mailbox.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 psw1.z64 2470 1
+python3 -B tools/check_posted_store_widths.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#psw1-posted-store-widths)
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
