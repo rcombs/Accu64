@@ -1461,17 +1461,18 @@ interrupts and pauses VI scanout for sampling.
 
 Preparation uses the [quiet VI/HSYNC window](access-state.md#quiet-cacherefill-windows)
 and finishes with uncached reads of the first target word and a
-private word 4096 bytes away, followed by three NOPs. Each arm reports the
-median of four intervals reconstructed in CPU cycles. Six Count readings
+private word 4096 bytes away, followed by three NOPs. The guest reconstructs
+each interval in CPU cycles. Six Count readings
 with known odd instruction spacings expose the half-tick phase and validate
 the timestamp sequence; an invalid receipt fails with `50484153` (`PHAS`).
 The timestamp prefix and suffix are explicitly warmed in I-cache. The
 original instructions between the scored Count reads remain unchanged.
 [Timestamp reconstruction and controls](timing-state.md#recovering-the-sub-count-phase)
 
-Contrast rows remeasure both arms and alternate their order. CPU-cycle units
-equal the legacy half-Count (`x2`) units. A possible half-cycle median or
-contrast is rounded toward zero, after subtracting medians for contrasts.
+Each row checks four visits, or eight when either arm evicts dirty lines.
+Contrast rows remeasure both arms and alternate their order. Every paired
+difference must pass independently. CPU-cycle units equal the legacy
+half-Count (`x2`) units.
 All eight hot opcode rows now require exactly **517 CPU cycles**; their four
 COP1-minus-integer contrasts require zero. Every sample checks the final
 load or store operand and checks the

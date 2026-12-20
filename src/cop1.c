@@ -198,12 +198,13 @@ static void cache_timing(struct accu_result *r, struct cache_arm test,
             !sample_cache(r, control->op, control->state, &baseline[i]))
             return;
     }
-    int32_t count = accu_twice_median(measured, repeats);
-    if (control)
-        count -= accu_twice_median(baseline, repeats);
-    /* CPU-cycle units equal the legacy x2-Count units. Round a possible
-     * half-cycle median/contrast toward zero after subtraction. */
-    accu_timing(r, count / 2, lo, hi);
+    /* Each arm constructs its tags before the long-line edge, stops VI
+     * and primes the same two addresses. The six stamps already resolve
+     * whole CPU clocks. Compare only arms from the same repeat. */
+    for (unsigned i = 0; i < repeats; ++i) {
+        const int32_t reference = control ? (int32_t)baseline[i] : 0;
+        accu_timing_check(r, (int32_t)measured[i] - reference, lo, hi);
+    }
 }
 
 typedef uint32_t (*issue_probe)(const uint32_t *, uint32_t *, unsigned);
