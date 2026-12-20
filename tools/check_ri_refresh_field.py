@@ -107,12 +107,19 @@ def summary(packet):
         timed = [row for row in rows if row.get("polarity_witnessed")]
         affected = [row for row in timed if late and row["elapsed"][metric] > max(late) + 2]
         peak = max((row["elapsed"][metric] for row in timed), default=None)
+        close = "first" if kind == 1 else "close"
+        samples = [dict(offset=row["offset"], visit=row["visit"], issue=row["age"][mark], close=row["age"][close],
+                        elapsed=row["elapsed"][metric], excess=row["elapsed"][metric] - max(late))
+                   for row in affected]
+        first = [min(visit, key=lambda row: row["offset"]) for v in range(2)
+                 if (visit := [row for row in samples if row["visit"] == v])]
+        timing = dict(before=sum(row["issue"][1] < 0 for row in samples),
+                      across=sum(row["issue"][0] <= 0 <= row["issue"][1] for row in samples),
+                      after=sum(row["issue"][0] > 0 for row in samples))
         result.append(dict(profile=profile, polarity=polarity, kind=KINDS[kind], samples=len(rows),
                            matched=len(timed), missed=sum(row.get("missed", 0) for row in rows), late=late, peak=peak,
-                           affected=[dict(offset=row["offset"], visit=row["visit"], issue=row["age"][mark],
-                                          close=row["age"]["first" if kind == 1 else "close"],
-                                          elapsed=row["elapsed"][metric])
-                                     for row in affected]))
+                           peak_excess=peak - max(late) if peak is not None and late else None,
+                           timing=timing, first_affected=first, affected=samples))
     return result
 
 
