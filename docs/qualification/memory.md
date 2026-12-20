@@ -4390,3 +4390,90 @@ passes cold Default and warm ALL with 1,449 rows and 258 expected
 skips per batch. #2472 is the only verdict difference from current
 main. The reordered `2464 2472 2456 2455` replay also passes all
 four checks. Host checks ran 181 tests with ten optional skips.
+
+## VAA1 horizontal AA admission
+
+Two independent NTSC Expansion Pak direct-SummerCart64 boots pass all
+1,008 visits in the opaque phase sweep, and two independent boots
+pass all 672 visits in the matched coverage sweep. All corresponding
+first-issue brackets intersect between the two boots of each profile.
+The edge uncertainty is 28–31 Count. SP, DP, AI and PI are quiet at
+the bracket endpoints. RI_REFRESH is sampled before and after each
+visit. The snapshots leave the refresh edge during the demand unresolved.
+
+The closed single-store spans are 19–20 Count at physical `0x240000`
+and 23–24 at `0x680000`. The matched single LW spans are 17–18 and
+21–22 Count. Both CPU placements use 2 KiB pages disjoint from the
+`0x640000` scanout buffer. In the four-store phase sweep the AA1
+effect moves from the fourth store at programmed age +1200 to the
+third at +1344 near the scanout buffer. The same cuts are within
+one Count of closed H_START at the separate placement. AA0 also
+delays isolated SB and LW at +2496.
+
+| Opaque arm | Programmed age | Near minus matched closed | Separate minus matched closed |
+| --- | ---: | ---: | ---: |
+| AA0 single SB | 2496 | +12…+15 | +11…+12 |
+| AA0 single LW | 2496 | +11…+12 | +11…+14 |
+| AA0 four SB | 1200 | +14…+18 | +11…+14 |
+| AA1 four SB | 1200 | +10…+12 | 0…+1 |
+| AA1 four SB | 1344 | +11…+14 | 0…+1 |
+
+The coverage profile retains a matching `0x441bfbc5` framebuffer
+hash in both treatments. The destructive single-pixel witness returns
+`0xf800` after full coverage and `0xb003` after incomplete coverage.
+With identical visible RGBA16 bytes and AA1 programming, changing
+coverage moves the signed four-store total in both directions.
+
+| Programmed age | Near partial minus full | Separate partial minus full | First changed near demand |
+| --- | ---: | ---: | --- |
+| 1088 | 0…+24 | −1…0 | Third when present |
+| 1160 | +6 | −1…0 | Second |
+| 1200 | −9…−5 | −8…+3 | Fourth |
+| 1280 | +5…+7 | 0…+1 | Second |
+| 1728 | +8…+25 | +3…+5 | Second or fourth |
+
+The reciprocal +1728 peaks are +25 and +24 Count. At the shorter visit,
+the two large interior differences give way to a smaller fourth-store
+difference. Earlier same-ROM replays preserve the variable +1088 cut,
+including a +25 Count increase on two additional cold boots. The grader
+checks the +1728 peak per reciprocal pair and the stable signed cuts
+at +1160, +1200 and +1280. The exact internal grant boundary remains
+unresolved within the measured CPU issue brackets.
+
+Default runs six reciprocal visits at +1200 with the near placement in
+187.8 ms through the standard preflight. The provisional compact scorer
+also captured +19 at AA0 on separate cold and warm runs. AA1 showed total
+contrasts of +3 and +4 on independent warm boots, each with a +4
+fourth-store difference. The final grade checks the stable leading
+requests and calibrates the observed late-store variation. BVI1 passes
+all 96 arms between two passing VAA1 runs on the same boot. Its clean
+visible AA1 byte-store totals are 26,380–26,388 Count.
+
+The native reference lock is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+The compact Ares replay has zero AA1-minus-closed excess at +1200.
+Mupen completes both full scopes with all functional guards and phase
+matches. It spreads +16 Count over the four opaque AA1 stores and gives
+zero partial-minus-full contrast on the qualified coverage cuts.
+The long Ares replays of the provisional cartridge timed out in the
+packet runner. The compact replay completed on the final cartridge.
+
+The horizontal ROM is
+`6665248570a936be4bdfe4821ddf893eeed35058590532a2c325ca0d976dae49`,
+and the coverage ROM is
+`e9616b59c09e72deb51ed6a6dfef236c449124538097b86aaf47576c66d10ecd`.
+Both ROMs, the exact integrated cartridge, raw packets, reports, and
+signed comparisons are retained under the horizontal ROM's hash in
+`Accu64Validation/runs/`.
+
+The integrated ROM SHA-256 is
+`4febb4e1083bce4dcebf66a9eed2c536179b2fa46e04aa59330f7b32a1dcafa3`.
+It was built at `da21d7f82eb58e7d746a083f8220a5d3bccd7ba4` with
+libdragon `e356bf3f56f7` and an empty exclusion list. Cold Default and
+same-boot warm ALL each report 1,452 rows and 258 expected skips with
+four neutral controller ports and seeded 4 Kbit EEPROM. All 1,451
+inherited outcomes match the qualified `3c877625` baseline in both
+orders. The host suite runs 181 checks with ten optional skips.
+
+The addressed handoff SHA-256 is
+`8ebef1fc003967cce06053338219c809e87cd5ff7d1460b9ef55cddf2c30974d`.
