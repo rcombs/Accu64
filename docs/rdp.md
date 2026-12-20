@@ -3163,6 +3163,53 @@ Count and cursor brackets, plus signed read-minus-sham and
 read-minus-cursor-only differences by placement, stream and visit.
 [Console qualification](qualification/graphics-scheduling.md#triangle-2-depth-visibility-at-the-first-upload-cut)
 
+#### Retained 0F depth alignment and draw cadence
+
+ID 2476 (RZA1) reuses the #1482–1484 0F triangles A (92×32),
+B (96×36), C (112×40) and D (88×34) at their original positions.
+Each measured list repeats one shape with flat, decreasing Z and a
+resident copy of its original texture. It retains the 256-pixel
+RGBA16 pitch, shaded texture combiner, and other modes
+`EF882C3F 00552078`. The five setup qwords per four draws keep
+their original positions, with a NoOp in the resident LoadBlock
+slot. Each list has one terminal FullSync.
+
+VI runs in AA0 at halfline 192 with H_START zero. From the closing
+beam stamp, a fixed warmed sampler offers the 40-byte setup at
++384 Count and the draws at +8,576. It logs both write brackets
+and a pre-draw CURRENT/STATUS/MI bracket. Independent visits
+poll either CURRENT or raw MI.DP every 64 Count, with the last
+negative and first positive reads stored after the capture. When
+the first poll already sees terminal CURRENT, the draw offer
+provides its lower bound. The color and Z pointers use the
+64-bit alignment described in the programming manual.
+[RDP synchronization](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro12/12-02.html) ·
+[Image alignment and Z format](https://jrra.zone/n64/doc/pro-man/pro15/15-05.htm)
+
+Parameter 1 crosses eight simultaneous +0…+56 byte shifts with
+eight draws of each shape, in 8-byte steps. Shared starts are color
+`0x1bb820` and Z `0x1cc020`. Split moves Z to `0x3cc020` before
+applying the shift. At offset zero, it also measures 1, 2 and 16
+draws on both placements. The reciprocal run reverses the whole
+schedule. The guest checks output hashes across alignments,
+an interior color and compressed Z value, exterior pixels,
+guards, and IRQ acknowledgement. It grades the strong signed
+phase contrasts and original-placement length controls.
+
+The compact Default case compares the original and +32 shared
+placements of shape A with eight draws, using reciprocal raw
+MI.DP visits. The full selector retains independent CURRENT and
+MI.DP brackets for all four shapes. The original #1482–1484
+selectors keep their schedules.
+
+```sh
+# USB commands: RUN 2476 00000001, then RAW 2476
+python3 -B tools/scope_mailbox.py select accu64.z64 rza1.z64 2476 00000001
+python3 -B tools/check_rdp_retained_z.py cold-a.bin --reference cold-b.bin --json decoded.json
+```
+
+[Console qualification](qualification/graphics-scheduling.md#retained-0f-depth-alignment-and-draw-cadence)
+
 #### Long mapped RDP tail after final SP
 
 ID 1485 uses the same VI settle,

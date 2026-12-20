@@ -2244,6 +2244,70 @@ the displayed revision.
 
 [Fixture and decoder](../rdp.md#triangle-2-depth-visibility-at-the-first-upload-cut).
 
+### Retained 0F depth alignment and draw cadence
+
+RZA1 (#2476 parameter 1) uses the four original depth footprints and
+resident textures with H_START zero. Two independent NTSC SummerCart64
+boots with an Expansion Pak and four neutral controllers passed all
+352 visits each. All 352 START and END launch brackets intersect across
+boots. Each boot supplies 936 phase-matched signed comparisons. The
+color and Z hashes agree across alignment and placement, and the
+guard and IRQ-acknowledgement checks pass.
+
+Eight draws of each footprint give these signed effects for a joint
++8-byte shift of the color and Z base. The table spans the within-boot,
+matched-phase reciprocal differences from both boots, in Count.
+
+| Footprint | Shared terminal CURRENT | Shared raw MI.DP | Split terminal CURRENT | Split raw MI.DP |
+| --- | ---: | ---: | ---: | ---: |
+| A | −8,783…−8,626 | −11,656…−11,448 | −6,220…−6,064 | −8,200…−7,992 |
+| B | +3,955…+4,173 | +5,367…+5,512 | +3,570…+3,789 | +4,790…+4,998 |
+| C | +2,674…+2,894 | +3,639…+3,784 | +1,968…+2,192 | +2,615…+2,760 |
+| D | −9,166…−8,947 | −12,040…−11,832 | −6,414…−6,195 | −8,521…−8,375 |
+
+At the original alignment, the first CURRENT poll already sees terminal
+in the one-draw arms, within 82 Count of the draw offer. The short
+two-draw arms reach terminal at 130…211 Count. The independent MI.DP
+visits still place IRQ 5,874…9,164 Count after terminal for one draw
+and 11,569…18,058 for two. Across the eight- and sixteen-draw runs,
+there is still 11,120…17,865 Count between terminal CURRENT and raw
+MI.DP. The two witnesses bracket the service remaining after the
+command cursor reaches END. Internal draw issue and FIFO occupancy
+remain unresolved.
+
+The following repeated-service estimates sum the phase-matched
+sixteen-minus-eight raw MI.DP contrasts for the two shapes in each
+pair and divide by eight. Values are in Count per pair, rounded outward.
+The selected ares underprices A/B by about 1,000 Count on the shared
+placement while overlapping C/D. Mupen completes the byte and IRQ
+acknowledgement guards and gives just 95…129 Count per pair.
+
+| Footprint pair | Shared N64 | Shared ares | Split N64 | Split ares |
+| --- | ---: | ---: | ---: | ---: |
+| A/B | 15,702…15,747 | 14,668…14,708 | 12,109…12,146 | 11,356…11,396 |
+| C/D | 16,877…16,914 | 16,908…16,948 | 13,206…13,251 | 12,876…12,915 |
+
+Both pinned native runs complete all 352 visits with matching data
+guards. All launch brackets intersect each cold boot. The guest timing
+grade fails on both, with 34/352 ares and 16/352 Mupen timing brackets
+overlapping each boot. The exact component receipts and signed
+native-minus-console comparisons are retained separately from the
+physical bands.
+
+An exploratory color-only +32 arm timed out without observing terminal
+CURRENT by 800,000 Count on both cold scout boots. Its raw packets are
+retained. The qualified matrix covers joint shifts, and the cause of
+the single-surface result remains open. The earlier #1484 first-cut
+schedule is preserved.
+
+The compact four-visit Default row completed in 167.073 ms from the
+USB RUN request to test end. The warm #1482–1484 holdouts and the
+compact visits on either side passed. The exact scoped ROM
+`519ff0a845d203b4faf952104f179854b997fa489b2fdb66834d6f925ca64a6b`,
+two raw console packets, preflight, native receipts and full landing
+captures are retained under the scoped ROM hash in Accu64Validation.
+[Fixture and decoder](../rdp.md#retained-0f-depth-alignment-and-draw-cadence)
+
 ## Visible graphics yield with mapped work unread
 
 ID 1158 matched on two independent cold SummerCart64 direct NTSC
