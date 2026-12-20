@@ -62,13 +62,14 @@ static uint32_t ipd_alu(unsigned op, unsigned a, unsigned b, unsigned dst)
     return a << 21 | b << 16 | dst << 11 | op;
 }
 
-static void ipd_install(unsigned gap, unsigned delay)
+enum { IPD_PATCH_SLOTS = IPD_PERIOD - 3 };
+
+static unsigned ipd_build_body(uint32_t body[IPD_PATCH_SLOTS], unsigned gap, unsigned delay)
 {
     /* VR4300 §§4.6.5–7 and 4.9 distinguish result use, cache-port
        occupancy and refill/write buffering. Keep every witness in
        registers during the fixed-length two-block schedule. */
     enum { LW = 0x23, SW = 0x2b, XOR = 0x26, OR = 0x25, ADDU = 0x21, XORI = 0x0e, ADDIU = 9 };
-    uint32_t body[IPD_PERIOD - 3] = {0};
     const unsigned lead = 5 + gap - 1;
     const unsigned a = lead + 24 + delay, b = a + 5;
     body[0] = ipd_mem(LW, R_S4, R_V0, 0);
@@ -103,19 +104,28 @@ static void ipd_install(unsigned gap, unsigned delay)
     body[b + 10] = ipd_mem(XORI, R_T1, R_T1, 1);
     body[b + 11] = ipd_mem(ADDIU, R_S4, R_S4, 16);
     body[b + 12] = ipd_mem(ADDIU, R_S5, R_S5, 16);
+    return a;
+}
+
+static void ipd_install(unsigned gap, unsigned delay)
+{
+    uint32_t body[IPD_PATCH_SLOTS] = {0};
+    ipd_build_body(body, gap, delay);
     accu_install_code((void *)(uintptr_t)IPD_PC(ipd_body), body, sizeof body);
 }
 
+static const uint32_t ipd_walks[] = {IPD_WALK0, IPD_WALK1};
+
 static uint32_t ipd_walk_word(unsigned page, unsigned line, unsigned word)
 {
-    const uint32_t addr = IPD_REPORT.walk[page] + 16 * line;
+    const uint32_t addr = ipd_walks[page] + 16 * line;
     return page == word ? addr : seed(GUARD ^ addr, word);
 }
 
 static void ipd_seed_walks(void)
 {
     for (unsigned page = 0; page < 2; ++page) {
-        const uint32_t addr = IPD_REPORT.walk[page];
+        const uint32_t addr = ipd_walks[page];
         data_cache_hit_writeback_invalidate((void *)(uintptr_t)addr, 16 * IPD_LINES);
         for (unsigned i = 0; i < IPD_LINES; ++i)
             for (unsigned word = 0; word < 4; ++word)
@@ -131,20 +141,21 @@ static bool ipd_walks_intact(void)
     for (unsigned page = 0; page < 2; ++page)
         for (unsigned i = 0; i < IPD_LINES; ++i)
             for (unsigned word = 0; word < 4; ++word)
-                if (ram(IPD_REPORT.walk[page])[4 * i + word] != ipd_walk_word(page, i, word))
+                if (ram(ipd_walks[page])[4 * i + word] != ipd_walk_word(page, i, word))
                     return false;
     return *ram(IPD_PRIME) == IPD_PRIME_WORD;
 }
 
-static bool ipd_tags(const struct ipd_work *w, bool dirty)
+static bool ipd_tags(const struct ipd_work *w, bool dirty, bool first_store)
 {
     const uint32_t addr[] = {dirty ? w->b : IPD_A, w->b, IPD_SPILL, IPD_HIT};
     for (unsigned i = 0; i < 4; ++i)
-        if (!tag(w->pre[i], addr[i]) || !tag(w->post[i], addr[i]))
+        if (!tag(w->pre[i], addr[i]) ||
+            !tag(w->post[i], first_store && dirty && i < 2 ? IPD_A : addr[i]))
             return false;
     for (unsigned page = 0; page < 2; ++page)
         for (unsigned i = 0; i < w->iterations; ++i) {
-            const uint32_t line = IPD_REPORT.walk[page] + 16 * i;
+            const uint32_t line = ipd_walks[page] + 16 * i;
             if ((w->cold ? !!(w->walk_pre[page][i] & 0x80) : !tag(w->walk_pre[page][i], line)) ||
                 !tag(w->walk_post[page][i], line))
                 return false;
@@ -152,22 +163,26 @@ static bool ipd_tags(const struct ipd_work *w, bool dirty)
     return true;
 }
 
-static bool ipd_backing(struct ipd_row *r, bool dirty)
+static bool ipd_backing(const struct ipd_work *w, uint32_t final[6], bool dirty,
+                        bool first_store, bool partial)
 {
-    const struct ipd_work *const w = &r->live;
     const unsigned last = w->iterations - 1;
-    const uint32_t a_mark = XDS_A_MARK ^ (last & 1), b_mark = XDS_B_MARK ^ (w->iterations & 1);
+    const uint32_t a_mark = XDS_A_MARK ^ (last & 1);
+    const uint32_t b_mark = XDS_B_MARK ^ (partial ? 0 : (w->iterations & 1));
     const uint32_t pointer0 = IPD_WALK0 + 16 * last, pointer1 = IPD_WALK1 + 16 * last;
     const uint32_t expected[] = {a_mark, b_mark, pointer0, pointer1, XDS_HIT_WORD, a_mark};
-    r->final[0] = *ram(IPD_A);
-    r->final[1] = *ram(w->b);
+    final[0] = *ram(IPD_A);
+    final[1] = *ram(w->b);
     for (unsigned i = 0; i < 4; ++i)
-        r->final[2 + i] = ram(IPD_SPILL)[i];
+        final[2 + i] = ram(IPD_SPILL)[i];
     const uint32_t values[] = {pointer0, pointer1, pointer0, XDS_HIT_WORD,
                                XDS_B_MARK ^ (last & 1), XDS_HIT_WORD, b_mark};
     if (w->errors || w->primer != IPD_PRIME_WORD || w->seed[0] != XDS_A_SEED || w->seed[1] != XDS_B_SEED ||
-        w->backing[0] != (dirty ? a_mark : XDS_A_SEED) || w->backing[1] != (dirty ? values[4] : XDS_B_SEED) ||
-        memcmp(r->final, expected, sizeof expected) || memcmp(w->values, values, sizeof values))
+        w->backing[0] != (dirty && !first_store ? a_mark : XDS_A_SEED) ||
+        w->backing[1] != (dirty ? values[4] : XDS_B_SEED) ||
+        memcmp(final, expected, sizeof expected) ||
+        memcmp(w->values, values, (partial ? (first_store ? 4 : 5) : 7) * sizeof *values) ||
+        w->values[6] != b_mark)
         return false;
     for (int i = -4; i < 8; ++i) {
         if (ram(IPD_A)[i] != (i ? seed(XDS_A_SEED, i) : a_mark) ||
@@ -201,9 +216,9 @@ static void ipd_measure(struct ipd_row *r)
         return;
     }
     const struct ipd_work *const w = &r->live;
-    if (!ipd_tags(w, dirty))
+    if (!ipd_tags(w, dirty, false))
         r->flags |= BAD_TAG;
-    if (!ipd_backing(r, dirty))
+    if (!ipd_backing(w, r->final, dirty, false, false))
         r->flags |= BAD_DATA;
     const uint32_t half = w->stamp[1] - w->stamp[0] - 1;
     if (!accu_count_phase_cycles(w->stamp, &r->clocks) || 2 * ((w->stamp[2] - w->origin) % 3) + half != w->phase ||

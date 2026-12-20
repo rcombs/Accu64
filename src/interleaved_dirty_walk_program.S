@@ -4,7 +4,12 @@
     .set push
     .set noreorder
     .set noat
+#ifdef IPD_HISTORY
+    .section .rodata.first_dirty_pair_history_image,"a",@progbits
+    .globl fdh_finish
+#else
     .section .rodata.interleaved_dirty_walk_image,"a",@progbits
+#endif
     .balign 32
     .globl ipd_image,ipd_body,ipd_close,ipd_end
 
@@ -33,6 +38,28 @@
     addiu   $t9,$t9,-1
     bnez    $t9,1b
      addiu  $t0,$t0,4
+    .endm
+
+    .macro prepare_pair
+#ifdef IPD_HISTORY
+    mfc0    $t3,$9
+    sw      $t3,FDH_PREP($s0)
+#endif
+    lw      $t3,0($s1)
+    lw      $t4,0($s2)
+    sw      $t3,IPD_SEED($s0)
+    sw      $t4,IPD_SEED+4($s0)
+    li      $t2,XDS_B_MARK
+    sw      $t2,0($s2)
+#ifdef IPD_HISTORY
+    mfc0    $t3,$9
+    sw      $t3,FDH_PREP+4($s0)
+#endif
+    tag $s1,IPD_PRETAG
+    tag $s2,IPD_PRETAG+4
+    tag $s3,IPD_PRETAG+8
+    tag $fp,IPD_PRETAG+12
+    walk_tags IPD_WALK_PRE
     .endm
 
 ipd_image:
@@ -88,24 +115,24 @@ ipd_image:
     /* Warm all trace and witness lines before the beam anchor. The A
        then B read leaves the intended tag at the replacement index. */
     move    $t0,$s0
+#ifdef IPD_HISTORY
+    addiu   $t1,$s0,(FDH_BYTES+15)&-16
+#else
     addiu   $t1,$s0,(IPD_BYTES+15)&-16
+#endif
 1:  lw      $t2,0($t0)
     addiu   $t0,$t0,16
     bne     $t0,$t1,1b
      nop
     lw      $t0,0($fp)
     lw      $t0,0($s3)
-    lw      $t3,0($s1)
-    lw      $t4,0($s2)
-    sw      $t3,IPD_SEED($s0)
-    sw      $t4,IPD_SEED+4($s0)
-    li      $t2,XDS_B_MARK
-    sw      $t2,0($s2)
-    tag $s1,IPD_PRETAG
-    tag $s2,IPD_PRETAG+4
-    tag $s3,IPD_PRETAG+8
-    tag $fp,IPD_PRETAG+12
-    walk_tags IPD_WALK_PRE
+#ifdef IPD_HISTORY
+    lw      $t3,FDH_FRESH($s0)
+    bnez    $t3,.Lbefore_edge
+     nop
+#endif
+    prepare_pair
+.Lbefore_edge:
 
     lui     $t0,0xa440
     mfc0    $t3,$9
@@ -134,13 +161,30 @@ ipd_image:
     sw      $t6,IPD_EDGE+4($s0)
     sw      $t2,IPD_BEAM($s0)
     sw      $t5,IPD_BEAM+4($s0)
+#ifdef IPD_HISTORY
+    lw      $t3,FDH_FRESH($s0)
+    beqz    $t3,.Lafter_prepare
+     nop
+    prepare_pair
+.Lafter_prepare:
+    lw      $t6,IPD_EDGE+4($s0)
+#endif
     addiu   $t6,$t6,IPD_EDGE_AGE
 1:  mfc0    $t4,$9
     subu    $t4,$t4,$t6
     bltz    $t4,1b
      nop
+#ifdef IPD_HISTORY
+    lw      $t1,FDH_PRIMER_ADDR($s0)
+    mfc0    $t3,$9
+    lw      $t0,0($t1)
+    mfc0    $t4,$9
+    sw      $t3,FDH_READ($s0)
+    sw      $t4,FDH_READ+4($s0)
+#else
     li      $t1,IPD_PRIME|0x20000000
     lw      $t0,0($t1)
+#endif
     sw      $t0,IPD_PRIMER($s0)
     move    $t0,$zero
     li      $t1,XDS_A_MARK
@@ -182,6 +226,9 @@ ipd_close:
     nop
     nop
     mfc0    $t8,$9
+#ifdef IPD_HISTORY
+fdh_finish:
+#endif
     sw      $t3,IPD_STAMPS($s0)
     sw      $t4,IPD_STAMPS+4($s0)
     sw      $t5,IPD_STAMPS+8($s0)
@@ -236,10 +283,12 @@ ipd_close:
     .balign 32
 ipd_end:
 
+#ifndef IPD_HISTORY
     /* The overlay sorter places this marker after the measured code
        and its C caller. The guest checks the low-memory pages against it. */
     .section .rodata.accu64.after_scopes.final.999.ipd_limit,"a",@progbits
     .globl ipd_overlay_limit
 ipd_overlay_limit:
     .word 0
+#endif
     .set pop

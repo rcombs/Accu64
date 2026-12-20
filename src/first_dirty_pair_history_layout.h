@@ -1,0 +1,12 @@
+#ifndef ACCU_FIRST_DIRTY_PAIR_HISTORY_LAYOUT_H
+#define ACCU_FIRST_DIRTY_PAIR_HISTORY_LAYOUT_H
+
+#include "interleaved_dirty_walk_layout.h"
+
+#define FDH_PRIMER_ADDR  IPD_BYTES
+#define FDH_FRESH       (IPD_BYTES + 4)
+#define FDH_PREP        (IPD_BYTES + 8)
+#define FDH_READ        (IPD_BYTES + 16)
+#define FDH_BYTES       (IPD_BYTES + 24)
+
+#endif
