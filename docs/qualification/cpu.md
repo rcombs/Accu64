@@ -4451,3 +4451,53 @@ record zero interaction across the matrix. On the eight-iteration cut
 with one spill NOP, Ares adds 704 clocks for the walks and 648 for the
 dirty pair. Mupen adds 752 and 705 respectively. The raw archive retains
 the actual Count triplets, beam and RI samples, tags, and backing words.
+
+## FDH1 first dirty pair history
+
+Two independent direct-SummerCart64 cold boots of
+`ab5f0dcd0ced47b3072a2d8c5f8265053e6930c6ab72d6f308394627a6c87f50`
+each passed all 256 [#2446](../cpu.md#first-dirty-pair-and-prior-rdram-access)
+visits. All 320 cut pairs and one-versus-two-iteration quartets across
+the two boots have intersecting line-relative openings within the same
+Count half and visit order. The physical beam tags and both RI samples
+remain in each record. Preparation ended 144–195 Count before opening
+in the fresh profiles and 335–3,285 Count before opening in the aged
+profiles. H_START stayed zero and refresh stayed enabled.
+
+| Primer and setup | Through SW A | Through LW B | First iteration | Second increment | First minus second |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original, aged | 37…38 | 80…98 | 90…91 | 82…83 | +8 |
+| A, same 2 KiB page | 37…38 | 87…88 | 90…91 | 82…83 | +8 |
+| A, different page | 45 | 95 | 98 | 82…83 | +15…+16 |
+| B, same 2 KiB page | 37…45 | 80 | 83 | 82…83 | 0…+1 |
+| B, different page | 37…38 | 87…95 | 90…101 | 71…83 | +8…+30 |
+| Original, fresh | 37…38 | 80 | 83 | 82…94 | −11…+1 |
+| Original, aged, empty V | 37…38 | 80 | 83 | 82…83 | 0…+1 |
+| Original, fresh, empty V | 37…48 | 80…90 | 83 | 82…83 | 0…+1 |
+
+All values are CPU clocks over the resident control. The second
+increment subtracts the independent one-iteration cost from the
+two-iteration cost, so variation in either visit contributes to that
+column. With the original primer the first iteration costs exactly
+eight clocks more than the derived second. The B same-page primer,
+fresh preparation and the empty vertical window each reduce the
+first-iteration cost by seven or eight clocks. A different-page
+primer on A adds seven or eight clocks. The data establish sensitivity
+to preparation, the vertical window and the previous address.
+The observations leave the physical RDRAM mapping and the exact
+refresh or VI request sequence open.
+
+Both pinned native references complete the data, register and cache
+witnesses. Ares adds 81 clocks in the first and second iterations
+in every profile. Mupen adds 103 and 86. Both miss the in-ROM timing
+grade and report zero primer and preparation contrasts. The exact
+scope ROM, release ELF, signed comparisons and raw packets are
+archived under the scope ROM digest above.
+
+The release ROM
+`eb694c3a2c0e383f4dd69b0e37a0865cb0896d0606b8f1a95c924528829ca902`
+passed cold Default and warm ALL with 1,421 rows, 257 expected
+skips, and zero changes in verdict. The reordered
+`2446 2445 2439 2441` replay and standalone run passed.
+The standalone test-end marker arrived after 118.556 ms.
+The host suite ran 180 tests with 10 optional skips.

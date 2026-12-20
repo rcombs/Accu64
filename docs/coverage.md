@@ -183,6 +183,7 @@ until it has been run under those conditions.
 | 2443 | [Dirty refill pairs during mapped raster service](qualification/rdp-raster.md#crp3-dirty-refill-pairs-during-mapped-raster-service) | Fixed-count resident, clean and dirty cache pairs with same-region and crossed controls, separate CURRENT and DP IRQ bounds, and writeback witnesses |
 | 2444 | [Resident word loads before register jumps](qualification/cpu.md#rlj1-resident-word-loads-before-register-jumps) | Same-PC JR/JALR target-use latency, four-hop throughput, both Count halves, and link, ALU and direct-store controls |
 | 2445 | [Interleaved pointer reads and dirty refill pairs](qualification/cpu.md#ipd1-interleaved-pointer-reads-and-dirty-refill-pairs) | Fixed-slot warm/cold pointer and dirty-replacement crossover with one-pair and eight-iteration cuts and a four-slot phase sweep |
+| 2446 | [First dirty pair history](qualification/cpu.md#fdh1-first-dirty-pair-history) | Fixed SW and LW PCs, separate store and pair cuts, one- and two-iteration comparisons, and crossed RDRAM primer and VI history |
 
 The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
 integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations

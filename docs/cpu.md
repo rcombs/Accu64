@@ -2781,6 +2781,44 @@ python3 tools/scope_mailbox.py select accu64.z64 ipd1.z64 2445 0
 python3 tools/check_interleaved_dirty_walk.py --check --rows cold-a/mailbox.bin
 ```
 
+## First dirty pair and prior RDRAM access
+
+**#2446 FDH1** keeps IPD1's resident walkers, three spill NOPs and
+zero extra slots before SW A. The measured SW A and LW B stay at
+`0x801a667c` and `0x801a6690`. Separate visits close after SW A,
+after LW B, after one complete iteration, or after two. The ROM
+captures both Count halves in reciprocal order with a resident control
+for each dirty visit. Prepared and final tags, backing before explicit
+writeback, and settled line and spill contents guard the comparison.
+
+The last deliberate uncached read uses one of five addresses with the
+same instruction and source word. The original primer is physical
+`0x0a5800`. The A primers are `0x206c00` in the same 2 KiB page and
+`0x207400` in another. The B primers are `0x1bac00` in the same page
+and `0x1bb400` in another. Three additional profiles retain the original
+primer and cross preparation before or after the measured beam edge
+with the original or empty vertical window. H_START stays zero.
+The packet records the actual VI half-lines, RI endpoints, and Count
+stamps for preparing A/B, the primer LW, and the timed body. The page
+assignments describe addresses and leave the device mapping open.
+
+The ROM grades resident spans, the dirty-minus-resident cost for one
+iteration, and the extra first-iteration cost with the original
+primer. The decoder reports signed cut and recurring-cost differences
+with their common beam-relative opening, when available. The
+VR4300's cache-port interlocks and dirty-victim buffering account for
+why access completion and backing visibility have separate witnesses.
+[VR4300 User's Manual §§4.6.5–7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106) ·
+[Data-cache line replacement §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+# RUN 2446 and RAW 2446 use the same packet.
+python3 -B tools/scope_mailbox.py select accu64.z64 fdh1.z64 2446
+python3 -B tools/check_first_dirty_pair_history.py --check --rows mailbox.bin
+```
+
+[Original-console calibration](qualification/cpu.md#fdh1-first-dirty-pair-history)
+
 ## Resident LW before JR and JALR
 
 **#2444 RLJ1** compares a warm `LW` followed by `JR` or `JALR`.
