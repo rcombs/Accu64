@@ -203,8 +203,6 @@ static bool fdo_shared(const struct fdo_row *const rows[], unsigned count)
 
 static bool fdo_grade(struct fdo_probe probe, const struct fdo_probe *reference, struct band band, unsigned visits)
 {
-    struct accu_result samples[FDO_DEFAULT_REPEATS * IPD_HALVES];
-    unsigned n = 0;
     for (unsigned pass = 0; pass < visits; ++pass)
         for (unsigned phase = 0; phase < IPD_HALVES; ++phase) {
             const struct fdo_row *rows[4] = {fdo_at(probe, pass, 0, phase), fdo_at(probe, pass, 1, phase)};
@@ -213,18 +211,12 @@ static bool fdo_grade(struct fdo_probe probe, const struct fdo_probe *reference,
                 rows[3] = fdo_at(*reference, pass, 1, phase);
             }
             if (!fdo_shared(rows, reference ? 4 : 2))
-                continue;
+                return false;
             int32_t cost = (int32_t)rows[1]->pair.clocks - rows[0]->pair.clocks;
             if (reference)
                 cost -= (int32_t)rows[3]->pair.clocks - rows[2]->pair.clocks;
-            accu_timing(&samples[n++], cost, band.lo, band.hi);
+            accu_timing_in_range(cost, band.lo, band.hi);
         }
-    /* A majority must include both Count halves. The compact path
-       independently observes three line openings for each half. */
-    const unsigned required = FDO_REPORT.full ? 3 : 4;
-    if (n < required)
-        return false;
-    accu_timing_require(samples, n, required);
     return true;
 }
 

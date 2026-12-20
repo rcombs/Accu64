@@ -181,38 +181,28 @@ static bool dlc_score(unsigned visits, unsigned windows)
          {{0, 0}, {-8, 8}, {-24, 24}, {20, 115}},
          {{0, 0}, {25, 120}, {25, 120}, {25, 125}}},
     };
-    const unsigned required = visits == PASSES ? 3 : IPD_HALVES;
     for (unsigned i = 0; i < DLC_REPORT.count; ++i)
         if (DLC_REPORT.rows[i].store.mode == IPD_WARM &&
             DLC_REPORT.rows[i].store.clocks != 196)
             return false;
 
-    bool enough = true;
     for (unsigned window = 0; window < windows; ++window)
         for (unsigned cell = 0; cell < sizeof dlc_scored_cells; ++cell) {
-            struct accu_result samples[IPD_MODES][PASSES * IPD_HALVES];
-            unsigned n = 0;
             for (unsigned pass = 0; pass < visits; ++pass)
                 for (unsigned phase = 0; phase < IPD_HALVES; ++phase) {
                     if (!dlc_open_together(pass, window, 0, phase) ||
                         (cell && !dlc_open_together(pass, window, cell, phase)))
-                        continue;
+                        return false;
                     for (unsigned mode = 0; mode < IPD_MODES; ++mode) {
                         int32_t clocks = dlc_at(pass, window, cell, phase, mode)->store.clocks;
                         if (cell)
                             clocks -= dlc_at(pass, window, 0, phase, mode)->store.clocks;
                         const struct band band = bounds[window][cell][mode];
-                        accu_timing(&samples[mode][n], clocks, band.lo, band.hi);
+                        accu_timing_in_range(clocks, band.lo, band.hi);
                     }
-                    ++n;
                 }
-            if (n < required)
-                enough = false;
-            else
-                for (unsigned mode = 0; mode < IPD_MODES; ++mode)
-                    accu_timing_require(samples[mode], n, required);
         }
-    return enough;
+    return true;
 }
 
 static void dlc_capture(struct accu_result *result)

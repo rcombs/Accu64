@@ -294,8 +294,6 @@ static bool ipd_score(void)
     for (unsigned cut = 0; cut < IPD_CUTS; ++cut)
         for (unsigned gap = 0; gap < IPD_GAPS; ++gap)
             for (unsigned delay = 0; delay < IPD_DELAYS; ++delay) {
-                struct accu_result spans[IPD_MODES][SAMPLES], effects[3][SAMPLES];
-                unsigned n = 0, passes = 0, phases = 0;
                 for (unsigned visit = 0; visit < PASSES; ++visit)
                     for (unsigned phase = 0; phase < IPD_HALVES; ++phase) {
                         struct band window = {0, INT32_MAX};
@@ -306,7 +304,7 @@ static bool ipd_score(void)
                             const struct ipd_work *const w = &r->live;
                             const struct band band = absolute[cut][gap][mode];
                             clocks[mode] = r->clocks;
-                            accu_timing(&spans[mode][visit * IPD_HALVES + phase], r->clocks, band.lo, band.hi);
+                            accu_timing_in_range(r->clocks, band.lo, band.hi);
                             const int32_t lo = w->stamp[2] - w->edge[1], hi = w->stamp[2] - w->edge[0];
                             if (lo > window.lo)
                                 window.lo = lo;
@@ -315,13 +313,13 @@ static bool ipd_score(void)
                             aligned &= window.lo <= window.hi;
                         }
                         if (!aligned)
-                            continue;
+                            return false;
                         const int32_t walk = clocks[IPD_WALK] - clocks[IPD_WARM];
                         const int32_t dirty = clocks[IPD_DIRTY] - clocks[IPD_WARM];
                         const int32_t values[] = {walk, dirty, clocks[IPD_BOTH] - clocks[IPD_WARM] - walk - dirty};
                         for (unsigned r = 0; r < 3; ++r) {
                             const struct band band = contrasts[cut][gap][r];
-                            accu_timing(&effects[r][n], values[r], band.lo, band.hi);
+                            accu_timing_in_range(values[r], band.lo, band.hi);
                         }
                         if (cut && !gap) {
                             /* Recover the range across the four SW phases
@@ -343,28 +341,13 @@ static bool ipd_score(void)
                                     open->hi = window.hi;
                             }
                         }
-                        ++n;
-                        passes |= 1u << visit;
-                        phases |= 1u << phase;
                     }
-                for (unsigned mode = 0; mode < IPD_MODES; ++mode)
-                    accu_timing_require(spans[mode], SAMPLES, 3);
-                if (n < 3 || passes != (1u << PASSES) - 1 || phases != (1u << IPD_HALVES) - 1) {
-                    enough = false;
-                } else {
-                    for (unsigned r = 0; r < 3; ++r)
-                        accu_timing_require(effects[r], n, 3);
-                }
             }
-    struct accu_result swing[SAMPLES];
-    unsigned valid = 0;
     for (unsigned i = 0; i < SAMPLES; ++i)
         if (shift_count[i] == IPD_DELAYS && shift_open[i].lo <= shift_open[i].hi)
-            accu_timing(&swing[valid++], shift_value[i].hi - shift_value[i].lo, 8, 40);
-    if (valid < 3)
-        enough = false;
-    else
-        accu_timing_require(swing, valid, 3);
+            accu_timing_in_range(shift_value[i].hi - shift_value[i].lo, 8, 40);
+        else
+            enough = false;
     return enough;
 }
 

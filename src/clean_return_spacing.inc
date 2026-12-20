@@ -187,15 +187,10 @@ static bool crs_apertures_overlap(const struct crs_row *const group[4])
 
 static void crs_score(struct accu_result *result)
 {
-    struct accu_result visible[2][CRS_VISITS * 2 * CRS_SHAPES];
-    unsigned visible_count[2] = {0};
     for (unsigned mode = 0; mode < 2; ++mode)
         for (unsigned form = 0; form < CRS_SHAPES; ++form) {
             const unsigned placement = crs_shapes[form].placement;
-            struct accu_result samples[CRS_VISITS * 2];
-            unsigned count = 0;
             for (unsigned visit = 0; visit < CRS_VISITS; ++visit) {
-                bool matched = false;
                 for (unsigned phase = 0; phase < 2; ++phase) {
                     const struct crs_row *const target = crs_at(mode, visit, CRS_GROUP * form + phase);
                     const struct crs_row *const warm = crs_at(mode, visit, CRS_GROUP * form + 2 + phase);
@@ -204,38 +199,18 @@ static void crs_score(struct accu_result *result)
                         crs_at(mode, visit, CRS_GROUP * CRS_REFERENCE + 2 + phase),
                     };
                     accu_timing_check(result, warm->clocks, 3, 3);
-                    if (!crs_apertures_overlap(group))
-                        continue;
-                    matched = true;
-                    /* Full-suite console runs see both nominal clock
-                       costs at the same CPU phase. The beam bracket and
-                       Count phase match the visits for subtraction. */
+                    if (!crs_apertures_overlap(group)) {
+                        accu_exact(result, BAD_EDGE, 0);
+                        return;
+                    }
                     const int32_t minimum = placement == CRS_DISJOINT ? 0 :
                                             !mode && placement == CRS_REMOTE ? 33 : 40;
                     const int32_t maximum = minimum + (placement != CRS_DISJOINT);
                     const int32_t extra = (int32_t)target->clocks - (int32_t)warm->clocks;
-                    if (mode && placement != CRS_DISJOINT) {
-                        const unsigned region = placement == CRS_REMOTE;
-                        accu_timing_check(result, extra, minimum, INT32_MAX);
-                        accu_timing(&samples[count++], extra, minimum, maximum);
-                        visible[region][visible_count[region]++] = samples[count - 1];
-                    } else {
-                        accu_timing_check(result, extra, minimum, maximum);
-                    }
-                }
-                if (!matched) {
-                    accu_exact(result, BAD_EDGE, 0);
-                    return;
+                    accu_timing_check(result, extra, minimum, maximum);
                 }
             }
-            /* Keep a matched nominal witness for each treatment. The
-               visible scout can select extended service twice in one
-               treatment even when nominal service dominates the region. */
-            if (count)
-                accu_timing_require(samples, count, 1);
         }
-    for (unsigned region = 0; region < 2; ++region)
-        accu_timing_require(visible[region], visible_count[region], visible_count[region] / 2 + 1);
 }
 
 static void crs_finish(struct accu_result *result)
@@ -293,6 +268,18 @@ static void crs_test(struct accu_result *result)
             video[1] != (CRS_FB & 0x1fffffffu) || video[12] != 512 || video[13] != 1024) {
             p->flags |= BAD_SETUP;
             return;
+        }
+        if (mode) {
+            /* Keep the visible line prefix but finish its fetches before
+             * the final demand. The full-width window can contend with
+             * the return even at identical Count and beam openings. */
+            const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 192;
+            rht_vi[9] = prefix;
+            p->video[mode][9] = rht_vi[9];
+            if (video[9] != prefix) {
+                p->flags |= BAD_SETUP;
+                return;
+            }
         }
         for (unsigned visit = 0; visit < CRS_VISITS; ++visit) {
             if (visit && !rht_wait_line(0)) {

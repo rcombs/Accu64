@@ -331,8 +331,6 @@ static const struct row *quiet_row(unsigned place, unsigned cell, unsigned pass,
 static bool contrast(unsigned place, unsigned cell, unsigned peer_place, unsigned peer,
                      int32_t adjustment, struct band bounds)
 {
-    struct accu_result group[SAMPLES];
-    unsigned n = 0;
     for (unsigned pass = 0; pass < PASSES; ++pass)
         for (unsigned phase = 0; phase < PHASES; ++phase) {
             const struct row *const a = quiet_row(place, cell, pass, phase);
@@ -340,12 +338,11 @@ static bool contrast(unsigned place, unsigned cell, unsigned peer_place, unsigne
             const struct work *const x = &a->live, *const y = &b->live;
             if (x->stamps[2] - x->edge[1] <= y->stamps[2] - y->edge[0] &&
                 y->stamps[2] - y->edge[1] <= x->stamps[2] - x->edge[0])
-                accu_timing(&group[n++], (int32_t)a->clocks - (int32_t)b->clocks - adjustment,
+                accu_timing_in_range((int32_t)a->clocks - (int32_t)b->clocks - adjustment,
                             bounds.lo, bounds.hi);
+            else
+                return false;
         }
-    if (n < SAMPLES / 2)
-        return false;
-    accu_timing_require(group, n, (3 * n + 3) / 4);
     return true;
 }
 
@@ -380,12 +377,10 @@ static __attribute__((noinline)) bool score(void)
     bool matched = true;
     for (unsigned place = 0; place < PLACES; ++place) {
         for (unsigned cell = 0; cell < SCORED_CASES; ++cell) {
-            struct accu_result group[SAMPLES];
             for (unsigned pass = 0; pass < PASSES; ++pass)
                 for (unsigned phase = 0; phase < PHASES; ++phase)
-                    accu_timing(&group[pass * PHASES + phase], quiet_row(place, cell, pass, phase)->clocks,
+                    accu_timing_in_range(quiet_row(place, cell, pass, phase)->clocks,
                                 absolute[place][cell].lo, absolute[place][cell].hi);
-            accu_timing_require(group, SAMPLES, 6);
         }
         matched &= contrast(place, quiet_cell(FIRST, 0, true), place, quiet_cell(FIRST, 0, false),
                             0, (struct band){0, 0});

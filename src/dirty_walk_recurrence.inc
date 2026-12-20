@@ -99,9 +99,7 @@ static bool dwr_score(unsigned extra)
     };
     static const struct band shift_end[DWR_PERIODS] = {{-33, -8}, {-15, 7}};
     static const struct band shift_tail[DWR_PERIODS] = {{-27, -3}, {-15, 15}};
-    enum { SAMPLES = PASSES * IPD_HALVES, MIDDLE = 3, END = DWR_LENGTHS - 1 };
-    struct accu_result absolute[DWR_SHIFTS][IPD_MODES - 1][SAMPLES], end_delta[SAMPLES], tail_delta[SAMPLES];
-    unsigned ends = 0, tails = 0;
+    enum { MIDDLE = 3, END = DWR_LENGTHS - 1 };
     for (unsigned pass = 0; pass < PASSES; ++pass)
         for (unsigned phase = 0; phase < IPD_HALVES; ++phase) {
             struct dwr_sample mid[DWR_SHIFTS], end[DWR_SHIFTS];
@@ -117,28 +115,23 @@ static bool dwr_score(unsigned extra)
                 }
                 for (unsigned mode = IPD_WALK; mode < IPD_MODES; ++mode) {
                     const struct band band = end_band[extra][shift][mode - 1];
-                    accu_timing(&absolute[shift][mode - 1][pass * IPD_HALVES + phase],
-                                end[shift].clocks[mode], band.lo, band.hi);
+                    accu_timing_in_range(end[shift].clocks[mode], band.lo, band.hi);
                 }
             }
             const struct band at_end = dwr_overlap(end[0].opening, end[1].opening);
-            if (at_end.lo <= at_end.hi)
-                accu_timing(&end_delta[ends++], end[1].clocks[IPD_BOTH] - end[0].clocks[IPD_BOTH],
+            if (at_end.lo > at_end.hi)
+                return false;
+            accu_timing_in_range(end[1].clocks[IPD_BOTH] - end[0].clocks[IPD_BOTH],
                             shift_end[extra].lo, shift_end[extra].hi);
             const struct band tail = dwr_overlap(at_end, dwr_overlap(mid[0].opening, mid[1].opening));
             if (tail.lo <= tail.hi) {
                 const int32_t before = dwr_interaction(&mid[1]) - dwr_interaction(&mid[0]);
                 const int32_t after = dwr_interaction(&end[1]) - dwr_interaction(&end[0]);
-                accu_timing(&tail_delta[tails++], after - before, shift_tail[extra].lo, shift_tail[extra].hi);
+                accu_timing_in_range(after - before, shift_tail[extra].lo, shift_tail[extra].hi);
+            } else {
+                return false;
             }
         }
-    for (unsigned shift = 0; shift < DWR_SHIFTS; ++shift)
-        for (unsigned mode = 0; mode < IPD_MODES - 1; ++mode)
-            accu_timing_require(absolute[shift][mode], SAMPLES, 3);
-    if (ends < 3 || tails < 3)
-        return false;
-    accu_timing_require(end_delta, ends, 3);
-    accu_timing_require(tail_delta, tails, 3);
     return true;
 }
 

@@ -50,8 +50,6 @@ static bool xfu_score(void)
     bool matched = true;
     const unsigned stride = XFU_CASES * PHASES;
     for (unsigned cell = 0; cell < XFU_CASES; ++cell) {
-        struct accu_result clocks[SAMPLES], delta[SAMPLES];
-        unsigned n = 0, visits = 0, phases = 0;
         for (unsigned pass = 0; pass < PASSES; ++pass)
             for (unsigned phase = 0; phase < PHASES; ++phase) {
                 const unsigned slot = cell * PHASES + phase;
@@ -59,23 +57,15 @@ static bool xfu_score(void)
                 const struct row *a = &REPORT.rows[pass * stride + (pass ? stride - 1 - slot : slot)];
                 const struct row *b = &REPORT.rows[pass * stride + (pass ? stride - 1 - control : control)];
                 const struct work *x = &a->live, *y = &b->live;
-                accu_timing(&clocks[pass * PHASES + phase], a->clocks, absolute[cell].lo, absolute[cell].hi);
+                accu_timing_in_range(a->clocks, absolute[cell].lo, absolute[cell].hi);
                 if (x->stamps[2] - x->edge[1] <= y->stamps[2] - y->edge[0] &&
                     y->stamps[2] - y->edge[1] <= x->stamps[2] - x->edge[0]) {
-                    visits |= 1u << pass;
-                    phases |= 1u << phase;
-                    accu_timing(&delta[n++], (int32_t)a->clocks - (int32_t)b->clocks,
+                    accu_timing_in_range((int32_t)a->clocks - (int32_t)b->clocks,
                                 signed_delta[cell].lo, signed_delta[cell].hi);
+                } else {
+                    matched = false;
                 }
             }
-        accu_timing_require(clocks, SAMPLES, 6);
-        if (cell) {
-            if (n < SAMPLES / 2 || visits != (1u << PASSES) - 1 || !(phases & (phases - 1))) {
-                matched = false;
-            } else {
-                accu_timing_require(delta, n, (3 * n + 3) / 4);
-            }
-        }
     }
     return matched;
 }

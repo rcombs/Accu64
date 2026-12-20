@@ -182,13 +182,11 @@ static bool fdh_score(void)
     enum { SAMPLES = PASSES * IPD_HALVES };
     bool enough = true;
     for (unsigned profile = 0; profile < FDH_PROFILES; ++profile) {
-        struct accu_result base[FDH_CUT_COUNT][SAMPLES], single[SAMPLES], extra[SAMPLES];
-        unsigned singles = 0, extras = 0;
         for (unsigned pass = 0; pass < PASSES; ++pass)
             for (unsigned phase = 0; phase < IPD_HALVES; ++phase) {
                 for (unsigned cut = 0; cut < FDH_CUT_COUNT; ++cut) {
                     const struct fdh_row *const warm = fdh_at(pass, profile, cut, phase, 0);
-                    accu_timing(&base[cut][pass * IPD_HALVES + phase], warm->clocks, resident[cut], resident[cut]);
+                    accu_timing_in_range(warm->clocks, resident[cut], resident[cut]);
                 }
                 const struct fdh_row *const pair[] = {
                     fdh_at(pass, profile, FDH_ONE_CUT, phase, 0),
@@ -197,25 +195,14 @@ static bool fdh_score(void)
                     fdh_at(pass, profile, FDH_TWO_CUT, phase, 1),
                 };
                 const int32_t cost = (int32_t)pair[1]->clocks - pair[0]->clocks;
-                if (fdh_shared(pair, 2))
-                    accu_timing(&single[singles++], cost, first[profile].lo, first[profile].hi);
-                if (!profile && fdh_shared(pair, 4)) {
+                if (!fdh_shared(pair, profile ? 2 : 4))
+                    enough = false;
+                accu_timing_in_range(cost, first[profile].lo, first[profile].hi);
+                if (!profile) {
                     const int32_t total = (int32_t)pair[3]->clocks - pair[2]->clocks;
-                    accu_timing(&extra[extras++], 2 * cost - total, 6, 9);
+                    accu_timing_in_range(2 * cost - total, 6, 9);
                 }
             }
-        for (unsigned cut = 0; cut < FDH_CUT_COUNT; ++cut)
-            accu_timing_require(base[cut], SAMPLES, SAMPLES);
-        if (singles >= 3)
-            accu_timing_require(single, singles, 3);
-        else
-            enough = false;
-        if (!profile) {
-            if (extras >= 3)
-                accu_timing_require(extra, extras, 3);
-            else
-                enough = false;
-        }
     }
     return enough;
 }
