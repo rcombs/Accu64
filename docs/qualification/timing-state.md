@@ -1887,3 +1887,74 @@ the initial candidate is preserved alongside its independently
 qualified [launch-phase control](ai.md#aie1-fixed-refresh-opening).
 Host validation ran 181 checks with ten optional skips.
 The reordered `2454 2462 422 2458` replay passed all four timing rows.
+
+## SBE1 SP DMA retirement across BANK
+
+Two original NTSC cold boots passed all 288 visits with the same
+`RUN 2489 00000001` ROM. A separate cold boot passed all 120 compact
+visits. The menu-dispatched Default row passed in 128.445 ms from
+USB command to test end, inside the 200 ms preflight budget. Both BANK
+directions show the same change in the visible DMA response.
+[Fixture and decoder](../rsp.md#sbe1-sp-dma-across-an-ri-bank-edge)
+
+The brackets pool both polarities on the two full-sweep boots.
+The trailing marker age is relative to the reconstructed BANK edge.
+The retirement excess is the active IRQ interval minus the sham IRQ
+interval, with each relative to its own CPU launch. This table uses
+both ends of each poll interval. The ROM scores the difference of the
+first positive polls with the same launch sequence.
+
+| Release setting | Trailing marker age | Retirement excess | DMEM slot 24 | DMEM slot 60 |
+| ---: | ---: | ---: | --- | --- |
+| −160 | −164…−126 | +14…+26 | New | New |
+| −40 | −44…−10 | +14…+26 | New | New |
+| −16 | −18…+19 | +14…+26 | New | New |
+| −8 | −11…+22 | +50…+61 | Old | Old |
+| +8 | +4…+39 | +34…+50 | Old | New |
+| +24 | +21…+56 | +18…+30 | Old | New |
+| +32 | +29…+66 | +14…+24 | New | New |
+| +48 | +44…+82 | +14…+24 | New | New |
+| +144 | +142…+172 | +15…+26 | New | New |
+
+At the programmed 0 Count boundary the slot-60 launch reads either
+word. The −8 and +8 settings independently exercise the old and new
+slot-60 outcomes, including in the compact row. At +24 the serial
+retirement interval is close to the far control while slot 24 still
+has the old word. By +32 both checks return to their far behavior.
+The original console returns BUSY=1 at slot 18 throughout the sweep.
+All of the active transfers complete with the expected payload and
+guards.
+
+A rebuild of ares source `b57cc887192219d69b6a208cb2607f54545f1016`
+shows a different response. In the −16 setting it adds +47…+57 Count
+over the sham and slot 60 is still old. The trace dates the memory
+request to 3…9 master ticks after its modeled BANK edge, with
+155…161 ticks of wait. In the +24 setting it adds +6…+17 Count over
+the sham and slot 24 is already new. Its requests are at 163…170
+master ticks, with at most one tick of wait. In the far settings
+ares also clears BUSY and exposes the new word by slot 18. The
+traced and untraced captures agree byte for byte.
+
+The emulator's CPU-derived 164-master-tick exclusion produces a
+different observable response window for this worker. The physical
+marker brackets describe when the CPU could see each interrupt.
+They leave the exact SP request age and internal admission bound
+unresolved. The historical #1508 capture also lacks that age, so the
+difference at its slot-18 tap does not isolate the arbiter.
+
+The validation archive is indexed by the unselected ROM SHA-256
+`bd9f960085dd40329b93a33caa00d46edf005636cb61b8223b3f5235c5ae4831`.
+The full-sweep ROM SHA-256 is
+`adc71d665a29f37c7b0296ff48101ff073d706bd45751fb5292546d8439d052c`.
+
+| Raw packet | SHA-256 |
+| --- | --- |
+| Cold A | `2811d8e64cb3656791c73ea5a410e8fc2ee90d155f85494128cab28e41910261` |
+| Cold B | `241cd97da4c75e761742ad433c3cf6f17e481cc85c598d6966f1d1fe716eb359` |
+| Cold compact | `d2952109df3253b5d13e4a61afb0637d0aa14d99282dcab81cf2d3ad36680f11` |
+| ares rebuilt | `0527a84fad856b9972f333bc3276f828414feddc0b171301e59521ded4a7c45a` |
+
+The unchanged #1508 address-sweep holdout passed all 280 visits.
+Sequence 59 read the new word `0x76a92d10`, as in the two original
+captures that prompted this test. Its packet SHA-256 is
+`dbb499549b4ff09cf8e8d314b91975223fa4ce387c1ec520bc6af4a2072c8e55`.
