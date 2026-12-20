@@ -1414,6 +1414,81 @@ The archive indexed by the RVZ1 ROM hash retains the exact boots,
 native component receipts and signed gap comparisons.
 [Fixture and decoder](../refresh.md#automatic-refresh-with-zero-vertical-total)
 
+## RFH1 cache refills before the first VI field
+
+Two direct NTSC SummerCart64 cold boots passed all 1,728 visits
+of #2467. The first profile inherits V_TOTAL 0 and LEAP 0 with
+H_SYNC 2047. Its before and after VI_CURRENT reads are zero. The
+fixture leaves automatic RI refresh enabled and retains the original
+refresh word apart from live BANK changes. It runs for about 745 ms
+by guest Count and requires an inherited zero vertical total, so
+the scope is selected for cold boot. [Fixture and decoder](../refresh.md#cpu-demand-across-a-pre-field-bank-edge)
+
+The two boots have 1,691 and 1,687 visits with a witnessed transition
+in the immediately following nominal period. The remaining 37 and 41
+retain projected phase intervals and raw later BANK observations.
+There are 1,675 corresponding cross-boot visits with intersecting opening
+brackets. Adjacent pre-launch poll brackets for H_SYNC 2047 have
+a shared interval of 1,949…1,990 Count with V_TOTAL 0 and
+1,949…1,989 with V_TOTAL 525. At 3093, both intervals are
+2,957…2,996. Less frequent samples span
+multiple nominal periods and are retained in the packets.
+
+The table gives +144 late baselines and the largest observed
+intervals at the edge, pooled across polarity and reciprocal visits.
+Instruction timings run from the launch stamp to the first stamp on
+the branch target. Data timings run from the stamp immediately before
+the cached load to the stamp after dependent use.
+
+| H_SYNC | V_TOTAL | Instruction late | Instruction peak | Data late | Data peak | VI_CURRENT late / peak |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2047 | 0 | 27 | 68 | 22–23 | 62 | 13 / 15 |
+| 2047 | 525 | 27 | 67 | 22–23 | 63 | 13 / 15 |
+| 3093 | 0 | 27 | 68 | 22–23 | 63 | 12–13 / 15 |
+| 3093 | 525 | 27 | 68 | 22 | 63 | 12–13 / 15 |
+
+The fully cached control is five Count from launch to close.
+At H_SYNC 2047 and V_TOTAL 0, the first delayed instruction samples
+appear at programmed −28…−26. The reconstructed opening intervals
+span −23…+9 Count across those samples. For the data demand the first
+delayed samples are at programmed −30…−26, with opening endpoints
+−15…+12. Both kinds can also be delayed when the opening is wholly
+after the estimated BANK edge. One repeated falling-edge instruction
+arm opens at +3…+34 and +3…+33 and takes 42 and 43 Count. Its data
+sibling at a different offset opens at +4…+30 and +8…+30 and takes
+43 and 39 Count. These post-edge openings establish that newly
+issuing requests also encounter delay. The first delayed samples
+straddle the marker. Whether refresh also delays an already admitted
+read remains open because the grant itself is unobserved.
+
+Under reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`,
+Ares synchronizes all 864 V_TOTAL 525 visits. Its instruction
+refill takes 23 Count throughout and its data refill 22–25. The
+864 V_TOTAL zero visits time out before the first BANK transition.
+Mupen reaches that same bounded timeout in all 1,728 visits.
+
+The scoped ROM SHA-256 is
+`256d9d5163157fc7d630d9f9db9c2c46135dd43b0cd0bbbbf0ac1d8697e4642d`.
+The two physical raw packet hashes are
+`8e7bda08e544b2f8dd1fc585229d8bb15e44f90e08ad750e2e696ace28a9f3c0`
+and `16d7452bc3648d27d5ac890fc34af1a3d1d6986e4fbd2bf7db63841d9964f9f8`.
+The independent RVZ1 cold holdout completes all eight arms and 17
+observed transitions per arm. Its packet SHA-256 is
+`fc6b90048f14e969eebc581c55cefb74ef3846fa6fe525c67333633b8c2d47a7`.
+The exact request
+`753c04255c2f62b383841f6d6abb1231ac9c108b6b1b7e4a1f84ce65f8e07881`,
+ROMs, ELF, raw packets and phase comparisons are preserved in
+`Accu64Validation/runs/256d9d5163157fc7d630d9f9db9c2c46135dd43b0cd0bbbbf0ac1d8697e4642d/`.
+
+The unprofiled ROM
+`d0bbbce1ba2daf8d9038f99bda7e0ce2090b83c75c6828ffb4cb4ea523239af8`
+passes cold Default and warm `ALL` with 1,444 rows and 258 expected
+skips in each batch. All 1,443 inherited verdicts match the
+qualified main run. The reordered `2418 2414 2466 1556` replay
+passes all four timing rows. Host checks ran 181 tests with ten
+optional skips.
+
 ## VWT1 VI posted write train across one cached load
 
 [VWT1 (#2462)](../cpu.md#vi-posted-write-train-across-one-cached-load)
