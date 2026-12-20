@@ -207,7 +207,17 @@ static DSV_CODE void dsv_collect(struct dsv_report *p, uint32_t *code)
             const unsigned passing = mode ^ visit;
             const unsigned cells = full ? DSV_CELLS + (passing ? 0 : DSM_CELLS) :
                                    posted ? DSV_POST_CELLS : merge ? 8 : 3;
-            if (!dsv_vertical_window(passing ? DSV_PASS : DSV_EMPTY)) {
+            if (!visit && !mode) {
+                /* configure_vi_at has already crossed a field with both
+                   windows empty. It returned at line zero with H_START
+                   closed. Close V again before the passing window begins. */
+                if ((vi[4] & 0x3fe) != 0 || vi[9]) {
+                    p->flags |= BAD_VIDEO;
+                    return;
+                }
+                vi[10] = DSV_EMPTY;
+                fence();
+            } else if (!dsv_vertical_window(passing ? DSV_PASS : DSV_EMPTY)) {
                 p->flags |= BAD_VIDEO;
                 return;
             }
