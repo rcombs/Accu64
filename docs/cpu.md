@@ -887,6 +887,53 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vrc-train.z64 1584 2
 python3 -B tools/check_vi_register_cadence.py vrc-edge.bin vrc-train.bin --check
 ```
 
+### VI CONTROL, CURRENT and WIDTH return timing
+
+**#2454 VCP1** runs independent, aligned KSEG1 word loads from a copied
+and prefilled KSEG0 worker. For the adjacent aligned pair,
+`MFC0 Count; LUI; LW CURRENT; LW CONTROL; MFC0 Count` fits on one
+32-byte instruction line. CONTROL is the VI status/control register
+at physical `0x04400000`. Both loads use the same base, with distinct
+destination registers. There are matching single-slot and all-NOP
+bodies. The pair arms also exchange the register order or read the
+same register twice, with 0, 1 or 4 intervening NOPs.
+
+A 320-wide progressive NTSC beam runs either with closed H_START
+and an empty V window or with an ordinary active window. The worker
+records the previous and current half-line boundary, opens at a late
+relative age on an ordinary visible-range line, and leaves VI
+register writes to setup and restore. Both Count triplets resolve
+the CPU-clock duration. Every result retains the register values,
+raw RI snapshots and beam observations on both sides.
+
+The shifted layout puts the adjacent pair's closing Count read on
+the following instruction line. Pre- and post-capture tags verify
+its warm or deliberately invalid starting state. In a separate
+aligned arm, four uncached stores to adjacent RDRAM words replace
+four NOPs before the aperture. A preceding Count stamp and the
+opening triplet distinguish the prefix time from the measured VI
+body. The settled words and neighboring guards verify the stores.
+
+The single-slot measurements include CPU issue and return through
+the closing Count read. The paired interaction subtracts both of
+those costs using the matched NOP scaffold. The decoder requires a
+common actual CPU phase and intersecting half-line-relative opening
+ages across the four arms. The cartridge scores the full window and the matched pair interaction in CPU clocks.
+The CPU brackets leave individual
+bridge request and response timestamps unresolved.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.5.4, uncached transfers](https://hack64.net/docs/VR43XX.pdf#page=305) ·
+[N64 RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+`RUN 2454` uses the Default phase subset. `RUN 2454 00000001`
+sweeps all six programmed phases. `RAW 2454` exports the packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vcp1.z64 2454 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin vcp1.bin --rom vcp1.z64
+python3 -B tools/check_vi_control_pair.py --json vcp1.bin
+```
+
 ## RI refresh BANK period with scanout off
 
 ID 1230 requires idle SP, DP, AI, PI and SI, and masks CPU interrupts.
