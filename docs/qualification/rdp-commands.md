@@ -3273,3 +3273,60 @@ The original #1124 and TEQ1 controls, cold Default, warm ALL,
 and USB/optical parity pass. Validation archive `runs/f48f4230e4fd921fee4083bcc1252307f501339419497775da0a52bcbad17b04`
 retains the linked ELF, raw packets, signed outcomes and handoff
 SHA-256 `fafbd5e6453397211a297fced3b1e318de18cfc0d13db0e8702d8a46c1a3f112`.
+
+## ERA1 idle END and RAM returns
+
+The result in each cell gives the independent and immediate-use
+durations in CPU clocks. Relative residue zero is the 28-clock idle
+STATUS reference. The closing STATUS sweep verifies the same anchor
+without moving the END or RAM phase cells.
+[Fixture and decoder](../rdp.md#idle-end-and-uncached-ram-return-phase)
+
+| STATUS-relative residue | END independent / use | RAM independent / use | RAM minus END |
+| ---: | ---: | ---: | ---: |
+| 0 | 28 / 29 | 38 / 39 | +10 |
+| 1 | 27 / 28 | 37 / 38 | +10 |
+| 2 | 27 / 28 | 38 / 39 | +11 |
+
+Both register-only schedules take six CPU clocks. Every measured LW
+checks its value independently of the early consumer. The raw record
+also keeps the RI transition and the same-page primer's Count stamp.
+
+Three separate original-console cold boots pass all 84 visits per
+boot, with 5.028, 91.002 and 5.021 seconds powered off. Each begins
+and ends at absolute STATUS anchor zero. Every phase cell matches
+across all three boots. Both RI BANK polarities are represented
+across the boots. The edge bracket spans 27–30 Count, the primer
+closes 537–538 Count after the edge bracket and the opening stamp
+follows the primer by 30–33 Count. The warm compact Default dispatch
+passes in 111.053 ms. The host suite runs 181 checks with ten
+optional skips.
+
+The earlier DRP1 same-boot series from the exact ROM
+`863235205d6ba0137be168b5f9a45cc592432f4928c35cc06a89d416b983c628`
+changes raw anchor from 2 to 0 between visits 10 and 11, where free
+Count wraps from an opening at `0xfc49f0ad` to `0x0a613c7c`.
+Removing one full Count lap from the raw clock labels shifts
+the CPU residue modulo three by one. That observation shows how an
+absolute phase label can move in a single boot. The ERA1 cold boots
+all measured the same anchor.
+
+The ares rebuild from `47ac6dbb0d20` matches all 84 durations after
+the same STATUS-only rotation. The Mupen rebuild from
+`e09142353590` with paraLLEl-RSP `09b988fe58e5` and Angrylion
+`155236d5f465` matches the archived component hashes and reproduces
+the earlier BVR1 packet byte for byte. It matches STATUS, END, and
+the sham on ERA1. Its RAM load
+takes 39 clocks in all 24 visits, including the independent arm.
+Eight RAM visits match the console and 16 differ by one or two
+clocks. The ROM reports a two-clock miss at the 37-clock independent
+RAM cell. The RAM discrepancy persists with the same STATUS anchor
+that matches END.
+
+The scoped ROM
+`1ac44675a21237e12c2512968be22c6453fc7e1b4f461bceed44b6a0588da5de`
+was built from `eebe090857ab5d1cebc7599b7f83de702016c76b` with
+libdragon `e356bf3f56f7` and an empty exclusion list. The ROM,
+packets and receipts are archived under the scope hash in
+`Accu64Validation/runs/`. The addressed handoff SHA-256 is
+`4bbed7682aecbff0ecce3126cc3e89f851752e47cb26352e39c15404292a7e39`.
