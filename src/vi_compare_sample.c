@@ -398,6 +398,7 @@ done:
 
 #include "vi_register_cadence.inc"
 #include "vi_control_pair.inc"
+#include "mi_mask_context.inc"
 
 static void run(struct accu_result *result)
 {
@@ -418,5 +419,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {VCP_ID, "vi.control-pair-return (CPU clocks)", vcp_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2454},
+    {MIM_ID, "mi.mask-context-read (CPU clocks)", mim_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2458},
     {0},
 };

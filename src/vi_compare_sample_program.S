@@ -236,14 +236,16 @@ accu_vi_register_cadence_closes:
     .set pop
 
 #include "vi_control_pair_layout.h"
+#include "mi_mask_context_layout.h"
 #include "count_phase_gate.inc"
 
     .set push
     .set noreorder
     .set noat
     .balign 32
-    .globl vcp_image
-vcp_image:
+    .macro vcp_runner name, first, last, context=0
+    .globl \name
+\name:
     /* Fixed scratch stack and I-cache span. The caller has installed the
        appropriate body before this entry warms the instructions. */
     move    $t0,$sp
@@ -283,11 +285,22 @@ vcp_image:
     nop
     sw      $t0,VCP_TAGS($s0)
     lw      $s5,VCP_SINK($s0)
+    .if \context
+    /* Context SW uses a resident clean line in every arm. The fixed
+       stack, launch record and sink occupy distinct D-cache indices. */
+    lw      $t0,0($s5)
+    cache   0x05,0($s5)
+    nop
+    nop
+    mfc0    $t0,$28
+    nop
+    sw      $t0,MIM_DATA_TAGS($s0)
+    .endif
     lw      $a3,VCP_REQUESTED($s0)
     li      $s6,VCP_STORE_DATA
     li      $s2,VCP_MARKER
     move    $s3,$s2
-    addiu   $t9,$a1,.Lvcp_pad-vcp_image+20
+    addiu   $t9,$a1,.Lvcp_pad\@-\name+20
 
     /* Align to a fresh ordinary half-line. Keep its last-old/first-new
        Count bracket and all live values in registers through the body. */
@@ -302,14 +315,14 @@ vcp_image:
     mfc0    $a1,$9
     addiu   $t0,$t5,2
     xor     $t0,$t0,$t7
-    sltiu   $t1,$t7,VCP_FIRST_LINE
+    sltiu   $t1,$t7,\first
     or      $t0,$t0,$t1
-    sltiu   $t1,$t7,VCP_LAST_LINE+1
+    sltiu   $t1,$t7,\last+1
     xori    $t1,$t1,1
     or      $t0,$t0,$t1
     beqz    $t0,4f
      subu   $t2,$a1,$t4
-    bgez    $t2,.Lvcp_fail
+    bgez    $t2,.Lvcp_fail\@
      move   $t5,$t7
     b       3b
      move   $a0,$t6
@@ -320,7 +333,7 @@ vcp_image:
     bnez    $t0,5b
      mfc0   $t0,$9
     accu_count_phase_jump
-.Lvcp_pad:
+.Lvcp_pad\@:
     .rept 5
     nop
     .endr
@@ -349,11 +362,25 @@ vcp_image:
     mfc0    $t0,$28
     nop
     sw      $t0,VCP_TAGS+4($s0)
-    b       .Lvcp_done
+    .if \context
+    cache   0x05,0($s5)
+    nop
+    nop
+    mfc0    $t0,$28
+    nop
+    sw      $t0,MIM_DATA_TAGS+4($s0)
+    lw      $t0,0($s5)
+    sw      $t0,MIM_CONTEXT_WORD($s0)
+    lui     $t1,0x2000
+    or      $t1,$s5,$t1
+    lw      $t0,0($t1)
+    sw      $t0,MIM_BACKING_WORD($s0)
+    .endif
+    b       .Lvcp_done\@
      move   $v0,$zero
-.Lvcp_fail:
+.Lvcp_fail\@:
     ori     $v0,$zero,1
-.Lvcp_done:
+.Lvcp_done\@:
     lw      $t0,VCP_SAVED_TAGS($s0)
     lw      $t1,VCP_SAVED_TAGS+4($s0)
     mtc0    $t0,$28
@@ -370,7 +397,10 @@ vcp_image:
     ld      $s7,72($sp)
     jr      $ra
      move   $sp,$t0
-    .org vcp_image+VCP_RUN_BYTES
+    .org \name+VCP_RUN_BYTES
+    .endm
+
+    vcp_runner vcp_image,VCP_FIRST_LINE,VCP_LAST_LINE
 
     /* The triplets resolve both halves of the Count interval
        (VR4300 User's Manual §6.3.3). Section 12.5.4 specifies uncached
@@ -433,4 +463,56 @@ vcp_store_words:
     sw      $s6,4($s5)
     sw      $s6,8($s5)
     sw      $s6,12($s5)
+
+    .balign 32
+    vcp_runner mim_image,MIM_FIRST_LINE,MIM_LAST_LINE,1
+
+    /* Count triples use the same 3/5 and 3/3 scaffolds as VCP1.
+       VR4300 UM §§4.6.5 and 12.5.4 distinguish load-use interlocking
+       from the external read. MI mask writes are set/clear commands,
+       so the zero command in the posted arm changes no enable bits. */
+    .balign 32
+    .globl mim_body, mim_opcodes
+mim_body:
+    lui     $t5,0xa430
+    mfc0    $s4,$9
+    .org mim_body+0x20
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    .rept 4
+    nop
+    .endr
+    .org mim_body+VCP_BODY_OPEN
+    mfc0    $t8,$9
+    nop                           /* Optional zero command. */
+    nop                           /* First load. */
+    move    $s3,$s6               /* Independent register use. */
+    bnez    $s6,1f
+     nop
+1:  mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    mfc0    $t2,$9
+    jr      $ra
+     nop
+    .org mim_body+VCP_BODY_BYTES
+
+mim_opcodes:
+    nop
+    lw      $s2,4($t5)
+    lw      $s2,8($t5)
+    lw      $s2,12($t5)
+    move    $s3,$s2
+    sw      $zero,12($t5)
+    bnez    $s6,2f
+     nop                        /* Patched with the context store. */
+    xori    $s3,$s3,1           /* Witness for a missed taken branch. */
+2:  sw      $s2,0($s5)
+    sw      $s6,0($s5)
+    lw      $s3,12($t5)
     .set pop

@@ -210,9 +210,9 @@ static void vcp_score_window(struct accu_result *result, const struct vcp_row *r
     accu_timing_check(result, r->cycles, low, high);
 }
 
-static unsigned vcp_open_phase(const struct vcp_row *r)
+static unsigned vcp_open_phase(const struct vcp_live *sample)
 {
-    const uint32_t *s = r->sample.stamp;
+    const uint32_t *s = sample->stamp;
     return (2 * (s[2] % 3) + s[1] - s[0] - 1) % VCP_PHASES;
 }
 
@@ -262,7 +262,7 @@ static __attribute__((noinline)) void vcp_score(struct accu_result *result, stru
             if (r->form != VCP_ALIGNED)
                 continue;
             const unsigned gap = r->gap == 4 ? 2 : r->gap;
-            const unsigned phase = vcp_open_phase(r);
+            const unsigned phase = vcp_open_phase(&r->sample);
             if (arms[gap][phase][r->shape])
                 p->head.flags |= BAD_FIT;
             arms[gap][phase][r->shape] = r;
