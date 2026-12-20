@@ -3550,16 +3550,12 @@ The VR4300 manual distinguishes a cached store/load structural
 interlock from a stall or a loaded-data dependency. The cold-minus-warm
 control subtracts ordinary issue time and the ALU path controls
 for the lead alone. The earlier one-shot LRS1 result predicts
-3, 2, 1, 0 and 0 extra CPU clocks as the gap grows. Visible
-scanout occasionally has a longer service interval whose timing
-varies with launch history. The ROM retains its raw observations
-and requires a nominal shared-opening quartet per comparison
-and visit order.
-When extended service covers both available phases of a reciprocal
-visible comparison, #1594 visits fresh lines in the same order and
-retains those supplementary samples. It requires a nominal quartet
-with intersecting beam openings and applies the same recovery score
-to that quartet.
+3, 2, 1, 0 and 0 extra CPU clocks as the gap grows. The visible
+window spans horizontal positions 108–236. It closes before the cold
+demand so that late scanout traffic cannot mask the recovery cost.
+Both phases must have intersecting beam openings in each quartet.
+The ROM checks every lead and recovery interval in the scheduled
+order, with no supplementary visits.
 [VR4300 §3.2.1 and Table 3-1](https://hack64.net/docs/VR43XX.pdf#page=61) ·
 [§4.6](https://hack64.net/docs/VR43XX.pdf#page=106)
 
@@ -3575,7 +3571,7 @@ python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1594
 It uses the RHT1 isolated first-demand body and the same physical primer
 (`0x1bc700`), primary (`0x1bc200`) and alternate (`0x1bca00`) operands.
 Both cache states and Count phases run at a fresh line 192 in reciprocal
-order. The three scanout modes use the original geometry and window values.
+order. The three scanout modes use the same windows as RHT1.
 
 The framebuffer origins are `0x1ced80`, `0x0ded80` and `0x3ced80`.
 The first two cross 1 MiB address regions within the first 2 MiB.
@@ -3587,10 +3583,9 @@ A read late in the preceding line uses either the warmed cached alias or
 the uncached alias of `0x1bc700`. An independent two-Count shift changes
 the post-edge primer gate while the cached demand keeps its original gate.
 The packet captures both read brackets, the beam edge, and the actual
-post-edge primer return-to-demand interval. The ROM grades the median
+post-edge primer return-to-demand interval. The ROM grades each
 primer response and isolated cold refill independently at each placement,
-video mode and Count phase. The raw packet retains individual delayed
-visits. Parameter zero retains RHT1.
+video mode and Count phase. Parameter zero retains RHT1.
 
 ```sh
 # Send RUN 1594 00000001 and RAW 1594 for USB capture.

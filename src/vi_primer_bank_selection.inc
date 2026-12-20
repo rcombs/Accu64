@@ -4,7 +4,6 @@
 enum {
     RPB_PROFILE = 1, RPB_MAGIC = 0x52504231, /* RPB1 */
     RPB_LINE = 192, RPB_PLACEMENTS = 3, RPB_CELLS = 32,
-    RPB_PHASE_ROWS = RHT_REPEATS * RPB_CELLS / RHT_PHASES,
     RPB_OTHER = 0x800ded80, RPB_REMOTE = 0x803ced80,
     RPB_ROWS = RPB_PLACEMENTS * RHT_MODES * RHT_REPEATS * RPB_CELLS,
     ACCU_rpb_code_OFFSET = ACCU_load_store_code_OFFSET, ACCU_rpb_code_BYTES = RPB_CODE_BYTES,
@@ -53,10 +52,11 @@ static void rpb_capture(struct accu_result *result)
                        RPB_REPORT.complete * sizeof(struct rpb_row));
 }
 
-static unsigned rpb_measure(struct rpb_row *row)
+static unsigned rpb_measure(struct rpb_row *row, uint32_t origin)
 {
     struct rht_row *const r = &row->worker;
     RHT_WORK.line = r->line;
+    RHT_WORK.s.prime[2] = origin;
     RHT_WORK.seed = r->demand + (r->cold ? LRS_ALIAS : 0);
     const uintptr_t primer = LRS_DEMAND + LRS_PRIME;
     RPB_WORK.pre_address = row->uncached ? (uintptr_t)UncachedAddr((void *)primer) : primer;
@@ -69,7 +69,7 @@ static unsigned rpb_measure(struct rpb_row *row)
     r->ri[0] = *rht_ri;
     const unsigned complete =
         ((unsigned (*)(const void *, struct rht_live *, const void *, unsigned))LRS_CODE)
-        ((const void *)r->demand, &RHT_WORK, (const void *)RHT_HIT, r->phase);
+        ((const void *)r->demand, &RHT_WORK, (const void *)RHT_HIT, accu_count_phase_relative(r->phase, origin));
     r->ri[1] = *rht_ri;
     if (!complete) {
         r->s.edge[1] = RHT_WORK.s.edge[1];
@@ -78,7 +78,7 @@ static unsigned rpb_measure(struct rpb_row *row)
     }
     r->s = RHT_WORK.s;
     memcpy(row->pre, RPB_WORK.pre, sizeof row->pre);
-    unsigned flags = rht_inspect(r, 0);
+    unsigned flags = rht_inspect(r, origin);
     if (row->pre[2] != LRS_PRIME_WORD)
         flags |= BAD_DATA;
     if (row->pre[1] - row->pre[0] > 100 || (int32_t)(r->s.edge[0] - row->pre[1]) < 0 ||
@@ -92,41 +92,16 @@ static void rpb_score(struct accu_result *result)
     for (unsigned i = 0; i < RPB_REPORT.complete; ++i) {
         const struct rht_row *const r = &RPB_REPORT.rows[i].worker;
         accu_timing_check(result, (int32_t)r->clocks - (int32_t)r->first_clocks, 13, 13);
-        if (!r->cold)
+        const bool original = RPB_REPORT.rows[i].placement == 0;
+        const bool slow_primer = original && r->mode != RHT_EMPTY;
+        const bool slow_demand = r->demand == RHT_ALT || (original && r->mode == RHT_VISIBLE);
+        accu_timing_check(result, 2 * (r->s.prime[1] - r->s.prime[0]),
+                          slow_primer ? 40 : 32, slow_primer ? 42 : 34);
+        if (r->cold)
+            accu_timing_check(result, r->first_clocks, slow_demand ? 43 : 36, slow_demand ? 44 : 37);
+        else
             accu_timing_check(result, r->first_clocks, 3, 3);
     }
-
-    /* The exact measurements can occasionally select the other service
-       interval. Grade each phase's median and retain every observation. */
-    for (unsigned placement = 0; placement < RPB_PLACEMENTS; ++placement)
-        for (unsigned mode = 0; mode < RHT_MODES; ++mode)
-            for (unsigned phase = 0; phase < RHT_PHASES; ++phase) {
-                struct signed_window primer[RPB_PHASE_ROWS];
-                struct signed_window cold[2][RPB_PHASE_ROWS / 4];
-                unsigned primes = 0, demands[2] = {0};
-                for (unsigned i = 0; i < RPB_REPORT.complete; ++i) {
-                    const struct rpb_row *const row = &RPB_REPORT.rows[i];
-                    const struct rht_row *const r = &row->worker;
-                    if (row->placement != placement || r->mode != mode || r->phase != phase)
-                        continue;
-                    /* The owning result row uses CPU clocks. */
-                    const int32_t post = 2 * (r->s.prime[1] - r->s.prime[0]);
-                    primer[primes++] = (struct signed_window){post, post};
-                    if (r->cold) {
-                        const unsigned alternate = r->demand == RHT_ALT;
-                        const int32_t first = r->first_clocks;
-                        cold[alternate][demands[alternate]++] = (struct signed_window){first, first};
-                    }
-                }
-                const bool original = placement == 0;
-                const struct signed_window post = original && mode != RHT_EMPTY ?
-                    (struct signed_window){40, 42} : (struct signed_window){32, 34};
-                const struct signed_window primary = original && mode == RHT_VISIBLE ?
-                    (struct signed_window){43, 44} : (struct signed_window){36, 37};
-                accu_score_median_overlaps(primer, primes, post);
-                accu_score_median_overlaps(cold[0], demands[0], primary);
-                accu_score_median_overlaps(cold[1], demands[1], (struct signed_window){43, 44});
-            }
 }
 
 static void rpb_run(struct accu_result *result)
@@ -178,7 +153,7 @@ static void rpb_run(struct accu_result *result)
             for (unsigned m = 0; m < RHT_MODES; ++m) {
                 const unsigned mode = visit ? RHT_MODES - 1 - m : m;
                 uint32_t *const video = RPB_REPORT.video[placement][mode];
-                if (!rht_video(mode, video) || video[1] != (framebuffer & 0x1fffffffu) ||
+                if (!rht_prefix(mode, video) || video[1] != (framebuffer & 0x1fffffffu) ||
                     !rht_wait_line(2) || !rht_wait_line(0)) {
                     RPB_REPORT.flags = BAD_SETUP;
                     goto done;
@@ -195,7 +170,7 @@ static void rpb_run(struct accu_result *result)
                         .placement = placement, .uncached = !!(cell & 16),
                         .shift = cell & 8 ? RPB_POST_SHIFT : 0,
                     };
-                    row->worker.flags = rpb_measure(row);
+                    row->worker.flags = rpb_measure(row, start);
                     RPB_REPORT.flags |= row->worker.flags;
                     if (row->worker.flags)
                         goto done;

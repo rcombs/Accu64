@@ -23,8 +23,6 @@ enum {
 };
 enum {
     RHT_ROWS = RHT_MODES * RHT_REPEATS * RHT_CELLS,
-    RHT_EXTRA_ROWS = 192,
-    RHT_EXTRA_ATTEMPTS = 3,
 };
 
 struct rht_sample {
@@ -45,7 +43,7 @@ struct rht_packet {
     uint32_t magic, version, stride, count, complete, flags, elapsed;
     uint32_t worker, body, close, hit, primer, scan, line_base, age, before, after;
     uint32_t video[RHT_MODES][14];
-    struct rht_row rows[RHT_ROWS + RHT_EXTRA_ROWS];
+    struct rht_row rows[RHT_ROWS];
 };
 
 #define RHT_WORK (*(struct rht_live *)ACCU_SCRATCH(load_store_live))
@@ -190,6 +188,20 @@ static bool rht_video(unsigned mode, uint32_t video[14])
            video[9] == horizontal && video[10] == vertical;
 }
 
+/* Keep the visible prefix through the primer, then close the window
+   before the demand. Other users of rht_video keep their own settings. */
+static bool rht_prefix(unsigned mode, uint32_t video[14])
+{
+    if (!rht_video(mode, video))
+        return false;
+    if (mode != RHT_VISIBLE)
+        return true;
+    const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 236;
+    rht_vi[9] = prefix;
+    video[9] = rht_vi[9];
+    return video[9] == prefix;
+}
+
 static unsigned rht_backing(struct rht_row *r)
 {
     const unsigned lines[] = {r->demand, RHT_HIT, r->demand + LRS_ALIAS};
@@ -283,23 +295,9 @@ static bool rht_common_opening(const struct rht_row *const group[4])
     return lo <= hi;
 }
 
-static bool rht_late_service(const struct rht_row *r)
-{
-    /* Visible scanout can extend service in either CPU phase.
-       Identify extended service without using the successor's
-       expected recovery cost. The extended interval depends on
-       launch history, so retain its absolute stamps as evidence. */
-    return r->mode == RHT_VISIBLE && r->cold && r->clocks >= 80;
-}
-
 static void rht_score_row(struct accu_result *result, const struct rht_row *r)
 {
     const bool slow = r->mode == RHT_VISIBLE || r->demand == RHT_ALT;
-    if (rht_late_service(r)) {
-        if (r->op == RHT_FIRST_ONLY)
-            accu_timing_check(result, (int32_t)r->clocks - (int32_t)r->first_clocks, 13, 13);
-        return;
-    }
     const bool hit = r->op != RHT_ALU && r->op != RHT_FIRST_ONLY;
     const int32_t extra = hit && r->gap < 3 ? 3 - r->gap : 0;
     const struct band lead = slow ? (struct band){56, 57} : (struct band){49, 50};
@@ -332,7 +330,7 @@ static bool rht_score_pair(struct accu_result *result, const struct rht_row *con
 {
     const struct rht_row *const r = group[0];
     const bool first = r->op == RHT_FIRST_ONLY;
-    if (rht_late_service(r) || (!first && rht_late_service(group[2])) || !rht_common_opening(group))
+    if (!rht_common_opening(group))
         return false;
     if (first) {
         const bool visible_primary = r->mode == RHT_VISIBLE && r->demand != RHT_ALT;
@@ -373,60 +371,8 @@ static bool rht_measure(struct rht_row *r, uint32_t phase_origin)
     return completed;
 }
 
-static const struct rht_row *rht_recover_row(const struct rht_row *original, uint32_t phase_origin)
+static void rht_score(struct accu_result *result, unsigned repeats)
 {
-    const unsigned index = RHT_REPORT.complete - RHT_ROWS;
-    if (index == RHT_EXTRA_ROWS || (!(index % RHT_LINES_PER_FIELD) && !rht_wait_line(0))) {
-        RHT_REPORT.flags |= BAD_EDGE;
-        return NULL;
-    }
-    struct rht_row *const r = &RHT_REPORT.rows[RHT_REPORT.complete++];
-    RHT_REPORT.version = 2;
-    *r = *original;
-    r->line = RHT_LINE_BASE + 4 * (index % RHT_LINES_PER_FIELD);
-    r->clocks = r->first_clocks = 0;
-    rht_install_slots(r);
-    return rht_measure(r, phase_origin) && !r->flags ? r : NULL;
-}
-
-static bool rht_recover_pair(struct accu_result *result, const struct rht_row *r, unsigned repeats,
-                             uint32_t phase_origin)
-{
-    if (repeats != RHT_REPEATS || r->mode != RHT_VISIBLE)
-        return false;
-
-    /* Try fresh lines in the same reciprocal order. The original group
-       can contain real extended service in both phases. Keep every
-       extra observation and require a genuinely nominal matched group. */
-    for (unsigned attempt = 0; attempt < RHT_EXTRA_ATTEMPTS; ++attempt)
-        for (unsigned n = 0; n < RHT_PHASES; ++n) {
-            const unsigned phase = r->visit ? RHT_PHASES - n - 1 : n;
-            const struct rht_row *const target = &RHT_REPORT.rows[(r->mode * repeats + r->visit) * RHT_CELLS];
-            const unsigned form = r->ordinal / RHT_GROUP;
-            const unsigned cell = form * RHT_GROUP + RHT_PHASES + phase;
-            const unsigned ordinal = r->visit ? RHT_CELLS - cell - 1 : cell;
-            const struct rht_row *group[4];
-            rht_group(&target[ordinal], repeats, group);
-            const unsigned size = r->op == RHT_FIRST_ONLY ? 2 : 4;
-            for (unsigned i = 0; i < size; ++i) {
-                const unsigned member = r->visit ? i : size - i - 1;
-                const struct rht_row *const sample = rht_recover_row(group[member], phase_origin);
-                if (!sample)
-                    return false;
-                group[member] = sample;
-                rht_score_row(result, sample);
-            }
-            if (rht_score_pair(result, group))
-                return true;
-        }
-    return false;
-}
-
-static void rht_score(struct accu_result *result, unsigned repeats, uint32_t phase_origin)
-{
-    bool matched[RHT_MODES][RHT_REPEATS][RHT_FORMS] = {0};
-    /* VR4300 §3.2.1 and §4.6 separate a structural cache interlock
-       from a pipeline stall. Compare recovery within nominal service. */
     for (unsigned i = 0; i < RHT_REPORT.count; ++i) {
         const struct rht_row *const r = &RHT_REPORT.rows[i];
         rht_score_row(result, r);
@@ -434,21 +380,14 @@ static void rht_score(struct accu_result *result, unsigned repeats, uint32_t pha
             continue;
         const struct rht_row *group[4];
         rht_group(r, repeats, group);
-        matched[r->mode][r->visit][r->ordinal / RHT_GROUP] |= rht_score_pair(result, group);
+        if (!rht_score_pair(result, group)) {
+            RHT_REPORT.flags |= BAD_EDGE;
+            accu_exact(result, RHT_REPORT.flags, 0);
+            return;
+        }
     }
-    for (unsigned mode = 0; mode < RHT_MODES; ++mode)
-        for (unsigned visit = 0; visit < repeats; ++visit)
-            for (unsigned form = 0; form < RHT_FORMS; ++form) {
-                const struct rht_row *const r = &RHT_REPORT.rows[(mode * repeats + visit) * RHT_CELLS];
-                const struct rht_row *const arm = rht_at(r, repeats, mode, form, false);
-                if (rht_needs_pair(arm) && !matched[mode][visit][form] &&
-                    !rht_recover_pair(result, arm, repeats, phase_origin)) {
-                    RHT_REPORT.flags |= BAD_EDGE;
-                    accu_exact(result, RHT_REPORT.flags, 0);
-                    return;
-                }
-            }
 }
+
 static void rht_capture(struct accu_result *result)
 {
     (void)result;
@@ -492,7 +431,7 @@ static void rht_run(struct accu_result *result, unsigned repeats)
     rht_prepare(RHT_FB);
     accu_install_code((void *)LRS_CODE, rht_epoch_image, LRS_CODE_BYTES);
     for (unsigned mode = 0; mode < RHT_MODES; ++mode) {
-        if (!rht_video(mode, RHT_REPORT.video[mode])) {
+        if (!rht_prefix(mode, RHT_REPORT.video[mode])) {
             RHT_REPORT.flags |= BAD_SETUP;
             goto done;
         }
@@ -523,13 +462,8 @@ done:
     if (RHT_REPORT.after)
         RHT_REPORT.flags |= BAD_DEVICE;
     accu_exact(result, RHT_REPORT.flags, 0);
-    if (!RHT_REPORT.flags && RHT_REPORT.complete == RHT_REPORT.count) {
-        rht_score(result, repeats, start);
-        if (RHT_REPORT.version == 2 && (RHT_REPORT.after = accu_refresh_devices_busy())) {
-            RHT_REPORT.flags |= BAD_DEVICE;
-            accu_exact(result, RHT_REPORT.flags, 0);
-        }
-    }
+    if (!RHT_REPORT.flags && RHT_REPORT.complete == RHT_REPORT.count)
+        rht_score(result, repeats);
 }
 
 static void rht_test(struct accu_result *result) { rht_run(result, 1); }

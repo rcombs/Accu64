@@ -300,7 +300,7 @@
     .endm
 
     rht_worker rht_image,rht_end
-    rht_worker rpb_image,rpb_end,1
+    rht_worker rpb_image,rpb_end,1,1
     rht_worker rht_epoch_image,rht_epoch_end,0,1
     rht_worker rfw_image,rfw_end,0,1,1
     .set pop
