@@ -2,6 +2,7 @@
 #include "probe_devices.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
+#include "rdp_retained_z_geometry.h"
 
 #include <libdragon.h>
 #include <stdint.h>
@@ -45,7 +46,7 @@ static volatile uint32_t *const dp = (void *)0xa4100000u, *const mi_mode = (void
 static volatile const uint32_t *const mi = (void *)0xa4300008u, *const sp = (void *)0xa4040010u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 
-static const uint32_t colors[2] = {0xffc1ffc1, 0x07ff07ff};
+static const uint32_t colors[2] = {RDP_RETAINED_COLOR0, RDP_RETAINED_COLOR1};
 static const unsigned lines[PHASES] = {192, 416};
 /* The first cut is the immediate read after END and SYNC. */
 #ifndef ACCU64_RDP_RETAINED
@@ -55,10 +56,7 @@ static const unsigned delays[CUTS] = {65536, 524288, 1048576};
 static const unsigned delays[CUTS] = {0, 65536, 147456};
 #endif
 #endif
-struct footprint { unsigned x, y, width, rows; };
-static const struct footprint footprints[] = {
-    {12, 12, 92, 32}, {136, 16, 96, 36}, {16, 70, 112, 40}, {140, 76, 88, 34},
-};
+static const struct footprint footprints[] = {RDP_RETAINED_FOOTPRINTS};
 
 #ifdef ACCU64_RDP_VISITS
 enum { OBS_VISITS = 2, READOUTS = 3, LANDMARKS = 5 };
@@ -522,18 +520,12 @@ static void command(uint32_t **p, uint32_t hi, uint32_t lo)
 static void triangle(uint32_t **p, const struct footprint *f, unsigned index)
 {
     const unsigned bottom = (f->y + f->rows) * 4;
-    const uint32_t words[TRI_WORDS] = {
-        [0] = 0x0f800000 | bottom, [1] = (bottom << 16) | (f->y * 4),
-        [2] = f->x << 16, [4] = f->x << 16, [6] = (f->x + f->width) << 16,
-        [7] = 0u - (f->width << 16) / f->rows,
-        [8] = 0x00ff00ff, [9] = 0x00ff00ff,
-        [25] = 0x40000000, /* Constant W with S=T=0. */
 #if defined(ACCU64_RDP_POST_SP) || defined(ACCU64_RDP_TEXTURE_ROWS)
-        [40] = (0x28000u - index * 0x180u) << 13,
+    const uint32_t z = (0x28000u - index * 0x180u) << 13;
 #else
-        [40] = (0x28000u - index * 0x600u) << 13,
+    const uint32_t z = (0x28000u - index * 0x600u) << 13;
 #endif
-    };
+    const uint32_t words[TRI_WORDS] = RDP_RETAINED_TRIANGLE(f, bottom, z);
     memcpy(*p, words, sizeof words);
     *p += TRI_WORDS;
 }

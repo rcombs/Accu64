@@ -1,0 +1,31 @@
+#ifndef ACCU64_RDP_RETAINED_Z_LAYOUT_H
+#define ACCU64_RDP_RETAINED_Z_LAYOUT_H
+
+#define RZA_BEAM 192
+#define RZA_FIRST 384
+#define RZA_SECOND 8576
+#define RZA_PRE 8192
+#define RZA_POLL 64
+#define RZA_CODE_BYTES 0x400
+#define RZA_START 0
+#define RZA_SETUP_END 4
+#define RZA_DRAW_END 8
+#define RZA_PORT 12
+#define RZA_MASK 16
+#define RZA_MATCH 20
+#define RZA_EDGE 24
+#define RZA_START_OFFER 32
+#define RZA_SETUP_OFFER 40
+#define RZA_PRE_CURRENT 48
+#define RZA_PRE_STATUS 52
+#define RZA_PRE_MI 56
+#define RZA_PRE_COUNT 60
+#define RZA_DRAW_OFFER 68
+#define RZA_BELOW 76
+#define RZA_POSITIVE 88
+#define RZA_POLLS 100
+#define RZA_BEAM_BEFORE 104
+#define RZA_BEAM_AFTER 108
+#define RZA_SAMPLE_BYTES 112
+
+#endif
