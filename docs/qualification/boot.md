@@ -683,3 +683,83 @@ The validation drive's `runs/83fb017a4240887baa9e8d6db238b1870b1f091d84b9c7b6dbd
 archive retains the exact candidate and main control ROMs, EEPROM seed,
 transcripts, native screenshots, and verification output. The targeted
 menu and pause controls are in `runs/2026-12-15-sc64-report-fix-8dd51ed`.
+
+## BTL1 cold TLB state and TPC1 controlled probe
+
+Both direct SummerCart64 cold boots with NTSC and the Expansion Pak
+report Index `0x80000000` for VPN2 zero with both the inherited
+ASID `0xff` and ASID `0x00`. Both surveys find zero matches for
+either ASID. On this console, the initial EntryHi was
+`0xc00000ffffffe0ff`, the initial Index was `0x3f`, and the
+initial PageMask was `0x01ffe000`. Both boots read back the
+same values after restoring the CP0 staging registers. These raw
+initial values are observations.
+
+Each boot has 32 distinct tag tuples and 31 valid halves. Eight
+slots differ in at least one field between boots, including four
+tag tuples. Both emulator references under lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+show 32 VPN2-zero, ASID-zero slots with both halves invalid.
+Both return Index `0x00000000` for both probes despite that
+multiple-match state. BTL1 reports a mismatch on both references.
+The open Stage 1 survey precedes TLB setup by libdragon or the
+application. IPL2 and the development trampoline have already
+run at this boundary.
+[Fixture and boot ordering](../boot.md#cold-tlb-tags-and-the-first-probe-of-va-zero)
+
+The BTL1 ROM SHA-256 is
+`1e724702d7ee4f1eb083089375593bfdee38063baae767ef361f865431afd291`.
+Its physical packet hashes are
+`a1faa72c1f70cfaa6d6ee9616cf799420c8fe40cc8853ec416408a1d287149cf`
+and `66b44d81bfa21a7bd8b1c220eb18a414eac40df775958389f252ecd178c7d18a`.
+The compact Default path takes 19.054 ms over SummerCart USB.
+In the matched retention replay, #1573 replaces the original
+temporary packet with its `0xfffcfffc` depth clear. The repaired
+ROM re-exports the same bytes from the trace archive before and
+after #1573 and #1587.
+
+Both TPC1 cold boots pass all 32 visits. With both paths warmed,
+the full probe-to-return interval is 8 Count for a miss and 15
+for a matching invalid entry. The stamp before the branch takes
+6–7 Count from the opening in every arm. The post-prefill Count
+gate places the opening 517–540 Count from the high side of the
+RI edge bracket. Bank status agrees at both ends of every visit.
+The paired differences below use the same pass with the other
+line's residency held fixed.
+
+| Timing contrast (CP0 Count) | Hardware miss | Hardware match | Ares miss | Ares match | Mupen miss | Mupen match |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold return minus resident return | +21…+22 | +21…+22 | +21…+22 | +21…+22 | +24 | +24 |
+| Cold fall-through minus resident fall-through | −1…0 | +21…+22 | −1…0 | +21…+22 | +22 | +22 |
+
+The original console and both references leave the cold
+fall-through line absent at the final tag observation on every
+taken miss. The selected Ares passes the TPC1 timing checks.
+Selected Mupen's RI bank is static, so all 32 visits retain raw
+timings without a console phase match. On its bounded fallback,
+the cold fall-through adds 22 Count on a taken miss. When both
+lines start cold, Mupen takes 54 Count against 29–30 on hardware.
+The cache tag and Count identify the charged path and the
+retained cache state. An internal discarded fetch remains
+unresolved.
+
+The TPC1 ROM SHA-256 is
+`15cbbc1e1f74df395418f005c4133c1de237ab6839a4d825159bce1149837544`.
+Its physical packet hashes are
+`34cc7e2bebf22b37c14c3a619bced29c5218d9dc0370071ff3510eae15ab6135`
+and `979cb612398d33b01d84cfc2ec3f9f4b1ba7153a367b3a10f8aa87a12a42907a`.
+The compact Default path takes 57.845 ms over SummerCart USB.
+
+The exact request SHA-256 is
+`e0de9a9cf8f4fc9e4c1242fd68c2114f7a8d0a74a6a2b943179522fa4b4e2429`.
+The raw packets, signed comparisons, ROMs, linked ELF, and
+reference-build receipts are in
+`Accu64Validation/runs/1e724702d7ee4f1eb083089375593bfdee38063baae767ef361f865431afd291/`.
+
+The unprofiled candidate
+`648eea2dcd226522f2c3a4613ee1a0a5bf0cbfe92b6ca7a81e009ee08b78dd8a`
+passes cold Default and warm ALL with 1,441 rows and 257 expected
+skips per batch. The two new rows are the only verdict changes
+relative to the qualified main ROM. The reordered
+`1710 1709 173 1701` replay also passes, retaining both original
+TLB controls. Host checks ran 181 tests with ten optional skips.
