@@ -266,8 +266,10 @@ TLBR surveys all 32 slots after both probes. The slot survey is
 read-only, and the capture uses unmapped addresses and restores
 the five staging registers. The snapshot starts at physical
 `0x3e6c00` within the existing pre-clear report reservation. The
-boot overlay evaluates it later, so a menu rerun checks the
-original launch.
+boot overlay saves it to the shared retained trace archive on
+its first evaluation during Default or the #173 cold profile.
+Later tests can reuse the loader area while menu reruns read the
+retained launch.
 
 On a cold NTSC launch that required RI setup, the regression
 checks Index.P and the absence of a matching entry for both ASIDs.
@@ -292,7 +294,10 @@ precede the branch and follow arrival at the common return. The
 hit also has separate entry and jump cuts. A final indexed
 I-cache tag reports whether the fall-through line became resident.
 The measured instructions access no data memory. VI is stopped
-after parking it with an empty window, and refresh stays enabled.
+after parking it with an empty window. With refresh enabled, a
+Count gate after a rising RI bank edge keeps each probe away
+from the next transition. The worker runs after that anchor and
+the packet retains its actual age bracket.
 [VR4300 User's Manual Appendix B](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=623)
 
 Select either ID in the cold mailbox or use `RUN 173` or
