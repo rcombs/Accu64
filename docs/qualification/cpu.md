@@ -4788,6 +4788,29 @@ replay and all 96 full-profile visits pass. Standalone Default
 DWO1 takes 182.675 ms through its USB test-end marker. The host
 suite runs 180 tests with 10 optional skips. This release also
 qualifies the [VI-plus-AI offer-phase repair](contention.md#vi-and-ai-offer-phase).
+
+### DWO1 compact late dense opening
+
+Cold Default during the initial PAS1 landing produced −461 Count
+in the DWO1 dense 512-line early interaction against the original
+−457…−335 band. All eight visits passed the functional guards.
+The failing quartet intersects the earlier compact opening at
++28…+55 Count. The same-origin visible store body took 20,918 Count.
+The relocated visible body took 20,456, against 20,519 in the
+earlier passing packet. The closed pair changed by five Count in
+its signed contrast. Warm ALL and both suites on current main
+passed the original cut.
+
+The compact profile now uses the already-qualified 512-line late
+opening. The same worker, cache layout, geometry and timing bounds
+apply. The 64-line cut and the full early/late sweep retain their
+original schedule. Two independent controls pass all eight visits
+and give −455 and −448 Count for the late 512-line interaction at
+a common +2,564…+2,593 Count. The final compact dispatch took 194.676 ms.
+The saved failure and matched
+controls accompany the
+[PAS1 qualification](memory.md#pas1-pi-command-admission-after-a-posted-ram-store).
+
 ## DSC1 demand and sequential I-cache refill
 
 [DSC1 (#2452)](../cpu.md#i-cache-demand-followed-by-a-sequential-line-crossing)

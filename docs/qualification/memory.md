@@ -4099,3 +4099,69 @@ The archive at
 retains the [DSC1 coverage repair](cpu.md#dsc1-phase-coverage-with-the-same-page-prime),
 the failed integration packet and the two independently qualified
 PBD1 packets.
+
+## PAS1 PI command admission after a posted RAM store
+
+[PAS1 (#2460)](../memory.md#pi-commands-following-a-posted-rdram-store)
+completed 720 visits on each of two independent NTSC SummerCart64
+direct boots with an Expansion Pak and four neutral controllers.
+Both supply 576 phase-matched predecessor contrasts. All 720
+cross-boot comparisons intersect at the measured issue phase, with
+identical command spans. Each command and its sham takes 1 CP0 Count
+between the adjacent Count reads around the command slot. PI DMA is
+idle at that slot for both real command types. The ACK has a verified
+PI interrupt pending.
+
+The table gives the actual bracket of the early PI_STATUS or raw
+MI_INTR read, in Count. The early read opens at +1…+2 Count from the
+command opening stamp. The later read opens at +26…+28 and takes
+12 Count for PI_STATUS or 6–7 Count for MI_INTR across all predecessors.
+
+| Prior SW gap | PI launch sham | PI_WR_LEN | Pending IRQ sham | PI_STATUS ACK |
+| --- | ---: | ---: | ---: | ---: |
+| No SW | 11–12 | 13–14 | 6–7 | 9–10 |
+| 0 slots | 15–16 | 20–21 | 11–12 | 16–17 |
+| 1 slot | 14–15 | 20–21 | 11–12 | 16–17 |
+| 3 slots | 13–14 | 19–20 | 10–11 | 15–16 |
+| 12 slots | 11–12 | 14–15 | 6–7 | 10–11 |
+
+On both boots the early and late PI_STATUS readbacks have BUSY set
+after PI_WR_LEN. The MI.PI bit clears by the early observation after
+the ACK and remains set for the pending-IRQ sham. For the adjacent
+RAM SW, early PI_STATUS returns at +22…+23 Count from the command
+opening, and early MI_INTR after ACK returns at +18…+19. Those are
+readback apertures. The phase of the internal PI launch within the
+first aperture remains unresolved. The quiet arms preserve completion
+and the full destination and store guards.
+
+On the same cartridge, locked ares takes 7–8 Count at gap zero for both
+commands and 5–6 at gap three. Its gap-zero PI_STATUS read opens at
++7…+8 and returns at +20…+22. The early ACK observer returns at
++18…+19. Thus the engine puts much of the measured interval inside
+the command bracket. Locked Mupen takes one Count in all immediate
+brackets and returns from the early read in one Count. Its RI bank
+edge is absent, so its samples carry the missing-phase flag and have
+no hardware phase matches. Both engines reproduce the sampled bits,
+data, cursor and guard checks. The reference lock is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+
+The mailbox ROM SHA-256 is
+`e1bc8e353a258684ddc5c4f40076d9134e9d584de20eadeabb5bd25064ccf4fa`.
+The original-console packets have SHA-256
+`f9c1d60b49d4403103e5ce21acd5a1a6b6645c2285c2ef4fb6f93be8564cc2d8`
+and
+`af7d74f2787237305e160e0523c738c8a6e5b270b5aa9d1a1b11fb86487015dc`.
+The compact profile passes 240 visits in 67.301 ms of guest time and
+105.524 ms from USB RUN to test end. The archive holds the exact
+addressed request SHA-256
+`a58c71b40a94237101feee06c9b3b7451a6359fe36e517f7653ae5b89e129520`,
+ROM, ELF, raw packets, and signed per-arm comparisons under
+`Accu64Validation/runs/e1bc8e353a258684ddc5c4f40076d9134e9d584de20eadeabb5bd25064ccf4fa/`.
+
+The combined Default ROM SHA-256 is
+`226b85f7d86018ab86bcb8edd99df6f2fc32a5de574016ec4d388116796251e8`.
+Cold Default and warm ALL each report 1,435 rows with 257 expected
+skips and zero failures, preserving every previous verdict. The
+`2442 2460 2438 2448` replay passes all four entries. The host suite
+reports 180 checks with ten optional skips. The combined release
+includes the [DWO1 compact aperture adjustment](cpu.md#dwo1-compact-late-dense-opening).
