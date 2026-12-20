@@ -2693,6 +2693,51 @@ are calibrated from the console. [VR4300 manual §4.9](https://hack64.net/docs/V
 python3 -B tools/check_dirty_page.py dph1.bin --check --rows
 ```
 
+## Independent load trains across dirty replacements
+
+**#2461 (DLR1)** is the cold companion to the resident context-return test
+**#2437 (LCR1)**. NTSC Expansion Pak Default takes 96 reciprocal visits.
+`RUN 2461 00000001` takes 792 visits across both victim placements, all six
+Count phases and the three late-refresh openings. `RAW 2461` exports the
+result.
+
+The installed worker warms its I-cache lines and prepares the D-cache
+tags without entering the measurement window. Each arm begins at cached
+PC `0x801a6284`. A single LW or LD and dependent use measure first-use
+latency. The independent trains load both halves of 2, 6 or 12 lines,
+with one resident line between the first and second replacement. A
+resident, clean-victim and dirty-victim visit share the instruction
+stream for each width and prefix. The Count close immediately after the
+body is followed by an independent cold LD and a second close. The
+ordered stamp after SYNC records any remaining drain.
+
+The demand train starts at physical `0x406100`, offset `0x100` in its
+2 KiB page. Victims start at `0x432100` or `0x632100`, sharing the D-cache
+indices with the demand. The second alias changes the 1 MiB address
+region while preserving the low address bits. The trailing load uses
+`0x406300`. These are physical address controls. VI crosses an empty
+vertical window and is stopped with H_START closed. RI refresh stays on.
+A bank transition sets the opening reference, and the RI read after
+the ordered stamp witnesses phase at the end. No RI read occurs inside
+the load train. The packet carries the before/after beam, full Count and
+RI brackets, tags and loaded values. The ROM checks the tags, settled
+writebacks and guard words and scores the Count intervals.
+
+The VR4300 manual's load interlocks, buffered replacement and cache
+operation timing describe the expected distinction between dependent use,
+resident throughput and the trailing miss. The RDRAM intervals are
+calibrated on the console.
+[VR4300 manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2 and Table 11-1](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dlr1.z64 2461 1
+python3 -B tools/check_dirty_ld_context.py cold-a/mailbox.bin cold-b/mailbox.bin
+```
+
+[Original-console and emulator qualification](qualification/cpu.md#dlr1-independent-load-trains-across-dirty-replacements)
+
 ## Adjacent dirty replacement cadence
 
 **#1589** runs ADR1 in NTSC Default. Use `RUN 1589` followed by

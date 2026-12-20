@@ -310,7 +310,9 @@ for tested combinations of emulator builds, test exclusions, and loading options
 Build the regular ROM once, then make a configured copy for an existing
 numeric `RUN` scope. The ID is decimal and the optional parameter is
 hexadecimal. Selecting a scope patches a 16-byte record in ROM padding
-without rebuilding code or changing its cache placement.
+at the end of the image without rebuilding code or changing its cache
+placement. The regular ROM reserves an 8 MiB cartridge payload for
+overlays. The selector also accepts archived ROMs with a 4 MiB payload.
 
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 eeprom-irq.z64 589 00000008
