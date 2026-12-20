@@ -34,6 +34,17 @@ def interval(lo, hi, origin_lo, origin_hi):
     return [signed(ticks(lo, origin_hi)), signed(ticks(hi, origin_lo))]
 
 
+def decode_arm(words):
+    a = dict(zip(ARM_FIELDS, words[:39], strict=True))
+    if a["visit"] > 1 or a["mode"] >= len(MODES) or a["complete"] > 4:
+        raise ValueError("invalid PDT1 arm")
+    a["blocks"] = []
+    for i in range(4):
+        j = 42 + 32 * i
+        a["blocks"].append(dict(zip(BLOCK_FIELDS, words[j:j + 32], strict=True)))
+    return a
+
+
 def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("truncated PDT1 header")
@@ -50,17 +61,7 @@ def decode(data):
     if p["grade"]["kind"] in (3, 8):
         for name in ("value", "lower", "upper"):
             p["grade"][name] = signed(p["grade"][name])
-    p["arms"] = []
-    for words in ARM.iter_unpack(data[HEADER.size:]):
-        a = dict(zip(ARM_FIELDS, words[:39], strict=True))
-        if a["visit"] > 1 or a["mode"] >= len(MODES) or a["complete"] > 4:
-            raise ValueError("invalid PDT1 arm")
-        a["blocks"] = []
-        for i in range(4):
-            j = 42 + 32 * i
-            b = dict(zip(BLOCK_FIELDS, words[j:j + 32], strict=True))
-            a["blocks"].append(b)
-        p["arms"].append(a)
+    p["arms"] = [decode_arm(words) for words in ARM.iter_unpack(data[HEADER.size:])]
     return p
 
 

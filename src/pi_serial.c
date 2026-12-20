@@ -634,5 +634,7 @@ ACCU_TEST_TABLE(accu_pi_serial_tests) = {
     {ACCU_PI_SERIAL, "pi.serial-dma", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1443},
     {PDT_ID, "pi.delivery-service-train (Count)", pdt_default,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {PDV_ID, "pi.delivery-video-origin (Count)", pdv_run,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .expansion = true, .meta = &accu_meta_2451},
     {0},
 };

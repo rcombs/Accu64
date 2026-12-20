@@ -313,4 +313,58 @@ pdt_resume:
 pdt_runner_end:
 pdt_cause_poll:
     mfc0    $k0,$13
+
+    .balign 32,0
+    .globl pdv_gate, pdv_gate_end
+pdv_gate:
+    /* a0: stamps; a1: VI_ORIGIN; a2: VI_V_START; a3: target halfline.
+       Warm this separate setup image before observing the setup edge. */
+    li      $t0,PDV_GATE
+    addiu   $t1,$t0,pdv_gate_end-pdv_gate
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    lui     $t0,0xa440
+    mfc0    $t2,$9
+    lw      $t3,16($t0)
+    li      $t4,PDT_EDGE_LIMIT
+    addu    $t4,$t4,$t2
+    andi    $t3,$t3,0x3fe
+2:  mfc0    $t5,$9
+    lw      $t6,16($t0)
+    mfc0    $t7,$9
+    andi    $t6,$t6,0x3fe
+    subu    $t1,$t7,$t4
+    bgez    $t1,5f
+     addiu  $t1,$t3,2
+    bne     $t1,$a3,3f
+     nop
+    beq     $t6,$a3,4f
+     nop
+3:  move    $t2,$t5
+    b       2b
+     move   $t3,$t6
+4:  addiu   $t4,$t7,PDV_GATE_DELAY
+6:  mfc0    $t1,$9
+    subu    $t3,$t1,$t4
+    bltz    $t3,6b
+     nop
+    mfc0    $t1,$9
+    sw      $a1,4($t0)
+    sw      $a2,40($t0)
+    sync
+    mfc0    $t5,$9
+    lw      $t6,16($t0)
+    sw      $t1,0($a0)
+    sw      $t5,4($a0)
+    sw      $t2,8($a0)
+    sw      $t7,12($a0)
+    sw      $t6,16($a0)
+    jr      $ra
+     ori    $v0,$zero,1
+5:  jr      $ra
+     move   $v0,$zero
+    .balign 32,0
+pdv_gate_end:
     .set pop
