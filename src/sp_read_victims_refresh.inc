@@ -410,13 +410,8 @@ static BVR_TEXT void bvr_test(struct accu_result *result)
         .solo_release = BVR_RUNNER + ((uintptr_t)accu_bvr_solo_release - (uintptr_t)accu_bvr_runner),
         .original_code = (uintptr_t)burst, .period = BVR_PERIOD,
     };
-    if (!accu_probe_claim_sp_video(result))
+    if (!victims_claim_sp_video_mask(result))
         return;
-    C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    single_saved_mask = *single_mi_mask;
-    accu_on_cleanup(single_restore_mask);
-    *single_mi_mask = 0x556;
-    fence();
     accu_after_cleanup(bvr_capture);
 
     if (!quiet() || !park_video() || burst_bytes > BVR_BURST_BYTES || runner_bytes > BVR_CODE_BYTES) {

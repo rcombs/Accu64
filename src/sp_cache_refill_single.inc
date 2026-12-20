@@ -47,15 +47,28 @@ extern const uint32_t accu_sp_single_victim[], accu_sp_single_victim_access[], a
 typedef void (*single_sampler)(volatile uint32_t *, volatile struct single_victim_cpu *, unsigned);
 
 static volatile uint32_t *const single_mi_mask = (void *)0xa430000c;
-static uint32_t single_saved_mask;
+static uint32_t victims_saved_mask;
 
-static SV_LATE void single_restore_mask(void)
+static SV_LATE void victims_restore_sp_video_mask(void)
 {
+    accu_probe_restore_sp_video();
     uint32_t command = 0;
     for (unsigned i = 0; i < 6; ++i)
-        command |= ((single_saved_mask & (1u << i)) ? 2u : 1u) << (2 * i);
+        command |= ((victims_saved_mask & (1u << i)) ? 2u : 1u) << (2 * i);
     *single_mi_mask = command;
     fence();
+}
+
+static SV_LATE bool victims_claim_sp_video_mask(struct accu_result *result)
+{
+    victims_saved_mask = *single_mi_mask;
+    if (!accu_probe_claim_sp_video(result))
+        return false;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    accu_on_cleanup(victims_restore_sp_video_mask);
+    *single_mi_mask = 0x556; /* Set only the SP mask. */
+    fence();
+    return true;
 }
 
 /* Give the public cursor a distinct prior value on every visit. */
@@ -222,13 +235,8 @@ static SV_LATE __attribute__((noipa)) void single_victim(struct accu_result *res
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
-    if (!accu_probe_claim_sp_video(result))
+    if (!victims_claim_sp_video_mask(result))
         return;
-    C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    single_saved_mask = *single_mi_mask;
-    accu_on_cleanup(single_restore_mask);
-    *single_mi_mask = 0x556; /* Set only the SP mask. */
-    fence();
 
     data_cache_hit_writeback_invalidate(&sv_report, sizeof sv_report);
     volatile struct single_victim_report *const out = UncachedAddr(&sv_report);
