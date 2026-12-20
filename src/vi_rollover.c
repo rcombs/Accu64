@@ -14,6 +14,7 @@ enum {
     IRQ_LINE = 128, FIELDS = 3, IRQS = FIELDS + 1, ARMS = 3,
     SP_ITERATIONS = 0x200000, MI_VI = 8, HOLD_COUNT = 12000,
     FIELD_MIN = 760000, FIELD_MAX = 805000,
+    NTSC_IRQ_MIN = 781750, NTSC_IRQ_MAX = 782350,
     PHASE_MIN = 180000, PHASE_MAX = 205000,
     BAD_SETUP = 1, BAD_BEAM = 2, BAD_IRQ = 4, BAD_FIELD = 8,
     BAD_CLOCK = 16, BAD_AI = 32, BAD_SP = 64, BAD_ACK = 128,
@@ -172,12 +173,16 @@ static bool count_slot(uint32_t target, uint32_t *observed)
     /* This observer neither seeds Count nor uses Compare. The width allows
      * an uninterrupted CPU to catch the slot on its next natural lap. */
     const uint32_t start = vi_count();
-    do {
+    /* Count the opening read too. If it lands at the end of the
+     * slot, the next read may already be past it and a full lap
+     * would exceed the outside-slot timeout. */
+    *observed = start;
+    while (*observed - target >= 0x8000u) {
+        if (*observed - start >= 0xffff8000u)
+            return false;
         *observed = vi_count();
-        if (*observed - target < 0x8000)
-            return true;
-    } while (*observed - start < 0xffff8000u);
-    return false;
+    }
+    return true;
 }
 
 static bool field_edge(struct beam_sample before, struct beam_sample after)
@@ -240,10 +245,26 @@ static void check_activity(struct vi_arm *t, unsigned i, bool active)
     }
 }
 
-static bool arm(struct vi_arm *t, bool active)
+/* With V_TOTAL 524 and empty fetch windows the two CURRENT parities
+ * have different wrap-to-wrap periods, but equal line IRQ periods. */
+static bool field_phase(struct edge irq, struct edge field, bool ntsc)
+{
+    if (!ntsc)
+        return within(irq, field, PHASE_MIN, PHASE_MAX);
+    return field.now.current & 1u ? within(irq, field, 188850, 189450) :
+                                    within(irq, field, 190350, 190950);
+}
+
+static bool irq_period(struct edge irq, struct edge previous, bool ntsc)
+{
+    return within(irq, previous, ntsc ? NTSC_IRQ_MIN : FIELD_MIN, ntsc ? NTSC_IRQ_MAX : FIELD_MAX);
+}
+
+static bool arm(struct vi_arm *t, bool active, bool ntsc)
 {
     accu_vi_rollover_rsp_run(false);
-    if (!align_field(&t->launch)) {
+    if (!align_field(&t->launch) || ((t->launch.now.current & 1u) && !align_field(&t->launch)) ||
+        (t->launch.now.current & 1u)) {
         t->failed = BAD_BEAM;
         return false;
     }
@@ -308,17 +329,20 @@ static bool arm(struct vi_arm *t, bool active)
     if (t->fields != FIELDS || t->interrupts != IRQS) {
         t->failed |= BAD_BEAM;
     } else {
-        if (!within(t->irq[0], t->launch, PHASE_MIN, PHASE_MAX))
+        if (!field_phase(t->irq[0], t->launch, ntsc))
             t->failed |= BAD_IRQ;
         for (unsigned i = 0; i < FIELDS; ++i) {
             const struct edge previous = i ? t->field[i - 1] : t->launch;
             if (((previous.now.current ^ t->field[i].now.current) & 1u) == 0)
                 t->failed |= BAD_BEAM;
-            if (!within(t->field[i], previous, FIELD_MIN, FIELD_MAX) ||
+            const bool odd = t->field[i].now.current & 1u;
+            const int center = odd ? 783530 : 780545;
+            if (!within(t->field[i], previous, ntsc ? center - 300 : FIELD_MIN,
+                        ntsc ? center + 300 : FIELD_MAX) ||
                 ((previous.now.current ^ t->field[i].now.current) & 1u) == 0)
                 t->failed |= BAD_FIELD;
-            if (!within(t->irq[i + 1], t->irq[i], FIELD_MIN, FIELD_MAX) ||
-                !within(t->irq[i + 1], t->field[i], PHASE_MIN, PHASE_MAX))
+            if (!irq_period(t->irq[i + 1], t->irq[i], ntsc) ||
+                !field_phase(t->irq[i + 1], t->field[i], ntsc))
                 t->failed |= BAD_IRQ;
         }
         const uint32_t wrap = 0u - t->start;
@@ -459,7 +483,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
         } while (prev.hi - r->vi.now.hi <= FIELD_MAX);
         if (!r->next_vi.now.hi || ((r->next_vi.now.current ^ r->vi.now.current) & 1u) == 0)
             r->failed |= BAD_BEAM;
-        if (!r->next_vi.now.hi || !within(r->next_vi, r->vi, FIELD_MIN, FIELD_MAX) ||
+        if (!r->next_vi.now.hi || !irq_period(r->next_vi, r->vi, get_tv_type() == TV_NTSC) ||
             ((r->next_vi.now.current ^ r->vi.now.current) & 1u) == 0)
             r->failed |= BAD_FIELD;
     }
@@ -515,7 +539,9 @@ void accu_vi_rollover(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!count_slot(0xffa00000u, &trace->before_arm)) {
+    const bool ntsc = get_tv_type() == TV_NTSC;
+    /* Allow two fields for even parity plus the complete AI drain. */
+    if (!count_slot(0xff900000u, &trace->before_arm)) {
         accu_exact(result, BAD_CLOCK, 0);
         return;
     }
@@ -556,10 +582,30 @@ void accu_vi_rollover(struct accu_result *result)
             break;
         }
         ++trace->valid;
-        const bool complete = arm(&trace->arm[i], i == ACTIVE);
+        const bool complete = arm(&trace->arm[i], i == ACTIVE, ntsc);
         flags |= trace->arm[i].failed << (8 * i);
         if (!complete)
             break;
+    }
+    /* The even launch makes each pair the same parity. Compare the
+     * complete signed brackets, including all four poll apertures. */
+    if (!flags && ntsc) {
+        const struct vi_arm *live = &trace->arm[ACTIVE];
+        for (unsigned i = IDLE_BEFORE; i <= IDLE_AFTER; i += IDLE_AFTER) {
+            const struct vi_arm *idle = &trace->arm[i];
+            for (unsigned j = 0; j < FIELDS; ++j) {
+                const struct edge a = j ? live->field[j - 1] : live->launch;
+                const struct edge b = j ? idle->field[j - 1] : idle->launch;
+                if (!accu_timing_at_least(lower(live->field[j], a) - upper(idle->field[j], b), -320) ||
+                    !accu_timing_at_most(upper(live->field[j], a) - lower(idle->field[j], b), 320))
+                    flags |= BAD_FIELD << (8 * ACTIVE);
+                if (!accu_timing_at_least(lower(live->irq[j + 1], live->irq[j]) -
+                                          upper(idle->irq[j + 1], idle->irq[j]), -320) ||
+                    !accu_timing_at_most(upper(live->irq[j + 1], live->irq[j]) -
+                                         lower(idle->irq[j + 1], idle->irq[j]), 320))
+                    flags |= BAD_IRQ << (8 * ACTIVE);
+            }
+        }
     }
     /* Cadence and delivery have independent results once the prior
      * descriptors have drained and the RSP is halted. */
