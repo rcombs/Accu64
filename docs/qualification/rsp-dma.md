@@ -3945,3 +3945,98 @@ The exact ROMs, packets and signed comparisons are under
 `runs/f276ad24ae62841c29552c9d39cdd23c7b9e58be8cd63afa33db4477c6d9cf43`.
 The addressed handoff revision is
 `9ac00168edac3ba06c52602672cc12504f41ce347c3567078ffb920e2d6882f6`.
+
+## BVR1 SP read publication across a BANK edge
+
+Two direct SummerCart64 NTSC cold boots at each CPU deadline pass
+all 256 visits. Both delays retain all 192 release-matched
+comparisons per boot. The same-order cold pairs have intersecting
+release brackets on all 256 corresponding visits at each delay.
+The projected BANK edge has 20–32 Count uncertainty. Both BANK
+polarities and the earliest and latest uncertainty endpoints remain
+in the raw packets. These are timing brackets for CPU stamps.
+They leave RDRAM grant time and the exact SP issue edge unresolved.
+[Fixture and decoder](../rsp.md#sp-donor-publication-across-a-bank-edge)
+
+The independent SP-only control completes in 347–357 Count
+from CPU release at the separated `−768` and `+96` openings.
+At `−312`, the IRQ is bracketed by 388–397 Count. The matched upper
+endpoint increases by 40–41 Count and the RSP BUSY loop increases
+from 9 to 17 reads on every visit at both delays. The copied
+320-byte payload stays old throughout. This detects a refresh-phase
+effect on SP service with the CPU data path parked.
+
+In the DMA-off dirty-victim control, the largest excess for one of
+the two early loads is 31–40 Count at the 168-Count deadline
+and 35–38 at 176, relative to the separated 23/35-Count reference.
+The largest fourth- or fifth-load excess is 31–38 and 38–41 Count
+respectively, relative to 35. These peaks occur at different release
+offsets. In dirty-donor visits at nominal −312, the fourth and fifth
+CPU openings span −46…−4 and −10…+84 Count relative to BANK across
+the two deadlines. At nominal −204 the first and second openings
+span −31…+10 and −8…+70. At the separated controls, the dirty-donor
+DMA copies the first three new lines at both deadlines. Moving the collision changes
+the publication frontier while final backing and guards still pass.
+
+| CPU deadline | Programmed release age | New bytes from donor | Selected load intervals |
+| --- | ---: | ---: | --- |
+| 168 | −312 | 48 or 64 | Fifth 76–92 Count |
+| 168 | −204 | 32 | Second 64–67 Count |
+| 168 | −180 | 32 | First 42–55 Count |
+| 176 | −312 | 48 | Fourth 47–88 Count |
+| 176 | −204 | 16 or 32 | First 22–60, third 47–65 Count |
+| 176 | −180 | 32 | First 34–46 Count |
+
+The original #1498 holdout passes all 304 unanchored visits on
+the same cartridge. The copied CPU routine in BVR1 uses
+`0x801aaa20` and the fixed stack entry `0x8019def8`, preserving
+the corresponding I-cache and D-cache indices of the pre-change
+runner. The calibrated Default uses 64 visits and takes 186.3 ms
+through the USB preflight. Its two reciprocal orders and both
+polarities cover the separated, fourth/fifth and first/second
+opening groups at 168 Count. The full profiles preserve the
+remaining offsets and the 176-Count deadline. An earlier 80-visit
+preflight took 209.5 ms. At the separated release the source and
+disjoint controls can swap total ordering when the longest load
+moves between slots four and five. The scope retains that signed
+contrast in the packet comparison while grading the DMA-off and
+SP-only effects directly.
+
+The first integrated ROM left SP BROKE set after its Default visit.
+The warm suite caught it in the #39 state witness and in subsequent
+SP ownership checks. The new test and the older single-victim scope
+now compose SP, VI and MI mask restoration in one guarded cleanup.
+Both scopes pass a same-boot run of #39 after the repair. The timed
+bodies and cache indices stay fixed across the repair.
+
+The integrated ROM SHA-256 is
+`d55848d3d2037cd61e85fa28c94c3393d67a2b7ad1d57ce803ca952d3ed0a201`.
+It was built from `18857b8c3b941c1538276b014c07c21dafaa4e66` with
+libdragon `e356bf3f56f7` and an empty exclusion list. On an NTSC
+console with an Expansion Pak, four neutral controller ports and the
+same seeded 4 Kbit EEPROM, cold Default and warm ALL each report
+1,451 rows and 258 expected skips. All 1,450 inherited verdicts
+match `cecad2aa` from the original failure lease. The host suite
+runs 181 checks with ten optional skips.
+
+The archived Ares manifest gives source commit
+`4b0ab484d0e560e3f63e95d917342e5e47ec409e` and executable hash
+`b77d3e1db770411ee14f55afc36571fb45ca837ebc2b598968d181167de9112e`.
+The executable is absent from that archive. The source-matched
+rebuild used here has executable hash
+`84b470b6dcf16bf9a829bfecd02843a30b4ee971330d5aaa57dcbdae7fed394f`.
+It completes all 512 visits with no functional errors and gives
+10 RSP BUSY reads and a 352–361 Count SP-only IRQ bracket at every
+opening. At the 168-Count deadline and offset −204, it exposes 48
+new bytes and a 54–55 Count second load. Hardware exposes 32 and
+64–67 Count there. The two detailed comparisons retain the
+actual release match and per-load residuals.
+
+The two scope ROMs are
+`36743e06ffae918f471846c9572f770d3144dc98249c9afdce025f734f1e528e`
+(168 Count) and
+`a788d834ddfacc9b4a14d385dafc440081d61841faadf935fedd6eebb277d27c`
+(176 Count). Both ROMs and all four physical packets are archived
+under the first ROM's hash in `Accu64Validation/runs/`.
+The addressed handoff SHA-256 is
+`2e5ee53253fa11a633aecb1ec7e4adbdc015cbe256d25a3491479b84bc0d5054`.
