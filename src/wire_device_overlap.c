@@ -48,7 +48,19 @@ struct overlap_trace {
     struct overlap_trial trials[OVERLAP_REPEATS][2];
 };
 
-enum { AUDIO_ORDER_ISSUE = 8192 };
+enum { AUDIO_ORDER_ISSUE = 8192, PRIOR_DP_MIN = 2600, PRIOR_DP_MAX = 2900 };
+
+/* Use the verified READ responders and the actual RD64B store bracket.
+ * The INFO transaction used for detection has different wire timing. */
+static bool read_latency(unsigned connected, uint32_t lo, uint32_t hi, const struct overlap_event *irq)
+{
+    static const int bounds[][2] = {
+        {46800, 47200}, {49050, 49475}, {51300, 51750}, {53550, 54000}, {55800, 56300},
+    };
+    const unsigned count = __builtin_popcount(connected & 15);
+    return accu_timing_at_least((int32_t)(irq->lo - hi), bounds[count][0]) &&
+           accu_timing_at_most((int32_t)(irq->hi - lo), bounds[count][1]);
+}
 struct audio_order_trial {
     uint32_t beam, dp_end, dp_current, dp_status, launch_mi, ai_len, ai_status;
     uint32_t issue_lo, issue_hi, issue_mi, service_lo, service_hi, si_status, si_guard;
@@ -388,10 +400,12 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
         (audio && ((t->dpc_status & DPC_BUSY) || ((t->dpc_mi | sp->mi) & MI_DP))) ||
         (outstanding ? !dp->hi || dp->hi >= si->lo || t->completed_dpc != end : dp->hi != 0))
         t->failed |= 1u << 4;
-    /* Brackets are deliberately wide enough to cover controller-dependent
-     * SI latency, VI phase jitter and the MMIO polling interval. */
-    if (audio && (!accu_timing_in_range(si->lo, 44000, 62000) || !accu_timing_in_range(si->hi, 44000, 62000) ||
-                  !accu_timing_in_range(sp->lo, 72000, 76000) || !accu_timing_in_range(sp->hi, 72000, 76000))) {
+    /* The switch from SI service to SP-only polling happens earlier
+     * with fewer replies. Include the first visit and both poll paths. */
+    const int sp_min = active_ai ? 73900 : 73500;
+    const int sp_max = active_ai ? 75050 : 74900;
+    if (audio && (!read_latency(trace->connected, t->trigger_lo, t->trigger_hi, si) ||
+                  !accu_timing_in_range(sp->lo, sp_min, sp_max) || !accu_timing_in_range(sp->hi, sp_min, sp_max))) {
         t->failed |= 1u << 5;
         timing_only |= 1u << 5;
     }
@@ -675,13 +689,14 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
         t->failed |= 8;
     if (t->dp_end != end || !!(t->dp_status & DPC_BUSY) != outstanding ||
         (t->launch_mi & MI_DP) || (outstanding ?
-            t->dp.lo < 2000 || t->dp.hi > 4096 || t->dp.hi >= t->issue_lo || t->dp_current_at_irq != end ||
+            t->dp.lo < PRIOR_DP_MIN || t->dp.hi > PRIOR_DP_MAX || t->dp.hi >= t->issue_lo || t->dp_current_at_irq != end ||
             (t->dp.after_ack & MI_DP) : t->dp.hi || t->dp_current != end) ||
         pixels[0] != FILL || pixels[last] != FILL)
         t->failed |= 16;
+    const bool valid_latency = read_latency(audio_order_connected, t->issue_lo, t->issue_hi, &t->si);
     if (t->issue_lo < AUDIO_ORDER_ISSUE || t->issue_hi > AUDIO_ORDER_ISSUE + 256 ||
         (t->issue_mi & (MI_DP | MI_SI)) ||
-        t->si.lo < t->issue_hi + 44000 || t->si.hi > t->issue_lo + 62000 ||
+        !valid_latency ||
         (t->si_status & 0x1003u) != 0x1000u || t->si_guard ||
         (t->si.after_ack & MI_SI))
         t->failed |= 32;
@@ -696,13 +711,11 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
         !(t->si.after_ack & MI_SI))
         timing_only |= 32;
     if (outstanding) {
-        accu_timing_in_range(t->dp.lo, 2000, 4096);
-        accu_timing_in_range(t->dp.hi, 2000, 4096);
+        accu_timing_in_range(t->dp.lo, PRIOR_DP_MIN, PRIOR_DP_MAX);
+        accu_timing_in_range(t->dp.hi, PRIOR_DP_MIN, PRIOR_DP_MAX);
     }
     accu_timing_at_least(t->issue_lo, AUDIO_ORDER_ISSUE);
     accu_timing_at_most(t->issue_hi, AUDIO_ORDER_ISSUE + 256);
-    accu_timing_at_least(t->si.lo - t->issue_hi, 44000);
-    accu_timing_at_most(t->si.hi - t->issue_lo, 62000);
     return t->failed & ~timing_only;
 }
 
@@ -798,8 +811,8 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
             const struct audio_order_trial *a = &audio_order[i][0], *b = &audio_order[i][1];
             int32_t lower = (int32_t)(b->si.lo - b->issue_hi) - (int32_t)(a->si.hi - a->issue_lo);
             int32_t upper = (int32_t)(b->si.hi - b->issue_lo) - (int32_t)(a->si.lo - a->issue_hi);
-            accu_timing_in_range(lower, -512, 512);
-            accu_timing_in_range(upper, -512, 512);
+            accu_timing_in_range(lower, -200, 200);
+            accu_timing_in_range(upper, -200, 200);
         }
     }
     accu_exact(result, failed, 0);
