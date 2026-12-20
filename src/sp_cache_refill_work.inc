@@ -50,6 +50,10 @@
     ori     $s7,$zero,0x12d
     move    $s0,$zero
     mfc0    $t8,$9
+#ifdef ACCU64_REFILL_VICTIMS
+    .globl accu_sp_victims_release
+accu_sp_victims_release:
+#endif
     sw      $s7,16($s6)
     sync
     mfc0    $t9,$9
@@ -72,6 +76,12 @@
     .endif
     .macro staged_load offset, before, after, slot
     mfc0    \before,$9
+#ifdef ACCU64_REFILL_VICTIMS
+    .if \slot == 1
+    .globl accu_sp_victims_first_load
+accu_sp_victims_first_load:
+    .endif
+#endif
     lw      $s1,\offset($a0)
     xor     $s0,$s0,$s1
     mfc0    \after,$9
@@ -131,6 +141,10 @@
     lw      $s7,28($sp)
     jr      $ra
      addiu  $sp,$sp,32
+#ifdef ACCU64_REFILL_VICTIMS
+    .globl accu_sp_victims_cpu_end
+accu_sp_victims_cpu_end:
+#endif
     .end \name
     .endm
 
