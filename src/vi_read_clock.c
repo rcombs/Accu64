@@ -139,7 +139,7 @@ static uint32_t measure(unsigned mode)
                     const unsigned mask = reverse ? MASKS - 1 - m : m;
                     struct sample *const sample = &trace->samples[repeat][source][schedule][mask];
                     sample->start = origin;
-                    probes[schedule][mask](addresses[source], SEED, sample, (repeat / 2) % 6);
+                    probes[schedule][mask](addresses[source], SEED, sample, 2 * ((repeat / 2) % 3) + 1);
                     const struct sample *const first = &trace->samples[repeat][source][schedule][reverse ? MASKS - 1 : 0];
                     if ((sample->start - origin) % 3 != (first->start - origin) % 3)
                         failure |= BAD_COUNT;

@@ -171,7 +171,7 @@ static unsigned measure(unsigned visit, unsigned mode)
             const struct sample *const first = &s->samples[i][reverse ? ARMS - 1 : 0];
             for (unsigned j = 0; j < ARMS; ++j) {
                 const unsigned arm = reverse ? ARMS - 1 - j : j;
-                const unsigned phase = i % 6;
+                const unsigned phase = 2 * (i % 3) | (mode == ACTIVE ? 8 : 0);
                 s->samples[i][arm].start = origin;
                 if (arm == ALU)
                     ai_read_alu(0, SEED, &s->samples[i][arm], phase);

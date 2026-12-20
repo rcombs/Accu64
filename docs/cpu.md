@@ -859,8 +859,11 @@ Read the cartridge's raw USB packet through the shared console queue.
 The decoder shows the Count intervals to the middle and final stamps,
 signed differences from the ALU arm, the marginal second read, and
 adjacent-minus-spaced timing. Omit `--summary` for the individual visits.
-The gate selects all six CPU phases in both trial orders. Each arm
-of a comparison starts at the same phase. Use `--check-timing`
+After a rising refresh BANK edge and a 128 Count settling interval,
+the gate selects the second CPU half of each of the three Count
+phases in both trial orders. Each arm starts at the same phase.
+This keeps the two-read MI interval from rounding down at the
+first half of a Count tick. Use `--check-timing`
 to compare every pair of middle and final read costs
 against the two cold NTSC boots' bands. The decoder still reports all
 sample ranges.
