@@ -268,8 +268,7 @@ def pair_timing_issues(i, name, pair, visible):
     for k, (mark, (lo, hi)) in enumerate(zip(pair["opening"], OPENING_BANDS[visible], strict=True)):
         if not lo <= mark["bytes"] <= hi:
             failures.append(f"Visit {i} {name} opening {k}: {mark['bytes']} bytes outside {lo} to {hi}")
-    work = "draw" if name == "draw retry" else name
-    for key, bounds in zip(EVENTS, TIMING_BANDS[visible][work], strict=True):
+    for key, bounds in zip(EVENTS, TIMING_BANDS[visible][name], strict=True):
         lo, hi = pair[key]
         if not bounds[0] <= lo <= hi <= bounds[1]:
             failures.append(f"Visit {i} {name} {key}: [{lo}, {hi}] outside {bounds}")
@@ -302,20 +301,10 @@ def timing_issues(cohorts):
         want = -1648 if visible else -1488
         draw = c["active_minus_idle"]["draw"]["cursor"][-1]["after"]
         in_band = want - 128 <= draw <= want + 128
-        retry = c.get("retry")
-        if retry:
-            if (in_band or not visible or not final_cursor_edge(c["runs"])
-                    or pair_timing_issues(i, "draw", c["active_minus_idle"]["draw"], visible)):
-                failures.append(f"Visit {i} retry has no eligible final cursor edge")
-            pair = retry["active_minus_idle"]
-            draw = pair["cursor"][-1]["after"]
-            in_band = want - 128 <= draw <= want + 128
-            if not final_cursor_overlap(retry["runs"]):
-                failures.append(f"Visit {i} retry final cursor apertures do not overlap")
-            failures.extend(pair_timing_issues(i, "draw retry", pair, visible))
+        # Older captures may retain a second pair for diagnostics.
+        # The original final cursor is always authoritative.
         if not in_band:
-            label = "retry final draw" if retry else "final draw"
-            failures.append(f"Visit {i} {label} cursor: {draw} bytes outside {want - 128} to {want + 128}")
+            failures.append(f"Visit {i} final draw cursor: {draw} bytes outside {want - 128} to {want + 128}")
         for r in c["runs"][2:4]:
             if not r["from"] < r["opening"][0]["current"] < r["offers"][0]["end"]:
                 failures.append(f"Visit {i} NOP arm {r['arm']}: first delayed CURRENT did not sample a partial fetch")

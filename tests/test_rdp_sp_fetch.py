@@ -23,7 +23,7 @@ class MatchedEndDiagnosticsTests(unittest.TestCase):
         halted["cursor_count"] = [67612, 67625]
         self.assertFalse(final_cursor_edge(runs))
 
-    def test_valid_draw_retake_preserves_nop_failure(self):
+    def test_retake_cannot_replace_original_draw_or_nop_failure(self):
         active = dict(lo=67591, hi=67593, cursor_count=[67593, 67608],
                       before=dict(current=0x270AD0), after=dict(current=0x270B70))
         halted = dict(lo=67591, hi=67592, cursor_count=[67593, 67606],
@@ -43,9 +43,10 @@ class MatchedEndDiagnosticsTests(unittest.TestCase):
         cohort = dict(visible=True, runs=runs, active_minus_idle=dict(draw=draw, nop=nop),
                       retry=dict(runs=retry_runs, active_minus_idle=retake))
         nop_failure = "Visit 0 nop end_to_dp: [799, 852] outside (425, 850)"
-        self.assertEqual(timing_issues([cohort]), [nop_failure])
-        draw["end_to_dp"] = [223175, 249001]
-        self.assertIn("Visit 0 retry has no eligible final cursor edge", timing_issues([cohort]))
+        draw_failure = "Visit 0 final draw cursor: -1488 bytes outside -1776 to -1520"
+        self.assertEqual(timing_issues([cohort]), [nop_failure, draw_failure])
+        del cohort["retry"]
+        self.assertEqual(timing_issues([cohort]), [nop_failure, draw_failure])
 
     def test_mixed_result_preserves_final_offer_and_completion(self):
         lines = ["ACCU64/1 BEGIN 1 1",
