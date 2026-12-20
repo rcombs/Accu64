@@ -859,7 +859,9 @@ Read the cartridge's raw USB packet through the shared console queue.
 The decoder shows the Count intervals to the middle and final stamps,
 signed differences from the ALU arm, the marginal second read, and
 adjacent-minus-spaced timing. Omit `--summary` for the individual visits.
-Use `--check-timing` to compare the middle and final median read costs
+The gate selects all six CPU phases in both trial orders. Each arm
+of a comparison starts at the same phase. Use `--check-timing`
+to compare every pair of middle and final read costs
 against the two cold NTSC boots' bands. The decoder still reports all
 sample ranges.
 [Console qualification](qualification/timing-state.md#vi-register-read-timing)

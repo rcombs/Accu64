@@ -34,8 +34,9 @@ python3 tools/check_ai_read_clock.py report.bin --summary --check-timing
 Capture USB through the shared console queue. Omit `--summary` for
 all raw Count and device observations. The summary keeps the
 read and consumer intervals and signed differences from the matched
-ALU control. The optional timing check uses the read interval's
-per-visit median. There is no beam alignment or timed branch demand.
+ALU control. The assembly gate selects the same CPU phase modulo six for each
+arm of a triple. Each ALU interval must take one Count. Each read
+must add 10–11 Count. Summary medians are diagnostic only.
 [Console qualification](qualification/ai.md#cpu-timing-of-ai-register-reads)
 
 ## Descriptor admission, final beat, and interrupt delivery

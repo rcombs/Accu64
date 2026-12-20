@@ -119,13 +119,15 @@ def check_timing(data):
     for visit, modes in enumerate(data["visits"], 1):
         for mode, sweep in modes.items():
             rows = sweep["rows"]
-            baseline = median(row["alu"]["through_read"] for row in rows)
-            if baseline != 1:
-                failures.append(f"Visit {visit}, {mode}, ALU median {baseline:g} Count")
-            for arm in ARMS[1:]:
-                cost = median(row["minus_alu"][arm]["through_read"] for row in rows)
-                if not 10 <= cost <= 11:
-                    failures.append(f"Visit {visit}, {mode}, {arm} minus ALU {cost:+g} Count")
+            for n, row in enumerate(rows, 1):
+                label = f"Visit {visit}, {mode}, trial {n}"
+                baseline = row["alu"]["through_read"]
+                if baseline != 1:
+                    failures.append(f"{label}, ALU {baseline:g} Count")
+                for arm in ARMS[1:]:
+                    cost = row["minus_alu"][arm]["through_read"]
+                    if not 10 <= cost <= 11:
+                        failures.append(f"{label}, {arm} minus ALU {cost:+g} Count")
     if failures:
         raise ValueError("\n".join(failures))
 
@@ -135,7 +137,7 @@ def main():
     parser.add_argument("packet", type=Path)
     parser.add_argument("--summary", action="store_true", help="pool the reciprocal visits by audio state")
     parser.add_argument("--check-timing", action="store_true",
-                        help="compare per-visit median read cost against the N64 bands")
+                        help="compare each read cost against the N64 bands")
     args = parser.parse_args()
     try:
         data = decode(args.packet.read_bytes())

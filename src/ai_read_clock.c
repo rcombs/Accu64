@@ -77,19 +77,15 @@ static bool timing_matches(void)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned mode = 0; mode < MODES; ++mode) {
-            uint32_t alu[REPEATS], len[REPEATS], status[REPEATS];
             for (unsigned i = 0; i < REPEATS; ++i) {
                 const struct sample *s = report.sweeps[visit][mode].samples[i];
-                alu[i] = s[ALU].after_read - s[ALU].start;
-                len[i] = 512 + (s[LEN].after_read - s[LEN].start) - alu[i];
-                status[i] = 512 + (s[STATUS].after_read - s[STATUS].start) - alu[i];
+                const int32_t alu = s[ALU].after_read - s[ALU].start;
+                const int32_t len = (int32_t)(s[LEN].after_read - s[LEN].start) - alu;
+                const int32_t status = (int32_t)(s[STATUS].after_read - s[STATUS].start) - alu;
+                if (!accu_timing_in_range(alu, 1, 1) || !accu_timing_in_range(len, 10, 11) ||
+                    !accu_timing_in_range(status, 10, 11))
+                    return false;
             }
-            const int32_t median_len = accu_twice_median(len, REPEATS) - 1024;
-            const int32_t median_status = accu_twice_median(status, REPEATS) - 1024;
-            if ((!accu_timing_in_range(accu_twice_median(alu, REPEATS), 2, 2) ||
-                 !accu_timing_at_least(median_len, 20) || !accu_timing_at_most(median_len, 22) ||
-                 !accu_timing_at_least(median_status, 20) || !accu_timing_at_most(median_status, 22)))
-                return false;
         }
     return true;
 }
@@ -172,11 +168,11 @@ static unsigned measure(unsigned visit, unsigned mode)
         for (unsigned i = 0; i < REPEATS; ++i) {
             for (unsigned j = 0; j < ARMS; ++j) {
                 const unsigned arm = (i + visit) & 1 ? ARMS - 1 - j : j;
-                const unsigned skew = 1 + (i & 7);
+                const unsigned phase = i % 6;
                 if (arm == ALU)
-                    ai_read_alu(0, SEED, &s->samples[i][arm], skew);
+                    ai_read_alu(0, SEED, &s->samples[i][arm], phase);
                 else
-                    ai_read_lw(addresses[arm], SEED, &s->samples[i][arm], skew);
+                    ai_read_lw(addresses[arm], SEED, &s->samples[i][arm], phase);
             }
         }
         snapshot(s->after);

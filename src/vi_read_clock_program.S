@@ -1,7 +1,8 @@
+#include "count_phase_gate.inc"
     .set noreorder
     .set noat
 
-    /* a0 = KSEG1 register, a1 = ALU value, a2 = sample, a3 = skew.
+    /* a0 = KSEG1 register, a1 = ALU value, a2 = sample, a3 = requested CPU phase.
        Both load sites, both consumer sites, and all Count reads have
        identical positions relative to the start of a warmed cache line. */
     .macro read_clock name, first, second, adjacent
@@ -10,17 +11,29 @@
     .globl \name
     .ent \name
 \name:
-    lui   $t8,%hi(.Lbegin\@)
-    addiu $t8,$t8,%lo(.Lbegin\@)
-    cache 0x14,0($t8)
-    cache 0x14,32($t8)
-    cache 0x14,64($t8)
+    /* Warm the gate and complete body, then select the opening CPU
+       clock modulo six without an intervening stack or data access. */
+    la    $t8,.Lgate\@
+    la    $t9,.Lend\@
+1:  cache 0x14,0($t8)
+    addiu $t8,$t8,32
+    bne   $t8,$t9,1b
+     nop
     sync
-.Lskew\@:
-    addiu $a3,$a3,-1
-    bnez  $a3,.Lskew\@
+    la    $t9,.Lbranch\@
+    b     .Lgate\@
      nop
     .p2align 5
+.Lgate\@:
+    accu_count_phase_jump
+    .p2align 5
+    nop
+    .rept 5
+    nop
+    .endr
+.Lbranch\@:
+    b     .Lbegin\@
+     nop
 .Lbegin\@:
     mfc0  $t0,$9
     nop
@@ -58,6 +71,8 @@
     sw    $t4,16($a2)
     jr    $ra
      sw   $t5,20($a2)
+    .p2align 5
+.Lend\@:
     .end \name
     .endm
 

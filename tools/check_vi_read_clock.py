@@ -4,7 +4,6 @@
 import argparse
 import json
 from pathlib import Path
-from statistics import median
 import struct
 
 
@@ -152,10 +151,11 @@ def check_timing(result):
             for schedule in SCHEDULES:
                 for arm, bounds in zip(ARMS[1:], (one, one, two), strict=True):
                     for edge in ("to_middle", "through_consumer"):
-                        observed = median([t[schedule]["minus_alu"][arm][edge] for t in trials])
-                        if not bounds[0] <= observed <= bounds[1]:
-                            failures.append(f"{mode} {register} {schedule} {arm} {edge}: "
-                                            f"{observed:+g} outside {bounds[0]:+d} to {bounds[1]:+d}")
+                        for n, t in enumerate(trials, 1):
+                            observed = t[schedule]["minus_alu"][arm][edge]
+                            if not bounds[0] <= observed <= bounds[1]:
+                                failures.append(f"{mode} {register} {schedule} {arm} {edge} trial {n}: "
+                                                f"{observed:+g} outside {bounds[0]:+d} to {bounds[1]:+d}")
     return failures
 
 
@@ -163,7 +163,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("packet", type=Path)
     cli.add_argument("--summary", action="store_true", help="Print signed and absolute ranges")
-    cli.add_argument("--check-timing", action="store_true", help="Compare median read costs to the NTSC console bands")
+    cli.add_argument("--check-timing", action="store_true", help="Compare each read cost to the NTSC console bands")
     args = cli.parse_args()
     try:
         result = decode(args.packet.read_bytes())

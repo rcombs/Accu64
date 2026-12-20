@@ -23,7 +23,7 @@ struct sample {
 };
 _Static_assert(sizeof(struct sample) == 24 && offsetof(struct sample, sum) == 20, "Assembly result layout");
 
-typedef void (*probe)(uint32_t address, uint32_t seed, struct sample *, unsigned skew);
+typedef void (*probe)(uint32_t address, uint32_t seed, struct sample *, unsigned phase);
 #define DECLARE(name) extern void vi_read_##name(uint32_t, uint32_t, struct sample *, unsigned)
 DECLARE(spaced_alu);
 DECLARE(spaced_first);
@@ -137,7 +137,7 @@ static uint32_t measure(unsigned mode)
                 for (unsigned m = 0; m < MASKS; ++m) {
                     const unsigned mask = reverse ? MASKS - 1 - m : m;
                     struct sample *const sample = &trace->samples[repeat][source][schedule][mask];
-                    probes[schedule][mask](addresses[source], SEED, sample, 1 + (repeat & 7));
+                    probes[schedule][mask](addresses[source], SEED, sample, (repeat / 2) % 6);
                     const uint32_t expected = trace->references[0][source];
                     if ((mask & 1 ? !valid_word(source, sample->first, expected) : sample->first != SEED) ||
                         (mask & 2 ? !valid_word(source, sample->second, expected) : sample->second != SEED) ||
@@ -173,17 +173,13 @@ static bool timing_matches(void)
                     const bool pair = arm == MASKS - 1;
                     const int32_t lo = pair ? (mi_version ? 11 : 21) : (mi_version ? 5 : 10);
                     const int32_t hi = pair ? (mi_version ? 12 : 22) : (mi_version ? 6 : 12);
-                    uint32_t middle[REPEATS], end[REPEATS];
                     for (unsigned i = 0; i < REPEATS; ++i) {
                         const struct sample *s = report.mode[mode].samples[i][source][schedule];
-                        middle[i] = 512 + (s[arm].middle - s[arm].start) - (s[0].middle - s[0].start);
-                        end[i] = 512 + (s[arm].end - s[arm].start) - (s[0].end - s[0].start);
+                        const int32_t middle = (s[arm].middle - s[arm].start) - (s[0].middle - s[0].start);
+                        const int32_t end = (s[arm].end - s[arm].start) - (s[0].end - s[0].start);
+                        if (!accu_timing_in_range(middle, lo, hi) || !accu_timing_in_range(end, lo, hi))
+                            return false;
                     }
-                    const int32_t middle_cost = accu_twice_median(middle, REPEATS) - 1024;
-                    const int32_t complete = accu_twice_median(end, REPEATS) - 1024;
-                    if ((!accu_timing_at_least(middle_cost, 2 * lo) || !accu_timing_at_most(middle_cost, 2 * hi) ||
-                         !accu_timing_at_least(complete, 2 * lo) || !accu_timing_at_most(complete, 2 * hi)))
-                        return false;
                 }
     return true;
 }
