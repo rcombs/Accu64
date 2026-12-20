@@ -346,7 +346,7 @@ It targets the two observed Count halves in each of the three
 Count residues and records the actual opening Count and half.
 A fixed, warmed gate selects each phase relative to the same Count
 origin. Packet version 2 appends that origin after the trials so the
-decoder can account for a Count wrap. The timed body must open eight CPU clocks after the selector
+decoder can account for a Count wrap. The timed body must open six CPU clocks after the selector
 stamp. All six phases must match their requested openings on the first
 visit. The ROM checks each duration against its actual opening half.
 The relative CPU/RCP phase uses the opening CPU-cycle index

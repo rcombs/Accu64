@@ -15,11 +15,11 @@ class HitPhaseTests(unittest.TestCase):
         struct.pack_into(">III", packet, 0, hit.MAGIC, 2, 1)
         row = [0] * 36
         row[1] = 1
-        row[10:17] = 0xfffffffc, 0, 1, 0, 0, 0, 10
+        row[10:17] = 0xfffffffd, 1, 1, 0, 0, 0, 10
         hit.TRIAL.pack_into(packet, hit.HEADER.size, *row)
         struct.pack_into(">I", packet, hit.SIZE, 0xfffffff0)
         sample, = hit.decode(packet)["rows"]
-        self.assertEqual(sample["selector_phase"], 0)
+        self.assertEqual(sample["selector_phase"], 2)
         self.assertEqual(sample["opening_phase"], 2)
         self.assertEqual(sample["opening_cycle_mod3"], 2)
 

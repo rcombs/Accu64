@@ -243,6 +243,8 @@ static unsigned measure(volatile struct trial *r, bool visible, unsigned window,
     /* The runner consumes these two inputs before replacing the slots
        with the actual selector stamp and the visit count. */
     r->work.selector_count = phase_origin;
+    /* The gate targets the third Count stamp, eight CPU clocks
+       beyond its first. Here the selector uses the first stamp. */
     r->work.attempts = accu_count_phase_relative((phase + 2) % PHASES, phase_origin);
     ((hit_runner *)HIT_GATE)(&r->work, left, right, mask);
     const unsigned selector_half = r->work.selector_tag;
@@ -251,8 +253,8 @@ static unsigned measure(volatile struct trial *r, bool visible, unsigned window,
                                                        r->work.selector_count, phase_origin);
     const unsigned opened = accu_count_phase_unwrap(2 * (r->work.open % 3) + r->work.half,
                                                      r->work.open, phase_origin);
-    if (selector_half > 1 || selected % PHASES != phase || opened % PHASES != (phase + 2) % PHASES ||
-        r->work.open - r->work.selector_count != 4)
+    if (selector_half > 1 || selected % PHASES != phase || opened % PHASES != phase ||
+        r->work.open - r->work.selector_count != 3)
         return BAD_EDGE;
 
     const bool l = mask & 1, q = mask & 2;

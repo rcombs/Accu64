@@ -97,13 +97,11 @@ physical_seed:
     b       .Lselector
      nop
 .Lselector:
-    /* The selector stamp and body opening are eight clocks apart,
-       the same spacing as the first and third gate stamps. */
+    /* Forward the first Count read to recover its half. The body
+       opens six CPU clocks later, preserving the selector phase. */
     mfc0    $v0,$9
     or      $t0,$v0,$zero
     subu    $v1,$v0,$t0
-    /* The dependent Count sequence already includes three interlock
-       clocks. Only the jump and delay slot remain before the body. */
     jalr    $t8
      nop
 #if DCACHE_HIT_SHORT_BODY != HIT_SHORT_CACHE_SYNC

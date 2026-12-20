@@ -118,8 +118,8 @@ def check(data):
                 any(r[k] != expected for k, expected in expect_words(r["mask"], r["body"]).items())):
             raise ValueError(f"{tag}: cached/backing data, publication or refill")
         if data["version"] == VERSION and (r["attempts"] != 1 or r["selector_phase"] != phase or
-                r["opening_phase"] != (phase + 2) % 6 or elapsed(r["open"], r["selector_count"]) != 4):
-            raise ValueError(f"{tag}: missed one-shot selector or eight-clock opening")
+                r["opening_phase"] != phase or elapsed(r["open"], r["selector_count"]) != 3):
+            raise ValueError(f"{tag}: missed one-shot selector or six-clock opening")
         lo, hi = r["anchor"]
         post_lo, post_hi = r["post_beam_count"]
         line = r["line"]
