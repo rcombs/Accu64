@@ -1,7 +1,9 @@
 # Timing windows that combine distinct hardware states
 
 This audit describes the checks at `41c19cad`. The
-source links below open the current implementations.
+source links below open the current implementations. See the
+[follow-up qualification](qualification/timing-windows.md) for
+the ROM changes, controls and results.
 
 At that revision, the strongest case for synthesizing two states
 is **#2433 MST3 at +68 Count**. A two-tick shift in the recorded CPU
