@@ -7,6 +7,8 @@
 #ifdef IPD_HISTORY
     .section .rodata.first_dirty_pair_history_image,"a",@progbits
     .globl fdh_finish
+#elif defined(IPD_EXTRA_SLOT)
+    .section .rodata.dirty_walk_recurrence_image,"a",@progbits
 #else
     .section .rodata.interleaved_dirty_walk_image,"a",@progbits
 #endif
@@ -215,6 +217,9 @@ ipd_body:
     .rept IPD_PERIOD-3
     nop                         /* Patched straight-line schedule. */
     .endr
+#ifdef IPD_EXTRA_SLOT
+    nop                         /* Same access PCs and one later backedge. */
+#endif
     addiu   $s6,$s6,-1
     bnez    $s6,ipd_body
      nop
@@ -283,7 +288,7 @@ fdh_finish:
     .balign 32
 ipd_end:
 
-#ifndef IPD_HISTORY
+#if !defined(IPD_HISTORY) && !defined(IPD_EXTRA_SLOT)
     /* The overlay sorter places this marker after the measured code
        and its C caller. The guest checks the low-memory pages against it. */
     .section .rodata.accu64.after_scopes.final.999.ipd_limit,"a",@progbits

@@ -28,6 +28,18 @@ def exact_clocks(stamp):
     return 2 * elapsed + c - a
 
 
+def decode_row(w):
+    r = dict(zip(ROW_FIELDS, w[:11], strict=True))
+    t = w[17:]
+    r.update(final=w[11:17], b=t[0], cold=t[1], iterations=t[2], origin=t[4],
+             edge=t[5:7], beam=t[7:9], seed=t[9:11], pre_tags=t[11:15], post_tags=t[15:19],
+             walker_pre=(t[19:27], t[27:35]), walker_post=(t[35:43], t[43:51]), stamps=t[51:57],
+             values=t[57:64], errors=t[64], ordered=t[65], backing=t[66:68], saved_tag=t[68:70], primer=t[70])
+    r["opening"] = [udelta(r["stamps"][2], edge) for edge in reversed(r["edge"])]
+    r["load_spacing"] = [r["gap"] + 4, 24 + r["delay"], 5, 28 - r["gap"] - r["delay"]]
+    return r
+
+
 def decode(raw):
     box = None
     if raw.startswith(b"ASMB"):
@@ -44,19 +56,13 @@ def decode(raw):
         raise ValueError("incorrect IPD1 packet length")
     p.update(mailbox=box, video=words[20:], rows=[])
     for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        r = dict(zip(ROW_FIELDS, w[:11], strict=True))
+        r = decode_row(w)
         visit, cell = divmod(i, 128)
         cell = 127 - cell if visit else cell
         expected = visit, (cell // 8) % 2, 1 + 2 * (cell // 64), (cell // 16) % 4, (cell // 4) % 2, cell % 4
         if tuple(r[key] for key in ROW_FIELDS[:6]) != expected:
             raise ValueError(f"incorrect IPD1 schedule at row {i}")
-        t = w[17:]
-        r.update(sequence=i, final=w[11:17], b=t[0], cold=t[1], iterations=t[2], origin=t[4],
-                 edge=t[5:7], beam=t[7:9], seed=t[9:11], pre_tags=t[11:15], post_tags=t[15:19],
-                 walker_pre=(t[19:27], t[27:35]), walker_post=(t[35:43], t[43:51]), stamps=t[51:57],
-                 values=t[57:64], errors=t[64], ordered=t[65], backing=t[66:68], saved_tag=t[68:70], primer=t[70])
-        r["opening"] = [udelta(r["stamps"][2], edge) for edge in reversed(r["edge"])]
-        r["load_spacing"] = [r["gap"] + 4, 24 + r["delay"], 5, 28 - r["gap"] - r["delay"]]
+        r["sequence"] = i
         p["rows"].append(r)
     return p
 

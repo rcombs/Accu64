@@ -194,7 +194,7 @@ static bool ipd_backing(const struct ipd_work *w, uint32_t final[6], bool dirty,
     return true;
 }
 
-static void ipd_measure(struct ipd_row *r)
+static void ipd_measure(struct ipd_row *r, unsigned iterations, uint32_t origin)
 {
     const bool dirty = r->mode & IPD_DIRTY;
     const uint32_t b = dirty ? IPD_B : IPD_B_HIT;
@@ -204,7 +204,7 @@ static void ipd_measure(struct ipd_row *r)
     initialize_line(IPD_SPILL, GUARD);
     ram(IPD_SPILL)[2] = XDS_HIT_WORD;
     IPD_WORK = (struct ipd_work){.b = b, .cold = !!(r->mode & IPD_WALK),
-        .iterations = r->cut ? IPD_LINES : 1, .origin = IPD_REPORT.origin, .phase = r->phase};
+        .iterations = iterations, .origin = origin, .phase = r->phase};
     dma_barrier();
     r->ri[0] = *ri;
     const unsigned bad = ((unsigned (*)(struct ipd_work *))IPD_CODE)(&IPD_WORK);
@@ -248,7 +248,7 @@ static void ipd_sweep(void)
                 ipd_install(gap, delay);
             struct ipd_row *const r = &IPD_REPORT.rows[IPD_REPORT.done++];
             *r = (struct ipd_row){.pass = pass, .cut = cut, .gap = gap, .delay = delay, .phase = phase, .mode = mode};
-            ipd_measure(r);
+            ipd_measure(r, cut ? IPD_LINES : 1, IPD_REPORT.origin);
             IPD_REPORT.flags |= r->flags;
             if (r->flags & (BAD_BEAM | BAD_DEVICE))
                 return;
