@@ -12,6 +12,7 @@
 #include "dcache_dirty_vertical.inc"
 #include "dcache_posted_admission.inc"
 #include "dcache_posted_page.inc"
+#include "dcache_posted_origin.inc"
 #include "dcache_paired_store.inc"
 #include "dcache_primed_store.inc"
 
@@ -38,5 +39,7 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     ACCU_EXPANSION_TEST(DPP_ID, "cpu.posted-word-successor-page (CPU clocks)", dpp_test,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_EXPANSION_TEST(DSO_ID, "cpu.posted-sixth-store-origin (CPU clocks)", dso_test,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2479),
     {0},
 };

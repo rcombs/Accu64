@@ -6,6 +6,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dpa_image, dpa_predecessor, dpa_slots, dpa_successor, dpa_stores
+    .globl dso_prepare_alias, dso_prepare_hit, dso_before_gate, dso_prime
     .macro dpa_tags offset
     cache   0x05,0($s0)
     nop
@@ -56,6 +57,7 @@ dpa_image:
     li      $t2,0x6f51a2d3
     lw      $t1,16($a1)
     sw      $t2,28($a1)
+dso_prepare_alias:
     lw      $t1,0($a1)
     lw      $t3,DPA_DIRTY($s2)
     beqz    $t3,3f
@@ -88,8 +90,11 @@ dpa_image:
      nop
 6:  sw      $t2,DPA_RI($s2)
     sw      $t3,DPA_RI+4($s2)
-7:  sw      $t6,DPA_RI+8($s2)
+7:
+dso_before_gate:
+    sw      $t6,DPA_RI+8($s2)
     addiu   $t3,$t3,DPA_AGE
+.Ldpa_gate:
     lw      $a3,DPA_PHASE($s2)
     li      $a2,0x13579bdf
     bal     8f
@@ -175,9 +180,27 @@ dpa_successor:
     ld      $s6,56($sp)
     jr      $ra
      addiu  $sp,$sp,64
+
+    /* DSO1 redirects the copied image here after the RI anchor. Both
+       row-history arms use this one uncached load PC and the same
+       Count gate. The trace stores precede the measured windows. */
+dso_prime:
+    sw      $t6,DPA_RI+8($s2)
+    lw      $t0,DSO_PRIME_PTR($s2)
+    mfc0    $t1,$9
+    lw      $t2,0($t0)
+    xor     $t2,$t2,$zero
+    mfc0    $t4,$9
+    sw      $t1,DSO_PRIME_TRACE($s2)
+    sw      $t4,DSO_PRIME_TRACE+4($s2)
+    sw      $t2,DSO_PRIME_TRACE+8($s2)
+    b       .Ldpa_gate
+     addiu  $t3,$t3,DPA_AGE
     .org dpa_image+DPA_IMAGE_BYTES
 dpa_stores:
     .irp offset,0,4,8,12,16,20,24
     sw      $a2,\offset($s3)
     .endr
+dso_prepare_hit:
+    lw      $t1,0($s0)
     .set pop

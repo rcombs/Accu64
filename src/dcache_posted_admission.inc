@@ -14,6 +14,13 @@ struct dpa_work {
 struct dpa_live {
     struct dpa_work sample;
     uint32_t sink;
+    uint32_t prime, prime_trace[3];
+};
+enum { DPA_ALLOCATE, DPA_HIT, DPA_NO_PREDECESSOR };
+struct dpa_preparation {
+    unsigned predecessor;
+    bool turnover;
+    uint32_t trace[3];
 };
 struct dpa_row {
     uint32_t visit, words, lead, dirty, phase, flags, mi_before, mi_after;
@@ -31,6 +38,7 @@ struct dpa_packet {
 #define DPA_PACKET (*(struct dpa_packet *)ACCU_SCRATCH(probe_packet))
 
 _Static_assert(offsetof(struct dpa_live, sink) == DPA_SINK_PTR && offsetof(struct dpa_work, stamp) == DPA_STAMP &&
+               offsetof(struct dpa_live, prime) == DSO_PRIME_PTR && offsetof(struct dpa_live, prime_trace) == DSO_PRIME_TRACE &&
                offsetof(struct dpa_work, tags) == DPA_TAG && offsetof(struct dpa_work, ri) == DPA_RI &&
                offsetof(struct dpa_work, saved_tag) == DPA_SAVED_TAG && sizeof(struct dpa_row) == 192 &&
                offsetof(struct dpa_packet, rows) == 120 && sizeof DPA_PACKET <= ACCU_probe_packet_BYTES,
@@ -72,18 +80,20 @@ static bool dpa_cycles(struct dpa_row *r)
     return true;
 }
 
-static void dpa_check_target(struct dpa_row *r, uint32_t *target, int words, unsigned role)
+static void dpa_check_target(struct dpa_row *r, uint32_t *target, int words, unsigned role, bool first_written)
 {
     data_cache_hit_writeback_invalidate(target, words * sizeof *target);
     const volatile uint32_t *const t = UncachedAddr(target);
     for (int i = -GUARDS; i < words + GUARDS; ++i) {
-        const uint32_t expected = i == 0 || (i == 4 && words == 8) ? DWS_TARGET_VALUE : wvs_seed(role, i);
+        const uint32_t expected = (i == 0 && first_written) || (i == 4 && words == 8) ?
+                                  DWS_TARGET_VALUE : wvs_seed(role, i);
         if (t[i] != expected)
             r->flags |= BAD_DATA;
     }
 }
 
-static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *next, uint32_t *victim, uint32_t *sink)
+static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *next, uint32_t *victim, uint32_t *sink,
+                              bool predecessor)
 {
     const volatile uint32_t *const v = UncachedAddr(victim);
     const volatile uint32_t *const u = UncachedAddr(sink);
@@ -95,9 +105,9 @@ static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *nex
             r->flags |= DWS_EVICTION_ERROR;
     }
     const bool contiguous = next == target + 4;
-    dpa_check_target(r, target, contiguous ? 8 : 4, 0);
+    dpa_check_target(r, target, contiguous ? 8 : 4, 0, predecessor);
     if (!contiguous)
-        dpa_check_target(r, next, 4, 3);
+        dpa_check_target(r, next, 4, 3, true);
     r->target[0] = *(volatile uint32_t *)UncachedAddr(target);
     r->target[1] = *(volatile uint32_t *)UncachedAddr(next);
     for (int i = -GUARDS; i < 8 + GUARDS; ++i) {
@@ -110,8 +120,8 @@ static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *nex
     }
 }
 
-static bool dpa_visit(struct dpa_row *r, void *code, uint32_t video_control, uint32_t video_origin,
-                      uint32_t next_phys, uint32_t sink_phys)
+static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_control, uint32_t video_origin,
+                               uint32_t next_phys, uint32_t sink_phys, struct dpa_preparation *preparation)
 {
     uint32_t *const target = &regions[0].words[(DWS_TARGET_OFFSET + DPA_TRAIN_OFFSET) / 4];
     uint32_t *const victim = &regions[0].words[(DWS_VICTIM_OFFSET + DPA_TRAIN_OFFSET) / 4];
@@ -123,6 +133,9 @@ static bool dpa_visit(struct dpa_row *r, void *code, uint32_t video_control, uin
         dws_seed(next, 4, 3);
     dws_seed(victim, 8, 1);
     dws_seed(sink, 8, 2);
+    uint32_t *const away = sink + 0x800 / sizeof *sink;
+    if (preparation)
+        dws_seed(away, 4, 4);
     struct devices before, after;
     sample_devices(&before);
     r->mi_before = before.mi;
@@ -132,9 +145,12 @@ static bool dpa_visit(struct dpa_row *r, void *code, uint32_t video_control, uin
     }
     DPA_LIVE = (struct dpa_live){
         .sample = {.phase = r->phase, .dirty = r->dirty}, .sink = (uintptr_t)UncachedAddr(sink),
+        .prime = preparation ? (uintptr_t)UncachedAddr(preparation->turnover ? away : sink) : 0,
     };
     ((void (*)(uint32_t *, uint32_t *, struct dpa_live *, uint32_t *))code)(target, victim, &DPA_LIVE, next);
     r->work = DPA_LIVE.sample;
+    if (preparation)
+        memcpy(preparation->trace, DPA_LIVE.prime_trace, sizeof preparation->trace);
     sample_devices(&after);
     r->mi_after = after.mi;
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
@@ -150,12 +166,25 @@ static bool dpa_visit(struct dpa_row *r, void *code, uint32_t video_control, uin
         r->flags |= DPA_BAD_RI;
     if (!dpa_cycles(r))
         r->flags |= DPA_BAD_PHASE;
-    if (!dpa_valid_tag(w->tags[0], PhysicalAddr(victim)) ||
+    const unsigned predecessor = preparation ? preparation->predecessor : DPA_ALLOCATE;
+    if (!dpa_valid_tag(w->tags[0], PhysicalAddr(predecessor == DPA_ALLOCATE ? victim : target)) ||
         !dpa_valid_tag(w->tags[1], PhysicalAddr(victim + 4)) ||
         !dpa_valid_tag(w->tags[2], PhysicalAddr(target)) || !dpa_valid_tag(w->tags[3], next_phys))
         r->flags |= DWS_TAG_ERROR;
-    dpa_check_backing(r, target, next, victim, sink);
+    dpa_check_backing(r, target, next, victim, sink, predecessor != DPA_NO_PREDECESSOR);
+    if (preparation) {
+        const volatile uint32_t *const marker = UncachedAddr(away);
+        for (int i = -GUARDS; i < 4 + GUARDS; ++i)
+            if (marker[i] != wvs_seed(4, i))
+                r->flags |= BAD_DATA;
+    }
     return !(r->flags & (BAD_DEVICE | BAD_VIDEO));
+}
+
+static bool dpa_visit(struct dpa_row *r, void *code, uint32_t video_control, uint32_t video_origin,
+                      uint32_t next_phys, uint32_t sink_phys)
+{
+    return dpa_visit_prepared(r, code, video_control, video_origin, next_phys, sink_phys, NULL);
 }
 
 static void dpa_capture(struct accu_result *result)
