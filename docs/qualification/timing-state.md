@@ -931,6 +931,65 @@ original 258-visit #1584 and eight-visit #1585 both passed on the same
 boot. Eight further #870 runs measured −213…−94 Count. The host suite
 ran 170 checks with nine optional dependency skips.
 
+## MIM1 MI mask reads and context-store timing
+
+[Fixture and decoder](../cpu.md#mi-mask-reads-and-the-context-store-dependency)
+
+Two independent NTSC SummerCart64 ROM-direct boots pass all 384
+visits on scope ROM
+`d8df2b17326876f3a5af6d8880d41bf41c22ac95ace5b4450c10c0b66572361c`.
+The raw packets are
+`fccec673f0c918c059155c77c6fb634a57fa2530ec7d3104008c18b64ce1fc09`
+and
+`5f05d2178220e30ddab1ea4c774beb569047d4486591b92e38d108fd39699e0d`.
+The aligned opening is `0x801ea440`, the LW is `0x801ea448`, and
+the context branch and delay-slot SW are at `0x801ea44c` and
+`0x801ea450`. The sink is at physical `0x1eb410`. The VI interrupt
+first latches at half-line 8. MI_MASK reads `0x0a` throughout both
+groups and restores the saved `0x02` after cleanup.
+
+| Warm body | CPU clocks | CP0 Count |
+| --- | ---: | ---: |
+| NOP scaffold | 6 | 3 |
+| VERSION, INTR or MASK with an independent next instruction | 16–17 | 8–9 |
+| VERSION, INTR or MASK with immediate use | 17–18 | 8–9 |
+| NOP/context control | 5 | 2–3 |
+| MASK and branch-delay-slot SW, independent or dependent | 15–16 | 7–8 |
+| Zero command plus MASK | 17–18 | 8–9 |
+| Two adjacent MASK loads | 27–28 | 13–14 |
+
+The three standalone reads each add 10–11 CPU clocks. MASK minus
+VERSION and MASK minus INTR are exactly zero at all matched issue
+phases. Immediate use costs one more clock for each register. The
+dependent delay-slot store adds zero against its independent-store
+control, with the cached and settled words checked separately.
+The zero command by itself adds zero, and placing it before MASK
+adds 0…2 clocks in the matched brackets without changing any
+MI enable bits. The adjacent pair differs from the sum of its
+matched singles by 0…1 extra CPU clocks. The return time has no
+resolved difference between clear and pending VI across 192 matched
+state comparisons per boot.
+
+Both sealed references under
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+pass every functional guard and match all 384 opening apertures
+against each console boot. The measured VERSION cost is +11 CPU
+clocks on both. Ares adds +20 clocks for both INTR and MASK.
+Mupen adds zero for both. The signed native-minus-console MASK
+errors are +9…+10 and −11…−10 CPU clocks respectively. The timing
+bands therefore distinguish the shared INTR/MASK discrepancy from
+the VERSION control in the selected builds.
+
+The integrated ROM
+`8a59d6087520a875d7c04101ee62776e69f962eee90d4722d4963796fa2356e0`
+passes cold Default and warm `ALL` with 1,433 rows each, 257
+expected skips and zero failures. The only change against the
+archived main outcomes is the new passing #2458 row. Reordering
+#2458, #2454 and #2421 preserves each outcome. The 128-visit
+compact case takes 108.583 ms in the cold USB preflight and
+92.059 ms in the warm targeted run. The host suite ran 180
+checks with ten optional skips.
+
 ## VCP1 VI CONTROL and CURRENT return timing
 
 [Fixture and decoder](../cpu.md#vi-control-current-and-width-return-timing)
