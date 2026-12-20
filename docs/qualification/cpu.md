@@ -4831,3 +4831,28 @@ matrix and the compact Default run.
 
 Artifacts and the signed per-visit comparisons are under
 `Accu64Validation/runs/4a145416845b21828a97af1a1b1500155d7c36dc7a7f3d47eb4693a197ab7702/`.
+
+### DSC1 phase coverage with the same-page prime
+
+The first PBD1 integration run retained a DSC1 packet with all 432
+individual visits valid and 12 unmatched comparison groups. The
+groups all used the empty V window and the target-page prime. At
+entry byte 24, warm follower preparation shortened the prime to
+17–18 Count, while conflicting follower preparation took 21–22.
+In the failed forward group, the warm follower visits reached actual
+demand phases 2 and 5. The conflicting follower visits reached 4 and
+1. The passing main control at the same line and programmed phase
+had overlapping demand residues. This explains the group failure even
+though the execution times remained in their calibrated bands.
+
+The compact case now sweeps all six prime phases for the vulnerable
+groups, with the same Count/beam match and timing bounds. It executes
+540 visits with the same cached worker, offer and return PCs and data
+placement. Direct SC64 boot of
+`4d50d93154742e909f654465f92ace04be5741f3a56adf037ed29866c60dd9a8`
+passed all 48 comparison groups in 151.831 ms of guest time. It
+retained packet SHA-256
+`75d86495005c7e64731bb503ca95f43b47593f40f2290a8ca1e616b3b5854993`.
+The first failed packet, the qualified compact main control and the
+paired phase comparison are retained with the PBD1 capture at
+`Accu64Validation/runs/afd6a38c3425934e82489769df760ada81fccc556833e5de874f50459dffbc3c/`.

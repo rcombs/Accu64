@@ -2392,6 +2392,7 @@ python3 -B tools/check_pi_buffer_drain.py --json pbd1.bin
 ```
 
 `RAW 2453` exports the last native guest packet over USB.
+[Original-console qualification](qualification/memory.md#pbd1-pi-setup-full-buffer-service-and-final-drain).
 
 ## Remaining scope
 

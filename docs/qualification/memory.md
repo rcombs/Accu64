@@ -3920,3 +3920,92 @@ acquire three additional pairs each. Visible long issue contrasts
 span −13…+67 Count in these sweeps. The exact-main reproduction,
 intervening-field control and integrated release packets are retained
 under the guarded ROM digest.
+
+## PBD1 PI setup, full-buffer service and final drain
+
+[PBD1 (#2453)](../memory.md#pbd1-pi-setup-full-buffer-service-and-final-drain)
+starts from Game Pak address `0x1006c600` and writes to physical RDRAM
+`0x1e8800`. WR_LEN is issued at `0x801ea17c` with the same measured
+CPU phase for every length. The last deliberate uncached LW primes
+`0x1e8ff0` or `0x1e7ff0`. VI is stopped, MI_MASK selects PI only
+and CPU interrupt delivery stays held until the Cause observation ends.
+
+For the same-page prime, the earliest 128, 256, 384 and 512-byte
+Cause.IP2 brackets are 1188–1194, 2312–2318, 3436–3442 and
+4560–4566 CP0 Count. This gives 1124 Count per extra 128-byte
+buffer by bracket midpoint, with the 128-to-512 slope bounded by
+1122–1126. The 23-RCP-clock per-halfword wire basis leaves 18–22
+Count per full buffer. The fitted intercept is 62–72 Count. It
+includes the fixed terms in the offer-to-Cause path.
+
+The 160-byte arm adds 282–294 Count relative to 128 bytes. Subtracting
+the wire component and the fitted additional full-buffer service
+leaves −14…−2 Count, centered at −8. The arm retains a 32-byte
+final buffer. The decoder uses exact integer fractions of Count
+for these residuals and retains the individual same- and other-page
+comparisons.
+
+In separate cursor visits, CART_ADDR is unchanged at the
++68…+82 Count cut and shows its first two bytes by the
++83…+97 cut. For the 160-byte read, at +1173…+1187 Count
+CART_ADDR has advanced 128 bytes and DRAM_ADDR returns +0 or +40.
+The DRAM cursor reaches +128 by +1188…+1202. Those are CPU aperture
+brackets from independent visits, with the one-shot reads outside
+the quiet Cause timing controls.
+
+| Bytes | Earliest same-page Cause bracket | All quiet brackets across both primes |
+| ---: | ---: | ---: |
+| 1,024 | 9,116–9,122 | 9,116–9,158 |
+| 1,168 | 10,444–10,450 | 10,444–10,494 |
+| 2,048 | 18,224–18,230 | 18,224–18,270 |
+| 4,096 | 36,448–36,454 | 36,448–36,494 |
+
+The table uses CP0 Count. The near 4-Count short-transfer contrast
+recurs after a preceding-page prime for most short lengths. The
+136-byte and earliest 1,024-byte comparisons overlap exactly.
+RI endpoint bank parity is retained for every visit. The intervals
+above leave the number and timing of refresh grants unresolved.
+
+Both boots collected clear and pending one-shot samples for all
+52 length, prime and order combinations. The 128-byte same-page
+forward cut narrows to 1191–1195 Count on both boots. The
+1,168-byte preceding-page forward cut gives 10,451–10,455.
+Four combinations on boot A and ten on boot B have a clear
+observation later than a pending observation from an independent
+visit. The decoder preserves the two endpoints and marks these
+as split.
+
+Two direct NTSC SummerCart64 boots pass all 780 visits with matching
+terminal addresses, payload and guard checks and exactly one
+callback per transfer. The scope ROM SHA-256 is
+`afd6a38c3425934e82489769df760ada81fccc556833e5de874f50459dffbc3c`.
+The packets are
+`e56dbba31ca2feaff68c4e8d6742dc1d5ce0cb68d117f6c48cf7c07b5333b19e`
+and `c6f2a57b5ad153dbf2d5e331311262d518ac30ac88c55454df509deca10b5572`.
+
+Both sealed reference stacks under lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+pass all 780 device and data checks and miss the in-ROM timing
+grade. At 512 bytes ares is +290…+302 Count and Mupen +6…+18
+relative to the earliest same-page hardware bracket. At 4,096
+bytes ares is −110…−98 and Mupen +114…+126. The archive retains the
+signed comparisons at all lengths, the exact component identities
+and the addressed handoff revision
+`007b594dbdb85a697df565f0ab1d8799cf301dd9f2702049550bb0db7333b760`.
+
+The integrated ROM SHA-256 is
+`43b41d4822a71275db65e2cc6dd1800482f4558db42c14cbb470ea0a3601fd39`.
+The compact packet retains the scope's cartridge source, RDRAM
+destination and worker PCs. Cold Default and warm ALL passed all
+1,428 rows with 257 expected skips and every prior verdict preserved.
+The reordered PBD1, DSC1, PIB1, PDT1 and controller control passed.
+Standalone PBD1 completed 104 visits in 129.272 ms from USB dispatch
+through test end. PIB1 retained its 304-visit holdout. The repaired
+DSC1 Default case completed 540 visits in 197.377 ms. Host checks
+ran 180 tests with ten optional skips.
+
+The archive at
+`Accu64Validation/runs/afd6a38c3425934e82489769df760ada81fccc556833e5de874f50459dffbc3c/`
+retains the [DSC1 coverage repair](cpu.md#dsc1-phase-coverage-with-the-same-page-prime),
+the failed integration packet and the two independently qualified
+PBD1 packets.
