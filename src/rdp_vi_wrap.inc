@@ -164,6 +164,10 @@ static bool align(struct trial *r)
         const uint32_t at = TICKS_READ();
         const unsigned next = vi[4];
         if ((line & 0x3fe) == LINE - 2 && (next & 0x3fe) == LINE) {
+            /* Leave the transition and its bus traffic behind before
+               starting the unchanged four-write schedule. */
+            const uint32_t edge = TICKS_READ();
+            wait_until(edge, 128);
             r->epoch = TICKS_READ();
             r->align_lo = last;
             r->line_before = line;
@@ -490,7 +494,7 @@ static bool valid_timing(unsigned work, unsigned layout)
             else if (i != CLEAR)
                 return false;
         }
-        if ((count && !accu_score_all_overlaps(deltas[i], count, band)))
+        if (count && !accu_score_all_overlaps(deltas[i], count, band))
             return false;
     }
     return true;

@@ -2178,7 +2178,9 @@ coverage bit. `--check-rgb` adds the qualified RGB landmarks.
 ## VI scanout across a pending RDP wrap
 
 ID 1437 compares blank and visible NTSC RGBA16
-at the same half-line 240 transition. It settles the horizontal aperture
+at the same half-line 240 transition. The observer uses a fixed
+scratch row and starts the offer schedule 128 Count after detecting
+the transition. It settles the horizontal aperture
 before each run and keeps VI geometry, its private scanout buffer,
 the CPU offer schedule, and the RDP inputs fixed. The RSP stays halted,
 with AI, PI and SI idle. The guest primes and acknowledges a clearing
