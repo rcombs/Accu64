@@ -399,6 +399,7 @@ done:
 #include "vi_register_cadence.inc"
 #include "vi_control_pair.inc"
 #include "mi_mask_context.inc"
+#include "vi_posted_train.inc"
 
 static void run(struct accu_result *result)
 {
@@ -421,5 +422,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2454},
     {MIM_ID, "mi.mask-context-read (CPU clocks)", mim_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2458},
+    {VWT_ID, "vi.posted-write-train (Count)", vwt_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2462},
     {0},
 };

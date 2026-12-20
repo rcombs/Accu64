@@ -516,3 +516,5 @@ mim_opcodes:
     sw      $s6,0($s5)
     lw      $s3,12($t5)
     .set pop
+
+#include "vi_posted_train_program.inc"
