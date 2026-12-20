@@ -2302,7 +2302,11 @@ schedule is preserved.
 
 The compact four-visit Default row completed in 167.073 ms from the
 USB RUN request to test end. The warm #1482–1484 holdouts and the
-compact visits on either side passed. The exact scoped ROM
+compact visits on either side passed. The integrated runtime ROM
+`5bfd555a14c65496c51b73ad2c0e73c7e0ec5c3bbc25e2ba0afa4a0c4c351977`
+passed 1,453 rows in cold Default and same-boot warm ALL, including
+258 expected skips per batch. All 1,452 inherited outcomes match the
+qualified main captures. The exact scoped ROM
 `519ff0a845d203b4faf952104f179854b997fa489b2fdb66834d6f925ca64a6b`,
 two raw console packets, preflight, native receipts and full landing
 captures are retained under the scoped ROM hash in Accu64Validation.
