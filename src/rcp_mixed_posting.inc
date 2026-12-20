@@ -8,6 +8,7 @@ enum {
     MPT_ARMS = MPT_TARGETS * (1 + MPT_LENGTHS) + MPT_ROUTES * MPT_PER_ROUTE,
     MPT_ROWS = PASSES * MPT_PHASES * MPT_ARMS,
     MPT_BAD_RI = 64, MPT_BAD_TAG = 128, MPT_SEED = 0x12caf375, MPT_CANARY = 0x21f8a65d,
+    MPT_AI_STATUS_PHASE = 0x0009ffff,
 };
 
 struct mpt_work {
@@ -30,6 +31,7 @@ struct mpt_packet {
     uint32_t entry, body, issue, read, age, original_dmem[3], restored_dmem[3];
     uint32_t video_saved[14], video_live[14], video_restored[14];
     struct mpt_state initial, restored;
+    uint32_t ai_setup[3], ai_restored[3];
     struct mpt_row rows[MPT_ROWS];
 };
 
@@ -55,7 +57,7 @@ static const uint8_t mpt_routes[MPT_ROUTES][2] = {
 _Static_assert(sizeof(struct mpt_work) == MPT_WORK_BYTES &&
                offsetof(struct mpt_work, ri) == MPT_RI && offsetof(struct mpt_work, stamp) == MPT_STAMPS &&
                offsetof(struct mpt_work, tag) == MPT_TAGS &&
-               sizeof(struct mpt_row) == 264 && offsetof(struct mpt_packet, rows) == 340 &&
+               sizeof(struct mpt_row) == 264 && offsetof(struct mpt_packet, rows) == 364 &&
                sizeof MPT_REPORT <= ACCU_probe_packet_BYTES, "MPT1 trace layout");
 _Static_assert(MPT_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                sizeof MPT_LIVE <= ACCU_cop1_zero_live_BYTES &&
@@ -113,6 +115,14 @@ static void mpt_state(struct mpt_state *s)
     s->ai = ai[3];
     s->pi = *(volatile uint32_t *)0xa4600010;
     s->si = *(volatile uint32_t *)0xa4800018;
+}
+
+static void mpt_ai_setup(uint32_t config[3])
+{
+    const volatile uint32_t *const ai = (void *)0xa4500000;
+    config[0] = ai[2];
+    config[1] = ai[4];
+    config[2] = ai[5];
 }
 
 static void mpt_restore(void)
@@ -175,7 +185,13 @@ static unsigned mpt_inspect(const struct mpt_row *r)
     for (unsigned i = 0; i < 3; ++i)
         if ((w->tag[i] & 0x0fffff80) != code_tag)
             flags |= MPT_BAD_TAG;
-    if (memcmp(&r->before, &r->after, sizeof r->before))
+    /* AIS1/AIS2 observe idle divider readout in AI_STATUS even with an
+       empty FIFO and stable CONTROL. Keep those phase bits raw and
+       require the FIFO, other status bits and MI delivery to stay fixed. */
+    struct mpt_state settled = r->after;
+    settled.ai = (settled.ai & ~MPT_AI_STATUS_PHASE) | (r->before.ai & MPT_AI_STATUS_PHASE);
+    if (memcmp(&r->before, &settled, sizeof settled) || r->before.ai_len || r->after.ai_len ||
+        ((r->before.ai | r->after.ai) & 0xc0000000))
         flags |= BAD_IRQ;
     if (w->readback != mpt_expected(r, r->drain) ||
         r->ram[0] != MPT_CANARY || r->ram[2] != ~MPT_CANARY || r->ram[1] != mpt_expected(r, MPT_RAM) ||
@@ -316,6 +332,9 @@ static void mpt_capture(struct accu_result *result)
     p->elapsed = TICKS_READ() - p->elapsed;
     const volatile uint32_t *const dm = mpt_word(MPT_DMEM);
     mpt_state(&p->restored);
+    mpt_ai_setup(p->ai_restored);
+    if (memcmp(p->ai_setup, p->ai_restored, sizeof p->ai_setup))
+        p->flags |= BAD_RESTORE;
     for (int i = -1; i <= 1; ++i) {
         p->restored_dmem[i + 1] = dm[i];
         if (p->restored_dmem[i + 1] != p->original_dmem[i + 1])
@@ -347,7 +366,7 @@ static void MPT_TEXT mixed_posting(struct accu_result *result)
     const bool full = accu_test_argument() == MPT_FULL;
     const unsigned phases = full ? MPT_PHASES : MPT_DEFAULT_PHASES;
     *p = (struct mpt_packet){
-        .magic = MPT_MAGIC, .version = 1, .stride = sizeof(struct mpt_row), .elapsed = TICKS_READ(),
+        .magic = MPT_MAGIC, .version = 2, .stride = sizeof(struct mpt_row), .elapsed = TICKS_READ(),
         .expected = PASSES * MPT_ARMS * phases, .full = full, .entry = MPT_CODE, .age = VWT_AGE,
         .body = MPT_CODE + 4 * (mpt_body - mpt_image), .issue = MPT_CODE + 4 * (mpt_issue - mpt_image),
         .read = MPT_CODE + 4 * (mpt_read - mpt_image),
@@ -360,6 +379,7 @@ static void MPT_TEXT mixed_posting(struct accu_result *result)
         return;
     }
     mpt_state(&p->initial);
+    mpt_ai_setup(p->ai_setup);
     for (unsigned i = 0; i < 14; ++i)
         p->video_saved[i] = vi[i];
     const volatile uint32_t *const dm = mpt_word(MPT_DMEM);

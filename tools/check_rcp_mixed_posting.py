@@ -12,7 +12,7 @@ try:
 except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
-HEADER = Struct(">85I")
+HEADERS = {1: Struct(">85I"), 2: Struct(">91I")}
 ROW = Struct(">66I")
 TARGETS = ("VI_WIDTH", "SP_STATUS", "RAM", "DMEM", "MI_INTR_MASK", "DPC_STATUS")
 LENGTHS = (4, 5, 6, 8, 16)
@@ -34,12 +34,12 @@ def decode(raw):
         mailbox, raw = decode_mailbox(raw)
         if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (2468, 0, "MPT1"):
             raise ValueError("Expected the #2468 MPT1 mailbox")
-    if len(raw) < HEADER.size:
+    if len(raw) < 8 or (header := HEADERS.get(int.from_bytes(raw[4:8], "big"))) is None or len(raw) < header.size:
         raise ValueError("Truncated MPT1 header")
-    h = HEADER.unpack_from(raw)
+    h = header.unpack_from(raw)
     packet = dict(zip("magic version stride expected complete flags elapsed full entry body issue read age".split(), h))
-    if (h[:3] != (0x4D505431, 1, ROW.size) or h[7] not in (0, 1) or
-            h[4] > h[3] or len(raw) != HEADER.size + h[4] * ROW.size or
+    if (h[0] != 0x4D505431 or h[2] != ROW.size or h[7] not in (0, 1) or
+            h[4] > h[3] or len(raw) != header.size + h[4] * ROW.size or
             (mailbox is not None and mailbox["parameter"] != h[7])):
         raise ValueError("Invalid MPT1 packet layout")
     phases = tuple(range(6)) if h[7] else (0, 3)
@@ -49,8 +49,10 @@ def decode(raw):
     packet.update(original_dmem=h[13:16], restored_dmem=h[16:19], video_saved=h[19:33],
                   video_live=h[33:47], video_restored=h[47:61], initial=dict(zip(STATE, h[61:73])),
                   restored=dict(zip(STATE, h[73:85])))
+    if h[1] == 2:
+        packet.update(ai_setup=h[85:88], ai_restored=h[88:91])
     rows = []
-    for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, r in enumerate(ROW.iter_unpack(raw[header.size:])):
         visit, pos = divmod(i, cells)
         if visit:
             pos = cells - 1 - pos
