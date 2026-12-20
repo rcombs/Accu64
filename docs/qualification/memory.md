@@ -4308,3 +4308,85 @@ skips in each batch. DPA1 adds the only verdict change relative to
 the qualified main ROM. The reordered `2456 2464 2457 2455` replay
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
+
+## DPP1 posted words and successor page placement
+
+The two cold NTSC Expansion Pak captures each complete 576 visits.
+All 576 reciprocal phase and RI-age matches agree exactly across
+boots on predecessor, admission, successor and their sum. DPA1's
+same-page pair and original sink retain their published bands.
+[Fixture and replay instructions](../memory.md#posted-words-and-successor-page-placement)
+
+With sink `0x601dc0`, moving the successor from `0x406400` to
+`0x408400` adds 7–8 clocks with a clean predecessor at all four
+posted lengths. It adds zero clocks with a dirty predecessor.
+Moving the successor to `0x606400` adds 7–8 clocks at zero posted
+words and 10–11 at nonzero lengths with a clean predecessor.
+With a dirty predecessor the remote successor saves 3 clocks at
+zero words and matches the original at nonzero lengths. These
+effects all appear in the successor window.
+
+The table reports the signed effect of moving the sink from
+`0x601dc0` to `0x407dc0` after subtracting each sink's matched
+zero-store control. The 1-, 3- and 5-word visits share the reported
+bands. Admission contributes zero to every contrast in this table.
+
+| Successor | Clean predecessor | Dirty predecessor |
+| --- | ---: | ---: |
+| `0x406400` | +18 | +10…+11 |
+| `0x408400` | +10…+11 | +10…+11 |
+| `0x606400` | +4…+5 | +7…+8 |
+
+With the local sink, a clean predecessor's 7–8-clock local-page
+contrast persists at zero stores and disappears after one or more.
+The remote zero-store control itself changes by −7…−8 clocks for
+either predecessor state when the sink moves. Sink preparation can
+affect the baseline, so the sink result uses the paired subtraction.
+At five words the dirty-minus-clean admission interaction is +24
+clocks in all placements. The corresponding three-window total
+interaction spans +6…+17 clocks, depending on the addresses.
+These measurements separate the address-dependent successor cost
+from the admission effect. The internal bank and grant sequence
+remains unresolved.
+
+The physical predecessor openings are 543–546 Count after the
+upper endpoint of the RI anchor bracket and 554–560 after the lower
+endpoint. The fixed worker executes at `0x801d0000`, with the
+predecessor, first posted slot and successor at `0x801d02bc`,
+`0x801d02c8` and `0x801d02ec`. DPA1's 336 visits on the new
+build match the archived cold packet on all three timing intervals.
+
+The exact reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+replays the qualified scope on both engines. Ares completes all
+576 visits with valid RI pairings and zero page or sink contrast.
+Across the matched openings, Ares minus console ranges from −6 to
++5 CPU clocks at the predecessor, −5 to +20 at admission and −77
+to +12 at the successor. The signed sum ranges from −80 to +17.
+Mupen completes all 576 visits and reports a static RI bank bit.
+Its raw predecessor is 49 clocks, admission is 8, and successor is
+49 or 61 after a clean or dirty predecessor. Those raw measurements
+have no hardware-phase match.
+
+The scoped ROM is
+`10eb23e1cf28ad2e1f0b58084cc7eb2b68988f9ef7e2807f45e4b0d38f5d20e5`.
+The corresponding physical packet hashes are
+`b0fb4a78df7a503edb749433833479f554ba871f3e537c392a69bd36e6a9f5cd`
+and `0dba5eceea4f05cc25c20b5f973bc55375420db46ce1b9ff053013c69fea0f99`.
+The ROM, raw packets, native component receipts and signed
+comparisons are archived by scoped ROM hash under
+`Accu64Validation/runs/`. The addressed handoff revision is
+`38f3f91b391ebcb6cd5274beaa836f778ec446d8c4d54882cd457364a86a96f8`.
+
+The full 576-visit case runs in NTSC Expansion Pak Default. The USB
+preflight measured 191.3 ms including overlay dispatch, setup,
+grading and cleanup. Waits are bounded and the shared cleanup
+restores video and AI configuration. The test leaves the other
+DMA engines parked throughout the measurement.
+
+The unselected ROM
+`77b16e133d83006c46b76e5de5281b7b200ef01e02c595efbf61f3ca2ab38a6e`
+passes cold Default and warm ALL with 1,449 rows and 258 expected
+skips per batch. #2472 is the only verdict difference from current
+main. The reordered `2464 2472 2456 2455` replay also passes all
+four checks. Host checks ran 181 tests with ten optional skips.
