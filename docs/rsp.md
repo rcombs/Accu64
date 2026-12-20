@@ -3551,3 +3551,58 @@ indices as separate quantities.
 python3 -B tools/scope_mailbox.py select accu64.z64 pso1.z64 2487 0
 python3 -B tools/check_rsp_posted_signal.py cold-a/raw.bin cold-b/raw.bin
 ```
+
+
+## SBE1 SP DMA across an RI BANK edge
+
+ID 2489 uses the eight-byte worker from [#1508's address sweep](#incoming-sp-dma-response-without-cache-work)
+with four NOPs between the RSP's DRAM_ADDR and RD_LEN writes. The
+physical source is `0x1e0000` and the DMEM destination is `0x380`.
+The test crosses a field with empty horizontal and vertical windows
+and then stops VI. It leaves automatic RI refresh running and claims
+idle SP and DP.
+
+The CPU warms a complete scratch-resident sampler, polls RI to record
+four alternating BANK edges, and schedules SP release from the last
+edge. After saving the pre-edge witnesses, the CPU waits in cached
+code and writes SP_STATUS to release the worker. It spends the next
+512 Count reading only CP0 Count and Cause. The sampler verifies SP
+halt and DMA idle before reading RI again. Four preceding and three
+following poll brackets project the target edge with a nominal
+2,979 Count period and a tolerance of two Count per projected period.
+The later series can begin one period late when BANK holds through
+one opportunity. The packet retains the first RI read after the
+quiet interval and all subsequent edge brackets.
+
+Separate launches place SP interrupts in the slots immediately
+preceding and following RD_LEN. Each establishes when that marker
+became visible to the CPU. The actual RDRAM request and grant are
+internal to SP and the memory controller. Other launches sample
+DMEM at slots 8, 14, 18, 24 and 60, sample DMA_BUSY at slot 18, or
+signal after the first RSP DMA_BUSY poll that sees clear. Shams use
+the identical observation code with a NOP in the RD_LEN slot. All
+visits check the final cursor state, complete DMEM payload and both
+guards. See the [RSP Programmer's Guide DMA section](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+and the [VR4300 manual on Count](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+Default checks releases programmed at −160, −8, +8, +48 and +144
+Count, for both BANK directions. The −8 arm exercises the long
+retirement delay and the +8 arm exercises a shorter delay with a
+trailing interrupt observed after the projected edge. The far arms
+exercise the ordinary DMA path. The ROM scores payload, phase
+witnesses, BUSY and timing. Timing uses the difference between the
+first positive Cause poll for active and sham retirement, each
+measured from its own release. The listed offsets are release
+settings that compensate for the RSP runway. Use the decoded marker
+brackets to report measured age.
+
+`RUN 2489 00000001` adds −40, −24, −16, 0, +16, +24 and +32 Count.
+Send `RAW 2489` to collect the SBE1 capture after either scope, or
+select the cold scope and extract its mailbox.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 sp-bank-sweep.z64 2489 00000001
+python3 tools/check_sp_bank_eligibility.py raw.bin --json bank-visits.json
+```
+
+See [original-console and emulator results](qualification/timing-state.md#sbe1-sp-dma-retirement-across-bank).
