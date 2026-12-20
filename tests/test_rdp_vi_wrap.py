@@ -24,10 +24,17 @@ def capture(terminal_shift=0):
 
 
 class BlankTerminalTests(unittest.TestCase):
+    def test_one_bad_visit_fails_absolute_and_paired_bounds(self):
+        subject = capture()
+        subject["trials"][0]["timing"]["terminal"] = [135_000, 135_300]
+        _, errors = wrap.blank_terminal_comparison(subject, [capture()])
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(all("visit 1 " in error for error in errors))
+
     def test_shared_early_shift_fails_absolute_bands_even_when_width_delta_matches(self):
         checks, errors = wrap.blank_terminal_comparison(capture(-15_000), [capture()])
         self.assertEqual(len(checks), 12)
-        self.assertEqual(len(errors), 8)
+        self.assertEqual(len(errors), 8 * wrap.VISITS)
         for check in checks:
             if len(check["workloads"]) == 1:
                 self.assertEqual(check["signed_count"], [-15_300, -14_700])
