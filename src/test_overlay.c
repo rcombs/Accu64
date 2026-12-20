@@ -108,3 +108,14 @@ accu_test_fn accu_overlay_test(const struct accu_test *test)
     }
     return NULL;
 }
+
+uint32_t accu_overlay_rom_span(const void *bytes, size_t size)
+{
+    if (!loaded_group || !size)
+        return 0;
+    const uintptr_t offset = (uintptr_t)bytes - ACCU_OVERLAY_BASE;
+    const struct overlay_rom_file *const file = &directory.files[loaded_group - 1];
+    if (offset >= file->size || size > file->size - offset)
+        return 0;
+    return ROM_ADDRESS + file->offset + offset;
+}

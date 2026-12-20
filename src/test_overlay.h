@@ -5,9 +5,13 @@
 #define ACCU_OVERLAY_BYTES 0x40000
 #ifndef __ASSEMBLER__
 #include "accu64.h"
+#include <stddef.h>
 
 #define ACCU_CATALOG(table) accu_catalog_##table
 
 accu_test_fn accu_overlay_test(const struct accu_test *);
+/* Return the physical ROM address of a span in the currently loaded overlay,
+   or zero when the span is outside that image. This does not access the PI. */
+uint32_t accu_overlay_rom_span(const void *, size_t);
 #endif
 #endif
