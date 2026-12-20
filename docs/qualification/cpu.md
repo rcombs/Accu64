@@ -4558,6 +4558,76 @@ skips, and zero changes in verdict. The reordered
 the test-end marker in 106.806 ms. The host suite runs 180 tests
 with 10 optional skips.
 
+## DLC1 dirty walk across a VI line edge
+
+Two independent direct-SummerCart64 cold boots of
+`bae64b759420df46626811f101a07842412af507717484b646c86b2ecd0b02a6`
+pass all 416 [#2449](../cpu.md#dirty-pointer-walk-across-a-vi-line-edge)
+visits. Each boot yields 156 shared opening comparisons across the
+two vertical windows and their crossover. The full profile takes
+6,982.758–6,982.760 ms in the guest.
+
+The table gives added CPU clocks relative to each mode's no-crossing
+control at the same Count half and reciprocal visit. Opening bands
+are CP0 Count relative to half-line 194. Both windows have H_START
+closed and normal refresh. The resident duration is 196 CPU clocks
+at every opening. The no-crossing walk-only duration is 450–452
+clocks. The dirty-only and combined controls take 450–458 and 707–709
+clocks with the window passing, and 442–452 and 701–703 with it empty.
+
+| Vertical window | Programmed gate | Observed opening | Resident | Walk only | Dirty only | Combined |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Passing | 2,604 | −318…−286 | 0 | 0 | −6…0 | +116…+134 |
+| Passing | 2,652 | −272…−240 | 0 | 0 | −6…0 | +120…+128 |
+| Passing | 2,688 | −234…−203 | 0 | 0 | −6…+9 | +104…+122 |
+| Passing | 2,712 | −211…−180 | 0 | 0 | 0…+149 | +114…+132 |
+| Passing | 2,724 | −196…−168 | 0 | 0…+122 | +110…+129 | +114…+129 |
+| Passing | 2,736 | −186…−155 | 0 | +105…+119 | +110…+140 | +102…+123 |
+| Empty | 2,604 | −317…−285 | 0 | 0 | −9…0 | +62…+84 |
+| Empty | 2,652 | −267…−235 | 0 | 0 | −9…0 | +60…+75 |
+| Empty | 2,688 | −233…−201 | 0 | 0 | −9…+9 | +51…+69 |
+| Empty | 2,712 | −209…−174 | 0 | 0 | 0…+83 | +63…+81 |
+| Empty | 2,724 | −198…−166 | 0 | 0…+81 | +56…+84 | +60 |
+| Empty | 2,736 | −183…−151 | 0 | +59…+74 | +53…+81 | +51…+72 |
+
+The combined arm is already delayed at the earliest crossing gate
+and reaches +146 passing and +84 empty over the sweep. The dirty-only
+arm first varies by a few clocks at 2,688, with a step as large as
++149 at 2,712. The walk-only arm first varies at 2,724 and is slower
+in every cohort at 2,736. The passing-window interaction
+`combined − walk − dirty + resident` changes from +95…+146 across
+the first seven crossing gates to −133…−98 at the last one. This
+bounds where the costs emerge within the prefix. It leaves
+individual request service and writeback attribution open.
+
+The in-ROM timing controls grade the absolute no-crossing spans and
+signed differences at gates 2,652 and 2,736. The first gate captures
+the early combined-only delay. The second captures all three memory
+arms after their transitions. Default uses the passing window for
+these three settings, with two Count halves at each, and the full
+scope grades each window with three of four matched samples.
+
+Both locked emulator stacks complete all 416 functional visits on
+the same ROM and measure zero crossing wait in all four modes.
+The shared target- and control-opening intervals join all 156 ares
+comparisons to each physical boot, and 37 and 25 Mupen comparisons.
+Both timing verdicts are 0 clocks against the +70…+175 combined
+band at the scored passing-window gate. The archive records the
+emulator binaries and signed comparisons against both console boots.
+
+The integrated release ROM
+`b7f378cbb2561a334844f8e6b0a71c0cbaed9266ea7ec92a924fceca27ec3df5`
+passes cold Default and warm ALL with 1,424 rows, 257
+expected skips, and unchanged verdicts for every existing row
+against the previous qualified release. The `2449 2447 2446 2445`
+ordered replay passes. Standalone DLC1 takes 114.462 ms from USB
+dispatch through test end, with 88.747 ms of guest time.
+The initial compact schedule took 307.446 ms because setup
+missed the next sample line. The final profile spaces the half-line
+anchors far enough apart for consecutive visits within each
+cache mode to share a field. The host suite runs 180 tests with
+10 optional skips.
+
 ## DWO1 dense word stores and VI origin
 
 Two independent NTSC Expansion Pak boots of the direct-SummerCart64
