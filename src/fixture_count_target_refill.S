@@ -192,3 +192,5 @@ accu_ctr_runner_end:
 accu_ctr_hot_store:
     sw      $t3,CTR_STORE($a0)
     .set pop
+
+#include "count_target_successor_program.inc"

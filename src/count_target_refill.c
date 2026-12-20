@@ -377,9 +377,13 @@ static void count_target_guarded(struct accu_result *result)
     run(result, true);
 }
 
+#include "count_target_successor.inc"
+
 ACCU_TEST_TABLE(accu_count_target_refill_tests) = {
     {TEST_ID, "cpu.count-delay-slot-target-refill", count_target_refill, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_ON_DEMAND(GUARD_ID, "cpu.count-delay-slot-target-refill-guarded", count_target_guarded,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    {CTS_ID, "cpu.count-delay-slot-successor (Count)", count_target_successor,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
