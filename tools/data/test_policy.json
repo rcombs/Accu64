@@ -1433,6 +1433,9 @@
     {"id": 2451, "name": "pi.delivery-video-origin (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2452, "name": "cpu.icache-demand-sequential-crossing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2453, "name": "pi.buffer-drain-slopes (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2454, "name": "vi.control-pair-return (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2454, "name": "vi.control-pair-return (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2455, "name": "cpu.dcache-dirty-vertical-stream (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2456, "name": "cpu.dcache-dirty-posted-tail (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2457, "name": "cpu.dcache-dirty-hit-spacing (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }

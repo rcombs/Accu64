@@ -39,4 +39,16 @@
 #define DWA_HISTORY 124
 #define DWA_WORK_BYTES 148
 
+#define DSV_PREFIX 92
+#define DSV_SINK 96
+#define DSV_PHASE 100
+#define DSV_PRE_STAMP 104
+#define DSV_POST_CLOSE 112
+#define DSV_FIRST_CLOSE 116
+#define DSV_NEXT_CLOSE 120
+#define DSV_LAST_OPEN 124
+#define DSV_LAST_CLOSE 128
+#define DSV_SINK_DATA 132
+#define DSV_WORK_BYTES 148
+
 #endif

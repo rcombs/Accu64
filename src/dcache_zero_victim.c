@@ -9,6 +9,7 @@
 #include "dcache_dense_word.inc"
 #include "dcache_dense_word_ai.inc"
 #include "dcache_dense_word_origin.inc"
+#include "dcache_dirty_vertical.inc"
 #include "dcache_paired_store.inc"
 #include "dcache_primed_store.inc"
 
@@ -21,6 +22,12 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2432},
     {DWO_ID, "cpu.dcache-dense-word-origin (Count)", dwo_test, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2448},
+    {DSV_ID, "cpu.dcache-dirty-vertical-stream (Count)", dsv_test, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2455},
+    {DSP_ID, "cpu.dcache-dirty-posted-tail (Count)", dsp_test, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {DSM_ID, "cpu.dcache-dirty-hit-spacing (Count)", dsm_test, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {WPS_ID, "cpu.dcache-paired-word-stores (Count)", paired_store_default, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {ISP_ID, "cpu.dcache-primed-store (Count)", primed_store_default, .expansion = 1,

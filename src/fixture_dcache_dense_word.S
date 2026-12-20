@@ -1,11 +1,12 @@
 #include "dcache_dense_word_layout.h"
+#include "count_phase_gate.inc"
 
     .set push
     .set noreorder
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -65,6 +66,28 @@
     lw      $t1,4($t0)
     sw      $t1,DWS_PRIME($s2)
     lw      $a3,DWS_WITNESS($s2)
+    .if \vertical
+    move    $s1,$a3
+    lw      $a3,DSV_PHASE($s2)
+    /* A short prefix prepares the same sink in every treatment. Its
+       index is disjoint from the train. Long runs pass a null sink. */
+    lw      $v1,DSV_SINK($s2)
+    beqz    $v1,2f
+     nop
+    sll     $t0,$v1,3
+    srl     $t0,$t0,3
+    lui     $t1,0x8000
+    or      $t0,$t0,$t1
+    lw      $t1,0($t0)
+2:
+    addu    $a1,$s0,$s3
+    lw      $s3,DSV_PREFIX($s2)
+    sll     $s3,$s3,4
+    addu    $s3,$s0,$s3
+    bal     3f
+     nop
+3:  addiu   $t9,$ra,.Lphasepad\@-3b+20
+    .endif
 
     .if \audio
     bal     .Laudiohistory\@
@@ -75,9 +98,14 @@
 
     /* Bracket the public beam transition before the Count-only gate.
        The Default case can take the next eligible steady scanline. */
+    .if \vertical
+    mfc0    $t5,$9
+    .endif
     lw      $t7,16($s5)
     mfc0    $t6,$9
+    .if !\vertical
     move    $t5,$t6
+    .endif
     lui     $t4,0x0010
     addu    $t4,$t4,$t6
 .Lbeam\@:
@@ -107,9 +135,14 @@
     move    $t5,$t4
     move    $s7,$t2
     move    $t8,$t7
+    .if \vertical
+    move    $v0,$t1
+    move    $a0,$s0
+    .else
     move    $t9,$t1
     move    $a0,$s0
     addu    $a1,$s0,$s3
+    .endif
     lui     $a2,0x1357
     ori     $a2,$a2,0x9bdf
     .if \audio
@@ -130,18 +163,57 @@
     subu    $t1,$t0,$t5
     bltz    $t1,.Lgate\@
      nop
+    .if \vertical
+    accu_count_phase_jump
+.Lphasepad\@:
+    /* Close the opening triplet immediately before the first store.
+       The 3/5 spacing resolves Count's two CPU half-phases. */
+    .rept 5
+    nop
+    .endr
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    nop
+    nop
+    .endif
     mfc0    $t0,$9
 \loop:
     sw      $a2,0($a0)
+    .if \merge
+    .globl dsm_first_slots, dsm_second_slots
+dsm_first_slots:
+    .space 27*4,0
+    sw      $a2,16($a0)
+dsm_second_slots:
+    .space 27*4,0
+    addiu   $a0,$a0,32
+    bne     $a0,$s3,\loop
+     nop
+    .else
     sw      $a2,4($a0)
     sw      $a2,8($a0)
     sw      $a2,12($a0)
     .rept \spacing
     nop
     .endr
+    .if \edge
+    mfc0    $a3,$9
+    .endif
     sw      $a2,16($a0)
+    .if \edge
+    mfc0    $t4,$9
+    .endif
     sw      $a2,20($a0)
     sw      $a2,24($a0)
+    .if \vertical
+    addiu   $a0,$a0,32
+    bne     $a0,$s3,\loop
+     sw     $a2,-4($a0)
+    .else
     sw      $a2,28($a0)
     .rept \spacing
     nop
@@ -149,7 +221,63 @@
     addiu   $a0,$a0,32
     bne     $a0,$a1,\loop
      nop
+    .endif
+    .endif
     mfc0    $t1,$9
+    .if \vertical
+    /* VR4300 UM §§4.9, 11.3.2 and 12.5.3–4. A dirty replacement
+       and uncached stores share the four-entry outgoing buffer.
+       The Count close and first successor return isolate CPU issue
+       from a cost carried to the next external request. */
+    .if !\merge && !\edge
+    .globl dsv_post_slots, dsv_next_slots
+dsv_post_slots:
+    .endif
+    nop
+    nop
+    nop
+    addiu   $t2,$zero,1
+    b       4f
+     nop
+4:  mfc0    $t9,$9
+    .if \edge
+    .globl dse_next_slots
+dse_next_slots:
+    .elseif !\merge
+dsv_next_slots:
+    .endif
+    nop                         /* First allocating SW on the successor. */
+    mfc0    $s3,$9
+    .rept 7
+    nop
+    .endr
+    mfc0    $s0,$9
+    sync
+    mfc0    $t2,$9
+    move    $a2,$s1
+    .if \edge
+    move    $s1,$t4
+    move    $ra,$a3
+    .endif
+    mfc0    $t3,$9
+    lw      $t4,16($s5)
+    mfc0    $t5,$9
+    lw      $a2,0($a2)
+    mfc0    $a3,$9
+    /* Publish only after the last timed Count and beam observation. */
+    sw      $t6,DSV_PRE_STAMP($s2)
+    sw      $t7,DSV_PRE_STAMP+4($s2)
+    sw      $t9,DSV_POST_CLOSE($s2)
+    sw      $s3,DSV_FIRST_CLOSE($s2)
+    sw      $s0,DSV_NEXT_CLOSE($s2)
+    .if \edge
+    sw      $ra,DSV_LAST_OPEN($s2)
+    sw      $s1,DSV_LAST_CLOSE($s2)
+    .endif
+    move    $t6,$a2
+    move    $t7,$a3
+    move    $t9,$v0
+    .else
     sync
     mfc0    $t2,$9
     mfc0    $t3,$9
@@ -157,6 +285,7 @@
     mfc0    $t5,$9
     lw      $t6,0($a3)
     mfc0    $t7,$9
+    .endif
     .if \audio
     /* Keep SYNC, the end-beam stamp and ordered read in their original
        order. Use the ordered read's closing timestamp as the outer bound. */
@@ -185,6 +314,22 @@
     sw      $t5,DWS_END_HI($s2)
     sw      $t7,DWS_ORDERED($s2)
     sw      $t6,DWS_WORD($s2)
+    .if \vertical
+    beqz    $v1,6f
+     lui    $t0,0x2000
+    or      $v1,$v1,$t0
+    /* Sample backing before returning to C, where unrelated cached
+       data accesses can evict the dirty sink. All Count stamps are closed. */
+    lw      $t0,0($v1)
+    lw      $t1,4($v1)
+    lw      $t2,8($v1)
+    lw      $t3,12($v1)
+    sw      $t0,DSV_SINK_DATA($s2)
+    sw      $t1,DSV_SINK_DATA+4($s2)
+    sw      $t2,DSV_SINK_DATA+8($s2)
+    sw      $t3,DSV_SINK_DATA+12($s2)
+6:
+    .endif
     subu    $a0,$a1,$s4
     bal     .Ltags\@
      move   $a1,$s4
@@ -291,4 +436,41 @@
     .balign 32
     .globl dwo_spaced_image, dwo_spaced_loop
     DWS_PROGRAM dwo_spaced_image,dwo_spaced_loop,0,DWO_SPACING
+    .balign 32
+    .globl dsv_image, dsv_loop
+    DWS_PROGRAM dsv_image,dsv_loop,0,0,1
+    .balign 32
+    .globl dsm_image, dsm_loop
+    DWS_PROGRAM dsm_image,dsm_loop,0,0,1,1
+    .balign 32
+    .globl dse_image, dse_loop
+    DWS_PROGRAM dse_image,dse_loop,0,0,1,0,1
+    .globl dsv_burst_words, dsv_successor_words
+dsv_burst_words:
+    sw      $a2,0($v1)
+    sw      $a2,4($v1)
+    sw      $a2,8($v1)
+dsv_successor_words:
+    sw      $a2,0($a0)
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    sw      $a2,16($a0)
+    sw      $a2,20($a0)
+    sw      $a2,24($a0)
+    sw      $a2,28($a0)
+    .globl dsm_hit_words
+dsm_hit_words:
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    sw      $a2,20($a0)
+    sw      $a2,24($a0)
+    sw      $a2,28($a0)
+    sw      $a2,4($v1)
+    sw      $a2,8($v1)
+    sw      $a2,12($v1)
+    sw      $a2,4($v1)
+    sw      $a2,8($v1)
+    sw      $a2,12($v1)
     .set pop
