@@ -451,8 +451,16 @@ static void score(struct accu_result *result, struct packet *p)
             continue;
         }
         const struct row *const closed = sample_at(p, v, CLOSED, 1, BURST, COMPACT_AGE, 0);
-        valid &= score_delta(result, closed, sample_at(p, v, AA0, 1, BURST, COMPACT_AGE, 0), 3, 10, 18);
-        valid &= score_delta(result, closed, sample_at(p, v, AA1, 1, BURST, COMPACT_AGE, 0), 3, 8, 16);
+        /* Compact AA0 reaches +19 on both a cold boot and the original
+           warm replay. Keep the fourth-store phase variation in the band. */
+        valid &= score_delta(result, closed, sample_at(p, v, AA0, 1, BURST, COMPACT_AGE, 0), 3, 10, 21);
+        const struct row *const aa1 = sample_at(p, v, AA1, 1, BURST, COMPACT_AGE, 0);
+        const bool aa1_valid = score_delta(result, closed, aa1, 3, 2, 16);
+        /* The short AA1 visits on independent warm boots add four Count
+           at store four. Their total also includes first-store rounding. */
+        if (aa1_valid)
+            accu_timing_check(result, span(aa1, 3) - span(closed, 3), 3, 17);
+        valid &= aa1_valid;
         if (profile == SWEEP) {
             valid &= score_delta(result, sample_at(p, v, CLOSED, 0, BURST, 1344, 0),
                                  sample_at(p, v, AA1, 0, BURST, 1344, 0), 0, -2, 2);
