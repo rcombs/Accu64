@@ -983,6 +983,52 @@ python3 -B tools/check_vi_posted_train.py cold-a/mailbox.bin cold-b/mailbox.bin
 
 [Original-console and emulator qualification](qualification/timing-state.md#vwt1-vi-posted-write-train-across-one-cached-load)
 
+### Posting across idle RCP targets
+
+**#2468 MPT1** uses the VWT1 scratch entry with an independent
+16-slot sequence starting at `0x801a6264`. A burst of 4, 5, 6, 8
+or 16 adjacent stores ends at the same PC in every arm. Leading
+NOPs hold the opening and closing stamps fixed. The 8- and
+16-store crossover changes targets after store 4 or 5 in both
+directions for VI_WIDTH and SP_STATUS, and for an uncached RDRAM
+scratch word and VI_WIDTH. Separate visits read from either end of
+each route. The all-NOP arm retains the same dependent read for
+each target.
+
+Homogeneous bursts repeat the current VI_WIDTH value, write a zero
+action mask to SP_STATUS, MI_INTR_MASK or DPC_STATUS, or write a
+marked value to the guarded scratch word or an idle DMEM word.
+The DMEM word is restored after the scope. The test masks CPU
+interrupts, keeps H_START closed through an empty vertical window,
+and verifies the raw MI pending and mask bits, SP/DP status, idle
+DMA state, and memory guards. It neither acknowledges pending bits
+nor changes RI programming. The independent PAS1 case supplies the
+[active PI command control](memory.md#pi-commands-following-a-posted-rdram-store).
+[N64 RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The Count triplet beginning at `0x801a62a4` brackets CPU progress
+immediately after the final store. A second triplet follows the
+dependent uncached read at `0x801a62c0`. The final Count stamp
+follows SYNC. The triplets resolve CPU clocks for the issue and
+readback intervals. The ROM compares each arm to the same-phase
+read-only control with an intersecting rising-RI opening bracket.
+The readback is an ordered CPU observation. The individual
+peripheral acceptance times remain unresolved.
+[VR4300 User's Manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§9.3, uncached ordering](https://hack64.net/docs/VR43XX.pdf#page=254)
+
+Default uses two Count phases across the entire matrix. `RUN 2468 1`
+sweeps all six phases and retains 816 visits. Use `RAW 2468` or a cold
+mailbox ROM to export the packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mpt1.z64 2468 1
+python3 -B tools/check_rcp_mixed_posting.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#mpt1-mixed-rcp-register-posting)
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
