@@ -1489,6 +1489,92 @@ qualified main run. The reordered `2418 2414 2466 1556` replay
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
 
+## CPW1 posting from cartridge opcode fetches
+
+Two direct NTSC calibration boots and two scored direct NTSC
+SummerCart64 boots each retain 288 full visits. Their corresponding
+caller opening brackets all intersect, and the absolute and signed
+Count intervals reproduce exactly. Each scored boot has 144
+store-minus-NOP comparisons, 72 issuer interactions and 96 NOP
+length contrasts. The compact two-phase Default case takes
+80.335 ms from USB dispatch through test completion.
+[Fixture and decoder](../memory-map.md#posted-sp-words-from-cached-and-cartridge-opcode-issuers)
+
+The SummerCart64 is firmware v2.20.2, with signature `53437632`,
+reported version `00020014` and revision `00000002`. The unchanged
+PI Domain 1 registers LAT/PWD/PGS/RLS are `40 12 07 03` in hex,
+and Domain 2 is `ff ff 00 03`. The six aligned body entries in
+the qualified ROM start at offset `0x3c7e00` and are separated
+by `0x400` bytes. The first cartridge entry executes at
+`0xb03c7e00`. The cached copy executes at `0x801a6400`.
+The two calibration boots use an offset one 1 KiB slot earlier,
+with the same Count observations. The ROM header, actual entries
+and both PI snapshots are available in each packet.
+
+The absolute NOP issue spans for lengths 1, 5 and 8 are 216, 648
+and 972 Count on cartridge, and 1, 3 and 4–5 Count in cached
+RDRAM. The observed cartridge NOP slope is 108 Count per added
+instruction. This table pairs each store arm with its own
+same-length sham and retains half-rate Count units.
+
+| Destination and issuer | Stores | Issue excess | Ordered LW excess | Total excess through read return |
+| --- | ---: | ---: | ---: | ---: |
+| DMEM, cached RDRAM | 1 | 0 | +2…+3 | +2…+3 |
+| DMEM, cached RDRAM | 5 | 0…+1 | +20…+21 | +21…+22 |
+| DMEM, cached RDRAM | 8 | +15…+16 | +20…+21 | +35…+36 |
+| IMEM, cached RDRAM | 1 | 0 | +4…+5 | +4…+5 |
+| IMEM, cached RDRAM | 5 | 0…+1 | +22…+24 | +23…+24 |
+| IMEM, cached RDRAM | 8 | +15…+16 | +22…+23 | +37…+38 |
+| DMEM or IMEM, cartridge | 1 | +2 | +1 | +3 |
+| DMEM or IMEM, cartridge | 5 | +8 | +1 | +9 |
+| DMEM or IMEM, cartridge | 8 | +12…+13 | 0…+2 | +13…+14 |
+
+At eight DMEM stores the signed cartridge-minus-cached interaction
+through read return is −23…−21 Count, and for IMEM it is −25…−24.
+The slow opcode stream leaves little excess in the final ordered
+read window. The phase-matched differences characterize CPU-visible
+posting under this cadence. Individual uncached fetch ordering and
+the time each store becomes externally visible remain unresolved.
+
+Under reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`,
+Ares retains all 288 phase-matched openings and exact scratch data.
+Its cartridge NOP issue slope adds 542 Count over four instructions
+and 948–949 over seven, and all store-minus-NOP intervals are zero
+on both issuers. Mupen completes all payload checks with a static
+RI bank. Its raw cartridge NOP differences are +2 Count over four
+instructions and +3…+4 over seven, with zero store excess. Both
+emulator packets record the inherited domain settings and leave
+the hardware-specific cartridge bands inactive.
+
+An initial scout reported an address error on the cached control's
+unaligned prefill. An aligned last-word address repaired that setup.
+The next scout stalled in the scorer's crossed-issuer index. A
+temporary trace recorded every returned arm and revealed the
+out-of-range index in the subsequent pairing. Selecting the other
+issuer by its actual group offset repaired the scorer. The traced
+packet shows the expected extra PI interrupt from the USB markers
+after the trial. Its timing intervals match the uninstrumented
+calibration and qualification packets.
+
+The unchanged SWB1 and PSW1 holdouts pass 1,536 and 792 visits
+on the same build. Cold Default and warm ALL each report 1,448
+rows with 258 expected skips. All 1,447 inherited verdicts match
+current main. The reordered `2471 2470 2468 2469` replay passes all
+four timing rows. Host validation ran 181 tests with ten optional
+skips.
+
+The scoped ROM SHA-256 is
+`2db44be51e5548a85b963d784bdd1fc1b79328655bfeab85e00906cf89b86f7f`.
+The scored cold packet hashes are
+`d51aff9fdfe048cb91e56c8669fe4cfbfe93aeafe553dc9e4f26343214b925fd`
+and `a59f33bdc63fbcfe410331c8d4a5972d65df8dce460d080edbc8673e794c8ec7`.
+The exact ROMs, ELF, decoder, packets and signed comparisons address
+request SHA-256
+`6806cda5e4b3cdd4445b83678d884030e77a5c4e900880ab3871b5c235c8457e`
+and are archived at
+`Accu64Validation/runs/2db44be51e5548a85b963d784bdd1fc1b79328655bfeab85e00906cf89b86f7f/`.
+
 ## PSW1 posted-store widths
 
 Two direct NTSC SummerCart64 calibration boots and two scored boots each

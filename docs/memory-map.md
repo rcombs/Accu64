@@ -253,6 +253,55 @@ hold and gap effect. The measured onset is specific to the
 issuer cadence in this test.
 
 
+### Posted SP words from cached and cartridge opcode issuers
+
+**#2471 CPW1** runs the same authored VR4300 body from warmed KSEG0
+RDRAM and the KSEG1 ROM address of its owning overlay. It checks
+the cartridge bytes against the loaded copy before executing either
+issuer. Each length has a fixed SW body and its same-length NOP
+sham. The six entries are spaced by 1 KiB in ROM, and the copied
+entry uses the same offset within a 32-byte line. The CPU issues
+one, five or eight adjacent SW to a guarded window in halted SP
+DMEM or IMEM. Every body reads the final word with a dependent
+uncached LW and returns an execution marker. Payload and neighboring
+guards are checked after the timing window, then the scratch data
+is restored.
+
+A common cached caller sets the launch phase relative to a rising
+RI bracket, with normal refresh and closed scanout. The timed
+block contains the opening Count, the store or NOP slots, the
+post-slot Count, the dependent LW, and its closing Count. It also
+records the next Count read and the return to the caller. The
+Count-only openings preserve the CPU half-phase of the caller.
+The in-body intervals retain half-rate Count precision because the
+cartridge fetch timing is itself under measurement.
+[VR4300 User's Manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§12.6.3, processor write requests](https://hack64.net/docs/VR43XX.pdf#page=309)
+
+The scope uses an already loaded overlay, idle PI, and the
+inherited PI timing registers. It issues no DMA or cartridge
+writes. The packet records both PI domain settings, raw PI_STATUS
+and MI, cartridge signature and firmware, ROM header, exact
+ROM offsets, and actual issuer PCs. The write and NOP bodies keep
+the same dependence and destination. The NOP length sweep measures
+opcode fetch cadence separately from store issue.
+
+The ROM scores the cached intervals, settled state, and matched
+contrasts. It also scores the qualified cartridge timing when the
+SummerCart64 firmware, PI Domain 1 settings, and ROM page alignment
+match the original-console configuration. Other cartridges retain
+absolute NOP slopes and signed timing as diagnostics. Default
+uses two launch phases. `RUN 2471 1` uses all six, with reciprocal
+order in both modes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cpw1.z64 2471 1
+python3 -B tools/check_cart_issuer_posting.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#cpw1-posting-from-cartridge-opcode-fetches)
+
 ## I-cache collision at a helper return
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
