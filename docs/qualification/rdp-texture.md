@@ -1727,6 +1727,62 @@ A separate forced compare timeout exports the same incomplete
 
 [Fixture, controller option and decoder](../rdp.md#loadblock-with-stale-vi_current)
 
+## LBH1 LoadBlock horizontal phase
+
+Two independent direct SummerCart64 cold boots on the NTSC
+Expansion Pak console pass all 576 visits of #2477 parameter 1.
+All 576 corresponding END apertures intersect across the boots.
+Both use the standard neutral-controller receiver and the isolated
+4 Kbit EEPROM fixture. The scoped ROM is
+`88b0ac6bf1a185ab4cd34db97f27b0e2e81d5ffe3925dbfa4f3ab2a87c0a1811`.
+The raw packets are
+`ba8b60c5fa170affb5fb085ce3fa88df15b0890643e097b15f477bc79b3fe8aa`
+and
+`4479e374eba215f69731c7f398d6005b388f860a4b7fcab515ac0634a5315224`.
+
+The masks record zero TMEM ticks. With H_START zero, the long
+upload consistently takes 1,288 ticks at +1680 Count and
+1,354–1,364 at +2048. The short upload takes 820 ticks at
++2048 and 894 at +2496. These separately scheduled offers
+exercise the two closed-service regimes for each upload length.
+For the long upload, visible minus closed adds +176…+194
+ticks at +456 and +34…+40 at +2496 in the scored ROM.
+The earlier calibration includes a valid +22 late measurement.
+
+The grade uses the absolute open duration at the short +52
+and long +2496 boundaries because the signed difference magnifies
+their measured variation. The absolute bands are 864–936 and
+1,378–1,412 TMEM ticks. The long +2496 excess is capped at +56
+ticks. The full sweep also grades the fall in long-upload excess
+from +456 to +2496 on each reciprocal pass. Its 110–186-tick band
+covers the 128–160-tick drop measured in the calibration series.
+The packet retains separate Count apertures for CURRENT and MI.DP.
+
+A finer diagnostic grid deliberately moved the END deadline
+around the sensitive offsets with the list, source, primer and
+H_START controls held fixed. On two cold boots, the long visible
+upload took 1,390–1,402 ticks at +2440 and 1,412–1,422 at
++2512. The actual END apertures were +2445…+2462 and
++2517…+2534 Count respectively. The paired visible excesses
+were +28…+40 and +50…+68 ticks. The same grid's short +44
+case still produced both 872 and 906 visible ticks. At +60 it
+produced 908–916. Advancing the offer isolates the two late long
+responses in this grid. The short onset response still varies
+within a single programmed deadline.
+
+The compact case passed in 177.109 ms from USB RUN to TEST END.
+An independent boot measured 177.122 ms, and a same-boot run after
+test #24 measured 183.081 ms. The compact cold and warm packets
+pass the same guest grade. The full landing gate runs through the
+merge queue.
+
+With matched END apertures, both native ares modes complete all
+functional visits and fail Timing. At +2496 the rebuilt raster
+port adds +90 visible ticks on both visits, and the default model
+adds +192. Both hold the closed counter at 1,294 throughout.
+[Fixture](../rdp.md#horizontal-phase-of-a-single-loadblock) ·
+[Packet and signed comparisons](../results.md#lbh1-loadblock-horizontal-phase)
+
 ## Physical LoadBlock intake, TMEM and refill
 
 Two independent direct SummerCart64 cold boots of LBI1

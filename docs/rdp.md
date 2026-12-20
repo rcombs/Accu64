@@ -6064,7 +6064,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 lbh1.z64 2477 00000001
 python3 -B tools/check_rdp_loadblock_horizontal.py --check raw.bin > decoded.json
 ```
 
-[Raw packet and signed comparisons](results.md#lbh1-loadblock-horizontal-phase)
+[Raw packet and signed comparisons](results.md#lbh1-loadblock-horizontal-phase) ·
+[Console qualification](qualification/rdp-texture.md#lbh1-loadblock-horizontal-phase)
 
 #### Absolute LoadBlock intake and refill
 
