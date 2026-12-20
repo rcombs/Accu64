@@ -480,12 +480,9 @@ static uint32_t elapsed(const struct frame_poll *poll)
     return TICKS_READ() - poll->start;
 }
 
-static uint32_t frame_poll(struct frame_poll *poll)
+static void frame_observe(struct frame_poll *poll, uint32_t mi, uint32_t before, uint32_t after)
 {
     struct retrace_run *run = poll->run;
-    uint32_t before = elapsed(poll);
-    uint32_t mi = *mi_interrupt;
-    uint32_t after = elapsed(poll);
     if (mi & MI_VI) {
         if (poll->vi_index < 3 && !run->vi[poll->vi_index].tick.hi) {
             struct retrace_edge *edge = &run->vi[poll->vi_index];
@@ -511,16 +508,53 @@ static uint32_t frame_poll(struct frame_poll *poll)
     } else {
         poll->last_dp_clear = before;
     }
+}
+
+static uint32_t frame_poll(struct frame_poll *poll)
+{
+    const uint32_t before = elapsed(poll);
+    const uint32_t mi = *mi_interrupt;
+    const uint32_t after = elapsed(poll);
+    frame_observe(poll, mi, before, after);
     return mi;
 }
 
 static bool frame_wait(struct frame_poll *poll, unsigned bit)
 {
-    uint32_t begin = elapsed(poll);
+    const uint32_t origin = poll->start;
+    const uint32_t deadline = TICKS_READ() - origin + TICKS_FROM_MS(25);
+    uint32_t last_vi = poll->last_vi_clear;
+    uint32_t last_dp = poll->last_dp_clear;
+    uint32_t watch = bit | MI_DP;
+    if (poll->vi_index < 3 && !poll->run->vi[poll->vi_index].tick.hi)
+        watch |= MI_VI;
+    uint32_t after;
+
+    /* Keep the live polling timestamps in registers until an edge.
+       The renderer can still own its list while this wait runs. */
     do {
-        if (frame_poll(poll) & bit)
-            return true;
-    } while (elapsed(poll) - begin < TICKS_FROM_MS(25));
+        const uint32_t before = TICKS_READ() - origin;
+        const uint32_t mi = *mi_interrupt;
+        after = TICKS_READ() - origin;
+        if (mi & watch) {
+            poll->last_vi_clear = last_vi;
+            poll->last_dp_clear = last_dp;
+            frame_observe(poll, mi, before, after);
+            if (mi & bit)
+                return true;
+            if (mi & MI_VI)
+                watch &= ~MI_VI;
+            last_vi = poll->last_vi_clear;
+            last_dp = poll->last_dp_clear;
+        } else {
+            if (!(mi & MI_VI))
+                last_vi = before;
+            if (!(mi & MI_DP))
+                last_dp = before;
+        }
+    } while ((int32_t)(after - deadline) < 0);
+    poll->last_vi_clear = last_vi;
+    poll->last_dp_clear = last_dp;
     return false;
 }
 
