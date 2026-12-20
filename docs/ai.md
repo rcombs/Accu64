@@ -19,8 +19,8 @@ three timestamps, the loaded word and the dependent sum.
 
 Each boot runs 32 matched triples per visit in each of three AI
 states. The disabled-empty and enabled-empty states have no
-descriptor. The active state plays 4 KiB of silent PCM at DACRATE
-`05F0`. A second visit reverses the state order and flips the trial
+descriptor. The active state plays 1,536 bytes of silent PCM at
+DACRATE `3FFE`. A second visit reverses the state order and flips the trial
 order. The fixture disables VI format and masks CPU interrupts.
 SP, DPC, PI and SI must be idle. Setup and teardown retain AI_LEN,
 AI_STATUS and raw MI. The active sweeps verify declining AI_LEN,
@@ -34,11 +34,15 @@ python3 tools/check_ai_read_clock.py report.bin --summary --check-timing
 Capture USB through the shared console queue. Omit `--summary` for
 all raw Count and device observations. The summary keeps the
 read and consumer intervals and signed differences from the matched
-ALU control. Before each arm the assembly gate waits for a rising
-refresh BANK edge in the empty controls or a falling AI_LEN in
-the active sweep. It waits 128 Count before selecting the first
-CPU half of the same Count phase modulo three for the triple. Each ALU interval must take one Count. Each read
-must add 10–11 Count. Summary medians are diagnostic only.
+ALU control. Before every arm the assembly gate waits for a rising
+refresh BANK edge and settles for 128 Count. It then selects the first
+CPU half of the same Count phase modulo three for the triple. Each
+active arm first observes falling AI_LEN. After the read, the ROM
+requires that length and checks that the arm finished within 28,000
+Count of the FIFO step. The active sweep also verifies BUSY and
+decreasing AI_LEN. Each ALU interval must take one Count. Each read
+must add 10–11 Count. Summary medians are
+diagnostic only.
 [Console qualification](qualification/ai.md#cpu-timing-of-ai-register-reads)
 
 ## Descriptor admission, final beat, and interrupt delivery

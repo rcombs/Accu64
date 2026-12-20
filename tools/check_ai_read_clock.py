@@ -24,13 +24,13 @@ FULL = 0x80000000
 SIZE = HEADER.size + VISITS * len(MODES) * (STATES.size + REPEATS * len(ARMS) * SAMPLE.size)
 
 
-def decode_state(words, active):
+def decode_state(words, active, pcm_bytes):
     state = dict(zip(STATE_KEYS, words, strict=True))
     if (state["sp"] & 0xd != 1 or state["dpc"] & 0x740 or state["pi"] & 3
             or state["si"] & 3 or state["vi_control"]):
         raise ValueError(f"Other device was active: {state}")
     length = state["ai_len"]
-    valid_len = 0 < length <= 4096 and (length & 7) == 0 if active else length == 0
+    valid_len = 0 < length <= pcm_bytes and (length & 7) == 0 if active else length == 0
     if state["ai_status"] & (BUSY | FULL) != (BUSY if active else 0) or not valid_len:
         raise ValueError(f"Unexpected audio state: {state}")
     return state
@@ -57,14 +57,16 @@ def decode(packet):
     (magic, version, ready, failed, tv, completed, seed, rate,
      initial_len, initial_status, final_len, final_status, final_mi,
      pcm_errors, pcm_address, reserved) = HEADER.unpack_from(packet)
-    if (magic, version, ready, failed, completed, seed, rate, reserved) != (
-            0x41495231, 1, 1, 0, VISITS * len(MODES), 0x54d3, 0x05f0, 0):
+    if ((magic, version, ready, failed, completed, seed, reserved) !=
+            (0x41495231, 1, 1, 0, VISITS * len(MODES), 0x54d3, 0)
+            or rate not in (0x05f0, 0x3ffe)):
         raise ValueError(f"Incomplete or incompatible probe: flags={failed:#x}, sweeps={completed}")
     if (initial_len or initial_status & FULL or final_len or final_status & (BUSY | FULL)
             or final_mi & 4 or pcm_errors or not pcm_address or pcm_address & 8191):
         raise ValueError("Audio ownership, drain, ACK or PCM guard failed")
 
     offset = HEADER.size
+    pcm_bytes = 1536 if rate == 0x3ffe else 4096
     visits = []
     for _ in range(VISITS):
         modes = {}
@@ -72,8 +74,8 @@ def decode(packet):
             active = mode == "enabled-active"
             state = STATES.unpack_from(packet, offset)
             offset += STATES.size
-            before = decode_state(state[:len(STATE_KEYS)], active)
-            after = decode_state(state[len(STATE_KEYS):], active)
+            before = decode_state(state[:len(STATE_KEYS)], active, pcm_bytes)
+            after = decode_state(state[len(STATE_KEYS):], active, pcm_bytes)
             high_len, low_len = before["ai_len"], after["ai_len"]
             if active and high_len <= low_len:
                 raise ValueError("Silent audio made no progress during the sweep")

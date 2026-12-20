@@ -8,7 +8,8 @@
 
 enum {
     MAGIC = 0x41495231, SEED = 0x54d3, REPEATS = 32, VISITS = 2,
-    MODES = 3, ARMS = 3, PCM_BYTES = 4096, DACRATE = 0x05f0,
+    MODES = 3, ARMS = 3, PCM_BYTES = 1536, DACRATE = 0x3ffe,
+    FIFO_POLL_COUNTS = 256, FIFO_OPEN_COUNTS = 28000,
     BAD_DEVICE = 1, BAD_AUDIO = 2, BAD_READBACK = 4, BAD_COUNT = 8,
 };
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
@@ -144,6 +145,21 @@ static unsigned validate(const struct sweep *s, bool active)
     return 0;
 }
 
+static bool observe_fifo_step(uint32_t *length, uint32_t *stamp)
+{
+    const uint32_t end = TICKS_READ() + TICKS_FROM_MS(4);
+    const uint32_t initial = ai[AI_LEN];
+    do {
+        const uint32_t poll = TICKS_READ() + FIFO_POLL_COUNTS;
+        while ((int32_t)(TICKS_READ() - poll) < 0) {}
+        *length = ai[AI_LEN];
+        *stamp = TICKS_READ();
+        if (*length && *length < initial)
+            return true;
+    } while ((int32_t)(*stamp - end) < 0);
+    return false;
+}
+
 static unsigned measure(unsigned visit, unsigned mode)
 {
     struct sweep *const s = &report.sweeps[visit][mode];
@@ -166,12 +182,17 @@ static unsigned measure(unsigned visit, unsigned mode)
         failed = BAD_AUDIO;
     else {
         const uint32_t origin = TICKS_READ();
-        for (unsigned i = 0; i < REPEATS; ++i) {
+        for (unsigned i = 0; i < REPEATS && !(failed & BAD_AUDIO); ++i) {
             const bool reverse = (i + visit) & 1;
             const struct sample *const first = &s->samples[i][reverse ? ARMS - 1 : 0];
             for (unsigned j = 0; j < ARMS; ++j) {
                 const unsigned arm = reverse ? ARMS - 1 - j : j;
-                const unsigned phase = 2 * (i % 3) | (mode == ACTIVE ? 8 : 0);
+                const unsigned phase = 2 * (i % 3);
+                uint32_t active_len = 0, fifo_step = 0;
+                if (mode == ACTIVE && !observe_fifo_step(&active_len, &fifo_step)) {
+                    failed = BAD_AUDIO;
+                    break;
+                }
                 s->samples[i][arm].start = origin;
                 if (arm == ALU)
                     ai_read_alu(0, SEED, &s->samples[i][arm], phase);
@@ -179,10 +200,16 @@ static unsigned measure(unsigned visit, unsigned mode)
                     ai_read_lw(addresses[arm], SEED, &s->samples[i][arm], phase);
                 if ((s->samples[i][arm].start - origin) % 3 != (first->start - origin) % 3)
                     failed |= BAD_COUNT;
+                if (mode == ACTIVE &&
+                    (ai[AI_LEN] != active_len || TICKS_READ() - fifo_step >= FIFO_OPEN_COUNTS)) {
+                    failed |= BAD_AUDIO;
+                    break;
+                }
             }
         }
         snapshot(s->after);
-        failed |= validate(s, mode == ACTIVE);
+        if (!(failed & BAD_AUDIO))
+            failed |= validate(s, mode == ACTIVE);
     }
     if (mode == ACTIVE) {
         if (drain_audio())
