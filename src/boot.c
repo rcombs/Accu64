@@ -2,6 +2,7 @@
 #include "accu64.h"
 #include "cpu_identity.h"
 #include "probe_capture.h"
+#include "report.h"
 #include "rdram_fixtures.h"
 #include "../tests/boot_rdram/packet.h"
 #include "../tests/boot_rdram/tlb_packet.h"
@@ -299,13 +300,33 @@ static unsigned boot_tlb_zero_matches(const struct boot_tlb_probe *probe, unsign
 
 static void test_boot_tlb_zero(struct accu_result *result)
 {
-    struct boot_tlb_probe *const probe = (void *)ACCU_SCRATCH(probe_packet);
-    memcpy(probe, (const void *)BOOT_TLB_PACKET, sizeof(*probe));
+    const struct accu_saved_trace *const saved = accu_saved_trace_find(BOOT_TLB_ZERO_ID, 0, false);
+    struct boot_tlb_probe *const working = (void *)ACCU_SCRATCH(probe_packet);
+    const struct boot_tlb_probe *probe = working;
+    if (saved && saved->raw_id == BOOT_TLB_ZERO_ID && saved->bytes == sizeof(*probe))
+        probe = (const void *)saved->data;
+    else
+        memcpy(working, (const void *)BOOT_TLB_PACKET, sizeof(*probe));
     accu_probe_capture(BOOT_TLB_ZERO_ID, probe, sizeof(*probe));
     if (probe->tag != BOOT_TLB_MAGIC || probe->version != BOOT_TLB_VERSION ||
         probe->complete != BOOT_TLB_ENTRIES) {
         accu_exact(result, 1, 0);
         return;
+    }
+    if (!saved) {
+        /* The first normal or targeted evaluation precedes tests that
+           reuse the temporary loader area for their own RDRAM fixtures. */
+        struct accu_saved_trace *const copy = accu_saved_trace_reserve(BOOT_TLB_ZERO_ID, sizeof(*probe), true);
+        if (!copy) {
+            accu_exact(result, 8, 0);
+            return;
+        }
+        memcpy(copy->data, probe, sizeof(*probe));
+        copy->raw_id = BOOT_TLB_ZERO_ID;
+        copy->kind = ACCU_OBSERVED;
+        copy->crc = accu_report_crc32(copy->data, sizeof(*probe));
+        probe = (const void *)copy->data;
+        accu_probe_capture(BOOT_TLB_ZERO_ID, probe, sizeof(*probe));
     }
 
     const unsigned misses = ((probe->original_asid_index >> 31) << 1) | (probe->zero_asid_index >> 31);

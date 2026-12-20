@@ -18,7 +18,7 @@ TAG_MASK = 0xC00000FFFFFFE000
 HEADER = struct.Struct(">23I")
 ENTRY = struct.Struct(">5I")
 TIMING_HEADER = struct.Struct(">10I")
-TIMING_ROW = struct.Struct(">14I")
+TIMING_ROWS = {1: struct.Struct(">14I"), 2: struct.Struct(">16I")}
 
 
 def entry(words):
@@ -67,21 +67,28 @@ def elapsed(close, opening):
 
 
 def decode_timing(raw):
-    if len(raw) != TIMING_HEADER.size + 32 * TIMING_ROW.size:
-        raise ValueError("Unexpected TPC1 packet size")
+    if len(raw) < TIMING_HEADER.size:
+        raise ValueError("Short TPC1 packet")
     h = TIMING_HEADER.unpack_from(raw)
-    if h[:2] != (0x54504331, 1) or h[3] > 32:
+    row = TIMING_ROWS.get(h[1])
+    if h[0] != 0x54504331 or row is None or h[3] > 32:
         raise ValueError("Unexpected TPC1 header")
+    if len(raw) != TIMING_HEADER.size + 32 * row.size:
+        raise ValueError("Unexpected TPC1 packet size")
     fall_tag = ((h[5] & 0x1FFFF000) >> 4) | 0x80
     rows = []
     for i in range(h[3]):
-        w = TIMING_ROW.unpack_from(raw, TIMING_HEADER.size + i * TIMING_ROW.size)
-        visit, hit, warm, ri_before, ri_after, opening, branch, fall, jump, close, index, lo0, lo1, tag = w
+        w = row.unpack_from(raw, TIMING_HEADER.size + i * row.size)
+        visit, hit, warm, ri_before, ri_after = w[:5]
+        opening, branch, fall, jump, close, index, lo0, lo1, tag = w[-9:]
+        edge = w[5:-9]
+        age = [elapsed(opening, bound) for bound in reversed(edge)] if any(edge) else None
         arm = i % 8 if visit % 2 == 0 else 7 - i % 8
         if (visit, hit, warm) != (i // 8, arm & 1, arm >> 1):
             raise ValueError(f"Unexpected TPC1 visit at row {i}")
         rows.append(dict(visit=visit, hit=bool(hit), warm=warm, ri_before=ri_before, ri_after=ri_after,
                          open=opening, branch=branch, fall=fall, jump=jump, close=close,
+                         ri_edge=edge, age=age,
                          index=index, lo0=lo0, lo1=lo1, fall_tag=tag, fall_resident=tag & 0xFFFFFFC0 == fall_tag,
                          probe_count=elapsed(branch, opening), return_count=elapsed(close, branch),
                          full_count=elapsed(close, opening), fall_count=elapsed(fall, branch) if hit else None,
@@ -101,7 +108,7 @@ def decode_timing(raw):
                                   cold_residency=r["warm"], warm_residency=other["warm"],
                                   return_delta=r["return_count"] - other["return_count"],
                                   full_delta=r["full_count"] - other["full_count"]))
-    return dict(scope="TPC1", ready=bool(h[2]), complete=h[3], code=h[4], fall_pc=h[5], return_pc=h[6],
+    return dict(scope="TPC1", version=h[1], ready=bool(h[2]), complete=h[3], code=h[4], fall_pc=h[5], return_pc=h[6],
                 vi_control=h[7], h_start=h[8], elapsed_count=h[9], rows=rows, contrasts=contrasts)
 
 

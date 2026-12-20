@@ -5,6 +5,8 @@ enum {
     TLB_CLOCK_ID = 1710, TLB_CLOCK_ARMS = 8, TLB_CLOCK_VISITS = 4,
     TLB_CLOCK_CODE = 0x801d0000, TLB_CLOCK_FALL = 0x40, TLB_CLOCK_RETURN = 0x80,
     TLB_CLOCK_ASID = 0x35, TLB_CLOCK_LO0 = 0x140, TLB_CLOCK_LO1 = 0x180,
+    TLB_CLOCK_RI_BANK = 1 << 16, TLB_CLOCK_RI_ENABLED = 1 << 17,
+    TLB_CLOCK_RI_LIMIT = 24000, TLB_CLOCK_AGE = 512,
 };
 
 struct tlb_clock_sample {
@@ -12,7 +14,7 @@ struct tlb_clock_sample {
 };
 
 struct tlb_clock_row {
-    uint32_t visit, hit, warm, ri_before, ri_after;
+    uint32_t visit, hit, warm, ri_before, ri_after, edge_lo, edge_hi;
     struct tlb_clock_sample sample;
 };
 
@@ -23,11 +25,30 @@ struct tlb_clock_packet {
 
 _Static_assert(sizeof(struct tlb_clock_sample) == 36 &&
                offsetof(struct tlb_clock_packet, rows) == 40 &&
-               sizeof(struct tlb_clock_row) == 56, "TPC1 packet layout");
+               sizeof(struct tlb_clock_row) == 64, "TPC1 packet layout");
 _Static_assert(TLB_CLOCK_CODE == ACCU_SCRATCH_BASE + ACCU_cache_probe_arena_OFFSET,
                "TPC1 worker placement");
 
 extern const uint32_t tlb_probe_timing_image[], tlb_probe_timing_entry[], tlb_probe_timing_end[];
+
+static void tlb_clock_align(struct tlb_clock_row *row, const volatile uint32_t *ri)
+{
+    const uint32_t deadline = C0_COUNT() + TLB_CLOCK_RI_LIMIT;
+    uint32_t prior = *ri;
+    uint32_t after;
+    do {
+        const uint32_t before = C0_COUNT();
+        const uint32_t current = *ri;
+        after = C0_COUNT();
+        if ((current ^ prior) == TLB_CLOCK_RI_BANK && (current & TLB_CLOCK_RI_BANK)) {
+            row->edge_lo = before;
+            row->edge_hi = after;
+            while ((int32_t)(C0_COUNT() - after) < TLB_CLOCK_AGE) {}
+            return;
+        }
+        prior = current;
+    } while ((int32_t)(after - deadline) < 0);
+}
 
 static void probe_timing(struct accu_result *result)
 {
@@ -37,7 +58,7 @@ static void probe_timing(struct accu_result *result)
     }
     const uint32_t started = C0_COUNT();
     struct tlb_clock_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct tlb_clock_packet){.tag = 0x54504331, .version = 1, .code = TLB_CLOCK_CODE,
+    *p = (struct tlb_clock_packet){.tag = 0x54504331, .version = 2, .code = TLB_CLOCK_CODE,
                                  .fall_pc = TLB_CLOCK_CODE + TLB_CLOCK_FALL,
                                  .return_pc = TLB_CLOCK_CODE + TLB_CLOCK_RETURN};
     accu_probe_capture(TLB_CLOCK_ID, p, sizeof(*p));
@@ -71,6 +92,7 @@ static void probe_timing(struct accu_result *result)
             r->warm = warm;
             probe.hi = VA | (TLB_CLOCK_ASID + !hit);
             regs(probe);
+            tlb_clock_align(r, ri_refresh);
             r->ri_before = *ri_refresh;
             run(&r->sample, warm, code);
             r->ri_after = *ri_refresh;
@@ -82,6 +104,13 @@ static void probe_timing(struct accu_result *result)
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct tlb_clock_row *const r = &p->rows[i];
         const struct tlb_clock_sample *const s = &r->sample;
+        const uint32_t age = s->open - r->edge_hi;
+        const bool anchored = (r->edge_lo || r->edge_hi) && r->edge_hi - r->edge_lo <= 128 &&
+                              age >= TLB_CLOCK_AGE && age <= TLB_CLOCK_AGE + 128 &&
+                              (r->ri_before & (TLB_CLOCK_RI_ENABLED | TLB_CLOCK_RI_BANK)) ==
+                                  (TLB_CLOCK_RI_ENABLED | TLB_CLOCK_RI_BANK) &&
+                              r->ri_before == r->ri_after;
+        semantic_check(&log, i, 8, anchored, true);
         semantic_check(&log, i, 0, s->index >> 31, !r->hit);
         if (r->hit) {
             semantic_check(&log, i, 1, s->index & 31, SLOT);
