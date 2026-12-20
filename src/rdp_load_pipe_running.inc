@@ -61,8 +61,22 @@ RUNNING_CODE static bool running_trial(struct short_row *row, unsigned pass, uns
             row->observer = control == 4 ? SHORT_CURRENT : SHORT_IRQ;
         }
     }
+    fullsync_live = (struct fullsync_refresh){
+        .resume = (uintptr_t)ACCU_SCRATCH(rdp_short_tmem_code) +
+                  (accu_rdp_short_tmem_clock - accu_rdp_short_tmem + 2) * sizeof(uint32_t),
+    };
     if (!short_trial(row, (struct short_geometry){geometry->bytes, 0}, age ? age - RUNNING_LEAD : 0))
         return false;
+
+    const unsigned refresh_age = row->plan.offer.lo - fullsync_live.edge;
+    if (!(fullsync_live.phase & SFR_REFRESH_ENABLE) ||
+        refresh_age < SHORT_REFRESH_AGE || refresh_age > SHORT_REFRESH_LATEST)
+        row->flags |= BAD_PACE;
+    /* Single-cut visits leave the second observation available for the
+       refresh witness. The sampler does not read RI during RDP work. */
+    row->plan.second.before = (struct short_read){
+        .lo = fullsync_live.edge, .value = fullsync_live.phase, .hi = fullsync_live.edge,
+    };
 
     const struct short_read tap = row->plan.first.after;
     if (age && ((uint32_t)(tap.lo - row->plan.offer.lo + 2 - age) > 6 ||
@@ -148,12 +162,10 @@ RUNNING_CODE static void running_tmem(struct accu_result *result)
 
     const uint32_t saved_sr = C0_STATUS();
     C0_WRITE_STATUS(saved_sr & ~1u);
-    const size_t bytes = (accu_rdp_short_tmem_end - accu_rdp_short_tmem) * sizeof(uint32_t);
-    if (bytes > ACCU_rdp_short_tmem_code_BYTES || !prepare_quiet()) {
+    if (!prepare_quiet() || !install_short_refresh_sampler()) {
         short_packet.flags = BAD_SETUP;
         goto done;
     }
-    accu_install_code(ACCU_SCRATCH(rdp_short_tmem_code), accu_rdp_short_tmem, bytes);
     short_packet.vi_control = vi[0];
     short_packet.h_start = vi[9];
     short_packet.v_start = vi[10];

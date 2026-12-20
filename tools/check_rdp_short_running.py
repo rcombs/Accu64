@@ -76,6 +76,7 @@ def decode(raw):
         rows.append(dict(phase=phase, bytes=size, observer=kind, requested_age=age, flags=w[4],
                          source=w[5], block=cmd, offer=offer, opening_mod3=offer[0] % 3,
                          offer_from_idle=delta(offer[0], clock["count"][1]), idle_clock=clock,
+                         refresh=read(w[21:24], offer),
                          tap=tap, edge=result if not age else None, before=before, after=after,
                          tmem_increment=(tap["value"] - before["tmem"]) & COUNTER_MASK if kind == "tmem" else None,
                          settled_tmem=(after["tmem"] - before["tmem"]) & COUNTER_MASK,

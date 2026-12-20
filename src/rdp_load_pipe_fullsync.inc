@@ -49,6 +49,27 @@ _Static_assert(offsetof(struct fullsync_report, rows) == 56 && sizeof(struct ful
                SHORT_PLAN_BYTES + offsetof(struct fullsync_refresh, resume) == SHORT_REFRESH_RESUME,
                "FullSync sampler and source placement");
 
+FULLSYNC_CODE static bool install_short_refresh_sampler(void)
+{
+    const size_t bytes = (accu_rdp_short_tmem_end - accu_rdp_short_tmem) * sizeof(uint32_t);
+    const size_t refresh_bytes = (accu_rdp_short_refresh_end - accu_rdp_short_refresh) * sizeof(uint32_t);
+    if (bytes > SHORT_REFRESH_CODE_OFFSET ||
+        SHORT_REFRESH_CODE_OFFSET + refresh_bytes > ACCU_rdp_short_tmem_code_BYTES)
+        return false;
+    uint8_t *const code = ACCU_SCRATCH(rdp_short_tmem_code);
+    uint8_t *const refresh_code = code + SHORT_REFRESH_CODE_OFFSET;
+    accu_install_code(code, accu_rdp_short_tmem, bytes);
+    accu_install_code(refresh_code, accu_rdp_short_refresh, refresh_bytes);
+    uint32_t *const clock = (uint32_t *)code + (accu_rdp_short_tmem_clock - accu_rdp_short_tmem);
+    /* The phase gate performs the idle CLOCK read on its return. */
+    const uint32_t skip = ((uintptr_t)refresh_code - (uintptr_t)(clock + 1)) / sizeof *clock;
+    clock[0] = 0x10000000u | skip;
+    clock[1] = 0;
+    data_cache_hit_writeback(clock, 2 * sizeof *clock);
+    inst_cache_hit_invalidate(clock, 2 * sizeof *clock);
+    return true;
+}
+
 FULLSYNC_CODE static struct fullsync_devices fullsync_devices(void)
 {
     return (struct fullsync_devices){
@@ -244,24 +265,10 @@ FULLSYNC_CODE static void short_fullsync(struct accu_result *result)
     fullsync_packet.limit = SHORT_LIMIT;
     fullsync_packet.settle = SHORT_SETTLE;
     fullsync_packet.visits = SFR_VISITS;
-    const size_t bytes = (accu_rdp_short_tmem_end - accu_rdp_short_tmem) * sizeof(uint32_t);
-    const size_t refresh_bytes = (accu_rdp_short_refresh_end - accu_rdp_short_refresh) * sizeof(uint32_t);
-    if (bytes > SHORT_REFRESH_CODE_OFFSET ||
-        SHORT_REFRESH_CODE_OFFSET + refresh_bytes > ACCU_rdp_short_tmem_code_BYTES) {
+    if (!install_short_refresh_sampler()) {
         fullsync_packet.flags = BAD_SETUP;
         goto export;
     }
-    accu_install_code(ACCU_SCRATCH(rdp_short_tmem_code), accu_rdp_short_tmem, bytes);
-    uint8_t *const refresh_code = ACCU_SCRATCH(rdp_short_tmem_code) + SHORT_REFRESH_CODE_OFFSET;
-    accu_install_code(refresh_code, accu_rdp_short_refresh, refresh_bytes);
-    uint32_t *const clock = (uint32_t *)ACCU_SCRATCH(rdp_short_tmem_code) +
-                            (accu_rdp_short_tmem_clock - accu_rdp_short_tmem);
-    /* The phase gate performs the idle CLOCK read on its return. */
-    const uint32_t skip = ((uintptr_t)refresh_code - (uintptr_t)(clock + 1)) / sizeof *clock;
-    clock[0] = 0x10000000u | skip;
-    clock[1] = 0;
-    data_cache_hit_writeback(clock, 2 * sizeof *clock);
-    inst_cache_hit_invalidate(clock, 2 * sizeof *clock);
     const uint32_t saved_sr = C0_STATUS();
     C0_WRITE_STATUS(saved_sr & ~1u);
     if (!prepare_quiet()) {

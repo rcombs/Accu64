@@ -7674,6 +7674,11 @@ executes two more CPU instruction slots before END. The packet
 retains the actual idle CLOCK, END and read brackets. The programmed
 age names the intended opening relative to the first END stamp.
 
+Before the idle CLOCK read, TMR1 uses the same refresh-bank edge gate
+as the short mapped FullSync probe. Each visit records the observed
+edge and RI value and checks that the offer falls within the
+programmed refresh aperture. The END and observer PCs stay fixed.
+
 Separate launches record CURRENT and DPC_TMEM at fixed cuts and
 bracket terminal CURRENT and raw MI.DP independently. The decoder
 reports raw STATUS and adjacent observations of GCLK, CMD_BUSY and

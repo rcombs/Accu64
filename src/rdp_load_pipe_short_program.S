@@ -147,7 +147,7 @@ accu_rdp_short_tmem_end:
     .balign 32
     .globl accu_rdp_short_refresh, accu_rdp_short_refresh_end
 
-/* SFR1 branches here after the sampler's prefill and before the idle
+/* Refresh-aligned probes branch here after the prefill and before the idle
    CLOCK read. The measured END body and observer keep their original PCs. */
 accu_rdp_short_refresh:
     lui     $s4,0xa470
