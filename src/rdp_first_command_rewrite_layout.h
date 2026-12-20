@@ -1,0 +1,22 @@
+#ifndef ACCU64_RDP_FIRST_COMMAND_REWRITE_LAYOUT_H
+#define ACCU64_RDP_FIRST_COMMAND_REWRITE_LAYOUT_H
+#include "rdram_fixtures.h"
+
+#define RFC_CODE (ACCU_SCRATCH_BASE + 0x6000)
+#define RFC_CODE_BYTES 0x600
+#define RFC_WORD_PHYS ((ACCU_SCRATCH_BASE & 0x1fffffff) + 0x57000)
+#define RFC_WORD_BUS (0xa0000000 | RFC_WORD_PHYS)
+#define RFC_BANK 0x10000
+#define RFC_BANK_WAIT 16000
+#define RFC_BANK_AGE 128
+#define RFC_SETTLE 256
+#define RFC_IRQ_WAIT 512
+#define RFC_ANCHOR 0
+#define RFC_STAMPS 16
+#define RFC_EARLY 32
+#define RFC_HELD 60
+#define RFC_THAW 88
+#define RFC_IRQ 96
+#define RFC_DONE 112
+
+#endif

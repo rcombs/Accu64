@@ -1471,6 +1471,7 @@
     {"id": 2487, "name": "rsp.cpu-posted-signal [ppm]", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2488, "name": "sp.read-versus-buffered-cpu-store (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2489, "name": "rsp.dma-read-bank-eligibility", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2490, "name": "rsp.dma-read-cause-grid (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2490, "name": "rsp.dma-read-cause-grid (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2491, "name": "rdp.first-command-rewrite-freeze (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
