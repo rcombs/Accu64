@@ -1450,6 +1450,7 @@
     {"id": 2466, "name": "cpu.posted-word-before-icache-refill (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2467, "name": "ri.refresh-before-first-field (Count)", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
     {"id": 2468, "name": "rcp.mixed-register-posting (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2469, "name": "vi.posted-before-icache-refill (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2469, "name": "vi.posted-before-icache-refill (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2470, "name": "cpu.posted-store-widths (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

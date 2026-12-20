@@ -402,6 +402,7 @@ done:
 #include "vi_posted_train.inc"
 #include "rcp_mixed_posting.inc"
 #include "vi_posted_ifetch.inc"
+#include "posted_store_widths.inc"
 
 static void run(struct accu_result *result)
 {
@@ -430,5 +431,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2468},
     {VIF_ID, "vi.posted-before-icache-refill (CPU clocks)", vi_posted_ifetch,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2469},
+    {PSW_ID, "cpu.posted-store-widths (CPU clocks)", posted_store_widths,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2470},
     {0},
 };

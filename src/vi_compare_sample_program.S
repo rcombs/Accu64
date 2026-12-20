@@ -520,3 +520,4 @@ mim_opcodes:
 #include "vi_posted_train_program.inc"
 #include "rcp_mixed_posting_program.inc"
 #include "vi_posted_ifetch_program.inc"
+#include "posted_store_widths_program.inc"
