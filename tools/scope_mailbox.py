@@ -10,7 +10,8 @@ import zlib
 CONFIG = struct.Struct(">4sIII")
 CONFIG_MAGIC = b"ASCF"
 CONFIG_VERSION = 1
-CONFIG_OFFSET = 0x400ff0
+CONFIG_OFFSET = 0x400ff0  # Legacy 4 MiB payload.
+ROM_SIZES = (0x401000, 0x801000)
 OVERLAY_OFFSET = 0x101000
 HEADER = struct.Struct(">4s15I")
 MAILBOX_MAGIC = b"ASMB"
@@ -23,19 +24,22 @@ ERRORS = {1: "unknown RUN ID", 2: "invalid numeric RUN parameter", 3: "no raw ca
           4: "raw capture exceeds mailbox capacity", 5: "unsupported selection record version"}
 
 
-def reserve(rom):
-    if rom[:4] != b"\x80\x37\x12\x40" or len(rom) != CONFIG_OFFSET + CONFIG.size:
+def config_offset(rom):
+    if rom[:4] != b"\x80\x37\x12\x40" or len(rom) not in ROM_SIZES:
         raise ValueError("unexpected Accu64 ROM size or byte order")
+    return len(rom) - CONFIG.size
+
+
+def reserve(rom):
+    offset = config_offset(rom)
     magic, used = struct.unpack_from(">4sI", rom, OVERLAY_OFFSET)
-    if magic != b"A64O" or OVERLAY_OFFSET + used > CONFIG_OFFSET or any(rom[CONFIG_OFFSET:]):
+    if magic != b"A64O" or OVERLAY_OFFSET + used > offset or any(rom[offset:]):
         raise ValueError("the overlay or other ROM data occupies the cold-scope selection record")
-    return rom[:CONFIG_OFFSET] + CONFIG.pack(CONFIG_MAGIC, CONFIG_VERSION, 0, 0)
+    return rom[:offset] + CONFIG.pack(CONFIG_MAGIC, CONFIG_VERSION, 0, 0)
 
 
 def selection(rom):
-    if rom[:4] != b"\x80\x37\x12\x40" or len(rom) < CONFIG_OFFSET + CONFIG.size:
-        raise ValueError("expected a big-endian Accu64 ROM with a cold-scope selection record")
-    magic, version, test_id, parameter = CONFIG.unpack_from(rom, CONFIG_OFFSET)
+    magic, version, test_id, parameter = CONFIG.unpack_from(rom, config_offset(rom))
     if (magic, version) != (CONFIG_MAGIC, CONFIG_VERSION):
         raise ValueError("ROM has no supported cold-scope selection record")
     return test_id, parameter
@@ -43,10 +47,10 @@ def selection(rom):
 
 def configure(rom, test_id, parameter):
     selection(rom)
+    offset = config_offset(rom)
     if not 0 <= test_id <= 0xffff or not 0 <= parameter <= 0xffffffff or (not test_id and parameter):
         raise ValueError("RUN ID or parameter is out of range")
-    return (rom[:CONFIG_OFFSET] + CONFIG.pack(CONFIG_MAGIC, CONFIG_VERSION, test_id, parameter)
-            + rom[CONFIG_OFFSET + CONFIG.size:])
+    return rom[:offset] + CONFIG.pack(CONFIG_MAGIC, CONFIG_VERSION, test_id, parameter)
 
 
 def decode(packet):

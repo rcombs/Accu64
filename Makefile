@@ -18,7 +18,7 @@ N64_ROM_REGIONFREE := true
 N64_ROM_CONTROLLER1 := n64
 override N64_ROM_HEADER := build/accu64-ipl3.z64
 # Leave room for overlays after the fixed cartridge write probe.
-rom_payload_bytes := 4194304
+rom_payload_bytes := 8388608
 N64_TOOLFLAGS += --size $(rom_payload_bytes)B
 
 # Keep half a MiB for the SDK stack, framebuffers and runtime allocations.
@@ -274,6 +274,7 @@ build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(ove
 build/main.o build/test_overlay.o: linker/test_overlays.def
 build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_ROM_OFFSET=$(overlay_rom_offset) -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
 build/main.o: CFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
+build/main.o build/test_overlay.o: Makefile
 
 build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)
 build/rsp.o build/vi_paced_rdp.o build/wire_device_overlap.o build/wrapping_dma_bandwidth.o build/si.o: CFLAGS += -fno-inline-functions-called-once
