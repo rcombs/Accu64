@@ -5,7 +5,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -43,7 +43,7 @@
     sync
 
     /* Every index touched by the first traversal starts with a dirty
-       victim. VR4300 manual §12.5.3 describes the write-allocate miss
+       victim. VR4300 manual §§4.9 and 11.3.2 describe the write-allocate miss
        and the old line's separate writeback. */
     move    $t0,$s1
     addu    $t1,$s1,$s4
@@ -136,10 +136,16 @@
     sw      $a2,4($a0)
     sw      $a2,8($a0)
     sw      $a2,12($a0)
+    .rept \spacing
+    nop
+    .endr
     sw      $a2,16($a0)
     sw      $a2,20($a0)
     sw      $a2,24($a0)
     sw      $a2,28($a0)
+    .rept \spacing
+    nop
+    .endr
     addiu   $a0,$a0,32
     bne     $a0,$a1,\loop
      nop
@@ -281,4 +287,8 @@
     .balign 32
     .globl dwa_image, dwa_loop
     DWS_PROGRAM dwa_image,dwa_loop,1
+
+    .balign 32
+    .globl dwo_spaced_image, dwo_spaced_loop
+    DWS_PROGRAM dwo_spaced_image,dwo_spaced_loop,0,DWO_SPACING
     .set pop

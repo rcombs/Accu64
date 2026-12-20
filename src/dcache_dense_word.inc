@@ -139,8 +139,8 @@ static DWS_CODE void dws_check_payload(struct dws_row *r, uint32_t *target, uint
         r->flags |= BAD_DATA;
 }
 
-static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t scan,
-                                 unsigned lines, bool full)
+static DWS_CODE void dws_measure_at(struct dws_row *r, uint32_t *code, uint32_t scan,
+                                    unsigned lines, unsigned anchor)
 {
     uint32_t *const target = &regions[0].words[DWS_TARGET_OFFSET / 4];
     uint32_t *const victim = &regions[0].words[DWS_VICTIM_OFFSET / 4];
@@ -148,14 +148,10 @@ static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t sca
     const unsigned original = words > DWS_CACHE_BYTES / 4 ? DWS_CACHE_BYTES / 4 : words;
     const uint32_t *const witness = words > original ? target + original - 4 : victim + original - 1;
     volatile struct dws_sample *const live = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
-    dws_install(code, r->dense);
     dws_seed(target, words, 0);
     dws_seed(victim, original, 1);
     live->lines = lines;
     live->age = dws_ages[r->phase];
-    /* The compact late 1,024-line pair is sensitive to the chosen
-       scanline. Match both visits to the sparse control's half-line. */
-    const unsigned anchor = full ? DWS_ANCHOR_LINE : lines == 1024 && r->phase ? DWS_MIN_BEAM : 0;
     live->anchor = anchor;
     live->witness = (uintptr_t)UncachedAddr(witness);
     struct devices before, after;
@@ -194,6 +190,15 @@ static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t sca
     if (c->pre_errors || c->post_errors)
         r->flags |= DWS_TAG_ERROR;
     dws_check_payload(r, target, victim, words, original);
+}
+
+static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t scan,
+                                 unsigned lines, bool full)
+{
+    dws_install(code, r->dense);
+    /* Match the compact late 1,024-line pair to the sparse control's half-line. */
+    const unsigned anchor = full ? DWS_ANCHOR_LINE : lines == 1024 && r->phase ? DWS_MIN_BEAM : 0;
+    dws_measure_at(r, code, scan, lines, anchor);
 }
 
 static DWS_CODE bool dws_window(unsigned visible)

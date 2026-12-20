@@ -3,6 +3,7 @@
 
 #define DWS_ID 2415
 #define DWS_IMAGE_BYTES 0x600
+#define DWO_SPACING 24
 #define DWS_CACHE_BYTES 0x2000
 #define DWS_MIN_BEAM 64
 #define DWS_MAX_BEAM 360

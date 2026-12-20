@@ -18,7 +18,7 @@ struct profile {
 };
 static const struct profile profiles[] = {
     {0, DP, 16, false, false},
-    {0, AI, 16, false, false},
+    {0, AI, 16, .matched_offers = true},
     {DP, DP | AI, 16, .matched_offers = true},
     {DP | AI, DP | AI | SP, 16, .matched_offers = true},
     {DP | AI, DP | AI | PI, 128, false, false},
@@ -289,7 +289,9 @@ static unsigned sample(const struct profile *p, unsigned active, unsigned delay,
     fb[0] = ~FILL; fb[pixel_words - 1] = ~FILL;
     s->dp_base = phys(commands);
     if (active & DP) { s->slot[0].trigger = 0xa4100004; s->slot[0].value = phys(commands) + command_bytes; }
-    if (active & AI) { ai[0] = phys(audio); s->slot[1].trigger = 0xa4500004; s->slot[1].value = audio_bytes; }
+    if (active & AI || (p->matched_offers && p->treatment == AI))
+        ai[0] = phys(audio);
+    if (active & AI) { s->slot[1].trigger = 0xa4500004; s->slot[1].value = audio_bytes; }
     unsigned extra = (p->background | p->treatment) & (SP | PI | SI);
     if (extra == SP) {
         dmem[0] = ~TAG; dmem[1023] = ~TAG;

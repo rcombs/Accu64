@@ -1426,6 +1426,7 @@
     {"id": 2444, "name": "cpu.resident-lw-register-jump (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2445, "name": "cpu.interleaved-pointer-dirty-walk (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2446, "name": "cpu.first-dirty-pair-history (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2447, "name": "cpu.dirty-walk-recurrence (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2447, "name": "cpu.dirty-walk-recurrence (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2448, "name": "cpu.dcache-dense-word-origin (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
