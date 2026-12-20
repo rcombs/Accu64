@@ -234,4 +234,5 @@ ivp_target_end:
     dsc_target dsc_low,0,0x2d00
     dsc_target dsc_late24,24,0x2d18
     dsc_target dsc_late28,28,0x2d1c
+#include "icache_branch_fallthrough_program.inc"
     .set pop
