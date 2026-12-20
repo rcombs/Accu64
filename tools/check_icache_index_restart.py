@@ -20,6 +20,7 @@ SHAPES = ((12, 0, 0), (20, 0, 0), (24, 0, 0), (28, 0, 0),
 OPERATIONS = ("sham", "disjoint", "self")
 KEY = ("visit", "shape", "prime", "phase", "op")
 TIMES = ("prime_count", "cycles", "redirect_count")
+BAD_TAG = 16
 
 
 def launch_phase(triplet, origin):
@@ -62,7 +63,7 @@ def decode(raw):
         position, route, stopped = SHAPES[w[1]]
         stamp, prime_stamp = w[22:28], w[17:20]
         origin = w[10]
-        if not w[6] and (cycles(stamp) != w[5] or launch_phase(prime_stamp, origin) != w[3]):
+        if not (w[6] & ~BAD_TAG) and (cycles(stamp) != w[5] or launch_phase(prime_stamp, origin) != w[3]):
             raise ValueError(f"Incorrect IRP1 reconstruction at row {i}")
         rows.append(dict(zip(KEY, w[:5])) | dict(
             position=position, route=route, stopped=bool(stopped), cycles=w[5], flags=w[6],
@@ -83,7 +84,7 @@ def decode(raw):
 
 
 def aperture(*rows, key="open_age"):
-    if any(r["flags"] for r in rows) or len({(r["open_phase"], r["ri"][0]) for r in rows}) != 1:
+    if any(r["flags"] & ~BAD_TAG for r in rows) or len({(r["open_phase"], r["ri"][0]) for r in rows}) != 1:
         return None
     lo, hi = max(r[key][0] for r in rows), min(r[key][1] for r in rows)
     return (lo, hi) if lo <= hi else None
@@ -92,6 +93,7 @@ def aperture(*rows, key="open_age"):
 def difference(row, base, age):
     return {k: row[k] for k in KEY} | dict(
         base_phase=base["phase"], open_phase=row["open_phase"], age=age,
+        flags=row["flags"], base_flags=base["flags"],
         **{k: row[k] - base[k] for k in TIMES},
     )
 
