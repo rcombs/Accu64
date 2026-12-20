@@ -91,8 +91,10 @@ struct trial {
     struct offer offered[DESCRIPTORS];
     struct audio_irq audio[DESCRIPTORS];
     struct retrace fields[RETRACES];
+    struct bracket refill;
+    uint32_t prior_len, next_len;
 };
-_Static_assert(sizeof(struct trial) == 796, "Trial packet layout");
+_Static_assert(sizeof(struct trial) == 812, "Trial packet layout");
 
 struct ai_fifo_report {
     uint32_t magic, version, ready, failed, tv, attempted, complete, dacrate, precision,
@@ -103,7 +105,7 @@ struct ai_fifo_report {
 };
 #define report (*(struct ai_fifo_report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
-_Static_assert(sizeof report == 6540, "USB packet layout");
+_Static_assert(sizeof report == 6668, "USB packet layout");
 
 static void sync_bus(void)
 {
@@ -295,6 +297,30 @@ static bool capture_retrace(struct trial *t, struct bracket edge)
     return (retrace.mi & MI_VI) && !(mi_after & MI_VI);
 }
 
+/* The second descriptor is queued at +4096. Resolve the fifth
+ * eight-byte decrement before the next retrace or promotion. Keep
+ * the poll and the last negative stamp in registers until it lands. */
+static bool anchor_refill(struct trial *t)
+{
+    const uint32_t epoch = t->epoch;
+    const uint32_t target = t->offered[0].length - 40;
+    const uint32_t deadline = t->offered[0].count.hi + 14000;
+    uint32_t lo = 0, previous = 0;
+    for (;;) {
+        uint32_t before, length, after;
+        __asm__ volatile("mfc0 %0,$9; lw %1,0(%3); mfc0 %2,$9"
+                         : "=&r"(before), "=&r"(length), "=r"(after) : "r"(&ai[AI_LEN]) : "memory");
+        if (length <= target || after - epoch >= deadline) {
+            t->refill = (struct bracket){lo - epoch, after - epoch};
+            t->prior_len = previous;
+            t->next_len = length;
+            return previous == target + 8 && length == target && after - epoch < deadline;
+        }
+        previous = length;
+        lo = before;
+    }
+}
+
 static unsigned observe(struct trial *t, bool reverse, bool late)
 {
     const uint32_t first = late ? t->field + PHASE_GAP : t->field - PHASE_GAP;
@@ -325,7 +351,7 @@ static unsigned observe(struct trial *t, bool reverse, bool late)
                 due = t->retraces >= 2 ? t->fields[1].edge.hi + REPLENISH_DELAY : LIMIT;
             if (after >= due) {
                 const unsigned slot = reverse ? DESCRIPTORS - 1 - t->offers : t->offers;
-                if (!submit(t, slot, due))
+                if (!submit(t, slot, due) || (t->offers == 2 && !anchor_refill(t)))
                     return BAD_QUEUE;
             }
         }
@@ -407,13 +433,21 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
     }
     unsigned failed = 0;
     for (unsigned i = 1; i < RETRACES; ++i) {
-        if (!accu_timing_at_least((int32_t)(t->fields[i].edge.lo - t->fields[i - 1].edge.hi), 760000) ||
-            !accu_timing_at_most((int32_t)(t->fields[i].edge.hi - t->fields[i - 1].edge.lo), 805000))
+        if (!accu_timing_at_least((int32_t)(t->fields[i].edge.lo - t->fields[i - 1].edge.hi), 783300) ||
+            !accu_timing_at_most((int32_t)(t->fields[i].edge.hi - t->fields[i - 1].edge.lo), 783775))
             failed |= BAD_PHASE_TIME;
     }
     const struct bracket first_irq = t->audio[0].edge, promotion = t->audio[1].edge;
     if (!accu_timing_at_least((int32_t)(promotion.lo - first_irq.hi), reverse ? 812000 : 765000) ||
         !accu_timing_at_most((int32_t)(promotion.hi - first_irq.lo), reverse ? 816500 : 770000))
+        failed |= BAD_PHASE_TIME;
+    /* #413 gives 2931 Count per eight bytes. The fifth beat removes
+     * the unknown initial DAC alignment from the remaining duration. */
+    const int remaining = (t->offered[0].length - 40) / 8 * 2931;
+    if (!accu_timing_at_least((int32_t)(promotion.lo - t->refill.hi), remaining - 128) ||
+        !accu_timing_at_most((int32_t)(promotion.hi - t->refill.lo), remaining + 128) ||
+        !accu_timing_at_least((int32_t)(t->audio[2].edge.lo - promotion.hi), 797100) ||
+        !accu_timing_at_most((int32_t)(t->audio[2].edge.hi - promotion.lo), 797380))
         failed |= BAD_PHASE_TIME;
     return failed;
 }
@@ -450,7 +484,7 @@ static void fifo_phase(struct accu_result *result)
         return;
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
     report.tv = get_tv_type();
     report.dacrate = DACRATE;
     report.precision = PRECISION;

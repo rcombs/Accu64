@@ -8,6 +8,7 @@ import struct
 
 HEADER = struct.Struct(">43I")
 TRIAL = struct.Struct(">199I")
+ANCHORED = struct.Struct(">203I")
 VISITS = 2
 ORDERS = ("forward", "reverse")
 MODES = ("early", "late")
@@ -16,7 +17,7 @@ LENGTHS = (2112, 2176, 2240)
 FIFO, BUSY, FULL = 0xc0000000, 0x40000000, 0x80000000
 MI_AI, MI_VI = 4, 8
 PHASE_GAP, SECOND_GAP, REPLENISH_DELAY = 65536, 4096, 180224
-SIZE = HEADER.size + VISITS * len(ORDERS) * len(MODES) * TRIAL.size
+TRIALS = VISITS * len(ORDERS) * len(MODES)
 VI_NAMES = ("control", "origin", "width", "intr", "current", "burst", "v_sync",
             "h_sync", "leap", "h_start", "v_start", "v_burst", "x_scale", "y_scale")
 
@@ -82,7 +83,7 @@ def opening_length(offered, irqs):
 def read_trial(words):
     offered = [offer(words[i:i + 19]) for i in (25, 44, 63)]
     irqs = [interrupt(words[i:i + 19]) for i in (82, 101, 120)]
-    fields = [retrace(words[i:i + 12]) for i in range(139, len(words), 12)]
+    fields = [retrace(words[i:i + 12]) for i in range(139, 199, 12)]
     for i, entry in enumerate(offered[:words[1]]):
         ref = fields[1 if i == 2 else 0]["edge"]
         entry["from_retrace"] = relative(entry["count"], ref) if ref[1] else None
@@ -99,7 +100,11 @@ def read_trial(words):
         ]
         field["ai_ack_order"] = [order_of(e["ack"]) for e in field["ai_relative_to_sample"]]
         field["period"] = relative(field["edge"], fields[i - 1]["edge"]) if i else None
-    return dict(failed=words[0], offered=words[1], irq_count=words[2], retrace_count=words[3],
+    refill = None
+    if len(words) == 203:
+        refill = dict(edge=list(words[199:201]), prior=words[201], next=words[202],
+                      to_promotion=relative(irqs[1]["edge"], words[199:201]) if words[2] >= 2 else None)
+    return dict(refill=refill, failed=words[0], offered=words[1], irq_count=words[2], retrace_count=words[3],
                 epoch=words[4], anchor=[list(words[5:7]), list(words[7:9])], field_estimate=words[9],
                 devices_before=list(words[10:14]), devices_after=list(words[14:18]),
                 drain=sample(words[18:25]), offers=offered, ai_irqs=irqs, retraces=fields,
@@ -126,12 +131,15 @@ def comparison(early, late):
 
 
 def decode(raw):
-    if len(raw) != SIZE:
-        raise ValueError(f"Expected {SIZE} bytes, got {len(raw)}")
+    if len(raw) < HEADER.size:
+        raise ValueError("Truncated FIFO header")
     h = HEADER.unpack_from(raw)
-    if h[:3] != (0x41465031, 1, 1) or h[7:11] != (1520, 22, PHASE_GAP, REPLENISH_DELAY):
+    if h[1] not in (1, 2) or (h[0], h[2]) != (0x41465031, 1) or h[7:11] != (1520, 22, PHASE_GAP, REPLENISH_DELAY):
         raise ValueError("Invalid AI FIFO phase header")
-    rows = iter(TRIAL.iter_unpack(raw[HEADER.size:]))
+    layout = TRIAL if h[1] == 1 else ANCHORED
+    if len(raw) != HEADER.size + TRIALS * layout.size:
+        raise ValueError("Incorrect FIFO packet size")
+    rows = iter(layout.iter_unpack(raw[HEADER.size:]))
     visits = []
     for _ in range(VISITS):
         arms = {}
@@ -192,6 +200,12 @@ def functional(data):
                         problems.append(f"{label} offer {i + 1} timing or data")
                     if not s["stable"] or not s["busy"] or s["full"] != bool(i) or not s["length"]:
                         problems.append(f"{label} offer {i + 1} did not enter the FIFO")
+                if refill := row["refill"]:
+                    target = lengths[0] - 40
+                    lo, hi = refill["edge"]
+                    if ((refill["prior"], refill["next"]) != (target + 8, target)
+                            or not row["offers"][1]["count"][1] <= lo <= hi < row["offers"][0]["count"][1] + 14000):
+                        problems.append(f"{label} fifth LEN decrement")
                 sign = "before" if mode == "early" else "after"
                 if any(order_of(w["from_retrace"]) != sign for w in row["offers"][:2]):
                     problems.append(f"{label} missed submission phase")
@@ -226,6 +240,18 @@ def phase_problems(data):
                         if any(order_of(interval) != sign
                                for interval in field["ai_relative_to_sample"][i].values()):
                             problems.append(f"{label} retrace {i} IRQ, service or ACK order")
+                if refill := row["refill"]:
+                    expected = refill["next"] // 8 * 2931
+                    lo, hi = refill["to_promotion"]
+                    if not expected - 128 <= lo <= hi <= expected + 128:
+                        problems.append(f"{label} remaining playback {lo} to {hi}")
+                    lo, hi = row["ai_irqs"][2]["observed_edges_apart"]
+                    if not 797100 <= lo <= hi <= 797380:
+                        problems.append(f"{label} second promotion {lo} to {hi}")
+                    for field in row["retraces"][1:]:
+                        lo, hi = field["period"]
+                        if not 783300 <= lo <= hi <= 783775:
+                            problems.append(f"{label} retrace {lo} to {hi}")
                 lo, hi = row["ai_irqs"][1]["observed_edges_apart"]
                 if not first_band[0] <= lo <= hi <= first_band[1]:
                     problems.append(f"{label} admission-to-first-promotion bracket {lo} to {hi}")
