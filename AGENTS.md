@@ -55,6 +55,18 @@ buildable and testable.
 
 ## Flaky tests
 
+Tests must never be probabilistic. Every test must be guaranteed to pass
+on correctly functioning original hardware in its documented supported
+configuration, on every run. A high observed pass rate is not sufficient.
+Do not score a mean or median across repeated trials, accept M of N
+successes, use majority voting, or retry until a passing sample appears.
+Repeated measurements must each satisfy their applicable checks; aggregates
+may be reported for diagnostics only. Control or account for all valid
+hardware phases and starting states in the fixture and its checks. If a
+finding cannot yet support a guaranteed verdict, keep it observational.
+Existing statistical scorers are violations to repair, not precedents or
+exceptions. See [Deterministic verdicts](docs/development.md#deterministic-verdicts).
+
 Flaky tests are prohibited. Any agent that encounters a flaky test must
 diagnose and fix it as part of the current task, including tests outside
 the subsystem being changed. This applies to flakes already present on

@@ -51,6 +51,29 @@ timing, use it to predict the first scored run and use hardware to confirm
 the prediction. Reserve exploratory runs for behavior or observation
 overhead that the documentation leaves open.
 
+### Deterministic verdicts
+
+Tests must never be probabilistic. Every test must be guaranteed to pass
+on correctly functioning original hardware in its documented supported
+configuration, on every run. This applies to Default, explicitly selected
+tests, and scored diagnostic scopes. A finite set of passing console runs
+or a high observed pass rate does not establish this guarantee.
+
+Do not score a mean or median across repeated trials, require only M of N
+successes, use majority voting, discard valid failing samples, or retry
+until a passing sample appears. Repeated measurements must each satisfy
+their applicable checks. Means, medians, distributions, and success counts
+may be retained as diagnostics, but must not determine acceptance or hide
+an individual failure.
+
+Construct the fixture and checks to control or account for every valid
+hardware phase and starting state in the supported configuration, including
+measurement uncertainty. Setup and sample admission must also be dependable:
+a chance of obtaining an eligible sample within a retry budget is not a
+guarantee. Keep findings observational until they support a guaranteed
+verdict. Existing statistical scorers violate this requirement and need
+repair; their presence does not authorize new or extended uses.
+
 When measuring instruction performance, use independent operations to
 measure sustained issue throughput and a separate producer-to-dependent-use
 case to measure latency. Hold instruction placement fixed within each pair.
@@ -113,7 +136,7 @@ outside its inclusive bounds (first sample on ties). Keep all raw checks
 in diagnostic output. Checks in different units need separate result rows
 or an explicitly documented common scale.
 See [Behavior and timing scoring](timing-scoring.md) for nested graders,
-shared diagnostic flags, median/majority rules, retries, units and the
+shared diagnostic flags, deterministic verdict requirements, units and the
 suite-wide conversion audit.
 
 Every test and diagnostic variant must be selectable through controller

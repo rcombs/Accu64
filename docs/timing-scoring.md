@@ -49,17 +49,21 @@ and reference band. Overlap checks report the closest feasible endpoint
 when the measured bracket is outside the reference band. Keep the complete
 bracket and the identity of each arm in the diagnostic packet.
 
-Preserve the original statistical and retry rules. Use
-`accu_score_median_overlaps` for the existing feasible-median overlap rule,
-including even cohorts and duplicate endpoints. `accu_timing_require`
-selects the required order statistic of independent trial misses, so a
-rule accepting two of three trials still accepts two of three. Checkpoint
-and restore collection around a documented discarded retry; rejected
-fixture attempts must not contaminate the accepted measurement. Missing
-trials and unmatched phases remain functional fixture failures.
-Samples passed to `accu_timing_require` must already use the row's report
-unit. Checkpoints of collected predicates also preserve a normalized scale
-without applying that conversion twice.
+Every scored verdict must satisfy [Deterministic verdicts](development.md#deterministic-verdicts):
+tests must never be probabilistic and must be guaranteed to pass on correctly
+functioning original hardware in their documented supported configuration,
+on every run. Score every retained measurement against its applicable
+checks. Do not use means, medians, M-of-N thresholds, majority voting, or
+retries to excuse individual failures. Statistical summaries belong in
+diagnostics only. Missing trials and unmatched phases remain functional
+fixture failures; obtaining valid evidence must not depend on luck either.
+
+Existing uses of `accu_score_median_overlaps`, aggregate timing scores, and
+`accu_timing_require` with fewer required successes than trials are legacy
+violations to repair, not approved scoring patterns. The historical audit
+below describes their retained behavior, not an exception to this rule.
+Checkpoints of collected predicates preserve a normalized scale without
+applying that conversion twice.
 
 ## Common measurement scale
 
@@ -111,8 +115,10 @@ fixture admission, matched-phase coverage, timestamp validity, or hard
 watchdogs into performance measurements. A missing completion or invalid
 measurement remains a functional/setup failure. Comparisons that establish
 causal order or the validity of a sampling aperture retain that role.
-Uncalibrated observations remain observations. Existing reference bounds,
-median/majority requirements and documented retries are preserved.
+Uncalibrated observations remain observations. That conversion preserved
+existing reference bounds, median/majority requirements and documented
+retries. The statistical acceptance rules still require repair under the
+deterministic-verdict requirement above.
 
 Two shared packet flags now have dedicated timing counterparts: AFP1
 (`ai.fifo-retrace-phase`) uses `0x200` for field/promotion bands while
