@@ -8267,3 +8267,52 @@ ROM and exact reference lock are in the console archive.
 The same source passed cold Default and warm ALL on original
 hardware, each with 1,406 rows, 257 expected skips and no verdict
 changes against the archived main batches.
+
+## OTP1 split-plane opaque taper
+
+Two cold original-console boots passed all 112 visits and kept
+the DSW3 settled coverage for both mode words. The 12-row and 24-row
+all-pass footprints write 62 pixels in 25 qwords and 128 pixels in
+50 qwords, respectively. The alternating near/far clear writes 31
+pixels in 21 qwords and 64 pixels in 44 qwords. The all-reject and
+byte-matched NOP streams preserve the seeded planes. Each condition
+passes the plane guards and IRQ/ACK checks. All intake cuts and
+single-command terminal cuts are already satisfied at the first poll.
+[Fixture and decoder](../rdp.md#otp1-split-plane-tapered-depth)
+
+For the 16-draw all-pass opaque train, raw MI.DP intervals give
+16,408–16,714 Count for the additional 12 rows, or 85.46–87.05
+Count per additional row. The 15 additional draws
+on the tall taper, after subtracting the byte-matched NOP
+difference, cost 27,151–27,663 Count, or 1,810–1,844 per
+additional triangle. These increments include overlap between
+consecutive primitives. Across both modes and orders, the
+added-row service exceeds the byte-corrected short train by
+3,631–4,242 Count. The ROM scores the resolved ordering.
+
+All mode-only raw MI.DP intervals span zero. The reverse-order
+mixed 24-row train has a mode-only terminal CURRENT difference
+of +85…+303 Count in one capture and −204…+14 in the other, with
+overlapping launch apertures. The reference-mode terminal cut
+moves three polls between those captures. The initial CURRENT
+cut and settled planes agree, and both captures pass the scored
+terminal comparisons.
+
+The source-matched ares and hash-matched Mupen builds preserve the
+surfaces, guards and phase witnesses across all 112 visits on the
+scored ROM. Their tall opaque pass trains add about 73–74 Count
+per row. In both models the added rows take less time than the
+byte-corrected short train, and the ROM reports lower endpoints of
+−2,033 and −2,709 Count, respectively, against the minimum of +1.
+The archived END-band trace has 439 opaque draws still in flight.
+Its FullSync latency includes the work left at the handoff as well
+as the modeled service costs.
+
+The original-console DSW3 holdout passed all 80 visits. Its command
+hashes, geometry, color and depth hashes and masks, guards and IRQ
+witnesses matched the archived DSW3 hardware control.
+
+The five-visit Default row passed on a cold mailbox boot. The
+normal warm `RUN 2484` path reported `TIMING_MATCH` in 176.617 ms
+against the 200 ms USB budget. The seven-visit pilot took 211.041
+ms. The full scope keeps both list lengths and all depth cases.
