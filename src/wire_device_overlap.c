@@ -1559,8 +1559,8 @@ done:
 
 __attribute__((cold)) static void dma_pair_case(struct accu_result *result)
 {
-    pair_reusable = true;
     collect_dma_pair(result, dma_pairs);
+    pair_reusable = result->kind == ACCU_EQUAL;
 }
 
 __attribute__((cold)) static void dma_pair_start_to_nop(struct accu_result *result)
@@ -1569,12 +1569,12 @@ __attribute__((cold)) static void dma_pair_start_to_nop(struct accu_result *resu
     struct dma_pair_trial local[OVERLAP_REPEATS][PAIR_ARMS];
     if (!pair_reusable) {
         collect_dma_pair(result, local);
-        if (result->kind == ACCU_SKIPPED)
+        if (result->kind != ACCU_EQUAL)
             return;
         trials = local;
     }
 
-    int32_t midpoints[OVERLAP_REPEATS];
+    struct accu_result score = {0};
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         const struct imem_dpc_edge *edges = trials[n][0].edge;
         const struct imem_dpc_edge *start = &edges[PAIR_START], *nop = &edges[PAIR_PREFIX];
@@ -1584,14 +1584,9 @@ __attribute__((cold)) static void dma_pair_start_to_nop(struct accu_result *resu
         }
         int32_t lo = (int32_t)nop->lo - (int32_t)start->hi;
         int32_t hi = (int32_t)nop->hi - (int32_t)start->lo;
-        midpoints[n] = (lo + hi) / 2;
+        accu_timing_check(&score, (lo + hi) / 2, 120000, 132000);
     }
-    _Static_assert(OVERLAP_REPEATS == 3, "Median of three START-to-NOP samples");
-    int32_t a = midpoints[0], b = midpoints[1], c = midpoints[2];
-    int32_t low = a < b ? a : b;
-    int32_t high = a > b ? a : b;
-    int32_t median = c < low ? low : c > high ? high : c;
-    accu_timing(result, median, 120000, 132000);
+    *result = score;
 }
 
 __attribute__((cold)) static void emit_dma_pair(struct text_chunk *chunk, overlap_text_line emit)

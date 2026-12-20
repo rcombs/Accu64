@@ -7,6 +7,15 @@
 
 struct signed_window { int32_t lo, hi; };
 
+static inline bool accu_score_all_overlaps(const struct signed_window observed[], unsigned visits,
+                                           struct signed_window reference)
+{
+    bool valid = visits != 0;
+    for (unsigned i = 0; i < visits; ++i)
+        valid &= accu_timing_overlaps(observed[i].lo, observed[i].hi, reference.lo, reference.hi);
+    return valid;
+}
+
 /* Check whether the median can fall inside the reference bracket. For an
    even number of visits, the middle two samples bound the median. */
 static inline bool accu_probe_median_overlaps(const struct signed_window observed[], unsigned visits,

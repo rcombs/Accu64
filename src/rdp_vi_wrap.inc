@@ -476,7 +476,7 @@ static bool valid_timing(unsigned work, unsigned layout)
             else if (i != CLEAR)
                 return false;
         }
-        if ((count && !accu_score_median_overlaps(deltas[i], count, band)))
+        if ((count && !accu_score_all_overlaps(deltas[i], count, band)))
             return false;
     }
     return true;

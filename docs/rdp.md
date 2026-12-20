@@ -159,7 +159,7 @@ python3 tools/check_rdp_late_fullsync.py report.bin --summary --json measurement
 The drained STATUS check scores FullSync `080` and TileSync `0A8`
 at 80 ms. The first raw IRQ poll reads STATUS before MI. It can
 straddle publication and retain the earlier STATUS value.
-The IRQ timing check compares the median FullSync bracket to the cold
+The IRQ timing check compares each FullSync bracket to the cold
 console range separately for each list. JSON includes both
 grades, signed END-to-IRQ deviations and the terminal
 CURRENT-to-IRQ interval. For version 1 packets, the original
@@ -2227,7 +2227,7 @@ Use `--report-only` to retain all observations from a failing engine.
 Ownership, signed timing and functional discrepancies are reported
 separately. Version 1 packets from the original three-workload ROM
 still decode against their original references.
-The ROM scores the median visible-minus-blank interval for each
+The ROM scores every visible-minus-blank interval for each
 workload and layout. It checks ownership and render witnesses on
 every visit.
 
@@ -2877,13 +2877,13 @@ For each arm, the latency bracket subtracts the latest possible
 END write from the earliest possible DP assertion at its lower end
 and uses the opposite endpoints at its upper end. The paired
 contrast subtracts the blank interval from the visible interval.
-The result is the median of four contrast midpoints, in quarter
-Count units so half-tick midpoints survive the median. Positive
+Each of the four contrast midpoints must pass independently.
+The result row uses quarter Count units. Positive
 values mean scanout delayed FullSync. The raw samples retain the
 register and Count brackets separately.
 [Raw report format](results.md#text)
 
-| ID | Launch halfline | Accepted visible minus blank median |
+| ID | Launch halfline | Accepted visible minus blank per pair |
 | --- | ---: | ---: |
 | 378 | 192 | +43,000 to +45,000 Count |
 | 379 | 416 | +30,250 to +32,250 Count |
@@ -6562,7 +6562,7 @@ python3 -B tools/check_rdp_rsp_offers.py report.bin \
 
 Use captures of the exact same ROM. Add `--report-only` to collect
 per-visit timing from an engine that misses the physical bands.
-The ROM checks the median of each set of reciprocal Count brackets
+The ROM checks every reciprocal Count bracket
 and checks ownership, backlog and data on every trial.
 [Console qualification](qualification/graphics-scheduling.md#incremental-rsp-end-offers-under-scanout)
 
@@ -6578,7 +6578,7 @@ profiles touch equal numbers of pixels and 8-byte words and distribute
 them across different numbers of scanlines.
 
 The ROM checks the command and surface hashes, guard words, offers
-and interrupt acknowledgments on every trial. It scores median
+and interrupt acknowledgments on every trial. It scores all
 producer and consumer brackets plus the paired image-read, Z, and
 interaction effects. Terminal CURRENT, raw MI.DP, and the interval
 between them have separate bands. `tools/check_rdp_rsp_offers.py`
@@ -6599,7 +6599,7 @@ The CPU records the four observed ENDs, BREAK, timed CURRENT
 cuts, terminal CURRENT, raw MI.DP, and both interrupt ACKs.
 The guest compares terminal CURRENT and raw DP in pairs with
 intersecting release and final-END brackets. It requires a
-positive visible-minus-closed change for a majority of visits
+positive visible-minus-closed change on every visit
 in each mode and at each halfline. The decoder retains the
 absolute brackets, matched signed contrasts, and how the image
 and Z effects change with scanout.
@@ -6961,7 +6961,7 @@ verify the completed list. The maximum permitted slot start lateness
 is 64 Count. Signed differences use the release bracket and each
 event's own bracket. In the immediate-BREAK context, SP-register
 sampling versus MI-mask sampling must stay within ±256 Count at
-SP and add +128–1,024 Count at DP in at least two of three repeats.
+SP and add +128–1,024 Count at DP in all three repeats.
 The report flags and retains every individual out-of-band pair.
 
 [Raw report format](results.md#text)
@@ -7029,7 +7029,7 @@ interval from ID 390 as a signed timing result in CP0 Count. Each
 trial subtracts the observed START bracket from the first accepted
 one-NOP prefix bracket. The lower endpoint is NOP lower minus
 START upper. The upper endpoint is NOP upper minus START lower.
-The result is the median of the three signed bracket midpoints.
+All three signed bracket midpoints must pass independently.
 The window is 120,000–132,000 Count.
 
 In a batch, ID 395 uses the existing ID 390 trials. Running ID 395
@@ -7249,9 +7249,11 @@ and VI position. The signed IRQ contrasts are LoadSync minus
 NOP, LoadBlock minus LoadSync, and COPY minus no draw at matched
 geometry. The outer bounds subtract opposite ends of the two
 sample brackets, so a difference that overlaps zero is unresolved
-at this polling cadence. The result row scores the mean midpoint
+at this polling cadence. The result row scores each midpoint
 of LoadBlock minus LoadSync at 2,048 bytes and 16 repetitions
-without drawing. The other timings remain individual observations.
+without drawing. IDs 1100, 1128 and 1129 report twice the Count
+midpoint to preserve half ticks. The other timings remain individual
+observations.
 
 ### Nonzero-DXT texture-load timing
 
@@ -7275,8 +7277,8 @@ The report keeps the END-acceptance bracket, terminal CURRENT
 and first raw MI.DP separate. DPC counters include TMEM before
 END and after the raw IRQ. Each matched pair reports signed
 LoadBlock-minus-LoadSync brackets for all three edges. The
-result row scores the 16 × 2,048-byte no-draw contrast at DXT
-512. ID 1100 remains the DXT=0 linear control.
+result row scores both orders of the 16 × 2,048-byte no-draw
+contrast at DXT 512. ID 1100 remains the DXT=0 linear control.
 [Console qualification](qualification/rdp-texture.md#nonzero-dxt-texture-load-timing)
 
 ### SetTextureImage width during LoadBlock
@@ -7299,7 +7301,7 @@ The report keeps separate Count brackets for END acceptance,
 CURRENT reaching END and raw MI.DP. It records the TMEM
 counter before END and after raw DP and publishes width 1
 minus width 32 brackets for each edge. The result row scores
-the mean midpoint of width 1's absolute raw DP brackets.
+each absolute raw DP bracket midpoint for width 1.
 [Console qualification](qualification/rdp-texture.md#settextureimage-width-during-loadblock)
 
 ### Width-one 4 KiB LoadBlock holdout

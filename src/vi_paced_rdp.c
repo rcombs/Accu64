@@ -366,8 +366,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
         }
     }
 
-    enum { BIAS = 1 << 25 };
-    uint32_t failed = 0, values[RDP_VI_REPEATS] = {0};
+    uint32_t failed = 0;
     for (unsigned trial = 0; trial < RDP_VI_REPEATS; ++trial) {
         struct rdp_vi_sample *pair = trace->trials[trial];
         for (unsigned i = 0; i < 2; ++i) {
@@ -380,15 +379,16 @@ static void paced_case(struct accu_result *result, unsigned phase)
         }
         if (failed)
             break;
-        values[trial] = BIAS + paced_latency2(&pair[1]) - paced_latency2(&pair[0]);
     }
-    if (failed)
+    if (failed) {
         accu_exact(result, failed, 0);
-    else {
-        /* TAS-Mini steady-state references in Count. */
-        struct rdp_vi_bounds bounds = accu_rdp_vi_bounds(phase);
-        int32_t contrast = accu_twice_median(values, RDP_VI_REPEATS) - BIAS * 2;
-        accu_timing(result, contrast, bounds.lower, bounds.upper);
+        return;
+    }
+    const struct rdp_vi_bounds bounds = accu_rdp_vi_bounds(phase);
+    for (unsigned trial = 0; trial < RDP_VI_REPEATS; ++trial) {
+        const struct rdp_vi_sample *pair = trace->trials[trial];
+        const int32_t contrast = paced_latency2(&pair[1]) - paced_latency2(&pair[0]);
+        accu_timing_check(result, 2 * contrast, bounds.lower, bounds.upper);
     }
 }
 
@@ -2579,7 +2579,6 @@ __attribute__((cold)) static void census_case(struct accu_result *result)
     census_work.cached[1] = census_cached[1];
     accu_after_cleanup(retain_census);
     unsigned failed = 0, measured = 0;
-    struct accu_result timing[YIELD_REPEATS] = {0};
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
         census_count = rep + 1;
         for (unsigned active = 0; active < CENSUS_CONTEXTS; ++active)
@@ -2610,17 +2609,11 @@ done:
         const struct census_run *const control = &census_work.runs[rep][CENSUS_RUN][CENSUS_MI_MASK];
         const struct census_delta sp = census_interval(sampled->sp, sampled->release, control->sp, control->release);
         const struct census_delta dp = census_interval(sampled->dp, sampled->release, control->dp, control->release);
-        const struct accu_result previous = accu_timing_checkpoint();
-        accu_timing_restore((struct accu_result){0});
         (void)(accu_timing_in_range(sp.lo, -256, 256) && accu_timing_in_range(sp.hi, -256, 256) &&
                accu_timing_in_range(dp.lo, 128, 1024) && accu_timing_in_range(dp.hi, 128, 1024));
-        timing[rep] = accu_timing_checkpoint();
-        accu_timing_restore(previous);
     }
-    if (measured < 2)
+    if (measured != YIELD_REPEATS)
         failed |= 1u << (CENSUS_MODES * CENSUS_RUN + CENSUS_SP);
-    else
-        (void)accu_timing_require(timing, measured, 2);
     accu_exact(result, failed, 0);
 }
 

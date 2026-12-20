@@ -164,11 +164,10 @@ def timing_issues(data, reference):
         if any(bracket is None for bracket in brackets):
             errors.append(f"{profile}: missing END to MI.DP bracket")
             continue
-        lows, highs = (sorted(ends) for ends in zip(*brackets, strict=True))
-        lo, hi = lows[(len(lows) - 1) // 2], highs[len(highs) // 2]
         a, b = reference[profile]
-        if lo > b or hi < a:
-            errors.append(f"{profile}: median END to MI.DP [{lo}, {hi}] outside [{a}, {b}]")
+        for n, (lo, hi) in enumerate(brackets):
+            if lo > b or hi < a:
+                errors.append(f"{profile}: visit {n} END to MI.DP [{lo}, {hi}] outside [{a}, {b}]")
     return errors
 
 

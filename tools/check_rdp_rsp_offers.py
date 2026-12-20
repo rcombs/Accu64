@@ -266,22 +266,6 @@ def compare_visibility(pairs, boots, errors):
     return results
 
 
-def median_misses(outliers):
-    groups = {}
-    for row in outliers:
-        key = tuple(row.get(name) for name in ("phase", "draw", "wrap", "visible", "metric"))
-        groups.setdefault(key, []).append(row)
-    misses = []
-    half = len({key[0] for key in AXES}) // 2
-    for visit in groups.values():
-        missing = any(row["observed"] is None for row in visit)
-        early = sum(row["observed"] is not None and row["observed"][1] < row["physical"][0] for row in visit)
-        late = sum(row["observed"] is not None and row["observed"][0] > row["physical"][1] for row in visit)
-        if missing or max(early, late) > half:
-            misses.extend(visit)
-    return misses
-
-
 def shaded_contrasts(rows):
     groups = {}
     for row in rows:
@@ -444,7 +428,6 @@ def main():
             data["visit_timing_outliers"] = {}
             for key in ("producer", "consumer", "scanout"):
                 data["visit_timing_outliers"][key] = errors[key]
-                errors[key] = median_misses(errors[key])
     print(json.dumps(data, indent=2))
     return bool(any(errors.values()) and not args.report_only)
 

@@ -245,13 +245,12 @@ out:
     /* Score one long no-draw contrast. Use both orderings and both edges
      * of each bracket. The remaining brackets and signed contrasts are
      * published independently, including the intermediate-size holdout. */
-    int32_t delta = 0;
     for (unsigned pass = 0; pass < PASSES; ++pass) {
         const struct load_trial *r = texture_load_runs[pass][SIZES - 1][REPEATS - 1][0];
         const struct bracket load = r[LOAD_BLOCK].edge[RAW_DP], sync = r[LOAD_SYNC].edge[RAW_DP];
-        delta += (int32_t)(load.lo + load.hi) - (int32_t)(sync.lo + sync.hi);
+        const int32_t delta2 = (int32_t)(load.lo + load.hi) - (int32_t)(sync.lo + sync.hi);
+        accu_timing_check(result, delta2, 2 * LOAD_MIN, 2 * LOAD_MAX);
     }
-    accu_timing(result, delta / (2 * PASSES), LOAD_MIN, LOAD_MAX);
 }
 
 static void emit_trial(const struct load_trial *r, unsigned id, unsigned pass, unsigned bytes, unsigned rep,
@@ -483,13 +482,12 @@ out:
 
     /* Measure the long no-draw DXT=512 case. All other contrasts and the
        two edges of every bracket are emitted independently. */
-    int32_t sum = 0;
     for (unsigned pass = 0; pass < PASSES; ++pass) {
         const struct dxt_trial *r = dxt_runs[pass][DXT_VALUES - 1][SIZES - 1][REPEATS - 1][0];
         const struct bracket sync = r[0].load.edge[RAW_DP], load = r[1].load.edge[RAW_DP];
-        sum += (int32_t)(load.lo + load.hi) - (int32_t)(sync.lo + sync.hi);
+        const int32_t delta2 = (int32_t)(load.lo + load.hi) - (int32_t)(sync.lo + sync.hi);
+        accu_timing_check(result, delta2, 2 * DXT_LOAD_MIN, 2 * DXT_LOAD_MAX);
     }
-    accu_timing(result, sum / (2 * PASSES), DXT_LOAD_MIN, DXT_LOAD_MAX);
 }
 
 static void emit_dxt(struct text_chunk *chunk, rdp_text_line emit)
@@ -612,7 +610,6 @@ __attribute__((cold)) void accu_rdp_texture_width(struct accu_result *result)
         return;
 
     uint32_t failed = 0;
-    int32_t sum = 0;
     for (unsigned pass = 0; pass < WIDTH_PASSES; ++pass) {
         struct width_trial *r = width_trace->runs[pass];
         for (unsigned i = 0; i < WIDTH_ARMS; ++i) {
@@ -642,8 +639,6 @@ __attribute__((cold)) void accu_rdp_texture_width(struct accu_result *result)
         if (r[WIDTH_1].list_hash != r[WIDTH_32].list_hash ||
             r[WIDTH_1].timed.load.end != r[WIDTH_32].timed.load.end)
             failed |= BAD_COMMANDS;
-        const struct bracket dpi = r[WIDTH_1].timed.load.edge[RAW_DP];
-        sum += (int32_t)(dpi.lo + dpi.hi);
     }
 out:
     data_cache_hit_writeback(width_trace->runs, sizeof width_trace->runs);
@@ -651,8 +646,12 @@ out:
     release_dxt(&state, failed);
     if (failed)
         accu_exact(result, failed, 0);
-    else
-        accu_timing(result, sum / (2 * WIDTH_PASSES), WIDTH_DP_MIN, WIDTH_DP_MAX);
+    else {
+        for (unsigned pass = 0; pass < WIDTH_PASSES; ++pass) {
+            const struct bracket dpi = width_trace->runs[pass][WIDTH_1].timed.load.edge[RAW_DP];
+            accu_timing_check(result, dpi.lo + dpi.hi, 2 * WIDTH_DP_MIN, 2 * WIDTH_DP_MAX);
+        }
+    }
 }
 
 static void emit_width(struct text_chunk *chunk, rdp_text_line emit)

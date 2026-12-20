@@ -270,11 +270,9 @@ def compare(data, reference, paired):
                 if any(v is None for v in observed) and metric != "pending_clear":
                     errors.append(f"{work} {layout} {metric}: missing timing bracket")
                     continue
-                measured = [v for v in observed if v is not None]
-                if measured:
-                    median = median_bracket(measured)
-                    if not overlaps(median, expected):
-                        errors.append(f"{work} {layout} {metric}: median {median} outside {expected}")
+                for n, interval in enumerate(observed):
+                    if interval is not None and not overlaps(interval, expected):
+                        errors.append(f"{work} {layout} {metric}: visit {n} {interval} outside {expected}")
     return errors
 
 
@@ -344,8 +342,11 @@ def blank_terminal_comparison(data, physical):
                 reference_intervals = [m["interval"] for v in visits for m in v["reference_matches"]]
                 expected = band(reference_intervals) if reference_intervals else None
                 median = median_bracket([v["measured"] for v in visits])
-                if expected is not None and all(v["reference_matches"] for v in visits) and not overlaps(median, expected):
-                    errors.append(f"{label}: median {median} outside {expected}")
+                for v in visits:
+                    if v["reference_matches"]:
+                        bounds = band([m["interval"] for m in v["reference_matches"]])
+                        if not overlaps(v["measured"], bounds):
+                            errors.append(f"{label}: visit {v['visit']} {v['measured']} outside {bounds}")
                 checks.append(dict(layout=layout, workloads=workloads, visits=visits, median=median,
                                    reference_band=expected, signed_count=diff(median, expected) if expected else None))
     return checks, errors

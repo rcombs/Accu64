@@ -349,7 +349,7 @@ static unsigned score(void)
                                                            (int32_t)full->irq.hi - (int32_t)full->offer.lo};
         }
     for (unsigned profile = 0; profile < PROFILES; ++profile)
-        if (!accu_score_median_overlaps(timing[profile], VISITS, bands[profile]))
+        if (!accu_score_all_overlaps(timing[profile], VISITS, bands[profile]))
             failed |= BAD_TIMING;
     return failed;
 }
