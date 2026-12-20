@@ -3499,3 +3499,55 @@ unmodified sample for each independent launch. Use
 `python3 tools/check_sp_inpage_read_visibility.py raw.bin` for the
 per-polarity apertures, or add `--json` for every sample and bracket.
 [Console qualification](qualification/rsp-dma.md#brv1-one-shot-data-and-busy-on-the-320-byte-read)
+
+## CPU posted writes before RSP SIG0
+
+PSO1 (#2487) measures a CPU `SET_SIG0` write while a DMA-free RSP
+program is already executing. The CPU launches the resident program
+after acquiring one of six Count half-cycle phases. It executes a
+warmed instruction runway and then one fixed eight-slot prefix
+before the final SP_STATUS store. The prefix holds NOPs, same-value
+VI_WIDTH stores, or stores to distinct uncached RDRAM words. The
+matrix uses 2, 4 and 8 stores and reverses the four-VI/four-RDRAM
+mix. Every prefix is right-aligned. The all-NOP visit is the
+same-address control for all three lengths. The no-signal and
+already-set visits establish both ends of the observation range.
+
+The RSP stores 128 raw STATUS reads to successively addressed DMEM
+words using an unrolled scalar program. The CPU keeps its Count
+stamps in registers until the observation window closes. Within that
+window, the CPU's only device accesses are the release and the
+scheduled writes. The release, prefix and post-store stamps retain
+CPU issue time separately from the first RSP sample with SIG0 set.
+The sample sequence bounds the visible transition to two successive
+reads. The exact latch clock within that interval remains unresolved.
+
+VI crosses a field with an empty vertical window before stopping.
+The test keeps CPU interrupts masked, preserves the SP local banks
+and video state, and checks for quiescent DMA and unchanged interrupt
+state during sampling. RI and the other device registers are
+sampled outside the timed window. The fixed CPU image and RSP
+observer reside in their test overlay and run from known scratch
+addresses.
+
+RSP COP0 STATUS and the SIG0 write masks are defined in the RSP
+programming guide. The processor manual describes the CPU write buffer
+and the half-rate Count clock. The cross-processor signal timing is
+measured on the console. [RSP Programmer's Guide, Tables 4-1 through 4-3](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+· [VR4300 User's Manual, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120)
+· [VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM checks the warm launch and NOP spans, the observed SIG0
+transition, and same-phase contrasts for CPU issue and RSP visibility.
+RAM routes with variable service delays use lower bounds. The summary
+result combines the two units as signed parts per million of the
+applicable bound. The decoder preserves CPU clocks and RSP sample
+indices as separate quantities.
+
+[Original-console qualification](qualification/rsp-execution.md#pso1-cpu-posted-writes-before-rsp-sig0)
+
+```sh
+# USB: RUN 2487, then RAW 2487.
+python3 -B tools/scope_mailbox.py select accu64.z64 pso1.z64 2487 0
+python3 -B tools/check_rsp_posted_signal.py cold-a/raw.bin cold-b/raw.bin
+```

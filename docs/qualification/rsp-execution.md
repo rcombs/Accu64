@@ -2268,3 +2268,64 @@ The integrated ROM from `29a686f1`, SHA-256
 passes 1,338 rows in cold Default and same-boot warm ALL,
 with 263 expected skips and zero inherited verdict changes.
 The host suite ran 166 tests with nine optional optical skips.
+
+## PSO1 CPU posted writes before RSP SIG0
+
+Two original NTSC SummerCart64 cold boots of #2487 pass all 132
+visits and the in-ROM timing checks. The complete Default path
+takes 96.174 ms from USB RUN to test end, and the warm
+PSO1 → MPT1 (#2468) → PSO1 sequence passes all three rows.
+The CPU code is copied
+to `0x801a6000`, ends each posted train with the same SP_STATUS
+store at `0x801a6428`, and opens the prefix 155 CPU clocks from
+the release stamp. The RSP observer begins at IMEM `0x080` and
+stores the 128 STATUS replies beginning at DMEM `0x100`. The eight
+candidate RDRAM store addresses are `0x1b1000` through `0x1b1070`
+at intervals of 16 bytes. Phase labels cover both CPU Count halves
+and all six launch residues before SP release.
+
+The all-NOP prefix takes 10 CPU clocks including the final store and
+first post-store stamp. It first sees SIG0 at zero-based RSP sample
+26 on both boots. The no-signal visits stay clear and the already-set
+visits see SIG0 in every sample. All initial, terminal, RDRAM and
+DMEM guards pass.
+
+| Prefix | CPU issue minus NOP, clocks | First SIG0 minus NOP, RSP samples |
+| --- | ---: | ---: |
+| Two VI writes | 0 | +3…+4 |
+| Four VI writes | +1…+2 | +7 |
+| Eight VI writes | +39…+40 | +13 |
+| Two RDRAM writes | 0 | +7 |
+| Four RDRAM writes | +1…+2 | +12 |
+| Eight RDRAM writes | +71…+137 | +22…+33 |
+| Four VI, then four RDRAM | +39…+40 | +18…+31 |
+| Four RDRAM, then four VI | +71…+149 | +18…+31 |
+
+Two preceding stores can move the RSP's first observation even when
+the CPU closes the issue bracket at the same time. This observation
+comes from the RSP's own STATUS reads with no CPU readback to order
+the write. The matrix retains both launch brackets, the complete
+sample sequence, and the RI state on each side of the timed window.
+The RSP sample stream quantizes visibility and leaves the exact
+peripheral commit cycle open.
+
+RAM-first minus VI-first adds +31…+108 CPU clocks on cold A and
++31…+109 on cold B. The first SIG0 sample contrast spans −13…+13
+on A and 0…+13 on B. The slower RAM visits are preserved separately.
+The grade bounds the stable VI issue contrast and allows a sample of
+uncertainty around the four- and eight-VI visibility edges. It checks
+the two-RAM issue span and uses lower bounds for the variable RAM
+routes. Raw issue clocks and RSP sample indices remain separate
+from the normalized timing result.
+
+Both pinned emulators complete 132/132 visits and pass the functional
+guards. Each shows zero RSP sample shift after the two-VI and
+four-VI prefixes in the scored ROM. Their timing grades retain the
+measured discrepancies. The native reference lock is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+
+The archive
+`runs/9c9469712d9345b8b804bbc162005cb88be637d8179faad98a48d23e1b32775d`
+contains the exact ROM, decoder, raw packets, signed contrasts, and
+addressed handoff revision
+`fd809cc8843a925f28ecca5f7749ab5369bb540f9c23ff5a8cd36d1993e5ff51`.
