@@ -2538,10 +2538,11 @@ The 96 visits cover both CPU halves in reciprocal order.
 They keep refresh enabled, wait on a rising RI bank edge
 after code and tag preparation, and stop VI after crossing
 a field with an empty window. The ROM checks that other DMA
-is idle. It scores enclosing CPU clocks and the signed slot,
-successor and copy differences with overlapping RI opening
-brackets. A timed-out edge retains diagnostic stamps with an
-unanchored fixture flag.
+is idle. It scores enclosing CPU clocks and signed contrasts
+with overlapping RI opening brackets. At +28 it also requires
+exactly one Count between the architectural slot value and the
+successor stamp. A timed-out edge retains diagnostic stamps
+with an unanchored fixture flag.
 
 The processor manual describes the instruction-cache miss
 interlock and the 32-byte refill, as well as the CP0 Count
