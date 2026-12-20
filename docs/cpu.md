@@ -2856,6 +2856,43 @@ python3 -B tools/check_dirty_walk_recurrence.py --check --rows mailbox.bin
 
 [Original-console calibration](qualification/cpu.md#dwr1-dirty-refill-and-cold-pointer-recurrence)
 
+## Dirty pointer walk across a VI line edge
+
+**#2449 DLC1** executes three iterations of DWR1's 61-slot body at
+shift zero. All four cache modes use the same warmed instruction
+addresses, including SW at `0x801a6674` and its LW B successor at
+`0x801a6688`. The test keeps the original address placements, tag
+checks, hot spill and backing-data witnesses. H_START is zero and
+RDRAM refresh remains enabled.
+
+`RUN 2449 00000001` moves the opening in 12-Count increments before
+half-line 194. The sweep has a no-crossing control, both CP0 Count
+halves, reciprocal mode and window order, and passing and empty
+vertical windows. Count triplets measure the body. An ordered stamp
+and an independent beam sample follow the body. When the body has
+already crossed the target line, the decoder estimates its edge from
+the neighboring observed line brackets, with one Count of rounding
+allowance. Default retains three age settings, both Count halves and
+the passing vertical window. Each setting has its own matched
+half-line so the profile fits within a few fields.
+
+The ROM checks the exact resident span, the no-crossing durations
+and the signed waits at two crossing apertures. The decoder also
+reports added wait for each mode and the signed difference of
+differences. These are whole-prefix comparisons. They constrain the
+first aperture that changes for each mode, with the individual
+memory operation within that prefix still unresolved. The CPU
+interlocks and dirty write buffer are described in the
+[VR4300 User's Manual §§4.6.5–7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106)
+and [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dlc1.z64 2449 1
+python3 -B tools/check_dirty_walk_line.py --check --rows mailbox.bin
+```
+
+[Original-console calibration](qualification/cpu.md#dlc1-dirty-walk-across-a-vi-line-edge)
+
 ## Dense word stores and VI origin
 
 **#2448 DWO1** keeps DWS1's cached stores at physical `0x406000`

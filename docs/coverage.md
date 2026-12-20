@@ -186,6 +186,7 @@ until it has been run under those conditions.
 | 2446 | [First dirty pair history](qualification/cpu.md#fdh1-first-dirty-pair-history) | Fixed SW and LW PCs, separate store and pair cuts, one- and two-iteration comparisons, and crossed RDRAM primer and VI history |
 | 2447 | [Dirty refill and cold pointer recurrence](qualification/cpu.md#dwr1-dirty-refill-and-cold-pointer-recurrence) | Matched prefix timing at two loop periods, two SW phases, and independent dirty and cold-walk controls |
 | 2448 | [Dense word stores and VI origin](qualification/cpu.md#dwo1-dense-word-stores-and-vi-origin) | Three video origins with fixed dirty cache operands, phase-matched closed and visible windows, and separate issue and drain stamps |
+| 2449 | [Dirty pointer walk across a VI line edge](qualification/cpu.md#dlc1-dirty-walk-across-a-vi-line-edge) | Three fixed-layout iterations, both Count halves, and separate signed resident, walk-only, dirty-only and combined waits for a line crossing |
 
 The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
 integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations
