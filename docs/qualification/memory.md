@@ -4165,3 +4165,76 @@ skips and zero failures, preserving every previous verdict. The
 `2442 2460 2438 2448` replay passes all four entries. The host suite
 reports 180 checks with ten optional skips. The combined release
 includes the [DWO1 compact aperture adjustment](cpu.md#dwo1-compact-late-dense-opening).
+
+## PCS1 PI cartridge page separation
+
+[PCS1 (#2463)](../memory.md#pcs1-pi-cartridge-page-separation) passes all
+222 visits on each of two independent NTSC direct SummerCart64 cold
+boots. Each boot has 180 offset pairs with the same issue phase and
+intersecting refresh-edge-relative opening brackets. All 222 openings
+also match across boots. The 36-visit Default profile takes 99.052 ms
+from USB dispatch to test end, including setup and cleanup.
+
+The cartridge starts are `0x1006c800`, `0x1006c880`, and `0x1006c980`.
+The destination, same-page primer and PBD1 WR_LEN PC are `0x1e8800`,
+`0x1e8ff0`, and `0x801ea17c`. VI stays stopped. Both final packets
+retain valid payload and guard words, terminal cursors, PI delivery
+and ACK. Repeated quiet samples use nominal RI ages 512, 1536 and
+2880 Count. The 780-visit PBD1 parameter-1 holdout on the same build
+passes with its original version 2 layout, priors and timing bounds.
+
+All entries in the timing columns are paired signed CP0 Count
+intervals across both physical boots. The bracket arithmetic uses
+the actual opening and raw Cause endpoints for each visit.
+
+| Bytes | Pages at 0 / 0x80 / 0x180 | 0x80 − 0 | 0x180 − 0 | 0x180 − 0x80 |
+| --- | ---: | ---: | ---: | ---: |
+| 128 | 1 / 1 / 1 | −6…+6 | −6…+6 | −6…+6 |
+| 256 | 1 / 1 / 2 | −6…+6 | +54…+66 | +54…+66 |
+| 512 | 1 / 2 / 2 | +54…+66 | +54…+66 | −6…+6 |
+| 1,168 | 3 / 3 / 4 | −6…+6 | +58…+70 | +58…+70 |
+| 4,096 | 8 / 9 / 9 | +54…+66 | +54…+74 | −6…+14 |
+
+The aligned 4 KiB quiet IRQ bracket is 36,448–36,454 Count for every
+repeat. The two nine-page placements generally give 36,508–36,514.
+The earliest `0x180` opening includes one +4 and one +8 Count repeat.
+Later openings give the same bracket for the two nine-page placements.
+The endpoint RI snapshots are retained without inferring a count of
+refresh collisions from their bank bits.
+
+Independent CART_ADDR samples in the 4 KiB transfer separate reaching
+the first boundary from advancing beyond it.
+
+| Source offset | Bytes to boundary | Reaches boundary (Count) | First word beyond (Count) |
+| --- | ---: | ---: | ---: |
+| 0 | 512 | 4,516–4,562 | 4,613–4,657 |
+| 0x80 | 384 | 3,393–3,437 | 3,488–3,535 |
+| 0x180 | 128 | 1,143–1,189 | 1,241–1,287 |
+
+The sealed Ares stack under lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+matches each of the 222 openings against both console boots. Its
+4 KiB shifted-minus-aligned bracket is +478…+490 Count, and the
+1,168-byte same-page-count `0x80` contrast is +358…+370. The two
+native stacks pass the payload, cursor, and IRQ guards. Mupen's RI
+bank bit is static, so the packet retains all 222 visit intervals
+without a hardware phase match. Its raw 4 KiB intervals add 60 Count
+for either shifted arm.
+
+The scoped ROM SHA-256 is
+`721a265ad5c77f8c8c205e66cb7adfc3b044dda18a5c23a52558f71f957ec464`.
+The two physical packet hashes are
+`f72fab6c8be9350a85071ba9db5c37c0ad6d821f8c25e43760e3f4ea909ae0e2`
+and `99c8b40261e2050383b65a96edbb5f002c6cf77df0a0af624ad1e168e924b726`.
+The [PBD1 holdout](#pbd1-pi-setup-full-buffer-service-and-final-drain),
+native receipts, raw repeats, and exact addressed request
+`46bb3ee2b5ad9879e290161bc2ee64e84e7ecdc02490fd45153128c8b1127b23`
+are preserved in
+`Accu64Validation/runs/721a265ad5c77f8c8c205e66cb7adfc3b044dda18a5c23a52558f71f957ec464/`.
+
+Final candidate ROM
+`55793c11db210455cb7ef17310f9230c444f5d1c1051c6348fc50c17b7988c4f`
+passes cold Default and warm ALL with 1,438 rows and 257 expected
+skips in each batch. PCS1 adds the only new verdict. The reordered
+`2436 2463 2453 1599` replay passes all four timing rows. Host checks
+ran 181 tests with ten optional skips.
