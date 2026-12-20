@@ -77,6 +77,14 @@ static void sync_bus(void)
     __asm__ volatile("sync" ::: "memory");
 }
 
+/* Hold the event and write brackets at the same D-cache indices for
+   all workload, layout and visit orders. The packet is archival only. */
+enum { WRAP_LIVE_OFFSET = 0x20400 };
+#define WRAP_LIVE (*(struct trial *)(ACCU_SCRATCH(probe_packet) + WRAP_LIVE_OFFSET))
+_Static_assert(sizeof report <= WRAP_LIVE_OFFSET &&
+               WRAP_LIVE_OFFSET + sizeof(struct trial) <= ACCU_probe_packet_BYTES,
+               "Independent polling row after the VWR1 packet");
+
 static void wait_until(uint32_t epoch, uint32_t offset)
 {
     while (TICKS_READ() - epoch < offset) {}
@@ -307,7 +315,7 @@ static struct state sample(uint32_t epoch)
     return s;
 }
 
-static void offer(struct trial *r, unsigned slot, volatile uint32_t *reg, uint32_t value)
+static inline __attribute__((always_inline)) void offer(struct trial *r, unsigned slot, volatile uint32_t *reg, uint32_t value)
 {
     wait_until(r->epoch, deadlines[slot]);
     r->write[slot].lo = TICKS_READ() - r->epoch;
@@ -375,7 +383,13 @@ static void trial(struct trial *r, unsigned workload, bool wrap, bool visible)
     r->upper_hash = hash(UncachedAddr(arena.upper), upper_words * 2);
     r->lower_hash = hash(UncachedAddr(next_words), lower_words * 2);
     r->texture_hash = hash(UncachedAddr(arena.texture), 2 * TILE_TEXELS);
-    if (!settle_video(r, visible) || !prime() || !align(r)) {
+    if (!settle_video(r, visible) || !prime()) {
+        r->errors |= 1;
+        return;
+    }
+    for (unsigned offset = 0; offset < sizeof *r; offset += 16)
+        (void)*(volatile const uint32_t *)((const uint8_t *)r + offset);
+    if (!align(r)) {
         r->errors |= 1;
         return;
     }
@@ -570,10 +584,10 @@ static void test(struct accu_result *result)
     if (report.tv != TV_NTSC || !prepare_ai() || !quiet() || !configure_video()) {
         report.setup = 1;
     } else {
-        struct trial warmup = {0};
-        trial(&warmup, DRAW, false, false);
-        if (warmup.errors) {
-            report.trials[0][DRAW][LINEAR][0] = warmup;
+        WRAP_LIVE = (struct trial){0};
+        trial(&WRAP_LIVE, DRAW, false, false);
+        if (WRAP_LIVE.errors) {
+            report.trials[0][DRAW][LINEAR][0] = WRAP_LIVE;
             report.setup = 3;
             goto export;
         }
@@ -581,9 +595,10 @@ static void test(struct accu_result *result)
             for (unsigned slot = 0; slot < WORKLOADS * LAYOUTS * VIDEOS; ++slot) {
                 const unsigned index = (visit & 1) ? WORKLOADS * LAYOUTS * VIDEOS - 1 - slot : slot;
                 const unsigned workload = index / 4, layout = (index >> 1) & 1, visible = index & 1;
-                struct trial *const r = &report.trials[visit][workload][layout][visible];
-                r->sequence = ++report.attempted;
+                struct trial *const r = &WRAP_LIVE;
+                *r = (struct trial){.sequence = ++report.attempted};
                 trial(r, workload, layout == WRAP, visible);
+                report.trials[visit][workload][layout][visible] = *r;
                 if (r->errors) {
                     report.setup = 2;
                     goto export;

@@ -134,6 +134,19 @@ static void program_video(const uint32_t regs[VI_REGS])
     fence();
 }
 
+/* Polling into packet rows directly moves the live events across all
+   D-cache indices. Keep the schedule beside a single warmed row and
+   publish the packet copy only after the devices settle. */
+struct offers_live {
+    struct trial row;
+    uint32_t cuts[CUTS];
+};
+enum { OFFERS_LIVE_OFFSET = 0x20400 };
+#define OFFERS_LIVE (*(struct offers_live *)(ACCU_SCRATCH(probe_packet) + OFFERS_LIVE_OFFSET))
+_Static_assert(sizeof report <= OFFERS_LIVE_OFFSET &&
+               OFFERS_LIVE_OFFSET + sizeof(struct offers_live) <= ACCU_probe_packet_BYTES,
+               "Independent polling row after the ROF1 packet");
+
 static bool wait_line(unsigned line)
 {
     const uint32_t start = TICKS_READ();
@@ -334,7 +347,7 @@ __attribute__((noinline)) static bool observe_work(struct trial *r, uint32_t suc
                              s.current <= end && !(s.status & PENDING);
         observed(&r->event[PROMOTION], entered, &previous, &s);
         observed(&r->event[TERMINAL], s.end == end && s.current == end, &previous, &s);
-        if (cut < CUTS && s.count.lo >= checkpoints[cut])
+        if (cut < CUTS && s.count.lo >= OFFERS_LIVE.cuts[cut])
             r->cuts[cut++] = s;
         if (cut == CUTS && r->event[BREAK_EDGE].first.count.hi && r->event[DP_EDGE].first.count.hi &&
                 s.current == end && s.end == end && !(s.status & (BUSY | FREEZE))) {
@@ -402,6 +415,9 @@ static void trial(struct trial *r, unsigned phase, bool visible, bool wrap, bool
         return;
     }
     load_producer(r, successor);
+    memcpy(OFFERS_LIVE.cuts, checkpoints, sizeof checkpoints);
+    for (unsigned offset = 0; offset < sizeof OFFERS_LIVE; offset += 16)
+        (void)*(volatile const uint32_t *)((const uint8_t *)&OFFERS_LIVE + offset);
     if (!align(r)) {
         r->errors |= BAD_BEAM;
         return;
@@ -741,9 +757,10 @@ static void test(struct accu_result *result)
                 const unsigned index = visit & 1 ? PHASES * 8 - 1 - j : j;
                 const unsigned line = index >> 3, draw = (index >> 2) & 1;
                 const unsigned wrap = (index >> 1) & 1, visible = index & 1;
-                struct trial *const r = &report.rows[visit][line][draw][wrap][visible];
-                r->sequence = report.completed + 1;
+                struct trial *const r = &OFFERS_LIVE.row;
+                *r = (struct trial){.sequence = report.completed + 1};
                 trial(r, phases[line], visible, wrap, draw, depth_words);
+                report.rows[visit][line][draw][wrap][visible] = *r;
                 if (r->errors) {
                     report.setup = r->errors;
                     goto finish;
