@@ -3554,7 +3554,7 @@ interlock from a stall or a loaded-data dependency. The cold-minus-warm
 control subtracts ordinary issue time and the ALU path controls
 for the lead alone. The earlier one-shot LRS1 result predicts
 3, 2, 1, 0 and 0 extra CPU clocks as the gap grows. The visible
-window spans horizontal positions 108–236. It closes before the cold
+window spans horizontal positions 108–264. It closes before the cold
 demand so that late scanout traffic cannot mask the recovery cost.
 Both phases must have intersecting beam openings in each quartet.
 The ROM checks every lead and recovery interval in the scheduled
@@ -3582,7 +3582,8 @@ The third crosses the 2 MiB boundary while matching the original origin's
 low 21 bits. All three match in the low 16 bits. The comparison describes
 these physical placements and leaves the internal bank selection open.
 
-A read late in the preceding line uses either the warmed cached alias or
+A common uncached read establishes the primer page 128 Count
+before the selected precursor. That precursor uses either the warmed cached alias or
 the uncached alias of `0x1bc700`. An independent two-Count shift changes
 the post-edge primer gate while the cached demand keeps its original gate.
 The packet captures both read brackets, the beam edge, and the actual

@@ -196,7 +196,7 @@ static bool rht_prefix(unsigned mode, uint32_t video[14])
         return false;
     if (mode != RHT_VISIBLE)
         return true;
-    const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 236;
+    const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 264;
     rht_vi[9] = prefix;
     video[9] = rht_vi[9];
     return video[9] == prefix;

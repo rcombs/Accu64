@@ -260,7 +260,19 @@
        observer's prior sample in t3–t5 across the one-shot read. */
     li      $t9,LRS_DEMAND+LRS_PRIME
     lw      $fp,0($t9)
+    /* Warm every live line and establish the primer page even when
+       the selected precursor hits the cached alias. No report access
+       can evict these lines before the end of the demand. */
     lw      $t6,RPB_POST_AGE($a1)
+    lw      $t6,RPB_PRE_ADDR($a1)
+    lw      $t6,RHT_PRIME+8($a1)
+    addiu   $t9,$t5,RPB_PRE_AGE-128
+20: mfc0    $t6,$9
+    subu    $t6,$t6,$t9
+    bltz    $t6,20b
+     nop
+    li      $t9,0xa0000000+(LRS_DEMAND & 0x1fffffff)+LRS_PRIME
+    lw      $t6,0($t9)
     addiu   $t9,$t5,RPB_PRE_AGE
 21: mfc0    $t6,$9
     subu    $t6,$t6,$t9
