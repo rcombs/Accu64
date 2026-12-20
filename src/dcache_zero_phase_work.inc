@@ -1,4 +1,7 @@
 #include "../tests/dcache_zero_phase/layout.h"
+#ifdef ZERO_FIRST_STORE_COMPARE
+#include "rdram_fixtures.h"
+#endif
 
     .set noreorder
     .text
@@ -28,8 +31,14 @@ zero_phase_work:
 
     /* Warm the full launch and store instruction sequence before staging
      * data. The 64 data indices are the same in every state. */
+#ifdef ZERO_FIRST_STORE_COMPARE
+    li      $t0,ACCU_SCRATCH_BASE+OHC_CODE_OFFSET
+    addiu   $t1,$t0,.Lwarm_end-zero_phase_work
+    addiu   $t0,$t0,.Llaunch-zero_phase_work
+#else
     la      $t0,.Llaunch
     la      $t1,.Lwarm_end
+#endif
 .Lwarm:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -252,3 +261,8 @@ zero_phase_work:
     .balign 32
 .Lwarm_end:
     .end zero_phase_work
+#ifdef ZERO_FIRST_STORE_COMPARE
+    .org    zero_phase_work + OHC_CODE_BYTES, 0
+    .globl  accu_dcache_zero_overlong_end
+accu_dcache_zero_overlong_end:
+#endif

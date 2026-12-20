@@ -993,12 +993,15 @@ before the programmed vertical onset.
 [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
-**#2417** runs OHC7 in NTSC Default. It compares clean cuts from
-+984 to +1,012 Count, including +992 at halfline 384, and grades the
-largest excess across intersecting opening brackets. The dirty and warm
-controls run in the same field at halflines 440 and 496. The
-closed and 812 gates repeat in reciprocal order. The full
-sweep also measures both sides of the nominal line end.
+**#2417** runs OHC9 in NTSC Default. It arms the VI compare for
+each halfline with VI as the only MI source driving Cause.IP2.
+A register-only poll brackets the compare before the first-store
+sampler. Clean cuts use ages from +996 to +1,016 Count, and the
+ROM grades the largest matched excess against +16…+32 Count.
+The dirty and warm controls run in the same field at halflines
+440 and 496. The closed and 812 gates repeat in reciprocal order.
+The full sweep uses beam polling and measures both sides of the
+nominal line end.
 Send `RUN 2417`, then
 `RAW 2417` to retrieve the compact packet.
 

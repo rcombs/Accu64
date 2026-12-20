@@ -8,6 +8,11 @@
     mfc0    $t4,$9
     lw      $v1,16($s2)
     andi    $t1,$v1,0x3fe
+#ifdef ZERO_FIRST_STORE_COMPARE
+    xor     $t1,$t1,$a3
+    beqz    $t1,.Lcompare_arm
+     nop
+#else
 #ifdef ZERO_FIRST_STORE
     xor     $t1,$t1,$a2
 #else
@@ -22,6 +27,7 @@
 #endif
     beqz    $t1,.Ledge
      nop
+#endif
 .Lnext:
     move    $s5,$v1
     subu    $t1,$t4,$t0
@@ -30,8 +36,33 @@
      move   $s4,$t4
     b       .Lreturn
      li     $v0,1
+#ifdef ZERO_FIRST_STORE_COMPARE
+.Lcompare_arm:
+    /* Establish the previous halfline with the beam, then hold the
+     * observation in Cause until the programmed VI compare arrives. */
+    move    $s5,$v1
+    mfc0    $t1,$13
+    andi    $t1,$t1,0x400
+    bnez    $t1,.Lreturn
+     li     $v0,1
+    mfc0    $s4,$9
+.Lcompare_poll:
+    mfc0    $t4,$9
+    mfc0    $t1,$13
+    andi    $t1,$t1,0x400
+    bnez    $t1,.Ledge
+     subu   $t1,$t4,$t0
+    sltu    $t1,$t1,$t9
+    bnez    $t1,.Lcompare_poll
+     move   $s4,$t4
+    b       .Lreturn
+     li     $v0,1
+#endif
 .Ledge:
     mfc0    $t5,$9
+#ifdef ZERO_FIRST_STORE_COMPARE
+    lw      $v1,16($s2)
+#endif
     sw      $s4,EDGE_LO($s1)
     sw      $t5,EDGE_HI($s1)
     sw      $s5,PREVIOUS($s1)

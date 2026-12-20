@@ -33,6 +33,9 @@ COMPACT_SWEEP = ((256, "clean", 984), (280, "clean", 988), (304, "clean", 996), 
 COMPACT_SHOULDERS = ((256, "clean", 984), (280, "clean", 988), (304, "clean", 984), (328, "clean", 1000),
                      (352, "clean", 984), (384, "clean", 992), (412, "clean", 984), (440, "dirty", 472),
                      (468, "clean", 1012), (496, "warm", 232))
+COMPACT_COMPARE = ((256, "clean", 998), (280, "clean", 1002), (304, "clean", 996), (328, "clean", 1008),
+                   (352, "clean", 1004), (384, "clean", 1008), (412, "clean", 998), (440, "dirty", 472),
+                   (468, "clean", 1016), (496, "warm", 232))
 LAYOUTS = {
     b"ZFS1": (GATES, DELAYS, struct.Struct(">23I")),
     b"OHS1": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">29I")),
@@ -47,6 +50,7 @@ LAYOUTS = {
     b"OHC6": (COMPACT_GATES, (), struct.Struct(">33I")),
     b"OHC7": (COMPACT_PAIR, (), struct.Struct(">33I")),
     b"OHC8": (COMPACT_PAIR, (), struct.Struct(">33I")),
+    b"OHC9": (COMPACT_PAIR, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -59,7 +63,9 @@ def decode(raw):
     onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4", b"OHS5")
     compact = raw[:3] == b"OHC"
     reset = raw[:4] in (b"OHS3", b"OHS4", b"OHS5") or compact
-    if raw[:4] == b"OHC8":
+    if raw[:4] == b"OHC9":
+        cuts = COMPACT_COMPARE
+    elif raw[:4] == b"OHC8":
         cuts = COMPACT_SHOULDERS
     elif raw[:4] in (b"OHC6", b"OHC7"):
         cuts = COMPACT_SWEEP
@@ -92,6 +98,8 @@ def decode(raw):
     for (visit, sample_line, gate, state, delay), words in zip(
             cases, record.iter_unpack(raw[HEADER.size:]), strict=True):
         row = decode_row(words[:22], visit, gate, state, delay, gates[gate], line=sample_line)
+        if raw[:4] == b"OHC9" and elapsed(row["edge"][1], row["edge"][0]) > 16:
+            raise ValueError(f"{visit}/{gate}/{sample_line}: invalid VI compare bracket")
         first_stamp, start = words[22], row["count"][0]
         first = elapsed(first_stamp, start)
         if words[7] != (sample_line if onset or compact else 0) or not 0 < first < row["first_eight"]:
@@ -187,10 +195,12 @@ def timing_issues(report, refs):
                 issues.append(f"{row['visit']}/{row['mode']}/{row['state']}/{row['deadline']}: "
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
-            sweep = COMPACT_SHOULDERS if report.get("magic") == "OHC8" else COMPACT_SWEEP
+            magic = report.get("magic")
+            sweep = {"OHC8": COMPACT_SHOULDERS, "OHC9": COMPACT_COMPARE}.get(magic, COMPACT_SWEEP)
             compact_cuts = [cut for cut in sweep if cut[1] == "clean" and cut[0] != 384]
             compact_cuts.append(COMPACT_PHASES[0])
-            for line, age, low, high in ((384, 992, 16, 27), (38, 992, -1, 1), (40, 992, -1, 1)):
+            settled_age = next(age for line, _, age in sweep if line == 384)
+            for line, age, low, high in ((384, settled_age, 16, 27), (38, 992, -1, 1), (40, 992, -1, 1)):
                 groups = visits(report, line)
                 if not groups:
                     continue
