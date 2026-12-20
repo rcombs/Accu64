@@ -5151,3 +5151,78 @@ skips per batch and no changes in existing verdicts. Host validation ran
 181 checks with ten optional skips.
 The reordered replay `2457 2461 2437 2456` passed all four timing
 verdicts.
+
+## IRP1 sequential I-cache index restart and page history
+
+[IRP1](../cpu.md#sequential-restart-after-index-invalidate-i) separates
+a single Index Invalidate I from the steady #1524 loop. The independent
+follower line stayed valid. On both calibration boots the executing line
+was valid after a self invalidate at offsets 12 and 20, and invalid
+after offsets 24 and 28. The transition lies between two and one words
+remaining in the line. The last two offsets finish through the hot
+follower at the disjoint CACHE cost.
+
+| CACHE slot | Same-page self, CPU clocks | Other-page self, CPU clocks | Self TagLo on return |
+| ---: | ---: | ---: | --- |
+| 12 | 63–64 | 71 | Valid |
+| 20 | 63 | 70–71 | Valid |
+| 24 | 20 | 20 | Invalid |
+| 28 | 20 | 20 | Invalid |
+
+The ALU sham takes 15 clocks and the disjoint Index Invalidate takes 20.
+After subtracting the disjoint control, the same-page early restart
+adds 43–44 clocks and the other-page restart adds 50–51. The same-to-other
+page contrast is 7–8 clocks on matched helper openings. Both stopped
+controls retain the closed-H results. The data resolves the refill
+decision at these instruction positions and leaves internal fetch and
+retirement overlap unobserved.
+
+With the ERET mirror, the cached alias preserves the direct early
+restart bands. The uncached alias puts both final data primes in the
+71-clock early restart band. Its separately timed redirect takes
+22–23 Count after the helper-page prime and 19 after the ERET-page
+prime, versus 2–3 Count from the cached alias. The ERET address is
+independent of the helper and lies in the other prime's 2 KiB page.
+These discriminator results track the row selected by the final
+uncached opcode fetch on this physical address pair.
+
+The two final direct-SC64 packets each pass all 576 visits.
+The helper intervals agree in all 573 cross-boot comparisons with
+intersecting RI ages and matching measured CPU opening phase.
+The original #1524 holdout passes all 48 arms. The matched disjoint
+and self loops retain 2,300 and 2,322 Count. The 192-visit Default
+scope also passes, and its USB preflight takes 174.1 ms including
+overlay dispatch, setup, cleanup and grading.
+
+The exact handoff builds each complete 576 visits. Ares
+`fd12088368f0623d67631193a854f3b8eb9c21eb` gets the tag cutoff
+in every arm. At byte offset 24 it leaves the line invalid and
+takes 16 CPU clocks versus 20 on the console. Its early direct refill
+runs at 59–60 clocks with the helper-page prime and 66–67 with the
+other prime. The uncached ERET shifts both to 67 clocks.
+Mupen `485e7093ebd6c272480a566aa419bbdc5b2f74d5` refills at byte
+offset 24 in all 24 self visits, costing 59–67 clocks and leaving
+the line valid where hardware leaves it invalid. Its uncached ERET
+keeps the early restart dependent on the previous data prime,
+at 59–60 versus 67 clocks. On both engines the stopped early
+restart is 64 clocks with either prime. The physical stopped
+control retains the distinction.
+
+The scoped ROM SHA-256 is
+`56abc9019a06095d5a062f58fbdb36cd68dd9ff0176ec970e50cd7af78bb9154`.
+The two hardware packets are
+`63aff97c7f4d0592a51fb4cce24d269a81bebede7149c4eb10da42e9690b97b9`
+and `f7c3b982722e06899f4a734cff179a83fba7061dcc7f246344ced096a6075ab4`.
+The archived request revision is
+`eb08ad9bb51d8c1015ae9aeee16ff1f3c4ba9ce87286a17d30ba0b9345317fa0`.
+The ROM, both raw console and native packets, exact component
+manifests and signed comparisons are in `Accu64Validation/runs/`
+under the scoped ROM hash.
+
+Unselected ROM
+`8f66f5c48d46515d8dcd147e77660c02f3bd5df9469f6a86f4b03dc63399a24c`
+passes 1,450 rows in both cold Default and warm ALL, with 258
+expected skips in each. #2473 is the only change in verdicts
+from the qualified main ROM. The reordered `2452 2473 2420 2459`
+replay passes all four timing checks. Host validation runs 181 tests
+with ten optional skips.
