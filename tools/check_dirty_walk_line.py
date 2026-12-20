@@ -96,7 +96,7 @@ def check(packet):
     for r in packet["rows"]:
         s = r["stamps"]
         phase = 2 * (udelta(s[2], r["origin"]) % 3) + udelta(s[1], s[0]) - 1
-        anchor = 192 if packet["full"] else 80 + 6 * (2 * r["cell"] + r["phase"])
+        anchor = 192 if packet["full"] else 80 + 12 * (2 * r["cell"] + r["phase"])
         if (r["flags"] or exact_clocks(s) != r["clocks"] or phase != r["phase"] or r["iterations"] != 3
                 or r["beam"][1] != anchor or r["next_edge"][0] != anchor + 4):
             raise ValueError(f"incorrect DLC1 sample at row {r['sequence']}")

@@ -47,7 +47,8 @@ static unsigned dlc_age(unsigned cell)
 
 static unsigned dlc_anchor(unsigned cell, unsigned phase)
 {
-    return DLC_REPORT.full ? 192 : 80 + 6 * (cell * IPD_HALVES + phase);
+    /* Leave time after the successor edge for both visit setups. */
+    return DLC_REPORT.full ? 192 : 80 + 12 * (cell * IPD_HALVES + phase);
 }
 
 static bool dlc_find_edge(unsigned line, struct dlc_edge *edge)
