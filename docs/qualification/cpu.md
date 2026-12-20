@@ -2691,6 +2691,76 @@ documents the same order-dependent reporting behavior. The #1038
 reporting code is identical on the tested base and candidate. Cold
 Default and warm `ALL` retain all inherited verdicts.
 
+## CTS1 delay-slot Count and the successor line
+
+Two independent original NTSC SummerCart64 cold boots pass all 96
+visits. Their signed successor contrasts span the same ranges,
+with 120 within-boot comparisons at matched opening ages.
+The fixed `JR` at `0x801a6224` and hot stack word at
+`0x801b1d00` stay the same across the matrix. The compact
+Default case takes 55.445 ms over USB including setup and cleanup.
+[Fixture and replay](../cpu.md#resident-jr-target-and-displaced-successor)
+
+With the target resident, the table compares a displaced successor
+against the run with both lines resident. Values are signed CP0
+Count unless the column gives CPU clocks explicitly. The
+immediate column uses the register-copy arm. The independent hot
+stack load returns its expected word in every visit and produces
+the same slot and crossing contrast.
+
+| Target byte | Architectural slot | Immediate copy | Successor stamp | Enclosing CPU clocks |
+| ---: | ---: | ---: | ---: | ---: |
+| +16 | 0 | 0 | +25…+26 | +50…+51 |
+| +24 | 0 | 0 | +25…+26 | +50…+51 |
+| +28 | +25…+26 | 0 | +25…+26 | +50…+51 |
+
+At +28 with the successor resident, displacing the target itself
+moves the immediate copy by +25…+26 Count. Displacing the successor
+as well adds another +21…+22 Count to the architectural slot and
+crossing stamps while the immediate copy moves 0…+1. This separates
+the first target refill from the successor effect even when both
+lines are cold.
+
+The first candidate's cold Default and warm ALL both exposed a
++48 Count slot contrast at +28 with both lines cold and the
+stack load selected. The enclosing increase was 95 CPU clocks
+in each case. The slot and successor stamps still stayed exactly
+one Count apart. The final score checks that local interval at
++28 alongside the phase-paired successor, enclosing-cycle and
+immediate-copy checks. Both reproducing packets are archived.
+
+Under reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`,
+Ares matches all 96 initial apertures on both boots and passes the
+cache and data guards. It leaves the architectural slot and
+immediate copy unchanged at +28 and adds +21…+22 Count from the
+opening through the successor stamp. Mupen retains all 96 raw
+visits on the bounded fallback, with a static RI bank and no
+phase matches. Its slot and immediate contrast at +28 are zero
+and its successor contrast is +22 Count. Thus the missing
+architectural slot shift is separate from a change to the
+immediate value.
+
+The scoped ROM SHA-256 is
+`3e2532734e600cbb1b715873da312861b60b24395a6697862bfe6e49206a0e6e`.
+The two physical packet SHA-256 values are
+`30bd317435438a170a50e4df13cf5db47abce00b3ac629a44869459bb59a4283`
+and `8f7730cbc5cfad5857da47016c4ddb3034802cb2403acce88a949e8e8b608461`.
+The original refresh-enabled CTR1 holdout passes all 88 visits on
+the same build. Its packet SHA-256 is
+`e1cfb2e3283fdd95413987a33800e351f31b04e56fc6a03638398a8cbecc7e24`.
+
+Cold Default and warm `ALL` each returned 1,442 verdicts with
+257 expected skips. All 1,441 inherited verdicts matched the
+qualified `main` run, and #2465 scored `TIMING_MATCH` in both.
+A separate cold boot replayed #2465, #1556 and #1710 in that
+order. All three scored `TIMING_MATCH`.
+
+The exact request revision
+`ae994924a3982a48d3332584626297d76e2d961c0ce956f9260cc6e78a37524b`,
+the ROMs, ELF, raw receipts and signed contrasts are preserved in
+`Accu64Validation/runs/3e2532734e600cbb1b715873da312861b60b24395a6697862bfe6e49206a0e6e/`.
+
 
 ## ZSU1 signed-zero COP1 and SWC1
 
