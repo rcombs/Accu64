@@ -2347,6 +2347,52 @@ and [US6239810B1 Fig. 44](https://patents.google.com/patent/US6239810B1/en)
 python3 tools/check_pi_staging.py --check --rows report.bin
 ```
 
+#### PBD1 PI setup, full-buffer service and final drain
+
+**#2453** starts every isolated transfer at the same 512-byte-aligned
+address in the generated Game Pak payload and at physical RDRAM
+`0x1e8800`. It sweeps 128, 136, 160, 192, 224, 248, 256, 384, 512,
+1,024, 1,168, 2,048 and 4,096 bytes in reciprocal order. VI settles
+across an empty field and stops. SP, DP, AI and SI are idle.
+
+The fixed, prefilled worker uses the same dependent uncached LW to
+prime physical `0x1e8ff0` (the first destination 2 KiB page) or
+`0x1e7ff0` (the preceding page). A Count phase gate follows the prime.
+The worker retains the prime and WR_LEN brackets, both endpoint RI
+snapshots and the last-clear and first-set Cause.IP2 interval, with
+CPU interrupt delivery held and MI_MASK selecting PI only. After
+completion, the SDK must deliver exactly one callback after its ACK.
+Each visit checks both terminal cursors, the reply and untouched words.
+
+Default runs the complete length and prime matrix with four quiet
+Cause-only polls per cell across the two orders. The ROM grades the
+earliest valid brackets and within-page length differences. `RUN 2453 00000001` adds reciprocal one-shot Cause
+visits around the measured completion of that length and prime
+cell. Separate visits sample one public CART_ADDR or DRAM_ADDR for
+160 and 1,168 bytes around launch, the first 128-byte boundary and
+the final drain. Each retains its actual opening and return. RI is
+sampled outside DMA and its endpoint bank bit does not count refresh
+events. The signed decoder retains the observed spread, including
+one-shot endpoints that disagree across independent launches.
+
+The domain fields follow the programming manual. The 128-byte
+boundary is motivated by the 16 × 64-bit file in the PI description.
+The decoder subtracts the C3 measured wire basis of 23 RCP clocks per
+halfword and retains signed residuals in eighths of Count. The CPU
+brackets include the device timing, with Count running at half the
+processor clock.
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[US6239810B1 Fig. 44](https://patents.google.com/patent/US6239810B1/en) ·
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pbd1.z64 2453 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin pbd1.bin --rom pbd1.z64
+python3 -B tools/check_pi_buffer_drain.py --json pbd1.bin
+```
+
+`RAW 2453` exports the last native guest packet over USB.
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
