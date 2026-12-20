@@ -3728,6 +3728,96 @@ The exact reference lock is
 `ebaf69574e7ae316a596290483cc8dc057b4fdfe971936b9a734281c4b46d71b`. The cartridge, raw packets and signed comparisons are
 under `Accu64Validation/runs/da3428fd24203bc82b2a9599513b3f42932ec60ab066c529bd222ea374a15469/`.
 
+## DSV1 closed-H dirty streams and posted stores
+
+[Fixture and decoder](../memory.md#closed-h-dirty-streams-and-posted-store-successor)
+
+Two independent ROM-direct NTSC SummerCart64 boots with the Expansion Pak
+run the same 140-visit reciprocal scope. The demand begins at `0x406000`,
+the initial dirty victim is at `0x402000` and the fixed VI origin is
+`0x418000`. Both VI modes keep H_START zero and ordinary RI refresh.
+The near/far hot-hit comparison uses victims at `0x402000` and
+`0x602000`. The posted and warm sink starts at `0x601dc0`.
+
+The table separates whole-train issue from the signed effect of making
+V_START pass. The paired long slopes cross six additional observed
+scanline edges. Subtracting the 512-line prefix within each mode retains
+the difference across those six edges alongside the absolute issue time.
+
+| Lines | Early empty Count | Early passing − empty | Late empty Count | Late passing − empty |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 4,533…4,538 | +14…+24 | 4,561…4,567 | +50…+59 |
+| 512 | 18,234…18,240 | +128…+134 | 18,238…18,239 | +177…+185 |
+| 1,024 | 36,485…36,491 | +238…+251 | 36,513…36,521 | +272…+277 |
+
+The early slope is 18,245…18,257 Count with V empty and 18,361…18,369
+with V passing. The paired interaction is +104…+123.
+The late slope is 18,274…18,283 Count with V empty and 18,369…18,377
+with V passing. The paired interaction is +90…+97.
+
+In the short edge sweep, the delayed next allocation occurs even with
+an empty vertical window. At later openings the penalty moves to the
+last store of the fixed prefix, and the succeeding allocation drops back
+toward its early interval. The instrument brackets CPU issue and return
+around those stores. The maximum successor brackets are 69 Count
+empty and 88 passing. At the later peaks the final prefix store
+takes up to 73 and 91 Count and the successor returns to 28–29.
+The expanded late end of the sweep retains the raw last-store
+brackets. The ROM grades the early last-store range and the
+successor floor and peak from the independently calibrated ages
+through +2888. The test leaves the device's precise writeback, refill,
+and refresh grants inside the brackets unresolved.
+
+Three uncached SW after the 64-line prefix take the same four Count as
+the matched NOP slots through the posted-window close. The next
+allocating SW takes 53 Count following the uncached stores
+and 28 following the NOPs. Three cached hits give five Count and
+27 Count, respectively. The posted write cost appears in the
+following CPU allocation bracket under these conditions.
+
+Moving one NOP before the hot stores saves one Count at the
+near victim and 48 Count at the remote victim. Moving two or four
+NOPs gives the same result. At either victim the signed savings agree
+for the just-filled line and the separate warm line. The short loop
+begins and ends on half-line 192. This result resolves a placement
+dependence without identifying a merge-only interlock.
+
+The exact scope ROM SHA-256 is
+`62c13a9ac091ea0c7c600391ba97be3de1de20648060f41241bc5b081cdeb20d`.
+The cold raw packets are
+`5d617b3c5aef9094952a21c9d6c870faab0694cee51dbd3d10fcac16f8ebed81`
+and
+`aa66c62f2315f74428839d2f4663c6b072f7555dfccec448173b7bf970f6037c`.
+Both boots give all 140 visits at actual phase 4, with all data and
+timing guards passing. The dense prefix starts at `0x801d029c`.
+The posted slots start at `0x801d02c8` and the first successor SW
+at `0x801d02e4`.
+
+Both native stacks under lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+complete all 140 functional visits and match all opening brackets
+against both boots. Both show zero passing-minus-empty shift.
+At 1,024 lines early, Ares is +365…+371 Count empty and
++119…+127 passing. Mupen is −146…−140 and −392…−384 respectively.
+For the posted contrast Ares gives +7 at the posted close and −3
+at the successor. Mupen gives zero at both. With one leading NOP
+Ares reports zero change and Mupen −32 Count at both victim
+placements and for either hit address.
+
+The integrated ROM SHA-256 is
+`be166afbb35484f2e0e470c650e2a26cb3510fce71e579ed478ac7d07775e9ad`.
+Cold Default and warm `ALL` each retain 1,432 rows with 257 expected
+skips and zero failures. The only outcome changes from the archived
+main reports are the three passing DSV1 rows. Reordering #2457, #2415,
+#2456, #2448 and #2455 preserves their outcomes. The host suite ran
+180 checks with ten optional skips.
+
+The compact #2455 and #2456 runs take 154.925 and 109.675 ms
+from USB command to test end. For #2457 the enclosing USB interval
+is 203.727 ms, including dispatch. Independent progress markers put
+the guarded test at 164.886…186.740 ms, including
+overlay loading and test cleanup.
+
 ## Sustained dense word stores under scanout
 
 The [#2415 DWS1 fixture](../memory.md#sustained-dense-word-stores-under-scanout)
