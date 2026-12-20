@@ -3348,7 +3348,8 @@ SW and LW and through one iteration, the second-iteration increment,
 and selected signed comparisons between origins with matching
 launch and preparation apertures. Default measures the one-iteration
 contrast between the original B and remote placements. It scores
-four of six matched openings across both Count halves.
+all six matched openings across both Count halves. Every scored
+comparison must have intersecting launch and preparation apertures.
 The diagnostic decoder also subtracts independent
 cuts to localize the excess within the first iteration. These cuts
 observe when additional time becomes visible to the CPU. The
@@ -3423,7 +3424,8 @@ half-line so the profile fits within a few fields. Its late opening uses
 2,768 Count after the line-edge sample.
 
 The ROM checks the exact resident span, the no-crossing durations
-and the signed waits at two crossing apertures. The decoder also
+and the signed waits at two crossing apertures in each phase and
+visit. The decoder also
 reports added wait for each mode and the signed difference of
 differences. These are whole-prefix comparisons. They constrain the
 first aperture that changes for each mode, with the individual
@@ -3592,8 +3594,11 @@ python3 -B tools/check_vi_primer_bank_selection.py rpb1.bin --check
 
 **#2424 CRS1** runs a reciprocal sequence at the RHT1 worker address.
 It uses RHT1's adjacent-line observation, Count phase gate, and closed
-and visible 320-wide RGBA16 modes. SP, DP, and the other DMA engines
-are idle. The final independent LW has a fixed PC and beam-relative
+and visible 320-wide RGBA16 modes. The visible window spans
+horizontal positions 108–192 to end scanout traffic before the final
+demand. Each phase and visit must pass with intersecting brackets
+for the measured arm and its controls. SP, DP, and the other DMA
+engines are idle. The final independent LW has a fixed PC and beam-relative
 opening. Changing the middle gate moves B while the regular first A
 gate stays fixed. An additional short-gap arm moves the first A
 closer to B. The guest records the actual first and middle brackets,

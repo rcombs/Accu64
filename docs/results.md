@@ -3397,3 +3397,15 @@ consumed TagLo and both untimed tag arrays. Single-operation rows use
 the first entry of each tag array. The decoder compares consecutive
 CACHE and NOP rows at the same Count phase and preserves the signed
 CPU-clock contrast. [CPU fixture and commands](cpu.md#d-cache-maintenance-timing)
+
+## PI register read phases
+
+IDs 2438 and 2442 export PAR1 and PRP1 version 3. The row keeps
+its requested phase. The work record replaces the duplicate phase
+with the shared CP0 Count origin for the sweep. Subtract that origin
+in unsigned 32-bit arithmetic before reducing the opening Count
+modulo three. This keeps the phase continuous across a Count wrap.
+Each of the four passes must satisfy its own absolute and paired
+bounds. ID 2442 requires one bus alignment that explains every
+isolated STATUS read. `tools/check_pi_address_return.py` also decodes
+older packets with raw Count phases.
