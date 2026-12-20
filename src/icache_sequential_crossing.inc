@@ -1,0 +1,325 @@
+enum {
+    DSC_ID = 2452, DSC_MAGIC = 0x44534331, /* DSC1 */
+    DSC_FULL = 1, DSC_ENTRIES = 3, DSC_WINDOWS = 2, DSC_FOLLOWERS = 2,
+    DSC_EMPTY = 0x03ff0000, DSC_LINE_BYTES = 32, DSC_BODY_BYTES = 64,
+    DSC_DISJOINT = IVP_NEAR + DSC_BODY_BYTES,
+};
+
+enum { DSC_HIT, DSC_INVALID, DSC_CONFLICT, DSC_DEMANDS };
+enum { DSC_WARM, DSC_COLD };
+enum { DSC_CELLS = DSC_DEMANDS * DSC_FOLLOWERS,
+       DSC_MAX_ROWS = VISITS * DSC_WINDOWS * DSC_ENTRIES * PHASES * PRIMES * DSC_CELLS };
+
+struct dsc_live {
+    struct live ivp;
+    uint32_t follower_fill, follower_tags[2];
+};
+
+struct dsc_row {
+    uint32_t visit, window, entry, prime, phase, demand, follower, cycles, flags;
+    struct sample sample;
+    uint32_t follower_tags[2];
+};
+
+struct dsc_packet {
+    uint32_t magic, version, stride, complete, flags, elapsed;
+    uint32_t runner, offer, close, target, conflict, disjoint, windows[DSC_WINDOWS], full;
+    struct video video[VISITS][DSC_WINDOWS];
+    struct dsc_row rows[DSC_MAX_ROWS];
+};
+
+extern const uint32_t dsc_image[], dsc_offer[], dsc_return[];
+extern const uint32_t dsc_low[], dsc_late24[], dsc_late28[];
+static const uint32_t *const dsc_images[DSC_ENTRIES] = {dsc_low, dsc_late24, dsc_late28};
+static const unsigned dsc_offsets[DSC_ENTRIES] = {0, 24, 28};
+static const unsigned dsc_compact_phases[] = {0, 2, 5};
+static const uintptr_t dsc_prepared[DSC_DEMANDS] = {IVP_TARGET, DSC_DISJOINT, IVP_NEAR};
+static const uint32_t dsc_windows[DSC_WINDOWS] = {DSC_EMPTY, WINDOW_V};
+
+#define DSC_LIVE (*(struct dsc_live *)ACCU_SCRATCH(ivp_live))
+#define DSC_PACKET (*(struct dsc_packet *)ACCU_SCRATCH(probe_packet))
+
+_Static_assert(offsetof(struct dsc_live, follower_fill) == DSC_PREP_FOLLOWER &&
+               offsetof(struct dsc_live, follower_tags) == DSC_FOLLOWER_TAGS &&
+               sizeof(struct dsc_live) <= ACCU_cop1_zero_live_BYTES &&
+               sizeof(struct dsc_row) == 128 && offsetof(struct dsc_packet, rows) == 236 &&
+               sizeof(struct dsc_packet) <= ACCU_probe_packet_BYTES,
+               "Sequential crossing runner and packet layout");
+_Static_assert((IVP_CODE & INDEX_MASK) + DSC_CODE_BYTES <= (IVP_TARGET & INDEX_MASK) &&
+               IVP_CODE + DSC_CODE_BYTES <= IVP_LIVE &&
+               DSC_DISJOINT + DSC_LINE_BYTES <= ACCU_SCRATCH_BASE + ACCU_timed_scanout_OFFSET &&
+               ((IVP_NEAR ^ IVP_TARGET) & INDEX_MASK) == 0 &&
+               (DSC_DISJOINT & INDEX_MASK) == (IVP_TARGET & INDEX_MASK) + DSC_BODY_BYTES &&
+               (IVP_TARGET & 0x7ff) + DSC_BODY_BYTES <= 0x800,
+               "Same-page adjacent lines and separate disjoint index");
+
+static void dsc_capture(struct accu_result *result)
+{
+    (void)result;
+    DSC_PACKET.elapsed = TICKS_READ() - DSC_PACKET.elapsed;
+    accu_probe_capture(DSC_ID, &DSC_PACKET,
+                       offsetof(struct dsc_packet, rows) + DSC_PACKET.complete * sizeof(struct dsc_row));
+}
+
+static unsigned dsc_inspect(struct dsc_row *r)
+{
+    const struct sample *s = &r->sample;
+    const uint32_t follower_tag = tag((r->follower == DSC_WARM ? IVP_TARGET : IVP_NEAR) + DSC_LINE_BYTES);
+    const uint32_t target_follower = tag(IVP_TARGET + DSC_LINE_BYTES);
+    const uint32_t post_follower = r->entry ? target_follower : follower_tag;
+    unsigned flags = 0;
+    if ((r->demand == DSC_INVALID ? (s->tags[0] & 0xc0) != 0 :
+         (s->tags[0] & 0xffffffc0u) != tag(dsc_prepared[r->demand])) ||
+        (s->tags[1] & 0xffffffc0u) != tag(IVP_TARGET) ||
+        (r->follower_tags[0] & 0xffffffc0u) != follower_tag ||
+        (r->follower_tags[1] & 0xffffffc0u) != post_follower)
+        flags |= BAD_TAG;
+    if (s->marker != 0x2d03u + dsc_offsets[r->entry] || s->prime_data != SEED)
+        flags |= BAD_RESULT;
+    const uint32_t half = s->prime_stamp[1] - s->prime_stamp[0] - 1;
+    if (!accu_count_phase_cycles(s->stamp, &r->cycles) || half > 1 ||
+        s->prime_stamp[2] - s->prime_stamp[0] != 4 ||
+        (2 * (s->prime_stamp[2] % 3) + half) % 6 != r->phase ||
+        s->prime_return - s->prime_stamp[2] > 128 || s->stamp[2] - s->prime_return > 16)
+        flags |= BAD_PHASE;
+    if (s->beam[0] < IVP_FIRST_LINE || s->beam[0] > IVP_LAST_LINE || s->beam[0] != s->beam[1] ||
+        s->edge[1] - s->edge[0] > 128 ||
+        s->prime_stamp[2] - s->edge[1] < IVP_AGE || s->prime_stamp[2] - s->edge[0] > IVP_AGE + 192)
+        flags |= BAD_BEAM;
+    if (!(s->ri[0] & RI_ENABLE) || ((s->ri[0] ^ s->ri[1]) & ~RI_BANK))
+        flags |= BAD_DEVICE;
+    return flags;
+}
+
+static bool dsc_video_ok(const struct video *v, unsigned window, uint32_t origin)
+{
+    struct video common = *v;
+    common.v_start = WINDOW_V;
+    return v->v_start == dsc_windows[window] && video_ok(&common, origin);
+}
+
+static bool dsc_body(unsigned visit, unsigned window, unsigned entry, bool full)
+{
+    const uint32_t *image = dsc_images[entry];
+    accu_install_code((void *)IVP_TARGET, image, DSC_BODY_BYTES);
+    accu_install_code((void *)IVP_NEAR, image, DSC_BODY_BYTES);
+    const unsigned phase_count = full ? PHASES : sizeof dsc_compact_phases / sizeof *dsc_compact_phases;
+    const unsigned cells = phase_count * PRIMES * DSC_CELLS;
+    for (unsigned i = 0; i < cells; ++i) {
+        const unsigned cell = visit ? cells - 1 - i : i;
+        struct dsc_row *r = &DSC_PACKET.rows[DSC_PACKET.complete];
+        r->visit = visit;
+        r->window = window;
+        r->entry = entry;
+        r->prime = cell / (phase_count * DSC_CELLS);
+        const unsigned phase = cell / DSC_CELLS % phase_count;
+        r->phase = full ? phase : dsc_compact_phases[phase];
+        r->demand = cell % DSC_CELLS / DSC_FOLLOWERS;
+        r->follower = cell % DSC_FOLLOWERS;
+        r->cycles = 0;
+        DSC_LIVE.ivp.sample.prime_addr = (uintptr_t)UncachedAddr((void *)prime_addresses[r->prime]);
+        DSC_LIVE.follower_fill = (r->follower == DSC_WARM ? IVP_TARGET : IVP_NEAR) + DSC_LINE_BYTES;
+        typedef unsigned (*runner)(uintptr_t, uintptr_t, struct dsc_live *, unsigned);
+        if (((runner)IVP_CODE)(IVP_TARGET + dsc_offsets[entry], dsc_prepared[r->demand], &DSC_LIVE, r->phase)) {
+            DSC_PACKET.flags |= BAD_BEAM;
+            return false;
+        }
+        r->sample = DSC_LIVE.ivp.sample;
+        r->follower_tags[0] = DSC_LIVE.follower_tags[0];
+        r->follower_tags[1] = DSC_LIVE.follower_tags[1];
+        r->flags = dsc_inspect(r);
+        DSC_PACKET.flags |= r->flags;
+        ++DSC_PACKET.complete;
+    }
+    if (!image_intact(IVP_TARGET, image, DSC_BODY_BYTES) || !image_intact(IVP_NEAR, image, DSC_BODY_BYTES))
+        DSC_PACKET.flags |= BAD_CODE;
+    return true;
+}
+
+struct dsc_aperture { uint32_t phase, lo, hi; };
+
+static struct dsc_aperture dsc_opening(const struct dsc_row *r)
+{
+    const struct sample *s = &r->sample;
+    return (struct dsc_aperture){
+        (2 * (s->stamp[2] % 3) + s->stamp[1] - s->stamp[0] - 1) % 6,
+        s->stamp[2] - s->edge[1], s->stamp[2] - s->edge[0],
+    };
+}
+
+static bool dsc_intersect(struct dsc_aperture *a, struct dsc_aperture b)
+{
+    if (a->phase != b.phase || a->lo > b.hi || b.lo > a->hi)
+        return false;
+    if (a->lo < b.lo)
+        a->lo = b.lo;
+    if (a->hi > b.hi)
+        a->hi = b.hi;
+    return true;
+}
+
+struct dsc_difference { int cycles; struct dsc_aperture aperture; };
+
+static unsigned dsc_follower_deltas(const struct dsc_row *const states[DSC_FOLLOWERS][PHASES],
+                                    unsigned phases, struct dsc_difference deltas[PHASES * PHASES])
+{
+    unsigned count = 0;
+    for (unsigned a = 0; a < phases; ++a) {
+        const struct dsc_row *warm = states[DSC_WARM][a];
+        for (unsigned b = 0; b < phases; ++b) {
+            const struct dsc_row *cold = states[DSC_COLD][b];
+            struct dsc_aperture aperture = dsc_opening(warm);
+            if (dsc_intersect(&aperture, dsc_opening(cold)))
+                deltas[count++] = (struct dsc_difference){(int)cold->cycles - (int)warm->cycles, aperture};
+        }
+    }
+    return count;
+}
+
+static void dsc_absolute(struct accu_result *result, const struct dsc_row *r)
+{
+    /* Full-line restart fixes the nine-cycle resident scaffold. The
+       independently captured SC64 response costs supply the RDRAM part
+       left open by VR4300 User's Manual Table 11-2. */
+    const bool sequential = r->entry && r->follower == DSC_COLD;
+    const bool demand = r->demand != DSC_HIT;
+    const int first = r->prime ? 50 : 43;
+    int low = 9, high = 9;
+    if (demand) {
+        low += first;
+        high += first + r->prime;
+    }
+    if (sequential) {
+        if (demand) {
+            low += 43;
+            high += 43 + (r->entry == 2);
+        } else {
+            low += first + (r->prime && r->entry == 2);
+            high += first + 1;
+        }
+    }
+    accu_timing_check(result, r->cycles, low, high);
+}
+
+static bool dsc_score_group(struct accu_result *result, const struct dsc_row *group, unsigned phases)
+{
+    const struct dsc_row *states[DSC_DEMANDS][DSC_FOLLOWERS][PHASES];
+    unsigned used[DSC_DEMANDS][DSC_FOLLOWERS] = {0};
+    for (unsigned i = 0; i < phases * DSC_CELLS; ++i) {
+        const struct dsc_row *r = &group[i];
+        states[r->demand][r->follower][used[r->demand][r->follower]++] = r;
+        dsc_absolute(result, r);
+    }
+    struct dsc_difference resident[PHASES * PHASES], missed[PHASES * PHASES];
+    const unsigned hits = dsc_follower_deltas(states[DSC_HIT], phases, resident);
+    int lo = 0, hi = 0;
+    if (group->entry) {
+        lo = group->prime ? -8 : -1;
+        hi = group->prime ? -7 : (group->entry == 2);
+    }
+    bool complete = true;
+    for (unsigned d = DSC_INVALID; d < DSC_DEMANDS; ++d) {
+        const unsigned misses = dsc_follower_deltas(states[d], phases, missed);
+        bool matched = false;
+        for (unsigned a = 0; a < hits; ++a)
+            for (unsigned b = 0; b < misses; ++b) {
+                struct dsc_aperture aperture = resident[a].aperture;
+                if (dsc_intersect(&aperture, missed[b].aperture)) {
+                    matched = true;
+                    accu_timing_check(result, missed[b].cycles - resident[a].cycles, lo, hi);
+                }
+            }
+        complete &= matched;
+    }
+    return complete;
+}
+
+static void dsc_score(struct accu_result *result, struct dsc_packet *p)
+{
+    const unsigned phases = p->full ? PHASES : sizeof dsc_compact_phases / sizeof *dsc_compact_phases;
+    const unsigned group_size = phases * DSC_CELLS;
+    for (unsigned i = 0; i < p->complete; i += group_size)
+        if (!dsc_score_group(result, &p->rows[i], phases))
+            p->flags |= BAD_PHASE;
+    if (p->flags)
+        accu_exact(result, p->flags, 0);
+}
+
+static void dsc_test(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    const uint32_t start = TICKS_READ();
+    const bool full = accu_test_argument() == DSC_FULL;
+    struct dsc_packet *p = &DSC_PACKET;
+    memset(p, 0, offsetof(struct dsc_packet, rows));
+    p->magic = DSC_MAGIC;
+    p->version = 1;
+    p->stride = sizeof(struct dsc_row);
+    p->elapsed = start;
+    p->runner = IVP_CODE;
+    p->offer = IVP_CODE + ((uintptr_t)dsc_offer - (uintptr_t)dsc_image);
+    p->close = IVP_CODE + ((uintptr_t)dsc_return - (uintptr_t)dsc_image);
+    p->target = IVP_TARGET;
+    p->conflict = IVP_NEAR;
+    p->disjoint = DSC_DISJOINT;
+    p->full = full;
+    memcpy(p->windows, dsc_windows, sizeof p->windows);
+
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    accu_probe_save_video();
+    accu_on_cleanup(accu_probe_restore_video);
+    accu_after_cleanup(dsc_capture);
+    const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
+    if (!prepare_video(origin, DSC_EMPTY)) {
+        p->flags = BAD_DEVICE;
+        goto finish;
+    }
+    accu_install_code((void *)IVP_CODE, dsc_image, DSC_CODE_BYTES);
+    accu_install_code((void *)DSC_DISJOINT, dsc_low, DSC_LINE_BYTES);
+    for (unsigned i = 0; i < PRIMES; ++i)
+        set_prime(prime_addresses[i]);
+
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        for (unsigned w = 0; w < DSC_WINDOWS; ++w) {
+            const unsigned window = visit ? DSC_WINDOWS - 1 - w : w;
+            if (!accu_vi_start_scanout(VISIBLE, 0, dsc_windows[window])) {
+                p->flags |= BAD_DEVICE;
+                goto finish;
+            }
+            snapshot(&p->video[visit][window]);
+            if (!dsc_video_ok(&p->video[visit][window], window, origin)) {
+                p->flags |= BAD_DEVICE;
+                goto finish;
+            }
+            for (unsigned e = 0; e < DSC_ENTRIES; ++e) {
+                const unsigned entry = visit ? DSC_ENTRIES - 1 - e : e;
+                if (!dsc_body(visit, window, entry, full))
+                    goto finish;
+            }
+            struct video after;
+            snapshot(&after);
+            if (!dsc_video_ok(&after, window, origin))
+                p->flags |= BAD_DEVICE;
+        }
+    }
+    if (!image_intact(IVP_CODE, dsc_image, DSC_CODE_BYTES) || !image_intact(DSC_DISJOINT, dsc_low, DSC_LINE_BYTES))
+        p->flags |= BAD_CODE;
+    for (unsigned i = 0; i < PRIMES; ++i)
+        if (!prime_intact(prime_addresses[i]))
+            p->flags |= BAD_CODE;
+finish:
+    accu_exact(result, p->flags, 0);
+    if (!p->flags)
+        dsc_score(result, p);
+}
+
+static const struct accu_parameter_range dsc_ranges[] = {
+    {DSC_FULL, DSC_FULL, 1, "Sweep all six issue phases"},
+};
+static const struct accu_parameters dsc_parameters = {
+    .ranges = dsc_ranges, .range_count = sizeof dsc_ranges / sizeof *dsc_ranges,
+};
+const struct accu_test_meta accu_meta_2452 = {.parameters = &dsc_parameters};

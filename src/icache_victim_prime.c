@@ -6,6 +6,7 @@
 #include "rdram_fixtures.h"
 #include "refresh.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 
 #include <libdragon.h>
 
@@ -105,7 +106,7 @@ static bool video_ok(const struct video *v, uint32_t origin)
            v->leap == 0x0c150c15 && v->x_scale == 0x200 && v->y_scale == 0x400 && !v->busy;
 }
 
-static bool prepare_video(uint32_t origin)
+static bool prepare_video(uint32_t origin, uint32_t vertical)
 {
     if (!accu_probe_quiet_ntsc_video())
         return false;
@@ -115,7 +116,7 @@ static bool prepare_video(uint32_t origin)
     vi[11] = 0x000e0204;
     vi[12] = 0x200;
     vi[13] = 0x400;
-    return accu_vi_start_scanout(VISIBLE, 0, WINDOW_V);
+    return accu_vi_start_scanout(VISIBLE, 0, vertical);
 }
 
 static uint32_t tag(uintptr_t addr)
@@ -239,7 +240,7 @@ static void test(struct accu_result *result)
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(capture);
     const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
-    if (!prepare_video(origin)) {
+    if (!prepare_video(origin, WINDOW_V)) {
         PACKET.flags = BAD_DEVICE;
         goto finish;
     }
@@ -298,7 +299,11 @@ finish:
         score(result);
 }
 
+#include "icache_sequential_crossing.inc"
+
 ACCU_TEST_TABLE(accu_icache_victim_prime_tests) = {
     {ID, "cpu.icache-victim-vs-prime (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {DSC_ID, "cpu.icache-demand-sequential-crossing (CPU clocks)", dsc_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2452},
     {0},
 };

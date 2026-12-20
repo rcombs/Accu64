@@ -7,7 +7,8 @@
     .section .rodata.icache_victim_prime_image,"a",@progbits
     .balign 32
     .globl ivp_image, ivp_offer, ivp_return, ivp_target, ivp_target_end
-ivp_image:
+    .macro ivp_runner image,offer,close,crossing=0,extra=0
+\image:
     /* a0 = target PC, a1 = line to make resident (zero for invalid),
        a2 = fixed live work area, a3 = requested prime issue phase. */
     sd      $s0,IVP_SAVED_REGS($a2)
@@ -25,7 +26,7 @@ ivp_image:
     sw      $t4,IVP_SAVED_TAG+4($a2)
     lw      $s0,IVP_PRIME_ADDR($a2)
     li      $t3,IVP_CODE
-    addiu   $t4,$t3,IVP_CODE_BYTES
+    addiu   $t4,$t3,IVP_CODE_BYTES+\extra
 1:  cache   0x14,0($t3)
     addiu   $t3,$t3,32
     bne     $t3,$t4,1b
@@ -36,6 +37,19 @@ ivp_image:
      nop
     cache   0x14,0($a1)
 2:  sync
+    .if \crossing
+    /* The follower uses the next index, irrespective of the entry's
+       offset. Prepare it before the final uncached RDRAM prime. */
+    lw      $t4,DSC_PREP_FOLLOWER($a2)
+    cache   0x14,0($t4)
+    cache   0x04,32($a0)
+    nop
+    nop
+    mfc0    $t3,$28
+    nop
+    sw      $t3,DSC_FOLLOWER_TAGS($a2)
+    sync
+    .endif
     /* Figure 5-18 of the VR4300 User's Manual defines the I-cache
        tag valid bit. Tag observation has no external data read. */
     cache   0x04,0($a0)
@@ -66,12 +80,12 @@ ivp_image:
     or      $t0,$t0,$t1
     beqz    $t0,4f
      subu   $t2,$s3,$t5
-    bgez    $t2,.Labort
+    bgez    $t2,.Labort\@
      move   $s4,$t4
     b       3b
      move   $s2,$t6
 4:  move    $s4,$t4
-    li      $t9,IVP_CODE+IVP_PAD+20
+    li      $t9,IVP_CODE+IVP_PAD+\extra+20
     mfc0    $t6,$9
 5:  subu    $t6,$t6,$s3
     sltiu   $t6,$t6,IVP_AGE
@@ -79,7 +93,7 @@ ivp_image:
      mfc0   $t6,$9
     accu_count_phase_jump
 
-.Lreport:
+.Lreport\@:
     sw      $t3,IVP_PRIME_STAMPS($a2)
     sw      $t4,IVP_PRIME_STAMPS+4($a2)
     sw      $t5,IVP_PRIME_STAMPS+8($a2)
@@ -107,11 +121,19 @@ ivp_image:
     mfc0    $t4,$28
     nop
     sw      $t4,IVP_TAGS+4($a2)
-    b       .Ldone
+    .if \crossing
+    cache   0x04,32($a0)
+    nop
+    nop
+    mfc0    $t4,$28
+    nop
+    sw      $t4,DSC_FOLLOWER_TAGS+4($a2)
+    .endif
+    b       .Ldone\@
      move   $v0,$zero
-.Labort:
+.Labort\@:
     ori     $v0,$zero,1
-.Ldone:
+.Ldone\@:
     lw      $t3,IVP_SAVED_TAG($a2)
     lw      $t4,IVP_SAVED_TAG+4($a2)
     mtc0    $t3,$28
@@ -128,14 +150,14 @@ ivp_image:
     jr      $ra
      nop
 
-    .org ivp_image+IVP_PAD
+    .org \image+IVP_PAD+\extra
     .rept 5
     nop
     .endr
-    b       .Lprime
+    b       .Lprime\@
      nop
-    .org ivp_image+IVP_PRIME
-.Lprime:
+    .org \image+IVP_PRIME+\extra
+.Lprime\@:
     mfc0    $t3,$9
     nop
     nop
@@ -158,10 +180,10 @@ ivp_image:
     nop
     mfc0    $t8,$9
     nop
-ivp_offer:
+\offer:
     jalr    $a0
      nop
-ivp_return:
+\close:
     mfc0    $t0,$9
     nop
     nop
@@ -169,9 +191,13 @@ ivp_return:
     nop
     nop
     mfc0    $t2,$9
-    b       .Lreport
+    b       .Lreport\@
      nop
-    .org ivp_image+IVP_CODE_BYTES
+    .org \image+IVP_CODE_BYTES+\extra
+
+    .endm
+
+    ivp_runner ivp_image,ivp_offer,ivp_return
 
     /* Every entry returns within its requested line. §4.6.3 and
        §11.3.3 describe a complete sequential refill before restart. */
@@ -186,4 +212,26 @@ ivp_target:
      ori    $v0,$zero,0x1c42
     .org ivp_target+64
 ivp_target_end:
+    .globl dsc_image, dsc_offer, dsc_return
+    ivp_runner dsc_image,dsc_offer,dsc_return,1,DSC_WORKER_EXTRA
+
+    /* VR4300 User's Manual §§4.6.3, 11.3.3 and Table 11-2:
+       a miss fills the addressed line from word 0 before restart.
+       Each path executes three marker instructions and a return.
+       Both late starts cross before the return or its delay slot. */
+    .macro dsc_target name,offset,seed
+    .globl \name
+\name:
+    .org \name+\offset
+    ori     $v0,$zero,\seed
+    addiu   $v0,$v0,1
+    addiu   $v0,$v0,2
+    jr      $ra
+     nop
+    .org \name+64
+    .endm
+
+    dsc_target dsc_low,0,0x2d00
+    dsc_target dsc_late24,24,0x2d18
+    dsc_target dsc_late28,28,0x2d1c
     .set pop
