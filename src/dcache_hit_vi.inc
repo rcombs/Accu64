@@ -2,6 +2,8 @@
 #define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
 
 #include "probe_devices.h"
+#include "count_phase.h"
+#include "scratch_code.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 
@@ -73,7 +75,12 @@ _Static_assert(sizeof storage <= ACCU_probe_packet_BYTES, "Probe packet scratch 
 _Static_assert(sizeof(struct trial) == 144 && sizeof storage == 110808, "USB packet layout");
 
 extern const uint8_t hit_short[], hit_short_end[], hit_full[], hit_full_end[];
-extern void hit_measure(volatile struct work *, uint32_t *, uint32_t *, unsigned);
+extern const uint32_t hit_measure[];
+typedef void hit_runner(volatile struct work *, uint32_t *, uint32_t *, unsigned);
+#define HIT_GATE (ACCU_SCRATCH(probe_packet) + HIT_GATE_OFFSET)
+_Static_assert(sizeof storage <= HIT_GATE_OFFSET && HIT_GATE_OFFSET + HIT_GATE_BYTES <= ACCU_probe_packet_BYTES,
+               "Phase selector after the packet");
+static uint32_t phase_origin;
 
 static void sync_bus(void)
 {
@@ -232,7 +239,20 @@ static unsigned measure(volatile struct trial *r, bool visible, unsigned window,
         return BAD_EDGE;
     r->work.target = (phase / 2) | ((phase & 1) << 8);
     r->work.deadline = r->anchor_hi + BEAM_DELAY;
-    hit_measure(&r->work, left, right, mask);
+    /* The runner consumes these two inputs before replacing the slots
+       with the actual selector stamp and the visit count. */
+    r->work.selector_count = phase_origin;
+    r->work.attempts = accu_count_phase_relative((phase + 2) % PHASES, phase_origin);
+    ((hit_runner *)HIT_GATE)(&r->work, left, right, mask);
+    const unsigned selector_half = r->work.selector_tag;
+    r->work.selector_tag = (r->work.selector_count % 3) | (selector_half << 8);
+    const unsigned selected = accu_count_phase_unwrap(2 * (r->work.selector_count % 3) + selector_half,
+                                                       r->work.selector_count, phase_origin);
+    const unsigned opened = accu_count_phase_unwrap(2 * (r->work.open % 3) + r->work.half,
+                                                     r->work.open, phase_origin);
+    if (selector_half > 1 || selected % PHASES != phase || opened % PHASES != (phase + 2) % PHASES ||
+        r->work.open - r->work.selector_count != 4)
+        return BAD_EDGE;
 
     const bool l = mask & 1, q = mask & 2;
     const uint32_t cached[] = {l ? LEFT_DIRTY : LEFT_OLD, LEFT_TAIL,
@@ -270,17 +290,7 @@ static void sweep(volatile typeof(storage) *r)
                                 volatile struct trial *const t =
                                     &r->trials[visit][aperture][window][shift][body][phase][mask];
                                 t->sequence = r->complete + 1;
-                                /* Preserve the full sweep and its observed phase if
-                                 * repeated launches miss the usual opening phase. */
-                                for (unsigned attempt = 0; attempt < 4; ++attempt) {
-                                    t->failed = measure(t, aperture, window, shift, body, phase, mask);
-                                    if (t->failed)
-                                        break;
-                                    const unsigned opening = 2 * (t->work.open % 3) + t->work.half;
-                                    if (t->work.target == t->work.selector_tag &&
-                                        opening == (phase + 2) % PHASES)
-                                        break;
-                                }
+                                t->failed = measure(t, aperture, window, shift, body, phase, mask);
                                 r->failed |= t->failed;
                                 r->complete += !t->failed;
                             }
@@ -289,7 +299,6 @@ static void sweep(volatile typeof(storage) *r)
 
 static bool timing_matches(volatile typeof(storage) *r)
 {
-    unsigned coverage[APERTURES][BODIES][MASKS] = {0};
     for (unsigned v = 0; v < VISITS; ++v)
         for (unsigned a = 0; a < APERTURES; ++a)
             for (unsigned w = 0; w < WINDOWS; ++w)
@@ -298,26 +307,16 @@ static bool timing_matches(volatile typeof(storage) *r)
                         for (unsigned p = 0; p < PHASES; ++p)
                             for (unsigned m = 0; m < MASKS; ++m) {
                                 const volatile struct work *t = &r->trials[v][a][w][s][b][p][m].work;
-                                if (t->target != t->selector_tag || t->half > 1) {
+                                if (t->attempts != 1 || t->half > 1) {
                                     r->failed |= BAD_CODE;
                                     return false;
                                 }
-                                coverage[a][b][m] |= 1u << (2 * (t->open % 3) + t->half);
                                 const unsigned dirty = !!(m & 1) + !!(m & 2);
                                 const unsigned base = DCACHE_HIT_SHORT_BODY == HIT_SHORT_EMPTY ? 4 : 10 + 2 * dirty;
                                 const unsigned expected = b ? 11 + 2 * dirty : base - t->half;
                                 if (!accu_timing_in_range(t->close - t->open, expected, expected))
                                     return false;
                             }
-    /* The selector samples before entering the timed body. Opening Count can
-       land on a neighboring phase. Require coverage of the measured phases. */
-    for (unsigned a = 0; a < APERTURES; ++a)
-        for (unsigned b = 0; b < BODIES; ++b)
-            for (unsigned m = 0; m < MASKS; ++m)
-                if (coverage[a][b][m] != (1u << PHASES) - 1) {
-                    r->failed |= BAD_EDGE;
-                    return false;
-                }
     return true;
 }
 
@@ -333,6 +332,14 @@ static void test(struct accu_result *result)
     memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile typeof(storage) *const r = UncachedAddr(&storage);
+    const size_t gate_size = (uintptr_t)hit_short - (uintptr_t)hit_measure;
+    const unsigned offset = ((uintptr_t)hit_code - (uintptr_t)HIT_GATE) & 0x3fff;
+    if (gate_size > HIT_GATE_BYTES || offset < gate_size) {
+        accu_exact(result, BAD_CODE, 0);
+        return;
+    }
+    accu_install_code(HIT_GATE, hit_measure, gate_size);
+    phase_origin = TICKS_READ();
     r->magic = MAGIC;
     r->version = 1;
     r->tv = get_tv_type();

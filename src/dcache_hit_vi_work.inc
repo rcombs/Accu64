@@ -1,3 +1,5 @@
+#include "count_phase_gate.inc"
+#include "rdram_fixtures.h"
 #include "../tests/dcache_hit_vi/layout.h"
 
     .set noreorder
@@ -43,6 +45,14 @@ hit_measure:
     addu    $s5,$s1,$t0
     addu    $s6,$s2,$t0
 
+    /* Fixed copy in the unused tail of the packet scratch area. */
+    li      $a0,ACCU_SCRATCH_BASE+ACCU_PROBE_PACKET_OFFSET+HIT_GATE_OFFSET
+    addiu   $t1,$a0,hit_short-hit_measure
+    move    $t0,$a0
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
     lui     $t8,%hi(hit_code)
     addiu   $t8,$t8,%lo(hit_code)
     cache   0x14,0($t8)
@@ -71,43 +81,30 @@ physical_seed:
 
     /* The last uncached access precedes the Count wait and selector. */
     lw      $t5,DEADLINE($s0)
-    lw      $t6,TARGET_PHASE($s0)
-    li      $t7,0xaaaaaaab
-    li      $a3,96
+    lw      $a1,SELECT_COUNT($s0)
+    lw      $a3,ATTEMPTS($s0)
+    addiu   $t9,$a0,.Lbranch-hit_measure
 1:  mfc0    $t0,$9
     nop
     subu    $t0,$t0,$t5
     bltz    $t0,1b
      nop
-
-/* Tag (Count mod 3, immediate-read half) without touching the RCP bus.
-   The occasional longer back edge changes both phase cadences. */
-    .balign 32
-selector:
+    accu_count_phase_jump $a1
+    .rept 5
+    nop
+    .endr
+.Lbranch:
+    b       .Lselector
+     nop
+.Lselector:
+    /* The selector stamp and body opening are eight clocks apart,
+       the same spacing as the first and third gate stamps. */
     mfc0    $v0,$9
     or      $t0,$v0,$zero
-    subu    $t1,$v0,$t0
-    multu   $v0,$t7
-    mfhi    $v1
-    srl     $v1,$v1,1
-    sll     $t0,$v1,1
-    addu    $v1,$v1,$t0
-    subu    $v1,$v0,$v1
-    sll     $t1,$t1,8
-    or      $v1,$v1,$t1
-    beq     $v1,$t6,selected
-     addiu  $a3,$a3,-1
-    beqz    $a3,selected
-     andi   $t0,$a3,7
-    bnez    $t0,selector
-     nop
+    subu    $v1,$v0,$t0
     nop
     nop
     nop
-    b       selector
-     nop
-
-selected:
     jalr    $t8
      nop
 #if DCACHE_HIT_SHORT_BODY != HIT_SHORT_CACHE_SYNC
@@ -130,8 +127,7 @@ selected:
     sw      $t4,POST_BEAM_HI($s0)
     sw      $v0,SELECT_COUNT($s0)
     sw      $v1,SELECT_TAG($s0)
-    addiu   $a3,$a3,-96
-    subu    $a3,$zero,$a3
+    ori     $a3,$zero,1
     sw      $a3,ATTEMPTS($s0)
 
     sample_pair $s5,$s6,PUBLISHED

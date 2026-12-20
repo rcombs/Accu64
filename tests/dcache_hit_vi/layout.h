@@ -24,6 +24,9 @@
 #define LEFT_REFILL 0x1473f92c
 #define RIGHT_REFILL 0x937326be
 
+#define HIT_GATE_OFFSET 0x39000
+#define HIT_GATE_BYTES 0x400
+
 #define TARGET_PHASE 0
 #define DEADLINE 4
 #define SELECT_COUNT 8
