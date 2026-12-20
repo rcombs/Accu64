@@ -96,7 +96,7 @@ static bool check_refill(struct accu_result *result, const struct refill_sample 
     return true;
 }
 
-static bool refill_measure(struct accu_result *result, int32_t medians[ARMS])
+static bool refill_measure(struct accu_result *result, int32_t counts[REPEATS][ARMS])
 {
     /* Require a halted SP and no real DPC command, DMA or queued range.
      * An empty range can leave PIPE_BUSY set. The suite leaves AI stopped. */
@@ -135,7 +135,6 @@ static bool refill_measure(struct accu_result *result, int32_t medians[ARMS])
             ((uintptr_t)accu_refill_count_begin - (uintptr_t)accu_refill_probe_begin),
     };
     refill_probe measure = (void *)refill_code;
-    uint32_t counts[ARMS][REPEATS];
     for (unsigned repeat = 0; repeat < REPEATS; ++repeat) {
         for (unsigned visit = 0; visit < ARMS; ++visit) {
             unsigned arm = repeat & 1 ? ARMS - 1 - visit : visit;
@@ -162,11 +161,9 @@ static bool refill_measure(struct accu_result *result, int32_t medians[ARMS])
             }
             if (!check_refill(result, &sample, lines, rotation, dependent))
                 return false;
-            counts[arm][repeat] = cycles;
+            counts[repeat][arm] = (int32_t)cycles;
         }
     }
-    for (unsigned arm = 0; arm < ARMS; ++arm)
-        medians[arm] = accu_twice_median(counts[arm], REPEATS);
     return true;
 }
 
@@ -184,10 +181,14 @@ static const volatile struct { int32_t lower, upper; } refill_bands[] = {
 #define REFILL(id, name, expression, lo, hi) \
     static void refill_##id(struct accu_result *r) \
     { \
-        int32_t m[ARMS]; \
-        if (refill_measure(r, m)) \
-            accu_timing(r, (expression) / 2, refill_bands[id - REFILL_FIRST_ID].lower, \
-                        refill_bands[id - REFILL_FIRST_ID].upper); \
+        int32_t counts[REPEATS][ARMS]; \
+        if (!refill_measure(r, counts)) \
+            return; \
+        for (unsigned i = 0; i < REPEATS; ++i) { \
+            const int32_t *m = counts[i]; \
+            accu_timing_check(r, (expression), refill_bands[id - REFILL_FIRST_ID].lower, \
+                              refill_bands[id - REFILL_FIRST_ID].upper); \
+        } \
     }
 #include "refill_cases.inc"
 #undef REFILL

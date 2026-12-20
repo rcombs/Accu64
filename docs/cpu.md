@@ -1749,17 +1749,18 @@ or RDP was already active. [Sampling and controls](../src/refill.c)
 
 | IDs | Measurement |
 | --- | --- |
-| 781–788 | Absolute cold and hot medians for isolated, ordered, interleaved and dependent schedules |
+| 781–788 | Absolute cold and hot costs for isolated, ordered, interleaved and dependent schedules |
 | 789–792 | Cold minus hot for those four schedules |
 | 793 | Interleaved cold excess minus ordered cold excess |
 | 794 | Dependent minus independent follower on hot lines |
 | 795 | Dependent cold excess minus independent cold excess |
 
 The rows report CPU cycles, numerically equal to the legacy half-Count
-(`x2`) units. Six Count reads recover and validate the CPU half-tick phase;
-contrast arithmetic retains twice-medians until the final division, which
-rounds toward zero. Each contrast remeasures its arms within one twelve-repeat
-cohort. The original instructions between scored Count reads are unchanged.
+(`x2`) units. Six Count reads recover and validate the CPU half-tick phase.
+Each of the twelve repetitions must pass independently. Contrasts use the
+arms from the same repetition, including both cold and hot pairs for the
+interleave and follower effects. The original instructions between scored
+Count reads are unchanged.
 
 Automatic refresh is disabled for each bounded probe and enabled for C
 verification. Cache and refill probes now also blank vertical fetch state,
