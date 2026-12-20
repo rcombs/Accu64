@@ -934,6 +934,55 @@ python3 -B tools/scope_mailbox.py extract mailbox.bin vcp1.bin --rom vcp1.z64
 python3 -B tools/check_vi_control_pair.py --json vcp1.bin
 ```
 
+### VI posted write train across one cached load
+
+**#2462 VWT1** runs a fixed 13-store sequence from warmed KSEG0 code on
+NTSC. The three groups write offsets `04 08 14 18 1c`, `20 24 28` and
+`2c 0c 30 34 00`. Within the sequence, the stores occupy slots
+`0 4 8 10 12 15 17 24 32 42 46 48 50` starting at `0x801a6264`.
+The feeder at `0x801a62c0` is either a NOP with the value already in a
+register or a cached LW immediately feeding the store to V_START.
+The LW at physical `0x1b0800` hits the resident line or replaces a
+clean or dirty tag at `0x1b2800`. Both tags share a D-cache index. The
+reciprocal control replaces all 13 MMIO stores with NOPs at their original
+PCs while retaining the feeder and the Count and drain instructions.
+
+The cartridge retires an empty vertical field before using 320-wide
+progressive NTSC timings with H_START closed. CPU interrupts stay masked,
+VI_INTR is 1023 and RI refresh stays enabled. Copies, stack operations
+and tag preparation finish before the Count-phase gate. The worker
+opens well after the rising refresh bank edge and retains beam and RI
+samples on either side. The paired grade requires a common Count phase
+and intersecting opening-age brackets.
+
+A Count stamp follows each store group. Two resident cached stores
+and another stamp follow the last group. One ordered VI_CONTROL LW
+supplies its own return bracket and verifies the final CONTROL value.
+The next stamp follows SYNC. Cache tags, exact VI register echoes and
+the settled sink, victim and guard words are checked after the window.
+The group intervals measure CPU progress through the writes. The
+VI_CONTROL return includes the read latency and any outstanding drain.
+The individual peripheral acceptance times remain unobserved.
+
+The quiet NOP scaffold predicts 7, 6 and 13 Count to the three closes
+for register or resident LW visits. Uncached stores and dirty writeback
+can share the CPU write buffer. The manual describes its operation and
+uncached read ordering. The VI adapter timing is measured on the console.
+[VR4300 User's Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§9.3](https://hack64.net/docs/VR43XX.pdf#page=254) ·
+[N64 RCP register reference](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+`RUN 2462` covers two Count phases with 32 visits in Default.
+`RUN 2462 00000001` sweeps all six phases across 96 visits.
+Use `RAW 2462` or the cold mailbox to retrieve the packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vwt1.z64 2462 1
+python3 -B tools/check_vi_posted_train.py cold-a/mailbox.bin cold-b/mailbox.bin
+```
+
+[Original-console and emulator qualification](qualification/timing-state.md#vwt1-vi-posted-write-train-across-one-cached-load)
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
