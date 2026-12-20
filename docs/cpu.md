@@ -2819,6 +2819,43 @@ python3 -B tools/check_first_dirty_pair_history.py --check --rows mailbox.bin
 
 [Original-console calibration](qualification/cpu.md#fdh1-first-dirty-pair-history)
 
+## Dirty refill and cold pointer recurrence
+
+**#2447 DWR1** repeats IPD1's one-spill-NOP case at SW shifts 0 and 1.
+It runs resident, cold-walk-only, dirty-only, and combined controls
+at one, two, three, four, and eight iterations. For each SW shift,
+both periods use the same entry and warmed memory-access PCs.
+The SW PCs are `0x801a6674` and `0x801a6678`, and their LW B
+successors are at `0x801a6688` and `0x801a668c`.
+The 62-slot version adds one NOP before the loop counter decrement.
+The 61-slot version uses the original image. The 2 KiB placements,
+spill and returned data, dirty tags, and backing writeback checks are
+those of IPD1.
+
+Each visit measures one complete prefix with Count triplets and
+observes tags and backing after the timed region. The decoder
+subtracts adjacent prefix lengths within the same reciprocal order,
+Count half, and intersecting beam-relative openings. It retains
+the numerator and number of iterations for the four-to-eight
+interval. For every cut it reports the four absolute clocks and the
+interaction `combined − cold walk − dirty + resident`. The ROM
+grades the resident costs, eight-iteration absolute spans, and
+signed differences at the eight-iteration and four-to-eight cuts.
+
+The VR4300 describes load-use and data-cache busy interlocks and
+dirty-victim buffering. The experiment varies when the next
+iteration arrives at those operations and measures the resulting
+full-iteration cost. [VR4300 User's Manual §§4.6.5–7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106) ·
+[Data-cache replacement §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+# RUN 2447 and RAW 2447 also expose the packet.
+python3 -B tools/scope_mailbox.py select accu64.z64 dwr1.z64 2447
+python3 -B tools/check_dirty_walk_recurrence.py --check --rows mailbox.bin
+```
+
+[Original-console calibration](qualification/cpu.md#dwr1-dirty-refill-and-cold-pointer-recurrence)
+
 ## Resident LW before JR and JALR
 
 **#2444 RLJ1** compares a warm `LW` followed by `JR` or `JALR`.

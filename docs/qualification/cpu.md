@@ -4501,3 +4501,59 @@ skips, and zero changes in verdict. The reordered
 `2446 2445 2439 2441` replay and standalone run passed.
 The standalone test-end marker arrived after 118.556 ms.
 The host suite ran 180 tests with 10 optional skips.
+
+## DWR1 dirty refill and cold pointer recurrence
+
+Two direct-SummerCart64 cold boots of
+`10404bd19467185e2ad26289b014df9144eccaac2cb88c6240c27b806dfae7dd`
+each pass all 320 [#2447](../cpu.md#dirty-refill-and-cold-pointer-recurrence)
+visits. All 108 comparisons per boot share a beam-relative opening
+at the requested Count half, including comparisons between periods.
+The scoped guest completes in 85.965–85.966 ms.
+
+| Loop slots | SW shift | Dirty-only at 8 | Combined at 8 | Dirty-only, 4→8 | Combined, 4→8 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 61 | 0 | 1,185…1,187 | 1,877…1,891 | 579…588 | 924…948 |
+| 61 | 1 | 1,185…1,187 | 1,858…1,860 | 588 | 924 |
+| 62 | 0 | 1,196…1,197 | 1,881…1,883 | 594 | 936 |
+| 62 | 1 | 1,196…1,197 | 1,877…1,879 | 583…602 | 924…942 |
+
+Units are CPU clocks. The last two columns are the total for four
+additional iterations, derived from independently measured prefixes.
+At 61 slots, the combined 2→3 increment is 234 clocks in all eight
+shift-zero cohorts. It is 231 in five of eight shift-one cohorts.
+The modal 3→4 increments are also 234 and 231. Over 4→8, the modal
+totals are 936 and 924, and all eight shift-one cohorts give 924.
+The cold-walk-only increment is 150 clocks per iteration in both
+periods and both shifts. Over 4→8 at 61 slots, the dirty-only
+increment is the same across shifts in six of eight cohorts.
+The 4→8 interaction falls by 9–24 clocks with shift one, and the
+combined eight-iteration total falls by 19–31 clocks.
+
+Adding one slot makes 234 the modal combined cost per added
+iteration for both shifts over 4→8. Over that cut, shift one changes
+the interaction by −4…+10 clocks. The combined eight-iteration contrast
+is −4 clocks in every cohort. The within-cohort period crossover
+reduces the eight-iteration shift advantage by 15–27 clocks.
+These cuts measure recurring service. They leave the contribution
+of each individual refill or writeback unresolved.
+
+The ROM scores every resident window. The eight-iteration totals and
+signed contrasts use three of four reciprocal Count-half samples.
+The late interaction requires an intersecting opening across both
+prefixes and SW shifts for each scored sample.
+
+Both archived native reference stacks complete all 320 data and
+cache checks. Their eight-iteration combined totals show zero SW
+shift contrast at both periods. Ares reports 1,873 and 1,881 clocks.
+Mupen reports 1,978 and 1,986. Both miss the timing grade. The archive
+records the exact binaries and retains the raw Count and RI samples,
+all five prefixes, and signed phase-matched comparisons.
+
+The release ROM
+`1592a857a6c2325a00d333a4e0b3029a3a739f7b030177c3d9ccf52556f0261f`
+passes cold Default and warm ALL with 1,422 rows, 257 expected
+skips, and zero changes in verdict. The reordered
+`2447 2445 2446 2439` replay passes, and standalone DWR1 reaches
+the test-end marker in 106.806 ms. The host suite runs 180 tests
+with 10 optional skips.
