@@ -518,3 +518,4 @@ mim_opcodes:
     .set pop
 
 #include "vi_posted_train_program.inc"
+#include "rcp_mixed_posting_program.inc"
