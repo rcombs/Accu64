@@ -3496,3 +3496,47 @@ python3 -B tools/check_icache_sequential_crossing.py --json dsc1.bin
 ```
 
 [Original-console qualification](qualification/cpu.md#dsc1-demand-and-sequential-i-cache-refill)
+
+### I-cache tag after a branch or jump
+
+**#2459 (BFT1)** tests BEQ and BNE in both directions, J, JAL, JR, and
+unconditional BEQ to a label on the same or next line. The branch or jump
+sits at byte 16, 20, 24 or 28 of the line at physical `0x1a0400`. Its
+delay slot is NOP or an increment whose result must be one. The backward
+BEQ uses `$zero,$zero` and returns from the earlier word via a warm JR.
+JAL also checks the link address.
+
+The branch line and the separate redirect at `0x1a0480` are resident.
+The next index is seeded with either the follower at `0x1a0420` or a
+marked function at `0x1a4420`, exactly 16 KiB away. Offset 28 requires
+the delay slot from the follower. The untaken branches and next-line
+target also use it. Those paths are positive controls for tag replacement.
+Immediately after the closing Count triple, Index Load Tag samples the
+next index without filling it. A second tag read precedes a separate
+timed call to the alias function. The last tag and the function marker
+confirm the alias call reached the intended code. All timing and tag
+code runs at fixed addresses with warmed instructions and holds its
+outputs in registers until the alias call returns.
+
+The manual specifies the executed delay slot, the direct-mapped
+16 KiB I-cache with 32-byte lines, and full-line restart after a miss.
+BFT1 measures whether an unused sequential line replaces its alias
+and how much time the later alias call takes.
+[VR4300 User's Manual §§4.2, 11.2 and 11.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+Default and `RUN 2459` use two Count phases, with both slots at offsets
+20 and 24 and NOP at offsets 16 and 28. `RUN 2459 00000001` uses both
+slots and six phases at every offset. Both profiles reverse the visit
+order in their second pass. VI uses a fixed 320-wide NTSC setup with
+H_START closed. The packet retains both Count triples, the later call
+bracket, beam edge timestamps, RI snapshots and raw tags. The decoder
+compares signed times using intersecting edge-relative openings at the
+same measured phase.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bft1.z64 2459 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin bft1.bin --rom bft1.z64
+python3 -B tools/check_icache_branch_fallthrough.py bft1.bin
+```
+
+[Original-console qualification](qualification/cpu.md#bft1-branch-fallthrough-tag)
