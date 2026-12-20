@@ -2828,8 +2828,13 @@ the caller can touch its own cache lines.
 | 1016 | Clean, conflicting stack index | Distant minus nearby |
 | 1017 | Dirty, conflicting stack index | Distant minus nearby |
 
-Each row alternates arm order over four pairs. The scored value is
-twice the median of their signed Count differences. USB retains the
+Assembly clears all three possible ring indices and prefills the gate,
+loop and return. It waits for an RI BANK rise, reads the first pointer
+through its uncached alias and waits until 192 Count after the closing
+edge stamp. Each arm checks a bracket width of at most 128 Count and
+an actual launch age of 192–200 Count including loop exit.
+Each row alternates arm order over four pairs. Every signed Count
+difference must pass independently in twice-Count units. USB retains the
 absolute Count, every paired difference, address placement and
 backing words. The ranges characterize this ring and its RDRAM
 placement. [Raw report format](results.md#text)

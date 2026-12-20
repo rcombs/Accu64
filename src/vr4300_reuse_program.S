@@ -1,4 +1,5 @@
 #include "vr4300_reuse.h"
+#include "sru_refresh_poll.inc"
 
     .set noreorder
     .section .text.accu_reuse,"ax",@progbits
@@ -11,11 +12,36 @@
     .globl \name
     .ent \name
 \name:
-    lui     $t0,%hi(1f)
-    addiu   $t0,$t0,%lo(1f)
-    cache   0x14,0($t0)
-    cache   0x14,32($t0)
-    cache   0x14,64($t0)
+    /* Remove unrelated tags at all three ring indices, including
+     * shifted A. No more stack or cached data traffic until the ring. */
+    li      $t0,-64
+    and     $t0,$t0,$a0
+    cache   0x01,0($t0)
+    cache   0x01,16($t0)
+    cache   0x01,32($t0)
+    sync
+    la      $t0,.Lgate\@
+    la      $t1,.Lend\@
+8:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    sltu    $t2,$t0,$t1
+    bnez    $t2,8b
+     nop
+    .balign 32
+.Lgate\@:
+    sru_refresh_poll
+    bnez    $v1,9f
+     move   $t9,$t7
+    jr      $ra
+     sw     $zero,0($a1)
+9:  lui     $t8,0x2000
+    or      $t8,$t8,$a0
+    lw      $t8,0($t8)         /* Seed the primary page through KSEG1. */
+7:  mfc0    $t8,$9
+    subu    $t8,$t8,$t9
+    sltiu   $t8,$t8,192
+    bnez    $t8,7b
+     nop
     li      $t0,REUSE_ITERATIONS
     b       1f
      nop
@@ -48,6 +74,7 @@
     nop
     nop
     subu    $t4,$t4,$t5
+    move    $t8,$t5
 
     /* Sample backing before any C stack access can evict a dirty line. */
     lui     $t6,0x2000
@@ -61,8 +88,12 @@
     sw      $t2,12($a1)
     sw      $t3,16($a1)
     sw      $t5,20($a1)
+    sw      $v0,36($a1)
+    sw      $t9,40($a1)
+    sw      $t8,44($a1)
     jr      $ra
      sw     $t6,24($a1)
+.Lend\@:
     .end \name
     .endm
 

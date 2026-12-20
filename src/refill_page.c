@@ -14,9 +14,9 @@ enum { INTEGER, COP1, OPERATIONS };
 enum { HOT, COLD, STATES };
 enum { ARMS = OPERATIONS * LAYOUTS * STATES, TRIALS = VISITS * ARMS };
 enum { SETUP, BUSY, PAUSE, LINE, RESUME, CLEANUP, COMPLETE };
-enum { BAD_LOAD = 1, BAD_GUARD = 2, BAD_IDLE = 4 };
+enum { BAD_LOAD = 1, BAD_GUARD = 2, BAD_IDLE = 4, BAD_OPEN = 8 };
 
-struct page_sample { uint32_t count, hash, last, prime, line_timeout; };
+struct page_sample { uint32_t count, hash, last, prime, timeout, edge_lo, edge_hi, start; };
 struct page_trace {
     uint32_t stage, timeout, completed, busy_before, busy_after;
     struct page_sample samples[TRIALS];
@@ -31,7 +31,8 @@ extern void accu_page_lwc1(uintptr_t, unsigned, uintptr_t, volatile struct page_
 static const page_probe probes[] = {accu_page_lw, accu_page_lwc1};
 static const unsigned offsets[LAYOUTS] = {0x400, PAGE_BYTES, 0x600, 0x600};
 
-_Static_assert(offsetof(struct page_sample, line_timeout) == 16, "Assembly readback layout");
+_Static_assert(offsetof(struct page_sample, timeout) == 16 &&
+               offsetof(struct page_sample, start) == 28, "Assembly readback layout");
 _Static_assert(PRIME_OFFSET + LINE_BYTES <= sizeof accu_dcache_scratch, "Page fixture inside scratch");
 _Static_assert(0x600 + LINES * LINE_BYTES == 0xa00, "Boundary is midway through the sweep");
 
@@ -76,7 +77,7 @@ static bool measure(struct accu_result *r, struct page_trace *trace, bool quiet,
                     unsigned op, unsigned layout, unsigned state, struct page_sample *s)
 {
     volatile struct page_sample *const capture = UncachedAddr(&readback);
-    capture->line_timeout = 0;
+    capture->timeout = 0;
     capture->count = 0;
     if (quiet && !accu_refresh_quiet_pause(r)) {
         trace->stage = PAUSE;
@@ -88,9 +89,10 @@ static bool measure(struct accu_result *r, struct page_trace *trace, bool quiet,
     const uintptr_t prime = (uintptr_t)UncachedAddr(accu_dcache_scratch) + PRIME_OFFSET;
     probes[op](base + offsets[layout], flags, prime, capture);
     const bool resumed = !quiet || accu_refresh_resume(r);
-    if (capture->line_timeout) {
-        trace->stage = LINE;
-        accu_exact(r, 0x56494c4e, 0); /* VILN: no measured Count interval. */
+    if (capture->timeout) {
+        trace->stage = quiet ? LINE : PAUSE;
+        trace->timeout = quiet ? 0 : ACCU_REFRESH_BANK_EDGE_TIMEOUT;
+        accu_exact(r, quiet ? 0x56494c4e : 0x52494544, 0); /* VILN / RIED */
         return false;
     }
     if (!resumed) {
@@ -122,9 +124,7 @@ static void page_deltas(const struct page_trace *trace, unsigned visit, unsigned
 
 static void score_timing(struct accu_result *result, const struct page_trace *trace)
 {
-    /* Score repeatable median contrasts. A single seam shares the
-       observed refresh spread, so its two signed differences stay raw. */
-    enum { MEDIAN_BIAS = 0x200000 };
+    /* Keep the single seam's two unresolved differences in the trace. */
     static const struct {
         unsigned delta;
         int32_t lo, hi;
@@ -133,17 +133,11 @@ static void score_timing(struct accu_result *result, const struct page_trace *tr
         {INTERLEAVED, 1240, 1390}, {6, 175, 310},
     };
     for (unsigned op = 0; op < OPERATIONS; ++op) {
-        uint32_t samples[DELTAS][VISITS];
         for (unsigned visit = 0; visit < VISITS; ++visit) {
             int32_t d[DELTAS];
             page_deltas(trace, visit, op, d);
-            for (unsigned i = 0; i < DELTAS; ++i)
-                samples[i][visit] = (uint32_t)(d[i] + MEDIAN_BIAS);
-        }
-        for (unsigned i = 0; i < sizeof bands / sizeof *bands; ++i) {
-            const unsigned delta = bands[i].delta;
-            const int32_t twice_median = accu_twice_median(samples[delta], VISITS) - 2 * MEDIAN_BIAS;
-            accu_timing_check(result, twice_median, 2 * bands[i].lo, 2 * bands[i].hi);
+            for (unsigned i = 0; i < sizeof bands / sizeof *bands; ++i)
+                accu_timing_check(result, 2 * d[bands[i].delta], 2 * bands[i].lo, 2 * bands[i].hi);
         }
     }
 }
@@ -192,6 +186,9 @@ static void page_refill(struct accu_result *result, bool quiet)
             if (!measure(result, trace, quiet, op, layout, state, s))
                 return;
             ++trace->completed;
+            const uint32_t age = s->start - s->edge_hi;
+            if (s->edge_hi - s->edge_lo > 128 || age < 192 || age > 204)
+                bad |= BAD_OPEN;
             if (!data_matches(s, layout))
                 bad |= BAD_LOAD;
         }
@@ -243,6 +240,8 @@ __attribute__((cold)) void accu_refill_page_emit(unsigned id, struct text_chunk 
         const unsigned arm = (visit & 1) ? ARMS - 1 - step : step;
         const unsigned op = arm / (LAYOUTS * STATES), layout = arm / STATES % LAYOUTS;
         const struct page_sample *s = &trace->samples[i];
+        emit(chunk, "ACCU64/1 REFILLPAGEEDGE %u %u %u %u %u\n",
+             id, i, s->edge_lo, s->edge_hi, s->start);
         const uint32_t physical = ((uintptr_t)accu_dcache_scratch + offsets[layout]) & 0x1fffffffu;
         emit(chunk, "ACCU64/1 REFILLPAGE %u %u %u %u %u %06x %u %08x %08x %08x\n",
              id, i, op, layout, arm % STATES, physical, s->count, s->hash, s->last, s->prime);

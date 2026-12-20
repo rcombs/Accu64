@@ -1810,12 +1810,17 @@ last-word readback, and verifies the prime and source afterward.
 Eight visits alternate forward and reverse. Each reports raw
 Count, signed cold minus hot, the crossing excess relative
 to each within-page control, and interleaved minus crossed
-on the exact same addresses. The result scores the median
-cold-minus-hot cost for each layout and the median added
-interleaving cost. The single-crossing differences are
+on the exact same addresses. Each visit must pass the cold-minus-hot
+check for each layout and the added interleaving cost. The single-crossing differences are
 reported with their observed ranges.
 
-ID 798 uses stopped scanout and ordinary RDRAM refresh.
+Assembly clears all 64 indices, fills the hot arm, and preloads the
+entire gate and timed path before selecting the opening. ID 798 uses
+stopped scanout and ordinary RDRAM refresh, anchored to a BANK rise.
+ID 799 uses a fresh VI line edge and stops VI. Both prime the same
+third page and wait 192 Count from the closing edge stamp. The ROM
+requires an edge bracket no wider than 128 Count and a measured start
+age of 192–204 Count including loop exit and register setup.
 ID 799 repeats the same matrix in the bounded quiet window,
 restoring refresh after each probe. It reports the stage and
 reason if setup or a timed-window precondition fails. Both IDs

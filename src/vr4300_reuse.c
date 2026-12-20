@@ -9,7 +9,7 @@
 
 enum {
     LINE = 16, CACHE_BYTES = 8192, DISTANT = 65536,
-    SLOT_OFFSET = 0x110, REPEATS = 4, BIAS = 1 << 24,
+    SLOT_OFFSET = 0x110, REPEATS = 4, COUNT_LIMIT = 1 << 24,
 };
 enum { TWO_LINE, LOCAL, FAR };
 static const uint32_t initial[] = {0x14352ac7u, 0x9a3146d2u};
@@ -26,10 +26,13 @@ static struct refresh_vi_horizontal reuse_horizontal;
 
 struct reuse_sample {
     uint32_t count, observed[4], backing[2], after_flush[2];
+    uint32_t edge_lo, edge_hi, start;
 };
 
 _Static_assert(offsetof(struct reuse_sample, backing) == 20 &&
-               offsetof(struct reuse_sample, after_flush) == 28, "Reuse assembly record");
+               offsetof(struct reuse_sample, after_flush) == 28 &&
+               offsetof(struct reuse_sample, edge_lo) == 36, "Reuse assembly record");
+_Static_assert(SLOT_OFFSET % 64 == LINE, "Assembly clears the three adjacent ring indices");
 
 struct reuse_arm {
     unsigned geometry, shift;
@@ -99,6 +102,7 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     }
     write_word(a + 2, initial[0]);
     write_word(other + 2, initial[1]);
+    *out = (struct reuse_sample){0};
     __asm__ volatile("sync" ::: "memory");
     if (dirty)
         accu_reuse_dirty(a, out);
@@ -120,7 +124,9 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     failed |= (uint32_t)(out->backing[0] != backing_a || out->backing[1] != backing_b) << 5;
     failed |= (uint32_t)(out->after_flush[0] != (dirty ? 1u : initial[0]) ||
                          out->after_flush[1] != (dirty ? 0x8001u : initial[1])) << 6;
-    failed |= (uint32_t)(!out->count || out->count >= BIAS) << 7;
+    const uint32_t age = out->start - out->edge_hi;
+    failed |= (uint32_t)(!out->count || out->count >= COUNT_LIMIT ||
+                         out->edge_hi - out->edge_lo > 128 || age < 192 || age > 200) << 7;
     return failed;
 }
 
@@ -162,7 +168,8 @@ static void reuse_case(struct accu_result *result, unsigned index)
     if (accu_refresh_cadence_total)
         accu_refresh_cadence_witness();
 
-    uint32_t paired[REPEATS], failed = 0;
+    int32_t paired[REPEATS];
+    uint32_t failed = 0;
     for (unsigned n = 0; n < REPEATS; ++n) {
         for (unsigned i = 0; i < 2; ++i) {
             unsigned arm = i ^ (n & 1);
@@ -170,7 +177,7 @@ static void reuse_case(struct accu_result *result, unsigned index)
                              trace->address[arm]) << (arm * 8);
         }
         trace->count = n + 1;
-        paired[n] = BIAS + trace->samples[n][1].count - trace->samples[n][0].count;
+        paired[n] = (int32_t)trace->samples[n][1].count - (int32_t)trace->samples[n][0].count;
     }
     if (failed)
         accu_exact(result, failed, 0);
@@ -180,8 +187,9 @@ static void reuse_case(struct accu_result *result, unsigned index)
             172032, 142848, 173888, 238432, 279744, 279744, 31040, 0,
         };
         int32_t margin = index == 7 ? 128 : 256;
-        accu_timing(result, accu_twice_median(paired, REPEATS) - BIAS * 2,
-                    2 * (center[index] - margin), 2 * (center[index] + margin));
+        for (unsigned n = 0; n < REPEATS; ++n)
+            accu_timing_check(result, 2 * paired[n], 2 * (center[index] - margin),
+                              2 * (center[index] + margin));
     }
 }
 
@@ -338,6 +346,8 @@ void accu_reuse_emit(unsigned id, struct text_chunk *chunk, reuse_text_line emit
     for (unsigned n = 0; n < trace->count; ++n) {
         for (unsigned arm = 0; arm < 2; ++arm) {
             volatile const struct reuse_sample *s = &trace->samples[n][arm];
+            emit(chunk, "ACCU64/1 REUSEEDGE %u %u %u %" PRIu32 " %" PRIu32 " %" PRIu32 "\n", id, n, arm,
+                 s->edge_lo, s->edge_hi, s->start);
             emit(chunk, "ACCU64/1 REUSEROW %u %u %u %" PRIu32
                         " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32
                         " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",

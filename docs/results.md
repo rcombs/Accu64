@@ -2164,6 +2164,8 @@ words before and after writeback and invalidation, all hexadecimal.
 Arm 0 is shifted or nearby and arm 1 is conflicting or distant,
 depending on the row. `REUSEDELTA` gives decimal ID, repeat and the
 signed Count difference arm 1 minus arm 0.
+`REUSEEDGE` gives decimal ID, repeat, arm, the lower and upper Count
+stamps bracketing the RI BANK rise, and the actual start stamp.
 
 ID 1018 emits `CPUWALKADDR` with decimal ID and layout (0 shifted,
 1 same-index), followed by the two hexadecimal bank addresses.
@@ -2617,7 +2619,9 @@ follows the setup attempt, or records the same point in the
 normal-refresh arm. If the outer guard rejects setup, phase
 1 has no sample.
 
-`REFILLPAGE` gives decimal ID, trial, opcode (0 LW or 1 LWC1),
+`REFILLPAGEEDGE` gives decimal ID, trial, the lower and upper Count
+stamps bracketing the RI BANK rise (798) or VI line edge (799), and
+the actual start stamp. `REFILLPAGE` gives decimal ID, trial, opcode (0 LW or 1 LWC1),
 layout and state (0 hot or 1 cold), hexadecimal physical base,
 decimal elapsed Count, hexadecimal hash, last word and prime word.
 Layouts 0 and 1 stay in one page. Layouts 2 and 3 visit the
@@ -2631,9 +2635,9 @@ interleaved, all after subtracting the matching hot intervals.
 `REFILLPAGERANGE` gives ID, opcode, delta index in that
 same order, and signed minimum and maximum across visits.
 Exact result bits 0–2 identify load/data, source guard and idle failures.
-Otherwise the timing row retains the median contrast with the largest
-bound miss across both opcodes, in twice-Count units (preserving half-Count
-medians). The row contains twice the median and twice the qualified bounds.
+Bit 3 identifies an invalid edge bracket or opening. The timing row
+retains the individual contrast with the largest bound miss across all
+visits and both opcodes, in twice-Count units.
 The two single-crossing contrasts contribute observations.
 
 IDs 1133 and 1160 share the ID 1132 trial, state, hash and guard
