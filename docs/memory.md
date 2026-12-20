@@ -2264,6 +2264,48 @@ python3 -B tools/check_pi_delivery_train.py capture.bin --summary --check-timing
 
 [Console qualification](qualification/memory.md#pi-delivery-and-restart-with-a-resident-interrupt-handler)
 
+#### PI delivery across VI origin and vertical window
+
+**#2451 PDV1** reuses the PDT1 runner and handler. Each train writes
+three 4,096-byte blocks and a 1,168-byte tail to physical `0x1e8800`
+using domain 1 settings `40/12/07/03` and the same cartridge source
+alignment of 384 modulo 512. The two equal-content framebuffer
+origins are `0x1a4400`, in the destination's 1 MiB address region,
+and `0x4a4400`, in Expansion Pak memory. They have identical low
+20 address bits. Each origin crosses V_START `0x002501ff` and
+`0x03ff0000`. H_START stays zero and the 320-wide PDT1 VI
+geometry runs throughout.
+
+A separate warmed setup routine brackets the VI edge and register
+writes. The origin is installed at halfline 520 with the vertical
+window empty. The treatment window is programmed at halfline 522
+after one empty field in the full scope. Default uses the same
+setup and launch gates with one empty line in vertical blank.
+The original worker opens the first WR_LEN offer after halfline
+208. The ROM checks the first-offer overlap and allows up to 32
+Count of measured dwell separation across the four arms, reflecting
+the polling aperture. Later blocks preserve their actual Count
+and beam brackets.
+
+Default runs the four-cell comparison with CPU interrupt delivery
+held. The full scope adds the warm handler and reverses the entire
+order. It retains raw Cause or vector entry, MI and PI status, ACK
+and its clear, first resumption, cache and backing witnesses,
+RI endpoints, and the complete payload and guards. The decoder
+reports signed origin and window contrasts and their interaction
+for each chunk, including whether the measured offers overlap.
+The interrupt and cartridge timing references are the
+[VR4300 User's Manual §6.4.18](https://hack64.net/docs/VR43XX.pdf#page=199)
+and the [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html).
+
+```sh
+# RUN 2451 00000001 and RAW 2451 also expose the reciprocal scope.
+python3 -B tools/scope_mailbox.py select accu64.z64 pdv1.z64 2451 1
+python3 -B tools/check_pi_delivery_origin.py --check-timing mailbox.bin
+```
+
+[Console qualification](qualification/memory.md#pdv1-pi-delivery-across-vi-origin-and-window)
+
 #### PIB1 PI staging boundary at fixed cartridge page count
 
 #1599 is the small-transfer companion to #1443. It uses the same
