@@ -301,6 +301,8 @@ finish:
 
 #include "icache_sequential_crossing.inc"
 #include "icache_branch_fallthrough.inc"
+#include "icache_index_restart.inc"
+
 
 ACCU_TEST_TABLE(accu_icache_victim_prime_tests) = {
     {ID, "cpu.icache-victim-vs-prime (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -308,5 +310,8 @@ ACCU_TEST_TABLE(accu_icache_victim_prime_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2452},
     {BFT_ID, "cpu.icache-branch-fallthrough (CPU clocks)", bft_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2459},
+    {IRP_ID, "cpu.icache-index-restart-page (CPU clocks)", irp_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2473},
+
     {0},
 };
