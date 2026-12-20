@@ -162,9 +162,14 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     }
     r->before = state();
     stage_cpu(r, end);
-    r->ri_before = *ri;
+    if (r->treatment != CLOSED)
+        r->ri_before = *ri;
     ((void (*)(struct sca_clock *))(uintptr_t)CODE)(&CLOCK);
     r->clock = CLOCK;
+    if (r->treatment == CLOSED) {
+        r->ri_before = r->clock.observer;
+        r->clock.observer = 0;
+    }
     const struct sca_clock *const c = &r->clock;
     r->after = state();
     r->groups = dmem[RWS_DONE / 4];
@@ -201,7 +206,7 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     r->ack = *mi_interrupt;
     if (r->ack & (MI_SP | MI_DP))
         r->flags |= BAD_DP;
-    if (!phase_ok(c, draw) || !(r->ri_before & r->ri_after & 0x20000) || vi[0] != VI_CONTROL ||
+    if (!phase_ok(c, draw, r->treatment == CLOSED) || !(r->ri_before & r->ri_after & 0x20000) || vi[0] != VI_CONTROL ||
         vi[1] != SCAN || vi[2] != WIDTH || vi[9] != (r->treatment == CLOSED ? 0 : H_OPEN) ||
         vi[10] != V_WINDOW || vi[12] != 512 || vi[13] != 1024)
         r->flags |= BAD_PHASE;
@@ -284,11 +289,13 @@ static void score_closed(struct packet *p)
             const struct window warm = difference(times[1], times[0]);
             const struct window clean = difference(times[3], times[2]);
             const struct window displacement = difference(clean, warm);
-            /* Broad physical pilot bands shared by the four contained widths.
-             * Keep the BUSY polling quantization and raw Count brackets
-             * separate from this CPU completion grade. */
-            accu_timing_overlaps(warm.lo, warm.hi, 875, 1150);
-            accu_timing_overlaps(displacement.lo, displacement.hi, 375, 950);
+            /* The eight-load foreground block bounds the precision of
+             * the dry subtraction. Short rows have less refill pressure. */
+            accu_timing_overlaps(warm.lo, warm.hi, 990, 1030);
+            if (arm < 8)
+                accu_timing_overlaps(displacement.lo, displacement.hi, 480, 760);
+            else
+                accu_timing_overlaps(displacement.lo, displacement.hi, 550, 850);
         }
 }
 

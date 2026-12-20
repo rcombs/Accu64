@@ -123,6 +123,7 @@ static void stage_cpu(const struct row *r, unsigned end)
     CLOCK = (struct sca_clock){
         .end = end, .first = 0x80000000 | CPU_FIRST, .second = 0x80000000 | second,
         .store = 0x80000000 | CPU_SINK, .observer = r->treatment == DRAW_IRQ,
+        .reserved = {r->treatment == CLOSED, 0},
     };
     dma_barrier();
 }
@@ -185,8 +186,11 @@ static bool park_dpc(void)
     return false;
 }
 
-static bool phase_ok(const struct sca_clock *c, bool draw)
+static bool phase_ok(const struct sca_clock *c, bool draw, bool closed)
 {
+    if (closed && (c->reserved[1] == c->reserved[0] || c->reserved[1] - c->reserved[0] > 64 ||
+                   c->release_lo - c->reserved[1] < 10020 || c->release_hi - c->reserved[0] > 10140))
+        return false;
     return c->stage == (draw ? 7 : 3) && c->previous == SCA_LINE - 2 && c->beam == SCA_LINE &&
         c->edge_hi - c->edge_lo < 128 && c->offer_lo - c->edge_hi >= SCA_END_AGE &&
         c->offer_lo - c->edge_hi < SCA_END_AGE + 32 && c->offer_hi - c->offer_lo < 64 &&

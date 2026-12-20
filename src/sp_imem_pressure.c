@@ -196,9 +196,14 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     }
     r->before = state();
     stage_cpu(r, end);
-    r->ri_before = *ri;
+    if (r->treatment != CLOSED)
+        r->ri_before = *ri;
     ((void (*)(struct sca_clock *))(uintptr_t)CODE)(&CLOCK);
     r->clock = CLOCK;
+    if (r->treatment == CLOSED) {
+        r->ri_before = r->clock.observer;
+        r->clock.observer = 0;
+    }
     const struct sca_clock *const c = &r->clock;
     r->after = state();
     r->groups = dmem[RWS_DONE / 4];
@@ -235,7 +240,7 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     r->ack = *mi_interrupt;
     if (r->ack & (MI_SP | MI_DP))
         r->flags |= BAD_DP;
-    if (!phase_ok(c, draw) || !(r->ri_before & r->ri_after & 0x20000) || vi[0] != VI_CONTROL ||
+    if (!phase_ok(c, draw, r->treatment == CLOSED) || !(r->ri_before & r->ri_after & 0x20000) || vi[0] != VI_CONTROL ||
         vi[1] != SCAN || vi[2] != WIDTH || vi[9] != (r->treatment == CLOSED ? 0 : H_OPEN) ||
         vi[10] != V_WINDOW || vi[12] != 512 || vi[13] != 1024)
         r->flags |= BAD_PHASE;
@@ -315,7 +320,7 @@ static void score_closed(const struct packet *p)
     /* Count bands for the observed excess on hardware, including coarse
      * CPU Cause brackets in the refill arms. DP and BUSY ordinals remain raw. */
     static const struct window pressure_band[] = {
-        {2250, 3400}, {2850, 4350}, {2850, 4350}, {3600, 5200}, {3600, 5200},
+        {2700, 3030}, {3400, 3950}, {3200, 3750}, {3900, 4900}, {3900, 4900},
     };
     for (unsigned visit = 0; visit < 2; ++visit) {
         struct window warm[sizeof pressure_band / sizeof *pressure_band];
@@ -332,7 +337,7 @@ static void score_closed(const struct packet *p)
             ACCU_TIMING_WINDOW(pressure, pressure_band[shape]);
         }
         const struct window imem = difference(warm[2], warm[1]);
-        accu_timing_overlaps(imem.lo, imem.hi, 125, 400);
+        accu_timing_overlaps(imem.lo, imem.hi, 155, 260);
     }
 }
 

@@ -34,6 +34,9 @@ def describe_row(packet, r):
     if c["stage"] & 3 == 3:
         r["offer"] = interval(c["offer_lo"], c["offer_hi"], c["edge_lo"], c["edge_hi"])
         r["release"] = interval(c["release_lo"], c["release_hi"], c["edge_lo"], c["edge_hi"])
+        if r["treatment"] == "closed-park" and c["reserved0"] != c["reserved1"]:
+            r["bank_after_edge"] = (r["ri_before"] >> 16) & 1
+            r["release_after_refresh"] = interval(c["release_lo"], c["release_hi"], c["reserved0"], c["reserved1"])
         r["sp_complete"] = interval(c["sp_last_lo"], c["sp_first_hi"], c["release_lo"], c["release_hi"])
         r["sp_cursor"] = c["sp_current"] - packet["command"]
         r["before_sp_cursor"] = c["before_sp_current"] - packet["command"]

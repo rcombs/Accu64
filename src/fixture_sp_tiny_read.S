@@ -1,6 +1,6 @@
 /* Give each overlay its own linked copy. A shared linked image would
- * promote it to the resident executable. Both runtime images remain
- * byte-identical to the corresponding RWS1 template. */
+ * promote it to the resident executable. The launch gate preserves
+ * the RWS1 timed access sites. */
 #define SCA_CPU_IMAGE_ONLY
 #define accu_sustained_cpu accu_tiny_cpu
 #define accu_sustained_end_age accu_tiny_end_age

@@ -93,8 +93,13 @@ accu_sca_warm_first:
     lui     $t8,%hi(SCA_EDGE_LIMIT)
     addiu   $t8,$t8,%lo(SCA_EDGE_LIMIT)
     mfc0    $t9,$9
+#ifdef SCA_CPU_IMAGE_ONLY
+    b       .Lpressure_phase
+     addu   $t8,$t8,$t9
+#else
     addu    $t8,$t8,$t9
     lw      $t6,16($t7)
+#endif
 .Lline:
     mfc0    $t0,$9
     lw      $t1,16($t7)
@@ -251,6 +256,57 @@ accu_sca_save_cpu:
     ld      $gp,80($sp)
     jr      $ra
      addiu  $sp,$sp,96
+#ifdef SCA_CPU_IMAGE_ONLY
+    /* STR1/SMP1. Bracket the first BANK change after the middle
+       of halfline 184, before END or release. One VI line lasts
+       about 2986 Count. Both transition directions are measured. */
+.Lpressure_phase:
+    lw      $t6,16($t7)
+    lw      $v0,CRF_OPEN($s0)
+    beqz    $v0,.Lline
+     lui    $v1,0xa470
+    /* Enter 184 from 182 even if the call landed partway into 184. */
+    ori     $v0,$zero,SCA_LINE-10
+.Lapproach:
+    mfc0    $t9,$9
+    lw      $t6,16($t7)
+    subu    $t3,$t9,$t8
+    bgez    $t3,.Lreturn
+     andi   $t3,$t6,0x3ff
+    bne     $t3,$v0,.Lapproach
+     nop
+    xori    $t3,$v0,SCA_LINE-8
+    bnez    $t3,.Lapproach
+     ori    $v0,$zero,SCA_LINE-8
+    addiu   $t9,$t9,1493
+.Lmidline:
+    mfc0    $t4,$9
+    subu    $t3,$t4,$t9
+    bltz    $t3,.Lmidline
+     nop
+    lw      $t5,16($v1)
+.Lbank:
+    mfc0    $t0,$9
+    lw      $t1,16($v1)
+    mfc0    $t2,$9
+    subu    $t3,$t2,$t8
+    bgez    $t3,.Lreturn
+     xor    $t3,$t1,$t5
+    sll     $t3,$t3,15
+    bltz    $t3,.Lchanged
+     nop
+    b       .Lbank
+     move   $t4,$t0
+.Lchanged:
+    /* Observer is already in s7. Return the sampled RI word there
+       without touching any additional data-cache indices. */
+    sw      $t1,SCA_PLAN_OBSERVER($s0)
+    sw      $t4,CRF_OPEN($s0)
+    sw      $t2,CRF_CLOSE($s0)
+    mfc0    $t9,$9
+    b       .Lline
+     lw     $t6,16($t7)
+#endif
     .balign 32
 .Lhot_end:
     .globl accu_sca_cpu_padding
