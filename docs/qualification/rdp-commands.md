@@ -535,6 +535,70 @@ their signed timing apertures are in the same archive.
 
 `Accu64Validation/runs/eaeb159a4e6b6b1b0363565a502aa72d6cd1666f51f7590f10c3ccc7641133f8/`
 
+## Empty successor acceptance during an RDP draw
+
+EPS1 (#2483) uses two generated RGBA16 fill rectangles and a fixed
+960-NOP gap. The first gate triggers inside the old command range
+after the first draw command. The second gate uses the old terminal
+CURRENT and checks PIPE_BUSY with DMA_BUSY clear. The idle control
+finishes and acknowledges an old FullSync. SP is halted and VI is
+parked throughout the measured arms.
+
+Both physical scout boots completed the 480-visit reciprocal matrix.
+At the immediate CURRENT cut, the fetch gate kept the old CURRENT
+with successor START_VALID and END_VALID set in independent STATUS
+visits. CPU END reads already echoed the successor in those same
+conditions. The PIPE and idle empty-pair arms reached the successor
+by the first CURRENT read. The PIPE pixel visits still saw the old
+clear value after acceptance. All final color and command guards pass.
+
+The ROM scores END readback, pending latches during the open fetch
+window, the separate CURRENT edges, the clear last pixel across
+active acceptance, and the FullSync sentinel and ACK. The timing
+grade checks the acquisition regime with a 128-Count ready aperture
+and a 512-Count minimum while the old fetch is active. The narrower
+counts in the capture describe these observed phases. Raw Status
+keeps command busy, pipe busy, DMA busy, and both valid bits. The
+NOP control can expose DMA_BUSY right after a PIPE offer. Empty
+offers showed no DMA_BUSY in the corresponding visits.
+
+Both independent NTSC SummerCart64 cold boots of the scored scope
+passed all 480 visits. All 480 gate-relative offer brackets intersect
+between boots. These intervals use the independent immediate CURRENT
+visitors from both boots, in Count from the CPU offer bracket.
+
+| Old state and successor | First acceptance | Second empty acceptance from its own offer |
+| --- | ---: | ---: |
+| Fetch active, lower empty | +3,385…+3,431 | −2…+19 |
+| Fetch active, higher empty | +3,386…+3,463 | −2…+19 |
+| Fetch active, one NOP | +3,403…+3,480 | |
+| Pipe active, lower empty | −2…+20 | −2…+22 |
+| Pipe active, higher empty | −2…+19 | −2…+22 |
+| Pipe active, one NOP | +3…+51 | |
+| Idle, either empty address | −2…+19 | −2…+19 |
+
+The negative lower endpoint represents CPU store-bracket uncertainty.
+Every visit verified the entire old image before exposing the final
+FullSync and verified raw MI.DP and its ACK afterward. The compact
+Default path took 118.181 ms from USB RUN to test end. Its cold
+mailbox and warm EPS1 runs around the established #300–304
+START/END and FullSync controls passed.
+
+The pinned ares replay completed all 480 visits with identical final
+surfaces and command hashes. It missed 52 immediate or paced CURRENT,
+STATUS and pixel checks. Its immediate PIPE CURRENT visits place
+acceptance at +4,315…+4,342 Count, and its separate acceptance-pixel
+visits already read the filled word. In the active-fetch arm ares
+accepts the first empty pair and delays the second by +4,317…+4,344
+Count. The console's comparable second pair is visible by the first
+poll. The exact scored ROM is
+`478a5459ee1e7aae30699bcdf0f7669b928370b357915bc1f7b2a7ed37471158`.
+The Accu64Validation directory under that hash contains the scoped
+ROM, request revision, independent boot packets, and native component
+receipts.
+
+[Fixture and decoder](../rdp.md#empty-successors-during-an-active-draw)
+
 ## START/END ownership before the old FullSync IRQ
 
 Optional test #1163 used ROM

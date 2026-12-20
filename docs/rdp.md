@@ -89,6 +89,43 @@ The main operation uses bits 0–5. When the case primes with FullSync,
 its prelude uses the same bitmap shifted left eight bits. An exact
 match has a zero word.
 
+### Empty successors during an active draw
+
+EPS1 (#2483) offers a separate mapped START and END while a generated
+RGBA16 list is fetching, after the old CURRENT reaches END with the
+pipe still busy, and after an idle FullSync control. SP is halted and
+VI is parked. The two rectangles use the same color and render state.
+A NOP gap between the rectangles gives the active-fetch gate time to
+open after the first draw command. An uncached read of the last filled
+word supplies an independent raster witness for the terminal-CURRENT gate.
+The pixel visitor reads it once at the scheduled cut and again after
+the first accepted CURRENT.
+
+Empty START=END pairs are offered below and above the old list. A one-qword
+NOP successor controls actual command fetch. The independent CURRENT,
+STATUS, END, MI.DP and pixel visitors record the old gate and both new
+store brackets. The full sweep uses reciprocal visits at nominal ages
+0, 32, 128, 512, 1,536 and 3,072 Count from the second store's return.
+The immediate CURRENT visitors of empty arms issue a
+second empty pair once the first CURRENT moves to its new address.
+Each empty entry holds a FullSync sentinel that would raise MI.DP if
+executed. After acceptance, the test waits for the last old pixel and
+checks the full output and both color guards. A forward END extension
+then exposes one sentinel. The test checks the pending latch, its ACK,
+and the drained state. All lists and NOP padding live in the reserved
+scratch arena.
+
+[SGI RSP Programmer's Guide, Controlling the RDP](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=100) ·
+[Nintendo Programming Manual, RDP synchronization](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro12/12-02.html)
+
+```sh
+# USB: RUN 2483 00000001, then RAW 2483
+python3 -B tools/scope_mailbox.py select accu64.z64 eps1.z64 2483 1
+python3 -B tools/check_rdp_empty_successor.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Console qualification](qualification/rdp-commands.md#empty-successor-acceptance-during-an-rdp-draw)
+
 ### Late FullSync after an acknowledged list
 
 ID 1406 drains and acknowledges
