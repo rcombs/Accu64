@@ -137,6 +137,20 @@ ipd_image:
      nop
     lw      $t0,0($fp)
     lw      $t0,0($s3)
+#ifdef IPD_HISTORY
+    /* Hit invalidation of the fixture lines leaves unrelated dirty
+       tags at these indices. Drain those before the A/B preparation,
+       then establish both backing pages without populating D-cache. */
+    cache   0x01,0($s1)
+    cache   0x01,0($s2)
+    sync
+    lui     $t0,0x2000
+    or      $t1,$s1,$t0
+    or      $t2,$s2,$t0
+    lw      $t3,0($t1)
+    lw      $t4,0($t2)
+    sync
+#endif
 #ifdef IPD_HISTORY_ORIGIN
     /* Align preparation before loading A/B. No cache maintenance or
        result publication runs between preparation and the first pair. */

@@ -3291,6 +3291,11 @@ captures both Count halves in reciprocal order with a resident control
 for each dirty visit. Prepared and final tags, backing before explicit
 writeback, and settled line and spill contents guard the comparison.
 
+Before preparing the pair, the installed worker writes back and
+invalidates both cache indices and reads the two uncached lines in
+order. Each measured edge falls inside the active line range. The
+empty-window control uses the same range of line numbers.
+
 The last deliberate uncached read uses one of five addresses with the
 same instruction and source word. The original primer is physical
 `0x0a5800`. The A primers are `0x206c00` in the same 2 KiB page and
@@ -3595,7 +3600,7 @@ python3 -B tools/check_vi_primer_bank_selection.py rpb1.bin --check
 **#2424 CRS1** runs a reciprocal sequence at the RHT1 worker address.
 It uses RHT1's adjacent-line observation, Count phase gate, and closed
 and visible 320-wide RGBA16 modes. The visible window spans
-horizontal positions 108–192 to end scanout traffic before the final
+horizontal positions 108–256 to end scanout traffic before the final
 demand. Each phase and visit must pass with intersecting brackets
 for the measured arm and its controls. SP, DP, and the other DMA
 engines are idle. The final independent LW has a fixed PC and beam-relative

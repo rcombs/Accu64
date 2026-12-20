@@ -273,7 +273,7 @@ static void crs_test(struct accu_result *result)
             /* Keep the visible line prefix but finish its fetches before
              * the final demand. The full-width window can contend with
              * the return even at identical Count and beam openings. */
-            const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 192;
+            const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 256;
             rht_vi[9] = prefix;
             p->video[mode][9] = rht_vi[9];
             if (video[9] != prefix) {

@@ -141,7 +141,14 @@ static void fdh_sweep(void)
                 fdh_install(cut);
             struct fdh_row *const r = &FDH_REPORT.rows[FDH_REPORT.done++];
             *r = (struct fdh_row){.pass = pass, .cut = cut, .profile = profile, .phase = phase, .dirty = dirty};
+            const unsigned beam = vi[4] & 0x3fe;
+            if ((beam < 64 || beam > 400) && !wait_line(64)) {
+                FDH_REPORT.flags |= BAD_BEAM;
+                return;
+            }
             fdh_measure(r);
+            if (r->live.pair.beam[1] < 64 || r->live.pair.beam[1] >= 510)
+                r->flags |= BAD_BEAM;
             FDH_REPORT.flags |= r->flags;
             if (r->flags & (BAD_BEAM | BAD_DEVICE))
                 return;
@@ -179,7 +186,6 @@ static bool fdh_score(void)
         {90, 91}, {90, 91}, {97, 98}, {82, 83}, {90, 91},
         {82, 83}, {82, 83}, {82, 83},
     };
-    enum { SAMPLES = PASSES * IPD_HALVES };
     bool enough = true;
     for (unsigned profile = 0; profile < FDH_PROFILES; ++profile) {
         for (unsigned pass = 0; pass < PASSES; ++pass)

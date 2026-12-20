@@ -49,7 +49,15 @@ static void dwr_sweep(void)
             struct dwr_row *const r = &DWR_REPORT.rows[DWR_REPORT.done++];
             *r = (struct dwr_row){.period = IPD_PERIOD + extra,
                 .pair = {.pass = pass, .cut = length, .gap = 1, .delay = shift, .phase = phase, .mode = mode}};
+            /* Leave room for setup and the whole walk inside V_START. */
+            const unsigned beam = vi[4] & 0x3fe;
+            if ((beam < 64 || beam > 400) && !wait_line(64)) {
+                DWR_REPORT.flags |= BAD_BEAM;
+                return;
+            }
             ipd_measure(&r->pair, dwr_lengths[length], DWR_REPORT.origin);
+            if (r->pair.live.beam[1] < 64 || r->pair.live.beam[1] >= 510)
+                r->pair.flags |= BAD_BEAM;
             DWR_REPORT.flags |= r->pair.flags;
             if (r->pair.flags & (BAD_BEAM | BAD_DEVICE))
                 return;
