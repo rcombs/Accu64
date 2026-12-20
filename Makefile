@@ -92,6 +92,7 @@ late_test_objects += build/rdp_owner_end_program.o
 late_test_objects += build/rdp_compare_scanout_launch.o
 late_test_objects += build/rdp_current_response.o build/rdp_current_response_program.o
 late_test_objects += build/rdp_idle_pairs.o build/rdp_idle_pairs_program.o
+late_test_objects += build/rdp_empty_successor.o build/rdp_empty_successor_program.o
 late_test_objects += build/rdram_grant_order.o build/rdram_grant_order_program.o
 late_test_objects += build/rdp_medium_row.o build/rdp_medium_row_program.o
 late_test_objects += build/rsp_wide_imem.o build/fixture_rsp_wide_imem.o build/fixture_rsp_wide_observer.o
