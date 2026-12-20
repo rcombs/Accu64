@@ -1,4 +1,5 @@
 #include "sp_read_pair_layout.h"
+#include "sru_refresh_poll.inc"
 
     .set push
     .set noreorder
@@ -14,6 +15,23 @@ accu_srg_cpu:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
+     nop
+    sync
+    /* Keep refresh outside the primer and timed DMA. No RI accesses
+       follow the edge until BREAK and the settling interval. */
+    sru_refresh_poll
+    beqz    $v1,.Lmiss
+     subu   $t1,$t7,$v0
+    sltiu   $t1,$t1,96
+    beqz    $t1,.Lmiss
+     addiu  $t9,$t7,192
+.Lsettle:
+    mfc0    $t0,$9
+    nop
+    subu    $t0,$t0,$t9
+    bltz    $t0,.Lsettle
+     sltiu  $t1,$t0,8
+    beqz    $t1,.Lmiss
      nop
     lui     $t0,0xa404
     ori     $t7,$zero,1
@@ -43,6 +61,9 @@ accu_srg_release:
     sw      $t6,20($a0)
     jr      $ra
      move   $v0,$t7
+.Lmiss:
+    jr      $ra
+     move   $v0,$zero
     .balign 32,0
 accu_srg_cpu_end:
 

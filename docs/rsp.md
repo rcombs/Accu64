@@ -3454,8 +3454,10 @@ reports an internal DMA retirement timestamp. After a separate settling
 interval the CPU saves raw MI.SP and its ACK, the SP cursor and RD_LEN,
 the full destination hash and the surrounding guard hash.
 
-The timing grade uses the middle two of the four reciprocal first-low
-and last-high-plus-one BUSY observations per width, in RSP scalar slots.
+The warmed sampler waits 192 Count after a rising RI BANK edge
+before releasing SP. Both first-low and last-high-plus-one BUSY
+observations must pass in each phase and order for every width.
+Bounds use RSP scalar slots.
 The packet retains the individual bounds, including open or nonmonotone
 observations. See the [qualification measurements](qualification/rsp-dma.md#srg1-incoming-sp-read-pairs)
 for the measured status and data edges.

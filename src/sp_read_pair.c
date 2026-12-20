@@ -375,23 +375,6 @@ static void plan(struct packet *p)
     p->count = p->per_visit * 2;
 }
 
-static void score_middle(struct accu_result *result, unsigned samples[4], unsigned center)
-{
-    for (unsigned i = 1; i < 4; ++i) {
-        const unsigned sample = samples[i];
-        unsigned j = i;
-        while (j && samples[j - 1] > sample) {
-            samples[j] = samples[j - 1];
-            --j;
-        }
-        samples[j] = sample;
-    }
-    /* Keep both middle endpoints in scalar slots. The outer endpoints and
-     * their RI snapshots remain in the raw packet, including refresh tails. */
-    accu_timing_check(result, samples[1], center - BUSY_MARGIN, center + BUSY_MARGIN);
-    accu_timing_check(result, samples[2], center - BUSY_MARGIN, center + BUSY_MARGIN);
-}
-
 static void score_busy(struct accu_result *result, const struct packet *p)
 {
     for (unsigned i = 0; i < sizeof widths / sizeof *widths; ++i) {
@@ -407,8 +390,11 @@ static void score_busy(struct accu_result *result, const struct packet *p)
             if (!r->value && r->slot < first_low[arm])
                 first_low[arm] = r->slot;
         }
-        score_middle(result, first_low, busy_center[i]);
-        score_middle(result, after_high, busy_center[i]);
+        for (unsigned arm = 0; arm < 4; ++arm) {
+            const unsigned center = busy_center[i];
+            accu_timing_check(result, first_low[arm], center - BUSY_MARGIN, center + BUSY_MARGIN);
+            accu_timing_check(result, after_high[arm], center - BUSY_MARGIN, center + BUSY_MARGIN);
+        }
     }
 }
 
