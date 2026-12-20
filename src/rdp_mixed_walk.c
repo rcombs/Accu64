@@ -757,6 +757,9 @@ static void run(struct accu_result *result, bool compact)
         if (compact) {
             r->background = ordinal < 5 ? ordinal : ordinal - 5;
             r->mixed = ordinal < 5;
+            /* Use the already qualified second opening. The unshifted
+               compact quartet can sit near the late service boundary. */
+            r->shift = 1;
             r->visible = 1;
         } else {
             r->visit = ordinal / PER_VISIT;
