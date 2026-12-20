@@ -1,5 +1,6 @@
 /* Included by the staged libdragon Stage 1, before its first memory clear. */
 #include "boot_rdram_packet.h"
+#include "tlb_capture.inc"
 
 static void postpone_bank_clear(int chip_id, bool last)
 {
@@ -96,4 +97,5 @@ static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_
     report->version = PROBE_VERSION;
     report->magic = PROBE_MAGIC;
     asm volatile ("sync" : : : "memory");
+    capture_boot_tlb(ri_in, flags);
 }

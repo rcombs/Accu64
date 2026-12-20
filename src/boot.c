@@ -1,11 +1,16 @@
 #include "test_policy.h"
 #include "accu64.h"
 #include "cpu_identity.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+#include "../tests/boot_rdram/packet.h"
+#include "../tests/boot_rdram/tlb_packet.h"
 
 #include <n64sys.h>
 #include <cop0.h>
 #include <rsp.h>
 #include <stdint.h>
+#include <string.h>
 
 enum boot_word {
 #define BOOT_WORD(slot, name, operation, address) boot_word_##name = slot,
@@ -276,6 +281,47 @@ static void observe_fcr0(struct accu_result *result)
     accu_observe(result, accu_cpu_fcr0());
 }
 
+enum { BOOT_TLB_ZERO_ID = 173 };
+
+static unsigned boot_tlb_zero_matches(const struct boot_tlb_probe *probe, unsigned asid)
+{
+    unsigned matches = 0;
+    for (unsigned i = 0; i < BOOT_TLB_ENTRIES; ++i) {
+        const struct boot_tlb_entry *const e = &probe->entries[i];
+        /* VR4300 UM §5.4.11 and TLBP. VPN2 and ASID/G select the
+           entry. EntryLo.V controls accesses through a matching entry. */
+        if (!(e->hi_upper & 0xc00000ffu) && !(e->hi_lower & ~(e->mask | 0x1fffu)) &&
+            ((e->hi_lower & 0xff) == asid || (e->lo0 & e->lo1 & 1)))
+            ++matches;
+    }
+    return matches;
+}
+
+static void test_boot_tlb_zero(struct accu_result *result)
+{
+    struct boot_tlb_probe *const probe = (void *)ACCU_SCRATCH(probe_packet);
+    memcpy(probe, (const void *)BOOT_TLB_PACKET, sizeof(*probe));
+    accu_probe_capture(BOOT_TLB_ZERO_ID, probe, sizeof(*probe));
+    if (probe->tag != BOOT_TLB_MAGIC || probe->version != BOOT_TLB_VERSION ||
+        probe->complete != BOOT_TLB_ENTRIES) {
+        accu_exact(result, 1, 0);
+        return;
+    }
+
+    const unsigned misses = ((probe->original_asid_index >> 31) << 1) | (probe->zero_asid_index >> 31);
+    if (memcmp(&probe->initial, &probe->restored, sizeof(probe->initial))) {
+        accu_exact(result, 2, 0);
+        return;
+    }
+    if (probe->initial_ri_select || sys_reset_type() != RESET_COLD || get_tv_type() != TV_NTSC) {
+        accu_observe(result, misses);
+        return;
+    }
+    const unsigned asid = probe->initial.entry.hi_lower & 0xff;
+    const unsigned matches = boot_tlb_zero_matches(probe, asid) | boot_tlb_zero_matches(probe, 0);
+    accu_exact(result, (matches ? 4u : 0u) | misses, 3);
+}
+
 const struct accu_test_service service_100 = {
     .order = 1, .early = accu_boot_capture_runtime
 };
@@ -361,6 +407,7 @@ ACCU_TEST_TABLE(accu_boot_tests) = {
     {170, "boot.main." "cp0_badvaddr", test_runtime_cp0_badvaddr, 1, },
     {171, "boot.cpu.prid", observe_prid, .observation = true},
     {172, "boot.cpu.fcr0", observe_fcr0, .observation = true},
+    {BOOT_TLB_ZERO_ID, "boot.tlb.probe-zero", test_boot_tlb_zero},
     {163, "boot.main.data", test_initialized_data},
     {164, "boot.main.bss", test_zero_bss},
     {165, "boot.main.constructor", test_constructor},

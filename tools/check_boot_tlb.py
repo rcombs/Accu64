@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Decode the BTL1 Stage 1 probe and full indexed TLB survey."""
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import struct
+
+try:
+    from .scope_mailbox import decode as decode_mailbox
+except ImportError:
+    from scope_mailbox import decode as decode_mailbox
+
+
+ENTRY_COUNT = 32
+TAG_MASK = 0xC00000FFFFFFE000
+HEADER = struct.Struct(">23I")
+ENTRY = struct.Struct(">5I")
+TIMING_HEADER = struct.Struct(">10I")
+TIMING_ROW = struct.Struct(">14I")
+
+
+def entry(words):
+    upper, lower, lo0, lo1, mask = words
+    hi = upper << 32 | lower
+    return dict(entryhi=hi, vpn2=(hi & TAG_MASK) >> 13, asid=hi & 0xFF,
+                pagemask=mask, entrylo0=lo0, entrylo1=lo1,
+                global_=bool(lo0 & lo1 & 1), valid=[bool(lo0 & 2), bool(lo1 & 2)])
+
+
+def probe(index, entries, asid):
+    matches = [slot for slot, e in enumerate(entries) if
+               not (e["entryhi"] & TAG_MASK & ~e["pagemask"]) and (e["global_"] or e["asid"] == asid)]
+    return dict(asid=asid, raw_index=index, miss=bool(index >> 31),
+                slot=None if index >> 31 else index & 31, low_index_bits=index & 63,
+                match_count=len(matches), matching_slots=matches)
+
+
+def decode(raw):
+    mailbox = None
+    if raw[:4] == b"ASMB":
+        mailbox, raw = decode_mailbox(raw)
+        if mailbox["status"] != 0 or (mailbox["id"], mailbox["raw_magic"]) not in ((173, "BTL1"), (1710, "TPC1")):
+            raise ValueError("Expected the #173 BTL1 or #1710 TPC1 mailbox")
+    if raw[:4] == b"TPC1":
+        return decode_timing(raw) | dict(mailbox=mailbox)
+    if len(raw) != HEADER.size + ENTRY_COUNT * ENTRY.size:
+        raise ValueError("Unexpected BTL1 packet size")
+    h = HEADER.unpack_from(raw)
+    if h[:3] != (0x42544C31, 1, ENTRY_COUNT):
+        raise ValueError("Missing or incomplete Stage 1 TLB survey")
+    entries = [entry(words) for words in ENTRY.iter_unpack(raw[HEADER.size:])]
+    initial = entry(h[9:14]) | dict(index=h[14])
+    restored = entry(h[15:20]) | dict(index=h[20])
+    return dict(
+        scope="BTL1", mailbox=mailbox, initial_ri_select=h[3], boot_flags=h[4], count_begin=h[5],
+        count_end=h[6], status=h[7], wired=h[8], initial=initial, restored=restored,
+        cp0_restored=initial == restored,
+        original_asid=probe(h[21], entries, initial["asid"]),
+        zero_asid=probe(h[22], entries, 0), entries=entries,
+    )
+
+
+def elapsed(close, opening):
+    return (close - opening) & 0xFFFFFFFF
+
+
+def decode_timing(raw):
+    if len(raw) != TIMING_HEADER.size + 32 * TIMING_ROW.size:
+        raise ValueError("Unexpected TPC1 packet size")
+    h = TIMING_HEADER.unpack_from(raw)
+    if h[:2] != (0x54504331, 1) or h[3] > 32:
+        raise ValueError("Unexpected TPC1 header")
+    fall_tag = ((h[5] & 0x1FFFF000) >> 4) | 0x80
+    rows = []
+    for i in range(h[3]):
+        w = TIMING_ROW.unpack_from(raw, TIMING_HEADER.size + i * TIMING_ROW.size)
+        visit, hit, warm, ri_before, ri_after, opening, branch, fall, jump, close, index, lo0, lo1, tag = w
+        arm = i % 8 if visit % 2 == 0 else 7 - i % 8
+        if (visit, hit, warm) != (i // 8, arm & 1, arm >> 1):
+            raise ValueError(f"Unexpected TPC1 visit at row {i}")
+        rows.append(dict(visit=visit, hit=bool(hit), warm=warm, ri_before=ri_before, ri_after=ri_after,
+                         open=opening, branch=branch, fall=fall, jump=jump, close=close,
+                         index=index, lo0=lo0, lo1=lo1, fall_tag=tag, fall_resident=tag & 0xFFFFFFC0 == fall_tag,
+                         probe_count=elapsed(branch, opening), return_count=elapsed(close, branch),
+                         full_count=elapsed(close, opening), fall_count=elapsed(fall, branch) if hit else None,
+                         final_jump_count=elapsed(close, jump) if hit else None))
+    contrasts = []
+    for r in rows:
+        for other in rows:
+            if r["visit"] != other["visit"] or r["hit"] != other["hit"]:
+                continue
+            if r["warm"] in (0, 1) and other["warm"] == r["warm"] + 2:
+                axis = "cold return minus warm return"
+            elif r["warm"] in (0, 2) and other["warm"] == r["warm"] + 1:
+                axis = "cold fall-through minus warm fall-through"
+            else:
+                continue
+            contrasts.append(dict(visit=r["visit"], hit=r["hit"], axis=axis,
+                                  cold_residency=r["warm"], warm_residency=other["warm"],
+                                  return_delta=r["return_count"] - other["return_count"],
+                                  full_delta=r["full_count"] - other["full_count"]))
+    return dict(scope="TPC1", ready=bool(h[2]), complete=h[3], code=h[4], fall_pc=h[5], return_pc=h[6],
+                vi_control=h[7], h_start=h[8], elapsed_count=h[9], rows=rows, contrasts=contrasts)
+
+
+def print_timing(data):
+    print(f"  {data['complete']}/32 samples, ready={data['ready']}")
+    for hit in (False, True):
+        for warm in range(4):
+            rows = [r for r in data["rows"] if r["hit"] == hit and r["warm"] == warm]
+            if rows:
+                print(f"  {'hit ' if hit else 'miss'} cache={warm:x}  "
+                      f"probe {min(r['probe_count'] for r in rows)}..{max(r['probe_count'] for r in rows)}, "
+                      f"return {min(r['return_count'] for r in rows)}..{max(r['return_count'] for r in rows)}, "
+                      f"fall-through resident {sum(r['fall_resident'] for r in rows)}/{len(rows)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packets", type=Path, nargs="+")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    for path in args.packets:
+        data = decode(path.read_bytes())
+        if args.json:
+            print(json.dumps(dict(path=str(path), **data)))
+            continue
+        print(path)
+        if data["scope"] == "TPC1":
+            print_timing(data)
+            continue
+        for label in ("original_asid", "zero_asid"):
+            p = data[label]
+            print(f"  {label}={p['asid']:#04x}, Index={p['raw_index']:#010x}, "
+                  f"miss={int(p['miss'])}, {p['match_count']} matching surveyed slots")
+        entries = data["entries"]
+        tags = Counter((e["vpn2"], e["asid"], e["pagemask"], e["global_"]) for e in entries)
+        print(f"  {len(tags)} distinct tags, {sum(sum(e['valid']) for e in entries)} valid halves, "
+              f"staging registers restored={data['cp0_restored']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -220,7 +220,7 @@ build/libdragon-revision: force-libdragon-revision
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-build/accu64-ipl3.z64: patches/libdragon-ipl3.patch src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h Makefile build/libdragon-revision
+build/accu64-ipl3.z64: patches/libdragon-ipl3.patch src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h Makefile build/libdragon-revision
 	rm -rf $(ipl3_source)
 	mkdir -p $(ipl3_source)
 	git -C libdragon archive --output="$(abspath $(ipl3_source)/boot.tar)" "$$(cat build/libdragon-revision)" boot
@@ -229,6 +229,8 @@ build/accu64-ipl3.z64: patches/libdragon-ipl3.patch src/boot_ipl3.h tests/boot_r
 	patch -f -F 0 -p1 -d $(ipl3_source) < $<
 	cp tests/boot_rdram/boot_capture.inc $(ipl3_boot)/
 	cp tests/boot_rdram/packet.h $(ipl3_boot)/boot_rdram_packet.h
+	cp tests/boot_rdram/tlb_capture.inc $(ipl3_boot)/
+	cp tests/boot_rdram/tlb_packet.h $(ipl3_boot)/boot_tlb_packet.h
 	cp src/boot_ipl3.h $(ipl3_boot)/accu64_boot_ipl3.h
 	dd if=$(ipl3_image) of=$(ipl3_source)/trampoline.bin bs=64 skip=1 count=63 2>/dev/null
 	rm $(ipl3_image)

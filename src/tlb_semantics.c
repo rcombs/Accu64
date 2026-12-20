@@ -421,6 +421,7 @@ void accu_tlb_semantic_emit(unsigned id, const struct accu_result *r, struct tex
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_tlb_semantic_emit, .flags = ACCU_TEST_QUIET}
+#include "tlb_probe_timing.inc"
 ACCU_TEST_TABLE(accu_tlb_semantic_tests) = {
     ROW(1700, "tlb.register-write-masks", masks),
     ROW(1701, "tlb.asid-global-page-matrix", matching),
@@ -432,5 +433,6 @@ ACCU_TEST_TABLE(accu_tlb_semantic_tests) = {
     ROW(1707, "tlb.indexed-entry-readback", readback),
     ROW(1708, "tlb.64-bit-refill-and-address-faults", wide_faults),
     ROW(1709, "tlb.page-mask-pair-normalization", mask_normalization),
+    {TLB_CLOCK_ID, "tlb.probe-branch-return (Count)", probe_timing, .flags = ACCU_TEST_QUIET},
     {0},
 };
