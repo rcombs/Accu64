@@ -5,6 +5,7 @@
 #include "rdp_vi.h"
 #include "refresh.h"
 #include "rdram_fixtures.h"
+#include "scratch_code.h"
 
 #include <limits.h>
 #include <libdragon.h>
@@ -45,6 +46,12 @@ static void remember_failure(enum probe probe, const struct accu_result *r)
 
 #define pool ACCU_SCRATCH_ARRAY(memory_pool, uint32_t)
 ACCU_SCRATCH_CHECK(memory_pool, (POOL_BYTES / 4) * sizeof(uint32_t), 8192);
+enum { FETCH_POOL_OFFSET = 0x7c00 };
+_Static_assert(16 * NODES <= FETCH_POOL_OFFSET &&
+               FETCH_POOL_OFFSET + MEM_FETCH_IMAGE_BYTES <= POOL_BYTES &&
+               FETCH_POOL_OFFSET % 32 == 0,
+               "Instruction fill image outside the preparation ring");
+#define fetch_code (ACCU_SCRATCH(memory_pool) + FETCH_POOL_OFFSET)
 #define dma_area ACCU_SCRATCH_ARRAY(memory_dma, uint32_t)
 ACCU_SCRATCH_CHECK(memory_dma, (DMA_BYTES / 4) * sizeof(uint32_t), 8192);
 #define framebuffer ACCU_SCRATCH_ARRAY(memory_scanout, uint16_t)
@@ -356,18 +363,21 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
     }
     if (probe == FETCH_FILL) {
         s.prep = arm;
-        run = accu_memory_fetch;
+        s.data = (uintptr_t)fetch_code;
+        run = (void (*)(struct memory_sample *))fetch_code;
     }
     if (probe == RDP_READ) { s.busy_address = 0xa410000c; s.busy_mask = 0x160; }
     if (probe == AI_READ) { s.busy_address = 0xa450000c; s.busy_mask = 0x40000000u; }
     if (probe == PI_READ) { s.busy_address = 0xa4600010; s.busy_mask = 1; }
     if (probe == SI_READ) { s.busy_address = 0xa4800018; s.busy_mask = 3; }
     if (probe == SI_READ) run = accu_memory_load_long;
-    /* Discard a full call to warm code, paths and timestamp machinery. This
-     * call does not launch DMA; the real call repeats cache preparation. */
-    run(&s);
-    if (s.edge_fail)
-        return 1u << 6;
+    /* Warm the other runners without launching DMA. The instruction-fill
+     * runner warms its full image internally after pausing refresh. */
+    if (probe != FETCH_FILL) {
+        run(&s);
+        if (s.edge_fail)
+            return 1u << 6;
+    }
     s.delay = delay;
     if (probe == SP_READ || probe == SP_WRITE) {
         if (arm && probe == SP_READ) {
@@ -524,6 +534,9 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
         remember_failure(probe, r);
         return;
     }
+    if (probe == FETCH_FILL)
+        accu_install_code(fetch_code, accu_memory_fetch_image,
+                          (accu_memory_fetch_image_end - accu_memory_fetch_image) * sizeof(uint32_t));
     if (probe < SP_READ && !accu_refresh_begin(r)) {
         remember_failure(probe, r);
         return;

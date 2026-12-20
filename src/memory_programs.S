@@ -16,11 +16,17 @@
     lw $t2,MEM_PREP($a0)
     lw $t3,MEM_VICTIM($a0)
     .if \fetch
-      /* Only the isolated fetch body is invalidated, never the timing head
-       * or tail. The discarded call has already warmed those paths. */
+      /* Warm the complete copied routine after the last C call. Its
+       * head, body and tail have disjoint I-cache indices. */
+      or $t4,$t0,$zero
+      addiu $t5,$t0,MEM_FETCH_IMAGE_BYTES
+17:
+      cache 0x14,0($t4)
+      addiu $t4,$t4,32
+      bne $t4,$t5,17b
+       nop
       beqz $t2,4f
-       lui $t4,%hi(accu_memory_fetch_body)
-      addiu $t4,$t4,%lo(accu_memory_fetch_body)
+       addiu $t4,$t0,MEM_FETCH_BODY
       ori $t5,$zero,32
 1:
       cache 0x10,0($t4)
@@ -203,18 +209,21 @@
     .endr
     end_sample accu_memory_store
 
-    begin_sample accu_memory_fetch, 1
+    begin_sample accu_memory_fetch_image, 1
     b accu_memory_fetch_body
      nop
 accu_memory_fetch_return:
-    end_sample accu_memory_fetch
+    end_sample accu_memory_fetch_image
 
     /* Exactly 32 cache lines. Keep the return branch in the final line so
      * neither stamp shares a line with the deliberately cold body. */
-    .p2align 5
+    .org accu_memory_fetch_image + MEM_FETCH_BODY,0
 accu_memory_fetch_body:
     .rept 254
       nop
     .endr
     b accu_memory_fetch_return
      nop
+    .org accu_memory_fetch_image + MEM_FETCH_IMAGE_BYTES,0
+    .globl accu_memory_fetch_image_end
+accu_memory_fetch_image_end:

@@ -103,6 +103,11 @@ specific sequences, not bare bus transaction times. Cached stores leave dirty
 cache lines resident: their later writeback is outside the timing bracket.
 Dirty-eviction timing measures writeback pressure separately.
 
+The instruction-fill worker runs from reserved memory-pool scratch. After
+refresh is paused, it warms its timing head, body and tail from within the
+same routine. The cold arm then invalidates only the 32 body lines. Neither
+arm returns to the caller between cache preparation and the timing stamps.
+
 `SYNC` is a NOP on the VR4300; it does not establish write-buffer or RDRAM
 completion. The historical `mem.store-drain` names identify CPU store
 instruction windows, with data checks afterward. They must not be read as

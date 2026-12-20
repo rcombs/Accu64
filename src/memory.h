@@ -29,6 +29,8 @@
 #define MEM_UNCACHED   4
 #define MEM_DMA_LEN    0x0001ffff /* 4096-byte rows, count 32: 128 KiB */
 #define MEM_STORE     0x31415926
+#define MEM_FETCH_BODY 0x1a0
+#define MEM_FETCH_IMAGE_BYTES (MEM_FETCH_BODY + 1024)
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
@@ -48,6 +50,6 @@ void accu_memory_load_long(struct memory_sample *);
 void accu_memory_alu(struct memory_sample *);
 void accu_memory_read(struct memory_sample *);
 void accu_memory_store(struct memory_sample *);
-void accu_memory_fetch(struct memory_sample *);
+extern const uint32_t accu_memory_fetch_image[], accu_memory_fetch_image_end[];
 #endif
 #endif
