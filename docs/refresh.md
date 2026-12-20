@@ -41,6 +41,53 @@ Use `RUN 2418` and `RAW 2418` for RVZ1. Decode the raw packet with
 The decoder reports zero-minus-525 shortest-gap brackets for each
 horizontal setting and reciprocal visit.
 
+## CPU demand across a pre-field BANK edge
+
+**#2467 RFH1** is an on-demand direct cold NTSC scope. Its first
+profile inherits V_TOTAL 0, H_SYNC 2047 and the startup LEAP value.
+It defers the first V_TOTAL write until after that profile. The
+reciprocal visit repeats the zero-total setting after programming
+525, preserving a distinction between inherited and rewritten zero.
+The 3093 control programs both LEAP counts to 3093. The packet records
+the ELF-entry vertical total, VI registers and CURRENT before and after
+each profile, and the restored state. VI output stays off, the RSP and
+RDP stay parked, and the fixture reads RI_REFRESH without writing it.
+[Nintendo RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The warmed sampler waits on three observed BANK changes, then gates
+the same `JR` at `0x801a6224` toward the expected next edge. The gate
+uses 1,972 or 2,979 Count from the last read bracket's upper endpoint.
+Visits cover both directions and reciprocal order, with a coarse sweep
+from −96 through +64, two-Count steps near onset, and a late +144
+control. The launch stamp precedes the branch. A Count read at the
+target `0x801a4400` closes the instruction interval. A dependent `LW`
+at `0x801a4410` then has its own opening and close. The worker retains
+all timing state in registers through both intervals. RI polling
+resumes after both closing stamps.
+
+Every visit runs the same timed instructions. The four treatments
+keep both lines warm, displace only the 32-byte target instruction
+line, displace only the 16-byte data line at `0x001b2a00`, or take the
+load from VI_CURRENT with the instruction line warm. The ROM checks
+the before and after tags, return values, baseline intervals and
+peak-minus-baseline changes. The underlying refill and Count behavior
+is described in the processor manual. [VR4300 User's Manual §§11.3.2–3](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The decoder retains the raw poll brackets and marks skipped nominal
+periods. It projects the observed brackets from either side onto the
+swept edge with a two-Count-per-period allowance. Samples lacking the
+expected next observed transition remain available with their phase
+uncertainty. Opening ages are for the CPU stamp, so any inference
+about the RDRAM grant itself depends on the width of those brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rfh1.z64 2467
+python3 -B tools/check_ri_refresh_field.py capture.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#rfh1-cache-refills-before-the-first-vi-field)
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
