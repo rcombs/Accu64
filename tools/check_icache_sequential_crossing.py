@@ -21,8 +21,12 @@ VIDEO_NAMES = ("control", "origin", "width", "h_start", "v_start", "h_sync", "v_
                "leap", "x_scale", "y_scale", "busy")
 
 
-def visit_order(phases):
-    cells = list(product(range(2), range(3), range(2), phases, range(3), range(2)))
+def visit_order(full, version):
+    cells = []
+    for window, entry, prime in product(range(2), range(3), range(2)):
+        phases = range(6) if full or (version >= 2 and window == prime == 0) else COMPACT_PHASES
+        cells.extend((window, entry, prime, phase, demand, follower)
+                     for phase, demand, follower in product(phases, range(3), range(2)))
     for visit in range(2):
         yield from ((visit, *cell) for cell in (reversed(cells) if visit else cells))
 
@@ -33,9 +37,9 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     magic, version, stride, complete, flags, elapsed = h[:6]
     runner, offer, close, target, conflict, disjoint, *windows, full = h[6:15]
-    if (magic, version, stride) != (0x44534331, 1, ROW.size) or full not in (0, 1):
+    if (magic, stride) != (0x44534331, ROW.size) or version not in (1, 2) or full not in (0, 1):
         raise ValueError("Unknown DSC1 packet layout")
-    expected = list(visit_order(range(6) if full else COMPACT_PHASES))
+    expected = list(visit_order(full, version))
     if complete > len(expected) or HEADER.size + ROW.size * complete != len(raw):
         raise ValueError("Invalid DSC1 packet length")
     rows = []
@@ -55,7 +59,7 @@ def decode(raw):
                          prime_count=relative(s[4], s[3])))
     return dict(complete=complete, expected=len(expected), flags=flags, elapsed_count=elapsed,
                 runner=runner, offer=offer, close=close, target=target, conflict=conflict,
-                disjoint=disjoint, windows=windows, full=full, rows=rows,
+                disjoint=disjoint, windows=windows, full=full, version=version, rows=rows,
                 video=[dict(zip(VIDEO_NAMES, h[i:i+11])) for i in range(15, 59, 11)])
 
 
