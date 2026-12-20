@@ -10680,6 +10680,12 @@ plus color and depth hashes and guards. Comparisons keep the
 signed live-minus-NOP cost and the mixed cost after accounting
 for both single-cache controls.
 
+**#1573** uses the four close-spacing resident and mixed-dirty
+arms with visible scanout. The CPU work opens 48,640 Count after
+END, 512 Count earlier than the full MCR1 scope. The compact
+result grades the raster cost of the mixed walk after subtracting
+the resident raster cost. Its existing range is +790…+1,050 Count.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 mcr1.z64 1534
 python3 -B tools/check_rdp_mixed_refills.py mailbox.bin > decoded.json

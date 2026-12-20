@@ -24,6 +24,8 @@ accu_rdp_mixed_refills_image:
     bgezal  $zero,.Lpc
      move   $s0,$a0
 .Lpc:
+    /* Keep the chosen age in a register through the END offer. */
+    lw      $a3,MIX_AGE($s0)
     move    $s3,$ra
     addiu   $t0,$ra,.Lhot-.Lpc
     addiu   $t1,$ra,.Lhot_end-.Lpc
@@ -136,7 +138,7 @@ accu_rdp_mixed_refills_image:
     mfc0    $t1,$9
     sw      $t0,MIX_OFFER($s0)
     sw      $t1,MIX_OFFER+4($s0)
-    li      $t2,MIX_WORK_AGE
+    move    $t2,$a3
     addu    $gp,$t1,$t2
     addiu   $a1,$gp,-512
     gate    $a1

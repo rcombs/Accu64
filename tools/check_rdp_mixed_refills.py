@@ -27,7 +27,7 @@ TAG_FIELDS = ("i_before", "d_before", "i_after", "d_after")
 HEADER = Struct(f">{len(FIELDS)}I")
 ROW = Struct(f">{len(ROW_FIELDS) + 44 + ITERATIONS * 4}I")
 ARMS = 2 * 2 * 2 * len(MODES)
-SHORT_CASES = {2: (0, 1, 3, 5), 3: (0, 5)}
+SHORT_CASES = {2: (0, 1, 3, 5), 3: (0, 5), 4: (0, 5)}
 SHORT_ID = 1573
 
 
@@ -45,6 +45,8 @@ def decode_work(r, words, sequence):
     sample["after"] = dict(zip(CUT_FIELDS, s[cut:cut + len(CUT_FIELDS)], strict=True))
     cut += len(CUT_FIELDS)
     sample["saved_lo"], sample["saved_hi"], sample["ack_mask"] = s[cut:cut + 3]
+    if s[cut + 3]:
+        sample["age"] = s[cut + 3]
     sample["tags"] = [dict(zip(TAG_FIELDS, s[j:j + 4], strict=True)) for j in range(44, len(s), 4)]
     r.update(sequence=sequence, work=MODES[mode], gap=SPACING[spacing], scanout=VIDEO[visible], sample=sample)
     if sample["offer_hi"]:
@@ -67,7 +69,7 @@ def decode(raw):
         raise ValueError("short MCR1 header")
     packet = dict(zip(FIELDS, HEADER.unpack_from(raw), strict=True))
     short = SHORT_CASES.get(packet["version"])
-    if (packet["version"] not in (1, 2, 3) or mailbox_id not in (None, SHORT_ID if short else 1534) or
+    if (packet["version"] not in (1, 2, 3, 4) or mailbox_id not in (None, SHORT_ID if short else 1534) or
             (packet["magic"], packet["count"], packet["stride"], packet["iterations"]) !=
             (MAGIC, 2 * (len(short) if short else ARMS), ROW.size, ITERATIONS)):
         raise ValueError("unsupported MCR1 packet format")
@@ -139,15 +141,17 @@ def check(packet):
                          f"flags {packet['errors']:#x}, rows {bad[:16]}")
     fields = ("phase", "launch", "age", "list", "color", "depth", "texture", "scan", "cpu_i", "cpu_d",
               "i_alias", "d_alias", "short_gap", "long_gap", "mode")
-    if tuple(packet[k] for k in fields) != (192, 576, 49152, 0x500000, 0x508000, 0x3C8000, 0x555000, 0x560000,
+    age = 48640 if packet["version"] == 4 else 49152
+    if tuple(packet[k] for k in fields) != (192, 576, age, 0x500000, 0x508000, 0x3C8000, 0x555000, 0x560000,
                                           0x420000, 0x422800, 0x4000, 0x2000, 4, 18, 0x005041FC):
         raise ValueError("MCR1 placement, phase or render mode differs")
     outputs, backing = {}, {}
     for r in packet["rows"]:
         s = r["sample"]
-        pixels = (12 if packet["version"] == 3 else 96 * 224) if r["draw"] else 0
+        pixels = (12 if packet["version"] in (3, 4) else 96 * 224) if r["draw"] else 0
         hashes = r["command_hash"], r["color_hash"], r["depth_hash"]
-        if (s["steps"] != ITERATIONS or r["bytes"] != 2696 or not 0 < r["count"] < 8192 or
+        if ((packet["version"] == 4 and s.get("age") != age) or
+            s["steps"] != ITERATIONS or r["bytes"] != 2696 or not 0 < r["count"] < 8192 or
             r["pixels"] != pixels or r["depth_pixels"] != pixels or r["guards"] or
             r["data_hash"] != backing.setdefault(s["dirty"], r["data_hash"]) or
             hashes != outputs.setdefault(r["draw"], hashes) or

@@ -19,7 +19,7 @@ struct mix_sample {
     uint32_t previous, beam, edge_lo, edge_hi, offer_lo, offer_hi;
     uint32_t ack_before, open, close, steps, sum;
     struct fill_cut before, after;
-    uint32_t saved_lo, saved_hi, ack_mask, padding[2];
+    uint32_t saved_lo, saved_hi, ack_mask, age, padding;
     struct mix_tag tags[MIX_ITERATIONS];
 };
 
@@ -54,6 +54,7 @@ _Static_assert(sizeof(struct mix_tag) == MIX_TAG_BYTES && sizeof(struct mix_samp
     offsetof(struct mix_sample, previous) == MIX_EDGE && offsetof(struct mix_sample, offer_lo) == MIX_OFFER &&
     offsetof(struct mix_sample, before) == MIX_BEFORE && offsetof(struct mix_sample, after) == MIX_AFTER &&
     offsetof(struct mix_sample, saved_lo) == MIX_SAVED_LO && offsetof(struct mix_sample, ack_mask) == MIX_ACK_MASK &&
+    offsetof(struct mix_sample, age) == MIX_AGE &&
     offsetof(struct mix_sample, tags) == MIX_TAGS &&
     sizeof(struct mix_row) == 1328 && offsetof(struct mix_packet, rows) == 108 &&
     MIX_LIVE_BYTES <= IF_LIVE_BYTES && sizeof mix_report + 64 <= ACCU_probe_packet_BYTES,
@@ -102,7 +103,7 @@ static MIX_CODE void mix_check_window(struct mix_row *r)
 {
     const struct mix_sample *const s = &r->sample;
     const struct fill_cut *const before = &s->before, *const after = &s->after;
-    const uint32_t gate = s->offer_hi + MIX_WORK_AGE, duration = s->close - s->open;
+    const uint32_t gate = s->offer_hi + s->age, duration = s->close - s->open;
     if ((s->previous & 0x3fe) != PRESS_BEAM - 2 || (s->beam & 0x3fe) != PRESS_BEAM ||
         s->edge_hi - s->edge_lo >= 128 || s->offer_lo - s->edge_hi < PRESS_LAUNCH ||
         s->offer_lo - s->edge_hi >= PRESS_LAUNCH + 32 || s->offer_hi - s->offer_lo >= 64 ||
@@ -170,6 +171,7 @@ static inline __attribute__((always_inline)) void mix_trial_at(struct mix_row *r
         .i = i, .d = d, .i_seed = i + (i_miss ? PRESS_I_ALIAS : 0),
         .d_seed = d + (d_miss ? PRESS_D_ALIAS : 0), .dirty = dirty, .spacing = r->spacing,
         .ack_mask = r->draw ? 0 : 0x800,
+        .age = short_run ? MIX_COMPACT_WORK_AGE : MIX_WORK_AGE,
     };
     r->ri_before = *(const volatile uint32_t *)FOOTPRINT_RI;
     r->sp_before = *sp;
@@ -306,8 +308,8 @@ static MIX_CODE void mix_score_short(struct accu_result *result)
     if (offer_lo > offer_hi || open_lo > open_hi)
         mix_report.header.errors |= BAD_PHASE;
     accu_exact(result, mix_report.header.errors, 0);
-    /* Direct SC64 holdouts reach 794 Count with common offer and opening
-     * apertures, the same opening cursor and all four data guards. */
+    /* The compact opening uses the earlier raster service window found
+     * by sweeping the work age with the same four guarded arms. */
     if (!mix_report.header.errors)
         accu_timing_check(result, interaction[1] - interaction[0], 790, 1050);
 }
@@ -329,7 +331,10 @@ static MIX_CODE void raster_mixed_refills_run(struct accu_result *result, bool s
     if (!short_run)
         memset(&mix_report, 0, sizeof mix_report);
     *p = mix_header(MIX_MAGIC, visits * arms, sizeof(struct mix_row));
-    p->version = short_run ? 3 : 1;
+    if (short_run) {
+        p->version = 4;
+        p->age = MIX_COMPACT_WORK_AGE;
+    }
     if (!mix_prepare(p, short_run) || (short_run && !texture_scanout_config(PRESS_SCAN, H_OPEN))) {
         p->errors = BAD_SETUP;
         goto done;
