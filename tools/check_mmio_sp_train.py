@@ -63,6 +63,13 @@ def decode(data):
     elif single:
         ages = (42, 56) if compact else SINGLE_AGES
         slots = (0, 4) if compact else range(len(targets))
+        # Old MST3 reverses immediately after +92. Use the visit at the
+        # branch point so partial failure captures also decode correctly.
+        boundary = len(ages) * len(DIRECTIONS) * len(slots)
+        offset = HEADER.size + PAGE_HEADER.size + boundary * layout.size
+        if count > boundary and len(data) >= offset + layout.size:
+            if layout.unpack_from(data, offset)[FIELDS.index("visit")] == 0:
+                ages += (67, 69)
         plan = tuple((160, 0, direction, target, age) for age, direction, target in
                      product(ages, range(len(DIRECTIONS)), slots))
     elif placed:

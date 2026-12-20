@@ -17,8 +17,16 @@ static const uint32_t mst_page_addresses[] = {
     [PAGE_DISJOINT] = 0xa0000000u | MST_DISJOINT_PHYSICAL,
     [PAGE_OTHER] = 0xa0000000u | MST_OTHER_PHYSICAL,
 };
-static const uint8_t mst_single_ages[] = {28, 36, 42, 48, 56, 68, 92};
-static const uint8_t mst_compact_ages[] = {42, 56};
+/* The polled +68 and its two fixed neighbors are graded by actual
+ * opening below. Their selectors are not timestamps. */
+static const struct mst_cut {
+    uint8_t age;
+    int8_t lower, upper;
+} mst_single_ages[] = {
+    {28, -2, 2}, {36, -2, 2}, {42, -1, 1}, {48, 8, 18}, {56, 13, 22},
+    {.age = 68}, {92, 7, 14}, {.age = 67}, {.age = 69},
+};
+static const uint8_t mst_compact_ages[] = {42, 56, 67, 69};
 
 struct mst_page_clock {
     struct mst_clock cpu;
@@ -43,7 +51,7 @@ struct mst_page_packet {
 
 extern const uint32_t accu_mst_warm_limit[], accu_mst_prime_hook[], accu_mst_finish_hook[];
 extern const uint32_t accu_mst_count_slot[], accu_mst_age_slot[], accu_mst_first_slot[];
-extern const uint32_t accu_mst_prime[], accu_mst_finish[], accu_mst_pages_end[];
+extern const uint32_t accu_mst_fixed[], accu_mst_prime[], accu_mst_finish[], accu_mst_pages_end[];
 
 _Static_assert(offsetof(struct mst_page_clock, first_pointer) == MST_PRIME_FIRST &&
                offsetof(struct mst_page_clock, other_pointer) == MST_PRIME_OTHER &&
@@ -101,7 +109,12 @@ static uint32_t mst_page_trial(struct mst_page_row *visit, volatile uint32_t *ra
     unsigned (*const sampler)(struct mst_clock *, void *) = code;
     /* Install the dry opcode and deadline before warming the fixed sampler. */
     mst_page_instruction(code, accu_mst_access, row->target == PAGE_DRY ? 0x00c01025u : *accu_mst_access);
-    mst_page_instruction(code, accu_mst_age_slot, (*accu_mst_age_slot & 0xffff0000u) | visit->age);
+    if (visit->age == 67 || visit->age == 69) {
+        mst_page_instruction(code, accu_mst_age_slot, mst_page_branch(accu_mst_age_slot, accu_mst_fixed));
+        mst_page_instruction(code, accu_mst_fixed, *accu_mst_fixed + (visit->age - 67));
+    } else {
+        mst_page_instruction(code, accu_mst_age_slot, (*accu_mst_age_slot & 0xffff0000u) | visit->age);
+    }
     mst_stage(row->direction, ram, bytes);
     *plan = (struct mst_page_clock){.cpu = row->cpu, .first_pointer = mst_page_addresses[PAGE_FIRST],
         .other_pointer = mst_page_addresses[PAGE_OTHER]};
@@ -137,17 +150,13 @@ static bool mst_page_score(struct accu_result *result, const struct mst_page_pac
         {{100, 147}, {100, 152}, {125, 172}, {72, 128}},
         {{65, 111}, {48, 87}, {54, 112}, {50, 91}},
     };
-    static const int8_t single_bounds[][2] = {
-        {-2, 2}, {-2, 2}, {-2, 2}, {5, 21}, {12, 23}, {3, 26}, {6, 17},
-    };
-    _Static_assert(PSP_COUNT(single_bounds) == PSP_COUNT(mst_single_ages), "MST3 age calibration");
     const unsigned cells = MST_DIRECTIONS * targets;
     for (unsigned first = 0; first < report->count; first += cells) {
         const struct mst_page_row *const group = &report->rows[first];
         const bool spaced = group[0].row.cpu.period == 64;
         unsigned age_index = 0;
         if (report->samples == 1) {
-            while (age_index < PSP_COUNT(mst_single_ages) && mst_single_ages[age_index] != group[0].age)
+            while (age_index < PSP_COUNT(mst_single_ages) && mst_single_ages[age_index].age != group[0].age)
                 ++age_index;
             if (age_index == PSP_COUNT(mst_single_ages))
                 return false;
@@ -162,8 +171,25 @@ static bool mst_page_score(struct accu_result *result, const struct mst_page_pac
                     return false;
                 extra[target] = (int32_t)joint[target]->sum - (int32_t)solo[target]->sum;
                 if (report->samples == 1) {
-                    const int8_t *const bounds = single_bounds[age_index];
-                    accu_timing_check(result, extra[target], bounds[0], bounds[1]);
+                    const unsigned age = group[0].age;
+                    if (age == 67 || age == 68 || age == 69) {
+                        const unsigned open = joint[target]->first.lo - joint[target]->release.lo;
+                        if (age != 68 && (open != age + 5 ||
+                            open != solo[target]->first.lo - solo[target]->release.lo))
+                            return false;
+                        if (open != 72 && open != 74)
+                            return false;
+                        /* The later grant adds twelve Count. The parked
+                         * and live reads can each move by one Count in
+                         * opposite directions at the same opening. */
+                        const int grant = open == 74 ? 12 : 0;
+                        const int lower = direction == MST_IN ? 6 : 7;
+                        const int upper = direction == MST_IN ? 8 : 10;
+                        accu_timing_check(result, extra[target], grant + lower - 2, grant + upper + 2);
+                    } else {
+                        const struct mst_cut cut = mst_single_ages[age_index];
+                        accu_timing_check(result, extra[target], cut.lower, cut.upper);
+                    }
                 } else {
                     const uint8_t *const bounds = train_bounds[spaced][target - 1];
                     accu_timing_check(result, extra[target], bounds[0], bounds[1]);
@@ -189,8 +215,7 @@ static bool mst_page_score(struct accu_result *result, const struct mst_page_pac
 static bool mst_prepare_pages(uint32_t addresses_out[PAGE_TARGETS - 1], bool compact)
 {
     const void *const remote = accu_expansion_workspace(MST_OTHER_PHYSICAL, 4);
-    /* The Default MST1 cohort has already crossed the empty VI field. */
-    if (!remote || (compact ? (vi[0] & 3) != 0 : !accu_probe_quiet_ntsc_video()) ||
+    if (!remote || !mbc_quiet_sp(compact) ||
         (dpc[DPC_STATUS] & DPC_BUSY) || (sp[5] | sp[6]) ||
         (accu_mst_pages_end - accu_mst_image) * 4 > ACCU_dcr_code_BYTES ||
         (accu_mst_worker_end - accu_mst_worker) * 4 > 4096 - RSP_ENTRY)
@@ -244,7 +269,7 @@ static void sp_train_pages(struct accu_result *result, bool single, bool compact
                     .direction = arm / targets % MST_DIRECTIONS,
                     .cpu.phase = psp_phases[single ? 0 : schedule / PSP_COUNT(mst_periods)],
                     .cpu.period = single ? 0 : mst_periods[schedule % PSP_COUNT(mst_periods)]},
-                .age = single ? (compact ? mst_compact_ages[schedule] : mst_single_ages[schedule]) : MST_START_AGE,
+                .age = single ? (compact ? mst_compact_ages[schedule] : mst_single_ages[schedule].age) : MST_START_AGE,
             };
             sample->row.flags = mst_page_trial(sample, ram, MST_BYTES, report->samples);
             report->flags |= sample->row.flags;

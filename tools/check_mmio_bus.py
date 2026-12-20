@@ -21,6 +21,7 @@ FULL_COUNTS = {
     1: (224, 2304, 1020, 850, 2120),
     2: (244, 2304, 1020, 850, 2120),
     3: (238, 2268, 1018, 850, 2120),
+    4: (238, 2268, 1018, 850, 2120),
 }
 HEADER = Struct(">4s13I")
 ROW = Struct(">28I")
@@ -47,6 +48,8 @@ def decode(raw):
             or len(raw) != HEADER.size + count * stride):
         raise ValueError("invalid MBC packet")
     layout = ROW if stride == ROW.size else SCOUT_ROW
+    if version >= 4 and layout != ROW:
+        raise ValueError("missing MBC refresh fields")
     rows = []
     for words in layout.iter_unpack(raw[HEADER.size:]):
         (visit, peer, target, second, errors, ri_before, ri_after, beam, expected, terminal,
@@ -62,10 +65,13 @@ def decode(raw):
         half = cause_before & 1 if version >= 2 else None
         local_cut = peer >= PEERS.index("sp-alu")
         sp_tag = extended[1] if local_cut else None
+        anchored = version >= 4 and mode in (0, 1) and peer in (0, 1) and target in (1, 2) and age == 32
         rows.append(dict(visit=visit, peer=PEERS[peer], target=TARGETS[target], second=second_domain[second],
                          flags=errors, ri=[ri_before, ri_after], beam=beam,
                          h_start=extended[0] if extended else None, expected=expected, terminal=terminal,
-                         second_terminal=extended[1] if extended else None, offer_address=offer_addr,
+                         second_terminal=extended[1] if extended and not anchored else None,
+                         refresh_age=[extended[1] >> 16, extended[1] & 65535] if anchored else None,
+                         offer_address=offer_addr,
                          offer_data=offer_data, address=address, witness=witness, age=age, cut=cut,
                          offer=origin, probe=[start, close], probe_age=relative([start, close], origin),
                          open_age=relative([start, start], origin), return_age=relative([close, close], origin),

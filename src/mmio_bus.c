@@ -41,7 +41,8 @@ struct row {
     uint32_t visit, peer, target, second, flags;
     uint32_t ri_before, ri_after, beam, expected, terminal;
     struct plan run;
-    uint32_t h_start, second_terminal;
+    uint32_t h_start;
+    union { uint32_t second_terminal, refresh_age; };
 };
 struct packet {
     uint32_t magic, version, mode, count, stride, flags, access_pc;
@@ -51,7 +52,7 @@ struct packet {
 #define REPORT (*(struct packet *)ACCU_SCRATCH(probe_packet))
 #define WORK (*(struct plan *)ACCU_SCRATCH(dcr_work))
 #define SAVED (*(struct saved *) (ACCU_SCRATCH(dcr_work) + sizeof(struct plan)))
-struct saved { uint32_t pi_dram, pi_cart, si_dram, pending; };
+struct saved { uint32_t pi_dram, pi_cart, si_dram, pending; struct aperture edge; };
 
 static volatile uint32_t *const sp = (void *)0xa4040000;
 static volatile uint32_t *const sp_pc = (void *)0xa4080000;
@@ -94,7 +95,7 @@ static const uint16_t ages[PEERS][7] = {
 };
 enum { CUTS = 6, MAX_ROWS = VISITS * PEERS * TARGETS * CUTS };
 
-extern const uint32_t accu_mbc_image[], accu_mbc_image_end[], accu_mbc_access[], accu_mbc_witness[];
+extern const uint32_t accu_mbc_anchored[], accu_mbc_image[], accu_mbc_image_end[], accu_mbc_access[], accu_mbc_witness[];
 
 _Static_assert(sizeof(struct plan) == 64 && offsetof(struct plan, cause_after) == MBC_CAUSE_AFTER &&
                sizeof(struct plan) + sizeof(struct saved) <= ACCU_dcr_work_BYTES &&
@@ -397,7 +398,20 @@ static bool trial(unsigned visit, unsigned peer, unsigned target, unsigned secon
     const uint32_t tap = paired && contender.run.offer_addr ? 0xaca20000u :
                          target == DRY ? 0x00a01025u : 0x8ca20000u;
     accu_install_code((uint32_t *)code + (accu_mbc_access - accu_mbc_image), &tap, sizeof tap);
-    ((void (*)(struct plan *, void *))code)(&WORK, code);
+    if (!paired && age == 32 && (target == DMEM || target == IMEM) && (peer == QUIET || peer == SP_DMA)) {
+        /* Reciprocal visits exercise early and late offers in the same RI interval. */
+        const unsigned delay = visit ? 2752 : 160;
+        void (*anchored)(struct plan *, void *, unsigned, struct aperture *) =
+            (void *)((uint32_t *)code + (accu_mbc_anchored - accu_mbc_image));
+        anchored(&WORK, code, delay, &SAVED.edge);
+        const unsigned lo = WORK.offer.lo - SAVED.edge.hi, hi = WORK.offer.hi - SAVED.edge.lo;
+        r->refresh_age = (lo << 16) | hi;
+        if (SAVED.edge.lo == SAVED.edge.hi || lo < delay || hi > delay + 56 ||
+            WORK.probe.lo - WORK.offer.lo != 38 || WORK.probe.lo - WORK.offer.hi != 36)
+            r->flags |= BAD_CLOCK;
+    } else {
+        ((void (*)(struct plan *, void *))code)(&WORK, code);
+    }
     r->run = WORK;
     if (!finish(r))
         r->flags |= BAD_DRAIN;
@@ -706,19 +720,43 @@ static bool run_sp_ports(bool compact)
 
 static void score(struct accu_result *result)
 {
+    /* Peer order reverses on the second pass. Pair only within a visit. */
+    const struct row *local[VISITS][2][2] = {0};
     for (unsigned i = 0; i < REPORT.count; ++i) {
         const struct row *const r = &REPORT.rows[i];
         const struct plan *const p = &r->run;
         const unsigned count = p->probe.hi - p->probe.lo;
-        /* The 32-Count cut is inside the first 512-byte SP read.
-           The coarse bounds distinguish local-port stalls from quiet reads. */
+        /* The +32 probe is inside the first 512-byte SP read. */
         if (p->age == 32 && (r->target == DMEM || r->target == IMEM)) {
+            if (r->peer != QUIET && r->peer != SP_DMA)
+                continue;
+            const struct row **pair = local[r->visit][r->target - DMEM];
+            pair[r->peer] = r;
             if (r->peer == QUIET)
                 accu_timing_check(result, count, 16, 17);
-            if (r->peer == SP_DMA)
-                accu_timing_check(result, count, 36, 96);
+            else
+                accu_timing_check(result, count, 46, 50);
+            if (pair[QUIET] && pair[SP_DMA]) {
+                const struct row *quiet = pair[QUIET], *dma = pair[SP_DMA];
+                if ((quiet->refresh_age >> 16) > (dma->refresh_age & 0xffff) ||
+                    (dma->refresh_age >> 16) > (quiet->refresh_age & 0xffff)) {
+                    accu_exact(result, BAD_CLOCK, 0);
+                    return;
+                }
+                const int stalled = dma->run.probe.hi - dma->run.probe.lo;
+                const int idle = quiet->run.probe.hi - quiet->run.probe.lo;
+                accu_timing_check(result, stalled - idle, 30, 33);
+            }
         }
     }
+}
+
+/* Default has already crossed the empty field before run_matrix.
+ * Only the full matrix starts scanout. Keep it stopped throughout
+ * the compact port, return, register and page cohorts. */
+static bool mbc_quiet_sp(bool compact)
+{
+    return compact ? !(vi[0] & 3) : accu_probe_quiet_ntsc_video();
 }
 
 #include "mmio_pif_sp.inc"
@@ -747,7 +785,7 @@ static void mmio_bus(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_BOOT_DEVICE_STATE);
         return;
     }
-    SAVED = (struct saved){pi[0], pi[1], si[0], *mi_interrupt};
+    SAVED = (struct saved){.pi_dram = pi[0], .pi_cart = pi[1], .si_dram = si[0], .pending = *mi_interrupt};
     io_owned = true;
     if (mode == SP_TRAIN_SCOPE) {
         sp_register_train(result, false);
@@ -769,7 +807,7 @@ static void mmio_bus(struct accu_result *result)
         pif_sp(result, pif[0], PhysicalAddr(BUFFER), mode == PIF_SP_RD64B);
         return;
     }
-    REPORT = (struct packet){.magic = MAGIC, .version = 3, .mode = mode, .stride = sizeof(struct row),
+    REPORT = (struct packet){.magic = MAGIC, .version = 4, .mode = mode, .stride = sizeof(struct row),
         .access_pc = (uintptr_t)ACCU_SCRATCH(dcr_code) + (accu_mbc_access - accu_mbc_image) * 4,
         .pif = pif[0], .sp_source = PhysicalAddr(BUFFER), .dp_source = PhysicalAddr(commands), .pi_source = 0x10001000};
     if (!accu_probe_quiet_ntsc_video()) {
@@ -797,6 +835,10 @@ static void mmio_bus(struct accu_result *result)
         volatile uint32_t *const scan = (void *)(0xa0000000u | SCAN);
         for (unsigned i = 0; i < 320 * 240 / 2; ++i)
             scan[i] = 0;
+    }
+    if ((accu_mbc_image_end - accu_mbc_image) * 4 > ACCU_dcr_code_BYTES) {
+        REPORT.flags = BAD_SETUP;
+        goto export;
     }
     accu_install_code(ACCU_SCRATCH(dcr_code), accu_mbc_image, (accu_mbc_image_end - accu_mbc_image) * 4);
     const bool complete = mode == SP_PORTS ? run_sp_ports(false) : mode == ORDERED ? run_ordered() :

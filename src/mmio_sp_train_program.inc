@@ -162,6 +162,19 @@ accu_mst_finish:
     b       accu_mst_finish_resume
      sw     $s1,PSP_RELEASE_HI($a0)
     .balign 32
+    /* Two deterministic single-load openings beside the polled +68 cut.
+       VR4300 User's Manual §§4.6.5, 6.3.3. Each extra loop iteration
+       adds two CPU clocks. Retain the same Cause read in the branch
+       delay slot, and return to the original Count / LW pair. */
+    .globl accu_mst_fixed
+accu_mst_fixed:
+    ori     $t3,$zero,64
+    nop
+1:  bnez    $t3,1b
+     addiu  $t3,$t3,-1
+    b       9b
+     nop
+    .balign 32
 accu_mst_pages_end:
 
     .section .rodata.mmio_sp_train_worker,"a",@progbits

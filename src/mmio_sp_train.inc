@@ -192,7 +192,7 @@ static void sp_register_train(struct accu_result *result, bool compact)
         .access_pc = (uintptr_t)code + 4 * (accu_mst_access - accu_mst_image),
         .rsp_offer_pc = RSP_ENTRY + 4 * (accu_mst_offer - accu_mst_worker),
     };
-    if (!accu_probe_quiet_ntsc_video() || (dpc[DPC_STATUS] & DPC_BUSY) ||
+    if (!mbc_quiet_sp(compact) || (dpc[DPC_STATUS] & DPC_BUSY) ||
         (accu_mst_image_end - accu_mst_image) * 4 > ACCU_dcr_code_BYTES ||
         (accu_mst_worker_end - accu_mst_worker) * 4 > 4096 - RSP_ENTRY) {
         report->flags = MST_SETUP;

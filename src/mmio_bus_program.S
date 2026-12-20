@@ -1,4 +1,5 @@
 #include "mmio_bus_layout.h"
+#include "sru_refresh_poll.inc"
 
     .set push
     .set noreorder
@@ -12,6 +13,7 @@ accu_mbc_image:
     addiu   $a1,$a1,32
     bne     $a1,$t0,1b
      nop
+.Lmbc_setup:
     lw      $t0,MBC_OFFER_ADDR($a0)
     lw      $t1,MBC_OFFER_DATA($a0)
     lw      $a1,MBC_TARGET($a0)
@@ -70,6 +72,26 @@ accu_mbc_witness:
     sw      $t7,MBC_CAUSE_BEFORE($a0)
     jr      $ra
      sw     $t8,MBC_CAUSE_AFTER($a0)
+    .balign 32
+    /* Match quiet and live SP-local probes to an observed RI BANK rise.
+       Do not sample RI again until the transfer has retired. */
+    .globl accu_mbc_anchored
+accu_mbc_anchored:
+    addiu   $t0,$a1,accu_mbc_image_end-accu_mbc_image
+1:  cache   0x14,0($a1)
+    addiu   $a1,$a1,32
+    bne     $a1,$t0,1b
+     nop
+    sru_refresh_poll
+    sw      $v0,0($a3)
+    sw      $t7,4($a3)
+    addu    $a2,$a2,$t7
+7:  mfc0    $t0,$9
+    subu    $t0,$t0,$a2
+    bltz    $t0,7b
+     nop
+    b       .Lmbc_setup
+     nop
     .balign 32
 accu_mbc_image_end:
 #include "mmio_pif_sp_program.inc"

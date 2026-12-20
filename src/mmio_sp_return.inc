@@ -176,7 +176,7 @@ static void sp_return(struct accu_result *result, uint32_t source, bool compact)
         .offer_slots = accu_psr_offer - accu_psr_worker, .marker = PSR_MARKER_SLOT,
         .old_tag = NEW_TAG, .head = source_word(0), .short_tail = source_word(PSR_SHORT / 4 - 1),
         .long_tail = source_word(PSR_LONG / 4 - 1), .wide_tail = source_word(PSR_WIDE / 4 - 1)};
-    if (!accu_probe_quiet_ntsc_video() ||
+    if (!mbc_quiet_sp(compact) ||
         (accu_psr_image_end - accu_psr_image) * 4 > ACCU_dcr_code_BYTES ||
         (accu_psr_worker_end - accu_psr_worker) * 4 > 4096 - RSP_ENTRY) {
         packet->flags = PSR_BAD_SETUP;
