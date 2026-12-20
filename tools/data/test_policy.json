@@ -1432,6 +1432,7 @@
     {"id": 2450, "name": "cpu.first-dirty-pair-vi-origin (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2451, "name": "pi.delivery-video-origin (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2452, "name": "cpu.icache-demand-sequential-crossing (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2453, "name": "pi.buffer-drain-slopes (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2453, "name": "pi.buffer-drain-slopes (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2454, "name": "vi.control-pair-return (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

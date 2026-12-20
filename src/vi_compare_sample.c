@@ -397,6 +397,7 @@ done:
 }
 
 #include "vi_register_cadence.inc"
+#include "vi_control_pair.inc"
 
 static void run(struct accu_result *result)
 {
@@ -415,5 +416,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
     {VRC_EDGE_ID, "vi.register-load-use (Count)", vrc_edge_compact, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_EXPANSION_TEST(VRC_TRAIN_ID, "vi.register-poll-stalls (Count)", vrc_train_compact,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    {VCP_ID, "vi.control-pair-return (CPU clocks)", vcp_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2454},
     {0},
 };

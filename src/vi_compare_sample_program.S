@@ -234,3 +234,203 @@ accu_vi_register_cadence_closes:
     mfc0    $t6,$9
     and     $t5,$s5,$s4
     .set pop
+
+#include "vi_control_pair_layout.h"
+#include "count_phase_gate.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .balign 32
+    .globl vcp_image
+vcp_image:
+    /* Fixed scratch stack and I-cache span. The caller has installed the
+       appropriate body before this entry warms the instructions. */
+    move    $t0,$sp
+    addiu   $sp,$a0,VCP_STACK_TOP-80
+    sd      $t0,0($sp)
+    sd      $ra,8($sp)
+    sd      $s0,16($sp)
+    sd      $s1,24($sp)
+    sd      $s2,32($sp)
+    sd      $s3,40($sp)
+    sd      $s4,48($sp)
+    sd      $s5,56($sp)
+    sd      $s6,64($sp)
+    sd      $s7,72($sp)
+    move    $s0,$a0
+    move    $s1,$a2
+    move    $t0,$a1
+    addiu   $t1,$a1,VCP_BODY_SLOT+VCP_BODY_BYTES+32
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    sync
+    mfc0    $t0,$28
+    mfc0    $t1,$29
+    sw      $t0,VCP_SAVED_TAGS($s0)
+    sw      $t1,VCP_SAVED_TAGS+4($s0)
+    lw      $s7,VCP_CLOCK_TAG($s0)
+    lw      $t0,VCP_COLD($s0)
+    beqz    $t0,2f
+     nop
+    cache   0x00,0($s7)
+2:  cache   0x04,0($s7)
+    nop
+    nop
+    mfc0    $t0,$28
+    nop
+    sw      $t0,VCP_TAGS($s0)
+    lw      $s5,VCP_SINK($s0)
+    lw      $a3,VCP_REQUESTED($s0)
+    li      $s6,VCP_STORE_DATA
+    li      $s2,VCP_MARKER
+    move    $s3,$s2
+    addiu   $t9,$a1,.Lvcp_pad-vcp_image+20
+
+    /* Align to a fresh ordinary half-line. Keep its last-old/first-new
+       Count bracket and all live values in registers through the body. */
+    lui     $t3,0xa440
+    mfc0    $t4,$9
+    mfc0    $a0,$9
+    lw      $t5,16($t3)
+    lui     $t0,0x0018
+    addu    $t4,$t4,$t0
+3:  mfc0    $t6,$9
+    lw      $t7,16($t3)
+    mfc0    $a1,$9
+    addiu   $t0,$t5,2
+    xor     $t0,$t0,$t7
+    sltiu   $t1,$t7,VCP_FIRST_LINE
+    or      $t0,$t0,$t1
+    sltiu   $t1,$t7,VCP_LAST_LINE+1
+    xori    $t1,$t1,1
+    or      $t0,$t0,$t1
+    beqz    $t0,4f
+     subu   $t2,$a1,$t4
+    bgez    $t2,.Lvcp_fail
+     move   $t5,$t7
+    b       3b
+     move   $a0,$t6
+4:  move    $a2,$t7
+    mfc0    $t0,$9
+5:  subu    $t0,$t0,$a1
+    sltiu   $t0,$t0,VCP_AGE
+    bnez    $t0,5b
+     mfc0   $t0,$9
+    accu_count_phase_jump
+.Lvcp_pad:
+    .rept 5
+    nop
+    .endr
+    jalr    $s1
+     nop
+
+    /* Keep every observation and store outside the timed window. */
+    sw      $s4,VCP_PRE_BURST($s0)
+    sw      $t6,VCP_OPEN($s0)
+    sw      $t7,VCP_OPEN+4($s0)
+    sw      $t8,VCP_OPEN+8($s0)
+    sw      $t0,VCP_CLOSE($s0)
+    sw      $t1,VCP_CLOSE+4($s0)
+    sw      $t2,VCP_CLOSE+8($s0)
+    sw      $s2,VCP_VALUES($s0)
+    sw      $s3,VCP_VALUES+4($s0)
+    sw      $a0,VCP_EDGE($s0)
+    sw      $a1,VCP_EDGE+4($s0)
+    sw      $a2,VCP_BEAM($s0)
+    lui     $t3,0xa440
+    lw      $t3,16($t3)
+    sw      $t3,VCP_BEAM+4($s0)
+    cache   0x04,0($s7)
+    nop
+    nop
+    mfc0    $t0,$28
+    nop
+    sw      $t0,VCP_TAGS+4($s0)
+    b       .Lvcp_done
+     move   $v0,$zero
+.Lvcp_fail:
+    ori     $v0,$zero,1
+.Lvcp_done:
+    lw      $t0,VCP_SAVED_TAGS($s0)
+    lw      $t1,VCP_SAVED_TAGS+4($s0)
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    ld      $t0,0($sp)
+    ld      $ra,8($sp)
+    ld      $s0,16($sp)
+    ld      $s1,24($sp)
+    ld      $s2,32($sp)
+    ld      $s3,40($sp)
+    ld      $s4,48($sp)
+    ld      $s5,56($sp)
+    ld      $s6,64($sp)
+    ld      $s7,72($sp)
+    jr      $ra
+     move   $sp,$t0
+    .org vcp_image+VCP_RUN_BYTES
+
+    /* The triplets resolve both halves of the Count interval
+       (VR4300 User's Manual §6.3.3). Section 12.5.4 specifies uncached
+       word access, and the VI return times are observed on N64.
+       For adjacent reads the exact Count/LUI/LW/LW/Count sequence
+       occupies one line in the aligned arm. */
+    .macro vcp_template name,gap
+    .globl \name
+\name:
+    nop
+    nop
+    mfc0    $s4,$9
+    .rept 5
+    nop
+    .endr
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    nop
+    nop
+    .org \name+VCP_BODY_OPEN
+    mfc0    $t8,$9
+    lui     $t5,0xa440
+    nop
+    .rept \gap
+    nop
+    .endr
+    nop
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    mfc0    $t2,$9
+    jr      $ra
+     nop
+    .org \name+VCP_BODY_BYTES
+    .endm
+
+    vcp_template vcp_adjacent,0
+    vcp_template vcp_gap_one,1
+    vcp_template vcp_gap_four,4
+
+    .globl vcp_load_words, vcp_store_words
+vcp_load_words:
+    nop
+    lw      $s2,16($t5)
+    lw      $s2,0($t5)
+    lw      $s2,8($t5)
+    nop
+    lw      $s3,16($t5)
+    lw      $s3,0($t5)
+    lw      $s3,8($t5)
+vcp_store_words:
+    sw      $s6,0($s5)
+    sw      $s6,4($s5)
+    sw      $s6,8($s5)
+    sw      $s6,12($s5)
+    .set pop
