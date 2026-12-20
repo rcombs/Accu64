@@ -2847,8 +2847,9 @@ The ROM grades the absolute resident spans, dirty excess through
 SW and LW and through one iteration, the second-iteration increment,
 and selected signed comparisons between origins with matching
 launch and preparation apertures. Default measures the one-iteration
-contrast between the original B and remote placements, using both
-Count halves. The diagnostic decoder also subtracts independent
+contrast between the original B and remote placements. It scores
+four of six matched openings across both Count halves.
+The diagnostic decoder also subtracts independent
 cuts to localize the excess within the first iteration. These cuts
 observe when additional time becomes visible to the CPU. The
 [VR4300 User's Manual §§4.6.5–7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106)
