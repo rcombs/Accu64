@@ -1,0 +1,32 @@
+#ifndef ACCU64_SP_LATE_OFFER_LAYOUT_H
+#define ACCU64_SP_LATE_OFFER_LAYOUT_H
+
+#define SLO_IMAGE_BYTES 0x400
+#define SLO_RSP_ENTRY 0x100
+#define SLO_LOCAL 0x800
+#define SLO_MAX_PAD 192
+#define SLO_CPU_AGE 83
+#define SLO_SETTLE 512
+#define SLO_REFRESH_LIMIT 32760
+#define SLO_WINDOW 512
+#define SLO_TAG 0x10
+#define SLO_CONTROL 0x20
+#define SLO_PRIMER 0x30
+#define SLO_LEAD0 0x40
+#define SLO_LEAD1 0x50
+#define SLO_LEAD2 0x60
+#define SLO_NEW 0x925ba617
+#define SLO_LEAD_VALUE 0x74e9a533
+
+#define SLO_T_EDGE 0
+#define SLO_T_RI 8
+#define SLO_T_PRIME 16
+#define SLO_T_RELEASE 24
+#define SLO_T_ISSUE 32
+#define SLO_T_DRAIN 40
+#define SLO_T_EARLY 48
+#define SLO_T_INTERRUPT 60
+#define SLO_T_READY 72
+#define SLO_T_ORDERED 76
+
+#endif
