@@ -3394,3 +3394,47 @@ libdragon `e356bf3f56f7` and an empty exclusion list. The ROM,
 packets and receipts are archived under the scope hash in
 `Accu64Validation/runs/`. The addressed handoff SHA-256 is
 `4bbed7682aecbff0ecce3126cc3e89f851752e47cb26352e39c15404292a7e39`.
+
+## FREEZE during an external command fetch
+
+FEP1 (#2485 parameter `1`) passes 96/96 visits on each of two direct
+SummerCart64 cold boots. Both finite ranges passed the CPU read scan,
+80-byte DPC pilot, drain, raw MI.DP and color-canary checks. The 48
+FREEZE and sham pairs per boot overlap at the gate-to-write aperture.
+The installed Default profile passes four cold visits and completes
+in 53.857 ms from USB RUN to test end. The 96-visit installed sweep and
+idle DPC controls #300–304 pass in the same warm boot.
+
+| External observation | Cold A | Cold B |
+| --- | ---: | ---: |
+| CURRENT increases after a FREEZE-positive STATUS read | 32/32 | 32/32 |
+| Quiet CURRENT-first reply to plateau, bytes | +176…+240 | +176…+240 |
+| Three-store CURRENT-first reply to plateau, bytes | +240 | +240 |
+| Quiet FREEZE first read, Count | 12–14 | 12–14 |
+| Three-store FREEZE first read, Count | 58–64 | 58–64 |
+| Three-store FREEZE snapshot after first read, Count | 47–48 | 47–48 |
+| Thaw to last observed cursor, bytes from plateau | +464…+624 | +480…+624 |
+
+In 95 of the 96 frozen visits the first confirmed plateau is at the
+first delayed cut, nominally +64 Count for quiet and +150 for three
+stores. One quiet visit first reaches it at the following +150 cut.
+Held STATUS is `0x162`, with DMA_BUSY and CMD_BUSY set and command
+buffer ready clear. The preceding stores primarily change the first
+register reply. Quiet snapshots after the first read take 46–47 Count
+in the FREEZE visitor, and one posted sham reaches 99 Count for the first
+read with a 47-Count tail. The separate START and END reply brackets
+remain in each packet.
+
+The pinned ares run passes the guest and shows later CURRENT movement
+in all 32 STATUS-first observations. Its posted START-first and
+END-first visits advance a further 144–160 bytes, compared with 96
+on both console boots. Pinned Mupen completes the visits but shows no
+movement while frozen and fails the cursor check. The experiment
+establishes visible progress after the CPU confirms FREEZE and a held
+frontier before END. Internal queue depth and the number of outstanding
+RDRAM requests remain unresolved.
+
+Archive
+`runs/838f9f4a3191feae8887cb33085d2a6b073fd011fb1f01f1d44433ff4983087a`
+retains the exact scoped ROM, decoder, signed comparisons, request
+revision and original-console and pinned native packets.

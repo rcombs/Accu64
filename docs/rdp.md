@@ -1864,6 +1864,54 @@ default observer and its score remain available.
 
 [Console qualification](qualification/rdp-commands.md#leading-pipesync-and-the-first-end-extension)
 
+### FREEZE during an external command fetch
+
+FEP1 (#2485) holds SP halted and parks VI. It compares a bounded
+external command fetch with installed NOPs. The external starts are
+`0x99b000` and `0x99af60`. Each END is 4,096 bytes beyond START.
+These ranges stay within the portion traversed in the earlier
+hardware experiment. The short pilot reads every word it offers
+with the CPU and requires zero before starting the RDP. The full
+sweep scans its entire offered range and confirms a one-group DPC
+pilot before each address is used for timing. The pilot checks
+terminal CURRENT, interrupt state and an installed color canary.
+The external path requires explicit selection on an NTSC 8 MiB setup.
+
+The warm sampler opens after CURRENT crosses the first or second
+80-byte offset and records the actual cursor. It compares FREEZE
+with a no-write twin at the same instruction address and in both
+visit orders. It reads CURRENT then STATUS at nominal ages 0, 64,
+150, 500 and 2,048 Count, followed by two observations after thaw.
+The three-store visitor uses 150 and 256 Count in place of 64 and
+150. This leaves room for the longer first read to return.
+The START-first and END-first visitors put those registers at the
+same read instruction. Each five-register snapshot retains the
+individual issue and dependent-return brackets. The full sweep
+crosses an empty CPU write queue with three independent uncached
+stores before FREEZE, and separates the write, SYNC and first read.
+
+The retained packet reports the first observed frozen CURRENT
+plateau alongside the complete STATUS and END. The DMA_BUSY bit
+can stay asserted during a held cursor before END. The sample
+brackets describe CPU observations and leave the internal queue
+depth and exact fetch-completion edge unresolved.
+
+Default runs four installed-RAM visits at the two offsets. Parameter
+`3` selects the full installed-RAM sweep. Both paths use the same
+sampler as the external sweep and score cursor hold, thaw, drain,
+reply timing and the packet guards in the ROM. The external pilot
+scores its independent address and completion guards.
+
+[RSP Programmer's Guide, DPC registers and status writes](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=90)
+[Console qualification](qualification/rdp-commands.md#freeze-during-an-external-command-fetch)
+
+```sh
+# USB: RUN 2485 00000002 for the single-group external pilot.
+# USB: RUN 2485 00000001 for the external sweep, then RAW 2485.
+python3 -B tools/scope_mailbox.py select accu64.z64 fep1.z64 2485 1
+python3 -B tools/check_rdp_external_freeze.py cold-a/raw.bin cold-b/raw.bin
+```
+
 ### Frozen END-only extension after CURRENT reaches END
 
 ID 1144 uses the same command addresses, five-qword prologue
