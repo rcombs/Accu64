@@ -24,6 +24,8 @@
 #define AIE_ACKED_MI       48
 #define AIE_BEFORE_ERET    52
 #define AIE_SAMPLE_BYTES   56
+#define AIE_RI_OPEN        56
+#define AIE_RI_CLOSE       60
 #define AIP_TAP_OPEN       56
 #define AIP_TAP_WORD       60
 #define AIP_SAMPLE_BYTES   64

@@ -13,9 +13,9 @@ enum { AIE_MAGIC = 0x41494531 }; /* AIE1 */
 enum { AIE_EMPTY, AIE_MASKED, AIE_QUEUED, AIE_MODES };
 enum {
     AIE_ROWS = 2 * AIE_MODES * (AIE_MAX_GAP + 1), AIE_PCM_BYTES = 256,
-    AIE_FIRST = 0x40, AIE_SECOND = 0x2040,
+    AIE_FIRST = 0x40, AIE_SECOND = 0x2040, AIE_RI_AGE = 512,
     AIE_BAD_SETUP = 1, AIE_BAD_DELIVERY = 2, AIE_BAD_FIFO = 4,
-    AIE_BAD_RESUME = 8, AIE_BAD_DRAIN = 16, AIE_BAD_PCM = 32,
+    AIE_BAD_RESUME = 8, AIE_BAD_DRAIN = 16, AIE_BAD_PCM = 32, AIE_BAD_RI = 64,
 };
 enum { AI_ADDRESS, AI_LEN, AI_CONTROL, AI_STATUS, AI_DACRATE, AI_BITRATE };
 #define AI_BUSY UINT32_C(0x40000000)
@@ -38,13 +38,18 @@ struct aie_report {
     uint32_t rate, bitrate, pcm, bytes, elapsed, vi_control, saved_status, saved_mask;
     struct aie_row rows[AIE_ROWS];
     struct accu_result grade;
+    uint32_t ri_edges[AIE_ROWS][2];
+};
+struct aie_work {
+    struct aie_sample sample;
+    uint32_t ri[2];
 };
 struct aie_context {
     uint32_t status, mask, vector[2], epc, taglo, taghi;
     bool armed;
 };
 #define trace (*(struct aie_report *)ACCU_SCRATCH(probe_packet))
-#define live (*(struct aie_sample *)ACCU_SCRATCH(ai_admission_live))
+#define live (*(struct aie_work *)ACCU_SCRATCH(ai_admission_live))
 #define saved (*(struct aie_context *)ACCU_SCRATCH(ai_admission_context))
 
 ACCU_SCRATCH_CHECK(ai_admission_code, AIE_CODE_BYTES, 32);
@@ -60,7 +65,8 @@ _Static_assert((ACCU_ai_admission_code_OFFSET & 0x3fff) >= 0x1a0 &&
                offsetof(struct aie_sample, entry) == AIE_ENTRY &&
                offsetof(struct aie_sample, epc) == AIE_EPC &&
                offsetof(struct aie_sample, before_eret) == AIE_BEFORE_ERET &&
-               sizeof live == AIE_SAMPLE_BYTES && offsetof(struct aie_row, sample) == 32 &&
+               sizeof live.sample == AIE_SAMPLE_BYTES && offsetof(struct aie_work, ri) == AIE_RI_OPEN &&
+               sizeof live == ACCU_ai_admission_live_BYTES && offsetof(struct aie_row, sample) == 32 &&
                sizeof(struct aie_row) == 104 && offsetof(struct aie_report, rows) == 64,
                "AI admission image, workspace, and wire layout");
 
@@ -70,6 +76,7 @@ static volatile const uint32_t *const mi = (void *)0xa4300008u;
 static volatile const uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const vector = (void *)0x80000180u;
 extern const uint32_t accu_aie_image[], accu_aie_handler[], accu_aie_close[];
+extern const uint32_t accu_aie_setup_patch[], accu_aie_refresh[];
 extern void inthandler(void);
 
 static inline __attribute__((always_inline)) void status_write(uint32_t status)
@@ -207,6 +214,7 @@ static AIE_CODE void measure(struct aie_row *row, uint32_t masked, unsigned mode
     line[nops + 1] = 0x400d4800; /* mfc0 t5, Count */
     accu_install_code((void *)trace.offer, line, sizeof line);
     memset(&live, 0, sizeof live);
+    live.ri[0] = AIE_RI_AGE;
     ai[AI_CONTROL] = 1;
     ai[AI_STATUS] = 0;
     __asm__ volatile("sync" ::: "memory");
@@ -228,14 +236,19 @@ static AIE_CODE void measure(struct aie_row *row, uint32_t masked, unsigned mode
     row->before_status = ai[AI_STATUS];
     row->before_len = ai[AI_LEN];
     row->beam = vi[4];
-    ((void (*)(struct aie_sample *, unsigned, uint32_t, uint32_t))trace.code)(
+    ((void (*)(struct aie_work *, unsigned, uint32_t, uint32_t))trace.code)(
         &live, AIE_PCM_BYTES, masked | (mode != AIE_MASKED), masked);
     row->after_mi = *mi;
     row->after_status = ai[AI_STATUS];
     row->after_len = ai[AI_LEN];
     row->end_beam = vi[4];
-    row->sample = live;
+    row->sample = live.sample;
+    memcpy(trace.ri_edges[row - trace.rows], live.ri, sizeof live.ri);
     row->error = check(row);
+    const uint32_t age = row->sample.pre - live.ri[1];
+    if ((!live.ri[0] && !live.ri[1]) || live.ri[1] - live.ri[0] > 128 ||
+        age < AIE_RI_AGE || age > AIE_RI_AGE + 32)
+        row->error |= AIE_BAD_RI;
 }
 
 AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
@@ -247,7 +260,7 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&trace, 0, sizeof trace);
     trace.magic = AIE_MAGIC;
-    trace.version = 2;
+    trace.version = 3;
     trace.code = (uintptr_t)ACCU_SCRATCH(ai_admission_code);
     trace.offer = trace.code + AIE_OFFER_OFFSET;
     trace.close = trace.code + 4 * (accu_aie_close - accu_aie_image);
@@ -277,6 +290,11 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
         status_write(masked);
         *mask = 0x565; /* Only MI.AI may reach CPU IP2. */
         accu_install_code((void *)trace.code, accu_aie_image, AIE_CODE_BYTES);
+        const uint32_t branch[] = {
+            0x10000000u | ((accu_aie_refresh - accu_aie_setup_patch - 1) & 0xffffu), 0,
+        };
+        accu_install_code((void *)(trace.code + 4 * (accu_aie_setup_patch - accu_aie_image)),
+                          branch, sizeof branch);
         set_vector(0x08000000u | (((trace.code + 4 * (accu_aie_handler - accu_aie_image)) >> 2) &
                                  0x03ffffffu),
                    0x401b4800); /* mfc0 k1, Count */

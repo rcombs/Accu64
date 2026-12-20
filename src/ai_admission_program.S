@@ -35,6 +35,7 @@ accu_aie_image:
 accu_aie_setup_patch:
     nop
     nop
+.Laie_pre:
     mfc0    $t4,$9
     sw      $a1,4($t8)
     /* The installer slides this one MFC0 inside the same cached line. */
@@ -104,6 +105,40 @@ accu_aie_handler:
 .Lfault:
     j       inthandler
      nop
+
+    /* Installed only for AIE1. Warm the original worker and vector
+       before aligning to RI so neither can move the offer aperture. */
+    .globl accu_aie_refresh
+accu_aie_refresh:
+    lw      $t4,AIE_RI_OPEN($a0)
+    lui     $t3,0xa470
+    lw      $t0,16($t3)
+    mfc0    $t6,$9
+    ori     $t7,$zero,48000
+    addu    $t6,$t6,$t7
+    lui     $t7,1
+3:  mfc0    $t2,$9
+    lw      $t1,16($t3)
+    mfc0    $k1,$9
+    xor     $k0,$t0,$t1
+    bne     $k0,$t7,4f
+     and    $k0,$t1,$t7
+    bnez    $k0,5f
+     move   $k0,$k1
+4:  subu    $k0,$k1,$t6
+    bltz    $k0,3b
+     move   $t0,$t1
+    move    $t2,$zero
+    move    $k0,$zero
+5:  sw      $t2,AIE_RI_OPEN($a0)
+    sw      $k0,AIE_RI_CLOSE($a0)
+    addu    $t6,$k1,$t4
+6:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,6b
+     nop
+    b       .Laie_pre
+     move   $t7,$zero
     .org accu_aie_image + AIE_CODE_BYTES
 
     .section .rodata.accu64.after_scopes.final.128.ai_admission_ip2,"a",@progbits

@@ -10,6 +10,7 @@ from struct import Struct
 HEADER = Struct(">16I")
 ROW = Struct(">26I")
 GRADE = Struct(">4I")
+EDGE = Struct(">2I")
 ROWS = 30
 MODES = ("empty", "masked", "queued")
 HEADER_FIELDS = (
@@ -25,19 +26,23 @@ ROW_FIELDS = (
 
 def decode(data):
     cutoff = HEADER.size + ROWS * ROW.size
-    if len(data) not in (cutoff, cutoff + GRADE.size):
+    sizes = (cutoff, cutoff + GRADE.size, cutoff + GRADE.size + ROWS * EDGE.size)
+    if len(data) not in sizes:
         raise ValueError(f"unexpected AIE1 packet size {len(data)}")
     report = dict(zip(HEADER_FIELDS, HEADER.unpack_from(data), strict=True))
     if (report["magic"] != 0x41494531 or report["complete"] > ROWS or
-            report["version"] != (1 if len(data) == cutoff else 2)):
+            report["version"] != sizes.index(len(data)) + 1):
         raise ValueError("unexpected AIE1 header")
-    if report["version"] == 2:
+    if report["version"] >= 2:
         kind, value, lower, upper = GRADE.unpack_from(data, cutoff)
         if kind in (3, 8):
             value, lower, upper = (delta(word, 0) for word in (value, lower, upper))
         report["grade"] = dict(kind=kind, value=value, lower=lower, upper=upper)
     report["rows"] = [dict(zip(ROW_FIELDS, row, strict=True))
                       for row in ROW.iter_unpack(data[HEADER.size:cutoff])][:report["complete"]]
+    if report["version"] == 3:
+        for row, ri in zip(report["rows"], EDGE.iter_unpack(data[cutoff + GRADE.size:])):
+            row["ri_edge"] = ri
     if any(row["mode"] >= len(MODES) or row["nops"] > 4 for row in report["rows"]):
         raise ValueError("unexpected AIE1 treatment")
     return report
@@ -62,6 +67,8 @@ def summarize(report, details=False):
                                     entry_to_resume=delta(row["resume"], row["entry"]) if irq else None,
                                     count_from_pre={key: delta(row[key], row["pre"]) for key in fields},
                                     raw_mi=[row["before_mi"], row["mi"] if irq else None, row["after_mi"]]))
+        if any(row.get("ri_edge", ())):
+            summary["rows"][-1]["ri_age"] = tuple(delta(row["pre"], t) for t in reversed(row["ri_edge"]))
     return summary
 
 
