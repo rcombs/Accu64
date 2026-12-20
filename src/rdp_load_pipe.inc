@@ -606,11 +606,6 @@ static bool valid_schedule(const struct trial *r, unsigned final_target)
 
 static bool within_reference(unsigned profile, unsigned pipe)
 {
-    struct signed_window delay[PASSES];
-#ifndef LOAD_PIPE_PAIR
-    struct signed_window backlog[CUTS][PASSES];
-    const struct signed_window reference = latency[profile][pipe];
-#endif
     for (unsigned p = 0; p < PASSES; ++p) {
         const struct trial *const single = &report.trials[p][profile][2 * pipe], *const repeat = single + 1;
         const struct offer *a = &single->offers[OFFERS - 1], *b = &repeat->offers[OFFERS - 1];
@@ -621,32 +616,28 @@ static bool within_reference(unsigned profile, unsigned pipe)
 #else
         for (unsigned i = 0; i < CUTS; ++i) {
             const int32_t delta = (int32_t)single->cuts[i].current - (int32_t)repeat->cuts[i].current;
-            backlog[i][p] = (struct signed_window){delta, delta};
+            const struct signed_window band = unread[profile][pipe][i];
+            if (!accu_timing_in_range(delta, band.lo, band.hi))
+                return false;
         }
 #endif
         const int32_t lo = ((int32_t)repeat->data_current.lo - (int32_t)b->write.hi) -
                            ((int32_t)single->data_current.hi - (int32_t)a->write.lo);
         const int32_t hi = ((int32_t)repeat->data_current.hi - (int32_t)b->write.lo) -
                            ((int32_t)single->data_current.lo - (int32_t)a->write.hi);
-#ifdef LOAD_PIPE_PAIR
-        delay[p] = (struct signed_window){lo, hi};
-#else
+        struct signed_window reference = latency[profile][pipe];
+#ifndef LOAD_PIPE_PAIR
         /* The 2 KiB NOP arm can have already fetched more of its prefix at
            the last scheduled offer. Qualify that measured backlog separately. */
         const bool advanced = profile == 0 && pipe == 0 && a->before.current == a->before.end &&
                               a->before.current - b->before.current == 1520;
-        /* Express the per-trial lower bound as extra feasible headroom.
-           Against the common reference this retains exactly hi < minimum
-           and lo > maximum, including the original feasible-median rule. */
-        delay[p] = (struct signed_window){lo, hi + reference.lo - (advanced ? 4520 : reference.lo)};
+        if (advanced)
+            reference.lo = 4520;
 #endif
-    }
-#ifndef LOAD_PIPE_PAIR
-    for (unsigned i = 0; i < CUTS; ++i)
-        if (!accu_score_median_overlaps(backlog[i], PASSES, unread[profile][pipe][i]))
+        if (!accu_timing_overlaps(lo, hi, reference.lo, reference.hi))
             return false;
-#endif
-    return accu_score_median_overlaps(delay, PASSES, latency[profile][pipe]);
+    }
+    return true;
 }
 
 static unsigned score(void)

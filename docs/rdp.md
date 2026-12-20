@@ -7489,8 +7489,8 @@ python3 tools/check_rdp_load_pipe.py report.bin --summary --json measurements.js
 Reciprocal passes keep signed repeated-minus-single and
 PipeSync-minus-NOP contrasts. The timing reference checks the
 repeated-minus-single unread bytes at four cuts and final-data
-END-to-CURRENT delay, with and without PipeSync. It checks the
-median across reciprocal visits. The fixed scratch program prefills its
+END-to-CURRENT delay, with and without PipeSync. Each reciprocal
+visit must pass independently. The fixed scratch program prefills its
 instruction and work lines after entering, before START. It handles the
 END offers, cursor polling, FullSync and ACK in one assembly image. The
 caller assembles the arm report after timing ends. Each cut brackets
@@ -7705,7 +7705,8 @@ the last negative and first positive reads, actual END bracket,
 settled registers and separately bracketed MI ACK readback.
 VI stops after empty-window fields. SP stays halted and AI, PI and
 SI stay idle. Each END offer opens 512–896 Count after an observed
-RI_REFRESH BANK change. RI polling finishes before END, and the
+RI_REFRESH BANK change. All four bare IRQs must meet the ordinary
+IRQ band. RI polling finishes before END, and the
 packet retains BANK and the beam before and after the visit.
 The command words and trailing guard are read
 back after settlement. The guest scores terminal and IRQ timing,

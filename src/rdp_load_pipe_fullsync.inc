@@ -185,10 +185,7 @@ FULLSYNC_CODE static struct signed_window fullsync_latency(const struct fullsync
 FULLSYNC_CODE static void fullsync_score(void)
 {
     accu_timing_relative();
-    /* Cold repeats occasionally have one later bare IRQ with the same launch
-       bracket and poll cadence. Require three visits at the ordinary edge. */
-    const struct signed_window late_bare = {88, 120};
-    unsigned late_bare_visits = 0;
+    /* The sampler anchors every offer to BANK after instruction prefill. */
     for (unsigned v = 0; v < SFR_VISITS; ++v) {
         const struct fullsync_row *const rows = fullsync_packet.rows + v * SFR_ARMS;
         struct signed_window shared = {0, INT32_MAX};
@@ -218,16 +215,7 @@ FULLSYNC_CODE static void fullsync_score(void)
                 continue;
             const struct fullsync_row *const irq_row = v & 1 ? current_row - 1 : current_row + 1;
             irq[list] = fullsync_latency(irq_row);
-            const struct signed_window ordinary = fullsync_irq_times[list];
-            struct signed_window reference = ordinary;
-            if ((irq[list].hi < ordinary.lo || irq[list].lo > ordinary.hi) &&
-                list == SFR_BARE && irq[list].hi >= late_bare.lo && irq[list].lo <= late_bare.hi) {
-                /* Preserve exactly one qualified late bare IRQ. Collect it
-                   against its accepted band; later visits use the normal band. */
-                if (++late_bare_visits == 1)
-                    reference = late_bare;
-            }
-            if (!ACCU_TIMING_WINDOW(irq[list], reference))
+            if (!ACCU_TIMING_WINDOW(irq[list], fullsync_irq_times[list]))
                 fullsync_packet.flags |= BAD_REFERENCE;
             if (!accu_timing_at_least((int64_t)irq[list].lo - current.hi, 1))
                 fullsync_packet.flags |= SFR_BAD_ORDER;
@@ -236,8 +224,6 @@ FULLSYNC_CODE static void fullsync_score(void)
             !accu_timing_at_least((int64_t)irq[SFR_PIPESYNC].lo - irq[SFR_NOP_PREFIX].hi, 1))
             fullsync_packet.flags |= SFR_BAD_ORDER;
     }
-    if (late_bare_visits > 1)
-        fullsync_packet.flags |= BAD_REFERENCE;
 }
 
 FULLSYNC_CODE static void short_fullsync(struct accu_result *result)

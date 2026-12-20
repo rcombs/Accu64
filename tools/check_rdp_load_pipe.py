@@ -375,7 +375,7 @@ def timing_issues(data, reference):
                 ]
                 early = sum(hi < minimum for (_, hi), (minimum, _) in zip(latency, windows, strict=True))
                 late = sum(lo > maximum for (lo, _), (_, maximum) in zip(latency, windows, strict=True))
-                if max(early, late) > len(latency) // 2:
+                if early or late:
                     errors.append(f"{profile} {name} final END to CURRENT outside backlog-matched windows "
                                   f"({early} early, {late} late)")
                 checks = []
@@ -390,10 +390,9 @@ def timing_issues(data, reference):
                     values = [o["post_final_unread"][i] for o in observed]
                     checks.append((f"unread at +{cut}", [(v, v) for v in values], qualified["post_final_unread"][i]))
             for label, samples, (min_count, max_count) in checks:
-                lows, highs = (sorted(ends) for ends in zip(*samples, strict=True))
-                lo, hi = lows[(len(lows) - 1) // 2], highs[len(highs) // 2]
-                if hi < min_count or lo > max_count:
-                    errors.append(f"{profile} {name} {label}: median [{lo}, {hi}] outside [{min_count}, {max_count}]")
+                for p, (lo, hi) in enumerate(samples, 1):
+                    if hi < min_count or lo > max_count:
+                        errors.append(f"pass {p} {profile} {name} {label}: [{lo}, {hi}] outside [{min_count}, {max_count}]")
     return errors
 
 
