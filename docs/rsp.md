@@ -2048,9 +2048,8 @@ DMA addresses and length, copied words, and outbound gap sentinels.
 
 Four repetitions rotate the arm order. The signed result subtracts
 the idle Count of that repetition from each active Count. The
-reported value is twice the median of those four signed
-differences, retaining half ticks. Each active arm must have a paired
-median within one Count of idle. The trace preserves the individual
+timing row checks every difference within one Count of idle. The
+twice-median is a USB diagnostic only. The trace preserves the individual
 signed differences and the SP samples. [Raw report format](results.md#text)
 
 | Failure bit | Meaning |
@@ -2063,7 +2062,7 @@ signed differences and the SP samples. [Raw report format](results.md#text)
 | 8 | RSP halt, DMA drain, terminal PC or interrupt state differed |
 | 9 | A final DMA cursor or residual length differed |
 | 10 | A DMA payload or gap sentinel differed |
-| 11–13 | The paired median for resident RSP, read DMA or write DMA exceeded ±1 Count, respectively |
+| 11–13 | A resident RSP, read DMA or write DMA pair exceeded ±1 Count, respectively (reported in Timing) |
 
 The source game profiler measured 70,701 Count between its sound
 thread's pre-build and post-dispatch timestamps on N64 and 54,656
@@ -2184,12 +2183,12 @@ checks the drained cursors, the final IMEM payload and a DMEM word
 written by the running RSP.
 
 IDs 854 and 855 score CPU loads. IDs 856 and 857 score DMA progress.
-Each row reports twice the median of four samples, retaining half-unit
-medians and signed deviations in the standard timing display. USB
+Every one of the four samples must pass. The timing row reports
+the individual value with the largest miss in twice-load or twice-byte units. USB
 retains the individual trials and raw register values.
 [Raw report format](results.md#text)
 
-| Test | Measure | VI halfline | Accepted median |
+| Test | Measure | VI halfline | Accepted per visit |
 | --- | --- | ---: | ---: |
 | 854 | Completed loads | 142 | NTSC: 349–363; PAL: 345–353 |
 | 855 | Completed loads | 522 | 387–395 |
@@ -2259,11 +2258,11 @@ ordinary SI completion.
 | 1023 | −130 to −100 | −29,000 to −21,500 |
 | 1047 | −230 to −205 | −29,000 to −21,500 |
 
-The limits apply to the median of four paired samples. For #1022
+Each of four paired samples must meet the limits. For #1022
 the SP byte contrast is an interval. Each pair subtracts the
 parked arm's upper endpoint from the reading arm's lower endpoint
 and the parked arm's lower endpoint from the reading arm's upper
-endpoint. The median interval must intersect the listed band.
+endpoint. Every interval must intersect the listed band.
 The other bus conditions use the SP byte midpoint. The guest
 launch halfline is 192 and the measured
 CPU budget is 12,000 Count. Bit 25 in the result bitmap indicates

@@ -1776,15 +1776,18 @@ static void cpu_rsp_timing(struct accu_result *result, bool mixed)
     }
     for (unsigned arm = CPU_RSP_RESIDENT; arm < CPU_RSP_ARMS; ++arm) {
         uint32_t biased[CPU_RSP_REPEATS];
-        for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat)
-            biased[repeat] = 0x100000 + trace->samples[repeat][arm].count - trace->samples[repeat][CPU_RSP_IDLE].count;
-        int32_t delta2 = accu_twice_median(biased, CPU_RSP_REPEATS) - 0x200000;
-        trace->median_delta2[arm] = delta2;
-        /* The hot windows differed by at most one Count per measured pair. */
-        failed |= (uint32_t)(delta2 < -2 || delta2 > 2) << (10 + arm);
+        for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat) {
+            const struct cpu_rsp_sample *pair = trace->samples[repeat];
+            const int32_t delta = (int32_t)pair[arm].count - (int32_t)pair[CPU_RSP_IDLE].count;
+            biased[repeat] = 0x100000 + delta;
+            if (!accu_timing_in_range(delta, -1, 1))
+                failed |= 1u << (10 + arm);
+        }
+        /* Preserve the USB summary independently of the per-pair verdict. */
+        trace->median_delta2[arm] = accu_twice_median(biased, CPU_RSP_REPEATS) - 0x200000;
     }
     cpu_rsp_ready[mixed] = true;
-    accu_exact(result, failed, 0);
+    accu_exact_scored(result, failed, 7u << 11);
 }
 
 static void cpu_rsp_compute(struct accu_result *r) { cpu_rsp_timing(r, false); }
@@ -2639,8 +2642,8 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
     if (trace->count != CPU_RSP_BEAM_REPEATS || (failed & controls))
         accu_exact(result, failed, 0);
     else
-        accu_timing(result, accu_twice_median(values, CPU_RSP_BEAM_REPEATS),
-                    bounds.lower, bounds.upper);
+        for (unsigned n = 0; n < CPU_RSP_BEAM_REPEATS; ++n)
+            accu_timing_check(result, 2 * values[n], bounds.lower, bounds.upper);
 }
 
 #define BEAM_CASE(name, id) \

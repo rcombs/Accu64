@@ -218,33 +218,24 @@ static uint32_t timing_failures(const struct bw_trace *t, unsigned context)
         {-130, -100, -29000, -21500},
         {-230, -205, -29000, -21500},
     };
-    enum { BIAS = 1 << 20 };
-    uint32_t cpu[REPEATS], dma[REPEATS], dma_upper[REPEATS];
+    uint32_t failed = 0;
     for (unsigned r = 0; r < REPEATS; ++r) {
         const struct bw_sample *s = t->sample[r];
-        cpu[r] = BIAS + s[READ_DMA].loads - s[READ_IDLE].loads;
-        if (context == VI_ONLY) {
-            dma[r] = BIAS + s[READ_DMA].bytes_lo - s[PARKED_DMA].bytes_hi;
-            dma_upper[r] = BIAS + s[READ_DMA].bytes_hi - s[PARKED_DMA].bytes_lo;
-        } else {
-            dma[r] = BIAS + s[READ_DMA].bytes_lo + s[READ_DMA].bytes_hi -
-                     s[PARKED_DMA].bytes_lo - s[PARKED_DMA].bytes_hi;
-        }
+        const int32_t cpu = (int32_t)s[READ_DMA].loads - (int32_t)s[READ_IDLE].loads;
+        if (!accu_timing_in_range(cpu, bands[context].cpu_lo, bands[context].cpu_hi))
+            failed |= 1u << 25;
+        /* Subtract the cursors within one reciprocal visit. VI can move
+         * several parcels across a read, so retain both feasible endpoints.
+         * The other arms use a doubled midpoint to keep half bytes. */
+        const int32_t lo = s[READ_DMA].bytes_lo - s[PARKED_DMA].bytes_hi;
+        const int32_t hi = s[READ_DMA].bytes_hi - s[PARKED_DMA].bytes_lo;
+        const bool dma_ok = context == VI_ONLY ?
+            accu_timing_overlaps(lo, hi, bands[context].dma_lo, bands[context].dma_hi) :
+            accu_timing_in_range(lo + hi, 2 * bands[context].dma_lo, 2 * bands[context].dma_hi);
+        if (!dma_ok)
+            failed |= 1u << 26;
     }
-    const int32_t cpu2 = accu_twice_median(cpu, REPEATS) - 2 * BIAS;
-    const int32_t dma_median = accu_twice_median(dma, REPEATS) - 2 * BIAS;
-    const bool cpu_ok = accu_timing_in_range(cpu2, 2 * bands[context].cpu_lo, 2 * bands[context].cpu_hi);
-    bool dma_ok;
-    if (context == VI_ONLY) {
-        /* The cursor can cross more than one parcel during an edge read.
-         * Score the median interval implied by both cursors in each
-         * reciprocal visit. Its midpoint is only an estimate. */
-        const int32_t upper = accu_twice_median(dma_upper, REPEATS) - 2 * BIAS;
-        dma_ok = accu_timing_overlaps(dma_median, upper, 2 * bands[context].dma_lo, 2 * bands[context].dma_hi);
-    } else {
-        dma_ok = accu_timing_in_range(dma_median, 4 * bands[context].dma_lo, 4 * bands[context].dma_hi);
-    }
-    return ((uint32_t)!cpu_ok << 25) | ((uint32_t)!dma_ok << 26);
+    return failed;
 }
 
 enum {
