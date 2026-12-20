@@ -1,6 +1,11 @@
 /* Append resident cold-run and diagnostic commands after initialized data. The measured
  * routines and their original cache indices precede it. */
 SECTIONS {
+    /* Pack the project small-data subsections by alignment. They stay
+     * within the SDK global-pointer window and startup load segment. */
+    .accu64_packed_sdata : {
+        *(SORT_BY_ALIGNMENT(.sdata.*))
+    } :main
     .accu64_cold_scope : {
         *(.accu64_cold_scope.text)
         *(.accu64_guarded_call.text)
@@ -9,6 +14,15 @@ SECTIONS {
     } :main
 }
 INSERT AFTER .sdata;
+
+SECTIONS {
+    /* Keep the packed small BSS after the SDK's __bss_start symbol so
+     * the normal startup clear still initializes every variable. */
+    .accu64_packed_sbss (NOLOAD) : {
+        *(SORT_BY_ALIGNMENT(.sbss.*))
+    } :main
+}
+INSERT AFTER .sbss;
 
 #include "icache_index_timing_layout.h"
 #include "rdram_fixtures.h"
@@ -70,7 +84,8 @@ SECTIONS {
     PROVIDE(accu_writeback_boot_end = ADDR(.accu64_boot_probe) + SIZEOF(.accu64_boot_probe));
     ASSERT(accu_test_registry_count <= accu_test_capacity,
            "Accu64 result table cannot hold the compiled test registry")
-    ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= ACCU_OVERLAY_BASE,
+    ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= ACCU_OVERLAY_BASE &&
+           ADDR(.accu64_packed_sbss) + SIZEOF(.accu64_packed_sbss) <= ACCU_OVERLAY_BASE,
            "Accu64 startup image overlaps the test overlay window")
     /* The SP continuation preloads its own worker before the interrupt. */
     ASSERT(SIZEOF(.accu64_overlay_sp_resume_probes) <= 0x4000,
