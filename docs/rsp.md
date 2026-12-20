@@ -3455,3 +3455,41 @@ and last-high-plus-one BUSY observations per width, in RSP scalar slots.
 The packet retains the individual bounds, including open or nonmonotone
 observations. See the [qualification measurements](qualification/rsp-dma.md#srg1-incoming-sp-read-pairs)
 for the measured status and data edges.
+
+## BRV1 one-shot visibility of an in-page SP read
+
+**#2481 sp.inpage-read-visibility** applies the one-shot observations
+from SRG1 to the 320-byte SP-only read from
+[BVR1](#sp-donor-publication-across-a-bank-edge). It uses the same
+aligned RDRAM source, DMEM destination at `0x380`, 88-iteration RSP
+launch delay and RD_LEN at IMEM `0x34`. The CPU runner is copied to
+`0x801b8000`. It warms the hardware path before alignment and retains
+the launch and IRQ timestamps in registers through the fixed RSP
+BREAK. It reads RI before the alignment deadline and after the
+1,024-Count quiet cut. VI crosses an empty vertical window before
+color output stops. RI refresh stays enabled.
+
+Each launch patches a single scalar slot after RD_LEN with a data LW,
+a DMA_BUSY MFC0, or a disjoint LW with the same dependent consumer as
+the data tap. The RSP publishes the sample at the end of the fixed
+worker. Each word starts as the complement of its distinct source tag.
+The test checks the terminal cursor, acknowledged interrupt, settled
+payload on both sides of the transfer, and surrounding guards.
+The one-shot result describes what an RSP instruction can observe at
+its nominal scalar slot. The SGI guide documents single-ported DMEM
+and identifies DMA_BUSY clear as transfer completion. Access-related
+stalls can affect scalar timing within the aperture.
+[SGI RSP Programmer’s Guide, DMA](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=96)
+
+`RUN 2481` runs the compact test. `RUN 2481 1` and `RUN 2481 2`
+sample broader slot apertures in opposite orders. The ROM grades the
+last old or BUSY sample and the first new or clear sample against
+per-polarity bounds. The compact profile also checks byte 128 at the
+same slot on both sides of its refresh interruption and checks the
+delayed opening of byte 0 at a separate release offset. The BRV1 raw packet
+retains the actual instruction and its target and slot, CPU release
+and IRQ brackets, projected BANK evidence on either side, and the
+unmodified sample for each independent launch. Use
+`python3 tools/check_sp_inpage_read_visibility.py raw.bin` for the
+per-polarity apertures, or add `--json` for every sample and bracket.
+[Console qualification](qualification/rsp-dma.md#brv1-one-shot-data-and-busy-on-the-320-byte-read)
