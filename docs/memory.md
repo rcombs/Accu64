@@ -3556,3 +3556,50 @@ python3 -B tools/check_object_reset_store.py --json oms1.bin
 Use `RUN 2430 00000001` and `RAW 2430` for the same full
 packet over USB.
 [Original-console calibration](qualification/memory.md#oms1-mixed-record-stores)
+
+### PI commands following a posted RDRAM store
+
+**#2460 (PAS1)** issues either PI_WR_LEN for a 32-byte cartridge-to-RAM
+transfer or PI_STATUS to acknowledge a previously completed transfer.
+Both have a NOP command sham. The immediate bracket keeps the RAM
+predecessor, opening MFC0 Count, PI store, and closing MFC0 Count in one
+warmed instruction-cache line. The predecessor is either a NOP or one
+uncached SW to expansion RDRAM at physical `0x6265c0`, with 0, 1, 3, or
+12 intervening NOPs before the opening MFC0. PI uses a guarded buffer at
+`0x1b2800` and a separate page-aligned cartridge payload. Each real
+transfer checks all its bytes, both guards, final PI cursors and raw
+MI.PI. The ACK sham starts with the same pending interrupt.
+
+A separate visit makes one early PI_STATUS or MI_INTR read as soon as
+the immediate bracket closes. Another gates the same observation on a
+24-Count deadline from the opening stamp. The quiet visit has no read
+at either cut. The records retain each read's own issue/return bracket
+and raw value. The readback brackets bound when BUSY or the IRQ change
+is observable by the CPU, including the observer's access time.
+
+The worker warms its code, uses normal refresh at a measured RI bank
+transition, and holds PI idle before the command. The VI setup crosses
+an empty field before entering the 320-wide NTSC closed-H mode. SP, DP,
+SI and AI stay idle. No RI reads occur during PI activity. If the RI
+edge times out the guest still samples the command for diagnostics,
+with the missing edge marked separately.
+
+The VR4300 write buffer permits execution to continue when it can
+queue an uncached store. That predicts a one-Count interval for the
+two-CPU-cycle resident scaffold when both stores issue without a
+stall. PAS1 measures the PI-specific aperture and readback wait.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Nintendo 64 hardware overview §2-6](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Intro_to_the_N64.pdf#page=37)
+
+Default takes two Count phases in reciprocal order. Parameter 1 sweeps
+all six phases using the same code, observers and memory layout. The
+guest grades command Count and observer returns separately. Raw
+observer and completion apertures are available in the same packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pas1.z64 2460 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin pas1.bin --rom pas1.z64
+python3 -B tools/check_pi_posted_store.py --rows pas1.bin
+```
+
+[Original-console qualification](qualification/memory.md#pas1-pi-command-admission-after-a-posted-ram-store)
