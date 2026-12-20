@@ -41,6 +41,10 @@ per enabled group and shares it across its result rows. Every coordinate is meas
 orders**, controlling drift from always running the same arm first.
 An explicit `RUN <id>` always measures a fresh cohort.
 
+The VI-plus-AI group prepares AI_DRAM_ADDR in both arms and runs
+from the fixed mixed-device sampler address. Each pair brackets the
+same programmed offer age after the rising refresh BANK edge.
+
 ## Pre-integration N64 observations
 
 The pre-integration [reference data](contention-reference.txt) and

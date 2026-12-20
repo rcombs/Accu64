@@ -4557,3 +4557,66 @@ skips, and zero changes in verdict. The reordered
 `2447 2445 2446 2439` replay passes, and standalone DWR1 reaches
 the test-end marker in 106.806 ms. The host suite runs 180 tests
 with 10 optional skips.
+
+## DWO1 dense word stores and VI origin
+
+Two independent NTSC Expansion Pak boots of the direct-SummerCart64
+scope ROM
+`ce4dd76531ac20e6bd17f7e532df614ebcc42f102477f24316243439840ed701`
+each pass all 96 [#2448](../cpu.md#dense-word-stores-and-vi-origin)
+visits and yield 96 matched comparisons. The full guest takes
+1,583.314 ms on both boots. All runs use CPU target `0x406000` and
+victim `0x402000`, and use the same first store PC `0x801d016c`.
+The original and 1 MiB relocation use the same 2 MiB device
+interval. The 2 MiB relocation uses the neighboring device interval.
+The board's independent device enumeration and RI witness support
+that distinction. [SPC2 device and RI evidence](rdp-raster.md#spc2-short-sp-packet-crossover)
+
+All 512-line rows below open at half-line 192. The visible columns
+subtract the `0x418000` issue time. The interaction columns subtract
+the corresponding closed-horizontal difference from the visible
+difference in the same visit and phase. Values are CP0 Count.
+
+| Store spacing | Opening | `0x518000` visible | `0x518000` interaction | `0x618000` visible | `0x618000` interaction |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Dense | Early | −448…−389 | −438…−381 | −409…−398 | −402…−386 |
+| Dense | Late | −451…−440 | −449…−438 | −462…−440 | −454…−438 |
+| 24 NOPs | Early | −256…−222 | −246…−195 | −266…−221 | −256…−197 |
+| 24 NOPs | Late | −292…−251 | −256…−206 | −295…−229 | −259…−191 |
+
+Closed 512-line deltas span −12…+2 Count for dense stores and
+−45…−10 for spaced stores. In the 64-line dense early aperture
+the visible deltas span −18…−5. The late opening gives
+−137…−127 with all matched comparisons. The 64-line spaced
+interactions span −41…+8. Absolute spans, both RI endpoints, and
+the subset of pairs with identical RI words are retained in the
+archive. The SYNC bracket is one Count in all 192 scoped visits.
+The Count to the ordered victim read is retained independently.
+
+The first setup capture stopped before issuing stores when it
+waited on VI_CURRENT with the pixel type disabled. The Count-based
+reset recovered the setup. The 512-line spaced scout used half-line
+316. The full profile then moved to half-line 192 to match the
+dense case. In a calibration boot at 192, the late same-origin
+issue time shortened by 42 Count at overlapping openings with
+identical RI endpoints. The retained calibration packet gives
+late interactions of −211 and −210 in that visit. The ROM scores
+the observed half-line-192 bands for the spaced sweep. Including
+the late spaced control in the compact path crossed an additional
+field after each dense payload check. That 12-visit path took
+249.313 ms through the USB test-end marker. Default uses the
+64-line late and 512-line early dense controls.
+
+Both archived Ares and Mupen references finish all data and tag
+checks on the exact scoped ROM. Their signed 512-line origin
+interactions stay within ±1 Count at both spacings. The reference
+lock identifies the builds used in those replays.
+
+The integrated release ROM
+`b6037a6f78ed2dd8267d508b250ce1485b68003d095c82800770ed6a41f78734`
+passes cold Default and warm ALL with 1,423 rows, 257 expected
+skips and zero changes in verdict. The `2448 2432 2415 2447`
+replay and all 96 full-profile visits pass. Standalone Default
+DWO1 takes 182.675 ms through its USB test-end marker. The host
+suite runs 180 tests with 10 optional skips. This release also
+qualifies the [VI-plus-AI offer-phase repair](contention.md#vi-and-ai-offer-phase).

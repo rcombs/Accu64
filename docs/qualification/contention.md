@@ -2,6 +2,29 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../contention.md)
 
+## VI and AI offer phase
+
+The first DWO1 release candidate measured −47 Count in #810 in both
+cold Default and warm ALL against the existing −32 Count floor.
+The exact-main comparison measured −7 Count in both batches.
+Both builds had the same linked address for the original mixed
+sampler and used separate, unanchored offers in the VI-plus-AI
+cohort.
+
+The repaired cohort uses the existing fixed scratch sampler at
+`0x80203f00`. It writes AI_DRAM_ADDR in both arms and checks the
+overlapping offer-opening brackets relative to the same rising
+refresh BANK edge. The quiet arm keeps the FIFO empty. Both focused
+boots measure −11 Count against the existing −32…+96 Count bounds.
+In the relocated control the linked sampler source moves from
+`0x8008c960` to `0x8008c9e0`. The scratch execution address stays
+fixed. The release archive retains both ROMs, the source-layout
+control, and the baseline and candidate reports.
+
+The integrated [DWO1 release](cpu.md#dwo1-dense-word-stores-and-vi-origin)
+gives −11 Count in both full-suite batches and passes all other
+Default rows.
+
 ## MBC1 non-RDRAM bus and SP-local timing
 
 Source `0920f90f` on main `c232d3df` used pinned libdragon

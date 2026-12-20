@@ -2856,6 +2856,46 @@ python3 -B tools/check_dirty_walk_recurrence.py --check --rows mailbox.bin
 
 [Original-console calibration](qualification/cpu.md#dwr1-dirty-refill-and-cold-pointer-recurrence)
 
+## Dense word stores and VI origin
+
+**#2448 DWO1** keeps DWS1's cached stores at physical `0x406000`
+and dirty victims at `0x402000`. It selects the VI origin at
+`0x418000`, `0x518000`, or `0x618000`. The last two moves change
+the 1 MiB or 2 MiB address interval at the same local offset.
+Each image uses the same CPU-initialized RGBA16 words, 320-pixel
+width, X/Y scales 512/1024, and AA mode 0. H_START uses zero or
+`0x006c02ec` with the original vertical window. The test verifies
+the image checksums after the visits. Pixel fetch is disabled for a Count-timed interval
+in vertical blank before each configuration. This clears the
+horizontal service history measured by VHS3.
+
+Both body images start at the DWS1 scratch PC. The spaced image adds
+24 independent NOPs after each four-store group. The full reciprocal
+profile measures both images at 64 and 512 lines, early and late
+line-relative openings, and closed and visible H_START.
+Each cell uses a fixed half-line across origins and H_START.
+The full profile launches both store patterns on half-line 96 for
+64 lines and half-line 192 for 512 lines. Default samples the
+64-line late and 512-line early dense cuts at the two origins on
+the same 2 MiB interval. The full profile also runs the spaced cuts
+and the third origin.
+Count stamps retain issue, SYNC, and a subsequent uncached read of
+the written-back victim. The packet also retains the actual
+origin, RI, MI, tags, and framebuffer and dirty-victim checks.
+
+The VR4300's write buffer and critical-doubleword-first refill
+separate store issue from completion of the outgoing dirty line.
+[VR4300 User's Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[N64 Programming Manual, Video Interface](https://jrra.zone/n64/doc/pro-man/pro30/30-01.htm)
+
+```sh
+# RUN 2448 00000001 followed by RAW 2448 selects the full profile.
+python3 -B tools/scope_mailbox.py select accu64.z64 dwo1.z64 2448 1
+python3 -B tools/check_dcache_dense_word_origin.py --check mailbox.bin
+```
+
+[Original-console calibration](qualification/cpu.md#dwo1-dense-word-stores-and-vi-origin)
+
 ## Resident LW before JR and JALR
 
 **#2444 RLJ1** compares a warm `LW` followed by `JR` or `JALR`.
