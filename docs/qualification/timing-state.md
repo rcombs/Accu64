@@ -1958,3 +1958,52 @@ The unchanged #1508 address-sweep holdout passed all 280 visits.
 Sequence 59 read the new word `0x76a92d10`, as in the two original
 captures that prompted this test. Its packet SHA-256 is
 `dbb499549b4ff09cf8e8d314b91975223fa4ce387c1ec520bc6af4a2072c8e55`.
+
+## SCG1 short-DMA Cause sampling grid
+
+Both original NTSC SummerCart64 cold boots pass all 228 scoped visits.
+The 66-visit Default profile passes its cold mailbox run and takes
+103.989 ms from USB dispatch to test end. A warm sequence passes
+SCG1, the full 288-visit SBE1 scope, the 280-visit #1508 address
+holdout and SCG1 again in that order. The #2489 limits stay in their
+original profiles. [SCG1 fixture and decoder](../rsp.md#scg1-short-dma-cause-sampling-grid)
+
+The CPU releases SP at `0x802160d0` and reads Cause at `0x802160e8`.
+Release SYNC closes two Count after the release opening in every
+full-sweep marker visit. The poll grid changes the first positive
+close at fixed release and worker addresses. The table retains the
+phase range and the intersection of the last-negative-to-first-positive
+brackets within a BANK and boot. Times are Count from the release
+opening.
+
+| Observer | First positive close, both boots | Within-BANK intersection across phases |
+| --- | ---: | ---: |
+| Leading marker | 219–222 | 217–219 |
+| Trailing marker | 220–224 | 218–220 or 219–220 |
+| Dry trailing marker | 220–224 | 218–220 or 219–220 |
+| Dry BUSY loop | 223–227 | 222–223 or 222–224 |
+| Active BUSY loop | 242–245 | 240–242 |
+
+The matched active-minus-dry first positive close moves from +15 to
++20 Count across phases. The within-BANK intersections bound the
+observable difference to +16…+20 Count on cold A and +17…+20
+on cold B. The dry slot slide moves the common interval from
+217–218 at slot −1 to 220–222 or 221–222 at slot +4. The two
+inert-branch phases overlap the dry BUSY loop near the same slot.
+These comparisons resolve the observability contributed by the
+CPU poll grid and leave the internal DMA grant cycle unresolved.
+
+At slots 19–22 the single BUSY visitor sees one and the separate
+DMEM visitor sees `0xa2df90c4`. At slots 23–26 they see zero
+and `0x76a92d10`. Adding the BUSY predecessor three slots before
+the tap retains that boundary in both BANK directions on both
+boots. The ROM checks each tap, ACK, final payload and guard.
+It scores overlap with reference Cause windows, including the
+matched active-minus-dry interval. The raw captures preserve
+both Count endpoints, rather than substituting the verdict bounds.
+
+Archive
+`runs/d695502fec2ade8f921b3e18436bba907b833dceb44067f9b5d1d0263f9ccb2f`
+retains the exact ROM, decoder, standalone raw packets, original SBE1
+hardware and a44/m44 background packets, and handoff revision
+`7c9f40f927ff9024f1d138554fbb35315a8879730b41917abf26dccb561da8fb`.

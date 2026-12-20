@@ -3606,3 +3606,50 @@ python3 tools/check_sp_bank_eligibility.py raw.bin --json bank-visits.json
 ```
 
 See [original-console and emulator results](qualification/timing-state.md#sbe1-sp-dma-retirement-across-bank).
+
+## SCG1 short-DMA Cause sampling grid
+
+ID 2490 reuses [SBE1's prepared eight-byte worker](#sbe1-sp-dma-across-an-ri-bank-edge)
+at the −160 Count release setting. The active, leading, trailing and
+dry visits share SBE1's CPU release store, RSP address and RD_LEN PCs,
+primer, VI-off setup and pre/post BANK observations. The Cause loop
+keeps its original instruction addresses. The phase-zero visit runs
+the original path up to and including the first positive Cause read.
+The other phases branch through a warmed runway after the release
+and SYNC stamps. Delays of 0, 9, 10, 3, 4, 5, 6 and 7 CPU clocks
+visit the eight phases of the same poll loop. Phases 1 and 2 wrap
+through a full eight-clock interval.
+
+Each IRQ visit retains the last negative Count opening and the first
+positive Count opening and close. The two Count reads around Cause
+issue two CPU clocks apart, so the decoder derives the negative
+close one Count after its stored opening. The ROM checks the positive
+read width and the interval between the openings. Count and Cause.IP2
+are defined in the CPU manual. The RSP guide describes SP_STATUS
+interrupt writes and the DMA_BUSY register. [VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+· [RSP Programmer's Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+A dry visit moves SET_INTR one scalar slot at a time from slot −1
+through +4 relative to RD_LEN. The dry trailing visit supplies +1.
+The inert control replaces the dry BUSY loop's MFC0 with a NOP and
+its branch with a never-taken branch at the same addresses. Separate active visits
+sample DMA_BUSY or a DMEM word at slots 19 through 26, numbered from
+the first instruction after RD_LEN. Half the tap visitors execute a
+BUSY read three slots earlier with the loop's branch and delay-slot
+spacing. The intervening branch stays not taken to keep the tested
+slot fixed.
+
+Default runs 66 visits with phases 0 and 4, a phase-zero marker slide,
+and tap slots 19, 22, 23 and 26. Parameter 1 runs 228 visits across all
+eight phases and tap slots. Both profiles visit both BANK directions,
+score the fixed data, guard and ACK checks and compare complete Cause
+brackets with the calibrated visibility windows. The decoder retains
+each observation and the comparison uses observable IRQ endpoints.
+
+[Original-console qualification](qualification/timing-state.md#scg1-short-dma-cause-sampling-grid)
+
+```sh
+# USB: RUN 2490 00000001, then RAW 2490.
+python3 -B tools/scope_mailbox.py select accu64.z64 scg1.z64 2490 1
+python3 -B tools/check_sp_word_cause_grid.py raw.bin --json grid.json
+```
