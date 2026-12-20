@@ -3493,3 +3493,47 @@ The complete results and raw packets are archived under
 `runs/7075966dddaf27800401db9706b56dcb24a213a1db624b54ec50665ffdeb967d`.
 The addressed request SHA-256 is
 `500e7c2e969bc1bf16354fae83088fd08e0478106f8a17e10cb7cbd9061d6d8d`.
+
+## RFC1 adjacent command rewrite and FREEZE
+
+Both original NTSC SummerCart64 cold boots pass 288/288 visits.
+The 48-visit Default profile passes on a cold boot and takes
+63.180 ms from USB dispatch to test end. The warm sequence
+RFC1, DSV4 (#1507 parameter `0x78`, 1,808 visits), the installed
+FEP1 control (#2485), and RFC1 passes all four rows.
+[Fixture and decoder](../rdp.md#rfc1-adjacent-command-rewrite-and-freeze)
+
+The single qword occupies reserved scratch at physical `0x1f7000`.
+The adjacent block begins at `0x801a6320`, and the first CURRENT
+load is at `0x801a6334`. The final pre-train Count stamp falls
+192–225 Count after the bracketed BANK transition. The first
+CURRENT read opens +2…+3 Count from that stamp. All six launch
+phases and both observed BANK directions give the same command
+choice in both visit orders.
+
+| Command treatment | Immediate → held CURRENT relative to START | Command selected | IRQ relative to thaw, Count |
+| --- | ---: | --- | ---: |
+| Unchanged NOP, frozen | +8 → +8 | NOP | Clear through the deadline |
+| Initially FullSync or adjacent removal, frozen | +8 → +8 | FullSync | +33…+48 |
+| Adjacent insertion, frozen | +8 → +8 | NOP | Clear through the deadline |
+| Insertion 16 or 64 slots before START | 0 → +8 | FullSync | +42…+57 |
+| START/END moved 16 or 64 slots earlier | +8 → +8 | NOP | Clear through the deadline |
+| Adjacent insertion, live | +8 → +8 | NOP | Clear through the deadline |
+| Initially FullSync or adjacent removal, live | +8 → +8 | FullSync | Already positive at the held cut |
+
+The IRQ bounds above use the last-negative opening and first-positive
+close. For the early insertions, the matched first-positive close is
++9 Count later than the initially present FullSync in every pair.
+The frozen adjacent cases share early and held STATUS `0xa2`.
+The early insertions read `0xe2` at both cuts, with command busy
+asserted even after CURRENT reaches END. Backing retains the CPU's
+edited opcode in every case. The adjacent edit thus changes RAM
+without changing which command executes in this fixture. The
+no-FREEZE controls give the same command selection. The captures
+leave the exact fetch and command acceptance cycles unresolved.
+
+The archive
+`runs/40991be61246040c10dea1a170ea3ab2fb3e5869512169c8d017a9d45bee4407`
+contains the exact ROM, decoder, console packets, and addressed
+request SHA-256
+`1ce11cc11e6de041d725e6d80cbbea046672d1b3f31d62e1138bd0437e12a680`.

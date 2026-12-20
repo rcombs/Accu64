@@ -14,6 +14,9 @@ except ImportError:
 
 ID = 2491
 MI_DP = 0x20
+DPC_BUSY = 0x740
+BAD_DRAIN = 8
+IRQ_WAIT = 512
 HEADER = struct.Struct(">4s12I")
 ROW = struct.Struct(">69I")
 ROUTES = (
@@ -69,6 +72,16 @@ def decode(raw):
         irq_last_neg, irq_open, irq_close, irq_mi = w[49:53]
         terminal = dict(zip(("open","current","status","start","end","close"), w[62:68], strict=True))
         after = dict(zip(DEVICES,w[15:25],strict=True))
+        drained = terminal["current"] == command + 8 and not (terminal["status"] & DPC_BUSY or errors & BAD_DRAIN)
+        irq_horizon = delta(irq_close, thaw[1])
+        if not drained:
+            selected = "undrained"
+        elif after["mi"] & MI_DP:
+            selected = "FullSync"
+        elif irq_horizon >= IRQ_WAIT:
+            selected = "NOP"
+        else:
+            selected = "incomplete IRQ observation"
         rows.append(dict(visit=visit, phase=phase, bank=bank, route=ROUTES[route], flags=errors,
                          before=dict(zip(DEVICES,w[5:15],strict=True)), after=after,
                          anchor=[anchor_lo,anchor_hi,old_ri,new_ri],
@@ -76,8 +89,7 @@ def decode(raw):
                          stamp=stamps, early=early, held=held, thaw=thaw,
                          irq_raw=[irq_last_neg,irq_open,irq_close,irq_mi],
                          first_poll_positive=[delta(irq_open,thaw[0]),delta(irq_close,thaw[0])] if irq_mi & MI_DP else None,
-                         drained=terminal["current"] == command + 8 and not terminal["status"] & 0x740,
-                         selected="FullSync" if after["mi"] & MI_DP else "NOP",
+                         drained=drained, irq_horizon=irq_horizon, selected=selected,
                          done=w[53], initial_words=w[54:58], final_words=w[58:62],
                          terminal=terminal, ack=w[68]))
     return dict(mailbox=mailbox, sha256=sha256(raw).hexdigest(), full=full, count=count, expected=expected,

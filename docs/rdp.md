@@ -11767,3 +11767,47 @@ and acknowledgement witnesses.
 python3 -B tools/scope_mailbox.py select accu64.z64 mwf1.z64 1586
 python3 -B tools/check_rdp_mixed_walk.py mailbox.bin --check --rows
 ```
+
+## RFC1 adjacent command rewrite and FREEZE
+
+ID 2491 offers one mapped qword. The CPU issues four consecutive
+KSEG1 stores from warmed cached code, in order to DPC_START, DPC_END,
+the first command word, and DPC_STATUS.SET_FREEZE. Word two remains
+zero. The same addresses hold the opposite edit and unchanged controls.
+Other visits put the rewrite 16 or 64 instruction slots before START
+or move START/END 16 or 64 slots before the original offer position.
+Independent live controls replace SET_FREEZE with a NOP at the same PC.
+The source is physical `0x1f7000` in reserved RDRAM scratch.
+
+The CPU warms the phase runway and then watches a stock RI BANK
+transition. It retains the transition's Count bracket, both RI values,
+the launch phase, and the issue window around the four store slots.
+The fixture leaves SP halted and VI off. CURRENT is the first device
+read after the train, followed by STATUS and raw MI. A second snapshot
+reads the same registers after a fixed wait. After CLEAR_FREEZE the
+CPU polls raw MI.DP to a bounded deadline and independently checks
+terminal CURRENT, START, END and STATUS. It retains the complete
+backing qword and its guards before and after. A quiet MI.DP at the
+poll deadline identifies a NOP only when the range has drained.
+
+The VR4300 manual describes how uncached stores enter the write
+buffer. The RDP and RSP guides define FullSync and the DPC FREEZE
+masks. The console's read apertures bound CPU-visible events.
+[VR4300 User's Manual, §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+· [SGI RDP Command Summary, Sync Full](https://ultra64.ca/files/documentation/silicon-graphics/SGI_RDP_Command_Summary.pdf#page=41)
+· [RSP Programmer's Guide, DPC status writes](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=91)
+
+Default visits both BANK directions at two Count phases and uses
+all twelve treatments. Parameter 1 uses all six phases in each
+BANK direction and reverses the visit order. The ROM scores the
+command choice, early and held cursor state, FullSync response after
+thaw, drain and guards. The raw observations keep all of those
+witnesses independently available.
+
+[Original-console qualification](qualification/rdp-commands.md#rfc1-adjacent-command-rewrite-and-freeze)
+
+```sh
+# USB: RUN 2491 00000001, then RAW 2491.
+python3 -B tools/scope_mailbox.py select accu64.z64 rfc1.z64 2491 1
+python3 -B tools/check_rdp_first_command_rewrite.py raw.bin --json rewrite.json
+```
