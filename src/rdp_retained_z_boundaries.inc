@@ -73,9 +73,9 @@ static void rzb_trials(struct packet *p)
         }
 }
 
-/* The absolute and signed intervals come from the two original-console
-   calibration boots. Round outward by one 16-Count step after retaining
-   the last-negative and first-positive uncertainty at both endpoints. */
+/* Independent raw DP interrupt visits keep the two-scout calibration.
+   Four console boots bound the CURRENT observations. Keep one extra
+   64-Count poll per CURRENT endpoint for the observed phase variability. */
 #include "rdp_retained_z_boundary_bands.inc"
 
 static int rzb_control(unsigned variant)
