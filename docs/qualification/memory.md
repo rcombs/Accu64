@@ -4239,6 +4239,57 @@ skips in each batch. PCS1 adds the only new verdict. The reordered
 `2436 2463 2453 1599` replay passes all four timing rows. Host checks
 ran 181 tests with ten optional skips.
 
+## PBV1 PI buffer service across video modes
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots of
+`ffc2a50d9532cc56ef30b5b9dff0b743e358fff9005e891911c722d205584af6`
+passed all 128 visits each. All 128 launch windows intersect across
+boots. Each boot yields 96 matched within-visit video pairs. The
+source `0x1006c800`, destination `0x1e8800`, same-page prime
+`0x1e8ff0` and WR_LEN PC `0x801ea17c` match the original PCS1
+layout. The shared cartridge asset is pinned at `0x1006c6d0`.
+
+The running VI modes issue at +292…327 or +1,475…1,509 Count from
+the 190→192 edge bracket. Stopped VI issues at +578…597 or
++2,948…2,963 from a rising RI BANK bracket. The clock origins
+are independent. The following held-Cause brackets are in Count.
+
+| Bytes | Opening | Stopped | Running empty V | Running closed H | Visible |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 128 | Both | 1,188…1,194 | 1,188…1,194 | 1,188…1,194 | 1,188…1,194 |
+| 512 | Both | 4,560…4,566 | 4,560…4,566 | 4,560…4,566 | 4,560…4,566 |
+| 1,168 | Early | 10,444…10,450 | 10,444…10,450 | 10,444…10,450 | 10,444…10,454 |
+| 1,168 | Late | 10,444…10,450 | 10,468…10,486 | 10,488…10,506 | 10,488…10,502 |
+| 4,096 | Early | 36,448…36,454 | 36,448…36,454 | 36,448…36,454 | 36,568…36,582 |
+| 4,096 | Late | 36,448…36,454 | 36,464…36,474 | 36,488…36,494 | 36,568…36,590 |
+
+Matched late 1,168-byte visits add +10…+34 Count when V_START
+passes with H_START closed, and opening H_START changes that
+by −18…+14 Count. At 4,096 bytes those late differences are
++14…+30 and +74…+102 Count, respectively. Early 4,096-byte
+visible-minus-closed adds +114…+134 Count in the final boots.
+All four pairs at each 4,096-byte opening share the same initial
+RI value for visible versus empty V. Their signed differences
+are +114…+134 Count early and +94…+126 late.
+An independent scout saw one +22…+34-Count bracket in that same
+early visible-minus-closed comparison and other visits above +100.
+The raw packet retains RI endpoint bank bits and the reciprocal
+order for these cases. The two launch apertures distinguish when
+the delay appears. The grant count within the transfer remains open.
+
+Independent single reads at nominal +1,136, +1,168, +1,200 and
++1,232 Count from the offer close observed CART_ADDR advancing
+124/128/130/134 bytes. DRAM_ADDR advanced 0/40/128/128 bytes in
+the corresponding separate visits. First-buffer progress agrees
+within these apertures. The separate held-only IRQ brackets resolve
+the completion difference.
+
+The compact four-mode path passed on a separate cold boot and took
+163.363 ms from USB RUN to test end on the unselected candidate.
+The exact ROM, original-console packets and phase-matched comparisons are in
+`Accu64Validation/runs/ffc2a50d9532cc56ef30b5b9dff0b743e358fff9005e891911c722d205584af6/`.
+[Fixture and decoder](../memory.md#pbv1-pi-buffer-service-across-video-modes).
+
 ## DPA1 posted word admission after a dirty victim
 
 Two independent direct SummerCart64 boots of the NTSC Expansion

@@ -2483,6 +2483,48 @@ python3 -B tools/check_pi_cart_pages.py cold-a/mailbox.bin cold-b/mailbox.bin
 `RAW 2463` exports the native guest packet over USB.
 [Original-console qualification](qualification/memory.md#pcs1-pi-cartridge-page-separation).
 
+#### PBV1 PI buffer service across video modes
+
+**#2478** runs one held PI transfer at a time from the shared PCS1 source
+`0x1006c800` to RDRAM `0x1e8800`, with a same-page uncached prime at
+`0x1e8ff0` and domain-1 fields `40/12/07/03`. The build pins the existing
+shared DragonFS and keeps the aligned source bytes fixed across overlays.
+Each visit checks the payload, destination sentinels, terminal PI addresses,
+raw PI pending state, and exactly one acknowledged interrupt.
+
+The four modes are stopped VI, running VI with empty V_START and closed
+H_START, running VI with V_START passing and H_START closed, and normal
+NTSC RGBA16 scanout at `0x4a4400` in the Expansion Pak. Running modes settle
+through an empty field before applying the tested window. The copied sampler
+brackets VI_CURRENT 190→192, or a rising RI BANK edge when stopped, before
+the common prime and WR_LEN. Running programmed waits are +224/+1,408
+Count. Stopped waits are +512/+2,880 Count from its own anchor. The packet
+keeps the actual issue interval, beam echoes and initial/final RI state.
+Only COP0 Count and Cause are polled between the offer bracket and
+completion in the held arms. The CPU observes PI through the sole enabled
+MI interrupt source while kernel delivery is held. SP, DP, AI and SI are
+quiet.
+
+Parameter 1 runs 128 reciprocal visits. It measures 128, 512, 1,168 and
+4,096 bytes at both launch phases, then observes CART_ADDR or DRAM_ADDR
+once per independent 4,096-byte visit at each of four early cuts. Cursor
+visits keep their own return and completion brackets. The stopped bands
+use their own RI-relative opening. Signed comparisons among running
+modes require intersecting VI-relative WR_LEN brackets. Default uses
+one 4,096-byte visit per mode at the later phase.
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[VI horizontal and vertical window fields](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User's Manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB: RUN 2478 00000001, then RAW 2478
+python3 -B tools/scope_mailbox.py select accu64.z64 pbv1.z64 2478 1
+python3 -B tools/check_pi_buffer_video.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Original-console qualification](qualification/memory.md#pbv1-pi-buffer-service-across-video-modes).
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
