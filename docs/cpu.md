@@ -2511,6 +2511,55 @@ python3 tools/check_count_target_refill.py report.bin --check --rows
 
 [Console and reference qualification](qualification/cpu.md#ctr1-count-in-a-jump-delay-slot)
 
+### Resident JR target and displaced successor
+
+**#2465 CTS1** uses a warmed `JR` at `0x801a6224` with
+`MFC0 Count` at `0x801a6228`. Its target is at +16, +24 or +28
+in the 32-byte line starting at `0x801a4400`. A register-copy
+arm consumes the slot Count in the first target instruction.
+A second arm executes an independent `LW` at the same PC from
+the warmed stack word at `0x801b1d00`. Each arm later copies
+the architectural slot value. The worker restores the guarded
+caller's stack pointer after the timed interval.
+
+The next line at `0x801a4420` starts with a separate Count
+read. A closing triplet begins at `0x801a442c`, after the late
+copy. With the opening triplet it records the enclosing time
+in exact CPU clocks and retains the source Count halves.
+The jump and warm setup, as well as every stamp and the load
+operand, keep fixed addresses across the residency matrix.
+The two prepared fills independently select a disjoint sham
+or a matching-index alias for the target and its successor.
+Pre- and post-visit tags attest the jump, both landing lines,
+the closing line, and the live and stack data. CTR1 remains
+the independent direct-jump and sequential control.
+
+The 96 visits cover both CPU halves in reciprocal order.
+They keep refresh enabled, wait on a rising RI bank edge
+after code and tag preparation, and stop VI after crossing
+a field with an empty window. The ROM checks that other DMA
+is idle. It scores enclosing CPU clocks and the signed slot,
+successor and copy differences with overlapping RI opening
+brackets. A timed-out edge retains diagnostic stamps with an
+unanchored fixture flag.
+
+The processor manual describes the instruction-cache miss
+interlock and the 32-byte refill, as well as the CP0 Count
+register clock. The sampler measures how those delays are
+reflected in separate Count reads and in the consumer.
+[VR4300 User's Manual §4.6.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=108) ·
+[Instruction-cache refill](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=282) ·
+[§6.3.3 Count](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+
+Use `RUN 2465` and `RAW 2465`, or select 2465 in a cold
+mailbox ROM.
+
+```sh
+python3 -B tools/check_count_target_successor.py --json cts1.bin
+```
+
+[Original-console qualification](qualification/cpu.md#cts1-delay-slot-count-and-the-successor-line)
+
 ## COP1 signed-zero store use
 
 Default runs ZSU1 as part of **MUL.S independent-NOP x2** (#775) on NTSC
