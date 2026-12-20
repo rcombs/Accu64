@@ -52,7 +52,7 @@ accu_rdp_fetch_opening:
      nop
     .endm
 
-    .macro sample offset, before=0
+    .macro sample offset, before=0, stamp_mi=0
     mfc0    $t2,$9
     .if \before
     lw      $t9,4($t0)          /* DPC_END before publication */
@@ -63,11 +63,17 @@ accu_rdp_fetch_opening:
     lw      $t9,4($t0)          /* DPC_END */
     .endif
     lw      $v0,12($t0)         /* DPC_STATUS */
+    .if \stamp_mi
+    mfc0    $a1,$9
+    .endif
     lw      $t3,8($t1)          /* MI_INTR */
     mfc0    $t4,$9
     subu    $t2,$t2,$a0
     subu    $t8,$t8,$a0
     subu    $t4,$t4,$a0
+    .if \stamp_mi
+    subu    $a1,$a1,$a0
+    .endif
     sw      $t2,\offset+0($a3)
     sw      $t4,\offset+4($a3)
     sw      $t9,\offset+8($a3)
@@ -231,6 +237,96 @@ accu_rdp_fetch_offer:
 .Loffer_warm_end:
     .org accu_rdp_fetch_offer + ACCU_MATCHED_FETCH_OFFER_CODE_BYTES
     .size accu_rdp_fetch_offer,.-accu_rdp_fetch_offer
+
+    .section .rodata.accu64.after_timing.rdp_ring_offer,"a",@progbits
+    .balign 32
+    .globl accu_rdp_ring_offer
+    .type accu_rdp_ring_offer,@object
+accu_rdp_ring_offer:
+    /* a0: epoch, a2: END, a3: output. START is already latched. */
+    fetch_prefill .Lring_timed,.Lring_warm_end
+
+    .balign 32
+.Lring_timed:
+    mfc0    $t5,$9
+    sw      $a2,4($t0)
+    sync
+    mfc0    $t6,$9
+    sample  RDP_FETCH_FIRST_STAMP + RDP_FETCH_STAMP_BYTES,0,1
+    subu    $t5,$t5,$a0
+    subu    $t6,$t6,$a0
+    sw      $t5,0($a3)
+    sw      $t6,4($a3)
+
+    /* Retain the immediate CURRENT sample. If it is still in flight,
+       finish its bracket after capturing the more tightly graded DP edge. */
+    move    $t5,$t2
+    bne     $t7,$a2,.Lring_seed_dp
+     move   $t6,$zero
+    lw      $t5,0($a3)
+    move    $t6,$t8
+.Lring_seed_dp:
+    andi    $t3,$t3,0x20
+    move    $t7,$a1
+    move    $t8,$zero
+    lui     $a1,(RDP_FETCH_END_LIMIT >> 16)
+    beqz    $t3,.Lring_poll_dp
+     ori    $a1,$a1,(RDP_FETCH_END_LIMIT & 0xffff)
+    lw      $t7,0($a3)
+    b       .Lring_current
+     move   $t8,$t4
+.Lring_poll_dp:
+    mfc0    $t2,$9
+    lw      $t3,8($t1)
+    andi    $t3,$t3,0x20
+    bnez    $t3,.Lring_dp_ready
+     subu   $t4,$t2,$a0
+    move    $t7,$t4
+    sltu    $t3,$t4,$a1
+    bnez    $t3,.Lring_poll_dp
+     nop
+    b       .Lring_done
+     nop
+.Lring_dp_ready:
+    mfc0    $t8,$9
+    subu    $t8,$t8,$a0
+.Lring_current:
+    bnez    $t6,.Lring_done
+     nop
+.Lring_poll_current:
+    mfc0    $t2,$9
+    lw      $t3,8($t0)
+    beq     $t3,$a2,.Lring_current_ready
+     subu   $t4,$t2,$a0
+    move    $t5,$t4
+    sltu    $t3,$t4,$a1
+    bnez    $t3,.Lring_poll_current
+     nop
+    b       .Lring_done
+     nop
+.Lring_current_ready:
+    mfc0    $t6,$9
+    subu    $t6,$t6,$a0
+.Lring_done:
+    sw      $t5,RDP_FETCH_COMPLETION+0($a3)
+    sw      $t6,RDP_FETCH_COMPLETION+4($a3)
+    sw      $t7,RDP_FETCH_COMPLETION+8($a3)
+    sw      $t8,RDP_FETCH_COMPLETION+12($a3)
+    move    $t5,$t8
+    sample  RDP_FETCH_FIRST_STAMP + 2 * RDP_FETCH_STAMP_BYTES,1
+    beqz    $t5,.Lring_ack
+     addiu  $t2,$zero,0x800
+    sw      $t2,0($t1)
+    sync
+.Lring_ack:
+    lw      $t2,8($t1)
+    sw      $t2,RDP_FETCH_COMPLETION+16($a3)
+    jr      $v1
+     move   $ra,$v1
+    .balign 32
+.Lring_warm_end:
+    .org accu_rdp_ring_offer + ACCU_MATCHED_FETCH_OFFER_CODE_BYTES
+    .size accu_rdp_ring_offer,.-accu_rdp_ring_offer
 
     .section .rodata.accu64.after_timing.rdp_short_row_anchor,"a",@progbits
     .balign 32

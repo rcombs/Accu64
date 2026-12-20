@@ -1868,12 +1868,13 @@ order with SP halted, VI scanout stopped and AI idle.
 
 The guest snapshots the pending START while CURRENT and END
 still belong to the old range, then samples the accepted END
-and CURRENT. The accepted sample also supplies the first raw
-MI.DP observation. Polling continues before the guest saves
-the snapshot, with separate brackets for terminal CURRENT
-and raw MI.DP. The old marker, untouched new marker and both
-markers after the restart are sampled, with a framebuffer guard
-and a separate ACK for each FullSync.
+and CURRENT. A fixed, warmed sampler captures the first raw
+MI.DP observation in that sample and polls MI through the edge.
+If the initial CURRENT sample was still in flight, it then
+closes the separate terminal CURRENT bracket. The old marker,
+untouched new marker and both markers after the restart are
+sampled, with a framebuffer guard and a separate ACK for each
+FullSync.
 
 The successor's first raw MI.DP must lie within +88 to +224
 Count of its END write. The score subtracts the bracketed

@@ -44,6 +44,7 @@ _Static_assert(offsetof(struct rdp_fetch_offer, before) == RDP_FETCH_FIRST_STAMP
 
 extern const uint32_t accu_rdp_fetch_opening[ACCU_MATCHED_FETCH_CODE_BYTES / sizeof(uint32_t)];
 extern const uint32_t accu_rdp_fetch_offer[ACCU_MATCHED_FETCH_OFFER_CODE_BYTES / sizeof(uint32_t)];
+extern const uint32_t accu_rdp_ring_offer[ACCU_MATCHED_FETCH_OFFER_CODE_BYTES / sizeof(uint32_t)];
 typedef void rdp_fetch_opening_fn(uint32_t start, uint32_t target, uint32_t end,
                                   struct rdp_fetch_opening *out);
 typedef void rdp_fetch_offer_fn(uint32_t start, uint32_t target, uint32_t end,

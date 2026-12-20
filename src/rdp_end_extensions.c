@@ -3645,6 +3645,8 @@ struct restart_pass {
 };
 static struct restart_pass (*restart_runs)[2];
 static unsigned restart_count;
+static struct sample fetch_stamp_sample(const struct rdp_fetch_stamp *stamp);
+ACCU_SCRATCH_BEFORE(matched_fetch_offer_code, opaque_workspace);
 
 static uint32_t build_restart_list(uint32_t *base, unsigned marker)
 {
@@ -3679,53 +3681,15 @@ static bool measure_restart(struct restart_pass *r, uint32_t *base, unsigned mar
         r->failed |= RESTART_LATCH;
 
     inflight = true;
-    r->offer.lo = TICKS_READ() - start;
-    dpc[DPC_END] = r->end;
-    dma_barrier();
-    r->offer.hi = TICKS_READ() - start;
-
-    /* Keep acceptance and completion in one polling interval. Copying the
-     * joint sample out first can consume the rest of a short FullSync. */
-    struct sample accepted;
-    accepted.ticks.lo = TICKS_READ() - start;
-    accepted.end = dpc[DPC_END];
-    accepted.current = dpc[DPC_CURRENT];
-    accepted.status = dpc[DPC_STATUS];
-    const uint32_t mi_lo = TICKS_READ() - start;
-    accepted.mi = *mi_interrupt;
-    accepted.ticks.hi = TICKS_READ() - start;
-    struct bracket dp = {r->offer.lo, 0}, fetched = {r->offer.lo, 0};
-    if (accepted.mi & MI_DP)
-        dp.hi = accepted.ticks.hi;
-    else
-        dp.lo = mi_lo;
-    if (accepted.current == r->end)
-        fetched.hi = accepted.ticks.hi;
-    else
-        fetched.lo = accepted.ticks.lo;
-    do {
-        if (!dp.hi) {
-            const uint32_t before = TICKS_READ() - start;
-            if (*mi_interrupt & MI_DP)
-                dp.hi = TICKS_READ() - start;
-            else
-                dp.lo = before;
-        }
-        if (!fetched.hi) {
-            const uint32_t before = TICKS_READ() - start;
-            if (dpc[DPC_CURRENT] == r->end)
-                fetched.hi = TICKS_READ() - start;
-            else
-                fetched.lo = before;
-        }
-    } while ((!fetched.hi || !dp.hi) && TICKS_READ() - start < END_LIMIT);
-    r->accepted = accepted;
-    r->fetched = fetched;
-    r->dp = dp;
-    r->settled = observe(start);
-    *mi_mode = CLEAR_DP;
-    dma_barrier();
-    r->ack = *mi_interrupt;
+    rdp_fetch_offer_fn *const offer = (void *)ACCU_SCRATCH(matched_fetch_offer_code);
+    struct rdp_fetch_offer *const sample = (void *)ACCU_SCRATCH(matched_fetch_sample);
+    offer(start, 0, r->end, sample);
+    r->offer = (struct bracket){sample->write_lo, sample->write_hi};
+    r->accepted = fetch_stamp_sample(&sample->after);
+    r->fetched = (struct bracket){sample->fetched_lo, sample->fetched_hi};
+    r->dp = (struct bracket){sample->dp_lo, sample->dp_hi};
+    r->settled = fetch_stamp_sample(&sample->terminal);
+    r->ack = sample->ack;
     if (!r->fetched.hi || !r->dp.hi || r->settled.end != r->end || r->settled.current != r->end ||
         (r->settled.status & (DPC_BUSY | FREEZE)) || !(r->settled.mi & MI_DP) || (r->ack & MI_DP)) {
         r->failed |= RESTART_COMPLETE;
@@ -3753,6 +3717,7 @@ __attribute__((cold)) static void ring_restart(struct accu_result *result)
     restart_runs = accu_trace_work(&layout, sizeof layout);
     if (!prepare(result))
         return;
+    accu_install_code(ACCU_SCRATCH(matched_fetch_offer_code), accu_rdp_ring_offer, sizeof accu_rdp_ring_offer);
     uint32_t failed = 0;
     for (unsigned i = 0; i < RESTART_ARMS * RESTART_VISITS; ++i) {
         struct restart_pass *const r = restart_runs[restart_count++];
