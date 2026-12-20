@@ -11480,6 +11480,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dsw3.z64 1548
 python3 -B tools/check_rdp_thin_depth.py cold-a/mailbox.bin --check --rows
 ```
 
+### OTP1 split-plane tapered depth
+
+**#2484 rdp.split-plane-opaque-taper** compares DSW3's
+`EF882C3F/00442478` mode with `EF882C3F/00552078`. The high word,
+generated RGBA16 texture, 320-pixel pitch, split color and Z placement,
+parked SP, and halfline-192 launch are shared. The low word changes
+the Z mode and blend inputs. Both modes enable Z comparison and
+updates. [SGI RDP Command Summary, Set Other Modes](https://ultra64.ca/files/documentation/silicon-graphics/SGI_RDP_Command_Summary.pdf#page=28)
+
+The walking 8-to-1 taper covers 12 or 24 rows. The list holds one
+triangle or 16 consecutive triangles with DSW3's descending Z ramp.
+A byte-matched NOP list controls command service at each size.
+Far and near depth fills cover the all-pass and all-reject cases.
+The mixed fill sets even pixels near and odd pixels far. The RDP
+fills the active band in both planes to seed the hidden bits, and
+the exterior and plane guards remain canaries across the sweep.
+The packet retains geometry coverage, expected passing pixels and
+words, observed color and Z masks, and the settled plane hashes.
+
+The compact test records raw MI.DP, terminal state and ACK in each
+selected arm. `RUN 2484 1` adds the full matrix in reciprocal orders
+and observes first and terminal CURRENT separately from the raw
+interrupt. A first poll can bracket several command landmarks.
+The decoder preserves the observation apertures and reports signed
+intervals for a longer taper, additional triangles relative to the
+byte-matched NOP stream, and the low-mode-word change.
+The ROM checks that the added 12 rows of the all-pass opaque
+train cost more raw-IRQ time than the short train after subtracting
+its NOP control. The full matrix checks that relation for both modes.
+[SGI RSP Programmer’s Guide, command intake](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=100)
+
+Use `RAW 2484` to export a visit set. Run
+`python3 -B tools/check_rdp_opaque_taper.py packet.bin --contrasts`
+for the paired intervals or add `--json` for raw samples and masks.
+
 ### DSW4 depth interior edge
 
 Select **rdp.depth-interior-edge** on demand or send `RUN 1550`
