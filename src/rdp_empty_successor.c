@@ -59,7 +59,9 @@ struct work {
 struct row {
     uint32_t visit, treatment, probe, flags;
     struct work work;
-    uint32_t current, status, end, raw_before_sync;
+    uint32_t current, status, end, raw_at_accept;
+    struct read draw_done;
+    uint32_t raw_before_sync;
     uint32_t sync_offer[2], sync_seen, raw_sync, settled_current, settled_status, raw_ack, raw_after_ack;
     uint32_t surface_hash, command_hash;
 };
@@ -193,6 +195,23 @@ static void verify_surface(struct row *r)
     r->surface_hash = hash;
 }
 
+static struct read wait_draw(void)
+{
+    const volatile uint32_t *const tail = UncachedAddr(ram(MARKER));
+    const uint32_t start = TICKS_READ();
+    uint32_t last = start;
+    struct read r;
+    do {
+        r.lo = last;
+        last = TICKS_READ();
+        r.value = *tail;
+        r.hi = TICKS_READ();
+        if (r.value == FG)
+            break;
+    } while (r.hi - start < EPS_WAIT_LIMIT);
+    return r;
+}
+
 static uint32_t check_aperture(const struct row *r)
 {
     const struct work *const w = &r->work;
@@ -295,13 +314,24 @@ static bool run_trial(struct row *r, unsigned age)
     r->current = dpc[DPC_CURRENT];
     r->status = dpc[DPC_STATUS];
     r->end = dpc[DPC_END];
-    r->raw_before_sync = *mi_interrupt;
+    r->raw_at_accept = *mi_interrupt;
     if (failed || r->current != last || r->end != last || (r->status & (START_VALID | END_VALID | DMA_BUSY)) ||
-        (r->raw_before_sync & MI_DP)) {
+        (r->raw_at_accept & MI_DP)) {
         r->flags = BAD_ACCEPT;
         return false;
     }
     r->flags = check_aperture(r);
+    /* Both fills use the same state, in increasing row order. After the
+       last word is visible, verify the old picture before exposing FullSync. */
+    r->draw_done = wait_draw();
+    if (r->draw_done.value != FG)
+        r->flags |= BAD_SURFACE;
+    verify_surface(r);
+    r->raw_before_sync = *mi_interrupt;
+    if (r->raw_before_sync & MI_DP) {
+        r->flags |= BAD_IRQ;
+        return false;
+    }
 
     /* Nintendo Programming Manual §12.2.2. Extend the established empty
        range (or drained NOP) by the single FullSync redirection sentinel. */
@@ -318,7 +348,6 @@ static bool run_trial(struct row *r, unsigned age)
     *mi_mode = 0x800;
     dma_barrier();
     r->raw_ack = *mi_interrupt;
-    verify_surface(r);
     r->command_hash = command_hash();
     r->raw_after_ack = *mi_interrupt;
     if (!got_sync || !settled || !(r->raw_sync & MI_DP) || ((r->raw_ack | r->raw_after_ack) & MI_DP))

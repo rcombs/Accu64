@@ -16,7 +16,8 @@ except ImportError:
 
 MAGIC = 0x45505331
 HEADER = struct.Struct(">21I")
-ROW = struct.Struct(">54I")
+ROW = struct.Struct(">58I")
+OBSERVER_ROW = struct.Struct(">54I")
 SCOUT_ROW = struct.Struct(">51I")
 TREATMENTS = ("fetch-low", "fetch-high", "fetch-nop", "pipe-low", "pipe-high", "pipe-nop", "idle-low", "idle-high")
 PROBES = ("current", "status", "end", "mi", "last-pixel")
@@ -54,13 +55,14 @@ def decode(raw):
             raise ValueError("Expected a published #2483 EPS1 mailbox")
     (magic, stride, profile, count, expected, flags, code, live, old, old_end, lower, higher,
      second_low, second_high, color, marker, vi_control, vi_h, vi_v, sp_before, sp_after) = HEADER.unpack_from(raw)
-    if magic != MAGIC or stride not in (ROW.size, SCOUT_ROW.size) or profile > 1 or count > expected or len(raw) != HEADER.size + stride * count:
+    frames = {frame.size: frame for frame in (ROW, OBSERVER_ROW, SCOUT_ROW)}
+    if magic != MAGIC or stride not in frames or profile > 1 or count > expected or len(raw) != HEADER.size + stride * count:
         raise ValueError("Invalid EPS1 header or packet size")
-    frame = ROW if stride == ROW.size else SCOUT_ROW
+    frame = frames[stride]
     if box is not None and box["parameter"] != profile:
         raise ValueError("EPS1 mailbox selection disagrees with the raw profile")
     if profile:
-        forms = list(product(range(len(TREATMENTS)), range(len(PROBES)), AGES if frame == ROW else AGES[:4]))
+        forms = list(product(range(len(TREATMENTS)), range(len(PROBES)), AGES[:4] if frame == SCOUT_ROW else AGES))
         schedule = [(visit, *arm) for visit, matrix in enumerate((forms, reversed(forms))) for arm in matrix]
     else:
         schedule = [(0, arm, probe, 0) for arm, probe in COMPACT]
@@ -78,11 +80,13 @@ def decode(raw):
         offer, sample = values[20:23], tap(*values[23:26])
         accept = acceptance(*values[26:30])
         second_offer, second_accept = values[30:33], acceptance(*values[33:37])
-        accept_pixel = tap(*values[37:40]) if frame == ROW and probe == 4 else None
-        finish = values[-14:]
-        current, status, active_end, pre_irq = finish[:4]
-        sync_offer = finish[4:6]
-        sync_seen, irq, final_current, final_status, ack, after_ack, surface_hash, command_hash = finish[6:]
+        accept_pixel = tap(*values[37:40]) if frame != SCOUT_ROW and probe == 4 else None
+        finish = values[-18:] if frame == ROW else values[-14:]
+        current, status, active_end, raw_at_accept = finish[:4]
+        draw_done = tap(*finish[4:7]) if frame == ROW else None
+        pre_irq = finish[7] if frame == ROW else raw_at_accept
+        sync_offer = finish[-10:-8]
+        sync_seen, irq, final_current, final_status, ack, after_ack, surface_hash, command_hash = finish[-8:]
         if not bad and (b not in (lower, higher) or c not in (0, second_low, second_high) or
                         (start and start != old) or end not in (old_end, old_end + 8)):
             raise ValueError("EPS1 addresses escaped their authored lists")
@@ -99,7 +103,8 @@ def decode(raw):
                          start=start, end=end, gate_target=gate_target, b=b, b_end=b_end, c=c, port=port,
                          old_offer=old_offer, gate=gate, gate_status=gate_status, offer=offer, sample=sample,
                          accept=accept, second_offer=second_offer, second_accept=second_accept, accept_pixel=accept_pixel,
-                         current=current, status=status, active_end=active_end, pre_irq=pre_irq,
+                         current=current, status=status, active_end=active_end, raw_at_accept=raw_at_accept,
+                         draw_done=draw_done, pre_irq=pre_irq,
                          sync_offer=sync_offer, sync_seen=sync_seen, irq=irq, final_current=final_current,
                          final_status=final_status, ack=ack, after_ack=after_ack, surface_hash=surface_hash,
                          command_hash=command_hash, gate_status_bits=status_flags(gate_status["value"]),
