@@ -1439,6 +1439,7 @@
     {"id": 2457, "name": "cpu.dcache-dirty-hit-spacing (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2458, "name": "mi.mask-context-read (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2459, "name": "cpu.icache-branch-fallthrough (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2460, "name": "pi.command-after-posted-ram-store (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2460, "name": "pi.command-after-posted-ram-store (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2461, "name": "cpu.dirty-ld-context-train (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }

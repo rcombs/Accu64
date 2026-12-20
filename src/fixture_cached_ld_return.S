@@ -185,3 +185,5 @@ accu_clr_restore:
     .balign 32,0
 accu_clr_handler_end:
     .set pop
+
+#include "dirty_ld_context_program.inc"

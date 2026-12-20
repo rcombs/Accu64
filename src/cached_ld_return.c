@@ -289,7 +289,11 @@ static void cached_ld_return(struct accu_result *result)
     }
 }
 
+#include "dirty_ld_context.inc"
+
 ACCU_TEST_TABLE(accu_cached_ld_return_tests) = {
     {TEST_ID, "cpu.cached-ld-context-return (CPU clocks)", cached_ld_return, .flags = ACCU_TEST_QUIET},
+    ACCU_EXPANSION_TEST(DLR_ID, "cpu.dirty-ld-context-train (Count)", dirty_ld_context,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2461),
     {0},
 };
