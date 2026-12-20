@@ -118,13 +118,16 @@ static void cts_score(struct accu_result *result, const struct cts_packet *p)
         if (!r->state)
             accu_timing_check(result, (int32_t)(s->slot - open), 1, r->consumer == CTS_COPY ? 2 : 1);
 
-        const int slot_min = first || (last_word && next) ? 25 : 0;
-        const int slot_max = slot_min ? 26 : 0;
-        const int32_t slot = (int32_t)((s->slot - open) - (h->slot - reference));
-        accu_timing_check(result, slot, last_word && both ? 46 : slot_min,
-                          last_word && both ? 47 : slot_max);
         const int32_t crossing = (int32_t)((s->cross - open) - (h->cross - reference));
         accu_timing_check(result, crossing, added_cross[r->state][0], added_cross[r->state][1]);
+        if (last_word) {
+            /* These two reads stay one Count apart even when the two
+               line fills round to different enclosing Count spans. */
+            accu_timing_check(result, (int32_t)(s->cross - s->slot), 1, 1);
+        } else {
+            const int32_t slot = (int32_t)((s->slot - open) - (h->slot - reference));
+            accu_timing_check(result, slot, first ? 25 : 0, first ? 26 : 0);
+        }
         if (r->consumer == CTS_COPY) {
             /* At +28 the successor can delay architectural Count while
                the immediate consumer still receives the earlier value. */
