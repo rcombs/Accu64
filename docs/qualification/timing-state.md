@@ -1489,6 +1489,101 @@ qualified main run. The reordered `2418 2414 2466 1556` replay
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
 
+## MPT1 mixed RCP register posting
+
+Two independent direct NTSC SummerCart64 boots passed all 816
+visits. Each supplies 744 same-phase comparisons with matched
+read-only controls. All 816 corresponding openings intersect across
+boots, with identical issue and readback intervals. The two-phase
+Default profile runs all 68 arms in reciprocal order and takes
+127.098 ms including setup and restoration. [Fixture and decoder](../cpu.md#posting-across-idle-rcp-targets)
+
+VI_WIDTH, SP_STATUS, DPC_STATUS and idle DMEM share a CPU issue
+curve. The table gives signed clocks relative to the same read-only
+arm. The homogeneous read-only scaffold takes 17 CPU clocks to the
+first issue close. At four stores, issue still takes 17 clocks,
+while the ordered read to any of those four targets takes another
+27 clocks over its read-only control.
+
+| Stores | VI/SP/DP/DMEM issue excess | RAM issue excess | MI_INTR_MASK issue excess |
+| ---: | ---: | ---: | ---: |
+| 4 | 0 | 0 | 0 |
+| 5 | +1…+2 | +1…+2 | +1…+2 |
+| 6 | +11…+12 | +24…+25 | +3…+4 |
+| 8 | +30…+31 | +55…+56 | +7…+8 |
+| 16 | +106…+107 | +179…+180 | +23…+24 |
+
+An eight-store burst split four-and-four between VI and SP incurs
+the same +30…+31 clocks as the homogeneous arms. Both directions,
+both split points and both read targets retain the homogeneous
+issue curve. The eight added slots from length 8 to 16 increase
+issue excess by 75–77 CPU clocks, consistent with seven RCP clocks
+per additional store after accounting for its one-clock slot.
+The fifth-store knee and the mixed curve support shared admission
+capacity for VI and SP. Exact internal queue occupancy remains
+unobserved. The faster MI_INTR_MASK arm has the same initial knee
+and adds 15–17 issue clocks over the same eight extra slots. It
+adds 0–1 clock to the ordered read relative to its own read-only
+control across all lengths. The uncached RAM arm adds 123–125
+issue clocks for the eight extra slots.
+
+With four RAM and four VI stores, RAM-first adds +25…+26 CPU
+clocks to issue and subtracts 25–26 from the ordered-read window
+relative to VI-first. The phase-paired interval through read return
+is identical in both directions at either matched read address.
+The 16-store mixed rows retain different target counts when the
+order is reversed, so those rows characterize the chosen prefix
+and suffix lengths. The equal-composition eight-store pair isolates
+the order effect. The separate SYNC step adds one Count throughout.
+
+The raw MI.VI latch is pending on entry and stays pending through
+the measured visits and restoration. The SP remains halted, the
+RDP list stays drained, and the RAM and DMEM guards pass. The
+worker keeps the VI display closed and masks CPU interrupt delivery
+during the measurements.
+
+The initial full-suite run and an exact-ROM replay exposed an
+AI_STATUS guard error on all 272 visits, including all 24 NOP
+controls. Only the idle divider fields changed. Within matching
+phase brackets, the timing intervals and all other device fields
+agreed with the cold scope. The revised guard retains raw AI_STATUS,
+requires FIFO idle and length zero, and checks unchanged AI_CONTROL,
+DACRATE, BITRATE and interrupt state. AIS1 and AIS2 independently
+exercise the changing divider fields.
+
+The original VWT1 and active PAS1 holdouts pass all 96 and 720
+visits respectively on the same build. The MPT1 reference replay
+uses lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+Ares matches all 816 opening brackets. It shows zero issue and
+readback excess on the VI/SP crossover. Its RAM-first minus VI-first
+eight-store issue contrast is +60…+61 clocks. The combined signed
+contrast is +38…+40 through the RAM read and +6…+8 through the VI
+read. Seventeen DPC_STATUS arms return an inconsistent issue Count
+triplet and keep their raw stamps. The remaining 799 visits provide
+exact-clock comparisons. Mupen has a static BANK bit and completes
+all 816 visits with the other guards intact. Its raw within-run
+comparison gives zero excess on the VI/SP and RAM/VI routes.
+
+Cold Default and warm ALL each report 1,445 rows with 258
+expected skips. All 1,444 inherited verdicts match the qualified
+main reference. The reordered `2468 2462 2460 2458` replay
+passes all four timing rows. Host validation ran 181 tests with ten
+optional skips. The post-batch RAW command reported that the
+working capture was unavailable. The full USB reports and the two
+independent cold mailbox packets provide the verdict and raw
+timing evidence respectively.
+
+The scoped ROM SHA-256 is
+`450ed5fb613a8f73d0ce09c373c22c5021a8226cdc499074d4228ac8d98433bb`.
+The two physical raw packet hashes are
+`b69225ab479b63f86738a171a34677021d0ee8ca90e2e5df977bb7245b7cad97`
+and `c68b8ee1bae10da15fed5ae8aec49b8cfd16c11e2a374cb4fdad7b9344f73c95`.
+The addressed request
+`66ed80d904ad1fb4f58bb2ab17bd97ac1524977a1ad2a5cc59fc54f1b655286f`,
+ROMs, ELF, decoder, and raw comparisons are preserved in
+`Accu64Validation/runs/450ed5fb613a8f73d0ce09c373c22c5021a8226cdc499074d4228ac8d98433bb/`.
+
 ## VWT1 VI posted write train across one cached load
 
 [VWT1 (#2462)](../cpu.md#vi-posted-write-train-across-one-cached-load)
