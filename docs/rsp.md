@@ -1574,6 +1574,54 @@ python3 -B tools/check_sp_cache_refill_victims.py report.bin --json decoded.json
 
 [Console qualification](qualification/rsp-dma.md#staged-refill-with-clean-and-dirty-victim-placement)
 
+##### SP donor publication across a BANK edge
+
+**#2474 BVR1** uses #1498's 88-iteration RSP producer and the same
+320-byte transfer into DMEM `0x0380`. The maintained fixture uses
+physical `0x1ae000` as donor, `0x1b0000` for the six CPU demands
+and `0x1b2000` as the disjoint dirty victim. The copied six-LW
+routine keeps the original instruction sequence at I-cache indices
+starting at `0x2a20`. Its private stack preserves the original
+D-cache indices. Both visits reverse the launch and treatment order.
+
+The four treatments are dirty donor with DMA, dirty donor with the
+RD_LEN NOP sham, dirty disjoint victim with DMA, and SP-only. The
+SP-only worker issues the same release and polls Cause.IP2 through
+BREAK without a CPU data request. All other treatments keep the
+original six Count brackets and defer trace stores until at least
+1,024 Count after release. The guest checks the prepared and final
+tags, backing words, DMA payload, guards, both sets of SP cursors
+and raw MI.SP acknowledgement. Early and late old/new words can
+coexist in the donor packet.
+
+Pixels stay off after an empty field at NTSC H_SYNC 3093. The
+read-only RI observer retains three BANK brackets before release and
+two afterward. It schedules the CPU and SP releases from the same
+nominal next edge, with both polarities. RI reads resume after the
+quiet cut and a positive Cause poll. The decoder projects the
+brackets as in #2467, retains the actual CPU openings and closes
+relative to the projected edge, and reports signed comparisons only
+where the release apertures intersect. The SP status witnesses are
+collected after completion, so their brackets stay broad. The
+SP-only Cause bracket supplies the independent completion timing.
+[RFH1 BANK projection](refresh.md#cpu-demand-across-a-pre-field-bank-edge) ·
+[VR4300 User's Manual §§4.9 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+[§12.5.2, load miss](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=304)
+
+Default uses four offsets at the 168-Count CPU deadline. Parameters
+1 and 2 each use sixteen offsets and both reciprocal visits, at 168
+and 176 Count respectively. The ROM grades the separated baselines,
+the early and late dry CPU penalties, the SP-only IRQ and BUSY
+changes, and the donor's variable publication across the sweep.
+
+```sh
+# RUN 2474 00000001 or RUN 2474 00000002, followed by RAW 2474
+python3 -B tools/scope_mailbox.py select accu64.z64 bvr1.z64 2474 1
+python3 -B tools/check_sp_read_victims_refresh.py --json mailbox.bin
+```
+
+[Original-console qualification](qualification/rsp-dma.md#bvr1-sp-read-publication-across-a-bank-edge)
+
 ##### Single donor victim visibility
 
 `RUN 1498 00000004` selects SRV1. It uses the maintained
