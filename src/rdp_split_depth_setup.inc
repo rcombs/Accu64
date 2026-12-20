@@ -45,12 +45,12 @@ static bool setup_video(void)
     return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
 }
 
-static bool prime(void)
+static bool prime_mode(uint32_t mode)
 {
     const uint64_t combiner = RDPQ_COMBINER_TEX_SHADE;
     const uint32_t list[] = {
         0xe7000000, 0, 0xed000000, (PITCH * 4 << 12) | LINES * 4,
-        0xff100000 | (PITCH - 1), COLOR, 0xfe000000, ZBUF, MODE_HI, MODE_LO,
+        0xff100000 | (PITCH - 1), COLOR, 0xfe000000, ZBUF, MODE_HI, mode,
         0xfd100007, TEXTURE, 0xf5100000, 0x07000000,
         0xe6000000, 0, 0xf3000000, 0x07007000, 0xe7000000, 0,
         0xf5100400, 0x00080200, 0xf2000000, 0x0001c000,
@@ -67,4 +67,9 @@ static bool prime(void)
     dma_barrier();
     return done && dpc[DPC_CURRENT] == PRIMER + sizeof list &&
         !(dpc[DPC_STATUS] & DPC_IDLE) && !(*mi_interrupt & MI_DP);
+}
+
+static bool prime(void)
+{
+    return prime_mode(MODE_LO);
 }

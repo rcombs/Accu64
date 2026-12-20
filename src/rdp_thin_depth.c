@@ -6,6 +6,7 @@
 #include "rdp_triangle_pipeline_sample.h"
 #include "rdp_vi.h"
 #include "scratch_code.h"
+#include "test_policy.h"
 
 #include <libdragon.h>
 #include <stddef.h>
@@ -85,17 +86,36 @@ static struct shape shape_for(const struct profile *p, unsigned top, unsigned he
                          count, walk, walk - taper};
 }
 
-static void init_plane(const struct row *r, uint32_t address)
+static void seed_plane(uint32_t address, uint32_t fill)
 {
     uint32_t *const plane = cached(address - 32);
-    const uint32_t value = address == COLOR ? BG : r->reject ? 0 : FAR_Z;
     for (unsigned i = 0; i < 8; ++i) {
         plane[i] = GUARD * 0x10001u;
         plane[8 + PIXELS / 2 + i] = GUARD * 0x10001u;
     }
     for (unsigned i = 0; i < PIXELS / 2; ++i)
-        plane[8 + i] = value * 0x10001u;
+        plane[8 + i] = fill;
     data_cache_hit_writeback_invalidate(plane, PIXELS * 2 + 64);
+}
+
+static void init_plane(const struct row *r, uint32_t address)
+{
+    const uint32_t value = address == COLOR ? BG : r->reject ? 0 : FAR_Z;
+    seed_plane(address, value * 0x10001u);
+}
+
+static void write_taper(uint32_t *dst, const struct shape *g, unsigned draw, unsigned ordinal)
+{
+    const uint32_t top = g->top * 4, bottom = (g->top + g->height) * 4;
+    const uint32_t right = g->left + (g->width << 16);
+    const uint32_t tri[TRI_WORDS] = {
+        [0] = 0x0f800000 | bottom, [1] = bottom << 16 | top,
+        [2] = right, [3] = g->right_step, [4] = g->left, [5] = g->left_step,
+        [6] = right, [7] = g->right_step,
+        [8] = draw ? 0x000000f0 : 0x00f00000, [9] = 0xff, [25] = 0x00010000,
+        [40] = INITIAL_Z - ordinal * STEP_Z,
+    };
+    memcpy(dst, tri, sizeof tri);
 }
 
 static void generate(struct row *r)
@@ -105,17 +125,7 @@ static void generate(struct row *r)
     for (unsigned i = 0; i < DRAWS; ++i) {
         const unsigned which = r->order == INTERLEAVED ? i & 1 :
             r->order == BLOCKED && i >= DRAWS / 2;
-        const struct shape *const g = &r->shape[which];
-        const uint32_t top = g->top * 4, bottom = (g->top + g->height) * 4;
-        const uint32_t right = g->left + (g->width << 16);
-        const uint32_t tri[TRI_WORDS] = {
-            [0] = 0x0f800000 | bottom, [1] = bottom << 16 | top,
-            [2] = right, [3] = g->right_step, [4] = g->left, [5] = g->left_step,
-            [6] = right, [7] = g->right_step,
-            [8] = i ? 0x000000f0 : 0x00f00000, [9] = 0xff, [25] = 0x00010000,
-            [40] = INITIAL_Z - ordinal[which]++ * STEP_Z,
-        };
-        memcpy(list + i * TRI_WORDS, tri, sizeof tri);
+        write_taper(list + i * TRI_WORDS, &r->shape[which], i, ordinal[which]++);
     }
     list[WORDS - 2] = 0xe9000000;
     list[WORDS - 1] = 0;
@@ -281,8 +291,12 @@ done:
         accu_exact(result, p->completed, p->count);
 }
 
+#include "rdp_opaque_taper.inc"
+
 ACCU_TEST_TABLE(accu_rdp_thin_depth_tests) = {
     ACCU_ON_DEMAND(TEST_ID, "rdp.varying-thin-depth-rows", thin_depth,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    {OT_ID, "rdp.split-plane-opaque-taper (Count)", opaque_taper, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2484},
     {0},
 };

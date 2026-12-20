@@ -1464,6 +1464,7 @@
     {"id": 2480, "name": "rdp.retained-z-span-boundaries (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2481, "name": "sp.inpage-read-visibility (RSP slots)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2482, "name": "rdp.end-ram-phase-anchor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2483, "name": "rdp.empty-successor-during-draw (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2483, "name": "rdp.empty-successor-during-draw (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2484, "name": "rdp.split-plane-opaque-taper (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
