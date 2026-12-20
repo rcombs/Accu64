@@ -271,9 +271,10 @@ static NO_Z_CODE void no_z_pairs(struct no_z_packet *p)
             const struct no_z_row *const sham = no_z_row(p, v, i - r->observer * NO_Z_ENDPOINTS);
             if (!overlaps(no_z_launch(r), no_z_launch(sham)))
                 r->errors |= BAD_PHASE;
-            if (p->magic == NO_Z_PAGES_MAGIC && r->observer == NO_Z_MI_ONLY) {
+            if (r->observer == NO_Z_MI_ONLY) {
+                const unsigned modes = p->magic == NO_Z_PAGES_MAGIC ? NO_Z_PAGE_MODES : NO_Z_MODES;
                 struct count_window common = no_z_launch(r);
-                for (unsigned o = 1; o < NO_Z_PAGE_MODES; ++o) {
+                for (unsigned o = 1; o < modes; ++o) {
                     const struct count_window w = no_z_launch(no_z_row(p, v, i + o * NO_Z_ENDPOINTS));
                     if (w.lo > common.lo)
                         common.lo = w.lo;
@@ -326,12 +327,33 @@ static NO_Z_CODE void no_z_score(struct no_z_packet *p)
                 continue;
             }
             const struct count_window sham = no_z_duration(no_z_row(p, v, i - r->observer * NO_Z_ENDPOINTS));
-            const struct count_window w = bounds[!!r->h_start][r->period == 768][r->observer - 1];
+            const struct count_window *const bands = bounds[!!r->h_start][r->period == 768];
+            const struct count_window w = bands[r->observer - 1];
             accu_timing_overlaps(current.lo - sham.hi, current.hi - sham.lo, w.lo, w.hi);
-            if (r->observer >= NO_Z_PLUS_2M) {
-                const struct count_window page =
-                    no_z_duration(no_z_row(p, v, i - (r->observer - NO_Z_ON_PAGE) * NO_Z_ENDPOINTS));
-                accu_timing_overlaps(page.lo - current.hi, page.hi - current.lo, 1, 12000);
+            if (r->observer == NO_Z_ON_PAGE) {
+                /* A single measured register sham serves all three reads.
+                 * For duration D and delay B, the feasible sham lies in
+                 * D - B. Intersect those windows within this endpoint,
+                 * beam, gate, cadence and visit. Independent pairwise
+                 * overlap can otherwise use opposite ends of the sham. */
+                struct count_window common = sham;
+                for (unsigned o = NO_Z_ON_PAGE; o <= NO_Z_PLUS_4M; ++o) {
+                    const unsigned slot = i + (o - NO_Z_ON_PAGE) * NO_Z_ENDPOINTS;
+                    const struct count_window d = no_z_duration(no_z_row(p, v, slot));
+                    const struct count_window band = bands[o - 1];
+                    if (d.lo - band.hi > common.lo)
+                        common.lo = d.lo - band.hi;
+                    if (d.hi - band.lo < common.hi)
+                        common.hi = d.hi - band.lo;
+                    if (o == NO_Z_ON_PAGE)
+                        continue;
+                    /* The common sham cancels. Preserve strict ordering
+                     * even at the slower cadence where the bands overlap. */
+                    const int32_t min = w.lo - band.hi;
+                    accu_timing_overlaps(current.lo - d.hi, current.hi - d.lo,
+                                         min > 1 ? min : 1, w.hi - band.lo);
+                }
+                accu_timing_at_least(common.hi - common.lo, 0);
             }
         }
 }

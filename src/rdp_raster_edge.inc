@@ -140,19 +140,25 @@ static EDGE_CODE void edge_pairs(void)
     }
 }
 
-/* Signed brackets from the direct-console calibration. The same
-   conservative bands cover passing and rejected depths and both beams.
-   Keep the measured bands for each individual cohort in the raw packet. */
+/* Centers in 384-Count polling steps. Columns follow the eight
+ * measured arms: visible, rejected, and border are bits 0, 1, 2.
+ * Check intersection, since each signed bracket already includes
+ * both endpoint apertures. */
 static const struct edge_contrast {
     unsigned from, to;
-    struct count_window acceptable;
+    int8_t terminal[EDGE_ARMS_PER_SHAPE], irq[EDGE_ARMS_PER_SHAPE];
 } edge_contrasts[] EDGE_CONST = {
-    {0, 1, {-768, 768}},      /* exact four-pixel translation */
-    {4, 5, {-768, 768}},      /* exact eight-pixel translation */
-    {0, 2, {256, 2048}},      /* aligned right-edge inset */
-    {1, 3, {1536, 4096}},     /* shifted right-edge inset */
-    {2, 3, {512, 3072}},      /* translation with inset */
+    {0, 1, {0}, {0}},
+    {4, 5, {0}, {0}},
+    {0, 2, {3, 3, 3, 3, 3, 3, 3, 3}, {3, 3, 3, 3, 3, 3, 3, 3}},
+    {1, 3, {7, 8, 6, 7, 6, 6, 7, 7}, {7, 8, 6, 7, 7, 7, 7, 7}},
+    {2, 3, {4, 5, 3, 4, 3, 3, 4, 4}, {4, 5, 3, 4, 4, 4, 4, 4}},
 };
+
+static EDGE_CODE struct count_window edge_band(int steps)
+{
+    return (struct count_window){steps * RASTER_STEP - RASTER_STEP / 2, steps * RASTER_STEP + RASTER_STEP / 2};
+}
 
 static EDGE_CODE struct count_window edge_difference(struct count_window before, struct count_window after)
 {
@@ -171,11 +177,11 @@ static EDGE_CODE void edge_score(void)
                 const struct raster_sample *const b = &r->sample.endpoints;
                 if (!ACCU_TIMING_WINDOW(edge_difference(from_offer(a, a->cursor_lo, a->cursor_hi),
                                                         from_offer(b, b->cursor_lo, b->cursor_hi)),
-                                        c->acceptable))
+                                        edge_band(c->terminal[n])))
                     r->errors |= EDGE_BAD_TERMINAL_TIME;
                 if (!ACCU_TIMING_WINDOW(
                         edge_difference(from_offer(a, a->irq_lo, a->irq_hi), from_offer(b, b->irq_lo, b->irq_hi)),
-                        c->acceptable))
+                        edge_band(c->irq[n])))
                     r->errors |= EDGE_BAD_IRQ_TIME;
                 edge_report.errors |= r->errors;
             }
