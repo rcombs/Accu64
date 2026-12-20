@@ -260,12 +260,13 @@
        observer's prior sample in t3–t5 across the one-shot read. */
     li      $t9,LRS_DEMAND+LRS_PRIME
     lw      $fp,0($t9)
-    /* Warm every live line and establish the primer page even when
-       the selected precursor hits the cached alias. No report access
-       can evict these lines before the end of the demand. */
+    /* The beam store and the phase origin occupy different lines.
+       Warm both before the precursor so publishing the detected beam
+       cannot reopen the work page between the edge and primer. */
     lw      $t6,RPB_POST_AGE($a1)
     lw      $t6,RPB_PRE_ADDR($a1)
     lw      $t6,RHT_PRIME+8($a1)
+    lw      $t6,RHT_BEAM+4($a1)
     addiu   $t9,$t5,RPB_PRE_AGE-128
 20: mfc0    $t6,$9
     subu    $t6,$t6,$t9

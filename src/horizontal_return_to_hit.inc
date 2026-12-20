@@ -196,7 +196,7 @@ static bool rht_prefix(unsigned mode, uint32_t video[14])
         return false;
     if (mode != RHT_VISIBLE)
         return true;
-    const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 264;
+    const uint32_t prefix = (RHT_H_WINDOW & 0xffff0000u) | 280;
     rht_vi[9] = prefix;
     video[9] = rht_vi[9];
     return video[9] == prefix;
@@ -353,6 +353,8 @@ static bool rht_measure(struct rht_row *r, uint32_t phase_origin)
        origin so the same raw phase does not select a different RCP
        residue on the far side of a wrap. */
     RHT_WORK.s.prime[2] = phase_origin;
+    /* Avoid a write allocation between the detected line and primer. */
+    RHT_WORK.s.beam[1] = 0;
     const unsigned phase = accu_count_phase_relative(r->phase, phase_origin);
     r->ri[0] = *rht_ri;
     const unsigned completed = ((unsigned (*)(const void *, struct rht_live *, const void *, unsigned))LRS_CODE)
