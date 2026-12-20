@@ -6284,7 +6284,8 @@ CURRENT and MI sample apertures, the last nonterminal cursor
 and its lower Count bound, terminal CURRENT, raw MI.DP and the
 ACK. The guest checks matching apertures and verifies the command
 and surface witnesses. The guest grades the terminal and raw DP
-contrasts against the calibrated signed intervals. The decoder
+contrasts by beam, H_START, depth outcome and endpoint. The signed
+bracket must intersect the selected half-step band. The decoder
 reports both brackets and the word-footprint contrast
 at each matched beam and depth clear.
 
@@ -8389,7 +8390,13 @@ with a passing vertical window. Two reciprocal visits cross H_START
 zero and open at observed half-lines 194 and 426. Only phase-matched
 pairs contribute signed contrasts. The ROM checks render and device
 guards, the observed launch, and the calibrated signed contention
-of each observer against its register sham.
+of each observer against its register sham. NZC1 and NZC2 also
+require a common launch across the observers and compare the same-page
+read directly to each remote read by H_START, period and endpoint.
+For each visit all three guard reads must admit one common time
+inside the observed register-sham bracket. Subtracting their
+allowed delays cancels that shared time. The same-page penalty
+must remain positive even when the individual delay bands overlap.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 nzc1.z64 1510 00000013
@@ -11076,7 +11083,12 @@ The open-H_START 8/32-byte control also runs with a parked DPC and
 during the generated resident-texture SCA1 draw list. Separate visits
 bracket terminal CURRENT and raw MI.DP. The same render and memory
 guards apply to DMA and dry visits. RI is sampled before launch and
-after SP and DP settle. The quiet timing grade uses the release-to-SP
+after SP and DP settle. In both STR1 and SMP1 the closed arms sample the first BANK change
+after the middle of halfline 184. Both directions receive the same
+grade. The last two clock words bracket the transition, and
+`ri_before` records the new RI word. The ROM verifies
+the elapsed time to release at halfline 192.
+The quiet timing grade uses the release-to-SP
 interval for DMA minus dry and the additional clean-refill contrast.
 
 ```sh

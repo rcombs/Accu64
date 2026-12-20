@@ -1340,7 +1340,12 @@ CPU rate. Full batches report the targeted-only skip
 `0x00080000`. The fixture leaves Count and Compare free-running.
 
 The VI uses V_TOTAL 524, H_TOTAL 3093, LEAP `0C150C15`,
-serration and empty fetch windows. The CPU launches three captures at a field boundary.
+serration and empty fetch windows. All three captures start at an
+even field boundary. On NTSC the ROM separates periods ending on
+odd and even fields, separates the corresponding field-to-line phases,
+and checks both signed live-minus-idle field and IRQ period brackets
+within ±320 Count. IRQ periods use their own cadence band, including
+the promotion follow-up.
 The first and last use a halted RSP. The middle capture spans
 Count zero while the RSP runs a counted DMEM-writing scalar loop.
 Every arm queues the same two aligned 4,096-byte silent descriptors

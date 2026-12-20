@@ -675,8 +675,12 @@ addresses with SP_STATUS reads. The check requires advancing,
 consistent cursors in the long descriptor and MI.SI before MI.SP.
 After the checkpoints and SI acknowledgment, the CPU polls only for MI.SP
 until it can capture the terminal SP state.
-The accepted launch-relative MI brackets are +44,000 through +62,000
-Count for SI and +72,000 through +76,000 Count for SP. The three fixed
+Both 1024 and 1026 measure SI from the actual RD64B write to raw
+MI.SI. They subtract opposite bracket endpoints and select by the
+verified number of responders to READ. The zero through four responder
+bands are 46,800–47,200, 49,050–49,475, 51,300–51,750, 53,550–54,000
+and 55,800–56,300 Count. Launch-relative MI.SP must fit 73,500–74,900
+with AI idle or 73,900–75,050 with the FIFO active. The three fixed
 checkpoints accept 30,000–42,000, 165,000–185,000 and 265,000–296,000
 bytes of progress respectively. All three checkpoints precede the
 earliest observed SI completion, including with no controllers.
@@ -741,10 +745,10 @@ active DPC range with MI.DP still clear.
 The CPU polls raw MI and acknowledges prior DP independently of the
 SI schedule. Both arms issue SI_RD64B at +8,192 Count, regardless
 of the time of the DP observation. The outstanding arm requires a
-DP bracket within +2,000–4,096 Count before SI issue. The drained
+DP bracket within +2,600–2,900 Count before SI issue. The drained
 arm requires no DP event in the measurement window. The raw SI edge
-must be 44,000–62,000 Count after issue, and the paired latency
-difference must fit ±512 Count. The trace separately brackets the
+uses the same responder bands as 1024, and the paired latency
+difference must fit ±200 Count. The trace separately brackets the
 SI write, raw MI.SI, and software service through ACK and packet
 validation. Both arms check the AI launch state, RDP framebuffer
 corners, SI replies and terminal SI state.

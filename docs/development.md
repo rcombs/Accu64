@@ -571,6 +571,9 @@ where practical to bound the alignment that actually occurred.
 Retain unresolved timing as an observation and score the independently
 qualified checks.
 
+See the [timing window audit](timing-window-audit.md) for examples of
+separating distinct openings and fixture states in existing checks.
+
 ### Qualify phase-dependent checks
 
 Identify the hardware event that sets the phase for the result being scored.

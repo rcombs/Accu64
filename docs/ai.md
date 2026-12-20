@@ -466,7 +466,12 @@ and the qualified admission-to-first-promotion interval.
 python3 tools/check_ai_fifo_phase.py report.bin --check-phase --summary
 ```
 
-The decoder accepts a 6,540-byte raw USB report. The full JSON
+AFP1 v2 adds four words per trial. A tight LEN poll after the second
+offer brackets the fifth eight-byte decrement and saves the adjacent
+lengths. The ROM checks the remaining time to promotion against
+2,931 Count per remaining eight bytes (±128), the next promotion
+against 797,100–797,380, and the retrace periods against 783,300–783,775.
+The decoder accepts the 6,668-byte report and the 6,540-byte v1 report. The full JSON
 keeps each offer, read, IRQ and ACK aperture, actual FIFO flags,
 signed late-minus-early Count and length differences, and the
 ordering relative to each VI sample. `--check` verifies the

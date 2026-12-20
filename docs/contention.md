@@ -1240,6 +1240,13 @@ RI_REFRESH, SI_STATUS, the cartridge header, and a PIF RAM data word.
 The PIF visit reads an ordinary data word and uses RD64B with the
 existing idle packet. It never writes a PIF command or control byte.
 
+In Default and matrix, the +32 DMEM and IMEM reads use matched
+quiet and SP DMA offers at +160 and +2,752 from an RI BANK rise
+on the two passes. MBC1 v4 packs the lower and upper refresh ages
+in the high and low halves of these rows' unused second terminal.
+The ROM checks the actual opening, the independent read costs and
+the active-minus-quiet stall within each pass.
+
 RI_REFRESH runs as a timed CPU target in quiet, ordered-register
 and compatible peer arms. During SP DMA and both DPC fetch paths,
 the packet samples RI in setup and after drain. This follows the
@@ -1524,7 +1531,10 @@ python3 -B tools/check_mmio_sp_train.py report.bin --check
 `RUN 2433 00000009` selects MST2, a reciprocal placement sweep of
 the twelve-load 24/64-Count MST1 trains. `RUN 2433 0000000A`
 selects MST3, which runs one load per visit at programmed release
-ages 28, 36, 42, 48, 56, 68 and 92 Count. Both use MST1's cached
+ages 28, 36, 42, 48, 56, 68 and 92 Count. Two additional fixed
+loops (selectors 67 and 69) force openings +72 and +74 from the
+release lower stamp in parked and live arms. The polled +68
+uses its measured opening for the same split grade. Both use MST1's cached
 LW site `0x801db104` and RSP offer at IMEM `0x75c`, with the
 same direction, slot, and transfer of `0x800` bytes between
 physical `0x1bb340` and DMEM `0x200`. Parked SP and register-only
@@ -1565,7 +1575,7 @@ Count brackets measure CPU elapsed time. The ROM scores the
 phase-matched CPU contrasts and checks the payloads, guard words,
 SP retirement and ACK. Default with an Expansion Pak adds one
 dense cohort with all placements and both directions, plus the
-other-bank single load at +42 and +56 with its dry and parked
+other-bank single load at +42, +56 and both fixed openings with dry and parked
 controls. [SGI RSP Programmer's Guide, §§4.2–4.4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf) ·
 [VR4300 User's Manual, §§4.6.5, 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
 

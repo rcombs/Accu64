@@ -144,9 +144,15 @@ D-cache indices so startup and menu entry preserve the same
 copy-line residency. The trace records the stack pointer.
 The other bus masters are idle. Four repeats alternate the context and copy-arm order, reporting
 unsigned Count intervals and signed alias, size and video deltas.
-The paired loop check expects the uncached arm to cost 1,024 to
-3,072 Count more than the cached arm. Bit `0x100` identifies
-this timing difference independently from the data witnesses.
+With VI stopped, both aliases start from the same RI BANK rising
+edge delay (160, 800, 800, 160). With scanout active the sampler
+brackets CURRENT 190 to 192. `LDSDOPEN` retains the delay and edge.
+The ROM grades the alias difference by opening and length, the
+eight-copy increment by alias, and the scanout cost by alias and
+stopped delay. Uncached size comparisons subtract both elapsed
+edge-to-loop-end brackets. They must contain the 72 Count cost
+of eight more stores. The cached size contrast uses loop stamps
+directly. Bit `0x100` identifies a loop timing miss.
 [Console qualification](qualification/memory.md#cached-ld-to-cached-or-uncached-sd)
 
 ## Clock phase and cache controls
@@ -3424,7 +3430,11 @@ available for independent analysis.
 ## CPU parser and weighted pointer traversal
 
 Send `CONFIG CPU_TRAVERSAL 1` over USB to enable ID 1018.
-Select the test or send `RUN 1018`.
+Select the test or send `RUN 1018`. The fixture crosses an empty
+field and stops VI. Each measured call enters from warmed code
+outside the parser invalidation range, 160 or 800 Count after
+an observed RI BANK rise. `CPUWALKOPEN` records both edge stamps
+and actual entry. Bit 16 identifies a missed opening.
 
 Both timed bodies use 128 authored 16-byte records in two banks.
 Moving the second bank by one data-cache line gives each bank
