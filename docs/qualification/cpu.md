@@ -4502,6 +4502,84 @@ skips, and zero changes in verdict. The reordered
 The standalone test-end marker arrived after 118.556 ms.
 The host suite ran 180 tests with 10 optional skips.
 
+## FDO1 first dirty pair and VI origin
+
+Two independent direct-SummerCart64 cold boots of
+`1c05763bac51ba8b805d13ccc817a711b5172fafb0a8a3ce197a9c00ab19ace6`
+pass all 384 [#2450](../cpu.md#first-dirty-pair-and-vi-framebuffer-origin)
+visits. Each boot yields 812 cut and crossover comparisons with
+intersecting launch and preparation apertures. The full profile
+takes 3,662.624–3,662.626 ms in the guest. Openings fall 248–284
+Count after the observed launch edge, and preparation ends
+3,118–3,173 Count before opening. Launch half-lines 192 and 216
+are fixed for the two Count halves. The reciprocal passes use the
+same half-line for each corresponding arm.
+
+The table subtracts resident clocks from dirty clocks at the same
+placement, control, Count half and reciprocal visit. The second
+increment subtracts the one-iteration excess from the independent
+two-iteration excess. Units are CPU clocks.
+
+| Vertical window and primer | VI origin | Through SW A | Through LW B | First iteration | Second increment |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Passing, disjoint | `0x1ced80` B region | 37…48 | 87…98 | 90…91 | 82…83 |
+| Passing, disjoint | `0x21ed80` A region | 44…45 | 87…88 | 90…91 | 82…83 |
+| Passing, disjoint | `0x0d6d80` other half of base interval | 37…38 | 79…80 | 82…93 | 71…94 |
+| Passing, disjoint | `0x4ded80` remote | 37…38 | 79…80 | 82…83 | 82…83 |
+| Empty, disjoint | B region | 37…47 | 79…80 | 82…83 | 82…83 |
+| Empty, disjoint | A region | 37…38 | 79…91 | 82…83 | 82…83 |
+| Empty, disjoint | Other half | 37…38 | 79…80 | 82…93 | 71…94 |
+| Empty, disjoint | Remote | 37…38 | 79…80 | 82…83 | 82…94 |
+| Passing, B same page | B region | 37…48 | 79…80 | 82…83 | 82…83 |
+| Passing, B same page | A region | 44…45 | 87…88 | 90…91 | 82…83 |
+| Passing, B same page | Other half | 37…38 | 79…80 | 82…83 | 82…83 |
+| Passing, B same page | Remote | 37…38 | 79…80 | 82…83 | 82…94 |
+
+With the vertical window passing, moving the origin from B's
+region to A's keeps the first and second costs unchanged. Four
+passing A-to-B comparisons with identical RI endpoints already
+have 7–8 extra clocks at SW completion. For B versus remote,
+the four passing comparisons with identical RI endpoints have equal SW costs and
+8–18 extra clocks by LW B. The two RI-matched first-iteration
+comparisons retain 7–8 extra clocks for B. Across all matched
+openings, moving B to remote saves 7–8 clocks in the first
+iteration and changes the second increment by −1…+1. In the other
+half of the base interval, the LW cut consistently comes sooner
+than it does at B, while the first and second iteration cuts vary.
+
+The empty window removes 7–8 first-iteration clocks for both A
+and B. The B-same-page primer removes 7–8 at B and leaves A's
+first-iteration cost unchanged. The origin affects which CPU cut
+first sees the delay. The result constrains SW allocation and
+SW-to-LW service separately. The SW-to-LW cut includes both the
+LW refill and any waiting on prior traffic, so the B write's
+retirement time remains unresolved.
+
+Both locked native references complete the 384 functional visits
+and match all 812 launch/preparation apertures against each cold
+boot. Both give zero origin and primer contrasts. Ares adds 38,
+80, 81 and 81 clocks through the SW, LW, first iteration and
+second increment. Mupen adds 47, 102, 103 and 86 respectively.
+Both miss the in-ROM timing grade. The archive retains the exact
+binaries, raw RI endpoints and signed phase-matched comparisons.
+
+The integrated release ROM
+`16ad0b4f7471d37708f065f949c71c602e45b7a551cd9b51dc70533388e0696e`
+passes cold Default and warm ALL with 1,425 rows and 257
+expected skips. Every previous row retains its verdict against
+the prior qualified release. The `2450 2446 2449 2445` reordered
+replay passes. Standalone FDO1 takes 158.059 ms from USB dispatch
+through test end, with 137.591 ms of guest time. The compact
+profile runs 24 resident and dirty visits across both Count halves on
+the two scored placements. An initial compact run in cold Default
+and warm ALL caught a remote first-iteration excess of 93 clocks
+in one Count half while the other took 83. The final profile retains three visits per
+half at matched line openings and scores four of the six within the
+original bounds. A separate compact cold boot passed all 24 visits
+in 137.757 ms of guest time, with six matched remote costs of 83.
+The host suite runs 180 tests with
+10 optional skips.
+
 ## DWR1 dirty refill and cold pointer recurrence
 
 Two direct-SummerCart64 cold boots of
