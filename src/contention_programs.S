@@ -1,4 +1,8 @@
 #include "contention.h"
+#include "rdram_fixtures.h"
+
+#define MIX_LAUNCHED (ACCU_SCRATCH_BASE + ACCU_CONTENTION_LAUNCHED_OFFSET)
+
     .set noreorder
     .set noat
 
@@ -6,10 +10,10 @@
     lw $t2,\offset($a0)
     beqz $t2,1f
      lw $t1,\offset+4($a0)
-    lui $t8,%hi(accu_mix_launched)
-    lw $t7,%lo(accu_mix_launched)($t8)
+    lui $t8,%hi(MIX_LAUNCHED)
+    lw $t7,%lo(MIX_LAUNCHED)($t8)
     ori $t7,$t7,\bit
-    sw $t7,%lo(accu_mix_launched)($t8)
+    sw $t7,%lo(MIX_LAUNCHED)($t8)
     .if \dp
       lui $t9,0xa410
       lw $t7,MIX_DP_BASE($a0)

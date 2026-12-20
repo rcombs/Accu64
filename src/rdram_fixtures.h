@@ -13,6 +13,7 @@
 #define ACCU_PENDING_WRAP_WORD_CODE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x5600)
 #define ACCU_PENDING_WRAP_SOURCE_OFFSET (ACCU_PROBE_PACKET_OFFSET + 0x90d0)
 #define ACCU_REFILL_ARMED_OFFSET 0x067f8
+#define ACCU_CONTENTION_LAUNCHED_OFFSET 0x0f75c
 #define ACCU_INDEX_SPACING_RUNNER_OFFSET 0x1c000
 #define ACCU_CACHE_SPACING_CODE_OFFSET 0x39000
 #define ACCU_CACHE_SPACING_CODE_BYTES 0x400
@@ -379,6 +380,8 @@ ACCU_SCRATCH_BEFORE(grant_release_code, probe_packet);
 
 /* Contention profiles. */
 enum {
+    ACCU_contention_launched_OFFSET = ACCU_CONTENTION_LAUNCHED_OFFSET,
+    ACCU_contention_launched_BYTES = 4,
     ACCU_contention_pixels_OFFSET = 0x76480, ACCU_contention_pixels_BYTES = 0x80000,
     ACCU_contention_scanout_OFFSET = 0x16480, ACCU_contention_scanout_BYTES = 0x25800,
     ACCU_contention_sp_OFFSET = 0x3bd00, ACCU_contention_sp_BYTES = 0x20000,
@@ -451,6 +454,7 @@ enum {
     ACCU_overlap_poll_work_OFFSET = 0x06198, ACCU_overlap_poll_work_BYTES = 0x410,
 };
 
+ACCU_SCRATCH_BEFORE(contention_launched, contention_scanout);
 ACCU_SCRATCH_BEFORE(contention_scanout, contention_sp);
 ACCU_SCRATCH_BEFORE(contention_sp, contention_pi);
 ACCU_SCRATCH_BEFORE(contention_pi, contention_matched_code);

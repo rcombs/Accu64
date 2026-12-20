@@ -72,13 +72,6 @@ SECTIONS {
            "Accu64 result table cannot hold the compiled test registry")
     ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= ACCU_OVERLAY_BASE,
            "Accu64 startup image overlaps the test overlay window")
-    /* Mixed-contention launch state is reinitialized by the guarded test.
-     * Reserve its original cache index in the gap below the overlay while
-     * retaining the GP-relative caller instructions ahead of other probes. */
-    accu_mix_launched = 0x8007f75c;
-    ASSERT(ADDR(.sbss) + SIZEOF(.sbss) <= accu_mix_launched &&
-           accu_mix_launched + 4 <= ACCU_OVERLAY_BASE,
-           "Accu64 contention launch word overlaps the resident or overlay image")
     /* The SP continuation preloads its own worker before the interrupt. */
     ASSERT(SIZEOF(.accu64_overlay_sp_resume_probes) <= 0x4000,
            "SP continuation overlay must fit in distinct I-cache indices")
