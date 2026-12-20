@@ -245,6 +245,65 @@ ELF-entry observations from the same boot. Stage 1 resets Count, so each
 snapshot has its own Count bracket.
 [Console measurements](qualification/boot.md#vi-startup-before-stage-1-and-at-elf-entry) · [Historical native packets](boot-stage1-ares-smoke.json)
 
+## Cold TLB tags and the first probe of VA zero
+
+**#173 BTL1** samples the TLB at the end of the open Stage 1 pre-clear
+capture, once it has working RDRAM for the report. This is before
+Stage 2 loads the ELF and before the application's entry observer,
+libdragon's `_start`, constructors, or any Accu64 test can program a
+TLB slot. Stage 1 has already calibrated or inherited RDRAM,
+written Cause, Count, Compare and WatchLo, and taken the pre-clear
+samples. The two probes are the first TLB instructions in the
+pinned open loader. The observation starts after IPL2 and the
+development trampoline. It leaves the exact pre-IPL2 state open.
+[Stage 1 source](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/ipl3.c) ·
+[ELF loader](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c)
+
+The packet saves the full EntryHi and the initial Index, PageMask,
+EntryLo0/1, Status and Wired. With PageMask set to zero, two TLBP
+visits use VPN2 zero with the inherited ASID and then ASID zero.
+TLBR surveys all 32 slots after both probes. The slot survey is
+read-only, and the capture uses unmapped addresses and restores
+the five staging registers. The snapshot starts at physical
+`0x3e6c00` within the existing pre-clear report reservation. The
+boot overlay evaluates it later, so a menu rerun checks the
+original launch.
+
+On a cold NTSC launch that required RI setup, the regression
+checks Index.P and the absence of a matching entry for both ASIDs.
+Raw Index and its low bits remain visible. Index values on reset
+and the low bits on a miss are unspecified. EntryLo.V determines
+validity for an address access. The TLBP tag search uses VPN2 and
+ASID or G irrespective of V. With inherited RI state or another
+video region the row reports the observed probe bits.
+[VR4300 User's Manual §5.4.1](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=146) ·
+[§5.4.11](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=158) ·
+[TLBP and TLBR](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=532)
+
+**#1710 TPC1** is an independent control in the managed TLB
+instruction fixture. It installs a four-KiB page pair with both V
+bits clear. Probing the same VPN2 with ASIDs `0x35` and `0x36`
+produces a tag hit and a miss, respectively. The branch on
+Index.P skips TLBR on a miss. A copied worker at `0x801d0000`
+places the fall-through at `0x801d0040` and the common return at
+`0x801d0080`. Each line can start cold or resident. The entry,
+branch and second TLBR-path line remain resident. Count brackets
+precede the branch and follow arrival at the common return. The
+hit also has separate entry and jump cuts. A final indexed
+I-cache tag reports whether the fall-through line became resident.
+The measured instructions access no data memory. VI is stopped
+after parking it with an empty window, and refresh stays enabled.
+[VR4300 User's Manual Appendix B](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=623)
+
+Select either ID in the cold mailbox or use `RUN 173` or
+`RUN 1710`, followed by `RAW` for the same ID.
+
+```sh
+python3 -B tools/check_boot_tlb.py --json btl1.bin tpc1.bin
+```
+
+[Original-console qualification](qualification/boot.md#btl1-cold-tlb-state-and-tpc1-controlled-probe)
+
 ## RDRAM before the Stage 1 clear
 
 The boot RDRAM probe samples four 4 KiB pages through KSEG1
