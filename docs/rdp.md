@@ -879,6 +879,36 @@ Use `python3 -B tools/check_rdp_end_ram.py packet.bin` for the phase
 cells or add `--json` for the raw samples.
 [Console qualification](qualification/rdp-commands.md#era1-idle-end-and-ram-returns)
 
+#### ERA1 with programmed scanout
+
+`RUN 2482 00000001` selects ERV1. It uses the same copied load and consumer
+instructions, KSEG1 word and disjoint same-page primer as ERA1. The
+RDP drains before the measurement. Both orders sample END, RAM and a
+register sham across the six openings and both consumer placements.
+One opening STATUS sweep establishes the phase for every VI state.
+A closing STATUS sweep checks that anchor.
+
+The programmed framebuffer is 320×240 RGBA16 in NTSC. Programmed
+scanout arms open from the halfline-192 edge with horizontal video
+closed, vertical video blanked, or both windows visible. The VI-off
+arm crosses an empty field before stopping output. VI_CURRENT samples
+bracket the sampler, and each arm keeps the RI edge, Count stamps,
+primer value, raw loaded word and both consumer results. VI_CURRENT
+is in half-lines and the Count register advances at half CPU rate.
+[SGI VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 Count register](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+`RAW 2482` exports the active scope. Use
+`python3 -B tools/check_rdp_end_ram_scanout.py packet.bin` to report
+short returns and longer stalls separately under the shared phase
+anchor. Use `--json` for the per-visit brackets and words.
+
+Default #2486 runs the compact ERV1 comparison. It samples three
+opening residues for each consumer and target in all four VI states.
+Each enabled group starts at halfline 192 and completes in the same
+field. The last STATUS sweep runs in the visible region. `RAW 2486`
+uses the same decoder.
+
 ### Medium single-row SP DMA visibility
 
 `RUN 1156 00000001` selects the MRH1 scope. A cold scope ROM can select the
