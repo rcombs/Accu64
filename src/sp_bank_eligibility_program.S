@@ -30,6 +30,7 @@ sbe_rsp_wait_end:
 
     .balign 32
     .globl sbe_cpu, sbe_cpu_end, sbe_release_pc
+    .globl sbe_cause_setup, sbe_cause_open, sbe_cause_branch, sbe_grid_runway_end, sbe_grid_positive
 sbe_cpu:
     /* a0 capture, a1 target offset, a2 new BANK bit, a3 installed image. */
     addiu   $sp,$sp,-80
@@ -94,13 +95,18 @@ sbe_release_pc:
     sync
     mfc0    $t5,$9
     addiu   $t6,$t5,SBE_QUIET_TAIL
+sbe_cause_setup:
     move    $t8,$t4
 
 .Linterrupt:
+sbe_cause_open:
+    /* VR4300 UM §§6.3.3 and 6.3.6. The two Count reads are two
+       CPU clocks apart. A negative iteration issues eight clocks. */
     mfc0    $t0,$9
     mfc0    $t1,$13
     mfc0    $t2,$9
     andi    $t3,$t1,0x400
+sbe_cause_branch:
     bnez    $t3,.Lquiet
      subu   $t3,$t2,$t6
     bltz    $t3,.Linterrupt
@@ -182,6 +188,24 @@ sbe_release_pc:
     move    $s5,$t1
     jr      $ra
      move   $s6,$t3
+
+    /* The grid branches out from the original move. The original
+       Count read is its delay slot. The round trip adds three CPU
+       clocks plus the selected NOPs before the original polling PC. */
+    .space SBE_GRID_RUNWAY_NOPS*4,0
+sbe_grid_runway_end:
+    b       .Linterrupt
+     move   $t8,$t4
+
+sbe_grid_positive:
+    move    $t9,$t0
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,1b
+     nop
+    sw      $t9,SBE_GRID_POS_OPEN($s0)
+    b       .Lterminal
+     nop
     .org sbe_cpu+SBE_CPU_BYTES
 sbe_cpu_end:
     .set pop

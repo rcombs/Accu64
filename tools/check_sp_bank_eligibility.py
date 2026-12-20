@@ -22,6 +22,29 @@ def count_delta(end, start):
     return (end - start + (1 << 31)) % (1 << 32) - (1 << 31)
 
 
+def decode_visit(words, name):
+    (arm, bank, offset, edge_lo, edge_hi, errors, sample, status, raw_mi, mem, dram,
+     rd_len, wr_len, pc, *rest) = words
+    payload = rest[:12]
+    guards, acked = rest[12:14]
+    trace = rest[14:]
+    gate, release_lo, release_hi, irq_lo, irq_hi, cause, post_lo, post_hi, post_ri, stage = trace[21:]
+    has_marker = bool(cause & 0x400)
+    irq_from_release = [count_delta(irq_lo, release_lo), count_delta(irq_hi, release_lo)] if has_marker else None
+    irq_from_edge = None
+    if has_marker and stage == 2 and not errors & (1 << 12):
+        irq_from_edge = [irq_from_release[0] - edge_hi, irq_from_release[1] - edge_lo]
+    return dict(
+        arm=name, bank=bank, offset=offset, errors=errors, sample=sample,
+        terminal=dict(status=status, mi=raw_mi, mem=mem, dram=dram, rd_len=rd_len,
+                      wr_len=wr_len, pc=pc, payload=payload, guards=guards, acked=acked),
+        stage=stage, gate=gate, release=[release_lo, release_hi], cause=cause,
+        edge_from_release=[edge_lo, edge_hi], irq_from_release=irq_from_release,
+        irq_from_edge=irq_from_edge, pre=[trace[j:j + 3] for j in range(0, 12, 3)],
+        post_begin=[post_lo, post_hi, post_ri], post=[trace[j:j + 3] for j in range(12, 21, 3)],
+    )
+
+
 def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated SBE1 header")
@@ -37,29 +60,11 @@ def decode(raw):
         raise ValueError("unexpected SP worker or refresh period")
     rows = []
     for i, words in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        (arm, bank, offset, edge_lo, edge_hi, errors, sample, status, raw_mi, mem, dram,
-         rd_len, wr_len, pc, *rest) = words
+        arm, bank, offset = words[:3]
         phase, slot = divmod(i, 2 * len(ARMS))
         if (arm, bank, offset) != (slot // 2, (slot & 1) ^ ((phase + arm) & 1), OFFSETS[profile][phase]):
             raise ValueError(f"unexpected visit order at row {i}")
-        payload = rest[:12]
-        guards, acked = rest[12:14]
-        trace = rest[14:]
-        gate, release_lo, release_hi, irq_lo, irq_hi, cause, post_lo, post_hi, post_ri, stage = trace[21:]
-        has_marker = bool(cause & 0x400)
-        irq_from_release = [count_delta(irq_lo, release_lo), count_delta(irq_hi, release_lo)] if has_marker else None
-        irq_from_edge = None
-        if has_marker and stage == 2 and not errors & (1 << 12):
-            irq_from_edge = [irq_from_release[0] - edge_hi, irq_from_release[1] - edge_lo]
-        rows.append(dict(
-            arm=ARMS[arm], bank=bank, offset=offset, errors=errors, sample=sample,
-            terminal=dict(status=status, mi=raw_mi, mem=mem, dram=dram, rd_len=rd_len,
-                          wr_len=wr_len, pc=pc, payload=payload, guards=guards, acked=acked),
-            stage=stage, gate=gate, release=[release_lo, release_hi], cause=cause,
-            edge_from_release=[edge_lo, edge_hi], irq_from_release=irq_from_release,
-            irq_from_edge=irq_from_edge, pre=[trace[j:j + 3] for j in range(0, 12, 3)],
-            post_begin=[post_lo, post_hi, post_ri], post=[trace[j:j + 3] for j in range(12, 21, 3)],
-        ))
+        rows.append(decode_visit(words, ARMS[arm]))
     return dict(profile=profile, count=count, expected=expected, guest_errors=guest_errors, period=period,
                 initial_ri=initial_ri, final_ri=final_ri, code=code, release_pc=release_pc,
                 vi_before=video[:14], vi_after=video[14:], rows=rows)

@@ -137,10 +137,8 @@ static bool base_phase(int32_t offset)
     return offset <= -16 || offset >= 32;
 }
 
-static unsigned terminal(struct sbe_row *r, unsigned end_pc)
+static unsigned terminal_common(struct sbe_row *r, unsigned end_pc, bool sham, bool marker)
 {
-    const bool sham = r->arm == SHAM_TRAILING || r->arm == SHAM_RETIRED || r->arm == SHAM_BUSY_18;
-    const bool marker = r->arm <= SHAM_RETIRED;
     unsigned errors = 0;
     r->sample = dmem[RESULT_WORD];
     r->status = sp[4];
@@ -171,6 +169,17 @@ static unsigned terminal(struct sbe_row *r, unsigned end_pc)
                       (dmem[RESPONSE_DESTINATION / 4 + PAYLOAD_WORDS] != GUARD) << 1;
     if (r->guard_errors)
         errors |= BAD_PAYLOAD;
+    sp[4] = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
+    sync_bus();
+    r->acked = *mi;
+    return errors | ((r->acked & 1) ? BAD_IRQ : 0);
+}
+
+static unsigned terminal(struct sbe_row *r, unsigned end_pc)
+{
+    const bool sham = r->arm == SHAM_TRAILING || r->arm == SHAM_RETIRED || r->arm == SHAM_BUSY_18;
+    const bool marker = r->arm <= SHAM_RETIRED;
+    unsigned errors = terminal_common(r, end_pc, sham, marker);
     if ((marker && r->sample != RESPONSE_SHAM_VALUE) ||
             (r->arm == SHAM_BUSY_18 && r->sample) ||
             (r->arm == BUSY_18 && r->sample > 1))
@@ -187,10 +196,21 @@ static unsigned terminal(struct sbe_row *r, unsigned end_pc)
     }
     if (r->arm == BUSY_18 && r->sample != 1)
         errors |= BAD_BUSY;
-    sp[4] = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
-    sync_bus();
-    r->acked = *mi;
-    return errors | ((r->acked & 1) ? BAD_IRQ : 0);
+    return errors;
+}
+
+static unsigned launch_checks(struct sbe_row *r, uint32_t initial_ri)
+{
+    const struct sbe_trace *const s = &r->trace;
+    if (s->stage != 2)
+        return BAD_STAMP;
+    unsigned errors = 0;
+    if (s->release.lo - s->gate > 12 || !((s->release.hi - s->release.lo) < 48 &&
+                                          s->release.hi != s->release.lo))
+        errors |= BAD_STAMP;
+    if (!phase(r, initial_ri))
+        errors |= BAD_PHASE;
+    return errors;
 }
 
 static unsigned observe(struct sbe_row *r, const struct sbe_packet *p)
@@ -202,16 +222,9 @@ static unsigned observe(struct sbe_row *r, const struct sbe_packet *p)
     *work = (struct sbe_trace){0};
     ((sbe_run *)CODE)(work, r->offset, r->bank * BANK, CODE);
     r->trace = *work;
-    unsigned errors = terminal(r, p->end_pc);
+    unsigned errors = terminal(r, p->end_pc) | launch_checks(r, p->initial_ri);
     const struct sbe_trace *const s = &r->trace;
-    if (s->stage != 2)
-        return errors | BAD_STAMP;
-    if (s->release.lo - s->gate > 12 || !((s->release.hi - s->release.lo) < 48 &&
-                                          s->release.hi != s->release.lo))
-        errors |= BAD_STAMP;
-    if (!phase(r, p->initial_ri))
-        return errors | BAD_PHASE;
-    if (r->arm == TRAILING) {
+    if (!(errors & (BAD_STAMP | BAD_PHASE)) && r->arm == TRAILING) {
         const int32_t lo = (int32_t)(s->irq.lo - s->release.lo) - r->edge_hi;
         const int32_t hi = (int32_t)(s->irq.hi - s->release.lo) - r->edge_lo;
         if ((r->offset == FAR_BEFORE && hi >= 0) ||
@@ -222,6 +235,17 @@ static unsigned observe(struct sbe_row *r, const struct sbe_packet *p)
             errors |= BAD_PHASE;
     }
     return errors;
+}
+
+static void install_rsp(unsigned dram_pc)
+{
+    prepare_source();
+    for (unsigned i = 0; i < sbe_rsp_end - sbe_rsp; ++i)
+        imem[i] = sbe_rsp[i];
+    imem[sbe_rsp_early - sbe_rsp] = 0;
+    imem[dram_pc / 4] = *sbe_rsp_early;
+    imem[64] = *sbe_rsp_marker_init;
+    sync_bus();
 }
 
 static const struct sbe_row *arm_row(const struct sbe_packet *p, unsigned group,
@@ -296,13 +320,7 @@ static void sp_bank_eligibility(struct accu_result *result)
         goto finished;
     }
 
-    prepare_source();
-    for (unsigned i = 0; i < sbe_rsp_end - sbe_rsp; ++i)
-        imem[i] = sbe_rsp[i];
-    imem[sbe_rsp_early - sbe_rsp] = 0;
-    imem[p->dram_pc / 4] = *sbe_rsp_early;
-    imem[64] = *sbe_rsp_marker_init;
-    sync_bus();
+    install_rsp(p->dram_pc);
     accu_install_code(CODE, sbe_cpu, SBE_CPU_BYTES);
     for (unsigned i = 0; i < count; ++i)
         for (unsigned arm = 0; arm < ARM_COUNT; ++arm)
@@ -332,8 +350,12 @@ static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Full BANK phase 
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_2489 = {.parameters = &parameters};
 
+#include "sp_word_cause_grid.inc"
+
 ACCU_TEST_TABLE(accu_sp_bank_eligibility_tests) = {
     { SBE_ID, "rsp.dma-read-bank-eligibility", sp_bank_eligibility,
       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2489 },
+    { SCG_ID, "rsp.dma-read-cause-grid (Count)", sp_word_cause_grid,
+      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2490 },
     {0},
 };

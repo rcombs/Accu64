@@ -16,5 +16,7 @@
 #define SBE_CAUSE 104
 #define SBE_POST_FIRST 108
 #define SBE_STAGE 120
+#define SBE_GRID_POS_OPEN 124
+#define SBE_GRID_RUNWAY_NOPS 7
 
 #endif
