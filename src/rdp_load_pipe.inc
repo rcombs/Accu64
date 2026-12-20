@@ -491,16 +491,8 @@ static void sweep(void)
 {
     struct trial *const warm = &report.trials[0][0][0];
     if (!trial(warm) || warm->failed) {
-        /* A cold instruction-cache fill can miss the first unscored
-         * deadline. Retry only after the terminated, acknowledged trial. */
-        if (warm->failed == BAD_PACE) {
-            memset(warm, 0, sizeof *warm);
-            trial(warm);
-        }
-        if (warm->failed) {
-            report.failed = warm->failed;
-            return;
-        }
+        report.failed = warm->failed;
+        return;
     }
     memset(warm, 0, sizeof *warm);
     report.warmup = 1;
@@ -509,19 +501,11 @@ static void sweep(void)
             const unsigned index = p & 1 ? PROFILES * ARMS - 1 - slot : slot;
             const unsigned profile = index / ARMS, arm = index % ARMS;
             struct trial *const r = &report.trials[p][profile][arm];
-            /* Retry an invalid CPU schedule only after a clean RDP drain,
-               readback and ACK. A device or payload failure is scored. */
-            for (unsigned attempt = 0; attempt < 4; ++attempt) {
-                memset(r, 0, sizeof *r);
-                r->sequence = 1 + p * PROFILES * ARMS + slot;
-                r->profile = profile;
-                r->arm = arm;
-                const bool complete = trial(r);
-                if (complete && r->failed == BAD_PACE && attempt != 3)
-                    continue;
-                report.complete += complete;
-                break;
-            }
+            memset(r, 0, sizeof *r);
+            r->sequence = 1 + p * PROFILES * ARMS + slot;
+            r->profile = profile;
+            r->arm = arm;
+            report.complete += trial(r);
             report.failed |= r->failed;
         }
 }

@@ -4612,15 +4612,11 @@ typedef struct fetch_dma_run fetch_trials[FETCH_COHORTS * FETCH_RUNS];
 _Static_assert(sizeof fetch_work <= ACCU_matched_fetch_work_BYTES, "Matched fetch trace capacity");
 static struct fetch_dma_run (*fetch_runs)[FETCH_RUNS];
 static unsigned fetch_cohorts;
-static unsigned fetch_cursor_retries;
-_Static_assert(FETCH_COHORTS * (FETCH_LEARNED + 1) + 2 * FETCH_VISITS <= FETCH_COHORTS * FETCH_RUNS,
-               "Visible cursor repeats fit the inactive fetch scratch rows");
-
-static struct fetch_dma_run *fetch_cursor_retry(unsigned visit)
-{
-    return fetch_work + FETCH_COHORTS * (FETCH_LEARNED + 1) + 2 * (visit - FETCH_VISITS);
-}
-
+/* The default fixture has no late-SP release records. Reuse that slot
+   for the beam gate, disjoint from the active samples and offer code. */
+extern const uint32_t accu_fetch_release[256 / 4];
+_Static_assert(sizeof accu_fetch_release <= ACCU_matched_fetch_release_BYTES, "Fetch release image");
+typedef uint32_t fetch_start_fn(uint32_t, uint32_t, uint32_t *, struct bracket *);
 enum rdp_fetch_mode accu_rdp_fetch_mode;
 static enum rdp_fetch_mode recorded_fetch_mode;
 
@@ -4952,19 +4948,31 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
     r->ai_status = ai[3];
     run->origin = vi[1];
     run->horizontal = vi[9];
-    if (!short_row_wait_line(ROW_PHASE - 2) || !short_row_wait_line(ROW_PHASE)) {
-        r->failed |= SETUP;
-        return false;
+    uint32_t start;
+    if (recorded_fetch_mode == RDP_FETCH_DEFAULT) {
+        fetch_start_fn *const launch = (void *)ACCU_SCRATCH(matched_fetch_release);
+        run->beam[0] = 0;
+        inflight = true;
+        start = launch(r->from, start_sp, run->beam, &run->release);
+        if ((run->beam[0] & 0x3fe) != ROW_PHASE) {
+            r->failed |= SETUP;
+            return false;
+        }
+    } else {
+        if (!short_row_wait_line(ROW_PHASE - 2) || !short_row_wait_line(ROW_PHASE)) {
+            r->failed |= SETUP;
+            return false;
+        }
+        dpc[DPC_START] = r->from;
+        dma_barrier();
+        inflight = true;
+        start = TICKS_READ();
+        run->beam[0] = vi[4];
+        run->release.lo = TICKS_READ() - start;
+        *sp_status = start_sp;
+        dma_barrier();
+        run->release.hi = TICKS_READ() - start;
     }
-    dpc[DPC_START] = r->from;
-    dma_barrier();
-    inflight = true;
-    const uint32_t start = TICKS_READ();
-    run->beam[0] = vi[4];
-    run->release.lo = TICKS_READ() - start;
-    *sp_status = start_sp;
-    dma_barrier();
-    run->release.hi = TICKS_READ() - start;
     fetch_dma_offers(run, learned, ends, start, !late);
     bool released = running;
     if (late)
@@ -4992,57 +5000,6 @@ static bool measure_fetch_dma(struct fetch_dma_run *run, const struct fetch_dma_
 
 static uint32_t score_fetch_dma(enum rdp_fetch_mode mode);
 
-static inline __attribute__((always_inline)) bool final_fetch_cursor_in_band(const struct sample *a,
-                                                                          const struct sample *b,
-                                                                          bool visible)
-{
-    const int32_t center = visible ? -1648 : -1488;
-    const int32_t gap = (int32_t)(a->current - b->current);
-    return gap >= center - 128 && gap <= center + 128;
-}
-
-_Static_assert(FETCH_OFFERS + 2 <= OFFERS, "Space for the first draw pair's final END");
-
-__attribute__((cold, noinline, section(".text.accu64.after_timing.retry_fetch_cursor")))
-static uint32_t retry_fetch_first_draw_pair(uint32_t origin)
-{
-    for (unsigned visit = 0; visit < FETCH_COHORTS; ++visit) {
-        const bool visible = visit >= FETCH_VISITS, reverse = visit % FETCH_VISITS;
-        struct fetch_dma_run *const runs = fetch_work + visit * fetch_run_count(RDP_FETCH_DEFAULT);
-        struct fetch_dma_run *const learned = &runs[FETCH_LEARNED];
-        struct offer *const a = &runs[0].stream.offers[FETCH_OFFERS - 1];
-        struct offer *const b = &runs[1].stream.offers[FETCH_OFFERS - 1];
-        if (final_fetch_cursor_in_band(&a->after, &b->after, visible))
-            continue;
-
-        /* At a command step the final END observer can arrive in a
-         paired aperture that contains both cursor values. Replay at the
-         same learned deadlines and keep the missed bracket as evidence. */
-        const uint32_t active_step = a->after.current - a->before.current;
-        const uint32_t idle_step = b->after.current - b->before.current;
-        if (!final_fetch_cursor_in_band(&a->before, &b->before, visible) ||
-            ((active_step == 0) == (idle_step == 0)) || active_step > TRIANGLE_WORDS * 4 || idle_step > TRIANGLE_WORDS * 4 ||
-            a->after.ticks.lo > runs[1].cursor_hi[FETCH_OFFERS - 1] ||
-            b->after.ticks.lo > runs[0].cursor_hi[FETCH_OFFERS - 1])
-            return FETCH_CURSOR_SCORE;
-        if (!short_row_video(origin, visible))
-            return SETUP;
-
-        for (unsigned i = 0; i < 2; ++i) {
-            const unsigned arm = reverse ? 1 - i : i;
-            struct fetch_dma_run *const r = &runs[arm];
-            struct offer *const first = &learned->stream.offers[FETCH_OFFERS + arm];
-            *first = r->stream.offers[FETCH_OFFERS - 1];
-            first->after.ticks.hi = r->cursor_hi[FETCH_OFFERS - 1];
-            memset(r, 0, sizeof *r);
-            const bool completed = measure_fetch_dma(r, learned, arm, reverse, NULL);
-            if (r->stream.failed || !completed)
-                return r->stream.failed | (completed ? 0 : COMPLETION);
-        }
-    }
-    return score_fetch_dma(RDP_FETCH_DEFAULT);
-}
-
 __attribute__((cold, section(".text.accu64.after_timing.retain_fetch_dma")))
 static void retain_fetch_dma(struct accu_result *result)
 {
@@ -5050,9 +5007,6 @@ static void retain_fetch_dma(struct accu_result *result)
     const unsigned count = fetch_run_count(recorded_fetch_mode);
     for (unsigned i = 0; i < fetch_cohorts; ++i)
         memcpy(fetch_runs[i], fetch_work + i * count, count * sizeof *fetch_work);
-    for (unsigned i = FETCH_VISITS; i < FETCH_COHORTS; ++i)
-        if (fetch_cursor_retries & (1u << i))
-            memcpy(&fetch_runs[i][FETCH_Z_OFF_ACTIVE], fetch_cursor_retry(i), 2 * sizeof *fetch_work);
     if (recorded_fetch_mode != RDP_FETCH_DEFAULT) {
         memcpy(retirement_release, release_work, fetch_cohorts * sizeof *retirement_release);
         data_cache_hit_writeback(fetch_runs, fetch_cohorts * sizeof *fetch_runs);
@@ -5066,7 +5020,7 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
     accu_timing_relative();
     const enum rdp_fetch_mode mode = accu_rdp_fetch_mode;
     recorded_fetch_mode = mode;
-    fetch_cohorts = fetch_cursor_retries = 0;
+    fetch_cohorts = 0;
     if (!idle(result))
         return;
     static __typeof__(*fetch_runs) layout[FETCH_COHORTS] ACCU_TRACE_LAYOUT;
@@ -5082,8 +5036,10 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         return;
     }
     accu_install_code(ACCU_SCRATCH(matched_fetch_code), accu_rdp_fetch_opening, sizeof accu_rdp_fetch_opening);
-    if (mode == RDP_FETCH_DEFAULT)
+    if (mode == RDP_FETCH_DEFAULT) {
+        accu_install_code(ACCU_SCRATCH(matched_fetch_release), accu_fetch_release, sizeof accu_fetch_release);
         accu_install_code(ACCU_SCRATCH(matched_fetch_offer_code), accu_rdp_fetch_offer, sizeof accu_rdp_fetch_offer);
+    }
 
     struct dmem_bw_video video;
     accu_dmem_bw_video(&video, true, false);
@@ -5117,14 +5073,8 @@ __attribute__((cold)) static void matched_fetch_dma(struct accu_result *result)
         }
     }
 done:
-    if (!failed) {
-        const struct accu_result timing = accu_timing_checkpoint();
+    if (!failed)
         failed = score_fetch_dma(mode);
-        if (mode == RDP_FETCH_DEFAULT && failed == FETCH_CURSOR_SCORE) {
-            accu_timing_restore(timing);
-            failed = retry_fetch_first_draw_pair(video.scanout);
-        }
-    }
     accu_exact_scored(result, failed,
                       FETCH_OPENING_SCORE | FETCH_CURSOR_SCORE | FETCH_CURRENT_SCORE | FETCH_DP_SCORE |
                           FETCH_TAIL_SCORE | FETCH_Z_SCORE);
@@ -5183,15 +5133,6 @@ __attribute__((cold)) static void emit_fetch_dma(unsigned id, struct text_chunk 
     const unsigned run_count = fetch_run_count(mode);
     for (unsigned c = 0; c < fetch_cohorts; ++c) {
         const struct fetch_dma_run *const runs = fetch_runs[c];
-        if (!late_sp)
-            for (unsigned arm = 0; arm < 2; ++arm) {
-                const struct offer *const first = &runs[FETCH_LEARNED].stream.offers[FETCH_OFFERS + arm];
-                if (first->target)
-                    emit(chunk, "ACCU64/1 RDPDMAFETCHRETRY %u %u %u %u %u %u %u %06x %u %u %06x\n",
-                         c, arm, first->target, first->write.lo, first->write.hi,
-                         first->before.ticks.lo, first->before.ticks.hi, first->before.current,
-                         first->after.ticks.lo, first->after.ticks.hi, first->after.current);
-            }
         for (unsigned arm = 0; arm < run_count; ++arm) {
             const struct fetch_dma_run *const r = &runs[arm];
             if (!r->stream.from)
@@ -5218,11 +5159,6 @@ __attribute__((cold)) static void emit_fetch_dma(unsigned id, struct text_chunk 
                  c, w, fetch.lo, fetch.hi, dp.lo, dp.hi, tail.lo, tail.hi);
         }
     }
-    for (unsigned c = FETCH_VISITS; c < FETCH_COHORTS; ++c)
-        if (fetch_cursor_retries & (1u << c))
-            for (unsigned arm = 0; arm < 2; ++arm)
-                emit_fetch_dma_run(id, c * 2 + arm, "RDPFETCHRETRY",
-                                   &fetch_runs[c][FETCH_Z_OFF_ACTIVE + arm], NULL, chunk, emit);
 }
 
 __attribute__((cold, section(".text.accu64.after_timing.fetch_trace")))
@@ -5298,66 +5234,6 @@ uint32_t score_fetch_pair(const struct fetch_dma_run *a, const struct fetch_dma_
     return failed;
 }
 
-static inline __attribute__((always_inline)) bool fetch_cursor_in_band(const struct fetch_dma_run *pair, bool visible)
-{
-    const unsigned last = FETCH_OFFERS - 1;
-    const int32_t gap = (int32_t)(pair[0].stream.offers[last].after.current -
-                                  pair[1].stream.offers[last].after.current);
-    const int32_t center = visible ? -1648 : -1488;
-    return center - 128 <= gap && gap <= center + 128;
-}
-
-static inline __attribute__((always_inline)) bool fetch_cursor_overlap(const struct fetch_dma_run *pair)
-{
-    const unsigned last = FETCH_OFFERS - 1;
-    const struct offer *const a = &pair[0].stream.offers[last], *const b = &pair[1].stream.offers[last];
-    const uint32_t a_lo = a->after.ticks.lo - a->write.hi, a_hi = pair[0].cursor_hi[last] - a->write.lo;
-    const uint32_t b_lo = b->after.ticks.lo - b->write.hi, b_hi = pair[1].cursor_hi[last] - b->write.lo;
-    return a_lo <= b_hi && b_lo <= a_hi;
-}
-
-static inline __attribute__((always_inline)) bool fetch_cursor_edge(const struct fetch_dma_run *runs)
-{
-    const unsigned last = FETCH_OFFERS - 1;
-    const struct offer *const a = &runs[0].stream.offers[last];
-    const struct offer *const b = &runs[1].stream.offers[last];
-    const uint32_t prior = runs[0].stream.offers[last - 1].after.current;
-    const uint32_t idle_step = b->after.current - b->before.current;
-    /* The previous active cut precedes the 160-byte step. The halted arm
-       can advance by 80 or 160 bytes before its later cut. */
-    return fetch_cursor_overlap(runs) &&
-           (int32_t)(prior - b->after.current) == -1648 &&
-           prior <= a->before.current && a->before.current <= a->after.current &&
-           a->after.current - prior == 160 &&
-           (idle_step == 0 || idle_step == 80 || idle_step == 160);
-}
-
-__attribute__((cold, noinline, section(".text.accu64.after_timing.retry_fetch_cursor")))
-static uint32_t retry_fetch_cursor(unsigned visit, const struct fetch_dma_run *runs)
-{
-    struct fetch_dma_run *const pair = fetch_cursor_retry(visit);
-    const struct fetch_dma_run *const learned = &runs[FETCH_LEARNED];
-    const bool reverse = visit % FETCH_VISITS;
-    fetch_cursor_retries |= 1u << visit;
-    memset(pair, 0, 2 * sizeof *pair);
-    uint32_t failed = 0;
-    for (unsigned i = 0; i < 2; ++i) {
-        const unsigned arm = i ^ reverse;
-        const bool complete = measure_fetch_dma(&pair[arm], learned, arm, reverse, NULL);
-        const struct fetch_dma_run *const r = &pair[arm];
-        failed |= r->stream.failed;
-        if (!complete)
-            return failed | COMPLETION | FETCH_CURSOR_SCORE;
-        if (r->stream.from != learned->stream.from || r->stream.end != learned->stream.end ||
-            r->source != learned->source || r->origin != learned->origin ||
-            r->horizontal != ROW_VISIBLE_H || r->stream.vi != ROW_VI_CONTROL ||
-            r->command_hash != learned->command_hash)
-            failed |= FETCH_PAIR_STATE;
-    }
-    return failed | score_fetch_pair(pair, pair + 1, true, FETCH_DRAW) |
-           (fetch_cursor_overlap(pair) && fetch_cursor_in_band(pair, true) ? 0 : FETCH_CURSOR_SCORE);
-}
-
 __attribute__((cold, noinline, section(".text.accu64.after_timing.score_fetch_dma")))
 static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
 {
@@ -5386,20 +5262,14 @@ static uint32_t score_fetch_dma(enum rdp_fetch_mode mode)
             failed |= FETCH_PAIR_STATE;
 
         if (mode == RDP_FETCH_DEFAULT) {
-            const uint32_t draw_fail = score_fetch_pair(&runs[0], &runs[1], visible, FETCH_DRAW);
-            failed |= draw_fail | score_fetch_pair(&runs[2], &runs[3], visible, FETCH_NOP);
-            /* The retake replaces only the draw cursor. The independently
-               scored NOP pair still contributes its original verdict. */
-            if (!fetch_cursor_in_band(runs, visible))
-                failed |= visible && !draw_fail && fetch_cursor_edge(runs) ?
-                          retry_fetch_cursor(visit, runs) : FETCH_CURSOR_SCORE;
-            const struct fetch_dma_run *const selected =
-                fetch_cursor_retries & (1u << visit) ? fetch_cursor_retry(visit) : runs;
+            failed |= score_fetch_pair(&runs[0], &runs[1], visible, FETCH_DRAW);
+            failed |= score_fetch_pair(&runs[2], &runs[3], visible, FETCH_NOP);
             const unsigned last = FETCH_OFFERS - 1;
-            const int32_t cursor_gap = (int32_t)(selected[0].stream.offers[last].after.current -
-                                                 selected[1].stream.offers[last].after.current);
+            const int32_t cursor_gap = (int32_t)(runs[0].stream.offers[last].after.current -
+                                                 runs[1].stream.offers[last].after.current);
             const int32_t cursor_center = visible ? -1648 : -1488;
-            accu_timing_in_range(cursor_gap, cursor_center - 128, cursor_center + 128);
+            if (!accu_timing_in_range(cursor_gap, cursor_center - 128, cursor_center + 128))
+                failed |= FETCH_CURSOR_SCORE;
             for (unsigned i = 2; i < FETCH_LEARNED; ++i)
                 if (runs[i].opening[0].current <= runs[i].stream.from ||
                     runs[i].opening[0].current >= runs[i].stream.offers[0].end)

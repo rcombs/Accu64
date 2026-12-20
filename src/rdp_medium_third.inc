@@ -216,10 +216,46 @@ static THIRD_CODE void third_run(void)
     ((run_fn)(uintptr_t)code)(&work.plan, &work.clock, code);
 }
 
+enum { PREOFFER_LINE, PREOFFER_BANK, PREOFFER_ANCHORS };
+enum { PREOFFER_RI_BANK = 0x10000, PREOFFER_RI_ENABLE = 0x20000, PREOFFER_GATE = 128 };
+
+struct preoffer_phase {
+    uint32_t delay, anchor, line;
+    struct span beam, refresh;
+    uint32_t bank_before, bank_after;
+};
+struct preoffer_work {
+    struct medium_work medium;
+    struct preoffer_phase phase;
+};
+
+_Static_assert(sizeof(struct preoffer_work) <= ACCU_medium_clock_BYTES &&
+               offsetof(struct preoffer_work, phase) == 16 + MEDIUM_PHASE_DELAY &&
+               offsetof(struct preoffer_work, phase.beam) == 16 + MEDIUM_PHASE_LINE &&
+               offsetof(struct preoffer_work, phase.refresh) == 16 + MEDIUM_PHASE_RI &&
+               offsetof(struct preoffer_work, phase.bank_before) == 16 + MEDIUM_PHASE_BANK,
+               "MRQ5 sampler fields");
+#define phase_work (*(struct preoffer_work *)ACCU_SCRATCH(medium_clock))
+extern const uint32_t accu_medium_phase_cpu[], accu_medium_phase_cpu_end[];
+extern const uint32_t accu_medium_phase_cpu_read[], accu_medium_phase_cpu_dpc[];
+
 static THIRD_CODE unsigned third_capture(struct queue_row *q, struct third_taps *results)
 {
+    /* Keep the predecessor clear of refresh. The RSP still issues the
+       third request at the original slot, including both full controls. */
+    phase_work.medium.clock = (struct medium_clock){0};
+    phase_work.phase = (struct preoffer_phase){.anchor = PREOFFER_BANK, .delay = 128};
     third_run();
-    return third_observe(q, results);
+    const struct preoffer_phase *const phase = &phase_work.phase;
+    unsigned failure = third_observe(q, results);
+    if (vi[0] || (phase->line & 0x3fe) != 8 ||
+        !(phase->bank_before & PREOFFER_RI_ENABLE) ||
+        (phase->bank_before ^ phase->bank_after) != PREOFFER_RI_BANK ||
+        !(phase->bank_after & PREOFFER_RI_BANK) ||
+        phase->refresh.hi - phase->refresh.lo - 1u >= 96 ||
+        q->clock.release.lo - phase->refresh.hi - phase->delay > 12)
+        failure |= BAD_APERTURE;
+    return failure;
 }
 
 static THIRD_CODE unsigned third_finish(struct queue_row *q, unsigned failure)
@@ -281,27 +317,6 @@ static THIRD_CODE unsigned third_visit(struct third_row *r)
     return third_finish(q, failure);
 }
 
-static THIRD_CODE void third_control_visit(struct third_row *r)
-{
-    struct queue_row *const q = &r->dma;
-    q->flags = third_visit(r);
-    if (q->kind < THIRD_OFFER || q->slot != third_after_clear(q))
-        return;
-
-    /* This positive control requires an admitted successor. A nominal
-       slot can still land before admission when the predecessor stalls. */
-    const uint32_t start = q->source[0];
-    unsigned retries = 0;
-    while (retries < 3 && q->flags == BAD_PAYLOAD && r->copied == 3 &&
-           r->route == THIRD_UNTOUCHED && r->taps.full_before == 1 && r->taps.full_after == 1 &&
-           r->taps.dram_before - start <= q->first_bytes && r->taps.dram_after - start <= q->first_bytes) {
-        r->copied = 0;
-        q->flags = third_visit(r);
-        ++retries;
-    }
-    q->sample = retries;
-}
-
 static THIRD_CODE bool third_install(void)
 {
     const unsigned probe = accu_medium_queue_probe - accu_medium_queue_rsp;
@@ -333,6 +348,17 @@ static THIRD_CODE bool third_install(void)
     return true;
 }
 
+static THIRD_CODE bool third_phase_install(void)
+{
+    const size_t code_bytes = 4 * (accu_medium_phase_cpu_end - accu_medium_phase_cpu);
+    if (!third_install() || code_bytes > MEDIUM_CODE_BYTES)
+        return false;
+    accu_install_code(ACCU_SCRATCH(medium_code), accu_medium_phase_cpu, code_bytes);
+    report.cpu_read = report.cpu_pc + 4 * (accu_medium_phase_cpu_read - accu_medium_phase_cpu);
+    report.cpu_dpc = report.cpu_pc + 4 * (accu_medium_phase_cpu_dpc - accu_medium_phase_cpu);
+    return true;
+}
+
 THIRD_CODE void accu_rdp_medium_third(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -348,7 +374,7 @@ THIRD_CODE void accu_rdp_medium_third(struct accu_result *result)
     report.version = 3;
     report.count = THIRD_ROWS;
     report.stride = sizeof *rows;
-    if (!third_install()) {
+    if (!third_phase_install()) {
         report.flags = BAD_SETUP;
         goto finish;
     }
@@ -365,7 +391,7 @@ THIRD_CODE void accu_rdp_medium_third(struct accu_result *result)
             q->first_bytes = sizes[long_first ? READ_200 : READ_72];
             q->kind = cell % THIRD_TREATMENTS;
             q->slot = slots[cell / THIRD_TREATMENTS];
-            third_control_visit(r);
+            q->flags = third_visit(r);
             report.flags |= q->flags;
             if (q->flags & BAD_SETUP)
                 goto finish;

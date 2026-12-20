@@ -2963,10 +2963,9 @@ terminal CURRENT to raw MI.DP, in that order.
 The #1157 result adds bits 8–13 for paired setup, opening samples,
 final draw cursor, terminal CURRENT, raw MI.DP and the post-fetch tail.
 The optional #1162 build also uses bit 14 for release eligibility and
-bit 15 for the Z-update interaction. If #1157 repeats the final cursor
-phase, `RDPFETCHRETRY` uses the same trial and sample fields for the
-fresh draw pair. Its run index is twice the original visit plus arm 0
-(active SP) or arm 1 (halted SP). The earlier pair stays in `RDPDMAFETCH`.
+bit 15 for the Z-update interaction. #1157 scores the original
+`RDPDMAFETCH` pair in each order. Older reports can also contain
+`RDPFETCHRETRY` records for a replacement pair.
 [Decoder](../tools/check_rdp_sp_fetch.py)
 
 ### DPC ownership before the old FullSync IRQ

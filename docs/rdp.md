@@ -1106,11 +1106,11 @@ guards and the separated early, later and settled admission
 controls. The near-edge routing and Count apertures remain
 individual observations.
 
-If the after-clear control observes FULL set and a first-descriptor
-cursor on both sides of the offer, the fixture repeats that visit
-up to three times at the same programmed slot. The decoder records
-the repeat count. The control still requires a complete copy to the
-third target, and other guard failures are scored immediately.
+The CPU observes the VI 6-to-8 transition, stops VI, then releases
+the RSP 128 Count ticks after a rising RI BANK edge. The release
+and refresh brackets must meet the same limits as MRQ5. The RSP
+uses the original offer slots. Each after-clear control must copy
+the complete payload to the third target on its only visit per order.
 
 `tools/check_sp_medium_third.py raw.bin --check` decodes MRQ3.
 [Console qualification](qualification/rsp-dma.md#third-sp-read-during-predecessor-drain)
@@ -1221,18 +1221,10 @@ The ROM verifies the paired
 opening cursor gaps, terminal fetch, raw DP and post-fetch
 tail against hardware-derived allowances. It keeps the live
 trials and learned schedule in fixed scratch before copying out
-the report. In the visible draw case, the active cursor can advance
-160 bytes between the penultimate and final post-END reads. The
-last pre-END read can catch that advance in progress. When the
-active cursor before the advance is 1,648 bytes behind the halted
-cursor after the final offer, the ROM checks their read brackets.
-With intersecting post-END brackets, the halted cursor can stay fixed
-or advance by 80 or 160 bytes. The ROM retains the first draw pair
-and collects one fresh active and halted pair in the same order.
-The fresh pair replays the learned END schedule, must have intersecting
-post-END read brackets, and uses the original timing and payload checks.
-Eligibility uses the original draw pair's timing checks. The NOP pair
-keeps its original score even when the draw cursor is retaken.
+the report. The installed launch code waits for the VI 190-to-192
+transition and sets the epoch 128 Count ticks later. Each arm uses
+the same gate. The first post-END cursor pair must meet the signed
+gap limit in each order, even at a command boundary.
 The decoder can independently replay these checks.
 [Report decoder](../tools/check_rdp_sp_fetch.py) ·
 [Console qualification](qualification/rdp-commands.md#command-fetch-and-raster-work-under-matched-end-sp-dma)
@@ -7259,6 +7251,9 @@ own signed command-list and color timing limits.
 
 The RSP stays halted, scanout is off and AI is idle. Before the
 #1160 comparison, VI crosses an empty vertical field and stops.
+A preloaded observer launches each list 192 Count ticks after a
+rising RI BANK edge. It keeps both completion brackets in registers
+until polling ends. Each original pair must meet both limits.
 Each run verifies the surfaces, footprints, interior pixels and
 outside guards. It checks the command cursor, a fresh raw MI.DP and
 its acknowledgement. #1160 reports the worst normalized bound
@@ -7512,8 +7507,8 @@ keeps the same four cursor cuts and terminal upper bound. Use
 `timing-reference-v3.json` to replay the original grading or
 `timing-reference.json` and `timing-reference-v2.json` for the
 earlier packet formats.
-The fixture retries a missed CPU aperture only after the RDP
-and data checks complete. The PipeSync-only contrasts and
+The warmup and each scored visit run exactly once. A missed CPU
+aperture fails the sweep even if the RDP and data checks pass. The PipeSync-only contrasts and
 the separate FullSync interval remain observations. The existing
 #1135 draw/bulk/NOP comparison provides an independent paced
 workload with FullSync.

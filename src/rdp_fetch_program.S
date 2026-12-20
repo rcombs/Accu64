@@ -393,3 +393,63 @@ accu_rdp_short_row_anchor:
 .Lrow_warm_end:
     .org accu_rdp_short_row_anchor + ACCU_MATCHED_FETCH_CODE_BYTES
     .size accu_rdp_short_row_anchor,.-accu_rdp_short_row_anchor
+
+    .section .rodata.accu64.after_timing.rdp_fetch_release,"a",@progbits
+    .balign 32
+    .globl accu_fetch_release
+accu_fetch_release:
+    move    $v1,$ra
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,.Lrelease-1b
+    addiu   $t1,$ra,.Lrelease_end-1b
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    sync
+    .balign 32
+.Lrelease:
+    lui     $t0,0xa440
+    lui     $t1,0xa404
+    lui     $t2,0xa410
+    mfc0    $t3,$9
+    lui     $t4,0x20
+    addu    $t3,$t3,$t4
+    addiu   $t4,$zero,190
+.Lline:
+    lw      $t5,16($t0)
+    mfc0    $t6,$9
+    andi    $t5,$t5,0x3fe
+    beq     $t5,$t4,.Lseen
+     subu   $t7,$t6,$t3
+    bltz    $t7,.Lline
+     nop
+    jr      $v1
+     move   $v0,$zero
+.Lseen:
+    addiu   $t5,$zero,192
+    bne     $t4,$t5,.Lline
+     move   $t4,$t5
+    sw      $a0,0($t2)
+    sync
+    addiu   $t6,$t6,128
+.Lrelease_gate:
+    mfc0    $v0,$9
+    subu    $t7,$v0,$t6
+    bltz    $t7,.Lrelease_gate
+     nop
+    lw      $t5,16($t0)
+    mfc0    $t6,$9
+    sw      $a1,16($t1)
+    sync
+    mfc0    $t7,$9
+    subu    $t6,$t6,$v0
+    subu    $t7,$t7,$v0
+    sw      $t5,0($a2)
+    sw      $t6,0($a3)
+    jr      $v1
+     sw     $t7,4($a3)
+    .balign 32
+.Lrelease_end:
+    .org accu_fetch_release+256

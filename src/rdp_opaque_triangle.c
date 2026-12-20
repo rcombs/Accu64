@@ -1,6 +1,7 @@
 #include "rdp_test.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -166,8 +167,20 @@ static bool draw_matches(struct opaque_trial *r, const struct opaque_layout *lay
     return same;
 }
 
+/* The crossing matrix owns neither of the low scratch pages used by
+   the other placement tests. Keep the observer below both surfaces. */
+enum { ACCU_cross_poll_OFFSET = 0x10000, ACCU_cross_poll_BYTES = 512 };
+ACCU_SCRATCH_CHECK(cross_poll, 512, 32);
+ACCU_SCRATCH_BEFORE(cross_poll, opaque_cross_workspace);
+extern const uint32_t accu_cross_poll[ACCU_cross_poll_BYTES / 4];
+struct cross_sample {
+    struct opaque_span current, dp;
+    uint32_t accepted, cursor, pending;
+};
+typedef bool cross_poll_fn(uint32_t end, struct cross_sample *sample, unsigned limit);
+
 static bool trial(struct opaque_trial *r, const struct opaque_layout *layout,
-                  unsigned rows, bool interleave, uint32_t cleared)
+                  unsigned rows, bool interleave, uint32_t cleared, bool crossing)
 {
     r->rows = rows;
     r->interleaved = interleave;
@@ -177,31 +190,47 @@ static bool trial(struct opaque_trial *r, const struct opaque_layout *layout,
     r->mi_before = *mi_interrupt;
     dpc[DPC_START] = base;
     dma_barrier();
-    const uint32_t start = TICKS_READ();
-    dpc[DPC_END] = end;
-    dma_barrier();
-    r->accepted = dpc[DPC_END];
-
     uint32_t current_lo = 0, current_hi = 0, dp_lo = 0, dp_hi = 0, cursor = 0, pending = 0;
-    do {
-        if (!current_hi) {
-            const uint32_t before = TICKS_READ() - start;
-            cursor = dpc[DPC_CURRENT];
-            if (cursor == end)
-                current_hi = TICKS_READ() - start;
-            else
-                current_lo = before;
+    if (crossing) {
+        struct cross_sample sample;
+        cross_poll_fn *const poll = (void *)ACCU_SCRATCH(cross_poll);
+        if (!poll(end, &sample, LIMIT)) {
+            r->failed |= BAD_COMPLETION;
+            return false;
         }
-        if (!dp_hi) {
-            const uint32_t before = TICKS_READ() - start;
-            pending = *mi_interrupt;
-            if (pending & MI_DP)
-                dp_hi = TICKS_READ() - start;
-            else
-                dp_lo = before;
-        }
-    } while ((!current_hi || !dp_hi) && TICKS_READ() - start < LIMIT);
+        r->accepted = sample.accepted;
+        cursor = sample.cursor;
+        pending = sample.pending;
+        current_lo = sample.current.lo;
+        current_hi = sample.current.hi;
+        dp_lo = sample.dp.lo;
+        dp_hi = sample.dp.hi;
+    } else {
+        const uint32_t start = TICKS_READ();
+        dpc[DPC_END] = end;
+        dma_barrier();
+        r->accepted = dpc[DPC_END];
 
+        do {
+            if (!current_hi) {
+                const uint32_t before = TICKS_READ() - start;
+                cursor = dpc[DPC_CURRENT];
+                if (cursor == end)
+                    current_hi = TICKS_READ() - start;
+                else
+                    current_lo = before;
+            }
+            if (!dp_hi) {
+                const uint32_t before = TICKS_READ() - start;
+                pending = *mi_interrupt;
+                if (pending & MI_DP)
+                    dp_hi = TICKS_READ() - start;
+                else
+                    dp_lo = before;
+            }
+        } while ((!current_hi || !dp_hi) && TICKS_READ() - start < LIMIT);
+
+    }
     r->current_at_end = (struct opaque_span){current_lo, current_hi};
     r->raw_dp = (struct opaque_span){dp_lo, dp_hi};
     r->cursor = cursor;
@@ -282,7 +311,7 @@ __attribute__((cold)) void accu_rdp_opaque_triangle(struct accu_result *result)
         const unsigned arm = i < 4 ? i : (TRIALS - 1 - i);
         struct opaque_trial *r = &opaque_trace[i];
         const unsigned geometry = (arm & 2) != 0;
-        const bool complete = trial(r, &upper, geometry ? 16 : 4, arm & 1, 0);
+        const bool complete = trial(r, &upper, geometry ? 16 : 4, arm & 1, 0, false);
         if (complete) {
             if (!accu_timing_in_range(r->current_at_end.lo, current_limits[geometry].lo, current_limits[geometry].hi) ||
                 !accu_timing_in_range(r->current_at_end.hi, current_limits[geometry].lo, current_limits[geometry].hi))
@@ -367,10 +396,10 @@ static unsigned mode_index(unsigned visit, unsigned geometry, unsigned mode)
 }
 
 static bool mode_trial(struct mode_trial *r, const struct opaque_layout *layout,
-                       unsigned rows, uint32_t cleared)
+                       unsigned rows, uint32_t cleared, bool crossing)
 {
     r->cleared = cleared;
-    if (!trial(&r->draw, layout, rows, false, cleared))
+    if (!trial(&r->draw, layout, rows, false, cleared, crossing))
         return false;
     const unsigned above = ((Y_A - 1) * WIDTH + X + 8) * 2;
     const unsigned below = ((Y_B + rows) * WIDTH + X + 8) * 2;
@@ -433,7 +462,7 @@ __attribute__((cold)) void accu_rdp_opaque_mode(struct accu_result *result)
     for (unsigned i = 0; i < MODE_TRIALS; ++i) {
         const unsigned arm = i < MODE_TRIALS / 2 ? i : MODE_TRIALS - 1 - i;
         struct mode_trial *r = &opaque_modes[i];
-        const bool complete = mode_trial(r, &upper, arm < MODES ? 4 : 16, mode_masks[arm % MODES]);
+        const bool complete = mode_trial(r, &upper, arm < MODES ? 4 : 16, mode_masks[arm % MODES], false);
         failure |= r->draw.failed;
         if (!complete)
             break;
@@ -524,52 +553,13 @@ static bool placement_trial(struct placement_trial *r, unsigned rows, unsigned m
         layout.region[i] = source->region[i];
         r->address[i] = bus(layout.region[i]);
     }
-    return mode_trial(&r->mode, &layout, rows, cleared);
+    return mode_trial(&r->mode, &layout, rows, cleared, base == &cross);
 }
 
-/* A #1160 completion bracket can straddle a calibrated bound. Keep
-   the first cut and repeat only the affected pair, in its original order. */
 #define CROSS_LIST_CURRENT_MIN (-700)
 #define CROSS_LIST_CURRENT_MAX (-50)
 #define CROSS_LIST_DP_MIN (-650)
 #define CROSS_LIST_DP_MAX (-50)
-
-enum { CROSS_LIST_RETRY, CROSS_COLOR_RETRY, CROSS_RETRIES };
-struct placement_retry {
-    struct opaque_span current[2], dp[2];
-    uint32_t failures;
-    bool attempted;
-};
-static struct placement_retry cross_retry_layout[CROSS_RETRIES] ACCU_TRACE_LAYOUT;
-static struct placement_retry *cross_retries;
-
-__attribute__((noinline, section(".text.accu64.after_timing.opaque_list_retry")))
-static uint32_t retry_cross_placement(unsigned retry, struct mode_delta band, unsigned bit)
-{
-    struct placement_trial pair[2] = {0};
-    struct placement_retry *const trace = &cross_retries[retry];
-    const bool color = retry == CROSS_COLOR_RETRY;
-    trace->attempted = true;
-    for (unsigned turn = 0; turn < 2; ++turn) {
-        const unsigned arm = turn ^ color;
-        const bool complete = placement_trial(&pair[arm], color ? 16 : 4,
-                                              arm ? (color ? MOVE_COLOR : MOVE_LIST) : 0, 0, &cross);
-        const struct opaque_trial *const draw = &pair[arm].mode.draw;
-        trace->current[arm] = draw->current_at_end;
-        trace->dp[arm] = draw->raw_dp;
-        trace->failures |= draw->failed;
-        if (!complete || draw->failed)
-            return trace->failures;
-    }
-    const struct mode_delta d = mode_delta(&pair[1].mode.draw, &pair[0].mode.draw);
-    if (!accu_timing_in_range(d.current_lo, band.current_lo, band.current_hi) ||
-        !accu_timing_in_range(d.current_hi, band.current_lo, band.current_hi))
-        trace->failures |= 1u << bit;
-    if (!accu_timing_in_range(d.dp_lo, band.dp_lo, band.dp_hi) ||
-        !accu_timing_in_range(d.dp_hi, band.dp_lo, band.dp_hi))
-        trace->failures |= 1u << (bit + 1);
-    return trace->failures;
-}
 
 static uint32_t placement_timing_failures(const struct placement_trial *placement_trace, bool crossing)
 {
@@ -603,16 +593,6 @@ static uint32_t placement_timing_failures(const struct placement_trial *placemen
                 const unsigned bit = 8 + 2 * (h * (FULL_MODE_ARMS - 1) + arm - 1);
                 const bool current_in_band = d.current_lo >= band.current_lo && d.current_hi <= band.current_hi;
                 const bool dp_in_band = d.dp_lo >= band.dp_lo && d.dp_hi <= band.dp_hi;
-                const bool retry_list = crossing && !visit && !h && arm == 1 && dp_in_band &&
-                                        d.current_lo >= band.current_lo && d.current_lo <= band.current_hi &&
-                                        d.current_hi > band.current_hi;
-                const bool retry_color = crossing && visit == 1 && h == 1 && arm == 3 && current_in_band &&
-                                         d.dp_lo < band.dp_lo && d.dp_hi >= band.dp_lo && d.dp_hi <= band.dp_hi;
-                if (retry_list || retry_color) {
-                    failed |= retry_cross_placement(retry_color ? CROSS_COLOR_RETRY : CROSS_LIST_RETRY,
-                                                    band, bit);
-                    continue;
-                }
                 accu_timing_in_range(d.current_lo, band.current_lo, band.current_hi);
                 accu_timing_in_range(d.current_hi, band.current_lo, band.current_hi);
                 accu_timing_in_range(d.dp_lo, band.dp_lo, band.dp_hi);
@@ -632,10 +612,6 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
     struct placement_trial *const placement_trace = accu_trace_work(layout[crossing], sizeof layout[0]);
     placement_traces[crossing] = placement_trace;
     memset(placement_trace, 0, PLACEMENT_TRIALS * sizeof *placement_trace);
-    if (crossing) {
-        cross_retries = accu_trace_work(cross_retry_layout, sizeof cross_retry_layout);
-        memset(cross_retries, 0, sizeof cross_retry_layout);
-    }
     if (!prepare_opaque(result))
         return;
     if (crossing) {
@@ -646,6 +622,8 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
             return;
         }
     }
+    if (crossing)
+        accu_install_code(ACCU_SCRATCH(cross_poll), accu_cross_poll, sizeof accu_cross_poll);
     prepare_workspace(crossing ? ACCU_SCRATCH(opaque_cross_workspace) : accu_original_opaque);
     const struct opaque_layout *base = crossing ? &cross : &original;
 
@@ -665,8 +643,6 @@ __attribute__((cold)) static void opaque_placement(struct accu_result *result, b
         accu_timing_relative();
     if (!failure)
         failure = placement_timing_failures(placement_trace, crossing);
-    if (crossing)
-        data_cache_hit_writeback(cross_retries, sizeof cross_retries);
     accu_exact_scored(result, failure, UINT32_C(0xffffff00));
 }
 
@@ -724,16 +700,6 @@ static void emit_placements(unsigned id, struct text_chunk *chunk, rdp_text_line
                 const struct placement_trial *b = &placement_trace[placement_index(visit, h, config->control)];
                 emit_placement_delta(id, visit, a, b, chunk, emit);
             }
-    if (id == RDP_OPAQUE_CROSS_PLACEMENT_ID)
-        for (unsigned retry = 0; retry < CROSS_RETRIES; ++retry) {
-            const struct placement_retry *const r = &cross_retries[retry];
-            if (!r->attempted)
-                continue;
-            const char *const type = retry == CROSS_COLOR_RETRY ? "RDPPLACERETRYCOLOR" : "RDPPLACERETRY";
-            emit(chunk, "ACCU64/1 %s %u %x %u %u %u %u %u %u %u %u\n", type, id, r->failures,
-                 r->current[0].lo, r->current[0].hi, r->dp[0].lo, r->dp[0].hi,
-                 r->current[1].lo, r->current[1].hi, r->dp[1].lo, r->dp[1].hi);
-        }
 }
 
 static const unsigned device_placements[] = {0, MOVE_COLOR | MOVE_Z, MOVE_ALL, SHIFT_ALL};
