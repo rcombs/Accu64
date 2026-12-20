@@ -815,6 +815,50 @@ AA1 minus blank, dither-filter and dirty-minus-clean contrasts. The
 bands describe this fixed layout and phase.
 [Console qualification](qualification/memory.md#cached-byte-stores-under-aa-scanout)
 
+### VAA1 horizontal AA admission
+
+ID 2475 uses BVI1's progressive NTSC 320-wide RGBA16 configuration,
+`X_SCALE=512`, `Y_SCALE=1024`, origin `0x640000`, and the 198→200 launch
+edge. It compares closed H_START, AA0 and AA1. The opaque phase sweep
+uses BVI1's two-color CPU-prepared plane. The CPU demands physical
+`0x240000` or `0x680000`, with clean victims 8 KiB above each target.
+Both placements have the same page offset and D-cache indices. The
+near placement shares the framebuffer's 1 MiB address region and uses
+different 2 KiB pages. The placement comparison leaves the device and
+bank mapping open.
+
+The assembly sampler warms its fixed I-cache image and makes a deliberate
+uncached same-page read at target + `0x100` on the preceding line. It brackets
+that read and the beam edge separately. Then it measures a clean cached SB,
+LW at the same PC, or four consecutive clean SB allocations. Count stamps
+and loaded words stay in registers through the last demand. The timed body
+uses no stack, tag probes or trace writes. The guest verifies demand and
+victim data, final tags, scanout geometry, and quiet SP, DP, AI and PI.
+It records raw RI and pending MI outside the capture interval.
+
+Parameter `1` sweeps the line with reciprocal visits. Parameter `2`
+uses AA1 with identical RGBA16 bytes in both treatments. The RDP prepares
+full or incomplete coverage in rows 72–95 before scanout. Only the
+fractional left edge changes for each one-pixel-wide strip. A separate
+destructive CVR1-style blend after the timing verifies the two coverage
+states. The CPU-prepared opaque profile witnesses the color words and
+records the writing method.
+
+The grader checks the closed spans and selected signed contrasts only
+where the issue apertures intersect. The decoder includes the individual
+intervals, the first demand with a signed change greater than one Count,
+and the raw RI observations. A Count span around the store measures the
+allocation interlock, with writeback and data verification after the capture.
+[VR4300 User's Manual §§4.6.6–7 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=111)
+
+```sh
+# USB commands: RUN 2475 00000001, then RAW 2475
+python3 -B tools/scope_mailbox.py select accu64.z64 vaa1.z64 2475 00000001
+python3 -B tools/check_vi_aa_admission.py cold-a.bin --reference cold-b.bin --json phases.json
+```
+
+[Console qualification](qualification/memory.md#vaa1-horizontal-aa-admission)
+
 ### Cached zero-fill within one VI line
 
 ID 1470 keeps VI_ORIGIN, NTSC
