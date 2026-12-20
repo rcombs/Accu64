@@ -289,6 +289,13 @@ remaining eligible rows as unexpectedly skipped. For debugging, select the
 active overlay's section in `accu64.elf`. The ROM's symbol table covers the
 resident image.
 
+An overlay test's `emit` callback stays with its callable descriptor.
+The resident catalog records whether a test has a reporter. Detailed USB
+and optical output resolve the callback from the owning overlay at the
+point of use, after measurement and cleanup. Summary rows can be displayed
+from the saved result and catalog entry. Reporter callbacks consume the
+retained result data and must return before another overlay is loaded.
+
 ### Batch configuration
 
 The countdown runs the Default suite. Press B at startup to open the menu,
