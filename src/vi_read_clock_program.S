@@ -1,4 +1,4 @@
-#include "count_phase_gate.inc"
+#include "mmio_read_gate.inc"
     .set noreorder
     .set noat
 
@@ -11,30 +11,7 @@
     .globl \name
     .ent \name
 \name:
-    /* Warm the gate and complete body, then select the opening CPU
-       clock modulo six without an intervening stack or data access. */
-    la    $t8,.Lgate\@
-    la    $t9,.Lend\@
-1:  cache 0x14,0($t8)
-    addiu $t8,$t8,32
-    bne   $t8,$t9,1b
-     nop
-    sync
-    la    $t9,.Lbranch\@
-    b     .Lgate\@
-     nop
-    .p2align 5
-.Lgate\@:
-    accu_count_phase_jump
-    .p2align 5
-    nop
-    .rept 5
-    nop
-    .endr
-.Lbranch\@:
-    b     .Lbegin\@
-     nop
-.Lbegin\@:
+    mmio_read_gate .Lend\@
     mfc0  $t0,$9
     nop
     nop

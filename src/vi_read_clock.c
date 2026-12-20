@@ -128,6 +128,7 @@ static uint32_t measure(unsigned mode)
         trace->references[0][i] = reg(addresses[i]);
 
     uint32_t failure = 0;
+    const uint32_t origin = TICKS_READ();
     for (unsigned repeat = 0; repeat < REPEATS; ++repeat) {
         const bool reverse = repeat & 1;
         for (unsigned s = 0; s < SOURCES; ++s) {
@@ -137,7 +138,11 @@ static uint32_t measure(unsigned mode)
                 for (unsigned m = 0; m < MASKS; ++m) {
                     const unsigned mask = reverse ? MASKS - 1 - m : m;
                     struct sample *const sample = &trace->samples[repeat][source][schedule][mask];
+                    sample->start = origin;
                     probes[schedule][mask](addresses[source], SEED, sample, (repeat / 2) % 6);
+                    const struct sample *const first = &trace->samples[repeat][source][schedule][reverse ? MASKS - 1 : 0];
+                    if ((sample->start - origin) % 3 != (first->start - origin) % 3)
+                        failure |= BAD_COUNT;
                     const uint32_t expected = trace->references[0][source];
                     if ((mask & 1 ? !valid_word(source, sample->first, expected) : sample->first != SEED) ||
                         (mask & 2 ? !valid_word(source, sample->second, expected) : sample->second != SEED) ||

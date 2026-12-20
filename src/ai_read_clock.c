@@ -165,18 +165,24 @@ static unsigned measure(unsigned visit, unsigned mode)
     else if (!valid_state(s->before, mode == ACTIVE))
         failed = BAD_AUDIO;
     else {
+        const uint32_t origin = TICKS_READ();
         for (unsigned i = 0; i < REPEATS; ++i) {
+            const bool reverse = (i + visit) & 1;
+            const struct sample *const first = &s->samples[i][reverse ? ARMS - 1 : 0];
             for (unsigned j = 0; j < ARMS; ++j) {
-                const unsigned arm = (i + visit) & 1 ? ARMS - 1 - j : j;
+                const unsigned arm = reverse ? ARMS - 1 - j : j;
                 const unsigned phase = i % 6;
+                s->samples[i][arm].start = origin;
                 if (arm == ALU)
                     ai_read_alu(0, SEED, &s->samples[i][arm], phase);
                 else
                     ai_read_lw(addresses[arm], SEED, &s->samples[i][arm], phase);
+                if ((s->samples[i][arm].start - origin) % 3 != (first->start - origin) % 3)
+                    failed |= BAD_COUNT;
             }
         }
         snapshot(s->after);
-        failed = validate(s, mode == ACTIVE);
+        failed |= validate(s, mode == ACTIVE);
     }
     if (mode == ACTIVE) {
         if (drain_audio())
