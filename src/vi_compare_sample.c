@@ -401,6 +401,7 @@ done:
 #include "mi_mask_context.inc"
 #include "vi_posted_train.inc"
 #include "rcp_mixed_posting.inc"
+#include "vi_posted_ifetch.inc"
 
 static void run(struct accu_result *result)
 {
@@ -427,5 +428,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2462},
     {MPT_ID, "rcp.mixed-register-posting (CPU clocks)", mixed_posting,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2468},
+    {VIF_ID, "vi.posted-before-icache-refill (CPU clocks)", vi_posted_ifetch,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2469},
     {0},
 };
