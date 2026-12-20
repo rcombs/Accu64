@@ -4238,3 +4238,73 @@ passes cold Default and warm ALL with 1,438 rows and 257 expected
 skips in each batch. PCS1 adds the only new verdict. The reordered
 `2436 2463 2453 1599` replay passes all four timing rows. Host checks
 ran 181 tests with ten optional skips.
+
+## DPA1 posted word admission after a dirty victim
+
+Two independent direct SummerCart64 boots of the NTSC Expansion
+Pak cartridge pass all 336 visits of #2464. All three intervals
+agree on every matched opening. The final image preserves DSV1's
+posted-window PC at `0x801d02c8`. The original DSV1 parameter-1
+holdout passes all 140 visits on the same build. The Default row
+reports `TIMING_MATCH`, and the USB compact preflight takes
+154 ms. [Fixture and replay instructions](../memory.md#posted-word-admission-after-a-dirty-victim)
+
+The table shows what each additional store changes, in signed CPU
+clocks. Each comparison uses the same reciprocal pass, CPU phase
+and overlapping measured age since the RI bank edge. There are
+168 such adjacent-length pairs per boot. The allocating predecessor
+takes 46–47 clocks with either victim.
+
+| Word added | Clean admission | Clean successor | Dirty admission | Dirty successor |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | +3 | 0 | +16…+17 |
+| 2 | 0 | +16…+17 | 0 | +16…+17 |
+| 3 | 0 | +16…+17 | 0…+1 | +15…+17 |
+| 4 | 0 | +16…+17 | +2 | +14…+15 |
+| 5 | +1…+2 | +15 | +23 | −7…−6 |
+| 6 | +15…+16 | +1 | +15…+16 | 0…+2 |
+| 7 | +15…+16 | +1 | +15…+16 | 0…+2 |
+
+The fifth word adds 16–17 clocks in total in either condition.
+Two leading NOPs move 2 clocks from admission to the successor
+at both the four- and five-store dirty cuts, leaving the sum
+unchanged. Relative to each victim's own no-store arm, a dirty
+predecessor at five through seven adjacent words adds 24 clocks
+to admission and subtracts 10–11 from the successor compared
+with the clean predecessor. The raw Count stamps and VI and RI
+snapshots are retained for each visit. Physical predecessor
+openings are 543–546 Count beyond the upper end of the RI edge
+bracket, or 554–560 beyond its lower end. The VI phase varies with
+the empty vertical window and H_START at zero. The RCP grant
+phase remains unresolved.
+
+The Ares stack selected by lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+matches all 336 openings against each boot. Its first dirty-arm
+store adds 20 clocks at admission and removes 11 from the
+successor. Its fifth adds 1–2 at admission and zero at the
+successor. Across the exact matches, signed Ares-minus-console
+errors are −5…+20 clocks at admission and −75…+12 at the
+successor. Mupen completes all 336 visits with data and tag
+guards intact and a static RI bank bit. Its raw admission holds
+at eight clocks for every length, and the successor is 49 or 61
+clocks after a clean or dirty predecessor, respectively. These
+intervals lack hardware phase matches.
+
+The scoped ROM SHA-256 is
+`72c2c248b7efb54e5eceeaa14b22cee16df47ccb311926647bfde52afa15fb5e`.
+The two physical packet hashes are
+`0987c093d1448204fa8012dca2d46c5989ed7a900644dcced0f61bb0f6fbffc9`
+and `0200d7919d44ddd4df347940c16de46e354dd07f72c68e31b79de3d66952f4db`.
+The exact addressed request
+`ab99b70d65737079a7f2f66eadc0a0f2bc805055278304fb8367774a555ae460`,
+ROMs, ELF, native receipts and signed comparisons are preserved in
+`Accu64Validation/runs/72c2c248b7efb54e5eceeaa14b22cee16df47ccb311926647bfde52afa15fb5e/`.
+
+The unprofiled candidate ROM
+`78fd1d51f76304d0edc81ca3267dbaa8229286269ac883640235fc8f9276a37e`
+passes cold Default and warm ALL with 1,439 rows and 257 expected
+skips in each batch. DPA1 adds the only verdict change relative to
+the qualified main ROM. The reordered `2456 2464 2457 2455` replay
+passes all four timing rows. Host checks ran 181 tests with ten
+optional skips.
