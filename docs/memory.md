@@ -3602,6 +3602,58 @@ python3 -B tools/check_dcache_posted_admission.py --json dpa1.bin
 
 [Original-console qualification](qualification/memory.md#dpa1-posted-word-admission-after-a-dirty-victim)
 
+### Posted words and successor page placement
+
+**#2472 DPP1** crosses the successor and posted-store sink addresses at
+DPA1's warmed SW and Count PCs. The predecessor still allocates physical
+`0x4063f0` over a clean or dirty victim at `0x4023f0`. The second
+victim at `0x402400` is always dirty. Every successor maps to the same
+D-cache index.
+
+| Role | Physical address | Relation to the predecessor |
+| --- | --- | --- |
+| Original successor | `0x406400` | Same 2 KiB page |
+| Local successor | `0x408400` | Different page in the same 1 MiB region |
+| Remote successor | `0x606400` | Different region, same low address bits |
+| Original sink | `0x601dc0` | Different region |
+| Local sink | `0x407dc0` | Different page in the same region |
+
+The sink stays at the same cache index across placements. The worker
+primes the chosen sink in every visit, including the zero-store control.
+The signed sink interaction subtracts each sink's own zero-store
+control to account for that preparation. Physical regions describe
+the exercised addresses without assuming RDRAM bank wiring.
+
+The seven issue slots contain 0, 1, 3 or 5 adjacent uncached SWs and
+trailing NOPs. The video gate, RI anchor, I-cache prefill, register-only
+stamps, data and tag guards are shared with DPA1. The packet retains the
+three absolute CPU-clock intervals and their sum, with the Count stamps
+and RI brackets needed to compare each forward or reverse visit. The
+ROM scores the absolute spans and signed page, sink and dirty-victim
+effects after acquiring the visits. Default runs both orders at all
+six measured CPU phases.
+
+The VR4300 write buffer can admit an uncached word while the external
+transfer is pending. A dirty replacement also uses that buffer. The
+documented store-miss sequence and external write protocol motivate
+scoring admission separately from successor return. The request edges
+on the RDRAM bus remain unobserved in this test.
+[VR4300 User's Manual §4.9](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=120) ·
+[§11.3.2](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=281) ·
+[§12.6.3](https://hack64.net/docs/VR43XX.pdf#page=309) ·
+[DPH1 dirty refill and page handoff](cpu.md#dirty-refill-return-and-page-handoff)
+
+`RUN 2472` and `RAW 2472` select and export the 576-visit matrix.
+The cold mailbox can export the same matrix.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dpp1.z64 2472
+python3 -B tools/scope_mailbox.py extract mailbox.bin dpp1.bin --rom dpp1.z64
+python3 -B tools/check_dcache_posted_admission.py --json dpp1.bin
+```
+
+[Original-console qualification](qualification/memory.md#dpp1-posted-words-and-successor-page-placement)
+
 ## Mixed store allocations on a short record stream
 
 OMS1 (**#2430**) starts at physical `0x1bc120` and advances
