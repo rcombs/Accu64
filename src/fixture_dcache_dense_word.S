@@ -474,3 +474,5 @@ dsm_hit_words:
     sw      $a2,8($v1)
     sw      $a2,12($v1)
     .set pop
+
+#include "dcache_posted_admission_program.inc"

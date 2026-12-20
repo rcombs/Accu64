@@ -10,6 +10,7 @@
 #include "dcache_dense_word_ai.inc"
 #include "dcache_dense_word_origin.inc"
 #include "dcache_dirty_vertical.inc"
+#include "dcache_posted_admission.inc"
 #include "dcache_paired_store.inc"
 #include "dcache_primed_store.inc"
 
@@ -32,5 +33,7 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {ISP_ID, "cpu.dcache-primed-store (Count)", primed_store_default, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    ACCU_EXPANSION_TEST(DPA_ID, "cpu.posted-word-after-victim (CPU clocks)", dpa_test,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
     {0},
 };

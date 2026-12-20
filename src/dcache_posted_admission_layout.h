@@ -1,0 +1,19 @@
+#ifndef ACCU64_DCACHE_POSTED_ADMISSION_LAYOUT_H
+#define ACCU64_DCACHE_POSTED_ADMISSION_LAYOUT_H
+
+#define DPA_IMAGE_BYTES 0x500
+#define DPA_STORES 7
+#define DPA_RI_LIMIT 24000
+#define DPA_AGE 512
+#define DPA_POST_OFFSET 0x2c8
+
+#define DPA_PHASE 0
+#define DPA_DIRTY 4
+#define DPA_RI 8
+#define DPA_BEAM 32
+#define DPA_TAG 40
+#define DPA_STAMP 56
+#define DPA_SAVED_TAG 96
+#define DPA_WORK_BYTES 104
+
+#endif
