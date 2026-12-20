@@ -180,3 +180,8 @@
     .org accu_contention_load_matched + MIX_MATCHED_BYTES, 0
     .globl accu_contention_load_matched_end
 accu_contention_load_matched_end:
+
+    mixed_program accu_contention_load_matched_long, 1, 1
+    .org accu_contention_load_matched_long + MIX_MATCHED_BYTES, 0
+    .globl accu_contention_load_matched_long_end
+accu_contention_load_matched_long_end:

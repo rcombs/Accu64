@@ -44,6 +44,8 @@ An explicit `RUN <id>` always measures a fresh cohort.
 The VI-plus-AI group prepares AI_DRAM_ADDR in both arms and runs
 from the fixed mixed-device sampler address. Each pair brackets the
 same programmed offer age after the rising refresh BANK edge.
+The eight-coordinate SI group (#866–871) uses that same launch anchor
+with the long CPU load train. Its paired timing bounds are unchanged.
 
 ## Pre-integration N64 observations
 
