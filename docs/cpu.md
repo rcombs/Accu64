@@ -2561,6 +2561,49 @@ python3 -B tools/check_count_target_successor.py --json cts1.bin
 
 [Original-console qualification](qualification/cpu.md#cts1-delay-slot-count-and-the-successor-line)
 
+### Posted words before a demand I-cache refill
+
+**#2466 PWI1** runs 72 reciprocal visits on NTSC. Four fixed slots
+starting at `0x801a6220` issue zero, two or four uncached word stores
+to `0x001b3600`. The two-word arm keeps the first and last store PCs
+and fills the middle slots with NOPs. After a hot stack load, the
+warm `JAL` at `0x801a6238` stamps Count in its delay slot. Its target
+starts 16 bytes into a resident instruction line at `0x801a4400`.
+The target executes a hot stack load at +20 and a cached `SW` at +28.
+The closing Count triplet starts at +4 within the successor line at
+`0x801a4420`.
+
+The successor is prepared with a disjoint fill or displaced by a
+matching-index alias. The `SW` at +28 always targets `0x001b2a00`.
+That index contains either its own line or the clean or dirty
+conflicting line at `0x001b4a00`. Both stack reads use the warmed
+line at `0x801b1d00`. The worker keeps timestamps in registers
+through the close. It then checks code and data tags, uncached
+backing values, posted words, and surrounding guards. The RI edge
+bracket is taken after cache setup with normal refresh enabled.
+VI stops after crossing a field with an empty vertical window.
+
+The pre-slot and slot-to-close Count intervals show where additional
+time enters. The surrounding triplets recover elapsed CPU clocks.
+The ROM scores the absolute spans and the extra cold-successor cost
+after subtracting the same burst with the successor warm. Subtracting
+the zero-store refill cost gives the interaction for each data-cache
+state. Comparisons require the same Count half and overlapping RI
+opening ages. These measurements bound CPU-visible delay. Individual
+buffer drain and RDRAM grant times remain unresolved.
+[VR4300 User's Manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2–3, cache replacement](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Use `RUN 2466` and `RAW 2466`, or select the test for a cold mailbox boot.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pwi1.z64 2466
+python3 -B tools/check_posted_irefill.py pwi1.bin
+```
+
+[Original-console qualification](qualification/cpu.md#pwi1-posted-words-before-a-demand-i-cache-refill)
+
 ## COP1 signed-zero store use
 
 Default runs ZSU1 as part of **MUL.S independent-NOP x2** (#775) on NTSC
