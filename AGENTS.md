@@ -94,10 +94,16 @@ somewhere in the test setup, including Accu64's test or calibration, the
 launcher, the console hardware, or connected peripherals. Investigate even
 small deviations. Check input state, region and timing phase.
 
-Widen a timing bound only after reproducing the miss on original hardware
-with the pre-change code and the previous bounds. A human maintainer can
-explicitly approve an exception. Without a reproduction or that approval,
-identify and correct the cause of the miss.
+During first qualification of a new timing check, its draft bounds are
+provisional. The implementer may revise them from original-console evidence
+after investigating valid outliers and trying to control the variance.
+See [Calibrate a new timing check](docs/development.md#calibrate-a-new-timing-check).
+
+Widen an established timing bound only after reproducing the miss on
+original hardware with the pre-change code and the previous bounds.
+A human maintainer can explicitly approve an exception. Without a
+reproduction or that approval, identify and correct the cause of the miss.
+Apply the same rule to established checks in a fixture you extend.
 
 Emulator disagreement alone does not justify discarding an original-console
 measurement.

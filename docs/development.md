@@ -504,8 +504,8 @@ Restore the state the test changes, including pending faults or device
 activity it leaves behind. The same test must give the same pass or fail
 outcome on its own, on a rerun, and in a different batch order. If a timing
 verdict varies, check the starting state and timing phase. Follow the
-[calibration rules](../AGENTS.md#original-console-calibration) before
-widening a timing bound. Verify repeated and shuffled batches using the
+[calibration rules](../AGENTS.md#original-console-calibration) for draft
+and established bounds. Verify repeated and shuffled batches using the
 [console run procedure](#check-a-console-run).
 
 For every timing test, control the hardware and software state at the
@@ -518,6 +518,32 @@ under test.
 Bound polling loops and put timed instruction sequences in assembly.
 Include a control when ordinary CPU phase, a stale latch, or a competing
 bus master could explain the result.
+
+### Calibrate a new timing check
+
+Treat the first bounds as predictions to check on original hardware.
+When a valid visit falls outside them, retain the packet and find the
+earliest interval that differs from the closest passing visit. Change
+the suspected phase, setup, or competing activity deliberately on the
+next run to test whether it accounts for the variance. Revise provisional
+bounds as the evidence warrants and verify the resulting check on
+independent original-console runs.
+
+When valid visits cluster around substantially different timings, try
+to make each outcome occur on demand. For example, sweep the offer
+across the suspected service boundary, hold the other controls fixed,
+and record the actual offer and completion brackets. If the sweep
+identifies distinct regimes, select a repeatable opening for each and
+score them in separate arms.
+
+Expect setup and phase controls to account for most timing variance.
+Judge the remaining spread against the resolution of the measurement
+and the smallest difference the check needs to distinguish. Tests
+involving the VI or AI clocks can retain variation over long intervals
+or when the result depends on clock-cycle alignment. Use phase
+witnesses or deliberate sweeps to bound that variation where practical.
+Retain unresolved timing as an observation and score the independently
+qualified checks.
 
 ### Qualify phase-dependent checks
 
