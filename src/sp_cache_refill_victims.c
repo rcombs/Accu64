@@ -11,6 +11,7 @@
 #include "memory_map.h"
 #include "sp_cache_refill_single.inc"
 #include "sp_read_victims_refresh.inc"
+#include "sp_inpage_read_visibility.inc"
 
 
 static SV_LATE void victim_profile(struct accu_result *result)
@@ -38,6 +39,8 @@ ACCU_TEST_TABLE(accu_sp_cache_refill_victims_tests) = {
     ACCU_ON_DEMAND(ACCU_SP_CACHE_REFILL_VICTIMS, "sp.cache-refill-victims", victim_profile, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1498),
     {BVR_ID, "sp.read-victims-refresh-phase (Count)", bvr_test, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2474},
+    {BRV_ID, "sp.inpage-read-visibility (RSP slots)", brv_test, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2481},
 
     {0},
 };

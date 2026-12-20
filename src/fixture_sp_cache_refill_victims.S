@@ -7,6 +7,7 @@
 #define refill_program_offer accu_sp_cache_refill_victims_refill_program_offer
 #include "sp_cache_refill_work.inc"
 #include "sp_read_victims_refresh_program.inc"
+#include "sp_inpage_read_visibility_program.inc"
 
     /* Copied to a fixed, prewarmed CPU address for the single-victim scope.
        a0 is the access address, a1 the uncached record, a2 the deadline. */
