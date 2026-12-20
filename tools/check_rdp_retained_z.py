@@ -29,30 +29,38 @@ def signed(a, b):
     return a[0] - b[1], a[1] - b[0]
 
 
-def decode(raw):
+def alignment_geometry(shape, variant):
+    if shape >= len(SHAPES) or variant >= len(TREATMENTS):
+        raise ValueError("Invalid RZA1 treatment")
+    draws, color_shift, z_shift = TREATMENTS[variant]
+    return dict(shape="ABCD"[shape], footprint=SHAPES[shape], draws=draws,
+                color_shift=color_shift, z_shift=z_shift)
+
+
+def decode(raw, *, expected_magic=0x525a4131, geometry=alignment_geometry):
     (magic, version, profile, count, expected, flags, stride, code, live, dpc_list, texture, scan,
      color, depth, split, vi_control, vi_h, vi_v, vi_width, vi_x, vi_y, vi_hsync) = HEADER.unpack_from(raw)
-    if (magic, version, stride) != (0x525a4131, 1, ROW.size) or profile > 1:
-        raise ValueError("Unexpected RZA1 packet format")
+    if (magic, version, stride) != (expected_magic, 1, ROW.size) or profile > 1:
+        raise ValueError("Unexpected retained depth packet format")
     if count > expected or len(raw) != HEADER.size + count * ROW.size:
-        raise ValueError("Unexpected RZA1 visit count or truncated packet")
+        raise ValueError("Unexpected retained depth visit count or truncated packet")
     rows = []
     for w in ROW.iter_unpack(raw[HEADER.size:]):
         visit, shape, place, variant, observer, errors, color_addr, z_addr, cmd, prime = w[:10]
-        if not (visit < 2 and shape < len(SHAPES) and place < 2 and variant < len(TREATMENTS) and observer < 2):
-            raise ValueError("Invalid RZA1 treatment")
-        draws, color_shift, z_shift = TREATMENTS[variant]
+        if not (visit < 2 and place < 2 and observer < 2):
+            raise ValueError("Invalid retained depth treatment")
+        shape_data = geometry(shape, variant)
+        x = shape_data["footprint"][0]
         s = w[35:]
         edge, draw = s[6:8], s[17:19]
         below, positive = s[19:22], s[22:25]
         has_positive = s[25] and elapsed(positive[1], positive[0]) > 0
         event = (draw[0] if s[25] == 1 else below[0], positive[1]) if has_positive else None
-        rows.append(dict(
-            visit=visit, shape="ABCD"[shape], footprint=SHAPES[shape], place=("shared", "split")[place],
-            variant=variant, observer=("current", "irq")[observer], draws=draws,
-            color_shift=color_shift, z_shift=z_shift, flags=errors, color=color_addr, z=z_addr,
-            color_left_phase=(color_addr + SHAPES[shape][0] * 2) % 64,
-            z_left_phase=(z_addr + SHAPES[shape][0] * 2) % 64,
+        rows.append(shape_data | dict(
+            visit=visit, place=("shared", "split")[place],
+            variant=variant, observer=("current", "irq")[observer], flags=errors, color=color_addr, z=z_addr,
+            color_left_phase=(color_addr + x * 2) % 64,
+            z_left_phase=(z_addr + x * 2) % 64,
             command_hash=cmd, prime_hash=prime, color_hash=w[10], z_hash=w[11],
             painted_words=w[12], depth_words=w[13], anchor_color=w[14], anchor_z=w[15], guard_errors=w[16],
             pending=w[17], ack=w[18], status=w[19], final_current=w[20], final_end=w[21], final_start=w[22],

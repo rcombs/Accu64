@@ -1460,6 +1460,7 @@
     {"id": 2476, "name": "rdp.retained-z-alignment (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2477, "name": "rdp.loadblock-horizontal-phase [ppm]", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2478, "name": "pi.buffer-video-phase (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2479, "name": "cpu.posted-sixth-store-origin (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2479, "name": "cpu.posted-sixth-store-origin (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2480, "name": "rdp.retained-z-span-boundaries (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
