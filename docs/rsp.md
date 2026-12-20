@@ -2265,7 +2265,12 @@ and the parked arm's lower endpoint from the reading arm's upper
 endpoint. Every interval must intersect the listed band.
 The other bus conditions use the SP byte midpoint. The guest
 launch halfline is 192 and the measured
-CPU budget is 12,000 Count. Bit 25 in the result bitmap indicates
+CPU budget is 12,000 Count. For #1022, a single scratch routine
+warms the entire measurement path and output lines before the transition
+from halfline 190 to 192. It releases SP on that transition and gates the
+two cursor samples at +512 and +12,900 Count. The CPU window opens at
+the +768 gate. Each gate must be reached within four Count.
+Bit 25 in the result bitmap indicates
 the CPU contrast is outside its range, and bit 26 indicates the
 SP contrast is outside its range. Bits 0–23 contain the three
 arms’ structural checks in eight-bit groups. Bit 24 records a VI

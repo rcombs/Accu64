@@ -2,6 +2,8 @@
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 #include "rdp_test.h"
+#include "scratch_code.h"
+#include <stddef.h>
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
@@ -40,6 +42,15 @@ static bool dp_owned, sp_owned, vi_owned, dp_pending;
 
 extern uint32_t accu_cpu_rsp_uncached(volatile const uint32_t *, uint32_t *, uint32_t *);
 extern uint32_t accu_cpu_rsp_parked(void);
+
+extern const uint32_t accu_cpu_rsp_vi[], accu_cpu_rsp_vi_end[];
+typedef unsigned vi_window(struct bw_sample *, const void *, unsigned, void *);
+ACCU_SCRATCH_BEFORE(paced_scanout, cache_pressure_code);
+ACCU_SCRATCH_BEFORE(cache_pressure_code, rsp_progress_source);
+_Static_assert(sizeof(struct bw_edge) == 40 && offsetof(struct bw_edge, vi) == 24 &&
+               offsetof(struct bw_sample, elapsed) == 80 && offsetof(struct bw_sample, checksum) == 88 &&
+               sizeof(struct bw_sample) == 104 && PHASE == 192 && READ_IDLE == 2 && PARKED_DMA == 0,
+               "VI cursor sampler layout");
 
 static void restore(void)
 {
@@ -141,27 +152,39 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
     accu_dmem_bw_reset();
     if (renders)
         accu_dmem_bw_dp_reset();
-    if (!wait_line(PHASE - 2) || !wait_line(PHASE)) {
-        s->failed = 1;
-        return false;
+    if (context == VI_ONLY) {
+        void *const entry = ACCU_SCRATCH(cache_pressure_code);
+        const unsigned opening = ((vi_window *)entry)(s, UncachedAddr(cpu), arm, entry);
+        if (!opening) {
+            s->failed = 1;
+            return false;
+        }
+        if (s->before.lo - 512 > 4 || opening - 768 > 4 || s->after.lo - 12900 > 4)
+            s->failed |= 1u << 1;
+    } else {
+        if (!wait_line(PHASE - 2) || !wait_line(PHASE)) {
+            s->failed = 1;
+            return false;
+        }
+        if (renders) {
+            dpc[DPC_START] = v->start;
+            dma_barrier();
+            dp_pending = true;
+            dpc[DPC_END] = v->end;
+            dma_barrier();
+        }
+        uint32_t origin = TICKS_READ();
+        if (running)
+            accu_dmem_bw_start();
+        while ((uint32_t)(TICKS_READ() - origin) < 512) {}
+        s->before = edge(origin);
+        if (arm == PARKED_DMA)
+            s->elapsed = accu_cpu_rsp_parked();
+        else
+            s->loads = accu_cpu_rsp_uncached(UncachedAddr(cpu), &s->elapsed, &s->checksum);
+        s->after = edge(origin);
+
     }
-    if (renders) {
-        dpc[DPC_START] = v->start;
-        dma_barrier();
-        dp_pending = true;
-        dpc[DPC_END] = v->end;
-        dma_barrier();
-    }
-    uint32_t origin = TICKS_READ();
-    if (running)
-        accu_dmem_bw_start();
-    while ((uint32_t)(TICKS_READ() - origin) < 512) {}
-    s->before = edge(origin);
-    if (arm == PARKED_DMA)
-        s->elapsed = accu_cpu_rsp_parked();
-    else
-        s->loads = accu_cpu_rsp_uncached(UncachedAddr(cpu), &s->elapsed, &s->checksum);
-    s->after = edge(origin);
 
     if ((s->before.vi & 0x3feu) != PHASE ||
         (s->after.vi & 0x3feu) < PHASE + 4 || (s->after.vi & 0x3feu) > PHASE + 12)
@@ -282,6 +305,14 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
         return;
     }
 
+    if (context == VI_ONLY) {
+        const size_t size = (accu_cpu_rsp_vi_end - accu_cpu_rsp_vi) * sizeof(uint32_t);
+        if (size > ACCU_cache_pressure_code_BYTES) {
+            accu_exact(result, 1, 0);
+            return;
+        }
+        accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_cpu_rsp_vi, size);
+    }
     struct dmem_bw_video v;
     accu_dmem_bw_video(&v, context == VI_ONLY, context >= RDP_ONLY);
     for (unsigned i = 0; i < sizeof read_words / sizeof *read_words; ++i)
