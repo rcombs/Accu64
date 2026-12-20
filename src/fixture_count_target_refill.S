@@ -194,3 +194,4 @@ accu_ctr_hot_store:
     .set pop
 
 #include "count_target_successor_program.inc"
+#include "posted_irefill_program.inc"
