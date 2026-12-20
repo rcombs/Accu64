@@ -238,11 +238,13 @@ class TimingReferenceTests(unittest.TestCase):
                     contrasts.append(sum(visible[2:]) - sum(visible[:2]) -
                                      (sum(blank[2:]) - sum(blank[:2])))
                 self.assertEqual(len(contrasts), 4)
-                median = sum(sorted(contrasts)[1:3])
-                self.assertEqual(median, case["value"])
+                # The historical ROM exported the central pair. Verify
+                # provenance separately from the per-visit qualification.
+                self.assertEqual(sum(sorted(contrasts)[1:3]), case["value"])
                 lo, hi = self.paced[int(id)]
-                self.assertLessEqual(lo, median, (batch["command"], id))
-                self.assertLessEqual(median, hi, (batch["command"], id))
+                for visit, contrast in enumerate(contrasts):
+                    self.assertLessEqual(lo, 2 * contrast, (batch["command"], id, visit))
+                    self.assertLessEqual(2 * contrast, hi, (batch["command"], id, visit))
 
     def test_installed_ram_console_holdouts(self):
         fixture = json.loads((ROOT / "tests/fixtures/precise-timing.json").read_text())
