@@ -4442,6 +4442,66 @@ skips per batch. #2472 is the only verdict difference from current
 main. The reordered `2464 2472 2456 2455` replay also passes all
 four checks. Host checks ran 181 tests with ten optional skips.
 
+## DSO1 sixth posted word after a cached store
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots of the
+scored ROM passed all 576 visits each, with identical timing at all 576
+matched openings. Two calibration scouts gave the same measurements.
+The measured predecessor, first posted slot, and successor
+PCs are unchanged from DPA1. The predecessor opens 546…555 Count
+within the common RI-relative brackets. The cache-hit and NOP
+predecessors both take two CPU clocks and have identical admission
+and successor timings at every matched opening. The clean allocation
+takes 46–47 CPU clocks. The return of the single earlier uncached
+read is 493…509 Count before the predecessor.
+
+For the remote sink with its own page primed, the sixth store
+costs 15–17 clocks at admission relative to five stores. The successor
+is unchanged. Earlier turnover adds another 7–8 admission clocks and
+subtracts 7–8 successor clocks. The matched sum moves by at most one
+clock. The same shift occurs for the hit and NOP with the local sink.
+The local sink with a clean allocating predecessor already shows the
+shift with the sink page primed. Applying earlier turnover there
+preserves the observed sixth-store timing exactly.
+
+These values are signed 6-minus-5 differences in CPU clocks.
+
+| Predecessor | Sink and earlier read | Admission | Successor | Sum |
+| --- | --- | ---: | ---: | ---: |
+| Clean allocation | Remote, sink page | +15…+17 | 0 | +15…+17 |
+| Clean allocation | Remote, other page | +23…+24 | −8 | +15…+16 |
+| Clean allocation | Local, either page | +23…+24 | −8…−7 | +15…+17 |
+| Hit or NOP | Remote, sink page | +15…+17 | 0 | +15…+17 |
+| Hit or NOP | Local, sink page | +15…+17 | −1…0 | +15…+16 |
+| Hit or NOP | Remote or local, other page | +22…+24 | −8…−7 | +15…+17 |
+
+The archived PSW1 and MPT1 RDRAM SW visits add +24…+25 admission
+clocks at six stores over their own NOP trains. Archived DPA1's
+clean predecessor adds +17 clocks at the same length. DSO1 measures
++17…+18 with the remote sink page primed and +24…+25 across the
+shifted conditions, in a single fixed layout. Five stores give
++1…+2 in all DSO1 conditions. The seventh adds another 15–17
+clocks to the paired sum. The results constrain the split between
+admission and the ordered successor. The page or buffer state at
+each internal grant remains unobserved.
+
+The selected Ares under reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`
+matches every predecessor opening. Its earlier read returns 513…521
+Count before that opening, and all twelve treatments give the same
+15–17-clock sixth-store admission increment. Mupen completes the
+data and tag guards across all 576 visits and reports an invalid RI
+aperture because its BANK bit remains static. Its raw spans are
+retained separately.
+
+The two-phase compact profile passes all 192 visits on a separate
+cold boot and takes 157.695 ms from USB RUN to test end.
+The exact scoped ROM is
+`769630253186ea2bd3b1af6b4107ec122fe928e927c7044268f58d83e263217e`.
+The raw packets, signed comparisons and pinned native builds are
+retained under that ROM hash in Accu64Validation.
+[Fixture and decoder](../memory.md#sixth-posted-word-after-a-cached-store).
+
 ## VAA1 horizontal AA admission
 
 Two independent NTSC Expansion Pak direct-SummerCart64 boots pass all

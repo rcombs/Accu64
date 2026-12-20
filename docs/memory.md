@@ -3740,6 +3740,54 @@ python3 -B tools/check_dcache_posted_admission.py --json dpp1.bin
 
 [Original-console qualification](qualification/memory.md#dpp1-posted-words-and-successor-page-placement)
 
+### Sixth posted word after a cached store
+
+**#2479 DSO1** uses DPA1's predecessor and successor at
+`0x801d02bc` and `0x801d02ec`. The predecessor at physical
+`0x4063f0` can hit its prepared line, allocate over the clean
+`0x4023f0` victim, or be a same-slot NOP with the hit's cache
+preparation. An unchanged successor SW at `0x406400` replaces
+the dirty line at `0x402400`. The seven warmed slots from
+`0x801d02c8` contain right-aligned trains of 0, 5, 6 or 7
+uncached SWs. Nonempty trains share the final store PC.
+
+The sink is `0x601dc0` or `0x407dc0`. The local address is
+in the demand's 1 MiB region on a different 2 KiB page, matching
+DPP1's address contrast. After the RI edge and before the
+Count gate, one uncached LW primes the selected sink page or
+the next page in the same region at `0x6025c0` or `0x4085c0`.
+Both use the same load PC. The packet keeps its opening, return
+and data, along with the RI, VI and half-phase Count evidence for
+the timed sequence. The earlier read changes the requested page,
+and its survival until the burst is a measurement question.
+
+The observer keeps three register-only Count intervals and their
+sum, in CPU clocks. The sum excludes the two separating Count
+stamps. DSO1 pairs visits on the actual RI-relative opening and
+predecessor half phase. The decoder also keeps downstream phases
+and reports signed 6-minus-5 contrasts and the predecessor, sink
+and earlier-page interactions. Tag, backing, payload, guard and
+quiet-device checks follow the timed windows. The ROM restores
+the fixture's video and AI state.
+
+The six-phase parameter 1 visits all treatments in both orders.
+Default uses phases 0 and 3 with the same crossed treatments.
+The write-buffer and store-miss description motivates the
+separate admission and successor windows. CPU timestamps alone
+leave internal buffer occupancy unresolved.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280) ·
+[§§12.5.3–12.5.4](https://hack64.net/docs/VR43XX.pdf#page=304)
+
+```sh
+# USB: RUN 2479 00000001, then RAW 2479
+python3 -B tools/scope_mailbox.py select accu64.z64 dso1.z64 2479 1
+python3 -B tools/check_dcache_posted_origin.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Original-console qualification](qualification/memory.md#dso1-sixth-posted-word-after-a-cached-store)
+
 ## Mixed store allocations on a short record stream
 
 OMS1 (**#2430**) starts at physical `0x1bc120` and advances
