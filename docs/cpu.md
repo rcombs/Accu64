@@ -2048,10 +2048,10 @@ vector occupy disjoint I-cache indices while the timing code runs.
 
 The ROM checks the raw interrupt, ACK, return PC, cache residency,
 payload and live AI control. Cache preloading precedes SP release.
-Each primed worker must take 2,646 CPU clocks. Each eight-seed
-cold cohort scores a median at 3,733–3,734 CPU clocks for the same
-visit, audio state and launch window. The raw packet retains
-individual stalls. `tools/check_sp_resume.py` reports ACK-to-work,
+Each primed worker must take 2,646 CPU clocks. Both arms start with a writeback
+and invalidation of every input index. The CPU reads the uncached
+input alias before enabling the IRQ. Each cold seed must
+take 3,733–3,734 CPU clocks in both orders, audio states and windows. `tools/check_sp_resume.py` reports ACK-to-work,
 cold-minus-primed and queued-minus-idle measurements.
 
 ## D-cache index writeback and invalidate timing

@@ -1,7 +1,6 @@
 #include "accu64.h"
 #include "device_overlap.h"
 #include "probe_capture.h"
-#include "probe_timing.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 #include "sp_resume.h"
@@ -169,9 +168,11 @@ static bool idle_snapshot(uint32_t dest[4])
 static uint32_t measure(struct sample *r, uint32_t sr)
 {
     accu_sp_resume_park();
-    if (r->cold) {
-        data_cache_hit_invalidate(INPUT, SP_RESUME_LINES * 16);
-    } else {
+    /* A hit invalidate misses an unrelated dirty line in the same set. */
+    for (unsigned i = 0; i < SP_RESUME_LINES; ++i)
+        __asm__ volatile("cache 0x01,0(%0)" :: "r"(INPUT + 16 * i) : "memory");
+    __asm__ volatile("sync" ::: "memory");
+    if (!r->cold) {
         for (unsigned i = 0; i < SP_RESUME_LINES; ++i)
             (void)((volatile const uint32_t *)INPUT)[4 * i];
     }
@@ -206,6 +207,8 @@ static uint32_t measure(struct sample *r, uint32_t sr)
 
     r->ai_status = ai[3];
     r->ai_len = ai[1];
+    /* Prime the input page without filling a demand line. */
+    (void)*(volatile const uint32_t *)UncachedAddr(INPUT);
     *mask = 2;
     r->checksum = accu_sp_resume_work(&r->irq, (sr & ~0xff00u) | 0x401, sr, INPUT);
     r->returned = TICKS_READ();
@@ -261,7 +264,6 @@ static bool valid_timing(const struct sample *r)
 
 __attribute__((cold, noinline)) static bool score_timing(void)
 {
-    struct signed_window cold[VISITS][2][APERTURES][SEEDS] = {0};
     for (unsigned i = 0; i < trace.completed; ++i) {
         const struct sample *const r = &trace.arms[i];
         if (!valid_timing(r))
@@ -270,17 +272,10 @@ __attribute__((cold, noinline)) static bool score_timing(void)
             const uint32_t begin_half = r->irq.begin_phase - r->irq.begin;
             const uint32_t end_half = r->irq.end_phase - r->irq.end;
             const int32_t clocks = 2 * (r->irq.end - r->irq.begin) + end_half - begin_half;
-            cold[r->visit][r->audio][r->aperture][r->seed] = (struct signed_window){clocks, clocks};
+            if (!accu_timing_in_range(clocks, 3733, 3734))
+                return false;
         }
     }
-    /* Keep queued and idle AI, both openings and reciprocal visits separate.
-     * The usual cold return is repeatable even when individual arms stall. */
-    const struct signed_window usual_cold = {3733, 3734};
-    for (unsigned visit = 0; visit < VISITS; ++visit)
-        for (unsigned audio = 0; audio < 2; ++audio)
-            for (unsigned aperture = 0; aperture < APERTURES; ++aperture)
-                if (!accu_score_median_overlaps(cold[visit][audio][aperture], SEEDS, usual_cold))
-                    return false;
     return true;
 }
 
