@@ -233,13 +233,16 @@ static bool values(const struct row *r)
         r->work.value[2] == final && r->work.used == (PAR_XOR ^ (r->use ? final : 0));
 }
 
+static uint32_t phase_origin;
+
 static void sample(struct row *r, unsigned age, uint32_t address, const uint32_t *expected)
 {
     volatile uint32_t *const data = (void *)(PAR_DMA | 0xa0000000);
     data_cache_hit_writeback_invalidate((void *)((PAR_DMA | 0x80000000) - 16), PAR_BYTES + 32);
     for (int i = -4; i < PAR_BYTES / 4 + 4; ++i)
         data[i] = GUARD;
-    WORK = (struct work){.source = REPORT.source, .age = age, .address = address, .phase = r->phase};
+    WORK = (struct work){.source = REPORT.source, .age = age, .address = address, .phase = r->phase,
+                         .stamp = {phase_origin}};
 
     r->beam_before = vi[4];
     r->ri_before = *ri;
@@ -248,6 +251,7 @@ static void sample(struct row *r, unsigned age, uint32_t address, const uint32_t
         return;
     }
     r->work = WORK;
+    r->work.phase = phase_origin; /* Version 3 replaces the duplicate gate label. */
     r->beam_after = vi[4];
     r->ri_after = *ri;
     r->status_after = pi[REG_STATUS];
@@ -260,7 +264,7 @@ static void sample(struct row *r, unsigned age, uint32_t address, const uint32_t
     if (r->dram_after != PAR_DMA + PAR_BYTES || r->cart_after != REPORT.source + PAR_BYTES)
         r->flags |= BAD_VALUE;
     if (!accu_count_phase_cycles(r->work.stamp, &r->cycles) ||
-        2 * (r->work.stamp[2] % 3u) + (r->work.stamp[1] - r->work.stamp[0]) - 1 != r->phase ||
+        2 * ((r->work.stamp[2] - phase_origin) % 3u) + (r->work.stamp[1] - r->work.stamp[0]) - 1 != r->phase ||
         r->work.stamp[0] - r->work.ack.hi < age || r->work.stamp[0] - r->work.ack.hi > age + 96 ||
         r->work.raw.hi - r->work.offer.lo > PAR_LIMIT ||
         r->work.ack.lo - r->work.raw.hi > 32)
@@ -328,42 +332,30 @@ static __attribute__((noinline)) void score(struct accu_result *result)
         accu_timing_in_range(refresh_aligned(&REPORT.rows[i]) ? 0 : -1, 0, 0);
     for (unsigned kind = 0; kind < TARGETS; ++kind)
         for (unsigned phase = 0; phase < PHASES; ++phase) {
-            struct accu_result age_delta[USES][PASSES];
             for (unsigned age = 0; age < AGES; ++age) {
-                struct accu_result absolute[USES][PASSES], use_delta[PASSES], paired[USES][PASSES];
                 for (unsigned pass = 0; pass < PASSES; ++pass) {
                     const int32_t independent = cycles(pass, kind, 0, phase, age);
                     const int32_t dependent = cycles(pass, kind, 1, phase, age);
-                    accu_timing(&use_delta[pass], dependent - independent,
+                    accu_timing_in_range(dependent - independent,
                                 physical[kind].use, physical[kind].use);
                     for (unsigned use = 0; use < USES; ++use) {
                         const int32_t value = use ? dependent : independent;
                         const int32_t cost = use ? physical[kind].use : 0;
-                        accu_timing(&absolute[use][pass], value, physical[kind].lo + cost, physical[kind].hi + cost);
+                        accu_timing_in_range(value, physical[kind].lo + cost, physical[kind].hi + cost);
                         if (kind == TARGET_PI_CART || kind == TARGET_PI_DRAM) {
                             const unsigned other = kind == TARGET_PI_CART ? TARGET_PI_DRAM : TARGET_PI_STATUS;
-                            accu_timing(&paired[use][pass], value - cycles(pass, other, use, phase, age), 0, 0);
+                            accu_timing_in_range(value - cycles(pass, other, use, phase, age), 0, 0);
                         } else if (kind == TARGET_TRIPLE) {
                             const int32_t singles = cycles(pass, TARGET_PI_DRAM, 0, phase, age) +
                                 cycles(pass, TARGET_PI_CART, 0, phase, age) + cycles(pass, TARGET_PI_STATUS, use, phase, age)
                                 - 2 * cycles(pass, TARGET_DRY, 0, phase, age);
-                            accu_timing(&paired[use][pass], value - singles, -2, 2);
+                            accu_timing_in_range(value - singles, -2, 2);
                         }
                         if (!age)
-                            accu_timing(&age_delta[use][pass], value - cycles(pass, kind, use, phase, 1), 0, 0);
+                            accu_timing_in_range(value - cycles(pass, kind, use, phase, 1), 0, 0);
                     }
                 }
-                /* Four reciprocal visits keep the phase-specific pass
-                   band and the isolated longer physical sample visible. */
-                accu_timing_require(use_delta, PASSES, 3);
-                for (unsigned use = 0; use < USES; ++use) {
-                    accu_timing_require(absolute[use], PASSES, 3);
-                    if (kind == TARGET_PI_CART || kind == TARGET_PI_DRAM || kind == TARGET_TRIPLE)
-                        accu_timing_require(paired[use], PASSES, 3);
-                }
             }
-            for (unsigned use = 0; use < USES; ++use)
-                accu_timing_require(age_delta[use], PASSES, 3);
         }
     accu_exact(result, REPORT.done, VISITS);
 }
@@ -372,7 +364,8 @@ static void pi_report_begin(uint32_t magic, unsigned expected, uintptr_t offer, 
 {
     memset(&REPORT, 0, offsetof(struct packet, rows));
     REPORT.magic = magic;
-    REPORT.version = 2;
+    REPORT.version = 3;
+    phase_origin = TICKS_READ();
     REPORT.expected = expected;
     REPORT.stride = sizeof(struct row);
     REPORT.runner = PAR_CODE;

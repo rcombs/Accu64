@@ -118,10 +118,8 @@ static int32_t prp_clocks(const struct prp_plan *p, unsigned phase)
 
 static unsigned prp_bus_phase(const struct row *r, unsigned origin)
 {
-    /* COUNT wraps, while the three-cycle bus phase continues. The
-       whole capture is short enough to cross at most one wrap. */
-    const bool wrapped = r->work.stamp[2] < REPORT.rows[0].work.stamp[2];
-    return (r->phase + origin + 2 * wrapped) % 3;
+    /* All six phase labels use the same free-running Count origin. */
+    return (r->phase + origin) % 3;
 }
 
 static unsigned prp_find_origin(void)
@@ -139,7 +137,7 @@ static unsigned prp_find_origin(void)
                 if (prp_anchored(r) && (int32_t)r->cycles == prp_clocks(&single, prp_bus_phase(r, origin)))
                     ++matches;
             }
-            phases += matches >= 3;
+            phases += matches == PASSES;
         }
         if (phases == PHASES)
             return origin;
@@ -152,39 +150,28 @@ static bool prp_score(void)
     const unsigned origin = prp_find_origin();
     if (origin == 3)
         return false;
-    bool matched = true;
     for (unsigned cell = 0; cell < PRP_CASES; ++cell)
         for (unsigned phase = 0; phase < PHASES; ++phase) {
-            struct accu_result absolute[PASSES], increment[PASSES];
             const struct prp_plan p = prp_plan(cell);
             const bool compare_head = cell >= PRP_PAIR || cell == PRP_TRIPLE;
             const unsigned lead_cell = PRP_HEAD + p.reg[0] - TARGET_PI_DRAM;
             const struct prp_plan lead = {{p.reg[0], 0, 0}, 0};
-            unsigned n = 0, pairs = 0;
             for (unsigned pass = 0; pass < PASSES; ++pass) {
                 const struct row *const r = prp_row(pass, cell, phase);
                 if (!prp_anchored(r))
-                    continue;
+                    return false;
                 const int32_t full = prp_clocks(&p, prp_bus_phase(r, origin));
-                accu_timing(&absolute[n++], r->cycles, full, full);
+                accu_timing_in_range(r->cycles, full, full);
                 if (compare_head) {
                     const struct row *const first = prp_row(pass, lead_cell, phase);
-                    if (prp_anchored(first)) {
-                        const int32_t second = full - prp_clocks(&lead, prp_bus_phase(first, origin));
-                        accu_timing(&increment[pairs++], (int32_t)r->cycles - (int32_t)first->cycles,
-                                    second, second);
-                    }
+                    if (!prp_anchored(first))
+                        return false;
+                    const int32_t second = full - prp_clocks(&lead, prp_bus_phase(first, origin));
+                    accu_timing_in_range((int32_t)r->cycles - (int32_t)first->cycles, second, second);
                 }
             }
-            if (n >= 3 && (!compare_head || pairs >= 3)) {
-                accu_timing_require(absolute, n, 3);
-                if (compare_head)
-                    accu_timing_require(increment, pairs, 3);
-            } else {
-                matched = false;
-            }
         }
-    return matched;
+    return true;
 }
 
 static void pi_register_pairs(struct accu_result *result)

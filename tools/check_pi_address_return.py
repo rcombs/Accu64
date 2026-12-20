@@ -43,9 +43,9 @@ def decode(data):
         raise ValueError("truncated PAR1 header")
     (magic, version, count, expected, flags, stride, runner, offer, ack, body,
      source, dest, size, control, h_start, v_start, width, *trailer) = HEADER.unpack_from(data)
-    row_type = PHASE_ROW if version == 2 else ROW
+    row_type = PHASE_ROW if version >= 2 else ROW
     pairs = IDS.get(magic) == 2442
-    if magic not in IDS or version not in (1, 2) or (pairs and version != 2) or stride != row_type.size:
+    if magic not in IDS or version not in (1, 2, 3) or (pairs and version < 2) or stride != row_type.size:
         raise ValueError("unrecognized PI register timing packet")
     if mailbox_id is not None and IDS[magic] != mailbox_id:
         raise ValueError("mailbox ID does not match packet")
@@ -58,7 +58,8 @@ def decode(data):
         stamps = raw[:6]
         open_half = diff(stamps[1], stamps[0]) - 1
         close_half = diff(stamps[4], stamps[3]) - 1
-        open_phase = (2 * (stamps[2] % 3)) + open_half
+        origin = gate if version == 3 else 0
+        open_phase = 2 * (diff(stamps[2], origin) % 3) + open_half
         offer_stamps, raw_stamps, ack_stamps = raw[6:8], raw[8:10], raw[10:12]
         if kind >= len(CASES if pairs else NAMES):
             raise ValueError(f"invalid PI treatment {kind}")
@@ -74,7 +75,7 @@ def decode(data):
         sample = dict(visit=visit, kind=label, use=bool(use) and not pairs, phase=phase, flags=bad,
                          cycles=cycles, beam=(beam_lo, beam_hi), ri=(ri_lo, ri_hi),
                          status_after=status_after, mi_after=mi_after, dram_after=dram_after,
-                         cart_after=cart_after, cart=cart, age=age, target=target, gate=gate,
+                         cart_after=cart_after, cart=cart, age=age, target=target, gate=phase if version == 3 else gate, origin=origin,
                          stamps=stamps, open_half=open_half, close_half=close_half,
                          open_phase=open_phase, first_lw_phase=first_lw_phase,
                          offer=offer_stamps, raw=raw_stamps, ack=ack_stamps,
@@ -83,7 +84,7 @@ def decode(data):
         if pairs:
             sample.update(case=kind, first=first, second=second, slot=slot,
                           gap=slot - 1 if form == "pair" else None)
-        if version == 2:
+        if version >= 2:
             refresh_edge, refresh_phase = raw[17:19]
             sample.update(refresh_edge=refresh_edge, refresh_phase=refresh_phase,
                           refresh_to_offer=diff(offer_stamps[0], refresh_edge))

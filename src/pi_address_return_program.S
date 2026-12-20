@@ -79,7 +79,7 @@
     ori     $v1,$zero,PAR_SEED
     ori     $t2,$zero,PAR_SEED
     ori     $t1,$zero,PAR_XOR
-    accu_count_phase_jump
+    accu_count_phase_jump $a0
 
 .Lrunway\@:
     .rept 5
@@ -164,9 +164,10 @@
     sltiu   $t6,$t6,PAR_RI_LIMIT
     bnez    $t6,.Lrefresh_poll\@
      move   $t6,$t7
-    b       \offer
-     mfc0   $s1,$9
+    b       .Lexit\@
+     ori    $v0,$zero,1
 .Lrefresh_edge\@:
+    lw      $a0,PAR_STAMPS($s0)   /* Cohort origin, before the ACK gate. */
     sw      $t8,PAR_RI_EDGE($s0)
     sw      $t7,PAR_RI_PHASE($s0)
     addiu   $t9,$t8,PAR_RI_AGE
