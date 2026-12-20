@@ -3,7 +3,8 @@ enum {
     PDV_FULL = 1, PDV_ORIGINS = 2, PDV_WINDOWS = 2, PDV_VISITS = 2,
     PDV_DELIVERY_MODES = 2, PDV_TRAINS = PDV_VISITS * PDV_ORIGINS * PDV_WINDOWS * PDV_DELIVERY_MODES,
     PDV_NEAR = 0x1a4400, PDV_FAR = 0x4a4400, PDV_SCREEN_BYTES = WIDTH * HEIGHT * 2,
-    PDV_NEUTRAL_LINE = 520, PDV_SETUP_LINE = 522, PDV_DWELL_TOLERANCE = 32,
+    PDV_NEUTRAL_LINE = 520, PDV_COMPACT_NEUTRAL_LINE = 512,
+    PDV_SETUP_LINE = 522, PDV_DWELL_TOLERANCE = 32,
 };
 
 static const uint32_t pdv_origins[PDV_ORIGINS] PDT_DATA = {PDV_NEAR, PDV_FAR};
@@ -86,11 +87,11 @@ static PDT_CODE bool pdv_setting(struct pdv_setting *s, uint32_t origin, uint32_
 
 static PDT_CODE bool pdv_window(struct pdv_row *r, bool full)
 {
-    /* The full comparison settles on the selected origin for one
-       empty field. Default settles for one line in vertical blank.
-       Both program the treatment at 522 and retain the PDT1 gate. */
+    /* Settle for five lines in compact mode and for an empty field in
+       the full scope. Both program treatment at 522. */
     const uint32_t origin = pdv_origins[r->placement], vertical = pdv_windows[r->window];
-    if (!pdv_setting(&r->neutral, origin, pdv_windows[1], PDV_NEUTRAL_LINE))
+    const unsigned neutral_line = full ? PDV_NEUTRAL_LINE : PDV_COMPACT_NEUTRAL_LINE;
+    if (!pdv_setting(&r->neutral, origin, pdv_windows[1], neutral_line))
         return false;
     if (full && (!wait_line(PDV_SETUP_LINE) || !wait_line(0)))
         return false;
@@ -176,7 +177,7 @@ static PDT_CODE void pdv_grade(struct accu_result *result, struct pdv_packet *p)
         ACCU_TIMING_WINDOW(pdt_subtract(a->time.blocks[0].issue, r->setup.write),
                            (struct pdt_band){315900, 316500});
         ACCU_TIMING_WINDOW(pdt_subtract(r->setup.write, r->neutral.write),
-                           p->full ? (struct pdt_band){786350, 786650} : (struct pdt_band){2860, 3110});
+                           p->full ? (struct pdt_band){786350, 786650} : (struct pdt_band){14750, 15000});
         for (unsigned j = 0; j < PDT_CHUNKS; ++j) {
             const struct pdt_block *const b = &a->time.blocks[j];
             const struct bracket resume = {b->resume, b->resume};
@@ -216,7 +217,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     const unsigned visits = full ? PDV_VISITS : 1, modes = full ? PDV_DELIVERY_MODES : 1;
     const unsigned cells = modes * PDV_ORIGINS * PDV_WINDOWS;
     struct pdv_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct pdv_packet){.magic = PDV_MAGIC, .version = 2, .full = full,
+    *p = (struct pdv_packet){.magic = PDV_MAGIC, .version = 3, .full = full,
         .expected = visits * cells, .stride = sizeof(struct pdv_row)};
     memcpy(p->origins, pdv_origins, sizeof pdv_origins);
     const size_t gate_bytes = (uintptr_t)pdv_gate_end - (uintptr_t)pdv_gate;

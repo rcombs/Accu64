@@ -2329,10 +2329,10 @@ and `0x4a4400`, in Expansion Pak memory. They have identical low
 geometry runs throughout.
 
 A separate warmed setup routine brackets the VI edge and register
-writes. The origin is installed at halfline 520 with the vertical
-window empty. The treatment window is programmed at halfline 522
-after one empty field in the full scope. Default uses the same
-setup and launch gates with one empty line in vertical blank.
+writes. The full scope installs the origin at halfline 520 with the
+vertical window empty and programs treatment at halfline 522 after
+one empty field. Default installs the origin at halfline 512, five
+lines before the same treatment gate at 522.
 The original worker opens the first WR_LEN offer after halfline
 208. The ROM checks the first-offer overlap and allows up to 32
 Count of measured dwell separation across the four arms, reflecting

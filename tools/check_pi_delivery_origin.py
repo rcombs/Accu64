@@ -51,8 +51,8 @@ def decode(raw):
     w = HEADER.unpack_from(raw)
     packet = dict(zip(HEADER_FIELDS, w[:19], strict=True))
     visits = list(schedule(packet["full"]))
-    if ((packet["magic"], packet["version"], packet["expected"], packet["stride"])
-            != (MAGIC, 2, len(visits), ROW.size) or packet["full"] not in (0, 1)
+    if ((packet["magic"], packet["expected"], packet["stride"])
+            != (MAGIC, len(visits), ROW.size) or packet["version"] not in (2, 3) or packet["full"] not in (0, 1)
             or packet["complete"] > packet["expected"] or len(raw) != HEADER.size + packet["complete"] * ROW.size
             or (box and box["parameter"] != packet["full"])):
         raise ValueError("incorrect PDV1 header or schedule length")
@@ -83,10 +83,11 @@ def check(p, timing=False):
     if (p["origins"] != ORIGINS or p["domain"] != (0x40, 0x12, 7, 3) or p["dest"] != 0x1E8800
             or p["screen_hashes"][0] != p["screen_hashes"][1]):
         raise ValueError("unexpected PDV1 origin, destination or domain")
+    neutral_line = 512 if p["version"] == 3 and not p["full"] else 520
     for r in p["rows"]:
         a = r["train"]
         if (a["flags"] or a["complete"] != 4 or a["beam"] != 208 or r["setup_beam"] & 0x3fe != 522
-                or r["neutral_beam"] & 0x3fe != 520 or r["origin_before"] != ORIGINS[r["placement"]]
+                or r["neutral_beam"] & 0x3fe != neutral_line or r["origin_before"] != ORIGINS[r["placement"]]
                 or r["vertical_before"] != WINDOWS[r["window"]] or r["origin_before"] != r["origin_after"]
                 or r["vertical_before"] != r["vertical_after"] or a["source"] != p["source"]):
             raise ValueError(f"incorrect PDV1 train {r['sequence']}")
