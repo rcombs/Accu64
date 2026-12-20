@@ -243,9 +243,12 @@ static unsigned measure(volatile struct trial *r, bool visible, unsigned window,
     /* The runner consumes these two inputs before replacing the slots
        with the actual selector stamp and the visit count. */
     r->work.selector_count = phase_origin;
-    /* The gate targets the third Count stamp, eight CPU clocks
-       beyond its first. Here the selector uses the first stamp. */
-    r->work.attempts = accu_count_phase_relative((phase + 2) % PHASES, phase_origin);
+    /* The phase gate targets a third stamp eight CPU clocks after
+       the selector. On the second half, MFC0 retires one Count
+       ahead of the forwarded value used to identify that half.
+       Compensate for that tick when targeting the retired stamp. */
+    const unsigned gate_phase = (phase + 2 - 2 * (phase & 1)) % PHASES;
+    r->work.attempts = accu_count_phase_relative(gate_phase, phase_origin);
     ((hit_runner *)HIT_GATE)(&r->work, left, right, mask);
     const unsigned selector_half = r->work.selector_tag;
     r->work.selector_tag = (r->work.selector_count % 3) | (selector_half << 8);
