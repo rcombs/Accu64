@@ -1,0 +1,21 @@
+#ifndef ACCU64_PI_DRAIN_LAYOUT_H
+#define ACCU64_PI_DRAIN_LAYOUT_H
+
+#define PBD_CODE_BYTES     0x300
+#define PBD_STACK_TOP      0x640
+#define PBD_LENGTH         0
+#define PBD_PRIME          4
+#define PBD_TAP_AGE        8
+#define PBD_TAP_ADDR       12
+#define PBD_RI             16
+#define PBD_PRIME_LO       20
+#define PBD_PRIME_HI       24
+#define PBD_PRIME_DATA     28
+#define PBD_PHASE          32
+#define PBD_ISSUE_HI       44
+#define PBD_TAP            48
+#define PBD_RAW            60
+#define PBD_CAUSE          68
+#define PBD_CLOCK_BYTES    72
+
+#endif

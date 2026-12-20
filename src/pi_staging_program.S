@@ -103,3 +103,140 @@ accu_pi_stage_tap:
      addiu $sp,$sp,64
     .balign 32
 accu_pi_stage_end:
+
+#include "pi_drain_layout.h"
+#include "count_phase_gate.inc"
+
+    .balign 32
+    .globl pbd_runner, pbd_offer, pbd_poll, pbd_cause_tap, pbd_cursor_tap
+pbd_runner:
+    /* a0 = fixed scratch, a1 = cached image base. Every memory operand
+       after the page prime and before the exit is either the WR_LEN
+       store or the selected one-shot register read. */
+    move    $t0,$sp
+    addiu   $sp,$a0,PBD_STACK_TOP-80
+    sd      $t0,0($sp)
+    sd      $s0,8($sp)
+    sd      $s1,16($sp)
+    sd      $s2,24($sp)
+    sd      $s3,32($sp)
+    sd      $s4,40($sp)
+    sd      $s5,48($sp)
+    sd      $s6,56($sp)
+    sd      $s7,64($sp)
+    sd      $fp,72($sp)
+    move    $s0,$a0
+    move    $t0,$a1
+    addiu   $t1,$a1,PBD_CODE_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    lw      $a2,PBD_LENGTH($s0)
+    lw      $t1,PBD_PRIME($s0)
+    lw      $s1,PBD_TAP_AGE($s0)
+    lw      $s2,PBD_TAP_ADDR($s0)
+    addiu   $t9,$a1,.Lpbd_pad-pbd_runner+20
+    lui     $v1,0xa460
+    lui     $t0,0xa470
+    lw      $s7,16($t0)
+    mfc0    $fp,$9
+    lw      $s6,0($t1)
+    xor     $s6,$s6,$zero
+    mfc0    $s5,$9
+    move    $a3,$zero
+    accu_count_phase_jump
+.Lpbd_pad:
+    .rept 5
+    nop
+    .endr
+    b       .Lpbd_launch
+     nop
+.Lpbd_launch:
+    /* Count is half-rate (VR4300 User's Manual §6.3.3). This
+       triplet recovers the actual CPU half at the opening stamp. */
+    mfc0    $a0,$9
+    nop
+    nop
+    mfc0    $a1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $s3,$9
+pbd_offer:
+    sw      $a2,12($v1)
+    sync
+    mfc0    $s4,$9
+
+    move    $a3,$s3
+    lui     $t0,1
+    addu    $a2,$s4,$t0
+    move    $t5,$zero
+    move    $t6,$zero
+    beqz    $s1,pbd_poll
+     move   $t7,$zero
+    addu    $s1,$s1,$s4
+2:  mfc0    $t0,$9
+    subu    $t0,$t0,$s1
+    bltz    $t0,2b
+     nop
+    beqz    $s2,3f
+     nop
+    mfc0    $t5,$9
+pbd_cursor_tap:
+    lw      $t6,0($s2)
+    xor     $t6,$t6,$zero
+    mfc0    $t7,$9
+    b       pbd_poll
+     nop
+3:  mfc0    $t5,$9
+pbd_cause_tap:
+    mfc0    $t6,$13
+    mfc0    $t7,$9
+    andi    $t0,$t6,0x400
+    bnez    $t0,4f
+     move   $v0,$t6
+    b       pbd_poll
+     move   $a3,$t5
+4:  move    $t2,$t7
+    b       5f
+     nop
+
+    .balign 32
+pbd_poll:
+    mfc0    $t1,$9
+    mfc0    $v0,$13
+    mfc0    $t2,$9
+    andi    $t0,$v0,0x400
+    bnez    $t0,5f
+     subu   $t0,$t2,$a2
+    bltz    $t0,pbd_poll
+     move   $a3,$t1
+5:  sw      $s7,PBD_RI($s0)
+    sw      $fp,PBD_PRIME_LO($s0)
+    sw      $s5,PBD_PRIME_HI($s0)
+    sw      $s6,PBD_PRIME_DATA($s0)
+    sw      $a0,PBD_PHASE($s0)
+    sw      $a1,PBD_PHASE+4($s0)
+    sw      $s3,PBD_PHASE+8($s0)
+    sw      $s4,PBD_ISSUE_HI($s0)
+    sw      $t5,PBD_TAP($s0)
+    sw      $t6,PBD_TAP+4($s0)
+    sw      $t7,PBD_TAP+8($s0)
+    sw      $a3,PBD_RAW($s0)
+    sw      $t2,PBD_RAW+4($s0)
+    sw      $v0,PBD_CAUSE($s0)
+    ld      $t0,0($sp)
+    ld      $s0,8($sp)
+    ld      $s1,16($sp)
+    ld      $s2,24($sp)
+    ld      $s3,32($sp)
+    ld      $s4,40($sp)
+    ld      $s5,48($sp)
+    ld      $s6,56($sp)
+    ld      $s7,64($sp)
+    ld      $fp,72($sp)
+    jr      $ra
+     move   $sp,$t0
+    .org pbd_runner + PBD_CODE_BYTES
