@@ -647,6 +647,56 @@ python3 -B tools/check_icache_index_timing.py 1524.bin > decoded.json
 
 [Qualification](qualification/cpu.md#i-cache-index-invalidate-timing)
 
+### Sequential restart after Index Invalidate I
+
+**#2473 IRP1** times a single Index Invalidate I in a warmed helper at
+physical `0x1a0400`. The CACHE occupies byte offset 12, 20, 24 or 28.
+At each offset the same instruction selects its own index or the
+warmed disjoint index at `0x1a0440`. An ALU instruction in that slot
+provides the sham. The fallthrough line at `0x1a0420` stays hot and
+contains the return. The runner reads raw TagLo for all three indices
+before entering and immediately after the closing timestamp.
+
+The last deliberate data read is an uncached LW at `0x1a0500` or
+`0x1a0d00`, at the same offset in two 2 KiB pages within one 1 MiB
+region. Its value and Count bracket are retained. The warmed runner
+anchors the prime about 545 Count after a rising RI bank observation
+and confirms the bank stayed the same through the measurement. It
+records both Count halves around the cached helper alongside VI
+and RI observations. The enabled NTSC fixture keeps H_START zero
+with the normal vertical window. After an empty field the stopped
+control repeats the offset-12 and offset-28 arms. No DMA is active.
+
+At offset 12 the enabled fixture also compares a cached and an
+uncached ERET at physical `0x1a0c9c`, in the other prime's page.
+Both aliases return to the same hot continuation before calling the
+helper. CPU interrupts stay masked and the runner restores EPC.
+ERET has no delay slot, so the uncached path executes one opcode.
+The mirror's independent Count bracket includes the redirect and
+CPU response. The helper's separate bracket measures sequential
+restart after the redirect.
+
+The manual defines indexed invalidation and nonfilling tag reads,
+and describes a full sequential refill before instruction restart.
+The number of already fetched successors at CACHE retirement is
+the measured behavior here. The ROM grades timing and the resulting
+tag state. Default runs both reciprocal visits at two prime phases.
+Parameter 1 visits all six phases. The decoder keeps signed timing
+differences at matching CPU opening phase and overlapping RI age.
+[VR4300 User's Manual §11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282) ·
+[CACHE](https://hack64.net/docs/VR43XX.pdf#page=404) ·
+[ERET](https://hack64.net/docs/VR43XX.pdf#page=434)
+
+`RUN 2473 00000001` and `RAW 2473` export all 576 visits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 irp1.z64 2473 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin irp1.bin --rom irp1.z64
+python3 -B tools/check_icache_index_restart.py --json irp1.bin
+```
+
+[Original-console qualification](qualification/cpu.md#irp1-sequential-i-cache-index-restart-and-page-history)
+
 ## D-cache maintenance timing
 
 Default #2423 (DMT1) measures `CACHE 0x11` (Hit Invalidate D) and
