@@ -11,6 +11,10 @@ enum { DPA_PREDECESSOR, DPA_ADMISSION, DPA_SUCCESSOR, DPA_INTERVALS };
 struct dpa_work {
     uint32_t phase, dirty, ri[6], beam[2], tags[4], stamp[10], saved_tag[2];
 };
+struct dpa_live {
+    struct dpa_work sample;
+    uint32_t sink;
+};
 struct dpa_row {
     uint32_t visit, words, lead, dirty, phase, flags, mi_before, mi_after;
     struct dpa_work work;
@@ -23,17 +27,17 @@ struct dpa_packet {
     struct dpa_row rows[DPA_ROWS];
 };
 
-#define DPA_WORK (*(struct dpa_work *)ACCU_SCRATCH(cop1_zero_live))
+#define DPA_LIVE (*(struct dpa_live *)ACCU_SCRATCH(cop1_zero_live))
 #define DPA_PACKET (*(struct dpa_packet *)ACCU_SCRATCH(probe_packet))
 
-_Static_assert(sizeof DPA_WORK == DPA_WORK_BYTES && offsetof(struct dpa_work, stamp) == DPA_STAMP &&
+_Static_assert(offsetof(struct dpa_live, sink) == DPA_SINK_PTR && offsetof(struct dpa_work, stamp) == DPA_STAMP &&
                offsetof(struct dpa_work, tags) == DPA_TAG && offsetof(struct dpa_work, ri) == DPA_RI &&
                offsetof(struct dpa_work, saved_tag) == DPA_SAVED_TAG && sizeof(struct dpa_row) == 192 &&
                offsetof(struct dpa_packet, rows) == 120 && sizeof DPA_PACKET <= ACCU_probe_packet_BYTES,
                "DPA1 register trace and packet layout");
-_Static_assert(sizeof DPA_WORK <= ACCU_cop1_zero_live_BYTES && DPA_IMAGE_BYTES <= ACCU_cache_probe_arena_BYTES &&
+_Static_assert(sizeof DPA_LIVE <= ACCU_cop1_zero_live_BYTES && DPA_IMAGE_BYTES <= ACCU_cache_probe_arena_BYTES &&
                (DPA_TRAIN_OFFSET + 32) <= (ACCU_cop1_zero_live_OFFSET & 0x1fff) &&
-               (ACCU_cop1_zero_live_OFFSET & 0x1fff) + sizeof DPA_WORK <= (DSV_SINK_PHYS & 0x1fff),
+               (ACCU_cop1_zero_live_OFFSET & 0x1fff) + sizeof DPA_LIVE <= (DSV_SINK_PHYS & 0x1fff),
                "DPA1 disjoint worker, data and sink indices");
 
 extern const uint32_t dpa_image[], dpa_predecessor[], dpa_slots[], dpa_successor[], dpa_stores[];
@@ -68,9 +72,20 @@ static bool dpa_cycles(struct dpa_row *r)
     return true;
 }
 
-static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *victim, uint32_t *sink)
+static void dpa_check_target(struct dpa_row *r, uint32_t *target, int words, unsigned role)
 {
-    const volatile uint32_t *const v = UncachedAddr(victim), *const t = UncachedAddr(target);
+    data_cache_hit_writeback_invalidate(target, words * sizeof *target);
+    const volatile uint32_t *const t = UncachedAddr(target);
+    for (int i = -GUARDS; i < words + GUARDS; ++i) {
+        const uint32_t expected = i == 0 || (i == 4 && words == 8) ? DWS_TARGET_VALUE : wvs_seed(role, i);
+        if (t[i] != expected)
+            r->flags |= BAD_DATA;
+    }
+}
+
+static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *next, uint32_t *victim, uint32_t *sink)
+{
+    const volatile uint32_t *const v = UncachedAddr(victim);
     const volatile uint32_t *const u = UncachedAddr(sink);
     r->victim[0] = v[3];
     r->victim[1] = v[7];
@@ -79,13 +94,13 @@ static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *vic
         if (v[i] != expected)
             r->flags |= DWS_EVICTION_ERROR;
     }
-    data_cache_hit_writeback_invalidate(target, 32);
-    r->target[0] = t[0];
-    r->target[1] = t[4];
+    const bool contiguous = next == target + 4;
+    dpa_check_target(r, target, contiguous ? 8 : 4, 0);
+    if (!contiguous)
+        dpa_check_target(r, next, 4, 3);
+    r->target[0] = *(volatile uint32_t *)UncachedAddr(target);
+    r->target[1] = *(volatile uint32_t *)UncachedAddr(next);
     for (int i = -GUARDS; i < 8 + GUARDS; ++i) {
-        const uint32_t expected = i == 0 || i == 4 ? DWS_TARGET_VALUE : wvs_seed(0, i);
-        if (t[i] != expected)
-            r->flags |= BAD_DATA;
         const bool stored = i >= 0 && i < (int)r->words;
         const uint32_t posted = u[i];
         if (posted != (stored ? DWS_TARGET_VALUE : wvs_seed(2, i)))
@@ -95,12 +110,17 @@ static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *vic
     }
 }
 
-static bool dpa_visit(struct dpa_packet *p, struct dpa_row *r, void *code)
+static bool dpa_visit(struct dpa_row *r, void *code, uint32_t video_control, uint32_t video_origin,
+                      uint32_t next_phys, uint32_t sink_phys)
 {
     uint32_t *const target = &regions[0].words[(DWS_TARGET_OFFSET + DPA_TRAIN_OFFSET) / 4];
     uint32_t *const victim = &regions[0].words[(DWS_VICTIM_OFFSET + DPA_TRAIN_OFFSET) / 4];
-    uint32_t *const sink = (void *)(uintptr_t)(0x80000000u | DSV_SINK_PHYS);
-    dws_seed(target, 8, 0);
+    uint32_t *const next = (void *)(uintptr_t)(0x80000000u | next_phys);
+    uint32_t *const sink = (void *)(uintptr_t)(0x80000000u | sink_phys);
+    const bool contiguous = next == target + 4;
+    dws_seed(target, contiguous ? 8 : 4, 0);
+    if (!contiguous)
+        dws_seed(next, 4, 3);
     dws_seed(victim, 8, 1);
     dws_seed(sink, 8, 2);
     struct devices before, after;
@@ -110,15 +130,17 @@ static bool dpa_visit(struct dpa_packet *p, struct dpa_row *r, void *code)
         r->flags |= BAD_DEVICE;
         return false;
     }
-    DPA_WORK = (struct dpa_work){.phase = r->phase, .dirty = r->dirty};
-    ((void (*)(uint32_t *, uint32_t *, struct dpa_work *))code)(target, victim, &DPA_WORK);
-    r->work = DPA_WORK;
+    DPA_LIVE = (struct dpa_live){
+        .sample = {.phase = r->phase, .dirty = r->dirty}, .sink = (uintptr_t)UncachedAddr(sink),
+    };
+    ((void (*)(uint32_t *, uint32_t *, struct dpa_live *, uint32_t *))code)(target, victim, &DPA_LIVE, next);
+    r->work = DPA_LIVE.sample;
     sample_devices(&after);
     r->mi_after = after.mi;
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
         before.current != after.current || r->mi_before != r->mi_after)
         r->flags |= BAD_DEVICE;
-    if (vi[0] != p->video[0] || vi[1] != p->video[1] || vi[2] != 320 || vi[9] || vi[10] != DSV_EMPTY)
+    if (vi[0] != video_control || vi[1] != video_origin || vi[2] != 320 || vi[9] || vi[10] != DSV_EMPTY)
         r->flags |= BAD_VIDEO;
     const struct dpa_work *const w = &r->work;
     const uint32_t age = w->stamp[2] - w->ri[1];
@@ -128,11 +150,11 @@ static bool dpa_visit(struct dpa_packet *p, struct dpa_row *r, void *code)
         r->flags |= DPA_BAD_RI;
     if (!dpa_cycles(r))
         r->flags |= DPA_BAD_PHASE;
-    for (unsigned i = 0; i < 2; ++i)
-        if (!dpa_valid_tag(w->tags[i], p->victim + i * 16) ||
-            !dpa_valid_tag(w->tags[2 + i], p->target + i * 16))
-            r->flags |= DWS_TAG_ERROR;
-    dpa_check_backing(r, target, victim, sink);
+    if (!dpa_valid_tag(w->tags[0], PhysicalAddr(victim)) ||
+        !dpa_valid_tag(w->tags[1], PhysicalAddr(victim + 4)) ||
+        !dpa_valid_tag(w->tags[2], PhysicalAddr(target)) || !dpa_valid_tag(w->tags[3], next_phys))
+        r->flags |= DWS_TAG_ERROR;
+    dpa_check_backing(r, target, next, victim, sink);
     return !(r->flags & (BAD_DEVICE | BAD_VIDEO));
 }
 
@@ -275,7 +297,7 @@ static void dpa_test(struct accu_result *result)
                 const unsigned phase = visit ? DPA_PHASES - 1 - j : j;
                 struct dpa_row *const r = &p->rows[p->complete++];
                 *r = (struct dpa_row){.visit = visit, .words = words, .lead = lead, .dirty = dirty, .phase = phase};
-                const bool ran = dpa_visit(p, r, code);
+                const bool ran = dpa_visit(r, code, p->video[0], p->video[1], p->target + 16, p->sink);
                 p->flags |= r->flags;
                 if (!ran)
                     goto finish;

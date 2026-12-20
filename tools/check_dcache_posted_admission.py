@@ -1,4 +1,4 @@
-"""Decode DPA1 and compare posted-store admission and the following allocation."""
+"""Decode DPA1/DPP1 and compare posted-store admission and the following allocation."""
 
 import argparse
 from itertools import product
@@ -16,9 +16,13 @@ except ImportError:
 
 HEADER = struct.Struct(">30I")
 ROW = struct.Struct(">48I")
+PAGE_HEADER = struct.Struct(">34I")
+PAGE_ROW = struct.Struct(">51I")
 FORMS = [(words, 0) for words in range(8)] + list(product((3, 4, 5), (1, 2)))
+PAGE_FORMS = (0, 1, 3, 5)
 TIMES = ("predecessor", "admission", "successor")
 AXES = ("visit", "words", "lead", "dirty", "phase")
+PAGE_AXES = (*AXES, "placement", "sink_index")
 
 
 def cpu_phase(count, half):
@@ -45,36 +49,50 @@ def decode(raw):
     mailbox = None
     if raw[:4] == b"ASMB":
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (2464, 0, "DPA1"):
-            raise ValueError("Expected the #2464 DPA1 mailbox")
-    if len(raw) < HEADER.size:
-        raise ValueError("Truncated DPA1 header")
-    h = HEADER.unpack_from(raw)
-    magic, version, stride, expected, complete, flags, full, elapsed = h[:8]
-    if (magic, version, stride) != (0x44504131, 1, ROW.size) or full not in (0, 1):
-        raise ValueError("Unknown DPA1 packet layout")
-    if mailbox is not None and mailbox["parameter"] not in (0, 1):
-        raise ValueError("DPA1 mailbox profile mismatch")
+    page = raw[:4] == b"DPP1"
+    magic, case_id = ("DPP1", 2472) if page else ("DPA1", 2464)
+    axes, header, row = (PAGE_AXES, PAGE_HEADER, PAGE_ROW) if page else (AXES, HEADER, ROW)
+    if len(raw) < header.size:
+        raise ValueError(f"Truncated {magic} header")
+    h = header.unpack_from(raw)
+    _, version, stride, expected, complete, flags, full, elapsed = h[:8]
+    if raw[:4] != magic.encode() or (version, stride) != (1, row.size) or full not in (0, 1):
+        raise ValueError(f"Unknown {magic} packet layout")
+    if mailbox is not None:
+        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (case_id, 0, magic):
+            raise ValueError(f"Expected the #{case_id} {magic} mailbox")
+        if mailbox["parameter"] not in (0, 1):
+            raise ValueError(f"{magic} mailbox profile mismatch")
     phases = range(6) if full else (0, 3)
-    cells = [(words, lead, dirty, clock) for (words, lead), dirty, clock in product(FORMS, range(2), phases)]
+    if page:
+        cells = [(words, 0, dirty, clock, place, sink) for words, place, sink, dirty, clock in
+                 product(PAGE_FORMS, range(3), range(2), range(2), phases)]
+    else:
+        cells = [(words, lead, dirty, clock) for (words, lead), dirty, clock in product(FORMS, range(2), phases)]
     order = [(visit, *cell) for visit in range(2) for cell in (reversed(cells) if visit else cells)]
-    if expected != len(order) or complete > expected or len(raw) != HEADER.size + complete * ROW.size:
-        raise ValueError("Invalid DPA1 packet length")
+    if expected != len(order) or complete > expected or len(raw) != header.size + complete * row.size:
+        raise ValueError(f"Invalid {magic} packet length")
 
     rows = []
-    for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        key = w[:5]
+    for i, w in enumerate(row.iter_unpack(raw[header.size:])):
+        key = w[:5] + w[48:50]
         if key != order[i]:
-            raise ValueError(f"Unexpected DPA1 visit at row {i}")
+            raise ValueError(f"Unexpected {magic} visit at row {i}")
         ri, stamps = w[10:16], w[22:32]
         spans, measured_phases = clocks(stamps)
-        if not w[5] and (spans != w[34:37] or phase(stamps) != key[-1]):
-            raise ValueError(f"Incorrect DPA1 reconstruction at row {i}")
+        if not w[5] and (spans != w[34:37] or phase(stamps) != key[4] or (page and sum(spans) != w[50])):
+            raise ValueError(f"Incorrect {magic} reconstruction at row {i}")
         age = (relative(stamps[2], ri[1]), relative(stamps[2], ri[0])) if any(ri[:2]) else None
-        rows.append(dict(zip(AXES, key)) | dict(flags=w[5], mi=w[6:8], work_request=w[8:10],
+        rows.append(dict(zip(axes, key)) | dict(flags=w[5], mi=w[6:8], work_request=w[8:10],
             ri=ri, beam=w[16:18], tags=w[18:22], stamps=stamps, saved_tags=w[32:34],
             phases=measured_phases, age=age, **dict(zip(TIMES, w[34:37])),
             victim=w[37:39], target=w[39:41], sink=w[41:48]))
+        if page:
+            rows[-1]["total"] = w[50]
+    layout = dict(zip(("code", "predecessor_pc", "posted_pc", "successor_pc", "target", "victim"), h[8:14]))
+    if page:
+        return layout | dict(magic=magic, mailbox=mailbox, complete=complete, expected=expected, flags=flags,
+            full=bool(full), elapsed_count=elapsed, age=h[14], next=h[15:18], sinks=h[18:20], video=h[20:], rows=rows)
     addresses = ("code", "predecessor_pc", "posted_pc", "successor_pc", "target", "victim", "sink", "age")
     return dict(zip(addresses, h[8:16])) | dict(mailbox=mailbox, complete=complete, expected=expected, flags=flags,
         full=bool(full), elapsed_count=elapsed, video=h[16:30], rows=rows)
@@ -90,14 +108,49 @@ def opening(*rows):
 
 
 def compare(a, b):
-    keyed = {tuple(r[k] for k in AXES): r for r in a["rows"]}
+    page = a.get("magic") == "DPP1"
+    if page != (b.get("magic") == "DPP1"):
+        raise ValueError("Comparison needs two packets of the same scope")
+    axes, times = (PAGE_AXES, (*TIMES, "total")) if page else (AXES, TIMES)
+    keyed = {tuple(r[k] for k in axes): r for r in a["rows"]}
     pairs = []
     for r in b["rows"]:
-        key = tuple(r[k] for k in AXES)
+        key = tuple(r[k] for k in axes)
         old = keyed.get(key)
         if old is not None and (age := opening(old, r)) is not None:
-            pairs.append(dict(zip(AXES, key)) | dict(age=age, **{k: r[k] - old[k] for k in TIMES}))
+            pairs.append(dict(zip(axes, key)) | dict(age=age, **{k: r[k] - old[k] for k in times}))
     return pairs
+
+
+def page_pairs(packet):
+    rows = {tuple(r[k] for k in PAGE_AXES): r for r in packet["rows"]}
+    result = {name: [] for name in ("other page minus same page", "stores minus NOP",
+                                   "sink interaction", "dirty interaction")}
+    measures = (*TIMES, "total")
+
+    def append(name, row, base, positive=None, negative=None):
+        group = (row, base) if positive is None else (row, base, positive, negative)
+        age = opening(*group) if all(group) else None
+        if age is not None:
+            signed = {k: row[k] - base[k] for k in measures}
+            if positive is not None:
+                signed = {k: v - (positive[k] - negative[k]) for k, v in signed.items()}
+            result[name].append({k: row[k] for k in PAGE_AXES} | dict(age=age, **signed))
+
+    for key, row in rows.items():
+        visit, words, lead, dirty, clock, place, sink = key
+        base = rows.get((visit, 0, lead, dirty, clock, place, sink))
+        if place:
+            append("other page minus same page", row, rows.get((*key[:5], 0, sink)))
+        if words:
+            append("stores minus NOP", row, base)
+        if words and sink:
+            append("sink interaction", row, base, rows.get((*key[:6], 0)),
+                   rows.get((visit, 0, lead, dirty, clock, place, 0)))
+        if words and dirty:
+            append("dirty interaction", row, base, rows.get((visit, words, lead, 0, clock, place, sink)),
+                   rows.get((visit, 0, lead, 0, clock, place, sink)))
+    return result
 
 
 def paired(packet):
@@ -133,7 +186,8 @@ def main():
     reference = None
     for path in args.packet:
         data = decode(path.read_bytes())
-        signs = paired(data)
+        page = data.get("magic") == "DPP1"
+        signs = page_pairs(data) if page else paired(data)
         pairs = compare(reference, data) if reference is not None else []
         if reference is None:
             reference = data
@@ -141,6 +195,15 @@ def main():
             print(json.dumps(dict(path=str(path), **data, signed=signs, minus_first=pairs)))
             continue
         print(f"{path}: {data['complete']}/{data['expected']}, flags {data['flags']:#x}")
+        if page:
+            print("successor   sink        words dirty predecessor   admission  successor      total  (CPU clocks)")
+            for place, sink, words, dirty in product(range(3), range(2), PAGE_FORMS, range(2)):
+                rows = [r for r in data["rows"] if
+                        (r["placement"], r["sink_index"], r["words"], r["dirty"]) == (place, sink, words, dirty)]
+                values = "".join(f"{span([r[k] for r in rows]):>11}" for k in (*TIMES, "total"))
+                print(f"{data['next'][place]:#010x}  {data['sinks'][sink]:#010x}  {words:5} {dirty:5} {values}")
+            print(f"{len(pairs)} matched openings vs first packet")
+            continue
         print("words lead  victim  predecessor   admission  successor  (CPU clocks)")
         for (words, lead), dirty in product(FORMS, range(2)):
             rows = [r for r in data["rows"] if (r["words"], r["lead"], r["dirty"]) == (words, lead, dirty)]

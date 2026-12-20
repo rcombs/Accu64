@@ -15,5 +15,6 @@
 #define DPA_STAMP 56
 #define DPA_SAVED_TAG 96
 #define DPA_WORK_BYTES 104
+#define DPA_SINK_PTR DPA_WORK_BYTES
 
 #endif

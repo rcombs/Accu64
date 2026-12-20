@@ -30,9 +30,10 @@ dpa_image:
     sd      $s5,48($sp)
     sd      $s6,56($sp)
     move    $s0,$a0
-    addiu   $s1,$a0,16
+    move    $s1,$a3
     move    $s2,$a2
-    li      $s3,0xa0601dc0
+    lw      $s3,DPA_SINK_PTR($s2)
+    nop
     mfc0    $t0,$28
     mfc0    $t1,$29
     sw      $t0,DPA_SAVED_TAG($s2)
@@ -48,7 +49,8 @@ dpa_image:
 
     /* Both victims were seeded and invalidated by the caller. Prepare
        the successor first and finish cache setup at the predecessor. */
-    li      $t0,0x80601dc0
+    lui     $t0,0x2000
+    xor     $t0,$s3,$t0
     lw      $t1,0($t0)
     lw      $t1,16($t0)
     li      $t2,0x6f51a2d3
