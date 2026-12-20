@@ -3438,3 +3438,58 @@ Archive
 `runs/838f9f4a3191feae8887cb33085d2a6b073fd011fb1f01f1d44433ff4983087a`
 retains the exact scoped ROM, decoder, signed comparisons, request
 revision and original-console and pinned native packets.
+
+## ERV1 idle returns with programmed scanout
+
+The original console gives the same phase law with VI off, with H
+closed, with normal H and an empty vertical window, and with the
+beam inside visible 320-pixel RGBA16 scanout. Both corrected scouts
+completed all 300 visits. Independent RAM takes 38, 37 and 38 CPU clocks by
+relative residue, and immediate use adds one clock. END takes 28,
+27 and 27 clocks before the same dependency cost. The sham takes
+six clocks in both placements.
+[Fixture and decoder](../rdp.md#era1-with-programmed-scanout)
+
+The type-zero VI control stops the beam counter on the original
+console. The off arm records the parked beam without waiting for
+an edge. Enabled arms start from halfline 192 and observe the same
+RI edge protocol before priming and sampling. The visible scout
+opening stamps are +3,562…+3,585 Count from the closing beam
+bracket. Its 72 rows close on halfline 194 and cover both RI BANK
+polarities. The fixtures exercise the low-latency response at
+that phase and retain any longer return separately in the raw
+report.
+
+The ROM scores every sample against the ERA1 phase law using the
+opening STATUS rotation alone. The full scope rechecks that
+rotation with VI off and the compact test rechecks it in the
+visible window. The compact test keeps the two consumer
+placements and all four VI controls.
+
+Two cold boots of the final scoped ROM pass all 300 visits each.
+The compact Default comparison passes 84 cold visits, with
+80.493 ms of guest time. Its warm USB run takes 123.655 ms
+against the 200 ms budget. The inherited ERA1 passes all 84
+holdout visits with the same phase cells and returned words as
+the previous hardware capture. Its warm USB run takes 64.715 ms.
+
+The source-matched ares and hash-matched Mupen runs each complete
+all 300 visits and preserve the raw words, anchor and sham. In ares,
+H closed takes 45–46 CPU clocks for independent RAM and 46–47 for
+immediate use. Visible RAM has 12 returns of 71–77 clocks in the
+forward order and 12 of 38–39 clocks in reverse. The visible RI
+edge also moves from +3,754…+3,761 Count in reverse to +3,782…+3,788
+in the forward order. Both are later than the hardware beam-to-RI
+interval of +2,994…+3,017 Count, so those long returns have a
+different launch phase within the scanline.
+
+The updated Mupen core recovers ERA1's VI-off cells. H closed shifts
+its 37-clock independent cell to 39 and changes the immediate-use
+comparison. All RAM cells in V blank and visible take 39 clocks
+in both schedules. The respective ROM misses are 77 against 38
+clocks in ares and 39 against 37 in Mupen.
+
+The complete results and raw packets are archived under
+`runs/7075966dddaf27800401db9706b56dcb24a213a1db624b54ec50665ffdeb967d`.
+The addressed request SHA-256 is
+`500e7c2e969bc1bf16354fae83088fd08e0478106f8a17e10cb7cbd9061d6d8d`.
