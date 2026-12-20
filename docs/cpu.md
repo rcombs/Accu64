@@ -1029,6 +1029,57 @@ python3 -B tools/check_rcp_mixed_posting.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/timing-state.md#mpt1-mixed-rcp-register-posting)
 
+### Posted VI words before a demand I-cache refill
+
+**#2469 VIF1** pairs a warm and cold fall-through at `0x801a62a0`
+after 0, 1, 4, 5 or 6 idempotent VI_WIDTH stores of 320. Every arm
+executes the same instruction footprint and Count reads. The NOP arm
+has the same addresses as both store placements. The last store slot
+is `0x801a6298` in the adjacent arm and `0x801a6280` in the six-NOP
+gap arm. The opening triplet begins at `0x801a6240` and the single
+pre-boundary Count read is at `0x801a629c`.
+
+The installed worker prefills its instructions and invalidates either
+the successor or an otherwise unused line in the same page. It records
+the predecessor, successor and following tags before and after the
+measurement. From the final phase gate through the ordered return
+stamp all live data is in registers. VI_CONTROL is read at
+`0x801a62bc`, with a dependent use before its closing triplet. The
+worker takes the pre-boundary and first successor stamps even on a
+cold line. A fetch interlock can already affect the pre-boundary
+instruction, since fetch precedes execution.
+[VR4300 User's Manual §4.6.3, instruction cache busy](https://hack64.net/docs/VR43XX.pdf#page=108) ·
+[§4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.3, I-cache refill](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+The test uses VWT1's closed horizontal aperture and normal enabled
+refresh, with an empty vertical window to isolate scanout memory
+traffic. It records the actual RI edge bracket, both beam readings,
+raw MI and Cause.IP2, and setup, live and restored VI registers.
+The original CONTROL value and register state are restored without
+issuing a VI acknowledgment. The independent VWT1 and PWI1 fixtures
+cover the original VI sequence and posted RDRAM words.
+
+The ROM scores absolute CPU clocks to the first successor stamp and
+through ordered readback, as well as the separate read window and
+same-phase cold-minus-hot effects after subtraction of the NOP pair.
+The single pre-boundary stamp is retained in raw half-rate Count.
+These observations distinguish where latency appears on the CPU
+path. They leave the exact overlap between RDRAM transfer and VI
+write service unresolved.
+
+Default uses phases 0 and 3 across all arms. `RUN 2469 1` visits
+all six phases in both orders. Use `RAW 2469` or a cold mailbox to
+retrieve the packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vif1.z64 2469 1
+python3 -B tools/check_vi_posted_ifetch.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#vif1-vi-posting-and-a-demand-i-cache-refill)
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the

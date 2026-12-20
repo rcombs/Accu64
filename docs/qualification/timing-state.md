@@ -1489,6 +1489,76 @@ qualified main run. The reordered `2418 2414 2466 1556` replay
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
 
+## VIF1 VI posting and a demand I-cache refill
+
+Two direct NTSC SummerCart64 calibration boots and two subsequent
+scored boots each complete 216 visits. All 216 corresponding opening
+brackets intersect across the four boots, with identical individual
+Count intervals and exact CPU-clock spans. Each scored boot supplies
+96 nontrivial same-phase quartets with the no-store hot and cold arms.
+The two-phase compact Default path takes 73.065 ms from the USB RUN
+command through test completion. [Fixture and decoder](../cpu.md#posted-vi-words-before-a-demand-i-cache-refill)
+
+An empty train takes 16 CPU clocks from the opening stamp to the
+first successor stamp with the line warm, and 59–60 with it cold.
+The ordered read window is 25–26 clocks warm and 25 cold.
+One VI write matches the empty train at either spacing.
+Five and six adjacent stores delay the first successor stamp
+even with a warm line, by 1–2 and 11–12 clocks respectively.
+Cold visits take 25 clocks in the ordered read window for all store
+counts and both spacings.
+
+The table gives the signed cold-minus-hot difference after
+subtracting the same difference from the NOP pair. All values are
+CPU clocks. The successor span starts at the last opening timestamp.
+The read window starts at the last stamp in the successor triplet.
+
+| VI writes | Gap in instructions | Through first successor stamp | Ordered read window | Through read return |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 or 6 | 0 | 0 | 0 |
+| 4 | 0 | +22…+24 | −27…−25 | −4…−1 |
+| 5 | 0 | +31…+32 | −34…−33 | −3…−1 |
+| 6 | 0 | +31 | −34…−33 | −3…−2 |
+| 4 | 6 | +27…+29 | −21…−19 | +7…+9 |
+| 5 or 6 | 6 | +35…+36 | −28…−27 | +7…+9 |
+
+The extra time is already present at the pre-boundary MFC0 on cold
+visits. With four adjacent stores, its interval from opening is
+11–12 Count longer than the cold NOP visit, and the span between
+the pre-boundary and first successor stamps changes by zero Count.
+This is consistent with the fetch interlock preceding execution of
+the final predecessor instruction. The ordered read cost moves
+earlier in the cold path. The six-slot gap changes the signed total,
+which distinguishes the two layouts independently of the MMIO
+readback cost. The samples bound CPU-visible delay and leave the
+individual bus grants and overlap duration unresolved.
+
+The sealed reference lock is
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`.
+Ares matches all 216 physical opening brackets and reports zero
+signed interaction for every train. Its warm read window is
+23 clocks and the first cold successor stamp takes 59 clocks at
+every store count. Mupen completes all 216 arms with a static RI
+bank bit. Its raw within-run contrasts remain zero and its ordered
+read window is 3 clocks.
+
+The independent VWT1 and PWI1 controls pass 96 and 72 visits,
+respectively. Cold Default and warm ALL each report 1,446 rows
+with 258 expected skips. All 1,445 inherited verdicts match
+current main. Reordered replay `2469 2466 2462 2468` passes all
+four timing rows. Host validation ran 181 tests with ten optional
+skips.
+
+The scoped ROM SHA-256 is
+`0d195d815a940197ef805efde3329b22d58f489b6249d9a6dce5914b9a1bcf3d`.
+The two scored cold packet hashes are
+`a529c8b0ec6a0f74f71c25c3c8b9999f3d80d17aa013b9d4218f81322a6eaaa8`
+and `48c965e7c7085a037bee3641928c16e3096f3fc972776d7705104c8f8ba15f79`.
+The ROMs, ELF, raw timings, decoder and request revision
+`930a079c30e2d4a53c0d596efbbb59a9be95449c8f4b23df2ca1a198a05591de`
+are in
+`Accu64Validation/runs/0d195d815a940197ef805efde3329b22d58f489b6249d9a6dce5914b9a1bcf3d/`.
+
 ## MPT1 mixed RCP register posting
 
 Two independent direct NTSC SummerCart64 boots passed all 816
