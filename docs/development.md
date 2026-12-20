@@ -538,10 +538,13 @@ score them in separate arms.
 
 Expect setup and phase controls to account for most timing variance.
 Judge the remaining spread against the resolution of the measurement
-and the smallest difference the check needs to distinguish. Tests
-involving the VI or AI clocks can retain variation over long intervals
-or when the result depends on clock-cycle alignment. Use phase
-witnesses or deliberate sweeps to bound that variation where practical.
+and the smallest difference the check needs to distinguish. VI and AI
+derive their timing from a crystal separate from the main system clock.
+Their exact relative alignment and jitter are physically nondeterministic,
+even with matched software state and a measured starting phase.
+Account for that uncertainty in long intervals and measurements that
+depend on alignment at clock-cycle precision. Use phase witnesses
+where practical to bound the alignment that actually occurred.
 Retain unresolved timing as an observation and score the independently
 qualified checks.
 
