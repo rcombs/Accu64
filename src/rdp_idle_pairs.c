@@ -358,8 +358,12 @@ export:
         drp_score(result, capture->rows);
 }
 
+#include "rdp_end_ram.inc"
+
 ACCU_TEST_TABLE(accu_dpc_idle_pairs_tests) = {
     {DRP_ID, "rdp.dpc-idle-read-pairs (CPU clocks)", dpc_idle_pairs,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ERA_ID, "rdp.end-ram-phase-anchor (CPU clocks)", era_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };

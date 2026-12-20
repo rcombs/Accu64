@@ -1462,6 +1462,7 @@
     {"id": 2478, "name": "pi.buffer-video-phase (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2479, "name": "cpu.posted-sixth-store-origin (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2480, "name": "rdp.retained-z-span-boundaries (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2481, "name": "sp.inpage-read-visibility (RSP slots)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2481, "name": "sp.inpage-read-visibility (RSP slots)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2482, "name": "rdp.end-ram-phase-anchor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

@@ -152,3 +152,105 @@ drp_body:
     .org drp_image+DRP_CODE_BYTES
 drp_end:
     .set pop
+
+#include "rdp_end_ram_layout.h"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.dpc_end_ram_image,"a",@progbits
+    .balign 32
+    .globl accu_era_image,accu_era_end
+accu_era_image:
+    /* a0 target, a1 same-page primer, a2 sample, a3 opening phase. */
+    li      $t0,ERA_CODE
+    addiu   $t1,$t0,ERA_CODE_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+
+    lui     $t7,0xa470
+    lui     $t4,1
+    mfc0    $t8,$9
+    lw      $v1,0x10($t7)
+    move    $t0,$t8
+2:  mfc0    $t1,$9
+    lw      $t3,0x10($t7)
+    mfc0    $t2,$9
+    xor     $t5,$v1,$t3
+    and     $t5,$t5,$t4
+    bnez    $t5,3f
+     subu   $t5,$t2,$t8
+    sltiu   $t5,$t5,16384
+    bnez    $t5,2b
+     move   $t0,$t1
+    jr      $ra
+     sw     $zero,ERA_EDGE+4($a2)
+3:  sw      $t0,ERA_EDGE($a2)
+    sw      $t2,ERA_EDGE+4($a2)
+    sw      $v1,ERA_EDGE+8($a2)
+    sw      $t3,ERA_EDGE+12($a2)
+    sync
+4:  mfc0    $t5,$9
+    nop
+    subu    $t5,$t5,$t2
+    sltiu   $t5,$t5,ERA_SETTLE
+    bnez    $t5,4b
+     nop
+    /* This dependent KSEG1 prime is the last external access before the
+       selected load. The phase gate and both stamp triplets stay resident. */
+    lw      $v1,0($a1)
+    or      $v1,$v1,$zero
+    mfc0    $t8,$9
+    li      $a1,0x1234
+    lui     $t9,ERA_CODE>>16
+    ori     $t9,$t9,(ERA_CODE & 0xffff)+(.Lera_runway-accu_era_image)+20
+    accu_count_phase_jump
+.Lera_runway:
+    .rept 5
+    nop
+    .endr
+    b       .Lera_open
+     nop
+
+    .org accu_era_image+ERA_OPEN
+.Lera_open:
+    /* VR4300 UM §§4.6.5 and 6.3.3. The 3/5 and 3/3 stamp triplets
+       recover the half-rate Count halves before and after the load. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+    lw      $v0,0($a0)             /* Same load PC for STATUS, END and RAM. */
+    or      $a3,$a1,$zero          /* Patched source register for the early use. */
+    nop
+    or      $t6,$v0,$zero          /* Always check the loaded register. */
+    nop
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t5,$9
+    sw      $t0,0($a2)
+    sw      $t1,4($a2)
+    sw      $t2,8($a2)
+    sw      $t3,12($a2)
+    sw      $t4,16($a2)
+    sw      $t5,20($a2)
+    sw      $t8,ERA_PRIME_STAMP($a2)
+    sw      $v1,ERA_PRIME_VALUE($a2)
+    sw      $v0,ERA_VALUE($a2)
+    sw      $t6,ERA_USED($a2)
+    jr      $ra
+     sw     $a3,ERA_EARLY($a2)
+    .org accu_era_image+ERA_CODE_BYTES
+accu_era_end:
+    .set pop
