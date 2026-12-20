@@ -4953,3 +4953,68 @@ Cold Default and warm ALL each report 1,434 rows, 257 expected skips
 and zero failures. Every existing verdict agrees with the last clean
 main run. A reordered `2452 1587 2459 2449` replay passes all four
 tests. The host suite runs 180 checks with ten optional skips.
+
+## DLR1 independent load trains across dirty replacements
+
+[DLR1 (#2461)](../cpu.md#independent-load-trains-across-dirty-replacements)
+passed 792 visits on each of two independent NTSC direct SC64 cold boots.
+All 792 cross-boot visits had intersecting RI-edge-relative openings and
+the same Count half and phase. Body, trailing LD and ordered intervals
+agreed in all 792 pairs. The compact Default profile passed 96 visits in
+79.372 ms from USB dispatch to test end.
+
+Both LW and LD measured the same quiet body bands in CP0 Count.
+
+| Replacement count | Resident | Near clean | Near dirty | Alternate clean | Alternate dirty |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First use | 2 | 22–23 | 22–23 | 18–19 | 18–19 |
+| 2 | 3–4 | 43–44 | 58–59 | 39–40 | 45–46 |
+| 6 | 7–8 | 121–122 | 199–200 | 117–118 | 150–151 |
+| 12 | 13–14 | 238–239 | 411–412 | 234–235 | 308–309 |
+
+At the near placement a single dirty victim added 0 Count before the
+first close and +16…+17 in the phase-matched trailing load. The 2-, 6-
+and 12-replacement trains added +15, +78…+79 and +172…+173 Count
+respectively before the close, with +15…+17 on the trailing load. The
+near dirty body increments from 2 to 6 and 6 to 12 were +141 and
++211…+212 Count. The alternate increments were +105 and +157…+158.
+These contrasts distinguish the placement effect on the recurring
+cost from the first-use and post-body costs.
+
+With near dirty victims and the bank transition approaching the end of
+a 12-replacement train, the earlier programmed opening gives
+411–412 Count in the body and 66–72 in the independent trailer.
+The middle opening gives 411–452 and 33–63. The later opening gives
+440–441 and 33–34. Total time through the trailer is 473–485 Count
+across those three openings, versus 444–446 well clear of refresh. The
+extra time can fall on either side of the body close. The independent
+RI brackets identify an edge near the end of the train without assigning
+it to an individual writeback.
+
+On the same ROM under reference lock
+`90c5cdd39ec8635958dda4c46409dedf5961bdad000c325bceb451571a5fc9d5`,
+Ares matches all 792 opening apertures on both boots and fails the
+in-ROM timing grade. For the near 12-line LD it is +13 Count resident,
++63…+65 clean and +4…+5 dirty in the body. The corresponding alternate
+dirty error is +107…+108. Both native stacks retain all tag and data
+checks. Mupen produces all 792 visits under the fallback after its
+RI bank bit stays static. Its near 12-line LD body is 26 resident,
+308 clean and 416–417 dirty Count. Those Mupen intervals are unpaired
+with respect to refresh.
+
+The scoped ROM SHA-256 is
+`4e71fb1f0d34bbefb21f08f0e77e5ab714f8f8019b505c2616b43f7bc94ca47f`.
+Physical raw packet SHA-256 values are
+`054b296e4e12e0199a74c2fa71e20a1dcdfd7ebb1fba59be5b2408c01c80ef75` and
+`e0b806bda10f6e3f40cd847cbadc9f9ea23c5e2bb5108ce31a1f0afab4564034`.
+The exact ROM, ELF, signed comparisons, raw packets and component
+receipts are in
+`Accu64Validation/runs/4e71fb1f0d34bbefb21f08f0e77e5ab714f8f8019b505c2616b43f7bc94ca47f/`.
+
+The 8 MiB release ROM
+`5de80f95e97ba8702af5a525e126605894d2ea177b46b9ee6ddc20bae550b2b0`
+passed 1,436 rows in both cold Default and warm ALL with 257 expected
+skips per batch and no changes in existing verdicts. Host validation ran
+181 checks with ten optional skips.
+The reordered replay `2457 2461 2437 2456` passed all four timing
+verdicts.
