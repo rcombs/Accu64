@@ -291,6 +291,13 @@ struct dsv_band {
     uint16_t issue_min, issue_max;
 };
 
+static unsigned dsv_length_cell(const struct dsv_row *r)
+{
+    const unsigned lines = r->tail.prefix;
+    const unsigned length = lines == 128 ? 0 : lines == 512 ? 1 : 2;
+    return 2 * length + r->store.phase;
+}
+
 static bool dsv_score_post(const struct dsv_row *const post[3])
 {
     if (!dsv_shared(post, DSV_POST_CELLS))
@@ -314,8 +321,7 @@ static void dsv_score_absolute(const struct dsv_row *r)
             {{4515, 4600}, {4575, 4655}, {18310, 18410}, {18370, 18470},
              {36680, 36785}, {36730, 36835}},
         };
-        const unsigned length = __builtin_ctz(r->tail.prefix) - 7;
-        const struct dsv_band b = bounds[r->store.visible][2 * length + r->store.phase];
+        const struct dsv_band b = bounds[r->store.visible][dsv_length_cell(r)];
         accu_timing_in_range(dws_issue(&r->store), b.issue_min, b.issue_max);
     } else if (r->type == DSV_POST) {
         const bool uncached = r->arm == DSV_UNCACHED;
@@ -384,7 +390,7 @@ static DSV_CODE void dsv_score(struct dsv_report *p)
         dsv_score_absolute(r);
         const unsigned visit = r->store.visit, mode = r->store.visible;
         if (r->type == DSV_LONG)
-            length[visit][mode][2 * (__builtin_ctz(r->tail.prefix) - 7) + r->store.phase] = r;
+            length[visit][mode][dsv_length_cell(r)] = r;
         if (r->type == DSV_POST)
             posted[visit][mode][r->arm] = r;
         if (r->type == DSV_EDGE && r->store.sample.age <= 2888) {
