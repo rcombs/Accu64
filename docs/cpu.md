@@ -3009,7 +3009,8 @@ already crossed the target line, the decoder estimates its edge from
 the neighboring observed line brackets, with one Count of rounding
 allowance. Default retains three age settings, both Count halves and
 the passing vertical window. Each setting has its own matched
-half-line so the profile fits within a few fields.
+half-line so the profile fits within a few fields. Its late opening uses
+2,768 Count after the line-edge sample.
 
 The ROM checks the exact resident span, the no-crossing durations
 and the signed waits at two crossing apertures. The decoder also
