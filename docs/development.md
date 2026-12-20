@@ -860,11 +860,15 @@ the batch.
 Before landing, the rebased candidate must pass a warm `ALL` rerun of the
 full default suite on original hardware. Run it after the cold startup batch
 without resetting the console or changing the test selection.
-When a failure or unexpected skip needs attribution, run the full default
-suite on current `main` with the same setup and compare verdicts by test ID.
-Skip a fresh baseline when both batches pass or existing evidence establishes
-that every issue is specific to the candidate. Retain the evidence, resolve
-the candidate's issues, and requalify its fix before landing.
+Compare the corresponding cold and warm verdicts by test ID with a passing
+receipt for current `main` built with equivalent code and build settings
+and measured under the same relevant setup. Documentation, screenshots,
+and a changed display revision can reuse the recorded ROM when execution
+is equivalent. Keep the receipt, tested ROM identity, and reason it
+applies. When a failure or unexpected skip leaves a specific question the
+receipt cannot answer, run a matching control on `main` that addresses it.
+Use a full baseline when the question needs the full suite. Resolve and
+requalify the candidate's issues before landing.
 
 To check repeatability, capture the startup report, send `ALL` at least
 twice, then send `SHUFFLE 1`, `SHUFFLE 3735928559` and `SHUFFLE 1`, waiting

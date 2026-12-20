@@ -89,12 +89,13 @@ See [console repeatability checks](docs/development.md#check-a-console-run).
 Before landing, rebase onto current `main`, then run the full default suite
 on original hardware for the rebased candidate, even if new tests passed
 scoped or standalone qualification. Investigate every failure and
-unexpected skip. For any issue whose attribution is unresolved, run the
-full default suite on current `main` with the same setup and compare every
-test by ID. When existing evidence establishes that every issue is specific
-to the candidate, retain that evidence and skip a fresh `main` run. Any
-regression on original console blocks merging, including in tests outside
-the changed subsystem.
+unexpected skip. Compare verdicts by test ID against a passing `main`
+receipt for an equivalent ROM and matching relevant setup. Reuse receipts
+across changes limited to documentation, screenshots, or the displayed
+Git revision when execution is equivalent. Rerun `main` only to answer a
+specific question the receipt leaves open. Use the smallest matched
+control that answers it and retain the evidence. Any regression on original
+console blocks merging, including in tests outside the changed subsystem.
 
 After validation, rebuild and rerun the full suite for each ROM whose code or
 build configuration changes, including changes from a rebase, applying the
