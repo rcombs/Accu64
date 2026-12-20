@@ -3360,3 +3360,44 @@ python3 -B tools/check_icache_victim_prime.py --json ivp1.bin
 signed contrasts for intersecting beam brackets at the same actual
 opening phase, alongside the absolute times for every arm.
 [Original-console calibration](qualification/cpu.md#ivp1-i-cache-victim-and-last-rdram-page)
+
+### I-cache demand followed by a sequential line crossing
+
+**#2452** (DSC1) keeps the [IVP1](#i-cache-victim-identity-and-last-rdram-read)
+prime and late closed-H aperture. Five instructions execute at each entry in
+the line at physical `0x1a0400`. Entry 0 fits within that line. Entries 24
+and 28 reach `0x1a0420` by straight-line execution before the return. The
+jump, Count stamps, and return sampler run from prefilled scratch code.
+
+The first index holds the target, an invalid tag with a separate index
+prefilled at `0x1c4440`, or a conflicting tag at `0x1c4400`. The follower
+holds either the target or the conflicting next line at `0x1c4420`. A
+dependent uncached LW from `0x1a0500` or `0x1a0d00` primes the target's 2 KiB
+page or the adjacent page. NTSC VI stays programmed for 320 pixels with
+H_START zero. Reciprocal passes cover an empty and a passing vertical window.
+
+Both Count triples and the prime aperture, line-edge bracket, VI_CURRENT,
+RI samples, endpoint tags, and the executed marker are retained. The
+four-way contrast uses the warm-warm path as the baseline and compares
+the two isolated misses with the two-miss total. The decoder requires a
+shared actual Count phase and intersecting openings relative to the line
+edge for all four arms. Each arm records the whole path from the same
+caller stamp, with no probe between instructions on the two target lines.
+The resulting marginal costs include the phase at which each follower
+becomes eligible. They do not timestamp individual SysAD grants.
+
+The VR4300 manual specifies a 32-byte sequential fill from word 0 and a
+restart after the complete refill. Its miss table leaves external memory
+service time open. Expect nine cycles for the complete resident interval
+and a second line fill only on the late cold-follower paths.
+[VR4300 User's Manual §§4.6.3, 11.3.3 and Table 11-2](https://hack64.net/docs/VR43XX.pdf#page=282)
+
+Default and `RUN 2452` select a compact issue-phase matrix.
+`RUN 2452 00000001` sweeps six programmed phases with the same worker.
+Use `RAW 2452` or the cold mailbox:
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsc1.z64 2452 1
+python3 -B tools/scope_mailbox.py extract mailbox.bin dsc1.bin --rom dsc1.z64
+python3 -B tools/check_icache_sequential_crossing.py --json dsc1.bin
+```
