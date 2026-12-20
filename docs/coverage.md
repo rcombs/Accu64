@@ -187,6 +187,7 @@ until it has been run under those conditions.
 | 2447 | [Dirty refill and cold pointer recurrence](qualification/cpu.md#dwr1-dirty-refill-and-cold-pointer-recurrence) | Matched prefix timing at two loop periods, two SW phases, and independent dirty and cold-walk controls |
 | 2448 | [Dense word stores and VI origin](qualification/cpu.md#dwo1-dense-word-stores-and-vi-origin) | Three video origins with fixed dirty cache operands, phase-matched closed and visible windows, and separate issue and drain stamps |
 | 2449 | [Dirty pointer walk across a VI line edge](qualification/cpu.md#dlc1-dirty-walk-across-a-vi-line-edge) | Three fixed-layout iterations, both Count halves, and separate signed resident, walk-only, dirty-only and combined waits for a line crossing |
+| 2450 | [First dirty pair and VI framebuffer origin](qualification/cpu.md#fdo1-first-dirty-pair-and-vi-origin) | Fixed A/B addresses, four origins, passing and empty vertical windows, a B-page primer, and signed SW, LW and recurring costs |
 
 The [instruction and short-DMA matrices](instruction-semantics.md) add CPU
 integer/exception checks (1600–1613), LL/SC (1640–1643), cache tag operations

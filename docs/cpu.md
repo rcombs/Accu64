@@ -2819,6 +2819,50 @@ python3 -B tools/check_first_dirty_pair_history.py --check --rows mailbox.bin
 
 [Original-console calibration](qualification/cpu.md#fdh1-first-dirty-pair-history)
 
+## First dirty pair and VI framebuffer origin
+
+**#2450 FDO1** reuses FDH1's 61-slot worker and four independent
+cuts. A remains at physical `0x206af0` and B at `0x1baaf0`.
+The SW and LW PCs are `0x801a667c` and `0x801a6690`. All four
+framebuffers contain the same initialized RGBA16 words and share
+their low 15 address bits. The test uses `0x1ced80` in B's 1 MiB
+region, `0x21ed80` in A's, `0x0d6d80` in the other half of the
+base 2 MiB interval containing B, and `0x4ded80` in Expansion Pak
+memory. Each plane fits its reserved workspace and avoids the
+measured pages. The addresses and the board's prior RI device
+observations describe the physical placement. The active row and
+the VI request schedule remain inferred.
+
+The full profile measures both Count halves in reciprocal order at
+each origin under three conditions. These are the passing vertical
+window with the original disjoint primer, the empty vertical window
+with the same primer, and the passing window with a B-same-page
+primer. H_START stays zero and refresh remains enabled. The warmed
+worker prepares A and B one line ahead of the opening and records
+both edges, the actual preparation, the primer LW, the exact Count
+triplets and the RI endpoints. Cache tags, backing, spill,
+walkers, and full framebuffer contents are checked after capture.
+
+The ROM grades the absolute resident spans, dirty excess through
+SW and LW and through one iteration, the second-iteration increment,
+and selected signed comparisons between origins with matching
+launch and preparation apertures. Default measures the one-iteration
+contrast between the original B and remote placements, using both
+Count halves. The diagnostic decoder also subtracts independent
+cuts to localize the excess within the first iteration. These cuts
+observe when additional time becomes visible to the CPU. The
+[VR4300 User's Manual §§4.6.5–7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106)
+and [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280) describe
+the separate cache interlocks, allocation and write buffering.
+
+```sh
+# RUN 2450 00000001 and RAW 2450 expose the full profile.
+python3 -B tools/scope_mailbox.py select accu64.z64 fdo1.z64 2450 1
+python3 -B tools/check_first_dirty_pair_origin.py --check --rows mailbox.bin
+```
+
+[Original-console calibration](qualification/cpu.md#fdo1-first-dirty-pair-and-vi-origin)
+
 ## Dirty refill and cold pointer recurrence
 
 **#2447 DWR1** repeats IPD1's one-spill-NOP case at SW shifts 0 and 1.
