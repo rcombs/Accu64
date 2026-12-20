@@ -3442,6 +3442,70 @@ Use `RUN 2432 00000001` and `RAW 2432` for the full sweep, or load the
 same selector with `tools/scope_mailbox.py`.
 [Packet decoder](../tools/check_dcache_dense_word_ai.py)
 
+### Closed-H dirty streams and posted-store successor
+
+**#2455 DSV1** crosses an empty vertical window with a passing one at
+half-line 192. Both retain H_START zero, fixed VI origin
+`0x418000`, NTSC timing, ordinary RI refresh and no active DMA. Each
+128-, 512- or 1,024-line prefix stores four words per 16-byte line,
+using two lines per loop with the eighth store in the branch delay
+slot. The cached target begins at physical `0x406000`; its initial
+dirty victims start at `0x402000`, 8 KiB away in the same device
+interval. The second half of the 1,024-line prefix evicts its own
+earlier stores. Indexed tag observations and the uncached victim
+witness precede the explicit writeback of live target lines.
+
+The copied worker is warmed before alignment. Setup loads finish
+before the old/new VI_CURRENT poll. A Count-only gate and opening
+triplet identify the CPU half-phase. The first Count closes the
+prefix, with separate stamps after the optional three-store group,
+first successor SW, remaining successor stores and SYNC. The
+beam and ordered-RDRAM witnesses bracket the whole visit. RI
+snapshots are taken outside the timed worker, without programming
+refresh. The short edge visits also stamp the last allocating SW
+in the two-line prefix and slide that window toward the next line.
+
+**#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
+gate. Three NOPs, three uncached SW or three prewarmed cached SW
+occupy the same slots before the fixed branch and two further dirty
+lines. The three stores use the same physical words at `0x601dc0`
+in a different device interval. Their backing is sampled in assembly
+after the last elapsed-time and beam stamps, before C cleanup can
+evict the cached sink. The payload and neighboring guards are then
+checked after writeback. The separate Count cuts can resolve a cost
+carried onto the successor without locating the exact RDRAM bus
+turn inside the window.
+
+**#2457 DSV1 hit spacing** uses 64 dirty replacements with three hot
+stores after each allocation. The 24 NOPs are split around the hot
+stores, leaving each group and the branch at the same program
+offset. The stores either merge into the just-filled line or hit a
+separate prewarmed line at `0x601dc0`. Victims start at
+`0x402000` or `0x602000`, with the same low 13 address bits in the
+two device intervals. Both cases use the same target and instruction
+addresses. The comparison measures issue across the 64-line train
+and tests whether any recovered time depends on using the
+just-filled line.
+
+The VR4300 supports buffered uncached writes and a dirty victim
+held behind the allocating read. The documented buffer capacity
+and ordering motivate the successor cut. They leave memory service
+around an N64 scanline edge to measurement.
+[VR4300 User's Manual §4.9](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=120) ·
+[§11.3.2](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=280) ·
+[§§12.5.3–12.5.4](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=304)
+
+`RUN 2455 00000001` selects the reciprocal matrix, including the
+posted tail, the short edge sweep and the 0/24, 1/23, 2/22 and 4/20
+hit spacings. Export with `RAW 2455` or select the parameter in a
+cold mailbox ROM. The Default rows take the early length matrix,
+one posted triple and the 0/24 and 1/23 hit cohorts.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsv1.z64 2455 1
+python3 -B tools/check_dcache_dirty_vertical.py --json mailbox.bin
+```
+
 ## Mixed store allocations on a short record stream
 
 OMS1 (**#2430**) starts at physical `0x1bc120` and advances
