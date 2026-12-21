@@ -3878,9 +3878,23 @@ The sixteen-pair contrast retains the cost of sustaining the stream
 through a line transition. See [VR4300
 User's Manual §11.3.3, Instruction Cache Line Replacement](https://hack64.net/docs/VR43XX.pdf#page=282).
 
+Arguments 1 and 2 select a far-only single-pair sweep. Both use
+the byte-zero helpers and the original timed runner. Argument
+zero keeps its own setup and schedule. Fourteen
+openings advance in six-Count steps from 2900 to 2978 Count
+after the preceding line's high stamp. The final reference is
+768 Count into the target line. Argument 2 starts with the other
+reciprocal order. The ROM checks the beam, refresh, helper
+returns, cache tags, and the warm and late timing controls.
+The edge contrast is observational. Each quartet reports the
+four absolute spans, both collision penalties, their signed
+difference and the common actual opening bracket when present.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1.z64 2414 0
 python3 -B tools/check_icache_closed_line.py 2414.bin > decoded.json
+python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far.z64 2414 1
+python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far-reverse.z64 2414 2
 ```
 
 [Qualification](qualification/cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
