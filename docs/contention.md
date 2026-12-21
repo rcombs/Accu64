@@ -1359,6 +1359,59 @@ slot and do not timestamp an individual grant.
 python3 -B tools/check_mmio_pif_sp.py --check --summary psp.bin
 ```
 
+### Cartridge word return and SP DMA
+
+**#2510 PRS1** issues a single aligned uncached LW from `0xb0000000`
+with a dependent use in warmed cached code. The same Count bracket
+surrounds an elapsed-matched ALU sham. The parked controls keep SP
+halted. The live arms release a resident RSP worker, which issues one
+64-byte DMA in either direction at a fixed IMEM instruction. A
+straight-line RSP runway changes the DMA issue age. Independently,
+the CPU executes one of two fixed-length paths from SP release to
+its opening stamp at 259 or 260 Count. Count pairs spaced three
+CPU clocks apart recover the clock halves of both access stamps.
+The SP-only arm
+starts polling CPU Cause immediately after the opening so it can
+bracket BREAK while the other arms execute the LW or sham.
+
+The RSP records its first clear local BUSY sample and runs a fixed
+scalar tail before raising the BREAK interrupt. During the LW or sham
+the CPU runs with only SP routed to Cause, no interrupts enabled,
+VI stopped and all other engines parked. It reads no other MMIO
+until the access bracket has closed. The rising RI BANK bracket
+precedes the launch, and the next RI read follows DMA retirement.
+The scalar pipeline rate bounds the earliest offer from the release
+stamp. The fixed tail bounds the latest clear BUSY sample from the
+first positive Cause bracket.
+[SGI RSP Programmer’s Guide, clock speed and DMA](https://www.manualslib.com/manual/1954177/Nintendo-Ultra64.html?page=26)
+
+The return cut uses a 128-byte read or a 256-byte write and raises
+a separate SP interrupt from the RSP after offering it. The CPU
+takes one SP_DMA_BUSY sample immediately after the closing stamp.
+A positive Cause sample after the access
+and a set BUSY bit on the ensuing read identify a transfer that was
+already offered and still in progress at the CPU return. The RSP
+saves its local sample and halts before the guest checks the payload.
+
+The packet retains the loaded word, both PI domain tuples, PI status
+and address latches, SP registers, source and destination guards, and
+the launch, access and interrupt brackets. PI Domain 1 remains at
+its inherited settings and the fixture performs no cartridge writes.
+Cleanup restores the PI cart-address latch, SP state and VI registers.
+The cart timing bands apply to the qualified SummerCart64 firmware and
+Domain 1 tuple. The compact matrix covers both CPU openings, the
+phase-sensitive 440-slot write cut, and the 448-slot return witnesses.
+[Nintendo 64 Programming Manual, chapter 8](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro08/08-01.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 prs1.z64 2510 1
+python3 -B tools/check_pi_rom_sp.py capture.bin --check
+```
+
+`RUN 2510` selects the compact Default matrix.
+`RUN 2510 00000001` selects the full sweep.
+[Console qualification](qualification/contention.md#prs1-cartridge-word-return-and-sp-dma)
+
 ### CPU registers across SP DMA return
 
 PSR1 uses the PSP1 release and Count sampler with a fixed cached LW,

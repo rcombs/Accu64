@@ -2818,6 +2818,74 @@ ALL batches, each with 257 expected skips and zero failures. Both
 verdict tables agree with the archived main results by test ID.
 The host suite ran 178 checks with nine optional skips.
 
+## PRS1 cartridge word return and SP DMA
+
+#2510 pairs an aligned cartridge-header LW with a duration-matched
+ALU path and an SP-only completion observer. Both DMA directions
+use the same incoming and outgoing guards and the same release
+and launch sites. The two BANK-relative strata use 384 and 1,024
+Count. Each stratum runs in both directions through the arm list.
+Fixed CPU runways produce both 259- and 260-Count access openings
+at each BANK-relative launch age and in each visit order.
+[Fixture and commands](../contention.md#cartridge-word-return-and-sp-dma)
+
+The direct SummerCart64 boot uses firmware 2.20.2 and inherited
+Domain 1 LAT/PWD/PGS/RLS `40/12/07/03`. The uncached load returns
+`80371240`, advances PI_CART_ADDR to `10000004`, and leaves
+PI_STATUS idle. The parked LW takes 218–219 CPU clocks and the
+elapsed ALU sham takes 219. The normal 64-byte overlap visits
+take 218–219 CPU clocks. Other scored cart brackets allow up
+to 220 clocks. The 256-byte write at a 440-slot RSP delay takes
+221–222 clocks when the CPU opens at 259 Count. At the 260-Count
+opening it takes 219–220 clocks. The ALU sham takes 219 clocks at
+both openings. The two observed 111-Count reads from the initial
+qualification build were confined to that earlier opening.
+
+At the 376-slot runway, the conservative earliest launch is about
+30 Count after the opening stamp. In the cart visit the RSP sees
+DMA_BUSY clear early enough to finish its fixed IRQ tail before
+the first post-load Cause read. This bounds launch and completion
+inside the cart access for both directions. These intersections
+rule out occupation of the SP DMA path for the entire cart access
+in this fixture. They admit finer contention that the Count and
+BUSY brackets cannot resolve.
+
+At the 448-slot return cut, the offer marker is present at the first
+post-access Cause read and SP_DMA_BUSY is still set on the subsequent
+CPU read for the 128-byte read and 256-byte write. Both are observed
+in the ALU controls as well. The cart bracket stays within the ordinary
+timing band at this cut. The offer and BUSY observations bracket CPU
+return without assigning the delay at the earlier write cut to a
+particular bus grant.
+
+The sealed ares build `60ed3f60` loads the idle word in 137 Count
+and advances PI_CART_ADDR. At the 448-slot cut its post-load BUSY
+sample is clear in both directions. The sealed Mupen build
+`b2c425a6` reads back PGS `37` and takes seven Count. The archived
+PI field-width fix `696bf817` reads back PGS `07` and moves the idle
+word to 113 Count. Both Mupen builds leave PI_CART_ADDR at its
+pre-load value and observe a clear post-load BUSY at that cut.
+The same standalone Accu64 ROM was used for all three comparisons.
+
+Two independent original NTSC Expansion Pak cold boots passed all
+880 arms each on scope ROM
+`450027d4929fe2e2a33e9a706b30a8111cc709498458af0288678b3d3b79b28e`.
+The raw packet SHA-256 values are
+`537892d191fb6ebda527b82c12bf092c8feb26f4f39dac180476f2830ac49c63`
+and `15989efe31c46a74cbf1a78b73ee33dc586dd2f7aba2616506366c8f0607c6ac`.
+The cold compact scope passed all 136 arms and covered both opening
+ages at the 440-slot and 448-slot cuts. The warm Default dispatch
+passed in 86.878 ms.
+The #2471 CPW1 holdout matched all 288 arms from both archived
+console runs, including the 108-Count cartridge NOP slope.
+The branch base and candidate place the identical CPW1 bodies at
+`0x3f4950`. At that placement the existing CPW1 cartridge timing
+check retains raw observations because its calibration is aligned
+to 512 bytes.
+Source revisions, exact ROMs, console and emulator captures, and the
+compact and CPW1 holdouts are archived under
+`Accu64Validation/runs/f060f14d0cbb8921f519833483f7e9129c2366d4376590b5b7ef181b0e8f82a8/`.
+
 ## PSR1 CPU register access across SP DMA return
 
 The tested source is `b1d1814119812949e560497ede69b4cad233f440` with
