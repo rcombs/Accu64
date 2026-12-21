@@ -11,7 +11,7 @@
 enum {
     SRT_ID = 2503, MAGIC = 0x53525431, /* SRT1 */
     VISITS = 2, ISSUERS = 2, LENGTHS = 2, PEERS = 2, GAPS = 3, ARMS = 6, WORDS = 5,
-    CODE_WORDS = SRT_CODE_BYTES / 4, LEAD = 384,
+    CODE_WORDS = SRT_CODE_BYTES / 4, LEAD = 384, ONE_GAP_LEAD = 380,
     RI_ENABLE = 0x20000, RI_BANK = 0x10000,
     BAD_SETUP = 1, BAD_STATE = 2, BAD_CODE = 4, BAD_VALUE = 8, BAD_EDGE = 16, BAD_TIMING = 32,
 };
@@ -141,7 +141,10 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
     local->rounds = rounds;
     local->expected = expected;
     local->sample.moved = 0;
-    launch_edge->lead = LEAD;
+    /* The one-gap train reaches a different refresh crossing. Its earlier
+       opening keeps the quartet inside its window while the other gaps
+       keep their qualified lead. Use the same lead for all six controls. */
+    launch_edge->lead = gap == 1 ? ONE_GAP_LEAD : LEAD;
     launch_edge->bank = 0;
     launch_edge->lo = 0;
     launch_edge->hi = 0;
