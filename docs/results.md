@@ -2640,10 +2640,21 @@ interleaved, all after subtracting the matching hot intervals.
 `REFILLPAGERANGE` gives ID, opcode, delta index in that
 same order, and signed minimum and maximum across visits.
 Exact result bits 0–2 identify load/data, source guard and idle failures.
-Bit 3 identifies an invalid edge bracket or opening. The timing row
+Bit 3 identifies an invalid edge bracket or opening.
+Bit 4 identifies invalid BANK capture or live register setup. Bit 5
+identifies failed VI restoration. The timing row
 retains the individual contrast with the largest bound miss across all
 visits and both opcodes, in twice-Count units.
 The two single-crossing contrasts contribute observations.
+
+For a single `RUN` or cold scope, IDs 798 and 799 also export
+`RPG1`. Decode the raw bytes or the cold mailbox with
+`python3 tools/check_refill_page.py CAPTURE`. The header records
+entry, live and restored H_SYNC, VI_CONTROL and RI_REFRESH, both
+AI snapshots and up to ten BANK change brackets. Each row records
+the original load and edge fields, then, for 798, a Count bracket
+around a read of RI_REFRESH after the timed interval. Cold-minus-hot
+contrasts retain reciprocal visits and use Count units.
 
 IDs 1133 and 1160 share the ID 1132 trial, state, hash and guard
 records. `RDPPLACE` gives decimal ID, trial and moved-region

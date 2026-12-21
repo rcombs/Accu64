@@ -1882,6 +1882,20 @@ and after entering or rejecting quiet setup. The outer guard
 allows zero AI_LEN with FULL clear. Quiet entry also requires
 raw BUSY and FULL clear before changing refresh. A setup
 rejection or timeout can leave zero measured Count intervals.
+
+The cold scope can select 798 directly, before the startup display.
+Parameter `0` preserves the inherited H_SYNC. Parameter `1`
+programs H_SYNC 3093 while VI is stopped and restores the inherited
+value at cleanup. Both use the 192-Count wait, leave RI programming
+untouched and use the same per-visit timing checks. Cold selection of
+799 provides the quiet companion with the original wait.
+
+The RPG1 capture pairs each timed row with its opening bracket.
+ID 798 also records a BANK read immediately after the closing Count
+stamp and ten consecutive observed BANK changes before the matrix.
+The changes show the effective period under each H_SYNC. Each
+post-window read provides an endpoint state for that trial. The
+timed loop itself contains no RI reads.
 [AI startup qualification](qualification/ai.md#quiet-refill-ai-startup)
 [Console qualification](qualification/cpu.md#clean-refills-across-2-kib-rdram-pages)
 
