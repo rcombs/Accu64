@@ -19,6 +19,27 @@ struct accu_ipl3_mode {
     uint32_t magic, installed, command[4];
 };
 
+enum {
+    ACCU_IPL3_CURRENT_MAGIC = 0x43525431, /* CRT1 */
+    ACCU_IPL3_CURRENT_SLOTS = 4,
+    ACCU_IPL3_CURRENT_MISSING = 0xff,
+    ACCU_IPL3_MANUAL_FULL = 1,
+    ACCU_IPL3_AUTO_CROSSED = 2,
+};
+
+struct accu_ipl3_current_trial {
+    uint32_t manual; /* Trials, two preceding bit counts, final bit count (MSB first). */
+    int32_t target;
+    uint32_t automatic; /* Trials, prior readback, terminal readback, winning seed. */
+    uint32_t result; /* Completed passes, reserved, final restored readback, flags. */
+};
+
+struct accu_ipl3_current {
+    uint32_t magic, initial_ri_select, memory_size, installed;
+    struct accu_ipl3_current_trial trials[ACCU_IPL3_CURRENT_SLOTS];
+    uint32_t command[ACCU_IPL3_CURRENT_SLOTS];
+};
+
 _Static_assert(ACCU_IPL3_COUNT_ADDRESS + sizeof(struct accu_ipl3_count) == ACCU_IPL3_MODE_ADDRESS,
                "IPL3 Count record must end before MODE ledger");
 _Static_assert((ACCU_IPL3_MODE_ADDRESS & 0xfff) + sizeof(struct accu_ipl3_mode) == ACCU_IPL3_CLEAR_FROM,

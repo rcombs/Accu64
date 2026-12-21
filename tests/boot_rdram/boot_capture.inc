@@ -28,7 +28,8 @@ static inline __attribute__((always_inline)) void capture_page(
 }
 
 __attribute__((noinline, far, section(".accu_rdram_capture")))
-static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_t flags)
+static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_t flags,
+                               const volatile struct accu_ipl3_current_trial *trials)
 {
     static const uint32_t addresses[PAGE_COUNT] = {0x00181000, 0x00367000, 0x0036a000, 0x0036c000};
     volatile struct boot_rdram_probe *const report = PROBE_PACKET;
@@ -98,4 +99,21 @@ static void capture_boot_rdram(int size, uint32_t ri_in, uint32_t count, uint32_
     report->magic = PROBE_MAGIC;
     asm volatile ("sync" : : : "memory");
     capture_boot_tlb(ri_in, flags);
+
+    /* Collect from the Stage 1 stack after calibration and memory mapping. */
+    const volatile struct accu_ipl3_mode *const mode = (void *)ACCU_IPL3_MODE_ADDRESS;
+    volatile struct accu_ipl3_current *const current = BOOT_CURRENT_PACKET;
+    const uint32_t installed = ri_in == 0 && mode->magic == ACCU_IPL3_MODE_MAGIC ? mode->installed : 0;
+    current->initial_ri_select = ri_in;
+    current->memory_size = size;
+    current->installed = installed;
+    for (unsigned slot = 0; slot < ACCU_IPL3_CURRENT_SLOTS; ++slot) {
+        const bool mapped = installed & (1u << slot);
+        current->trials[slot].manual = mapped ? trials[slot].manual : 0;
+        current->trials[slot].target = mapped ? trials[slot].target : 0;
+        current->trials[slot].automatic = mapped ? trials[slot].automatic : 0;
+        current->trials[slot].result = mapped ? trials[slot].result : 0;
+        current->command[slot] = mapped ? mode->command[slot] : 0;
+    }
+    current->magic = ACCU_IPL3_CURRENT_MAGIC;
 }

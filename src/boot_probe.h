@@ -27,6 +27,8 @@ void accu_boot_dpc_capture(void);
 void accu_boot_retrace_capture(void);
 void accu_vi_cadence_full(struct accu_result *result);
 void accu_boot_preclear_capture(void);
+void accu_boot_current_test(struct accu_result *result);
+const void *accu_boot_current_data(unsigned id, size_t *bytes);
 void accu_boot_mode_auto_capture(void);
 uint32_t accu_boot_mode_restore(unsigned slot);
 void accu_boot_mode_settle_capture(void);

@@ -140,6 +140,10 @@ const struct accu_test_meta accu_meta_1359 = {
     .capture = accu_boot_probe_data
 };
 
+const struct accu_test_meta accu_meta_2501 = {
+    .capture = accu_boot_current_data
+};
+
 ACCU_TEST_TABLE(accu_boot_probe_tests) = {
     {ACCU_BOOT_DPC_START, "boot.dpc-start", dpc_start, .meta = &accu_meta_1350},
     {ACCU_BOOT_DPC_ALIAS, "boot.dpc-start.alias", dpc_alias, .meta = &accu_meta_1351},
@@ -152,5 +156,6 @@ ACCU_TEST_TABLE(accu_boot_probe_tests) = {
     {ACCU_BOOT_MODE_SETTLE, "memory.rdram-mode-settle", mode_settle, .meta = &accu_meta_1358},
     {ACCU_BOOT_MODE_ACCESS, "memory.rdram-mode-access", mode_access, .meta = &accu_meta_1359},
     ACCU_ON_DEMAND(ACCU_VI_CADENCE_FULL, "vi.cadence-full", accu_vi_cadence_full, .flags = ACCU_TEST_QUIET | ACCU_TEST_REOPEN_DISPLAY),
+    {2501, "boot.rdram-current-trials", accu_boot_current_test, .meta = &accu_meta_2501},
     {0},
 };

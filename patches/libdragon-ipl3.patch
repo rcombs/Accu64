@@ -7,7 +7,16 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  /**
   * @file ipl3.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -254,28 +255,49 @@
+@@ -194,7 +195,7 @@
+ // Clear memory using RSP DMA. We use IMEM as source address, which
+ // was cleared in mem_bank_init(). The size can be anything up to 1 MiB,
+ // since the DMA would just wrap around in IMEM.
+-void rsp_bzero_async(uint32_t rdram, int size)
++__attribute__((far)) void rsp_bzero_async(uint32_t rdram, int size)
+ {
+     // Use RSP DMA which is fast, but only allows for 8-byte alignment.
+     // Data outside of the 8-byte alignment is cleared using the CPU,
+@@ -254,85 +255,123 @@
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -25,6 +34,79 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  }
  
 +#include "boot_capture.inc"
++
++/* Warm discovery and the post-calibration clear run from cartridge space.
++ * Keep both off the Stage 1 DMEM stack's code reservation. */
++__attribute__((noinline, far, section(".accu_rdram_capture")))
++static int warm_memory_size(bool bbplayer)
++{
++    extern __attribute__((far)) void entropy_add(uint32_t value);
++    int memsize;
++    if (bbplayer) {
++        // iQue doesn't have a IPL2 and the OS provides boot flags already in lowmem.
++        // Read the ones we need for our bootflags.
++        ipl2_tvType    = *(uint32_t *)0xA0000300;
++        ipl2_resetType = *(uint32_t *)0xA000030C;
++
++        // iQue OS put the memory size in a special location. This is the
++        // amount of memory that the OS has assigned to the application, so it
++        // could be less than the physical total memory. Anyway, it's the value
++        // we should use and pass along.
++        memsize = *(uint32_t*)0xA0000318;
++
++        // Notice that even if 8 MiB were allocated, the top of the memory is
++        // in-use by save state emulation, so we shouldn't access it anyway.
++        if (memsize == 0x800000)
++            memsize = 0x7C0000;
++
++        if (memsize == 0x400000 && io_read(0xB0000008) >= 0x80400000) {
++            // This is a special case for writing code in SA2 context on iQue.
++            // In that case, the ELF must be located above 4 MiB, but 0xA0000318
++            // is initialized to 4 MiB. We need to boot the application by
++            // reporting the true size of the memory.
++            memsize = 0x800000;
++        }
++
++        // iQue has a hardware RNG. Use that to fetch 32 bits of entropy
++        uint32_t rng = 0;
++        for (int i=0;i<32;i++)
++            rng = (rng << 1) | (*MI_IQUE_RNG & 1);
++        entropy_add(rng);
++    } else {
++        // On warm boots, 
++        int chip_id = 0;
++        memsize = 0;
++        for (chip_id=0; chip_id<8; chip_id+=2) {
++            volatile uint32_t *ptr = (void*)0xA0000000 + chip_id * 1024 * 1024;
++            ptr[0]=0;
++            ptr[0]=0x12345678;
++            if (ptr[0] != 0x12345678) break;
++            memsize += 2*1024*1024;
++        }
++    }
++    return memsize;
++}
++
++__attribute__((noinline, far, section(".accu_rdram_capture")))
++static void clear_mapped_memory(bool bbplayer, int memsize, uint32_t ri_in, uint32_t entry_count,
++                                uint32_t entry_flags, const struct accu_ipl3_current_trial *trials)
++{
++    const bool capture = !bbplayer && memsize >= PROBE_MIN_RDRAM;
++    if (capture)
++        capture_boot_rdram(memsize, ri_in, entry_count, entry_flags, trials);
++
++    // Preserve the usual low boot words and keep just the snapshot out of the clear.
++    rsp_bzero_init(bbplayer);
++    if (capture) {
++        rsp_bzero_async(0xA0000400, PROBE_BASE - 0x400);
++        rsp_bzero_async(0xA0000000 + PROBE_BASE + PROBE_RESERVED,
++                        memsize - TOTAL_RESERVED_SIZE - PROBE_BASE - PROBE_RESERVED);
++    } else if (memsize > 0x400 + TOTAL_RESERVED_SIZE) {
++        rsp_bzero_async(0xA0000400, memsize - 0x400 - TOTAL_RESERVED_SIZE);
++    }
++
++    debugf("Total memory: ", memsize);
++}
 +
  __attribute__((noreturn, section(".stage1")))
  void stage1(void)
@@ -49,20 +131,56 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
      C0_WRITE_COMPARE(0);
  	C0_WRITE_WATCHLO(0);
  
++    struct accu_ipl3_current_trial trials[ACCU_IPL3_CURRENT_SLOTS];
      int memsize;
      bool bbplayer = (*MI_VERSION & 0xF0) == 0xB0;
  
 -    if (!bbplayer && *RI_SELECT == 0) {
 -        memsize = rdram_init(mem_bank_init);
-+    if (!bbplayer && ri_in == 0) {
-+        memsize = rdram_init(postpone_bank_clear);
-     } else {
-         if (bbplayer) {
-             // iQue doesn't have a IPL2 and the OS provides boot flags already in lowmem.
-@@ -320,18 +342,21 @@
-             }
-         }
- 
+-    } else {
+-        if (bbplayer) {
+-            // iQue doesn't have a IPL2 and the OS provides boot flags already in lowmem.
+-            // Read the ones we need for our bootflags.
+-            ipl2_tvType    = *(uint32_t *)0xA0000300;
+-            ipl2_resetType = *(uint32_t *)0xA000030C;
+-
+-            // iQue OS put the memory size in a special location. This is the
+-            // amount of memory that the OS has assigned to the application, so it
+-            // could be less than the physical total memory. Anyway, it's the value
+-            // we should use and pass along.
+-            memsize = *(uint32_t*)0xA0000318;
+-
+-            // Notice that even if 8 MiB were allocated, the top of the memory is
+-            // in-use by save state emulation, so we shouldn't access it anyway.
+-            if (memsize == 0x800000)
+-                memsize = 0x7C0000;
+-
+-            if (memsize == 0x400000 && io_read(0xB0000008) >= 0x80400000) {
+-                // This is a special case for writing code in SA2 context on iQue.
+-                // In that case, the ELF must be located above 4 MiB, but 0xA0000318
+-                // is initialized to 4 MiB. We need to boot the application by
+-                // reporting the true size of the memory.
+-                memsize = 0x800000;
+-            }
+-
+-            // iQue has a hardware RNG. Use that to fetch 32 bits of entropy
+-            uint32_t rng = 0;
+-            for (int i=0;i<32;i++)
+-                rng = (rng << 1) | (*MI_IQUE_RNG & 1);
+-            entropy_add(rng);
+-        } else {
+-            // On warm boots, 
+-            int chip_id = 0;
+-            memsize = 0;
+-            for (chip_id=0; chip_id<8; chip_id+=2) {
+-                volatile uint32_t *ptr = (void*)0xA0000000 + chip_id * 1024 * 1024;
+-                ptr[0]=0;
+-                ptr[0]=0x12345678;
+-                if (ptr[0] != 0x12345678) break;
+-                memsize += 2*1024*1024;
+-            }
+-        }
+-
 -        // Clear memory. Skip the first 0x400 bytes of RAM because it
 -        // historically contains some boot flags that some existing code
 -        // might expect to stay there.
@@ -73,25 +191,15 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
 -        // 0x80000318).
 -        rsp_bzero_init(bbplayer);
 -        rsp_bzero_async(0xA0000400, memsize-0x400-TOTAL_RESERVED_SIZE);
-     }
-+    const bool capture = !bbplayer && memsize >= PROBE_MIN_RDRAM;
-+    if (capture)
-+        capture_boot_rdram(memsize, ri_in, entry_count, entry_flags);
- 
-+    // Preserve the usual low boot words and keep just the snapshot out of the clear.
-+    rsp_bzero_init(bbplayer);
-+    if (capture) {
-+        rsp_bzero_async(0xA0000400, PROBE_BASE - 0x400);
-+        rsp_bzero_async(0xA0000000 + PROBE_BASE + PROBE_RESERVED,
-+                        memsize - TOTAL_RESERVED_SIZE - PROBE_BASE - PROBE_RESERVED);
-+    } else if (memsize > 0x400 + TOTAL_RESERVED_SIZE) {
-+        rsp_bzero_async(0xA0000400, memsize - 0x400 - TOTAL_RESERVED_SIZE);
-+    }
-+
-     debugf("Total memory: ", memsize);
+-    }
+-
+-    debugf("Total memory: ", memsize);
++    memsize = !bbplayer && ri_in == 0 ? rdram_init(postpone_bank_clear, trials) : warm_memory_size(bbplayer);
++    clear_mapped_memory(bbplayer, memsize, ri_in, entry_count, entry_flags, trials);
  
      // Copy the IPL3 stage2 (loader.c) from ROM to the end of RDRAM.
-@@ -345,6 +370,7 @@
+     extern uint32_t __stage2_start[];
+@@ -345,6 +384,7 @@
      *PI_DRAM_ADDR = (uint32_t)rdram_stage2;
      *PI_CART_ADDR = (uint32_t)stage2_start - 0xA0000000;
      while (*SP_DMA_BUSY) {}         // Make sure RDRAM clearing is finished before reading data
@@ -110,7 +218,18 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
          KEEP(*(.stage1.pre))
          KEEP(*(.stage1))
          . = ALIGN(16);
-@@ -41,6 +41,7 @@
+@@ -32,6 +32,10 @@
+         . = ALIGN(8);
+     } > dmem
+ 
++    /* Stage 1's stack starts at 0xA4000FF0 and holds the cold trial ledger. */
++    ASSERT(ADDR(.text.dmem) + SIZEOF(.text.dmem) <= 0xA4000E70,
++           "Stage 1 DMEM image overlaps the calibration stack reservation")
++
+     .text.rom 0xB0001040 + SIZEOF ( .text.dmem ) : {
+         __stage2_start = .;
+         LONG(__stage2_end - __stage2_start);
+@@ -41,6 +45,7 @@
          KEEP(build/loader.o(.data .data.*))
          . = ALIGN(8);
          __stage2_end = .;
@@ -154,7 +273,96 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  /**
   * @file rdram.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -359,6 +360,9 @@
+@@ -276,29 +277,43 @@
+     return accuracy * (1.0f / (NUM_TESTS * 8));
+ }
+ 
+-static int rdram_calibrate_current(uint16_t chip_id)
++static unsigned survival_bits(float accuracy)
++{
++    return (unsigned)(accuracy * 80.0f + 0.5f);
++}
++
++static int rdram_calibrate_current(uint16_t chip_id, volatile struct accu_ipl3_current_trial *trial)
+ {
+     float weighted_sum = 0.0f;
+-    float prev_accuracy = 0.0f;
++    float prev_accuracy = 0.0f, older_accuracy = 0.0f, accuracy;
+     volatile uint32_t *vaddr = RDRAM + chip_id * 1024 * 1024;
+ 
+-    for (int cc=0; cc<64; cc++) {
++    unsigned cc = 0;
++    for (;; ++cc) {
+         // Go through all possible current values, in ascending order, in "manual" mode.
+         rdram_reg_w_mode(chip_id, false, cc);
+ 
+         // Perform a memory test to check how stable the RDRAM is at this current level.
+         // Calculate a weighted sum between the different current levels.
+-        float accuracy = memory_test(vaddr);
++        accuracy = memory_test(vaddr);
+         // debugf("rdram_calibrate_current: accuracy ", cc, (uint32_t)(accuracy * 255));
+         weighted_sum += (accuracy - prev_accuracy) * cc;
+ 
+         // Stop once we reach full accuracy.
+-        if (accuracy >= 1.0f) break;
++        if (accuracy >= 1.0f || cc == 63) break;
++        older_accuracy = prev_accuracy;
+         prev_accuracy = accuracy;
+     }
+ 
+     // debugf("rdram_calibrate_current: weighted sum ", (int)weighted_sum);
+     int target_cc = weighted_sum * 2.2f + 0.5f;
++    unsigned manual = ((cc + 1) << 24) |
++        ((cc > 1 ? survival_bits(older_accuracy) : ACCU_IPL3_CURRENT_MISSING) << 16) |
++        ((cc ? survival_bits(prev_accuracy) : ACCU_IPL3_CURRENT_MISSING) << 8) |
++        survival_bits(accuracy);
++    unsigned flags = accuracy >= 1.0f ? ACCU_IPL3_MANUAL_FULL : 0;
++    trial->manual = manual;
++    trial->target = target_cc;
+     if (!target_cc)
+         return 0;
+     // debugf("rdram_calibrate_current: target_cc ", target_cc);
+@@ -307,9 +322,11 @@
+     // written in automatic mode have a different scale compared to manual mode.
+     int minerr = 0;
+     int autocc = 0;
+-    for (int cc=0; cc<64; cc++) {
++    unsigned prior_readback = ACCU_IPL3_CURRENT_MISSING;
++    int cc_readback;
++    for (cc = 0;; ++cc) {
+         // Write the CC value in automatic mode.
+-        int cc_readback = rdram_reg_w_mode(chip_id, true, cc);
++        cc_readback = rdram_reg_w_mode(chip_id, true, cc);
+ 
+         // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
+         int err = abs(cc_readback - target_cc);
+@@ -317,15 +334,21 @@
+             minerr = err;
+             autocc = cc;
+         }
+-        if (cc_readback > target_cc)
++        if (cc_readback > target_cc || cc == 63)
+             break;
+-    }
+-
++        prior_readback = cc_readback;
++    }
++
++    if (cc_readback > target_cc)
++        flags |= ACCU_IPL3_AUTO_CROSSED;
++    trial->automatic = ((cc + 1) << 24) | (prior_readback << 16) | ((unsigned)cc_readback << 8) | autocc;
++    trial->result = flags;
+     // debugf("rdram_calibrate_current: auto_cc ", autocc, minerr);
+     return autocc;
+ }
+ 
+-int rdram_init(void (*bank_found)(int chip_id, bool last))
++int rdram_init(void (*bank_found)(int chip_id, bool last),
++               volatile struct accu_ipl3_current_trial *trials)
+ {
+     // Start current calibration. This is necessary to ensure the RAC outputs
+     // the correct current value to talk to RDRAM chips.
+@@ -359,6 +382,9 @@
      rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
  
      // Initialization loop
@@ -164,12 +372,46 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -454,6 +458,8 @@
+@@ -388,9 +414,10 @@
+         // but our tests seem to indicate that results are really stable and
+         // a single attempt seems enough.
+         enum { NUM_CALIBRATION_ATTEMPTS = 1 };
++        volatile struct accu_ipl3_current_trial *const trial = &trials[chip_id >> 1];
+         int weighted_cc = 0;
+         for (int i=0; i<NUM_CALIBRATION_ATTEMPTS; i++) {
+-            int cc = rdram_calibrate_current(chip_id);
++            int cc = rdram_calibrate_current(chip_id, trial);
+             if (!cc) break;
+             weighted_cc += cc;
+         }
+@@ -400,7 +427,7 @@
+             break;
+         }
+         int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
+-        rdram_reg_w_mode(chip_id, true, target_cc);
++        int restored = rdram_reg_w_mode(chip_id, true, target_cc);
+    
+         // Now that we have calibrated the output current of the chip, we are able
+         // to actually read data from it. Read the manufacturer code and the device type.
+@@ -454,6 +481,9 @@
          // The chip has been configured and mapped. Now go to the next chip.
          // 2 MiB chips must be mapped at even addresses (as they cover two
          // 1-MiB areas), so increase chip-id by 2
 +        saved[2 + (chip_id >> 1)] = byteswap32(0xc6 | CCVALUE(target_cc ^ 63));
 +        saved[1] |= 1u << (chip_id >> 1);
++        trial->result |= (NUM_CALIBRATION_ATTEMPTS << 24) | ((unsigned)restored << 8);
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
+--- a/boot/rdram.h
++++ b/boot/rdram.h
+@@ -5,6 +5,8 @@
+ #ifndef BOOT_RDRAM_H
+ #define BOOT_RDRAM_H
+ 
+-int rdram_init(void (*bank_found)(int chip_id, bool last));
++struct accu_ipl3_current_trial;
++int rdram_init(void (*bank_found)(int chip_id, bool last),
++               volatile struct accu_ipl3_current_trial *trials);
+ 
+ #endif
