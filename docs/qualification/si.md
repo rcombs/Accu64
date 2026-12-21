@@ -541,6 +541,63 @@ contains both new console and pinned native packets, the original
 version 1 and 2 packets, and signed comparisons with issue intersections.
 [Fixture and decoder](../si.md#posted-pif-data-read-return-aperture)
 
+### Settled direct PIF word latency
+
+Two independent direct SummerCart64 NTSC cold boots with Expansion Pak
+and four neutral ports passed all 40 #559 SIL1 arms each. SI stayed
+idle with its interrupt and raw MI.SI clear throughout the sampled
+boundaries. All 16 PIF RAM words matched their initial snapshot.
+The 8,192 and 32,768 Count quiet controls and both orders passed.
+[Fixture and capture commands](../si.md#settled-direct-pif-word-latency)
+
+| Predecessor at target | First LW, Count | Penultimate LW, Count | Final LW, Count |
+| --- | ---: | ---: | ---: |
+| Register sham | 992–1,025 | 984–1,024 | 981–1,019 |
+| PIF word 1, adjacent | 1,486–1,535 | 1,486–1,487 | 1,486–1,487 |
+| SI_STATUS, adjacent | | | 983–1,017 |
+| PIF word 1, observed gap 261–262 Count | | | 1,226–1,227 |
+| PIF word 1, observed gap 8,196–8,197 Count | | | 1,019–1,020 |
+
+The independent SI_STATUS read and the one immediately before the
+final word both took 13 Count. The adjacent PIF predecessor added
+462–534 Count against same-word settled runs. The settled final-minus-first
+differences were −27…+27 Count and final-minus-penultimate differences
+were −29…+14. SI_STATUS followed by the final word stayed within
+−25…+28 Count of the settled final word.
+
+The final load returned at 1,488 Count after the predecessor's closing
+stamp in every adjacent and short-gap comparison. Moving the second
+issue 260 Count later shortened its load interval by the same amount.
+Three scored adjacent first-word trials returned at 1,536 Count
+after the predecessor. The gap scout also saw that 48-Count step
+in a short-gap final-word trial. The timing bounds retain the
+extra step within the recent-read condition and grade the recovery
+interval and settled comparisons independently.
+
+Pinned ares `91578fbf530d7733cf3fe964cf5e1e23cabe1a92` and Mupen
+`4f78aa8703cace0738144b2ffffb28f66c855b77` completed all 40
+functional visits. Their PIF loads took 11–12 and 6–7 Count,
+respectively. For each engine the short gap moved the return
+260 Count later relative to the predecessor. Both failed timing.
+The older version 3 idle final-word values of 1,439–1,441 Count
+come from a fresh-upload setup. Version 5 also includes an upload
+and samples later after it. The read-only scope distinguishes the
+effect of an adjacent direct read from the settled address comparison.
+
+The candidate also passed the existing version 3 and version 5 cold
+holdouts with 48 and 42 arms, respectively. The unparameterized #559
+Default row passed the warm USB preflight in 68.019 ms.
+
+The scope SHA-256 is
+`fa2b25dee76f19e4cdc72faf698fb37e2a74185983b9861456eb2dee6eb52527`.
+The hardware packet hashes are
+`fa3c077a2161147fb5bb87b7240dd9fe91c747521a57a9ef99a5897df1bb84b0`
+and `e8fcb71022a91b51135f70c545ebd40c47e30b25c7aaeedb52aa795726e4726a`.
+The archive under release hash
+`044a287351f3d8f3a7f60982f4a29b5b37248a60ace4ecc493006534ba47e674`
+retains both scouts, the scored raw packets, the native capture
+manifests, and the independent holdouts.
+
 ### PIF read history and one-shot completion
 
 Two direct SummerCart64 NTSC cold boots with Expansion Pak passed all

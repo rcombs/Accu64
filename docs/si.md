@@ -1156,6 +1156,37 @@ Version 1 provides the original timing grade, and version 2 retains the
 one-shot write-edge and WR64B upload-history comparisons.
 [Console qualification](qualification/si.md#posted-pif-data-read-return-aperture)
 
+### Settled direct PIF word latency
+
+`RUN 559 00000018` followed by `RAW 559` selects SIL1 on NTSC.
+The scope snapshots all 16 PIF RAM words before and after the
+matrix. It reads the current packet in place. Both SI busy bits,
+SI_STATUS interrupt and raw MI.SI must be clear around each arm.
+[Nintendo SI and PIF register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Two reciprocal visits cover quiet intervals of 8,192 and 32,768
+Count after the preceding SI_STATUS sample. Every target uses
+the same warmed LW and dependent instruction. The first,
+penultimate and final PIF words each run with a register-only
+predecessor and with a direct read of PIF word 1 immediately
+before the target. Independent controls read SI_STATUS and
+issue SI_STATUS followed immediately by the final PIF word.
+Two further arms wait 256 or 8,192 Count after the same direct
+PIF predecessor before reading the final word.
+
+The trace keeps each predecessor and target's Count bracket and
+value, the quiet anchor, and the SI and MI state on both sides.
+Each target's bracket encloses its own load and dependent use.
+The status checks and packet stores run outside those brackets.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-idle.z64 559 00000018
+python3 -B tools/check_si_idle_read.py capture.bin --check
+```
+
+[Console qualification](qualification/si.md#settled-direct-pif-word-latency)
+
 ### PIF read history and one-shot completion
 
 Send `RUN 559 00000008` and `RAW 559` for the version 2 `SIPR`
