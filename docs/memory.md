@@ -439,6 +439,40 @@ python3 -B tools/check_hit_cache_maintenance.py capture.bin --check
 
 [Console qualification](qualification/cpu.md#hcm1-hit-d-cache-writeback-and-i-cache-invalidate)
 
+### Prior-page writeback and ordered read
+
+**#2508 HWP1** fixes the final dirty Hit Writeback D in slot 24 of a
+25-probe train. A second dirty hit can occur in slot 23, in slot 16
+on the same 2 KiB page, or in slot 16 on a different 2 KiB page of
+the same 1 MiB region. Slot 16 uses a prepared base pointer at the
+same cache instruction in every active arm. The final-only arm
+keeps the earlier operands clean. A sham puts a NOP at each CACHE PC
+and leaves the final line dirty in cache.
+
+Every history is crossed with an uncached dependent load from the
+final writeback word or the corresponding word on the displaced
+page. Both loads run immediately after the SYNC bracket or after
+32 ALU instructions. A separate read checks publication of the last
+dirty write even when the timed load reads the displaced page.
+Backing data, guards, and pre/post D-cache tags are checked for both
+writeback placements.
+
+The code runs hot with VI stopped and DMA idle. The 80 arms span
++384 and +1,536 Count from a rising BANK sample and run in both
+orders. The packet records the BANK aperture, issue, SYNC, gap,
+and load intervals separately. The ROM scores absolute timings,
+immediate read differences between dirty-hit histories, and
+convergence after the longer gap.
+
+`RUN 2508 00000002` selects HWP1.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hwp1.z64 2508 2
+python3 -B tools/check_hit_writeback_prior_page.py capture.bin --check
+```
+
+[Console qualification](qualification/cpu.md#hwp1-prior-page-writeback-and-ordered-read)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 ID 1416 pairs 320×240 NTSC

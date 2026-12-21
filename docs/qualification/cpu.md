@@ -1568,6 +1568,57 @@ and `90d3ce38db9d74b9b61fcd37c3e6aa9355ac715266f564ea0a76b28c64f01588`. The arch
 `9d787224e5e25b0bfa2d8003c25a2bbf0d6016fddc135a41b7a27f7c403bcf64`
 retains the ROMs, raw packets, native manifests and holdouts.
 
+## HWP1 prior-page writeback and ordered read
+
+The #2508 parameter 2 matrix holds the final dirty writeback and
+the 25-probe code layout fixed. It crosses the earlier dirty-hit
+distance and placement with the ordered read page and the delay
+before that read. Two independent direct SummerCart64 NTSC cold
+boots with an Expansion Pak and four neutral ports passed all 80
+arms at two BANK-relative launch ages with reciprocal ordering.
+The established HCM1 parameter 1 passed its 104-arm holdout and
+the compact Default row passed a warm USB dispatch in 62.776 ms.
+[Fixture and commands](../memory.md#prior-page-writeback-and-ordered-read)
+
+| Earlier dirty-hit history | Issue | Immediate final page | Immediate displaced page | Delayed final page | Delayed displaced page |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NOP sham | 50–51 | 21–22 | 21–22 | 21–22 | 21–22 |
+| Final only | 103–104 | 23 | 28–29 | 18 | 23–24 |
+| Adjacent | 106–107 | 26–27 | 31–32 | 18 | 23–24 |
+| Spaced, same page | 106–107 | 19–20 | 25 | 18 | 23–24 |
+| Spaced, other page | 106–107 | 25 | 30 | 18 | 23–24 |
+
+Values are CP0 Count. SYNC takes one Count. The delay between its
+ending stamp and the read opening stamp is 1–2 Count in the
+immediate case and 17–18 Count with the additional ALU instructions.
+At the same eight-probe distance, moving the earlier write to the
+other page changes issue by at most one Count and adds 5–6 Count to
+the immediate read across both read pages. With the added delay,
+active histories converge at 18 Count on the final page or 23–24
+on the displaced page. The persistence of the read-page difference
+after the delay separates it from the transient prior-write effect.
+The measurement brackets show where that effect appears in the
+instruction sequence.
+
+The sealed experimental ares build at
+`60ed3f60acd3ede6fc1a86ae237ae9429341d3b1` and Mupen core at
+`b2c425a6627509f59bcacbdb817c4ce79a4c4ace` complete all 80 arms
+with correct backing data, D-cache tags and BANK checks. Both fail
+the ROM's timing verdict. Ares adds nine Count to issue when the
+spaced write changes page and leaves the immediate-read times
+overlapping. Mupen's spaced issue counts overlap on both pages,
+but the immediate read already runs at its delayed cost. Its
+adjacent issue takes 110 Count. The emulator comparison boots
+the Accu64 scope ROM directly.
+
+The scoped ROM SHA-256 is
+`75b165df301430b5852e0ef264e745511508afeb6f28e0e4349432928f16856c`.
+The raw console packet hashes are
+`8cf7c375702e7cf1c4f1bec78949270a50234664d2db708406c9b14f57b63518`
+and `56cc0d8a726e8638139fbecbaef75d72637ecdbf251e929b9aa2615b3db5b45c`.
+The console and emulator packets, ROMs and receipts are archived in
+`Accu64Validation/runs/5d35900c888f52dd23e2f21e667a58e565145282a488aba9c3eb38188ae6e60a/`.
+
 ## Explicit I-cache fill service
 
 The #1528 scope `6afff804c6d72e5fe1f0913a3933d0ee06f9c4eba322ed291647a076dd5668ab`
