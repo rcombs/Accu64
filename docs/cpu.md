@@ -647,6 +647,45 @@ python3 -B tools/check_icache_index_timing.py 1524.bin > decoded.json
 
 [Qualification](qualification/cpu.md#i-cache-index-invalidate-timing)
 
+### Index Store Tag timing by issuer
+
+#2502 (CST1) compares `CACHE 0x08` and `0x09` against an ALU
+instruction in the same CPU instruction slot. The issuers are uncached
+SP DMEM at `0xa4000200` with the RSP halted and warmed cached RDRAM
+at `0x801cd200`. Both advance one adjacent cache index per trip. The
+one-trip body brackets isolated operation cost. The 32- and 128-trip
+bodies measure sustained cost with the same loop and a reciprocal
+visit order. Initially invalid `CACHE 0x00` and `0x01` give separate
+I- and D-cache invalidation controls.
+
+Only the body changes the timed tags. Untimed probes verify every
+initial invalid tag, each resulting tag and the two adjacent guards.
+The target I indices start at 0x2000, above both cached issuer lines
+and the test overlay. The target D indices start at 0x1000 and end at
+0x17f0, below the bounded stack frame. The setup writes back any
+previous D occupant before seeding the invalid test tag. The test
+preserves the copied DMEM words, TagLo/TagHi, CPU interrupt state and VI
+configuration. It crosses an empty vertical window and stops VI before
+the measurement. The packet retains the idle-device checks.
+
+The Count window includes each operation and the loop branch with its
+stride update. The stamps carry Count's half-cycle uncertainty. The
+decoder reports each signed operation-minus-ALU difference with a
+one-Count uncertainty and the 32→128 growth across 96 added trips.
+The isolated operation bracket includes any issue delay visible to
+the closing Count read. Cached timing checks allow either Count half-phase
+at each opening. DMEM timing stays diagnostic because the RCP issue phase
+can move the measured spans. The tag and execution checks cover both
+issuers.
+
+[VR4300 User’s Manual §5.4.8](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=154) ·
+[Chapter 16, CACHE operation table](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=404)
+
+```sh
+# Send RUN 2502 followed by RAW 2502.
+python3 -B tools/check_cache_index_tag.py --summary 2502.bin
+```
+
 ### Sequential restart after Index Invalidate I
 
 **#2473 IRP1** times a single Index Invalidate I in a warmed helper at
