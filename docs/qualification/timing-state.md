@@ -1179,11 +1179,11 @@ the naturally occurring two-line gaps limit attribution of
 those outcomes to the read itself. The collision cut remains
 diagnostic and retains both actual load apertures.
 
-The original-console grade includes the absolute read cost,
-phase-matched load-use contrast, SRU1 poll width and the
-opposite-direction line intervals. It requires a common phase
-control for each RI access pattern and Count half, and a
-longer-than-one-line witness in the normal setting.
+This historical ROM also required a longer-than-one-line witness
+in the normal setting. The current grade checks each absolute
+read cost, every available phase-matched load-use contrast, the
+SRU1 poll width, and each opposite-direction line interval.
+The frequency of longer intervals remains diagnostic.
 
 The exact reference lock is
 `071f8a3e046e4f264cbe7005a1e2884554061b29b94b4d06538467bd1c8180e4`.
@@ -2271,3 +2271,91 @@ The archive
 contains the exact ROMs and raw packets, including the calibration
 and pre-repair warm failure. The addressed handoff SHA-256 is
 `59b9cd13cedceebec82632351d48c4966e0e70f147d62150389646e0b43178c2`.
+
+## RCS1 RI collision and independent refill
+
+Two original NTSC direct cold boots passed the 384-visit
+`RUN 2497 00000001` sweep. The 384-visit +16 Count refill scope
+and the 672-visit six-phase scope passed separately. All 48 visits
+of the cold compact scope passed. The menu-dispatched compact
+test took 82.973 ms, within its 200 ms preflight budget.
+[Fixture and decoder](../refresh.md#ri-read-at-a-bank-opportunity-with-a-cold-refill)
+
+| Original-console profile | RI_REFRESH shot | RI_SELECT shot | Cached shot | No shot |
+| --- | ---: | ---: | ---: | ---: |
+| Far cold refill, full boots | 18–19 | 18–19 | 18–19 | 18–19 |
+| Near +8 Count, full boots | 36–47 | 36–47 | 43–47 | 44–47 |
+| Near +16 Count | 35–39 | 35–39 | 35–39 | 35–39 |
+| Near +8 Count, all six CPU phases | 41–47 | 43–47 | 43–47 | 43–47 |
+
+The cells give Count from the opening stamp to dependent data
+use. The lower values in the full +8 RI arms occur when the
+MMIO load pushes the refill past its gate. The six-phase capture
+pairs each RI_REFRESH visit with available controls at matching
+CPU-clock residues and overlapping shot and refill openings.
+In 143 such RI_SELECT comparisons the RI_REFRESH-minus-RI_SELECT
+contrast is −5…+3 Count. Cached and register-only shot controls
+also give both signs. The narrower spread at +16 shows that
+the refill delay falls as the demand moves later.
+
+The #1588 holdout includes an unchanged BANK bit at a −16 Count
+shot. Its issue bracket projects to −29…+17 Count, and the
+observation 192 Count after its gate still reads the preceding
+polarity. The closest RCS1 shots overlap that opening bracket.
+Their quiet confirmation begins roughly 16 Count later, and
+their cold refills take 45–46 Count in those visits. All recorded
+BANK values change in the scored RCS1 scopes, including the visits
+with a register-only refill slot. The archived matched diagnostic
+moves both confirmations to the historical shot-relative gates
+while keeping the CPU phase sweep. It also sees a changed bit in
+all 672 visits. A second diagnostic adds the #1588 polling loop's
+dependent use and three independent slots to the surrounding
+BANK sampler. It retains the old bit in one rising RI_REFRESH
+shot-only visit at −13 Count. The cold sibling reads the new bit
+and takes 42 Count. A focused sweep at CPU phase zero also
+retains the old bit in separate shot-only visits using RI_REFRESH
+at −14 and RI_SELECT at −11. This establishes that a read of
+RI_REFRESH is unnecessary for the observed loss of an update.
+Moving the independent refill gate eight Count later leaves
+the shot-relative confirmation schedule unchanged. On that boot,
+phase-zero RI_REFRESH and RI_SELECT both retain the old bit at
+−11 in shot-only visits. The RI_SELECT case repeats the same
+visit position as in the preceding capture. The cold refills
+still see the new bit and take 31–35 Count across the four shot
+types. All five retained-BANK events in the three polling-cadence
+diagnostics occur without a cold refill. The data leave the
+service latency during a retained-BANK event unresolved.
+
+The #1588 holdout passed its 120 body visits, two sets of 96
+BANK edges and 84 shots. It observed 13 two-line intervals at
+normal H_SYNC. The #2467 holdout passed all 1,728 visits with
+48 missing first BANK transitions. The individual read, refill,
+cache-tag and cadence checks remain scored. A sample maximum
+or the presence of a missed BANK opportunity does not determine
+either verdict.
+
+The ares and Mupen64Plus source rebuilds reproduced the archived
+#1588 emulator packets byte for byte. Both completed RCS1 and
+saw the ordinary BANK changes. At the same +8 Count settings
+the no-shot cold control took 50–55 Count in the ares rebuild and
+47–51 in Mupen, compared with 44–47 on the original console.
+Both exceed the ROM's 50-Count upper bound in individual controls.
+
+The archive is indexed by the release ROM SHA-256
+`4744994ff89062e7a39929c8ca5e60233c464bedb3b427960c6326a6895f381d`.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Original full A | `ba3fe8c482fea54ac5287c2e3a2c93c21d50497e0f35f84a706e28b6d1daf263` |
+| Original full B | `896e5cabd2ac74264e608cd415edfaa6df82f7b02ba12fe6c87c871c79d441be` |
+| Original +16 refill | `62cfd829e944f0d4dcd4e73f09ca706da09602f36b9748949807a9690ca16125` |
+| Original six-phase | `707829c9d26c280d1cc2c4334cfa6a134fd9a4750629a19638a0ffe46993aea9` |
+| Original compact cold | `a9ddd5f1a50f7216de03380bd8490b264b0e7b43c3226714b4fe4a784eb35cfb` |
+| Original #1588 | `03b0b73f1d5aaad303570120037f7cd06571c7701a3f20fa3bbdac728fca43b4` |
+| Original #2467 | `df5c77e0c673df405295c3abc06604815dad8a6c61eac33e9156574b755739b9` |
+| Original shot-relative confirmation | `c6ff28510d65ec8a9dd1e3db2b0ce0333ed9c2c8421e0b4bf38fc1c60f248240` |
+| Original adjusted polling cadence | `dd941b3fa6a2c6b6578e5756a27bf0ce373ca2797a48bf4018dfd043ec35b00a` |
+| Original phase-zero focus | `d6135d2b164949d9c79adc55f43329ae7faf96cd1b79115911482d8843ff4188` |
+| Original phase-zero focus, +16 refill | `ef997501a08edc933e43bb4459c590b75bfbd4dd866f9ea1cb844c88000b456b` |
+| ares | `1aa608b823001e2c7305e931c838425a639c76880aa8f55230709d5f4401a16d` |
+| Mupen64Plus | `1fc609d5f8487975ab600644dfe5bf297b6e0c0ccc0df3540ed6752b127a6607` |
