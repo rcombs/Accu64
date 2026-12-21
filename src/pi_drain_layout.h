@@ -33,5 +33,6 @@
 #define PBP_TIMEOUT_HI     0x30
 #define PBR_CODE_BYTES     0x500
 #define PBR_PREV_CAUSE     100
+#define PEP_CODE_BYTES     0x540
 
 #endif

@@ -39,12 +39,11 @@ extern const uint32_t pbr_dispatch[], pbr_poll[], pbr_read[], pbr_cause[], pbr_s
 #define PBR_OFFSET(symbol) (PCS_CODE_BYTES / 4 + ((symbol) - pbr_dispatch))
 #define PBR_PC(symbol) ((uintptr_t)CODE + 4 * PBR_OFFSET(symbol))
 
-static void pbr_install(bool read_port)
+static void pbr_image(uint32_t *image, unsigned bytes, bool read_port)
 {
-    uint32_t image[PBR_CODE_BYTES / 4];
     memcpy(image, pbd_runner, PCS_CODE_BYTES);
-    memcpy(image + PCS_CODE_BYTES / 4, pbr_dispatch, sizeof image - PCS_CODE_BYTES);
-    image[pcs_warm_end - pbd_runner] = (*pcs_warm_end & 0xffff0000u) | PBR_CODE_BYTES;
+    memcpy(image + PCS_CODE_BYTES / 4, pbr_dispatch, bytes - PCS_CODE_BYTES);
+    image[pcs_warm_end - pbd_runner] = (*pcs_warm_end & 0xffff0000u) | bytes;
     image[pcs_before_prime - pbd_runner] = 0x10000000u | ((pcs_anchor - pcs_before_prime - 1) & 0xffffu);
     image[pcs_before_prime - pbd_runner + 1] = 0;
     image[pbp_after_offer - pbd_runner] =
@@ -52,21 +51,17 @@ static void pbr_install(bool read_port)
     image[PBR_OFFSET(pbr_save_jump)] = 0x10000000u | ((pbd_save - pbd_runner - PBR_OFFSET(pbr_save_jump) - 1) & 0xffffu);
     if (!read_port)
         image[PBR_OFFSET(pbr_read)] = 0; /* NOP at the same PC as the discarded LW. */
-    accu_install_code(CODE, image, sizeof image);
 }
 
-static unsigned pbr_visit(struct pbr_row *row, uint32_t expected_hash)
+static unsigned pbr_transfer(struct pbr_row *row, uint32_t expected_hash, uint32_t backedge)
 {
     struct pbp_row *const r = &row->base;
-    pbr_install(r->observer != PBR_CAUSE_ONLY);
     if (!pbp_prepare(r))
         return BAD_SETUP;
-    /* The common prologue loads tap_age into the loop's backedge register.
-       Both targets precede the same Count and register-read PCs. */
+    /* The common prologue loads tap_age into the loop's backedge register. */
     PBR_LIVE = (struct pbr_live){.base.base = {
         .base = {.length = r->bytes - 1, .prime = PBP_PRIME | 0xa0000000u,
-                 .tap_age = PBR_PC(pbr_poll) - 4 * (row->slots - pbr_slots[0]),
-                 .tap_address = pbr_ports[r->observer]}, .age = r->age}};
+                 .tap_age = backedge, .tap_address = pbr_ports[r->observer]}, .age = r->age}};
     ((void (*)(struct pbr_live *, void *))CODE)(&PBR_LIVE, CODE);
     r->clock = PBR_LIVE.base;
     row->prev_cause = PBR_LIVE.prev_cause;
@@ -81,6 +76,14 @@ static unsigned pbr_visit(struct pbr_row *row, uint32_t expected_hash)
     if (!(c->cause & IP2) || (row->prev_cause & IP2))
         r->flags |= BAD_IRQ;
     return pbp_finish(r, expected_hash);
+}
+
+static unsigned pbr_visit(struct pbr_row *row, uint32_t expected_hash)
+{
+    uint32_t image[PBR_CODE_BYTES / 4];
+    pbr_image(image, sizeof image, row->base.observer != PBR_CAUSE_ONLY);
+    accu_install_code(CODE, image, sizeof image);
+    return pbr_transfer(row, expected_hash, PBR_PC(pbr_poll) - 4 * (row->slots - pbr_slots[0]));
 }
 
 static void pbr_capture(struct accu_result *result)

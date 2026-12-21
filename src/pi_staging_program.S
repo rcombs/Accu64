@@ -412,13 +412,14 @@ pbp_cause_poll:
      sw     $t3,PBP_END_CAUSE($s0)
     .org pbd_runner + PBP_CODE_BYTES
 
-    .globl pbr_dispatch, pbr_poll, pbr_read, pbr_cause, pbr_save_jump
+    .globl pbr_dispatch, pbr_entry, pbr_poll, pbr_read, pbr_cause, pbr_save_jump
 pbr_dispatch:
     lui     $t0,PBP_TIMEOUT_HI
     addu    $a2,$s4,$t0
     move    $a3,$s3
     move    $t6,$zero
     mfc0    $t4,$9
+pbr_entry:
     b       pbr_poll
      nop
 
@@ -461,3 +462,14 @@ pbr_save_jump:
     b       .
      move   $t5,$t1
     .org pbr_dispatch + PBR_CODE_BYTES - PCS_CODE_BYTES
+
+    /* Optional prewarmed backedge extension. Enter after the unused
+       NOPs. The branch reaches the selected opening stamp in scratch. */
+    .globl pep_return
+    .rept 12
+    nop
+    .endr
+pep_return:
+    b       .
+     nop
+    .org pbr_dispatch + PEP_CODE_BYTES - PCS_CODE_BYTES

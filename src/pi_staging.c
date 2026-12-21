@@ -490,6 +490,7 @@ done:
 #include "pi_buffer_visible_prefix.inc"
 #include "pi_bulk_status_poll.inc"
 #include "pi_bulk_return_cadence.inc"
+#include "pi_mi_equal_period.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -505,5 +506,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2505),
     ACCU_EXPANSION_TEST(PVP_ID, "pi.buffer-visible-prefix (Count)", pvp_test,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2506),
+    ACCU_EXPANSION_TEST(PEP_ID, "pi.mi-equal-period (Count)", pep_test,
+                       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2507),
     {0},
 };
