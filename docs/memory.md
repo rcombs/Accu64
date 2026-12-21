@@ -2509,6 +2509,48 @@ and [US6239810B1 Fig. 44](https://patents.google.com/patent/US6239810B1/en)
 python3 tools/check_pi_staging.py --check --rows report.bin
 ```
 
+#### PRD1 PI short final drain across a refresh edge
+
+**#2513** reuses [PIB1](#pib1-pi-staging-boundary-at-fixed-cartridge-page-count)'s
+domain-1 timing, generated source bytes, and aligned RDRAM destination.
+It crosses 128 and 136 bytes with a single cartridge page and a page
+break at byte 64. VI crosses a field with the vertical window empty
+and stops before launch. The compact Default schedule and the extended
+schedule each visit both RI BANK polarities in both orders. Parameter 1
+starts forward and parameter 2 starts in reverse.
+
+The fixed, warmed sampler brackets two observed RI BANK transitions
+before each WR_LEN store. It varies the launch lead, brackets the raw MI.PI
+assertion in a single I-cache line, and then samples RI and brackets the
+next observed transition. The packet retains the individual cuts and a
+bracket for the target BANK transition, using the stopped NTSC
+2,979-Count bank cadence. The first post-IRQ transition has its own
+Count-derived ordinal, since RI can retain the old BANK value at a
+refresh opportunity. One of the post-IRQ cuts may directly bracket
+the target transition. Between the WR_LEN offer and raw MI the primary
+visitor reads only MI and CP0 Count. At settlement, the guest checks
+both terminal cursors, the interrupt ACK and every payload and guard word.
+
+Parameters 3 and 4 reverse the order of separate final-word visitors.
+Each makes one uncached LW at transfer offset 132 of the 136-byte
+page-crossing arm and keeps the opening, return and value in registers.
+Compare those publication apertures with the unprobed IRQ apertures.
+The +1,318 Count drain age in the decoder is a reference emulator's
+projected readiness. Original hardware exposes the BANK observation,
+the RDRAM word and MI.PI.
+
+See the [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+for PI domain parameters,
+[the SDK's RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+for `RI_REFRESH.BANK`, and the
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+for the half-rate Count clock.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 prd1.z64 2513 1
+python3 tools/check_pi_refresh_drain.py --check raw.bin
+```
+
 #### PBD1 PI setup, full-buffer service and final drain
 
 **#2453** starts every isolated transfer at the same 512-byte-aligned
