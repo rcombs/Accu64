@@ -271,14 +271,21 @@ static void capture(struct accu_result *result)
                        offsetof(struct packet, rows) + p->count * sizeof(struct row));
 }
 
+#include "hit_writeback_prior_page.inc"
+
 static void run(struct accu_result *result)
 {
+    const unsigned profile = accu_test_argument();
+    if (profile == HWP_SCOPE) {
+        hwp_run(result);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    const bool full = accu_test_argument() == FULL;
+    const bool full = profile == FULL;
     const unsigned shape_count = full ? SHAPES : sizeof compact / sizeof *compact;
     const unsigned cells = shape_count * (full ? PROFILES : 1) * 2;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof PACKET);
@@ -327,8 +334,11 @@ static void run(struct accu_result *result)
     accu_exact(result, p->flags, 0);
 }
 
-static const struct accu_parameter_range ranges[] = {{FULL, FULL, 1, "Full hit-cache cadence"}};
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
+static const struct accu_parameter_range ranges[] = {
+    {FULL, FULL, 1, "Full hit-cache cadence"},
+    {HWP_SCOPE, HWP_SCOPE, 1, "Prior-page writeback and read timing"},
+};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_hcm_meta = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_hit_cache_maintenance_tests) = {
