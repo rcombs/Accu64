@@ -273,6 +273,64 @@ interaction bands are −205…−185 and +79…+100 Count.
 
 [Fixture and decoder](../memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
+## CPU branch-likely annulment in SP memory
+
+[SAL1 (#2500)](../memory-map.md#cpu-branch-likely-annulment-in-sp-memory)
+passed all 126 visits on each of two independent direct SummerCart64
+NTSC Expansion Pak boots, with opposite starting orders. Both boots returned the
+expected slot witnesses and passed the instruction, canary and device
+checks. The cached, DMEM and IMEM entries were `0x801a0208`,
+`0xa4000208` and `0xa4001208`. The RI control setting was
+`0x7e3634` with the sampled BANK bit masked. The 63-visit Default row
+passed cold and on either side of the original #1491 and SCI1 #1492
+warm holdouts. Its USB command-to-test-end time was 68.442 ms.
+
+The values below are the 64-minus-32 Count intervals for each body.
+Each column pools the observed endpoints across both boots and both
+visit orders.
+
+| Body | Cached RDRAM | DMEM | IMEM |
+| --- | ---: | ---: | ---: |
+| Single instruction | 16…17 | 479…480 | 476…480 |
+| Straight pair | 31…33 | 959…960 | 960 |
+| Never-taken BNE | 31…33 | 959…960 | 960…961 |
+| Never-taken BNEL | 31…33 | 479…480 | 480 |
+| Taken BNEL | 31…32 | 958…960 | 960…961 |
+| Never-taken far BEQL | 31…33 | 480 | 480 |
+| Never-taken backward BNEL | 31…32 | 479…480 | 479…487 |
+
+In DMEM the never-taken BNEL saved 479…481 Count over 32 extra
+pairs against ordinary BNE, and lay within −1…+1 Count of the
+single-instruction control. The corresponding IMEM differences
+were −481…−480 and 0…+4 Count. The single-pair probe adds
+0…1 Count over a single instruction for annulled BNEL in DMEM and
+zero in IMEM. An ordinary BNE pair adds 15…16 Count in that probe.
+These observations resolve the CPU-visible cost of the nominal
+uncached slot. They leave the individual SP bus requests unobserved.
+
+With cached instructions, all three annulled variants suppressed
+the slot witness and retained the ordinary branch's throughput.
+Both pinned native engines passed all 126 functional visits and
+reproduced the forward SP-bank annul contrasts. Their cached
+never-taken BNEL increments were 15…16 Count over 32 pairs, versus
+31…33 on hardware. At 64 pairs each returned in 36 Count in the
+worst timing check, with the qualified absolute band at 65…71.
+
+The independently reproduced startup ledgers retain 626,400 Count
+per repeated missing-device pass and 15 Count at each observed
+PC+8 transition in both native engines. The five direct-console
+receipts span 627,268…627,296 Count for those repeated passes.
+The SAL1 idle SP-bank result agrees with the native timing
+at the tested aperture. The startup residual remains a separate
+timing problem.
+
+The forward scope ROM is
+`7d6c550ce297ade9b7130398f48a2a3c90f85b566851efa33219f8693fc8de0c`.
+Both ROMs, raw packets, signed comparisons and pinned emulator
+reproductions are in `Accu64Validation/runs/` under that digest.
+The addressed request SHA-256 is
+`ce6b464339bcf7804a16d3e7bccbfe8b6df188ed245221016894629ed079b8a1`.
+
 
 ## Posted SP word-store burst timing
 
