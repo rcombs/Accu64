@@ -2138,3 +2138,57 @@ The archive
 contains both selected ROMs, captures, decoder and comparisons.
 The addressed handoff SHA-256 is
 `0f5a06af563e4047792b7969163c94bb65038ae1fe3b25c74709af0b7d1703cd`.
+
+## SBP1 #1508 address staging and BANK publication
+
+Both original NTSC SummerCart64 cold boots passed all 988
+visits, in forward and reverse order. All 912
+marker-to-tap matches and 288 prime-to-sham matches per boot
+had intersecting release brackets. The 152-visit Default
+passed cold and warm and took 185.168 ms from USB dispatch to
+test end. The 188-visit initial Default passed its guest checks
+and took 214.951 ms. Slot 18 stays in the full profile.
+[Fixture and decoder](../rsp.md#sbp1-1508-address-staging-and-bank-publication)
+
+| Release (Count) | Prior CPU load | RD_LEN at slot 16 | Destination and BUSY at slot 16 | Destination and BUSY at slot 24 | Destination and BUSY at slot 60 |
+| ---: | --- | --- | --- | --- | --- |
+| −160 | None or displaced | `0xff8` | Old, 1 | New, 0 | New, 0 |
+| −160 | Source | `0xff8` | New, 0 | New, 0 | New, 0 |
+| −8 | All three | `0x000` | Old, 1 | Old, 1 | Old, 1 |
+| +8 | All three | `0x000` | Old, 1 | Old, 1 | New, 0 |
+
+At −8 RD_LEN already returns `0xff8` at slot 60. At +8 the
+slot-24 LEN visitor reaches `0xff8` while the corresponding
+word and BUSY visitors still show old and busy. At +24 even
+slot 16 sees terminal length with the old word, and slot 24
+still sees the old word. The isolated source load moves the
+far publication frontier past slots 16 and 18 with both
+address stages. Its displaced counterpart leaves the frontier
+between slots 18 and 24. Both loads return the same tagged
+word. These visits control the last deliberate CPU read and
+leave the retained row state itself unobserved.
+
+The archived ares trace and packet comparison retains the
+104-, 92- and 75-master-tick waits for guest sequences 35,
+120 and 216. At the +8 release setting without a deliberate
+prime load, the trailing markers are bracketed +8…38 Count
+after BANK with adjacent addresses and +5…44 with spaced
+addresses. The brackets on both boots intersect the
+corresponding native ages of 15, 18 and 22.25 Count. All three
+consumer cuts read old on the console at this setting. Some brackets from earlier offsets
+also intersect the native ages. The marker bounds the
+CPU-visible event after the offer and leaves the physical
+grant cycle unresolved.
+
+The warm holdouts pass SWB1 and all three historical #1508
+profiles between two SBP1 visits. The earlier #1595 warm
+`ALL` #1508 mask `0x100` remains in the transcript archived
+under `runs/29275a0d8fc63d7a994f93694606dd1e31b76bea703c10367bf740b1fa107100`.
+That record contains the aggregate mask, leaving the failing
+visit's BANK age and row state unknown.
+
+The archive
+`runs/d060db56ab3bcc582c37400137c5df5f76b6a86592426a1201eb0c29172df70d`
+contains the exact ROMs, original-console captures, decoder, native
+trace comparison, and addressed handoff SHA-256
+`7a710ce2b5549dfb368372c31e5cebd2d1c6b46196a963377e7f063fa36eacdd`.

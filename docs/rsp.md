@@ -3706,3 +3706,53 @@ brackets, terminal registers, sampler slots and backing witnesses.
 python3 -B tools/scope_mailbox.py select accu64.z64 swb1.z64 2494 1
 python3 -B tools/check_sp_word_bank_service.py raw.bin --json service.json
 ```
+
+## SBP1 #1508 address staging and BANK publication
+
+ID 2495 uses #1508's original eight-byte address worker with
+source `0x1e0000` and DMEM destination `0x380`. DRAM_ADDR is at
+`0x448` or `0x014`, corresponding to adjacent or 269 intervening
+slots. RD_LEN stays at `0x44c`. Each visit starts with the same
+drained `0x1e0080` to DMEM `0x440` primer. The historical #1508
+profiles retain their original commands and packets.
+[RSP Programmer's Guide, table 4-1 and DMA setup](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The installed CPU runner uses SBE1's warmed alignment and
+before/after BANK brackets, with #1508's SP_STATUS release
+word `0x12d` and Count gate, store, SYNC and Count-close sequence.
+Ordinary visits run the original 2,048-Count wait. The CPU samples
+Cause after that wait and resumes RI observations after SP halt and
+DMA drain. The RSP reads one of RD_LEN, the destination word or
+DMA_BUSY at slot 16, 18, 24 or 60, counting the RD_LEN successor as
+slot zero. A separate visitor sets SP interrupt in slot zero and
+dates its public appearance through Cause. Its bracket bounds
+that marker relative to BANK and leaves the internal request
+timestamp unresolved.
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The same-source and displaced controls issue an independent CPU LW
+at the same PC before release, from physical `0x1e0000` or
+`0x1e0800`. Both receive the same tag. They retain the actual
+load opening and close. VI crosses an empty field before
+stopping with normal H_SYNC. Automatic refresh remains enabled.
+The packet keeps both BANK directions, all RI brackets, the
+separate sample slots and address staging, and the final payload,
+cursor, guards and ACK.
+
+Default runs 152 visits. It crosses slots 16, 24 and 60 at the
+far, −8 and +8 Count settings with both staging schedules and BANK
+directions. It includes both matched prime loads for the far slot-16 cuts.
+The full profiles add edge offsets and complete prime sweeps.
+The ROM scores the stable register and word cuts and the release
+to marker response. The additional boundary samples stay visible
+in the export.
+
+`RUN 2495 00000001` selects the full sweep and parameter 2
+reverses it. Send `RAW 2495` for the packet.
+
+[Original-console qualification](qualification/timing-state.md#sbp1-1508-address-staging-and-bank-publication)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbp1.z64 2495 1
+python3 -B tools/check_sp_1508_bank_publication.py raw.bin --json publication.json
+```
