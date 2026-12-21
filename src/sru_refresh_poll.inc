@@ -1,8 +1,8 @@
 /* SRU1 read-only zero-to-one poll. v0 and t7 bracket the edge. */
-    .macro sru_refresh_poll
+    .macro sru_refresh_poll limit=2048
     lui     $t9,0xa470
     lui     $t3,1
-    ori     $t2,$zero,2048
+    ori     $t2,$zero,\limit
     move    $v0,$zero
     move    $v1,$zero
 3:  mfc0    $t6,$9

@@ -346,7 +346,8 @@ static __attribute__((always_inline)) inline void run_range_impl(
             accu_skip(&rows[i].result, 1); /* A transfer still owns shared RDRAM. */
             goto record_trace;
         }
-        const bool quiet_bus = (test->flags & ACCU_TEST_QUIET) != 0;
+        const bool quiet_bus = (test->flags & (ACCU_TEST_QUIET | ACCU_TEST_REFRESH_GROUP_ENTRY |
+                                              ACCU_TEST_QUIET_FIELD_ENTRY)) != 0;
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
         if ((batch || quiet_bus) && !si_prepared) {

@@ -1,4 +1,8 @@
 #include "fault.h"
+#include "entry_refresh.h"
+#include "probe_devices.h"
+#include "refresh.h"
+#include "refresh_hw.h"
 #include "test_policy.h"
 #include "test_overlay.h"
 
@@ -20,7 +24,7 @@ volatile uint32_t accu_exception_seen;
  * trampoline restores the test runner's stack. Longjmp from inside the
  * exception callback would bypass that unwind and CP0 state restoration. */
 extern void accu_fault_entry(void);
-extern void accu_call_test_on_stack(accu_test_fn, struct accu_result *);
+extern unsigned accu_call_test_on_stack(accu_test_fn, struct accu_result *, unsigned ram_bytes, unsigned phase);
 uintptr_t accu_fault_sp;
 
 _Noreturn void accu_fault_jump(void)
@@ -68,6 +72,22 @@ void accu_expect_exception(unsigned code)
     expected_code = code;
 }
 
+static unsigned entry_bus_state(void)
+{
+    unsigned error = accu_refresh_devices_busy();
+    if (refresh_read(0xa4400000u) & 3u)
+        error |= ACCU_ENTRY_REFRESH_VI_BUSY;
+    return error;
+}
+
+static bool entry_blank_field(void)
+{
+    accu_probe_save_video();
+    const bool blank = accu_probe_quiet_ntsc_video();
+    accu_probe_restore_video();
+    return blank;
+}
+
 void accu_run_guarded(struct accu_row *row)
 {
     accu_test_fn run = row->test->run;
@@ -87,7 +107,23 @@ void accu_run_guarded(struct accu_row *row)
     __asm__ volatile("move %0,$sp" : "=r"(accu_fault_sp));
     if (setjmp(checkpoint) == 0) {
         armed = true;
-        accu_call_test_on_stack(run, active);
+        const unsigned flags = row->test->flags;
+        const bool group = flags & ACCU_TEST_REFRESH_GROUP_ENTRY;
+        const bool field = flags & ACCU_TEST_QUIET_FIELD_ENTRY;
+        unsigned state = entry_bus_state();
+        unsigned error = (group || field) ? state : 0;
+        if (!error && field && !entry_blank_field())
+            error = ACCU_ENTRY_FIELD_TIMEOUT;
+        if (!state && !(refresh_read(0xa4700010u) & 0x20000u))
+            state = ACCU_ENTRY_REFRESH_DISABLED;
+        if (!error && group)
+            error = state;
+        if (!error)
+            error = accu_call_test_on_stack(run, active, get_memory_size(),
+                                            state ? ACCU_ENTRY_PHASE_NONE :
+                                            group ? ACCU_ENTRY_PHASE_GROUP : ACCU_ENTRY_PHASE_REFRESH);
+        if (error)
+            accu_exact(active, ACCU_ENTRY_REFRESH_FAILURE | error, 0);
     }
     armed = false;
     accu_services_cleanup(active);

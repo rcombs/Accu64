@@ -39,6 +39,8 @@ enum accu_test_flags {
     ACCU_TEST_RETAINED_TRACE = 1u << 8,
     ACCU_TEST_CADENCE_TRACE = 1u << 9,
     ACCU_TEST_OVERLAY_EMIT = 1u << 10, /* Set in the generated resident catalog. */
+    ACCU_TEST_REFRESH_GROUP_ENTRY = 1u << 11,
+    ACCU_TEST_QUIET_FIELD_ENTRY = 1u << 12,
 };
 
 struct accu_test {
