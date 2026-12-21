@@ -16,6 +16,7 @@
 #include "datamatrix.h"
 #include "optical_grid.h"
 #include "test_overlay.h"
+#include "memtest64.h"
 #include "scope_mailbox.h"
 #include "rdram_fixtures.h"
 
@@ -1099,6 +1100,21 @@ static void draw_splash(surface_t *screen, unsigned seconds)
     draw_text(screen, &style, 16, 120, style.warning, "disabled during testing.");
     draw_button(screen, &style, 16, 160, "START", "Run now");
     draw_button(screen, &style, 16, 180, "B", "Skip to main menu");
+    draw_button(screen, &style, 16, 200, "C-up", "Memtest64");
+    display_show(screen);
+}
+
+static __attribute__((noinline)) void draw_memtest64_prompt(surface_t *screen, const char *error)
+{
+    const struct screen_style style = screen_style();
+    graphics_fill_screen(screen, style.background);
+    draw_text(screen, &style, 16, 34, style.value, "Memtest64");
+    draw_text(screen, &style, 16, 72, style.label, "Continuously tests all RDRAM.");
+    draw_text(screen, &style, 16, 96, style.warning, "Power cycle to exit.");
+    if (error)
+        draw_text(screen, &style, 16, 120, style.warning, error);
+    draw_button(screen, &style, 16, 160, "A", "Start soak");
+    draw_button(screen, &style, 16, 180, "B", "Back");
     display_show(screen);
 }
 
@@ -2257,10 +2273,37 @@ static __attribute__((noinline)) void change_test_setting(void)
     configure(command);
 }
 
+static __attribute__((noinline)) const char *start_memtest64(void)
+{
+    _Static_assert(MEMTEST64_LOW == ACCU_OVERLAY_BASE && MEMTEST64_WORK_BYTES == ACCU_OVERLAY_BYTES,
+                   "Memtest64 starts in the vacant test overlay window");
+    struct memtest64_state state = { .ram_bytes = get_memory_size() };
+    if (state.ram_bytes != 0x400000u && state.ram_bytes != 0x800000u)
+        return "Unsupported RDRAM size.";
+    void *const slot = (void *)MEMTEST64_LOW;
+    if (!accu_read_rom(slot, MEMTEST64_ROM_LOW, MEMTEST64_IMAGE_BYTES) ||
+        *(volatile const uint32_t *)UncachedAddr(slot) != MEMTEST64_MAGIC)
+        return "Could not load Memtest64 overlay.";
+    inst_cache_hit_invalidate(slot, MEMTEST64_IMAGE_BYTES);
+
+    /* Disable controller polling and drain the last SI transaction while
+       the SDK can still service its completion interrupt. */
+    joypad_close();
+    if (!quiesce_joybus()) {
+        joypad_init();
+        return "Could not stop controller polling.";
+    }
+    disable_interrupts();
+    ((memtest64_entry_fn)(MEMTEST64_LOW + MEMTEST64_ENTRY))(&state);
+    __builtin_unreachable();
+}
+
 static bool startup_countdown(void)
 {
     unsigned drawn = 0;
-    const uint32_t start = TICKS_READ();
+    uint32_t start = TICKS_READ();
+    bool memtest = false;
+    const char *memtest_error = NULL;
     struct text_chunk chunk = {0};
     text_line(&chunk, "ACCU64/1 STARTUP Accu64 %s %s\n", version_kind(), version_id());
     flush_text(&chunk);
@@ -2271,6 +2314,33 @@ static bool startup_countdown(void)
             return false;
         joypad_poll();
         joypad_buttons_t buttons = joypad_get_buttons_pressed(JOYPAD_PORT_1);
+        if (memtest) {
+            if (buttons.b) {
+                memtest = false;
+                start = TICKS_READ();
+                drawn = 0;
+                continue;
+            }
+            if (buttons.a) {
+                memtest_error = start_memtest64();
+                drawn = 0;
+            }
+            if (!drawn) {
+                surface_t *screen = display_try_get();
+                if (screen) {
+                    draw_memtest64_prompt(screen, memtest_error);
+                    drawn = 1;
+                }
+            }
+            wait_ms(12);
+            continue;
+        }
+        if (buttons.c_up) {
+            memtest = true;
+            memtest_error = NULL;
+            drawn = 0;
+            continue;
+        }
         if (buttons.b)
             return false;
         unsigned elapsed = (uint32_t)(TICKS_READ() - start) / TICKS_FROM_MS(1000);

@@ -163,6 +163,8 @@ overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
 pi_serial_dfs_offset := 439504
 cart_write_probe_offset := 1048320
 overlay_rom_offset := 1048576
+memtest64_rom_offset := 8257536
+memtest64_objects := build/memtest64/entry.o build/memtest64/soak.o build/memtest64/screen.o
 
 .PHONY: all clean host-test force-batch-config force-build-id force-libdragon-revision force-test-registry
 all: accu64.z64
@@ -170,7 +172,7 @@ all: accu64.z64
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
 # The SDK's default ROM recipe leaves these unused by libdragon IPL3.
-accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py Makefile $(N64_ROM_HEADER)
+accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin build/memtest64.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py Makefile $(N64_ROM_HEADER)
 	python3 tools/check_refill_spacing_layout.py $(N64_OBJDUMP) $<
 	python3 tools/check_rsp_branch_layout.py $(N64_OBJDUMP) $<
 	$(N64_OBJCOPY) $(foreach name,$(overlay_names),--remove-section=.accu64_overlay_$(name)) $< $<.resident
@@ -180,7 +182,8 @@ accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/p
 	$(N64_TOOL) $(N64_TOOLFLAGS) --toc --output $@ --align 256 $<.stripped \
 	    --offset $(pi_serial_dfs_offset) build/pi_serial.dfs --align 8 $<.sym \
 	    --offset $(cart_write_probe_offset) build/pi_cart_probe.bin \
-	    --offset $(overlay_rom_offset) build/test_overlays.bin
+	    --offset $(overlay_rom_offset) build/test_overlays.bin \
+	    --offset $(memtest64_rom_offset) build/memtest64.bin
 	$(N64_ED64ROMCONFIG) $(N64_ED64ROMCONFIGFLAGS) $@
 	python3 -B tools/scope_mailbox.py reserve $@
 	python3 tools/rom_crc.py $@
@@ -264,6 +267,31 @@ build/%.overlay: build/accu64.elf
 build/test_overlays.bin: $(overlay_files) tools/pack_overlays.py Makefile
 	python3 tools/pack_overlays.py $@ $(overlay_files)
 
+# Both images contain the same freestanding code at different RDRAM
+# addresses. Neither image is linked into the resident Accu64 executable.
+build/memtest64/%.o: src/memtest64/%.c Makefile
+	@mkdir -p $(@D)
+	$(N64_CC) $(CFLAGS) -Os -ffreestanding -fno-pic -mno-abicalls -mno-memcpy -G0 \
+	    -DMEMTEST64_ROM_OFFSET=$(memtest64_rom_offset) -c $< -o $@
+
+build/memtest64/entry.o: src/memtest64/entry.S src/memtest64.h Makefile
+	@mkdir -p $(@D)
+	$(N64_CC) $(ASFLAGS) -c $< -o $@
+
+build/memtest64/layout.ld: linker/memtest64.ld.S src/memtest64.h
+	@mkdir -p $(@D)
+	$(N64_CC) -E -P -x assembler-with-cpp -Isrc -o $@ $<
+
+build/memtest64/high.elf: memtest64_link_option := --defsym memtest64_high=1
+build/memtest64/low.elf build/memtest64/high.elf: $(memtest64_objects) build/memtest64/layout.ld
+	$(N64_LD) $(memtest64_link_option) -T build/memtest64/layout.ld -o $@ $(memtest64_objects)
+
+build/memtest64/%.bin: build/memtest64/%.elf
+	$(N64_OBJCOPY) -O binary -j .memtest64 $< $@
+
+build/memtest64.bin: build/memtest64/low.bin build/memtest64/high.bin
+	cat $^ > $@
+
 build/ram_budget.ld: force-batch-config
 	@mkdir -p $(@D)
 	@printf '%s\n' 'ASSERT(__bss_end <= $(ram_image_limit), "Accu64 image exceeds RAM budget: reserve 512 KiB for stack and runtime")' > $@.tmp
@@ -283,7 +311,7 @@ build/main.o: CFLAGS += -Ibuild
 build/main.o build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_GROUPS=$(words $(overlay_names))
 build/main.o build/test_overlay.o: linker/test_overlays.def
 build/test_overlay.o: CFLAGS += -DACCU_OVERLAY_ROM_OFFSET=$(overlay_rom_offset) -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
-build/main.o: CFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes)
+build/main.o: CFLAGS += -DACCU_ROM_PAYLOAD_BYTES=$(rom_payload_bytes) -DMEMTEST64_ROM_OFFSET=$(memtest64_rom_offset)
 build/main.o build/test_overlay.o: Makefile
 
 build/pi.o: CFLAGS += -DACCU_CART_WRITE_ROM_OFFSET=$(cart_write_probe_offset)
@@ -314,4 +342,4 @@ clean:
 host-test:
 	python3 -m unittest discover -s tests -v
 
--include $(objects:.o=.d) build/overlay_catalog.d
+-include $(objects:.o=.d) $(memtest64_objects:.o=.d) build/overlay_catalog.d
