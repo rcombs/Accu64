@@ -389,6 +389,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 fst1.z64 2511 1
 python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
 ```
 
+[Original-console qualification](qualification/timing-state.md#fst1-store-width-and-cartridge-fetch-handoff)
+
 ## I-cache collision at a helper return
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96

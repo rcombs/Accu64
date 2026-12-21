@@ -2423,3 +2423,82 @@ The archive is indexed by the release ROM SHA-256
 | Original phase-zero focus, +16 refill | `ef997501a08edc933e43bb4459c590b75bfbd4dd866f9ea1cb844c88000b456b` |
 | ares | `1aa608b823001e2c7305e931c838425a639c76880aa8f55230709d5f4401a16d` |
 | Mupen64Plus | `1fc609d5f8487975ab600644dfe5bf297b6e0c0ccc0df3540ed6752b127a6607` |
+
+## FST1 store width and cartridge fetch handoff
+
+Two independent direct NTSC SummerCart64 Expansion Pak boots passed all
+192 visits and 192 RI- and phase-matched signed comparisons per boot.
+Parameters 0 and 1 start in opposite orders. Both PI tuples were inherited
+as `40/12/07/03` and `ff/ff/00/03`. The selected cartridge entry
+begins at `0x3fa800` in the forward ROM and
+`0x3fa800` in the reverse ROM, with the same page offset
+for every body. The cached JALR is at `0x801a6244`.
+[Fixture and decoder](../memory-map.md#fst1-store-width-and-cartridge-fetch-handoff)
+
+Eight SWs to halted DMEM add 12–13 Count in the issue window and
+13–14 through caller return over their NOP sham. The eight aligned SDs
+match both intervals phase by phase and preserve each low word. With
+uncached RDRAM and both SD words visible, eight SDs add 10 Count in
+issue and 10–11 through caller return over eight SWs. The single SD
+and SW caller spans agree at both destinations. The DMEM SW train
+matches the approximate occupancy predicted by the two-SClock word
+request. The width-dependent RDRAM service and the indistinguishable
+DMEM widths constrain CPU-visible timing without isolating an
+individual external write-retirement edge.
+
+The single cached SW in the JALR delay slot shifts the caller-to-ROM
+stamp by +2 Count and the full caller span by +1…+2. At PCs two and
+four instructions before JALR the caller excess is +1…+2 and 0…+2
+Count, respectively. At eight instructions it is zero. The all-NOP
+entry stamp is 327–328 Count from the caller opening. Its full short
+DMEM caller span is 990–991 Count. Both measurements include the
+fixed eight-slot pad before JALR.
+
+Signed excess in Count at matched entry, issue and full caller cuts.
+
+| Target and contrast | SC64 entry / issue / caller | Ares entry / issue / caller | Mupen entry / issue / caller |
+|---|---|---|---|
+| dmem sw1 − nop1 | +0 / +2 / +3 | +0 / +3…+4 / +3…+4 | +0 / +2…+3 / +2…+3 |
+| dmem sd1 − nop1 | +0 / +2 / +3 | +0 / +3…+4 / +3…+4 | +0 / +2…+3 / +2…+3 |
+| dmem sd1 − sw1 | +0 / +0 / +0 | +0 / +0 / +0 | +0 / +0 / +0 |
+| dmem sw8 − nop8 | +0 / +12…+13 / +13…+14 | +0 / +31…+32 / +31…+32 | +0 / +22…+23 / +22…+23 |
+| dmem sd8 − nop8 | +0 / +12…+13 / +13…+14 | +0 / +31…+32 / +31…+32 | +0 / +22…+23 / +22…+23 |
+| dmem sd8 − sw8 | +0 / +0 / +0 | +0 / +0 / +0 | +0 / +0 / +0 |
+| dmem delay − nop1 | +2 / -1…+0 / +1…+2 | +3…+4 / +0 / +3…+4 | +2…+3 / +0 / +2…+3 |
+| dmem early2 − nop1 | +1…+2 / +0 / +1…+2 | +2…+3 / +0 / +2…+3 | +1…+2 / +0 / +1…+2 |
+| dmem early4 − nop1 | +0…+2 / +0 / +0…+2 | +1…+2 / +0 / +1…+2 | +0…+1 / +0 / +0…+1 |
+| dmem early8 − nop1 | +0 / +0 / +0 | +0 / +0 / +0 | +0 / +0 / +0 |
+| ram sw1 − nop1 | +0 / +9 / +6 | +0 / +6…+7 / +6…+7 | +0 / +6…+10 / +2…+10 |
+| ram sd1 − nop1 | +0 / +9…+10 / +6 | +0 / +7…+8 / +7…+8 | +0 / +6…+11 / +2…+7 |
+| ram sd1 − sw1 | +0 / +0…+1 / +0 | +0 / +0…+1 / +0…+1 | +0 / -3…+1 / -3…+1 |
+| ram sw8 − nop8 | +0 / +41 / +37…+38 | +0 / +55…+56 / +55…+57 | +0 / +51…+56 / +47…+52 |
+| ram sd8 − nop8 | +0 / +51 / +48 | +0 / +61…+62 / +61…+63 | +0 / +52…+56 / +48…+53 |
+| ram sd8 − sw8 | +0 / +10 / +10…+11 | +0 / +6 / +6 | +0 / +0…+2 / +0…+2 |
+
+The exact forward-first ROM also ran in the staged ares and Mupen
+reference components under archived lock `8f17f4f4f078ed19674e6da25f701eaba20d724f7bb17b50d9dffcd577214e58`. Each preserves
+all payload and guard checks. These runs use the available promote-21
+reference binaries. The short DMEM NOP entry and full caller span are
+275–276 and 1238–1239 Count in
+ares, and 10 and 60
+in Mupen. The later emulator implementations named in the
+handoff were available as archived receipts for the original CPW1 ROM.
+
+The Default row took 99.427 ms through the USB dispatch and
+completion marker. Warm FST1 passes all 192 visits before and after
+CPW1, which passes all 288 visits at parameter 1. The packed CPW1 offset `0x3f8430` leaves its cartridge timing gate inactive. All 72 matched cartridge store contrasts were compared with the original CPW1 packet. The signed issue intervals match exactly. The retained NOP slope is 108 Count per additional opcode.
+The provisional warm run returned zero visits with PI_STATUS `0x008`
+and MI_INTR `0x018` before the measurement. The final fixture accepts
+that idle USB latch and verifies that it stays unchanged. The
+provisional warm failure is retained. The host suite ran 194 checks
+with ten optional skips.
+
+| Capture | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| cold-a | `bf3c74cce1c94529a74d328137cf36115348fa9ff47b9a4dad43bb70774058e3` | `71128e16ee64f279b75ebbb0da23b6867c6eec0f0c3bc435f5062437ea81d091` |
+| cold-b | `acb1d58c2fe272adf9db3860a3ce70af5f8e8dd5dd9e42d90672443d4f32968b` | `16940e410682715b1b25b636b8ded0301771404cd1e7478d304a78e148b7e090` |
+| Warm controls | `4dc83e7ce793bdf629be465e636afbcd5eef07f27d461f0586e36bae655b9d9d` | See the three-run receipt |
+
+The scoped code revision is `9606950d739d8c957b4529cc01825264756094fe`. The addressed request SHA-256 is
+`09917163c1354d0f9c8336629546401c2304d5e01ccb4447a1cdc5cb3fbe589d`. The qualified ROMs, raw packets, holdout comparison and
+native receipts are retained under `Accu64Validation/runs/bf3c74cce1c94529a74d328137cf36115348fa9ff47b9a4dad43bb70774058e3`.
