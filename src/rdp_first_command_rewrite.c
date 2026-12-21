@@ -146,7 +146,7 @@ static void install(const struct route *r, size_t bytes)
     accu_install_code((void *)(uintptr_t)RFC_CODE, image, bytes);
 }
 
-static bool clocks(const struct row *r)
+static bool clocks(const struct row *r, unsigned phase)
 {
     const struct work *const w = &r->w;
     const unsigned half = w->stamp[1] - w->stamp[0] - 1;
@@ -155,7 +155,7 @@ static bool clocks(const struct row *r)
            !((w->anchor[3] ^ r->before.ri) & ~(uint32_t)RFC_BANK) &&
            !((r->after.ri ^ r->before.ri) & ~(uint32_t)RFC_BANK) &&
            w->stamp[2] - w->anchor[1] - RFC_BANK_AGE < 128 && half < 2 &&
-           w->stamp[2] - w->stamp[0] == 4 && (2 * (w->stamp[2] % 3) + half) % PHASES == r->phase &&
+           w->stamp[2] - w->stamp[0] == 4 && (2 * (w->stamp[2] % 3) + half) % PHASES == phase &&
            w->early.mi_close - w->stamp[3] < 256 && w->early.current_close - w->early.open < 128 &&
            w->held.open - w->early.mi_close - RFC_SETTLE < 32 &&
            w->irq[2] - w->thaw[1] < RFC_IRQ_WAIT + 64;
@@ -174,7 +174,7 @@ static unsigned check(struct row *r, const struct route *route)
     unsigned flags = 0;
     if (!quiet(&r->before) || !quiet(&r->after) || (r->before.mi & MI_DP) || r->before.sp != r->after.sp)
         flags |= BAD_SETUP;
-    if (!clocks(r))
+    if (!clocks(r, r->phase))
         flags |= BAD_CLOCK;
     const unsigned held_bits = (route->freeze ? FREEZE : 0) | (early ? COMMAND_BUSY : 0);
     if (w->early.current != (early ? RFC_WORD_PHYS : COMMAND_END) || w->held.current != COMMAND_END ||
@@ -213,37 +213,40 @@ static void score(struct accu_result *result, const struct report *p)
     }
 }
 
-static void visit(struct row *r, size_t bytes)
+static bool prepare_backing(struct row *r, uint32_t initial)
 {
-    const struct route *const route = &routes[r->route];
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | (RFC_WORD_PHYS - 16)), 64);
-    if (!prime()) {
-        r->flags = BAD_SETUP;
-        return;
-    }
+    if (!prime())
+        return false;
 
     SOURCE[-1] = GUARD;
-    SOURCE[0] = route->initial;
+    SOURCE[0] = initial;
     SOURCE[1] = 0;
     SOURCE[2] = ~GUARD;
     sync_bus();
     for (unsigned i = 0; i < 4; ++i)
         r->entry[i] = (SOURCE - 1)[i];
-    install(route, bytes);
+    return true;
+}
+
+static bool measure(struct row *r, uint32_t edit, unsigned phase)
+{
     LIVE = (struct work){0};
     r->before = state();
-    if (!quiet(&r->before) || (r->before.mi & MI_DP)) {
-        r->flags = BAD_SETUP;
-        return;
-    }
+    if (!quiet(&r->before) || (r->before.mi & MI_DP))
+        return false;
     ((void (*)(struct work *, unsigned, uint32_t, unsigned))(uintptr_t)RFC_CODE)(
-        &LIVE, r->bank * RFC_BANK, route->edit, r->phase);
+        &LIVE, r->bank * RFC_BANK, edit, phase);
     r->w = LIVE;
+    return true;
+}
 
+static bool finish(struct row *r, uint32_t end)
+{
     /* A completed NOP is a drained exact range with MI.DP clear at
        the full poll horizon. Pending data at the deadline is a failure. */
     r->terminal[0] = TICKS_READ();
-    const bool drained = drain(COMMAND_END);
+    const bool drained = drain(end);
     r->terminal[1] = dpc[DPC_CURRENT];
     r->terminal[2] = dpc[DPC_STATUS];
     r->terminal[3] = dpc[DPC_START];
@@ -255,6 +258,22 @@ static void visit(struct row *r, size_t bytes)
     *mi_mode = 0x800;
     sync_bus();
     r->ack = *mi_interrupt;
+    return drained;
+}
+
+static void visit(struct row *r, size_t bytes)
+{
+    const struct route *const route = &routes[r->route];
+    if (!prepare_backing(r, route->initial)) {
+        r->flags = BAD_SETUP;
+        return;
+    }
+    install(route, bytes);
+    if (!measure(r, route->edit, r->phase)) {
+        r->flags = BAD_SETUP;
+        return;
+    }
+    const bool drained = finish(r, COMMAND_END);
     r->flags = check(r, route) | (drained ? 0 : BAD_DRAIN);
 }
 
@@ -308,8 +327,12 @@ done:
 static const struct accu_parameter_range ranges[] = {{1, 1, 1, "Six phases with reciprocal visits"}};
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_2491 = {.parameters = &parameters};
+
+#include "rdp_ordered_read_drain.inc"
 ACCU_TEST_TABLE(accu_rdp_first_command_rewrite_tests) = {
     {ID, "rdp.first-command-rewrite-freeze (Count)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
      .meta = &accu_meta_2491},
+    {DRO_ID, "rdp.posted-command-first-read (Count)", ordered_read_drain,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2492},
     {0},
 };

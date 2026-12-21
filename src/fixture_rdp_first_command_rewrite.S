@@ -8,6 +8,7 @@
     .balign 32
     .globl rfc_cpu, rfc_long, rfc_short, rfc_start, rfc_rewrite, rfc_freeze, rfc_current
     .globl rfc_offer_start, rfc_cpu_end
+    .globl rfc_end_value, rfc_bank_age, rfc_ri_first
 
     .macro triplet first,second,third
     mfc0    \first,$9
@@ -53,6 +54,7 @@ rfc_cpu:
     lui     $s1,0xa410
     li      $s2,RFC_WORD_BUS
     li      $s3,RFC_WORD_PHYS
+rfc_end_value:
     addiu   $s4,$s3,8
     li      $s6,0xa4300008
     li      $s7,0xa4700010
@@ -96,6 +98,7 @@ rfc_cpu:
     sw      $t3,RFC_ANCHOR+4($s0)
     sw      $v0,RFC_ANCHOR+8($s0)
     sw      $t1,RFC_ANCHOR+12($s0)
+rfc_bank_age:
     addiu   $t3,$t3,RFC_BANK_AGE
     addiu   $a1,$zero,8         /* SGI RSP Programmer's Guide, DPC STATUS set FREEZE. */
 3:  mfc0    $t0,$9
@@ -176,4 +179,6 @@ rfc_current:
      addiu  $sp,$sp,64
     .balign 32
 rfc_cpu_end:
+rfc_ri_first:
+    lw      $t4,0($s7)          /* RI_REFRESH alternate at the fixed first LW PC. */
     .set pop
