@@ -456,6 +456,7 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
 #include "ai_idle_refill.inc"
 #include "ai_address_carry.inc"
 #include "ai_restart_train.inc"
+#include "ai_opening.inc"
 
 static void fifo_phase(struct accu_result *result)
 {
@@ -474,6 +475,10 @@ static void fifo_phase(struct accu_result *result)
     }
     if (scope == ACCU_AI_IDLE_REFILL_SCOPE || scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE) {
         measure_idle_refill(result, scope == ACCU_AI_IDLE_REFILL_SCAN_SCOPE);
+        return;
+    }
+    if (scope == AOC_SCOPE || scope == AOC_REVERSE) {
+        ai_opening(result, scope);
         return;
     }
     if (get_tv_type() != TV_NTSC) {
@@ -544,11 +549,12 @@ static void fifo_phase(struct accu_result *result)
 
 static const struct accu_parameter_range ranges_1402[] = {
     {0x1, 0x5, 1, "AI scope"},
+    {AOC_SCOPE, AOC_REVERSE, 1, "Opening AI request versus a CPU load (forward/reverse first)"},
 };
 
 static const struct accu_parameters parameters_1402 = {
     .ranges = ranges_1402,
-    .range_count = 1
+    .range_count = sizeof ranges_1402 / sizeof *ranges_1402
 };
 
 const struct accu_test_meta accu_meta_1402 = {
