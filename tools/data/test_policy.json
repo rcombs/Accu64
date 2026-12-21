@@ -1483,6 +1483,7 @@
     {"id": 2499, "name": "pi.bulk-status-poll (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2500, "name": "cpu.sp-issuer-annulled-slot (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2501, "name": "boot.rdram-current-trials", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2502, "name": "cpu.cache-index-tag-by-issuer", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2502, "name": "cpu.cache-index-tag-by-issuer", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2503, "name": "cpu.sp-installed-ram-turnaround", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
