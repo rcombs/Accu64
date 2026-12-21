@@ -1094,7 +1094,10 @@ parity at endpoints outside the timed store.
 The decoder reports signed differences for intersecting launch
 apertures at each halfline. On halfline 384, each visit must show
 16–32 Count of clean-store delay at +1005 with H_END 812 relative
-to closed.
+to closed. This cut schedules from the midpoint of the VI compare
+bracket and compensates for the Count gate's loop phase. The entire
+opening bracket must fit between +1008 and +1015 Count for both the
+overlong and closed arms.
 The other late cuts retain the 32-Count ceiling. Each visit also
 requires the +992 cut to remain quiet on the first two eligible lines.
 The ROM also grades the warm hits, closed misses, and the misses

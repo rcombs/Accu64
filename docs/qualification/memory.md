@@ -1457,6 +1457,21 @@ load and restoration, measured 223.2 ms against 242.5 ms for the
 previous compare-anchored compact path. The later fixture remains in
 Default as the existing representative case.
 
+During the PRS1 integration gate the forward #2417 first store
+completed at 24 Count with H_END 812 and 23 with H_START closed.
+The first eight stores still took 219 against 184 Count, placing the
+delay later in the sequence. The opening bracket was +1007…1011.
+The original sampler's full sweep reproduced the early shoulder
+at that bracket and the falling delay at later cuts.
+
+The revised compare sampler alternates the saved lower stamps and
+brackets each Cause read with Count. The +1005 cut launches from the
+bracket midpoint and compensates for the Count gate's loop phase
+before the first store. Both arms must open inside +1008…1015 Count
+relative to the compare. The first centered compact control gave
++21 and +16 Count in the two visits. The same 16–32 Count bound
+applies to each visit.
+
 Both native stacks completed all functional visits under reference lock
 `37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
 The sealed ares frontend reached its collection limit on the
