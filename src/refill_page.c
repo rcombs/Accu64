@@ -4,6 +4,8 @@
 #include "ai_setup.h"
 #include "dcache_index.h"
 #include "refresh.h"
+#include "probe_capture.h"
+#include "test_policy.h"
 
 #include <libdragon.h>
 #include <string.h>
@@ -14,13 +16,23 @@ enum { INTEGER, COP1, OPERATIONS };
 enum { HOT, COLD, STATES };
 enum { ARMS = OPERATIONS * LAYOUTS * STATES, TRIALS = VISITS * ARMS };
 enum { SETUP, BUSY, PAUSE, LINE, RESUME, CLEANUP, COMPLETE };
-enum { BAD_LOAD = 1, BAD_GUARD = 2, BAD_IDLE = 4, BAD_OPEN = 8 };
+enum { BAD_LOAD = 1, BAD_GUARD = 2, BAD_IDLE = 4, BAD_OPEN = 8, BAD_BANK = 16, BAD_RESTORE = 32 };
+enum { LONG_LINE = 1, LONG_SYNC = 3093, LEAD = 192 };
+enum { MAGIC = 0x52504731, BANK = 0x10000, REFRESH = 0x20000, PERIOD_EDGES = 10 }; /* RPG1 */
 
-struct page_sample { uint32_t count, hash, last, prime, timeout, edge_lo, edge_hi, start; };
+struct bank_sample { uint32_t lo, hi, word; };
+struct page_sample {
+    uint32_t count, hash, last, prime, timeout, edge_lo, edge_hi, start;
+    struct bank_sample after;
+};
 struct page_trace {
+    uint32_t magic, version, id, profile, stride, expected, bad, lead;
     uint32_t stage, timeout, completed, busy_before, busy_after;
-    struct page_sample samples[TRIALS];
+    uint32_t h_sync_entry, h_sync_live, h_sync_after, vi_entry, vi_live, vi_after;
+    uint32_t ri_entry, ri_live, ri_after, edges, physical;
     struct accu_ai_sample setup_ai[2];
+    struct bank_sample period[PERIOD_EDGES];
+    struct page_sample samples[TRIALS];
 };
 static struct page_trace *refill_pages[2];
 static _Alignas(16) struct page_sample readback;
@@ -28,11 +40,18 @@ static _Alignas(16) struct page_sample readback;
 typedef void (*page_probe)(uintptr_t, unsigned, uintptr_t, volatile struct page_sample *);
 extern void accu_page_lw(uintptr_t, unsigned, uintptr_t, volatile struct page_sample *);
 extern void accu_page_lwc1(uintptr_t, unsigned, uintptr_t, volatile struct page_sample *);
+extern void accu_page_lw_bank(uintptr_t, unsigned, uintptr_t, volatile struct page_sample *);
+extern void accu_page_lwc1_bank(uintptr_t, unsigned, uintptr_t, volatile struct page_sample *);
 static const page_probe probes[] = {accu_page_lw, accu_page_lwc1};
+static const page_probe bank_probes[] = {accu_page_lw_bank, accu_page_lwc1_bank};
 static const unsigned offsets[LAYOUTS] = {0x400, PAGE_BYTES, 0x600, 0x600};
+static volatile uint32_t *const page_vi = (void *)0xa4400000u;
+static volatile const uint32_t *const page_ri = (void *)0xa4700010u;
 
 _Static_assert(offsetof(struct page_sample, timeout) == 16 &&
-               offsetof(struct page_sample, start) == 28, "Assembly readback layout");
+               offsetof(struct page_sample, start) == 28 && offsetof(struct page_sample, after) == 32 &&
+               sizeof(struct page_sample) == 44 && offsetof(struct page_trace, samples) == 256,
+               "Assembly readback and raw packet layout");
 _Static_assert(PRIME_OFFSET + LINE_BYTES <= sizeof accu_dcache_scratch, "Page fixture inside scratch");
 _Static_assert(0x600 + LINES * LINE_BYTES == 0xa00, "Boundary is midway through the sweep");
 
@@ -47,6 +66,69 @@ static uint32_t busy_devices(void)
     if (!(*(volatile uint32_t *)0xa450000cu & 0x80000000u))
         busy &= ~8u; /* A zero-byte AI descriptor can latch BUSY without traffic. */
     return busy;
+}
+
+static void restore_bank_video(void)
+{
+    const struct page_trace *const trace = refill_pages[0];
+    if (trace->profile == LONG_LINE) {
+        page_vi[7] = trace->h_sync_entry;
+        __asm__ volatile("sync" ::: "memory");
+    }
+    accu_cop1_restore_timing();
+}
+
+static void capture_page(struct accu_result *result, struct page_trace *trace)
+{
+    trace->h_sync_after = page_vi[7];
+    trace->vi_after = page_vi[0];
+    trace->ri_after = *page_ri;
+    if (trace->h_sync_after != trace->h_sync_entry || trace->vi_after != trace->vi_entry) {
+        trace->bad |= BAD_RESTORE;
+        if (result->kind != ACCU_FAULT)
+            accu_exact(result, trace->bad, 0);
+    }
+    data_cache_hit_writeback(trace, offsetof(struct page_trace, samples) + trace->completed * sizeof(struct page_sample));
+    accu_probe_capture(trace->id, trace, offsetof(struct page_trace, samples) + trace->completed * sizeof(struct page_sample));
+}
+
+static void capture_bank(struct accu_result *result)
+{
+    capture_page(result, refill_pages[0]);
+}
+
+static void capture_quiet(struct accu_result *result)
+{
+    capture_page(result, refill_pages[1]);
+}
+
+static inline struct bank_sample read_bank(void)
+{
+    struct bank_sample sample;
+    __asm__ volatile(
+        ".set push; .set noreorder\n"
+        "mfc0 %0,$9; lw %1,0(%3); mfc0 %2,$9\n"
+        ".set pop"
+        : "=&r"(sample.lo), "=&r"(sample.word), "=&r"(sample.hi)
+        : "r"(page_ri) : "memory");
+    return sample;
+}
+
+static void bank_period(struct page_trace *trace)
+{
+    /* Calibrate from ordinary bank reads outside the 64-load window. A
+       retained latch can omit a transition, so keep the brackets. */
+    struct bank_sample prior = read_bank(), next;
+    const uint32_t start = prior.lo;
+    do {
+        next = read_bank();
+        if ((prior.word ^ next.word) & BANK) {
+            trace->period[trace->edges++] = (struct bank_sample){prior.lo, next.hi, next.word};
+            if (trace->edges == PERIOD_EDGES)
+                return;
+        }
+        prior = next;
+    } while (next.hi - start < 90000);
 }
 
 static void restore_quiet(void)
@@ -79,6 +161,7 @@ static bool measure(struct accu_result *r, struct page_trace *trace, bool quiet,
     volatile struct page_sample *const capture = UncachedAddr(&readback);
     capture->timeout = 0;
     capture->count = 0;
+    capture->after = (struct bank_sample){0};
     if (quiet && !accu_refresh_quiet_pause(r)) {
         trace->stage = PAUSE;
         trace->timeout = accu_refresh_timeout_reason();
@@ -87,7 +170,8 @@ static bool measure(struct accu_result *r, struct page_trace *trace, bool quiet,
     const unsigned flags = (layout == INTERLEAVED) | ((state == HOT) << 8) | ((unsigned)quiet << 9);
     const uintptr_t base = (uintptr_t)accu_dcache_scratch;
     const uintptr_t prime = (uintptr_t)UncachedAddr(accu_dcache_scratch) + PRIME_OFFSET;
-    probes[op](base + offsets[layout], flags, prime, capture);
+    const page_probe *const selected = quiet ? probes : bank_probes;
+    selected[op](base + offsets[layout], flags, prime, capture);
     const bool resumed = !quiet || accu_refresh_resume(r);
     if (capture->timeout) {
         trace->stage = quiet ? LINE : PAUSE;
@@ -149,7 +233,19 @@ static void page_refill(struct accu_result *result, bool quiet)
     refill_pages[quiet] = trace;
     data_cache_hit_writeback(refill_pages, sizeof refill_pages);
     memset(trace, 0, sizeof *trace);
+    trace->magic = MAGIC;
+    trace->version = 1;
+    trace->id = quiet ? REFILL_PAGE_QUIET_ID : REFILL_PAGE_ID;
+    trace->profile = quiet ? 0 : accu_test_argument();
+    trace->stride = sizeof(struct page_sample);
+    trace->expected = TRIALS;
+    trace->lead = LEAD;
+    trace->physical = PhysicalAddr(accu_dcache_scratch);
+    trace->h_sync_entry = page_vi[7];
+    trace->vi_entry = page_vi[0];
+    trace->ri_entry = *page_ri;
     accu_cop1_begin_timing();
+    accu_after_cleanup(quiet ? capture_quiet : capture_bank);
     trace->setup_ai[0] = accu_ai_sample_status();
     trace->busy_before = busy_devices();
     if (trace->busy_before) {
@@ -164,8 +260,17 @@ static void page_refill(struct accu_result *result, bool quiet)
             trace->setup_ai[1] = accu_ai_sample_status();
             return;
         }
+    } else if (trace->profile == LONG_LINE) {
+        accu_on_cleanup(restore_bank_video);
+        page_vi[7] = LONG_SYNC;
+        __asm__ volatile("sync" ::: "memory");
     }
     trace->setup_ai[1] = accu_ai_sample_status();
+    trace->h_sync_live = page_vi[7];
+    trace->vi_live = page_vi[0];
+    trace->ri_live = *page_ri;
+    if (!quiet)
+        bank_period(trace);
 
     data_cache_hit_writeback_invalidate(accu_dcache_scratch, PRIME_OFFSET + LINE_BYTES);
     volatile uint32_t *const ram = UncachedAddr(accu_dcache_scratch);
@@ -176,7 +281,9 @@ static void page_refill(struct accu_result *result, bool quiet)
     ram[PRIME_OFFSET / 4 + 2] = 0x98274cb6;
     __asm__ volatile("sync" ::: "memory");
 
-    uint32_t bad = 0;
+    if (!quiet && (trace->edges != PERIOD_EDGES || !(trace->ri_live & REFRESH) || trace->vi_live ||
+                   trace->h_sync_live != (trace->profile == LONG_LINE ? LONG_SYNC : trace->h_sync_entry)))
+        trace->bad |= BAD_BANK;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < ARMS; ++i) {
             const unsigned arm = (visit & 1) ? ARMS - 1 - i : i;
@@ -187,23 +294,26 @@ static void page_refill(struct accu_result *result, bool quiet)
                 return;
             ++trace->completed;
             const uint32_t age = s->start - s->edge_hi;
-            if (s->edge_hi - s->edge_lo > 128 || age < 192 || age > 204)
-                bad |= BAD_OPEN;
+            if (s->edge_hi - s->edge_lo > 128 || age < LEAD || age > LEAD + 12)
+                trace->bad |= BAD_OPEN;
+            if (!quiet && (!(s->after.word & REFRESH) || s->after.hi - s->after.lo > 128 ||
+                           s->after.lo - (s->start + s->count) > 24))
+                trace->bad |= BAD_BANK;
             if (!data_matches(s, layout))
-                bad |= BAD_LOAD;
+                trace->bad |= BAD_LOAD;
         }
     for (unsigned i = 0; i < 2 * PAGE_BYTES; i += LINE_BYTES)
         if (ram[i / 4] != tag(i))
-            bad |= BAD_GUARD;
+            trace->bad |= BAD_GUARD;
     if (ram[PRIME_OFFSET / 4] != 0x013c9d54 || ram[PRIME_OFFSET / 4 + 1] != 0x7e2b590d ||
         ram[PRIME_OFFSET / 4 + 2] != 0x98274cb6)
-        bad |= BAD_GUARD;
+        trace->bad |= BAD_GUARD;
     trace->busy_after = busy_devices();
     if (trace->busy_after)
-        bad |= BAD_IDLE;
+        trace->bad |= BAD_IDLE;
     trace->stage = COMPLETE;
     data_cache_hit_writeback(trace, sizeof *trace);
-    accu_exact(result, bad, 0);
+    accu_exact(result, trace->bad, 0);
     score_timing(result, trace);
 }
 
@@ -216,6 +326,12 @@ __attribute__((cold)) void accu_refill_page_quiet(struct accu_result *r)
 {
     page_refill(r, true);
 }
+
+static const struct accu_parameter_range page_ranges[] = {
+    {LONG_LINE, LONG_LINE, 1, "Stopped VI with H_SYNC 3093"},
+};
+static const struct accu_parameters page_parameters = {.ranges = page_ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_798 = {.parameters = &page_parameters};
 
 __attribute__((cold)) void accu_refill_page_emit(unsigned id, struct text_chunk *chunk,
                                                 void (*emit)(struct text_chunk *, const char *, ...))

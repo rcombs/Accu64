@@ -213,7 +213,8 @@ ACCU_TEST_TABLE(accu_refill_tests) = {
     {793, "LW interleave effect x2", refill_793, .flags = ACCU_TEST_QUIET},
     {794, "LW hot follower effect x2", refill_794, .flags = ACCU_TEST_QUIET},
     {795, "LW cold-hot follower effect x2", refill_795, .flags = ACCU_TEST_QUIET},
-    {REFILL_PAGE_ID, "Clean refills across RDRAM pages", accu_refill_page, .emit = accu_refill_report, .flags = ACCU_TEST_QUIET},
+    {REFILL_PAGE_ID, "Clean refills across RDRAM pages", accu_refill_page,
+     .emit = accu_refill_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_798},
     {REFILL_PAGE_QUIET_ID, "Clean page refills, quiet window", accu_refill_page_quiet, .emit = accu_refill_report, .flags = ACCU_TEST_QUIET},
     {0},
 };

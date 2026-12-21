@@ -5,7 +5,7 @@
     .set noreorder
     .section .text.accu_refill_page,"ax",@progbits
 
-    .macro page name, fp
+    .macro page name, fp, bank=0
     .balign 32
     .global \name
     .ent \name
@@ -118,6 +118,17 @@
     nop
     nop
     subu     $v1,$v1,$v0
+    .if \bank
+    /* The Count window is already closed. Sample the raw BANK latch
+       before publishing the trace or issuing another RAM request. */
+    lui      $t0,0xa470
+    mfc0     $t3,$9
+    lw       $t4,16($t0)
+    mfc0     $t5,$9
+    sw       $t3,32($a3)
+    sw       $t5,36($a3)
+    sw       $t4,40($a3)
+    .endif
     sw       $t2,4($a3)
     sw       $t1,8($a3)
     sw       $t8,12($a3)
@@ -132,3 +143,5 @@
 
     page accu_page_lw,0
     page accu_page_lwc1,1
+    page accu_page_lw_bank,0,1
+    page accu_page_lwc1_bank,1,1
