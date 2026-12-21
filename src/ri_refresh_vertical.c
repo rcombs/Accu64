@@ -193,10 +193,11 @@ static void test(struct accu_result *result)
 }
 
 #include "ri_refresh_field.inc"
+#include "vi_off_store_cadence.inc"
 
 ACCU_TEST_TABLE(accu_ri_refresh_vertical_tests) = {
     {ID, "ri.refresh-with-zero-vertical-total (Count)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
-    ACCU_ON_DEMAND(RFH_ID, "ri.refresh-before-first-field (Count)", refresh_field_service,
-                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_ON_DEMAND(RFH_ID, "ri.refresh-before-first-field (Count)", refresh_field_test,
+                   .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_rfh_meta),
     {0},
 };
