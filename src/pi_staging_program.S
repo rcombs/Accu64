@@ -110,6 +110,7 @@ accu_pi_stage_end:
     .balign 32
     .globl pbd_runner, pbd_offer, pbd_poll, pbd_cause_tap, pbd_cursor_tap
     .globl pcs_warm_end, pcs_before_prime, pcs_anchor
+    .globl pbp_after_offer
 pbd_runner:
     /* a0 = fixed scratch, a1 = cached image base. Every memory operand
        after the page prime and before the exit is either the WR_LEN
@@ -173,6 +174,7 @@ pbd_offer:
     sync
     mfc0    $s4,$9
 
+pbp_after_offer:
     move    $a3,$s3
     lui     $t0,1
     addu    $a2,$s4,$t0
@@ -217,7 +219,9 @@ pbd_poll:
      subu   $t0,$t2,$a2
     bltz    $t0,pbd_poll
      move   $a3,$t1
-5:  sw      $s7,PBD_RI($s0)
+5:
+.Lpbd_save:
+    sw      $s7,PBD_RI($s0)
     sw      $fp,PBD_PRIME_LO($s0)
     sw      $s5,PBD_PRIME_HI($s0)
     sw      $s6,PBD_PRIME_DATA($s0)
@@ -326,3 +330,82 @@ pbv_anchor:
     b       .Lpcs_prime
      lw     $s7,16($t0)
     .org pbd_runner + PBV_CODE_BYTES
+
+    .globl pbp_dispatch, pbp_cause_poll, pbp_dense_poll, pbp_sparse_poll
+pbp_dispatch:
+    move    $a3,$s3
+    lui     $t0,PBP_TIMEOUT_HI
+    addu    $a2,$s4,$t0
+    move    $t4,$zero
+    move    $t6,$zero
+    beqz    $s1,.Lpbp_cause_prepare
+     move   $t7,$zero
+    addiu   $t0,$s1,-1
+    bnez    $t0,pbp_sparse_poll
+     nop
+    b       pbp_dense_poll
+     nop
+
+.Lpbp_cause_prepare:
+    /* Eight CPU clocks separate the reference stamp and first poll.
+       Subsequent negative visits use the original PBD1 eight clocks. */
+    mfc0    $t6,$9
+    .rept 7
+    nop
+    .endr
+pbp_cause_poll:
+    mfc0    $t1,$9
+    mfc0    $v0,$13
+    mfc0    $t2,$9
+    andi    $t0,$v0,0x400
+    bnez    $t0,.Lpbp_cause_done
+     subu   $t0,$t2,$a2
+    bltz    $t0,pbp_cause_poll
+     move   $a3,$t1
+.Lpbp_cause_done:
+    subu    $t6,$t1,$t6
+    srl     $t6,$t6,2
+    move    $t5,$t1
+    addiu   $t7,$a3,1
+    move    $s1,$t1
+    move    $s2,$t2
+    b       .Lpbp_save
+     move   $t3,$v0
+
+    /* PI_STATUS bit 0 is DMA busy (N64 Programming Manual, rcp.h).
+       A continuing iteration has twelve explicit instructions plus
+       the padding. No data traffic other than the one register read. */
+    .macro pbp_status name, clocks
+    .balign 32
+\name:
+    mfc0    $t1,$9
+    lw      $v0,0($s2)
+    andi    $t0,$v0,1
+    mfc0    $t2,$9
+    beqz    $t0,.Lpbp_status_done
+     addiu  $t6,$t6,1
+    subu    $t0,$t2,$a2
+    bgez    $t0,.Lpbp_status_done
+     move   $t4,$v0
+    .rept \clocks-12
+    nop
+    .endr
+    move    $t7,$t2
+    b       \name
+     move   $a3,$t1
+    .endm
+    pbp_status pbp_dense_poll,32
+    pbp_status pbp_sparse_poll,128
+
+.Lpbp_status_done:
+    move    $t5,$t1
+    mfc0    $s1,$9
+    mfc0    $t3,$13
+    mfc0    $s2,$9
+.Lpbp_save:
+    sw      $t4,PBP_LAST_VALUE($s0)
+    sw      $s1,PBP_CAUSE_OPEN($s0)
+    sw      $s2,PBP_CAUSE_CLOSE($s0)
+    b       .Lpbd_save
+     sw     $t3,PBP_END_CAUSE($s0)
+    .org pbd_runner + PBP_CODE_BYTES

@@ -25,5 +25,11 @@
 #define PBV_TARGET_LINE    84
 #define PBV_BEAM_BEFORE    88
 #define PBV_BEAM_LIMIT     2000000
+#define PBP_CODE_BYTES     0x900
+#define PBP_LAST_VALUE     84
+#define PBP_CAUSE_OPEN     88
+#define PBP_CAUSE_CLOSE    92
+#define PBP_END_CAUSE      96
+#define PBP_TIMEOUT_HI     0x30
 
 #endif

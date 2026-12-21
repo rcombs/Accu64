@@ -487,6 +487,7 @@ done:
 #include "pi_buffer_drain.inc"
 #include "pi_cart_pages.inc"
 #include "pi_buffer_video.inc"
+#include "pi_bulk_status_poll.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -496,5 +497,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
      .meta = &accu_meta_2463},
     ACCU_EXPANSION_TEST(PBV_ID, "pi.buffer-video-phase (Count)", pbv_test,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2478),
+    ACCU_EXPANSION_TEST(PBP_ID, "pi.bulk-status-poll (Count)", pbp_test,
+                       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2499),
     {0},
 };
