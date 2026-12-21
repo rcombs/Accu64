@@ -3218,3 +3218,70 @@ ran 179 tests with ten optional skips. The archive is
 `Accu64Validation/runs/a0c988192606b7535d06ad169678aece83168019018cbc985dc7933217302484/`.
 
 [Fixture and decoder](../contention.md#first-sp-grant-and-the-short-transfer-boundary)
+
+## PRD1 PI short final drain across a refresh edge
+
+Two NTSC SummerCart64 ROM-direct boots of #2513 parameters 1 and 2
+pass all 144 unprobed visits each. Two more boots with parameters 3
+and 4 pass all 72 final-word visits each. The compact Default run
+takes 80.542 ms from USB RUN to the test-end marker. On the same
+build the unchanged PIB1 scope passes all 304 visits. The request
+pins the cold Default baseline containing the passing #1599 row.
+[Fixture and decoder](../memory.md#prd1-pi-short-final-drain-across-a-refresh-edge)
+
+The two source starts are `0x1006c800` and `0x1006c9c0`. The
+second crosses a page at `0x1006ca00`, 64 bytes after launch.
+Both target physical RDRAM `0x1a6200`. The 1 KiB installed sampler
+at `0x801ea000` offers WR_LEN at `0x801ea158`, polls MI.PI at
+`0x801ea1a0`, and loads the final word at `0x801ea184` in the
+separate publication visits.
+
+For the 136-byte crossing, the two raw packets give these Count
+envelopes across both BANK polarities and reciprocal orders. The
+target refresh opportunity is derived from the retained RI read
+brackets. Some BANK toggles first appear two or three nominal
+periods after the anchor, so those rows use the projected bracket.
+
+| Lead from BANK anchor | Next opportunity from offer | MI.PI from offer | MI.PI minus opportunity |
+| ---: | ---: | ---: | ---: |
+| 560 | 2381–2416 | 1319–1339 | −1095…−1044 |
+| 1520 | 1421–1456 | 1319–1339 | −135…−84 |
+| 1584 | 1359–1395 | 1319–1338 | −74…−22 |
+| 1616 | 1327–1363 | 1319–1338 | −42…+10 |
+| 1640 | 1301–1340 | 1348–1378 | +19…+72 |
+| 1664 | 1279–1315 | 1329–1358 | +16…+72 |
+| 1688 | 1254–1290 | 1319–1338 | +31…+83 |
+| 1720 | 1221–1260 | 1319–1339 | +61…+115 |
+| 1800 | 1141–1180 | 1319–1338 | +141…+195 |
+
+At lead 1640 the crossing adds +9…+59 Count against the distant
+136-byte control in matched visits. The simultaneously phased
+128-byte crossing stays at 1241–1261 Count across the sweep.
+The archived ares and Mupen stacks pass all 144 raw visits and
+agree with the distant control. At 1640, their signed native minus
+console intervals are −60…−11 and −54…−5 Count respectively
+across the eight matches for direction, BANK, overlapping edge
+bracket and Count phase on each engine. Both show a later MI
+bracket at lead 1664. The archive includes each signed pair and
+the same-page controls.
+
+At lead 1616 the separate LW visitors bracket final-word visibility
+with last-old openings of 1314–1315 Count and first-new closes of
+1351–1352. At 1640 those endpoints range from 1299–1314 and
+1375–1384. At 1664 the earliest read already sees the new value,
+with a close of 1351–1359 Count. No read returns mixed halfwords.
+The final-word and IRQ apertures overlap and leave their precise
+ordering unresolved.
+
+| Parameter | Raw packet SHA-256 |
+| ---: | --- |
+| 1 | `dcc75e3154623cd1c2d68b83fb9e6838d7f0ebe52276161cea0aeb9e93e58382` |
+| 2 | `84150aa542e074ec81cb18490726697e78fcaa225c69a252be5b8f9281be6ea9` |
+| 3 | `2af0408ac83f4c0480db582639ea7a9b8000cc99c93e6acef833964c1b0c13e2` |
+| 4 | `4f7c83015b9dc9e29ff5cefff9366b3d4f61c796d6438f3249abe497cbf79adf` |
+
+The archive is indexed by parameter 1 ROM SHA-256
+`a2feb3e2243e2ca9d1d8a23f90c30d7ca32e3453e377171bb8c7933868c38143`.
+It includes the addressed request
+`0814912177d47f790a27200c6692b751a5cae5b3648f325ccc6aafd4db53c32a`,
+the compact capture, the same-build PIB1 holdout and native receipts.
