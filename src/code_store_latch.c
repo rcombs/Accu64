@@ -20,6 +20,8 @@ enum {
 };
 enum { CACHED_INDEX, UNCACHED_INDEX, OTHER_INDEX, NO_CACHE, INDEX_MODES };
 enum { BEFORE_JR, NOP_BEFORE_JR, IN_JR_SLOT, BRANCH_MODES };
+enum { PATCH_STORE, SHAM_STORE, NO_STORE };
+enum { COMPACT, ORIGINAL, OVERLAP };
 enum { BAD_SETUP = 1, BAD_TAG = 2, BAD_EXECUTION = 4, BAD_BACKING = 8, BAD_STAMP = 16 };
 
 struct trace {
@@ -27,7 +29,7 @@ struct trace {
     uint32_t before[3], after[3], stage, issue, operand, patch, entry, flags, origin, phase;
 };
 struct visit {
-    uint32_t group, mode, gap, cut, setup, sham, clocks, errors;
+    uint32_t group, mode, gap, cut, setup, store, clocks, errors;
     struct trace trace;
 };
 struct packet {
@@ -40,10 +42,25 @@ static const struct branch_cut targets[] = {
     {CSL_TARGET, CSL_TARGET}, {CSL_TARGET, CSL_TARGET - 4},
     {CSL_TARGET, CSL_TARGET - 32}, {CSL_TARGET, CSL_TARGET - 16},
     {CSL_TARGET + 4, CSL_TARGET},
+    {CSL_TARGET, CSL_TARGET - 8}, {CSL_TARGET, CSL_TARGET - 12},
+};
+struct overlap_gap { uint8_t nops, clocks_lo, clocks_hi, extra_lo, extra_hi; };
+/* Same-index timings and excess over the matched no-store visit.
+   The posted SW (VR4300 §4.9) overlaps the refill through gap 4. */
+static const struct overlap_gap gaps[] = {
+    {0, 117, 118, 4, 6}, {1, 116, 117, 4, 5}, {4, 113, 114, 1, 2},
+    {8, 112, 113, 0, 0}, {16, 112, 113, 0, 0}, {32, 112, 113, 0, 0},
 };
 #define ARRAY_COUNT(a) (sizeof(a) / sizeof *(a))
 #define PACKET ((struct packet *)ACCU_SCRATCH(probe_packet))
-enum { INDEX_VISITS = 2 * 2 * 3 * INDEX_MODES * 2, BRANCH_VISITS = ARRAY_COUNT(targets) * BRANCH_MODES * 2 };
+enum {
+    ORIGINAL_CUTS = 5, OVERLAP_CUTS = 2, COMPACT_GAPS = 2,
+    INDEX_VISITS = 2 * 2 * 3 * INDEX_MODES * 2,
+    BRANCH_VISITS = ARRAY_COUNT(targets) * BRANCH_MODES * 2,
+    COMPACT_VISITS = 2 * (INDEX_VISITS + BRANCH_VISITS + (COMPACT_GAPS * 2 + 1) * OVERLAP_CUTS * INDEX_MODES),
+    ORIGINAL_VISITS = 6 * (INDEX_VISITS + ORIGINAL_CUTS * BRANCH_MODES * 2),
+    OVERLAP_VISITS = 6 * (BRANCH_VISITS + (ARRAY_COUNT(gaps) * 2 + 1) * OVERLAP_CUTS * INDEX_MODES),
+};
 extern const uint32_t csl_runner[], csl_open[], csl_close[], csl_close_end[];
 
 _Static_assert(ACCU_SCRATCH_BASE + ACCU_grant_release_code_OFFSET == CSL_RUNNER &&
@@ -57,7 +74,8 @@ _Static_assert(offsetof(struct trace, bank_lo) == CSL_BANK_LO &&
                offsetof(struct trace, after) == CSL_TAGS_AFTER &&
                offsetof(struct trace, phase) == CSL_PHASE &&
                sizeof(struct visit) == 136 && offsetof(struct packet, visits) == 48 &&
-               sizeof(struct packet) + (INDEX_VISITS + BRANCH_VISITS) * 6 * sizeof(struct visit) <= ACCU_probe_packet_BYTES,
+               COMPACT_VISITS <= OVERLAP_VISITS && ORIGINAL_VISITS <= OVERLAP_VISITS &&
+               sizeof(struct packet) + OVERLAP_VISITS * sizeof(struct visit) <= ACCU_probe_packet_BYTES,
                "CSL1 report layout");
 
 static bool valid_tag(uint32_t tag, uint32_t address)
@@ -78,23 +96,27 @@ static unsigned grade(volatile struct visit *v, uint32_t initial)
     if (half >= 2 || 2 * ((s->stamp[0] - s->origin) % 3) + half != s->phase)
         errors |= BAD_STAMP;
     v->clocks = cycles;
-    const bool warm = v->group == CSL_INDEX_GROUP || v->setup;
+    const bool indexed = v->group != 0;
+    const bool warm = indexed || v->setup;
     if ((warm && (!valid_tag(s->before[0], s->patch) || !valid_tag(s->before[1], s->entry))) ||
             (!warm && ((s->before[0] | s->before[1]) & 0x80)) ||
             !valid_tag(s->before[2], CSL_BODY + CSL_SENTINEL) ||
-            (v->group == CSL_INDEX_GROUP && v->mode == OTHER_INDEX ? s->after[2] & 0x80 :
+            (indexed && v->mode == OTHER_INDEX ? s->after[2] & 0x80 :
                  !valid_tag(s->after[2], CSL_BODY + CSL_SENTINEL)) ||
-            !valid_tag(s->after[0], s->patch))
+            !valid_tag(s->after[0], s->patch) ||
+            ((v->group == CSL_OVERLAP_GROUP || (!indexed && v->cut >= ORIGINAL_CUTS)) &&
+             !valid_tag(s->after[1], s->entry)))
         errors |= BAD_TAG;
     const bool current_index = v->mode == CACHED_INDEX || v->mode == UNCACHED_INDEX;
     const bool older_target = v->cut == 0 || v->cut == 1 || v->cut == 4;
-    const bool new_instruction = v->group == CSL_INDEX_GROUP ?
-        !v->sham && current_index && v->cut >= 2 :
+    const bool new_instruction = indexed ?
+        v->store == PATCH_STORE && current_index && v->cut >= 2 :
         !warm && (v->mode != IN_JR_SLOT || !older_target);
     if (s->guard != CSL_RETURN_GUARD || s->executed != (new_instruction ? 2u : 1u))
         errors |= BAD_EXECUTION;
     const uint32_t sink = refresh_read((CSL_BODY + CSL_SHAM) | 0x20000000u);
-    if (s->backing != (v->sham ? OLD_WORD : NEW_WORD) || sink != (v->sham ? NEW_WORD : 0))
+    if (s->backing != (v->store == PATCH_STORE ? NEW_WORD : OLD_WORD) ||
+            sink != (v->store == SHAM_STORE ? NEW_WORD : 0))
         errors |= BAD_BACKING;
     return errors;
 }
@@ -108,16 +130,17 @@ static void run_visit(volatile struct packet *p, volatile struct visit *v)
     size_t close = CSL_BRANCH_CLOSE;
     s->origin = p->elapsed;
     s->flags = v->group;
-    if (v->group == CSL_INDEX_GROUP) {
-        const unsigned cache = v->setup ? 4 : 2;
-        const unsigned patch = cache + v->cut;
-        sequence[cache - v->gap - 1] = STORE;
-        sequence[cache] = v->mode == NO_CACHE ? 0 : INVALIDATE;
-        s->patch = CSL_BODY + CSL_SEQUENCE + 4 * patch;
+    if (v->group) {
+        const bool overlap = v->group == CSL_OVERLAP_GROUP;
+        const unsigned cache = overlap ? CSL_OVERLAP_CACHE / 4 : CSL_SEQUENCE / 4 + (v->setup ? 4 : 2);
+        if (v->store != NO_STORE)
+            image[cache - v->gap - 1] = STORE;
+        image[cache] = v->mode == NO_CACHE ? 0 : INVALIDATE;
+        s->patch = CSL_BODY + 4 * (cache + v->cut);
         s->entry = CSL_BODY + CSL_SEQUENCE;
         s->operand = v->mode == OTHER_INDEX ? CSL_BODY + CSL_SENTINEL :
                      s->patch | (v->mode == UNCACHED_INDEX ? 0x20000000u : 0);
-        close = CSL_INDEX_CLOSE;
+        close = overlap ? CSL_OVERLAP_CLOSE : CSL_INDEX_CLOSE;
     } else {
         static const unsigned store_slots[] = {3, 2, 5};
         sequence[4] = JR_TARGET;
@@ -128,7 +151,7 @@ static void run_visit(volatile struct packet *p, volatile struct visit *v)
     }
     image[(s->patch - CSL_BODY) / 4] = OLD_WORD;
     memcpy(&image[close / 4], csl_close, 4 * (csl_close_end - csl_close));
-    s->issue = (v->sham ? CSL_BODY + CSL_SHAM : s->patch) | 0x20000000u;
+    s->issue = (v->store == SHAM_STORE ? CSL_BODY + CSL_SHAM : s->patch) | 0x20000000u;
     accu_install_code((void *)CSL_BODY, image, sizeof image);
     ((void (*)(volatile struct trace *))CSL_RUNNER)(s);
     v->errors = grade(v, p->ri_before);
@@ -141,23 +164,40 @@ static void index_visits(volatile struct packet *p, unsigned phase)
         for (unsigned gap = 0; gap < 2; ++gap)
             for (unsigned cut = 1; cut <= 3; ++cut)
                 for (unsigned mode = 0; mode < INDEX_MODES; ++mode)
-                    for (unsigned sham = 0; sham < 2; ++sham) {
+                    for (unsigned store = PATCH_STORE; store <= SHAM_STORE; ++store) {
                         volatile struct visit *const v = &p->visits[p->count++];
                         v->group = CSL_INDEX_GROUP;
                         v->mode = mode;
                         v->gap = gap;
                         v->cut = cut;
                         v->setup = layout;
-                        v->sham = sham;
+                        v->store = store;
                         v->trace.phase = phase;
                         run_visit(p, v);
                     }
 }
 
-static void branch_visits(volatile struct packet *p, unsigned phase)
+static void overlap_visits(volatile struct packet *p, unsigned phase, bool compact)
+{
+    for (unsigned cut = 1; cut <= OVERLAP_CUTS; ++cut)
+        for (unsigned mode = 0; mode < INDEX_MODES; ++mode)
+            for (unsigned i = 0; i < ARRAY_COUNT(gaps); i += compact ? ARRAY_COUNT(gaps) - 1 : 1)
+                for (unsigned store = PATCH_STORE; store <= (i ? SHAM_STORE : NO_STORE); ++store) {
+                    volatile struct visit *const v = &p->visits[p->count++];
+                    v->group = CSL_OVERLAP_GROUP;
+                    v->mode = mode;
+                    v->gap = gaps[i].nops;
+                    v->cut = cut;
+                    v->store = store;
+                    v->trace.phase = phase;
+                    run_visit(p, v);
+                }
+}
+
+static void branch_visits(volatile struct packet *p, unsigned phase, unsigned cuts)
 {
     for (unsigned mode = 0; mode < BRANCH_MODES; ++mode)
-        for (unsigned cut = 0; cut < ARRAY_COUNT(targets); ++cut)
+        for (unsigned cut = 0; cut < cuts; ++cut)
             for (unsigned warm = 0; warm < 2; ++warm) {
                 volatile struct visit *const v = &p->visits[p->count++];
                 v->mode = mode;
@@ -168,17 +208,58 @@ static void branch_visits(volatile struct packet *p, unsigned phase)
             }
 }
 
+static void score_overlap(struct accu_result *result, const volatile struct visit *row,
+                          bool compact)
+{
+    const unsigned gap_count = compact ? COMPACT_GAPS : ARRAY_COUNT(gaps);
+    const unsigned per_mode = 2 * gap_count + 1;
+    const unsigned gap_step = compact ? ARRAY_COUNT(gaps) - 1 : 1;
+    for (unsigned cut = 1; cut <= OVERLAP_CUTS; ++cut) {
+        const volatile struct visit *const cached = row;
+        for (unsigned mode = 0; mode < INDEX_MODES; ++mode, row += per_mode) {
+            const bool same_index = mode <= UNCACHED_INDEX;
+            const int32_t no_store = row[2].clocks;
+            const int32_t control = mode == OTHER_INDEX ? 69 : 64;
+            const int32_t base_lo = same_index ? 112 : control;
+            const int32_t base_hi = same_index ? 113 : control;
+            accu_timing_check(result, no_store, base_lo, base_hi);
+            if (mode == UNCACHED_INDEX)
+                accu_timing_check(result, no_store - (int32_t)cached[2].clocks, 0, 0);
+            /* Each gap emits patch, sham. The first pair is followed
+               by no-store. Visits here share a witnessed CPU phase. */
+            for (unsigned i = 0; i < gap_count; ++i) {
+                const unsigned pair = i ? 2 * i + 1 : 0;
+                const struct overlap_gap band = gaps[i * gap_step];
+                for (unsigned j = pair; j < pair + 2; ++j) {
+                    const int32_t clocks = row[j].clocks;
+                    accu_timing_check(result, clocks, same_index ? band.clocks_lo : control,
+                                      same_index ? band.clocks_hi : control);
+                    accu_timing_check(result, clocks - no_store, same_index ? band.extra_lo : 0,
+                                      same_index ? band.extra_hi : 0);
+                    if (mode == UNCACHED_INDEX)
+                        accu_timing_check(result, clocks - (int32_t)cached[j].clocks, 0, 0);
+                }
+                accu_timing_check(result, (int32_t)(row[pair].clocks - row[pair + 1].clocks), 0, 0);
+            }
+        }
+    }
+}
+
 static void score_timing(struct accu_result *result, const volatile struct packet *p)
 {
-    static const uint8_t warm[] = {22, 23, 30, 26, 22};
+    static const uint8_t warm[] = {22, 23, 30, 26, 22, 24, 25};
     static const uint8_t cold[BRANCH_MODES][ARRAY_COUNT(targets)][2] = {
-        {{75, 76}, {119, 121}, {126, 127}, {122, 124}, {75, 76}},
-        {{74, 75}, {118, 120}, {125, 126}, {121, 123}, {74, 75}},
-        {{65, 66}, {109, 111}, {120, 121}, {120, 121}, {65, 66}},
+        {{75, 76}, {119, 121}, {126, 127}, {122, 124}, {75, 76}, {120, 121}, {122, 123}},
+        {{74, 75}, {118, 120}, {125, 126}, {121, 123}, {74, 75}, {119, 120}, {121, 122}},
+        {{65, 66}, {109, 111}, {120, 121}, {120, 121}, {65, 66}, {120, 121}, {120, 121}},
     };
+    const bool compact = p->profile == COMPACT;
     for (unsigned i = 0; i < p->count; ++i) {
         const volatile struct visit *const v = &p->visits[i];
-        if (v->group != CSL_INDEX_GROUP) {
+        if (v->group == CSL_OVERLAP_GROUP) {
+            score_overlap(result, v, compact);
+            i += OVERLAP_CUTS * INDEX_MODES * ((compact ? COMPACT_GAPS : ARRAY_COUNT(gaps)) * 2 + 1) - 1;
+        } else if (!v->group) {
             if (v->setup)
                 accu_timing_check(result, v->clocks, warm[v->cut], warm[v->cut]);
             else
@@ -191,7 +272,7 @@ static void score_timing(struct accu_result *result, const volatile struct packe
         }
         /* Each pair is emitted as patch, sham. The adjacent alias
            pair shares its layout, phase and all other controls. */
-        if (v->group == CSL_INDEX_GROUP && v->sham) {
+        if (v->group == CSL_INDEX_GROUP && v->store == SHAM_STORE) {
             const volatile struct visit *const patch = v - 1;
             accu_timing_check(result, (int32_t)(patch->clocks - v->clocks), 0, 0);
             if (v->mode == UNCACHED_INDEX) {
@@ -216,9 +297,11 @@ static void code_store_latch(struct accu_result *result)
     accu_on_cleanup(accu_probe_restore_video);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const unsigned profile = accu_test_argument();
-    const unsigned phases = profile ? 6 : 2;
+    const unsigned phases = profile == COMPACT ? 2 : 6;
+    const unsigned visits = profile == ORIGINAL ? ORIGINAL_VISITS :
+                            profile == OVERLAP ? OVERLAP_VISITS : COMPACT_VISITS;
     const uint32_t origin = TICKS_READ();
-    accu_probe_clear_buffers(PACKET, sizeof(*PACKET) + phases * (INDEX_VISITS + BRANCH_VISITS) * sizeof(struct visit));
+    accu_probe_clear_buffers(PACKET, sizeof(*PACKET) + visits * sizeof(struct visit));
     volatile struct packet *const p = UncachedAddr(PACKET);
     p->magic = MAGIC;
     p->version = 1;
@@ -235,9 +318,12 @@ static void code_store_latch(struct accu_result *result)
     p->leap = refresh_read(0xa4400020);
     accu_install_code((void *)CSL_RUNNER, csl_runner, CSL_RUNNER_BYTES);
     for (unsigned i = 0; i < phases; ++i) {
-        const unsigned phase = profile ? i : 3 * i;
-        index_visits(p, phase);
-        branch_visits(p, phase);
+        const unsigned phase = profile == COMPACT ? 3 * i : i;
+        if (profile != OVERLAP)
+            index_visits(p, phase);
+        branch_visits(p, phase, profile == ORIGINAL ? ORIGINAL_CUTS : ARRAY_COUNT(targets));
+        if (profile != ORIGINAL)
+            overlap_visits(p, phase, profile == COMPACT);
     }
 done:
     p->ri_after = refresh_read(RI_REFRESH);
@@ -250,7 +336,10 @@ done:
         score_timing(result, p);
 }
 
-static const struct accu_parameter_range ranges[] = {{1, 1, 1, "All six CPU phases"}};
+static const struct accu_parameter_range ranges[] = {
+    {1, 1, 1, "Original six-phase matrix"},
+    {2, 2, 1, "JR boundary and store-gap sweep"},
+};
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = ARRAY_COUNT(ranges)};
 const struct accu_test_meta accu_meta_2498 = {.parameters = &parameters};
 

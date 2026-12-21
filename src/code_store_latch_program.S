@@ -57,11 +57,24 @@ csl_runner:
     cache   0x14,32($s1)
     cache   0x14,CSL_SEQUENCE($s1)
     cache   0x14,CSL_SENTINEL($s1)
+    andi    $t0,$s4,CSL_OVERLAP_GROUP
+    bnez    $t0,.Loverlap
+     nop
     andi    $t0,$s4,CSL_INDEX_GROUP
     beqz    $t0,.Lbranch
      nop
     cache   0x14,CSL_INDEX_CLOSE($s1)
     cache   0x14,CSL_INDEX_CLOSE+32($s1)
+    b       .Ltags
+     nop
+.Loverlap:
+    /* Everything executed from the opening stamps through the closing
+       triplet is resident before the refresh anchor. */
+    .set csl_line, CSL_SEQUENCE+32
+    .rept (CSL_OVERLAP_CLOSE+32-CSL_SEQUENCE)/32
+    cache   0x14,csl_line($s1)
+    .set csl_line, csl_line+32
+    .endr
     b       .Ltags
      nop
 .Lbranch:
@@ -127,9 +140,9 @@ csl_runner:
 .Lbody:
     move    $a0,$s2
     move    $a1,$s3
-    ori     $a2,$zero,2
-    lui     $k0,0x3402            /* ORI v0,zero,2. Only its immediate changes. */
-    or      $a2,$a2,$k0
+    lui     $a2,0x3402            /* ORI v0,zero,2. Only its immediate changes. */
+    ori     $a2,$a2,2
+    move    $v0,$zero
     jalr    $s1
      move   $a3,$s5
 
