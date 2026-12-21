@@ -4,10 +4,17 @@ enum {
     PRD_ID = 2513, PRD_MAGIC = 0x50524431, /* PRD1 */
     PRD_BANK_BIT = 0x10000, PRD_REFRESH = 0x20000,
     PRD_PERIOD_MARGIN = 4, PRD_VISITS = 2, PRD_BANKS = 2,
+    PRD_RELEASE = 5, PRD_RELEASE_REVERSE = 6,
+    PRD_FINAL_WORD = LAST_BYTES - 4, PRD_CLEAN_WORD = LAST_BYTES + 4,
+    PRD_EARLY_AGE = 1268, PRD_FIRST_AGE = 1280, PRD_LAST_AGE = 1352, PRD_AGE_STEP = 4, PRD_LATE_AGE = 1392,
+    PRD_FINE_AGES = (PRD_LAST_AGE - PRD_FIRST_AGE) / PRD_AGE_STEP + 1,
+    PRD_RELEASE_AGES = PRD_FINE_AGES + 2, PRD_RELEASE_CELLS = 2 + 3 * PRD_RELEASE_AGES,
+    PRD_BAD_TIMING = 64,
 };
 static const uint16_t prd_leads[] = {560, 1520, 1584, 1616, 1640, 1664, 1688, 1720, 1800};
 static const uint16_t prd_compact[] = {560, 1616, 1664, 1720};
 static const uint16_t prd_taps[] = {1296, 1312, 1328, 1344, 1360, 1392};
+static const uint16_t prd_release_leads[] = {1616, 1640, 1664};
 
 struct prd_read { uint32_t lo, hi, word; };
 struct prd_clock {
@@ -33,7 +40,7 @@ struct prd_header {
 };
 struct prd_packet {
     struct prd_header header;
-    struct prd_row rows[PRD_VISITS * PRD_BANKS * 4 * LEN(prd_leads)];
+    struct prd_row rows[PRD_VISITS * PRD_BANKS * PRD_RELEASE_CELLS * LEN(prd_release_leads)];
 };
 #define PRD_PACKET (*(struct prd_packet *)ACCU_SCRATCH(probe_packet))
 /* configure() keeps the caller's restore state in WORKSPACE. */
@@ -53,6 +60,10 @@ _Static_assert(PRD_CODE_BYTES <= ACCU_cache_pressure_code_BYTES && !(PRD_CODE_BY
                PRD_CLOCK_OFFSET + PRD_CLOCK_BYTES <= ACCU_isolated_fill_live_BYTES &&
                sizeof(struct prd_row) == 200 && offsetof(struct prd_packet, rows) == 116 &&
                sizeof PRD_PACKET <= ACCU_probe_packet_BYTES, "PRD1 clock and packet placement");
+_Static_assert(PRD_RELEASE_CELLS * LEN(prd_release_leads) >= 4 * LEN(prd_leads) &&
+               (PRD_FINAL_WORD >> 4) == (PRD_CLEAN_WORD >> 4) &&
+               PRD_CLEAN_WORD + 4 <= LAST_BYTES + GUARD_BYTES,
+               "PRD1 clean witness stays on the final word's line and within the guard");
 
 static bool prd_edge_valid(struct prd_read edge)
 {
@@ -98,7 +109,7 @@ static bool prd_project(struct prd_row *r)
     return bound.lo <= bound.hi;
 }
 
-static void prd_visit(const struct prd_packet *p, struct prd_row *r)
+static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned tap_offset)
 {
     uint32_t *const buffer = (uint32_t *)(DEST - GUARD_BYTES);
     for (unsigned i = 0; i < BUFFER_BYTES / 4; ++i)
@@ -116,12 +127,12 @@ static void prd_visit(const struct prd_packet *p, struct prd_row *r)
     pi[REG_DRAM] = r->dram;
     pi[REG_CART] = r->cart;
     const unsigned index = (r->cart - p->header.asset) / 2;
-    const unsigned last = index + r->bytes / 2 - 2;
-    r->expected_word = (uint32_t)payload(last) << 16 | payload(last + 1);
+    const unsigned word = index + tap_offset / 2;
+    r->expected_word = tap_offset < r->bytes ? (uint32_t)payload(word) << 16 | payload(word + 1) : SENTINEL_WORD;
 
     PRD_CLOCK = (struct prd_clock){.lead = r->lead, .length = r->bytes - 1,
         .bank = r->bank * PRD_BANK_BIT, .tap_age = r->tap_age,
-        .tap_address = r->tap_age ? (r->dram + r->bytes - 4) | 0xa0000000u : 0};
+        .tap_address = r->tap_age ? (r->dram + tap_offset) | 0xa0000000u : 0};
     ((void (*)(struct prd_clock *, void *))CODE)(&PRD_CLOCK, CODE);
     r->clock = PRD_CLOCK;
     const struct prd_clock *const c = &r->clock;
@@ -130,7 +141,8 @@ static void prd_visit(const struct prd_packet *p, struct prd_row *r)
         r->flags |= BAD_PHASE;
     if (c->phase[1] - c->phase[0] > 1 || c->phase[2] - c->phase[1] > 1 ||
         c->phase[2] - c->anchor.hi - r->lead > 8 || c->offered - c->phase[2] > 32 ||
-        (r->tap_age && (c->tap.lo - c->offered - r->tap_age > 8 || c->tap.hi - c->tap.lo > 128)))
+        (r->tap_age && (c->tap.lo - c->offered - r->tap_age > 8 || c->tap.hi - c->tap.lo > 128 ||
+                        c->irq.hi - c->tap.hi > PIB_LIMIT)))
         r->flags |= BAD_ISSUE;
     if (!idle() || !(c->irq.word & MI_PI) || c->irq.hi - c->phase[2] > PIB_LIMIT) {
         r->flags |= BAD_IRQ;
@@ -157,10 +169,104 @@ static void prd_visit(const struct prd_packet *p, struct prd_row *r)
     r->flags |= guard.failed;
 }
 
+static unsigned prd_release_arm(struct prd_row *r, unsigned cell)
+{
+    const unsigned arm = cell % PRD_RELEASE_CELLS;
+    r->page = 1;
+    r->lead = prd_release_leads[cell / PRD_RELEASE_CELLS];
+    if (arm < 2) {
+        r->bytes = arm ? LAST_BYTES : BOUNDARY;
+        return r->bytes - 4;
+    }
+    const unsigned treatment = (arm - 2) % 3;
+    const unsigned age = (arm - 2) / 3;
+    r->bytes = treatment ? LAST_BYTES : BOUNDARY;
+    r->tap_age = !age ? PRD_EARLY_AGE : age <= PRD_FINE_AGES ? PRD_FIRST_AGE + (age - 1) * PRD_AGE_STEP : PRD_LATE_AGE;
+    return treatment == 2 ? PRD_CLEAN_WORD : PRD_FINAL_WORD;
+}
+
 static struct band prd_irq_age(const struct prd_row *r)
 {
     const struct prd_clock *const c = &r->clock;
     return (struct band){c->irq.lo - c->offered, c->irq.hi - c->phase[2]};
+}
+
+static bool prd_reverse(unsigned profile, unsigned visit)
+{
+    return (visit != 0) ^ (profile == 2 || profile == 4 || profile == PRD_RELEASE_REVERSE);
+}
+
+static bool prd_release_match(const struct prd_row *shorter, int step, unsigned count)
+{
+    struct band edge = {INT32_MIN, INT32_MAX};
+    struct band opening = edge;
+    for (unsigned i = 0; i < count; ++i) {
+        const struct prd_row *const r = shorter + step * (int)i;
+        const struct prd_clock *const c = &r->clock;
+        const int32_t offer_width = c->offered - c->phase[2];
+        const int32_t lo = r->edge.lo - offer_width;
+        if (lo > edge.lo)
+            edge.lo = lo;
+        if (r->edge.hi < edge.hi)
+            edge.hi = r->edge.hi;
+        if (r->tap_age) {
+            const int32_t first = c->tap.lo - c->anchor.hi, last = c->tap.lo - c->anchor.lo;
+            if (first > opening.lo)
+                opening.lo = first;
+            if (last < opening.hi)
+                opening.hi = last;
+        }
+    }
+    return edge.lo <= edge.hi && opening.lo <= opening.hi;
+}
+
+static void prd_grade_release(struct prd_packet *p)
+{
+    /* Keep both sides of the onset in the sweep. Grade durations at
+       gates separated from that boundary, where the short and guard
+       loads themselves provide the competing-traffic control. */
+    static const struct { uint16_t lead, age; uint8_t lo, hi; } stalled[] = {
+        {1616, 1352, 34, 56}, {1640, 1328, 36, 58}, {1664, 1296, 45, 67}, {1664, 1312, 28, 54},
+    };
+    for (unsigned i = 0; i < p->header.complete; ++i) {
+        struct prd_row *const r = &p->rows[i];
+        const int step = prd_reverse(p->header.profile, r->visit) ? -1 : 1;
+        bool timing = true;
+        if (r->bytes == BOUNDARY && !prd_release_match(r, step, r->tap_age ? 3 : 2))
+            r->flags |= BAD_PHASE;
+        if (!r->tap_age) {
+            const struct band irq = prd_irq_age(r);
+            if (r->bytes == BOUNDARY) {
+                const struct band extra = difference(prd_irq_age(r + step), irq);
+                timing &= accu_timing_overlaps(irq.lo, irq.hi, 1234, 1272);
+                timing &= accu_timing_overlaps(extra.lo, extra.hi, 50, 145);
+                if (irq.hi >= r->edge.lo || irq.hi >= PRD_EARLY_AGE)
+                    r->flags |= BAD_PHASE;
+            } else {
+                timing &= accu_timing_overlaps(irq.lo, irq.hi, 1312, 1393);
+            }
+        } else {
+            const struct prd_clock *const c = &r->clock;
+            const unsigned duration = c->tap.hi - c->tap.lo;
+            const bool before = r->tap_age == PRD_EARLY_AGE || (r->lead == 1616 && r->tap_age == 1312);
+            const bool after = r->tap_age == PRD_LATE_AGE || (r->lead == 1616 && r->tap_age == 1328);
+            if (before || after) {
+                timing &= accu_timing_in_range(duration, 17, 18);
+                if (c->tap.word != (before ? SENTINEL_WORD : r->expected_word))
+                    r->flags |= BAD_DATA;
+            }
+            for (unsigned j = 0; j < LEN(stalled); ++j) {
+                if (r->lead == stalled[j].lead && r->tap_age == stalled[j].age) {
+                    timing &= accu_timing_in_range(duration, stalled[j].lo, stalled[j].hi);
+                    if (c->tap.word != r->expected_word)
+                        r->flags |= BAD_DATA;
+                }
+            }
+        }
+        if (!timing)
+            r->flags |= PRD_BAD_TIMING;
+        p->header.flags |= r->flags;
+    }
 }
 
 static void prd_grade(const struct prd_packet *p)
@@ -208,10 +314,12 @@ static void prd_test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
+    const bool release = profile >= PRD_RELEASE;
     const bool taps = profile >= 3;
     const uint16_t *const leads = profile ? prd_leads : prd_compact;
     const unsigned lead_count = profile ? LEN(prd_leads) : LEN(prd_compact);
-    const unsigned cells = taps ? LEN(prd_taps) * 3 : lead_count * 4;
+    const unsigned cells = release ? PRD_RELEASE_CELLS * LEN(prd_release_leads)
+                                  : taps ? LEN(prd_taps) * 3 : lead_count * 4;
     const unsigned total = cells * PRD_BANKS * PRD_VISITS;
     const uint32_t start = TICKS_READ();
     struct packet *const setup = &PACKET;
@@ -240,17 +348,23 @@ static void prd_test(struct accu_result *result)
         accu_install_code(CODE, prd_image, PRD_CODE_BYTES);
         for (unsigned i = 0; i < total; ++i) {
             const unsigned visit = i / (total / PRD_VISITS);
-            const bool reverse = (visit != 0) ^ (profile == 2 || profile == 4);
+            const bool reverse = prd_reverse(profile, visit);
             const unsigned step = i % (total / PRD_VISITS);
             const unsigned slot = reverse ? (total / PRD_VISITS) - step - 1 : step;
             const unsigned cell = slot % cells;
             struct prd_row *const r = &p->rows[p->header.complete++];
-            *r = (struct prd_row){.visit = visit, .bank = slot / cells,
-                .page = taps ? 1 : (cell / lead_count) / 2,
-                .bytes = taps || ((cell / lead_count) & 1) ? LAST_BYTES : BOUNDARY,
-                .lead = taps ? prd_leads[3 + cell / LEN(prd_taps)] : leads[cell % lead_count],
-                .tap_age = taps ? prd_taps[cell % LEN(prd_taps)] : 0};
-            prd_visit(p, r);
+            *r = (struct prd_row){.visit = visit, .bank = slot / cells};
+            unsigned tap_offset;
+            if (release) {
+                tap_offset = prd_release_arm(r, cell);
+            } else {
+                r->page = taps ? 1 : (cell / lead_count) / 2;
+                r->bytes = taps || ((cell / lead_count) & 1) ? LAST_BYTES : BOUNDARY;
+                r->lead = taps ? prd_leads[3 + cell / LEN(prd_taps)] : leads[cell % lead_count];
+                r->tap_age = taps ? prd_taps[cell % LEN(prd_taps)] : 0;
+                tap_offset = r->bytes - 4;
+            }
+            prd_visit(p, r, tap_offset);
             p->header.flags |= r->flags;
             if (r->flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
                 break;
@@ -260,8 +374,12 @@ static void prd_test(struct accu_result *result)
         p->header.flags |= BAD_SETUP;
     }
     p->header.elapsed = TICKS_READ() - start;
-    accu_exact(result, p->header.flags, 0);
-    accu_exact(result, p->header.complete, p->header.expected);
+    if (release && !p->header.flags && p->header.complete == p->header.expected)
+        prd_grade_release(p);
+    if (p->header.flags)
+        accu_exact_scored(result, p->header.flags, PRD_BAD_TIMING);
+    else
+        accu_exact(result, p->header.complete, p->header.expected);
     if (!p->header.flags && p->header.complete == p->header.expected && !taps)
         prd_grade(p);
     accu_probe_capture(PRD_ID, p, offsetof(struct prd_packet, rows) + p->header.complete * sizeof(struct prd_row));
@@ -269,6 +387,7 @@ static void prd_test(struct accu_result *result)
 
 static const struct accu_parameter_range prd_ranges[] = {
     {1, 4, 1, "Raw reciprocal sweep (1/2), final-word sweep (3/4)"},
+    {PRD_RELEASE, PRD_RELEASE_REVERSE, 1, "Paired refresh-release sweep (5/6)"},
 };
 static const struct accu_parameters prd_parameters = {.ranges = prd_ranges, .range_count = LEN(prd_ranges)};
 const struct accu_test_meta accu_meta_2513 = {.parameters = &prd_parameters};
