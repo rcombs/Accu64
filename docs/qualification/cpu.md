@@ -5226,3 +5226,89 @@ expected skips in each. #2473 is the only change in verdicts
 from the qualified main ROM. The reordered `2452 2473 2420 2459`
 replay passes all four timing checks. Host validation runs 181 tests
 with ten optional skips.
+
+## CSL1 posted code stores and instruction visibility
+
+Two original NTSC cold boots passed all 756 visits of
+`RUN 2498 00000001`. The executed value, backing word, return
+guard, opening phase and CPU-clock interval agree in all
+corresponding visits. The 252-visit Default passed cold and its
+warm menu dispatch took 107.807 ms. The full warm dispatch passed
+its checks in 221.363 ms, above the 200 ms Default budget.
+[Fixture and decoder](../instruction-semantics.md#posted-store-instruction-latch)
+
+Both invalidation aliases give the same boundary in the executing
+line. The first instruction after CACHE executes the old word.
+The second and third execute the new word, including when the
+third is the last word in the line. This holds with either SW
+spacing and with the two locations of CACHE. In all primary
+arms the uncached backing read returns the replacement word.
+The disjoint-index operation clears the sentinel's tag and keeps
+executing the old word at the modified address.
+
+| CACHE operand | Clocks, adjacent SW | Clocks, one NOP after SW | Executed distances 1 / 2 / 3 |
+| --- | ---: | ---: | --- |
+| KSEG0, same index | 69–70 | 68–69 | Old / new / new |
+| KSEG1, same index | 69–70 | 68–69 | Old / new / new |
+| Disjoint index | 21 | 21 | Old / old / old |
+| No CACHE | 16 | 16 | Old / old / old |
+
+At matched CPU phases the same-index aliases have equal timing
+in every comparison. The code store and the store to the nearby
+sham word also have equal timing in every matched visit, including
+the cases with different executed instructions. The roughly
+fifty-clock penalty is associated with revisiting the invalidated
+executing line. A CACHE operation alone, against an index the
+code will not use, adds five clocks. These observations measure
+the CPU's restart path and leave the exact store-buffer drain
+timestamp unresolved.
+
+For the indirect branch group, both store positions before JR
+execute the new word with cold targets. Every warm target arm
+executes the old word. With the SW in JR's delay slot, the
+execution of the cold target depends on the entry point.
+
+| Cold target entry relative to patch | SW before JR | SW in delay slot | Delay-slot clocks |
+| --- | --- | --- | ---: |
+| At patch | New | Old | 65–66 |
+| One word before, preceding line | New | Old | 109–111 |
+| One word before, same line | New | Old | 65–66 |
+| Four words before, trampoline | New | New | 120–121 |
+| One full line before | New | New | 120–121 |
+
+The old word at the immediately following slot after CACHE, and
+at the nearby cold JR targets, executes even though the later
+uncached witness reads the replacement. The outcomes locate
+instruction visibility relative to these fixed placements.
+The measurements do not identify the internal stage that held
+each instruction.
+
+The archived ares candidate `d4db770d` and rebuilt Mupen64Plus
+`5cfdaea6` both agree with all 756 backing witnesses. Ares also
+agrees with the indexed execution boundary through both aliases.
+Its same-index restart takes two or three more clocks, and it
+executes the new word in the three cold delay-slot entries that
+are old on hardware. Mupen takes 16 clocks through KSEG1, the
+same as its no-CACHE control, and executes the old word at
+distances two and three. It also reads the old direct target
+after both pre-JR stores, and the new word at the preceding-line
+one-word entry with the store in the JR slot. These are 18 ares
+and 78 Mupen execution mismatches in the full six-phase scope.
+
+The unchanged #2340, #2341 and #2342 cold holdouts passed all 1,050,
+3,130 and 4,170 semantic checks respectively. The historical console report also passed these rows. The
+historical emulator IS-Viewer traces record the #2341 and #2342
+mismatches.
+
+The archive is indexed by release ROM SHA-256
+`6fac4fae73e8d472c161770425cf6c0b8b1d68f01e3b4b69cccf28ecef2f85e4`.
+The full scoped ROM SHA-256 is
+`a3d8ab840a30bca1097429038ddea406ef27a1341c186ddfc403e5f2c82d188c`.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Original full A | `ba806b63f633feb5d29cbc92dbfaf3c9961a307738b457a7cf5c81600a20df03` |
+| Original full B | `859bb1622d54d184728d79da966ccaf5ee9f860650bf6281b9b52bcf4cbc5d68` |
+| Original compact cold | `0c9b4d557e579c49607b7066bfa81481fe7e20468c53e6e2a6d6db3f8e8cd3c0` |
+| ares | `6948fe3113ca99c57e543efbaa6cb6791d3ae7d66c510cc38c667247bfb4d358` |
+| Mupen64Plus | `b29743da975df201750a67e487c9a943b3b13863493ad601df40bfcb133b6d5d` |
