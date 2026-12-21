@@ -11,6 +11,11 @@ struct aip_sample {
     uint32_t tap_open, tap_word;
 };
 
+struct aip_work {
+    struct aip_sample sample;
+    uint32_t ri[2];
+};
+
 struct aip_ack_witness {
     uint32_t offer_lo, offer_hi, first_cause, first_close, last_pending, clear, final_cause;
 };
@@ -22,6 +27,7 @@ struct aip_row {
     uint32_t post_mi, post_cause, post_status, post_len;
     struct aip_ack_witness ack;
     uint32_t ack_mi;
+    uint32_t ri[2];
 };
 
 struct aip_packet {
@@ -33,7 +39,7 @@ struct aip_packet {
 };
 
 struct aip_patch {
-    uint32_t setup[2], mask_offer, open;
+    uint32_t mask_offer, open;
     uint32_t cause, mi, status, ack, consume, close;
     uint32_t finish[4];
 };
@@ -54,18 +60,20 @@ static const struct aip_case aip_compact[] = {
 _Static_assert(sizeof aip_compact / sizeof *aip_compact == 16, "AIP1 default visit count");
 
 extern const struct aip_patch accu_aip_patch;
-extern const uint32_t accu_aip_ack[], accu_aie_setup_patch[], accu_aie_return[];
+extern const uint32_t accu_aip_ack[], accu_aip_refresh[], accu_aie_setup_patch[], accu_aie_return[];
 #define aip (*(struct aip_packet *)ACCU_SCRATCH(probe_packet))
-#define aip_live (*(struct aip_sample *)ACCU_SCRATCH(ai_admission_live))
+#define aip_live (*(struct aip_work *)ACCU_SCRATCH(ai_admission_live))
 ACCU_SCRATCH_CHECK(ai_admission_live, sizeof aip_live, 16);
 ACCU_SCRATCH_CHECK(ai_admission_ack, AIP_ACK_BYTES, 32);
 ACCU_SCRATCH_BEFORE(ai_admission_context, ai_admission_ack);
 ACCU_SCRATCH_BEFORE(ai_admission_ack, ai_pcm);
 _Static_assert(offsetof(struct aip_sample, tap_open) == AIP_TAP_OPEN &&
                offsetof(struct aip_sample, tap_word) == AIP_TAP_WORD &&
-               sizeof aip_live == AIP_SAMPLE_BYTES &&
+               sizeof aip_live.sample == AIP_SAMPLE_BYTES &&
+               offsetof(struct aip_work, ri[0]) == AIP_RI_OPEN &&
+               offsetof(struct aip_work, ri[1]) == AIP_RI_CLOSE && sizeof aip_live == AIP_WORK_BYTES &&
                sizeof(struct aip_ack_witness) == 28 &&
-               offsetof(struct aip_packet, rows) == 96 && sizeof(struct aip_row) == 152 &&
+               offsetof(struct aip_packet, rows) == 96 && sizeof(struct aip_row) == 160 &&
                sizeof aip <= ACCU_probe_packet_BYTES, "AI pending, ACK and wire layouts");
 
 static AIP_CODE void aip_install_tap(unsigned tap, unsigned mode, unsigned gap)
@@ -146,13 +154,19 @@ static AIP_CODE bool aip_visit(uint32_t cpu_masked, unsigned mode, unsigned tap,
     struct aip_row *const r = &aip.rows[aip.complete++];
     *r = (struct aip_row){.mode = mode, .tap = tap, .gap = gap, .delivery = delivery};
     memset(&aip_live, 0, sizeof aip_live);
+    aip_live.ri[0] = AIE_RI_AGE;
     aip_install_tap(tap, mode, gap);
     if (!aip_prime(r)) {
         r->flags |= AIE_BAD_SETUP;
     } else {
         void (*const run)(struct aip_sample *, uint32_t, uint32_t, uint32_t) = (void *)aip.code;
-        run(&aip_live, mode == AIP_PENDING ? 0x20 : AIE_PCM_BYTES, cpu_masked | delivery, cpu_masked);
-        r->sample = aip_live;
+        run(&aip_live.sample, mode == AIP_PENDING ? 0x20 : AIE_PCM_BYTES, cpu_masked | delivery, cpu_masked);
+        r->sample = aip_live.sample;
+        memcpy(r->ri, aip_live.ri, sizeof r->ri);
+        const uint32_t age = r->sample.exception.pre - r->ri[1];
+        if ((!r->ri[0] && !r->ri[1]) || r->ri[1] - r->ri[0] > 128 ||
+            age < AIE_RI_AGE || age > AIE_RI_AGE + 32)
+            r->flags |= AIE_BAD_RI;
         if (!gap)
             r->sample.tap_open = r->sample.exception.pre;
         __asm__ volatile("mfc0 %0,$13" : "=r"(r->post_cause));
@@ -305,7 +319,7 @@ AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&aip, 0, offsetof(struct aip_packet, rows));
     aip.magic = AIP_MAGIC;
-    aip.version = 1;
+    aip.version = 2;
     aip.scope = accu_test_argument();
     aip.tv = get_tv_type();
     aip.code = (uintptr_t)ACCU_SCRATCH(ai_admission_code);
@@ -338,7 +352,10 @@ AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
         status_write(cpu_masked);
         accu_install_code((void *)aip.code, accu_aie_image, AIE_CODE_BYTES);
         const uintptr_t setup = aip.code + ((uintptr_t)accu_aie_setup_patch - (uintptr_t)accu_aie_image);
-        accu_install_code((void *)setup, accu_aip_patch.setup, sizeof accu_aip_patch.setup);
+        const uint32_t branch[] = {
+            0x10000000u | ((accu_aip_refresh - accu_aie_setup_patch - 1) & 0xffffu), 0,
+        };
+        accu_install_code((void *)setup, branch, sizeof branch);
         const uintptr_t tail = aip.code + ((uintptr_t)accu_aie_return - (uintptr_t)accu_aie_image);
         accu_install_code((void *)tail, accu_aip_patch.finish, sizeof accu_aip_patch.finish);
         accu_install_code((void *)aip.ack_code, accu_aip_ack, AIP_ACK_BYTES);

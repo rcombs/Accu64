@@ -53,7 +53,7 @@ struct aie_context {
 #define saved (*(struct aie_context *)ACCU_SCRATCH(ai_admission_context))
 
 ACCU_SCRATCH_CHECK(ai_admission_code, AIE_CODE_BYTES, 32);
-ACCU_SCRATCH_CHECK(ai_admission_live, AIP_SAMPLE_BYTES, 16);
+ACCU_SCRATCH_CHECK(ai_admission_live, AIP_WORK_BYTES, 16);
 ACCU_SCRATCH_CHECK(ai_admission_context, sizeof saved, 16);
 ACCU_SCRATCH_BEFORE(ai_admission_code, ai_admission_live);
 ACCU_SCRATCH_BEFORE(ai_admission_live, ai_admission_context);
@@ -66,7 +66,7 @@ _Static_assert((ACCU_ai_admission_code_OFFSET & 0x3fff) >= 0x1a0 &&
                offsetof(struct aie_sample, epc) == AIE_EPC &&
                offsetof(struct aie_sample, before_eret) == AIE_BEFORE_ERET &&
                sizeof live.sample == AIE_SAMPLE_BYTES && offsetof(struct aie_work, ri) == AIE_RI_OPEN &&
-               sizeof live == ACCU_ai_admission_live_BYTES && offsetof(struct aie_row, sample) == 32 &&
+               sizeof live <= ACCU_ai_admission_live_BYTES && offsetof(struct aie_row, sample) == 32 &&
                sizeof(struct aie_row) == 104 && offsetof(struct aie_report, rows) == 64,
                "AI admission image, workspace, and wire layout");
 

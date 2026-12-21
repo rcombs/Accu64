@@ -29,6 +29,9 @@
 #define AIP_TAP_OPEN       56
 #define AIP_TAP_WORD       60
 #define AIP_SAMPLE_BYTES   64
+#define AIP_RI_OPEN        64
+#define AIP_RI_CLOSE       68
+#define AIP_WORK_BYTES     72
 #define AIP_ACK_BYTES      0x100
 
 #endif

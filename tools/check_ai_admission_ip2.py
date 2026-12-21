@@ -11,7 +11,7 @@ from check_ai_admission_epc import delta
 
 
 HEADER = Struct(">24I")
-ROW = Struct(">38I")
+ROWS = {1: Struct(">38I"), 2: Struct(">40I")}
 FULL_ROWS = 698
 COMPACT_ROWS = 32
 MODES = ("enabled", "masked", "queued", "pending-unmask")
@@ -33,13 +33,16 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("truncated AIP1 packet")
     report = dict(zip(HEADER_FIELDS, HEADER.unpack_from(data), strict=True))
-    if ((report["magic"], report["version"], report["row_words"]) != (0x41495031, 1, ROW.size // 4)
+    layout = ROWS.get(report["version"])
+    if (report["magic"] != 0x41495031 or layout is None or report["row_words"] != layout.size // 4
             or not 0 <= report["scope"] <= 1 or report["complete"] > FULL_ROWS
-            or len(data) != HEADER.size + report["complete"] * ROW.size):
+            or len(data) != HEADER.size + report["complete"] * layout.size):
         raise ValueError("unexpected AIP1 packet header or length")
     rows = []
-    for words in ROW.iter_unpack(data[HEADER.size:]):
-        row = dict(zip(ROW_FIELDS, words, strict=True))
+    for words in layout.iter_unpack(data[HEADER.size:]):
+        row = dict(zip(ROW_FIELDS, words[:len(ROW_FIELDS)], strict=True))
+        if report["version"] == 2:
+            row["ri"] = words[-2:]
         if row["mode"] >= len(MODES) or row["tap"] >= len(TAPS) or row["gap"] > 32 or row["delivery"] > 1:
             raise ValueError("unexpected AIP1 treatment")
         rows.append(row)

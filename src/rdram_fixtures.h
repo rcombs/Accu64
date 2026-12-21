@@ -217,7 +217,7 @@ enum {
     ACCU_ai_first_code_OFFSET = ACCU_ai_divider_code_OFFSET, ACCU_ai_first_code_BYTES = AFD_CODE_BYTES,
     ACCU_ai_write_order_code_OFFSET = ACCU_ai_first_code_OFFSET, ACCU_ai_write_order_code_BYTES = AWO_CODE_BYTES,
     ACCU_ai_admission_code_OFFSET = 0x8800, ACCU_ai_admission_code_BYTES = AIE_CODE_BYTES,
-    ACCU_ai_admission_live_OFFSET = 0xa400, ACCU_ai_admission_live_BYTES = AIP_SAMPLE_BYTES,
+    ACCU_ai_admission_live_OFFSET = 0xa400, ACCU_ai_admission_live_BYTES = AIP_WORK_BYTES,
     ACCU_ai_admission_context_OFFSET = 0xa480, ACCU_ai_admission_context_BYTES = 32,
     ACCU_ai_admission_ack_OFFSET = 0xa500, ACCU_ai_admission_ack_BYTES = AIP_ACK_BYTES,
     ACCU_rdp_0e_code_OFFSET = 0x8000, ACCU_rdp_0e_code_BYTES = 0x400,

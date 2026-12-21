@@ -106,11 +106,17 @@ accu_aie_handler:
     j       inthandler
      nop
 
-    /* Installed only for AIE1. Warm the original worker and vector
-       before aligning to RI so neither can move the offer aperture. */
+    /* Enter from the warmed worker with the original offer and vector
+       still resident. Poll RI only before the CPU submits work to AI. */
     .globl accu_aie_refresh
 accu_aie_refresh:
-    lw      $t4,AIE_RI_OPEN($a0)
+    b       .Lrefresh
+     addiu  $v0,$a0,AIE_RI_OPEN
+    .globl accu_aip_refresh
+accu_aip_refresh:
+    addiu   $v0,$a0,AIP_RI_OPEN
+.Lrefresh:
+    lw      $t4,0($v0)
     lui     $t3,0xa470
     lw      $t0,16($t3)
     mfc0    $t6,$9
@@ -130,13 +136,15 @@ accu_aie_refresh:
      move   $t0,$t1
     move    $t2,$zero
     move    $k0,$zero
-5:  sw      $t2,AIE_RI_OPEN($a0)
-    sw      $k0,AIE_RI_CLOSE($a0)
+5:  sw      $t2,0($v0)
+    sw      $k0,4($v0)
     addu    $t6,$k1,$t4
 6:  mfc0    $t0,$9
     subu    $t0,$t0,$t6
     bltz    $t0,6b
      nop
+    lui     $t3,0xa430
+    move    $v0,$zero
     b       .Laie_pre
      move   $t7,$zero
     .org accu_aie_image + AIE_CODE_BYTES
@@ -145,9 +153,7 @@ accu_aie_refresh:
     .balign 32
     .globl accu_aip_patch
 accu_aip_patch:
-    /* Templates installed into the AIE1 NOP slots and return padding. */
-    lui     $t3,0xa430
-    move    $v0,$zero
+    /* Templates installed into the AIE1 offer slots and return padding. */
     sw      $a1,12($t3)
     mfc0    $a2,$9
     mfc0    $v0,$13
