@@ -1,4 +1,5 @@
 #include "test_policy.h"
+#include "sp_absent_mix_layout.h"
 #define ABSENT_SPACING
 #define absent_start accu_sp_rdram_absent_spacing_start
 #define absent_spaced accu_sp_rdram_absent_spacing_spaced
@@ -15,11 +16,12 @@ void (*const accu_sp_absent_spacing_legacy)(struct accu_result *) = test;
 
 static const struct accu_parameter_range ranges_1494[] = {
     {0x1, 0x8, 1, "Absent spacing"},
+    {MIX_GATE_PROFILE, MIX_GATE_PROFILE, 1, "MI gate vs DMEM and no-store"},
 };
 
 static const struct accu_parameters parameters_1494 = {
     .ranges = ranges_1494,
-    .range_count = 1
+    .range_count = sizeof ranges_1494 / sizeof *ranges_1494
 };
 
 const struct accu_test_meta accu_meta_1494 = {

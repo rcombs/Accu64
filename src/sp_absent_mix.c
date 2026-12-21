@@ -22,8 +22,10 @@ enum {
     MODE_WORD = 0xc6000000, MODE_CURRENT = 0x00c0c0c0,
     REFRESH_ENABLE = 0x20000, REFRESH_BANK = 0x10000,
     VISITS = 1, ISSUERS = 2, LENGTHS = 2, SCHEDULES = 2, ARMS = 4,
+    GATE_VISITS = 4, GATE_ARMS = 3, GATE_ROUNDS = 64,
 };
 enum { LOCAL, ABSENT_READ, ABSENT_MODE, ABSENT_READ_MODE };
+enum { GATE_MI, GATE_DMEM, GATE_SHAM };
 
 enum {
     BAD_SETUP = 1, BAD_ABSENT = 2, BAD_DEVICE = 4, BAD_GUARD = 8,
@@ -41,6 +43,9 @@ static volatile const uint32_t *const absent = (void *)(0xa0000000u | ABSENT);
 static volatile uint32_t *const sp_code = (void *)DMEM_CODE;
 extern const uint32_t accu_sp_mix_interleaved[], accu_sp_mix_interleaved_end[];
 extern const uint32_t accu_sp_mix_grouped[], accu_sp_mix_grouped_end[];
+extern const uint32_t accu_sp_mix_gate[], accu_sp_mix_gate_end[];
+extern const uint32_t accu_sp_mix_gate_set[], accu_sp_mix_gate_clear[], accu_sp_mix_gate_sham[];
+extern const uint32_t accu_sp_mix_gate_launch[];
 
 struct interval { uint32_t lo, hi; };
 struct timing { uint32_t open, close, ordered, loaded; };
@@ -48,6 +53,7 @@ struct plan {
     uint32_t rounds, read, write, mode, command, stack_input, stack_output;
     struct timing timing;
     uint32_t load_sham, stores[3], mode_sham, guard, mi_set, mi_clear;
+    uint32_t gate_set, gate_clear, gate_sink;
 };
 static volatile struct plan *const local = (void *)DMEM_PLAN;
 
@@ -63,26 +69,58 @@ struct row {
     struct timing time;
     uint32_t installed_before[5], installed_after[5], stack_output, stores[3], mode_sham;
 };
-struct mix_report {
+struct header {
     uint32_t magic, version, flags, count, complete, ram, revision, code_bytes, mode_command, profile;
     struct preflight before, after;
     struct state opening, closing;
+};
+struct mix_report {
+    struct header h;
     struct row rows[VISITS][ARMS];
 };
+struct gate_edge { uint32_t lead, lo, hi, bank; };
+struct gate_row {
+    struct row base;
+    uint32_t gate_set, gate_clear, set_value, clear_value;
+    struct state before, after;
+    struct gate_edge edge;
+};
+struct gate_report {
+    struct header h;
+    struct gate_row rows[ISSUERS][GATE_VISITS][GATE_ARMS];
+};
 #define report (*(struct mix_report *)ACCU_SCRATCH(probe_packet))
-enum { PLAN_WORDS = sizeof(struct plan) / 4, CODE_WORDS = ACCU_sp_absent_mix_code_BYTES / 4 + 2 };
+#define gates (*(struct gate_report *)ACCU_SCRATCH(probe_packet))
+static volatile struct gate_edge *const launch_edge = (void *)(0x20000000u | (MIX_GATE_LAUNCH + MIX_GATE_LAUNCH_BYTES));
+enum {
+    PLAN_WORDS = sizeof(struct plan) / 4, LEGACY_PLAN_WORDS = MIX_GATE_SET_ADDR / 4,
+    CODE_WORDS = ACCU_sp_absent_mix_code_BYTES / 4 + 2,
+};
 struct recovery {
     uint32_t words[5], mi, plan[PLAN_WORDS], code[CODE_WORDS];
-    bool canary_saved, plan_saved, code_saved;
+    bool canary_saved, code_saved;
+    uint8_t plan_words;
 };
 #define saved (*(struct recovery *)ACCU_SCRATCH(sp_absent_mix_saved))
 ACCU_SCRATCH_CHECK(sp_absent_mix_saved, 0x180, 32);
 _Static_assert(sizeof(struct recovery) <= ACCU_sp_absent_mix_saved_BYTES, "Private cleanup storage");
 _Static_assert(offsetof(struct plan, timing) == MIX_OPEN && offsetof(struct plan, load_sham) == MIX_BYTES &&
-               offsetof(struct plan, mi_set) == MIX_MI_SET && offsetof(struct plan, mi_clear) == MIX_MI_CLEAR,
+               offsetof(struct plan, mi_set) == MIX_MI_SET && offsetof(struct plan, mi_clear) == MIX_MI_CLEAR &&
+               offsetof(struct plan, gate_set) == MIX_GATE_SET_ADDR &&
+               offsetof(struct plan, gate_clear) == MIX_GATE_CLEAR_ADDR,
                "SP mixed-access assembly layout");
 _Static_assert(sizeof(struct row) == 112 && offsetof(struct mix_report, rows) == 328 &&
-               sizeof report <= ACCU_probe_packet_BYTES, "SAM1 wire and scratch layout");
+               sizeof(struct gate_row) == 288 && offsetof(struct gate_report, rows) == 328 &&
+               sizeof gates <= ACCU_probe_packet_BYTES, "SAM1 wire and scratch layout");
+_Static_assert(offsetof(struct gate_edge, lo) == MIX_GATE_EDGE_LO &&
+               offsetof(struct gate_edge, hi) == MIX_GATE_EDGE_HI &&
+               offsetof(struct gate_edge, bank) == MIX_GATE_BANK &&
+               ACCU_SCRATCH_BASE + ACCU_semantic_code_OFFSET == MIX_GATE_LAUNCH &&
+               MIX_GATE_LAUNCH_BYTES + sizeof(struct gate_edge) <= ACCU_semantic_code_BYTES &&
+               MIX_GATE_CODE_BYTES == ACCU_sp_absent_mix_code_BYTES &&
+               (MIX_GATE_LAUNCH & 0x3fff) + MIX_GATE_LAUNCH_BYTES <=
+               ((ACCU_SCRATCH_BASE + ACCU_sp_absent_mix_code_OFFSET) & 0x3fff),
+               "SAM1 edge record and disjoint launcher and kernel instruction lines");
 _Static_assert(INSTALLED - 4 >= ACCU_EXPANSION_FIXTURE_BASE && INSTALLED + 16 < ACCU_BASE_RAM_BYTES - 0x10000 &&
                MODE < 0xa3f80000 && ABSENT >= RAM_BYTES, "Private installed guard and unicast MODE");
 
@@ -97,9 +135,9 @@ MIX_CODE static void restore(void)
             installed[i] = saved.words[i + 1];
         fence();
     }
-    if (saved.plan_saved) {
+    if (saved.plan_words) {
         volatile uint32_t *const plan = (void *)DMEM_PLAN;
-        for (unsigned i = 0; i < PLAN_WORDS; ++i) {
+        for (unsigned i = 0; i < saved.plan_words; ++i) {
             plan[i] = saved.plan[i];
             fence();
         }
@@ -178,12 +216,11 @@ MIX_CODE static bool snapshot_selectors(struct preflight *snap)
            !(snap->words[0] | snap->words[1] | snap->words[2]);
 }
 
-MIX_CODE static void install(bool grouped, bool cached)
+MIX_CODE static void install(const uint32_t *image, unsigned bytes, bool cached)
 {
-    const uint32_t *const image = grouped ? accu_sp_mix_grouped : accu_sp_mix_interleaved;
-    const unsigned words = report.code_bytes / sizeof(uint32_t);
+    const unsigned words = bytes / sizeof(uint32_t);
     if (cached) {
-        accu_install_code(ACCU_SCRATCH(sp_absent_mix_code), image, report.code_bytes);
+        accu_install_code(ACCU_SCRATCH(sp_absent_mix_code), image, bytes);
     } else {
         sp_code[-1] = sp_code[words] = CHECKED_WORD;
         for (unsigned i = 0; i < words; ++i)
@@ -192,11 +229,10 @@ MIX_CODE static void install(bool grouped, bool cached)
     }
 }
 
-MIX_CODE static bool intact_code(bool grouped, bool cached)
+MIX_CODE static bool intact_code(const uint32_t *image, unsigned bytes, bool cached)
 {
-    const uint32_t *const image = grouped ? accu_sp_mix_grouped : accu_sp_mix_interleaved;
     volatile const uint32_t *const backing = cached ? UncachedAddr(ACCU_SCRATCH(sp_absent_mix_code)) : sp_code;
-    const unsigned words = report.code_bytes / sizeof(uint32_t);
+    const unsigned words = bytes / sizeof(uint32_t);
     if (!cached && (sp_code[-1] != CHECKED_WORD || sp_code[words] != CHECKED_WORD))
         return false;
     for (unsigned i = 0; i < words; ++i)
@@ -205,14 +241,11 @@ MIX_CODE static bool intact_code(bool grouped, bool cached)
     return true;
 }
 
-MIX_CODE static unsigned run_arm(struct row *r, unsigned length, bool cached, unsigned arm)
+MIX_CODE static void prepare_arm(unsigned rounds, bool read_absent, bool mode_absent)
 {
-    const uintptr_t entry = cached ? (uintptr_t)ACCU_SCRATCH(sp_absent_mix_code) : DMEM_CODE;
-    const bool read_absent = arm == ABSENT_READ || arm == ABSENT_READ_MODE;
-    const bool mode_absent = arm == ABSENT_MODE || arm == ABSENT_READ_MODE;
     /* SP memory only accepts the intended word accesses. An aggregate
        copy through libc can select wider or unaligned transactions. */
-    local->rounds = lengths[length];
+    local->rounds = rounds;
     local->read = read_absent ? (uintptr_t)(absent + 1) : (uintptr_t)&local->load_sham;
     local->write = (uintptr_t)local->stores;
     local->mode = mode_absent ? MODE : (uintptr_t)&local->mode_sham;
@@ -226,6 +259,11 @@ MIX_CODE static unsigned run_arm(struct row *r, unsigned length, bool cached, un
     local->mi_clear = (saved.mi & 0x7f) | MI_WMODE_CLR_UPPER;
     for (unsigned i = 0; i < 3; ++i)
         local->stores[i] = 0;
+}
+
+MIX_CODE static unsigned run_arm(struct row *r, bool cached, uint32_t last_store, bool align_gate)
+{
+    const uintptr_t entry = cached ? (uintptr_t)ACCU_SCRATCH(sp_absent_mix_code) : DMEM_CODE;
     r->rounds = local->rounds;
     r->entry = entry;
     r->read = local->read;
@@ -234,9 +272,14 @@ MIX_CODE static unsigned run_arm(struct row *r, unsigned length, bool cached, un
     for (int i = -1; i < 4; ++i)
         r->installed_before[i + 1] = installed[i];
 
-    typedef void (*kernel)(volatile struct plan *, unsigned);
     r->outer.lo = TICKS_READ();
-    ((kernel)entry)(local, cached);
+    if (align_gate) {
+        typedef void (*launcher)(volatile struct plan *, unsigned, uintptr_t, volatile struct gate_edge *);
+        ((launcher)MIX_GATE_LAUNCH)(local, cached, entry, launch_edge);
+    } else {
+        typedef void (*kernel)(volatile struct plan *, unsigned);
+        ((kernel)entry)(local, cached);
+    }
     r->outer.hi = TICKS_READ();
     r->time.open = local->timing.open;
     r->time.close = local->timing.close;
@@ -255,49 +298,46 @@ MIX_CODE static unsigned run_arm(struct row *r, unsigned length, bool cached, un
             r->installed_before[i + 1] != r->installed_after[i + 1])
             errors |= BAD_GUARD;
     }
-    if (r->time.loaded || r->stack_output != LOCAL_WORD || r->mode_sham != (mode_absent ? 0 : MODE_WORD) ||
-        r->stores[0] || r->stores[1] != 1 ||
-        r->stores[2])
+    if (r->time.loaded || r->stack_output != LOCAL_WORD || r->mode_sham != (r->mode == MODE ? 0 : MODE_WORD) ||
+        r->stores[0] || r->stores[1] != 1 || r->stores[2] != last_store)
         errors |= BAD_EXECUTION;
-    const uint32_t elapsed = r->time.close - r->time.open;
-    const uint32_t outer = r->outer.hi - r->outer.lo;
-    if ((!accu_timing_at_least(elapsed, r->rounds * 4) || !accu_timing_at_most(elapsed, outer) ||
-         !accu_timing_at_most(outer, (1000000) - 1) || !accu_timing_at_most(r->time.open - r->outer.lo, outer) ||
-         !accu_timing_at_most(r->time.ordered - r->outer.lo, outer) ||
-         !accu_timing_at_most(r->time.ordered - r->time.close, (512) - 1)))
-        errors |= BAD_TIMING;
     return errors;
 }
 
-MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
+static bool timing_brackets(const struct row *r)
+{
+    const uint32_t elapsed = r->time.close - r->time.open;
+    const uint32_t outer = r->outer.hi - r->outer.lo;
+    return accu_timing_at_least(elapsed, r->rounds * 4) && accu_timing_at_most(elapsed, outer) &&
+           accu_timing_at_most(outer, 999999) && accu_timing_at_most(r->time.open - r->outer.lo, outer) &&
+           accu_timing_at_most(r->time.ordered - r->outer.lo, outer) &&
+           accu_timing_at_most(r->time.ordered - r->time.close, 511);
+}
+
+MIX_CODE static bool claim_fixture(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != RAM_BYTES) {
         accu_skip(result, ACCU_SKIP_TARGETED);
-        return;
+        return false;
     }
     if (!accu_overlap_sp_claim(result))
-        return;
+        return false;
     accu_probe_save_video();
-    saved.canary_saved = saved.plan_saved = saved.code_saved = false;
+    saved.canary_saved = saved.code_saved = false;
+    saved.plan_words = 0;
     accu_on_cleanup(restore);
-    memset(&report, 0, sizeof report);
-    report.magic = MAGIC;
-    report.version = 2;
-    report.count = VISITS * ARMS;
-    report.profile = profile;
-    report.ram = get_memory_size();
-    report.revision = mi[1];
-    report.mode_command = MODE_WORD;
-    report.code_bytes = 4 * (accu_sp_mix_interleaved_end - accu_sp_mix_interleaved);
+    return true;
+}
+
+MIX_CODE static unsigned begin_fixture(struct header *h, unsigned plan_words, bool save_code)
+{
+    h->ram = get_memory_size();
+    h->revision = mi[1];
+    h->mode_command = MODE_WORD;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const struct state initial = devices();
-    if ((initial.mi & 0x380) || report.revision != 0x02020102u ||
-        !report.code_bytes || report.code_bytes > ACCU_sp_absent_mix_code_BYTES ||
-        report.code_bytes != 4 * (accu_sp_mix_grouped_end - accu_sp_mix_grouped) ||
-        !accu_probe_quiet_ntsc_video()) {
-        report.flags = BAD_SETUP;
-        goto export;
-    }
+    if ((initial.mi & 0x380) || h->revision != 0x02020102u || !accu_probe_quiet_ntsc_video())
+        return BAD_SETUP;
     saved.mi = initial.mi;
     for (int i = -1; i < 4; ++i)
         saved.words[i + 1] = installed[i];
@@ -305,58 +345,196 @@ MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
     for (int i = -1; i < 4; ++i)
         installed[i] = CHECKED_WORD ^ (unsigned)(i + 1);
     fence();
-    if (!snapshot_selectors(&report.before)) {
-        report.flags = BAD_ABSENT;
+    if (!snapshot_selectors(&h->before))
+        return BAD_ABSENT;
+    h->opening = devices();
+    if (!quiet(&h->opening))
+        return BAD_DEVICE;
+    volatile const uint32_t *const plan = (void *)DMEM_PLAN;
+    for (unsigned i = 0; i < plan_words; ++i)
+        saved.plan[i] = plan[i];
+    saved.plan_words = plan_words;
+    if (save_code) {
+        for (unsigned i = 0; i < CODE_WORDS; ++i)
+            saved.code[i] = sp_code[(int)i - 1];
+        saved.code_saved = true;
+    }
+    return 0;
+}
+
+static bool same_setup(const struct state *a, const struct state *b)
+{
+    return quiet(b) && a->pc == b->pc && a->mi == b->mi && a->ri_mode == b->ri_mode &&
+           a->ri_config == b->ri_config && a->ri_select == b->ri_select &&
+           !((a->refresh ^ b->refresh) & ~REFRESH_BANK);
+}
+
+MIX_CODE static void finish_fixture(struct header *h)
+{
+    h->closing = devices();
+    if (!same_setup(&h->opening, &h->closing))
+        h->flags |= BAD_DEVICE;
+    if (!snapshot_selectors(&h->after))
+        h->flags |= BAD_ABSENT;
+    for (unsigned slot = 0; slot <= INSTALLED_DEVICES + 1; ++slot)
+        if (h->before.slots[slot].type != h->after.slots[slot].type ||
+            ((h->before.slots[slot].mode ^ h->after.slots[slot].mode) & ~(uint32_t)MODE_CURRENT))
+            h->flags |= BAD_DEVICE;
+}
+
+MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
+{
+    if (!claim_fixture(result))
+        return;
+    memset(&report, 0, sizeof report);
+    struct header *const h = &report.h;
+    h->magic = MAGIC;
+    h->version = 2;
+    h->count = VISITS * ARMS;
+    h->profile = profile;
+    h->code_bytes = 4 * (accu_sp_mix_interleaved_end - accu_sp_mix_interleaved);
+    if (!h->code_bytes || h->code_bytes > ACCU_sp_absent_mix_code_BYTES ||
+        h->code_bytes != 4 * (accu_sp_mix_grouped_end - accu_sp_mix_grouped)) {
+        h->flags = BAD_SETUP;
         goto export;
     }
     const unsigned settings = profile - ACCU_SP_ABSENT_MIX_FIRST;
     const unsigned issuer = settings / (LENGTHS * SCHEDULES);
     const unsigned length = settings / SCHEDULES % LENGTHS;
     const unsigned schedule = settings % SCHEDULES;
-    report.opening = devices();
-    if (!quiet(&report.opening)) {
-        report.flags = BAD_DEVICE;
+    h->flags = begin_fixture(h, LEGACY_PLAN_WORDS, !issuer);
+    if (h->flags)
         goto export;
-    }
-    volatile const uint32_t *const plan = (void *)DMEM_PLAN;
-    for (unsigned i = 0; i < PLAN_WORDS; ++i)
-        saved.plan[i] = plan[i];
-    saved.plan_saved = true;
-    if (!issuer) {
-        for (unsigned i = 0; i < CODE_WORDS; ++i)
-            saved.code[i] = sp_code[(int)i - 1];
-        saved.code_saved = true;
-    }
-    install(schedule, issuer);
+    const uint32_t *const image = schedule ? accu_sp_mix_grouped : accu_sp_mix_interleaved;
+    install(image, h->code_bytes, issuer);
     for (unsigned v = 0; v < VISITS; ++v)
         for (unsigned i = 0; i < ARMS; ++i) {
             const unsigned arm = v ? ARMS - i - 1 : i;
             struct row *const r = &report.rows[v][arm];
             r->sequence = v * ARMS + i + 1;
-            r->flags = run_arm(r, length, issuer, arm);
-            report.flags |= r->flags;
+            prepare_arm(lengths[length], arm == ABSENT_READ || arm == ABSENT_READ_MODE,
+                        arm == ABSENT_MODE || arm == ABSENT_READ_MODE);
+            r->flags = run_arm(r, issuer, 0, false);
+            if (!timing_brackets(r))
+                r->flags |= BAD_TIMING;
+            h->flags |= r->flags;
             if (r->flags & (BAD_DEVICE | BAD_GUARD | BAD_EXECUTION))
                 goto export;
-            ++report.complete;
+            ++h->complete;
         }
-    report.closing = devices();
-    if (!quiet(&report.closing) || report.opening.pc != report.closing.pc ||
-        report.opening.mi != report.closing.mi || report.opening.ri_mode != report.closing.ri_mode ||
-        report.opening.ri_config != report.closing.ri_config || report.opening.ri_select != report.closing.ri_select ||
-        ((report.opening.refresh ^ report.closing.refresh) & ~REFRESH_BANK))
-        report.flags |= BAD_DEVICE;
-    if (!intact_code(schedule, issuer))
-        report.flags |= BAD_GUARD;
-    if (!snapshot_selectors(&report.after))
-        report.flags |= BAD_ABSENT;
-    for (unsigned slot = 0; slot <= INSTALLED_DEVICES + 1; ++slot)
-        if (report.before.slots[slot].type != report.after.slots[slot].type ||
-            ((report.before.slots[slot].mode ^ report.after.slots[slot].mode) & ~(uint32_t)MODE_CURRENT))
-            report.flags |= BAD_DEVICE;
+    if (!intact_code(image, h->code_bytes, issuer))
+        h->flags |= BAD_GUARD;
+    finish_fixture(h);
 export:
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_RDRAM_ABSENT_SPACING, &report, sizeof report);
-    accu_exact_scored(result, report.flags, BAD_TIMING);
+    accu_exact_scored(result, h->flags, BAD_TIMING);
+}
+
+static void score_gates(struct gate_report *p)
+{
+    /* Absolute loop bands and within-order contrasts in Count per 64
+       groups. The two edge-relative leads exercise distinct openings.
+       Visits at the same lead still vary by a few Count. */
+    static const struct {
+        int16_t elapsed[GATE_ARMS][2], extra[2][2], mi_minus_dmem[2], tail;
+    } timing[ISSUERS] MIX_DATA = {
+        {{{17705, 17718}, {17896, 17916}, {17705, 17718}}, {{-9, 9}, {178, 211}}, {-211, -178}, 60},
+        {{{3490, 3500}, {3868, 3877}, {3202, 3212}}, {{282, 296}, {657, 676}}, {-386, -369}, 2},
+    };
+    for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
+        for (unsigned v = 0; v < GATE_VISITS; ++v) {
+            struct gate_row *const rows = p->rows[issuer][v];
+            int64_t elapsed[GATE_ARMS];
+            const int32_t tail = timing[issuer].tail;
+            for (unsigned arm = 0; arm < GATE_ARMS; ++arm) {
+                struct row *const r = &rows[arm].base;
+                elapsed[arm] = r->time.close - r->time.open;
+                bool valid = timing_brackets(r);
+                valid &= accu_timing_in_range(elapsed[arm], timing[issuer].elapsed[arm][0],
+                                              timing[issuer].elapsed[arm][1]);
+                valid &= accu_timing_in_range(r->time.ordered - r->time.close, tail, tail);
+                if (!valid)
+                    r->flags |= BAD_TIMING;
+                p->h.flags |= r->flags;
+            }
+            for (unsigned arm = GATE_MI; arm <= GATE_DMEM; ++arm) {
+                if (!accu_timing_in_range(elapsed[arm] - elapsed[GATE_SHAM],
+                                          timing[issuer].extra[arm][0], timing[issuer].extra[arm][1]))
+                    rows[arm].base.flags |= BAD_TIMING;
+                p->h.flags |= rows[arm].base.flags;
+            }
+            if (!accu_timing_in_range(elapsed[GATE_MI] - elapsed[GATE_DMEM],
+                                      timing[issuer].mi_minus_dmem[0], timing[issuer].mi_minus_dmem[1])) {
+                rows[GATE_MI].base.flags |= BAD_TIMING;
+                p->h.flags |= BAD_TIMING;
+            }
+        }
+}
+
+MIX_CODE static void sp_gate_posting(struct accu_result *result)
+{
+    if (!claim_fixture(result))
+        return;
+    memset(&gates, 0, sizeof gates);
+    struct header *const h = &gates.h;
+    h->magic = MAGIC;
+    h->version = 4;
+    h->count = ISSUERS * GATE_VISITS * GATE_ARMS;
+    h->profile = MIX_GATE_PROFILE;
+    h->code_bytes = 4 * (accu_sp_mix_gate_end - accu_sp_mix_gate);
+    h->flags = begin_fixture(h, PLAN_WORDS, true);
+    if (h->flags)
+        goto export;
+    accu_install_code((void *)MIX_GATE_LAUNCH, accu_sp_mix_gate_launch, MIX_GATE_LAUNCH_BYTES);
+    for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
+        for (unsigned v = 0; v < GATE_VISITS; ++v)
+            for (unsigned i = 0; i < GATE_ARMS; ++i) {
+                const unsigned arm = v & 1 ? GATE_ARMS - i - 1 : i;
+                struct gate_row *const r = &gates.rows[issuer][v][arm];
+                uint32_t image[ACCU_sp_absent_mix_code_BYTES / 4];
+                memcpy(image, accu_sp_mix_gate, sizeof image);
+                if (arm == GATE_SHAM) {
+                    image[accu_sp_mix_gate_set - accu_sp_mix_gate] = accu_sp_mix_gate_sham[0];
+                    image[accu_sp_mix_gate_clear - accu_sp_mix_gate] = accu_sp_mix_gate_sham[1];
+                }
+                install(image, h->code_bytes, issuer);
+                prepare_arm(GATE_ROUNDS, false, false);
+                local->gate_set = arm == GATE_MI ? (uintptr_t)mi : (uintptr_t)&local->stores[2];
+                local->gate_clear = arm == GATE_MI ? (uintptr_t)mi : (uintptr_t)&local->gate_sink;
+                local->gate_sink = 0;
+                r->gate_set = local->gate_set;
+                r->gate_clear = local->gate_clear;
+                r->before = devices();
+                r->base.sequence = (issuer * GATE_VISITS + v) * GATE_ARMS + i + 1;
+                *launch_edge = (struct gate_edge){.lead = v < 2 ? 384 : 1792};
+                r->base.flags = run_arm(&r->base, issuer, arm == GATE_DMEM ? local->mi_set : 0, true);
+                r->edge = *launch_edge;
+                r->after = devices();
+                r->set_value = r->base.stores[2];
+                r->clear_value = local->gate_sink;
+                if (r->clear_value != (arm == GATE_DMEM ? local->mi_clear : 0) ||
+                    !intact_code(image, h->code_bytes, issuer))
+                    r->base.flags |= BAD_GUARD;
+                if (!same_setup(&h->opening, &r->before) || !same_setup(&r->before, &r->after) ||
+                    r->before.sp != r->after.sp)
+                    r->base.flags |= BAD_DEVICE;
+                if (!(r->edge.bank & REFRESH_BANK) ||
+                    ((r->edge.bank ^ r->before.refresh) & ~REFRESH_BANK) ||
+                    r->edge.hi - r->edge.lo > 64 ||
+                    r->base.time.open - r->edge.hi - r->edge.lead > 512u)
+                    r->base.flags |= BAD_SETUP;
+                h->flags |= r->base.flags;
+                if (r->base.flags)
+                    goto export;
+                ++h->complete;
+            }
+    finish_fixture(h);
+    score_gates(&gates);
+export:
+    data_cache_hit_writeback(&gates, sizeof gates);
+    accu_probe_capture(ACCU_SP_RDRAM_ABSENT_SPACING, &gates, sizeof gates);
+    accu_exact_scored(result, h->flags, BAD_TIMING);
 }
 
 
@@ -367,7 +545,9 @@ extern void (*const accu_sp_absent_spacing_legacy)(struct accu_result *);
 MIX_CODE void accu_sp_absent_spacing_profile(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    if (profile)
+    if (profile == MIX_GATE_PROFILE)
+        sp_gate_posting(result);
+    else if (profile)
         sp_absent_mix(result, profile);
     else
         accu_sp_absent_spacing_legacy(result);
