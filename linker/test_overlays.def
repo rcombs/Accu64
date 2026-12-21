@@ -140,3 +140,4 @@ sp_bank_eligibility accu_sp_bank_eligibility_tests
 ri_vi_blank accu_ri_vi_blank_tests
 ri_collision accu_ri_collision_tests
 code_store_latch accu_code_store_latch_tests
+hit_cache_maintenance accu_hit_cache_maintenance_tests

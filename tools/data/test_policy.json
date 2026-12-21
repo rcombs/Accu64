@@ -1488,6 +1488,7 @@
     {"id": 2504, "name": "memory.sp-installed-mode-read", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2505, "name": "pi.bulk-return-cadence (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2506, "name": "pi.buffer-visible-prefix (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2507, "name": "pi.mi-equal-period (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2507, "name": "pi.mi-equal-period (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2508, "name": "cpu.hit-cache-maintenance-cadence", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
