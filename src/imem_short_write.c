@@ -13,7 +13,6 @@ enum {
     DMA_FLAGS = SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
     SP_IRQ = 1, DRAIN_HOLD = 128,
     SETUP = 1, OWNER = 2, QUEUE = 4, DATA = 8, TERMINAL = 16, IRQ = 32, REFRESH = 64,
-    OWNER_UNOBSERVED = 128,
     RI_REFRESH = 0xa4700010u, RI_ENABLE = 1u << 17, RI_BANK = 1u << 16,
     VI_CONTROL = 0xa4400000u, VI_H_TOTAL = 0xa440001cu, VI_LEAP = 0xa4400020u,
     VI_H_START = 0xa4400024u, VI_V_START = 0xa4400028u,
@@ -87,12 +86,6 @@ static int position(uint32_t base, uint32_t address)
     return row * WIDTH + local;
 }
 
-static bool same_row(const struct sample *s, uint32_t base, unsigned row)
-{
-    return (s->status & s->end_status & DMA_FLAGS) == DMA_FLAGS &&
-           (s->dram[0] - base) / STRIDE == row && (s->dram[1] - base) / STRIDE == row;
-}
-
 static bool pending_primary(const struct sample *s, uint32_t base)
 {
     const int lo = position(base, s->dram[0]), hi = position(base, s->dram[1]);
@@ -128,20 +121,26 @@ static void setup(const struct imem_short_write_geometry *g, volatile uint32_t *
 }
 
 static void observe_transfer(struct trial *t, const struct imem_short_write_geometry *g,
-                             volatile const uint32_t *output, uint32_t origin)
+                             volatile const uint32_t *output, uint32_t origin, uint32_t budget,
+                             const uint32_t row_start[ROWS])
 {
     uint32_t last_not_busy = 0, last_not_full = 0, last_active = 0, last_primary = 0;
     uint32_t unchanged = 0, partial = 0, early_mi = 0;
     unsigned row = 0;
+    uint32_t target = row_start[row];
+    const uint32_t source = g->source, end = g->end, destination = g->destination;
     do {
         const uint32_t lo = TICKS_READ() - origin;
         const uint32_t status = *sp_status;
         const uint32_t dram = regs[1];
-        const bool primary = (status & DMA_FLAGS) == DMA_FLAGS && position(g->source, dram) >= 0;
-        const unsigned cursor_row = (dram - g->source) / STRIDE;
-        while (primary && row < sizeof rows / sizeof *rows && rows[row] < cursor_row)
-            ++row;
-        const bool sample_row = primary && row < sizeof rows / sizeof *rows && rows[row] == cursor_row;
+        const bool primary = (status & DMA_FLAGS) == DMA_FLAGS && dram >= source && dram <= end;
+        /* Address bounds keep cursor decoding and the trace out of the
+         * loop that approaches the next ownership witness. */
+        while (primary && row < ROWS && dram > target + WIDTH) {
+            if (++row < ROWS)
+                target = row_start[row];
+        }
+        const bool sample_row = primary && row < ROWS && dram - target <= WIDTH;
         const uint32_t mem = sample_row ? regs[0] : 0;
         const uint32_t mi = *mi_interrupt;
         const uint32_t w0 = output[0], w1 = output[1];
@@ -156,27 +155,30 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
                 .mem = mem, .mi = mi, .word = {w0, w1},
                 .end_status = end_status,
             };
-            if (same_row(&s, g->source, rows[row]))
+            if ((end_status & DMA_FLAGS) == DMA_FLAGS && last_dram - target < STRIDE) {
                 t->rows[row++] = s;
+                if (row < ROWS)
+                    target = row_start[row];
+            }
         }
         early_mi |= mi;
         const uint32_t hi = TICKS_READ() - origin;
 
         if (status & SP_STATUS_DMA_BUSY) {
             last_active = lo;
-            if (!t->busy.hi && position(g->source, dram) >= 0)
+            if (!t->busy.hi && position(source, dram) >= 0)
                 t->busy = (struct bracket){last_not_busy, hi};
         } else if (!t->busy.hi) {
             last_not_busy = lo;
         }
         if (primary) {
             last_primary = lo;
-            if (!t->full.hi)
+            if (!t->full.hi && position(source, dram) >= 0)
                 t->full = (struct bracket){last_not_full, hi};
         } else if (!t->full.hi) {
             last_not_full = lo;
         }
-        const bool short_cursor = t->full.hi && (dram == g->destination || dram == g->destination + 8);
+        const bool short_cursor = t->full.hi && (dram == destination || dram == destination + 8);
         if (short_cursor && !t->successor.hi && !(status & SP_STATUS_DMA_FULL)) {
             t->successor = (struct bracket){last_primary, hi};
             t->successor_status = status;
@@ -199,13 +201,13 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
         } else if (!t->complete.hi) {
             partial = lo;
         }
-        if (short_cursor && dram == g->destination + 8 && !(status & DMA_FLAGS)) {
+        if (short_cursor && dram == destination + 8 && !(status & DMA_FLAGS)) {
             if (!t->drain.hi)
                 t->drain = (struct bracket){last_active, hi};
             if (t->complete.hi)
                 break;
         }
-    } while (TICKS_READ() - origin < TICKS_FROM_MS(20));
+    } while (TICKS_READ() - origin < budget);
     t->early_mi |= early_mi;
 }
 
@@ -244,6 +246,10 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
         struct phase_run *phase, uint32_t bank, unsigned offset)
 {
     volatile uint32_t *const out = (void *)(uintptr_t)(0xa0000000u | g->destination);
+    const uint32_t budget = TICKS_FROM_MS(20);
+    uint32_t row_start[ROWS];
+    for (unsigned i = 0; i < ROWS; ++i)
+        row_start[i] = g->source + rows[i] * STRIDE;
     setup(g, out, arm);
     if (phase && !align_refresh(phase, bank, offset)) {
         t->failed = REFRESH;
@@ -255,7 +261,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
                  SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_SET_INTR_BREAK;
     dma_barrier();
     t->launch.hi = TICKS_READ() - origin;
-    observe_transfer(t, g, out, origin);
+    observe_transfer(t, g, out, origin, budget, row_start);
     if (phase)
         phase->origin = origin;
 
@@ -277,9 +283,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
         (t->mailbox[3] & DMA_FLAGS) != DMA_FLAGS || !t->busy.hi || !t->full.hi)
         t->failed |= QUEUE;
     for (unsigned i = 0; i < ROWS; ++i)
-        if (!t->rows[i].ticks.hi)
-            t->failed |= OWNER_UNOBSERVED;
-        else if (!pending_primary(&t->rows[i], g->source))
+        if (!t->rows[i].ticks.hi || !pending_primary(&t->rows[i], g->source))
             t->failed |= OWNER;
     if (!t->successor.hi || !t->visible.hi || !t->complete.hi ||
         t->visible.hi < t->rows[2].ticks.lo || t->complete.hi >= TICKS_FROM_MS(20))
@@ -333,23 +337,6 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     return t->irq.hi != 0;
 }
 
-__attribute__((noipa, section(".text.accu64.after_timing.imem_refresh_observe")))
-static bool measure_refresh(struct trial *t, const struct imem_short_write_geometry *g,
-                            unsigned arm, struct phase_run *phase, uint32_t bank, unsigned offset)
-{
-    /* A cursor poll can miss a row when its aperture straddles the
-       advance. Repeat the same bank/offset once for absent observations
-       only. A sampled contradiction or a failed end guard still fails. */
-    bool done = measure(t, g, arm, phase, bank, offset);
-    if (done && phase && t->failed == OWNER_UNOBSERVED) {
-        memset(phase, 0, sizeof *phase);
-        done = measure(t, g, arm, phase, bank, offset);
-    }
-    if (t->failed & OWNER_UNOBSERVED)
-        t->failed = (t->failed & ~OWNER_UNOBSERVED) | OWNER;
-    return done;
-}
-
 __attribute__((cold)) static bool prepare(struct accu_result *result, struct imem_short_write_geometry *g)
 {
     if (ai[1] || (ai[3] & 0x80000000u) || (dpc[DPC_STATUS] & DPC_BUSY)) {
@@ -397,8 +384,8 @@ __attribute__((cold, noinline, noclone)) static void run_case(struct accu_result
             } else {
                 t = &trace.trial[n][arm];
             }
-            const bool done = measure_refresh(t, &g, p ? 1 : arm, p,
-                                              n < PHASE_PAIRS / 2 ? 0 : RI_BANK, offsets[arm]);
+            const bool done = measure(t, &g, p ? 1 : arm, p,
+                                      n < PHASE_PAIRS / 2 ? 0 : RI_BANK, offsets[arm]);
             failed |= t->failed << (8 * arm);
             if (!done)
                 goto finish;

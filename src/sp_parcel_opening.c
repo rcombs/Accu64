@@ -118,9 +118,26 @@ static void visit_opening(struct opening_row *row, unsigned h_start, unsigned ag
     }
 }
 
+static bool check_poll_states(struct accu_result *result, const struct opening_row *rows, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i) {
+        const struct pcr_row *const r = &rows[i].load;
+        if (!r->video || r->arm != PCR_LIVE_MISS)
+            continue;
+        if (r->phase == 6 && r->busy_polls != 8) {
+            accu_exact(result, r->busy_polls, 8);
+            return false;
+        }
+        if (r->phase == 8 && r->slots == FIRST_SLOTS && r->busy_polls != 15) {
+            accu_exact(result, r->busy_polls, 15);
+            return false;
+        }
+    }
+    return true;
+}
+
 static void score(struct accu_result *result, const struct opening_row *rows, unsigned count)
 {
-    int32_t eight_poll_peak = 0, fifteen_poll_peak = 0;
     for (unsigned i = 0; i < count; ++i) {
         const struct pcr_row *const r = &rows[i].load;
         const int32_t span = r->clock.load_hi - r->clock.load_lo;
@@ -135,16 +152,18 @@ static void score(struct accu_result *result, const struct opening_row *rows, un
             /* Report a deadline on the +83 Count LW axis. The long-return
                states share a deadline across the four-slot sled steps. */
             const int32_t normalized = span + ((int32_t)r->slots - ANCHOR_SLOTS) / 2;
-            if (r->busy_polls == 8 && normalized > eight_poll_peak)
-                eight_poll_peak = normalized;
-            if (r->busy_polls == 15 && normalized > fifteen_poll_peak)
-                fifteen_poll_peak = normalized;
+            /* The +8 release gate separates the eight-poll deadline
+             * from the short branch. At +16 the first sled cut opens
+             * inside the fifteen-poll state. Require both by schedule. */
+            if (r->phase == 6) {
+                accu_timing_check(result, normalized, 52, 54);
+            } else if (r->busy_polls == 15) {
+                accu_timing_check(result, normalized, 43, 45);
+            } else if (r->busy_polls == 8) {
+                accu_timing_check(result, normalized, -(ANCHOR_SLOTS / 2), 54);
+            }
         }
     }
-    /* The 8- and 15-poll states need separate witnesses. Individual fields
-       can land on another state even at the same programmed opening. */
-    accu_timing_check(result, eight_poll_peak, 52, 54);
-    accu_timing_check(result, fifteen_poll_peak, 43, 45);
 }
 
 static void run(struct accu_result *result)
@@ -213,7 +232,7 @@ done:
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
         accu_exact(result, p->count, p->expected);
-        if (p->count == p->expected)
+        if (p->count == p->expected && check_poll_states(result, rows, p->count))
             score(result, rows, p->count);
     }
 }
