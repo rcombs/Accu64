@@ -398,6 +398,47 @@ phase checks. Save each ROM or capture before switching the
 build to another variant.
 [Console qualification](qualification/memory.md#cache-only-and-nop-timing-controls)
 
+## Hit-cache maintenance in stopped VI
+
+**#2508 HCM1** runs a four-instruction loop from warmed cached RDRAM.
+One fixed instruction slot holds a NOP, Hit Writeback D (`CACHE 0x19`)
+or Hit Invalidate I (`CACHE 0x10`). The worker keeps its instruction
+indices clear of the I-cache operand and all timing state in registers
+through the ordered read. It crosses an empty VI window before parking
+scanout, checks for idle DMA, and leaves refresh enabled. The full
+profile launches at +384 and +1,536 Count from a rising RI BANK bracket
+and visits the arms in both orders.
+[VR4300 User's Manual, CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+The D-cache arms cover one probe and 25-probe streams with invalid,
+matching clean, mismatched dirty and matching dirty operands. The
+matching-dirty streams put the only dirty line last, put four dirty
+lines at the end, or spread them over indices 0, 8, 16 and 24. The
+same final operand supplies the uncached dependent-read witness.
+The packet records stamp positions after the loop, after SYNC and
+after the read. SYNC executes as a NOP on the VR4300. The value from
+the uncached read, backing words, data guards and tags are checked
+separately. [VR4300 User's Manual, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+The I-cache sweep uses 13 addresses at a 32-byte stride. It records
+all operand tags before and after the sweep. A fixed call to the
+last operand records the successor fetch interval and verifies its
+tag and return value. An uncached read of that operand orders the
+tag-record stores and primes the backing page before the call.
+Invalid, mismatched and matching preparations
+each have a NOP control.
+
+`RUN 2508` selects the compact Default matrix.
+`RUN 2508 00000001` selects the full scope. The decoder preserves
+paired issue, ordered-read and successor differences in Count.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hcm1.z64 2508 1
+python3 -B tools/check_hit_cache_maintenance.py capture.bin --check
+```
+
+[Console qualification](qualification/cpu.md#hcm1-hit-d-cache-writeback-and-i-cache-invalidate)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 ID 1416 pairs 320×240 NTSC

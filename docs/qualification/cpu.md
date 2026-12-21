@@ -1514,6 +1514,60 @@ linked overlay is byte-identical to the calibrated scope's base ROM.
 The console transcripts, packets, ROMs and source bundle are archived in
 `Accu64Validation/runs/e57cdd0798dfa9e00df17d81eb4d4ad217baee1248939f941845c89efe3feec8/`.
 
+## HCM1 hit D-cache writeback and I-cache invalidate
+
+Two direct SummerCart64 NTSC cold boots with an Expansion Pak and
+four neutral ports passed 104 #2508 visits each. Each boot runs the
+full matrix at two BANK-relative launch ages and in reciprocal order.
+The compact Default matrix has 28 visits. It passed the separate
+cold scope and took 62.016 ms in a warm USB dispatch.
+[Fixture and commands](../memory.md#hit-cache-maintenance-in-stopped-vi)
+
+| 0x19 operand | NOP loop | CACHE loop | CACHE uncached-read tail |
+| --- | ---: | ---: | ---: |
+| One invalid, clean or mismatched dirty | 2–3 | 4–5 | 21–24 |
+| One matching dirty | 2–3 | 8 | 24–25 |
+| 25 invalid, clean or mismatched dirty | 50–51 | 100–101 | 21–23 |
+| 25 with one matching dirty at the end | 50–51 | 104 | 24–25 |
+| 25 with four adjacent matching dirty | 50–51 | 112–113 | 35–36 |
+| 25 with four spaced matching dirty | 50–51 | 112–113 | 20–21 |
+
+All values are CP0 Count. The loop bracket ends at the first Count
+stamp following the four-instruction train. The SYNC bracket takes
+one Count in all arms. The adjacent-minus-spaced issue difference
+spans −1…+1 Count. The adjacent ordered-read tail
+is 14–15 Count higher. All matching dirty backing words
+published. All resident D-cache operands retained their recorded
+tag, including the matching dirty hits.
+
+The 13-step 0x10 sham takes 26–27 Count. Invalid and
+mismatched operands take 59 Count, and matching operands
+take 72. Only matching active operands lose validity. Priming
+the target backing page with an ordered read after the tag stores
+reduces measured cold successor fetches to 24–25 Count.
+Matching sham successors stay resident and take 2–3 Count.
+
+Pinned ares `91578fbf530d7733cf3fe964cf5e1e23cabe1a92` and
+Mupen `4f78aa8703cace0738144b2ffffb28f66c855b77` complete
+all 104 functional visits and fail timing. They run the nonwriting
+D-cache and I-cache sweeps at essentially NOP speed. The ares
+adjacent dirty loop takes 131 Count and its read tail
+17–18 Count. The aggregate can overlap the console's adjacent
+result while the issue and read stages differ. Mupen's dirty
+writeback loop stays within one Count of the sham.
+
+The #2423 DMT1 and #1524 indexed I-cache holdouts passed all
+648 and 48 visits on the calibration build. The final ROM changes
+only the appended #2508 overlay and its directory sizes, preserving
+the resident ROM and all earlier overlay payloads byte for byte.
+
+The full scope ROM SHA-256 is
+`34ecc693a1f7e5d79eb0594d66f4f39e9e7e6728e176957c2744c8e1a251e678`.
+The original-console packet hashes are `fab74592094391da7fea167c617df00a55da295faf832eb870f0f4c83d2a4e07`
+and `90d3ce38db9d74b9b61fcd37c3e6aa9355ac715266f564ea0a76b28c64f01588`. The archive under release hash
+`9d787224e5e25b0bfa2d8003c25a2bbf0d6016fddc135a41b7a27f7c403bcf64`
+retains the ROMs, raw packets, native manifests and holdouts.
+
 ## Explicit I-cache fill service
 
 The #1528 scope `6afff804c6d72e5fe1f0913a3933d0ee06f9c4eba322ed291647a076dd5668ab`
