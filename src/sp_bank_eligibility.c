@@ -137,7 +137,7 @@ static bool base_phase(int32_t offset)
     return offset <= -16 || offset >= 32;
 }
 
-static unsigned terminal_common(struct sbe_row *r, unsigned end_pc, bool sham, bool marker)
+static unsigned terminal_common(struct sbe_row *r, unsigned end_pc, uint32_t source, bool sham, bool marker)
 {
     unsigned errors = 0;
     r->sample = dmem[RESULT_WORD];
@@ -155,9 +155,9 @@ static unsigned terminal_common(struct sbe_row *r, unsigned end_pc, bool sham, b
             (marker && (r->trace.irq.hi - r->trace.irq.lo == 0 ||
                         r->trace.irq.hi - r->trace.irq.lo > 16)))
         errors |= BAD_IRQ;
-    if ((!sham && (r->mem != RESPONSE_DESTINATION + ADDRESS_LENGTH || r->dram != SOURCE + ADDRESS_LENGTH)) ||
+    if ((!sham && (r->mem != RESPONSE_DESTINATION + ADDRESS_LENGTH || r->dram != source + ADDRESS_LENGTH)) ||
             (sham && ((r->mem != PRIME_LOCAL + 8 && r->mem != RESPONSE_DESTINATION) ||
-                      (r->dram != PRIME_SOURCE + 8 && r->dram != SOURCE))) ||
+                      (r->dram != PRIME_SOURCE + 8 && r->dram != source))) ||
             r->rd_len != 0xff8 || r->wr_len != 0xff8)
         errors |= BAD_CURSOR;
     for (unsigned i = 0; i < PAYLOAD_WORDS; ++i) {
@@ -179,7 +179,7 @@ static unsigned terminal(struct sbe_row *r, unsigned end_pc)
 {
     const bool sham = r->arm == SHAM_TRAILING || r->arm == SHAM_RETIRED || r->arm == SHAM_BUSY_18;
     const bool marker = r->arm <= SHAM_RETIRED;
-    unsigned errors = terminal_common(r, end_pc, sham, marker);
+    unsigned errors = terminal_common(r, end_pc, SOURCE, sham, marker);
     if ((marker && r->sample != RESPONSE_SHAM_VALUE) ||
             (r->arm == SHAM_BUSY_18 && r->sample) ||
             (r->arm == BUSY_18 && r->sample > 1))
@@ -351,11 +351,14 @@ static const struct accu_parameters parameters = {.ranges = ranges, .range_count
 const struct accu_test_meta accu_meta_2489 = {.parameters = &parameters};
 
 #include "sp_word_cause_grid.inc"
+#include "sp_word_bank_service.inc"
 
 ACCU_TEST_TABLE(accu_sp_bank_eligibility_tests) = {
     { SBE_ID, "rsp.dma-read-bank-eligibility", sp_bank_eligibility,
       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2489 },
     { SCG_ID, "rsp.dma-read-cause-grid (Count)", sp_word_cause_grid,
       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2490 },
+    ACCU_EXPANSION_TEST(SWB_ID, "rsp.dma-read-bank-service (Count)", sp_word_bank_service,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2494),
     {0},
 };

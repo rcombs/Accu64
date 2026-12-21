@@ -103,7 +103,7 @@ static unsigned scg_observe(struct scg_row *r, const struct scg_report *p)
     ((sbe_run *)CODE)(&work->trace, row->offset, row->bank * BANK, CODE);
     row->trace = work->trace;
     r->positive_open = work->positive_open;
-    unsigned errors = terminal_common(row, p->end_pc, scg_sham(kind), marker) |
+    unsigned errors = terminal_common(row, p->end_pc, SOURCE, scg_sham(kind), marker) |
                       launch_checks(row, p->initial_ri);
     if (marker) {
         const struct sbe_trace *const t = &row->trace;
