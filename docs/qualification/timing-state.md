@@ -2007,3 +2007,82 @@ Archive
 retains the exact ROM, decoder, standalone raw packets, original SBE1
 hardware and a44/m44 background packets, and handoff revision
 `7c9f40f927ff9024f1d138554fbb35315a8879730b41917abf26dccb561da8fb`.
+
+## RVB1 BANK phase across VI blanking
+
+Two original NTSC cold boots passed all 14 visits in
+`RUN 2493 00000001`. The four-visit compact cold run also passed,
+and the warm Default preflight took 86.881 ms from USB command
+to test end. The original console was booted directly through
+SummerCart64 with the Expansion Pak. All visits used stock
+automatic refresh and closed VI fetch windows.
+[Fixture and decoder](../refresh.md#bank-phase-across-vi-blanking)
+
+At line 192, changing the blank gate from +360 to +2560 Count
+left BANK on the train projected from the surrounding pre-blank
+brackets. Each retained ordinary bracket between adjacent BANK
+edges admitted the nominal 2,979 Count period. Both control
+writes in the unchanged arm also preserved that cadence. The
+active VI_CURRENT counter went to zero while blanked and
+resumed from zero at re-enable. BANK continued to alternate
+through the interval in which VI_CURRENT stayed at zero.
+
+At re-enable, a shortened BANK interval moved the train forward.
+Keeping blank at +1460 Count and moving only re-enable moved that
+first edge with the store. The table pools the two full boots.
+Counts are relative to each visit's measured store or pre-blank
+BANK train, and the endpoints include the polling uncertainty.
+
+| Line-192 arm | First BANK edge relative to re-enable store | Interval across re-enable | First edge residual against pre-blank train |
+| --- | ---: | ---: | ---: |
+| Unchanged control, +13376 gate | +1384…+1434 | 2874…3018 | −47…+59 |
+| Blank, +12456 re-enable gate | −38…+104 | 575…769 | −2397…−2197 |
+| Blank, +13376 re-enable gate | −39…+111 | 1424…1694 | −1554…−1272 |
+| Blank, +14256 re-enable gate | −39…+110 | 2380…2576 | −594…−390 |
+
+The negative endpoint near a store reflects the opening stamp
+of the last poll with the old BANK bit. The first new observation
+was made after the store in each of these visits. The complete
+brackets support rephasing at re-enable and leave the exact
+ordering of the store and the internal BANK transition unresolved.
+
+The line-520 stock controls show the same distinction across the
+field boundary. With both LEAP halves increased by 128, the
+unchanged arm has a +76…+180 Count residual at the first BANK
+edge after the long line. The normal LEAP arm tracks its train
+through that position. The blanked long-LEAP arm's shortened
+interval still follows re-enable, and the next full interval
+includes the extension. This placement is consistent with the
+counter restarting around line zero on re-enable. The longer
+LEAP pair retains the signed brackets as observations.
+
+The source-pinned rebuilds reproduce the historical CWW2 packets
+byte for byte. The earlier ares `861c131d` build continues its
+BANK train across both stores in RVB1. Ares `896dc9b1` preserves
+the blanking cadence but waits about a full line from re-enable
+to the first BANK edge. Mupen `d08e65ec` moves the BANK phase at
+blanking by an amount that tracks the blank gate. Each misses the
+RVB1 cadence check despite completing the capture. In historical
+CWW2, the two original packets each contained 807 rising pairs
+and one falling pair, while the rebuilt engines had 259, 806 and
+zero unchanged pairs respectively. Those endpoint pairs combine
+the phase change with the time spent between reads.
+
+The unchanged `RUN 1507 000000A4` holdout passed all 808 visits
+in the candidate ROM. It retained the same 807 rising and one
+falling pair.
+
+The archive is indexed by the release ROM SHA-256
+`b991c3a40a25306c8a0d2b9f58fdb940efcc91745b8c9b07e209ae3bf1dbaf5c`.
+The full scoped ROM SHA-256 is
+`b54a6d0ede36d648236c3027f9aaae078bc099a35043f18f5c1a87de0a5c1ea5`.
+
+| Packet | SHA-256 |
+| --- | --- |
+| Original cold A | `9876209769fc127b70a447dff881dc038db3201496d961393e48bfbc3b192195` |
+| Original cold B | `d8854a1184fc4853ddf91909ef694c9f86047dfab256ab526653c48ba1ac71cd` |
+| Original compact cold | `062177dc30582e54c817f5401f07b673f3c554034fa0101420d188a61c01c4bc` |
+| Original CWW2 holdout | `342ca5d671a5a89ea6bec996ef88bf1b40b5c155e3535ef3d418cb3b7645b989` |
+| Ares 861c131d rebuilt | `a52ca0b59e26211aa131743efd7c2806f22fbe07d6fad8ccde8830e0cb7ea691` |
+| Ares 896dc9b1 rebuilt | `56d4b03383b70793e3657b6785c29a523d61c945b341e57343c4d36ed8a17408` |
+| Mupen d08e65ec rebuilt | `e91b0a84e7268be6308533464b4bfaf6e154bdab50589d8f8057c4743a2144f4` |
