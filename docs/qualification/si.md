@@ -1789,3 +1789,54 @@ The unconfigured ROM, scoped ROM, ELF, packets, exact
 reference lock and handoff revision are in
 `Accu64Validation/runs/a029e4665b605604903cf7d6bf0a8b46d3c950d3860275543ed919d20b424354`.
 [Fixture and decoder](../si.md#repeated-rd64b-with-a-short-cpu-copy)
+
+## RD64B contention with a dependent CPU load train
+
+Two independent ROM-direct NTSC SummerCart64 boots qualified
+[SBA1 #2517](../si.md#rd64b-contention-with-a-dependent-cpu-load-train)
+with an Expansion Pak and the four-port neutral controller fixture.
+Each boot passed all 276 timing visits and 18 publication and
+state visits. The compact Default row passed, and the independent
+USB-menu #997 control scored +27 Count within its existing band.
+
+| SI destination physical address | Placement relative to the ring | Console full-train active minus dry (Count) |
+| --- | --- | ---: |
+| `0x206480` | Same 2 KiB page | −23…+62 |
+| `0x246480` | Other page, same 1 MiB region | +32…+129 |
+| `0x3b6480` | Other 1 MiB region | −22…+52 |
+
+All 32 matched full-train placements gave a larger signed penalty
+for the other page in the same region than for the same page.
+The increase was +7…+144 Count, and +7…+79 among the 17
+comparisons with matching ordered pre-offer RI BANK observations.
+The same-region four-load contrasts were −1…0 at the early
+control, +1…+48 in the interior and 0…+48 around the last
+publication. The settled controls gave +1…+2. The measured
+contention thus extends into the transfer interior. Individual
+DRAM grants and the address-to-bank mapping remain open.
+
+Independent first and last destination brackets span
++5,262…+5,366 and +6,628…+6,744 Count from the offer.
+Each paired separation lies within +1,285…+1,430 Count.
+The state visits retain progressive public cursor transitions and
+terminal IRQ independently of the payload reads.
+
+Both references preserved all functional witnesses on the
+argument-1 ROM. Ares `8afdc5e2` had overlapping first and
+last publication brackets and reached a first-bracket endpoint
+at +7,205 Count. Mupen `c66f7b93` reached +5,740 at its
+latest first-bracket endpoint. The first-publication score is
++5,000…+5,550 Count. Their same-region full-train contrasts
+were −64…+48 and −18…+31, respectively.
+
+| Raw packet | ROM SHA-256 | Packet SHA-256 |
+| --- | --- | --- |
+| N64 A | `8909183feff4054a35948632d9f757f701ce3375a816e653d8c8757710571e5a` | `ae5ebcefc9901235c6752ae1b32c44d8a3fd58671bba2074aa46bdcd7256e5e5` |
+| N64 B | `c71599de367ed18d57d0643d179ae3ce3458c7ab9083f5576788e4780ac1b3b1` | `6ff057e81b7e5f219ffcc23cad1d4d754bf8301b4561ad2b2280f0a8a925e33d` |
+| Ares | Same as N64 A | `02592f58925aa98d2f0197e34c6161c70a6b6977d555707b8d2276441941c8be` |
+| Mupen | Same as N64 A | `a11af79aeb7e1e012ea2839c55813d8f54496478b3b1d3ccc7cb11987db6f3fa` |
+
+The decoder, raw traces, reference receipts and exact request
+`5a14aaa0a693479a6a35fc2d51e495a8ea60b8d4cba5232e22d33094dc8e8e02`
+are retained under
+`Accu64Validation/runs/8909183feff4054a35948632d9f757f701ce3375a816e653d8c8757710571e5a/`.
