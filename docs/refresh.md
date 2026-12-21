@@ -481,3 +481,58 @@ time to edge 512 and third edge relative to its first. It records
 whether the park-relative and line-two-relative launch brackets
 intersect and whether the initial RI words agree.
 [Console qualification](qualification/timing-state.md#per-poll-observer-slots)
+
+## BANK phase across VI blanking and re-enable
+
+ID 2493 (RVB1) measures automatic refresh and VI_CURRENT on NTSC
+with H_START and the vertical display window closed. The active
+control is `0x13016`. V_SYNC is 525 and H_SYNC is 3093 with both
+LEAP halves set to 3093. The fixture first crosses an empty
+field. It keeps SP, DP, AI, PI and SI idle and changes only
+VI_CONTROL during a visit.
+
+A scratch-resident sampler uses the observed VI_CURRENT 190→192
+transition. A CP0 Count gate schedules the blank store at +360, +1460,
+or +2560 Count from the closing read at line 192. All three arms
+write `0`, then restore `0x13016` at the same later Count gate.
+The unchanged arm writes `0x13016` at both gates. It uses the
+same polling and store sequence. Each event includes an opening
+and closing Count bracketing the VI_CURRENT, BANK or control
+observation. The stores have explicit completion barriers. Both
+control readbacks and initial BANK are retained. The polling
+path keeps previous observations and gates in CPU registers and
+uses uncached trace stores only on events. Each transition
+bracket accounts for the time spent writing the preceding event.
+
+The ROM checks the control and refreshed state and requires
+consecutive BANK brackets to admit the ordinary line period
+through blanking and through both unchanged stores. Following
+a real re-enable, the first BANK bracket must intersect the interval
+from the store through 128 Count after it. The following observed
+intervals must return to the ordinary period.
+The check uses the enclosing brackets and makes no assumption
+about which BANK polarity starts a visit. See the [RCP Video
+Interface register descriptions](https://shygoo.net/o64-backup/attachments/Reality%20Coprocessor.pdf#page=4)
+and [VR4300 Count](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+`RUN 2493` runs the four representative visits. `RUN 2493 00000001`
+visits the same anchor on later fields in reverse order, moves the
+re-enable gate independently, and adds matched controls around
+field rollover. The last pair uses a LEAP duration 128 units
+longer than H_SYNC, as in [#1572's progressive LEAP probe](cpu.md#vlp1-progressive-field-and-leap-timing).
+The long-LEAP phase shift remains observational. The ROM still
+checks that those visits capture both stores, their readbacks,
+the starting geometry and BANK progression.
+
+Send `RAW 2493` after either command or use a selected cold scope.
+The decoder projects an ordinary Count train from the BANK
+brackets preceding blanking. Its signed residuals compare each
+observed edge to its ordinal position in that train. The raw
+VI, BANK and store brackets remain in the decoded JSON.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 bank-vi-scope.z64 2493 00000001
+python3 tools/check_ri_vi_blank.py raw.bin --json bank-vi.json
+```
+
+[Original-console and emulator results](qualification/timing-state.md#rvb1-bank-phase-across-vi-blanking)
