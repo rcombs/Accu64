@@ -637,6 +637,64 @@ The scored cold packet hashes are
 `714ad12b87b71ccfb29cc81c90d351f5fc15a5fbfa916d9ab670af8dc4fb5241`
 and `82bb37cfeacfebf21f6d658a5bfbb78a6dd3ca47a8bcef365f4e0936d22390e3`.
 
+### SP-local store and load order
+
+The two-instruction parameter-10 contrast recovers the
+parameter-9 no-gate measurement when both instructions access
+DMEM. The paired arm is within five Count of those qualified
+DMEM-issuer observations and within two Count of the cached
+issuer's 3,205 Count. The first LW, subsequent adjacent SWs, center
+SW and three SYNC slots are present throughout the matrix.
+
+Interaction is pair minus SW-only minus LW-only plus the
+two-register control. A positive interaction adds time when the
+instructions occur together. A negative interaction indicates
+overlap in the interleaved stream. The ROM checks the absolute
+elapsed intervals, the signed contrasts, and the through-SYNC
+tail of 60 Count for the DMEM issuer and 2 Count for the cached
+issuer. Every visit scores at its own measured opening.
+
+| Data bank | Issuer | SW excess | LW excess | Pair excess | Interaction |
+| --- | --- | ---: | ---: | ---: | ---: |
+| DMEM | DMEM | +95…+100 | +862…+866 | +1,055…+1,063 | +93…+101 |
+| DMEM | Cached | +236…+238 | +864…+866 | +1,009…+1,011 | −95…−90 |
+| IMEM | DMEM | +284…+291 | +860…+864 | +1,150…+1,157 | −3…+6 |
+| IMEM | Cached | +283…+286 | +862…+865 | +1,198…+1,200 | +50…+53 |
+
+Values are Count per 64 groups. With the DMEM issuer and DMEM
+data, the pinned emulators reproduce the control and the two
+isolated operations closely. Their interaction is near zero.
+The extra hardware cost appears when SW and LW share the paired
+schedule. With the cached issuer and DMEM data, the pinned
+emulators are already about 47–48 Count high when both slots are
+register operations. Their pair also has less overlap than the
+physical console. The fixed adjacent stores remain in the
+two-register control, so the remaining cached baseline residual
+covers that wider instruction stream.
+
+The archived ares `b9f1847f` and Mupen64Plus `e5fb2c2d`
+builds reproduce the preliminary parameter-9 reference
+packets byte for byte. The new scope measures the same source
+and sink witnesses, elapsed Count and through-SYNC Count on the
+emulators and original console. No IPL3 code or RDRAM calibration
+is part of this scope.
+
+Both cold boots passed all 64 arms. The warm menu run passed
+in 85.139 ms. The first timing pass exposed a five-Count spread
+in the DMEM-issuer register controls at the same observed opening.
+Their Count tail and device snapshot agreed. The qualified bands
+allow for that small loop-time spread and retain the distinct
+interaction checks. The existing SAL2 and SAM1 parameters 1 and 9
+passed on the same executable measurement paths.
+
+The archive is indexed by release ROM SHA-256
+`88fc075bc95766557877f1ffbd3748a61d6864a999bf986653fc07771cf73671`.
+The scoped ROM SHA-256 is
+`fb7afd555a9bc0fcbe797b11ef7fec7bd14bed27c472bab780ae47b01d3d5d36`.
+The scored cold packets are
+`fb8d3bf913e1db4ec9308cc396c52092f76651290af4be45ef205f4e4dd4b3a2`
+and `8ad7e05a401d3cad44bf318b4fbe26101a07957615ac23b3ca738a40952bc6dd`.
+
 ## Uncached RDRAM opcode timing within a VI line
 
 Two independent direct SummerCart64 cold boots ran ROM
