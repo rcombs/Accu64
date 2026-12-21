@@ -1493,6 +1493,7 @@
     {"id": 2509, "name": "pi.idle-rom-word (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2510, "name": "pi.cart-word-sp-overlap (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2511, "name": "cpu.cart-fetch-store-turnaround (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2512, "name": "memory.uncached-primer-after-posted-train (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2512, "name": "memory.uncached-primer-after-posted-train (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2513, "name": "pi.refresh-edge-drain (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

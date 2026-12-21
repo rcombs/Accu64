@@ -602,3 +602,5 @@ prw_consume:
     xori    $t1,$t0,PRW_SALT
 prw_read_status:
     lw      $v1,16($t2)
+
+#include "pi_refresh_drain_program.inc"

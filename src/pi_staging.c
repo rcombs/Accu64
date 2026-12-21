@@ -493,6 +493,7 @@ done:
 #include "pi_bulk_return_cadence.inc"
 #include "pi_mi_equal_period.inc"
 #include "pi_rom_word.inc"
+#include "pi_refresh_drain.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -512,5 +513,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2507),
     {PRW_ID, "pi.idle-rom-word (Count)", prw_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2509},
+    {PRD_ID, "pi.refresh-edge-drain (Count)", prd_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2513},
     {0},
 };
