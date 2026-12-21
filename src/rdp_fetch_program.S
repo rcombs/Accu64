@@ -181,41 +181,32 @@ accu_rdp_fetch_offer:
 3:  move    $t8,$zero
 4:  lui     $a1,(RDP_FETCH_END_LIMIT >> 16)
     ori     $a1,$a1,(RDP_FETCH_END_LIMIT & 0xffff)
+    addu    $a1,$a1,$a0
+    /* Keep the pending path straight through both reads and the deadline.
+       The taken branches stamp the first ready observations off that path. */
 .Lcompletion:
     bnez    $t6,.Lraw_dp
-     nop
-    mfc0    $t2,$9
+     mfc0   $t2,$9
     lw      $t3,8($t0)
-    beq     $t3,$a2,.Lfetch_ready
-     nop
-    b       .Lraw_dp
-     subu   $t5,$t2,$a0
-.Lfetch_ready:
-    mfc0    $t6,$9
-    subu    $t6,$t6,$a0
+    beql    $t3,$a2,.Lfetch_ready
+     mfc0   $t6,$9
+    subu    $t5,$t2,$a0
 .Lraw_dp:
     bnez    $t8,.Lcompletion_check
-     nop
-    mfc0    $t2,$9
+     mfc0   $t2,$9
     lw      $t3,8($t1)
     andi    $t3,$t3,0x20
-    bnez    $t3,.Ldp_ready
-     nop
-    b       .Lcompletion_check
-     subu   $t7,$t2,$a0
-.Ldp_ready:
-    mfc0    $t8,$9
-    subu    $t8,$t8,$a0
+    bnezl   $t3,.Ldp_ready
+     mfc0   $t8,$9
+    subu    $t7,$t2,$a0
 .Lcompletion_check:
     beqz    $t6,.Lcompletion_limit
-     nop
+     mfc0   $t2,$9
     bnez    $t8,.Lcompletion_done
      nop
 .Lcompletion_limit:
-    mfc0    $t2,$9
-    subu    $t2,$t2,$a0
-    sltu    $t2,$t2,$a1
-    bnez    $t2,.Lcompletion
+    subu    $t2,$t2,$a1
+    bltz    $t2,.Lcompletion
      nop
 .Lcompletion_done:
     sw      $t5,RDP_FETCH_COMPLETION+0($a3)
@@ -233,6 +224,12 @@ accu_rdp_fetch_offer:
     sw      $t2,RDP_FETCH_COMPLETION+16($a3)
     jr      $v1
      move   $ra,$v1
+.Lfetch_ready:
+    b       .Lraw_dp
+     subu   $t6,$t6,$a0
+.Ldp_ready:
+    b       .Lcompletion_check
+     subu   $t8,$t8,$a0
     .balign 32
 .Loffer_warm_end:
     .org accu_rdp_fetch_offer + ACCU_MATCHED_FETCH_OFFER_CODE_BYTES
