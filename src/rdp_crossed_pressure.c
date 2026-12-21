@@ -25,7 +25,7 @@ enum {
     RESIDENT = 0, CLEAN = 1, DIRTY = 2, PAIR_MODES = 3,
     PAIR_ROWS = VISITS * PLACES * PAIR_MODES,
     PAIR_CADENCE = 96, PAIR_MID_AGE = 114688, PAIR_BACKING = DF_CUT,
-    BANK_BITS = 0xf000, RI_ENABLED = 0x20000, COMMAND_GUARD = 0x3af79168,
+    BANK_BITS = 0xf000, RI_BANK = 0x10000, RI_ENABLED = 0x20000, COMMAND_GUARD = 0x3af79168,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_WORK = 4, BAD_DP = 8, BAD_DATA = 16, BAD_PAIR = 32, BAD_TIMING = 64,
 };
 
@@ -75,6 +75,7 @@ struct packet {
 #define LIVE ACCU_SCRATCH_ARRAY(dense_fill_live, uint32_t)
 #define SET(offset, value) (LIVE[(offset) / 4] = (value))
 #define WORD(row, offset) ((row)->sample[(offset) / 4])
+enum { CRP_RI_RISE = DF_RESERVED + 4, CRP_VI_ON = DF_RESERVED + 8, CRP_RI_EDGE = DF_RESERVED + 12 };
 
 extern const uint32_t accu_crossed_pressure_image[], accu_crossed_pressure_target[];
 extern const uint32_t accu_crossed_pressure_store[];
@@ -113,6 +114,47 @@ static bool video_setup(void)
     for (unsigned i = 0; i < sizeof setup / sizeof *setup; ++i)
         PACKET.vi[i] = vi[i];
     return true;
+}
+
+static bool rephase_scanout(void)
+{
+    /* Re-enabling VI starts the counter from line zero and rephases the
+       next BANK edge. Choose one starting polarity while both RDP and
+       scanout are idle. RI refresh stays enabled throughout. */
+    vi[0] = 0;
+    fence();
+    uint32_t previous = *ri, edge;
+    const uint32_t start = TICKS_READ();
+    do {
+        const uint32_t word = *ri;
+        edge = TICKS_READ();
+        if (!(word & RI_ENABLED))
+            return false;
+        if (!(previous & RI_BANK) && (word & RI_BANK))
+            break;
+        previous = word;
+        if (edge - start >= 16000)
+            return false;
+    } while (true);
+    while (TICKS_READ() - edge < 512) {}
+    const uint32_t enable = TICKS_READ();
+    vi[0] = VI_CONTROL;
+    fence();
+
+    SET(CRP_RI_RISE, edge);
+    SET(CRP_VI_ON, enable);
+    do {
+        const uint32_t word = *ri;
+        const uint32_t close = TICKS_READ();
+        if (!(word & RI_ENABLED))
+            return false;
+        if (!(word & RI_BANK)) {
+            SET(CRP_RI_EDGE, close);
+            return enable - edge < 544 && close - enable <= 128;
+        }
+        if (close - enable > 128)
+            return false;
+    } while (true);
 }
 
 static uint32_t hash_words(const volatile uint32_t *data, unsigned count)
@@ -238,11 +280,28 @@ static void observe(struct row *r, uint32_t mid_age)
     const uint32_t offer = WORD(r, DF_OFFER + 4);
     const uint32_t end = PRESS_COMMAND + 4 * LIST_WORDS;
     const uint32_t start = offer + mid_age;
-    while ((int32_t)(TICKS_READ() - start) < 0)
-        ;
-    s->current_lo = TICKS_READ();
-    s->current = dp[2];
-    s->current_hi = TICKS_READ();
+    uint32_t open, current, close;
+    /* The polling loop warms the same I-cache line as the CURRENT load.
+       Use the successful gate stamp to open its bracket and keep live
+       values in registers through the close. */
+    __asm__ volatile(
+        ".set push\n"
+        ".set noreorder\n"
+        ".balign 32\n"
+        "1: mfc0 %[open],$9\n"
+        "subu %[current],%[open],%[start]\n"
+        "bltz %[current],1b\n"
+        " nop\n"
+        "lw %[current],0(%[port])\n"
+        "or %[current],%[current],$zero\n"
+        "mfc0 %[close],$9\n"
+        ".set pop\n"
+        : [open] "=&r"(open), [current] "=&r"(current), [close] "=&r"(close)
+        : [start] "r"(start), [port] "r"(&dp[2])
+        : "memory");
+    s->current_lo = open;
+    s->current = current;
+    s->current_hi = close;
     s->mi_lo = TICKS_READ();
     s->mi = *mi;
     s->mi_hi = TICKS_READ();
@@ -326,6 +385,10 @@ static void run_row(struct row *r, bool full, bool paired)
     SET(DF_STEP, cadence);
     SET(DF_DIRTY, r->mode == DIRTY);
     SET(DF_RESERVED, SLOTS);
+    if (!paired && !rephase_scanout()) {
+        r->flags = BAD_SETUP;
+        return;
+    }
     r->sp_before = *sp_status;
     r->ri_before = *ri;
     fence();
@@ -554,7 +617,8 @@ static void run_fixture(struct accu_result *result, bool paired)
     const uint32_t *const store = paired ? accu_crossed_pair_store : accu_crossed_pressure_store;
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = paired ? PAIR_MAGIC : MAGIC, .version = 1, .count = per_visit * visits, .stride = sizeof(struct row),
+        .magic = paired ? PAIR_MAGIC : MAGIC, .version = paired ? 1 : 2,
+        .count = per_visit * visits, .stride = sizeof(struct row),
         .code = (uintptr_t)ACCU_SCRATCH(cache_pressure_code), .live = (uintptr_t)LIVE,
         .sink = (uintptr_t)ACCU_SCRATCH(cache_pressure_sink), .command = PRESS_COMMAND,
         .color = PRESS_COLOR, .depth = PRESS_DEPTH, .texture = PRESS_TEXTURE, .scan = PRESS_SCAN,

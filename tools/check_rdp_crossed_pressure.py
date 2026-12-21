@@ -49,7 +49,7 @@ def decode(raw):
         raise ValueError("truncated crossed-pressure header")
     words = HEADER.unpack_from(raw)
     p = dict(zip(HEADER_NAMES, words[:21], strict=True))
-    if p["magic"] not in (MAGIC, PAIR_MAGIC) or (p["version"], p["stride"]) != (1, ROW.size):
+    if (p["magic"], p["version"]) not in ((MAGIC, 1), (MAGIC, 2), (PAIR_MAGIC, 1)) or p["stride"] != ROW.size:
         raise ValueError("incorrect crossed-pressure packet identity")
     paired = p["magic"] == PAIR_MAGIC
     if mailbox is not None and (mailbox["id"], mailbox["raw_magic"], mailbox["status"]) != (
@@ -87,6 +87,8 @@ def decode(raw):
         if paired:
             r["cached_last"] = s["before0"]
             r["backing"] = list(words[56:60])
+        if p["version"] == 2:
+            r["refresh_rearm"] = dict(zip(("rise", "vi_enable", "next_edge"), words[73:76], strict=True))
         r["mid"] = m = dict(zip(MID_NAMES, words[76:84], strict=True))
         r["terminal"] = dict(zip(EDGE_NAMES, words[84:87], strict=True))
         r["irq"] = dict(zip(EDGE_NAMES, words[87:90], strict=True))
