@@ -55,10 +55,10 @@ _Static_assert(VSC_RUNNER == ACCU_SCRATCH_BASE + ACCU_refresh_field_code_OFFSET 
                (VSC_ALIAS >> 20) == ((VSC_DATA + VSC_LINES * 16 - 1) >> 20),
                "VSC1 code, congruent data and distinct capture storage");
 
-static bool vsc_video(const uint32_t words[RFH_VI_WORDS])
+static bool vsc_video(const uint32_t words[RFH_VI_WORDS], uint32_t startup_leap)
 {
     return !words[CONTROL] && !words[V_TOTAL] && words[H_TOTAL] == RFH_HORIZONTAL &&
-           words[LEAP] == VSC_PACKET.boot_leap && !words[H_START] &&
+           words[LEAP] == startup_leap && !words[H_START] &&
            words[V_START] == 0x03ff0000 && words[INTR] == 1023 && !words[VI_REGS];
 }
 
@@ -279,7 +279,7 @@ vsc_run(struct accu_result *result, uint32_t parameter)
     refresh_write(regs[V_START], 0x03ff0000);
     refresh_write(regs[INTR], 1023);
     rfh_vi(p->before);
-    if (!vsc_video(p->before)) {
+    if (!vsc_video(p->before, p->boot_leap)) {
         p->flags = BAD_CONFIG;
         accu_exact(result, p->flags, 0);
         return;
@@ -299,17 +299,21 @@ vsc_run(struct accu_result *result, uint32_t parameter)
         }
 
     rfh_vi(p->after);
-    if (!vsc_video(p->after))
+    if (!vsc_video(p->after, p->boot_leap))
         p->flags |= BAD_CONFIG;
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         vsc_score(result, p, lengths, length_count);
 }
 
+#include "vi_off_victim_banks.inc"
+
 static void refresh_field_test(struct accu_result *result)
 {
     const unsigned parameter = accu_test_argument();
-    if (parameter)
+    if (parameter == VSB_FORWARD || parameter == VSB_REVERSE)
+        vsb_run(result, parameter);
+    else if (parameter)
         vsc_run(result, parameter);
     else
         refresh_field_service(result);
@@ -318,6 +322,8 @@ static void refresh_field_test(struct accu_result *result)
 static const struct accu_parameter_range vsc_parameters[] = {
     {VSC_FULL, VSC_FULL, 1, "Cold store cadence and short prefixes"},
     {VSC_COMPACT, VSC_COMPACT, 1, "Cold store cadence priority lengths"},
+    {VSB_FORWARD, VSB_FORWARD, 1, "Cold store victim bank sweep"},
+    {VSB_REVERSE, VSB_REVERSE, 1, "Cold store victim bank sweep reverse first"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),

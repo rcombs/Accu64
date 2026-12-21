@@ -1,5 +1,26 @@
 #include "vi_off_store_cadence_layout.h"
 
+    .macro vsc_bank_edge edge
+\edge:
+    mfc0    $t4,$9
+    lw      $t3,0($s1)
+    mfc0    $t2,$9
+    xor     $t5,$t1,$t3
+    and     $t5,$t5,$t6
+    beqz    $t5,10f
+     and    $t8,$t3,$t6
+    beq     $t8,$a3,11f
+     nop
+10: subu    $t5,$t2,$t7
+    move    $t0,$t4
+    bltz    $t5,\edge
+     move   $t1,$t3
+    jr      $ra
+     move   $v0,$zero
+11: jr      $ra
+     ori    $v0,$zero,1
+    .endm
+
     .set push
     .set noreorder
     .set noat
@@ -211,24 +232,9 @@ accu_vsc_runner:
     jr      $ra
      daddiu $sp,$sp,96
 
-.Ledge:
-    mfc0    $t4,$9
-    lw      $t3,0($s1)
-    mfc0    $t2,$9
-    xor     $t5,$t1,$t3
-    and     $t5,$t5,$t6
-    beqz    $t5,10f
-     and    $t8,$t3,$t6
-    beq     $t8,$a3,11f
-     nop
-10: subu    $t5,$t2,$t7
-    move    $t0,$t4
-    bltz    $t5,.Ledge
-     move   $t1,$t3
-    jr      $ra
-     move   $v0,$zero
-11: jr      $ra
-     ori    $v0,$zero,1
+    vsc_bank_edge .Ledge
     .balign 32
 accu_vsc_runner_end:
     .set pop
+
+#include "vi_off_victim_banks_program.inc"
