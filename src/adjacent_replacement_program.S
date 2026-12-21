@@ -71,8 +71,16 @@ adr_image:
     lw      $s3,0($t0)
     /* The primer output slot holds the cohort origin until close. */
     lw      $t8,ADR_PRIMED($a1)
+    /* A wide BANK bracket allows an earlier launch within the refresh
+       aperture. Move that deadline two Count later, retaining the raw
+       edge stamps and the selected opening phase. */
+    subu    $t1,$s1,$s0
+    sltiu   $t1,$t1,31
+    sll     $t1,$t1,1
+    subu    $t1,$s1,$t1
+    addiu   $t1,$t1,2
     mfc0    $t6,$9
-1:  subu    $t6,$t6,$s1
+1:  subu    $t6,$t6,$t1
     sltiu   $t6,$t6,ADR_EDGE_AGE
     bnez    $t6,1b
      mfc0   $t6,$9
