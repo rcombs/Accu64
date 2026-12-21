@@ -1489,6 +1489,70 @@ qualified main run. The reordered `2418 2414 2466 1556` replay
 passes all four timing rows. Host checks ran 181 tests with ten
 optional skips.
 
+## VSC1 word-store cadence with VI off
+
+Two independent direct NTSC SummerCart64 cold boots with an Expansion
+Pak and four neutral ports passed all 480 #2467 parameter-1 arms.
+The compact parameter-2 cold boot passed all 32 priority arms, and
+the original parameter-0 RFH1 cold holdout passed all 1,728 arms.
+VSC1 inherited H_SYNC 2047, V_TOTAL zero and LEAP zero. Both cache
+states used the same store PC and all tag, payload, guard, idle DMA,
+and restoration checks passed. [Fixture and capture commands](../refresh.md#word-store-cadence-before-the-first-vi-field)
+
+| Lines | Invalid, early | Dirty, early | Invalid, late | Dirty, late |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 796–797 | 1,122 | 796 | 1,151 |
+| 512 | 12,870–12,872 | 18,349–18,350 | 12,884–12,907 | 18,333–18,336 |
+| 1,024 | 31,204–31,205 | 36,698 | 31,223–31,257 | 36,711–36,718 |
+| 2,048 | 67,931–67,932 | 73,425–73,426 | 67,918–67,919 | 73,409–73,411 |
+
+The values are CP0 Count from the stamp before the first SW to
+the one after the loop. The early opening brackets span +132…+161
+Count after rising BANK, and the late brackets span +1,027…+1,058.
+Both early 32-line arms and the late invalid arm closed before the
+next BANK change. The late dirty arm crossed it and took 29 Count
+more than the early dirty arm. The SYNC bracket took one Count in
+all visits. The closing RI read took 11–53 Count and the subsequent
+uncached victim witness took 19–59 Count.
+
+| Initial state and opening | First visible dirty step | Second visible dirty step |
+| --- | ---: | ---: |
+| Pre-dirtied, early | 53rd line, 73–76 Count | 108th line, 72 Count |
+| Pre-dirtied, late | 28th line, 65 Count | 83rd line, 64–69 Count |
+
+These steps are differences between separately launched adjacent
+prefixes. Ordinary dirty steps take about 35 Count. The scored
+windows include the full transition and allow a delay to move
+between neighboring allocations. The two hardware openings
+separate the initial refresh wait from the steady spacing of
+55 dirty allocations. After line 512 both streams evict their
+own earlier stores. The 1,024-to-2,048 increments across both
+states and launches span 36,661–36,728 Count. From 512 to 2,048,
+the paired dirty-minus-invalid offset grew by 14–62 Count and
+remained about 5,500 Count.
+
+Pinned ares `91578fbf530d7733cf3fe964cf5e1e23cabe1a92` and
+Mupen `4f78aa8703cace0738144b2ffffb28f66c855b77` each completed
+all 480 arms and failed only timing. Their 512-line initially
+invalid streams took 2,164–2,184 and 2,399–2,423 Count more than
+the matched hardware visits. With pre-dirtied aliases the
+corresponding excesses were 14–21 and 9–18 Count. Both engines
+reported 55 allocations between visible dirty steps and comparable
+1,024-to-2,048 growth. Their visible prefix steps were one line
+earlier at both programmed launches. The BANK bracket is about one
+dirty allocation wide, so the one-line shift retains phase
+uncertainty.
+
+The scope ROM SHA-256 is
+`7b3211265df9797e7e854c956f2eeddc0a4ff34a19ba63c6751400175c5a4dd6`.
+Its original-console packet hashes are
+`ee8f11a867b858d7441d44398094c2e283d7e9dfcc865c2b8cfb2b4b5e210285`
+and `bdbc7e827221f715136d56a8fed4e09fc82c703250c0903286f40959840c3efd`.
+The archive under release ROM hash
+`f5c7ca247a6332794774badb04fa8cce22a8d0c0c244e0b6f8161d27ac5f8cf5`
+retains the scoped ROMs, raw packets, console transcripts and
+native capture manifests.
+
 ## CPW1 posting from cartridge opcode fetches
 
 Two direct NTSC calibration boots and two scored direct NTSC

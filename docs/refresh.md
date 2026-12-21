@@ -92,6 +92,49 @@ python3 -B tools/check_ri_refresh_field.py capture.bin
 
 [Original-console qualification](qualification/timing-state.md#rfh1-cache-refills-before-the-first-vi-field)
 
+### Word-store cadence before the first VI field
+
+Select #2467 with parameter 1 for VSC1. This cold scope inherits
+H_SYNC 2047, V_TOTAL zero and the startup LEAP value. It closes
+the horizontal and vertical output windows and leaves CONTROL
+off. DMA stays idle and RI refresh remains enabled. Parameter 2
+uses the same cold fixture at 32, 512, 1,024 and 2,048 lines.
+Both scopes launch 128 or 1,024 Count after the rising read bracket
+and repeat all arms in reciprocal order.
+
+The copied image warms its complete instruction path and brackets
+a falling and a rising RI BANK edge before the first SW. Each
+16-byte line gets four SW instructions in two iterations. The five
+instructions per iteration include an ALU operation in the branch
+delay slot. Both arms use the same PC, data address and store values.
+One starts with all 512 D-cache indices invalid. The other fills
+them with dirty aliases one cache size below the destination in
+the same 1 MiB region. From line 513, the stream can evict its own
+earlier dirty destination lines in either arm. [VR4300 User's
+Manual §§4.6.6–7](https://hack64.net/docs/VR43XX.pdf#page=111)
+· [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+The packet retains raw Count at entry to the store loop, at its
+exit before SYNC, after SYNC and beyond the first uncached victim
+readback. It brackets the RI read immediately after SYNC, which
+executes as a NOP on the VR4300. The readback precedes the final
+explicit writeback of the remaining lines.
+The ROM checks every initial tag, the first and last resident
+destination tags, the alias backing witnesses, the complete
+payloads and both outer guards. Timing checks cover the 32-line
+refresh regime, the absolute issue intervals, selected prefix
+windows and the paired growth after both arms begin evicting their
+own stores. The decoder retains individual prefix steps and signed
+differences in Count.
+[VR4300 User's Manual, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vsc1.z64 2467 1
+python3 -B tools/check_vi_off_store_cadence.py capture.bin --check
+```
+
+[Original-console and pinned emulator qualification](qualification/timing-state.md#vsc1-word-store-cadence-with-vi-off)
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
