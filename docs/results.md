@@ -3424,3 +3424,21 @@ Each of the four passes must satisfy its own absolute and paired
 bounds. ID 2442 requires one bus alignment that explains every
 isolated STATUS read. `tools/check_pi_address_return.py` also decodes
 older packets with raw Count phases.
+
+### IRG1 idle CPU ring
+
+ID 2518 exports `IRG1` through `RAW 2518` or the cold scope.
+The header contains entry and restored VI state, RI register
+readbacks, empty-field stamps and the ring and code addresses.
+Each block records the live VI state, idle DMA checks and eight
+BANK change brackets. Each timed row records the launch bracket,
+opening and closing Count, terminal pointer, remaining trips and
+an RI read bracket after the window. Rows follow reciprocal visit,
+H_SYNC, launch target and prefix order. BANK parity is an endpoint
+observation.
+
+`tools/check_idle_ring.py` decodes the raw bytes or the cold mailbox.
+Setup flags 0–5 indicate device busy, VI setup, BANK capture or RI
+state, launch or 64-load phase, loop or ring, and restoration failure.
+The timing row reports the worst absolute, cadence or contrast check
+in Count units.

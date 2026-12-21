@@ -112,6 +112,52 @@ refresh is paused, it warms its timing head, body and tail from within the
 same routine. The cold arm then invalidates only the 32 body lines. Neither
 arm returns to the caller between cache preparation and the timing stamps.
 
+### Idle CPU ring at two refresh periods
+
+Default test #2518 runs the SI-idle loop from #993 with 64, 512,
+2,048 and 4,096 dependent KSEG1 loads. The 64 ring links are spaced
+16 bytes apart within one RDRAM page. The 16-load loop shares its
+body and branch sequence with #993. All prefixes execute at the
+same addresses and vary the immediate trip count. Parameter `1`
+executes the same loads at the same entry address with a 32-load
+unroll to expose branch overhead.
+
+On NTSC, the fixture crosses an empty VI field using temporary
+geometry, stops VI and restores the entry timing before the first
+sample. It compares H_SYNC 2047 and 3093 while parked and restores
+the original VI state afterward. The cold short arm uses the
+inherited value. The warm path can program 2047 to produce the
+same short-period control. It leaves RI programming intact, checks
+idle DMA and launches no SI work. Each prefix opens at the same
+targeted Count distance after a witnessed BANK rise in each period.
+Launch targets are 192, 1,088 and 1,312 Count. The latter two place
+the end of the 512-load short-period window on opposite sides of
+the fifth refresh opportunity. The second visit reverses period,
+launch and prefix order.
+
+The pre-run BANK brackets measure the cadence in each block. The
+I-cache fills precede the launch gate. Only dependent KSEG1 loads
+access the bus between the Count stamps. The terminal pointer,
+exhausted loop counter and unchanged ring links establish
+completion. Results are in CP0 Count, which advances at half
+PClock. [VR4300 User's Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+[RCP refresh register](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+Read the raw IRG1 packet with `python3 tools/check_idle_ring.py CAPTURE`.
+The packet keeps every interval and the per-visit short-minus-long
+contrasts can be computed directly from the recorded rows. The
+post-window BANK bit is an endpoint observation. It cannot count
+refreshes during a long run.
+
+The guest checks the cadence brackets and every absolute duration
+against its own line period, launch target and unroll bands. It
+checks the 4,096-load short-minus-long contrast in each visit and
+the added short-period 512-load cost from the middle to the late
+launch. That 512-load contrast resolves one extra refresh opportunity
+and has a 24–48 Count band for both unrolls. The 64-load endpoint
+also distinguishes the short-period windows that pass the first
+opportunity from the windows that finish before it.
+
 `SYNC` is a NOP on the VR4300; it does not establish write-buffer or RDRAM
 completion. The historical `mem.store-drain` names identify CPU store
 instruction windows, with data checks afterward. They must not be read as
