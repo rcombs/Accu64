@@ -491,6 +491,35 @@ RDRAM selector readback even with the MODE store suppressed.
 
 [Console and emulator qualification](qualification/memory-map.md#sam1-mi-gate-and-local-store-timing)
 
+#### SP-local store and load order
+
+`RUN 1494 0000000a` replaces the two gate slots with register
+operations and holds them there in every arm. The interleaved
+64-group loop keeps its first LW, later stores, SYNC slots and
+branch positions. The independent slots at entry `+0x64` and
+`+0x68` select SW and LW, SW alone, LW alone, or two register
+operations.
+The LW and its register substitute deliver the same marker to
+the subsequent consumers. The SW has its own sink, which the ROM
+checks for the final store value or the untouched canary.
+
+The loop runs from DMEM and from a warmed cached image, with
+all data in DMEM or all data in IMEM. Each combination exercises
+both visit orders at the two RI-bank-relative launches used for
+the gate scope. The fixture keeps the RSP halted and checks its
+PC and status, RI state, MI readbacks, the stack witness and
+the retained data sinks. It uses no MI writes or RDRAM register
+transactions. The decoder records the SW and LW excesses and their
+interaction in Count, both for the loop and through the trailing
+SYNC.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 local-order.z64 1494 0000000a
+python3 -B tools/check_sp_absent_mix.py capture.bin --check
+```
+
+[Console and emulator qualification](qualification/memory-map.md#sp-local-store-and-load-order)
+
 ### SP word returns at six cached-issuer phases
 
 Send `RUN 1492 00000001` and then `RAW 1492`. The six openings
