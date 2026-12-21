@@ -2210,3 +2210,64 @@ The archive
 contains the exact ROMs, original-console captures, decoder, native
 trace comparison, and addressed handoff SHA-256
 `7a710ce2b5549dfb368372c31e5cebd2d1c6b46196a963377e7f063fa36eacdd`.
+
+## SMC1 SP address spacing and CPU Cause phase
+
+Both original NTSC SummerCart64 boots passed all 256 visits,
+one forward and one reverse. The 160-visit Default passed
+cold and warm and took 157.002 ms from USB dispatch to test end.
+Release and Cause remained at `0x802160d0` and `0x802160e8`.
+The warm sequence also passed SBE1, SCG1, SWB1 and the
+repaired SBP1. [Fixture and decoder](../rsp.md#smc1-sp-address-spacing-and-cpu-cause-phase)
+
+The table shows the envelope of individual eight-phase visibility
+intersections across the two BANK directions and both boots.
+Each intersection uses the last-negative opening and the
+first-positive close relative to the release opening.
+
+| Marker and RD_LEN treatment | Adjacent (Count) | One NOP (Count) | Four NOPs (Count) | 269 NOPs (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| `0x450`, active | 220–222 | 219–221 | 218–221 | 218–220 |
+| `0x450`, NOP | 219–221 | 218–221 | 218–220 | 219–221 |
+| `0x454`, active | 220–222 | 221–223 | 220–222 | 220–222 |
+| `0x454`, NOP | 219–221 | 219–221 | 219–221 | 219–221 |
+
+For pairs with the same programmed phase, realized Count
+residue and overlapping BANK apertures, spacing minus adjacent
+at `0x450` is −4 in 26/70 active pairs and 10/71 NOP pairs.
+Every other pair in these cohorts has zero difference. At
+`0x454`, all 72 NOP pairs have zero difference. Of 65 active
+pairs there, 59 are zero, one is −4 and five are +4 Count.
+Thus a one-poll shift occurs with the DMA offer replaced by
+a NOP, and moving the marker changes the spacing contrast.
+The overlapping intersections leave the exact address-to-marker
+delay unresolved.
+
+The earlier SBP1 evidence retains its original result. Replaying
+the pinned captures gives adjacent 224–225 and spaced 220–221
+on the console. Ares returns 224–225 for both and Mupen 224
+throughout. The new scopes resolve the sampling-phase dependence
+of that endpoint difference on original hardware.
+
+### SBP1 warm row-state repair
+
+The first warm SMC1 qualification exposed 36 SBP1 data and BUSY
+mismatches, all at far early cuts with no additional prime.
+The BANK and release brackets intersected the corresponding
+passing cold controls. The unexpected new word and clear BUSY
+reproduced the earlier source-prime result. SBP1 now conditions
+the displaced page after its final pre-release RI observations
+and before the optional prime. The original sample checks,
+instruction PCs and launch settings are retained.
+
+The matched warm replay and both cold sweep orders pass all
+988 visits each. All 36 formerly failing cuts return the
+expected values with intersecting BANK apertures. The source
+prime still advances publication to slot 16, with clear BUSY.
+The repaired compact SBP1 passes in 168.049 ms.
+
+The archive
+`runs/da96884c798ff24553ecde37010baf5b370a880b2ae7e53d71d69016cd15a1c5`
+contains the exact ROMs and raw packets, including the calibration
+and pre-repair warm failure. The addressed handoff SHA-256 is
+`59b9cd13cedceebec82632351d48c4966e0e70f147d62150389646e0b43178c2`.

@@ -3735,7 +3735,12 @@ timestamp unresolved.
 The same-source and displaced controls issue an independent CPU LW
 at the same PC before release, from physical `0x1e0000` or
 `0x1e0800`. Both receive the same tag. They retain the actual
-load opening and close. VI crosses an empty field before
+load opening and close. Each current SBP1 visit establishes
+the displaced page with an earlier uncached load at a −128 Count
+release deadline. This includes the control with no further
+prime. The CPU retains that load's bracket in registers until
+after DMA, and scores the returned tag and its order relative
+to the optional prime. VI crosses an empty field before
 stopping with normal H_SYNC. Automatic refresh remains enabled.
 The packet keeps both BANK directions, all RI brackets, the
 separate sample slots and address staging, and the final payload,
@@ -3757,4 +3762,45 @@ reverses it. Send `RAW 2495` for the packet.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 sbp1.z64 2495 1
 python3 -B tools/check_sp_1508_bank_publication.py raw.bin --json publication.json
+```
+
+## SMC1 SP address spacing and CPU Cause phase
+
+ID 2496 compares DRAM_ADDR writes at IMEM `0x448`, `0x444`,
+`0x438` and `0x014`. They leave 0, 1, 4 and 269 intervening
+slots before RD_LEN at `0x44c`. An otherwise identical visitor
+replaces that RD_LEN write with a NOP. The marker writes
+SP_STATUS.SET_INTR at `0x450`. The second marker family moves
+that write one slot later to `0x454`. The Count gate, CPU
+release store, Cause read, drained eight-byte primer, DMA source
+and destination stay fixed across spacing and DMA choices.
+[RSP Programmer's Guide, table 4-1 and DMA setup](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The CPU uses SBP1's release word and SCG1's eight-clock Cause
+poll. Delays of 0, 9, 10, 3, 4, 5, 6 and 7 CPU clocks shift
+the opening at a fixed poll PC. Both Count reads around Cause
+are two CPU clocks apart. The packet retains the last negative
+opening, the first positive opening and close, the raw positive
+Cause, and the release and BANK brackets. The negative read
+has IP2 clear by construction. The launch stays far before
+the next BANK edge with VI off and automatic refresh enabled.
+The ROM checks the poll interval and Count residue, scores the
+visibility bracket, and verifies the final DMA cursor, payload,
+guards and interrupt acknowledgement for active and NOP visits.
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Default runs 160 visits. It covers all eight poll phases at
+`0x450` and phases 1 and 5 at `0x454`, with both BANK directions.
+Parameter 1 uses all phases at both markers and parameter 2
+reverses the 256 visits. The decoder reports intersections of
+the full visibility brackets by BANK, spacing, marker and DMA.
+It keeps signed pair differences and marks the pairs whose
+actual Count residues and BANK release apertures match.
+
+[Original-console qualification](qualification/timing-state.md#smc1-sp-address-spacing-and-cpu-cause-phase)
+
+```sh
+# USB: RUN 2496 00000001, then RAW 2496.
+python3 -B tools/scope_mailbox.py select accu64.z64 smc1.z64 2496 1
+python3 -B tools/check_sp_address_marker_cause_phase.py raw.bin --json marker.json
 ```
