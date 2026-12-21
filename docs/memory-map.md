@@ -429,6 +429,54 @@ python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
 
 [Original-console qualification](qualification/timing-state.md#fsp1-store-position-during-cartridge-fetch)
 
+### PFC1 PI cursor during cartridge opcode fetch
+
+**#2515 PFC1** uses a warmed cached caller and 64-byte uncached
+cartridge bodies with the same page offset. The body reads
+`PI_CART_ADDR` once at +24, immediately before JR at +52,
+or in the JR delay slot at +60. The taken-branch pair skips
+two words and places its optional cursor load in the branch's
+delay slot at +44. The marker checks that control reaches the
+taken target. Both branch arms return through the
+same JR offset as the straight-line bodies.
+
+A same-length ROM NOP sham records the final cursor. The two
+cached controls read the cursor at the same offset in cached code.
+Only one of those controls executes a cartridge data LW. Its
+returned data word has a literal check. In the ROM arms the
+reported reference is the physical opcode address, or the JR
+delay-slot address for each sham. In the cached arms the reference
+is the physical cartridge data address.
+
+The cached return path reads PI_CART_ADDR, PI_STATUS, and
+PI_CART_ADDR again before publishing any samples. The ROM checks
+that the two cursor values agree, PI remains idle and error-free,
+and the PI interrupt latch is preserved. It also checks the same
+PI domain tuple and MI mask after cleanup. The test accesses PI
+through reads of registers and cartridge data.
+
+Count transfers execute in the cached caller to set the launch
+phase. The raw packet retains the RI
+opening, each cursor value and each physical reference. The cursor
+can establish that a following opcode address was reached by the
+time of the LW. The fixtures sample register readback, with fetch
+ordering between those observations left open. See the pipeline
+and system interface descriptions.
+[VR4300 User's Manual §§4.1–4.2](https://hack64.net/docs/VR43XX.pdf#page=60) ·
+[§§12.7.2–4](https://hack64.net/docs/VR43XX.pdf#page=322)
+
+Default uses all six CPU phases in both reciprocal orders.
+Parameter 1 starts in reverse. The pinned SummerCart64 firmware
+and Domain 1 settings also enable exact cursor checks in the
+guest result row.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pfc1.z64 2515 1
+python3 -B tools/check_cart_fetch_cursor.py --check --json mailbox.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#pfc1-pi-cursor-during-cartridge-opcode-fetch)
+
 ## I-cache collision at a helper return
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
