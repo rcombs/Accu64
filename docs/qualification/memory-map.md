@@ -737,6 +737,25 @@ The exact scoped ROM, both console packets, signed comparisons,
 compact controls and pinned native receipts are in
 `Accu64Validation/runs/6f124ee9d32e2ce885e0f0509b33e62fa168dc81139e0a1907eddaa0c36ea7d3/`.
 
+During MRD1 integration, warm ALL measured a 71-Count ordered
+quartet interaction against the 35–64 Count band in the forward
+IMEM peer-load case with a one-instruction gap. The three-store
+and isolated-load arms completed earlier than the passing
+controls, while the quartet completed later. The loop-only
+interaction also missed its upper limit.
+
+The phase survey showed distinct refresh-sensitive windows for
+the zero- and one-instruction gaps. A 382-Count common lead
+passed the survey but still let the one-gap ordered quartet
+reach 66 Count on a separate boot. At 380 Count the one-gap arms
+kept at least 9 Count of margin in both menu orders, including
+after MRD1. That lead could move the zero-gap ordered quartet
+below its band. The fixture uses 380 Count for the one-gap
+cohorts and 384 Count for the other gaps, measured from the
+closing RI sample, with one lead shared by all six arms of
+each comparison. The ROM scores the same bounds on the same
+train and issuer instructions.
+
 ## Uncached RDRAM opcode timing within a VI line
 
 Two independent direct SummerCart64 cold boots ran ROM

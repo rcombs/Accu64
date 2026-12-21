@@ -391,8 +391,11 @@ The operation order reverses on the second visit.
 
 The test inherits ordinary AUTO and writes no RI registers.
 It blanks scanout before staging either issuer and reuses
-the SAM1 rising RI BANK launcher. Each arm keeps its actual
-edge and Count opening. The bounded fallback records a
+the SAM1 rising RI BANK launcher. The one-instruction gap
+uses a 380-Count lead from the closing RI sample. The zero-
+and four-instruction gaps use 384 Count. All six arms of each
+group share the same lead. Each arm keeps its actual edge and
+Count opening. The bounded fallback records a
 missing edge in models with a static bank bit.
 
 The raw packet retains the closing loop Count, a separate
