@@ -4327,6 +4327,23 @@ The raw console packets, signed comparisons, original scout,
 pinned native replays, ROM, ELF and source bundle are filed in
 Accu64Validation under the cold scope ROM SHA-256.
 
+A later warm ALL paired two different native Count cycles after
+rollover. Rows 68 and 76 had the same raw modulo-three label.
+Their equal 52-clock spans hid the one-clock resident reload
+cost. The directed wrap control put the native wrap at the same
+point in the matrix. The shared Count origin restored the exact
+reload contrast.
+
+The same control exposed a separate seven-to-eight-clock dirty
+refill difference at the former beam aperture. Some failing
+pairs had identical refresh endpoint parity. The new worker
+aligns to a rising refresh BANK edge with VI stopped. It loads
+the Count origin into a register before that edge, which keeps a
+late data lookup from replacing the prepared page immediately
+before the timed body. The repaired targeted replay preserves
+all 180 pairings. Rows 32 and 34 both measure 52 PClocks. Its
+refresh-relative issue brackets span +545…+562 Count.
+
 
 The initial train score associated individual timings with a Count
 half. The same ROM measured 185 instead of 187 in warm ALL, and
@@ -4540,8 +4557,11 @@ and [PI return](memory.md#pi-offer-phase-control) timing repairs.
 
 RFW1 (#2440) uses DHR1's physical demand `0x1bc200`, conflicting
 victim `0x1be200`, resident line `0x1bc210`, and same-page uncached
-primer `0x1bc700`. It retains enabled NTSC VI with H_START zero.
-The worker warms its copied instructions before the half-line anchor.
+primer `0x1bc700`. The original qualification used an enabled
+NTSC VI with H_START zero and acquired a half-line anchor. The
+current worker stops VI after an empty field and uses DHR1's
+sampled rising refresh BANK edge. It warms the copied instructions
+and reads the Count origin before acquiring that edge.
 It dirties the selected victim after the caller's last report access.
 It takes the same primer read before every demand and checks
 the initial and final data and instruction tags, loaded values,
@@ -4569,12 +4589,12 @@ successor and remaining cache recovery with data and address dependencies.
 
 The two reciprocal passes each sweep both Count halves. Raw packets
 retain six Count samples per final bracket, the extra first-cut
-triplet, the real beam-edge bracket, and RI and VI settings. The
-timing grade requires a scheduled opening in both Count halves for
-each absolute or paired check. Paired checks use intersecting beam
-apertures. The scout retained two deferred openings at +1,015
-Count, with 57-clock refill brackets. A scored opening bracket
-starts by +1,008 Count from the edge's closing stamp.
+triplet, the anchor bracket, and RI and VI settings. The original
+scout retained two deferred beam openings at +1,015 Count, with
+57-clock refill brackets. A later cold Default missed the line-204
+opening after 36 complete visits. The refresh-relative guard
+checks each visit's aperture, and each paired check requires
+intersecting apertures in both Count phases of both visits.
 
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 rfw1.z64 2440 0

@@ -1413,8 +1413,8 @@ opening, and the delay is already visible at vertical onset at an
 earlier age. The CPU store and coarse RI brackets leave individual
 scanout requests unresolved.
 
-The ROM grades the largest excess across the +984…+1,012 sweep
-on halfline 384. Earlier exact runs captured a 14-Count peak at
+The original OHS ROM graded the largest excess across the
++984…+1,012 sweep on halfline 384. Earlier exact runs captured a 14-Count peak at
 the single +992 cut despite a delay on other visits. The sweep
 keeps +992 and grades the late peak across the measured aperture.
 The +992 cut stays independently scored at onset with the closed,
@@ -1425,7 +1425,7 @@ The OHC7 Default companion, captured separately with ROM
 passed all 40 visits. At +984 on halfline 256 the phase-matched
 812-minus-closed range was +1…+28. The separate +992 line-384 cut
 was 0…+23. The +472 dirty and warm controls were retained. The
-compact case uses two gates and two reciprocal visits. The earlier
+compact case used two gates and two reciprocal visits. The earlier
 one-cut, four-gate case took 216.6 ms through the guarded runner.
 The finer three-gate calibration reproduced the +28 early peak
 against its preceding 16–27 bound. The revised compact sweep bounds
@@ -1440,6 +1440,22 @@ from the runner's begin marker to its end marker. Cold, warm and
 targeted runs retained the compact packet. The shuffled batch
 retains the #2417 verdict and a later #1010 trace. The original
 #1473 profile completed all 408 visits with no guard failures.
+
+The OHCA follow-up anchors pixel-type reset to the line 514 VI
+compare. It removes the peak and checks the first-store difference
+at line 384 +1005 independently in both visits. The original compact
+scout at that launch age missed the lower bound with a polled reset.
+On the compare-anchored control, fresh visits give +17 and +16 Count.
+The warm replay gives +17 and +18 Count. The reset and launch witnesses
+are retained in the compact packet.
+
+The compact path fills the scanout through the data cache, writes it
+back before VI begins fetching, and reuses the configuration's empty
+field for the initial closed gate. Each later gate crosses its own
+empty field. The complete targeted guarded dispatch, including overlay
+load and restoration, measured 223.2 ms against 242.5 ms for the
+previous compare-anchored compact path. The later fixture remains in
+Default as the existing representative case.
 
 Both native stacks completed all functional visits under reference lock
 `37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
@@ -4780,13 +4796,39 @@ coverage moves the signed four-store total in both directions.
 | 1280 | +5…+7 | 0…+1 | Second |
 | 1728 | +8…+25 | +3…+5 | Second or fourth |
 
-The reciprocal +1728 peaks are +25 and +24 Count. At the shorter visit,
-the two large interior differences give way to a smaller fourth-store
-difference. Earlier same-ROM replays preserve the variable +1088 cut,
-including a +25 Count increase on two additional cold boots. The grader
-checks the +1728 peak per reciprocal pair and the stable signed cuts
-at +1160, +1200 and +1280. The exact internal grant boundary remains
-unresolved within the measured CPU issue brackets.
+The reciprocal +1728 peaks in the original capture are +25 and +24
+Count. A shorter visit sees a smaller fourth-store difference. Earlier
+same-ROM replays also preserve the variable +1088 cut, including a
++25 Count increase on two additional cold boots.
+
+The coverage follow-up narrows the line-200 aperture to a 4–6 Count
+VI compare bracket. Each visit grades the +1160 and +1280 signed
+contrasts with the existing bounds. At +1160 the dense phase sweep
+measured +5…+8 near excess at the controlled launch, with a first
+demand change within ±1. At +1168 the phase sweep instead measured
+an +8…+10 Count increase at the first demand. This locates the
+boundary that the former 28–31 Count aperture straddled.
+
+The tighter sweep still measures either −13 or zero at the fourth
+request at +1192 within intersecting launch brackets and matching
+refresh BANK parity. At +1200 the corresponding fourth request
+also varies while the leading three stay matched. The current grade
+checks those three requests at +1200. At +1728 a warm coverage
+comparison at the separate placement moved from a +5 total in one
+visit to −3 in the other. Both first requests matched. The current
+grade checks the leading request and the existing excess ceiling
+at both placements. The fourth request at +1200 and the interior
+and tail shape at +1728 remain in the raw coverage record.
+
+The opaque sweep's polled +1344 cut also moved across the grant
+boundary. One near visit measured a +2 total with a fourth-store
+delay, while the reciprocal visit measured +13 with a third-store
+delay. Two compare-anchored 1,128-row phase grids reproduced the
+third-store delay at +1340. The near totals were +9…+10 there.
+The earlier +1252 cut consistently delayed the near second request
+and left the separate placement within ±1 Count. The opaque sweep
+grades those cuts with its existing bands and retains the variable
++1344 responses as observations.
 
 Default runs six reciprocal visits at +1200 with the near placement in
 187.8 ms through the standard preflight. The provisional compact scorer

@@ -533,6 +533,15 @@ The separate strict #1157 checker reproduced the known
 −808-byte opening sample on both ROMs. Both captures and
 their signed timing apertures are in the same archive.
 
+A later cold Default recorded a mixed FullSync IRQ bracket ending
+at +21,351 Count. The prior qualifying window began at +21,354.
+The failed visit's opening poll began at +8 Count, compared with
++28 on the closest passing control. The fixed observer keeps the
+opening stamp and poll state independent of linked C layout. Its
+two targeted runs placed the first mixed poll at +4 Count and the
+first positive bracket endpoints at +21,509…+21,537. Both runs
+passed the existing windows and all terminal and recovery checks.
+
 `Accu64Validation/runs/eaeb159a4e6b6b1b0363565a502aa72d6cd1666f51f7590f10c3ccc7641133f8/`
 
 ## Empty successor acceptance during an RDP draw

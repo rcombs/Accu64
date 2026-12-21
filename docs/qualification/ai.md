@@ -129,6 +129,23 @@ transitions are bracketed across wraps and 18 within periods
 after the partial opening wrap. This arm has a different
 transition pattern from the longer dividers.
 
+A later warm control sampled 1,078 and 1,054 on its first two
+1,008-rate reads. The adjacent readings and Count brackets tracked
+a valid descent that started before the first reload at the new
+rate. The previous 192-Count initial dwell let this phase enter
+the steady-state grade. The current fixture waits at least 8,192
+Count after programming. The bound covers even the longest
+previous 14-bit divider period before the first scored read.
+
+A warm 2,000/15 arm later returned the same normalized bit-19
+polarity at countdown words 1,014 and 966, then the other polarity
+at 892. The 966 word's read aperture was 11 Count. The fixed
+two-divider-tick allowance could not account for the counter and
+bit straddling the cutoff within that aperture. The guest now
+propagates each measured read window at the existing divider clock
+scale. Every coherent read constrains the common cutoff and that
+intersection must still overlap the qualified cutoff band.
+
 The same-build AIS1 selector passed all 140 brackets on a
 separate direct cold boot. The exact pinned ares and Mupen
 replays complete every AIS2 arm with constant low-16-bit
@@ -460,6 +477,14 @@ full batches on the same ROM. The exact cartridges, ELF and reports
 are archived under the scored cold ROM hash.
 The full measured sweep takes 2.470 seconds per boot
 from entry through cleanup.
+
+A later cold Default captured a masked zero-gap MI read taking
+54 Count against the existing 11–14 Count band. The tap value,
+FIFO state and cleanup ACK still matched. AIP1 now uses AIE1's
+refresh observer with the offer and all tap positions held fixed.
+The repaired compact and full scopes placed the offer at 519–520
+Count after the sampled rising BANK edge and passed the existing
+bands. Version 2 records the refresh witnesses per visit.
 
 [Fixture and decoder](../ai.md#ai-admission-causeip2-and-acknowledgement)
 

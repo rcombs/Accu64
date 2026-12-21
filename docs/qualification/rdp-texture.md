@@ -282,8 +282,12 @@ overlap of opening brackets because the counter changes with time.
 
 A calibration counter read at +455…+470 Count from END still saw
 zero in one resumed early-freeze upload. Its completion had 190 ticks
-and a fresh IRQ. The post-thaw status and counter cuts now use +496,
-keeping the earlier transition packets and the held cuts available.
+and a fresh IRQ. The calibration moved both post-thaw cuts to +496.
+A later audit reproduced a reverse-order STATUS sample before
+TMEM_BUSY asserted on all three USB-selected profiles. It moved STATUS
+to +528 and kept the counter at +496. Each fresh profile passed all
+142 trials with TMEM_BUSY set at the new post-thaw STATUS cut in both
+visits.
 
 Both sealed reference engines complete the terminal IRQ profile
 and deliver raw MI.DP while the active arm is still frozen.
