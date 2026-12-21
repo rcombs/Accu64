@@ -763,3 +763,34 @@ skips per batch. The two new rows are the only verdict changes
 relative to the qualified main ROM. The reordered
 `1710 1709 173 1701` replay also passes, retaining both original
 TLB controls. Host checks ran 181 tests with ten optional skips.
+
+### CRT1 cold RDRAM current trials
+
+Both direct NTSC SummerCart64 Expansion Pak boots passed #2501 with four
+mapped devices and one calibration pass per device. Each slot took 14
+manual and 34 automatic trials. The preceding manual score was 76–79
+of 80 and the score two settings earlier ranged from 6 to 28. The eight
+AUTO exits crossed from 26 to 27 against target 26. The winning seed
+changed between boots in slots 0 and 2. Slot 2 in the first boot restored
+to a readback of 25.
+
+The pinned ares and Mupen interpreters produced identical CRT1 packets.
+They took 14/13/13/13 manual and 34/34/33/34 AUTO trials in device order.
+Both passed the in-ROM invariants. A soft reset on the pinned Mupen
+retained RI_SELECT at 0x14 and skipped #2501 with no installed trial
+records. Exact codes and boot-to-boot differences remain diagnostic.
+The physical reset-button command completed without a fresh USB startup
+report. The archive retains that attempt alongside the verified native
+soft-reset capture.
+
+The compact Default row took 34.395 ms over SummerCart USB. A second
+invocation returned the same boot packet. The same boot passed #1355–1359,
+including the Count reset/deadline, mapping, memory clear and restoration
+controls. The three MODE packets agree with the CRT1 restore commands
+on all four devices.
+
+The addressed request SHA-256 is
+`0ca473483f2584034b398ad273e587caeb8c9033578c0328e39937d783160abc`.
+The exact scope ROM, two hardware packets, boot controls and both native
+replays are in
+`Accu64Validation/runs/540484f9bd3d0fe279fb5500b314828b5e7c177476ffa4f1de80df70d48856d1/`.
