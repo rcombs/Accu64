@@ -1,6 +1,5 @@
 #include "ri_read_edge_layout.h"
 #include "count_phase_gate.inc"
-#include "sru_refresh_poll.inc"
 
     .set push
     .set noreorder
@@ -58,7 +57,45 @@ rre_image:
     li      $t0,RRE_DATA
     lw      $t1,0($t0)
     tags    RRE_IPRE,RRE_DPRE
-    sru_refresh_poll
+    /* Compensate for the stable low read's service time so the next
+       read opens after 17 Count in either phase. */
+    lui     $t9,0xa470
+    lui     $t3,1
+    ori     $t2,$zero,2048
+    ori     $a2,$zero,13
+    move    $v0,$zero
+    move    $v1,$zero
+.Lanchor_read:
+    mfc0    $t6,$9
+    lw      $t4,16($t9)
+    addiu   $t2,$t2,-1
+    and     $t4,$t4,$t3
+    mfc0    $t7,$9
+    bnez    $t4,.Lanchor_high
+     mfc0   $t8,$9
+    subu    $t0,$t7,$t6
+    beq     $t0,$a2,.Lanchor_next
+     move   $v0,$t6
+    nop
+    nop
+.Lanchor_next:
+    bnez    $t2,.Lanchor_read
+     ori    $v1,$zero,1
+    b       .Lanchor_timeout
+     nop
+.Lanchor_high:
+    bnez    $v1,.Lanchor_done
+     nop
+    bnez    $t2,.Lanchor_read
+     nop
+.Lanchor_timeout:
+    move    $v0,$t7
+    move    $v1,$zero
+.Lanchor_done:
+    local   $t0,.Lanchor_validate
+    jr      $t0
+     nop
+.Lanchor_return:
     sw      $v0,RRE_ANCHOR($a0)
     sw      $t7,RRE_ANCHOR+4($a0)
     sw      $v1,RRE_ANCHOR+8($a0)
@@ -235,6 +272,26 @@ rre_shot_lw:
     .endr
     b       .Lopen
      move   $a3,$v1
+    .balign 32
+.Lanchor_validate:
+    /* Require a 17-Count issue interval and 12-15 Count of service.
+       The fast class closes one Count later at the second real stamp
+       so both service classes use the existing 30-32 Count aperture. */
+    subu    $t0,$t6,$v0
+    xori    $t0,$t0,17
+    sltiu   $t0,$t0,1
+    and     $v1,$v1,$t0
+    subu    $t0,$t7,$t6
+    addiu   $t0,$t0,-12
+    sltiu   $t1,$t0,4
+    and     $v1,$v1,$t1
+    bnez    $t0,.Lanchor_saved
+     nop
+    move    $t7,$t8
+.Lanchor_saved:
+    local   $t0,.Lanchor_return
+    jr      $t0
+     nop
     .balign 32
 rre_end:
     .set pop
