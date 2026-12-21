@@ -3,6 +3,7 @@
 #include "ai_setup.h"
 #include "memory_map.h"
 #include "probe_capture.h"
+#include "probe_devices.h"
 
 #include <libdragon.h>
 

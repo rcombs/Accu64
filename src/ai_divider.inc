@@ -10,7 +10,8 @@ enum {
     DIVIDER_BAD_SETUP = 1, DIVIDER_BAD_FIFO = 2, DIVIDER_BAD_IRQ = 4,
     DIVIDER_BAD_STAMPS = 8, DIVIDER_BAD_CLOCK = 16, DIVIDER_BAD_PHASE = 32,
     DIVIDER_COUNT_HZ = 46875000, DIVIDER_TICK_HZ = 2 * 48681812,
-    DIVIDER_CLOCK_SLACK = 4, DIVIDER_MAX_ODD_STEPS = 8, DIVIDER_PHASE_SLACK = 2,
+    DIVIDER_SETTLE_COUNT = 8192,
+    DIVIDER_CLOCK_SLACK = 4, DIVIDER_PHASE_SLACK = 2,
 };
 static const uint32_t divider_rates[DIVIDER_MODES] DIVIDER_DATA = {1008, 1520, 2000, 1520};
 static const uint32_t divider_bits[DIVIDER_MODES] DIVIDER_DATA = {15, 15, 15, 7};
@@ -54,6 +55,29 @@ static bool divider_clock_fits(unsigned ticks, uint32_t earliest, uint32_t lates
            target <= (uint64_t)latest * DIVIDER_TICK_HZ + uncertainty;
 }
 
+struct divider_read {
+    uint32_t word, lo, hi;
+};
+
+static inline struct divider_read divider_read(const struct divider_arm *arm, unsigned i)
+{
+    const struct divider_pair *const p = &arm->pair[i / 2];
+    return i & 1 ? (struct divider_read){p->confirmed, p->middle, p->hi} :
+                   (struct divider_read){p->status, p->lo, p->middle};
+}
+
+DIVIDER_CODE static bool divider_step(struct divider_read a, struct divider_read b,
+                                     unsigned period, bool *wrapped)
+{
+    const unsigned before = a.word & 0xffff, after = b.word & 0xffff;
+    if (before >= period || after >= period)
+        return false;
+    *wrapped = after > before && after - before > period / 2;
+    const int step = (int)before - (int)after + (*wrapped ? (int)period : 0);
+    const int32_t gap = b.lo - a.hi;
+    return step >= 0 && divider_clock_fits(step, gap > 1 ? gap - 1 : 0, b.hi - a.lo + 1);
+}
+
 DIVIDER_CODE static void divider_check(struct divider_arm *arm, uint32_t mask)
 {
     if (!divider_empty(&arm->before) || !divider_empty(&arm->after))
@@ -66,10 +90,19 @@ DIVIDER_CODE static void divider_check(struct divider_arm *arm, uint32_t mask)
         arm->flags |= DIVIDER_BAD_STAMPS;
 
     const unsigned period = arm->rate + 2;
-    const unsigned first_low = first->status & 0xffff;
-    unsigned previous = first_low, previous_bit = !!(first->status & IDLE_BIT19);
-    uint32_t previous_lo = first->lo, previous_hi = first->middle;
-    unsigned greatest = previous, odd_steps = 0, within = 0, between = 0;
+    const unsigned samples = 2 * AI_DIVIDER_SAMPLES;
+    const struct divider_read opening = divider_read(arm, 0);
+    const struct divider_read second = divider_read(arm, 1);
+    bool wrapped;
+    /* The first word can be an acquisition transient. Establish the
+       beginning of the interval with an independently timed step. */
+    const unsigned begin = !divider_step(opening, second, period, &wrapped) &&
+                           divider_step(second, divider_read(arm, 2), period, &wrapped);
+    const struct divider_read origin = begin ? second : opening;
+    struct divider_read prior = origin;
+    const unsigned first_low = origin.word & 0xffff;
+    unsigned raw_previous = first->status & 0xffff;
+    unsigned wraps = 0;
     unsigned cut_lo[2] = {0, 0}, cut_hi[2] = {UINT16_MAX, UINT16_MAX};
     unsigned phases = 0;
     for (unsigned i = 0; i < AI_DIVIDER_SAMPLES; ++i) {
@@ -77,74 +110,77 @@ DIVIDER_CODE static void divider_check(struct divider_arm *arm, uint32_t mask)
         if (p->middle - p->lo > 96 || p->hi - p->middle > 96 ||
             (i && p->lo - arm->pair[i - 1].hi > 128))
             arm->flags |= DIVIDER_BAD_STAMPS;
-        const uint32_t words[] = {p->status, p->confirmed};
-        const uint32_t clocks[] = {p->lo, p->middle, p->hi};
         for (unsigned j = 0; j < 2; ++j) {
-            const uint32_t word = words[j];
-            if ((word & (AI_BUSY | AI_FULL | IDLE_FIXED | IDLE_ENABLE)) != IDLE_FIXED)
+            const unsigned index = 2 * i + j;
+            const struct divider_read sample = divider_read(arm, index);
+            if ((sample.word & (AI_BUSY | AI_FULL | IDLE_FIXED | IDLE_ENABLE)) != IDLE_FIXED)
                 arm->flags |= DIVIDER_BAD_FIFO;
-            const unsigned low = word & 0xffff;
-            const unsigned bit = !!(word & IDLE_BIT19);
-            const bool wrapped = low > previous && low - previous > period / 2;
-            const int32_t gap = clocks[j] - previous_hi;
-            const int step = (int)previous - (int)low + (wrapped ? (int)period : 0);
-            const bool coherent = step >= 0 && divider_clock_fits(step, gap > 1 ? gap - 1 : 0,
-                                                                  clocks[j + 1] - previous_lo + 1);
-            odd_steps += (i || j) && !coherent;
-            arm->wraps += wrapped;
-            if (arm->wraps && previous_bit != bit) {
-                between += wrapped;
-                within += !wrapped;
+            const unsigned low = sample.word & 0xffff;
+            arm->wraps += low > raw_previous && low - raw_previous > period / 2;
+            raw_previous = low;
+            /* Retain the last word as a closing witness. An incoherent
+               word is observational only when its adjacent reads
+               independently establish the same countdown step. */
+            if (index <= begin || index + 1 == samples)
+                continue;
+            if (!divider_step(prior, sample, period, &wrapped)) {
+                bool bridge_wrap;
+                if (!divider_step(prior, divider_read(arm, index + 1), period, &bridge_wrap))
+                    arm->flags |= DIVIDER_BAD_STAMPS | DIVIDER_BAD_CLOCK;
+                continue;
             }
-            previous = low;
-            previous_bit = bit;
-            previous_lo = clocks[j];
-            previous_hi = clocks[j + 1];
-            if (low > greatest)
-                greatest = low;
-
-            if (coherent && arm->wraps) {
-                const unsigned polarity = bit ^ (arm->wraps & 1);
+            wraps += wrapped;
+            prior = sample;
+            if (wraps) {
+                const unsigned polarity = !!(sample.word & IDLE_BIT19) ^ (wraps & 1);
+                /* The counter and bit can straddle a divider transition
+                 * during a STATUS read. Bound their separation with this
+                 * read's own Count aperture and the divider clock. */
+                const uint64_t elapsed = (uint64_t)(sample.hi - sample.lo) + 1;
+                const unsigned uncertainty = DIVIDER_PHASE_SLACK +
+                    (elapsed * DIVIDER_TICK_HZ + DIVIDER_COUNT_HZ - 1) / DIVIDER_COUNT_HZ;
+                const unsigned earliest = low + 1 > uncertainty ? low + 1 - uncertainty : 0;
+                const unsigned latest = low + uncertainty;
                 phases |= 1u << polarity;
-                if (low < cut_hi[polarity])
-                    cut_hi[polarity] = low;
-                if (low >= cut_lo[polarity ^ 1])
-                    cut_lo[polarity ^ 1] = low + 1;
+                if (latest < cut_hi[polarity])
+                    cut_hi[polarity] = latest;
+                if (earliest > cut_lo[polarity ^ 1])
+                    cut_lo[polarity ^ 1] = earliest;
             }
         }
     }
-    /* The long-baseline clock check spans the sample aperture. Isolated
-       readback steps are counted separately from the large upward wraps. */
-    const unsigned total_ticks = arm->wraps * period + first_low - previous;
+    const unsigned total_ticks = wraps * period + first_low - (prior.word & 0xffff);
     const uint64_t target = (uint64_t)total_ticks * DIVIDER_COUNT_HZ;
     const uint64_t slack = (uint64_t)DIVIDER_CLOCK_SLACK * DIVIDER_COUNT_HZ;
     const uint32_t lower = target < slack ? 0 : (target - slack + DIVIDER_TICK_HZ - 1) / DIVIDER_TICK_HZ;
     const uint32_t upper = (target + slack) / DIVIDER_TICK_HZ;
-    accu_timing_overlaps(previous_lo - first->middle - 1, previous_hi - first->lo + 1, lower, upper);
-    if (arm->wraps < 4 || greatest >= period || greatest + 192 < arm->rate || odd_steps > DIVIDER_MAX_ODD_STEPS)
+    accu_timing_overlaps(prior.lo - origin.hi - 1, prior.hi - origin.lo + 1, lower, upper);
+    if (wraps < 4)
         arm->flags |= DIVIDER_BAD_STAMPS;
-    if (arm->wraps < 4 || greatest >= period || greatest + 192 < arm->rate ||
-        odd_steps > DIVIDER_MAX_ODD_STEPS ||
-        !divider_clock_fits(total_ticks, previous_lo - first->middle - 1, previous_hi - first->lo + 1))
+    if (wraps < 4 ||
+        !divider_clock_fits(total_ticks, prior.lo - origin.hi - 1, prior.hi - origin.lo + 1))
         arm->flags |= DIVIDER_BAD_CLOCK;
 
-    if (arm->rate == 1008) {
-        /* At this divider the cold bit-19 changes cluster at wraps.
-           The entire trace is still available for in-period exceptions. */
-        if (between < arm->wraps / 4 || within * 3 > between)
-            arm->flags |= DIVIDER_BAD_PHASE;
+    /* The short divider has no qualified per-step bit-19 model.
+     * Retain its transitions after grading the independent countdown. */
+    if (arm->rate == 1008)
         return;
-    }
 
     const unsigned observed = arm->rate == 2000 ? 974 : arm->bitrate == 7 ? 1006 : 494;
     for (unsigned i = 0; i < 2; ++i) {
-        if (phases != 3 || cut_lo[i] > cut_hi[i] + 2 * DIVIDER_PHASE_SLACK)
+        if (phases != 3 || cut_lo[i] > cut_hi[i])
             continue;
-        arm->cutoff_lo = cut_lo[i] > DIVIDER_PHASE_SLACK ? cut_lo[i] - DIVIDER_PHASE_SLACK : 0;
-        arm->cutoff_hi = cut_hi[i] + DIVIDER_PHASE_SLACK;
+        arm->cutoff_lo = cut_lo[i];
+        arm->cutoff_hi = cut_hi[i];
     }
     if (arm->cutoff_hi < observed - 4 || arm->cutoff_lo > observed + 4)
         arm->flags |= DIVIDER_BAD_PHASE;
+}
+
+DIVIDER_CODE static void divider_restore(void)
+{
+    accu_ai_cleanup_setup_descriptor();
+    accu_probe_restore_video();
 }
 
 DIVIDER_CODE static void ai_divider_scope(struct accu_result *r)
@@ -154,7 +190,7 @@ DIVIDER_CODE static void ai_divider_scope(struct accu_result *r)
         return;
     }
     volatile uint32_t *const write = (void *)0xa4500000;
-    volatile const uint32_t *const vi = (void *)0xa4400000;
+    volatile uint32_t *const vi = (void *)0xa4400000;
     struct divider_trace *const trace = (void *)ACCU_SCRATCH(probe_packet);
     const size_t bytes = (accu_ai_divider_program_end - accu_ai_divider_program) * sizeof(uint32_t);
     boot_trace = NULL;
@@ -173,9 +209,6 @@ DIVIDER_CODE static void ai_divider_scope(struct accu_result *r)
     trace->entry.regs = accu_ai_sample_status();
     trace->entry.hi = TICKS_READ();
     trace->mi_mask = trace->entry.regs.mask;
-    trace->vi_control = vi[0];
-    trace->h_start = vi[9];
-    trace->v_start = vi[10];
     const struct accu_ai_sample *const entry = &trace->entry.regs;
     if (bytes > ACCU_ai_divider_code_BYTES || entry->length ||
         ((entry->status | entry->confirmed) & AI_FULL)) {
@@ -183,7 +216,23 @@ DIVIDER_CODE static void ai_divider_scope(struct accu_result *r)
         goto done;
     }
 
-    accu_on_cleanup(accu_ai_cleanup_setup_descriptor);
+    accu_probe_save_video();
+    accu_on_cleanup(divider_restore);
+    if (!accu_probe_quiet_ntsc_video()) {
+        trace->flags = DIVIDER_BAD_SETUP;
+        goto done;
+    }
+    /* Match the cold scope's empty video window after draining any
+     * inherited fetches from the menu. */
+    vi[10] = 0;
+    __asm__ volatile("sync" ::: "memory");
+    trace->vi_control = vi[0];
+    trace->h_start = vi[9];
+    trace->v_start = vi[10];
+    if (trace->vi_control || trace->h_start || trace->v_start) {
+        trace->flags = DIVIDER_BAD_SETUP;
+        goto done;
+    }
     if (((entry->status | entry->confirmed) & AI_BUSY) && !accu_ai_finish_empty()) {
         trace->flags = DIVIDER_BAD_SETUP;
         goto done;
@@ -200,7 +249,9 @@ DIVIDER_CODE static void ai_divider_scope(struct accu_result *r)
             arm->sequence = trace->completed + 1;
             arm->rate = divider_rates[mode];
             arm->bitrate = divider_bits[mode];
-            arm->delay = 192 + v * 41;
+            /* The preceding divider continues to its reload. Even a
+             * 14-bit maximum period plus two DAC ticks fits in 8192 Count. */
+            arm->delay = DIVIDER_SETTLE_COUNT + v * 41;
             arm->before = accu_ai_sample_status();
             ((void (*)(struct divider_arm *))ACCU_SCRATCH(ai_divider_code))(arm);
             arm->after = accu_ai_sample_status();

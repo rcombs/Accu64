@@ -121,6 +121,10 @@ void accu_ai_stage_setup_descriptor(unsigned length)
 {
     ai[AI_CONTROL] = 0;
     ai[AI_STATUS] = 0;
+    /* Keep the diagnostic's divider programmed even on first use after
+     * startup, when the audio clock has not played a buffer yet. */
+    ai[AI_RATE] = 1520;
+    ai[AI_BITRATE] = 15;
     prepare_silence(0x2200);
     queue(0, length);
     __asm__ volatile("sync" ::: "memory");
