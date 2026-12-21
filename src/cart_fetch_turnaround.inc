@@ -1,0 +1,347 @@
+#include "cart_fetch_turnaround_layout.h"
+
+enum {
+    FST_ID = 2511, FST_MAGIC = 0x46535431, /* FST1 */
+    FST_BODY_COUNT = 6, FST_DMEM_ARMS = 10, FST_CELLS = FST_DMEM_ARMS + FST_BODY_COUNT,
+    FST_WORDS = FST_SLOTS * 2 + 2 * CPW_GUARDS, FST_ROWS = PASSES * CPW_PHASES * FST_CELLS,
+    FST_PI_BUSY_ERROR = 7,
+};
+enum { FST_DMEM, FST_RDRAM };
+enum { FST_NOP1, FST_SW1, FST_SD1, FST_NOP8, FST_SW8, FST_SD8, FST_DELAY, FST_EARLY2, FST_EARLY4, FST_EARLY8 };
+
+struct fst_arm {
+    uint8_t body, slots, width;
+    int8_t lead;
+};
+static const struct fst_arm fst_arms[FST_DMEM_ARMS] = {
+    [FST_NOP1] = {FST_NOP1, 1, 0, -1}, [FST_SW1] = {FST_SW1, 1, 4, -1},
+    [FST_SD1] = {FST_SD1, 1, 8, -1}, [FST_NOP8] = {FST_NOP8, 8, 0, -1},
+    [FST_SW8] = {FST_SW8, 8, 4, -1}, [FST_SD8] = {FST_SD8, 8, 8, -1},
+    [FST_DELAY] = {FST_NOP1, 1, 4, 0}, [FST_EARLY2] = {FST_NOP1, 1, 4, 2},
+    [FST_EARLY4] = {FST_NOP1, 1, 4, 4}, [FST_EARLY8] = {FST_NOP1, 1, 4, 8},
+};
+
+struct fst_row {
+    uint32_t visit, cell, flags, mi_before, mi_after, pi_before, pi_after;
+    struct cpw_work work;
+    uint32_t settled[FST_WORDS];
+};
+struct fst_packet {
+    uint32_t magic, version, stride, expected, complete, flags, elapsed, profile;
+    uint32_t runner, jump, dmem, ram, rom_offset, rom_stride, body_bytes, age;
+    struct accu_cart_identity cart;
+    uint32_t qualified, timing[2][8];
+    struct mpt_state before, after;
+    uint32_t video_saved[14], video_live[14], video_restored[14];
+    uint32_t saved[2][FST_WORDS], restored[2][FST_WORDS];
+    struct fst_row rows[FST_ROWS];
+};
+#define FST_REPORT (*(struct fst_packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(sizeof(struct fst_row) == 184 && offsetof(struct fst_packet, rows) == 736 &&
+               sizeof FST_REPORT <= ACCU_probe_packet_BYTES, "FST1 packet layout");
+_Static_assert(!(PSW_RAM & 7) && !(CPW_DMEM & 7) &&
+               (CPW_DMEM & 0xfff) + FST_SLOTS * 8 + CPW_GUARDS * 4 <= 0x1000,
+               "FST1 aligned guarded store slots");
+_Static_assert(CPW_BODY_BYTES <= FST_ROM_COPY && FST_ROM_STRIDE % FST_ROM_PAGE == 0,
+               "FST1 ROM replicas preserve page alignment across bodies");
+
+extern const uint32_t fst_runner[], fst_runner_end[], fst_jump[], fst_ingress_sw[];
+extern const uint32_t fst_blocks[], fst_blocks_end[];
+
+static volatile uint32_t *fst_sink(unsigned target)
+{
+    return (void *)(uintptr_t)(target == FST_DMEM ? CPW_DMEM : PSW_RAM);
+}
+
+static void fst_install(const struct fst_arm *arm, unsigned bytes)
+{
+    uint32_t image[ACCU_cop1_zero_code_BYTES / 4];
+    memcpy(image, fst_runner, bytes);
+    /* All variants install at the same PC. Lead zero is the delay slot.
+       The other positions count instructions back from JALR. */
+    if (arm->lead >= 0)
+        image[fst_jump - fst_runner + (arm->lead ? -arm->lead : 1)] = *fst_ingress_sw;
+    accu_install_code((void *)CPW_CODE, image, bytes);
+}
+
+static uint32_t fst_word(const struct fst_arm *arm, unsigned target, unsigned i)
+{
+    if (i < CPW_GUARDS)
+        return cpw_seed(i);
+    const unsigned slot = (i - CPW_GUARDS) / 2;
+    if (!arm->width || slot >= FST_SLOTS || slot < FST_SLOTS - arm->slots)
+        return cpw_seed(i);
+    if ((i - CPW_GUARDS) & 1)
+        return target == FST_RDRAM && arm->width == 8 ? CPW_VALUE : cpw_seed(i);
+    /* PSW1 (#2470) checks that aligned DMEM SD publishes its high word.
+       RDRAM records both words. SW uses the same aligned upper address. */
+    return arm->width == 8 ? FST_HIGH : CPW_VALUE;
+}
+
+static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned target,
+                      uintptr_t entry, unsigned phase)
+{
+    volatile uint32_t *const sink = fst_sink(target);
+    volatile uint32_t *const guarded = sink - CPW_GUARDS;
+    for (unsigned i = 0; i < FST_WORDS; ++i)
+        guarded[i] = cpw_seed(i);
+    r->mi_before = *pending;
+    r->pi_before = *PI_STATUS;
+    CPW_LIVE = (struct cpw_work){.target = (uintptr_t)sink, .entry = entry, .phase = phase};
+    ((void (*)(struct cpw_work *))CPW_CODE)(&CPW_LIVE);
+    r->work = CPW_LIVE;
+    r->mi_after = *pending;
+    r->pi_after = *PI_STATUS;
+    for (unsigned i = 0; i < FST_WORDS; ++i) {
+        r->settled[i] = guarded[i];
+        if (r->settled[i] != fst_word(arm, target, i))
+            r->flags |= BAD_SAMPLE;
+    }
+
+    const struct cpw_work *const w = &r->work;
+    const uint32_t *const c = w->count;
+    const uint32_t half = c[1] - c[0] - 1;
+    if (half > 1 || c[2] - c[0] != 4 || 2 * (c[2] % 3) + half != phase ||
+        c[6] - c[2] > 4096 || c[3] - c[2] > 1024 || c[4] - c[3] > 2048 ||
+        c[5] - c[4] > 1024 || c[7] - c[5] > 256 || c[6] - c[7] > 1024 ||
+        w->marker != FST_COOKIE + arm->body || w->loaded != fst_word(arm, target, CPW_GUARDS + FST_SLOTS * 2 - 2))
+        r->flags |= BAD_SAMPLE;
+    const uint32_t age = c[2] - w->ri[1];
+    if ((w->ri[2] & 0x30000) != 0x30000 || w->ri[1] - w->ri[0] > 128 ||
+        age < VWT_AGE || age > VWT_AGE + 96)
+        r->flags |= MPT_BAD_RI;
+    if (r->mi_before != r->mi_after || r->pi_before != r->pi_after || (r->pi_before & FST_PI_BUSY_ERROR))
+        r->flags |= BAD_IRQ;
+}
+
+static void fst_restore(void)
+{
+    const struct fst_packet *const p = &FST_REPORT;
+    for (unsigned target = 0; target < 2; ++target) {
+        volatile uint32_t *const dst = fst_sink(target) - CPW_GUARDS;
+        for (unsigned i = 0; i < FST_WORDS; ++i)
+            dst[i] = p->saved[target][i];
+    }
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < 14; ++i)
+        if (i != 4 && vi[i] != p->video_saved[i])
+            vi[i] = p->video_saved[i];
+    vi[0] = p->video_saved[0];
+    __asm__ volatile("sync" ::: "memory");
+}
+
+enum { FST_ENTRY, FST_ISSUE, FST_ORDERED, FST_CALLER, FST_WINDOWS };
+
+static int32_t fst_span(const struct fst_row *r, unsigned window)
+{
+    const uint32_t *const c = r->work.count;
+    static const uint8_t openings[] = {2, 3, 4, 2};
+    static const uint8_t closes[] = {3, 4, 5, 6};
+    return (int32_t)(c[closes[window]] - c[openings[window]]);
+}
+
+static void fst_contrast(struct accu_result *result, struct fst_packet *p,
+                         const struct fst_row *r, const struct fst_row *base, unsigned window,
+                         struct cpw_band bounds)
+{
+    if (!base || r->work.ri[2] != base->work.ri[2] ||
+        r->work.count[2] - r->work.ri[1] > base->work.count[2] - base->work.ri[0] ||
+        base->work.count[2] - base->work.ri[1] > r->work.count[2] - r->work.ri[0]) {
+        p->flags |= BAD_FIT;
+        return;
+    }
+    accu_timing_check(result, fst_span(r, window) - fst_span(base, window), bounds.lo, bounds.hi);
+}
+
+static void fst_score(struct accu_result *result, struct fst_packet *p)
+{
+    /* Standalone SC64 apertures. Count rounds the half-rate timestamps
+       independently (§6.3.3). Use the matching visits for signed cuts. */
+    static const struct cpw_band absolute[FST_CELLS][FST_WINDOWS] = {
+        {{327,328}, {216,216}, {337,338}, {990,991}},
+        {{327,328}, {218,218}, {338,339}, {993,994}},
+        {{327,328}, {218,218}, {338,339}, {993,994}},
+        {{327,328}, {972,972}, {337,338}, {1746,1747}},
+        {{327,328}, {984,985}, {338,339}, {1759,1761}},
+        {{327,328}, {984,985}, {338,339}, {1759,1761}},
+        {{329,330}, {215,216}, {337,338}, {991,993}},
+        {{328,330}, {216,216}, {337,338}, {991,993}},
+        {{327,329}, {216,216}, {337,338}, {990,992}},
+        {{327,328}, {216,216}, {337,338}, {990,991}},
+        {{327,328}, {216,216}, {343,344}, {996,997}},
+        {{327,328}, {225,225}, {340,341}, {1002,1003}},
+        {{327,328}, {225,226}, {340,341}, {1002,1003}},
+        {{327,328}, {972,972}, {343,344}, {1752,1753}},
+        {{327,328}, {1013,1013}, {340,341}, {1789,1791}},
+        {{327,328}, {1023,1023}, {340,341}, {1800,1801}},
+    };
+    /* Issue and complete caller excess over the matched same-length sham.
+       For the ingress cuts the first metric uses caller-to-ROM entry. */
+    static const struct cpw_band excess[FST_CELLS][2] = {
+        [FST_SW1] = {{2, 2}, {3, 3}}, [FST_SD1] = {{2, 2}, {3, 3}},
+        [FST_SW8] = {{12, 13}, {13, 14}}, [FST_SD8] = {{12, 13}, {13, 14}},
+        [FST_DELAY] = {{2, 2}, {1, 2}}, [FST_EARLY2] = {{1, 2}, {1, 2}},
+        [FST_EARLY4] = {{0, 2}, {0, 2}}, [FST_EARLY8] = {{0, 0}, {0, 0}},
+        [FST_DMEM_ARMS + FST_SW1] = {{9, 9}, {6, 6}},
+        [FST_DMEM_ARMS + FST_SD1] = {{9, 10}, {6, 6}},
+        [FST_DMEM_ARMS + FST_SW8] = {{41, 41}, {37, 38}},
+        [FST_DMEM_ARMS + FST_SD8] = {{51, 51}, {48, 48}},
+    };
+    const struct fst_row *cells[PASSES][CPW_PHASES][FST_CELLS] = {0};
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct fst_row *const r = &p->rows[i];
+        cells[r->visit][r->work.phase][r->cell] = r;
+    }
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct fst_row *const r = &p->rows[i];
+        const unsigned group = r->cell >= FST_DMEM_ARMS ? FST_DMEM_ARMS : 0;
+        const unsigned arm = r->cell - group;
+        const struct fst_row *const *const cohort = cells[r->visit][r->work.phase];
+        const unsigned sham = group + (fst_arms[arm].slots == 8 ? FST_NOP8 : FST_NOP1);
+        for (unsigned w = 0; w < FST_WINDOWS; ++w) {
+            const struct cpw_band band = absolute[r->cell][w];
+            accu_timing_check(result, fst_span(r, w), band.lo, band.hi);
+        }
+        if (r->cell != sham) {
+            const unsigned first = arm >= FST_BODY_COUNT ? FST_ENTRY : FST_ISSUE;
+            fst_contrast(result, p, r, cohort[sham], first, excess[r->cell][0]);
+            fst_contrast(result, p, r, cohort[sham], FST_CALLER, excess[r->cell][1]);
+        }
+        if (arm == FST_SD8) {
+            const struct cpw_band width_issue = group ? (struct cpw_band){10, 10} : (struct cpw_band){0, 0};
+            const struct cpw_band width_caller = group ? (struct cpw_band){10, 11} : (struct cpw_band){0, 0};
+            fst_contrast(result, p, r, cohort[group + FST_SW8], FST_ISSUE, width_issue);
+            fst_contrast(result, p, r, cohort[group + FST_SW8], FST_CALLER, width_caller);
+        }
+    }
+    if (p->flags)
+        accu_exact(result, p->flags, 0);
+}
+
+static void fst_capture(struct accu_result *result)
+{
+    struct fst_packet *const p = &FST_REPORT;
+    p->elapsed = TICKS_READ() - p->elapsed;
+    mpt_state(&p->after);
+    cpw_pi_timing(p->timing[1]);
+    if (p->before.pi != p->after.pi || p->before.mi != p->after.mi ||
+        p->before.mask != p->after.mask || p->before.cause != p->after.cause ||
+        memcmp(p->timing[0], p->timing[1], sizeof p->timing[0]))
+        p->flags |= BAD_RESTORE;
+    for (unsigned target = 0; target < 2; ++target) {
+        const volatile uint32_t *const dst = fst_sink(target) - CPW_GUARDS;
+        for (unsigned i = 0; i < FST_WORDS; ++i) {
+            p->restored[target][i] = dst[i];
+            if (p->restored[target][i] != p->saved[target][i])
+                p->flags |= BAD_RESTORE;
+        }
+    }
+    for (unsigned i = 0; i < 14; ++i) {
+        p->video_restored[i] = vi[i];
+        if (i != 4 && p->video_restored[i] != p->video_saved[i])
+            p->flags |= BAD_RESTORE;
+    }
+    if (p->complete != p->expected)
+        p->flags |= BAD_SETUP;
+    if (result->kind != ACCU_FAULT) {
+        accu_exact(result, p->flags, 0);
+        if (!p->flags && p->qualified)
+            fst_score(result, p);
+    }
+    accu_probe_capture(FST_ID, p, offsetof(struct fst_packet, rows) + p->complete * sizeof(struct fst_row));
+}
+
+static bool fst_rom_matches(uintptr_t cart, unsigned bias)
+{
+    for (unsigned block = 0; block < FST_BODY_COUNT; ++block) {
+        const unsigned offset = block * FST_ROM_STRIDE;
+        const volatile uint32_t *const rom = (void *)(cart + offset);
+        for (unsigned i = 0; i < CPW_BODY_BYTES / 4; ++i)
+            if (rom[i] != fst_blocks[(bias + offset) / 4 + i])
+                return false;
+    }
+    return true;
+}
+
+static void fst_test(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
+    struct fst_packet *const p = &FST_REPORT;
+    const unsigned bytes = 4 * (fst_runner_end - fst_runner);
+    const uint32_t cart = accu_overlay_rom_span(fst_blocks, 4 * (fst_blocks_end - fst_blocks));
+    *p = (struct fst_packet){
+        .magic = FST_MAGIC, .version = 1, .stride = sizeof(struct fst_row), .expected = FST_ROWS,
+        .elapsed = TICKS_READ(), .profile = accu_test_argument(), .cart = *accu_boot_cart_identity(),
+        .runner = CPW_CODE, .jump = CPW_CODE + 4 * (fst_jump - fst_runner), .dmem = CPW_DMEM, .ram = PSW_RAM,
+        .rom_stride = FST_ROM_STRIDE, .body_bytes = CPW_BODY_BYTES,
+        .age = VWT_AGE,
+    };
+    unsigned bias = 0;
+    while (bias < FST_ROM_STRIDE && ((cart + bias) & (FST_ROM_PAGE - 1)))
+        bias += FST_ROM_COPY;
+    p->rom_offset = cart ? cart - CPW_PHYS_ROM + bias : 0;
+    const uintptr_t rom = CPW_ROM_BASE + p->rom_offset;
+    mpt_state(&p->before);
+    /* The completed USB transfer may leave MI.PI pending. Preserve that
+       latch with CPU interrupts masked and require PI idle throughout. */
+    if (!quiet() || (p->before.pi & FST_PI_BUSY_ERROR) || !(*vrc_refresh & VRC_REFRESH_ENABLE) ||
+        !cart || bias == FST_ROM_STRIDE || bytes > ACCU_cop1_zero_code_BYTES || !fst_rom_matches(rom, bias)) {
+        p->flags = BAD_SETUP;
+        p->elapsed = TICKS_READ() - p->elapsed;
+        accu_exact(result, p->flags, 0);
+        accu_probe_capture(FST_ID, p, offsetof(struct fst_packet, rows));
+        return;
+    }
+    cpw_pi_timing(p->timing[0]);
+    static const uint32_t dom1[] = {0x40, 0x12, 7, 3};
+    p->qualified = p->cart.signature == 0x53437632u && p->cart.firmware_version == 0x00020014u &&
+                   p->cart.firmware_revision == 2 && !memcmp(p->timing[0], dom1, sizeof dom1);
+    data_cache_hit_writeback_invalidate(CachedAddr((void *)(PSW_RAM - CPW_GUARDS * 4)), FST_WORDS * 4);
+    for (unsigned i = 0; i < 14; ++i)
+        p->video_saved[i] = vi[i];
+    for (unsigned target = 0; target < 2; ++target) {
+        const volatile uint32_t *const src = fst_sink(target) - CPW_GUARDS;
+        for (unsigned i = 0; i < FST_WORDS; ++i)
+            p->saved[target][i] = src[i];
+    }
+    accu_on_cleanup(fst_restore);
+    accu_after_cleanup(fst_capture);
+    accu_vi_stop_scanout();
+    for (unsigned i = 2; i < 14; ++i)
+        if (i != 4)
+            vi[i] = i == 10 ? EMPTY : vwt_video[i];
+    if (!accu_vi_start_scanout(VWT_PREPARED, 0, EMPTY) || *pending != p->before.mi) {
+        p->flags |= BAD_SETUP;
+        return;
+    }
+    for (unsigned i = 0; i < 14; ++i)
+        p->video_live[i] = vi[i];
+
+    for (unsigned visit = 0; visit < PASSES; ++visit) {
+        const bool reverse = visit ^ p->profile;
+        for (unsigned i = 0; i < FST_CELLS; ++i) {
+            const unsigned cell = reverse ? FST_CELLS - 1 - i : i;
+            const bool ram = cell >= FST_DMEM_ARMS;
+            const struct fst_arm *const arm = &fst_arms[ram ? cell - FST_DMEM_ARMS : cell];
+            fst_install(arm, bytes);
+            const uintptr_t entry = rom + FST_ROM_STRIDE * arm->body;
+            for (unsigned j = 0; j < CPW_PHASES; ++j) {
+                const unsigned phase = reverse ? CPW_PHASES - 1 - j : j;
+                struct fst_row *const r = &p->rows[p->complete++];
+                *r = (struct fst_row){.visit = visit, .cell = cell};
+                fst_visit(r, arm, ram, entry, phase);
+                p->flags |= r->flags;
+            }
+        }
+    }
+    if (!quiet())
+        p->flags |= BAD_SETUP;
+}
+
+static const struct accu_parameter_range fst_ranges[] = {{1, 1, 1, "Reverse-first reciprocal phase sweep"}};
+static const struct accu_parameters fst_parameters = {.ranges = fst_ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_2511 = {.parameters = &fst_parameters};

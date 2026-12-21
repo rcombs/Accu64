@@ -405,6 +405,7 @@ done:
 #include "vi_posted_ifetch.inc"
 #include "posted_store_widths.inc"
 #include "cart_issuer_posting.inc"
+#include "cart_fetch_turnaround.inc"
 
 static void run(struct accu_result *result)
 {
@@ -437,5 +438,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2470},
     {CPW_ID, "cpu.cart-issuer-posted-words (Count)", cart_issuer_posting,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2471},
+    {FST_ID, "cpu.cart-fetch-store-turnaround (Count)", fst_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2511},
     {0},
 };

@@ -1,4 +1,5 @@
 #include "cart_issuer_posting_layout.h"
+#include "cart_fetch_turnaround_layout.h"
 #include "count_phase_gate.inc"
 
     .set push
@@ -8,7 +9,8 @@
     .balign 32
     .globl cpw_runner, cpw_runner_end
 
-cpw_runner:
+    .macro cpw_caller name,end,ingress=0
+\name:
     addiu   $sp,$sp,-16
     sd      $s0,0($sp)
     sd      $ra,8($sp)
@@ -17,7 +19,7 @@ cpw_runner:
     lw      $a0,CPW_TARGET($s0)
     lw      $a3,CPW_PHASE($s0)
     li      $t0,CPW_CODE
-    addiu   $t1,$t0,cpw_runner_end-cpw_runner
+    addiu   $t1,$t0,\end-\name
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -56,20 +58,38 @@ cpw_runner:
     sw      $t3,CPW_RI+4($s0)
     sw      $t6,CPW_RI+8($s0)
 6:  addiu   $t3,$t3,VWT_AGE
+    .if \ingress
+    li      $t2,FST_HIGH
+    dsll32  $t2,$t2,0
+    li      $t8,CPW_VALUE
+    or      $t2,$t2,$t8
+    .else
     li      $t2,CPW_VALUE
+    .endif
 7:  mfc0    $t8,$9
     subu    $t8,$t8,$t3
     bltz    $t8,7b
      nop
+    .if \ingress
+    /* Finish a pending Count rollover before the raw modulo-six gate. */
+    mfc0    $t8,$9
+    sltiu   $t8,$t8,-64
+    bnez    $t8,9f
+     nop
+8:  mfc0    $t8,$9
+    bltz    $t8,8b
+     nop
+9:
+    .endif
     li      $t9,CPW_CODE
-    addiu   $t9,$t9,.Lcpw_phase-cpw_runner+20
+    addiu   $t9,$t9,.Lcpw_phase\@-\name+20
     accu_count_phase_jump
-.Lcpw_phase:
+.Lcpw_phase\@:
     .space 20,0
-    b       .Lcpw_call
+    b       .Lcpw_call\@
      nop
     .balign 32
-.Lcpw_call:
+.Lcpw_call\@:
     mfc0    $t0,$9
     nop
     nop
@@ -79,6 +99,12 @@ cpw_runner:
     nop
     nop
     mfc0    $t3,$9
+    .if \ingress
+    .rept 8
+    nop
+    .endr
+fst_jump:
+    .endif
     jalr    $a1
      nop
     mfc0    $t7,$9
@@ -101,7 +127,10 @@ cpw_runner:
     jr      $ra
      addiu  $sp,$sp,16
     .balign 32
-cpw_runner_end:
+\end:
+    .endm
+
+    cpw_caller cpw_runner,cpw_runner_end
 
     /* The loaded overlay maps these exact bytes back to a read-only ROM
        span. Each replica has the same low ROM address bits and uses only
@@ -141,4 +170,56 @@ cpw_blocks:
     cpw_block .Lsw8,8,1
     .balign CPW_ROM_STRIDE
 cpw_blocks_end:
+
+    .globl fst_runner, fst_runner_end, fst_jump, fst_ingress_sw
+    cpw_caller fst_runner,fst_runner_end,1
+fst_ingress_sw:
+    sw      $t2,FST_LAST($a0)
+
+    /* VR4300 UM §§12.6.3–4. SW has one data cycle and aligned SD
+       has two. EOK can extend the request. Keep the ordered LW on
+       the upper word of the last aligned slot for every body. */
+    .macro fst_copy slots,width,id
+.Lfst_block\@:
+    mfc0    $t4,$9
+    .set fst_offset,(FST_SLOTS-\slots)*8
+    .rept \slots
+    .if \width == 4
+    sw      $t2,fst_offset($a0)
+    .elseif \width == 8
+    sd      $t2,fst_offset($a0)
+    .else
+    nop
+    .endif
+    .set fst_offset,fst_offset+8
+    .endr
+    mfc0    $t5,$9
+    lw      $v0,FST_LAST($a0)
+    or      $v0,$v0,$zero
+    mfc0    $t6,$9
+    mfc0    $t8,$9
+    jr      $ra
+     ori    $t9,$zero,FST_COOKIE+\id
+    /* The packer aligns overlays to 16 bytes. Stepping by 80 gives
+       exactly one page-aligned entry for every possible pack offset. */
+    .org .Lfst_block\@+FST_ROM_COPY
+    .endm
+
+    .macro fst_block slots,width,id
+    .rept FST_ROM_COPIES
+    fst_copy \slots,\width,\id
+    .endr
+    .endm
+
+    .globl fst_blocks, fst_blocks_end
+    .balign CPW_ROM_STRIDE
+fst_blocks:
+    fst_block 1,0,0
+    fst_block 1,4,1
+    fst_block 1,8,2
+    fst_block 8,0,3
+    fst_block 8,4,4
+    fst_block 8,8,5
+    .balign CPW_ROM_STRIDE
+fst_blocks_end:
     .set pop
