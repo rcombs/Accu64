@@ -513,6 +513,72 @@ comparisons. The discovery archive is indexed by SHA-256
 
 [Fixture and decoder](../memory-map.md#absent-rdram-load-and-mode-timing-from-sp-dmem)
 
+### SAM1 MI gate and local store timing
+
+Parameter 9 isolates the two MI_INIT_MODE stores from the
+ordinary data path. The original MI pair matches the prior
+all-local arm. Replacing the two gate writes with ordinary
+DMEM stores increases Count from both issuer locations.
+
+With the cached issuer the MI pair adds approximately
+288 Count for 128 commands compared with the register-only
+shams. At the NTSC clock ratio this corresponds to about three
+RCP clocks of marginal loop time per command. The DMEM pair
+adds approximately seven RCP clocks per store on the same
+cached path. With the DMEM issuer, instruction fetch and the
+interleaved local accesses leave the MI pair within a few Count
+of the shams. These numbers characterize the fixed instruction
+stream. A continuous train of unspaced MI writes would need its
+own measurement.
+
+The ROM scores the absolute loop intervals below, each through-SYNC
+tail, and signed differences within each order. The tail is 60 Count
+for DMEM and 2 Count for cached code, so the through-SYNC contrasts
+match the elapsed contrasts. An unaligned qualification run exposed
+small shifts in the DMEM-store and cached no-store intervals. Keeping
+the rising RI BANK edge and selecting leads of 384 and 1,792 Count
+bounded the opening at both phases. The elapsed loop still varied by
+a few Count on visits with the same lead and opening bracket. The ROM
+checks each visit against narrow bands that account for that residual.
+
+| Issuer | MI pair | DMEM pair | No store | MI minus no store | DMEM minus no store | MI minus DMEM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| DMEM | 17,705–17,718 | 17,896–17,916 | 17,705–17,718 | −9…+9 | +178…+211 | −211…−178 |
+| Cached | 3,490–3,500 | 3,868–3,877 | 3,202–3,212 | +282…+296 | +657…+676 | −386…−369 |
+
+The requested ares `0a5fcfe4` and Mupen64Plus `011f42a1`
+bundles pass the functional witnesses and fail the timing row.
+Ares and Mupen64Plus put the two cached-issuer store pairs
+within one Count of each other. Their cached MI excess over
+the register-only sham is 665–667
+Count, compared with about 288 on hardware. The DMEM issuer
+shows the same missing difference between the store types.
+Both original SAM1 selectors were replayed on both bundles
+and reproduced the archived baseline counts.
+
+Two original-console cold boots each passed all 24 arms at
+both launch leads. The unselected ROM also passed warm menu
+dispatch in 67.572 ms. In the two scored cold packets the MI
+pair added −1…0 Count over the register-only shams in the
+DMEM issuer and +288…+289 in the cached issuer. The DMEM pair
+added +189…+196 and +666…+669 respectively. The actual opening
+followed the selected lead by 349–350 Count for the DMEM
+issuer and 134–135 for the cached issuer.
+
+The unparameterized SAL2 selector and SAM1 parameters 1 and 5
+passed their existing guest checks. The retained elapsed Count
+for the absent-load arm differed from the earlier scope captures
+by +38 for DMEM and +26 for cached. The all-local arm differed
+by +1 at each issuer. These legacy contrasts are observations.
+
+The archive is indexed by release ROM SHA-256
+`39d66d92155c0e4b5a3dc13d4219b88c194eac715a5459740713b4f03db23c88`.
+The parameter-9 scope ROM SHA-256 is
+`fe777b6e32aa5f573d390d3af4d18b47f368cc55755c2350b5bccc1240aaf800`.
+The scored cold packet hashes are
+`714ad12b87b71ccfb29cc81c90d351f5fc15a5fbfa916d9ab670af8dc4fb5241`
+and `82bb37cfeacfebf21f6d658a5bfbb78a6dd3ca47a8bcef365f4e0936d22390e3`.
+
 ## Uncached RDRAM opcode timing within a VI line
 
 Two independent direct SummerCart64 cold boots ran ROM
