@@ -391,6 +391,44 @@ python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
 
 [Original-console qualification](qualification/timing-state.md#fst1-store-width-and-cartridge-fetch-handoff)
 
+### FSP1 store position during cartridge fetch
+
+**#2514 FSP1** extends the eight-slot RDRAM arm of
+[FST1](#fst1-store-width-and-cartridge-fetch-handoff). The cartridge
+copies share a 512-byte page offset and a 64-byte instruction footprint.
+They use FST1's fixed warmed caller, RI BANK opening, six CPU phases,
+ordered LW at body offset +40, and JR at +56. Both orders retain the
+full guarded range, saved and restored VI state, and PI/MI status.
+
+For SW and aligned SD, the isolated store occupies either slot 0 or
+slot 7 and targets the same address, physical `0x1b0a38`. The two-store
+arms place it at slots 0 and 7 or slots 6 and 7 and use the same two
+addresses in the same order, `0x1b0a30` then `0x1b0a38`. The full SW
+and SD controls retain FST1's eight different addresses. Every visit
+checks both halves of each doubleword and the surrounding guard. The
+LW remains an ordered dependency on the upper word of the last address.
+
+The second NOP control swaps the first Count stamp with the next
+instruction. Its other Count stamps, ordered LW and return offsets
+stay fixed. This measures how one uncached opcode fetch divides the
+entry and issue intervals. The intervals include opcode fetches and
+the CPU-visible cost of the stores. SysAD uses one SW data cycle and
+two aligned SD data cycles after the address phase.
+[VR4300 User's Manual §§12.6.3–4 and 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=309)
+
+Default runs both reciprocal orders for all six phases. Parameter 1
+starts in reverse. On the same qualified SummerCart64 configuration
+as FST1 the ROM scores absolute entry, issue, ordered-load and full
+call spans, as well as signed comparisons to the matched NOP control
+and between positions and widths.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 fsp1.z64 2514 1
+python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#fsp1-store-position-during-cartridge-fetch)
+
 ## I-cache collision at a helper return
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
