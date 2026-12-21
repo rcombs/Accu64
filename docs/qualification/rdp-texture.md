@@ -392,6 +392,23 @@ four passes use programmed ages of 1,024, 512, 1,024 and 1,536
 Count. Packet version 4 records the edge and opening. The cursor
 and terminal reference bounds are unchanged.
 
+### Final reverse launch at 896 Count
+
+The first SAL1 warm landing gate observed +2,520 unread bytes at
+the third 3,200-byte PipeSync cut, against the exact +2,544-byte
+reference. Both arms opened at 1,282 Count after the falling BANK
+observation. The passing controls opened at the same age and sampled
+CURRENT in an overlapping aperture. The repeated arm advanced
+three more qwords at that cut. The other cuts, terminal IRQ and
+data checks passed.
+
+The revised last reverse arm launches at 896 Count with the same
+copied observer, cursor cuts and reference bounds. A direct cold scope
+passed all 32 visits. A separate phase scout passed the last reverse
+arm at 960 Count and exposed a separate 2 KiB check at 832 Count in
+the earlier reverse pass. That earlier pass uses its existing 512-Count
+launch age in the landing ROM.
+
 ### Two-upload END spacing
 
 Two independent direct SummerCart64 NTSC boots of ROM

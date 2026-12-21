@@ -13,8 +13,8 @@ import check_rdp_load_pipe as pipe
 class LoadPipeVisits(unittest.TestCase):
     def setUp(self):
         self.reference = json.loads((ROOT / "tests/rdp_load_pipe/timing-reference-v4.json").read_text())
-        self.data = dict(version=5, passes=[])
-        for age in pipe.STREAM_REFRESH_AGES[5]:
+        self.data = dict(version=6, passes=[])
+        for age in pipe.STREAM_REFRESH_AGES[self.data["version"]]:
             visit = {}
             for name, bounds in self.reference.items():
                 rows = {arm: dict(refresh_value=0x20000, refresh_edge=0xffffff00,

@@ -29,7 +29,11 @@ OFFERS = 17
 STEP = 384
 SYNC_TARGET = OFFERS * STEP + 32768
 CUTS = (128, 384, 768, 1536)
-STREAM_REFRESH_AGES = {4: (1024, 512, 1024, 1536), 5: (1024, 512, 1024, 1280)}
+STREAM_REFRESH_AGES = {
+    4: (1024, 512, 1024, 1536),
+    5: (1024, 512, 1024, 1280),
+    6: (1024, 512, 1024, 896),
+}
 MI_DP = 0x20
 GATES = (
     "repeated_minus_single",
@@ -98,7 +102,7 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     size = h[0] == 0x4c505a31
     pair = size or h[0] == 0x4c505032
-    row = PAIR_ROW if pair else PHASE_ROW if h[1] in (4, 5) else ROW
+    row = PAIR_ROW if pair else PHASE_ROW if h[1] in STREAM_REFRESH_AGES else ROW
     names = PAIR_PROFILES if pair else PROFILES
     if size:
         names = SIZE_PROFILES
@@ -106,7 +110,7 @@ def decode(raw):
     expected = body + GEOMETRY.size * len(names) if size else body
     if len(raw) != expected:
         raise ValueError(f"Expected {expected} bytes, got {len(raw)}")
-    versions = (1, 2) if pair else (1, 2, 3, 4, 5)
+    versions = (1, 2) if pair else (1, 2, 3, 4, 5, 6)
     if (h[0] not in (0x4c505631, 0x4c505032, 0x4c505a31) or h[1] not in versions or h[2] != 1
             or h[10:15] != (STEP, 3 * STEP + 32768 if pair else SYNC_TARGET,
                             len(names), len(ARMS), PASSES)):

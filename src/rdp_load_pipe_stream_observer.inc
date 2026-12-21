@@ -40,13 +40,12 @@ _Static_assert(FIRST == LOAD_PIPE_STREAM_STEP && STEP == LOAD_PIPE_STREAM_STEP &
 extern const uint32_t accu_rdp_load_pipe_stream_program[LOAD_PIPE_STREAM_CODE_BYTES / sizeof(uint32_t)];
 typedef bool stream_program_fn(struct trial *work, uint32_t start, uint32_t fine_begin, uint32_t refresh_age);
 
-/* The forward passes repeat the middle age. The reverse passes cover the
-   neighboring ages with the same END schedule and cursor read PCs.
-   At age 1536 the third 3200-byte PipeSync cut straddled a cursor
-   advance. Move the launch away from it, keeping the cut fixed. */
+/* The reverse passes use their own BANK ages with the same END
+   schedule and cursor read PCs. The third 3200-byte PipeSync cut
+   straddled a cursor advance at ages 1536 and 1280. */
 static unsigned stream_refresh_age(unsigned sequence)
 {
-    static const unsigned ages[PASSES] = {1024, 512, 1024, 1280};
+    static const unsigned ages[PASSES] = {1024, 512, 1024, 896};
     return ages[sequence ? (sequence - 1) / (PROFILES * ARMS) : 0];
 }
 

@@ -670,7 +670,7 @@ static void test(struct accu_result *result)
 #elif defined(LOAD_PIPE_PAIR)
     report.version = 2; /* Data cuts bracket CURRENT alone. */
 #elif defined(LOAD_PIPE_STREAM)
-    report.version = 5; /* Final reverse pass at BANK age 1280. */
+    report.version = 6; /* Final reverse pass at BANK age 896. */
 #else
     report.version = 3; /* Separate cursor cuts and completion polling. */
 #endif
