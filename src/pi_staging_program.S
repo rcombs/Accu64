@@ -473,3 +473,83 @@ pep_return:
     b       .
      nop
     .org pbr_dispatch + PEP_CODE_BYTES - PCS_CODE_BYTES
+
+#include "pi_rom_word_layout.h"
+
+    .balign 32
+    .globl prw_image, prw_end, prw_preread, prw_load, prw_slot, prw_use
+    .globl prw_read_word, prw_read_second, prw_consume, prw_read_status
+prw_image:
+    /* a0 = outputs, a1 = code base, a2 = second word, a3 = Count phase.
+       The leaf has no stack, calls, or memory writes through the late stamp. */
+    move    $t0,$a1
+    addiu   $t1,$a1,PRW_CODE_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    addiu   $t9,$a1,.Lprw_pad-prw_image+20
+    ori     $t0,$zero,PRW_SEED
+    ori     $a1,$zero,PRW_SEED
+    ori     $v1,$zero,PRW_SEED
+    lui     $v0,0xb000
+    lui     $t2,0xa460
+    mfc0    $t5,$9
+prw_preread:
+    nop
+    mfc0    $t8,$9
+    accu_count_phase_jump
+.Lprw_pad:
+    .rept 5
+    nop
+    .endr
+    b       .Lprw_open
+     nop
+.Lprw_open:
+    /* CP0 Count runs at half the CPU clock (VR4300 manual §6.3.3).
+       These stamps recover the CPU half and modulo-three Count phase. */
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t7,$9
+prw_load:
+    nop
+prw_slot:
+    nop
+    mfc0    $t9,$9
+    nop
+    nop
+    nop
+    nop
+prw_use:
+    nop
+    mfc0    $t2,$9
+    sw      $t3,PRW_OPEN0($a0)
+    sw      $t4,PRW_OPEN1($a0)
+    sw      $t7,PRW_OPEN2($a0)
+    sw      $t9,PRW_EARLY($a0)
+    sw      $t2,PRW_LATE($a0)
+    sw      $t5,PRW_PRE_OPEN($a0)
+    sw      $t8,PRW_PRE_CLOSE($a0)
+    sw      $v1,PRW_PRE_STATUS($a0)
+    sw      $t0,PRW_FIRST($a0)
+    sw      $a1,PRW_SECOND($a0)
+    jr      $ra
+     sw     $t1,PRW_USED($a0)
+    .org prw_image + PRW_CODE_BYTES
+prw_end:
+
+    /* Instructions patched into the reserved slots before warming. */
+prw_read_word:
+    lw      $t0,4($v0)
+prw_read_second:
+    lw      $a1,0($a2)
+prw_consume:
+    xori    $t1,$t0,PRW_SALT
+prw_read_status:
+    lw      $v1,16($t2)

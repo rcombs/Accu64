@@ -2,6 +2,7 @@
 #include "pi_staging_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "report.h"
 #include "rdram_fixtures.h"
 #include "rdp_vi.h"
 #include "scratch_code.h"
@@ -491,6 +492,7 @@ done:
 #include "pi_bulk_status_poll.inc"
 #include "pi_bulk_return_cadence.inc"
 #include "pi_mi_equal_period.inc"
+#include "pi_rom_word.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -508,5 +510,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2506),
     ACCU_EXPANSION_TEST(PEP_ID, "pi.mi-equal-period (Count)", pep_test,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2507),
+    {PRW_ID, "pi.idle-rom-word (Count)", prw_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2509},
     {0},
 };
