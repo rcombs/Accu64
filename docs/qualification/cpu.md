@@ -5679,3 +5679,57 @@ The `2498 2` scoped ROM SHA-256 is
 The original-console scoped packets are
 `b090c0a7ae09b68cb41d84a33fc1b60b484de3336e66f35a0742a2227423d446`
 and `3e03ba2faca1d69dd0533a6193ac3f8621a34a6c6749cfe5d6a35295928b4dd3`.
+
+## PDF1 posted pair before two refills
+
+[PDF1 (#2519)](../cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
+uses a fixed Count path under stopped NTSC VI with H_SYNC 2047 and
+refresh enabled. The reciprocal cold and compact Default runs hold
+the physical placements, instruction addresses and cache indices fixed.
+Each direct SummerCart64 boot passes all 576 visits and supplies
+528 paired comparisons with overlapping openings. The six Count
+residues at the two BANK ages open +416…+453 and +1056…+1092
+Count from the respective edge brackets. The final stamp triplet
+closes at most +1220 Count from the edge.
+
+The compact 96-visit Default row passes in 58.52 ms from USB
+dispatch to test end. PWI1 #2466 and DSC1 #2452 both pass their
+unchanged compact controls. Host checks ran 194 tests with ten
+optional skips.
+
+The signed interaction subtracts the treatment's warm increment
+from its cold increment within the same BANK age, Count phase and
+visit order. Values are CPU clocks for the enclosing interval.
+
+| Interaction | Direct SC64 | Ares | Mupen |
+| --- | ---: | ---: | ---: |
+| Posted pair × two cold lines, D hit, warm destination | +22…+24 | +23…+26 | +25…+27 |
+| Posted pair × cold entry, warm follower, D hit, warm destination | +22…+24 | +22…+25 | +25…+26 |
+| Dirty replacement × cold destination, two cold lines, zero posted stores | +24 | +7…+16 | +20…+21 |
+| Dirty replacement × cold destination, two cold lines, two posted stores | +24 | +12 | +20…+21 |
+
+On hardware the first comparison is +11…+12 Count by the redirect-slot
+stamp. The additional stall in the dirty replacement comparison is
+also present by that stamp. The destination witness follows it by
+one Count in every hardware visit. With a D hit and warm destination,
+the optional cold follower adds 43 CPU clocks with either number of
+posted stores. The timing establishes where the CPU observes each
+increment. The individual store and instruction grants remain open.
+
+Both native stacks complete all 576 functional visits on the exact
+argument-1 ROM. Their timing grades fail. The archived manifest and
+raw captures identify the exact binaries and hold the game diagnostic
+outside the calibration.
+
+The argument-1 ROM is
+`c46176cc61b51882228ceca3aec3c856748f5ea474988c8931cd261446e8dba0`.
+The argument-2 ROM is
+`a01fb8c46054f5c1f4864fa4a512ed162b017c9ea32bb80ead0cc4330d4028aa`.
+The physical packet SHA-256 values are
+`b9dd0c5a5d9c098cbb7e78e17d238f7c3814758fb2d81930d9586aaabaf8d650`
+and `582407c61dd118aa75bbd9efe3f3a53e91a0671a0d77ea6a53e91172198c32b7`.
+The addressed request revision is
+`5ed8e345b17b6a2f7e3b1fc5ccdd2f809eb053f9d8be9439489daa82e56bb968`.
+The ROMs, raw packets, native component receipts, and signed comparisons
+are in
+`Accu64Validation/runs/c46176cc61b51882228ceca3aec3c856748f5ea474988c8931cd261446e8dba0/`.
