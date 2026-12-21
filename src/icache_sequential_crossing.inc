@@ -5,6 +5,8 @@ enum {
     DSC_DISJOINT = IVP_NEAR + DSC_BODY_BYTES,
 };
 
+#include "icache_stopped_dirty.inc"
+
 enum { DSC_HIT, DSC_INVALID, DSC_CONFLICT, DSC_DEMANDS };
 enum { DSC_WARM, DSC_COLD };
 enum { DSC_CELLS = DSC_DEMANDS * DSC_FOLLOWERS,
@@ -266,6 +268,10 @@ static void dsc_test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+    if (accu_test_argument() == SDO_SCOPE) {
+        sdo_run(result);
+        return;
+    }
     const uint32_t start = TICKS_READ();
     const bool full = accu_test_argument() == DSC_FULL;
     struct dsc_packet *p = &DSC_PACKET;
@@ -333,6 +339,7 @@ finish:
 
 static const struct accu_parameter_range dsc_ranges[] = {
     {DSC_FULL, DSC_FULL, 1, "Sweep all six issue phases"},
+    {SDO_SCOPE, SDO_SCOPE, 1, "Stopped-VI dirty stores before a sequential refill"},
 };
 static const struct accu_parameters dsc_parameters = {
     .ranges = dsc_ranges, .range_count = sizeof dsc_ranges / sizeof *dsc_ranges,
