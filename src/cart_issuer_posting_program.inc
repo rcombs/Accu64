@@ -19,6 +19,9 @@
     lw      $a0,CPW_TARGET($s0)
     lw      $a3,CPW_PHASE($s0)
     li      $t0,CPW_CODE
+    .if \ingress
+fst_warm_limit:
+    .endif
     addiu   $t1,$t0,\end-\name
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -80,8 +83,13 @@
     bltz    $t8,8b
      nop
 9:
-    .endif
+fst_before_phase:
+    lui     $t9,CPW_CODE >> 16
+    ori     $t9,$t9,CPW_CODE & 0xffff
+fst_phase_resume:
+    .else
     li      $t9,CPW_CODE
+    .endif
     addiu   $t9,$t9,.Lcpw_phase\@-\name+20
     accu_count_phase_jump
 .Lcpw_phase\@:
@@ -172,9 +180,73 @@ cpw_blocks:
 cpw_blocks_end:
 
     .globl fst_runner, fst_runner_end, fst_jump, fst_ingress_sw
+    .globl fst_warm_limit, fst_before_phase, fst_phase_resume
     cpw_caller fst_runner,fst_runner_end,1
 fst_ingress_sw:
     sw      $t2,FST_LAST($a0)
+
+    /* Scoped wrapper preserves prime observations across the original
+       FST caller. Its stack accesses bracket the entire warmed path. */
+    .globl fpr_entry, fpr_prime, fpr_load, fpr_sham, fpr_end
+fpr_entry:
+    addiu   $sp,$sp,-64
+    sd      $ra,0($sp)
+    sd      $a0,8($sp)
+    sd      $s1,16($sp)
+    sd      $s2,24($sp)
+    sd      $s3,32($sp)
+    sd      $s4,40($sp)
+    sd      $s5,48($sp)
+    bal     fst_runner
+     nop
+    mfc0    $t1,$9
+    ld      $t0,8($sp)
+    sw      $s1,FPR_OPEN($t0)
+    sw      $s2,FPR_CLOSE($t0)
+    sw      $s3,FPR_WORD($t0)
+    sw      $s4,FPR_RESET($t0)
+    sw      $s5,FPR_REMOTE($t0)
+    sw      $t1,FPR_FINISH($t0)
+    ld      $s5,48($sp)
+    ld      $s4,40($sp)
+    ld      $s3,32($sp)
+    ld      $s2,24($sp)
+    ld      $s1,16($sp)
+    ld      $ra,0($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+
+fpr_prime:
+    lw      $s3,FPR_ADDRESS($s0)
+    li      $t8,FPR_RESET_BANK
+    li      $t9,FPR_RESET_ROW
+    lw      $s5,0($t8)
+    lw      $s4,0($t9)
+    xor     $s4,$s4,$zero
+    addiu   $t9,$t3,FPR_LOAD_GATE
+.Lfpr_load_gate:
+    mfc0    $t8,$9
+    subu    $t8,$t8,$t9
+    bltz    $t8,.Lfpr_load_gate
+     nop
+    mfc0    $s1,$9
+fpr_load:
+    lw      $s3,0($s3)
+    xor     $s3,$s3,$zero
+    mfc0    $s2,$9
+    addiu   $t9,$t3,FPR_CALL_GATE
+.Lfpr_call_gate:
+    mfc0    $t8,$9
+    subu    $t8,$t8,$t9
+    bltz    $t8,.Lfpr_call_gate
+     nop
+    li      $t9,CPW_CODE
+    b       fst_phase_resume
+     nop
+fpr_sham:
+    or      $s3,$zero,$zero
+    .balign 32
+fpr_end:
 
     /* VR4300 UM §§12.6.3–4, 12.7.2. SW has one data cycle and
        aligned SD has two. EOK can extend the request. The issue cut

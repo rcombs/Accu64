@@ -14,6 +14,7 @@ except ImportError:
 
 HEADER = Struct(">184I")
 ROW = Struct(">46I")
+PRIME = Struct(">7I")
 WIDTHS = ("nop1", "sw1", "sd1", "nop8", "sw8", "sd8")
 INGRESS = ("delay", "early2", "early4", "early8")
 ARMS = WIDTHS + INGRESS + WIDTHS
@@ -22,7 +23,10 @@ POSITION = ("nop8", "sw8", "sd8", "sw-first", "sw-last", "sw-ends", "sw-last2",
 POSITION_BODY = (3, 4, 5, *range(6, 15))
 POSITION_MASK = (0, 0xFF, 0xFF, 1, 0x80, 0x81, 0xC0, 1, 0x80, 0x81, 0xC0, 0)
 POSITION_DEST = (0, 0xFF, 0xFF, 0x80, 0x80, 0xC0, 0xC0, 0x80, 0x80, 0xC0, 0xC0, 0)
-SCOPES = {0x46535431: (2511, "FST1"), 0x46535031: (2514, "FSP1")}
+SCOPES = {0x46535431: (2511, "FST1"), 0x46535031: (2514, "FSP1"), 0x46505231: (2514, "FPR1")}
+PRIME_PLACEMENTS = ("none", "sink-row", "other-row", "other-bank")
+PRIME_ADDRESSES = (0, 0xA01B0A80, 0xA01B1280, 0xA0221280)
+PRIME_BODIES = (0, 3, 7)
 METRICS = ("entry", "issue", "ordered", "internal", "caller", "return")
 BODY_BYTES = 64
 DMEM_CELLS = len(WIDTHS + INGRESS)
@@ -48,30 +52,34 @@ def decode(raw):
     ))
     scope = SCOPES.get(p["magic"])
     if (scope is None or (p["version"], p["stride"], p["body_bytes"]) != (1, ROW.size, BODY_BYTES)
-            or p["profile"] not in (0, 1) or (mailbox and
+            or p["profile"] not in ((2, 3) if scope[1] == "FPR1" else (0, 1)) or (mailbox and
                 (mailbox["id"], mailbox["raw_magic"], mailbox["status"], mailbox["parameter"]) !=
                 (*scope, 0, p["profile"]))):
         raise ValueError("Unexpected cartridge store scope layout")
-    positional = scope[1] == "FSP1"
-    names = POSITION if positional else ARMS
+    primed = scope[1] == "FPR1"
+    positional = scope[1] != "FST1"
+    names = ("nop8", "sw-first", "sd-first") * len(PRIME_PLACEMENTS) if primed else POSITION if positional else ARMS
     order = []
     for visit in range(2):
-        reverse = bool(visit ^ p["profile"])
+        reverse = bool(visit ^ (p["profile"] & 1))
         order.extend((visit, cell, phase)
                      for cell in sorted(range(len(names)), reverse=reverse)
                      for phase in sorted(range(PHASES), reverse=reverse))
-    if p["expected"] != len(order) or p["complete"] > len(order) or len(raw) != HEADER.size + p["complete"] * ROW.size:
+    row_end = HEADER.size + p["complete"] * ROW.size
+    size = row_end + (PRIME.size * p["complete"] if primed else 0)
+    if p["expected"] != len(order) or p["complete"] > len(order) or len(raw) != size:
         raise ValueError("Invalid FST1 packet length")
     p.update(cart_identity=words[16:21], qualified=bool(words[21]), pi_timing=words[22:30], pi_after=words[30:38],
              before=dict(zip(STATE, words[38:50])), after=dict(zip(STATE, words[50:62])),
              video_saved=words[62:76], video_live=words[76:90], video_restored=words[90:104],
              data_saved=(words[104:124], words[124:144]), data_restored=(words[144:164], words[164:184]),
              mailbox=mailbox, rows=[])
-    for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:row_end])):
         visit, cell, phase = order[i]
         name = names[cell]
         dest = "ram" if positional or cell >= DMEM_CELLS else "dmem"
-        body = POSITION_BODY[cell] if positional else WIDTHS.index(name) if name in WIDTHS else 0
+        position = PRIME_BODIES[cell % len(PRIME_BODIES)] if primed else cell
+        body = POSITION_BODY[position] if positional else WIDTHS.index(name) if name in WIDTHS else 0
         cookie = body if body < len(WIDTHS) else 3
         entry = 0xB0000000 + p["rom_offset"] + body * p["rom_stride"]
         if r[:2] != (visit, cell) or r[7:10] != (p[dest], entry, phase):
@@ -80,7 +88,7 @@ def decode(raw):
         c0, c1, opening, enter, issue, ordered, returned, exit_stamp = stamps
         age = (elapsed(opening, ri[1]), elapsed(opening, ri[0]))
         width = 8 if name.startswith("sd") else 0 if name.startswith("nop") else 4
-        destinations = POSITION_DEST[cell] if positional else (0xFF if name in ("sw8", "sd8") else 0x80) if width else 0
+        destinations = POSITION_DEST[position] if positional else (0xFF if name in ("sw8", "sd8") else 0x80) if width else 0
         if not r[2]:
             expected = [0xD04A1E83 ^ (0x231 * word) for word in range(20)]
             for slot in range(8):
@@ -91,18 +99,30 @@ def decode(raw):
             if ((r[24], r[25], r[26:]) != (expected[16], MARKER + cookie, tuple(expected))
                     or elapsed(c1, c0) not in (1, 2) or 2 * (opening % 3) + elapsed(c1, c0) - 1 != phase):
                 raise ValueError(f"Inconsistent FST1 guest witnesses at row {i}")
-        p["rows"].append(dict(visit=visit, cell=cell, phase=phase, arm=name, target=dest, pc=entry, flags=r[2],
+        row = dict(visit=visit, cell=cell, phase=phase, arm=name, target=dest, pc=entry, flags=r[2],
                               width=width, store_addresses_mask=destinations,
-                              store_slots_mask=POSITION_MASK[cell] if positional else destinations,
+                              store_slots_mask=POSITION_MASK[position] if positional else destinations,
                               mi_before=r[3], mi_after=r[4], pi_before=r[5], pi_after=r[6], ri=ri,
                               age=age, beam=r[14:16], count=stamps, loaded=r[24], marker=r[25], settled=r[26:],
                               entry=elapsed(enter, opening), issue=elapsed(issue, enter),
                               ordered=elapsed(ordered, issue), internal=elapsed(ordered, enter),
-                              caller=elapsed(returned, opening), **{"return": elapsed(returned, exit_stamp)}))
+                              caller=elapsed(returned, opening), **{"return": elapsed(returned, exit_stamp)})
+        if primed:
+            placement = cell // len(PRIME_BODIES)
+            address, lo, hi, word, reset, remote, finish = PRIME.unpack_from(raw, row_end + i * PRIME.size)
+            if not r[2] and (address != PRIME_ADDRESSES[placement] or ri[2] != ri[3]):
+                raise ValueError(f"Inconsistent FPR1 prime address or refresh at row {i}")
+            row["placement"] = PRIME_PLACEMENTS[placement]
+            row["prime"] = dict(address=address, stamps=[lo, hi], word=word, reset_words=[reset, remote], finish=finish,
+                                duration=elapsed(hi, lo), age=[elapsed(lo, ri[1]), elapsed(lo, ri[0])],
+                                opening_after=elapsed(opening, hi), opening_from_start=elapsed(opening, lo))
+        p["rows"].append(row)
     return p
 
 
 def contrasts(packet):
+    if packet["magic"] == 0x46505231:
+        return prime_contrasts(packet)
     cohorts = defaultdict(dict)
     for row in packet["rows"]:
         if not row["flags"]:
@@ -136,6 +156,30 @@ def contrasts(packet):
                 result.append(dict(target=target, visit=visit, phase=phase, arm=name, base=base, matched=matched,
                                    **{metric: row[metric] - other[metric] for metric in METRICS}))
     return result
+
+
+def prime_contrasts(packet):
+    cohorts = defaultdict(dict)
+    for row in packet["rows"]:
+        if not row["flags"]:
+            cohorts[row["visit"], row["phase"]][row["placement"], row["arm"]] = row
+    pairs = []
+    for (visit, phase), rows in cohorts.items():
+        for (placement, arm), row in rows.items():
+            controls = []
+            if arm != "nop8":
+                controls.append((placement, "nop8"))
+            if placement != "none":
+                controls.append(("none", arm))
+            for base in controls:
+                other = rows.get(base)
+                if other is None:
+                    continue
+                matched = (row["ri"][2] == other["ri"][2] and
+                           max(row["age"][0], other["age"][0]) <= min(row["age"][1], other["age"][1]))
+                pairs.append(dict(target=placement, visit=visit, phase=phase, arm=arm, base="/".join(base),
+                                  matched=matched, **{metric: row[metric] - other[metric] for metric in METRICS}))
+    return pairs
 
 
 def main():

@@ -3,6 +3,9 @@
 enum {
     FST_ID = 2511, FST_MAGIC = 0x46535431, /* FST1 */
     FSP_ID = 2514, FSP_MAGIC = 0x46535031, /* FSP1 */
+    FPR_MAGIC = 0x46505231, FPR_FORWARD = 2, FPR_REVERSE = 3, /* FPR1 */
+    FPR_GUARDS = 3, FPR_PLACEMENTS = 4, FPR_BODIES = 3, FPR_CELLS = FPR_PLACEMENTS * FPR_BODIES,
+    FPR_BAD_TIME = 1u << 15,
     FST_BODY_COUNT = 6, FST_DMEM_ARMS = 10, FST_CELLS = FST_DMEM_ARMS + FST_BODY_COUNT,
     FST_WORDS = FST_SLOTS * 2 + 2 * CPW_GUARDS, FST_ROWS = PASSES * CPW_PHASES * FST_CELLS,
     FST_PI_BUSY_ERROR = 7,
@@ -42,6 +45,17 @@ static const struct fst_arm fsp_arms[FSP_CELLS] = {
     [FSP_SD_LAST2] = {13, 8, 8, -1, 0xc0},
     [FSP_LATE] = {14, 8, 0, -1, 0},
 };
+static const uint8_t fpr_bodies[FPR_BODIES] = {FSP_NOP, FSP_SW_FIRST, FSP_SD_FIRST};
+static const uintptr_t fpr_addresses[] = {FPR_SINK_ROW, FPR_NEAR_ROW, FPR_OTHER_BANK, FPR_RESET_ROW, FPR_RESET_BANK};
+
+struct fpr_trace {
+    uint32_t address, open, close, word, reset, remote, finish;
+};
+struct fpr_work {
+    struct cpw_work caller;
+    struct fpr_trace prime;
+};
+#define FPR_LIVE (*(struct fpr_work *)ACCU_SCRATCH(cop1_zero_live))
 
 struct fst_row {
     uint32_t visit, cell, flags, mi_before, mi_after, pi_before, pi_after;
@@ -57,6 +71,8 @@ struct fst_packet {
     uint32_t video_saved[14], video_live[14], video_restored[14];
     uint32_t saved[2][FST_WORDS], restored[2][FST_WORDS];
     struct fst_row rows[FST_ROWS];
+    struct fpr_trace primes[PASSES * CPW_PHASES * FPR_CELLS];
+    uint32_t prime_saved[sizeof fpr_addresses / sizeof *fpr_addresses][FPR_GUARDS];
 };
 #define FST_REPORT (*(struct fst_packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct fst_row) == 184 && offsetof(struct fst_packet, rows) == 736 &&
@@ -68,16 +84,27 @@ _Static_assert((PSW_RAM + FST_LAST) / 16 == (PSW_RAM + FST_LAST - 8) / 16,
                "FSP1 uses two aligned slots in the same RDRAM line");
 _Static_assert(CPW_BODY_BYTES <= FST_ROM_COPY && FST_ROM_STRIDE % FST_ROM_PAGE == 0,
                "FST1 ROM replicas preserve page alignment across bodies");
+_Static_assert(offsetof(struct fpr_work, prime) == FPR_ADDRESS && offsetof(struct fpr_work, prime.finish) == FPR_FINISH &&
+               sizeof FPR_LIVE <= ACCU_cop1_zero_live_BYTES && (unsigned)FPR_CELLS <= FST_CELLS,
+               "FPR1 shared caller work and raw record layout");
+_Static_assert(((PSW_RAM ^ FPR_SINK_ROW) >> 11) == 0 && ((PSW_RAM ^ FPR_NEAR_ROW) >> 20) == 0 &&
+               ((PSW_RAM ^ FPR_NEAR_ROW) >> 11) != 0 && ((PSW_RAM ^ FPR_OTHER_BANK) >> 20) != 0 &&
+               ((FPR_RESET_ROW ^ FPR_NEAR_ROW) >> 20) == 0 && ((FPR_RESET_ROW ^ FPR_NEAR_ROW) >> 11) != 0 &&
+               ((PSW_RAM ^ FPR_RESET_ROW) >> 11) != 0 && ((FPR_RESET_BANK ^ FPR_OTHER_BANK) >> 20) == 0 &&
+               ((FPR_RESET_BANK ^ FPR_OTHER_BANK) >> 11) != 0 && FPR_SINK_ROW - 4 > PSW_RAM + FST_WORDS * 4 &&
+               FPR_RESET_BANK + 4 < ACCU_SCRATCH_BASE + 0x20000000 + ACCU_PROBE_PACKET_OFFSET,
+               "FPR1 distinct guarded primes and reset rows");
 
 extern const uint32_t fst_runner[], fst_runner_end[], fst_jump[], fst_ingress_sw[];
 extern const uint32_t fst_blocks[], fst_blocks_end[], fsp_blocks_end[];
+extern const uint32_t fst_warm_limit[], fst_before_phase[], fpr_entry[], fpr_prime[], fpr_load[], fpr_sham[], fpr_end[];
 
 static volatile uint32_t *fst_sink(unsigned target)
 {
     return (void *)(uintptr_t)(target == FST_DMEM ? CPW_DMEM : PSW_RAM);
 }
 
-static void fst_install(const struct fst_arm *arm, unsigned bytes)
+static void fst_install(const struct fst_arm *arm, unsigned bytes, bool prime, bool sham)
 {
     uint32_t image[ACCU_cop1_zero_code_BYTES / 4];
     memcpy(image, fst_runner, bytes);
@@ -85,7 +112,43 @@ static void fst_install(const struct fst_arm *arm, unsigned bytes)
        The other positions count instructions back from JALR. */
     if (arm->lead >= 0)
         image[fst_jump - fst_runner + (arm->lead ? -arm->lead : 1)] = *fst_ingress_sw;
+    if (prime) {
+        const unsigned warm = fst_warm_limit - fst_runner;
+        const unsigned branch = fst_before_phase - fst_runner;
+        image[warm] = (image[warm] & 0xffff0000u) | bytes;
+        image[branch] = 0x10000000u | ((fpr_prime - fst_before_phase - 1) & 0xffff);
+        image[branch + 1] = 0;
+        if (sham)
+            image[fpr_load - fst_runner] = *fpr_sham;
+    }
     accu_install_code((void *)CPW_CODE, image, bytes);
+}
+
+static uint32_t fpr_seed(uintptr_t address)
+{
+    return cpw_seed((address & 0x7fffff) / 4);
+}
+
+static void fpr_memory(struct fst_packet *p, bool restore)
+{
+    for (unsigned i = 0; i < sizeof fpr_addresses / sizeof *fpr_addresses; ++i) {
+        volatile uint32_t *const words = (void *)(fpr_addresses[i] - 4);
+        if (!restore)
+            data_cache_hit_writeback_invalidate(CachedAddr((void *)words), FPR_GUARDS * 4);
+        for (unsigned j = 0; j < FPR_GUARDS; ++j) {
+            const uint32_t seed = fpr_seed((uintptr_t)&words[j]);
+            if (restore) {
+                if (words[j] != seed)
+                    p->flags |= BAD_SAMPLE;
+                words[j] = p->prime_saved[i][j];
+                if (words[j] != p->prime_saved[i][j])
+                    p->flags |= BAD_RESTORE;
+            } else {
+                p->prime_saved[i][j] = words[j];
+                words[j] = seed;
+            }
+        }
+    }
 }
 
 static uint32_t fst_word(const struct fst_arm *arm, unsigned target, unsigned i)
@@ -104,7 +167,7 @@ static uint32_t fst_word(const struct fst_arm *arm, unsigned target, unsigned i)
 }
 
 static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned target,
-                      uintptr_t entry, unsigned phase)
+                      uintptr_t entry, unsigned phase, struct fpr_trace *prime, uintptr_t primer)
 {
     volatile uint32_t *const sink = fst_sink(target);
     volatile uint32_t *const guarded = sink - CPW_GUARDS;
@@ -113,8 +176,15 @@ static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned tar
     r->mi_before = *pending;
     r->pi_before = *PI_STATUS;
     CPW_LIVE = (struct cpw_work){.target = (uintptr_t)sink, .entry = entry, .phase = phase};
-    ((void (*)(struct cpw_work *))CPW_CODE)(&CPW_LIVE);
+    uintptr_t runner = CPW_CODE;
+    if (prime) {
+        FPR_LIVE.prime = (struct fpr_trace){.address = primer};
+        runner += 4 * (fpr_entry - fst_runner);
+    }
+    ((void (*)(struct cpw_work *))runner)(&CPW_LIVE);
     r->work = CPW_LIVE;
+    if (prime)
+        *prime = FPR_LIVE.prime;
     r->mi_after = *pending;
     r->pi_after = *PI_STATUS;
     for (unsigned i = 0; i < FST_WORDS; ++i) {
@@ -133,16 +203,29 @@ static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned tar
         w->marker != FST_COOKIE + cookie || w->loaded != fst_word(arm, target, CPW_GUARDS + FST_SLOTS * 2 - 2))
         r->flags |= BAD_SAMPLE;
     const uint32_t age = c[2] - w->ri[1];
+    const unsigned due = VWT_AGE + (prime ? FPR_CALL_GATE : 0);
     if ((w->ri[2] & 0x30000) != 0x30000 || w->ri[1] - w->ri[0] > 128 ||
-        age < VWT_AGE || age > VWT_AGE + 96)
+        age < due || age > due + 96)
         r->flags |= MPT_BAD_RI;
+    if (prime) {
+        if (prime->word != (primer ? fpr_seed(primer) : 0) || prime->reset != fpr_seed(FPR_RESET_ROW) ||
+            prime->remote != fpr_seed(FPR_RESET_BANK))
+            r->flags |= BAD_SAMPLE;
+        if (prime->open - w->ri[1] < VWT_AGE + FPR_LOAD_GATE ||
+            prime->open - w->ri[1] > VWT_AGE + FPR_LOAD_GATE + 8 ||
+            prime->close - prime->open > 64 || c[2] - prime->close > 128 ||
+            prime->finish - c[6] > 128 || prime->finish - w->ri[0] >= 2800 || w->ri[2] != w->ri[3])
+            r->flags |= MPT_BAD_RI;
+    }
     if (r->mi_before != r->mi_after || r->pi_before != r->pi_after || (r->pi_before & FST_PI_BUSY_ERROR))
         r->flags |= BAD_IRQ;
 }
 
 static void fst_restore(void)
 {
-    const struct fst_packet *const p = &FST_REPORT;
+    struct fst_packet *const p = &FST_REPORT;
+    if (p->magic == FPR_MAGIC)
+        fpr_memory(p, true);
     for (unsigned target = 0; target < 2; ++target) {
         volatile uint32_t *const dst = fst_sink(target) - CPW_GUARDS;
         for (unsigned i = 0; i < FST_WORDS; ++i)
@@ -309,6 +392,58 @@ static void fsp_score(struct accu_result *result, struct fst_packet *p)
         accu_exact(result, p->flags, 0);
 }
 
+static void fpr_score(struct accu_result *result, struct fst_packet *p)
+{
+    /* A cold sink charges the row turn to its first access. Priming it
+       makes the NOP body's ordered read and both bodies' first stores
+       reach the already-open row. Grade the width-specific remainder. */
+    static const struct cpw_band absolute[2][FPR_BODIES][FST_WINDOWS - 1] = {
+        {{{972,972}, {343,344}, {1752,1753}}, {{981,981}, {340,341}, {1758,1759}},
+         {{981,981}, {340,341}, {1758,1759}}},
+        {{{972,972}, {340,341}, {1749,1750}}, {{976,977}, {340,341}, {1753,1755}},
+         {{978,978}, {340,341}, {1755,1756}}},
+    };
+    static const struct cpw_band stores[2][FPR_BODIES - 1][FST_WINDOWS - 1] = {
+        {{{9,9}, {-3,-3}, {6,6}}, {{9,9}, {-3,-3}, {6,6}}},
+        {{{4,5}, {-1,1}, {4,5}}, {{6,6}, {0,0}, {6,6}}},
+    };
+    static const struct cpw_band priming[FPR_BODIES][FST_WINDOWS - 1] = {
+        {{0,0}, {-3,-3}, {-3,-3}}, {{-5,-4}, {-1,1}, {-5,-4}}, {{-3,-3}, {0,0}, {-3,-3}},
+    };
+    const struct fst_row *cells[PASSES][CPW_PHASES][FPR_CELLS] = {0};
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct fst_row *const r = &p->rows[i];
+        const struct fpr_trace *const prime = &p->primes[i];
+        const unsigned placement = r->cell / FPR_BODIES, body = r->cell % FPR_BODIES;
+        const bool warm = placement == 1;
+        cells[r->visit][r->work.phase][r->cell] = r;
+        accu_timing_check(result, fst_span(r, FST_ENTRY), 327, 328);
+        accu_timing_check(result, prime->close - prime->open, placement ? 21 : 1, placement ? 22 : 2);
+        accu_timing_check(result, r->work.count[2] - prime->open, 92, 101);
+        for (unsigned w = FST_ISSUE; w < FST_WINDOWS; ++w) {
+            const struct cpw_band range = absolute[warm][body][w - FST_ISSUE];
+            accu_timing_check(result, fst_span(r, w), range.lo, range.hi);
+        }
+    }
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct fst_row *const r = &p->rows[i];
+        const unsigned placement = r->cell / FPR_BODIES, body = r->cell % FPR_BODIES;
+        const bool warm = placement == 1;
+        const struct fst_row *const *const cohort = cells[r->visit][r->work.phase];
+        if (body)
+            for (unsigned w = FST_ISSUE; w < FST_WINDOWS; ++w)
+                fst_contrast(result, p, r, cohort[r->cell - body], w, stores[warm][body - 1][w - FST_ISSUE]);
+        if (placement)
+            for (unsigned w = FST_ISSUE; w < FST_WINDOWS; ++w)
+                fst_contrast(result, p, r, cohort[body], w,
+                             warm ? priming[body][w - FST_ISSUE] : (struct cpw_band){0, 0});
+    }
+    if (p->flags)
+        accu_exact(result, p->flags, 0);
+    else if (accu_has_timing(result) && accu_outside(result))
+        p->flags |= FPR_BAD_TIME;
+}
+
 static void fst_capture(struct accu_result *result)
 {
     struct fst_packet *const p = &FST_REPORT;
@@ -337,14 +472,21 @@ static void fst_capture(struct accu_result *result)
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
         if (!p->flags && p->qualified) {
-            if (p->magic == FSP_MAGIC)
+            if (p->magic == FPR_MAGIC)
+                fpr_score(result, p);
+            else if (p->magic == FSP_MAGIC)
                 fsp_score(result, p);
             else
                 fst_score(result, p);
         }
     }
-    accu_probe_capture(p->magic == FSP_MAGIC ? FSP_ID : FST_ID, p,
-                       offsetof(struct fst_packet, rows) + p->complete * sizeof(struct fst_row));
+    unsigned size = offsetof(struct fst_packet, rows) + p->complete * sizeof(struct fst_row);
+    if (p->magic == FPR_MAGIC) {
+        const unsigned bytes = p->complete * sizeof(struct fpr_trace);
+        memmove((uint8_t *)p + size, p->primes, bytes);
+        size += bytes;
+    }
+    accu_probe_capture(p->magic == FST_MAGIC ? FST_ID : FSP_ID, p, size);
 }
 
 static bool fst_rom_matches(uintptr_t cart, unsigned bias, unsigned bodies)
@@ -367,18 +509,20 @@ static void fst_run(struct accu_result *result, bool positional)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct fst_packet *const p = &FST_REPORT;
-    const unsigned bytes = 4 * (fst_runner_end - fst_runner);
-    const unsigned cell_count = positional ? FSP_CELLS : FST_CELLS;
+    const unsigned profile = accu_test_argument();
+    const bool prime = positional && profile >= FPR_FORWARD;
+    const unsigned bytes = 4 * ((prime ? fpr_end : fst_runner_end) - fst_runner);
+    const unsigned cell_count = prime ? FPR_CELLS : positional ? FSP_CELLS : FST_CELLS;
     const unsigned bodies = positional ? FSP_BODIES : FST_BODY_COUNT;
     const uint32_t *const rom_end = positional ? fsp_blocks_end : fst_blocks_end;
     const uint32_t cart = accu_overlay_rom_span(fst_blocks, 4 * (rom_end - fst_blocks));
     *p = (struct fst_packet){
-        .magic = positional ? FSP_MAGIC : FST_MAGIC, .version = 1, .stride = sizeof(struct fst_row),
+        .magic = prime ? FPR_MAGIC : positional ? FSP_MAGIC : FST_MAGIC, .version = 1, .stride = sizeof(struct fst_row),
         .expected = PASSES * CPW_PHASES * cell_count,
-        .elapsed = TICKS_READ(), .profile = accu_test_argument(), .cart = *accu_boot_cart_identity(),
+        .elapsed = TICKS_READ(), .profile = profile, .cart = *accu_boot_cart_identity(),
         .runner = CPW_CODE, .jump = CPW_CODE + 4 * (fst_jump - fst_runner), .dmem = CPW_DMEM, .ram = PSW_RAM,
         .rom_stride = FST_ROM_STRIDE, .body_bytes = CPW_BODY_BYTES,
-        .age = VWT_AGE,
+        .age = VWT_AGE + (prime ? FPR_CALL_GATE : 0),
     };
     unsigned bias = 0;
     while (bias < FST_ROM_STRIDE && ((cart + bias) & (FST_ROM_PAGE - 1)))
@@ -394,7 +538,7 @@ static void fst_run(struct accu_result *result, bool positional)
         p->flags = BAD_SETUP;
         p->elapsed = TICKS_READ() - p->elapsed;
         accu_exact(result, p->flags, 0);
-        accu_probe_capture(p->magic == FSP_MAGIC ? FSP_ID : FST_ID, p, offsetof(struct fst_packet, rows));
+        accu_probe_capture(positional ? FSP_ID : FST_ID, p, offsetof(struct fst_packet, rows));
         return;
     }
     cpw_pi_timing(p->timing[0]);
@@ -409,6 +553,8 @@ static void fst_run(struct accu_result *result, bool positional)
         for (unsigned i = 0; i < FST_WORDS; ++i)
             p->saved[target][i] = src[i];
     }
+    if (prime)
+        fpr_memory(p, false);
     accu_on_cleanup(fst_restore);
     accu_after_cleanup(fst_capture);
     accu_vi_stop_scanout();
@@ -419,23 +565,28 @@ static void fst_run(struct accu_result *result, bool positional)
         p->flags |= BAD_SETUP;
         return;
     }
+    if (prime)
+        accu_vi_stop_scanout();
     for (unsigned i = 0; i < 14; ++i)
         p->video_live[i] = vi[i];
 
     for (unsigned visit = 0; visit < PASSES; ++visit) {
-        const bool reverse = visit ^ p->profile;
+        const bool reverse = visit ^ (profile & 1);
         for (unsigned i = 0; i < cell_count; ++i) {
             const unsigned cell = reverse ? cell_count - 1 - i : i;
             const bool ram = positional || cell >= FST_DMEM_ARMS;
-            const struct fst_arm *const arm = positional ? &fsp_arms[cell] :
+            const unsigned placement = prime ? cell / FPR_BODIES : 0;
+            const struct fst_arm *const arm = prime ? &fsp_arms[fpr_bodies[cell % FPR_BODIES]] : positional ? &fsp_arms[cell] :
                 &fst_arms[ram ? cell - FST_DMEM_ARMS : cell];
-            fst_install(arm, bytes);
+            fst_install(arm, bytes, prime, !placement);
             const uintptr_t entry = rom + FST_ROM_STRIDE * arm->body;
             for (unsigned j = 0; j < CPW_PHASES; ++j) {
                 const unsigned phase = reverse ? CPW_PHASES - 1 - j : j;
-                struct fst_row *const r = &p->rows[p->complete++];
+                const unsigned row = p->complete++;
+                struct fst_row *const r = &p->rows[row];
                 *r = (struct fst_row){.visit = visit, .cell = cell};
-                fst_visit(r, arm, ram, entry, phase);
+                fst_visit(r, arm, ram, entry, phase, prime ? &p->primes[row] : NULL,
+                          placement ? fpr_addresses[placement - 1] : 0);
                 p->flags |= r->flags;
             }
         }
@@ -456,5 +607,10 @@ static void fsp_test(struct accu_result *result)
 
 static const struct accu_parameter_range fst_ranges[] = {{1, 1, 1, "Reverse-first reciprocal phase sweep"}};
 static const struct accu_parameters fst_parameters = {.ranges = fst_ranges, .range_count = 1};
+static const struct accu_parameter_range fsp_ranges[] = {
+    {1, 1, 1, "Reverse-first reciprocal phase sweep"},
+    {FPR_FORWARD, FPR_REVERSE, 1, "RAM row primers (forward/reverse first)"},
+};
+static const struct accu_parameters fsp_parameters = {.ranges = fsp_ranges, .range_count = 2};
 const struct accu_test_meta accu_meta_2511 = {.parameters = &fst_parameters};
-const struct accu_test_meta accu_meta_2514 = {.parameters = &fst_parameters};
+const struct accu_test_meta accu_meta_2514 = {.parameters = &fsp_parameters};
