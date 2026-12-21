@@ -370,6 +370,60 @@ Supply `--reference` for each console packet to compare absolute
 durations and signed collision-minus-control intervals.
 [Console qualification](qualification/memory-map.md#i-cache-collision-at-a-helper-return)
 
+## Installed RDRAM store-to-load turnaround
+
+#2503 (SRT1) runs an authored CPU loop from halted SP DMEM
+at `0xa4000200` and repeats it from IMEM at `0xa4001200`.
+The data is installed KSEG1 scratch at `0xa01caa40`. The
+first store targets +4. The LW targets +4 or +8 within the
+same 2 KiB physical page. The last two stores target +0 with
+distinct payloads. Register shams occupy the memory slots in
+the isolated controls.
+
+The six arms are all-register, LW, first SW, SW→LW, all
+three SWs, and the full SW/LW/SW/SW group. Zero, one or
+four independent ALU instructions precede the LW slot.
+The remaining ALU instructions follow the final store slot.
+The branch and instruction count of the register stream remain
+fixed across the gap treatments. One group brackets
+isolated cost, and 32 groups measure the repeated stream.
+The operation order reverses on the second visit.
+
+The test inherits ordinary AUTO and writes no RI registers.
+It blanks scanout before staging either issuer and reuses
+the SAM1 rising RI BANK launcher. Each arm keeps its actual
+edge and Count opening. The bounded fallback records a
+missing edge in models with a static bank bit.
+
+The raw packet retains the closing loop Count, a separate
+post-SYNC Count, and the Count after a same-address uncached
+read and dependent use. Every group checks its loaded word.
+The test also checks the drain word, settled destinations,
+untouched guards and installed instruction words, then
+restores the staged SP and RDRAM contents. The manual
+describes uncached stores as buffered and gives the ordering
+role of a subsequent uncached read. The scope keeps the SYNC
+marker and the read-completion witness separate.
+[VR4300 User’s Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Uncached read before a clock transition](https://hack64.net/docs/VR43XX.pdf#page=254) ·
+[Chapter 16, SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+The pair interaction is pair minus SW minus LW plus sham.
+The full interaction uses quartet minus the three-SW arm
+minus LW plus sham. Subtracting those interactions isolates
+the change attributable to adding the two final SWs to the
+pair. The decoder gives signed differences for the elapsed,
+through-SYNC and ordered readback windows.
+The ROM grades the paired and full interaction for the
+32-group train at overlapping refresh-relative openings.
+It also scores the isolated load and store costs, register
+controls and ordered readback tail.
+
+```sh
+# RUN 2503, then RAW 2503
+python3 -B tools/check_sp_ram_turnaround.py --summary report.bin
+```
+
 ## Absent RDRAM loads from halted SP DMEM
 
 ID 1493 places an authored CPU
