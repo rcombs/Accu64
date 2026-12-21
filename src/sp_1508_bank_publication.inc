@@ -42,10 +42,9 @@ _Static_assert(sizeof(struct sbp_row) == 256 &&
                SBP_OTHER + 16 < (ACCU_SCRATCH_BASE & 0x1fffffff) + ACCU_PROBE_PACKET_OFFSET,
                "SBP1 capture, sampler and prime layout");
 
-static void sbp_install(bool marker, bool prime)
+static void sbp_image(uint32_t image[SBP_CPU_BYTES / 4], bool marker, bool prime)
 {
-    uint32_t image[SBP_CPU_BYTES / 4];
-    memcpy(image, sbe_cpu, sizeof image);
+    memcpy(image, sbe_cpu, SBP_CPU_BYTES);
     image[sbp_warm_end - sbe_cpu] += SBP_CPU_BYTES - SBE_CPU_BYTES;
     image[sbp_launch - sbe_cpu] = scg_branch(0x10000000, sbp_launch, sbp_prime);
     image[sbp_release_word - sbe_cpu] = *sbp_release_word_1508;
@@ -55,6 +54,12 @@ static void sbp_install(bool marker, bool prime)
         image[sbe_cause_setup - sbe_cpu] = scg_branch(0x10000000, sbe_cause_setup, sbp_wait);
     if (!prime)
         image[sbp_prime_lw - sbe_cpu] = *sbp_prime_sham;
+}
+
+static void sbp_install(bool marker, bool prime)
+{
+    uint32_t image[SBP_CPU_BYTES / 4];
+    sbp_image(image, marker, prime);
     accu_install_code(CODE, image, sizeof image);
 }
 

@@ -1476,6 +1476,7 @@
     {"id": 2492, "name": "rdp.posted-command-first-read (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2493, "name": "ri.bank-phase-through-vi-blank", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2494, "name": "rsp.dma-read-bank-service (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2495, "name": "rsp.dma-address-bank-publication", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2495, "name": "rsp.dma-address-bank-publication", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2496, "name": "rsp.dma-address-marker-cause (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

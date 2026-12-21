@@ -39,10 +39,8 @@ static uint32_t scg_branch(uint32_t opcode, const uint32_t *from, const uint32_t
     return opcode | ((uint32_t)(to - from - 1) & 0xffff);
 }
 
-static unsigned scg_install(unsigned phase)
+static unsigned scg_patch(uint32_t *image, unsigned phase)
 {
-    uint32_t image[SBE_CPU_BYTES / 4];
-    memcpy(image, sbe_cpu, sizeof image);
     image[sbe_cause_branch - sbe_cpu] = scg_branch(*sbe_cause_branch & 0xffff0000,
                                                 sbe_cause_branch, sbe_grid_positive);
     /* The branch detour costs three clocks. Phases 1 and 2 wrap by
@@ -51,6 +49,14 @@ static unsigned scg_install(unsigned phase)
     if (delay)
         image[sbe_cause_setup - sbe_cpu] = scg_branch(0x10000000, sbe_cause_setup,
                                                     sbe_grid_runway_end - (delay - 3));
+    return delay;
+}
+
+static unsigned scg_install(unsigned phase)
+{
+    uint32_t image[SBE_CPU_BYTES / 4];
+    memcpy(image, sbe_cpu, sizeof image);
+    const unsigned delay = scg_patch(image, phase);
     accu_install_code(CODE, image, sizeof image);
     return delay;
 }
