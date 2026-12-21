@@ -2920,9 +2920,10 @@ incoming stack line.
 The fixture resets VI, passes an empty field at H_SYNC 2047
 and stops scanout. Refresh remains enabled. The timed window
 starts well after a witnessed rising BANK edge and closes
-before the next flip in the measured cadence. Two Count phases
-run in reciprocal order. Argument 1 adds a second BANK-relative
-age. Argument 2 starts that matrix in the opposite order.
+before the next flip in the measured cadence. Default covers two
+Count phases in reciprocal order. Argument 1 covers all six phases
+and adds a second BANK-relative age. Argument 2 starts the full
+matrix in the opposite order.
 The opening and destination triplets recover CPU clocks. The
 redirect-slot stamp retains its own Count uncertainty. The
 decoder gives separate signed interactions for the posted

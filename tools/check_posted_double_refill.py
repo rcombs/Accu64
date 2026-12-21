@@ -24,19 +24,20 @@ def decode(raw):
     (magic, version, argument, count, expected, stride, flags, runner, slots, first, follower,
      destination, stamp, demand, victim, sink, prime_post, prime_first, prime_final, initial_ri,
      final_ri, control, hstart, vstart, hsync, vsync, leap, origin, ticks) = HEADER.unpack_from(raw)
-    if (magic, version, stride) != (0x50444631, 1, ROW.size):
+    if magic != 0x50444631 or version not in (1, 2) or stride != ROW.size:
         raise ValueError("Invalid PDF1 header")
-    if argument not in (0, 1, 2) or expected != (192 if argument else 96):
+    phases = range(6) if argument and version == 2 else (0, 3)
+    leads = (384, 1024) if argument else (384,)
+    if argument not in (0, 1, 2) or expected != 2 * len(leads) * len(phases) * 24:
         raise ValueError("Invalid PDF1 selection")
     if count > expected or len(raw) != HEADER.size + count * stride:
         raise ValueError("Invalid PDF1 packet size")
     rows = []
     keys = set()
-    leads = (384, 1024) if argument else (384,)
     for words in ROW.iter_unpack(raw[HEADER.size:]):
         (visit, lead, phase, pair, cold, dirty, posted, failed, cycles, ri_before, start,
          *fields) = words
-        if (visit > 1 or lead not in leads or phase not in (0, 3)
+        if (visit > 1 or lead not in leads or phase not in phases
                 or pair >= len(PAIR) or max(cold, dirty, posted) > 1):
             raise ValueError("Invalid PDF1 visit metadata")
         key = visit, lead, phase, pair, cold, dirty, posted
@@ -59,7 +60,7 @@ def decode(raw):
                          opening=[elapsed(edge_hi, counts[2]), elapsed(edge_lo, counts[2])],
                          ri=[ri_before, ri_close], tags=[pre, post], primes=primers,
                          marker=marker, backing=[old_demand, old_victim], done=done))
-    return dict(sha256=sha256(raw).hexdigest(), argument=argument, complete=count, expected=expected,
+    return dict(sha256=sha256(raw).hexdigest(), version=version, argument=argument, complete=count, expected=expected,
                 flags=flags, origin=origin, ticks=ticks, ri=[initial_ri, final_ri],
                 pcs=dict(runner=runner, slots=slots, first=first, follower=follower,
                          destination=destination, stamp=stamp),

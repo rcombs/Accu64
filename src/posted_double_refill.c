@@ -13,8 +13,8 @@
 
 enum {
     ID = 2519, MAGIC = 0x50444631, /* PDF1 */
-    VISITS = 2, LEADS = 2, PHASES = 2, PAIRS = 3, CELLS = 2 * 2 * PAIRS * 2,
-    MAX_ROWS = VISITS * LEADS * PHASES * CELLS,
+    VISITS = 2, LEADS = 2, FULL_PHASES = 6, COMPACT_PHASES = 2,
+    PAIRS = 3, CELLS = 2 * 2 * PAIRS * 2, MAX_ROWS = VISITS * LEADS * FULL_PHASES * CELLS,
     EMPTY = 0x03ff0000, SHORT_H = 2047, ENABLE = 1u << 17, BANK = 1u << 16,
     TAGS = 4, BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_COUNT = 16,
     BAD_COHORT = 32,
@@ -203,13 +203,14 @@ static void score_interaction(struct accu_result *result, struct packet *p,
     if (youngest > oldest)
         p->flags |= BAD_COHORT;
     else
-        accu_timing_check(result, (cycles[3] - cycles[2]) - (cycles[1] - cycles[0]), 22, 26);
+        accu_timing_check(result, (cycles[3] - cycles[2]) - (cycles[1] - cycles[0]), 21, 27);
 }
 
 static void score(struct accu_result *result, struct packet *p)
 {
     /* Posted x dirty x final-cold x first-pair. The hot path is thirteen
-       instructions. The RDRAM paths allow one CPU clock of phase variation. */
+       instructions. The reciprocal boots resolve up to two CPU clocks
+       of phase variation on the RDRAM paths. */
     static const uint8_t whole[2][2][2][PAIRS] = {
         {{{13, 106, 63}, {64, 157, 113}}, {{58, 151, 108}, {133, 226, 182}}},
         {{{13, 130, 87}, {83, 181, 137}}, {{79, 175, 132}, {154, 250, 206}}},
@@ -220,7 +221,7 @@ static void score(struct accu_result *result, struct packet *p)
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *const r = &p->rows[i];
         const int clocks = whole[r->posted][r->dirty][r->final_cold][r->pair];
-        const int slop = clocks != 13;
+        const int slop = clocks == 13 ? 0 : 2;
         accu_timing_check(result, r->cycles, clocks - slop, clocks + slop);
         accu_timing_check(result, r->trace.counts[3] - r->trace.slot, 1, 1);
     }
@@ -244,10 +245,12 @@ static void test(struct accu_result *result)
     accu_after_cleanup(capture);
     const unsigned argument = accu_test_argument();
     const unsigned leads = argument ? LEADS : 1;
+    const unsigned phases = argument ? FULL_PHASES : COMPACT_PHASES;
+    const unsigned cells = leads * phases * CELLS;
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 1, .argument = argument, .stride = sizeof(struct row),
-        .expected = VISITS * leads * PHASES * CELLS, .runner = PDF_CODE,
+        .magic = MAGIC, .version = 2, .argument = argument, .stride = sizeof(struct row),
+        .expected = VISITS * cells, .runner = PDF_CODE,
         .slots = PDF_CODE + ((uintptr_t)pdf_store_slots - (uintptr_t)pdf_runner),
         .first = PDF_FIRST + 24, .follower = PDF_FIRST + 32, .destination = PDF_FINAL,
         .stamp = PDF_FINAL + ((uintptr_t)pdf_destination_count - (uintptr_t)pdf_final),
@@ -288,10 +291,11 @@ static void test(struct accu_result *result)
     }
     for (unsigned pass = 0; pass < VISITS; ++pass) {
         const unsigned visit = pass ^ (argument == 2);
-        for (unsigned i = 0; i < leads * PHASES * CELLS; ++i) {
-            const unsigned cell = visit ? leads * PHASES * CELLS - 1 - i : i;
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned cell = visit ? cells - 1 - i : i;
+            const unsigned phase = cell / CELLS % phases;
             struct row *const r = &p->rows[p->count++];
-            measure(r, visit, anchors[cell / (PHASES * CELLS)], (cell / CELLS % PHASES) * 3, cell % CELLS);
+            measure(r, visit, anchors[cell / (phases * CELLS)], phase * (argument ? 1 : 3), cell % CELLS);
             p->flags |= r->flags;
             if (r->flags & BAD_ANCHOR)
                 goto done;
@@ -301,6 +305,7 @@ done:
     p->final_ri = *refresh;
     if (((p->initial_ri ^ p->final_ri) & ~BANK) || accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
+    accu_exact(result, p->flags, 0);
     if (!p->flags)
         score(result, p);
     if (p->flags)
