@@ -137,6 +137,11 @@ END write. Its paired arms change one opcode bit in the last
 qword, selecting FullSync or TileSync. The checker compares the
 prefix hashes and the matched extents.
 
+After the primer ACK, version 3 brackets a rising RI BANK edge
+and schedules the measured END at age 512 Count. The observer
+checks the actual END opening and retains the original timing
+bands. RI polling finishes before the measured offer.
+
 The CPU records the actual END write bracket and an early
 CURRENT, END, STATUS, MI, SP and TMEM sample. It keeps separate
 brackets for terminal CURRENT and the first fresh raw MI.DP.
@@ -8611,6 +8616,12 @@ bits for each address before any measured visit. Color, depth,
 and visible 320-wide scanout stay at `0x508000`, `0x730000`,
 and `0x560000`. SP stays halted.
 
+Before each CRP2 visit, the fixture stops scanout, observes a rising RI
+BANK edge and re-enables VI 512 Count later. Automatic refresh stays
+enabled. Version 2 packets retain the rising edge's closing stamp, the
+re-enable stamp and the first subsequent BANK edge. The measured launch
+still follows the VI line-192 anchor.
+
 The sampler reuses DFC1's fixed layout and counts 1,024 loads
 at a 48-Count cadence. Each run warms the same call target,
 starts with the second D tag resident, and confirms the last
@@ -8620,9 +8631,10 @@ It exports the first and last access brackets, the sum of
 all brackets, and the number of late slots. No DPC, MI, VI
 or RI accesses occur during the train.
 
-The first post-train CURRENT and MI snapshots open at
-+65,536 Count from the END close. Separate polls then
-bracket terminal CURRENT and raw MI.DP. The NOP list may
+The first post-train snapshot opens at +65,536 Count from the END
+close. The successful gate stamp and CURRENT read use the same
+warmed I-cache line. The MI read follows with its own stamps.
+Separate polls bracket terminal CURRENT and raw MI.DP. The NOP list may
 already have completed by the first read, in which case
 the END issue supplies the lower bound. The decoder retains
 unmatched apertures and the actual RI words. For the wide

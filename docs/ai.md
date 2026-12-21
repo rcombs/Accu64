@@ -140,6 +140,12 @@ gap slot, when present, reads Count immediately before the
 sample. The zero-gap aperture opens at the pre-store Count.
 The closing Count follows consumption of the sample.
 
+After warming the worker and exception vector, each visit observes a
+rising RI BANK edge and schedules the offer 512 Count after the closing
+sample. Version 2 packets retain both stamps around that edge. The
+ROM checks the bracket width and the actual opening age, with refresh
+enabled throughout the visit.
+
 Separate visits enable CPU delivery and either write AI_STATUS
 or execute a sham at the same slot. A handler can still run
 after the foreground ACK has cleared raw MI.AI. Another pair
