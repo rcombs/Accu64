@@ -323,7 +323,11 @@ const struct accu_test_meta accu_meta_1492 = {
     .parameters = &parameters_1492
 };
 
+#include "sp_issuer_annulled_slot.inc"
+
 ACCU_TEST_TABLE(accu_sp_cpu_issuer_tests) = {
     {ACCU_SP_CPU_ISSUER, "sp.cpu-issuer", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1492},
+    {SAL_ID, "cpu.sp-issuer-annulled-slot (Count)", sal_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2500},
     {0},
 };

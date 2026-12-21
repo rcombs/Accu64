@@ -1480,6 +1480,7 @@
     {"id": 2496, "name": "rsp.dma-address-marker-cause (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2497, "name": "ri.refresh-read-collision-service", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2498, "name": "cpu.smc.posted-store-latch", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2499, "name": "pi.bulk-status-poll (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2499, "name": "pi.bulk-status-poll (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2500, "name": "cpu.sp-issuer-annulled-slot (Count)", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
