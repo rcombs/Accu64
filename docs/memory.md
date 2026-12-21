@@ -2586,6 +2586,42 @@ python3 -B tools/check_pi_bulk_status_poll.py --rom pbp1.z64 cold-a/raw.bin cold
 
 [Original-console qualification](qualification/memory.md#pbp1-pi_status-polling-during-bulk-cartridge-transfers).
 
+#### PBR1 PI bulk register-read cadence
+
+**#2505** reuses PBP1's quiet NTSC setup, Domain 1 timing, rising RI BANK
+gate at age 512, and same-page RDRAM prime. It reads an aligned cartridge
+range at `0x10100000` into Expansion Pak address `0x480000`. Every arm
+lets the PI interrupt remain pending until the held CP0 Cause.IP2 bracket
+has closed. It verifies raw PI and MI, both terminal cursors, the ACK,
+every destination word, and both guards.
+
+The warmed poll has one fixed slot for a discarded `LW` of PI_STATUS,
+PI_BSD_DOM1_LAT, or MI_INTR. The reference executes a NOP at that PC.
+The backedge runs 32 or 34 instruction slots, with register return time
+included in the actual cadence. The same Cause and Count instructions run
+in every arm. The packet retains the final two slot apertures, both Cause
+values, and the poll count. Register contents from the timed `LW` are
+discarded. No sample stores execute until the terminal Cause observation.
+
+Default runs both quartets at 8 KiB, crossing the zero padding into the
+overlay bundle. Parameters 1 and 2 run both cadences at 128 KiB in
+reciprocal order, starting in opposite directions. The decoder uses intersecting
+BANK-relative launch brackets and matching RI and issue phase for signed
+comparisons. Count deltas include the observation uncertainty. Actual
+read-return cadence and port response phase can differ between arms.
+
+[PI register and interrupt definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[VR4300 User's Manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB: RUN 2505 00000001, then RAW 2505
+python3 -B tools/scope_mailbox.py select accu64.z64 pbr1.z64 2505 1
+python3 -B tools/check_pi_bulk_return_cadence.py --rom pbr1.z64 cold-a/mailbox.bin
+```
+
+[Original-console qualification](qualification/memory.md#pbr1-pi-bulk-register-read-cadence).
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
