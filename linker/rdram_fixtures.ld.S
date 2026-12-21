@@ -90,6 +90,8 @@ SECTIONS {
     /* The SP continuation preloads its own worker before the interrupt. */
     ASSERT(SIZEOF(.accu64_overlay_sp_resume_probes) <= 0x4000,
            "SP continuation overlay must fit in distinct I-cache indices")
+    ASSERT(SIZEOF(.accu64_overlay_cache_index_tag) <= 0x1200,
+           "CST1 overlay and cached issuer must occupy distinct I-cache indices")
     /* The response preloader, anchor and release must coexist in I-cache. */
     ASSERT(accu_sp_response_legacy_end - ADDR(.accu64_overlay_sp_dma_response_probes) <= 0x4000,
            "Existing SP DMA response code must fit in distinct I-cache indices")

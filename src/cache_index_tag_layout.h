@@ -1,0 +1,21 @@
+#ifndef ACCU64_CACHE_INDEX_TAG_LAYOUT_H
+#define ACCU64_CACHE_INDEX_TAG_LAYOUT_H
+
+#define CST_DMEM 0xa4000200
+#define CST_CODE_OFFSET 0x2d200
+#define CST_CODE_BYTES 64
+#define CST_WRAPPER_OFFSET 0x80
+#define CST_WRAPPER_BYTES 64
+#define CST_I_INDEX 0x2000
+#define CST_D_INDEX 0x1000
+
+#define CST_ENTRY 0
+#define CST_FIRST 4
+#define CST_LAST 8
+#define CST_STEP 12
+#define CST_OPEN 16
+#define CST_CLOSE 20
+#define CST_CURSOR 24
+#define CST_OPCODE 4
+
+#endif
