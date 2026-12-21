@@ -4349,6 +4349,63 @@ the completion effect while leaving individual cartridge-buffer grants
 unobserved. The separately archived 1 MiB startup observations and PI
 counter logs were reproduced on both engines.
 
+## PBR1 PI bulk register-read cadence
+
+[PBR1 (#2505)](../memory.md#pbr1-pi-bulk-register-read-cadence) passed
+16 visits on each of two independent direct SummerCart64 NTSC Expansion
+Pak boots. Parameters 1 and 2 used opposite starting orders, and each
+ran both directions. All 24 pairwise comparisons on each boot had
+intersecting RI BANK-relative launch brackets and matched CPU phase and
+starting RI. The WR_LEN, register-read, and Cause PCs were
+`0x801ea17c`, `0x801ea444`, and `0x801ea44c`.
+
+Each signed interval subtracts the matched Cause-only completion
+bracket. The values below are bounds across the retained pairs, with
+poll uncertainty included.
+
+| Instruction slots | Cause-only completion (Count) | PI_STATUS − Cause | PI_DOM1_LAT − Cause | MI_INTR − Cause |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 1,166,486…1,166,504 | +327…+567 | +327…+567 | −27…+14 |
+| 34 | 1,166,478…1,166,514 | −28…+40 | −25…+50 | −35…+25 |
+
+At 32 slots the PI register visits typically opened 27 Count apart
+and performed 43,211–43,214 polls. MI_INTR opened 21 Count apart with
+55,548 polls. At 34 slots the PI visits opened 30 Count apart at the
+last cut, with 42,021 polls. MI_INTR opened 23 Count apart with 51,845
+polls. The dense PI port ordering changed across visits, and the
+MI_INTR cadence differs from both PI cadences. The measurements resolve
+a cadence-sensitive penalty shared by two PI registers.
+
+The guest checks the Cause-only absolute bands, the 16- or 17-Count
+reference cadence, and the matched signed bands after capture. For
+128 KiB, the dense PI_STATUS and PI_DOM1_LAT bands are +128…+896 and
++64…+896 Count, respectively. The other 128 KiB contrasts and the 8 KiB
+contrasts use ±128 Count. The quiet reference bands are
+1,166,310…1,166,610 Count at 128 KiB and 72,840…73,000 Count at 8 KiB.
+The original PBP1 bounds and sampler PCs are retained.
+
+The 8 KiB Default profile completed in 102.160 ms from USB dispatch
+to test end. The two passes around all 36 original PBP1 holdout visits
+passed with zero fixture flags. Its retained guest intervals including
+teardown were 64.603 and 61.497 ms. The 32 KiB draft exceeded 200 ms on
+USB dispatch, and a 4 KiB draft reached only zero padding. The 8 KiB
+profile keeps both cadences and checks the nonzero overlay bytes.
+
+Both pinned emulator stacks retained all 16 visits and all 16
+console-relative launch matches per order. At 32 slots, ares gives
+−33…+30 Count for PI_STATUS, −27…+31 for PI_DOM1_LAT, and +66…+189
+for MI_INTR. Mupen gives −7…+60, −24…+32, and −25…+38 Count.
+The native quiet absolute completion is also late. Both stacks miss
+the in-ROM timing verdict with their functional witnesses intact.
+
+The forward and reverse ROM SHA-256 values are
+`fa0de891e70daef235106c2b0ab25054d184442c8548772090042ee938494f54`
+and `b7852c8122971cbaf61ce6143dd5de96ea0a76e35136221e683d7864aae785f4`.
+The forward hash identifies the `Accu64Validation/runs/` archive with
+both physical and native packets and the per-visit signed comparisons.
+The addressed request SHA-256 is
+`dbdf1ced67d51470cacc7ec15b4bd662f510c5ae793e6560d24d69fd1bbdcb64`.
+
 The forward scope ROM is
 `9f6a25f2b2b6494573958081b39f5dedd36b153ef4642ca6fda3e987f59c011c`.
 The exact ROMs, original-console packets, signed comparisons and native
