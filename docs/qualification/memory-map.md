@@ -695,6 +695,48 @@ The scored cold packets are
 `fb8d3bf913e1db4ec9308cc396c52092f76651290af4be45ef205f4e4dd4b3a2`
 and `8ad7e05a401d3cad44bf318b4fbe26101a07957615ac23b3ca738a40952bc6dd`.
 
+### SRT1 installed RDRAM turnaround
+
+[SRT1](../memory-map.md#installed-rdram-store-to-load-turnaround)
+passed 288/288 arms on both cold direct NTSC SummerCart64 boots.
+All six arms shared a refresh-relative opening bracket in every
+group. The full compact Default row took 120.347 ms from USB
+dispatch to the test-end marker. The warm sequence passed SRT1,
+all 144 #1492 issuer arms, all 63 #2500 arms, and SRT1 again.
+The RDRAM used inherited AUTO and refresh settings throughout.
+
+| Gap (instructions) | Pair | Quartet | Final-store contribution | Ordered pair | Ordered quartet |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | +15…+20 | +21…+40 | +2…+20 | +19…+23 | +24…+43 |
+| 1 | +25…+35 | +46…+56 | +12…+26 | +28…+38 | +48…+58 |
+| 4 | −7…0 | +13…+27 | +18…+28 | −4…+2 | +15…+30 |
+
+Intervals are signed Count per 32 groups, retaining the
+per-issuer and per-address pairs in the archive. In the one-group
+arm, the loop pair interaction is −5…−2 Count and the ordered
+interaction is −3…+1. The train exposes the change with the
+SW-to-LW gap and the remaining cost of the two later stores.
+The ordered one-group isolated LW is +16…+17 Count. In the
+separately archived RMW1 control on Mupen `4f78aa87`, 604/612
+loads also added 16–17 Count over its 75-Count sham.
+
+Mupen `3c6e3614`, Mupen `4f78aa87`, and ares `91578fbf`
+all complete 288 arms with the code, load and final-word
+witnesses intact. Each misses scored timing checks. The Mupen
+cores share the console's measured opening bracket for 1/96
+and 4/96 comparisons respectively. In the four shared zero-gap
+groups, `4f78aa87` is −33…−32 Count on the pair interaction
+relative to hardware. Ares shares 96/96 brackets. Its 32-group
+pair interaction residual is −42…−30 at gap zero, −35…−25 at
+gap one, and 0…+7 at gap four. Absolute and unmatched intervals
+stay in the raw comparison.
+
+The addressed request SHA-256 is
+`a641ff376c31fd74f99ea6059342e7d031287e97f8c138f796ae9f63a0284abd`.
+The exact scoped ROM, both console packets, signed comparisons,
+compact controls and pinned native receipts are in
+`Accu64Validation/runs/6f124ee9d32e2ce885e0f0509b33e62fa168dc81139e0a1907eddaa0c36ea7d3/`.
+
 ## Uncached RDRAM opcode timing within a VI line
 
 Two independent direct SummerCart64 cold boots ran ROM
