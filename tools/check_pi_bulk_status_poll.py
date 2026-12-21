@@ -67,12 +67,14 @@ def decode(raw):
                 reference=dict(zip(LENGTHS, h[34:37])), rows=rows)
 
 
-def check_source(packet, rom):
+def check_source(packet, rom, lengths=None):
     offset = packet["source"] - 0x10000000
     payload = memoryview(rom)[offset:]
     hash_word = 2166136261
     end = 0
-    for length in LENGTHS if packet["profile"] else LENGTHS[:2]:
+    if lengths is None:
+        lengths = LENGTHS if packet["profile"] else LENGTHS[:2]
+    for length in lengths:
         if len(payload) < length:
             raise ValueError("Truncated ROM payload")
         for word, in iter_unpack(">I", payload[end:length]):

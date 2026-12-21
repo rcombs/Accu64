@@ -31,13 +31,16 @@ def decode(raw):
         raise ValueError("Truncated PBR1 header")
     h = HEADER.unpack_from(raw)
     magic, version, stride, complete, expected, flags, elapsed, profile = h[:8]
-    if magic != 0x50425231 or version not in (1, 2) or stride != ROW.size or profile not in (0, 1, 2):
+    if magic != 0x50425231 or version not in (1, 2, 3, 4) or stride != ROW.size or profile not in (0, 1, 2):
         raise ValueError("Unknown PBR1 packet layout")
     if mailbox is not None and mailbox["parameter"] != profile:
         raise ValueError("PBR1 mailbox profile mismatch")
     cells = [(slots, mode) for slots in (32, 34) for mode in range(len(MODES))]
     order = [(visit, *cell) for visit in range(2 if profile else 1)
              for cell in (reversed(cells) if bool(visit) ^ (profile == 2) else cells)]
+    compact_lengths = {1: LENGTHS[:2], 2: LENGTHS[:2], 3: (4096,), 4: (8192,)}
+    lengths = LENGTHS if profile else compact_lengths[version]
+    transfer_bytes = lengths[-1]
     if expected != len(order) or complete > expected or len(raw) != HEADER.size + complete * ROW.size:
         raise ValueError("Invalid PBR1 packet length")
 
@@ -45,7 +48,7 @@ def decode(raw):
     for index, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         visit, length, age, mode, row_flags = w[:5]
         slots, previous_cause = w[42:44]
-        if (visit, slots, mode) != order[index] or length != (131072 if profile else 32768):
+        if (visit, slots, mode) != order[index] or length != transfer_bytes:
             raise ValueError(f"Unexpected PBR1 visit at row {index}")
         issue_lo, issue_hi = w[15:17]
         half = delta(w[14], w[13]) - 1
@@ -61,15 +64,21 @@ def decode(raw):
                          slot_preentry=w[26], final_spacing=delta(last_read, previous_read), poll_count=w[18],
                          mean_spacing=delta(last_read, w[26]) / (w[18] - 1) if w[18] > 1 else None,
                          cause=(cause_last, last_read_close, cause_close, w[22]),
-                         previous_cause=previous_cause if version == 2 else None,
+                         previous_cause=previous_cause if version >= 2 else None,
                          completion=(delta(cause_last, issue_hi), delta(cause_close, issue_lo)),
                          mismatches=w[39], guards=w[40], hash=w[41], **dict(zip(status_names, w[30:38]))))
         if not row_flags and w[8] != PORTS[mode]:
             raise ValueError(f"PBR1 poll address mismatch at row {index}")
     return dict(mailbox=mailbox, complete=complete, expected=expected, flags=flags,
-                elapsed_count=elapsed, profile=profile, source=h[9], dest=h[10], code=h[13],
+                elapsed_count=elapsed, profile=profile, version=version, source=h[9], dest=h[10], code=h[13],
                 offer=h[14], poll=h[15], domain=h[18:22], initial=h[22:31], read_pc=h[31], cause_pc=h[32],
-                reference=dict(zip(LENGTHS, h[33:36])), rows=rows)
+                reference=dict(zip(lengths, h[33:36])),
+                rows=rows)
+
+
+def check_payload(packet, rom):
+    """Authenticate the staged CPU cartridge reference against the scoped ROM."""
+    check_source(packet, rom, lengths=packet["reference"])
 
 
 def contrasts(packet):
@@ -105,7 +114,7 @@ def main():
     for path in args.packet:
         packet = decode(path.read_bytes())
         if rom is not None:
-            check_source(packet, rom)
+            check_payload(packet, rom)
         signed = contrasts(packet)
         failed |= bool(packet["flags"]) or packet["complete"] != packet["expected"]
         if args.json:

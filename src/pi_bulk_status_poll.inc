@@ -52,14 +52,14 @@ static void pbp_install(void)
     accu_install_code(CODE, image, sizeof image);
 }
 
-static bool pbp_reference_read(uint32_t hashes[], unsigned lengths)
+static bool pbp_reference_read(uint32_t hashes[], const uint32_t sizes[], unsigned lengths)
 {
     /* Read the already packaged Accu64 overlay bytes directly through
        the cartridge CPU window once. DMA never supplies the reference. */
     volatile const uint32_t *const rom = (void *)(uintptr_t)(PBP_SOURCE | 0xa0000000u);
     uint32_t hash = 2166136261u, any = 0;
     for (unsigned length = 0, i = 0; length < lengths; ++length) {
-        for (; i < pbp_sizes[length] / 4; ++i) {
+        for (; i < sizes[length] / 4; ++i) {
             const uint32_t word = rom[i];
             pbp_reference[i] = word;
             hash = (hash ^ word) * 16777619u;
@@ -244,7 +244,7 @@ static void pbp_test(struct accu_result *result)
     p->observer_pc[PBP_SPARSE] = PBD_PC(pbp_sparse_poll) + 4;
     memset(p->ref_hash, 0, sizeof p->ref_hash);
     accu_after_cleanup(pbp_capture);
-    if (!ready || !pbp_reference_read(p->ref_hash, lengths)) {
+    if (!ready || !pbp_reference_read(p->ref_hash, pbp_sizes, lengths)) {
         p->header.flags |= BAD_SETUP;
         goto done;
     }

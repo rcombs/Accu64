@@ -10,6 +10,9 @@ static const uint32_t pbr_ports[PBR_PORTS] = {
     [PBR_MI_INTR] = 0xa4300008,
 };
 static const uint32_t pbr_slots[PBR_CADENCES] = {32, 34};
+/* The first 4 KiB of the cartridge range is zero padding before the
+   overlay bundle. Cross into the bundle so Default verifies real data. */
+static const uint32_t pbr_compact_sizes[] = {8192};
 
 struct pbr_live {
     struct pbp_live base;
@@ -90,10 +93,10 @@ static void pbr_capture(struct accu_result *result)
 
 static void pbr_grade(struct pbr_report *p)
 {
-    /* Keep PBP1's +512 quiet completion bands. Dense PI reads during a
+    /* Keep PBP1's +512 quiet completion band for 128 KiB. Dense PI reads during a
        128 KiB transfer resolve a delay at both register addresses. The
        detuned and MI controls include the endpoint poll uncertainty. */
-    static const struct band short_quiet = {291590, 291760}, long_quiet = {1166310, 1166610};
+    static const struct band short_quiet = {72840, 73000}, long_quiet = {1166310, 1166610};
     static const struct band long_dense[PBR_PORTS] = {
         [PBR_PI_STATUS] = {128, 896}, [PBR_PI_LAT] = {64, 896}, [PBR_MI_INTR] = {-128, 128},
     };
@@ -123,7 +126,7 @@ static void pbr_grade(struct pbr_report *p)
                 continue;
             }
             const struct band measured = difference(pbp_completion(treatment), quiet);
-            const struct band signed_reference = !long_transfer ? (struct band){-192, 224} :
+            const struct band signed_reference = !long_transfer ? (struct band){-128, 128} :
                 slots == pbr_slots[0] ? long_dense[port] : (struct band){-128, 128};
             accu_timing_overlaps(measured.lo, measured.hi, signed_reference.lo, signed_reference.hi);
         }
@@ -139,8 +142,9 @@ static void pbr_test(struct accu_result *result)
     struct pbr_report *const p = &PBR_PACKET;
     const unsigned profile = accu_test_argument();
     const unsigned visits = profile ? 2 * PBR_CELLS : PBR_CELLS;
-    const unsigned length = profile ? 2 : 1;
-    const bool ready = pbd_setup(&p->header, TICKS_READ(), profile, PBR_MAGIC, 2,
+    const unsigned length = profile ? 2 : 0;
+    const uint32_t *const sizes = profile ? pbp_sizes : pbr_compact_sizes;
+    const bool ready = pbd_setup(&p->header, TICKS_READ(), profile, PBR_MAGIC, 4,
                                  sizeof(struct pbr_row), visits, 0);
     p->header.full = profile;
     p->header.source = PBP_SOURCE;
@@ -152,7 +156,7 @@ static void pbr_test(struct accu_result *result)
     p->cause_pc = PBR_PC(pbr_cause);
     memset(p->ref_hash, 0, sizeof p->ref_hash);
     accu_after_cleanup(pbr_capture);
-    if (!ready || !pbp_reference_read(p->ref_hash, length + 1)) {
+    if (!ready || !pbp_reference_read(p->ref_hash, sizes, length + 1)) {
         p->header.flags |= BAD_SETUP;
         goto done;
     }
@@ -162,7 +166,7 @@ static void pbr_test(struct accu_result *result)
         const unsigned cadence = cell / PBR_PORTS;
         struct pbr_row *const row = &p->rows[p->header.complete++];
         *row = (struct pbr_row){
-            .base = {.visit = i / PBR_CELLS, .bytes = pbp_sizes[length], .age = pbp_ages[0],
+            .base = {.visit = i / PBR_CELLS, .bytes = sizes[length], .age = pbp_ages[0],
                      .observer = cell % PBR_PORTS},
             .slots = pbr_slots[cadence],
         };
