@@ -897,6 +897,49 @@ python3 -B tools/check_ifetch_count.py count-publication.bin --check --json coun
 
 [Console qualification](qualification/memory-map.md#count-publication-across-instruction-fetch)
 
+### UWR1 Count before a warm redirect
+
+**#2516 UWR1** follows the uncached wrapper in #1528 and the
+straight-line publication arms in [UCP1](#count-publication-across-instruction-fetch).
+A fixed warmed KSEG0 caller opens a single physical 32-byte body at
+its KSEG0 or KSEG1 address. One MFC0 Count moves among the four NOP
+slots immediately before JALR or occupies its delay slot. Gap zero
+means the MFC0 immediately precedes JALR. A NOP sham and a separate
+gap-zero arm with a harmless delay-slot marker use the same layout.
+
+JALR lands at the warmed KSEG0 target through zero to five NOPs.
+The target stamps Count and returns directly to the cached caller.
+The caller brackets the whole path with Count triples and reads
+the inner stamp only after taking the outer close. The guest checks
+the JALR link, landing address, target and delay-slot markers, and
+the source and two target I-cache tags before and after the call.
+Backing checks cover the installed source, target and caller.
+
+VI is stopped after an empty field, and other memory requesters
+stay quiet. The caller observes a rising RI BANK transition, then
+launches after a fixed 512-Count wait with refresh enabled. A
+post-return RI read checks that the sample stays within that
+opportunity. The raw packet retains the edge, all timestamps and
+both Count halves. The decoder reports the outer CPU-clock span
+separately from opening-to-inner and inner-to-warm-target Count.
+The pipeline, branch delay and half-rate Count define the
+measurement path.
+[VR4300 User's Manual §§4.1–4.2](https://hack64.net/docs/VR43XX.pdf#page=90) ·
+[§6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The ROM scores the exact cached caller duration, the warm return
+span, and absolute and signed inner-to-target apertures. It retains
+the uncached outer duration for analysis of service before the inner
+stamp. Default runs both visit orders and all six target alignments.
+Parameter 1 starts in reverse.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 uwr1.z64 2516 1
+python3 -B tools/check_count_warm_redirect.py --check --json mailbox.bin
+```
+
+[Original-console qualification](qualification/memory-map.md#uwr1-count-before-a-warm-redirect)
+
 ### Exact 48-byte row 13 at matched launch phase
 
 ID 1458 reuses the authored one-repeat
