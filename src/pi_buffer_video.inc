@@ -153,10 +153,13 @@ static void pbv_score(struct pbv_packet *p, struct accu_result *result, unsigned
        6.3.6), but does not specify VI-dependent PI service. Offsets are
        from the stopped lower edge in each length, in Count. */
     static const int32_t stopped[PBV_LENGTHS] = {1188, 4560, 10444, 36448};
+    /* The original 512-byte early visible visit also completes at
+       4584–4590 Count at the same VI aperture. Both outcomes occur
+       with the initial RI bank high, regardless of endpoint parity. */
     static const struct band added[PBV_PHASES][PBV_LENGTHS][PBV_MODES - 1] = {
         {
             {{0, 6}, {0, 6}, {0, 6}},
-            {{0, 6}, {0, 6}, {0, 6}},
+            {{0, 6}, {0, 6}, {0, 30}},
             {{0, 6}, {0, 6}, {-2, 36}},
             {{0, 6}, {0, 6}, {12, 148}},
         }, {
@@ -173,7 +176,7 @@ static void pbv_score(struct pbv_packet *p, struct accu_result *result, unsigned
         {{-8, 8}, {-8, 8}, {8, 40}, {4, 46}},
     };
     static const struct band visible_minus_closed[PBV_PHASES][PBV_LENGTHS] = {
-        {{-8, 8}, {-8, 8}, {-8, 38}, {12, 150}},
+        {{-8, 8}, {-8, 30}, {-8, 38}, {12, 150}},
         {{-8, 8}, {-8, 8}, {-20, 12}, {72, 110}},
     };
     struct band openings[PBD_VISITS][PBV_LENGTHS][PBV_PHASES][PBV_MODES] = {0};
