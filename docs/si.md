@@ -1447,3 +1447,45 @@ backend.
 
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/si.md#eeprom-reply-gap-and-packet-shape)
+## RD64B contention with a dependent CPU load train
+
+**#2517 (SBA1)** runs the terminator-only Joybus exchange on NTSC
+with the Expansion Pak installed. The guest uploads `FE 00 … 00`
+with the ordinary execute bit, then settles a separate first read
+before measuring repeated RD64B service. VI crosses an empty
+vertical window before stopping. Refresh stays enabled. SP, DP,
+AI and PI are idle.
+
+The cached scratch runner uses #997's 64-node KSEG1 ring at
+physical `0x206000` and its 16-LW unroll for 4,096 dependent
+loads. Each matched dry visit substitutes a NOP at the RD64B
+offer PC. The guarded destinations are `0x206480` on the ring's
+2 KiB page, `0x246480` on another page of the same 1 MiB region
+and `0x3b6480` in another region. The destination page offset
+stays fixed. These address relationships leave the hardware bank
+mapping open. #997 remains the independent Default and menu control.
+[VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 Programming Manual, Chapter 8](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro08/08-01.html)
+
+Independent visits record the first and last destination-word pairs
+and SI state. The state visit records changes in the
+public cursor, full SI_STATUS and raw MI.SI. The publication visits
+bracket the old and new eight-byte values at one address each.
+Arguments 1 and 2 use those apertures to schedule four-load windows around the two observed
+edges and at three positions between them, with early and settled
+controls. The second argument starts
+with the opposite reciprocal order. The timed load windows contain
+no SI or RI status polling. The guest checks the dependent chain,
+every destination word, both guards, terminal cursor, IRQ and ACK.
+It scores the two publication brackets and their separation along
+with the dry 4,096-load interval.
+
+The decoder keeps every dry/active pair, the signed Count delta and
+actual opening and closing ages. Publication observations use their
+own visits because observing the destination can change memory
+service. Compare menu and cold packets separately.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 2517 1
+python3 -B tools/check_si_bank_aperture.py raw.bin --check
+```
