@@ -210,7 +210,49 @@ apertures remain available as independent observations. The
 is retained.
 [Console qualification](qualification/memory-map.md#dependent-sp-local-cpu-accesses-by-instruction-issuer)
 
+### CPU branch-likely annulment in SP memory
 
+**#2500** runs identical VR4300 instruction words from warm cached
+RDRAM and from the canonical uncached DMEM and IMEM windows. SCI1's
+Count wrapper warms the cached body immediately before the call. The
+RSP stays halted, DMA stays idle, VI fetch is stopped after an empty
+field, and automatic refresh remains enabled. The packet preserves the
+entry PCs, both RI values, and the SP and DPC state around each call.
+
+| Arm | Predicate and target | Slot witness per pair |
+| --- | --- | ---: |
+| Single | One ADDIU | 1 |
+| Straight | NOP and ADDIU | 1 |
+| BNE | Never taken, PC+8 | 1 |
+| BNEL annul | Never taken, PC+8 | 0 |
+| BNEL taken | Always taken, PC+8 | 1 |
+| BEQL far | Never taken, return after the body | 0 |
+| BNEL back | Never taken, return before the entry | 0 |
+
+The branch register is fixed independently of the ADDIU witness.
+The far and backward targets return an explicit failure value if
+reached. The CPU verifies each copied instruction and guard before
+and after the timed call.
+
+Default runs all seven treatments at 1, 32 and 64 pairs once.
+Profiles 1 and 2 run the same matrix in both reciprocal orders,
+with opposite starting orders.
+The signed 64-minus-32 difference isolates the incremental pair
+cost. Single-pair differences keep entry and return overhead matched
+and expose a separate one-branch observation. The measurements time
+CPU-visible progress. They leave individual SP bus requests
+unobserved.
+
+[VR4300 User's Manual, Chapter 16 branch instructions](https://hack64.net/docs/VR43XX.pdf#page=400) ·
+[CP0 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB: RUN 2500 00000001, then RAW 2500
+python3 -B tools/scope_mailbox.py select accu64.z64 sal1.z64 2500 1
+python3 -B tools/check_sp_issuer_annulled_slot.py cold-a/raw.bin cold-b/raw.bin
+```
+
+[Console qualification](qualification/memory-map.md#cpu-branch-likely-annulment-in-sp-memory)
 
 ### Posted SP word-store bursts
 
