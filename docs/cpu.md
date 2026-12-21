@@ -633,10 +633,11 @@ traversal cursor, the executable line and the untouched backing words.
 The 511-index self loop leaves the last target as a separate tag guard.
 
 Reciprocal visits compare VI stopped after an empty field with enabled
-NTSC VI, H_START zero, at the half-line 192 transition. The wrapper
-brackets the launch separately from the register-only timed loop.
-The report retains raw Count and TagLo samples, the VI configuration
-and idle DMA observations. The decoder reports signed CACHE-minus-sham
+NTSC VI, H_START zero, at the half-line 192 transition. With VI stopped,
+the wrapper brackets an RI BANK transition and settles before launching
+the loop so the first self-invalidate refill has a known refresh phase.
+The report retains the launch bracket, raw Count and TagLo samples,
+the VI configuration and idle DMA observations. The decoder reports signed CACHE-minus-sham
 Count and the extra cost of including the loop's own index at the
 same iteration count.
 
@@ -1402,7 +1403,10 @@ observed line interrupt is held for at least 12,000 Count before
 the guest acknowledges it. The beam must continue while raw MI.VI
 is pending. Each capture retains three field transitions and four
 line interrupts, their acknowledgements and the activity samples.
-Raw CURRENT and its parity bracket each MI read. The emitters report
+Raw CURRENT and its parity bracket each MI read. A warmed
+scratch observer keeps successive samples in registers until a
+field, IRQ, Count wrap or timeout is observed. The caller supplies
+the Count budget before entering the observer. The emitters report
 modular Count brackets for field and line periods, the field-to-line
 phase and signed active-minus-idle period differences. The archive
 also pairs measured intervals by the starting field parity. The
@@ -1421,8 +1425,8 @@ is enabled in the MI mask. At +1,490,000 Count, one arm keeps CPU
 Status.IE clear and the other enables it through promotion.
 
 The enabled arm's first handler samples Count, Cause, EPC,
-CURRENT and raw MI. It clears CPU Status.IE before returning
-and preserves the MI mask. The foreground brackets both raw
+CURRENT and raw MI through a fixed scratch image and log. It clears
+CPU Status.IE before returning and preserves the MI mask. The foreground brackets both raw
 edges, reads FIFO promotion and RSP progress, and acknowledges
 AI and VI separately. It observes the next VI line and checks
 the restored vector word. Signed offsets retain the timing of
@@ -3679,8 +3683,10 @@ python3 -B tools/check_clean_return_spacing.py crs1.bin --check --rows
 
 ## Dirty replacement, resident hit and dependent spill
 
-**#2413 DHR1** uses RHT1's horizontally closed RGBA16 setup, copied
-worker, half-line gate, and both Count halves. It keeps the single
+**#2413 DHR1** uses RHT1's copied worker and both Count halves.
+It crosses an empty vertical field, stops scanout and aligns the
+page primer and demand to a rising refresh BANK edge. One Count
+origin covers the whole matrix, including a native wrap. It keeps the single
 lead LW at `0x801a6300` and the closing Count read at `0x801a6338`.
 The demand, conflicting tag and independent hot word are physical
 `0x1bc200`, `0x1be200` and `0x1bc210`. Both replacement treatments
@@ -3701,10 +3707,10 @@ successor line, leaving both alternating victim tags clean.
 The spill crossover uses a clean or warm lead, one or three slots,
 then a resident SW of the loaded GPR or an independent GPR. The
 reload treatment places a dependent-memory LW in the next slot.
-The post-close SYNC stamp, backing canaries, cache tags and beam
-and RI observations travel with the timing stamps. The decoder
-retains the individual operands and shared openings behind signed
-comparisons.
+The post-close SYNC stamp, backing canaries, cache tags and refresh
+observations travel with the timing stamps. The decoder retains
+the individual operands and shared refresh-relative openings behind
+signed comparisons.
 
 The manual documents temporary buffering of a dirty victim and the
 separate load-use and store-to-cache interlocks. The warm SW followed

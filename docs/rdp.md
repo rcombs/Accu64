@@ -142,9 +142,11 @@ and schedules the measured END at age 512 Count. The observer
 checks the actual END opening and retains the original timing
 bands. RI polling finishes before the measured offer.
 
-The CPU records the actual END write bracket and an early
-CURRENT, END, STATUS, MI, SP and TMEM sample. It keeps separate
-brackets for terminal CURRENT and the first fresh raw MI.DP.
+The warmed, fixed-address observer offers END and records an
+early CURRENT, END, STATUS, MI, SP and TMEM sample. It keeps the
+last negative terminal-CURRENT and raw MI.DP timestamps in registers.
+The first positive samples close the two brackets and capture the
+corresponding register snapshots in preloaded result slots.
 Both tails are observed for 80 ms after END before ACK. FullSync
 retains its first raw IRQ sample and the settled sample. TileSync
 must keep raw MI.DP clear throughout the hold.
@@ -2252,14 +2254,17 @@ coverage bit. `--check-rgb` adds the qualified RGB landmarks.
 
 ## VI scanout across a pending RDP wrap
 
-ID 1437 compares blank and visible NTSC RGBA16
-at the same half-line 240 transition. The observer uses a fixed
-scratch row and starts the offer schedule 128 Count after detecting
-the transition. It settles the horizontal aperture
-before each run and keeps VI geometry, its private scanout buffer,
-the CPU offer schedule, and the RDP inputs fixed. The RSP stays halted,
-with AI, PI and SI idle. The guest primes and acknowledges a clearing
-list before measuring each trial.
+ID 1437 compares blank and visible NTSC RGBA16 at the same
+halfline 240 transition. A warmed scratch routine starts the offer
+schedule 128 Count after detecting the transition, issues all four
+offers, and polls for completion at 256-Count deadlines. The live
+trial row and rolling sample slots use fixed cached locations. Before
+each run, the fixture crosses one field with an empty vertical window,
+then restores the active vertical window and settles the selected
+horizontal aperture. VI geometry, the private scanout buffer, the CPU
+offer schedule, and the RDP inputs stay fixed during measurement.
+The RSP stays halted, with AI, PI and SI idle. The guest primes and
+acknowledges a clearing list before each trial.
 
 The drawn workload contains 24 one-cycle textured, shaded and Z-writing
 opcode `0F` triangles in each lobe, separate patterned RGBA16 tiles,
@@ -3513,9 +3518,9 @@ depth setting.
 #### GPU color writes across the depth buffer
 
 `RUN 1486 00000008` extends the long post-SP test with a second primer
-list after the original near clear and FullSync. It fills a 256-by-48
-RGBA16 rectangle with `FFFCFFFC` before restoring the original color
-base and acknowledging a second FullSync. The alias base at `001D5020`
+list after the original near clear and FullSync. It selects Fill mode
+for a 256-by-48 RGBA16 rectangle with `FFFCFFFC`, restores the draw mode
+and color base, then acknowledges a second FullSync. The alias base at `001D5020`
 covers Z rows 8–55. The disjoint base at `001A5020` is in the same
 1 MiB address region. All four arms use the original measured list,
 textures, surface addresses and RSP END/BREAK schedule.
@@ -7741,8 +7746,10 @@ The early and active FREEZE writes are scheduled at +48 and +136
 CP0 Count from END. Each has a matched sham that writes zero to
 DPC_STATUS at the same two instruction addresses. Thaw is scheduled
 at +432. Reciprocal visits observe STATUS and TMEM independently before
-FREEZE, at two points during the hold and once after thaw. A separate
-held visit samples CURRENT. The IRQ visit tests raw MI.DP late in the
+FREEZE, at two points during the hold and once after thaw. The
+post-thaw counter cut is at +496 Count from END. STATUS uses +528
+so the reverse early-thaw visit can reach TMEM_BUSY before the
+read. A separate held visit samples CURRENT. The IRQ visit tests raw MI.DP late in the
 hold and polls after thaw if it has yet to assert. An already positive
 held sample supplies an upper bound. The selected paired observer runs
 after the reciprocal controls. The active upload freeze is the last
@@ -9788,11 +9795,15 @@ their contributing rows, matching RI snapshots and actual aperture
 overlap. Within one uninterrupted scanout series the decoder also
 subtracts pairs of launch and LW timestamps on the same field clock.
 This cancels the unknown absolute field origin and allows for the two
-Count stamps' unknown fractional ticks. The ROM grades
-resident and closed controls and checks for both visible deadline
-states, using the longest LW span in each BUSY class adjusted back
-to the nominal +83 Count opening. Use the joint LW duration and BUSY
-count when assessing an individual state.
+Count stamps' unknown fractional ticks. The ROM grades the
+resident and closed controls independently. The +8 release gate
+requires eight BUSY polls in every visible clean-refill arm.
+At +16, the first NOP-sled cut, nominal opening +77,
+requires fifteen polls in each order. Each required sample and
+each other observed fifteen-poll sample must satisfy its deadline
+band after adjustment to the nominal +83 Count opening. Each
+other eight-poll sample is checked against the deadline ceiling,
+with its short or long return retained in the packet.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 pcr4.z64 2412
@@ -11768,7 +11779,9 @@ at `0x460000` and `0x470000`. They remain disjoint from the
 command and surface rows. The SP-only comparison uses a drained
 copy of the same draw. The full sweep supplies equal-length
 drained NOP and NOP-plus-SP controls, a 62-Count CPU opening shift,
-settled open and closed H_START, and both visit orders. The VI
+settled open and closed H_START, and both visit orders. The unshifted
+closed-H_START mixed group opens 16 Count earlier to keep the SP-only
+arm within the earlier service interval. The VI
 origin stays at `0x560000` with 320-wide NTSC RGBA16. The sampler's
 first and last device reads occur outside the CPU interval. The
 packet retains Count brackets, RI endpoints, actual SP cursor and

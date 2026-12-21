@@ -256,7 +256,9 @@ arm repeats 1520 with BITRATE 7. A reciprocal visit reverses
 programming order and shifts the sampling start.
 
 A fixed cached observer records independent Count brackets
-around the DACRATE and BITRATE writes. It then retains 768
+around the DACRATE and BITRATE writes. It waits at least 8,192 Count
+after the writes, which spans a complete period even at the highest
+previous 14-bit DACRATE. It then retains 768
 pairs of raw STATUS words per arm. The middle Count stamp
 closes the first read and opens the second. The packet also
 retains the inherited first STATUS tuple and the FIFO and MI
@@ -264,9 +266,17 @@ witnesses around each arm. No descriptor is offered.
 
 The guest grades the long countdown interval and its wraps,
 the stable empty FIFO and masked CPU delivery, and the
-qualified bit-19 behavior. The decoder reports clock fit,
-within-period and inter-period transitions, and the inferred
-countdown cutoff where a comparison fits. It retains isolated
+qualified bit-19 behavior. The sampler starts with an empty
+vertical window and stopped scanout. A transient divider word
+is retained in the packet. Its neighboring reads must bracket a
+valid clock step before the guest can use that step for the period
+and bit-19 grades. The longer-divider grade requires a common
+cutoff across the arm and accounts for the separation the counter
+and bit can have within each read's Count bracket. At 1008/15 the guest still grades the countdown
+and wraps. The bit-19 transition pattern remains observational on
+that arm. The decoder reports clock fit, within-period and
+inter-period transitions, and the inferred countdown cutoff where
+a comparison fits. It retains isolated
 incoherent steps alongside all raw words and timestamps. The
 original AIS1 selector exercises enable, descriptor, drain and
 IRQ behavior independently.

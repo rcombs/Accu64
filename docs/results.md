@@ -589,8 +589,12 @@ Count, and the hexadecimal RI_REFRESH word. The #1230 observer samples
 the idle bus before the workload. Subtract successive brackets to compare
 observed BANK transition gaps. Longer gaps can span multiple scanlines.
 `CADENCERESULT` records the visit's verdict and three hexadecimal result
-words, followed by its normal cache or SP DMA trace records. A timing
-miss still retains the raw measurements.
+words, followed by its normal cache or SP DMA trace records. The outer trace
+reports four observations. The per-visit timing check uses the same
+bounds at both totals so the alternate total can show a timing miss
+on original hardware. On NTSC, 3093 is the native control. On PAL,
+3155 is the control. The alternate setting retains its measured value,
+bounds and raw measurements for comparison.
 
 ## RDRAM export
 

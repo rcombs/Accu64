@@ -735,8 +735,10 @@ The packet retains the beam and Count apertures, programmed and sampled
 VI/RI values, refresh restoration and recovery, absolute copy and drain
 stamps, and the byte, tag and backing guards. Paused visits restore RI
 within a 24,000-Count budget and wait at least 45 ms before another
-visit. The timing check compares adjacent length steps at intersecting
-opening brackets. At 44 to 60 bytes for +512 and 28 to 44 bytes for
+visit. Cleanup also restores the original TLB entry and the saved
+video and audio state. The timing check compares adjacent length
+steps at intersecting opening brackets. At 44 to 60 bytes for
++512 and 28 to 44 bytes for
 +1,024, the signed same-index penalty grows under each individual
 gate and grows further with both. The decoder retains the raw signed
 steps and the difference between joint and individual gate costs.
@@ -928,7 +930,11 @@ victim data, final tags, scanout geometry, and quiet SP, DP, AI and PI.
 It records raw RI and pending MI outside the capture interval.
 
 Parameter `1` sweeps the line with reciprocal visits. Parameter `2`
-uses AA1 with identical RGBA16 bytes in both treatments. The RDP prepares
+uses AA1 with identical RGBA16 bytes in both treatments. The two
+sweeps clear the previous VI interrupt and observe CP0 Cause clear before
+bracketing the next line-200 compare. It checks that the complete issue
+bracket lies between two Count before and eight Count after the selected
+delay. The RDP prepares
 full or incomplete coverage in rows 72–95 before scanout. Only the
 fractional left edge changes for each one-pixel-wide strip. A separate
 destructive CVR1-style blend after the timing verifies the two coverage
@@ -936,9 +942,17 @@ states. The CPU-prepared opaque profile witnesses the color words and
 records the writing method.
 
 The grader checks the closed spans and selected signed contrasts only
-where the issue apertures intersect. The decoder includes the individual
-intervals, the first demand with a signed change greater than one Count,
-and the raw RI observations. A Count span around the store measures the
+where the issue apertures intersect. The opaque sweep checks both
+placements at +1252 and the near third-store stall at +1340.
+It retains the grant boundary observations at +1256 and +1344.
+The coverage sweep scores the signed treatment effect separately at
++1160 and +1280 in each visit. At +1200 it checks the three leading
+requests. The fourth-request contrast varies within overlapping compare
+brackets and remains observational. At +1728 each placement grades the
+first demand and its excess ceiling and records the interior and tail
+delay shapes. The decoder includes the individual intervals,
+the first demand with a signed change greater than one Count, and
+the raw RI observations. A Count span around the store measures the
 allocation interlock, with writeback and data verification after the capture.
 [VR4300 User's Manual §§4.6.6–7 and 11.3.2](https://hack64.net/docs/VR43XX.pdf#page=111)
 
@@ -1050,7 +1064,7 @@ python3 -B tools/check_dcache_first_store.py report.bin \
 
 ### First cached store across the horizontal line end
 
-Send `RUN 1473 00000007` and `RAW 1473` for OHS5.
+Send `RUN 1473 00000007` and `RAW 1473` for OHSC.
 The visible arms all start at horizontal pixel 172. Their right
 edges are 773, 774, and 812. The fourth arm closes H_START.
 NTSC H_SYNC is 3093 quarter-pixels and both LEAP counts are 3093.
@@ -1058,41 +1072,42 @@ The RGBA16 control, 320-pixel pitch, framebuffer origin, X/Y scales,
 and V_START stay fixed across the sweep.
 [RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
-The fixture clears VI pixel type with H_START zero at halfline 514.
-It holds that state for 8,940 Count, then programs the gate and
-restores pixel type. The packet brackets the clear and restore. This uses
-the pixel-type reset that clears a retained aperture in VHS3.
+The fixture crosses an empty vertical field and clears VI pixel type
+with H_START zero from the halfline 514 compare interrupt.
+A warmed scratch routine schedules the gate and pixel-type restore
+8,940 Count after the clear. It publishes its witnesses after the
+restore. This uses the pixel-type reset that clears a retained aperture
+in VHS3.
 The full sweep compares clean and dirty replacement and a warm
-hit at 19 launch ages on halfline 384. Four of those ages also
+hit at 37 launch ages on halfline 384. Four additional cuts
 run at halflines 36, 38, and 40, spanning the programmed V_START
 of 37 after the blank predecessor. These cuts keep the origin
 fixed. The first and settled lines can address different source rows.
 
 The first cached SW and its two Count stamps use the shared #1473
-body. The return through the eighth and 64th lines and the backing
-guards are retained. The RI reads retain refresh-bank parity at
-coarse endpoints outside the timed store.
+body. The observer uses the VI compare interrupt as a Count
+reference, stamping both sides of each Cause read in a group
+before checking the timeout. It holds the beam witnesses in
+registers through the last store. The packet retains the eighth-
+and 64th-line timings, the backing guards, and coarse RI bank
+parity at endpoints outside the timed store.
 The decoder reports signed differences for intersecting launch
-apertures at each halfline. Across the reciprocal visits, the ROM
-grades the largest matched clean-store excess of H_END 812 over
-closed between +984 and +1,012 Count on halfline 384. The +992
-cut remains quiet on the first two eligible lines. The earlier
-onset cuts retain their measured durations because the peak
-moves across boots.
+apertures at each halfline. On halfline 384, each visit must show
+16–32 Count of clean-store delay at +1005 with H_END 812 relative
+to closed.
+The other late cuts retain the 32-Count ceiling. Each visit also
+requires the +992 cut to remain quiet on the first two eligible lines.
 The ROM also grades the warm hits, closed misses, and the misses
 before the programmed vertical onset.
 [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
-**#2417** runs OHC9 in NTSC Default. It arms the VI compare for
-each halfline with VI as the only MI source driving Cause.IP2.
-A register-only poll brackets the compare before the first-store
-sampler. Clean cuts use ages from +996 to +1,016 Count, and the
-ROM grades the largest matched excess against +16…+32 Count.
-The dirty and warm controls run in the same field at halflines
-440 and 496. The closed and 812 gates repeat in reciprocal order.
-The full sweep uses beam polling and measures both sides of the
-nominal line end.
+**#2417** runs OHCA in NTSC Default. It uses the same compare-anchored
+pixel-type reset and warmed launch sampler as the full sweep. Both
+reciprocal visits grade the clean first store at +1005 on halfline 384
+against the closed-window control. Each visit must show +16…+32 Count
+with H_END 812. The dirty and warm controls follow in the same field
+at halflines 440 and 496.
 Send `RUN 2417`, then
 `RAW 2417` to retrieve the compact packet.
 
@@ -1300,7 +1315,9 @@ in the same 2 KiB page and the other reads a word in the preceding
 page. Each prime is followed by a register-only dwell, from 4,096
 to 800,000 requested Count. Each setup is repeated with refresh
 enabled at issue and with a short, guarded refresh pause after the
-dwell. VI is stopped after crossing an empty field.
+dwell. VI is stopped after crossing an empty field. One warmed scratch
+routine runs the prime, the dwell, the refresh transition and the
+dependent load before publishing the witnesses.
 
 The ROM scores loaded tags, matching beam and Count brackets,
 refresh restoration, and the 17–18 Count same-page and 21–22 Count
@@ -2144,26 +2161,24 @@ readbacks. Each trial uses `40/12/07/03` in hexadecimal.
 
 The issue schedule starts from VI halfline 192. The three
 Count targets are +24,000, +144,000 and +264,000. The integrated
-test latches the initial VI sample and Count in one assembly I-cache
-line, before storing the epoch or returning to C. A cache miss while
-reloading the caller's saved return address cannot move the epoch.
-It waits 24 more Count before sampling VI and writing PI_WR_LEN
-to preserve the qualified launch phase. It keeps the schedule inputs
-in registers and saves the write apertures and actual beam reads
-after the write. The visible
-and H_START-zero runs use the same NTSC 320×240 RGBA16 mode
-and a separate scanout buffer. Each arm has three visits.
-SP, AI, DP and SI are quiet.
+test latches the initial VI sample and Count in a warmed assembly
+routine. The first destination is prepared before that epoch.
+Each later destination is prepared before entering the fixed launch
+observer, which rejects entry past its launch deadline. It waits 24
+more Count before sampling VI and writing PI_WR_LEN to preserve the
+qualified launch phase. Each arm first crosses an empty vertical
+field. The visible and H_START-zero runs then use the same NTSC
+320×240 RGBA16 mode and a separate scanout buffer. Each arm has
+three visits. SP, AI, DP and SI are quiet.
 
 One observer leaves PI enabled in MI and holds CPU delivery
 while polling raw MI.PI. It brackets the PI_WR_LEN store and
 the first raw assertion, then records PI_STATUS, Cause,
 the CPU unmask request, and entry to the libdragon callback.
-The assembly poll keeps the MI.PI load and both Count reads in one
-32-byte-aligned instruction-cache line. A PI callback from the preceding
-transfer can evict the line before polling starts. The closing Count read
-executes before the loop branches, so fetching the exit line cannot delay the
-stamp. The assembler checks the loop size.
+The fixed scratch routine warms the launch and raw poll together.
+It holds the issue bracket, PI status and MI.PI samples in registers
+through the final raw observation. The closing Count read precedes
+the branch and the final sample stores.
 The SDK acknowledges PI before this callback. The callback
 posts a single software token and the foreground takes it.
 The packet keeps the callback, post and receipt timestamps
@@ -2247,7 +2262,9 @@ PI descriptors start at page offset 192 and use domain 1
 destination. The leading transfer uses a second aligned, guarded
 destination so both complete payloads can be verified after the
 timed window. The preceding DMA completes and is ACKed with
-CPU delivery held, before the final offer roughly 38,250 Count later.
+CPU delivery held, before the final offer roughly 38,300 Count later.
+The leading offer is scheduled 864 Count after the early edge to
+give setup and warming time before that field's measured halfline.
 
 The guest submits 1,024 and 1,088 silent bytes at DACRATE `05F0`.
 The packet keeps both actual LEN write brackets and three
@@ -2284,9 +2301,11 @@ and LEN progress.
 Cold mailbox parameters `000000C1` and `000000C2` select the
 audio and Cause profiles. The parameter can be written into a
 copy of the normal ROM with `tools/scope_mailbox.py`. The
-phase profile uses `000000C0`. The three profiles use the
-same fixed, warmed WR_LEN offer image and retain the opening
-and closing VI_CURRENT samples.
+phase profile uses `000000C0`. The three profiles use the same
+fixed WR_LEN offer aperture and retain the opening and closing
+VI_CURRENT samples. The audio and Cause profiles use one warmed
+image to bracket the beam edge, sample the second FIFO state,
+and offer WR_LEN with the live witnesses held in registers.
 
 During each aperture MI_MASK enables only PI and CP0 Status.IE
 is clear. The warmed assembly polls Count and Cause only. It
@@ -3611,8 +3630,10 @@ The guest aligns to the halfline-104 edge with H_START and
 V_START closed, then stops VI before issuing either load. Both
 loads and their dependent consumers use the same warmed
 instruction addresses and a fixed scratch stack disjoint from
-the data indices. A register-only wait after the predecessor
-return targets 24, 64, 90, 105, 160 or 192 Count. The packet
+the data indices. The runner acknowledges a completed cartridge
+PI transfer before the fixture claims the quiet bus. A register-only
+wait after the predecessor return targets 24, 64, 90, 105, 160 or
+192 Count. The packet
 retains actual issue and return Counts, adjacent half-Count
 witnesses, the beam and VI-stop brackets, raw device states,
 cache tags and backing data. The ordered backing check after

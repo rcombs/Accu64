@@ -1065,7 +1065,9 @@ Both visits make the same last RI read before the cached
 settling wait and retain its Count bracket. The observer then
 samples the same row 4, 128, and 250 source/local cursor tuples
 with BUSY and FULL set, and still reads both uncached destination
-words at the same point in the polling loop. The primary and
+words at the same point in the polling loop. The observer uses
+prepared source-address ranges for these three witnesses. Each
+visit must return all three in one capture. The primary and
 successor transfer, outgoing data and guards, and independent
 BREAK use the same checks as #1044.
 

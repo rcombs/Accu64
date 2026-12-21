@@ -363,8 +363,10 @@ separate group of indices. The ROM checks the helper path count,
 the body signature, installed instructions, quiet device state,
 and absolute elapsed Count in each arm.
 
-Use `RAW 1513` to save the raw start, return and SYNC Count values,
-addresses, signatures and device state. Decode with
+The wrapper waits past a bracketed RI BANK transition after running
+the helper so the displaced lines refill at a controlled refresh age.
+Use `RAW 1513` to save that bracket, the raw start, return and SYNC
+Count values, addresses, signatures and device state. Decode with
 `python3 tools/check_icache_redirect_collision.py packet.bin`.
 Supply `--reference` for each console packet to compare absolute
 durations and signed collision-minus-control intervals.
@@ -1186,8 +1188,10 @@ Row 1247 reports the fourth word above. For 1249–1250, bit 0
 indicates failure to complete or a PI error and bit 1 indicates a changed
 low-RAM alias. If row 1251 returns, bit 0 indicates that it returned,
 bit 1 indicates DMA completion, and bits 2 and 3 indicate guard changes.
-A failed installed-memory DMA
-control is a difference.
+A failed installed-memory DMA control is a difference. The test uses the
+fixed installed endpoint `0x0028EBA0` and absent endpoint `0x00A8EBA0`.
+The original console completed the transfer at a different absent
+address, so these endpoints are part of the stall fixture.
 
 
 ## Topology-qualified RDRAM TYPE

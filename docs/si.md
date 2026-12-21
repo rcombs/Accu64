@@ -1035,7 +1035,10 @@ P4 changes from flag `04` and fourth byte `D4` to flag `44`
 and fourth byte `64`. The checker verifies all 64 PIF bytes and
 the surrounding RDRAM guards, the final SI cursor, and ACK.
 WR64B, RD64B busy clear and first raw MI.SI have separate Count
-brackets. The probe runs without game or save data.
+brackets. The copied sampler warms its instruction lines and holds
+the brackets in registers through the last SI and MI reads. The
+result row carries the signed timing error separately from packet
+and device failures. The probe runs without game or save data.
 
 A normal controller layout needs no shortened-reply stimulus for
 the default Accu64 batch. The probe reports the actual
