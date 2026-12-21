@@ -359,6 +359,59 @@ witness is captured. The direct branch target can be prefetched before a
 delay-slot store; the intermediate-target control distinguishes that effect
 from a later fetch of the patched word.
 
+### Posted store instruction latch
+
+**#2498 CSL1** extends the three self-modifying-code tests with
+fixed instruction placement and separate CPU-clock measurements.
+The original #2340–2342 arms retain their own ROM verdicts.
+
+The first group runs an uncached `SW` followed by Index Invalidate I
+with zero or one NOP between them. The operand addresses the active
+line through KSEG0, the same physical word through KSEG1, or a
+separate warmed index. The no-CACHE control substitutes a NOP.
+The replacement word is one, two or three instructions after CACHE,
+with a second placement that reaches the last word of the 32-byte
+line. Every arm pairs the code store with an otherwise identical
+store to a nearby scratch word. There is no SYNC in the measured
+path. The ROM checks the instruction executed, the uncached backing
+witness taken after return, and the warmed and invalidated cache
+indices.
+
+The second group places the uncached store one instruction before
+JR, two instructions before JR with an intervening NOP, or in the
+delay slot. For each timing, JR lands directly on the changed word,
+one word earlier, at the preceding line's start, or four words
+earlier as in the trampoline control. A second one-word lead
+starts in the changed word's own line. The fixture explicitly
+invalidates the cold target indices before the timing anchor and
+also tries each entry with both target lines warm. The JR location
+and the guard checked at return are fixed. The cold delay-slot arms
+distinguish entry points that execute the old instruction from those
+where a later fetch sees the new backing word.
+
+The instruction image and sampler have disjoint I-cache indices.
+The sampler warms code and records preparation tags before observing
+an RI BANK edge with VI stopped. It launches in the quiet part of
+the line and holds the schedule and Count stamps in CPU registers
+through the measured path. The Count triplets recover CPU clocks
+and witness the selected phase. The ROM checks execution and backing
+first, and tests absolute timing and paired differences from valid
+observations. See the [VR4300 write-buffer description](https://hack64.net/docs/VR43XX.pdf#page=120),
+[I-cache indexing and refill](https://hack64.net/docs/VR43XX.pdf#page=278),
+and [Count](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+`RUN 2498` uses two opening phases for all placements. The
+`00000001` scope runs the same cases at all six CPU phases. Use
+`RAW 2498` or a cold mailbox to retain instruction, backing,
+tag and phase observations.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 code-store-scope.z64 2498 00000001
+python3 tools/check_code_store_latch.py raw.bin --json latch-visits.json
+```
+
+[Original-console and emulator results](qualification/cpu.md#csl1-posted-code-stores-and-instruction-visibility)
+
 ## CP0 non-TLB state
 
 | IDs | Checks |
