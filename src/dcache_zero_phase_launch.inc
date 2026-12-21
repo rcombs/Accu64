@@ -48,21 +48,32 @@
     mfc0    $s4,$9
 .Lcompare_poll:
 #ifdef ZERO_FIRST_STORE_COMPARE_TIGHT
-    /* Sample Count on both sides of Cause. Check the budget after
-     * a short group so it does not extend each observation bracket. */
-    .rept   4
-    mfc0    $t4,$9
+    /* Alternate the lower stamps so each negative observation can
+     * flow straight into the next Count read. */
+    .macro  compare_sample lower,edge
+    mfc0    \lower,$9
     mfc0    $t1,$13
     mfc0    $t5,$9
     andi    $t1,$t1,0x400
-    bnez    $t1,.Ledge
+    bnez    $t1,\edge
      nop
-    move    $s4,$t4
-    .endr
-    subu    $t1,$t4,$t0
+    .endm
+    compare_sample $t4,.Ledge
+    compare_sample $s4,.Lcompare_even
+    compare_sample $t4,.Ledge
+    compare_sample $s4,.Lcompare_even
+    subu    $t1,$s4,$t0
     sltu    $t1,$t1,$t9
     bnez    $t1,.Lcompare_poll
      nop
+    b       .Lreturn
+     li     $v0,1
+.Lcompare_even:
+    b       .Ledge
+     move   $s4,$t4
+    .purgem compare_sample
+    /* Preserve the edge handler and timed store PCs. */
+    .org    .Lcompare_poll + 0x88, 0
 #else
     mfc0    $t4,$9
     mfc0    $t1,$13
@@ -72,9 +83,9 @@
     sltu    $t1,$t1,$t9
     bnez    $t1,.Lcompare_poll
      move   $s4,$t4
-#endif
     b       .Lreturn
      li     $v0,1
+#endif
 #endif
 .Ledge:
 #ifndef ZERO_FIRST_STORE_COMPARE_TIGHT

@@ -132,9 +132,45 @@ zero_phase_work:
     sw      $t8,PAUSE_START($s1)
 #endif
 .Lawait:
+#ifdef ZERO_FIRST_STORE_COMPARE_TIGHT
+    xori    $t8,$s3,OHC_BUSY_AGE
+    bnez    $t8,.Lcoarse_await
+     nop
+    /* Center the busy cut on the bracket rather than on the first
+     * positive poll. Skip two CPU slots for each Count of gate slip. */
+    subu    $t8,$t6,$s4
+    srl     $t8,$t8,1
+    subu    $t5,$t5,$t8
+    addiu   $t5,$t5,-2
+    li      $t9,ACCU_SCRATCH_BASE+OHC_CODE_OFFSET
+    addiu   $t9,$t9,.Lalign_tail-zero_phase_work
+.Lalign_await:
     mfc0    $t4,$9
     subu    $t4,$t4,$t5
+    bltz    $t4,.Lalign_await
+     sll    $t8,$t4,3
+    sltiu   $t3,$t4,3
+    beqz    $t3,.Lreturn
+     li     $v0,1
+    addu    $t9,$t9,$t8
+    jr      $t9
+     nop
+.Lalign_tail:
+    nop
+    nop
+    nop
+    nop
+    b       .Lstamps
+     nop
+.Lcoarse_await:
+#endif
+    mfc0    $t4,$9
+    subu    $t4,$t4,$t5
+#ifdef ZERO_FIRST_STORE_COMPARE_TIGHT
+    bltz    $t4,.Lcoarse_await
+#else
     bltz    $t4,.Lawait
+#endif
      nop
 
     /* Five instructions per 16-byte line, with no MMIO, branches, or
@@ -176,6 +212,9 @@ zero_phase_work:
     mfc0    $t2,$9
 .Lbody_done:
 #else
+#ifdef ZERO_FIRST_STORE_COMPARE_TIGHT
+.Lstamps:
+#endif
     mfc0    $t0,$9
 #ifdef ZERO_FIRST_STORE
     /* Observe the first allocating store before any other store issues. */

@@ -206,11 +206,11 @@ enum { OVERLONG_MAGIC = 0x4f485343, OVERLONG_COMPACT_MAGIC = 0x4f484341 }; /* OH
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
-enum { OVERLONG_GATE = 3, LATE_BUSY_AGE = 1005, LATE_FIRST = 9, LATE_BUSY = 27, LATE_LAST = 34, ONSET_LATE = 3 };
+enum { OVERLONG_GATE = 3, LATE_FIRST = 9, LATE_BUSY = 27, LATE_LAST = 34, ONSET_LATE = 3 };
 static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952,
     [LATE_FIRST] = 984, 988, 989, 990, 991, 992, 993, 994, 995, 996,
-    997, 998, 999, 1000, 1001, 1002, 1003, 1004, [LATE_BUSY] = LATE_BUSY_AGE, 1006, 1007, 1008,
+    997, 998, 999, 1000, 1001, 1002, 1003, 1004, [LATE_BUSY] = OHC_BUSY_AGE, 1006, 1007, 1008,
     1009, 1010, 1011, [LATE_LAST] = 1012,
     1032, 1312,
 };
@@ -222,7 +222,7 @@ static const struct overlong_cut {
 } overlong_compact[] = {
     /* Start with the controlled service aperture used by the full sweep.
      * Prepare the remaining dirty and warm controls later in that field. */
-    {HALF_LINE, LATE_BUSY_AGE, CLEAN}, {440, 472, DIRTY}, {496, 232, WARM},
+    {HALF_LINE, OHC_BUSY_AGE, CLEAN}, {440, 472, DIRTY}, {496, 232, WARM},
 };
 enum {
     ACCU_overlong_code_OFFSET = OHC_CODE_OFFSET,
@@ -748,6 +748,11 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
         }
 }
 
+static bool inside_overlong_busy_cut(const volatile struct sample *s)
+{
+    return s->start - s->edge_hi >= 1008 && s->start - s->edge_lo <= 1015;
+}
+
 static bool score_overlong_cut(struct accu_result *result, unsigned rows_per_visit,
                                unsigned probe, unsigned reference, int32_t minimum, int32_t maximum)
 {
@@ -757,6 +762,8 @@ static bool score_overlong_cut(struct accu_result *result, unsigned rows_per_vis
         const volatile struct sample *const b = &overlong_rows[base + reference].row.timing;
         if (a->delay != b->delay || a->start - a->edge_hi > b->start - b->edge_lo ||
             b->start - b->edge_hi > a->start - a->edge_lo)
+            return false;
+        if (a->delay == OHC_BUSY_AGE && (!inside_overlong_busy_cut(a) || !inside_overlong_busy_cut(b)))
             return false;
         const int32_t delta = (int32_t)(a->first_store - a->start) -
                               (int32_t)(b->first_store - b->start);
