@@ -72,6 +72,7 @@ read, then records eight callbacks from the same running VI.
 | 1356 | Pre-clear memory and post-clear controls | `check_boot_rdram.py --check` |
 | 1357–1359 | Automatic MODE sweep, settling and alternate-access tests | `check_rdram_mode_auto.py` |
 | 1360 | On-demand capture of 4,352 VI callbacks and twelve Joybus anchors | `check_boot_phase.py` |
+| 2501 | Manual and automatic current trials from cold IPL3 (CRT1) | `check_boot_current.py` |
 
 `RUN <id>` re-evaluates a saved startup result or runs #1355 again.
 `RAW <id>` retrieves its packet. Select #1360 or send `RUN 1360` for the
@@ -88,6 +89,34 @@ scored as a failure.
 The [#1504 manual current probe](memory-map.md#manual-rdram-current-and-bit-survival)
 uses the retained restore command during a separate on-demand measurement
 with RI refresh running after normal boot.
+
+### Cold RDRAM current trials
+
+#2501 reports one record per mapped 2 MiB device. The four fixed slots
+identify device IDs 0, 2, 4 and 6. Libdragon's pinned
+[`boot/rdram.c`](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/rdram.c)
+performs one calibration pass per device before enabling RI refresh.
+Inside that pass, the manual loop counts ten byte reads at each setting
+(80 possible surviving bits) and stops at the first full score or after
+64 trials. The automatic loop stops at the first readback strictly greater
+than the weighted target or after 64 trials. It keeps the earliest seed
+with the smallest error encountered. The final automatic setting performs
+its own existing readback after the sweep.
+
+CRT1 retains the final three manual scores, including unavailable preceding
+settings as null in the decoder, the target, both AUTO readbacks around the
+exit, the winning seed, and the restored command and readback. The producer
+saves only values computed by the original transaction sequence. Stage 1
+keeps the records in its DMEM stack until it copies the mapped slots to
+the reserved boot snapshot before memory clear. The existing Count,
+pre-clear memory and saved MODE records keep their packet formats. The
+startup service copies CRT1 before the normal tests run, so generating a
+later report has no device side effects.
+
+The result scores the installed-slot mask and memory size, probe count and
+exit consistency, and agreement between the winning seed and the existing
+MODE restore command. Raw scores and current codes can vary by slot and
+boot. Warm launches that inherit calibrated RDRAM skip the check.
 
 ## Read the boot rows
 
