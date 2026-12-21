@@ -45,36 +45,43 @@
     andi    $t1,$t1,0x400
     bnez    $t1,.Lreturn
      li     $v0,1
-    mfc0    $s4,$9
-.Lcompare_poll:
 #ifdef ZERO_FIRST_STORE_COMPARE_TIGHT
-    /* Alternate the lower stamps so each negative observation can
-     * flow straight into the next Count read. */
-    .macro  compare_sample lower,edge
-    mfc0    \lower,$9
+    /* Rotate the pre-read stamps through three registers. Combine the
+     * bounded poll counter with Cause on every read so the timeout has
+     * the same cadence at the loop boundary as between the other reads. */
+    mfc0    $s4,$9
+    li      $t9,500000
+    mfc0    $t4,$9
+.Lcompare_poll:
+    .macro  compare_sample
     mfc0    $t1,$13
     mfc0    $t5,$9
-    andi    $t1,$t1,0x400
-    bnez    $t1,\edge
-     nop
+    sll     $t1,$t1,21
+    addiu   $t9,$t9,-1
+    or      $t1,$t1,$t9
     .endm
-    compare_sample $t4,.Ledge
-    compare_sample $s4,.Lcompare_even
-    compare_sample $t4,.Ledge
-    compare_sample $s4,.Lcompare_even
-    subu    $t1,$s4,$t0
-    sltu    $t1,$t1,$t9
-    bnez    $t1,.Lcompare_poll
-     nop
-    b       .Lreturn
+    compare_sample
+    bltz    $t1,.Lcompare_ready
+     mfc0   $t8,$9
+    compare_sample
+    bltz    $t1,.Lcompare_from_t4
+     mfc0   $s4,$9
+    compare_sample
+    bgez    $t1,.Lcompare_poll
+     mfc0   $t4,$9
+    b       .Lcompare_ready
+     move   $s4,$t8
+.Lcompare_from_t4:
+    move    $s4,$t4
+.Lcompare_ready:
+    bltz    $t9,.Lreturn
      li     $v0,1
-.Lcompare_even:
-    b       .Ledge
-     move   $s4,$t4
     .purgem compare_sample
     /* Preserve the edge handler and timed store PCs. */
-    .org    .Lcompare_poll + 0x88, 0
+    .org    .Lcompare_poll + 0x7c, 0
 #else
+    mfc0    $s4,$9
+.Lcompare_poll:
     mfc0    $t4,$9
     mfc0    $t1,$13
     andi    $t1,$t1,0x400
