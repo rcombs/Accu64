@@ -2839,6 +2839,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 prw1.z64 2509 1
 python3 -B tools/check_pi_rom_word.py --rom prw1.z64 mailbox.bin
 ```
 
+[Original-console qualification](qualification/memory.md#prw1-idle-cartridge-rom-data-loads).
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus

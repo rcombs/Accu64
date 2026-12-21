@@ -4867,3 +4867,62 @@ orders. The host suite runs 181 checks with ten optional skips.
 
 The addressed handoff SHA-256 is
 `8ebef1fc003967cce06053338219c809e87cd5ff7d1460b9ef55cddf2c30974d`.
+
+## PRW1 idle cartridge ROM data loads
+
+The two direct NTSC SummerCart64 Expansion Pak boots pass all 72
+[#2509 visits](../memory.md#prw1-idle-cartridge-rom-data-loads) each.
+Parameter 0 starts forward and parameter 1 starts in reverse. The inherited
+LAT/PWD/PGS/RLS tuples are `40/12/07/03` and `ff/ff/00/03` in hexadecimal.
+The first and second load PCs are `0x801ea138` and
+`0x801ea13c`. Returned words at offsets 4, 8 and 0x204
+are `00000000`, `80000400` and `00000000` on both boots and in the
+exact ROM. The PI status and MI.PI stay clear.
+
+The immediate dependent read adds 107…108 Count above its
+same-phase sham. Delaying the use changes the result by -1…0 Count.
+The after-status arm changes it by 0 Count. The PI_STATUS read
+itself takes 11…12 Count, with its close 29…32 Count
+before the ROM opening. The late stamp is three Count after the early
+stamp in all visits. CPW1's independent cartridge instruction issue
+slope is 108 Count per added opcode.
+[CPW1 qualification](timing-state.md#cpw1-posting-from-cartridge-opcode-fetches)
+
+The final new-page minus same-page contrasts are 0…1 Count. One
+provisional cold visit with the same sampler measured +2 Count in the
+new-page arm at phase 1. It returned 217 Count to the early stamp
+versus 215 for its same-page peer. The reciprocal boot had no
+difference at that phase, with the same recorded RI endpoint values.
+The raw packets retain this visit. The new-page timing stays
+observational with all data guards active.
+
+Signed Count above sham at the early and late cuts.
+
+| Arm | Cold A early / late | Cold B early / late | Ares early / late | Mupen early / late |
+|---|---|---|---|---|
+| immediate | 107…108 / 107…108 | 107…108 / 107…108 | 135 / 135 | 5 / 5 |
+| delayed | 106…107 / 106…107 | 106…107 / 106…107 | 135 / 135 | 5 / 5 |
+| same-page | 213…214 / 213…214 | 213…214 / 213…214 | 270 / 270 | 10 / 10 |
+| next-page | 213…214 / 213…214 | 213…214 / 213…214 | 270 / 270 | 10 / 10 |
+| after-status | 107…108 / 107…108 | 107…108 / 107…108 | 135 / 135 | 5 / 5 |
+
+The archived engines complete every visit with exact data.
+Ares uses PGS `07`. Mupen reads back `37` with its original boot behavior. Their builds are pinned by lock
+`8f17f4f4f078ed19674e6da25f701eaba20d724f7bb17b50d9dffcd577214e58`.
+The native measurements use the forward-first qualified ROM.
+
+The Default row takes 57.569 ms from USB dispatch to completion,
+against the 200 ms budget. On the same boot the full six-phase
+CPW1 passes all 288 visits between two passing PRW1 runs.
+The host suite ran 194 checks with 10 optional skips.
+
+| Capture | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward-first | `792b5b0030205069cab43f7aa55e7a4d73470e07aa3d48428bcf38cd62173849` | `77261256a3bdab57eaec4eed4d72e77a71767f7dcf42c2e5b44aa77b77aab66b` |
+| Reverse-first | `729198d347ae2c9fbd13582e6f08c6b62c6f024d532d1db544d870e222452fe8` | `fd8b49c49db0d24e661d687c746248e0be912a006b2be6295fc20a44d74cd749` |
+| Compact and CPW1 | `282bee8d3a11084ea3405a280d4793cc3fd68221a9f98ec0869dfd567cf928a0` | See controls receipt |
+
+The qualified code revision is `3e89ee8f3093925c9f882f69d860cd744133d4af`. The addressed handoff
+SHA-256 is `a0b0e8f4c279f9c9e2b97f0e46b811a0befadff8453f30de5be53b331cc6cd28`.
+The cartridges, raw packets and signed phase joins are retained under
+`Accu64Validation/runs/792b5b0030205069cab43f7aa55e7a4d73470e07aa3d48428bcf38cd62173849`.
