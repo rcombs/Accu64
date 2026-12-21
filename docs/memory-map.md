@@ -947,6 +947,43 @@ after each alternate access remain available for diagnostic comparison.
 [Access control qualification](qualification/memory-map.md#rdram-mode-read-address-control)
 
 
+### Installed MODE reads from halted SP memory
+
+**#2504 MRD1** measures a single read from the installed slot-0
+MODE register while the RSP is halted. The ROM confirms the TYPE
+and existing AUTO readback before and after the sweep. It leaves
+RI refresh enabled, blanks and stops VI, and checks idle DMA.
+The gate is restored after every arm. The original MI latch,
+SP scratch and programmed video state are restored at exit.
+
+One copied instruction image runs from DMEM and IMEM. The
+tested load PC stays fixed. The opening MI command runs directly
+before the load or six instruction slots earlier. Both openings
+compare a MODE LW, a DMEM LW, and a register-only sham. Matched
+local LW and sham arms omit the gate commands. The byte controls
+use the six-slot gap between a DMEM SB and an LBU of the same
+byte or a byte in another word. They check the full shifted word
+written by SB as well as the two load values and the untouched
+word.
+
+The first Count interval ends after the load value is consumed.
+The closing interval ends after a dependent MI_INIT_MODE
+readback confirms restoration. The fixed SYNC slot is kept in
+that path. [VR4300 User's Manual](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+`RUN 2504` runs both orders after the early RI-relative launch.
+`RUN 2504 00000001` also runs both orders at the late launch.
+The ROM scores both Count intervals and the matched contrasts.
+The scoped capture and `RAW 2504` retain the Count stamps,
+edge brackets and raw readbacks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mode-read.z64 2504 1
+python3 -B tools/check_sp_mode_read.py capture.bin --check
+```
+
+[Console and emulator qualification](qualification/memory-map.md#installed-mode-read-and-mi-gate-timing)
+
 ## Manual RDRAM current and bit survival
 
 #1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak
