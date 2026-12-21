@@ -2798,6 +2798,47 @@ python3 -B tools/check_pi_mi_equal_period.py --rom pep1.z64 cold-a/mailbox.bin
 
 [Original-console qualification](qualification/memory.md#pep1-pi-and-mi-register-reads-at-a-matched-period).
 
+#### PRW1 idle cartridge ROM data loads
+
+**#2509** times a CPU `LW` at `0xb0000004` from a fixed cached RDRAM
+instruction address. It uses the cartridge's inherited PI settings
+with the other DMA engines idle and VI stopped after an empty field.
+The sampler leaves its operands and Count stamps in registers until
+the measured interval has closed. The shared scratch installer and
+the sampler's I-cache warming loop cover the entire copied body.
+
+Six arms use the same opening and two closing PCs. The NOP sham keeps
+the register data path. The single-load arms consume the word either
+immediately or after the first closing stamp. The two-load arms issue
+a second independent `LW` in the next slot, at `0xb0000008` or
+`0xb0000204`. The latter crosses the configured SC64 512-byte PI page
+boundary. The last arm reads `PI_STATUS` before the phase gate and
+records that read's independent Count bracket.
+
+Default runs both reciprocal orders over all six opening phases.
+Parameter 1 runs the same visits in reverse-first order. A Count
+triplet recovers the CPU half at the opening and is used with Count
+modulo three to pair the visits. The raw packet keeps the inherited
+and final domain tuples, observed device state, data witnesses and both
+Count closes. The decoder pairs early and late signed deltas at the
+same CPU opening phase and visit. It can check both returned cartridge
+words against the exact ROM. The brackets describe CPU-visible time
+through each stamp. The independent opcode-fetch control is
+[CPW1 (#2471)](memory-map.md#posted-sp-words-from-cached-and-cartridge-opcode-issuers).
+The ROM checks every sham at its CPU half phase and grades the single
+load and same-page return brackets for SC64 firmware `00020014`,
+revision 2, with Domain 1 `40/12/07/03`. The new-page pair's timing is
+observational because it varies at matched openings. Every visitor
+checks the returned words and dependent register result.
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 prw1.z64 2509 1
+python3 -B tools/check_pi_rom_word.py --rom prw1.z64 mailbox.bin
+```
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
