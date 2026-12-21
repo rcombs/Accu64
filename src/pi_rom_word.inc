@@ -11,6 +11,7 @@ static const uint32_t prw_addresses[] = {PRW_ROM + 4, PRW_ROM + 8, PRW_ROM + PAG
 
 struct prw_sample {
     uint32_t open[3], early, late, pre_open, pre_close, pre_status, first, second, used;
+    uint32_t bank_lo, bank_hi;
 };
 struct prw_live {
     uint32_t before;
@@ -44,7 +45,8 @@ _Static_assert(PRW_CODE_BYTES <= ACCU_cache_pressure_code_BYTES && !(PRW_CODE_BY
                offsetof(struct prw_sample, pre_status) == PRW_PRE_STATUS &&
                offsetof(struct prw_sample, used) == PRW_USED &&
                sizeof(struct prw_live) <= ACCU_isolated_fill_live_BYTES &&
-               sizeof PRW_PACKET <= ACCU_probe_packet_BYTES && sizeof(struct prw_row) == 64 &&
+               offsetof(struct prw_sample, bank_hi) == PRW_BANK_HI &&
+               sizeof PRW_PACKET <= ACCU_probe_packet_BYTES && sizeof(struct prw_row) == 72 &&
                offsetof(struct prw_packet, rows) == 256, "PRW1 scratch and packet layout");
 
 static struct prw_state prw_state(void)
@@ -98,9 +100,12 @@ static unsigned prw_visit(const struct prw_packet *p, struct prw_row *r)
     const uint32_t half = s->open[1] - s->open[0] - 1;
     const uint32_t first = r->arm == PRW_SHAM ? PRW_SEED : p->words[0];
     const uint32_t pre_age = s->pre_close - s->pre_open;
+    const uint32_t bank_span = s->bank_hi - s->bank_lo;
+    const uint32_t refresh_age = s->pre_open - s->bank_hi;
     if (half > 1 || s->open[2] - s->open[0] != 4 || 2 * (s->open[2] % 3) + half != r->phase ||
         s->late - s->early != 3 || s->open[2] - s->pre_close > 64 ||
-        (r->arm != PRW_AFTER_STATUS && pre_age != 1))
+        (r->arm != PRW_AFTER_STATUS && pre_age != 1) ||
+        !bank_span || bank_span > 64 || refresh_age < PRW_REFRESH_LEAD || refresh_age > PRW_REFRESH_LEAD + 16)
         r->flags |= BAD_PHASE;
     if (s->first != first || s->second != (second ? p->words[second] : PRW_SEED) ||
         s->used != (first ^ PRW_SALT) || live->before != PRW_GUARD || live->after != ~PRW_GUARD)
@@ -148,7 +153,7 @@ static void prw_test(struct accu_result *result)
     }
     struct prw_packet *const p = &PRW_PACKET;
     *p = (struct prw_packet){
-        .magic = PRW_MAGIC, .version = 1, .stride = sizeof(struct prw_row),
+        .magic = PRW_MAGIC, .version = 2, .stride = sizeof(struct prw_row),
         .expected = LEN(p->rows), .elapsed = TICKS_READ(), .profile = accu_test_argument(),
         .code = (uintptr_t)CODE, .code_bytes = PRW_CODE_BYTES, .first_pc = PRW_PC(prw_load),
         .next_pc = PRW_PC(prw_slot), .use_pc = PRW_PC(prw_use), .pre_pc = PRW_PC(prw_preread),

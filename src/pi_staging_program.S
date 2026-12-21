@@ -481,13 +481,13 @@ pep_return:
     .globl prw_read_word, prw_read_second, prw_consume, prw_read_status
 prw_image:
     /* a0 = outputs, a1 = code base, a2 = second word, a3 = Count phase.
-       The leaf has no stack, calls, or memory writes through the late stamp. */
-    move    $t0,$a1
-    addiu   $t1,$a1,PRW_CODE_BYTES
-1:  cache   0x14,0($t0)
-    addiu   $t0,$t0,32
-    bne     $t0,$t1,1b
-     nop
+       Keep the measured instruction addresses unchanged. */
+    addiu   $sp,$sp,-16
+    sd      $s0,0($sp)
+    b       .Lprw_warm
+     sd     $s1,8($sp)
+    .org prw_image + 0x18
+.Lprw_prepare:
     addiu   $t9,$a1,.Lprw_pad-prw_image+20
     ori     $t0,$zero,PRW_SEED
     ori     $a1,$zero,PRW_SEED
@@ -539,8 +539,57 @@ prw_use:
     sw      $v1,PRW_PRE_STATUS($a0)
     sw      $t0,PRW_FIRST($a0)
     sw      $a1,PRW_SECOND($a0)
+    sw      $t1,PRW_USED($a0)
+    sw      $s0,PRW_BANK_LO($a0)
+    sw      $s1,PRW_BANK_HI($a0)
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
     jr      $ra
-     sw     $t1,PRW_USED($a0)
+     addiu  $sp,$sp,16
+
+.Lprw_warm:
+    move    $t0,$a1
+    addiu   $t1,$a1,PRW_CODE_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+
+    /* Bracket a rising RI BANK edge before the timed access. No RI
+       or stack access occurs from the final gate through the late stamp. */
+    lui     $t2,0xa470
+    lui     $t6,1
+    mfc0    $s0,$9
+    lw      $t1,16($t2)
+    addiu   $t7,$s0,20000
+2:  mfc0    $t0,$9
+    lw      $t3,16($t2)
+    mfc0    $s1,$9
+    xor     $t5,$t1,$t3
+    and     $t5,$t5,$t3
+    and     $t5,$t5,$t6
+    bnez    $t5,3f
+     subu   $t4,$s1,$t7
+    move    $s0,$t0
+    bltz    $t4,2b
+     move   $t1,$t3
+    move    $s0,$s1
+3:  addiu   $t4,$s1,PRW_REFRESH_LEAD
+    /* Skip a launch that would wrap raw Count during phase selection.
+       The next rising edge is still within the original timeout. */
+    sltiu   $t5,$t4,-128
+    bnez    $t5,4f
+     subu   $t5,$s1,$t7
+    move    $s0,$t0
+    bltz    $t5,2b
+     move   $t1,$t3
+    move    $s0,$s1
+4:  mfc0    $t5,$9
+    subu    $t5,$t5,$t4
+    bltz    $t5,4b
+     nop
+    b       .Lprw_prepare
+     nop
     .org prw_image + PRW_CODE_BYTES
 prw_end:
 

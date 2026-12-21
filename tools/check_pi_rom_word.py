@@ -12,7 +12,7 @@ except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">64I")
-ROW = Struct(">16I")
+ROWS = {1: Struct(">16I"), 2: Struct(">18I")}
 ARMS = ("sham", "immediate", "delayed", "same-page", "next-page", "after-status")
 STATE = "sp dp ai_len ai_status si pi mi ri vi_control h_start v_start".split()
 ADDRESSES = (0xB0000004, 0xB0000008, 0xB0000204)
@@ -36,30 +36,35 @@ def decode(raw):
         "magic version stride expected complete flags elapsed_count profile qualified "
         "code code_bytes first_pc next_pc use_pc pre_pc".split(), words,
     ))
-    if ((p["magic"], p["version"], p["stride"]) != (0x50525731, 1, ROW.size)
+    row_format = ROWS.get(p["version"])
+    if (p["magic"] != 0x50525731 or row_format is None or p["stride"] != row_format.size
             or p["profile"] not in (0, 1) or (mailbox and mailbox["parameter"] != p["profile"])):
         raise ValueError("Unexpected PRW1 layout")
     order = [(visit, arm, phase) for visit in range(2)
              for arm in (range(5, -1, -1) if visit ^ p["profile"] else range(6))
              for phase in (range(5, -1, -1) if visit ^ p["profile"] else range(6))]
     if (p["expected"] != len(order) or p["complete"] > len(order)
-            or len(raw) != HEADER.size + p["complete"] * ROW.size or words[20:23] != ADDRESSES):
+            or len(raw) != HEADER.size + p["complete"] * row_format.size or words[20:23] != ADDRESSES):
         raise ValueError("Invalid PRW1 packet size or addresses")
     p.update(cart_identity=words[15:20], addresses=words[20:23], words=words[23:26],
              domains_before=(words[26:30], words[30:34]), domains_after=(words[34:38], words[38:42]),
              before=dict(zip(STATE, words[42:53])), after=dict(zip(STATE, words[53:64])),
              mailbox=mailbox, rows=[])
-    for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for i, r in enumerate(row_format.iter_unpack(raw[HEADER.size:])):
         visit, arm, phase = order[i]
         secondary = {3: 1, 4: 2}.get(arm)
         if r[:3] != order[i] or r[3] != (0 if secondary is None else ADDRESSES[secondary]):
             raise ValueError(f"Unexpected PRW1 observation at row {i}")
-        c0, c1, opening, early, late, pre_open, pre_close, status, first, second, used = r[5:]
+        c0, c1, opening, early, late, pre_open, pre_close, status, first, second, used = r[5:16]
         row = dict(visit=visit, arm=ARMS[arm], phase=phase, second_address=r[3], flags=r[4],
                    count_open=(c0, c1, opening), early=early, late=late, pre=(pre_open, pre_close),
                    pre_status=status, values=(first, second, used), count_early=elapsed(early, opening),
                    count_late=elapsed(late, opening), pre_span=elapsed(pre_close, pre_open),
                    pre_to_open=elapsed(opening, pre_close))
+        if p["version"] == 2:
+            bank_lo, bank_hi = r[16:18]
+            row["bank_edge"] = (bank_lo, bank_hi)
+            row["opening_after_bank"] = (elapsed(opening, bank_hi), elapsed(opening, bank_lo))
         if not row["flags"]:
             first_expected = SEED if arm == 0 else p["words"][0]
             second_expected = SEED if secondary is None else p["words"][secondary]
