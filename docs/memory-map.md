@@ -344,6 +344,51 @@ python3 -B tools/check_cart_issuer_posting.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/timing-state.md#cpw1-posting-from-cartridge-opcode-fetches)
 
+### FST1 store width and cartridge fetch handoff
+
+**#2511 FST1** uses CPW1's warmed cached caller and RI opening.
+Cartridge bodies issue one or eight NOP, SW or aligned SD slots
+to halted SP DMEM and a guarded 64-byte uncached RDRAM control.
+All stores start at the upper word of an aligned doubleword and the
+ordered LW always reads the upper word of the last slot. SP DMEM
+keeps the low word unchanged on SD, as checked by PSW1 (#2470).
+The RDRAM control checks both SD words.
+
+The CPU interface sends an address and one data cycle for SW, and
+an address and two data words for aligned SD. A two-SClock SW
+request at the NTSC clock ratio would add about 1.5 Count per slot
+if interface occupancy limited the exchange. EOK, store-buffer
+overlap and target service can change the observed CPU time.
+[VR4300 User's Manual §§12.6.3–4 and 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=309)
+
+The ingress arms move a single cached SW between the JALR delay
+slot and PCs two, four or eight instructions before JALR. They
+keep the same JALR, ROM NOP entry, ordered LW and return PCs.
+The all-NOP caller opens the same comparison. The ROM offers
+page-aligned entries for every pack offset and checks the selected
+cartridge code against the loaded overlay before executing it.
+The sampler warms the full cached caller, including its return,
+and makes no stack or sample writes between the opening and return
+stamps.
+
+The packet retains the caller opening triplet, the first internal
+stamp, the end of the store slots, the dependent read and both
+sides of the ROM return. The decoder reports each interval and
+the signed differences within each visit and phase. The ROM
+checks the absolute and signed timing windows on SummerCart64
+firmware `00020014`, revision 2, with Domain 1 `40/12/07/03`.
+Both PI domain tuples are inherited and checked after restoration.
+A completed USB transfer can leave an idle PI interrupt pending.
+The sampler preserves the latch with CPU interrupts masked.
+The sampler issues no DMA and leaves the cartridge timing registers
+untouched. Default runs all six CPU phases in both reciprocal orders.
+Parameter 1 starts with the reverse order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 fst1.z64 2511 1
+python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
+```
+
 ## I-cache collision at a helper return
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
