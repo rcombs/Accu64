@@ -418,6 +418,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sam1.z64 1494 1
 python3 -B tools/check_sp_absent_mix.py capture.bin --check
 ```
 
+#### MI gate controls
+
+`RUN 1494 00000009` compares three variants of the 64-group
+interleaved loop from each of the existing DMEM and cached issuer
+addresses. The two gate slots issue the original MI_INIT_MODE set
+and clear commands, write those same words to two private DMEM
+destinations, or execute register-only instructions. The center
+SW and the ordinary data and stack accesses target DMEM in every
+variant. The loop PCs, branches and all three SYNC slots are
+fixed. Each issuer runs the three variants in both orders with
+launch leads of 384 and 1,792 Count from the upper bracket on a
+rising RI BANK edge. The launcher
+warms the cached image before taking the edge bracket, then
+launches without polling RI inside the Count interval.
+
+The packet retains Count for the loop and through its trailing
+SYNC, with the installed canaries, both DMEM store witnesses,
+and device state before and after each arm. It also retains the
+edge bracket and actual opening Count. MI readback must
+match the original state. The selector preflight and closing
+sweep verify the RDRAM configuration. The fixture keeps VI
+stopped and RI refresh enabled. The VR4300 manual defines SYNC as
+a NOP. The through-SYNC stamp defines an observation point in
+this fixed stream. [VR4300 User's Manual](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+The repeated absent-data-write holdout stays outside this
+scope because its earlier console control changed installed
+RDRAM selector readback even with the MODE store suppressed.
+
+[Console and emulator qualification](qualification/memory-map.md#sam1-mi-gate-and-local-store-timing)
+
 ### SP word returns at six cached-issuer phases
 
 Send `RUN 1492 00000001` and then `RAW 1492`. The six openings
