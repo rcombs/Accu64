@@ -142,3 +142,4 @@ ri_collision accu_ri_collision_tests
 code_store_latch accu_code_store_latch_tests
 hit_cache_maintenance accu_hit_cache_maintenance_tests
 pi_rom_sp accu_pi_rom_sp_tests
+uncached_train_primer accu_uncached_train_primer_tests

@@ -1,0 +1,34 @@
+#ifndef ACCU64_UNCACHED_TRAIN_PRIMER_LAYOUT_H
+#define ACCU64_UNCACHED_TRAIN_PRIMER_LAYOUT_H
+
+#define UTP_TRAIN        0x80222100
+#define UTP_SAME         0x80222200
+#define UTP_NEAR         0x80222900
+#define UTP_OTHER        0x801a2900
+#define UTP_RESET_TRAIN  0x80223100
+#define UTP_RESET_OTHER  0x801a3100
+#define UTP_STORE_VALUE  0x8c37a25d
+#define UTP_DRAIN_SLOTS  256
+#define UTP_SLOTS        5
+
+#define UTP_PLAN_WITNESS 0
+#define UTP_PLAN_ENTRY   4
+#define UTP_PLAN_LEAD    8
+#define UTP_PLAN_REFRESH_ONLY  12
+
+#define UTP_EDGE         0
+#define UTP_RI           8
+#define UTP_PRIOR_EDGE   16
+#define UTP_GATE         20
+#define UTP_TRAIN_OPEN   24
+#define UTP_PRIMER_OPEN  28
+#define UTP_PRIMER_CLOSE 32
+#define UTP_WITNESS_OPEN 36
+#define UTP_WITNESS_END  40
+#define UTP_PRIMER_WORD  44
+#define UTP_WITNESS_WORD 48
+#define UTP_FINAL_RI     52
+#define UTP_RESET_WORDS  56
+#define UTP_TRACE_BYTES  64
+
+#endif

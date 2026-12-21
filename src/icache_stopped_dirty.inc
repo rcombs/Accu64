@@ -1,7 +1,7 @@
 #include "icache_stopped_dirty_layout.h"
 #include "report.h"
 
-enum { SDO_SCOPE = 2, SDO_MAGIC = 0x53444f31 };
+enum { SDO_SCOPE = 2, SDO_RELOCATED = 3, SDO_RESULT_BANK = 0x420000, SDO_MAGIC = 0x53444f31 };
 enum { SDO_IDLE, SDO_HIT, SDO_LOCAL, SDO_OTHER, SDO_STATES };
 enum { SDO_TIMING = 64, SDO_TREATMENTS = 8, SDO_GAPS = 4, SDO_LEADS = 2,
        SDO_COHORT = SDO_TREATMENTS * SDO_GAPS * SDO_STATES, SDO_COUNT = VISITS * SDO_LEADS * SDO_COHORT };
@@ -57,7 +57,11 @@ extern const uint32_t sdo_image[], sdo_end[], sdo_body[], sdo_store[];
 static const uintptr_t sdo_lines[] = {SDO_VICTIM, SDO_REMOTE, SDO_INCOMING};
 static const uint8_t sdo_gaps[SDO_GAPS] = {1, 2, 3, 65};
 static volatile const uint32_t *const sdo_ri = (void *)0xa4700010u;
-#define SDO_PACKET (*(struct sdo_packet *)UncachedAddr(ACCU_SCRATCH(probe_packet)))
+static struct sdo_packet *sdo_active;
+_Static_assert(SDO_RESULT_BANK >= ACCU_EXPANSION_FIXTURE_BASE &&
+               SDO_RESULT_BANK + sizeof(struct sdo_packet) < ACCU_EXPANSION_FIXTURE_END &&
+               (SDO_RESULT_BANK >> 20) != ((ACCU_SCRATCH_BASE + ACCU_PROBE_PACKET_OFFSET) & 0x7fffff) >> 20,
+               "The relocated SDO1 packet occupies an independent fixture bank");
 
 static volatile uint32_t *sdo_ram(uintptr_t a)
 {
@@ -95,12 +99,12 @@ static void sdo_stage(const struct sdo_row *r)
     }
 }
 
-static void sdo_measure(struct sdo_row *r)
+static void sdo_measure(const struct sdo_packet *p, struct sdo_row *r)
 {
     const uintptr_t victim = r->state == SDO_OTHER ? SDO_REMOTE : SDO_VICTIM;
     const bool dirty = r->state >= SDO_LOCAL;
-    const uint32_t prime = SDO_PACKET.prime[r->prime];
-    const uint32_t witness = SDO_PACKET.witness[r->witness];
+    const uint32_t prime = p->prime[r->prime];
+    const uint32_t witness = p->witness[r->witness];
     const struct sdo_plan plan = {victim, dirty, r->cold, prime | 0x20000000u, witness | 0x20000000u,
                                   r->lead, r->phase};
     sdo_stage(r);
@@ -112,7 +116,7 @@ static void sdo_measure(struct sdo_row *r)
     if (!accu_count_phase_cycles(t->count, &r->cycles) || half > 1 ||
         (2 * (t->count[2] % 3) + half) % 6 != r->phase ||
         (t->ri[0] ^ t->ri[1]) != RI_BANK || !(t->ri[1] & RI_BANK) ||
-        ((t->ri[1] ^ SDO_PACKET.entry_ri) & ~RI_BANK) || ((t->ri[1] ^ r->ri_after) & ~RI_BANK) ||
+        ((t->ri[1] ^ p->entry_ri) & ~RI_BANK) || ((t->ri[1] ^ r->ri_after) & ~RI_BANK) ||
         !(t->edge[1] - t->edge[0]) || t->edge[1] - t->edge[0] > 96 ||
         t->gate != t->edge[1] + r->lead || age < r->lead || age > r->lead + 64 ||
         t->head - t->count[2] > 12 || t->near - t->head > 160 ||
@@ -235,7 +239,7 @@ static void sdo_score(struct accu_result *result, struct sdo_packet *p)
 
 static void sdo_capture(struct accu_result *result)
 {
-    struct sdo_packet *const p = &SDO_PACKET;
+    struct sdo_packet *const p = sdo_active;
     p->elapsed = TICKS_READ() - p->elapsed;
     snapshot(&p->restored);
     if (p->count != p->expected ||
@@ -255,16 +259,23 @@ static void sdo_capture(struct accu_result *result)
     accu_probe_capture(DSC_ID, p, offsetof(struct sdo_packet, rows) + p->count * sizeof(struct sdo_row));
 }
 
-static void sdo_run(struct accu_result *result)
+static void sdo_run(struct accu_result *result, bool relocated)
 {
     if (!accu_expansion_workspace((SDO_INCOMING & 0x1fffffffu) - 0x90, 0xc0)) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+    void *const backing = relocated ? accu_expansion_workspace(SDO_RESULT_BANK, sizeof(struct sdo_packet))
+                                    : ACCU_SCRATCH(probe_packet);
+    if (!backing) {
+        accu_skip(result, ACCU_SKIP_EXPANSION);
+        return;
+    }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const size_t bytes = 4u * (sdo_end - sdo_image);
-    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof SDO_PACKET);
-    struct sdo_packet *const p = &SDO_PACKET;
+    data_cache_hit_writeback_invalidate(backing, sizeof(struct sdo_packet));
+    struct sdo_packet *const p = UncachedAddr(backing);
+    sdo_active = p;
     *p = (struct sdo_packet){
         .magic = SDO_MAGIC, .version = 1, .stride = sizeof(struct sdo_row),
         .expected = SDO_COUNT, .elapsed = TICKS_READ(), .code = SDO_CODE, .body = SDO_BODY,
@@ -302,7 +313,7 @@ static void sdo_run(struct accu_result *result)
                 .gap = sdo_gaps[cell / (SDO_TREATMENTS * SDO_STATES) % SDO_GAPS],
                 .state = cell / SDO_TREATMENTS % SDO_STATES, .cold = cell / 4 % 2,
                 .prime = cell / 2 % 2, .witness = cell % 2};
-            sdo_measure(r);
+            sdo_measure(p, r);
             p->flags |= r->flags;
         }
     p->exit_ri = *sdo_ri;
@@ -311,5 +322,3 @@ static void sdo_run(struct accu_result *result)
         p->flags |= BAD_DEVICE;
     accu_exact(result, p->flags, 0);
 }
-
-#undef SDO_PACKET

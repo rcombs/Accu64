@@ -25,8 +25,9 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = mailbox_decode(raw)
-        if (mailbox["status"], mailbox["id"], mailbox["parameter"], mailbox["raw_magic"]) != (0, 2452, 2, "SDO1"):
-            raise ValueError("Expected the #2452 parameter 2 SDO1 mailbox")
+        if ((mailbox["status"], mailbox["id"], mailbox["raw_magic"]) != (0, 2452, "SDO1")
+                or mailbox["parameter"] not in (2, 3)):
+            raise ValueError("Expected the #2452 parameter 2 or 3 SDO1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Truncated SDO1 header")
     words = HEADER.unpack_from(raw)
@@ -41,6 +42,7 @@ def decode(raw):
         start = 21 + index * len(video_keys)
         p[name] = dict(zip(video_keys, words[start:start + len(video_keys)], strict=True))
     if mailbox:
+        p["parameter"] = mailbox["parameter"]
         p["result"] = mailbox["result"]
     rows = []
     for index, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):

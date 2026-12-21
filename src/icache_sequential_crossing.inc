@@ -268,12 +268,13 @@ static void dsc_test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    if (accu_test_argument() == SDO_SCOPE) {
-        sdo_run(result);
+    const uint32_t profile = accu_test_argument();
+    if (profile == SDO_SCOPE || profile == SDO_RELOCATED) {
+        sdo_run(result, profile == SDO_RELOCATED);
         return;
     }
     const uint32_t start = TICKS_READ();
-    const bool full = accu_test_argument() == DSC_FULL;
+    const bool full = profile == DSC_FULL;
     struct dsc_packet *p = &DSC_PACKET;
     memset(p, 0, offsetof(struct dsc_packet, rows));
     p->magic = DSC_MAGIC;
@@ -340,6 +341,7 @@ finish:
 static const struct accu_parameter_range dsc_ranges[] = {
     {DSC_FULL, DSC_FULL, 1, "Sweep all six issue phases"},
     {SDO_SCOPE, SDO_SCOPE, 1, "Stopped-VI dirty stores before a sequential refill"},
+    {SDO_RELOCATED, SDO_RELOCATED, 1, "Stopped-VI dirty stores with results in another bank"},
 };
 static const struct accu_parameters dsc_parameters = {
     .ranges = dsc_ranges, .range_count = sizeof dsc_ranges / sizeof *dsc_ranges,
