@@ -1357,6 +1357,65 @@ Independent default-suite cold boots of baseline `90f7488` and candidate
 loaded payloads differed only in the seven bytes of the displayed revision.
 
 
+## Installed MODE read and MI gate timing
+
+Test #2504 MRD1 ran on original NTSC hardware with an Expansion Pak,
+direct SC64 boot and four neutral controller ports. Two independent
+cold boots of the full scope each passed all 80 arms. Each boot
+covered both halted SP issuers, launches at +384 and +1792 Count
+from the rising refresh-bank bracket, and reciprocal arm orders.
+The pre- and post-sweep slot-0 TYPE and MODE were `0xb4190010` and
+`0x0600c080`. All MI and scratch guards passed.
+[Fixture and capture commands](../memory-map.md#installed-mode-reads-from-halted-sp-memory)
+
+| Arm | Return, Count | Closing readback, Count |
+| --- | ---: | ---: |
+| MODE LW, adjacent or six-slot opening | 196–197 | 111 |
+| DMEM LW, adjacent opening | 195 | 111 |
+| DMEM LW, six-slot opening or ungated | 193–194 | 111 |
+| Register sham, both openings and ungated | 180 | 111 |
+| Same-byte or disjoint-byte SB/LBU | 195 | 111 |
+
+In matched cohorts the MODE load returned 1–2 Count after the local
+load with adjacent opening and 2–3 Count after it with the gap. Both
+MODE arms took 16–17 Count more than their shams. Moving the opening
+changed the MODE interval by at most 1 Count. The local interval
+shortened by 1–2 Count, and the sham intervals remained equal.
+The 111 Count closing interval contributes zero to every paired
+difference. These are differences between fixed instruction
+sequences. The whole-bracket timing from the boot-time #1357 sweep
+includes a different setup and observer sequence.
+
+Both byte controls took the same time in each matched cohort. The
+SB to byte lane 1 wrote the word `0x006c0000` over `0xa90b2c3d`.
+The same-byte LBU returned `0x6c` and the disjoint LBU returned
+`0x35` from the unchanged word `0x97355de1`.
+
+| Pinned emulator | MODE minus local, Count | Closing readback, Count | SB/LBU return, Count |
+| --- | ---: | ---: | ---: |
+| ares `91578fbf530d7733cf3fe964cf5e1e23cabe1a92` | −3…−2 | 115–116 | 191–192 |
+| Mupen `4f78aa8703cace0738144b2ffffb28f66c855b77` | −9…−8 | 110 | 186–187 |
+
+Each native replay completed all 80 arms and matched the MODE,
+local data and restoration checks. Both engines failed the ROM's
+timing checks. The exact older #1357 ROM reproduced the supplied
+native read-bracket distributions of 131–132 Count in ares and
+125 in Mupen. The candidate's #1357 cold holdout passed its
+readback and restoration checks against the two archived console
+packets.
+
+The compact Default variant passed all 40 arms on a separate cold
+boot. Its warm `RUN 2504` returned `TIMING_MATCH` in 67.893 ms from
+USB issue to test end. The scoped ROM SHA-256 is
+`1338464d60c8765930eb8ae7863efceb230c2dbf46ba9bca7425b1fd5d83ed78`.
+The cold packet SHA-256 values are
+`53a4ad4d5ecf6b94ecdde33d3f027ea7ff81ee428ff1fae400e724157f73f448`
+and `bf997e86d9e17a1a9c0dbbeed3372f89e606285d2820e64a956b776fb64036ca`.
+The archive under release ROM hash
+`7f0db531d53d677e949cac40b00b85c75e72363ee6510d78626f200078b8d0b1`
+retains the ROMs, raw packets, build logs, and native replays.
+
+
 ## Manual RDRAM current and bit survival
 
 On-demand #1504 passed 252/252 arms on each of two independent
