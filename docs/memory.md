@@ -2806,6 +2806,11 @@ with the other DMA engines idle and VI stopped after an empty field.
 The sampler leaves its operands and Count stamps in registers until
 the measured interval has closed. The shared scratch installer and
 the sampler's I-cache warming loop cover the entire copied body.
+After warming, the sampler brackets a rising RI BANK edge and waits
+384 Count from the upper stamp before the setup for the timed access.
+This places the access away from the next refresh opening. The sampler
+touches neither RI nor the stack from the final gate through the late
+stamp. Packet version 2 records the BANK bracket for every visit.
 
 Six arms use the same opening and two closing PCs. The NOP sham keeps
 the register data path. The single-load arms consume the word either

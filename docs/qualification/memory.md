@@ -4926,3 +4926,20 @@ The qualified code revision is `3e89ee8f3093925c9f882f69d860cd744133d4af`. The a
 SHA-256 is `a0b0e8f4c279f9c9e2b97f0e46b811a0befadff8453f30de5be53b331cc6cd28`.
 The cartridges, raw packets and signed phase joins are retained under
 `Accu64Validation/runs/792b5b0030205069cab43f7aa55e7a4d73470e07aa3d48428bcf38cd62173849`.
+
+### Refresh-aligned landing fixture
+
+The first integrated cold Default and same-boot warm ALL both measured
+111 Count in the forward after-status arm at phase 5 against the
+108–109 Count band. The same-boot reciprocal arm had the same
+12-Count PI_STATUS read and 31-Count gap to the ROM opening and measured
+109 Count. The phase and data guards passed in both orders.
+
+A 360-visit scout bracketed rising RI BANK before each access. With the
+same load and stamp PCs, the immediate phase-5 arm reached 111 Count
+when it opened 2,965 Count after the sampled upper edge. The same-page
+phase-1 arm reached 216 Count at +2,966. The quiet controls opened about
+420–436 Count after the upper stamp and met the original bands. The
+repair uses a common 384-Count lead before the timing setup and retains
+the original scoring bands. The BANK bracket and CPU phase are checked
+on every scored visit.
