@@ -11811,3 +11811,39 @@ witnesses independently available.
 python3 -B tools/scope_mailbox.py select accu64.z64 rfc1.z64 2491 1
 python3 -B tools/check_rdp_first_command_rewrite.py raw.bin --json rewrite.json
 ```
+
+## DRO1 ordered read after a mapped DPC offer
+
+ID 2492 reuses RFC1's warmed START/END/RAM edit/FREEZE quartet.
+Every visit starts after an identical FullSync primer has drained
+and its IRQ has been acknowledged. SP stays halted and VI stays
+off. The offered range is empty or contains one initially zero
+qword. The CPU stores the FullSync word at physical `0x1f7000`
+or at disjoint scratch `0x1f7040` in the same 2 KiB page.
+
+Separate visits issue CURRENT or RI_REFRESH at the same cached
+load PC, `0x801a6334`. The drained controls issue only that load
+in the timed window. In the gap visits the store quartet moves
+earlier by whole 32-byte I-cache lines. The first load stays at
+the same PC. The sampler compensates the BANK-relative offer
+age and launch phase, and records the actual Count apertures
+and stock RI samples. The quartet has no intervening reads.
+[VR4300 User's Manual, §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+· [RSP Programmer's Guide, DPC status writes](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=91)
+
+The ROM checks the first read, held CURRENT and FREEZE, raw MI.DP
+through thaw, final drain and both sets of backing guards. It also
+scores the pre-store-to-return and issue-to-return brackets.
+Default runs 72 visits across both BANK directions, two launch
+phases and gaps of 0 and 32 issue slots. Parameter 1 runs 816
+visits across six phases, four gaps (0, 8, 16 and 32) and both
+visit orders. The decoder retains each raw value and subtracts
+controls within the same phase, BANK direction and visit order.
+
+[Original-console qualification](qualification/rdp-commands.md#dro1-ordered-read-after-a-mapped-dpc-offer)
+
+```sh
+# USB: RUN 2492 00000001, then RAW 2492.
+python3 -B tools/scope_mailbox.py select accu64.z64 dro1.z64 2492 1
+python3 -B tools/check_rdp_ordered_read_drain.py raw.bin --json drain.json
+```

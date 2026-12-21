@@ -3537,3 +3537,43 @@ The archive
 contains the exact ROM, decoder, console packets, and addressed
 request SHA-256
 `1ce11cc11e6de041d725e6d80cbbea046672d1b3f31d62e1138bd0437e12a680`.
+
+## DRO1 ordered read after a mapped DPC offer
+
+Two independent NTSC SummerCart64 cold boots passed all 816
+visits each. The 72-visit Default scope passed on a separate
+cold boot. A warm USB run passed Default DRO1 on both sides
+of the original 288-visit RFC1 sweep.
+[Fixture and decoder](../rdp.md#dro1-ordered-read-after-a-mapped-dpc-offer)
+
+| Extra issue slots | Read opens after pre-store stamp (Count) | Empty END issue to return (Count) | Real END issue to return (Count) |
+| ---: | ---: | ---: | ---: |
+| 0 | 2–3 | 34–35 | 43–44 |
+| 8 | 6–7 | 30–31 | 39–40 |
+| 16 | 10–11 | 26–27 | 35–36 |
+| 32 | 18–19 | 18–19 | 27–28 |
+
+The drained single read took 11–12 Count from issue to return
+and 14–15 from the pre-store stamp. From that stamp the empty
+range returned in 37–38 Count and the real range in 45–46 Count
+at all four gaps. At each gap on each boot, real minus empty
+was +8 Count in 64 matched pairs and +9 in 32. CURRENT minus
+RI_REFRESH and edit minus disjoint were both zero in all their
+matched pairs. The empty range still added +7…+8 Count over
+the drained control at the longest gap. These intervals measure
+the delay visible to the CPU and leave the underlying completion
+edge for each posted store unresolved.
+
+The first raw CURRENT was `0x1f7000` (empty), `0x1f7008` (real)
+or `0x1f7028` (drained). RI_REFRESH returned `0x7e3634` or
+`0x7f3634`. The pre-store stamps fell within 192–227 Count of
+the bracketed BANK transition. Held STATUS was `0xa2` for both
+offered ranges and `0x80` for the drained control. MI.DP stayed
+clear through the thaw deadline, and all terminal and backing
+guards passed.
+
+The archive
+`runs/375d6b29920296728eb1b85934b419d6dce7d4739dd450b053fbb97d57526635`
+contains the exact ROM, raw packets, signed comparisons, and
+addressed request SHA-256
+`f2b686a2f6373f0197761ceb639b121ec38893e25850e608548e922717df958b`.
