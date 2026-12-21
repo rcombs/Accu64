@@ -487,6 +487,7 @@ done:
 #include "pi_buffer_drain.inc"
 #include "pi_cart_pages.inc"
 #include "pi_buffer_video.inc"
+#include "pi_buffer_visible_prefix.inc"
 #include "pi_bulk_status_poll.inc"
 #include "pi_bulk_return_cadence.inc"
 
@@ -502,5 +503,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2499),
     ACCU_EXPANSION_TEST(PBR_ID, "pi.bulk-return-cadence (Count)", pbr_test,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2505),
+    ACCU_EXPANSION_TEST(PVP_ID, "pi.buffer-visible-prefix (Count)", pvp_test,
+                       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2506),
     {0},
 };

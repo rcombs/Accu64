@@ -97,25 +97,15 @@ static void pbv_capture(struct accu_result *result)
     accu_probe_capture(PBV_ID, p, offsetof(struct pbv_packet, rows) + p->header.complete * sizeof(struct pbv_row));
 }
 
-static bool pbv_visit(struct pbv_packet *p, unsigned visit, unsigned video, unsigned cell)
+static bool pbv_observe(struct pbd_header *header, struct pbv_row *r, unsigned tap_age)
 {
-    const bool tap = cell >= PBV_POLL_CELLS;
-    const unsigned cut = tap ? cell - PBV_POLL_CELLS : 0;
-    const unsigned length = tap || !p->header.full ? PBV_LENGTHS - 1 : cell / PBV_PHASES;
-    const unsigned launch = tap ? 0 : p->header.full ? cell % PBV_PHASES : PBV_COMPACT_PHASE;
+    const unsigned video = r->video, launch = r->launch;
     const unsigned age = pbv_ages[!!video][launch];
-    const unsigned tap_age = tap ? pbv_tap_ages[cut % LEN(pbv_tap_ages)] : 0;
-    struct pbv_row *const r = &p->rows[p->header.complete++];
-    *r = (struct pbv_row){
-        .base = {.visit = visit, .bytes = pbv_lengths[length],
-                 .probe = tap ? PBD_CART_SAMPLE + cut / LEN(pbv_tap_ages) : PBD_POLL},
-        .video = video, .launch = launch,
-    };
     PBV_LIVE.base.age = age;
     PBV_LIVE.base.edge[0] = PBV_LIVE.base.edge[1] = 0;
     PBV_LIVE.target = video ? PBV_LINE : 0;
     PBV_LIVE.beam[0] = PBV_LIVE.beam[1] = 0;
-    const bool ran = pbd_transfer_observe(&p->header, &r->base, p->header.source, tap_age, r->beam_after);
+    const bool ran = pbd_transfer_observe(header, &r->base, header->source, tap_age, r->beam_after);
     memcpy(r->edge, PBV_LIVE.base.edge, sizeof r->edge);
     memcpy(r->beam, PBV_LIVE.beam, sizeof r->beam);
     if (!ran)
@@ -131,13 +121,29 @@ static bool pbv_visit(struct pbv_packet *p, unsigned visit, unsigned video, unsi
         r->base.flags |= PBV_BAD_BEAM;
     if (!video && !(c->ri_before & 0x10000))
         r->base.flags |= PCS_BAD_RI;
-    if (tap) {
-        const uint32_t base = r->base.probe == PBD_CART_SAMPLE ? p->header.source : p->header.dest;
+    if (tap_age) {
+        const uint32_t base = r->base.probe == PBD_CART_SAMPLE ? header->source : header->dest;
         if (c->tapped - base > r->base.bytes || (c->tapped & (r->base.probe == PBD_CART_SAMPLE ? 1 : 7)))
             r->base.flags |= PBV_BAD_CURSOR;
     }
-    p->header.flags |= r->base.flags;
+    header->flags |= r->base.flags;
     return true;
+}
+
+static bool pbv_visit(struct pbv_packet *p, unsigned visit, unsigned video, unsigned cell)
+{
+    const bool tap = cell >= PBV_POLL_CELLS;
+    const unsigned cut = tap ? cell - PBV_POLL_CELLS : 0;
+    const unsigned length = tap || !p->header.full ? PBV_LENGTHS - 1 : cell / PBV_PHASES;
+    const unsigned launch = tap ? 0 : p->header.full ? cell % PBV_PHASES : PBV_COMPACT_PHASE;
+    const unsigned tap_age = tap ? pbv_tap_ages[cut % LEN(pbv_tap_ages)] : 0;
+    struct pbv_row *const r = &p->rows[p->header.complete++];
+    *r = (struct pbv_row){
+        .base = {.visit = visit, .bytes = pbv_lengths[length],
+                 .probe = tap ? PBD_CART_SAMPLE + cut / LEN(pbv_tap_ages) : PBD_POLL},
+        .video = video, .launch = launch,
+    };
+    return pbv_observe(&p->header, r, tap_age);
 }
 
 static struct band pbv_opening(const struct pbv_row *r)
@@ -234,6 +240,45 @@ static void pbv_score(struct pbv_packet *p, struct accu_result *result, unsigned
         accu_exact(result, p->header.flags, 0);
 }
 
+static bool pbv_prepare(struct pbv_packet *p, uint32_t started, unsigned profile,
+                        uint32_t magic, unsigned count)
+{
+    const bool ready = pbd_setup(&p->header, started, profile, magic, 1, sizeof(struct pbv_row), count, 0);
+    p->header.full = profile;
+    p->origin = PBV_ORIGIN;
+    p->line = PBV_LINE;
+    p->screen_hash = 0;
+    const uint32_t modes[PBV_MODES][3] = {
+        {0, 0, PBV_EMPTY}, {PBV_CONTROL, 0, PBV_EMPTY}, {PBV_CONTROL, 0, PBV_VERTICAL},
+        {PBV_CONTROL, PBV_HORIZONTAL, PBV_VERTICAL},
+    };
+    memcpy(p->mode, modes, sizeof modes);
+    if (!ready || p->header.asset != PBV_ASSET || p->header.source != PBV_SOURCE) {
+        p->header.flags |= BAD_SETUP;
+        return false;
+    }
+
+    pbv_seed();
+    vi[1] = PBV_ORIGIN;
+    vi[2] = PBV_WIDTH;
+    vi[3] = 1023;
+    vi[11] = 0x000e0204;
+    vi[12] = 512;
+    vi[13] = 1024;
+    pcs_install_image(PBV_CODE_BYTES, pbv_anchor);
+    return true;
+}
+
+static void pbv_finish(struct pbv_packet *p)
+{
+    accu_vi_stop_scanout();
+    vi[9] = 0;
+    vi[10] = PBV_EMPTY;
+    pbd_final_checks(&p->header);
+    if (!pbv_screen_guard(&p->screen_hash))
+        p->header.flags |= BAD_DATA;
+}
+
 static void pbv_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -245,30 +290,9 @@ static void pbv_test(struct accu_result *result)
     const unsigned visits = full ? PBD_VISITS : 1;
     const unsigned cells = full ? PBV_CELLS : 1;
     struct pbv_packet *const p = &PBV_PACKET;
-    const bool ready = pbd_setup(&p->header, started, full, PBV_MAGIC, 1, sizeof(struct pbv_row),
-                                 visits * PBV_MODES * cells, 0);
-    p->origin = PBV_ORIGIN;
-    p->line = PBV_LINE;
-    p->screen_hash = 0;
-    const uint32_t modes[PBV_MODES][3] = {
-        {0, 0, PBV_EMPTY}, {PBV_CONTROL, 0, PBV_EMPTY}, {PBV_CONTROL, 0, PBV_VERTICAL},
-        {PBV_CONTROL, PBV_HORIZONTAL, PBV_VERTICAL},
-    };
-    memcpy(p->mode, modes, sizeof modes);
     accu_after_cleanup(pbv_capture);
-    if (!ready || p->header.asset != PBV_ASSET || p->header.source != PBV_SOURCE) {
-        p->header.flags |= BAD_SETUP;
+    if (!pbv_prepare(p, started, full, PBV_MAGIC, visits * PBV_MODES * cells))
         goto finish;
-    }
-
-    pbv_seed();
-    vi[1] = PBV_ORIGIN;
-    vi[2] = PBV_WIDTH;
-    vi[3] = 1023;
-    vi[11] = 0x000e0204;
-    vi[12] = 512;
-    vi[13] = 1024;
-    pcs_install_image(PBV_CODE_BYTES, pbv_anchor);
     for (unsigned visit = 0; visit < visits; ++visit)
         for (unsigned i = 0; i < PBV_MODES; ++i) {
             const unsigned video = visit ? PBV_MODES - 1 - i : i;
@@ -285,12 +309,7 @@ static void pbv_test(struct accu_result *result)
             }
         }
 
-    accu_vi_stop_scanout();
-    vi[9] = 0;
-    vi[10] = PBV_EMPTY;
-    pbd_final_checks(&p->header);
-    if (!pbv_screen_guard(&p->screen_hash))
-        p->header.flags |= BAD_DATA;
+    pbv_finish(p);
 finish:
     if (p->header.complete != p->header.expected)
         p->header.flags |= BAD_SETUP;

@@ -24,42 +24,35 @@ TAPS = (1136, 1168, 1200, 1232)
 AXES = ("visit", "mode", "length", "launch", "probe", "target")
 
 
-def decode(raw):
+def decode_capture(raw, test_id, magic, profiles, schedule, versions=(1,)):
     mailbox = None
     if raw[:4] == b"ASMB":
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (2478, 0, "PBV1"):
-            raise ValueError("Expected the #2478 PBV1 mailbox")
+        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (test_id, 0, magic):
+            raise ValueError(f"Expected the #{test_id} {magic} mailbox")
     if len(raw) < HEADER.size:
-        raise ValueError("Truncated PBV1 header")
+        raise ValueError(f"Truncated {magic} header")
     h = HEADER.unpack_from(raw)
-    magic, version, stride, complete, expected, flags, elapsed, full = h[:8]
-    if (magic, version, stride) != (0x50425631, 1, ROW.size) or full not in (0, 1):
-        raise ValueError("Unknown PBV1 packet layout")
-    if mailbox is not None and mailbox["parameter"] != full:
-        raise ValueError("PBV1 mailbox profile mismatch")
-    if full:
-        cells = [(mode, length, launch, "poll", 0)
-                 for mode, length, launch in product(MODES, LENGTHS, range(2))]
-        cells += [(mode, LENGTHS[-1], 0, probe, target)
-                  for mode, probe, target in product(MODES, ("cart", "dram"), TAPS)]
-        cells.sort(key=lambda cell: MODES.index(cell[0]))
-    else:
-        cells = [(mode, LENGTHS[-1], 1, "poll", 0) for mode in MODES]
-    order = [(visit, *cell) for visit in range(full + 1) for cell in (reversed(cells) if visit else cells)]
+    signature, version, stride, complete, expected, flags, elapsed, profile = h[:8]
+    if (signature != int.from_bytes(magic.encode(), "big") or version not in versions
+            or stride != ROW.size or profile not in profiles):
+        raise ValueError(f"Unknown {magic} packet layout")
+    if mailbox is not None and mailbox["parameter"] != profile:
+        raise ValueError(f"{magic} mailbox profile mismatch")
+    order = schedule(profile, version)
     if expected != len(order) or complete > expected or len(raw) != HEADER.size + complete * ROW.size:
-        raise ValueError("Invalid PBV1 packet length")
+        raise ValueError(f"Invalid {magic} packet length")
 
     rows = []
     for index, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         row = decode_row(w)
         mode, launch, edge_lo, edge_hi = w[47:51]
         if mode >= len(MODES) or launch >= 2:
-            raise ValueError(f"Invalid PBV1 mode or launch at row {index}")
+            raise ValueError(f"Invalid {magic} mode or launch at row {index}")
         row.update(mode=MODES[mode], launch=launch, target=w[7], edge=(edge_lo, edge_hi),
                    anchor="vi" if mode else "ri-rise", beam_before=w[51:53], beam_after=w[53:56])
         if tuple(row[k] for k in AXES) != order[index] or row["prime"]:
-            raise ValueError(f"Unexpected PBV1 visit at row {index}")
+            raise ValueError(f"Unexpected {magic} visit at row {index}")
         row["issue_age"] = ((delta(row["issue"][0], edge_hi), delta(row["issue"][1], edge_lo))
                             if edge_lo or edge_hi else None)
         if row["tap"] is not None:
@@ -68,9 +61,26 @@ def decode(raw):
         rows.append(row)
     names = ("asset", "source", "dest", "prime_same", "prime_other", "code", "offer", "poll", "cause_tap", "cursor_tap")
     return dict(zip(names, h[8:18])) | dict(mailbox=mailbox, complete=complete, expected=expected,
-        flags=flags, full=bool(full), elapsed_count=elapsed, domain=h[18:22], initial=h[22:31],
+        flags=flags, full=bool(profile), profile=profile, version=version, elapsed_count=elapsed,
+        domain=h[18:22], initial=h[22:31],
         origin=h[31], line=h[32], screen_hash=h[33], video=dict(zip(MODES, (h[i:i+3] for i in range(34, 46, 3)))),
         rows=rows)
+
+
+def schedule(profile, _version):
+    if profile:
+        cells = [(mode, length, launch, "poll", 0)
+                 for mode, length, launch in product(MODES, LENGTHS, range(2))]
+        cells += [(mode, LENGTHS[-1], 0, probe, target)
+                  for mode, probe, target in product(MODES, ("cart", "dram"), TAPS)]
+        cells.sort(key=lambda cell: MODES.index(cell[0]))
+    else:
+        cells = [(mode, LENGTHS[-1], 1, "poll", 0) for mode in MODES]
+    return [(visit, *cell) for visit in range(profile + 1) for cell in (reversed(cells) if visit else cells)]
+
+
+def decode(raw):
+    return decode_capture(raw, 2478, "PBV1", (0, 1), schedule)
 
 
 def opening(a, b):
