@@ -1,0 +1,15 @@
+--- a/tools/n64sym.c
++++ b/tools/n64sym.c
+@@ -266,7 +266,11 @@ int symtable_sort_by_func(const void *a, const void *b)
+     const struct symtable_s *sb = b;
+     int sa_len = sa->func ? strlen(sa->func) : 0;
+     int sb_len = sb->func ? strlen(sb->func) : 0;
+-    return sb_len - sa_len;
++    if (sa_len != sb_len)
++        return sb_len - sa_len;
++    // Preserve insertion order for equal lengths. qsort is not stable
++    // on every host, and this order determines the ROM string table.
++    return sa->uuid - sb->uuid;
+ }
+ 
+ void process(const char *infn, const char *outfn)

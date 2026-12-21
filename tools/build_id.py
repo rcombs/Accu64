@@ -10,16 +10,16 @@ def git_hash(source):
     source = Path(source).resolve()
     try:
         result = subprocess.run(
-            ["git", "-C", str(source), "rev-parse", "--show-toplevel", "--short=7", "HEAD"],
+            ["git", "-C", str(source), "rev-parse", "--show-toplevel", "HEAD"],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     except (OSError, subprocess.CalledProcessError):
         return ""
     lines = result.stdout.splitlines()
     # A source archive unpacked inside another repository has no build revision.
     if (len(lines) != 2 or Path(lines[0]).resolve() != source
-            or not re.fullmatch(r"[0-9a-f]{7,10}", lines[1])):
+            or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", lines[1])):
         return ""
-    return lines[1]
+    return lines[1][:7]
 
 
 def write_header(source, output):

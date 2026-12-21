@@ -4,53 +4,65 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      cross_host:
+        description: Compare ROMs built natively on macOS and Linux
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      N64_INST: /opt/libdragon
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.cross_host && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
 
       - name: Install optical test dependencies
+        if: matrix.runner == 'ubuntu-24.04'
         run: |
           python3 -m venv "$RUNNER_TEMP/host-tests"
           "$RUNNER_TEMP/host-tests/bin/python" -m pip install -r tools/requirements-decode.txt
-          echo "$RUNNER_TEMP/host-tests/bin" >> "$GITHUB_PATH"
 
       - name: Run host tests
-        run: make host-test
+        if: matrix.runner == 'ubuntu-24.04'
+        run: PATH="$RUNNER_TEMP/host-tests/bin:$PATH" make host-test
 
-      - name: Install N64 toolchain
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl --fail --location --retry 3 --output gcc-toolchain-mips64-amd64.deb \
-            https://github.com/DragonMinded/libdragon/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-amd64.deb
-          echo 'fac8e6572493a66468b7d45df41b042f90b1a630ec96aa218bd5fb1f320a0a4d  gcc-toolchain-mips64-amd64.deb' | sha256sum --check
-          sudo dpkg --install gcc-toolchain-mips64-amd64.deb
-          sudo chown -R "$(id -u):$(id -g)" "$N64_INST"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/accu64/toolchains
+          key: rom-toolchain-${{ matrix.runner }}-${{ hashFiles('tools/rom-toolchain.json') }}
 
-      - name: Build and install libdragon SDK
-        run: |
-          make -C libdragon install-mk
-          make -C libdragon -j"$(nproc)" libdragon tools
-          make -C libdragon install tools-install
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install gmp mpfr libmpc isl gnu-sed make texinfo
 
       - name: Build ROM
         run: |
-          make -j"$(nproc)"
+          make
           test -s accu64.z64
           test -s build/accu64.elf
           python3 tools/rom_crc.py --check accu64.z64
 
+      - name: Upload build for comparison
+        if: inputs.cross_host
+        uses: actions/upload-artifact@v4
+        with:
+          name: rom-build-${{ matrix.runner }}
+          path: accu64.z64
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Upload ROM
+        if: matrix.runner == 'ubuntu-24.04'
         uses: actions/upload-artifact@v4
         with:
           name: accu64-rom
@@ -62,9 +74,25 @@ jobs:
           retention-days: 90
 
       - name: Upload debug symbols
+        if: matrix.runner == 'ubuntu-24.04'
         uses: actions/upload-artifact@v4
         with:
           name: accu64-debug-symbols
           path: build/accu64.elf
           if-no-files-found: error
           retention-days: 90
+
+  compare:
+    if: inputs.cross_host
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rom-build-*
+
+      - name: Compare native ROM builds
+        run: |
+          sha256sum rom-build-*/accu64.z64
+          cmp rom-build-ubuntu-24.04/accu64.z64 rom-build-ubuntu-24.04-arm/accu64.z64
+          cmp rom-build-ubuntu-24.04/accu64.z64 rom-build-macos-15/accu64.z64

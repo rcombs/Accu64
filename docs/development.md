@@ -5,9 +5,10 @@
 ## CI builds
 
 The [Build ROM workflow](https://github.com/rcombs/Accu64/actions/workflows/build-rom.yml)
-runs on pushes and pull requests and can be started manually. It runs the
-host tests, verifies the toolchain package by SHA-256, builds the pinned SDK,
-and packages the ROM. Signed-in GitHub users can download `accu64-rom` and
+runs the host tests and builds the ROM on x86-64 Linux for pushes and pull
+requests. To compare ROMs byte for byte across x86-64 Linux, arm64 Linux,
+and arm64 macOS, start the workflow manually with `cross_host` enabled.
+Signed-in GitHub users can download `accu64-rom` and
 `accu64-debug-symbols` from a successful run. Artifacts are retained for 90
 days. The debug symbols artifact contains `accu64.elf`.
 
@@ -164,28 +165,41 @@ and compact cases to qualify.
 
 ## Build locally
 
-Initialize the pinned [libdragon](https://github.com/DragonMinded/libdragon)
-submodule after cloning Accu64 and update it after the recorded commit changes.
+Builds require Python 3.11 or later, GNU Make 4.3 or later, Git, curl, and a
+native C and C++ compiler for the ROM packaging tools. On macOS, install the
+Xcode Command Line Tools and the following Homebrew dependencies.
 
 ```sh
-git submodule update --init libdragon
+brew install gmp mpfr libmpc isl gnu-sed make texinfo
 ```
 
-Build and install the SDK and tools from `libdragon/` and set `N64_INST` to
-the installed SDK prefix. The toolchain recipe uses GCC 16.2.0, binutils 2.45,
-and Newlib 4.4.0.20231231. Accu64 exports the submodule's pinned boot sources
-into the build directory, applies the
-[IPL3 instrumentation patch](../patches/libdragon-ipl3.patch), and builds
-`build/accu64-ipl3.z64`.
+On Linux, use a Debian-based arm64 or x86-64 system with `dpkg-deb` and
+the GNU C and C++ compiler. Initialize the pinned libdragon submodule
+after cloning Accu64 and update it after the recorded commit changes.
 
 ```sh
-N64_INST=/path/to/libdragon-sdk make -j
+git submodule update --init --checkout libdragon
+make
 make host-test
 ```
 
-The build uses GNU Make 4.3 or later (`gmake` on macOS) and GNU sed
-(`gsed` on macOS). It produces
-`accu64.z64` and the matching symbols in `build/accu64.elf`.
+Local builds and CI use the [toolchain lock](../tools/rom-toolchain.json).
+It pins libdragon's MIPS GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.
+Linux downloads the native compiler package. macOS builds the native cross
+compiler from verified sources on the first run. Both use identical MIPS
+runtime archives and build the SDK from the recorded submodule commit.
+
+Setup runs automatically and can be run separately with `make toolchain`.
+Toolchain and SDK installs are shared across checkouts under `~/.cache/accu64`.
+Set `ACCU64_CACHE_DIR` to use another cache location with a whitespace-free
+path. Builds run directly on the host and produce `accu64.z64` and the
+matching symbols in `build/accu64.elf`.
+Byte-for-byte reproduction applies to the same clean Git revision with the
+same ROM options.
+
+Accu64 exports the submodule's pinned boot sources into the build directory,
+applies the [IPL3 instrumentation patch](../patches/libdragon-ipl3.patch), and
+builds `build/accu64-ipl3.z64`.
 
 The build fills the legacy CIC-6102 CRC1/CRC2 header fields for flashcarts
 and emulators that check them. Verify them with

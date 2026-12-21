@@ -36,7 +36,7 @@ class BuildIdTests(unittest.TestCase):
             git("-c", "user.name=Test", "-c", "user.email=test@example.com",
                 "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "First")
             first = build_id.git_hash(source)
-            self.assertEqual(first, git("rev-parse", "--short=7", "HEAD"))
+            self.assertEqual(first, git("-c", "core.abbrev=12", "rev-parse", "--short", "HEAD")[:7])
             archive = source / "archive"
             archive.mkdir()
             self.assertEqual(build_id.git_hash(archive), "")
