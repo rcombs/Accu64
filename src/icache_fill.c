@@ -232,7 +232,11 @@ report:
     accu_exact_scored(result, p->failed, BAD_TIMING);
 }
 
+#include "count_warm_redirect.inc"
+
 ACCU_TEST_TABLE(accu_icache_fill_tests) = {
     ACCU_ON_DEMAND(ACCU_ICACHE_FILL, "cpu.icache-fill", test, .flags = ACCU_TEST_QUIET),
+    {UWR_ID, "cpu.uncached-count-warm-redirect (Count)", uwr_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2516},
     {0},
 };

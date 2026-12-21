@@ -140,3 +140,5 @@ icache_fill_program:
      nop
     .org icache_fill_program + ICF_CODE_BYTES,0
 icache_fill_program_end:
+
+#include "count_warm_redirect_program.inc"
