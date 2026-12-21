@@ -5225,6 +5225,51 @@ to a compact dispatch already over 200 ms.
 The ROMs, raw packets, and reference captures are archived under
 `Accu64Validation/runs/a116a5a10ed9f0eb0abefc42a57a40c9dacfbfd2df2425fbdf27db3041190861/`.
 
+## UTP1 uncached read after a posted store train
+
+[UTP1 (#2512)](../cpu.md#uncached-read-after-a-posted-store-train) passed
+156 visits on each of two direct SummerCart64 NTSC Expansion Pak boots.
+Each cold boot includes 72 phase-matched A/B pairs and 12 independent
+refresh references. The 78-visit compact Default profile passed a
+warm USB dispatch in 80.901 ms. The two cold raw packets are
+`9b9d3bdf4b2f28f01e1e5527d073f9346f1ad02ce67f1eba06e4c9b4ca3f1924`
+and `bf2bd8c9195af573902c8bd4b8dc975024148f31a5d9539131793c2b90ae98f3`.
+
+| Primer placement | Short primer, 0 / 1 / 5 stores (Count) | Drained primer, 0 / 1 / 5 stores (Count) | First witnesses A / B (Count) |
+| --- | --- | --- | --- |
+| Same row | 21–22 / 25 / 55–56 | 21–22 / 18 / 18 | 17–18 / 17–18 |
+| Same bank, different row | 21–22 / 30–31 / 60–61 | 21–22 / 23–24 / 23–24 | 21–22 / 17–18 |
+| Other bank | 21–22 / 29–30 / 59–60 | 21–22 / 21–22 / 21–22 | 21–22 / 17–18 with zero stores, 17–18 / 17–18 with stores |
+
+In the same-bank treatment, B is the fast row on both launch leads and
+at both spacings, including immediately after the five-store train.
+The independent A witness takes 3–5 Count longer than B. The same-row
+control keeps both witnesses fast. With B in another bank, stores to
+A make A fast too. The refresh references all take 17–18 Count after
+two observed rising BANK edges. The separation between those samples
+clusters near 5,960, 8,947 and 11,919 Count. The reference band leaves
+possible refresh closure unresolved. The active contrasts constrain the
+row state at the witness and leave individual store grant times unresolved.
+
+Archived Ares `84c21368` returns every expected payload and guard word.
+Both same-bank witnesses take 17–18 Count for every train length at both
+spacings. Its short five-store primer takes 52–53 Count at all three
+placements. The original-console and Ares runs use the same scope ROM
+`b6b2831a0ebb97f3f5cf339a8a7c69e05304d07ea306f1abfc7fc18cff8de4c6`.
+
+Two original-console cold boots of SDO1 parameter 3 passed all 512 visits
+with the packet at `0x420000`. Every follower bracket matches parameter 2
+and its two archived cold runs. For a cold follower with the instruction
+page primed, the one-slot local and other-bank cases both take 155 CPU
+clocks. The two-slot cases take 188 and 170 clocks respectively. Ares
+`84c21368` also gives identical follower brackets across the two packet
+banks, with 156–158 clocks at one slot and 177 / 170 at two slots. The
+original-console DSC1 parameter 1 holdout matches all 864 follower brackets
+from the earlier qualification.
+
+The ROMs, raw packets, timings, and disassembly excerpts are archived under
+`Accu64Validation/runs/9faa77757a702d3c2a6b8a8960255d84070b3e35b9c81127476ad4e55825fa90/`.
+
 ## BFT1 branch fallthrough tag
 
 [BFT1 (#2459)](../cpu.md#i-cache-tag-after-a-branch-or-jump) completed

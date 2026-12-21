@@ -3974,6 +3974,8 @@ python3 -B tools/check_icache_sequential_crossing.py --json dsc1.bin
 #### Stopped-VI dirty store before the sequential follower
 
 `RUN 2452 00000002` selects SDO1 on NTSC with an Expansion Pak.
+Parameter 3 runs the same SDO1 matrix with its result packet at physical
+`0x420000`, in another bank from the regular packet and the victim pages.
 The preceding instruction line is resident and the sequential
 follower stays at physical `0x1a0420` in every arm. The store
 can occupy the last, second-last, or third-last word before the
@@ -4014,6 +4016,49 @@ python3 -B tools/check_icache_stopped_dirty.py capture.bin --check
 ```
 
 [Console qualification](qualification/cpu.md#sdo1-stopped-vi-dirty-store-and-sequential-refill)
+
+### Uncached read after a posted store train
+
+**#2512 (UTP1)** uses 0, 1 or 5 uncached word stores to row A at
+physical `0x222100`. The following uncached primer reads at `0x222200`
+in the same row, `0x222900` in another row of the same bank, or
+`0x1a2900` in another bank. Each cell uses independent witness visits.
+One takes its first witness from the guard at A+32 and the other from
+B at the primer address. Reading both in one visit could change the
+open row before the second witness.
+
+The short arm issues its primer after four instruction slots, the
+same spacing as SDO1's two address materializations. UTP1 uses one
+slot for a Count read. The drained arm inserts 256 register-only
+instructions and branches to the same primer. The fixture crosses an
+empty VI field before stopping VI, leaves refresh enabled, and warms
+the copied code at a fixed scratch address. After the fixture opens
+known reset rows, it samples a rising RI BANK edge and waits in registers
+until the launch. The primer and witness each have their own Count
+bracket, including a dependent use of the load result. Packet writes
+and the next RI read follow the witness. The ROM verifies the payloads,
+all guard words, launch phase, both brackets, and the difference between
+the two witnesses at matched launch ages.
+
+The refresh reference seeds the witness row, waits until it has seen
+two rising BANK edges and then samples that row. Its timing is a separate check.
+A fast witness after this treatment is ambiguous about whether refresh
+closed the row. The active row contrast comes from comparing the
+independent witnesses and same-row and other-bank controls. The test
+measures the row history visible to the next load. Individual write
+grants remain unobserved. [VR4300 User's Manual §§4.9 and 12.5](https://hack64.net/docs/VR43XX.pdf)
+
+Default and `RUN 2512` use +384 Count from the BANK sample.
+`RUN 2512 00000001` also exercises +1,024 Count. Both profiles reverse
+the entire visit order on the second pass. The cold mailbox retains
+per-visit data, guard results and refresh-relative timing.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 utp1.z64 2512 1
+python3 -B tools/check_uncached_train_primer.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#utp1-uncached-read-after-a-posted-store-train)
 
 ### I-cache tag after a branch or jump
 
