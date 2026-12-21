@@ -1485,6 +1485,7 @@
     {"id": 2501, "name": "boot.rdram-current-trials", "flags": 0, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2502, "name": "cpu.cache-index-tag-by-issuer", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2503, "name": "cpu.sp-installed-ram-turnaround", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2504, "name": "memory.sp-installed-mode-read", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2504, "name": "memory.sp-installed-mode-read", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2505, "name": "pi.bulk-return-cadence (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }

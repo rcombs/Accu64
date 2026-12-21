@@ -488,6 +488,7 @@ done:
 #include "pi_cart_pages.inc"
 #include "pi_buffer_video.inc"
 #include "pi_bulk_status_poll.inc"
+#include "pi_bulk_return_cadence.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -499,5 +500,7 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2478),
     ACCU_EXPANSION_TEST(PBP_ID, "pi.bulk-status-poll (Count)", pbp_test,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2499),
+    ACCU_EXPANSION_TEST(PBR_ID, "pi.bulk-return-cadence (Count)", pbr_test,
+                       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2505),
     {0},
 };

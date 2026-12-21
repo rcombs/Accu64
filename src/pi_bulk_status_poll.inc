@@ -52,7 +52,7 @@ static void pbp_install(void)
     accu_install_code(CODE, image, sizeof image);
 }
 
-static bool pbp_reference_read(struct pbp_report *p, unsigned lengths)
+static bool pbp_reference_read(uint32_t hashes[], unsigned lengths)
 {
     /* Read the already packaged Accu64 overlay bytes directly through
        the cartridge CPU window once. DMA never supplies the reference. */
@@ -65,7 +65,7 @@ static bool pbp_reference_read(struct pbp_report *p, unsigned lengths)
             hash = (hash ^ word) * 16777619u;
             any |= word;
         }
-        p->ref_hash[length] = hash;
+        hashes[length] = hash;
     }
     return any && idle();
 }
@@ -88,7 +88,7 @@ static void pbp_payload(struct pbp_row *r, uint32_t expected_hash)
         r->flags |= BAD_DATA;
 }
 
-static unsigned pbp_visit(struct pbp_row *r, uint32_t expected_hash)
+static bool pbp_prepare(struct pbp_row *r)
 {
     for (unsigned i = 0; i < (r->bytes + 2 * PBD_GUARD) / 4; ++i)
         pbp_buffer[i] = SENTINEL_WORD;
@@ -97,31 +97,24 @@ static unsigned pbp_visit(struct pbp_row *r, uint32_t expected_hash)
     r->start_mi = *mi;
     pi[REG_DRAM] = PBP_DEST;
     pi[REG_CART] = PBP_SOURCE;
-    if ((r->start_pi & 15) || (r->start_mi & MI_PI) ||
-            pi[REG_DRAM] != PBP_DEST || pi[REG_CART] != PBP_SOURCE)
-        return BAD_SETUP;
+    return !(r->start_pi & 15) && !(r->start_mi & MI_PI) &&
+           pi[REG_DRAM] == PBP_DEST && pi[REG_CART] == PBP_SOURCE;
+}
 
-    PBP_LIVE = (struct pbp_live){.base = {
-        .base = {.length = r->bytes - 1, .prime = PBP_PRIME | 0xa0000000u,
-                 .tap_age = r->observer, .tap_address = 0xa4600010u}, .age = r->age}};
-    ((void (*)(struct pbp_live *, void *))CODE)(&PBP_LIVE, CODE);
-    r->clock = PBP_LIVE;
+static bool pbp_launch_valid(const struct pbp_row *r)
+{
     const struct pbd_clock *const c = &r->clock.base.base;
     const uint32_t half = c->phase[1] - c->phase[0] - 1;
     const uint32_t *const edge = r->clock.base.edge;
-    if (half > 1 || c->phase[2] - c->phase[0] != 4 ||
-        (2 * (c->phase[2] % 3) + half) % 6 || c->issue_hi - c->phase[2] > 32 ||
-        c->prime_data != SENTINEL_WORD || c->phase[2] - edge[1] - r->age > 128 ||
-        edge[1] - edge[0] > 128 || !(c->ri_before & 0x10000))
-        r->flags |= BAD_PHASE;
-    if (c->raw.hi - c->issue_hi > (PBP_TIMEOUT_HI << 16) || c->tapped < 2 ||
-        c->tap_hi - c->raw.lo > 128 || c->tap_lo - c->tap_hi > 384 ||
-        c->raw.hi - c->tap_lo > 128)
-        r->flags |= BAD_ISSUE;
-    if (r->observer == PBP_CAUSE_ONLY ? !(c->cause & IP2) :
-        !(r->clock.last_value & DMA_BUSY) || (c->cause & (DMA_BUSY | PI_ERROR)))
-        r->flags |= BAD_IRQ;
+    return half <= 1 && c->phase[2] - c->phase[0] == 4 &&
+           (2 * (c->phase[2] % 3) + half) % 6 == 0 && c->issue_hi - c->phase[2] <= 32 &&
+           c->prime_data == SENTINEL_WORD && c->phase[2] - edge[1] - r->age <= 128 &&
+           edge[1] - edge[0] <= 128 && (c->ri_before & 0x10000);
+}
 
+static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)
+{
+    const struct pbd_clock *const c = &r->clock.base.base;
     r->end_pi = pi[REG_STATUS];
     r->end_mi = *mi;
     r->end_dram = pi[REG_DRAM];
@@ -140,6 +133,28 @@ static unsigned pbp_visit(struct pbp_row *r, uint32_t expected_hash)
         r->flags |= BAD_ACK;
     pbp_payload(r, expected_hash);
     return r->flags;
+}
+
+static unsigned pbp_visit(struct pbp_row *r, uint32_t expected_hash)
+{
+    if (!pbp_prepare(r))
+        return BAD_SETUP;
+    PBP_LIVE = (struct pbp_live){.base = {
+        .base = {.length = r->bytes - 1, .prime = PBP_PRIME | 0xa0000000u,
+                 .tap_age = r->observer, .tap_address = 0xa4600010u}, .age = r->age}};
+    ((void (*)(struct pbp_live *, void *))CODE)(&PBP_LIVE, CODE);
+    r->clock = PBP_LIVE;
+    const struct pbd_clock *const c = &r->clock.base.base;
+    if (!pbp_launch_valid(r))
+        r->flags |= BAD_PHASE;
+    if (c->raw.hi - c->issue_hi > (PBP_TIMEOUT_HI << 16) || c->tapped < 2 ||
+        c->tap_hi - c->raw.lo > 128 || c->tap_lo - c->tap_hi > 384 ||
+        c->raw.hi - c->tap_lo > 128)
+        r->flags |= BAD_ISSUE;
+    if (r->observer == PBP_CAUSE_ONLY ? !(c->cause & IP2) :
+        !(r->clock.last_value & DMA_BUSY) || (c->cause & (DMA_BUSY | PI_ERROR)))
+        r->flags |= BAD_IRQ;
+    return pbp_finish(r, expected_hash);
 }
 
 static void pbp_capture(struct accu_result *result)
@@ -229,7 +244,7 @@ static void pbp_test(struct accu_result *result)
     p->observer_pc[PBP_SPARSE] = PBD_PC(pbp_sparse_poll) + 4;
     memset(p->ref_hash, 0, sizeof p->ref_hash);
     accu_after_cleanup(pbp_capture);
-    if (!ready || !pbp_reference_read(p, lengths)) {
+    if (!ready || !pbp_reference_read(p->ref_hash, lengths)) {
         p->header.flags |= BAD_SETUP;
         goto done;
     }

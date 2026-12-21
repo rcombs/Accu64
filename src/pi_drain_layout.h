@@ -31,5 +31,7 @@
 #define PBP_CAUSE_CLOSE    92
 #define PBP_END_CAUSE      96
 #define PBP_TIMEOUT_HI     0x30
+#define PBR_CODE_BYTES     0x500
+#define PBR_PREV_CAUSE     100
 
 #endif

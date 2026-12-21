@@ -111,6 +111,7 @@ accu_pi_stage_end:
     .globl pbd_runner, pbd_offer, pbd_poll, pbd_cause_tap, pbd_cursor_tap
     .globl pcs_warm_end, pcs_before_prime, pcs_anchor
     .globl pbp_after_offer
+    .globl pbd_save
 pbd_runner:
     /* a0 = fixed scratch, a1 = cached image base. Every memory operand
        after the page prime and before the exit is either the WR_LEN
@@ -221,6 +222,7 @@ pbd_poll:
      move   $a3,$t1
 5:
 .Lpbd_save:
+pbd_save:
     sw      $s7,PBD_RI($s0)
     sw      $fp,PBD_PRIME_LO($s0)
     sw      $s5,PBD_PRIME_HI($s0)
@@ -409,3 +411,53 @@ pbp_cause_poll:
     b       .Lpbd_save
      sw     $t3,PBP_END_CAUSE($s0)
     .org pbd_runner + PBP_CODE_BYTES
+
+    .globl pbr_dispatch, pbr_poll, pbr_read, pbr_cause, pbr_save_jump
+pbr_dispatch:
+    lui     $t0,PBP_TIMEOUT_HI
+    addu    $a2,$s4,$t0
+    move    $a3,$s3
+    move    $t6,$zero
+    mfc0    $t4,$9
+    b       pbr_poll
+     nop
+
+    /* Continuing visits have 32 instruction slots before MMIO return
+       time. The backedge can enter at two NOPs before the same poll PC.
+       Cause.IP2 (VR4300 User's Manual §6.3.6) terminates each visitor.
+       Keep the last two read apertures in registers through completion. */
+    .balign 32
+    .space 24
+    nop
+    nop
+pbr_poll:
+    mfc0    $t1,$9
+pbr_read:
+    lw      $v1,0($s2)
+    mfc0    $t9,$9
+pbr_cause:
+    mfc0    $v0,$13
+    mfc0    $t2,$9
+    andi    $t0,$v0,0x400
+    bnez    $t0,.Lpbr_done
+     addiu  $t6,$t6,1
+    subu    $t0,$t2,$a2
+    bgez    $t0,.Lpbr_done
+     nop
+    .rept 17
+    nop
+    .endr
+    move    $t7,$t1
+    move    $t8,$v0
+    jr      $s1
+     move   $a3,$t9
+.Lpbr_done:
+    sw      $t4,PBP_LAST_VALUE($s0)
+    sw      $t9,PBP_CAUSE_OPEN($s0)
+    sw      $t2,PBP_CAUSE_CLOSE($s0)
+    sw      $v0,PBP_END_CAUSE($s0)
+    sw      $t8,PBR_PREV_CAUSE($s0)
+pbr_save_jump:
+    b       .
+     move   $t5,$t1
+    .org pbr_dispatch + PBR_CODE_BYTES - PCS_CODE_BYTES
