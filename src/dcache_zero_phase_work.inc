@@ -136,12 +136,13 @@ zero_phase_work:
     xori    $t8,$s3,OHC_BUSY_AGE
     bnez    $t8,.Lcoarse_await
      nop
-    /* Center the busy cut on the bracket rather than on the first
-     * positive poll. Skip two CPU slots for each Count of gate slip. */
+    /* Use the compare bracket midpoint and leave a Count of margin
+     * before the falling shoulder of the first-store delay. Skip two
+     * CPU slots for each Count of gate slip. */
     subu    $t8,$t6,$s4
     srl     $t8,$t8,1
     subu    $t5,$t5,$t8
-    addiu   $t5,$t5,-2
+    addiu   $t5,$t5,-3
     li      $t9,ACCU_SCRATCH_BASE+OHC_CODE_OFFSET
     addiu   $t9,$t9,.Lalign_tail-zero_phase_work
 .Lalign_await:
