@@ -4217,6 +4217,42 @@ indexed under
 
 [Full-suite landing gate](landing.md#icl1-closed-line-instruction-refill)
 
+### Far single-pair edge sweep
+
+Two reciprocal ROM-direct NTSC SummerCart64 boots passed all
+120 visits per boot and the in-ROM warm and late checks. Each
+boot produced 30 quartets with overlapping opening brackets.
+Across the 56 swept quartets, the passing-minus-empty collision
+penalty ranged from −1 to +66 Count. The negative values were
+one Count on the early flank, where both mode increments were
+equal after subtracting their late references.
+
+At the programmed 2924-Count opening, the four reciprocal
+passing-minus-empty results were +59, +3, +58 and +3 Count.
+On the forward-first ROM's second visit, ares `04c0defa`
+measured −37 Count versus +3 on the console. The four before-RI
+BANK bits matched and the opening brackets overlapped from
+−45 to −25 Count. The two-refill measurement leaves individual
+request attribution open.
+
+The original parameter-zero row passed compact preflight and
+all 128 visits on a separate cold boot. The development build
+that shared the two setup paths had reduced the far empty-V
+flank from 47 to 43 Count. Keeping the original setup and using a
+stack-preserving dispatch restored the 47-Count flank with the
+existing grades.
+
+| Cold scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Argument 1 | `b55e4ca8cac49292bff4b4167b1c4200702184689e0c10647e60be08764aa479` | `659b21987a152546ae1213f46f5fd77d74236fd6fccc21cbf66117aa1bbb4586` |
+| Argument 2 | `2ba922fd836d5f42b2592eb925aabdb8126ca52784b9acbc20e57a26532f5c0d` | `76f94f35230aeddc227191e011dd52cd08070c8a14e3553ee7f14336da27bb15` |
+| Argument 0 | `c265a02cb3c870c9a44179e014dd3445a955726761e779b6b903540bbe1b548a` | `0344dfa4fdbf868bb1cbd3a2e3501f65a62c0bf397ee446b7492fe96498064ff` |
+
+The addressed handoff SHA-256 is
+`3b087be19bbac452d353cd6d15e25870bcfb9276dcb1ab5ff3e1beb7e4e327cf`.
+The raw visits and per-quartet comparisons are indexed under
+`Accu64Validation/runs/b55e4ca8cac49292bff4b4167b1c4200702184689e0c10647e60be08764aa479/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
