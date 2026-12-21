@@ -16,8 +16,11 @@ MODES = ("empty", "passing")
 PLACEMENTS = ("near_24000", "far_80000")
 PHASES = ("before", "edge_before", "edge_after", "after", "late", "late_24",
           "crossing_16", "noncrossing_16")
+SWEEP_AGES = tuple(range(2900, 2979, 6))
+SWEEP_PHASES = tuple(f"age_{age}" for age in SWEEP_AGES) + ("late",)
 BASELINE = {"crossing_16": "noncrossing_16", "noncrossing_16": "noncrossing_16"}
 ROWS = 2 * len(MODES) * len(PLACEMENTS) * len(PHASES) * 2
+SWEEP_ROWS = 2 * len(MODES) * len(SWEEP_PHASES) * 2
 KEY = ("visit", "placement", "phase")
 
 
@@ -44,9 +47,11 @@ def decode(raw):
         raise ValueError("Truncated ICL1 header")
     (magic, version, count, flags, stride, runner, opening, pair, close, scan,
      tv, modes, *states) = HEADER.unpack_from(raw)
-    if (magic, version, stride, modes) != (0x49434c31, 1, ROW.size, len(MODES)):
+    if magic != 0x49434c31 or version not in (1, 2) or stride != ROW.size or modes != len(MODES):
         raise ValueError("Invalid ICL1 header")
-    if count > ROWS or len(raw) != HEADER.size + count * ROW.size:
+    phases = PHASES if version == 1 else SWEEP_PHASES
+    expected = ROWS if version == 1 else SWEEP_ROWS
+    if count > expected or len(raw) != HEADER.size + count * ROW.size:
         raise ValueError("Invalid ICL1 packet size")
     rows = []
     slot_keys = set()
@@ -56,8 +61,12 @@ def decode(raw):
          age, anchor_line, gate_lo, gate_hi, tag_a, tag_b,
          *witnesses) = values
         if (visit > 1 or mode >= len(MODES) or placement >= len(PLACEMENTS)
-                or phase >= len(PHASES) or collide > 1):
+                or phase >= len(phases) or collide > 1):
             raise ValueError("Invalid ICL1 visit metadata")
+        if version == 2 and not failed:
+            programmed = (line - 2, SWEEP_AGES[phase]) if phase < len(SWEEP_AGES) else (line, 768)
+            if placement != 1 or (anchor_line, age) != programmed:
+                raise ValueError("Invalid ICL1 far sweep schedule")
         slot = (visit, mode, placement, phase, collide)
         if slot in slot_keys:
             raise ValueError("Duplicate ICL1 visit")
@@ -66,7 +75,7 @@ def decode(raw):
         open_age, source = edge_ages(start, (lo, hi), edge, next_edge, beam, line)
         close_age, _ = edge_ages(end, (lo, hi), edge, next_edge, beam, line)
         rows.append(dict(visit=visit, mode=MODES[mode], placement=PLACEMENTS[placement],
-                         phase=PHASES[phase], collide=bool(collide), line=line, flags=failed,
+                         phase=phases[phase], collide=bool(collide), line=line, flags=failed,
                          physical_helpers=[a & 0x1fffffff, b & 0x1fffffff],
                          helper_pcs=[a, b], anchor=[previous, beam, lo, hi],
                          programmed=[anchor_line, age], gate=[gate_lo, gate_hi],
@@ -77,7 +86,7 @@ def decode(raw):
                          ri=witnesses[8:]))
     snapshots = [dict(zip(DEVICES, states[i:i + len(DEVICES)], strict=True))
                  for i in range(0, len(states), len(DEVICES))]
-    return dict(sha256=sha256(raw).hexdigest(), complete=count, flags=flags, tv=tv, scan=scan,
+    return dict(sha256=sha256(raw).hexdigest(), version=version, complete=count, flags=flags, tv=tv, scan=scan,
                 pcs=dict(runner=runner, open=opening, pair=pair, close=close),
                 snapshots=snapshots, rows=rows)
 
@@ -108,6 +117,7 @@ def contrasts(report):
                     increments=[actual - reference if reference is not None else None
                                 for actual, reference in zip(penalties, references, strict=True)],
                     absolute=[row["elapsed"] for row in rows], openings=apertures,
+                    closings=[row["close_age"] for row in rows],
                     common_age=intersection(*apertures) if all(apertures) else None,
                     same_ri_before_bank=len({row["ri"][0] & 0x10000 for row in rows}) == 1))
 
@@ -122,7 +132,8 @@ def main():
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))
-    return int(bool(report["flags"]) or report["complete"] != ROWS)
+    expected = ROWS if report["version"] == 1 else SWEEP_ROWS
+    return int(bool(report["flags"]) or report["complete"] != expected)
 
 
 if __name__ == "__main__":

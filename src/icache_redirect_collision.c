@@ -195,6 +195,7 @@ finish:
 void accu_icache_demand_repeat(struct accu_result *);
 void accu_icache_demand_locality(struct accu_result *);
 void accu_icache_closed_line(struct accu_result *);
+void accu_icache_far_sweep(struct accu_result *, unsigned);
 
 static void __attribute__((section(".text.accu64.after_scopes.final.98.icache_demand_repeat")))
 dispatch(struct accu_result *result)
@@ -221,10 +222,40 @@ const struct accu_test_meta accu_meta_1513 = {
     .parameters = &idr_parameters,
 };
 
+/* Preserve the original Default setup and enter it without a dispatcher
+   stack frame. The sweep owns its independent setup and schedule. */
+static void __attribute__((section(".text.accu64.after_scopes.final.103.icache_far_sweep")))
+icl_dispatch(struct accu_result *result)
+{
+    const unsigned argument = accu_test_selected_argument;
+    if (argument)
+        accu_icache_far_sweep(result, argument);
+    else
+        accu_icache_closed_line(result);
+}
+
+#define ICL_SCOPE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.103.icache_far_sweep")))
+static const char icl_forward[] ICL_SCOPE_DATA = "Far edge sweep";
+static const char icl_reverse[] ICL_SCOPE_DATA = "Far edge sweep, reverse first";
+static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
+    {1, 1, 1, icl_forward},
+    {2, 2, 1, icl_reverse},
+};
+
+static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {
+    .ranges = icl_range,
+    .range_count = sizeof icl_range / sizeof *icl_range,
+};
+
+const struct accu_test_meta accu_meta_2414 ICL_SCOPE_DATA = {
+    .parameters = &icl_parameters,
+};
+#undef ICL_SCOPE_DATA
+
 ACCU_TEST_TABLE(accu_icache_redirect_collision_tests) = {
     ACCU_ON_DEMAND(ID, "cpu.icache-redirect-collision", dispatch,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1513),
-    {ACCU_ICACHE_CLOSED_LINE, "cpu.icache-refill-closed-line", accu_icache_closed_line,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ACCU_ICACHE_CLOSED_LINE, "cpu.icache-refill-closed-line", icl_dispatch,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2414},
     {0},
 };
