@@ -522,3 +522,5 @@ mim_opcodes:
 #include "vi_posted_ifetch_program.inc"
 #include "posted_store_widths_program.inc"
 #include "cart_issuer_posting_program.inc"
+
+#include "cart_fetch_cursor_program.inc"

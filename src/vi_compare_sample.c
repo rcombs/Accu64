@@ -406,6 +406,7 @@ done:
 #include "posted_store_widths.inc"
 #include "cart_issuer_posting.inc"
 #include "cart_fetch_turnaround.inc"
+#include "cart_fetch_cursor.inc"
 
 static void run(struct accu_result *result)
 {
@@ -442,5 +443,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2511},
     {FSP_ID, "cpu.cart-ram-store-position (Count)", fsp_test,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2514},
+    {PFC_ID, "pi.cart-opcode-fetch-cursor (bytes)", pfc_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2515},
     {0},
 };
