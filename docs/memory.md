@@ -2588,6 +2588,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pvp1.z64 2506 1
 python3 -B tools/check_pi_buffer_visible_prefix.py --json cold-a/mailbox.bin cold-b/mailbox.bin
 ```
 
+[Original-console qualification](qualification/memory.md#pvp1-pi-buffer-prefix-across-visible-scanout).
+
 #### PBP1 PI_STATUS polling during bulk cartridge transfers
 
 **#2499** keeps the PCS1 rising RI BANK gate, warmed WR_LEN instruction

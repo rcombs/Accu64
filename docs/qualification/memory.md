@@ -4302,6 +4302,72 @@ failure packets both pass those two checks when decoded against the
 calibrated bands. The combined ROM passed the warm PBP1/PCS1/PBV1
 sequence and all 18 visits of the pre-change predecessor sequence.
 
+## PVP1 PI buffer prefix across visible scanout
+
+[PVP1 (#2506)](../memory.md#pvp1-pi-buffer-prefix-across-visible-scanout)
+uses the PBV1 worker without changing its timed instructions. The
+offers use the same page-aligned cartridge source, independent VI
+origin, and closed-H and visible mode values. Each order contains
+64 matched pairs, including 28 pairs with a separate CART_ADDR tap.
+The final two independent direct SummerCart64 boots each passed all
+128 visits. Actual launch brackets spanned +292…+327 and
++1475…+1509 Count from the VI edge bracket.
+
+The first scored full sweeps put the early 2048-byte signed difference
+at −6…+34 Count. Three 2560-byte pairs reached +78…+94 and the other
+reached −2…+10. Their early 3072-byte pairs reached +94…+110. A
+reordered compact run after PBV1 produced a second 3072-byte regime
+at −6…+6 Count, with the same 27,340…27,346-Count closed-H completion.
+The low and high differences both occur with the visible arm starting
+on RI BANK high. The retained beam and RI snapshots only bracket
+part of the request history. The calibrated early 3072-byte row scores
+the closed-H baseline and accepts the observed signed variation.
+
+At the later opening, the first resolved short-prefix contrast in the
+full sweeps is at 1024 bytes. The partial 1168-byte transfer gives a
+smaller signed contrast, and the later 4096-byte contrast grows again.
+Each short prefix includes its own terminal drain. The independent
+4096-byte cursor taps give progress on the continuing transfer.
+
+| Opening | Bytes | Final console visible − closed | Rebuilt trial visible − closed |
+| --- | ---: | ---: | ---: |
+| Early | 2048 | +18…+38 | +14…+34 |
+| Early | 2560 | +2…+94 | +14…+34 |
+| Early | 3072 | +94…+114 | +22…+66 |
+| Early | 4096 | +114…+138 | +34…+50 |
+| Late | 1024 | +6…+26 | +14…+30 |
+| Late | 3072 | −2…+22 | +10…+26 |
+| Late | 4096 | +78…+102 | +6…+30 |
+
+At the early opening, CART_ADDR trails by 10–12 bytes on the console
+at the +27328 cut and by four bytes at +27424. At the later opening
+the same cuts give −2 and 0 bytes. The early +27328 lag appears with
+matched and differing initial BANK samples. The no-tap visits supply
+the primary completion comparison. One early visible tap-minus-no-tap
+IRQ bracket reaches −108 Count even with the same initial RI snapshot.
+
+The rebuilt ares trial reproduces the archived PBV1 packet byte for
+byte with the original cartridge and switches. It and the selected
+ares build retain all functional checks on PVP1 and miss the timing
+verdict. The final native launches match the console beam brackets.
+Most native-to-console joins differ in initial RI BANK. The archive
+keeps that distinction and includes the first-scored forward trial
+comparison with all 128 initial RI snapshots matching.
+
+Default runs the 2048- and 3072-byte early pairs in both video modes.
+The final USB preflight took 169.663 ms. All four visits passed both
+before and after the 128-visit PBV1 holdout, which also passed. The
+first compact failure and its regrade are retained with the raw
+packets. The timing correction leaves both PBV1 and its setup checks
+intact.
+
+The forward and reverse ROM SHA-256 values are
+`11b4401367de4643d4ec1a10f01b9ac9085a2f775b4bebe4d411dcd5cd5c12d9`
+and `1f400e84dd253c17e5c1e18e888523dc5cc3378005e6377cefc4631a43bed397`.
+The forward hash identifies the `Accu64Validation/runs/` archive. The
+addressed request SHA-256 is
+`029adc0663dac6c312c50da479ffaf52a6d90955e462e8df500372e02557ea96`.
+
 ## PBP1 PI_STATUS polling during bulk cartridge transfers
 
 [PBP1 (#2499)](../memory.md#pbp1-pi_status-polling-during-bulk-cartridge-transfers)
