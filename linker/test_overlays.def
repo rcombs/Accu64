@@ -138,3 +138,4 @@ sp_late_offer_probes accu_sp_late_offer_tests
 sp_bank_eligibility accu_sp_bank_eligibility_tests
 ri_vi_blank accu_ri_vi_blank_tests
 ri_collision accu_ri_collision_tests
+code_store_latch accu_code_store_latch_tests
