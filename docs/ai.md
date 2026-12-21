@@ -607,6 +607,42 @@ python3 -B tools/check_ai_idle_refill.py capture.bin --check
 
 [Console qualification](qualification/ai.md#idle-refill-across-a-scanline)
 
+## Opening AI request versus a CPU RAM load
+
+`RUN 1402 00000006` selects AOC1. Parameter 7 starts in the reverse
+order. The test keeps an empty AI enabled at DACRATE 1520 and BITRATE
+22 and offers 128 bytes of silent PCM or writes zero to the same
+AI_LEN register. The guarded PCM starts at physical `0x20c000`.
+An uncached read opens the CPU row in each of two banks before every
+offer. The following CPU load reads `0x20c900` in the AI bank or
+`0x1a6900` in another bank. Both addresses contain checked guard words.
+VI crosses an empty vertical window and stops before the measurement.
+The installed sampler launches at +384 or +1,024 Count from a rising
+RI BANK sample, with refresh running.
+
+The LEN store stays at a fixed PC. The sampler inserts a single KSEG1
+LW with an immediate dependent use after 0–128 resident instruction
+slots. The primary matrix measures each CPU load before reading AI_LEN.
+Separate visits take one AI_LEN cut after the load, or take the cut with
+no CPU RAM load. The packet preserves the actual write, load and LEN
+read brackets, a pre-offer DAC STATUS sample, both RI endpoints, and
+the final drain and MI.AI acknowledgement. Early competing loads can
+finish after the first LEN decrement is already visible. In that case
+the first read supplies an upper bound without an old-value opening.
+
+The guest checks the no-DMA timing, the two stall windows and the
+same-bank difference at matched BANK-relative launch phases. Separate
+LEN reads check the offered value and the first two decrements at
+stable gates. The transition cuts retain their raw apertures for the
+comparison of CPU interference with LEN visibility. They bracket
+observable behavior while individual bus grants remain unobserved.
+[Console qualification](qualification/ai.md#opening-ai-request-versus-a-cpu-ram-load)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 aoc1.z64 1402 6
+python3 -B tools/check_ai_opening.py capture.bin --check
+```
+
 ## LEN phase after restarting a drained FIFO
 
 `RUN 1402 00000005` selects ART1. A silent 64-byte primer drains before

@@ -578,6 +578,64 @@ The same-build cold AIF1 holdout passed 216/216 visits. For 128 bytes
 its early pooled edges were +43…54 and +55…66 Count. Its late
 edges were 0…+33 and +27…45.
 
+## Opening AI request versus a CPU RAM load
+
+Two direct SummerCart64 NTSC Expansion Pak boots pass all 1,492 AOC1
+visits per boot, one for each #1402 opening order. The CPU windows
+repeat at the +384 and +1,024 Count rising-BANK launch leads. The table
+shows selected CPU-only rows from those boots. The dependent LW bracket
+is in Count. The gap is the programmed number of instruction slots
+after the LEN-store closing stamp.
+
+| Gap | Load opening from store close (Count) | Same bank, 128 bytes | Other bank, 128 bytes | Zero-byte controls |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0–1 | 19–20 | 19–20 | 19–20 |
+| 6 | 3–4 | 17–18 | 17–18 | 17–18 |
+| 8 | 4–5 | 34–35 | 30–31 | 17–18 |
+| 16 | 8–9 | 30–31 | 26–27 | 17–18 |
+| 36 | 18–19 | 21–22 | 17–18 | 17–18 |
+| 40 | 20–21 | 30–31 | 26–27 | 17–18 |
+| 56 | 28–29 | 22–23 | 18–19 | 17–18 |
+| 128 | 64–65 | 21–22 | 17–18 | 17–18 |
+
+The other-bank control sees both stalls. The same-bank load has a
+further cost that survives between them and after the second stall.
+The zero-byte writes preserve the fast open-row witnesses. These
+comparisons show AI-related interference by the 4–5 Count opening.
+Timing begins at the CPU's store stamp and says nothing precise about
+the instant or priority of an AI bus grant.
+
+With no CPU load, the two independently sampled LEN cuts pool to
+8–29 Count for `128→120` and 26–42 Count for `120→112`. With the
+earliest CPU load in either bank, the first LEN sample already sees
+120, by +41–42 Count. The second decrement brackets land at 32–48
+Count. The second brackets shift with the load, but they overlap the
+AI-only apertures. These reads leave the effect of the CPU load on
+the AI return time unresolved.
+
+Sealed Ares `84c21368` and the rebuilt staged prototype `5186665a`
+both keep the CPU at 17–18 Count at gap 8. At gap 40 the sealed build
+takes 23 Count in both banks, and the staged build takes 17–18 Count.
+Both stay at 17–18 Count in both banks after the stalls and put the
+uncontended second LEN cut at 36–51 Count. Both fail the AOC1 guest
+grade. The staged source rebuild has a different executable hash from
+the archived prototype and reproduces its earlier AIF2 raw packet
+byte for byte. The sealed executable also reproduces the
+pinned AIF2 raw packet.
+
+| Parameter | Raw packet SHA-256 |
+| ---: | --- |
+| 6 | `51fd3f740ba3ca9d27f950fd07b5063336a00859cd8ac7bcebbda5a353edaaa2` |
+| 7 | `0560c69dd42c58171420a7044f7b95b90f718041054dcd5706b57fab8251e428` |
+
+The existing AIF1 and AIF2 holdouts pass all 216 and 88 visits
+respectively. The unparameterized #1402 row passes a warm USB dispatch
+in 977.718 ms.
+
+The ROMs, packets, timing comparisons and build receipts are archived
+under `Accu64Validation/runs/184b6dfad5fb924067fffeea012a3482e3cbea170e5543a61a2edaaff4a601fe/`.
+[Fixture and commands](../ai.md#opening-ai-request-versus-a-cpu-ram-load)
+
 ## LEN phase after a drained FIFO restarts
 
 Two independent cold direct SummerCart64 boots on an NTSC Expansion
