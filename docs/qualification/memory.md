@@ -4290,6 +4290,72 @@ The exact ROM, original-console packets and phase-matched comparisons are in
 `Accu64Validation/runs/ffc2a50d9532cc56ef30b5b9dff0b743e358fff9005e891911c722d205584af6/`.
 [Fixture and decoder](../memory.md#pbv1-pi-buffer-service-across-video-modes).
 
+A warm PBP1 qualification visit exposed a second early 512-byte
+visible result at 4,584…4,590 Count. The stopped and closed-H controls
+were 4,560…4,566. Replay on original hardware with pre-change main
+`f7fc2da7` and its original scoring reproduced the same 18-Count miss
+at the same +294…+326 VI-relative opening. Both slow samples began with
+BANK high. One ended high and the other ended low. The early visible
+512-byte check now admits the measured 0…30 Count addition and its
+matched visible-minus-closed check admits −8…+30 Count. The original
+failure packets both pass those two checks when decoded against the
+calibrated bands. The combined ROM passed the warm PBP1/PCS1/PBV1
+sequence and all 18 visits of the pre-change predecessor sequence.
+
+## PBP1 PI_STATUS polling during bulk cartridge transfers
+
+[PBP1 (#2499)](../memory.md#pbp1-pi_status-polling-during-bulk-cartridge-transfers)
+passed all 36 visits on each of two independent direct SummerCart64
+NTSC Expansion Pak boots, one in each reciprocal order. Both had 24
+matched status-minus-Cause comparisons. The six-visit Default profile
+passed cold and took 141.563 ms from USB dispatch to test end.
+
+WR_LEN issues at `0x801ea17c`. The Cause, dense PI_STATUS and sparse
+PI_STATUS samples stay at `0x801ea554`, `0x801ea5a4` and
+`0x801ea624`. On the console their final sample openings are
+4, 27 and 75 Count apart, respectively. The last busy PI_STATUS
+was `0x1`, the first clear status was `0x8`, and the following Cause
+sample had IP2 set. Every physical visit retained the payload,
+guards, terminal cursors and acknowledged PI interrupt.
+
+The signed columns subtract each visit's phase-matched Cause endpoint
+interval from its PI_STATUS busy-clear interval. These differences
+include the uncertainty of both polls. The rates are obtained by dividing
+each interval by the number of 128-byte buffers.
+
+| Bytes | Programmed BANK age | Cause completion (Count) | Dense difference (Count) | Sparse difference (Count) |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,096 | +512 | 36,449…36,455 | −16…+32 | −73…+23 |
+| 4,096 | +2,880 | 36,449…36,455 | −16…+34 | −72…+25 |
+| 32,768 | +512 | 291,653…291,667 | −4…+49 | −46…+52 |
+| 32,768 | +2,880 | 291,581…291,683 | +50…+209 | −135…+126 |
+| 131,072 | +512 | 1,166,489…1,166,503 | +510…+568 | −44…+70 |
+| 131,072 | +2,880 | 1,166,409…1,166,419 | +513…+566 | −38…+201 |
+
+Every settled 128 KiB dense pair resolves a positive effect. Its
+envelope is +0.498…+0.555 Count per buffer. A preceding pair of cold
+boots resolved +0.406…+0.555 across the same launch settings.
+Sparse contrasts span both signs across the retained captures.
+Both preliminary scored boots captured an alternate
+32 KiB late Cause interval of 291,581…291,587 Count alongside
+291,677…291,683 at the same opening. Their RI snapshots agreed at both
+ends. The late Cause band covers both observations.
+
+Both pinned emulator replays passed all 36 functional visits. At
+128 KiB their comparable dense contrasts are +6,986…+7,069 Count on
+Ares and −17…+59 on Mupen. Their 24 signed comparisons have intersecting
+launch windows against each console boot. These observations resolve
+the completion effect while leaving individual cartridge-buffer grants
+unobserved. The separately archived 1 MiB startup observations and PI
+counter logs were reproduced on both engines.
+
+The forward scope ROM is
+`9f6a25f2b2b6494573958081b39f5dedd36b153ef4642ca6fda3e987f59c011c`.
+The exact ROMs, original-console packets, signed comparisons and native
+reproductions are in `Accu64Validation/runs/` under that digest. The
+addressed request SHA-256 is
+`724943d42c72f5bff44b09176140ff4b0bdeab4b96da28e04668d01f882bdda7`.
+
 ## DPA1 posted word admission after a dirty victim
 
 Two independent direct SummerCart64 boots of the NTSC Expansion
