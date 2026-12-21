@@ -1,5 +1,6 @@
 #include "sp_dma_response.h"
 #include "sp_bank_eligibility_layout.h"
+#include "dcache_index_rsp_layout.h"
 
     .set push
     .set noreorder
@@ -31,6 +32,7 @@ sbe_rsp_wait_end:
     .balign 32
     .globl sbe_cpu, sbe_cpu_end, sbe_release_pc
     .globl sbe_cause_setup, sbe_cause_open, sbe_cause_branch, sbe_grid_runway_end, sbe_grid_positive
+    .globl sbp_warm_end, sbp_launch, sbp_release_word, sbp_tail, sbp_terminal
 sbe_cpu:
     /* a0 capture, a1 target offset, a2 new BANK bit, a3 installed image. */
     addiu   $sp,$sp,-80
@@ -43,6 +45,7 @@ sbe_cpu:
     sd      $s5,48($sp)
     sd      $s6,56($sp)
     sd      $s7,64($sp)
+sbp_warm_end:
     addiu   $t0,$a3,SBE_CPU_BYTES
 1:  cache   0x14,0($a3)
     addiu   $a3,$a3,32
@@ -82,8 +85,10 @@ sbe_cpu:
      nop
     addiu   $s1,$s1,SBE_REFRESH_PERIOD-SBE_RELEASE_LEAD
     addu    $s1,$s1,$t2
+sbp_launch:
     sync
     lui     $t7,0xa404
+sbp_release_word:
     ori     $t8,$zero,1          /* SP_STATUS.CLEAR_HALT only. */
 1:  mfc0    $t0,$9
     subu    $t0,$t0,$s1
@@ -94,6 +99,7 @@ sbe_release_pc:
     sw      $t8,16($t7)
     sync
     mfc0    $t5,$9
+sbp_tail:
     addiu   $t6,$t5,SBE_QUIET_TAIL
 sbe_cause_setup:
     move    $t8,$t4
@@ -121,6 +127,7 @@ sbe_cause_branch:
      nop
 
 .Lterminal:
+sbp_terminal:
     sw      $s1,SBE_GATE($s0)
     sw      $t4,SBE_RELEASE($s0)
     sw      $t5,SBE_RELEASE+4($s0)
@@ -208,4 +215,49 @@ sbe_grid_positive:
      nop
     .org sbe_cpu+SBE_CPU_BYTES
 sbe_cpu_end:
+
+    .globl sbp_prime, sbp_prime_lw, sbp_prime_sham, sbp_wait, sbp_record
+    .globl sbp_release_word_1508, sbp_cpu_end
+sbp_prime:
+    lw      $a2,SBP_PRIME_ADDR($s0)
+    addiu   $a3,$s1,-SBP_PRIME_LEAD
+    sync
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$a3
+    bltz    $t0,1b
+     nop
+    mfc0    $v0,$9
+sbp_prime_lw:
+    lw      $a0,0($a2)
+    mfc0    $v1,$9
+    b       sbp_launch+4
+     nop
+sbp_prime_sham:
+    move    $a0,$zero
+sbp_release_word_1508:
+    ori     $t8,$zero,INDEX_RSP_RELEASE
+
+sbp_wait:
+    /* The original #1508 counted tail, from the post-SYNC Count.
+       Sample Cause only after BREAK is expected to have finished. */
+1:  mfc0    $t2,$9
+    subu    $t3,$t2,$t5
+    sltiu   $t3,$t3,RESPONSE_FINISH_WAIT
+    bnez    $t3,1b
+     nop
+    mfc0    $t8,$9
+    mfc0    $t1,$13
+    mfc0    $t2,$9
+    b       .Lterminal
+     nop
+
+sbp_record:
+    sw      $s1,SBE_GATE($s0)
+    sw      $v0,SBP_PRIME_OPEN($s0)
+    sw      $v1,SBP_PRIME_CLOSE($s0)
+    sw      $a0,SBP_PRIME_VALUE($s0)
+    b       sbp_terminal+8
+     nop
+    .org sbe_cpu+SBP_CPU_BYTES
+sbp_cpu_end:
     .set pop

@@ -352,6 +352,7 @@ const struct accu_test_meta accu_meta_2489 = {.parameters = &parameters};
 
 #include "sp_word_cause_grid.inc"
 #include "sp_word_bank_service.inc"
+#include "sp_1508_bank_publication.inc"
 
 ACCU_TEST_TABLE(accu_sp_bank_eligibility_tests) = {
     { SBE_ID, "rsp.dma-read-bank-eligibility", sp_bank_eligibility,
@@ -360,5 +361,7 @@ ACCU_TEST_TABLE(accu_sp_bank_eligibility_tests) = {
       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2490 },
     ACCU_EXPANSION_TEST(SWB_ID, "rsp.dma-read-bank-service (Count)", sp_word_bank_service,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2494),
+    { SBP_ID, "rsp.dma-address-bank-publication", sp_address_bank_publication,
+      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2495 },
     {0},
 };
