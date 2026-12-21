@@ -2630,3 +2630,61 @@ The archive is indexed by the forward-first ROM hash. It preserves the
 request revision
 `79ca6b7741d8576919ed7b4b244a34bc0a075da6bee6e3a99f11876fe5e1a04f`,
 the scout, both cold boots, the warm sequence, and the native packets.
+
+## PFC1 PI cursor during cartridge opcode fetch
+
+Two independent direct NTSC SummerCart64 boots pass all 96 visits
+each. Both cover six opening phases in both orders. The ROM bodies
+start at cartridge offset `0x406400` with a stride of `0xa00`.
+The cached JALR is at `0x801a6224`, its first returned cursor load
+is at `0x801a622c`, and the cached controls execute at `0x801a6400`.
+The compact Default dispatch takes 87.721 ms from USB RUN to test
+end. It passes before and after warm FSP1 and FST1. The 144 FSP1
+and 192 FST1 holdout visits preserve all six decoded timing spans
+against their original reverse-order packets.
+[Fixture and decoder](../memory-map.md#pfc1-pi-cursor-during-cartridge-opcode-fetch)
+
+All deltas are in bytes from the physical probe instruction.
+The two ROM shams use the JR delay-slot address. The cached LW
+control uses its cartridge data address. The cached sham reports
+change from its incoming cursor.
+
+| Probe | SC64 at probe | apin / mpin at probe | apipe / mpipe at probe | Final cursor, all builds |
+| --- | ---: | ---: | ---: | ---: |
+| ROM NOP sham | | | | +4 |
+| Early LW at body +24 | +8 | +4 | +12 | +40 |
+| LW immediately before JR | +8 | +4 | +12 | +12 |
+| LW in JR delay slot | +4 | +4 | +4 | +4 |
+| Taken branch sham | | | | +4 |
+| LW in taken-branch delay slot | +16 | +4 | +4 | +20 |
+| Cached sham | 0 | 0 | 0 | 0 |
+| Cached cartridge data LW | +4 | +4 | +4 | +4 |
+
+The two pre-JR readbacks point beyond the following opcode.
+The JR delay-slot readback already equals the final cursor. In
+the taken-branch delay slot, the readback is the branch target
+plus four bytes. Both branch arms reach the target according
+to their control-flow marker. Individual bus reads between the
+observations remain unresolved. Each ROM arm finishes at body
++64 and both cached return reads agree. PI busy and error bits
+remain clear. The raw values repeat at every measured phase.
+
+The exact parameter 0 ROM also completed all 96 functional visits
+with the pinned `apin` and `mpin` and the two SHA-verified
+`apipe` and `mpipe` trial builds. All four reproduce every
+terminal cursor. The revised models advance the pre-JR probes by an
+extra word relative to SC64 and trail the taken-branch probe by
+three words. Every native visit joins both physical packets on arm,
+order direction, CPU phase and overlapping RI opening. The original
+firmware identity enables the guest's exact readback score. The
+archive retains both cold packets, the warm holdouts, each native
+identity and the signed comparisons.
+
+| Capture | ROM SHA-256 | Packet SHA-256 |
+| --- | --- | --- |
+| Forward-first | `3fddcfe10eed797c31ad8aae545f86dd156653e64c721fe0fdff818b4dc63def` | `0dea13efd06be381878dd0da93bdb24dd9fd8ace3f84736fbae525a77c911dba` |
+| Reverse-first | `2d1c526334bc7d52030c4d8b289ae884a431d53a92c2cbbe70d3d057417d623d` | `973465964c70cc5b2ece2ef6caa9ac85154a3c4ee0ba413f32b506e3996dc40b` |
+
+The archive is indexed by the forward-first ROM hash. The addressed
+request SHA-256 is
+`fd5ad52c1606326115eeb4afd7abfedfee715099bcaff2e6bdb5c1a142f960b1`.
