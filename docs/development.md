@@ -212,6 +212,38 @@ caller's SP before recovery. Tests that need particular D-cache indices
 can still switch to a dedicated scratch stack around their measurement.
 Include that stack in the fixture's cache-index and buffer overlap checks.
 
+The [guarded trampoline](../src/fault_entry.S) prepares one fixed baseline
+after resolving the overlay and switching stacks. With CPU interrupts
+masked, it disables watchpoints, clears HI/LO and LLAddr, sets FCSR to
+round-to-nearest with exceptions disabled, and clears the load-linked
+reservation through ERET in normal kernel mode. It writes back and
+invalidates D-cache and leaves only its warmed tail valid in I-cache.
+
+When the bus is idle and refresh is enabled, the trampoline observes a
+rising RI BANK edge with a bounded read-only poll. It reads offset
+`0x800` followed by offset `0` through KSEG1 in each installed MiB. On
+the qualified NEC layout the first read [displaces an open row](refresh.md#cpusp-handoff)
+in the same bank, including a modified baseline row. The second read
+selects the baseline row. The trampoline checks BANK at +512 Count and
+gates at +576 Count from the closing stamp of the first high read.
+If the bus is busy or the short aperture is unavailable, ordinary entry
+still primes the rows and selects a [Count half-tick](timing-state.md#recovering-the-sub-count-phase)
+before restoring the caller's interrupt policy. The callee's code fetch,
+refresh and other bus traffic can advance the state after handoff. Fixtures
+acquire their own phase again after setup when their verdict depends on it.
+
+`ACCU_TEST_REFRESH_GROUP_ENTRY` waits for REF_ROW group 4 before the rising
+BANK edge. The trampoline reads the addressed refresh cursors across the
+installed devices in the preceding low half and restores MI mode before
+priming the baseline rows. The fixed group sits outside the baseline row
+zero. The bounded acquisition can wait a full cursor circuit. A timeout,
+busy master, or missed aperture fails the setup for an opted-in test.
+
+`ACCU_TEST_QUIET_FIELD_ENTRY` crosses an empty VI field, stops scanout, and
+restores the programmed VI registers before the ordinary handoff. Both
+flags use the runner's Joybus drain. #2427 uses the fixed refresh group
+and #2482 uses the empty field. Both retain their internal phase gates.
+
 Give timing-sensitive buffers fixed addresses in the scratch arena. Use
 [rdram_fixtures.h](../src/rdram_fixtures.h) for their views and check their
 sizes and alignments with `ACCU_SCRATCH_CHECK`. Account for cache indices as
