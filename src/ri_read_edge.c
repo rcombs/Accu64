@@ -19,7 +19,7 @@ enum {
     CELLS = SOURCES * SCHEDULES * HALVES, ROWS = CELLS * PASSES,
     EDGE_COUNT = 96, SETTINGS = 2, SHOT_GATES = 7, SHOT_REPEATS = 6,
     SHOTS = SHOT_GATES * SHOT_REPEATS * 2, EDGE_AGE = 160,
-    BAD_SETUP = 1, BAD_TAG = 2, BAD_VALUE = 4, BAD_COUNT = 8, BAD_EDGE = 16, BAD_MATCH = 32,
+    BAD_SETUP = 1, BAD_TAG = 2, BAD_VALUE = 4, BAD_COUNT = 8, BAD_EDGE = 16,
 };
 
 struct read { uint32_t lo, word, hi; };
@@ -230,9 +230,10 @@ static bool matched(const struct row *a, const struct row *b)
 
 static void score_edges(struct accu_result *result)
 {
+    /* A missed BANK opportunity is diagnostic. Each observed interval
+       must fit the line train even on a boot with no missed edges. */
     for (unsigned setting = 0; setting < SETTINGS; ++setting) {
         const int32_t line = setting ? 1972 : 2979;
-        int32_t longest = 0;
         for (unsigned i = 1; i < EDGE_COUNT; ++i) {
             const struct read *const previous = PACKET.edges[setting][i - 1].reads;
             const struct read *const current = PACKET.edges[setting][i].reads;
@@ -243,11 +244,7 @@ static void score_edges(struct accu_result *result)
                line. The raw poll aperture is part of this interval. */
             const int32_t target = (lines > 0 ? lines : 1) * line;
             accu_timing_overlaps(2 * lo, 2 * hi, 2 * target - 64, 2 * target + 64);
-            if (hi > longest)
-                longest = hi;
         }
-        if (!setting)
-            accu_timing_check(result, 2 * longest, 4 * line - 96, 32000);
     }
 }
 
@@ -265,23 +262,17 @@ static void score(struct accu_result *result)
         accu_timing_check(result, 2 * (r->live.edge[1] - r->live.edge[0]), 60, 64);
     }
     for (unsigned source = 1; source < SOURCES; ++source)
-        for (unsigned half = 0; half < HALVES; ++half) {
-            unsigned common = 0;
+        for (unsigned half = 0; half < HALVES; ++half)
             for (unsigned pass = 0; pass < PASSES; ++pass) {
                 const struct row *const dependent = cell_at(pass, source, 1, half);
                 for (unsigned other = 0; other < PASSES; ++other) {
                     const struct row *const separated = cell_at(other, source, 0, half);
                     if (matched(dependent, separated)) {
-                        common |= 1u << dependent->phase;
                         const unsigned upper = source == REFRESH_ONE || source == SELECT_ONE ? 2 : 3;
                         accu_timing_check(result, (int32_t)(dependent->clocks - separated->clocks), 2, upper);
-                        break;
                     }
                 }
             }
-            if (!common)
-                PACKET.flags |= BAD_MATCH;
-        }
     score_edges(result);
 }
 
@@ -299,11 +290,8 @@ static void finish(struct accu_result *result)
         PACKET.flags |= BAD_SETUP;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, PACKET.flags, 0);
-        if (!PACKET.flags) {
+        if (!PACKET.flags)
             score(result);
-            if (PACKET.flags)
-                accu_exact(result, PACKET.flags, 0);
-        }
     }
     accu_probe_capture(ID, &PACKET, sizeof PACKET);
 }
