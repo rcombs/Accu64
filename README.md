@@ -23,6 +23,11 @@ or longer on original hardware. Start repeats the last suite. In the test
 list, C-down toggles whether the selected test is excluded from batches.
 Press A on a test to run it individually.
 
+On the boot screen, press C-up and then A to start **Memtest64**.
+It repeatedly checks all 4 MiB or 8 MiB of installed RDRAM, shows the
+completed pass count, and keeps the first mismatch on screen. Power
+cycle the console to exit. See the [Memtest64 guide](docs/memtest64.md).
+
 Controller tests requiring neutral input or a special responder run on demand.
 [Optional SI test details](docs/si-fixtures.md)
 
