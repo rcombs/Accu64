@@ -17,6 +17,7 @@ except ImportError:
 
 ID = 2495
 PREFIX = struct.Struct(">5I")
+CONDITION = struct.Struct(">I")
 OFFSETS = (-160, -24, -16, -12, -8, -4, 0, 4, 8, 16, 24, 48, 144)
 DEFAULT = (-160, -8, 8)
 PRIMES = ("none", "source", "displaced")
@@ -33,8 +34,9 @@ def decode(raw):
             raise ValueError("expected an SBP1 mailbox")
     (magic, version, profile, count, expected, stride, errors, period, source, destination, early_pc,
      offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri, *video) = HEADER.unpack_from(raw)
-    if (magic != b"SBP1" or version not in (1, 2) or profile not in (0, 1, 2)
-            or count > expected or stride != ROW.size + PREFIX.size
+    extra = CONDITION.size if version == 3 else 0
+    if (magic != b"SBP1" or version not in (1, 2, 3) or profile not in (0, 1, 2)
+            or count > expected or stride != ROW.size + PREFIX.size + extra
             or len(raw) != HEADER.size + count * stride
             or (mailbox and mailbox["parameter"] != profile)):
         raise ValueError("invalid SBP1 header")
@@ -42,7 +44,7 @@ def decode(raw):
             2979, 0x1E0000, 0x380, 0x14, 0x44C, 0x450, 0x55C):
         raise ValueError("the staged #1508 worker moved")
     phases = OFFSETS if profile else DEFAULT
-    compact = not profile and version == 2
+    compact = not profile and version >= 2
     base_arms = len(ARMS) - len(OBSERVERS) if compact else len(ARMS)
     base = 4 * base_arms * len(phases)
     prime_arms = len(ARMS) if profile else 1 + len(OBSERVERS)
@@ -53,7 +55,7 @@ def decode(raw):
     for index in range(count):
         start = HEADER.size + index * stride
         spacing, prime, opening, close, value = PREFIX.unpack_from(raw, start)
-        words = ROW.unpack_from(raw, start + PREFIX.size)
+        words = ROW.unpack_from(raw, start + PREFIX.size + extra)
         cell = expected - index - 1 if profile == 2 else index
         if cell < base:
             group, arm = divmod(cell // 4, base_arms)
@@ -77,6 +79,9 @@ def decode(raw):
             prime_from_release=[count_delta(opening, release_lo), count_delta(close, release_lo)],
             release_from_edge=[-edge_hi, count_delta(release_hi, release_lo) - edge_lo],
         )
+        if extra:
+            (conditioning,) = CONDITION.unpack_from(raw, start + PREFIX.size)
+            r["condition_from_release"] = [-(conditioning >> 16), -(conditioning & 0xffff)]
         if arm:
             slot = SLOTS[(arm - 1) // len(OBSERVERS)]
             r["sample_slot"] = slot

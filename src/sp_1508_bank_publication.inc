@@ -19,17 +19,20 @@ enum {
 struct sbp_work {
     struct sbe_trace trace;
     uint32_t prime_addr, prime_open, prime_close, prime_value;
+    uint32_t condition_open, condition_close, condition_value;
 };
 struct sbp_row {
     uint32_t spacing, prime;
     uint32_t prime_open, prime_close, prime_value;
+    uint32_t condition_age;
     struct sbe_row trial;
 };
 
 extern const uint32_t sbp_warm_end[], sbp_launch[], sbp_release_word[], sbp_tail[], sbp_terminal[];
 extern const uint32_t sbp_prime[], sbp_prime_lw[], sbp_prime_sham[], sbp_wait[], sbp_record[];
+extern const uint32_t sbp_condition[], sbp_condition_record[];
 extern const uint32_t sbp_release_word_1508[], sbp_cpu_end[];
-_Static_assert(sizeof(struct sbp_row) == 256 &&
+_Static_assert(sizeof(struct sbp_row) == 260 &&
                sizeof(struct sbe_packet) + SBP_COHORT *
                    (ARRAY_COUNT(sbp_full) + 2 * ARRAY_COUNT(sbp_default)) *
                    sizeof(struct sbp_row) <= ACCU_probe_packet_BYTES &&
@@ -39,6 +42,10 @@ _Static_assert(sizeof(struct sbp_row) == 256 &&
                offsetof(struct sbp_work, prime_open) == SBP_PRIME_OPEN &&
                offsetof(struct sbp_work, prime_close) == SBP_PRIME_CLOSE &&
                offsetof(struct sbp_work, prime_value) == SBP_PRIME_VALUE &&
+               offsetof(struct sbp_work, condition_open) == SBP_CONDITION_OPEN &&
+               offsetof(struct sbp_work, condition_close) == SBP_CONDITION_CLOSE &&
+               offsetof(struct sbp_work, condition_value) == SBP_CONDITION_VALUE &&
+               SBP_DISPLACED_BUS == (0xa0000000u | SBP_OTHER) &&
                SBP_OTHER + 16 < (ACCU_SCRATCH_BASE & 0x1fffffff) + ACCU_PROBE_PACKET_OFFSET,
                "SBP1 capture, sampler and prime layout");
 
@@ -60,6 +67,8 @@ static void sbp_install(bool marker, bool prime)
 {
     uint32_t image[SBP_CPU_BYTES / 4];
     sbp_image(image, marker, prime);
+    image[sbp_launch - sbe_cpu] = scg_branch(0x10000000, sbp_launch, sbp_condition);
+    image[sbp_terminal - sbe_cpu] = scg_branch(0x10000000, sbp_terminal, sbp_condition_record);
     accu_install_code(CODE, image, sizeof image);
 }
 
@@ -99,9 +108,14 @@ static unsigned sbp_visit(struct sbp_row *row, const struct sbe_packet *p)
     row->prime_open = work->prime_open;
     row->prime_close = work->prime_close;
     row->prime_value = work->prime_value;
+    const unsigned condition_open = r->trace.release.lo - work->condition_open;
+    const unsigned condition_close = r->trace.release.lo - work->condition_close;
+    row->condition_age = (condition_open & 0xffff) * 0x10000 + (condition_close & 0xffff);
     unsigned errors = terminal_common(r, p->end_pc, SOURCE, false, true) |
                       launch_checks(r, p->initial_ri);
-    if (row->prime_value != (row->prime ? tag(0) : 0) ||
+    if (work->condition_value != tag(0) || condition_open > SBP_CONDITION_LEAD + 12 ||
+            condition_close >= condition_open || condition_close <= r->trace.release.lo - row->prime_open ||
+            row->prime_value != (row->prime ? tag(0) : 0) ||
             r->trace.release.lo - row->prime_open > SBP_PRIME_LEAD + 12 ||
             r->trace.release.lo - row->prime_close > SBP_PRIME_LEAD + 12 ||
             row->prime_close - row->prime_open >= SBP_PRIME_LEAD)
@@ -169,7 +183,7 @@ static void sp_address_bank_publication(struct accu_result *result)
     struct sbp_row *const rows = (void *)p->rows;
     memset(p, 0, sizeof(*p) + expected * sizeof(*rows));
     p->magic = SBP_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->profile = profile;
     p->expected = expected;
     p->stride = sizeof(struct sbp_row);

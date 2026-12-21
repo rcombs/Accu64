@@ -280,6 +280,29 @@ sbp_record:
     sw      $a0,SBP_PRIME_VALUE($s0)
     b       sbp_terminal+8
      nop
+
+    .globl sbp_condition, sbp_condition_record
+sbp_condition:
+    /* After the RI poll and its witness stores, establish the same
+       displaced page in every publication visit. No sample stores
+       occur between this load and the optional prime. */
+    addiu   $a3,$s1,-SBP_CONDITION_LEAD
+    li      $a2,SBP_DISPLACED_BUS
+    sync
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$a3
+    bltz    $t0,1b
+     nop
+    mfc0    $s2,$9
+    lw      $a1,0($a2)
+    mfc0    $s7,$9
+    b       sbp_prime
+     nop
+sbp_condition_record:
+    sw      $s2,SBP_CONDITION_OPEN($s0)
+    sw      $s7,SBP_CONDITION_CLOSE($s0)
+    b       sbp_record
+     sw     $a1,SBP_CONDITION_VALUE($s0)
     .org sbe_cpu+SBP_CPU_BYTES
 sbp_cpu_end:
     .set pop
