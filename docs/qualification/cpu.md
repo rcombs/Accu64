@@ -5152,6 +5152,39 @@ skips per batch and no changes in existing verdicts. Host validation ran
 The reordered replay `2457 2461 2437 2456` passed all four timing
 verdicts.
 
+## CST1 Index Store Tag by issuer
+
+[CST1](../cpu.md#index-store-tag-timing-by-issuer) passed all 72 visits
+on both direct NTSC SummerCart64 Expansion Pak boots. The compact Default
+run took 66.400 ms from USB dispatch to the test-end marker. The warm
+sequence passed #2502, all 48 #1524 visits, then #2502 again.
+
+| Issuer | Cache | 1 trip | 32 trips | 128 trips | 128-trip invalidate minus ALU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SP DMEM | I | +3 | +96…+98 | +384…+386 | +192…+195 |
+| SP DMEM | D | +1…+2 | +48…+51 | +191…+193 | +190…+192 |
+| Cached RDRAM | I | +3 | +95…+96 | +383…+385 | +319…+321 |
+| Cached RDRAM | D | +2…+3 | +80…+81 | +319…+321 | +255…+257 |
+
+The trip columns are Store Tag minus the same-PC ALU arm, in CP0 Count.
+The scored cached cadence adds six CPU clocks per I Store Tag and five per
+D Store Tag. The separate cached invalidation controls add five and four.
+The DMEM comparisons resolve costs near three and one-and-a-half Count
+per trip for I and D. The raw DMEM spans show variation beyond Count
+rounding, so their graded checks cover tag state, cursor and execution
+and their timing remains diagnostic.
+
+The pinned ares and Mupen interpreters retain every tag and execution
+witness and miss the 12 cached Store Tag timing checks on the exact
+scored ROM. Both pass the cached ALU and invalidation intervals.
+Their paired Store Tag differences remain within one Count of zero.
+
+The addressed request SHA-256 is
+`4de673bac25542c7a49c7d0898bef8447e9e472de0e3d65652dcd3cdea2e52bc`.
+The ROM, both cold captures, compact and reordered controls, exact native
+receipts and signed comparisons are in
+`Accu64Validation/runs/c19ef8a4520517be8db36f557ff9510f5fd53c8ef4085157bd1a384b7dd50d6a/`.
+
 ## IRP1 sequential I-cache index restart and page history
 
 [IRP1](../cpu.md#sequential-restart-after-index-invalidate-i) separates
