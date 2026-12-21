@@ -1900,6 +1900,8 @@ const struct accu_test_meta accu_meta_559 = {
     .parameters = &parameters_559
 };
 
+#include "si_bank_aperture.inc"
+
 ACCU_TEST_TABLE(accu_si_tests) = {
     {500, "si.read.single-destination", single, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {501, "si.read.busy-address-rejected", busy_address, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
@@ -1972,6 +1974,8 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SHORT23_TIMING_ID + 2, "si.pif.read-timing-2.3us." "p3", short23_timing_p3, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT23_TIMING_ID + 3, "si.pif.read-timing-2.3us." "p4", short23_timing_p4, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
+    {SBA_ID, "si.read.dependent-ram-load (Count)", sba_test, .expansion = true,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2517},
     {0},
 };
 
