@@ -440,5 +440,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2471},
     {FST_ID, "cpu.cart-fetch-store-turnaround (Count)", fst_test,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2511},
+    {FSP_ID, "cpu.cart-ram-store-position (Count)", fsp_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2514},
     {0},
 };

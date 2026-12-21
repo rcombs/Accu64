@@ -176,22 +176,38 @@ cpw_blocks_end:
 fst_ingress_sw:
     sw      $t2,FST_LAST($a0)
 
-    /* VR4300 UM §§12.6.3–4. SW has one data cycle and aligned SD
-       has two. EOK can extend the request. Keep the ordered LW on
-       the upper word of the last aligned slot for every body. */
-    .macro fst_copy slots,width,id
+    /* VR4300 UM §§12.6.3–4, 12.7.2. SW has one data cycle and
+       aligned SD has two. EOK can extend the request. The issue cut
+       also includes uncached opcode fetch, whose relative position
+       is measured here. The ordered LW is always at the last word. */
+    .macro fst_copy slots,width,id,mask,paired,late
 .Lfst_block\@:
+    .if \late
+    nop
+    .else
     mfc0    $t4,$9
-    .set fst_offset,(FST_SLOTS-\slots)*8
+    .endif
+    .set fst_slot,FST_SLOTS-\slots
     .rept \slots
-    .if \width == 4
+    .set fst_offset,fst_slot*8
+    .if \paired
+    /* Single stores target the ordered word. The two-store arms
+       share the same two addresses and the same address order. */
+    .set fst_offset,FST_LAST
+    .if fst_slot != FST_SLOTS-1 && \mask != 1
+    .set fst_offset,FST_LAST-8
+    .endif
+    .endif
+    .if \late && fst_slot == 0
+    mfc0    $t4,$9
+    .elseif \width == 4 && ((\mask >> fst_slot) & 1)
     sw      $t2,fst_offset($a0)
-    .elseif \width == 8
+    .elseif \width == 8 && ((\mask >> fst_slot) & 1)
     sd      $t2,fst_offset($a0)
     .else
     nop
     .endif
-    .set fst_offset,fst_offset+8
+    .set fst_slot,fst_slot+1
     .endr
     mfc0    $t5,$9
     lw      $v0,FST_LAST($a0)
@@ -200,18 +216,21 @@ fst_ingress_sw:
     mfc0    $t8,$9
     jr      $ra
      ori    $t9,$zero,FST_COOKIE+\id
+    .if \slots == FST_SLOTS && . - .Lfst_block\@ != CPW_BODY_BYTES
+    .error "eight-slot cartridge bodies must share the ordered load and return offsets"
+    .endif
     /* The packer aligns overlays to 16 bytes. Stepping by 80 gives
        exactly one page-aligned entry for every possible pack offset. */
     .org .Lfst_block\@+FST_ROM_COPY
     .endm
 
-    .macro fst_block slots,width,id
+    .macro fst_block slots,width,id,mask=0xff,paired=0,late=0
     .rept FST_ROM_COPIES
-    fst_copy \slots,\width,\id
+    fst_copy \slots,\width,\id,\mask,\paired,\late
     .endr
     .endm
 
-    .globl fst_blocks, fst_blocks_end
+    .globl fst_blocks, fst_blocks_end, fsp_blocks_end
     .balign CPW_ROM_STRIDE
 fst_blocks:
     fst_block 1,0,0
@@ -222,4 +241,16 @@ fst_blocks:
     fst_block 8,8,5
     .balign CPW_ROM_STRIDE
 fst_blocks_end:
+    /* Partial bodies differ from FST1 NOP8 only at the selected
+       stores, or by swapping the first MFC0 with its successor. */
+    fst_block 8,4,3,0x01,1
+    fst_block 8,4,3,0x80,1
+    fst_block 8,4,3,0x81,1
+    fst_block 8,4,3,0xc0,1
+    fst_block 8,8,3,0x01,1
+    fst_block 8,8,3,0x80,1
+    fst_block 8,8,3,0x81,1
+    fst_block 8,8,3,0xc0,1
+    fst_block 8,0,3,0,0,1
+fsp_blocks_end:
     .set pop

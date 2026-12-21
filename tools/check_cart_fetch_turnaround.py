@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode FST1 and pair each store width or position against its NOP sham."""
+"""Decode FST1 and FSP1, and pair cartridge store widths and positions."""
 
 import argparse
 from collections import defaultdict
@@ -17,6 +17,12 @@ ROW = Struct(">46I")
 WIDTHS = ("nop1", "sw1", "sd1", "nop8", "sw8", "sd8")
 INGRESS = ("delay", "early2", "early4", "early8")
 ARMS = WIDTHS + INGRESS + WIDTHS
+POSITION = ("nop8", "sw8", "sd8", "sw-first", "sw-last", "sw-ends", "sw-last2",
+            "sd-first", "sd-last", "sd-ends", "sd-last2", "nop8-late")
+POSITION_BODY = (3, 4, 5, *range(6, 15))
+POSITION_MASK = (0, 0xFF, 0xFF, 1, 0x80, 0x81, 0xC0, 1, 0x80, 0x81, 0xC0, 0)
+POSITION_DEST = (0, 0xFF, 0xFF, 0x80, 0x80, 0xC0, 0xC0, 0x80, 0x80, 0xC0, 0xC0, 0)
+SCOPES = {0x46535431: (2511, "FST1"), 0x46535031: (2514, "FSP1")}
 METRICS = ("entry", "issue", "ordered", "internal", "caller", "return")
 BODY_BYTES = 64
 DMEM_CELLS = len(WIDTHS + INGRESS)
@@ -33,8 +39,6 @@ def decode(raw):
     mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (2511, 0, "FST1"):
-            raise ValueError("Expected the #2511 FST1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Truncated FST1 header")
     words = HEADER.unpack_from(raw)
@@ -42,14 +46,19 @@ def decode(raw):
         "magic version stride expected complete flags elapsed_count profile "
         "runner jump dmem ram rom_offset rom_stride body_bytes age".split(), words,
     ))
-    if ((p["magic"], p["version"], p["stride"], p["body_bytes"]) != (0x46535431, 1, ROW.size, BODY_BYTES)
-            or p["profile"] not in (0, 1) or (mailbox and mailbox["parameter"] != p["profile"])):
-        raise ValueError("Unexpected FST1 layout")
+    scope = SCOPES.get(p["magic"])
+    if (scope is None or (p["version"], p["stride"], p["body_bytes"]) != (1, ROW.size, BODY_BYTES)
+            or p["profile"] not in (0, 1) or (mailbox and
+                (mailbox["id"], mailbox["raw_magic"], mailbox["status"], mailbox["parameter"]) !=
+                (*scope, 0, p["profile"]))):
+        raise ValueError("Unexpected cartridge store scope layout")
+    positional = scope[1] == "FSP1"
+    names = POSITION if positional else ARMS
     order = []
     for visit in range(2):
         reverse = bool(visit ^ p["profile"])
         order.extend((visit, cell, phase)
-                     for cell in sorted(range(len(ARMS)), reverse=reverse)
+                     for cell in sorted(range(len(names)), reverse=reverse)
                      for phase in sorted(range(PHASES), reverse=reverse))
     if p["expected"] != len(order) or p["complete"] > len(order) or len(raw) != HEADER.size + p["complete"] * ROW.size:
         raise ValueError("Invalid FST1 packet length")
@@ -60,28 +69,31 @@ def decode(raw):
              mailbox=mailbox, rows=[])
     for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         visit, cell, phase = order[i]
-        name = ARMS[cell]
-        dest = "ram" if cell >= DMEM_CELLS else "dmem"
-        body = WIDTHS.index(name) if name in WIDTHS else 0
+        name = names[cell]
+        dest = "ram" if positional or cell >= DMEM_CELLS else "dmem"
+        body = POSITION_BODY[cell] if positional else WIDTHS.index(name) if name in WIDTHS else 0
+        cookie = body if body < len(WIDTHS) else 3
         entry = 0xB0000000 + p["rom_offset"] + body * p["rom_stride"]
         if r[:2] != (visit, cell) or r[7:10] != (p[dest], entry, phase):
             raise ValueError(f"Unexpected FST1 visit {i}")
         stamps, ri = r[16:24], r[10:14]
         c0, c1, opening, enter, issue, ordered, returned, exit_stamp = stamps
         age = (elapsed(opening, ri[1]), elapsed(opening, ri[0]))
+        width = 8 if name.startswith("sd") else 0 if name.startswith("nop") else 4
+        destinations = POSITION_DEST[cell] if positional else (0xFF if name in ("sw8", "sd8") else 0x80) if width else 0
         if not r[2]:
-            width = 8 if name.startswith("sd") else 0 if name.startswith("nop") else 4
-            slots = 8 if name in ("sw8", "sd8") else 1
             expected = [0xD04A1E83 ^ (0x231 * word) for word in range(20)]
-            if width:
-                for slot in range(8 - slots, 8):
+            for slot in range(8):
+                if destinations & (1 << slot):
                     expected[2 + 2 * slot] = HIGH if width == 8 else LOW
                     if dest == "ram" and width == 8:
                         expected[3 + 2 * slot] = LOW
-            if ((r[24], r[25], r[26:]) != (expected[16], MARKER + body, tuple(expected))
+            if ((r[24], r[25], r[26:]) != (expected[16], MARKER + cookie, tuple(expected))
                     or elapsed(c1, c0) not in (1, 2) or 2 * (opening % 3) + elapsed(c1, c0) - 1 != phase):
                 raise ValueError(f"Inconsistent FST1 guest witnesses at row {i}")
         p["rows"].append(dict(visit=visit, cell=cell, phase=phase, arm=name, target=dest, pc=entry, flags=r[2],
+                              width=width, store_addresses_mask=destinations,
+                              store_slots_mask=POSITION_MASK[cell] if positional else destinations,
                               mi_before=r[3], mi_after=r[4], pi_before=r[5], pi_after=r[6], ri=ri,
                               age=age, beam=r[14:16], count=stamps, loaded=r[24], marker=r[25], settled=r[26:],
                               entry=elapsed(enter, opening), issue=elapsed(issue, enter),
@@ -95,15 +107,27 @@ def contrasts(packet):
     for row in packet["rows"]:
         if not row["flags"]:
             cohorts[row["target"], row["visit"], row["phase"]][row["arm"]] = row
+    bases_by_arm = {
+        "sw1": ("nop1",), "sd1": ("nop1", "sw1"), "sw8": ("nop8",), "sd8": ("nop8", "sw8"),
+        "delay": ("nop1",), "early2": ("nop1",), "early4": ("nop1",), "early8": ("nop1",),
+        "nop8-late": ("nop8",),
+    }
+    for width in ("sw", "sd"):
+        for positions in ("first", "last", "ends", "last2"):
+            bases = ["nop8"]
+            if positions == "last":
+                bases.append(f"{width}-first")
+            if positions in ("ends", "last2"):
+                bases.append(f"{width}-last")
+            if positions == "last2":
+                bases.append(f"{width}-ends")
+            if width == "sd":
+                bases.append(f"sw-{positions}")
+            bases_by_arm[f"{width}-{positions}"] = bases
     result = []
     for (target, visit, phase), arms in cohorts.items():
         for name, row in arms.items():
-            bases = {
-                "sw1": ("nop1",), "sd1": ("nop1", "sw1"),
-                "sw8": ("nop8",), "sd8": ("nop8", "sw8"),
-                "delay": ("nop1",), "early2": ("nop1",), "early4": ("nop1",), "early8": ("nop1",),
-            }.get(name, ())
-            for base in bases:
+            for base in bases_by_arm.get(name, ()):
                 if base not in arms:
                     continue
                 other = arms[base]
