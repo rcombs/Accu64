@@ -374,6 +374,7 @@ static void bank_sp_handoff(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_ri_bank_sp_handoff_tests) = {
-    ACCU_EXPANSION_TEST(ID, "ri.bank-status-sp-handoff", bank_sp_handoff, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI),
+    ACCU_EXPANSION_TEST(ID, "ri.bank-status-sp-handoff", bank_sp_handoff,
+                       .flags = ACCU_TEST_REFRESH_GROUP_ENTRY | ACCU_TEST_CLEAR_PI),
     {0},
 };

@@ -366,7 +366,7 @@ ACCU_TEST_TABLE(accu_dpc_idle_pairs_tests) = {
     {DRP_ID, "rdp.dpc-idle-read-pairs (CPU clocks)", dpc_idle_pairs,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {ERA_ID, "rdp.end-ram-phase-anchor (CPU clocks)", era_run,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2482},
+     .flags = ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2482},
     {ERA_SCAN_SHORT_ID, "rdp.end-ram-vi-compare (CPU clocks)", era_scan_default,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
