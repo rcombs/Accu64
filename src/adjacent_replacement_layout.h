@@ -15,7 +15,8 @@
 #define ADR_BYTES        (ADR_SPACER + 4 * ADR_GAP)
 #define ADR_FIRST_I      ((0x300 - ADR_PAD) / 32)
 #define ADR_I_LINES      (ADR_FIRST_I + ADR_GAP / 8)
-#define ADR_EDGE_AGE     240
+/* Keep the long walk off the early refresh aperture. */
+#define ADR_EDGE_AGE     242
 
 #define ADR_LENGTH       0
 #define ADR_STAMP        4
