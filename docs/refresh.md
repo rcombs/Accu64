@@ -70,8 +70,10 @@ keep both lines warm, displace only the 32-byte target instruction
 line, displace only the 16-byte data line at `0x001b2a00`, or take the
 load from VI_CURRENT with the instruction line warm. The ROM checks
 the before and after tags, return values, baseline intervals and
-individual refill limits. The peak-minus-baseline contrasts remain
-in the decoder as observations of the realized refresh phase. The
+individual refill limits. Each witnessed near-edge refill also
+retains the 42-Count upper limit against the earlier and later
+controls. The peak-minus-baseline contrasts remain in the decoder
+as observations of the realized refresh phase. The
 underlying refill and Count behavior is described in the processor
 manual. [VR4300 User's Manual §§11.3.2–3](https://hack64.net/docs/VR43XX.pdf#page=281) ·
 [§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)

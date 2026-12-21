@@ -244,6 +244,8 @@ static void score_edges(struct accu_result *result)
                line. The raw poll aperture is part of this interval. */
             const int32_t target = (lines > 0 ? lines : 1) * line;
             accu_timing_overlaps(2 * lo, 2 * hi, 2 * target - 64, 2 * target + 64);
+            if (!setting)
+                accu_timing_check(result, 2 * hi, 0, 32000);
         }
     }
 }

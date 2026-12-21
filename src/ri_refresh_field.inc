@@ -141,8 +141,45 @@ static void rfh_capture(struct accu_result *result)
     accu_probe_capture(RFH_ID, p, offsetof(struct rfh_packet, rows) + p->count * sizeof(struct rfh_row));
 }
 
-static void rfh_score(struct accu_result *result, struct rfh_packet *p)
+static bool rfh_near_edge(const struct rfh_trace *s, int32_t period, uint32_t open)
 {
+    const struct edge *const edges[] = {&s->pre[0], &s->pre[1], &s->pre[2], &s->post[0], &s->post[1]};
+    const uint32_t anchor = s->pre[2].count.hi;
+    int32_t lo = INT32_MIN, hi = INT32_MAX, prior = INT32_MIN;
+    for (unsigned i = 0; i < 5; ++i) {
+        const int32_t end = (int32_t)(edges[i]->count.hi - anchor);
+        const int32_t index = (end + (end < 0 ? -period / 2 : period / 2)) / period;
+        if (index <= prior || (i == 3 && index != 1))
+            return false;
+        prior = index;
+        /* Keep the projection allowance used for the original near-edge comparisons. */
+        const int32_t steps = 1 - index, margin = steps < 0 ? -2 * steps : 2 * steps;
+        const int32_t low = (int32_t)(edges[i]->count.lo - anchor) + steps * period - margin;
+        const int32_t high = end + steps * period + margin;
+        if (low > lo)
+            lo = low;
+        if (high < hi)
+            hi = high;
+    }
+    const int32_t age = (int32_t)(open - anchor);
+    return lo <= hi && hi - lo <= 64 && age - hi <= 24 && age - lo >= -40;
+}
+
+static void rfh_score(struct accu_result *result, const struct rfh_packet *p)
+{
+    uint32_t control[VISITS][RFH_PROFILES][RFH_POLARITIES][2] = {0};
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct rfh_row *const r = &p->rows[i];
+        if ((r->offset != -96 && r->offset != 144) ||
+                (r->kind != RFH_INSTRUCTION && r->kind != RFH_DATA_MISS))
+            continue;
+        const struct rfh_trace *const s = &r->trace;
+        const bool instruction = r->kind == RFH_INSTRUCTION;
+        const uint32_t elapsed = instruction ? s->first - s->open : s->close - s->load;
+        uint32_t *const baseline = &control[r->visit][r->profile][r->polarity][instruction];
+        if (!*baseline || elapsed < *baseline)
+            *baseline = elapsed;
+    }
     for (unsigned i = 0; i < p->count; ++i) {
         const struct rfh_row *const r = &p->rows[i];
         const struct rfh_trace *const s = &r->trace;
@@ -165,6 +202,11 @@ static void rfh_score(struct accu_result *result, struct rfh_packet *p)
             accu_timing_check(result, elapsed, instruction ? 26 : 22, instruction ? 27 : 23);
         else
             accu_timing_check(result, elapsed, instruction ? 26 : 22, instruction ? 69 : 65);
+        if (rfh_near_edge(s, p->profiles[r->visit][r->profile].period, open)) {
+            const uint32_t baseline = control[r->visit][r->profile][r->polarity][instruction];
+            /* The lesser control preserves the upper limit against both controls. */
+            accu_timing_check(result, elapsed, 0, baseline + 42);
+        }
     }
 }
 
