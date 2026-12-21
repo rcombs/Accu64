@@ -2539,6 +2539,29 @@ The +1,318 Count drain age in the decoder is a reference emulator's
 projected readiness. Original hardware exposes the BANK observation,
 the RDRAM word and MI.PI.
 
+Parameters 5 and 6 pair the page-crossing 128-byte and 136-byte
+transfers at BANK leads 1,616, 1,640 and 1,664 Count. Both read the
+same poisoned word at `+132` in separate visits. The shorter transfer
+leaves it untouched and finishes before the taps. A third visit runs
+136 bytes and reads the untouched guard at `+140` on the same RDRAM
+row and cache line. Both lengths also run without a load to bracket
+MI.PI independently. The taps include ages 1,280–1,352 in steps of
+four Count, with separate early and late controls. Parameter 6 starts
+in the opposite order to parameter 5.
+
+The same installed sampler brackets the WR_LEN store, dependent LW
+and later MI.PI observation. In tapped visits the first MI read takes
+place after the LW, so the IRQ bracket can start before the tap. The
+decoder retains each actual opening, pairs visits by lead, BANK polarity,
+order and tap age, and reports the first delayed and first new samples
+separately. The in-ROM grade checks phase overlap, short-transfer
+completion, and the stable fast and delayed gates. The taps around the
+first stall remain an onset trace. The combination of an intact guard
+and a delayed read after the 128-byte transfer gives a CPU-only refresh
+control. The untouched same-row word with 136 bytes tests whether the
+observed stall requires reading the DMA's final word.
+[Console qualification](qualification/contention.md#prd1-paired-loads-across-refresh-release)
+
 See the [N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
 for PI domain parameters,
 [the SDK's RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
@@ -2549,6 +2572,7 @@ for the half-rate Count clock.
 ```sh
 python3 tools/scope_mailbox.py select accu64.z64 prd1.z64 2513 1
 python3 tools/check_pi_refresh_drain.py --check raw.bin
+python3 tools/scope_mailbox.py select accu64.z64 prd1-paired.z64 2513 5
 ```
 
 #### PBD1 PI setup, full-buffer service and final drain

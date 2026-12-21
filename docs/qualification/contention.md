@@ -3285,3 +3285,63 @@ The archive is indexed by parameter 1 ROM SHA-256
 It includes the addressed request
 `0814912177d47f790a27200c6692b751a5cae5b3648f325ccc6aafd4db53c32a`,
 the compact capture, the same-build PIB1 holdout and native receipts.
+
+### PRD1 paired loads across refresh release
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots pass all
+780 visits on #2513 parameters 5 and 6. Each boot includes 252 sets of
+three independent load visits and 12 pairs with no load. The table
+gives the dependent LW bracket in Count for selected gates from both
+boots. Both guard loads return the poison in every visit.
+
+| BANK lead | Tap age | 128 bytes, +132 | 136 bytes, +132 | 136 bytes, +140 | Final-word read after 136 bytes |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 1,616 | 1,312 | 18 | 18 | 18 | Old |
+| 1,616 | 1,328 | 17–18 | 18 | 18 | New |
+| 1,616 | 1,352 | 38–49 | 37–48 | 39–49 | New |
+| 1,640 | 1,328 | 37–48 | 44–53 | 41–51 | New |
+| 1,664 | 1,268 | 17–18 | 17–18 | 17–18 | Old |
+| 1,664 | 1,296 | 45–54 | 56–60 | 51–59 | New |
+| 1,664 | 1,312 | 30–41 | 36–46 | 37–44 | New |
+| 1,664 | 1,392 | 18 | 18 | 18 | New |
+
+At lead 1,664 the first sampled delay and first new final-word read
+coincide within each visit schedule, at a programmed tap from 1,288
+to 1,296. The short transfer has already signaled MI.PI before any
+tap, yet its +132 load enters a similar wait. The 136-byte +140 load
+also waits without a write to that word. Both controls show that a
+load on the DMA destination row can wait regardless of whether the
+PI is still active or the word is changing. At lead 1,616 the final
+word first appears at tap 1,316 with a brief delay, followed by an
+18-Count new-word read at tap 1,328. Refresh-sized waits begin later
+in that schedule. The sampled intervals give no exact grant order.
+
+Around onset, the measured opening relative to the BANK sample can
+be the same for a fast or delayed read. For example, the scouts
+recorded both outcomes at lead 1,664 and tap 1,288. The guest scores
+separate early, delayed and late gates. The four-Count sweep retains
+the transition apertures and original Count stamps for analysis.
+
+Pinned Ares `84c21368` and Mupen `04b9a397` both return the old +132
+word at lead 1,664 and taps 1,296 and 1,312 in all eight paired visits.
+At 1,312 their final-word loads take 41–55 and 35–48 Count respectively.
+The original console returns the new word in all eight matching visits.
+Both emulators thus reproduce a long CPU load at 1,312 while delaying
+visibility of the PI word. Replays of the four original PRD1 ROMs
+also reproduce the archived measurements. At lead 1,640 their raw
+136-byte MI windows are 1,318–1,337 and 1,320–1,344 Count respectively,
+against 1,348–1,378 in the original console packets.
+
+The original-console holdouts for parameters 1–4 pass with identical
+payload and guards in all 432 scheduled visits. PIB1 #1599 passes all
+304 visits. The compact Default warm USB dispatch passes in 79.260 ms.
+
+| Parameter | Raw packet SHA-256 |
+| ---: | --- |
+| 5 | `6f129d036d5337e62fd84133d8c7d5f430d4ea8cb41775704615d5d533f0d315` |
+| 6 | `b1b29f2da14a6b2f159b62e4d898010397e4ee65b9b947e33eaeb254de342a90` |
+
+The archived scope ROMs and captured evidence are indexed by the
+unselected ROM SHA-256
+`df4b859dad4bc856e0e7f7238f160693bb6440d6d0ec618e0d0f10fbefc200cf`
+in `Accu64Validation/runs/`.
