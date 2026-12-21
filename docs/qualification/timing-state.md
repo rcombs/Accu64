@@ -2139,6 +2139,24 @@ contains both selected ROMs, captures, decoder and comparisons.
 The addressed handoff SHA-256 is
 `0f5a06af563e4047792b7969163c94bb65038ae1fe3b25c74709af0b7d1703cd`.
 
+### Release-aligned Cause polls
+
+The first SBP1 landing gate exposed a warm SWB1 timing miss at
+−8 Count, source `0x1e0000`, BANK zero. Active retirement closed at
++276 Count and dry at +229 for a difference of 47. A passing compact
+control closed at +280 and +228. The BANK-relative release brackets
+overlapped, the release bracket was two Count wide, and all transfer checks
+passed. The active and dry close stamps in the failing pair were on
+different phases of the four-Count Cause poll grid.
+
+SWB1 now anchors each poll grid to its release opening stamp in the
+copied CPU worker. Every marker verifies that its positive close is
+one Count modulo four relative to that stamp. The launch, RSP worker
+and per-pair timing bounds are unchanged. The forward original-console
+scope passed all 960 visits and all 192 marker phase checks. At −8
+Count the original source measured +52…+56 Count, and the alternate
+source measured +48 Count.
+
 ## SBP1 #1508 address staging and BANK publication
 
 Both original NTSC SummerCart64 cold boots passed all 988

@@ -3693,7 +3693,9 @@ separated, −8 and +8 Count release settings. The ROM checks the
 stable RD_LEN, word and BUSY cuts at those settings. It scores
 retirement minus dry using first positive Cause close stamps
 only when their measured release apertures relative to BANK
-intersect. The full sweep keeps the boundary transitions
+intersect. Its CPU worker aligns the Cause poll grid to the release
+timestamp so the active and dry visitors sample the same Count phase.
+The full sweep keeps the boundary transitions
 observational where the legal phase range crosses the frontier.
 
 `RUN 2494 00000001` selects the full phase sweep. Parameter 2

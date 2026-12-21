@@ -213,6 +213,28 @@ sbe_grid_positive:
     sw      $t9,SBE_GRID_POS_OPEN($s0)
     b       .Lterminal
      nop
+
+    .globl swb_align_cause
+swb_align_cause:
+    /* Keep the Count interlock explicit. The nine-clock loop walks
+       both Count half-cycles until Count matches the release modulo
+       four. The first poll opens eight clocks after the matched read. */
+    ori     $t9,$zero,8
+1:  mfc0    $t0,$9
+    nop
+    subu    $t3,$t0,$t4
+    andi    $t3,$t3,3
+    beqz    $t3,2f
+     addiu  $t9,$t9,-1
+    nop
+    bnez    $t9,1b
+     nop
+    move    $t8,$t4
+    move    $t1,$zero
+    b       .Lquiet
+     move   $t2,$zero
+2:  b       .Linterrupt
+     move   $t8,$t4
     .org sbe_cpu+SBE_CPU_BYTES
 sbe_cpu_end:
 

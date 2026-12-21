@@ -4,6 +4,9 @@ enum {
 };
 enum { SWB_TRAILING, SWB_RETIRED, SWB_DRY, SWB_TAPS };
 enum { SWB_LEN, SWB_DATA, SWB_BUSY, SWB_OBSERVERS };
+enum { SWB_BAD_CAUSE_PHASE = 1 << 19 };
+
+extern const uint32_t swb_align_cause[];
 
 static const uint8_t swb_slots[] = {4, 16, 24, 60};
 static const int16_t swb_default[] = {FAR_BEFORE, AT_EDGE, AFTER_EDGE};
@@ -63,6 +66,8 @@ static unsigned swb_observe(struct swb_row *row, const struct sbe_packet *p)
     if (arm < SWB_TAPS) {
         if (r->sample != RESPONSE_SHAM_VALUE)
             errors |= BAD_SHAM;
+        if ((r->trace.irq.hi - r->trace.release.lo) % 4 != 1)
+            errors |= SWB_BAD_CAUSE_PHASE;
     } else {
         const unsigned observer = (arm - SWB_TAPS) % SWB_OBSERVERS;
         if (observer == SWB_LEN && r->sample != 0 && r->sample != 0xff8)
@@ -208,7 +213,10 @@ static void sp_word_bank_service(struct accu_result *result)
     bus[0] = tag(0);
     bus[1] = tag(1);
     install_rsp(p->dram_pc);
-    accu_install_code(CODE, sbe_cpu, SBE_CPU_BYTES);
+    uint32_t image[SBE_CPU_BYTES / sizeof(uint32_t)];
+    memcpy(image, sbe_cpu, sizeof image);
+    image[sbe_cause_setup - sbe_cpu] = scg_branch(0x10000000, sbe_cause_setup, swb_align_cause);
+    accu_install_code(CODE, image, sizeof image);
     for (unsigned i = 0; i < expected; ++i) {
         const unsigned cell = profile == 2 ? expected - 1 - i : i;
         const unsigned group = cell / (4 * SWB_ARMS);
