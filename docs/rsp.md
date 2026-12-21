@@ -3653,3 +3653,56 @@ each observation and the comparison uses observable IRQ endpoints.
 python3 -B tools/scope_mailbox.py select accu64.z64 scg1.z64 2490 1
 python3 -B tools/check_sp_word_cause_grid.py raw.bin --json grid.json
 ```
+
+## SWB1 adjacent eight-byte SP DMA across a BANK edge
+
+ID 2494 runs #1508's fixed IMEM runway and the adjacent DRAM_ADDR
+and RD_LEN writes at `0x448` and `0x44c`. The incoming transfer is
+eight bytes to DMEM `0x380`, preceded by the distinct drained
+primer at `0x440`. Both sources carry identical tagged data. Physical
+`0x3e0000` differs from the original `0x1e0000` by 2 MiB and keeps the
+same low 20 bits. The scope requires an NTSC console with an
+Expansion Pak and uses the reserved RAM workspace for the second
+source. The addresses describe what changed without imposing a
+DRAM bank-selection model.
+
+The cached CPU runner is shared with SBE1. It warms before
+bracketing RI_REFRESH.BANK, then schedules SP release at different
+ages relative to the next reconstructed edge. Normal NTSC H_SYNC
+and automatic refresh remain programmed. VI has already crossed an
+empty field and its format is disabled. The CPU reads only CP0 Count
+and Cause inside the quiet interval and resumes RI sampling after SP
+has halted and DMA is idle. The packet retains the release stamps,
+both BANK polarities, and all before/after RI and VI witnesses.
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Independent worker visits read RD_LEN, the first destination
+word or DMA_BUSY at slots 4, 16, 24 and 60 of the post-offer
+runway, counting its first instruction as slot zero. Each visit
+keeps the sample in a register until after the runway. The separate trailing marker
+sets SP interrupt in slot zero. A second marker signals after
+the first clear RSP BUSY read. The dry companion replaces RD_LEN
+with a NOP and keeps that same loop. The CPU retains the Cause
+brackets, verifies the settled transfer, guards and raw interrupt,
+then acknowledges it. These are timed public observations of
+SP service and local visibility.
+[RSP Programmer's Guide, table 4-1 and DMA examples](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+Default visits both sources and both BANK directions at the
+separated, −8 and +8 Count release settings. The ROM checks the
+stable RD_LEN, word and BUSY cuts at those settings. It scores
+retirement minus dry using first positive Cause close stamps
+only when their measured release apertures relative to BANK
+intersect. The full sweep keeps the boundary transitions
+observational where the legal phase range crosses the frontier.
+
+`RUN 2494 00000001` selects the full phase sweep. Parameter 2
+reverses all visits. `RAW 2494` exports the actual release and BANK
+brackets, terminal registers, sampler slots and backing witnesses.
+
+[Original-console qualification](qualification/timing-state.md#swb1-adjacent-sp-dma-service-across-bank)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swb1.z64 2494 1
+python3 -B tools/check_sp_word_bank_service.py raw.bin --json service.json
+```

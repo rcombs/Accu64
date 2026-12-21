@@ -2086,3 +2086,55 @@ The full scoped ROM SHA-256 is
 | Ares 861c131d rebuilt | `a52ca0b59e26211aa131743efd7c2806f22fbe07d6fad8ccde8830e0cb7ea691` |
 | Ares 896dc9b1 rebuilt | `56d4b03383b70793e3657b6785c29a523d61c945b341e57343c4d36ed8a17408` |
 | Mupen d08e65ec rebuilt | `e91b0a84e7268be6308533464b4bfaf6e154bdab50589d8f8057c4743a2144f4` |
+
+## SWB1 adjacent SP DMA service across BANK
+
+Both independent NTSC SummerCart64 cold boots passed all 960
+visits, using forward and reverse orders. The 180-visit Default
+passed on a separate cold boot and took 152.090 ms from USB
+dispatch to test end. Warm Default passed on both sides of SBE1
+(288 visits), SCG1 (228) and the #1508 address sweep (280).
+All 64 active/dry retirement pairs per full boot had intersecting
+release brackets. The reconstructed BANK intervals were 22–33
+Count wide. [Fixture and decoder](../rsp.md#swb1-adjacent-eight-byte-sp-dma-across-a-bank-edge)
+
+The table uses matched first-positive Cause poll endpoints.
+Retirement minus dry is measured from each visit's own release.
+The excess over the −160 setting subtracts only the same boot,
+source and BANK direction. Conservative intervals from both
+poll endpoints remain in the packet comparison.
+
+| Release setting (Count) | Retirement minus dry, `0x1e0000` (Count) | Retirement minus dry, `0x3e0000` (Count) | Excess over −160 (Count) |
+| ---: | ---: | ---: | ---: |
+| −160 | 19–20 | 16 | 0 |
+| −12 | 19–20 or 59–60 | 16 or 56 | −1…0 or +40…41 |
+| −8 | 51–52 | 47–48 | +31…33 |
+| +8 | 35–39 | 32 | +16…19 |
+| +24 | 21–24 | 20 | +2…5 |
+
+At −160 the original source is still old and busy at slot 16.
+The alternate is already new and clear. Both are new and clear
+at slot 24, and RD_LEN is terminal by the slot-4 observer. At
+−8 both sources return terminal RD_LEN at slot 60 with the old
+word and BUSY set in separate visits. At +8 the same combination
+occurs at slot 24 and both sources have new data and clear
+BUSY by slot 60. At +24, slot 4 already returns terminal RD_LEN.
+At slot 24 the original source is still old and busy while the
+alternate is new and clear. The −12 transition includes both
+immediate and delayed retirement cohorts. The edge-to-event
+brackets leave the exact grant clock and equality to the
+CPU-derived 164-master-tick hold unresolved.
+
+The ROM scores each qualified tap and the per-pair Count
+contrasts at separated, −8 and +8 settings. It retains the
+remaining transition cuts with their raw values. It checks
+the settled cursor, payload, guards and ACK on every visit.
+The archived #1508 native comparison verifies the cited
+manifest and packet hashes and the indexed refresh waits from
+the saved trace. The old packets lack a measured BANK anchor.
+
+The archive
+`runs/234ff32ac2e4cc26e0436926948a96fcce2b84e135223b28c984b4447f6ace80`
+contains both selected ROMs, captures, decoder and comparisons.
+The addressed handoff SHA-256 is
+`0f5a06af563e4047792b7969163c94bb65038ae1fe3b25c74709af0b7d1703cd`.
