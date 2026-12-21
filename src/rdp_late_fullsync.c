@@ -11,7 +11,8 @@ enum {
     LONG_GROUPS = 24, GROUP_QWORDS = 17, LONG_QWORDS = 6 + LONG_GROUPS * GROUP_QWORDS,
     FRAME_W = 96, FRAME_H = 104, TEXELS = 1024, VI_WORDS = 14,
     MI_DP = 0x20, MI_SP = 1, DPC_QUEUE = 0x742, SP_IDLE = 1, SP_STATE = 0xd,
-    POLL_GAP = 72, LIMIT = 524288, GUARD = 0x091d,
+    POLL_GAP = 72, LIMIT = 524288, GUARD = 0x091d, REFRESH_AGE = 512,
+    RI_BANK = 0x10000, RI_ENABLED = 0x20000,
     BAD_SETUP = 1, BAD_PRIMER = 2, BAD_IRQ = 4, BAD_CURSOR = 8, BAD_ACK = 16,
     BAD_RESULT = 32, BAD_TIMING = 64,
 };
@@ -20,6 +21,7 @@ static volatile uint32_t *const dp = (void *)0xa4100000u;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 static volatile const uint32_t *const sp = (void *)0xa4040010u;
+static volatile const uint32_t *const ri_refresh = (void *)0xa4700010u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 
@@ -43,7 +45,7 @@ struct trial {
 };
 struct rdp_late_fullsync_report {
     uint32_t magic, version, ready, failed, tv, complete, primer, start, texture, frame;
-    uint32_t hold, visits, profiles, tails, sp_initial, unused;
+    uint32_t hold, visits, profiles, tails, sp_initial, refresh_age;
     struct trial trials[VISITS][PROFILES][TAILS];
 };
 #define report (*(struct rdp_late_fullsync_report *)ACCU_SCRATCH(probe_packet))
@@ -67,6 +69,25 @@ static bool wait_line(unsigned line)
         if ((vi[4] & 0x3fe) == line)
             return true;
     } while (TICKS_READ() - epoch < TICKS_FROM_MS(40));
+    return false;
+}
+
+static bool refresh_opening(uint32_t *origin)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t previous = *ri_refresh;
+    if (!(previous & RI_ENABLED))
+        return false;
+    uint32_t opened = start;
+    do {
+        const uint32_t before = TICKS_READ();
+        const uint32_t next = *ri_refresh;
+        *origin = TICKS_READ();
+        if (!(previous & RI_BANK) && (next & RI_BANK))
+            return (next & RI_ENABLED) && *origin - opened <= 128;
+        previous = next;
+        opened = before;
+    } while (*origin - start < 48000);
     return false;
 }
 
@@ -272,11 +293,19 @@ static bool run_trial(struct trial *t)
     }
 
     const uint32_t end = report.start + t->qwords * 8;
+    /* Match the launch to refresh after the acknowledged primer. Poll RI
+       with the RDP idle, before offering the measured list. */
     dp[START] = report.start;
     sync_bus();
-    origin = TICKS_READ();
+    if (!refresh_opening(&origin)) {
+        t->failed = BAD_SETUP;
+        return false;
+    }
+    wait_until(origin, REFRESH_AGE);
     t->offer = offer_end(origin, end);
     measure(t, origin, end);
+    if (t->offer.lo - REFRESH_AGE >= 32)
+        t->failed |= BAD_SETUP;
     // Keep the fresh IRQ pending until the same aperture used for TileSync.
     if (!t->tile) {
         wait_until(origin, t->offer.hi + report.hold);
@@ -367,7 +396,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(primer_list, sizeof primer_list);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    report.version = 2;
+    report.version = 3;
     report.tv = get_tv_type();
     report.primer = PhysicalAddr(primer_list);
     report.start = PhysicalAddr(commands);
@@ -377,6 +406,7 @@ static void test(struct accu_result *result)
     report.visits = VISITS;
     report.profiles = PROFILES;
     report.tails = TAILS;
+    report.refresh_age = REFRESH_AGE;
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.sp_initial = *sp;

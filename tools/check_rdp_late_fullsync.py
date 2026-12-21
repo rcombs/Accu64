@@ -29,7 +29,7 @@ def decode(raw):
     if len(raw) != size:
         raise ValueError(f"Expected {size} bytes, got {len(raw)}")
     h = HEADER.unpack_from(raw)
-    if (h[0] != 0x4c445031 or h[1] not in (1, 2) or h[2] != 1
+    if (h[0] != 0x4c445031 or h[1] not in (1, 2, 3) or h[2] != 1
             or h[10:14] != (3750000, VISITS, 2, 2)):
         raise ValueError("Invalid late FullSync header")
     rows = iter(ROW.iter_unpack(raw[HEADER.size:]))
@@ -54,7 +54,7 @@ def decode(raw):
             profiles[profile] = arms
         visits.append(profiles)
     return dict(version=h[1], failed=h[3], tv=h[4], complete=h[5], primer=h[6], start=h[7], texture=h[8],
-                frame=h[9], hold=h[10], sp_initial=h[14], visits=visits)
+                frame=h[9], hold=h[10], sp_initial=h[14], refresh_age=h[15], visits=visits)
 
 
 def functional(data):
@@ -93,6 +93,8 @@ def functional(data):
                         or o["end"] != end or not start <= o["current"] <= end or o["current"] & 7
                         or o["status"] & 2):
                     errors.append(f"{label}: opening END/CURRENT or bracket")
+                if data["version"] >= 3 and not data["refresh_age"] <= r["offer"][0] < data["refresh_age"] + 32:
+                    errors.append(f"{label}: END missed the refresh opening")
                 for name in SNAPSHOTS:
                     s = r[name]
                     if i and name == "first_dp":
@@ -105,7 +107,7 @@ def functional(data):
                         or not r["offer"][0] <= r["fetched"][0] <= done["count"][0]
                         <= r["fetched"][1] == done["count"][1] <= settled["count"][1]):
                     errors.append(f"{label}: terminal CURRENT or bracket")
-                if (i or data["version"] == 2) and settled["count"][0] - r["offer"][1] < data["hold"]:
+                if (i or data["version"] >= 2) and settled["count"][0] - r["offer"][1] < data["hold"]:
                     errors.append(f"{label}: missing 80 ms hold")
                 irq = r["first_dp"]
                 if i:
