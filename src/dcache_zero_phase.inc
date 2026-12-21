@@ -750,7 +750,9 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
 
 static bool inside_overlong_busy_cut(const volatile struct sample *s)
 {
-    return s->start - s->edge_hi >= 1008 && s->start - s->edge_lo <= 1015;
+    const unsigned width = s->edge_hi - s->edge_lo;
+    const unsigned earliest = width == 5 ? 1007 : 1008;
+    return width <= 5 && s->start - s->edge_hi >= earliest && s->start - s->edge_lo <= 1014;
 }
 
 static bool score_overlong_cut(struct accu_result *result, unsigned rows_per_visit,
