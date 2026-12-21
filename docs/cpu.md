@@ -3713,7 +3713,10 @@ register-only polling loop keeps the last two old BANK observations
 and the first new one, with absolute Count brackets and raw RI words.
 Adjacent pairs expose both stable states and both transition directions.
 The decoder retains the intervals between adjacent opposite-direction
-edges and between successive edges of each direction.
+edges and between successive edges of each direction. The ROM checks
+each read timing and each measured edge interval. It also checks every
+available same-phase, overlapping load-use contrast. The packet records
+how many nominal BANK opportunities passed without an observed change.
 
 VI crosses a field with pixels suppressed before the test stops
 scanout. The normal geometry uses H_SYNC 3093 and equal LEAP.

@@ -70,8 +70,10 @@ keep both lines warm, displace only the 32-byte target instruction
 line, displace only the 16-byte data line at `0x001b2a00`, or take the
 load from VI_CURRENT with the instruction line warm. The ROM checks
 the before and after tags, return values, baseline intervals and
-peak-minus-baseline changes. The underlying refill and Count behavior
-is described in the processor manual. [VR4300 User's Manual §§11.3.2–3](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+individual refill limits. The peak-minus-baseline contrasts remain
+in the decoder as observations of the realized refresh phase. The
+underlying refill and Count behavior is described in the processor
+manual. [VR4300 User's Manual §§11.3.2–3](https://hack64.net/docs/VR43XX.pdf#page=281) ·
 [§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 The decoder retains the raw poll brackets and marks skipped nominal
@@ -536,3 +538,56 @@ python3 tools/check_ri_vi_blank.py raw.bin --json bank-vi.json
 ```
 
 [Original-console and emulator results](qualification/timing-state.md#rvb1-bank-phase-across-vi-blanking)
+
+## RI read at a BANK opportunity with a cold refill
+
+ID 2497 (RCS1) uses NTSC H_SYNC 3093 and equal LEAP with automatic
+refresh enabled. It crosses an empty VI field before stopping
+scanout. The timed code resides at fixed scratch addresses and
+the live schedule and readings stay in registers through the
+last quiet confirmation. SP, DP, AI, PI and SI stay idle.
+
+Four preceding BANK transition brackets anchor the trial. The
+shot gate uses the midpoint of the final bracket plus the
+nominal 2,979 Count period and a signed shot offset. At the same
+instruction slot the sampler reads RI_REFRESH, RI_SELECT, or a
+resident word, or executes a register-only sham. The shot
+uses a selected CPU-clock residue and retains both Count
+stamps used to verify it.
+
+An independent absolute Count gate issues a single cold load at
+the RFH1 physical address `0x1b2a00` in the same opportunity.
+The sampler invalidates the clean data line before the anchor
+and checks its tag before and after. A paired visit keeps this
+slot register-only. The refill opening can slip if the earlier
+load has yet to return. Use the actual opening, CPU phase and
+latency when comparing visits. The two later RI reads are
+scheduled at +192 Count and one nominal period later, after the
+timed refill. Three further edge brackets constrain the phase
+projection.
+
+The ROM checks the returned words, refill tags, opening phase,
+BANK progression, and timing of the far, register-only and
+ordinary-cadence refill controls. At a given phase the RFH1
+comparison measures visibility of BANK and CPU service separately.
+A later BANK sample alone does not date an underlying service
+event. The decoder matches visits on target direction, actual
+shot and refill CPU phase, and intersecting issue-age brackets.
+It retains every BANK outcome, including an unchanged bit, and
+reports the matched observations without scoring their frequency.
+[VR4300 User's Manual §§4.6.5–7](https://hack64.net/docs/VR43XX.pdf#page=110) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.2, data cache](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+`RUN 2497` uses a far control and two near-edge settings in
+both directions. Parameters 1 and 2 sweep the shot with refill
+gates at nominal +8 and +16 Count. Parameter 3 steps around the
+historical −16 Count setting at all six CPU phases. Send
+`RAW 2497` to retrieve the complete RCS1 packet.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 ri-collision.z64 2497 00000001
+python3 tools/check_ri_collision.py raw.bin --json collision.json
+```
+
+[Original-console and emulator results](qualification/timing-state.md#rcs1-ri-collision-and-independent-refill)
