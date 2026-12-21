@@ -45,7 +45,7 @@ accu_si_posted_read_access:
 2:  mfc0    $t1,$9
     lw      $t2,24($s0)
     mfc0    $t3,$9
-    beqz    $a1,7f
+    beqz    $a1,.Lwrite_only
      addiu  $t9,$a2,-SI_POSTED_SAMPLE_LEAD
     blez    $t9,4f
      nop
@@ -79,7 +79,24 @@ accu_si_posted_read_access:
     sw      $t5,SI_POSTED_READ_HI($a0)
     sw      $t6,SI_POSTED_POST_STATUS($a0)
     sw      $t7,SI_POSTED_POST_MI($a0)
-    sw      $t8,SI_POSTED_POST_HI($a0)
+    b       7f
+     sw     $t8,SI_POSTED_POST_HI($a0)
+
+.Lwrite_only:
+    /* Record one lower-bound witness with the still-warm code and
+       registers before the C collector can touch its stack or report. */
+1:  mfc0    $s2,$9
+    subu    $v0,$s2,$t1
+    sltiu   $v0,$v0,SI_POSTED_IRQ_MIN
+    bnez    $v0,1b
+     nop
+    lw      $s3,24($s0)
+    lw      $s4,8($s1)
+    mfc0    $s5,$9
+    sw      $s2,SI_POSTED_PRE_LO($a0)
+    sw      $s3,SI_POSTED_PRE_STATUS($a0)
+    sw      $s4,SI_POSTED_PRE_MI($a0)
+    sw      $s5,SI_POSTED_POST_HI($a0)
 7:  sw      $t0,SI_POSTED_OFFER_LO($a0)
     sw      $t1,SI_POSTED_OFFER_HI($a0)
     sw      $t2,SI_POSTED_ACCEPT_STATUS($a0)

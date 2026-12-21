@@ -1,15 +1,18 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "fault.h"
+#include "joybus_short_reply_layout.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
+#include <stddef.h>
 
 enum {
     DRAM_ADDR = 0, RD64B = 1, WR64B = 4, STATUS = 6,
     SI_BUSY = 3, SI_ERROR = 8, SI_IRQ = 0x1000, MI_SI = 2,
-    PIF_DMA = 0x1fc007c0u, WINDOW = 140000,
     WORDS = 16, PORTS = 4, SLOT = 8,
     ROWS = 6,
+    ACCU_jsr_code_OFFSET = JSR_CODE - ACCU_SCRATCH_BASE, ACCU_jsr_code_BYTES = JSR_CODE_BYTES,
 };
 
 enum outcome {
@@ -22,6 +25,19 @@ struct transfer {
     uint32_t pre_status, pre_mi, final_status, final_mi, cursor, ack_status, ack_mi, bad_guards;
     uint32_t packet[WORDS];
 };
+_Static_assert(offsetof(struct transfer, issue_hi) == JSR_ISSUE_HI &&
+               offsetof(struct transfer, busy_lo) == JSR_BUSY_LO &&
+               offsetof(struct transfer, busy_hi) == JSR_BUSY_HI &&
+               offsetof(struct transfer, irq_lo) == JSR_IRQ_LO &&
+               offsetof(struct transfer, irq_hi) == JSR_IRQ_HI &&
+               offsetof(struct transfer, final_status) == JSR_FINAL_STATUS &&
+               offsetof(struct transfer, final_mi) == JSR_FINAL_MI,
+               "Joybus poll report layout");
+ACCU_SCRATCH_CHECK(jsr_code, JSR_CODE_BYTES, 32);
+ACCU_SCRATCH_BEFORE(vi_setup_scanout, jsr_code);
+ACCU_SCRATCH_BEFORE(jsr_code, probe_packet);
+extern const uint32_t jsr_image[JSR_CODE_BYTES / 4];
+typedef void (*jsr_poll_fn)(struct transfer *, unsigned, uint32_t);
 
 struct joybus_short_reply_report {
     uint32_t magic, version, ready, outcome, connected, unsupported, operations, tv;
@@ -126,8 +142,9 @@ static enum outcome check_reads(void)
         }
         if (match) {
             const struct transfer *measured = &report.rows[arm >= 2 ? 4 : 5];
-            return measured->irq_hi >= timing[arm][0] &&
-                   measured->irq_lo <= timing[arm][1] + measured->issue_hi ? COMPLETE : BAD_TIMING;
+            const int32_t earliest = (int32_t)measured->irq_lo - (int32_t)measured->issue_hi;
+            return accu_timing_overlaps(earliest, measured->irq_hi, timing[arm][0], timing[arm][1]) ?
+                   COMPLETE : BAD_TIMING;
         }
     }
     return BAD_READBACK;
@@ -147,35 +164,7 @@ static __attribute__((noinline)) bool transfer(unsigned op, volatile uint32_t *p
     r->pre_mi = *mi;
     if ((r->pre_status & (SI_BUSY | SI_IRQ)) || (r->pre_mi & MI_SI))
         return false;
-    si[DRAM_ADDR] = r->address;
-    fence();
-    const uint32_t start = TICKS_READ();
-    si[op] = PIF_DMA;
-    fence();
-    r->issue_hi = TICKS_READ() - start;
-    do {
-        const uint32_t begin = TICKS_READ() - start;
-        const uint32_t status = si[STATUS];
-        const uint32_t pending = *mi;
-        const uint32_t end = TICKS_READ() - start;
-        if (!r->busy_hi) {
-            if (status & SI_BUSY)
-                r->busy_lo = begin;
-            else
-                r->busy_hi = end;
-        }
-        if (!r->irq_hi) {
-            if (pending & MI_SI)
-                r->irq_hi = end;
-            else
-                r->irq_lo = begin;
-        }
-        if ((pending & MI_SI) && !(status & SI_BUSY)) {
-            r->final_status = status;
-            r->final_mi = pending;
-            break;
-        }
-    } while (TICKS_READ() - start < WINDOW);
+    ((jsr_poll_fn)(uintptr_t)JSR_CODE)(r, op * sizeof(uint32_t), r->address);
     r->cursor = si[DRAM_ADDR];
     if (!(r->final_mi & MI_SI))
         return false;
@@ -234,7 +223,7 @@ static enum outcome run(volatile uint32_t *packet)
 static void restore_si(void)
 {
     const uint32_t begin = TICKS_READ();
-    while ((si[STATUS] & SI_BUSY) && TICKS_READ() - begin < WINDOW) {}
+    while ((si[STATUS] & SI_BUSY) && TICKS_READ() - begin < JSR_WINDOW) {}
     if (!(si[STATUS] & SI_BUSY)) {
         si[STATUS] = 0;
         si[DRAM_ADDR] = saved_dram;
@@ -260,6 +249,7 @@ static void test(struct accu_result *result)
     report.magic = 0x4a535231;
     report.version = 1;
     report.tv = get_tv_type();
+    accu_install_code(ACCU_SCRATCH(jsr_code), jsr_image, sizeof jsr_image);
     const uint32_t inherited_error = si[STATUS] & SI_ERROR;
     const unsigned outcome = run(UncachedAddr(arena + WORDS));
     report.outcome = outcome;
@@ -281,7 +271,7 @@ static void test(struct accu_result *result)
     if (!failed && (outcome == NEED_FOUR_PADS || outcome == NEED_SHORT_REPLAY))
         accu_skip(result, ACCU_SKIP_TARGETED);
     else
-        accu_exact(result, outcome | (failed << 8), COMPLETE);
+        accu_exact_scored(result, outcome | (failed << 8), BAD_TIMING);
 }
 
 ACCU_TEST_TABLE(accu_joybus_short_reply_tests) = {

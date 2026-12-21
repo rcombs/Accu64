@@ -128,7 +128,7 @@ DWELL_CODE static void si_read_dwell(struct accu_result *result)
     if (!claim_si(result))
         return;
     accu_probe_save_video();
-    accu_on_cleanup(accu_probe_restore_video);
+    accu_on_cleanup(release_si_and_restore_video);
 
     struct dwell_report *const report = &dwell_packet;
     memset(report, 0, sizeof *report);

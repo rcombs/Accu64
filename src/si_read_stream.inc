@@ -291,7 +291,7 @@ STREAM_CODE static void si_read_stream(struct accu_result *result)
     report->code_bytes = sizeof(uint32_t) * (accu_si_stream_end - accu_si_stream);
 
     accu_probe_save_video();
-    accu_on_cleanup(accu_probe_restore_video);
+    accu_on_cleanup(release_si_and_restore_video);
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");

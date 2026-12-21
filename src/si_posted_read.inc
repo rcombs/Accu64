@@ -111,6 +111,13 @@ static POSTED_LATE(measure) void posted_read_trial(volatile struct posted_trial 
         /* Latest raw assertion and idle are polled before the ACK.
          * The write-only arm has no measured load before this poll. */
         struct owner_operation op = {.hi = a->offer_hi - a->offer_lo};
+        if (!address) {
+            const struct owner_sample witness = {
+                a->pre_lo - a->offer_lo, a->post_hi - a->offer_lo,
+                a->pre_status, a->pre_mi,
+            };
+            owner_observe(&op, witness);
+        }
         const bool complete = owner_wait(&op, a->offer_lo);
         r->write = op;
         if (!complete) {
@@ -135,7 +142,7 @@ static POSTED_LATE(grade) unsigned posted_read_timing(volatile const struct post
 {
     const volatile struct posted_access *const a = &r->access;
     if (r->mode == POSTED_WRITE_ONLY) {
-        const unsigned lower = r->write.hi + 640;
+        const unsigned lower = r->write.hi + SI_POSTED_IRQ_MIN;
         const unsigned upper = r->write.lo + 1920;
         for (unsigned edge = OWNER_IDLE; edge <= OWNER_IRQ; ++edge)
             if (r->write.edge[edge].lo < lower || r->write.edge[edge].hi > upper)

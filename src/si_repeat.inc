@@ -228,7 +228,7 @@ REPEAT_CODE static void si_read_repeat(struct accu_result *result)
     if (!claim_si(result))
         return;
     accu_probe_save_video();
-    accu_on_cleanup(accu_probe_restore_video);
+    accu_on_cleanup(release_si_and_restore_video);
 
     struct repeat_report *const report = &repeat_packet;
     memset(report, 0, sizeof *report);

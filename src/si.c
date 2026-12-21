@@ -43,6 +43,8 @@ struct si_scratch {
 
 #define scratch (*(struct si_scratch *)ACCU_SCRATCH(si_scratch))
 ACCU_SCRATCH_CHECK(si_scratch, sizeof(struct si_scratch), 16);
+enum { ACCU_si_absent_OFFSET = 0xeeba0, ACCU_si_absent_BYTES = sizeof(struct si_scratch) };
+ACCU_SCRATCH_CHECK(si_absent, sizeof(struct si_scratch), 16);
 static uint32_t saved_dram;
 static bool saved_mask, changed_packet;
 
@@ -66,6 +68,11 @@ static uint32_t physical(volatile const void *ptr)
 static volatile struct si_scratch *uncached_scratch(void)
 {
     return (void *)(uintptr_t)(0xa0000000u | physical(&scratch));
+}
+
+static volatile struct si_scratch *unmapped_destination_work(void)
+{
+    return UncachedAddr(ACCU_SCRATCH(si_absent));
 }
 
 static void start_dma(unsigned operation, uint32_t address, bool set_address)
@@ -130,21 +137,38 @@ bool accu_si_restore_idle_packet(volatile const uint32_t *snapshot)
     return write_packet(packet);
 }
 
-static void release_si(void)
+static void release_si_at(volatile struct si_scratch *work)
 {
     /* A wedged device must stay masked. Otherwise a late test IRQ could
        reach the SDK's idle Joybus handler after it regains ownership. */
     if (!wait_idle())
         return;
     acknowledge();
-    if (changed_packet && !accu_si_restore_idle_packet(uncached_scratch()->saved))
+    if (changed_packet && !accu_si_restore_idle_packet(work->saved))
         return;
     si[SI_DRAM] = saved_dram;
     fence();
     *mi_mask = saved_mask ? MI_MASK_SET_SI : MI_MASK_CLEAR_SI;
 }
 
-static bool claim_si(struct accu_result *result)
+static void release_si(void)
+{
+    release_si_at(uncached_scratch());
+}
+
+static void release_si_unmapped_destination(void)
+{
+    release_si_at(unmapped_destination_work());
+}
+
+static void release_si_and_restore_video(void)
+{
+    accu_probe_restore_video();
+    release_si();
+}
+
+static bool claim_si_at(struct accu_result *result, volatile struct si_scratch *work,
+                        void (*cleanup)(void))
 {
     if ((si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT)) || (*mi_irq & MI_SI)) {
         accu_skip(result, 1); /* SI belongs to an in-flight transfer. */
@@ -153,11 +177,10 @@ static bool claim_si(struct accu_result *result)
     saved_dram = si[SI_DRAM];
     saved_mask = (*mi_mask & MI_SI) != 0;
     changed_packet = false;
-    accu_on_cleanup(release_si);
+    accu_on_cleanup(cleanup);
     *mi_mask = MI_MASK_CLEAR_SI;
     fence();
 
-    volatile struct si_scratch *work = uncached_scratch();
     for (unsigned i = 0; i < WORDS; ++i)
         work->saved[i] = pif_ram[i];
     uint32_t control = work->saved[WORDS - 1] & 0xffu;
@@ -168,6 +191,11 @@ static bool claim_si(struct accu_result *result)
         return false;
     }
     return true;
+}
+
+static bool claim_si(struct accu_result *result)
+{
+    return claim_si_at(result, uncached_scratch(), release_si);
 }
 
 void accu_si_widths(struct accu_result *r)
@@ -260,9 +288,8 @@ static bool upload_packet(void)
     return write_packet(uncached_scratch()->packet);
 }
 
-static bool prepare(void)
+static bool prepare_at(volatile struct si_scratch *work)
 {
-    volatile struct si_scratch *work = uncached_scratch();
     for (unsigned i = 0; i < WORDS; ++i)
         work->packet[i] = packet_word(i);
     work->packet[WORDS - 1] = 1; /* Parse the terminated packet. */
@@ -270,7 +297,13 @@ static bool prepare(void)
         work->left[i] = guard_word(0, i);
         work->right[i] = guard_word(1, i);
     }
-    return upload_packet();
+    changed_packet = true;
+    return write_packet(work->packet);
+}
+
+static bool prepare(void)
+{
+    return prepare_at(uncached_scratch());
 }
 
 enum mutation { NONE, ADDRESS, RETRIGGER, ADDRESS_AND_RETRIGGER };
@@ -310,12 +343,14 @@ static bool zone_matches(volatile const uint32_t *zone, unsigned bank, bool firs
 
 void accu_si_unmapped_destination(struct accu_result *r)
 {
-    volatile struct si_scratch *work = uncached_scratch();
+    /* SI completion above installed RDRAM depends on the physical
+     * endpoint. Keep the stall probe at its qualified address. */
+    volatile struct si_scratch *const work = unmapped_destination_work();
     const uint32_t dram = physical(work->left), absent = dram | 0x00800000u;
     accu_memory_map_progress(MAP_SI_DESTINATION, 0xa0000000u | dram);
-    if (!claim_si(r))
+    if (!claim_si_at(r, work, release_si_unmapped_destination))
         return;
-    if (!prepare()) {
+    if (!prepare_at(work)) {
         accu_exact(r, 1, 0);
         return;
     }
@@ -1981,18 +2016,24 @@ static void owner_note(struct owner_sample *edge, struct owner_sample sample, bo
     }
 }
 
+static inline void owner_observe(struct owner_operation *op, struct owner_sample s)
+{
+    if (!op->edge[OWNER_START].hi)
+        op->edge[OWNER_START] = s;
+    owner_note(&op->edge[OWNER_IO], s, s.status & 2);
+    owner_note(&op->edge[OWNER_DMA], s, s.status & 1);
+    owner_note(&op->edge[OWNER_IDLE], s, !(s.status & SI_BUSY));
+    owner_note(&op->edge[OWNER_IRQ], s, s.mi & MI_SI);
+}
+
 static bool owner_wait(struct owner_operation *op, uint32_t origin)
 {
-    for (unsigned i = OWNER_IO; i <= OWNER_IRQ; ++i)
-        op->edge[i].lo = op->lo;
+    if (!op->edge[OWNER_START].hi)
+        for (unsigned i = OWNER_IO; i <= OWNER_IRQ; ++i)
+            op->edge[i].lo = op->lo;
     do {
         const struct owner_sample s = owner_sample(origin);
-        if (!op->edge[OWNER_START].hi)
-            op->edge[OWNER_START] = s;
-        owner_note(&op->edge[OWNER_IO], s, s.status & 2);
-        owner_note(&op->edge[OWNER_DMA], s, s.status & 1);
-        owner_note(&op->edge[OWNER_IDLE], s, !(s.status & SI_BUSY));
-        owner_note(&op->edge[OWNER_IRQ], s, s.mi & MI_SI);
+        owner_observe(op, s);
         if (!(s.status & SI_BUSY) && (s.mi & MI_SI)) {
             acknowledge();
             op->edge[OWNER_ACK] = owner_sample(origin);
