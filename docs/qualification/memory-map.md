@@ -1762,3 +1762,57 @@ ROMs, USB captures, sealed executable receipts, legacy passive
 traces and signed comparisons are in
 `Accu64Validation/runs/title-raster-2972-2563-2026-12-10`.
 [Fixture and decoder](../memory-map.md#exact-openings-for-title-raster-comparisons)
+
+## UWR1 Count before a warm redirect
+
+Two independent direct NTSC SummerCart64 Expansion Pak boots of
+#2516 pass 168 visits and 348 RI-matched comparisons each. The
+compact Default row passes at 78.129 ms from USB RUN to test end.
+The same build's cold #1528 holdout passes all 504 visits, retaining
+the original 196–199 Count launch-to-opening range.
+[Fixture and decoder](../memory-map.md#uwr1-count-before-a-warm-redirect)
+
+The caller runs at `0x801d0000`, the shared body at `0x801d82e0`
+or `0xa01d82e0`, and the target runway at `0x801d4280`.
+The cold boots preserve the link, target, delay and before/after
+I-cache tags in all six alignments. The cached outer span is
+exactly `14 + runway` CPU cycles. The uncached outer span is
+103–106 Count apart from one 110-Count row in the forward-first
+boot. The scout repeats that excess in the same gap-three,
+runway-five, forward-first cell. It adds nine CPU clocks before
+the inner stamp and leaves the measured inner-to-target tail
+within its ordinary band. Both raw outliers are retained. The
+uncached outer span remains observational.
+
+The table shows Count from the inner stamp to the first warm
+target stamp. Gap zero is the instruction immediately before
+JALR. Each range covers the six warm-runway alignments.
+
+| Stamp | KSEG0 SC64 | KSEG1 SC64 | KSEG1 ares apin / abeat | KSEG1 Mupen mturn / mbeat |
+| --- | ---: | ---: | ---: | ---: |
+| Gap zero | 1–4 | 1–4 | 17–20 | 34–36 |
+| Gap one | 2–5 | 18–21 | 34–37 | 50–53 |
+| Gap two | 2–5 | 34–37 | 50–53 | 67–70 |
+| Gap three | 3–6 | 51–54 | 67–70 | 83–86 |
+| JALR delay slot | 0–3 | 0–3 | 0–3 | 1–4 |
+
+Moving the stamp earlier adds 33 CPU clocks per uncached opcode
+to the hardware tail. The guest scores that tail, the exact warm
+caller control and the signed KSEG1-minus-KSEG0 position effect.
+The four named emulator builds complete all 168 visits and
+retain the guards on the exact forward-first ROM. At gap zero the
+ares builds sample 16–17 Count early and the Mupen builds 32–34
+Count early on matched openings. The full caller span is within
+one Count of hardware in those same visits. This separates the
+timestamp offset from total redirect time. The measurements
+leave the individual uncached fetch times implicit.
+
+| Capture | ROM SHA-256 | Packet SHA-256 |
+| --- | --- | --- |
+| Forward-first | `915d1cfc05c43f68f28bace5860e0bc49e6d59276858312ed9c373aad0fd8033` | `ce08cc4bc5e6cd8cfd27bb43ecc03dc62a21da55f1a596fd03313e8c0cf78f16` |
+| Reverse-first | `50ac26e69f4a55a0d747affb3ef33dcc6bbdaed560029fa5fba2fb89b74d2076` | `54bef3615bec1fb231924bb1ab29a9c28f1e71b97b50180d0e8c1c58ce8e0106` |
+| ICF1 holdout | `12ac116b9b09cc8d62998fcc1e7cb4631ffce2ba170f747d91cce0b5d9037042` | `7a9dbfbe7e74ff449f99ef1076b19c5a1fa9c91c5731636da63da6dba18a1011` |
+
+The archive is indexed by the forward-first ROM SHA-256. The
+addressed request SHA-256 is
+`25d787fc7510fce8055f180213331819c9d017708360aec3683c44a8552d18d2`.
