@@ -1841,11 +1841,12 @@ static const struct accu_parameters parameters_558 = {
 
 static const struct accu_parameter_range ranges_559[] = {
     {0x4, 0x14, 4, "Scope"},
+    {ACCU_SI_IDLE_READ_SCOPE, ACCU_SI_IDLE_READ_SCOPE, 1, "Settled direct PIF reads"},
 };
 
 static const struct accu_parameters parameters_559 = {
     .ranges = ranges_559,
-    .range_count = 1
+    .range_count = sizeof ranges_559 / sizeof *ranges_559
 };
 
 const struct accu_test_meta accu_meta_551 = {
@@ -2093,6 +2094,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 #include "si_posted_probe.inc"
 #include "si_posted_control.inc"
 #include "si_posted_phase.inc"
+#include "si_idle_read.inc"
 #include "si_posted_return.inc"
 #include "si_startup.inc"
 #include "si_eeprom_irq.inc"
