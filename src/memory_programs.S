@@ -1,4 +1,6 @@
 #include "memory.h"
+#include "idle_ring_layout.h"
+#include "sru_refresh_poll.inc"
     .set noreorder
     .set noat
 
@@ -187,19 +189,86 @@
     or $t1,$t0,$zero
     end_sample accu_memory_load
 
-    /* SI's short RDRAM transfer need not remain busy at the end: this hot
-     * loop brackets its complete transfer with 4096 dependent CPU loads. */
-    begin_sample accu_memory_load_long
-    ori $t2,$zero,256
+    .macro dependent_ring unroll
 16:
-    .rept 16
+    .rept \unroll
       lw $t0,0($t0)
     .endr
     addiu $t2,$t2,-1
     bnez $t2,16b
      nop
     or $t1,$t0,$zero
+    .endm
+
+    /* SI's short RDRAM transfer need not remain busy at the end: this hot
+     * loop brackets its complete transfer with 4096 dependent CPU loads. */
+    begin_sample accu_memory_load_long
+    ori $t2,$zero,256
+    dependent_ring 16
     end_sample accu_memory_load_long
+
+    /* Position-independent idle-ring image. a0=row, a1=KSEG1 ring,
+     * a2=lead, a3=cached image. Keep the first Count and the first load
+     * at the same offsets as accu_memory_load_long. */
+    .macro idle_ring_image name, unroll
+    .section .rodata.\name,"a",@progbits
+    .p2align 5
+    .global \name
+\name:
+    move $t0,$a1
+    move $t4,$a3
+    addiu $t5,$a3,IRR_IMAGE_BYTES
+1:  cache 0x14,0($t4)
+    addiu $t4,$t4,32
+    bne $t4,$t5,1b
+     nop
+    sru_refresh_poll
+    bnez $v1,2f
+     move $a1,$v0
+    sw $t7,IRR_EDGE_HI($a0)
+    jr $ra
+     sw $zero,IRR_RAN($a0)
+2:  move $a3,$t7
+    /* VR4300 User's Manual §6.3.3, Count advances every two CPU cycles. */
+8:  mfc0 $t3,$9
+    subu $t3,$t3,$a3
+    sltu $t3,$t3,$a2
+    bnez $t3,8b
+     nop
+    b .Lring_open\@
+     nop
+    .org 0x184
+.Lring_open\@:
+    mfc0 $t6,$9
+    nop
+    nop
+    .org IRR_TRIP_WORD
+    ori $t2,$zero,256        /* The installer replaces only this immediate. */
+    dependent_ring \unroll
+    sync
+    mfc0 $t7,$9
+    nop
+    nop
+    mfc0 $t3,$9
+    lw $t4,16($t9)           /* Read BANK only after timing has closed. */
+    mfc0 $t5,$9
+    sw $a1,IRR_EDGE_LO($a0)
+    sw $a3,IRR_EDGE_HI($a0)
+    sw $t6,IRR_START($a0)
+    sw $t7,IRR_END($a0)
+    sw $t1,IRR_FINAL($a0)
+    sw $t2,IRR_LEFT($a0)
+    sw $t3,IRR_CLOSE_LO($a0)
+    sw $t5,IRR_CLOSE_HI($a0)
+    sw $t4,IRR_CLOSE_RI($a0)
+    ori $v0,$zero,1
+    jr $ra
+     sw $v0,IRR_RAN($a0)
+    .org IRR_IMAGE_BYTES
+    .endm
+
+    idle_ring_image accu_idle_ring_16,16
+    idle_ring_image accu_idle_ring_32,32
 
     begin_sample accu_memory_alu
     .rept 64

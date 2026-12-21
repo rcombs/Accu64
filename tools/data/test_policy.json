@@ -1498,6 +1498,7 @@
     {"id": 2514, "name": "cpu.cart-ram-store-position (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2515, "name": "pi.cart-opcode-fetch-cursor (bytes)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2516, "name": "cpu.uncached-count-warm-redirect (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2517, "name": "si.read.dependent-ram-load (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2517, "name": "si.read.dependent-ram-load (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2518, "name": "mem.idle-ring-refresh-period (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

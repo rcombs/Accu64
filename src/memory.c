@@ -641,6 +641,8 @@ static void refresh_width(struct accu_result *r) { memory_case(r, REFRESH_LOAD, 
 static void refresh_phase_lo(struct accu_result *r) { memory_case(r, REFRESH_LOAD, 7); }
 static void refresh_phase_hi(struct accu_result *r) { memory_case(r, REFRESH_LOAD, 8); }
 
+#include "idle_ring.inc"
+
 #define PROBE_ROWS(id, probe, label) \
     ACCU_OBSERVATION(id, "mem." label ".control.min", mem_##id##_cmin, .emit = accu_memory_report), \
     ACCU_OBSERVATION(id+1, "mem." label ".control.max", mem_##id##_cmax, .emit = accu_memory_report), \
@@ -759,6 +761,8 @@ ACCU_TEST_TABLE(accu_memory_tests) = {
     {973, "mem.refresh.start-phase.min", refresh_phase_lo, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {974, "mem.refresh.start-phase.max", refresh_phase_hi, 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET},
     {CPU_COPY64_ID, "mem.cached-ld-copy64", accu_cpu_copy64_case, .expansion = 1, .emit = accu_memory_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW, .meta = &accu_meta_858},
+    {IDLE_RING_ID, "mem.idle-ring-refresh-period (Count)", idle_ring_case,
+     .flags = ACCU_TEST_QUIET, .meta = &idle_ring_meta},
     {0},
 };
 #undef PROBE_ROWS
