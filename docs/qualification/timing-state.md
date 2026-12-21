@@ -2567,3 +2567,66 @@ validation ran 194 checks with ten optional skips.
 The scoped code revision is `f84be00e979f2329c52908ecec3a59a7b228177c`. The addressed request SHA-256 is
 `50926a8057bc0aa80e6f85be080daefb64b0da3980843ef53ef0e3c06daff216`. Cartridges, raw packets and phase joins are under
 `Accu64Validation/runs/56abd643383591a66b48262f589dc980a1daec54429e58f0f2efeddc55152f35`.
+
+## FSP1 store position during cartridge fetch
+
+Two independent NTSC SummerCart64 ROM-direct boots of #2514 pass all
+144 visits and 288 phase- and RI-matched comparisons per boot. Both ROMs
+have the first body at cartridge offset `0x3fbe00` and a body stride
+of `0xa00`. The warmed caller JALR is at `0x801a6244`. The RDRAM
+sink starts at `0x1b0a00`, and the positional stores use addresses
+`0x1b0a30` and `0x1b0a38` in the same guarded line.
+[Fixture and decoder](../memory-map.md#fsp1-store-position-during-cartridge-fetch)
+
+All timings are Count differences from the same-phase NOP8 control.
+The opening-to-entry, internal issue and ordered-load spans are separate.
+The complete call includes the return to the warmed caller.
+
+| Store arrangement | Entry | Issue | Ordered load | Complete call |
+| --- | ---: | ---: | ---: | ---: |
+| SW first only | 0 | +9 | −3 | +6 |
+| SW last only | 0 | +9 | −3 | +6 |
+| SW endpoints | 0 | +14 | −4…−3 | +10…+11 |
+| SW last two | 0 | +14 | −4…−3 | +10…+11 |
+| SW all eight | 0 | +41 | −4…−3 | +37…+38 |
+| SD first only | 0 | +9 | −3 | +6 |
+| SD last only | 0 | +9…+10 | −4…−3 | +6 |
+| SD endpoints | 0 | +15 | −3 | +12 |
+| SD last two | 0 | +15 | −3 | +12 |
+| SD all eight | 0 | +51 | −3 | +48 |
+| NOP with entry stamp one opcode later | +108 | −108 | 0 | 0 |
+
+The second SW adds 5 Count in the issue span. The second SD adds
+5–6 Count. The endpoints and last-two arrangements produce equal
+results phase by phase for each width. Moving the entry stamp past
+one NOP moves the same 108 Count out of the issue span on every visit.
+These apertures measure CPU-visible timing including uncached
+instruction fetch. The per-visit result scores the absolute and signed
+bands, with allowance for the half-rate Count and ordered-load rounding.
+
+The compact Default dispatch takes 96.646 ms through USB test end.
+It passes before and after a warm sequence of #2511 parameter 1
+and #2471 parameter 1. The 192 #2511 outcomes and all six decoded
+timing spans agree per phase and direction with the original reverse
+packet. #2471 passes all 288 visits and preserves the signed issue span
+in each of its 72 matched cartridge store comparisons.
+
+Shared reference replays of the exact #2514 parameter 0 ROM
+complete all 144 visits and preserve the guards. The absolute timing
+gate is keyed to the original-console firmware. Ares `84c21368`
+moves +135…+136 Count into entry with the moved stamp. Mupen
+`04b9a397` moves +112…+113 Count. Both make the opposite move
+in issue and preserve the complete NOP caller span. These binaries
+are the available selected references. The `abridge` and `mbridge`
+receipts in the handoff measure #2511. The replay archive retains
+the exact FSP1 component identities and phase-matched comparisons.
+
+| Capture | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Forward-first | `8ee4cbefb45ba73ea04880d5b25bcc9c29b029379dca82d09800d2f83d724ed2` | `1ddc0d9c11a6474e861472cdf858ad67e85ff87ab8034a08aae099a9cedd2030` |
+| Reverse-first | `1b415e148b16b045e211e42bffc42adfeda08b680922e4d4f71a7cc5f9f3bbce` | `b073e9900d84abacbb00a1d44cac74ebfcea695c0e96d66be807106b76b48955` |
+
+The archive is indexed by the forward-first ROM hash. It preserves the
+request revision
+`79ca6b7741d8576919ed7b4b244a34bc0a075da6bee6e3a99f11876fe5e1a04f`,
+the scout, both cold boots, the warm sequence, and the native packets.
