@@ -4,11 +4,11 @@
     .set nomacro
     .section .rodata.accu64.after_scopes.final.sp_absent_mix,"a",@progbits
 
-    .macro body name, grouped, gate=0
+    .macro body name, grouped, gate=0, local=0
     .balign 32
     .globl \name, \name\()_end
 \name:
-    /* a0 is the DMEM plan and a1 enables self-prefill for cached code. */
+    /* a0 is the SP memory plan and a1 enables self-prefill for cached code. */
     or    $t9,$ra,$zero
     beq   $a1,$zero,2f
     .if \gate
@@ -55,7 +55,14 @@
     sw    $t4,0($a2)
     .else
     lw    $t3,MIX_STACK_READ($a0)
+    .if \local
+    .globl accu_sp_mix_order_store, accu_sp_mix_order_load
+accu_sp_mix_order_store:
+    .endif
     sw    $t1,4($a2)
+    .if \local
+accu_sp_mix_order_load:
+    .endif
     lw    $t4,0($a1)
     sw    $t3,MIX_STACK_WRITE($a0)
     sw    $t3,0($a2)
@@ -64,15 +71,21 @@
     /* The gate comparison reuses these PCs and all three SYNC slots.
        Its no-store arm replaces only the two labeled instructions.
        VR4300 §16 SYNC defines the instruction as a NOP. */
+    .if \local
+    or    $zero,$v1,$zero
+    .else
     .if \gate
     .globl accu_sp_mix_gate_set, accu_sp_mix_gate_clear
 accu_sp_mix_gate_set:
     .endif
     sw    $v1,0($t0)
+    .endif
     sync
     sw    $t2,0($a3)
     sync
-    .if \gate
+    .if \local
+    or    $zero,$t5,$zero
+    .elseif \gate
 accu_sp_mix_gate_clear:
     sw    $t5,0($t8)
     .else
@@ -103,7 +116,6 @@ accu_sp_mix_gate_clear:
     body accu_sp_mix_interleaved,0
     body accu_sp_mix_grouped,1
     body accu_sp_mix_gate,0,1
-
     .globl accu_sp_mix_gate_sham
 accu_sp_mix_gate_sham:
     or    $zero,$v1,$zero
@@ -160,3 +172,10 @@ accu_sp_mix_gate_launch:
     jr    $a2
      or   $a1,$zero,$zero
     .org accu_sp_mix_gate_launch + MIX_GATE_LAUNCH_BYTES
+
+    body accu_sp_mix_order,0,1,1
+
+    .globl accu_sp_mix_order_sham
+accu_sp_mix_order_sham:
+    or    $zero,$t1,$zero
+    or    $t4,$t5,$zero

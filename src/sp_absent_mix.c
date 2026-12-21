@@ -12,17 +12,21 @@
 #define MIX_DATA __attribute__((section(".rodata.accu64.after_scopes.final.sp_absent_mix")))
 #define CHECKED_WORD UINT32_C(0x23b7ca85)
 #define LOCAL_WORD UINT32_C(0x671dfa92)
+#define ORDER_READ_WORD UINT32_C(0x73589214)
+#define ORDER_CENTER_WORD UINT32_C(0x2d5f608a)
 
 enum {
     MAGIC = 0x53414d31, /* SAM1 */
+    ORDER_MAGIC = 0x534d4f31, /* SMO1 */
     RAM_BYTES = 0x800000, INSTALLED = 0x3e0800, ABSENT = INSTALLED + RAM_BYTES,
-    DMEM_PLAN = 0xa4000100, DMEM_CODE = 0xa4000a00,
+    DMEM_PLAN = 0xa4000100, IMEM_PLAN = 0xa4001100, DMEM_CODE = 0xa4000a00,
     REG_BASE = 0xa3f00000, REG_STRIDE = 0x800, INSTALLED_DEVICES = 4,
     FAR_SELECTOR = 0xa3f7fc00, MODE = FAR_SELECTOR + 12,
     MODE_WORD = 0xc6000000, MODE_CURRENT = 0x00c0c0c0,
     REFRESH_ENABLE = 0x20000, REFRESH_BANK = 0x10000,
     VISITS = 1, ISSUERS = 2, LENGTHS = 2, SCHEDULES = 2, ARMS = 4,
     GATE_VISITS = 4, GATE_ARMS = 3, GATE_ROUNDS = 64,
+    ORDER_BANKS = 2, ORDER_STORE = 1, ORDER_LOAD = 2, ORDER_ARMS = 4,
 };
 enum { LOCAL, ABSENT_READ, ABSENT_MODE, ABSENT_READ_MODE };
 enum { GATE_MI, GATE_DMEM, GATE_SHAM };
@@ -46,6 +50,8 @@ extern const uint32_t accu_sp_mix_grouped[], accu_sp_mix_grouped_end[];
 extern const uint32_t accu_sp_mix_gate[], accu_sp_mix_gate_end[];
 extern const uint32_t accu_sp_mix_gate_set[], accu_sp_mix_gate_clear[], accu_sp_mix_gate_sham[];
 extern const uint32_t accu_sp_mix_gate_launch[];
+extern const uint32_t accu_sp_mix_order[], accu_sp_mix_order_sham[];
+extern const uint32_t accu_sp_mix_order_store[], accu_sp_mix_order_load[];
 
 struct interval { uint32_t lo, hi; };
 struct timing { uint32_t open, close, ordered, loaded; };
@@ -89,8 +95,23 @@ struct gate_report {
     struct header h;
     struct gate_row rows[ISSUERS][GATE_VISITS][GATE_ARMS];
 };
+struct order_row {
+    uint32_t sequence, flags, entry, read, write, center;
+    struct interval outer;
+    struct timing time;
+    uint32_t source, stack_output, sink, store_sink, guard, center_sink;
+    struct state before, after;
+    struct gate_edge edge;
+};
+struct order_report {
+    uint32_t magic, version, flags, count, complete, profile, rounds, code_bytes;
+    uint32_t mi_mask_before, mi_mask_after;
+    struct state opening, closing;
+    struct order_row rows[ORDER_BANKS][ISSUERS][GATE_VISITS][ORDER_ARMS];
+};
 #define report (*(struct mix_report *)ACCU_SCRATCH(probe_packet))
 #define gates (*(struct gate_report *)ACCU_SCRATCH(probe_packet))
+#define order_capture (*(struct order_report *)ACCU_SCRATCH(probe_packet))
 static volatile struct gate_edge *const launch_edge = (void *)(0x20000000u | (MIX_GATE_LAUNCH + MIX_GATE_LAUNCH_BYTES));
 enum {
     PLAN_WORDS = sizeof(struct plan) / 4, LEGACY_PLAN_WORDS = MIX_GATE_SET_ADDR / 4,
@@ -98,6 +119,7 @@ enum {
 };
 struct recovery {
     uint32_t words[5], mi, plan[PLAN_WORDS], code[CODE_WORDS];
+    uint32_t plan_address;
     bool canary_saved, code_saved;
     uint8_t plan_words;
 };
@@ -112,6 +134,8 @@ _Static_assert(offsetof(struct plan, timing) == MIX_OPEN && offsetof(struct plan
 _Static_assert(sizeof(struct row) == 112 && offsetof(struct mix_report, rows) == 328 &&
                sizeof(struct gate_row) == 288 && offsetof(struct gate_report, rows) == 328 &&
                sizeof gates <= ACCU_probe_packet_BYTES, "SAM1 wire and scratch layout");
+_Static_assert(sizeof(struct order_row) == 232 && offsetof(struct order_report, rows) == 184 &&
+               sizeof order_capture <= ACCU_probe_packet_BYTES, "SMO1 wire and scratch layout");
 _Static_assert(offsetof(struct gate_edge, lo) == MIX_GATE_EDGE_LO &&
                offsetof(struct gate_edge, hi) == MIX_GATE_EDGE_HI &&
                offsetof(struct gate_edge, bank) == MIX_GATE_BANK &&
@@ -126,6 +150,26 @@ _Static_assert(INSTALLED - 4 >= ACCU_EXPANSION_FIXTURE_BASE && INSTALLED + 16 < 
 
 static inline void fence(void) { __asm__ volatile("sync" ::: "memory"); }
 
+MIX_CODE static void restore_plan(void)
+{
+    volatile uint32_t *const plan = (void *)saved.plan_address;
+    for (unsigned i = 0; i < saved.plan_words; ++i) {
+        plan[i] = saved.plan[i];
+        fence();
+    }
+    saved.plan_words = 0;
+}
+
+MIX_CODE static void restore_sp_code(void)
+{
+    if (!saved.code_saved)
+        return;
+    for (unsigned i = 0; i < CODE_WORDS; ++i) {
+        sp_code[(int)i - 1] = saved.code[i];
+        fence();
+    }
+}
+
 MIX_CODE static void restore(void)
 {
     if (saved.canary_saved) {
@@ -135,19 +179,8 @@ MIX_CODE static void restore(void)
             installed[i] = saved.words[i + 1];
         fence();
     }
-    if (saved.plan_words) {
-        volatile uint32_t *const plan = (void *)DMEM_PLAN;
-        for (unsigned i = 0; i < saved.plan_words; ++i) {
-            plan[i] = saved.plan[i];
-            fence();
-        }
-    }
-    if (saved.code_saved) {
-        for (unsigned i = 0; i < CODE_WORDS; ++i) {
-            sp_code[(int)i - 1] = saved.code[i];
-            fence();
-        }
-    }
+    restore_plan();
+    restore_sp_code();
     accu_overlap_sp_restore();
     accu_probe_restore_video();
 }
@@ -261,6 +294,12 @@ MIX_CODE static void prepare_arm(unsigned rounds, bool read_absent, bool mode_ab
         local->stores[i] = 0;
 }
 
+static void launch_aligned(volatile struct plan *plan, bool cached, uintptr_t entry)
+{
+    typedef void (*launcher)(volatile struct plan *, unsigned, uintptr_t, volatile struct gate_edge *);
+    ((launcher)MIX_GATE_LAUNCH)(plan, cached, entry, launch_edge);
+}
+
 MIX_CODE static unsigned run_arm(struct row *r, bool cached, uint32_t last_store, bool align_gate)
 {
     const uintptr_t entry = cached ? (uintptr_t)ACCU_SCRATCH(sp_absent_mix_code) : DMEM_CODE;
@@ -274,8 +313,7 @@ MIX_CODE static unsigned run_arm(struct row *r, bool cached, uint32_t last_store
 
     r->outer.lo = TICKS_READ();
     if (align_gate) {
-        typedef void (*launcher)(volatile struct plan *, unsigned, uintptr_t, volatile struct gate_edge *);
-        ((launcher)MIX_GATE_LAUNCH)(local, cached, entry, launch_edge);
+        launch_aligned(local, cached, entry);
     } else {
         typedef void (*kernel)(volatile struct plan *, unsigned);
         ((kernel)entry)(local, cached);
@@ -304,14 +342,14 @@ MIX_CODE static unsigned run_arm(struct row *r, bool cached, uint32_t last_store
     return errors;
 }
 
-static bool timing_brackets(const struct row *r)
+static bool timing_brackets(const struct timing *t, const struct interval *r, unsigned rounds)
 {
-    const uint32_t elapsed = r->time.close - r->time.open;
-    const uint32_t outer = r->outer.hi - r->outer.lo;
-    return accu_timing_at_least(elapsed, r->rounds * 4) && accu_timing_at_most(elapsed, outer) &&
-           accu_timing_at_most(outer, 999999) && accu_timing_at_most(r->time.open - r->outer.lo, outer) &&
-           accu_timing_at_most(r->time.ordered - r->outer.lo, outer) &&
-           accu_timing_at_most(r->time.ordered - r->time.close, 511);
+    const uint32_t elapsed = t->close - t->open;
+    const uint32_t outer = r->hi - r->lo;
+    return accu_timing_at_least(elapsed, rounds * 4) && accu_timing_at_most(elapsed, outer) &&
+           accu_timing_at_most(outer, 999999) && accu_timing_at_most(t->open - r->lo, outer) &&
+           accu_timing_at_most(t->ordered - r->lo, outer) &&
+           accu_timing_at_most(t->ordered - t->close, 511);
 }
 
 MIX_CODE static bool claim_fixture(struct accu_result *result)
@@ -327,6 +365,22 @@ MIX_CODE static bool claim_fixture(struct accu_result *result)
     saved.plan_words = 0;
     accu_on_cleanup(restore);
     return true;
+}
+
+MIX_CODE static void save_plan(uintptr_t address, unsigned words)
+{
+    volatile const uint32_t *const plan = (void *)address;
+    for (unsigned i = 0; i < words; ++i)
+        saved.plan[i] = plan[i];
+    saved.plan_address = address;
+    saved.plan_words = words;
+}
+
+MIX_CODE static void save_sp_code(void)
+{
+    for (unsigned i = 0; i < CODE_WORDS; ++i)
+        saved.code[i] = sp_code[(int)i - 1];
+    saved.code_saved = true;
 }
 
 MIX_CODE static unsigned begin_fixture(struct header *h, unsigned plan_words, bool save_code)
@@ -350,15 +404,9 @@ MIX_CODE static unsigned begin_fixture(struct header *h, unsigned plan_words, bo
     h->opening = devices();
     if (!quiet(&h->opening))
         return BAD_DEVICE;
-    volatile const uint32_t *const plan = (void *)DMEM_PLAN;
-    for (unsigned i = 0; i < plan_words; ++i)
-        saved.plan[i] = plan[i];
-    saved.plan_words = plan_words;
-    if (save_code) {
-        for (unsigned i = 0; i < CODE_WORDS; ++i)
-            saved.code[i] = sp_code[(int)i - 1];
-        saved.code_saved = true;
-    }
+    save_plan(DMEM_PLAN, plan_words);
+    if (save_code)
+        save_sp_code();
     return 0;
 }
 
@@ -367,6 +415,12 @@ static bool same_setup(const struct state *a, const struct state *b)
     return quiet(b) && a->pc == b->pc && a->mi == b->mi && a->ri_mode == b->ri_mode &&
            a->ri_config == b->ri_config && a->ri_select == b->ri_select &&
            !((a->refresh ^ b->refresh) & ~REFRESH_BANK);
+}
+
+static bool valid_gate_edge(const struct gate_edge *edge, uint32_t refresh, uint32_t opened)
+{
+    return (edge->bank & REFRESH_BANK) && !((edge->bank ^ refresh) & ~REFRESH_BANK) &&
+           edge->hi - edge->lo <= 64 && opened - edge->hi - edge->lead <= 512;
 }
 
 MIX_CODE static void finish_fixture(struct header *h)
@@ -415,7 +469,7 @@ MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
             prepare_arm(lengths[length], arm == ABSENT_READ || arm == ABSENT_READ_MODE,
                         arm == ABSENT_MODE || arm == ABSENT_READ_MODE);
             r->flags = run_arm(r, issuer, 0, false);
-            if (!timing_brackets(r))
+            if (!timing_brackets(&r->time, &r->outer, r->rounds))
                 r->flags |= BAD_TIMING;
             h->flags |= r->flags;
             if (r->flags & (BAD_DEVICE | BAD_GUARD | BAD_EXECUTION))
@@ -450,7 +504,7 @@ static void score_gates(struct gate_report *p)
             for (unsigned arm = 0; arm < GATE_ARMS; ++arm) {
                 struct row *const r = &rows[arm].base;
                 elapsed[arm] = r->time.close - r->time.open;
-                bool valid = timing_brackets(r);
+                bool valid = timing_brackets(&r->time, &r->outer, r->rounds);
                 valid &= accu_timing_in_range(elapsed[arm], timing[issuer].elapsed[arm][0],
                                               timing[issuer].elapsed[arm][1]);
                 valid &= accu_timing_in_range(r->time.ordered - r->time.close, tail, tail);
@@ -519,10 +573,7 @@ MIX_CODE static void sp_gate_posting(struct accu_result *result)
                 if (!same_setup(&h->opening, &r->before) || !same_setup(&r->before, &r->after) ||
                     r->before.sp != r->after.sp)
                     r->base.flags |= BAD_DEVICE;
-                if (!(r->edge.bank & REFRESH_BANK) ||
-                    ((r->edge.bank ^ r->before.refresh) & ~REFRESH_BANK) ||
-                    r->edge.hi - r->edge.lo > 64 ||
-                    r->base.time.open - r->edge.hi - r->edge.lead > 512u)
+                if (!valid_gate_edge(&r->edge, r->before.refresh, r->base.time.open))
                     r->base.flags |= BAD_SETUP;
                 h->flags |= r->base.flags;
                 if (r->base.flags)
@@ -537,6 +588,191 @@ export:
     accu_exact_scored(result, h->flags, BAD_TIMING);
 }
 
+MIX_CODE static unsigned run_order_arm(struct order_row *r, volatile struct plan *p,
+                                       unsigned arm, bool cached, unsigned lead)
+{
+    uint32_t image[MIX_GATE_CODE_BYTES / 4];
+    memcpy(image, accu_sp_mix_order, sizeof image);
+    if (!(arm & ORDER_STORE))
+        image[accu_sp_mix_order_store - accu_sp_mix_order] = accu_sp_mix_order_sham[0];
+    if (!(arm & ORDER_LOAD))
+        image[accu_sp_mix_order_load - accu_sp_mix_order] = accu_sp_mix_order_sham[1];
+    install(image, sizeof image, cached);
+
+    p->rounds = GATE_ROUNDS;
+    p->read = (uintptr_t)&p->load_sham;
+    p->write = (uintptr_t)p->stores;
+    p->mode = (uintptr_t)&p->mode_sham;
+    p->command = ORDER_CENTER_WORD;
+    p->stack_input = LOCAL_WORD;
+    p->stack_output = 0;
+    p->load_sham = ORDER_READ_WORD;
+    p->mode_sham = 0;
+    p->guard = CHECKED_WORD;
+    p->mi_set = 0;
+    /* The load sham produces the same word in the measured LW's register. */
+    p->mi_clear = ORDER_READ_WORD;
+    p->gate_set = p->gate_clear = p->write;
+    for (unsigned i = 0; i < 3; ++i)
+        p->stores[i] = CHECKED_WORD;
+
+    r->entry = cached ? (uintptr_t)ACCU_SCRATCH(sp_absent_mix_code) : DMEM_CODE;
+    r->read = p->read;
+    r->write = p->write;
+    r->center = p->mode;
+    r->before = devices();
+    if (!quiet(&r->before))
+        return BAD_DEVICE;
+    *launch_edge = (struct gate_edge){.lead = lead};
+    r->outer.lo = TICKS_READ();
+    launch_aligned(p, cached, r->entry);
+    r->outer.hi = TICKS_READ();
+    r->edge = *launch_edge;
+    r->after = devices();
+    r->time.open = p->timing.open;
+    r->time.close = p->timing.close;
+    r->time.ordered = p->timing.ordered;
+    r->time.loaded = p->timing.loaded;
+    r->source = p->load_sham;
+    r->stack_output = p->stack_output;
+    r->sink = p->stores[0];
+    r->store_sink = p->stores[1];
+    r->guard = p->guard;
+    r->center_sink = p->mode_sham;
+    unsigned errors = 0;
+    if (!valid_gate_edge(&r->edge, r->before.refresh, r->time.open))
+        errors |= BAD_SETUP;
+    if (!same_setup(&r->before, &r->after) || r->before.sp != r->after.sp)
+        errors |= BAD_DEVICE;
+    if (r->source != ORDER_READ_WORD || r->time.loaded != ORDER_READ_WORD || r->sink != ORDER_READ_WORD ||
+        r->stack_output != LOCAL_WORD || r->center_sink != ORDER_CENTER_WORD ||
+        r->store_sink != (arm & ORDER_STORE ? 1 : CHECKED_WORD))
+        errors |= BAD_EXECUTION;
+    if (r->guard != CHECKED_WORD || p->stores[2] != CHECKED_WORD ||
+        !intact_code(image, sizeof image, cached))
+        errors |= BAD_GUARD;
+    return errors;
+}
+
+MIX_CODE static void restore_order(void)
+{
+    restore_plan();
+    restore_sp_code();
+    accu_probe_restore_video();
+}
+
+MIX_CODE static void score_order(struct order_report *p)
+{
+    /* Count per 64 groups. Keep each bank and issuer separate. The
+       final column of contrast bands is pair - store - load + sham. */
+    static const struct {
+        int16_t elapsed[ORDER_ARMS][2], contrast[ORDER_ARMS][2];
+    } limits[ORDER_BANKS][ISSUERS] MIX_DATA = {
+        {
+            {{{16646, 16665}, {16743, 16759}, {17510, 17530}, {17703, 17722}},
+             {{87, 109}, {850, 878}, {1042, 1071}, {84, 111}}},
+            {{{2190, 2202}, {2426, 2442}, {3053, 3069}, {3198, 3214}},
+             {{226, 248}, {853, 878}, {999, 1019}, {-108, -78}}},
+        },
+        {
+            {{{17414, 17433}, {17701, 17721}, {18277, 18296}, {18565, 18586}},
+             {{274, 303}, {850, 879}, {1138, 1166}, {-16, 16}}},
+            {{{2285, 2299}, {2567, 2585}, {3147, 3164}, {3485, 3498}},
+             {{273, 295}, {849, 877}, {1188, 1210}, {40, 64}}},
+        },
+    };
+    for (unsigned bank = 0; bank < ORDER_BANKS; ++bank)
+        for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
+            for (unsigned v = 0; v < GATE_VISITS; ++v) {
+                struct order_row *const rows = p->rows[bank][issuer][v];
+                int64_t elapsed[ORDER_ARMS];
+                const unsigned tail = issuer ? 2 : 60;
+                for (unsigned arm = 0; arm < ORDER_ARMS; ++arm) {
+                    struct order_row *const r = &rows[arm];
+                    elapsed[arm] = r->time.close - r->time.open;
+                    bool valid = timing_brackets(&r->time, &r->outer, p->rounds);
+                    valid &= accu_timing_in_range(elapsed[arm], limits[bank][issuer].elapsed[arm][0],
+                                                  limits[bank][issuer].elapsed[arm][1]);
+                    valid &= accu_timing_in_range(r->time.ordered - r->time.close, tail, tail);
+                    if (!valid)
+                        r->flags |= BAD_TIMING;
+                    p->flags |= r->flags;
+                }
+                const int64_t contrast[] = {
+                    elapsed[1] - elapsed[0], elapsed[2] - elapsed[0], elapsed[3] - elapsed[0],
+                    elapsed[3] + elapsed[0] - elapsed[1] - elapsed[2],
+                };
+                for (unsigned i = 0; i < ORDER_ARMS; ++i)
+                    if (!accu_timing_in_range(contrast[i], limits[bank][issuer].contrast[i][0],
+                                              limits[bank][issuer].contrast[i][1])) {
+                        const unsigned arm = i < ORDER_ARMS - 1 ? i + 1 : ORDER_ARMS - 1;
+                        rows[arm].flags |= BAD_TIMING;
+                        p->flags |= BAD_TIMING;
+                    }
+            }
+}
+
+MIX_CODE static void sp_local_order(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC || get_memory_size() != RAM_BYTES) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    /* The RSP stays halted for this scope. Mask interrupts on the CPU,
+       leaving the MI mask and SP control registers untouched. */
+    accu_probe_save_video();
+    saved.plan_words = 0;
+    saved.code_saved = false;
+    accu_on_cleanup(restore_order);
+    struct order_report *const p = &order_capture;
+    memset(p, 0, sizeof *p);
+    p->magic = ORDER_MAGIC;
+    p->version = 1;
+    p->profile = MIX_ORDER_PROFILE;
+    p->count = ORDER_BANKS * ISSUERS * GATE_VISITS * ORDER_ARMS;
+    p->rounds = GATE_ROUNDS;
+    p->code_bytes = MIX_GATE_CODE_BYTES;
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    p->mi_mask_before = mi[3];
+    if (mi[1] != 0x02020102u || !accu_probe_quiet_ntsc_video()) {
+        p->flags = BAD_SETUP;
+        goto export;
+    }
+    p->opening = devices();
+    if (!quiet(&p->opening)) {
+        p->flags = BAD_DEVICE;
+        goto export;
+    }
+    save_sp_code();
+    accu_install_code((void *)MIX_GATE_LAUNCH, accu_sp_mix_gate_launch, MIX_GATE_LAUNCH_BYTES);
+    for (unsigned bank = 0; bank < ORDER_BANKS; ++bank) {
+        const uintptr_t address = bank ? IMEM_PLAN : DMEM_PLAN;
+        save_plan(address, PLAN_WORDS);
+        for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
+            for (unsigned v = 0; v < GATE_VISITS; ++v)
+                for (unsigned i = 0; i < ORDER_ARMS; ++i) {
+                    const unsigned arm = v & 1 ? ORDER_ARMS - i - 1 : i;
+                    struct order_row *const r = &p->rows[bank][issuer][v][arm];
+                    r->sequence = p->complete + 1;
+                    r->flags = run_order_arm(r, (void *)address, arm, issuer, v < 2 ? 384 : 1792);
+                    p->flags |= r->flags;
+                    if (r->flags)
+                        goto export;
+                    ++p->complete;
+                }
+        restore_plan();
+    }
+    p->closing = devices();
+    p->mi_mask_after = mi[3];
+    if (!same_setup(&p->opening, &p->closing) || p->mi_mask_before != p->mi_mask_after)
+        p->flags |= BAD_DEVICE;
+    score_order(p);
+export:
+    data_cache_hit_writeback(p, sizeof *p);
+    accu_probe_capture(ACCU_SP_RDRAM_ABSENT_SPACING, p, sizeof *p);
+    accu_exact_scored(result, p->flags, BAD_TIMING);
+}
+
 
 __attribute__((section(".rodata.accu64.after_scopes.final.sp_absent_spacing")))
 
@@ -545,7 +781,9 @@ extern void (*const accu_sp_absent_spacing_legacy)(struct accu_result *);
 MIX_CODE void accu_sp_absent_spacing_profile(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    if (profile == MIX_GATE_PROFILE)
+    if (profile == MIX_ORDER_PROFILE)
+        sp_local_order(result);
+    else if (profile == MIX_GATE_PROFILE)
         sp_gate_posting(result);
     else if (profile)
         sp_absent_mix(result, profile);

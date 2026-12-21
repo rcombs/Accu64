@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode the #1494 SAM1 absent-device and MI gate timing scopes."""
+"""Decode the #1494 absent-device, MI gate and SP-local timing scopes."""
 
 import argparse
 from hashlib import sha256
@@ -12,11 +12,15 @@ HEADER = Struct(">82I")
 ROW = Struct(">28I")
 GATE_ROW = Struct(">68I")
 PHASED_GATE_ROW = Struct(">72I")
+ORDER_HEADER = Struct(">46I")
+ORDER_ROW = Struct(">58I")
 ISSUERS = ("dmem", "cached")
 LENGTHS = (64, 256)
 SCHEDULES = ("interleaved", "grouped")
 ARMS = ("local", "absent-load", "absent-mode", "absent-load-mode")
 GATE_ARMS = ("mi", "dmem-store", "no-store")
+ORDER_ARMS = ("sham", "store-only", "load-only", "store-load")
+ORDER_BANKS = ("dmem", "imem")
 VISIT_ROWS = len(ARMS)
 ROWS = VISIT_ROWS
 STATES = ("sp", "pc", "full", "busy", "dpc", "mi", "irq", "ri_mode", "ri_config", "ri_select", "refresh",
@@ -62,6 +66,8 @@ def summarize(rows, names):
 
 
 def decode(raw):
+    if raw[:4] == b"SMO1":
+        return decode_order(raw)
     if len(raw) < HEADER.size:
         raise ValueError("Invalid SAM1 packet size")
     words = HEADER.unpack_from(raw)
@@ -133,12 +139,70 @@ def decode(raw):
                 **summarize(rows, arms))
 
 
+def decode_order(raw):
+    visits = 4
+    rows_per_issuer = visits * len(ORDER_ARMS)
+    expected_count = len(ORDER_BANKS) * len(ISSUERS) * rows_per_issuer
+    if len(raw) != ORDER_HEADER.size + expected_count * ORDER_ROW.size:
+        raise ValueError("Invalid SMO1 packet size")
+    h = ORDER_HEADER.unpack_from(raw)
+    _, version, flags, count, complete, profile, rounds, code_bytes = h[:8]
+    if (version, count, profile, rounds, code_bytes) != (1, expected_count, 10, 64, 0x100) or complete > count:
+        raise ValueError("Invalid SMO1 packet header")
+    rows, errors, cohorts = [], [], {}
+    for i, w in enumerate(ORDER_ROW.iter_unpack(raw[ORDER_HEADER.size:])):
+        sequence, faults, entry, read, write, center = w[:6]
+        if not sequence:
+            continue
+        cohort, arm = divmod(i, len(ORDER_ARMS))
+        issuer_bank, visit = divmod(cohort, visits)
+        bank, issuer = divmod(issuer_bank, len(ISSUERS))
+        local = 0xa4000100 + bank * 0x1000
+        expected = (0xa4000a00 if not issuer else 0x801aa000, local + 44, local + 48, local + 60)
+        expected_sequence = cohort * len(ORDER_ARMS) + (len(ORDER_ARMS) - arm if visit & 1 else arm + 1)
+        expected_lead = 384 if visit < 2 else 1792
+        lead, lo, hi, bank_word = w[54:58]
+        if (entry, read, write, center) != expected or sequence != expected_sequence or lead != expected_lead:
+            errors.append(f"row {i}: sequence, opening or addresses")
+        opened, closed, ordered, loaded = w[8:12]
+        row = dict(bank=ORDER_BANKS[bank], issuer=ISSUERS[issuer], visit=visit, arm=ORDER_ARMS[arm],
+                   rounds=rounds, schedule="interleaved", sequence=sequence, flags=faults, entry=entry,
+                   read=read, write=write, center=center, outer=w[6:8], open=opened, close=closed,
+                   ordered=ordered, loaded=loaded, elapsed=elapsed(closed, opened),
+                   tail=elapsed(ordered, closed), through_sync=elapsed(ordered, opened),
+                   source=w[12], stack_output=w[13], sink=w[14], store_sink=w[15], guard=w[16],
+                   center_sink=w[17], before=dict(zip(STATES, w[18:36], strict=True)),
+                   after=dict(zip(STATES, w[36:54], strict=True)), lead=lead, bank_edge=(lo, hi, bank_word),
+                   after_edge=elapsed(opened, hi))
+        rows.append(row)
+        cohorts.setdefault((row["bank"], row["issuer"], visit), {})[row["arm"]] = row
+    contrasts = []
+    for (bank, issuer, visit), arms in cohorts.items():
+        if arms.keys() != set(ORDER_ARMS):
+            continue
+        contrast = dict(bank=bank, issuer=issuer, visit=visit, lead=arms["sham"]["lead"])
+        for metric in ("elapsed", "through_sync"):
+            sham, store, load, both = (arms[a][metric] for a in ORDER_ARMS)
+            contrast[metric] = dict(store_minus_sham=store - sham, load_minus_sham=load - sham,
+                                    pair_minus_sham=both - sham, interaction=both + sham - store - load)
+        contrasts.append(contrast)
+    if complete == count and len(rows) != count:
+        errors.append("Missing SMO1 arms")
+    return dict(sha256=sha256(raw).hexdigest(), flags=flags, count=count, complete=complete,
+                profile=profile, rounds=rounds, code_bytes=code_bytes,
+                mi_mask=h[8:10], opening=dict(zip(STATES, h[10:28], strict=True)),
+                closing=dict(zip(STATES, h[28:46], strict=True)),
+                rows=rows, contrasts=contrasts, errors=errors)
+
+
 def compare(current, reference):
     fields = ("visit", "issuer", "rounds", "schedule", "arm")
-    previous = {tuple(r[f] for f in fields): r for r in reference["rows"]}
+    if current.get("profile") == 10 or reference.get("profile") == 10:
+        fields = ("bank", *fields)
+    previous = {tuple(r.get(f) for f in fields): r for r in reference["rows"]}
     rows = []
     for row in current["rows"]:
-        key = tuple(row[f] for f in fields)
+        key = tuple(row.get(f) for f in fields)
         if key in previous:
             ref = previous[key]
             rows.append(dict(key=key, signed_count=row["elapsed"] - ref["elapsed"],

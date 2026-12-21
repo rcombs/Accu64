@@ -17,6 +17,7 @@ void (*const accu_sp_absent_spacing_legacy)(struct accu_result *) = test;
 static const struct accu_parameter_range ranges_1494[] = {
     {0x1, 0x8, 1, "Absent spacing"},
     {MIX_GATE_PROFILE, MIX_GATE_PROFILE, 1, "MI gate vs DMEM and no-store"},
+    {MIX_ORDER_PROFILE, MIX_ORDER_PROFILE, 1, "SP-local store and load order"},
 };
 
 static const struct accu_parameters parameters_1494 = {
