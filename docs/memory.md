@@ -2666,6 +2666,42 @@ python3 -B tools/check_pi_bulk_return_cadence.py --rom pbr1.z64 cold-a/mailbox.b
 
 [Original-console qualification](qualification/memory.md#pbr1-pi-bulk-register-read-cadence).
 
+#### PEP1 PI and MI register reads at a matched period
+
+**#2507** reuses PBR1's aligned cartridge source `0x10100000`,
+Expansion Pak destination `0x480000`, Domain 1 timing, same-page
+prime, and rising RI BANK gate at age 512. VI is stopped and the
+other DMA clients are quiet. All arms terminate on held CP0 Cause.IP2
+and verify the PI interrupt, acknowledgement, terminal cursors,
+payload, and guards.
+
+The fixed PI_STATUS visitor executes the original 32-slot PBR1 loop.
+The MI_INTR visitors execute 42, 44, or 46 slots around the same
+read and Cause PCs. Twelve extra slots correspond to six CP0 Count
+ticks before any phase-dependent register return cost. The second
+44-slot visitor moves the Count/LW/Count bracket two slots earlier
+and removes those slots from the backedge pad. All paths are warmed
+before the RI anchor. The packet retains the pre-entry stamp, final
+two read apertures, exact iteration count, and both Cause samples.
+
+Default checks the 8 KiB Cause, PI_STATUS, and two 44-slot MI_INTR
+arms. Parameters 1 and 2 run the six 128 KiB arms twice, starting in
+opposite reciprocal orders. The decoder reports each signed
+completion against Cause-only and also compares the MI arms against
+PI_STATUS at intersecting launch brackets. The per-train measured
+period describes actual register return cost in addition to the
+programmed slot count.
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[PI and MI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User's Manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB: RUN 2507 00000001, then RAW 2507
+python3 -B tools/scope_mailbox.py select accu64.z64 pep1.z64 2507 1
+python3 -B tools/check_pi_mi_equal_period.py --rom pep1.z64 cold-a/mailbox.bin
+```
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
