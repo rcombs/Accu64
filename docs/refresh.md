@@ -180,6 +180,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vsb1.z64 2467 3
 python3 -B tools/check_vi_off_victim_banks.py --json capture.bin
 ```
 
+[Original-console qualification](qualification/timing-state.md#vsb1-dirty-victim-placement-with-vi-off)
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |

@@ -2502,3 +2502,68 @@ with ten optional skips.
 The scoped code revision is `9606950d739d8c957b4529cc01825264756094fe`. The addressed request SHA-256 is
 `09917163c1354d0f9c8336629546401c2304d5e01ccb4447a1cdc5cb3fbe589d`. The qualified ROMs, raw packets, holdout comparison and
 native receipts are retained under `Accu64Validation/runs/bf3c74cce1c94529a74d328137cf36115348fa9ff47b9a4dad43bb70774058e3`.
+
+## VSB1 dirty victim placement with VI off
+
+Two original NTSC SummerCart64 Expansion Pak boots passed all 108
+visits and 126 matched contrasts each. The original #2467 parameter-1
+VSC1 profile passed all 480 visits on the same candidate. The VSB1
+selectors use the inherited pre-field VI state with H_SYNC 2047,
+V_TOTAL zero, LEAP zero, pixels off and ordinary RI refresh.
+[Fixture and decoder](../refresh.md#dirty-victim-placement-before-the-first-vi-field)
+
+With five one-word allocations, the first SW takes
+23…24 Count near and 20
+Count at either remote placement, in both clean and dirty controls.
+The full dirty issue span falls from 167…168 to
+128 Count at either remote placement. Removing
+the matched clean placement contrast leaves a 34–35 Count saving.
+The saving falls to 21 Count with 128 NOPs between allocations.
+The final allocator and dependent read of the fixed guard retain their
+own brackets.
+
+The separate I-cache refill adds 25–26 Count to the dirty one-word
+train at each placement. The matched bank interaction is still
+-37…-36 Count. The split eight-word groups use the same five D-cache
+indices and show the comparable bank effect. All tag identities, full data
+and guard checks passed. The tag scout is preserved. The clean and dirty
+victim lines both reported the valid TagLo encoding, and the final fixture
+checks the actual published backing words for the writeback witness.
+
+Signed issue spans in Count. Interaction is the dirty placement contrast
+with the matching clean placement contrast subtracted.
+
+| Schedule | Same-device bank issue vs near | Other-device issue vs near | Same-device bank interaction | Other-device interaction |
+|---|---|---|---|---|
+| one-line one-word | -4…-3 | -4…-3 | -1…+0 | -1…+0 |
+| one-line four-word | -4…-3 | -4…-3 | +0 | +0 |
+| five-line one-word | -40…-39 | -40…-39 | -35…-34 | -35…-34 |
+| five-line four-word | -39 | -39 | -36…-35 | -36 |
+| five-line one-word drain | -25 | -25 | -21 | -21 |
+| five-line four-word drain | -24 | -24 | -21 | -21 |
+| five-line one-word I refill | -40…-39 | -40…-39 | -37…-36 | -37…-36 |
+| five-line four-word I refill | -40…-39 | -40…-39 | -35 | -36…-34 |
+| split eight-word groups | -40…-39 | -40…-39 | -36 | -36 |
+
+The two exact forward-first native replays under promote-21 lock
+`8f17f4f4f078ed19674e6da25f701eaba20d724f7bb17b50d9dffcd577214e58` pass all tag, data and guard checks. Their scored timing
+retains the remote five-line excess. For the next-bank dirty one-word
+train, ares measures 170
+Count and Mupen 169…170
+Count, versus 128 on the console. The later
+research binaries named in the handoff are retained as archived manifests
+and evidence for the original game observer.
+
+This scope requires ROM-direct cold selection ahead of the first VI field.
+The inherited setup does not occur during Default dispatch. Host
+validation ran 194 checks with ten optional skips.
+
+| Capture | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| cold-a | `56abd643383591a66b48262f589dc980a1daec54429e58f0f2efeddc55152f35` | `a141b8678c084bb4224072bcf070fa88adaa9e09e7857e6b7bdc3931ffa721e6` |
+| cold-b | `bed6dafffab5f1a3b86e38ecfab7caa4125488b5478164a3f06573e6fc927824` | `aa2a866afad900f2bfbc742010a1031c56691b0cd9efc8e786ee5c84758fb691` |
+| holdout | `f81e0ca41427492bef7eeec798e4467e0081a255ee174d728aa2566ad0455df0` | `0b3bd00982dd5f750ba1d1968e9b120545f958d60101b291f8c43ab101d1b3e0` |
+
+The scoped code revision is `f84be00e979f2329c52908ecec3a59a7b228177c`. The addressed request SHA-256 is
+`50926a8057bc0aa80e6f85be080daefb64b0da3980843ef53ef0e3c06daff216`. Cartridges, raw packets and phase joins are under
+`Accu64Validation/runs/56abd643383591a66b48262f589dc980a1daec54429e58f0f2efeddc55152f35`.
