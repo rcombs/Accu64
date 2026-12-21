@@ -2631,6 +2631,55 @@ request revision
 `79ca6b7741d8576919ed7b4b244a34bc0a075da6bee6e3a99f11876fe5e1a04f`,
 the scout, both cold boots, the warm sequence, and the native packets.
 
+## FPR1 row priming during cartridge fetch
+
+Parameters 2 and 3 of #2514 pass 144 visits each on separate direct
+SummerCart64 NTSC Expansion Pak boots. All 204 signed comparisons per
+boot have matching Count phases and overlapping BANK-relative openings.
+The caller JALR remains at `0x801a6244`. In the qualified ROM the first
+cartridge replica starts at offset `0x3fca00`. Real primes take 21–22
+Count. The caller opens 93–99 Count after the prime's opening stamp.
+RI BANK remains the same through the return. The final stamp follows
+the opening BANK bracket's lower endpoint by at most 2,488 Count.
+
+| Body | Sham or either displaced prime, issue / ordered / caller (Count) | Sink-row prime, issue / ordered / caller (Count) |
+| --- | --- | --- |
+| NOP8 | 972 / 343–344 / 1752–1753 | 972 / 340–341 / 1749–1750 |
+| First SW | 981 / 340–341 / 1758–1759 | 976–977 / 340–341 / 1753–1755 |
+| First SD | 981 / 340–341 / 1758–1759 | 978 / 340–341 / 1755–1756 |
+
+Entry stays at 327–328 Count in every treatment. The sink-row prime
+removes 3 Count from NOP8's ordered load, 4–5 from SW issue, and 3
+from SD issue in matched phases. The later load in both store bodies
+already takes 340–341 Count. With the sink open, SW still adds 4–5
+Count and SD adds 6 Count to issue against NOP8. The initial penalty
+therefore depends on which access first reaches the sink row. The
+remaining posted-store costs are distinct from that initial row cost.
+
+Ares `7c0c3c2d` gives 339–340 Count for the NOP8 ordered load in all
+four treatments and leaves both stores' issue spans unchanged.
+Mupen `cdc6e7c6` responds to the sink-row prime with a 4-Count reduction
+in the NOP8 ordered load. Its SW and SD issue spans stay the same
+across treatments. Both runners complete the functional checks. The
+timing grade applies to the qualified SummerCart64 identity. Both
+emulators were rebuilt from their pinned source commits and reproduce
+all four archived FST1 and FSP1 guest packets byte for byte. The rebuild
+manifests differ from the earlier manifests.
+
+Original-console FSP1 and FST1 holdouts match every archived result
+word and all six timing brackets by phase and visit.
+
+| Parameter | Raw packet SHA-256 |
+| ---: | --- |
+| 2 | `e5700c90157694a63392945a75e52ebeac6cea6da4a343710bb2c2a05d51cac1` |
+| 3 | `fb66cb13def8d236f8548726cf70078900b2bff557f8bb8284cdb85aec6d4354` |
+
+The raw captures, ROMs, and archived and rebuilt native references are
+indexed by unselected ROM SHA-256
+`c95f2d2788253926fe016a36fa54b1c32b20485ee4f0dcf783e55091c613a30a`
+under `Accu64Validation/runs/`.
+[Fixture and decoder](../memory-map.md#fpr1-row-priming-during-cartridge-fetch)
+
 ## PFC1 PI cursor during cartridge opcode fetch
 
 Two independent direct NTSC SummerCart64 boots pass all 96 visits

@@ -429,6 +429,39 @@ python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
 
 [Original-console qualification](qualification/timing-state.md#fsp1-store-position-during-cartridge-fetch)
 
+### FPR1 row priming during cartridge fetch
+
+Parameters 2 and 3 of **#2514** select the FPR1 scope. It uses FSP1's
+NOP8, first-only SW and first-only SD cartridge bodies with the same
+warmed call, RAM sink, and final dependent LW. Both orders cover all
+six Count phases. The fixture crosses an empty vertical window and
+stops VI. After the +512 Count rising-BANK gate it opens known reset
+rows at `0x1b1a80` and `0x221a80`, then primes one guarded word.
+
+| Treatment | Physical address |
+| --- | --- |
+| Sink row | `0x1b0a80` |
+| Another row of the sink bank | `0x1b1280` |
+| Another bank | `0x221280` |
+| Sham | Register instruction at the same read slot |
+
+The prime starts at the common BANK-relative gate of +576 Count.
+A second register-only gate equalizes the time to the warmed caller
+across the different read latencies. The packet records the actual
+prime bracket and opening stamp, the read and reset words, the caller
+and cartridge brackets, and the last RI sample. The wrapper keeps the
+prime stamps and data in registers through the call. The guest checks
+the launch phase, that the path ends before the expected refresh
+opportunity, and that BANK and the peripheral state match. It verifies
+the store words and guards and scores issue, ordered-load and caller
+contrasts against the matched NOP8 and sham.
+[Original-console qualification](qualification/timing-state.md#fpr1-row-priming-during-cartridge-fetch)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 fpr1.z64 2514 2
+python3 -B tools/check_cart_fetch_turnaround.py --json mailbox.bin
+```
+
 ### PFC1 PI cursor during cartridge opcode fetch
 
 **#2515 PFC1** uses a warmed cached caller and 64-byte uncached
