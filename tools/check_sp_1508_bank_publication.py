@@ -33,7 +33,7 @@ def decode(raw):
             raise ValueError("expected an SBP1 mailbox")
     (magic, version, profile, count, expected, stride, errors, period, source, destination, early_pc,
      offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri, *video) = HEADER.unpack_from(raw)
-    if (magic != b"SBP1" or version != 1 or profile not in (0, 1, 2)
+    if (magic != b"SBP1" or version not in (1, 2) or profile not in (0, 1, 2)
             or count > expected or stride != ROW.size + PREFIX.size
             or len(raw) != HEADER.size + count * stride
             or (mailbox and mailbox["parameter"] != profile)):
@@ -42,7 +42,9 @@ def decode(raw):
             2979, 0x1E0000, 0x380, 0x14, 0x44C, 0x450, 0x55C):
         raise ValueError("the staged #1508 worker moved")
     phases = OFFSETS if profile else DEFAULT
-    base = 4 * len(ARMS) * len(phases)
+    compact = not profile and version == 2
+    base_arms = len(ARMS) - len(OBSERVERS) if compact else len(ARMS)
+    base = 4 * base_arms * len(phases)
     prime_arms = len(ARMS) if profile else 1 + len(OBSERVERS)
     prime_phases = DEFAULT if profile else DEFAULT[:1]
     if expected != base + 8 * prime_arms * len(prime_phases):
@@ -54,7 +56,9 @@ def decode(raw):
         words = ROW.unpack_from(raw, start + PREFIX.size)
         cell = expected - index - 1 if profile == 2 else index
         if cell < base:
-            group, arm = divmod(cell // 4, len(ARMS))
+            group, arm = divmod(cell // 4, base_arms)
+            if compact and arm >= 1 + len(OBSERVERS):
+                arm += len(OBSERVERS)
             offset, want_prime = phases[group], 0
         else:
             choice, arm = divmod((cell - base) // 4, prime_arms)
@@ -80,7 +84,7 @@ def decode(raw):
             r["break_check_from_release"] = r.pop("irq_from_release")
             del r["irq_from_edge"]
         rows.append(r)
-    return dict(mailbox=mailbox, sha256=sha256(raw).hexdigest(), profile=profile, count=count,
+    return dict(mailbox=mailbox, sha256=sha256(raw).hexdigest(), version=version, profile=profile, count=count,
                 expected=expected, errors=errors, period=period, code=code, release_pc=release_pc,
                 source=source, displaced=source + 0x800, destination=destination, offer_pc=offer_pc,
                 initial_ri=initial_ri, final_ri=final_ri, vi_before=video[:14],

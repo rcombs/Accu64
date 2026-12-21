@@ -12,6 +12,7 @@ static const int16_t sbp_full[] = {
 };
 enum {
     SBP_ARMS = SBP_TAPS + ARRAY_COUNT(sbp_slots) * SBP_OBSERVERS, SBP_COHORT = 4 * SBP_ARMS,
+    SBP_COMPACT_COHORT = 4 * (SBP_ARMS - SBP_OBSERVERS),
     SBP_COMPACT_PRIME = 4 * (SBP_TAPS + SBP_OBSERVERS),
 };
 
@@ -154,7 +155,8 @@ static void sp_address_bank_publication(struct accu_result *result)
 
     const unsigned profile = accu_test_argument();
     const unsigned width = profile ? ARRAY_COUNT(sbp_full) : ARRAY_COUNT(sbp_default);
-    const unsigned baseline = SBP_COHORT * width;
+    const unsigned base_cohort = profile ? SBP_COHORT : SBP_COMPACT_COHORT;
+    const unsigned baseline = base_cohort * width;
     const unsigned prime_cohort = profile ? SBP_COHORT : SBP_COMPACT_PRIME;
     const unsigned expected = baseline +
         prime_cohort * (SBP_PRIMES - 1) * (profile ? ARRAY_COUNT(sbp_default) : 1);
@@ -162,7 +164,7 @@ static void sp_address_bank_publication(struct accu_result *result)
     struct sbp_row *const rows = (void *)p->rows;
     memset(p, 0, sizeof(*p) + expected * sizeof(*rows));
     p->magic = SBP_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->profile = profile;
     p->expected = expected;
     p->stride = sizeof(struct sbp_row);
@@ -193,10 +195,14 @@ static void sp_address_bank_publication(struct accu_result *result)
     install_rsp(p->offer_pc - 4);
     for (unsigned i = 0; i < expected; ++i) {
         const unsigned cell = profile == 2 ? expected - 1 - i : i;
-        const unsigned group = cell < baseline ? cell / SBP_COHORT :
+        const unsigned group = cell < baseline ? cell / base_cohort :
                               width + (cell - baseline) / prime_cohort;
-        const unsigned arm = cell < baseline ? cell % SBP_COHORT / 4 :
-                             (cell - baseline) % prime_cohort / 4;
+        unsigned arm = cell < baseline ? cell % base_cohort / 4 :
+                       (cell - baseline) % prime_cohort / 4;
+        /* Slot 18 repeats the qualified slot-16 control outcomes in
+           Default. Both remain in the phase and prime sweep. */
+        if (!profile && cell < baseline && arm >= SBP_TAPS + SBP_OBSERVERS)
+            arm += SBP_OBSERVERS;
         const unsigned choice = group < width ? 0 : group - width;
         struct sbp_row *const row = &rows[p->count++];
         row->spacing = (((cell / 2) ^ arm) & 1) ? RESPONSE_ADDRESS_GAP : 0;
