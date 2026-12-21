@@ -3971,6 +3971,50 @@ python3 -B tools/check_icache_sequential_crossing.py --json dsc1.bin
 
 [Original-console qualification](qualification/cpu.md#dsc1-demand-and-sequential-i-cache-refill)
 
+#### Stopped-VI dirty store before the sequential follower
+
+`RUN 2452 00000002` selects SDO1 on NTSC with an Expansion Pak.
+The preceding instruction line is resident and the sequential
+follower stays at physical `0x1a0420` in every arm. The store
+can occupy the last, second-last, or third-last word before the
+boundary. The long arm adds 64 intervening cached instruction
+slots. The NOP, D-hit, and dirty-replacement paths use the same
+code body and the same D-cache index. Both dirty replacements
+allocate physical `0x3ba980`. The old line starts at either
+`0x1a2980` in a different row of the instruction bank, or
+`0x222980` in another 1 MiB bank.
+
+The worker crosses an empty vertical window before stopping VI
+and leaves normal refresh enabled. It samples a rising RI BANK
+edge, primes the remote victim and incoming data pages, and
+then primes either the instruction or the same-bank victim page.
+The two launch leads are +384 and +1,024 Count. Visits run in
+reciprocal order. Interval stamps and live operands stay in
+registers through the follower, the dependent read of the
+incoming word, an uncached page witness, and a second allocation
+of the victim. The witness reads either the instruction or the
+same-bank victim page in separate visits, at `0x1a0500` and
+`0x1a2900` respectively.
+
+The ROM checks the I-cache and D-cache tags, the executed marker,
+both payloads, and the backing guards. It grades the follower
+window, downstream read and allocation, and phase-matched
+differences across the two victim banks and witness pages. The
+idle same-page and displaced-page controls calibrate the witness
+as a row-state measurement. The witness bounds the row history
+visible to the next request. The VR4300 specifies an incoming
+D-line read before its outgoing dirty writeback, and a sequential
+I fill from word zero. The mixed sequence does not expose
+timestamps for the individual bus grants.
+[VR4300 User's Manual §§11.3.2–11.3.3 and §12.5](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdo1.z64 2452 2
+python3 -B tools/check_icache_stopped_dirty.py capture.bin --check
+```
+
+[Console qualification](qualification/cpu.md#sdo1-stopped-vi-dirty-store-and-sequential-refill)
+
 ### I-cache tag after a branch or jump
 
 **#2459 (BFT1)** tests BEQ and BNE in both directions, J, JAL, JR, and

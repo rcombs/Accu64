@@ -5158,6 +5158,73 @@ The first failed packet, the qualified compact main control and the
 paired phase comparison are retained with the PBD1 capture at
 `Accu64Validation/runs/afd6a38c3425934e82489769df760ada81fccc556833e5de874f50459dffbc3c/`.
 
+### SDO1 stopped-VI dirty store and sequential refill
+
+The #2452 parameter 2 scope keeps the follower at physical
+`0x1a0420` and the incoming data at `0x3ba980`. It crosses the
+victim location, store spacing, resident follower control, and
+the page primer and witness. The 512 visits cover two rising
+BANK-relative launch leads and both visit orders.
+[Fixture and commands](../cpu.md#stopped-vi-dirty-store-before-the-sequential-follower)
+
+| SW distance to follower | Same-bank victim, instruction / displaced prime | Other-bank victim, instruction / displaced prime |
+| --- | ---: | ---: |
+| 1 slot | 155 / 163 | 155 / 163 |
+| 2 slots | 188 / 181 | 170 / 178 |
+| 3 slots | 187 / 179 | 169 / 176 |
+| 65 slots | 167 / 167 | 157 / 164 |
+
+The table gives CPU clocks from the opening stamp through the
+first instruction of the cold follower. The warm idle and D-hit
+controls take 75 clocks. With a cold follower they take 118
+after the instruction-page prime and 125 after the displaced
+prime. The dependent consumption bracket takes 5–6 Count in
+every treatment.
+
+At one slot, the instruction-primed follower adds 43 clocks above
+either dirty-victim resident control. Moving the victim into the
+instruction bank leaves the follower time unchanged and raises
+the later instruction-page witness to 28 Count. That witness takes
+19 Count with the other-bank victim. This combination is consistent
+with the short-gap I refill using the primed page, followed by
+same-bank outgoing service before the witness.
+
+At two and three slots, the cold follower adds 18 clocks with
+the same-bank victim versus the other-bank victim after the
+instruction-page prime. The instruction-page witness now takes
+17–18 Count and the same-bank victim-page witness takes 21–22.
+The long-gap same-bank warm control reverses that witness
+relationship, and the cold follower restores the fast instruction
+page. The timings and both witness pages support a change in which
+row is serviced last as the SW moves earlier. They leave individual
+request and writeback grant timestamps unresolved.
+
+Sealed ares `60ed3f60` and PI-width-corrected Mupen `696bf817`
+complete the entire functional matrix and fail its timing grade.
+At one slot ares takes 195–197 clocks with the same-bank victim
+and the instruction page primed. Its two page witnesses each
+take 17–18 Count. Mupen takes 166 clocks with either victim
+placement at both one and two slots. Its same-bank two-slot
+instruction-page witness takes 23 Count, while the victim-page
+witness takes 17–18 Count. Both comparisons use the standalone
+Accu64 scope ROM.
+
+Two independent direct SummerCart64 NTSC Expansion Pak boots
+passed all 512 visits on scope ROM
+`fb2310acfaeeacdaf04090f9e91d7c4b08cd37d252e71259dffe8420917ae493`.
+The raw packet SHA-256 values are
+`c479ee4c1b4f84f5843a3d481e6c343e49de1da543334a47d90cc3cb627211ba`
+and `c509095609d73510c9c7df72a1cda8d4f3c92eae494b0ff128839277f71aab05`.
+
+The established DSC1 parameter 1 holdout passes all 864 visits.
+Every scored cycle interval matches both archived calibration
+boots. RFH1 #2467 passes all 1,728 holdout visits. The DSC1 compact
+Default row passes a 240.279 ms warm USB dispatch. SDO1 stays under
+explicit parameter 2 because its stopped-VI fixture would add time
+to a compact dispatch already over 200 ms.
+The ROMs, raw packets, and reference captures are archived under
+`Accu64Validation/runs/a116a5a10ed9f0eb0abefc42a57a40c9dacfbfd2df2425fbdf27db3041190861/`.
+
 ## BFT1 branch fallthrough tag
 
 [BFT1 (#2459)](../cpu.md#i-cache-tag-after-a-branch-or-jump) completed
