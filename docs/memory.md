@@ -2546,6 +2546,48 @@ python3 -B tools/check_pi_buffer_video.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/memory.md#pbv1-pi-buffer-service-across-video-modes).
 
+#### PVP1 PI buffer prefix across visible scanout
+
+**#2506** reuses PBV1's Domain 1 configuration, page-aligned source
+`0x1006c800`, destination `0x1e8800`, same-page primer `0x1e8ff0`, and
+independent VI origin `0x4a4400`. The test leaves refresh enabled and
+keeps other RCP clients quiet. The two running VI modes share the
+line-192 gate and the +224 and +1408 programmed launch ages. The
+visible arm opens H_START. The closed arm keeps H_START zero with
+the same vertical window and pixel type.
+
+The no-tap arms use the same warmed WR_LEN and held Cause.IP2 loop
+as PBV1. Aligned lengths of 1024, 1536, 2048, 2560 and 3072 bytes join the
+original 128, 512, 1168 and 4096-byte controls. The separate 4096-byte
+observer arms issue one CART_ADDR load at each selected age, then
+return to the held Cause loop. Each transfer checks the full payload,
+guards, final PI cursors, interrupt acknowledgement and scanout data.
+The prefix timings include the terminal drain for their programmed
+length. The CART_ADDR cuts follow progress within an uninterrupted
+4096-byte transfer.
+
+Default checks 2048 and 3072 bytes at the early opening in both VI
+modes. This pair covers the quiet prefix and the first longer prefix
+with a resolved scanout delay in the scout.
+
+Parameters 1 and 2 run both launch phases and both reciprocal orders,
+starting in opposite directions. The packet retains Count triples,
+VI transition and final beam brackets, RI snapshots, cursor apertures
+and actual held interrupt brackets. The decoder compares visible and
+closed IRQ brackets at their matching launch. It also reports changes
+between neighboring prefixes and compares each tap against the no-tap
+control. A progress comparison has its own cursor-read aperture.
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[PI registers and interrupt](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User's Manual §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB: RUN 2506 00000001, then RAW 2506
+python3 -B tools/scope_mailbox.py select accu64.z64 pvp1.z64 2506 1
+python3 -B tools/check_pi_buffer_visible_prefix.py --json cold-a/mailbox.bin cold-b/mailbox.bin
+```
+
 #### PBP1 PI_STATUS polling during bulk cartridge transfers
 
 **#2499** keeps the PCS1 rising RI BANK gate, warmed WR_LEN instruction
