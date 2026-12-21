@@ -5312,3 +5312,64 @@ The full scoped ROM SHA-256 is
 | Original compact cold | `0c9b4d557e579c49607b7066bfa81481fe7e20468c53e6e2a6d6db3f8e8cd3c0` |
 | ares | `6948fe3113ca99c57e543efbaa6cb6791d3ae7d66c510cc38c667247bfb4d358` |
 | Mupen64Plus | `b29743da975df201750a67e487c9a943b3b13863493ad601df40bfcb133b6d5d` |
+
+### CSL1 JR entry boundary and store-gap sweep
+
+`RUN 2498 00000002` adds the two- and three-word leads to the
+cold and warm JR matrix. With cold targets and SW in the delay slot,
+entry one word before the patch still executes the old word. Entries
+two, three and four words before the patch execute the new word. The
+new two- and three-word cases both take 120–121 CPU clocks. Both
+pre-JR store placements execute the new word with cold targets. Warm
+targets execute the old word for all three store placements.
+
+The sweep warms the full straight-line path and fixes the CACHE
+instruction at `0x801a0110`. SW moves earlier without changing the
+patch address or closing stamp. The matching control replaces SW with
+a NOP. Both CACHE aliases and both patch positions give these bounds
+in CPU clocks. Patch and sham timings agree at each witnessed phase.
+
+| NOPs between SW and CACHE | Clocks | Excess over no store |
+| ---: | ---: | ---: |
+| 0 | 117–118 | 4–6 |
+| 1 | 116–117 | 4–5 |
+| 4 | 113–114 | 1–2 |
+| 8 | 112–113 | 0 |
+| 16 | 112–113 | 0 |
+| 32 | 112–113 | 0 |
+
+Same-index CACHE alone takes 112–113 clocks. The disjoint-index and
+no-CACHE controls take 69 and 64 clocks respectively at every gap,
+including the no-store arm. The patch store still executes the old
+word at CACHE+1 and the new word at CACHE+2 through either same-index
+alias. The measured excess isolates the part of the restart interval
+that depends on the preceding store. The fixture observes execution,
+backing and total restart timing. The exact store-buffer drain clock
+remains unresolved.
+
+The pinned ares `0b1fa134` and Mupen64Plus `81a80378` agree with
+the execution, backing, cache tags and return guards in the 876-visit
+scope. Their cold delay-slot visits at the two new JR entries take
+126–127 and 138–139 clocks respectively. Ares takes 120–121 clocks
+at gap 0 and has a 108–114-clock no-store band across its aliases.
+Mupen64Plus gives a 113-clock no-store baseline. Its gap-0 patch
+and sham visits take 129–130 and 122–123 clocks, respectively.
+At gap 8 its patch visits still take 8–9 extra clocks. Both engines
+match the disjoint-index and no-CACHE timings.
+
+Two independently powered original-console boots passed all 876
+visits and agreed on every corresponding CPU-clock interval and
+functional witness. The original 756-visit parameter-1 matrix also
+passed and matched the earlier six-phase receipt. The compact
+356-visit Default passed cold and took 127.185 ms in the warm menu
+preflight, within its 200 ms budget. The compact and full captures
+matched at corresponding bus phases. Their opening phase labels are
+relative to each boot's Count origin.
+
+The archive is indexed by release ROM SHA-256
+`7d0a073c3be87144ad195d902f90732a3e58923ca4888f80896b1e91874f01e9`.
+The `2498 2` scoped ROM SHA-256 is
+`cf2cde7a36680654059d5590d541c7e296c622663be9c9e985eefe13cf268ca6`.
+The original-console scoped packets are
+`b090c0a7ae09b68cb41d84a33fc1b60b484de3336e66f35a0742a2227423d446`
+and `3e03ba2faca1d69dd0533a6193ac3f8621a34a6c6749cfe5d6a35295928b4dd3`.
