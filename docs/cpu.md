@@ -2890,6 +2890,56 @@ python3 -B tools/check_posted_irefill.py pwi1.bin
 
 [Original-console qualification](qualification/cpu.md#pwi1-posted-words-before-a-demand-i-cache-refill)
 
+### Posted pair across two instruction refills and a dirty stack allocation
+
+**#2519 PDF1** combines the fixed posted-store slots of PWI1 with
+a DSC1-style late entry into an instruction line. It uses original
+instructions in scratch RDRAM. Two adjacent uncached word stores
+or two NOPs precede five hot instructions, counting the jump and
+its delay slot. The first target enters at byte 24. Byte 28 is a
+cached SW to a fixed stack word. The next line jumps to the final
+destination with MFC0 Count in its delay slot. A second Count
+observation at the final destination completes the phase triplet.
+
+The first pair occupies physical `0x1a0400` and `0x1a0420`.
+The incoming stack word at `0x1a2980` is on another page in the
+same 1 MiB region. The final target at `0x220800` and dirty
+victim at `0x222980` occupy different pages in a second region.
+The posted pair writes separate eight-byte beats at `0x3ba480`
+and `0x3ba488` on one page in a third region. The sampler primes
+the two code regions on pages away from the targets. The no-store
+and two-store arms retain the same instruction addresses.
+
+The test crosses a warm pair, two cold lines, and a cold entry
+with a warm follower against warm or cold final destinations
+and a D hit or dirty replacement. It checks the pre- and post-path
+cache tags, both primer values for the code regions, the sink
+guards, and victim backing before explicitly writing back the
+incoming stack line.
+
+The fixture resets VI, passes an empty field at H_SYNC 2047
+and stops scanout. Refresh remains enabled. The timed window
+starts well after a witnessed rising BANK edge and closes
+before the next flip in the measured cadence. Two Count phases
+run in reciprocal order. Argument 1 adds a second BANK-relative
+age. Argument 2 starts that matrix in the opposite order.
+The opening and destination triplets recover CPU clocks. The
+redirect-slot stamp retains its own Count uncertainty. The
+decoder gives separate signed interactions for the posted
+pair and cold entry and for the dirty victim and cold destination.
+The ROM scores each whole-path span, the slot-to-destination
+Count difference, and three BANK-matched signed interactions.
+[VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282) ·
+[§12.6.3](https://hack64.net/docs/VR43XX.pdf#page=309)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 2519 1
+python3 -B tools/check_posted_double_refill.py raw.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#pdf1-posted-pair-before-two-refills)
+
 ## COP1 signed-zero store use
 
 Default runs ZSU1 as part of **MUL.S independent-NOP x2** (#775) on NTSC
