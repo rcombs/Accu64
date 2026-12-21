@@ -2546,6 +2546,46 @@ python3 -B tools/check_pi_buffer_video.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/memory.md#pbv1-pi-buffer-service-across-video-modes).
 
+#### PBP1 PI_STATUS polling during bulk cartridge transfers
+
+**#2499** keeps the PCS1 rising RI BANK gate, warmed WR_LEN instruction
+and same-page RDRAM prime. It uses cartridge address `0x10100000`, the
+start of Accu64's existing overlay bundle, and destination `0x480000`.
+The CPU reads the source directly into a separate reference area before
+the scheduled transfers. The test checks every destination word and
+both guards after each transfer. Domain 1 is `40/12/07/03`, VI is
+stopped, SP/DP/AI/SI are quiet, refresh stays enabled and CPU interrupt
+delivery is masked.
+
+The control samples CP0 Cause.IP2 using the PI interrupt as its
+completion witness. The other arms use exactly one PI_STATUS load and
+test DMA_BUSY in warmed 32- and 128-instruction loops. A separate Cause
+sample follows the first clear status. The loops keep both endpoint
+brackets, the poll count and status in CPU registers until the timed
+window has closed. The capture also preserves PI and MI status, terminal
+cursors, initial and final RI values, and ACK and payload checks.
+
+Default uses 4 and 32 KiB at the first anchor age in one pass.
+Parameters 1 and 2 add 128 KiB and the second anchor age. They visit
+the full matrix twice in reciprocal order and start in opposite orders. The
+decoder reports signed completion intervals only for comparisons at
+intersecting BANK-relative WR_LEN brackets and the same issue phase
+and starting RI value. The observation window includes the time to the
+next poll, so the signed interval is divided by the number of 128-byte
+buffers with its uncertainty retained.
+
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[PI status and domain registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB: RUN 2499 00000001, then RAW 2499
+python3 -B tools/scope_mailbox.py select accu64.z64 pbp1.z64 2499 1
+python3 -B tools/check_pi_bulk_status_poll.py --rom pbp1.z64 cold-a/raw.bin cold-b/raw.bin
+```
+
+[Original-console qualification](qualification/memory.md#pbp1-pi_status-polling-during-bulk-cartridge-transfers).
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus
