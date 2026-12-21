@@ -377,11 +377,18 @@ path. The ROM checks the instruction executed, the uncached backing
 witness taken after return, and the warmed and invalidated cache
 indices.
 
-The second group places the uncached store one instruction before
+The store-gap sweep keeps CACHE and the two patch addresses fixed
+while moving SW earlier through already warmed instructions. The
+gaps are 0, 1, 4, 8, 16 and 32 NOPs. A third arm replaces SW with
+a NOP, giving a no-store baseline at the same entry, CACHE and
+return addresses. Each gap retains both aliases, the disjoint-index
+and no-CACHE controls, and the patch and sham stores.
+
+The JR group places the uncached store one instruction before
 JR, two instructions before JR with an intervening NOP, or in the
 delay slot. For each timing, JR lands directly on the changed word,
-one word earlier, at the preceding line's start, or four words
-earlier as in the trampoline control. A second one-word lead
+one through four words earlier, or at the preceding line's start.
+The changed word starts a line in these cases. A second one-word lead
 starts in the changed word's own line. The fixture explicitly
 invalidates the cold target indices before the timing anchor and
 also tries each entry with both target lines warm. The JR location
@@ -400,13 +407,15 @@ observations. See the [VR4300 write-buffer description](https://hack64.net/docs/
 [I-cache indexing and refill](https://hack64.net/docs/VR43XX.pdf#page=278),
 and [Count](https://hack64.net/docs/VR43XX.pdf#page=164).
 
-`RUN 2498` uses two opening phases for all placements. The
-`00000001` scope runs the same cases at all six CPU phases. Use
-`RAW 2498` or a cold mailbox to retain instruction, backing,
-tag and phase observations.
+`RUN 2498` uses two opening phases for the JR and original short
+indexed cases and the two endpoints of the store-gap sweep.
+`RUN 2498 00000001` preserves the original six-phase matrix.
+`RUN 2498 00000002` runs all JR entries and all sweep gaps at
+all six phases. Use `RAW 2498` or a cold mailbox to retain
+instruction, backing, tag and phase observations.
 
 ```sh
-python3 tools/scope_mailbox.py select accu64.z64 code-store-scope.z64 2498 00000001
+python3 tools/scope_mailbox.py select accu64.z64 code-store-scope.z64 2498 00000002
 python3 tools/check_code_store_latch.py raw.bin --json latch-visits.json
 ```
 
