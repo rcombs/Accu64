@@ -49,9 +49,17 @@ def download(url, digest, destination, *options):
 
 def linux_package(architecture, downloads, destination):
     asset, digest = LOCK["linux_packages"][architecture]
-    url = f"https://api.github.com/repos/DragonMinded/libdragon/releases/assets/{asset}?download=1"
-    package = download(url, digest, downloads / f"gcc-{asset}.deb",
-                       "--header", "Accept: application/octet-stream")
+    release_arch = {"x86_64": "amd64", "aarch64": "arm64"}[architecture]
+    release_url = ("https://github.com/DragonMinded/libdragon/releases/download/"
+                   f"toolchain-continuous-prerelease/gcc-toolchain-mips64-{release_arch}.deb")
+    filename = downloads / f"gcc-{asset}.deb"
+    # Use GitHub's public download route first. Hosted runners can exhaust
+    # the anonymous API quota, and both routes must match the same digest.
+    try:
+        package = download(release_url, digest, filename)
+    except (subprocess.CalledProcessError, ValueError):
+        asset_url = f"https://api.github.com/repos/DragonMinded/libdragon/releases/assets/{asset}?download=1"
+        package = download(asset_url, digest, filename, "--header", "Accept: application/octet-stream")
     destination.mkdir()
     if SYSTEM == "Linux":
         run("dpkg-deb", "--extract", package, destination)
