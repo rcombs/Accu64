@@ -7,6 +7,7 @@
     .balign 32
     .globl accu_vi_aa_admission_image
 accu_vi_aa_admission_image:
+    move    $t7,$a3
     move    $a3,$ra
     bal     1f
      nop
@@ -36,7 +37,8 @@ accu_vi_aa_admission_image:
     sw      $t0,VAA_PRIME_LO($a0)
     sw      $t1,VAA_PRIME_VALUE($a0)
     sw      $t2,VAA_PRIME_HI($a0)
-    li      $t3,VAA_BEAM-2
+    bnez    $t7,.Lcompare
+     li     $t3,VAA_BEAM-2
     bal     .Ledge_start
      li     $t6,VAA_BEAM
     b       .Lgate_setup
@@ -67,6 +69,39 @@ accu_vi_aa_admission_image:
 .Ledge_found:
     jr      $ra
      nop
+
+/* The preceding CPU prime already finished while VI was on line 198.
+ * Use the interrupt compare for the demanded line. Bracket Cause with
+ * Count and retain the last clear sample in a register. */
+.Lcompare:
+    li      $t6,VAA_BEAM
+    sw      $t6,12($v0)
+    sw      $zero,16($v0)
+    sync
+.Lcompare_clear:
+    mfc0    $t0,$9
+    mfc0    $t1,$13
+    subu    $t5,$t0,$v1
+    bgez    $t5,.Lcompare_timeout
+     andi   $t5,$t1,0x400
+    bnez    $t5,.Lcompare_clear
+     move   $t4,$t0
+.Lcompare_poll:
+    .rept 4
+    mfc0    $t0,$9
+    mfc0    $t1,$13
+    mfc0    $t2,$9
+    andi    $t5,$t1,0x400
+    bnez    $t5,.Lgate_setup
+     nop
+    move    $t4,$t0
+    .endr
+    subu    $t5,$t2,$v1
+    bltz    $t5,.Lcompare_poll
+     nop
+.Lcompare_timeout:
+    jr      $a3
+     li     $v0,1
 
 .Lgate_setup:
     mthi    $t4

@@ -1040,16 +1040,25 @@ static void test(struct accu_result *result)
                 const bool settled = video(r->h_start);
 #endif
 #ifdef ACCU64_TEXTURED_Z_MODE
-                if (!settled || !prime(r, modes_lo) || !align(r))
+                const bool primed = settled && prime(r, modes_lo);
 #else
-                if (!settled || !prime(r) || !align(r))
+                const bool primed = settled && prime(r);
 #endif
+#ifdef ACCU64_YIELD_SETUP_BEFORE_ALIGNMENT
+                /* Load the halted producer before starting the beam-relative
+                 * schedule so first-visit setup cannot consume its budget. */
+                if (primed)
+                    setup_producer(r);
+#endif
+                if (!primed || !align(r))
                     r->errors = BAD_SETUP;
                 else {
 #ifdef ACCU64_TERMINAL_PUBLICATION
                     setup_tail(r);
 #endif
+#ifndef ACCU64_YIELD_SETUP_BEFORE_ALIGNMENT
                     setup_producer(r);
+#endif
 #ifdef ACCU64_PUBLICATION_CADENCE
                     stage_cadence(r);
 #endif

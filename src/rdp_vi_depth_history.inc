@@ -45,11 +45,14 @@ static HISTORY_CODE bool depth_history_fill(struct depth_history_trial *h)
     uint32_t *p = arena.prime;
     const uint32_t target = h->treatment == HISTORY_ALIAS ? history_report.alias_address : history_report.disjoint_address;
     command(&p, 0xe7000000, 0);
+    /* The shared texture prime leaves the RDP in its textured draw mode. */
+    command(&p, 0xef300000, 0);
     command(&p, 0xff100000 | (WIDTH - 1), target);
     command(&p, 0xf7000000, CLEAR_DEPTH);
     command(&p, 0xf6000000 | ((WIDTH - 1) * 4 << 12) | (HISTORY_ROWS - 1) * 4, 0);
     command(&p, 0xe7000000, 0);
     command(&p, 0xff100000 | (WIDTH - 1), report.color);
+    command(&p, 0xef882c3f, 0x00552078);
     command(&p, 0xe9000000, 0);
     data_cache_hit_writeback(arena.prime, (p - arena.prime) * sizeof(uint32_t));
     sync_bus();

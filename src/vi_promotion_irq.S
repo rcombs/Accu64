@@ -1,9 +1,10 @@
+#include "vi_rollover_observer_layout.h"
+
     .set noreorder
     .set noat
-    .section .text.accu_vi_promotion_irq_entry,"ax",@progbits
-    .align 4
+    .section .rodata.accu_vi_promotion_irq_entry,"a",@progbits
+    .balign 32
     .globl accu_vi_promotion_irq_entry
-    .ent accu_vi_promotion_irq_entry
 accu_vi_promotion_irq_entry:
     mfc0    $k0, $13
     nop
@@ -13,10 +14,8 @@ accu_vi_promotion_irq_entry:
      andi   $k1, $k0, 0x400
     beqz    $k1, 1f
      nop
-    lui     $k1, %hi(accu_vi_promotion_irq_log)
-    lw      $k1, %lo(accu_vi_promotion_irq_log)($k1)
-    beqz    $k1, 1f
-     nop
+    lui     $k1, %hi(VI_ROLLOVER_IRQ_LOG)
+    addiu   $k1, $k1, %lo(VI_ROLLOVER_IRQ_LOG)
     lw      $k0, 20($k1)
     bnez    $k0, 2f
      nop
@@ -58,4 +57,4 @@ accu_vi_promotion_irq_entry:
 1:
     j       inthandler
      nop
-    .end accu_vi_promotion_irq_entry
+    .org accu_vi_promotion_irq_entry + VI_ROLLOVER_IRQ_BYTES

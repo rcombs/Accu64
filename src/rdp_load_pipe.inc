@@ -696,6 +696,10 @@ static void test(struct accu_result *result)
     for (unsigned i = 0; i < VI_WORDS; ++i)
         saved_vi[i] = vi[i];
     if (report.tv == TV_NTSC && prepare_quiet()) {
+#ifdef LOAD_PIPE_STATUS
+        accu_install_code(ACCU_SCRATCH(load_status_code), accu_load_status_launch,
+                          sizeof accu_load_status_launch);
+#endif
 #ifdef LOAD_PIPE_STREAM
         accu_install_code(ACCU_SCRATCH(load_pipe_stream_code), accu_rdp_load_pipe_stream_program,
                           sizeof accu_rdp_load_pipe_stream_program);

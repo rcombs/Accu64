@@ -281,3 +281,89 @@ accu_suffix_vi_edge:
     .balign 32
 .Lvi_edge_end:
     .size accu_suffix_vi_edge,.-accu_suffix_vi_edge
+
+    .macro suffix_transition reg, value, age, record
+    addiu   $t7,$t6,\age
+1:  mfc0    $t0,$9
+    nop
+    subu    $t1,$t0,$t7
+    bltz    $t1,1b
+     nop
+    bltz    \value,2f
+     mfc0   $t0,$9
+    sw      \value,\reg($a0)
+    b       3f
+     nop
+2:  nop
+    nop
+    nop
+3:  mfc0    $t1,$9
+    sync
+    mfc0    $t2,$9
+    lw      $t3,\reg($a0)
+    lw      $t4,16($a0)
+    lw      $t5,36($a0)
+    sw      $t0,\record($a3)
+    sw      $t1,\record+4($a3)
+    sw      $t2,\record+8($a3)
+    sw      $t3,\record+12($a3)
+    sw      $t4,\record+16($a3)
+    sw      $t5,\record+20($a3)
+    .endm
+
+    .balign 32
+    .globl accu_suffix_vi_transitions
+    .type accu_suffix_vi_transitions, @function
+    /* a0: VI base, a1: H_START or negative sham, a2: disabled mode or
+       negative sham, a3: fixed witness. t6 keeps the beam edge upper stamp. */
+accu_suffix_vi_transitions:
+    move    $t9,$ra
+    /* Touch every fixed data line before entering the beam poll. */
+    lw      $zero,0($a3)
+    lw      $zero,16($a3)
+    lw      $zero,32($a3)
+    lw      $zero,48($a3)
+    lw      $zero,64($a3)
+    bal     1f
+     nop
+1:  addiu   $t0,$ra,accu_suffix_vi_transitions-1b
+    addiu   $t1,$t0,.Ltransitions_end-accu_suffix_vi_transitions
+2:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,2b
+     nop
+    sync
+    mfc0    $t0,$9
+    lui     $t7,0x20
+    addu    $t7,$t7,$t0
+    ori     $t5,$zero,SUFFIX_CLOSE_REWRITE_LINE-2
+    ori     $t6,$zero,SUFFIX_CLOSE_REWRITE_LINE
+    move    $t8,$zero
+3:  mfc0    $t1,$9
+    lw      $t2,16($a0)
+    andi    $t2,$t2,0x3fe
+    beq     $t2,$t5,4f
+     subu   $t3,$t1,$t7
+    bne     $t2,$t6,5f
+     nop
+    bnez    $t8,6f
+     nop
+    b       5f
+     nop
+4:  li      $t8,1
+5:  bltz    $t3,3b
+     move   $t0,$t1
+    jr      $t9
+     move   $v0,$zero
+6:  mfc0    $t6,$9
+    sw      $t0,0($a3)
+    sw      $t6,4($a3)
+    suffix_transition 36,$a1,SUFFIX_CLOSE_REWRITE_AGE,SUFFIX_REWRITE_WRITE
+    suffix_transition 0,$a2,SUFFIX_TOGGLE_AGE,SUFFIX_DISABLE_WRITE
+    xori    $a2,$a2,2
+    suffix_transition 0,$a2,SUFFIX_TOGGLE_AGE+SUFFIX_TOGGLE_HOLD,SUFFIX_RESTORE_WRITE
+    jr      $t9
+     li     $v0,1
+    .balign 32
+.Ltransitions_end:
+    .size accu_suffix_vi_transitions,.-accu_suffix_vi_transitions

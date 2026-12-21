@@ -17,7 +17,6 @@ enum {
     SUFFIX_BAD_HISTORY = 1 << 8,
     SUFFIX_BAD_CONTRAST = 1 << 9,
     SUFFIX_CLOSE_LINE = 400, SUFFIX_CLOSE_AGE = 2420, SUFFIX_REWRITE_AGE = 64,
-    SUFFIX_TOGGLE_AGE = 768, SUFFIX_TOGGLE_HOLD = 6144,
 };
 enum { SUFFIX_STOPPED, SUFFIX_CLOSED, SUFFIX_SCANNING, SUFFIX_VIDEO_STATES };
 enum {
@@ -64,7 +63,7 @@ struct suffix_retained_trial {
 };
 enum { CLOSE_REWRITE, CLOSE_RESET, CLOSE_NO_REWRITE };
 struct suffix_close_plan { uint32_t before, after, age, control; };
-enum { SUFFIX_CLOSE_STATES = 18, SUFFIX_CLOSE_REWRITE_LINE = 402, SUFFIX_CLOSE_REWRITE_AGE = 512 };
+enum { SUFFIX_CLOSE_STATES = 18 };
 struct suffix_header {
     uint32_t magic, stride, total, complete, flags, dmem_bus, imem_bus, old_bus, new_bus, code;
     uint32_t imem_pc, dmem_pc, write_pc, empty_pc, first_pc, release_delay;

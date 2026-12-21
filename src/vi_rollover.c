@@ -4,6 +4,8 @@
 #include "rdp_test.h"
 #include "rdp_vi.h"
 #include "refresh.h"
+#include "scratch_code.h"
+#include "vi_rollover_observer_layout.h"
 
 #include <libdragon.h>
 #include <stddef.h>
@@ -38,6 +40,14 @@ struct beam_sample {
 struct edge {
     struct beam_sample before, now;
 };
+_Static_assert(sizeof(struct beam_sample) == VI_ROLLOVER_SAMPLE_BYTES &&
+               offsetof(struct beam_sample, mi) == 12 && offsetof(struct edge, now) == VI_ROLLOVER_SAMPLE_BYTES &&
+               sizeof(struct edge) == VI_ROLLOVER_EDGE_BYTES, "VI rollover observer layout");
+_Static_assert(VI_ROLLOVER_OBSERVER_BYTES <= ACCU_cache_pressure_code_BYTES &&
+               VI_ROLLOVER_EDGE_BYTES <= ACCU_cache_pressure_live_BYTES, "VI rollover scratch capacity");
+ACCU_SCRATCH_BEFORE(cache_pressure_code, cache_pressure_live);
+extern const uint32_t accu_vi_rollover_observer[VI_ROLLOVER_OBSERVER_BYTES / 4];
+static uint32_t field_budget, arm_budget;
 struct activity {
     uint32_t lo, hi, ai_first, len, ai_last, sp, work;
 };
@@ -50,10 +60,14 @@ struct vi_arm {
 struct irq_entry {
     uint32_t count, mi, current, cause, epc, seen;
 };
-volatile struct irq_entry *volatile accu_vi_promotion_irq_log;
 _Static_assert(offsetof(struct irq_entry, seen) == 20 && sizeof(struct irq_entry) == 24,
                "VI promotion IRQ assembly record");
-extern void accu_vi_promotion_irq_entry(void);
+extern const uint32_t accu_vi_promotion_irq_entry[VI_ROLLOVER_IRQ_BYTES / 4];
+#define promotion_log (*(volatile struct irq_entry *)VI_ROLLOVER_IRQ_LOG)
+_Static_assert(VI_ROLLOVER_EDGE_BYTES <= VI_ROLLOVER_IRQ_LOG_OFFSET &&
+               VI_ROLLOVER_IRQ_LOG_OFFSET + sizeof(struct irq_entry) <= ACCU_cache_pressure_live_BYTES &&
+               VI_ROLLOVER_OBSERVER_BYTES + VI_ROLLOVER_IRQ_BYTES <= ACCU_cache_pressure_code_BYTES,
+               "Disjoint rollover observer and exception views");
 extern void inthandler(void);
 static volatile uint32_t *const exception_vector = (void *)0x80000180;
 static uint32_t original_vector;
@@ -145,7 +159,6 @@ static void restore_promotion_vector(void)
     *irq_mask = 0x555;
     set_vector_word(original_vector);
     own_vector = false;
-    accu_vi_promotion_irq_log = NULL;
 }
 
 static void restore_vi_rollover(void)
@@ -185,24 +198,20 @@ static bool count_slot(uint32_t target, uint32_t *observed)
     return true;
 }
 
-static bool field_edge(struct beam_sample before, struct beam_sample after)
+static unsigned watch(struct edge *edge, uint32_t deadline, unsigned events)
 {
-    return line(before.current) >= 520 && line(after.current) <= 2;
+    struct edge *const live = (void *)ACCU_SCRATCH(cache_pressure_live);
+    live->before = edge->now;
+    typedef unsigned (*observer)(struct edge *, uint32_t, unsigned);
+    const unsigned seen = ((observer)ACCU_SCRATCH(cache_pressure_code))(live, deadline, events);
+    *edge = *live;
+    return seen;
 }
 
 static bool align_field(struct edge *align)
 {
-    const uint32_t start = vi_count();
-    struct beam_sample prev = beam();
-    do {
-        struct beam_sample s = beam();
-        if (field_edge(prev, s)) {
-            *align = (struct edge){prev, s};
-            return true;
-        }
-        prev = s;
-    } while (prev.hi - start < TICKS_FROM_MS(24));
-    return false;
+    align->now = beam();
+    return watch(align, align->now.hi + field_budget, VI_ROLLOVER_FIELD) != 0;
 }
 
 static int32_t lower(struct edge a, struct edge b)
@@ -279,52 +288,52 @@ static bool arm(struct vi_arm *t, bool active, bool ntsc)
     t->sound[0] = devices();
     check_activity(t, 0, active);
 
-    struct beam_sample clear = beam();
-    struct beam_sample clock_before = clear;
-    struct beam_sample field_prev = t->launch.now;
-    do {
-        const struct beam_sample s = beam();
-        if (!t->wrapped) {
-            if (s.hi < t->start) {
-                t->clock = (struct edge){clock_before, s};
-                t->wrapped = 1;
-            } else {
-                clock_before = s;
-            }
-        }
-        if (field_edge(field_prev, s) && t->fields < FIELDS)
-            t->field[t->fields++] = (struct edge){field_prev, s};
-        field_prev = s;
-        if (s.mi & MI_VI) {
-            const unsigned i = t->interrupts;
-            if (i >= IRQS) {
-                t->failed |= BAD_IRQ | BAD_BEAM;
-                break;
-            }
-            t->irq[i] = (struct edge){clear, s};
-            if (line(s.current) < IRQ_LINE - 2 || line(s.after) > IRQ_LINE + 2)
-                t->failed |= BAD_IRQ | BAD_BEAM;
-            if (i == 0) {
-                while (vi_count() - s.hi < HOLD_COUNT) {}
-                t->held = beam();
-                if (!(t->held.mi & MI_VI) || line(t->held.current) <= line(s.after))
-                    t->failed |= BAD_ACK;
-            }
-            vi[CURRENT] = 0;
-            barrier();
-            t->ack[i] = beam();
-            if (t->ack[i].mi & MI_VI)
-                t->failed |= BAD_ACK;
-            t->sound[i + 1] = devices();
-            check_activity(t, i + 1, active);
-            ++t->interrupts;
-            clear = t->ack[i];
-        } else {
-            clear = s;
-        }
-        if (t->fields == FIELDS && t->interrupts == IRQS)
+    struct edge cut = {.now = beam()};
+    const uint32_t deadline = t->start + arm_budget;
+    while (t->fields < FIELDS || t->interrupts < IRQS) {
+        const unsigned wanted = VI_ROLLOVER_LINE_IRQ |
+            (t->fields < FIELDS ? VI_ROLLOVER_FIELD : 0) |
+            (t->wrapped ? 0 : VI_ROLLOVER_WRAP);
+        const unsigned seen = watch(&cut, deadline, wanted);
+        if (!seen)
             break;
-    } while (vi_count() - t->start < TICKS_FROM_MS(62));
+        if (seen & VI_ROLLOVER_WRAP) {
+            t->clock = cut;
+            t->wrapped = 1;
+        }
+        if (seen & VI_ROLLOVER_FIELD)
+            t->field[t->fields++] = cut;
+        if (!(seen & VI_ROLLOVER_LINE_IRQ))
+            continue;
+
+        const unsigned i = t->interrupts;
+        if (i >= IRQS) {
+            t->failed |= BAD_IRQ | BAD_BEAM;
+            break;
+        }
+        t->irq[i] = cut;
+        if (line(cut.now.current) < IRQ_LINE - 2 || line(cut.now.after) > IRQ_LINE + 2)
+            t->failed |= BAD_IRQ | BAD_BEAM;
+        if (i == 0) {
+            while (vi_count() - cut.now.hi < HOLD_COUNT) {}
+            t->held = beam();
+            if (!(t->held.mi & MI_VI) || line(t->held.current) <= line(cut.now.after))
+                t->failed |= BAD_ACK;
+        }
+        vi[CURRENT] = 0;
+        barrier();
+        t->ack[i] = beam();
+        if (t->ack[i].mi & MI_VI)
+            t->failed |= BAD_ACK;
+        if (!t->wrapped && t->ack[i].hi < cut.now.hi) {
+            t->clock = (struct edge){cut.now, t->ack[i]};
+            t->wrapped = 1;
+        }
+        t->sound[i + 1] = devices();
+        check_activity(t, i + 1, active);
+        ++t->interrupts;
+        cut.now = t->ack[i];
+    }
 
     if (t->fields != FIELDS || t->interrupts != IRQS) {
         t->failed |= BAD_BEAM;
@@ -374,7 +383,11 @@ static bool stable_audio(const struct activity *a, bool queued)
 static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
 {
     r->enabled = enabled;
-    accu_vi_promotion_irq_log = &r->handler;
+    promotion_log = (struct irq_entry){0};
+    void *const irq = ACCU_SCRATCH(cache_pressure_code) + VI_ROLLOVER_OBSERVER_BYTES;
+    for (unsigned offset = 0; offset < VI_ROLLOVER_IRQ_BYTES; offset += 32)
+        __asm__ volatile("cache 0x14,0(%0)" :: "r"((uint8_t *)irq + offset) : "memory");
+    barrier();
     write_cpu_status(sr);
     *irq_mask = 0x565; /* Only AI contributes to CPU IP2. Raw MI.VI remains observable. */
     vi[INTR] = PROMOTION_LINE;
@@ -409,37 +422,49 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
     wait_promotion_offset(r->start, PROMOTION_POLL);
     r->before = devices();
     r->mask = *irq_mask;
-    struct beam_sample last_ai = beam(), last_vi = last_ai;
-    bool saw_ai = false, saw_vi = false;
-    do {
-        const struct beam_sample s = beam();
-        if (!r->armed_hi && s.hi - r->start >= PROMOTION_ENABLE) {
-            r->gate = s;
-            r->armed_lo = vi_count();
-            r->status = sr | enabled;
-            write_cpu_status(r->status);
-            r->armed_hi = vi_count();
-        }
-        if (!saw_ai) {
-            saw_ai = (s.mi & MI_AI) != 0;
-            if (saw_ai)
-                r->ai = (struct edge){last_ai, s};
-            else
-                last_ai = s;
-        }
-        if (!saw_vi) {
-            saw_vi = (s.mi & MI_VI) != 0;
-            if (saw_vi)
-                r->vi = (struct edge){last_vi, s};
-            else
-                last_vi = s;
-        }
-        if (saw_ai && saw_vi && (!enabled || r->handler.seen))
+    struct edge cut = {.now = beam()};
+    const uint32_t gate = r->start + PROMOTION_ENABLE;
+    const unsigned requested = VI_ROLLOVER_AI_IRQ | VI_ROLLOVER_LINE_IRQ;
+    unsigned seen = watch(&cut, gate, requested);
+    if (seen & VI_ROLLOVER_AI_IRQ)
+        r->ai = cut;
+    if (seen & VI_ROLLOVER_LINE_IRQ)
+        r->vi = cut;
+    if (seen) {
+        const unsigned second = watch(&cut, gate, requested & ~seen);
+        if (second & VI_ROLLOVER_AI_IRQ)
+            r->ai = cut;
+        if (second & VI_ROLLOVER_LINE_IRQ)
+            r->vi = cut;
+        seen |= second;
+        if (second)
+            watch(&cut, gate, 0);
+    }
+    r->gate = cut.now;
+    r->armed_lo = vi_count();
+    r->status = sr | enabled;
+    write_cpu_status(r->status);
+    r->armed_hi = vi_count();
+
+    const uint32_t deadline = r->start + PROMOTION_STOP;
+    while (seen != requested) {
+        const unsigned next = watch(&cut, deadline, requested & ~seen);
+        if (!next)
             break;
-    } while (vi_count() - r->start < PROMOTION_STOP);
+        if (next & VI_ROLLOVER_AI_IRQ)
+            r->ai = cut;
+        if (next & VI_ROLLOVER_LINE_IRQ)
+            r->vi = cut;
+        seen |= next;
+    }
+    if (enabled && seen == requested)
+        while (!promotion_log.seen && (int32_t)(vi_count() - deadline) < 0) {}
+    const bool saw_ai = (seen & VI_ROLLOVER_AI_IRQ) != 0;
+    const bool saw_vi = (seen & VI_ROLLOVER_LINE_IRQ) != 0;
 
     r->status_after = C0_STATUS();
     write_cpu_status(sr);
+    r->handler = promotion_log;
     r->held = beam();
     r->mask_after = *irq_mask;
     r->promoted = devices();
@@ -472,15 +497,10 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
         r->failed |= BAD_ACK;
 
     if (saw_vi) {
-        struct beam_sample prev = r->vi_ack;
-        do {
-            const struct beam_sample s = beam();
-            if (s.mi & MI_VI) {
-                r->next_vi = (struct edge){prev, s};
-                break;
-            }
-            prev = s;
-        } while (prev.hi - r->vi.now.hi <= FIELD_MAX);
+        r->next_vi.now = r->vi_ack;
+        const unsigned next = watch(&r->next_vi, r->vi.now.hi + FIELD_MAX, VI_ROLLOVER_LINE_IRQ);
+        if (!next)
+            r->next_vi.now.hi = 0;
         if (!r->next_vi.now.hi || ((r->next_vi.now.current ^ r->vi.now.current) & 1u) == 0)
             r->failed |= BAD_BEAM;
         if (!r->next_vi.now.hi || !irq_period(r->next_vi, r->vi, get_tv_type() == TV_NTSC) ||
@@ -514,7 +534,9 @@ static uint32_t promotion_pair(void)
     if (original_vector != jump_word(inthandler) || exception_vector[1] || (sr & 0x400006u))
         return BAD_SETUP;
     own_vector = true;
-    set_vector_word(jump_word(accu_vi_promotion_irq_entry));
+    void *const irq = ACCU_SCRATCH(cache_pressure_code) + VI_ROLLOVER_OBSERVER_BYTES;
+    accu_install_code(irq, accu_vi_promotion_irq_entry, sizeof accu_vi_promotion_irq_entry);
+    set_vector_word(jump_word(irq));
 
     uint32_t flags = 0;
     for (unsigned i = 0; i < PROMOTION_TRIALS; ++i) {
@@ -540,6 +562,10 @@ void accu_vi_rollover(struct accu_result *result)
         return;
     }
     const bool ntsc = get_tv_type() == TV_NTSC;
+    field_budget = TICKS_FROM_MS(24);
+    arm_budget = TICKS_FROM_MS(62);
+    accu_install_code(ACCU_SCRATCH(cache_pressure_code), accu_vi_rollover_observer,
+                      sizeof accu_vi_rollover_observer);
     /* Allow two fields for even parity plus the complete AI drain. */
     if (!count_slot(0xff900000u, &trace->before_arm)) {
         accu_exact(result, BAD_CLOCK, 0);

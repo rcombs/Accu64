@@ -24,6 +24,21 @@ static const struct suffix_close_plan suffix_close_plans[SUFFIX_CLOSE_STATES] CL
     {CLOSE_SHIFTED_H, 0, SUFFIX_CLOSE_AGE, CLOSE_REWRITE},
 };
 
+struct suffix_transitions {
+    struct suffix_beam_write rewrite;
+    struct suffix_vi_write disable, restore;
+};
+
+enum { SUFFIX_TRANSITION_OFFSET = 0x300 };
+_Static_assert(offsetof(struct suffix_transitions, rewrite.write) == SUFFIX_REWRITE_WRITE &&
+               offsetof(struct suffix_transitions, disable) == SUFFIX_DISABLE_WRITE &&
+               offsetof(struct suffix_transitions, restore) == SUFFIX_RESTORE_WRITE &&
+               sizeof suffix_live <= SUFFIX_TRANSITION_OFFSET &&
+               SUFFIX_TRANSITION_OFFSET + sizeof(struct suffix_transitions) <= ACCU_rdp_suffix_plan_BYTES,
+               "Serial VI transition scratch layout");
+
+extern bool accu_suffix_vi_transitions(volatile uint32_t *, uint32_t, uint32_t, struct suffix_transitions *);
+
 static CLOSE_CODE bool suffix_close_prepare(struct suffix_retained_trial *r,
                                              const struct suffix_close_plan *plan)
 {
@@ -36,24 +51,21 @@ static CLOSE_CODE bool suffix_close_prepare(struct suffix_retained_trial *r,
         return false;
     suffix_history_echo(&r->close.write, 9);
 
-    /* One field later, wait for a fresh edge at line 402. The extra age
-       leaves time to warm the write helper after the C beam observer. */
+    /* Leave the current field before entering the warmed line-402 observer. */
     uint32_t lo, hi;
+    const bool reset = plan->control == CLOSE_RESET;
+    const uint32_t disabled = reset ? VI_CONTROL & ~3u : VI_CONTROL;
+    struct suffix_transitions *const stamps = (void *)(ACCU_SCRATCH(rdp_suffix_plan) + SUFFIX_TRANSITION_OFFSET);
     if (!wait_beam(522, &lo, &hi) ||
-        !wait_beam(SUFFIX_CLOSE_REWRITE_LINE, &r->rewrite.edge.lo, &r->rewrite.edge.hi))
+        !accu_suffix_vi_transitions(vi, plan->control == CLOSE_NO_REWRITE ? UINT32_MAX : plan->after,
+                                   reset ? disabled : UINT32_MAX, stamps))
         return false;
+    r->rewrite = stamps->rewrite;
+    r->disable = stamps->disable;
+    r->restore = stamps->restore;
     const uint32_t next = r->rewrite.edge.hi;
     const uint32_t rewrite = next + SUFFIX_CLOSE_REWRITE_AGE;
     const uint32_t disable = next + SUFFIX_TOGGLE_AGE, restore = disable + SUFFIX_TOGGLE_HOLD;
-    const bool reset = plan->control == CLOSE_RESET;
-    const uint32_t disabled = reset ? VI_CONTROL & ~3u : VI_CONTROL;
-    accu_suffix_vi_write(vi + 9, plan->control == CLOSE_NO_REWRITE ? UINT32_MAX : plan->after,
-                        rewrite, &r->rewrite.write);
-    suffix_history_echo(&r->rewrite.write, 9);
-    accu_suffix_vi_write(vi, reset ? disabled : UINT32_MAX, disable, &r->disable);
-    suffix_history_echo(&r->disable, 0);
-    accu_suffix_vi_write(vi, reset ? VI_CONTROL : UINT32_MAX, restore, &r->restore);
-    suffix_history_echo(&r->restore, 0);
 
     if (r->initial_h_start != plan->before || r->close.edge.hi - r->close.edge.lo > 128 ||
         r->rewrite.edge.hi - r->rewrite.edge.lo > 128 || next - r->close.edge.hi < 740000 ||

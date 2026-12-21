@@ -5,6 +5,7 @@
 #define yield_first accu_rdp_second_yield_ordinary_yield_first
 #define yield_second accu_rdp_second_yield_ordinary_yield_second
 #define graphics_return accu_rdp_second_yield_ordinary_graphics_return
+#define ACCU64_YIELD_SETUP_BEFORE_ALIGNMENT
 #define PROBE_ID ACCU_RDP_SECOND_YIELD
 #define PROBE_WORKSPACE rdp_second_yield_ordinary
 #include "rdp_second_yield.inc"

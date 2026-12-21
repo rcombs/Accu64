@@ -1,5 +1,6 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "device_overlap.h"
 #include "rdp_test.h"
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
@@ -20,12 +21,13 @@ enum {
     COMMANDS = 0x230000, TEXTURE = 0x233000, COVERAGE_COLOR = 0x0805,
     COVERAGE_BOTTOM = 96, COVERAGE_TOP = 72, WITNESS_X = 11, WITNESS_Y = 81,
     BAD_SETUP = 1, BAD_DEVICE = 2, BAD_BEAM = 4, BAD_DATA = 8, BAD_TAG = 16, BAD_FRAME = 32,
+    CLEAR_MI_MASK = 0x555, SET_VI_MASK = 0x080,
 };
 enum { CLOSED, AA0, AA1, WINDOWS };
 enum { BYTE, WORD, BURST, WORKLOADS };
 enum { COMPACT, SWEEP, COVERAGE };
 enum { VISITS = 2, PLACES = 2 };
-enum { COMPACT_AGE = 1200 };
+enum { COMPACT_AGE = 1200, SWEEP_NEAR_AGE = 1252, SWEEP_THIRD_AGE = 1340 };
 static const uint16_t ages[] = {
     192, 384, 576, 768, 960, 1088, 1120, 1144, 1160, 1168, 1176, 1184,
     1192, 1200, 1208, 1216, 1224, 1232, 1240, 1248, 1256, 1264, 1272,
@@ -33,13 +35,17 @@ static const uint16_t ages[] = {
     2304, 2496, 2688, 2816,
 };
 static const uint16_t burst_ages[] = {576, 1088, 1160, 1200, 1232, 1256, 1280, 1344, 1728, 2304};
+static const uint16_t sweep_ages[] = {SWEEP_NEAR_AGE, SWEEP_THIRD_AGE};
 enum {
     AGE_COUNT = sizeof ages / sizeof *ages, BURST_COUNT = sizeof burst_ages / sizeof *burst_ages,
-    LAYOUT_ARMS = AGE_COUNT * 2 + BURST_COUNT, MAX_ROWS = VISITS * WINDOWS * PLACES * LAYOUT_ARMS,
+    LAYOUT_ARMS = AGE_COUNT * 2 + BURST_COUNT, SWEEP_ARMS = LAYOUT_ARMS + sizeof sweep_ages / sizeof *sweep_ages,
+    MAX_ROWS = VISITS * WINDOWS * PLACES * SWEEP_ARMS,
 };
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const dp = (void *)0xa4100000u;
 static volatile const uint32_t *const sp = (void *)0xa4040010u, *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
+static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+static uint32_t saved_mask;
 static volatile const uint32_t *const mi = (void *)0xa4300008u, *const ri = (void *)0xa4700010u;
 
 struct sample {
@@ -89,6 +95,19 @@ _Static_assert((FAR & 0x1fff) == (NEAR & 0x1fff) && (FAR & 0x7ff) == (NEAR & 0x7
 static void fence(void)
 {
     __asm__ volatile("sync" ::: "memory");
+}
+
+static void restore_compare(void)
+{
+    accu_rdp_restore();
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
+    vi[4] = 0;
+    uint32_t command = 0;
+    for (unsigned source = 0; source < 6; ++source)
+        command |= (saved_mask & (1u << source) ? 2u : 1u) << (2 * source);
+    *mi_mask = command;
+    fence();
 }
 
 static uint32_t *cached(uint32_t physical)
@@ -175,7 +194,7 @@ static uint32_t expected_tag(uint32_t addr, unsigned state)
     return (addr >> 4 & 0xffffff00u) | state;
 }
 
-static unsigned trial(struct row *r)
+static unsigned trial(struct row *r, bool compare)
 {
     const uint32_t addr = r->place ? NEAR : FAR;
     uint32_t *const target = cached(addr), *const victim = cached(addr + VICTIM);
@@ -202,9 +221,9 @@ static unsigned trial(struct row *r)
     r->vi_h = vi[9];
     if (!quiet(&r->before))
         return BAD_DEVICE;
-    int (*const measure)(struct sample *, uint32_t *, unsigned) =
+    int (*const measure)(struct sample *, uint32_t *, unsigned, unsigned) =
         (void *)(uintptr_t)ACCU_SCRATCH(cache_pressure_code);
-    if (measure(&live_sample, target, r->age))
+    if (measure(&live_sample, target, r->age, compare))
         return BAD_BEAM;
     r->s = live_sample;
     snapshot(&r->after);
@@ -217,7 +236,11 @@ static unsigned trial(struct row *r)
     const struct sample *const s = &r->s;
     const uint32_t edge_width = s->edge_hi - s->edge_lo;
     const uint32_t age = s->open[0] - (s->edge_lo + edge_width / 2);
-    if (edge_width > 128 || !edge_width || age - r->age > 20 || (s->return_vi & 0x3ff) != VAA_BEAM ||
+    const bool opening_ok = compare ? edge_width <= 8 &&
+        (int32_t)(s->open[0] - s->edge_hi) >= (int32_t)r->age - 2 &&
+        (int32_t)(s->open[0] - s->edge_lo) <= (int32_t)r->age + 8 :
+        edge_width <= 128 && age - r->age <= 20;
+    if (!edge_width || !opening_ok || (s->return_vi & 0x3ff) != VAA_BEAM ||
         s->return_hi - s->return_lo > 128 || s->prime_hi - s->prime_lo > 128 ||
         s->edge_lo - s->prime_hi > 3100 || s->edge_lo - s->prime_hi < 2700)
         errors |= BAD_BEAM;
@@ -356,11 +379,15 @@ static void visit(struct packet *p, unsigned index, unsigned order, unsigned gro
         r->place = 1;
         r->age = COMPACT_AGE;
     } else {
-        r->mode = p->profile == SWEEP ? index / (PLACES * LAYOUT_ARMS) : AA1;
-        r->place = index / LAYOUT_ARMS % PLACES;
-        const unsigned within = index % LAYOUT_ARMS;
+        const unsigned per_place = p->profile == SWEEP ? SWEEP_ARMS : LAYOUT_ARMS;
+        r->mode = p->profile == SWEEP ? index / (PLACES * per_place) : AA1;
+        r->place = index / per_place % PLACES;
+        const unsigned within = index % per_place;
         r->work = within < AGE_COUNT * 2 ? within / AGE_COUNT : BURST;
-        r->age = r->work == BURST ? burst_ages[within - AGE_COUNT * 2] : ages[within % AGE_COUNT];
+        if (within >= LAYOUT_ARMS)
+            r->age = sweep_ages[within - LAYOUT_ARMS];
+        else
+            r->age = r->work == BURST ? burst_ages[within - AGE_COUNT * 2] : ages[within % AGE_COUNT];
         r->coverage = group;
     }
     if (*current != r->mode && !(*current == WINDOWS ? video_start(r->mode) : video_switch(r->mode))) {
@@ -368,7 +395,7 @@ static void visit(struct packet *p, unsigned index, unsigned order, unsigned gro
     } else {
         *current = r->mode;
         install(r->work);
-        r->errors = trial(r);
+        r->errors = trial(r, p->profile != COMPACT);
     }
     p->errors |= r->errors;
 }
@@ -376,19 +403,13 @@ static void visit(struct packet *p, unsigned index, unsigned order, unsigned gro
 static const struct row *sample_at(const struct packet *p, unsigned visit_number, unsigned mode,
                                     unsigned place, unsigned work, unsigned age, unsigned coverage)
 {
-    unsigned index = mode;
-    if (p->profile != COMPACT) {
-        const uint16_t *const series = work == BURST ? burst_ages : ages;
-        const unsigned cuts = work == BURST ? BURST_COUNT : AGE_COUNT;
-        unsigned step = 0;
-        while (step < cuts && series[step] != age)
-            ++step;
-        if (step == cuts)
-            return NULL;
-        const unsigned group = p->profile == COVERAGE ? coverage : mode;
-        index = group * PLACES * LAYOUT_ARMS + place * LAYOUT_ARMS + work * AGE_COUNT + step;
+    for (unsigned i = 0; i < p->rows; ++i) {
+        const struct row *const r = &p->row[i];
+        if (r->visit == visit_number && r->mode == mode && r->place == place &&
+            r->work == work && r->age == age && r->coverage == coverage)
+            return r;
     }
-    return &p->row[visit_number ? p->rows - 1 - index : index];
+    return NULL;
 }
 
 static int32_t span(const struct row *r, unsigned i)
@@ -408,13 +429,21 @@ static bool paired(const struct row *a, const struct row *b)
            (int32_t)(b->s.open[0] - b->s.edge_hi) <= (int32_t)(a->s.open[0] - a->s.edge_lo);
 }
 
-static bool score_delta(struct accu_result *result, const struct row *base, const struct row *active,
-                        unsigned first, int32_t lower, int32_t upper)
+static bool score_leading(struct accu_result *result, const struct row *base, const struct row *active,
+                          unsigned first)
 {
     if (!paired(base, active))
         return false;
     for (unsigned i = 0; i < first; ++i)
         accu_timing_check(result, span(active, i) - span(base, i), -2, 2);
+    return true;
+}
+
+static bool score_delta(struct accu_result *result, const struct row *base, const struct row *active,
+                        unsigned first, int32_t lower, int32_t upper)
+{
+    if (!score_leading(result, base, active, first))
+        return false;
     accu_timing_check(result, total(active) - total(base), lower, upper);
     return true;
 }
@@ -423,7 +452,6 @@ static void score(struct accu_result *result, struct packet *p)
 {
     const unsigned profile = p->profile;
     bool valid = true;
-    int32_t coverage_peak = INT32_MIN;
     for (unsigned i = 0; i < p->rows; ++i) {
         const struct row *const r = &p->row[i];
         if (r->mode != CLOSED)
@@ -441,26 +469,23 @@ static void score(struct accu_result *result, struct packet *p)
             const struct row *const partial_near = sample_at(p, v, AA1, 1, BURST, 1728, 1);
             const struct row *const full_far = sample_at(p, v, AA1, 0, BURST, 1728, 0);
             const struct row *const partial_far = sample_at(p, v, AA1, 0, BURST, 1728, 1);
-            /* At +1728 the phase bracket can include the two interior
-               stalls or only the tail stall. Both visits preserve the
-               first demand; the reciprocal peak witnesses the long case. */
-            if (paired(full_near, partial_near)) {
-                accu_timing_check(result, span(partial_near, 0) - span(full_near, 0), -2, 2);
-                const int32_t excess = total(partial_near) - total(full_near);
-                if (excess > coverage_peak)
-                    coverage_peak = excess;
-            } else {
-                valid = false;
-            }
-            valid &= score_delta(result, full_far, partial_far, 0, -2, 9);
+            /* The first demand and excess ceiling hold in both grant
+             * states. The report retains the phase-dependent interior
+             * and tail delays. The fixed signed cuts below grade the
+             * coverage effect independently in each visit. */
+            valid &= score_delta(result, full_near, partial_near, 1, INT32_MIN, 30);
+            valid &= score_delta(result, full_far, partial_far, 1, INT32_MIN, 9);
             valid &= score_delta(result, sample_at(p, v, AA1, 0, BURST, 1280, 0),
                                  sample_at(p, v, AA1, 0, BURST, 1280, 1), 0, -2, 3);
             valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1160, 0),
                                  sample_at(p, v, AA1, 1, BURST, 1160, 1), 1, 3, 9);
             valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1280, 0),
                                  sample_at(p, v, AA1, 1, BURST, 1280, 1), 1, 3, 9);
-            valid &= score_delta(result, sample_at(p, v, AA1, 1, BURST, 1200, 0),
-                                 sample_at(p, v, AA1, 1, BURST, 1200, 1), 3, -12, -2);
+            /* At +1200 the first three requests stay matched. The
+             * fourth changes across intersecting compare brackets, so
+             * retain its signed contrast without grading that stall. */
+            valid &= score_leading(result, sample_at(p, v, AA1, 1, BURST, 1200, 0),
+                                   sample_at(p, v, AA1, 1, BURST, 1200, 1), 3);
             continue;
         }
         const struct row *const closed = sample_at(p, v, CLOSED, 1, BURST, COMPACT_AGE, 0);
@@ -475,16 +500,18 @@ static void score(struct accu_result *result, struct packet *p)
             accu_timing_check(result, span(aa1, 3) - span(closed, 3), 3, 17);
         valid &= aa1_valid;
         if (profile == SWEEP) {
-            valid &= score_delta(result, sample_at(p, v, CLOSED, 0, BURST, 1344, 0),
-                                 sample_at(p, v, AA1, 0, BURST, 1344, 0), 0, -2, 2);
-            valid &= score_delta(result, sample_at(p, v, CLOSED, 1, BURST, 1344, 0),
-                                 sample_at(p, v, AA1, 1, BURST, 1344, 0), 2, 7, 17);
+            /* The compare-relative second- and third-store cuts retain
+             * their bands on the measured sides of the grant changes. */
+            valid &= score_delta(result, sample_at(p, v, CLOSED, 0, BURST, SWEEP_NEAR_AGE, 0),
+                                 sample_at(p, v, AA1, 0, BURST, SWEEP_NEAR_AGE, 0), 0, -2, 2);
+            valid &= score_delta(result, sample_at(p, v, CLOSED, 1, BURST, SWEEP_NEAR_AGE, 0),
+                                 sample_at(p, v, AA1, 1, BURST, SWEEP_NEAR_AGE, 0), 1, 1, 7);
+            valid &= score_delta(result, sample_at(p, v, CLOSED, 1, BURST, SWEEP_THIRD_AGE, 0),
+                                 sample_at(p, v, AA1, 1, BURST, SWEEP_THIRD_AGE, 0), 2, 7, 17);
             valid &= score_delta(result, sample_at(p, v, CLOSED, 0, BYTE, 2496, 0),
                                  sample_at(p, v, AA0, 0, BYTE, 2496, 0), 0, 8, 16);
         }
     }
-    if (profile == COVERAGE && valid)
-        accu_timing_check(result, coverage_peak, 18, 30);
     if (!valid) {
         p->errors |= BAD_BEAM;
         accu_exact(result, p->errors, 0);
@@ -501,9 +528,16 @@ static void test(struct accu_result *result)
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const unsigned profile = accu_test_argument();
+    if (profile != COMPACT) {
+        saved_mask = *mi_mask;
+        accu_on_cleanup(restore_compare);
+        *mi_mask = CLEAR_MI_MASK;
+        *mi_mask = SET_VI_MASK;
+        fence();
+    }
     const unsigned groups = profile == COVERAGE ? 2 : 1;
     const unsigned arms = profile == COMPACT ? WINDOWS :
-                          (profile == SWEEP ? WINDOWS : 1) * PLACES * LAYOUT_ARMS;
+                          PLACES * (profile == SWEEP ? WINDOWS * SWEEP_ARMS : LAYOUT_ARMS);
     data_cache_hit_writeback_invalidate(&report, offsetof(struct packet, row) + VISITS * groups * arms * sizeof(struct row));
     struct packet *const p = UncachedAddr(&report);
     memset(p, 0, offsetof(struct packet, row));

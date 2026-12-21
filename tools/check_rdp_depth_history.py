@@ -72,7 +72,8 @@ def functional(report):
     groups = [(192, "warmup", "hstart_zero", warmup)]
     groups += [(line, i, video, modes["arms"]) for line, visits in report["phases"].items()
                for i, pair in enumerate(visits) for video, modes in pair.items()]
-    fill_end = report["scanout"] + 320 * 240 * 2 + 7 * 8
+    prime_start = report["scanout"] + 320 * 240 * 2
+    fill_ends = {prime_start + count * 8 for count in (7, 9)}
     for line, visit, video, arms in groups:
         for mode, row in arms.items():
             label = f"{line} {visit} {video} {mode}"
@@ -92,7 +93,7 @@ def functional(report):
                 issues.append(f"{label}: pre-list Z and disjoint witnesses")
             if mode in ("disjoint", "alias"):
                 interval = subtract(h["done"], h["offer"])
-                if (h["current"] != fill_end or h["status"] & 0x742 or not h["raw_mi"] & MI_DP
+                if (h["current"] not in fill_ends or h["status"] & 0x742 or not h["raw_mi"] & MI_DP
                         or h["raw_mi"] & MI_SP or h["ack"] & (MI_DP | MI_SP) or interval[0] < 0 or interval[1] <= 0):
                     issues.append(f"{label}: separate fill FullSync or ACK")
             elif any(h[key] for key in ("current", "status", "raw_mi", "ack")) or any(h["offer"] + h["done"]):

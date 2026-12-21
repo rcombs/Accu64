@@ -4589,6 +4589,7 @@ enum {
 enum { FETCH_FIRST, FETCH_MID, FETCH_LAST, FETCH_AT_DP, FETCH_DRAIN, FETCH_SP_SAMPLES };
 enum {
     FETCH_BURST = RDP_MAPPED_NOP_BYTES, FETCH_OFFERS = 1 + SHORT_SP_GROUPS, FETCH_STEP = 8192,
+    FETCH_VISIBLE_FINAL_LEAD = 256,
     FETCH_MATCH_SLACK = 128, FETCH_OPENING_SAMPLES = RDP_FETCH_OPENING_SAMPLES,
 };
 
@@ -4739,14 +4740,19 @@ static void fetch_dma_offers(struct fetch_dma_run *run, const struct fetch_dma_r
     for (unsigned i = 0; i < FETCH_OFFERS; ++i) {
         const bool last = i == FETCH_OFFERS - 1;
         struct offer *const o = &r->offers[r->count++];
-        const uint32_t target = learned ? learned->stream.offers[i].write.lo : SHORT_SP_FIRST + i * FETCH_STEP;
+        /* The visible draw cursor can advance by an entire triangle at the
+         * old final aperture. Take the final paired sample earlier in the
+         * preceding cursor state, with the same earlier offers in both arms. */
+        const unsigned lead = last && copied_completion && run->horizontal ? FETCH_VISIBLE_FINAL_LEAD : 0;
+        const uint32_t nominal = SHORT_SP_FIRST + i * FETCH_STEP - lead;
+        const uint32_t target = learned ? learned->stream.offers[i].write.lo : nominal;
         const uint32_t end = i ? ends[i + last] : r->from + 8 + FETCH_BURST;
         if (!i || i == FETCH_OFFERS / 2 || (last && !copied_completion)) {
             /* Active SP reads can overrun an END deadline if they share
              * the DPC pre-offer sampling window. The matched first offer
              * also warms the installed sampler after this SP snapshot. */
-            const uint32_t lead = !i && finish_on_end ? 3 * PRE_OFFER : 2 * PRE_OFFER;
-            wait_until(start, target - lead);
+            const uint32_t snapshot_lead = !i && finish_on_end ? 3 * PRE_OFFER : 2 * PRE_OFFER;
+            wait_until(start, target - snapshot_lead);
             sample_short_row(&run->sp[!i ? FETCH_FIRST : last ? FETCH_LAST : FETCH_MID], start);
         }
         uint32_t write_lo, write_hi, cursor_hi;

@@ -17,6 +17,7 @@ enum {
     BG = 0x296b, FAR_Z = 0xfffc, GUARD = 0x38e7,
     DPC_IDLE_MASK = 0x772, PIPE_BUSY = 0x20, FREEZE = 2, DPC_FREEZE = 8, DPC_THAW = 4,
     H_OPEN = 0x006c02ec, V_WINDOW = 0x002501ff, VI_CONTROL = 0x13016,
+    CLOSED_MIXED_LEAD = 16,
 };
 #define dp dpc
 #define mi mi_interrupt
@@ -496,6 +497,11 @@ static bool trial(struct row *r, unsigned epoch, unsigned previous, bool compact
         .i = (uintptr_t)pressure_ram(PRESS_CPU), .d = (uintptr_t)pressure_ram(DEMAND),
         .mixed = r->mixed, .age = MW_CPU_AGE + r->shift * MW_SHIFT,
     };
+    /* The closed unshifted mixed walk can reach the SP-only service
+     * transition at the nominal cut. Use the measured earlier plateau
+     * for all seven members of that comparison. */
+    if (!r->visible && !r->shift && r->mixed)
+        LIVE.age -= CLOSED_MIXED_LEAD;
     if (!submit(r, drained, frozen)) {
         /* Release any accepted frozen range before the owner restores DPC. */
         dp[DPC_STATUS] = DPC_THAW;

@@ -5,6 +5,8 @@
 #include "probe_capture.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
+#include "rdp_vi_wrap_layout.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
 #include <stdint.h>
@@ -15,9 +17,10 @@ enum {
     TILE_TEXELS = 64, DRAW_WORDS = 44, GROUPS = 4, DRAWS = 6,
     GROUP_WORDS = 10 + DRAWS * DRAW_WORDS,
     UPPER_WORDS = 10 + GROUPS * GROUP_WORDS, LOWER_WORDS = GROUPS * GROUP_WORDS + 2,
-    VI_REGS = 14, LINE = 240, H_VISIBLE = 0x006c02ec, VI_CONTROL = 0x13016,
+    VI_REGS = 14, LINE = WRAP_LINE, H_VISIBLE = 0x006c02ec, VI_CONTROL = 0x13016,
+    V_VISIBLE = 0x002501ff, V_EMPTY = 0x03ff0000,
     PENDING = 0x600, FREEZE = 2, BUSY = 0x740, MI_DP = 0x20,
-    LIMIT = 1800000, POLL = 256, BG = 0x2a53, FAR_Z = 0xfffc, GUARD = 0x93a7,
+    LIMIT = WRAP_LIMIT, BG = 0x2a53, FAR_Z = 0xfffc, GUARD = 0x93a7,
 };
 enum { START, END, CURRENT, STATUS };
 enum { OLD_START, OLD_END, NEW_START, NEW_END, WRITES };
@@ -28,7 +31,9 @@ enum {
     WORKLOADS,
 };
 enum { LINEAR, WRAP };
-static const uint32_t deadlines[WRITES] = {128, 512, 2560, 3072};
+static const uint32_t deadlines[WRITES] = {
+    WRAP_START_AGE, WRAP_END_AGE, WRAP_NEXT_START_AGE, WRAP_NEXT_END_AGE,
+};
 static const uint16_t texel[2] = {0xf481, 0x047d};
 static volatile uint32_t *const dp = (void *)0xa4100000, *const vi = (void *)0xa4400000;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000, *const ai = (void *)0xa4500000;
@@ -62,6 +67,51 @@ struct trial {
     struct event event[EVENTS];
 };
 
+struct wrap_plan {
+    uint32_t old_start, old_end, next_start, next_end, enter, timeout;
+    struct state samples[2];
+};
+
+enum {
+    ACCU_vwr_clock_code_OFFSET = 0x8000, ACCU_vwr_clock_code_BYTES = WRAP_LAUNCH_BYTES,
+    ACCU_vwr_clock_plan_OFFSET = 0x8800, ACCU_vwr_clock_plan_BYTES = WRAP_PLAN_BYTES,
+};
+extern const uint32_t accu_rdp_vi_wrap_launch[WRAP_LAUNCH_BYTES / 4];
+typedef unsigned (*wrap_launch_fn)(struct wrap_plan *, struct trial *);
+ACCU_SCRATCH_CHECK(vwr_clock_code, WRAP_LAUNCH_BYTES, 32);
+ACCU_SCRATCH_CHECK(vwr_clock_plan, sizeof(struct wrap_plan), 16);
+ACCU_SCRATCH_BEFORE(vwr_clock_code, vwr_clock_plan);
+_Static_assert(ACCU_vwr_clock_plan_OFFSET + ACCU_vwr_clock_plan_BYTES <= offsetof(__typeof__(arena), lower) &&
+               offsetof(struct wrap_plan, old_start) == WRAP_PLAN_OLD_START &&
+               offsetof(struct wrap_plan, old_end) == WRAP_PLAN_OLD_END &&
+               offsetof(struct wrap_plan, next_start) == WRAP_PLAN_NEXT_START &&
+               offsetof(struct wrap_plan, next_end) == WRAP_PLAN_NEXT_END &&
+               offsetof(struct wrap_plan, enter) == WRAP_PLAN_ENTER &&
+               offsetof(struct wrap_plan, timeout) == WRAP_PLAN_TIMEOUT &&
+               offsetof(struct wrap_plan, samples) == WRAP_PLAN_SAMPLES,
+               "VI wrap plan layout");
+_Static_assert(offsetof(struct trial, epoch) == WRAP_EPOCH &&
+               offsetof(struct trial, align_lo) == WRAP_EDGE_LO &&
+               offsetof(struct trial, line_before) == WRAP_LINE_BEFORE &&
+               offsetof(struct trial, line_after) == WRAP_LINE_AFTER &&
+               offsetof(struct trial, sp_before) == WRAP_SP_BEFORE &&
+               offsetof(struct trial, write[OLD_START]) == WRAP_START_CLOCK &&
+               offsetof(struct trial, write[OLD_END]) == WRAP_END_CLOCK &&
+               offsetof(struct trial, write[NEW_START]) == WRAP_NEXT_START_CLOCK &&
+               offsetof(struct trial, write[NEW_END]) == WRAP_NEXT_END_CLOCK &&
+               offsetof(struct trial, state[BEFORE_NEXT]) == WRAP_BEFORE_NEXT &&
+               offsetof(struct trial, state[AFTER_START]) == WRAP_AFTER_START &&
+               offsetof(struct trial, state[AFTER_NEXT]) == WRAP_AFTER_NEXT &&
+               offsetof(struct trial, event) == WRAP_EVENTS &&
+               sizeof(struct state) == WRAP_STATE_BYTES &&
+               offsetof(struct state, start) == WRAP_STATE_START &&
+               offsetof(struct state, end) == WRAP_STATE_END &&
+               offsetof(struct state, current) == WRAP_STATE_CURRENT &&
+               offsetof(struct state, status) == WRAP_STATE_STATUS &&
+               offsetof(struct state, raw_mi) == WRAP_STATE_MI &&
+               offsetof(struct state, beam) == WRAP_STATE_BEAM,
+               "VI wrap state layout");
+
 struct rdp_vi_wrap_report {
     uint32_t magic, version, ready, setup, tv, attempted, visits, trial_bytes;
     uint32_t upper, lower, upper_bytes, lower_bytes, framebuffer, depth, texture, scan;
@@ -70,7 +120,7 @@ struct rdp_vi_wrap_report {
 };
 #define report (*(struct rdp_vi_wrap_report *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof report <= ACCU_probe_packet_BYTES, "Probe packet scratch capacity");
-_Static_assert(sizeof(struct trial) == 508, "Trial packet layout");
+_Static_assert(sizeof(struct trial) == WRAP_TRIAL_BYTES, "Trial packet layout");
 
 static void sync_bus(void)
 {
@@ -84,6 +134,9 @@ enum { WRAP_LIVE_OFFSET = 0x20400 };
 _Static_assert(sizeof report <= WRAP_LIVE_OFFSET &&
                WRAP_LIVE_OFFSET + sizeof(struct trial) <= ACCU_probe_packet_BYTES,
                "Independent polling row after the VWR1 packet");
+_Static_assert(((ACCU_PROBE_PACKET_OFFSET + WRAP_LIVE_OFFSET) & 0x1fff) + sizeof(struct trial) <=
+               (ACCU_vwr_clock_plan_OFFSET & 0x1fff),
+               "VWR1 plan and live row use disjoint D-cache indices");
 
 static void wait_until(uint32_t epoch, uint32_t offset)
 {
@@ -129,7 +182,7 @@ static bool configure_video(void)
 {
     const uint32_t mode[VI_REGS] = {
         VI_CONTROL, report.scan, SCAN_WIDTH, 1023, 0, 0x03e52239,
-        525, 3093, 0x0c150c15, 0, 0x002501ff, 0x000e0204, 512, 1024,
+        525, 3093, 0x0c150c15, 0, V_VISIBLE, 0x000e0204, 512, 1024,
     };
     vi[0] = 0;
     for (unsigned n = 1; n < VI_REGS; ++n)
@@ -148,7 +201,15 @@ static bool settle_video(struct trial *r, bool visible)
 {
     if (!wait_line(522))
         return false;
+    /* The closed horizontal gate can retain the preceding field's fetch
+     * state. Drain an empty vertical field before setting either arm. */
+    vi[9] = 0;
+    vi[10] = V_EMPTY;
+    sync_bus();
+    if (!wait_line(0) || !wait_line(522))
+        return false;
     r->mode_line = vi[4];
+    vi[10] = V_VISIBLE;
     vi[9] = visible ? H_VISIBLE : 0;
     sync_bus();
     r->h_start = vi[9];
@@ -157,6 +218,7 @@ static bool settle_video(struct trial *r, bool visible)
 
 static bool align(struct trial *r)
 {
+    const uint32_t timeout = TICKS_FROM_MS(40);
     uint32_t last = TICKS_READ();
     const uint32_t begin = last;
     unsigned line = vi[4];
@@ -164,10 +226,6 @@ static bool align(struct trial *r)
         const uint32_t at = TICKS_READ();
         const unsigned next = vi[4];
         if ((line & 0x3fe) == LINE - 2 && (next & 0x3fe) == LINE) {
-            /* Leave the transition and its bus traffic behind before
-               starting the unchanged four-write schedule. */
-            const uint32_t edge = TICKS_READ();
-            wait_until(edge, 128);
             r->epoch = TICKS_READ();
             r->align_lo = last;
             r->line_before = line;
@@ -176,7 +234,7 @@ static bool align(struct trial *r)
         }
         last = at;
         line = next;
-    } while (TICKS_READ() - begin < TICKS_FROM_MS(40));
+    } while (TICKS_READ() - begin < timeout);
     return false;
 }
 
@@ -319,43 +377,6 @@ static struct state sample(uint32_t epoch)
     return s;
 }
 
-static inline __attribute__((always_inline)) void offer(struct trial *r, unsigned slot, volatile uint32_t *reg, uint32_t value)
-{
-    wait_until(r->epoch, deadlines[slot]);
-    r->write[slot].lo = TICKS_READ() - r->epoch;
-    if (reg)
-        *reg = value;
-    sync_bus();
-    r->write[slot].hi = TICKS_READ() - r->epoch;
-}
-
-static bool watch(struct trial *r, uint32_t successor, uint32_t end, bool wrap)
-{
-    struct state previous = r->state[AFTER_START];
-    struct state s = r->state[AFTER_NEXT];
-    unsigned next_poll = deadlines[NEW_END] + POLL;
-    do {
-        const bool entered = s.current >= successor + (wrap ? 0 : 8) && s.current <= end;
-        const bool reached[EVENTS] = {
-            !(s.status & PENDING), entered, s.current == end, s.raw_mi & MI_DP,
-        };
-        unsigned outstanding = 0;
-        for (unsigned n = 0; n < EVENTS; ++n) {
-            if (!r->event[n].after.time.hi && reached[n])
-                r->event[n] = (struct event){previous, s};
-            if (!r->event[n].after.time.hi)
-                ++outstanding;
-        }
-        if (!outstanding)
-            return true;
-        previous = s;
-        wait_until(r->epoch, next_poll);
-        s = sample(r->epoch);
-        next_poll += POLL;
-    } while (s.time.lo < LIMIT);
-    return false;
-}
-
 static void surfaces(struct trial *r)
 {
     const volatile uint16_t *const c = UncachedAddr(arena.color);
@@ -391,23 +412,14 @@ static void trial(struct trial *r, unsigned workload, bool wrap, bool visible)
         r->errors |= 1;
         return;
     }
-    for (unsigned offset = 0; offset < sizeof *r; offset += 16)
-        (void)*(volatile const uint32_t *)((const uint8_t *)r + offset);
-    if (!align(r)) {
-        r->errors |= 1;
-        return;
-    }
-    r->sp_before = *sp;
-    offer(r, OLD_START, &dp[START], report.upper);
-    offer(r, OLD_END, &dp[END], old_end);
-    wait_until(r->epoch, deadlines[NEW_START] - 512);
-    r->state[BEFORE_NEXT] = sample(r->epoch);
-    offer(r, NEW_START, wrap ? &dp[START] : NULL, successor);
-    r->state[AFTER_START] = sample(r->epoch);
-    offer(r, NEW_END, &dp[END], end);
-    r->state[AFTER_NEXT] = sample(r->epoch);
-    if (!watch(r, successor, end, wrap)) {
-        r->errors |= 2;
+    struct wrap_plan *const plan = (void *)ACCU_SCRATCH(vwr_clock_plan);
+    *plan = (struct wrap_plan){
+        .old_start = report.upper, .old_end = old_end, .next_start = wrap ? successor : 0,
+        .next_end = end, .enter = successor + (wrap ? 0 : 8), .timeout = TICKS_FROM_MS(40),
+    };
+    unsigned errors = ((wrap_launch_fn)ACCU_SCRATCH(vwr_clock_code))(plan, r);
+    if (errors) {
+        r->errors |= errors;
         return;
     }
     ack_dp();
@@ -588,6 +600,7 @@ static void test(struct accu_result *result)
     if (report.tv != TV_NTSC || !prepare_ai() || !quiet() || !configure_video()) {
         report.setup = 1;
     } else {
+        accu_install_code(ACCU_SCRATCH(vwr_clock_code), accu_rdp_vi_wrap_launch, sizeof accu_rdp_vi_wrap_launch);
         WRAP_LIVE = (struct trial){0};
         trial(&WRAP_LIVE, DRAW, false, false);
         if (WRAP_LIVE.errors) {

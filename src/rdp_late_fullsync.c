@@ -2,6 +2,8 @@
 #include "probe_capture.h"
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
+#include "rdp_late_fullsync_observer.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
 #include <stdint.h>
@@ -11,8 +13,7 @@ enum {
     LONG_GROUPS = 24, GROUP_QWORDS = 17, LONG_QWORDS = 6 + LONG_GROUPS * GROUP_QWORDS,
     FRAME_W = 96, FRAME_H = 104, TEXELS = 1024, VI_WORDS = 14,
     MI_DP = 0x20, MI_SP = 1, DPC_QUEUE = 0x742, SP_IDLE = 1, SP_STATE = 0xd,
-    POLL_GAP = 72, LIMIT = 524288, GUARD = 0x091d, REFRESH_AGE = 512,
-    RI_BANK = 0x10000, RI_ENABLED = 0x20000,
+    LIMIT = 524288, GUARD = 0x091d,
     BAD_SETUP = 1, BAD_PRIMER = 2, BAD_IRQ = 4, BAD_CURSOR = 8, BAD_ACK = 16,
     BAD_RESULT = 32, BAD_TIMING = 64,
 };
@@ -21,7 +22,6 @@ static volatile uint32_t *const dp = (void *)0xa4100000u;
 static volatile uint32_t *const mi_mode = (void *)0xa4300000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;
 static volatile const uint32_t *const sp = (void *)0xa4040010u;
-static volatile const uint32_t *const ri_refresh = (void *)0xa4700010u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const ai = (void *)0xa4500000u;
 static volatile const uint32_t *const pi = (void *)0xa4600010u, *const si = (void *)0xa4800018u;
 
@@ -37,6 +37,26 @@ struct snapshot {
     struct bracket count;
     uint32_t current, end, status, mi, sp, tmem;
 };
+struct fullsync_observation {
+    uint32_t origin;
+    struct bracket offer, fetched, irq;
+    struct snapshot opening, first_terminal, first_dp, settled;
+};
+
+_Static_assert(offsetof(struct fullsync_observation, origin) == LDP_ORIGIN &&
+               offsetof(struct fullsync_observation, offer) == LDP_OFFER &&
+               offsetof(struct fullsync_observation, fetched) == LDP_FETCHED &&
+               offsetof(struct fullsync_observation, irq) == LDP_IRQ &&
+               offsetof(struct fullsync_observation, opening) == LDP_OPENING &&
+               offsetof(struct fullsync_observation, first_terminal) == LDP_TERMINAL &&
+               offsetof(struct fullsync_observation, first_dp) == LDP_FIRST_DP &&
+               offsetof(struct fullsync_observation, settled) == LDP_SETTLED &&
+               sizeof(struct fullsync_observation) <= LDP_WORK_BYTES &&
+               LDP_OBSERVER_BYTES <= ACCU_dcr_code_BYTES, "FullSync observation layout");
+ACCU_SCRATCH_CHECK(dcr_code, DCR_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(matched_fetch_sample, LDP_WORK_BYTES, 16);
+ACCU_SCRATCH_BEFORE(dcr_code, matched_fetch_sample);
+extern const uint32_t accu_rdp_late_fullsync_observer[];
 struct trial {
     uint32_t failed, ordinal, profile, tile, qwords, prefix_hash, tail_opcode;
     uint32_t prior_ack, measured_ack, recovery_ack, pixel_errors, source_errors;
@@ -69,25 +89,6 @@ static bool wait_line(unsigned line)
         if ((vi[4] & 0x3fe) == line)
             return true;
     } while (TICKS_READ() - epoch < TICKS_FROM_MS(40));
-    return false;
-}
-
-static bool refresh_opening(uint32_t *origin)
-{
-    const uint32_t start = TICKS_READ();
-    uint32_t previous = *ri_refresh;
-    if (!(previous & RI_ENABLED))
-        return false;
-    uint32_t opened = start;
-    do {
-        const uint32_t before = TICKS_READ();
-        const uint32_t next = *ri_refresh;
-        *origin = TICKS_READ();
-        if (!(previous & RI_BANK) && (next & RI_BANK))
-            return (next & RI_ENABLED) && *origin - opened <= 128;
-        previous = next;
-        opened = before;
-    } while (*origin - start < 48000);
     return false;
 }
 
@@ -240,35 +241,25 @@ static void verify_data(struct trial *t)
         t->source_errors += src[i] != texel(i);
 }
 
-static void measure(struct trial *t, uint32_t origin, uint32_t end)
+static bool measure(struct trial *t, uint32_t end, uint32_t *origin)
 {
-    struct snapshot s = observe(origin);
-    t->opening = s;
-    t->fetched.lo = t->irq.lo = t->offer.lo;
-    const uint32_t deadline = t->offer.hi + (t->tile ? report.hold : LIMIT);
-    for (;;) {
-        if (!t->fetched.hi) {
-            if (s.current == end) {
-                t->fetched.hi = s.count.hi;
-                t->first_terminal = s;
-            } else {
-                t->fetched.lo = s.count.lo;
-            }
-        }
-        if (!t->irq.hi) {
-            if (s.mi & MI_DP) {
-                t->irq.hi = s.count.hi;
-                t->first_dp = s;
-            } else {
-                t->irq.lo = s.count.lo;
-            }
-        }
-        if ((!t->tile && t->fetched.hi && t->irq.hi) || s.count.lo >= deadline)
-            break;
-        wait_until(origin, s.count.hi + POLL_GAP);
-        s = observe(origin);
-    }
-    t->settled = s;
+    struct fullsync_observation *const live = (void *)ACCU_SCRATCH(matched_fetch_sample);
+    bool (*const observe_end)(uint32_t, struct fullsync_observation *, uint32_t, bool) =
+        (void *)ACCU_SCRATCH(dcr_code);
+    memset(live, 0, sizeof *live);
+    if (!observe_end(end, live, t->tile ? report.hold : LIMIT, t->tile))
+        return false;
+    *origin = live->origin;
+    t->offer = live->offer;
+    t->fetched = live->fetched;
+    t->irq = live->irq;
+    t->opening = live->opening;
+    t->first_terminal = live->first_terminal;
+    t->first_dp = live->first_dp;
+    t->settled = live->settled;
+    if (t->offer.lo - LDP_REFRESH_AGE >= 32)
+        t->failed |= BAD_SETUP;
+    return true;
 }
 
 static bool run_trial(struct trial *t)
@@ -293,19 +284,12 @@ static bool run_trial(struct trial *t)
     }
 
     const uint32_t end = report.start + t->qwords * 8;
-    /* Match the launch to refresh after the acknowledged primer. Poll RI
-       with the RDP idle, before offering the measured list. */
     dp[START] = report.start;
     sync_bus();
-    if (!refresh_opening(&origin)) {
+    if (!measure(t, end, &origin)) {
         t->failed = BAD_SETUP;
         return false;
     }
-    wait_until(origin, REFRESH_AGE);
-    t->offer = offer_end(origin, end);
-    measure(t, origin, end);
-    if (t->offer.lo - REFRESH_AGE >= 32)
-        t->failed |= BAD_SETUP;
     // Keep the fresh IRQ pending until the same aperture used for TileSync.
     if (!t->tile) {
         wait_until(origin, t->offer.hi + report.hold);
@@ -406,16 +390,17 @@ static void test(struct accu_result *result)
     report.visits = VISITS;
     report.profiles = PROFILES;
     report.tails = TAILS;
-    report.refresh_age = REFRESH_AGE;
+    report.refresh_age = LDP_REFRESH_AGE;
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.sp_initial = *sp;
     uint32_t saved_vi[VI_WORDS];
     for (unsigned i = 0; i < VI_WORDS; ++i)
         saved_vi[i] = vi[i];
-    if (report.tv == TV_NTSC && prepare_quiet())
+    if (report.tv == TV_NTSC && prepare_quiet()) {
+        accu_install_code(ACCU_SCRATCH(dcr_code), accu_rdp_late_fullsync_observer, LDP_OBSERVER_BYTES);
         sweep();
-    else
+    } else
         report.failed = BAD_SETUP;
     if (*mi & MI_DP)
         ack_dp();

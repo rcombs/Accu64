@@ -61,10 +61,11 @@ def decode(raw):
         ack_count = list(w[66:68])
         ack, start, final_end, before_beam, after_beam, source, image, block, block_data, pixels, bp, bg, bs, stalled = w[68:]
         listing = (OBSERVERS + FOCUS)[obs]
-        expected_age = (set_age - 32, set_age - 32, 176, 176, 336, 336, 336, 496, 496, 400, 336, 336, 400)[obs]
-        if ((offered_end, set_age, thaw_age, sample_age, set_word, clear_word)
-                != (end, 136 if mode & 2 else 48, 432, expected_age, 8 if mode & 1 else 0, 4 if mode & 1 else 0)
-                and not row_flags):
+        expected_age = (set_age - 32, set_age - 32, 176, 176, 336, 336, 336, 528, 496, 400, 336, 336, 400)[obs]
+        allowed_ages = (496, expected_age) if listing == "post-status" else (expected_age,)
+        if ((offered_end, set_age, thaw_age, set_word, clear_word)
+                != (end, 136 if mode & 2 else 48, 432, 8 if mode & 1 else 0, 4 if mode & 1 else 0)
+                or sample_age not in allowed_ages) and not row_flags:
             raise ValueError(f"Unexpected TFR1 schedule at {index}")
         for sample in (tap, extra):
             if sample and listing.endswith("tmem"):

@@ -81,8 +81,10 @@ static volatile uint32_t *const service_mi_mask = (void *)0xa430000cu;
 VI_SERVICE_CODE static void service_restore(void)
 {
     vi[4] = 0;
-    *service_mi_mask = SERVICE_CLEAR_MASK;
-    *service_mi_mask = service_packet.saved_mask << 1;
+    uint32_t command = 0;
+    for (unsigned source = 0; source < 6; ++source)
+        command |= (service_packet.saved_mask & (1u << source) ? 2u : 1u) << (2 * source);
+    *service_mi_mask = command;
     fence();
     accu_overlap_ai_restore();
     accu_probe_restore_video();

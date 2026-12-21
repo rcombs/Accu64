@@ -3,7 +3,7 @@
 
 #define VAA_BEAM 200
 #define VAA_REQUESTS 4
-#define VAA_CODE_BYTES 640
+#define VAA_CODE_BYTES 0x350
 #define VAA_PRIME_DISP 0x100
 #define VAA_EDGE_LO 0
 #define VAA_EDGE_HI 4

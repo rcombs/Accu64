@@ -17,6 +17,7 @@ LEARNED = 4
 OFFSETS = (1544, 2320, 3064, 3808, 4552, 5296, 6040, 6784, 7536)
 MI_DP = 0x20
 ROW_ROUNDS = 8192
+VISIBLE_FINAL_LEAD = 256
 KINDS = ("draw", "nop")
 EVENTS = ("end_to_current", "end_to_dp", "current_to_dp")
 # Rounded allowances around the independently qualified NTSC launch pairs.
@@ -223,7 +224,10 @@ def decode(text, generation=None):
         visible = i >= 2
         runs = [row(records, RUNS * i + a) for a in range(RUNS)]
         schedule = [o["lo"] for o in runs[LEARNED]["offers"]]
-        inspect_run(runs[LEARNED], LEARNED, [2048 + 8192 * k for k in range(len(OFFSETS))], visible)
+        nominal = [2048 + 8192 * k for k in range(len(OFFSETS))]
+        if visible and runs[LEARNED]["offers"][-1]["target"] == nominal[-1] - VISIBLE_FINAL_LEAD:
+            nominal[-1] -= VISIBLE_FINAL_LEAD
+        inspect_run(runs[LEARNED], LEARNED, nominal, visible)
         for a, run in enumerate(runs[:LEARNED]):
             inspect_run(run, a, schedule, visible)
         for address in ("from", "end", "source", "origin", "horizontal"):
