@@ -43,7 +43,6 @@ prs_image:
      move   $s2,$s3
     move    $s3,$zero
 3:  addu    $t1,$s1,$a3
-    addiu   $t1,$t1,2          /* Keep release off the early edge of its launch band. */
     lui     $t7,0xa404
     andi    $s7,$a2,9
     andi    $t8,$s7,1

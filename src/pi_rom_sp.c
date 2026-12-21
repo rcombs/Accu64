@@ -25,7 +25,8 @@ enum { BANK = 0x10000, REFRESH = 0x20000, IP2 = 0x400, FULL_PHASES = 2 };
 static const uint16_t phases[] = {384, 1024};
 static const uint16_t delays[] = {240, 280, 304, 320, 352, 376, 400, 420, 432, 448, 464, 488};
 static const uint8_t compact[] = {0, 5, 8, 11};
-static const uint16_t edge_delays[] = {432, 440, 444, 448, 452, 456, 460, 464, 472};
+enum { EDGE_STRETCH_DELAY = 441, EDGE_STRETCH_OPENING = 1 };
+static const uint16_t edge_delays[] = {432, EDGE_STRETCH_DELAY, 444, 448, 452, 456, 460, 464, 472};
 static const uint8_t compact_edge[] = {1, 3};
 
 struct time {
@@ -270,10 +271,12 @@ static void score(struct accu_result *result, struct packet *p)
                     p->flags |= BAD_PHASE;
                     continue;
                 }
-                const bool earlier_cut = r->arm == EDGE_CART && r->direction == FROM_SP && r->delay == 440 &&
-                                         r->opening_goal == 0;
-                accu_timing_check(result, clocks, earlier_cut ? 221 : 218, earlier_cut ? 222 : 220);
-                accu_timing_check(result, clocks - access_clocks(idle), earlier_cut ? 2 : -2, earlier_cut ? 4 : 2);
+                /* One extra RSP slot and one extra Count of CPU runway
+                   center the write cut across the measured launch phases. */
+                const bool stretch_cut = r->arm == EDGE_CART && r->direction == FROM_SP &&
+                                         r->delay == EDGE_STRETCH_DELAY && r->opening_goal == EDGE_STRETCH_OPENING;
+                accu_timing_check(result, clocks, stretch_cut ? 221 : 218, stretch_cut ? 222 : 220);
+                accu_timing_check(result, clocks - access_clocks(idle), stretch_cut ? 2 : -2, stretch_cut ? 4 : 2);
             }
             if (r->arm >= EDGE_ALU) {
                 /* The marker runs at least five RSP scalar slots after
@@ -359,7 +362,7 @@ static void run(struct accu_result *result)
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 1, .profile = full, .expected = VISITS * OPENINGS * phase_count * cells,
+        .magic = MAGIC, .version = 2, .profile = full, .expected = VISITS * OPENINGS * phase_count * cells,
         .stride = sizeof(struct row), .elapsed = TICKS_READ(), .code = (uintptr_t)CODE,
         .access = (uintptr_t)CODE + 4 * (prs_access - prs_image), .entry = PRS_RSP_ENTRY,
         .ram = (uintptr_t)RAM & 0x7fffff, .local = PRS_RSP_DATA, .cart = 0xb0000000u,

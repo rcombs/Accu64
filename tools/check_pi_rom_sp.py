@@ -15,7 +15,10 @@ ARMS = ("alu", "cart", "sp-only", "marker-alu", "marker-cart")
 PHASES = (384, 1024)
 DELAYS = (240, 280, 304, 320, 352, 376, 400, 420, 432, 448, 464, 488)
 COMPACT = (0, 5, 8, 11)
-EDGE_DELAYS = (432, 440, 444, 448, 452, 456, 460, 464, 472)
+EDGE_DELAYS = {
+    1: (432, 440, 444, 448, 452, 456, 460, 464, 472),
+    2: (432, 441, 444, 448, 452, 456, 460, 464, 472),
+}
 COMPACT_EDGE = (1, 3)
 POLL_LIMIT = 128
 IRQ_TAIL = 32
@@ -26,9 +29,10 @@ def delta(later, earlier):
     return ((later - earlier + 0x80000000) & 0xffffffff) - 0x80000000
 
 
-def cells(profile):
+def cells(profile, version):
     delays = DELAYS if profile else tuple(DELAYS[i] for i in COMPACT)
-    edge = EDGE_DELAYS if profile else tuple(EDGE_DELAYS[i] for i in COMPACT_EDGE)
+    edge_delays = EDGE_DELAYS[version]
+    edge = edge_delays if profile else tuple(edge_delays[i] for i in COMPACT_EDGE)
     return (
         [(0, 0, arm) for arm in (0, 1)]
         + [(delay, direction, arm) for delay in delays for direction in (1, 2) for arm in range(3)]
@@ -48,13 +52,16 @@ def decode(raw):
     keys = ("magic version profile count expected stride flags elapsed code access entry ram local cart "
             "dma_bytes signature usb_status hardware_revision firmware_version firmware_revision").split()
     packet = dict(zip(keys, words[:len(keys)], strict=True))
+    version = packet["version"]
+    if version not in EDGE_DELAYS:
+        raise ValueError("Unexpected PRS1 version")
     profile = packet["profile"]
     if profile not in (0, 1) or (mailbox and mailbox["parameter"] != profile):
         raise ValueError("Unexpected PRS1 profile")
     phases = PHASES if profile else PHASES[:1]
-    schedule = [(phase, opening, *cell) for phase in phases for opening in (0, 1) for cell in cells(profile)]
-    if ((packet["magic"], packet["version"], packet["expected"], packet["stride"]) !=
-            (0x50525331, 1, len(schedule) * 2, ROW.size) or packet["count"] > packet["expected"]
+    schedule = [(phase, opening, *cell) for phase in phases for opening in (0, 1) for cell in cells(profile, version)]
+    if ((packet["magic"], packet["expected"], packet["stride"]) !=
+            (0x50525331, len(schedule) * 2, ROW.size) or packet["count"] > packet["expected"]
             or len(raw) != HEADER.size + packet["count"] * ROW.size):
         raise ValueError("Unexpected PRS1 layout or length")
     for index, name in enumerate(("saved", "before", "after", "restored")):

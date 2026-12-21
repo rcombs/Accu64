@@ -1400,7 +1400,9 @@ its inherited settings and the fixture performs no cartridge writes.
 Cleanup restores the PI cart-address latch, SP state and VI registers.
 The cart timing bands apply to the qualified SummerCart64 firmware and
 Domain 1 tuple. The compact matrix covers both CPU openings, the
-phase-sensitive 440-slot write cut, and the 448-slot return witnesses.
+441-slot write cut, and the 448-slot return witnesses. The 256-byte
+write at 441 RSP slots and a 260-Count CPU opening is checked for
+221–222 CPU clocks and a 2–4-clock increase over the parked cart arm.
 [Nintendo 64 Programming Manual, chapter 8](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro08/08-01.html)
 
 ```sh
