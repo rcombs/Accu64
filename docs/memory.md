@@ -2702,6 +2702,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pep1.z64 2507 1
 python3 -B tools/check_pi_mi_equal_period.py --rom pep1.z64 cold-a/mailbox.bin
 ```
 
+[Original-console qualification](qualification/memory.md#pep1-pi-and-mi-register-reads-at-a-matched-period).
+
 ## Remaining scope
 
 These probes cover CPU access costs and interference from each RCP bus

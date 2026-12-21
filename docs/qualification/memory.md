@@ -4479,6 +4479,54 @@ reproductions are in `Accu64Validation/runs/` under that digest. The
 addressed request SHA-256 is
 `724943d42c72f5bff44b09176140ff4b0bdeab4b96da28e04668d01f882bdda7`.
 
+## PEP1 PI and MI register reads at a matched period
+
+[PEP1 (#2507)](../memory.md#pep1-pi-and-mi-register-reads-at-a-matched-period)
+passed all 12 transfers on each of two independent direct SummerCart64
+NTSC Expansion Pak boots. Both boots yielded all 18 launch- and
+RI-matched comparisons. The WR_LEN and Cause PCs were `0x801ea17c`
+and `0x801ea44c`. The normal register-read PC was `0x801ea444`.
+Advancing the 44-slot MI read used `0x801ea43c`.
+
+| Arm | Measured period (Count) | Last spacing (Count) | Signed completion versus Cause (Count) |
+| --- | ---: | ---: | ---: |
+| PI_STATUS, 32 slots | 27.0040…27.0066 | 27 | +328…+581 |
+| MI_INTR, 42 slots | 26.2500 | 27 | −21…+25 |
+| MI_INTR, 44 slots | 27.0000 | 27 | −12…+35 |
+| MI_INTR, 44 slots, read advanced | 27.0000 | 27 | −39…+36 |
+| MI_INTR, 46 slots | 28.5000 | 29 | −16…+32 |
+
+The equal-period arms used 43,204–43,205 MI polls and 43,211–43,215
+PI polls. The PI bracket remained +310…+575 Count later than its
+matched MI controls. The two MI layouts agree within the retained
+brackets. This identifies a port-dependent delay at the measured
+cadence. The external brackets leave the internal request and return
+phases unresolved.
+
+The guest checks total elapsed Count against the programmed period
+bands scaled by each train's own iteration count. It scores the
+absolute Cause reference, each port's signed completion, and both
+128 KiB PI-minus-MI contrasts. Default qualified in 82.457 ms from
+USB dispatch to test end. Both four-visit compact runs passed, with
+all 16 original PBR1 full-profile visits passing between them.
+
+The rebuilt ares and Mupen trials both reproduce their archived
+PBR1 packets byte for byte. Mupen's rebuilt core matches the
+requested binary hash. The ares executable has a different hash
+from its archived build. Each retains all 12 functional visits and
+launch matches per new ROM. The ares trial reports −77…+99 Count for
+PI_STATUS and +233…+348 for normal 44-slot MI_INTR. The Mupen trial
+reports −23…+46 and −36…+40 Count, respectively. Both miss PEP1's
+in-ROM timing verdict.
+
+The forward and reverse ROM SHA-256 values are
+`309722871137adffaef07b6f8f50c441debe4ceba36e09b7c482c5d5ffa0a930`
+and `79b073a11ef2a786e1becba5203fc0532130c65394b18c97345f4cdedc26c308`.
+The forward hash identifies the `Accu64Validation/runs/` archive with
+the console and native packets, exact build identities, and signed
+comparisons. The addressed request SHA-256 is
+`e3b84f00975ba385a759432bf4f47de9edc0966734104408ebd0bafea6251e84`.
+
 ## DPA1 posted word admission after a dirty victim
 
 Two independent direct SummerCart64 boots of the NTSC Expansion
