@@ -32,6 +32,7 @@ static BOUNDARY_CODE void cleanup_crossing(void)
 {
     restore_copy_refresh();
     register_exception_handler(prior_copy_handler);
+    restore();
 }
 
 static unsigned crossing_sizes(unsigned gate)
@@ -64,6 +65,7 @@ static BOUNDARY_CODE void run_crossing_row(volatile struct crossing_row *trace, 
 {
     const bool paused = gate & CROSS_PAUSED;
     const unsigned span = bytes + TARGET_OFFSET, offset = offsets[layout];
+    const uint32_t settle_ticks = paused ? TICKS_FROM_US(2) : 0;
     uint8_t *const source = sources_buffer + offset, *const dest = target + TARGET_OFFSET;
     uint8_t *const victim = victims_buffer + offset;
     volatile struct short_row *const sample = &trace->sample;
@@ -93,9 +95,9 @@ static BOUNDARY_CODE void run_crossing_row(volatile struct crossing_row *trace, 
     if (paused) {
         *copy_ri = ri_before & ~CROSS_RI_ENABLE;
         fence();
+        const uint32_t settle = TICKS_READ();
+        while (TICKS_READ() - settle < settle_ticks) {}
     }
-    const uint32_t settle = TICKS_READ();
-    while (TICKS_READ() - settle < TICKS_FROM_US(2)) {}
     const uint32_t ri_during = *copy_ri;
     const bool run = !!(ri_during & CROSS_RI_ENABLE) == !paused &&
                      (int32_t)(launch - TICKS_READ()) > 0;

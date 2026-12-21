@@ -34,7 +34,7 @@ def decode(packet):
     if len(packet) < PREFIX.size:
         raise ValueError(f"Unexpected packet length {len(packet)}")
     magic, version, ready, failed, completed, tv, body, wrapper, target = PREFIX.unpack_from(packet)
-    if version not in (1, 2) or (magic, ready, tv, body, wrapper, target) != (b"ICI1", 1, 1, BODY, WRAPPER, TARGET):
+    if version not in (1, 2, 3) or (magic, ready, tv, body, wrapper, target) != (b"ICI1", 1, 1, BODY, WRAPPER, TARGET):
         raise ValueError("Unexpected header or I-cache placement")
     sweeps = (DISJOINT, FULL_SELF) if version == 1 else (DISJOINT, MATCHED_SELF, FULL_SELF)
     keys = tuple(product(range(2), range(2), sweeps, range(2), range(2)))
@@ -69,6 +69,8 @@ def decode(packet):
                          anchor=[anchor_lo, anchor_hi], launch=[delta(start, anchor_hi), delta(start, anchor_lo)],
                          cursor=cursor, timeout=timeout, guest=errors, before=before, after=after,
                          tag_errors=tag_errors)
+        if version >= 3 and not closed:
+            rows[key].update(beam=0, refresh=beam, anchor_kind="RI BANK")
     for key, sham in rows.items():
         if key[-1]:
             continue
@@ -81,7 +83,7 @@ def decode(packet):
     self_contrasts = [dict(visit=visit, closed=closed, valid=valid,
                            extra_self_cost=deltas[visit, closed, MATCHED_SELF, valid] -
                                            deltas[visit, closed, DISJOINT, valid])
-                      for visit, closed, valid in product(range(2), repeat=3)] if version == 2 else []
+                      for visit, closed, valid in product(range(2), repeat=3)] if version >= 2 else []
     return dict(sha256=sha256(packet).hexdigest(), version=version, completed=completed, failed=failed,
                 target=target, body=body, wrapper=wrapper, devices=device_snapshots, issues=issues,
                 rows=rows, pairs=pairs, self_contrasts=self_contrasts)

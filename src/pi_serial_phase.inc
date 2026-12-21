@@ -2,7 +2,7 @@
 enum {
     PHASE_REPEATS = 2, PHASE_LINES = 2, PHASE_OFFSETS = 3, PHASE_VISITS = 3,
     PHASE_CASES = PHASE_REPEATS * PHASE_LINES * PHASE_OFFSETS * VIDEO_MODES * 2 * PHASE_VISITS,
-    PHASE_DELAY = 512, PRIOR_LEAD = 80, PRIOR_PREPARE = 24576, TAP_FIRST = 35200, TAP_STEP = 96, TAP_COUNT = 32,
+    PHASE_DELAY = PIG_ISSUE_DELAY, PRIOR_LEAD = 80, PRIOR_PREPARE = 24576, TAP_FIRST = 35200, TAP_STEP = 96, TAP_COUNT = 32,
     LAST_SENTINEL = 0x2d7e2d7e, BAD_TAP = 128,
 };
 enum { PHASE_SHAM, PHASE_TAP, PHASE_DELIVERY, CAUSE_SHAM, CAUSE_WORD };
@@ -313,21 +313,21 @@ static bool phase_stage(struct phase_trial *t, bool queued)
     return true;
 }
 
-static bool phase_observe(struct phase_trial *t, bool queued, struct cause_trial_sample *cause)
+static void phase_arm(struct phase_trial *t)
+{
+    active = &t->block;
+    for (unsigned i = 0; i < 4; ++i)
+        accu_pi_irq_sample[i] = 0;
+    if (t->observer == PHASE_DELIVERY)
+        enable_delivery(&t->block);
+}
+
+static bool phase_complete(struct phase_trial *t, bool queued, struct cause_trial_sample *cause)
 {
     struct transfer *block = &t->block;
     const unsigned observer = t->observer, line = t->line, visible = t->visible;
     const volatile uint32_t *const last_word =
         UncachedAddr(destination + GUARD_WORDS + DEST_WORDS - 2);
-    active = block;
-    for (unsigned i = 0; i < 4; ++i)
-        accu_pi_irq_sample[i] = 0;
-    if (observer == PHASE_DELIVERY)
-        enable_delivery(block);
-    block->target = t->edge.hi + PHASE_DELAY;
-    phase_issue(t, block);
-    block->busy_status = pi[REG_STATUS];
-
     if ((block->busy_status & 15) != DMA_BUSY)
         block->failed |= BAD_ISSUE;
     if ((t->beam_before & 0x3fe) != line || (t->beam_after & 0x3fe) != line ||
@@ -404,6 +404,7 @@ static bool phase_measure(struct phase_trial *t, unsigned line, unsigned offset,
     /* Prime in the same field, early enough for payload verification and
      * sentinel preparation before the target line. */
     if (prior) {
+        prepare_buffer(destination);
         struct bracket edge;
         if (!phase_edge(line - PRIOR_LEAD, &edge)) {
             t->failed |= BAD_BEAM;
@@ -427,7 +428,11 @@ static bool phase_measure(struct phase_trial *t, unsigned line, unsigned offset,
         return false;
     }
 
-    return phase_observe(t, false, NULL);
+    phase_arm(t);
+    t->block.target = t->edge.hi + PHASE_DELAY;
+    phase_issue(t, &t->block);
+    t->block.busy_status = pi[REG_STATUS];
+    return phase_complete(t, false, NULL);
 }
 
 static void run_phase(void)

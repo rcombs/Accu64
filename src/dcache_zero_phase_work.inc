@@ -215,6 +215,14 @@ zero_phase_work:
     sw      $v1,MID_LINE($s1)
     sw      $a2,MID_HI($s1)
 #endif
+#ifdef ZERO_FIRST_STORE_COMPARE
+    /* Keep the VI edge witnesses in registers through the last store.
+     * Uncached report writes would use RDRAM during the launch aperture. */
+    sw      $s4,EDGE_LO($s1)
+    sw      $t6,EDGE_HI($s1)
+    sw      $s5,PREVIOUS($s1)
+    sw      $t7,CURRENT($s1)
+#endif
     sw      $t0,STORE_START($s1)
     sw      $t1,FIRST_EIGHT($s1)
     sw      $t2,STORE_END($s1)
@@ -262,7 +270,9 @@ zero_phase_work:
 .Lwarm_end:
     .end zero_phase_work
 #ifdef ZERO_FIRST_STORE_COMPARE
+#ifdef ZERO_FIRST_STORE_COMPARE_TIGHT
+    .org    zero_phase_work + OHC_TIGHT_BYTES, 0
+#else
     .org    zero_phase_work + OHC_CODE_BYTES, 0
-    .globl  accu_dcache_zero_overlong_end
-accu_dcache_zero_overlong_end:
+#endif
 #endif

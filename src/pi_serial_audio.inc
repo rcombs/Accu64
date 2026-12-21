@@ -1,7 +1,8 @@
 /* Offset-192 history on the same beam anchor and three observer paths. */
 enum {
     AUDIO_CASES = PHASE_REPEATS * PHASE_LINES * VIDEO_MODES * 2 * 2 * PHASE_VISITS,
-    AUDIO_OFFSET = 192, AUDIO_LEAD = 26, SHORT_DELAY = 1024, AUDIO_DELAY = 256,
+    AUDIO_OFFSET = 192, AUDIO_LEAD = 26, SHORT_DELAY = 864, AUDIO_DELAY = 256,
+    AUDIO_BEAM_LIMIT = 42000,
     AUDIO_RATE = 0x5f0, AUDIO_BITS = 15, AUDIO_A = 1024, AUDIO_B = 1088,
     SHORT_BUFFER_OFFSET = 0x40000, PCM_OFFSET = 0x44000, PCM_STRIDE = 0x800,
     BAD_AUDIO = 256,
@@ -12,6 +13,23 @@ struct fifo_sample {
     struct bracket time;
     uint32_t control, status_before, len, status_after, beam, mi;
 };
+
+struct audio_launch {
+    struct phase_issue_record offer;
+    struct bracket edge;
+    struct fifo_sample fifo;
+    uint32_t busy;
+};
+
+extern const uint32_t accu_pi_audio_launch[PIG_AUDIO_PHASE_BYTES / 4];
+typedef bool (*audio_launch_fn)(unsigned, uint32_t, struct audio_launch *, uint32_t);
+ACCU_SCRATCH_CHECK(pi_audio_phase_code, PIG_AUDIO_PHASE_BYTES, 32);
+ACCU_SCRATCH_BEFORE(pi_grant_stack, pi_audio_phase_code);
+_Static_assert(ACCU_SCRATCH_BASE + ACCU_pi_audio_phase_code_OFFSET == PIG_PHASE_ADDRESS &&
+               sizeof(struct audio_launch) <= PIG_LIVE_BYTES &&
+               offsetof(struct audio_launch, edge) == PIG_AUDIO_EDGE &&
+               offsetof(struct audio_launch, fifo) == PIG_AUDIO_FIFO &&
+               offsetof(struct audio_launch, busy) == PIG_AUDIO_BUSY, "PI audio launch ABI");
 
 struct audio_trial {
     struct phase_trial phase;
@@ -30,7 +48,8 @@ struct pi_audio_report {
 #define pcm_buffer (accu_scratch + PCM_OFFSET)
 _Static_assert(sizeof audio_report <= ACCU_probe_packet_BYTES, "PI audio packet scratch capacity");
 _Static_assert(sizeof(struct audio_trial) == 306 * 4, "PI audio trial wire layout");
-_Static_assert(sizeof destination + sizeof scanout + 512 < SHORT_BUFFER_OFFSET &&
+_Static_assert(sizeof destination + sizeof scanout + 512 <= ACCU_pi_audio_phase_code_OFFSET &&
+               ACCU_pi_audio_phase_code_OFFSET + PIG_AUDIO_PHASE_BYTES <= SHORT_BUFFER_OFFSET &&
                SHORT_BUFFER_OFFSET + sizeof destination <= PCM_OFFSET &&
                PCM_OFFSET + PCM_STRIDE * 2 < ACCU_PROBE_PACKET_OFFSET, "PI audio buffer layout");
 _Static_assert((PCM_OFFSET & 0x1fff) == 0 && AUDIO_A <= PCM_STRIDE && AUDIO_B <= PCM_STRIDE,
@@ -101,6 +120,35 @@ static bool short_prime(struct transfer *b)
     return !b->failed;
 }
 
+static bool audio_issue(struct audio_trial *t, unsigned line)
+{
+    struct audio_launch *const live = (void *)ACCU_SCRATCH(pi_grant_live);
+    struct phase_trial *const p = &t->phase;
+    struct transfer *const b = &p->block;
+    const uint32_t deadline = epoch + t->first_edge.hi + AUDIO_BEAM_LIMIT;
+    phase_arm(p);
+    if (!((audio_launch_fn)ACCU_SCRATCH(pi_audio_phase_code))(line, b->bytes - 1, live, deadline)) {
+        set_cpu_status(masked_sr);
+        active = NULL;
+        p->failed |= BAD_BEAM;
+        return false;
+    }
+    p->edge = (struct bracket){live->edge.lo - epoch, live->edge.hi - epoch};
+    p->beam_issue = (struct bracket){live->offer.beam_open - epoch, live->offer.beam_close - epoch};
+    p->beam_before = b->beam = live->offer.before;
+    p->beam_after = live->offer.after;
+    b->issue = (struct bracket){live->offer.issue.lo - epoch, live->offer.issue.hi - epoch};
+    b->target = p->edge.hi + PHASE_DELAY;
+    b->busy_status = live->busy;
+    struct fifo_sample *const second = &t->fifo[FIFO_SECOND];
+    *second = live->fifo;
+    second->time.lo -= epoch;
+    second->time.hi -= epoch;
+    if ((second->beam & 0x3fe) != line || second->time.lo < p->edge.hi || second->time.hi >= b->issue.lo)
+        p->failed |= BAD_BEAM;
+    return true;
+}
+
 static bool audio_measure(struct audio_trial *t, unsigned line, unsigned visible,
                           bool queued, bool prior, unsigned observer, struct cause_trial_sample *cause)
 {
@@ -153,15 +201,9 @@ static bool audio_measure(struct audio_trial *t, unsigned line, unsigned visible
             return false;
         }
     }
-    if (!phase_stage(p, queued))
+    if (!phase_stage(p, queued) || !audio_issue(t, line))
         return false;
-    phase_warm_issue();
-    if (!phase_edge(line, &p->edge)) {
-        p->failed |= BAD_BEAM;
-        return false;
-    }
-    sample_fifo(&t->fifo[FIFO_SECOND]);
-    if (!phase_observe(p, queued, cause))
+    if (!phase_complete(p, queued, cause))
         return false;
     sample_fifo(&t->fifo[FIFO_DONE]);
     for (unsigned i = 0; i < FIFO_SAMPLES; ++i)
@@ -188,7 +230,7 @@ static bool prepare_audio(void)
         report.failed |= BAD_SETUP;
         return false;
     }
-    phase_install_issue();
+    accu_install_code(ACCU_SCRATCH(pi_audio_phase_code), accu_pi_audio_launch, sizeof accu_pi_audio_launch);
     audio_report.prior_dest = PhysicalAddr(short_buffer + GUARD_WORDS);
     audio_report.pcm = PhysicalAddr(pcm_buffer);
     audio_report.rate = AUDIO_RATE;

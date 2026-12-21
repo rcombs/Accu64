@@ -129,3 +129,98 @@ accu_pi_phase_launch:
     jr      $ra
      sw     $v0,20($a2)
     .org accu_pi_phase_launch + PIG_PHASE_BYTES
+
+    .section .rodata.accu64.after_scopes.final.127.pi_audio_launch,"a",@progbits
+    .balign 32
+    .globl accu_pi_audio_launch
+accu_pi_audio_launch:
+    /* a0 = beam line, a1 = WR_LEN, a2 = witness, a3 = absolute deadline.
+       Save registers before warming. Retain the beam and FIFO witnesses
+       in registers until the offer and immediate status read complete. */
+    addiu   $sp,$sp,-32
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    li      $t0,PIG_PHASE_ADDRESS
+    addiu   $t1,$t0,.Laudio_launch_end-accu_pi_audio_launch
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    sync
+    lui     $t0,0xa440
+    addiu   $t1,$a0,-2
+2:  lw      $t4,16($t0)
+    mfc0    $s0,$9
+    andi    $t4,$t4,0x3fe
+    beq     $t4,$t1,3f
+     subu   $t3,$s0,$a3
+    bltz    $t3,2b
+     nop
+    b       8f
+     move   $v0,$zero
+3:  addiu   $t2,$s0,4096
+4:  mfc0    $t3,$9
+    lw      $t4,16($t0)
+    mfc0    $s1,$9
+    andi    $t4,$t4,0x3fe
+    beq     $t4,$a0,5f
+     subu   $a3,$s1,$t2
+    bltz    $a3,4b
+     move   $s0,$t3
+    b       8f
+     move   $v0,$zero
+5:  lui     $t1,0xa450
+    lui     $v1,0xa430
+    mfc0    $t2,$9
+    lw      $t3,8($t1)
+    lw      $t4,12($t1)
+    lw      $t5,4($t1)
+    lw      $t6,12($t1)
+    lw      $t7,16($t0)
+    lw      $t8,8($v1)
+    mfc0    $t9,$9
+    addiu   $a3,$s1,PIG_ISSUE_DELAY
+    lui     $t1,0xa460
+6:  mfc0    $a0,$9
+    nop
+    subu    $a0,$a0,$a3
+    bltz    $a0,6b
+     nop
+    mfc0    $s2,$9
+    lw      $s3,16($t0)
+    mfc0    $v1,$9
+    sw      $a1,12($t1)
+    sync
+    mfc0    $a3,$9
+    lw      $a1,16($t0)
+    mfc0    $v0,$9
+    lw      $t0,16($t1)
+    sw      $s2,0($a2)
+    sw      $s3,4($a2)
+    sw      $v1,8($a2)
+    sw      $a3,12($a2)
+    sw      $a1,16($a2)
+    sw      $v0,20($a2)
+    sw      $s0,PIG_AUDIO_EDGE($a2)
+    sw      $s1,PIG_AUDIO_EDGE+4($a2)
+    sw      $t2,PIG_AUDIO_FIFO($a2)
+    sw      $t9,PIG_AUDIO_FIFO+4($a2)
+    sw      $t3,PIG_AUDIO_FIFO+8($a2)
+    sw      $t4,PIG_AUDIO_FIFO+12($a2)
+    sw      $t5,PIG_AUDIO_FIFO+16($a2)
+    sw      $t6,PIG_AUDIO_FIFO+20($a2)
+    sw      $t7,PIG_AUDIO_FIFO+24($a2)
+    sw      $t8,PIG_AUDIO_FIFO+28($a2)
+    sw      $t0,PIG_AUDIO_BUSY($a2)
+    li      $v0,1
+8:  ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    jr      $ra
+     addiu  $sp,$sp,32
+    .balign 32
+.Laudio_launch_end:
+    .org accu_pi_audio_launch + PIG_AUDIO_PHASE_BYTES

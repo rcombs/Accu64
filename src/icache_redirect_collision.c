@@ -1,4 +1,5 @@
 #include "fault.h"
+#include "icache_bank_gate.inc"
 #include "icache_demand_locality_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
@@ -7,17 +8,20 @@
 #include "test_policy.h"
 
 #include <libdragon.h>
+#include <stddef.h>
 
 enum {
     ID = ACCU_ICACHE_REDIRECT_COLLISION, MAGIC = 0x49435231,
     COLLIDE = 0, REWARM, RELOCATE, MODES,
     VISITS = 8, ICACHE_BYTES = 0x4000,
-    BAD_DEVICE = 1, BAD_CODE = 2, BAD_EXECUTION = 4, BAD_TIMING = 8,
+    BAD_DEVICE = 1, BAD_CODE = 2, BAD_EXECUTION = 4, BAD_TIMING = 8, BAD_REFRESH = 16,
 };
 
 #define ICACHE_INDEX(slot) ((ACCU_SCRATCH_BASE + ACCU_##slot##_OFFSET) % ICACHE_BYTES)
 _Static_assert(ICACHE_INDEX(redirect_runner) + ACCU_redirect_runner_BYTES <= ICACHE_INDEX(redirect_body),
                "Runner and return path must stay outside the live target");
+_Static_assert(ACCU_SCRATCH_BASE + ACCU_redirect_runner_OFFSET == COLLISION_RUNNER,
+               "Runner prefill address must match the installed image");
 _Static_assert(ICACHE_INDEX(redirect_helper) == ICACHE_INDEX(redirect_body) + 0x40 &&
                ICACHE_INDEX(redirect_helper) + ACCU_redirect_helper_BYTES <=
                    ICACHE_INDEX(redirect_body) + ACCU_redirect_body_BYTES &&
@@ -30,9 +34,11 @@ _Static_assert(ICACHE_INDEX(redirect_relocated) >= ICACHE_INDEX(redirect_body) +
 extern const uint32_t icache_collision_body[], icache_collision_helper[], icache_collision_runner[];
 struct observation {
     uint32_t start, returned, synced, value, helper_lines;
+    uint32_t edge_lo, edge_hi, ri;
 };
 typedef void (*runner_fn)(uintptr_t, uintptr_t, unsigned, struct observation *);
-_Static_assert(sizeof(struct observation) == 20, "Collision runner ABI");
+_Static_assert(sizeof(struct observation) == 32 && offsetof(struct observation, ri) == 28,
+               "Collision runner ABI");
 
 struct device_state {
     uint32_t vi_control, beam, h_start, v_start, ai_control, ai_len, ai_status;
@@ -46,7 +52,7 @@ struct collision_report {
     struct observation visits[VISITS][MODES];
 };
 #define report (*(struct collision_report *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof report == 640 && sizeof report <= ACCU_probe_packet_BYTES, "Collision packet layout");
+_Static_assert(sizeof report == 928 && sizeof report <= ACCU_probe_packet_BYTES, "Collision packet layout");
 
 static struct device_state devices(void)
 {
@@ -101,6 +107,13 @@ static void score(void)
         for (unsigned mode = 0; mode < MODES; ++mode) {
             const struct observation *const row = &report.visits[visit][mode];
             const uint32_t duration = row->returned - row->start;
+            const uint32_t width = row->edge_hi - row->edge_lo;
+            const uint32_t age = row->start - row->edge_hi;
+            if (!(row->ri & ICACHE_BANK_ENABLED) || !width || width > 128 ||
+                    age < ICACHE_BANK_SETTLE || age > 256) {
+                report.failed |= BAD_REFRESH;
+                continue;
+            }
             if (row->value != ((COLLISION_STEPS * 4) ^ 0x3c59) ||
                 row->helper_lines != 8 || row->synced - row->returned > 32)
                 report.failed |= BAD_EXECUTION;
@@ -119,7 +132,7 @@ static void __attribute__((noipa)) test(struct accu_result *result)
         return;
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
-    report.version = 1;
+    report.version = 2;
     report.tv = get_tv_type();
     report.body = (uintptr_t)ACCU_SCRATCH(redirect_body);
     report.helper = (uintptr_t)ACCU_SCRATCH(redirect_helper);
@@ -150,7 +163,7 @@ static void __attribute__((noipa)) test(struct accu_result *result)
     const runner_fn run = (runner_fn)(uintptr_t)report.runner;
     /* Exercise the return path and the colliding helper before the first
      * scored call. The runner reinstalls all target tags on every call. */
-    struct observation prepared;
+    struct observation prepared = {0};
     run(report.body, report.helper, true, &prepared);
     if (prepared.value != ((COLLISION_STEPS * 4) ^ 0x3c59) || prepared.helper_lines != 8)
         report.failed |= BAD_EXECUTION;

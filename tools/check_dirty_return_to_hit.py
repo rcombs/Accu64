@@ -37,17 +37,21 @@ def decode(data):
         raise ValueError("Truncated DHR1 header")
     magic, *words = HEADER.unpack_from(data)
     p = dict(zip(HEADER_KEYS, words[:17], strict=True))
-    if (magic, p["version"], p["stride"], p["count"]) != (b"DHR1", 1, ROW.size, 4 * len(CASES)):
+    if (magic, p["stride"], p["count"]) != (b"DHR1", ROW.size, 4 * len(CASES)) or p["version"] not in (1, 2, 3):
         raise ValueError("Unsupported DHR1 layout")
-    if p["complete"] > p["count"] or len(data) != HEADER.size + p["complete"] * ROW.size:
+    header_size = HEADER.size + (4 if p["version"] >= 2 else 0)
+    if p["complete"] > p["count"] or len(data) != header_size + p["complete"] * ROW.size:
         raise ValueError("Invalid DHR1 packet size")
     p.update(magic="DHR1", sha256=sha256(data).hexdigest(), video=words[17:], mailbox=info, rows=[])
-    for i, w in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    if p["version"] >= 2:
+        p["phase_origin"] = int.from_bytes(data[HEADER.size:header_size], "big")
+    for i, w in enumerate(ROW.iter_unpack(data[header_size:])):
         visit, cell, line, phase, state, op, gap, flags, clocks, first = w[:10]
         order, index = divmod(i, 2 * len(CASES))
         expected_cell, expected_phase = divmod(2 * len(CASES) - 1 - index if order else index, 2)
         observed = (visit, cell, line, phase, op, gap, state)
-        if observed != (order, expected_cell, 60 + 4 * (index % 76), expected_phase, *CASES[expected_cell]):
+        expected_line = 0 if p["version"] == 3 else 60 + 4 * (index % 76)
+        if observed != (order, expected_cell, expected_line, expected_phase, *CASES[expected_cell]):
             raise ValueError(f"Unexpected DHR1 visit {i}")
         stamp, first_stamp, edge = w[16:22], w[22:25], w[26:28]
         p["rows"].append(dict(i=i, visit=visit, cell=cell, line=line, phase=phase, op=OPS[op], gap=gap,
@@ -57,6 +61,8 @@ def decode(data):
                               d_post=w[40:42], i_pre=w[42:47], i_post=w[47:52],
                               opening=[elapsed(stamp[2], e) for e in reversed(edge)],
                               drain_count=elapsed(w[25], stamp[5])))
+        if p["version"] == 3:
+            p["rows"][-1]["refresh_samples"] = p["rows"][-1].pop("beam")
     return p
 
 
@@ -65,7 +71,8 @@ def check(p):
     if p["flags"] or p["count"] != p["complete"] or flagged:
         raise ValueError(f"Invalid DHR1 run {p['complete']}/{p['count']}, flags {p['flags']:#x}, rows {flagged[:12]}")
     v = p["video"]
-    if (v[0], v[2], v[9], v[10]) != (0x13016, 320, 0, 0x002501ff) or p["before"] or p["after"]:
+    video = (0, 320, 0, 0x03ff0000) if p["version"] == 3 else (0x13016, 320, 0, 0x002501ff)
+    if (v[0], v[2], v[9], v[10]) != video or p["before"] or p["after"]:
         raise ValueError("Invalid closed-H_START setup or unsettled device")
     geometry = tuple(p[k] for k in ("code", "body", "close", "demand", "victim", "hit", "primer"))
     if geometry != (0x801a6000, 0x801a6300, 0x801a6338, 0x801bc200, 0x801be200, 0x801bc210, 0x801bc700):
@@ -74,9 +81,15 @@ def check(p):
         raise ValueError("DHR1 ran outside the guarded test stack")
     for r in p["rows"]:
         s = r["stamp"]
-        if (phase_cycles(s) != r["clocks"] or (2 * (s[2] % 3) + elapsed(s[1], s[0]) - 1) % 6 != r["phase"]
+        wrap = 2 * (s[2] < p.get("phase_origin", 0))
+        if (phase_cycles(s) != r["clocks"] or (2 * (s[2] % 3) + elapsed(s[1], s[0]) - 1 + wrap) % 6 != r["phase"]
                 or (r["op"] == "first" and phase_cycles((*s[:3], *r["first_stamp"])) != r["first"])):
             raise ValueError(f"Inconsistent Count half or timing at row {r['i']}")
+        if p["version"] == 3:
+            before, edge, after = r["refresh_samples"]
+            if (before ^ edge != 0x10000 or edge & 0x30000 != 0x30000 or (edge ^ after) & ~0x10000
+                    or elapsed(r["edge"][1], r["edge"][0]) > 128 or not 512 <= r["opening"][0] <= 582):
+                raise ValueError(f"Invalid refresh aperture at row {r['i']}")
 
 
 def comparisons(rows):

@@ -27,7 +27,7 @@
     .endr
     .endm
 
-    .macro rht_worker name,end,pre=0,phased=0,replacement=0
+    .macro rht_worker name,end,pre=0,phased=0,replacement=0,refresh=0
     .balign 32
     .globl \name, \end
 \name:
@@ -80,6 +80,10 @@
     itags   RHT_IPRE
     sync
 
+    .if \refresh
+    b       .Ldhr_refresh\@
+     lw     $s2,RHT_PRIME+8($a1)
+    .else
     /* Identify one fresh adjacent-line edge. Keep the two Count
        brackets in registers until after the final timed stamp. */
     lw      $t0,RHT_LINE($a1)
@@ -123,6 +127,7 @@
     sw      $t4,RHT_BEAM+4($a1)
     addiu   $t0,$s4,RHT_EDGE_AGE-RHT_PRIME_LEAD
     .endif
+    .endif
 .Lrht_prime_gate\@:
 3:  mfc0    $t3,$9
     subu    $t3,$t3,$t0
@@ -132,7 +137,9 @@
     mfc0    $s6,$9
     lw      $fp,0($t4)
     mfc0    $s7,$9
+    .if !\refresh
     move    $s2,$zero
+    .endif
     move    $s1,$zero
     move    $s0,$zero
 
@@ -152,15 +159,25 @@
     li      $t9,LRS_CODE+LRS_PAD_OFF+20
     accu_count_phase_jump
     .else
+    .if \refresh
+    addiu   $t8,$s4,RHT_REFRESH_AGE
+    .else
     addiu   $t8,$s4,RHT_EDGE_AGE
+    .endif
 4:  mfc0    $t3,$9
     subu    $t3,$t3,$t8
     bltz    $t3,4b
      nop
+    .if \refresh
+    /* A late origin refill would disturb the prepared RDRAM page. */
+    move    $t8,$s2
+    move    $s2,$zero
+    .else
     /* Reuse the sentinel already in t0. Read the caller's Count
        origin from the primer output slot before the phase gate. */
     lw      $t8,RHT_PRIME+8($a1)
     nop
+    .endif
     li      $t9,LRS_CODE+LRS_PAD_OFF+20
     accu_count_phase_jump $t8
     .endif
@@ -226,7 +243,11 @@
     sw      $t1,RHT_VALUES+4($a1)
     sw      $t2,RHT_VALUES+8($a1)
     sw      $t3,RHT_VALUES+12($a1)
+    .if \refresh
+    lui     $t3,0xa470
+    .else
     lui     $t3,0xa440
+    .endif
     lw      $t4,16($t3)
     sw      $t4,RHT_BEAM+8($a1)
     rht_dtags RHT_DPOST
@@ -254,6 +275,34 @@
     ld      $fp,RHT_SAVE_REGS+64($a1)
     jr      $ra
      nop
+    .if \refresh
+.Ldhr_refresh\@:
+    lui     $t2,0xa470
+    lw      $t1,16($t2)
+    mfc0    $t7,$9
+    li      $t8,RHT_WAIT_LIMIT
+    lui     $t9,1
+10: mfc0    $t3,$9
+    lw      $t4,16($t2)
+    mfc0    $t5,$9
+    xor     $t6,$t1,$t4
+    bne     $t6,$t9,11f
+     and    $t6,$t4,$t9
+    bnez    $t6,12f
+     nop
+11: subu    $t6,$t5,$t7
+    sltu    $t6,$t6,$t8
+    bnez    $t6,10b
+     move   $t1,$t4
+    b       .Lrht_fail\@
+     nop
+12: move    $s3,$t3
+    move    $s4,$t5
+    move    $s5,$t1
+    sw      $t4,RHT_BEAM+4($a1)
+    b       .Lrht_prime_gate\@
+     addiu  $t0,$s4,RHT_REFRESH_AGE-RHT_PRIME_LEAD
+    .endif
     .if \pre
 .Lrpb_pre\@:
     /* Both arms warm the cached sham before waiting. Keep the line
@@ -315,5 +364,6 @@
     rht_worker rht_image,rht_end
     rht_worker rpb_image,rpb_end,1,1
     rht_worker rht_epoch_image,rht_epoch_end,0,1
-    rht_worker rfw_image,rfw_end,0,1,1
+    rht_worker rfw_image,rfw_end,0,1,1,1
+    rht_worker dhr_image,dhr_end,0,1,0,1
     .set pop

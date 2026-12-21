@@ -10,6 +10,7 @@
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
+#include "pi_serial_observer_layout.h"
 #include "fault.h"
 
 #include <libdragon.h>
@@ -21,6 +22,7 @@ enum {
     LINE = 192, FIRST = 24000, STEP = 120000, ISSUE_PHASE_DELAY = 24, LIMIT = 100000,
     WIDTH = 320, HEIGHT = 240, VI_REGS = 14,
     VI_CONTROL = 0x13016, VI_VISIBLE = 0x006c02ec,
+    VI_BLANK_VERTICAL = 0x03ff0000, VI_VISIBLE_VERTICAL = 0x002501ff,
     DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8, PI_ACK = 2,
     MI_PI = 0x10, CAUSE_IP2 = 0x400,
     BAD_SETUP = 1, BAD_BEAM = 2, BAD_ISSUE = 4, BAD_IRQ = 8,
@@ -46,6 +48,25 @@ static _Alignas(512) uint16_t destination[DEST_WORDS + 2 * GUARD_WORDS] FIXTURE_
 static _Alignas(128) uint16_t scanout[WIDTH * HEIGHT] FIXTURE_BUFFER(PROBE_WORKSPACE);
 
 struct bracket { uint32_t lo, hi; };
+struct serial_observation {
+    uint32_t beam;
+    struct bracket issue;
+    uint32_t busy;
+    struct bracket irq;
+    uint32_t mi, status, cause;
+};
+_Static_assert(sizeof(struct serial_observation) == PI_SERIAL_OBS_RECORD_BYTES &&
+               offsetof(struct serial_observation, beam) == PI_SERIAL_OBS_BEAM &&
+               offsetof(struct serial_observation, issue) == PI_SERIAL_OBS_ISSUE &&
+               offsetof(struct serial_observation, busy) == PI_SERIAL_OBS_BUSY &&
+               offsetof(struct serial_observation, irq) == PI_SERIAL_OBS_IRQ &&
+               offsetof(struct serial_observation, mi) == PI_SERIAL_OBS_MI &&
+               offsetof(struct serial_observation, status) == PI_SERIAL_OBS_STATUS &&
+               offsetof(struct serial_observation, cause) == PI_SERIAL_OBS_CAUSE &&
+               PI_SERIAL_OBSERVER_BYTES <= ACCU_pi_grant_code_BYTES &&
+               PI_SERIAL_OBS_RECORD_BYTES <= ACCU_pi_grant_live_BYTES, "PI serial observer layout");
+ACCU_SCRATCH_BEFORE(pi_grant_code, pi_grant_live);
+extern const uint32_t accu_pi_serial_observer[PI_SERIAL_OBSERVER_BYTES / 4];
 struct transfer {
     uint32_t failed, bytes, cart, beam, target;
     struct bracket issue, raw;
@@ -254,10 +275,15 @@ static bool settle_video(struct trial *t)
     if (!wait_line(522))
         return false;
     t->setup_beam = vi[4];
+    vi[9] = 0;
+    vi[10] = VI_BLANK_VERTICAL;
+    sync_bus();
+    if (!wait_line(0) || !wait_line(522))
+        return false;
+    vi[10] = VI_VISIBLE_VERTICAL;
     vi[9] = t->video ? VI_VISIBLE : 0;
     sync_bus();
-    if (!wait_line(0) || !wait_line(522) || !wait_line(LINE - 2) ||
-        !accu_pi_line_epoch(LINE, TICKS_FROM_MS(40), &epoch))
+    if (!wait_line(LINE - 2) || !accu_pi_line_epoch(LINE, TICKS_FROM_MS(40), &epoch))
         return false;
     /* The final VI sample and epoch precede any cached store or return.
      * A wait_line() caller can reload an evicted return address before a
@@ -321,7 +347,6 @@ static void watch_raw(struct transfer *block)
 
 static bool transfer(struct transfer *block, bool gated)
 {
-    prepare_buffer(destination);
     if (!wait_pi_idle())
         goto bad_setup;
     block->start_status = pi[REG_STATUS];
@@ -335,29 +360,31 @@ static bool transfer(struct transfer *block, bool gated)
     if (!gated)
         enable_delivery(block);
 
-    /* Keep the launch schedule in registers across the WR_LEN write so
-     * cache conflicts between the clock epoch and live packet cannot
-     * change the launch or the width of its timing bracket. */
+    struct serial_observation *const live = (void *)ACCU_SCRATCH(pi_grant_live);
+    *live = (struct serial_observation){0};
+    typedef bool (*observe)(uint32_t, uint32_t, struct serial_observation *, uint32_t);
+    const observe sample = (observe)ACCU_SCRATCH(pi_grant_code);
     const uint32_t start = epoch;
-    const uint32_t target = block->target;
-    const uint32_t length = block->bytes - 1;
-    /* Preserve the qualified launch phase after removing cache accesses
-     * from the timing bracket. */
-    const uint32_t launch = target + ISSUE_PHASE_DELAY;
-    while (TICKS_READ() - start < launch) {}
-    const uint32_t beam = vi[4];
-    const uint32_t lo = TICKS_READ() - start;
-    pi[REG_WR_LEN] = length;
-    sync_bus();
-    const uint32_t hi = TICKS_READ() - start;
-    block->beam = beam;
-    block->issue = (struct bracket){lo, hi};
-    block->busy_status = pi[REG_STATUS];
+    if (!sample(start + block->target + ISSUE_PHASE_DELAY, block->bytes - 1, live, gated ? LIMIT : 0)) {
+        set_cpu_status(masked_sr);
+        active = NULL;
+        block->failed |= BAD_ISSUE;
+        return false;
+    }
+    block->beam = live->beam;
+    block->issue = (struct bracket){live->issue.lo - start, live->issue.hi - start};
+    block->busy_status = live->busy;
     if ((block->busy_status & 15) != DMA_BUSY || block->issue.hi > block->target + 256)
         block->failed |= BAD_ISSUE;
 
     if (gated) {
-        watch_raw(block);
+        if (live->mi & MI_PI)
+            block->raw = (struct bracket){live->irq.lo - start, live->irq.hi - start};
+        block->raw_mi = live->mi;
+        block->raw_status = live->status;
+        block->raw_cause = live->cause;
+        if ((block->raw_status & 15) != PI_IRQ)
+            block->failed |= BAD_IRQ;
         enable_delivery(block);
     }
     const volatile struct transfer *const token = block;
@@ -406,6 +433,7 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
         t->failed = BAD_SETUP;
         return false;
     }
+    prepare_buffer(destination);
     if (!settle_video(t)) {
         t->failed = BAD_BEAM;
         return false;
@@ -413,6 +441,8 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
     uint32_t cart = report.source_base + offsets[align];
     for (unsigned i = 0; i < BLOCKS; ++i) {
         struct transfer *block = &t->blocks[i];
+        if (i)
+            prepare_buffer(destination);
         block->bytes = lengths[i];
         block->cart = cart;
         block->target = FIRST + i * STEP;
@@ -577,6 +607,8 @@ static void test(struct accu_result *result)
     }
     unexpected = 0;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+    if (accu_pi_serial_profile == PI_SERIAL_DEFAULT || accu_pi_serial_profile == PI_SERIAL_PHASE)
+        accu_install_code(ACCU_SCRATCH(pi_grant_code), accu_pi_serial_observer, sizeof accu_pi_serial_observer);
     const size_t bytes = accu_pi_serial_profile == PI_SERIAL_LENGTHS ? sizeof grant_report :
         accu_pi_serial_profile == PI_SERIAL_CAUSE ? sizeof cause_report :
         accu_pi_serial_profile == PI_SERIAL_AUDIO ? sizeof audio_report :

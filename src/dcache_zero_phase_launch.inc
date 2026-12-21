@@ -13,14 +13,14 @@
     beqz    $t1,.Lcompare_arm
      nop
 #else
-#ifdef ZERO_FIRST_STORE
+#ifdef ZERO_PHASE_BEAM_ARGUMENTS
     xor     $t1,$t1,$a2
 #else
     xori    $t1,$t1,HALF_LINE
 #endif
     bnez    $t1,.Lnext
      andi   $t1,$s5,0x3fe
-#ifdef ZERO_FIRST_STORE
+#ifdef ZERO_PHASE_BEAM_ARGUMENTS
     xor     $t1,$t1,$a3
 #else
     xori    $t1,$t1,HALF_LINE-2
@@ -47,6 +47,23 @@
      li     $v0,1
     mfc0    $s4,$9
 .Lcompare_poll:
+#ifdef ZERO_FIRST_STORE_COMPARE_TIGHT
+    /* Sample Count on both sides of Cause. Check the budget after
+     * a short group so it does not extend each observation bracket. */
+    .rept   4
+    mfc0    $t4,$9
+    mfc0    $t1,$13
+    mfc0    $t5,$9
+    andi    $t1,$t1,0x400
+    bnez    $t1,.Ledge
+     nop
+    move    $s4,$t4
+    .endr
+    subu    $t1,$t4,$t0
+    sltu    $t1,$t1,$t9
+    bnez    $t1,.Lcompare_poll
+     nop
+#else
     mfc0    $t4,$9
     mfc0    $t1,$13
     andi    $t1,$t1,0x400
@@ -55,16 +72,21 @@
     sltu    $t1,$t1,$t9
     bnez    $t1,.Lcompare_poll
      move   $s4,$t4
+#endif
     b       .Lreturn
      li     $v0,1
 #endif
 .Ledge:
+#ifndef ZERO_FIRST_STORE_COMPARE_TIGHT
     mfc0    $t5,$9
-#ifdef ZERO_FIRST_STORE_COMPARE
-    lw      $v1,16($s2)
 #endif
+#ifdef ZERO_FIRST_STORE_COMPARE
+    move    $t6,$t5
+    lw      $t7,16($s2)
+#else
     sw      $s4,EDGE_LO($s1)
     sw      $t5,EDGE_HI($s1)
     sw      $s5,PREVIOUS($s1)
     sw      $v1,CURRENT($s1)
+#endif
     addu    $t5,$t5,$s3

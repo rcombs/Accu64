@@ -1,4 +1,5 @@
 #include "icache_index_timing_layout.h"
+#include "icache_bank_gate.inc"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_vi.h"
@@ -105,12 +106,14 @@ static unsigned score_arm(const volatile struct arm *r, bool closed, unsigned sw
     const uint32_t body_age = r->start - r->anchor_hi;
     const unsigned cursor = IC_INDEX_LINES - (sweep == MATCHED_SELF);
     const uint32_t anchor_width = r->anchor_hi - r->anchor_lo;
-    /* The uncached wrapper timestamps the previous and current VI reads.
-       Its full beam bracket includes an uncached polling iteration. */
-    const bool beam_ok = closed ? (r->beam & 0x3fe) == IC_INDEX_ANCHOR_LINE &&
-                                  anchor_width && anchor_width <= 288 : !anchor_width;
+    /* The uncached wrapper brackets successive VI reads with scanout
+       enabled, or an RI BANK transition with VI stopped. */
+    const bool anchor_ok = anchor_width && anchor_width <= 288 &&
+        (closed ? (r->beam & 0x3fe) == IC_INDEX_ANCHOR_LINE && body_age && body_age <= 160 :
+                  (r->beam & ICACHE_BANK_ENABLED) &&
+                  body_age >= ICACHE_BANK_SETTLE && body_age <= 512);
     if (r->timeout || r->cursor != IC_INDEX_TARGET + cursor * IC_INDEX_LINE ||
-            !beam_ok || !body_age || body_age > 160)
+            !anchor_ok)
         errors |= BAD_APERTURE;
     if (r->timeout)
         return errors;
@@ -170,7 +173,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback_invalidate(&report, sizeof report);
     volatile struct packet *const p = UncachedAddr(&report);
     p->magic = MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->tv = get_tv_type();
     p->target = IC_INDEX_TARGET;
     p->body = IC_INDEX_CODE;

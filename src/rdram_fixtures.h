@@ -50,6 +50,7 @@
 #include "rdp_isolated_fill_layout.h"
 #include "rdp_terminal_burst_layout.h"
 #include "rdp_dense_fill_layout.h"
+#include "kseg1_dwell.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -213,6 +214,8 @@ enum {
     ACCU_pi_grant_live_OFFSET = 0x29400, ACCU_pi_grant_live_BYTES = PIG_LIVE_BYTES,
     ACCU_pi_grant_stack_OFFSET = 0x2af00, ACCU_pi_grant_stack_BYTES = PIG_STACK_BYTES,
     ACCU_pi_phase_code_OFFSET = 0x2bf00, ACCU_pi_phase_code_BYTES = PIG_PHASE_BYTES,
+    ACCU_pi_audio_phase_code_OFFSET = ACCU_pi_phase_code_OFFSET,
+    ACCU_pi_audio_phase_code_BYTES = PIG_AUDIO_PHASE_BYTES,
     ACCU_ai_divider_code_OFFSET = 0x8000, ACCU_ai_divider_code_BYTES = 0x200,
     ACCU_ai_first_code_OFFSET = ACCU_ai_divider_code_OFFSET, ACCU_ai_first_code_BYTES = AFD_CODE_BYTES,
     ACCU_ai_write_order_code_OFFSET = ACCU_ai_first_code_OFFSET, ACCU_ai_write_order_code_BYTES = AWO_CODE_BYTES,
@@ -222,6 +225,8 @@ enum {
     ACCU_ai_admission_ack_OFFSET = 0xa500, ACCU_ai_admission_ack_BYTES = AIP_ACK_BYTES,
     ACCU_rdp_0e_code_OFFSET = 0x8000, ACCU_rdp_0e_code_BYTES = 0x400,
     ACCU_rdp_0e_plan_OFFSET = 0x8400, ACCU_rdp_0e_plan_BYTES = 0x80,
+    ACCU_kseg1_dwell_code_OFFSET = 0x8000, ACCU_kseg1_dwell_code_BYTES = DWELL_CODE_BYTES,
+    ACCU_kseg1_dwell_sample_OFFSET = 0x8400, ACCU_kseg1_dwell_sample_BYTES = DWELL_SAMPLE_BYTES,
     ACCU_rdp_stagger_plan_OFFSET = 0x8500, ACCU_rdp_stagger_plan_BYTES = 0x450,
     ACCU_rdp_vi_transition_code_OFFSET = 0x8000, ACCU_rdp_vi_transition_code_BYTES = 0x800,
     ACCU_rdp_vi_transition_plan_OFFSET = 0x8800, ACCU_rdp_vi_transition_plan_BYTES = 0x100,

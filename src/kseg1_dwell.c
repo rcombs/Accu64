@@ -3,6 +3,7 @@
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
+#include "scratch_code.h"
 
 #include <libdragon.h>
 
@@ -44,9 +45,12 @@ _Static_assert(sizeof(struct sample) == DWELL_SAMPLE_BYTES &&
                offsetof(struct sample, ri_after) == DWELL_RI_AFTER, "Dwell assembly layout");
 _Static_assert(sizeof(struct row) == 96 && sizeof(struct packet) == 6996, "Dwell wire layout");
 _Static_assert(sizeof(struct packet) <= ACCU_probe_packet_BYTES, "Dwell export fits scratch");
-extern void accu_kseg1_dwell_warm(void);
-extern void accu_kseg1_dwell_prime(const volatile uint32_t *, uint32_t, volatile struct sample *);
-extern void accu_kseg1_dwell_sample(const volatile uint32_t *, volatile struct sample *);
+ACCU_SCRATCH_CHECK(kseg1_dwell_code, DWELL_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(kseg1_dwell_sample, DWELL_SAMPLE_BYTES, 16);
+ACCU_SCRATCH_BEFORE(kseg1_dwell_code, kseg1_dwell_sample);
+typedef bool (*dwell_program)(const volatile uint32_t *, uint32_t,
+                             struct sample *, const volatile uint32_t *);
+extern const uint32_t accu_kseg1_dwell_image[];
 
 static struct aperture aperture(void)
 {
@@ -115,7 +119,10 @@ void accu_kseg1_dwell(struct accu_result *result, uint32_t *target, uint32_t *sa
     }
     if (!accu_refresh_begin(result))
         return;
-    volatile const uint32_t *const ri = (void *)0xa4700010;
+    void *const entry = (void *)ACCU_SCRATCH(kseg1_dwell_code);
+    struct sample *const live = (void *)ACCU_SCRATCH(kseg1_dwell_sample);
+    const dwell_program measure = (dwell_program)entry;
+    accu_install_code(entry, accu_kseg1_dwell_image, ACCU_kseg1_dwell_code_BYTES);
 
     memset(&capture, 0, sizeof capture);
     data_cache_hit_writeback_invalidate(&capture, sizeof capture);
@@ -150,30 +157,16 @@ void accu_kseg1_dwell(struct accu_result *result, uint32_t *target, uint32_t *sa
             r->sequence = visit * ARMS + step + 1;
             r->requested = dwells[arm / (PAGES * MODES)];
             r->prime = PhysicalAddr(words[page + 1]);
-            r->s.pause = arm % MODES;
+            live->pause = arm % MODES;
             r->before = aperture();
-            accu_kseg1_dwell_warm();
-            /* Leave room for the common refresh-edge aperture at issue. */
-            accu_kseg1_dwell_prime(words[page + 1], r->requested - 1024, &r->s);
-            r->s.ri_before = *ri;
-            if (!accu_refresh_dwell_window(result, !r->s.pause)) {
+            /* Leave room for the refresh-edge aperture at issue. */
+            if (!measure(words[page + 1], r->requested - 1024, live, words[0])) {
                 accu_refresh_fault();
                 p->failed |= BAD_REFRESH;
                 goto finished;
             }
-            const uint32_t gate_start = accu_refresh_window_start();
-            accu_kseg1_dwell_sample(words[0], &r->s);
-            const uint32_t during = *ri;
-            const bool restored = accu_refresh_resume(result);
-            r->s.gate_end = TICKS_READ();
-            r->s.gate_start = gate_start;
-            r->s.ri_during = during;
-            r->s.ri_after = *ri;
-            if (!restored) {
-                p->failed |= BAD_REFRESH;
-                goto finished;
-            }
             r->after = aperture();
+            r->s = *live;
             unsigned errors = check(r, tags[page + 1]);
             for (unsigned line = 0; line < sizeof words / sizeof *words; ++line)
                 for (unsigned i = 0; i < WORDS_PER_LINE; ++i)

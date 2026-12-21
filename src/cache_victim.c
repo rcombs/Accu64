@@ -1,5 +1,6 @@
 #include "test_policy.h"
 #include "probe_capture.h"
+#include "probe_devices.h"
 #include "cache_victim.h"
 #include "device_overlap.h"
 #include "memory_map.h"
@@ -57,6 +58,20 @@ bool accu_cache_probe_claim_vi_irq(struct accu_result *result)
     return true;
 }
 
+static void restore_with_sp(void)
+{
+    accu_probe_restore_sp_video();
+    restore();
+}
+
+bool accu_cache_probe_claim_vi_irq_sp(struct accu_result *result)
+{
+    if (!accu_cache_probe_claim_vi_irq(result) || !accu_probe_claim_sp_video(result))
+        return false;
+    accu_on_cleanup(restore_with_sp);
+    return true;
+}
+
 void accu_cache_sustain(struct accu_result *);
 
 __attribute__((section(".text.accu64.after_timing.cache_refill_dispatch")))
@@ -97,6 +112,8 @@ ACCU_TEST_TABLE(accu_cache_victim_tests) = {
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 3, "cpu.dcache-victim-phase", accu_cache_phase, .flags = ACCU_TEST_QUIET),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 4, "cpu.dcache-victim-admission", accu_cache_admission, .flags = ACCU_TEST_QUIET),
     ACCU_ON_DEMAND(CACHE_VICTIM_FIRST + 5, "cpu.dcache-victim-history", accu_cache_history, .flags = ACCU_TEST_QUIET),
-    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", cache_short_profile, .on_demand = true, .expansion = true, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1362},
+    {CACHE_VICTIM_SHORT, "cpu.dcache-short-refill-history", cache_short_profile,
+     .on_demand = true, .expansion = true, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_meta_1362},
     {0},
 };

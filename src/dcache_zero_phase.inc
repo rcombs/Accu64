@@ -202,14 +202,16 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485335, OVERLONG_COMPACT_MAGIC = 0x4f484339 }; /* OHS5 / OHC9 */
+enum { OVERLONG_MAGIC = 0x4f485343, OVERLONG_COMPACT_MAGIC = 0x4f484341 }; /* OHSC / OHCA */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
-enum { OVERLONG_GATE = 3, LATE_FIRST = 9, LATE_LAST = 16, ONSET_LATE = 3 };
+enum { OVERLONG_GATE = 3, LATE_BUSY_AGE = 1005, LATE_FIRST = 9, LATE_BUSY = 27, LATE_LAST = 34, ONSET_LATE = 3 };
 static const uint32_t overlong_delays[] = {
     152, 232, 312, 392, 472, 592, 672, 832, 952,
-    [LATE_FIRST] = 984, 988, 992, 996, 1000, 1004, 1008, [LATE_LAST] = 1012,
+    [LATE_FIRST] = 984, 988, 989, 990, 991, 992, 993, 994, 995, 996,
+    997, 998, 999, 1000, 1001, 1002, 1003, 1004, [LATE_BUSY] = LATE_BUSY_AGE, 1006, 1007, 1008,
+    1009, 1010, 1011, [LATE_LAST] = 1012,
     1032, 1312,
 };
 static const uint32_t onset_delays[] = {232, 472, 832, [ONSET_LATE] = 992};
@@ -218,19 +220,22 @@ static const struct overlong_cut {
     uint16_t line, age;
     uint8_t state;
 } overlong_compact[] = {
-    /* IRQ-relative cuts through the late service window. Keep the line
-     * spacing for cache preparation within one field. */
-    {256, 998, CLEAN}, {280, 1002, CLEAN}, {304, 996, CLEAN}, {328, 1008, CLEAN},
-    {352, 1004, CLEAN}, {HALF_LINE, 1008, CLEAN}, {412, 998, CLEAN},
-    {440, 472, DIRTY}, {468, 1016, CLEAN}, {496, 232, WARM},
+    /* Start with the controlled service aperture used by the full sweep.
+     * Prepare the remaining dirty and warm controls later in that field. */
+    {HALF_LINE, LATE_BUSY_AGE, CLEAN}, {440, 472, DIRTY}, {496, 232, WARM},
 };
 enum {
     ACCU_overlong_code_OFFSET = OHC_CODE_OFFSET,
-    ACCU_overlong_code_BYTES = OHC_CODE_BYTES,
+    ACCU_overlong_code_BYTES = OHC_TIGHT_BYTES,
+    ACCU_overlong_reset_OFFSET = OHC_CODE_OFFSET + OHC_TIGHT_BYTES,
+    ACCU_overlong_reset_BYTES = OHC_RESET_BYTES,
 };
-ACCU_SCRATCH_CHECK(overlong_code, OHC_CODE_BYTES, 32);
-ACCU_SCRATCH_BEFORE(overlong_code, probe_packet);
-extern const uint32_t accu_dcache_zero_overlong_image[], accu_dcache_zero_overlong_end[];
+ACCU_SCRATCH_CHECK(overlong_code, OHC_TIGHT_BYTES, 32);
+ACCU_SCRATCH_CHECK(overlong_reset, OHC_RESET_BYTES, 32);
+ACCU_SCRATCH_BEFORE(overlong_code, overlong_reset);
+ACCU_SCRATCH_BEFORE(overlong_reset, probe_packet);
+extern const uint32_t accu_dcache_zero_overlong_tight_image[];
+extern const uint32_t accu_dcache_zero_overlong_reset[];
 static volatile uint32_t *const overlong_mask = (void *)0xa430000cu;
 static uint32_t overlong_saved_mask;
 
@@ -242,6 +247,8 @@ static void restore_overlong_irq(void)
         command |= (overlong_saved_mask & (1u << source) ? 2u : 1u) << (2 * source);
     *overlong_mask = command;
     fence();
+    accu_overlap_ai_restore();
+    accu_probe_restore_video();
 }
 enum {
     OVERLONG_GATES = sizeof overlong_gates / sizeof *overlong_gates,
@@ -262,6 +269,11 @@ struct refresh_cut {
 struct overlong_setup {
     uint32_t clear, restore, closed_beam, restored_beam;
 };
+_Static_assert(offsetof(struct overlong_setup, clear) == OHC_RESET_CLEAR &&
+               offsetof(struct overlong_setup, restore) == OHC_RESET_RESTORE &&
+               offsetof(struct overlong_setup, closed_beam) == OHC_RESET_BEFORE &&
+               offsetof(struct overlong_setup, restored_beam) == OHC_RESET_AFTER,
+               "Overlong H_START reset layout");
 struct overlong_trial {
     struct row row;
     struct refresh_cut refresh[2];
@@ -282,24 +294,30 @@ static void sample_refresh(volatile struct refresh_cut *cut)
     cut->high = TICKS_READ();
 }
 
-static bool program_overlong_gate(uint32_t horizontal, volatile struct overlong_setup *setup)
+enum gate_preparation { HOLD_GATE, CLEAR_GATE, INITIAL_GATE };
+
+static bool program_overlong_gate(uint32_t horizontal, volatile struct overlong_setup *setup,
+                                  enum gate_preparation preparation)
 {
-    /* Clear a retained horizontal fetch aperture using the same pixel-type
-     * reset in every arm. Use Count while the video output is disabled. */
-    if (!wait_line(514))
+    /* Clear inherited fetch state over an empty field before resetting
+     * pixel type. The first compact gate is already closed after
+     * configure_vi's empty field. */
+    if (preparation == CLEAR_GATE && !wait_line(522))
         return false;
-    setup->closed_beam = vi[4];
     vi[9] = 0;
-    vi[0] = VI_CONTROL & ~3u;
+    vi[10] = 0x03ff0000;
     fence();
-    const uint32_t clear = TICKS_READ();
-    setup->clear = clear;
-    while (TICKS_READ() - clear < 8940) {}
-    vi[9] = horizontal;
-    vi[0] = VI_CONTROL;
+    if (preparation == CLEAR_GATE && !wait_line(0))
+        return false;
+    typedef bool (*reset_fn)(uint32_t, volatile struct overlong_setup *, uint32_t, uint32_t);
+    const reset_fn reset = (reset_fn)ACCU_SCRATCH(overlong_reset);
+    vi[3] = 514;
+    vi[4] = 0;
     fence();
-    setup->restore = TICKS_READ();
-    setup->restored_beam = vi[4];
+    if (!reset(horizontal, setup, TICKS_FROM_MS(40), VI_CONTROL))
+        return false;
+    vi[10] = 0x002501ff;
+    fence();
     return vi[0] == VI_CONTROL && vi[9] == horizontal &&
            (setup->closed_beam & 0x3fe) == 514 && wait_line(0);
 }
@@ -371,7 +389,7 @@ static unsigned measure(volatile struct row *r,
                         , bool pause, bool probe
 #elif defined(ZERO_FIRST_STORE)
                         , volatile struct scale_details *scale, volatile struct overlong_trial *overlong,
-                          unsigned line, bool program_gate, bool compare_edge
+                          unsigned line, enum gate_preparation preparation, bool compare_edge
 #endif
 )
 {
@@ -418,10 +436,10 @@ static unsigned measure(volatile struct row *r,
 #ifndef ZERO_FIRST_STORE
     const uint32_t h = gate[mode];
 #else
-    if (program_gate && overlong) {
-        if (!program_overlong_gate(h, &overlong->setup))
+    if (preparation != HOLD_GATE && overlong) {
+        if (!program_overlong_gate(h, &overlong->setup, preparation))
             return BAD_VIDEO;
-    } else if (program_gate)
+    } else if (preparation != HOLD_GATE)
 #endif
     {
         if (!wait_line(522))
@@ -647,7 +665,7 @@ static void measure_scales(volatile typeof(storage) *r, bool ring)
             trial->scale.requested = advances[rate];
             /* Gate slot 2 is the unshifted visible window. */
             trial->row.failure = measure(&trial->row, gate[mode * 2], state, phase_delays[phase],
-                                         &trial->scale, NULL, HALF_LINE, true, false);
+                                         &trial->scale, NULL, HALF_LINE, CLEAR_GATE, false);
             r->failures |= trial->row.failure;
             r->complete += !trial->row.failure;
         }
@@ -655,19 +673,20 @@ static void measure_scales(volatile typeof(storage) *r, bool ring)
 
 static void measure_overlong_arm(volatile typeof(storage) *report, unsigned index,
                                  unsigned mode, unsigned state, uint32_t age, unsigned line,
-                                 bool program_gate, bool compare_edge)
+                                 enum gate_preparation preparation, bool compare_edge)
 {
     volatile struct overlong_trial *const trial = &overlong_rows[index];
     volatile struct row *const row = &trial->row;
     row->reserved = line;
-    row->failure = measure(row, overlong_gates[mode], state, age, NULL, trial, line, program_gate, compare_edge);
+    row->failure = measure(row, overlong_gates[mode], state, age, NULL, trial, line, preparation, compare_edge);
     if (!row->failure) {
         const volatile struct sample *const s = &row->timing;
         const uint32_t lo = s->start - s->edge_hi, hi = s->start - s->edge_lo;
         const uint32_t first = s->first_store - s->start, prefix = s->first_eight - s->start;
         const uint32_t beam_wait = s->end_beam_count - s->end;
         const uint32_t beam = s->end_beam & 0x3fe;
-        if (lo < age || hi < lo || hi - age > 128 || (compare_edge && s->edge_hi - s->edge_lo > 16) ||
+        if (lo < s->delay || hi < lo || hi - s->delay > 128 ||
+            (compare_edge && s->edge_hi - s->edge_lo > 16) ||
             !first || first >= prefix ||
             prefix >= s->end - s->start || s->end - s->start >= 8000 ||
             !beam_wait || beam_wait >= 256 ||
@@ -697,7 +716,7 @@ static void measure_overlong(volatile typeof(storage) *report)
             const uint32_t *const delays = onset ? onset_delays : overlong_delays;
             const unsigned age = delays[cell % phases];
             measure_overlong_arm(report, visit * OVERLONG_PER_VISIT + arm, mode, state, age,
-                                 line, true, false);
+                                 line, CLEAR_GATE, true);
             if (report->failures)
                 return;
         }
@@ -710,10 +729,12 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
         for (unsigned m = 0; m < OVERLONG_COMPACT_GATES; ++m) {
             const unsigned gate_slot = visit ? OVERLONG_COMPACT_GATES - 1 - m : m;
             const unsigned mode = overlong_compact_gates[gate_slot];
+            const enum gate_preparation first = visit || m ? CLEAR_GATE : INITIAL_GATE;
             for (unsigned i = 0; i < OVERLONG_CUTS; ++i) {
                 const struct overlong_cut *const cut = &overlong_compact[i];
                 const unsigned index = (visit * OVERLONG_COMPACT_GATES + gate_slot) * OVERLONG_CUTS + i;
-                measure_overlong_arm(report, index, mode, cut->state, cut->age, cut->line, !i, true);
+                measure_overlong_arm(report, index, mode, cut->state, cut->age, cut->line,
+                                     i ? HOLD_GATE : first, true);
                 if (i && !overlong_rows[index].row.failure && !overlong_rows[index - 1].row.failure) {
                     const uint32_t ticks = overlong_rows[index].row.timing.edge_hi -
                                            overlong_rows[index - 1].row.timing.edge_hi;
@@ -727,32 +748,20 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
         }
 }
 
-static int32_t overlong_peak(unsigned rows_per_visit, unsigned probe, unsigned reference)
+static bool score_overlong_cut(struct accu_result *result, unsigned rows_per_visit,
+                               unsigned probe, unsigned reference, int32_t minimum, int32_t maximum)
 {
-    int32_t maximum = INT32_MIN;
-    for (unsigned i = 0; i < VISITS; ++i) {
-        const volatile struct sample *const a = &overlong_rows[i * rows_per_visit + probe].row.timing;
-        for (unsigned j = 0; j < VISITS; ++j) {
-            const volatile struct sample *const b = &overlong_rows[j * rows_per_visit + reference].row.timing;
-            if (a->start - a->edge_hi <= b->start - b->edge_lo &&
-                b->start - b->edge_hi <= a->start - a->edge_lo) {
-                const int32_t delta = (int32_t)(a->first_store - a->start) -
-                                      (int32_t)(b->first_store - b->start);
-                if (maximum < delta)
-                    maximum = delta;
-            }
-        }
+    for (unsigned visit = 0; visit < VISITS; ++visit) {
+        const unsigned base = visit * rows_per_visit;
+        const volatile struct sample *const a = &overlong_rows[base + probe].row.timing;
+        const volatile struct sample *const b = &overlong_rows[base + reference].row.timing;
+        if (a->delay != b->delay || a->start - a->edge_hi > b->start - b->edge_lo ||
+            b->start - b->edge_hi > a->start - a->edge_lo)
+            return false;
+        const int32_t delta = (int32_t)(a->first_store - a->start) -
+                              (int32_t)(b->first_store - b->start);
+        accu_timing_check(result, delta, minimum, maximum);
     }
-    return maximum;
-}
-
-static bool score_overlong_peak(struct accu_result *result, unsigned rows_per_visit,
-                                unsigned probe, unsigned reference, int32_t lo, int32_t hi)
-{
-    const int32_t maximum = overlong_peak(rows_per_visit, probe, reference);
-    if (maximum == INT32_MIN)
-        return false;
-    accu_timing_check(result, maximum, lo, hi);
     return true;
 }
 
@@ -773,44 +782,27 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
     }
 
     if (expected == OVERLONG_COMPACT_TRIALS) {
-        /* Compare each IRQ-relative cut with its closed-window control. */
-        const unsigned stride = (OVERLONG_COMPACT_GATES - 1) * OVERLONG_CUTS;
-        const unsigned rows = expected / VISITS;
-        int32_t maximum = INT32_MIN;
-        for (unsigned i = 0; i < OVERLONG_CUTS; ++i) {
-            if (overlong_compact[i].state != CLEAN)
-                continue;
-            const int32_t delta = overlong_peak(rows, stride + i, i);
-            if (delta == INT32_MIN) {
-                accu_exact(result, BAD_EDGE, 0);
-                return;
-            }
-            if (maximum < delta)
-                maximum = delta;
-        }
-        accu_timing_check(result, maximum, 16, 32);
+        const unsigned stride = OVERLONG_COMPACT_GATES * OVERLONG_CUTS;
+        if (!score_overlong_cut(result, stride, OVERLONG_CUTS, 0, 16, 32))
+            accu_exact(result, BAD_EDGE, 0);
         return;
     }
-    /* Sweep the settled peak while retaining +992 separately at onset,
-     * where that cut is quiet. */
-    int32_t maximum = INT32_MIN;
+    /* The selected cut witnesses settled scanout contention. The other
+     * cuts span the shoulders of that service interval. */
     for (unsigned i = LATE_FIRST; i <= LATE_LAST; ++i) {
         const unsigned settled = CLEAN * OVERLONG_DELAYS + i;
-        const int32_t delta = overlong_peak(OVERLONG_PER_VISIT,
-                                           settled + OVERLONG_GATE * STATES * OVERLONG_DELAYS, settled);
-        if (delta == INT32_MIN) {
+        const unsigned overlong = settled + OVERLONG_GATE * STATES * OVERLONG_DELAYS;
+        const int32_t minimum = i == LATE_BUSY ? 16 : -24;
+        if (!score_overlong_cut(result, OVERLONG_PER_VISIT, overlong, settled, minimum, 32)) {
             accu_exact(result, BAD_EDGE, 0);
             return;
         }
-        if (maximum < delta)
-            maximum = delta;
     }
-    accu_timing_check(result, maximum, 16, 32);
     const unsigned first = OVERLONG_STEADY + OVERLONG_ONSET + CLEAN * ONSET_DELAYS + ONSET_LATE;
     const unsigned next = first + OVERLONG_ONSET;
     const unsigned overlong_onset = OVERLONG_GATE * STATES * ONSET_DELAYS;
-    if (!score_overlong_peak(result, OVERLONG_PER_VISIT, first + overlong_onset, first, -1, 1) ||
-        !score_overlong_peak(result, OVERLONG_PER_VISIT, next + overlong_onset, next, -1, 1))
+    if (!score_overlong_cut(result, OVERLONG_PER_VISIT, first + overlong_onset, first, -1, 1) ||
+        !score_overlong_cut(result, OVERLONG_PER_VISIT, next + overlong_onset, next, -1, 1))
         accu_exact(result, BAD_EDGE, 0);
 }
 #endif
@@ -862,24 +854,33 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
 #ifdef ZERO_FIRST_STORE
-    if (compact) {
+    const bool overlong = compact || accu_test_argument() == ZERO_OVERLONG_GATE;
+    if (overlong) {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         overlong_saved_mask = *overlong_mask;
         accu_on_cleanup(restore_overlong_irq);
         *overlong_mask = 0x555;
         *overlong_mask = 0x080;
         fence();
-        accu_install_code(ACCU_SCRATCH(overlong_code), accu_dcache_zero_overlong_image,
-                          (accu_dcache_zero_overlong_end - accu_dcache_zero_overlong_image) * sizeof(uint32_t));
+        accu_install_code(ACCU_SCRATCH(overlong_code), accu_dcache_zero_overlong_tight_image, OHC_TIGHT_BYTES);
+        accu_install_code(ACCU_SCRATCH(overlong_reset), accu_dcache_zero_overlong_reset,
+                          ACCU_overlong_reset_BYTES);
     }
 #endif
 #ifndef ZERO_ORIGIN
-    FIXTURE_CLEAR(PROBE_WORKSPACE);
+#ifdef ZERO_FIRST_STORE
+    /* Compact fills the complete framebuffer and primes each victim. */
+    if (compact)
+        accu_probe_clear_buffers(&memory, sizeof memory);
+    else
+#endif
+    {
+        FIXTURE_CLEAR(PROBE_WORKSPACE);
+    }
 #endif
     size_t capture_bytes = sizeof storage;
 #ifdef ZERO_FIRST_STORE
     const bool ring = accu_dcache_zero_profile == ACCU_ZERO_RING;
-    const bool overlong = compact || accu_test_argument() == ZERO_OVERLONG_GATE;
     const unsigned trials = compact ? OVERLONG_COMPACT_TRIALS : OVERLONG_TRIALS;
     if (overlong)
         capture_bytes = offsetof(typeof(storage), rows) + trials * sizeof(struct overlong_trial);
@@ -917,8 +918,13 @@ static void test(struct accu_result *result)
         accu_on_cleanup(restore_crossing);
 #endif
         uint32_t saved[VI_REGS];
-        for (unsigned i = 0; i < VI_REGS; ++i)
-            saved[i] = vi[i];
+#ifdef ZERO_FIRST_STORE
+        if (!compact)
+#endif
+        {
+            for (unsigned i = 0; i < VI_REGS; ++i)
+                saved[i] = vi[i];
+        }
 #ifdef ZERO_ORIGIN
         for (unsigned range = 0; range < 2 * REGION_PAIRS; ++range) {
             volatile uint16_t *const pixels = UncachedAddr(video_buffer(range));
@@ -926,9 +932,17 @@ static void test(struct accu_result *result)
                 pixels[i] = i / 320 & 16 ? 0x2151 : 0x39ad;
         }
 #else
+#ifdef ZERO_FIRST_STORE
+        volatile uint16_t *const pixels = compact ? framebuffer : UncachedAddr(framebuffer);
+#else
         volatile uint16_t *const pixels = UncachedAddr(framebuffer);
+#endif
         for (unsigned i = 0; i < 320 * 240; ++i)
             pixels[i] = i / 320 & 16 ? 0x2151 : 0x39ad;
+#ifdef ZERO_FIRST_STORE
+        if (compact)
+            data_cache_hit_writeback(framebuffer, sizeof framebuffer);
+#endif
 #endif
         fence();
         if (!drain_empty_ai())
@@ -984,7 +998,7 @@ static void test(struct accu_result *result)
                             volatile struct row *const row = &r->rows[visit][mode][state][phase];
 #ifdef ZERO_FIRST_STORE
                                 row->failure = measure(row, gate[mode], state, delays[phase],
-                                                       NULL, NULL, HALF_LINE, true, false);
+                                                       NULL, NULL, HALF_LINE, CLEAR_GATE, false);
 #else
                             row->failure = measure(row, mode, state, delays[phase]);
 #endif
@@ -993,14 +1007,20 @@ static void test(struct accu_result *result)
                             r->complete += !row->failure;
                         }
 #endif
-        if ((vi[0] & 3) && vi[9])
-            (void)wait_line(2);
-        vi[0] = 0;
-        for (unsigned i = 1; i < VI_REGS; ++i)
-            if (i != 4)
-                vi[i] = saved[i];
-        vi[0] = saved[0];
-        fence();
+#ifdef ZERO_FIRST_STORE
+        /* The compact case restores VI once in its guarded cleanup. */
+        if (!compact)
+#endif
+        {
+            if ((vi[0] & 3) && vi[9])
+                (void)wait_line(2);
+            vi[0] = 0;
+            for (unsigned i = 1; i < VI_REGS; ++i)
+                if (i != 4)
+                    vi[i] = saved[i];
+            vi[0] = saved[0];
+            fence();
+        }
 #ifdef ZERO_CROSSING
         restore_refresh();
 #endif

@@ -23,10 +23,6 @@ struct accu_refresh_edge { uint32_t lower, upper; };
  * use the same edge witness and settling delay; ending restores refresh. */
 bool accu_refresh_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);
 bool accu_refresh_rising_window(struct accu_result *, bool automatic, struct accu_refresh_edge *);
-/* For a register-only dwell with automatic refresh continuously enabled
- * since calibration or the preceding resume. Still align to a live bank edge. */
-bool accu_refresh_dwell_window(struct accu_result *, bool automatic);
-uint32_t accu_refresh_window_start(void);
 bool accu_refresh_pause(struct accu_result *);
 bool accu_refresh_resume(struct accu_result *);
 

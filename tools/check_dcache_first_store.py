@@ -23,8 +23,14 @@ COMPACT_PAIR = {name: OVERLONG_GATES[name] for name in ("closed", "overlong")}
 OVERLONG_DELAYS = (152, 232, 312, 392, 472, 592, 672, 832, 952, 992, 1032, 1312)
 LATE_SWEEP = tuple(range(984, 1013, 4))
 DENSE_DELAYS = (*OVERLONG_DELAYS[:9], *LATE_SWEEP, *OVERLONG_DELAYS[-2:])
+FINE_LATE_SWEEP = (*LATE_SWEEP[:5], *range(1004, 1013))
+FINE_DELAYS = (*OVERLONG_DELAYS[:9], *FINE_LATE_SWEEP, *OVERLONG_DELAYS[-2:])
+TIGHT_LATE_SWEEP = (984, *range(988, 1013))
+TIGHT_DELAYS = (*OVERLONG_DELAYS[:9], *TIGHT_LATE_SWEEP, *OVERLONG_DELAYS[-2:])
+LOW_BANK_CUTS = {b"OHS7": {1004: 1008, 1008: 1004}, b"OHS8": {1006: 1008, 1008: 1006}}
 ONSET_LINES = (36, 38, 40)
 ONSET_DELAYS = (232, 472, 832, 992)
+COMPACT_FIXED = ((384, "clean", 1005), (440, "dirty", 472), (496, "warm", 232))
 COMPACT_CUTS = ((384, "clean", 992), (440, "dirty", 472), (496, "warm", 232))
 COMPACT_PHASES = ((344, "clean", 984), *COMPACT_CUTS)
 COMPACT_SWEEP = ((256, "clean", 984), (280, "clean", 988), (304, "clean", 996), (328, "clean", 1000),
@@ -43,6 +49,13 @@ LAYOUTS = {
     b"OHS3": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
     b"OHS4": (OVERLONG_GATES, OVERLONG_DELAYS, struct.Struct(">33I")),
     b"OHS5": (OVERLONG_GATES, DENSE_DELAYS, struct.Struct(">33I")),
+    b"OHS6": (OVERLONG_GATES, DENSE_DELAYS, struct.Struct(">33I")),
+    b"OHS7": (OVERLONG_GATES, DENSE_DELAYS, struct.Struct(">33I")),
+    b"OHS8": (OVERLONG_GATES, FINE_DELAYS, struct.Struct(">33I")),
+    b"OHS9": (OVERLONG_GATES, FINE_DELAYS, struct.Struct(">33I")),
+    b"OHSA": (OVERLONG_GATES, FINE_DELAYS, struct.Struct(">33I")),
+    b"OHSB": (OVERLONG_GATES, TIGHT_DELAYS, struct.Struct(">33I")),
+    b"OHSC": (OVERLONG_GATES, TIGHT_DELAYS, struct.Struct(">33I")),
     b"OHC2": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC3": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC4": (OVERLONG_GATES, (), struct.Struct(">33I")),
@@ -51,6 +64,7 @@ LAYOUTS = {
     b"OHC7": (COMPACT_PAIR, (), struct.Struct(">33I")),
     b"OHC8": (COMPACT_PAIR, (), struct.Struct(">33I")),
     b"OHC9": (COMPACT_PAIR, (), struct.Struct(">33I")),
+    b"OHCA": (COMPACT_PAIR, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -60,10 +74,12 @@ def decode(raw):
     if raw[:4] not in LAYOUTS:
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
-    onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4", b"OHS5")
+    onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4", b"OHS5", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", *LOW_BANK_CUTS)
     compact = raw[:3] == b"OHC"
-    reset = raw[:4] in (b"OHS3", b"OHS4", b"OHS5") or compact
-    if raw[:4] == b"OHC9":
+    reset = raw[:4] in (b"OHS3", b"OHS4", b"OHS5", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", *LOW_BANK_CUTS) or compact
+    if raw[:4] == b"OHCA":
+        cuts = COMPACT_FIXED
+    elif raw[:4] == b"OHC9":
         cuts = COMPACT_COMPARE
     elif raw[:4] == b"OHC8":
         cuts = COMPACT_SHOULDERS
@@ -97,8 +113,14 @@ def decode(raw):
     rows = []
     for (visit, sample_line, gate, state, delay), words in zip(
             cases, record.iter_unpack(raw[HEADER.size:]), strict=True):
-        row = decode_row(words[:22], visit, gate, state, delay, gates[gate], line=sample_line)
-        if raw[:4] == b"OHC9" and elapsed(row["edge"][1], row["edge"][0]) > 16:
+        actual_delay = delay
+        if (raw[:4] in LOW_BANK_CUTS and sample_line == 384 and gate == "overlong" and state == "clean"
+                and not words[24] & 0x10000):
+            actual_delay = LOW_BANK_CUTS[raw[:4]].get(delay, delay)
+        row = decode_row(words[:22], visit, gate, state, actual_delay, gates[gate], line=sample_line)
+        row["nominal_delay"] = delay
+        if (raw[:4] in (b"OHCA", b"OHC9", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", *LOW_BANK_CUTS)
+                and elapsed(row["edge"][1], row["edge"][0]) > 16):
             raise ValueError(f"{visit}/{gate}/{sample_line}: invalid VI compare bracket")
         first_stamp, start = words[22], row["count"][0]
         first = elapsed(first_stamp, start)
@@ -133,11 +155,12 @@ def decode(raw):
                 gates=gates, rows=rows, complete=len(rows), flags=failed)
 
 
-def visits(report, line=384):
+def visits(report, line=384, *, nominal=False):
     groups = defaultdict(list)
     for row in report["rows"]:
         if row.get("line", 384) == line:
-            groups[row["mode"], row["state"], row["deadline"]].append(row)
+            age = row["nominal_delay"] if nominal else row["deadline"]
+            groups[row["mode"], row["state"], age].append(row)
     return groups
 
 
@@ -196,6 +219,42 @@ def timing_issues(report, refs):
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
             magic = report.get("magic")
+            if magic == "OHCA":
+                (line, state, age), *_ = COMPACT_FIXED
+                group = visits(report, line)
+                controls = {r["visit"]: r for r in group["closed", state, age]}
+                for sample in group["overlong", state, age]:
+                    visit = sample["visit"]
+                    control = controls[visit]
+                    if not intersects(sample["opening"], control["opening"]):
+                        issues.append(f"Line {line} +{age}, visit {visit}: no matched openings")
+                        continue
+                    delta = sample["first_store"] - control["first_store"]
+                    if not 16 <= delta <= 32:
+                        issues.append(f"Line {line} +{age}, visit {visit}: {delta:+} Count outside +16…+32")
+                return issues
+            if magic in ("OHS6", "OHS7", "OHS8", "OHS9", "OHSA", "OHSB", "OHSC"):
+                sweep = {"OHS8": FINE_LATE_SWEEP, "OHS9": FINE_LATE_SWEEP,
+                         "OHSA": FINE_LATE_SWEEP, "OHSB": TIGHT_LATE_SWEEP,
+                         "OHSC": TIGHT_LATE_SWEEP}.get(magic, LATE_SWEEP)
+                busy_cut = {"OHS9": 1005, "OHSA": 996, "OHSB": 996, "OHSC": 1005}.get(magic, 1008)
+                cuts = [(384, age, 16 if age == busy_cut else -24, 32) for age in sweep]
+                cuts += [(38, 992, -1, 1), (40, 992, -1, 1)]
+                for line, age, low, high in cuts:
+                    groups = visits(report, line, nominal=True)
+                    for sample in groups["overlong", "clean", age]:
+                        visit = sample["visit"]
+                        controls = groups["closed", "clean", sample["deadline"]]
+                        control = next(row for row in controls if row["visit"] == visit)
+                        if not intersects(sample["opening"], control["opening"]):
+                            issues.append(f"Line {line} +{age}, visit {visit}: no matched openings")
+                            continue
+                        delta = sample["first_store"] - control["first_store"]
+                        if not low <= delta <= high:
+                            issues.append(f"Line {line} +{age}, visit {visit}: {delta:+} Count "
+                                          f"outside {low:+}…{high:+}")
+                return issues
+            # Earlier captures retain the original ROM's timing interpretation.
             sweep = {"OHC8": COMPACT_SHOULDERS, "OHC9": COMPACT_COMPARE}.get(magic, COMPACT_SWEEP)
             compact_cuts = [cut for cut in sweep if cut[1] == "clean" and cut[0] != 384]
             compact_cuts.append(COMPACT_PHASES[0])

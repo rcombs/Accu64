@@ -43,7 +43,7 @@ static void rfw_select(struct rfw_row *r, unsigned visit, unsigned i)
     const unsigned op = form / RFW_GAPS;
     *r = (struct rfw_row){.visit = visit, .cell = cell, .word = cell / RFW_STATES % RFW_WORDS,
         .state = cell % RFW_STATES, .op = op, .gap = op == RFW_FIRST ? 0 : gaps[form % RFW_GAPS],
-        .phase = slot % RHT_PHASES, .line = RHT_LINE_BASE + 4 * (i % RHT_LINES_PER_FIELD)};
+        .phase = slot % RHT_PHASES};
 }
 
 static void rfw_install(const struct rfw_row *r)
@@ -138,10 +138,7 @@ static unsigned rfw_inspect(struct rfw_row *r)
         if (!accu_count_phase_cycles(first, &r->first_clocks) || r->clocks - r->first_clocks != 13)
             flags |= BAD_CLOCK;
     }
-    if ((s->beam[0] & 0x3feu) != r->line - 2 || (s->beam[1] & 0x3feu) != r->line ||
-        (s->beam[2] & 0x3feu) != r->line || s->edge[1] - s->edge[0] > 150 ||
-        s->prime[0] - (s->edge[1] + RHT_EDGE_AGE - RHT_PRIME_LEAD) > 32 ||
-        s->stamp[2] - (s->edge[1] + RHT_EDGE_AGE) > 70)
+    if (!rht_refresh_aperture(s))
         flags |= BAD_EDGE;
     if (!(r->ri[0] & 0x20000u) || ((r->ri[0] ^ r->ri[1]) & ~0x10000u))
         flags |= BAD_DEVICE;
@@ -155,15 +152,6 @@ static const struct rfw_row *rfw_row(unsigned cell, unsigned visit, unsigned pha
     return &RFW_REPORT.rows[visit * length + (visit ? length - 1 - slot : slot)];
 }
 
-static bool rfw_opening(const struct rfw_row *r)
-{
-    /* The prescribed opening follows the 960-Count gate. The scout's
-       two deferred openings began at 1,015 Count or later, with the
-       ordinary openings bracketed within 993–1,027. Keep the raw late
-       visits and require both prescribed Count phases for each grade. */
-    return r->s.stamp[2] - r->s.edge[1] <= RHT_EDGE_AGE + 48;
-}
-
 static int32_t rfw_span(const struct rfw_row *r)
 {
     return r->op == RFW_FIRST ? r->first_clocks : r->clocks;
@@ -171,24 +159,23 @@ static int32_t rfw_span(const struct rfw_row *r)
 
 static bool rfw_band(struct accu_result *result, unsigned cell, int peer, struct band limits)
 {
-    unsigned phases = 0;
+    bool matched = true;
     for (unsigned visit = 0; visit < RHT_REPEATS; ++visit)
         for (unsigned phase = 0; phase < RHT_PHASES; ++phase) {
             const struct rfw_row *const r = rfw_row(cell, visit, phase);
-            if (!rfw_opening(r))
-                continue;
             int32_t span = rfw_span(r);
             if (peer >= 0) {
                 const struct rfw_row *const s = rfw_row(peer, visit, phase);
-                if (!rfw_opening(s) || r->s.stamp[2] - r->s.edge[1] > s->s.stamp[2] - s->s.edge[0] ||
-                    s->s.stamp[2] - s->s.edge[1] > r->s.stamp[2] - r->s.edge[0])
+                if (r->s.stamp[2] - r->s.edge[1] > s->s.stamp[2] - s->s.edge[0] ||
+                    s->s.stamp[2] - s->s.edge[1] > r->s.stamp[2] - r->s.edge[0]) {
+                    matched = false;
                     continue;
+                }
                 span -= rfw_span(s);
             }
-            phases |= 1u << phase;
             accu_timing_check(result, span, limits.min, limits.max);
         }
-    return phases == (1u << RHT_PHASES) - 1;
+    return matched;
 }
 
 static bool rfw_score(struct accu_result *result)
@@ -238,7 +225,7 @@ static void rfw_test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&RFW_REPORT, 0, offsetof(struct rfw_packet, rows));
     RFW_REPORT.magic = RFW_MAGIC;
-    RFW_REPORT.version = 1;
+    RFW_REPORT.version = 2;
     RFW_REPORT.stride = sizeof(struct rfw_row);
     RFW_REPORT.count = RFW_VISITS;
     RFW_REPORT.elapsed = start;
@@ -264,21 +251,16 @@ static void rfw_test(struct accu_result *result)
     for (unsigned word = 0; word < RFW_WORDS; ++word)
         demand[word] = rfw_seed(LRS_DEMAND, word);
     accu_install_code((void *)LRS_CODE, rfw_image, LRS_CODE_BYTES);
-    if (!rht_video(RHT_CLOSED, RFW_REPORT.video)) {
+    if (!rht_stop_after_empty(RFW_REPORT.video)) {
         RFW_REPORT.flags = BAD_SETUP;
         goto done;
     }
     for (unsigned visit = 0; visit < RHT_REPEATS; ++visit)
         for (unsigned i = 0; i < RFW_CELLS * RHT_PHASES; ++i) {
-            if ((visit || i) && i % RHT_LINES_PER_FIELD == 0 && !rht_wait_line(0)) {
-                RFW_REPORT.flags |= BAD_EDGE;
-                goto done;
-            }
             struct rfw_row *const r = &RFW_REPORT.rows[RFW_REPORT.done++];
             rfw_select(r, visit, i);
             if (i % RHT_PHASES == 0)
                 rfw_install(r);
-            RHT_WORK.line = r->line;
             RHT_WORK.s.prime[2] = RFW_REPORT.origin;
             r->flags = rfw_prime(r);
             r->ri[0] = *rht_ri;

@@ -20,7 +20,8 @@ def decode(raw):
         if (mailbox["id"], mailbox["parameter"]) != (2440, 0):
             raise ValueError("expected the #2440 mailbox at parameter zero")
     header = HEADER.unpack_from(raw)
-    if header[:3] != (0x52465731, 1, ROW.size) or len(raw) != HEADER.size + header[4] * ROW.size:
+    if (header[0] != 0x52465731 or header[1] not in (1, 2) or header[2] != ROW.size
+            or len(raw) != HEADER.size + header[4] * ROW.size):
         raise ValueError("invalid RFW1 packet")
     rows = []
     for row in ROW.iter_unpack(raw[HEADER.size:]):
@@ -35,7 +36,9 @@ def decode(raw):
                          opening=[(stamps[2] - x) & 0xffffffff for x in s[11:9:-1]],
                          halves=[(stamps[1] - stamps[0] - 1) & 0xffffffff,
                                  (stamps[4] - stamps[3] - 1) & 0xffffffff]))
-    return dict(count=header[3], done=header[4], flags=header[5], elapsed=header[6],
+        if header[1] == 2:
+            rows[-1]["refresh_samples"] = rows[-1].pop("beam")
+    return dict(version=header[1], count=header[3], done=header[4], flags=header[5], elapsed=header[6],
                 code=header[7], body=header[8], close=header[9], demand=header[10], victim=header[11],
                 hit=header[12], primer=header[13], scan=header[14], origin=header[15],
                 video=header[16:], rows=rows)

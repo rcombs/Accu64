@@ -1,4 +1,5 @@
 #include "icache_redirect_collision_layout.h"
+#include "icache_bank_gate.inc"
 #include "sp_cpu_issuer_body.inc"
 
     .set noreorder
@@ -55,18 +56,20 @@ icache_collision_helper:
     .balign COLLISION_LINE_BYTES
     .globl icache_collision_runner
 icache_collision_runner:
-    or    $t4,$ra,$zero
-    or    $t9,$a0,$zero
-    or    $t8,$a1,$zero
+    b     .Lprefill
+     or   $t4,$ra,$zero
+    nop
+.Lprepared:
     warm_body
     jalr  $t8
      or   $v1,$zero,$zero
     beq   $a2,$zero,2f
      nop
     warm_body
-2:  or    $a0,$zero,$zero
-    lui   $a1,0xa400
-    ori   $a1,$a1,0xa00
+2:  b     .Lbank
+     or   $a0,$zero,$zero
+    nop
+.Llaunch:
     mfc0  $t0,$9
     nop
     nop
@@ -83,8 +86,33 @@ icache_collision_runner:
     sw    $t1,4($a3)
     sw    $t3,8($a3)
     sw    $v0,12($a3)
+    sw    $a2,20($a3)
+    sw    $t8,24($a3)
+    sw    $t6,28($a3)
     jr    $t4
      sw   $v1,16($a3)
+.Lprefill:
+    or    $t9,$a0,$zero
+    or    $t8,$a1,$zero
+    lui   $t0,(COLLISION_RUNNER >> 16)
+    ori   $t0,$t0,(COLLISION_RUNNER & 0xffff)
+    addiu $t1,$t0,COLLISION_RUNNER_BYTES
+1:  cache 0x14,0($t0)
+    addiu $t0,$t0,COLLISION_LINE_BYTES
+    bne   $t0,$t1,1b
+     nop
+    b     .Lprepared
+     nop
+.Lbank:
+    /* The deliberately displaced body refills from RDRAM. Keep those
+       refills past this refresh opportunity and before the next. */
+    icache_bank_gate $a2,$t8,$t6,$t0,$t2,$t5,$t7,$t3,$t1,.Lbank_timeout
+    lui   $a1,0xa400
+    b     .Llaunch
+     ori  $a1,$a1,0xa00
+.Lbank_timeout:
+    jr    $t4
+     sw   $zero,16($a3)
     /* Reserve a disjoint line even for lookahead past the wrapper. */
     .org icache_collision_runner + COLLISION_RUNNER_BYTES - COLLISION_LINE_BYTES
     .org icache_collision_runner + COLLISION_RUNNER_BYTES

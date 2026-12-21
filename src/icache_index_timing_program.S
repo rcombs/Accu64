@@ -1,4 +1,5 @@
 #include "icache_index_timing_layout.h"
+#include "icache_bank_gate.inc"
 
     .set noreorder
     .section .rodata.icache_index_timing,"a",@progbits
@@ -58,7 +59,7 @@ icache_index_program:
     sync
     andi    $t1,$s4,IC_INDEX_VI_CLOSED
     mfc0    $t7,$9
-    beqz    $t1,.Llaunch
+    beqz    $t1,.Lbank
      move   $t8,$t7
 
     lui     $t3,0xa440
@@ -83,8 +84,7 @@ icache_index_program:
     sw      $t0,IC_INDEX_TIMEOUT($s0)
     b       .Lreturn
      nop
-.Llaunch:
-    move    $t6,$zero
+    nop
 .Llaunch_tap:
     move    $a0,$s5
     jalr    $s3
@@ -108,6 +108,17 @@ icache_index_program:
     ld      $s6,56($sp)
     jr      $ra
      addiu  $sp,$sp,80
+
+.Lbank:
+    /* The first self-invalidate refills the executing line. Open that
+       refill well clear of a refresh edge while VI is stopped. */
+    icache_bank_gate $t7,$t8,$t6,$t3,$t2,$t0,$t9,$t1,$t5,.Lbank_timeout
+    b       .Llaunch_tap
+     nop
+.Lbank_timeout:
+    addiu   $t0,$zero,1
+    b       .Lreturn
+     sw     $t0,IC_INDEX_TIMEOUT($s0)
 
 .Ltags:
     move    $t0,$s1

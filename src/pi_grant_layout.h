@@ -21,5 +21,10 @@
 #define PIG_WITNESS      40
 #define PIG_LIVE_BYTES   84
 #define PIG_PHASE_BYTES   0x80
+#define PIG_AUDIO_PHASE_BYTES 0x200
+#define PIG_PHASE_ADDRESS 0x801cbf00
+#define PIG_AUDIO_EDGE    24
+#define PIG_AUDIO_FIFO    32
+#define PIG_AUDIO_BUSY    64
 
 #endif

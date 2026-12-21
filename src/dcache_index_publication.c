@@ -254,7 +254,7 @@ PUBLICATION_CODE void accu_index_publication(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
-    if (!accu_cache_probe_claim_vi_irq(result) || !accu_probe_claim_sp_video(result))
+    if (!accu_cache_probe_claim_vi_irq_sp(result))
         return;
     const unsigned words = accu_index_publication_rsp_end - accu_index_publication_rsp;
     if (!accu_rsp_dma_work_prepare(accu_index_publication_rsp, words)) {

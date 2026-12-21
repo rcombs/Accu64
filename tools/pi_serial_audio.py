@@ -40,8 +40,8 @@ def audio_issues(data, expected_hash):
     issues = phase_issues(data, expected_hash, short_pair=True)
     dest, pcm = data["prior_dest"], data["pcm"]
     if (not dest or dest & 511 or dest == data["dest"] or not pcm or pcm & 0x1fff or
-            (data["rate"], data["lengths"], data["lead"], data["first_delay"], data["audio_delay"])
-            != (0x5f0, [1024, 1088], 26, 1024, 256)):
+            (data["rate"], data["lengths"], data["lead"], data["audio_delay"])
+            != (0x5f0, [1024, 1088], 26, 256) or data["first_delay"] not in (864, 1024)):
         issues.append("PI audio buffer, DAC or anchor configuration")
     for idx, r in enumerate(data["trials"]):
         tag = "/".join(str(r[k]) for k in ("repeat", "line", "video", "queued", "prior", "observer"))

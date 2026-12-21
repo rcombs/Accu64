@@ -8,7 +8,7 @@ from pathlib import Path
 import struct
 
 HEADER = struct.Struct(">40I")
-SAMPLE = struct.Struct(">5I")
+SAMPLES = {1: struct.Struct(">5I"), 2: struct.Struct(">8I")}
 MODES = ("collision", "rewarm", "relocated")
 VISITS = 8
 MASK = 0xffffffff
@@ -18,20 +18,27 @@ DEVICES = ("vi_control", "beam", "h_start", "v_start", "ai_control", "ai_len",
 
 
 def decode(raw):
-    size = HEADER.size + VISITS * len(MODES) * SAMPLE.size
+    if len(raw) < HEADER.size:
+        raise ValueError(f"Incomplete collision report header ({len(raw)} bytes)")
+    magic, version, ready, failed, completed, tv, body, helper, relocated, runner, *state = HEADER.unpack_from(raw)
+    layout = SAMPLES.get(version)
+    if (magic, ready) != (0x49435231, 1) or layout is None or completed not in (0, VISITS * len(MODES)):
+        raise ValueError("Missing or invalid collision report header")
+    size = HEADER.size + VISITS * len(MODES) * layout.size
     if len(raw) != size:
         raise ValueError(f"Expected {size} bytes, got {len(raw)}")
-    magic, version, ready, failed, completed, tv, body, helper, relocated, runner, *state = HEADER.unpack_from(raw)
-    if (magic, version, ready) != (0x49435231, 1, 1) or completed not in (0, VISITS * len(MODES)):
-        raise ValueError("Missing or invalid collision report header")
     visits = []
-    samples = SAMPLE.iter_unpack(raw[HEADER.size:])
+    samples = layout.iter_unpack(raw[HEADER.size:])
     for visit in range(completed // len(MODES)):
         arms = {}
         for mode in MODES:
-            start, returned, synced, value, helper_lines = next(samples)
+            start, returned, synced, value, helper_lines, *refresh = next(samples)
             arms[mode] = dict(count=[start, returned, synced], elapsed=(returned - start) & MASK,
                               sync_tail=(synced - returned) & MASK, value=value, helper_lines=helper_lines)
+            if refresh:
+                lower, upper, register = refresh
+                arms[mode].update(refresh=register, refresh_edge=[lower, upper],
+                                  refresh_age=[(start - upper) & MASK, (start - lower) & MASK])
         visits.append(dict(visit=visit, order=list(MODES[::(-1 if visit & 1 else 1)]), arms=arms,
                            collision_minus_rewarm=arms["collision"]["elapsed"] - arms["rewarm"]["elapsed"],
                            collision_minus_relocated=arms["collision"]["elapsed"] - arms["relocated"]["elapsed"]))
