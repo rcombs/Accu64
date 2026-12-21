@@ -135,6 +135,51 @@ python3 -B tools/check_vi_off_store_cadence.py capture.bin --check
 
 [Original-console and pinned emulator qualification](qualification/timing-state.md#vsc1-word-store-cadence-with-vi-off)
 
+### Dirty victim placement before the first VI field
+
+Select #2467 parameter 3 for VSB1. Parameter 4 starts with the
+reverse visit. Both are direct cold NTSC Expansion Pak selections.
+They require the boot snapshot and live VI to agree on H_SYNC 2047,
+V_TOTAL zero, and the inherited LEAP. Pixels stay off, DMA stays
+idle, and RI refresh remains enabled. Default starts after VI
+initialization, so these profiles require the cold selector.
+
+VSB1 retains VSC1's +128 Count gate and both BANK edge brackets.
+The cached target is at physical `0x406000`. The three congruent
+victim regions start at `0x408000` in the same 1 MiB region,
+`0x506000` in the next bank of the same 2 MiB device interval,
+and `0x606000` in the next device interval. The test prepares
+all five victim indices in both clean and dirty state. A
+same-index store miss can allocate the target and leave the
+evicted line in the VR4300 write buffer.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+The paired arms issue one SW per line or add three stores to
+the just-allocated line. The allocating PCs and target words
+stay fixed across each pair. One-line arms leave four resident
+victims as controls. Five-line arms compare the tight schedule
+with 128 independent NOPs between allocations. Separate
+otherwise identical arms invalidate the I-cache line containing
+the third allocator after warming. Two eight-word groups starting
+at target byte 12 and byte 44 cover five lines in the split arm.
+
+The sampler records the first store, final allocating store,
+issue close and dependent uncached read of a fixed target-side
+guard. It retains the first and final victim backing samples
+before explicit cleanup, both RI edge brackets, and the initial
+and resident D-cache tags at each index. The guest checks the
+whole settled payload and guards, the absolute timing windows,
+and the effect of placement after subtracting the corresponding
+clean contrast. The decoder joins reciprocal visits by their
+actual BANK-relative openings and retains the individual
+dirty-minus-clean and placement contrasts in Count.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vsb1.z64 2467 3
+python3 -B tools/check_vi_off_victim_banks.py --json capture.bin
+```
+
 ## Other tests affected by refresh
 
 | Tests | Possible refresh contribution | Contract |
