@@ -1648,3 +1648,4 @@ ID | Test | Run | Registration
 2529 | si.idle-register-return (CPU clocks) | [`sic_compact`](../src/si/si_word_clock.inc#L290) → [`sic_run`](../src/si/si_word_clock.inc#L212) | [`si.c`](../src/si/si.c#L2058)
 2530 | cpu.precursor-before-posted-refill (CPU clocks) | [`test`](../src/icache/posted_refill_history.c#L303) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L402)
 2532 | ri.bank-phase-across-refresh-enable | [`ri_refresh_gate`](../src/rdram/ri_refresh_gate.c#L176) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
+2533 | cpu.hit-writeback-before-cold-jump (CPU clocks) | [`test`](../src/icache/hit_writeback_jump.c#L293) | [`hit_writeback_jump.c`](../src/icache/hit_writeback_jump.c#L385)
