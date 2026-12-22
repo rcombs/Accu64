@@ -108,10 +108,8 @@ static int32_t prp_clocks(const struct prp_plan *p, unsigned phase)
     const unsigned slots[] = {0, p->slot, 2};
     for (unsigned i = 0; i < 3; ++i) {
         const unsigned reg = p->reg[i];
-        if (reg) {
-            const unsigned issue = (phase + slots[i] + delay) % 3;
-            delay += reg == TARGET_MI_INTR ? 11 - (issue == 1) : 21 + (issue == 0);
-        }
+        if (reg)
+            delay += register_read_delay(reg, phase + slots[i] + delay);
     }
     return 7 + delay;
 }

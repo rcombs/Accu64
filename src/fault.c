@@ -19,6 +19,7 @@ static void (*cleanup)(void);
 static void (*after_cleanup)(struct accu_result *);
 static unsigned expected_code;
 static uint32_t saved_sr;
+static uint64_t entry_timing;
 static exception_handler_t previous_handler;
 volatile uint32_t accu_exception_seen;
 
@@ -54,6 +55,12 @@ static void fault_handler(exception_t *exception)
 void accu_guard_init(void)
 {
     previous_handler = register_exception_handler(fault_handler);
+}
+
+bool accu_guard_rcp_origin(uint32_t *origin)
+{
+    *origin = (uint32_t)entry_timing;
+    return (entry_timing >> ACCU_ENTRY_TIMING_RCP_SHIFT) != 0;
 }
 
 void accu_on_cleanup(void (*restore)(void))
@@ -152,14 +159,15 @@ void accu_run_guarded(struct accu_row *row)
         if (!error) {
             const uint64_t phase = state ? ACCU_ENTRY_PHASE_NONE :
                                    group ? ACCU_ENTRY_PHASE_GROUP : ACCU_ENTRY_PHASE_REFRESH;
-            const uint64_t timing = (phase << ACCU_ENTRY_TIMING_MODE_SHIFT) |
-                                    ((uint64_t)rcp_phase << ACCU_ENTRY_TIMING_RCP_SHIFT) | origin;
-            error = accu_call_test_on_stack(run, active, get_memory_size(), timing);
+            entry_timing = (phase << ACCU_ENTRY_TIMING_MODE_SHIFT) |
+                           ((uint64_t)rcp_phase << ACCU_ENTRY_TIMING_RCP_SHIFT) | origin;
+            error = accu_call_test_on_stack(run, active, get_memory_size(), entry_timing);
         }
         if (error)
             accu_exact(active, ACCU_ENTRY_REFRESH_FAILURE | error, 0);
     }
     armed = false;
+    entry_timing = 0;
     accu_services_cleanup(active);
     if (cleanup)
         cleanup();

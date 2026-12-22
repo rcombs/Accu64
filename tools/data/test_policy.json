@@ -1419,7 +1419,7 @@
     {"id": 2435, "name": "cpu.dcache-primed-store (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2436, "name": "pi.delivery-service-train (Count)", "flags": 8208, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2437, "name": "cpu.cached-ld-context-return (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2438, "name": "pi.address-register-return (CPU clocks)", "flags": 8208, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2438, "name": "pi.address-register-return (CPU clocks)", "flags": 24592, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2439, "name": "cpu.cross-region-dirty-store-load (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2440, "name": "cpu.refill-first-word-use (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2441, "name": "cpu.cross-region-dirty-successor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},

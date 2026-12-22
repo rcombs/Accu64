@@ -3,6 +3,7 @@
 #include "accu64.h"
 #include "ai_setup.h"
 #include "count_phase.h"
+#include "fault.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_test.h"
@@ -305,12 +306,6 @@ static void measure(void)
         }
 }
 
-static int32_t cycles(unsigned pass, unsigned kind, unsigned use, unsigned phase, unsigned age)
-{
-    const unsigned pos = ((kind * USES + use) * PHASES + phase) * AGES + age;
-    return REPORT.rows[pass * COHORT + (pass & 1 ? COHORT - 1 - pos : pos)].cycles;
-}
-
 static bool refresh_aligned(const struct row *r)
 {
     const uint32_t opener = r->work.offer.lo - r->work.refresh_edge;
@@ -319,43 +314,35 @@ static bool refresh_aligned(const struct row *r)
            r->ri_after == r->work.refresh_phase;
 }
 
+static unsigned register_read_delay(unsigned target, unsigned phase)
+{
+    const unsigned issue = phase % 3;
+    return target == TARGET_MI_INTR ? 11 - (issue == 1) : 21 + (issue == 0);
+}
+
 static __attribute__((noinline)) void score(struct accu_result *result)
 {
-    static const struct { int32_t lo, hi, use; } physical[TARGETS] = {
-        [TARGET_DRY] = {5, 5, 0}, [TARGET_PI_DRAM] = {26, 27, 1},
-        [TARGET_PI_CART] = {26, 27, 1}, [TARGET_PI_STATUS] = {26, 27, 1},
-        [TARGET_MI_INTR] = {15, 16, 1}, [TARGET_TRIPLE] = {69, 70, 1},
-    };
-    for (unsigned i = 0; i < REPORT.done; ++i)
-        accu_timing_in_range(refresh_aligned(&REPORT.rows[i]) ? 0 : -1, 0, 0);
-    for (unsigned kind = 0; kind < TARGETS; ++kind)
-        for (unsigned phase = 0; phase < PHASES; ++phase) {
-            for (unsigned age = 0; age < AGES; ++age) {
-                for (unsigned pass = 0; pass < PASSES; ++pass) {
-                    const int32_t independent = cycles(pass, kind, 0, phase, age);
-                    const int32_t dependent = cycles(pass, kind, 1, phase, age);
-                    accu_timing_in_range(dependent - independent,
-                                physical[kind].use, physical[kind].use);
-                    for (unsigned use = 0; use < USES; ++use) {
-                        const int32_t value = use ? dependent : independent;
-                        const int32_t cost = use ? physical[kind].use : 0;
-                        accu_timing_in_range(value, physical[kind].lo + cost, physical[kind].hi + cost);
-                        if (kind == TARGET_PI_CART || kind == TARGET_PI_DRAM) {
-                            const unsigned other = kind == TARGET_PI_CART ? TARGET_PI_DRAM : TARGET_PI_STATUS;
-                            accu_timing_in_range(value - cycles(pass, other, use, phase, age), 0, 0);
-                        } else if (kind == TARGET_TRIPLE) {
-                            const int32_t singles = cycles(pass, TARGET_PI_DRAM, 0, phase, age) +
-                                cycles(pass, TARGET_PI_CART, 0, phase, age) + cycles(pass, TARGET_PI_STATUS, use, phase, age)
-                                - 2 * cycles(pass, TARGET_DRY, 0, phase, age);
-                            accu_timing_in_range(value - singles, -2, 2);
-                        }
-                        if (!age)
-                            accu_timing_in_range(value - cycles(pass, kind, use, phase, 1), 0, 0);
-                    }
-                }
-            }
+    for (unsigned i = 0; i < REPORT.done; ++i) {
+        const struct row *r = &REPORT.rows[i];
+        if (!refresh_aligned(r)) {
+            accu_exact(result, BAD_STAMP, 0);
+            return;
         }
-    accu_exact(result, REPORT.done, VISITS);
+        /* The guarded DPC_STATUS anchor places the slow PI issue at
+           relative phase 1. Each delay shifts the next LW's issue phase. */
+        const unsigned phase = r->phase + 2;
+        unsigned extra = 0;
+        if (r->kind == TARGET_TRIPLE) {
+            extra += register_read_delay(TARGET_PI_DRAM, phase + 1);
+            extra += register_read_delay(TARGET_PI_CART, phase + 2 + extra);
+        }
+        if (r->kind != TARGET_DRY) {
+            const unsigned last = r->kind == TARGET_TRIPLE ? TARGET_PI_STATUS : r->kind;
+            extra += register_read_delay(last, phase + 3 + extra) + r->use;
+        }
+        const unsigned clocks = 5 + extra;
+        accu_timing_check(result, r->cycles, clocks, clocks);
+    }
 }
 
 static void pi_report_begin(uint32_t magic, unsigned expected, uintptr_t offer, uintptr_t ack, uintptr_t body)
@@ -405,7 +392,7 @@ static void pi_address_return(struct accu_result *result)
     }
     const uint32_t start = TICKS_READ();
     pi_report_begin(MAGIC, VISITS, PC(par_offer), PC(par_ack), PC(par_body));
-    if (par_end - par_image > PAR_CODE_MAX / 4 || !prepare())
+    if (!accu_guard_rcp_origin(&phase_origin) || par_end - par_image > PAR_CODE_MAX / 4 || !prepare())
         REPORT.flags |= BAD_SETUP;
     else
         measure();
@@ -418,7 +405,7 @@ static void pi_address_return(struct accu_result *result)
 
 ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
     {ID, "pi.address-register-return (CPU clocks)", pi_address_return,
-     .flags = ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_CLEAR_PI},
+     .flags = ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI},
     {PRP_ID, "pi.register-pair-phase (CPU clocks)", pi_register_pairs, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_EXPANSION_TEST(PAS_ID, "pi.command-after-posted-ram-store (Count)", pi_posted_store,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2460),
