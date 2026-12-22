@@ -1300,6 +1300,7 @@
     {"id": 2001, "name": "pi.dma.misaligned-footprint", "flags": 19, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2002, "name": "pi.dma.page-split-footprint", "flags": 19, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2003, "name": "pi.dma.short-first-page", "flags": 19, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2004, "name": "pi.dma.icache-publication", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2100, "name": "rsp.memory.lbv", "flags": 3, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2101, "name": "rsp.memory.lsv", "flags": 3, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2102, "name": "rsp.memory.llv", "flags": 3, "on_demand": false, "expansion": false, "observation": false},

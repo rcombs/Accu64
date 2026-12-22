@@ -1410,6 +1410,7 @@ ID | Test | Run | Registration
 2001 | pi.dma.misaligned-footprint | [`misaligned`](../src/pi/pi_semantics.c#L160) → [`test`](../src/pi/pi_semantics.c#L45) | [`pi_semantics.c`](../src/pi/pi_semantics.c#L173)
 2002 | pi.dma.page-split-footprint | [`page`](../src/pi/pi_semantics.c#L161) → [`test`](../src/pi/pi_semantics.c#L45) | [`pi_semantics.c`](../src/pi/pi_semantics.c#L174)
 2003 | pi.dma.short-first-page | [`endpage`](../src/pi/pi_semantics.c#L162) → [`test`](../src/pi/pi_semantics.c#L45) | [`pi_semantics.c`](../src/pi/pi_semantics.c#L175)
+2004 | pi.dma.icache-publication | [`test`](../src/pi/pi_instruction_publication.c#L79) | [`pi_instruction_publication.c`](../src/pi/pi_instruction_publication.c#L158)
 
 ## 2100–2199
 
