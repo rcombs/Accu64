@@ -134,7 +134,7 @@ static void era_grade(struct accu_result *result, struct era_packet *p)
         }
 }
 
-static bool era_setup(struct era_context *context)
+static bool era_setup(struct era_context *context, bool sampler_installed)
 {
     volatile uint32_t *const ram = UncachedAddr(ACCU_SCRATCH(dcr_source) + ERA_RAM_OFFSET);
     volatile uint32_t *const prime = UncachedAddr(ACCU_SCRATCH(dcr_source) + ERA_PRIMER_OFFSET);
@@ -149,8 +149,9 @@ static bool era_setup(struct era_context *context)
         (dpc[DPC_STATUS] & IDLE_GCLK_PIPE))
         return false;
     context->status = dpc[DPC_STATUS];
-    accu_install_code(ACCU_SCRATCH(dcr_code), accu_era_image,
-                      (accu_era_end - accu_era_image) * sizeof *accu_era_image);
+    if (!sampler_installed)
+        accu_install_code(ACCU_SCRATCH(dcr_code), accu_era_image,
+                          (accu_era_end - accu_era_image) * sizeof *accu_era_image);
     return true;
 }
 
@@ -187,12 +188,13 @@ static void era_test(struct accu_result *result)
     p->load = ERA_CODE + ERA_BODY;
     p->close = ERA_CODE + ERA_CLOSE;
     p->ri_before = *ri;
-    if (!drp_idle() || !(p->ri_before & ERA_RI_ENABLE) || !accu_probe_quiet_ntsc_video())
+    if (!drp_idle() || !(p->ri_before & ERA_RI_ENABLE))
         goto bad_device;
+    accu_probe_park_ntsc_video();
     p->vi_control = vi[0];
     p->vi_h = vi[9];
     p->vi_v = vi[10];
-    if (p->vi_control || p->vi_h || p->vi_v != 0x03ff0000u || !drp_idle() || !era_setup(&p->context))
+    if (p->vi_control || p->vi_h || p->vi_v != 0x03ff0000u || !drp_idle() || !era_setup(&p->context, true))
         goto bad_device;
 
     /* Leave room for both reference sweeps and the reciprocal matrix.

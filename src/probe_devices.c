@@ -44,7 +44,7 @@ bool accu_probe_quiet_video(void)
     return true;
 }
 
-bool accu_probe_quiet_ntsc_video(void)
+static void set_ntsc_video_timing(void)
 {
     /* The preceding test may have left VI stopped without usable sync geometry. */
     vi[0] = 0;
@@ -52,8 +52,21 @@ bool accu_probe_quiet_ntsc_video(void)
     vi[6] = 525;
     vi[7] = 3093;
     vi[8] = 0x0c150c15;
+}
+
+bool accu_probe_quiet_ntsc_video(void)
+{
+    set_ntsc_video_timing();
     __asm__ volatile("sync" ::: "memory");
     return accu_probe_quiet_video();
+}
+
+void accu_probe_park_ntsc_video(void)
+{
+    set_ntsc_video_timing();
+    vi[9] = 0;
+    vi[10] = 0x03ff0000u;
+    __asm__ volatile("sync" ::: "memory");
 }
 
 static void restore_ai_video(void)

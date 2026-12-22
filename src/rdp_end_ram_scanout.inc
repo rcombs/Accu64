@@ -77,7 +77,8 @@ static bool era_scan_state(struct era_scan_vi *state, unsigned mode, unsigned fi
             return false;
         vi[10] = vertical;
         dma_barrier();
-    } else if (!(compact && mode == ERA_VI_OFF)) {
+    } else if (mode != ERA_VI_OFF || first) {
+        /* Setup has already crossed an empty field for the initial OFF arm. */
         accu_vi_stop_scanout();
         if (!accu_vi_start_scanout(ERA_SCAN_CONTROL, horizontal, vertical))
             return false;
@@ -200,8 +201,14 @@ static void era_scanout(struct accu_result *result, bool compact)
     p->gate = ERA_SCAN_LINE;
     p->last = compact ? ERA_SCAN_SHORT_LAST : ERA_SCAN_LAST;
     p->ri_before = *ri;
-    if (!drp_idle() || !(p->ri_before & ERA_RI_ENABLE) || !accu_probe_quiet_ntsc_video())
+    if (!drp_idle() || !(p->ri_before & ERA_RI_ENABLE))
         goto bad_device;
+    if (compact) {
+        if (!accu_probe_quiet_ntsc_video())
+            goto bad_device;
+    } else {
+        accu_probe_park_ntsc_video();
+    }
 
     void *const framebuffer = ACCU_SCRATCH(beam_counter_scanout);
     memset(framebuffer, 0x39, ACCU_beam_counter_scanout_BYTES);
@@ -214,7 +221,7 @@ static void era_scanout(struct accu_result *result, bool compact)
     vi[12] = 512;
     vi[13] = 1024;
     dma_barrier();
-    if (!era_setup(&p->context) || !era_scan_state(&p->vi_state[0], ERA_VI_OFF, 0, compact))
+    if (!era_setup(&p->context, !compact) || !era_scan_state(&p->vi_state[0], ERA_VI_OFF, 0, compact))
         goto bad_device;
 
     for (unsigned phase = 0; phase < PHASES; ++phase)

@@ -45,8 +45,8 @@ enum {
     RDRAM_REF_ROW = 0x14, RDRAM_RESERVED = 0x28, RDRAM_REGISTER_END = 0x40,
     RDRAM_ROW = 0x200, RDRAM_APERTURE_END = 0x400,
     MI_RDRAM_MODE = 0x200, MI_SET_RDRAM_MODE = 0x2000, MI_CLEAR_RDRAM_MODE = 0x1000,
-    DPC_START_GCLK = 8, DPC_CLOCK_INDEX = 4, DPC_CLOCK_MASK = 0x00ffffff,
-    CLOCK_CONTROL_TICKS = 4096,
+    DPC_ACTIVE = DPC_BUSY | 0x38, DPC_CLOCK_INDEX = 4, DPC_CLOCK_MASK = 0x00ffffff,
+    CLOCK_PROBE_TIMEOUT = 4096,
 };
 
 enum {
@@ -90,7 +90,6 @@ static const struct register_range register_ranges[] = {
 
 };
 
-static _Alignas(16) uint32_t full_sync[2];
 static _Alignas(16) uint32_t ram_words[4];
 static uint32_t saved_rdram_mode;
 #define selected_address accu_test_selected_argument
@@ -186,30 +185,34 @@ static unsigned check_clock_stores(uint32_t address)
     unsigned failed = 0;
     uint32_t status = mask_cpu_interrupts();
     for (unsigned i = 0; i < sizeof patterns / sizeof *patterns; ++i) {
-        uint32_t control_before = *clock;
-        uint32_t start = TICKS_READ();
-        while ((uint32_t)(TICKS_READ() - start) < CLOCK_CONTROL_TICKS) {}
-        uint32_t control_after = *clock;
-        uint32_t bound = (control_after - control_before) & DPC_CLOCK_MASK;
-        accu_memory_map_record(MAP_DPC_CLOCK, address, control_before, 0, control_after);
-
-        /* The store should leave natural counting intact. Give its full
-           read/write/read sequence less time than the no-write control
-           and use a tag millions of cycles away from the live count. */
-        start = TICKS_READ();
+        uint32_t start, stop;
+        __asm__ volatile("mfc0 %0,$9" : "=r"(start) :: "memory");
         uint32_t before = *clock;
         uint32_t operand = ((before ^ (0x00800000u >> i)) & DPC_CLOCK_MASK) | (patterns[i] & 0xff000000u);
         *clock = operand;
         dma_barrier();
         uint32_t after = *clock;
-        uint32_t elapsed = TICKS_READ() - start;
+        __asm__ volatile("mfc0 %0,$9" : "=r"(stop) :: "memory");
+        uint32_t elapsed = stop - start;
         accu_memory_map_record(MAP_DPC_CLOCK, address, before, operand, after);
-        failed |= (unsigned)(!bound || bound >= 0x00400000u || elapsed >= CLOCK_CONTROL_TICKS) << 3;
-        failed |= (unsigned)(((after - before) & DPC_CLOCK_MASK) > bound ||
+
+        /* Count advances every two CPU clocks and DPC_CLOCK advances
+           twice every three CPU clocks. Round up both the Count bracket
+           and its conversion to encompass every relative phase. */
+        uint32_t advance = (after - before) & DPC_CLOCK_MASK;
+        uint32_t bound = (4 * (elapsed + 1) + 2) / 3;
+        failed |= (unsigned)(elapsed >= CLOCK_PROBE_TIMEOUT) << 3;
+        failed |= (unsigned)(!advance || advance > bound ||
                              ((before | after) & ~DPC_CLOCK_MASK)) << 1;
     }
     set_cpu_status(status);
     return failed;
+}
+
+static bool dpc_read_only_settled(uint32_t start, uint32_t end)
+{
+    return dpc[DPC_START] == start && dpc[DPC_END] == end && dpc[DPC_CURRENT] == end &&
+           !(dpc[DPC_STATUS] & DPC_ACTIVE) && !(*mi_interrupt & MI_DP);
 }
 
 static void dpc_read_only(struct accu_result *r, unsigned id, unsigned index)
@@ -217,28 +220,15 @@ static void dpc_read_only(struct accu_result *r, unsigned id, unsigned index)
     if (!accu_rdp_claim(r))
         return;
 
-    /* FullSync leaves the command cursor and the three busy counters
-       idle. DPC_CLOCK keeps counting in this state. */
-    full_sync[0] = 0xe9000000u;
-    full_sync[1] = 0;
-    data_cache_hit_writeback(full_sync, sizeof full_sync);
-    uint32_t start = (uintptr_t)full_sync & 0x007fffffu;
-    uint32_t end = start + sizeof full_sync;
-    dpc[DPC_START] = start;
-    dma_barrier();
-    dpc[DPC_END] = end;
-    dma_barrier();
-    bool completed = accu_rdp_wait_dp();
-    uint32_t settled = TICKS_READ();
-    while ((uint32_t)(TICKS_READ() - settled) < CLOCK_CONTROL_TICKS) {}
-    if (!completed || dpc[DPC_CURRENT] != end ||
-        (dpc[DPC_STATUS] & (DPC_BUSY | DPC_START_GCLK))) {
+    /* The guard normally leaves the cursor parked and the counters idle.
+       It can defer preparation when another device is active. */
+    uint32_t start = PhysicalAddr(ACCU_SCRATCH(rdp_entry_list));
+    uint32_t end = start + 8;
+    if (!dpc_read_only_settled(start, end) &&
+        (accu_rdp_prepare_entry() != ACCU_RDP_ENTRY_SETTLED || !dpc_read_only_settled(start, end))) {
         accu_exact(r, 1, 0);
         return;
     }
-    *mi_mode = 0x800;
-    dma_barrier();
-
     uint32_t status = dpc[DPC_STATUS];
     uint32_t address = (uintptr_t)&dpc[index];
     unsigned failed = id == MAP_DPC_CLOCK ? check_clock_stores(address)
