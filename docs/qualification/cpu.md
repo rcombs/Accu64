@@ -1619,6 +1619,74 @@ and `56cc0d8a726e8638139fbecbaef75d72637ecdbf251e929b9aa2615b3db5b45c`.
 The console and emulator packets, ROMs and receipts are archived in
 `Accu64Validation/runs/5d35900c888f52dd23e2f21e667a58e565145282a488aba9c3eb38188ae6e60a/`.
 
+## HWF1 hit writeback and sequential refill
+
+Both original NTSC Expansion Pak cold boots of #2508 parameter 3
+passed all 1,536 visits. All corresponding RI opening apertures
+overlap across boots, and all follower intervals agree. The
+late-page comparisons include 432 matched groups per boot. Compact
+Default #2531 passed all 192 visits in its standalone scope and
+took 156.346 ms from USB dispatch to test end on the unselected
+ROM. Warm order `2508 2531 2526 2531` passed, with the two #2531
+visits taking 149.509 and 153.995 ms. The older #2508 profiles 0,
+1 and 2 passed 28, 104 and 80 visits, respectively.
+[Fixture and capture commands](../memory.md#hit-writeback-d-at-a-sequential-i-cache-boundary)
+
+The values below are CPU clocks from opening to the first cold
+successor stamp. With a warm follower, the NOP, clean and dirty
+single-hit spans are 22, 26 and 32 clocks in both regions.
+
+| Operation | Writeback slot | Same-region data | Independent-region data |
+| --- | ---: | ---: | ---: |
+| NOP | All | 65–66 | 65–66 |
+| Clean | All | 69–70 | 69–70 |
+| Dirty | +20 | 104–105 | 96–97 |
+| Dirty | +24 | 105–106 | 97–98 |
+| Dirty | +28 | 75–76 | 75–76 |
+
+The same-region late probe distinguishes the order at +24 and
++28. After the dirty +24 cold arm, the code page reads in 35–36
+clocks and the data page in 43–44. After +28, the code page reads
+in 46 and the data page in 35–36. The NOP leaves the code page fast,
+and deliberately priming the data page reverses the NOP control's
+page classes. Together the probes are consistent with the writeback
+before the cold refill at +24 and after it at +28. With independent
+regions both pages read in 35–36 clocks for these dirty arms. The
+dependent immediate data read at +24 takes 43 clocks in the same
+region and 35–36 in the independent region. The unrolled three-hit
+train at +24 takes 129–130 clocks through the cold follower in the
+same region and 121–122 in the independent region, with a 52-clock
+warm span in both. The measurements expose page state and CPU-visible
+delay. They leave the exact individual grant ticks unresolved.
+
+All four emulator runs complete the functional guards. Sealed
+Ares `b470ab74` takes 116–118 clocks at +24 and 117–119 at +28
+in the same-region dirty cold case. Its delayed I and D probes
+both take 35–36 clocks in both cases. Sealed Mupen `f7dacae6` and
+the byte-matched rebuilt trace candidate `c42a473d` take 75–76
+clocks at both slots and leave the data page fast at +24. The
+rebuild of Ares trace source `a346a0d2` matches the archived source
+attestation and has different binary hashes. With the archived
+trial options it measures 119–121 and 120–122 clocks at those
+slots and keeps both late probes in the fast band. All four
+emulator runs fail the original-console timing verdict.
+
+The three archived game observer runs take 169 Count through the
+25-probe maintenance interval. The corresponding logged Ares and
+Mupen traces take 172 and 163 Count and motivate the separate
+Accu64 fixture.
+
+The scoped ROM SHA-256 is
+`5aed8f8530224fb7687e0db5b221681bbcd131ad1cadaec3d0e8b349b889dd93`.
+The two scored raw packets are
+`c46d42d0b4527a58dff601c1e703e2ecdca527b5ff69a7bd36456bc34ba9ea33`
+and `e88f09f1ae5f642a59f34ce41ccdfba21c1b3747e1220e8babb35db056fe64bc`.
+The addressed request SHA-256 is
+`ed5cb12372b7407b4a387a7e3c806a8ff8cf9ef8a018e331fa0d07803c6fa9e4`.
+The ROMs, packets, signed comparisons, and emulator build identities
+are retained in
+`Accu64Validation/runs/5aed8f8530224fb7687e0db5b221681bbcd131ad1cadaec3d0e8b349b889dd93/`.
+
 ## Explicit I-cache fill service
 
 The #1528 scope `6afff804c6d72e5fe1f0913a3933d0ee06f9c4eba322ed291647a076dd5668ab`
