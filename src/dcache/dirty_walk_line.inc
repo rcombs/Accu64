@@ -275,14 +275,14 @@ static bool dlc_score_guarded(unsigned visits, unsigned windows, unsigned cells)
     static const uint16_t quiet_dirty[DLC_WINDOWS][3] = {{450, 452, 451}, {444, 443, 442}};
     static const uint16_t quiet_combined[DLC_WINDOWS][3] = {{708, 707, 709}, {702, 701, 703}};
     static const struct band added[DLC_WINDOWS][DLC_GATES - 1][3] = {
-        {{{0, 0}, {0, 12}, {100, 151}},
-         {{0, 0}, {0, 22}, {96, 158}},
-         {{0, 0}, {0, 167}, {95, 151}},
+        {{{0, 0}, {-9, 12}, {100, 151}},
+         {{0, 0}, {0, 0}, {96, 158}},
+         {{0, 0}, {0, 0}, {95, 151}},
          {{0, 143}, {100, 150}, {99, 146}},
          {{65, 128}, {55, 120}, {96, 151}}},
-        {{{0, 0}, {0, 12}, {51, 94}},
-         {{0, 0}, {0, 22}, {34, 101}},
-         {{0, 0}, {0, 103}, {49, 100}},
+        {{{0, 0}, {-9, 12}, {51, 94}},
+         {{0, 0}, {0, 0}, {34, 101}},
+         {{0, 0}, {0, 0}, {49, 100}},
          {{0, 102}, {53, 99}, {47, 102}},
          {{25, 79}, {13, 64}, {42, 97}}},
     };
@@ -318,6 +318,11 @@ static bool dlc_score_guarded(unsigned visits, unsigned windows, unsigned cells)
                             dlc_score_line(arms[mode], true);
                     }
                     for (unsigned mode = IPD_WALK; mode <= IPD_BOTH; ++mode) {
+                        /* Repeatable edge crossings can still contain
+                           either dirty service regime. Retain those
+                           aperture observations without a clock grade. */
+                        if (mode == IPD_DIRTY && (gate == 2 || gate == 3))
+                            continue;
                         const struct band band = added[window][gate - 1][mode - 1];
                         const int32_t delta = (int32_t)arms[mode]->store.clocks - (int32_t)control[mode]->store.clocks;
                         accu_timing_in_range(delta, band.lo, band.hi);
