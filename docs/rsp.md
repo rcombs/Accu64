@@ -2926,6 +2926,32 @@ LRP1 capture with `python3 -B tools/check_sp_long_read.py packet.bin --check`.
 [VR4300 Count register, §6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) ·
 [Console qualification](qualification/rsp-dma.md#lrp1-long-sp-read-overlap)
 
+#### Fixed-width skip matrix
+
+`RUN 2536 3` and `RUN 2536 4` run the skip matrix in opposite
+starting orders. Both compare 64 and 256 rows of 4,096 bytes at
+source `0x400000` and the same DMEM offset `0x3f0`. The seven
+skips are 0, 8, 128, 2,048, 3,968, 4,080 and 4,088 bytes. Every
+geometry retains the regular and sparse BUSY observations, the
+cursor bracket, length aliases and the final payload check.
+
+Skip 2,048 keeps the same aligned row starts and page-change
+count as the packed control while leaving a page between rows.
+Skips 128 and 3,968 both preserve 128-byte alignment. Skips 8 and
+4,088 walk the same alignments in opposite directions and differ
+in their page-change counts. The 4,080 arm changes the short-fragment
+distribution. Its second cursor visit
+shifts the 32-Count sampling schedule by 16 Count. The 4,088
+holdout keeps the original schedule.
+
+The ROM scores original-console BUSY intervals and signed
+equal-payload contrasts. The decoder reports the last active
+cursor's distance from the final address and counts page clips
+under the row-restart parcel hypothesis. Those model counts
+describe the address geometry. The test grades CPU-visible
+timing. [RSP Programmer's Guide, pp. 83–85](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+· [Skip sweep qualification](qualification/rsp-dma.md#lrp1-fixed-width-skip-matrix)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
