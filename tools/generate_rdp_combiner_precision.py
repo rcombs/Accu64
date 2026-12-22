@@ -7,7 +7,8 @@ from pathlib import Path
 OUTPUT=Path(__file__).resolve().parents[1]/'src/rdp/rdp_precision_vectors.inc'
 FIELDS=('mode','b0','d0','stage1','b1','d1','prim','env','raw0r','raw0g','raw0b','raw1r','raw1g','raw1b','alpha0','reserved')
 VALUES=(0,1,2,3,7,15,31,63,64,95,127,128,129,191,254,255)
-TARGETS=(-255,-254,-193,-192,-130,-129,-128,-127,-2,-1,0,1,2,126,127,128,129,130,254,255,256,257,258,382,383,384,385,386,509,510,511)
+TARGETS=(-254,-193,-192,-130,-129,-128,-127,-2,-1,0,1,2,126,127,128,129,130,254,255,256,257,258,382,383,384,385,386,509,510,511)
+ALPHA_TARGETS=(-255,)+TARGETS
 
 
 def signed9(value):
@@ -33,19 +34,21 @@ def source(which,a,b):
 @lru_cache(None)
 def templates(alpha=False):
     found={}
+    targets=ALPHA_TARGETS if alpha else TARGETS
+    subtractors=range(4) if alpha else (0,1,3)
     palette=(0,1,2,63,64,126,127,128,129,130,191,192,193,253,254,255)
-    for a,b,c,dsel,bsel,one in product(palette,palette,VALUES,range(4),range(4),(False,True)):
+    for a,b,c,dsel,bsel,one in product(palette,palette,VALUES,range(4),subtractors,(False,True)):
         if alpha:c=b
         value=equation(256 if one else a,source(bsel,a,b),c,(0,a,b,256)[dsel])
-        if value in TARGETS and value not in found:found[value]=(a,b,c,dsel,bsel|(256 if one else 0))
-        if len(found)==len(TARGETS):return found
+        if value in targets and value not in found:found[value]=(a,b,c,dsel,bsel|(256 if one else 0))
+        if len(found)==len(targets):return found
     # Exact boundary coverage can need an input between the coarse anchors.
-    for a,b,dsel,bsel,one in product(range(256),range(256),range(4),range(4),(False,True)):
+    for a,b,dsel,bsel,one in product(range(256),range(256),range(4),subtractors,(False,True)):
         c=b
         value=equation(256 if one else a,source(bsel,a,b),c,(0,a,b,256)[dsel])
-        if value in TARGETS and value not in found:found[value]=(a,b,c,dsel,bsel|(256 if one else 0))
-        if len(found)==len(TARGETS):return found
-    raise AssertionError(('Missing exact precision boundaries',set(TARGETS)-found.keys()))
+        if value in targets and value not in found:found[value]=(a,b,c,dsel,bsel|(256 if one else 0))
+        if len(found)==len(targets):return found
+    raise AssertionError(('Missing exact precision boundaries',set(targets)-found.keys()))
 
 
 def make(mode,b0,d0,stage1,b1,d1,a,b,c,c1):
@@ -56,8 +59,8 @@ def make(mode,b0,d0,stage1,b1,d1,a,b,c,c1):
     raw0=[];raw1=[]
     for av,bv in zip(ar,br):
         value=equation(256 if b0&256 else av,source(b0,av,bv),c,(0,av,bv,256)[d0])
-        raw0.append(value)
-        if mode==2:final=equation(256,0,alpha0,0)
+        raw0.append(0 if mode==2 else value)
+        if mode==2:final=equation(av,bv,alpha0,bv)
         elif not mode or not stage1:final=value
         elif stage1==1:final=equation(value,source(b1,av,bv),c1,(0,av,bv,256)[d1])
         elif stage1==2:final=equation(av,value,c1,(0,av,bv,256)[d1])
@@ -79,10 +82,10 @@ def collections():
     out=[('rcp_rounding',rounding)]
     for mode,stage,name in ((0,0,'clamping'),(1,1,'combined_a'),(1,2,'combined_b'),
                             (1,3,'combined_c'),(1,4,'combined_d'),(2,0,'combined_alpha')):
-        data=[];basis=templates(mode==2)
+        data=[];basis=templates(mode==2);targets=ALPHA_TARGETS if mode==2 else TARGETS
         for i in range(192):
-            a,b,c,d0,b0=basis[TARGETS[i%len(TARGETS)]]
-            data.append(make(mode,b0,d0,stage,i%4,(i//4)%4,a,b,c,(0,1,64,128,254,255)[(i//len(TARGETS))%6]))
+            a,b,c,d0,b0=basis[targets[i%len(targets)]]
+            data.append(make(mode,b0,d0,stage,(0,1,3)[i%3],(i//4)%4,a,b,c,(0,1,64,128,254,255)[(i//len(targets))%6]))
         out.append(('rcp_'+name,data))
     return out
 

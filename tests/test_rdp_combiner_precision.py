@@ -1,5 +1,5 @@
 import unittest
-from tools.generate_rdp_combiner_precision import signed9,expand,equation,clamp,templates,TARGETS,collections,render,OUTPUT
+from tools.generate_rdp_combiner_precision import signed9,expand,equation,clamp,templates,TARGETS,ALPHA_TARGETS,collections,render,OUTPUT
 
 
 class CombinerPrecisionReferences(unittest.TestCase):
@@ -24,10 +24,17 @@ class CombinerPrecisionReferences(unittest.TestCase):
         self.assertEqual(equation(0,0,0,511),-1)
 
     def test_all_boundaries_and_fixture_reproduction(self):
-        for alpha in (False,True):self.assertEqual(set(templates(alpha)),set(TARGETS))
+        for alpha in (False,True):self.assertEqual(set(templates(alpha)),set(ALPHA_TARGETS if alpha else TARGETS))
         groups=collections();self.assertEqual([len(v) for _,v in groups],[192]*7)
         for name,cases in groups[1:]:
             if name=='rcp_combined_alpha':actual={c['alpha0'] for c,_ in cases}
             else:actual={c['raw0r'] for c,_ in cases}
-            self.assertTrue(set(TARGETS)<=actual,name)
+            self.assertTrue(set(ALPHA_TARGETS if name=='rcp_combined_alpha' else TARGETS)<=actual,name)
+        for name,cases in groups[:-1]:
+            for c,_ in cases:
+                self.assertNotEqual(c['b0']&3,2,name)  # RGB B=6 is KEYCENTER, not ONE.
+                self.assertNotEqual(c['b1']&3,2,name)
+        alpha_cases=groups[-1][1]
+        self.assertTrue(any(clamp(c['raw1r'])!=clamp(equation(c['prim']>>24,c['env']>>24,
+                             clamp(c['alpha0']),c['env']>>24)) for c,_ in alpha_cases))
         self.assertEqual(OUTPUT.read_text(),render())
