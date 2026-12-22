@@ -4078,6 +4078,45 @@ under the first ROM's hash in `Accu64Validation/runs/`.
 The addressed handoff SHA-256 is
 `2e5ee53253fa11a633aecb1ec7e4adbdc015cbe256d25a3491479b84bc0d5054`.
 
+### BVR1 cache tags during SP completion
+
+After the source move, both cold Default and same-boot warm ALL on
+`a54a6ffb` failed #2474 with `BVR_BAD_TAG`. All 64 visits in each
+packet started with six correct tags. The second final tag was
+`0x6cc0` even in the SP-only case, where no CPU demand should have
+replaced the victim. Every other verdict matched `0f3022a1`.
+
+The first instruction in `observe` loaded `__boot_consoletype` for
+`TICKS_FROM_MS(25)`. The SDK word at `0x8006c014` occupied D-cache
+index offset `0x010`, the second victim line. This happened even when
+the first poll saw MI.SP and never evaluated the loop condition.
+The [shared observer](../../src/sp/sp_cache_refill.inc) now takes
+the same 25 ms limit as an argument, computed before preparing the
+lines. The [tag checks](../../src/sp/sp_read_victims_refresh.inc)
+and timing bounds are unchanged.
+
+With the SDK word still at the conflicting address, all 64 compact
+visits and both 256-visit sweeps passed. A separate control moved
+the SDK word to `0x8006c094` and the observer from `0x800819b4` to
+`0x80081a00`. All 64 release brackets and the opening and closing
+brackets for all 288 CPU loads overlapped their counterparts in the
+repaired compact run. Both ROMs scored 24 Count against 22–24.
+
+The rebased ROM `00396b9c` on `1ebfcb07` used the pinned RDK, no
+exclusions, direct SummerCart64 boot, an NTSC console with an
+Expansion Pak, four neutral controllers and seeded 4 Kbit EEPROM.
+Cold Default and same-boot warm ALL each completed 1,505 rows
+with 258 expected skips and no failures. Every verdict and skip
+reason matched the corresponding baseline. #2482 and #2486 each
+matched the exact cost for the opening phase in both builds.
+#2474 scored 24 Count in both generations. The on-demand cases
+#1497 and #1498 using the shared poll passed separately over USB.
+The raw #1497 packet exceeded the scope mailbox capacity.
+
+The original failures, control packets, ROMs and by-ID comparison
+are archived under the final ROM digest in
+`Accu64Validation/runs/30d22690dfb08a8936ec2e9bc002121a22da2e90f554c4aabc5a27281f704c5f/`.
+
 ## BRV1 one-shot data and BUSY on the 320-byte read
 
 On the NTSC Expansion Pak console, the quiet read exposes byte 0 at
