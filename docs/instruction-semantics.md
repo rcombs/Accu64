@@ -512,6 +512,46 @@ exception frame, plus FCSR causes, flags and rounding mode. The existing
 1802–1803 rows separately cover NaNs, subnormal operands, exception enables
 and flush mode.
 
+### Exact integer/single conversion corpus
+
+Default IDs 2290–2291 cover CVT.S.W and CVT.W.S respectively. Each row
+checks 128 distinct inputs in all four rounding modes, for 512 cases.
+Structured inputs include zero, signed word limits, halfway ties, adjacent
+values around the single-precision integer boundary, and normal/subnormal
+boundaries. A fixed xorshift32 stream fills the remaining input slots.
+CVT.W.S also includes both signs of infinities and NaNs, including both
+NaN payload conventions, and values just outside the signed word range.
+
+`tools/generate_cop1_conversion_corpus.py` derives full result bits and FCSR
+using integer/rational arithmetic. Host floating-point operations, host
+rounding modes and emulator results do not enter the oracle. Word inputs
+are sign-extended, single inputs occupy the low word, single results clear
+their upper word, and integer word results sign-extend. FS and exception
+enables are clear. The [VR4300 CVT descriptions](https://hack64.net/docs/VR43XX.pdf#page=577),
+[unimplemented-operation rules, §8.2.7](https://hack64.net/docs/VR43XX.pdf#page=243)
+and Appendix D require unimplemented traps for subnormal operands, NaNs,
+infinities and integer overflow in this configuration. The host tests check
+ties-to-even, directed rounding, signed boundaries and those restrictions.
+
+Successive input groups alternate normal and delay-slot execution, and
+separate versus aliased source/destination registers. Every case checks the
+full destination, unchanged source or defined alias result, neighboring FPRs,
+FCSR causes/flags/mode, and completion. Traps also check ExcCode, EPC, BD,
+EXL, vector and the unchanged destination. Shared cleanup checks restore
+FCSR, CP0 context and vectors. These are fixed seeded regression corpora;
+they do not claim an exhaustive sweep of every possible input.
+
+The raw CVC1 packet retains every input, expected/actual result and FCSR,
+source readback, delay/alias selection and exception frame. Its 24-byte
+header and 64-byte verdict precede 512 samples of 112 bytes. `RAW 2290`
+or `RAW 2291` and the optical raw viewer export the same complete data.
+Decode with `python3 tools/check_cop1_conversion_corpus.py raw.bin --check`;
+regenerate or verify expectations with
+`python3 tools/generate_cop1_conversion_corpus.py --check`.
+
+[Original-console conversion scopes](qualification/cop1-conversion-corpus.md)
+retain the complete per-case observations and reordered dispatch measurements.
+
 ## Decoder and control-flow completion
 
 | IDs | Checks |
