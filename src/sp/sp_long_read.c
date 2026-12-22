@@ -15,6 +15,7 @@ enum {
     LRP_BANK_BYTES = 4096, LRP_SKIP = 4088, LRP_OLD_ROWS = 256,
     LRP_HOLDOUT = 15, LRP_PROFILES = 16, LRP_COMPACT = 15,
     LRP_MATRIX = 12, LRP_FIRST_WIDE_LONG = 9,
+    LRP_FRAGMENT = 3, LRP_FRAGMENT_REVERSE = 4,
     LRP_VISITS = 2,
     LRP_AUTO_REFRESH = 1u << 17, LRP_REFRESH_BANK = 1u << 16,
     LRP_STATUS_BUSY = 1u << 2, LRP_STATUS_FULL = 1u << 3,
@@ -23,6 +24,9 @@ enum {
 };
 enum { LRP_BUSY, LRP_CURSOR, LRP_SPARSE, LRP_OBSERVERS };
 enum { MEM, DRAM, RD_LEN, WR_LEN, STATUS };
+enum { LRP_PACKED, LRP_SKIP_8, LRP_SKIP_128, LRP_SKIP_2048, LRP_SKIP_3968, LRP_SKIP_4080, LRP_SKIP_4088,
+       LRP_FRAGMENT_SKIPS };
+static const unsigned lrp_fragment_skips[LRP_FRAGMENT_SKIPS] = {0, 8, 128, 2048, 3968, 4080, LRP_SKIP};
 #define LRP_MARKER 0x761bcc54u
 #define LRP_SPAN (LRP_OLD_ROWS * LRP_BANK_BYTES + (LRP_OLD_ROWS - 1) * LRP_SKIP)
 #define LRP_LIVE_STATE (*(struct lrp_work *)(uintptr_t)LRP_LIVE)
@@ -56,6 +60,7 @@ _Static_assert(sizeof(struct lrp_work) == LRP_BYTES &&
 _Static_assert(LRP_CODE >= ACCU_SCRATCH_BASE && LRP_CODE + LRP_CODE_BYTES < LRP_LIVE &&
                LRP_LOCAL % 8 == 0 && LRP_SOURCE % 2048 == 0 &&
                LRP_SOURCE + LRP_SPAN + 8 < 0x800000, "LRP1 scratch and source placements");
+_Static_assert(2 * LRP_FRAGMENT_SKIPS <= LRP_PROFILES, "Fragment matrix fits the LRP1 packet");
 
 extern const uint32_t accu_lrp_image[], accu_lrp_image_end[], accu_lrp_issue_pc[], accu_lrp_tap_pc[];
 static volatile uint32_t *const lrp_sp = (void *)0xa4040000u;
@@ -83,13 +88,23 @@ static void lrp_geometry(struct lrp_row *r, unsigned profile)
 {
     static const unsigned offsets[] = {0, 8, 128};
     static const unsigned counts[] = {8, 64, 8, 64, 32};
-    /* 2048 and 4096 preserve the start offset modulo 2 KiB. The 32-row
-       control holds bytes constant with 64 rows of 2048. The holdout is
-       #1108's width, count, source and skip with the same DMEM offset. */
-    r->source = LRP_SOURCE + (profile == LRP_HOLDOUT ? 0 : offsets[profile % 3]);
-    r->width = profile < 6 ? 2048 : 4096;
-    r->rows = profile == LRP_HOLDOUT ? LRP_OLD_ROWS : counts[profile / 3];
-    r->skip = profile == LRP_HOLDOUT ? LRP_SKIP : 0;
+    if (profile >= LRP_PROFILES) {
+        const unsigned index = profile - LRP_PROFILES;
+        /* Equal bytes within each count. The skip walks the same source
+           start through different page and 128-byte parcel alignments. */
+        r->source = LRP_SOURCE;
+        r->width = LRP_BANK_BYTES;
+        r->rows = index < LRP_FRAGMENT_SKIPS ? 64 : LRP_OLD_ROWS;
+        r->skip = lrp_fragment_skips[index % LRP_FRAGMENT_SKIPS];
+    } else {
+        /* 2048 and 4096 preserve the start offset modulo 2 KiB. The 32-row
+           control holds bytes constant with 64 rows of 2048. The holdout is
+           #1108's width, count, source and skip with the same DMEM offset. */
+        r->source = LRP_SOURCE + (profile == LRP_HOLDOUT ? 0 : offsets[profile % 3]);
+        r->width = profile < 6 ? 2048 : 4096;
+        r->rows = profile == LRP_HOLDOUT ? LRP_OLD_ROWS : counts[profile / 3];
+        r->skip = profile == LRP_HOLDOUT ? LRP_SKIP : 0;
+    }
     r->end = r->source + (r->rows - 1) * (r->width + r->skip) + r->width;
 }
 
@@ -137,13 +152,16 @@ static void lrp_measure(struct lrp_row *r, unsigned visit, unsigned profile, uns
 
     const bool cursor = observer == LRP_CURSOR;
     const unsigned bytes = r->width * r->rows;
-    /* Park through a fixed fraction of the expected data time. All three
-       observers start sampling at the same age, including the sparse arm. */
+    /* Park through a fixed fraction of the data time. For 4080 the scout
+       caught either of two adjacent tail positions. Offset the second
+       cursor visit by half a poll interval to probe different cuts.
+       The BUSY observers and the 4088 holdout keep the common schedule. */
+    const unsigned cursor_offset = cursor && visit && profile >= LRP_PROFILES && r->skip == 4080 ? 16 : 0;
     LRP_LIVE_STATE = (struct lrp_work){
         .descriptor = (r->skip << 20) | ((r->rows - 1) << 12) | (r->width - 1),
         .reg = 0xa4040000u + 4 * (cursor ? DRAM : STATUS),
         .period = observer == LRP_SPARSE ? 96 : 32,
-        .start = bytes * 3 / 32,
+        .start = bytes * 3 / 32 + cursor_offset,
         .limit = bytes / 4 + 2048,
         .mask = cursor ? 0x00ffffffu : LRP_STATUS_BUSY,
         .terminal = cursor ? r->end : 0,
@@ -288,6 +306,53 @@ static void lrp_grade(struct lrp_packet *p)
     }
 }
 
+static void lrp_grade_fragments(struct lrp_packet *p)
+{
+    /* Original-console reference centers for this source and launch
+       fixture. The raw brackets retain the 32- or 96-Count aperture.
+       Relative checks keep absolute launch uncertainty out of the
+       equal-payload comparisons. */
+    static const int centers[2][LRP_FRAGMENT_SKIPS] = {
+        {30074, 30426, 30106, 30074, 30298, 30618, 30657},
+        {120282, 121690, 120346, 120282, 121178, 122554, 122681},
+    };
+    const struct lrp_row *at[LRP_VISITS][2][LRP_FRAGMENT_SKIPS][LRP_OBSERVERS] = {0};
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct lrp_row *const r = &p->rows[i];
+        const unsigned index = r->profile - LRP_PROFILES;
+        at[r->visit][index / LRP_FRAGMENT_SKIPS][index % LRP_FRAGMENT_SKIPS][r->observer] = r;
+    }
+
+    for (unsigned visit = 0; visit < LRP_VISITS; ++visit)
+        for (unsigned count = 0; count < 2; ++count) {
+            const struct lrp_row *(*const rows)[LRP_OBSERVERS] = at[visit][count];
+            const int allowance = count ? 78 : 56;
+            for (unsigned skip = 0; skip < LRP_FRAGMENT_SKIPS; ++skip) {
+                const struct lrp_row *const busy = rows[skip][LRP_BUSY];
+                const int nominal = centers[count][skip];
+                if (busy && !busy->flags)
+                    lrp_grade_band(p, lrp_duration(busy), nominal - allowance, nominal + allowance);
+                lrp_compare(p, rows[skip][LRP_CURSOR], busy, -55, 55);
+                lrp_compare(p, rows[skip][LRP_SPARSE], busy, -60, 60);
+                if (skip) {
+                    const int extra = nominal - centers[count][LRP_PACKED];
+                    lrp_compare(p, busy, rows[LRP_PACKED][LRP_BUSY], extra - allowance, extra + allowance);
+                }
+            }
+
+            /* Keep row-start alignment fixed in the 128/3968 comparison,
+               and the eight-byte rotation fixed in the 8/4088 comparison. */
+            const int aligned = count ? 832 : 192;
+            const int rotated = count ? 991 : 231;
+            lrp_compare(p, rows[LRP_SKIP_3968][LRP_BUSY], rows[LRP_SKIP_128][LRP_BUSY],
+                        aligned - allowance, aligned + allowance);
+            lrp_compare(p, rows[LRP_SKIP_4088][LRP_BUSY], rows[LRP_SKIP_8][LRP_BUSY],
+                        rotated - allowance, rotated + allowance);
+            if (count)
+                lrp_compare(p, rows[LRP_SKIP_4088][LRP_BUSY], rows[LRP_SKIP_4080][LRP_BUSY], 62, 192);
+        }
+}
+
 static void lrp_test(struct accu_result *r)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -295,6 +360,8 @@ static void lrp_test(struct accu_result *r)
         return;
     }
     const unsigned argument = accu_test_argument();
+    const bool fragment = argument == LRP_FRAGMENT || argument == LRP_FRAGMENT_REVERSE;
+    const bool reverse = argument == 2 || argument == LRP_FRAGMENT_REVERSE;
     const unsigned bytes = (argument ? LRP_SPAN : 64 * 4096 + 128) + 8;
     uint32_t *const source = accu_expansion_workspace(LRP_SOURCE, bytes);
     if (!source) {
@@ -312,7 +379,8 @@ static void lrp_test(struct accu_result *r)
     p->version = 2;
     p->argument = argument;
     p->stride = sizeof(struct lrp_row);
-    p->expected = LRP_VISITS * (argument ? LRP_PROFILES * LRP_OBSERVERS : LRP_COMPACT);
+    const unsigned profiles = fragment ? 2 * LRP_FRAGMENT_SKIPS : LRP_PROFILES;
+    p->expected = LRP_VISITS * (argument ? profiles * LRP_OBSERVERS : LRP_COMPACT);
     p->source = LRP_SOURCE;
     p->local = LRP_LOCAL;
     p->issue = LRP_CODE + ((uintptr_t)accu_lrp_issue_pc - (uintptr_t)accu_lrp_image);
@@ -340,11 +408,11 @@ static void lrp_test(struct accu_result *r)
     lrp_imem[0] = LRP_MARKER;
     lrp_imem[1023] = ~LRP_MARKER;
     for (unsigned pass = 0; pass < LRP_VISITS; ++pass) {
-        const unsigned visit = pass ^ (argument == 2);
+        const unsigned visit = pass ^ reverse;
         const unsigned arms = p->expected / LRP_VISITS;
         for (unsigned serial = 0; serial < arms; ++serial) {
             const unsigned arm = visit ? arms - 1 - serial : serial;
-            const unsigned profile = argument ? arm / LRP_OBSERVERS :
+            const unsigned profile = argument ? arm / LRP_OBSERVERS + (fragment ? LRP_PROFILES : 0) :
                 arm < LRP_MATRIX ? arm : LRP_FIRST_WIDE_LONG + arm - LRP_MATRIX;
             const unsigned observer = argument ? arm % LRP_OBSERVERS :
                 arm < LRP_MATRIX ? LRP_BUSY : LRP_CURSOR;
@@ -358,6 +426,8 @@ static void lrp_test(struct accu_result *r)
 finished:
     if (p->count != p->expected)
         p->flags |= LRP_BAD_SETUP;
+    else if (fragment)
+        lrp_grade_fragments(p);
     else
         lrp_grade(p);
     accu_exact_scored(r, p->flags, LRP_BAD_TIMING);
@@ -366,6 +436,8 @@ finished:
 static const struct accu_parameter_range lrp_ranges[] = {
     {1, 1, 1, "Long SP read matrix and 1 MiB holdout"},
     {2, 2, 1, "Long SP read matrix and 1 MiB holdout, reverse first"},
+    {LRP_FRAGMENT, LRP_FRAGMENT, 1, "Long 64- and 256-row skip matrix"},
+    {LRP_FRAGMENT_REVERSE, LRP_FRAGMENT_REVERSE, 1, "Long skip matrix, reverse first"},
 };
 static const struct accu_parameters lrp_parameters = {
     .ranges = lrp_ranges, .range_count = sizeof lrp_ranges / sizeof *lrp_ranges,
