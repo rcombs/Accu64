@@ -4958,3 +4958,64 @@ phase-1 arm reached 216 Count at +2,966. The quiet controls opened about
 repair uses a common 384-Count lead before the timing setup and retains
 the original scoring bands. The BANK bracket and CPU phase are checked
 on every scored visit.
+
+## DWT1 first and second dirty allocation
+
+[DWT1](../memory.md#first-and-second-dirty-allocation-near-a-vi-fetch-window)
+uses #2415 profiles 2 and 3. Each direct-SummerCart64 cold boot
+passed all 504 visits and supplied 210 comparisons whose sampled
+opening brackets intersected. Both openings and closes retain
+their Count halves. The two store PCs are `0x801d016c` and
+`0x801d017c`. The measured opening bounds across the sweep
+span +2562…+2634 Count after VI_CURRENT reaches 192.
+
+The table gives visible minus closed in CPU clocks at two pairs of
+relative NOP offsets. The increment from one to two lines subtracts
+the independently measured first-line prefix under the same window
+and density. Each band includes both boots, visit orders and both
+slot densities.
+
+| Relative NOP offsets | First line | Increment from one to two lines |
+| --- | ---: | ---: |
+| 0 and 4, plus one clock in reverse order | −1…0 | −1…+1 |
+| 32 and 36, plus one clock in reverse order | −1…+1 | +30…+36 |
+
+The shift is present in the second-line interval while the first
+close stays flat at these offsets. Around the transition, adjacent
+settings can fall on different sides across visits. A VI_CURRENT
+edge bracket spans 29–32 Count, so the relative NOP walk constrains
+the transition without resolving an absolute grant cutoff.
+Over the complete sweep the first-line contrast is −1…+25 and the
+second-line increment is −10…+39 CPU clocks. The signed ten-line
+contrast is +32…+74 CPU clocks. The post-SYNC beam sample reaches
+194 in 52 and 54 of 84 visible ten-line visits. The closed
+ten-line visits and both shorter prefixes sample 192.
+
+The pinned unified ares parent with SI trials off completes all 504
+functional visits on the exact profile-2 ROM. Its ten-line visible
+contrast is +73…+184 clocks. The coexistence of a second-line
+penalty and a much larger ten-line residual is measurable in the
+clean-room scope. The archived instrumented ares handoff reports a
+second request waiting for VI and subsequent refresh release in its
+1,024-line trace. Individual grant owners and their absolute timing
+remain open on hardware.
+
+The unchanged DWS1 full profile passes all 80 visits. Default
+passes all 16 visits with 235.066 ms of USB dispatch-to-end time.
+The compact raw Count span from the first issue opening to the last
+ordered victim read is 117.953 ms, matching the prior late-anchor
+runs at the same precision. The host suite ran 194 checks with ten
+optional skips.
+
+The profile-2 ROM SHA-256 is
+`c4e41a5d96333713322ed3fe192488f530080dd89de9bda4096f07dedf4f2a34`.
+Profile 3 uses
+`eabe2d813fc220cf48164156fe496e0235c3cc28f6ed24887cf2c4e5d3309d00`.
+The two raw packets are
+`2701998fc50dc712702aa55d9bf61bb8205ac033cd152ab9692baea31227f373`
+and `90ede36226729f2070232106102e242dbac0c1b958c5813e2dffb4abc6e50db7`.
+The addressed request SHA-256 is
+`cb4767ebdfce508d21892a63f674678c46d6ef45c970d3f0e3f7216bc85c6589`.
+The ROMs, signed phase comparisons, raw packets, and pinned ares
+receipt are in
+`Accu64Validation/runs/c4e41a5d96333713322ed3fe192488f530080dd89de9bda4096f07dedf4f2a34/`.
