@@ -684,6 +684,52 @@ lock are in `Accu64Validation/runs/cc43a0256ed5bbf1cf463958c039e541641bdb4d23416
 The addressed request SHA-256 is
 `30d7c7fa0dd378d53fb7a039a08a200c2e8a272cf3b75519be91ff4160347b66`.
 
+## IFL1 RSP issue during packed reads
+
+Both direct SummerCart64 NTSC Expansion Pak boots passed all 256
+visits at raw Count phases 2 and 4, reversing the initial visit order.
+The 1,280 signed comparisons have intersecting RI-relative release
+brackets. Every closing and opening RI witness was `007f3634`.
+Across 256 matched shifts from PC `0x100` to `0x104`, every RSP BUSY
+poll count was identical.
+
+| Scalar slots before subsequent polls | 8-byte DMEM | 8-byte IMEM | 16-byte DMEM | 16-byte IMEM |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 131 | 126 | 131 | 115 |
+| 1 | 118 | 111 | 118 | 99 |
+| 2 | 98 | 98 | 98 | 98 |
+| 3 | 98 | 98 | 98 | 98 |
+| 4 | 90 | 86 | 90 | 79 |
+| 5 | 85 | 79 | 85 | 74 |
+
+Moving two independent counter updates ahead of the dependent branch
+adds 29 polls in DMEM at either row width, 26 in eight-byte IMEM,
+and 27 in sixteen-byte IMEM. The late and early schedules execute
+the same instruction counts. All measured signed IRQ intervals
+overlap zero, including the dependency-schedule, slide, and bank
+comparisons. The poll-count difference depends on the local bank
+and instruction schedule. The fetch width and the individual
+delivery and branch delays remain unresolved.
+
+The 160-visit Default profile passed in 151.054 ms from USB dispatch
+to test end. SOC1 on the same ROM passed in 147.783 ms. The warm
+#2539, #2537, #2539 sequence also passed, with IFL1 taking 150.629
+and 158.976 ms. The paired full profiles retain the remaining
+sixteen-byte layouts and their dependency-schedule controls.
+
+Installed ares `ffa62d2b` and Mupen `2dee284a` preserve all
+payloads and settled registers. Ares gives 97 and 89 IMEM polls
+at eight-byte padding two and three, where both console banks
+give 98 at both spacings. Mupen sees asserted IP2 at the first
+Cause sample and reports one poll in each visit. Both retain
+zero poll-count shift under the four-byte relocation.
+
+The scored ROM, reciprocal capture, raw comparisons, dependency
+and native lock are in
+`Accu64Validation/runs/3dc6fc36c249ce33b30a4deaa06a6a81b3c3b37ac92614115f759c4398e8ae2a/`.
+The addressed request SHA-256 is
+`ed2ac0fc5e123c9ca688a37ec03a8f210cb87b77607edab2120c041a5753d068`.
+
 ## CPU-primary IMEM DMA with an incoming DMEM successor
 
 Standalone ROM
