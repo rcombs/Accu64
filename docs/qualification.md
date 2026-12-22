@@ -32,6 +32,7 @@ timing detail packets matched the corresponding USB reports.
 | Nested exceptions | [ERET delay slots and nested jump SYSCALL/BREAK frames](qualification/nested-exceptions.md) |
 | Functional CACHE operations | [CDE, I-cache writeback and byte alignment](qualification/cache-functional-ops.md) |
 | CACHE operation costs | [Serialized issue and separate TagLo-use measurements](qualification/cache-operation-costs.md) |
+| Hardware integer references | [Thar0 numeric corpus with full-width results](qualification/hardware-integer-corpus.md) |
 | COP1 conversions | [Seeded integer/single corpus with exact oracle](qualification/cop1-conversion-corpus.md) |
 | Integer operand matrices | [Immediate ALU and every fixed shift amount](qualification/integer-operand-matrices.md) |
 | Measurement containment | [Self-contained graphics wrap image and original timing limits](qualification/graphics-wrap-image.md) |
