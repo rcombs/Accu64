@@ -12,6 +12,7 @@ from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s35I")
 ROW = Struct(">49I")
+ROW_WITH_REFRESH = Struct(">51I")
 HEAD = """magic version count complete flags stride per_visit asset page_base destination page_bytes break_at
 lat pwd pgs rls code bytes issue_pc poll_pc tap_pc live epoch step first
 sp dp ai_len ai_status si ri_before ri_after vi_control h_start current unexpected""".split()
@@ -30,15 +31,22 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated PIB1 header")
     p = dict(zip(HEAD, HEADER.unpack_from(raw), strict=True))
-    if (p["magic"], p["version"], p["stride"]) != (b"PIB1", 1, ROW.size):
+    layouts = {1: (ROW, FIELDS), 2: (ROW_WITH_REFRESH, FIELDS + ["refresh_lo", "refresh_hi"])}
+    if p["magic"] != b"PIB1" or p["version"] not in layouts:
         raise ValueError("unexpected PIB1 layout")
+    row, fields = layouts[p["version"]]
+    if p["stride"] != row.size:
+        raise ValueError("unexpected PIB1 row stride")
     if (not p["per_visit"] or p["count"] != 2 * p["per_visit"] or p["complete"] > p["count"]
-            or len(raw) != HEADER.size + ROW.size * p["complete"]):
+            or len(raw) != HEADER.size + row.size * p["complete"]):
         raise ValueError("incorrect PIB1 row count or size")
+    if p["version"] == 2:
+        p["refresh_lead"] = p.pop("step")
+        p.pop("first")
     p["magic"] = "PIB1"
     p["rows"] = rows = []
-    for i, vals in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        r = dict(zip(FIELDS, vals, strict=True))
+    for i, vals in enumerate(row.iter_unpack(raw[HEADER.size:])):
+        r = dict(zip(fields, vals, strict=True))
         if (r["visit"] != i // p["per_visit"] or r["page"] not in (0, 1) or r["shift"] not in (0, 8)
                 or r["bytes"] not in (120, 128, 136) or (r["tap_age"] and r["probe"] >= r["bytes"] - 3)):
             raise ValueError(f"incorrect PIB1 schedule at row {i}")
@@ -47,6 +55,8 @@ def decode(raw):
             r["opening"] = interval(r["issue_lo"], r["issue_hi"], r["gate"], r["gate"])
             r["issue_mod3"] = r["opening"][0] % 3
             r["count_phase"] = [signed(r["phase1"], r["phase0"]), signed(r["issue_lo"], r["phase1"])]
+            if p["version"] == 2:
+                r["issue_from_refresh"] = interval(r["issue_lo"], r["issue_hi"], r["refresh_lo"], r["refresh_hi"])
         if r["raw_mi"] & 0x10:
             r["irq_age"] = interval(r["raw_lo"], r["raw_hi"], r["issue_lo"], r["issue_hi"])
         if r["posted"]:
