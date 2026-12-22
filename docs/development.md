@@ -584,6 +584,12 @@ export all come from these same descriptors. Regenerate
 [`tools/data/test_policy.json`](../tools/data/test_policy.json) after changing
 registration policy; do not edit that generated export manually.
 
+The result rows and suite-management skip/replay lists live for main's
+entire invocation. Keep growing management arrays in that stack storage
+alongside the rows, outside scratch and the resident fixture window.
+The lists reserve whole 8 KiB allocation units. Individual tests keep their
+working state in their own overlay or named scratch views.
+
 ### Test callbacks and metadata
 
 The runner must invoke test code through `struct accu_test` callbacks.

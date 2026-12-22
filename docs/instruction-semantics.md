@@ -427,6 +427,9 @@ and includes any mismatch in the row's verdict.
 
 ## Short PI DMA
 
+[Instruction publication after PI DMA](pi-instruction-publication.md) adds
+row 2004's stale-code, matching-invalidation and negative controls.
+
 IDs 2000–2003 reuse the ROM's deterministic filesystem payload. They check
 small transfer lengths around the 128-byte boundary, misaligned destinations,
 ordinary page splits, and very short first pages. Each arm checks every byte
