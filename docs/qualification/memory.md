@@ -5168,3 +5168,54 @@ The addressed request SHA-256 is
 The ROMs, raw packets, cut comparisons, legacy and compact receipts,
 and native source pins are retained under
 `Accu64Validation/runs/f723ec912ad338e12425c8f13cf36f3f80b6540f597ebdde936f9306c5fba8d1/`.
+
+### DVT1 odd V_START crossover
+
+Two independent NTSC SummerCart64 direct cold boots each passed all
+160 visits at both launch ages and both visit orders. Profiles 4 and 5
+start with opposite orders. The code starts at `0x801d0000` with the
+first allocating SW at `0x801d029c`. The VI origin remains `0x418000`,
+the target `0x406000`, and the victim `0x402000`. All paired openings
+matched. The original DVT1 even profiles passed 420 visits each and
+DSV1 profile 1 passed 140. The revised #2527 Default scope passed all
+seven visits and took 196.398 ms from USB dispatch to test end.
+It measures the representative interior 198 cut. The host suite ran
+194 checks with ten optional skips.
+
+The table gives issue time relative to the matching empty window in
+CP0 Count on both boots.
+
+| Measured cut | V_START 196 | V_START 197 | V_START 198 |
+| --- | ---: | ---: | ---: |
+| Before CURRENT 198 | −3…+6 | −3…+5 | −4…+7 |
+| First CURRENT 198 sample | 0…+5 | −1…+3 | −1…+4 |
+| Early charged cut on CURRENT 198 | +25…+32 | +23…+35 | −4…+7 |
+| Interior CURRENT 198 | +23…+31 | +23…+30 | −4…+3 |
+| Interior CURRENT 200 | +46…+54 | +43…+52 | +20…+25 |
+
+The first 198 close overlaps the separately surveyed VI edge. At the
+early charged cut, 197 closes 227–396 Count after that surveyed edge.
+At the interior 198 cut, the paired 197-minus-196 difference is
+−6…+4, while 197-minus-198 is +25…+31. The first excess for 197
+therefore appears on the same line as for 196. The drain-to-SYNC
+contrast is zero at all selected cuts, and the complete close-to-SYNC
+contrast stays within one Count. The exact VI setup instant within the
+scanline remains open.
+
+Both pinned native stacks pass the data and opening checks on the
+same ROM and fail the timing verdict. At the interior 198 cut,
+197-minus-198 is −3…+6 on Ares `f029fd5f` and zero on Mupen64Plus
+`05e3be66`, with the pinned paraLLEl-RSP and Angrylion plugins.
+
+The profile-4 ROM SHA-256 is
+`43f8c78ecf393481ea1b2dbbff450fa4915c10bf79e78528644c65ede412f4b0`.
+The profile-5 ROM SHA-256 is
+`7332d6df016e656c68152fe3fdae65ac1e5d721b9dadbe2a6175b9389d6e4bec`.
+The raw console packet hashes are
+`0f33148ac05067f30f6237556a046ff03009894227dbf936e65eec4a03f0594f`
+and `570f099ff6ae0baa8ee2561cc5b196b6c697363c4181b28e7491ab1416f90505`.
+The addressed request SHA-256 is
+`4b684ab93e5ae349b3e4d11c4b3923914320fffd589f892390200ef06c173e11`.
+The ROMs, raw packets, cut comparisons and native source pins are
+retained under
+`Accu64Validation/runs/43f8c78ecf393481ea1b2dbbff450fa4915c10bf79e78528644c65ede412f4b0/`.
