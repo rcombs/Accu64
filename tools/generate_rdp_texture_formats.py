@@ -58,7 +58,8 @@ def vector(family,pattern):
                 v=(160,96,144,112,128)[(pair+2*pattern)%5]
                 y0=80+((y*width+x)*7+pattern*11)%96
                 y1=80+((y*width+x+1)*7+pattern*11)%96
-                source[y*stride+2*x:y*stride+2*x+4]=bytes((y0,u,y1,v))
+                # Big-endian RDRAM words hold U:Y0 followed by V:Y1.
+                source[y*stride+2*x:y*stride+2*x+4]=bytes((u,y0,v,y1))
                 if x<8:
                     for yy in (y0,y1):
                         # Deliberate K0=K3=128, K1=K2=K4=K5=0:
