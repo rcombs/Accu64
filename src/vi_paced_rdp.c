@@ -1738,6 +1738,39 @@ static void preempt_release(struct yield_poll *p, unsigned index, unsigned entry
     release->hi = TICKS_READ() - p->start;
 }
 
+__attribute__((noipa)) static void preempt_audio_at(uint32_t start, uint32_t count,
+                                                    struct rdp_vi_bracket *release)
+{
+    const uint32_t command = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE |
+                             SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SSTEP |
+                             SP_WSTATUS_SET_INTR_BREAK | SP_WSTATUS_CLEAR_SIG0 |
+                             SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+    const uint32_t deadline = start + count;
+    uint32_t before, after;
+
+    /* The preceding SP event leaves the processor halted. Set its PC before
+     * waiting, then bracket the STATUS write that actually releases it. The
+     * Count loop warms the entire aperture in one 32-byte I-cache line. */
+    *(volatile uint32_t *)0xa4080000 = RSP_AUDIO_ENTRY;
+    dma_barrier();
+    __asm__ volatile(
+        ".set push\n\t.set noreorder\n\t"
+        ".balign 32\n"
+        "1:\tmfc0 %[before],$9\n\t"
+        "subu %[after],%[before],%[deadline]\n\t"
+        "bltz %[after],1b\n\t"
+        "nop\n\t"
+        "sw %[command],0(%[status])\n\t"
+        "sync\n\t"
+        "mfc0 %[after],$9\n\t"
+        ".set pop"
+        : [before] "=&r"(before), [after] "=&r"(after)
+        : [deadline] "r"(deadline), [command] "r"(command), [status] "r"(sp_status)
+        : "memory");
+    release->lo = before - start;
+    release->hi = after - start;
+}
+
 static bool preempt_sp(struct yield_poll *p, unsigned index, uint32_t limit)
 {
     return wait_yield(p, &p->out->sp[index], p->out->release[index].lo, limit);
@@ -2220,8 +2253,7 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
         goto stopped;
     if (!preempt_edge(&r->sp[0], 0x3c3, RSP_GFX_RESUME))
         r->failed |= 4;
-    preempt_at(&poll, AUDIO_FIRST);
-    preempt_release(&poll, 1, RSP_AUDIO_ENTRY, false);
+    preempt_audio_at(poll.start, AUDIO_FIRST, &r->release[1]);
     if (!preempt_sp(&poll, 1, GRAPHICS_RESUME - 400) ||
         (r->sp[1].status & 3) != 3 || r->sp[1].pc != RSP_AUDIO_HALT)
         goto stopped;
@@ -2257,8 +2289,7 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
 
     if (!yielded)
         r->ai_final = paced_ai[2];
-    preempt_at(&poll, AUDIO_SECOND);
-    preempt_release(&poll, 3, RSP_AUDIO_ENTRY, false);
+    preempt_audio_at(poll.start, AUDIO_SECOND, &r->release[3]);
     if (!preempt_sp(&poll, 3, GRAPHICS_FINAL - 400) ||
         (r->sp[3].status & 3) != 3 || r->sp[3].pc != RSP_AUDIO_HALT)
         goto stopped;
