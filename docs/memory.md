@@ -4058,6 +4058,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dtx1.z64 2415 4
 python3 -B tools/check_dcache_horizontal_translation.py --check mailbox.bin
 ```
 
+[Qualification](qualification/memory.md#dtx1-horizontal-window-translation)
+
 ### Dense word stores with silent AI
 
 #2432 (DWA1) uses the eight-store DWS1 loop and its dirty indexed

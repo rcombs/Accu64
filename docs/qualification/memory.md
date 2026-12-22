@@ -5019,3 +5019,52 @@ The addressed request SHA-256 is
 The ROMs, signed phase comparisons, raw packets, and pinned ares
 receipt are in
 `Accu64Validation/runs/c4e41a5d96333713322ed3fe192488f530080dd89de9bda4096f07dedf4f2a34/`.
+
+## DTX1 horizontal window translation
+
+[DTX1](../memory.md#translate-the-horizontal-fetch-window-before-the-next-line)
+compares the DWT1 window with both horizontal endpoints shifted 32
+dots earlier and the launch shifted 123 Count earlier. The two
+direct-SummerCart64 cold boots of #2415 parameter 4 each passed all
+336 visits. Compact Default #2522 passed in
+170.662 ms from USB dispatch to test
+end. Legacy #2415 parameter 1 passed 80 DWS1 visits and parameter 2
+passed 504 DWT1 visits.
+
+These are the visible-minus-closed costs in CPU clocks for the
+ten-allocation close. Each boot contributes 28 contrasts at each
+window position. The beam sample follows SYNC.
+
+| Engine and ROM | Original window | Translated window | Original beam 194 | Translated beam 194 |
+| --- | ---: | ---: | ---: | ---: |
+| Original N64, two cold boots | 32–73 | 31–75 | 34 | 0 |
+| Ares, scored ROM | 73–182 | 71–116 | 21 | 0 |
+| Mupen64Plus, scored ROM | 48–81 | 44–81 | 20 | 0 |
+| Mupen64Plus, scout ROM | 43–199 | 52–83 | 20 | 0 |
+
+At offsets 32–37 the original console's first allocation contributes
+-1–1 clocks across both positions. The separate second
+close adds 27–36 clocks of visible excess in the original
+window and 24–39 after translation. At offsets 76–81 the
+ten-allocation excess is 37–46 before translation
+and 31–46 after it. The post-SYNC beam shows that
+the translated closes precede the next line. VI contention persists
+in that interval.
+
+Both source-pinned emulators reproduced their archived DWT1 raw
+packets byte for byte. Mupen64Plus also reproduced the scout's four
+large late outliers byte for byte. The translated scout arms lacked
+those outliers. The scored ROM's unshifted Mupen64Plus arms did
+reach beam 194 with smaller timing costs, so the outliers also depend
+on the launch schedule. Ares still shows an elevated pre-transition
+cost after translation. The line brackets and RI BANK snapshots
+constrain the timing of these effects. Individual grants remain
+unresolved.
+
+The qualified ROM SHA-256 is
+`3aa85c927e0ea4c3b38d5142ca9c96902ce9cc994035bdf09f603e0dd882ea1d`.
+The scoped request SHA-256 is
+`f52633dc1d5ff546014acfb26c0468ed6fcc7ca3fdffd438f918f179bbf4ab1e`.
+The ROMs, raw packets, decoder output and native build pins are
+retained under
+`Accu64Validation/runs/3aa85c927e0ea4c3b38d5142ca9c96902ce9cc994035bdf09f603e0dd882ea1d/`.
