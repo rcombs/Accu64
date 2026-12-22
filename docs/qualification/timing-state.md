@@ -2847,3 +2847,59 @@ identity and the signed comparisons.
 The archive is indexed by the forward-first ROM hash. The addressed
 request SHA-256 is
 `fd5ad52c1606326115eeb4afd7abfedfee715099bcaff2e6bdb5c1a142f960b1`.
+
+## RFG1 blank H_SYNC during refresh gating
+
+On the direct NTSC SummerCart64 with an Expansion Pak, both cold
+boots of #2532 profile 1 passed all 36 visits. All 248 corresponding
+BANK brackets intersect across the two boots, and the observed parity
+sequences agree. The compact scope passed 18 visits in 72.753 ms of
+guest time. The unselected Default ROM dispatched #2532 in 96.172 ms.
+A single warm boot ran #2493, #2532, #1230 and #2532 in that order,
+with both #2532 dispatches passing at 89.598 and 99.597 ms. The separate
+cold #2493 profile 1 holdout also passed. All times are from USB
+dispatch to test end except the stated guest time.
+
+The short and long within-line controls preserve every projected BANK
+opportunity. A similarly long pause placed across the first projected
+opportunity suppresses just that edge. The next observed edge lands
+on the second projected opportunity, as in the idle and sham controls.
+Both pre-gate BANK values remain stable while gated and are echoed
+after restoration. The final sampler's individual RI reads all take
+14–15 Count. The tabulated pause lengths include both store brackets.
+Edge locations are relative to the predicted last pre-gate edge.
+
+| Gated arm | Enclosing pause length, Count | First BANK bracket after close, Count | Pre-to-post phase residual, Count |
+| --- | ---: | ---: | ---: |
+| Short within-line | 235–243 | +920…+1074 | −140…+127 |
+| Long within-line | 481–489 | +919…+1074 | −140…+127 |
+| Cross one opportunity | 484–489 | +1903…+2058 | −142…+127 |
+
+The residual envelope includes the uncertainty of both edge trains.
+Ares `b470ab74` passes every idle and sham visit and shifts the
+short-gate edge to +1165…+1319 Count. Its longer pauses both produce
+a first edge near +1411…+1566. The matched rebuild at `857ac818`
+produces the same packet with FREE_HSYNC off. With FREE_HSYNC on,
+all 36 visits pass. Mupen `f7dacae6` follows the nominal train but
+adds extra BANK reversals in nine sham or gated visits. For example,
+all four crossing shams see a flip across the closing same-value
+store, in addition to the ordinary edge during the interval.
+
+The first scored draft captured an outlier 33-Count RI bracket
+immediately after a redundant sham readback. The read itself began on
+schedule and the surrounding BANK brackets matched. The final sampler
+uses the next scheduled read as its echo. Both original-console boots
+and the compact scope retain the resulting 14–15 Count aperture
+without a change to the bounds.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Scoped ROM | `60f8aab1ad6db78f947a88405c0ec95be35ecc8672e2f336c646ee33c91e8034` |
+| Original cold A raw | `74dc0274263b36ba0fa816f5e2fa008478afaa79c24b4f265c0eb784f1c65ec1` |
+| Original cold B raw | `20381c821a25c8355729caef1f55ab5e72cd4346cc8b58cfbe51bd9f51fa9cf6` |
+| Compact cold raw | `773dc3d6206b80288fab994f61c7e61f4325cc2eb48f321d2d30d0ea00c33017` |
+| Ares FREE_HSYNC raw | `ee0a1a5205d218df449703d1d914c1bfd7b435b912ec62a57c6020f968ab013f` |
+
+The TAS-Mini archive indexed by the scoped ROM hash retains the ROMs,
+scouts, checked packets, native identities and source bundle.
+[Fixture and decoder](../refresh.md#bank-phase-across-the-automatic-refresh-gate)
