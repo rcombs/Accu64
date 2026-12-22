@@ -148,3 +148,4 @@ posted_refill_history accu_posted_refill_history_tests
 uncached_pair accu_uncached_pair_tests
 ri_refresh_gate accu_ri_refresh_gate_tests
 hit_writeback_jump accu_hit_writeback_jump_tests
+sp_row_cadence accu_sp_row_cadence_tests

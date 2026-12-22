@@ -1649,3 +1649,4 @@ ID | Test | Run | Registration
 2530 | cpu.precursor-before-posted-refill (CPU clocks) | [`test`](../src/icache/posted_refill_history.c#L303) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L402)
 2532 | ri.bank-phase-across-refresh-enable | [`ri_refresh_gate`](../src/rdram/ri_refresh_gate.c#L176) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
 2533 | cpu.hit-writeback-before-cold-jump (CPU clocks) | [`test`](../src/icache/hit_writeback_jump.c#L293) | [`hit_writeback_jump.c`](../src/icache/hit_writeback_jump.c#L385)
+2534 | sp.dma-incoming-row-cadence | [`run`](../src/sp/sp_row_cadence.c#L381) | [`sp_row_cadence.c`](../src/sp/sp_row_cadence.c#L453)
