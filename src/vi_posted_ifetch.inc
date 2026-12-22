@@ -2,9 +2,12 @@
 
 enum {
     VIF_ID = 2469, VIF_MAGIC = 0x56494631, /* VIF1 */
-    VIF_FULL = 1, VIF_PHASES = 6, VIF_COMPACT_PHASES = 2,
+    VIF_FULL = 1, VIF_SPACING = 2, VIF_PHASES = 6, VIF_COMPACT_PHASES = 2,
     VIF_TRAINS = 4, VIF_PLANS = 1 + 2 * VIF_TRAINS,
-    VIF_ROWS = PASSES * VIF_PHASES * VIF_PLANS * 2,
+    VIF_SINGLE_FIRST = 1, VIF_TRAIN_FIRST = VIF_SINGLE_FIRST + VIF_GAP + 1,
+    VIF_LAST_FIRST = VIF_TRAIN_FIRST + VIF_GAP + 1,
+    VIF_SPACING_PLANS = VIF_LAST_FIRST + VIF_GAP,
+    VIF_ROWS = PASSES * VIF_PHASES * VIF_SPACING_PLANS * 2,
 };
 
 struct vif_work {
@@ -20,7 +23,7 @@ struct vif_packet {
     uint32_t entry, boundary, next, read, age, irq_mask, cpu_status;
     uint32_t saved[14], live[14], restored[14];
     struct mpt_state before, after;
-    struct vif_row rows[VIF_ROWS];
+    struct vif_row rows[];
 };
 
 #define VIF_LIVE (*(struct vif_work *)ACCU_SCRATCH(cop1_zero_live))
@@ -31,7 +34,8 @@ _Static_assert(sizeof VIF_LIVE == VIF_WORK_BYTES && sizeof VIF_LIVE <= ACCU_cop1
                offsetof(struct vif_work, stamp) == VIF_STAMP && offsetof(struct vif_work, pre) == VIF_PRE_TAGS &&
                offsetof(struct vif_work, post) == VIF_POST_TAGS && offsetof(struct vif_work, control) == VIF_CONTROL &&
                sizeof(struct vif_row) == 140 && offsetof(struct vif_packet, rows) == 324 &&
-               sizeof VIF_REPORT <= ACCU_probe_packet_BYTES, "VIF1 packet and worker layout");
+               sizeof VIF_REPORT + VIF_ROWS * sizeof(struct vif_row) <= ACCU_probe_packet_BYTES,
+               "VIF1 packet and worker layout");
 _Static_assert(VIF_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                VIF_OPEN_OFF + (9 + 6 + VIF_GAP) * 4 <= VIF_NEXT_OFF - 4 &&
                VIF_NEXT_OFF % 32 == 0 && VIF_DUMMY_OFF + 32 <= ACCU_cop1_zero_code_BYTES,
@@ -40,13 +44,42 @@ _Static_assert(VIF_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
 extern const uint32_t vif_image[], vif_end[], vif_boundary[], vif_read[], vif_store[];
 static const uint8_t vif_lengths[VIF_TRAINS] = {1, 4, 5, 6};
 
-static void vif_install(unsigned words, unsigned gap, unsigned bytes)
+struct vif_plan {
+    unsigned words, gap;
+    bool last_only;
+};
+
+static struct vif_plan vif_schedule(unsigned parameter, unsigned plan)
+{
+    if (!plan)
+        return (struct vif_plan){0};
+    if (parameter != VIF_SPACING)
+        return (struct vif_plan){vif_lengths[(plan - 1) % VIF_TRAINS], plan > VIF_TRAINS ? VIF_GAP : 0, false};
+    if (plan < VIF_TRAIN_FIRST)
+        return (struct vif_plan){1, plan - VIF_SINGLE_FIRST, false};
+    if (plan < VIF_LAST_FIRST)
+        return (struct vif_plan){4, plan - VIF_TRAIN_FIRST, false};
+    /* At gap six this would duplicate the whole train's earliest visit. */
+    return (struct vif_plan){4, plan - VIF_LAST_FIRST, true};
+}
+
+static void vif_install(struct vif_plan plan, unsigned bytes)
 {
     uint32_t image[ACCU_cop1_zero_code_BYTES / 4];
     memcpy(image, vif_image, bytes);
-    uint32_t *const stores = image + (vif_boundary - vif_image) - gap - words;
-    for (unsigned i = 0; i < words; ++i)
-        stores[i] = vif_store[0];
+    uint32_t *const boundary = image + (vif_boundary - vif_image);
+    /* VR4300 UM §§4.9 and 11.3.3. Keep every observer and the refill
+       boundary fixed while the VI stores occupy different NOP slots. */
+    if (plan.last_only) {
+        uint32_t *const first = boundary - VIF_GAP - 4;
+        for (unsigned i = 0; i < 3; ++i)
+            first[i] = vif_store[0];
+        boundary[-1 - (int)plan.gap] = vif_store[0];
+    } else {
+        uint32_t *const stores = boundary - plan.gap - plan.words;
+        for (unsigned i = 0; i < plan.words; ++i)
+            stores[i] = vif_store[0];
+    }
     accu_install_code((void *)VIF_CODE, image, bytes);
 }
 
@@ -197,6 +230,95 @@ static void vif_score(struct accu_result *result, struct vif_packet *p)
         accu_exact(result, p->flags, 0);
 }
 
+static const struct vif_row *vif_spacing_cell(const struct vif_packet *p, unsigned visit,
+                                             unsigned phase, unsigned plan, unsigned cold)
+{
+    const unsigned count = 2 * VIF_PHASES * VIF_SPACING_PLANS;
+    const unsigned cell = 2 * (VIF_PHASES * plan + phase) + cold;
+    return &p->rows[count * visit + (visit ? count - 1 - cell : cell)];
+}
+
+static void vif_score_spacing(struct accu_result *result, struct vif_packet *p)
+{
+    /* Physical calibration. Warm successor spans are 16 clocks in
+       every arm. Each cold lower bound has one additional CPU phase. */
+    static const uint8_t cold_start[VIF_SPACING_PLANS] = {
+        59, 59, 63, 62, 61, 60, 59, 59, 82, 92, 91, 90, 89, 88, 87, 76, 87, 87, 87, 87, 87,
+    };
+    static const uint8_t hot_read[VIF_SPACING_PLANS] = {
+        25, 25, 25, 25, 25, 25, 25, 25, 51, 50, 49, 48, 47, 46, 45, 45, 45, 45, 45, 45, 45,
+    };
+    static const struct vif_band successor_effect[VIF_SPACING_PLANS] = {
+        {0, 0}, {0, 0}, {4, 5}, {3, 4}, {1, 3}, {1, 2}, {0, 1}, {0, 0},
+        {22, 24}, {33, 33}, {31, 33}, {30, 32}, {30, 30}, {28, 30}, {27, 29},
+        {16, 18}, {27, 29}, {27, 29}, {27, 29}, {27, 29}, {27, 29},
+    };
+    static const struct vif_band fixed_effect[VIF_GAP] = {
+        {-6, -6}, {-6, -4}, {-5, -3}, {-3, -3}, {-3, -1}, {-2, 0},
+    };
+    for (unsigned i = 0; i < p->complete; ++i) {
+        const struct vif_row *const r = &p->rows[i];
+        const uint32_t *const stamp = r->work.stamp;
+        int32_t windows[VIF_WINDOWS];
+        vif_intervals(r, windows);
+        const int start = r->cold ? cold_start[r->plan] : 16;
+        const int read = r->cold ? 25 : hot_read[r->plan];
+        accu_timing_check(result, windows[VIF_SUCCESSOR], start, start + r->cold);
+        accu_timing_check(result, windows[VIF_READ], read, read + !r->cold);
+        accu_timing_check(result, windows[VIF_TOTAL], start + 6 + read, start + 7 + read);
+        /* Keep the result row in CPU clocks. The single boundary
+           stamp resolves these two intervals only to whole Count. */
+        accu_timing_check(result, 2 * (stamp[3] - stamp[2]),
+                          2 * ((start - 1) / 2), 2 * ((start + r->cold) / 2));
+        accu_timing_check(result, 2 * (stamp[4] - stamp[3]), 0, 2);
+    }
+    for (unsigned visit = 0; visit < PASSES; ++visit) {
+        for (unsigned phase = 0; phase < VIF_PHASES; ++phase) {
+            for (unsigned plan = 1; plan < VIF_SPACING_PLANS; ++plan) {
+                const struct vif_row *const arms[] = {
+                    vif_spacing_cell(p, visit, phase, 0, 0), vif_spacing_cell(p, visit, phase, 0, 1),
+                    vif_spacing_cell(p, visit, phase, plan, 0), vif_spacing_cell(p, visit, phase, plan, 1),
+                };
+                if (!vif_match(arms)) {
+                    p->flags |= BAD_FIT;
+                    continue;
+                }
+                int32_t span[4][VIF_WINDOWS];
+                for (unsigned k = 0; k < 4; ++k)
+                    vif_intervals(arms[k], span[k]);
+                const struct vif_band band = successor_effect[plan];
+                const int32_t delta = (span[3][VIF_SUCCESSOR] - span[2][VIF_SUCCESSOR]) -
+                                      (span[1][VIF_SUCCESSOR] - span[0][VIF_SUCCESSOR]);
+                accu_timing_check(result, delta, band.lo, band.hi);
+            }
+            for (unsigned gap = 0; gap < VIF_GAP; ++gap) {
+                const struct vif_row *const arms[] = {
+                    vif_spacing_cell(p, visit, phase, VIF_TRAIN_FIRST + gap, 0),
+                    vif_spacing_cell(p, visit, phase, VIF_TRAIN_FIRST + gap, 1),
+                    vif_spacing_cell(p, visit, phase, VIF_LAST_FIRST + gap, 0),
+                    vif_spacing_cell(p, visit, phase, VIF_LAST_FIRST + gap, 1),
+                };
+                if (!vif_match(arms)) {
+                    p->flags |= BAD_FIT;
+                    continue;
+                }
+                int32_t span[4][VIF_WINDOWS];
+                for (unsigned k = 0; k < 4; ++k)
+                    vif_intervals(arms[k], span[k]);
+                const struct vif_band band = fixed_effect[gap];
+                const int32_t delta = (span[3][VIF_SUCCESSOR] - span[2][VIF_SUCCESSOR]) -
+                                      (span[1][VIF_SUCCESSOR] - span[0][VIF_SUCCESSOR]);
+                accu_timing_check(result, delta, band.lo, band.hi);
+                const int32_t total = (span[3][VIF_TOTAL] - span[2][VIF_TOTAL]) -
+                                      (span[1][VIF_TOTAL] - span[0][VIF_TOTAL]);
+                accu_timing_check(result, total, 0, 0);
+            }
+        }
+    }
+    if (p->flags)
+        accu_exact(result, p->flags, 0);
+}
+
 static void vif_restore(void)
 {
     const struct vif_packet *const p = &VIF_REPORT;
@@ -222,8 +344,12 @@ static void vif_capture(struct accu_result *result)
         p->flags |= BAD_RESTORE;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
-        if (!p->flags && p->complete == p->expected)
-            vif_score(result, p);
+        if (!p->flags && p->complete == p->expected) {
+            if (p->full == VIF_SPACING)
+                vif_score_spacing(result, p);
+            else
+                vif_score(result, p);
+        }
     }
     accu_probe_capture(VIF_ID, p, offsetof(struct vif_packet, rows) + p->complete * sizeof(struct vif_row));
 }
@@ -236,11 +362,12 @@ static void VIF_TEXT vi_posted_ifetch(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct vif_packet *const p = &VIF_REPORT;
-    const bool full = accu_test_argument() == VIF_FULL;
-    const unsigned phases = full ? VIF_PHASES : VIF_COMPACT_PHASES;
+    const unsigned parameter = accu_test_argument();
+    const unsigned phases = parameter ? VIF_PHASES : VIF_COMPACT_PHASES;
+    const unsigned plans = parameter == VIF_SPACING ? VIF_SPACING_PLANS : VIF_PLANS;
     *p = (struct vif_packet){
         .magic = VIF_MAGIC, .version = 1, .stride = sizeof(struct vif_row), .elapsed = TICKS_READ(),
-        .expected = PASSES * VIF_PLANS * 2 * phases, .full = full, .entry = VIF_CODE, .age = VWT_AGE,
+        .expected = PASSES * plans * 2 * phases, .full = parameter, .entry = VIF_CODE, .age = VWT_AGE,
         .boundary = VIF_CODE + 4 * (vif_boundary - vif_image), .next = VIF_CODE + VIF_NEXT_OFF,
         .read = VIF_CODE + 4 * (vif_read - vif_image), .irq_mask = *mask, .cpu_status = C0_STATUS(),
     };
@@ -267,18 +394,18 @@ static void VIF_TEXT vi_posted_ifetch(struct accu_result *result)
     for (unsigned i = 0; i < 14; ++i)
         p->live[i] = vi[i];
 
-    const unsigned visits = VIF_PLANS * phases * 2;
+    const unsigned visits = plans * phases * 2;
     for (unsigned visit = 0; visit < PASSES; ++visit)
         for (unsigned i = 0; i < visits; ++i) {
             const unsigned cell = visit ? visits - i - 1 : i;
             const unsigned plan = cell / (2 * phases);
             const unsigned phase = (cell / 2 % phases) * (VIF_PHASES / phases);
-            const unsigned words = plan ? vif_lengths[(plan - 1) % VIF_TRAINS] : 0;
-            const unsigned gap = plan > VIF_TRAINS ? VIF_GAP : 0;
+            const struct vif_plan schedule = vif_schedule(parameter, plan);
             if (i % (2 * phases) == 0)
-                vif_install(words, gap, bytes);
+                vif_install(schedule, bytes);
             struct vif_row *const r = &p->rows[p->complete++];
-            *r = (struct vif_row){.visit = visit, .plan = plan, .words = words, .gap = gap, .cold = cell % 2};
+            *r = (struct vif_row){.visit = visit, .plan = plan, .words = schedule.words,
+                                  .gap = schedule.gap, .cold = cell % 2};
             vif_visit(r, phase);
             p->flags |= r->flags;
         }
@@ -286,8 +413,11 @@ static void VIF_TEXT vi_posted_ifetch(struct accu_result *result)
         p->flags |= BAD_SETUP;
 }
 
-static const struct accu_parameter_range vif_ranges[] = {{VIF_FULL, VIF_FULL, 1, "All six CPU issue phases"}};
-static const struct accu_parameters vif_parameters = {.ranges = vif_ranges, .range_count = 1};
+static const struct accu_parameter_range vif_ranges[] = {
+    {VIF_FULL, VIF_FULL, 1, "All six CPU issue phases"},
+    {VIF_SPACING, VIF_SPACING, 1, "Store-to-refill spacing sweep"},
+};
+static const struct accu_parameters vif_parameters = {.ranges = vif_ranges, .range_count = 2};
 const struct accu_test_meta accu_meta_2469 = {.parameters = &vif_parameters};
 
 #undef VIF_TEXT
