@@ -3206,6 +3206,34 @@ python3 -B tools/check_single_refill.py sru1.bin --check --rows
 
 [Original-console and emulator qualification](qualification/cpu.md#sru1-single-cached-refill-and-independent-arithmetic)
 
+### Guarded RCP phase for the independent refill
+
+**#2526 (SRG1)** isolates #1579's independent LW on an NTSC console.
+It uses the same guarded DPC_STATUS origin as #2438 and reacquires
+the reference after the sweep. The six opening labels come from
+the measured Count difference from that origin and the opening
+half decoded from the first Count triplet. The load at
+`0x801a6284` and both timestamp triplets keep SRU1's instruction
+spacing and scratch placement. The fixture stops VI after an
+empty field and waits for the same rising RI BANK edge before the
+uncached prime. [VR4300 manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Data cache refill](https://hack64.net/docs/VR43XX.pdf#page=283)
+
+The Default row sweeps the six openings on both warm and cold
+cache states. Profiles 1 and 2 include a clean uncached prime at
+`0x1bc940`, 2 KiB above the demand and original prime at
+`0x1bc140`. The demand, hot controls, timing instructions and
+tag checks stay the same. The two profiles start with reciprocal
+orders and each covers both. The ROM grades the measured clocks
+by their residue relative to the guarded origin. The packet keeps
+the raw Count labels, both reference stamps, RI brackets, cache
+tags and CPU clocks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scoped.z64 2526 1
+python3 -B tools/check_guarded_single_refill.py --check mailbox.bin
+```
+
 ## Dirty refill return and page handoff
 
 **#1580** runs DPH1 in NTSC Default. Use `RUN 1580` and
