@@ -1792,6 +1792,56 @@ The ROMs, ELF, raw timings, decoder and request revision
 are in
 `Accu64Validation/runs/0d195d815a940197ef805efde3329b22d58f489b6249d9a6dce5914b9a1bcf3d/`.
 
+### VIF1 last-store spacing, parameter 2
+
+Two direct NTSC SummerCart64 cold boots passed all 504 visits each.
+Both used the same timed image and six opening phases as full VIF1.
+They each matched all 252 NOP-relative hot/cold quartets by opening
+phase and RI bracket. The original compact and six-phase schedules
+passed all 72 and 216 visits, respectively, in separate cold boots.
+
+The first successor stamp at `0x801a62a0` is 16 CPU clocks from
+opening with a warm line in every arm. With a cold line the NOP
+baseline is 59–60 clocks. These are the cold spans on both boots.
+
+| NOP slots after final store | One store | Whole four-store train | First three stores fixed |
+| ---: | ---: | ---: | ---: |
+| 0 | 59–60 | 82–83 | 76–77 |
+| 1 | 63–64 | 92–93 | 87–88 |
+| 2 | 62–63 | 91–92 | 87–88 |
+| 3 | 61–62 | 90–91 | 87–88 |
+| 4 | 60–61 | 89–90 | 87–88 |
+| 5 | 59–60 | 88–89 | 87–88 |
+| 6 | 59–60 | 87–88 | 87–88 (same schedule) |
+
+The four-store train's 10-clock increase from gap 0 to 1 is already
+visible at the predecessor stamp. Its opening-to-predecessor span
+rises from 40–41 to 45–46 Count. The next Count bracket stays at
+0–1 Count, and the cold ordered read takes 25 CPU clocks in every
+arm. At the same final store PC, holding the first three stores
+fixed advances the cold successor stamp by 6 clocks at gap 0,
+4–6 at gap 1 and 0–2 at gap 5. After subtracting the warm span in
+each layout, all 72 matched comparisons through ordered read
+return are equal per boot. The predecessor stamps expose the
+timing effect of the earlier stores; the order of individual
+store and fetch bus grants remains unresolved.
+
+The same scoped ROM completes every visit with intact functional
+witnesses on pinned Ares `f029fd5f` and Mupen `05e3be66`.
+Ares takes 94–96, 93–95 and 88–90 clocks with the cold moving
+train at gaps 0, 1 and 6. Mupen takes 87–88, 97–98 and 92–93.
+Both fail the physical timing verdict.
+
+The scoped ROM SHA-256 is
+`cf341dccad0da146f5a57505352053dd047b51a2aad1309a1e065abea8554f33`.
+The two scored cold packet hashes are
+`81a7f1c1c654fe2a98a7ee200f21c36bc5d9e8b5a3fcf3958b630041d5d0dfd7`
+and `6b8580d53b93cc2c6427373c8d225fef5b27a6e87966a8b5835d4bf86339075a`.
+The raw packets, decoder, and addressed request revision
+`a1070e2033ae1a03cf2eadc0cf1a4311ba16cdbb6f3d2904e4848dc1e1302122`
+are retained in
+`Accu64Validation/runs/cf341dccad0da146f5a57505352053dd047b51a2aad1309a1e065abea8554f33/`.
+
 ## MPT1 mixed RCP register posting
 
 Two independent direct NTSC SummerCart64 boots passed all 816
