@@ -133,7 +133,7 @@ static void restore(void)
 static bool prepare(void)
 {
     if (!wait_idle() || (pi[REG_STATUS] & 15) || (*mi & MI_PI) ||
-        (*sp & 0xd) != 1 || (*dp & 0x742) || (*si & 3) || ai[1] || (ai[3] & 0x80000000))
+        (*sp & 0xd) != 1 || (*dp & 0x742) || (*si & 3) || ai[1] || (ai[3] & 0xc0000000u))
         return false;
     saved.sr = status();
     saved.dram = pi[0];
@@ -145,8 +145,6 @@ static bool prepare(void)
     saved.armed = true;
     accu_on_cleanup(restore);
 
-    if ((ai[3] & 0x40000000) && !accu_ai_finish_empty())
-        return false;
     if (dfs_init(DFS_DEFAULT_LOCATION) != DFS_ESUCCESS || dfs_rom_size("/payload.bin") < 1024)
         return false;
     const uint32_t asset = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
@@ -419,7 +417,8 @@ static void pi_address_return(struct accu_result *result)
 #include "pi_posted_store.inc"
 
 ACCU_TEST_TABLE(accu_pi_address_return_tests) = {
-    {ID, "pi.address-register-return (CPU clocks)", pi_address_return, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ID, "pi.address-register-return (CPU clocks)", pi_address_return,
+     .flags = ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_CLEAR_PI},
     {PRP_ID, "pi.register-pair-phase (CPU clocks)", pi_register_pairs, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     ACCU_EXPANSION_TEST(PAS_ID, "pi.command-after-posted-ram-store (Count)", pi_posted_store,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2460),
