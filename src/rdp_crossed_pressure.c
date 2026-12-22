@@ -1,3 +1,4 @@
+#include "entry_refresh.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp_cache_pressure_layout.h"
@@ -116,13 +117,47 @@ static bool video_setup(void)
     return true;
 }
 
+static bool wait_refresh_group(void)
+{
+    enum { MI_RDRAM = 0x200, MI_CLR_RDRAM = 0x1000, MI_SET_RDRAM = 0x2000 };
+    const uint32_t mode = *mi_mode;
+    if (mode & MI_RDRAM)
+        return false;
+    const uint32_t start = TICKS_READ();
+    uint32_t previous = *ri;
+    do {
+        const uint32_t word = *ri;
+        if (!(word & RI_ENABLED))
+            return false;
+        if ((previous & RI_BANK) && !(word & RI_BANK)) {
+            const uint32_t edge = TICKS_READ();
+            while (TICKS_READ() - edge < ACCU_ENTRY_GROUP_SETTLE) {}
+            *mi_mode = (mode & 0x7fu) | MI_SET_RDRAM;
+            fence();
+            uint32_t mismatch = 0;
+            for (unsigned device = 0; device < 4; ++device) {
+                volatile const uint32_t *const row = (void *)(0xa3f00014u + device * 0x800u);
+                mismatch |= (*row & ACCU_ENTRY_GROUP_REF_MASK) ^ ACCU_ENTRY_GROUP_REF_ROW;
+            }
+            *mi_mode = (mode & 0x7fu) | MI_CLR_RDRAM;
+            fence();
+            if (!mismatch && (*ri & (RI_BANK | RI_ENABLED)) == RI_ENABLED)
+                return true;
+        }
+        previous = word;
+    } while (TICKS_READ() - start < ACCU_ENTRY_GROUP_BUDGET);
+    return false;
+}
+
 static bool rephase_scanout(void)
 {
     /* Re-enabling VI starts the counter from line zero and rephases the
-       next BANK edge. Choose one starting polarity while both RDP and
-       scanout are idle. RI refresh stays enabled throughout. */
+       next BANK edge. Match both the refresh row group and BANK polarity
+       across all arms while RDP and scanout are idle. */
     vi[0] = 0;
     fence();
+    if (!wait_refresh_group())
+        return false;
     uint32_t previous = *ri, edge;
     const uint32_t start = TICKS_READ();
     do {
