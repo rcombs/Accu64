@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 OUTPUT=Path(__file__).resolve().parents[1]/'src/rdp/rdp_input_vectors.inc'
-FIELDS=('kind','parameter','prim','env','fraction','k4','k5','center','scale','width_r','width_g','width_b','threshold','alpha_expected','draw','expected')
+FIELDS=('kind','parameter','prim','env','fraction','k4','k5','center','scale','width_r','width_g','width_b','threshold','alpha_expected','draw_mask','expected')
 WIDTHS=(0,1,7,8,9,15,16,17,23,24,31,32,63,64,127,128,255,256,511,512,1023,1024,2047,2048,4095)
 
 
@@ -33,7 +33,7 @@ def key_alpha(pixel,center,scale,width):
 
 def case(kind,parameter=0,**values):
     c=dict.fromkeys(FIELDS,0)
-    c.update(kind=kind,parameter=parameter,prim=0x30a0e980,env=0xb0753780,draw=1)
+    c.update(kind=kind,parameter=parameter,prim=0x30a0e980,env=0xb0753780,draw_mask=3)
     c.update(values)
     p,e=rgb(c['prim']),rgb(c['env'])
     if kind==0:
@@ -59,8 +59,8 @@ def case(kind,parameter=0,**values):
     elif kind==6:
         alpha=key_alpha(p,rgb(c['center']),rgb(c['scale']),[c['width_'+k] for k in 'rgb'])
         c['alpha_expected']=alpha
-        c['threshold']=max(0,min(255,alpha+(parameter%3)-1))
-        c['draw']=int(alpha>=c['threshold'])
+        c['threshold']=alpha
+        c['draw_mask']=3 if alpha==255 else 1
         result=list(p)  # Key mode bypasses RGB arithmetic using subtract-A.
     else:raise AssertionError(kind)
     c['expected']=packed(map(clamp,result))

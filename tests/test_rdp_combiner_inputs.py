@@ -25,11 +25,13 @@ class CombinerInputReferences(unittest.TestCase):
         for i,k in ((2,'k4'),(4,'k5')):
             self.assertEqual({c[k] for _,cases in groups[i:i+2] for c in cases},set(range(512)))
         for _,cases in groups[-2:]:
-            self.assertEqual({c['draw'] for c in cases},{0,1})
+            self.assertTrue({c['draw_mask'] for c in cases}<={1,3})
+            self.assertTrue(any(c['draw_mask']==1 for c in cases))
             self.assertTrue(any(c['alpha_expected']==c['threshold'] for c in cases))
             for c in cases:
-                self.assertEqual(c['draw'],int(c['alpha_expected']>=c['threshold']))
+                self.assertEqual(c['draw_mask'],1|(2 if c['alpha_expected']>=min(255,c['threshold']+1) else 0))
                 self.assertTrue(0<=c['alpha_expected']<=255)
+        self.assertEqual({c['draw_mask'] for _,cases in groups[-2:] for c in cases},{1,3})
 
     def test_reproducible_original_fixture(self):
         self.assertEqual(OUTPUT.read_text(),render())
@@ -43,5 +45,6 @@ class CombinerInputReferences(unittest.TestCase):
                     for channel in range(3):
                         alternate=list(widths);alternate[channel]^=1<<bit
                         alpha=key_alpha(rgb(c['prim']),rgb(c['center']),rgb(c['scale']),alternate)
-                        contrasts+=int(alpha>=c['threshold'])!=c['draw']
+                        mask=int(alpha>=c['threshold'])|(2 if alpha>=min(255,c['threshold']+1) else 0)
+                        contrasts+=mask!=c['draw_mask']
             self.assertGreater(contrasts,0,bit)
