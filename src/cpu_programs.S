@@ -1,20 +1,27 @@
     .set noreorder
     .set noat
 
-    /* Each warm cached sequence has the same 192 instruction fetches between
-     * Count stamps. Only the producer opcode / position of the bubble changes.
-     * $t0 is consumed by OR immediately or after one unrelated instruction. */
+    /* a0 = Count triplets, a1 = number of retained samples.
+     * Each warm sequence has the same 192 instruction fetches between
+     * the opening and closing stamps. The outer stamps recover the
+     * half-ticks without changing the timed instruction sequence. */
     .macro count_program name, source, gap
     .section .text.\name,"ax",@progbits
     .p2align 5
     .globl \name
     .ent \name
 \name:
-    ori $t2,$zero,33
-    addiu $t3,$zero,-1
-    or $t4,$zero,$zero
+    addiu $t2,$a1,1
     .p2align 5
 1:
+    mfc0 $t3,$9
+    nop
+    nop
+    mfc0 $t4,$9
+    nop
+    nop
+    nop
+    nop
     mfc0 $t6,$9
     nop
     nop
@@ -35,28 +42,27 @@
     mfc0 $t7,$9
     nop
     nop
-    subu $v0,$t7,$t6
-    /* All 33 calls' worth of measurements stay in this contiguous routine.
-     * No separate caller can replace an instruction line between samples.
-     * The first iteration warms the whole measurement and update loop. */
-    ori $t5,$zero,33
-    beq $t2,$t5,4f
-     sltu $t8,$v0,$t3
-    beqz $t8,2f
-     nop
-    or $t3,$v0,$zero
-2:
-    sltu $t8,$t4,$v0
-    beqz $t8,4f
-     nop
-    or $t4,$v0,$zero
-4:
-    addiu $t2,$t2,-1
-    bnez $t2,1b
-     nop
+    mfc0 $t8,$9
+    nop
+    nop
+    mfc0 $t9,$9
+    nop
+    nop
     sw $t3,0($a0)
+    sw $t4,4($a0)
+    sw $t6,8($a0)
+    sw $t7,12($a0)
+    sw $t8,16($a0)
+    sw $t9,20($a0)
+
+    /* The next iteration overwrites the initial I-cache warm-up. */
+    addiu $t2,$t2,-1
+    beq $t2,$a1,1b
+     nop
+    bnez $t2,1b
+     addiu $a0,$a0,24
     jr $ra
-     sw $t4,4($a0)
+     nop
     .end \name
     .endm
 

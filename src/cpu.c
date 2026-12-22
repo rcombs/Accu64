@@ -1,6 +1,8 @@
 #include "accu64.h"
+#include "count_phase.h"
 
 #include <rdk.h>
+#include <string.h>
 
 enum {
     SKIP_SP_ACTIVE = 1,
@@ -111,39 +113,55 @@ CACHE_CASE(icache_wrong_tag, 1)
 CACHE_CASE(icache_right_index, 2)
 CACHE_CASE(icache_cached_hit, 3)
 
-/* Timed code is entirely in assembly. Reference bands come from 32 warmed
+/* Timed code is entirely in assembly. The original bands come from 32 warmed
  * samples in count-read-cost-n64-01.json (guest 7009b4a5…, silicon packet
- * c641a9e7…). Track both extremes to retain phase variance and timing outliers.
- * A too-fast adjacent MFC0 case points to the missing CP0 use delay. The OR
- * controls detect generic instruction clock scaling instead. */
-#define COST_SOURCE(name, low, high) \
-    extern void accu_count_##name(uint32_t extrema[2]); \
+ * c641a9e7…). Count phase recovery resolves the CPU clock at each endpoint.
+ * The 195-clock control is 192 instructions plus two NOPs before the
+ * closing MFC0. Adjacent CP0 uses add one interlock per iteration
+ * (VR4300 User's Manual, MFC0 in chapter 16). */
+#define COST_SOURCE(name, clocks) \
+    extern void accu_count_##name(uint32_t (*stamps)[6], unsigned count); \
     static void cpu_##name##_min(struct accu_result *r) { \
-        count_cost(r, accu_count_##name, false, low, high); \
+        count_cost(r, accu_count_##name, false, clocks); \
     } \
     static void cpu_##name##_max(struct accu_result *r) { \
-        count_cost(r, accu_count_##name, true, low, high); \
+        count_cost(r, accu_count_##name, true, clocks); \
     }
 
-static void count_cost(struct accu_result *result, void (*sample)(uint32_t [2]),
-                       bool take_max, int32_t lower, int32_t upper)
+static void count_cost(struct accu_result *result, void (*sample)(uint32_t (*)[6], unsigned),
+                       bool take_max, int32_t expected)
 {
+    enum { SAMPLES = 32 };
+    uint32_t stamps[SAMPLES][6];
     uint32_t sr, masked;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     masked = sr & ~1u;
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(masked) : "memory");
-    uint32_t extrema[2];
-    sample(extrema);
+    /* The sampler writes only this cached stack buffer between windows. */
+    memset(stamps, 0, sizeof stamps);
+    sample(stamps, SAMPLES);
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
-    accu_timing(result, extrema[take_max], lower, upper);
+    int32_t extreme = take_max ? 0 : INT32_MAX;
+    for (unsigned i = 0; i < SAMPLES; ++i) {
+        uint32_t clocks;
+        if (!accu_count_phase_cycles(stamps[i], &clocks)) {
+            accu_exact(result, 0x50484153, 0); /* PHAS: timestamp spacing. */
+            return;
+        }
+        const int32_t measured = clocks;
+        if (take_max ? measured > extreme : measured < extreme)
+            extreme = measured;
+        accu_timing_in_range(measured, expected, expected);
+    }
+    accu_timing(result, extreme, expected, expected);
 }
 
-COST_SOURCE(or_adjacent, 97, 98)
-COST_SOURCE(or_gap, 97, 98)
-COST_SOURCE(prid_adjacent, 129, 130)
-COST_SOURCE(prid_gap, 97, 98)
-COST_SOURCE(count_adjacent, 129, 130)
-COST_SOURCE(count_gap, 97, 98)
+COST_SOURCE(or_adjacent, 195)
+COST_SOURCE(or_gap, 195)
+COST_SOURCE(prid_adjacent, 259)
+COST_SOURCE(prid_gap, 195)
+COST_SOURCE(count_adjacent, 259)
+COST_SOURCE(count_gap, 195)
 
 static volatile uint32_t cleanup_seen;
 
