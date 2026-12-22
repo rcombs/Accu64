@@ -730,6 +730,50 @@ and native lock are in
 The addressed request SHA-256 is
 `ed2ac0fc5e123c9ca688a37ec03a8f210cb87b77607edab2120c041a5753d068`.
 
+## FWR1 fixed-work register turn
+
+Both direct SummerCart64 NTSC Expansion Pak boots passed all 864
+visits with reciprocal orders. The RSP completed exactly 64
+iterations at every opening. All 576 live visits per boot still had
+DMA_BUSY at the final RSP read before BREAK and at the separate CPU
+STATUS witness after the IRQ. Payloads, guards, settled cursors and
+IRQ acknowledgement passed. All 5,376 signed comparisons had
+intersecting release brackets, with RI `007f3634` before and after
+each visit. The release-to-Cause aperture was nine Count wide.
+
+| Destination | Row width (bytes) | Register-loop padding | Register minus scalar (Count) | Same contrast minus dry (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| DMEM | 8 or 16 | 2 | +30 to +61 | +14 to +70 |
+| DMEM | 8 or 16 | 3 | −9 to +16 | −25 to +25 |
+| IMEM | 8 | 2 | −9 to +16 | −25 to +25 |
+| IMEM | 8 | 3 | −16 to +15 | −31 to +24 |
+| IMEM | 16 | 2 | −16 to +15 | −32 to +18 |
+| IMEM | 16 | 3 | −107 to −76 | −116 to −67 |
+
+Both registers give the same bands. The dry register-minus-scalar
+bands include zero across both cadences. At two slots the DMEM
+scalar live-minus-dry bands also include zero, so the additional
+elapsed time follows the register-read treatment at that cadence.
+At sixteen-byte IMEM and three slots, DMA adds 88 to 107 Count to
+the scalar loop while the register loops overlap their dry controls.
+The Cause brackets resolve elapsed fixed work and leave the
+individual register and instruction service clocks open.
+
+The 144-visit compact Default profile passed in 138.685 ms from
+USB dispatch to test end. A warm sequence of #2540, #2537, #2539
+and #2540 passed in 139.093, 147.814, 151.576 and 140.243 ms.
+The host suite ran 198 checks with ten optional skips.
+
+Installed ares `ffa62d2b` and Mupen `2dee284a` complete all 864
+visits with correct payloads and settled registers. Both clear
+BUSY before BREAK in all 288 live DMEM visits. Mupen also clears
+BUSY in all 288 live IMEM visits. Both fail the guest grade.
+
+The scoped ROMs and raw packets are in
+`Accu64Validation/runs/457be43c763f069b2b3ef94ddd3d4ae38bbeb8c9cd69cd7b54367a8268bff6b0/`.
+The addressed request SHA-256 is
+`fe791197ee187d1b01e04b20af4eb192b0d3bc86cf502c3f7f3c1711bf130490`.
+
 ## CPU-primary IMEM DMA with an incoming DMEM successor
 
 Standalone ROM
