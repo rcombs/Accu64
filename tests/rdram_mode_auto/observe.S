@@ -5,7 +5,7 @@
 
     # Executed through CPU KSEG1 IMEM. Every record and operand stays
     # in DMEM or a GPR until the final restoring MODE write completes.
-#include "../../src/rdram_mode_sp.inc"
+#include "../../src/rdram/rdram_mode_sp.inc"
 
     .globl mode_observer, mode_observer_end
 mode_observer:

@@ -46,9 +46,9 @@ class SemanticPackets(unittest.TestCase):
 
 class OracleFixtures(unittest.TestCase):
     def test_generated_files_are_reproducible(self):
-        self.assertEqual((ROOT / "src/cpu_semantic_shifts.inc").read_text(), shift_vectors())
-        self.assertEqual((ROOT / "src/rsp_divider_tables.inc").read_text(), divider_tables())
-        self.assertEqual((ROOT / "src/cop1_corpus_vectors.inc").read_text(), cop1_vectors())
+        self.assertEqual((ROOT / "src/cpu/cpu_semantic_shifts.inc").read_text(), shift_vectors())
+        self.assertEqual((ROOT / "src/rsp/rsp_divider_tables.inc").read_text(), divider_tables())
+        self.assertEqual((ROOT / "src/cop1/cop1_corpus_vectors.inc").read_text(), cop1_vectors())
 
     def test_cop1_halfway_rounding_and_signed_zero(self):
         # 1 + 2**-24 lies exactly halfway between two singles.

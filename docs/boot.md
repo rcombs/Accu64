@@ -2,7 +2,7 @@
 
 [Boot and startup qualification](qualification/boot.md)
 
-Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after RDK's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
+Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after RDK's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot/boot_entry.S) · [Runtime checks](../src/boot/boot.c)
 
 ### Processor and FPU revision
 
@@ -139,7 +139,7 @@ The first instruction of the ELF observer reads CP0 Count. The observer uses the
 | 188–190 | MI interrupt sources are masked, SP is halted with its DMA queue empty, and DPC has no queued ranges, command activity or DMA |
 | 191–194 | AI DMA is idle, PI and SI have no busy or error flags, and automatic RDRAM refresh is enabled |
 
-The register assertions use the captured ELF-entry words. Raw rows retain the complete status words, pending interrupts, PI cartridge timings and changing values such as the RI refresh bank bit. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot_fields.inc) · [Result formats](results.md)
+The register assertions use the captured ELF-entry words. Raw rows retain the complete status words, pending interrupts, PI cartridge timings and changing values such as the RI refresh bank bit. Compute elapsed Count with unsigned 32-bit subtraction. The device reads occur in sequence, so Count, VI_CURRENT, pending interrupts and DMA status can advance within a snapshot. [Field order and addresses](../src/boot/boot_fields.inc) · [Result formats](results.md)
 
 ## Cartridge ROM header observations
 
@@ -244,12 +244,12 @@ and ELF entry. Retrieve it with `RAW 1355` and decode it with
 
 ## Investigate a mismatch
 
-- **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
-- **150 differs.** Check the path into the runtime capture at the beginning of `main`. Its observation rows skip with reason 2 when the marker is absent. [Runtime capture](../src/main.c) · [Marker check](../src/boot.c)
-- **139 differs.** Check ID 119 for the complete VI_CONTROL. An EverDrive menu can leave a 16-bit format active while displaying black. A documented EverDrive-only format mismatch can be excepted by its exact ID. The result measures inherited pixel format. Beam phase and RDRAM calibration still need their own measurements. [VI entry check](../src/boot.c)
-- **183–185 show programmed timing.** A cartridge menu can leave its video timing active at ELF entry. These observations retain the original entry snapshot across reruns. For a reset-style launch, use `tools/check_text.py --require-reset-vi` to require zero V_SYNC, `0x7ff` H_SYNC and zero LEAP. #1232 reports a separate sample after SDK startup, before the harness parks scanout. [VI entry observations](../src/boot.c) · [VI setup witness](../src/vi_setup.c)
-- **163, 164 or 165 differs.** Check the ELF load range for initialized data, zeroing for the BSS sample, or the constructor list and the SDK's startup call. The checks report the actual values so a trace can identify the missing store or affected region. [Initialization checks](../src/boot.c)
-- **166–168 differs.** Compare the ELF snapshot's DMEM word with the runtime value. Check the memory-size word, the byte lanes of the TV and reset flags, and their reads during startup before tracing later game or device state. [Boot flag reads](../src/boot_fields.inc) · [Pinned runtime entry](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/entrypoint.S)
+- **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot/boot_entry.S)
+- **150 differs.** Check the path into the runtime capture at the beginning of `main`. Its observation rows skip with reason 2 when the marker is absent. [Runtime capture](../src/main.c) · [Marker check](../src/boot/boot.c)
+- **139 differs.** Check ID 119 for the complete VI_CONTROL. An EverDrive menu can leave a 16-bit format active while displaying black. A documented EverDrive-only format mismatch can be excepted by its exact ID. The result measures inherited pixel format. Beam phase and RDRAM calibration still need their own measurements. [VI entry check](../src/boot/boot.c)
+- **183–185 show programmed timing.** A cartridge menu can leave its video timing active at ELF entry. These observations retain the original entry snapshot across reruns. For a reset-style launch, use `tools/check_text.py --require-reset-vi` to require zero V_SYNC, `0x7ff` H_SYNC and zero LEAP. #1232 reports a separate sample after SDK startup, before the harness parks scanout. [VI entry observations](../src/boot/boot.c) · [VI setup witness](../src/vi/vi_setup.c)
+- **163, 164 or 165 differs.** Check the ELF load range for initialized data, zeroing for the BSS sample, or the constructor list and the SDK's startup call. The checks report the actual values so a trace can identify the missing store or affected region. [Initialization checks](../src/boot/boot.c)
+- **166–168 differs.** Compare the ELF snapshot's DMEM word with the runtime value. Check the memory-size word, the byte lanes of the TV and reset flags, and their reads during startup before tracing later game or device state. [Boot flag reads](../src/boot/boot_fields.inc) · [Pinned runtime entry](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/entrypoint.S)
 
 For an unexpected register or timing observation, capture the same ROM under both launch paths and record the SDK and ROM hashes, launcher and firmware, reset method, region, installed memory and any supplied state. Include the Count bounds and adjacent device rows. VI_CURRENT can advance while the picture appears black, and the reference point for Count can change during IPL3. These two snapshot points support comparisons of the handoff and startup state. A cold-retail baseline requires a separately measured launch.
 
@@ -448,4 +448,4 @@ without a bracketed busy sample. The case also runs with uncompressed loading.
 MAME 0.289 can echo the written high bits while DMA is busy. RDK's
 loader uses the cursor to decide when compressed input is available, so
 these bits can make it begin reading before the transfer has delivered data.
-[PI test](../src/pi.c) · [MAME PI readback](https://github.com/mamedev/mame/blob/mame0289/src/mame/nintendo/n64_m.cpp#L1427)
+[PI test](../src/pi/pi.c) · [MAME PI readback](https://github.com/mamedev/mame/blob/mame0289/src/mame/nintendo/n64_m.cpp#L1427)

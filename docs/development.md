@@ -518,7 +518,7 @@ pointer for the structures in [`test_policy.h`](../src/test_policy.h):
   the owning object, body and absolute capacity symbol, cache-line alignment,
   maximum size and forbidden outlined-helper patterns. The overlay generator
   checks these contracts without naming individual tests or test objects.
-  See [`rdp_load_pipe_pair.c`](../src/rdp_load_pipe_pair.c).
+  See [`rdp_load_pipe_pair.c`](../src/rdp/rdp_load_pipe_pair.c).
 
 Metadata may be shared within a test group. Give metadata referenced by
 the resident catalog external linkage. The linker follows its references
@@ -575,7 +575,7 @@ For packed selectors, define a `struct accu_run_schema` and its choices,
 ranges and profiles in the owning test or test-group file, using the shared
 types in [`run_options.h`](../src/run_options.h). Set `.options = &schema`
 in its `ACCU_TEST_TABLE` entry. Do not create a separate schema registry or
-ID lookup in common code. [`rdp_load_pipe_status.c`](../src/rdp_load_pipe_status.c)
+ID lookup in common code. [`rdp_load_pipe_status.c`](../src/rdp/rdp_load_pipe_status.c)
 provides an example. A schema declares named choices,
 bounded numeric fields with units, optional range overrides controlled by
 another field, and profiles specifying a base selector and enabled fields.
@@ -683,7 +683,7 @@ stamp modulo three or six can still rotate the device phase by two CPU
 clocks. For a cohort shorter than one free-running Count lap, use the
 same Count origin for each phase gate and for the grade. The shared
 assembly Count phase gate accepts an origin, and `accu_count_phase_unwrap` in
-`src/count_phase.h` applies the carry to raw phase stamps. Compare the
+`src/cpu/count_phase.h` applies the carry to raw phase stamps. Compare the
 controls with Count near rollover when pairing visits by phase.
 
 For paired grades, compare visits that satisfy the same qualified phase
@@ -753,7 +753,7 @@ that need fixed placement or warming.
   after that stamp can still delay the next read. In #1140, assigning a
   sample struct emitted `memcpy` between polls and widened the NOP arm's
   completion bracket. The repaired sampler stores fields directly.
-  [Bulk sampler](../src/rdp_end_extensions.c).
+  [Bulk sampler](../src/rdp/rdp_end_extensions.c).
 - **For each live cache line**, check the accesses that occur after it was
   warmed. Include the stack, spills, constants, schedules, and trace writes.
   Two disjoint buffers can share a D-cache index. In TMS1, writing a pre-offer
@@ -800,7 +800,7 @@ only needs a bounded wait. In #1576, evaluating `TICKS_FROM_MS(20)` on
 each pass reloaded RDK's console-type word. Its D-cache index
 overlapped a live edge flag after an unrelated layout change, so the poll
 kept refilling from RDRAM during SP DMA. A fixed Count timeout removed
-that dependency. [Wrapping DMA admission poll](../src/dma_pair_admission.inc).
+that dependency. [Wrapping DMA admission poll](../src/contention/dma_pair_admission.inc).
 
 Use a fixed instruction sequence when a copy or other operation is a
 scored part of the workload. A measurement of an SDK routine's performance
@@ -815,7 +815,7 @@ alignment, launch, polling, closing timestamps and the return:
   entering it, before alignment or the measurement epoch. Keep constants,
   local control flow and every measured operation inside the image. Use named,
   disjoint scratch views for live state and samples. The graphics wrap image
-  in [`rdp_wrap_program.S`](../src/rdp_wrap_program.S) follows this pattern.
+  in [`rdp_wrap_program.S`](../src/rdp/rdp_wrap_program.S) follows this pattern.
 - **Complete routines in dedicated fixed sections.** When a routine executes
   in place, give its whole body and required constants a dedicated section
   with explicit linker placement and capacity. Include entry, preparation,
@@ -848,13 +848,13 @@ recurring validation pass.
 - If the timestamp and MMIO access need to fit in one I-cache line,
   align the **first timed instruction** with `.balign 32` or
   `.p2align 5`. Keep the closing Count read inside the same line and
-  ahead of any exit into cold code. The [PI IRQ poll](../src/pi_raw_irq.S)
+  ahead of any exit into cold code. The [PI IRQ poll](../src/pi/pi_raw_irq.S)
   shows a complete one-line loop with an assembler size assertion.
 - Capture a launch epoch before leaving the alignment helper. Even a
   saved return-address load can miss in D-cache and move a later Count
   read relative to the hardware edge. #1443 keeps its detecting VI read
   and Count in one asserted cache line, then stores the stamp and returns.
-  See the [PI launch epoch](../src/pi_line_epoch.S).
+  See the [PI launch epoch](../src/pi/pi_line_epoch.S).
 - If an out-of-line helper can evict part of a timed loop, inline the
   small wait or sample operation and inspect the emitted loop for calls
   and spills. #1153 recovered its original timing bounds when the slot
@@ -866,7 +866,7 @@ recurring validation pass.
   the opening cursor reads, and the return in one aligned block. It
   prefills after entering the block and before the pre-offer snapshot, so
   the caller can use arbitrary I-cache indices and the fill has time to
-  finish before END. See the [RDP opening block](../src/rdp_fetch_program.S).
+  finish before END. See the [RDP opening block](../src/rdp/rdp_fetch_program.S).
 - If a warmed body must survive a transfer to another routine, place
   both live ranges in disjoint I-cache indices by construction. Include
   the launcher, branch delay slots and the return path in the ranges.
@@ -925,9 +925,9 @@ PC-relative control flow and pass data pointers as arguments, or link the
 image for its destination. Check any absolute references against the
 destination, especially calls and references to labels inside the image.
 Keep the image and scratch slot sizes paired, as in
-[`rdp_fetch_program.S`](../src/rdp_fetch_program.S) and
-[`rdp_fetch_program.h`](../src/rdp_fetch_program.h). The fixed refill
-runner in [`refill_stream.c`](../src/refill_stream.c) uses the same
+[`rdp_fetch_program.S`](../src/rdp/rdp_fetch_program.S) and
+[`rdp_fetch_program.h`](../src/rdp/rdp_fetch_program.h). The fixed refill
+runner in [`refill_stream.c`](../src/memory/refill_stream.c) uses the same
 installer with its own ABI.
 
 ### Diagnose and qualify a layout change

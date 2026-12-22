@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <rdk.h>
 #include <stdint.h>
-#include "../../src/cache_victim.h"
+#include "../../src/dcache/cache_victim.h"
 
 enum {
 #ifdef ACCU64_WALK_PHASE

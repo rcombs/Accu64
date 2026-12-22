@@ -1,7 +1,7 @@
 #include <rdk.h>
 #include <stdint.h>
 #include "../../src/probe_capture.h"
-#include "../../src/rdp_test.h"
+#include "../../src/rdp/rdp_test.h"
 #include "../../src/rdram_fixtures.h"
 
 enum {

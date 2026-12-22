@@ -30,8 +30,8 @@ def run_c(program, modules):
 
 class RunOptionsTests(unittest.TestCase):
     def test_all_load_variants_through_the_owning_descriptor(self):
-        group = (ROOT / "src/rdp_load_pipe_status.c").read_text()
-        running = (ROOT / "src/rdp_load_pipe_running.inc").read_text()
+        group = (ROOT / "src/rdp/rdp_load_pipe_status.c").read_text()
+        running = (ROOT / "src/rdp/rdp_load_pipe_running.inc").read_text()
         program = '#include "test_policy.h"\n#include "run_options.h"\n#include "probe_capture.h"\n#include <assert.h>\n#include <stdio.h>\n#include <string.h>\n'
         program += group[group.index("#define COUNT"):group.index("SHORT_CODE static void profile")]
         program += group[group.index("uint32_t accu_load_pipe_plan"):group.index("ACCU_TEST_TABLE(")]

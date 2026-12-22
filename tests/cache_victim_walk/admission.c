@@ -1,6 +1,6 @@
 #include <rdk.h>
 #include <stdint.h>
-#include "../../src/cache_victim.h"
+#include "../../src/dcache/cache_victim.h"
 
 enum {
     MAGIC = 0x43564144, CACHE_BYTES = 8192, ARENA_BYTES = 32768,

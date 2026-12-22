@@ -138,7 +138,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    target = Path(__file__).resolve().parents[1] / "src/cop1_corpus_vectors.inc"
+    target = Path(__file__).resolve().parents[1] / "src/cop1/cop1_corpus_vectors.inc"
     generated = render()
     if args.check:
         if target.read_text() != generated:

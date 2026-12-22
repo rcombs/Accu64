@@ -119,7 +119,7 @@ class CursorStateTests(unittest.TestCase):
 
     def test_calibration_extrema_against_production_bands(self):
         f=self.fixture['calibration_extrema'];pmin,pmax=f['poll'];wmin,wmax=f['wait'];margin=f['margin']
-        program='''#include "cpu_rsp_timing.h"
+        program='''#include "cpu/cpu_rsp_timing.h"
 int main(void) {
  struct cpu_rsp_beam_bounds p=accu_imem_cursor_bounds(false),w=accu_imem_cursor_bounds(true);
  if(p.lower!=PMIN-MARGIN || p.upper!=PMAX+MARGIN)return 1;
@@ -171,7 +171,7 @@ int main(void) {
         cohorts=[v for run in self.fixture['runs'] for v in run['cohorts'] if v['mode']&1]
         samples=[s for v in cohorts for s in v['samples']]
         records=','.join('{'+','.join('.'+({'stamp0':'stamps[0]','stamp1':'stamps[1]','start':'stamps[2]'}.get(k,k))+'='+str(s['observer'][k])+'u' for k in OBSERVER_FIELDS[:-1])+'}' for s in samples)
-        program='''#include "imem_observer.h"
+        program='''#include "rsp/imem_observer.h"
 int main(void) {
  struct imem_observer records[]={RECORDS};
  for(size_t i=0;i<sizeof records/sizeof *records;++i)
@@ -204,7 +204,7 @@ int main(void) {
         f=self.fixture
         a=','.join(hex(w)+'u' for w in f['sampled_program'])
         b=','.join(hex(w)+'u' for w in f['control_program'])
-        program='''#include "imem_observer.h"
+        program='''#include "rsp/imem_observer.h"
 int main(void) {
  uint32_t a[]={A},b[]={B};
  if(!accu_imem_programs_match(a,b,35,19,28))return 1;

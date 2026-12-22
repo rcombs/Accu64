@@ -21,7 +21,7 @@ HEADER = Struct(">12I")
 VECTOR = Struct(">QQQQII")
 ROW_V1 = Struct(">6I4HQQ")
 ROW = Struct(">6IHBBIQQ")
-OUTPUT = Path(__file__).resolve().parents[1] / "src/vr4300_md_vectors.inc"
+OUTPUT = Path(__file__).resolve().parents[1] / "src/cpu/vr4300_md_vectors.inc"
 
 
 def signed(word, width):

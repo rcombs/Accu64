@@ -25,7 +25,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check", action="store_true")
     args = p.parse_args()
-    output = Path(__file__).resolve().parents[1] / "src/rsp_divider_tables.inc"
+    output = Path(__file__).resolve().parents[1] / "src/rsp/rsp_divider_tables.inc"
     expected = render()
     if args.check:
         if output.read_text() != expected:

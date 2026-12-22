@@ -6,7 +6,7 @@
 
 ID 1 exercises exception recovery. IDs 3–9 and 14 check WatchLo, and IDs 10–13 check instruction-cache
 visibility after SP DMA. IDs 20–31 measure a CP0 producer-to-consumer
-delay, and IDs 36–38 check ERET. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu.c)
+delay, and IDs 36–38 check ERET. ID 699 pairs FR=0 and FR=1 packing schedules. IDs 700–780 check COP1 data-cache and arithmetic timing. IDs 781–795 check integer LW refill history and the adjacent load-use delay. IDs 796–797 time mixed COP1 matrix packing and its individual dependencies. IDs 798–799 measure clean refills across 2 KiB RDRAM pages. Use the stable IDs when comparing the screen, USB text, or binary report. [Result formats](results.md) · [CPU tests](../src/cpu/cpu.c)
 
 ## Wide integer and control-flow checks
 
@@ -29,7 +29,7 @@ MIPS `strlen`. These tests use ordinary 32-bit guest addresses with
 both instruction widths. The tail-jump cases share a leaf that returns
 to the original caller. IDs 55 and 56 place a reserved instruction after
 the reachable code to catch fallthrough.
-[Test cases](../src/cpu_integer.c) · [Instruction sequences](../src/cpu_integer_program.S)
+[Test cases](../src/cpu/cpu_integer.c) · [Instruction sequences](../src/cpu/cpu_integer_program.S)
 
 ## Breakpoint recovery
 
@@ -62,7 +62,7 @@ python3 -B tools/check_ksu_load.py 1529.bin --check
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 1529
 ```
 
-[Probe source](../src/ksu_load.c) · [Mapped instruction image](../src/ksu_load_program.S)
+[Probe source](../src/cpu/ksu_load.c) · [Mapped instruction image](../src/cpu/ksu_load_program.S)
 
 ## MI interrupt recognition in a cached branch loop
 
@@ -353,7 +353,7 @@ menu or use `RUN 37` or `RUN 38` over USB to exercise ERL.
 Some emulator cores terminate when ERET sees ERL, so both
 ERL arms are on demand. The fixture covers software-set
 Status and ordinary MFC0/MTC0 with interrupts masked.
-[Instruction sequence](../src/eret_program.S) · [USB result format](results.md#eret-return-targets) · [NEC VR4300 manual, p. 434](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=434) · [Console qualification](qualification/cpu.md#vr4300-eret-with-software-set-exl-and-erl)
+[Instruction sequence](../src/cpu/eret_program.S) · [USB result format](results.md#eret-return-targets) · [NEC VR4300 manual, p. 434](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=434) · [Console qualification](qualification/cpu.md#vr4300-eret-with-software-set-exl-and-erl)
 
 ## BadVAddr startup and retention
 
@@ -415,7 +415,7 @@ or MI.SP. All SP arms restore their saved IMEM, DMEM, PC and
 SIG7. The runner restores CP0 Status and the fixture restores
 WatchLo and WatchHi after every arm. A live SP, DMA, or an
 already pending MI.SP skips the SP arms.
-[Fixture](../src/watch.c) · [Instruction sites](../src/watch_program.S)
+[Fixture](../src/cpu/watch.c) · [Instruction sites](../src/cpu/watch_program.S)
 
 ## COP1 conversion exceptions
 
@@ -601,7 +601,7 @@ small flank-to-flank difference. Active-AI timing remains telemetry.
 
 ## Instruction cache after SP DMA
 
-Each arm writes a two-instruction function into a private aligned cache line, writes back the data cache, and calls the function through KSEG0 to warm the instruction cache. The function returns 42. An eight-byte SP-to-RDRAM DMA updates the return delay slot so the same function returns 43 when fetched from memory. The test verifies the new instruction through the uncached alias before executing one `CACHE` operation and calling the cached function again. [Fixture setup and controls](../src/cpu.c)
+Each arm writes a two-instruction function into a private aligned cache line, writes back the data cache, and calls the function through KSEG0 to warm the instruction cache. The function returns 42. An eight-byte SP-to-RDRAM DMA updates the return delay slot so the same function returns 43 when fetched from memory. The test verifies the new instruction through the uncached alias before executing one `CACHE` operation and calling the cached function again. [Fixture setup and controls](../src/cpu/cpu.c)
 
 | ID | Operation after DMA | Expected return |
 | --- | --- | --- |
@@ -610,9 +610,9 @@ Each arm writes a two-instruction function into a private aligned cache line, wr
 | 12 | Index Invalidate I with the same index and a different tag | 43 |
 | 13 | Hit Invalidate I with the matching index and tag | 43 |
 
-ID 11 isolates the tag comparison by holding the index constant. If 10 passes and 11 fetches 43, check whether Hit Invalidate invalidates a line solely by index. If 12 still returns 42 and 13 returns 43, check whether Index Invalidate is requiring a tag match. If both stale arms return 43, check the warmed cache line and whether the DMA path invalidates it before the `CACHE` instruction. If both fresh arms remain stale, compare the next interpreter fetch or recompiled block with the verified backing word. [Cache cases](../src/cpu.c)
+ID 11 isolates the tag comparison by holding the index constant. If 10 passes and 11 fetches 43, check whether Hit Invalidate invalidates a line solely by index. If 12 still returns 42 and 13 returns 43, check whether Index Invalidate is requiring a tag match. If both stale arms return 43, check the warmed cache line and whether the DMA path invalidates it before the `CACHE` instruction. If both fresh arms remain stale, compare the next interpreter fetch or recompiled block with the verified backing word. [Cache cases](../src/cpu/cpu.c)
 
-A setup mismatch can report the initial return value or the backing instruction. The backing check expects `2402002B`. Skip reason 1 means the SP was active or DMA failed to become idle before the test. Reason 2 means the test's own DMA exceeded the polling bound. Check SP DMA completion before diagnosing a cache mismatch. [Setup guards](../src/cpu.c)
+A setup mismatch can report the initial return value or the backing instruction. The backing check expects `2402002B`. Skip reason 1 means the SP was active or DMA failed to become idle before the test. Reason 2 means the test's own DMA exceeded the polling bound. Check SP DMA completion before diagnosing a cache mismatch. [Setup guards](../src/cpu/cpu.c)
 
 The earlier physical fixture `pif-icache-chip-n64-01` independently observed all four terminal returns, including the same-index, wrong-tag Hit Invalidate. Its guest SHA-256 is `278bcc0878511448d51170151c20d1f62120bf9413b58ffd2027210b07b6b560`, and its raw result packet SHA-256 is `d225bda1694f2954764913d92267151f5eca993e7187d99239a371b898063bda`. Accu64 recreates the test at its own private address. [Coverage and provenance](coverage.md)
 
@@ -860,7 +860,7 @@ python3 -B tools/check_icache_demand_repeat.py 1513.bin > decoded.json
 
 ## CP0 read-use timing
 
-The timed assembly holds the instruction count constant. Each of 64 repetitions contains a producer, a consuming OR, and a NOP. The adjacent arm consumes the register on the next instruction. The spaced arm moves the NOP between producer and consumer. An ordinary integer producer controls for instruction rate. The test scores all 32 samples of the warmed body with CPU interrupts masked and reports the requested extreme. Count triplets resolve the half-tick at each end of the interval, using the same phase recovery as the [cache timing tests](timing-state.md#recovering-the-sub-count-phase). [Timed assembly](../src/cpu_programs.S) · [Sampling wrapper](../src/cpu.c)
+The timed assembly holds the instruction count constant. Each of 64 repetitions contains a producer, a consuming OR, and a NOP. The adjacent arm consumes the register on the next instruction. The spaced arm moves the NOP between producer and consumer. An ordinary integer producer controls for instruction rate. The test scores all 32 samples of the warmed body with CPU interrupts masked and reports the requested extreme. Count triplets resolve the half-tick at each end of the interval, using the same phase recovery as the [cache timing tests](timing-state.md#recovering-the-sub-count-phase). [Timed assembly](../src/cpu/cpu_programs.S) · [Sampling wrapper](../src/cpu/cpu.c)
 
 | Minimum and maximum IDs | Producer and use | Expected CPU clocks |
 | --- | --- | --- |
@@ -871,7 +871,7 @@ The timed assembly holds the instruction count constant. Each of 64 repetitions 
 | 28–29 | `MFC0 Count`, adjacent | 259 |
 | 30–31 | `MFC0 Count`, spaced | 195 |
 
-If an adjacent CP0 arm is fast while its spaced arm and the integer controls agree, trace readiness of the GPR destination at the dependent OR. If only one CP0 source differs, compare its read path with the other source. If the integer arms also move, compare Count cadence, instruction issue, and cache state before changing the CP0 timing model. An outlying maximum is a reason to inspect the run and its execution settings before changing a band. [Timed assembly](../src/cpu_programs.S)
+If an adjacent CP0 arm is fast while its spaced arm and the integer controls agree, trace readiness of the GPR destination at the dependent OR. If only one CP0 source differs, compare its read path with the other source. If the integer arms also move, compare Count cadence, instruction issue, and cache state before changing the CP0 timing model. An outlying maximum is a reason to inspect the run and its execution settings before changing a band. [Timed assembly](../src/cpu/cpu_programs.S)
 
 The control measures 192 instructions plus the two NOPs and closing Count read. Adjacent CP0 uses add 64 clocks, one per dependent use. The earlier `count-read-cost-n64-01` fixture measured these intervals as 97–98 and 129–130 Count ticks. Its guest SHA-256 is `7009b4a5d0ff30b42b433b07bc753cbc4698fe8e466027f5e8fc073ec9112c45`, and its raw packet SHA-256 is `c641a9e7b18e46ba90299deab8f9f659845e66dac4316df1181d42205ee29a3a`. Include the ROM hash, execution engine and mode, and the full set of related rows when reporting a discrepancy. [VR4300 MFC0](https://hack64.net/docs/VR43XX.pdf#page=469) · [Coverage and provenance](coverage.md)
 
@@ -1324,7 +1324,7 @@ SP access width behavior. The scope saves and restores the entire
 DMEM span and the original VI settings, keeps H_START closed
 with an empty vertical window, and preserves interrupt state.
 No partial stores target device registers.
-[SP access-width fixture](../src/memory_bus.c)
+[SP access-width fixture](../src/memory/memory_bus.c)
 
 The ROM grades absolute issue, SYNC and ordered-read clocks, the
 matched NOP excess, width and first-store contrasts, and the
@@ -1620,7 +1620,7 @@ opcodes. Before the timed window, the assembly invalidates the tested
 indices, fills the target lines for the hot case, or fills the conflicting
 tag 8 KiB away. The dirty case also modifies that tag. The guest masks CPU
 interrupts and pauses VI scanout for sampling.
-[Setup and controls](../src/cop1.c) · [Timed loops](../src/cop1_programs.S)
+[Setup and controls](../src/cop1/cop1.c) · [Timed loops](../src/cop1/cop1_programs.S)
 
 Preparation uses the [quiet VI/HSYNC window](access-state.md#quiet-cacherefill-windows)
 and finishes with uncached reads of the first target word and a
@@ -1673,7 +1673,7 @@ The fixtures were `reference-cache-cop1-n64-01/02`, ROM SHA-256
 Their packet SHA-256 values are
 `a5ece8ee470bd0a5f473fa1f721144543be1672b10aa003b8605aa8bba9df7bf` and
 `1de77083f54bf974b85a7a5e17a30b9adabf3f7a416ddc938cbdf00411968345`.
-[Timing bounds](../src/cop1_cases.inc) · [Integrated qualification](qualification/cpu.md#earlier-cop1-qualification)
+[Timing bounds](../src/cop1/cop1_cases.inc) · [Integrated qualification](qualification/cpu.md#earlier-cop1-qualification)
 
 ## COP1 single-precision issue timing
 
@@ -1716,7 +1716,7 @@ The standalone ROM SHA-256 was
 `9684c79d5f5aa29cac45859ab7f1a4c549cbd558dc93256f3bb136baac6ef363` and the
 packet SHA-256 was
 `018649009f5e3418c4ca4e38ce881ba2d1fae2917dde1aa3c6acffe337078bfc`.
-[Operands and result checks](../src/cop1.c) · [Timed loops](../src/cop1_programs.S)
+[Operands and result checks](../src/cop1/cop1.c) · [Timed loops](../src/cop1/cop1_programs.S)
 
 ## Mixed COP1 matrix packing
 
@@ -1901,7 +1901,7 @@ guest changes only the follower's source-register field when selecting
 dependency. The measured LW and ADDU execute at the same addresses in
 every arm. The Count window matches the standalone assembly. A later
 checksum uses each loaded word after the first-use slot.
-[Timed assembly](../src/refill_program.S)
+[Timed assembly](../src/memory/refill_program.S)
 
 The probe uses private RAM with the standalone fixture's offsets within
 the D-cache and RDRAM pages. Assembly prepares the invalid or hot data
@@ -1913,7 +1913,7 @@ Each result uses twelve intervals for each arm, alternating forward and
 reverse visitation order. The checks cover the order-dependent checksum,
 follower accumulator, final loaded word and uncached prime. Sampling
 pauses VI scanout and masks CPU interrupts. Skip reason 1 indicates the SP
-or RDP was already active. [Sampling and controls](../src/refill.c)
+or RDP was already active. [Sampling and controls](../src/memory/refill.c)
 
 | IDs | Measurement |
 | --- | --- |

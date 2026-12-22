@@ -38,7 +38,7 @@ refresh and peripheral-contention groups leave it enabled.
 [Refresh guard and calibration](cpu.md#refresh-free-memory-baselines) Compare captures from the same ROM with
 `python3 tools/check_text.py candidate.txt --timing-reference silicon.txt`.
 Repeat the reference option to form an envelope from several console runs.
-[Assembly](../src/memory_programs.S) · [Setup and sampling](../src/memory.c)
+[Assembly](../src/memory/memory_programs.S) · [Setup and sampling](../src/memory/memory.c)
 
 Each group has six rows. For base ID `b`, `b` and `b+1` are control minimum
 and maximum, `b+2` and `b+3` are treatment minimum and maximum, and `b+4` and

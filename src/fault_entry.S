@@ -1,6 +1,6 @@
 #include "entry_refresh.h"
-#include "count_phase_gate.inc"
-#include "sru_refresh_poll.inc"
+#include "cpu/count_phase_gate.inc"
+#include "rdram/sru_refresh_poll.inc"
 
     .section .text.accu_fault_entry,"ax",@progbits
     .set noreorder

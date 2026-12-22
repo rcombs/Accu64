@@ -8,7 +8,7 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = r'''
-#include "si_fixture_data.h"
+#include "si/si_fixture_data.h"
 #include <stdio.h>
 int main(void) {
     si_fixture_init();

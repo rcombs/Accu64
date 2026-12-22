@@ -5,7 +5,7 @@
 [Command fetch and completion qualification](qualification/rdp-commands.md) ·
 [Graphics scheduling qualification](qualification/graphics-scheduling.md)
 
-The [RDP tests](../src/rdp.c) use empty ranges and synthetic commands to
+The [RDP tests](../src/rdp/rdp.c) use empty ranges and synthetic commands to
 check the Display Processor Command (DPC) registers and interrupt line.
 Per-pixel coverage and command FIFO timing require other tests.
 

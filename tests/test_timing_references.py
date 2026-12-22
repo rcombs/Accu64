@@ -20,9 +20,9 @@ LEGACY_DIRTY_CACHE_BOUNDS = {
 PROGRAM = r'''
 #include <stdio.h>
 #include "accu64.h"
-#include "cpu_rsp_timing.h"
-#include "dcache_index.h"
-#include "rdp_vi.h"
+#include "cpu/cpu_rsp_timing.h"
+#include "dcache/dcache_index.h"
+#include "rdp/rdp_vi.h"
 struct range { unsigned id; int lower, upper; };
 #define CACHE_ABS(id, name, op, state, lo, hi) {id, lo, hi},
 #define CACHE_DELTA(id, name, op, state, base, base_state, lo, hi) {id, lo, hi},
@@ -30,11 +30,11 @@ struct range { unsigned id; int lower, upper; };
 #define ISSUE_WITH_ZERO_STORE ISSUE
 #define ISSUE_WITH_MULT_DIV ISSUE
 static const struct range cache[] = {
-#include "cop1_cases.inc"
+#include "cop1/cop1_cases.inc"
 };
 #define REFILL(id, name, expression, lo, hi) {id, lo, hi},
 static const struct range refill[] = {
-#include "refill_cases.inc"
+#include "memory/refill_cases.inc"
 };
 static const struct { unsigned dirty, lower, upper; } index_cases[] = { INDEX_CASES };
 int main(void) {
@@ -62,7 +62,7 @@ class TimingReferenceTests(unittest.TestCase):
     def setUpClass(cls):
         with TemporaryDirectory() as directory:
             path = Path(directory)
-            index_source = (ROOT / "src/dcache_index.c").read_text()
+            index_source = (ROOT / "src/dcache/dcache_index.c").read_text()
             index_cases = re.search(r"cases\[\] = \{(.*?)\n    };", index_source, re.S)
             assert index_cases
             (path / "reference.c").write_text(PROGRAM.replace("INDEX_CASES", index_cases[1]))
@@ -180,7 +180,7 @@ class TimingReferenceTests(unittest.TestCase):
         self.assertEqual(self.beam[1, 854], (690, 706))
 
     def test_contrasts_cover_independent_endpoint_ranges(self):
-        source = (ROOT / "src/cop1_cases.inc").read_text()
+        source = (ROOT / "src/cop1/cop1_cases.inc").read_text()
         arms = {(op, state): int(id) for id, op, state in re.findall(
             r'CACHE_ABS\((\d+), "[^"]+", (\w+), (\w+),', source)}
         contrasts = re.findall(

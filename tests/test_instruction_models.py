@@ -21,7 +21,7 @@ class InstructionModels(unittest.TestCase):
         cls.addClassCleanup(cls.scratch.cleanup)
         path = Path(cls.scratch.name)
         source = path / 'model.c'
-        source.write_text('#include "rsp_scalar_model.h"\n#include "cpu_decode_model.h"\n'
+        source.write_text('#include "rsp/rsp_scalar_model.h"\n#include "cpu/cpu_decode_model.h"\n'
                           'uint32_t result(unsigned op, uint32_t a, uint32_t b) '
                           '{return rsp_scalar_result(op,a,b);}\n'
                           'unsigned defined(unsigned fmt,unsigned fn) '

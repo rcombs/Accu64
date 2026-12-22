@@ -1,5 +1,5 @@
 #include "test_overlay.h"
-#include "cart_rom.h"
+#include "pi/cart_rom.h"
 
 #include <rdk.h>
 

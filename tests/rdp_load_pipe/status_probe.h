@@ -1,4 +1,4 @@
-#include "../../src/rdp_load_pipe_status_layout.h"
+#include "../../src/rdp/rdp_load_pipe_status_layout.h"
 #include "../../src/scratch_code.h"
 
 #include <stddef.h>

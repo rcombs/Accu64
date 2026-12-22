@@ -1,8 +1,8 @@
 #include "probe_devices.h"
-#include "device_overlap.h"
+#include "contention/device_overlap.h"
 #include "fault.h"
-#include "rdp_test.h"
-#include "rdp_vi.h"
+#include "rdp/rdp_test.h"
+#include "rdp/rdp_vi.h"
 #include "rdram_fixtures.h"
 
 #include <rdk.h>

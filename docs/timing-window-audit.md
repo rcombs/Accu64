@@ -22,10 +22,10 @@ applies before changing any ROM verdict.
 2,048-byte SP transfer. [MST3](contention.md#uncached-cpu-load-placement-during-the-same-sp-transfer)
 already stops VI after an empty field, anchors to a refresh transition,
 primes two addresses and pairs each live read with the same parked
-address. The [grader](../src/mmio_sp_train_pages.inc) selects by
+address. The [grader](../src/contention/mmio_sp_train_pages.inc) selects by
 programmed delay. At +68 it accepts **+3…26** for live minus parked
 across four placements and both directions. Default samples +42 and
-+56 only. The +68 cut in [MST6](../src/mmio_sp_train_grant.inc)
++56 only. The +68 cut in [MST6](../src/contention/mmio_sp_train_grant.inc)
 is an independent observation.
 
 | Live first LW opening relative to release | Incoming MST3 | Outgoing MST3 | Incoming MST6 | Outgoing MST6 |
@@ -42,7 +42,7 @@ parked on the reverse visit. Both live visits took 43 SP polls. The
 difference is already visible at the CPU read.
 
 **Why the existing match misses it.** The two opening brackets overlap
-at +71…72. [Pair matching](../src/mmio_sp_train.inc) accepts
+at +71…72. [Pair matching](../src/contention/mmio_sp_train.inc) accepts
 intersection. In 27 of the 48 MST3 pairs the parked and live opening
 brackets differ. Even perfect within-pair matching would still allow a
 device that always produces the early result to pass the single band.
@@ -72,7 +72,7 @@ grouping uses no completion information.
 
 ### #858 cached LD to cached or uncached SD
 
-The [loop check](../src/cpu_copy64.c) accepts +1,024…3,072 for
+The [loop check](../src/cpu/cpu_copy64.c) accepts +1,024…3,072 for
 every uncached-minus-cached pair. The [original-console pairs](qualification/memory.md#cached-ld-to-cached-or-uncached-sd)
 separate cleanly even before further phase control.
 
@@ -89,13 +89,13 @@ also separated stopped and visible results. For the remaining stopped
 301 spread, vary refresh age after warming and examine the dependent
 read separately for work still pending at loop exit. In visible arms
 bracket the line transition and actual loop entry. The current
-[beam check](../src/cpu_copy64.c) identifies the line only.
+[beam check](../src/cpu/cpu_copy64.c) identifies the line only.
 
 ### #1024 and #1026 controller response time
 
-Both [#1024](../src/wire_device_overlap.c) and
-[#1026](../src/wire_device_overlap.c) allow 44,000…62,000.
-The [controller mask](../src/si.c) is already available and
+Both [#1024](../src/contention/wire_device_overlap.c) and
+[#1026](../src/contention/wire_device_overlap.c) allow 44,000…62,000.
+The [controller mask](../src/si/si.c) is already available and
 the reply is checked. The two tests have different time origins.
 
 | Measurement | No controllers | Four controllers |
@@ -120,7 +120,7 @@ setup. Update both the explicit predicates and timing collection in
 
 ### #2433 Default and matrix, CPU read during SP DMA
 
-The [MBC1 grade](../src/mmio_bus.c) checks quiet DMEM and IMEM
+The [MBC1 grade](../src/contention/mmio_bus.c) checks quiet DMEM and IMEM
 at 16…17 but allows 36…96 with the first 512-byte transfer active.
 [Two boots](qualification/contention.md#mbc1-non-rdram-bus-and-sp-local-timing)
 gave 16 and 48…49 respectively. The selection uses requested age 32.
@@ -131,7 +131,7 @@ stall within each reproducible opening. Keep RI reads outside DMA.
 
 ### #1018 parser and pointer traversal
 
-[Current paired limits](../src/vr4300_reuse.c) and
+[Current paired limits](../src/cpu/vr4300_reuse.c) and
 [NTSC results](qualification/memory.md#cpu-parser-and-weighted-pointer-traversal)
 show substantial margin even within each existing schedule.
 
@@ -155,14 +155,14 @@ I-cache treatment while acquiring phase.
 
 ## Other promising checks and limits of the evidence
 
-* **#1235 VI rollover.** [One 760,000…805,000 window](../src/vi_rollover.c)
+* **#1235 VI rollover.** [One 760,000…805,000 window](../src/vi/vi_rollover.c)
   covers both field and line IRQ periods. [Recorded periods](qualification/timing-state.md#vi-cadence-across-natural-count-rollover)
   were 780,452…783,630 and 781,898…782,175 respectively. Compare
   like CURRENT parity and edge type across idle, running and idle.
   The recorded signed changes fit −234…+246 including polling.
   Separate the promotion follow-up and timeout that reuse the same
   constants. Preserve actual wrap coverage and qualify each TV mode.
-* **#1402 FIFO retrace phase.** The [first promotion](../src/ai_fifo_phase.c)
+* **#1402 FIFO retrace phase.** The [first promotion](../src/ai/ai_fifo_phase.c)
   separates descriptor order but pools early and late offers. The
   [re-decoded packets](qualification/ai.md#opening-length-and-first-promotion)
   show 0, 8 or 16 bytes of LEN movement before service. Sweep first
@@ -170,10 +170,10 @@ I-cache treatment while acquiring phase.
   admission and first LEN transition. Test whether this predicts
   promotion within each order. Service latency can itself change LEN,
   so the three values alone do not establish three device states.
-* **#1541 and #1543 on demand.** [STR1](../src/sp_tiny_read.c)
+* **#1541 and #1543 on demand.** [STR1](../src/sp/sp_tiny_read.c)
   accepts overlap with +875…1,150 for warm DMA minus dry, versus
   [+982…1,034 across widths](qualification/rdp-raster.md#str1-tiny-incoming-sp-rows-under-cpu-pressure).
-  Width alone barely separates them. [SMP1](../src/sp_imem_pressure.c)
+  Width alone barely separates them. [SMP1](../src/sp/sp_imem_pressure.c)
   allows +125…400 for warm 408-byte IMEM minus DMEM after dry
   subtraction. [Four comparisons](qualification/rdp-raster.md#smp1-incoming-sp-rows-into-dmem-and-imem)
   span +137…269. Two reverse visits sharing an initial RI word span
@@ -181,14 +181,14 @@ I-cache treatment while acquiring phase.
   before release. A matching RI word does not prove matching phase.
   Preserve the foreground loads and quantify their polling cost before
   tightening clean-refill contrasts.
-* **#1510 parameter 5, TEW1.** The [same signed limits](../src/rdp_raster_edge.inc)
+* **#1510 parameter 5, TEW1.** The [same signed limits](../src/rdp/rdp_raster_edge.inc)
   serve both beams, H_START states, depths and endpoints. Shifted
   inset allows +1,536…4,096. At the [visible far-depth opening](qualification/rdp-raster.md#shaded-span-edge-words-at-fixed-coverage)
   terminal CURRENT gave +2,671…3,470 and raw MI.DP +2,679…3,467.
   Preserve matched END openings and stratify by those existing
   controls. This one subset cannot establish limits for the others.
 * **#1510 parameters 0x13 and 0x14, NZC1 and NZC2.** The
-  [direct page comparison](../src/rdp_no_z_contention.inc)
+  [direct page comparison](../src/rdp/rdp_no_z_contention.inc)
   allows +1…12,000 for on-page minus remote. The separate comparisons
   against the register sham already constrain this difference by
   H_START and sampling period. At [open H_START with 384-Count sampling](qualification/rdp-texture.md#nzc1-no-z-cpu-read-contention)

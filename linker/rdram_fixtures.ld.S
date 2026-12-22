@@ -24,7 +24,7 @@ SECTIONS {
 }
 INSERT AFTER .sbss;
 
-#include "icache_index_timing_layout.h"
+#include "icache/icache_index_timing_layout.h"
 #include "rdram_fixtures.h"
 #include "test_overlay.h"
 

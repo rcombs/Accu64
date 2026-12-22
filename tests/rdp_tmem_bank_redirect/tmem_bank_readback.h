@@ -1,5 +1,3 @@
-/* Shared two-bank seed, COPY and source witnesses. Both ROMs retain their original symbol coordinates. */
-#line TMEM_BANK_READBACK_LINE "guest.c"
 static uint16_t value(unsigned image, unsigned texel)
 {
     static const uint16_t tags[4] = {0x4001, 0x8001, 0x2001, 0xc001};

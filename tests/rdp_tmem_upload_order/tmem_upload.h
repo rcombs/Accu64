@@ -1,5 +1,3 @@
-/* Preserve the source coordinates in the qualified ROM symbol table. */
-#line 1 "guest.c"
 /* Independently authored libdragon ROM. Draws a synthetic tiled image while
  * varying only the render tile's TMEM address relative to a preceding upload. */
 #include <rdk.h>

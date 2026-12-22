@@ -38,7 +38,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check", action="store_true")
     args = p.parse_args()
-    path = Path(__file__).resolve().parents[1] / "src/cpu_semantic_shifts.inc"
+    path = Path(__file__).resolve().parents[1] / "src/cpu/cpu_semantic_shifts.inc"
     data = render()
     if args.check:
         if path.read_text() != data:

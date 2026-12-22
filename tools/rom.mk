@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := all
 
 BUILD_DIR := build
-SOURCE_DIR := src
+SOURCE_DIR := .
 include $(N64_INST)/include/n64.mk
 # GNU ld reads INSERT scripts before the script they augment.
 N64_LDFLAGS := -Tbuild/test_overlays.ld -Tbuild/rdram_fixtures.ld $(N64_LDFLAGS)
@@ -38,11 +38,23 @@ endif
 batch_skip_ids := $(foreach id,$(ACCU64_SKIP_TESTS),$(id),)
 shell_quote = '$(subst ','"'"',$(1))'
 
-# Keep link order independent of host glob collation.
-c_objects := $(patsubst src/%.c,build/%.o,$(sort $(wildcard src/*.c)))
-objects := $(c_objects) $(patsubst src/%.S,build/%.o,$(sort $(wildcard src/*.S)))
+# RDK uses the object basename for RSP programs. Keep those names, linker
+# placements and the C-then-assembly link order independent of directory.
+source_dirs := src $(filter-out src/memtest64,$(patsubst %/,%,$(wildcard src/*/)))
+sources := $(foreach dir,$(source_dirs),$(wildcard $(dir)/*.c $(dir)/*.S))
+stems := $(basename $(notdir $(sources)))
+ifneq ($(words $(stems)),$(words $(sort $(stems))))
+$(error Duplicate ROM object basename: $(sort $(foreach stem,$(stems),$(if $(word 2,$(filter $(stem),$(stems))),$(stem)))))
+endif
+vpath %.c $(source_dirs)
+vpath %.S $(source_dirs)
+c_objects := $(patsubst %.c,build/%.o,$(sort $(notdir $(filter %.c,$(sources)))))
+objects := $(c_objects) $(patsubst %.S,build/%.o,$(sort $(notdir $(filter %.S,$(sources)))))
+$(c_objects): CFLAGS += -iquote src
+$(objects): ASFLAGS += -iquote src
+$(objects): RSPASFLAGS += -iquote src
 
-build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp_cpu_issuer_body.inc
+build/fixture_sp_cpu_issuer.o build/icache_redirect_collision_program.o: src/sp/sp_cpu_issuer_body.inc
 
 overlay_names := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' linker/test_overlays.def)
 overlay_files := $(addprefix build/,$(addsuffix .overlay,$(overlay_names)))
@@ -147,7 +159,7 @@ build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h tests/boot_rdram/b
 	    || { echo "IPL3 does not contain the pinned signed RDK development trampoline" >&2; exit 1; }
 	cp $(ipl3_image) $@
 
-build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/icache_index_timing_layout.h src/test_overlay.h build/toolchain-config
+build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/icache/icache_index_timing_layout.h src/test_overlay.h build/toolchain-config
 	@mkdir -p $(@D)
 	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
 
@@ -196,8 +208,8 @@ build/ram_budget.ld: force-batch-config
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1_pack_words.inc
-build/sp_dma_response_program.o build/sp_bank_eligibility_program.o: src/sp_dma_response_address_image.inc
+build/cop1_pack_program.o build/cop1_edge_program.o: src/cop1/cop1_pack_words.inc
+build/sp_dma_response_program.o build/sp_bank_eligibility_program.o: src/sp/sp_dma_response_address_image.inc
 
 build/main.o: build/batch_config.inc build/build_id.inc build/test_count.inc
 build/optical_grid.o: build/hue_config

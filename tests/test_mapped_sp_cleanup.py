@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class MappedSpCleanupTests(unittest.TestCase):
     def test_profile_preparation_registers_complete_cleanup(self):
-        source = (ROOT / 'src/rdp_mapped_sp_phase.c').read_text()
+        source = (ROOT / 'src/rdp/rdp_mapped_sp_phase.c').read_text()
         program = r'''
 #include "accu64.h"
 #include <assert.h>

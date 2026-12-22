@@ -2,7 +2,7 @@
 
 [Serial Interface qualification](qualification/si.md)
 
-The [SI tests](../src/si.c) use two guarded RDRAM destinations and a 64-byte
+The [SI tests](../src/si/si.c) use two guarded RDRAM destinations and a 64-byte
 PIF packet whose first byte is the `0xfe` terminator. The PIF sees no
 Joybus channel commands. The core SI cases run with no controller or EEPROM.
 The earlier `si-busy-read-n64-01` and `si-busy-extent-n64-01` captures used
@@ -1305,7 +1305,7 @@ by the end of the loop.
 The cleanup has its own bounded Count-based drain and restores SI_DRAM
 once the callback has run. Any completion during cleanup comes after the
 scored sample. The tests use an empty PIF command and need no controller.
-[Test cases](../src/si_irq_wait.c) · [Polling loops](../src/si_irq_wait_program.S)
+[Test cases](../src/si/si_irq_wait.c) · [Polling loops](../src/si/si_irq_wait_program.S)
 
 ## Default cartridge EEPROM observations
 

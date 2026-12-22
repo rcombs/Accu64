@@ -30,7 +30,7 @@ class CountPhaseTests(unittest.TestCase):
                 stamps = [((origin+x)//2+0xfffffff0) % 2**32
                           for x in (0,3,8,8+cycles,11+cycles,14+cycles)]
                 rows.append((stamps,cycles))
-        program = '#include "count_phase.h"\nint main(void){uint32_t cycles;\n'
+        program = '#include "cpu/count_phase.h"\nint main(void){uint32_t cycles;\n'
         for stamps, expected in rows:
             vector = ','.join(str(s)+'u' for s in stamps)
             test = '!accu_count_phase_cycles(s,&cycles)' if expected is None else (

@@ -4,7 +4,7 @@
 
 [RSP DMA qualification](qualification/rsp-dma.md) · [RSP execution qualification](qualification/rsp-execution.md)
 
-The [RSP tests](../src/rsp.c) run synthetic instruction streams and transfer
+The [RSP tests](../src/rsp/rsp.c) run synthetic instruction streams and transfer
 tagged scratch data. They sample the SP's working addresses, local memory,
 status and interrupt line after each operation.
 
@@ -1433,7 +1433,7 @@ masked. Each read and the DMA payload are checked against exact values.
 The assembly sequence uses registers and uncached readback throughout
 the sampling window to keep unrelated cached data from evicting the
 test line.
-[CPU sequence](../src/cpu_rsp_cache.S) · [Setup and controls](../src/rsp.c)
+[CPU sequence](../src/cpu/cpu_rsp_cache.S) · [Setup and controls](../src/rsp/rsp.c)
 
 | ID and arm | Before writeback (KSEG1 / KSEG0 / KSEG1 / DMA) | After writeback (KSEG1 / KSEG0 / KSEG1 / DMA) | KSEG0 after invalidate |
 | --- | --- | --- | --- |
