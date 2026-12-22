@@ -4688,6 +4688,74 @@ The first hash identifies the archive under `Accu64Validation/runs/`.
 The addressed request SHA-256 is
 `11ff7662571197b129733f4be0fd327be609437fc0cb63c67c6d65c80a3e94c6`.
 
+## LRP1 independent cursor and BUSY timing
+
+The two calibration scopes use the same fixed CPU sampler and
+RI BANK launch as LRP1. For each 256-row geometry the regular
+BUSY and terminal cursor each run on a 32-Count grid, with the
+second visit starting 16 Count later. The signed comparisons
+continue to include the 96-Count BUSY observer. Both starting
+orders retain the original visit as well as the shifted visit.
+[Fixture and decoder](../rsp.md#fixed-width-skip-matrix)
+
+The table gives the envelope of the two hardware intersections
+for each observer. Each intersection uses the two sampling
+schedules with intersecting RI-relative offer apertures.
+The ROM reference adds six Count on each side for observed
+launch and sample variation. Each subsequent visit compares
+its own enclosing duration bracket against that reference
+using interval overlap. The existing geometry and sparse
+contrasts retain their bounds.
+
+| 256-row skip (bytes) | Regular BUSY enclosure (Count) | Terminal cursor enclosure (Count) |
+| ---: | ---: | ---: |
+| 0 | 120,275–120,305 | 120,243–120,274 |
+| 8 | 121,682–121,713 | 121,667–121,697 |
+| 128 | 120,338–120,369 | 120,307–120,338 |
+| 2,048 | 120,275–120,304 | 120,243–120,274 |
+| 3,968 | 121,171–121,201 | 121,139–121,170 |
+| 4,080 | 122,545–122,578 | 122,515–122,560 |
+| 4,088 | 122,675–122,705 | 122,659–122,690 |
+
+Skip 4,080 exercised both 16 and 144 bytes remaining at the
+last active cursor. The elapsed reference covers both observed
+enclosures. The exact last cursor stays diagnostic. The
+unshifted skip-4,088 visit still observes the original eight
+bytes remaining. The shifted visit can observe an earlier
+cursor value on the same geometry.
+
+The compact and legacy 64-wide-row cursor uses the same
+half-period cut. The compact scout encloses the aligned and
+`+128` transitions at 30,034–30,066 Count and the `+8`
+transition at 30,578–30,610. The legacy 1 MiB cursor shares
+the skip-4,088 reference with its original sample schedule.
+LRP1 version 3 records each applied reference and signed miss.
+
+Both scored skip orders pass 84 visits. Both legacy orders
+pass 96 visits, and the compact cold scope passes 30. The
+unselected Default row passes in 114.334 ms from USB dispatch
+to the test-end marker. A warm sequence passes the compact row
+and both skip orders between the two #1108 holdouts.
+
+The sealed ares `62f67bd8` replay has 16 cursor misses and
+one BUSY miss over the two scored scope ROMs. The cursor
+misses are 10–28 Count late and include both schedules
+for packed, skip 2,048 and skip 3,968. The absolute BUSY
+miss is 13 Count late at skip 3,968. The sealed Mupen
+`df8a78dd` replay with paraLLEl-RSP `d810b4fc` and
+Angrylion `012d1c76` passes both orders. Both engines
+complete all 168 visits with clean payload and terminal
+checks. Both engines also pass the 30 compact visits and the
+96 parameter-1 legacy visits with the refined cursor bands.
+
+The scored skip ROMs have SHA-256
+`b4e916dbf93e823e5fd8ae368d8f462010e38c797045858b4896ef2f6aa1cd90`
+and `235b050cb67613a3baa10f8fb0f48c35feeec31a86d1917f6e79b0cb6dd3f232`,
+with libdragon `e356bf3f56f7` and an empty exclusion list.
+The first hash identifies the scoped archive under
+`Accu64Validation/runs/`. The archived request SHA-256 is
+`b900e4951b0907e236a9fa04c6884cf9136cd8ce0b130dc03769ebee2b27dc6c`.
+
 ## SPD1 in-page SP visibility across refresh
 
 Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
