@@ -76,6 +76,8 @@
 .Lcompare_ready:
     bltz    $t9,.Lreturn
      li     $v0,1
+    bnez    $s6,.Lprecise_compare
+     nop
     .purgem compare_sample
     /* Preserve the edge handler and timed store PCs. */
     .org    .Lcompare_poll + 0x7c, 0

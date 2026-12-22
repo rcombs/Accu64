@@ -202,7 +202,7 @@ struct scale_trial {
     struct row row;
     struct scale_details scale;
 };
-enum { OVERLONG_MAGIC = 0x4f485343, OVERLONG_COMPACT_MAGIC = 0x4f484341 }; /* OHSC / OHCA */
+enum { OVERLONG_MAGIC = 0x4f485344, OVERLONG_COMPACT_MAGIC = 0x4f484342 }; /* OHSD / OHCB */
 /* RCP manual, VI_H_SYNC_REG / VI_H_VIDEO_REG: the 3093 quarter-pixel
  * line count lies between the pixel coordinates 773 and 774. */
 static const uint32_t overlong_gates[] = {0, 172 << 16 | 773, 172 << 16 | 774, 172 << 16 | 812};
@@ -295,6 +295,7 @@ static void sample_refresh(volatile struct refresh_cut *cut)
 }
 
 enum gate_preparation { HOLD_GATE, CLEAR_GATE, INITIAL_GATE };
+enum edge_observer { BEAM_EDGE, COMPARE_EDGE, PRECISE_COMPARE_EDGE };
 
 static bool program_overlong_gate(uint32_t horizontal, volatile struct overlong_setup *setup,
                                   enum gate_preparation preparation)
@@ -389,7 +390,7 @@ static unsigned measure(volatile struct row *r,
                         , bool pause, bool probe
 #elif defined(ZERO_FIRST_STORE)
                         , volatile struct scale_details *scale, volatile struct overlong_trial *overlong,
-                          unsigned line, enum gate_preparation preparation, bool compare_edge
+                          unsigned line, enum gate_preparation preparation, enum edge_observer observer
 #endif
 )
 {
@@ -519,17 +520,20 @@ static unsigned measure(volatile struct row *r,
         return BAD_REFRESH;
 #else
 #ifdef ZERO_FIRST_STORE
-    if (compare_edge) {
-        vi[3] = line;
+    if (observer != BEAM_EDGE) {
+        vi[3] = observer == PRECISE_COMPARE_EDGE ? line - 2 : line;
         vi[4] = 0;
         fence();
     }
     if (overlong)
         sample_refresh(&overlong->refresh[0]);
-    if (!ring && !single_load)
-        r->timing.delay = delay | line << 16;
+    if (!ring && !single_load) {
+        const uint32_t edge_flag = observer == PRECISE_COMPARE_EDGE ? OHC_PRECISE_EDGE : 0;
+        r->timing.delay = delay | line << 16 | edge_flag;
+    }
     typedef unsigned (*sampler)(uint32_t *, uint32_t *, volatile struct sample *, unsigned);
-    const sampler work = compare_edge ? (sampler)ACCU_SCRATCH(overlong_code) : zero_phase_work;
+    const sampler work = observer != BEAM_EDGE
+        ? (sampler)ACCU_SCRATCH(overlong_code) : zero_phase_work;
     const unsigned work_failed = ring
         ? accu_dcache_zero_scale_ring(destination, victim_lines, &r->timing, state == RING_SHAM)
         : single_load ? accu_dcache_zero_scale_load(destination, victim_lines, &r->timing)
@@ -665,7 +669,7 @@ static void measure_scales(volatile typeof(storage) *r, bool ring)
             trial->scale.requested = advances[rate];
             /* Gate slot 2 is the unshifted visible window. */
             trial->row.failure = measure(&trial->row, gate[mode * 2], state, phase_delays[phase],
-                                         &trial->scale, NULL, HALF_LINE, CLEAR_GATE, false);
+                                         &trial->scale, NULL, HALF_LINE, CLEAR_GATE, BEAM_EDGE);
             r->failures |= trial->row.failure;
             r->complete += !trial->row.failure;
         }
@@ -673,12 +677,14 @@ static void measure_scales(volatile typeof(storage) *r, bool ring)
 
 static void measure_overlong_arm(volatile typeof(storage) *report, unsigned index,
                                  unsigned mode, unsigned state, uint32_t age, unsigned line,
-                                 enum gate_preparation preparation, bool compare_edge)
+                                 enum gate_preparation preparation)
 {
     volatile struct overlong_trial *const trial = &overlong_rows[index];
     volatile struct row *const row = &trial->row;
     row->reserved = line;
-    row->failure = measure(row, overlong_gates[mode], state, age, NULL, trial, line, preparation, compare_edge);
+    const enum edge_observer observer = state == CLEAN && age == OHC_BUSY_AGE
+        ? PRECISE_COMPARE_EDGE : COMPARE_EDGE;
+    row->failure = measure(row, overlong_gates[mode], state, age, NULL, trial, line, preparation, observer);
     if (!row->failure) {
         const volatile struct sample *const s = &row->timing;
         const uint32_t lo = s->start - s->edge_hi, hi = s->start - s->edge_lo;
@@ -686,7 +692,7 @@ static void measure_overlong_arm(volatile typeof(storage) *report, unsigned inde
         const uint32_t beam_wait = s->end_beam_count - s->end;
         const uint32_t beam = s->end_beam & 0x3fe;
         if (lo < s->delay || hi < lo || hi - s->delay > 128 ||
-            (compare_edge && s->edge_hi - s->edge_lo > 16) ||
+            (s->edge_hi - s->edge_lo > 16) ||
             !first || first >= prefix ||
             prefix >= s->end - s->start || s->end - s->start >= 8000 ||
             !beam_wait || beam_wait >= 256 ||
@@ -716,7 +722,7 @@ static void measure_overlong(volatile typeof(storage) *report)
             const uint32_t *const delays = onset ? onset_delays : overlong_delays;
             const unsigned age = delays[cell % phases];
             measure_overlong_arm(report, visit * OVERLONG_PER_VISIT + arm, mode, state, age,
-                                 line, CLEAR_GATE, true);
+                                 line, CLEAR_GATE);
             if (report->failures)
                 return;
         }
@@ -734,7 +740,7 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
                 const struct overlong_cut *const cut = &overlong_compact[i];
                 const unsigned index = (visit * OVERLONG_COMPACT_GATES + gate_slot) * OVERLONG_CUTS + i;
                 measure_overlong_arm(report, index, mode, cut->state, cut->age, cut->line,
-                                     i ? HOLD_GATE : first, true);
+                                     i ? HOLD_GATE : first);
                 if (i && !overlong_rows[index].row.failure && !overlong_rows[index - 1].row.failure) {
                     const uint32_t ticks = overlong_rows[index].row.timing.edge_hi -
                                            overlong_rows[index - 1].row.timing.edge_hi;
@@ -750,9 +756,8 @@ static void measure_overlong_compact(volatile typeof(storage) *report)
 
 static bool inside_overlong_busy_cut(const volatile struct sample *s)
 {
-    const unsigned width = s->edge_hi - s->edge_lo;
-    const unsigned earliest = width == 5 ? 1007 : 1008;
-    return width <= 5 && s->start - s->edge_hi >= earliest && s->start - s->edge_lo <= 1014;
+    return s->edge_hi - s->edge_lo == 1 &&
+           s->start - s->edge_hi >= 1009 && s->start - s->edge_lo <= 1011;
 }
 
 static bool score_overlong_cut(struct accu_result *result, unsigned rows_per_visit,
@@ -1007,7 +1012,7 @@ static void test(struct accu_result *result)
                             volatile struct row *const row = &r->rows[visit][mode][state][phase];
 #ifdef ZERO_FIRST_STORE
                                 row->failure = measure(row, gate[mode], state, delays[phase],
-                                                       NULL, NULL, HALF_LINE, CLEAR_GATE, false);
+                                                       NULL, NULL, HALF_LINE, CLEAR_GATE, BEAM_EDGE);
 #else
                             row->failure = measure(row, mode, state, delays[phase]);
 #endif

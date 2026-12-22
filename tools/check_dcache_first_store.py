@@ -56,6 +56,7 @@ LAYOUTS = {
     b"OHSA": (OVERLONG_GATES, FINE_DELAYS, struct.Struct(">33I")),
     b"OHSB": (OVERLONG_GATES, TIGHT_DELAYS, struct.Struct(">33I")),
     b"OHSC": (OVERLONG_GATES, TIGHT_DELAYS, struct.Struct(">33I")),
+    b"OHSD": (OVERLONG_GATES, TIGHT_DELAYS, struct.Struct(">33I")),
     b"OHC2": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC3": (OVERLONG_GATES, (), struct.Struct(">33I")),
     b"OHC4": (OVERLONG_GATES, (), struct.Struct(">33I")),
@@ -65,6 +66,7 @@ LAYOUTS = {
     b"OHC8": (COMPACT_PAIR, (), struct.Struct(">33I")),
     b"OHC9": (COMPACT_PAIR, (), struct.Struct(">33I")),
     b"OHCA": (COMPACT_PAIR, (), struct.Struct(">33I")),
+    b"OHCB": (COMPACT_PAIR, (), struct.Struct(">33I")),
 }
 QUIET = (24, 25)
 OVERLONG_QUIET = (23, 24)
@@ -74,10 +76,10 @@ def decode(raw):
     if raw[:4] not in LAYOUTS:
         raise ValueError("Invalid first-store packet magic")
     gates, delays, record = LAYOUTS[raw[:4]]
-    onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4", b"OHS5", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", *LOW_BANK_CUTS)
+    onset = raw[:4] in (b"OHS2", b"OHS3", b"OHS4", b"OHS5", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", b"OHSD", *LOW_BANK_CUTS)
     compact = raw[:3] == b"OHC"
-    reset = raw[:4] in (b"OHS3", b"OHS4", b"OHS5", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", *LOW_BANK_CUTS) or compact
-    if raw[:4] == b"OHCA":
+    reset = raw[:4] in (b"OHS3", b"OHS4", b"OHS5", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", b"OHSD", *LOW_BANK_CUTS) or compact
+    if raw[:4] in (b"OHCA", b"OHCB"):
         cuts = COMPACT_FIXED
     elif raw[:4] == b"OHC9":
         cuts = COMPACT_COMPARE
@@ -119,9 +121,13 @@ def decode(raw):
             actual_delay = LOW_BANK_CUTS[raw[:4]].get(delay, delay)
         row = decode_row(words[:22], visit, gate, state, actual_delay, gates[gate], line=sample_line)
         row["nominal_delay"] = delay
-        if (raw[:4] in (b"OHCA", b"OHC9", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", *LOW_BANK_CUTS)
+        if (raw[:4] in (b"OHCA", b"OHCB", b"OHC9", b"OHS6", b"OHS9", b"OHSA", b"OHSB", b"OHSC", b"OHSD", *LOW_BANK_CUTS)
                 and elapsed(row["edge"][1], row["edge"][0]) > 16):
             raise ValueError(f"{visit}/{gate}/{sample_line}: invalid VI compare bracket")
+        if raw[:4] in (b"OHCB", b"OHSD") and (sample_line, state, delay) == (384, "clean", 1005):
+            low, high = row["opening"]
+            if high - low != 1 or not 1009 <= low < high <= 1011:
+                raise ValueError(f"{visit}/{gate}/{sample_line}: invalid precise compare opening")
         first_stamp, start = words[22], row["count"][0]
         first = elapsed(first_stamp, start)
         if words[7] != (sample_line if onset or compact else 0) or not 0 < first < row["first_eight"]:
@@ -219,7 +225,7 @@ def timing_issues(report, refs):
                               f"{row['first_store']} Count outside {low}…{high}")
         if "gate_reset" in report["rows"][0]:
             magic = report.get("magic")
-            if magic == "OHCA":
+            if magic in ("OHCA", "OHCB"):
                 (line, state, age), *_ = COMPACT_FIXED
                 group = visits(report, line)
                 controls = {r["visit"]: r for r in group["closed", state, age]}
@@ -233,11 +239,11 @@ def timing_issues(report, refs):
                     if not 16 <= delta <= 32:
                         issues.append(f"Line {line} +{age}, visit {visit}: {delta:+} Count outside +16…+32")
                 return issues
-            if magic in ("OHS6", "OHS7", "OHS8", "OHS9", "OHSA", "OHSB", "OHSC"):
+            if magic in ("OHS6", "OHS7", "OHS8", "OHS9", "OHSA", "OHSB", "OHSC", "OHSD"):
                 sweep = {"OHS8": FINE_LATE_SWEEP, "OHS9": FINE_LATE_SWEEP,
                          "OHSA": FINE_LATE_SWEEP, "OHSB": TIGHT_LATE_SWEEP,
-                         "OHSC": TIGHT_LATE_SWEEP}.get(magic, LATE_SWEEP)
-                busy_cut = {"OHS9": 1005, "OHSA": 996, "OHSB": 996, "OHSC": 1005}.get(magic, 1008)
+                         "OHSC": TIGHT_LATE_SWEEP, "OHSD": TIGHT_LATE_SWEEP}.get(magic, LATE_SWEEP)
+                busy_cut = {"OHS9": 1005, "OHSA": 996, "OHSB": 996, "OHSC": 1005, "OHSD": 1005}.get(magic, 1008)
                 cuts = [(384, age, 16 if age == busy_cut else -24, 32) for age in sweep]
                 cuts += [(38, 992, -1, 1), (40, 992, -1, 1)]
                 for line, age, low, high in cuts:

@@ -8,9 +8,12 @@
 #define PREFIX_LINES 8
 #define OHC_CODE_OFFSET 0x66540
 #define OHC_CODE_BYTES 0x800
-#define OHC_TIGHT_BYTES 0x900
+#define OHC_TIGHT_BYTES 0xb00
 #define OHC_RESET_BYTES 0x200
 #define OHC_BUSY_AGE 1005
+#define OHC_PRECISE_EDGE 0x80000000
+/* NTSC H_SYNC=3093 gives roughly 2979 CP0 Count per full scanline. */
+#define OHC_LINE_COUNT 2979
 #define OHC_RESET_CLEAR 0
 #define OHC_RESET_RESTORE 4
 #define OHC_RESET_BEFORE 8

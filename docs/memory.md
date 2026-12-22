@@ -1132,18 +1132,20 @@ fixed. The first and settled lines can address different source rows.
 
 The first cached SW and its two Count stamps use the shared #1473
 body. The observer uses the VI compare interrupt as a Count
-reference, stamping both sides of each Cause read in a group
-before checking the timeout. It holds the beam witnesses in
-registers through the last store. The packet retains the eighth-
-and 64th-line timings, the backing guards, and coarse RI bank
-parity at endpoints outside the timed store.
+reference and holds the beam witnesses in registers through the
+last store. The packet retains the eighth- and 64th-line timings,
+the backing guards, and coarse RI bank parity at endpoints outside
+the timed store.
 The decoder reports signed differences for intersecting launch
 apertures at each halfline. On halfline 384, each visit must show
 16–32 Count of clean-store delay at +1005 with H_END 812 relative
-to closed. This cut schedules from the midpoint of the VI compare
-bracket and compensates for the Count gate's loop phase. The entire
-opening bracket must fit between +1008 and +1015 Count for both the
-overlong and closed arms.
+to closed. At this cut, the preceding line's compare schedules
+16 consecutive Cause reads across the target compare. The Count
+bookends verify the read cadence. The last clear and first pending
+samples locate the interrupt within one Count. The store launches
+from that bracket with compensation for the Count gate's loop phase.
+The entire opening bracket must fit between +1009 and +1011 Count
+for both the overlong and closed arms. The full sweep reports OHSD.
 The other late cuts retain the 32-Count ceiling. Each visit also
 requires the +992 cut to remain quiet on the first two eligible lines.
 The ROM also grades the warm hits, closed misses, and the misses
@@ -1151,7 +1153,7 @@ before the programmed vertical onset.
 [VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
 [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
-**#2417** runs OHCA in NTSC Default. It uses the same compare-anchored
+**#2417** runs OHCB in NTSC Default. It uses the same compare-anchored
 pixel-type reset and warmed launch sampler as the full sweep. Both
 reciprocal visits grade the clean first store at +1005 on halfline 384
 against the closed-window control. Each visit must show +16…+32 Count
