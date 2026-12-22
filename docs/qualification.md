@@ -36,6 +36,7 @@ timing detail packets matched the corresponding USB reports.
 | Full-width MULT | [Distributed Default windows and complete seeded sweep](qualification/mult-stress.md) |
 | COP1 conversions | [Seeded integer/single corpus with exact oracle](qualification/cop1-conversion-corpus.md) |
 | Integer operand matrices | [Immediate ALU and every fixed shift amount](qualification/integer-operand-matrices.md) |
+| RDP texture formats | [Native formats, palettes, alpha and YUV references](qualification/rdp-texture-formats.md) |
 | PI code publication | [Warm-cache DMA and suite-list storage controls](qualification/pi-instruction-publication.md) |
 | Measurement containment | [Self-contained graphics wrap image and original timing limits](qualification/graphics-wrap-image.md) |
 | USB screenshots | [Warm-summary fix and branch launch preparation](qualification/warm-summary.md), [original command timing controls](qualification/usb-screenshot-timing.md) |
