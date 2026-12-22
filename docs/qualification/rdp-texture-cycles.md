@@ -73,7 +73,26 @@ custom ROM configuration or binary-inspection validator was added.
 Durable archive `rdp-texture-cycles-d9853d64f452` retains all four frozen
 images, selected scope images, complete USB transcripts, raw packets and
 numeric decodes, regular timing receipts, source bundle/archive, build/host
-logs and verified SHA-256 manifest. Full cold Default, warm ALL and USB
-README screenshots remain the merge worker's required rebased landing gate.
+logs and verified SHA-256 manifest.
+
+## Full-suite landing and screenshots
+
+The landing ROM built from `7768f6c39fabc085e95a665d4a42588b51636811`
+on `39ddf86e426b4a552ec2f027826efa793fd6f6d9` with pinned RDK
+`db6698d2dcf744353053bdfde152761b6e0e3275` and no build-time exclusions.
+Its SHA-256 is `75ac9a0c058bdfa8ba19bd21356b0713ed1258f7d5685870dffe25c0ad68e9f5`.
+On the original TAS-Mini console, cold Default and same-boot warm ALL
+each finished 1,560 rows with 258 expected skips and zero failures.
+New rows 2620–2629 passed both runs. The per-ID comparison found
+no regressions, including #2443 and the earlier RDP texture rows.
+RDP rows 2482 and 2486 matched their reported phase.
+
+The summary and multicolor results pages 28–41 came from warm batch 2.
+The timing detail shows test 24 in batch 3 from the same boot and lease.
+Every native 320×240 image and its nearest-neighbor 640×480 replacement
+decoded to results matching its USB generation. The scaled images were
+visually inspected and replace the three tracked screenshots.
+The validation archive under the landing ROM digest retains both full
+reports, the exact ROM, all original images and their verification data.
 
 [Fixture construction and primary references](../rdp-texture-cycles.md)
