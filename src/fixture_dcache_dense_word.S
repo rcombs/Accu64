@@ -6,7 +6,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -21,6 +21,12 @@
     move    $s0,$a0
     move    $s1,$a1
     move    $s2,$a2
+    .if \sweep
+    lw      $s3,DWT_BYTES($s2)
+    addiu   $s4,$zero,16*DWT_PREP_LINES
+    lw      $s6,DWS_AGE($s2)
+    lw      $s7,DWS_ANCHOR($s2)
+    .else
     lw      $s3,DWS_LINES($s2)
     lw      $s6,DWS_AGE($s2)
     lw      $s7,DWS_ANCHOR($s2)
@@ -31,6 +37,7 @@
      nop
     addiu   $s4,$zero,DWS_CACHE_BYTES
 .Lsize\@:
+    .endif
     lui     $s5,0xa440
     bal     1f
      nop
@@ -61,6 +68,9 @@
     sw      $v0,DWS_PRE_ERRORS($s2)
     sw      $v1,DWS_PRE_FIRST($s2)
     sw      $t3,DWS_PRE_LAST($s2)
+    .if \sweep
+    lw      $v0,DWT_PAD($s2)
+    .endif
     lui     $t0,0x2000
     addu    $t0,$s0,$t0
     lw      $t1,4($t0)
@@ -159,10 +169,17 @@
     mfc0    $v0,$9
     .endif
 .Lgate\@:
+    .if \sweep
+    b       .Lwalk_gate\@
+     nop
+    .org \image + DWT_OPEN_OFFSET
+.Lwalk_open\@:
+    .else
     mfc0    $t0,$9
     subu    $t1,$t0,$t5
     bltz    $t1,.Lgate\@
      nop
+    .endif
     .if \vertical
     accu_count_phase_jump
 .Lphasepad\@:
@@ -224,6 +241,15 @@ dsm_second_slots:
     .endif
     .endif
     mfc0    $t1,$9
+    .if \sweep
+    nop
+    nop
+.Lwalk_close\@:
+    mfc0    $v0,$9
+    nop
+    nop
+    mfc0    $v1,$9
+    .endif
     .if \vertical
     /* VR4300 UM §§4.9, 11.3.2 and 12.5.3–4. A dirty replacement
        and uncached stores share the four-entry outgoing buffer.
@@ -286,6 +312,15 @@ dsv_next_slots:
     lw      $t6,0($a3)
     mfc0    $t7,$9
     .endif
+    .if \sweep
+    /* The first untouched dirty victim stays resident through the close. */
+    lw      $a2,16($a3)
+    sw      $a2,DWT_UNTOUCHED($s2)
+    sw      $k0,DWT_OPEN_1($s2)
+    sw      $k1,DWT_OPEN_2($s2)
+    sw      $v0,DWT_CLOSE_2($s2)
+    sw      $v1,DWT_CLOSE_3($s2)
+    .endif
     .if \audio
     /* Keep SYNC, the end-beam stamp and ordered read in their original
        order. Use the ordered read's closing timestamp as the outer bound. */
@@ -330,7 +365,12 @@ dsv_next_slots:
     sw      $t3,DSV_SINK_DATA+12($s2)
 6:
     .endif
+    .if \sweep
+    move    $a0,$s0
+    move    $s4,$s3
+    .else
     subu    $a0,$a1,$s4
+    .endif
     bal     .Ltags\@
      move   $a1,$s4
     sw      $v0,DWS_POST_ERRORS($s2)
@@ -382,6 +422,28 @@ dsv_next_slots:
     mtc0    $t7,$29
     jr      $ra
      nop
+    .if \sweep
+    /* Retain the last priming read and the legacy timed instruction PCs.
+       The two earlier half-rate Count samples are 3/5 clocks apart. */
+.Lwalk_gate\@:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$t5
+    bltz    $t1,.Lwalk_gate\@
+     nop
+    jr      $v0
+     nop
+    .space  DWT_MAX_PAD*4,0
+    .globl dwt_pad_end
+dwt_pad_end:
+    mfc0    $k0,$9
+    nop
+    nop
+    mfc0    $k1,$9
+    nop
+    nop
+    b       .Lwalk_open\@
+     nop
+    .endif
     .if \audio
 .Laudiohistory\@:
     /* Observe two preceding public LEN edges, away from the opening.
@@ -425,9 +487,28 @@ dsv_next_slots:
      move   $v0,$zero
     .endif
     .org \image + DWS_IMAGE_BYTES
+    .if \sweep
+    /* Patch the next fixed slot into a Count close. Both short closes
+       take the same branch and delay slot to the remaining stamps. */
+    .globl dwt_close_one,dwt_close_two
+dwt_close_one:
+    mfc0    $t1,$9
+    .word   0x10000000 | (((.Lwalk_close\@ - (\loop + 24)) / 4) & 0xffff)
+    nop
+dwt_close_two:
+    mfc0    $t1,$9
+    .word   0x10000000 | (((.Lwalk_close\@ - (\loop + 40)) / 4) & 0xffff)
+    nop
+    .endif
     .endm
 
     DWS_PROGRAM dws_image,dws_loop
+
+    .pushsection .rodata.accu64.after_scopes.final.108.dense_word_phase,"a",@progbits
+    .balign 32
+    .globl dwt_image,dwt_loop
+    DWS_PROGRAM dwt_image,dwt_loop,0,0,0,0,0,1
+    .popsection
 
     .balign 32
     .globl dwa_image, dwa_loop

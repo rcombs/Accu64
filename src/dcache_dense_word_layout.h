@@ -51,4 +51,16 @@
 #define DSV_SINK_DATA 132
 #define DSV_WORK_BYTES 148
 
+#define DWT_PAD 92
+#define DWT_BYTES 96
+#define DWT_OPEN_1 100
+#define DWT_OPEN_2 104
+#define DWT_CLOSE_2 108
+#define DWT_CLOSE_3 112
+#define DWT_UNTOUCHED 116
+#define DWT_WORK_BYTES 120
+#define DWT_PREP_LINES 12
+#define DWT_MAX_PAD 81
+#define DWT_OPEN_OFFSET 0x168
+
 #endif

@@ -54,16 +54,19 @@ _Static_assert(DWS_CACHE_BYTES == CACHE_BYTES &&
 extern const uint32_t dws_image[], dws_loop[];
 typedef unsigned (*dws_run)(uint32_t *, uint32_t *, volatile struct dws_sample *);
 
+static inline void dws_sparse_slots(uint32_t *slots)
+{
+    for (unsigned i = 1; i < 8; ++i)
+        if (i != 4)
+            slots[i] = 0;
+}
+
 static DWS_CODE void dws_install(uint32_t *code, bool dense)
 {
     uint32_t *const image = code + DWS_IMAGE_BYTES / sizeof *code;
     memcpy(image, dws_image, DWS_IMAGE_BYTES);
-    if (!dense) {
-        uint32_t *const slots = image + (dws_loop - dws_image);
-        for (unsigned i = 1; i < 8; ++i)
-            if (i != 4)
-                slots[i] = 0;
-    }
+    if (!dense)
+        dws_sparse_slots(image + (dws_loop - dws_image));
     accu_install_code(code, image, DWS_IMAGE_BYTES);
 }
 
@@ -310,6 +313,8 @@ static DWS_CODE void dws_score(struct accu_result *result, const struct dws_repo
         }
 }
 
+#include "dcache_dense_word_phase.inc"
+
 static DWS_CODE void dws_test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() < LOW_REGION + REGION_BYTES) {
@@ -319,7 +324,12 @@ static DWS_CODE void dws_test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    const bool full = accu_test_argument() == DWS_FULL;
+    const unsigned argument = accu_test_argument();
+    if (argument == DWT_FORWARD || argument == DWT_REVERSE) {
+        dwt_test(result, argument);
+        return;
+    }
+    const bool full = argument == DWS_FULL;
     const unsigned visits = full ? 2 : 1;
     const unsigned cells = full ? DWS_PHASES * DWS_LENGTHS
                                 : sizeof dws_default_cells / sizeof *dws_default_cells;
@@ -386,6 +396,8 @@ finish:
 
 static const struct accu_parameter_range dws_ranges[] = {
     {DWS_FULL, DWS_FULL, 1, "Reciprocal 64-to-1024-line sweep"},
+    {DWT_FORWARD, DWT_FORWARD, 1, "Late beam, first and second allocation"},
+    {DWT_REVERSE, DWT_REVERSE, 1, "Late beam, reverse starting order"},
 };
 static const struct accu_parameters dws_parameters = {
     .ranges = dws_ranges, .range_count = sizeof dws_ranges / sizeof *dws_ranges,
