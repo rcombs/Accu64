@@ -13,7 +13,8 @@
 
 enum {
     ID = 2530, MAGIC = 0x50504831, /* PPH1 */
-    VISITS = 2, LEADS = 2, PHASES = 6, CELLS = 16, ROWS = VISITS * LEADS * PHASES * CELLS,
+    VISITS = 2, LEADS = 2, PHASES = 6, CELLS = 16, SPACINGS = 7, POST_COUNTS = 3,
+    SWEEP_CELLS = PHASES * 2 * POST_COUNTS, ROWS = VISITS * LEADS * SPACINGS * SWEEP_CELLS,
     DIRTY_ADVANCE = 22, EMPTY = 0x03ff0000, SHORT_H = 2047,
     ENABLE = 1u << 17, BANK = 1u << 16,
     BAD_SETUP = 1, BAD_ANCHOR = 2, BAD_TAG = 4, BAD_DATA = 8, BAD_COUNT = 16, BAD_COHORT = 32,
@@ -21,10 +22,10 @@ enum {
 
 struct pph_trace {
     uint32_t origin, counts[6], near, launch, slot, edge[2], gate, ri;
-    uint32_t pre[5], post[5], primes[3], backing[4], marker, done;
+    uint32_t pre[5], post[5], primes[3], backing[4], marker, done, near_slot;
 };
 struct pph_row {
-    uint32_t visit, lead, requested, replace, settled, conflict, posts, flags;
+    uint32_t visit, lead, requested, replace, spacing, conflict, posts, flags;
     uint32_t cycles, prefix, phase, ri_before;
     struct pph_trace trace;
 };
@@ -42,7 +43,8 @@ struct pph_packet {
 
 _Static_assert(sizeof(struct pph_trace) == PPH_LIVE_BYTES && offsetof(struct pph_trace, counts) == PPH_COUNTS &&
                offsetof(struct pph_trace, near) == PPH_NEAR && offsetof(struct pph_trace, post) == PPH_POST_TAGS &&
-               offsetof(struct pph_trace, done) == PPH_DONE && sizeof(struct pph_row) == 180 &&
+               offsetof(struct pph_trace, done) == PPH_DONE &&
+               offsetof(struct pph_trace, near_slot) == PPH_NEAR_SLOT && sizeof(struct pph_row) == 184 &&
                offsetof(struct pph_packet, rows) == 136 && sizeof(struct pph_packet) <= ACCU_probe_packet_BYTES,
                "PPH1 timed record and retained packet layout");
 _Static_assert(PDF_FIRST + 64 <= PDF_DEMAND - 16 && PDF_CODE + PDF_LIMIT <= PDF_LIVE &&
@@ -63,9 +65,12 @@ _Static_assert(PDF_FIRST + 64 <= PDF_DEMAND - 16 && PDF_CODE + PDF_LIMIT <= PDF_
 
 extern const uint32_t pph_runner[], pph_runner_end[], pph_settle[], pph_launch[], pph_post_slots[];
 extern const uint32_t pph_first[], pph_final[], pph_jump_pair[], pph_posts[];
+extern const uint32_t pph_dwell_branch[], pph_dwell_jump[];
+extern const uint32_t pph_dwell_slot[], pph_launch_marker[];
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const refresh = (void *)0xa4700010u;
 static const unsigned leads[LEADS] = {384, 1024};
+static const unsigned spacings[SPACINGS] = {0, 3, 6, 9, 12, 18, PPH_SETTLE};
 static const uint32_t data_lines[] = {PDF_DEMAND, PDF_VICTIM, PPH_LINE, PPH_VICTIM, PDF_SINK};
 static const uint32_t primes[] = {PDF_PRIME_FIRST, PDF_PRIME_FINAL, PDF_PRIME_POST, PPH_OTHER_PRIME};
 static const uint32_t nops[] = {0, 0};
@@ -130,7 +135,7 @@ static bool data_valid(const struct pph_row *r)
             const uintptr_t address = first + 4 * j;
             uint32_t expected = seed(address);
             if ((i == 0 && j == 4) || (i == 2 && j >= 4 && j < 8) ||
-                (i == 4 && r->posts && (j == 5 || j == 6)))
+                (i == 4 && j >= 5 && j < 5 + r->posts))
                 expected = PDF_STORED;
             if (i == 1 && j == 4)
                 expected = PDF_DIRTY;
@@ -143,7 +148,7 @@ static bool data_valid(const struct pph_row *r)
     return true;
 }
 
-static unsigned check(struct pph_row *r, unsigned lead)
+static unsigned check(struct pph_row *r, unsigned lead, bool sweep)
 {
     const struct pph_trace *const t = &r->trace;
     if (!t->done)
@@ -158,9 +163,15 @@ static unsigned check(struct pph_row *r, unsigned lead)
         flags |= BAD_ANCHOR;
     uint32_t whole;
     const uint32_t prefix_half = t->counts[1] - t->counts[0] - 1;
-    const unsigned near_to_launch = 5 + (r->settled ? PPH_SETTLE : 0);
-    const uint32_t opening_half = 1 + near_to_launch / 2 - (t->launch - t->near);
+    const unsigned near_to_launch = 5 + r->spacing;
+    const uint32_t near_delta = t->near_slot - t->near;
+    /* The sweep stamps the branch slot three clocks after near, so
+       it can recover the half even when the total spacing is even. */
+    const uint32_t opening_half = sweep ? (near_delta - 1 + near_to_launch) & 1
+                                        : 1 + near_to_launch / 2 - (t->launch - t->near);
     if (!accu_count_phase_cycles(t->counts, &whole) || opening_half > 1 ||
+        (sweep && (near_delta < 1 || near_delta > 2 ||
+                   t->launch - t->near != (near_delta - 1 + near_to_launch) / 2)) ||
         (2 * ((start - t->origin) % 3) + prefix_half) % 6 != r->requested ||
         t->slot - t->launch > finish - t->launch || finish - t->launch > 256) {
         flags |= BAD_COUNT;
@@ -179,21 +190,19 @@ static unsigned check(struct pph_row *r, unsigned lead)
     return flags;
 }
 
-static void measure(struct pph_row *r, unsigned visit, unsigned lead, unsigned phase, unsigned cell)
+static void measure(struct pph_row *r, bool sweep)
 {
-    *r = (struct pph_row){.visit = visit, .lead = lead, .requested = phase, .replace = cell & 1,
-                          .settled = cell >> 1 & 1, .conflict = cell >> 2 & 1, .posts = cell >> 3 & 1};
-    accu_install_code((void *)(uintptr_t)PACKET.settle, r->settled ? alu : pph_jump_pair, sizeof alu);
-    accu_install_code((void *)(uintptr_t)PACKET.slots, r->posts ? pph_posts : nops, sizeof nops);
+    const uint32_t slots[] = {r->posts ? pph_posts[0] : nops[0], r->posts == 2 ? pph_posts[1] : nops[1]};
+    accu_install_code((void *)(uintptr_t)PACKET.slots, slots, sizeof slots);
     seed_lines();
     LIVE = (struct pph_trace){.origin = PACKET.origin};
     r->ri_before = *refresh;
-    const unsigned advance = r->settled * (PPH_SETTLE / 2) + r->replace * DIRTY_ADVANCE;
+    const unsigned advance = r->spacing / 2 + r->replace * DIRTY_ADVANCE;
     const unsigned mode = r->replace * PPH_REPLACE | r->conflict * PPH_CONFLICT;
     typedef void (*runner)(struct pph_trace *, unsigned, unsigned, unsigned);
-    ((runner)PDF_CODE)(&LIVE, mode, lead - advance, phase);
+    ((runner)PDF_CODE)(&LIVE, mode, r->lead - advance, r->requested);
     r->trace = LIVE;
-    r->flags = check(r, lead - advance);
+    r->flags = check(r, r->lead - advance, sweep);
 }
 
 static void capture(struct accu_result *result)
@@ -278,7 +287,7 @@ static void score_cohort(struct accu_result *result, struct pph_packet *p, const
         }
 }
 
-static void score(struct accu_result *result, struct pph_packet *p)
+static void score_legacy(struct accu_result *result, struct pph_packet *p, unsigned rows)
 {
     /* Whole post-stamp intervals from the tag-controlled physical
        scout. The hot precursor agrees in the two dwell lengths. */
@@ -287,17 +296,132 @@ static void score(struct accu_result *result, struct pph_packet *p)
         {{{235, 235}, {268, 268}}, {{235, 235}, {275, 276}}},
         {{{228, 229}, {254, 254}}, {{228, 229}, {261, 262}}},
     };
-    for (unsigned i = 0; i < p->count; ++i) {
+    for (unsigned i = 0; i < rows; ++i) {
         const struct pph_row *const r = &p->rows[i];
-        const unsigned state = r->replace ? 1 + r->settled : 0;
-        const uint16_t *const range = bands[state][r->conflict][r->posts];
-        const unsigned prefix = (r->replace ? 55 : 11) + r->settled * PPH_SETTLE;
+        const unsigned state = r->replace ? 1 + (r->spacing != 0) : 0;
+        const uint16_t *const range = bands[state][r->conflict][r->posts / 2];
+        const unsigned prefix = (r->replace ? 55 : 11) + r->spacing;
         accu_timing_check(result, r->prefix, prefix, prefix + r->replace);
         accu_timing_check(result, r->cycles, range[0], range[1]);
         accu_timing_check(result, r->trace.counts[3] - r->trace.slot, 1, 1);
     }
-    for (unsigned i = 0; i < p->count; i += PHASES * CELLS)
+    for (unsigned i = 0; i < rows; i += PHASES * CELLS)
         score_cohort(result, p, &p->rows[i]);
+}
+
+static const struct pph_row *sweep_arm(const struct pph_row *cohort, unsigned phase, unsigned posts, bool dirty)
+{
+    const unsigned i = (phase * POST_COUNTS + posts) * 2 + dirty;
+    return &cohort[cohort->visit ? SWEEP_CELLS - 1 - i : i];
+}
+
+static void score_spacing(struct accu_result *result, struct pph_packet *p, const struct pph_row *cohort)
+{
+    /* Stopped NTSC scanout, rising BANK edge and the primed sink page.
+       Limits cover the six opening phases measured on original hardware. */
+    static const int16_t hot[POST_COUNTS][2] = {{225, 226}, {234, 235}, {251, 252}};
+    static const struct {
+        int16_t dirty[POST_COUNTS][2];
+        int16_t interaction[3][2]; /* 0 to 1, 0 to 2 and 1 to 2 posted stores. */
+    } bands[SPACINGS] = {
+        {{{235, 235}, {251, 252}, {268, 268}}, {{7, 7}, {6, 8}, {-1, 1}}},
+        {{{232, 232}, {248, 249}, {265, 265}}, {{7, 7}, {6, 8}, {-1, 1}}},
+        {{{229, 229}, {245, 246}, {262, 262}}, {{7, 7}, {6, 8}, {-1, 1}}},
+        {{{228, 229}, {242, 243}, {259, 259}}, {{4, 5}, {4, 5}, {-1, 1}}},
+        {{{228, 229}, {239, 240}, {256, 256}}, {{1, 2}, {1, 2}, {-1, 1}}},
+        {{{228, 229}, {238, 238}, {254, 255}}, {{0, 0}, {0, 0}, {0, 0}}},
+        {{{228, 229}, {237, 238}, {254, 254}}, {{0, 0}, {0, 0}, {0, 0}}},
+    };
+    unsigned index = 0;
+    while (spacings[index] != cohort->spacing)
+        ++index;
+    for (unsigned i = 0; i < SWEEP_CELLS; ++i) {
+        const struct pph_row *const r = &cohort[i];
+        const int16_t *const range = r->replace ? bands[index].dirty[r->posts] : hot[r->posts];
+        const unsigned prefix = (r->replace ? 55 : 11) + r->spacing;
+        accu_timing_check(result, r->prefix, prefix, prefix + r->replace);
+        accu_timing_check(result, r->cycles, range[0], range[1]);
+        accu_timing_check(result, r->trace.counts[3] - r->trace.slot, 1, 1);
+    }
+
+    unsigned coverage[3] = {0};
+    for (unsigned a = 0; a < PHASES; ++a)
+        for (unsigned b = 0; b < PHASES; ++b)
+            for (unsigned first = 0; first < POST_COUNTS; ++first)
+                for (unsigned last = first + 1; last < POST_COUNTS; ++last) {
+                    const struct pph_row *const rows[] = {
+                        sweep_arm(cohort, a, first, false), sweep_arm(cohort, a, last, false),
+                        sweep_arm(cohort, b, first, true), sweep_arm(cohort, b, last, true),
+                    };
+                    if (matched(rows, sizeof rows / sizeof *rows)) {
+                        const unsigned pair = first + last - 1;
+                        const int hot_cost = (int)rows[1]->cycles - (int)rows[0]->cycles;
+                        const int dirty_cost = (int)rows[3]->cycles - (int)rows[2]->cycles;
+                        const int16_t *const range = bands[index].interaction[pair];
+                        accu_timing_check(result, dirty_cost - hot_cost, range[0], range[1]);
+                        coverage[pair] |= 1u << (rows[0]->phase & 1);
+                    }
+                }
+    for (unsigned pair = 0; pair < sizeof coverage / sizeof *coverage; ++pair)
+        if (coverage[pair] != 3)
+            p->flags |= BAD_COHORT;
+}
+
+static bool collect_legacy(struct pph_packet *p, unsigned argument, unsigned cells)
+{
+    for (unsigned pass = 0; pass < VISITS; ++pass) {
+        const unsigned visit = pass ^ (argument == 2);
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned cell = visit ? cells - 1 - i : i;
+            const unsigned lead = cell / (CELLS * PHASES);
+            struct pph_row *const r = &p->rows[p->count++];
+            *r = (struct pph_row){.visit = visit, .lead = leads[lead], .requested = cell / CELLS % PHASES,
+                                  .replace = cell & 1, .spacing = (cell & 2) ? PPH_SETTLE : 0,
+                                  .conflict = cell >> 2 & 1, .posts = (cell >> 3 & 1) * 2};
+            accu_install_code((void *)(uintptr_t)p->settle, r->spacing ? alu : pph_jump_pair, sizeof alu);
+            measure(r, false);
+            p->flags |= r->flags;
+            if (r->flags & BAD_ANCHOR)
+                return false;
+        }
+    }
+    return true;
+}
+
+static bool collect_sweep(struct pph_packet *p, unsigned argument, unsigned cells)
+{
+    const uint32_t branch_pc = pc(pph_dwell_branch);
+    const uint32_t jump_pc = pc(pph_dwell_jump);
+    unsigned prior_spacing = UINT32_MAX;
+    accu_install_code((void *)(uintptr_t)p->settle, alu, sizeof alu);
+    accu_install_code((void *)(uintptr_t)(branch_pc + 4), pph_dwell_slot, sizeof(uint32_t));
+    accu_install_code((void *)(uintptr_t)p->launch, pph_launch_marker, sizeof(uint32_t));
+    for (unsigned pass = 0; pass < VISITS; ++pass) {
+        const unsigned visit = pass ^ (argument == 4);
+        for (unsigned i = 0; i < cells; ++i) {
+            const unsigned cell = visit ? cells - 1 - i : i;
+            const unsigned cohort = cell / SWEEP_CELLS;
+            const unsigned spacing = spacings[cohort % SPACINGS];
+            if (spacing != prior_spacing) {
+                /* Vary only the hot branch target, leaving its delay slot
+                   and the launch stamp at fixed PCs. The dirty victim
+                   and uncached SW share a write buffer (VR4300 UM §4.9). */
+                const uint32_t target = jump_pc - 4 * spacing;
+                const uint32_t branch = 0x10000000u | (((target - (branch_pc + 4)) / 4) & 0xffffu);
+                accu_install_code((void *)(uintptr_t)branch_pc, &branch, sizeof branch);
+                prior_spacing = spacing;
+            }
+            struct pph_row *const r = &p->rows[p->count++];
+            *r = (struct pph_row){.visit = visit, .lead = leads[cohort / SPACINGS],
+                                  .requested = cell / (2 * POST_COUNTS) % PHASES,
+                                  .replace = cell % 2, .spacing = spacing, .posts = cell / 2 % POST_COUNTS};
+            measure(r, true);
+            p->flags |= r->flags;
+            if (r->flags & BAD_ANCHOR)
+                return false;
+        }
+    }
+    return true;
 }
 
 static void test(struct accu_result *result)
@@ -312,14 +436,15 @@ static void test(struct accu_result *result)
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(capture);
     const unsigned argument = accu_test_argument();
-    const unsigned cells = (argument ? LEADS : 1) * PHASES * CELLS;
+    const unsigned legacy = argument <= 2 ? (argument ? LEADS : 1) * PHASES * CELLS : 0;
+    const unsigned sweep = (argument > 2 ? LEADS : argument == 0) * SPACINGS * SWEEP_CELLS;
     struct pph_packet *const p = &PACKET;
     memset(p, 0, offsetof(struct pph_packet, rows));
     p->magic = MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->argument = argument;
     p->stride = sizeof(struct pph_row);
-    p->expected = VISITS * cells;
+    p->expected = VISITS * (legacy + sweep);
     p->runner = PDF_CODE;
     p->settle = pc(pph_settle);
     p->launch = pc(pph_launch);
@@ -368,25 +493,18 @@ static void test(struct accu_result *result)
         data_cache_hit_writeback_invalidate(CachedAddr((void *)(uintptr_t)primes[i]), 4);
         *word(primes[i]) = seed(primes[i]);
     }
-    for (unsigned pass = 0; pass < VISITS; ++pass) {
-        const unsigned visit = pass ^ (argument == 2);
-        for (unsigned i = 0; i < cells; ++i) {
-            const unsigned cell = visit ? cells - 1 - i : i;
-            const unsigned lead = cell / (CELLS * PHASES);
-            struct pph_row *const r = &p->rows[p->count++];
-            measure(r, visit, leads[lead], cell / CELLS % PHASES, cell % CELLS);
-            p->flags |= r->flags;
-            if (r->flags & BAD_ANCHOR)
-                goto done;
-        }
-    }
+    if ((legacy && !collect_legacy(p, argument, legacy)) || (sweep && !collect_sweep(p, argument, sweep)))
+        goto done;
 done:
     p->final_ri = *refresh;
     if (p->count != p->expected || ((p->initial_ri ^ p->final_ri) & ~BANK) || accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
-        score(result, p);
+    if (!p->flags) {
+        score_legacy(result, p, VISITS * legacy);
+        for (unsigned i = VISITS * legacy; i < p->count; i += SWEEP_CELLS)
+            score_spacing(result, p, &p->rows[i]);
+    }
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -394,6 +512,8 @@ done:
 static const struct accu_parameter_range ranges[] = {
     {1, 1, 1, "Two BANK ages"},
     {2, 2, 1, "Two BANK ages, reverse first"},
+    {3, 3, 1, "Precursor spacing at two BANK ages"},
+    {4, 4, 1, "Precursor spacing at two BANK ages, reverse first"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2530 = {.parameters = &parameters};

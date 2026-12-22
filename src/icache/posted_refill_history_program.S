@@ -9,6 +9,7 @@
     .balign 32
     .globl pph_runner, pph_runner_end, pph_settle, pph_post_slots, pph_launch
     .globl pph_first, pph_final, pph_jump_pair, pph_posts
+    .globl pph_dwell_branch, pph_dwell_jump, pph_dwell_slot, pph_launch_marker
 
     .macro pph_tag op, addr, offset
     li      $t9,\addr
@@ -144,12 +145,14 @@ pph_runner:
        Count runs at half rate (VR4300 UM §6.3.3). */
     mfc0    $t4,$9
     sw      $t8,12($s6)
+pph_dwell_branch:
     bne     $zero,$zero,.Lrestore
      addiu  $t9,$zero,1
 pph_settle:
     .rept PPH_SETTLE
     addu    $zero,$zero,$zero
     .endr
+pph_dwell_jump:
     .word   0x08000000 | (((PDF_CODE+pph_launch-pph_runner) >> 2) & 0x03ffffff)
      mfc0   $a0,$9
 
@@ -193,6 +196,7 @@ pph_post_slots:
     sync
     ori     $t0,$zero,1
     sw      $t0,PPH_DONE($s0)
+    sw      $s1,PPH_NEAR_SLOT($s0)
 .Lrestore:
     lw      $t0,56($sp)
     lw      $t1,60($sp)
@@ -234,4 +238,8 @@ pph_jump_pair:
 pph_posts:
     sw      $t8,0($a1)
     sw      $t8,4($a1)
+pph_dwell_slot:
+    mfc0    $s1,$9
+pph_launch_marker:
+    addiu   $t9,$zero,1
     .set pop

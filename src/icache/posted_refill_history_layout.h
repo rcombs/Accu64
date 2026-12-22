@@ -26,6 +26,7 @@
 #define PPH_BACKING     108
 #define PPH_MARKER      124
 #define PPH_DONE        128
-#define PPH_LIVE_BYTES  132
+#define PPH_NEAR_SLOT   132
+#define PPH_LIVE_BYTES  136
 
 #endif

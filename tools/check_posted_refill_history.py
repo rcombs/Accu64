@@ -11,8 +11,9 @@ from struct import Struct
 
 ID = 2530
 HEADER = Struct(">34I")
-ROW = Struct(">45I")
+ROWS = {1: Struct(">45I"), 2: Struct(">46I")}
 MASK = (1 << 32) - 1
+SPACINGS = (0, 3, 6, 9, 12, 18, 128)
 
 
 def elapsed(start, end):
@@ -24,35 +25,60 @@ def decode(raw):
         raise ValueError("Truncated PPH1 header")
     h = HEADER.unpack_from(raw)
     magic, version, argument, count, expected, stride, flags = h[:7]
-    if (magic, version, stride) != (0x50504831, 1, ROW.size) or argument not in (0, 1, 2):
+    row_format = ROWS.get(version)
+    if magic != 0x50504831 or not row_format or stride != row_format.size:
         raise ValueError("Invalid PPH1 header")
-    if expected != (384 if argument else 192) or count > expected or len(raw) != HEADER.size + count * ROW.size:
+    expected_counts = (192, 384, 384) if version == 1 else (444, 384, 384, 1008, 1008)
+    if argument >= len(expected_counts):
+        raise ValueError("Unknown PPH1 profile")
+    if expected != expected_counts[argument] or count > expected or len(raw) != HEADER.size + count * stride:
         raise ValueError("Invalid PPH1 packet length")
     seen = set()
     rows = []
-    for r in ROW.iter_unpack(raw[HEADER.size:]):
-        visit, lead, requested, replace, settled, conflict, posted, error, cycles, prefix, phase, ri_before = r[:12]
+    for index, r in enumerate(row_format.iter_unpack(raw[HEADER.size:])):
+        visit, lead, requested, replace, spacing, conflict, posted, error, cycles, prefix, phase, ri_before = r[:12]
+        sweep = argument >= 3 or (version == 2 and argument == 0 and index >= 192)
+        if version == 1:
+            if max(spacing, posted) > 1:
+                raise ValueError("Invalid legacy PPH1 arm")
+            spacing *= 128
+            posted *= 2
+        valid_spacings = SPACINGS if sweep else (0, 128)
         if (visit > 1 or lead not in ((384, 1024) if argument else (384,)) or
-                requested >= 6 or phase >= 6 or max(replace, settled, conflict, posted) > 1):
+                requested >= 6 or phase >= 6 or replace > 1 or spacing not in valid_spacings):
             raise ValueError("Invalid PPH1 arm")
-        key = visit, lead, requested, replace, settled, conflict, posted
+        valid_posts = range(3) if sweep else (0, 2)
+        if conflict > (0 if sweep else 1) or posted not in valid_posts:
+            raise ValueError("Invalid PPH1 arm")
+        key = sweep, visit, lead, requested, replace, spacing, conflict, posted
         if key in seen:
             raise ValueError("Duplicate PPH1 arm")
         seen.add(key)
         counts = r[13:19]
         near, launch, slot, edge_lo, edge_hi, gate, ri = r[19:26]
-        half = 3 + 64 * settled - elapsed(near, launch)
+        near_to_launch = 5 + spacing
+        near_slot = r[45] if sweep else None
+        if sweep:
+            near_delta = elapsed(near, near_slot)
+            half = (near_delta - 1 + near_to_launch) & 1
+            if not error and (near_delta not in (1, 2) or
+                              elapsed(near, launch) != (near_delta - 1 + near_to_launch) // 2):
+                raise ValueError("Invalid PPH1 precursor branch-slot stamp")
+        else:
+            half = 1 + near_to_launch // 2 - elapsed(near, launch)
         if not error and (half not in (0, 1) or phase != (2 * (elapsed(r[12], launch) % 3) + half) % 6):
             raise ValueError("Invalid PPH1 launch phase")
-        rows.append(dict(visit=visit, lead=lead, requested=requested, replace=bool(replace), settled=bool(settled),
-                         conflict=bool(conflict), posted=2 * posted, flags=error, cycles=cycles, prefix=prefix,
-                         phase=phase, half=half, counts=counts, near=near, launch=launch, slot=slot,
+        rows.append(dict(visit=visit, lead=lead, requested=requested, replace=bool(replace), settled=spacing == 128,
+                         sweep=sweep, spacing=spacing, conflict=bool(conflict), posted=posted,
+                         flags=error, cycles=cycles, prefix=prefix,
+                         phase=phase, half=half, counts=counts, near=near, near_slot=near_slot, launch=launch, slot=slot,
                          edge=[edge_lo, edge_hi], gate=gate, ri=[ri_before, ri],
                          aperture=[elapsed(edge_hi, launch), elapsed(edge_lo, launch)],
                          prefix_aperture=[elapsed(edge_hi, counts[2]), elapsed(edge_lo, counts[2])],
                          slot_count=elapsed(launch, slot), destination_count=elapsed(slot, counts[3]),
                          tags=[r[26:31], r[31:36]], primes=r[36:39], backing=r[39:43], marker=r[43], done=r[44]))
-    return dict(sha256=sha256(raw).hexdigest(), argument=argument, complete=count, expected=expected, flags=flags,
+    return dict(sha256=sha256(raw).hexdigest(), version=version, argument=argument, complete=count,
+                expected=expected, flags=flags,
                 pcs=dict(zip(("runner", "settle", "launch", "slots", "entry", "follower", "destination", "stamp"),
                              h[7:15])),
                 data=dict(zip(("demand", "victim", "precursor", "precursor_victim", "sink"), h[15:20])),
@@ -73,7 +99,7 @@ def opening(rows):
 def contrasts(packet):
     groups = defaultdict(dict)
     for row in packet["rows"]:
-        if not row["flags"]:
+        if not row["flags"] and not row["sweep"]:
             group = groups[row["visit"], row["lead"], row["phase"]]
             group.setdefault((row["replace"], row["settled"], row["conflict"], row["posted"]), []).append(row)
     # Each quartet holds the other two axes fixed and compares posting
@@ -95,6 +121,22 @@ def contrasts(packet):
                     yield compare(rows, visit, lead, phase, name, dict(zip((names[i] for i in other), fixed)))
 
 
+def spacing_contrasts(packet):
+    groups = defaultdict(lambda: defaultdict(list))
+    for row in packet["rows"]:
+        if row["sweep"] and not row["flags"]:
+            group = groups[row["visit"], row["lead"], row["spacing"], row["phase"]]
+            group[row["replace"], row["posted"]].append(row)
+    for (visit, lead, spacing, phase), arms in sorted(groups.items()):
+        for before, after in ((0, 1), (0, 2), (1, 2)):
+            keys = ((False, before), (False, after), (True, before), (True, after))
+            for rows in product(*(arms[key] for key in keys)):
+                result = compare(rows, visit, lead, phase, "replacement",
+                                 dict(spacing=spacing, before=before, after=after))
+                if result["aperture"] is not None:
+                    yield result
+
+
 def compare(rows, visit, lead, phase, axis, fixed):
     a, b, c, d = (r["cycles"] for r in rows)
     return dict(visit=visit, lead=lead, phase=phase, axis=axis, fixed=fixed, aperture=opening(rows),
@@ -113,6 +155,7 @@ def main():
         if opts.check:
             check(packet)
         packet["contrasts"] = list(contrasts(packet))
+        packet["spacing_contrasts"] = list(spacing_contrasts(packet))
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(json.dumps(packet, indent=2))
