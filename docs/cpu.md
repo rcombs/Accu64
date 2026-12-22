@@ -4115,6 +4115,28 @@ signed contrasts for intersecting beam brackets at the same actual
 opening phase, alongside the absolute times for every arm.
 [Original-console calibration](qualification/cpu.md#ivp1-i-cache-victim-and-last-rdram-page)
 
+### DPC-anchored IVP1 refill phase sweep
+
+RUN #2420 parameter `1` selects IVG1. It keeps the IVP1 byte-zero
+entry, final uncached prime addresses, late closed-H line window and
+offer and return PCs. Each prime runs a resident target and an invalid
+index at all six programmed prime phases. A warmed jump after the
+prime's dependent return selects zero, one or two NOPs before the
+original opening triplet. No further external read intervenes before
+the target. Both traversal orders sample the same matrix.
+
+Separate opening and closing sweeps measure one idle DPC_STATUS LW.
+Both sweeps must identify the same 28-clock residue as phase zero.
+The IVG1 raw packet preserves the DPC stamps, prime and demand stamps,
+cache tags, target PC and actual RCP-relative openings. Parameter zero
+retains the original IVP1 grade and packet.
+[ERA1 witness](qualification/rdp-commands.md#era1-idle-end-and-ram-returns)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ivg1.z64 2420 1
+python3 -B tools/check_icache_guarded_phase.py mailbox.bin
+```
+
 ### I-cache demand followed by a sequential line crossing
 
 **#2452** (DSC1) keeps the [IVP1](#i-cache-victim-identity-and-last-rdram-read)
