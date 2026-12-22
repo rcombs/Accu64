@@ -5873,6 +5873,67 @@ The raw packets, precise signed comparisons, original and
 new fixtures, and native identities are retained in
 `Accu64Validation/runs/b673008a4a33da7dde5272b42c37bd8746ec73a837f6f0de31f17b666b86c794/`.
 
+### PPH1 precursor spacing
+
+Two cold NTSC SummerCart64 boots with an Expansion Pak passed
+all 1,008 visits each in opposite orders. Each boot produced
+840 matched quartets across two BANK ages, both precursor
+states and all six requested launch phases. Each spacing,
+age and order includes both realized Count halves for all
+three posting contrasts. VI was stopped after an empty field.
+Across both boots the two BANK-relative launch brackets span
++422…+459 and +1,062…+1,099 Count. The redirect slot to the
+final CPU stamp took one Count in every arm.
+
+The 696-visit Default path retains the 192 original controls
+and all seven spacings at the earlier BANK age with both
+orders. Its USB preflight took 181.353 ms from dispatch to test
+end. Warm USB retained both the parent #2519 profile 1 and
+#2530 profile 1. The #2530 Default dispatches before and after
+those controls took 165.837 and 174.630 ms.
+
+The extra posting cost below is the change in each posting
+contrast between the hot and dirty precursors, using
+matching realized launch phase and overlapping BANK windows.
+The hot arms took 225–226, 234–235 and 251–252 CPU clocks
+with zero, one and two posts throughout the sweep.
+
+| Extra warm slots | Dirty, zero posts | Dirty, one post | Dirty, two posts | Extra cost for first post | Extra cost for second post | Extra cost for both |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 235 | 251–252 | 268 | +7 | −1…+1 | +6…+8 |
+| 3 | 232 | 248–249 | 265 | +7 | −1…+1 | +6…+8 |
+| 6 | 229 | 245–246 | 262 | +7 | −1…+1 | +6…+8 |
+| 9 | 228–229 | 242–243 | 259 | +4…+5 | −1…+1 | +4…+5 |
+| 12 | 228–229 | 239–240 | 256 | +1…+2 | −1…+1 | +1…+2 |
+| 18 | 228–229 | 238 | 254–255 | 0 | 0 | 0 |
+| 128 | 228–229 | 237–238 | 254 | 0 | 0 | 0 |
+
+The zero-post replacement contrast reaches +3 clocks by nine
+extra slots. The first-post interaction remains exposed at
+twelve slots and reaches zero by eighteen. The observed
+interval includes the following cold refills and leaves the
+exact store admission and dirty writeback edges unresolved.
+
+On the same scoped ROM, Ares `62f67bd8` and Mupen64Plus
+`df8a78dd` with paraLLEl-RSP `d810b4fc` and Angrylion
+`012d1c76` each completed all 1,008 functional visits.
+Ares misses the required realized-phase matches and sees
+0 clocks of first-post interaction from three slots onward
+in its matched samples. Mupen retains the matches and fails
+timing. Its first-post interaction at six slots is −6…−2
+clocks against +7 on both console boots.
+The Ares outgoing-row diagnostic narrows the zero-post
+contrast to the physical +9, +6 and +3 clocks at 0, 3 and
+6 slots in its matched samples. It still measures −3…0
+clocks of first-post interaction and misses required
+phase matches.
+
+The forward scoped ROM SHA-256
+`371b2cde186e3a915b8a0fd6510e2d8e0a7cfe5584a3ce1b6340af5e11e1fbe2`
+names the TAS-Mini archive with both reciprocal ROMs and raw
+console packets, matched signed comparisons and exact native
+build identities.
+
 ## PDF1 posted pair before two refills
 
 [PDF1 (#2519)](../cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)

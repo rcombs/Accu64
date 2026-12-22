@@ -318,7 +318,7 @@ static const struct pph_row *sweep_arm(const struct pph_row *cohort, unsigned ph
 static void score_spacing(struct accu_result *result, struct pph_packet *p, const struct pph_row *cohort)
 {
     /* Stopped NTSC scanout, rising BANK edge and the primed sink page.
-       Limits cover the six opening phases measured on original hardware. */
+       Limits cover the measured outcomes across six prefix phase gates. */
     static const int16_t hot[POST_COUNTS][2] = {{225, 226}, {234, 235}, {251, 252}};
     static const struct {
         int16_t dirty[POST_COUNTS][2];

@@ -3441,6 +3441,21 @@ the first entry of each tag array. The decoder compares consecutive
 CACHE and NOP rows at the same Count phase and preserves the signed
 CPU-clock contrast. [CPU fixture and commands](cpu.md#d-cache-maintenance-timing)
 
+### PPH1 posted redirect and precursor spacing
+
+#2530 emits a `PPH1` packet. Version 2 records the number of
+warm ALU slots and the actual post count in each row. Its
+184-byte row appends the precursor branch delay-slot Count
+stamp. For spacing visits that stamp and the preceding near
+stamp resolve the launch half. The original redirect delay-slot
+stamp and final triplet retain their locations within the
+row. Profiles 1 and 2 retain the legacy controls. Profiles 3
+and 4 change the initial order of the full spacing sweep.
+The Default packet contains the original controls followed by
+the sweep at the first BANK age. The decoder accepts old
+version 1 packets with 180-byte rows.
+[Fixture and decoder](cpu.md#precursor-stores-before-a-posted-cold-refill)
+
 ## PI register read phases
 
 IDs 2438 and 2442 export PAR1 and PRP1 version 3. The row keeps

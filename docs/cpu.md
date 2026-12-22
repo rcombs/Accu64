@@ -3125,8 +3125,9 @@ recover the realized opening half. The redirect-slot and final
 destination stamps then bracket the cold refill sequence. The
 ROM scores the prefix and post-stamp intervals and matches
 signed comparisons by actual launch phase and overlapping BANK
-brackets. The reciprocal scope sweeps both BANK ages. Default
-keeps the early age, both orders and all six prefix phases.
+brackets. Profiles 1 and 2 retain the original reciprocal scope
+at both BANK ages. Default keeps the early age, both orders and
+all six prefix phases for those comparisons.
 
 The sink region receives its own uncached primer before the
 precursor sequence, at `0x3ba580` in the sink page or
@@ -3143,6 +3144,38 @@ python3 -B tools/check_posted_refill_history.py raw.bin --check
 ```
 
 [Original-console qualification](qualification/cpu.md#pph1-precursor-stores-and-posted-refill)
+
+Profiles 3 and 4 sweep 0, 3, 6, 9, 12, 18 and 128 warm ALU
+slots with the sink on its primed page. A patched branch enters
+the existing warm block at a chosen offset. The launch
+Count stamp, both posting slots, cold entry, stack allocation,
+redirect delay slot and final Count triplet use the same PCs
+across the sweep. The branch delay slot independently stamps
+Count three clocks after the near stamp to resolve the launch
+half for odd spacings. All samples stay in registers through
+the final triplet.
+
+The zero-post control runs both slots warm. The one-post arm
+stores at the first slot and leaves the second warm. The
+two-post arm keeps the original stores across the doubleword
+boundary. Each visit checks the original cold tags, live dirty
+stack allocation, outgoing backing and unmoved guard words.
+The decoder keeps the redirect-slot and closing stamps and
+reports the signed dirty-minus-hot posting interaction for
+0→1, 0→2, and 1→2 stores. It compares actual launch phases
+and intersecting BANK-relative windows within a delay and
+visit. The ROM scores every prefix and post-stamp span and
+each matched interaction, with both Count halves required
+for every contrast. Default adds the complete seven-spacing
+matrix at the earlier BANK age to the original controls.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spacing.z64 2530 3
+python3 -B tools/check_posted_refill_history.py raw.bin --check
+```
+
+[Spacing qualification](qualification/cpu.md#pph1-precursor-spacing)
 
 #### Posted stores before a warm-instruction allocation
 
