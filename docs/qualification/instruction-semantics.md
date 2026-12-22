@@ -2,6 +2,38 @@
 
 [Qualification overview](../qualification.md) · [Coverage and reproduction](../instruction-semantics.md)
 
+## Consecutive conditional stores
+
+[1644](../instruction-semantics.md#consecutive-conditional-stores)
+passed 767 comparisons in a cold scope on original NTSC hardware.
+All 20 arms succeeded on the first SC or SCD. The second succeeded
+at both destinations in the adjacent, intervening SW and BREAK/JR
+cases. It failed after ERET with or without BREAK. LLAddr continued
+to identify the original line even when the second store succeeded
+64 bytes away.
+
+Separate cold scopes of [1533 and 1590](../cpu.md#mi-sp-transition-around-jr-with-sc-in-its-delay-slot)
+passed the transition checks over 892 and 680 visits respectively.
+Every seed SC returned 1. The mapped SC after ERET returned 0 and
+preserved `778899AA` without a fresh LL, or returned 1 and stored
+`00005A21` with a fresh LL.
+
+Candidate `5c1af2d4` on main `7b2ff6aa` passed cold Default and same-boot
+warm ALL on an NTSC N64 with an Expansion Pak, direct SummerCart64 boot,
+four neutral controllers and an isolated 4 Kbit EEPROM seed. Each batch
+had 1,508 rows with 258 expected skips, zero failures and zero unexpected
+skips. All 1,507 inherited verdicts matched the corresponding main receipt.
+In the cold report, 2482 and 2486 selected 27 clocks instead of 28 from
+their observed STATUS phase. Both matched their exact phase predictions.
+All 198 host tests passed.
+
+The tested ROM SHA-256 is
+`55309cb9ebd6a8bf292705e402c511967d834fc4828594d1d6806bfd2031482a`.
+The archive under `Accu64Validation/runs/` keyed by that hash retains the
+ROM, scope packets, console reports and per-generation comparison.
+The 1644 SEM1 packet SHA-256 is
+`e4c54ca23593eade8e66fe6d8d500b383a860312c47777bc9d717971c705d67a`.
+
 ## Integrated candidate
 
 The candidate is based on `b5de9966` with libdragon `e356bf3f56f7`, the

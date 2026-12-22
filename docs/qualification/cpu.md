@@ -1778,8 +1778,11 @@ probe finds no match for virtual page `0420A000` with ASID `9C`.
 | Misaligned | 1 | General | AdES (5) | 0 | `801AA048` | `0420A0E2` | `0420A09C` |
 
 The faulting SC preserved its store source and the guarded word.
-The mapped cleared-reservation control returned 0 with unchanged
-memory. The mapped LL/SC returned 1 and wrote `00005A21`.
+Both mapped controls executed ERET after BREAK. Without another LL
+the SC returned 0 with unchanged memory. With a fresh LL it returned
+1 and wrote `00005A21`. The initial SC succeeded in both cases.
+[The separate 1644 experiment](instruction-semantics.md#consecutive-conditional-stores)
+isolates its effect on LLBit from that of ERET.
 
 With 32 NOPs before RSP BREAK, both boots and both orders
 saw Cause.IP2 and raw MI.SP go from clear to set in all four fault
@@ -3662,8 +3665,9 @@ their late pre-fault Cause is `00000024` or `80000024`, according to the
 BREAK seed. The fault changes it to `0000040C` or `8000040C` for TLBS,
 and `00000414` or `80000414` for AdES. The effective addresses are
 `0420A0E0` and `0420A0E2`, respectively. With EXL clear, both seeds
-produce BD=1 and the JR EPC `801AA1C4`. Both packets pass the masked,
-held-pending, cleared-reservation and mapped LL/SC controls.
+produce BD=1 and the JR EPC `801AA1C4`. Both packets pass the masked and
+held-pending controls and both mapped SC cases after ERET, with and
+without a fresh LL.
 
 The selected reference lock is
 `37542ed30d5f9c2749276aac8131ca6f44c7e8b840c49c01f376814648729437`.
