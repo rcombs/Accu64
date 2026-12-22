@@ -1,0 +1,20 @@
+#ifndef ACCU64_IMEM_CURSOR_BRACKET_LAYOUT_H
+#define ACCU64_IMEM_CURSOR_BRACKET_LAYOUT_H
+
+#define WIC_CODE_BYTES 0x300
+#define WIC_EDGE 0
+#define WIC_RELEASE 8
+#define WIC_IRQ 16
+#define WIC_TAPS 24
+#define WIC_STAGE 60
+#define WIC_TRACE_BYTES 64
+#define WIC_RELEASED 1
+#define WIC_IRQ_SEEN 2
+
+#define WIC_DRAM_FIRST 0
+#define WIC_MEM_FIRST 1
+#define WIC_DRY 2
+#define WIC_RELEASE_WORD 0x12d
+#define WIC_QUIET_TAIL 40000
+
+#endif

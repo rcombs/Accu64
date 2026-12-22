@@ -2037,12 +2037,14 @@ static const struct accu_parameter_range ranges_396[] = {
 static const struct accu_parameters parameters_396 = {.ranges=ranges_396, .range_count=1};
 extern const struct accu_test_meta accu_meta_1108;
 const struct accu_test_meta accu_meta_396 = {.parameters=&parameters_396};
+extern const struct accu_test_meta accu_meta_1046;
 
 ACCU_TEST_TABLE(accu_overlap_tests) = {
     {SP_IMEM_DPC_ID, "rdp.rsp-imem-overlay-admission", imem_dpc_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_385},
     ACCU_EXPANSION_TEST(SP_IMEM_MAX_ID, "rsp.imem-maximal-next-fetch", accu_rsp_max_imem,
                         .emit = accu_wire_device_overlap_report),
-    {SP_IMEM_COMPACT_ID, "rsp.imem-next-fetch-64-rows", accu_rsp_compact_imem, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
+    {SP_IMEM_COMPACT_ID, "rsp.imem-next-fetch-64-rows", accu_rsp_compact_imem,
+     .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1046},
     {SP_IMEM_VIS_ID, "rsp.imem-row-operand-visibility", accu_rsp_imem_visibility,
      .emit = accu_wire_device_overlap_report},
     ACCU_EXPANSION_TEST(SP_IMEM_BREAK_ID, "rsp.imem-dma-break-dp-overlap", imem_break_case,

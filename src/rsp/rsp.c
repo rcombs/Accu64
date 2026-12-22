@@ -3533,6 +3533,14 @@ static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t sta
     r->len = sp_registers[READ_LEN];
 }
 
+#define MAX_IMEM_PROGRAM(base, compact, desc) { \
+    0x3c070000u | ((desc) >> 16), \
+    ACTIVE_ORI(8, 0, MAX_IMEM_LOCAL | 5), ACTIVE_MTC0(8, MEM_ADDR), \
+    0x3c090000u | (base) >> 16, ACTIVE_ORI(9, 9, ((base) & 0xffffu) | 4), ACTIVE_MTC0(9, DRAM_ADDR), \
+    (compact) ? ACTIVE_ORI(8, 7, (desc) & 0xffffu) : 0x2408fffe, ACTIVE_MTC0(8, READ_LEN), \
+    ACTIVE_ORI(7, 0, MAX_IMEM_RESIDENT), ACTIVE_SW(7, 0, OBSERVATION_OFFSET), 13, \
+}
+
 __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool compact)
 {
     enum { LOCAL_WORD = (MAX_IMEM_LOCAL & 0xfff) / 4 };
@@ -3555,13 +3563,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
     const unsigned regs[] = {7, 8, 9};
 
     const uint32_t desc = (PROGRESS_SKIP << 20) | ((COMPACT_IMEM_ROWS - 1) << 12) | 0xffeu;
-    const uint32_t program[] = {
-        0x3c070000u | (desc >> 16), /* Preload the compact descriptor's high half. */
-        ACTIVE_ORI(8, 0, MAX_IMEM_LOCAL | 5), ACTIVE_MTC0(8, MEM_ADDR),
-        0x3c090000u | base >> 16, ACTIVE_ORI(9, 9, (base & 0xffffu) | 4), ACTIVE_MTC0(9, DRAM_ADDR),
-        compact ? ACTIVE_ORI(8, 7, desc & 0xffffu) : 0x2408fffe, ACTIVE_MTC0(8, READ_LEN),
-        ACTIVE_ORI(7, 0, MAX_IMEM_RESIDENT), ACTIVE_SW(7, 0, OBSERVATION_OFFSET), 13,
-    };
+    const uint32_t program[] = MAX_IMEM_PROGRAM(base, compact, desc);
     const uint32_t *code = program + !compact;
     const unsigned words = sizeof program / sizeof *program - !compact;
     _Static_assert(PROGRESS_WIDTH == 4096 && PROGRESS_SKIP == 4088, "Maximal descriptor geometry");
@@ -3657,9 +3659,16 @@ void accu_rsp_max_imem(struct accu_result *result)
     run_max_imem(result, false);
 }
 
+#include "imem_cursor_bracket.inc"
+#undef MAX_IMEM_PROGRAM
+
 void accu_rsp_compact_imem(struct accu_result *result)
 {
-    run_max_imem(result, true);
+    const unsigned profile = accu_test_argument();
+    if (profile)
+        wic_scope(result, profile);
+    else
+        run_max_imem(result, true);
 }
 
 __attribute__((cold)) void accu_rsp_max_imem_emit(unsigned id, struct text_chunk *chunk, overlap_text_line emit)
