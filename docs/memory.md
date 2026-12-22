@@ -4282,6 +4282,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvt1-odd.z64 2455 4
 python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
 ```
 
+#### Sustained windows at the second and third VI edges
+
+#2455 profiles 6 and 7 use DVT1's continuously empty and passing
+windows and reverse the measurement order. The early cuts are 164,
+168 and 176 allocations around CURRENT 196, and 244, 250 and 258
+around CURRENT 198. Both original 512-allocation launch ages are
+holdouts. Separate 250-allocation visits open from the previous
+scanline or later on CURRENT 192, placing the final allocation on
+opposite sides of CURRENT 198.
+
+The runner guards both Count halves against an independent DPC-status
+CPU/RCP phase reference before VI setup. Each run retains a BANK bracket
+from before launch, an observed opening, and the next CURRENT edge
+in the same field after SYNC. A separate scanline survey supplies the
+cadence used to project earlier edges from that observation. The ROM
+compares only overlapping opening brackets at the same guarded phase.
+The BANK observations track refresh timing and allow a skipped BANK
+transition. [VR4300 Count register](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164)
+
+The ordinary arms keep the original dense loop. In a separate visit
+the same loop exits one pair early and a fixed terminal pair brackets
+the last allocating SW. The Count close and the SYNC bracket are
+recorded for both arms. The terminal arm retains the full payload,
+dirty-tag and eviction checks. The ROM scores the terminal arm's
+effect on issue time, the last-allocation and drain placement in the
+separated controls, and each window's absolute issue time and changes
+between adjacent cuts. The timestamps describe CPU observations of
+the store and drain. [VR4300 dirty writeback and line allocation](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvt1-sustained.z64 2455 6
+python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
+```
+
+On original NTSC hardware, the 250-allocation passing-window excess
+peaked at 96–105 Count at the original opening and fell to 54–67 at
+258. In the separate later 250-allocation control it was 54–68 Count.
+The empty-window issue time rose from 8,867–8,869 to 8,904–8,911 Count
+between the two 250-allocation openings. The passing-window issue
+times stayed within 8,963–8,972 Count and the bracket around SYNC was
+one Count wide in every visit. The separated controls placed the last allocation,
+prefix close and SYNC on either side of CURRENT 198. At the original
+250-allocation opening, the last allocation's bracket overlapped that edge.
+
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
 gate. Three NOPs, three uncached SW or three prewarmed cached SW
 occupy the same slots before the fixed branch and two further dirty
