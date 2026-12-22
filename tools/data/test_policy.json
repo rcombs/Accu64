@@ -1517,6 +1517,7 @@
     {"id": 2533, "name": "cpu.hit-writeback-before-cold-jump (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2534, "name": "sp.dma-incoming-row-cadence", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2535, "name": "sp.dma-row-cursor-publication", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2536, "name": "rsp.dma.long-read-page-overlap (Count)", "flags": 1, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2536, "name": "rsp.dma.long-read-page-overlap (Count)", "flags": 1, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2537, "name": "sp.dma-row-observer-cadence (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
