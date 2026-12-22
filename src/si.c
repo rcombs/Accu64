@@ -1901,6 +1901,7 @@ const struct accu_test_meta accu_meta_559 = {
 };
 
 #include "si_bank_aperture.inc"
+#include "si_write_window.inc"
 
 ACCU_TEST_TABLE(accu_si_tests) = {
     {500, "si.read.single-destination", single, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
@@ -1976,6 +1977,8 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SHORT23_TIMING_ID + PORTS, "si.pif.read-timing-2.3us.batch", short23_timing_batch, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SBA_ID, "si.read.dependent-ram-load (Count)", sba_test, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2517},
+    {SWW_ID, "si.write.source-read-window", sww_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2523},
     {0},
 };
 
