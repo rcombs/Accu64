@@ -325,8 +325,16 @@ of the return line so they can resolve the phase on a cold return. A
 separate pair recovers the half-tick before the branch. The
 probe-to-branch stamp takes 13 CPU clocks. With the executed path
 resident, the complete interval takes 16 clocks on a miss and 30
-on a hit. Cold line fills retain the qualified service bands. The
-hit also has separate entry and jump cuts. A final indexed
+on a hit. The fixture takes the even Count stamp of the slow idle
+`DPC_STATUS` read as its CPU/RCP phase origin. It sweeps all six
+opening phases for each cache state in forward and reverse order
+and verifies the realized phase from the opening triplet. A cold
+fill costs 44 clocks when the request phase modulo three is 2,
+and 43 at the other phases. The fall-through fill on a hit issues
+16 clocks after opening. The return fill issues at the warm path
+length plus any preceding fill cost. The ROM scores the exact
+enclosing time on every visit. The hit also has separate entry
+and jump cuts. A final indexed
 I-cache tag reports whether the fall-through line became resident.
 The measured instructions access no data memory. VI is stopped
 after parking it with an empty window. With refresh enabled, a

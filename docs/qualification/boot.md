@@ -764,6 +764,44 @@ relative to the qualified main ROM. The reordered
 `1710 1709 173 1701` replay also passes, retaining both original
 TLB controls. Host checks ran 181 tests with ten optional skips.
 
+### TPC1 exact opening phases
+
+Two independent direct NTSC SummerCart64 Expansion Pak boots
+covered all six opening phases for all eight TLB and residency
+arms, in forward and reverse order. Each boot retained 96
+samples. A separate idle `DPC_STATUS` phase sweep established
+the origin on each boot. All opening stamps landed 544–549
+Count after the upper bound of the rising RI bank transition
+bracket. The probe-to-branch interval stayed at 13 CPU clocks.
+
+The table gives the full opening-to-return interval in CPU clocks.
+Each cold fill adds 44 clocks at request phase 2 modulo three
+and 43 at the other two phases. With both lines cold on a hit,
+the fall-through stall shifts the return request phase. A miss
+skips the fall-through, regardless of its starting residency.
+
+| Probe path | Phase 0 | Phase 1 | Phase 2 | Phase 3 | Phase 4 | Phase 5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Miss, return resident | 16 | 16 | 16 | 16 | 16 | 16 |
+| Miss, return cold | 59 | 60 | 59 | 59 | 60 | 59 |
+| Hit, both resident | 30 | 30 | 30 | 30 | 30 | 30 |
+| Hit, fall-through cold | 73 | 74 | 73 | 73 | 74 | 73 |
+| Hit, return cold | 73 | 73 | 74 | 73 | 73 | 74 |
+| Hit, both cold | 116 | 117 | 116 | 116 | 117 | 116 |
+
+All 192 samples fit the same phase model. The second cold boot
+scored it in the ROM and returned `TIMING_MATCH`. Its measured
+guest time through TLB restoration was 32.27 ms. The scout and
+exact-scoring mailbox packet hashes are
+`0af1b9cf23058e3b45c8100e7be7663fb56ca49656c3104f3e62ae142e5feca4`
+and `5289169eca40f7cd1c6e15a6d325351e4ef70850d992f3aceeab72ec65e05c98`.
+The raw captures, phase comparisons and ROMs are in
+`Accu64Validation/runs/8eed235250ac4430e7e42170df0f0f9b66429dc25b7ce98d9078b9652d87d383/`.
+Cold Default and same-boot warm ALL each completed 1,501 rows
+with 258 expected skips. #1710 returned `TIMING_MATCH` in both
+and the per-ID verdicts and skip reasons matched the passing
+parent ROM `52a62b8e4d51b17c1d76ddd481ad4ec5dce53ea05b68f3a5246f5517f2b141b7`.
+
 ### CRT1 cold RDRAM current trials
 
 Both direct NTSC SummerCart64 Expansion Pak boots passed #2501 with four
