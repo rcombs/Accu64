@@ -1184,6 +1184,33 @@ python3 tools/check_sp_register_reply.py mailbox.bin --check
 
 [Console qualification](qualification/rsp-dma.md#srr1-register-replies-during-halted-sp-dma)
 
+### RSP instruction placement during packed DMA
+
+IFL1 (#2539) reuses SOC1's Cause-only CPU sampler, source page
+`0x540000`, quiet VI, and raw Count launch phases 2 and 4. A
+resident worker issues 97 packed rows of eight or sixteen bytes to
+bank offset `0x800` in DMEM or IMEM. The worker moves in its
+entirety from PC `0x100` to `0x104`. Relative branch encoding,
+the dynamic instructions, and the DMA destination are shared by
+each placement pair. The payload is disjoint from the worker.
+
+The first BUSY poll follows five scalar slots after the length
+offer in every arm. Changing the loop-back target varies the later
+padding from zero through five slots. A separate pair swaps two
+independent counter updates to between the BUSY MFC0 and its
+dependent branch. The two schedules balance the dynamic instructions
+in the repeated loop and along the terminal path.
+
+The ROM scores each poll count, the phase-matched IRQ bounds, the
+CPU cadence, terminal registers, and both guarded local banks.
+Default runs all eight-byte layouts and the sixteen-byte pad-zero
+and pad-four controls. `RUN 2539 1` and `RUN 2539 2` run the full
+matrix with opposite starting orders. Use
+`python3 -B tools/check_sp_imem_fetch_alignment.py packet.bin --check`
+to decode a raw export or cold mailbox.
+[SGI RSP Programmer's Guide, Table 4-1](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82) ·
+[Console qualification](qualification/rsp-dma.md#ifl1-rsp-issue-during-packed-reads)
+
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
 ID 1429 starts the same 2 KiB aligned
