@@ -15,7 +15,8 @@ enum {
     ID = 1599, MAGIC = 0x50494231, /* PIB1 */
     ASSET_BYTES = 16384, PAGE_BYTES = 512, CROSS_AT = 64, BOUNDARY = 128,
     BUFFER_OFFSET = 0x200, BUFFER_BYTES = 256, GUARD_BYTES = 32, SENTINEL = 0x2d7e,
-    FIRST = 8190, STEP = 8190, LAST_BYTES = 136,
+    RI_BANK = 1u << 16, RI_ENABLE = 1u << 17, REFRESH_LEAD = 512,
+    EDGE_TIMEOUT = 16000, EDGE_BRACKET = 96, LAST_BYTES = 136,
     MI_PI = 0x10, IP2 = 0x400,
     DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8,
     BAD_SETUP = 1, BAD_ISSUE = 2, BAD_IRQ = 4, BAD_DATA = 8, BAD_ACK = 16, BAD_PHASE = 32,
@@ -64,11 +65,12 @@ struct row {
     uint32_t expected, status_irq, cause_irq, dram_irq, cart_irq;
     struct receipt software;
     uint32_t status_after, mi_after, cause_after, dram_after, cart_after, mismatches, guards, hash;
+    struct interval refresh_rise;
 };
 struct packet {
     uint32_t magic, version, count, complete, flags, stride, per_visit;
     uint32_t asset, page_base, destination, page_bytes, break_at, domain[4];
-    uint32_t code, bytes, issue_pc, poll_pc, tap_pc, live, epoch, step, first;
+    uint32_t code, bytes, issue_pc, poll_pc, tap_pc, live, epoch, refresh_lead, reserved;
     uint32_t sp, dp, ai_len, ai_status, si, ri_before, ri_after, vi_control, h_start, current, unexpected;
     struct row rows[ROWS];
 };
@@ -82,13 +84,13 @@ struct packet {
 
 _Static_assert(sizeof(struct clock) == PIB_CLOCK_SIZE && offsetof(struct clock, phase) == PIB_PHASE &&
                offsetof(struct clock, raw) == PIB_RAW && offsetof(struct clock, tap) == PIB_TAP &&
-               sizeof WORKSPACE <= ACCU_isolated_fill_live_BYTES && sizeof(struct row) == 196 &&
+               sizeof WORKSPACE <= ACCU_isolated_fill_live_BYTES && sizeof(struct row) == 204 &&
                offsetof(struct packet, rows) == 144 && sizeof PACKET + 64 <= ACCU_probe_packet_BYTES,
                "PI staging clock and packet layout");
 _Static_assert(!(BUFFER_OFFSET & 511) && BUFFER_OFFSET >= GUARD_BYTES &&
                BUFFER_OFFSET - GUARD_BYTES + BUFFER_BYTES <= ACCU_semantic_data_BYTES &&
                GUARD_BYTES + 8 + LAST_BYTES + GUARD_BYTES <= BUFFER_BYTES &&
-               CROSS_AT < 120 && PAGE_BYTES - CROSS_AT + LAST_BYTES < ASSET_BYTES && STEP % 3 == 0,
+               CROSS_AT < 120 && PAGE_BYTES - CROSS_AT + LAST_BYTES < ASSET_BYTES,
                "PI staging alignment, page crossings and phase cadence");
 ACCU_SCRATCH_CHECK(cache_pressure_code, PRESS_CODE_BYTES, 32);
 ACCU_SCRATCH_BEFORE(semantic_data, cache_pressure_code);
@@ -248,7 +250,27 @@ static void check_payload(struct row *r, unsigned source_index)
         r->failed |= BAD_DATA;
 }
 
-static void sample(struct row *r, uint32_t gate, unsigned age)
+static bool refresh_rise(struct interval *edge)
+{
+    const uint32_t start = TICKS_READ();
+    uint32_t prior_open = start, prior = *ri;
+    do {
+        const uint32_t open = TICKS_READ();
+        const uint32_t word = *ri;
+        const uint32_t close = TICKS_READ();
+        if (!(word & RI_ENABLE))
+            return false;
+        if (!(prior & RI_BANK) && (word & RI_BANK)) {
+            *edge = (struct interval){prior_open, close};
+            return close - prior_open <= EDGE_BRACKET;
+        }
+        prior_open = open;
+        prior = word;
+    } while (TICKS_READ() - start < EDGE_TIMEOUT);
+    return false;
+}
+
+static void sample(struct row *r, uint32_t epoch, unsigned age)
 {
     uint32_t *const buffer = (uint32_t *)(DEST - GUARD_BYTES);
     for (unsigned i = 0; i < BUFFER_BYTES / 4; ++i)
@@ -272,12 +294,22 @@ static void sample(struct row *r, uint32_t gate, unsigned age)
         r->failed |= BAD_SETUP;
         return;
     }
-    LIVE = (struct clock){.gate = gate, .length = r->bytes - 1, .tap_age = age};
+    LIVE = (struct clock){.length = r->bytes - 1, .tap_age = age};
     if (age) {
         const unsigned index = source_index + r->probe / 2;
         r->expected = (uint32_t)payload(index) << 16 | payload(index + 1);
         LIVE.tap_address = (dram + r->probe) | 0xa0000000u;
     }
+    /* Leave the refresh burst behind and complete the read before the
+       next BANK edge (~2979 Count). Keep all gates on one Count phase
+       grid for the reciprocal comparisons. No RI reads in the DMA. */
+    if (!refresh_rise(&r->refresh_rise)) {
+        r->failed |= BAD_SETUP;
+        return;
+    }
+    const uint32_t offset = r->refresh_rise.hi - epoch + REFRESH_LEAD;
+    const uint32_t gate = epoch + ((offset + 2) / 3) * 3;
+    LIVE.gate = gate;
     ((void (*)(struct clock *, void *))CODE)(&LIVE, CODE);
     r->clock = LIVE;
     const struct clock *const c = &r->clock;
@@ -427,11 +459,11 @@ static void fixture(struct accu_result *result)
         return;
     }
     struct packet *const p = &PACKET;
-    *p = (struct packet){.magic = MAGIC, .version = 1, .count = ROWS, .stride = sizeof(struct row),
+    *p = (struct packet){.magic = MAGIC, .version = 2, .count = ROWS, .stride = sizeof(struct row),
         .per_visit = PER_VISIT, .destination = PhysicalAddr(DEST), .page_bytes = PAGE_BYTES, .break_at = CROSS_AT,
         .code = (uintptr_t)CODE, .bytes = 4 * (accu_pi_stage_end - accu_pi_stage_code),
         .issue_pc = CODE_PC(accu_pi_stage_issue), .poll_pc = CODE_PC(accu_pi_stage_raw),
-        .tap_pc = CODE_PC(accu_pi_stage_tap), .live = (uintptr_t)&LIVE, .step = STEP, .first = FIRST};
+        .tap_pc = CODE_PC(accu_pi_stage_tap), .live = (uintptr_t)&LIVE, .refresh_lead = REFRESH_LEAD};
     WORKSPACE.active = NULL;
     WORKSPACE.unexpected = 0;
     if (p->bytes > ACCU_cache_pressure_code_BYTES || !configure(p)) {
@@ -457,7 +489,7 @@ static void fixture(struct accu_result *result)
                               .bytes = LAST_BYTES, .probe = a->offset};
             age = tap_ages[page][tap % LEN(tap_ages[0])];
         }
-        sample(r, p->epoch + FIRST + i * STEP, age);
+        sample(r, p->epoch, age);
         p->flags |= r->failed;
         if (r->failed & (BAD_SETUP | BAD_ACK | BAD_IRQ))
             break;
