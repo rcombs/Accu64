@@ -180,6 +180,8 @@ decode the packet and pair the signed timing differences.
 | 1665 | Create Dirty Exclusive from invalid, clean hit, dirty hit and dirty conflict states, at all four word offsets. Check the new physical tag, displaced dirty data, retained hidden dirty state, and full-line publication. |
 | 1666 | I-cache Hit Writeback with a hit, invalid line, conflicting resident and mismatched operand, at all eight word offsets. Check the complete RAM image and execute the target afterward. |
 | 1667 | Every byte offset for all thirteen documented CACHE operations. Word-aligned operands check tags and backing data; other operands check AdEL, EPC/BD, BadVAddr, vector and unchanged marker. |
+| 1668 | Sustained D/I Index Load Tag, matching dirty CDE, and invalid I Hit Writeback issue cost. Compare 0, 32 and 64 operations at fixed PCs, alternating two independent indices. Separately compare 0, 1 and 2 CDE allocations from invalid clean lines. |
+| 1669 | D/I Index Load Tag with a TagLo consumer after one, two or four independent slots. The matched sham has the same MFC0 and dependent use, and returns a distinct seeded tag. |
 
 The critical CACHE/load/store sequences run without intervening C calls.
 Manufactured tags, including invalid ones, only name private scratch pages.
@@ -218,6 +220,59 @@ offsets execute directly. Decode with `python3 tools/check_cache_functional.py r
 The decoder also accepts the retained version-1 exploratory capture.
 [Original-console scopes](qualification/cache-functional-ops.md) record the
 corrected predictions, per-row results and Default dispatch measurements.
+
+### Serialized CACHE issue and TagLo availability
+
+Rows 1668–1669 use a complete copied assembly image, entered through its
+uncached alias. It prefills its complete cached path after entry, then performs
+operand preparation, tag witnesses, phase selection, measurement, postchecks
+and return without an external call or stack access. The image and both
+operand indices are disjoint by source and assembler construction. Samples
+use the uncached named packet scratch; the timed window uses only registers
+and the selected cache indices.
+
+VI crosses an empty field before stopping. Other memory requesters remain
+idle and automatic refresh stays enabled. D-cache operands are resident;
+CDE uses matching dirty lines and I Hit Writeback uses invalid lines, so
+these operations issue no RDRAM transfer inside the bracket. The independent
+D Index Load Tag timing already covered by #2423 serves as a control.
+Index stores/invalidations and other hit maintenance have their own cases.
+
+The issue row keeps 180 observations and the TagLo row keeps 144:
+six Count phases relative to a fresh anchor,
+forward and reciprocal order, and all its shapes. Relative unsigned Count
+arithmetic preserves the phase schedule across wrap. Opening 3/5-clock and
+closing 3/3-clock triplets recover complete CPU clocks. Every observation
+must satisfy its exact duration and functional controls; no extremum or
+aggregate decides acceptance.
+
+The issue row alternates two independent operand indices, with 0, 32 or 64
+CACHE slots replacing NOPs. The separate allocation arm uses 0, 1 or 2
+initially invalid indices after real clean fills and invalidation. Each arm
+resets backing words inside the image before cache preparation, so reciprocal
+order cannot inherit CDE's writes. The expected bracket is `65 + (cost - 1) * N`
+CPU clocks, where issue costs for D/I Index Load Tag, CDE and I Hit Writeback
+miss are respectively 6, 7, 5 and 6 clocks; invalid-line CDE predicts 7.
+The TagLo row uses one producer
+and a legal one-, two- or four-slot gap, then MFC0, one NOP and a dependent
+OR before the same closing PC. Its 65-clock sham and measured increment
+resolve the complete producer-to-use sequence. They do not distinguish
+TagLo availability earlier than the shortest legal read schedule.
+
+The [VR4300 manual](https://hack64.net/docs/VR43XX.pdf#page=402) specifies
+CACHE behavior; [Table 19-1 and note b](https://hack64.net/docs/VR43XX.pdf#page=621)
+specify the TagLo hazards, and §6.3.3 specifies half-rate Count. Appendix D
+has no applicable restriction. The numerical cost predictions come from
+nemu64-test `4e5d72c`'s CACHE timing cases and Accu64's D-cache control,
+and the retained exploratory scope that separated CDE's state-dependent costs.
+[Original-console qualification](qualification/cache-operation-costs.md)
+confirms the final exact predictions independently.
+
+`RAW 1668` and `RAW 1669`, also available in the optical raw viewer, export
+COT1 version 2. Its 88-byte header holds setup and completion metadata; each 96-byte
+sample holds the shape, phase, full Count triplets, tags, consumed value,
+backing witnesses and return guard. Decode with
+`python3 tools/check_cache_operation_costs.py raw.bin --check`.
 
 ## TLB translation, register state and faults
 
