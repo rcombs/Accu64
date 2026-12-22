@@ -11,6 +11,7 @@ from scope_mailbox import decode as decode_mailbox
 ID = 2536
 HEADER = Struct(">18I")
 ROW = Struct(">40I")
+ROW_ABSOLUTE = Struct(">42Ii")
 OBSERVERS = ("busy", "cursor", "sparse")
 OFFSETS = (0, 8, 128)
 FRAGMENT_SKIPS = (0, 8, 128, 2048, 3968, 4080, 4088)
@@ -44,22 +45,23 @@ def decode(raw):
     (magic, version, argument, stride, complete, expected, flags, elapsed,
      source, local, issue, tap, ri, control, h_start, v_start, pc, _) = HEADER.unpack_from(raw)
     matrix = profiles(argument)
-    if (magic != 0x4C525031 or version not in (1, 2) or stride != ROW.size or argument not in (0, 1, 2, 3, 4)
+    layout = ROW_ABSOLUTE if version == 3 else ROW
+    if (magic != 0x4C525031 or version not in (1, 2, 3) or stride != layout.size or argument not in (0, 1, 2, 3, 4)
             or expected != (len(matrix) * len(OBSERVERS) * 2 if argument else 30) or complete > expected
-            or len(raw) != HEADER.size + complete * ROW.size
+            or len(raw) != HEADER.size + complete * stride
             or (mailbox and (mailbox["id"], mailbox["parameter"]) != (ID, argument))):
         raise ValueError("invalid LRP1 packet")
     rows = []
-    for row in ROW.iter_unpack(raw[HEADER.size:]):
+    for row in layout.iter_unpack(raw[HEADER.size:]):
         (visit, profile, observer, address, width, count, skip, end, ri0, ri1, problems, errors,
          descriptor, reg, period, start, limit, mask, terminal, edge_lo, edge_hi, offer_lo, offer_hi,
          prev_lo, prev_val, prev_hi, post_lo, post_val, post_hi, done,
-         mem, dram, rd_len, wr_len, status, mi, sp_pc, local_hash, first, last) = row
+         mem, dram, rd_len, wr_len, status, mi, sp_pc, local_hash, first, last, *absolute) = row
         if visit > 1 or profile not in matrix or observer >= len(OBSERVERS):
             raise ValueError("invalid LRP1 visit identity")
         opening = [delta(offer_lo, edge_hi), delta(offer_lo, edge_lo)]
         found = bool(done & 1)
-        previous = bool(done & 2) if version == 2 else bool(prev_hi)
+        previous = bool(done & 2) if version >= 2 else bool(prev_hi)
         duration = [delta(prev_lo, offer_hi), delta(post_hi, offer_lo)] if found and previous else None
         rows.append(dict(
             visit=visit, profile=profile, observer=OBSERVERS[observer], source=address,
@@ -74,6 +76,10 @@ def decode(raw):
             settled=dict(mem=mem, dram=dram, rd_len=rd_len, wr_len=wr_len, status=status, mi=mi, pc=sp_pc),
             local_hash=local_hash, first_word=first, last_word=last,
         ))
+        if absolute:
+            lo, hi, error = absolute
+            rows[-1]["absolute_band"] = [lo, hi] if hi else None
+            rows[-1]["absolute_error"] = error if hi else None
     return dict(version=version, argument=argument, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
                 source=source, local=local, pcs=dict(issue=issue, tap=tap), ri=ri,
                 video=[control, h_start, v_start], pc=pc, rows=rows)
@@ -93,6 +99,11 @@ def check(packet):
         if ((row["visit"], row["profile"], row["observer"]) != identity or row["flags"] or
                 not row["done"] or row["duration"] is None):
             raise ValueError(f"bad LRP1 visit {identity}")
+        if packet["version"] >= 3:
+            graded = (packet["argument"] < 3 or row["observer"] == "busy" or
+                      (row["rows"] == 256 and row["observer"] == "cursor"))
+            if bool(row["absolute_band"]) != graded or row["absolute_error"]:
+                raise ValueError(f"bad absolute grade for {identity}")
         if packet["argument"] in (3, 4):
             index = row["profile"] - FRAGMENT_FIRST
             count = 64 if index < len(FRAGMENT_SKIPS) else 256
