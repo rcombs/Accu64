@@ -519,6 +519,53 @@ python3 -B tools/check_hit_writeback_prior_page.py capture.bin --check
 
 [Console qualification](qualification/cpu.md#hwp1-prior-page-writeback-and-ordered-read)
 
+## Hit Writeback D before a cold jump
+
+**#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
+with a fixed destination at `0x80220810`, byte +16 of its instruction
+line. The scratch image warms the helper, return and target neighbor.
+It invalidates the actual target line for the cold arm. An explicit
+Hit Writeback D (`CACHE 0x19`) replaces one NOP in the hot path.
+The requested gaps are 2, 4, 8, 12, 16, 24 and 128 intervening instructions.
+The two-instruction gap leaves room for the final jump and its Count
+delay slot. The eight-instruction gap crosses both taken transfers.
+The CPU refills the instruction cache from the first word of the line
+even though the jump enters at +16. [VR4300 User’s Manual §11.3.3](https://hack64.net/docs/VR43XX.pdf#page=282) ·
+[VR4300 CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+The D-cache line has the same warm tag in the clean, dirty and NOP arms.
+The NOP arm retains a modified scratch word in cache. The test primes
+the data's backing page, then opens either the code page or a different
+page in the target's region. This gives two possible open pages in
+the separate-bank comparison and competing pages in the shared bank.
+The first target instruction reads Count. The hot return completes
+the closing Count triplet, followed by an ordered read of the data's
+backing word. Tag snapshots and adjacent backing words verify the cache
+and memory state before and after the jump.
+
+The fixture crosses an empty field, stops VI and checks for idle DMA.
+It leaves automatic refresh enabled. The full scope uses two rising
+BANK ages, three requested RCP residues and reciprocal visit order.
+The settled NOP cold jumps identify the realized residue through
+their independent code-page histories. A single common opening bracket
+must cover all hot and cold controls for a gap at the same phase and
+BANK age. The ROM checks each arrival interval and subtracts the
+warm cost from the dirty and clean cold costs before comparing them.
+It also checks the signed difference between code-page primers and
+between bank placements.
+
+Default runs all gaps with one BANK age and requested phase.
+`RUN 2533 00000001` selects the full scope. The decoder reports
+CPU clocks from the enclosing triplets and Count from the final
+jump delay slot to the first target instruction.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hwj1.z64 2533 1
+python3 -B tools/check_hit_writeback_jump.py mailbox.bin --check
+```
+
+[Original-console and emulator results](qualification/cpu.md#hwj1-hit-writeback-d-before-a-cold-jump)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 ID 1416 pairs 320×240 NTSC
