@@ -153,3 +153,4 @@ hit_writeback_jump accu_hit_writeback_jump_tests
 sp_row_cadence accu_sp_row_cadence_tests
 sp_row_cursor accu_sp_row_cursor_tests
 sp_register_reply accu_sp_register_reply_tests
+privilege_bits accu_privilege_bits_tests
