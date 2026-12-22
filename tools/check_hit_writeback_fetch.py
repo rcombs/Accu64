@@ -62,7 +62,7 @@ def decode(data):
             raise ValueError("Incorrect HWF1 selection")
     plans = schedules()
     arm_ids = [i for i, (_, slot, _, _, probe, _) in enumerate(plans)
-               if profile or (probe in PROBES[:3] and (slot == 24 or probe == PROBES[0]))]
+               if profile or (probe in PROBES[:3] and (slot != 20 or probe == PROBES[0]))]
     cells = [(age, phase, arm) for age in (AGES if profile else AGES[:1])
              for arm in arm_ids for phase in ((0, 2, 4) if profile else (0,))]
     if expected != 2 * len(cells) or count > expected or len(data) != HEADER.size + count * ROW.size:
