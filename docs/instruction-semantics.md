@@ -338,12 +338,46 @@ the caller's TLB register state, Wired and LLAddr, with scored readbacks.
 | 2241 | COP1 register/control moves and a reserved transfer encoding with CU1 enabled/disabled, directly and in delay slots. |
 | 2242 | CPU COP2's shared read bus across all 32 register selectors, MTC2/DMTC2/CTC2 and MFC2/DMFC2/CFC2, full-width payloads and word sign extension. Cross CP0-write/cached-load/uncached-load bus drivers with three payloads. The bus driver and to-COP2 operand deliberately differ. Disabled CU2 must trap before the transfer. |
 | 2243 | Kernel/supervisor/user CP0 reads with CU0 enabled/disabled, directly and in delay slots. |
+| 2244 | Canonical-low versus full-width TLB matches with identical low addresses in kernel, supervisor, user and reserved KSU=3 modes, with all address-extension bits clear. |
+| 2245 | User32 load/store TLB misses and misalignment faults with non-sign-extended operands: distinguish the BadVAddr latch from the Context, XContext and EntryHi VPN fields. |
+| 2246 | Cached and uncached mapped fetch through a full-width JR target with KX clear/set, with exact target markers and immutable code-page guards. |
 
 The shared fixture initializes COP1 in kernel mode, enters the requested mode
 through ERET, and enables CU1 before inspecting FCSR after a fault. Mapped
 programs exit with a checked SYSCALL. All guest memory accesses use explicitly
 installed mappings. No user-mode fixture accesses a kernel stack or report
 buffer before exception recovery.
+
+### Upper address bits in 32-bit modes
+
+IDs 2244–2246 use private mapped guests and the shared CP0/TLB save and
+restoration fixture. Every comparison contributes to the ROM result.
+The ordinary mode and translation contracts are described in the
+[VR4300 manual, chapters 5 and 6](https://hack64.net/docs/VR43XX.pdf).
+The non-sign-extended operands and reserved KSU encoding deliberately probe
+silicon behavior beyond that ordinary contract. Reference observations are
+in [nemu64-test 4e5d72c](https://github.com/thelemmy/nemu64-test/tree/4e5d72c7503639f60bd2d6268d6b09d7ee2f045b/src/tests/privilege).
+
+The matching row pairs a canonical-low TLB entry with a full-width entry
+while holding the low address and physical payload fixed. User32 and KSU=3
+use the canonical low address; supervisor and kernel matching retains the
+full TLB region and implemented VPN bits. The seven upper-word inputs
+separate bits 32, 40 and 61, region bits and mixed-bit operands.
+
+The fault row crosses eight upper-word inputs with load/store and aligned/
+misaligned addresses. BadVAddr retains operand bits 61:40 and 31:0. The
+translation fields use the canonical low word, and the software-controlled
+page-table bases must survive. The load destination remains unchanged.
+The fetch row pairs KX clear/set and cached/uncached mappings at two
+noncanonical kernel32 addresses. Each executes a distinct target marker
+and returns without an exception. Mapped instruction aliases share the
+installer's I-cache indices. All three rows run in Default.
+
+`RAW 2244`, `RAW 2245` and `RAW 2246` export PVB1: a 24-byte versioned
+header, the 64-byte semantic verdict, then 104-byte samples with the full
+operand, installed EntryHi, returned value, Status/mode/selector and saved
+exception frame. The generic optical raw viewer exports the same bytes.
+Decode a capture with `python3 tools/check_privilege_bits.py raw.bin --check`.
 
 On the qualified console, COP2 reads retain the value driven by the preceding
 CPU doubleword load or CP0 write; to-COP2 moves do not replace that value.
