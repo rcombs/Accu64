@@ -430,6 +430,11 @@ and includes any mismatch in the row's verdict.
 The [numeric RDP texture matrix](rdp-texture-formats.md) covers row 2600's
 formats, palettes, independent alpha checks and conversion references.
 
+The [coordinate and filter rows](rdp-texture-coordinates.md) add exact
+fixed-point addressing, all shift fields, point-sampling boundaries,
+three-point interpolation, midpoint averaging and filtered mirror/clamp edges
+in rows 2610–2612.
+
 ## Short PI DMA
 
 [Instruction publication after PI DMA](pi-instruction-publication.md) adds
