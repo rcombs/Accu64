@@ -4010,6 +4010,54 @@ python3 -B tools/check_dcache_dense_word_phase.py --check raw.bin
 
 [Qualification](qualification/memory.md#dwt1-first-and-second-dirty-allocation)
 
+### Translate the horizontal fetch window before the next line
+
+#2415 profile 4 collects DTX1. It uses the DWT1 warmed store image,
+placements and one-, two-, and ten-allocation closes. In the
+translated arm both H_START endpoints move 32 dots earlier
+(`0x006c02ec` to `0x004c02cc`). The translated closed and visible
+launches both move 123 Count ticks earlier. The span stays 640 dots
+and each launch still uses the VI_CURRENT 192 anchor. On this setup,
+32 dots represent 128 nominal video clocks, approximately 123 Count
+ticks. DTX1 measures the resulting placement relative to the next
+line rather than assuming the conversion locates an exact fetch or
+refresh grant. [RCP VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The forward pass adds 0, 20, 28, 32, 36, 76 and 80 CPU clocks of
+padding. The reciprocal pass adds one clock and reverses the
+translation, window, offset, density and prefix order. At each
+offset the four arms compare visible against closed at each launch
+age. The decoder retains both measured opening brackets after
+accounting for the shift, exact Count halves, closing beam and the
+visible-minus-closed contrast for each translation. The difference
+between the two independently timed short prefixes estimates the
+second allocation's contribution.
+
+The ROM checks the original window against the DWT1 bands. In the
+translated window it checks ten-line contention separately at the
+middle and late offsets and requires the closing beam to stay on
+line 192. At offsets 32 and 36, plus one clock in the reverse pass,
+it checks that the first close stays flat in both windows and
+the second adds contention in the original window. The translated
+second-line increments and ten-line contrasts at 0, 20 and 28
+remain observations.
+
+Before the trains, DTX1 surveys the 192 and 194 transitions and
+brackets the first observed RI BANK change between them. It also saves
+RI before and after each train. The timed store stream has no trace
+writes or RI reads. The surveyed line period bounds the close
+relative to the next line, while the beam sample after SYNC can also
+confirm that a close occurred before the transition. The BANK samples
+record parity and do not count refresh grants during the train.
+
+#2522 is the compact Default case. It compares the four horizontal
+arms with ten sparse allocations and 32 CPU clocks of padding.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dtx1.z64 2415 4
+python3 -B tools/check_dcache_horizontal_translation.py --check mailbox.bin
+```
+
 ### Dense word stores with silent AI
 
 #2432 (DWA1) uses the eight-store DWS1 loop and its dirty indexed
