@@ -29,6 +29,7 @@ timing detail packets matched the corresponding USB reports.
 | Instruction and short DMA semantics | [CPU, cache/TLB, COP1, RSP and PI matrices](qualification/instruction-semantics.md) |
 | Extended CPU semantics | [Merge memory, Random/Wired, coprocessor usability, reverse endian and FP corpus](qualification/cpu-coverage-depth.md) |
 | Remaining nemu64 coverage | [Decoder, control flow, code publication, CP0, scalar RSP, COP1 modes and stress sweeps](qualification/nemu-completion.md) |
+| Nested exceptions | [ERET delay slots and nested jump SYSCALL/BREAK frames](qualification/nested-exceptions.md) |
 | Measurement containment | [Self-contained graphics wrap image and original timing limits](qualification/graphics-wrap-image.md) |
 | USB screenshots | [Warm-summary fix and branch launch preparation](qualification/warm-summary.md), [original command timing controls](qualification/usb-screenshot-timing.md) |
 | Startup | [Boot, IPL3, and initial hardware state](qualification/boot.md) |
