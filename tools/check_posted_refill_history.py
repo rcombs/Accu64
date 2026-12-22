@@ -14,6 +14,8 @@ HEADER = Struct(">34I")
 ROWS = {1: Struct(">45I"), 2: Struct(">46I")}
 MASK = (1 << 32) - 1
 SPACINGS = (0, 3, 6, 9, 12, 18, 128)
+LEGACY_DEFAULT = 2 * 6 * 16
+SPACING_AT_ONE_AGE = 2 * len(SPACINGS) * 6 * 2 * 3
 
 
 def elapsed(start, end):
@@ -28,7 +30,10 @@ def decode(raw):
     row_format = ROWS.get(version)
     if magic != 0x50504831 or not row_format or stride != row_format.size:
         raise ValueError("Invalid PPH1 header")
-    expected_counts = (192, 384, 384) if version == 1 else (444, 384, 384, 1008, 1008)
+    expected_counts = (LEGACY_DEFAULT, 2 * LEGACY_DEFAULT, 2 * LEGACY_DEFAULT)
+    if version == 2:
+        expected_counts = (LEGACY_DEFAULT + SPACING_AT_ONE_AGE, *expected_counts[1:],
+                           2 * SPACING_AT_ONE_AGE, 2 * SPACING_AT_ONE_AGE)
     if argument >= len(expected_counts):
         raise ValueError("Unknown PPH1 profile")
     if expected != expected_counts[argument] or count > expected or len(raw) != HEADER.size + count * stride:
@@ -37,7 +42,7 @@ def decode(raw):
     rows = []
     for index, r in enumerate(row_format.iter_unpack(raw[HEADER.size:])):
         visit, lead, requested, replace, spacing, conflict, posted, error, cycles, prefix, phase, ri_before = r[:12]
-        sweep = argument >= 3 or (version == 2 and argument == 0 and index >= 192)
+        sweep = argument >= 3 or (version == 2 and argument == 0 and index >= LEGACY_DEFAULT)
         if version == 1:
             if max(spacing, posted) > 1:
                 raise ValueError("Invalid legacy PPH1 arm")
