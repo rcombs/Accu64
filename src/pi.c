@@ -358,6 +358,9 @@ static void pi_dma_mmio(struct accu_result *r, bool to_cart)
     volatile uint32_t *ram = (void *)(uintptr_t)(0xa0000000u | dram);
     volatile const uint32_t *rom = (void *)(uintptr_t)(0xa0000000u | CART_ROM);
     volatile const uint32_t *sp_status = (void *)0xa4040010u;
+    /* USB uses the RDK PI DMA queue, which needs the PI interrupt
+       unmasked even when it polls for completion. Log before claiming PI. */
+    accu_memory_map_progress(id, 0xa0000000u | CART_ROM);
     if (!claim_pi(r))
         return;
     if ((*sp_status & 0xdu) != 1) {
@@ -368,7 +371,6 @@ static void pi_dma_mmio(struct accu_result *r, bool to_cart)
     pi_probe_saved_dmem[1] = pi_probe_dmem[1];
     accu_on_cleanup(restore_pi_probe);
 
-    accu_memory_map_progress(id, 0xa0000000u | CART_ROM);
     if (!pi_probe_transfer(dram, CART_ROM, false) || ram[0] != rom[0] || ram[1] != rom[1]) {
         accu_exact(r, 1, 0);
         return;
@@ -377,7 +379,6 @@ static void pi_dma_mmio(struct accu_result *r, bool to_cart)
     pi_probe_dmem[1] = ~tag;
     ram[0] = ~tag;
     ram[1] = tag;
-    accu_memory_map_progress(id, (uintptr_t)pi_probe_dmem);
     bool complete = pi_probe_transfer(dram, cart, to_cart);
     uint32_t first = ram[0], second = ram[1];
     accu_memory_map_record(id, (uintptr_t)pi_probe_dmem, pi[PI_STATUS], first, second);
