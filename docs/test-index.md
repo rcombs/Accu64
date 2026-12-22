@@ -1294,6 +1294,7 @@ ID | Test | Run | Registration
 1678 | cpu.hardware.fixed-double-corpus | [`test3`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L153)
 1679 | cpu.hardware.fixed-upper-corpus | [`test4`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L154)
 1680 | cpu.hardware.merge-load-corpus | [`test5`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L154)
+1681 | cpu.mult.seeded-full-width | [`test`](../src/cpu/mult_stress.c#L77) | [`mult_stress.c`](../src/cpu/mult_stress.c#L118)
 
 ## 1700–1799
 

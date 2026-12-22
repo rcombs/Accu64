@@ -72,6 +72,9 @@ SECTIONS {
     } :main
     .accu64_traces ALIGN(64) (NOLOAD) : {
         *(.accu64_trace_state)
+        /* Keep per-test reports after shared trace state and before the
+         * fixed SP save area. */
+        *(.accu64_trace_state.*)
         . = 0x1d80;
         *(.accu64_trace_saved_sp)
         accu_trace_archive_start = .;
