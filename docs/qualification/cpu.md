@@ -5714,6 +5714,64 @@ The original-console scoped packets are
 `b090c0a7ae09b68cb41d84a33fc1b60b484de3336e66f35a0742a2227423d446`
 and `3e03ba2faca1d69dd0533a6193ac3f8621a34a6c6749cfe5d6a35295928b4dd3`.
 
+## PPH1 precursor stores and posted refill
+
+[PPH1 (#2530)](../cpu.md#precursor-stores-before-a-posted-cold-refill)
+holds the PDF1 instruction and stack addresses fixed and changes
+the four-word cached precursor and the independent sink primer.
+The measured prefix to the launch stamp takes 11 clocks with
+the hot precursor and 55–56 clocks with the dirty replacement.
+The settled prefix adds precisely 128 warm ALU slots. The scope
+gates the prefix at six phases and pairs the actual jump openings
+by alternate Count halves and overlapping refresh BANK brackets.
+
+Two direct NTSC SummerCart64 cold boots pass 384 visits each, with
+opposite starting orders. Launch openings are +422…+458 and
++1,062…+1,098 Count from the two BANK brackets. Every final
+triplet closes by +1,237 Count. The 192-visit Default row passes
+in 71.404 ms from USB dispatch to test end. The parent PDF1
+profile 1 passes 576 visits. Host validation ran 198 tests with
+ten optional skips.
+
+| Physical contrast | CPU clocks |
+| --- | ---: |
+| Immediate dirty precursor minus hot, zero posts | +9…+10 |
+| Immediate replacement interaction with two posts | +6…+8 |
+| Settled dirty precursor minus hot, zero posts | +3 |
+| Settled replacement interaction with two posts | 0 |
+| Conflicting minus open sink page, zero posts | 0 |
+| Conflicting minus open sink page, with two posts | +7…+8 |
+
+At matched dirty openings, the settle delay reduces the
+zero-post interval by six clocks and the posted interval by
+13–14. The sink contrast persists after settling. The additional
+delay at the redirect is already visible in the delay-slot
+stamp. The destination stamp follows it by one Count in every
+hardware visit. These measurements distinguish precursor
+overlap from sink-row service and leave the individual bus
+grant timestamps unresolved.
+
+The pinned Ares `b470ab74` and Mupen64Plus `f7dacae6` builds
+have correct data and tag witnesses across 384 visits each.
+Both miss the physical timing verdict. For the immediate
+dirty precursor with two posts, hardware measures 268 clocks
+with the open sink page and 275–276 with the conflicting page.
+Mupen takes 260–262 and Ares 242–245 at either placement.
+Ares also misses some of the required phase-matched BANK
+quartets.
+
+The addressed request SHA-256 is
+`d09a8cda6e985136423c06f70a79d50ef375e2b7840eddf1ad6add547371d46e`.
+The forward and reverse ROM SHA-256 values are
+`b673008a4a33da7dde5272b42c37bd8746ec73a837f6f0de31f17b666b86c794`
+and `d41274909ff3d952d37ee2643d13b2f15f4deb309813cf4dd8420893d6d19fc7`.
+The physical raw packets are
+`4ef57238835e1c3fedf832528afda65129d495d6639cee7139916079b6303089`
+and `af9fc30f3ebacc62ca930b054f77ac90d6487a0f06c108db48eea3b5490c4420`.
+The raw packets, precise signed comparisons, original and
+new fixtures, and native identities are retained in
+`Accu64Validation/runs/b673008a4a33da7dde5272b42c37bd8746ec73a837f6f0de31f17b666b86c794/`.
+
 ## PDF1 posted pair before two refills
 
 [PDF1 (#2519)](../cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
