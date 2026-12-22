@@ -1927,8 +1927,11 @@ for each visit, and restores it before checking the data. SI stays idle.
 The nominal three-NOP gap is intact. A warmed detour adds four through
 nine intervening clocks while keeping the two load PCs and Count prefix
 fixed. Default covers gaps 3, 4, and 5. Arguments 1 and 2 include all
-seven gaps in opposite starting visit orders. Each gap uses both
-programmed opening halves. Count runs at half the CPU clock. The
+seven gaps in opposite starting visit orders. Each gap uses both Count
+halves of the same DPC-referenced opening residue. Changing the gap
+covers all six launch phases of the cached body in the full sweep.
+The ROM checks exact setup clocks for each primer and exact body clocks
+at the measured launch phase. Count runs at half the CPU clock. The
 decoder subtracts the fixed instructions from the setup interval and
 retains the signed changes in launch phase and loop cost. This measures
 CPU-observed intervals. The individual SysAD request edges remain open.
@@ -3989,7 +3992,9 @@ and fit within one 2 KiB page. The clean seed uses the same indices at
 before and after ordered writeback are checked in the guest.
 
 Each gap from zero to six independent NOP slots is replayed at six
-opening Count phases in reciprocal order. An isolated SW measures
+CPU/RCP opening phases in reciprocal order. The guarded idle DPC read
+provides the phase reference. The ROM checks the exact hit and clean-miss
+interval for each opening. An isolated SW measures
 its return to CPU issue. A four-store line is compared with one store
 and three NOPs at the same addresses and slot count. Opening and closing
 Count triplets yield exact CPU cycles between the bracket marks, which
@@ -4324,10 +4329,13 @@ BFT1 measures whether an unused sequential line replaces its alias
 and how much time the later alias call takes.
 [VR4300 User's Manual §§4.2, 11.2 and 11.3.3](https://hack64.net/docs/VR43XX.pdf)
 
-Default and `RUN 2459` use two Count phases, with both slots at offsets
+Default and `RUN 2459` use two CPU/RCP opening phases, with both slots at offsets
 20 and 24 and NOP at offsets 16 and 28. `RUN 2459 00000001` uses both
 slots and six phases at every offset. Both profiles reverse the visit
-order in their second pass. VI uses a fixed 320-wide NTSC setup with
+order in their second pass. A cold follower adds 50 CPU clocks at
+request residue zero relative to the slow idle DPC read and 51 at the
+other residues. The compact profile covers a 50-clock and a 51-clock
+opening for every branch that can reach the cold follower. VI uses a fixed 320-wide NTSC setup with
 H_START closed. The packet retains both Count triples, the later call
 bracket, beam edge timestamps, RI snapshots and raw tags. The decoder
 compares signed times using intersecting edge-relative openings at the
