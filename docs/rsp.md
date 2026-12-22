@@ -3138,8 +3138,27 @@ windows. Admission snapshots retain FULL and both interrupt bits
 so the reported order can account for partially overlapping
 brackets. Overlapping brackets leave the internal order unresolved.
 
-Use `RAW 1108` after the scoped run. The decoder also accepts the
-cold scope mailbox.
+The timing grade bounds the first CPU observation in the primary
+tail with `anchor[0] - release[1]` and `anchor[1] - release[0]`.
+The CPU captures an address and its brackets, leaving the exact
+primary DMA retirement time open. A separate check compares each
+active successor read's aligned cursor with its own issue-to-return
+interval measured from the closing anchor stamp. It expresses each
+cursor as a source row and subtracts 11 Count per row from both
+interval endpoints. This places the active cuts on a shared scale
+without requiring each read index to see one exact address. The
+early offer and drain transitions retain their functional checks
+and raw observations.
+
+Default #2542 reuses this sampler at +64 and +896 Count
+for both destinations, with a separate terminal drain witness in
+every visit. Profile 1 retains both visit orders. Default seeds the read-only
+primary image once and stages the local worker and descriptor
+mailbox for every visit. The long unparameterized #1108 row remains
+an independent functional control.
+
+Use `RAW 1108` after the scoped run or `RAW 2542` after selecting
+the compact row. The decoder also accepts either cold scope mailbox.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 mixed-break.z64 1108 1

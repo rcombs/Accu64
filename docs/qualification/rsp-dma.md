@@ -4392,6 +4392,51 @@ The scoped ROM hash names the TAS-Mini archive with the scouts,
 complete packets, matched comparisons and the exact old Default replay.
 [Fixture and decoder](../rsp.md#split-break-and-late-successor-observations)
 
+### Elapsed and cursor timing for MBB1
+
+The primary grade uses the conservative release-to-tail observation
+interval and the inclusive range 122,630–122,684 Count. It retains
+the anchor cursor as an independent diagnostic. The successor grade
+uses the first Count stamp and the closing stamp for every active
+cursor read, relative to the closing Count stamp of the tail anchor.
+After aligning the address, it subtracts 11 Count per source row
+from both endpoints and requires overlap with 41–56 Count. The
+11-Count scale comes from the measured advance between active
+cuts. The resulting limits describe the sampled CPU apertures.
+The grade leaves the early delay-6 transition observational and
+assigns no physical order to overlapping HALT and MI.SP brackets.
+
+The compact profile keeps the +64 and +896 cursor bursts in both
+destinations, with terminal BUSY, cursor, payload and
+ACK witnesses for every visit. The primary source image is initialized
+once. Each visit reinstalls the worker and DMEM mailbox, then warms
+the unchanged sampler before taking the RI BANK edge. The paired
+stores write the same primary tag words as the original scalar
+initialization. An exhaustive comparison verified all 262,144
+payload words.
+
+Two independent cold NTSC SummerCart64 boots with an Expansion Pak
+passed all 252 short and 12 long visits each. The full scope crosses
+DMEM and IMEM, both visit orders, three launch phases and seven
+cuts. The two boots bracket the primary observation at
+122,636–122,675 and 122,636–122,673 Count. All 504 anchors read
+`0x5fe780`. RI read `0x007f3634` before release and `0x007e3634`
+after drain. The compact Default USB dispatch took 189.862 ms.
+Warm USB replay passed #2542, #1112, #1108, #1106, #393 and #2542
+again. Its #2542 dispatches took 189.759 and 176.521 ms.
+
+| Same-ROM replay | Primary bracket (Count) | Signed miss from bound (Count) | Successor cursor reads in bounds | Signed cursor misses (Count) |
+| --- | ---: | ---: | ---: | ---: |
+| Ares `62f67bd8` | 122,711–122,758 | +27…+45 | 89/288 | −23…−1 |
+| Mupen `df8a78dd`, paraLLEl-RSP `d810b4fc`, Angrylion `012d1c76` | 122,752–122,806 | +68…+90 | 219/288 | −11…−1 |
+
+Both replays passed every short and long functional check and
+reported both timing flags. Negative cursor errors mean an address
+too far ahead for its sampled Count interval. The TAS-Mini archive
+under `runs/ff4e02ad77a8829f6f140226ace90c641b8809ffbe56420a02dbbd71ecdca10e`
+retains the matched signed differences, raw packets, pinned ROMs and
+replay receipts.
+
 ## SRC1 incoming row cadence
 
 [Fixture](../rsp.md#incoming-row-restarts-and-rdram-page-turns) ·

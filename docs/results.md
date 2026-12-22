@@ -2920,13 +2920,18 @@ for each read after the first is the preceding closing stamp.
 Separate fields capture the RSP’s offer witnesses, payload and
 guard tags, terminal SP and MI registers, and ACK.
 
-MBB1 version 2 appends the original four long-observer arms for each
-of the three original repeats. The decoder accepts RAW packets or
-their cold mailbox and projects each transition relative to the tail
-bracket. A missing endpoint marks an event outside its burst or an
-indistinguishable observation. In particular, a bare BUSY reading
-from before any witnessed primary idle can still belong to the
-primary. [Fixture and decoder](rsp.md#split-break-and-late-successor-observations)
+MBB1 version 3 adds the test ID, primary elapsed bounds and
+successor progress scale and bounds to the header. It retains
+the original four long-observer arms for each of the three
+original repeats in #1108, as in version 2. The #2542 packet
+contains the compact visits without a long trailer. Row flags
+`0x200` and `0x400` identify primary elapsed and successor
+progress misses, separately from the functional flags. The
+decoder reports signed Count errors and projects each transition
+relative to the tail bracket. A missing endpoint marks an event
+outside its burst or an indistinguishable observation. A bare
+BUSY reading before any witnessed primary idle can still belong
+to the primary. [Fixture and decoder](rsp.md#split-break-and-late-successor-observations)
 
 IDs 1121–1123 and 1148–1150 emit `RDPBLOCK` with decimal ID, arm and LoadBlock
 shape, hexadecimal flags and RDRAM source, decimal main-list bytes,
