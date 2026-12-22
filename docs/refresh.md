@@ -683,3 +683,53 @@ python3 tools/check_ri_collision.py raw.bin --json collision.json
 ```
 
 [Original-console and emulator results](qualification/timing-state.md#rcs1-ri-collision-and-independent-refill)
+
+## BANK phase across the automatic refresh gate
+
+ID 2532 (RFG1) runs on NTSC with the video interface stopped and SP,
+DP, AI, PI and SI idle. The [shared refresh guard](cpu.md#refresh-free-memory-baselines)
+sets H_SYNC and both LEAP halves to 1023, witnesses its normal 512-edge
+sweep, and restores the inherited horizontal registers on exit. Each
+visit opens a guarded enabled window and takes a fresh rising BANK
+bracket. The scratch sampler holds the VI registers fixed throughout
+the visit. The RCP reference defines the RI_REFRESH enable and BANK
+fields and the relation between H_SYNC and LEAP. CP0 Count runs at half
+the CPU clock. [RCP register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The sampler projects the 986-Count line period from that bracket.
+It places the last pre-pause edge four or five lines after the guard
+witness to exercise both BANK polarities. From that predicted edge,
+the two within-line schedules open at +246 and close at +492 or +738
+Count. The crossing schedule opens at +738 and closes at +1232.
+Each schedule runs as an idle control, an enabled-to-enabled sham
+and a gated visit. The two stores in the gated visit change only the
+enable bit and restore the settled BANK word saved before opening.
+The sham stores echo the settled live BANK at each gate.
+
+The sampler warms its complete copied code image before sampling.
+It spaces RI reads 123 Count apart, using a grid offset from the
+expected BANK transitions. Each read keeps its own Count bracket
+and raw RI word. A consecutive pair with different BANK values
+encloses a transition. The ROM checks register readback, pause length,
+BANK parity at both stores, the omitted opportunity in the crossing
+visit and the pre-to-post phase. Each enabled edge must admit the
+same phase relative to the guard witness, with allowance for the
+two clocks and read uncertainty. This comparison uses relative Count
+and allows wrap. BANK parity is checked independently of the signed
+phase residuals.
+
+Default visits all three schedules in all three arms and both
+polarities. `RUN 2532 00000001` also visits the same arms in reverse
+order with the RI read grid moved by +16 Count. `RAW 2532` exports
+the brackets, store readbacks, signed phase residuals and per-visit
+checks. The result describes phase continuity during a brief gate
+on an already running console. The absolute phase at power-on
+remains unknown.
+
+```sh
+python3 tools/scope_mailbox.py select accu64.z64 rfg1.z64 2532 1
+python3 tools/check_ri_refresh_gate.py raw.bin --check
+```
+
+[Original-console and emulator results](qualification/timing-state.md#rfg1-blank-hsync-during-refresh-gating)
