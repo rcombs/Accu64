@@ -83,7 +83,14 @@ build/pi_cart_probe.bin: Makefile
 	python3 -c 'import sys; sys.stdout.buffer.write(bytes(8))' > $@
 
 build/pi_serial.dfs: N64_MKDFS_ROOT := build/pi_serial_assets
-build/pi_serial.dfs: build/pi_serial_assets/payload.bin
+build/pi_serial.dfs: build/pi_serial_assets/0pad build/pi_serial_assets/payload.bin
+
+# DragonFS 2.1 puts the first file at 0x32. The sorted 0pad entry uses
+# another 18 bytes for its directory record, so 444 bytes of padding
+# place payload.bin at the qualified 0x200 offset within the image.
+build/pi_serial_assets/0pad: tools/rom.mk
+	@mkdir -p $(@D)
+	python3 -c 'import sys; sys.stdout.buffer.write(bytes(444))' > $@
 
 build/pi_serial_assets/payload.bin: Makefile
 	@mkdir -p $(@D)

@@ -147,6 +147,9 @@ static void test(struct accu_result *result)
     memset(&report, 0, sizeof report);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t incoming = mi[0];
+    /* The repeat count latches on a repeat write. Seed it independently
+       of the last RDK graphics fill before checking INIT-clear commands. */
+    sys_hw_memset(&report, 0, LENGTH + 1);
     const uint32_t prepared = close_mode();
     report.magic = MAGIC;
     report.version = 1;
