@@ -5155,6 +5155,83 @@ walk adds zero CPU clocks, the cold walk adds 75–99, dirty-only adds
 The 2,736-Count full-sweep visit remains available in the unchanged
 full profile.
 
+### DLC1 guarded RCP reference and line admission
+
+Profiles 2 and 3 keep the three-iteration sampler and obtain the
+reference from the guarded idle DPC response. The gate covers
+physical residues 0–2 at both Count halves. Profile 3 moves
+the arithmetic Count origin by 97 ticks and rotates the gate
+label by two CPU clocks. Both profiles retain the actual guarded
+reference for classification. H_START stays closed, refresh
+stays enabled, and both vertical windows are measured.
+
+Independent NTSC SummerCart64 cold boots passed all 576 visits
+in each profile with the original warmed instruction addresses.
+Each boot retains 144 window-specific phase and opening matches
+and 72 passing-minus-empty matches. The compact 72-visit
+Default dispatch took 108.988 ms from USB command to test end.
+Warm DWR1 #2447, IPD1 #2445, and the original #2449 profile 1
+passed before the second guarded Default dispatch at 109.676 ms.
+Both compact USB packets contain all 72 visits.
+
+The guarded no-crossing walk-only clocks by RCP residue are
+451, 450 and 452. Dirty-only clocks are 450, 452 and 451
+for the passing window and 444, 443 and 442 for the empty
+window. Separating the residue exposes the one-clock ordering
+within each settled band.
+
+| Window and programmed age | Walk only | Dirty only | Combined |
+| --- | ---: | ---: | ---: |
+| Passing, 2,652 Count | 0 | 0 | +108…+129 |
+| Empty, 2,652 Count | 0 | 0 | +54…+80 |
+| Passing, 2,768 Count | +81…+108 | +74…+99 | +114…+129 |
+| Empty, 2,768 Count | +36…+60 | +26…+45 | +54…+78 |
+
+The table reports added CPU clocks against the no-crossing
+control at the same guarded phase. At 2,652 Count, only the
+combined body's closing bracket crosses the target line.
+At 2,768 Count, all three memory arms cross it. The resident
+arm remains at 196 clocks throughout.
+
+The initial scoring layout exposed an ambiguous dirty-only
+visit on hardware. At the programmed 2,700-Count cut in the
+passing window, reciprocal visit 1 and physical phase 3,
+the nominal-origin boot measured +9 CPU clocks and the
+shifted-origin boot measured +146. Their dirty-arm openings
+were −229…−197 and −219…−187 Count relative to the line. Both had the
+same before/after RI snapshots and passed all data and phase
+witnesses. The overlapping apertures leave the dirtied
+request's admission unresolved. The 2,700 and 2,712 dirty-only
+cuts therefore retain clock observations alongside scored
+stable early and late cuts. Their physical failure and its
+closest matched control are archived.
+
+On the guarded ROM, Ares `5cede519` matches the physical
+451/450/452-clock walk baseline by residue. Ares `62f67bd8`
+and the newer build with `N64_TRIAL_DPC_EPOCH=0` give
+452/451/450. All three pass the data, phase and beam
+acquisition guards for 576 visits. Their passing-window
+no-crossing dirty control has the same 442–444-clock band as
+their empty-window control. At the programmed 2,652-Count
+passing aperture, the selected newer build adds 78–110
+CPU clocks to the combined control. The same build with
+the older DPC epoch adds 78–110, and the older build adds
+78–107. The matched signed residuals are archived separately
+from these envelopes. The newer build is 6–51 clocks early
+on all 24 phase- and beam-matched passing-window pairs at 2,652.
+
+Replaying the original unguarded ROM on the newer build with the
+older epoch reproduces the old 450/452 walk baseline at the two
+Count halves. The ordinary newer replay reports 451/450.
+The guarded sweep retains both halves and resolves the rotation
+against three independently labeled residues.
+
+The nominal scoped ROM SHA-256
+`42644ae515ca9509f49c75536b94bd02be37fbe972bfb6c2b65fe015904a1d28`
+names the TAS-Mini archive. It includes the shifted-origin ROM,
+both final scope captures, the initial transition pair, the
+compact USB packets and exact native receipts.
+
 ## DWO1 dense word stores and VI origin
 
 Two independent NTSC Expansion Pak boots of the direct-SummerCart64

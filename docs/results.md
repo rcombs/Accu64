@@ -3466,6 +3466,19 @@ retains matched four-arm posting contrasts and eight-arm
 cold/resident crossovers, with signed CPU clocks and separate
 Count intervals. [Successor fixture](cpu.md#cold-and-resident-successors-after-a-posted-word)
 
+### DLC1 guarded dirty walk across a line
+
+#2449 profiles 2 and 3 and Default emit `DLC1` version 3.
+The header retains the guarded DPC reference Count. Each row
+stores the physical phase label separately from the phase and
+origin passed to the assembly gate. The shifted profile moves
+that origin by 97 Count with a compensating label change.
+The row size and three VI observations retain the previous
+layout. The decoder reports target-line opening and closing
+brackets, Count half, and RCP residue. It also accepts the
+legacy version 1 and 2 packets.
+[Fixture and decoder](cpu.md#dirty-pointer-walk-across-a-vi-line-edge)
+
 ## PI register read phases
 
 IDs 2438 and 2442 export PAR1 and PRP1 version 3. The row keeps

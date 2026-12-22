@@ -3914,24 +3914,38 @@ vertical windows. Count triplets measure the body. An ordered stamp
 and an independent beam sample follow the body. When the body has
 already crossed the target line, the decoder estimates its edge from
 the neighboring observed line brackets, with one Count of rounding
-allowance. Default retains three age settings, both Count halves and
-the passing vertical window. Each setting has its own matched
-half-line so the profile fits within a few fields. Its late opening uses
-2,768 Count after the line-edge sample.
+allowance.
 
-The ROM checks the exact resident span, the no-crossing durations
-and the signed waits at two crossing apertures in each phase and
-visit. The decoder also
-reports added wait for each mode and the signed difference of
-differences. These are whole-prefix comparisons. They constrain the
-first aperture that changes for each mode, with the individual
+The guarded profiles acquire the same idle DPC reference as #2438
+before VI setup. The reference distinguishes all three CPU-to-RCP
+residues at both Count halves. Profile 2 samples three primary
+openings at programmed ages 768, 2,652 and 2,768 Count, plus the
+2,700, 2,712 and 2,724 transition cuts. Profile 3 adds 97 Count
+to the phase gate's coordinate origin and compensates its requested
+label. The actual opening stays keyed to the guarded reference.
+Both profiles run reciprocal mode and window orders with line 192 as
+the anchor and line 194 as the following edge. Default runs the
+three primary openings and all six phases with the passing window.
+Its cases use matched half-lines spaced within a few fields.
+
+The ROM checks the exact resident span, the phase-matched no-crossing
+durations, and each signed wait separately. It requires a common
+line-relative opening in the four arms. Stable before-edge and
+crossing brackets have separate checks. The dirty-only clock
+transitions at 2,700 and 2,712 remain observational because
+the short and long outcomes can share an opening bracket.
+The decoder reports the
+added wait for each mode and the signed difference of differences
+with the observed opening and closing apertures. Whole-prefix
+transitions locate the onset for each mode, with the individual
 memory operation within that prefix still unresolved. The CPU
 interlocks and dirty write buffer are described in the
 [VR4300 User's Manual §§4.6.5–7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106)
 and [§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280).
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 dlc1.z64 2449 1
+python3 -B tools/scope_mailbox.py select accu64.z64 dlc1.z64 2449 2
+python3 -B tools/scope_mailbox.py select accu64.z64 dlc1-shifted.z64 2449 3
 python3 -B tools/check_dirty_walk_line.py --check --rows mailbox.bin
 ```
 
