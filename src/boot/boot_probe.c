@@ -68,6 +68,9 @@ void accu_boot_probe_capture(void)
     accu_boot_retrace_capture();
 }
 
+/* These rows consume evidence gathered by the startup services below. Running a
+ * second probe here would measure a console already modified by the suite. An
+ * unavailable capture has a skip reason distinct from the saved failure mask. */
 static void result(struct accu_result *out, unsigned id)
 {
     unsigned slot = id - ACCU_BOOT_PROBE_FIRST;

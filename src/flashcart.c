@@ -103,6 +103,7 @@ static void capture_boot_flashcart(void)
         }
         return;
     }
+
     if (accu_boot_flashcart == CART_SC64) {
         if (io_read(SC64_IDENTIFIER) == SC64_MAGIC) {
             boot_cart.signature = SC64_MAGIC;
@@ -122,6 +123,9 @@ static void capture_boot_flashcart(void)
         boot_cart.usb_status = io_read(ED_USB_STATUS);
 }
 
+/* These rows describe the cartridge seen during startup. Report the saved
+ * identification and version fields as observations so a different firmware
+ * revision is not a test failure. */
 static void observe_signature(struct accu_result *result)
 {
     accu_observe(result, boot_cart.signature);

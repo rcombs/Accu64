@@ -25,6 +25,9 @@ static bool valid_survival(unsigned bits, bool present)
     return present ? bits < 80 : bits == ACCU_IPL3_CURRENT_MISSING;
 }
 
+/* Decode the two search histories saved at boot. A manual search can stop before
+ * trial 64 only after all 80 bits survive. Earlier attempts must fall short, and
+ * history slots preceding the first attempt must carry the missing marker. */
 static bool valid_trial(const struct accu_ipl3_current_trial *trial, uint32_t command)
 {
     const unsigned manual = trial->manual >> 24;
@@ -34,6 +37,7 @@ static bool valid_trial(const struct accu_ipl3_current_trial *trial, uint32_t co
     const unsigned auto_count = trial->automatic >> 24;
     const unsigned prior = (trial->automatic >> 16) & 0xff;
     const unsigned terminal = (trial->automatic >> 8) & 0xff;
+
     const unsigned winner = trial->automatic & 0xff;
     const unsigned flags = trial->result & 0xff;
     const bool full = flags & ACCU_IPL3_MANUAL_FULL;
@@ -68,6 +72,7 @@ void accu_boot_current_test(struct accu_result *result)
         accu_exact(result, 1u << ACCU_IPL3_CURRENT_SLOTS, 0);
         return;
     }
+
     unsigned failed = 0;
     for (unsigned slot = 0; slot < ACCU_IPL3_CURRENT_SLOTS; ++slot) {
         const struct accu_ipl3_current_trial *const trial = &p->trials[slot];
@@ -116,6 +121,7 @@ void accu_boot_preclear_capture(void)
         const uint32_t base = probe_summary_addresses[i] & ~(PAGE_WORDS * sizeof(uint32_t) - 1);
         report->summaries[i].after_clear_or = cleared_window(base);
     }
+
     if (report->runtime_memory_size >= PROBE_EXPANSION_RDRAM)
         for (unsigned i = 0; i < EXPANSION_COUNT; ++i)
             report->expansion[i].after_clear_or =
@@ -136,6 +142,7 @@ void accu_boot_preclear_capture(void)
         saved_probe.cleared_control[0] || saved_probe.cleared_control[1];
     for (unsigned i = 0; i < PAGE_COUNT; ++i)
         failed |= saved_probe.pages[i].after_clear_or;
+
     for (unsigned i = 0; i < DONOR_COUNT; ++i)
         failed |= saved_probe.donor_cleared[i];
     for (unsigned i = 0; i < SUMMARY_COUNT; ++i)

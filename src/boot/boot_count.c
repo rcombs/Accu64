@@ -44,6 +44,7 @@ static void run_arm(struct count_arm *arm, bool reset)
     arm->after = C0_COUNT();
     arm->at_guard = C0_COUNT();
     arm->waited = arm->at_guard < DEADLINE;
+
     uint32_t now = arm->at_guard;
     /* A broken Count must not trap the suite in the deadline wait. */
     for (unsigned i = 0; now < DEADLINE && i < DEADLINE; ++i)
@@ -51,6 +52,10 @@ static void run_arm(struct count_arm *arm, bool reset)
     arm->released = now;
 }
 
+/* Both arms start above the deadline. Writing zero must force the wait, while
+ * retaining Count must pass straight through. Check the release value as well as
+ * which branch ran, then account for both intervals when restoring the caller's
+ * clock. */
 void accu_boot_count_test(struct accu_result *result)
 {
     const uint32_t status = C0_STATUS();
@@ -83,6 +88,7 @@ void accu_boot_count_test(struct accu_result *result)
     report.version = 1;
     report.failed = failed;
     report.deadline = DEADLINE;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_boot_probe_record(ACCU_BOOT_COUNT, failed, &report, sizeof report);
     accu_exact(result, failed, 0);

@@ -64,6 +64,7 @@ static struct entry capture_elf(void)
         .metadata = w[entry_flags_metadata],
     };
 }
+
 static _Alignas(64) uint32_t framebuffer[320 * 240 / 2] ACCU_BOOT_PACKET;
 static _Alignas(64) uint8_t pif_page[64] ACCU_BOOT_PACKET;
 static _Alignas(16) struct {
@@ -143,6 +144,7 @@ static void service_vi(struct observer *o, struct sample s)
     vi[CURRENT] = 0;
     sync_bus();
     const uint32_t after_ack = mi[0];
+
     if (!event)
         return;
     event->raw = (struct bracket){o->last_vi_clear, s.count.hi};
@@ -152,6 +154,7 @@ static void service_vi(struct observer *o, struct sample s)
     event->after_ack = after_ack;
     event->before = o->token;
     event->registered = o->registered;
+
     if (o->registered) {
         event->post.lo = now(o);
         if (o->token)
@@ -186,6 +189,7 @@ static void observe(struct observer *o)
         t->line_before = o->last;
         t->line_after = s;
     }
+
     if (!t->wrap_after.count.hi && from >= 516 && to <= 4) {
         t->wrap_before = o->last;
         t->wrap_after = s;
@@ -196,6 +200,7 @@ static void observe(struct observer *o)
         else
             o->last_vi_clear = s.count.lo;
     }
+
     if (s.mi & MI_SI) {
         if (o->si)
             service_si(o, s);
@@ -223,6 +228,7 @@ static bool transfer(struct observer *o, struct si_event *e, unsigned reg)
     si[reg] = 0x1fc007c0;
     sync_bus();
     e->issue.hi = now(o);
+
     while (o->si && now(o) - e->issue.lo < SI_LIMIT)
         observe(o);
     return !o->si && !(e->after_ack & MI_SI);
@@ -237,6 +243,7 @@ static bool read_controllers(struct observer *o, struct read *r)
         page[at] = 1;
         page[at + 1] = 4;
         page[at + 2] = 1;
+
         for (unsigned i = 3; i < 7; ++i)
             page[at + i] = 0xa0 + at + i;
     }
@@ -248,6 +255,7 @@ static bool read_controllers(struct observer *o, struct read *r)
     if (!transfer(o, &r->wr, 4) || !transfer(o, &r->rd, 1))
         return false;
     r->complete = snapshot(o);
+
     for (unsigned i = 0; i < sizeof r->packet; ++i)
         r->packet[i] = page[i];
     for (unsigned port = 0; port < 4; ++port)
@@ -333,6 +341,7 @@ static void capture_cadence(struct observer *o, unsigned goal)
     for (unsigned i = 2; i < PHASE_ANCHORS && poll_fields[i] < goal; ++i) {
         struct phase_anchor *const anchor = &phase.anchor[i];
         anchor->field = poll_fields[i];
+
         if (!wait_field(anchor->field) || !read_controllers(o, &anchor->transfer)) {
             phase.failed = BAD_SI;
             break;
@@ -352,6 +361,7 @@ static void capture_cadence(struct observer *o, unsigned goal)
                 previous = current;
             }
         }
+
         if (!phase.tail_wrap.hi)
             phase.failed = BAD_PHASE;
     }
@@ -369,6 +379,7 @@ static void run(struct trial *t, unsigned arm, unsigned cadence_fields)
     vi[CONTROL] = 0;
     vi[CURRENT] = 0;
     si[6] = 0;
+
     for (unsigned i = 1; i < FIELDS; ++i)
         if (i != CURRENT)
             vi[i] = report.config[i];
@@ -411,6 +422,7 @@ static void run(struct trial *t, unsigned arm, unsigned cadence_fields)
         t->failed = BAD_SI;
         return;
     }
+
     if (!t->line_after.count.hi || !t->wrap_after.count.hi)
         t->failed = BAD_PHASE;
     if (cadence_fields && !t->failed)
@@ -446,6 +458,7 @@ static void restore_devices(const struct retrace_devices *state)
         restore_mask |= (state->mask & (1u << i) ? 2u : 1u) << (2 * i);
     mi[1] = restore_mask;
     sync_bus();
+
     C0_WRITE_STATUS(state->cpu);
 }
 
@@ -465,6 +478,9 @@ static void restore_full(void)
     restore_devices(&full_saved);
 }
 
+/* The full cadence run temporarily owns VI. Collect counter transitions before
+ * restoring display state so delays introduced by the menu cannot enter the field
+ * measurements. */
 void accu_vi_cadence_full(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -475,6 +491,7 @@ void accu_vi_cadence_full(struct accu_result *result)
     accu_on_cleanup(restore_full);
     memset(&phase, 0, sizeof phase);
     prepare_phase(PHASE_FULL_VERSION);
+
     struct trial trial = {0};
     run(&trial, 0, PHASE_FULL_FIELDS);
     phase.failed |= trial.failed;
@@ -495,6 +512,7 @@ void accu_boot_retrace_capture(void)
         return;
     }
     prepare_phase(PHASE_SHORT_VERSION);
+
     struct retrace_devices inherited;
     save_devices(&inherited);
     report.tv = get_tv_type();
@@ -520,6 +538,7 @@ void accu_boot_retrace_capture(void)
     }
     restore_devices(&inherited);
     report.ready = 1;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_boot_probe_record(ACCU_BOOT_RETRACE_SI, report.failed, &report, sizeof report);
     phase.failed |= report.trials[0].failed;

@@ -3,6 +3,9 @@
 
 #include <rdk.h>
 
+/* A base-memory console has no expansion regions to compare. On an 8 MiB console
+ * use uncached accesses and complementary address patterns so every bit is
+ * checked in both states. */
 static void expansion_regions(struct accu_result *r)
 {
     const unsigned size = get_memory_size();
@@ -45,6 +48,7 @@ static void expansion_regions(struct accu_result *r)
             }
         }
     }
+
     const unsigned first = ACCU_EXPANSION_BASE >> 20;
     const unsigned last = (ACCU_EXPANSION_FIXTURE_END - 1) >> 20;
     accu_observe(r, ((1u << (last - first + 1)) - 1) << first);

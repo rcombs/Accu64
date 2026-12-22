@@ -253,6 +253,9 @@ static bool metadata_available(struct accu_result *result)
     return true;
 }
 
+/* Compare what the loader left for the program with what the runtime reports.
+ * Reading both values after initialization would lose the handoff this row is
+ * meant to check. */
 static void test_memsize_handoff(struct accu_result *result)
 {
     if (metadata_available(result))
@@ -338,6 +341,7 @@ static void test_boot_tlb_zero(struct accu_result *result)
         accu_observe(result, misses);
         return;
     }
+
     const unsigned asid = probe->initial.entry.hi_lower & 0xff;
     const unsigned matches = boot_tlb_zero_matches(probe, asid) | boot_tlb_zero_matches(probe, 0);
     accu_exact(result, (matches ? 4u : 0u) | misses, 3);
