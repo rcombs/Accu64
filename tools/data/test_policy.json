@@ -1551,6 +1551,9 @@
     {"id": 2541, "name": "rsp.dma-refresh-packet-visibility", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2542, "name": "rsp.imem-mixed-tail (Count)", "flags": 1, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2543, "name": "cpu.posted-before-cold-or-resident-successor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2600, "name": "rdp.texture.format-and-palette", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2600, "name": "rdp.texture.format-and-palette", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2610, "name": "rdp.texture.coordinates", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2611, "name": "rdp.texture.filters", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2612, "name": "rdp.texture.filter-edges", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

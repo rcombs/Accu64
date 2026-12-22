@@ -1692,3 +1692,6 @@ ID | Test | Run | Registration
 ID | Test | Run | Registration
 ---:|---|---|---
 2600 | rdp.texture.format-and-palette | [`test`](../src/rdp/rdp_texture_formats.c#L135) | [`rdp_texture_formats.c`](../src/rdp/rdp_texture_formats.c#L165)
+2610 | rdp.texture.coordinates | [`transforms`](../src/rdp/rdp_texture_coordinates.c#L132) → [`run`](../src/rdp/rdp_texture_coordinates.c#L107) | [`rdp_texture_coordinates.c`](../src/rdp/rdp_texture_coordinates.c#L136)
+2611 | rdp.texture.filters | [`filters`](../src/rdp/rdp_texture_coordinates.c#L133) → [`run`](../src/rdp/rdp_texture_coordinates.c#L107) | [`rdp_texture_coordinates.c`](../src/rdp/rdp_texture_coordinates.c#L137)
+2612 | rdp.texture.filter-edges | [`edges`](../src/rdp/rdp_texture_coordinates.c#L134) → [`run`](../src/rdp/rdp_texture_coordinates.c#L107) | [`rdp_texture_coordinates.c`](../src/rdp/rdp_texture_coordinates.c#L138)
