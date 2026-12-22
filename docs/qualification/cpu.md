@@ -4354,6 +4354,53 @@ The addressed handoff SHA-256 is
 The raw visits and per-quartet comparisons are indexed under
 `Accu64Validation/runs/b55e4ca8cac49292bff4b4167b1c4200702184689e0c10647e60be08764aa479/`.
 
+### Guarded near-placement train sweep
+
+Two reciprocal direct SC64 cold boots passed all 480 visits each,
+using #2414 arguments 3 and 4. All 84 full-train opening quartets
+per boot overlapped in beam age. Every corresponding quartet also
+overlapped across boots with the same six-phase DPC-relative label
+and the same before/after RI bank pattern in all four arms.
+
+| Cut | Passing-minus-empty collision penalty, Count | Collision close from line, Count |
+| --- | ---: | ---: |
+| 7 pairs | 0 | −54…−8 |
+| 8 pairs | −39…+68 | +5…+115 |
+| 16 pairs crossing | +6…+39 | +452…+581 |
+| 16 pairs late | 0 | +1665…+1700 |
+
+At the eight-pair cut, visit 0 and phase 2 measured +20 and
+−39 Count (+41 and −77 CPU clocks). The four arms share an
+opening bracket of −429…−406 Count across the two boots. The
+RI endpoint pattern also matches. This establishes a sign change
+at a fixed DPC-relative phase. The beam bracket and RI endpoint
+reads still leave the individual refresh and VI requests unresolved.
+The full train stayed positive over the tested openings. Its sign
+remains observational in the ROM.
+
+On the same forward ROM, Mupen `0c6848a5` measured −3 Count at the
+16-pair 2528-Count gate, visit 1 and phase 3. Hardware measured
++38 and +21 Count in the corresponding reciprocal visits.
+The opening brackets overlap from −433…−420 and −432…−418
+Count, respectively. The observed RI bank patterns differ
+between Mupen and hardware. Mupen `5c37f3e0` stayed positive
+on the forward full-train sweep. Both Mupen stacks pass the scope's
+functional, warm and late controls.
+
+On the same candidate, Default #2414 passed in 162.076 ms from
+USB RUN to test end. The warm Default repeat, the original far
+sweeps and #1513 argument 2 also passed.
+
+| Cold console scope | ROM SHA-256 | Raw packet SHA-256 |
+| --- | --- | --- |
+| Argument 3 | `6ba193ae61dc2415f58ca7bcba651a733a457c1f4214f8b72b5e7952b1785780` | `6d346560821c24cfae9f2ff4914aa4a45a3bc9fbc332b63e4b94c675b2611e92` |
+| Argument 4 | `3b92fcd5b2c834503ba99e54c4dc86177d0dbad8ef6c2107c4c9614b9e7f488e` | `f91dabe885163820ce680ab1e28fdfb26a0e4c413d66a12c6ed006b252c01fb3` |
+
+The addressed handoff SHA-256 is
+`2c76eb074cff75bd1374f2e23679f955ef37236eedbc14a7e9a9fc52c58a62b7`.
+The scoped ROMs, raw packets, decoder and comparison are indexed under
+`Accu64Validation/runs/6ba193ae61dc2415f58ca7bcba651a733a457c1f4214f8b72b5e7952b1785780/`.
+
 ## IVP1 I-cache victim and last RDRAM page
 
 The [#2420 worker](../cpu.md#i-cache-victim-identity-and-last-rdram-read)
