@@ -96,6 +96,7 @@ static bool video(void)
     for (unsigned i = 1; i < sizeof setup / sizeof *setup; ++i)
         if (i != 4)
             vi[i] = setup[i];
+
     if (!accu_vi_start_scanout(VI_CONTROL, 0, EMPTY))
         return false;
     vi[3] = VCS_COMPARE;
@@ -141,6 +142,7 @@ static unsigned inspect(const struct row *r)
         ((r->before_mi ^ r->after_mi) & ~MI_VI) ||
         ((r->after_vi & 0x3fe) != VCS_COMPARE && (r->after_vi & 0x3fe) != VCS_COMPARE + 2))
         flags |= BAD_IRQ;
+
     const bool positive = (s->sample.first.value & s->mask) == s->expected;
     if (!check_read(&s->sample.first) || s->positive != positive ||
         s->sample.first.lo - s->gate >= VCS_POLL_BUDGET)
@@ -174,6 +176,7 @@ static void visit(struct row *r, void (*sample)(struct live *, unsigned, uintptr
     LIVE.single = r->arm == SHOT;
     sample(&LIVE, r->age, addresses[r->arm]);
     r->time = LIVE;
+
     if (LIVE.complete)
         while ((int32_t)(TICKS_READ() - (LIVE.gate + VCS_POLL_BUDGET)) < 0) {}
     r->after_mi = *pending;
@@ -205,6 +208,9 @@ static void include(struct window *w, int32_t lo, int32_t hi)
         w->hi = hi;
 }
 
+/* CURRENT describes the beam when the register was sampled. Cause describes
+ * interrupt visibility at a separate instant. Test whether one transition time
+ * can account for both. */
 static bool fit_at(const struct packet *p, unsigned period, unsigned fraction, struct window w[FITS])
 {
     for (unsigned i = 0; i < FITS; ++i)
@@ -236,6 +242,7 @@ static bool fit_at(const struct packet *p, unsigned period, unsigned fraction, s
                       (int32_t)(s->sample.first.hi - base) + 1);
         }
     }
+
     for (unsigned i = 0; i < FITS; ++i)
         if (w[i].lo == INT32_MIN || w[i].hi == INT32_MAX || w[i].lo > w[i].hi)
             return false;
@@ -251,6 +258,7 @@ static void score(struct accu_result *result, const struct packet *p)
         const struct window d = duration[r->arm];
         (void)accu_timing_in_range(first->hi - first->lo, d.lo, d.hi);
     }
+
     struct window offsets[MODES * ENDPOINTS];
     for (unsigned i = 0; i < MODES * ENDPOINTS; ++i)
         offsets[i] = (struct window){INT32_MAX, INT32_MIN};
@@ -266,6 +274,7 @@ static void score(struct accu_result *result, const struct packet *p)
     const unsigned first_fraction = (early % fields) * 256 / fields;
     const unsigned last_fraction = ((late - period * fields) * 256 + fields - 1) / fields;
     unsigned compatible = 0;
+
     for (unsigned phase = first_fraction; phase <= last_fraction; ++phase) {
         struct window w[FITS];
         if (!fit_at(p, period, phase, w))
@@ -275,6 +284,7 @@ static void score(struct accu_result *result, const struct packet *p)
         for (unsigned i = 0; i < MODES * ENDPOINTS; ++i)
             include(&offsets[i], w[i].lo - cause_open.hi, w[i].hi - cause_open.lo);
     }
+
     if (!compatible) {
         accu_exact(result, BAD_FIT, 0);
         return;
@@ -285,6 +295,7 @@ static void score(struct accu_result *result, const struct packet *p)
     (void)accu_timing_overlaps(current_open.lo, current_open.hi, -10, -3);
     (void)accu_timing_overlaps(current_close.lo, current_close.hi, 3, 10);
     (void)accu_timing_overlaps(mi_open.lo, mi_open.hi, -8, -3);
+
     if (p->version == 1) {
         const struct window shot_open = offsets[SHOT * ENDPOINTS + OPEN];
         (void)accu_timing_overlaps(shot_open.lo, shot_open.hi, -8, -2);
@@ -302,6 +313,7 @@ static void finish(struct accu_result *result)
         if (!p->flags && p->completed == p->expected)
             score(result, p);
     }
+
     accu_probe_capture(p->version == 2 ? SHORT_ID : ID, p,
                        offsetof(struct packet, rows) + p->completed * sizeof(struct row));
 }
@@ -327,6 +339,7 @@ static void run_scope(struct accu_result *result, bool compact)
     p->vertical = NTSC_V;
     p->leap = (NTSC_H << 16) | NTSC_H;
     p->control = VI_CONTROL;
+
     const uint32_t start = TICKS_READ();
     if (!quiet()) {
         accu_exact(result, BAD_SETUP, 0);
@@ -348,6 +361,7 @@ static void run_scope(struct accu_result *result, bool compact)
     *mask = 0x80;
     ack_vi();
     p->mask_live = *mask;
+
     if (p->mask_live != MI_VI || (p->status_live & INTERRUPT_MASK)) {
         p->flags |= BAD_SETUP;
         return;
@@ -357,6 +371,7 @@ static void run_scope(struct accu_result *result, bool compact)
     unsigned old_arm = MODES;
     const unsigned fields = compact ? SHORT_ROWS / MODES : POLL_FIELDS;
     const unsigned passes = compact ? 1 : PASSES;
+
     const unsigned shots = compact ? fields : SHOT_FIELDS;
     uint32_t last_anchor = 0;
     for (unsigned pass = 0; pass < passes; ++pass)
@@ -417,6 +432,7 @@ static void run(struct accu_result *result)
     else
         run_scope(result, false);
 }
+
 static void compact(struct accu_result *result) { run_scope(result, true); }
 
 ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {

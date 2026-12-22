@@ -103,6 +103,7 @@ static AIP_CODE bool aip_prime(struct aip_row *r)
     if (queued || pending) {
         ai[AI_ADDRESS] = aip.pcm;
         ai[AI_LEN] = AIE_PCM_BYTES;
+
         const uint32_t start = TICKS_READ();
         while (!(*mi & MI_AI))
             if (TICKS_READ() - start > 4096)
@@ -112,6 +113,7 @@ static AIP_CODE bool aip_prime(struct aip_row *r)
             __asm__ volatile("sync" ::: "memory");
         }
     }
+
     if (!pending)
         ai[AI_ADDRESS] = aip.pcm + AIE_SECOND - AIE_FIRST;
     r->pre_mask = *mask & 0x3f;
@@ -162,6 +164,7 @@ static AIP_CODE bool aip_visit(uint32_t cpu_masked, unsigned mode, unsigned tap,
         void (*const run)(struct aip_sample *, uint32_t, uint32_t, uint32_t) = (void *)aip.code;
         run(&aip_live.sample, mode == AIP_PENDING ? 0x20 : AIE_PCM_BYTES, cpu_masked | delivery, cpu_masked);
         r->sample = aip_live.sample;
+
         memcpy(r->ri, aip_live.ri, sizeof r->ri);
         const uint32_t age = r->sample.exception.pre - r->ri[1];
         if ((!r->ri[0] && !r->ri[1]) || r->ri[1] - r->ri[0] > 128 ||
@@ -177,6 +180,7 @@ static AIP_CODE bool aip_visit(uint32_t cpu_masked, unsigned mode, unsigned tap,
         r->ack_mi = *mi;
         aip_check(r);
     }
+
     if (!accu_overlap_ai_drain())
         r->flags |= AIE_BAD_DRAIN;
     aip.flags |= r->flags;
@@ -244,6 +248,9 @@ static AIP_CODE unsigned aip_observation_errors(const struct aip_row *r)
     return flags;
 }
 
+/* Follow admission from AI_LEN to the CPU interrupt input and back through
+ * acknowledgement. The raw MI bit identifies the source. Cause.IP2 tells us when
+ * that source became visible to the CPU. */
 static AIP_CODE void aip_grade_row(struct accu_result *result, const struct aip_row *r)
 {
     const struct aie_sample *const s = &r->sample.exception;
@@ -263,6 +270,7 @@ static AIP_CODE void aip_grade_row(struct accu_result *result, const struct aip_
                 accu_timing_check(result, r->sample.tap_open - s->pre, 0, pending ? 9 : 13);
         }
     }
+
     const bool ack_pending = r->post_cause & CPU_IP2;
     const int32_t clear = r->ack.clear - r->ack.offer_lo;
     if (ack_pending && (r->ack.first_cause & CPU_IP2)) {
@@ -278,6 +286,7 @@ static AIP_CODE void aip_grade_row(struct accu_result *result, const struct aip_
     if (r->delivery) {
         const bool pending = r->mode == AIP_PENDING;
         accu_timing_check(result, s->entry - s->pre, pending ? 8 : 13, pending ? 11 : 16);
+
         accu_timing_check(result, s->resume - s->entry, 36, 39);
     }
 }
@@ -294,6 +303,7 @@ static AIP_CODE void aip_grade(struct accu_result *result)
             r->flags |= aip_observation_errors(r);
             aip.flags |= r->flags;
         }
+
     accu_exact(result, aip.flags, 0);
     if (aip.flags)
         return;
@@ -305,6 +315,7 @@ static AIP_CODE void aip_grade(struct accu_result *result)
             entry[i >= aip.complete / 2][r->mode == AIP_PENDING] =
                 r->sample.exception.entry - r->sample.exception.pre;
     }
+
     for (unsigned order = 0; order < 2; ++order)
         accu_timing_check(result, entry[order][0] - entry[order][1], 3, 7);
     accu_timing_finish(result);
@@ -334,6 +345,7 @@ AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
     aip.saved_status = C0_STATUS();
     aip.saved_mask = *mask & 0x3f;
     aip.row_words = sizeof(struct aip_row) / 4;
+
     const uint32_t original = 0x08000000u | (((uintptr_t)inthandler >> 2) & 0x03ffffffu);
     if ((aip.vi & 3u) || (aip.saved_status & 0x0040001eu) || vector[0] != original || vector[1]) {
         aip.flags = AIE_BAD_SETUP;
@@ -348,6 +360,7 @@ AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
                          : "=r"(saved.epc), "=r"(saved.taglo), "=r"(saved.taghi));
         saved.armed = true;
         accu_on_cleanup(restore);
+
         const uint32_t cpu_masked = (saved.status & ~0xff07u) | CPU_IP2;
         status_write(cpu_masked);
         accu_install_code((void *)aip.code, accu_aie_image, AIE_CODE_BYTES);
@@ -376,5 +389,6 @@ AIP_CODE void accu_ai_admission_ip2(struct accu_result *result)
     aip.grade = *result;
     aip.elapsed = TICKS_READ() - start;
     aip.ready = 1;
+
     accu_probe_capture(AIP_ID, &aip, offsetof(struct aip_packet, rows) + aip.complete * sizeof(struct aip_row));
 }

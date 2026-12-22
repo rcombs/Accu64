@@ -44,6 +44,7 @@ static bool drain_ai(uint32_t timeout)
             idle_since = now;
         else if ((uint32_t)(now - idle_since) >= TICKS_FROM_MS(1))
             return true;
+
         if ((uint32_t)(now - start) >= timeout)
             return false;
     }
@@ -211,6 +212,7 @@ static void final_beat(struct accu_result *result, unsigned first, unsigned next
     ai[AI_BITRATE] = 15;
     ai[AI_CONTROL] = 1;
     queue(0, first);
+
     if (next)
         queue(16, next);
 
@@ -257,6 +259,7 @@ static void final_beat(struct accu_result *result, unsigned first, unsigned next
             return;
         }
     }
+
     accu_exact(result, failed | 1u << 4, 0);
 }
 
@@ -321,6 +324,7 @@ static bool sample_progress(unsigned length, unsigned submitted, struct ai_progr
         uint32_t after = ai[AI_STATUS] & (AI_BUSY | AI_FULL);
         if (before != after)
             continue;
+
         if (!(after & AI_BUSY) || !remaining || (remaining & 7) || remaining > length)
             return false;
         unsigned active = submitted - ((after & AI_FULL) != 0);
@@ -359,6 +363,7 @@ static uint32_t measure_dac(unsigned rate, unsigned length, uint32_t *period)
     ai[AI_BITRATE] = 22;
     ai[AI_STATUS] = 0;
     queue(0, length);
+
     if (refill) {
         queue(0, length);
         ++submitted;
@@ -369,6 +374,7 @@ static uint32_t measure_dac(unsigned rate, unsigned length, uint32_t *period)
     while ((uint32_t)(TICKS_READ() - first.count) < DAC_WINDOW_COUNT) {
         if (!refill)
             continue;
+
         const uint32_t status = ai[AI_STATUS];
         if (!(status & AI_FULL)) {
             /* FULL, rather than BUSY alone, grants another FIFO slot. Keep
@@ -389,6 +395,7 @@ static uint32_t measure_dac(unsigned rate, unsigned length, uint32_t *period)
     const uint32_t stereo_frames = (last.bytes - first.bytes) / 4;
     const uint32_t elapsed = last.count - first.count;
     uint64_t measured = ((uint64_t)elapsed << 16) / stereo_frames;
+
     if (measured > UINT32_MAX)
         return 8;
     *period = measured;
@@ -404,6 +411,7 @@ static void dac_observation(struct accu_result *result, unsigned rate, unsigned 
     use_reference_vi_clock();
     uint32_t period = 0;
     uint32_t failed = measure_dac(rate, length, &period);
+
     if (failed)
         accu_exact(result, failed, 0);
     else
@@ -421,6 +429,7 @@ static bool dac_len_edge(unsigned remaining, uint32_t *edge)
         const uint32_t before = TICKS_READ();
         const uint32_t len = ai[AI_LEN];
         const uint32_t after = TICKS_READ();
+
         if (len <= remaining) {
             if (!seen_before || len != remaining || after - lower > 256)
                 return false;
@@ -442,6 +451,7 @@ static uint32_t measure_dac_edges(unsigned rate, uint32_t *period)
     queue(0, EDGE_BUFFER_BYTES);
     struct ai_progress start, end;
     uint32_t first, last;
+
     if (!sample_progress(EDGE_BUFFER_BYTES, 1, &start) ||
         !dac_len_edge(EDGE_BUFFER_BYTES - EDGE_START_BYTES, &first) ||
         !dac_len_edge(EDGE_BUFFER_BYTES - EDGE_START_BYTES - EDGE_SPAN_BYTES, &last) ||
@@ -468,6 +478,7 @@ static void dac_absolute_short(struct accu_result *result)
     cleanup_time = TICKS_FROM_MS(100);
     prepare_silence(EDGE_BUFFER_BYTES + 0x2000);
     use_reference_vi_clock();
+
     uint32_t period = 0;
     const uint32_t failed = measure_dac_edges(1520, &period);
     if (failed || !drain_ai(cleanup_time)) {
@@ -497,6 +508,7 @@ static void dac_pair(struct accu_result *result, bool short_window)
     for (unsigned i = 0; i < 4; ++i) {
         const uint32_t failed = short_window ? measure_dac_edges(1519 + i, &periods[i])
                                              : measure_dac(1519 + i, PAIR_BYTES, &periods[i]);
+
         if (failed || !drain_ai(cleanup_time)) {
             accu_exact(result, 1u << i, 0);
             return;
@@ -507,6 +519,7 @@ static void dac_pair(struct accu_result *result, bool short_window)
     uint32_t failed = (unsigned)(pair_difference > Q16_ONE / 2) << 4;
     failed |= (unsigned)(a <= periods[0] || a - periods[0] < Q16_ONE) << 5;
     failed |= (unsigned)(periods[3] <= b || periods[3] - b < Q16_ONE) << 6;
+
     accu_exact(result, failed, 0);
 }
 
@@ -672,6 +685,7 @@ static bool measure_continuity(struct continuity_trial *r, tv_type_t tv)
     r->mask = *mi_mask;
     r->compare = C0_COMPARE();
     r->pre = continuity_read();
+
     if (!continuity_fifo(&r->pre, 0) || r->pre.length || (r->pre.mi & MI_AI) ||
         (r->cpu_status & 1u) || r->mask != MI_AI) {
         r->failed = CONTINUITY_SETUP;
@@ -714,6 +728,7 @@ static bool measure_continuity(struct continuity_trial *r, tv_type_t tv)
         const struct continuity_checkpoint *const c = &continuity_checkpoints[i];
         const bool compute = r->arm == CONTINUITY_CPU && i == CONTINUITY_GAP_END;
         continuity_wait(r->start, c->count, compute, &r->work);
+
         struct continuity_sample *const s = &r->sample[i];
         *s = continuity_read();
         const int32_t signed_len = (int32_t)s->length - (int32_t)c->expected_length[pal];
@@ -723,6 +738,7 @@ static bool measure_continuity(struct continuity_trial *r, tv_type_t tv)
             (!s->length || signed_len < -len_slack || signed_len > len_slack) :
             s->length != 0))
             r->failed |= CONTINUITY_LENGTH;
+
         if ((s->mi & MI_AI) != c->mi)
             r->failed |= CONTINUITY_IRQ;
         if ((uint32_t)(s->lo - r->start) < c->count || (uint32_t)(s->hi - r->start) > c->count + 512)
@@ -734,6 +750,7 @@ static bool measure_continuity(struct continuity_trial *r, tv_type_t tv)
     ai[AI_STATUS] = 0;
     __asm__ volatile("sync" ::: "memory");
     r->final_ack = continuity_read();
+
     if (r->final_ack.mi & MI_AI)
         r->failed |= CONTINUITY_IRQ;
     if (r->arm == CONTINUITY_ROLLOVER) {
@@ -747,6 +764,9 @@ static bool measure_continuity(struct continuity_trial *r, tv_type_t tv)
     return (r->failed & CONTINUITY_DRAIN) == 0;
 }
 
+/* Mask CPU interrupt delivery during playback. The FIFO still has to advance on
+ * its own. Track LEN and STATUS alongside the raw MI bit so an unserviced
+ * interrupt cannot be mistaken for a stalled descriptor. */
 static void ai_continuity(struct accu_result *result)
 {
     continuity_capture.count = 0;
@@ -756,6 +776,7 @@ static void ai_continuity(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
+
     uint32_t sr = C0_STATUS();
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
     if (!claim_ai(result))
@@ -780,6 +801,7 @@ static void ai_continuity(struct accu_result *result)
                     (!accu_timing_in_range(bytes, minimum, maximum)))
                     r->failed |= CONTINUITY_PROGRESS;
             }
+
         if (r->failed)
             failed |= r->failed | 1u << (8 + r->arm);
         const uint32_t functional = r->failed & ~(uint32_t)CONTINUITY_PROGRESS;
@@ -816,6 +838,7 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
              i, r->arm, r->failed, r->cpu_status, r->mask, r->work, r->offer_lo, r->offer_hi,
              r->compare, r->saved_count, r->restored_count);
         emit_continuity_sample(chunk, emit, i, "pre", 0, r->pre.lo, &r->pre, 0);
+
         if (r->failed & CONTINUITY_SETUP)
             continue;
         emit_continuity_sample(chunk, emit, i, "offer", 0, r->start, &r->offered, CONTINUITY_FIRST);
@@ -832,6 +855,7 @@ void accu_ai_continuity_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
                      i, continuity_pairs[pair][0], continuity_pairs[pair][1], bytes, minimum, maximum);
         }
     }
+
     for (unsigned i = 0; i < CONTINUITY_TRIALS && continuity_capture.count == CONTINUITY_TRIALS; i += CONTINUITY_ARMS) {
         const bool reverse = i != 0;
         const struct continuity_trial *const quiet = &continuity_capture.trials[reverse ? CONTINUITY_TRIALS - 1 : 0];

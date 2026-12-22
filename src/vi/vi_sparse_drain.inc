@@ -40,6 +40,7 @@ static bool vsd_install(unsigned variant, unsigned state, bool writes)
     const unsigned gap = variant >= VSD_CUTS ? vsd_gaps[(variant - VSD_CUTS) / 2] : 0;
     const bool read = vsd_reads(variant);
     const uint32_t *const tail = read ? vsd_read : vsd_cut;
+
     const unsigned tail_words = read ? vsd_read_end - tail : vsd_cut_end - tail;
     const unsigned bytes = (4 * (prefix + gap + tail_words) + 31) & ~31u;
     if (bytes > sizeof image)
@@ -50,6 +51,7 @@ static bool vsd_install(unsigned variant, unsigned state, bool writes)
     if (!writes)
         for (unsigned i = 0; i < stores; ++i)
             image[vwt_body - vwt_image + vwt_slots[i]] = 0;
+
     if (variant >= VSD_CUTS && state == VWT_REGISTER)
         image[vwt_feed - vwt_image] = 0;
     /* Extend the original sampler's I-cache fill to the copied return. */
@@ -80,6 +82,7 @@ static unsigned vsd_inspect(const struct vsd_row *r)
     if (vsd_half(c) > 1 || vsd_half(c + 3) > 1 || c[2] - c[0] != 4 || c[5] - c[3] != 3 ||
         (2 * (c[2] % 3) + vsd_half(c)) % 6 != r->phase || c[3] - c[2] > 1024)
         flags |= BAD_SAMPLE;
+
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < VWT_AGE || age > VWT_AGE + 96 || w->ri[2] != w->ri[5])
         flags |= VWT_BAD_RI;
@@ -90,6 +93,7 @@ static unsigned vsd_inspect(const struct vsd_row *r)
         flags |= BAD_IRQ;
     if (w->loaded != VWT_VERTICAL || w->echo != r->control)
         flags |= BAD_SAMPLE;
+
     for (unsigned i = 0; i < sizeof vwt_video / sizeof *vwt_video; ++i) {
         if (i == 4)
             continue;
@@ -121,6 +125,7 @@ static void vsd_visit(struct vsd_row *r)
     r->control = vi[0];
     r->origin = vi[1];
     r->flags = vsd_inspect(r);
+
     data_cache_hit_writeback_invalidate((void *)VWT_SINK, 16);
     const volatile uint32_t *const sink = UncachedAddr((void *)VWT_SINK);
     r->sink[0] = sink[0];
@@ -140,6 +145,7 @@ static bool vsd_match(const struct vsd_row *const rows[], unsigned count)
         const uint32_t a = w->stamp[2] - w->ri[1], b = w->stamp[2] - w->ri[0];
         if (a > lo)
             lo = a;
+
         if (b < hi)
             hi = b;
     }
@@ -162,6 +168,7 @@ static int vsd_phase_origin(const vsd_visit_cells cells)
         const int32_t cycles = vsd_clocks(b) - vsd_clocks(a);
         if (cycles != vsd_clocks(d) - vsd_clocks(c) || (cycles != 25 && cycles != 26))
             return -1;
+
         if (cycles == 26) {
             if (origin >= 0)
                 return -1;
@@ -185,6 +192,7 @@ static void vsd_score_cut(struct accu_result *result, struct vsd_packet *p,
         const struct vsd_row *const nop = cells[0][cut], *const stores = cells[1][cut];
         const struct vsd_row *const group[] = {nop, stores, cells[0][cut ? cut - 1 : 0],
                                               cells[1][cut ? cut - 1 : 0]};
+
         if (!vsd_match(group, cut ? 4 : 2))
             p->flags |= BAD_FIT;
         const int32_t scaffold = vwt_slots[4 + cut] + 2;
@@ -196,6 +204,9 @@ static void vsd_score_cut(struct accu_result *result, struct vsd_packet *p,
     }
 }
 
+/* Space the requests apart to allow outstanding work to drain. Compare the
+ * remaining cost at each spacing to locate where that work stops affecting the
+ * next request. */
 static void vsd_score_drains(struct accu_result *result, struct vsd_packet *p,
                              const struct vsd_row *const cells[VWT_MODES][VSD_ARMS], unsigned phase)
 {
@@ -237,6 +248,7 @@ static void vsd_score(struct accu_result *result, struct vsd_packet *p)
     accu_exact(result, 0, 0);
     for (unsigned visit = 0; visit < PASSES; ++visit) {
         const int origin = vsd_phase_origin(cells[visit]);
+
         if (origin < 0) {
             p->flags |= BAD_FIT;
             continue;
@@ -247,6 +259,7 @@ static void vsd_score(struct accu_result *result, struct vsd_packet *p)
             vsd_score_drains(result, p, cells[visit][phase], bus_phase);
         }
     }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -263,6 +276,7 @@ static void vsd_capture(struct accu_result *result)
         else
             vsd_score(result, p);
     }
+
     const size_t bytes = offsetof(struct vsd_packet, row) + p->complete * sizeof(struct vsd_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(p->id, p, bytes);
@@ -288,6 +302,7 @@ static void vsd_run(struct accu_result *result, unsigned id)
     p->issue = VWT_CODE + 4 * (vwt_read_open - vwt_image);
     p->age = VWT_AGE;
     accu_after_cleanup(vsd_capture);
+
     if (!quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE)) {
         p->flags = BAD_SETUP;
         return;
@@ -315,6 +330,7 @@ static void vsd_run(struct accu_result *result, unsigned id)
                 p->flags |= r->flags;
             }
         }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

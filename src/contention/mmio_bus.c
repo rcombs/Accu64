@@ -258,6 +258,7 @@ static void prepare_peer(struct row *r)
         sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR_BREAK |
                 SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_INTR;
         sp[0] = SP_DEST;
+
         const uint32_t target = addresses[r->target];
         if (peer == ALIAS)
             r->second_terminal = dmem[(target & 0xffcu) / 4];
@@ -294,6 +295,7 @@ static bool finish(struct row *r)
         if (!idle(pi + 4, 3))
             return false;
         r->terminal = pi_buffer()[0];
+
         const uint32_t status = pi[4];
         if ((status & 4) && r->target != CART)
             r->flags |= BAD_DATA;
@@ -316,6 +318,7 @@ static bool finish(struct row *r)
     } else if (rsp_peer(peer)) {
         if (!idle(sp + 4, SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL))
             return false;
+
         const uint32_t start = TICKS_READ();
         while (!(sp[4] & SP_STATUS_HALTED))
             if (TICKS_READ() - start > LIMIT)
@@ -362,6 +365,7 @@ static void grade(struct row *r)
         p->probe.hi - p->probe.lo > LIMIT || p->sample.lo - p->offer.lo < p->cut ||
         p->sample.hi - p->sample.lo > LIMIT || p->sample.lo - p->probe.hi > LIMIT)
         r->flags |= BAD_CLOCK;
+
     if (r->target == DRY && (p->probe.hi - p->probe.lo < 1 || p->probe.hi - p->probe.lo > 3))
         r->flags |= BAD_VALUE;
     if (!valid_value(r, r->target, p->value) ||
@@ -378,6 +382,7 @@ static bool trial(unsigned visit, unsigned peer, unsigned target, unsigned secon
     prepare_peer(r);
     struct row contender = {.peer = second};
     const bool paired = REPORT.mode == REQUESTERS;
+
     if (paired) {
         prepare_peer(&contender);
         if (contender.run.offer_addr) {
@@ -395,6 +400,7 @@ static bool trial(unsigned visit, unsigned peer, unsigned target, unsigned secon
     r->h_start = vi[9];
     WORK = r->run;
     void *const code = ACCU_SCRATCH(dcr_code);
+
     const uint32_t tap = paired && contender.run.offer_addr ? 0xaca20000u :
                          target == DRY ? 0x00a01025u : 0x8ca20000u;
     accu_install_code((uint32_t *)code + (accu_mbc_access - accu_mbc_image), &tap, sizeof tap);
@@ -413,6 +419,7 @@ static bool trial(unsigned visit, unsigned peer, unsigned target, unsigned secon
         ((void (*)(struct plan *, void *))code)(&WORK, code);
     }
     r->run = WORK;
+
     if (!finish(r))
         r->flags |= BAD_DRAIN;
     if (paired) {
@@ -423,6 +430,7 @@ static bool trial(unsigned visit, unsigned peer, unsigned target, unsigned secon
             r->expected = contender.expected;
         if (second == DP_COP0 && (peer == DP_MAPPED || peer == DP_XBUS) && contender.terminal == r->expected)
             contender.expected = r->expected;
+
         if (contender.flags || !terminal_matches(&contender))
             r->flags |= BAD_DATA;
     }
@@ -584,6 +592,7 @@ static void stage_port_worker(unsigned peer)
     dmem[PORT_RESULT / 4] = GUARD;
     dmem[PORT_RESULT / 4 + 1] = GUARD;
     dmem[PORT_RESULT / 4 + 2] = GUARD;
+
     if (port_dma(peer)) {
         const bool incoming = peer == PORT_DMA_IN;
         for (unsigned i = 0; i < PORT_BYTES / 4; ++i) {
@@ -618,6 +627,7 @@ static bool port_trial(unsigned visit, unsigned peer, unsigned target, unsigned 
     r->h_start = vi[9];
     r->ri_before = ri[4];
     WORK = r->run;
+
     const uint32_t tap = target == DRY ? 0x00a01025u : store ? 0xaca20000u : 0x8ca20000u;
     accu_install_code(port_code() + (accu_mbc_access - accu_mbc_image), &tap, sizeof tap);
     ((void (*)(struct plan *, void *))port_code())(&WORK, port_code());
@@ -629,6 +639,7 @@ static bool port_trial(unsigned visit, unsigned peer, unsigned target, unsigned 
             REPORT.flags |= r->flags;
             return false;
         }
+
     if (!idle(sp + 4, SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)) {
         r->flags = BAD_DRAIN;
         REPORT.flags |= r->flags;
@@ -638,6 +649,7 @@ static bool port_trial(unsigned visit, unsigned peer, unsigned target, unsigned 
     const uint32_t busy = dmem[PORT_RESULT / 4 + 1];
     const uint32_t cursor = dmem[PORT_RESULT / 4 + 2];
     r->second_terminal = (cursor << 1) | (busy & 1);
+
     const uint32_t tag = port_dma(peer) ? source_word((word - SP_DEST) / 4) : SEED;
     r->expected = peer == PORT_ALU ? NEW_TAG : tag;
     if (!(sp[4] & SP_STATUS_BROKE) || !(*mi_interrupt & 1u) || busy > 1)
@@ -666,6 +678,7 @@ static bool port_trial(unsigned visit, unsigned peer, unsigned target, unsigned 
         const bool incoming = peer == PORT_DMA_IN;
         const uint32_t source = REPORT.sp_source + (incoming ? 0 : PORT_DMA_OUTPUT);
         volatile const uint32_t *const result = incoming ? dmem + SP_DEST / 4 : BUFFER + PORT_DMA_OUTPUT / 4;
+
         for (unsigned i = 0; i < PORT_BYTES / 4; ++i)
             if (result[i] != source_word(i))
                 r->flags |= BAD_DATA;
@@ -676,6 +689,7 @@ static bool port_trial(unsigned visit, unsigned peer, unsigned target, unsigned 
     *sp_status = SP_WSTATUS_CLEAR_INTR;
     dma_barrier();
     r->ri_after = ri[4];
+
     if (r->run.probe.lo - r->run.offer.lo < age || r->run.probe.hi - r->run.probe.lo > LIMIT ||
         r->run.sample.lo - r->run.offer.lo < r->run.cut)
         r->flags |= BAD_CLOCK;
@@ -718,6 +732,9 @@ static bool run_sp_ports(bool compact)
     return true;
 }
 
+/* Read pairs exercise the path from one device to another. Keep the individual
+ * values alongside the elapsed clocks. A stale reply can make the second access
+ * appear cheap. */
 static void score(struct accu_result *result)
 {
     /* Peer order reverses on the second pass. Pair only within a visit. */
@@ -772,6 +789,7 @@ static void mmio_bus(struct accu_result *result)
         accu_skip(result, get_tv_type() == TV_NTSC ? ACCU_SKIP_EXPANSION : ACCU_SKIP_TV_REGION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     if (!accu_overlap_ai_claim(result)) {
@@ -781,6 +799,7 @@ static void mmio_bus(struct accu_result *result)
     io_owned = false;
     accu_on_cleanup(restore);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     if (!idle(pi + 4, 3) || !idle(si + 6, 3) || (pi[4] & 4) || (pif[15] & 0xffu)) {
         accu_skip(result, ACCU_SKIP_BOOT_DEVICE_STATE);
         return;
@@ -791,6 +810,7 @@ static void mmio_bus(struct accu_result *result)
         sp_register_train(result, false);
         return;
     }
+
     if (mode == SP_FIRST_GRANT) {
         sp_first_grant(result);
         return;
@@ -803,6 +823,7 @@ static void mmio_bus(struct accu_result *result)
         sp_return(result, PhysicalAddr(BUFFER), false);
         return;
     }
+
     if (mode == PIF_SP_SCOPE || mode == PIF_SP_RD64B) {
         pif_sp(result, pif[0], PhysicalAddr(BUFFER), mode == PIF_SP_RD64B);
         return;
@@ -817,6 +838,7 @@ static void mmio_bus(struct accu_result *result)
     REPORT.video = vi[0];
     REPORT.h = vi[9];
     REPORT.v = vi[10];
+
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_commands), ACCU_dcr_commands_BYTES);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
     for (unsigned i = 0; i < DMA_BYTES / 4; ++i)
@@ -826,6 +848,7 @@ static void mmio_bus(struct accu_result *result)
     *(volatile uint32_t *)(uintptr_t)addresses[RAM] = GUARD;
     dmem[0x108 / 4] = SEED;
     imem[0x800 / 4] = SEED;
+
     for (unsigned i = 0; i < COMMAND_BYTES / 4; ++i) {
         const uint32_t word = i == COMMAND_BYTES / 4 - 2 ? 0xe9000000u : 0;
         commands[i] = dmem[XBUS_START / 4 + i] = word;
@@ -841,6 +864,7 @@ static void mmio_bus(struct accu_result *result)
         goto export;
     }
     accu_install_code(ACCU_SCRATCH(dcr_code), accu_mbc_image, (accu_mbc_image_end - accu_mbc_image) * 4);
+
     const bool complete = mode == SP_PORTS ? run_sp_ports(false) : mode == ORDERED ? run_ordered() :
                           mode == REQUESTERS ? run_requesters() : run_matrix(mode) && (mode || run_sp_ports(true));
     if (!complete)
@@ -850,6 +874,7 @@ export:
     data_cache_hit_writeback(&REPORT, bytes);
     accu_probe_capture(ID, &REPORT, bytes);
     accu_exact(result, REPORT.flags, 0);
+
     if (!REPORT.flags) {
         score(result);
         if (!mode) {

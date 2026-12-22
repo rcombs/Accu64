@@ -174,6 +174,7 @@ static void restore_vi_rollover(void)
                 vi[i] = trace->saved_vi[i];
         vi[CONTROL] = trace->saved_vi[CONTROL];
     }
+
     uint32_t command = 0;
     for (unsigned bit = 0; bit < 6; ++bit)
         command |= (trace->saved_mask & (1u << bit) ? 2u : 1u) << (2 * bit);
@@ -281,6 +282,7 @@ static bool arm(struct vi_arm *t, bool active, bool ntsc)
     barrier();
     t->start = vi_count();
     accu_vi_rollover_ai_start();
+
     if (active)
         accu_vi_rollover_rsp_run(true);
     /* Let the active RSP publish its first DMEM decrement before reading it. */
@@ -297,6 +299,7 @@ static bool arm(struct vi_arm *t, bool active, bool ntsc)
         const unsigned seen = watch(&cut, deadline, wanted);
         if (!seen)
             break;
+
         if (seen & VI_ROLLOVER_WRAP) {
             t->clock = cut;
             t->wrapped = 1;
@@ -323,6 +326,7 @@ static bool arm(struct vi_arm *t, bool active, bool ntsc)
         vi[CURRENT] = 0;
         barrier();
         t->ack[i] = beam();
+
         if (t->ack[i].mi & MI_VI)
             t->failed |= BAD_ACK;
         if (!t->wrapped && t->ack[i].hi < cut.now.hi) {
@@ -354,6 +358,7 @@ static bool arm(struct vi_arm *t, bool active, bool ntsc)
                 !field_phase(t->irq[i + 1], t->field[i], ntsc))
                 t->failed |= BAD_IRQ;
         }
+
         const uint32_t wrap = 0u - t->start;
         const bool surrounds_wrap = t->wrapped && t->irq[0].now.hi - t->start < wrap &&
                                     wrap < t->irq[IRQS - 1].before.lo - t->start;
@@ -408,6 +413,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
     audio[3] = 0;
     barrier();
     r->admission_ack = beam();
+
     if ((r->admission.mi & (MI_AI | MI_VI)) != MI_AI || (r->admission_ack.mi & (MI_AI | MI_VI)))
         r->failed |= BAD_ACK;
 
@@ -428,6 +434,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
     unsigned seen = watch(&cut, gate, requested);
     if (seen & VI_ROLLOVER_AI_IRQ)
         r->ai = cut;
+
     if (seen & VI_ROLLOVER_LINE_IRQ)
         r->vi = cut;
     if (seen) {
@@ -437,6 +444,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
         if (second & VI_ROLLOVER_LINE_IRQ)
             r->vi = cut;
         seen |= second;
+
         if (second)
             watch(&cut, gate, 0);
     }
@@ -457,6 +465,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
             r->vi = cut;
         seen |= next;
     }
+
     if (enabled && seen == requested)
         while (!promotion_log.seen && (int32_t)(vi_count() - deadline) < 0) {}
     const bool saw_ai = (seen & VI_ROLLOVER_AI_IRQ) != 0;
@@ -472,6 +481,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
         !saw_ai || (r->ai.before.mi & MI_AI) || !stable_audio(&r->before, true) ||
         !stable_audio(&r->promoted, false) || queued_bytes(&r->promoted) >= queued_bytes(&r->before))
         r->failed |= BAD_AI;
+
     if (!saw_vi || (r->vi.before.mi & MI_VI) || line(r->vi.now.current) < PROMOTION_LINE - 2 ||
         line(r->vi.now.after) > PROMOTION_LINE + 2)
         r->failed |= BAD_BEAM;
@@ -485,6 +495,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
                     (int32_t)(r->handler.count - r->ai.before.lo) < 0 ||
                     (int32_t)(r->handler.count - r->ai.now.hi) > HANDLER_WINDOW) : r->handler.seen != 0))
         r->failed |= BAD_CLOCK;
+
     if ((r->held.mi & (MI_AI | MI_VI)) != (MI_AI | MI_VI))
         r->failed |= BAD_ACK;
     audio[3] = 0;
@@ -511,6 +522,7 @@ static bool run_promotion(struct promotion_trial *r, bool enabled, uint32_t sr)
     vi[CURRENT] = 0;
     barrier();
     r->next_ack = beam();
+
     if (r->next_ack.mi & (MI_AI | MI_VI))
         r->failed |= BAD_ACK;
     if (!stable_audio(&r->later, false) || r->later.len >= r->promoted.len)
@@ -551,6 +563,8 @@ static uint32_t promotion_pair(void)
     return flags | (trace->vector_after != trace->vector_before ? BAD_SETUP : 0);
 }
 
+/* Count wraps during the workload. Durations use differences across the wrap,
+ * since the smaller raw timestamp may be the later observation. */
 void accu_vi_rollover(struct accu_result *result)
 {
     static __typeof__(*trace) layout ACCU_TRACE_LAYOUT;
@@ -561,6 +575,7 @@ void accu_vi_rollover(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
+
     const bool ntsc = get_tv_type() == TV_NTSC;
     field_budget = TICKS_FROM_MS(24);
     arm_budget = TICKS_FROM_MS(62);
@@ -576,6 +591,7 @@ void accu_vi_rollover(struct accu_result *result)
     if (!accu_vi_rollover_ai_claim(result) || !accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_vi_rollover);
+
     if (!accu_vi_rollover_rsp_prepare(SP_ITERATIONS)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -610,6 +626,7 @@ void accu_vi_rollover(struct accu_result *result)
         ++trace->valid;
         const bool complete = arm(&trace->arm[i], i == ACTIVE, ntsc);
         flags |= trace->arm[i].failed << (8 * i);
+
         if (!complete)
             break;
     }
@@ -670,6 +687,7 @@ static void emit_promotion(struct text_chunk *chunk, rdp_vi_text_line emit)
              i, r->enabled, r->start, r->failed, r->armed_lo, r->armed_hi, r->status, r->status_after,
              r->mask, r->mask_after);
         const struct edge *const edges[] = {&r->launch, &r->ai, &r->vi, &r->next_vi};
+
         for (unsigned j = 0; j < sizeof edges / sizeof *edges; ++j) {
             emit_promotion_point(chunk, emit, i, j, 0, &edges[j]->before);
             emit_promotion_point(chunk, emit, i, j, 1, &edges[j]->now);
@@ -680,6 +698,7 @@ static void emit_promotion(struct text_chunk *chunk, rdp_vi_text_line emit)
         };
         for (unsigned j = 0; j < sizeof points / sizeof *points; ++j)
             emit_promotion_point(chunk, emit, i, 4 + j, 0, points[j]);
+
         const struct activity *const work[] = {&r->before, &r->promoted, &r->later};
         for (unsigned j = 0; j < sizeof work / sizeof *work; ++j) {
             const struct activity *const a = work[j];
@@ -689,6 +708,7 @@ static void emit_promotion(struct text_chunk *chunk, rdp_vi_text_line emit)
         const volatile struct irq_entry *const h = &r->handler;
         emit(chunk, "ACCU64/1 VIPROMHANDLER %u %lu %08lx %02lx %03lx %08lx %08lx\n",
              i, h->seen, h->count, h->mi, h->current, h->cause, h->epc);
+
         if (r->ai.now.hi && r->vi.now.hi) {
             emit(chunk, "ACCU64/1 VIPROMDELTA %u %+ld %+ld %+ld %+ld\n", i,
                  lower(r->vi, r->ai), upper(r->vi, r->ai),
@@ -709,6 +729,7 @@ void accu_vi_rollover_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
         emit(chunk, "ACCU64/1 VIROLLARM %u %08lx %lx %lu %lu %lu %lu\n",
              i, t->start, t->failed, t->fields, t->interrupts, t->wrapped, t->completed);
         emit_edge(chunk, emit, i, "launch", 0, &t->launch);
+
         if (t->wrapped)
             emit_edge(chunk, emit, i, "count", 0, &t->clock);
         for (unsigned j = 0; j < t->fields; ++j) {
@@ -725,6 +746,7 @@ void accu_vi_rollover_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
                      i, j, lower(t->irq[j], t->irq[j - 1]), upper(t->irq[j], t->irq[j - 1]));
             }
         }
+
         for (unsigned j = 0; j < t->interrupts && (j == 0 || j <= t->fields); ++j) {
             const struct edge *const field = j ? &t->field[j - 1] : &t->launch;
             emit(chunk, "ACCU64/1 VIROLLPERIOD %u phase %u %+ld %+ld\n",
@@ -739,6 +761,7 @@ void accu_vi_rollover_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
         }
     }
     emit_promotion(chunk, emit);
+
     if (trace->valid != ARMS)
         return;
     const struct vi_arm *const live = &trace->arm[ACTIVE];
@@ -751,6 +774,7 @@ void accu_vi_rollover_emit(struct text_chunk *chunk, rdp_vi_text_line emit)
                  lower(live->field[j], a) - upper(idle->field[j], b),
                  upper(live->field[j], a) - lower(idle->field[j], b));
         }
+
         for (unsigned j = 1; j < live->interrupts && j < idle->interrupts; ++j)
             emit(chunk, "ACCU64/1 VIROLLDELTA %u irq %u %+ld %+ld\n", i, j,
                  lower(live->irq[j], live->irq[j - 1]) - upper(idle->irq[j], idle->irq[j - 1]),

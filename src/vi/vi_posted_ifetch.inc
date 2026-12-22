@@ -109,6 +109,7 @@ static unsigned vif_inspect(const struct vif_row *r, uint32_t width, uint32_t co
         w->control != control || vi[2] != width || vi[9] || vi[10] != EMPTY ||
         w->beam[0] > 524 || w->beam[1] > 524 || ((w->beam[0] | w->beam[1]) & 1))
         bad |= BAD_SAMPLE;
+
     const uint32_t age = c[2] - w->ri[1];
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < VWT_AGE || age > VWT_AGE + 96 || w->ri[2] != w->ri[3])
@@ -146,6 +147,7 @@ static bool vif_match_arms(const struct vif_row *const *arms, unsigned count)
         const uint32_t age = w->stamp[2] - w->ri[1], oldest = w->stamp[2] - w->ri[0];
         if (lo < age)
             lo = age;
+
         if (hi > oldest)
             hi = oldest;
     }
@@ -183,6 +185,9 @@ static const struct vif_band vif_absolute[VIF_PLANS][2][VIF_WINDOWS] = {
     {{{27, 28}, {53, 53}, {86, 87}}, {{106, 107}, {25, 25}, {137, 138}}},
 };
 
+/* Compare the refill cost with and without the posted write under both video
+ * conditions. Four measurements separate the interaction from the cost of either
+ * change alone. */
 static void vif_score_quartet(struct accu_result *result, const struct vif_row *const arms[4], unsigned plan)
 {
     /* (Cold - hot) with stores, less (cold - hot) with identical NOP slots. */
@@ -197,6 +202,7 @@ static void vif_score_quartet(struct accu_result *result, const struct vif_row *
         {{35, 36}, {-28, -27}, {7, 9}},
         {{35, 36}, {-28, -27}, {7, 9}},
     };
+
     int32_t windows[4][VIF_WINDOWS];
     for (unsigned i = 0; i < 4; ++i)
         vif_intervals(arms[i], windows[i]);
@@ -220,6 +226,7 @@ static void vif_score(struct accu_result *result, struct vif_packet *p)
             accu_timing_check(result, windows[k], band.lo, band.hi);
         }
     }
+
     const unsigned step = p->full ? 1 : VIF_PHASES / VIF_COMPACT_PHASES;
     for (unsigned v = 0; v < PASSES; ++v)
         for (unsigned phase = 0; phase < VIF_PHASES; phase += step)
@@ -231,6 +238,7 @@ static void vif_score(struct accu_result *result, struct vif_packet *p)
                 else
                     p->flags |= BAD_FIT;
             }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -261,6 +269,7 @@ static void vif_score_spacing(struct accu_result *result, struct vif_packet *p)
     static const struct vif_band fixed_effect[VIF_GAP] = {
         {-6, -6}, {-6, -4}, {-5, -3}, {-3, -3}, {-3, -1}, {-2, 0},
     };
+
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct vif_row *const r = &p->rows[i];
         const uint32_t *const stamp = r->work.stamp;
@@ -270,6 +279,7 @@ static void vif_score_spacing(struct accu_result *result, struct vif_packet *p)
         const int read = r->cold ? 25 : hot_read[r->plan];
         accu_timing_check(result, windows[VIF_SUCCESSOR], start, start + r->cold);
         accu_timing_check(result, windows[VIF_READ], read, read + !r->cold);
+
         accu_timing_check(result, windows[VIF_TOTAL], start + 6 + read, start + 7 + read);
         /* Keep the result row in CPU clocks. The single boundary
            stamp resolves these two intervals only to whole Count. */
@@ -320,6 +330,7 @@ static void vif_score_spacing(struct accu_result *result, struct vif_packet *p)
             }
         }
     }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -347,6 +358,7 @@ static void vif_capture(struct accu_result *result)
         if (i != 4 && p->restored[i] != p->saved[i])
             p->flags |= BAD_RESTORE;
     }
+
     if (p->before.mi != p->after.mi || p->before.mask != p->after.mask || p->before.cause != p->after.cause)
         p->flags |= BAD_RESTORE;
     const bool redirect = p->full >= VIR_FULL;
@@ -363,6 +375,7 @@ static void vif_capture(struct accu_result *result)
                 vif_score(result, p);
         }
     }
+
     const unsigned size = redirect ? vir_append_witnesses(p) :
         offsetof(struct vif_packet, rows) + p->complete * sizeof(struct vif_row);
     accu_probe_capture(p->full == VIR_COMPACT ? VIR_ID : VIF_ID, p, size);
@@ -377,6 +390,7 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct vif_packet *const p = &VIF_REPORT;
     const bool redirect = parameter >= VIR_FULL;
+
     const unsigned phases = (parameter && parameter != VIR_COMPACT) ? VIF_PHASES : VIF_COMPACT_PHASES;
     const unsigned plans = redirect ? VIR_PLANS : parameter == VIF_SPACING ? VIF_SPACING_PLANS : VIF_PLANS;
     *p = (struct vif_packet){
@@ -387,6 +401,7 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
         .read = VIF_CODE + 4 * (redirect ? vir_read - vir_image : vif_read - vif_image),
         .irq_mask = *mask, .cpu_status = C0_STATUS(),
     };
+
     const unsigned bytes = 4 * (redirect ? vir_end - vir_image : vif_end - vif_image);
     if (!quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE) || bytes > ACCU_cop1_zero_code_BYTES) {
         p->flags = BAD_SETUP;
@@ -400,6 +415,7 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
     accu_on_cleanup(vif_restore);
     accu_after_cleanup(vif_capture);
     accu_vi_stop_scanout();
+
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             vi[i] = i == 10 ? EMPTY : vwt_video[i];
@@ -409,6 +425,7 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
     }
     if (redirect)
         accu_vi_stop_scanout();
+
     for (unsigned i = 0; i < 14; ++i)
         p->live[i] = vi[i];
 
@@ -433,6 +450,7 @@ static void VIF_TEXT vif_run(struct accu_result *result, unsigned parameter)
             vif_visit(r, phase, r->cold ? VIF_NEXT_OFF : VIF_DUMMY_OFF, 320, VWT_PREPARED);
             p->flags |= r->flags;
         }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

@@ -103,6 +103,7 @@ static AIE_CODE void restore(void)
     __asm__ volatile("mtc0 %0,$14; mtc0 %1,$28; mtc0 %2,$29; nop; nop; nop"
                      :: "r"(saved.epc), "r"(saved.taglo), "r"(saved.taghi) : "memory");
     accu_overlap_ai_restore();
+
     unsigned command = 0;
     for (unsigned i = 0; i < 6; ++i)
         command |= ((saved.mask & (1u << i)) ? 2u : 1u) << (2 * i);
@@ -120,6 +121,7 @@ static AIE_CODE void prepare_pcm(void)
         buffer[-1] = 0x41694952u;
         memset(buffer, 0, AIE_PCM_BYTES);
         buffer[AIE_PCM_BYTES / 4] = ~0x41694952u;
+
         data_cache_hit_writeback(buffer - 1, AIE_PCM_BYTES + 8);
     }
 }
@@ -149,6 +151,7 @@ static AIE_CODE unsigned check(const struct aie_row *row)
         (row->before_status & (AI_BUSY | AI_FULL)) != (queued ? AI_BUSY : 0) ||
         !!row->before_len != queued)
         error |= AIE_BAD_SETUP;
+
     if ((row->after_status & (AI_BUSY | AI_FULL)) != (AI_BUSY | (queued ? AI_FULL : 0)) ||
         !row->after_len)
         error |= AIE_BAD_FIFO;
@@ -158,6 +161,7 @@ static AIE_CODE unsigned check(const struct aie_row *row)
         error |= AIE_BAD_RESUME;
     if (!delivered || !s->epc)
         return error;
+
     if ((s->cause & 0x8000047cu) != CPU_IP2 || (s->status & 0xff07u) != (CPU_IP2 | 3u) ||
         s->epc < trace.offer + 4 || s->epc > trace.close || (s->epc & 3u) ||
         !(s->mi & MI_AI) || (s->acked & MI_AI))
@@ -174,6 +178,10 @@ static AIE_CODE unsigned check(const struct aie_row *row)
     return error;
 }
 
+/* The same AI_LEN store can start playback or enqueue behind an active
+ * descriptor. Only the interrupting case should divert the CPU here. Use EPC to
+ * locate the interrupted instruction, then remove the time in the handler before
+ * comparing the store paths in CPU clocks. */
 static AIE_CODE void grade(struct accu_result *result)
 {
     accu_exact(result, trace.errors, 0);
@@ -195,6 +203,7 @@ static AIE_CODE void grade(struct accu_result *result)
     }
     for (unsigned first = 0; first < AIE_ROWS; first += AIE_MODES) {
         const bool reverse = first >= AIE_ROWS / 2;
+
         const struct aie_sample *const empty = &trace.rows[first + (reverse ? 2 : 0)].sample;
         const struct aie_sample *const masked = &trace.rows[first + 1].sample;
         const struct aie_sample *const queued = &trace.rows[first + (reverse ? 0 : 2)].sample;
@@ -221,6 +230,7 @@ static AIE_CODE void measure(struct aie_row *row, uint32_t masked, unsigned mode
     if (mode == AIE_QUEUED) {
         ai[AI_ADDRESS] = trace.pcm;
         ai[AI_LEN] = AIE_PCM_BYTES;
+
         const uint32_t start = TICKS_READ();
         while (!(*mi & MI_AI)) {
             if (TICKS_READ() - start > 4096) {
@@ -243,6 +253,7 @@ static AIE_CODE void measure(struct aie_row *row, uint32_t masked, unsigned mode
     row->after_len = ai[AI_LEN];
     row->end_beam = vi[4];
     row->sample = live.sample;
+
     memcpy(trace.ri_edges[row - trace.rows], live.ri, sizeof live.ri);
     row->error = check(row);
     const uint32_t age = row->sample.pre - live.ri[1];
@@ -271,6 +282,7 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
     trace.vi_control = vi[0];
     trace.saved_status = C0_STATUS();
     trace.saved_mask = *mask & 0x3fu;
+
     const uint32_t original = 0x08000000u | (((uintptr_t)inthandler >> 2) & 0x03ffffffu);
     if ((trace.vi_control & 3u) || (trace.saved_status & 0x0040001eu) ||
         vector[0] != original || vector[1]) {
@@ -286,6 +298,7 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
                          : "=r"(saved.epc), "=r"(saved.taglo), "=r"(saved.taghi));
         saved.armed = true;
         accu_on_cleanup(restore);
+
         const uint32_t masked = (saved.status & ~0xff07u) | CPU_IP2;
         status_write(masked);
         *mask = 0x565; /* Only MI.AI may reach CPU IP2. */
@@ -319,6 +332,7 @@ AIE_CODE void accu_ai_admission_epc(struct accu_result *result)
     trace.grade = *result;
     trace.elapsed = TICKS_READ() - start;
     trace.ready = 1;
+
     accu_probe_capture(AIE_ID, &trace, sizeof trace);
 }
 

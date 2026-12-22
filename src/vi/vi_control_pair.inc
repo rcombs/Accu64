@@ -115,6 +115,7 @@ static unsigned vcp_check(struct vcp_row *r)
         s->edge[1] - s->edge[0] > 128 || s->stamp[2] - s->edge[1] < VCP_AGE ||
         s->stamp[2] - s->edge[0] > VCP_AGE + 192)
         bad |= BAD_ANCHOR;
+
     const uint32_t expected[] = {VCP_MARKER, s->beam[0], VI_CONTROL, 320};
     for (unsigned i = 0; i < 2; ++i)
         if (s->values[i] != expected[vcp_registers[r->shape][i]])
@@ -125,6 +126,7 @@ static unsigned vcp_check(struct vcp_row *r)
         bad |= BAD_SETUP;
     if (r->store_errors)
         bad |= BAD_SAMPLE;
+
     if (!(r->ri_before & VRC_REFRESH_ENABLE) || ((r->ri_before ^ r->ri_after) & ~0x10000u))
         bad |= BAD_SETUP;
     return bad;
@@ -142,6 +144,7 @@ static bool vcp_visit(struct vcp_row *r, uint32_t entry)
     };
     r->ri_before = *vrc_refresh;
     typedef unsigned (*worker)(struct vcp_live *, void *, uint32_t);
+
     if (((worker)VCP_CODE)(&VCP_LIVE, VCP_CODE, entry)) {
         r->flags = BAD_ANCHOR;
         return false;
@@ -151,6 +154,7 @@ static bool vcp_visit(struct vcp_row *r, uint32_t entry)
     const uint32_t *const backing = UncachedAddr(sink);
     for (unsigned i = 0; i < 12; ++i) {
         const uint32_t word = backing[i];
+
         const bool payload = i >= 4 && i < 8;
         r->store_errors += word != (payload && r->form == VCP_BURST ? VCP_STORE_DATA : VCP_GUARD);
         if (payload)
@@ -172,6 +176,7 @@ static bool vcp_cells(struct vcp_packet *p, unsigned visit, unsigned mode, unsig
             .shape = ordinary ? cell % VCP_SHAPES : extra % 2 ? VCP_CURRENT_CONTROL : VCP_BASE,
             .form = ordinary ? VCP_ALIGNED : VCP_SHIFTED + extra / 2,
         };
+
         const uint32_t entry = vcp_install(&initial, gap_index);
         for (unsigned j = 0; j < phases; ++j) {
             const unsigned phase = visit ? phases - 1 - j : j;
@@ -200,6 +205,7 @@ static void vcp_score_window(struct accu_result *result, const struct vcp_row *r
         low = 25 + gap;
         high = 26 + gap;
     }
+
     if (r->form == VCP_CROSSING) {
         low += (r->mode ? 50 : 43) + pair;
         high += r->mode ? 51 : 44;
@@ -216,6 +222,8 @@ static unsigned vcp_open_phase(const struct vcp_live *sample)
     return (2 * (s[2] % 3) + s[1] - s[0] - 1) % VCP_PHASES;
 }
 
+/* Compare the change in return time within each pair. The remaining difference
+ * measures how the first access affects the second. */
 static bool vcp_score_interaction(struct accu_result *result, const struct vcp_row *const arms[], unsigned both)
 {
     static const uint8_t singles[][2] = {
@@ -225,6 +233,7 @@ static bool vcp_score_interaction(struct accu_result *result, const struct vcp_r
     const uint8_t *slots = singles[both - VCP_CURRENT_CONTROL];
     const struct vcp_row *const quartet[] = {arms[VCP_BASE], arms[slots[0]], arms[slots[1]], arms[both]};
     uint32_t lo = 0, hi = UINT32_MAX;
+
     for (unsigned i = 0; i < 4; ++i) {
         if (!quartet[i])
             return false;
@@ -235,6 +244,7 @@ static bool vcp_score_interaction(struct accu_result *result, const struct vcp_r
         if (right < hi)
             hi = right;
     }
+
     if (lo > hi)
         return false;
     const int32_t interaction = (int32_t)quartet[3]->cycles - (int32_t)quartet[1]->cycles -
@@ -254,6 +264,7 @@ static __attribute__((noinline)) void vcp_score(struct accu_result *result, stru
         return;
     }
     accu_exact(result, 0, 0);
+
     for (unsigned start = 0; start < p->head.complete; start += VCP_CELLS * phases) {
         const struct vcp_row *arms[3][VCP_PHASES][VCP_SHAPES] = {0};
         for (unsigned i = 0; i < VCP_CELLS * phases; ++i) {
@@ -267,6 +278,7 @@ static __attribute__((noinline)) void vcp_score(struct accu_result *result, stru
                 p->head.flags |= BAD_FIT;
             arms[gap][phase][r->shape] = r;
         }
+
         for (unsigned gap = 0; gap < 3; ++gap) {
             unsigned matched = 0;
             for (unsigned phase = 0; phase < VCP_PHASES; ++phase)
@@ -276,6 +288,7 @@ static __attribute__((noinline)) void vcp_score(struct accu_result *result, stru
                 p->head.flags |= BAD_FIT;
         }
     }
+
     if (p->head.flags)
         accu_exact(result, p->head.flags, 0);
 }
@@ -296,6 +309,7 @@ static void vcp_test(struct accu_result *result)
         .sink = VCP_STORE & 0x1fffffffu, .origin = (ACCU_SCRATCH_BASE + VCP_ORIGIN_OFFSET) & 0x1fffffffu,
         .width = 320, .control = VI_CONTROL, .horizontal = VCP_HORIZONTAL, .vertical = VCP_VERTICAL,
     };
+
     if (!quiet()) {
         p->head.flags = BAD_SETUP;
         goto finish;
@@ -309,6 +323,7 @@ static void vcp_test(struct accu_result *result)
         goto finish;
     }
     uint16_t *const frame = (void *)(uintptr_t)(p->head.origin | 0x80000000u);
+
     memset(frame, 0, VCP_FRONT_BYTES);
     data_cache_hit_writeback_invalidate(frame, VCP_FRONT_BYTES);
     vi[1] = p->head.origin;
@@ -323,6 +338,7 @@ static void vcp_test(struct accu_result *result)
             if (!vcp_cells(p, visit, mode, phases))
                 goto finish;
         }
+
     if (!quiet() || vi[3] != 1023)
         p->head.flags |= BAD_SETUP;
 finish:

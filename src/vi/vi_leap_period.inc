@@ -96,6 +96,7 @@ static LEAP_CODE unsigned leap_measure(struct leap_row *row, unsigned intervals)
     snapshot(row->before);
     if (!leap_mode_echo(row->vi_before, row))
         return LEAP_BAD_ECHO;
+
     if (!idle(row->before))
         return LEAP_BAD_DEVICE;
     if (!leap_edge_at(&row->warmup, leap_lines[0]))
@@ -121,6 +122,7 @@ static LEAP_CODE unsigned leap_measure(struct leap_row *row, unsigned intervals)
     }
     leap_vi_snapshot(row->vi_after);
     snapshot(row->after);
+
     if (!leap_mode_echo(row->vi_after, row))
         return LEAP_BAD_ECHO;
     if (!idle(row->after) || !stable(row->before, row->after))
@@ -136,6 +138,8 @@ static inline uint32_t leap_midpoint(const struct leap_edge *edge)
     return edge->before.lo + (edge->after.hi - edge->before.lo) / 2;
 }
 
+/* Measure across line boundaries to see which programmed LEAP value contributed
+ * to the interval. Register readback alone does not show which period VI used. */
 static inline int32_t leap_span(const struct leap_edge *start, const struct leap_edge *end)
 {
     return (int32_t)(leap_midpoint(end) - leap_midpoint(start));
@@ -154,6 +158,7 @@ static LEAP_CODE void leap_score_short(struct accu_result *result, struct leap_r
                 p->flags |= LEAP_BAD_EDGE;
         }
     }
+
     if (p->count != p->expected)
         p->flags |= LEAP_BAD_EDGE;
     accu_exact(result, p->flags, 0);
@@ -171,6 +176,7 @@ static LEAP_CODE void leap_score_short(struct accu_result *result, struct leap_r
     for (unsigned field = 0; field <= LEAP_SHORT_FIELDS; ++field) {
         const struct leap_edge *const standard = rows[0].edge[field];
         const struct leap_edge *const long_leap = rows[2].edge[field];
+
         const int32_t wrap = leap_span(&long_leap[5], &long_leap[7]) - leap_span(&standard[5], &standard[7]);
         const int32_t ordinary = leap_span(&long_leap[7], &long_leap[8]) - leap_span(&standard[7], &standard[8]);
         accu_timing_check(result, wrap, 100, 145);
@@ -187,6 +193,7 @@ static LEAP_CODE void leap_finish(struct accu_result *result)
             p->flags |= LEAP_BAD_RESTORE;
     const bool short_run = p->version == 3;
     const size_t size = short_run ? offsetof(struct leap_report, rows) + p->count * sizeof p->rows[0] : sizeof *p;
+
     if (result->kind != ACCU_FAULT) {
         if (short_run)
             leap_score_short(result, p);
@@ -212,6 +219,7 @@ static LEAP_CODE void progressive_leap_run(struct accu_result *result, bool shor
     p->fields = short_run ? LEAP_SHORT_FIELDS : LEAP_INTERVALS;
     p->edges = LEAP_LINES;
     p->tv = get_tv_type();
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     leap_vi_snapshot(saved);
     memcpy(p->saved, saved, sizeof saved);

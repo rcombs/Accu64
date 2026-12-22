@@ -63,6 +63,7 @@ static void restore(void)
             dpc[DPC_STATUS] = 0x20;
         accu_rdp_restore();
     }
+
     if (vi_owned) {
         for (unsigned i = 1; i < 14; ++i)
             if (i != 4)
@@ -91,6 +92,7 @@ static bool setup_vi(const struct dmem_bw_video *v, bool visible, bool match_nts
     for (unsigned i = 1; i < 14; ++i)
         if (i != 4)
             bw_vi[i] = mode[i];
+
     if (visible)
         return accu_vi_start_scanout(mode[0], mode[9], mode[10]);
     bw_vi[0] = mode[0];
@@ -152,6 +154,7 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
     accu_dmem_bw_reset();
     if (renders)
         accu_dmem_bw_dp_reset();
+
     if (context == VI_ONLY) {
         void *const entry = ACCU_SCRATCH(cache_pressure_code);
         const unsigned opening = ((vi_window *)entry)(s, UncachedAddr(cpu), arm, entry);
@@ -166,6 +169,7 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
             s->failed = 1;
             return false;
         }
+
         if (renders) {
             dpc[DPC_START] = v->start;
             dma_barrier();
@@ -176,6 +180,7 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
         uint32_t origin = TICKS_READ();
         if (running)
             accu_dmem_bw_start();
+
         while ((uint32_t)(TICKS_READ() - origin) < 512) {}
         s->before = edge(origin);
         if (arm == PARKED_DMA)
@@ -205,6 +210,7 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
                s->before.dram_before != s->after.dram_after || s->before.mem != s->after.mem) {
         s->failed |= 1u << 4;
     }
+
     if (renders) {
         if (((s->before.mi | s->after.mi) & MI_DP) ||
             !(s->before.dpc & (DPC_BUSY | 0x20)) || !(s->after.dpc & (DPC_BUSY | 0x20)))
@@ -214,6 +220,7 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
         s->failed |= 1u << 5;
     }
     bool sp_done = accu_dmem_bw_finish(g, running);
+
     if (!sp_done)
         s->failed |= 1u << 6;
     if (renders) {
@@ -224,6 +231,7 @@ static bool sample(struct bw_sample *s, const struct dmem_bw_geometry *g,
         *mi_mode = 0x800;
         dma_barrier();
         dp_pending = false;
+
         if (dpc[DPC_CURRENT] != v->end || !accu_dmem_bw_dp_payload() || (*mi_interrupt & MI_DP))
             s->failed |= 1u << 7;
     }
@@ -242,6 +250,7 @@ static uint32_t timing_failures(const struct bw_trace *t, unsigned context)
         {-230, -205, -29000, -21500},
     };
     uint32_t failed = 0;
+
     for (unsigned r = 0; r < REPEATS; ++r) {
         const struct bw_sample *s = t->sample[r];
         const int32_t cpu = (int32_t)s[READ_DMA].loads - (int32_t)s[READ_IDLE].loads;
@@ -271,6 +280,9 @@ static uint32_t admission_start(void);
 static uint32_t measure_admission(const struct bw_trace *, const struct dmem_bw_video *);
 static void emit_admission(struct text_chunk *, dmem_bw_text_line);
 
+/* The local DMA address wraps within DMEM. Compare the same transfer under each
+ * traffic mix, checking the data path before interpreting the change in elapsed
+ * time as contention. */
 static void bandwidth_case(struct accu_result *result, unsigned context)
 {
     accu_timing_relative();
@@ -281,6 +293,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
         reset_admission();
     uint32_t *const cpu = context == RDP_ORIGINAL_CPU ?
         accu_expansion_workspace(ORIGINAL_READ_WORDS, sizeof read_words) : read_words;
+
     if (!cpu) {
         accu_skip(result, 2);
         return;
@@ -293,6 +306,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
         return;
     dp_owned = true;
     accu_on_cleanup(restore);
+
     if (!accu_overlap_sp_claim(result))
         return;
     sp_owned = true;
@@ -315,6 +329,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
     }
     struct dmem_bw_video v;
     accu_dmem_bw_video(&v, context == VI_ONLY, context >= RDP_ONLY);
+
     for (unsigned i = 0; i < sizeof read_words / sizeof *read_words; ++i)
         cpu[i] = read_value;
     data_cache_hit_writeback_invalidate(cpu, sizeof read_words);
@@ -342,6 +357,7 @@ static void bandwidth_case(struct accu_result *result, unsigned context)
             }
         }
     }
+
     if (t->vi_control != 0x13016 || t->h_start != (context == VI_ONLY ? 0x006c02ec : 0))
         failed |= 1u << 24;
     if (!failed)
@@ -459,6 +475,7 @@ static bool max_submit(struct max_trial *t, const struct dmem_bw_video *v, uint3
     dpc[DPC_END] = v->end;
     dma_barrier();
     t->end_hi = TICKS_READ() - origin;
+
     if (live)
         return true;
     do {
@@ -485,6 +502,7 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
     volatile const uint32_t *read = arm & MAX_CPU ? UncachedAddr(words) : words;
     accu_dmem_bw_reset();
     accu_dmem_bw_dp_reset();
+
     for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
         (void)((volatile const uint32_t *)words)[i];
 
@@ -498,6 +516,7 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
     const uint32_t epoch = TICKS_READ();
     if ((!live && !max_submit(t, v, epoch, false)) || !wait_line(PHASE - 2) || !wait_line(PHASE))
         goto setup;
+
     if (live && !max_submit(t, v, epoch, true))
         goto setup;
 
@@ -523,6 +542,7 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
         max_edge(e, origin);
         e->loads = cpu.loads;
         e->checksum = cpu.checksum;
+
         if (e->loads == loads || e->checksum != (e->loads & 1 ? read_value : 0))
             t->failed |= MAX_CPU_DATA;
         if (max_progress(e, g)) {
@@ -532,6 +552,7 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
         } else if (i < MAX_PROGRESS_SAMPLES) {
             t->failed |= MAX_PROGRESS;
         }
+
         if ((!live && (e->mi & MI_DP)) || (e->mi & 1u) || e->full)
             t->failed |= MAX_ACTIVITY;
     }
@@ -547,6 +568,7 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
         t->failed |= MAX_TERMINAL;
         return false;
     }
+
     if (t->pc != g->terminal_pc || t->final.mem ||
         t->final.dram_before != g->source + g->span || t->final.dram_after != t->final.dram_before ||
         t->final.rd != 0xff800ff8u || t->final.wr != t->final.rd)
@@ -557,6 +579,7 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
     if ((t->final.dpc & DPC_BUSY) || !!(t->final.mi & MI_DP) != live ||
         t->final.current != v->end || !accu_dmem_bw_dp_payload())
         t->failed |= MAX_DP_DATA;
+
     if (t->final.mi & MI_DP) {
         *mi_mode = 0x800;
         dma_barrier();
@@ -597,6 +620,7 @@ static struct max_delta max_delta(const struct max_trial *control, const struct 
         .active_lo = (int32_t)(a->lo - active->release_hi),
         .active_hi = (int32_t)(a->hi - active->release_lo),
     };
+
     if (a->hi && c->hi && a->first >= 0 && c->first >= 0) {
         d.flags |= PAIR_ACTIVE;
         d.first = a->first - c->last;
@@ -653,6 +677,7 @@ static bool max_claim(struct accu_result *result)
     if (!accu_overlap_sp_claim(result))
         return false;
     accu_on_cleanup(max_restore);
+
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
@@ -709,6 +734,7 @@ __attribute__((cold)) static void max_bandwidth(struct accu_result *result)
 scored:
     if (max_trace->trials == MAX_REPEATS * MAX_ARMS)
         failed |= max_timing_failures(max_trace);
+
     accu_exact_scored(result, failed, MAX_CPU_CONTRAST | MAX_VI_CONTRAST);
 }
 
@@ -750,6 +776,7 @@ __attribute__((cold)) static void emit_max_bandwidth(struct text_chunk *chunk, d
                 emit_max_edge(chunk, emit, "MAXDMEMEDGE", repeat, arm, i + 1, &r->points[i]);
             emit_max_edge(chunk, emit, "MAXDMEMEDGE", repeat, arm, MAX_POINTS + 1, &r->final);
         }
+
         for (unsigned bit = MAX_CPU; bit <= MAX_VI; bit <<= 1) {
             for (unsigned arm = 0; arm < MAX_ARMS; ++arm) {
                 if (arm & bit)
@@ -807,6 +834,7 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
     }
     static __typeof__(*bank_trace) layout ACCU_TRACE_LAYOUT;
     bank_trace = accu_trace_work(&layout, sizeof layout);
+
     if (!max_claim(result))
         return;
     if (!accu_dmem_bw_max_reserve(BANK_LOW_SP, BANK_HIGH_SP)) {
@@ -816,6 +844,7 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
     *bank_trace = (struct max_bank_trace){0};
     bank_trace->cpu[0] = BANK_LOW_CPU;
     bank_trace->cpu[1] = BANK_LOW_CPU + BANK_DEVICE_BYTES;
+
     uint32_t *const lower_words = accu_expansion_workspace(bank_trace->cpu[0], MAX_READ_WORDS * sizeof(uint32_t));
     uint32_t *const upper_words = accu_expansion_workspace(bank_trace->cpu[1], MAX_READ_WORDS * sizeof(uint32_t));
     if (!lower_words || !upper_words) {
@@ -826,6 +855,7 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
     for (unsigned b = 0; b < BANK_CPUS; ++b) {
         for (unsigned i = 0; i < MAX_READ_WORDS; ++i)
             cpu[b][i] = read_value;
+
         data_cache_hit_writeback(cpu[b], MAX_READ_WORDS * sizeof *cpu[b]);
     }
 
@@ -867,6 +897,7 @@ __attribute__((cold)) static void max_bank_bandwidth(struct accu_result *result)
             }
         }
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -977,6 +1008,7 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
     }
     static __typeof__(*match_trace) layout ACCU_TRACE_LAYOUT;
     match_trace = accu_trace_work(&layout, sizeof layout);
+
     if (!max_claim(result))
         return;
     *match_trace = (struct match_trace){0};
@@ -986,6 +1018,7 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
         accu_expansion_workspace(match_trace->cpu[0], MAX_READ_WORDS * sizeof(uint32_t)),
         accu_expansion_workspace(match_trace->cpu[1], MAX_READ_WORDS * sizeof(uint32_t)),
     };
+
     if (!cpu[0] || !cpu[1]) {
         accu_skip(result, 3);
         return;
@@ -1041,6 +1074,7 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
             }
         }
     }
+
     accu_exact_scored(result, failed | match_contrasts(match_trace), MATCH_CPU_TIMING | MATCH_SP_TIMING);
 }
 
@@ -1068,6 +1102,7 @@ __attribute__((cold)) static void emit_matched_bandwidth(struct text_chunk *chun
                 emit_max_edge(chunk, emit, "MATCHDMEMEDGE", r, arm, i + 1, &t->points[i]);
             emit_max_edge(chunk, emit, "MATCHDMEMEDGE", r, arm, MATCH_POINTS + 1, &t->final);
         }
+
         for (unsigned axis = MATCH_CPU_BANK; axis <= MATCH_SP_SOURCE; axis <<= 1) {
             for (unsigned arm = 0; arm < MATCH_ARMS; ++arm) {
                 if (arm & axis)
@@ -1097,6 +1132,7 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
         emit_matched_bandwidth(chunk, emit);
     if (id != DMEM_BW_ORIGINAL_CPU_ID && (id < DMEM_BW_FIRST || id > DMEM_BW_LAST))
         return;
+
     const struct bw_trace *t = &bw_traces[id == DMEM_BW_ORIGINAL_CPU_ID ? RDP_ORIGINAL_CPU : id - DMEM_BW_FIRST];
     if (!t->count)
         return;
@@ -1122,6 +1158,7 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
                      e->dram_before, e->dram_after, e->vi, e->dpc, e->current, e->mi);
             }
         }
+
         const struct bw_sample *s = t->sample[r];
         if (s[READ_DMA].elapsed && s[READ_IDLE].elapsed)
             emit(chunk, "ACCU64/1 DMEMBWDELTA %u %u %+" PRId32 " %+" PRId32 "\n",
@@ -1139,6 +1176,7 @@ void accu_dmem_bw_emit(unsigned id, struct text_chunk *chunk, dmem_bw_text_line 
             }
         }
     }
+
     if (id == DMEM_BW_LAST)
         emit_admission(chunk, emit);
 }
@@ -1226,6 +1264,7 @@ static void admit_observe(struct admit_run *r, const struct admit_sample *s)
         if (!busy_before && busy_after && !r->edges[ADMIT_RISE].hi)
             r->edges[ADMIT_RISE].lo = s->lo;
         admit_note(r, ADMIT_RISE, s, busy_before || busy_after);
+
         if (r->edges[ADMIT_RISE].hi) {
             if (busy_before && !busy_after && !r->edges[ADMIT_DRAIN].hi)
                 r->edges[ADMIT_DRAIN].lo = s->lo;
@@ -1236,6 +1275,7 @@ static void admit_observe(struct admit_run *r, const struct admit_sample *s)
             *held = *s;
             r->edges[ADMIT_RESUME].lo = s->lo;
         }
+
         if (r->edges[ADMIT_DRAIN].hi && held->hi && valid)
             admit_note(r, ADMIT_RESUME, s, s->current > held->current);
     }
@@ -1256,6 +1296,7 @@ __attribute__((cold)) static bool admit_trial(struct admit_run *r, const struct 
         r->failed = ADMIT_PHASE_BAD;
         return false;
     }
+
     const uint32_t origin = TICKS_READ();
     r->phase = bw_vi[4];
     dpc[DPC_START] = v->start;
@@ -1266,6 +1307,7 @@ __attribute__((cold)) static bool admit_trial(struct admit_run *r, const struct 
     dma_barrier();
     r->offered.hi = TICKS_READ() - origin;
     r->release.lo = TICKS_READ() - origin;
+
     if (running)
         accu_dmem_bw_start();
     r->release.hi = TICKS_READ() - origin;
@@ -1280,6 +1322,7 @@ __attribute__((cold)) static bool admit_trial(struct admit_run *r, const struct 
         if (!r->sample[ADMIT_WINDOW].hi && s.lo - r->release.hi >= ADMIT_LATE)
             r->sample[ADMIT_WINDOW] = s;
         admit_observe(r, &s);
+
         if (r->edges[ADMIT_END].hi && r->edges[ADMIT_DP].hi && r->sample[ADMIT_WINDOW].hi &&
             (!running || !(s.sp_after & SP_STATUS_DMA_BUSY)))
             break;
@@ -1298,6 +1341,7 @@ __attribute__((cold)) static bool admit_trial(struct admit_run *r, const struct 
         dp_pending = false;
     }
     r->ack = *mi_interrupt;
+
     if (dpc[DPC_CURRENT] != v->end || !accu_dmem_bw_dp_payload() || (r->ack & MI_DP))
         r->failed |= ADMIT_DP_BAD;
     return !(r->failed & ADMIT_SP_BAD) && !dp_pending;
@@ -1352,6 +1396,7 @@ __attribute__((cold)) static void emit_admission(struct text_chunk *chunk, dmem_
                 emit(chunk, "ACCU64/1 DMEMADMITSAMPLE %u %u %u %u %03x %03x %06x %06x %02x %03x\n",
                      i, j, s->lo, s->hi, s->sp, s->dpc, s->current, s->end, s->mi, s->sp_after);
         }
+
         for (unsigned j = ADMIT_RISE; j <= ADMIT_DRAIN; ++j) {
             const struct admit_edge *const fetch = &r->edges[j == ADMIT_RISE ? ADMIT_FETCH : ADMIT_RESUME];
             const struct admit_edge *const sp = &r->edges[j];

@@ -106,6 +106,7 @@ static bool configure_video(struct packet *p)
     if ((vi[0] & 3) && vi[9] && !accu_vi_start_scanout(vi[0], 0, setup[10]))
         return false;
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = setup[i];
@@ -163,6 +164,7 @@ static unsigned check_timing(const struct arm *r, const struct packet *p)
         return BAD_EDGE;
     const uint32_t i_addr = r->mode == DISPLACED ? VHC_I_ALIAS : VHC_HANDLER;
     const uint32_t d_addr = r->mode == DISPLACED ? VHC_D_ALIAS : VHC_FRAME;
+
     unsigned flags = 0;
     if ((t->i_tag & 0x0fffffc0) != cache_tag(i_addr, 0x80) ||
         (t->d_tag & 0x0fffffc0) != cache_tag(d_addr, 0xc0))
@@ -174,6 +176,7 @@ static unsigned check_timing(const struct arm *r, const struct packet *p)
             flags |= BAD_IRQ;
         return flags;
     }
+
     if (t->serviced != t->expected || t->entries != (t->expected == DVO_MI_BOTH ? 2u : 1u) ||
         t->post_sum != DVO_POST_ROUNDS * (DVO_POST_LINES * 0x315u + 28u) ||
         !follows(t->post_close, t->post_open) || !follows(t->post_open, t->anchor_hi))
@@ -193,6 +196,9 @@ static unsigned check_timing(const struct arm *r, const struct packet *p)
     return flags;
 }
 
+/* Bring the DP completion and VI compare close together. Record pending state at
+ * dispatch so the order of service can be interpreted against the interrupts
+ * already visible to the CPU. */
 static void measure(struct arm *r, const struct packet *p, uint32_t sr)
 {
     static const uint32_t ages[PROFILES] = {4608, 4608, 4608, 19600, 20224, 20576, 21024, 27000};
@@ -202,6 +208,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr)
     const uint32_t end = DVO_START + (draw ? sizeof list : 0);
     const uint32_t frame_words = 4 * VHC_REGS;
     const uint32_t display = DVO_PIXELS | 0x80000000;
+
     uint32_t *const commands = (void *)(DVO_START | 0x80000000);
     volatile const uint32_t *const surface = UncachedAddr((void *)(uintptr_t)display);
 
@@ -216,6 +223,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr)
     seed_words(VHC_D_SHAM, frame_words, GUARD);
     seed_words(display, WORDS, CLEAR);
     seed_words(DVO_POST_DATA, 4 * DVO_POST_LINES, GUARD);
+
     volatile uint32_t *const post = UncachedAddr((void *)DVO_POST_DATA);
     for (unsigned i = 0; i < DVO_POST_LINES; ++i)
         post[i * 4] = 0x315u + i;
@@ -227,6 +235,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr)
     };
     dpc[DPC_START] = DVO_START;
     set_mask(raw ? 0 : allowed);
+
     const uint32_t i_peer = r->mode == DISPLACED ? VHC_I_ALIAS : VHC_I_SHAM;
     const uint32_t d_peer = r->mode == DISPLACED ? VHC_D_ALIAS : VHC_D_SHAM;
     r->ri_before = *ri;
@@ -241,6 +250,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr)
     ack();
     r->after_ack = *mi_interrupt;
     r->flags = check_timing(r, p);
+
     const uint32_t pending = raw ? r->time.expected : r->profile == EARLY_MASKED ? DVO_MI_DP : 0;
     if (r->start != DVO_START || r->end != end || r->current != end ||
         (r->dpc_status & DPC_BUSY) || (r->final_mi & DVO_MI_BOTH) != pending || (r->after_ack & DVO_MI_BOTH))
@@ -250,6 +260,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr)
     for (unsigned i = 0; i < WORDS; ++i)
         r->errors += surface[i] != (draw ? PAINT : CLEAR);
     const volatile uint32_t *const surface_head = UncachedAddr((void *)(uintptr_t)(display - 16));
+
     for (unsigned i = 0; i < 4; ++i)
         r->errors += surface_head[i] != GUARD || surface[WORDS + i] != GUARD;
     r->errors += memcmp(UncachedAddr(commands), list, sizeof list) != 0;
@@ -259,6 +270,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr)
         if (raw || (i & 3) >= 2)
             r->errors += frame[i] != GUARD;
     const volatile uint32_t *const frame_head = UncachedAddr((void *)(VHC_FRAME - 16));
+
     for (unsigned i = 0; i < 4; ++i)
         r->errors += frame_head[i] != GUARD || frame[frame_words + i] != GUARD;
     if (r->errors)
@@ -274,6 +286,7 @@ static void dp_vi_dispatch_order(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const unsigned handler_bytes = 4 * (accu_dvo_handler_end - accu_dvo_handler);
+
     const unsigned runner_bytes = 4 * (accu_dvo_runner_end - accu_dvo_runner);
     struct packet *const p = &PACKET;
     *p = (struct packet){
@@ -287,6 +300,7 @@ static void dp_vi_dispatch_order(struct accu_result *result)
         .anchor = DVO_ANCHOR, .line = DVO_LINE, .list = DVO_START, .pixels = DVO_PIXELS,
     };
     saved.status = status_read();
+
     if ((saved.status & 0x40001e) || runner_bytes > VHC_RUNNER_BYTES || handler_bytes > VHC_I_BYTES || !quiet()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -302,6 +316,7 @@ static void dp_vi_dispatch_order(struct accu_result *result)
     accu_on_cleanup(restore_cpu);
     p->status_before = saved.status;
     p->mask_before = saved.mask;
+
     memcpy(p->vector_before, saved.vector, sizeof saved.vector);
     set_mask(0);
     if (!configure_video(p)) {
@@ -312,6 +327,7 @@ static void dp_vi_dispatch_order(struct accu_result *result)
         accu_install_code((void *)VHC_I_ALIAS, accu_dvo_handler, handler_bytes);
         accu_install_code((void *)VHC_I_SHAM, accu_dvo_handler, handler_bytes);
         set_vector(0x08000000 | ((VHC_HANDLER >> 2) & 0x03ffffff), 0x401b4800);
+
         for (unsigned visit = 0; visit < VISITS && !(p->flags & BAD_SETUP); ++visit) {
             for (unsigned i = 0; i < PROFILES * MODES && !(p->flags & BAD_SETUP); ++i) {
                 const unsigned arm = visit ? PROFILES * MODES - 1 - i : i;
@@ -330,6 +346,7 @@ static void dp_vi_dispatch_order(struct accu_result *result)
     p->vector_after[1] = vector[1];
     p->mask_after = *mask & 0x3f;
     p->status_after = status_read();
+
     if (memcmp(p->vector_before, p->vector_after, sizeof p->vector_before) ||
         p->mask_before != p->mask_after || p->status_before != p->status_after)
         p->flags |= BAD_RESTORE;

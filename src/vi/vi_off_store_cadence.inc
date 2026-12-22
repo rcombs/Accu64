@@ -79,6 +79,7 @@ static void vsc_capture(struct accu_result *result)
             p->flags |= BAD_RESTORE;
     p->busy_after = accu_refresh_devices_busy();
     p->final_ri = refresh_read(RI_REFRESH);
+
     if (p->busy_after != p->busy_before || !rfh_ri(p->final_ri, p->initial_ri))
         p->flags |= BAD_RESTORE;
     if (p->flags && result->kind != ACCU_FAULT)
@@ -98,6 +99,7 @@ static void vsc_arm(struct vsc_row *r)
         alias[i] = VSC_ALIAS_SEED ^ (VSC_ALIAS + 4 * i);
     for (unsigned i = 0; i < words; ++i)
         data[i] = VSC_DATA_SEED ^ (VSC_DATA + 4 * i);
+
     for (unsigned i = 0; i < 4; ++i) {
         guard[i] = VSC_GUARD + i;
         data[words + i] = ~VSC_GUARD - i;
@@ -125,6 +127,7 @@ static void vsc_arm(struct vsc_row *r)
         const uint32_t expected = i & 1 ? VSC_PAIR_ODD : VSC_PAIR_EVEN + (i / 2) * VSC_PAIR_STEP;
         r->data_errors += data[i] != expected;
     }
+
     for (unsigned i = 0; i < 4; ++i) {
         r->guard_errors += guard[i] != VSC_GUARD + i;
         r->guard_errors += data[words + i] != ~VSC_GUARD - i;
@@ -141,11 +144,14 @@ static void vsc_arm(struct vsc_row *r)
              s->rise.count.hi - s->fall.count.hi < 1870 || s->rise.count.hi - s->fall.count.hi > 2070 ||
              s->gate != s->rise.count.hi + r->lead || s->open - s->gate > 12)
         r->flags |= BAD_TRACE;
+
     if (s->issued - s->open > 150000 || s->sync - s->issued > 8 ||
         s->post_hi - s->sync > 64 || s->witness - s->post_hi > 1024)
         r->flags |= BAD_TRACE;
 }
 
+/* Place the stores relative to refresh before the first field. Starting normal
+ * scanout here would introduce another source of bus traffic. */
 static int32_t vsc_issue(const struct vsc_row *r)
 {
     return (int32_t)(r->trace.issued - r->trace.open);
@@ -171,6 +177,7 @@ static void vsc_score(struct accu_result *result, const struct vsc_packet *p,
         {23, 31, 128, -5, 12}, {50, 55, 128, 18, 59}, {104, 112, 128, 18, 59},
         {23, 31, 1024, 12, 56}, {78, 87, 1024, 14, 62},
     };
+
     const unsigned per_visit = length_count * ARRAY_COUNT(vsc_leads) * 2;
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         int32_t times[ARRAY_COUNT(vsc_leads)][2][ARRAY_COUNT(vsc_compact_lengths)] = {0};
@@ -250,6 +257,7 @@ vsc_run(struct accu_result *result, uint32_t parameter)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint16_t *const lengths = parameter == VSC_COMPACT ? vsc_compact_lengths : vsc_full_lengths;
+
     const unsigned length_count = parameter == VSC_COMPACT ? ARRAY_COUNT(vsc_compact_lengths) : ARRAY_COUNT(vsc_full_lengths);
     const unsigned per_visit = length_count * ARRAY_COUNT(vsc_leads) * 2;
     const volatile uint32_t *const boot = UncachedAddr(accu_boot_entry_words);
@@ -264,6 +272,7 @@ vsc_run(struct accu_result *result, uint32_t parameter)
     };
     rfh_vi(p->saved);
     accu_after_cleanup(vsc_capture);
+
     const unsigned bytes = 4 * (accu_vsc_runner_end - accu_vsc_runner);
     if (p->boot_stamp != ACCU_BOOT_ENTRY_STAMP || p->boot_vertical || p->boot_horizontal != RFH_HORIZONTAL ||
         p->saved[CONTROL] || p->saved[V_TOTAL] || p->saved[H_TOTAL] != p->boot_horizontal ||

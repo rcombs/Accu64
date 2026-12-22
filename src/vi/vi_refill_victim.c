@@ -93,6 +93,7 @@ static void setup_data(volatile uint32_t *scan)
             ram[word] = seed(lines[i], word);
     }
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | (SCAN - 16)), WORDS * 4 + 32);
+
     for (unsigned i = 0; i < WORDS; ++i)
         scan[i + 1] = COLOR;
     scan[0] = scan[WORDS + 1] = GUARD;
@@ -124,6 +125,8 @@ static bool edge_ok(const struct edge *e, unsigned line)
            e->first.hi - e->last.lo < 192;
 }
 
+/* Verify the victim selected for replacement. Even a refill from the intended
+ * page can have a different cost if the displaced line differs. */
 static unsigned inspect(struct row *r)
 {
     const struct live *const s = &r->sample;
@@ -133,6 +136,7 @@ static unsigned inspect(struct row *r)
         s->after.first.hi - s->edge.last.lo > 3250)
         flags |= BAD_EDGE;
     const uint32_t edge = s->edge.last.lo + (s->edge.first.hi - s->edge.last.lo) / 2;
+
     if (s->gate != edge + r->age || s->prime_open - (s->gate - VRV_PRIME_LEAD) > 16 ||
         s->prime_close - s->prime_open >= VRV_PRIME_LEAD || s->load[0].open - s->gate > 16 ||
         s->load[0].open - s->prime_close > VRV_PRIME_LEAD ||
@@ -142,6 +146,7 @@ static unsigned inspect(struct row *r)
         flags |= BAD_DATA;
     for (unsigned i = 0; i < 3; ++i) {
         const uintptr_t addr = VRV_CACHED + 16 * i;
+
         if (!tag_is(s->pre[i], addr + (r->state == RESIDENT ? 0 : VRV_ALIAS)) ||
             !tag_is(s->post[i], addr))
             flags |= BAD_TAG;
@@ -152,6 +157,7 @@ static unsigned inspect(struct row *r)
             (i && s->load[i].open - s->load[i - 1].close - gap > 16))
             flags |= BAD_TIME;
     }
+
     for (unsigned i = 0; i < sizeof lines / sizeof *lines; ++i) {
         volatile uint32_t *const ram = UncachedAddr((void *)lines[i]);
         for (unsigned j = 0; j < 4; ++j) {
@@ -168,6 +174,7 @@ static unsigned inspect(struct row *r)
             }
         }
     }
+
     if (!(r->ri_before & 0x20000u) || ((r->ri_before ^ r->ri_after) & ~0x10000u))
         flags |= BAD_PEER;
     return flags;
@@ -189,6 +196,7 @@ static void score(struct accu_result *result, const struct packet *p, bool compa
                 (void)accu_timing_in_range(s->load[j].close - s->load[j].open, 2, 2);
             continue;
         }
+
         if (!r->visible) {
             /* The quiet first return has the same band with either victim.
                The adjacent successor exposes the write buffer wait (§4.9). */
@@ -224,6 +232,7 @@ static void run_scope(struct accu_result *result, bool compact)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     const uint32_t start = TICKS_READ();
     if (accu_refresh_devices_busy()) {
         accu_exact(result, BAD_PEER, 0);
@@ -245,6 +254,7 @@ static void run_scope(struct accu_result *result, bool compact)
     p->version = compact ? 2 : 3;
     p->stride = sizeof(struct row);
     p->code = (uintptr_t)code;
+
     for (unsigned i = 0; i < 3; ++i)
         p->pc[i] = p->code + accu_vi_refill_victim_pcs[i];
     p->demand = PHYS(VRV_CACHED);
@@ -259,6 +269,7 @@ static void run_scope(struct accu_result *result, bool compact)
     p->start = compact ? SHORT_START : START;
     p->step = compact ? SHORT_STEP : STEP;
     p->ages = compact ? SHORT_AGES : AGES;
+
     const unsigned mode_arms = states * gaps * p->ages;
     const unsigned arms = MODES * mode_arms;
     p->expected = arms * passes * repeats;
@@ -296,6 +307,7 @@ static void run_scope(struct accu_result *result, bool compact)
 done:
     p->scan_guard[0] = scan[0];
     p->scan_guard[1] = scan[WORDS + 1];
+
     if (scan[0] != GUARD || scan[WORDS + 1] != GUARD || scan[1] != COLOR || scan[WORDS] != COLOR)
         p->flags |= BAD_DATA;
     if (accu_refresh_devices_busy() || (last_mode < MODES &&
@@ -305,6 +317,7 @@ done:
     p->elapsed = TICKS_READ() - start;
     C0_WRITE_STATUS(status);
     accu_exact(result, p->flags, 0);
+
     accu_exact(result, p->completed, p->expected);
     if (!p->flags && p->completed == p->expected)
         score(result, p, compact, mode_arms);

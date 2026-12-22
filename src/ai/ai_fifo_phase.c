@@ -179,6 +179,7 @@ static bool configure_video(uint32_t registers[VI_REGS])
     if ((vi[VI_CONTROL] & 3) && vi[9] && !wait_blank())
         return false;
     vi[VI_CONTROL] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         vi[i] = mode[i];
     vi[VI_CONTROL] = mode[VI_CONTROL];
@@ -310,6 +311,7 @@ static bool anchor_refill(struct trial *t)
         uint32_t before, length, after;
         __asm__ volatile("mfc0 %0,$9; lw %1,0(%3); mfc0 %2,$9"
                          : "=&r"(before), "=&r"(length), "=r"(after) : "r"(&ai[AI_LEN]) : "memory");
+
         if (length <= target || after - epoch >= deadline) {
             t->refill = (struct bracket){lo - epoch, after - epoch};
             t->prior_len = previous;
@@ -330,6 +332,7 @@ static unsigned observe(struct trial *t, bool reverse, bool late)
         const uint32_t before = TICKS_READ() - t->epoch;
         const uint32_t pending = *mi;
         const uint32_t after = TICKS_READ() - t->epoch;
+
         if (after > LIMIT)
             return BAD_TIMEOUT;
         if (!(pending & MI_VI))
@@ -381,6 +384,7 @@ static unsigned measure(struct trial *t, bool reverse, bool late)
         return BAD_BEAM;
     t->epoch = t->anchor[1].hi;
     t->field = t->epoch - t->anchor[0].hi;
+
     if (t->field < 760000 || t->field > 805000)
         return BAD_BEAM;
 
@@ -410,6 +414,7 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
     if (t->offers != DESCRIPTORS || t->irqs != DESCRIPTORS || t->retraces != RETRACES ||
         !idle(&t->drain))
         return BAD_PHASE;
+
     for (unsigned i = 0; i < DESCRIPTORS; ++i) {
         const unsigned slot = reverse ? DESCRIPTORS - 1 - i : i;
         const struct offer *o = &t->offered[i];
@@ -419,6 +424,7 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
             (i < 2 && !ordered(o->count, t->fields[0].edge, late)))
             return BAD_PHASE;
     }
+
     for (unsigned i = 0; i < RETRACES; ++i) {
         const struct retrace *field = &t->fields[i];
         if ((field->sample.beam & 0x3fe) != 2 || !fifo_matches(&field->sample, flags[i]))
@@ -431,6 +437,7 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
                 return BAD_PHASE;
         }
     }
+
     unsigned failed = 0;
     for (unsigned i = 1; i < RETRACES; ++i) {
         if (!accu_timing_at_least((int32_t)(t->fields[i].edge.lo - t->fields[i - 1].edge.hi), 783300) ||
@@ -458,6 +465,9 @@ static unsigned phase_score(const struct trial *t, bool reverse, bool late)
 #include "ai_restart_train.inc"
 #include "ai_opening.inc"
 
+/* A retrace can fall on either side of descriptor promotion. Keep the length,
+ * FIFO flags and interrupt samples together so phase_score can check their order.
+ * Explicit parameters select separate workloads below. */
 static void fifo_phase(struct accu_result *result)
 {
     if (accu_test_argument() == ACCU_AI_GRAPHICS_SCOPE) {
@@ -469,6 +479,7 @@ static void fifo_phase(struct accu_result *result)
         ai_restart_train(result);
         return;
     }
+
     if (scope == ACCU_AI_ADDRESS_CARRY_SCOPE) {
         ai_address_carry(result);
         return;
@@ -481,6 +492,7 @@ static void fifo_phase(struct accu_result *result)
         ai_opening(result, scope);
         return;
     }
+
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -495,6 +507,7 @@ static void fifo_phase(struct accu_result *result)
     report.precision = PRECISION;
     report.phase_gap = PHASE_GAP;
     report.replenish_delay = REPLENISH_DELAY;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.inherited = sample(0);
     uint32_t state[DEVICES];
@@ -529,6 +542,7 @@ static void fifo_phase(struct accu_result *result)
             if (report.guard_errors)
                 report.failed |= BAD_GUARD;
         }
+
         if (!drain_audio())
             report.failed |= BAD_AUDIO;
         ai[AI_CONTROL] = 0;
@@ -542,6 +556,7 @@ static void fifo_phase(struct accu_result *result)
                     report.failed |= phase_score(&report.trials[visit][order][phase], order, phase);
     }
     report.ready = 1;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_AI_FIFO_PHASE, &report, sizeof report);
     accu_exact_scored(result, report.failed, BAD_PHASE_TIME);

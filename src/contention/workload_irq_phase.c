@@ -138,6 +138,7 @@ static void prepare_workload(bool warm)
         ram[5 + i * 4] = expected_data(i);
     }
     fence();
+
     if (warm) {
         const volatile uint32_t *p = arena.line[0];
         for (unsigned i = 0; i < LINES; ++i)
@@ -159,6 +160,7 @@ static bool guards_hold(void)
             else if ((i & 3) == 1)
                 wanted = expected_data(line);
         }
+
         if (ram[i] != wanted)
             return false;
     }
@@ -223,6 +225,7 @@ static volatile struct irq *service(volatile struct trial *t, uint32_t sr, unsig
         return NULL;
     }
     remember_mi(t, irq->mi, (struct bracket){irq->mi_lo, irq->mi_hi}, EDGE_IN_SERVICE);
+
     if (t->mode == LIVE_PEER && slices && slices < SLICES) {
         phase_peer(&irq->peer);
         if (irq->peer.checksum != PEER_ROUNDS * 9)
@@ -239,6 +242,9 @@ static bool all_serviced(const volatile struct trial *t)
     return (acked & MI_EVENTS) == MI_EVENTS;
 }
 
+/* The workload keeps several interrupt sources active. Track the pending bits and
+ * service history separately so acknowledging one source cannot hide a second
+ * event. */
 static void run_trial(volatile struct trial *t, uint32_t sr, uint32_t expected_sum)
 {
     const bool live = t->mode != DEFERRED;
@@ -249,6 +255,7 @@ static void run_trial(volatile struct trial *t, uint32_t sr, uint32_t expected_s
     vi[4] = 0;
     fence();
     prepare_workload(t->warm != 0);
+
     if (!anchor(t)) {
         t->failed = BAD_BEAM;
         return;
@@ -259,6 +266,7 @@ static void run_trial(volatile struct trial *t, uint32_t sr, uint32_t expected_s
         t->failed = BAD_IRQ;
         return;
     }
+
     while ((int32_t)(TICKS_READ() - release) < 0) {}
     t->release_count.lo = TICKS_READ();
     *sp = SP_WSTATUS_CLEAR_HALT;
@@ -286,6 +294,7 @@ static void run_trial(volatile struct trial *t, uint32_t sr, uint32_t expected_s
             continuation->resume_next = next;
             continuation = NULL;
         }
+
         if (!i)
             t->work.lo = s.count.lo;
         t->work.hi = s.count.hi;
@@ -313,6 +322,7 @@ static void run_trial(volatile struct trial *t, uint32_t sr, uint32_t expected_s
     t->terminal = next;
     t->checksum = sum;
     t->sp_tag = dmem[0];
+
     if (next != line_address(0) || sum != expected_sum || t->sp_tag != SP_ROUNDS * 7 || !guards_hold())
         t->failed |= BAD_WORK;
 }
@@ -348,6 +358,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     ACCU_PROBE_CLEAR_BUFFERS(workload_irq_phase);
+
     memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const r = UncachedAddr(&storage);
@@ -359,6 +370,7 @@ static void test(struct accu_result *result)
     r->irq_wait_end = (uintptr_t)phase_irq_wait_end;
     r->irq_exit = (uintptr_t)phase_irq_exit;
     r->line_base = line_address(0);
+
     for (unsigned i = 0; i < LINES; ++i)
         r->expected_sum += expected_data(i) * (LOADS_PER_SLICE * SLICES / LINES);
 
@@ -372,6 +384,7 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved_vi[i] = vi[i];
         __asm__ volatile("mfc0 %0,$14" : "=r"(saved_epc));
+
         const uint32_t saved_ai_enable = ai[2], saved_ai_rate = ai[4];
         r->before_status = sr;
         r->before_mask = *mi_mask & 0x3f;
@@ -395,6 +408,7 @@ static void test(struct accu_result *result)
         }
         vi[0] = 0;
         vi[4] = 0;
+
         for (unsigned i = 1; i < VI_REGS; ++i)
             if (i != 4)
                 vi[i] = saved_vi[i];
@@ -412,6 +426,7 @@ static void test(struct accu_result *result)
     }
     r->ready = 1;
     fence();
+
     accu_probe_capture(ACCU_WORKLOAD_IRQ_PHASE, &storage, sizeof storage);
     accu_exact(result, r->failed, 0);
 }

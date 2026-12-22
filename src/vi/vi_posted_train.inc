@@ -98,6 +98,7 @@ static unsigned vwt_inspect(const struct vwt_row *r)
         (2 * (w->stamp[2] % 3) + half) % 6 != r->phase)
         bad |= BAD_SAMPLE;
     const uint32_t age = w->stamp[2] - w->ri[1];
+
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < VWT_AGE || age > VWT_AGE + 96 ||
         w->ri[2] != w->ri[5])
@@ -107,6 +108,7 @@ static unsigned vwt_inspect(const struct vwt_row *r)
         bad |= VWT_BAD_TAG;
     if (((r->before_mi | r->after_mi) & MI_VI) || r->before_mi != r->after_mi)
         bad |= BAD_IRQ;
+
     if (w->loaded != VWT_VERTICAL || w->echo != r->control)
         bad |= BAD_SAMPLE;
     for (unsigned i = 0; i < sizeof vwt_video / sizeof *vwt_video; ++i) {
@@ -140,6 +142,7 @@ static void vwt_visit(struct vwt_row *r)
     r->origin = vi[1];
     r->vertical = vi[10];
     r->flags = vwt_inspect(r);
+
     data_cache_hit_writeback_invalidate((void *)VWT_SINK, 16);
     const volatile uint32_t *const sink_ram = UncachedAddr((void *)VWT_SINK);
     const volatile uint32_t *const victim_ram = UncachedAddr((void *)VWT_VICTIM);
@@ -168,12 +171,15 @@ static bool vwt_match(const struct vwt_row *const arms[], unsigned count)
         const uint32_t a = w->stamp[2] - w->ri[1], b = w->stamp[2] - w->ri[0];
         if (a > lo)
             lo = a;
+
         if (b < hi)
             hi = b;
     }
     return lo <= hi;
 }
 
+/* Earlier writes can still be draining when a later write issues. Compare the
+ * same position in the train across the paired launches. */
 static void vwt_score_pair(struct accu_result *result, const struct vwt_row *const arms[], unsigned state)
 {
     /* Signed VI-minus-NOP bands from the RI-matched console visits.
@@ -187,6 +193,7 @@ static void vwt_score_pair(struct accu_result *result, const struct vwt_row *con
     static const unsigned windows[] = {VWT_MIDDLE, VWT_LAST, VWT_READ};
     for (unsigned i = 0; i < sizeof windows / sizeof *windows; ++i) {
         const unsigned k = windows[i];
+
         accu_timing_check(result, vwt_interval(arms[1], k) - vwt_interval(arms[0], k),
                           low[state][i], high[state][i]);
     }
@@ -205,6 +212,7 @@ static void vwt_score_interaction(struct accu_result *result, const struct vwt_r
     static const unsigned windows[] = {VWT_MIDDLE, VWT_LAST, VWT_READ};
     for (unsigned i = 0; i < sizeof windows / sizeof *windows; ++i) {
         const unsigned k = windows[i];
+
         const int32_t change = (vwt_interval(arms[3], k) - vwt_interval(arms[1], k)) -
                                (vwt_interval(arms[2], k) - vwt_interval(arms[0], k));
         accu_timing_check(result, change, low[state][i], high[state][i]);
@@ -224,6 +232,7 @@ static void vwt_score(struct accu_result *result, struct vwt_packet *p)
         {{13, 27, 31}, {13, 27, 31}, {52, 13, 26}, {52, 22, 31}},
     };
     static const unsigned windows[] = {VWT_MIDDLE, VWT_LAST, VWT_READ};
+
     const struct vwt_row *cells[PASSES][VWT_PHASES][VWT_MODES][VWT_STATES] = {0};
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct vwt_row *const r = &p->rows[i];
@@ -235,6 +244,7 @@ static void vwt_score(struct accu_result *result, struct vwt_packet *p)
             accu_timing_check(result, vwt_interval(r, windows[j]),
                               near[r->writes][r->state][j], far[r->writes][r->state][j]);
     }
+
     const unsigned step = p->full ? 1 : VWT_PHASES / VWT_DEFAULT_PHASES;
     for (unsigned visit = 0; visit < PASSES; ++visit)
         for (unsigned phase = 0; phase < VWT_PHASES; phase += step)
@@ -255,6 +265,7 @@ static void vwt_score(struct accu_result *result, struct vwt_packet *p)
                 else
                     p->flags |= BAD_FIT;
             }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -270,6 +281,7 @@ static void vwt_capture(struct accu_result *result)
         if (!p->flags && p->complete == p->expected)
             vwt_score(result, p);
     }
+
     accu_probe_capture(VWT_ID, p, offsetof(struct vwt_packet, rows) + p->complete * sizeof(struct vwt_row));
 }
 
@@ -284,6 +296,7 @@ static bool vwt_start_video(uint32_t *video)
     for (unsigned i = 1; i < sizeof vwt_video / sizeof *vwt_video; ++i)
         if (i != 4)
             vi[i] = vwt_video[i];
+
     if (!accu_vi_start_scanout(VWT_PREPARED, 0, VWT_VERTICAL))
         return false;
     for (unsigned i = 0; i < sizeof vwt_video / sizeof *vwt_video; ++i)
@@ -301,6 +314,7 @@ static void vwt_test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+
     struct vwt_packet *const p = &VWT_REPORT;
     const bool full = accu_test_argument() == VWT_FULL;
     const unsigned phases = full ? VWT_PHASES : VWT_DEFAULT_PHASES;
@@ -319,6 +333,7 @@ static void vwt_test(struct accu_result *result)
     p->sink = VWT_SINK;
     p->age = VWT_AGE;
     accu_after_cleanup(vwt_capture);
+
     if (!quiet() || vwt_end - vwt_image > ACCU_cop1_zero_code_BYTES / 4 ||
         !(*vrc_refresh & VRC_REFRESH_ENABLE)) {
         p->flags = BAD_SETUP;
@@ -343,6 +358,7 @@ static void vwt_test(struct accu_result *result)
                 p->flags |= r->flags;
             }
         }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

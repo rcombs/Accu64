@@ -206,6 +206,7 @@ static unsigned trial(struct row *r, bool compare)
         backing[i] = SOURCE ^ i;
         prior[i] = CLEAN_DATA ^ i;
     }
+
     volatile uint32_t *const same_page = UncachedAddr(cached(addr + PRIME));
     *same_page = FRAME_GUARD;
     fence();
@@ -219,6 +220,7 @@ static unsigned trial(struct row *r, bool compare)
     r->vi_control = vi[0];
     r->vi_origin = vi[1];
     r->vi_h = vi[9];
+
     if (!quiet(&r->before))
         return BAD_DEVICE;
     int (*const measure)(struct sample *, uint32_t *, unsigned, unsigned) =
@@ -228,6 +230,7 @@ static unsigned trial(struct row *r, bool compare)
     r->s = live_sample;
     snapshot(&r->after);
     unsigned errors = 0;
+
     if (!quiet(&r->after) || r->before.dp_current != r->after.dp_current)
         errors |= BAD_DEVICE;
     if (r->vi_control != (r->mode == AA1 ? AA1_MODE : AA0_MODE) || r->vi_origin != FRAME ||
@@ -240,6 +243,7 @@ static unsigned trial(struct row *r, bool compare)
         (int32_t)(s->open[0] - s->edge_hi) >= (int32_t)r->age - 2 &&
         (int32_t)(s->open[0] - s->edge_lo) <= (int32_t)r->age + 8 :
         edge_width <= 128 && age - r->age <= 20;
+
     if (!edge_width || !opening_ok || (s->return_vi & 0x3ff) != VAA_BEAM ||
         s->return_hi - s->return_lo > 128 || s->prime_hi - s->prime_lo > 128 ||
         s->edge_lo - s->prime_hi > 3100 || s->edge_lo - s->prime_hi < 2700)
@@ -251,6 +255,7 @@ static unsigned trial(struct row *r, bool compare)
         if ((r->pre[i] & 0xffffffc0) != old ||
             (r->post[i] & 0xffffffc0) != (i < count ? new : old))
             errors |= BAD_TAG;
+
         if (i < count && (s->close[i] - s->open[i] > 256 || s->close[i] == s->open[i] ||
                           s->value[i] != (r->work == WORD ? SOURCE : MARK)))
             errors |= BAD_DATA;
@@ -260,6 +265,7 @@ static unsigned trial(struct row *r, bool compare)
     for (unsigned i = 0; i < VAA_REQUESTS * 4; ++i) {
         const uint32_t value = r->work != WORD && i / 4 < count && !(i & 3) ?
             ((SOURCE ^ i) & 0x00ffffffu) | (MARK << 24) : SOURCE ^ i;
+
         if (backing[i] != value || prior[i] != (CLEAN_DATA ^ i))
             errors |= BAD_DATA;
     }
@@ -316,6 +322,7 @@ static bool frame_coverage(bool partial)
         0xe7000000, 0, 0xef882c3f, 0x00552008,
         0xfa000000, 0x080010ff, 0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner,
     };
+
     uint32_t *const list = cached(COMMANDS);
     memcpy(list, prefix, sizeof prefix);
     unsigned words = sizeof prefix / 4;
@@ -325,6 +332,7 @@ static bool frame_coverage(bool partial)
             0x08800000 | (COVERAGE_BOTTOM * 4), (COVERAGE_BOTTOM * 4 << 16) | (COVERAGE_TOP * 4),
             right, 0, left, 0, right, 0,
         };
+
         memcpy(&list[words], strip, sizeof strip);
         words += sizeof strip / 4;
     }
@@ -349,6 +357,7 @@ static uint16_t coverage_witness(void)
         0xf5100400, 0x00080200, 0xf2000000, 0x0001c000,
         0xfc000000 | ((combiner >> 32) & 0xffffff), (uint32_t)combiner,
     };
+
     const uint32_t triangle[40] = {
         [0] = 0x0e800000 | bottom, [1] = (bottom << 16) | (WITNESS_Y * 4),
         [2] = right, [4] = (WITNESS_X << 16) + 0xc000, [6] = right,
@@ -358,6 +367,7 @@ static uint16_t coverage_witness(void)
     for (unsigned i = 0; i < 4; ++i)
         texture[i] = 0xf801f801;
     data_cache_hit_writeback(texture, 16);
+
     memcpy(list, prefix, sizeof prefix);
     memcpy(list + sizeof prefix / 4, triangle, sizeof triangle);
     const unsigned end = (sizeof prefix + sizeof triangle) / 4;
@@ -382,6 +392,7 @@ static void visit(struct packet *p, unsigned index, unsigned order, unsigned gro
         const unsigned per_place = p->profile == SWEEP ? SWEEP_ARMS : LAYOUT_ARMS;
         r->mode = p->profile == SWEEP ? index / (PLACES * per_place) : AA1;
         r->place = index / per_place % PLACES;
+
         const unsigned within = index % per_place;
         r->work = within < AGE_COUNT * 2 ? within / AGE_COUNT : BURST;
         if (within >= LAYOUT_ARMS)
@@ -429,6 +440,9 @@ static bool paired(const struct row *a, const struct row *b)
            (int32_t)(b->s.open[0] - b->s.edge_hi) <= (int32_t)(a->s.open[0] - a->s.edge_lo);
 }
 
+/* Before the first affected interval, the active and control spans must agree
+ * within two ticks. A delay already present there would contaminate the total
+ * difference below. */
 static bool score_leading(struct accu_result *result, const struct row *base, const struct row *active,
                           unsigned first)
 {
@@ -439,6 +453,8 @@ static bool score_leading(struct accu_result *result, const struct row *base, co
     return true;
 }
 
+/* The total includes all spans. Subtract the control only after checking that the
+ * pair started together and the leading spans were unaffected. */
 static bool score_delta(struct accu_result *result, const struct row *base, const struct row *active,
                         unsigned first, int32_t lower, int32_t upper)
 {
@@ -463,6 +479,7 @@ static void score(struct accu_result *result, struct packet *p)
             accu_timing_check(result, total(r), base - 1, base + 2);
         }
     }
+
     for (unsigned v = 0; v < VISITS; ++v) {
         if (profile == COVERAGE) {
             const struct row *const full_near = sample_at(p, v, AA1, 1, BURST, 1728, 0);
@@ -512,6 +529,7 @@ static void score(struct accu_result *result, struct packet *p)
                                  sample_at(p, v, AA0, 0, BYTE, 2496, 0), 0, 8, 16);
         }
     }
+
     if (!valid) {
         p->errors |= BAD_BEAM;
         accu_exact(result, p->errors, 0);
@@ -527,6 +545,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     const unsigned profile = accu_test_argument();
     if (profile != COMPACT) {
         saved_mask = *mi_mask;
@@ -536,6 +555,7 @@ static void test(struct accu_result *result)
         fence();
     }
     const unsigned groups = profile == COVERAGE ? 2 : 1;
+
     const unsigned arms = profile == COMPACT ? WINDOWS :
                           PLACES * (profile == SWEEP ? WINDOWS * SWEEP_ARMS : LAYOUT_ARMS);
     data_cache_hit_writeback_invalidate(&report, offsetof(struct packet, row) + VISITS * groups * arms * sizeof(struct row));
@@ -554,6 +574,7 @@ static void test(struct accu_result *result)
     p->victim = VICTIM;
     p->prime = PRIME;
     p->demand = p->code + accu_vi_aa_admission_offsets[0];
+
     data_cache_hit_writeback_invalidate(cached(FRAME) - 1, (FRAME_WORDS + 2) * 4);
     uint32_t *const frame = cached(FRAME);
     volatile uint32_t *const backing = UncachedAddr(frame);
@@ -565,6 +586,7 @@ static void test(struct accu_result *result)
         else
             p->errors |= BAD_SETUP;
         p->frame_expected[0] = frame_bvi(frame);
+
         data_cache_hit_writeback(frame, FRAME_WORDS * 4);
         p->frame_before[0] = frame_hash(frame);
     } else {
@@ -574,6 +596,7 @@ static void test(struct accu_result *result)
         p->frame_expected[0] = p->frame_expected[1] = expected;
     }
     fence();
+
     const unsigned stop = BAD_BEAM | BAD_SETUP | BAD_DEVICE | BAD_FRAME;
     for (unsigned order = 0; order < VISITS && !(p->errors & stop); ++order)
         for (unsigned g = 0; g < groups && !(p->errors & stop); ++g) {
@@ -602,6 +625,7 @@ static void test(struct accu_result *result)
                     p->errors |= BAD_FRAME;
             }
         }
+
     if (profile != COVERAGE) {
         p->frame_after[0] = frame_hash(frame);
         if (p->frame_before[0] != p->frame_expected[0] || p->frame_after[0] != p->frame_expected[0])
@@ -614,6 +638,7 @@ static void test(struct accu_result *result)
     p->vi_v = vi[10];
     p->vi_x = vi[12];
     p->vi_y = vi[13];
+
     if (p->vi_width != WIDTH || p->vi_hsync != 3093 || p->vi_v != VB || p->vi_x != 512 || p->vi_y != 1024 ||
         p->rows != p->expected)
         p->errors |= BAD_SETUP;

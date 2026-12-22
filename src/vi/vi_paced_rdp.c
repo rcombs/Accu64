@@ -190,6 +190,7 @@ void accu_dmem_bw_video(struct dmem_bw_video *v, bool scanout, bool draw)
             paced_scanout[i] = 1;
         data_cache_hit_writeback(paced_scanout, sizeof paced_scanout);
     }
+
     if (draw)
         setup_paced_list();
 }
@@ -252,6 +253,7 @@ static void paced_trial(const struct rdp_vi_trace *trace, struct rdp_vi_sample *
     s->sp = *sp_status;
     dpc[DPC_START] = trace->source;
     paced_inflight = true;
+
     uint32_t start = TICKS_READ();
     for (unsigned i = 0; i < RDP_VI_OFFERS; ++i) {
         if (i == last) {
@@ -276,6 +278,7 @@ static void paced_trial(const struct rdp_vi_trace *trace, struct rdp_vi_sample *
         before = probe;
     } while (before < TICKS_FROM_MS(25));
     s->snapshots[2] = paced_snapshot();
+
     if (!s->dp.hi) {
         s->failed = 2;
         return;
@@ -298,6 +301,7 @@ static void paced_trial(const struct rdp_vi_trace *trace, struct rdp_vi_sample *
     if (s->control != PACED_VI_CONTROL || s->h_start != (active ? PACED_VI_H : 0) ||
         (s->sp & 0xfu) != 1 || beam < trace->halfline || beam > trace->halfline + 4)
         s->failed |= 1u << 5;
+
     for (unsigned i = 0; i < RDP_VI_OFFERS; ++i)
         if (s->offers[i].lo < PACED_STEP * i || s->offers[i].hi > PACED_STEP * i + 128)
             s->failed |= PACED_OFFER_LATE;
@@ -321,6 +325,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
         .source = (uintptr_t)timed_commands & 0x1fffffffu,
     };
     trace->end = trace->source + sizeof timed_commands;
+
     if ((*sp_status & 0xfu) != 1 || paced_ai[2] || (paced_ai[3] & 0xc0000000u)) {
         accu_skip(result, 1);
         return;
@@ -332,6 +337,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
     __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
     paced_inflight = false;
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(paced_saved_sr & ~1u) : "memory");
+
     if ((paced_saved_vi[0] & 3) && !paced_wait_line(2)) {
         accu_exact(result, 1, 0);
         return;
@@ -341,6 +347,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
     setup_fill_list(timed_commands, timed_pixels, PACED_FILL_COUNT, PACED_HEIGHT, false);
     for (unsigned i = 0; i < sizeof timed_scanout / sizeof *timed_scanout; ++i)
         timed_scanout[i] = 1;
+
     data_cache_hit_writeback(timed_scanout, sizeof timed_scanout);
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
@@ -377,6 +384,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
             if (failed)
                 break;
         }
+
         if (failed)
             break;
     }
@@ -387,6 +395,7 @@ static void paced_case(struct accu_result *result, unsigned phase)
     const struct rdp_vi_bounds bounds = accu_rdp_vi_bounds(phase);
     for (unsigned trial = 0; trial < RDP_VI_REPEATS; ++trial) {
         const struct rdp_vi_sample *pair = trace->trials[trial];
+
         const int32_t contrast = paced_latency2(&pair[1]) - paced_latency2(&pair[0]);
         accu_timing_check(result, 2 * contrast, bounds.lower, bounds.upper);
     }
@@ -415,6 +424,7 @@ void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line em
         emit_live_wrap(chunk, emit);
         return;
     }
+
     if (id == RDP_VI_RENDERER_TAIL) {
         emit_renderer_tail(chunk, emit);
         return;
@@ -427,6 +437,7 @@ void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line em
         emit_census(chunk, emit);
         return;
     }
+
     if (id == RDP_VI_PRODUCER) {
         emit_producer(chunk, emit);
         return;
@@ -439,6 +450,7 @@ void accu_rdp_vi_emit(unsigned id, struct text_chunk *chunk, rdp_vi_text_line em
         emit_yield(chunk, emit);
         return;
     }
+
     if (id == RDP_VI_RETRACE) {
         emit_retrace(chunk, emit);
         return;
@@ -493,6 +505,7 @@ static void frame_observe(struct frame_poll *poll, uint32_t mi, uint32_t before,
     } else {
         poll->last_vi_clear = before;
     }
+
     if (mi & MI_DP) {
         if (poll->dp_index < 2) {
             unsigned i = poll->dp_index++;
@@ -528,6 +541,7 @@ static bool frame_wait(struct frame_poll *poll, unsigned bit)
     uint32_t watch = bit | MI_DP;
     if (poll->vi_index < 3 && !poll->run->vi[poll->vi_index].tick.hi)
         watch |= MI_VI;
+
     uint32_t after;
 
     /* Keep the live polling timestamps in registers until an edge.
@@ -597,6 +611,7 @@ static void build_next(struct frame_poll *poll)
     next[2 * BUILD_COMMANDS + 3] = BAND_HEIGHT << 2;
     next[2 * BUILD_COMMANDS + 4] = 0xe9000000;
     next[2 * BUILD_COMMANDS + 5] = 0;
+
     data_cache_hit_writeback(next, sizeof retrace_commands - 4 * PRIOR_WORDS);
     poll->run->build_hi = elapsed(poll);
 }
@@ -626,6 +641,7 @@ static uint32_t retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     const bool draw = mode != CPU_ONLY;
     const unsigned phase = late ? 522 : 506;
     pixels[0] = pixels[middle] = pixels[2 * middle] = 0;
+
     data_cache_hit_writeback_invalidate(retrace_commands + PRIOR_WORDS,
                                         sizeof retrace_commands - 4 * PRIOR_WORDS);
     /* Seed a bounded clean prefix before any prior draw can contend with
@@ -639,6 +655,7 @@ static uint32_t retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     }
     paced_vi[4] = 0;
     dma_barrier();
+
     struct frame_poll poll = {.run = run, .start = TICKS_READ()};
     run->launch_vi = paced_vi[4];
     if (!frame_wait(&poll, MI_VI)) {
@@ -650,6 +667,7 @@ static uint32_t retrace_trial(struct retrace_run *run, unsigned mode, bool late)
         dpc[DPC_START] = base;
         paced_inflight = true;
         run->prior_end = frame_offer(&poll, base + 4 * PRIOR_WORDS);
+
         if (!frame_wait(&poll, MI_DP)) {
             run->failed = 4;
             return run->failed & ~(6144u & ~behavior);
@@ -662,6 +680,7 @@ static uint32_t retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     }
     run->build_vi = paced_vi[4];
     frame_poll(&poll);
+
     if (mode == ACTIVE_PRIOR) {
         dpc[DPC_START] = base;
         paced_inflight = true;
@@ -710,6 +729,7 @@ static uint32_t retrace_trial(struct retrace_run *run, unsigned mode, bool late)
     if (draw && (run->dp_after_ack[0] & MI_DP || run->dp_after_ack[1] & MI_DP ||
                  run->dp[1].device.current != end || dpc[DPC_CURRENT] != end))
         run->failed |= 256;
+
     if (mode == ACTIVE_PRIOR && (!(run->ready.status & DPC_BUSY) ||
                                   run->ready.mi & MI_DP ||
                                   run->dp[0].tick.hi <= run->build_hi ||
@@ -734,6 +754,7 @@ static uint32_t retrace_trial(struct retrace_run *run, unsigned mode, bool late)
          (missed && !retrace_field_within(deadline, run->vi[2].tick)))) {
         run->failed |= 2048;
     }
+
     const uint32_t work = run->build_hi - run->build_lo;
     if (!accu_timing_in_range(work, 4000, 8000) ||
         (draw && (!delay_within(run->prior_end, run->dp[0].tick, 8000, 12000) ||
@@ -759,6 +780,7 @@ static void service_notifications(struct frame_poll *poll, struct notification_s
         else
             slots->vi = message;
     }
+
     if (mi & MI_DP) {
         slots->dp = 1;
         trace->post = elapsed(poll);
@@ -774,6 +796,7 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
     struct retrace_run edges = {0};
     struct notification_slots slots = {0};
     *pixel = 0;
+
     if (!paced_wait_line(190) || !paced_wait_line(192))
         goto timeout;
     paced_vi[4] = 0;
@@ -799,6 +822,7 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
         }
         paced_inflight = false;
     }
+
     if (!paced_wait_line(522) || !paced_wait_line(524))
         goto timeout;
     if (!drained) {
@@ -819,6 +843,7 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
             goto timeout;
     }
     trace->receive.lo = elapsed(&poll);
+
     const unsigned received = slots.dp;
     slots.dp = 0;
     trace->receive.hi = elapsed(&poll);
@@ -856,6 +881,7 @@ __attribute__((cold, noinline)) static uint32_t queue_trial(struct retrace_queue
              trace->dp.hi > trace->ack || trace->ack > trace->post || trace->post > trace->receive.lo))
             behavior |= 2;
     }
+
     if (drained) {
         if ((trace->wait_dpc & DPC_BUSY) || trace->dp_before != 1 || trace->post >= trace->entry ||
             !accu_timing_at_most(trace->receive.hi - trace->entry, 512) || trace->next_vi.lo < trace->receive.hi ||
@@ -920,6 +946,7 @@ __attribute__((cold, noinline)) static void service_receive_queue(struct frame_p
         event->handler.lo = elapsed(poll);
         event->before = slots->vi;
         ack_retrace(poll);
+
         if (slots->vi)
             event->dropped = index + 1;
         else
@@ -946,6 +973,7 @@ __attribute__((cold, noinline)) static void title_work(struct frame_poll *poll,
         title->build_count[phase] += poll->run->build_hi - poll->run->build_lo;
         service_receive_queue(poll, slots, &title->queue);
     }
+
     const uint32_t *const next = UncachedAddr(retrace_commands + PRIOR_WORDS);
     title->built[phase] = next[1] == 0x00010001u &&
                          next[2 * BUILD_COMMANDS + 1] == NEW_PIXEL &&
@@ -963,6 +991,7 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
     struct retrace_run edges = {0};
     struct notification_slots slots = {0};
     *pixel = 0;
+
     if (title)
         data_cache_hit_writeback_invalidate(retrace_commands + PRIOR_WORDS,
                                             sizeof retrace_commands - 4 * PRIOR_WORDS);
@@ -974,6 +1003,7 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
     t->launch_vi = paced_vi[4];
     do {
         service_receive_queue(&poll, &slots, t);
+
         if (elapsed(&poll) >= TICKS_FROM_MS(25))
             goto timeout;
     } while (!slots.vi);
@@ -1046,6 +1076,7 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
     t->consume.hi = elapsed(&poll);
     if (title)
         title->second_receive.lo = elapsed(&poll);
+
     while (!slots.vi) {
         service_receive_queue(&poll, &slots, t);
         if (elapsed(&poll) - t->consume.hi >= TICKS_FROM_MS(25))
@@ -1070,6 +1101,7 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
              t->dp.hi > t->dp_ack || t->dp_ack > t->post || t->post > t->receive.lo))
             behavior |= 2;
     }
+
     if (title) {
         if (title->ready != 1 || t->post >= t->phase || !accu_timing_at_most(t->receive.hi - t->entry, 512) ||
             title->work[TITLE_BEFORE].hi > t->receive.lo || title->work[TITLE_AFTER].lo < t->receive.hi ||
@@ -1083,6 +1115,7 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
     } else if (t->post <= t->entry) {
         t->failed |= (behavior |= 2);
     }
+
     if (!retrace_field_within(first->raw, second->raw) || !(second->mi & MI_VI) ||
         second->raw.hi > second->handler.lo || first->before || first->posted != 1 || first->after != 1) {
         t->failed |= 4;
@@ -1104,6 +1137,7 @@ __attribute__((cold, noinline)) static uint32_t receive_queue_trial(struct recei
                  second->handler.hi >= t->consume.lo || t->next_token != 3 || third->posted != 3))
                 behavior |= 8;
         }
+
         if (!title && arm == RECEIVE_INSIDE) {
             if (t->entry >= second->raw.lo || second->handler.hi >= t->receive.lo)
                 t->failed |= 16;
@@ -1132,6 +1166,7 @@ __attribute__((cold, noinline)) static void emit_receive_queue(const struct rece
     emit(chunk, "ACCU64/1 RETRACERECVDP %u %u %u %u %u %u %u %02x %03x %06x %u %02x %u\n",
          RDP_VI_RETRACE,n,arm,t->end.lo,t->end.hi,t->dp.lo,t->dp.hi,
          t->dp_mi,t->dp_status,t->dp_current,t->dp_ack,t->dp_after_ack,t->post);
+
     for (unsigned i = 0; i < 3; ++i) {
         const struct receive_vi_event *e = &t->vi[i];
         if (e->handler.hi)
@@ -1175,6 +1210,7 @@ static void retrace_case(struct accu_result *result)
     static volatile uint32_t *const mask = (void *)0xa430000c;
     frame_count = queue_count = 0;
     memset(queues_work, 0, sizeof queues_work);
+
     memset(receive_work, 0, sizeof receive_work);
     memset(title_trace_work, 0, sizeof title_trace_work);
     memset(frames_work, 0, sizeof frames_work);
@@ -1185,6 +1221,7 @@ static void retrace_case(struct accu_result *result)
         return;
     if (!accu_rdp_claim(result))
         return;
+
     for (unsigned i = 0; i < 14; ++i)
         paced_saved_vi[i] = paced_vi[i];
     saved_vi_mask = *mask;
@@ -1197,6 +1234,7 @@ static void retrace_case(struct accu_result *result)
             paced_vi[i] = mode[i];
     paced_vi[1] = (uintptr_t)timed_scanout & 0x1fffffffu;
     paced_vi[0] = mode[0];
+
     uint32_t prior[] = {
         0xff100000 | (PACED_WIDTH - 1), (uintptr_t)timed_pixels & 0x1fffffffu,
         0xed000000, (PACED_WIDTH * 4 << 12) | (PACED_HEIGHT * 4),
@@ -1224,6 +1262,7 @@ static void retrace_case(struct accu_result *result)
             }
         }
     }
+
     for (unsigned n = 0; n < RETRACE_REPEATS; ++n) {
         queue_count = n + 1;
         for (unsigned i = 0; i < 2; ++i) {
@@ -1237,6 +1276,7 @@ static void retrace_case(struct accu_result *result)
             }
         }
     }
+
     for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
         for (unsigned i = 0; i < RECEIVE_ARMS; ++i) {
             const unsigned arm = (n + i) % RECEIVE_ARMS;
@@ -1300,6 +1340,7 @@ __attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_
             }
         }
     }
+
     for (unsigned n = 0; n < queue_count; ++n) {
         for (unsigned drained = 0; drained < 2; ++drained) {
             const struct retrace_queue_trace *q = &queues[n][drained];
@@ -1316,6 +1357,7 @@ __attribute__((cold)) static void emit_retrace(struct text_chunk *chunk, rdp_vi_
                  RDP_VI_RETRACE,n,drained,q->first_vi.lo,q->first_vi.hi,q->next_vi.lo,q->next_vi.hi);
         }
     }
+
     for (unsigned n = 0; n < RETRACE_REPEATS; ++n)
         for (unsigned arm = 0; arm < RECEIVE_ARMS; ++arm)
             emit_receive_queue(&receive_queues[n][arm], n, arm, chunk, emit);
@@ -1405,6 +1447,7 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
             else
                 p->work->lo = hi;
         }
+
         if (!r->accepted.hi) {
             if (dpc[DPC_END] == p->end && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
                 r->accepted = (struct rdp_vi_bracket){p->last_end_clear, TICKS_READ() - p->start};
@@ -1418,6 +1461,7 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
                 p->last_end_clear = hi;
             }
         }
+
         if (!r->current.hi) {
             const uint32_t before_cursor = TICKS_READ() - p->start;
             if (dpc[DPC_CURRENT] == p->end)
@@ -1438,6 +1482,7 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
             r->dp.after_ack = *mi_interrupt;
             paced_inflight = false;
         }
+
         if (sp && (mi & MI_SP)) {
             sp->tick = (struct rdp_vi_bracket){last_sp_clear, hi};
             yield_snapshot(sp, mi);
@@ -1448,6 +1493,7 @@ static bool wait_yield(struct yield_poll *p, struct yield_edge *sp, uint32_t rel
             sp->after_ack = *mi_interrupt;
             return true;
         }
+
         if (!sp && r->dp.tick.hi)
             return true;
         last_sp_clear = lo;
@@ -1490,6 +1536,7 @@ static inline __attribute__((always_inline)) uint32_t wait_final_mi(uint32_t sta
             *tick = (struct rdp_vi_bracket){last_clear, TICKS_READ() - start};
             return mi;
         }
+
         if (before >= limit)
             return 0;
         last_clear = before;
@@ -1516,6 +1563,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
         const unsigned entry = audio ? RSP_AUDIO_ENTRY : i ? RSP_GFX_RESUME : RSP_GFX_ENTRY;
         accu_rsp_yield_start(entry, !audio && !final);
         r->release[i].hi = TICKS_READ() - poll->start;
+
         struct yield_edge *e = &r->sp[i];
         bool observed;
         if (final) {
@@ -1542,6 +1590,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
         } else {
             observed = wait_yield(poll, e, r->release[i].lo, limit);
         }
+
         if (!observed) {
             r->failed |= 2;
             return false;
@@ -1551,6 +1600,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
         if ((e->status & 0x3cf) != status || e->pc != next_pc ||
             (!final && e->end != start_bus) || (e->after_ack & MI_SP))
             r->failed |= 4;
+
         const unsigned segments = final ? RSP_GFX_SEGMENTS - count : 1;
         const int32_t earliest = (int32_t)(e->tick.lo - r->release[i].hi);
         const int32_t latest = (int32_t)(e->tick.hi - r->release[i].lo);
@@ -1560,6 +1610,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
     }
     r->ai_final = paced_ai[2];
     r->segments = accu_rsp_yield_segments();
+
     if (!wait_yield(poll, NULL, 0, limit)) {
         r->failed |= 8;
         return false;
@@ -1574,6 +1625,7 @@ static bool yield_trial(struct yield_run *r, unsigned count, uint32_t start_bus)
         r->dp.end != yield_end || r->dp.current != yield_end || (r->dp.dpc & DPC_BUSY) ||
         (r->dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
         r->failed |= 32;
+
     if (!accu_overlap_ai_drain())
         r->failed |= 64;
     return !r->failed;
@@ -1601,6 +1653,7 @@ __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32
         accu_skip(result, 1);
         return false;
     }
+
     if (!accu_rdp_claim(result))
         return false;
     if (!accu_overlap_sp_claim(result)) {
@@ -1612,6 +1665,7 @@ __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32
     __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
     paced_inflight = false;
     accu_on_cleanup(restore_yield);
+
     if (!accu_overlap_ai_claim(result))
         return false;
     yield_ai_owned = true;
@@ -1627,6 +1681,7 @@ __attribute__((cold)) static bool setup_yield(struct accu_result *result, uint32
         accu_exact(result, 1, 0);
         return false;
     }
+
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             paced_vi[i] = mode[i];
@@ -1851,6 +1906,7 @@ __attribute__((cold)) static void wrap_commands(void)
     uint32_t *const high = frame_commands + WRAP_HIGH_OFFSET;
     uint32_t *const suffix = high + WRAP_HEAD_WORDS + 2 * WRAP_PAD;
     memcpy(high, paced_commands, WRAP_HEAD_WORDS * sizeof(uint32_t));
+
     memset(high + WRAP_HEAD_WORDS, 0, 2 * WRAP_PAD * sizeof(uint32_t));
     memcpy(suffix, paced_commands + WRAP_HEAD_WORDS,
            (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS) * sizeof(uint32_t));
@@ -1870,6 +1926,7 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
                              next + 4 * (PACED_COMMAND_WORDS - WRAP_HEAD_WORDS)};
     yield_end = ends[2];
     accu_rsp_yield_paced_offers(starts, ends);
+
     struct live_wrap_run *const sample = &wrap_work.trial;
     struct wrap_plan *const plan = (void *)ACCU_SCRATCH(paced_wrap_plan);
     memset(sample, 0, sizeof *sample);
@@ -1881,6 +1938,7 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
     };
     ((rdp_wrap_program_fn *)ACCU_SCRATCH(paced_wrap_code))(sample, plan);
     paced_inflight = !plan->finished && !(sample->failed & WRAP_SETUP);
+
     if (out != sample)
         *out = *sample;
     if (out->failed & (WRAP_SETUP | WRAP_SP))
@@ -1892,6 +1950,7 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
             (out->sp[i].after_ack & MI_SP))
             out->failed |= WRAP_SP;
     }
+
     if ((out->beam & 0x3feu) != YIELD_PHASE || plan->segments != RSP_GFX_SEGMENTS)
         out->failed |= WRAP_SP;
     if (!out->ai[0] || !out->ai[1])
@@ -1911,6 +1970,7 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
             (!wrapped && (s->start != wrap_base || (s->status & START_VALID))))
             out->failed |= WRAP_PENDING;
     }
+
     if (!out->handoff.tick.hi || out->handoff.start != (wrapped ? next : wrap_base))
         out->failed |= WRAP_HANDOFF;
     const struct wrap_snapshot *terminal = &out->terminal;
@@ -1920,6 +1980,7 @@ __attribute__((cold)) static bool wrap_trial(struct live_wrap_run *out, bool wra
         out->failed |= WRAP_DP;
     if (paced_inflight)
         return false;
+
     volatile const uint32_t *const pixels = UncachedAddr(paced_pixels);
     out->pixels[0] = pixels[0];
     out->pixels[1] = pixels[WRAP_TAIL_ROW * (PACED_WIDTH / 2) - 1];
@@ -1945,6 +2006,7 @@ __attribute__((cold)) static bool setup_live_wrap(struct accu_result *result)
     accu_install_code(ACCU_SCRATCH(paced_wrap_code), accu_rdp_wrap_program, WRAP_IMAGE_BYTES);
     paced_vi[10] = YIELD_V_START;
     dma_barrier();
+
     if (!paced_wait_line(2) || !paced_wait_line(0) || !paced_wait_line(2)) {
         accu_exact(result, WRAP_SETUP, 0);
         return false;
@@ -1969,6 +2031,7 @@ __attribute__((cold)) static void live_wrap_case(struct accu_result *result)
         if (!complete)
             break;
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -1987,6 +2050,7 @@ __attribute__((cold)) static void emit_live_wrap(struct text_chunk *chunk, rdp_v
                      i, j, e->release.lo, e->release.hi, e->irq.lo, e->irq.hi,
                      e->pc, e->status, e->mi, e->after_ack);
         }
+
         const struct wrap_snapshot *const snapshots[] = {
             &r->edge[0], &r->edge[1], &r->edge[2], &r->edge[3], &r->edge[4],
             &r->handoff, &r->terminal,
@@ -1997,6 +2061,7 @@ __attribute__((cold)) static void emit_live_wrap(struct text_chunk *chunk, rdp_v
                 emit(chunk, "ACCU64/1 GFXWRAPSTATE %u %u %u %u %06x %06x %06x %03x %02x\n",
                      i, j, s->tick.lo, s->tick.hi, s->start, s->end, s->current, s->status, s->mi);
         }
+
         if (r->dp.hi)
             emit(chunk, "ACCU64/1 GFXWRAPDP %u %u %u %u %u %u %u %02x %d %d\n",
                  i, r->current.lo, r->current.hi, r->dp.lo, r->dp.hi, r->ack.lo, r->ack.hi,
@@ -2039,6 +2104,7 @@ __attribute__((cold)) static void renderer_tail_case(struct accu_result *result)
         };
         renderer_tail[renderer_tail_count++] = r;
         failed |= trial->failed << (8 * arm);
+
         const struct rdp_vi_bounds successor = renderer_interval(r.successor, r.sp);
         const struct rdp_vi_bounds drain = renderer_interval(r.dp, r.current);
         if (!accu_timing_in_range(successor.lower, 74000, 77500) ||
@@ -2049,6 +2115,7 @@ __attribute__((cold)) static void renderer_tail_case(struct accu_result *result)
         if (!complete)
             break;
     }
+
     accu_exact_scored(result, failed, UINT32_C(0xffff0000));
 }
 
@@ -2106,6 +2173,7 @@ __attribute__((cold)) static bool resume_irq(struct resume_run *r, struct yield_
     while (TICKS_READ() - p->start < limit) {
         const uint32_t lo = TICKS_READ() - p->start;
         const uint32_t mi = *mi_interrupt;
+
         const uint32_t hi = TICKS_READ() - p->start;
         if (!(mi & MI_DP))
             p->last_dp_clear = lo;
@@ -2121,6 +2189,7 @@ __attribute__((cold)) static bool resume_irq(struct resume_run *r, struct yield_
             sp->after_ack = *mi_interrupt;
             return true;
         }
+
         if (middle && !r->state[RESUME_MIDDLE].tick.hi && dpc[DPC_END] == middle)
             resume_sample(r, RESUME_MIDDLE, p->start);
         last_clear = lo;
@@ -2157,6 +2226,7 @@ __attribute__((cold)) static bool resume_drain(struct resume_run *r, struct yiel
             else
                 last_short = s.tick.lo;
         }
+
         if (s.mi & MI_DP) {
             r->dp = (struct rdp_vi_bracket){last_dp_clear, s.tick.hi};
             r->state[RESUME_TERMINAL] = s;
@@ -2212,6 +2282,7 @@ __attribute__((cold)) static void emit_visible_resume(struct text_chunk *chunk, 
         emit(chunk, "ACCU64/1 GFXRESUME %u %u %u %02x %u %03x %08x %06x %03x %03x %u %u %u %u\n",
              RDP_VI_VISIBLE_RESUME, rep, arm, r->failed, r->segments, r->launch_vi, r->h_start,
              r->origin, r->ai[0], r->ai[1], r->request.lo, r->request.hi, r->prefix.lo, r->prefix.hi);
+
         const struct wrap_sp *const edges[] = {&r->first, &r->final, &r->audio};
         for (unsigned j = 0; j < 3; ++j) {
             const struct wrap_sp *s = edges[j];
@@ -2222,6 +2293,7 @@ __attribute__((cold)) static void emit_visible_resume(struct text_chunk *chunk, 
                  RDP_VI_VISIBLE_RESUME, rep, arm, j, s->release.lo, s->release.hi, s->irq.lo, s->irq.hi,
                  s->pc, s->status, s->mi, s->after_ack, rel.lower, rel.upper);
         }
+
         for (unsigned j = 0; j < RESUME_SAMPLES; ++j) {
             const struct wrap_snapshot *s = &r->state[j];
             if (!s->tick.hi)
@@ -2232,6 +2304,7 @@ __attribute__((cold)) static void emit_visible_resume(struct text_chunk *chunk, 
                  s->current, s->status, s->mi, r->beam[j], (int32_t)(s->end - s->current),
                  rel.lower, rel.upper);
         }
+
         const struct rdp_vi_bounds dp = renderer_interval(r->dp, r->audio.release);
         emit(chunk, "ACCU64/1 GFXRESUMEDP %u %u %u %u %u %u %u %02x %d %d %08x %08x %08x %08x %08x %08x\n",
              RDP_VI_VISIBLE_RESUME, rep, arm, r->current.lo, r->current.hi, r->dp.lo, r->dp.hi,
@@ -2251,6 +2324,7 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
     if (!preempt_sp(&poll, 0, AUDIO_FIRST - 400) ||
         (r->sp[0].status & 3) != 3 || r->sp[0].pc != RSP_GFX_RESUME)
         goto stopped;
+
     if (!preempt_edge(&r->sp[0], 0x3c3, RSP_GFX_RESUME))
         r->failed |= 4;
     preempt_audio_at(poll.start, AUDIO_FIRST, &r->release[1]);
@@ -2278,6 +2352,7 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
     run->request.hi = TICKS_READ() - poll.start;
     run->request_start = dpc[DPC_START];
     run->at_request = paced_snapshot();
+
     if (!early && !preempt_sp(&poll, 2, AUDIO_SECOND - 400))
         goto stopped;
     const struct yield_edge *after_request = &r->sp[2];
@@ -2297,6 +2372,7 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
         accu_rsp_yield_loops(RSP_GFX_LOOPS);
         preempt_at(&poll, GRAPHICS_FINAL);
         preempt_release(&poll, 4, RSP_GFX_RESUME, false);
+
         if (!preempt_sp(&poll, 4, TICKS_FROM_MS(30)))
             goto stopped;
         r->ai_final = paced_ai[2];
@@ -2315,6 +2391,7 @@ static bool preempt_trial(struct preempt_run *run, bool longer, uint32_t start_b
         r->release[1].hi > AUDIO_FIRST + 256 || r->release[3].hi > AUDIO_SECOND + 256 ||
         run->request.lo > AUDIO_REQUEST + 256 || run->request.hi > AUDIO_REQUEST + 512)
         r->failed |= 8;
+
     if (!wait_yield(&poll, NULL, 0, TICKS_FROM_MS(30)) ||
         !r->accepted.hi || r->dp.end != yield_end || r->dp.current != yield_end ||
         (r->dp.dpc & DPC_BUSY) || (r->dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
@@ -2343,6 +2420,7 @@ __attribute__((cold)) static void preempt_case(struct accu_result *result)
     unsigned failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
         preempt_count = rep + 1;
+
         for (unsigned i = 0; i < PREEMPT_ARMS; ++i) {
             const unsigned arm = (rep + i) % PREEMPT_ARMS;
             if (!preempt_trial(&preempts[rep][arm], arm != 0, base)) {
@@ -2410,6 +2488,7 @@ __attribute__((cold)) static uint32_t producer_trial(struct producer_run *out, u
     memset(workspace, 0, sizeof *workspace);
     *poll = (struct yield_poll){.out = r, .work = &workspace->clock};
     accu_rsp_producer_configure(loops, wait);
+
     if (!begin_yield(poll, base, false)) {
         out->failed = 1;
         return out->failed;
@@ -2441,6 +2520,7 @@ __attribute__((cold)) static uint32_t producer_trial(struct producer_run *out, u
     if (!out->work.hi || !accu_timing_in_range(body_lo, loop_count - 256, loop_count + 768) ||
         !accu_timing_in_range(body_hi, loop_count - 256, loop_count + 768)) {
         out->failed |= 4;
+
         if (!out->work.hi)
             behavior |= 4;
     }
@@ -2450,6 +2530,7 @@ __attribute__((cold)) static uint32_t producer_trial(struct producer_run *out, u
         out->failed |= 8;
     const int32_t completion_lo = (int32_t)(sp->tick.lo - out->work.hi);
     const int32_t completion_hi = (int32_t)(sp->tick.hi - out->work.lo);
+
     if (wait ? !accu_timing_in_range(completion_lo, 260000, 275000) ||
                    !accu_timing_in_range(completion_hi, 260000, 275000) || (sp->dpc & DPC_BUSY) ||
                    sp->end != yield_end || sp->current != yield_end ||
@@ -2474,6 +2555,7 @@ __attribute__((cold)) static void producer_case(struct accu_result *result)
     unsigned failed = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
         producer_count = rep + 1;
+
         for (unsigned len = 0; len < PRODUCER_LENGTHS; ++len)
             for (unsigned i = 0; i < PRODUCER_MODES; ++i) {
                 const unsigned wait = (i + rep) % PRODUCER_MODES;
@@ -2510,6 +2592,8 @@ __attribute__((cold)) static void emit_producer(struct text_chunk *chunk, rdp_vi
 /* Cache-resident data gives the load control the same retired LW body. */
 static volatile const uint32_t census_cached[2] = {0x520, 0};
 
+/* Polling sees FullSync only after the interrupt is published. Keep the preceding
+ * observation so the first positive poll bounds the completion time. */
 static uint32_t census_poll(struct census_run *r, struct yield_poll *poll, enum census_mode mode)
 {
     volatile const uint32_t *first = census_work.cached;
@@ -2521,6 +2605,7 @@ static uint32_t census_poll(struct census_run *r, struct yield_poll *poll, enum 
         middle = sp_status;
     }
     r->cost_min = UINT32_MAX;
+
     uint32_t target = 512, last_sp_clear = 0;
     for (unsigned slot = 0; slot < CENSUS_SLOTS; ++slot) {
         preempt_at(poll, target);
@@ -2537,6 +2622,7 @@ static uint32_t census_poll(struct census_run *r, struct yield_poll *poll, enum 
                              : "=&r"(pc), "=&r"(status), "=&r"(next_pc)
                              : "r"(first), "r"(middle) : "memory");
         }
+
         const uint32_t elapsed = (uint32_t)(TICKS_READ() - poll->start) - before;
         const uint32_t late = before - target;
         if (late > r->max_late)
@@ -2550,6 +2636,7 @@ static uint32_t census_poll(struct census_run *r, struct yield_poll *poll, enum 
             r->pc_changed += pc != next_pc;
             r->dma += !!(status & 0xcu);
         }
+
         if (!r->sp.hi && (mi & MI_SP))
             r->sp = (struct rdp_vi_bracket){last_sp_clear, observed};
         if (!(mi & MI_SP))
@@ -2573,6 +2660,7 @@ __attribute__((cold)) static bool census_trial(struct census_run *out, enum cens
     *poll = (struct yield_poll){.out = r};
     const bool active = context != CENSUS_IDLE;
     accu_rsp_census_wait(context == CENSUS_WAIT);
+
     if (!begin_yield(poll, base, false)) {
         out->failed = 1;
         return false;
@@ -2582,6 +2670,7 @@ __attribute__((cold)) static bool census_trial(struct census_run *out, enum cens
     if (active)
         preempt_release(poll, 0, RSP_GFX_ENTRY, false);
     out->release = r->release[0];
+
     const uint32_t last_sp_clear = census_poll(out, poll, mode);
     out->pending = *mi_interrupt;
     if (out->slots != CENSUS_SLOTS || (out->beam & 0x3feu) != YIELD_PHASE ||
@@ -2605,6 +2694,7 @@ __attribute__((cold)) static bool census_trial(struct census_run *out, enum cens
     out->dp_ack = r->dp.ack;
     if (!saw_sp || !preempt_edge(&r->sp[0], 0x143, RSP_CENSUS_HALT) || (mode == CENSUS_SP && !out->running))
         out->failed |= 8;
+
     if (!saw_dp || r->dp.end != yield_end || r->dp.current != yield_end || (r->dp.dpc & DPC_BUSY) ||
         (r->dp.after_ack & MI_DP) || !accu_dmem_bw_dp_payload())
         out->failed |= 16;
@@ -2643,6 +2733,7 @@ __attribute__((cold)) static void census_case(struct accu_result *result)
     census_work.cached[0] = census_cached[0];
     census_work.cached[1] = census_cached[1];
     accu_after_cleanup(retain_census);
+
     unsigned failed = 0, measured = 0;
     for (unsigned rep = 0; rep < YIELD_REPEATS; ++rep) {
         census_count = rep + 1;
@@ -2656,6 +2747,7 @@ __attribute__((cold)) static void census_case(struct accu_result *result)
                         goto done;
                 }
             }
+
         struct census_run *sampled = &census_work.runs[rep][CENSUS_RUN][CENSUS_SP];
         const struct census_run *control = &census_work.runs[rep][CENSUS_RUN][CENSUS_MI_MASK];
         const struct census_delta sp = census_interval(sampled->sp, sampled->release,
@@ -2673,6 +2765,7 @@ done:
         const struct census_run *const sampled = &census_work.runs[rep][CENSUS_RUN][CENSUS_SP];
         const struct census_run *const control = &census_work.runs[rep][CENSUS_RUN][CENSUS_MI_MASK];
         const struct census_delta sp = census_interval(sampled->sp, sampled->release, control->sp, control->release);
+
         const struct census_delta dp = census_interval(sampled->dp, sampled->release, control->dp, control->release);
         (void)(accu_timing_in_range(sp.lo, -256, 256) && accu_timing_in_range(sp.hi, -256, 256) &&
                accu_timing_in_range(dp.lo, 128, 1024) && accu_timing_in_range(dp.hi, 128, 1024));
@@ -2734,6 +2827,7 @@ __attribute__((cold)) static bool fill_trial(struct fill_run *r, uint32_t end, u
     if (has_guard)
         pixels[last + 1] = 0;
     dma_barrier();
+
     if (!paced_wait_line(FILL_PHASE - 2) || !paced_wait_line(FILL_PHASE)) {
         r->failed = 1;
         return false;
@@ -2753,6 +2847,7 @@ __attribute__((cold)) static bool fill_trial(struct fill_run *r, uint32_t end, u
     }
     dpc[DPC_START] = start;
     dma_barrier();
+
     const uint32_t origin = TICKS_READ();
     dpc[DPC_END] = end;
     dma_barrier();
@@ -2767,6 +2862,7 @@ __attribute__((cold)) static bool fill_trial(struct fill_run *r, uint32_t end, u
             else
                 last_current = lo;
         }
+
         const uint32_t before_mi = TICKS_READ() - origin;
         uint32_t mi = *mi_interrupt;
         if (mi & MI_DP) {
@@ -2776,6 +2872,7 @@ __attribute__((cold)) static bool fill_trial(struct fill_run *r, uint32_t end, u
         }
         last_dp = before_mi;
     } while (last_dp < TICKS_FROM_MS(20));
+
     if (!r->dp.hi) {
         r->failed = 2;
         return false;
@@ -2789,6 +2886,7 @@ __attribute__((cold)) static bool fill_trial(struct fill_run *r, uint32_t end, u
     r->first = pixels[0];
     r->last = pixels[last];
     r->guard = has_guard ? pixels[last + 1] : 0;
+
     if (!r->current.hi || r->end != end || r->terminal != end || (r->status & DPC_BUSY) ||
         (*mi_interrupt & MI_DP))
         r->failed |= 4;
@@ -2807,6 +2905,7 @@ __attribute__((cold)) static void fill_cost_case(struct accu_result *result)
     }
     if (!accu_rdp_claim(result))
         return;
+
     for (unsigned i = 0; i < 14; ++i)
         paced_saved_vi[i] = paced_vi[i];
     __asm__ volatile("mfc0 %0,$12" : "=r"(paced_saved_sr));
@@ -2850,6 +2949,7 @@ __attribute__((cold)) static void fill_cost_case(struct accu_result *result)
                 r->failed |= 32;
             }
         }
+
         struct fill_run *strips = &fill_cost[rep][FILL_STRIPS];
         const struct fill_run *full = &fill_cost[rep][FILL_FULL_PAIR];
         const int32_t lo = (int32_t)(strips->dp.lo - strips->offer.hi - full->dp.hi);

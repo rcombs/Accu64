@@ -71,6 +71,7 @@ static bool drain_dp(void)
     fence();
     dp[1] = report.list + sizeof fullsync;
     fence();
+
     uint32_t start = TICKS_READ();
     while (!(mi[2] & 0x20u) && TICKS_READ() - start < TICKS_FROM_MS(20)) {}
     report.dp_pending = mi[2];
@@ -89,6 +90,9 @@ static void check_code(void)
         report.failed |= BAD_KERNEL;
 }
 
+/* MI_INIT_MODE is a command register. Use readback after the writes to identify
+ * the resulting mode and keep track of changes that would interfere with
+ * subsequent device tests. */
 static void measure(struct row *r, unsigned arm)
 {
     unsigned operation = arm % (sizeof commands / sizeof *commands);
@@ -113,6 +117,7 @@ static void measure(struct row *r, unsigned arm)
     r->sp_status = sp[4];
     if (r->sample.prime != LENGTH || r->sample.prearm != (deselect ? 0x20f : LENGTH))
         report.failed |= BAD_PREARM;
+
     if (r->sample.restore_first != LENGTH || r->sample.restored != LENGTH)
         report.failed |= BAD_RESTORE;
     if (r->scratch_errors)
@@ -145,6 +150,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     memset(&report, 0, sizeof report);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t incoming = mi[0];
     /* The repeat count latches on a repeat write. Seed it independently
@@ -159,6 +165,7 @@ static void test(struct accu_result *result)
     report.ram = get_memory_size();
     report.before = state();
     report.code_words = mi_init_probe_end - mi_init_probe;
+
     if (report.tv != TV_NTSC || (report.ram != 0x400000 && report.ram != 0x800000) ||
         prepared != LENGTH || !idle(report.before)) {
         report.failed = BAD_SETUP;
@@ -171,6 +178,7 @@ static void test(struct accu_result *result)
             imem[i] = mi_init_probe[i];
         fence();
         check_code();
+
         if (!(report.failed & BAD_KERNEL))
             for (unsigned visit = 0; visit < VISITS; ++visit)
                 for (unsigned i = 0; i < ARMS; ++i) {
@@ -180,6 +188,7 @@ static void test(struct accu_result *result)
         check_code();
     }
     report.after = state();
+
     if (!idle(report.after) || report.after.mode != LENGTH || report.after.sp_pc != report.before.sp_pc)
         report.failed |= BAD_RESTORE;
     data_cache_hit_writeback(&report, sizeof report);

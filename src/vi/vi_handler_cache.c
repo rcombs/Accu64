@@ -92,6 +92,7 @@ static bool configure_video(struct packet *p)
     if ((vi[0] & 3) && vi[9] && !accu_vi_start_scanout(vi[0], 0, 0x03ff0000))
         return false;
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = mode[i];
@@ -127,6 +128,8 @@ static uint32_t tag(uint32_t base, unsigned state)
     return ((base & 0x1ffff000u) >> 4) | state;
 }
 
+/* The handler can displace a cache line without changing the interrupted
+ * program's data. Inspect the tags to locate that displacement. */
 static bool footprint_tags(const struct arm *r, const struct packet *p, uint32_t i_peer, uint32_t d_peer)
 {
     const uint32_t i_start = i_peer == VHC_I_ALIAS ? VHC_I_ALIAS : VHC_HANDLER;
@@ -154,6 +157,7 @@ static unsigned backing_errors(uint32_t base, bool dirty)
             else if (i % 4 == 1)
                 expected = VHC_LINE_FIRST + i / 4;
         }
+
         if (dirty && i % 4 == 2)
             expected = VHC_DIRTY_WORD;
         errors += ram[i] != expected;
@@ -172,6 +176,7 @@ static unsigned check_stamp(const struct stamp *s, const struct packet *p, uint3
             s->enable - s->edge_hi > 128 || s->entry - s->enable >= VHC_WAIT_LIMIT ||
             (s->irq_beam & 0x3fe) < VHC_LINE || (s->irq_beam & 0x3fe) > VHC_LINE + 4)
         flags |= BAD_EDGE;
+
     if (s->epc < p->spin || s->epc >= p->spin_end || (s->cause & 0x47c) != 0x400 ||
             (s->entry_sr & 0xff07) != 0x403 || (s->exit_sr & 0xff07) ||
             (s->arm_mi & MI_VI) || !(s->mi_before & MI_VI) || (s->mi_after & MI_VI))
@@ -193,6 +198,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, uint32_t
     seed(VHC_D_ALIAS);
     seed(VHC_D_SHAM);
     seed(VHC_D_SINK);
+
     memset(&LIVE, 0, sizeof LIVE);
     LIVE.store = dirty ? VHC_D_ALIAS : VHC_D_SINK;
     dma_barrier();
@@ -203,6 +209,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, uint32_t
     r->flags = check_stamp(&r->live.first, p, checksum) | check_stamp(&r->live.repeat, p, checksum);
     if (!(r->ri_before & r->ri_after & 0x20000))
         r->flags |= BAD_SETUP;
+
     if (r->flags & BAD_EDGE)
         return;
     if (!footprint_tags(r, p, i_peer, d_peer))
@@ -216,6 +223,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, uint32_t
         r->victim_errors += r->live.victim_before[i] != original ||
             r->live.victim_after[i] != (dirty ? VHC_DIRTY_WORD : original);
     }
+
     if (r->stack_errors || r->victim_errors)
         r->flags |= BAD_DATA;
 }
@@ -229,6 +237,7 @@ static void vi_handler_cache(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const unsigned handler_bytes = 4 * (accu_vhc_handler_end - accu_vhc_handler);
+
     const unsigned runner_bytes = 4 * (accu_vhc_runner_end - accu_vhc_runner);
     struct packet *const p = &PACKET;
     *p = (struct packet){
@@ -242,6 +251,7 @@ static void vi_handler_cache(struct accu_result *result)
         .save_lines = VHC_REGS, .anchor = VHC_ANCHOR, .line = VHC_LINE,
     };
     saved.status = status_read();
+
     if ((saved.status & 0x40001e) || runner_bytes > VHC_RUNNER_BYTES || handler_bytes > VHC_I_BYTES || !quiet()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -257,6 +267,7 @@ static void vi_handler_cache(struct accu_result *result)
     accu_on_cleanup(restore_cpu);
     p->status_before = saved.status;
     p->mask_before = saved.mask;
+
     memcpy(p->vector_before, saved.vector, sizeof saved.vector);
     set_mask(0);
     if (!configure_video(p)) {
@@ -268,6 +279,7 @@ static void vi_handler_cache(struct accu_result *result)
         accu_install_code((void *)VHC_I_SHAM, accu_vhc_handler, handler_bytes);
         set_vector(0x08000000 | ((VHC_HANDLER >> 2) & 0x03ffffff), 0x401b4800);
         set_mask(MI_VI);
+
         uint32_t checksum = 0;
         for (unsigned i = VHC_REGS; i < VHC_D_LINES; ++i)
             checksum += backing_word(VHC_FRAME, i * 4);
@@ -287,6 +299,7 @@ static void vi_handler_cache(struct accu_result *result)
     p->vector_after[1] = vector[1];
     p->mask_after = *mask & 0x3f;
     p->status_after = status_read();
+
     if (memcmp(p->vector_before, p->vector_after, sizeof p->vector_before) ||
             p->mask_before != p->mask_after || p->status_before != p->status_after)
         p->flags |= BAD_RESTORE;

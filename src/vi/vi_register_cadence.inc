@@ -63,6 +63,7 @@ static bool vrc_train_video(unsigned width)
     vi[11] = 0x000e0204;
     vi[12] = 512;
     vi[13] = 1024;
+
     const uint32_t horizontal = vrc_horizontal(width);
     return accu_vi_start_scanout(VI_CONTROL, horizontal, VRC_VERTICAL) &&
            vi[1] == VRC_ORIGIN && vi[9] == horizontal && vi[10] == VRC_VERTICAL;
@@ -93,6 +94,7 @@ static unsigned vrc_inspect(const struct vrc_row *r, bool train)
         !(r->after_cause & IP2) || (r->ack & MI_VI) ||
         (r->after_vi & 0x3fe) != r->compare)
         flags |= BAD_IRQ;
+
     if (!check_read(&s->sample.first) || (int32_t)(s->sample.first.lo - s->gate) < 0)
         flags |= BAD_SAMPLE;
     if (((s->anchor.first.value ^ r->after_vi) & 1) ||
@@ -103,6 +105,7 @@ static unsigned vrc_inspect(const struct vrc_row *r, bool train)
             flags |= BAD_SAMPLE;
         return flags;
     }
+
     if (s->polls < 2 || !s->positive || !check_read(&s->sample.last) ||
         (s->sample.first.value & s->mask) != s->expected ||
         (s->sample.last.value & s->mask) != r->sample.old)
@@ -116,6 +119,7 @@ static unsigned vrc_inspect(const struct vrc_row *r, bool train)
     } else if (s->sample.first.lo - s->gate > VCS_POLL_BUDGET) {
         flags |= BAD_SAMPLE;
     }
+
     if (r->port == VRC_VI && ((s->anchor.first.value ^ s->sample.last.value) & 1))
         flags |= BAD_ANCHOR;
     return flags;
@@ -148,6 +152,7 @@ static void vrc_score_train(struct accu_result *result, const struct vrc_row *r)
         ++mode;
     const struct window band = residuals[mode][r->age == 576];
     accu_timing_check(result, measured - (int32_t)(18 * intervals), band.lo, band.hi);
+
     accu_timing_check(result, cadence, 18, 18);
     accu_timing_check(result, e->last.hi - e->last.lo, 11, 12);
     accu_timing_check(result, e->first.hi - e->first.lo, 11, 14);
@@ -163,6 +168,7 @@ static void vrc_score(struct accu_result *result, bool train)
             vrc_score_train(result, r);
             continue;
         }
+
         if (r->port == VRC_MI) {
             const unsigned lo = r->shape == VRC_DEPENDENT ? 7 : 6;
             accu_timing_check(result, e->first.hi - e->first.lo, lo, lo + 1);
@@ -172,6 +178,7 @@ static void vrc_score(struct accu_result *result, bool train)
         }
         const unsigned lo = r->shape == VRC_ADJACENT ? 11 : 12;
         const unsigned hi = lo + 1;
+
         if (r->tap) {
             accu_timing_check(result, e->first.hi - e->first.lo, lo, hi);
         } else {
@@ -192,6 +199,7 @@ static void vrc_finish(struct accu_result *result)
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->complete, p->expected);
         accu_exact(result, p->flags, 0);
+
         if (!p->flags && p->complete == p->expected)
             vrc_score(result, p->profile == VRC_TRAIN);
     }
@@ -217,6 +225,7 @@ static bool vrc_visit(struct vrc_row *r, bool train, uint32_t previous)
     void (*const worker)(struct vrc_live *, unsigned, uintptr_t) = code;
     worker(&VRC_LIVE, r->age, vrc_addresses[r->port]);
     r->sample = VRC_LIVE;
+
     if (VRC_LIVE.base.complete) {
         const uint32_t anchor = VRC_LIVE.base.anchor.first.hi;
         /* Past the compare, comfortably inside its line. Nobody samples
@@ -239,6 +248,8 @@ static bool vrc_visit(struct vrc_row *r, bool train, uint32_t previous)
     return VRC_LIVE.base.complete;
 }
 
+/* A dependent instruction exposes when the value returned by VI becomes usable.
+ * Preserve the read order when comparing register transitions. */
 static void vrc_transitions(bool small)
 {
     struct vrc_packet *const p = &VRC_PACKET;
@@ -278,6 +289,7 @@ static void vrc_trains(bool small)
         p->flags |= BAD_SETUP;
         return;
     }
+
     for (unsigned visit = 0; visit < (small ? 1 : PASSES); ++visit)
         for (unsigned i = 0; i < count; ++i) {
             const unsigned j = visit ? count - 1 - i : i;
@@ -300,6 +312,7 @@ static void vrc_trains(bool small)
                 previous = row->sample.base.anchor.first.hi;
             }
         }
+
     if (!(*vrc_refresh & VRC_REFRESH_ENABLE))
         p->flags |= BAD_SETUP;
 }
@@ -313,6 +326,7 @@ static void vrc_run(struct accu_result *result, unsigned id, bool train, bool sm
     uint32_t *surface = NULL;
     if (train) {
         surface = accu_expansion_workspace(VRC_ORIGIN - 4, VRC_PIXELS * 2 + 8);
+
         if (!surface) {
             accu_skip(result, ACCU_SKIP_EXPANSION);
             return;
@@ -322,6 +336,7 @@ static void vrc_run(struct accu_result *result, unsigned id, bool train, bool sm
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
+
     struct vrc_packet *const p = &VRC_PACKET;
     void *const code = ACCU_SCRATCH(cache_pressure_code);
     *p = (struct vrc_packet){
@@ -333,6 +348,7 @@ static void vrc_run(struct accu_result *result, unsigned id, bool train, bool sm
         .control = VI_CONTROL, .origin = train ? VRC_ORIGIN : 0, .vertical = train ? VRC_VERTICAL : EMPTY,
         .saved_mask = *mask,
     };
+
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     accu_probe_save_video();
     accu_on_cleanup(vrc_restore);
@@ -343,6 +359,7 @@ static void vrc_run(struct accu_result *result, unsigned id, bool train, bool sm
     if (train) {
         const unsigned n = VRC_PIXELS / 2 + 1;
         surface[0] = surface[n] = 0x31aed864;
+
         memset(surface + 1, 0, VRC_PIXELS * 2);
         data_cache_hit_writeback_invalidate(surface, VRC_PIXELS * 2 + 8);
         vrc_trains(small);
@@ -355,6 +372,7 @@ static void vrc_run(struct accu_result *result, unsigned id, bool train, bool sm
     } else {
         p->flags |= BAD_SETUP;
     }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

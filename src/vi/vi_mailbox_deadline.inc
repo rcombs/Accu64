@@ -201,6 +201,7 @@ static void prepare(void)
         0xf6000000 | ((WIDTH - 3) * 4 << 12) | ((ROWS - 1) * 4), 0,
         0xe9000000, 0,
     };
+
     memcpy(commands, list, sizeof commands);
     data_cache_hit_writeback(commands, sizeof commands);
 #endif
@@ -268,6 +269,7 @@ static void observe_cursor(struct trial *r, struct observer *o)
     cursor.current = dp[CURRENT];
     cursor.count.hi = now(o);
     o->next_cursor = tick + CURSOR_STEP;
+
     if (cursor.current == r->offer_end)
         r->terminal = cursor;
     else
@@ -321,6 +323,7 @@ static void observe(struct trial *r, struct observer *o)
         r->sp.after_ack = *mi;
         r->sp.handler.hi = now(o);
     }
+
     if ((raw_mi & MI_DP) && !r->dp.raw.hi) {
         r->dp.raw = raw;
         r->dp.mi = raw_mi;
@@ -406,6 +409,7 @@ __attribute__((noinline)) static void work_chunk(struct trial *r, const struct o
         sum += nodes[at][1];
         at = nodes[at][0];
     }
+
     const uint32_t after = now(o);
     r->work_ticks += after - before;
     r->work.hi = after;
@@ -431,6 +435,7 @@ static bool align_launch(struct trial *r, struct observer *o)
     uint32_t previous = vi[4], last = 0;
     while (now(o) < TICKS_FROM_MS(40)) {
         const uint32_t start = now(o);
+
         const uint32_t beam = vi[4];
         if ((previous & 0x3fe) == 190 && (beam & 0x3fe) == 192) {
             r->launch.lo = last;
@@ -449,6 +454,9 @@ static bool align_launch(struct trial *r, struct observer *o)
 }
 #endif
 
+/* Keep observing interrupts while the CPU walks memory and graphics work runs. A
+ * raw retrace and the consumer taking a VI token are different events. Several
+ * retraces can occur while the consumer is busy. */
 static bool trial(struct trial *r)
 {
     enum { IMAGE_WORDS = WIDTH * ROWS / 2 };
@@ -467,6 +475,7 @@ static bool trial(struct trial *r)
     barrier();
 #ifdef ACCU64_VI_PREPOSTED
     struct observer o = {0};
+
     if (!align_launch(r, &o))
         return false;
 #else
@@ -478,12 +487,16 @@ static bool trial(struct trial *r)
     r->launch_beam = vi[4];
 #endif
     const uint32_t timeout = TICKS_FROM_MS(70);
+
     while (!o.vi_token && now(&o) < timeout) {
         observe(r, &o);
         idle(&o);
     }
     if (!o.vi_token)
         return false;
+
+    /* The first observed VI request defines time zero for scheduling the
+     * competing work. Leave its token pending until the consumer is ready. */
     r->anchor = r->fields[0].raw.hi;
 
 #ifdef ACCU64_VI_DPC_PROGRESS
@@ -501,6 +514,7 @@ static bool trial(struct trial *r)
 #endif
             release_rsp(r, &o);
         }
+
         if (r->steps < STEPS && tick >= work_offsets[r->cpu_slot]) {
             work_chunk(r, &o);
             if (r->steps == STEPS) {
@@ -513,8 +527,12 @@ static bool trial(struct trial *r)
         }
         observe(r, &o);
     }
+
     if (!(r->enter.hi && o.dp_token && r->sp.raw.hi))
         return false;
+
+    /* Drain DP first. The first VI token is whatever the mailbox holds at this
+     * point. Emptying it forces the next take to wait for another publication. */
     r->received_dp.lo = now(&o);
     o.dp_token = false;
     r->received_dp.hi = now(&o);
@@ -527,6 +545,8 @@ static bool trial(struct trial *r)
         return false;
     take_vi(&o, &r->second, &r->taken[1]);
 
+    /* Check the CPU walk and the draw independently of message order. A skipped
+     * workload can make a late consumer appear to meet its deadline. */
     r->pixels[0] = f[8];
     r->pixels[1] = f[8 + (ROWS - 1) * (WIDTH / 2)];
     r->pixels[2] = f[8 + IMAGE_WORDS - 1];
@@ -536,6 +556,7 @@ static bool trial(struct trial *r)
         r->failed |= BAD_WORK;
 #ifdef ACCU64_VI_DPC_PROGRESS
     const uint32_t first = (r->gfx_slot & 1) ? DRAW_COLOR : 0;
+
     if (r->guard_errors || r->pixels[0] != first || r->pixels[1] != DRAW_COLOR || r->pixels[2] != GUARD ||
         r->dp.cursor != r->offer_end || r->dp.end != r->offer_end || (r->dp.status & 0x742) ||
         (r->dp.after_ack & MI_DP) || (r->sp.status & 0x24f) != 0x243 || r->sp.cursor != 28 ||
@@ -570,6 +591,7 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
     const uint32_t end = report.end, release_at = gfx_offsets[r->gfx_slot];
 #endif
     const uint32_t work_at = work_offsets[r->cpu_slot];
+
     if (!r->work_ticks)
         failed |= BAD_WORK;
     if ((r->launch_beam & 0x3fe) != 192 || r->anchor != first->raw.hi)
@@ -580,6 +602,7 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
          !accu_timing_at_most(r->release.lo - r->anchor, release_at + 4096) || !r->work_ticks ||
          !accu_timing_at_most(r->work_ticks, r->work.hi - r->work.lo)))
         failed |= BAD_TIMING;
+
     if (!(r->sp.mi & MI_SP) || !(r->dp.mi & MI_DP) || r->sp.end != end ||
         !ordered(r->sp.raw, r->sp.handler) || !ordered(r->dp.raw, r->dp.handler))
         failed |= BAD_IRQ;
@@ -599,6 +622,7 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
             failed |= BAD_MAILBOX;
         if ((posted || before) && (!(f->mi & MI_VI) || (f->after_ack & MI_VI) || !ordered(f->raw, f->handler)))
             failed |= BAD_IRQ;
+
         if ((i && f->raw.hi &&
              (!accu_timing_at_least(f->raw.lo - r->fields[i - 1].raw.hi, 777000) ||
               !accu_timing_at_most(f->raw.hi - r->fields[i - 1].raw.lo, 790000))))
@@ -621,6 +645,7 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
         if (!late || !r->second_waiting || !r->second_owner || !ordered(r->enter, second->handler) ||
             !ordered(second->handler, post))
             failed |= BAD_PUBLICATION;
+
         if (arm == EARLY_HELD) {
             const uint32_t target = held_post_offsets[r->cpu_slot];
             if (!ordered(r->dp.raw, second->raw) || !ordered(r->dp.handler, second->handler) ||
@@ -633,6 +658,7 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
 #elif defined(ACCU64_VI_PREPOSTED)
     if ((r->launch_previous & 0x3fe) != 190)
         failed |= BAD_SETUP;
+
     if (!accu_timing_at_most(r->launch.lo, r->launch.hi) || !accu_timing_at_most(r->launch.hi, (first->raw.lo) - 1))
         failed |= BAD_TIMING;
     for (unsigned i = 0; i < FIELDS; ++i) {
@@ -642,6 +668,7 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
                       : vi_post.lo || vi_post.hi)
             failed |= BAD_PUBLICATION;
     }
+
     const bool published = ordered(post, second->handler);
     const bool consumed = ordered(r->received_dp, second->handler);
     const bool waiting = ordered(r->enter, second->handler) && !published;
@@ -651,6 +678,7 @@ __attribute__((cold, noinline)) static unsigned score_trial(const struct trial *
         r->second_waiting != waiting || !r->second_dp_acked || r->second_steps > STEPS ||
         r->second_steps % CHUNK || (r->second_steps == STEPS) != ordered(r->work, second->handler))
         failed |= BAD_PUBLICATION;
+
     if (!r->gfx_slot ? !r->graphics_ready || !ordered(post, r->work) :
         r->gfx_slot == 1 ? !ordered(post, r->vi_post[1]) : !ordered(r->vi_post[1], post))
         failed |= BAD_PUBLICATION;
@@ -678,6 +706,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     static const uint32_t mode[] = {
         VI_CONTROL, 0, WIDTH, 2, 0, 0x03e52239, 525, 3093, 0x0c150c15, 0, 0x002501ff, 0x000e0204, 0x200, 0x400,
@@ -689,6 +718,7 @@ static void test(struct accu_result *result)
     report.visits = VISITS;
     report.width = WIDTH;
     report.rows = ROWS;
+
     memcpy(report.work_offsets, work_offsets, sizeof work_offsets);
     memcpy(report.gfx_offsets, gfx_offsets, sizeof gfx_offsets);
 #ifdef ACCU64_VI_PREPOSTED
@@ -703,6 +733,7 @@ static void test(struct accu_result *result)
         *(volatile uint32_t *)0xa430000cu = MI_MASK_VI_DP;
 #endif
         vi[0] = 0;
+
         for (unsigned i = 1; i < sizeof mode / sizeof *mode; ++i)
             if (i != 4)
                 vi[i] = mode[i];
@@ -730,6 +761,7 @@ static void test(struct accu_result *result)
     *sp = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_INTR_BREAK;
     *mi_mode = 0x800;
     barrier();
+
     if (!report.failed)
         for (unsigned v = 0; v < VISITS; ++v) {
             for (unsigned cpu = 0; cpu < SLOTS; ++cpu)
@@ -744,6 +776,7 @@ static void test(struct accu_result *result)
                 report.failed |= BAD_PUBLICATION;
 #endif
         }
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

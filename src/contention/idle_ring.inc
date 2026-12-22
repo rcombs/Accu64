@@ -86,6 +86,7 @@ static void irr_capture(struct accu_result *r)
         p->restored.leap != p->entry.leap ||
         ((p->ri_entry ^ p->ri_exit) & ~IRR_BANK)) {
         p->flags |= IRR_BAD_RESTORE;
+
         if (r->kind != ACCU_FAULT)
             accu_exact(r, p->flags, 0);
     }
@@ -217,6 +218,7 @@ static void irr_score_cadence(struct accu_result *r, const struct irr_block *blo
             accu_timing_check(r, hi, period - 8, period + 8);
             continue;
         }
+
         const unsigned lower = (lo + lines - 1) / lines, upper = hi / lines;
         const unsigned nearest = period < lower ? lower : period > upper ? upper : period;
         accu_timing_check(r, nearest, period - 8, period + 8);
@@ -233,6 +235,9 @@ static int32_t irr_duration(const struct irr_packet *p, unsigned visit, unsigned
     return row->end - row->start;
 }
 
+/* Follow the ring through an entire refresh period. Compare the positions of slow
+ * accesses with the phase of the ring, preserving the order of the samples so a
+ * delay displaced by one access stays visible. */
 static void irr_score(struct accu_result *r, const struct irr_packet *p)
 {
     static const struct band { int32_t lo, hi; } absolute[2][IRR_LINES][IRR_PHASES][IRR_LENGTHS] = {
@@ -261,6 +266,7 @@ static void irr_score(struct accu_result *r, const struct irr_packet *p)
             },
         },
     };
+
     const bool wider = p->unroll == 32;
     for (unsigned i = 0; i < IRR_BLOCKS; ++i)
         irr_score_cadence(r, &p->block[i]);
@@ -274,6 +280,7 @@ static void irr_score(struct accu_result *r, const struct irr_packet *p)
             const int32_t excess = irr_duration(p, visit, 0, phase, 3) - irr_duration(p, visit, 1, phase, 3);
             accu_timing_check(r, excess, wider ? 445 : 380, wider ? 520 : 460);
         }
+
         const int32_t middle = irr_duration(p, visit, 0, 1, 1);
         const int32_t late = irr_duration(p, visit, 0, 2, 1);
         accu_timing_check(r, late - middle, 24, 48);
@@ -299,6 +306,7 @@ static void idle_ring_case(struct accu_result *r)
     p->code = (uintptr_t)code;
     p->entry = irr_read_video();
     p->ri_entry = refresh_read(0xa4700010u);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_on_cleanup(irr_restore);
     accu_after_cleanup(irr_capture);
@@ -331,6 +339,7 @@ static void idle_ring_case(struct accu_result *r)
             b->live.h_start || b->live.v_start != IRR_EMPTY_V || b->live.v_sync != p->entry.v_sync ||
             b->live.intr != p->entry.intr || b->live.leap != p->entry.leap)
             p->flags |= IRR_BAD_VIDEO;
+
         if (b->busy_before)
             p->flags |= IRR_BAD_DEVICE;
         irr_cadence(b);
@@ -342,6 +351,7 @@ static void idle_ring_case(struct accu_result *r)
         }
         b->busy_after = irr_busy();
         b->si_after = si[6];
+
         if (b->busy_after || ((b->si_before | b->si_after) & 3))
             p->flags |= IRR_BAD_DEVICE;
     }

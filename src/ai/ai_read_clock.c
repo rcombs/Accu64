@@ -74,6 +74,9 @@ static void snapshot(uint32_t state[STATE_WORDS])
         state[i] = reg(registers[i]);
 }
 
+/* Charge the Count reads and dependent use to the ALU control. Each LEN and
+ * STATUS read must add 10 or 11 Count ticks over its own one-tick control,
+ * including during playback. */
 static bool timing_matches(void)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -154,6 +157,7 @@ static bool observe_fifo_step(uint32_t *length, uint32_t *stamp)
         while ((int32_t)(TICKS_READ() - poll) < 0) {}
         *length = ai[AI_LEN];
         *stamp = TICKS_READ();
+
         if (*length && *length < initial)
             return true;
     } while ((int32_t)(*stamp - end) < 0);
@@ -175,6 +179,7 @@ static unsigned measure(unsigned visit, unsigned mode)
     }
     sync_bus();
     snapshot(s->before);
+
     unsigned failed = 0;
     if (!quiet(s->before))
         failed = BAD_DEVICE;
@@ -208,6 +213,7 @@ static unsigned measure(unsigned visit, unsigned mode)
             }
         }
         snapshot(s->after);
+
         if (!(failed & BAD_AUDIO))
             failed |= validate(s, mode == ACTIVE);
     }
@@ -247,6 +253,7 @@ static void sweep_all(void)
         }
     }
     volatile const uint32_t *const observed = UncachedAddr(pcm);
+
     for (unsigned i = 0; i < sizeof pcm / sizeof *pcm; ++i)
         report.pcm_errors += observed[i] != (i >= PCM_BYTES / 4 ? GUARD : 0);
     if (report.pcm_errors)
@@ -264,6 +271,7 @@ static void read_clock(struct accu_result *result)
     report.pcm_address = PhysicalAddr(pcm);
     report.initial_status = ai[AI_STATUS];
     report.initial_len = ai[AI_LEN];
+
     if (!accu_overlap_ai_claim(result))
         return;
 
@@ -278,6 +286,7 @@ static void read_clock(struct accu_result *result)
     if (!report.failed && !timing_matches())
         report.failed |= BAD_COUNT;
     report.ready = 1;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_AI_READ_CLOCK, &report, sizeof report);
     accu_exact_scored(result, report.failed, BAD_COUNT);

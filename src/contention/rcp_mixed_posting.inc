@@ -177,6 +177,7 @@ static unsigned mpt_inspect(const struct mpt_row *r)
         c[5] - c[3] != 3 || c[8] - c[6] != 3 || c[4] - c[3] - 1 > 1 || c[7] - c[6] - 1 > 1 ||
         c[9] - c[2] > 2048 || mpt_issuing(r) < 17 || mpt_reading(r) <= 0)
         flags |= BAD_SAMPLE;
+
     const uint32_t age = c[2] - w->ri[1];
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 || w->ri[1] - w->ri[0] > 128 ||
         age < VWT_AGE || age > VWT_AGE + 96 || w->ri[2] != w->ri[3])
@@ -217,6 +218,7 @@ static void mpt_visit(struct mpt_row *r)
     ((void (*)(struct mpt_work *))MPT_CODE)(&MPT_LIVE);
     r->work = MPT_LIVE;
     mpt_state(&r->after);
+
     for (int i = -1; i <= 1; ++i) {
         r->ram[i + 1] = ram[i];
         r->dmem[i + 1] = dm[i];
@@ -234,6 +236,7 @@ static bool mpt_match(const struct mpt_row *const arms[], unsigned count)
         const uint32_t lo = w->stamp[2] - w->ri[1], hi = w->stamp[2] - w->ri[0];
         if (lo > youngest)
             youngest = lo;
+
         if (hi < oldest)
             oldest = hi;
     }
@@ -260,11 +263,15 @@ static struct mpt_band mpt_limits(const struct mpt_row *r)
         const unsigned target = r->first == MPT_RAM ? 1 : r->first == MPT_MI ? 2 : 0;
         return hom[target][(r->cell - MPT_TARGETS) % MPT_LENGTHS];
     }
+
     if (r->first != MPT_RAM && r->second != MPT_RAM)
         return hom[0][r->words == 8 ? 3 : 4];
     return mixed[r->second == MPT_RAM][(r->cell - MPT_TARGETS * (1 + MPT_LENGTHS)) % MPT_PER_ROUTE];
 }
 
+/* A posted store may let the CPU proceed before the device has finished. Compare
+ * the cost up to the following access with the cost through completion to locate
+ * where the CPU actually waits. */
 static void mpt_score(struct accu_result *result, struct mpt_packet *p)
 {
     static const unsigned dry_read[MPT_TARGETS] = {25, 25, 43, 31, 14, 25};
@@ -322,6 +329,7 @@ static void mpt_score(struct accu_result *result, struct mpt_packet *p)
                 accu_timing_check(result, issue + drain, 0, 0);
             }
         }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -335,6 +343,7 @@ static void mpt_capture(struct accu_result *result)
     mpt_ai_setup(p->ai_restored);
     if (memcmp(p->ai_setup, p->ai_restored, sizeof p->ai_setup))
         p->flags |= BAD_RESTORE;
+
     for (int i = -1; i <= 1; ++i) {
         p->restored_dmem[i + 1] = dm[i];
         if (p->restored_dmem[i + 1] != p->original_dmem[i + 1])
@@ -345,6 +354,7 @@ static void mpt_capture(struct accu_result *result)
         if (i != 4 && p->video_restored[i] != p->video_saved[i])
             p->flags |= BAD_RESTORE;
     }
+
     if (p->restored.mi != p->initial.mi || p->restored.mask != p->initial.mask || p->restored.cause != p->initial.cause)
         p->flags |= BAD_RESTORE;
     if (result->kind != ACCU_FAULT) {
@@ -364,6 +374,7 @@ static void MPT_TEXT mixed_posting(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct mpt_packet *const p = &MPT_REPORT;
     const bool full = accu_test_argument() == MPT_FULL;
+
     const unsigned phases = full ? MPT_PHASES : MPT_DEFAULT_PHASES;
     *p = (struct mpt_packet){
         .magic = MPT_MAGIC, .version = 2, .stride = sizeof(struct mpt_row), .elapsed = TICKS_READ(),
@@ -374,6 +385,7 @@ static void MPT_TEXT mixed_posting(struct accu_result *result)
     const unsigned bytes = 4 * (mpt_end - mpt_image);
     if (!quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE) || bytes > ACCU_cop1_zero_code_BYTES) {
         p->flags = BAD_SETUP;
+
         accu_exact(result, p->flags, 0);
         accu_probe_capture(MPT_ID, p, offsetof(struct mpt_packet, rows));
         return;
@@ -383,6 +395,7 @@ static void MPT_TEXT mixed_posting(struct accu_result *result)
     for (unsigned i = 0; i < 14; ++i)
         p->video_saved[i] = vi[i];
     const volatile uint32_t *const dm = mpt_word(MPT_DMEM);
+
     for (int i = -1; i <= 1; ++i)
         p->original_dmem[i + 1] = dm[i];
     accu_on_cleanup(mpt_restore);
@@ -395,6 +408,7 @@ static void MPT_TEXT mixed_posting(struct accu_result *result)
         p->flags = BAD_SETUP;
         return;
     }
+
     for (unsigned i = 0; i < 14; ++i)
         p->video_live[i] = vi[i];
     data_cache_hit_writeback_invalidate((void *)(VWT_SINK - 16), 32);
@@ -411,6 +425,7 @@ static void MPT_TEXT mixed_posting(struct accu_result *result)
                 p->flags |= r->flags;
             }
         }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

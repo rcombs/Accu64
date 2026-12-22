@@ -74,6 +74,7 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
                 t->handshake_hi = TICKS_READ() - start;
             }
         }
+
         if (issued && !t->event[ADMIT_ISSUE].hi)
             t->event[ADMIT_ISSUE] = (struct onset_edge){previous, hi, status};
         if (first && busy) {
@@ -88,6 +89,7 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
         } else if (!issued) {
             last_unaccepted = lo;
         }
+
         if (hi >= DMA_PAIR_PHASE_COUNT && !t->checkpoint.sp.hi)
             pair_dma_sample(&t->checkpoint, start);
         if (first && (status & 0xfu) == 3u) {
@@ -130,6 +132,7 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
          (t->accepted.rd_len & 0xff800000u) != 0xff800000u ||
          !(t->accepted.status_after & SP_STATUS_DMA_BUSY)))
         t->failed |= 8;
+
     if (t->event[ADMIT_DRAIN].hi &&
         (t->drained.sp.mem != 0x13f0 || t->drained.sp.dram_before != g->imem_end ||
          t->drained.sp.dram_after != g->imem_end || t->drained.rd_len != 0xff800ff8u ||
@@ -140,12 +143,16 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
         sp_regs[0] != 0x13f0 || sp_regs[1] != g->imem_end ||
         sp_regs[2] != 0xff800ff8u || sp_regs[3] != 0xff800ff8u)
         t->failed |= 32;
+
     if ((t->final_mi & MI_DP) || (t->ack & (MI_DP | MI_SP)) ||
         dpc[DPC_CURRENT] != initial_dp || (dpc[DPC_STATUS] & DPC_BUSY))
         t->failed |= 64;
     return true;
 }
 
+/* Compare the wrapping read against the sequential case. The admission question
+ * is whether the second request can enter while the first still owns the engine.
+ * Final payload alone cannot distinguish queuing from serial issue. */
 static void score_pair_admission(struct accu_result *result,
                                  const struct dma_pair_admission_capture *capture, unsigned repeats)
 {
@@ -155,6 +162,7 @@ static void score_pair_admission(struct accu_result *result,
         const struct dma_pair_admission_trial *const cpu = &capture->visits[n][0];
         const struct dma_pair_admission_trial *const rsp = &capture->visits[n][1];
         const struct onset_edge *const host = cpu->event, *const autonomous = rsp->event;
+
         const int32_t accepted = autonomous[ADMIT_ACTIVE].lo - rsp->release_hi;
         const int32_t drained = autonomous[ADMIT_DRAIN].lo - rsp->release_hi;
         (void)accu_timing_overlaps(accepted, autonomous[ADMIT_ACTIVE].hi, 122660, 123060);
@@ -178,6 +186,7 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
         accu_skip(result, 2);
         return;
     }
+
     if (!accu_overlap_sp_claim(result))
         return;
     owned_sp = true;
@@ -192,6 +201,7 @@ __attribute__((cold)) static void dma_pair_admission(struct accu_result *result,
     configure_vi();
     vi[10] = 0;
     dma_barrier();
+
     if (!wait_line(PHASE) || !wait_line(2)) {
         accu_exact(result, 1, 0);
         return;

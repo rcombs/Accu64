@@ -100,6 +100,7 @@ static void mim_install(unsigned cell)
     if (r->posted)
         slots[1] = mim_opcodes[MIM_OP_ZERO];
     slots[2] = mim_opcodes[r->first];
+
     if (r->kind == MIM_CONTEXT || r->kind == MIM_CONTEXT_FREE) {
         slots[3] = mim_opcodes[MIM_OP_BRANCH];
         slots[4] = mim_opcodes[r->kind == MIM_CONTEXT ? MIM_OP_SW_LOADED : MIM_OP_SW_FREE];
@@ -121,6 +122,7 @@ static bool mim_irq_mode(struct mim_gate *g, unsigned mode)
         g->lo = TICKS_READ();
         g->mi = *pending;
         g->hi = TICKS_READ();
+
         if (!!(g->mi & MI_VI) == !!mode) {
             g->cause = cause();
             g->beam = vi[4];
@@ -150,6 +152,7 @@ static unsigned mim_inspect(struct mim_row *r, const struct mim_header *h)
         s->beam[0] != s->beam[1] || s->edge[1] - s->edge[0] > 128 ||
         age < VCP_AGE || age > VCP_AGE + 128)
         flags |= BAD_ANCHOR;
+
     if (r->before.mask != h->mask_live || r->after.mask != h->mask_live ||
         r->before.mi != r->after.mi || !!(r->after.mi & MI_VI) != !!r->mode ||
         !!(r->before.cause & IP2) != !!(r->before.mi & r->before.mask) ||
@@ -167,6 +170,7 @@ static unsigned mim_inspect(struct mim_row *r, const struct mim_header *h)
     if (s->values[0] != word || s->values[1] != used || r->sample.context_word != stored ||
         r->sample.backing_word != MIM_GUARD || r->backing_after != stored || r->guards)
         flags |= BAD_SAMPLE;
+
     const uint32_t i_tag = ((s->close_address & 0x1ffff000u) >> 4) | 0x80;
     /* The index-load tag has the same valid encoding on either side
        of this SW. The cached and pre-writeback backing words witness
@@ -190,6 +194,7 @@ static bool mim_visit(struct mim_row *r, const struct mim_header *h)
     }};
     r->before = mim_snapshot();
     typedef unsigned (*worker)(struct mim_live *, void *, uintptr_t);
+
     if (((worker)VCP_CODE)(&MIM_LIVE, VCP_CODE, MIM_ENTRY)) {
         r->flags = BAD_ANCHOR;
         return false;
@@ -200,6 +205,7 @@ static bool mim_visit(struct mim_row *r, const struct mim_header *h)
     r->backing_before = backing[0];
     data_cache_hit_writeback_invalidate(sink, 16);
     r->backing_after = backing[0];
+
     for (int i = -4; i < 8; ++i)
         r->guards += i != 0 && backing[i] != MIM_GUARD;
     r->flags = mim_inspect(r, h);
@@ -287,9 +293,15 @@ static const struct mim_contrast mim_contrasts[] = {
     {{MIM_PAIR_MASK, MIM_SECOND_MASK, MIM_MASK_FREE, MIM_BASE}, 0, 1, true},
 };
 
+/* Compare the same MI mask read in two instruction contexts. Subtract the paired
+ * control at the same phase so a shift in the surrounding instructions does not
+ * look like a change in register latency. */
 static bool mim_score_contrast(struct accu_result *result, const struct mim_row *const slots[],
                                 const struct mim_contrast *c)
 {
+
+    /* Two cells give A minus B. Four cells subtract the same difference in a
+     * second context, cancelling any cost common to both contexts. */
     static const int8_t signs[] = {1, -1, -1, 1};
     uint32_t lo = 0, hi = UINT32_MAX;
     int32_t delta = 0;
@@ -298,6 +310,10 @@ static bool mim_score_contrast(struct accu_result *result, const struct mim_row 
         if (!r)
             return false;
         const struct vcp_live *const s = &r->sample.clock;
+
+        /* Each edge lies between two reads. Intersect the resulting launch-age
+         * ranges across all cells so every term in the difference can refer to
+         * the same phase. */
         const uint32_t left = s->stamp[2] - s->edge[1], right = s->stamp[2] - s->edge[0];
         if (left > lo)
             lo = left;
@@ -307,6 +323,7 @@ static bool mim_score_contrast(struct accu_result *result, const struct mim_row 
     }
     if (lo > hi)
         return false;
+
     accu_timing_check(result, delta, c->low, c->high);
     return true;
 }
@@ -320,6 +337,7 @@ static __attribute__((noinline)) void mim_score(struct accu_result *result, stru
         return;
     }
     accu_exact(result, 0, 0);
+
     for (unsigned start = 0; start < p->head.complete; start += group) {
         const struct mim_row *slots[MIM_MODES][VCP_PHASES][MIM_CELLS] = {0};
         for (unsigned i = 0; i < group; ++i) {
@@ -330,6 +348,7 @@ static __attribute__((noinline)) void mim_score(struct accu_result *result, stru
             slots[r->mode][phase][r->cell] = r;
             accu_timing_check(result, r->cycles, mim_bands[r->cell][0], mim_bands[r->cell][1]);
         }
+
         for (unsigned mode = 0; mode < MIM_MODES; ++mode)
             for (unsigned i = 0; i < sizeof mim_contrasts / sizeof *mim_contrasts; ++i) {
                 unsigned matches = 0;
@@ -348,6 +367,7 @@ static __attribute__((noinline)) void mim_score(struct accu_result *result, stru
                 p->head.flags |= BAD_FIT;
         }
     }
+
     if (p->head.flags)
         accu_exact(result, p->head.flags, 0);
 }
@@ -368,6 +388,7 @@ static void mim_test(struct accu_result *result)
         .load = MIM_ENTRY + VCP_BODY_OPEN + 8, .branch = MIM_ENTRY + VCP_BODY_OPEN + 12,
         .sink = PhysicalAddr(MIM_SINK), .revision = *mim_version, .mask_saved = *mask, .compare = MIM_COMPARE,
     };
+
     if (!quiet()) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -380,6 +401,7 @@ static void mim_test(struct accu_result *result)
     *mask = MIM_SET_VI;
     __asm__ volatile("sync" ::: "memory");
     p->head.mask_live = *mask;
+
     if (!video() || p->head.mask_live != (p->head.mask_saved | MI_VI)) {
         p->head.flags = BAD_SETUP;
     } else {
@@ -390,6 +412,7 @@ static void mim_test(struct accu_result *result)
         p->head.vertical = vi[10];
         accu_install_code(VCP_CODE, mim_image, VCP_RUN_BYTES);
         (void)mim_collect(p, phases);
+
         if (!quiet() || p->head.complete != p->head.expected ||
             vi[9] != p->head.horizontal || vi[10] != p->head.vertical)
             p->head.flags |= BAD_SETUP;

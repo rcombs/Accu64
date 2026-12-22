@@ -135,6 +135,7 @@ static void restore_overlap(void)
         }
         accu_rdp_restore();
     }
+
     if (owned_si)
         accu_overlap_si_restore();
     if (owned_vi) {
@@ -156,6 +157,7 @@ static void configure_vi(void)
         saved_vi[i] = vi[i];
     owned_vi = true;
     vi[0] = 0;
+
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             vi[i] = mode[i];
@@ -184,6 +186,7 @@ static void prepare_fill_commands(uint32_t *list)
         0xf6000000u | ((DP_WIDTH - 1) << 14) | ((DP_HEIGHT - 1) << 2), 0,
         0xe9000000u, 0,
     };
+
     memcpy(list, fill, sizeof fill);
     list[1] = physical(draw);
     data_cache_hit_writeback(list, sizeof fill);
@@ -218,6 +221,7 @@ static struct overlap_sp_sample sample_sp(uint32_t start, uint32_t *status_after
     s.dram_before = sp_regs[1];
     s.mem = sp_regs[0];
     s.dram_after = sp_regs[1];
+
     if (status_after)
         *status_after = *sp_status;
     s.hi = TICKS_READ() - start;
@@ -268,6 +272,7 @@ static __attribute__((noinline)) void wait_sp_after_si(struct overlap_trial *t, 
             sp->after_ack = *mi_interrupt;
             return;
         }
+
         if (before >= timeout)
             return;
         last_clear = before;
@@ -291,6 +296,7 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
     do {
         uint32_t before = TICKS_READ() - start;
         uint32_t mi = *mi_interrupt;
+
         uint32_t after = TICKS_READ() - start;
         if ((mi & MI_SI) && !t->events[EVENT_SI].hi) {
             t->at_si = sample_sp(start, audio ? &audio->si_status_after : NULL);
@@ -319,6 +325,7 @@ static void poll_events(struct overlap_trial *t, unsigned connected, bool outsta
             }
             event->after_ack = *mi_interrupt;
         }
+
         if (audio && mark < CHECKPOINTS && after >= deadlines[mark]) {
             struct audio_mark *m = &audio->marks[mark++];
             m->sp = sample_sp(start, &m->status_after);
@@ -347,6 +354,7 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
     const unsigned last = sizeof draw / sizeof *draw - 1;
     const uint32_t end = physical(commands) + sizeof commands;
     t->first_bytes = -1;
+
     if (!accu_overlap_si_stage()) {
         t->failed = 1;
         return t->failed;
@@ -356,6 +364,7 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
     dma_barrier();
     if (!outstanding) {
         submit_dp();
+
         if (!accu_rdp_wait_dp()) {
             t->failed = 2;
             return t->failed;
@@ -366,6 +375,7 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
         t->failed = 4;
         return t->failed;
     }
+
     if (outstanding)
         submit_dp();
     if (audio)
@@ -377,6 +387,7 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
     t->dpc_current = dpc[DPC_CURRENT];
     t->dpc_status = dpc[DPC_STATUS];
     t->dpc_mi = *mi_interrupt;
+
     if (audio) {
         audio->launch_len = *ai;
         audio->launch_status = ai[2];
@@ -414,6 +425,7 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
         t->failed |= 1u << 5;
         timing_only &= ~(1u << 5);
     }
+
     if (t->si_guard || (t->si_status & 0x1003u) != 0x1000u)
         t->failed |= 1u << 6;
     t->first_bytes = active_position(g, s);
@@ -425,6 +437,7 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
         last_sp->dram_before != g->second_end || last_sp->dram_after != g->second_end ||
         last_sp->mem != terminal_mem)
         t->failed |= 1u << 8;
+
     if (sp->hi && !(last_sp->status & 0xcu) && !accu_overlap_sp_payload(audio ? audio->terminal : NULL))
         t->failed |= 1u << 9;
     if (audio) {
@@ -455,6 +468,7 @@ static uint32_t trial(struct overlap_trace *trace, struct overlap_trial *t, bool
                  (audio->launch_status & AI_FIFO) == (active_ai ? AI_FIFO : 0);
         behavior_valid &=
             !!audio->launch_len == active_ai && (audio->launch_status & AI_FIFO) == (active_ai ? AI_FIFO : 0);
+
         const bool drained = accu_overlap_ai_drain();
         if (!drained || !valid)
             t->failed |= 1u << 11;
@@ -481,6 +495,7 @@ static void observe_onset(const struct overlap_sp_geometry *g, struct onset_tria
             last_halted = lo;
         else if (!t->running.hi)
             t->running = (struct onset_edge){last_halted, hi, status};
+
         if (status & SP_STATUS_DMA_BUSY) {
             t->busy = (struct onset_edge){last_idle, hi, status};
             break;
@@ -545,6 +560,7 @@ __attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_s
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         onset_count = n + 1;
+
         for (unsigned i = 0; i < 2; ++i) {
             unsigned arm = i ^ (n & 1);
             struct onset_trial *t = &onset_work[n][arm];
@@ -586,6 +602,7 @@ __attribute__((cold, noinline)) static uint32_t run_onset(const struct overlap_s
             failed |= behavior << (24 + 3 * arm);
         }
         const struct onset_edge *short_busy = &onset_work[n][0].busy;
+
         const struct onset_edge *long_busy = &onset_work[n][1].busy;
         accu_timing_in_range((int32_t)(long_busy->lo - short_busy->hi), 5700, 6600);
         accu_timing_in_range((int32_t)(long_busy->hi - short_busy->lo), 5700, 6600);
@@ -624,6 +641,7 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
     }
     pixels[0] = pixels[last] = ~FILL;
     dma_barrier();
+
     if (!outstanding) {
         submit_dp();
         if (!accu_rdp_wait_dp()) {
@@ -637,6 +655,7 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
         return t->failed;
     }
     accu_overlap_ai_start(true);
+
     uint32_t start = TICKS_READ();
     if (outstanding)
         submit_dp();
@@ -693,6 +712,7 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
             (t->dp.after_ack & MI_DP) : t->dp.hi || t->dp_current != end) ||
         pixels[0] != FILL || pixels[last] != FILL)
         t->failed |= 16;
+
     const bool valid_latency = read_latency(audio_order_connected, t->issue_lo, t->issue_hi, &t->si);
     if (t->issue_lo < AUDIO_ORDER_ISSUE || t->issue_hi > AUDIO_ORDER_ISSUE + 256 ||
         (t->issue_mi & (MI_DP | MI_SI)) ||
@@ -710,6 +730,7 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
     if (!(t->issue_mi & (MI_DP | MI_SI)) && (t->si_status & 0x1003u) == 0x1000u && !t->si_guard &&
         !(t->si.after_ack & MI_SI))
         timing_only |= 32;
+
     if (outstanding) {
         accu_timing_in_range(t->dp.lo, PRIOR_DP_MIN, PRIOR_DP_MAX);
         accu_timing_in_range(t->dp.hi, PRIOR_DP_MIN, PRIOR_DP_MAX);
@@ -721,6 +742,9 @@ __attribute__((cold, noinline)) static uint32_t audio_order_trial(struct audio_o
 
 enum overlap_mode { SP_PRIOR_DP, SP_AI_FIFO, AI_PRIOR_DP };
 
+/* A final idle snapshot cannot prove concurrent execution. Keep the start and
+ * completion observations for each device so a run in which the first operation
+ * finished before the second began can be distinguished from genuine overlap. */
 static void run_overlap(struct accu_result *result, struct overlap_trace *trace, enum overlap_mode mode)
 {
     accu_timing_relative();
@@ -733,6 +757,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
     } else {
         *trace = (struct overlap_trace){0};
     }
+
     if (audio) {
         onset_count = 0;
         memset(onset_work, 0, sizeof onset_work);
@@ -742,6 +767,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
         accu_skip(result, 1);
         return;
     }
+
     if (!accu_overlap_si_claim(result, audio_dp ? &audio_order_connected : &trace->connected))
         return;
     owned_si = true;
@@ -769,6 +795,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+
     if (!audio_dp && !accu_overlap_sp_prepare(&trace->geometry, audio)) {
         accu_exact(result, 1, 0);
         return;
@@ -802,6 +829,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
             }
         }
     }
+
     if (audio) {
         failed |= run_onset(&trace->geometry);
         failed |= onset_behavior();
@@ -815,6 +843,7 @@ static void run_overlap(struct accu_result *result, struct overlap_trace *trace,
             accu_timing_in_range(upper, -200, 200);
         }
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -889,6 +918,7 @@ __attribute__((cold)) static void emit_onset(struct text_chunk *chunk, overlap_t
                 emit(chunk, "ACCU64/1 OVERLAPQUIET %u %u %u %u %u %u %+d\n",
                      SI_SP_AI_ID, n, arm, checkpoints[j], t->sample_lo[j], t->sample_hi[j], t->bytes[j]);
         }
+
         const struct onset_trial *a = &onset[n][0], *b = &onset[n][1];
         if (a->busy.hi && b->busy.hi)
             emit(chunk, "ACCU64/1 OVERLAPONSETDELTA %u %u %+d %+d %+d %+d\n",
@@ -929,6 +959,7 @@ static bool imem_dpc_observe(struct imem_dpc_run *r, uint32_t origin, unsigned p
             r->busy_mem = sp_regs[0];
             r->busy_dram = sp_regs[1];
         }
+
         if ((mi & MI_SP) && !r->edge[IMEM_SP].hi) {
             r->at_sp = *sp_status;
             r->pc = *sp_pc;
@@ -952,6 +983,7 @@ static bool imem_dpc_observe(struct imem_dpc_run *r, uint32_t origin, unsigned p
         } else if (r->edge[IMEM_SP].hi && r->edge[IMEM_DP].hi) {
             return true;
         }
+
         if (now >= TICKS_FROM_MS(20))
             return false;
         last_clear = now;
@@ -988,6 +1020,7 @@ static bool imem_dpc_trial(struct imem_dpc_run *r, unsigned arm, uint32_t base)
         r->failed |= 128;
     if (r->tag == IMEM_DPC_NEW && r->edge[IMEM_START].hi) {
         dp_inflight = true;
+
         const struct imem_dpc_edge *offer = &r->edge[IMEM_START];
         if (offer->start != start || offer->end != prior || offer->current != prior ||
             (offer->status & (START_VALID | END_VALID)) != START_VALID || (offer->mi & (MI_SP | MI_DP)))
@@ -997,6 +1030,7 @@ static bool imem_dpc_trial(struct imem_dpc_run *r, unsigned arm, uint32_t base)
         dma_barrier();
         if (!imem_dpc_observe(r, origin, IMEM_ADMITTED, prefix, release))
             goto timeout;
+
         const struct imem_dpc_edge *accepted = &r->edge[IMEM_ADMITTED];
         if (accepted->start != start || accepted->end != prefix || accepted->current != prefix ||
             ((accepted->mi | *mi_interrupt) & (MI_SP | MI_DP)))
@@ -1006,6 +1040,7 @@ static bool imem_dpc_trial(struct imem_dpc_run *r, unsigned arm, uint32_t base)
         dma_barrier();
         if (!imem_dpc_observe(r, origin, IMEM_SP, prefix, release))
             goto timeout;
+
         const struct imem_dpc_edge *dp = &r->edge[IMEM_DP];
         if (dp->start != start || dp->end != end || dp->current != end ||
             (dp->status & DPC_BUSY) || r->edge[IMEM_SP].lo < accepted->hi || dp->lo < accepted->hi ||
@@ -1030,6 +1065,7 @@ static bool imem_dpc_trial(struct imem_dpc_run *r, unsigned arm, uint32_t base)
     *sp_status = 8;
     dma_barrier();
     r->post_ack = *mi_interrupt;
+
     if (r->post_ack & (MI_SP | MI_DP))
         r->failed |= 64;
     return !r->failed;
@@ -1048,6 +1084,7 @@ __attribute__((cold)) static void imem_dpc_case(struct accu_result *result)
         return;
     owned_dp = true;
     accu_on_cleanup(restore_overlap);
+
     if (!accu_overlap_sp_claim(result))
         return;
     owned_sp = true;
@@ -1063,6 +1100,7 @@ __attribute__((cold)) static void imem_dpc_case(struct accu_result *result)
     unsigned failed = 0;
     for (unsigned rep = 0; rep < OVERLAP_REPEATS; ++rep) {
         imem_dpc_count = rep + 1;
+
         for (unsigned arm = 0; arm < IMEM_DPC_ARMS; ++arm) {
             if (!imem_dpc_trial(&imem_dpc[rep][arm], arm, base)) {
                 failed |= 1u << arm;
@@ -1177,6 +1215,9 @@ static bool imem_break_active(uint32_t before, uint32_t mem, uint32_t after)
     return lo >= 0 && hi >= lo && (mem & ~0xff8u) == 0x1000 && local_gap <= (unsigned)(hi - lo);
 }
 
+/* The RSP can reach BREAK while DMA is still filling IMEM. Bracket the cursor
+ * with status reads to establish whether the transfer was active when the CPU
+ * sampled it. */
 static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
 {
     const bool dma = arm != BREAK_CONTROL, outstanding = arm == BREAK_OUTSTANDING;
@@ -1188,6 +1229,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
     if (!accu_overlap_si_stage())
         goto timeout;
     accu_imem_break_reset(&imem_break_geometry, dma);
+
     if (!outstanding) {
         submit_dp();
         if (!accu_rdp_wait_dp())
@@ -1198,6 +1240,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
         goto timeout;
     if (outstanding)
         submit_dp();
+
     const uint32_t start = TICKS_READ();
     *sp_status = launch;
     dma_barrier();
@@ -1208,6 +1251,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
     enum { BREAK_SI_DELAY = 4096 };
     if (outstanding && !imem_break_wait(t, start, 0, BREAK_OLD_DP, MI_DP))
         goto timeout;
+
     while (TICKS_READ() - start < BREAK_SI_DELAY) {}
     uint32_t issue = TICKS_READ() - start;
     si_regs[1] = 0x1fc007c0;
@@ -1232,6 +1276,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
     *sp_status = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_SET_SIG0 |
                  (dma ? SP_WSTATUS_SET_INTR_BREAK : SP_WSTATUS_CLEAR_INTR_BREAK);
     dma_barrier();
+
     if (!imem_break_wait(t, start, t->late_end, BREAK_SECOND_SP, dma ? MI_SP : 0) ||
         !imem_break_wait(t, start, t->late_end, BREAK_LATE_DP, MI_DP))
         goto timeout;
@@ -1241,6 +1286,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
     t->final_dram = sp_regs[1];
     t->final_mem = sp_regs[0];
     t->final_mi = *mi_interrupt;
+
     if (t->final_status & (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL))
         goto timeout;
 
@@ -1257,6 +1303,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
         (si->sp.status & 0xfu) != (dma ? SP_STATUS_DMA_BUSY : 0) ||
         (dma && !imem_break_active(si->sp.dram_before, si->sp.mem, si->sp.dram_after)))
         t->failed |= 4;
+
     if ((dp->irq.mi & (MI_DP | MI_SP)) != MI_DP || (dp->irq.after_ack & MI_DP) ||
         (dp->sp.status & (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)) || dp->dpc_current != late_end)
         t->failed |= 8;
@@ -1272,6 +1319,7 @@ static bool imem_break_trial(struct imem_break_trial *t, unsigned arm)
             (e->sp.status & status_mask) != expected || (e->status_after & status_mask) != expected ||
             e->sp.pc != imem_break_geometry.break_pc)
             t->failed |= 16;
+
         for (unsigned j = 0; j < 5; ++j)
             t->rsp[n][j] = witness[n * 5 + j];
         const uint32_t *s = t->rsp[n];
@@ -1298,6 +1346,7 @@ __attribute__((cold)) static void imem_break_case(struct accu_result *result)
         return;
     owned_si = true;
     accu_on_cleanup(restore_imem_break_overlap);
+
     if (!accu_rdp_claim(result))
         return;
     owned_dp = true;
@@ -1309,6 +1358,7 @@ __attribute__((cold)) static void imem_break_case(struct accu_result *result)
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+
     if (!accu_imem_break_prepare(result, &imem_break_geometry))
         return;
     configure_vi();
@@ -1318,6 +1368,7 @@ __attribute__((cold)) static void imem_break_case(struct accu_result *result)
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         imem_break_count = n + 1;
+
         for (unsigned arm = 0; arm < BREAK_ARMS; ++arm) {
             struct imem_break_trial *t = &imem_break_trials[n][arm];
             bool complete = imem_break_trial(t, arm);
@@ -1399,6 +1450,7 @@ static bool dma_pair_wait(struct dma_pair_trial *r, unsigned state, uint32_t sta
         uint32_t now = TICKS_READ() - start;
         if (state == PAIR_START && !r->busy.hi && (status & SP_STATUS_DMA_BUSY))
             r->busy = sample_sp(start, NULL);
+
         if (state == PAIR_SP) {
             if ((mi & MI_SP) && !r->edge[PAIR_SP].hi) {
                 imem_dpc_capture(&r->edge[PAIR_SP], last_clear, now, mi);
@@ -1434,6 +1486,7 @@ static __attribute__((noinline)) bool dma_pair_wait_prefix(struct imem_dpc_edge 
         do {
             now = TICKS_READ() - start;
         } while (now < cut);
+
         const uint32_t mi = *mi_interrupt;
         if (dpc[DPC_CURRENT] == prefix && !(dpc[DPC_STATUS] & (START_VALID | END_VALID))) {
             imem_dpc_capture(edge, last_clear, TICKS_READ() - start, mi);
@@ -1457,6 +1510,7 @@ static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
         goto timeout;
     r->first_mem = sp_regs[0];
     r->first_dram = sp_regs[1];
+
     if (r->first_mem || r->first_dram != dma_pair_geometry.dmem_end)
         r->failed |= 2;
 
@@ -1501,6 +1555,7 @@ static bool dma_pair_run(struct dma_pair_trial *r, unsigned arm, uint32_t base)
     *sp_status = SP_WSTATUS_CLEAR_INTR;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     while ((*sp_status & SP_STATUS_DMA_BUSY) && TICKS_READ() - start < TICKS_FROM_MS(20))
         ;
     if (*sp_status & (SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL))
@@ -1528,6 +1583,7 @@ __attribute__((cold)) static void collect_dma_pair(struct accu_result *result,
         return;
     }
     owned_si = owned_dp = owned_sp = owned_vi = owned_ai = dp_inflight = false;
+
     if (!accu_rdp_claim(result))
         return;
     owned_dp = true;
@@ -1540,6 +1596,7 @@ __attribute__((cold)) static void collect_dma_pair(struct accu_result *result,
         accu_exact(result, 1, 0);
         return;
     }
+
     memset(commands, 0, sizeof commands);
     commands[0] = commands[4] = commands[8] = 0xe9000000u;
     data_cache_hit_writeback(commands, sizeof commands);
@@ -1583,6 +1640,7 @@ __attribute__((cold)) static void dma_pair_start_to_nop(struct accu_result *resu
             return;
         }
         int32_t lo = (int32_t)nop->lo - (int32_t)start->hi;
+
         int32_t hi = (int32_t)nop->hi - (int32_t)start->lo;
         accu_timing_check(&score, (lo + hi) / 2, 120000, 132000);
     }
@@ -1639,6 +1697,7 @@ static bool wait_serial_drain(struct dma_serial_trial *t, uint32_t start, bool m
             (sp_regs[2] & 0xff800000u) == 0xff800000u) {
             t->admit = (struct onset_edge){last, TICKS_READ() - start, status};
         }
+
         if (measure && t->admit.hi && !t->drain.hi && !(status & SP_STATUS_DMA_BUSY))
             t->drain = (struct onset_edge){last, TICKS_READ() - start, status};
         if ((status & (SP_STATUS_SIG1 | 0xfu)) == (SP_STATUS_SIG1 | 3u)) {
@@ -1650,6 +1709,8 @@ static bool wait_serial_drain(struct dma_serial_trial *t, uint32_t start, bool m
     return false;
 }
 
+/* Use the drained transfer as the serial reference. A cursor observed after both
+ * operations completed cannot tell us whether the second request had to wait. */
 static bool dma_serial_trial(struct dma_serial_trial *t, unsigned arm, unsigned mode)
 {
     t->expected = accu_dma_serial_stage(&dma_serial_geometry, arm != 0);
@@ -1659,6 +1720,7 @@ static bool dma_serial_trial(struct dma_serial_trial *t, unsigned arm, unsigned 
         return false;
     }
     t->beam = vi[4];
+
     const uint32_t target = mode ? serial_targets[mode - 1] : 0;
     uint32_t start = TICKS_READ();
     *sp_status = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
@@ -1671,6 +1733,7 @@ static bool dma_serial_trial(struct dma_serial_trial *t, unsigned arm, unsigned 
         t->len = sp_regs[2];
         t->status_after = *sp_status;
         t->probe.hi = TICKS_READ() - start;
+
         const bool giant = (t->len & 0xff800000u) == 0xff800000u;
         if (giant) {
             t->first = wrapping_position(dma_serial_geometry.source, dma_serial_geometry.dmem_end, t->probe.dram_before);
@@ -1694,6 +1757,7 @@ static bool dma_serial_trial(struct dma_serial_trial *t, unsigned arm, unsigned 
                 t->failed |= 8;
         }
     }
+
     if (!wait_serial_drain(t, start, mode == 0))
         goto timeout;
     if (!mode) {
@@ -1709,6 +1773,7 @@ static bool dma_serial_trial(struct dma_serial_trial *t, unsigned arm, unsigned 
                 t->failed |= 64;
         }
     }
+
     bool payload = accu_dma_serial_payload(&t->short_word, t->expected);
     if (!payload || sp_regs[0] || sp_regs[1] != dma_serial_geometry.dmem_end ||
         sp_regs[2] != 0xff800ff8u || (*mi_interrupt & MI_SP))
@@ -1733,6 +1798,7 @@ __attribute__((cold)) static void dma_serial_case(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
+
     if (!accu_overlap_sp_claim(result))
         return;
     owned_sp = true;
@@ -1813,6 +1879,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit_si_sp_publication(chunk, emit);
         return;
     }
+
     if (id == SP_IMEM_BRANCH_ID) {
         accu_rsp_imem_branch_emit(chunk, emit);
         return;
@@ -1825,6 +1892,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         accu_rsp_imem_slot_emit(chunk, emit);
         return;
     }
+
     if (id == SP_IMEM_CURSOR_ID) {
         accu_rsp_imem_cursor_emit(chunk, emit);
         return;
@@ -1837,6 +1905,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         accu_rsp_imem_mixed_emit(id, chunk, emit);
         return;
     }
+
     if (id == SP_IMEM_QUEUE_ID) {
         accu_rsp_imem_queue_emit(chunk, emit);
         return;
@@ -1849,6 +1918,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit_dma_pair(chunk, emit);
         return;
     }
+
     if (id == SP_IMEM_BREAK_ID) {
         emit_imem_break(chunk, emit);
         return;
@@ -1861,6 +1931,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         accu_rsp_max_imem_emit(id, chunk, emit);
         return;
     }
+
     if (id == SP_IMEM_DPC_ID) {
         emit_imem_dpc(chunk, emit);
         return;
@@ -1873,6 +1944,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit_prior_release(chunk, emit);
         return;
     }
+
     if (id == SI_AI_DP_ID) {
         emit_audio_order(chunk, emit);
         return;
@@ -1883,6 +1955,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
     const struct overlap_trace *trace = audio ? &audio_overlap : &overlap;
     if (!trace->count)
         return;
+
     const struct overlap_sp_geometry *g = &trace->geometry;
     emit(chunk, "ACCU64/1 OVERLAP %u %u %06" PRIx32 " %06" PRIx32 " %06" PRIx32 " %06" PRIx32
                 " %03" PRIx32 " %03" PRIx32 "\n",
@@ -1922,6 +1995,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
                 }
             }
         }
+
         const struct overlap_trial *a = &trace->trials[n][0], *b = &trace->trials[n][1];
         if (!a->events[EVENT_SI].hi || !b->events[EVENT_SI].hi)
             continue;
@@ -1934,6 +2008,7 @@ void accu_overlap_emit(unsigned id, struct text_chunk *chunk, overlap_text_line 
         emit(chunk, "ACCU64/1 OVERLAPDELTA %u %u %+" PRId32 " %+" PRId32 "\n",
              id, n, latency2[1] - latency2[0],
              a->first_bytes >= 0 && b->first_bytes >= 0 ? b->first_bytes - a->first_bytes : INT32_MIN);
+
         if (audio && a->events[EVENT_SP].hi && b->events[EVENT_SP].hi) {
             const struct overlap_event *sa = &a->events[EVENT_SP], *sb = &b->events[EVENT_SP];
             const struct overlap_event *ia = &a->events[EVENT_SI], *ib = &b->events[EVENT_SI];

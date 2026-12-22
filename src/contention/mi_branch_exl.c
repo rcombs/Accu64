@@ -103,6 +103,7 @@ static bool configure_video(volatile uint32_t readback[VI_REGS])
     if ((vi[CONTROL] & 3) && vi[9] && !wait_line(2))
         return false;
     vi[CONTROL] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != CURRENT)
             vi[i] = mode[i];
@@ -135,6 +136,9 @@ static bool next_anchor(volatile struct arm *a)
     return false;
 }
 
+/* Move the interrupt across the branch and its delay slot. Pair the recorded EPC
+ * with Cause.BD to identify where execution stopped, then check the return path
+ * under EXL. */
 static unsigned run_trials(volatile struct report *r, uint32_t masked_status)
 {
     set_mask(8);
@@ -193,6 +197,7 @@ static void test(struct accu_result *result)
     r->control_delay = (uintptr_t)mi_control_delay;
     r->nested_ri = (uintptr_t)mi_nested_ri;
     r->ri_word = mi_nested_ri[0];
+
     const uint32_t status = status_read();
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
@@ -202,6 +207,7 @@ static void test(struct accu_result *result)
         const uint32_t masked = status & ~0xff01u;
         status_write(masked);
         uint32_t saved[VI_REGS], compare, epc;
+
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
         __asm__ volatile("mfc0 %0,$11; mfc0 %1,$14" : "=r"(compare), "=r"(epc));
@@ -236,6 +242,7 @@ static void test(struct accu_result *result)
     }
     r->ready = 1;
     sync_bus();
+
     accu_probe_capture(ACCU_MI_BRANCH_EXL, &storage, sizeof storage);
     accu_exact(result, r->failed | (r->completed == TOTAL ? 0 : BAD_RETURN), 0);
 }

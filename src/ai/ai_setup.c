@@ -39,6 +39,7 @@ bool accu_ai_retrace_ready(struct accu_result *r, uint32_t sp)
     } else if (after & AI_BUSY) {
         disposition = accu_ai_finish_empty() ? AI_DRAINED : AI_TIMED_OUT;
     }
+
     if (disposition == AI_REJECTED || disposition == AI_TIMED_OUT) {
         accu_skip(r, disposition);
         return false;
@@ -84,6 +85,7 @@ void accu_ai_setup_case(struct accu_result *r)
         trace->len = len;
         trace->confirmed = after;
         trace->action = disposition;
+
         bool ok = ready;
         if (arm == ZERO || arm == ZERO_MASKED) {
             /* Silicon can retire a zero-byte offer before the CPU samples
@@ -105,6 +107,7 @@ void accu_ai_setup_case(struct accu_result *r)
                   !(trace->final_status & (AI_BUSY | AI_FULL)) && !trace->final_len;
         }
         ok &= !((trace->irq ^ trace->final_irq) & MI_AI);
+
         if (!ok)
             failed |= 1u << arm;
     }
@@ -144,6 +147,9 @@ static void boot_edge(struct boot_edge *edge, uint32_t origin)
     edge->ai = accu_ai_sample_status();
 }
 
+/* A descriptor can be programmed before playback is enabled. Keep the
+ * observations on either side of each write so the tests can distinguish
+ * accepting a length from starting the DAC. */
 static uint32_t boot_sequence(struct boot_edge trace[BOOT_EDGES], unsigned arm)
 {
     volatile uint32_t *const ai_write = (void *)0xa4500000;
@@ -177,6 +183,7 @@ static uint32_t boot_sequence(struct boot_edge trace[BOOT_EDGES], unsigned arm)
         bad |= 1;
     if (!(offered->mi & MI_AI) || ((acked->mi | late->mi) & MI_AI))
         bad |= 2;
+
     if ((offered->status | offered->confirmed | acked->status | acked->confirmed |
          late->status | late->confirmed) & AI_FULL)
         bad |= 4;
@@ -207,6 +214,7 @@ void accu_ai_boot_setup(struct accu_result *r)
         ai_divider_scope(r);
         return;
     }
+
     if (accu_test_argument() >= ACCU_AI_WRITE_ORDER) {
         ai_write_order_scope(r, accu_test_argument() - ACCU_AI_WRITE_ORDER);
         return;
@@ -217,6 +225,7 @@ void accu_ai_boot_setup(struct accu_result *r)
     }
     static __typeof__(*boot_trace) layout[BOOT_ARMS] ACCU_TRACE_LAYOUT;
     boot_trace = accu_trace_work(&layout, sizeof layout);
+
     memset(boot_trace, 0, BOOT_ARMS * sizeof *boot_trace);
     uint32_t status;
     __asm__ volatile("mfc0 %0,$12" : "=r"(status));
@@ -226,6 +235,7 @@ void accu_ai_boot_setup(struct accu_result *r)
         accu_skip(r, 1);
         return;
     }
+
     if (((current.status | current.confirmed) & AI_BUSY) && !accu_ai_finish_empty()) {
         accu_skip(r, 2);
         return;
@@ -325,6 +335,7 @@ IDLE_CODE static unsigned idle_check(struct idle_trace *trace, const struct idle
     unsigned bit19 = 0;
     for (unsigned i = 0; i < IDLE_SAMPLES; ++i) {
         const struct accu_ai_sample *const s = &phase->samples[i].regs;
+
         const uint32_t combined = s->status | s->confirmed;
         const uint32_t agreed = s->status & s->confirmed;
         /* Disabled zero may be transiently busy. Judge stable retirement
@@ -381,6 +392,7 @@ IDLE_CODE static void ai_idle_scope(struct accu_result *r)
             trace->flags |= IDLE_SETUP_BAD;
             break;
         }
+
         if (!v)
             accu_on_cleanup(accu_ai_cleanup_setup_descriptor);
         if (((initial->status | initial->confirmed) & AI_BUSY) && !accu_ai_finish_empty()) {

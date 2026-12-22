@@ -145,6 +145,7 @@ static void prepare(void)
     emit(&index, 0xed000000, (WIDTH * 4 << 12) | HEIGHT * 4);
     emit(&index, 0xef300000, 0);
     emit(&index, 0xf7000000, MAIN_COLOR * 0x10001u);
+
     for (unsigned i = 1; i <= DRAW_COUNT; ++i) {
         emit(&index, 0xf6000000 | (317 * 4 << 12) | 62 * 4, 0);
         if (i == 2 || i == 4)
@@ -159,6 +160,7 @@ static void prepare(void)
     report.ends[2] = report.start + index * sizeof *commands;
     report.yield_pc = (tutorial_yield_pc - tutorial_producer) * 4;
     report.done_pc = (tutorial_done_pc - tutorial_producer) * 4;
+
     data_cache_hit_writeback(commands, sizeof commands);
     for (unsigned i = 0; i < WIDTH * SCAN_HEIGHT; ++i)
         scan[i] = BG;
@@ -201,6 +203,7 @@ static void record_progress(struct row *r, const struct state *s)
             !(s->status & PENDING) && !offer->accepted.tick.hi)
             offer->accepted = *s;
     }
+
     if (!r->state[TERMINAL].tick.hi) {
         if (s->issued >= 5 && s->current == report.ends[2] && s->end == report.ends[2] &&
             !(s->status & PENDING))
@@ -241,6 +244,7 @@ static void service(struct observer *o)
         irq->after_ack = *mi;
         irq->ack.hi = now(o);
     }
+
     if ((raw & MI_DP) && !r->irq[RAW_DP].raw.hi) {
         struct irq *const irq = &r->irq[RAW_DP];
         irq->raw = edge;
@@ -254,6 +258,7 @@ static void service(struct observer *o)
         irq->after_ack = *mi;
         irq->ack.hi = now(o);
     }
+
     if ((raw & MI_VI) && o->fields < FIELDS) {
         struct field *const f = &r->field[o->fields++];
         f->raw = edge;
@@ -269,6 +274,7 @@ static void service(struct observer *o)
         f->ack.hi = now(o);
         f->post.lo = now(o);
         f->before = o->vi_token;
+
         if (!o->vi_token)
             f->offered = o->vi_token = o->fields;
         f->after = o->vi_token;
@@ -282,6 +288,8 @@ static void service(struct observer *o)
     }
 }
 
+/* Consuming the mailbox frees space for another retrace. Keep the token value to
+ * tell which publication survived the RSP backlog. */
 static unsigned take_vi(struct observer *o, struct bracket *time)
 {
     time->lo = now(o);
@@ -303,6 +311,7 @@ static void check_surface(struct row *r)
             r->surface_hash = hash(r->surface_hash, observed);
             r->pixel_errors += observed != expected;
         }
+
     for (int i = 0; i < GUARDS; ++i)
         r->guard_errors += pixels[i - GUARDS] != GUARD || pixels[WIDTH * HEIGHT + i] != GUARD;
 }
@@ -318,6 +327,7 @@ static bool trial(struct row *r)
           SP_WSTATUS_CLEAR_SIG3 | SP_WSTATUS_CLEAR_SSTEP;
     *pc = 0;
     fence();
+
     if (!wait_line(190) || !wait_line(192))
         return false;
     vi[4] = 0;
@@ -327,6 +337,7 @@ static bool trial(struct row *r)
     r->mi_mask = *mi_mask;
     struct observer o = {.row = r, .epoch = r->epoch};
     const unsigned release_at = releases[r->phase];
+
     const unsigned release = SP_WSTATUS_CLEAR_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_SET_INTR_BREAK;
 
     while (now(&o) < TICKS_FROM_MS(85)) {
@@ -341,6 +352,7 @@ static bool trial(struct row *r)
             o.owner = true;
             command_sp(&o, &r->event[RELEASE], release);
         }
+
         if (!r->event[REQUEST].hi && tick >= release_at + YIELD_AT)
             command_sp(&o, &r->event[REQUEST], SP_WSTATUS_SET_SIG0);
         if (!r->event[RESUME].hi && r->irq[RAW_YIELD].ack.hi && tick >= release_at + RESUME_AT) {
@@ -352,6 +364,7 @@ static bool trial(struct row *r)
             (r->deferred ? o.fields >= 2 && now(&o) >= r->field[1].post.hi + LATE_GATE
                          : tick >= release_at + EARLY_GATE))
             command_sp(&o, &r->event[FINAL_GATE], SP_WSTATUS_SET_SIG3);
+
         if (!r->state[RECEIVE].tick.hi && tick >= RECEIVE_AT) {
             r->state[RECEIVE] = snapshot(&o);
             r->ready_at_receive = o.graphics_token;
@@ -362,6 +375,7 @@ static bool trial(struct row *r)
             r->event[GFX_TAKE].hi = now(&o);
             r->first_token = take_vi(&o, &r->event[FIRST_TAKE]);
         }
+
         if (r->first_token && !r->second_token && o.vi_token)
             r->second_token = take_vi(&o, &r->event[SECOND_TAKE]);
 
@@ -375,6 +389,7 @@ static bool trial(struct row *r)
             check_surface(r);
             return true;
         }
+
         const uint32_t start = now(&o);
         while (now(&o) - start < 128) {}
     }
@@ -396,6 +411,7 @@ __attribute__((cold, noinline)) static unsigned score_row(const struct row *r)
     unsigned failed = 0;
     if (r->pixel_errors || r->guard_errors)
         failed |= BAD_RENDER;
+
     if ((r->launch_beam & 0x3fe) != 192 || (r->mi_mask & (MI_SP | MI_VI | MI_DP)) != (MI_SP | MI_VI | MI_DP) ||
         e[RELEASE].lo - r->anchor < releases[r->phase] || s[RECEIVE].tick.lo - r->anchor < RECEIVE_AT ||
         (s[BEFORE_RELEASE].status & DPC_ACTIVE))
@@ -410,6 +426,7 @@ __attribute__((cold, noinline)) static unsigned score_row(const struct row *r)
         !ordered(done->raw, done->ack) || !ordered(done->ack, e[GFX_POST]) ||
         !ordered(e[RELEASE], e[REQUEST]) || !ordered(e[RESUME], e[FINAL_GATE]))
         failed |= BAD_SP;
+
     for (unsigned i = 0; i < OFFERS; ++i) {
         const struct offer *const o = &r->offer[i];
         const struct state *const a = &o->accepted;
@@ -421,6 +438,7 @@ __attribute__((cold, noinline)) static unsigned score_row(const struct row *r)
         (s[BEFORE_RESUME].status & PENDING) ||
         (r->deferred ? !ordered(fields[1].post, e[FINAL_GATE]) : !ordered(e[FINAL_GATE], s[RECEIVE].tick)))
         failed |= BAD_OFFER;
+
     const unsigned cuts[] = {RECEIVE, SECOND_VI};
     for (unsigned i = 0; i < sizeof cuts / sizeof *cuts; ++i) {
         const struct state *const cut = &s[cuts[i]];
@@ -438,6 +456,7 @@ __attribute__((cold, noinline)) static unsigned score_row(const struct row *r)
     if (!ordered(e[GFX_POST], e[GFX_TAKE]) || !ordered(s[RECEIVE].tick, e[GFX_TAKE]) ||
         !ordered(e[GFX_TAKE], e[FIRST_TAKE]) || !ordered(e[FIRST_TAKE], e[SECOND_TAKE]))
         failed |= BAD_QUEUE;
+
     for (unsigned i = 0; i < FIELDS; ++i) {
         const struct field *const f = fields + i;
         const unsigned token = f->before ? 0 : i + 1;
@@ -463,6 +482,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     const uint32_t mode[] = {
         0x13016, 0, WIDTH, 2, 0, 0x03e52239, 525, 3093, 0x0c150c15, 0x006c02ec,
@@ -472,6 +492,7 @@ static void test(struct accu_result *result)
     report.version = 1;
     report.tv = get_tv_type();
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     if (report.tv != TV_NTSC || !quiet())
         report.error = BAD_SETUP;
     else {
@@ -486,6 +507,7 @@ static void test(struct accu_result *result)
         fence();
         if (!wait_line(0) || !wait_line(2) || !wait_line(0))
             report.error = BAD_SETUP;
+
         for (unsigned visit = 0; visit < VISITS && !report.error; ++visit)
             for (unsigned seq = 0; seq < PHASES * ARMS; ++seq) {
                 const unsigned slot = visit ? PHASES * ARMS - 1 - seq : seq;
@@ -507,6 +529,7 @@ static void test(struct accu_result *result)
     *mi_mode = 0x800;
     *mi_mask = 0x441;
     fence();
+
     for (unsigned i = 0; i < report.count; ++i) {
         struct row *const r = &report.rows[i];
         r->error |= score_row(r);
@@ -516,5 +539,6 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, sizeof report);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
+
     accu_exact(result, report.error, 0);
 }
