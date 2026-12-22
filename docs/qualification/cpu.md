@@ -6121,3 +6121,70 @@ Integrated cold Default and same-boot warm ALL each completed 1,504
 rows with 258 expected skips. The four tests returned
 `TIMING_MATCH` in both batches and all verdicts matched the
 qualified `8750418b` baseline.
+
+## HWJ1 Hit Writeback D before a cold jump
+
+[HWJ1 (#2533)](../memory.md#hit-writeback-d-before-a-cold-jump)
+passed all 2,016 visits on each of two direct NTSC SummerCart64 cold
+boots with an Expansion Pak. Each boot has 84 intersecting BANK
+apertures for the 24-arm groups. Pairing by the two settled NOP
+probe timings yields 2,016 intersecting corresponding apertures
+across boots, with identical arrival timings at the realized phase.
+Every final stamp is within +1,242 Count of its BANK bracket.
+
+The compact scope passed 336 visits and took 48.592 ms from its
+guest setup stamp through collection. Compact Default took 77.084 ms
+from USB dispatch to test end. A warm sequence of #2508, #2533,
+#2530 and #2533 passed, with the two #2533 dispatches at 75.150 and
+76.278 ms. Cold #2530 profile 1 passed its 384-visit holdout.
+The host suite ran 198 tests with ten optional skips.
+
+Warm target intervals are 129, 133 and 139 CPU clocks for NOP,
+clean hit and dirty hit. The interaction below subtracts the
+clean cold-minus-hot increment from the dirty cold-minus-hot
+increment at the same realized phase.
+
+| Intervening instructions | Separate bank, either code-page history | Shared bank, code page primed | Shared bank, code page displaced |
+| ---: | ---: | ---: | ---: |
+| 2 | +10…+12 | +28…+30 | +21…+23 |
+| 4 | +9 | +27 | +19…+20 |
+| 8 | +6 | +24 | +16…+17 |
+| 12 | +1…+3 | +19…+21 | +12…+14 |
+| 16 | 0 | +15…+17 | +8…+9 |
+| 24 | 0 | +10…+11 | +3 |
+| 128 | 0 | +10…+11 | +3 |
+
+Displacing the target page increases the NOP and clean cold
+intervals by 7–8 clocks in both bank placements. It adds the
+same 7–8 clocks to dirty visits in separate banks. A shared-bank
+writeback makes dirty cold arrivals identical across the two page
+primers, including at the settled gap. The decreasing interaction
+shows that warm instructions can run while the writeback remains
+outstanding. The settled residual isolates the bank-dependent
+page cost. The earliest arrival stamp follows the final jump delay
+slot by 0–1 Count in all original visits, so the extra time is
+already present at the delay slot. These measurements leave the
+individual writeback and refill grant timestamps unresolved.
+
+The exact named Ares `592439cc` and Mupen `50c5ced4` binaries
+pass all 2,016 tag, backing and RI witnesses and complete the
+same BANK-matched groups. Mupen matches the ordinary cold costs
+but adds 19–21 clocks of dirty interaction in separate banks at
+gap 2 and 6–8 clocks at gap 16. It converges by gap 24.
+Ares gives 179 clocks for the primed NOP cold target, compared with
+172–173 in the original capture, and 179–181 with the page displaced.
+It misses the reference phase signature and loses most of the settled
+shared-bank difference. Both native rows fail the ROM's grade.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Scoped ROM | `b93bc24c7e1646b6e3182ec83f4e6caf52ee32d58caa5e422f8af5bdc21461da` |
+| Original cold A raw | `2066c2a190785595e551cf5512055ada217f8e7e8b2776d43d4e404ac143a4a1` |
+| Original cold B raw | `816465e830678670b0db9605697b84ce65ed8eb54b7daec147aef71690ecd8db` |
+| Compact cold raw | `dde2ed380cfc06781ba3ee580c115b2308b63d6a6fafb54a4275ced37c186d2e` |
+| Ares raw | `2bf0b1598c47610d0c4e82e0d6104f029856e2b94b77109d85aad9d6d91c7879` |
+| Mupen raw | `17c63b2f812ee47e78a04507d0ebf86986f1fec13e06c85d7252c9bdff321ea9` |
+
+The scoped ROM hash names the TAS-Mini archive with exact console
+and emulator captures, the source bundle, and the separate game
+observer context. The game timings did not set the Accu64 bounds.
