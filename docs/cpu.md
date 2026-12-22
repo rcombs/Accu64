@@ -4348,11 +4348,32 @@ The edge contrast is observational. Each quartet reports the
 four absolute spans, both collision penalties, their signed
 difference and the common actual opening bracket when present.
 
+Arguments 3 and 4 select the guarded near-placement train, in forward
+and reverse order. The quiet DPC response reference fixes the CPU/RCP
+phase before the scanout plane is seeded. Each arm uses the same target
+line in its own field, with the same byte-zero helper and measured
+instruction addresses as Default. Seven programmed ages from 2512 to
+2560 Count after the preceding line bracket the 16-pair crossing.
+Seven- and eight-pair cuts use the 2536-Count opening. The late
+16-pair reference stays within one line. All ten cuts run at all six
+opening phases relative to the DPC reference.
+
+The packet records both Count half-phases, the actual VI edge brackets,
+and the RI reads before warming and after the ending edge. The ROM checks
+the phase and helper state, the expected line for the long and warm
+controls, the exact warm spans, and the settled 16-pair refill band.
+The decoder reports the four raw spans in Count and CPU clocks and
+their signed contrasts. It labels interpolation when the timed body
+prevents a direct target-edge observation. The sign at the crossing
+remains observational while the exact VI and refresh phases are unresolved.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1.z64 2414 0
 python3 -B tools/check_icache_closed_line.py 2414.bin > decoded.json
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far.z64 2414 1
 python3 -B tools/scope_mailbox.py select accu64.z64 icl1-far-reverse.z64 2414 2
+python3 -B tools/scope_mailbox.py select accu64.z64 icl1-near.z64 2414 3
+python3 -B tools/scope_mailbox.py select accu64.z64 icl1-near-reverse.z64 2414 4
 ```
 
 [Qualification](qualification/cpu.md#demand-i-cache-refill-across-a-closed-vi-line)
