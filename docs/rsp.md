@@ -163,6 +163,36 @@ python3 tools/check_sp_rdlen_reuse.py report.bin --json measurements.json
 
 [Console qualification](qualification/rsp-dma.md#staged-addresses-on-a-drained-rd_len-reload)
 
+## CPU address staging during an active SP write
+
+ID 2525 (SAR1) issues a 3,072-byte CPU WR_LEN from DMEM `0000`
+to RDRAM `1e9000` with SP halted and VI stopped. A second CPU WR_LEN
+copies 16 bytes from tagged DMEM `0f00` to RDRAM `1ea600`.
+The offer sequence uses one of four schedules.
+
+| Schedule | Address writes | Second WR_LEN |
+| --- | --- | --- |
+| Compact | Consecutive stores while BUSY is set and FULL is clear | Adjacent to both address stores |
+| Spread | Separate slots while the primary cursor advances | While the primary is still busy |
+| Late length | Same address slots as spread | After BUSY clears |
+| Drained | Both after the primary completes | After both addresses are written |
+
+The fixed cached CPU worker logs Count brackets and snapshots of SP_STATUS
+and the public DRAM and MEM cursors. The compact bracket covers three
+adjacent stores. The spread and late-length schedules preserve individual
+Count brackets for each store. Terminal addresses, both LEN aliases
+and raw MI.SP are checked separately. Word-specific DMEM tags and a full
+guarded RDRAM span, including the primary payload and the gap to the
+successor, establish which bytes actually moved. The ROM scores queue
+state, cursor progression, payload placement, terminal registers and
+the guards. Elapsed Count values document the offer apertures without
+prescribing a specific issue cycle.
+
+Default includes both forward and reverse visits. Parameter `1` puts
+the reverse visit first. Decode the mailbox or raw packet with
+`tools/check_sp_active_address.py`.
+[SGI RSP Programmer's Guide, Table 4-6 and DMA Write](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=94)
+
 ## BREAK and interrupt-on-BREAK visibility
 
 IDs 204–207 compare clearing an enabled `INTR_BREAK` and setting a
