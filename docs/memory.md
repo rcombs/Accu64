@@ -3971,6 +3971,42 @@ python3 -B tools/check_dcache_dense_word.py 2415.bin > decoded.json
 
 [Qualification](qualification/memory.md#sustained-dense-word-stores-under-scanout)
 
+### First and second dirty allocation near a VI fetch window
+
+#2415 profiles 2 and 3 collect DWT1. They use the DWS1 horizontal
+windows, the fixed VI_CURRENT 192 edge, and the same target, victim,
+scanout and store PCs. Each visit prepares twelve dirty victims and
+primes through the original uncached target word. The sparse slots
+remain NOPs and the dense slots retain the four `SW`s per line.
+Separate visits close after one, two, and ten lines. The short cuts
+stamp in the first slot after the requested prefix, before loop
+control. The ten-line close follows the original loop branch and
+delay slot and includes three additional control clocks.
+
+The warmed path walks 0 through 80 NOPs in four-CPU-clock steps
+after one fixed Count gate. The reverse pass adds one CPU clock
+and reverses age, prefix, density and window order. Profile 3 begins
+with that reverse pass. The raw packet retains the actual edge
+brackets, two Count triplets, closing beam, RI and MI snapshots,
+raw writeback and untouched victim witnesses, and final cache tags.
+Scanout fetch timing is measured with refresh active and AI and SI
+idle. Sample stores run after the issue, SYNC and ordered read cuts.
+
+The decoder keeps each phase's signed visible-minus-closed and
+dense-minus-sparse intervals. Prefix increments come from separate
+visits and retain their common opening bracket when one exists.
+These are CPU observations of a store miss and its successor. The
+individual write-buffer and VI grant timestamps remain open.
+[VR4300 manual §4.9, write buffer](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2, data replacement](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dwt1.z64 2415 2
+python3 -B tools/check_dcache_dense_word_phase.py --check raw.bin
+```
+
+[Qualification](qualification/memory.md#dwt1-first-and-second-dirty-allocation)
+
 ### Dense word stores with silent AI
 
 #2432 (DWA1) uses the eight-store DWS1 loop and its dirty indexed
