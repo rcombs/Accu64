@@ -6192,3 +6192,34 @@ shared-bank difference. Both native rows fail the ROM's grade.
 The scoped ROM hash names the TAS-Mini archive with exact console
 and emulator captures, the source bundle, and the separate game
 observer context. The game timings did not set the Accu64 bounds.
+
+## SCF1 failed SC timing and D-cache allocation
+
+Two ROM-direct SummerCart64 NTSC cold boots passed all 120 visits each
+with arguments 1 and 2 and opposite starting orders. All 24 phase and
+visit cohorts have overlapping RI-relative Count openings. The separate
+40-visit argument-zero capture passed. A Default-profile selection from
+the unmodified ROM passed #1643 in 42.758 ms from USB dispatch to test end.
+Each run first passed the existing ERET checks for failed SC and SCD.
+
+| Count-bracketed observation | Original console |
+| --- | ---: |
+| Failed SC use, clean or invalid target, including the address consumer | 5 CPU clocks |
+| Register sham use through the same consumer | 5 CPU clocks |
+| Following LW with a resident target, after SC or sham | 4 CPU clocks |
+| Following LW with an invalid target, after SC or sham | 37–38 CPU clocks |
+| Cold ordinary SW through the address consumer | 42–43 CPU clocks |
+
+The failed SC and sham both leave an invalid tag at physical
+`0x1a2980` with unchanged backing. The signed hot-minus-cold SC
+interval is zero. The cold dependent LW allocation costs the same
+after SC and after the sham in every matched cohort. The cold SW
+allocates and its dependent LW takes four clocks.
+
+Pinned ares `ffa62d2b` passes all 120 visits and reports 36–37 CPU
+clocks for both cold LW arms. Mupen `2dee284a` stops at the retained
+ERET check with six LLAddr failures. The pre-SCF1 ROM gives the same
+six failures and the same first LLAddr observation, zero against
+`0x1a601`. The exact ROMs, raw packets, decoded counts, native lock
+and request revision are in
+`Accu64Validation/runs/1ec0cb1a350d1033cec677db2269c7e61f5de4dd2bb03f9c09f7184b602a4a1c/`.
