@@ -434,7 +434,7 @@ static void run_row(struct row *r, bool full, bool paired)
     SET(DF_DIRTY, r->mode == DIRTY);
     SET(DF_RESERVED, SLOTS);
 
-    if (!paired && !rephase_scanout()) {
+    if (!rephase_scanout()) {
         r->flags = BAD_SETUP;
         return;
     }
