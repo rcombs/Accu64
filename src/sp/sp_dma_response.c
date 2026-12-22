@@ -45,6 +45,8 @@ static bool quiet(struct device_state state)
            !((state.pi | state.si) & 3) && !(state.mi & 1);
 }
 
+/* Check the response at the selected instruction spacing. The CPU can issue a
+ * register read before SP has published the result of the preceding command. */
 static unsigned check_sample(const volatile struct arm *r, unsigned length, bool cpu)
 {
     const uint32_t value = r->stamp.value;
@@ -98,6 +100,7 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
             return BAD_SETUP;
     } else {
         const unsigned offer = sp_response_rsp_offer - sp_response_rsp;
+
         const unsigned slot = sp_response_rsp_slots - sp_response_rsp + r->gap;
         imem[offer] = length ? *sp_response_rsp_offer : 0;
         imem[*prior_slot] = 0;
@@ -108,6 +111,7 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
             return BAD_SETUP;
         r->stamp.value = dmem[RESULT_WORD];
     }
+
     if (cpu) {
         const uint32_t sampled = r->stamp.read_hi;
         while (TICKS_READ() - sampled < FINISH_WAIT) {}
@@ -122,6 +126,7 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
     r->pc = *pc;
     unsigned failed = 0;
     const uint32_t stop = SP_STATUS_HALTED | (cpu ? 0 : SP_STATUS_BROKE);
+
     if ((r->status & (SP_STATUS_HALTED | SP_STATUS_BROKE | DMA_FLAGS)) != stop ||
             r->pc != (cpu ? 0 : (sp_response_rsp_end - sp_response_rsp - 1) * 4))
         failed |= BAD_STOP;
@@ -132,6 +137,7 @@ static unsigned run_arm(volatile struct arm *r, unsigned *prior_slot)
     if (r->mem != final_mem || r->dram != final_dram || r->rd_len != 0xff8 || r->wr_len != 0xff8)
         failed |= BAD_CURSOR;
     failed |= check_sample(r, length, cpu);
+
     const volatile struct stamp *const stamp = &r->stamp;
     const uint32_t issue = stamp->issue_hi - stamp->issue_lo;
     const uint32_t response_lo = stamp->read_lo - stamp->issue_hi;
@@ -163,6 +169,7 @@ void accu_sp_dma_response_legacy(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -177,6 +184,7 @@ void accu_sp_dma_response_legacy(struct accu_result *result)
     p->offer_pc = (sp_response_rsp_offer - sp_response_rsp) * 4;
     p->sample_pc = (sp_response_rsp_slots - sp_response_rsp) * 4;
     p->before = device_state();
+
     if (!quiet(p->before)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -217,6 +225,7 @@ void accu_sp_dma_response_legacy(struct accu_result *result)
         }
 finished:
     p->after = device_state();
+
     if (!quiet(p->after))
         p->failed |= BAD_SETUP;
     p->ready = 1;

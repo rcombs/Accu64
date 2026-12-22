@@ -95,6 +95,7 @@ static bool issue(bool rsp, unsigned writes, unsigned mem, unsigned dram, int le
     } else {
         if (writes & WRITE_MEM)
             sp[MEM] = mem;
+
         if (writes & WRITE_DRAM)
             sp[DRAM] = dram;
         if (length >= 0)
@@ -131,6 +132,10 @@ static void copy_windows(uint32_t out[BLOCKS][WORDS])
             out[b][w] = dmem[local[b] / 4 - LEADING_WORDS + w];
 }
 
+/* Does writing RD_LEN alone restart from the programmed addresses or continue
+ * from the visible end cursors? Copy 16 bytes, then request eight more. Vary the
+ * issuer of each request and replace neither, either or both addresses before the
+ * reload. */
 static bool run_trial(struct trial *t)
 {
     for (unsigned b = 0; b < BLOCKS; ++b)
@@ -169,6 +174,8 @@ static bool run_trial(struct trial *t)
     return true;
 }
 
+/* Only an RSP-issued command runs the producer through BREAK. In that case also
+ * check the stopped PC against the end of the producer. */
 static bool registers_match(const struct registers *r, bool rsp)
 {
     return (r->status & 0x6f) == (SP_STATUS_HALTED | (rsp ? SP_STATUS_BROKE : 0)) &&
@@ -187,6 +194,9 @@ static unsigned check_trial(const struct trial *t, const struct registers *previ
         t->second.rd_len != 0xff8 || t->second.wr_len != 0xff8)
         failed |= BAD_STATE;
 
+    /* Staging the decoy must leave the preceding transfer's end cursors visible.
+     * Each completed request then reports its selected base plus the encoded
+     * length plus one. */
     if ((previous && (t->staged.mem != previous->mem || t->staged.dram != previous->dram ||
                       t->staged.rd_len != previous->rd_len || t->staged.wr_len != previous->wr_len)) ||
         t->first.mem != local[ORIGINAL] + FIRST_LENGTH + 1 ||
@@ -197,6 +207,11 @@ static unsigned check_trial(const struct trial *t, const struct registers *previ
 
     for (unsigned b = 0; b < BLOCKS; ++b)
         for (unsigned w = 0; w < WORDS; ++w) {
+
+            /* The first copy changes four words at ORIGINAL. The reload replaces
+             * only two words at the selected MEM address with the second pattern
+             * from the selected DRAM address. Every other word must survive
+             * unchanged. */
             const uint32_t before = b == ORIGINAL && w >= LEADING_WORDS && w < LEADING_WORDS + 4
                                     ? tag(1, b, w) : guard(b, w);
             const uint32_t after = b == mem && w >= LEADING_WORDS && w < LEADING_WORDS + 2
@@ -214,6 +229,9 @@ static void run(void)
     for (unsigned i = 0; i < producer_end - producer; ++i)
         imem[ENTRY / 4 + i] = producer[i];
     barrier();
+
+    /* Reverse the case order on alternate visits. Carry the actual predecessor
+     * across the turn so the staging check follows execution order. */
     const struct registers *previous = NULL;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned slot = 0; slot < ORIGINS * MODES; ++slot) {
@@ -243,6 +261,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;

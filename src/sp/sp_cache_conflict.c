@@ -71,6 +71,7 @@ static bool si_transfer(unsigned port, volatile struct si_stamp *record)
     uint32_t previous = record->issue.lo;
     do {
         const uint32_t before = TICKS_READ();
+
         if (*mi & 2) {
             record->irq = (struct bracket){previous, TICKS_READ()};
             record->status = si[SI_STATUS];
@@ -86,6 +87,8 @@ static bool si_transfer(unsigned port, volatile struct si_stamp *record)
     return false;
 }
 
+/* Use the SI reply as a data witness. An interrupt alone cannot establish which
+ * bytes survived the cache conflict. */
 static bool controller_info(volatile struct row *row)
 {
     static const uint8_t info[64] = {[0] = 1, [1] = 3, [2] = 0, [6] = 0xfe, [63] = 1};
@@ -106,6 +109,7 @@ static void test(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
+
     memset(&packet, 0, sizeof packet);
     data_cache_hit_writeback_invalidate(&packet, sizeof packet);
     volatile struct cache_probe_packet *const out = UncachedAddr(&packet);
@@ -115,6 +119,7 @@ static void test(struct accu_result *result)
     out->conflict = out->source + INDEX_PERIOD;
     out->control = out->conflict + LINE_BYTES;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     if ((*sp & 0xd) != 1 || (*dp & 0x742) || (*pi & 3) || (si[SI_STATUS] & 3) || ai[1] || (*mi & 0x37)) {
         out->errors = 1;
     } else {
@@ -126,6 +131,7 @@ static void test(struct accu_result *result)
             imem[i] = dma_program[i];
         dmem[0] = out->source;
         dmem[DMA_LOCAL / 4 - 1] = dmem[DMA_LOCAL / 4 + 4] = GUARD;
+
         for (unsigned visit = 0; visit < VISITS && !out->errors; ++visit) {
             for (unsigned step = 0; step < MODES && !out->errors; ++step) {
                 const unsigned conflict = step ^ (visit & 1);
@@ -152,6 +158,7 @@ static void test(struct accu_result *result)
                 out->complete += !row->error;
             }
         }
+
         data_cache_hit_writeback_invalidate(arena, sizeof arena);
         if (!(si[SI_STATUS] & 3)) {
             si[SI_STATUS] = 0;
@@ -164,6 +171,7 @@ static void test(struct accu_result *result)
     fence();
     out->ready = 1;
     fence();
+
     accu_probe_capture(PROBE_ID, &packet, sizeof packet);
     accu_exact(result, out->errors, 0);
 }

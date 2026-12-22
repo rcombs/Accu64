@@ -108,6 +108,7 @@ static void restore(void)
         accu_overlap_sp_restore();
     accu_overlap_ai_restore();
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != VI_CURRENT)
             vi[i] = saved_vi[i];
@@ -143,6 +144,8 @@ static uint32_t input_word(unsigned i)
     return 0x33281769u ^ (i * 0x10217u);
 }
 
+/* Verify the lines intended to remain resident. A refill on resumption would add
+ * unrelated work to the measured completion path. */
 static unsigned resident_lines(void)
 {
     unsigned count = 0;
@@ -179,6 +182,7 @@ static uint32_t measure(struct sample *r, uint32_t sr)
     if (!anchor(r))
         return BAD_PHASE;
     r->deadline = r->line.hi + 192 + 512 * r->aperture + 24 * r->seed;
+
     while ((int32_t)(TICKS_READ() - r->deadline) < 0) {}
     r->ai_submit_lo = TICKS_READ();
     accu_overlap_ai_start(r->audio);
@@ -197,6 +201,7 @@ static uint32_t measure(struct sample *r, uint32_t sr)
     r->release_hi = TICKS_READ();
     do {
         r->sp_set = read_register(mi);
+
         if (r->sp_set.value & MI_SP)
             break;
         r->sp_clear = r->sp_set;
@@ -217,6 +222,7 @@ static uint32_t measure(struct sample *r, uint32_t sr)
     r->after_ai_status = ai[3];
     r->after_ai_len = ai[1];
     r->after_mi = *mi;
+
     uint32_t result = 0;
     if (r->irq.delivered != 1 || ((r->irq.ack_mi | r->after_mi) & MI_SP) ||
         r->irq.epc < trace.pc_lo || r->irq.epc >= trace.pc_hi)
@@ -227,6 +233,7 @@ static uint32_t measure(struct sample *r, uint32_t sr)
                     !r->after_ai_len || r->after_ai_len > r->ai_len)
                  : (r->ai_len || r->after_ai_len || ((r->ai_status | r->after_ai_status) & AI_BUSY)))
         result |= BAD_AI;
+
     if (!accu_overlap_ai_drain())
         result |= BAD_AI;
     return result;
@@ -246,6 +253,7 @@ static bool valid_timing(const struct sample *r)
         r->irq.ack_lo, r->irq.ack_hi, r->irq.continued, r->irq.begin, r->irq.begin_phase,
         r->irq.end, r->irq.end_phase, r->returned,
     };
+
     uint32_t previous = 0;
     for (unsigned i = 0; i < sizeof points / sizeof *points; ++i) {
         const uint32_t next = points[i] - start;
@@ -294,6 +302,7 @@ static void run(struct accu_result *result)
         return;
     }
     saved_mask = *mask;
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved_vi[i] = vi[i];
     if (!accu_overlap_ai_claim(result))
@@ -303,6 +312,7 @@ static void run(struct accu_result *result)
     if (!sp_owned)
         return;
     const uint32_t sr = C0_STATUS() & ~1u;
+
     C0_WRITE_STATUS(sr);
     *mask = 0x555;
     memset(&trace, 0, sizeof trace);
@@ -313,6 +323,7 @@ static void run(struct accu_result *result)
     trace.magic = MAGIC;
     accu_probe_capture(SP_RESUME_ID, &trace, sizeof trace);
     saved_vector = *vector;
+
     if (saved_vector != jump_word(inthandler) || vector[1] || (sr & 0x400006u) ||
         !accu_sp_resume_prepare() || !idle_snapshot(trace.idle_before)) {
         trace.failed = BAD_SETUP;
@@ -322,6 +333,7 @@ static void run(struct accu_result *result)
         uint32_t *const data = (void *)INPUT;
         for (unsigned i = 0; i < SP_RESUME_LINES * 4; ++i)
             data[i] = input_word(i);
+
         for (unsigned i = 0; i < SP_RESUME_LINES; ++i)
             trace.checksum += SP_RESUME_ROUNDS * input_word(4 * i);
         data_cache_hit_writeback_invalidate(data, SP_RESUME_LINES * 16);
@@ -333,6 +345,7 @@ static void run(struct accu_result *result)
         for (unsigned i = 1; i < VI_REGS; ++i)
             if (i != VI_CURRENT)
                 vi[i] = mode[i];
+
         if (!accu_vi_start_scanout(CONTROL, 0, V_PASS))
             trace.failed = BAD_SETUP;
         for (unsigned i = 0; i < VI_REGS; ++i)
@@ -352,6 +365,7 @@ static void run(struct accu_result *result)
                 trace.arms[trace.completed++] = *r;
                 trace.failed |= r->failed;
             }
+
         const volatile uint32_t *const backing = UncachedAddr(data);
         for (unsigned i = 0; i < SP_RESUME_LINES * 4; ++i)
             if (backing[i] != input_word(i))
@@ -362,6 +376,7 @@ static void run(struct accu_result *result)
             trace.failed |= BAD_TIMING;
     }
     trace.ready = 1;
+
     data_cache_hit_writeback(&trace, sizeof trace);
     accu_exact_scored(result, trace.failed, BAD_TIMING);
 }

@@ -78,6 +78,7 @@ static bool video(unsigned horizontal)
     for (unsigned i = 1; i < sizeof mode / sizeof *mode; ++i)
         if (i != 4)
             vi[i] = mode[i];
+
     if (!accu_vi_start_scanout(VI_CONTROL, 0, V_WINDOW))
         return false;
     vi[0] = 0;
@@ -98,6 +99,7 @@ static bool trace_earlier_edges(struct pcr_edge *edges)
             *edges++ = (struct pcr_edge){prev, beam, prev_lo, hi};
             target += 2;
         }
+
         if (hi - start >= PCR_FIELD_LIMIT)
             return false;
         prev = beam;
@@ -118,6 +120,8 @@ static void visit_opening(struct opening_row *row, unsigned h_start, unsigned ag
     }
 }
 
+/* Follow the last parcel of SP traffic through the status samples. The CPU refill
+ * can begin near the handoff, before the next poll reports idle. */
 static bool check_poll_states(struct accu_result *result, const struct opening_row *rows, unsigned count)
 {
     for (unsigned i = 0; i < count; ++i) {
@@ -128,6 +132,7 @@ static bool check_poll_states(struct accu_result *result, const struct opening_r
             accu_exact(result, r->busy_polls, 8);
             return false;
         }
+
         if (r->phase == 8 && r->slots == FIRST_SLOTS && r->busy_polls != 15) {
             accu_exact(result, r->busy_polls, 15);
             return false;
@@ -175,6 +180,7 @@ static void run(struct accu_result *result)
     }
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct pcr_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     struct opening_row *const rows = (void *)p->rows;
@@ -188,6 +194,7 @@ static void run(struct accu_result *result)
         .sp_offer = pcr_sp_pc(accu_pcr_rsp_offer), .sp_break = pcr_sp_pc(accu_pcr_rsp_break),
         .scan = PRESS_SCAN, .dpc = PRESS_COMMAND, .line = PCR_LINE, .release_age = PCR_RELEASE_AGE,
     };
+
     if (!pcr_prepare(p))
         goto done;
     unsigned previous_display = 2;
@@ -225,6 +232,7 @@ static void run(struct accu_result *result)
             }
         }
     }
+
     if (hash(sca_ram(PRESS_SCAN) - 8, PRESS_PIXELS / 2 + 16) != p->scan_hash)
         p->flags |= BAD_RENDER;
 done:

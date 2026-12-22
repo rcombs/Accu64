@@ -149,6 +149,7 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
     slots[1 + gap] = srt_templates[group_load(arm) ? (peer ? OTHER_LOAD : SAME_LOAD) : SHAM_LOAD];
     slots[2 + gap] = srt_templates[tail_stores(arm) ? TAIL_FIRST : SHAM_TAIL_FIRST];
     slots[3 + gap] = srt_templates[tail_stores(arm) ? TAIL_LAST : SHAM_TAIL_LAST];
+
     for (unsigned i = 0; i < ISSUERS; ++i)
         write_words((void *)entries[i], image, sizeof image);
 
@@ -168,6 +169,7 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
     launch_edge->hi = 0;
     write_words(data - 1, seed, sizeof seed);
     fence();
+
     if (data[2] != seed[3])
         r->flags |= BAD_VALUE;
 
@@ -191,6 +193,7 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
         if (r->data[i] != want)
             r->flags |= BAD_VALUE;
     }
+
     if (r->sample.mismatch || r->sample.last != expected || r->sample.moved != rounds * SRT_GAP_SLOTS ||
         r->sample.drain_word != final_first)
         r->flags |= BAD_VALUE;
@@ -200,6 +203,8 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
             r->flags |= BAD_CODE;
 }
 
+/* Compare the two directions at a common starting phase. Different launch ages
+ * can otherwise turn a refresh delay into an apparent turnaround cost. */
 static bool common_opening(volatile struct row rows[ARMS], uint32_t refresh)
 {
     uint32_t lower = 0, upper = UINT32_MAX;
@@ -219,6 +224,7 @@ static bool common_opening(volatile struct row rows[ARMS], uint32_t refresh)
                 upper = age + width;
         }
     }
+
     if (lower > upper) {
         rows[SHAM].flags |= BAD_EDGE;
         failed = BAD_EDGE;
@@ -257,6 +263,7 @@ static void time_group(struct accu_result *result, volatile struct row rows[ARMS
     time_check(result, &rows[SHAM], loop[SHAM], train ? (struct band){6268, 6274} : (struct band){225, 225});
     time_check(result, &rows[STORE], loop[STORE] - loop[SHAM], train ? (struct band){141, 157} : (struct band){8, 10});
     time_check(result, &rows[LOAD], loop[LOAD] - loop[SHAM], train ? train_bands[gap].load : (struct band){17, 22});
+
     if (train) {
         const int32_t isolated = loop[LOAD] - loop[SHAM];
         const int32_t ordered_isolated = ordered[LOAD] - ordered[SHAM];
@@ -285,6 +292,7 @@ void grade(volatile struct packet *p, struct accu_result *result)
                         for (unsigned arm = 0; arm < ARMS; ++arm)
                             p->flags |= rows[arm].flags;
                     }
+
     if (p->flags & BAD_EDGE)
         accu_exact(result, BAD_EDGE, 0);
 }
@@ -298,6 +306,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof *REPORT);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(srt_data), sizeof seed);
     volatile struct packet *const p = REPORT;
+
     memset((void *)p, 0, sizeof *p);
     p->magic = MAGIC;
     p->version = 5;
@@ -319,6 +328,7 @@ static void test(struct accu_result *result)
     save_words(SAVED->data, data - 1, sizeof seed);
     accu_probe_save_video();
     accu_on_cleanup(restore);
+
     if (!accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
         accu_exact(result, p->flags, 0);
@@ -329,6 +339,7 @@ static void test(struct accu_result *result)
     p->before = before;
     if (!quiet(&before)) {
         p->flags = BAD_STATE;
+
         accu_exact(result, p->flags, 0);
         return;
     }
@@ -364,6 +375,7 @@ static void test(struct accu_result *result)
                             p->flags |= r->flags;
                             ++p->complete;
                         }
+
     const struct state after = observe();
     p->after = after;
     if (!quiet(&after) || before.sp_pc != after.sp_pc || before.dp_current != after.dp_current ||

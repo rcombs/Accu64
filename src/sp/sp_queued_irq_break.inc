@@ -137,6 +137,7 @@ static void stage(struct arm *r, unsigned mode, uint32_t program[CODE_WORDS])
         }
     }
     data_cache_hit_writeback(primary_buffer, sizeof primary_buffer);
+
     for (unsigned i = 0; i < CODE_WORDS; ++i)
         imem[ENTRY_PC / 4 + i] = program[i];
     volatile uint32_t *const local = dmem + NEXT_LOCAL / 4;
@@ -179,6 +180,7 @@ static bool wait_for(struct interval *edge, volatile const uint32_t *reg, uint32
             return true;
         }
         edge->lo = before;
+
         if (before >= LIMIT)
             return false;
     }
@@ -230,6 +232,7 @@ static void receive_events(struct queue *queue, struct interval *clear_owner, ui
         struct message message = queue->messages[queue->read++];
         step->event = message.event;
         step->latched_owner = message.owner;
+
         if (step->owner_before == OWNER_ACTIVE) {
             clear_owner->lo = TICKS_READ() - origin;
             owner = 0;
@@ -287,6 +290,7 @@ static bool measure(struct arm *r, unsigned mode)
     r->point[CONSUMER] = sample(origin);
     sp_command(&r->edge[RESUME], SP_WSTATUS_SET_SIG5, origin);
     r->edge[SECOND_EDGE].lo = r->edge[RESUME].lo;
+
     if (!(mode == ARM_BREAK ? wait_for(&r->edge[SECOND_EDGE], mi, SP_MI, SP_MI, origin)
                            : wait_for(&r->edge[SECOND_EDGE], &sp_regs[4], SP_STATUS_HALTED, SP_STATUS_HALTED, origin))) {
         r->failed = SECOND_TIMEOUT;
@@ -300,6 +304,7 @@ static bool measure(struct arm *r, unsigned mode)
     receive_events(&queue, &r->edge[CLEAR_OWNER], origin);
 #endif
     r->edge[PROMOTION].lo = r->edge[ACK_SECOND].lo;
+
     if (!wait_for(&r->edge[PROMOTION], &sp_regs[4], SP_FULL, 0, origin)) {
         r->failed = DRAIN_TIMEOUT;
         goto recover;
@@ -333,6 +338,8 @@ static bool primary_cursor(uint32_t address, uint32_t base)
 }
 
 #ifdef SP_QUEUE_DEFERRED
+/* Establish that the second request was queued before interpreting the BREAK
+ * interrupt. Serial transfers can leave the same payload and final idle status. */
 static bool valid_queue(const struct arm *r, const struct queue_trace *trace, bool breaks, bool defer)
 {
     const uint32_t post_first[] = {POST, 1, 1, 1, 1, 0, 1};
@@ -343,6 +350,7 @@ static bool valid_queue(const struct arm *r, const struct queue_trace *trace, bo
         post_first, defer && breaks ? post_second : get_first,
         defer ? get_first : post_second, get_second
     };
+
     if (trace->count != (breaks ? 4u : 2u))
         return false;
     uint32_t previous = 0;
@@ -352,6 +360,7 @@ static bool valid_queue(const struct arm *r, const struct queue_trace *trace, bo
             previous > step->tick.lo || step->tick.lo > step->tick.hi || !step->tick.hi)
             return false;
         previous = step->tick.hi;
+
         if (step->action == POST) {
             const unsigned point = step->event == 1 ? FIRST : SECOND;
             const unsigned edge = step->event == 1 ? FIRST_EDGE : SECOND_EDGE;
@@ -380,6 +389,7 @@ static unsigned score(const struct arm *r, bool breaks, bool defer)
     for (unsigned i = 0; i < EDGES; ++i)
         if (!r->edge[i].hi || r->edge[i].lo > r->edge[i].hi)
             failed |= SETUP_FAILURE;
+
     for (unsigned i = 0; i < SAMPLES; ++i) {
         const struct sample *s = &r->point[i];
         if (!s->hi || s->lo > s->hi)
@@ -389,6 +399,7 @@ static unsigned score(const struct arm *r, bool breaks, bool defer)
             failed |= BAD_IRQ;
         if (s->owner != (defer ? i != AFTER_DRAIN : i <= FIRST_ACK))
             failed |= BAD_OWNER;
+
         if (i != BEFORE) {
             const unsigned halt = i < SECOND ? 0 : breaks ? 3 : 1;
             if ((s->status & 0x343) != (0x340 | halt))
@@ -400,6 +411,7 @@ static unsigned score(const struct arm *r, bool breaks, bool defer)
              s->dram_lo > s->dram_hi))
             failed |= BAD_DMA;
     }
+
     if (r->edge[ACK_FIRST].hi + CONSUMER_WAIT > r->edge[defer ? RESUME : CLEAR_OWNER].lo ||
         r->edge[RESUME].lo > r->edge[SECOND_EDGE].hi ||
         (defer ? r->edge[ACK_SECOND].hi > r->edge[CLEAR_OWNER].lo ||
@@ -419,6 +431,7 @@ static unsigned score(const struct arm *r, bool breaks, bool defer)
         done->dram_lo != r->secondary + NEXT_BYTES || done->dram_hi != done->dram_lo ||
         done->local != NEXT_LOCAL + NEXT_BYTES || done->read_len != 0xff8 || done->write_len != 0xff8)
         failed |= BAD_DMA;
+
     if (r->imem_errors || r->guards[0] != GUARD || r->guards[1] != GUARD)
         failed |= BAD_PAYLOAD;
     for (unsigned word = 0; word < NEXT_WORDS; ++word)
@@ -437,6 +450,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_sp_video(result))
         return;
     if (!accu_probe_quiet_ntsc_video()) {
@@ -455,6 +469,7 @@ static void test(struct accu_result *result)
     report.dpc_status = *(volatile const uint32_t *)0xa410000c;
     report.ai_len = *(volatile const uint32_t *)0xa4500004;
     report.mi_mask = *mi_mask;
+
     if (!(report.vi_control & 3) && !(report.dpc_status & 0x740) && !report.ai_len && !(*mi & (SP_MI | DP_MI))) {
         *mi_mask = 0x556;  /* Enable only MI.SP for the IP2 observation. */
         fence();
@@ -471,6 +486,7 @@ static void test(struct accu_result *result)
                 break;
 #endif
         }
+
         uint32_t restore = 0;
         for (unsigned bit = 0; bit < 6; ++bit)
             restore |= (report.mi_mask & (1u << bit) ? 2u : 1u) << (2 * bit);
@@ -480,6 +496,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     uint32_t failed = report.started != ARMS ? SETUP_FAILURE : 0;
@@ -494,5 +511,6 @@ static void test(struct accu_result *result)
 #endif
         failed |= score(arm, breaks, defer);
     }
+
     accu_exact(result, failed, 0);
 }

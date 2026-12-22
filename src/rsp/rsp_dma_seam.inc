@@ -10,6 +10,8 @@ struct seam_trial {
 static struct seam_trial (*seam_trace)[ROW_PAIRS][SEAM_OBSERVERS][SEAM_ARMS]
     __attribute__((section(".gnu.linkonce.b.accu64_rsp_seam_trace")));
 
+/* Move the page seam through the transfer. The cost of a split depends on how
+ * much of the row remains after the boundary. */
 static uint32_t score_dma_seam(struct seam_trial (*observers)[SEAM_ARMS])
 {
     struct seam_trial *const quiet = observers[0];
@@ -20,6 +22,7 @@ static uint32_t score_dma_seam(struct seam_trial (*observers)[SEAM_ARMS])
          !accu_timing_at_least(same->lo, 1810) || !accu_timing_at_most(same->hi, 1930) ||
          !accu_timing_at_least(split->lo, 2046) || !accu_timing_at_most(split->hi, 2166)))
         quiet[0].row.failed |= ROW_TIMING;
+
     if ((!accu_timing_at_least((int32_t)split->lo - (int32_t)same->hi, 172) ||
          !accu_timing_at_most((int32_t)split->hi - (int32_t)same->lo, 300)))
         quiet[2].row.failed |= ROW_SPLIT_TIMING;
@@ -58,6 +61,7 @@ __attribute__((cold)) static void rsp_dma_seam(struct accu_result *result)
     if (!prepare_dma_row(result, words))
         return;
     const uint32_t arena = (uintptr_t)row_arena & 0x007fffffu;
+
     uint32_t failed = 0;
     for (unsigned pass = 0; pass < ROW_PASSES; ++pass)
         for (unsigned p = 0; p < ROW_PAIRS; ++p) {
@@ -80,6 +84,7 @@ __attribute__((cold)) static void rsp_dma_seam(struct accu_result *result)
         }
 done:
     data_cache_hit_writeback(seam_trace, ROW_PASSES * sizeof *seam_trace);
+
     data_cache_hit_writeback(&seam_trace, sizeof seam_trace);
     accu_exact_scored(result, failed, ROW_TIMING | ROW_ALIGNMENT | ROW_SPLIT_TIMING);
 }

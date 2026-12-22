@@ -101,6 +101,7 @@ static void install(const struct route *route, size_t bytes)
         slots[slot] = (i < route->split ? route->first : route->second) == VI ?
                       *pso_vi_store : *pso_ram_store | (slot * 16);
     }
+
     if (route->control == NO_SIGNAL)
         image[pso_signal - pso_cpu] = 0;
     accu_install_code((void *)(uintptr_t)PSO_CODE, image, bytes);
@@ -116,6 +117,8 @@ static bool sample_clock_valid(const struct row *r)
            c[10] - c[2] >= PSO_WAIT && c[10] - c[2] <= PSO_WAIT + 16;
 }
 
+/* Time the CPU issuing the signal separately from evidence that the RSP saw it. A
+ * posted write can separate these events. */
 static int issue_clocks(const struct row *r)
 {
     const uint32_t *const c = r->clock.stamp;
@@ -177,6 +180,7 @@ static void record(struct row *r, const struct route *route, volatile const uint
     r->guard[0] = dmem[PSO_BEGIN / 4 - 2];
     r->guard[1] = dmem[PSO_SAMPLES / 4 - 1];
     r->guard[2] = dmem[PSO_SAMPLES / 4 + SAMPLES];
+
     if (!sample_clock_valid(r))
         r->flags |= BAD_CLOCK;
     const uint32_t other = r->before.sp & (SIGNAL_BITS & ~SP_STATUS_SIG0);
@@ -186,6 +190,7 @@ static void record(struct row *r, const struct route *route, volatile const uint
     if ((r->after.sp & CHECK_BITS) != terminated ||
         r->begin != PSO_BEGIN_WORD || r->end != PSO_END_WORD)
         r->flags |= BAD_COMPLETION;
+
     if (!quiet(&r->after) || r->before.mi != r->after.mi)
         r->flags |= BAD_DEVICE;
 
@@ -205,6 +210,7 @@ static void record(struct row *r, const struct route *route, volatile const uint
         r->mask_or |= value;
         r->mask_and &= value;
     }
+
     if ((route->control == ALREADY_SET && r->edge != 0) ||
         (route->control == NORMAL && (!r->edge || r->edge == SAMPLES)))
         r->flags |= BAD_SAMPLE;
@@ -231,6 +237,7 @@ static void visit(struct row *r, size_t bytes)
     dmem[PSO_BEGIN / 4] = dmem[PSO_END / 4] = SENTINEL;
     dmem[PSO_BEGIN / 4 - 2] = dmem[PSO_SAMPLES / 4 - 1] = SENTINEL;
     dmem[PSO_SAMPLES / 4 + SAMPLES] = ~SENTINEL;
+
     for (unsigned i = 0; i < SAMPLES; ++i)
         dmem[PSO_SAMPLES / 4 + i] = SENTINEL;
 
@@ -245,6 +252,7 @@ static void visit(struct row *r, size_t bytes)
     LIVE = (struct clock){.phase = r->phase, .ram = (uintptr_t)sink};
     sync_bus();
     r->before = state();
+
     const uint32_t staged = SP_STATUS_HALTED |
                             (route->control == ALREADY_SET ? SP_STATUS_SIG0 : 0);
     const uint32_t active = CHECK_BITS & (~SIGNAL_BITS | SP_STATUS_SIG0);
@@ -255,6 +263,7 @@ static void visit(struct row *r, size_t bytes)
     ((void (*)(struct clock *))(uintptr_t)PSO_CODE)(&LIVE);
     r->clock = LIVE;
     record(r, route, sink);
+
     if (!(r->after.sp & SP_STATUS_HALTED)) {
         *sp_status = STOP;
         sync_bus();
@@ -270,6 +279,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     struct report *const p = &REPORT;
     memset(p, 0, offsetof(struct report, row));
     p->magic = MAGIC;
@@ -284,6 +294,7 @@ static void test(struct accu_result *result)
     p->dmem = PSO_SAMPLES;
     p->sink = PhysicalAddr(SINK);
     p->samples = SAMPLES;
+
     const size_t cpu_bytes = (pso_cpu_end - pso_cpu) * 4, rsp_words = pso_rsp_end - pso_rsp;
     if (!accu_probe_quiet_ntsc_video() || cpu_bytes > PSO_CODE_BYTES || PSO_IMEM + 4 * rsp_words > 4096) {
         p->flags = BAD_SETUP;
@@ -301,6 +312,7 @@ static void test(struct accu_result *result)
             p->flags |= r->flags;
         }
     }
+
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         score(p);

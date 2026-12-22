@@ -234,6 +234,7 @@ MIX_CODE static bool snapshot_selectors(struct preflight *snap)
     }
     snap->slots[INSTALLED_DEVICES + 1].type = read_register((void *)FAR_SELECTOR, prior);
     snap->slots[INSTALLED_DEVICES + 1].mode = read_register((void *)MODE, prior);
+
     for (unsigned i = 0; i < 3; ++i)
         snap->words[i] = read_absent_word(absent + i);
     snap->mi = mi[0];
@@ -290,6 +291,7 @@ MIX_CODE static void prepare_arm(unsigned rounds, bool read_absent, bool mode_ab
     local->guard = CHECKED_WORD;
     local->mi_set = (saved.mi & 0x7f) | MI_WMODE_SET_UPPER;
     local->mi_clear = (saved.mi & 0x7f) | MI_WMODE_CLR_UPPER;
+
     for (unsigned i = 0; i < 3; ++i)
         local->stores[i] = 0;
 }
@@ -325,6 +327,7 @@ MIX_CODE static unsigned run_arm(struct row *r, bool cached, uint32_t last_store
     r->time.loaded = local->timing.loaded;
     r->stack_output = local->stack_output;
     r->mode_sham = local->mode_sham;
+
     for (unsigned i = 0; i < 3; ++i)
         r->stores[i] = local->stores[i];
     unsigned errors = 0;
@@ -336,6 +339,7 @@ MIX_CODE static unsigned run_arm(struct row *r, bool cached, uint32_t last_store
             r->installed_before[i + 1] != r->installed_after[i + 1])
             errors |= BAD_GUARD;
     }
+
     if (r->time.loaded || r->stack_output != LOCAL_WORD || r->mode_sham != (r->mode == MODE ? 0 : MODE_WORD) ||
         r->stores[0] || r->stores[1] != 1 || r->stores[2] != last_store)
         errors |= BAD_EXECUTION;
@@ -393,6 +397,7 @@ MIX_CODE static unsigned begin_fixture(struct header *h, unsigned plan_words, bo
     if ((initial.mi & 0x380) || h->revision != 0x02020102u || !accu_probe_quiet_ntsc_video())
         return BAD_SETUP;
     saved.mi = initial.mi;
+
     for (int i = -1; i < 4; ++i)
         saved.words[i + 1] = installed[i];
     saved.canary_saved = true;
@@ -402,6 +407,7 @@ MIX_CODE static unsigned begin_fixture(struct header *h, unsigned plan_words, bo
     if (!snapshot_selectors(&h->before))
         return BAD_ABSENT;
     h->opening = devices();
+
     if (!quiet(&h->opening))
         return BAD_DEVICE;
     save_plan(DMEM_PLAN, plan_words);
@@ -447,6 +453,7 @@ MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
     h->count = VISITS * ARMS;
     h->profile = profile;
     h->code_bytes = 4 * (accu_sp_mix_interleaved_end - accu_sp_mix_interleaved);
+
     if (!h->code_bytes || h->code_bytes > ACCU_sp_absent_mix_code_BYTES ||
         h->code_bytes != 4 * (accu_sp_mix_grouped_end - accu_sp_mix_grouped)) {
         h->flags = BAD_SETUP;
@@ -457,6 +464,7 @@ MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
     const unsigned length = settings / SCHEDULES % LENGTHS;
     const unsigned schedule = settings % SCHEDULES;
     h->flags = begin_fixture(h, LEGACY_PLAN_WORDS, !issuer);
+
     if (h->flags)
         goto export;
     const uint32_t *const image = schedule ? accu_sp_mix_grouped : accu_sp_mix_interleaved;
@@ -476,6 +484,7 @@ MIX_CODE static void sp_absent_mix(struct accu_result *result, unsigned profile)
                 goto export;
             ++h->complete;
         }
+
     if (!intact_code(image, h->code_bytes, issuer))
         h->flags |= BAD_GUARD;
     finish_fixture(h);
@@ -538,6 +547,7 @@ MIX_CODE static void sp_gate_posting(struct accu_result *result)
     h->profile = MIX_GATE_PROFILE;
     h->code_bytes = 4 * (accu_sp_mix_gate_end - accu_sp_mix_gate);
     h->flags = begin_fixture(h, PLAN_WORDS, true);
+
     if (h->flags)
         goto export;
     accu_install_code((void *)MIX_GATE_LAUNCH, accu_sp_mix_gate_launch, MIX_GATE_LAUNCH_BYTES);
@@ -584,10 +594,14 @@ MIX_CODE static void sp_gate_posting(struct accu_result *result)
     score_gates(&gates);
 export:
     data_cache_hit_writeback(&gates, sizeof gates);
+
     accu_probe_capture(ACCU_SP_RDRAM_ABSENT_SPACING, &gates, sizeof gates);
     accu_exact_scored(result, h->flags, BAD_TIMING);
 }
 
+/* Replace the store and load independently with their sham instructions. This
+ * gives four versions of one instruction stream so score_order can measure the
+ * extra cost of issuing both together. */
 MIX_CODE static unsigned run_order_arm(struct order_row *r, volatile struct plan *p,
                                        unsigned arm, bool cached, unsigned lead)
 {
@@ -639,6 +653,7 @@ MIX_CODE static unsigned run_order_arm(struct order_row *r, volatile struct plan
     r->store_sink = p->stores[1];
     r->guard = p->guard;
     r->center_sink = p->mode_sham;
+
     unsigned errors = 0;
     if (!valid_gate_edge(&r->edge, r->before.refresh, r->time.open))
         errors |= BAD_SETUP;
@@ -648,6 +663,7 @@ MIX_CODE static unsigned run_order_arm(struct order_row *r, volatile struct plan
         r->stack_output != LOCAL_WORD || r->center_sink != ORDER_CENTER_WORD ||
         r->store_sink != (arm & ORDER_STORE ? 1 : CHECKED_WORD))
         errors |= BAD_EXECUTION;
+
     if (r->guard != CHECKED_WORD || p->stores[2] != CHECKED_WORD ||
         !intact_code(image, sizeof image, cached))
         errors |= BAD_GUARD;
@@ -681,6 +697,7 @@ MIX_CODE static void score_order(struct order_report *p)
              {{273, 295}, {849, 877}, {1188, 1210}, {40, 64}}},
         },
     };
+
     for (unsigned bank = 0; bank < ORDER_BANKS; ++bank)
         for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
             for (unsigned v = 0; v < GATE_VISITS; ++v) {
@@ -732,6 +749,7 @@ MIX_CODE static void sp_local_order(struct accu_result *result)
     p->count = ORDER_BANKS * ISSUERS * GATE_VISITS * ORDER_ARMS;
     p->rounds = GATE_ROUNDS;
     p->code_bytes = MIX_GATE_CODE_BYTES;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     p->mi_mask_before = mi[3];
     if (mi[1] != 0x02020102u || !accu_probe_quiet_ntsc_video()) {
@@ -745,6 +763,7 @@ MIX_CODE static void sp_local_order(struct accu_result *result)
     }
     save_sp_code();
     accu_install_code((void *)MIX_GATE_LAUNCH, accu_sp_mix_gate_launch, MIX_GATE_LAUNCH_BYTES);
+
     for (unsigned bank = 0; bank < ORDER_BANKS; ++bank) {
         const uintptr_t address = bank ? IMEM_PLAN : DMEM_PLAN;
         save_plan(address, PLAN_WORDS);
@@ -764,6 +783,7 @@ MIX_CODE static void sp_local_order(struct accu_result *result)
     }
     p->closing = devices();
     p->mi_mask_after = mi[3];
+
     if (!same_setup(&p->opening, &p->closing) || p->mi_mask_before != p->mi_mask_after)
         p->flags |= BAD_DEVICE;
     score_order(p);

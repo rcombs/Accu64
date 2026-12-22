@@ -74,6 +74,8 @@ static unsigned sal_program(uint32_t *program, unsigned mode, unsigned pairs)
     return end + 4;
 }
 
+/* A branch-likely that falls through cancels the instruction in its delay slot.
+ * Treat the missing access as part of the expected bus sequence. */
 static bool sal_annuls(unsigned mode)
 {
     return mode == SAL_BNEL_ANNUL || mode == SAL_BEQL_FAR || mode == SAL_BNEL_BACK;
@@ -97,6 +99,7 @@ static void sal_measure(struct sal_packet *p, struct sal_row *row)
     volatile uint32_t *const code = banks[row->issuer] + CODE / 4;
     write_code(code, body, row->words);
     sync_bus();
+
     if (!intact_code(code, body, row->words)) {
         row->faults |= BAD_CODE;
         return;
@@ -121,6 +124,7 @@ static void sal_measure(struct sal_packet *p, struct sal_row *row)
     if (!intact_code(code, body, row->words))
         row->faults |= BAD_CODE;
     const uint32_t elapsed = row->time.returned - row->time.start;
+
     const uint32_t sync_tail = row->time.synced - row->time.returned;
     if (row->time.value != (sal_annuls(row->mode) ? 0 : row->pairs) ||
         !elapsed || elapsed > 16384 || !sync_tail || sync_tail > 256)
@@ -191,6 +195,7 @@ static void sal_test(struct accu_result *result)
     p->entry[0] = (uintptr_t)image + CODE + 4 * SAL_ENTRY;
     p->entry[1] = (uintptr_t)local[0] + CODE + 4 * SAL_ENTRY;
     p->entry[2] = (uintptr_t)local[1] + CODE + 4 * SAL_ENTRY;
+
     if (!accu_probe_claim_sp_video(result))
         return;
     accu_after_cleanup(sal_capture);
@@ -202,6 +207,7 @@ static void sal_test(struct accu_result *result)
     const volatile uint32_t *const ri = (const void *)0xa4700010u;
     p->refresh = *ri & ~0x10000u;
     p->start = quiet_state();
+
     if (!(p->refresh & 0x20000u) || vi[9] || !quiet(p->start)) {
         p->flags = BAD_DEVICE;
         goto finish;
@@ -224,6 +230,7 @@ static void sal_test(struct accu_result *result)
         }
     }
     p->end = quiet_state();
+
     if (vi[9] || !quiet(p->end))
         p->flags |= BAD_DEVICE;
 finish:

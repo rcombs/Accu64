@@ -195,6 +195,7 @@ static bool measure_data(struct row *r)
         r->payload = hash_word(r->payload, word);
         good &= word == (i < copied ? new_word(i) : old_word(i));
     }
+
     const uint32_t guards[] = {local[-1], local[MAX_BYTES / 4], dmem[DISJOINT / 4],
         primer[0], primer[1], primer[2], primer[3]};
     for (unsigned i = 0; i < sizeof guards / sizeof *guards; ++i) {
@@ -214,6 +215,7 @@ static bool valid_tap(const struct row *r)
         return r->value == GUARD && r->polls == 0;
     if (r->kind == DATA) {
         const unsigned byte = r->offset - LOCAL;
+
         const uint32_t old = old_word(byte / 4);
         const uint32_t difference = r->value ^ old;
         for (unsigned shift = 0; shift < 32; shift += 8) {
@@ -249,6 +251,7 @@ static void capture(struct row *r, void *code)
     dmem[SRG_ARG_LENGTH / 4] = r->bytes - 1;
     dmem[SRG_ARG_TARGET / 4] = LOCAL;
     dmem[SRG_RESULT / 4] = dmem[SRG_POLLS / 4] = 0;
+
     volatile uint32_t *const local = dmem + LOCAL / 4;
     local[-1] = local[MAX_BYTES / 4] = dmem[DISJOINT / 4] = GUARD;
     for (unsigned i = 0; i < MAX_BYTES / 4; ++i)
@@ -293,6 +296,7 @@ static void capture(struct row *r, void *code)
     } else if (r->mem != LOCAL + r->bytes || r->dram != SOURCE + r->bytes) {
         r->flags |= BAD_SP;
     }
+
     if (!measure_data(r))
         r->flags |= BAD_DATA;
     if (!valid_tap(r))
@@ -321,6 +325,7 @@ static void data_plan(struct packet *p, unsigned bytes, unsigned phase, unsigned
         slots = seam_slots;
         count = sizeof seam_slots / sizeof *seam_slots;
     }
+
     for (unsigned i = 0; i < sizeof head_slots / sizeof *head_slots; ++i)
         add(p, bytes, phase, DATA, head_slots[i], LOCAL);
     const unsigned offsets[] = {pair, pair + 8, bytes - 4};
@@ -375,6 +380,8 @@ static void plan(struct packet *p)
     p->count = p->per_visit * 2;
 }
 
+/* Use BUSY to locate the active interval of the read pair. Two completed reads
+ * can hide a gap between them. */
 static void score_busy(struct accu_result *result, const struct packet *p)
 {
     for (unsigned i = 0; i < sizeof widths / sizeof *widths; ++i) {
@@ -390,6 +397,7 @@ static void score_busy(struct accu_result *result, const struct packet *p)
             if (!r->value && r->slot < first_low[arm])
                 first_low[arm] = r->slot;
         }
+
         for (unsigned arm = 0; arm < 4; ++arm) {
             const unsigned center = busy_center[i];
             accu_timing_check(result, first_low[arm], center - BUSY_MARGIN, center + BUSY_MARGIN);
@@ -420,6 +428,7 @@ static void read_pair(struct accu_result *result)
         .primer_local = SRG_PRIMER_LOCAL, .disjoint = DISJOINT, .parked = PARKED,
     };
     plan(p);
+
     if (p->flags || p->cpu_bytes > ACCU_cache_pressure_code_BYTES ||
         RSP_PC(accu_srg_rsp_end) > 4096 || !configure()) {
         p->flags = BAD_SETUP;
@@ -429,6 +438,7 @@ static void read_pair(struct accu_result *result)
             p->vi[i] = vi[regs[i]];
         accu_install_code(cpu, accu_srg_cpu, p->cpu_bytes);
         seed_source();
+
         for (unsigned i = 0; i < p->count; ++i) {
             struct row *const r = &p->rows[i];
             if (i >= p->per_visit) {
@@ -443,6 +453,7 @@ static void read_pair(struct accu_result *result)
                 break;
         }
     }
+
     C0_WRITE_STATUS(status);
     accu_probe_capture(TEST_ID, p, offsetof(struct packet, rows) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);

@@ -95,6 +95,7 @@ static bool page_install(unsigned mode)
         image[base] = (image[base] & 0xffff0000u) | bases[mode];
         image[load] = (image[load] & 0xffff0000u) | offsets[mode];
     }
+
     if (mode == PAGE_SHAM)
         image[load] = 0x34060000u | SHAM_WORD; /* ORI a2, zero, SHAM_WORD. */
 
@@ -188,6 +189,7 @@ static void page_capture(struct page_row *r, const struct page_packet *p)
         q->idle_hi - q->idle_lo >= 64 || c->release_lo - q->idle_hi >= PFG_PRIMER_LEAD ||
         q->cursor != q->address + 8)
         w->flags |= BAD_PRIMER;
+
     if ((w->before.status & 15) != 1 || (w->after.status & 15) != 3 ||
         w->before.pc != PCR_RSP_START || w->after.pc != p->rsp_break + 4 ||
         w->after.wr != w->before.wr || w->after.mem != PCR_LOCAL + bytes ||
@@ -201,6 +203,7 @@ static void page_capture(struct page_row *r, const struct page_packet *p)
         (c->d_before & 0xffffffc0u) != ((DATA & ~0xfffu) >> 4 | 0xc0u) ||
         (c->d_after & 0xffffffc0u) != ((DATA & ~0xfffu) >> 4 | 0xc0u))
         w->flags |= BAD_TAG;
+
     if (!page_value(r, bytes) || w->second.value != (SECOND_WORD & 0xffff) ||
         c->value != DATA_WORD || c->cookie != SIM_COOKIE)
         w->flags |= BAD_CPU;
@@ -210,6 +213,7 @@ static void page_capture(struct page_row *r, const struct page_packet *p)
         opening < nominal || opening >= nominal + 12 || w->prime.hi - w->prime.lo >= 128 ||
         w->second.lo - w->prime.hi >= 32 || c->close - c->entered >= 256)
         w->flags |= BAD_PHASE;
+
     if (!parked() || vi[9] || vi[10] != WINDOW || !(w->ri_before & w->ri_after & 0x20000))
         w->flags |= BAD_SETUP;
     if (!(w->flags & BAD_SP))
@@ -223,6 +227,8 @@ static void page_capture(struct page_row *r, const struct page_packet *p)
     }
 }
 
+/* Place the start of the request relative to the page edge. A delay before the
+ * first grant affects every later observation in the transfer. */
 static struct page_row page_plan(unsigned visit, unsigned arm)
 {
     const unsigned cut = arm / 4;
@@ -245,6 +251,7 @@ static void page_first_grant(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct page_packet *const p = &page_report;
     *p = (struct page_packet){
@@ -258,6 +265,7 @@ static void page_first_grant(struct accu_result *result)
         .rsp_start = PCR_RSP_START, .rsp_offer = RSP_PC(accu_tlp_rsp_offer), .rsp_break = RSP_PC(accu_tlp_rsp_break),
         .line = PCR_LINE, .age = PCR_RELEASE_AGE, .parked = PARKED_DPC, .prime_cpu = PRIME, .warm_data = DATA,
     };
+
     if ((accu_tlp_cpu_end - accu_tlp_cpu) * 4 != SIM_CODE_BYTES ||
         accu_tlp_sled_patch_end - accu_tlp_sled != UPR_SLED_WORDS ||
         (accu_tlp_target_end - accu_tlp_target) * 4 != 64 ||
@@ -268,6 +276,7 @@ static void page_first_grant(struct accu_result *result)
     const unsigned registers[] = {0, 1, 9, 10, 2, 12, 13};
     for (unsigned i = 0; i < sizeof registers / sizeof *registers; ++i)
         p->vi[i] = vi[registers[i]];
+
     for (unsigned i = 0; i < accu_tlp_rsp_end - accu_tlp_rsp; ++i)
         imem[PCR_RSP_START / 4 + i] = accu_tlp_rsp[i];
     seed_memory();
@@ -287,6 +296,7 @@ static void page_first_grant(struct accu_result *result)
     }
 done:
     C0_WRITE_STATUS(status);
+
     accu_probe_capture(PFG_ID, p, offsetof(struct page_packet, rows) + p->completed * sizeof(struct page_row));
     accu_exact(result, p->flags, 0);
     if (!p->flags)

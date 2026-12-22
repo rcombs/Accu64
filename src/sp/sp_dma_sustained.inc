@@ -175,6 +175,7 @@ static void setup(void)
     setup_cpu_ring(CPU_LOW);
 #else
     uint32_t *const cpu = cached(CPU);
+
     for (unsigned i = 0; i < CPU_WORDS; ++i)
         cpu[i] = CPU_WORD;
     cpu[-1] = cpu[CPU_WORDS] = GUARD;
@@ -206,6 +207,8 @@ static void setup(void)
     report.vi_control = vi[0];
 }
 
+/* The CPU reads the completion registers in sequence. A transition between reads
+ * can produce a snapshot that never existed as a stable terminal state. */
 static bool coherent_terminal(const CAPTURE_VOLATILE struct cursor *s)
 {
     return (s->status & 0xfu) == 3 && (s->status_after & 0xfu) == 3 && !s->busy && !s->full &&
@@ -251,6 +254,7 @@ static void measure(struct trial *t, unsigned arm)
     const uint32_t horizontal = arm & VISIBLE ? 0x006c02ec : 0;
 #ifdef DMA_CROSSING
     const uint32_t address = arm & RELOCATED ? CPU_LOW : CPU;
+
     const uint32_t *const deadlines = targets[arm & (VISIBLE | UNCACHED)];
     t->cpu = address;
 #else
@@ -260,6 +264,7 @@ static void measure(struct trial *t, unsigned arm)
     volatile const uint32_t *const read = arm & UNCACHED ? uncached(address) : cached(address);
     for (unsigned i = 0; i < CPU_WORDS; ++i)
         (void)((volatile const uint32_t *)cached(address))[i];
+
     if (!wait_line(2) || !wait_line(0)) {
         t->failed = BEAM;
         return;
@@ -283,6 +288,7 @@ static void measure(struct trial *t, unsigned arm)
     uint32_t count = 0, checksum = 0;
     for (unsigned i = 0; i < CUTS; ++i) {
         const uint32_t earlier = count;
+
         while (TICKS_READ() - origin < deadlines[i]) {
             checksum ^= read[count & (CPU_WORDS - 1)];
             ++count;
@@ -294,6 +300,7 @@ static void measure(struct trial *t, unsigned arm)
         if (!dp_idle(s))
             t->failed |= DP_STATE;
     }
+
     while ((sp[4] & 0xfu) != 3 && TICKS_READ() - origin < LIMIT) {
         checksum ^= read[count & (CPU_WORDS - 1)];
         ++count;
@@ -307,6 +314,7 @@ static void measure(struct trial *t, unsigned arm)
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
     fence();
     t->ack = mi[2];
+
     if (t->ack & 1)
         t->failed |= SP_STATE;
     if (t->failed & SP_STATE)
@@ -316,6 +324,7 @@ static void measure(struct trial *t, unsigned arm)
     for (unsigned i = 0; i < WIDTH / 4; ++i)
         t->wrong += dmem[((LOCAL / 4) + i) & (WIDTH / 4 - 1)] != tag((ROWS - 1) * WIDTH / 4 + i);
     volatile const uint32_t *const source = uncached(SOURCE);
+
     volatile const uint32_t *const cpu = uncached(address);
     volatile const uint32_t *const screen = uncached(SCANOUT);
     if (t->wrong || source[-1] != GUARD || source[SPAN / 4] != GUARD ||
@@ -338,6 +347,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     memset(&report, 0, sizeof report);
@@ -350,6 +360,7 @@ static void test(struct accu_result *result)
     report.cpu = CPU;
     report.scanout = SCANOUT;
     report.local = LOCAL;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.ri_before = ri[4];
     if (report.tv != TV_NTSC || report.ram != 8 * 1024 * 1024 ||
@@ -386,6 +397,7 @@ static void test(struct accu_result *result)
         fence();
     }
     report.ri_after = ri[4];
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

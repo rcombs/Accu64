@@ -125,6 +125,7 @@ static void seed_memory(void)
     source[-1] = source[PCR_LENGTH / 4] = GUARD;
     for (unsigned i = 0; i < PCR_LENGTH / 4; ++i)
         source[i] = source_word(i);
+
     data_cache_hit_writeback_invalidate(cached(PRIMER), 16);
     ram(PRIMER)[0] = PRIMER_WORD;
     ram(PRIMER)[1] = ~PRIMER_WORD;
@@ -150,6 +151,7 @@ static bool stage_transfer(unsigned bytes)
     imem[RSP_PC(accu_tlp_rsp_offer) / 4] = bytes ? *accu_tlp_rsp_offer : 0;
     dmem[(PCR_RSP_SAVED + 16) / 4] = SOURCE;
     dmem[PCR_RSP_POLL_COUNT / 4] = UINT32_MAX;
+
     volatile uint32_t *const local = dmem + PCR_LOCAL / 4;
     local[-1] = local[PCR_LENGTH / 4] = GUARD;
     for (unsigned i = 0; i < PCR_LENGTH / 4; ++i)
@@ -167,6 +169,7 @@ static bool stage(unsigned bytes)
     fence();
     sp[2] = 7;
     fence();
+
     const uint32_t start = TICKS_READ();
     while ((sp[5] | sp[6]) && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
     return !(sp[5] | sp[6]) && dmem[PRIMER_LOCAL / 4] == PRIMER_WORD &&
@@ -187,6 +190,7 @@ static inline __attribute__((always_inline)) void tlp_image(uint32_t *image, uns
         image[sled + (accu_tlp_second_lw - accu_tlp_sled)] = *accu_tlp_ori;
     if (mode >= LOCAL) {
         const unsigned base = sled + (accu_tlp_prime_base - accu_tlp_sled);
+
         const unsigned load = sled + (accu_tlp_prime_lw - accu_tlp_sled);
         image[base] = (image[base] & 0xffff0000u) | (mode == LOCAL ? 0xa400 : 0xa404);
         image[load] = (image[load] & 0xffff0000u) | (mode == LOCAL ? LOCAL_TAP : 4);
@@ -220,6 +224,7 @@ static void check_payload(struct row *r, unsigned bytes)
         hash = (hash ^ sampled) * 16777619u;
     }
     r->dma_hash = hash;
+
     const uint32_t addresses[] = {PRIME, SECOND, DATA};
     const uint32_t words[] = {PRIME_WORD, SECOND_WORD, DATA_WORD};
     for (unsigned i = 0; i < sizeof addresses / sizeof *addresses; ++i) {
@@ -231,6 +236,7 @@ static void check_payload(struct row *r, unsigned bytes)
     bad += (ram(TARGET)[-1] != GUARD) + (ram(TARGET)[16] != GUARD) +
            (ram(ALIAS)[-1] != GUARD) + (ram(ALIAS)[16] != GUARD);
     r->guards = bad;
+
     if (bad)
         r->flags |= BAD_DATA;
 }
@@ -250,6 +256,7 @@ static void capture(struct row *r, const struct packet *p)
     install(r->mode);
     r->before = sp_snapshot();
     r->ri_before = *ri;
+
     const uint32_t seed = r->mode >= LOCAL ? TARGET : ALIAS;
     tlp_live.clock = (struct sim_clock){
         .address = (uintptr_t)cached(DATA), .d_seed = (uintptr_t)cached(DATA),
@@ -296,6 +303,7 @@ static void capture(struct row *r, const struct packet *p)
                     (r->after.dram != r->before.dram && r->after.dram != SOURCE) || r->after.rd != r->before.rd)) ||
         (bytes ? r->busy_polls > 200 : r->busy_polls != 0))
         r->flags |= BAD_SP;
+
     if ((r->raw_mi & (MI_SP | MI_DP)) != MI_SP || (r->ack & (MI_SP | MI_DP)) ||
         !(c->cause & 0x400) || c->positive_hi - c->release_hi >= PCR_IRQ_LIMIT)
         r->flags |= BAD_IRQ;
@@ -314,6 +322,7 @@ static void capture(struct row *r, const struct packet *p)
     } else if (r->prime.value != expected && (r->mode != LOCAL || r->prime.value != SENTINEL)) {
         r->flags |= BAD_CPU;
     }
+
     if (r->second.value != (r->mode == PAIR_LW ? SECOND_WORD : SECOND_WORD & 0xffff) ||
         c->value != DATA_WORD || c->cookie != SIM_COOKIE)
         r->flags |= BAD_CPU;
@@ -325,6 +334,7 @@ static void capture(struct row *r, const struct packet *p)
         r->second.hi - r->second.lo >= 128 || c->open_before - r->second.hi >= 32 ||
         c->entered - c->open >= 256 || c->close - c->entered >= 256)
         r->flags |= BAD_PHASE;
+
     if (!parked() || vi[9] || vi[10] != WINDOW || !(r->ri_before & r->ri_after & 0x20000))
         r->flags |= BAD_SETUP;
     if (!(r->flags & BAD_SP))
@@ -358,6 +368,9 @@ static const struct {
     {190, READ320, PAIR_LW,   8, 21, 22, 17, 18},
 };
 
+/* The first load sets up the state encountered by the second. Keep the two
+ * timings separate so time spent priming is distinguishable from time spent
+ * waiting afterward. */
 static void score_short(struct accu_result *result, struct packet *p)
 {
     for (unsigned i = 0; i < p->count; ++i) {
@@ -368,6 +381,7 @@ static void score_short(struct accu_result *result, struct packet *p)
             p->flags |= BAD_CPU;
         }
     }
+
     accu_exact(result, p->flags, 0);
     if (p->flags)
         return;
@@ -390,6 +404,7 @@ static void two_load_prime_run(struct accu_result *result, bool short_run)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct packet *const p = &report;
     const unsigned per_visit = short_run ? sizeof short_arms / sizeof *short_arms : PER_VISIT;
@@ -405,6 +420,7 @@ static void two_load_prime_run(struct accu_result *result, bool short_run)
         .rsp_start = PCR_RSP_START, .rsp_offer = RSP_PC(accu_tlp_rsp_offer), .rsp_break = RSP_PC(accu_tlp_rsp_break),
         .line = PCR_LINE, .age = PCR_RELEASE_AGE, .parked = PARKED_DPC,
     };
+
     if ((accu_tlp_cpu_end - accu_tlp_cpu) * 4 != SIM_CODE_BYTES ||
         accu_tlp_sled_patch_end - accu_tlp_sled != UPR_SLED_WORDS ||
         (accu_tlp_target_end - accu_tlp_target) * 4 != 64 ||
@@ -414,6 +430,7 @@ static void two_load_prime_run(struct accu_result *result, bool short_run)
         goto done;
     }
     const unsigned registers[] = {0, 1, 9, 10, 2, 12, 13};
+
     for (unsigned i = 0; i < sizeof registers / sizeof *registers; ++i)
         p->vi[i] = vi[registers[i]];
     for (unsigned i = 0; i < accu_tlp_rsp_end - accu_tlp_rsp; ++i)
@@ -433,6 +450,7 @@ static void two_load_prime_run(struct accu_result *result, bool short_run)
     }
 done:
     C0_WRITE_STATUS(status);
+
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
         accu_exact(result, p->completed, p->count);

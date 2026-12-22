@@ -31,6 +31,9 @@ static int32_t edge_upper(const struct phase_ticks *t)
     return (int32_t)(t->terminal_hi - t->release_lo);
 }
 
+/* Vary the amount of work before release and use both edges of the observed
+ * interval. A polling delay can move the first positive observation past the
+ * actual release. */
 static uint32_t score_release_length(struct phase_trial (*sweep)[LENGTH_PROGRAMS])
 {
     /* Initial console edge brackets were 3..14, 9997..10006 and
@@ -85,6 +88,7 @@ __attribute__((cold)) static void rsp_release_length(struct accu_result *result)
     }
 done:
     data_cache_hit_writeback(length_trace, PHASE_PASSES * sizeof *length_trace);
+
     data_cache_hit_writeback(&length_trace, sizeof length_trace);
     accu_exact_scored(result, failed, PHASE_TIMING | PHASE_SPREAD | LENGTH_CONTRAST);
 }

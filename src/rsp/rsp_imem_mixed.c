@@ -73,6 +73,7 @@ static bool observe(const struct mixed_imem_geometry *g, struct mixed_run *r, ui
         const bool halted = (status & STOPPED) == STOPPED;
         const uint32_t now = TICKS_READ() - start;
         unsigned hit = 0;
+
         if (flags & BUSY && in_first(g, dram)) {
             r->last_primary = now;
             hit |= 1u << FIRST;
@@ -83,6 +84,7 @@ static bool observe(const struct mixed_imem_geometry *g, struct mixed_run *r, ui
             hit |= 1u << PRIMARY_IDLE;
         if (halted)
             hit |= 1u << HALT;
+
         if (raw & MI_SP)
             hit |= 1u << IRQ;
         if (flags == BUSY && in_next(g, dram))
@@ -101,6 +103,7 @@ static bool observe(const struct mixed_imem_geometry *g, struct mixed_run *r, ui
             captured = true;
             r->edge[i] = sample;
         }
+
         if (hit & (1u << DRAIN))
             return true;
         lo = now;
@@ -122,6 +125,8 @@ static bool active_next(const struct mixed_imem_geometry *g, const struct mixed_
            ((e->mem - local - lo) & 0xfffu) <= hi - lo;
 }
 
+/* Locate the end of the first transfer before interpreting the queued one. The
+ * same final cursor can hide a delay at the handoff. */
 static bool primary_edge(const struct mixed_imem_geometry *g, const struct mixed_edge *e)
 {
     if (!e->hi || !in_first(g, e->dram) || !(e->status & BUSY) || (e->mem & 0x1007u) != 0x1000)
@@ -147,6 +152,7 @@ static void score(const struct mixed_imem_geometry *g, struct mixed_run *r, bool
         (r->rsp[AFTER_RD_LEN] & len_skip) != after_skip || (r->rsp[AFTER_WR_LEN] & len_skip) != after_skip ||
         (late && (r->rsp[BEFORE_RD_LEN] != 0xff800ff8 || r->rsp[BEFORE_WR_LEN] != 0xff800ff8)))
         r->failed |= OFFER;
+
     if (!primary_edge(g, first) || (late ? queued->hi != 0 : !primary_edge(g, queued)) ||
         !r->last_primary)
         r->failed |= FIRST_DMA;
@@ -159,6 +165,7 @@ static void score(const struct mixed_imem_geometry *g, struct mixed_run *r, bool
         !halt->hi || !irq->hi || !(irq->mi & MI_SP) || (r->ack & MI_SP) || !(drain->mi & MI_SP) ||
         (halt->status & (STOPPED | SP_STATUS_INTERRUPT_ON_BREAK)) != (STOPPED | SP_STATUS_INTERRUPT_ON_BREAK))
         r->failed |= BREAK_ORDER;
+
     if (late) {
         /* The RSP sees BUSY in its continuation before executing BREAK.
          * A CPU bracket may first see the successor and BREAK together. */
@@ -185,6 +192,7 @@ static bool trial(const struct mixed_imem_geometry *g, struct mixed_run *r, unsi
     r->beam = *vi;
     r->before_status = sp[STATUS_WORD];
     r->before_mi = *mi;
+
     if (initial) {
         volatile const uint32_t *const dmem = (void *)0xa4000000;
         volatile const uint32_t *const imem = (void *)0xa4001000;
@@ -196,6 +204,7 @@ static bool trial(const struct mixed_imem_geometry *g, struct mixed_run *r, unsi
         for (unsigned i = 0; i < 8; ++i)
             initial->mailbox[i] = dmem[3 + i];
     }
+
     const uint32_t start = TICKS_READ();
     sp[STATUS_WORD] = SP_WSTATUS_CLEAR_HALT;
     const bool complete = observe(g, r, start);
@@ -208,6 +217,7 @@ static bool trial(const struct mixed_imem_geometry *g, struct mixed_run *r, unsi
     __asm__ volatile("sync" ::: "memory");
     r->ack = *mi;
     score(g, r, late, local);
+
     if (initial) {
         if (initial->pc != MIXED_MIRROR_PC || initial->adjacent != 0x340c2547)
             r->failed |= SETUP;
@@ -233,6 +243,7 @@ void accu_rsp_imem_mixed(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
+
     uint32_t failed = 0;
     bool complete = true;
     for (unsigned n = 0; n < OVERLAP_REPEATS && complete; ++n)
@@ -242,6 +253,7 @@ void accu_rsp_imem_mixed(struct accu_result *result)
             complete = trial(&geometry, r, arm, NULL);
             failed |= r->failed << (8 * arm);
         }
+
     data_cache_hit_writeback(&geometry, sizeof geometry);
     data_cache_hit_writeback(mixed_runs, sizeof mixed_runs);
     accu_exact(result, failed, 0);
@@ -258,6 +270,7 @@ void accu_rsp_imem_mirror(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
+
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         const bool complete = trial(&mirror_geometry, &mirror_runs[n], IMEM_EARLY, &mirror_starts[n]);
@@ -267,6 +280,7 @@ void accu_rsp_imem_mirror(struct accu_result *result)
     }
     data_cache_hit_writeback(&mirror_geometry, sizeof mirror_geometry);
     data_cache_hit_writeback(mirror_runs, sizeof mirror_runs);
+
     data_cache_hit_writeback(mirror_starts, sizeof mirror_starts);
     accu_exact(result, failed, 0);
 }

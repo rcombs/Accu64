@@ -94,6 +94,7 @@ static void stage_source(void)
             dst[word] = wait_program[(word + start) % (IMEM_BYTES / 4)];
         dst[TARGET_OFFSET / 4] = wait_copied_word[0];
     }
+
     data_cache_hit_writeback(source_buffer, sizeof source_buffer);
     report.source = phys(first);
     report.raw_source = report.source | 5;
@@ -125,6 +126,7 @@ static bool settle_and_stop_vi(void)
             vi[i] = mode[i];
     vi[0] = mode[0];
     fence();
+
     if (!wait_line(522) || !wait_line(0) || !wait_line(522))
         return false;
     vi[0] = 0;
@@ -142,6 +144,7 @@ static void stage_list(void)
         0xff100000 | (WIDTH - 1), phys(paint + 8),
         0xf7000000, COLOR,
     };
+
     unsigned n = 0;
     for (unsigned i = 0; i < sizeof setup / sizeof *setup; ++i)
         list[n++] = setup[i];
@@ -151,6 +154,7 @@ static void stage_list(void)
     }
     list[n++] = 0xe9000000;
     list[n++] = 0;
+
     data_cache_hit_writeback(list, n * sizeof *list);
     report.list_start = phys(list);
     report.list_end = phys(list + n);
@@ -203,6 +207,7 @@ static bool finish(struct trial *r)
         }
         r->drain.lo = before;
         observe_dp(r);
+
         if (before - r->release.lo >= LIMIT) {
             r->failed |= BAD_DRAIN;
             return false;
@@ -217,6 +222,7 @@ static bool finish(struct trial *r)
     r->resident_rank = mailbox[OUT_RESIDENT_RANK / 4];
     r->copy_rank = mailbox[OUT_COPY_RANK / 4];
     r->last_token = mailbox[OUT_LAST_TOKEN / 4];
+
     for (unsigned i = 0; i < CAPTURE_WORDS; ++i) {
         r->resident[i] = mailbox[LAST_RESIDENT / 4 + i];
         r->copied[i] = mailbox[FIRST_COPY / 4 + i];
@@ -228,6 +234,7 @@ static bool finish(struct trial *r)
     if (r->dpc) {
         while (!r->dp_irq.hi && TICKS_READ() - r->dp_offer.lo < LIMIT)
             observe_dp(r);
+
         if (!r->dp_irq.hi || dp[2] != report.list_end)
             r->failed |= BAD_DP;
         acknowledge_dp();
@@ -242,6 +249,8 @@ static bool finish(struct trial *r)
     return !r->failed;
 }
 
+/* Use the program's behavior after the wait to identify which instruction it
+ * fetched. Reading IMEM at the end reveals only the last write. */
 static bool trial(struct trial *r)
 {
     if ((sp[STATUS] & (SP_STATUS_HALTED | DMA_FLAGS)) != SP_STATUS_HALTED || *mi & (SP_MI | DP_MI)) {
@@ -259,6 +268,7 @@ static bool trial(struct trial *r)
     sp[DRAM_ADDR] = 0;
     *pc = DRIVER_PC;
     fence();
+
     if (r->dpc) {
         volatile uint32_t *const out = UncachedAddr(paint);
         for (unsigned i = 0; i < 8; ++i)
@@ -280,6 +290,7 @@ static bool trial(struct trial *r)
     fence();
     r->release.hi = TICKS_READ();
     r->sp_irq.lo = r->release.lo;
+
     for (;;) {
         const uint32_t before = TICKS_READ();
         if (C0_CAUSE() & 0x400) {
@@ -294,6 +305,7 @@ static bool trial(struct trial *r)
         }
     }
     r->after = sample_cpu();
+
     if (r->dpc) {
         if (r->after.raw_mi & DP_MI) {
             if (!(r->before.raw_mi & DP_MI))
@@ -304,6 +316,7 @@ static bool trial(struct trial *r)
         }
     }
     r->sp_pc = *pc;
+
     if (r->sp_pc != (uintptr_t)(wait_break_end - wait_program) * 4 || !(r->after.raw_mi & SP_MI))
         r->failed |= BAD_SP;
     sp[STATUS] = SP_WSTATUS_CLEAR_INTR;
@@ -322,6 +335,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
@@ -334,6 +348,7 @@ static void test(struct accu_result *result)
     report.driver = DRIVER_PC;
     report.slot = SLOT_PC;
     report.loop = LOOP_PC;
+
     if (get_tv_type() != TV_NTSC || *mi & (SP_MI | DP_MI) || dp[3] & 0x740 || *ai_len || !settle_and_stop_vi())
         goto publish;
     const uint32_t old_mask = *mi_mask;
@@ -354,6 +369,7 @@ static void test(struct accu_result *result)
                     goto restore;
             }
 restore:;
+
     uint32_t restore_mask = 0;
     for (unsigned bit = 0; bit < 6; ++bit)
         restore_mask |= (old_mask & (1u << bit) ? 2u : 1u) << (2 * bit);
@@ -363,6 +379,7 @@ publish:
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     uint32_t failed = report.attempted == REPEATS * 2 * ARMS ? 0 : BAD_SETUP;

@@ -61,6 +61,7 @@ static unsigned swb_observe(struct swb_row *row, const struct sbe_packet *p)
     *work = (struct sbe_trace){0};
     ((sbe_run *)CODE)(work, r->offset, r->bank * BANK, CODE);
     r->trace = *work;
+
     unsigned errors = terminal_common(r, p->end_pc, row->source, arm == SWB_DRY, arm < SWB_TAPS) |
                       launch_checks(r, p->initial_ri);
     if (arm < SWB_TAPS) {
@@ -70,6 +71,7 @@ static unsigned swb_observe(struct swb_row *row, const struct sbe_packet *p)
             errors |= SWB_BAD_CAUSE_PHASE;
     } else {
         const unsigned observer = (arm - SWB_TAPS) % SWB_OBSERVERS;
+
         if (observer == SWB_LEN && r->sample != 0 && r->sample != 0xff8)
             errors |= BAD_SAMPLE_LEN;
         if (observer == SWB_DATA && r->sample != GUARD && r->sample != tag(0))
@@ -85,6 +87,8 @@ static bool swb_far(int32_t offset)
     return offset <= -40 || offset >= LATE;
 }
 
+/* Sample individual words to locate service within the bank. Identical final
+ * payloads can result from different service orders. */
 static unsigned swb_tap_checks(const struct swb_row *row)
 {
     const struct sbe_row *const r = &row->tap;
@@ -168,6 +172,7 @@ static void sp_word_bank_service(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -208,6 +213,7 @@ static void sp_word_bank_service(struct accu_result *result)
         p->errors |= BAD_SETUP;
         goto finished;
     }
+
     data_cache_hit_writeback_invalidate((void *)alt, 16);
     volatile uint32_t *const bus = UncachedAddr(alt);
     bus[0] = tag(0);
@@ -217,6 +223,7 @@ static void sp_word_bank_service(struct accu_result *result)
     memcpy(image, sbe_cpu, sizeof image);
     image[sbe_cause_setup - sbe_cpu] = scg_branch(0x10000000, sbe_cause_setup, swb_align_cause);
     accu_install_code(CODE, image, sizeof image);
+
     for (unsigned i = 0; i < expected; ++i) {
         const unsigned cell = profile == 2 ? expected - 1 - i : i;
         const unsigned group = cell / (4 * SWB_ARMS);
@@ -228,6 +235,7 @@ static void sp_word_bank_service(struct accu_result *result)
         row->tap.arm = arm;
         row->tap.errors = swb_observe(row, p);
         p->errors |= row->tap.errors;
+
         if (row->tap.errors & (BAD_SETUP | BAD_STOP))
             break;
     }
@@ -239,6 +247,7 @@ finished:
             p->vi_before[7] != 3093 || p->vi_after[7] != p->vi_before[7] ||
             ((p->initial_ri ^ p->final_ri) & ~(uint32_t)BANK))
         p->errors |= BAD_VIDEO;
+
     if (p->count != p->expected)
         p->errors |= BAD_SETUP;
     for (unsigned i = 0; i < p->count; ++i)
@@ -249,6 +258,7 @@ finished:
     accu_exact(result, p->errors, 0);
     if (!p->errors)
         swb_score(result, p, rows, offsets, count);
+
     accu_probe_capture(SWB_ID, p, sizeof(*p) + p->count * sizeof(*rows));
 }
 

@@ -160,6 +160,7 @@ static void observe_mapping(void)
     const uint32_t enable = (initial & 0x7f) | MI_SET_READ;
     restore_mode = (initial & 0x7f) | (initial & MI_READ ? MI_SET_READ : MI_CLEAR_READ);
     accu_on_cleanup(restore_mi);
+
     unsigned known = 0;
     for (unsigned chip = 0; chip < 2; ++chip) {
         /* RI v2 uses 0x400 per MiB device ID, configured at IDs 4 and 6.
@@ -208,6 +209,7 @@ static void seed_ram(void)
         for (unsigned j = 0; j < WORDS; ++j)
             p[j] = CPU_WORD ^ cpu[i] ^ j;
     }
+
     volatile uint32_t *const primer = ram(PRIMER);
     primer[0] = PRIME_WORD;
     primer[1] = ~PRIME_WORD;
@@ -246,6 +248,7 @@ static bool stage(unsigned mode, unsigned source, bool prepared)
             src[i] = source_word(i);
         local[i] = local_word(i);
     }
+
     const unsigned length = bytes(mode);
     imem[RSP_PC(accu_short_packet_rsp_length) / 4] =
         (*accu_short_packet_rsp_length & 0xffff0000u) | (length ? length - 1 : 7);
@@ -267,6 +270,7 @@ static bool stage(unsigned mode, unsigned source, bool prepared)
     dma_barrier();
     sp[2] = 7;
     dma_barrier();
+
     const uint32_t start = TICKS_READ();
     while ((sp[5] | sp[6]) && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
     return !(sp[5] | sp[6]) && dmem[PRIME_LOCAL / 4] == PRIME_WORD && dmem[PRIME_LOCAL / 4 + 1] == ~PRIME_WORD;
@@ -283,6 +287,7 @@ static bool data_ok(unsigned mode, unsigned source)
         good &= src[i] == (mode == WRITE8 && moved ? local_word(i) : source_word(i));
         good &= local[i] == (mode != WRITE8 && moved ? source_word(i) : local_word(i));
     }
+
     const unsigned addresses[] = {SHORT_DEMAND, SHORT_ALIAS};
     for (unsigned i = 0; i < 2; ++i) {
         const volatile uint32_t *const p = ram(addresses[i]);
@@ -310,6 +315,7 @@ static unsigned check(const struct row *r, unsigned source)
         (!length && ((a->mem != b->mem && a->mem != PCR_LOCAL) || (a->dram != b->dram && a->dram != source))) ||
         (!!(a->status & SP_STATUS_SIG0) != (r->mode == MARK)) || (!length && r->polls != 0))
         flags |= BAD_SP;
+
     if ((r->pending & (MI_DP | MI_SP)) != MI_SP || (r->ack & (MI_SP | MI_DP)) ||
         !(c->cause & 0x400) || c->positive_hi - c->release_hi >= PCR_IRQ_LIMIT)
         flags |= BAD_IRQ;
@@ -320,6 +326,7 @@ static unsigned check(const struct row *r, unsigned source)
         r->prime.source != source_word(0) || r->prime.demand != (CPU_WORD ^ SHORT_DEMAND) ||
         !data_ok(r->mode, source))
         flags |= BAD_DATA;
+
     if ((c->previous & 0x3fe) != PCR_LINE - 2 || (c->beam & 0x3fe) != PCR_LINE ||
         c->edge_hi - c->edge_lo >= 128 || c->release_lo - c->edge_hi < PCR_RELEASE_AGE ||
         c->release_lo - c->edge_hi >= PCR_RELEASE_AGE + 64 || c->release_hi - c->release_lo >= 64 ||
@@ -330,6 +337,7 @@ static unsigned check(const struct row *r, unsigned source)
     if (!(r->ri_before & c->reserved & r->ri_after & RI_ENABLE) ||
         (((r->ri_before ^ r->ri_after) | (c->reserved ^ r->ri_after)) & ~BANK))
         flags |= BAD_SETUP;
+
     if (r->dpc[0] != COMMAND || r->dpc[1] != COMMAND || r->dpc[2] != COMMAND || (r->dpc[3] & DP_ACTIVE))
         flags |= BAD_DP;
     return flags;
@@ -351,6 +359,7 @@ static void visit(struct row *r)
     r->before = sp_state();
     r->ri_before = *ri;
     typedef unsigned (*sampler)(struct pcr_clock *, void *);
+
     if (((sampler)(uintptr_t)CODE)(&LIVE.clock, CODE)) {
         r->flags = BAD_PHASE;
         return;
@@ -363,6 +372,7 @@ static void visit(struct row *r)
     r->clock = LIVE.clock;
     r->prime = LIVE.prime;
     r->polls = dmem[PCR_RSP_POLL_COUNT / 4];
+
     for (unsigned i = 0; i < 4; ++i)
         r->dpc[i] = dpc[i];
     *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
@@ -397,6 +407,8 @@ static bool dry_match(const struct row *live, const struct row *dry)
     return live->clock.reserved == dry->clock.reserved && live->ri_after == dry->ri_after && aligned(live, dry);
 }
 
+/* Subtract the matched dry run to isolate the delay seen by the CPU load when it
+ * overlaps the short packet. */
 static int load_delta(const struct row *live, const struct row *dry)
 {
     return (int)(live->clock.load_hi - live->clock.load_lo) -
@@ -412,6 +424,7 @@ static bool score_cut(unsigned visit_id, unsigned place, unsigned cut)
             cells[r->mode * TAGS + r->tag] = r;
     }
     const struct row *dry_resident = cells[0], *dry_clean = cells[1];
+
     const struct row *live_resident = cells[2], *live_clean = cells[3];
     if (!dry_resident || !dry_clean || !live_resident || !live_clean ||
         !dry_match(live_resident, dry_resident) || !dry_match(live_clean, dry_clean) ||
@@ -436,6 +449,7 @@ static bool prepare(void)
     dpc[0] = COMMAND;
     dpc[1] = COMMAND;
     dma_barrier();
+
     const uint32_t start = TICKS_READ();
     while (!parked() && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
 
@@ -473,6 +487,7 @@ static void run(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+
     if (accu_refresh_devices_busy()) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -494,6 +509,7 @@ static void run(struct accu_result *result)
     };
     accu_after_cleanup(capture);
     observe_mapping();
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
 
@@ -558,6 +574,7 @@ score:
                     REPORT.flags |= BAD_CROSSOVER;
 done:
     accu_exact(result, REPORT.flags, 0);
+
     if (!REPORT.flags)
         accu_exact(result, REPORT.complete, REPORT.expected);
 }

@@ -71,6 +71,7 @@ static BREAK_LATE(early) unsigned check_early(const struct break_row *r, uint32_
     const unsigned intr = SP_STATUS_INTERRUPT_ON_BREAK;
     const unsigned busy = SP_STATUS_DMA_BUSY;
     const unsigned active = busy | SP_STATUS_DMA_FULL;
+
     switch (r->observer) {
     case STATUS:
     case FIRST_BROKE:
@@ -142,6 +143,7 @@ static BREAK_LATE(arm) unsigned run_break_arm(struct break_row *r)
     if (r->data[0] != (dry ? GUARD : tag(0)) || r->data[1] != (dry ? GUARD : tag(1)) ||
         r->marker != (marker ? SP_BREAK_MARK : GUARD) || r->guard)
         failed |= BAD_PAYLOAD;
+
     if (!(r->raw_mi & 1))
         failed |= BAD_IRQ;
     const struct break_sample *const s = &r->sample;
@@ -165,6 +167,7 @@ __attribute__((always_inline)) static inline void load_break_program(void)
     bus[1] = tag(1);
     bus[(PRIME_SOURCE - SOURCE) / 4] = tag(PAYLOAD_WORDS);
     bus[(PRIME_SOURCE - SOURCE) / 4 + 1] = tag(PAYLOAD_WORDS + 1);
+
     for (unsigned i = 0; i < sp_dma_break_end - sp_dma_break_rsp; ++i)
         imem[i] = sp_dma_break_rsp[i];
     sync_bus();
@@ -179,6 +182,7 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result, bool compac
     if (!accu_probe_claim_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -198,6 +202,7 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result, bool compac
     break_head.break_pc[0] = (sp_dma_break_stop - sp_dma_break_rsp) * 4;
     break_head.break_pc[1] = break_head.break_pc[0] + 4;
     break_head.before = device_state();
+
     if (!break_quiet(break_head.before)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -223,6 +228,7 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result, bool compac
             r->gap = delays[point / SINGLE_TAPS];
         }
         r->failed = run_break_arm(r);
+
         if (r->program != DRY_BREAK && (r->observer == STATUS || r->observer == FIRST_BROKE) &&
             (r->sample.value & 7) == 7)
             overlap[r->visit] |= 1u << r->program;
@@ -241,6 +247,7 @@ static BREAK_LATE(run) void sp_dma_break(struct accu_result *result, bool compac
         break_head.failed |= BAD_SETUP;
     break_head.ready = 1;
     data_cache_hit_writeback(&report, bytes);
+
     accu_probe_capture(compact ? ACCU_SP_DMA_SHORT_BREAK : ACCU_SP_DMA_RESPONSE, &report, bytes);
     accu_exact(result, break_head.failed, 0);
 }
@@ -310,6 +317,7 @@ static WIDTH_LATE(group) void break_width_group(unsigned group)
             r->gap = cuts[point / 2];
         }
         r->failed = run_break_arm(r);
+
         if ((r->observer == STATUS || r->observer == FIRST_BROKE) && (r->sample.value & 7) == 7)
             overlap |= 1u << r->program;
         state->failed |= r->failed;
@@ -319,6 +327,7 @@ static WIDTH_LATE(group) void break_width_group(unsigned group)
     }
     for (unsigned i = 0; i < VI_WORDS; ++i) {
         state->vi[WIDTH_AFTER][i] = vi[i];
+
         if ((i != VI_BEAM && state->vi[WIDTH_AFTER][i] != state->vi[WIDTH_BEFORE][i]) ||
             (i != VI_WIDTH_INDEX && i != VI_BEAM && state->vi[WIDTH_BEFORE][i] != width_report.groups[0].vi[WIDTH_BEFORE][i]))
             state->failed |= BAD_SETUP;
@@ -342,6 +351,7 @@ static WIDTH_LATE(run) void sp_dma_break_width(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     vi[0] = 0;
     vi[VI_WIDTH_INDEX] = 320;
+
     if (!accu_probe_quiet_ntsc_video()) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -364,6 +374,7 @@ static WIDTH_LATE(run) void sp_dma_break_width(struct accu_result *result)
         break_head.failed = BAD_SETUP;
     } else {
         load_break_program();
+
         for (unsigned group = 0; group < WIDTH_GROUPS; ++group) {
             break_width_group(group);
             if (break_head.failed & BAD_SETUP)
@@ -373,6 +384,7 @@ static WIDTH_LATE(run) void sp_dma_break_width(struct accu_result *result)
     break_head.after = device_state();
     break_head.ready = 1;
     data_cache_hit_writeback(&width_report, sizeof width_report);
+
     accu_probe_capture(ACCU_SP_DMA_RESPONSE, &width_report, sizeof width_report);
     accu_exact(result, break_head.failed, 0);
 }

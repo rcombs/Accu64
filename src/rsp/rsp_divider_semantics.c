@@ -11,6 +11,7 @@ static uint32_t divide(uint32_t input, bool root)
     if (input == 0xffff8000u)
         return 0xffff0000u;
     bool negative = (int32_t)input < 0;
+
     uint32_t magnitude = negative ? ~input : input;
     if (negative && (int32_t)input > -32768)
         ++magnitude;
@@ -23,6 +24,7 @@ static uint32_t divide(uint32_t input, bool root)
     value >>= root ? (32 - shift) / 2 : 32 - shift;
     return negative ? ~value : value;
 }
+
 static bool batch(struct semantic_log *l, unsigned arm, const uint32_t *inputs, unsigned count,
                   bool root, bool wide)
 {
@@ -56,6 +58,7 @@ static bool batch(struct semantic_log *l, unsigned arm, const uint32_t *inputs, 
         rsp_code[n++] = 0;
         rsp_code[n++] = RSP_MEM(1, 4, 2, 1, 0, i);
     }
+
     bool done = rsp_semantic_run(n);
     semantic_check(l, arm, 0, done, 1);
     if (!done)
@@ -68,10 +71,12 @@ static bool batch(struct semantic_log *l, unsigned arm, const uint32_t *inputs, 
     }
     return true;
 }
+
 static void values16(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
     semantic_reset(l, FIRST + (row));
+
     if (!rsp_semantic_begin(r))
         return;
     for (unsigned base = 0; base < 65536; base += 16) {
@@ -84,8 +89,10 @@ static void values16(struct accu_result *r, unsigned row)
         }
     }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
+
 static void values32(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -96,6 +103,7 @@ static void values32(struct accu_result *r, unsigned row)
                               0x8001,     0xffff,     0x10000,    0x7fffffff, 0x80000000,
                               0x80000001, 0xc0000000, 0xfffeffff, 0xffff0000, 0xffff7fff,
                               0xffff8000, 0xffff8001, 0xfffffffe, 0xffffffff};
+
     unsigned arm = 0;
     for (unsigned i = 0; i < sizeof edges / sizeof *edges; i += 8) {
         unsigned count = sizeof edges / sizeof *edges - i;
@@ -124,6 +132,7 @@ static void values32(struct accu_result *r, unsigned row)
                 arm += 8;
             }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
 
@@ -136,6 +145,7 @@ static void stress32(struct accu_result *r, unsigned row)
     uint32_t state = 0x6d2b79f5u;
     for (unsigned arm = 0; arm < 262144; arm += 8) {
         uint32_t values[8];
+
         for (unsigned i = 0; i < 8; ++i) {
             state ^= state << 13;
             state ^= state >> 17;
@@ -147,12 +157,14 @@ static void stress32(struct accu_result *r, unsigned row)
                 values[i] = (arm & 0x400) ? ~edge : edge + ((arm >> 11) % 3) - 1;
             }
         }
+
         if (!batch(l, arm, values, 8, row == 9, true))
             break;
     }
     rsp_semantic_end();
     semantic_finish(r, l);
 }
+
 static void reciprocal_stress(struct accu_result *r) { stress32(r, 8); }
 static void root_stress(struct accu_result *r) { stress32(r, 9); }
 
@@ -228,9 +240,13 @@ static void moves(struct accu_result *r, unsigned row)
                     }
                 }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
 
+/* The high and low divider instructions communicate through state outside the
+ * vector registers. Interpose other operations to expose which parts of that
+ * state survive. */
 static void hidden(struct accu_result *r)
 {
     struct semantic_log *l = &logs[6];
@@ -240,6 +256,7 @@ static void hidden(struct accu_result *r)
     const unsigned middles[] = {0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37};
     const unsigned ends[] = {0x30, 0x31, 0x32, 0x34, 0x35, 0x36};
     unsigned arm = 0;
+
     for (unsigned high = 0; high < 2; ++high)
         for (unsigned mid = 0; mid < 8; ++mid)
             for (unsigned end = 0; end < 6; ++end)
@@ -293,6 +310,7 @@ static void hidden(struct accu_result *r)
                                        expected[i]);
                 }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
 
@@ -305,6 +323,7 @@ static void transfers(struct accu_result *r)
     for (unsigned e = 0; e < 16; ++e) {
         uint32_t words[4] = {0x11223344, 0x55667788, 0x98877665, 0x54433221};
         rsp_semantic_write(0x100, words, sizeof words);
+
         unsigned n = 0;
         rsp_code[n++] = SEM_I(13, 0, 1, 0x100);
         rsp_code[n++] = RSP_MEM(0, 4, 1, 1, 0, 0);
@@ -324,6 +343,7 @@ static void transfers(struct accu_result *r)
             return;
         }
         uint8_t *bytes = (void *)words;
+
         uint32_t value = (uint32_t)(int32_t)(int16_t)((bytes[e] << 8) | bytes[(e + 1) & 15]);
         semantic_check(l, e, 1, semantic_dmem[0x80], value);
         bytes[e] = 0x89;
@@ -375,8 +395,10 @@ static void transfers(struct accu_result *r)
                 }
             }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
+
 static void mov(struct accu_result *r) { moves(r, 0); }
 static void rcp16(struct accu_result *r) { values16(r, 1); }
 static void rsq16(struct accu_result *r) { values16(r, 2); }
@@ -389,6 +411,7 @@ void accu_rsp_divider_semantic_emit(unsigned id, const struct accu_result *r, st
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_rsp_divider_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_rsp_divider_semantic_tests) = {
     ROW(2140, "rsp.vector.vmov.element-and-accumulator", mov),

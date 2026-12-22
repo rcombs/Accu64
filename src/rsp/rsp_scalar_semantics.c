@@ -22,15 +22,18 @@ static bool outputs(struct semantic_log *l, unsigned arm, unsigned n, const uint
     semantic_check(l, arm, 0, done, 1);
     if (!done)
         return false;
+
     for (unsigned i = 0; i < 16; ++i)
         semantic_check(l, arm, 16 + i, semantic_dmem[0xc0 + i],
                        i >= 4 && i < 8 ? expected[i - 4] : 0x5a987654u + i);
     return true;
 }
+
 static void arithmetic(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
     semantic_reset(l, FIRST + row);
+
     if (!rsp_semantic_begin(r))
         return;
     static const unsigned sets[][4] = {{0x20, 0x21, 0x22, 0x23},
@@ -41,6 +44,7 @@ static void arithmetic(struct accu_result *r, unsigned row)
                                        {4, 6, 7, 4}};
     const uint32_t values[] = {0,          1,          0xffffffff, 0x80000000, 0x7fffffff,
                                0x12345678, 0x87654321, 31,         32,         63};
+
     unsigned arm = 0;
     for (unsigned op = 0; op < (row == 2 ? 2 : row >= 4 ? 3 : 4); ++op)
         for (unsigned i = 0; i < 10; ++i)
@@ -96,8 +100,10 @@ static void arithmetic(struct accu_result *r, unsigned row)
                 }
 end:
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
+
 static uint8_t image[4096], expected_memory[4096];
 static void memory(struct accu_result *r, unsigned row)
 {
@@ -105,6 +111,7 @@ static void memory(struct accu_result *r, unsigned row)
     semantic_reset(l, FIRST + row);
     if (!rsp_semantic_begin(r))
         return;
+
     const unsigned loads[] = {0x20, 0x24, 0x21, 0x25, 0x23, 0x27}, stores[] = {0x28, 0x29, 0x2b};
     unsigned arm = 0;
     for (unsigned op = 0; op < (row == 6 ? 6 : 3); ++op)
@@ -154,8 +161,12 @@ static void memory(struct accu_result *r, unsigned row)
                 ++arm;
             }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
+
+/* Encode the path in r10 and preserve r31 separately. A branch can choose the
+ * correct path and still get the link wrong. */
 static void branches(struct accu_result *r)
 {
     struct semantic_log *l = &logs[8];
@@ -174,6 +185,10 @@ static void branches(struct accu_result *r)
             li(&n, 31, 0x12345678);
             unsigned branch = n;
             bool taken;
+
+            /* Predict the branch on the CPU. The first pair compares registers,
+             * the next pair compares against zero, and the REGIMM forms also
+             * include the two link variants. */
             if (kind < 2) {
                 rsp_code[n++] = SEM_I(4 + kind, 8, 9, 3);
                 taken = kind == 0 ? a == 1 : a != 1;
@@ -184,6 +199,10 @@ static void branches(struct accu_result *r)
                 rsp_code[n++] = SEM_I(1, 8, kind - 4 < 2 ? kind - 4 : kind - 4 + 14, 3);
                 taken = (kind & 1) ? (int32_t)a >= 0 : (int32_t)a < 0;
             }
+
+            /* Bit 0 marks the delay slot. Only fallthrough sets bit 1. Both paths
+             * execute the OR of bit 2, either as the target or as the second
+             * branch's delay slot. Expect 5 when taken and 7 otherwise. */
             rsp_code[n++] = SEM_I(13, 10, 10, 1);
             rsp_code[n++] = SEM_I(13, 10, 10, 2);
             rsp_code[n++] = SEM_I(4, 0, 0, 1);
@@ -199,8 +218,12 @@ static void branches(struct accu_result *r)
                            kind >= 6 ? (branch + 2) * 4 : 0x12345678);
         }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
+
+/* JR and JALR must take the target from the original r8. Try writing the link to
+ * r31, back to r8, or to the zero register. The delay slot then adds four to r8. */
 static void jumps(struct accu_result *r)
 {
     struct semantic_log *l = &logs[9];
@@ -212,6 +235,10 @@ static void jumps(struct accu_result *r)
         for (unsigned alias = 0; alias < 3; ++alias)
             for (unsigned dirty = 0; dirty < 2; ++dirty) {
                 unsigned n = 0;
+
+                /* Both addresses should land at byte 0x80 (word 32). The extra
+                 * high bits and low alignment bits must not change that
+                 * destination. */
                 li(&n, 8, (dirty ? 0xdead0003u : 0) | 0x80);
                 li(&n, 10, 0);
                 li(&n, 31, 0x12345678);
@@ -221,6 +248,10 @@ static void jumps(struct accu_result *r)
                 rsp_code[n++] = SEM_I(13, 10, 10, 1);
                 rsp_code[n++] = SEM_I(2, 0, 0, 40);
                 rsp_code[n++] = 0;
+
+                /* A jump to word 32 sets just bit 2. Landing early at word 24
+                 * also sets bit 1. Falling through the jump sets bit 0 and skips
+                 * both markers. */
                 while (n < 24)
                     rsp_code[n++] = 0;
                 rsp_code[n++] = SEM_I(13, 10, 10, 2);
@@ -246,8 +277,10 @@ static void jumps(struct accu_result *r)
                                                : ((dirty ? 0xdead0003u : 0) | 0x80) + 4);
             }
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
+
 #define WRAP(n, name)                                                                              \
     static void name(struct accu_result *r) { arithmetic(r, n); }
 WRAP(0, addsub)
@@ -256,6 +289,7 @@ WRAP(1, logic) WRAP(2, compare) WRAP(3, immediate) WRAP(4, shift)
 {
     memory(r, 6);
 }
+
 static void stores(struct accu_result *r) { memory(r, 7); }
 void accu_rsp_scalar_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                           accu_text_line emit)
@@ -263,6 +297,7 @@ void accu_rsp_scalar_emit(unsigned id, const struct accu_result *r, struct text_
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name, fn)                                                                           \
     {FIRST + n, "rsp.scalar." name, fn, .emit = accu_rsp_scalar_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_rsp_scalar_tests) = {ROW(0, "add-sub-aliases", addsub),

@@ -43,6 +43,8 @@ static uint32_t row_tag(bool dmem, unsigned word, unsigned pair)
     return (dmem ? 0x74d14395u : 0x9a6cbe2fu) ^ (word * 0x39cb76f1u) ^ (pair * 0x12800badu);
 }
 
+/* The transfer is one logical row even when it crosses a page. Follow the pattern
+ * across the split so a repeated or missing piece changes the result. */
 static void row_payload(volatile uint32_t *ram, unsigned base, unsigned pair, unsigned arm,
                         unsigned iterations, struct row_trial *t)
 {
@@ -52,6 +54,7 @@ static void row_payload(volatile uint32_t *ram, unsigned base, unsigned pair, un
     unsigned bad = 0;
     for (unsigned i = 0; i < ROW_PAIR_BYTES / 4; ++i) {
         const uint32_t expected = row_tag(false, i, pair);
+
         if (t) {
             const uint32_t actual = ram[i];
             ram_hash = (ram_hash ^ actual) * 16777619u;
@@ -62,6 +65,7 @@ static void row_payload(volatile uint32_t *ram, unsigned base, unsigned pair, un
     }
     for (unsigned i = 0; i < 4096 / 4; ++i) {
         const unsigned byte = i * 4, index = (byte - ROW_LOCAL) / 4u;
+
         uint32_t expected = row_tag(true, i, pair);
         if (byte >= RSP_ROW_INPUT && byte < RSP_ROW_INPUT + sizeof input)
             expected = input[(byte - RSP_ROW_INPUT) / 4];
@@ -71,6 +75,7 @@ static void row_payload(volatile uint32_t *ram, unsigned base, unsigned pair, un
         }
         if (byte == RSP_ROW_RESULT || byte == RSP_ROW_RESULT + 4)
             continue;
+
         if (arm != ROW_IDLE && index < g->bytes / 4)
             expected = row_tag(false, g->offset / 4 + index, pair);
         const uint32_t actual = sp_dmem[i];
@@ -80,6 +85,7 @@ static void row_payload(volatile uint32_t *ram, unsigned base, unsigned pair, un
     if (t) {
         t->hashes[0] = dmem_hash;
         t->hashes[1] = ram_hash;
+
         if (bad || t->iterations != iterations || (arm == ROW_IDLE && t->waits))
             t->failed |= ROW_PAYLOAD;
     }
@@ -115,6 +121,7 @@ static bool measure_row(struct row_trial *t, unsigned base, unsigned pair, unsig
     t->mask = *mi_mask;
     t->before_cause = prefix_cause();
     t->beam = vi_control[4];
+
     if (t->mask != 1 || (t->before_cause & PREFIX_IP2) ||
         (t->dpc_status & DPC_BUSY) || t->ai_length || t->vi_h_window ||
         (t->beam & 0x3feu) != BRANCH_PHASE) {
@@ -136,6 +143,7 @@ static bool measure_row(struct row_trial *t, unsigned base, unsigned pair, unsig
     sync_access();
     t->ack = *mi_irq;
     t->after_cause = prefix_cause();
+
     if (!t->irq.hi || !(t->irq.cause & PREFIX_IP2) || !(t->pending & 1u) ||
         (t->ack & 1u) || (t->after_cause & PREFIX_IP2) ||
         (t->status & (SP_HALT | SP_BROKE | SP_STEP | SP_INTR_ON_BREAK)) !=
@@ -146,6 +154,7 @@ static bool measure_row(struct row_trial *t, unsigned base, unsigned pair, unsig
         t->failed |= ROW_DRAIN;
     if (!t->irq.hi || !(t->status & SP_HALT) || (t->status & SP_DMA_FLAGS))
         return false;
+
     const unsigned bytes = row_geometry[arm].bytes;
     if (arm != ROW_IDLE &&
         (t->local != ROW_LOCAL + bytes || t->dram != t->source + bytes ||
@@ -209,6 +218,7 @@ static bool prepare_dma_row(struct accu_result *result, unsigned words)
     for (unsigned i = 0; i < 4096 / 4; ++i)
         saved_dma_bank[i] = sp_dmem[i];
     restore.dma_bank = sp_dmem;
+
     if (words > PROGRAM_WORDS || !save_registers(registers, sizeof registers / sizeof *registers, words)) {
         accu_exact(result, ROW_SETUP, 0);
         return false;
@@ -230,6 +240,7 @@ __attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *resul
     if (!prepare_dma_row(result, words))
         return;
     const uint32_t arena = (uintptr_t)row_arena & 0x007fffffu;
+
     uint32_t failed = 0;
     for (unsigned pass = 0; pass < ROW_PASSES; ++pass) {
         for (unsigned p = 0; p < ROW_PAIRS; ++p)
@@ -249,6 +260,7 @@ __attribute__((cold)) static void rsp_dma_row_boundary(struct accu_result *resul
     }
 out:
     data_cache_hit_writeback(row_trace, ROW_PASSES * sizeof *row_trace);
+
     data_cache_hit_writeback(&row_trace, sizeof row_trace);
     accu_exact_scored(result, failed, ROW_TIMING | ROW_ALIGNMENT | ROW_SPLIT_TIMING);
 }

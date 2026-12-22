@@ -76,6 +76,7 @@ static bool phase(struct sbe_row *r, uint32_t initial)
     int post_skip = 0;
     for (int i = 0; i < SBE_PREFETCH + SBE_POSTFETCH; ++i) {
         const struct edge *const e = i < SBE_PREFETCH ? &s->pre[i] : &s->post[i - SBE_PREFETCH];
+
         const int nominal = i < SBE_PREFETCH ? i - SBE_PREFETCH + 1 : i - SBE_PREFETCH + 2;
         const int32_t end = (int32_t)(e->hi - anchor);
         const int index = (end + (end < 0 ? -period / 2 : period / 2)) / period;
@@ -93,6 +94,7 @@ static bool phase(struct sbe_row *r, uint32_t initial)
                 ((e->ri ^ initial) & ~(uint32_t)BANK) || !!(e->ri & BANK) != bank ||
                 !((int32_t)(e->hi - e->lo) > 0 && e->hi - e->lo < 96))
             return false;
+
         const int32_t low = (int32_t)(e->lo - anchor) + steps * period - margin;
         const int32_t high = end + steps * period + margin;
         if (low > lo)
@@ -120,6 +122,7 @@ static void patch_rsp(const struct sbe_row *r)
                   r->arm == SHAM_BUSY_18 ? 0 : *sbe_rsp_offer;
     for (unsigned i = 0; i <= RESPONSE_MAX_GAP; ++i)
         imem[slots + i] = 0;
+
     if (r->arm == TRAILING || r->arm == SHAM_TRAILING)
         imem[slots] = *sbe_rsp_marker;
     if (r->arm == RETIRED || r->arm == SHAM_RETIRED)
@@ -148,6 +151,7 @@ static unsigned terminal_common(struct sbe_row *r, unsigned end_pc, uint32_t sou
     r->rd_len = sp[2];
     r->wr_len = sp[3];
     r->pc = *pc;
+
     if ((r->status & (SP_STATUS_HALTED | SP_STATUS_BROKE | DMA_FLAGS)) !=
             (SP_STATUS_HALTED | SP_STATUS_BROKE) || r->pc != end_pc)
         errors |= BAD_STOP;
@@ -160,6 +164,7 @@ static unsigned terminal_common(struct sbe_row *r, unsigned end_pc, uint32_t sou
                       (r->dram != PRIME_SOURCE + 8 && r->dram != source))) ||
             r->rd_len != 0xff8 || r->wr_len != 0xff8)
         errors |= BAD_CURSOR;
+
     for (unsigned i = 0; i < PAYLOAD_WORDS; ++i) {
         r->payload[i] = dmem[RESPONSE_DESTINATION / 4 + i];
         if (r->payload[i] != (!sham && i < ADDRESS_LENGTH / 4 ? tag(i) : GUARD))
@@ -184,6 +189,7 @@ static unsigned terminal(struct sbe_row *r, unsigned end_pc)
             (r->arm == SHAM_BUSY_18 && r->sample) ||
             (r->arm == BUSY_18 && r->sample > 1))
         errors |= BAD_SHAM;
+
     if (r->arm >= DATA_8 && r->arm <= DATA_60) {
         const bool old_word = r->arm == DATA_8 ||
                               (r->offset == AT_EDGE && r->arm >= DATA_24) ||
@@ -194,6 +200,7 @@ static unsigned terminal(struct sbe_row *r, unsigned end_pc)
                 (old_word && r->sample != GUARD) || (new_word && r->sample != tag(0)))
             errors |= BAD_SAMPLE_DATA;
     }
+
     if (r->arm == BUSY_18 && r->sample != 1)
         errors |= BAD_BUSY;
     return errors;
@@ -208,6 +215,7 @@ static unsigned launch_checks(struct sbe_row *r, uint32_t initial_ri)
     if (s->release.lo - s->gate > 12 || !((s->release.hi - s->release.lo) < 48 &&
                                           s->release.hi != s->release.lo))
         errors |= BAD_STAMP;
+
     if (!phase(r, initial_ri))
         errors |= BAD_PHASE;
     return errors;
@@ -222,6 +230,7 @@ static unsigned observe(struct sbe_row *r, const struct sbe_packet *p)
     *work = (struct sbe_trace){0};
     ((sbe_run *)CODE)(work, r->offset, r->bank * BANK, CODE);
     r->trace = *work;
+
     unsigned errors = terminal(r, p->end_pc) | launch_checks(r, p->initial_ri);
     const struct sbe_trace *const s = &r->trace;
     if (!(errors & (BAD_STAMP | BAD_PHASE)) && r->arm == TRAILING) {
@@ -254,6 +263,8 @@ static const struct sbe_row *arm_row(const struct sbe_packet *p, unsigned group,
     return &p->rows[(group * ARM_COUNT + arm) * 2 + (bank ^ ((group + arm) & 1))];
 }
 
+/* Observe which bank can accept service as the preceding request retires. The
+ * final idle state alone loses the ordering at this boundary. */
 static void score_retirement(struct accu_result *result, const struct sbe_packet *p)
 {
     for (unsigned group = 0; group < p->count / (2 * ARM_COUNT); ++group)
@@ -285,6 +296,7 @@ static void sp_bank_eligibility(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     volatile uint32_t *const mask = (void *)0xa430000cu;
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     *mask = 0x5556; /* Clear all other MI masks and set SP. */
@@ -308,6 +320,7 @@ static void sp_bank_eligibility(struct accu_result *result)
     p->end_pc = (sbe_rsp_end - sbe_rsp - 1) * 4;
     p->code = (uintptr_t)CODE;
     p->release_pc = p->code + (sbe_release_pc - sbe_cpu) * 4;
+
     if (!address_video(false) || !address_video_guard(device_state(), false)) {
         p->errors |= BAD_VIDEO;
         goto finished;
@@ -338,6 +351,7 @@ finished:
     for (unsigned i = 0; i < 14; ++i)
         p->vi_after[i] = vi[i];
     p->final_ri = *ri;
+
     if (!address_video_guard(device_state(), false) || ((p->initial_ri ^ p->final_ri) & ~(uint32_t)BANK))
         p->errors |= BAD_VIDEO;
     accu_probe_capture(SBE_ID, p, sizeof(*p) + p->count * sizeof(struct sbe_row));

@@ -122,6 +122,7 @@ static unsigned capture(volatile struct visit *r, uintptr_t entry, unsigned arm,
     const bool byte = arm >= BYTE_SAME;
     const bool load = arm == MODE_NOW || arm == MODE_GAP ||
                       arm == LOCAL_NOW || arm == LOCAL_GAP || arm == LOCAL_UNGATED;
+
     if (gated || byte) {
         const uint32_t *const opening = gap ? accu_sp_mode_read_early : accu_sp_mode_read_late;
         image[opening - accu_sp_mode_read] = accu_sp_mode_read_ops[byte ? OP_SB : OP_SET];
@@ -165,6 +166,7 @@ static unsigned capture(volatile struct visit *r, uintptr_t entry, unsigned arm,
     r->bytes[0] = plan->bytes[0];
     r->bytes[1] = plan->bytes[1];
     r->guard_bits = 0;
+
     for (unsigned i = 0; i < MODE_READ_CODE_BYTES / 4; ++i)
         if (code[i] != image[i])
             r->guard_bits |= 1;
@@ -181,6 +183,7 @@ static unsigned capture(volatile struct visit *r, uintptr_t entry, unsigned arm,
     if (r->local != LOCAL_WORD || r->bytes[0] != (byte ? BYTE_WORD : BYTE_LEFT) || r->bytes[1] != BYTE_RIGHT)
         flags |= BAD_DATA;
     const uint32_t outer = r->outer_hi - r->outer_lo;
+
     if (r->t.open - r->outer_lo > r->t.returned - r->outer_lo ||
         r->t.returned - r->outer_lo > r->t.ordered - r->outer_lo ||
         r->t.ordered - r->outer_lo > outer || r->t.returned == r->t.open ||
@@ -212,6 +215,8 @@ static uint32_t target_for(unsigned arm)
     return (uintptr_t)&plan->local;
 }
 
+/* A read of the installed device's mode register also returns data. Validate that
+ * value before interpreting timing as the cost of a successful access. */
 static bool passed_value(unsigned arm, uint32_t value, uint32_t mode)
 {
     if (arm == MODE_NOW || arm == MODE_GAP)
@@ -238,6 +243,7 @@ static void score_timing(volatile struct report *p, unsigned visits)
         {MODE_GAP, MODE_NOW, -2, 2}, {LOCAL_GAP, LOCAL_NOW, -3, 0},
         {BYTE_SAME, BYTE_OTHER, -1, 1},
     };
+
     for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
         for (unsigned v = 0; v < visits; ++v) {
             volatile struct visit *const rows = p->visits[issuer][v];
@@ -278,6 +284,7 @@ static void mode_read(struct accu_result *result)
     owns_mi = false;
     accu_on_cleanup(cleanup);
     accu_probe_clear_buffers(PACKET, sizeof(*PACKET));
+
     volatile struct report *const p = UncachedAddr(PACKET);
     p->magic = MAGIC;
     p->version = 1;
@@ -289,6 +296,7 @@ static void mode_read(struct accu_result *result)
         goto export;
     }
     p->before = devices();
+
     if (!quiet(&p->before) || (saved_mi & ~(0x7fu | MI_REPEAT | MI_UPPER))) {
         p->flags = BAD_SETUP;
         goto export;
@@ -302,6 +310,7 @@ static void mode_read(struct accu_result *result)
         goto export;
     }
     accu_install_code((void *)MIX_GATE_LAUNCH, accu_sp_mix_gate_launch, MIX_GATE_LAUNCH_BYTES);
+
     if (!read_installed(&p->type_before, &p->mode_before, active_mi)) {
         p->flags = BAD_SETUP;
         goto export;
@@ -323,6 +332,7 @@ static void mode_read(struct accu_result *result)
                 if (p->flags)
                     goto export;
             }
+
     if (!read_installed(&p->type_after, &p->mode_after, active_mi) || p->type_before != p->type_after ||
         ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
         p->flags |= BAD_DATA;
@@ -336,6 +346,7 @@ export:
          p->before.ri_mode != p->after.ri_mode || p->before.ri_select != p->after.ri_select ||
          ((p->before.refresh ^ p->after.refresh) & ~REFRESH_BANK)))
         p->flags |= BAD_SETUP;
+
     if (!p->flags)
         score_timing(p, visits);
     accu_probe_capture(ID, (const void *)p, sizeof *p);

@@ -86,6 +86,7 @@ static bool serial_read(struct halt_run *r, unsigned variant, unsigned phase, ui
     uint32_t lo = r->si_before[phase];
     do {
         uint32_t now = TICKS_READ() - start;
+
         if (*mi_interrupt & MI_SI) {
             capture(&r->edge[phase ? SI_DRAINED : SI_ACTIVE], start, lo);
             r->si_guard[phase] = accu_overlap_si_finish(connected[variant], r->reply[phase]);
@@ -124,6 +125,8 @@ static void restore_devices(void)
         vi[9] = saved_h_video;
 }
 
+/* HALT controls the instruction stream. Observe the queued transfer separately to
+ * see whether the DMA engine continues after the halt. */
 static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsigned variant, unsigned arm)
 {
     const bool break_irq = arm == IMEM_HALT_BREAK, normal = arm == IMEM_HALT_NORMAL;
@@ -136,6 +139,7 @@ static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsign
     r->successor = g->successor;
     r->successor_end = g->successor_end;
     r->resident = accu_imem_halt_stage(g, arm);
+
     if (!accu_overlap_si_stage())
         return false;
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
@@ -149,6 +153,7 @@ static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsign
     *sp_status = arm == IMEM_HALT_CPU ? SP_WSTATUS_SET_HALT : SP_WSTATUS_SET_SIG0;
     dma_barrier();
     r->stop_hi = TICKS_READ() - start;
+
     if (!wait_halt(&r->edge[STOPPED], start, r->stop_lo))
         return false;
 
@@ -165,6 +170,7 @@ static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsign
         dma_barrier();
     }
     r->halt_ack = *mi_interrupt;
+
     if (r->halt_ack & IRQ)
         r->failed |= HALT;
 
@@ -178,6 +184,7 @@ static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsign
     const struct state *drained = &r->edge[DRAINED], *promoted = &r->edge[PROMOTED];
     if (!drained->hi)
         return false;
+
     if (!promoted->hi || (promoted->status & (BUSY | FULL)) != BUSY ||
         drained->dram_hi != g->successor_end || drained->mem != 0x1000 || drained->hi <= halt->hi)
         r->failed |= DMA;
@@ -190,6 +197,7 @@ static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsign
         (r->edge[SI_DRAINED].status & (BUSY | FULL)) || r->edge[SI_DRAINED].dram_hi != g->successor_end ||
         (r->si_ack[0] & IRQ) || (r->si_ack[1] & IRQ))
         r->failed |= SERIAL;
+
     for (unsigned i = RUNNING; i <= SI_DRAINED; ++i) {
         const struct state *s = &r->edge[i];
         if (!s->hi)
@@ -199,6 +207,7 @@ static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsign
         if (i >= SI_ACTIVE && ((s->status & state_bits) != retired || s->pc != halt->pc || (s->mi & MI_SP)))
             r->failed |= HALT;
     }
+
     if (r->seen)
         r->failed |= HALT;
 
@@ -215,6 +224,7 @@ static bool trial(struct halt_run *r, const struct imem_halt_geometry *g, unsign
         r->replayed != IMEM_HALT_NEW || (r->edge[REPLAYED].status & (BUSY | FULL | 3)) != 3 ||
         r->edge[REPLAYED].pc != g->stop_pc + 16 || (r->edge[REPLAYED].mi & IRQ))
         r->failed |= FETCH;
+
     if (!with_graphics(&r->edge[REPLAYED], &initial[variant]))
         r->failed |= GRAPHICS;
     return true;
@@ -230,6 +240,7 @@ static void halt_case(struct accu_result *result, unsigned variant)
         return;
     own_si = true;
     accu_on_cleanup(restore_devices);
+
     if (!accu_rdp_claim(result))
         return;
     own_dp = true;
@@ -245,6 +256,7 @@ static void halt_case(struct accu_result *result, unsigned variant)
     own_vi = true;
     vi[9] = 0;
     dma_barrier();
+
     struct imem_halt_geometry g;
     if (!accu_imem_halt_prepare(&g)) {
         accu_skip(result, 8);
@@ -255,6 +267,7 @@ static void halt_case(struct accu_result *result, unsigned variant)
     } else {
         prime[0] = 0xe9000000;
         prime[1] = 0;
+
         data_cache_hit_writeback(prime, sizeof prime);
         dpc[DPC_START] = bus(prime);
         dpc[DPC_END] = bus(prime) + 8;
@@ -267,6 +280,7 @@ static void halt_case(struct accu_result *result, unsigned variant)
     capture(&initial[variant], TICKS_READ(), 0);
     setup_failed[variant] |= !(prior_mi[variant] & MI_DP) || (initial[variant].mi & IRQ) != 0 ||
                              initial[variant].dpc_status != (variant ? 0x0e0 : 0x080);
+
     uint32_t failed = 0;
     for (unsigned arm = 0; arm < IMEM_HALT_ARMS; ++arm) {
         struct halt_run *r = &halt_runs[variant][arm];
@@ -277,6 +291,7 @@ static void halt_case(struct accu_result *result, unsigned variant)
         if (!complete)
             break;
     }
+
     if (setup_failed[variant])
         failed |= UINT32_C(0x80000000);
     data_cache_hit_writeback(halt_runs[variant], sizeof halt_runs[variant]);
@@ -297,6 +312,7 @@ void accu_imem_halt_emit(unsigned id, struct text_chunk *chunk, rdp_text_line em
     emit(chunk, "ACCU64/1 IMEMHALTINIT %u %u %x %06x %06x %06x %03x %02x %02x %06x\n",
          id, connected[variant], setup_failed[variant], in->dpc_start, in->dpc_end,
          in->dpc_current, in->dpc_status, in->mi, prior_mi[variant], prior_end[variant]);
+
     for (unsigned arm = 0; arm < IMEM_HALT_ARMS; ++arm) {
         const struct halt_run *r = &halt_runs[variant][arm];
         if (!r->source)
@@ -312,6 +328,7 @@ void accu_imem_halt_emit(unsigned id, struct text_chunk *chunk, rdp_text_line em
                      id, arm, i, s->lo, s->hi, s->mi, s->status, s->dram_lo, s->mem, s->dram_hi,
                      s->pc, s->si, s->dpc_start, s->dpc_end, s->dpc_current, s->dpc_status);
         }
+
         for (unsigned i = 0; i < 2; ++i)
             emit(chunk, "ACCU64/1 IMEMHALTSI %u %u %u %u %u %x %02x %08x %08x %08x %08x\n",
                  id, arm, i, r->si_before[i], r->si_after[i], r->si_guard[i], r->si_ack[i],

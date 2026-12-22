@@ -75,6 +75,8 @@ static const struct brv_edge_grade brv_edges[] BRV_DATA = {
     {-292, 0,            {41, 41}, {0, 0}},
 };
 
+/* Look for the transition from old to new data inside the page. A final read
+ * after DMA completion cannot locate when an individual word became visible. */
 static BRV_TEXT void brv_score_edge(struct accu_result *result, const struct brv_packet *p,
                                     const struct brv_edge_grade *edge, unsigned polarity)
 {
@@ -85,6 +87,7 @@ static BRV_TEXT void brv_score_edge(struct accu_result *result, const struct brv
     const uint32_t before = edge->target == BRV_BUSY ? 1 : ~after;
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct brv_row *const r = &p->rows[i];
+
         if (r->phase.offset != edge->offset || r->tap.target != edge->target ||
             r->phase.polarity != polarity)
             continue;
@@ -94,6 +97,7 @@ static BRV_TEXT void brv_score_edge(struct accu_result *result, const struct brv
             first_tap = r->tap.slot;
         if (r->tap.slot > last_tap)
             last_tap = r->tap.slot;
+
         if (r->value == before && r->tap.slot > last_before)
             last_before = r->tap.slot;
         if (r->value == after && r->tap.slot < first_after)
@@ -125,6 +129,7 @@ static BRV_TEXT void brv_plan(struct brv_packet *p)
         {-288, 0, 32, 82, 2}, {-288, 312, 92, 136, 2}, {-288, BRV_BUSY, 92, 136, 2},
         {-264, 0, 18, 34, 1}, {-264, 312, 62, 95, 1}, {-264, BRV_BUSY, 62, 95, 1},
     };
+
     for (unsigned i = 0; i < sizeof brv_edges / sizeof *brv_edges; ++i)
         for (unsigned pol = 0; pol < BVR_POLARITIES; ++pol) {
             const struct brv_edge_grade *const edge = &brv_edges[i];
@@ -136,6 +141,7 @@ static BRV_TEXT void brv_plan(struct brv_packet *p)
             if (edge->target != BRV_BUSY && (p->profile || edge->target == 0 || edge->target == 312))
                 brv_add(p, edge->offset, BRV_CONTROL, last ? last : first - 1, pol);
         }
+
     if (p->profile)
         for (unsigned n = 0; n < sizeof sweeps / sizeof *sweeps; ++n) {
             for (unsigned slot = sweeps[n].first; slot <= sweeps[n].last; slot += sweeps[n].step)
@@ -160,6 +166,7 @@ static BRV_TEXT void brv_visit(volatile uint32_t *source, struct brv_row *r, con
     const uint32_t instruction = r->tap.target == BRV_BUSY ? 0x400f3000 :
         0x8c0f0000 | (r->tap.target == BRV_CONTROL ? BRV_DISJOINT : LOCAL + r->tap.target);
     prepare(source, RUN_DMA, t);
+
     for (unsigned i = 0; i < WORDS; ++i)
         local[i] = ~(OLD + i);
     dmem[BRV_DISJOINT / 4] = GUARD;
@@ -170,6 +177,7 @@ static BRV_TEXT void brv_visit(volatile uint32_t *source, struct brv_row *r, con
     *pc = 0;
     sp[STATUS_REG] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
         SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1;
+
     const unsigned slot = r->tap.slot - 2;
     slots[slot] = instruction;
     slots[slot + 1] = 0x01e07821; /* ADDU t7,t7,zero, consuming the one tap. */
@@ -206,6 +214,7 @@ static BRV_TEXT void brv_visit(volatile uint32_t *source, struct brv_row *r, con
         r->quiet_end - r->release.hi < 1024 || r->quiet_end - r->release.hi > 1100 ||
         phase->irq.hi - r->release.lo > 4096)
         r->flags |= BRV_BAD_CLOCK;
+
     if ((r->sp_status & 0x1cf) != 0x0c3 || r->sp_pc != p->terminal ||
         r->sp_mem != LOCAL + WORDS * 4 || r->sp_dram != p->source + WORDS * 4 || r->sp_len != 0xff8 ||
         (r->raw_mi & 0x37) != MI_SP || (r->ack_mi & 0x37))
@@ -218,6 +227,7 @@ static BRV_TEXT void brv_visit(volatile uint32_t *source, struct brv_row *r, con
             r->flags |= BRV_BAD_TAP;
     } else {
         const uint32_t diff = r->value ^ (OLD + r->tap.target / 4);
+
         for (unsigned shift = 0; shift < 32; shift += 8)
             if ((diff >> shift & 255) != 0 && (diff >> shift & 255) != 255)
                 r->flags |= BRV_BAD_TAP;
@@ -228,6 +238,7 @@ static BRV_TEXT void brv_visit(volatile uint32_t *source, struct brv_row *r, con
     for (unsigned i = 0; i < WORDS; ++i)
         if (local[i] != OLD + i || backing[i] != OLD + i)
             r->flags |= BRV_BAD_DATA;
+
     if (!quiet() || vi[0] || vi[9])
         r->flags |= BRV_BAD_DEVICE;
 }
@@ -242,6 +253,7 @@ static BRV_TEXT void brv_capture(struct accu_result *result)
         if (result->kind != ACCU_FAULT)
             accu_exact(result, p->flags, 0);
     }
+
     accu_probe_capture(BRV_ID, p, offsetof(struct brv_packet, rows) + p->complete * sizeof p->rows[0]);
 }
 
@@ -254,6 +266,7 @@ static BRV_TEXT void brv_test(struct accu_result *result)
     if (!victims_claim_sp_video_mask(result))
         return;
     data_cache_hit_writeback_invalidate(&BRV_PACKET, sizeof BRV_PACKET);
+
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(bvr_trial), sizeof BVR_TRIAL);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(bvr_live), sizeof BVR_WORK);
     struct brv_packet *const p = UncachedAddr(&BRV_PACKET);
@@ -279,6 +292,7 @@ static BRV_TEXT void brv_test(struct accu_result *result)
     p->ri[0] = *bvr_ri;
     accu_after_cleanup(brv_capture);
     brv_plan(p);
+
     if (p->flags || !quiet() || !park_video() || runner_bytes > BVR_CODE_BYTES ||
         burst_bytes > BVR_BURST_BYTES || p->terminal > 4096) {
         p->flags |= BRV_BAD_DEVICE;
@@ -290,6 +304,7 @@ static BRV_TEXT void brv_test(struct accu_result *result)
         p->vi[4] = vi[10];
         accu_install_code((void *)BVR_RUNNER, accu_bvr_runner, runner_bytes);
         accu_install_code((void *)BVR_BURST, (const void *)stage_refill_evictions_relative, burst_bytes);
+
         for (unsigned i = 0; i < prefix; ++i)
             imem[i] = refill_program[i];
         for (unsigned i = 0; i < suffix; ++i)
@@ -302,6 +317,7 @@ static BRV_TEXT void brv_test(struct accu_result *result)
                 break;
         }
     }
+
     data_cache_hit_writeback_invalidate(arena, sizeof arena);
     if (p->complete != p->count)
         p->flags |= BRV_INCOMPLETE;

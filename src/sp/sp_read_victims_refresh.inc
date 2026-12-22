@@ -98,6 +98,7 @@ static BVR_TEXT void bvr_capture(struct accu_result *result)
         if (result->kind != ACCU_FAULT)
             accu_exact(result, p->flags, 0);
     }
+
     accu_probe_capture(BVR_ID, p, offsetof(struct bvr_packet, rows) + p->complete * sizeof p->rows[0]);
 }
 
@@ -110,6 +111,7 @@ static BVR_TEXT bool bvr_edge_bounds(const struct bvr_phase *s, int32_t *lo, int
     for (unsigned i = 0; i < sizeof edges / sizeof *edges; ++i) {
         const struct bvr_edge *const edge = edges[i];
         const int32_t end = (int32_t)(edge->count.hi - anchor);
+
         const int index = (end + (end < 0 ? -BVR_PERIOD / 2 : BVR_PERIOD / 2)) / BVR_PERIOD;
         if (index <= previous || (i == 3 && index != 1) ||
             ((edge->ri ^ s->initial) & ~BVR_RI_BANK) ||
@@ -119,6 +121,7 @@ static BVR_TEXT bool bvr_edge_bounds(const struct bvr_phase *s, int32_t *lo, int
         const int steps = 1 - index, margin = steps < 0 ? -2 * steps : 2 * steps;
         const int32_t a = (int32_t)(edge->count.lo - anchor) + steps * BVR_PERIOD - margin;
         const int32_t b = end + steps * BVR_PERIOD + margin;
+
         if (a > low)
             low = a;
         if (b < high)
@@ -143,6 +146,7 @@ static BVR_TEXT uint32_t bvr_observations(struct bvr_row *r, volatile const stru
         (!solo && (r->cpu.loaded != 4 || r->cpu.load[0].lo - r->cpu.release.hi < r->delay ||
                    r->cpu.load[0].lo - r->cpu.release.hi > r->delay + 16)))
         flags |= BVR_BAD_CPU;
+
     if (!solo)
         for (unsigned i = 0; i < STAGES; ++i)
             if (r->cpu.load[i].hi - r->cpu.load[i].lo > 256 ||
@@ -176,6 +180,7 @@ static BVR_TEXT uint32_t bvr_observations(struct bvr_row *r, volatile const stru
     r->cpu_len = t->cpu_len;
     r->rdlen_instruction = t->rdlen_instruction;
     r->guards = t->guard_errors;
+
     if ((r->status & 0x1cf) != 0x1c3 || (r->terminal_status & 0x1cf) != 0x1c3 ||
         (r->pc & 0xffc) != p->sp_break || !(r->raw_mi & MI_SP) || (r->ack_mi & MI_SP) ||
         !r->issue.hi || !r->drain.hi || !r->raw_sp.hi ||
@@ -186,6 +191,7 @@ static BVR_TEXT uint32_t bvr_observations(struct bvr_row *r, volatile const stru
                  r->cpu_len != r->rsp_len)) ||
         (!dma && r->busy_count))
         flags |= BVR_BAD_SP;
+
     if (r->guards)
         flags |= BVR_BAD_DATA;
 
@@ -215,6 +221,7 @@ static BVR_TEXT void bvr_visit(volatile uint32_t *source, struct bvr_row *r, con
     volatile struct trial *const t = &BVR_TRIAL;
     volatile uint32_t *const target = source + INDEX_PERIOD / 4;
     volatile uint32_t *const other = target + INDEX_PERIOD / 4;
+
     const volatile uint32_t *const victim = mode & PRIME_OTHER ? other : source;
     const unsigned offer_word = refill_program_offer - refill_program;
     *t = (struct trial){0};
@@ -235,6 +242,7 @@ static BVR_TEXT void bvr_visit(volatile uint32_t *source, struct bvr_row *r, con
     BVR_WORK = (struct bvr_phase){.offset = r->phase.offset, .polarity = r->phase.polarity, .parked = solo};
     ((bvr_run *)BVR_RUNNER)(target, &t->cpu, r->delay, &BVR_WORK);
     r->phase = BVR_WORK;
+
     if (r->phase.stage != 7) {
         r->flags = BVR_BAD_PHASE;
         return;
@@ -269,6 +277,7 @@ static BVR_TEXT void bvr_visit(volatile uint32_t *source, struct bvr_row *r, con
     }
     volatile const uint32_t *const donor_ram = UncachedAddr(source);
     volatile const uint32_t *const other_ram = UncachedAddr(other);
+
     volatile const uint32_t *const demand_ram = UncachedAddr(target);
     for (unsigned i = 0; i < WORDS; ++i) {
         t->backing_after[i] = donor_ram[i];
@@ -281,6 +290,7 @@ static BVR_TEXT void bvr_visit(volatile uint32_t *source, struct bvr_row *r, con
                        (demand_ram[-1] != GUARD) + (demand_ram[WORDS] != GUARD) +
                        (dmem[LOCAL / 4 - 1] != GUARD) + (dmem[LOCAL / 4 + WORDS] != GUARD);
     r->flags |= bvr_observations(r, t, p);
+
     if (!quiet())
         r->flags |= BVR_BAD_DEVICE;
 }
@@ -295,6 +305,8 @@ static BVR_TEXT int32_t bvr_duration(struct bracket b)
     return b.hi - b.lo;
 }
 
+/* Count bytes already replaced at the observation point. The final image gives no
+ * indication of how far the read had progressed when refresh intervened. */
 static BVR_TEXT unsigned bvr_new_bytes(const struct bvr_row *r)
 {
     unsigned fresh = 0;
@@ -312,6 +324,7 @@ static BVR_TEXT bool bvr_paired(const struct bvr_row *const arms[BVR_ARMS])
         if (!bvr_edge_bounds(&r->phase, &lo, &hi))
             return false;
         const int32_t open = (int32_t)(r->cpu.release.lo - r->phase.pre[2].count.hi);
+
         if (open - hi > youngest)
             youngest = open - hi;
         if (open - lo < oldest)
@@ -396,6 +409,7 @@ static BVR_TEXT void bvr_test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     data_cache_hit_writeback_invalidate(&BVR_PACKET, sizeof BVR_PACKET);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(bvr_trial), sizeof BVR_TRIAL);
+
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(bvr_live), sizeof BVR_WORK);
     struct bvr_packet *const p = UncachedAddr(&BVR_PACKET);
     const unsigned runner_bytes = 4 * (accu_bvr_runner_end - accu_bvr_runner);
@@ -414,6 +428,7 @@ static BVR_TEXT void bvr_test(struct accu_result *result)
         .solo_release = BVR_RUNNER + ((uintptr_t)accu_bvr_solo_release - (uintptr_t)accu_bvr_runner),
         .original_code = (uintptr_t)burst, .period = BVR_PERIOD,
     };
+
     if (!victims_claim_sp_video_mask(result))
         return;
     accu_after_cleanup(bvr_capture);
@@ -430,6 +445,7 @@ static BVR_TEXT void bvr_test(struct accu_result *result)
     p->vi[4] = vi[10];
     accu_install_code((void *)BVR_BURST, burst, burst_bytes);
     accu_install_code((void *)BVR_RUNNER, accu_bvr_runner, runner_bytes);
+
     for (unsigned i = 0; i < (unsigned)(refill_program_end - refill_program); ++i)
         imem[i] = refill_program[i];
     fence();

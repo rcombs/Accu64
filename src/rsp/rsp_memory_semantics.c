@@ -9,6 +9,7 @@ static uint16_t lane(unsigned v, unsigned n)
 {
     return (uint16_t)vectors[v][n * 2] << 8 | vectors[v][n * 2 + 1];
 }
+
 static uint8_t get(unsigned a) { return memory[a & 4095]; }
 static void set(unsigned a, uint8_t v) { memory[a & 4095] = v; }
 
@@ -24,6 +25,7 @@ static void load_model(unsigned kind, unsigned vt, unsigned e, unsigned address)
             vectors[vt][e + i] = get(address + i);
     } else if (kind == 5) {
         int count = (int)(address & 15) - (int)e;
+
         for (int i = 0; i < count; ++i)
             vectors[vt][16 - count + i] = get((address & ~15u) + i);
     } else if (kind >= 6 && kind <= 9) {
@@ -35,6 +37,7 @@ static void load_model(unsigned kind, unsigned vt, unsigned e, unsigned address)
             temp[i * 2] = value >> 8;
             temp[i * 2 + 1] = value;
         }
+
         if (kind == 9) {
             for (unsigned i = e; i < e + 8 && i < 16; ++i)
                 vectors[vt][i] = temp[i];
@@ -50,6 +53,9 @@ static void load_model(unsigned kind, unsigned vt, unsigned e, unsigned address)
     }
     /* LWV is an opcode no-op on the referenced hardware, unlike SWV. */
 }
+
+/* Model the bytes touched by the store, including wrapping in DMEM. Unselected
+ * bytes must retain their original pattern. */
 static void store_model(unsigned kind, unsigned vt, unsigned e, unsigned address)
 {
     if (kind <= 4) {
@@ -74,6 +80,7 @@ static void store_model(unsigned kind, unsigned vt, unsigned e, unsigned address
     } else if (kind == 9) {
         static const int8_t starts[16] = {0, 6, -1, -1, 1, 7, -1, -1, 4, -1, -1, 3, 5, -1, -1, 0};
         int first = starts[e];
+
         for (unsigned i = 0; i < 4; ++i) {
             unsigned n = first < 0 ? 0 : ((first & 4) | ((first + i) & 3));
             set((address & ~7u) + (((address & 7) + i * 4) & 15), first < 0 ? 0 : lane(vt, n) >> 7);
@@ -83,6 +90,7 @@ static void store_model(unsigned kind, unsigned vt, unsigned e, unsigned address
             set((address & ~7u) + (((address & 7) + i) & 15), vectors[vt][(e + i) & 15]);
     } else {
         unsigned element = 16 - (e & ~1u), base = (address & 7) - (e & ~1u);
+
         for (unsigned i = 0; i < 8; ++i)
             for (unsigned b = 0; b < 2; ++b)
                 set((address & ~7u) + ((base + i * 2 + b) & 15),
@@ -103,6 +111,7 @@ static void test(struct accu_result *r, unsigned kind, bool store)
         return;
     const unsigned alignments[] = {0, 1, 7, 8, 15};
     unsigned arm = 0;
+
     for (unsigned edge = 0; edge < 2; ++edge)
         for (unsigned a = 0; a < (kind == 11 ? 5 : 16); ++a)
             for (unsigned e = 0; e < 16; ++e)
@@ -158,12 +167,14 @@ static void test(struct accu_result *r, unsigned kind, bool store)
     rsp_semantic_end();
     semantic_finish(r, l);
 }
+
 void accu_rsp_memory_semantic_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                                    accu_text_line emit)
 {
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define OPS(X)                                                                                     \
     X(0, bv)                                                                                       \
     X(1, sv)                                                                                       \

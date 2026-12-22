@@ -80,6 +80,8 @@ static uint32_t opcode(const uint32_t *body, unsigned word, bool load)
     return !load && word == report.slots ? ZERO_REGISTER : body[word];
 }
 
+/* An address outside installed memory can still consume transfer time. Observe
+ * the engine separately from the data returned for that address. */
 static void measure(struct trial *t, const uint32_t *body, bool load)
 {
     volatile uint32_t *const code = dmem + CODE / 4;
@@ -90,6 +92,7 @@ static void measure(struct trial *t, const uint32_t *body, bool load)
     for (unsigned i = 0; i < 3; ++i)
         t->canary_before[i] = installed[(int)i - 1];
     t->before = state();
+
     if (!idle(t->before)) {
         report.failed |= BAD_STATE;
         return;
@@ -105,6 +108,7 @@ static void measure(struct trial *t, const uint32_t *body, bool load)
 #endif
     for (unsigned i = 0; i < 3; ++i) {
         t->canary_after[i] = installed[(int)i - 1];
+
         if (t->canary_before[i] != canary[i] || t->canary_after[i] != canary[i])
             report.failed |= BAD_DATA;
     }
@@ -129,6 +133,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_sp_video(result))
         return;
 #ifdef ABSENT_SPACING
@@ -151,6 +156,7 @@ static void test(struct accu_result *result)
     report.absent = ABSENT;
     report.words = absent_end - absent_start;
     report.slots = absent_load_slot - absent_start;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (report.tv != TV_NTSC || report.ram != 8 * 1024 * 1024 || report.mi_version != 0x02020102u ||
         (vi[0] & 3) || (ai[2] & 1) || ai[1] ||
@@ -163,6 +169,7 @@ static void test(struct accu_result *result)
             installed[(int)i - 1] = canary[i];
         }
         fence();
+
         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit) {
             for (unsigned i = 0; i < ARMS && !report.failed; ++i) {
 #ifdef ABSENT_SPACING
@@ -176,6 +183,7 @@ static void test(struct accu_result *result)
 #endif
             }
         }
+
         for (unsigned i = 0; i < 3; ++i)
             installed[(int)i - 1] = saved[i];
         fence();

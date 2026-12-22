@@ -274,6 +274,9 @@ static void arithmetic_lane(unsigned fn, unsigned vs, unsigned e, uint16_t a, ui
     s->value = out;
 }
 
+/* Model all eight lanes from the original inputs. A destination can alias a
+ * source, so calculating expected values from registers after execution would
+ * lose operands needed by other lanes. */
 static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigned flag, unsigned e,
                      unsigned alias, bool stress)
 {
@@ -289,6 +292,7 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
                                  UINT64_C(0x00000000ffff)};
     _Alignas(4) uint16_t inputs[3][8];
     int64_t acc[8];
+
     struct lane expected[8];
     unsigned vs = (fn == 2 || fn == 10) ? seed : 1, vt = alias == 3 ? 1 : 2,
              vd = alias == 1   ? 1
@@ -300,6 +304,7 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
         inputs[1][i] = stress ? values[seed & 7] : values[(i * 5 + seed) % 12];
         inputs[2][i] = 0x5a00 + i;
         acc[i] = (int64_t)(acc_bits[(i + seed) % 8] << 16) >> 16;
+
         unsigned f = flag * 8 + i;
         expected[i] = (struct lane){.value = inputs[alias == 1   ? 0
                                                     : alias == 2 ? 1
@@ -314,6 +319,10 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
         flags[1] |= (expected[i].cc << i) | (expected[i].ch << (8 + i));
         flags[2] |= expected[i].ce << i;
     }
+
+    /* Install the same initial accumulator and condition bits used by the lane
+     * model. Some operations consume earlier carry or comparison results even
+     * when their explicit vector operands are identical. */
     rsp_semantic_write(0x100, inputs, sizeof inputs);
     unsigned n = 0;
     rsp_semantic_acc(&n, acc);
@@ -332,6 +341,7 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
     rsp_code[n++] = RSP_MEM(1, 4, vd, 1, 0, 0);
     rsp_code[n++] = RSP_MEM(1, 4, 1, 1, 0, 1);
     rsp_code[n++] = RSP_MEM(1, 4, 2, 1, 0, 2);
+
     for (unsigned a = 0; a < 3; ++a) {
         rsp_code[n++] = RSP_VEC(0x1d, 8 + a, 0, 0, 8 + a);
         rsp_code[n++] = RSP_MEM(1, 4, 8 + a, 1, 0, 3 + a);
@@ -341,6 +351,7 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
         rsp_code[n++] = SEM_I(0x2b, 1, 2, 0x60 + f * 4);
     }
     unsigned arm = (((seed * 4 + flag) * 16 + e) * 4 + alias);
+
     bool done = rsp_semantic_run(n);
     semantic_check(l, arm, 0, done, 1);
     if (!done) {
@@ -356,6 +367,10 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
     rsp_semantic_read(0x460, actual_flags, sizeof actual_flags);
     uint32_t ef[3] = {0};
     for (unsigned i = 0; i < 8; ++i) {
+
+        /* The element field selects a lane of VT for each output lane. When VT
+         * names the first input register, apply that selection to the first
+         * vector too. */
         unsigned index = rsp_semantic_element(e, i);
         arithmetic_lane(fn, vs, e, inputs[0][i], inputs[vt == 1 ? 0 : 1][index], &expected[i]);
         struct lane *s = &expected[i];
@@ -365,6 +380,9 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
         for (unsigned a = 0; a < 3; ++a)
             semantic_check(l, arm, 40 + a * 8 + i, actual[3 + a][i],
                            ((uint64_t)s->acc >> (32 - a * 16)) & 65535);
+
+        /* Repack the predicted per-lane flags into VCO, VCC and VCE. The first
+         * two are read back as sign-extended 16-bit values. */
         ef[0] |= (s->co << i) | (s->ne << (8 + i));
         ef[1] |= (s->cc << i) | (s->ch << (8 + i));
         ef[2] |= s->ce << i;
@@ -389,6 +407,7 @@ static void test(struct accu_result *r, unsigned fn)
                         goto done;
 done:
     rsp_semantic_end();
+
     semantic_finish(r, l);
 }
 
@@ -419,6 +438,7 @@ void accu_rsp_vector_semantic_emit(unsigned id, const struct accu_result *r, str
     else if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= 1970 && id < 1983)
         semantic_emit(id, &stress_logs[id - 1970], c, emit);
 }
+
 #define OPS(X)                                                                                     \
     X(0, vmulf)                                                                                    \
     X(1, vmulu)                                                                                    \

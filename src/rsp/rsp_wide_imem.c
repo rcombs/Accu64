@@ -130,6 +130,7 @@ static void stage(struct trial *r, volatile uint32_t *ram)
         ram[i] = tag(i);
         imem[BEGIN / 4 + i] = ~tag(i);
     }
+
     for (unsigned i = 0; i < BEGIN / 4; ++i)
         imem[i] = resident(i);
     ram[-1] = left_guard;
@@ -166,6 +167,7 @@ static __attribute__((noipa)) void observe(struct trial *r, volatile const uint3
             r->samples[i] = sample;
         }
     }
+
     while (TICKS_READ() - release < TAPS * PERIOD) {}
 }
 
@@ -191,6 +193,7 @@ static bool finish_devices(struct trial *r)
     r->late_count.hi = TICKS_READ();
     *sp_status = SP_WSTATUS_SET_SIG3;
     dma_barrier();
+
     const uint32_t stop = TICKS_READ();
     while (!(sp[SP_STATUS_INDEX] & SP_STATUS_HALTED))
         if (TICKS_READ() - stop > TICKS_FROM_MS(6))
@@ -220,6 +223,7 @@ static void check_wide_image(struct trial *r, volatile const uint32_t *ram, bool
         const uint32_t actual = imem[BEGIN / 4 + i], expected = tag(i), source_word = ram[i];
         const uint32_t dirty = i == changed_word ? expected ^ change : expected;
         r->imem_errors += dma_off ? actual != ~expected : actual != expected && actual != dirty;
+
         const unsigned demand_index = i - demand_offset;
         r->source_errors += source_word != (demand_index < demand_words ? demand_word(demand_index) : dirty);
         r->imem_hash = mix(r->imem_hash, actual);
@@ -252,6 +256,7 @@ static bool run(struct trial *r)
         r->failed |= BAD_PHASE;
         return false;
     }
+
     while (TICKS_READ() - r->beam.hi < r->due) {}
     r->release_line = vi[4];
     r->release.lo = TICKS_READ();
@@ -264,6 +269,7 @@ static bool run(struct trial *r)
     else if (r->observer == DRAM_POLL)
         reg = sp + SP_DRAM;
     observe(r, reg);
+
     if (!finish(r, ram)) {
         r->failed |= BAD_END;
         *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
@@ -292,6 +298,7 @@ static void grade(struct trial *r, uint32_t terminal_pc)
         (r->final_sp & (BUSY | FULL | 3)) != 1 || r->final_pc != terminal_pc ||
         !r->work || r->work == UINT32_MAX)
         r->failed |= BAD_END;
+
     if (r->imem_errors || r->source_errors || r->resident_errors || r->imem_hash != r->source_hash)
         r->failed |= BAD_DATA;
     if (r->observer == STATUS_POLL) {
@@ -307,6 +314,7 @@ static void grade(struct trial *r, uint32_t terminal_pc)
             if (status & (FULL | 3) || ((status & SP_STATUS_SIG1) && !(status & SP_STATUS_SIG0)))
                 r->failed |= BAD_STATE;
         }
+
         if (!before || !after)
             r->failed |= BAD_OFFER;
         if (!busy || !retired)
@@ -316,6 +324,7 @@ static void grade(struct trial *r, uint32_t terminal_pc)
         const uint32_t end = r->source + WIDE_IMEM_LENGTH;
         uint32_t negative = r->release.lo;
         struct span first = {0}, terminal = {0};
+
         bool live = false;
         for (unsigned i = 0; i < TAPS; ++i) {
             const struct tap *const tap = &r->samples[i];
@@ -337,6 +346,7 @@ static void grade(struct trial *r, uint32_t terminal_pc)
                 negative = tap->lo;
             last = value;
         }
+
         if (!live || last != end)
             r->failed |= BAD_PROGRESS;
         else if ((!accu_timing_at_least((int32_t)(terminal.hi - first.lo), 520) ||
@@ -393,6 +403,7 @@ static void wide_imem(struct accu_result *result)
             if (!run(r))
                 break;
         }
+
         for (unsigned i = 0; i < packet.completed; ++i) {
             struct trial *const r = &packet.runs[i];
             if (!r->failed)
@@ -402,6 +413,7 @@ static void wide_imem(struct accu_result *result)
     }
     enable_interrupts();
     data_cache_hit_writeback(&packet, sizeof packet);
+
     accu_probe_capture(ACCU_RDP_DMA_START, &packet, sizeof packet);
     accu_exact_scored(result, packet.failed, BAD_CURSOR_TIME | BAD_RETIRE_TIME);
 }
@@ -486,6 +498,7 @@ static void grade_sampler(struct register_trial *out, struct trial *r)
         r->failed |= BAD_SAMPLER;
         return;
     }
+
     if (out->arm == REG_STATUS) {
         if (!s->busy.lo || !s->busy.hi || s->busy.hi - s->busy.lo > REG_WINDOW ||
             (s->values_or & (FULL | 3)) ||
@@ -514,6 +527,7 @@ static bool run_register_trial(struct register_trial *out, struct trial *r)
         r->failed |= BAD_PHASE;
         return false;
     }
+
     volatile const uint32_t *const reg = out->arm == REG_STATUS ? sp + SP_STATUS_INDEX : dpc + DPC_STATUS;
     const unsigned period = out->period ? out->period : REG_WINDOW + 1;
     ((register_sampler)register_code)(&out->sample, reg, period, r->due);
@@ -526,6 +540,7 @@ static bool run_register_trial(struct register_trial *out, struct trial *r)
     }
     r->release_line = out->sample.release_line;
     r->release = out->sample.release;
+
     if (!finish(r, ram)) {
         r->failed |= BAD_END;
         *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
@@ -588,6 +603,7 @@ static void wide_imem_register_observer(struct accu_result *result)
         }
     }
     enable_interrupts();
+
     data_cache_hit_writeback(&register_packet, sizeof register_packet);
     accu_probe_capture(ACCU_RDP_DMA_START, &register_packet, sizeof register_packet);
     accu_exact(result, register_packet.failed, 0);
@@ -750,6 +766,7 @@ static bool refill_prepare(unsigned arm, unsigned scope)
     const size_t bytes = (end - start) * sizeof(uint32_t);
     if (bytes > REG_TEMP_OFFSET - REG_CODE_OFFSET)
         return false;
+
     memcpy(register_code, start, bytes);
     if (arm == REFILL_REGISTER)
         register_code[access - start] = accu_wide_refill_register[0];
@@ -759,6 +776,7 @@ static bool refill_prepare(unsigned arm, unsigned scope)
         register_code[access - start] = accu_wide_refill_allocate[0];
     if (scope == ACCU_WIDE_CLOSE_SCOPE)
         register_code[accu_wide_cadence_pack_value - start] = accu_wide_cadence_duration[0];
+
     data_cache_hit_writeback(register_code, bytes);
     inst_cache_hit_invalidate(register_code, bytes);
 
@@ -773,6 +791,7 @@ static bool refill_prepare(unsigned arm, unsigned scope)
         alias[i] = alias_word(i);
         log[i] = log_word(i);
     }
+
     const bool miss = arm == REFILL_CLEAN || arm == STORE_CLEAN || refill_dirty(arm);
     refill_work.refill.sample.prime = (uintptr_t)(miss ? refill_alias : refill_demand);
     refill_work.refill.sample.dirty_xor = refill_dirty(arm) ? REFILL_DIRTY_XOR : 0;
@@ -792,6 +811,7 @@ static void refill_check(struct refill_trial *out, struct trial *r)
         (fast ? !reads || reads > WIDE_REFILL_TRACE_TAPS :
                 s->reads != reads || (out->period && s->max_gate_delay >= out->period)))
         r->failed |= BAD_SAMPLER;
+
     if (reads > WIDE_REFILL_TRACE_TAPS)
         return;
 
@@ -804,6 +824,7 @@ static void refill_check(struct refill_trial *out, struct trial *r)
         const unsigned w = i * words;
         const uint32_t *const expected = i < reads && out->arm != REFILL_REGISTER ? refill_demand : prime;
         const uint32_t value = refill_tag(refill_demand + w);
+
         if (!i)
             out->post_tag_first = value;
         if (i + 1 == (reads ? reads : WIDE_REFILL_LINES))
@@ -835,6 +856,7 @@ static void refill_check(struct refill_trial *out, struct trial *r)
         out->backing_errors += log[i] != log_word(i);
         out->valid_writes += saved != alias_word(i);
     }
+
     data_cache_hit_writeback(refill_log, REFILL_BYTES);
     for (unsigned i = 0; i < REFILL_WORDS; ++i) {
         const bool logged = out->arm == REFILL_LOG && i % words == 0 && i / words < reads;
@@ -856,6 +878,7 @@ static void check_allocated_words(const struct refill_trial *out, struct allocat
         return;
     const unsigned last = (stores - 1) * words;
     volatile const uint32_t *const ram = UncachedAddr(refill_demand);
+
     volatile const uint32_t *const cached = refill_demand;
 
     w->backing_first = ram[0];
@@ -881,6 +904,7 @@ static void check_allocated_words(const struct refill_trial *out, struct allocat
         w->demand_writes += value != demand_word(i);
         w->cached_errors += value != (stored ? 0 : demand_word(i));
     }
+
     if (w->cached_errors || w->demand_writes != stores)
         r->failed |= BAD_REFILL_DATA;
 }
@@ -897,6 +921,7 @@ static bool run_refill_trial(struct refill_trial *out, struct trial *r, uint32_t
         r->failed |= BAD_PHASE;
         return false;
     }
+
     const unsigned period = out->period ? out->period : REG_WINDOW + 1;
     ((register_sampler)register_code)(&out->sample.base, refill_demand, period, r->due);
     const struct register_sample *const s = &out->sample.base;
@@ -909,6 +934,7 @@ static bool run_refill_trial(struct refill_trial *out, struct trial *r, uint32_t
         r->failed |= BAD_PHASE;
         return false;
     }
+
     if (!finish(r, ram)) {
         r->failed |= BAD_END;
         *sp_status = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
@@ -919,6 +945,7 @@ static bool run_refill_trial(struct refill_trial *out, struct trial *r, uint32_t
     refill_check(out, r);
     if (out->arm >= STORE_HIT)
         check_allocated_words(out, &refill_work.store, r);
+
     data_cache_hit_writeback_invalidate(refill_alias, REFILL_BYTES);
     data_cache_hit_writeback_invalidate(refill_log, REFILL_BYTES);
     data_cache_hit_writeback_invalidate(refill_demand, REFILL_BYTES);
@@ -934,6 +961,7 @@ static void wide_imem_refill_observer(struct accu_result *result, unsigned scope
     if (!accu_probe_claim_sp_video(result))
         return;
     const bool with_stores = scope >= ACCU_WIDE_ALLOCATE_SCOPE;
+
     const bool trace = scope >= ACCU_WIDE_CADENCE_SCOPE;
     struct refill_report *const report = trace ? &cadence_packet : &refill_packet;
     const unsigned modes = with_stores ? STORE_DIRTY : REFILL_LOG;
@@ -943,6 +971,7 @@ static void wide_imem_refill_observer(struct accu_result *result, unsigned scope
                             with_stores ? sizeof(struct allocate_trial) : sizeof(struct refill_trial);
     const size_t size = sizeof *report + trials * stride;
     memset(report, 0, size);
+
     const uint32_t magic[] = {REFILL_MAGIC, ALLOCATE_MAGIC, CADENCE_MAGIC, CLOSE_MAGIC};
     report->magic = magic[(scope - ACCU_WIDE_REFILL_SCOPE) / 4];
     report->stride = stride;
@@ -992,6 +1021,7 @@ static void wide_imem_refill_observer(struct accu_result *result, unsigned scope
         }
     }
     enable_interrupts();
+
     data_cache_hit_writeback(report, size);
     accu_probe_capture(ACCU_RDP_DMA_START, report, size);
     accu_exact(result, report->failed, 0);
@@ -1158,6 +1188,7 @@ static void single_prepare(struct single_trial *out, struct trial *r, bool dense
             victim_ram[i] = tag(separated_seed + i);
     }
     const bool predecessor = scope == ACCU_WIDE_PREDECESSOR_SCOPE;
+
     const uint32_t *const code = predecessor ? accu_wide_predecessor : accu_wide_single;
     const uint32_t *const end = predecessor ? accu_wide_predecessor_end : accu_wide_single_end;
     if (predecessor) {
@@ -1169,6 +1200,7 @@ static void single_prepare(struct single_trial *out, struct trial *r, bool dense
     if (dense) {
         const size_t bytes = (accu_wide_dense_end - accu_wide_dense) * sizeof(uint32_t);
         accu_install_code(register_code, accu_wide_dense, bytes);
+
         if (out->operation == SINGLE_CURSOR || out->operation == SINGLE_CURSOR_OFF)
             accu_install_code(slot, accu_wide_single_cursor, sizeof *slot);
     } else {
@@ -1178,6 +1210,7 @@ static void single_prepare(struct single_trial *out, struct trial *r, bool dense
             *slot = accu_wide_refill_register[0];
         else if (out->operation == SINGLE_CURSOR)
             *slot = accu_wide_single_cursor[0];
+
         data_cache_hit_writeback(register_code, bytes);
         inst_cache_hit_invalidate(register_code, bytes);
     }
@@ -1194,6 +1227,8 @@ static void single_prepare(struct single_trial *out, struct trial *r, bool dense
     dma_barrier();
 }
 
+/* Check the single observer's evidence against the prepared instruction image.
+ * The preceding address matters when a fetch straddles the region being changed. */
 static void single_check(struct single_trial *out, struct trial *r, uint32_t terminal_pc, bool dense)
 {
     const bool off = single_off(out->operation);
@@ -1203,6 +1238,7 @@ static void single_check(struct single_trial *out, struct trial *r, uint32_t ter
     volatile const uint32_t *const source = (void *)(uintptr_t)(0xa0000000 | r->source);
     const volatile uint32_t *const target_ram = UncachedAddr(target);
     const volatile uint32_t *const victim_ram = UncachedAddr(victim);
+
     const unsigned offset = single_donor_word(r->source);
     const unsigned seed = out->victim == SINGLE_DONOR_LINE ? offset : single_donor_word(phases[0]);
     const uint32_t change = out->dirty && load ? REFILL_DIRTY_XOR : 0;
@@ -1269,6 +1305,7 @@ static bool run_single_trial(struct single_trial *out, struct trial *r, uint32_t
     r->beam = s->beam;
     r->release_line = s->release_line;
     r->release = s->release;
+
     if ((r->beam_line & 0x3fe) != HALF_LINE) {
         r->failed |= BAD_PHASE;
         return false;
@@ -1280,6 +1317,7 @@ static bool run_single_trial(struct single_trial *out, struct trial *r, uint32_t
         return false;
     }
     single_check(out, r, terminal_pc, dense);
+
     if (scope == ACCU_WIDE_PREDECESSOR_SCOPE) {
         /* The WIX2 sampler uses three otherwise unused slots for the
            predecessor opening, close, and data with the normal cookie. */
@@ -1322,6 +1360,7 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+
     if (!accu_expansion_workspace(SINGLE_ALT_VICTIM, SINGLE_BYTES) ||
         !accu_expansion_workspace(SINGLE_ALT_DEMAND, SINGLE_BYTES) ||
         ((crossover || predecessor) && !accu_expansion_workspace(CROSSOVER_ALT_DEMAND, SINGLE_BYTES)) ||
@@ -1332,6 +1371,7 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
     }
     if (!accu_probe_claim_sp_video(result))
         return;
+
     struct single_report *const report = single_report_address;
     const unsigned trials = crossover ? CROSSOVER_TRIALS : predecessor ? PREDECESSOR_TRIALS :
                             dense ? DENSE_TRIALS : SINGLE_TRIALS;
@@ -1343,6 +1383,7 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
     report->trials = trials;
     report->local = WIDE_IMEM_LOCAL;
     report->length = WIDE_IMEM_LENGTH;
+
     const uint32_t data_page = PhysicalAddr(source_page);
     report->source = data_page + (relocated ? SOURCE_PHASE : phases[0]);
     report->terminal_pc = (accu_wide_imem_halted - accu_wide_imem_begin + 1) * 4;
@@ -1368,6 +1409,7 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
         report->vi_h_start = vi[9];
         report->vi_v_start = vi[10];
         report->vi_width = vi[2];
+
         for (unsigned i = 0; i < trials; ++i) {
             const bool sweep = !dense && i >= SINGLE_ORIGINAL_TRIALS;
             const unsigned arms = dense ? DENSE_ARMS : sweep ? SINGLE_CURSOR_ARMS : SINGLE_ARMS;
@@ -1406,6 +1448,7 @@ static void wide_imem_single_observer(struct accu_result *result, unsigned scope
         }
     }
     enable_interrupts();
+
     data_cache_hit_writeback(report, bytes);
     accu_probe_capture(ACCU_RDP_DMA_START, report, bytes);
     accu_exact(result, report->failed, 0);

@@ -99,6 +99,7 @@ static bool configure_video(struct packet *p)
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = setup[i];
+
     if (!accu_vi_start_scanout(setup[0], 0, setup[10]))
         return false;
     for (unsigned i = 0; i < VI_REGS; ++i)
@@ -122,6 +123,8 @@ static bool follows(uint32_t later, uint32_t earlier)
     return later - earlier <= SYE_LIMIT;
 }
 
+/* Check the saved interrupt frame first. An ERET returning to a different point
+ * in the sequence would also change the measured time. */
 static unsigned inspect_interrupt(const struct packet *p, const struct live *t)
 {
     const bool live = t->mode == SYE_LIVE;
@@ -136,6 +139,10 @@ static unsigned inspect_interrupt(const struct packet *p, const struct live *t)
     const uint32_t first = live ? p->vi_markers : p->ie_markers;
     const uint32_t end = live ? p->vi_markers_end : p->ie_markers_end;
     if (t->sp_epc >= first && t->sp_epc < end) {
+
+        /* Each marker is one instruction and sets one more low bit. EPC
+         * identifies the next instruction, so the saved mask must contain exactly
+         * the preceding bits. No marker is in a delay slot. */
         const unsigned retired = (t->sp_epc - first) / 4;
         if (t->sp_markers != (1u << retired) - 1 || t->sp_cause >> 31)
             return BAD_IRQ;
@@ -153,6 +160,10 @@ static unsigned inspect_time(const struct packet *p, const struct live *t)
         return BAD_EDGE;
     const bool raw = t->mode == SYE_RAW_MI || t->mode == SYE_RAW_HALT;
     const bool unmask = t->mode >= SYE_IE_PENDING;
+
+    /* In the VI path, the handler acknowledges VI before signalling SP. The
+     * unmask cases instead open IE directly, with the SP request already pending
+     * in just one case. */
     if (!unmask) {
         if (!t->vi_entry || !(t->vi_mi & SYE_MI_VI) || (t->vi_ack & SYE_MI_VI) ||
             (t->vi_mi & SYE_MI_SP) || (t->sp_at_sig & STOPPED) ||
@@ -166,6 +177,7 @@ static unsigned inspect_time(const struct packet *p, const struct live *t)
                !follows(t->ie_open, t->release_hi)) {
         return BAD_IRQ;
     }
+
     if (raw) {
         if (t->sp_entry || !(t->raw_word & 1u) || !follows(t->raw_clear, t->sig_lo) ||
             !follows(t->raw_lo, t->raw_clear) || !follows(t->raw_hi, t->raw_lo))
@@ -176,6 +188,7 @@ static unsigned inspect_time(const struct packet *p, const struct live *t)
     }
     if (t->mode == SYE_LIVE || t->mode == SYE_IE_PENDING || t->mode == SYE_IE_EARLY) {
         unsigned flags = inspect_interrupt(p, t);
+
         if (t->mode == SYE_IE_EARLY && t->sp_markers != 255)
             flags |= BAD_IRQ;
         return flags;
@@ -205,6 +218,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, unsigned
     const bool request = mode <= SYE_RAW_HALT;
     const bool has_irq = mode != SYE_VI_CONTROL && mode != SYE_IE_DRY;
     const bool unmask = mode >= SYE_IE_PENDING;
+
     const bool raw = mode == SYE_RAW_MI || mode == SYE_RAW_HALT;
     LIVE = (struct live){.mode = mode, .slots = mode == SYE_LIVE ? slots[choice] : 0, .dma = dma};
     set_mask(0);
@@ -214,6 +228,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, unsigned
         SP_WSTATUS_CLEAR_SSTEP | CLEAR_SIGNALS |
         (has_irq ? SP_WSTATUS_SET_INTR_BREAK : SP_WSTATUS_CLEAR_INTR_BREAK);
     dma_barrier();
+
     if (!quiet() || (*mi_interrupt & (SYE_MI_SP | SYE_MI_VI | MI_DP)) || !prime_dma()) {
         r->flags = BAD_SETUP;
         r->time = LIVE;
@@ -226,6 +241,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, unsigned
     dmem[YTK_WORK / 4] = 0;
     dmem[YTK_GUARD / 4] = GUARD;
     dmem[SYE_LOCAL / 4 - 1] = GUARD;
+
     for (unsigned i = 0; i < SYE_DMA_BYTES / 4; ++i)
         dmem[SYE_LOCAL / 4 + i] = OLD;
     dmem[(SYE_LOCAL + SYE_DMA_BYTES) / 4] = ~GUARD;
@@ -250,6 +266,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, unsigned
     r->result = dmem[YTK_RESULT / 4];
     r->work = dmem[YTK_WORK / 4];
     r->guard = dmem[YTK_GUARD / 4];
+
     const volatile uint32_t *const source = UncachedAddr((void *)(SYE_SOURCE | 0x80000000));
     for (unsigned i = 0; i < SYE_DMA_BYTES / 4; ++i) {
         const uint32_t word = dmem[SYE_LOCAL / 4 + i];
@@ -274,6 +291,7 @@ static void measure(struct arm *r, const struct packet *p, uint32_t sr, unsigned
         r->work < YTK_ADDITIONS || r->work > YTK_ITERATIONS * YTK_ADDITIONS ||
         r->work % YTK_ADDITIONS || (!request && r->work != YTK_ITERATIONS * YTK_ADDITIONS))
         r->flags |= BAD_DATA;
+
     if ((r->raw_mi & (SYE_MI_SP | SYE_MI_VI | MI_DP)) != (raw ? SYE_MI_SP : 0) ||
         (r->after_ack & (SYE_MI_SP | SYE_MI_VI | MI_DP)))
         r->flags |= BAD_IRQ;
@@ -304,6 +322,7 @@ static void sp_yield_eret(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     const unsigned handler_bytes = 4 * (accu_sye_handler_end - accu_sye_handler);
+
     const unsigned runner_bytes = 4 * (accu_sye_runner_end - accu_sye_runner);
     const unsigned worker_words = accu_sye_worker_end - accu_sye_worker;
     struct packet *const p = &PACKET;
@@ -321,6 +340,7 @@ static void sp_yield_eret(struct accu_result *result)
         .worker_break = SYE_RSP_ENTRY + 4 * (accu_sye_worker_stop - accu_sye_worker),
         .source = SYE_SOURCE, .local = SYE_LOCAL, .dma_bytes = SYE_DMA_BYTES,
     };
+
     memcpy(p->live_slot_counts, slots, sizeof slots);
     saved = (struct vi_irq_saved){.status = status_read()};
     if ((saved.status & 0x40001e) || runner_bytes > VHC_RUNNER_BYTES || handler_bytes > HANDLER_BYTES ||
@@ -339,6 +359,7 @@ static void sp_yield_eret(struct accu_result *result)
     accu_on_cleanup(restore_probe);
     p->status_before = saved.status;
     p->mask_before = saved.mask;
+
     memcpy(p->vector_before, saved.vector, sizeof saved.vector);
     set_mask(0);
     if (!configure_video(p)) {
@@ -348,6 +369,7 @@ static void sp_yield_eret(struct accu_result *result)
         accu_install_code((void *)VHC_HANDLER, accu_sye_handler, handler_bytes);
         for (unsigned i = 0; i < worker_words; ++i)
             imem[SYE_RSP_ENTRY / 4 + i] = accu_sye_worker[i];
+
         data_cache_hit_writeback_invalidate((void *)((SYE_SOURCE - 16) | 0x80000000), SYE_DMA_BYTES + 16);
         volatile uint32_t *const source = UncachedAddr((void *)((SYE_SOURCE - 8) | 0x80000000));
         source[0] = GUARD;
@@ -370,6 +392,7 @@ static void sp_yield_eret(struct accu_result *result)
     p->vector_after[1] = vector[1];
     p->mask_after = *mask & 0x3f;
     p->status_after = status_read();
+
     if (memcmp(p->vector_before, p->vector_after, sizeof p->vector_before) ||
         p->mask_before != p->mask_after || p->status_before != p->status_after)
         p->flags |= BAD_RESTORE;

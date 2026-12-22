@@ -160,6 +160,7 @@ static bool roll_finish(struct roll_run *r, uint32_t origin, unsigned mode)
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     const unsigned pc = RSP_STARTUP_IMEM + 4 * (accu_dmem_roll_end - accu_dmem_roll_begin);
     if (!r->irq.hi || !(r->raw & 1u) || (r->ack & 1u) ||
         sp_ip2() || (r->status & 15) != 3 || r->pc != pc) {
@@ -172,6 +173,7 @@ static bool roll_finish(struct roll_run *r, uint32_t origin, unsigned mode)
             r->len[0] != 0xff8 || r->len[1] != 0xff8)
             r->failed |= ROLL_PAYLOAD;
     }
+
     volatile const uint32_t *const data = dmem + RSP_STARTUP_DATA / 4;
     r->sentinel = data[ROLL_PRIMARY_BYTES / 4];
     if (r->sentinel != ROLL_GUARD || data[-1] != ROLL_GUARD)
@@ -196,6 +198,7 @@ static bool roll_calibrate(struct roll_anchor *a)
     uint32_t before;
     do {
         before = TICKS_READ() - origin;
+
         const uint32_t status = *sp_status;
         const uint32_t dram = sp_regs[1];
         if ((status & ROLL_DMA) == ROLL_DMA && dram - first < ROLL_PRIMARY_BYTES) {
@@ -222,6 +225,8 @@ static bool roll_calibrate(struct roll_anchor *a)
     return finished && !(a->failed & ROLL_REFERENCE);
 }
 
+/* Sample DMEM while the DMA cursor wraps. The returned word tells us which
+ * version of the location the CPU saw near rollover. */
 static void roll_read(struct roll_run *r, uint32_t origin)
 {
     uint32_t before, after, data;
@@ -245,6 +250,7 @@ static bool roll_measure(struct roll_run *r, unsigned mode, uint32_t target, boo
     wait_until(origin, target > ROLL_PRE_STATUS ? target - ROLL_PRE_STATUS : 0);
     r->pre = read_status(origin);
     wait_until(origin, target);
+
     if (load)
         roll_read(r, origin);
     else
@@ -276,6 +282,7 @@ __attribute__((cold)) static void dmem_rollover_case(struct accu_result *result)
     if (!accu_overlap_sp_claim(result))
         return;
     accu_on_cleanup(restore_rollover);
+
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
@@ -285,6 +292,7 @@ __attribute__((cold)) static void dmem_rollover_case(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
+
     memset(roll_trace, 0, ROLL_VISITS * sizeof *roll_trace);
     *mi_mask = 0x554 | 2; /* Only SP contributes to IP2. */
     dma_barrier();
@@ -299,6 +307,7 @@ __attribute__((cold)) static void dmem_rollover_case(struct accu_result *result)
     roll_source[1] = (uintptr_t)next & 0x007fffffu;
     for (unsigned i = 0; i < ROLL_PRIMARY_BYTES / 4; ++i)
         first[i] = ROLL_FIRST ^ i;
+
     for (unsigned i = 0; i < RSP_STARTUP_BYTES / 4; ++i)
         next[i] = ROLL_NEXT ^ i;
     data_cache_hit_writeback_invalidate(first, ROLL_PRIMARY_BYTES);
@@ -314,6 +323,7 @@ __attribute__((cold)) static void dmem_rollover_case(struct accu_result *result)
         if (!calibrated)
             break;
         const uint32_t center = (t->anchor.promotion.lo + t->anchor.promotion.hi) / 2;
+
         if (center <= ROLL_EARLY || center > ROLL_LIMIT - ROLL_SETTLED) {
             failed |= ROLL_REFERENCE;
             break;
@@ -330,6 +340,7 @@ __attribute__((cold)) static void dmem_rollover_case(struct accu_result *result)
                     goto done;
             }
         }
+
         for (unsigned i = 0; i < 4; ++i) {
             const unsigned j = v & 1 ? 3 - i : i;
             struct roll_run *const r = &t->control[j / 2][j % 2];
@@ -350,6 +361,7 @@ __attribute__((cold)) static void dmem_rollover_case(struct accu_result *result)
                 r->read.hi - r->read.lo > idle_read.hi - idle_read.lo)
                 waited_for_primary = true;
         }
+
         if (!waited_for_primary || t->load[0].returned != ROLL_FIRST ||
             t->load[ROLL_PHASES - 1].returned != ROLL_NEXT)
             failed |= ROLL_ORDER << 8;
@@ -382,6 +394,7 @@ static void emit_roll_run(struct text_chunk *chunk, rdp_text_line emit, unsigned
     emit(chunk, "ACCU64/1 DMAROLLEND %u %u %u %u %03x %04x %06x %08x %08x %08x\n",
          visit, mode, phase, load, r->pc, r->mem, r->dram, r->len[0], r->len[1], r->sentinel);
     emit_roll_cursor(chunk, emit, visit, mode, phase, load, &r->cursor);
+
     if (load)
         emit(chunk, "ACCU64/1 DMAROLLDELTA %u %u %u %+d %+d %+d %+d %+d\n", visit, mode, phase,
              (int32_t)(r->read.hi - r->read.lo),
@@ -400,6 +413,7 @@ __attribute__((cold)) void accu_dmem_rollover_emit(struct text_chunk *chunk, rdp
         emit(chunk, "ACCU64/1 DMAROLLPROMOTE %u %u %u %u %u %06x %06x %03x %03x %02x\n", v, a->release.lo,
              a->release.hi, a->promotion.lo, a->promotion.hi, a->dram[0], a->dram[1], a->status[0], a->status[1], a->failed);
         emit_roll_cursor(chunk, emit, v, ROLL_QUEUE, ROLL_PHASES, 3, &a->promoted);
+
         for (unsigned p = 0; p < ROLL_PHASES; ++p) {
             emit(chunk, "ACCU64/1 DMAROLLPHASE %u %u %+d\n", v, p, roll_phases[p]);
             emit_roll_run(chunk, emit, v, ROLL_QUEUE, p, false, &t->reference[p], a);

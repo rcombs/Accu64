@@ -59,6 +59,9 @@ static unsigned smc_visit(struct scg_row *r, const struct scg_report *p)
     return errors;
 }
 
+/* The address marker reports DMA progress and Cause reports what the CPU sees at
+ * its interrupt input. Compare them at the same phase to establish their relative
+ * timing. */
 static void smc_compare(struct accu_result *result, const struct scg_row *left,
                         const struct scg_row *right)
 {
@@ -68,6 +71,7 @@ static void smc_compare(struct accu_result *result, const struct scg_row *left,
     const int32_t x = (int32_t)(a->trace.irq.hi - a->trace.release.lo);
     const int32_t y = (int32_t)(b->trace.irq.hi - b->trace.release.lo);
     const bool matched = ((x - y) & 3) == 0 && a->edge_lo <= b->edge_hi && b->edge_lo <= a->edge_hi;
+
     if (matched)
         accu_timing_check(result, x - y, -4, 4);
     else if (left->phase & 1)
@@ -84,6 +88,7 @@ static void smc_score(struct accu_result *result, const struct scg_report *p)
     }
     for (unsigned i = 0; i < p->count; ++i) {
         const struct scg_row *const r = &p->rows[i];
+
         const struct sbe_row *const s = &r->sbe;
         const struct sbe_trace *const t = &s->trace;
         const struct scg_window seen = {(int)(t->irq.lo - t->release.lo), (int)(t->irq.hi - t->release.lo)};
@@ -93,6 +98,7 @@ static void smc_score(struct accu_result *result, const struct scg_report *p)
         scg_score_overlap(result, seen, reference);
         if (s->arm >= 2)
             smc_compare(result, r, cells[r->slot][r->phase][s->arm & 1][s->bank]);
+
         if (!(s->arm & 1))
             smc_compare(result, r, cells[r->slot][r->phase][s->arm + 1][s->bank]);
         if (r->slot)
@@ -109,6 +115,7 @@ static void sp_address_marker_cause_phase(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     volatile uint32_t *const mask = (void *)0xa430000cu;
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     *mask = 0x5556;
@@ -126,6 +133,7 @@ static void sp_address_marker_cause_phase(struct accu_result *result)
         .release_pc = (uintptr_t)CODE + 4 * (sbe_release_pc - sbe_cpu),
         .cause_pc = (uintptr_t)CODE + 4 * (sbe_cause_open - sbe_cpu) + 4,
     };
+
     if (!address_video(false) || !address_video_guard(device_state(), false)) {
         p->errors = BAD_VIDEO;
         goto done;
@@ -138,6 +146,7 @@ static void sp_address_marker_cause_phase(struct accu_result *result)
         goto done;
     }
     install_rsp(p->offer_pc - 4);
+
     unsigned installed_phase = SCG_PHASES;
     unsigned delay = 0;
     for (unsigned i = 0; i < p->expected; ++i) {
@@ -150,6 +159,7 @@ static void sp_address_marker_cause_phase(struct accu_result *result)
             delay = smc_install(phase);
             installed_phase = phase;
         }
+
         struct scg_row *const r = &p->rows[p->count++];
         *r = (struct scg_row){.phase = phase, .delay = delay, .slot = lane, .sbe = {
             .arm = arm, .bank = (cell ^ phase ^ arm ^ lane) & 1, .offset = FAR_BEFORE}};
@@ -162,6 +172,7 @@ done:
     for (unsigned i = 0; i < 14; ++i)
         p->vi_after[i] = vi[i];
     p->final_ri = *ri;
+
     if (!address_video_guard(device_state(), false) ||
             p->vi_before[7] != 3093 || p->vi_after[7] != p->vi_before[7] ||
             ((p->initial_ri ^ p->final_ri) & ~(uint32_t)BANK))
@@ -171,6 +182,7 @@ done:
     accu_exact(result, p->errors, 0);
     if (!p->errors)
         smc_score(result, p);
+
     accu_probe_capture(SMC_ID, p, sizeof(*p) + p->count * sizeof(struct scg_row));
 }
 

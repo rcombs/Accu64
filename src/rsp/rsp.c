@@ -211,6 +211,7 @@ static void dma_rows(struct accu_result *result, int outbound)
     for (unsigned n = 0; n < 4; ++n) {
         sp_dmem[local + n] = outbound ? words[n] : guard;
     }
+
     for (unsigned n = 0; n < 8; ++n)
         ram[n] = guard;
     if (!outbound) {
@@ -235,6 +236,7 @@ static void dma_rows(struct accu_result *result, int outbound)
             failed |= sample_changed(sp_dmem + local, words[0], words[1]) << 1;
             failed |= sample_changed(sp_dmem + local + 2, words[2], words[3]) << 2;
         }
+
         unsigned guards_changed = sample_changed(ram + 2, guard, guard);
         guards_changed |= sample_changed(ram + 6, guard, guard);
         failed |= guards_changed << 3;
@@ -244,6 +246,7 @@ static void dma_rows(struct accu_result *result, int outbound)
         if (!outbound)
             failed |= (uint32_t)(sp_registers[WRITE_LEN] != 0x00800ff8u) << 7;
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -282,6 +285,7 @@ static void dma_ram_boundary(struct accu_result *result, bool above_ram)
     sp_registers[DRAM_ADDR] = dram | (above_ram ? 0x00800000u : 0);
     sp_registers[READ_LEN] = 7;
     sync_access();
+
     if (!wait_for_dma()) {
         accu_exact(result, 1, 0);
         return;
@@ -337,6 +341,7 @@ void accu_sp_unmapped_destination(struct accu_result *r)
         sp_registers[DRAM_ADDR] = arm ? absent : dram;
         sp_registers[WRITE_LEN] = 7;
         sync_access();
+
         bool completed = wait_for_dma();
         uint32_t address = 0xa0000000u | (arm ? absent : dram);
         accu_memory_map_record(MAP_SP_DESTINATION, address, sp_registers[STATUS],
@@ -346,6 +351,7 @@ void accu_sp_unmapped_destination(struct accu_result *r)
             accu_exact(r, 1, 0);
             return;
         }
+
         if (arm)
             accu_exact(r, (unsigned)!completed |
                        ((unsigned)sample_changed(ram, ~first, ~second) << 1), 0);
@@ -410,6 +416,7 @@ static int restore_registers(void)
     program[restore.register_count] = 0;
     program[restore.register_count + 1] = 13;
     write_program(program, restore.register_count + 2);
+
     if (!run_rsp(PROGRAM_OFFSET, SP_CLEAR_BREAK_IRQ))
         return 0;
     restore.have_saved_registers = false;
@@ -428,6 +435,7 @@ static void restore_rsp(void)
             restore_registers();
         sp_registers[STATUS] = SP_STOP;
         write_program(restore.program, restore.program_count);
+
         for (unsigned n = 0; n < restore.register_count; ++n)
             sp_dmem[SAVED_REGISTER_OFFSET / 4 + n] = restore.register_slot[n];
         for (unsigned n = 0; n < restore.data_count; ++n)
@@ -438,6 +446,7 @@ static void restore_rsp(void)
         if (restore.have_witness)
             for (unsigned n = 0; n < WITNESS_WORDS; ++n)
                 sp_dmem[n] = saved_witness[n];
+
         if (restore.have_dma_addresses) {
             /* Writing these registers stages address latches. The completed
                DMA's architectural cursor and residual LEN remain observable. */
@@ -465,6 +474,7 @@ static void break_order(struct accu_result *result, bool enabled, unsigned opera
     const bool reads_status = arrangement == STATUS_READ;
     const uint32_t mtc0 = 0x40882000u;
     volatile uint32_t *const observation = sp_dmem + OBSERVATION_OFFSET / 4;
+
     uint32_t program[PROGRAM_WORDS] = {0};
     unsigned end = 2 + gap;
     program[0] = 0x34080000u | operand;
@@ -509,6 +519,7 @@ static void break_order(struct accu_result *result, bool enabled, unsigned opera
         }
         failed |= (uint32_t)!restore_registers() << 6;
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -577,6 +588,7 @@ static void mem_addr(struct accu_result *result, uint32_t instruction, unsigned 
     volatile uint32_t *const previous = sp_dmem + old_operand / 4;
     const uint32_t tag[] = {0xe4937a85, 0x056dd12b};
     const uint32_t guard = 0x717da656;
+
     const uint32_t dram = scratch_address();
     volatile uint32_t *const ram = scratch_uncached(dram);
     const unsigned registers[] = {8, 23};
@@ -615,6 +627,7 @@ static void mem_addr(struct accu_result *result, uint32_t instruction, unsigned 
     ordinary[0] = ordinary[1] = guard;
     alternate[0] = alternate[1] = guard;
     previous[0] = previous[1] = guard;
+
     if (cpu_after_halt)
         sp_registers[MEM_ADDR] = regular;
     write_program(code, words);
@@ -636,6 +649,7 @@ static void mem_addr(struct accu_result *result, uint32_t instruction, unsigned 
         sp_registers[READ_LEN] = 0;
         sync_access();
     }
+
     if (!wait_for_dma()) {
         accu_exact(result, failed | (1u << 5), 0);
         return;
@@ -648,6 +662,7 @@ static void mem_addr(struct accu_result *result, uint32_t instruction, unsigned 
         transfer = 2;
     }
     failed |= (uint32_t)(transfer == 2) << 6;
+
     if (mode == ADDRESS_EXACT)
         failed |= (uint32_t)(transfer != redirects) << 6;
     unsigned target = transfer == 1 ? redirected : transfer == 3 ? old_operand : regular;
@@ -660,6 +675,7 @@ static void mem_addr(struct accu_result *result, uint32_t instruction, unsigned 
         accu_observe(result, (cursor << 19) | (failed << 8) | transfer);
         return;
     }
+
     accu_exact(result, failed ? (cursor << 16) | failed : 0, 0);
 }
 
@@ -725,6 +741,7 @@ static void short_dma_samples(struct accu_result *result)
     volatile uint32_t *const payload = sp_dmem + SAMPLE_LOCAL / 4;
     const unsigned registers[] = {8, 9, 10, 11};
     const uint32_t dram = scratch_address();
+
     volatile uint32_t *const ram = scratch_uncached(dram);
     /* The first MFC0 follows one scalar instruction after the RD_LEN write.
        The branch delay counts every BUSY sample, including the final zero. */
@@ -739,6 +756,7 @@ static void short_dma_samples(struct accu_result *result)
     save_dma_addresses();
     save_data(payload, LENGTH / 4);
     save_data(outcome, 1);
+
     if (!save_registers(registers, 4, words)) {
         accu_exact(result, 1, 0);
         return;
@@ -767,6 +785,7 @@ static void short_dma_samples(struct accu_result *result)
     failed |= (uint32_t)(sp_registers[MEM_ADDR] != SAMPLE_LOCAL + LENGTH) << 3;
     failed |= (uint32_t)(sp_registers[DRAM_ADDR] != dram + LENGTH) << 4;
     failed |= (uint32_t)(samples == 0) << 5;
+
     for (unsigned n = 0; n < LENGTH / 4; ++n)
         failed |= (uint32_t)(payload[n] != 0x924ea311u + n * 0x11317903u) << 6;
     failed |= (uint32_t)!restore_registers() << 7;
@@ -848,6 +867,7 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
         return;
     }
     write_program(code, code_words);
+
     data_cache_hit_writeback_invalidate(coherence_lines, 32);
     data_cache_hit_writeback_invalidate(&coherence_traces[arm], sizeof *trace);
     if (arm >= WRITEBACK_CONFLICT) {
@@ -881,6 +901,7 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
     failed |= (uint32_t)(trace->after.cached != cached) << 6;
     failed |= (uint32_t)(trace->after.backing_before_cache != after) << 7;
     failed |= (uint32_t)(trace->after.dmem[0] != after) << 8;
+
     for (unsigned i = 1; i < 4; ++i)
         failed |= (uint32_t)(trace->before.dmem[i] != words[i] ||
                              trace->after.dmem[i] != words[i] || ram[i] != words[i]) << 9;
@@ -893,6 +914,7 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
     failed |= (uint32_t)(trace->refilled != refilled) << 11;
     failed |= (uint32_t)(trace->before.backing_after_cache != before) << 12;
     failed |= (uint32_t)(trace->after.backing_after_cache != after) << 13;
+
     if (arm == WRITEBACK_TAG) {
         const uint32_t valid_tag = ((dram >> 12) << 8) | 0xc0;
         failed |= (uint32_t)(trace->tag_before != valid_tag) << 14;
@@ -905,6 +927,7 @@ static void cache_publication(struct accu_result *result, enum cache_store_arm a
         failed |= (uint32_t)(trace->conflict.replacement != RSP_CACHE_REPLACEMENT_WORD) << 19;
         failed |= (uint32_t)(trace->conflict.backing != refilled) << 20;
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -1050,6 +1073,7 @@ static void rsp_dma_progress(struct accu_result *result, bool imem)
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
         saved_dma_bank[i] = bank[i];
     restore.dma_bank = bank;
+
     if (!save_registers(registers, register_count, words)) {
         accu_exact(result, 1, 0);
         return;
@@ -1104,6 +1128,7 @@ static void rsp_dma_progress(struct accu_result *result, bool imem)
         failed |= (uint32_t)(s->count_before < checkpoints[i] || s->count_after < s->count_before) << 1;
         failed |= (uint32_t)((s->status_before & SP_DMA_FLAGS) != 4 ||
                              (s->status_after & SP_DMA_FLAGS) != 4) << 2;
+
         if (first <= previous || last < first || last >= PROGRESS_ROWS * PROGRESS_WIDTH) {
             failed |= 1u << 3;
             continue;
@@ -1126,6 +1151,7 @@ static void rsp_dma_progress(struct accu_result *result, bool imem)
     const uint32_t *last = ram + (PROGRESS_ROWS - 1) * PROGRESS_STRIDE / 4;
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
         failed |= (uint32_t)(bank[i] != last[i]) << 10;
+
     if (!imem && drained && stopped) {
         failed |= (uint32_t)(!read_progress_marker(trace) ||
                              (trace->marker_status_before & SP_DMA_FLAGS) != 4 ||
@@ -1205,6 +1231,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
     if (!claim_rsp(result, &restore.state))
         return;
     unsigned length = arm ? ACTIVE_LONG_BYTES : 8;
+
     unsigned offset = arm == RSP_ACTIVE_BOUNDARY - RSP_ACTIVE_SHORT ?
                       ACTIVE_SOURCE_BOUNDARY : ACTIVE_SOURCE_LONG;
     uint32_t base = (uintptr_t)active_source & 0x007fffffu;
@@ -1261,6 +1288,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
         accu_exact(result, 2, 0);
         return;
     }
+
     for (unsigned i = 0; i < length / 4; ++i) {
         ram[i] = active_tag(i);
         sp_imem[(first + i) & 0x3ffu] = 0xdeadc0deu;
@@ -1282,6 +1310,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
     sync_access();
     uint32_t start = progress_count();
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_ACK_IRQ | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ;
+
     for (unsigned i = 0; i < WAIT_POLLS && progress_count() - start < 16000; ++i) {}
     if (!wait_for_break() || !wait_for_dma() || sp_dmem[6] != ACTIVE_DONE) {
         accu_exact(result, 4, 0);
@@ -1297,6 +1326,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
     trace->base_reads = trace->progress_reads = trace->page_reads = 0;
     const uint32_t terminal_dram = bus + length, first_page = (bus + 0x800u) & ~0x7ffu;
     uint32_t previous = bus;
+
     uint32_t failed = (uint32_t)(sp_dmem[2] != 0 || sp_dmem[5] != 0) << 3;
     for (unsigned i = 0; i < RSP_ACTIVE_SAMPLES; ++i) {
         volatile const uint32_t *sample = sp_dmem + WITNESS_HEADER + 5 * i;
@@ -1306,6 +1336,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
         if (s.busy_before != 1 || s.busy_after != 1)
             continue;
         ++trace->busy;
+
         uint32_t cursors[] = {s.dram_before, s.dram_after};
         for (unsigned j = 0; j < 2; ++j) {
             uint32_t cursor = cursors[j];
@@ -1316,6 +1347,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
             trace->page_reads += cursor == first_page && cursor < terminal_dram;
             previous = cursor;
         }
+
         if (s.dram_before != s.dram_after || s.dram_before <= bus || s.dram_before >= terminal_dram)
             continue;
         ++trace->qualifying;
@@ -1329,6 +1361,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
     failed |= (uint32_t)!trace->base_reads << 11;
     failed |= (uint32_t)(arm && !trace->progress_reads) << 13;
     failed |= (uint32_t)(arm == RSP_ACTIVE_BOUNDARY - RSP_ACTIVE_SHORT && !trace->page_reads) << 14;
+
     uint32_t terminal_mem = active_local(length);
     failed |= (uint32_t)(sp_registers[MEM_ADDR] != terminal_mem || sp_dmem[3] != terminal_mem ||
                          sp_registers[DRAM_ADDR] != terminal_dram || sp_dmem[4] != terminal_dram) << 5;
@@ -1339,6 +1372,7 @@ static void active_imem(struct accu_result *result, unsigned arm)
     failed |= (uint32_t)(sp_imem[first - 1] != left_guard || sp_imem[right] != right_guard) << 8;
     for (unsigned i = 0; i < sizeof active_program / sizeof *active_program; ++i)
         failed |= (uint32_t)(sp_imem[ACTIVE_CODE / 4 + i] != active_program[i]) << 9;
+
     if (failed)
         accu_exact(result, failed, 0);
     else
@@ -1420,6 +1454,7 @@ static void restore_irq_dispatch(void)
     unregister_DP_handler(deliver_dp);
     dispatch_trace = NULL;
     uint32_t start = progress_count();
+
     while ((irq_dpc[IRQ_DPC_STATUS] & 0x740u) &&
            progress_count() - start < TICKS_FROM_MS(10)) {}
     *irq_mi_mode = 0x800; /* Clear any test-owned DP pending bit. */
@@ -1465,6 +1500,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
     };
     _Static_assert(SPAN <= sizeof progress_source && 4096 % WIDTH == 0 &&
                    (ROWS * WIDTH) % 4096 == 0, "DMA layout");
+
     struct rsp_irq_trace *trace = &irq_traces[arm];
     irq_ready[arm] = false;
     if (!claim_rsp(result, &restore.state))
@@ -1502,6 +1538,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
     for (unsigned i = 0; i < 4096 / 4; ++i)
         saved_dma_bank[i] = sp_dmem[i];
     restore.dma_bank = sp_dmem;
+
     const unsigned register_count = sizeof registers / sizeof *registers;
     if (!save_registers(registers, register_count, words)) {
         accu_exact(result, 1, 0);
@@ -1512,6 +1549,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
     for (unsigned row = 0; row < ROWS; ++row)
         for (unsigned i = 0; i < WIDTH / 4; ++i)
             ram[row * STRIDE / 4 + i] = stride_tag(row * WIDTH / 4 + i);
+
     data_cache_hit_writeback(ram, SPAN);
     write_program(code, words);
     *sp_pc = PROGRAM_OFFSET;
@@ -1545,6 +1583,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
         sync_access();
     }
     capture_irq(&trace->samples[RSP_IRQ_FIRST_ACK], start);
+
     if (dp_arm == IRQ_DP_BEFORE)
         capture_irq(&trace->staged, start);
     sp_registers[STATUS] = SP_WSTATUS_CLEAR_SIG0;
@@ -1563,6 +1602,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
         sync_access();
     }
     capture_irq(&trace->samples[RSP_IRQ_SECOND_ACK], start);
+
     bool drained = wait_for_dma();
     capture_irq(&trace->samples[RSP_IRQ_DRAINED], start);
     irq_ready[arm] = true;
@@ -1578,6 +1618,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
         bool second = i >= RSP_IRQ_SECOND;
         failed |= (uint32_t)((s[i].status & SIGNALS) != (second ? SIGNALS : SP_STATUS_SIG2)) << 6;
         failed |= (uint32_t)((s[i].status & (SP_HALT | SP_BROKE)) != (second ? SP_HALT : 0)) << 7;
+
         uint32_t expected_dma = second && dp_arm == IRQ_DP_AFTER ? 0 : SP_STATUS_DMA_BUSY;
         failed |= (uint32_t)((s[i].status & SP_DMA_FLAGS) != expected_dma) << 8;
     }
@@ -1589,6 +1630,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
         for (unsigned i = 0; i < 4096 / 4; ++i)
             failed |= (uint32_t)(sp_dmem[i] != stride_tag((ROWS - 4096 / WIDTH) * (WIDTH / 4) + i)) << 11;
     }
+
     if (dispatch) {
         const struct rsp_irq_delivery *d = trace->delivery;
         const unsigned pending = IRQ_SP | IRQ_DP;
@@ -1598,6 +1640,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
         uint32_t status_mask = SIGNALS | SP_HALT | SP_BROKE | SP_DMA_FLAGS;
         uint32_t first_status = SP_STATUS_SIG2 | SP_STATUS_DMA_BUSY;
         uint32_t second_status = SIGNALS | SP_HALT | SP_STATUS_DMA_BUSY;
+
         uint32_t delivered_second = second_status & (dp_arm == IRQ_DP_AFTER ? ~SP_STATUS_DMA_BUSY : ~0u);
         failed |= (uint32_t)(!dp_ready || (trace->staged.mi & pending) != expected_lead ||
                              (trace->staged.status & status_mask) !=
@@ -1617,6 +1660,7 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
                              (d[1].post_ack.status & status_mask) != delivered_second ||
                              (with_dp && (d[2].post_ack.status & status_mask) != delivered_second)) << 16;
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -1664,6 +1708,7 @@ static void prepare_cpu_rsp_dma(unsigned arm, volatile uint32_t *ram)
         volatile uint32_t *line = ram + row * CPU_DMA_STRIDE / 4;
         for (unsigned i = 0; i < CPU_DMA_WIDTH / 4; ++i)
             line[i] = arm == CPU_RSP_READ ? stride_tag(row * CPU_DMA_WIDTH / 4 + i) : progress_guard;
+
         if (row + 1 < CPU_DMA_ROWS)
             line[CPU_DMA_WIDTH / 4] = progress_guard;
     }
@@ -1679,6 +1724,7 @@ static bool check_cpu_rsp_dma(unsigned arm, volatile const uint32_t *ram)
     }
     for (unsigned row = 0; row < CPU_DMA_ROWS; ++row) {
         volatile const uint32_t *line = ram + row * CPU_DMA_STRIDE / 4;
+
         for (unsigned i = 0; i < CPU_DMA_WIDTH / 4; ++i)
             if (line[i] != stride_tag(i))
                 return false;
@@ -1697,6 +1743,7 @@ static void cpu_rsp_timing(struct accu_result *result, bool mixed)
         return;
     const uint32_t dram = (uintptr_t)progress_source & 0x007fffffu;
     const uint32_t descriptor = (CPU_DMA_SKIP << 20) | ((CPU_DMA_ROWS - 1) << 12) | (CPU_DMA_WIDTH - 1);
+
     const unsigned registers[] = {8, 9};
     enum { CODE_WORDS = 16 };
     save_dma_addresses();
@@ -1707,6 +1754,7 @@ static void cpu_rsp_timing(struct accu_result *result, bool mixed)
         accu_exact(result, 1, 0);
         return;
     }
+
     for (unsigned i = 0; i < 2; ++i)
         restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
     data_cache_hit_writeback_invalidate(progress_source, CPU_DMA_SPAN);
@@ -1784,6 +1832,7 @@ static void cpu_rsp_timing(struct accu_result *result, bool mixed)
             }
         }
     }
+
     for (unsigned arm = CPU_RSP_RESIDENT; arm < CPU_RSP_ARMS; ++arm) {
         uint32_t biased[CPU_RSP_REPEATS];
         for (unsigned repeat = 0; repeat < CPU_RSP_REPEATS; ++repeat) {
@@ -1912,6 +1961,7 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, b
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ | SP_ACK_IRQ;
     sync_access();
     t->release = TICKS_READ() - start;
+
     uint32_t last_running = 0, dma_seen = 0;
     /* Keep the current trial's state in registers during the status polls. */
     do {
@@ -1926,6 +1976,7 @@ static void branch_trial(struct branch_sample *t, unsigned kind, unsigned arm, b
             break;
         }
         last_running = before;
+
         if (spaced)
             while ((uint32_t)(TICKS_READ() - start) - before < BRANCH_POLL_GAP) {}
     } while (last_running < TICKS_FROM_MS(2));
@@ -1947,6 +1998,7 @@ static void configure_branch_beam(void (*restore_fixture)(void))
     accu_on_cleanup(restore_fixture);
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(beam_saved_sr & ~1u) : "memory");
     *vi_control = 0;
+
     for (unsigned i = 2; i < BEAM_VI_REGS; ++i)
         if (i != 4)
             vi_control[i] = mode[i];
@@ -1964,6 +2016,7 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
     if (!claim_rsp(result, &restore.state))
         return;
     save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+
     if (!save_registers(regs, sizeof regs / sizeof *regs, BRANCH_WORDS)) {
         accu_exact(result, 1, 0);
         return;
@@ -2008,6 +2061,7 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
             }
         }
     }
+
     for (unsigned k = 0; k < BRANCH_CASES; k += 2) {
         for (unsigned rep = 0; rep < BRANCH_REPEATS; ++rep) {
             for (unsigned arm = 0; arm < BRANCH_ARMS; ++arm) {
@@ -2021,6 +2075,7 @@ __attribute__((cold)) static void scalar_branch(struct accu_result *result)
 scored:
     memcpy(branch_samples, trials, sizeof branch_samples);
     branch_ready = true;
+
     accu_exact_scored(result, failed, UINT32_C(0xaaaaaaaa));
 }
 
@@ -2058,6 +2113,7 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
     volatile uint32_t *source = scratch_uncached(dram);
     volatile uint32_t *mailbox = sp_dmem + OBSERVATION_OFFSET / 4;
     volatile uint32_t *payload = sp_dmem + DMA_OFFSET / 4;
+
     volatile uint32_t *fc0 = sp_dmem + FC0_OFFSET / 4;
     memset(fc0_samples, 0, sizeof fc0_samples);
     if (!claim_rsp(result, &restore.state))
@@ -2067,6 +2123,7 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
     save_data(payload, 2);
     save_data(mailbox, 3);
     save_data(fc0, 1);
+
     if (!save_registers(regs, sizeof regs / sizeof *regs, words)) {
         accu_exact(result, 1, 0);
         return;
@@ -2134,6 +2191,7 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
             if ((!accu_timing_at_least(t->lo, FC0_MIN_COUNT) || !accu_timing_at_most(t->hi, FC0_MAX_COUNT)))
                 failed |= 1u << 3;
         }
+
         const struct fc0_sample *a = fc0_samples[pair];
         if ((!accu_timing_at_least((int32_t)(a[1].lo - a[0].hi), -FC0_MAX_DELTA) ||
              !accu_timing_at_most((int32_t)(a[1].hi - a[0].lo), FC0_MAX_DELTA)))
@@ -2153,6 +2211,7 @@ __attribute__((cold)) static void fc0_emit(struct text_chunk *chunk, rsp_timing_
                      RSP_FC0_ID, pair, arm, t->release, t->lo, t->hi, t->beam, t->pending, t->ack, t->status, t->pc,
                      t->value, t->work, t->payload[0], t->payload[1], t->local, t->dram);
         }
+
         if (a[0].hi && a[1].hi)
             emit(chunk, "ACCU64/1 SPFC0DELTA %u %u %+d %+d\n", RSP_FC0_ID, pair,
                  (int32_t)(a[1].lo - a[0].hi), (int32_t)(a[1].hi - a[0].lo));
@@ -2239,6 +2298,7 @@ static void prefix_payload(volatile uint32_t *ram, uint32_t source, unsigned arm
         const unsigned word = i - PREFIX_LOCAL / 4;
         const unsigned desc = word / (PREFIX_DMEM_STEP / 4);
         uint32_t expected = prefix_guard(true, i);
+
         if (desc < RSP_PREFIX_COUNT) {
             const bool incoming = t && prefix_directions[arm][desc & 1] == PREFIX_IN;
             expected = prefix_tag(!incoming, word);
@@ -2251,6 +2311,7 @@ static void prefix_payload(volatile uint32_t *ram, uint32_t source, unsigned arm
         } else if (!t && byte >= RSP_PREFIX_RESULT && byte < RSP_PREFIX_RESULT + 12) {
             expected = UINT32_MAX;
         }
+
         if (!t) {
             sp_dmem[i] = expected;
         } else if (byte < RSP_PREFIX_RESULT || byte >= RSP_PREFIX_RESULT + 12) {
@@ -2261,6 +2322,7 @@ static void prefix_payload(volatile uint32_t *ram, uint32_t source, unsigned arm
     }
     for (unsigned i = 0; i < PREFIX_RAM_WORDS + 2 * PREFIX_GUARD_WORDS; ++i) {
         const unsigned word = i - PREFIX_GUARD_WORDS;
+
         uint32_t expected = prefix_guard(false, i);
         if (word < PREFIX_RAM_WORDS && word % (PREFIX_ROW_STEP / 4) < PREFIX_WIDTH / 4) {
             const unsigned desc = word / (PREFIX_RDRAM_STEP / 4);
@@ -2277,6 +2339,7 @@ static void prefix_payload(volatile uint32_t *ram, uint32_t source, unsigned arm
             ram_hash = (ram_hash ^ actual) * 16777619u;
         }
     }
+
     if (t) {
         t->hashes[0] = dmem_hash;
         t->hashes[1] = ram_hash;
@@ -2310,6 +2373,7 @@ static bool measure_prefix(struct prefix_trial *t, volatile uint32_t *ram,
     t->beam = vi_control[4];
     t->mask = *mi_mask;
     t->before_cause = prefix_cause();
+
     if (t->mask != 1 || (t->before_cause & PREFIX_IP2)) {
         t->failed = PREFIX_SETUP_FAIL;
         return false;
@@ -2326,6 +2390,7 @@ static bool measure_prefix(struct prefix_trial *t, volatile uint32_t *ram,
     sync_access();
     t->ack = *mi_irq;
     t->after_cause = prefix_cause();
+
     if (!t->irq.hi || !(t->irq.cause & PREFIX_IP2) || !(t->pending & 1u) ||
         (t->ack & 1u) || (t->after_cause & PREFIX_IP2) ||
         (t->status & (SP_HALT | SP_BROKE | SP_STEP | SP_INTR_ON_BREAK)) !=
@@ -2339,6 +2404,7 @@ static bool measure_prefix(struct prefix_trial *t, volatile uint32_t *ram,
     t->tally = sp_dmem[RSP_PREFIX_RESULT / 4];
     t->table_end = sp_dmem[RSP_PREFIX_RESULT / 4 + 1];
     t->before_drain = sp_dmem[RSP_PREFIX_RESULT / 4 + 2];
+
     if (t->table_end != RSP_PREFIX_TABLE + 8 * RSP_PREFIX_COUNT)
         t->failed |= PREFIX_PAYLOAD_FAIL;
     if (arm != PREFIX_IDLE &&
@@ -2365,6 +2431,7 @@ __attribute__((cold)) static void rsp_dma_prefix(struct accu_result *result)
     if (!claim_rsp(result, &restore.state))
         return;
     save_dma_addresses();
+
     for (unsigned i = 0; i < 4096 / 4; ++i)
         saved_dma_bank[i] = sp_dmem[i];
     restore.dma_bank = sp_dmem;
@@ -2376,6 +2443,7 @@ __attribute__((cold)) static void rsp_dma_prefix(struct accu_result *result)
         restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
     configure_branch_beam(restore_prefix);
     *mi_mask = PREFIX_MI_ONLY_SP;
+
     const uint32_t base = (uintptr_t)prefix_ram & 0x007fffffu;
     volatile uint32_t *const ram = scratch_uncached(base);
     const uint32_t source = base + PREFIX_GUARD_WORDS * 4;
@@ -2394,6 +2462,7 @@ __attribute__((cold)) static void rsp_dma_prefix(struct accu_result *result)
     }
 done:
     data_cache_hit_writeback(prefix_trace, sizeof *prefix_trace);
+
     data_cache_hit_writeback(&prefix_trace, sizeof prefix_trace);
     accu_exact(result, failed, 0);
 }
@@ -2437,6 +2506,7 @@ __attribute__((cold)) void accu_rsp_timing_emit(unsigned id, struct text_chunk *
         emit_release_phase(chunk, emit);
         return;
     }
+
     if (id == RSP_DMA_SEAM_ID) {
         emit_dma_seam(chunk, emit);
         return;
@@ -2449,6 +2519,7 @@ __attribute__((cold)) void accu_rsp_timing_emit(unsigned id, struct text_chunk *
         emit_prefix(chunk, emit);
         return;
     }
+
     if (id == RSP_FC0_ID) {
         fc0_emit(chunk, emit);
         return;
@@ -2537,6 +2608,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
     const uint32_t descriptor = (PROGRESS_SKIP << 20) | ((rows - 1) << 12) |
                                 (PROGRESS_WIDTH - 1);
     const bool blank = (id - CPU_RSP_VISIBLE_LOADS) & 1;
+
     const bool dma_metric = id >= CPU_RSP_VISIBLE_DMA;
     const struct cpu_rsp_beam_bounds bounds =
         accu_cpu_rsp_beam_bounds(id, get_tv_type() == TV_PAL);
@@ -2557,6 +2629,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
         saved_dma_bank[i] = sp_imem[i];
     restore.dma_bank = sp_imem;
+
     const unsigned reg = 8;
     if (!save_registers(&reg, 1, 2)) {
         accu_exact(result, 1, 0);
@@ -2574,6 +2647,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         if (row == rows - 1)
             dst[0] = last_first;
     }
+
     for (unsigned i = 0; i < 1024; ++i)
         load[i] = beam_cpu_value;
     data_cache_hit_writeback_invalidate(load, sizeof beam_load_words);
@@ -2583,6 +2657,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         if (i != 4)
             vi_control[i] = mode[i];
     vi_control[1] = (uintptr_t)scanout & 0x007fffffu;
+
     if (!accu_vi_start_scanout(mode[0], mode[9], mode[10])) {
         accu_exact(result, 2, 0);
         return;
@@ -2598,6 +2673,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         sp_registers[MEM_ADDR] = 0x1000;
         sp_registers[DRAM_ADDR] = source;
         sync_access();
+
         if (!wait_beam_line(line - 2) || !wait_beam_line(line)) {
             accu_exact(result, 2, 0);
             return;
@@ -2625,6 +2701,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
             !sample->loads || sample->checksum != (sample->loads & 1 ? beam_cpu_value : 0))
             sample->failed |= BEAM_BAD_LOAD;
         const uint32_t mask = SP_HALT | SP_BROKE | SP_DMA_FLAGS;
+
         int32_t start = beam_dma_position(sample->before.dram, source, span);
         int32_t end = beam_dma_position(sample->after.dram, source, span);
         bool active = (sample->before.status & mask) == SP_STATUS_DMA_BUSY &&
@@ -2634,6 +2711,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
             sample->failed |= 1u << 4;
         if (!drained || (sp_registers[STATUS] & mask) != SP_HALT)
             sample->failed |= 1u << 5;
+
         if (sample->final_mem != 0x1000 || sample->final_dram != source + span)
             sample->failed |= 1u << 6;
         if (drained) {
@@ -2645,6 +2723,7 @@ static void cpu_rsp_beam(struct accu_result *result, unsigned id)
         }
         failed |= sample->failed;
         values[n] = dma_metric ? sample->bytes : sample->loads;
+
         if (!drained)
             break;
     }
@@ -2688,6 +2767,7 @@ bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g, bool normal)
     const uint32_t first = second + OVERLAP_SECOND_OFFSET;
     const uint32_t desc1 = (OVERLAP_FIRST_SKIP << 20) | ((OVERLAP_FIRST_ROWS - 1) << 12) |
                            (OVERLAP_FIRST_WIDTH - 1);
+
     const uint32_t strided = (OVERLAP_SECOND_SKIP << 20) | ((OVERLAP_SECOND_ROWS - 1) << 12) |
                              (OVERLAP_SECOND_WIDTH - 1);
     const uint32_t desc2 = normal ? OVERLAP_TAG_BYTES - 1 : strided;
@@ -2708,6 +2788,7 @@ bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g, bool normal)
     };
     const unsigned registers[] = {8, 9};
     save_dma_addresses();
+
     for (unsigned i = 0; i < 1024; ++i)
         saved_dma_bank[i] = sp_dmem[i];
     restore.dma_bank = sp_dmem;
@@ -2733,6 +2814,7 @@ bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g, bool normal)
                 ram[row * OVERLAP_SECOND_STRIDE / 4 + i] = stride_tag(0xf000u + row * OVERLAP_SECOND_WIDTH / 4 + i);
     }
     ram += OVERLAP_SECOND_OFFSET / 4;
+
     for (unsigned row = 0; row < OVERLAP_FIRST_ROWS; ++row)
         for (unsigned i = 0; i < OVERLAP_FIRST_WIDTH / 4; ++i)
             ram[row * OVERLAP_FIRST_STRIDE / 4 + i] = stride_tag(row * OVERLAP_FIRST_WIDTH / 4 + i);
@@ -2779,6 +2861,7 @@ bool accu_overlap_sp_payload(uint32_t *tags)
         tags[1] = sp_dmem[1023];
         tags[2] = local[0];
         tags[3] = local[OVERLAP_TAG_BYTES / 4 - 1];
+
         for (unsigned i = 0; i < OVERLAP_TAG_BYTES / 4; ++i)
             valid &= local[i] == stride_tag(0xf000u + i);
     }
@@ -3003,6 +3086,7 @@ __attribute__((cold)) bool accu_rsp_producer_prepare(uint32_t start, uint32_t en
     if (!save_registers(regs, sizeof regs / sizeof *regs, sizeof code / sizeof *code))
         return false;
     save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+
     volatile uint32_t *const task_type = sp_dmem + 0xfc0 / 4;
     save_data(task_type, 1);
     *task_type = 1; /* Graphics task classification for low-level RSP schedulers. */
@@ -3053,6 +3137,7 @@ __attribute__((cold)) bool accu_rsp_dpc_prepare(uint32_t start, uint32_t prefix,
     restore.dma_bank = sp_imem;
     save_dma_addresses();
     save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
+
     if (!save_registers(regs, sizeof regs / sizeof *regs, 13))
         return false;
     for (unsigned i = 0; i < sizeof writer / sizeof *writer; ++i)
@@ -3062,6 +3147,7 @@ __attribute__((cold)) bool accu_rsp_dpc_prepare(uint32_t start, uint32_t prefix,
     memset(active_source, 0, IMEM_DPC_BYTES);
     active_source[IMEM_DPC_BYTES / 4 - 2] = imem_dpc_jump(IMEM_DPC_WRITER);
     active_source[IMEM_DPC_BYTES / 4 - 1] = ACTIVE_ORI(7, 0, IMEM_DPC_NEW);
+
     data_cache_hit_writeback(active_source, IMEM_DPC_BYTES);
     sync_access();
     return true;
@@ -3233,6 +3319,7 @@ __attribute__((cold)) static bool dma_pair_prepare(struct dma_pair_geometry *g, 
         return false;
     for (unsigned i = 0; i < 1024; ++i)
         pair_dmem_backup[i] = sp_dmem[i];
+
     if (!save_wrapping_imem(regs, 7, REGISTER_COUNT + 2, 0, 0))
         return false;
     pair_saved = true;
@@ -3242,6 +3329,7 @@ __attribute__((cold)) static bool dma_pair_prepare(struct dma_pair_geometry *g, 
     g->dmem_end = g->source + MAX_IMEM_SPAN;
     g->imem_end = g->dmem_end + DMA_PAIR_SOURCE_BIAS;
     g->pc = PROGRAM_OFFSET + words * 4;
+
     const unsigned local = (MAX_IMEM_LOCAL & 0xfffu) - DMA_PAIR_SOURCE_BIAS;
     stage_wrapping_imem(accu_dma_pair_begin, words, local / 4, words, 0);
     const uint32_t gate = imem_dpc_jump(admission ? g->pc - 4 :
@@ -3322,6 +3410,7 @@ bool accu_dma_pair_payload(uint32_t *words)
     words[2] = sp_dmem[witness + 2];
     words[3] = sp_imem[DMA_PAIR_GATE / 4];
     words[4] = sp_imem[DMA_PAIR_GATE / 4 + 1];
+
     bool passed = words[0] == last[0] && words[1] == last[1023];
     for (unsigned i = 0; i < 1024; ++i) {
         if (i < witness || i > witness + 2)
@@ -3342,6 +3431,7 @@ uint32_t accu_dma_serial_stage(const struct dma_pair_geometry *g, bool serial)
         sp_imem[ENTRY / 4 + i] = accu_dma_serial_begin[i];
     if (!serial)
         sp_imem[ENTRY / 4 + (accu_dma_serial_issue - accu_dma_serial_begin)] = 0;
+
     const unsigned park = PROGRAM_OFFSET / 4 + (accu_dma_pair_park - accu_dma_pair_begin);
     sp_imem[park] = ACTIVE_SW(7, 0, OBSERVATION_OFFSET + 12);
     sp_imem[park + 1] = 13; /* End at a real BREAK so the next launch starts cleanly. */
@@ -3382,6 +3472,7 @@ static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t sta
         uint32_t status = sp_registers[STATUS];
         uint32_t dram = sp_registers[DRAM_ADDR];
         uint32_t mi = *mi_irq;
+
         uint32_t now = progress_count() - start;
         if (!r->irq_hi) {
             if (mi & 1u) {
@@ -3422,6 +3513,7 @@ static void max_imem_observe(struct max_imem_run *r, uint32_t base, uint32_t sta
             r->drain_lo = last_busy;
             r->drain_hi = now;
         }
+
         if (r->drain_hi && r->irq_hi)
             break;
     }
@@ -3441,6 +3533,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
     max_imem_trace[compact].count = 0;
     if (!claim_rsp(result, &restore.state))
         return;
+
     if (compact)
         max_imem_source = progress_source;
     else if (!acquire_max_imem_source()) {
@@ -3450,6 +3543,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
     accu_on_cleanup(accu_wrapping_imem_restore);
     const uint32_t base = max_imem_trace[compact].base = (uintptr_t)max_imem_source & 0x007fffffu;
     const unsigned regs[] = {7, 8, 9};
+
     const uint32_t desc = (PROGRESS_SKIP << 20) | ((COMPACT_IMEM_ROWS - 1) << 12) | 0xffeu;
     const uint32_t program[] = {
         0x3c070000u | (desc >> 16), /* Preload the compact descriptor's high half. */
@@ -3488,6 +3582,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
         sp_dmem[OBSERVATION_OFFSET / 4] = 0;
         *sp_pc = PROGRAM_OFFSET;
         sync_access();
+
         uint32_t sr;
         __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
         __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
@@ -3501,6 +3596,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
             break;
         }
         r->early = sp_dmem[OBSERVATION_OFFSET / 4];
+
         if (r->early != MAX_IMEM_RESIDENT)
             r->failed |= 2;
         if (!r->irq_hi || !r->drain_hi || r->irq_hi > r->drain_lo ||
@@ -3522,6 +3618,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
                 (unsigned)first + local_gap > (unsigned)last)
                 r->failed |= 4;
         }
+
         if (!r->drain_hi || r->final_mem != MAX_IMEM_LOCAL || r->final_dram != base + span ||
             r->len != (PROGRESS_SKIP << 20 | 0xff8u))
             r->failed |= 8;
@@ -3531,6 +3628,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
                 r->failed |= 16;
         if (sp_dmem[OBSERVATION_OFFSET / 4 + 1] != max_imem_source[1])
             r->failed |= 64;
+
         if (!(r->failed & 16)) {
             sp_dmem[OBSERVATION_OFFSET / 4] = 0;
             if (run_rsp(PROGRAM_OFFSET + next * 4, SP_CLEAR_BREAK_IRQ))
@@ -3540,6 +3638,7 @@ __attribute__((cold)) static void run_max_imem(struct accu_result *result, bool 
         }
         failed |= r->failed;
     }
+
     accu_exact(result, failed, 0);
 }
 
@@ -3562,6 +3661,7 @@ __attribute__((cold)) void accu_rsp_max_imem_emit(unsigned id, struct text_chunk
         emit(chunk, "ACCU64/1 IMEMMAX %u %u %x %06x %04x %04x %u %u %03x %03x %04x %06x %u %u %03x %04x %06x %08x\n",
              id, n, r->failed, max_imem_trace[compact].base, r->early, r->late, r->irq_lo, r->irq_hi, r->irq_status, r->irq_pc,
              r->irq_mem, r->irq_dram, r->drain_lo, r->drain_hi, r->final_status, r->final_mem, r->final_dram, r->len);
+
         for (unsigned j = 0; j < MAX_IMEM_MARKS; ++j) {
             const struct rsp_progress_sample *s = &r->marks[j];
             if (s->count_after)
@@ -3797,6 +3897,7 @@ __attribute__((cold)) bool accu_mixed_imem_prepare(struct mixed_imem_geometry *g
         !save_wrapping_imem(regs, sizeof regs / sizeof *regs, MIXED_CODE_WORDS, 0, MIXED_MAILBOX_WORDS))
         return false;
     mixed_source = max_imem_source + MIXED_SHORT_OFFSET / 4;
+
     for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
         mixed_dmem[i] = sp_dmem[MIXED_DMEM_FIRST + i];
     mixed_saved = true;
@@ -3808,6 +3909,7 @@ __attribute__((cold)) bool accu_mixed_imem_prepare(struct mixed_imem_geometry *g
         words[0] = 0xb1500000u | row;
         words[1] = 0xb2600000u | row;
     }
+
     data_cache_hit_writeback(mixed_source, MIXED_SHORT_WORDS * 4);
     const uint32_t first = (uintptr_t)max_imem_source & 0x007fffffu;
     const uint32_t next = (uintptr_t)mixed_source & 0x007fffffu;
@@ -3833,6 +3935,7 @@ __attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometr
         ACTIVE_SW(13, 0, 0x18), ACTIVE_SW(14, 0, 0x1c),
         ACTIVE_SW(11, 0, 0x20), ACTIVE_SW(12, 0, 0x24), 13,
     };
+
     const unsigned pc = mirror ? MIXED_MIRROR_PC : PROGRAM_OFFSET;
     const unsigned words = mirror ? MIXED_MIRROR_WORDS : MIXED_CODE_WORDS;
     if (mirror) {
@@ -3843,6 +3946,7 @@ __attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometr
     stage_wrapping_imem_at(code, words, (MAX_IMEM_LOCAL & 0xfff) / 4, pc, words, 0, MAX_IMEM_ROWS);
     for (unsigned i = 0; i < words; ++i)
         sp_imem[pc / 4 + i] = code[i];
+
     for (unsigned i = 0; i < (mirror ? MIXED_MAILBOX_WORDS : MIXED_MAILBOX_WORDS - 1); ++i)
         sp_dmem[i] = UINT32_MAX;
     for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i)
@@ -3864,6 +3968,7 @@ __attribute__((cold)) uint32_t accu_mixed_imem_payload(unsigned local, uint32_t 
     payload[1] = sp_imem[0x7c0 / 4];
     const bool same_bank = local & 0x1000;
     local &= 0xfff;
+
     volatile const uint32_t *bank = same_bank ? sp_imem : sp_dmem;
     payload[2] = bank[local / 4];
     payload[3] = bank[((local + MIXED_ROWS * 8 - 4) & 0xfff) / 4];
@@ -3879,6 +3984,7 @@ __attribute__((cold)) uint32_t accu_mixed_imem_payload(unsigned local, uint32_t 
         if (sp_imem[i] != expected)
             failed |= 1;
     }
+
     for (unsigned i = 0; i < MIXED_DMEM_WORDS; ++i) {
         unsigned next = i - 2;
         uint32_t expected = !same_bank && next < MIXED_ROWS * 2 ?
@@ -3934,6 +4040,7 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
     const unsigned flags = (irq ? SP_SET_BREAK_IRQ : SP_CLEAR_BREAK_IRQ) |
                            (probe ? SP_WSTATUS_CLEAR_SIG1 : 0);
     volatile uint32_t *mailbox = sp_dmem + 0x100 / 4;
+
     volatile const uint32_t *backing = scratch_uncached(successor);
     imem_queue_output_init();
     mailbox[0] = source;
@@ -3944,6 +4051,7 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
     *sp_pc = PROGRAM_OFFSET;
     r->launch_current = irq_dpc[IRQ_DPC_CURRENT];
     r->launch_status = irq_dpc[IRQ_DPC_STATUS];
+
     const bool modern = probe && (accu_cursor_mode & 1u);
     uint32_t phase_start = 0;
     if (probe)
@@ -3968,6 +4076,7 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
         *o = (struct imem_observer){.period = probe->arm == IQ_WAIT ? 0 : accu_cursor_period,
                                    .delay = accu_cursor_delay,
                                    .cpu_pad = accu_cursor_pad | ((accu_cursor_mode & 16u) ? 0x100u : 0)};
+
         if (accu_cursor_mode & 32u) {
             o->cpu_pad |= 0x200u;
             *vi_control = 0x13016;
@@ -3991,6 +4100,7 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
         start = progress_count();
         sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ |
                                SP_WSTATUS_CLEAR_SIG0 | flags;
+
         if (deferred) {
             while (progress_count() - start < IQ_WAIT_COUNT) {}
             resume = sp_registers[STATUS] & SP_DMA_FLAGS;
@@ -4000,6 +4110,7 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
     uint32_t lo;
     do {
         lo = progress_count() - start;
+
         uint32_t status = sp_registers[STATUS] & SP_DMA_FLAGS;
         uint32_t dram = sp_registers[DRAM_ADDR];
         irq_seen |= *mi_irq & 1u;
@@ -4010,6 +4121,7 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
                 full_lo = lo;
             active_lo = lo;
         }
+
         if (!deferred && !samples[IQ_PREQUEUE].sp.count_after &&
             ((status == SP_STATUS_DMA_BUSY && dram - source < PROGRESS_WIDTH) || lo >= 10000))
             imem_queue_sample(&samples[IQ_PREQUEUE], start, lo);
@@ -4021,6 +4133,7 @@ static inline __attribute__((always_inline)) void imem_queue_run(struct imem_que
                 r->pending_word = backing[0];
             ++mark;
         }
+
         if (status == SP_STATUS_DMA_BUSY && !samples[IQ_SUCCESSOR].sp.count_after &&
             dram - successor < IQ_BYTES)
             imem_queue_sample(&samples[IQ_SUCCESSOR], start, lo);
@@ -4142,6 +4255,7 @@ __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
+
     memset(imem_queue_work, 0, sizeof imem_queue_work);
     accu_on_cleanup(restore_imem_queue);
     const unsigned regs[] = {8, 9, 10};
@@ -4152,6 +4266,7 @@ __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
     }
     imem_queue_quiet();
     stage_wrapping_imem(accu_imem_queue_begin, words, 0, words, 0);
+
     uint32_t failed = 0;
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         for (unsigned i = 0; i < 2; ++i) {
@@ -4166,6 +4281,7 @@ __attribute__((cold)) void accu_rsp_imem_queue(struct accu_result *result)
             }
         }
     }
+
     accu_exact_scored(result, failed, 64);
 }
 
@@ -4206,6 +4322,7 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
     } else {
         acquire_max_imem_source();
     }
+
     if (!max_imem_source) {
         accu_skip(result, 2);
         return;
@@ -4218,6 +4335,7 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
     configure_branch_beam(restore_wrapping_beam);
+
     if (accu_cursor_mode & 32u) {
         /* H_START alone does not clear inherited vertical fetch state.
          * Cross a field with no visible vertical interval before observing. */
@@ -4267,6 +4385,7 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
 #endif
             failed |= p->failed << (arm * 8);
         }
+
         const struct imem_cursor_run *a = imem_cursor_runs[n];
         int32_t delta = a[IQ_WAIT].bytes - a[IQ_POLL].bytes;
         /* Bound the contrast using independent absolute-arm endpoints. */
@@ -4289,6 +4408,7 @@ __attribute__((cold)) void accu_rsp_imem_cursor_emit(struct text_chunk *chunk, o
          accu_cursor_offset,accu_cursor_delay,accu_cursor_pad,accu_cursor_period,IMEM_OBSERVER_VERSION);
     emit(chunk, "ACCU64/1 IMEMCURSORVI %u %08x %u %u %08x\n", id,
          imem_cursor_vi[0], imem_cursor_vi[1], imem_cursor_vi[2], imem_cursor_vi[3]);
+
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         const struct imem_cursor_run *a = imem_cursor_runs[n];
         for (unsigned arm = 0; arm < IQ_ARMS; ++arm) {
@@ -4305,6 +4425,7 @@ __attribute__((cold)) void accu_rsp_imem_cursor_emit(struct text_chunk *chunk, o
                 emit(chunk, " %08" PRIx32 "\n", p->ri_after);
             }
         }
+
         if (a[IQ_WAIT].bytes >= 0 && a[IQ_POLL].bytes >= 0)
             emit(chunk, "ACCU64/1 IMEMCURSORDELTA %u %u %+d\n", id, n,
                  a[IQ_WAIT].bytes - a[IQ_POLL].bytes);
@@ -4393,6 +4514,7 @@ __attribute__((cold)) static void imem_offer_trial(struct imem_offer_run *r, uns
     r->gate = arm ? OFFER_LATE : OFFER_EARLY;
     r->offer = list + arm * OFFER_BYTES;
     imem_queue_output_init();
+
     volatile uint32_t *mail = sp_dmem + 0x100 / 4;
     for (unsigned i = 0; i < 14; ++i)
         mail[i] = 0;
@@ -4420,6 +4542,7 @@ __attribute__((cold)) static void imem_offer_trial(struct imem_offer_run *r, uns
         uint32_t dram = sp_registers[DRAM_ADDR];
         raw |= *mi_irq & 1u;
         saw_busy |= !!(status & SP_STATUS_DMA_BUSY);
+
         if (status == SP_DMA_FLAGS && !r->samples[OFFER_QUEUE].sp.count_after) {
             struct imem_queue_sample *const queue = &r->samples[OFFER_QUEUE];
             imem_queue_sample(queue, start, lo);
@@ -4449,6 +4572,7 @@ __attribute__((cold)) static void imem_offer_trial(struct imem_offer_run *r, uns
     r->end = irq_dpc[IRQ_DPC_END];
     r->status = irq_dpc[IRQ_DPC_STATUS];
     r->raw_before = *mi_irq;
+
     if (mail[3] != successor) {
         r->failed = 1;
         return;
@@ -4481,6 +4605,7 @@ __attribute__((cold)) static void imem_offer_trial(struct imem_offer_run *r, uns
         (r->status & 0x740u) || r->samples[OFFER_DRAIN].current != r->offered_end ||
         !(r->raw_before & IRQ_DP))
         r->failed |= 8;
+
     const struct imem_queue_sample *brk = &r->samples[OFFER_BREAK];
     if (raw || (r->raw_before & 1u) || !brk->sp.count_after ||
         (brk->mi & (IRQ_DP | 1u)) != (IRQ_DP | 1u) ||
@@ -4502,6 +4627,7 @@ __attribute__((cold)) void accu_rsp_imem_offer(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
+
     const unsigned regs[] = {8, 9, 10, 11, 12, 13, 14};
     const unsigned words = accu_imem_offer_end - accu_imem_offer_begin;
     /* Full-bank IMEM backup covers the driver and both slots. */
@@ -4536,6 +4662,7 @@ __attribute__((cold)) void accu_rsp_imem_offer(struct accu_result *result)
                 return;
             }
         }
+
     accu_exact(result, failed, 0);
 }
 
@@ -4600,6 +4727,7 @@ __attribute__((cold)) static void imem_slot_trial(struct imem_slot_run *r, unsig
     mail[1] = successor;
     mail[2] = base + target;
     mail[3] = lists;
+
     for (unsigned i = 4; i < 13; ++i)
         mail[i] = 0;
     write_program(accu_imem_slot_begin, words);
@@ -4619,6 +4747,7 @@ __attribute__((cold)) static void imem_slot_trial(struct imem_slot_run *r, unsig
             imem_queue_sample(&r->queued, start, lo);
         if ((mi & IRQ_DP) && !r->dp.sp.count_after)
             imem_queue_sample(&r->dp, start, lo);
+
         if ((mi & 1u) && !r->sp.sp.count_after)
             imem_queue_sample(&r->sp, start, lo);
         if (r->sp.sp.count_after && r->dp.sp.count_after)
@@ -4651,6 +4780,7 @@ __attribute__((cold)) static void imem_slot_trial(struct imem_slot_run *r, unsig
         irq_dpc[IRQ_DPC_START] != r->offer || irq_dpc[IRQ_DPC_END] != r->end ||
         irq_dpc[IRQ_DPC_CURRENT] != r->end || (irq_dpc[IRQ_DPC_STATUS] & 0x740u))
         r->failed |= 8;
+
     if (r->full != 1 || !r->queued.sp.count_after ||
         (sp->status_after & (SP_HALT | SP_BROKE | SP_DMA_FLAGS)) != (SP_HALT | SP_BROKE) ||
         r->sp.pc != PROGRAM_OFFSET + 4 * words ||
@@ -4679,6 +4809,7 @@ __attribute__((cold)) void accu_rsp_imem_slot(struct accu_result *result)
         accu_skip(result, 2);
         return;
     }
+
     const unsigned regs[] = {8, 9, 10, 11, 12, 13, 14};
     const unsigned words = accu_imem_slot_end - accu_imem_slot_begin;
     if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, 0, 0x100, 13)) {
@@ -4720,6 +4851,7 @@ __attribute__((cold)) void accu_rsp_imem_slot(struct accu_result *result)
                 return;
             }
         }
+
     accu_exact(result, failed, 0);
 }
 
@@ -4783,6 +4915,7 @@ __attribute__((cold)) static void imem_retire_stage(unsigned mode)
     stage_wrapping_imem(accu_imem_retire_head, head, 0, head, 0);
     for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row) {
         uint32_t *bank = max_imem_source + row * PROGRESS_STRIDE / 4;
+
         unsigned pc = PROGRAM_OFFSET / 4 + head;
         /* Sequential fetch wraps at 0x1000. Both paths use the same exit jump. */
         for (unsigned n = 0; n < iterations; ++n)
@@ -4806,6 +4939,7 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     imem_queue_output_init();
     mail[0] = source;
     mail[1] = successor;
+
     for (unsigned n = 2; n < 8; ++n)
         mail[n] = UINT32_MAX;
     sp_dmem[0xfc0 / 4] = 0;
@@ -4816,6 +4950,7 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
         *vi_control = BRANCH_VI_CONTROL;
         sync_access();
     }
+
     if (!wait_beam_line(line - 2) || !wait_beam_line(line)) {
         r->failed = 1;
         return;
@@ -4825,6 +4960,7 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     if (stop_vi)
         *vi_control = 0;
     sync_access();
+
     const uint32_t start = progress_count();
     sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_ACK_IRQ | SP_SET_BREAK_IRQ;
 
@@ -4842,6 +4978,7 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
             r->idle_hi = progress_count() - start;
             resumed = true;
         }
+
         if (observer == RETIRE_WAIT && lo < IQ_WAIT_COUNT)
             continue;
 
@@ -4889,6 +5026,7 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     r->bytes = max_imem_bytes(source, r->cursor);
     if (!r->drain_hi || mail[3] != successor || !(r->irq & 1u))
         r->failed |= 1;
+
     if ((r->beam & 0x3feu) != line || r->phase > 192 ||
         r->checksum != (mode == RETIRE_LINEAR ? 0u : 0x4a3cu) ||
         r->counter != (idle ? RETIRE_ITERATIONS : 0))
@@ -4934,6 +5072,7 @@ __attribute__((cold)) static void imem_retire_trial(struct imem_retire_run *r, u
     sp_registers[STATUS] = SP_ACK_IRQ;
     sync_access();
     r->ack = *mi_irq;
+
     if (r->ack & 1u)
         r->failed |= 32;
 }
@@ -4954,6 +5093,7 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
     if (stop_vi)
         imem_retire_warmup.source = 0;
     memset(runs, 0, sizeof imem_retire_runs[vi]);
+
     if (!claim_rsp(result, &restore.state))
         return;
     if (!acquire_max_imem_source()) {
@@ -4968,6 +5108,7 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
     configure_branch_beam(stop_vi ? restore_wrapping_beam : restore_imem_retire_scanout);
+
     if (stop_vi) {
         /* Cross a vertically empty field to clear inherited video fetches.
          * Each trial then stops VI after beam alignment and before SP release. */
@@ -4989,6 +5130,7 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
         imem_retire_warmup.drain = warm->drain_hi;
         imem_retire_warmup.failed = warm->failed;
         imem_retire_warmup.ack = warm->ack;
+
         if (warm->failed) {
             accu_exact(result, warm->failed, 0);
             return;
@@ -4998,6 +5140,7 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
         const uint32_t vertical = vi == RETIRE_VI_SCANOUT ? RETIRE_VI_V : RETIRE_VI_EMPTY;
         memset(beam_scanout, 0, sizeof beam_scanout);
         data_cache_hit_writeback(beam_scanout, sizeof beam_scanout);
+
         const uint32_t origin = (uintptr_t)beam_scanout & 0x1fffffffu;
         if (!accu_vi_start_scanout(BRANCH_VI_CONTROL, RETIRE_VI_H, vertical) ||
             vi_control[1] != origin || vi_control[2] != 320 ||
@@ -5025,6 +5168,7 @@ __attribute__((cold)) static void imem_retire(struct accu_result *result, enum r
                 }
             }
         }
+
         for (unsigned observer = 0; observer < RETIRE_OBSERVERS; ++observer) {
             const int taken = runs[n][RETIRE_TAKEN][observer].bytes;
             const int linear = runs[n][RETIRE_LINEAR][observer].bytes;
@@ -5068,6 +5212,7 @@ __attribute__((cold)) void accu_rsp_imem_retire_emit(unsigned id, struct text_ch
              imem_retire_warmup.source, imem_retire_warmup.phase, imem_retire_warmup.bytes,
              imem_retire_warmup.full, imem_retire_warmup.drain, imem_retire_warmup.ack,
              imem_retire_warmup.failed);
+
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n) {
         const struct imem_retire_run (*r)[RETIRE_OBSERVERS] = imem_retire_runs[vi][n];
         for (unsigned mode = 0; mode < RETIRE_MODES; ++mode) {
@@ -5097,6 +5242,7 @@ __attribute__((cold)) void accu_rsp_imem_retire_emit(unsigned id, struct text_ch
                 emit(chunk, "ACCU64/1 IMEMRETIREOBSERVER %u %u %u %+d\n",
                      id, n, mode, r[mode][RETIRE_WAIT].bytes - r[mode][RETIRE_POLL].bytes);
         }
+
         for (unsigned observer = 0; observer < RETIRE_OBSERVERS; ++observer)
             if (r[RETIRE_LINEAR][observer].bytes >= 0 && r[RETIRE_TAKEN][observer].bytes >= 0 &&
                 r[RETIRE_LINEAR][observer].source && r[RETIRE_TAKEN][observer].source)
@@ -5150,6 +5296,7 @@ __attribute__((cold)) static void imem_branch_trial(struct imem_branch_run *r, u
     for (unsigned i = 3; i < 7; ++i)
         mail[i] = UINT32_MAX;
     sp_dmem[0xfc0 / 4] = 0;
+
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
         sp_imem[i] = max_imem_source[i];
     *sp_pc = PROGRAM_OFFSET;
@@ -5170,6 +5317,7 @@ __attribute__((cold)) static void imem_branch_trial(struct imem_branch_run *r, u
             lo = progress_count() - start;
         } while (lo < next);
         r->mi = *mi_irq;
+
         if (r->mi & 1u) {
             r->irq_hi = progress_count() - start;
             break;
@@ -5205,6 +5353,7 @@ __attribute__((cold)) static void imem_branch_trial(struct imem_branch_run *r, u
                 (s->status_after & SP_DMA_FLAGS) != SP_STATUS_DMA_BUSY)
                 r->failed |= 4;
         }
+
         if (!imem_branch_active_cursor(r) || after[0] > r->bytes || before[1] < r->bytes)
             r->failed |= 4;
     } else if (r->busy_before || r->busy_after ||
@@ -5221,6 +5370,7 @@ __attribute__((cold)) static void imem_branch_trial(struct imem_branch_run *r, u
     }
     r->final_mem = sp_registers[MEM_ADDR];
     r->final_dram = sp_registers[DRAM_ADDR];
+
     const uint32_t *expected = max_imem_source + (dma ? MAX_IMEM_SPAN - PROGRESS_WIDTH : 0) / 4;
     if (dma && (r->final_mem != 0x1000 || r->final_dram != source + MAX_IMEM_SPAN))
         r->failed |= 8;
@@ -5230,6 +5380,7 @@ __attribute__((cold)) static void imem_branch_trial(struct imem_branch_run *r, u
     sp_registers[STATUS] = SP_ACK_IRQ;
     sync_access();
     r->ack = *mi_irq;
+
     if (r->ack & 1u)
         r->failed |= 8;
 }
@@ -5253,6 +5404,7 @@ __attribute__((cold)) void accu_rsp_imem_branch(struct accu_result *result)
         return;
     }
     accu_on_cleanup(accu_wrapping_imem_restore);
+
     const unsigned regs[] = {8, 9, 10, 11, 12, 13, 15};
     _Static_assert(sizeof regs / sizeof *regs <= REGISTER_COUNT, "RSP register backup capacity");
     if (!save_wrapping_imem(regs, sizeof regs / sizeof *regs, 0, 0x100, 7)) {
@@ -5317,6 +5469,7 @@ __attribute__((cold)) void accu_rsp_imem_branch(struct accu_result *result)
                     failed |= 1u << 27;
             }
         }
+
     accu_exact_scored(result, failed, UINT32_C(0x0f000000));
 }
 
@@ -5401,6 +5554,7 @@ static bool imem_visibility_run(unsigned arm, uint32_t source)
     for (unsigned i = 0; i < count; ++i)
         sp_dmem[VIS_CONFIG / 4 + 2 + i * 6] = arm == 1 ? source + rows[i] * VIS_STRIDE + VIS_WIDTH / 2 : 1;
     sp_dmem[VIS_CONFIG / 4 + 2 + count * 6] = 0;
+
     for (unsigned i = 0; i < count * 6; ++i)
         sp_dmem[i] = 0;
     if (!run_rsp(PROGRAM_OFFSET, SP_CLEAR_BREAK_IRQ) || !wait_for_dma())
@@ -5421,6 +5575,7 @@ __attribute__((cold)) void accu_rsp_imem_visibility(struct accu_result *r)
     uint32_t *const ram = progress_source;
     const uint32_t source = (uintptr_t)ram & 0x007fffffu;
     const unsigned regs[] = {6, 7, 8, 9, 10, 29, 31};
+
     const unsigned words = accu_rsp_imem_visibility_end - accu_rsp_imem_visibility_begin;
     const unsigned local = (VIS_LOCAL & 0xfff) / 4;
     _Static_assert(VIS_SPAN <= sizeof progress_source &&
@@ -5430,6 +5585,7 @@ __attribute__((cold)) void accu_rsp_imem_visibility(struct accu_result *r)
     for (unsigned i = 0; i < 1024; ++i)
         saved_dma_bank[i] = sp_imem[i];
     restore.dma_bank = sp_imem;
+
     for (unsigned i = 0; i < WITNESS_WORDS; ++i)
         saved_witness[i] = sp_dmem[i];
     restore.have_witness = true;
@@ -5440,6 +5596,7 @@ __attribute__((cold)) void accu_rsp_imem_visibility(struct accu_result *r)
     write_program(accu_rsp_imem_visibility_begin, words);
     for (unsigned row = 0; row < VIS_ROWS; ++row) {
         uint32_t *payload = ram + row * VIS_STRIDE / 4;
+
         for (unsigned i = 0; i < VIS_WIDTH / 4; ++i)
             payload[i] = 0;
         /* The driver itself is identical in every wrapping IMEM row. */
@@ -5454,6 +5611,7 @@ __attribute__((cold)) void accu_rsp_imem_visibility(struct accu_result *r)
             t->failed |= 1;
             break;
         }
+
         unsigned count = arm == 1 ? VIS_SAMPLES : 1;
         for (unsigned i = 0; i < count; ++i) {
             const struct imem_visibility_sample *s = &t->samples[arm][i];
@@ -5481,6 +5639,7 @@ __attribute__((cold)) void accu_rsp_imem_visibility(struct accu_result *r)
     t->len = sp_registers[READ_LEN];
     t->pc = *sp_pc;
     t->status = sp_registers[STATUS];
+
     if (t->mem != VIS_LOCAL || t->dram != source + VIS_SPAN ||
         t->len != ((PROGRESS_SKIP << 20) | 0xff8u) || (t->status & (SP_HALT | SP_BROKE | SP_DMA_FLAGS)) != (SP_HALT | SP_BROKE) ||
         t->pc != PROGRAM_OFFSET + words * 4 || (*mi_irq & 1u))
@@ -5522,6 +5681,7 @@ bool accu_dmem_bw_prepare(struct dmem_bw_geometry *g)
         0, 13,
     };
     save_dma_addresses();
+
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
         saved_dma_bank[i] = sp_dmem[i];
     restore.dma_bank = sp_dmem;
@@ -5533,6 +5693,7 @@ bool accu_dmem_bw_prepare(struct dmem_bw_geometry *g)
     for (unsigned row = 0; row < PROGRESS_ROWS; ++row)
         for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
             ram[row * PROGRESS_STRIDE / 4 + i] = stride_tag(row * PROGRESS_WIDTH / 4 + i);
+
     data_cache_hit_writeback(ram, PROGRESS_SPAN);
     *g = (struct dmem_bw_geometry){source, PROGRESS_SPAN, PROGRESS_WIDTH, PROGRESS_STRIDE,
                                    PROGRESS_ROWS, PROGRAM_OFFSET + sizeof code};
@@ -5565,6 +5726,7 @@ bool accu_dmem_bw_finish(const struct dmem_bw_geometry *g, bool running)
     for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i) {
         uint32_t expected = running ? stride_tag((PROGRESS_ROWS - 1) * PROGRESS_WIDTH / 4 + i) :
                                       progress_guard;
+
         if (sp_dmem[i] != expected)
             return false;
     }
@@ -5601,6 +5763,7 @@ __attribute__((cold)) bool accu_dmem_bw_max_stage(struct dmem_bw_geometry *g, ui
     for (unsigned row = 0; row < MAX_IMEM_ROWS; ++row)
         for (unsigned i = 0; i < PROGRESS_WIDTH / 4; ++i)
             ram[row * PROGRESS_STRIDE / 4 + i] = stride_tag(row * PROGRESS_WIDTH / 4 + i);
+
     data_cache_hit_writeback(ram, MAX_IMEM_SPAN);
     *g = (struct dmem_bw_geometry){source, MAX_IMEM_SPAN, PROGRESS_WIDTH, PROGRESS_STRIDE,
                                    MAX_IMEM_ROWS, PROGRAM_OFFSET + sizeof code};
@@ -5629,6 +5792,7 @@ __attribute__((cold)) bool accu_dmem_bw_match_stage(struct dmem_bw_geometry *g, 
         0x3c080000u | (desc >> 16), ACTIVE_ORI(8, 8, desc & 0xffffu), ACTIVE_MTC0(8, READ_LEN),
         ACTIVE_MFC0(8, SP_DMA_BUSY_REG), 0x1500fffeu, 0, 13,
     };
+
     if (save && !save_dmem_bw_program(sizeof code / sizeof *code))
         return false;
     write_program(code, sizeof code / sizeof *code);
@@ -5692,6 +5856,7 @@ static void imem_address_alignment(struct accu_result *result, unsigned mem_low,
         accu_exact(result, 1, 0);
         return;
     }
+
     for (unsigned i = 0; i < total_words; ++i) {
         bool payload = i >= GUARD_WORDS && i < GUARD_WORDS + PAYLOAD_WORDS;
         source[i] = payload ? expected[i] : ~expected[i];
@@ -5718,6 +5883,7 @@ static void imem_address_alignment(struct accu_result *result, unsigned mem_low,
     failed |= (uint32_t)(sp_registers[READ_LEN] != 0xff8u ||
                          (*sp_pc & 0xffcu) != PROGRAM_OFFSET + 4u * code_words || (*mi_irq & 1u)) << 9;
     failed |= (uint32_t)!restore_registers() << 10;
+
     accu_exact(result, failed, 0);
 }
 
@@ -5726,6 +5892,9 @@ static void imem_align_local(struct accu_result *r) { imem_address_alignment(r, 
 static void imem_align_dram(struct accu_result *r) { imem_address_alignment(r, 0, 4); }
 static void imem_align_both(struct accu_result *r) { imem_address_alignment(r, 5, 4); }
 
+/* A row transfer advances through SP memory and RDRAM at different rates. The
+ * skip belongs to the RDRAM side, so verify the boundary between rows as well as
+ * their contents. */
 static void rsp_stride(struct accu_result *result, bool outbound, unsigned width, unsigned rows, unsigned skip)
 {
     if (!claim_rsp(result, &restore.state))
@@ -5735,6 +5904,7 @@ static void rsp_stride(struct accu_result *result, bool outbound, unsigned width
     const unsigned transferred_words = width * rows / 4;
     const uint32_t descriptor = (skip << 20) | ((rows - 1) << 12) | (width - 1);
     const uint32_t residual = ((skip & ~7u) << 20) | 0xff8u;
+
     const uint32_t guard = 0xae814acdu;
     const uint32_t dram = scratch_address();
     volatile uint32_t *const ram = scratch_uncached(dram);
@@ -5747,6 +5917,7 @@ static void rsp_stride(struct accu_result *result, bool outbound, unsigned width
         outbound ? 0x40881800u : 0x40881000u,
         0, 13,
     };
+
     const unsigned words = sizeof code / sizeof *code;
     save_dma_addresses();
     save_data(local, transferred_words + 2);
@@ -5756,6 +5927,7 @@ static void rsp_stride(struct accu_result *result, bool outbound, unsigned width
     }
     for (unsigned i = 0; i < transferred_words + 2; ++i)
         local[i] = outbound && i < transferred_words ? stride_tag(i) : guard;
+
     for (unsigned i = 0; i < span / 4 + 2; ++i)
         ram[i] = guard;
     if (!outbound) {
@@ -5768,6 +5940,7 @@ static void rsp_stride(struct accu_result *result, bool outbound, unsigned width
         accu_exact(result, 2, 0);
         return;
     }
+
     uint32_t failed = 0;
     for (unsigned i = 0; i < transferred_words; ++i)
         failed |= (uint32_t)(local[i] != stride_tag(i)) << 2;
@@ -5785,6 +5958,7 @@ static void rsp_stride(struct accu_result *result, bool outbound, unsigned width
     failed |= (uint32_t)((*sp_pc & 0xffcu) != PROGRAM_OFFSET + 4u * words) << 8;
     failed |= (*mi_irq & 1u) << 9;
     failed |= (uint32_t)!restore_registers() << 10;
+
     accu_exact(result, failed, 0);
 }
 
@@ -6001,6 +6175,7 @@ __attribute__((cold)) bool accu_rsp_dma_work_prepare(const uint32_t *code, unsig
     restore.dma_bank = sp_dmem;
     if (words > PROGRAM_WORDS || !save_registers(regs, sizeof regs / sizeof *regs, words))
         return false;
+
     for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
         restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
     write_program(code, words);
@@ -6025,6 +6200,7 @@ __attribute__((cold)) uint32_t *accu_si_sp_prepare(bool imem)
         return NULL;
     save_dma_addresses();
     restore.dma_bank = imem ? sp_imem : sp_dmem;
+
     for (unsigned i = 0; i < sizeof saved_dma_bank / sizeof *saved_dma_bank; ++i)
         saved_dma_bank[i] = restore.dma_bank[i];
     if (!save_registers(regs, sizeof regs / sizeof *regs, words))
@@ -6035,6 +6211,7 @@ __attribute__((cold)) uint32_t *accu_si_sp_prepare(bool imem)
         for (unsigned i = 0; i < sizeof regs / sizeof *regs; ++i)
             restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
     write_program(accu_si_sp_code, words);
+
     if (!imem) {
         const uint32_t load = 0x8c020000u | SI_SP_GATE;
         sp_imem[PROGRAM_OFFSET / 4 + (accu_si_sp_early - accu_si_sp_code)] = load;
@@ -6075,6 +6252,7 @@ __attribute__((cold)) bool accu_imem_short_write_prepare(struct imem_short_write
     _Static_assert(DESTINATION_OFFSET % 8 == 0 && DESTINATION_OFFSET - 8 >= PROGRESS_WIDTH &&
                    DESTINATION_OFFSET + 16 <= PROGRESS_STRIDE, "Guarded write fits in the first source gap");
     const unsigned regs[] = {8, 9, 10};
+
     if (words > PROGRAM_WORDS || !acquire_max_imem_source() ||
         !save_wrapping_imem(regs, sizeof regs / sizeof *regs, words, 0, ISW_MAILBOX_BYTES / 4))
         return false;
@@ -6109,6 +6287,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
                       m->dmem[0], m->backing_after_cache);
         }
         line(chunk, "ACCU64/1 SPCACHE %u refill %08" PRIx32 "\n", id, cache->refilled);
+
         if (id == RSP_CACHE_WRITEBACK_TAG) {
             line(chunk, "ACCU64/1 SPCACHE %u tag %08" PRIx32 " %08" PRIx32 "\n",
                       id, cache->tag_before, cache->tag_after);
@@ -6120,6 +6299,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
                       id, cache->conflict.external, cache->conflict.cached,
                       cache->conflict.replacement, cache->conflict.backing);
     }
+
     const struct rsp_active_trace *active = accu_rsp_active_trace(id);
     if (active) {
         const char *status = !active->qualifying ? "unobserved" :
@@ -6131,6 +6311,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
                   " %u %u %u %" PRIu32 "\n",
                   id, active->prior_dram, active->rsp_staged_dram, active->base_reads,
                   active->progress_reads, active->page_reads, active->readback_count);
+
         for (unsigned j = 0; j < RSP_ACTIVE_SAMPLES; ++j) {
             const struct rsp_active_sample *s = &active->samples[j];
             if (s->busy_before == 1 && s->busy_after == 1)
@@ -6157,6 +6338,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
             }
         }
     }
+
     const struct cpu_rsp_beam_trace *beam = accu_cpu_rsp_beam_trace(id);
     if (beam) {
         line(chunk, "ACCU64/1 CPUBEAM %u %u %06" PRIx32 "\n", id, beam->line, beam->source);
@@ -6174,6 +6356,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
             }
         }
     }
+
     const struct rsp_irq_trace *irq = accu_rsp_irq_trace(id);
     if (irq) {
         line(chunk, "ACCU64/1 SPIRQ %u %" PRIu32 " %" PRIu32 "\n",
@@ -6183,6 +6366,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
             line(chunk, "ACCU64/1 SPIRQROW %u %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 "\n",
                       id, j, s->count_before, s->count_after, s->mi, s->status);
         }
+
         if (id >= RSP_IRQ_NO_DP) {
             const struct rsp_irq_sample *s = &irq->staged;
             line(chunk, "ACCU64/1 SPIRQSTAGE %u %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 " %u\n",
@@ -6196,6 +6380,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
             }
         }
     }
+
     const struct rsp_progress_trace *trace = accu_rsp_progress_trace(id);
     if (!trace)
         return;
@@ -6206,6 +6391,7 @@ void accu_rsp_report(unsigned id, const struct accu_result *r, struct text_chunk
                   id, j, trace->source, s->count_before, s->count_after,
                   s->status_before, s->dram_before, s->mem, s->dram_after, s->status_after);
     }
+
     if (trace->have_marker)
         line(chunk, "ACCU64/1 SPDMARK %u %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
                   id, trace->marker_status_before, trace->marker, trace->marker_status_after);

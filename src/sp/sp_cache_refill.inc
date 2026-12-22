@@ -131,6 +131,7 @@ static inline __attribute__((always_inline)) bool park_video(void)
     vi[10] = 0x03ff0000;
     vi[0] = 0x13016;
     fence();
+
     const uint32_t start = TICKS_READ();
     unsigned previous = vi[4] & 0x3fe, wraps = 0;
     do {
@@ -154,6 +155,7 @@ static void prepare(volatile uint32_t *source, unsigned mode, volatile struct tr
     data_cache_hit_writeback_invalidate(arena, sizeof arena);
     backing[-1] = backing[WORDS] = other_ram[-1] = other_ram[WORDS] =
         alias_ram[-1] = alias_ram[WORDS] = GUARD;
+
     for (unsigned i = 0; i < WORDS; ++i) {
         backing[i] = OLD + i;
         other_ram[i] = OTHER_OLD + i;
@@ -163,6 +165,7 @@ static void prepare(volatile uint32_t *source, unsigned mode, volatile struct tr
     dmem[LOCAL / 4 - 1] = dmem[LOCAL / 4 + WORDS] = GUARD;
     fence();
     volatile uint32_t *const victim = mode & PRIME_OTHER ? other : source;
+
     const uint32_t new_word = mode & PRIME_OTHER ? OTHER_NEW : NEW;
     if (mode & WRITE_DIRTY)
         for (unsigned i = 0; i < VICTIM_WORDS; ++i)
@@ -180,6 +183,7 @@ static void prepare(volatile uint32_t *source, unsigned mode, volatile struct tr
 static void prepare(volatile uint32_t *source, unsigned mode, volatile struct trial *row)
 {
     volatile uint32_t *const backing = UncachedAddr(source);
+
     volatile uint32_t *const alias = source + INDEX_PERIOD / 4;
     volatile uint32_t *const alias_ram = UncachedAddr(alias);
     volatile uint32_t *const shadow_ram = alias_ram + CONTROL_OFFSET / 4;
@@ -194,6 +198,7 @@ static void prepare(volatile uint32_t *source, unsigned mode, volatile struct tr
     }
     dmem[LOCAL / 4 - 1] = dmem[LOCAL / 4 + WORDS] = GUARD;
     fence();
+
     for (unsigned i = 0; i < WORDS; ++i)
         source[i] = NEW + i;
     if (mode == PUBLISHED)
@@ -216,6 +221,8 @@ static inline uint32_t observation_timeout(void)
     return ticks;
 }
 
+/* After the CPU refill, reconstruct when the RSP reported issue, drain and
+ * interrupt. Any of these events may already have happened by the first poll. */
 static bool observe(volatile struct trial *row, uint32_t timeout)
 {
     uint32_t issue_below = row->cpu.release.lo;
@@ -225,11 +232,16 @@ static bool observe(volatile struct trial *row, uint32_t timeout)
         const uint32_t lo = TICKS_READ();
         const uint32_t status = sp[STATUS_REG];
         const uint32_t raw = *mi;
+
         const uint32_t hi = TICKS_READ();
         if (first) {
             row->first_status = status;
             first = false;
         }
+
+        /* For each event keep the start of the last negative poll and the end of
+         * the first positive one. Use release as the lower bound if there was no
+         * negative poll. */
         if (!row->issue_signal.hi) {
             if (status & ISSUED)
                 row->issue_signal = (struct bracket){issue_below, hi};
@@ -242,6 +254,7 @@ static bool observe(volatile struct trial *row, uint32_t timeout)
             else
                 drain_below = lo;
         }
+
         if (raw & MI_SP) {
             row->raw_sp = (struct bracket){irq_below, hi};
             row->terminal_status = sp[STATUS_REG];
@@ -329,6 +342,7 @@ static void run_trial(volatile uint32_t *source, volatile struct trial *row)
     }
     row->guard_errors += (backing[-1] != GUARD) + (backing[WORDS] != GUARD) +
                          (dmem[LOCAL / 4 - 1] != GUARD) + (dmem[LOCAL / 4 + WORDS] != GUARD);
+
     if (row->guard_errors || !quiet())
         row->errors = 4;
 }
@@ -342,6 +356,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+
     if (get_memory_size() != 0x800000u) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
@@ -352,6 +367,7 @@ static void test(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
+
     memset(&packet, 0, sizeof packet);
     /* Put the source one aligned page into the arena to leave a leading guard. */
     volatile uint32_t *const source = arena + INDEX_PERIOD / 4;
@@ -406,6 +422,7 @@ static void test(struct accu_result *result)
         vi[9] = 0;
         vi[0] = 0;
         fence();
+
         for (unsigned i = 0; i < refill_program_end - refill_program; ++i)
             imem[i] = refill_program[i];
 #ifdef ACCU64_REFILL_APERTURE
@@ -434,6 +451,7 @@ static void test(struct accu_result *result)
             }
 #elif defined(ACCU64_REFILL_VICTIMS)
         unsigned next = 0;
+
         for (unsigned visit = 0; visit < VISITS && !out->errors; ++visit)
             for (unsigned p = 0; p < PHASES && !out->errors; ++p)
                 for (unsigned m = 0; m < VICTIM_MODES && !out->errors; ++m) {
@@ -479,6 +497,7 @@ static void test(struct accu_result *result)
     fence();
     out->ready = 1;
     fence();
+
     accu_probe_capture(PROBE_ID, &packet, sizeof packet);
     accu_exact(result, out->errors, 0);
 }

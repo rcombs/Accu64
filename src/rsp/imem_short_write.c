@@ -108,6 +108,7 @@ static void setup(const struct imem_short_write_geometry *g, volatile uint32_t *
     dmem[0xfc0 / 4] = 0;
     dmem[ISW_REPLACEMENT / 4] = patterns[arm][0];
     dmem[ISW_REPLACEMENT / 4 + 1] = patterns[arm][1];
+
     for (unsigned i = ISW_BEFORE / 4; i < ISW_MAILBOX_BYTES / 4; ++i)
         dmem[i] = UINT32_MAX;
     out[-2] = guard[0];
@@ -120,6 +121,8 @@ static void setup(const struct imem_short_write_geometry *g, volatile uint32_t *
     dma_barrier();
 }
 
+/* Watch the short DMEM write behind the IMEM transfer. Its completion exposes
+ * whether the second request survived the queue transition. */
 static void observe_transfer(struct trial *t, const struct imem_short_write_geometry *g,
                              volatile const uint32_t *output, uint32_t origin, uint32_t budget,
                              const uint32_t row_start[ROWS])
@@ -131,6 +134,7 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
     const uint32_t source = g->source, end = g->end, destination = g->destination;
     do {
         const uint32_t lo = TICKS_READ() - origin;
+
         const uint32_t status = *sp_status;
         const uint32_t dram = regs[1];
         const bool primary = (status & DMA_FLAGS) == DMA_FLAGS && dram >= source && dram <= end;
@@ -162,6 +166,7 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
             }
         }
         early_mi |= mi;
+
         const uint32_t hi = TICKS_READ() - origin;
 
         if (status & SP_STATUS_DMA_BUSY) {
@@ -178,6 +183,7 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
         } else if (!t->full.hi) {
             last_not_full = lo;
         }
+
         const bool short_cursor = t->full.hi && (dram == destination || dram == destination + 8);
         if (short_cursor && !t->successor.hi && !(status & SP_STATUS_DMA_FULL)) {
             t->successor = (struct bracket){last_primary, hi};
@@ -201,6 +207,7 @@ static void observe_transfer(struct trial *t, const struct imem_short_write_geom
         } else if (!t->complete.hi) {
             partial = lo;
         }
+
         if (short_cursor && dram == destination + 8 && !(status & DMA_FLAGS)) {
             if (!t->drain.hi)
                 t->drain = (struct bracket){last_active, hi};
@@ -222,6 +229,7 @@ static bool align_refresh(struct phase_run *p, uint32_t bank, unsigned offset)
     uint32_t previous = p->initial_ri, previous_lo = start;
     do {
         const uint32_t lo = TICKS_READ();
+
         const uint32_t current = refresh_read(RI_REFRESH);
         if ((current ^ p->initial_ri) & ~RI_BANK)
             return false;
@@ -251,6 +259,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     for (unsigned i = 0; i < ROWS; ++i)
         row_start[i] = g->source + rows[i] * STRIDE;
     setup(g, out, arm);
+
     if (phase && !align_refresh(phase, bank, offset)) {
         t->failed = REFRESH;
         return false;
@@ -262,6 +271,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     dma_barrier();
     t->launch.hi = TICKS_READ() - origin;
     observe_transfer(t, g, out, origin, budget, row_start);
+
     if (phase)
         phase->origin = origin;
 
@@ -274,6 +284,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     if (!t->drain.hi || t->mem != 8 || t->dram != g->destination + 8 ||
         t->length[0] != 0xff8 || t->length[1] != 0xff8 || (t->status & 15u))
         t->failed |= TERMINAL;
+
     if (!t->drain.hi || (t->status & DMA_FLAGS))
         return false;
 
@@ -300,6 +311,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     for (unsigned i = 0; i < 2; ++i)
         if (t->first_word[i] != sentinel[i] && t->first_word[i] != patterns[arm][i])
             t->failed |= DATA;
+
     if (memcmp(t->word, patterns[arm], sizeof t->word) ||
         memcmp(t->complete_word, patterns[arm], sizeof t->complete_word) ||
         memcmp(t->guards, guard, sizeof guard) ||
@@ -317,6 +329,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     do {
         const uint32_t lo = TICKS_READ() - origin;
         t->irq_mi = *mi_interrupt;
+
         if (t->irq_mi & SP_IRQ) {
             t->irq = (struct bracket){last, TICKS_READ() - origin};
             break;
@@ -328,6 +341,7 @@ __attribute__((noinline, noclone)) static bool measure(struct trial *t,
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     dma_barrier();
     t->ack_mi = *mi_interrupt;
+
     if (((t->early_mi | t->drain_mi | t->ack_mi) & SP_IRQ) || !t->irq.hi || (t->irq_status & 15u) != 3u ||
         t->irq_pc != RSP_STARTUP_IMEM + 4 * (accu_imem_short_write_end - accu_imem_short_write_begin))
         t->failed |= IRQ;
@@ -346,6 +360,7 @@ __attribute__((cold)) static bool prepare(struct accu_result *result, struct ime
     if (!accu_overlap_sp_claim(result))
         return false;
     accu_on_cleanup(accu_wrapping_imem_restore);
+
     if (!accu_imem_short_write_prepare(g, accu_imem_short_write_begin,
                                       accu_imem_short_write_end - accu_imem_short_write_begin)) {
         accu_skip(result, SETUP << 1);
@@ -364,6 +379,7 @@ __attribute__((cold, noinline, noclone)) static void run_case(struct accu_result
     }
     if (!prepare(result, &g))
         return;
+
     if (phase_test) {
         phases->g = g;
         for (unsigned i = 0; i < sizeof vi_registers / sizeof *vi_registers; ++i)
@@ -394,6 +410,7 @@ finish:
     if (phase_test) {
         if (phases->vi_before[0])
             failed |= 1u << 16;
+
         for (unsigned i = 0; i < sizeof vi_registers / sizeof *vi_registers; ++i) {
             phases->vi_after[i] = refresh_read(vi_registers[i]);
             if (phases->vi_after[i] != phases->vi_before[i])
@@ -426,6 +443,7 @@ __attribute__((cold)) static void emit_trial(const struct trial *t, const char *
         offsetof(struct trial, drain), offsetof(struct trial, request),
         offsetof(struct trial, irq), offsetof(struct trial, short_busy),
     };
+
     for (unsigned i = 0; i < sizeof edges / sizeof *edges; ++i) {
         const struct bracket *e = (const void *)((const char *)t + edges[i]);
         emit(chunk, "ACCU64/1 %sEDGE %u %u %u %u %u\n", tag, n, arm, i, e->lo, e->hi);
@@ -445,6 +463,7 @@ __attribute__((cold)) static void emit_trial(const struct trial *t, const char *
     emit(chunk, "ACCU64/1 %sEND %u %u %03x %04x %06x %08x %08x %02x %02x %03x %03x %02x %02x\n",
          tag, n, arm, t->status, t->mem, t->dram, t->length[0], t->length[1], t->early_mi, t->drain_mi,
          t->irq_status, t->irq_pc, t->irq_mi, t->ack_mi);
+
     if (t->drain.hi && t->visible.hi && t->irq.hi)
         emit(chunk, "ACCU64/1 %sDELTA %u %u %+d %+d %+d %+d\n", tag, n, arm,
              (int32_t)(t->visible.lo - t->drain.hi), (int32_t)(t->visible.hi - t->drain.lo),
@@ -461,6 +480,7 @@ __attribute__((cold)) void accu_imem_short_write_emit(unsigned id, struct text_c
                 if (trace.trial[n][arm].launch.hi)
                     emit_trial(&trace.trial[n][arm], "IMEMSW", n, arm, chunk, emit);
     }
+
     if (id != SP_IMEM_REFRESH_ID || !phases->attempts)
         return;
     emit(chunk, "ACCU64/1 IMEMRFENV %u %06x %06x %06x %04x\n", id,

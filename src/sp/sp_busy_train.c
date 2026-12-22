@@ -153,6 +153,7 @@ static void seed(void)
     WORK.seeded = 1;
     *cpu_backing = CPU_WORD;
     src[-1] = src[LENGTH / 4] = GUARD;
+
     for (unsigned i = 0; i < LENGTH / 4; ++i)
         src[i] = pattern(i);
     if (PACKET.magic == ROW_MAGIC)
@@ -187,6 +188,7 @@ static bool prepare(const struct row *r)
     sp[1] = SOURCE;
     dmem[(PCR_RSP_SAVED + 16) / 4] = SOURCE;
     dmem[PCR_RSP_POLL_COUNT / 4] = GUARD;
+
     for (unsigned i = 0; i < 3; ++i)
         dmem[SBT_RSP_RESULT / 4 + i] = GUARD;
     volatile uint32_t *const local = dmem + PCR_LOCAL / 4;
@@ -237,6 +239,7 @@ static bool payload(struct row *r)
         good &= src[i] == pattern(i) && word == (i < r->length / 4 ? pattern(i) : OLD);
         hash = (hash ^ word) * 16777619u;
     }
+
     if (PACKET.magic == ROW_MAGIC)
         for (unsigned i = 1; i < PRIME_LOCATIONS; ++i)
             good &= *prime_word(prime_addresses[i]) == pattern(0);
@@ -261,6 +264,7 @@ static void measure(struct row *r, struct prime_trace *prime)
     r->sampler = ((unsigned (*)(struct clock_trace *, void *, volatile uint32_t *, uint32_t))(uintptr_t)CODE)(
         &WORK.clock, CODE, prime ? prime_word(prime->address) : src, pattern(0));
     r->clock = WORK.clock;
+
     if (prime)
         prime->stamp = WORK.prime;
     if (r->sampler) {
@@ -293,6 +297,7 @@ static void measure(struct row *r, struct prime_trace *prime)
         r->failed |= BAD_STATE;
     if (!payload(r) || c->cpu != CPU_WORD || c->prime != pattern(0))
         r->failed |= BAD_DATA;
+
     if ((c->bank_before & RI_BANK) || !(c->bank_after & RI_BANK) || c->edge.hi - c->edge.lo >= 128 ||
         c->release.lo - c->edge.hi - SBT_RELEASE_AGE >= 8 || c->release.hi - c->release.lo >= 64 ||
         !c->negative.hi || c->positive.hi - c->release.lo >= SBT_DONE_AGE)
@@ -303,6 +308,7 @@ static void measure(struct row *r, struct prime_trace *prime)
         r->failed |= BAD_PHASE;
     if (r->observer != ANCHOR) {
         const unsigned word = (r->length ? r->length : LENGTH) / 4 - 1;
+
         if ((preceding(r->schedule) && r->first > 1) || (r->schedule == TWICE && r->second > 1) ||
             (r->observer == BUSY ? r->sample > 1 : r->sample != OLD && r->sample != pattern(word)) ||
             r->polls != GUARD)
@@ -330,6 +336,7 @@ static void score_pair(const struct row *control, struct row *probe, int32_t mar
             probe->failed |= BAD_PHASE;
         return;
     }
+
     const int32_t alo = control->clock.negative.lo - control->clock.release.hi;
     const int32_t ahi = control->clock.positive.hi - control->clock.release.lo;
     const int32_t blo = probe->clock.negative.lo - probe->clock.release.hi;
@@ -376,6 +383,7 @@ static void score(struct accu_result *result)
                 (r->schedule == TWICE && (r->second != 1 || r->first != 0)))
                 r->failed |= BAD_GRADE;
         }
+
         if (r->length == LENGTH) {
             for (unsigned j = 0; j < sizeof matched_cuts; ++j) {
                 if (r->cut != matched_cuts[j])
@@ -394,6 +402,7 @@ static void score(struct accu_result *result)
             }
         }
         PACKET.flags |= r->failed;
+
         accu_timing_check(result, c->load.hi - c->load.lo, 2, 2);
     }
     for (unsigned j = 0; j < sizeof matched_cuts; ++j) {
@@ -446,6 +455,7 @@ static void plan_row_prime(void)
     for (unsigned i = 0; i < sizeof row_prefix_cuts; ++i)
         for (unsigned observer = BUSY; observer <= TAIL; ++observer)
             append_prime_group(LENGTH, row_prefix_cuts[i], BEFORE_5, observer);
+
     for (unsigned i = 0; i < sizeof row_short_cuts; ++i)
         for (unsigned observer = BUSY; observer <= TAIL; ++observer)
             append_prime_group(64, row_short_cuts[i], SINGLE, observer);
@@ -467,6 +477,9 @@ static bool same_prime_opening(const struct row *a, const struct prime_trace *x,
            b->clock.release.lo - y->stamp.lo <= a->clock.release.hi - x->stamp.lo;
 }
 
+/* The reads in the polling train consume time themselves. Preserve the position
+ * at which BUSY changed instead of treating the last read as the completion
+ * instant. */
 static void score_row_observation(struct accu_result *result, struct row *r, const struct prime_trace *prime)
 {
     /* These cuts describe observed BUSY and DMEM publication separately.
@@ -482,6 +495,7 @@ static void score_row_observation(struct accu_result *result, struct row *r, con
         const int32_t irq = r->length ? source ? 85 : 91 : 69;
         if (r->polls != polls || r->sample != GUARD)
             r->failed |= BAD_GRADE;
+
         accu_timing_overlaps(lo, hi, irq, irq + 10);
         return;
     }
@@ -500,6 +514,7 @@ static void score_row_observation(struct accu_result *result, struct row *r, con
         busy = r->cut < (source ? 22 : neighbor_store ? 29 : 27);
         visible = source ? r->cut >= 24 : !neighbor_store && r->cut >= 29;
     }
+
     const uint32_t expected = r->observer == BUSY ? busy : visible ? pattern(r->length / 4 - 1) : OLD;
     if (r->sample != expected)
         r->failed |= BAD_GRADE;
@@ -515,6 +530,7 @@ static void score_row_prime(struct accu_result *result)
         const unsigned location = forward % PRIME_LOCATIONS;
         const unsigned reference = r->visit ? i + location : i - location;
         const struct prime_trace *const prime = &PRIMES_RAW[i];
+
         const bool write = prime->operation == PRIME_WRITE;
         if (!same_prime_opening(r, prime, &PACKET.rows[reference], &PRIMES_RAW[reference]))
             r->failed |= BAD_PHASE;
@@ -536,6 +552,7 @@ static void plan(void)
         for (unsigned schedule = SINGLE; schedule <= (cut >= 13 ? TWICE : BEFORE_6); ++schedule)
             for (unsigned observer = BUSY; observer <= TAIL; ++observer)
                 append(LENGTH, cut, schedule, observer);
+
         if ((cut >= 13 && cut <= 18) || cut == 24 || cut == 26)
             for (unsigned schedule = DEPENDENT; schedule <= READY; ++schedule)
                 for (unsigned observer = BUSY; observer <= TAIL; ++observer)
@@ -545,6 +562,7 @@ static void plan(void)
         for (unsigned schedule = SINGLE; schedule <= BEFORE_5; schedule += BEFORE_5)
             for (unsigned observer = BUSY; observer <= TAIL; ++observer)
                 append(64, short_cuts[i], schedule, observer);
+
     for (unsigned i = 0; i < sizeof dry_cuts; ++i)
         for (unsigned observer = BUSY; observer <= TAIL; ++observer)
             append(0, dry_cuts[i], TWICE, observer);
@@ -562,6 +580,7 @@ static void capture(struct accu_result *result)
     if (PACKET.flags && result->kind != ACCU_FAULT)
         accu_exact(result, PACKET.flags, 0);
     size_t size = offsetof(struct packet, rows) + PACKET.count * sizeof(struct row);
+
     const bool row_prime = PACKET.magic == ROW_MAGIC;
     if (row_prime) {
         const size_t extra = PACKET.count * sizeof(struct prime_trace);
@@ -587,6 +606,7 @@ static void run_scope(struct accu_result *result, bool row_prime)
     accu_after_cleanup(capture);
     WORK.seeded = 0;
     WORK.claimed = 0;
+
     if (!(ri[4] & RI_ENABLE) || accu_refresh_devices_busy()) {
         PACKET.flags = BAD_SETUP;
         return;
@@ -597,6 +617,7 @@ static void run_scope(struct accu_result *result, bool row_prime)
     WORK.vi_control = vi[0];
     WORK.h_start = vi[9];
     WORK.v_start = vi[10];
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     WORK.claimed = 1;
@@ -615,6 +636,7 @@ static void run_scope(struct accu_result *result, bool row_prime)
     dpc[0] = COMMAND;
     dpc[1] = COMMAND;
     dma_barrier();
+
     const uint32_t start = TICKS_READ();
     while (!parked() && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
     if (!parked() || PACKET.vi_control || PACKET.h_start) {
@@ -638,6 +660,7 @@ static void run_scope(struct accu_result *result, bool row_prime)
         if (r->failed & (BAD_SETUP | BAD_EDGE | BAD_TIMEOUT | BAD_STATE))
             break;
     }
+
     accu_exact(result, PACKET.flags, 0);
     if (!PACKET.flags && PACKET.count == PACKET.expected) {
         if (row_prime)

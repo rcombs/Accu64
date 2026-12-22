@@ -61,6 +61,7 @@ static void observe_graphics(struct observer *p)
             r->accepted.lo = before;
     }
     before = TICKS_READ() - p->start;
+
     if (!r->current.hi) {
         if (dpc[DPC_CURRENT] == r->end)
             r->current.hi = TICKS_READ() - p->start;
@@ -96,6 +97,7 @@ static bool wait_notice(struct observer *p, unsigned event, bool irq)
                          : event == GRAPHICS_SP ? r->release[1].lo : r->release[2].lo;
     while (!wanted->tick.hi) {
         const uint32_t lo = TICKS_READ() - p->start;
+
         if (lo >= limit)
             return false;
         const uint32_t mi = *mi_interrupt;
@@ -110,6 +112,7 @@ static bool wait_notice(struct observer *p, unsigned event, bool irq)
                 p->dp_clear = lo;
             }
         }
+
         if (event == PRIOR_DP && (mi & MI_DP)) {
             notify(p, wanted, last_clear, hi, mi, MI_DP);
         } else if (event != PRIOR_DP && event != LATER_DP) {
@@ -153,6 +156,8 @@ static bool dp_completed(const struct notice *e, uint32_t end)
            e->device.current == end && e->device.end == end && !(e->device.dpc & DPC_BUSY);
 }
 
+/* Follow SP and DP completion separately. Reaching BREAK stops the RSP, while
+ * work already submitted to the graphics pipeline can remain pending. */
 static bool trial(struct break_run *r, const struct dmem_bw_video *gfx, unsigned arm)
 {
     const bool drained = arm == DRAINED, irq = arm != IRQ_DISABLED;
@@ -177,6 +182,7 @@ static bool trial(struct break_run *r, const struct dmem_bw_video *gfx, unsigned
         return false;
     }
     graphics_inflight = false;
+
     if ((r->prior_at_launch.mi & IRQ_BITS) || !(r->prior_at_launch.dpc & DPC_FROZEN) ||
         r->prior_at_launch.end != prior + sizeof prior_command ||
         !dp_completed(&r->events[PRIOR_DP], prior + sizeof prior_command))
@@ -201,6 +207,7 @@ static bool trial(struct break_run *r, const struct dmem_bw_video *gfx, unsigned
         r->failed |= SETUP;
         return false;
     }
+
     if (!sp_completed(&r->events[GRAPHICS_SP], RSP_GFX_HALT, normal, true) ||
         accu_rsp_yield_segments() != RSP_GFX_SEGMENTS)
         r->failed |= EARLY_EVENTS;
@@ -215,6 +222,7 @@ static bool trial(struct break_run *r, const struct dmem_bw_video *gfx, unsigned
         r->failed |= SETUP;
         return false;
     }
+
     const struct notice *last = &r->events[AUDIO_BREAK], *dp = &r->events[LATER_DP];
     if (!sp_completed(last, RSP_AUDIO_HALT, SP_HALTED_BROKE | (irq ? SP_STATUS_INTERRUPT_ON_BREAK : 0), irq))
         r->failed |= AUDIO_EVENTS;
@@ -224,6 +232,7 @@ static bool trial(struct break_run *r, const struct dmem_bw_video *gfx, unsigned
                  : !(r->before_break.dpc & COMMAND_BUSY) || !(last->device.dpc & COMMAND_BUSY) ||
                    last->tick.hi >= dp->tick.lo))
         r->failed |= GRAPHICS_ORDER;
+
     if (!dp_completed(dp, gfx->end) || dp->device.start != gfx->start ||
         !accu_dmem_bw_dp_payload() || (*mi_interrupt & IRQ_BITS))
         r->failed |= FINAL_STATE;
@@ -262,6 +271,7 @@ void accu_rsp_graphics_break(struct accu_result *result)
         return;
     }
     accu_rsp_yield_loops(128);
+
     uint32_t failed = 0;
     for (unsigned rep = 0; rep < REPEATS; ++rep)
         for (unsigned i = 0; i < ARMS; ++i) {
@@ -274,6 +284,7 @@ void accu_rsp_graphics_break(struct accu_result *result)
         }
 done:
     data_cache_hit_writeback(graphics_break_runs, sizeof graphics_break_runs);
+
     accu_exact(result, failed, 0);
 }
 

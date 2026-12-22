@@ -106,6 +106,7 @@ static void guard_payload(struct row *r)
             expected = tag((SAR_PRIMARY_LOCAL + address - SAR_PRIMARY_RAM) / 4);
         if (address >= SAR_NEXT_RAM && address < SAR_NEXT_RAM + SAR_NEXT_BYTES)
             expected = tag((SAR_NEXT_LOCAL + address - SAR_NEXT_RAM) / 4);
+
         const uint32_t actual = ram[i];
         if (actual == tag(SAR_NEXT_LOCAL / 4))
             r->next_tag_addr = address;
@@ -117,6 +118,7 @@ static void guard_payload(struct row *r)
             ++r->ram_errors;
         }
     }
+
     for (unsigned i = 0; i < LOCAL_WORDS; ++i)
         r->local_errors += dmem[i] != tag(i);
     for (unsigned i = 0; i < NEXT_WORDS; ++i) {
@@ -151,6 +153,9 @@ static bool advances(const struct snapshot *previous, const struct snapshot *nex
     return next->dram > previous->dram && next->mem > previous->mem;
 }
 
+/* Compare the cursor with the active transfer when a new address is offered. An
+ * address intended for a later request must be distinguished from progress of the
+ * current one. */
 static void check_offer(struct row *r)
 {
     const bool compact = r->mode == SAR_COMPACT;
@@ -164,6 +169,7 @@ static void check_offer(struct row *r)
         (queued && !has_owner(&t->after, FIFO)) ||
         (!queued && (t->after.status & SP_STATUS_DMA_FULL)))
         r->flags |= BAD_OFFER;
+
     if (!primary_cursor(&t->before[0], drained) ||
         (!compact && (!primary_cursor(&t->before[1], drained) ||
                       !primary_cursor(&t->before[2], !queued))) ||
@@ -183,6 +189,7 @@ static void trial(struct row *r)
     r->ri_before = *ri;
     typedef void (*worker)(struct trace *);
     ((worker)SAR_CODE)(&SAR_WORK);
+
     const uint32_t start = TICKS_READ();
     uint32_t status;
     do {
@@ -200,6 +207,7 @@ static void trial(struct row *r)
     r->terminal[3] = sp[2];
     r->terminal[4] = sp[3];
     r->mi = *mi;
+
     if (((r->ri_before ^ r->ri_after) & ~RI_BANK) || !(r->ri_before & RI_ENABLE))
         r->flags |= BAD_SETUP;
     check_offer(r);
@@ -224,6 +232,7 @@ static void active_address(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     const uint32_t status = C0_STATUS();
+
     C0_WRITE_STATUS(status & ~1u);
     struct report *const p = &SAR_REPORT;
     *p = (struct report){
@@ -234,6 +243,7 @@ static void active_address(struct accu_result *result)
         .next_local = SAR_NEXT_LOCAL, .next_ram = SAR_NEXT_RAM, .next_bytes = SAR_NEXT_BYTES,
         .guard_lo = START_GUARD, .guard_hi = END_GUARD,
     };
+
     const size_t bytes = (uintptr_t)sar_end - (uintptr_t)sar_image;
     if (accu_refresh_devices_busy() || bytes > SAR_CODE_BYTES || !accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
@@ -243,6 +253,7 @@ static void active_address(struct accu_result *result)
     p->horizontal = vi[9];
     p->vertical = vi[10];
     p->initial_ri = *ri;
+
     if (p->control || p->horizontal || p->vertical != 0x03ff0000 || !(p->initial_ri & RI_ENABLE)) {
         p->flags = BAD_SETUP;
         goto finish;
@@ -256,6 +267,7 @@ static void active_address(struct accu_result *result)
         r->mode = visit ? MODES - 1 - j : j;
         trial(r);
         p->flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_DRAIN))
             break;
     }

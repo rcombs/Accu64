@@ -131,6 +131,8 @@ static bool ends_in_imem_write(unsigned arm)
     return arm == IMEM_W_ONE || arm == IMEM_W_PAIR || arm == PC_IMEM_W || arm == SETUP_W;
 }
 
+/* Check the IO_FULL observation against the actual access sequence. The last
+ * write can still be outstanding when the CPU samples SP status. */
 static uint32_t verify_trial(const struct sp_io_sample *sample, unsigned arm)
 {
     uint32_t bad = 0;
@@ -140,6 +142,7 @@ static uint32_t verify_trial(const struct sp_io_sample *sample, unsigned arm)
     for (unsigned i = 0; i < READS; ++i) {
         if ((sample->status[i] & (ACTIVITY_BITS & ~IO_FULL)) != SP_STATUS_HALTED)
             bad |= BAD_HALTED;
+
         if (i && (sample->status[i] & IO_FULL))
             bad |= BAD_DECAY;
     }
@@ -175,6 +178,7 @@ static void sp_io_full(struct accu_result *r)
         return;
     }
     saved_pc = *SP_PC;
+
     for (unsigned i = 0; i < 2; ++i) {
         saved_imem[i] = imem[i];
         saved_dmem[i] = dmem[i];
@@ -214,6 +218,7 @@ static void sp_io_full(struct accu_result *r)
             }
         }
     }
+
     data_cache_hit_writeback(sp_io_results, sizeof sp_io_results);
     accu_exact(r, failed, 0);
 }

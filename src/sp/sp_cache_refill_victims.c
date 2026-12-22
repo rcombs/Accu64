@@ -14,6 +14,8 @@
 #include "sp_inpage_read_visibility.inc"
 
 
+/* The single-victim case lives in sp_cache_refill_single.inc. Other selections
+ * use the shared refill probe built with ACCU64_REFILL_VICTIMS. */
 static SV_LATE void victim_profile(struct accu_result *result)
 {
     if (accu_test_argument() == ACCU_SP_SINGLE_VICTIM_SCOPE)

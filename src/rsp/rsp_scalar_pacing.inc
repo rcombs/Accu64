@@ -54,6 +54,8 @@ static bool quiet(void)
            (sp[4] & 0xdu) == 1 && !sp[5] && !sp[6];
 }
 
+/* The generated instruction sequence sets the spacing between operations on the
+ * RSP. CPU work to construct it stays outside the run. */
 static unsigned build_program(unsigned mode, unsigned length)
 {
     unsigned w = 0;
@@ -113,6 +115,7 @@ static void run(struct trial *row, unsigned mode, unsigned length)
         const uint32_t until = TICKS_READ();
         seen = cause();
         first = TICKS_READ();
+
         if (seen & IP2 || first - lo >= TICKS_FROM_MS(15))
             break;
         last = until;
@@ -125,6 +128,7 @@ static void run(struct trial *row, unsigned mode, unsigned length)
     row->status_end = sp[4];
     row->mi_end = mi[2];
     row->pc = *pc;
+
     for (unsigned i = 0; i < 4; ++i)
         row->dma[i] = sp[i];
 
@@ -139,6 +143,7 @@ static void run(struct trial *row, unsigned mode, unsigned length)
         row->failed |= INTERRUPT;
     for (unsigned i = 0; i < 4; ++i)
         row->data[i] = data[i];
+
     if ((row->status_end & (3 | SIG0 | SIG1)) != (3 | SIG0 | SIG1) || row->status_end & 0xc ||
         row->pc != ENTRY + 4 * (words - 1) || row->data[0] != GUARD || row->data[1] ||
         row->data[2] != 1 || row->data[3] != GUARD)
@@ -162,6 +167,7 @@ static void test(struct accu_result *result)
     report.magic = MAGIC;
     report.version = 1;
     report.tv = get_tv_type();
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t saved_vi = vi[0];
     vi[0] = 0;
@@ -187,6 +193,7 @@ static void test(struct accu_result *result)
             }
         }
     }
+
     uint32_t restore = 0;
     for (unsigned i = 0; i < 6; ++i)
         restore |= (report.mask_before >> i & 1) << (2 * i + 1);
@@ -197,6 +204,7 @@ static void test(struct accu_result *result)
     report.mask_after = mi[3];
     if (report.mask_after != report.mask_before)
         report.failed |= QUIET;
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

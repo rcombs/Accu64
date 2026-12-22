@@ -105,6 +105,7 @@ static TURN_CODE bool imem_turn_collect(struct imem_turn_row *r)
         status = sp_registers[STATUS];
         cursor = sp_registers[DRAM_ADDR];
         r->drain_hi = progress_count() - r->clock.release;
+
         if (active && (status & SP_DMA_FLAGS) == SP_STATUS_DMA_BUSY &&
             cursor - TURN.successor < IQ_BYTES && !r->promotion)
             r->promotion = cursor;
@@ -115,6 +116,7 @@ static TURN_CODE bool imem_turn_collect(struct imem_turn_row *r)
     r->final_dram = cursor;
     r->len = sp_registers[READ_LEN];
     r->wr_len = sp_registers[WRITE_LEN];
+
     if ((status & SP_DMA_FLAGS) || (r->mode != TURN_DRY && cursor != terminal)) {
         r->flags |= TURN_DRAIN;
         return false;
@@ -148,6 +150,7 @@ static TURN_CODE bool imem_turn_collect(struct imem_turn_row *r)
     if (active && (r->full != 1 || r->len != 0xff8 || r->wr_len != 0xff8 ||
                    r->final_mem != 0x1000 || !r->promotion || !incoming_position))
         r->flags |= TURN_QUEUE;
+
     if (halted && (r->full != UINT32_MAX || r->completion != UINT32_MAX || r->len != ((PROGRESS_SKIP << 20) | 0xff8u) ||
                    r->final_mem != 0x1000 || !incoming_position))
         r->flags |= TURN_QUEUE;
@@ -166,6 +169,7 @@ static TURN_CODE bool imem_turn_collect(struct imem_turn_row *r)
         volatile const uint32_t *const output = scratch_uncached(TURN.successor);
         r->first = output[0];
         r->last = output[IQ_BYTES / 4 - 1];
+
         for (int i = -2; i < IQ_BYTES / 4 + 2; ++i)
             if (output[i] != 0x5a5a5a5au)
                 r->flags |= TURN_PAYLOAD;
@@ -183,6 +187,7 @@ static TURN_CODE bool imem_turn_trial(struct imem_turn_row *r)
     volatile uint32_t *const mail = sp_dmem + 0x100 / 4;
     mail[0] = TURN.source;
     mail[1] = TURN.successor;
+
     for (unsigned i = 2; i < 6; ++i)
         mail[i] = UINT32_MAX;
     sp_dmem[0xfc0 / 4] = 0;
@@ -202,6 +207,7 @@ static TURN_CODE bool imem_turn_trial(struct imem_turn_row *r)
         r->flags = TURN_APERTURE;
         return false;
     }
+
     if (clock->observer == IT_CAUSE && (!(clock->value & 0x400u) ||
         clock->hi - clock->release > clock->target || !clock->lo))
         r->flags |= TURN_MARKER;
@@ -220,6 +226,8 @@ static TURN_CODE bool imem_turn_trial(struct imem_turn_row *r)
 
 struct imem_turn_span { int32_t lo, hi; };
 
+/* Compare the cursor around the WR_LEN offer. A write to the length register
+ * requests work and need not coincide with the first byte moving. */
 static TURN_CODE struct imem_turn_span imem_turn_difference(struct imem_turn_span end,
                                                             struct imem_turn_span start)
 {
@@ -238,6 +246,7 @@ static TURN_CODE void imem_turn_score(void)
                 };
             }
         }
+
         const struct imem_turn_span dry = imem_turn_difference(edge[TURN_DRY][1], edge[TURN_DRY][0]);
         const struct imem_turn_span active = imem_turn_difference(edge[TURN_ACTIVE][1], edge[TURN_ACTIVE][0]);
         const struct imem_turn_span initial = imem_turn_difference(edge[TURN_ACTIVE][0], edge[TURN_DRY][0]);
@@ -258,6 +267,7 @@ static TURN_CODE void imem_turn_run(struct accu_result *result)
     if (!claim_rsp(result, &restore.state))
         return;
     max_imem_source = accu_expansion_workspace(ACCU_EXPANSION_BASE + 16, MAX_IMEM_SPAN + 8);
+
     if (!max_imem_source) {
         accu_skip(result, 2);
         return;
@@ -325,6 +335,7 @@ static TURN_CODE void imem_turn_run(struct accu_result *result)
     }
 done:
     accu_exact(result, TURN.flags, 0);
+
     if (!TURN.flags)
         imem_turn_score();
     const size_t used = offsetof(struct imem_turn_packet, rows) + TURN.count * sizeof TURN.rows[0];

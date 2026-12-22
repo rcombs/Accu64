@@ -75,6 +75,7 @@ static void scg_worker(unsigned kind, int slot)
         imem[slots + i] = 0;
     if (kind == SCG_TRAILING || kind == SCG_DRY_TRAILING)
         imem[slots] = *sbe_rsp_marker;
+
     if (kind == SCG_ACTIVE || kind == SCG_DRY || kind == SCG_INERT) {
         for (unsigned i = 0; i < sbe_rsp_wait_end - sbe_rsp_wait; ++i)
             imem[slots + i] = sbe_rsp_wait[i];
@@ -109,6 +110,7 @@ static unsigned scg_observe(struct scg_row *r, const struct scg_report *p)
     ((sbe_run *)CODE)(&work->trace, row->offset, row->bank * BANK, CODE);
     row->trace = work->trace;
     r->positive_open = work->positive_open;
+
     unsigned errors = terminal_common(row, p->end_pc, SOURCE, scg_sham(kind), marker) |
                       launch_checks(row, p->initial_ri);
     if (marker) {
@@ -135,6 +137,7 @@ static bool scg_pair(struct scg_report *p, unsigned kind, unsigned phase, unsign
                               .sbe = {.arm = kind, .bank = first ^ i, .offset = FAR_BEFORE}};
         r->sbe.errors = scg_observe(r, p);
         p->errors |= r->sbe.errors;
+
         if (r->sbe.errors & (BAD_SETUP | BAD_STOP))
             return false;
     }
@@ -153,6 +156,7 @@ static bool scg_run(struct scg_report *p)
             for (int slot = SCG_FIRST_MARKER; slot <= SCG_LAST_MARKER; ++slot)
                 if (slot != 1 && !scg_pair(p, SCG_SLIDE, phase, delay, slot))
                     return false;
+
         if (!phase || phase == 4)
             if (!scg_pair(p, SCG_INERT, phase, delay, SCG_LAST_MARKER))
                 return false;
@@ -170,6 +174,8 @@ static bool scg_run(struct scg_report *p)
 
 struct scg_window { int lo, hi; };
 
+/* Relate the word sampled during the DMA to the CPU Cause observation. The grid
+ * varies their relative position so the overlap is visible. */
 static void scg_score_overlap(struct accu_result *result, struct scg_window observed, struct scg_window target)
 {
     /* The negative opening and positive close bound visibility. Score
@@ -189,6 +195,7 @@ static void scg_score(struct accu_result *result, const struct scg_report *p)
     static const struct scg_window slide[] = {
         {216, 219}, {216, 220}, {217, 221}, {218, 222}, {219, 223}, {220, 223},
     };
+
     struct scg_window active[SCG_PHASES][2] = {0};
     for (unsigned i = 0; i < p->count; ++i) {
         const struct scg_row *const r = &p->rows[i];
@@ -198,6 +205,7 @@ static void scg_score(struct accu_result *result, const struct scg_report *p)
         const struct sbe_trace *const s = &r->sbe.trace;
         const struct scg_window seen = {(int)(s->irq.lo - s->release.lo), (int)(s->irq.hi - s->release.lo)};
         scg_score_overlap(result, seen, kind == SCG_SLIDE ? slide[r->slot - SCG_FIRST_MARKER] : marker[kind]);
+
         struct scg_window *const a = &active[r->phase][r->sbe.bank];
         if (kind == SCG_ACTIVE)
             *a = seen;
@@ -216,6 +224,7 @@ static void sp_word_cause_grid(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     volatile uint32_t *const mask = (void *)0xa430000cu;
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     *mask = 0x5556; /* Only SP can drive the observed Cause.IP2. */
@@ -231,6 +240,7 @@ static void sp_word_cause_grid(struct accu_result *result)
         .cause_pc = (uintptr_t)CODE + 4 * (sbe_cause_open - sbe_cpu) + 4,
     };
     p->dram_pc = p->offer_pc - 5 * 4;
+
     if (!address_video(false) || !address_video_guard(device_state(), false)) {
         p->errors = BAD_VIDEO;
         goto done;
@@ -248,6 +258,7 @@ done:
     for (unsigned i = 0; i < 14; ++i)
         p->vi_after[i] = vi[i];
     p->final_ri = *ri;
+
     if (!address_video_guard(device_state(), false) ||
             ((p->initial_ri ^ p->final_ri) & ~(uint32_t)BANK))
         p->errors |= BAD_VIDEO;

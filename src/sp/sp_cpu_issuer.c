@@ -106,6 +106,8 @@ static void write_code(volatile uint32_t *code, struct body body, unsigned words
     code[words] = GUARD;
 }
 
+/* The CPU issues work from a prepared instruction sequence. Check that image
+ * independently of the data moved by SP. */
 static bool intact_code(volatile const uint32_t *code, struct body body, unsigned words)
 {
     if (code[-1] != GUARD || code[words] != GUARD)
@@ -267,6 +269,7 @@ static void test(struct accu_result *result)
         accu_sp_read_phase(result);
         return;
     }
+
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
@@ -277,6 +280,7 @@ static void test(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 1;
@@ -286,6 +290,7 @@ static void test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.startup = quiet_state();
     report.startup_bus = bus_state();
+
     if (report.tv != TV_NTSC)
         report.failed = BAD_REGION;
     else if (!quiet(report.startup) || !bus_idle(report.startup_bus))
@@ -296,6 +301,7 @@ static void test(struct accu_result *result)
     }
     report.terminal = quiet_state();
     report.terminal_bus = bus_state();
+
     if (!quiet(report.terminal) || !bus_idle(report.terminal_bus))
         report.failed |= BAD_DEVICE;
     if (!report.failed) {
@@ -305,6 +311,7 @@ static void test(struct accu_result *result)
             report.failed |= BAD_TIMING;
     }
     report.ready = 1;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_ISSUER, &report, sizeof report);
     accu_exact_scored(result, report.failed, BAD_TIMING);

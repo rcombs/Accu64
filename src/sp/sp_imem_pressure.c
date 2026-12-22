@@ -141,6 +141,7 @@ static bool stage_sp(const struct row *r)
     dma_barrier();
     sp[2] = 7;
     dma_barrier();
+
     const uint32_t start = TICKS_READ();
     while ((sp[5] | sp[6]) && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
     return quiet() && dmem[SP_PRIMER_LOCAL / 4] == SP_PRIMER_WORD &&
@@ -158,6 +159,7 @@ static bool check_payload(struct row *r, uint32_t source_hash)
         r->polls[i] = dmem[RWS_POLLS / 4 + i];
         good &= r->live ? r->polls[i] > 0 : r->polls[i] == 1;
     }
+
     for (unsigned bank = 0; bank < 2; ++bank) {
         const volatile uint32_t *const guard = local_guard(bank);
         const volatile uint32_t *const local = guard + 1;
@@ -168,6 +170,7 @@ static bool check_payload(struct row *r, uint32_t source_hash)
             good &= local[i] == want;
         }
     }
+
     for (unsigned i = 0; i < (unsigned)(accu_smp_rsp_end - accu_smp_rsp); ++i) {
         const unsigned at = SCA_RSP_PC + 4 * i;
         uint32_t word = accu_smp_rsp[i];
@@ -196,6 +199,7 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     }
     r->before = state();
     stage_cpu(r, end);
+
     if (r->treatment != CLOSED)
         r->ri_before = *ri;
     ((void (*)(struct sca_clock *))(uintptr_t)CODE)(&CLOCK);
@@ -208,6 +212,7 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     r->after = state();
     r->groups = dmem[RWS_DONE / 4];
     r->sum = dmem[RWS_SUM / 4];
+
     if ((r->after.status & 15) != 3 || r->after.pc != p->sp_break + 4 ||
         r->groups != RWS_ROWS || !(c->cause & 0x400) ||
         (r->live ? (r->after.dram != source_for(RWS_ROWS - 1) + r->width ||
@@ -225,6 +230,7 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     r->end = dpc[DPC_END];
     r->current = dpc[DPC_CURRENT];
     r->dpc_status = dpc[DPC_STATUS];
+
     if (r->start != COMMAND || r->end != end || r->current != end ||
         (r->dpc_status & (draw ? DPC_IDLE : DPC_IDLE & ~0x20)) ||
         (r->pending & (MI_SP | MI_DP)) != (draw ? MI_SP | MI_DP : MI_SP) ||
@@ -238,6 +244,7 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
     *mi_mode = 0x800;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (r->ack & (MI_SP | MI_DP))
         r->flags |= BAD_DP;
     if (!phase_ok(c, draw, r->treatment == CLOSED) || !(r->ri_before & r->ri_after & 0x20000) || vi[0] != VI_CONTROL ||
@@ -248,6 +255,7 @@ static void capture(struct row *r, const struct packet *p, uint32_t source_hash)
         return;
     if (!check_cpu(r))
         r->flags |= BAD_CPU;
+
     const bool render_ok = check_surfaces(r, draw);
     r->command_hash = hash(ram(COMMAND), COMMAND_WORDS);
     if (!check_payload(r, source_hash) || !render_ok || r->command_hash != p->command_hash)
@@ -280,6 +288,8 @@ static struct window sp_duration(const struct sca_clock *c)
                            (int32_t)(c->sp_first_hi - c->release_lo)};
 }
 
+/* Compare IMEM and DMEM pressure at a common launch age. The bounds come from
+ * observations on either side of the synchronization event. */
 static void intersect(struct window *phase, uint32_t lo, uint32_t hi, const struct sca_clock *c)
 {
     const int32_t first = (int32_t)(lo - c->edge_hi);
@@ -300,6 +310,7 @@ static void check_pairs(struct packet *p)
             offer[v][t] = release[v][t] = (struct window){0, INT32_MAX};
     for (unsigned i = 0; i < p->completed; ++i) {
         const struct row *const r = &p->row[i];
+
         const unsigned draw = r->treatment >= DRAW_CURRENT;
         if (seen[draw] && (r->color_hash != colors[draw] || r->depth_hash != depths[draw]))
             p->flags |= BAD_DATA;
@@ -310,6 +321,7 @@ static void check_pairs(struct packet *p)
         struct window *const o = &offer[r->visit][r->treatment], *const l = &release[r->visit][r->treatment];
         intersect(o, c->offer_lo, c->offer_hi, c);
         intersect(l, c->release_lo, c->release_hi, c);
+
         if (o->lo > o->hi || l->lo > l->hi)
             p->flags |= BAD_PHASE;
     }
@@ -336,6 +348,7 @@ static void score_closed(const struct packet *p)
             const struct window pressure = difference(clean, warm[shape]);
             ACCU_TIMING_WINDOW(pressure, pressure_band[shape]);
         }
+
         const struct window imem = difference(warm[2], warm[1]);
         accu_timing_overlaps(imem.lo, imem.hi, 155, 260);
     }
@@ -366,6 +379,7 @@ static void imem_pressure(struct accu_result *result)
         .command = COMMAND, .command_end = COMMAND + COMMAND_WORDS * 4, .scan = SCAN, .color = COLOR,
         .depth = DEPTH, .texture = TEXTURE, .vi_control = VI_CONTROL, .h_open = H_OPEN, .v_window = V_WINDOW,
     };
+
     if (accu_smp_cpu_padding - accu_smp_cpu > SCA_CODE_BYTES / 4) {
         p->flags = BAD_SETUP;
         goto done;
@@ -377,6 +391,7 @@ static void imem_pressure(struct accu_result *result)
     data_cache_hit_writeback_invalidate(cached(SP_PRIMER), 16);
     ram(SP_PRIMER)[0] = SP_PRIMER_WORD;
     ram(SP_PRIMER)[1] = ~SP_PRIMER_WORD;
+
     for (unsigned i = 0; i < 16; ++i)
         cached(TEXTURE)[i] = 0xd687d687;
     data_cache_hit_writeback(cached(TEXTURE), 64);
@@ -386,6 +401,7 @@ static void imem_pressure(struct accu_result *result)
     p->command_hash = hash(ram(COMMAND), COMMAND_WORDS);
     accu_install_code(CODE, accu_smp_cpu, SCA_CODE_BYTES);
     unsigned last_h = UINT32_MAX;
+
     for (unsigned i = 0; i < p->count; ++i) {
         const unsigned visit = i / PER_VISIT, index = i % PER_VISIT;
         struct row *const r = &p->row[p->completed++];
@@ -397,6 +413,7 @@ static void imem_pressure(struct accu_result *result)
             capture(r, p, source_hash);
         last_h = horizontal;
         p->flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_SP | BAD_DP))
             break;
     }
@@ -406,6 +423,7 @@ static void imem_pressure(struct accu_result *result)
         p->flags |= BAD_DATA;
 done:
     C0_WRITE_STATUS(status);
+
     accu_probe_capture(TEST_ID, p, offsetof(struct packet, row) + p->completed * sizeof(struct row));
     accu_exact(result, p->flags, 0);
     if (!p->flags) {

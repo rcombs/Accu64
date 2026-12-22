@@ -119,12 +119,15 @@ static void slo_stage(const struct slo_row *row, uint32_t source)
     slo_rsp_word(accu_slo_rsp_retire, row->observer == SLO_RETIRED ? *accu_slo_rsp_marker : 0);
     *sp_pc = SLO_RSP_ENTRY;
     dmem[0] = source + (row->variant == SLO_DISJOINT ? SLO_CONTROL : SLO_TAG);
+
     const unsigned local = SLO_LOCAL / 4;
     dmem[local - 1] = SLO_GUARD;
     dmem[local] = dmem[local + 1] = SLO_LOCAL_SEED;
     dmem[local + 2] = SLO_GUARD;
 }
 
+/* Identify the word supplied by the CPU store. Its appearance in the SP result
+ * tells us whether the buffered write reached memory before the DMA read. */
 static void slo_cpu_word(const uint32_t *at, uint32_t word)
 {
     uint32_t *const slot = ACCU_SCRATCH_ARRAY(grant_release_code, uint32_t) + (at - accu_slo_cpu);
@@ -143,6 +146,7 @@ static bool slo_visit(struct slo_row *row, volatile uint32_t *ram)
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
         SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_INTR_BREAK | 0x00aaaa00u;
     slo_stage(row, PhysicalAddr(ram));
+
     for (unsigned i = 0; i < 3; ++i)
         slo_cpu_word(accu_slo_lead + i, lead ? accu_slo_lead[i] : 0);
     slo_cpu_word(accu_slo_tag, wrote ? *accu_slo_tag : 0);
@@ -169,6 +173,7 @@ static bool slo_visit(struct slo_row *row, volatile uint32_t *ram)
     row->sp_len = sp[2];
     row->pending = *mi;
     row->ri_after = *ri;
+
     const uint32_t payload_offset = row->variant == SLO_DISJOINT ? SLO_CONTROL : SLO_TAG;
     if (sp[5] || sp[6] || (row->sp_status & 15) != 3 ||
         row->sp_pc != slo_rsp_pc(accu_slo_rsp_break) + 4 ||
@@ -179,6 +184,7 @@ static bool slo_visit(struct slo_row *row, volatile uint32_t *ram)
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
     dma_barrier();
     row->ack = *mi;
+
     if (row->ack & (SLO_SP_IRQ | SLO_DP_IRQ))
         row->flags |= SLO_BAD_SP;
     if (row->flags & SLO_BAD_SP)
@@ -194,6 +200,7 @@ static bool slo_visit(struct slo_row *row, volatile uint32_t *ram)
         row->backing_errors += ram[i] != slo_ram_word(i * 4, wrote);
     if (row->backing_errors || row->clock.ordered_value != (row->observer == SLO_DRAIN ? SLO_OTHER : 0))
         row->flags |= SLO_BAD_RAM;
+
     const uint32_t companion = row->variant == SLO_SP_SHAM ? SLO_LOCAL_SEED : slo_ram_word(payload_offset + 4, false);
     const bool good_tag = row->tag == (row->variant == SLO_SP_SHAM ? SLO_LOCAL_SEED :
                          slo_ram_word(payload_offset, false)) ||
@@ -248,6 +255,7 @@ static void slo_score(struct accu_result *result, struct slo_packet *p,
                 break;
             }
         }
+
     accu_exact(result, p->flags, 0);
     if (p->flags)
         return;
@@ -294,6 +302,7 @@ static void sp_late_offer(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     const uint32_t status = C0_STATUS(), start = TICKS_READ();
+
     C0_WRITE_STATUS(status & ~1u);
     *mi_mask = 0x5556; /* Unmask only SP. The shared cleanup restores MI_MASK. */
     dma_barrier();
@@ -321,6 +330,7 @@ static void sp_late_offer(struct accu_result *result)
     p->tag = p->ram + SLO_TAG;
     p->other = p->ram + SLO_CONTROL;
     p->local = SLO_LOCAL;
+
     if (!slo_idle() || !accu_probe_quiet_ntsc_video() || !(*ri & SLO_REFRESH)) {
         p->flags = SLO_BAD_SETUP;
         goto done;
@@ -333,6 +343,7 @@ static void sp_late_offer(struct accu_result *result)
         goto done;
     }
     accu_install_code(code, accu_slo_cpu, (accu_slo_cpu_end - accu_slo_cpu) * sizeof *accu_slo_cpu);
+
     for (unsigned i = 0; i < accu_slo_rsp_end - accu_slo_rsp; ++i)
         slo_rsp_word(accu_slo_rsp + i, accu_slo_rsp[i]);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_work), sizeof(struct slo_clock));

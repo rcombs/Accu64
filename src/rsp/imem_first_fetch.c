@@ -97,6 +97,7 @@ static void stage_source(void)
     report.source = phys(first);
     report.span = SPAN;
     report.program_hash = 2166136261u;
+
     for (unsigned i = 0; i < IMEM_BYTES / 4; ++i)
         report.program_hash = (report.program_hash ^ fetch_program[i]) * 16777619u;
 }
@@ -110,6 +111,7 @@ static void configure_vi(void)
     vi[0] = 0;
     data_cache_hit_writeback(scanout, sizeof scanout);
     vi[1] = phys(scanout);
+
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             vi[i] = mode[i];
@@ -161,6 +163,9 @@ static struct rsp_point read_rsp(unsigned offset)
     return s;
 }
 
+/* The CPU observes SP state while the RSP records the effect of its first fetch.
+ * The latter distinguishes which instruction ran even when IMEM later contains
+ * the same bytes. */
 static bool trial(struct trial *r, unsigned lane, unsigned mode, unsigned padding)
 {
     if ((sp_regs[STATUS] & (SP_STATUS_HALTED | SP_DMA)) != SP_STATUS_HALTED || (*mi & SP_MI)) {
@@ -173,6 +178,7 @@ static bool trial(struct trial *r, unsigned lane, unsigned mode, unsigned paddin
     mailbox[1] = mode;
     mailbox[2] = CALL_PC - padding * 4;
     mailbox[3] = lane ? SAME_PC : SPLIT_PC;
+
     for (unsigned i = 4; i < 16; ++i)
         mailbox[i] = UINT32_MAX;
     sp_regs[MEM_ADDR] = 0;
@@ -207,6 +213,7 @@ static bool trial(struct trial *r, unsigned lane, unsigned mode, unsigned paddin
     }
     r->cpu[1] = sample_cpu();
     r->irq = *mi;
+
     if (*sp_pc != (uintptr_t)(fetch_break_end - fetch_program) * 4 || !(r->irq & SP_MI))
         r->failed |= BAD_IRQ;
     sp_regs[STATUS] = SP_WSTATUS_CLEAR_INTR;
@@ -222,6 +229,7 @@ static bool trial(struct trial *r, unsigned lane, unsigned mode, unsigned paddin
             break;
         }
         r->drain.lo = before;
+
         if (before - r->release.lo >= LIMIT) {
             r->failed |= BAD_DRAIN;
             goto recover;
@@ -258,6 +266,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     accu_probe_clear_buffers(scanout, sizeof scanout);
@@ -269,6 +278,7 @@ static void test(struct accu_result *result)
     report.call_pc = CALL_PC;
     report.split_pc = SPLIT_PC;
     report.same_pc = SAME_PC;
+
     if (get_tv_type() != TV_NTSC || ((*mi & 0x21) != 0) ||
         (*(volatile const uint32_t *)0xa410000c & 0x740) ||
         *(volatile const uint32_t *)0xa4500004 || (*(volatile const uint32_t *)0xa450000c & 0x80000000u))
@@ -295,6 +305,7 @@ static void test(struct accu_result *result)
         }
 restore:
     vi[0] = 0;
+
     uint32_t restore = 0;
     for (unsigned bit = 0; bit < 6; ++bit)
         restore |= (old_mask & (1u << bit) ? 2u : 1u) << (2 * bit);
@@ -304,6 +315,7 @@ publish:
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     uint32_t failed = report.attempted == REPEATS * LANES * ARMS ? 0 : BAD_STATE;

@@ -94,6 +94,7 @@ static bool prepare(volatile uint32_t *const banks[BANKS])
     data_cache_hit_writeback_invalidate(image, sizeof image);
     for (unsigned bank = 0; bank < BANKS; ++bank) {
         volatile uint32_t *const p = banks[bank];
+
         for (unsigned i = FIRST / 4; i < LAST / 4; ++i)
             p[i] = GUARD;
         copy_words(p + LONG / 4, sp_cpu_fetch_long, long_words);
@@ -107,6 +108,8 @@ static bool prepare(volatile uint32_t *const banks[BANKS])
     return true;
 }
 
+/* Keep CPU progress and transfer completion separate. Finishing the CPU sequence
+ * does not imply that SP has drained. */
 static void measure(const uintptr_t locations[LOCATIONS])
 {
     const unsigned offsets[SIZES] = {SHORT, LONG};
@@ -193,6 +196,7 @@ __attribute__((cold, noinline)) static bool timing_matches(void)
             dependent.lo = lw < dependent.lo ? lw : dependent.lo;
             dependent.hi = lw > dependent.hi ? lw : dependent.hi;
         }
+
         if (!accu_timing_overlaps(fetched.lo, fetched.hi, fetch[loc].lo, fetch[loc].hi) |
             !accu_timing_overlaps(dependent.lo, dependent.hi, load[loc].lo, load[loc].hi))
             return false;
@@ -212,6 +216,7 @@ static void test(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
+
     memset(&report, 0, sizeof report);
     const uintptr_t locations[LOCATIONS] = {
         (uintptr_t)image, (uintptr_t)UncachedAddr(image), 0xa4000000u, 0xa4001000u,
@@ -224,6 +229,7 @@ static void test(struct accu_result *result)
     report.tv = get_tv_type();
     report.visits = VISITS;
     report.rdram = PhysicalAddr(image);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     report.startup = devices();
     if (report.tv != TV_NTSC)
@@ -234,6 +240,7 @@ static void test(struct accu_result *result)
         report.failed = BAD_LAYOUT;
     else {
         measure(locations);
+
         for (unsigned bank = 0; bank < BANKS; ++bank) {
             report.final[bank] = checksum(banks[bank]);
             if (report.final[bank] != IMAGE_HASH || report.prepared[bank] != IMAGE_HASH)
@@ -243,6 +250,7 @@ static void test(struct accu_result *result)
     report.terminal = devices();
     if (!idle(report.terminal))
         report.failed |= BAD_DEVICE;
+
     if (!report.failed) {
         if (!execution_matches())
             report.failed |= BAD_EXECUTION;
@@ -252,6 +260,7 @@ static void test(struct accu_result *result)
     report.ready = 1;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_SP_CPU_TIMING, &report, sizeof report);
+
     accu_exact_scored(result, report.failed, BAD_TIMING);
 }
 

@@ -109,6 +109,7 @@ static void stage(unsigned shape, bool queued)
     dmem[IN_PRIMARY / 4] = report.source;
     dmem[IN_LENGTH / 4] = lengths[shape];
     dmem[IN_DESTINATION / 4] = report.destination[0];
+
     for (unsigned i = OUT_BEFORE / 4; i <= OUT_DONE / 4; ++i)
         dmem[i] = 0;
 
@@ -130,6 +131,7 @@ static void retain_status(struct status_edges *edges, struct read_stamp current)
     } else if (!edges->clear.hi) {
         edges->clear = current;
     }
+
     if ((current.value & FIFO) == FIFO && !edges->first_full.hi)
         edges->first_full = current;
 }
@@ -162,6 +164,8 @@ static bool wait_for_ip2(struct trial *t, uint32_t origin, bool poll_status)
     return false;
 }
 
+/* Follow the pattern row by row. The local cursor wraps within its bank while the
+ * RDRAM cursor also advances over the programmed skip. */
 static void verify_payload(struct trial *t, bool queued)
 {
     for (unsigned side = 0; side < 2; ++side) {
@@ -175,6 +179,7 @@ static void verify_payload(struct trial *t, bool queued)
                 t->dest_errors += actual != seed(side, i);
         }
     }
+
     for (unsigned i = 0; i < WORDS; ++i)
         t->imem_errors += imem[i] != arena.source[i];
     for (unsigned i = 0; i < producer_end - producer; ++i) {
@@ -185,6 +190,7 @@ static void verify_payload(struct trial *t, bool queued)
     t->local_errors += imem[0xff0 / 4] != GUARD || dmem[2] != GUARD;
     for (unsigned i = 0; i < 2; ++i)
         t->local_errors += dmem[i] != tag[i];
+
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned at = (OUT_BEFORE + i * 20) / 4;
         t->rsp[i] = (struct owner){dmem[at], dmem[at + 1], dmem[at + 2],
@@ -203,6 +209,7 @@ static void measure(struct trial *t, unsigned shape, bool poll_status, bool queu
         t->failed = BAD_INITIAL_IP2;
         return;
     }
+
     const uint32_t origin = TICKS_READ();
     sp[4] = SP_WSTATUS_CLEAR_HALT;
     sync_bus();
@@ -279,6 +286,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     accu_probe_clear_buffers(&arena, sizeof arena);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 2;
@@ -298,6 +306,7 @@ static void test(struct accu_result *result)
     report.initial_ai_len = ai[1];
     report.initial_pi = *pi;
     report.initial_si = *si;
+
     if (!quiet || (report.initial_sp & (SP_STATUS_HALTED | FIFO)) != SP_STATUS_HALTED ||
         report.initial_dp & 0x740 || report.initial_ai & 0x80000000u ||
         report.initial_ai_len || (report.initial_pi | report.initial_si) & 3 ||
@@ -334,6 +343,7 @@ static void test(struct accu_result *result)
         sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
                 SP_WSTATUS_CLEAR_INTR_BREAK;
         mi[1] = 0x555;
+
         uint32_t mask = 0;
         for (unsigned i = 0; i < 6; ++i)
             if (saved_mask & (1u << i))

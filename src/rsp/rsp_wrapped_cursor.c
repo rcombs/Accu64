@@ -110,6 +110,7 @@ static void stage_source(void)
     }
     report.source = PhysicalAddr(first);
     report.code_hash = 2166136261u;
+
     for (const uint32_t *word = cursor_program; word < cursor_program_end; ++word)
         report.code_hash = hash(report.code_hash, *word);
     data_cache_hit_writeback(source_buffer, sizeof source_buffer);
@@ -130,6 +131,8 @@ static void stage_run(uint32_t length)
     fence();
 }
 
+/* Check the data across the wrap. Cursor arithmetic by itself cannot distinguish
+ * a complete transfer from one that skipped a full turn. */
 static void check_payload(struct trial *r)
 {
     const volatile uint32_t *const first = UncachedAddr(source_buffer + SOURCE_PHASE / 4);
@@ -139,6 +142,7 @@ static void check_payload(struct trial *r)
         r->imem_errors += word != row_word(r->rows - 1, i);
         r->imem_hash = hash(r->imem_hash, word);
         const unsigned byte = i * 4;
+
         if ((byte < INPUT_SOURCE || (byte > OUTPUT_DONE && byte < SAMPLE_START)) ||
             byte >= SAMPLE_START + SAMPLES * SAMPLE_BYTES)
             r->dmem_errors += dmem[i] != GUARD;
@@ -151,6 +155,7 @@ static void check_payload(struct trial *r)
         const volatile uint32_t *const in = first + row * STRIDE / 4;
         r->source_errors += in[0] != row_word(row, (LOCAL_START & 0xfff) / 4);
         r->source_errors += in[WORDS - 1] != row_word(row, ((LOCAL_START & 0xfff) / 4 + WORDS - 1) % WORDS);
+
         if (row + 1 < WRAPPED)
             r->source_errors += (in[WORDS] != GUARD) + (in[STRIDE / 4 - 1] != GUARD);
     }
@@ -185,6 +190,7 @@ static void run(struct trial *r, unsigned rows)
             r->break_hi = TICKS_READ();
             break;
         }
+
         if (before - begin >= LIMIT) {
             r->error |= BAD_BREAK;
             return;
@@ -201,6 +207,7 @@ static void run(struct trial *r, unsigned rows)
     r->rsp_mem = dmem[OUTPUT_LOCAL / 4];
     r->rsp_dram = dmem[OUTPUT_DRAM / 4];
     r->rsp_done = dmem[OUTPUT_DONE / 4];
+
     for (unsigned i = 0; i < SAMPLES; ++i) {
         const volatile uint32_t *const s = dmem + SAMPLE_START / 4 + i * SAMPLE_BYTES / 4;
         r->sample[i] = (struct sample){s[0], s[1], s[2], s[3], s[4]};
@@ -218,6 +225,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
 
@@ -248,6 +256,7 @@ static void test(struct accu_result *result)
     report.initial_dp = *dpc;
     report.initial_pi = *pi;
     report.initial_si = *si;
+
     if (report.tv != TV_NTSC || report.idle_vi ||
         (report.initial_sp & (SP_STATUS_HALTED | DMA_FLAGS)) != SP_STATUS_HALTED ||
         report.initial_len || (report.initial_ai & 0x80000000) || (report.initial_dp & 0x740) ||
@@ -274,6 +283,7 @@ static void test(struct accu_result *result)
                 }
             }
         }
+
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         C0_WRITE_STATUS(saved_cpu & ~1u);
         unregister_SP_handler(sp_callback);
@@ -285,6 +295,7 @@ static void test(struct accu_result *result)
     }
     vi[0] = saved_vi;
     report.ready = 1;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     uint32_t failed = report.setup;

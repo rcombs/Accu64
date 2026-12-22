@@ -119,6 +119,8 @@ static void fill_source(void)
     fence();
 }
 
+/* Inspect both local memory banks. The instruction stream and the scalar
+ * program's data give independent evidence of where the DMA landed. */
 static void check_banks(struct row *r, uint32_t base, uint32_t mask)
 {
     const unsigned slot = ((r->scalar ^ (r->scalar >> 16)) & mask) +
@@ -129,6 +131,7 @@ static void check_banks(struct row *r, uint32_t base, uint32_t mask)
         const uint32_t i = imem[w], d = dmem[w];
         r->imem_hash = hash(r->imem_hash, i);
         r->dmem_hash = hash(r->dmem_hash, d);
+
         if (w < RESIDENT_WORDS) {
             r->imem_guard = hash(r->imem_guard, i);
             r->imem_errors += i != initial_imem(w, r->instruction);
@@ -140,6 +143,7 @@ static void check_banks(struct row *r, uint32_t base, uint32_t mask)
             r->dmem_guard = hash(r->dmem_guard, d);
             r->dmem_errors += d != initial_dmem(offset, base, mask);
         }
+
         const uint32_t s = src[w];
         r->source_hash = hash(r->source_hash, s);
         r->source_errors += s != payload(slot, w);
@@ -182,6 +186,7 @@ static bool trial(struct row *r)
     sp[STATUS] = SP_WSTATUS_CLEAR_HALT;
     fence();
     r->release_hi = TICKS_READ();
+
     for (unsigned i = 0; i < CUTS; ++i) {
         wait_cut(r->release_hi, cuts[i]);
         if (r->observer == POLL)
@@ -225,6 +230,7 @@ static bool valid_trial(const struct row *r)
         r->last.rd_len != 0xff8 || r->last.wr_len != 0xff8 ||
         r->imem_errors || r->dmem_errors || r->source_errors)
         return false;
+
     for (unsigned i = 0; i < CUTS; ++i) {
         const struct sample *s = &r->time[i];
         if (r->observer == POLL) {
@@ -253,6 +259,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
     report.version = 3;
@@ -307,5 +314,6 @@ static void test(struct accu_result *result)
     for (unsigned i = 0; i < report.completed; ++i)
         if (!valid_trial(&report.rows[i]))
             failed |= 4;
+
     accu_exact(result, failed, 0);
 }

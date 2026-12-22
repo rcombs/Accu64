@@ -37,6 +37,7 @@ static bool observe_release_phase(struct phase_trial *r, unsigned offset, unsign
     r->status_before = sp_registers[STATUS];
     r->cause_before = prefix_cause();
     r->beam = vi_control[4];
+
     if ((r->beam & 0x3fe) != BRANCH_PHASE || r->mask != 1 ||
         (r->cause_before & PREFIX_IP2) || (r->status_before & (SP_HALT | SP_DMA_FLAGS)) != SP_HALT) {
         r->failed = PHASE_SETUP;
@@ -65,11 +66,14 @@ static bool observe_release_phase(struct phase_trial *r, unsigned offset, unsign
         (observer != PHASE_CAUSE && ((t->first_value | t->terminal_value) & SP_DMA_FLAGS)) ||
         r->pc != PROGRAM_OFFSET + words * 4 || r->checksum != checksum)
         r->failed |= PHASE_WORK;
+
     if (!(r->mi & 1) || !(r->cause & PREFIX_IP2) || (r->ack & 1) || (r->cause_ack & PREFIX_IP2))
         r->failed |= PHASE_IRQ;
     return t->observed && (r->sp & SP_HALT);
 }
 
+/* Check the order of the observations before comparing intervals. A single poll
+ * can see several state changes together. */
 static void phase_check_order(struct phase_trial *r, unsigned observer, const struct phase_ticks *cause)
 {
     struct phase_ticks *const t = &r->ticks;
@@ -158,6 +162,7 @@ __attribute__((cold)) static void rsp_release_phase(struct accu_result *result)
     }
 done:
     data_cache_hit_writeback(phase_trace, PHASE_PASSES * sizeof *phase_trace);
+
     data_cache_hit_writeback(&phase_trace, sizeof phase_trace);
     accu_exact_scored(result, failed, PHASE_TIMING | PHASE_SPREAD);
 }

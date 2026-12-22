@@ -59,6 +59,7 @@ static void sbp_image(uint32_t image[SBP_CPU_BYTES / 4], bool marker, bool prime
     image[sbp_terminal - sbe_cpu] = scg_branch(0x10000000, sbp_terminal, sbp_record);
     if (!marker)
         image[sbe_cause_setup - sbe_cpu] = scg_branch(0x10000000, sbe_cause_setup, sbp_wait);
+
     if (!prime)
         image[sbp_prime_lw - sbe_cpu] = *sbp_prime_sham;
 }
@@ -81,6 +82,7 @@ static void sbp_worker(unsigned spacing, unsigned arm)
     imem[64] = arm == SBP_MARKER ? *sbe_rsp_marker_init : 0;
     for (unsigned i = 0; i <= RESPONSE_MAX_GAP; ++i)
         imem[slots + i] = 0;
+
     if (arm == SBP_MARKER) {
         imem[slots] = *sbe_rsp_marker;
     } else {
@@ -108,6 +110,7 @@ static unsigned sbp_visit(struct sbp_row *row, const struct sbe_packet *p)
     row->prime_open = work->prime_open;
     row->prime_close = work->prime_close;
     row->prime_value = work->prime_value;
+
     const unsigned condition_open = r->trace.release.lo - work->condition_open;
     const unsigned condition_close = r->trace.release.lo - work->condition_close;
     row->condition_age = (condition_open & 0xffff) * 0x10000 + (condition_close & 0xffff);
@@ -120,6 +123,7 @@ static unsigned sbp_visit(struct sbp_row *row, const struct sbe_packet *p)
             r->trace.release.lo - row->prime_close > SBP_PRIME_LEAD + 12 ||
             row->prime_close - row->prime_open >= SBP_PRIME_LEAD)
         errors |= SBP_BAD_PRIME;
+
     if (marker)
         return errors | (r->sample == RESPONSE_SHAM_VALUE ? 0 : BAD_SHAM);
     switch ((r->arm - SBP_TAPS) % SBP_OBSERVERS) {
@@ -132,6 +136,8 @@ static unsigned sbp_visit(struct sbp_row *row, const struct sbe_packet *p)
     }
 }
 
+/* Check the bank bit at each observation point. The low address can be correct
+ * even if the switch between DMEM and IMEM becomes visible too early. */
 static unsigned sbp_grade_tap(const struct sbp_row *row)
 {
     const struct sbe_row *const r = &row->trial;
@@ -142,6 +148,7 @@ static unsigned sbp_grade_tap(const struct sbp_row *row)
     const bool far = r->offset == FAR_BEFORE || r->offset >= LATE;
     if (!far && !peak && !shoulder)
         return 0;
+
     const bool visible = far ? slot >= 24 || row->prime == SBP_SAME : shoulder && slot == 60;
     switch (tap % SBP_OBSERVERS) {
     case SBP_LEN: {
@@ -168,6 +175,7 @@ static void sp_address_bank_publication(struct accu_result *result)
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     volatile uint32_t *const mask = (void *)0xa430000cu;
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     *mask = 0x5556;
@@ -181,6 +189,7 @@ static void sp_address_bank_publication(struct accu_result *result)
         prime_cohort * (SBP_PRIMES - 1) * (profile ? ARRAY_COUNT(sbp_default) : 1);
     struct sbe_packet *const p = &PACKET;
     struct sbp_row *const rows = (void *)p->rows;
+
     memset(p, 0, sizeof(*p) + expected * sizeof(*rows));
     p->magic = SBP_MAGIC;
     p->version = 3;
@@ -232,6 +241,7 @@ static void sp_address_bank_publication(struct accu_result *result)
         row->trial.arm = arm;
         row->trial.errors = sbp_visit(row, p);
         p->errors |= row->trial.errors;
+
         if (row->trial.errors & (BAD_SETUP | BAD_STOP))
             break;
     }
@@ -243,6 +253,7 @@ done:
             p->vi_before[7] != 3093 || p->vi_after[7] != p->vi_before[7] ||
             ((p->initial_ri ^ p->final_ri) & ~(uint32_t)BANK))
         p->errors |= BAD_VIDEO;
+
     if (p->count != p->expected)
         p->errors |= BAD_SETUP;
     for (unsigned i = 0; i < p->count; ++i)

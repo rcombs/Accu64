@@ -36,6 +36,8 @@ static unsigned word_address(unsigned address, unsigned word)
     return ((address + word * 4 - 4) & 0xffc) / 4;
 }
 
+/* Distinguish the address selected by the store from its byte footprint. Aliased
+ * addresses can still differ in the lanes they update. */
 static bool footprint_matches(const struct store_sample *sample, unsigned address, unsigned width)
 {
     const unsigned start = 4 + (address & 3);
@@ -108,6 +110,7 @@ __attribute__((cold)) void accu_rsp_store_alias(struct accu_result *result)
             !footprint_matches(s, address, width))
             failed |= 1u << i;
     }
+
     accu_exact(result, failed, 0);
 }
 

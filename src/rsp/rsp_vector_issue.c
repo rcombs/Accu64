@@ -167,6 +167,7 @@ static RVI_TEXT(expected) void expected(enum kernel kernel, struct output *out)
         out->scalar = n * RVI_SLOTS / 2;
     if (kernel == LW_VECTOR || kernel == VECTOR_LW)
         out->word = (uint32_t)inputs[0][0] << 16 | inputs[0][1];
+
     for (unsigned i = 0; i < 8; ++i) {
         const uint16_t xor = inputs[0][i] ^ inputs[1][i];
         const uint16_t other = inputs[2][i] ^ inputs[3][i];
@@ -207,6 +208,7 @@ static RVI_TEXT(check_data) bool check_data(struct output *out, const struct out
             out->lane[v][2 * w] = pair >> 16;
             out->lane[v][2 * w + 1] = pair;
         }
+
     uint32_t mismatch = dmem[RVI_INPUT / 4 - 1] ^ GUARD;
     mismatch |= dmem[RVI_STORE / 4 + 4] ^ ~GUARD;
     for (unsigned i = 0; i < 4; ++i) {
@@ -227,6 +229,7 @@ static RVI_TEXT(sample) uint32_t sample(struct group *g, struct tap *t, const st
     if (!quiet() || (*mi & (SP_IRQ | 0x20)) ||
         (sp[4] & (SP_STATUS_HALTED | SP_STATUS_BROKE | SP_STATUS_SIG0 | DMA_FLAGS)) != SP_STATUS_HALTED)
         return BAD_SETUP;
+
     uint32_t cursor[4];
     for (unsigned i = 0; i < 4; ++i)
         cursor[i] = sp[i];
@@ -257,6 +260,7 @@ static RVI_TEXT(sample) uint32_t sample(struct group *g, struct tap *t, const st
     t->status = sp[4];
     t->pc = *pc;
     const uint32_t done = SP_STATUS_HALTED | SP_STATUS_BROKE | SP_STATUS_SIG0;
+
     if (!(t->mi & SP_IRQ) || (t->status & (done | DMA_FLAGS)) != done || t->pc != break_pc + 4 ||
         (g->event == SIG0 && (s->value & DMA_FLAGS)))
         flags |= BAD_RSP;
@@ -268,6 +272,7 @@ static RVI_TEXT(sample) uint32_t sample(struct group *g, struct tap *t, const st
     sync_bus();
     t->ack_mi = *mi;
     t->ack_hi = TICKS_READ();
+
     if (t->ack_mi & SP_IRQ)
         flags |= BAD_ACK;
     if (!quiet() || (t->mi & 0x20))
@@ -286,6 +291,7 @@ static RVI_TEXT(measure) uint32_t measure(struct group *g, const struct output *
     const uint32_t mask = g->event == BREAK_IRQ ? SP_IRQ : SP_STATUS_SIG0;
     for (unsigned i = 0; i < TAPS; ++i) {
         struct tap *const t = &g->taps[i];
+
         const bool upper = (i == 1) != (g->visit != 0);
         t->target = i < 2 ? (upper ? limit : 0) : (low + high) / 2;
         flags |= (t->flags = sample(g, t, want, break_pc));
@@ -295,6 +301,7 @@ static RVI_TEXT(measure) uint32_t measure(struct group *g, const struct output *
         const bool seen = s->value & mask;
         if (i < 2 && seen != upper)
             return flags | BAD_EDGE;
+
         if (seen) {
             const int32_t bound = s->tap_hi - s->release_lo;
             if (bound < g->first_positive)
@@ -307,6 +314,7 @@ static RVI_TEXT(measure) uint32_t measure(struct group *g, const struct output *
             low = t->target;
         }
     }
+
     if (g->first_positive - g->last_negative > 128 || g->last_negative - g->first_positive > 24)
         flags |= BAD_EDGE;
     return flags;
@@ -352,6 +360,7 @@ static RVI_TEXT(run) void run_vector(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
     struct report *const p = (void *)ACCU_SCRATCH(probe_packet);
+
     memset(p, 0, sizeof *p);
     p->magic = 0x52564931;              /* RVI1 */
     p->version = 1;
@@ -366,6 +375,7 @@ static RVI_TEXT(run) void run_vector(struct accu_result *result)
     p->taps = TAPS;
     vector_saved = false;
     accu_on_cleanup(cleanup);
+
     if ((accu_rsp_foreground_cpu_end - accu_rsp_foreground_cpu) * 4 != FG_CODE_BYTES ||
         accu_rvi_bodies_end - accu_rvi_bodies != BODY_WORDS ||
         !accu_probe_quiet_ntsc_video() || !quiet() ||
@@ -375,6 +385,7 @@ static RVI_TEXT(run) void run_vector(struct accu_result *result)
     }
     vector_saved = true;
     restore_inputs();
+
     memcpy(p->bodies, accu_rvi_bodies, sizeof p->bodies);
     prepare();
     install(accu_rvi_worker, accu_rvi_worker_end);
@@ -413,6 +424,7 @@ restore:
         vector_saved = false;
     else
         p->failed |= BAD_RESTORE;
+
     C0_WRITE_STATUS(status);
 report:
     if (!p->failed)
