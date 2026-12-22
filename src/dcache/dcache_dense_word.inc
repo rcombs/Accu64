@@ -87,6 +87,7 @@ static DWS_CODE uint32_t dws_fill_scanout(uint32_t *screen)
             hash = (hash ^ word) * 16777619u;
         }
     }
+
     data_cache_hit_writeback_invalidate(screen, 320 * 240 * 2);
     return hash;
 }
@@ -128,6 +129,7 @@ static DWS_CODE void dws_check_payload(struct dws_row *r, uint32_t *target, uint
     r->evicted_first = wrapped ? target_ram[0] : victim_ram[3];
     r->evicted_last = wrapped ? target_ram[evicted - 4] : victim_ram[original - 1];
     r->eviction_errors = dws_words(victim_ram, -GUARDS, original + GUARDS, original, 1, false);
+
     if (wrapped)
         r->eviction_errors += dws_words(target_ram, 0, evicted, evicted, 0, r->dense);
     data_cache_hit_writeback_invalidate(target + evicted, (words - evicted) * sizeof *target);
@@ -138,6 +140,7 @@ static DWS_CODE void dws_check_payload(struct dws_row *r, uint32_t *target, uint
     r->data_errors += r->sample.prime != wvs_seed(0, 1);
     if (r->eviction_errors)
         r->flags |= DWS_EVICTION_ERROR;
+
     if (r->data_errors)
         r->flags |= BAD_DATA;
 }
@@ -157,6 +160,7 @@ static DWS_CODE void dws_measure_at(struct dws_row *r, uint32_t *code, uint32_t 
     live->age = dws_ages[r->phase];
     live->anchor = anchor;
     live->witness = (uintptr_t)UncachedAddr(witness);
+
     struct devices before, after;
     sample_devices(&before);
     r->ri_before = *wvs_ri;
@@ -166,6 +170,7 @@ static DWS_CODE void dws_measure_at(struct dws_row *r, uint32_t *code, uint32_t 
         r->flags = BAD_DEVICE;
         return;
     }
+
     if (((dws_run)code)(target, victim, live)) {
         r->flags = BAD_EDGE;
         return;
@@ -177,6 +182,7 @@ static DWS_CODE void dws_measure_at(struct dws_row *r, uint32_t *code, uint32_t 
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
         before.current != after.current || ((r->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_DEVICE;
+
     if (r->h_start != gate[r->visible] || vi[9] != r->h_start || vi[1] != scan ||
         vi[0] != VI_CONTROL || vi[2] != 320 || vi[10] != 0x002501ff || vi[12] != 512 || vi[13] != 1024)
         r->flags |= BAD_VIDEO;
@@ -190,6 +196,7 @@ static DWS_CODE void dws_measure_at(struct dws_row *r, uint32_t *code, uint32_t 
         c->end_hi - c->end_lo > 128 || c->ordered - c->sync > 512 ||
         c->end_beam < c->beam || c->end_beam >= 511)
         r->flags |= BAD_EDGE;
+
     if (c->pre_errors || c->post_errors)
         r->flags |= DWS_TAG_ERROR;
     dws_check_payload(r, target, victim, words, original);
@@ -275,6 +282,8 @@ static inline int32_t dws_issue(const struct dws_row *r)
     return (int32_t)(r->sample.close - r->sample.open);
 }
 
+/* A narrow delay can move between adjacent issue positions. Keep the sweep
+ * indexed by position so the location of the delay survives grading. */
 static DWS_CODE void dws_score(struct accu_result *result, const struct dws_report *p)
 {
     const unsigned visits = p->full ? 2 : 1;
@@ -330,6 +339,7 @@ static DWS_CODE void dws_test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     const unsigned argument = accu_test_argument();
     if (argument == DWT_FORWARD || argument == DWT_REVERSE) {
         dwt_test(result, argument);
@@ -339,6 +349,7 @@ static DWS_CODE void dws_test(struct accu_result *result)
         dtx_test(result, DWS_ID, false);
         return;
     }
+
     const bool full = argument == DWS_FULL;
     const unsigned visits = full ? 2 : 1;
     const unsigned cells = full ? DWS_PHASES * DWS_LENGTHS
@@ -358,6 +369,7 @@ static DWS_CODE void dws_test(struct accu_result *result)
     p->code = (uintptr_t)code;
     p->first_pc = p->code + (uintptr_t)(dws_loop - dws_image) * sizeof *code;
     p->scan_hash = dws_fill_scanout(screen);
+
     if (!drain_empty_ai() || !configure_vi_at(p->vi, p->origin)) {
         p->flags = BAD_DEVICE;
         goto finish;
@@ -386,6 +398,7 @@ static DWS_CODE void dws_test(struct accu_result *result)
                 }
             }
         }
+
     if (dws_scanout_hash(screen) != p->scan_hash)
         p->flags |= BAD_DATA;
 finish:
@@ -396,6 +409,7 @@ finish:
             for (unsigned cell = 0; cell < cells; ++cell)
                 if (dws_phase_radius(p, cells, visit, cell) < 0)
                     p->flags |= DWS_PHASE_ERROR;
+
     const size_t bytes = offsetof(struct dws_report, row) + p->complete * sizeof(struct dws_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(DWS_ID, p, bytes);

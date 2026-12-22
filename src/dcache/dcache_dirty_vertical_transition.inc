@@ -116,6 +116,8 @@ static void dvt_score_delta(struct dvt_report *p, const struct dsv_row *base,
     accu_timing_in_range(dws_issue(&test->store) - dws_issue(&base->store), lo, hi);
 }
 
+/* Locate the boundary using the neighboring lines. Checking a line well inside
+ * the passing region would miss a one-line displacement. */
 static void dvt_score_edge(struct dvt_report *p, const struct dsv_row *empty,
                            const struct dsv_row *transition, unsigned start, bool following)
 {
@@ -142,6 +144,7 @@ static void dvt_score_odd(struct dvt_report *p, const struct dsv_row *const arms
         dvt_score_delta(p, lower, odd, 198, -16, 16);
         dvt_score_delta(p, upper, odd, 198, 12, 52);
     }
+
     if (slot == DVT_ODD_LINE200) {
         dvt_score_edge(p, empty, upper, 198, true);
         dvt_score_delta(p, empty, lower, 200, 30, 66);
@@ -186,6 +189,7 @@ static DSV_CODE void dvt_score(struct dvt_report *p)
                     accu_timing_in_range(excess, slot ? 65 : 45, slot ? 115 : 90);
                 }
             }
+
     if (!p->profile) {
         const struct dsv_row *const arms[] = {&p->row[0].run, &p->row[4].run, &p->row[6].run};
         if (!dsv_shared(arms, sizeof arms / sizeof *arms))
@@ -204,6 +208,7 @@ static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code)
     const unsigned ages = full ? DVT_AGES : 1, prefixes = full ? dvt_prefix_count(p->profile) : 2;
     for (unsigned pass = 0; pass < passes; ++pass) {
         const unsigned order = pass ^ (p->profile & 1u);
+
         for (unsigned m = 0; m < modes; ++m) {
             const unsigned mode = full ? (order ? modes - 1 - m : m) : dvt_compact_modes[m];
             const unsigned start = mode == DVT_COMPACT_ODD ? 197 : dvt_starts[odd][mode];
@@ -254,6 +259,7 @@ static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     struct dvt_report *const p = UncachedAddr((uint8_t *)ACCU_SCRATCH(probe_packet) + DVT_PACKET_OFFSET);
     uint32_t *const code = (void *)ACCU_SCRATCH(cache_probe_arena);
     uint32_t *const screen = &regions[0].words[SCREEN_OFFSET / 4];
@@ -271,6 +277,7 @@ static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
     p->code = (uintptr_t)code;
     p->first_pc = p->code + 4 * (dsv_loop - dsv_image);
     p->scan_hash = dws_fill_scanout(screen);
+
     if (drain_empty_ai() && configure_vi_at(setup, p->origin)) {
         for (unsigned i = 0; i < VI_REGS; ++i)
             p->initial_vi[i] = setup[i];
@@ -280,6 +287,7 @@ static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
     }
     if (dws_scanout_hash(screen) != p->scan_hash)
         p->flags |= BAD_DATA;
+
     if (p->complete != p->expected)
         p->flags |= BAD_EDGE;
     if (!p->flags)

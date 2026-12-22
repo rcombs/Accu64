@@ -53,6 +53,8 @@ static const struct dpp_row *dpp_at(const struct dpp_packet *p, unsigned visit, 
     return &p->rows[visit ? DPP_ROWS - 1 - cell : cell];
 }
 
+/* Compare the successor with its reference after the same posted word. This
+ * isolates the cost of changing the page accessed next. */
 static int32_t dpp_delta(const struct dpp_row *a, const struct dpp_row *b)
 {
     return (int32_t)a->total - (int32_t)b->total;
@@ -95,6 +97,7 @@ static void dpp_score(struct dpp_packet *p, struct accu_result *result)
         {{13, 14}, {6, 6}}, {{13, 14}, {13, 14}}, {{13, 14}, {16, 17}},
     };
     static const struct band dirty_admission[DPP_COUNTS - 1] = {{0, 0}, {0, 1}, {24, 24}};
+
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned j = 0; j < DPA_PHASES; ++j) {
             const struct dpp_row *row[DPP_COUNTS][DPP_PLACEMENTS][DPP_SINKS][DPA_VICTIMS];
@@ -157,6 +160,7 @@ static void dpp_test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     if (!accu_probe_claim_ai_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct dpp_packet *const p = &DPP_PACKET;
     uint32_t *const screen = &regions[0].words[SCREEN_OFFSET / 4];
@@ -169,6 +173,7 @@ static void dpp_test(struct accu_result *result)
         .successor = (uintptr_t)code + 4 * (dpa_successor - dpa_image),
         .target = DPP_TARGET, .victim = DPP_VICTIM,
     };
+
     memcpy(p->next, dpp_next, sizeof p->next);
     memcpy(p->sink, dpp_sink, sizeof p->sink);
     accu_after_cleanup(dpp_capture);
@@ -182,6 +187,7 @@ static void dpp_test(struct accu_result *result)
     vi[10] = DSV_EMPTY;
     fence();
     p->video[10] = vi[10];
+
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < DPP_CELLS; ++i) {
             const unsigned cell = visit ? DPP_CELLS - 1 - i : i;
@@ -206,6 +212,7 @@ static void dpp_test(struct accu_result *result)
                     goto finish;
             }
         }
+
     if (dws_scanout_hash(screen) != hash)
         p->flags |= BAD_DATA;
 finish:

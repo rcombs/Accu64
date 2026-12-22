@@ -75,6 +75,8 @@ static bool tag(uint32_t raw, uint32_t address)
                      !(raw & 0xc0);
 }
 
+/* Compare the resulting tag with the line selected for the fill. A cache hit on
+ * subsequent execution alone would not identify when the line became resident. */
 static unsigned check_arm(volatile const struct arm *r, struct schedule s, bool fill)
 {
     unsigned errors = 0;
@@ -84,6 +86,7 @@ static unsigned check_arm(volatile const struct arm *r, struct schedule s, bool 
         errors |= BAD_APERTURE;
     if (!tag(r->before[0], ICF_CODE) || !tag(r->after[0], ICF_CODE))
         errors |= BAD_TAG;
+
     for (unsigned i = 0; i < ICF_LINES; ++i) {
         const unsigned offset = i * ICF_LINE_BYTES;
         const uint32_t prepared = r->state == RESIDENT ? ICF_TARGET + offset :
@@ -93,6 +96,7 @@ static unsigned check_arm(volatile const struct arm *r, struct schedule s, bool 
         const uint32_t expected_value = ((r->state == RESIDENT && !fetched) ? 0x1200 : 0x3400) + i;
         if (!tag(r->before[i + 1], prepared) || !tag(r->after[i + 1], expected_tag))
             errors |= BAD_TAG;
+
         if (r->values[i] != expected_value)
             errors |= BAD_VALUE;
     }
@@ -149,6 +153,7 @@ static void test(struct accu_result *result)
     p->wrapper = ICF_CODE + ICF_WRAPPER + 0x20000000;
     p->target = ICF_TARGET;
     p->alias = ICF_ALIAS;
+
     if (!accu_probe_quiet_ntsc_video()) {
         p->failed |= BAD_DEVICE;
         goto report;
@@ -169,6 +174,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback_invalidate(alias, ACCU_ic_fill_alias_BYTES);
     volatile uint32_t *const code_bus = UncachedAddr(code);
     volatile uint32_t *const target_bus = UncachedAddr(target);
+
     volatile uint32_t *const alias_bus = UncachedAddr(alias);
     for (unsigned i = 0; i < ICF_LINES * ICF_LINE_BYTES / 4; ++i) {
         target_bus[i] = 0;
@@ -210,6 +216,7 @@ static void test(struct accu_result *result)
             ++p->complete;
         }
     __asm__ volatile("mtc0 %0,$28; mtc0 %1,$29; nop; nop; nop" :: "r"(tag_lo), "r"(tag_hi) : "memory");
+
     C0_WRITE_STATUS(status);
     for (unsigned i = 0; i < ICF_LINES * ICF_LINE_BYTES / 4; ++i) {
         const unsigned slot = i % 8, line = i / 8;
@@ -222,6 +229,7 @@ static void test(struct accu_result *result)
         if (code_bus[i] != (i == ICF_OPCODE / 4 ? 0 : icache_fill_program[i]))
             p->failed |= BAD_BACKING;
     p->after = snapshot();
+
     if (!quiet(p->after) || ((p->before.refresh ^ p->after.refresh) & ~0x10000u))
         p->failed |= BAD_DEVICE;
     score_timing(p);

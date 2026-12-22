@@ -157,6 +157,7 @@ static void install(const struct arm *arm)
         default:
             break;
         }
+
         memcpy(train + arm->slots, accu_clr_close, 7 * 4);
         const unsigned branch = arm->slots + 7;
         const unsigned offset = accu_clr_train_done - accu_clr_train - branch - 1;
@@ -177,6 +178,8 @@ static void install(const struct arm *arm)
     }
 }
 
+/* The instructions around LD determine when the loaded doubleword is first
+ * needed. Account for that work when predicting the time to return. */
 static uint64_t expected(const struct arm *arm, unsigned i)
 {
     if (arm->kind >= EPC_ONLY)
@@ -215,6 +218,7 @@ static void measure(struct packet *p, unsigned pass, const struct arm *arm)
                 frame[2 * i + 1] != (0x57648ceae46d273bull ^ i))
             r->flags |= BAD_DATA;
     }
+
     if (exception) {
         /* The handler stores the final opening stamp in the tail field. */
         r->clocks.count[2] = live->tail;
@@ -226,6 +230,7 @@ static void measure(struct packet *p, unsigned pass, const struct arm *arm)
             live->eret - live->tail > 100 || live->resume - live->eret > 100)
             r->flags |= BAD_STAMPS;
     }
+
     if (!accu_count_phase_cycles(r->clocks.count, &r->cycles)) {
         r->flags |= BAD_STAMPS;
     }
@@ -242,6 +247,7 @@ static void cached_ld_return(struct accu_result *result)
         .trap = RUN_PC(accu_clr_trap), .resume = RUN_PC(accu_clr_resume), .frame = CLR_FRAME,
     };
     saved.status = status();
+
     if ((saved.status & UNSUPPORTED_STATUS) ||
             accu_clr_runner_end - accu_clr_runner > CODE_MAX / 4 ||
             accu_clr_handler_end - accu_clr_handler > CODE_MAX / 4) {

@@ -65,6 +65,8 @@ static void pwi_seed(uint32_t addr, uint32_t seed)
         u[i] = seed + i;
 }
 
+/* Check the word through the backing store. A fast redirect into the instruction
+ * line would be misleading if the preceding write had never arrived. */
 static bool pwi_backing(uint32_t addr, uint32_t seed, unsigned mask, uint32_t marker)
 {
     const volatile uint32_t *const u = (const void *)(uintptr_t)(addr | 0x20000000u);
@@ -86,6 +88,7 @@ static uint32_t pwi_check(struct pwi_row *r)
     memcpy(before, after, sizeof before);
     if (r->next)
         before[3] = CTS_ALIAS + 32;
+
     if (r->data != PWI_HIT)
         before[6] = PWI_VICTIM;
     for (unsigned i = 0; i < PWI_TAGS; ++i) {
@@ -103,6 +106,7 @@ static uint32_t pwi_check(struct pwi_row *r)
         !pwi_backing(PWI_SINK, PWI_GUARD + 0x200, mask, PWI_VALUE) ||
         s->slot - s->stamps[2] > s->stamps[3] - s->stamps[2] || s->stamps[3] - s->stamps[2] > 512)
         flags |= BAD_SAMPLE;
+
     if (s->stamps[1] - s->stamps[0] != 1 + r->half || !accu_count_phase_cycles(s->stamps, &r->cycles))
         flags |= BAD_PHASE;
     const uint32_t age = s->stamps[2] - s->edge_hi;
@@ -142,6 +146,7 @@ static void pwi_score(struct accu_result *result, struct pwi_packet *p)
     static const uint8_t hit_interaction[PWI_LENGTHS][2] = {{0, 0}, {28, 30}, {61, 63}};
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct pwi_row *const r = &p->rows[i];
+
         const uint8_t *const bounds = whole[r->data][r->words / 2][r->next];
         accu_timing_check(result, r->time.slot - r->time.stamps[2], 4, 4);
         accu_timing_check(result, r->cycles, bounds[0], bounds[1]);
@@ -175,6 +180,7 @@ static void pwi_score(struct accu_result *result, struct pwi_packet *p)
                     accu_timing_check(result, interaction, data == PWI_HIT ? hit_interaction[length][0] : -2,
                                       data == PWI_HIT ? hit_interaction[length][1] : 2);
                 }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -192,6 +198,7 @@ static void PWI_CODE posted_irefill(struct accu_result *result)
         .landing = CTR_TARGET + 16, .close = CTR_TARGET + 36, .stack = PWI_STACK,
         .demand = PWI_DATA, .victim = PWI_VICTIM, .sink = PWI_SINK,
     };
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
@@ -201,6 +208,7 @@ static void PWI_CODE posted_irefill(struct accu_result *result)
     p->hstart = vi[9];
     p->vstart = vi[10];
     p->devices_before = accu_refresh_devices_busy();
+
     const unsigned bytes = 4 * (accu_pwi_runner_end - accu_pwi_runner);
     if (!quiet || p->control || p->hstart || p->vstart != EMPTY_VSTART || bytes > CTR_RUNNER_BYTES ||
         p->devices_before || !(*ri & RI_ENABLE)) {
@@ -212,6 +220,7 @@ static void PWI_CODE posted_irefill(struct accu_result *result)
     accu_install_code((void *)CTR_TARGET, accu_pwi_body, PWI_BODY_BYTES);
     accu_install_code((void *)CTS_ALIAS, inert, sizeof inert);
     accu_install_code((void *)CTS_SHAM, inert, sizeof inert);
+
     unsigned previous = UINT32_MAX;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < PWI_ARMS; ++i) {

@@ -157,6 +157,7 @@ static bool install_alias(volatile struct packet *r, struct tlb_state caller, st
     tlb_write(map);
     C0_TLBWI();
     C0_TLBR();
+
     const struct tlb_state readback = tlb_read();
     r->tlb[0] = readback.hi;
     r->tlb[1] = readback.mask;
@@ -195,6 +196,7 @@ static void prepare(unsigned state)
     }
     fence();
     (void)arena[STACK_WORD];
+
     if (state == WARM)
         (void)arena[0];
     else if (state == COLD_CLEAN)
@@ -235,6 +237,7 @@ static void single_arm(unsigned state, unsigned lane, unsigned spacing, volatile
         return;
     }
     memcpy(code, body->start, bytes);
+
     data_cache_hit_writeback(code, bytes);
     inst_cache_hit_invalidate(code, bytes);
     prepare(state);
@@ -252,6 +255,8 @@ static void single_arm(unsigned state, unsigned lane, unsigned spacing, volatile
     row->data_errors = check_backing(repeats[BYTE_STORES + lane].final_word, state);
 }
 
+/* Use the individual accesses as controls for the pair. A second access in the
+ * same line can use the first allocation even if it selects a different byte. */
 static void sweep(volatile struct packet *r)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -264,6 +269,7 @@ static void sweep(volatile struct packet *r)
             if (row->data_errors)
                 r->failures |= 4;
         }
+
     const unsigned cells = RESIDENCIES * LANES * SPACING;
     for (unsigned visit = 0; visit < SINGLE_VISITS; ++visit)
         for (unsigned i = 0; i < cells; ++i) {
@@ -287,6 +293,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     memset(&storage, 0, sizeof storage);
@@ -301,6 +308,7 @@ static void test(struct accu_result *result)
     r->alias = (uintptr_t)(arena + ALIAS);
     r->translated = BYTE_TLB_DATA;
     r->code_bus = (uintptr_t)code;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     uint32_t blank[VI_REGS];
     saved_tlb = tlb_read();
@@ -310,6 +318,7 @@ static void test(struct accu_result *result)
     } else {
         vi[10] = 0x03ff0000;
         fence();
+
         if (!wait_line(2) || !wait_line(0) || !wait_line(2) || !wait_line(0)) {
             r->failures = 1;
         } else {

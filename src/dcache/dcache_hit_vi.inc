@@ -112,6 +112,7 @@ static bool drain_empty_ai(void)
     uint32_t idle = start;
     do {
         const uint32_t status = ai[AI_STATUS], len = ai[AI_LEN], now = TICKS_READ();
+
         if ((status & 0xc0000000u) || len)
             idle = now;
         else if (now - idle >= TICKS_FROM_MS(1)) {
@@ -143,6 +144,7 @@ static bool configure_video(volatile uint32_t trace[VI_REGS])
     if ((vi[0] & 3) && vi[9] && !wait_line(2))
         return false;
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = mode[i];
@@ -152,6 +154,7 @@ static bool configure_video(volatile uint32_t trace[VI_REGS])
         return false;
     vi[10] = 0x002501ff;
     sync_bus();
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         trace[i] = vi[i];
     return true;
@@ -215,6 +218,8 @@ static unsigned guard_errors(uint32_t *line)
            (backing[2] != 0x0dbacd77u) + (backing[4] != 0x76a59302u);
 }
 
+/* Cache hits can leave a newer copy in the cache than in RAM. Check the contents
+ * as well as elapsed time before interpreting the maintenance cost. */
 static bool contents_equal(const volatile uint32_t *actual, const uint32_t expected[4])
 {
     for (unsigned i = 0; i < 4; ++i)
@@ -234,6 +239,7 @@ static unsigned measure(volatile struct trial *r, bool visible, unsigned window,
     sync_bus();
     r->control = vi[0];
     r->h_start = vi[9];
+
     if (r->control != VI_CONTROL || r->h_start != (visible ? H_VISIBLE : 0))
         return BAD_VIDEO;
     if (!wait_edge(r, lines[window]))
@@ -256,6 +262,7 @@ static unsigned measure(volatile struct trial *r, bool visible, unsigned window,
                                                        r->work.selector_count, phase_origin);
     const unsigned opened = accu_count_phase_unwrap(2 * (r->work.open % 3) + r->work.half,
                                                      r->work.open, phase_origin);
+
     if (selector_half > 1 || selected % PHASES != phase || opened % PHASES != phase ||
         r->work.open - r->work.selector_count != 3)
         return BAD_EDGE;
@@ -335,6 +342,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile typeof(storage) *const r = UncachedAddr(&storage);
@@ -358,6 +366,7 @@ static void test(struct accu_result *result)
     r->short_bytes = (uintptr_t)hit_short_end - (uintptr_t)hit_short;
     r->full_bytes = (uintptr_t)hit_full_end - (uintptr_t)hit_full;
     r->beam_delay = BEAM_DELAY;
+
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
     else if (r->short_bytes != 44 || r->full_bytes != 56 || memcmp(hit_short, hit_full, HIT_MATCHED_PREFIX_BYTES))
@@ -367,6 +376,7 @@ static void test(struct accu_result *result)
         uint32_t saved[VI_REGS];
         for (unsigned i = 0; i < VI_REGS; ++i)
             saved[i] = vi[i];
+
         volatile uint16_t *const scan = UncachedAddr(framebuffer);
         for (unsigned i = 0; i < 320 * 240; ++i)
             scan[i] = i / 320 & 16 ? 0x4a53 : 0x294b;
@@ -386,6 +396,7 @@ static void test(struct accu_result *result)
                 r->before.end != r->after.end || r->before.current != r->after.current)
                 r->failed |= BAD_DEVICE;
         }
+
         if ((vi[0] & 3) && vi[9])
             (void)wait_line(2);
         vi[0] = 0;
@@ -395,6 +406,7 @@ static void test(struct accu_result *result)
         vi[0] = saved[0];
         sync_bus();
     }
+
     if ((!r->failed && !timing_matches(r)))
         r->failed |= BAD_TIMING;
     r->ready = 1;

@@ -162,6 +162,7 @@ static void cleanup(void)
             for (unsigned w = 0; w < 4; ++w)
                 backing(p)[w] = report.ram_saved[p][w];
         fence();
+
         for (unsigned p = 0; p < PAGES; ++p)
             for (unsigned w = 0; w < 4; ++w)
                 report.ram_restored[p][w] = backing(p)[w];
@@ -172,6 +173,7 @@ static void cleanup(void)
         C0_TLBWI();
         C0_TLBR();
         report.restored = read_tlb();
+
         struct tlb_state normalized = report.old;
         /* TLBWI clears any cold power-on VPN2 bits covered by PageMask. */
         normalized.hi &= ~(uint64_t)normalized.mask;
@@ -186,6 +188,7 @@ static void cleanup(void)
                          :: "r"(previous_taglo), "r"(previous_taghi) : "memory");
         saved = false;
     }
+
     if (video_saved) {
         accu_probe_restore_video();
         video_saved = false;
@@ -201,6 +204,7 @@ static void finish(struct accu_result *result)
         report.flags |= BAD_RESTORE;
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_DCACHE_TLB_ALIAS, &report, sizeof report);
+
     if (result->kind != ACCU_FAULT)
         accu_exact(result, report.flags, 0);
 }
@@ -211,6 +215,9 @@ static bool tag_matches(uint32_t raw, bool resident, uint32_t tag)
     return resident ? (raw & 0xffffffc0u) == tag : !(raw & 0xc0u);
 }
 
+/* The two translations can name the same physical data with different virtual
+ * index bit 12. Inspect the cache state to distinguish sharing a line from
+ * retaining two copies. */
 static unsigned grade_row(const struct row *row, unsigned page)
 {
     const unsigned source_slot = !!((row->first ^ row->backing) & PAGE_BIT);
@@ -220,6 +227,7 @@ static unsigned grade_row(const struct row *row, unsigned page)
     unsigned flags = 0;
     for (unsigned slot = 0; slot < 2; ++slot) {
         const bool source = slot == source_slot;
+
         const bool peer = slot == peer_slot;
         if (!tag_matches(row->empty[slot], false, tag) ||
             !tag_matches(row->before_load[slot], source || (peer && row->mode == ALIAS_DIRTY_PRIMED), tag) ||
@@ -259,6 +267,7 @@ static void run_row(struct row *out, unsigned page, unsigned pair, unsigned orde
         .first = views[pair][order], .peer = views[pair][order ^ 1],
         .backing = (uintptr_t)backing(page), .guard = (uintptr_t)backing(page ^ 1), .mode = mode,
     };
+
     for (unsigned p = 0; p < PAGES; ++p)
         for (unsigned w = 0; w < 4; ++w)
             backing(p)[w] = seeds[p][w];
@@ -315,6 +324,7 @@ static void alias_test(struct accu_result *result)
         report.flags |= BAD_TLB;
         return;
     }
+
     C0_WRITE_INDEX(TLB_SLOT);
     C0_TLBR();
     report.old = read_tlb();
@@ -329,6 +339,7 @@ static void alias_test(struct accu_result *result)
     __asm__ volatile("cache 0x01,0(%0); cache 0x01,0(%1)"
                      :: "r"(report.direct[0]), "r"(report.direct[1]) : "memory");
     fence();
+
     for (unsigned p = 0; p < PAGES; ++p)
         for (unsigned w = 0; w < 4; ++w)
             report.ram_saved[p][w] = backing(p)[w];

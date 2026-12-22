@@ -119,6 +119,8 @@ static void restore(void)
     set_cop0_tag(p->saved_lo, p->saved_hi);
 }
 
+/* Seed the selected slot before running the issuer. Read the tag back to see
+ * which slot the operation actually addressed. */
 static void run_sample(volatile struct sample *s, unsigned issuer, bool data, unsigned lines, unsigned op)
 {
     uint32_t image[CST_CODE_BYTES / 4];
@@ -129,6 +131,7 @@ static void run_sample(volatile struct sample *s, unsigned issuer, bool data, un
     for (unsigned i = 0; i < CST_CODE_BYTES / 4; ++i)
         image[i] = cst_body[i];
     image[CST_OPCODE / 4] = cst_operations[data][op];
+
     if (issuer) {
         accu_install_code((void *)code, image, sizeof image);
         /* Retain an independent residency witness before patching TagLo. */
@@ -173,6 +176,7 @@ static void run_sample(volatile struct sample *s, unsigned issuer, bool data, un
         if ((s->after[i] & mask) != (expected & mask))
             flags |= BAD_TAG;
     }
+
     if (issuer)
         for (unsigned i = 0; i < 2; ++i) {
             s->code_after[i] = read_tag(code + 32 * i, false);
@@ -218,6 +222,7 @@ static void test(struct accu_result *result)
     volatile struct packet *const p = REPORT;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof *p);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(cst_saved), CST_CODE_BYTES);
+
     memset((void *)p, 0, sizeof *p);
     p->magic = CST_MAGIC;
     p->version = 1;
@@ -235,6 +240,7 @@ static void test(struct accu_result *result)
     __asm__ volatile("mfc0 %0,$28; mfc0 %1,$29; nop; nop" : "=r"(lo), "=r"(hi));
     p->saved_lo = lo;
     p->saved_hi = hi;
+
     volatile uint32_t *const saved = UncachedAddr(ACCU_SCRATCH(cst_saved));
     for (unsigned i = 0; i < CST_CODE_BYTES / 4; ++i)
         saved[i] = dmem[i];
@@ -246,6 +252,7 @@ static void test(struct accu_result *result)
         return;
     }
     p->before = observe_bus();
+
     if (!quiet(p->before)) {
         p->flags = BAD_DEVICE;
         accu_exact(result, p->flags, 0);
@@ -265,6 +272,7 @@ static void test(struct accu_result *result)
             ++p->complete;
         }
     p->after = observe_bus();
+
     if (!quiet(p->after))
         p->flags |= BAD_DEVICE;
     accu_exact(result, p->flags, 0);

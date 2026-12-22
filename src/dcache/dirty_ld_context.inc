@@ -72,6 +72,7 @@ static void dlr_install(unsigned width, unsigned prefix)
         body[2 * i] = load(op, 17, 2, 16 * i);
         body[2 * i + 1] = load(op, 17, 3, 16 * i + 8);
     }
+
     if (!prefix)
         body[1] = 0x00401025; /* Independent first-use visit: or v0,v0,zero. */
     const unsigned end = 2 * slots;
@@ -132,6 +133,7 @@ static unsigned dlr_inspect(const struct dlr_row *r, unsigned slots, uintptr_t v
         (2 * (w->stamp[2] % 3) + half) % 6 != r->phase)
         flags |= BAD_STAMPS;
     const unsigned age = w->stamp[2] - w->ri[1];
+
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < w->age || age > w->age + 96 ||
         ((w->ri[2] ^ w->ri[5]) & ~0x10000u))
@@ -142,6 +144,7 @@ static unsigned dlr_inspect(const struct dlr_row *r, unsigned slots, uintptr_t v
         if (!dlr_tag(w->pre[i], old) || !dlr_tag(w->post[i], hit))
             flags |= DLR_BAD_TAG;
     }
+
     if ((w->pre[DLR_SLOTS] & 0xc0) || !dlr_tag(w->post[DLR_SLOTS], DLR_TAIL))
         flags |= DLR_BAD_TAG;
     const uintptr_t last = DLR_FRAME + 16 * (slots - 1);
@@ -151,6 +154,7 @@ static unsigned dlr_inspect(const struct dlr_row *r, unsigned slots, uintptr_t v
         !dlr_words(DLR_FRAME, slots, false) || !dlr_words(victim, slots, r->state == DLR_DIRTY) ||
         !dlr_words(DLR_TAIL, 1, false))
         flags |= BAD_DATA;
+
     if (r->busy || dlr_vi[0] || dlr_vi[9])
         flags |= BAD_SETUP;
     return flags;
@@ -213,6 +217,7 @@ static void dlr_score(struct accu_result *result, const struct dlr_row *r)
     const int32_t body = (int32_t)(count[3] - count[2]);
     const int32_t tail = (int32_t)(count[4] - count[3]);
     const int32_t lo = body_min[r->placement][r->state][i];
+
     const int32_t tail_min = r->state != DLR_DIRTY ? 17 :
                             (r->placement ? 24 : 33) + !r->prefix;
     if (r->launch && r->state == DLR_DIRTY) {
@@ -240,9 +245,12 @@ static void dlr_capture(struct accu_result *result)
             for (unsigned i = 0; i < p->complete; ++i)
                 dlr_score(result, &p->rows[i]);
     }
+
     accu_probe_capture(DLR_ID, p, offsetof(struct dlr_packet, rows) + p->complete * sizeof(struct dlr_row));
 }
 
+/* The doubleword load runs in a train of replacements. Earlier writebacks can
+ * still affect the load, so keep the leading accesses with the measured case. */
 static void dirty_ld_context(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -253,6 +261,7 @@ static void dirty_ld_context(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     set_status(status() & ~1u);
+
     struct dlr_packet *const p = &DLR_REPORT;
     memset(p, 0, offsetof(struct dlr_packet, rows));
     p->magic = DLR_MAGIC;
@@ -266,6 +275,7 @@ static void dirty_ld_context(struct accu_result *result)
     p->body = CLR_RUNNER + 4 * (dlr_body - dlr_image);
     p->frame = DLR_FRAME;
     p->tail = DLR_TAIL;
+
     for (unsigned i = 0; i < DLR_PLACEMENTS; ++i)
         p->victims[i] = dlr_victims[i];
     memcpy(p->ages, dlr_ages, sizeof p->ages);

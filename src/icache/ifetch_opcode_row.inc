@@ -164,6 +164,7 @@ static unsigned measure(struct row *r, unsigned delay, unsigned phase)
     if (!anchor(r))
         return BAD_EDGE;
     const uint32_t bound = r->after_edge.hi + delay;
+
     const uint32_t deadline = bound + (phase / 2 + 3 - bound % 3) % 3;
     r->time.deadline = deadline;
     r->time.target_cycle = 2 * deadline + (phase & 1);
@@ -175,6 +176,8 @@ static unsigned measure(struct row *r, unsigned delay, unsigned phase)
     return 0;
 }
 
+/* The fetched opcode is itself a memory access. Move the probe relative to the
+ * row boundary to see where that access changes cost. */
 static void sweep(void)
 {
     for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
@@ -256,6 +259,7 @@ ROW13_LEGACY_LINKAGE void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+
     if (get_memory_size() != 0x800000u) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
@@ -271,6 +275,7 @@ ROW13_LEGACY_LINKAGE void test(struct accu_result *result)
     report.target = TARGET;
     report.words = opcode_row13_end - opcode_row13;
     report.ri_before = *ri;
+
     if (report.ram != 0x800000 || report.tv != TV_NTSC || report.words != WORDS || !(report.ri_before & RI_ENABLE)) {
         report.failed = BAD_SETUP;
     } else {
@@ -295,6 +300,7 @@ ROW13_LEGACY_LINKAGE void test(struct accu_result *result)
         for (unsigned i = 0; i < WIDTH * HEIGHT / 2; ++i)
             pixels[i] = PIXEL_PAIR;
         code[-1] = code[WORDS] = GUARD;
+
         for (unsigned i = 0; i < WORDS; ++i)
             code[i] = opcode_row13[i];
         fence();
@@ -312,6 +318,7 @@ ROW13_LEGACY_LINKAGE void test(struct accu_result *result)
             if (!quiet(report.after) || report.before[DPC_CURRENT] != report.after[DPC_CURRENT])
                 report.failed |= BAD_DEVICE;
         }
+
         for (unsigned i = 0; i < WORDS; ++i) {
             report.code[i] = code[i];
             report.guard_errors += report.code[i] != opcode_row13[i];
@@ -330,6 +337,7 @@ finish:
 #endif
     report.ri_after = *ri;
     report.ready = 1;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     accu_exact(result, report.failed, 0);

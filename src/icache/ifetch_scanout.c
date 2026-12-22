@@ -63,6 +63,8 @@ static bool idle(const uint32_t *s)
            !(s[AI] & 0x82000000u) && !(s[PI] & 3) && !(s[SI] & 3);
 }
 
+/* Check the video state bracketing the fetch. A sample straddling a scanout
+ * transition cannot be assigned to one side merely from its start time. */
 static bool stable(const uint32_t *before, const uint32_t *after)
 {
     for (unsigned i = 0; i < DEVICES; ++i)
@@ -153,6 +155,7 @@ static void test(struct accu_result *result)
     report.phases = PHASES;
     report.first_phase = FIRST_PHASE;
     report.phase_step = PHASE_STEP;
+
     for (unsigned i = 0; i < LINES; ++i)
         report.lines[i] = lines[i];
     for (unsigned i = 0; i < SLOTS; ++i)
@@ -167,6 +170,7 @@ static void test(struct accu_result *result)
             saved[i] = vi[i];
         vi[0] = 0;
         volatile uint32_t *const pixels = (void *)(ORIGIN | 0xa0000000u);
+
         for (unsigned i = 0; i < WIDTH * HEIGHT / 2; ++i)
             pixels[i] = 0x39cf7bdfu; /* Two opaque RGBA5551 pixels. */
         for (unsigned mode = 0; mode < MODES; ++mode) {
@@ -182,6 +186,7 @@ static void test(struct accu_result *result)
         vi[0] = saved[0];
         __asm__ volatile("sync" ::: "memory");
     }
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

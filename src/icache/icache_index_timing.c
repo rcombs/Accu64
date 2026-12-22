@@ -86,6 +86,7 @@ static bool setup_video(bool closed)
     for (unsigned i = 1; i < 14; ++i)
         if (i != 4)
             vi[i] = mode[i];
+
     if (!accu_vi_start_scanout(BLANK_CONTROL, 0, closed ? LIVE_V_START : EMPTY_V_START))
         return false;
     if (!closed)
@@ -100,6 +101,8 @@ static bool expected_tag(uint32_t raw, uintptr_t address, bool valid)
     return valid ? state == 0x80 && (raw & 0x0fffff00) == tag : state == 0;
 }
 
+/* Index invalidation selects a slot by address bits. Compare the observed tag
+ * with the expected occupant as well as timing the operation. */
 static unsigned score_arm(const volatile struct arm *r, bool closed, unsigned sweep, bool valid, bool invalidate)
 {
     unsigned errors = 0;
@@ -117,6 +120,7 @@ static unsigned score_arm(const volatile struct arm *r, bool closed, unsigned sw
         errors |= BAD_APERTURE;
     if (r->timeout)
         return errors;
+
     for (unsigned index = 0; index < IC_INDEX_LINES; ++index) {
         /* Both schedules prime the resident loop at index zero. In the full
          * sweep it refills its own line before finishing the remaining work. */
@@ -170,6 +174,7 @@ static void test(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
     memset(&report, 0, sizeof report);
+
     data_cache_hit_writeback_invalidate(&report, sizeof report);
     volatile struct packet *const p = UncachedAddr(&report);
     p->magic = MAGIC;
@@ -188,6 +193,7 @@ static void test(struct accu_result *result)
     volatile uint32_t *const bus_backing = UncachedAddr(backing);
     for (unsigned i = 0; i < bytes / 4; ++i)
         bus_code[i] = icache_index_program[i];
+
     for (unsigned i = 0; i < ACCU_ic_index_target_BYTES / 4; ++i)
         bus_backing[i] = target_word(i);
     __asm__ volatile("sync" ::: "memory");
@@ -244,6 +250,7 @@ finish:
         if (bus_code[i] != expected)
             p->failed |= BAD_CODE;
     }
+
     if (p->completed == VISITS * VIDEOS * SWEEPS * TAG_STATES * OPERATIONS)
         score_timing(p);
     p->ready = 1;

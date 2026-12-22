@@ -110,10 +110,14 @@ static const struct dws_row *dwo_at(const struct dwo_report *p, unsigned visit, 
                                      unsigned cells, unsigned slot, unsigned visible, unsigned origin)
 {
     const unsigned size = MODES * origins * cells;
+
     const unsigned index = (visible * origins + origin) * cells + slot;
     return &p->row[visit * size + (visit ? size - 1 - index : index)].store;
 }
 
+/* Changing VI origin changes the addresses fetched during scanout. Compare
+ * launches at a common phase to avoid also changing when the CPU meets that
+ * traffic. */
 static bool dwo_shared(const struct dws_row *const rows[], unsigned count)
 {
     uint32_t lo = 0, hi = UINT32_MAX;
@@ -124,6 +128,7 @@ static bool dwo_shared(const struct dws_row *const rows[], unsigned count)
             return false;
         if (start > lo)
             lo = start;
+
         if (end < hi)
             hi = end;
     }
@@ -180,6 +185,7 @@ static DWO_CODE void dwo_test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     if (!accu_probe_claim_ai_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool full = accu_test_argument() == DWO_FULL;
     const unsigned visits = full ? VISITS : 1, origins = full ? DWO_ORIGINS : DWO_DEFAULT_ORIGINS;
@@ -193,6 +199,7 @@ static DWO_CODE void dwo_test(struct accu_result *result)
         .first_pc = {(uintptr_t)code + 4 * (dws_loop - dws_image),
                      (uintptr_t)code + 4 * (dwo_spaced_loop - dwo_spaced_image)},
     };
+
     for (unsigned i = 0; i < origins; ++i) {
         uint32_t *const screen = &regions[i].words[SCREEN_OFFSET / 4];
         p->origins[i] = PhysicalAddr(screen);
@@ -202,6 +209,7 @@ static DWO_CODE void dwo_test(struct accu_result *result)
     }
     if (!drain_empty_ai() || !configure_vi_at(p->vi, p->origins[0]))
         p->flags |= BAD_DEVICE;
+
     if (!p->flags)
         dwo_sweep(p, code, visits, origins, cells);
     for (unsigned i = 0; i < origins; ++i)
@@ -212,6 +220,7 @@ static DWO_CODE void dwo_test(struct accu_result *result)
     if (!p->flags && !dwo_score(p, visits, origins, cells))
         p->flags |= DWS_PHASE_ERROR;
     p->elapsed = TICKS_READ() - start;
+
     const size_t bytes = offsetof(struct dwo_report, row) + p->complete * sizeof(struct dwo_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(DWO_ID, p, bytes);

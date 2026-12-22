@@ -67,6 +67,7 @@ static void dhr_install(const struct dhr_row *r)
     };
     volatile uint32_t *const body = UncachedAddr((void *)(LRS_CODE + LRS_BODY_OFF));
     body[0] = LW_DEMAND;
+
     for (unsigned i = 1; i < LRS_BODY_CLOCKS; ++i)
         body[i] = 0;
     if (r->op == DHR_FIRST) {
@@ -90,6 +91,7 @@ static void dhr_install(const struct dhr_row *r)
             LW_DEMAND, hit, store, LW_ALIAS, hit,
             LW_DEMAND, hit, store, LW_ALIAS, hit,
         };
+
         for (unsigned i = 0; i < sizeof train / sizeof *train; ++i)
             body[i] = train[i];
     }
@@ -138,6 +140,7 @@ static unsigned dhr_backing(struct dhr_row *r)
             if (backing[word] != (word == selected ? expected[i] : rht_seed(lines[i], word)))
                 flags |= BAD_DATA;
         }
+
         if (expected[i] != rht_seed(lines[i], selected))
             backing[selected] = rht_seed(lines[i], selected);
     }
@@ -181,6 +184,7 @@ static unsigned dhr_inspect(struct dhr_row *r)
         if (!tag_is(s->i_pre[i], pc, 0x80) || !tag_is(s->i_post[i], pc, 0x80))
             flags |= BAD_TAG;
     }
+
     const uint32_t lead = rht_seed(train ? DHR_VICTIM : LRS_DEMAND, 0);
     const uint32_t successor = r->op < DHR_FIRST || train ? LRS_RESIDENT :
                                spill_reload ? (r->op == DHR_SW_DEP_LW ? lead : LRS_STORE_WORD) : RHT_SENTINEL;
@@ -190,6 +194,7 @@ static unsigned dhr_inspect(struct dhr_row *r)
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
     const unsigned phase = accu_count_phase_unwrap(2 * (s->stamp[2] % 3) + half, s->stamp[2],
                                                    DHR_REPORT.phase_origin);
+
     if (!accu_count_phase_cycles(s->stamp, &r->clocks) || phase % 6 != r->phase ||
         s->ordered - s->stamp[5] > 64)
         flags |= BAD_CLOCK;
@@ -200,6 +205,7 @@ static unsigned dhr_inspect(struct dhr_row *r)
     }
     if (!rht_refresh_aperture(s))
         flags |= BAD_EDGE;
+
     if (!(r->ri[0] & 0x20000u) || ((r->ri[0] ^ r->ri[1]) & ~0x10000u))
         flags |= BAD_DEVICE;
     return flags | dhr_backing(r);
@@ -235,6 +241,7 @@ static bool dhr_contrast(struct accu_result *result, unsigned visit, const unsig
             const int32_t span = first ? r->first : r->clocks;
             delta += arm == 0 || arm == 3 ? span : -span;
         }
+
         if (lo <= hi) {
             accu_timing_check(result, delta, bounds.min, bounds.max);
         } else
@@ -256,6 +263,7 @@ static bool dhr_score_isolated(struct accu_result *result, unsigned visit)
             dhr_isolated_cell(DHR_LW, gap, DHR_CLEAN), dhr_isolated_cell(DHR_ALU, gap, DHR_CLEAN),
         };
         matched &= dhr_contrast(result, visit, dirty_clean, 4, false, (struct band){0, 0});
+
         for (unsigned state = DHR_CLEAN; state <= DHR_DIRTY; ++state) {
             const unsigned recovery_cells[] = {
                 dhr_isolated_cell(DHR_LW, gap, state), dhr_isolated_cell(DHR_ALU, gap, state),
@@ -285,6 +293,8 @@ static bool dhr_score_spill(struct accu_result *result, unsigned visit)
     return matched;
 }
 
+/* The successor is resident. Extra time there reveals work that remained
+ * outstanding after the dirty replacement returned. */
 static void dhr_score(struct accu_result *result)
 {
     /* Calibrated with the same worker, aligned operands and two Count
@@ -344,6 +354,7 @@ static void dhr_test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     uint32_t stack;
     asm volatile("move %0,$sp" : "=r"(stack));
+
     memset(&DHR_REPORT, 0, offsetof(struct dhr_packet, rows));
     DHR_REPORT.magic = DHR_MAGIC;
     DHR_REPORT.version = 3;
@@ -371,6 +382,7 @@ static void dhr_test(struct accu_result *result)
         goto done;
     }
     rht_prepare(RHT_FB);
+
     if (!rht_stop_after_empty(DHR_REPORT.video)) {
         DHR_REPORT.flags = BAD_SETUP;
         goto done;
@@ -400,6 +412,7 @@ static void dhr_test(struct accu_result *result)
             DHR_REPORT.flags |= r->flags;
         }
     }
+
     const volatile uint32_t *const scan = UncachedAddr((void *)RHT_FB);
     if (scan[0] != RHT_COLOR || scan[RHT_SCAN_WORDS - 1] != RHT_COLOR)
         DHR_REPORT.flags |= BAD_DATA;
@@ -410,6 +423,7 @@ done:
     accu_exact(result, DHR_REPORT.flags, 0);
     if (!DHR_REPORT.flags) {
         accu_exact(result, DHR_REPORT.complete, DHR_ROWS);
+
         if (DHR_REPORT.complete == DHR_ROWS)
             dhr_score(result);
     }

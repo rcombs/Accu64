@@ -76,6 +76,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     accu_on_cleanup(restore_devices);
     ai[2] = 0;
     *vi_control = 0;
+
     if (!accu_refresh_begin(result))
         return;
 
@@ -103,6 +104,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
         counts[i] = s->count;
         if (s->count < lower)
             lower = s->count;
+
         if (s->count > upper)
             upper = s->count;
         failed |= (uint32_t)!!s->cached_before;
@@ -116,6 +118,7 @@ static void sweep_case(struct accu_result *result, unsigned arm)
     }
     trace->minimum = lower;
     trace->maximum = upper;
+
     int32_t median2 = accu_twice_median(counts, DCACHE_INDEX_REPEATS);
     int32_t lo = cases[arm].lower, hi = cases[arm].upper;
     trace->median2 = median2;
@@ -152,6 +155,7 @@ void accu_dcache_index_report(unsigned id, const struct accu_result *r, struct t
         line(chunk, "ACCU64/1 DCIDX %u %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
                   " %+" PRId32 "\n", id, index->dirty, index->minimum, index->maximum,
                   index->median2, index->offset2);
+
         for (unsigned j = 0; j < DCACHE_INDEX_REPEATS; ++j) {
             volatile const struct dcache_index_sample *row = &index->samples[j];
             line(chunk, "ACCU64/1 DCIDXROW %u %u %" PRIu32 " %" PRIu32 " %" PRIu32

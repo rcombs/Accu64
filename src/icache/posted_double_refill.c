@@ -118,6 +118,7 @@ static bool slots_valid(const struct row *r)
     const bool first_post = r->posted && (!gap_row(r) || r->posted == 2);
     for (unsigned i = 0; i < 3; ++i)
         valid &= s->primes[i] == seed(primes[i]);
+
     for (unsigned i = 0; i < 3; ++i) {
         const uintptr_t addr = slots[i];
         for (unsigned j = 0; j < 12; ++j) {
@@ -164,6 +165,7 @@ static unsigned check(struct row *r)
     unsigned flags = 0;
     if (!s->done)
         return BAD_ANCHOR;
+
     if (!(s->edge[1] - s->edge[0]) || s->edge[1] - s->edge[0] > 96 ||
         s->gate != s->edge[1] + r->lead || age < r->lead || age > r->lead + 64 ||
         (s->ri_close & (ENABLE | BANK)) != (ENABLE | BANK) || ((r->ri_before ^ s->ri_close) & ~BANK) ||
@@ -174,6 +176,7 @@ static unsigned check(struct row *r)
         flags |= BAD_COUNT;
     if (!tags_valid(r))
         flags |= BAD_TAG;
+
     if (!slots_valid(r))
         flags |= BAD_DATA;
     return flags;
@@ -219,12 +222,16 @@ static void measure_gap(struct row *r, unsigned visit, unsigned lead, unsigned p
     const unsigned first = PDF_GAP_MAX - r->gap;
     if (r->posted)
         window[first + 1] = pdf_posted_pair[1];
+
     if (r->posted == 2)
         window[first] = pdf_posted_pair[0];
     accu_install_code((void *)(uintptr_t)(PACKET.gap_slots - 4 * PDF_GAP_MAX), window, sizeof window);
     measure(r);
 }
 
+/* Recover the same four cases from either issue order. Each BANK transition lies
+ * between two reads, so intersect the four possible launch ages before comparing
+ * costs. */
 static void score_interaction(struct accu_result *result, struct packet *p,
                               unsigned first, bool reverse, const unsigned cells[4])
 {
@@ -238,6 +245,9 @@ static void score_interaction(struct accu_result *result, struct packet *p,
         oldest = hi < oldest ? hi : oldest;
         cycles[i] = r->cycles;
     }
+
+    /* Subtract the cost change in the first pair from that in the second. The
+     * 21–27 cycle window applies to this extra cost alone. */
     if (youngest > oldest)
         p->flags |= BAD_COHORT;
     else
@@ -258,6 +268,7 @@ static void score(struct accu_result *result, struct packet *p, unsigned count)
     static const unsigned posted_dirty_by_final[] = {13, 19, 16, 22};
     for (unsigned i = 0; i < count; ++i) {
         const struct row *const r = &p->rows[i];
+
         const int clocks = whole[r->posted][r->state][r->final_cold][r->pair];
         const int slop = clocks == 13 ? 0 : 2;
         accu_timing_check(result, r->cycles, clocks - slop, clocks + slop);
@@ -287,6 +298,9 @@ static void score_gaps(struct accu_result *result, struct packet *p, unsigned fi
     };
     for (unsigned i = first; i < p->count; i += GAP_CELLS) {
         const struct row *const cohort = &p->rows[i];
+
+        /* Each cache state has its own baseline at plan zero. Moving the gap can
+         * hide part or all of the posted store cost. */
         const struct row *const bases[STATES] = {
             gap_arm(cohort, 0, HIT), gap_arm(cohort, 0, DIRTY), gap_arm(cohort, 0, CLEAN),
         };
@@ -336,6 +350,7 @@ static void test(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(capture);
+
     const unsigned argument = accu_test_argument();
     const bool compact = argument == 0;
     const unsigned legacy_cells = argument >= 3 ? 0 :
@@ -359,6 +374,7 @@ static void test(struct accu_result *result)
     p->demand = PDF_DEMAND;
     p->victim = PDF_VICTIM;
     p->sink = PDF_SINK;
+
     for (unsigned i = 0; i < 3; ++i)
         p->primes[i] = primes[i];
     p->initial_ri = *refresh;
@@ -375,6 +391,7 @@ static void test(struct accu_result *result)
     vi[6] = 525;
     vi[7] = SHORT_H;
     vi[8] = 0x0c150c15;
+
     if (!accu_probe_quiet_video()) {
         p->flags = BAD_SETUP;
         goto done;
@@ -385,6 +402,7 @@ static void test(struct accu_result *result)
     p->hsync = vi[7];
     p->vsync = vi[6];
     p->leap = vi[8];
+
     const size_t bytes = (uintptr_t)pdf_runner_end - (uintptr_t)pdf_runner;
     const size_t gap_bytes = (uintptr_t)pdf_gap_runner_end - (uintptr_t)pdf_gap_runner;
     if (bytes > PDF_LIMIT || gap_bytes > PDF_LIMIT || p->control ||
@@ -397,6 +415,7 @@ static void test(struct accu_result *result)
         data_cache_hit_writeback_invalidate(CachedAddr((void *)(uintptr_t)primes[i]), 4);
         *uncached_word(primes[i]) = seed(primes[i]);
     }
+
     if (legacy_cells) {
         accu_install_code((void *)PDF_CODE, pdf_runner, bytes);
         accu_install_code((void *)PDF_FINAL, pdf_final, 32);
@@ -413,6 +432,7 @@ static void test(struct accu_result *result)
             }
         }
     }
+
     if (gap_cells) {
         accu_install_code((void *)PDF_CODE, pdf_gap_runner, gap_bytes);
         accu_install_code((void *)PDF_FINAL, pdf_gap_final, 32);
@@ -431,6 +451,7 @@ static void test(struct accu_result *result)
     }
 done:
     p->final_ri = *refresh;
+
     if (((p->initial_ri ^ p->final_ri) & ~BANK) || accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);

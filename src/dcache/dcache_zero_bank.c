@@ -73,6 +73,7 @@ static unsigned measure(volatile struct row *r, uint32_t origin)
     vi[10] = windows[r->window];
     vi[12] = X_SCALE;
     fence();
+
     if (!wait_line(0))
         return BAD_VIDEO;
     const struct video before = read_video();
@@ -95,6 +96,7 @@ static unsigned measure(volatile struct row *r, uint32_t origin)
         return BAD_APERTURE;
     const uint32_t prime_start = p->start;
     while (TICKS_READ() - prime_start < WAIT_COUNT) {}
+
     bool single = r->workload == SINGLE;
     unsigned error = single
         ? accu_dcache_zero_scale_load(target_ptr, alias_ptr, d)
@@ -112,6 +114,7 @@ static unsigned measure(volatile struct row *r, uint32_t origin)
         return BAD_DEVICE;
     prime = *p;
     demand = *d;
+
     const uint32_t dwell_low = demand.start - prime.end, dwell_high = demand.start - prime.start;
     if (!aperture(&prime, delay, true) || !aperture(&demand, delay, single) ||
             dwell_low < DWELL_MIN || dwell_low > dwell_high || dwell_high > DWELL_MAX)
@@ -127,6 +130,7 @@ static unsigned measure(volatile struct row *r, uint32_t origin)
                   demand.target_start != base || demand.target_end != base;
     for (unsigned i = 0; i < WORDS; ++i)
         errors += target[i] != ring_value(i) || alias[i] != OLD_VICTIM;
+
     unsigned guards = 0;
     for (unsigned i = 0; i < GUARDS; ++i)
         guards += (target[(int)i - GUARDS] != 0x523d6ac0u + i) + (target[WORDS + i] != 0x4105f8b0u + i);
@@ -135,6 +139,8 @@ static unsigned measure(volatile struct row *r, uint32_t origin)
     return errors || guards ? BAD_DATA : 0;
 }
 
+/* Bound the age of each launch from the two observations around the edge. Only
+ * overlapping intervals can describe the same scanout phase. */
 static bool common_aperture(const volatile struct row group[ORIGINS][WINDOWS])
 {
     uint32_t low[3] = {0}, high[3] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
@@ -171,6 +177,7 @@ static unsigned score(const volatile struct row group[ORIGINS][WINDOWS], unsigne
         const volatile struct sample *const a = &group[0][window].demand;
         const volatile struct sample *const b = &group[1][window].demand;
         first[window] = (int32_t)((a->first_store - a->start) - (b->first_store - b->start));
+
         if (workload != SINGLE) {
             middle[window] = (int32_t)((a->first_eight - a->first_store) - (b->first_eight - b->first_store));
             last[window] = (int32_t)((a->end - a->first_eight) - (b->end - b->first_eight));
@@ -186,6 +193,7 @@ static unsigned score(const volatile struct row group[ORIGINS][WINDOWS], unsigne
             }
         return 0;
     }
+
     const int32_t interaction = first[1] - first[0];
     unsigned failed = first[0] < -2 || first[0] > 2 || first[1] < 2 || first[1] > 6 ||
                       interaction < 1 || interaction > 7 ? BAD_FIRST_EFFECT : 0;
@@ -207,6 +215,7 @@ static __attribute__((noinline)) void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -220,6 +229,7 @@ static __attribute__((noinline)) void test(struct accu_result *result)
     p->near = PhysicalAddr(framebuffer);
     p->far = PhysicalAddr(far);
     p->halfline = HALF_LINE;
+
     const uint32_t origins[ORIGINS] = {p->near, p->far};
     volatile uint16_t *const near_pixels = UncachedAddr(framebuffer), *const far_pixels = UncachedAddr(far);
     for (unsigned i = 0; i < FRAME_WIDTH * VI_HEIGHT; ++i)
@@ -246,6 +256,7 @@ static __attribute__((noinline)) void test(struct accu_result *result)
                 p->failures |= r->failures;
                 p->complete += !r->failures;
             }
+
         if (p->complete == ROWS)
             for (unsigned visit = 0; visit < VISITS; ++visit)
                 for (unsigned phase = 0; phase < PHASES; ++phase)
@@ -255,6 +266,7 @@ static __attribute__((noinline)) void test(struct accu_result *result)
     p->ready = 1;
     fence();
     accu_probe_capture(ACCU_DCACHE_ZERO_BANK, &packet, sizeof packet);
+
     accu_exact(result, p->failures, 0);
 }
 

@@ -119,6 +119,7 @@ static void fdo_measure(struct fdo_row *r)
     dma_barrier();
     r->origin_before = vi[1];
     s->ri[0] = *ri;
+
     const unsigned bad = ((unsigned (*)(struct fdo_work *))IPD_CODE)(&FDO_WORK);
     s->ri[1] = *ri;
     s->beam_after = vi[4];
@@ -128,6 +129,7 @@ static void fdo_measure(struct fdo_row *r)
     if (r->origin_before != fdo_origins[r->placement] || r->origin_after != r->origin_before ||
         vi[9] || vi[10] != fdh_windows[s->profile == FDO_EMPTY])
         s->flags |= BAD_DEVICE;
+
     if (bad) {
         s->flags |= BAD_BEAM;
         return;
@@ -194,6 +196,7 @@ static bool fdo_shared(const struct fdo_row *const rows[], unsigned count)
         const int32_t lo = stamp - r->prep_edge[1], hi = stamp - r->prep_edge[0];
         if (lo > prep.lo)
             prep.lo = lo;
+
         if (hi < prep.hi)
             prep.hi = hi;
         measure[i] = &r->pair;
@@ -201,6 +204,8 @@ static bool fdo_shared(const struct fdo_row *const rows[], unsigned count)
     return prep.lo <= prep.hi && fdh_shared(measure, count);
 }
 
+/* Vary the scanout addresses while keeping the first pair of dirty accesses
+ * fixed. Check the launch alignment before comparing their costs. */
 static bool fdo_grade(struct fdo_probe probe, const struct fdo_probe *reference, struct band band, unsigned visits)
 {
     for (unsigned pass = 0; pass < visits; ++pass)
@@ -234,6 +239,7 @@ static bool fdo_score(unsigned visits, unsigned placements, unsigned profiles)
     bool aligned = true;
     for (unsigned profile = 0; profile < profiles; ++profile) {
         const struct fdo_probe baseline = {profile, 0, FDH_ONE_CUT};
+
         for (unsigned slot = 0; slot < placements; ++slot) {
             const unsigned placement = fdo_placement(slot);
             const bool raised = (profile == FDO_PASSING && placement <= 1) ||
@@ -282,6 +288,7 @@ static void first_dirty_pair_origin(struct accu_result *result)
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     if (!accu_probe_claim_ai_video(result))
         return;
+
     const bool full = accu_test_argument() == FDO_FULL;
     const unsigned visits = full ? PASSES : 1, placements = full ? FDO_ORIGINS : FDO_DEFAULT_ORIGINS;
     const unsigned profiles = full ? FDO_PROFILES : 1, cuts = full ? FDH_CUT_COUNT : 1;
@@ -293,6 +300,7 @@ static void first_dirty_pair_origin(struct accu_result *result)
         .a = IPD_A, .b = IPD_B, .resident_b = IPD_B_HIT, .walk = {IPD_WALK0, IPD_WALK1},
         .spill = IPD_SPILL, .hit = IPD_HIT, .origin = TICKS_READ(),
     };
+
     memcpy(FDO_REPORT.origins, fdo_origins, sizeof fdo_origins);
     accu_after_cleanup(fdo_capture);
     if ((uintptr_t)ipd_overlay_limit + sizeof *ipd_overlay_limit > IPD_WALK1 ||
@@ -304,6 +312,7 @@ static void first_dirty_pair_origin(struct accu_result *result)
             data_cache_hit_writeback_invalidate((void *)(uintptr_t)fdh_primers[3], 16);
             *ram(fdh_primers[3]) = IPD_PRIME_WORD;
         }
+
         for (unsigned i = 0; i < placements; ++i)
             fdo_seed_origin(fdo_placement(i));
         dma_barrier();
@@ -314,6 +323,7 @@ static void first_dirty_pair_origin(struct accu_result *result)
         accu_vi_stop_scanout();
         for (unsigned i = 0; i < placements; ++i)
             fdo_check_origin(fdo_placement(i));
+
         if (!ipd_walks_intact() || (full && *ram(fdh_primers[3]) != IPD_PRIME_WORD))
             FDO_REPORT.flags |= BAD_DATA;
     }

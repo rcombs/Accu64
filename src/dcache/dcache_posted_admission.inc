@@ -101,6 +101,7 @@ static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *nex
     r->victim[1] = v[7];
     for (int i = -GUARDS; i < 8 + GUARDS; ++i) {
         const uint32_t expected = (i == 3 && r->dirty) || i == 7 ? DWS_VICTIM_VALUE : wvs_seed(1, i);
+
         if (v[i] != expected)
             r->flags |= DWS_EVICTION_ERROR;
     }
@@ -110,6 +111,7 @@ static void dpa_check_backing(struct dpa_row *r, uint32_t *target, uint32_t *nex
         dpa_check_target(r, next, 4, 3, true);
     r->target[0] = *(volatile uint32_t *)UncachedAddr(target);
     r->target[1] = *(volatile uint32_t *)UncachedAddr(next);
+
     for (int i = -GUARDS; i < 8 + GUARDS; ++i) {
         const bool stored = i >= 0 && i < (int)r->words;
         const uint32_t posted = u[i];
@@ -129,6 +131,7 @@ static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_con
     uint32_t *const sink = (void *)(uintptr_t)(0x80000000u | sink_phys);
     const bool contiguous = next == target + 4;
     dws_seed(target, contiguous ? 8 : 4, 0);
+
     if (!contiguous)
         dws_seed(next, 4, 3);
     dws_seed(victim, 8, 1);
@@ -139,6 +142,7 @@ static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_con
     struct devices before, after;
     sample_devices(&before);
     r->mi_before = before.mi;
+
     if (!quiet(&before) || ai[2]) {
         r->flags |= BAD_DEVICE;
         return false;
@@ -149,6 +153,7 @@ static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_con
     };
     ((void (*)(uint32_t *, uint32_t *, struct dpa_live *, uint32_t *))code)(target, victim, &DPA_LIVE, next);
     r->work = DPA_LIVE.sample;
+
     if (preparation)
         memcpy(preparation->trace, DPA_LIVE.prime_trace, sizeof preparation->trace);
     sample_devices(&after);
@@ -158,6 +163,7 @@ static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_con
         r->flags |= BAD_DEVICE;
     if (vi[0] != video_control || vi[1] != video_origin || vi[2] != 320 || vi[9] || vi[10] != DSV_EMPTY)
         r->flags |= BAD_VIDEO;
+
     const struct dpa_work *const w = &r->work;
     const uint32_t age = w->stamp[2] - w->ri[1];
     if ((!w->ri[0] && !w->ri[1]) || w->ri[1] - w->ri[0] > 128 ||
@@ -167,6 +173,7 @@ static bool dpa_visit_prepared(struct dpa_row *r, void *code, uint32_t video_con
     if (!dpa_cycles(r))
         r->flags |= DPA_BAD_PHASE;
     const unsigned predecessor = preparation ? preparation->predecessor : DPA_ALLOCATE;
+
     if (!dpa_valid_tag(w->tags[0], PhysicalAddr(predecessor == DPA_ALLOCATE ? victim : target)) ||
         !dpa_valid_tag(w->tags[1], PhysicalAddr(victim + 4)) ||
         !dpa_valid_tag(w->tags[2], PhysicalAddr(target)) || !dpa_valid_tag(w->tags[3], next_phys))
@@ -210,12 +217,15 @@ static bool dpa_shared(const struct dpa_row *const group[], unsigned count)
         const uint32_t lo = w->stamp[2] - w->ri[1], hi = w->stamp[2] - w->ri[0];
         if (lo > youngest)
             youngest = lo;
+
         if (hi < oldest)
             oldest = hi;
     }
     return youngest <= oldest;
 }
 
+/* A dirty victim adds outgoing traffic before the posted word. Comparing matched
+ * launches exposes how much of that traffic blocks the CPU. */
 static int32_t dpa_contrast(const struct dpa_row *a, const struct dpa_row *b, unsigned window)
 {
     return (int32_t)a->cycles[window] - (int32_t)b->cycles[window];
@@ -243,6 +253,7 @@ static void dpa_score(struct dpa_packet *p, struct accu_result *result)
         {{10, 10, 108, 108},{32, 33, 118, 119}},
         {{9, 10, 109, 109}, {31, 32, 119, 120}},
     };
+
     struct contrast { int8_t issue_lo, issue_hi, next_lo, next_hi; };
     /* Dirty minus clean after subtracting each victim's matched zero
        control, so differences in draining an empty window cancel. */
@@ -255,6 +266,7 @@ static void dpa_score(struct dpa_packet *p, struct accu_result *result)
     const struct dpa_row *arms[VISITS][DPA_PHASES][DPA_SHAPES][DPA_VICTIMS] = {0};
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct dpa_row *const r = &p->rows[i];
+
         const unsigned shape = dpa_shape(r);
         const struct windows a = absolute[shape][r->dirty];
         arms[r->visit][r->phase][shape][r->dirty] = r;
@@ -277,6 +289,7 @@ static void dpa_score(struct dpa_packet *p, struct accu_result *result)
                 accu_timing_check(result, dpa_contrast(quartet[3], quartet[1], DPA_SUCCESSOR) -
                                           dpa_contrast(quartet[2], quartet[0], DPA_SUCCESSOR), a.next_lo, a.next_hi);
             }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -290,6 +303,7 @@ static void dpa_test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     if (!accu_probe_claim_ai_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct dpa_packet *const p = &DPA_PACKET;
     uint32_t *const screen = &regions[0].words[SCREEN_OFFSET / 4];
@@ -314,6 +328,7 @@ static void dpa_test(struct accu_result *result)
     vi[10] = DSV_EMPTY;
     fence();
     p->video[10] = vi[10];
+
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < DPA_SHAPES * DPA_VICTIMS; ++i) {
             const unsigned cell = visit ? DPA_SHAPES * DPA_VICTIMS - i - 1 : i;
@@ -332,6 +347,7 @@ static void dpa_test(struct accu_result *result)
                     goto finish;
             }
         }
+
     if (dws_scanout_hash(screen) != hash)
         p->flags |= BAD_DATA;
 finish:

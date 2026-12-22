@@ -65,6 +65,8 @@ static const struct dso_row *dso_at(const struct dso_packet *p, unsigned visit, 
     return &p->rows[visit ? p->expected - 1 - i : i];
 }
 
+/* The first five stores establish the history for the sixth. Vary the VI source
+ * address to test whether the last store encounters the same contention. */
 static void dso_score(struct dso_packet *p, struct accu_result *result, unsigned phases)
 {
     /* Original-console bands in CPU clocks. The seven-slot window takes
@@ -121,6 +123,7 @@ static void dso_score(struct dso_packet *p, struct accu_result *result, unsigned
             if (!dpa_shared(group, count))
                 p->flags |= DPA_BAD_PHASE;
         }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -134,6 +137,7 @@ static void dso_test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     if (!accu_probe_claim_ai_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct dso_packet *const p = &DSO_PACKET;
     uint32_t *const screen = &regions[0].words[SCREEN_OFFSET / 4];
@@ -149,6 +153,7 @@ static void dso_test(struct accu_result *result)
         .target = DPP_TARGET, .victim = DPP_VICTIM, .next = DPP_NEXT,
         .prime_pc = (uintptr_t)code + 4 * (dso_prime - dpa_image + 3),
     };
+
     memcpy(p->sink, dpp_sink, sizeof p->sink);
     for (unsigned i = 0; i < DPP_SINKS; ++i)
         p->turnaround[i] = p->sink[i] + 0x800;
@@ -193,6 +198,7 @@ static void dso_test(struct accu_result *result)
                     goto finish;
             }
         }
+
     if (dws_scanout_hash(screen) != hash)
         p->flags |= BAD_DATA;
 finish:

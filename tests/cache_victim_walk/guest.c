@@ -215,6 +215,8 @@ static void prepare(struct plan *p, unsigned misses, bool dirty, bool late, bool
     sync_bus();
 }
 
+/* Check the state left by the walk before interpreting its timing. Visiting an
+ * unintended line can change which victim was displaced. */
 static unsigned verify(const struct plan *p, volatile struct trial *t, unsigned misses,
                        bool dirty, bool late, bool grouped)
 {
@@ -238,6 +240,7 @@ static unsigned verify(const struct plan *p, volatile struct trial *t, unsigned 
         failures += b[0] != (uintptr_t)primary(next[grouped][i]) ||
                     b[1] != tags[i] || b[2] != GUARD || b[3] != GUARD;
     }
+
     for (unsigned i = 0; i < 2; ++i) {
         const volatile uint32_t *const line = UncachedAddr(primary(i));
         const volatile uint32_t *const scratch = UncachedAddr(shadow(i));
@@ -309,6 +312,7 @@ static unsigned measure(volatile struct trial *t, bool active, unsigned misses, 
     else {
 #ifdef ACCU64_WALK_PHASE
         plan.deadline = t->anchor.count.hi + age;
+
         while ((int32_t)(TICKS_READ() - (plan.deadline - SAMPLE_LEAD)) < 0) {}
 #endif
         t->before = sample();
@@ -321,6 +325,7 @@ static unsigned measure(volatile struct trial *t, bool active, unsigned misses, 
 #endif
         if (!valid_sound(t, active))
             failed |= BAD_SIGNAL;
+
         const uint32_t count = t->measurement.end - t->measurement.start;
         if (!count || count >= 144000)
             failed |= BAD_TIMEOUT;
@@ -431,6 +436,7 @@ static void sweep(volatile struct packet *r)
         }
 #endif
     devices(r->after);
+
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
 }
@@ -444,6 +450,7 @@ void CACHE_TEST(struct accu_result *result)
     if (!accu_cache_probe_claim(result))
         return;
     memset(&storage, 0, sizeof storage);
+
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct packet *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -454,6 +461,7 @@ void CACHE_TEST(struct accu_result *result)
     r->arena = (uintptr_t)arena_buffer;
     r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
     r->scan = PhysicalAddr(scan_buffer);
+
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
     else if (ai[AI_LEN] || (ai[AI_STATUS] & FULL))
@@ -463,6 +471,7 @@ void CACHE_TEST(struct accu_result *result)
             scan_buffer[i] = i / 320 & 16 ? 0x4a53 : 0x294b;
         for (unsigned i = 0; i < sizeof pcm_buffer / sizeof pcm_buffer[0]; ++i)
             pcm_buffer[i] = i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD;
+
         data_cache_hit_writeback(scan_buffer, sizeof scan_buffer);
         data_cache_hit_writeback(pcm_buffer, sizeof pcm_buffer);
         ai[AI_RATE] = DACRATE;
@@ -484,6 +493,7 @@ void CACHE_TEST(struct accu_result *result)
             if (r->pcm_errors)
                 r->failed |= BAD_PCM;
         }
+
         if (!drain_audio())
             r->failed |= BAD_AUDIO;
     }
@@ -496,6 +506,7 @@ void CACHE_TEST(struct accu_result *result)
 #endif
     r->ready = 1;
     sync_bus();
+
     accu_probe_capture(CACHE_TEST_ID, &storage, sizeof storage);
     accu_exact(result, r->failed, 0);
 }

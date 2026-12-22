@@ -178,6 +178,7 @@ static void __attribute__((noipa)) test(struct accu_result *result)
             run(report.body, helper, mode == REWARM, &report.visits[visit][mode]);
             ++report.completed;
         }
+
     C0_WRITE_STATUS(status);
 
     report.after = devices();

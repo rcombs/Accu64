@@ -43,6 +43,7 @@ bool accu_cache_probe_claim(struct accu_result *result)
     for (unsigned i = 0; i < 14; ++i)
         saved_vi[i] = vi[i];
     accu_on_cleanup(restore);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     return true;
 }
@@ -75,6 +76,9 @@ bool accu_cache_probe_claim_vi_irq_sp(struct accu_result *result)
 void accu_cache_sustain(struct accu_result *);
 
 __attribute__((section(".text.accu64.after_timing.cache_refill_dispatch")))
+
+/* The accesses leading up to the final miss are part of the input. They determine
+ * which line the miss displaces and whether it needs writing back. */
 static void cache_short_profile(struct accu_result *result)
 {
     if (accu_test_argument())

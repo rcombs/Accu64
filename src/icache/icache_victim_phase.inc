@@ -49,6 +49,8 @@ static unsigned ivg_residue(unsigned phase, uint32_t stamp, uint32_t origin)
     return accu_count_phase_unwrap(phase, stamp, origin) % 3;
 }
 
+/* The primer sets up the replacement. Check that starting state before
+ * interpreting a difference as a consequence of the victim. */
 static unsigned ivg_witness(struct ivg_packet *p, unsigned order, uint32_t status)
 {
     accu_install_code((void *)IVP_CODE, ivg_reference, IVG_REFERENCE_BYTES);
@@ -59,6 +61,7 @@ static unsigned ivg_witness(struct ivg_packet *p, unsigned order, uint32_t statu
         struct ivg_reference *const r = &p->references[order][phase];
         ((runner)IVP_CODE)(r, p->primes[0], 0, phase);
         r->phase = ivg_opening(r->stamp);
+
         if (!accu_count_phase_cycles(r->stamp, &r->clocks) || r->phase != phase ||
             r->value != status || r->used != status || r->prime != SEED ||
             (r->clocks != 27 && r->clocks != 28)) {
@@ -68,6 +71,7 @@ static unsigned ivg_witness(struct ivg_packet *p, unsigned order, uint32_t statu
         const unsigned residue = ivg_residue(phase, r->stamp[2], p->origin);
         ++counts[residue][r->clocks - 27];
     }
+
     for (unsigned residue = 0; residue < 3; ++residue)
         if (counts[residue][1] == 2 && counts[(residue + 1) % 3][0] == 2 &&
             counts[(residue + 2) % 3][0] == 2)
@@ -96,6 +100,7 @@ static void ivg_measure(struct ivg_packet *p, unsigned visit, unsigned cell)
     LIVE.sample.prime_addr = p->primes[ivp->prime];
     IVG_WORK_PC = p->runway + 4 * (IVG_GAPS - 1 - r->gap);
     typedef unsigned (*runner)(uintptr_t, uintptr_t, struct live *, unsigned);
+
     if (((runner)IVP_CODE)(p->entry, prepared[ivp->state], &LIVE, ivp->phase)) {
         ivp->flags = BAD_BEAM;
     } else {
@@ -134,6 +139,7 @@ static void ivg_score(struct accu_result *result, struct ivg_packet *p)
             }
         }
     }
+
     accu_exact(result, p->flags, 0);
     if (p->flags)
         return;
@@ -168,6 +174,7 @@ static void ivg_test(struct accu_result *result)
     p->witness_open = ivg_pc(ivg_reference, ivg_reference_open);
     p->witness_load = ivg_pc(ivg_reference, ivg_reference_load);
     p->witness_close = ivg_pc(ivg_reference, ivg_reference_close);
+
     for (unsigned i = 0; i < PRIMES; ++i)
         p->primes[i] = (uintptr_t)UncachedAddr((void *)prime_addresses[i]);
 
@@ -181,6 +188,7 @@ static void ivg_test(struct accu_result *result)
         return;
     }
     snapshot(&p->video[0]);
+
     const volatile uint32_t *const dpc_status = (void *)0xa410000cu;
     const volatile uint32_t *const mi = (void *)0xa4300008u;
     const uint32_t status = *dpc_status;
@@ -190,6 +198,7 @@ static void ivg_test(struct accu_result *result)
     }
     const size_t helper_bytes = (uintptr_t)ivp_target_end - (uintptr_t)ivp_target;
     accu_install_code((void *)IVP_TARGET, ivp_target, helper_bytes);
+
     for (unsigned i = 0; i < PRIMES; ++i)
         set_prime(prime_addresses[i]);
     /* Keep absolute modulo-three labels continuous over both bookends. */
@@ -211,6 +220,7 @@ static void ivg_test(struct accu_result *result)
     if (p->anchor != p->end_anchor)
         p->flags |= IVG_BAD_REFERENCE;
     snapshot(&p->video[1]);
+
     if (!video_ok(&p->video[1], origin) || *dpc_status != status || (*mi & 0x20))
         p->flags |= BAD_DEVICE;
     ivg_score(result, p);

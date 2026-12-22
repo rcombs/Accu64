@@ -153,6 +153,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
             flags |= BAD_BACKING;
         r->before_hash = (r->before_hash ^ old) * 16777619u;
     }
+
     data_cache_hit_writeback_invalidate((void *)CSW_DEMAND, DATA_WORDS * sizeof *target);
     data_cache_hit_writeback_invalidate((void *)(CSW_DEMAND + CSW_ALIAS), DATA_WORDS * sizeof *alias);
     for (int i = -LINE_WORDS; i < DATA_WORDS + LINE_WORDS; ++i) {
@@ -162,6 +163,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         if (value != (written ? 0 : seed(i)) || alias[i] != ~seed(i))
             flags |= BAD_BACKING;
         r->after_hash = (r->after_hash ^ value) * 16777619u;
+
         if (written)
             target[i] = seed(i);
     }
@@ -180,6 +182,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         LIVE.stamp[2] - LIVE.edge[0] > CSW_AGE + 192 ||
         LIVE.stamp[5] - LIVE.edge[0] > CSW_LAST_AGE)
         flags |= BAD_EDGE;
+
     if (!(LIVE.ri[0] & 0x20000u) || ((LIVE.ri[0] ^ LIVE.ri[1]) & ~0x10000u))
         flags |= BAD_DEVICE;
     return flags;
@@ -192,6 +195,8 @@ static void capture(struct accu_result *result)
     accu_probe_capture(ID, &PACKET, offsetof(struct packet, rows) + PACKET.complete * sizeof(struct row));
 }
 
+/* The warm path supplies the instruction cost without waiting for allocation. Use
+ * it to interpret how much of the miss remains visible at return. */
 static unsigned warm_cycles(unsigned form)
 {
     /* §4.6.7 predicts a one-cycle WB interlock between consecutive
@@ -254,6 +259,7 @@ static void test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
+
     const bool quiet = accu_probe_quiet_ntsc_video();
     PACKET.control = vi[0];
     PACKET.h_start = vi[9];
@@ -268,6 +274,7 @@ static void test(struct accu_result *result)
     } else {
         accu_install_code((void *)CSW_CODE, csw_image, CSW_CODE_BYTES);
         seed_data();
+
         unsigned previous = FORMS;
         for (unsigned visit = 0; visit < VISITS; ++visit) {
             for (unsigned i = 0; i < CELLS; ++i) {
@@ -306,6 +313,7 @@ static void test(struct accu_result *result)
             }
         }
         PACKET.busy[1] = accu_refresh_devices_busy();
+
         if (PACKET.busy[1])
             PACKET.flags |= BAD_DEVICE;
     }

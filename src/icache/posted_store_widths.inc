@@ -133,6 +133,7 @@ static unsigned psw_inspect(const struct psw_row *r)
     for (unsigned i = 3; i < 12; i += 3)
         if (psw_half(c + i) > 1 || c[i + 2] - c[i] != 3)
             flags |= BAD_SAMPLE;
+
     const uint32_t age = c[2] - w->ri[1];
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < VWT_AGE || age > VWT_AGE + 96 || w->ri[2] != w->ri[3])
@@ -143,6 +144,7 @@ static unsigned psw_inspect(const struct psw_row *r)
             flags |= MPT_BAD_TAG;
     if (r->mi_before != r->mi_after)
         flags |= BAD_IRQ;
+
     if (w->value != psw_expected(&r->plan, PSW_GUARDS + (PSW_SLOTS - 1) * 2))
         flags |= BAD_SAMPLE;
     for (unsigned i = 0; i < PSW_WORDS; ++i)
@@ -161,6 +163,7 @@ static void psw_visit(struct psw_row *r, unsigned phase)
     ((void (*)(struct psw_work *))PSW_CODE)(&PSW_LIVE);
     r->work = PSW_LIVE;
     r->mi_after = *pending;
+
     for (unsigned i = 0; i < PSW_WORDS; ++i)
         r->settled[i] = (sink - PSW_GUARDS)[i];
     r->flags = psw_inspect(r);
@@ -227,6 +230,9 @@ static const struct psw_row *psw_find(const struct psw_row *const cells[], struc
     return NULL;
 }
 
+/* Pair stores at the same point in the instruction stream. The width changes
+ * which byte lanes reach memory and can also change how long the next access
+ * waits. */
 static void psw_pair(struct accu_result *result, struct psw_packet *p, const struct psw_row *r,
                      const struct psw_row *control, const struct psw_band bands[PSW_WINDOWS])
 {
@@ -237,6 +243,7 @@ static void psw_pair(struct accu_result *result, struct psw_packet *p, const str
     int32_t measured[PSW_WINDOWS], baseline[PSW_WINDOWS];
     psw_intervals(r, measured);
     psw_intervals(control, baseline);
+
     for (unsigned i = 0; i < PSW_WINDOWS; ++i)
         psw_band_check(result, measured[i] - baseline[i], bands[i]);
 }
@@ -254,6 +261,7 @@ static void psw_score_arm(struct accu_result *result, struct psw_packet *p, cons
     static const struct psw_band growth[3][PSW_WINDOWS] = {
         {{139, 140}, {-1, 1}, {139, 140}}, {{153, 153}, {0, 0}, {153, 153}}, {{85, 86}, {-1, 1}, {85, 86}},
     };
+
     const struct psw_plan plan = r->plan;
     const bool wide = plan.width == PSW_SD, mixed = plan.width != plan.first;
     const struct psw_grade (*const grades)[2] = mixed ? psw_mixed : plan.sink == PSW_SP ? psw_dmem : psw_rdram;
@@ -282,6 +290,7 @@ static void psw_score_arm(struct accu_result *result, struct psw_packet *p, cons
             plan.sink == PSW_RDRAM ? sd_ram[plan.count] : plan.count >= 5 ? sd_dmem : identical;
         psw_pair(result, p, r, psw_find(cells, (struct psw_plan){plan.sink, PSW_SW, PSW_SW, plan.count, plan.nop}), bands);
     }
+
     if (plan.nop) {
         psw_pair(result, p, r, psw_find(cells, (struct psw_plan){plan.sink, plan.width, plan.first, plan.count, 0}),
                  identical);
@@ -302,6 +311,7 @@ static void psw_score(struct accu_result *result, struct psw_packet *p)
         const struct psw_row *const r = &p->rows[i];
         psw_score_arm(result, p, r, cells[r->visit][r->work.phase]);
     }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -331,6 +341,7 @@ static void psw_capture(struct accu_result *result)
         if (p->dmem_restored[i] != p->dmem_saved[i])
             p->flags |= BAD_RESTORE;
     }
+
     for (unsigned i = 0; i < 14; ++i) {
         p->video_restored[i] = vi[i];
         if (i != 4 && p->video_restored[i] != p->video_saved[i])
@@ -340,6 +351,7 @@ static void psw_capture(struct accu_result *result)
         p->flags |= BAD_RESTORE;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
+
         if (!p->flags && p->complete == p->expected)
             psw_score(result, p);
     }
@@ -355,6 +367,7 @@ static void PSW_TEXT posted_store_widths(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct psw_packet *const p = &PSW_REPORT;
     const bool full = accu_test_argument() == PSW_FULL;
+
     const unsigned phases = full ? PSW_PHASES : PSW_COMPACT_PHASES;
     *p = (struct psw_packet){
         .magic = PSW_MAGIC, .version = 1, .stride = sizeof(struct psw_row), .elapsed = TICKS_READ(),
@@ -364,6 +377,7 @@ static void PSW_TEXT posted_store_widths(struct accu_result *result)
         .ram = PSW_RAM, .dmem = PSW_DMEM,
     };
     const unsigned bytes = 4 * (psw_end - psw_image);
+
     if (!quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE) || bytes > ACCU_cop1_zero_code_BYTES) {
         p->flags = BAD_SETUP;
         accu_exact(result, p->flags, 0);
@@ -373,6 +387,7 @@ static void PSW_TEXT posted_store_widths(struct accu_result *result)
     mpt_state(&p->before);
     for (unsigned i = 0; i < 14; ++i)
         p->video_saved[i] = vi[i];
+
     const volatile uint32_t *const dm = psw_sink(PSW_SP) - PSW_GUARDS;
     for (unsigned i = 0; i < PSW_WORDS; ++i)
         p->dmem_saved[i] = dm[i];
@@ -382,6 +397,7 @@ static void PSW_TEXT posted_store_widths(struct accu_result *result)
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             vi[i] = i == 10 ? EMPTY : vwt_video[i];
+
     if (!accu_vi_start_scanout(VWT_PREPARED, 0, EMPTY) || *pending != p->before.mi) {
         p->flags = BAD_SETUP;
         return;
@@ -402,6 +418,7 @@ static void PSW_TEXT posted_store_widths(struct accu_result *result)
                 p->flags |= r->flags;
             }
         }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

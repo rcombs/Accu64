@@ -69,6 +69,9 @@ extern unsigned zero_vi_work(uint32_t *, uint32_t *, volatile struct work *, uns
 
 #include "../../tests/dcache_zero_vi/quiet-vi.inc"
 
+/* The delay selects where the store sequence falls relative to VI activity. Keep
+ * the launch observations with the timing so a late start is distinguishable from
+ * a slow store. */
 static unsigned measure(volatile struct trial *r, struct zero_vi_buffers *buffers,
                         unsigned mode, unsigned dirty)
 {
@@ -78,6 +81,7 @@ static unsigned measure(volatile struct trial *r, struct zero_vi_buffers *buffer
     data_cache_hit_writeback_invalidate(buffers->victim, sizeof buffers->victim);
     for (unsigned i = 0; i < STORE_BYTES / 4; ++i)
         fill[i] = OLD_FILL;
+
     for (unsigned i = 0; i < CACHE_BYTES / 4; ++i)
         alias[i] = OLD_VICTIM;
     for (unsigned i = 0; i < GUARDS; ++i) {
@@ -88,6 +92,7 @@ static unsigned measure(volatile struct trial *r, struct zero_vi_buffers *buffer
     r->mode = mode;
     r->dirty = dirty;
     r->work.next_h = mode == VISIBLE ? H_VISIBLE : 0;
+
     if (!wait_line(522))
         return BAD_VIDEO;
     r->mode_line = vi[4];
@@ -97,6 +102,7 @@ static unsigned measure(volatile struct trial *r, struct zero_vi_buffers *buffer
         return BAD_VIDEO;
     r->h_start = vi[9];
     r->vi_control = vi[0];
+
     if (r->h_start != (mode == BLANK ? 0 : H_VISIBLE) || r->vi_control != VI_CONTROL)
         return BAD_VIDEO;
     sample_devices(&r->before);
@@ -113,6 +119,7 @@ static unsigned measure(volatile struct trial *r, struct zero_vi_buffers *buffer
         failed |= BAD_DEVICE;
     if (!r->work.cursor)
         failed |= BAD_EDGE;
+
     if (r->h_end != r->work.next_h || r->work.h_readback != r->work.next_h)
         failed |= BAD_VIDEO;
     unsigned fill_errors = 0, victim_errors = 0, guards = 0;
@@ -125,6 +132,7 @@ static unsigned measure(volatile struct trial *r, struct zero_vi_buffers *buffer
     r->fill_errors = fill_errors;
     r->victim_errors = victim_errors;
     r->guards = guards;
+
     const uint32_t expected_victim = dirty ? OLD_VICTIM : VICTIM_TAG;
     if (fill_errors || victim_errors || guards || r->work.backing[0] ||
             r->work.backing[1] != OLD_FILL || r->work.backing[2] != OLD_FILL ||
@@ -142,6 +150,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     struct zero_vi_buffers *buffers = accu_expansion_workspace(EXPANSION_LAYOUT, sizeof *buffers);
+
     if (!buffers)
         buffers = (struct zero_vi_buffers *)accu_scratch;
     memset(&storage, 0, sizeof storage);
@@ -156,6 +165,7 @@ static void test(struct accu_result *result)
     r->victim = PhysicalAddr(buffers->victim);
     r->screen = PhysicalAddr(buffers->screen);
     r->launch = LAUNCH_LINE;
+
     if (r->tv == TV_NTSC) {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         uint32_t saved[VI_REGS];
@@ -165,6 +175,7 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < 320 * 240; ++i)
             scan[i] = i / 320 & 16 ? 0x2151 : 0x39ad;
         fence();
+
         if (!drain_empty_ai())
             r->failed = BAD_DEVICE;
         else if (!configure_vi_at(r->vi, r->screen))
@@ -180,6 +191,7 @@ static void test(struct accu_result *result)
                         r->failed |= trial->failed;
                         r->complete += !trial->failed;
                     }
+
         if ((vi[0] & 3) && vi[9])
             (void)wait_line(2);
         vi[0] = 0;
@@ -192,6 +204,7 @@ static void test(struct accu_result *result)
         r->failed = BAD_REGION;
     r->ready = 1;
     fence();
+
     accu_probe_capture(PROBE_ID, &storage, sizeof storage);
     accu_exact(result, r->failed, 0);
 }

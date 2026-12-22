@@ -315,6 +315,7 @@ static bool program_overlong_gate(uint32_t horizontal, volatile struct overlong_
     vi[3] = 514;
     vi[4] = 0;
     fence();
+
     if (!reset(horizontal, setup, TICKS_FROM_MS(40), VI_CONTROL))
         return false;
     vi[10] = 0x002501ff;
@@ -402,6 +403,7 @@ static unsigned measure(volatile struct row *r,
     uint32_t *const victim_lines = &regions[cpu_range].words[VICTIM_OFFSET / 4];
 #endif
     volatile uint32_t *const target = UncachedAddr(destination), *const alias = UncachedAddr(victim_lines);
+
     volatile uint32_t *const before = &target[-GUARDS], *const after = &target[WINDOW_BYTES / 4];
     const uint32_t origin = PhysicalAddr(video_buffer(vi_range));
     data_cache_hit_writeback_invalidate(destination, WINDOW_BYTES);
@@ -411,6 +413,7 @@ static unsigned measure(volatile struct row *r,
     volatile uint32_t *const target = UncachedAddr(memory.data), *const alias = UncachedAddr(victim);
     volatile uint32_t *const before = UncachedAddr(memory.before), *const after = UncachedAddr(memory.after);
     data_cache_hit_writeback_invalidate(memory.data, sizeof memory.data);
+
     data_cache_hit_writeback_invalidate(victim, sizeof victim);
 #endif
     for (unsigned i = 0; i < WINDOW_BYTES / 4; ++i) {
@@ -456,6 +459,7 @@ static unsigned measure(volatile struct row *r,
 #endif
         vi[9] = h;
         fence();
+
         if (!wait_line(0))
             return BAD_VIDEO;
     }
@@ -465,6 +469,7 @@ static unsigned measure(volatile struct row *r,
     r->origin = vi[1];
     r->target = PhysicalAddr(destination);
     r->victim = PhysicalAddr(victim_lines);
+
     if (r->origin != origin)
         return BAD_VIDEO;
 #elif defined(ZERO_FIRST_STORE) || defined(ZERO_CROSSING)
@@ -477,6 +482,7 @@ static unsigned measure(volatile struct row *r,
     if (r->h_start != h || r->window != 0x002501ff)
 #endif
         return BAD_VIDEO;
+
     struct devices prior, later;
     sample_devices(&prior);
     if (!quiet(&prior))
@@ -502,6 +508,7 @@ static unsigned measure(volatile struct row *r,
     r->timing.pause_requested = pause;
     r->timing.beam_probe = probe;
     r->timing.refresh_before = *ri_refresh;
+
     if (!(r->timing.refresh_before & REFRESH_BIT))
         return BAD_REFRESH;
     const unsigned work_failed = zero_phase_work(destination, victim_lines, &r->timing, state);
@@ -512,6 +519,7 @@ static unsigned measure(volatile struct row *r,
         while (TICKS_READ() - begin < TICKS_FROM_MS(45)) {}
         r->timing.recovery = TICKS_READ() - begin;
     }
+
     if (work_failed)
         return BAD_EDGE;
     if (!!(r->timing.refresh_during & REFRESH_BIT) == pause ||
@@ -525,6 +533,7 @@ static unsigned measure(volatile struct row *r,
         vi[4] = 0;
         fence();
     }
+
     if (overlong)
         sample_refresh(&overlong->refresh[0]);
     if (!ring && !single_load) {
@@ -534,6 +543,7 @@ static unsigned measure(volatile struct row *r,
     typedef unsigned (*sampler)(uint32_t *, uint32_t *, volatile struct sample *, unsigned);
     const sampler work = observer != BEAM_EDGE
         ? (sampler)ACCU_SCRATCH(overlong_code) : zero_phase_work;
+
     const unsigned work_failed = ring
         ? accu_dcache_zero_scale_ring(destination, victim_lines, &r->timing, state == RING_SHAM)
         : single_load ? accu_dcache_zero_scale_load(destination, victim_lines, &r->timing)
@@ -549,6 +559,7 @@ static unsigned measure(volatile struct row *r,
 #endif
     sample_devices(&later);
     r->h_end = vi[9];
+
     if (!quiet(&later) || prior.start != later.start || prior.end != later.end ||
             prior.current != later.current)
         return BAD_DEVICE;
@@ -571,6 +582,7 @@ static unsigned measure(volatile struct row *r,
         scale->origin_after = vi[1];
         scale->width_after = vi[2];
         scale->vertical_after = vi[10];
+
         if (scale->x_after != scale->requested || scale->width_after != 320 ||
                 scale->vertical_after != 0x002501ff)
             return BAD_VIDEO;
@@ -595,6 +607,7 @@ static unsigned measure(volatile struct row *r,
             expected_fill = ring_pointer(target, i / (LINE_BYTES / 4) + 1);
 #endif
         fill_errors += target[i] != expected_fill;
+
         const uint32_t expected = alias_prepared && i % (LINE_BYTES / 4) == 0 ? VICTIM_TAG : OLD_VICTIM;
         alias_errors += alias[i] != expected;
     }
@@ -615,6 +628,7 @@ static unsigned measure(volatile struct row *r,
                r->timing.alias_end != ring_pointer(target, PREFIX_LINES) ||
                r->timing.target_start != ring_pointer(target, RING_NODES) ||
                r->timing.target_end != ring_pointer(target, 0) ? BAD_DATA : 0;
+
     if (single_load) {
         r->timing.target_start = target[0];
         r->timing.target_end = target[(WINDOW_BYTES - LINE_BYTES) / 4];
@@ -685,6 +699,7 @@ static void measure_overlong_arm(volatile typeof(storage) *report, unsigned inde
     const enum edge_observer observer = state == CLEAN && age == OHC_BUSY_AGE
         ? PRECISE_COMPARE_EDGE : COMPARE_EDGE;
     row->failure = measure(row, overlong_gates[mode], state, age, NULL, trial, line, preparation, observer);
+
     if (!row->failure) {
         const volatile struct sample *const s = &row->timing;
         const uint32_t lo = s->start - s->edge_hi, hi = s->start - s->edge_lo;
@@ -699,6 +714,7 @@ static void measure_overlong_arm(volatile typeof(storage) *report, unsigned inde
             (s->previous & 0x3fe) != line - 2 || (s->current & 0x3fe) != line ||
             beam < line || beam > line + 8)
             row->failure = BAD_EDGE;
+
         if (!(trial->refresh[0].value & 0x20000) ||
             ((trial->refresh[0].value ^ trial->refresh[1].value) & ~0x10000))
             row->failure |= BAD_DEVICE;
@@ -760,6 +776,9 @@ static bool inside_overlong_busy_cut(const volatile struct sample *s)
            s->start - s->edge_hi >= 1009 && s->start - s->edge_lo <= 1011;
 }
 
+/* Each edge is bracketed by two timestamps. Subtracting them from start gives a
+ * range of possible launch ages. Compare first-store costs only if the two ranges
+ * intersect on this visit. */
 static bool score_overlong_cut(struct accu_result *result, unsigned rows_per_visit,
                                unsigned probe, unsigned reference, int32_t minimum, int32_t maximum)
 {
@@ -770,6 +789,9 @@ static bool score_overlong_cut(struct accu_result *result, unsigned rows_per_vis
         if (a->delay != b->delay || a->start - a->edge_hi > b->start - b->edge_lo ||
             b->start - b->edge_hi > a->start - a->edge_lo)
             return false;
+
+        /* Overlap alone also admits a pair that missed the busy interval
+         * together. Require each launch to land inside it. */
         if (a->delay == OHC_BUSY_AGE && (!inside_overlong_busy_cut(a) || !inside_overlong_busy_cut(b)))
             return false;
         const int32_t delta = (int32_t)(a->first_store - a->start) -
@@ -788,7 +810,12 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
     }
     for (unsigned i = 0; i < expected; ++i) {
         const volatile struct row *const row = &overlong_rows[i].row;
+
         const volatile struct sample *const s = &row->timing;
+
+        /* A resident target costs one Count tick. With no horizontal window or
+         * before its onset the miss costs 23–24 ticks. The comparisons below
+         * isolate the additional delay during scanout. */
         if (s->target_start == VICTIM_TAG)
             accu_timing_check(result, s->first_store - s->start, 1, 1);
         else if (!row->h_start || row->reserved == ONSET_BEFORE)
@@ -812,6 +839,7 @@ static void score_overlong(struct accu_result *result, volatile typeof(storage) 
             return;
         }
     }
+
     const unsigned first = OVERLONG_STEADY + OVERLONG_ONSET + CLEAN * ONSET_DELAYS + ONSET_LATE;
     const unsigned next = first + OVERLONG_ONSET;
     const unsigned overlong_onset = OVERLONG_GATE * STATES * ONSET_DELAYS;
@@ -853,6 +881,7 @@ static void test(struct accu_result *result)
         accu_vi_h_start_cadence(result);
         return;
     }
+
     if (accu_test_argument() == ACCU_VI_H_START_DPC) {
         extern void accu_vi_h_start_dpc(struct accu_result *);
         accu_vi_h_start_dpc(result);
@@ -869,6 +898,7 @@ static void test(struct accu_result *result)
         return;
 #ifdef ZERO_FIRST_STORE
     const bool overlong = compact || accu_test_argument() == ZERO_OVERLONG_GATE;
+
     if (overlong) {
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         overlong_saved_mask = *overlong_mask;
@@ -895,6 +925,7 @@ static void test(struct accu_result *result)
     size_t capture_bytes = sizeof storage;
 #ifdef ZERO_FIRST_STORE
     const bool ring = accu_dcache_zero_profile == ACCU_ZERO_RING;
+
     const unsigned trials = compact ? OVERLONG_COMPACT_TRIALS : OVERLONG_TRIALS;
     if (overlong)
         capture_bytes = offsetof(typeof(storage), rows) + trials * sizeof(struct overlong_trial);
@@ -904,6 +935,7 @@ static void test(struct accu_result *result)
 #endif
     memset(&storage, 0, capture_bytes);
     data_cache_hit_writeback_invalidate(&storage, capture_bytes);
+
     volatile typeof(storage) *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
 #ifdef ZERO_FIRST_STORE
@@ -917,6 +949,7 @@ static void test(struct accu_result *result)
 #ifdef ZERO_ORIGIN
     r->target = PhysicalAddr(&regions[0].words[TARGET_OFFSET / 4]);
     r->alias = PhysicalAddr(&regions[0].words[VICTIM_OFFSET / 4]);
+
     const bool placement_ok = PhysicalAddr(regions) == LOW_REGION && get_memory_size() >= LOW_REGION + 2 * REGION_PAIRS * REGION_BYTES;
 #else
     r->target = PhysicalAddr(memory.data);
@@ -959,6 +992,7 @@ static void test(struct accu_result *result)
 #endif
 #endif
         fence();
+
         if (!drain_empty_ai())
             r->failures = BAD_DEVICE;
         else if (!configure_vi(r->vi))

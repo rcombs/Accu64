@@ -95,6 +95,7 @@ static void prepare(const struct row *r)
         reset_line(ADR_DEMAND + i * r->stride);
         reset_line(ADR_VICTIM + i * r->stride);
     }
+
     uint32_t *const base = (void *)(uintptr_t)(r->state == HIT ? ADR_DEMAND : ADR_VICTIM);
     __asm__ volatile("sync" ::: "memory");
     for (unsigned i = 0; i < r->length; ++i) {
@@ -141,6 +142,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         if (!tag_is(LIVE.i_pre[i], pc, 0x80) || !tag_is(LIVE.i_post[i], pc, 0x80))
             flags |= BAD_TAG;
     }
+
     for (unsigned i = 0; i < r->length; ++i) {
         const uintptr_t demand = ADR_DEMAND + i * r->stride, victim = ADR_VICTIM + i * r->stride;
         if (!tag_is(LIVE.d_pre[i], r->state == HIT ? demand : victim, 0xc0) ||
@@ -155,6 +157,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         !data_is(ADR_DEMAND - LINE, true, false) || !data_is(ADR_DEMAND + PAGE, true, false) ||
         !data_is(ADR_VICTIM - LINE, true, false) || !data_is(ADR_VICTIM + PAGE, true, false))
         flags |= BAD_DATA;
+
     const bool long_walk = r->length == ADR_LINES;
     const bool beam_ok = long_walk
         ? (LIVE.beam[0] & 0x3fe) == 0 && (LIVE.beam[1] & 0x3fe) == 4
@@ -165,6 +168,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
     const bool opening_ok = long_walk
         ? lower >= ADR_LONG_FIRST && upper <= ADR_LONG_LAST && upper - lower <= 5
         : lower - ADR_EDGE_AGE < 48 && upper - lower <= 96;
+
     if (!LIVE.anchored || !opening_ok)
         flags |= BAD_EDGE;
     const unsigned open_half = LIVE.stamp[1] - LIVE.stamp[0] - 1;
@@ -201,6 +205,7 @@ static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_
     patch(r->stride, r->gap);
     LIVE.length = r->length;
     LIVE.prime = phase_origin;
+
     const bool long_walk = r->length == ADR_LINES;
     LIVE.launch_age = long_walk ? ADR_LONG_EDGE_AGE : ADR_EDGE_AGE;
     prepare(r);
@@ -220,6 +225,7 @@ static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_
         __asm__ volatile("sync" ::: "memory");
     }
     r->flags = inspect(r, phase_origin);
+
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     memcpy(r->synced, LIVE.synced, sizeof r->synced);
     memcpy(r->edge, LIVE.edge, sizeof r->edge);
@@ -255,6 +261,8 @@ static void score_row(struct accu_result *result, const struct row *r, struct ra
     accu_timing_check(result, r->drain, 2, 2);
 }
 
+/* Compare replacements at a common age. A dirty neighbor can add a writeback even
+ * when the requested data comes from the same address. */
 static void score_phase(struct accu_result *result, unsigned pass, unsigned phase)
 {
     /* Both strides use the same measured envelopes. Indices are
@@ -269,6 +277,7 @@ static void score_phase(struct accu_result *result, unsigned pass, unsigned phas
     static const int16_t dirty_minus_clean[SHAPES][2] = {{0, 0}, {33, 10}, {99, 28}, {495, 136}};
     const struct row *const warm = cell_at(pass, MATRIX, phase);
     const struct row *const long_clean = cell_at(pass, MATRIX + 1, phase);
+
     const struct row *const long_dirty = cell_at(pass, MATRIX + 2, phase);
     const struct row *const short_controls[] = {warm, cell_at(pass, 0, phase)};
     const struct row *const long_controls[] = {long_clean, long_dirty};
@@ -278,6 +287,7 @@ static void score_phase(struct accu_result *result, unsigned pass, unsigned phas
     score_row(result, warm, (struct range){6, 6});
     score_row(result, long_clean, (struct range){4801, 4802});
     score_row(result, long_dirty, (struct range){9051, 9057});
+
     const int32_t long_delta = (int32_t)long_dirty->clocks - (int32_t)long_clean->clocks;
     /* A matched 4801-clock clean control gives a 4256-clock difference
        at the 9057-clock dirty bound. */
@@ -290,6 +300,7 @@ static void score_phase(struct accu_result *result, unsigned pass, unsigned phas
         }
         if (!common_age(arms, sizeof arms / sizeof *arms, 0, UINT32_MAX))
             PACKET.flags |= BAD_PAIR;
+
         for (unsigned spacing = 0; spacing < 2; ++spacing) {
             const unsigned i = 2 * spacing, j = i + STRIDE_ARMS;
             const int32_t adjacent = (int32_t)arms[i + DIRTY]->clocks - (int32_t)arms[i + CLEAN]->clocks;
@@ -331,6 +342,7 @@ static void test(struct accu_result *result)
         .spacer = ADR_CODE + ADR_SPACER, .live = ADR_LIVE, .demand = ADR_DEMAND,
         .victim = ADR_VICTIM, .prime = ADR_PRIME,
     };
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     saved_mask = *mi_mask;
@@ -344,6 +356,7 @@ static void test(struct accu_result *result)
     PACKET.vi[1] = vi[9];
     PACKET.vi[2] = vi[10];
     PACKET.before = accu_refresh_devices_busy();
+
     if (!quiet || PACKET.vi[0] || PACKET.vi[1] || PACKET.vi[2] != 0x03ff0000 ||
         PACKET.before || 4 * (adr_end - adr_image) != ADR_BYTES ||
         4 * (adr_loop - adr_image) != ADR_LOOP || 4 * (adr_spacer - adr_image) != ADR_SPACER) {
@@ -364,6 +377,7 @@ static void test(struct accu_result *result)
         if (PACKET.after)
             PACKET.flags |= BAD_DEVICE;
     }
+
     accu_exact(result, PACKET.flags, 0);
     if (!PACKET.flags)
         score(result);

@@ -77,6 +77,7 @@ static void fdh_validate(struct fdh_row *r)
         r->flags |= BAD_TAG;
     if (!ipd_backing(w, r->final, r->dirty, store_only, r->cut < FDH_ONE_CUT))
         r->flags |= BAD_DATA;
+
     const uint32_t half = w->stamp[1] - w->stamp[0] - 1;
     if (!accu_count_phase_cycles(w->stamp, &r->clocks) ||
         2 * ((w->stamp[2] - w->origin) % 3) + half != w->phase ||
@@ -92,6 +93,7 @@ static void fdh_validate(struct fdh_row *r)
         (fresh ? r->live.prep[0] - w->edge[1] > IPD_EDGE_AGE :
                  w->edge[1] - r->live.prep[1] > XDS_EDGE_LIMIT))
         r->flags |= BAD_BEAM;
+
     if (!(r->ri[0] & r->ri[1] & 0x20000) || ((r->ri[0] ^ r->ri[1]) & ~0x10000u))
         r->flags |= BAD_DEVICE;
 }
@@ -108,6 +110,7 @@ static void fdh_measure(struct fdh_row *r)
     };
     dma_barrier();
     r->ri[0] = *ri;
+
     const unsigned bad = ((unsigned (*)(struct fdh_work *))IPD_CODE)(&FDH_WORK);
     r->ri[1] = *ri;
     r->beam_after = vi[4];
@@ -176,6 +179,8 @@ static bool fdh_shared(const struct fdh_row *const rows[], unsigned count)
     return lo <= hi;
 }
 
+/* The leading accesses set up the first pair of dirty replacements. Compare the
+ * pair under each history before treating the rest of the walk as steady state. */
 static bool fdh_score(void)
 {
     /* Resident costs follow the fixed instruction sequence. Dirty
@@ -236,6 +241,7 @@ static void first_dirty_pair_history(struct accu_result *result)
         .a = IPD_A, .b = IPD_B, .resident_b = IPD_B_HIT, .walk = {IPD_WALK0, IPD_WALK1},
         .spill = IPD_SPILL, .hit = IPD_HIT, .origin = TICKS_READ(),
     };
+
     memcpy(FDH_REPORT.primers, fdh_primers, sizeof fdh_primers);
     accu_after_cleanup(fdh_capture);
     if ((uintptr_t)ipd_overlay_limit + sizeof *ipd_overlay_limit > IPD_WALK1 ||
@@ -250,6 +256,7 @@ static void first_dirty_pair_history(struct accu_result *result)
         dma_barrier();
         accu_install_code((void *)IPD_CODE, fdh_image, 4 * (fdh_end - fdh_image));
         fdh_sweep();
+
         if (!ipd_walks_intact())
             FDH_REPORT.flags |= BAD_DATA;
         for (unsigned i = 1; i < FDH_PRIMERS; ++i)
@@ -259,6 +266,7 @@ static void first_dirty_pair_history(struct accu_result *result)
     FDH_REPORT.h_after = vi[9];
     if (FDH_REPORT.h_after || accu_refresh_devices_busy())
         FDH_REPORT.flags |= BAD_DEVICE;
+
     if (!FDH_REPORT.flags && FDH_REPORT.done == FDH_REPORT.count && !fdh_score())
         FDH_REPORT.flags |= BAD_BEAM;
     if (FDH_REPORT.flags)

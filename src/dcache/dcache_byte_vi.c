@@ -81,6 +81,7 @@ static bool idle_audio(void)
     uint32_t quiet_since = start;
     do {
         uint32_t now = TICKS_READ();
+
         if (ai[1] || (ai[3] & 0xc0000000u))
             quiet_since = now;
         else if (now - quiet_since >= TICKS_FROM_MS(1)) {
@@ -113,6 +114,9 @@ static void configure_vi(const uint32_t values[VI_REGS])
     fence();
 }
 
+/* Byte accesses expose the selected lane within the cache line. Control the VI
+ * line at launch so changing lanes does not also change the intended scanout
+ * phase. */
 static unsigned measure(volatile struct trial *out, unsigned mode, unsigned kernel, unsigned dirty)
 {
     static const uint32_t controls[MODES] = {
@@ -153,6 +157,7 @@ static unsigned measure(volatile struct trial *out, unsigned mode, unsigned kern
     if (stream_measure(memory.target, memory.victim, (dirty << 2) | kernel, &out->clock))
         return failed | BAD_BEAM;
     sample(&out->after);
+
     if (!quiet(&out->after))
         failed |= BAD_DEVICE;
 
@@ -169,6 +174,7 @@ static unsigned measure(volatile struct trial *out, unsigned mode, unsigned kern
     out->target_errors = target_errors;
     out->victim_errors = victim_errors;
     out->guard_errors = guard_errors;
+
     uint32_t pre_victim = dirty ? OLD_VICTIM : VICTIM_TAG;
     if (target_errors || victim_errors || guard_errors || out->clock.victim_first != pre_victim ||
             out->clock.victim_last != pre_victim)
@@ -186,6 +192,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     memset(&packet, 0, sizeof packet);
@@ -199,6 +206,7 @@ static void test(struct accu_result *result)
     out->addresses[0] = PhysicalAddr(memory.target);
     out->addresses[1] = PhysicalAddr(memory.victim);
     out->addresses[2] = PhysicalAddr(framebuffer);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     sample(&out->initial);
     if (out->memory_bytes != 0x800000 || out->tv != TV_NTSC) {
@@ -240,6 +248,7 @@ static void test(struct accu_result *result)
                             out->complete += !row->failed;
                         }
         }
+
         if (vi[9])
             (void)line(2);
         configure_vi(saved);

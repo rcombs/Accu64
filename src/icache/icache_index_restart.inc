@@ -93,6 +93,8 @@ static unsigned irp_phase(const uint32_t *stamps, uint32_t origin)
     return (2 * ((stamps[2] - origin) % 3) + half) % PHASES;
 }
 
+/* A restart can fetch from a different page. Keep the address of the resumed
+ * instruction distinct from the cache index selected for maintenance. */
 static bool irp_restarts(unsigned shape, unsigned op)
 {
     return op == IRP_SELF && irp_shapes[shape].position <= IRP_TWO_LEFT;
@@ -112,6 +114,7 @@ static unsigned irp_inspect(struct irp_row *r, bool full)
         (r->op == IRP_SELF && !irp_restarts(r->shape, r->op) ? (s->after[0] & 0xc0) != 0 :
          (s->after[0] & 0xffffffc0u) != tag(IRP_TARGET)))
         flags |= BAD_TAG;
+
     if (s->marker != IRP_SEED + 54 || s->prime_data != SEED)
         flags |= BAD_RESULT;
     if (!accu_count_phase_cycles(s->stamp, &r->cycles) ||
@@ -124,6 +127,7 @@ static unsigned irp_inspect(struct irp_row *r, bool full)
         s->redirect[0] - s->prime_return > 32 || s->redirect[1] - s->redirect[0] > 128 ||
         s->stamp[2] - s->redirect[1] > (full ? 64u : 32u))
         flags |= BAD_PHASE;
+
     if (shape.stopped ? s->beam[0] || s->beam[1] : s->beam[0] > 524 || s->beam[1] > 524)
         flags |= BAD_BEAM;
     const uint32_t age = s->prime_stamp[2] - s->edge[1];
@@ -178,6 +182,7 @@ static void irp_score(struct accu_result *result, struct irp_packet *p)
         }
         accu_timing_check(result, r->cycles, lo, hi);
         accu_timing_check(result, s->prime_return - s->prime_stamp[2], r->prime ? 17 : 21, 22);
+
         if (shape.route != IRP_DIRECT) {
             const unsigned low = shape.route == IRP_CACHED ? 2 : (r->prime ? 19 : 22);
             accu_timing_check(result, s->redirect[1] - s->redirect[0], low, low + (low != 19));
@@ -224,6 +229,7 @@ static void irp_test(struct accu_result *result)
     const bool full = accu_test_argument() == IRP_FULL;
     const unsigned phases = full ? PHASES : 2;
     const uint32_t *const worker = full ? irp_phase_image : irp_image;
+
     const unsigned worker_bytes = full ? IRP_PHASE_BYTES : IRP_CODE_BYTES;
     struct irp_packet *const p = &IRP_PACKET;
     const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
@@ -235,6 +241,7 @@ static void irp_test(struct accu_result *result)
         .close = IRP_CODE + (uintptr_t)(full ? irp_phase_return : irp_return) - (uintptr_t)worker,
         .prime = {IVP_PAGE_PRIME, IVP_OTHER_PRIME},
     };
+
     if (C0_STATUS() & 6) {
         accu_exact(result, BAD_DEVICE, 0);
         return;
@@ -244,6 +251,7 @@ static void irp_test(struct accu_result *result)
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(irp_capture);
     uint32_t phase_origin;
+
     if (full && !accu_rdp_entry_phase(&phase_origin)) {
         p->flags = BAD_PHASE;
         goto finish;
@@ -253,6 +261,7 @@ static void irp_test(struct accu_result *result)
     for (unsigned i = 0; i < PRIMES; ++i)
         set_prime(prime_addresses[i]);
     __asm__ volatile("sync" ::: "memory");
+
     if (!full)
         phase_origin = C0_COUNT();
 
@@ -312,6 +321,7 @@ static void irp_test(struct accu_result *result)
 finish:
     if (p->complete != p->expected)
         p->flags |= BAD_RESULT;
+
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
         irp_score(result, p);

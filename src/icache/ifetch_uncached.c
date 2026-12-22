@@ -274,6 +274,7 @@ static uint32_t *install(unsigned kind)
         code[i] = i < words ? body->begin[i] : GUARD;
     fence();
     inst_cache_hit_invalidate((void *)TARGET, WORDS * sizeof(uint32_t));
+
     if (kind == WARM)
         return (void *)TARGET;
     return (void *)code;
@@ -358,6 +359,7 @@ static unsigned crossing_sample(struct crossing *r, unsigned line, unsigned age,
     r->before = *ri;
     if (!(r->before & RI_ENABLE))
         return BAD_REFRESH;
+
     if (pause)
         armed_refresh = r->before;
     r->pause = TICKS_READ();
@@ -367,6 +369,7 @@ static unsigned crossing_sample(struct crossing *r, unsigned line, unsigned age,
     }
     wait_for(TICKS_FROM_US(2));
     r->during = *ri;
+
     const bool gate = !!(r->during & RI_ENABLE) == !pause;
     if (gate)
         measure_fetch(entry, s->deadline, s);
@@ -377,6 +380,7 @@ static unsigned crossing_sample(struct crossing *r, unsigned line, unsigned age,
         wait_for(TICKS_FROM_MS(45));
         ++report.recovery;
     }
+
     if (!gate || !(r->after & RI_ENABLE) || r->resume - r->pause >= PAUSE_MAX)
         return BAD_REFRESH;
     if (!valid(s, line, CROSS, late))
@@ -386,6 +390,9 @@ static unsigned crossing_sample(struct crossing *r, unsigned line, unsigned age,
     return 0;
 }
 
+/* Compare the cost at the boundary with the within-line path. Uncached execution
+ * still has a sequence of instruction addresses, even though no instruction line
+ * is retained. */
 static unsigned crossing_sweep(unsigned visit)
 {
     for (unsigned i = 0; i < MODES; ++i) {
@@ -398,6 +405,7 @@ static unsigned crossing_sweep(unsigned visit)
             if (failed)
                 return failed;
         }
+
         for (unsigned l = 0; l < LINES; ++l) {
             const unsigned line = l ^ (visit & 1);
             for (unsigned a = 0; a < MODES; ++a) {
@@ -458,6 +466,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     const unsigned parameter = accu_test_argument();
@@ -468,6 +477,7 @@ static void test(struct accu_result *result)
         : vertical_only
         ? offsetof(struct ifetch_uncached_report, vertical) + sizeof report.vertical
         : sizeof report;
+
     memset(&report, 0, bytes);
     report.magic = publication ? COUNT_MAGIC : vertical_only ? VERTICAL_MAGIC : MAGIC;
     report.version = vertical_only || publication ? 1 : 2;
@@ -482,6 +492,7 @@ static void test(struct accu_result *result)
         C0_WRITE_STATUS(C0_STATUS() & ~1u);
         previous_handler = register_exception_handler(fault);
         accu_on_cleanup(restore);
+
         uint32_t saved[REGS];
         for (unsigned i = 0; i < REGS; ++i)
             saved[i] = vi[i];
@@ -496,6 +507,7 @@ static void test(struct accu_result *result)
         };
         const bool audio_ok = drain_empty_audio();
         devices(report.before);
+
         if (!audio_ok || !quiet(report.before)) {
             report.failed = BAD_DEVICE;
         } else {
@@ -528,6 +540,7 @@ static void test(struct accu_result *result)
         program_video(saved);
     }
     report.ri_final = *ri;
+
     if ((publication || vertical_only) && ((report.ri_final ^ report.ri_initial) & ~RI_BANK))
         report.failed |= BAD_REFRESH;
     report.ready = 1;

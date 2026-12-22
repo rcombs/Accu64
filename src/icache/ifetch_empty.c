@@ -64,6 +64,8 @@ static bool quiet(const uint32_t *s)
            s[STATE_VI_CTL] == CONTROL && !s[STATE_HSTART];
 }
 
+/* Allow queued audio to drain before collecting the empty control. Stopping
+ * submissions alone leaves the last descriptor playing. */
 static bool wait_empty(void)
 {
     const uint32_t start = TICKS_READ();
@@ -85,6 +87,7 @@ static void configure_vi(void)
         if (i != 4)
             vi[i] = mode[i];
     vi[0] = mode[0];
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         report.vi[i] = vi[i];
 }
@@ -139,6 +142,7 @@ static uint32_t measure(unsigned history)
             }
         }
     snapshot(trace->after);
+
     if (!quiet(trace->after))
         return BAD_DEVICE;
     for (unsigned i = STATE_SP; i <= STATE_SI; ++i)
@@ -157,6 +161,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     memset(&report, 0, sizeof report);
@@ -179,6 +184,7 @@ static void test(struct accu_result *result)
             saved_vi[i] = vi[i];
         report.entry_ai = ai[AI_STATUS];
         report.failed = BAD_AI;
+
         if (!ai[AI_LEN] && !(report.entry_ai & 0x80000000u)) {
             ai[AI_DACRATE] = DAC_RATE;
             ai[AI_BITRATE] = 15;
@@ -199,6 +205,7 @@ static void test(struct accu_result *result)
             ai[AI_STATUS] = 0;
         }
         vi[0] = 0;
+
         for (unsigned i = 1; i < VI_REGS; ++i)
             if (i != 4)
                 vi[i] = saved_vi[i];
@@ -208,6 +215,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
+
     accu_probe_capture(ACCU_IFETCH_EMPTY, &report, sizeof report);
     accu_exact(result, report.failed, 0);
 }

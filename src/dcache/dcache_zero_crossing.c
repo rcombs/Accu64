@@ -7,6 +7,8 @@
 
 extern void accu_dcache_store_scanline(struct accu_result *);
 
+/* The ordinary crossing uses the ZERO_CROSSING build of dcache_zero_phase.inc.
+ * Argument 1 selects the word-store scanline experiment instead. */
 static void crossing_select(struct accu_result *result)
 {
     if (accu_test_argument() == 1)

@@ -70,6 +70,7 @@ static bool dlc_find_edge(unsigned line, struct dlc_edge *edge)
             *edge = (struct dlc_edge){beam, prior_lo, hi};
             return hi - prior_lo <= 128;
         }
+
         if (beam >= line)
             return false;
         previous = beam;
@@ -90,6 +91,7 @@ static void dlc_measure(struct dlc_row *r)
     };
     dma_barrier();
     s->ri[0] = *ri;
+
     const unsigned bad = ((unsigned (*)(struct dlc_work *))IPD_CODE)(&DLC_WORK);
     s->ri[1] = *ri;
     s->beam_after = vi[4];
@@ -99,6 +101,7 @@ static void dlc_measure(struct dlc_row *r)
         s->flags |= BAD_BEAM;
         return;
     }
+
     if ((r->after[1] & 0x3fe) == anchor && !dlc_find_edge(anchor + 2, &r->edge))
         r->edge = (struct dlc_edge){0};
     const struct ipd_work *const w = &s->live;
@@ -168,6 +171,8 @@ static bool dlc_open_together(unsigned pass, unsigned window, unsigned cell, uns
     return shared.lo <= shared.hi;
 }
 
+/* A step across a cache line can trigger another replacement. Compare with steps
+ * that stay on the current line to isolate the crossing. */
 static bool dlc_score(unsigned visits, unsigned windows)
 {
     /* VR4300 User's Manual Table 3-1 and §§4.6.5–7, 4.9 explain the
@@ -223,6 +228,7 @@ static void dirty_walk_line(struct accu_result *result)
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     if (!accu_probe_claim_ai_video(result))
         return;
+
     const bool full = accu_test_argument() == DLC_FULL;
     const unsigned visits = full ? PASSES : 1;
     const unsigned windows = full ? DLC_WINDOWS : 1;
@@ -235,6 +241,7 @@ static void dirty_walk_line(struct accu_result *result)
         .spill = IPD_SPILL, .hit = IPD_HIT, .prime = IPD_PRIME, .origin = TICKS_READ(),
     };
     accu_after_cleanup(dlc_capture);
+
     if ((uintptr_t)ipd_overlay_limit + sizeof *ipd_overlay_limit > IPD_WALK1 ||
         dlc_end - dlc_image > IPD_MAX_CODE / 4 || accu_refresh_devices_busy()) {
         DLC_REPORT.flags |= BAD_SETUP;
@@ -246,6 +253,7 @@ static void dirty_walk_line(struct accu_result *result)
         if (!ipd_walks_intact())
             DLC_REPORT.flags |= BAD_DATA;
     }
+
     if (vi[9] || accu_refresh_devices_busy())
         DLC_REPORT.flags |= BAD_DEVICE;
     if (!DLC_REPORT.flags && DLC_REPORT.done == DLC_REPORT.count && !dlc_score(visits, windows))

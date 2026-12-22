@@ -75,6 +75,8 @@ static uint32_t alias_tag(unsigned word)
     return 0xa7914bc3u ^ (word * 0x10405u);
 }
 
+/* The stride determines which words should change. Unvisited words are guards
+ * against stores that reached a neighboring address. */
 static bool written(unsigned word, unsigned shifted, unsigned shape)
 {
     const unsigned start = 2 * shifted, end = RECORDS * RECORD_BYTES / 4 + start;
@@ -96,6 +98,7 @@ static unsigned measure(volatile struct trial *r, uint32_t *destination, uint32_
     const size_t guarded_bytes = (WORDS + GUARD_WORDS * 2) * sizeof(uint32_t);
     data_cache_hit_writeback_invalidate(destination - GUARD_WORDS, guarded_bytes);
     data_cache_hit_writeback_invalidate(victim - GUARD_WORDS, guarded_bytes);
+
     for (unsigned i = 0; i < WORDS; ++i) {
         target[i] = target_tag(i);
         alias[i] = alias_tag(i);
@@ -128,6 +131,7 @@ static unsigned measure(volatile struct trial *r, uint32_t *destination, uint32_
     r->clock.kernel = shape ? 1 + origin : SPARSE;
     r->clock.tail = tail;
     r->clock.offset = 8 * origin;
+
     if (accu_dcache_strided_store(destination, victim, &r->clock, ordered))
         return BAD_EDGE;
     sample_devices(&r->after);
@@ -151,6 +155,7 @@ static unsigned measure(volatile struct trial *r, uint32_t *destination, uint32_
                     r->clock.alias_last_before != alias_tag(last) ||
                     r->clock.alias_first_after != (state == DIRTY ? VICTIM_TAG : alias_tag(3)) ||
                     r->clock.alias_last_after != (state == DIRTY ? VICTIM_TAG : alias_tag(last));
+
     data_cache_hit_writeback_invalidate(destination, lines * LINE_BYTES);
     for (unsigned i = 0; i < WORDS; ++i)
         target_errors += target[i] != (written(i, origin, shape) ? 0 : target_tag(i));
@@ -164,6 +169,7 @@ static unsigned measure(volatile struct trial *r, uint32_t *destination, uint32_
     r->target_errors = target_errors;
     r->alias_errors = alias_errors;
     r->guards = guards;
+
     if (target_errors || alias_errors || guards)
         failed |= BAD_DATA;
     return failed;
@@ -193,6 +199,7 @@ static void test(struct accu_result *result)
     p->screen = PhysicalAddr(framebuffer);
     p->halfline = HALF_LINE;
     accu_probe_clear_buffers(framebuffer, 320 * 240 * sizeof(uint16_t));
+
     volatile uint16_t *const pixels = UncachedAddr(framebuffer);
     for (unsigned i = 0; i < 320 * 240; ++i)
         pixels[i] = i / 320 & 16 ? 0x2151 : 0x39ad;
@@ -221,6 +228,7 @@ static void test(struct accu_result *result)
     }
     p->ready = 1;
     fence();
+
     accu_probe_capture(ACCU_DCACHE_STRIDED_STORE, &packet, sizeof packet);
     accu_exact(result, p->failed, 0);
 }

@@ -102,6 +102,7 @@ static WPS_CODE void wps_payload(struct wps_row *r, uint32_t *const buffers[3],
     r->eviction_errors = wps_words(ram, -GUARDS, spilled, 0, spilled) +
                         (r->sample.word != witness_value) +
                         ((spilled || witness_role) && r->final_victim != witness_value);
+
     for (unsigned role = 1; role <= 2; ++role)
         r->eviction_errors += wps_words(UncachedAddr(buffers[role]), -GUARDS, resident + GUARDS,
                                         role, dirty && role == original_role ? resident : 0);
@@ -112,6 +113,7 @@ static WPS_CODE void wps_payload(struct wps_row *r, uint32_t *const buffers[3],
     r->data_errors += wps_words(ram, spilled, words + GUARDS, 0, words);
     if (r->data_errors)
         r->flags |= BAD_DATA;
+
     if (r->eviction_errors)
         r->flags |= WPS_WRITEBACK_ERROR;
 }
@@ -125,6 +127,7 @@ static WPS_CODE void wps_measure(struct wps_row *r, struct wps_packet *p, uint32
     const int words = lines * 4;
     const int capacity = CACHE_BYTES / sizeof(uint32_t);
     const int resident = words < capacity ? words : capacity;
+
     const unsigned witness_role = words > capacity ? 0 : role;
     volatile struct wps_sample *const live = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
     wps_install(code, r->forward);
@@ -147,6 +150,7 @@ static WPS_CODE void wps_measure(struct wps_row *r, struct wps_packet *p, uint32
         return;
     }
     typedef unsigned (*worker)(uint32_t *, uint32_t *, volatile struct wps_sample *, uintptr_t);
+
     if (((worker)code)(buffers[0], buffers[role], live, p->stack_top)) {
         r->flags |= BAD_EDGE;
         return;
@@ -158,6 +162,7 @@ static WPS_CODE void wps_measure(struct wps_row *r, struct wps_packet *p, uint32
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
         before.current != after.current || ((r->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_DEVICE;
+
     if (r->h_start || vi[9] || r->vi_control != (VI_CONTROL | (r->aa3 ? WPS_AA3 : 0)) ||
         vi[0] != r->vi_control || vi[1] != p->scan || vi[2] != 320 ||
         vi[10] != 0x002501ff || vi[12] != 512 || vi[13] != 1024)
@@ -220,6 +225,9 @@ static const struct wps_band wps_bands[WPS_CELLS] WPS_DATA = {
     {{36699, 36743}, 16, {21, 26}}, /* 17: 1024 lines, state 1, AA3 */
     {{3584, 3585}, 5, {20, 25}}, /* 18: 512 lines, state 0, AA3 */
 };
+
+/* The first store can leave an allocation in progress when the second issues.
+ * Interpret the two stores as one sequence at the selected spacing. */
 static WPS_CODE void wps_grade(struct accu_result *result, struct wps_packet *p)
 {
     if (!p->flags)
@@ -234,6 +242,7 @@ static WPS_CODE void wps_grade(struct accu_result *result, struct wps_packet *p)
                 p->flags |= WPS_PHASE_ERROR;
             }
         }
+
     accu_exact(result, p->flags, 0);
     if (p->flags)
         return;
@@ -265,6 +274,7 @@ static WPS_CODE void wps_run(struct accu_result *result, bool full)
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     const uint32_t start = TICKS_READ();
     struct wps_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const screen = &regions[0].words[SCREEN_OFFSET / 4];
@@ -274,6 +284,7 @@ static WPS_CODE void wps_run(struct accu_result *result, bool full)
     };
     const unsigned cells = full ? WPS_CELLS : sizeof wps_default / sizeof *wps_default;
     const unsigned visits = full ? 2 : 1;
+
     memset(p, 0, sizeof *p);
     p->magic = WPS_MAGIC;
     p->version = 1;
@@ -288,6 +299,7 @@ static WPS_CODE void wps_run(struct accu_result *result, bool full)
     p->stack_top = (uintptr_t)UncachedAddr((void *)(p->code + WPS_STACK_TOP));
     p->scan = PhysicalAddr(screen);
     p->scan_hash = dws_fill_scanout(screen);
+
     if (!drain_empty_ai() || !accu_probe_quiet_ntsc_video() || !configure_vi_at(p->vi, p->scan)) {
         p->flags |= BAD_DEVICE;
         goto finish;
@@ -314,6 +326,7 @@ static WPS_CODE void wps_run(struct accu_result *result, bool full)
                     goto finish;
             }
         }
+
     if (dws_scanout_hash(screen) != p->scan_hash)
         p->flags |= BAD_DATA;
 finish:
@@ -323,6 +336,7 @@ finish:
     p->grade = *result;
     p->elapsed = TICKS_READ() - start;
     const size_t bytes = offsetof(struct wps_packet, rows) + p->complete * sizeof(struct wps_row);
+
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(full ? PROBE_ID : WPS_ID, p, bytes);
 }

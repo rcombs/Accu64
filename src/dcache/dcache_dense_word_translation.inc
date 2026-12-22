@@ -83,6 +83,9 @@ static const struct dwt_row *dtx_arm(const struct dtx_report *p, unsigned pass, 
     return &p->row[((block * DTX_PHASES + age) * 2 + (dense ^ pass)) * DWT_PREFIXES + end].run;
 }
 
+/* Convert the scanline observations into bounds on the opening of the horizontal
+ * window. The two endpoints preserve the uncertainty from sampling the
+ * transition. */
 static inline void dtx_open_bounds(const struct dwt_row *arm, unsigned translated,
                                    uint32_t *lo, uint32_t *hi)
 {
@@ -157,6 +160,7 @@ static DTX_CODE void dtx_test(struct accu_result *result, unsigned id, bool comp
     p->code = (uintptr_t)code;
     p->first_pc = (uintptr_t)code + 4 * (dwt_loop - dwt_image);
     p->scan_hash = dws_fill_scanout(screen);
+
     uint32_t setup[VI_REGS];
     if (!drain_empty_ai() || !configure_vi_at(setup, p->origin)) {
         p->flags |= BAD_DEVICE;
@@ -204,6 +208,7 @@ static DTX_CODE void dtx_test(struct accu_result *result, unsigned id, bool comp
                 }
             }
         }
+
     if (dws_scanout_hash(screen) != p->scan_hash)
         p->flags |= BAD_DATA;
 finish:
@@ -215,6 +220,7 @@ finish:
     if (p->flags)
         accu_exact(result, p->flags, 0);
     p->elapsed = TICKS_READ() - p->elapsed;
+
     accu_probe_capture(id, p, offsetof(struct dtx_report, row) + p->complete * sizeof(struct dtx_row));
 }
 

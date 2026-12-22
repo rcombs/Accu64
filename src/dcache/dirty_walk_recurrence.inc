@@ -90,6 +90,8 @@ static struct dwr_sample dwr_at(unsigned pass, unsigned extra, unsigned shift, u
     return sample;
 }
 
+/* Compare the change across repeated steps in each walk. Subtracting those
+ * changes removes a fixed difference in the cost of starting the walks. */
 static int32_t dwr_interaction(const struct dwr_sample *s)
 {
     return s->clocks[IPD_BOTH] - s->clocks[IPD_DIRTY] - s->clocks[IPD_WALK] + s->clocks[IPD_WARM];
@@ -169,6 +171,7 @@ static void dirty_walk_recurrence(struct accu_result *result)
         .spill = IPD_SPILL, .hit = IPD_HIT, .prime = IPD_PRIME, .origin = TICKS_READ(),
     };
     accu_after_cleanup(dwr_capture);
+
     if ((uintptr_t)ipd_overlay_limit + sizeof *ipd_overlay_limit > IPD_WALK1 ||
         ipd_end - ipd_image > IPD_MAX_CODE / 4 || dwr_end - dwr_image > IPD_MAX_CODE / 4 ||
         accu_refresh_devices_busy() || !configure_video(DWR_REPORT.video)) {
@@ -180,6 +183,7 @@ static void dirty_walk_recurrence(struct accu_result *result)
             DWR_REPORT.flags |= BAD_DATA;
     }
     DWR_REPORT.h_after = vi[9];
+
     if (DWR_REPORT.h_after || accu_refresh_devices_busy())
         DWR_REPORT.flags |= BAD_DEVICE;
     if (!DWR_REPORT.flags && DWR_REPORT.done == DWR_REPORT.count)

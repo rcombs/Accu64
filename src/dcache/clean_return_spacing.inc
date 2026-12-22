@@ -92,6 +92,7 @@ static void crs_prepare(void)
         for (unsigned word = 0; word < 4; ++word)
             ram[word] = crs_value(address, word);
     }
+
     data_cache_hit_writeback_invalidate((void *)CRS_FB, ACCU_timed_scanout_BYTES);
     volatile uint32_t *const scan = UncachedAddr((void *)CRS_FB);
     for (unsigned i = 0; i < RHT_SCAN_WORDS; ++i)
@@ -108,6 +109,7 @@ static bool crs_backing(void)
             if (ram[word] != crs_value(address, word))
                 return false;
     }
+
     volatile const uint32_t *const scan = UncachedAddr((void *)CRS_FB);
     return scan[0] == RHT_COLOR && scan[RHT_SCAN_WORDS - 1] == RHT_COLOR;
 }
@@ -123,6 +125,7 @@ static unsigned crs_inspect(struct crs_row *r, const struct crs_shape *shape)
         !tag_is(s->d_post[1], disjoint ? r->middle : CRS_SEED + 16, 0xc0) ||
         !tag_is(s->d_post[2], CRS_WARM, 0xc0) || s->i_pre || s->i_post)
         flags |= BAD_TAG;
+
     if (s->value[0] != crs_value(CRS_A, 0) || s->value[1] != crs_value(r->middle, 0) ||
         s->value[2] != (shape->traffic ? crs_value(CRS_GAP, 0) : CRS_GAP_SHAM) ||
         s->value[3] != crs_value(CRS_A, 0))
@@ -133,6 +136,7 @@ static unsigned crs_inspect(struct crs_row *r, const struct crs_shape *shape)
         s->gap[1] - s->gap[0] > 100 || (int32_t)(s->prefix[2] - s->prefix[1]) < 0 ||
         (int32_t)(s->gap[0] - s->prefix[3]) < 0 || (int32_t)(s->stamp[2] - s->gap[1]) <= 0)
         flags |= BAD_CLOCK;
+
     if ((s->beam[0] & 0x3fe) != r->line - 2 || (s->beam[1] & 0x3fe) != r->line ||
         (s->beam[2] & 0x3fe) != r->line || s->edge[1] - s->edge[0] > 150 ||
         s->prefix[0] - (s->edge[1] + CRS_WORK.first_age) > 24 ||
@@ -171,6 +175,8 @@ static const struct crs_row *crs_at(unsigned mode, unsigned visit, unsigned cell
                             (visit ? CRS_CELLS - cell - 1 : cell)];
 }
 
+/* A clean miss needs no victim writeback. Compare the spacing variants at a
+ * common launch phase to isolate the interaction with the returning line. */
 static bool crs_apertures_overlap(const struct crs_row *const group[4])
 {
     uint32_t lo = 0, hi = UINT32_MAX;
@@ -235,6 +241,7 @@ static void crs_test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     struct crs_packet *const p = &CRS_REPORT;
     memset(p, 0, offsetof(struct crs_packet, rows));
     p->magic = CRS_MAGIC;
@@ -251,6 +258,7 @@ static void crs_test(struct accu_result *result)
     p->shadow = CRS_WARM;
     p->gap_address = CRS_GAP;
     p->origin = CRS_FB;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
@@ -262,6 +270,7 @@ static void crs_test(struct accu_result *result)
     }
     crs_prepare();
     accu_install_code((void *)LRS_CODE, crs_image, CRS_CODE_BYTES);
+
     for (unsigned mode = 0; mode < 2; ++mode) {
         const uint32_t *const video = p->video[mode];
         if (!rht_configure(CRS_FB) || !rht_video(mode ? RHT_VISIBLE : RHT_CLOSED, p->video[mode]) ||
@@ -299,6 +308,7 @@ static void crs_test(struct accu_result *result)
         }
     }
     p->after = accu_refresh_devices_busy();
+
     if (p->after)
         p->flags |= BAD_DEVICE;
     if (!crs_backing())

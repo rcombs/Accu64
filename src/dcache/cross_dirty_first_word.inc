@@ -37,6 +37,8 @@ static void xfu_capture(struct accu_result *result)
     accu_probe_capture(XFU_ID, &REPORT, offsetof(struct packet, rows) + REPORT.done * sizeof(struct row));
 }
 
+/* The first word can become usable before all traffic for a dirty replacement has
+ * finished. Track the successor separately from the initial demand. */
 static bool xfu_score(void)
 {
     static const struct band absolute[XFU_CASES] = {
@@ -47,6 +49,7 @@ static bool xfu_score(void)
     static const struct band signed_delta[XFU_CASES] = {
         {0, 0}, {-24, -24}, {10, 12}, {0, 0}, {0, 0}, {-14, -12}, {0, 0},
     };
+
     bool matched = true;
     const unsigned stride = XFU_CASES * PHASES;
     for (unsigned cell = 0; cell < XFU_CASES; ++cell) {
@@ -80,6 +83,7 @@ static void cross_dirty_first_word(struct accu_result *result)
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     if (!accu_probe_claim_ai_video(result))
         return;
+
     memset(&REPORT, 0, offsetof(struct packet, rows));
     REPORT.magic = XFU_MAGIC;
     REPORT.version = 1;
@@ -93,6 +97,7 @@ static void cross_dirty_first_word(struct accu_result *result)
     REPORT.b[1] = XDS_B_FAR;
     REPORT.origin = TICKS_READ();
     accu_after_cleanup(xfu_capture);
+
     if (xds_end - xds_image > XDS_CODE_MAX / 4 || accu_refresh_devices_busy() || !configure_video(REPORT.video)) {
         REPORT.flags = BAD_SETUP;
         goto done;
@@ -117,6 +122,7 @@ done:
     REPORT.h_after = vi[9];
     REPORT.ri_after = *ri;
     REPORT.busy_after = accu_refresh_devices_busy();
+
     if (REPORT.h_after || REPORT.busy_after)
         REPORT.flags |= BAD_DEVICE;
     if (!REPORT.flags && REPORT.done == XFU_VISITS && !xfu_score())

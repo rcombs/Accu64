@@ -71,6 +71,7 @@ static DSV_CODE void dsv_install(uint32_t *code, unsigned type, unsigned arm, un
         uint32_t *const successor = image + (type == DSV_EDGE ? dse_next_slots - dse_image :
                                                                dsv_next_slots - dsv_image);
         successor[0] = dsv_successor_words[0];
+
         memcpy(successor + 2, dsv_successor_words + 1, 7 * sizeof *image);
     }
     accu_install_code(code, image, DWS_IMAGE_BYTES);
@@ -109,6 +110,7 @@ static DSV_CODE void dsv_check_sink(struct dsv_row *r, uint32_t *sink)
         const bool payload = merge ? i >= 1 && i < 4 : i >= 0 && i < 3;
         const uint32_t original = wvs_seed(2, i);
         const uint32_t settled = payload && r->arm != DSV_NOP ? DWS_TARGET_VALUE : original;
+
         if (ram[i] != settled)
             r->store.flags |= BAD_DATA;
         if (i >= 0 && i < 4) {
@@ -129,6 +131,7 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
     const unsigned words = (prefix + 2 * successor) * 4;
     const unsigned original = words > DWS_CACHE_BYTES / 4 ? DWS_CACHE_BYTES / 4 : words;
     uint32_t *const target = &regions[0].words[DWS_TARGET_OFFSET / 4];
+
     uint32_t *const victim = &regions[r->type == DSV_MERGE_FAR ? 2 : 0].words[DWS_VICTIM_OFFSET / 4];
     uint32_t *const sink = (void *)(uintptr_t)(0x80000000u | DSV_SINK_PHYS);
     const uint32_t *const witness = words > original ? target + original - 4 : victim + original - 1;
@@ -160,6 +163,7 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
         s->flags = BAD_DEVICE;
         return;
     }
+
     if (((dws_run)code)(target, victim, &live->sample)) {
         s->flags = BAD_EDGE;
         return;
@@ -169,6 +173,7 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
     sample_devices(&after);
     s->ri_after = *wvs_ri;
     s->mi_after = after.mi;
+
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
         before.current != after.current || ((s->ri_before ^ s->ri_after) & ~0x10000u))
         s->flags |= BAD_DEVICE;
@@ -178,6 +183,7 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
         s->flags |= BAD_VIDEO;
     const struct dws_sample *const c = &s->sample;
     const uint32_t *const pre = r->tail.pre_stamp;
+
     const uint32_t half = pre[1] - pre[0];
     if (c->beam != DWS_ANCHOR_LINE || c->previous + 2 != c->beam ||
         c->edge_hi - c->edge_lo > 128 || c->open - c->edge_hi < c->age ||
@@ -187,6 +193,7 @@ static DSV_CODE void dsv_measure(struct dsv_row *r, uint32_t *code, uint32_t sca
         r->tail.post_close - c->close > 128 || r->tail.first_close - r->tail.post_close > 256 ||
         r->tail.next_close - r->tail.first_close > 384 || c->sync - r->tail.next_close > 128)
         s->flags |= BAD_EDGE;
+
     if (c->pre_errors || c->post_errors)
         s->flags |= DWS_TAG_ERROR;
     if (r->type == DSV_EDGE && (r->tail.last_open - c->open >= c->close - c->open ||
@@ -276,6 +283,7 @@ static bool dsv_shared(const struct dsv_row *const rows[], unsigned n)
         const uint32_t left = s->open - s->edge_hi, right = s->open - s->edge_lo;
         if (left > lo)
             lo = left;
+
         if (right < hi)
             hi = right;
     }
@@ -335,6 +343,7 @@ static void dsv_score_absolute(const struct dsv_row *r)
         accu_timing_in_range(dws_issue(&r->store), b.issue_min, b.issue_max);
     } else if (r->type == DSV_POST) {
         const bool uncached = r->arm == DSV_UNCACHED;
+
         const int center = r->arm == DSV_HIT ? 5 : 4;
         accu_timing_in_range(dsv_post(r), center - 1, center + 1);
         accu_timing_in_range(dsv_first(r), uncached ? 49 : 24, uncached ? 57 : 32);
@@ -356,11 +365,14 @@ static bool dsv_score_hits(const struct dsv_row *const zero[], const struct dsv_
     const int32_t separate = dws_issue(&spaced[1]->store) - dws_issue(&zero[1]->store);
     const int32_t center = zero[0]->type == DSV_MERGE_NEAR ? -1 : -48;
     accu_timing_in_range(same, center - 2, center + 2);
+
     accu_timing_in_range(separate, center - 2, center + 2);
     accu_timing_in_range(same - separate, -2, 2);
     return true;
 }
 
+/* Treat the line number as an input. A delay that follows the active vertical
+ * window should move with the window when the display parameters change. */
 static void dsv_score_vertical(const struct dsv_row *const empty[], const struct dsv_row *const passing[],
                                unsigned phase, unsigned *valid, unsigned *slopes)
 {
@@ -370,6 +382,7 @@ static void dsv_score_vertical(const struct dsv_row *const empty[], const struct
     for (unsigned size = 0; size < 3; ++size) {
         const unsigned i = 2 * size + phase;
         const struct dsv_row *const pair[] = {empty[i], passing[i]};
+
         if (!dsv_shared(pair, 2))
             continue;
         ++*valid;
@@ -381,6 +394,7 @@ static void dsv_score_vertical(const struct dsv_row *const empty[], const struct
     if (!dsv_shared(quartet, 4))
         return;
     ++*slopes;
+
     const int32_t empty_slope = dws_issue(&empty[long_i]->store) - dws_issue(&empty[short_i]->store);
     const int32_t passing_slope = dws_issue(&passing[long_i]->store) - dws_issue(&passing[short_i]->store);
     accu_timing_in_range(empty_slope, 18205, 18330);
@@ -398,6 +412,7 @@ static DSV_CODE void dsv_score(struct dsv_report *p)
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct dsv_row *const r = &p->row[i];
         dsv_score_absolute(r);
+
         const unsigned visit = r->store.visit, mode = r->store.visible;
         if (r->type == DSV_LONG)
             length[visit][mode][dsv_length_cell(r)] = r;
@@ -410,6 +425,7 @@ static DSV_CODE void dsv_score(struct dsv_report *p)
             if (first > max_first[visit][mode])
                 max_first[visit][mode] = first;
         }
+
         if (r->type >= DSV_MERGE_NEAR) {
             const unsigned gap = r->store.phase == 4 ? 3 : r->store.phase;
             hits[visit][r->type - DSV_MERGE_NEAR][gap][r->arm] = r;
@@ -420,6 +436,7 @@ static DSV_CODE void dsv_score(struct dsv_report *p)
         for (unsigned visit = 0; visit <= p->profile; ++visit)
             for (unsigned phase = 0; phase <= p->profile; ++phase)
                 dsv_score_vertical(length[visit][0], length[visit][1], phase, &valid[phase], &slopes[phase]);
+
         for (unsigned phase = 0; phase <= p->profile; ++phase)
             if (valid[phase] < 2 || !slopes[phase])
                 p->flags |= DWS_PHASE_ERROR;
@@ -437,6 +454,7 @@ static DSV_CODE void dsv_score(struct dsv_report *p)
             if (!matched)
                 p->flags |= DWS_PHASE_ERROR;
         }
+
     if (p->profile == 1 || p->profile == 3) {
         const bool full = p->profile == 1;
         for (unsigned placement = 0; placement < 2; ++placement)
@@ -459,6 +477,7 @@ static DSV_CODE void dsv_run(struct accu_result *result, unsigned profile)
     const uint32_t start = TICKS_READ();
     if (!accu_probe_claim_ai_video(result))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct dsv_report *const p = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const code = (void *)ACCU_SCRATCH(cache_probe_arena);
@@ -473,6 +492,7 @@ static DSV_CODE void dsv_run(struct accu_result *result, unsigned profile)
         .successor_pc = (uintptr_t)code + 4 * (dsv_next_slots - dsv_image),
     };
     p->scan_hash = dws_fill_scanout(screen);
+
     if (drain_empty_ai() && configure_vi_at(p->initial_vi, p->origin))
         dsv_collect(p, code);
     else
@@ -484,6 +504,7 @@ static DSV_CODE void dsv_run(struct accu_result *result, unsigned profile)
     if (!p->flags)
         dsv_score(p);
     p->elapsed = TICKS_READ() - start;
+
     const size_t bytes = offsetof(struct dsv_report, row) + p->complete * sizeof(struct dsv_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(profile == 2 ? DSP_ID : profile == 3 ? DSM_ID : DSV_ID, p, bytes);

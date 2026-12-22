@@ -141,6 +141,7 @@ static unsigned inspect(struct row *r)
         w->value[2] != (r->prefix ? DPH_UNUSED : seed(DPH_FIRST + DPH_THIRD_STEP, 0)) ||
         w->prime != seed(DPH_FIRST + DPH_PRIME_STEP, 0))
         flags |= BAD_DATA;
+
     for (unsigned i = 0; i < sizeof lines / sizeof *lines; ++i) {
         const uintptr_t address = lines[i];
         const volatile uint32_t *const backing = UncachedAddr((void *)address);
@@ -154,6 +155,7 @@ static unsigned inspect(struct row *r)
             observed = r->backing[1] = w->victim_backing[1];
         } else
             observed = backing[0];
+
         if (observed != expected)
             flags |= BAD_DATA;
         for (unsigned word = 1; word < LINE / sizeof *backing; ++word)
@@ -164,6 +166,7 @@ static unsigned inspect(struct row *r)
     const uint32_t close_half = w->stamp[4] - w->stamp[3] - 1;
     const uint32_t tail_half = w->tail[1] - w->tail[0] - 1;
     r->tail_clocks = 2 * (w->tail[0] - w->stamp[5]) + tail_half - close_half - 2;
+
     if (!accu_count_phase_cycles(w->stamp, &r->pair_clocks) || tail_half > 1 ||
         2 * ((w->stamp[2] - PACKET.origin) % 3) + open_half != r->phase ||
         w->ordered - w->tail[1] > 64)
@@ -231,6 +234,7 @@ static struct timing score_access(struct accu_result *result, const struct row *
         {{44, 45, 44}, {44, 45, 44}, {44, 45, 44}, {44, 45, 44},
          {45, 44, 45}, {44, 44, 44}, {45, 44, 45}},
     };
+
     const int32_t gap = pair->gap;
     const struct timing t = {
         (int32_t)prefix->pair_clocks - gap - 3,
@@ -240,6 +244,7 @@ static struct timing score_access(struct accu_result *result, const struct row *
     if (!matched_age(pair, prefix))
         accu_exact(result, BAD_EDGE, 0);
     accu_timing_check(result, prefix->tail_clocks, 1, 1);
+
     const unsigned phase = pair->phase % 3;
     const unsigned expected_first = 34 + (phase == 2);
     const unsigned expected_second = second[!!pair->dirty][gap_index][pair->page][phase];
@@ -299,6 +304,8 @@ static void capture(struct accu_result *result)
     accu_probe_capture(ID, &PACKET, offsetof(struct packet, rows) + PACKET.complete * sizeof(struct row));
 }
 
+/* Compare the page needed for the incoming line with the one used to write back
+ * the victim. A single demand can require both accesses. */
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -324,6 +331,7 @@ static void test(struct accu_result *result)
     PACKET.prime = DPH_FIRST + DPH_PRIME_STEP;
     PACKET.cells = CELLS;
     accu_after_cleanup(capture);
+
     if (!accu_guard_rcp_origin(&PACKET.origin)) {
         PACKET.flags = BAD_CLOCK;
         accu_exact(result, PACKET.flags, 0);
@@ -337,6 +345,7 @@ static void test(struct accu_result *result)
     PACKET.vi_h = vi[9];
     PACKET.vi_v = vi[10];
     PACKET.before = accu_refresh_devices_busy();
+
     if (!quiet || PACKET.vi_control || PACKET.vi_h || PACKET.vi_v != 0x03ff0000 || PACKET.before) {
         PACKET.flags = BAD_SETUP;
     } else {
@@ -362,6 +371,7 @@ static void test(struct accu_result *result)
             }
         }
         PACKET.after = accu_refresh_devices_busy();
+
         if (PACKET.after)
             PACKET.flags |= BAD_DEVICE;
     }

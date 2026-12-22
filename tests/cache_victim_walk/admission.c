@@ -108,6 +108,9 @@ static bool audio_matches(const volatile struct trial *t, bool active)
            (active ? after && after <= before && before <= PCM_BYTES : !before && !after);
 }
 
+/* The cache state and the audio traffic are independent inputs. A dirty victim
+ * needs a writeback, while active audio introduces competing reads during the
+ * refill. */
 static unsigned measure(volatile struct trial *t, bool active, bool dirty, bool hot,
 #ifdef ACCU64_ADMISSION_HISTORY
                         unsigned placement, bool refill_cold, unsigned gap, uint32_t pcm_address)
@@ -123,6 +126,7 @@ static unsigned measure(volatile struct trial *t, bool active, bool dirty, bool 
     uint32_t *const demand = arena_buffer + (near_victim ? 0x300 : 0x2300) / 4;
 #endif
     data_cache_hit_writeback_invalidate(arena_buffer, sizeof arena_buffer);
+
     volatile uint32_t *const old_ram = UncachedAddr(old);
     volatile uint32_t *const incoming_ram = UncachedAddr(incoming);
     volatile uint32_t *const demand_ram = UncachedAddr(demand);
@@ -175,6 +179,7 @@ static unsigned measure(volatile struct trial *t, bool active, bool dirty, bool 
         ((void (*)(struct timing *))(uintptr_t)executable)(&timed);
         t->after = sample();
         t->timed = timed;
+
         if (!audio_matches(t, active))
             failed |= BAD_SIGNAL;
         if (timed.issued - timed.trigger >= 256 || timed.primary_return - timed.issued >= 256 ||
@@ -185,6 +190,7 @@ static unsigned measure(volatile struct trial *t, bool active, bool dirty, bool 
 #ifdef ACCU64_ADMISSION_HISTORY
         if (timed.refill_data != UPDATED || refill_ram[3] != GUARD)
             failed |= BAD_DATA;
+
         if (timed.refill_start - timed.refill_trigger >= 256 ||
             timed.refill_start - timed.primary_return >= 256 ||
             timed.refill_return - timed.refill_start >= 256 ||
@@ -197,6 +203,7 @@ static unsigned measure(volatile struct trial *t, bool active, bool dirty, bool 
             incoming_ram[3] != GUARD || demand_ram[3] != GUARD)
             failed |= BAD_DATA;
     }
+
     if (active) {
         if (!drain_audio())
             failed |= BAD_AUDIO;
@@ -215,6 +222,7 @@ static void sweep(volatile struct packet *r)
         return;
     }
     memcpy(executable, admission_observer, length);
+
     data_cache_hit_writeback(executable, length);
     sync_bus();
     inst_cache_hit_invalidate(executable, length);
@@ -243,6 +251,7 @@ static void sweep(volatile struct packet *r)
             r->completed += !t->failed;
         }
     devices(r->after);
+
     if (!quiet(r->after))
         r->failed |= BAD_DEVICE;
 }
@@ -256,6 +265,7 @@ void CACHE_TEST(struct accu_result *result)
     if (!accu_cache_probe_claim(result))
         return;
     memset(&storage, 0, sizeof storage);
+
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct packet *const r = UncachedAddr(&storage);
     r->magic = MAGIC;
@@ -266,6 +276,7 @@ void CACHE_TEST(struct accu_result *result)
     r->arena = (uintptr_t)arena_buffer;
     r->pcm = PhysicalAddr(pcm_buffer + PCM_GUARD);
     r->scan = PhysicalAddr(scan_buffer);
+
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
     else if (ai[AI_LEN] || (ai[AI_STATUS] & FULL))
@@ -275,6 +286,7 @@ void CACHE_TEST(struct accu_result *result)
             scan_buffer[i] = i / 320 & 16 ? 0x4a53 : 0x294b;
         for (unsigned i = 0; i < sizeof pcm_buffer / sizeof pcm_buffer[0]; ++i)
             pcm_buffer[i] = i >= PCM_GUARD && i < PCM_GUARD + PCM_BYTES / 4 ? 0 : GUARD;
+
         data_cache_hit_writeback(scan_buffer, sizeof scan_buffer);
         data_cache_hit_writeback(pcm_buffer, sizeof pcm_buffer);
         ai[AI_RATE] = DACRATE;
@@ -296,6 +308,7 @@ void CACHE_TEST(struct accu_result *result)
             if (r->pcm_errors)
                 r->failed |= BAD_PCM;
         }
+
         if (!drain_audio())
             r->failed |= BAD_AUDIO;
     }

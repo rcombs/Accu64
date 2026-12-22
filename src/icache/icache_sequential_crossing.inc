@@ -83,6 +83,7 @@ static unsigned dsc_inspect(struct dsc_row *r)
         (r->follower_tags[0] & 0xffffffc0u) != follower_tag ||
         (r->follower_tags[1] & 0xffffffc0u) != post_follower)
         flags |= BAD_TAG;
+
     if (s->marker != 0x2d03u + dsc_offsets[r->entry] || s->prime_data != SEED)
         flags |= BAD_RESULT;
     const uint32_t half = s->prime_stamp[1] - s->prime_stamp[0] - 1;
@@ -92,6 +93,7 @@ static unsigned dsc_inspect(struct dsc_row *r)
         s->prime_return - s->prime_stamp[2] > 128 ||
         s->stamp[2] - s->prime_return > (DSC_PACKET.full ? 64u : 16u))
         flags |= BAD_PHASE;
+
     if (s->beam[0] < IVP_FIRST_LINE || s->beam[0] > IVP_LAST_LINE || s->beam[0] != s->beam[1] ||
         s->edge[1] - s->edge[0] > 128 ||
         s->prime_stamp[2] - s->edge[1] < IVP_AGE || s->prime_stamp[2] - s->edge[0] > IVP_AGE + 192)
@@ -132,6 +134,7 @@ static bool dsc_body(unsigned visit, unsigned window, unsigned entry, bool full)
         const unsigned prime = visit ? PRIMES - 1 - slot : slot;
         const unsigned phase_count = dsc_phase_count(full, window, prime);
         const unsigned cells = phase_count * DSC_CELLS;
+
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned cell = visit ? cells - 1 - i : i;
             struct dsc_row *r = &DSC_PACKET.rows[DSC_PACKET.complete];
@@ -162,6 +165,7 @@ static bool dsc_body(unsigned visit, unsigned window, unsigned entry, bool full)
             ++DSC_PACKET.complete;
         }
     }
+
     if (!image_intact(IVP_TARGET, image, DSC_BODY_BYTES) || !image_intact(IVP_NEAR, image, DSC_BODY_BYTES))
         DSC_PACKET.flags |= BAD_CODE;
     return true;
@@ -191,6 +195,8 @@ static bool dsc_intersect(struct dsc_aperture *a, struct dsc_aperture b)
 
 struct dsc_difference { int cycles; struct dsc_aperture aperture; };
 
+/* Use the following instruction stream to locate delayed refill work. A crossing
+ * can affect a later sample even when the first demand returns on time. */
 static unsigned dsc_follower_deltas(const struct dsc_row *const states[DSC_FOLLOWERS][PHASES],
                                     unsigned phases, struct dsc_difference deltas[PHASES * PHASES])
 {
@@ -232,6 +238,7 @@ static void dsc_absolute(struct accu_result *result, const struct dsc_row *r)
     }
     const int first = r->prime ? 50 : 43;
     int low = 9, high = 9;
+
     if (demand) {
         low += first;
         high += first + r->prime;
@@ -245,6 +252,7 @@ static void dsc_absolute(struct accu_result *result, const struct dsc_row *r)
             high += first + 1;
         }
     }
+
     accu_timing_check(result, r->cycles, low, high);
 }
 
@@ -257,6 +265,7 @@ static bool dsc_score_group(struct accu_result *result, const struct dsc_row *gr
         states[r->demand][r->follower][used[r->demand][r->follower]++] = r;
         dsc_absolute(result, r);
     }
+
     struct dsc_difference resident[PHASES * PHASES], missed[PHASES * PHASES];
     const unsigned hits = dsc_follower_deltas(states[DSC_HIT], phases, resident);
     int lo = 0, hi = 0;
@@ -267,6 +276,7 @@ static bool dsc_score_group(struct accu_result *result, const struct dsc_row *gr
     bool complete = true;
     for (unsigned d = DSC_INVALID; d < DSC_DEMANDS; ++d) {
         const unsigned misses = dsc_follower_deltas(states[d], phases, missed);
+
         bool matched = false;
         for (unsigned a = 0; a < hits; ++a)
             for (unsigned b = 0; b < misses; ++b) {
@@ -290,6 +300,7 @@ static void dsc_score(struct accu_result *result, struct dsc_packet *p)
             p->flags |= BAD_PHASE;
         i += phases * DSC_CELLS;
     }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -305,6 +316,7 @@ static void dsc_test(struct accu_result *result)
         sdo_run(result, profile == SDO_RELOCATED);
         return;
     }
+
     const uint32_t start = TICKS_READ();
     const bool full = profile == DSC_FULL;
     const uint32_t *const worker = full ? dsc_phase_image : dsc_image;
@@ -323,6 +335,7 @@ static void dsc_test(struct accu_result *result)
     p->conflict = IVP_NEAR;
     p->disjoint = DSC_DISJOINT;
     p->full = full;
+
     memcpy(p->windows, dsc_windows, sizeof p->windows);
 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -334,6 +347,7 @@ static void dsc_test(struct accu_result *result)
         goto finish;
     }
     DSC_LIVE.origin = p->phase_origin;
+
     const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
     if (!prepare_video(origin, DSC_EMPTY)) {
         p->flags = BAD_DEVICE;
@@ -343,6 +357,7 @@ static void dsc_test(struct accu_result *result)
     if (full)
         accu_install_code((void *)DSC_GATE_CODE, dsc_gate_image, DSC_GATE_BYTES);
     accu_install_code((void *)DSC_DISJOINT, dsc_low, DSC_LINE_BYTES);
+
     for (unsigned i = 0; i < PRIMES; ++i)
         set_prime(prime_addresses[i]);
 
@@ -369,6 +384,7 @@ static void dsc_test(struct accu_result *result)
                 p->flags |= BAD_DEVICE;
         }
     }
+
     if (!image_intact(p->runner, worker, worker_bytes) || !image_intact(DSC_DISJOINT, dsc_low, DSC_LINE_BYTES))
         p->flags |= BAD_CODE;
     if (full && !image_intact(DSC_GATE_CODE, dsc_gate_image, DSC_GATE_BYTES))
@@ -378,6 +394,7 @@ static void dsc_test(struct accu_result *result)
             p->flags |= BAD_CODE;
 finish:
     accu_exact(result, p->flags, 0);
+
     if (!p->flags)
         dsc_score(result, p);
 }

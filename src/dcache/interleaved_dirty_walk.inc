@@ -131,6 +131,7 @@ static void ipd_seed_walks(void)
             for (unsigned word = 0; word < 4; ++word)
                 ram(addr)[4 * i + word] = ipd_walk_word(page, i, word);
     }
+
     data_cache_hit_writeback_invalidate((void *)IPD_PRIME, 16);
     *ram(IPD_PRIME) = IPD_PRIME_WORD;
     dma_barrier();
@@ -173,6 +174,7 @@ static bool ipd_backing(const struct ipd_work *w, uint32_t final[6], bool dirty,
     const uint32_t expected[] = {a_mark, b_mark, pointer0, pointer1, XDS_HIT_WORD, a_mark};
     final[0] = *ram(IPD_A);
     final[1] = *ram(w->b);
+
     for (unsigned i = 0; i < 4; ++i)
         final[2 + i] = ram(IPD_SPILL)[i];
     const uint32_t values[] = {pointer0, pointer1, pointer0, XDS_HIT_WORD,
@@ -184,6 +186,7 @@ static bool ipd_backing(const struct ipd_work *w, uint32_t final[6], bool dirty,
         memcmp(w->values, values, (partial ? (first_store ? 4 : 5) : 7) * sizeof *values) ||
         w->values[6] != b_mark)
         return false;
+
     for (int i = -4; i < 8; ++i) {
         if (ram(IPD_A)[i] != (i ? seed(XDS_A_SEED, i) : a_mark) ||
             ram(w->b)[i] != (i ? seed(XDS_B_SEED, i) : b_mark) ||
@@ -205,6 +208,9 @@ static uint32_t ipd_prepare_memory(bool dirty)
     return b;
 }
 
+/* Following a pointer makes the next address depend on the previous load.
+ * Validate the visited data so an early shortcut cannot look like useful overlap
+ * between walks. */
 static void ipd_validate(struct ipd_row *r, unsigned gate)
 {
     const bool dirty = r->mode & IPD_DIRTY;
@@ -214,6 +220,7 @@ static void ipd_validate(struct ipd_row *r, unsigned gate)
     if (!ipd_backing(w, r->final, dirty, false, false))
         r->flags |= BAD_DATA;
     const uint32_t half = w->stamp[1] - w->stamp[0] - 1;
+
     if (!accu_count_phase_cycles(w->stamp, &r->clocks) || 2 * ((w->stamp[2] - w->origin) % 3) + half != w->phase ||
         w->ordered - w->stamp[5] > 128)
         r->flags |= BAD_STAMP;
@@ -236,6 +243,7 @@ static void ipd_measure(struct ipd_row *r, unsigned iterations, uint32_t origin)
     r->ri[1] = *ri;
     r->beam_after = vi[4];
     r->live = IPD_WORK;
+
     if (bad)
         r->flags |= BAD_BEAM;
     else
@@ -288,6 +296,7 @@ static bool ipd_score(void)
         {{{678, 683}, {644, 696}, {-16, 24}}, {{653, 658}, {644, 696}, {-25, 14}}},
     };
     enum { SAMPLES = PASSES * IPD_HALVES };
+
     struct band shift_value[SAMPLES] = {0}, shift_open[SAMPLES] = {0};
     unsigned shift_count[SAMPLES] = {0};
     bool enough = true;
@@ -343,6 +352,7 @@ static bool ipd_score(void)
                         }
                     }
             }
+
     for (unsigned i = 0; i < SAMPLES; ++i)
         if (shift_count[i] == IPD_DELAYS && shift_open[i].lo <= shift_open[i].hi)
             accu_timing_in_range(shift_value[i].hi - shift_value[i].lo, 8, 40);
@@ -375,6 +385,7 @@ static void interleaved_dirty_walk(struct accu_result *result)
         .spill = IPD_SPILL, .hit = IPD_HIT, .prime = IPD_PRIME, .origin = TICKS_READ(),
     };
     accu_after_cleanup(ipd_capture);
+
     if ((uintptr_t)ipd_overlay_limit + sizeof *ipd_overlay_limit > IPD_WALK1 ||
         ipd_end - ipd_image > IPD_MAX_CODE / 4 || accu_refresh_devices_busy() || !configure_video(IPD_REPORT.video)) {
         IPD_REPORT.flags |= BAD_SETUP;
@@ -386,6 +397,7 @@ static void interleaved_dirty_walk(struct accu_result *result)
             IPD_REPORT.flags |= BAD_DATA;
     }
     IPD_REPORT.h_after = vi[9];
+
     if (IPD_REPORT.h_after || accu_refresh_devices_busy())
         IPD_REPORT.flags |= BAD_DEVICE;
     if (!IPD_REPORT.flags && IPD_REPORT.done == IPD_REPORT.count && !ipd_score())

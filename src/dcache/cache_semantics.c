@@ -25,8 +25,12 @@ static void cleanup(void)
     semantic_cleanup_check(0xff30, lo, saved_taglo);
     semantic_cleanup_check(0xff31, hi, saved_taghi);
     claimed = false;
+
     semantic_cpu_end();
 }
+
+/* A tag write changes metadata without filling a line from memory. Use the later
+ * effect on RAM to expose dirty state that a tag read alone cannot settle. */
 static void test(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -36,6 +40,7 @@ static void test(struct accu_result *r, unsigned row)
     __asm__ volatile("mfc0 %0,$28; mfc0 %1,$29" : "=r"(saved_taglo), "=r"(saved_taghi));
     claimed = true;
     accu_on_cleanup(cleanup);
+
     for (unsigned dirty = 0; dirty < 2; ++dirty)
         for (unsigned invalid = 0; invalid < (row == 0 || row == 4 ? 1 : 2); ++invalid) {
             data_cache_hit_writeback_invalidate(target, 32);
@@ -120,8 +125,10 @@ static void test(struct accu_result *r, unsigned row)
             }
         }
     cleanup();
+
     semantic_finish(r, l);
 }
+
 static void manufactured(struct accu_result *r) { test(r, 0); }
 static void hit_inv(struct accu_result *r) { test(r, 1); }
 static void hit_wb_inv(struct accu_result *r) { test(r, 2); }
@@ -133,6 +140,7 @@ void accu_cache_semantic_emit(unsigned id, const struct accu_result *r, struct t
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_cache_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cache_semantic_tests) = {
     ROW(1660, "cache.index-store-tag.hidden-dirty", manufactured),

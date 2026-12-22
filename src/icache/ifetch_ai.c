@@ -114,6 +114,8 @@ static void prepare(void)
     __asm__ volatile("sync" ::: "memory");
 }
 
+/* Relate fetch time to the preceding audio event. An AI descriptor can be active
+ * throughout the probe while making requests only at particular phases. */
 static bool prior_edge(struct sample *p)
 {
     const uint32_t start = TICKS_READ();
@@ -156,6 +158,7 @@ static uint32_t measure(unsigned visit, unsigned mode)
     snapshot(trace->before);
     if (!expected_devices(trace->before, mode))
         return BAD_DEVICE;
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         trace->vi[i] = vi[i];
     uint32_t *const target = (void *)TARGET;
@@ -183,6 +186,7 @@ static uint32_t measure(unsigned visit, unsigned mode)
         }
     }
     snapshot(trace->after);
+
     if (!expected_devices(trace->after, mode))
         return BAD_DEVICE;
     for (unsigned i = STATE_SP; i <= STATE_SI; ++i)
@@ -207,6 +211,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     memset(&report, 0, sizeof report);
@@ -221,6 +226,7 @@ static void test(struct accu_result *result)
     report.beat = BEAT_COUNT;
     report.visits = VISITS;
     report.phases = PHASES;
+
     for (unsigned i = 0; i < PHASES; ++i)
         report.offsets[i] = phases[i];
 
@@ -262,6 +268,7 @@ static void test(struct accu_result *result)
             ai[AI_STATUS] = 0;
         }
         vi[0] = 0;
+
         for (unsigned i = 1; i < VI_REGS; ++i)
             if (i != 4)
                 vi[i] = saved_vi[i];
@@ -271,6 +278,7 @@ static void test(struct accu_result *result)
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
+
     accu_probe_capture(ACCU_IFETCH_AI, &report, sizeof report);
     accu_exact(result, report.failed, 0);
 }

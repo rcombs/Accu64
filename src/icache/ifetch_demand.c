@@ -72,6 +72,8 @@ static uint32_t elapsed(const struct ifetch_arm *arm)
     return arm->end - arm->begin;
 }
 
+/* Compare with the warm path to remove the cost of executing the branch itself.
+ * The remainder is the extra time spent getting the instruction line. */
 static int32_t penalty(const struct ifetch_arm *pair)
 {
     return (int32_t)(elapsed(&pair[COLD]) - elapsed(&pair[WARM]));
@@ -98,6 +100,7 @@ static __attribute__((noinline)) void ifetch_demand(struct accu_result *result)
     uint32_t bad = parked ? 0 : BAD_VIDEO;
     if (!quiet(trace.before))
         bad |= BAD_DEVICE;
+
     if (bad) {
         accu_exact(result, bad, 0);
         return;
@@ -183,6 +186,7 @@ __attribute__((cold)) void accu_ifetch_demand_emit(struct text_chunk *chunk, voi
              s[STATE_SP_STATUS], s[STATE_DP_STATUS], s[STATE_DP_START], s[STATE_DP_END], s[STATE_DP_CURRENT],
              s[STATE_AI_CONTROL], s[STATE_AI_STATUS], s[STATE_AI_LEN], s[STATE_PI_STATUS], s[STATE_SI_STATUS], s[STATE_VI_CONTROL]);
     }
+
     for (unsigned repeat = 0; repeat < trace.completed; ++repeat) {
         for (unsigned slot = 0; slot < SLOTS; ++slot) {
             const struct ifetch_arm *p = trace.pair[repeat][slot];

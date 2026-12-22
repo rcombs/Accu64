@@ -107,6 +107,8 @@ static uint32_t bft_branch(unsigned path, unsigned offset)
     }
 }
 
+/* Look for evidence of a fetch on the fallthrough path. Reaching the taken target
+ * proves the branch worked but says little about what the CPU fetched on the way. */
 static unsigned bft_inspect(struct bft_row *r, uint32_t origin)
 {
     const struct bft_sample *s = &r->sample;
@@ -116,6 +118,7 @@ static unsigned bft_inspect(struct bft_row *r, uint32_t origin)
     const uint32_t after = enters_follower ? tag(BFT_FOLLOWER) : before;
     const unsigned marker = r->path == BFT_SAME ? BFT_SAME_MARK :
                             r->path == BFT_NEXT || bft_untaken(r->path) ? BFT_NEXT_MARK : BFT_FAR_MARK;
+
     unsigned flags = 0;
     if ((s->tags[0] & mask) != tag(BFT_SOURCE) || (s->tags[1] & mask) != tag(BFT_TARGET) ||
         (s->tags[2] & mask) != before || (s->tags[5] & mask) != tag(BFT_WITNESS))
@@ -125,6 +128,7 @@ static unsigned bft_inspect(struct bft_row *r, uint32_t origin)
     if (s->marker != marker || s->slot != (r->slot == BFT_INCREMENT) || s->later[2] != BFT_ALIAS_MARK ||
         s->link != (r->path == BFT_JAL ? BFT_SOURCE + r->offset + 8 : BFT_LINK_SEED))
         flags |= BAD_RESULT;
+
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
     if (!accu_count_phase_cycles(s->stamp, &r->cycles) ||
         2 * ((s->stamp[2] - origin) % 3) + half != r->phase)
@@ -171,6 +175,7 @@ static bool bft_run_body(struct bft_packet *p, unsigned visit, unsigned offset, 
         p->flags |= r->flags;
         ++p->complete;
     }
+
     if (!image_intact(BFT_SOURCE, image, sizeof image))
         p->flags |= BAD_CODE;
     return true;
@@ -186,6 +191,7 @@ static void bft_score(struct accu_result *result, const struct bft_packet *p)
         unsigned expected = warm;
         if (follower_clock && r->prime == BFT_ALIAS_HOT)
             expected += 50 + ((r->phase + follower_clock) % 3 != 0);
+
         accu_timing_check(result, r->cycles, expected, expected);
         accu_timing_check(result, r->sample.later[1] - r->sample.later[0],
                           cold_witness ? 27 : 2, cold_witness ? 28 : 3);
@@ -232,6 +238,7 @@ static void bft_test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
+
     const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
     if (!prepare_video(origin, WINDOW_V)) {
         p->flags |= BAD_DEVICE;
@@ -260,6 +267,7 @@ static void bft_test(struct accu_result *result)
         }
     }
     snapshot(&p->video[1]);
+
     if (!video_ok(&p->video[1], origin))
         p->flags |= BAD_DEVICE;
     if (!image_intact(BFT_CODE, bft_image, BFT_CODE_BYTES) ||

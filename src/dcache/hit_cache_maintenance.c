@@ -147,6 +147,7 @@ static void measure(volatile struct row *r)
         primary, s->state == INVALID ? 0 : s->state == MATCHED ? primary : alias,
         s->lines, s->instruction ? 32 : 16, s->dirty, s->instruction, r->lead,
     };
+
     const unsigned opcode = !r->active ? 0 : s->instruction ? 2 : 1;
     if (!s->instruction) {
         fill(data);
@@ -172,6 +173,7 @@ static void measure(volatile struct row *r)
             r->flags |= BAD_TAG;
     }
     const uint32_t last = primary + plan.stride * (s->lines - 1);
+
     if (s->instruction) {
         if (t->value != hcm_text[0] || t->next_value != HCM_MARKER ||
             (t->next_tag & TAG_MASK) != tag(last, I_VALID))
@@ -190,6 +192,8 @@ static int32_t loop_count(const volatile struct trace *t)
     return (int32_t)(t->issue - t->open);
 }
 
+/* Measure the interval after SYNC through the ordered access. This isolates work
+ * still visible to the CPU after the synchronization point. */
 static int32_t ordered_tail(const volatile struct trace *t)
 {
     return (int32_t)(t->ordered - t->sync);
@@ -209,6 +213,7 @@ static void score(struct accu_result *result, const volatile struct packet *p)
     const unsigned cells = p->count / cohorts;
     for (unsigned cohort = 0; cohort < cohorts; ++cohort) {
         const volatile struct trace *adjacent = NULL, *spaced = NULL;
+
         for (unsigned i = 0; i < cells; i += 2) {
             const volatile struct row *r = &p->rows[cohort * cells + i];
             const volatile struct row *active = r->active ? r : r + 1;
@@ -244,6 +249,7 @@ static void score(struct accu_result *result, const volatile struct packet *p)
                 }
             }
         }
+
         accu_timing_check(result, loop_count(adjacent) - loop_count(spaced), -3, 3);
         accu_timing_check(result, ordered_tail(adjacent) - ordered_tail(spaced), 10, 21);
     }
@@ -260,6 +266,7 @@ static void capture(struct accu_result *result)
         p->saved.v_sync != p->restored.v_sync || p->saved.leap != p->restored.leap ||
         ((p->saved.ri ^ p->restored.ri) & ~BANK) || p->restored.busy)
         p->flags |= BAD_SETUP;
+
     if (p->flags && result->kind != ACCU_FAULT)
         accu_exact(result, p->flags, 0);
     if (!p->flags && result->kind != ACCU_FAULT) {
@@ -284,6 +291,7 @@ static void run(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool full = profile == FULL;
     const unsigned shape_count = full ? SHAPES : sizeof compact / sizeof *compact;
@@ -307,6 +315,7 @@ static void run(struct accu_result *result)
         return;
     }
     p->before = snapshot();
+
     if (!quiet(&p->before) || ((p->before.ri ^ p->saved.ri) & ~BANK)) {
         p->flags = BAD_SETUP;
         return;
@@ -329,6 +338,7 @@ static void run(struct accu_result *result)
             p->flags |= r->flags;
         }
     p->after = snapshot();
+
     if (!quiet(&p->after) || ((p->after.ri ^ p->before.ri) & ~BANK))
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);

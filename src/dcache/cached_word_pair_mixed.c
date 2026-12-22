@@ -130,6 +130,7 @@ static void prepare(unsigned residency, volatile struct row *row)
     ram[0] = ARENA + 32;
     ram[SECOND] = DATA;
     fence();
+
     const bool miss_first = residency == FIRST_CLEAN || residency == FIRST_DIRTY;
     const bool miss_second = residency == SECOND_CLEAN || residency == SECOND_DIRTY;
     volatile const uint32_t *const data = arena;
@@ -140,6 +141,7 @@ static void prepare(unsigned residency, volatile struct row *row)
     } else {
         const unsigned index = miss_second ? SECOND : 0;
         alias[index] = DIRTY;
+
         if (residency == FIRST_CLEAN || residency == SECOND_CLEAN)
             data_cache_hit_writeback((void *)&alias[index], 16);
     }
@@ -174,6 +176,8 @@ static bool wait_audio_idle(void)
     return false;
 }
 
+/* Check the playback state separately from the load timing. The same word pair
+ * can encounter different bus traffic as the audio queue drains. */
 static bool audio_matches(const volatile struct audio_sample *s, bool queued)
 {
     const uint32_t fifo = queued ? AI_BUSY : 0;
@@ -192,6 +196,7 @@ static unsigned run_row(unsigned residency, unsigned schedule, bool queued, vola
     data_cache_hit_writeback(code, size);
     inst_cache_hit_invalidate(code, size);
     prepare(residency, row);
+
     if (queued) {
         if (!wait_line(SUBMIT_LINE))
             return 2;
@@ -253,6 +258,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     memset(&storage, 0, sizeof storage);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const r = UncachedAddr(&storage);
@@ -265,6 +271,7 @@ static void test(struct accu_result *result)
     r->aliases[1] = (uintptr_t)(arena + ALIAS + SECOND);
     r->code_bus = (uintptr_t)code;
     r->pcm_bus = PhysicalAddr(pcm + PCM_GUARD_WORDS);
+
     uint32_t saved[VI_REGS], trace[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved[i] = vi[i];
@@ -275,6 +282,7 @@ static void test(struct accu_result *result)
     } else {
         for (unsigned i = 0; i < sizeof pcm / sizeof *pcm; ++i)
             pcm[i] = i >= PCM_GUARD_WORDS && i < PCM_GUARD_WORDS + PCM_BYTES / 4 ? 0 : GUARD(i);
+
         data_cache_hit_writeback(pcm, sizeof pcm);
         vi[10] = 0x03ff0000;
         fence();
@@ -285,6 +293,7 @@ static void test(struct accu_result *result)
         sample_devices(&r->before);
         if (!quiet(&r->before))
             r->failures |= 32;
+
         if (!r->failures)
             sweep(r, 0);
 
@@ -302,6 +311,7 @@ static void test(struct accu_result *result)
         ai[3] = 0;
         fence();
         sample_devices(&r->after);
+
         if (!quiet(&r->after))
             r->failures |= 32;
         const volatile uint32_t *const ram = UncachedAddr(pcm);
@@ -311,6 +321,7 @@ static void test(struct accu_result *result)
         }
     }
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = saved[i];
@@ -320,6 +331,7 @@ static void test(struct accu_result *result)
     ai[2] = audio_enabled;
     r->ready = 1;
     fence();
+
     accu_probe_capture(ACCU_CACHED_WORD_PAIR_MIXED, &storage, sizeof storage);
     accu_exact(result, r->failures | r->pcm_errors, 0);
 }

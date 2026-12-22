@@ -135,6 +135,7 @@ static bool drain_empty_ai(void)
     uint32_t idle = start;
     do {
         const uint32_t status = ai[AI_STATUS], len = ai[AI_LEN], now = TICKS_READ();
+
         if ((status & 0xc0000000u) || len)
             idle = now;
         else if (now - idle >= TICKS_FROM_MS(1)) {
@@ -156,6 +157,7 @@ static bool configure_video(volatile uint32_t *trace, unsigned mode)
         VI_CONTROL, PhysicalAddr(screen), 320, 1023, 0, 0x03e52239,
         525, 3093, 0x0c150c15, 0, 0x03ff0000, 0x000e0204, 512, 1024,
     };
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = defaults[i];
@@ -167,6 +169,7 @@ static bool configure_video(volatile uint32_t *trace, unsigned mode)
         vi[9] = mode == VISIBLE ? H_VISIBLE : 0;
         vi[10] = 0x002501ff;
         sync_bus();
+
         if (!wait_line(0) || !wait_line(522))
             return false;
         for (unsigned i = 0; i < VI_REGS; ++i)
@@ -215,6 +218,9 @@ static void seed_bank(volatile struct bank *b, unsigned bank)
     b->distinct = OTHER_WORD;
 }
 
+/* Check which lines reached memory after the indexed operations. Timing alone
+ * cannot distinguish writing the intended slots from writing the same number of
+ * neighbors. */
 static unsigned verify_bank(volatile const struct bank *b, unsigned bank, unsigned layout, unsigned count)
 {
     unsigned errors = b->distinct != OTHER_WORD;
@@ -225,6 +231,7 @@ static unsigned verify_bank(volatile const struct bank *b, unsigned bank, unsign
     for (unsigned i = 0; i < INDICES; ++i) {
         const bool high = layout == SPLIT && i < count && (i & 1);
         errors += b->line[i][0] != (high == bank ? REFILL_TAG ^ i : INITIAL_WORD);
+
         for (unsigned word = 1; word < 4; ++word)
             errors += b->line[i][word] != neighbor(bank, i, word);
     }
@@ -245,6 +252,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
         const bool upper = layout == SPLIT && i < count && (i & 1);
         p[i] = (uintptr_t)(upper ? bank_high.line[i] : bank_low.line[i]);
     }
+
     if (dirty)
         for (unsigned n = 0; n < count; ++n)
             p[index_of(layout, count, n)] |= 1;
@@ -256,6 +264,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
     *c = (struct config){.base = (uintptr_t)bank_low.line, .delay = offsets[phase],
                          .line = video == OFF ? -1 : lines[phase]};
     c->age = ages[phase];
+
     if (order == BACKING)
         c->read = backing;
     r->expected_read = order == BACKING ? (dirty ? DIRTY_TAG : BACKING_TAG) ^ last : 0;
@@ -269,6 +278,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
     r->read_address = c->read;
 #else
     *c = (struct config){(uintptr_t)bank_low.line, 0, offsets[phase], video == OFF ? -1 : lines[phase]};
+
     if (shift >= 0)
         c->delay -= INDEX_ORDER_PHASE_RESERVE;
     if (order == BACKING)
@@ -282,6 +292,7 @@ static unsigned measure(volatile struct trial *r, unsigned video, unsigned phase
 #endif
     sync_bus();
     r->before = devices();
+
     if (!quiet(r->before, video))
         return BAD_DEVICE;
     const unsigned error =
@@ -316,6 +327,7 @@ static void test(struct accu_result *result)
         test_index_pair(result);
         return;
     }
+
     if (accu_test_argument() == ACCU_INDEX_ORDER_PHASE) {
         test_index_order_phase(result);
         return;
@@ -329,6 +341,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     memset(&report, 0, sizeof report);
@@ -342,6 +355,7 @@ static void test(struct accu_result *result)
     r->high = PhysicalAddr(bank_high.line);
     r->distinct = PhysicalAddr(&bank_high.distinct);
     r->screen_bus = PhysicalAddr(screen);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (r->tv != TV_NTSC || r->low != LOW_BANK || r->high != HIGH_BANK || !drain_empty_ai()) {
         r->failed = BAD_DEVICE;
@@ -351,6 +365,7 @@ static void test(struct accu_result *result)
             scan[i] = i / 320 & 8 ? 0x2a53 : 0xf52b;
         sync_bus();
         unsigned sequence = 0;
+
         for (unsigned visit = 0; visit < VISITS && !r->failed; ++visit)
             for (unsigned v = 0; v < VIDEO_MODES && !r->failed; ++v) {
                 const unsigned video = visit & 1 ? VIDEO_MODES - 1 - v : v;
@@ -383,6 +398,7 @@ static void test(struct accu_result *result)
     vi[0] = 0;
     r->ready = 1;
     sync_bus();
+
     accu_probe_capture(PROBE_ID, &report, sizeof report);
     accu_exact(result, r->failed, 0);
 }

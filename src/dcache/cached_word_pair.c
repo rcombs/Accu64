@@ -101,6 +101,8 @@ static void run_row(const struct test *test, unsigned spacing, volatile struct r
                          (row->neighbors[1] != GUARD(9));
 }
 
+/* The second word can use a line brought in by the first. Judge the interval for
+ * the selected address pair so a second refill remains visible. */
 static bool timing_matches(const volatile struct report *report)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -125,6 +127,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     memset(&storage, 0, sizeof storage);
+
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct report *const report = UncachedAddr(&storage);
     report->magic = 0x43575031;
@@ -134,6 +137,7 @@ static void test(struct accu_result *result)
     report->addresses[1] = (uintptr_t)&arena[1];
     report->addresses[2] = (uintptr_t)&arena[8];
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     uint32_t saved[VI_REGS], blank[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
         saved[i] = vi[i];
@@ -149,6 +153,7 @@ static void test(struct accu_result *result)
         report->video[1] = vi[9];
         report->video[2] = vi[10];
         sample_devices(&report->before);
+
         if (!quiet(&report->before))
             report->failures = 2;
         else
@@ -167,6 +172,7 @@ static void test(struct accu_result *result)
                 }
             }
         sample_devices(&report->after);
+
         if (!quiet(&report->after))
             report->failures |= 2;
     }
@@ -177,6 +183,7 @@ static void test(struct accu_result *result)
     vi[0] = saved[0];
     ai[4] = audio_rate;
     ai[2] = audio_enabled;
+
     if (!report->failures && !timing_matches(report))
         report->failures |= 8;
     report->ready = 1;

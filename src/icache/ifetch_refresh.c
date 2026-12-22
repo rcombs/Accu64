@@ -146,6 +146,7 @@ static void configure_vi(unsigned window)
     vi[4] = 0;
     vi[0] = CONTROL;
     sync_bus();
+
     for (unsigned i = 0; i < 14; ++i)
         report.config[i] = vi[i];
     /* Start each sweep with a complete field in the programmed window. */
@@ -225,6 +226,7 @@ static unsigned measure_empty(struct sample *p, unsigned cold, int32_t phase, bo
     p->ri_after = *ri;
     if (!valid || !(p->ri_after & ENABLE) || p->resume - p->pause >= OFF_MAX)
         return BAD_REFRESH;
+
     if (!valid_demand(p) || p->length_before.value || p->length_after.value ||
         (p->ai_before | p->ai_after) & 0xc0000000u)
         return BAD_DEMAND;
@@ -268,6 +270,7 @@ static bool audio_anchor(struct sample *p, int32_t phase)
         if (beam_line(beam.value) != beam_line(prev_vi.value))
             edge(p, &prev_vi, &beam);
         prev_vi = beam;
+
         const struct reading len = read_reg(ai + 1);
         if (p->anchor_hi && len.value && len.value + 8 == prev_ai.value) {
             p->prior_lo = prev_ai.lo;
@@ -278,6 +281,7 @@ static bool audio_anchor(struct sample *p, int32_t phase)
         }
         prev_ai = len;
     } while (TICKS_READ() - start < 12 * AI_BEAT);
+
     if (!p->prior_len)
         return false;
 
@@ -292,6 +296,8 @@ static bool audio_anchor(struct sample *p, int32_t phase)
     return true;
 }
 
+/* Repeat the phase sweep with audio as another bus user. Keep the empty sweep
+ * separate so refresh delays remain distinguishable from audio traffic. */
 static unsigned audio_sweep(unsigned pass)
 {
     configure_vi(PASS_WINDOW);
@@ -301,6 +307,7 @@ static unsigned audio_sweep(unsigned pass)
     ai[0] = report.pcmbus;
     ai[1] = PCM_BYTES;
     unsigned failed = 0;
+
     for (unsigned i = 0; i < AI_PHASES && !failed; ++i) {
         const unsigned n = pass & 1 ? AI_PHASES - 1 - i : i;
         for (unsigned j = 0; j < ARMS; ++j) {
@@ -320,6 +327,7 @@ static unsigned audio_sweep(unsigned pass)
             ++report.ai_completed;
         }
     }
+
     if (!wait_audio_drain())
         return failed | BAD_AI;
     ai[3] = 0;
@@ -344,6 +352,7 @@ static void test(struct accu_result *result)
     report.off_max = OFF_MAX;
     report.initial_ri = *ri;
     report.initial_ai = ai[3];
+
     memcpy(report.phases, phases, sizeof phases);
     memcpy(report.ai_phases, ai_phases, sizeof ai_phases);
     if (report.tv != TV_NTSC || get_memory_size() < 0x240060) {
@@ -358,6 +367,7 @@ static void test(struct accu_result *result)
         ai[4] = DAC_RATE;
         ai[5] = 15;
         ai[2] = 1;
+
         if (!wait_audio_drain()) {
             report.failed = BAD_AI;
         } else {
@@ -386,6 +396,7 @@ static void test(struct accu_result *result)
         sync_bus();
     }
     report.final_ri = *ri;
+
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

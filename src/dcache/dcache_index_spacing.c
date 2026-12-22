@@ -103,6 +103,7 @@ static bool admission_in_bounds(volatile const struct sample *sample, int32_t is
     case 4:
         if (sample->spacing == 0)
             return accu_timing_in_range(issue, 8, 12);
+
         if (sample->visible && sample->spacing == 4)
             return accu_timing_in_range(issue, 18, 24); /* Calibrated at intersecting 327–328 Count openings. */
         return accu_timing_in_range(issue, 6, 10);
@@ -174,6 +175,7 @@ static void measure_arm(volatile struct sample *s, int32_t phase_offset, volatil
         ram[DATA_WORD + (INDEX_SPACING_LINES - 1) * LINE_WORDS] = INDEX_SPACING_DIRTY | (INDEX_SPACING_LINES - 1);
         barrier();
     }
+
     const uint32_t *entry = prepare_code(s->spacing);
     spacing_runner *const run = (void *)ACCU_SCRATCH(index_spacing_runner);
     const unsigned args = (fourth ? 4 : s->burst) | (s->dirty ? INDEX_SPACING_DIRTY_FLAG : 0) |
@@ -183,6 +185,7 @@ static void measure_arm(volatile struct sample *s, int32_t phase_offset, volatil
         s->errors = BAD_DEVICE;
         return;
     }
+
     uint32_t saved_tag = 0;
     if (fourth)
         __asm__ volatile("mfc0 %0,$28" : "=r"(saved_tag));
@@ -195,6 +198,7 @@ static void measure_arm(volatile struct sample *s, int32_t phase_offset, volatil
         __asm__ volatile("mtc0 %0,$28; nop; nop; nop" :: "r"(saved_tag) : "memory");
         fourth->tag = tag;
     }
+
     if (result) {
         s->errors = BAD_EDGE;
         return;
@@ -206,6 +210,7 @@ static void measure_arm(volatile struct sample *s, int32_t phase_offset, volatil
     if (!(s->after.mi & MI_VI) || (t->line_after_order & 0x3fe) != INDEX_SPACING_BEAM ||
         (t->line_end & 0x3fe) != INDEX_SPACING_BEAM)
         s->errors |= BAD_VIDEO;
+
     const uint32_t edge_width = t->edge_after - t->edge_before;
     if (!edge_width || edge_width > 10 || !ordered_counts(t))
         s->errors |= BAD_COUNTS;
@@ -226,6 +231,7 @@ static void measure_arm(volatile struct sample *s, int32_t phase_offset, volatil
         t->value != (s->read ? DISTINCT_TAG : 0) ||
         ram[BEFORE] != GUARD_TAG || ram[AFTER] != ~GUARD_TAG || ram[DISTINCT_WORD] != DISTINCT_TAG)
         s->errors |= BAD_DATA;
+
     if (fourth) {
         const uint32_t backing = PhysicalAddr(accu_dcache_scratch + DATA_WORD +
                                              (INDEX_SPACING_LINES - 1) * LINE_WORDS);
@@ -257,6 +263,7 @@ static uint32_t score_scanout_peak(volatile struct sample *visible, volatile con
             for (unsigned j = 0; j < VARIANTS; ++j)
                 if (!phases_overlap(&v[i].time, &b[j].time, v[i].time.issue_begin, b[j].time.issue_begin))
                     v[1].errors |= BAD_PAIR_PHASE;
+
         const unsigned clean = v[0].dirty;
         const unsigned dirty = clean ^ 1;
         const int32_t difference = issue_delta(&v[clean].time, &v[dirty].time) -
@@ -406,6 +413,8 @@ static uint32_t count_half_errors(volatile const struct count_cache_row *r)
            c->sync_next - t->sync_end > 1 ? BAD_COUNTS : 0;
 }
 
+/* A Count tick spans two CPU clocks. Keep the uncertainty in the launch phase
+ * when deciding whether two spacings can be compared. */
 static bool count_apertures_overlap(volatile const struct count_cache_row *first, bool order)
 {
     int32_t lo = 0, hi = INT32_MAX;
@@ -528,6 +537,7 @@ static void accu_index_spacing_count(struct accu_result *result)
     p->distinct = PhysicalAddr(accu_dcache_scratch + DISTINCT_WORD);
     p->code = PhysicalAddr(accu_dcache_scratch + CODE_WORD);
     p->origin = PhysicalAddr(SCANOUT);
+
     data_cache_hit_writeback_invalidate(SCANOUT, sizeof SCANOUT);
     volatile uint16_t *const pixels = UncachedAddr(SCANOUT);
     for (unsigned i = 0; i < sizeof SCANOUT / sizeof *pixels; ++i)
@@ -537,6 +547,7 @@ static void accu_index_spacing_count(struct accu_result *result)
     if (p->cache_count != COUNT_CACHE_ARMS || p->cp0_count != COUNT_CP0_ARMS)
         p->failures |= BAD_COMPLETE;
     barrier();
+
     accu_probe_capture(ACCU_INDEX_SPACING_ID, report, sizeof *report);
     accu_exact_scored(result, p->failures, BAD_TIMING);
 }
@@ -550,6 +561,7 @@ __attribute__((noinline)) static void accu_index_spacing(struct accu_result *res
     if (!accu_cache_probe_claim_vi_irq(result))
         return;
     const unsigned profile = accu_test_argument();
+
     if (profile == ACCU_INDEX_SPACING_COUNT_MODE) {
         accu_index_spacing_count(result);
         return;
@@ -559,6 +571,7 @@ __attribute__((noinline)) static void accu_index_spacing(struct accu_result *res
     const uint32_t *const program = fourth ? accu_index_spacing_fourth_runner : accu_index_spacing_runner;
     void *const runner = ACCU_SCRATCH(index_spacing_runner);
     data_cache_hit_writeback_invalidate(runner, INDEX_SPACING_RUNNER_BYTES);
+
     volatile uint32_t *const runner_ram = UncachedAddr(runner);
     for (unsigned i = 0; i < INDEX_SPACING_RUNNER_BYTES / sizeof *runner_ram; ++i)
         runner_ram[i] = program[i];
@@ -577,6 +590,7 @@ __attribute__((noinline)) static void accu_index_spacing(struct accu_result *res
     p->distinct = PhysicalAddr(accu_dcache_scratch + DISTINCT_WORD);
     p->code = PhysicalAddr(accu_dcache_scratch + CODE_WORD);
     p->origin = PhysicalAddr(SCANOUT);
+
     const unsigned scanout_bytes = sizeof SCANOUT + (fourth ? INDEX_SPACING_ORIGIN_SHIFT : 0);
     data_cache_hit_writeback_invalidate(SCANOUT, scanout_bytes);
     volatile uint16_t *pixels = UncachedAddr(SCANOUT);
@@ -589,6 +603,7 @@ __attribute__((noinline)) static void accu_index_spacing(struct accu_result *res
             p->failures |= score_fourth_sweep(p);
         goto done;
     }
+
     if (phase_sweep) {
         measure_phase_sweep(p, runner_ram);
         goto done;
@@ -626,6 +641,7 @@ done:
     if (p->count != count)
         p->failures |= BAD_COMPLETE;
     barrier();
+
     accu_probe_capture(ACCU_INDEX_SPACING_ID, report,
                        fourth ? bytes : offsetof(struct spacing_report, samples) + count * sizeof(struct sample));
     accu_exact_scored(result, p->failures, BAD_TIMING);

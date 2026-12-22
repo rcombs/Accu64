@@ -88,6 +88,7 @@ static void configure_video(volatile uint32_t out[VI_REGS])
     vi[4] = 0;
     vi[0] = CONTROL;
     sync_bus();
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         out[i] = vi[i];
 }
@@ -167,6 +168,7 @@ static uint32_t prepare(unsigned stride, bool conflict, bool grouped)
         payload[i] = (field(i, 2, stride, conflict, grouped) << field(i, 1, stride, conflict, grouped)) ^
                      field(i, 3, stride, conflict, grouped);
     }
+
     for (unsigned bank = 0; bank < 2; ++bank) {
         volatile uint32_t *const end = UncachedAddr(node(RECORDS - 2 + bank, stride, conflict) + stride / 4);
         for (unsigned i = 0; i < 4; ++i)
@@ -190,12 +192,15 @@ static unsigned verify(unsigned stride, bool conflict, bool grouped)
     }
     for (unsigned bank = 0; bank < 2; ++bank) {
         volatile const uint32_t *const end = UncachedAddr(node(RECORDS - 2 + bank, stride, conflict) + stride / 4);
+
         for (unsigned i = 0; i < 4; ++i)
             bad += end[i] != GUARD;
     }
     return bad;
 }
 
+/* Check AI activity across the walk. A sample that runs after playback drains
+ * measures a different memory workload. */
 static bool valid_signal(const volatile struct trial *p, bool active)
 {
     const uint32_t expected = active ? BUSY : 0;
@@ -245,6 +250,7 @@ static unsigned measure(volatile struct trial *p, unsigned line, unsigned stride
         if (p->data_errors)
             failed |= BAD_DATA;
     }
+
     if (active) {
         if (!drain_audio())
             failed |= BAD_AI;
@@ -279,6 +285,7 @@ static void sweep(volatile struct packet *r)
                     }
     }
     read_devices(r->devices_after);
+
     if (!quiet(r->devices_after))
         r->failed |= BAD_DEVICE;
 }
@@ -292,6 +299,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     memset(&storage, 0, sizeof storage);
     data_cache_hit_writeback_invalidate(&storage, sizeof storage);
     volatile struct packet *const r = UncachedAddr(&storage);
@@ -303,6 +311,7 @@ static void test(struct accu_result *result)
     r->rate = DAC_RATE;
     r->code = (uintptr_t)accu_cpu_weighted_walk;
     r->steps = STEPS;
+
     if (r->tv != TV_NTSC) {
         r->failed = BAD_REGION;
     } else {
@@ -346,6 +355,7 @@ static void test(struct accu_result *result)
     }
     r->ready = 1;
     sync_bus();
+
     accu_probe_capture(PROBE_ID, &storage, sizeof storage);
     accu_exact(result, r->failed, 0);
 }

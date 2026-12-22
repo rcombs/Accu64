@@ -134,6 +134,8 @@ static inline uint32_t wvs_valid_tag(uint32_t physical)
     return ((physical >> 4) & 0xffffff00u) | 0xc0;
 }
 
+/* Check the words around the stores as well as the zeros. A missing refill could
+ * otherwise leave the written words correct and corrupt the rest of the line. */
 static WVS_CODE void wvs_payload(struct wvs_row *r, uint32_t *const buffers[3], unsigned resident,
                                  const struct wvs_live *live)
 {
@@ -156,6 +158,7 @@ static WVS_CODE void wvs_payload(struct wvs_row *r, uint32_t *const buffers[3], 
     }
     r->prime = live->prime;
     r->data_errors += r->prime != wvs_seed(0, 1);
+
     for (unsigned role = 1; role <= 2; ++role) {
         const volatile uint32_t *const ram = UncachedAddr(buffers[role]);
         for (int i = -GUARDS; i < WVS_WORDS + GUARDS; ++i) {
@@ -165,6 +168,7 @@ static WVS_CODE void wvs_payload(struct wvs_row *r, uint32_t *const buffers[3], 
         }
     }
     data_cache_hit_writeback_invalidate(buffers[0], WINDOW_BYTES);
+
     const volatile uint32_t *const target = UncachedAddr(buffers[0]);
     for (int i = -GUARDS; i < WVS_WORDS + GUARDS; ++i) {
         const bool replaced = i >= 0 && i < WVS_WORDS && (r->hits || i % WVS_WORDS_PER_LINE == 0);
@@ -187,6 +191,7 @@ static WVS_CODE void wvs_measure(struct wvs_row *r, uint32_t *const buffers[3], 
     const unsigned resident = r->state == WVS_WARM_STATE ? 0 : 1 + far;
     wvs_observer.time.delay = WVS_DELAY;
     wvs_observer.time.dirty = r->state >= WVS_NEAR_DIRTY;
+
     struct devices before, after;
     sample_devices(&before);
     r->mi_before = before.mi;
@@ -197,6 +202,7 @@ static WVS_CODE void wvs_measure(struct wvs_row *r, uint32_t *const buffers[3], 
         return;
     }
     typedef unsigned (*worker)(uint32_t *, uint32_t *, struct wvs_live *, uint32_t *);
+
     if (((worker)code)(buffers[0], buffers[resident], &wvs_observer, code_end)) {
         r->flags = BAD_EDGE;
         return;
@@ -206,6 +212,7 @@ static WVS_CODE void wvs_measure(struct wvs_row *r, uint32_t *const buffers[3], 
     r->mi_after = after.mi;
     r->ri_after = *wvs_ri;
     r->h_after = vi[9];
+
     if (!quiet(&after) || before.start != after.start || before.end != after.end ||
         before.current != after.current || ((r->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_DEVICE;
@@ -294,6 +301,7 @@ static WVS_CODE void word_store_victim_spacing(struct accu_result *result)
     report->far = PhysicalAddr(buffers[2]);
     report->code = (uintptr_t)code;
     report->first_pc = (uintptr_t)code + WVS_BODY_OFFSET + 4;
+
     if ((uintptr_t)(wvs_body - wvs_image) * sizeof *code != WVS_BODY_OFFSET || !drain_empty_ai()) {
         report->flags = BAD_DEVICE;
         goto done;
@@ -304,6 +312,7 @@ static WVS_CODE void word_store_victim_spacing(struct accu_result *result)
         pixels[i] = i / 320 & 16 ? 0x2151 : 0x39ad;
     fence();
     report->scan_hash = wvs_image_hash(screen);
+
     if (!accu_probe_quiet_ntsc_video() || !configure_vi_at(report->vi, report->scan)) {
         report->flags = BAD_VIDEO;
         goto done;
@@ -330,6 +339,7 @@ static WVS_CODE void word_store_victim_spacing(struct accu_result *result)
                 goto done;
         }
     }
+
     if (wvs_image_hash(screen) != report->scan_hash)
         report->flags |= BAD_DATA;
 

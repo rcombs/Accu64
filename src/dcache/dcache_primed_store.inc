@@ -120,6 +120,7 @@ static ISP_CODE unsigned isp_check_data(struct isp_row *r, unsigned resident)
         data_cache_hit_writeback_invalidate((void *)(0x80000000u | isp_addresses[resident]),
                                             ISP_WORDS * sizeof(uint32_t));
     r->target_backing = *(volatile const uint32_t *)(0xa0000000u | ISP_TARGET);
+
     for (unsigned role = 0; role < ISP_REGIONS; ++role) {
         const volatile uint32_t *const ram = (void *)(0xa0000000u | isp_addresses[role]);
         const int words = role <= ISP_FAR_DATA ? ISP_WORDS : 4;
@@ -168,6 +169,7 @@ static ISP_CODE void isp_measure(struct isp_packet *p, struct isp_row *r)
     if (r->byte)
         accu_install_code((void *)(p->code + isp_offset(isp_store)), isp_sb, sizeof(uint32_t));
     isp_prepare();
+
     struct devices before, after;
     sample_devices(&before);
     r->mi_before = before.mi;
@@ -177,6 +179,7 @@ static ISP_CODE void isp_measure(struct isp_packet *p, struct isp_row *r)
         return;
     }
     const uint32_t *const next = r->gap == ISP_SOON ? isp_load : r->gap == ISP_AGED ? isp_aged : isp_train;
+
     volatile struct isp_live *const live = UncachedAddr(ACCU_SCRATCH(cache_triples_live));
     live->resident = 0x80000000u | isp_addresses[resident];
     live->prime = 0xa0000000u | isp_addresses[ISP_SAME_DATA + r->adjacent];
@@ -187,6 +190,7 @@ static ISP_CODE void isp_measure(struct isp_packet *p, struct isp_row *r)
     memset((void *)&live->sample, 0, sizeof live->sample);
     const unsigned stop = ((worker)code)(live, p->stack);
     r->sample = live->sample;
+
     if (stop) {
         r->flags = BAD_EDGE;
         return;
@@ -197,6 +201,7 @@ static ISP_CODE void isp_measure(struct isp_packet *p, struct isp_row *r)
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
         before.current != after.current)
         r->flags |= BAD_DEVICE;
+
     if (r->h_after || vi[0] != VI_CONTROL || vi[1] != p->origin || vi[2] != 320 ||
         vi[10] != 0x002501ff || vi[12] != 512 || vi[13] != 1024)
         r->flags |= BAD_VIDEO;
@@ -223,6 +228,8 @@ struct isp_limits {
     int16_t lo, hi;
 };
 
+/* The primer establishes the initial state for the store. Check the possible
+ * launch times before attributing a difference to that state. */
 static inline bool isp_overlap(const struct isp_sample *a, const struct isp_sample *b, uint32_t x, uint32_t y)
 {
     return x - a->beam_hi <= y - b->beam_lo && y - b->beam_hi <= x - a->beam_lo;
@@ -241,6 +248,7 @@ static ISP_CODE void isp_compare(struct accu_result *result, struct isp_packet *
         p->flags |= ISP_PAIR_ERROR;
         return;
     }
+
     const int32_t store = (y->store_close - y->store_open) - (x->store_close - x->store_open);
     const int32_t next = (y->next_close - y->next_open) - (x->next_close - x->next_open);
     accu_timing_check(result, store, stores.lo, stores.hi);
@@ -256,6 +264,7 @@ static ISP_CODE void isp_grade(struct accu_result *result, struct isp_packet *p)
     for (unsigned visit = 0; visit < 2; ++visit) {
         struct isp_row *by_cell[ISP_CELLS + ISP_TRAIN_CELLS] = {0};
         const unsigned count = p->complete / 2;
+
         for (unsigned i = visit * count; i < (visit + 1) * count; ++i)
             by_cell[p->rows[i].cell] = &p->rows[i];
         for (unsigned cell = 0; cell < sizeof by_cell / sizeof *by_cell; ++cell) {
@@ -301,6 +310,7 @@ static ISP_CODE void isp_grade(struct accu_result *result, struct isp_packet *p)
                             near && r->gap == ISP_SOON ? (struct isp_limits){-6, -2} : same);
         }
     }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -314,6 +324,7 @@ static ISP_CODE void isp_run(struct accu_result *result, bool full)
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     struct isp_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     uint32_t *const screen = (void *)video_buffer(0);
     const uint32_t start = TICKS_READ();
@@ -324,6 +335,7 @@ static ISP_CODE void isp_run(struct accu_result *result, bool full)
     p->stride = sizeof(struct isp_row);
     p->full = full;
     p->expected = 2 * cells;
+
     for (unsigned i = 0; i < ISP_REGIONS; ++i)
         p->addresses[i] = isp_addresses[i];
     p->code = (uintptr_t)ACCU_SCRATCH(cache_probe_arena);
@@ -336,6 +348,7 @@ static ISP_CODE void isp_run(struct accu_result *result, bool full)
         p->flags = BAD_DEVICE;
         goto finish;
     }
+
     for (unsigned visit = 0; visit < 2; ++visit)
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned slot = visit ? cells - 1 - i : i;
@@ -346,6 +359,7 @@ static ISP_CODE void isp_run(struct accu_result *result, bool full)
             if (r->flags & (BAD_EDGE | BAD_DEVICE | BAD_VIDEO | ISP_RI_ERROR))
                 goto finish;
         }
+
     if (dws_scanout_hash(screen) != p->scan_hash)
         p->flags |= BAD_DATA;
 finish:
@@ -355,6 +369,7 @@ finish:
     p->grade = *result;
     p->elapsed = TICKS_READ() - start;
     const size_t bytes = offsetof(struct isp_packet, rows) + p->complete * sizeof(struct isp_row);
+
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(full ? PROBE_ID : ISP_ID, p, bytes);
 }

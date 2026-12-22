@@ -99,6 +99,7 @@ static bool drain_empty_ai(void)
     uint32_t idle = start;
     do {
         const uint32_t status = ai[AI_STATUS], len = ai[AI_LEN], now = TICKS_READ();
+
         if ((status & 0xc0000000u) || len)
             idle = now;
         else if (now - idle >= TICKS_FROM_MS(1)) {
@@ -130,6 +131,7 @@ static bool configure_video(volatile uint32_t trace[VI_REGS])
     if ((vi[0] & 3) && vi[9] && !wait_line(2))
         return false;
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = mode[i];
@@ -139,11 +141,14 @@ static bool configure_video(volatile uint32_t trace[VI_REGS])
         return false;
     vi[10] = 0x002501ff;
     sync_bus();
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         trace[i] = vi[i];
     return true;
 }
 
+/* The indexed operations can generate writebacks. Align their issue with the
+ * programmed display so the measured cost includes the intended VI traffic. */
 static unsigned measure(volatile struct trial *r, bool visible, int count)
 {
     data_cache_hit_writeback_invalidate(memory.data, sizeof memory.data);
@@ -157,6 +162,7 @@ static unsigned measure(volatile struct trial *r, bool visible, int count)
     }
     sync_bus();
     r->dirty = count;
+
     if (!wait_line(522))
         return BAD_VIDEO;
     r->mode_write_line = vi[4];
@@ -166,6 +172,7 @@ static unsigned measure(volatile struct trial *r, bool visible, int count)
         return BAD_VIDEO;
     r->h_start = vi[9];
     r->control = vi[0];
+
     if (r->h_start != (visible ? H_VISIBLE : 0) || r->control != VI_CONTROL)
         return BAD_VIDEO;
     sample_devices(&r->before);
@@ -185,6 +192,7 @@ static unsigned measure(volatile struct trial *r, bool visible, int count)
         prefix += data[i] != 0;
     for (unsigned i = (STORE_BYTES - CACHE_BYTES) / 4; i < STORE_BYTES / 4; ++i)
         tail += data[i] != (i % (LINE_BYTES / 4) ? 0u : REFILL_WORD);
+
     for (unsigned i = 0; i < GUARDS; ++i)
         guards += (before[i] != 0xa8b4c3f0u + i) + (after[i] != 0x09dbafc0u + i);
     r->prefix_errors = prefix;
@@ -216,6 +224,7 @@ static void test(struct accu_result *result)
     r->indices = INDICES;
     r->data = PhysicalAddr(memory.data);
     r->screen = PhysicalAddr(framebuffer);
+
     if (r->tv != TV_NTSC)
         r->failed = BAD_REGION;
     else {
@@ -227,6 +236,7 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < 320 * 240; ++i)
             scan[i] = i / 320 & 16 ? 0x4a53 : 0x294b;
         sync_bus();
+
         if (!drain_empty_ai())
             r->failed = BAD_DEVICE;
         else if (!configure_video(r->vi))
@@ -243,6 +253,7 @@ static void test(struct accu_result *result)
                         r->complete += !t->failed;
                     }
         }
+
         if ((vi[0] & 3) && vi[9])
             (void)wait_line(2);
         vi[0] = 0;
@@ -254,6 +265,7 @@ static void test(struct accu_result *result)
     }
     r->ready = 1;
     sync_bus();
+
     accu_probe_capture(PROBE_ID, &storage, sizeof storage);
     accu_exact(result, r->failed, 0);
 }

@@ -119,6 +119,7 @@ static bool video_mode(bool closed)
     for (unsigned i = 1; i < sizeof mode / sizeof *mode; ++i)
         if (i != 4)
             vi[i] = mode[i];
+
     if (!accu_vi_start_scanout(DMT_CLOSED_CONTROL, 0, closed ? DMT_SCAN_V : DMT_EMPTY_V))
         return false;
     if (!closed)
@@ -153,6 +154,7 @@ static void patch(const struct shape *s, bool active)
             slots[i] = dmt_patch_words[PATCH_STORE] | (4 * i);
     if (s->setup == DELAY_SLOT)
         slots[CACHE_SLOT - 1] = dmt_patch_words[PATCH_BRANCH];
+
     if (active) {
         const uint32_t op = dmt_patch_words[s->op == HIT ? PATCH_HIT : PATCH_TAG];
         for (unsigned i = 0; i < s->lines; ++i)
@@ -165,6 +167,8 @@ static void patch(const struct shape *s, bool active)
     accu_install_code(ACCU_SCRATCH(dmt_code) + PATCH_OFFSET, slots, sizeof slots);
 }
 
+/* Read the cache metadata after the timed path. A fast maintenance operation is
+ * ambiguous if the expected line was already absent. */
 static void check_tags(struct dmt_row *r, const struct shape *s, uintptr_t seed)
 {
     const uint32_t first_tag = (PhysicalAddr((void *)seed) >> 4) & 0xffffff00u;
@@ -176,6 +180,7 @@ static void check_tags(struct dmt_row *r, const struct shape *s, uintptr_t seed)
         if (before != expected || after != (removed ? first_tag : expected))
             r->flags |= BAD_TAG;
     }
+
     const uint32_t expected = !s->gap ? 0 :
         r->enabled ? r->sample.pre[0] & DMT_TAG_MASK : DMT_SENTINEL;
     if ((r->sample.consumed & DMT_TAG_MASK) != expected)
@@ -196,6 +201,7 @@ static void measure(struct dmt_row *r)
     void (*const worker)(uintptr_t, uintptr_t, struct dmt_sample *, unsigned) = entry;
     worker(operand, seed, &DMT_LIVE, r->phase);
     r->sample = DMT_LIVE;
+
     const uint32_t *const stamp = r->sample.stamp;
     if (!accu_count_phase_cycles(stamp, &r->clocks) ||
         2 * (stamp[2] % 3) + (stamp[1] - stamp[0]) - 1 != r->phase)
@@ -236,6 +242,7 @@ static void finish(struct accu_result *result)
         if (p->complete == p->expected && !p->flags)
             score(result);
     }
+
     accu_probe_capture(DMT_ID, p, offsetof(struct dmt_packet, rows) + p->complete * sizeof(struct dmt_row));
 }
 
@@ -248,6 +255,7 @@ static void run(struct accu_result *result)
     struct dmt_packet *const p = &DMT_PACKET;
     uint32_t *const primary = (void *)ACCU_SCRATCH(dmt_primary);
     uint32_t *const alternate = (void *)ACCU_SCRATCH(dmt_alternate);
+
     const uintptr_t entry = (uintptr_t)ACCU_SCRATCH(dmt_code);
     memset(p, 0, offsetof(struct dmt_packet, rows));
     p->magic = DMT_MAGIC;
@@ -262,6 +270,7 @@ static void run(struct accu_result *result)
     p->alternate = (uintptr_t)alternate;
     p->burst = (uintptr_t)ACCU_SCRATCH(dmt_burst);
     __asm__ volatile("mfc0 %0,$28; mfc0 %1,$29" : "=r"(p->saved_lo), "=r"(p->saved_hi) :: "memory");
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(restore);
@@ -273,6 +282,7 @@ static void run(struct accu_result *result)
     fill(primary, 0, DMT_LINES * 4);
     fill(alternate, 1, DMT_LINES * 4);
     accu_install_code(ACCU_SCRATCH(dmt_code), dmt_image, DMT_CODE_BYTES);
+
     for (unsigned visit = 0; visit < DMT_VISITS; ++visit)
         for (unsigned mode = 0; mode < DMT_VIDEOS; ++mode) {
             const bool closed = visit ? !mode : mode;
@@ -299,6 +309,7 @@ static void run(struct accu_result *result)
             if ((p->bus[visit][closed][0].ri ^ p->bus[visit][closed][1].ri) & ~0x10000u)
                 p->flags |= BAD_BUS;
         }
+
     if (!verify_backing(primary, 0, DMT_LINES * 4) || !verify_backing(alternate, 1, DMT_LINES * 4))
         p->flags |= BAD_VALUE;
 }

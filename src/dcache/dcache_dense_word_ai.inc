@@ -77,6 +77,7 @@ static DWA_CODE bool dwa_pcm(uint32_t *buffer, bool seed)
         data_cache_hit_writeback_invalidate(buffer - GUARDS, DWA_PCM_BYTES + 2 * GUARDS * 4);
     for (int i = -GUARDS; i < end + GUARDS; ++i) {
         const uint32_t value = i >= 0 && i < end ? 0 : DWA_GUARD ^ (uint32_t)i;
+
         if (seed)
             words[i] = value;
         else
@@ -94,6 +95,7 @@ static DWA_CODE bool dwa_offer(struct dwa_row *r, const struct dwa_report *p)
     const uint32_t deadline = previous + TICKS_FROM_MS(2);
     while ((int32_t)(TICKS_READ() - deadline) < 0) {
         const uint32_t lo = TICKS_READ();
+
         if ((vi[4] & 0x3feu) == line) {
             const uint32_t hi = TICKS_READ();
             const uint32_t refresh = *wvs_ri;
@@ -140,6 +142,7 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
     sample_devices(&before);
     store->mi_before = before.mi;
     store->h_start = vi[9];
+
     if (!quiet(&before) || (before.mi & DWA_MI_AI) || !(*wvs_ri & WVS_REFRESH_ENABLED))
         return BAD_DEVICE;
 
@@ -163,6 +166,7 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
         if (store->h_start != gate[store->visible] || vi[9] != store->h_start || vi[1] != p->origin ||
             vi[0] != VI_CONTROL || vi[2] != 320 || vi[10] != 0x002501ff || vi[12] != 512 || vi[13] != 1024)
             flags |= BAD_VIDEO;
+
         const struct dws_sample *const s = &store->sample;
         const uint32_t run = s->close - s->open;
         if (s->beam != anchor || s->beam != s->previous + 2 || s->edge_hi - s->edge_lo > 128 ||
@@ -175,6 +179,7 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
             flags |= DWS_TAG_ERROR;
         dws_check_payload(store, target, victim, words, words);
     }
+
     if (!accu_overlap_ai_drain())
         flags |= BAD_DEVICE;
     else
@@ -182,6 +187,8 @@ static DWA_CODE unsigned dwa_measure(struct dwa_row *r, const struct dwa_report 
     return flags | store->flags;
 }
 
+/* Silent PCM still causes AI reads. Check playback state around the probe to
+ * establish whether the intended competitor was present. */
 static DWA_CODE unsigned dwa_audio_guards(const struct dwa_row *r)
 {
     const uint32_t mask = DWA_BUSY_BIT | DWA_FULL_BIT;
@@ -192,6 +199,7 @@ static DWA_CODE unsigned dwa_audio_guards(const struct dwa_row *r)
         return DWA_FIFO_ERROR;
     if (r->audio == DWA_EMPTY)
         return (r->before.len | r->after.len | r->history[0].len | r->history[1].len) ? DWA_FIFO_ERROR : 0;
+
     const unsigned consumed = r->before.len - r->after.len;
     if (r->before.len >= DWA_PCM_BYTES || !r->after.len || r->after.len > r->before.len ||
         ((r->before.len | r->after.len) & 7) || r->history[0].len > DWA_PCM_BYTES ||
@@ -224,6 +232,7 @@ static DWA_CODE bool dwa_score(struct accu_result *result, const struct dwa_repo
         const struct dwa_row *const empty = first->audio == DWA_EMPTY ? first : next;
         const struct dwa_row *const active = first->audio == DWA_EMPTY ? next : first;
         const struct dws_sample *const a = &active->store.sample, *const e = &empty->store.sample;
+
         const unsigned visible = empty->store.visible;
         const bool long_train = e->lines == DWA_LONG;
         const struct dwa_band *const band = !p->sweep && visible ? &dwa_compact_visible
@@ -233,6 +242,7 @@ static DWA_CODE bool dwa_score(struct accu_result *result, const struct dwa_repo
         accu_timing_check(result, active_issue, band->absolute_lo, band->absolute_hi);
         const int32_t lower = (a->open - a->edge_lo) - (e->open - e->edge_hi);
         const int32_t upper = (e->open - e->edge_lo) - (a->open - a->edge_hi);
+
         if (a->beam != e->beam || lower < 0 || upper < 0) {
             unmatched = true;
             continue;
@@ -278,6 +288,7 @@ static DWA_CODE bool dwa_collect_pair(struct dwa_report *p, unsigned visit,
         r->store.sample.anchor = anchor;
         r->store.flags = dwa_measure(r, p, plan->lines);
         p->flags |= r->store.flags;
+
         if (r->store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
             return false;
         if (!r->store.flags && plan->lines == DWA_SHORT && r->audio == DWA_SINGLE)
@@ -295,6 +306,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+
     const bool sweep = accu_test_argument() == DWA_SWEEP;
     const unsigned visits = sweep ? 2 : 1, cells = sweep ? DWA_CELLS : sizeof dwa_default[0];
     struct dwa_report *const p = (void *)ACCU_SCRATCH(probe_packet);
@@ -320,6 +332,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
     dwa_pcm(pcm, true);
     dwa_pcm(second, true);
     accu_install_code(code, dwa_image, DWS_IMAGE_BYTES);
+
     if (!drain_empty_ai() || !configure_vi_at(p->vi, p->origin)) {
         p->flags |= BAD_DEVICE;
         goto done;
@@ -343,6 +356,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
             }
         }
     }
+
     for (unsigned visible = 0; sweep && visible < 2; ++visible) {
         if (phases[visible] == 3)
             continue;
@@ -366,6 +380,7 @@ static DWA_CODE void dwa_test(struct accu_result *result)
         r->store.flags |= dwa_audio_guards(r);
         p->flags |= r->store.flags;
     }
+
     if (dws_scanout_hash(screen) != p->scan_hash || !dwa_pcm(pcm, false) || !dwa_pcm(second, false))
         p->flags |= BAD_DATA;
 done:
@@ -376,6 +391,7 @@ done:
         p->flags = DWA_APERTURE_ERROR;
         accu_exact(result, p->flags, 0);
     }
+
     const size_t bytes = offsetof(struct dwa_report, row) + p->complete * sizeof(struct dwa_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(DWA_ID, p, bytes);

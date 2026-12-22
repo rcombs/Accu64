@@ -83,6 +83,7 @@ static void rht_select(struct rht_row *r, unsigned mode, unsigned visit, unsigne
     r->demand = LRS_DEMAND;
     r->lead = 0;
     r->gap = form % RHT_GAPS;
+
     if (form < RHT_ALU_COP1) {
         r->op = form / RHT_GAPS;
     } else if (form < RHT_LW_CUT) {
@@ -140,6 +141,7 @@ static void rht_prepare(uintptr_t framebuffer)
             ram[n] = rht_seed(line, n);
     }
     void *const primer = (void *)(LRS_DEMAND + LRS_PRIME);
+
     data_cache_hit_writeback_invalidate(primer, 16);
     *(volatile uint32_t *)UncachedAddr(primer) = LRS_PRIME_WORD;
     data_cache_hit_writeback_invalidate((void *)framebuffer, ACCU_timed_scanout_BYTES);
@@ -182,6 +184,7 @@ static bool rht_video(unsigned mode, uint32_t video[14])
     rht_vi[9] = horizontal;
     rht_vi[10] = vertical;
     __asm__ volatile("sync" ::: "memory");
+
     for (unsigned i = 0; i < 14; ++i)
         video[i] = rht_vi[i];
     return video[0] == RHT_CTL && video[2] == RHT_WIDTH &&
@@ -220,6 +223,7 @@ static unsigned rht_backing(struct rht_row *r)
                 flags |= BAD_DATA;
         }
     }
+
     if (r->op == RHT_STORE) {
         *(volatile uint32_t *)UncachedAddr((void *)RHT_HIT) = LRS_RESIDENT;
         __asm__ volatile("sync" ::: "memory");
@@ -236,6 +240,7 @@ static unsigned rht_inspect(struct rht_row *r, uint32_t phase_origin)
         !tag_is(s->d_post[0], address[0], 0xc0) ||
         !tag_is(s->d_pre[1], address[1], 0xc0) || !tag_is(s->d_post[1], address[1], 0xc0))
         flags |= BAD_TAG;
+
     for (unsigned i = 0; i < LRS_I_LINES; ++i) {
         const uintptr_t pc = LRS_CODE + LRS_FIRST_I_LINE + 32 * i;
         if (!tag_is(s->i_pre[i], pc, 0x80) || !tag_is(s->i_post[i], pc, 0x80))
@@ -249,6 +254,7 @@ static unsigned rht_inspect(struct rht_row *r, uint32_t phase_origin)
         s->values[3] != (r->op == RHT_COP1 ? LRS_RESIDENT : RHT_SENTINEL) ||
         s->prime[2] != LRS_PRIME_WORD)
         flags |= BAD_DATA;
+
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
     const unsigned phase = accu_count_phase_unwrap(2 * (s->stamp[2] % 3) + half, s->stamp[2], phase_origin);
     if (!accu_count_phase_cycles(s->stamp, &r->clocks) ||
@@ -260,6 +266,7 @@ static unsigned rht_inspect(struct rht_row *r, uint32_t phase_origin)
         if (!accu_count_phase_cycles(first, &r->first_clocks))
             flags |= BAD_CLOCK;
     }
+
     if ((s->beam[0] & 0x3feu) != r->line - 2 || (s->beam[1] & 0x3feu) != r->line ||
         (s->beam[2] & 0x3feu) != r->line || s->edge[1] - s->edge[0] > 150 ||
         s->prime[0] - (s->edge[1] + RHT_EDGE_AGE - RHT_PRIME_LEAD) > 32 ||
@@ -289,6 +296,7 @@ static bool rht_common_opening(const struct rht_row *const group[4])
         const uint32_t open_latest = s->stamp[2] - s->edge[0];
         if (open_earliest > lo)
             lo = open_earliest;
+
         if (open_latest < hi)
             hi = open_latest;
     }
@@ -304,6 +312,7 @@ static void rht_score_row(struct accu_result *result, const struct rht_row *r)
     const int32_t minimum = r->cold ? lead.min + extra : LRS_BODY_CLOCKS + 2;
     const int32_t maximum = r->cold ? lead.max + extra : LRS_BODY_CLOCKS + 2;
     accu_timing_check(result, r->clocks, minimum, maximum);
+
     if (r->op == RHT_FIRST_ONLY)
         accu_timing_check(result, r->first_clocks, minimum - 13, maximum - 13);
 }
@@ -326,6 +335,8 @@ static void rht_group(const struct rht_row *r, unsigned repeats, const struct rh
     group[3] = rht_at(r, repeats, mode, control, false);
 }
 
+/* The following hit needs no new line. Compare its timing across the horizontal
+ * window to see how far contention from the preceding return extends. */
 static bool rht_score_pair(struct accu_result *result, const struct rht_row *const group[4])
 {
     const struct rht_row *const r = group[0];
@@ -335,6 +346,7 @@ static bool rht_score_pair(struct accu_result *result, const struct rht_row *con
     if (first) {
         const bool visible_primary = r->mode == RHT_VISIBLE && r->demand != RHT_ALT;
         const int32_t delta = (int32_t)r->first_clocks - (int32_t)group[2]->first_clocks;
+
         accu_timing_check(result, delta, visible_primary ? 7 : 0, visible_primary ? 8 : 0);
     } else {
         const int32_t extra = r->gap < 3 ? 3 - r->gap : 0;
@@ -382,6 +394,7 @@ static void rht_score(struct accu_result *result, unsigned repeats)
             continue;
         const struct rht_row *group[4];
         rht_group(r, repeats, group);
+
         if (!rht_score_pair(result, group)) {
             RHT_REPORT.flags |= BAD_EDGE;
             accu_exact(result, RHT_REPORT.flags, 0);
@@ -420,6 +433,7 @@ static void rht_run(struct accu_result *result, unsigned repeats)
     RHT_REPORT.scan = RHT_FB;
     RHT_REPORT.line_base = RHT_LINE_BASE;
     RHT_REPORT.age = RHT_EDGE_AGE;
+
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
@@ -456,6 +470,7 @@ static void rht_run(struct accu_result *result, unsigned repeats)
             }
         }
     }
+
     const volatile uint32_t *const scan = UncachedAddr((void *)RHT_FB);
     if (scan[0] != RHT_COLOR || scan[RHT_SCAN_WORDS - 1] != RHT_COLOR)
         RHT_REPORT.flags |= BAD_DATA;

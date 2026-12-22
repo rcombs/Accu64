@@ -117,6 +117,7 @@ static bool configure_video_origin(uint32_t *video, uint32_t v_start, uint32_t o
     for (unsigned i = 1; i < VIDEO_WORDS; ++i)
         if (i != 4)
             vi[i] = mode[i];
+
     if (!accu_vi_start_scanout(0x13016, 0, v_start))
         return false;
     for (unsigned i = 0; i < VIDEO_WORDS; ++i)
@@ -151,6 +152,7 @@ static void install(const struct plan *p)
     }
     if (p->stimulus == GAP_STORE)
         store[1] = SW_HIT;
+
     if (p->form != TRAIN) {
         const unsigned close = p->form == FIRST ? 1 : 3 + p->gap;
         memcpy(store + close, xds_close, 7 * 4);
@@ -208,6 +210,7 @@ static unsigned backing(struct row *r, uint32_t b)
     const uint32_t b_last = r->dirty ? XDS_B_MARK : XDS_B_SEED;
     const uint32_t g_last = r->stimulus == GAP_STORE ? a_last : seed(XDS_HIT_WORD, 1);
     uint32_t *const samples = r->backing;
+
     memcpy(samples, r->live.backing, sizeof r->live.backing);
     unsigned errors = (samples[0] != (first ? XDS_A_SEED : a_last)) +
         (samples[1] != b_prior) + (samples[2] != seed(XDS_HIT_WORD, 1));
@@ -217,6 +220,7 @@ static unsigned backing(struct row *r, uint32_t b)
     for (unsigned i = 0; i < 3; ++i) {
         const int selected = i == 2;
         samples[3 + i] = ram(address[i])[selected];
+
         for (int word = -4; word < 8; ++word)
             errors += ram(address[i])[word] != (word == selected ? writes[i] : seed(firsts[i], word));
     }
@@ -238,6 +242,7 @@ static void sample(struct row *r, const struct plan *p, uint32_t b)
     r->ri[0] = *ri;
     r->ai_len[0] = ai[1];
     r->ai_status[0] = ai[3];
+
     const unsigned bad = ((unsigned (*)(struct work *))XDS_CODE)(&WORK);
     r->ai_len[1] = ai[1];
     r->ai_status[1] = ai[3];
@@ -248,6 +253,7 @@ static void sample(struct row *r, const struct plan *p, uint32_t b)
         r->flags = BAD_BEAM;
         return;
     }
+
     const struct work *const w = &r->live;
     const bool first = p->form == FIRST, train = p->form == TRAIN, walk = p->stimulus == WALKERS;
     const uint32_t expected_b = p->dirty ? XDS_B_MARK ^ train : XDS_B_SEED;
@@ -260,6 +266,7 @@ static void sample(struct row *r, const struct plan *p, uint32_t b)
         w->walker_value[0] != (walk ? XDS_A_SEED : XDS_SENTINEL) ||
         w->walker_value[1] != (walk ? XDS_B_SEED : XDS_SENTINEL))
         r->flags |= BAD_DATA;
+
     if (p->stimulus == LIVE_AI) {
         if (!r->ai_len[0] || !r->ai_len[1] || !(r->ai_status[0] & r->ai_status[1] & 0x40000000u))
             r->flags |= BAD_DEVICE;
@@ -271,6 +278,7 @@ static void sample(struct row *r, const struct plan *p, uint32_t b)
     if (w->beam[0] != w->line - 2 || w->beam[1] != w->line || w->edge[1] - w->edge[0] > 150 ||
         w->stamps[2] - w->edge[1] < XDS_EDGE_AGE || w->stamps[2] - w->edge[1] > XDS_EDGE_AGE + 180)
         r->flags |= BAD_BEAM;
+
     const uint32_t half = w->stamps[1] - w->stamps[0] - 1;
     if (!accu_count_phase_cycles(w->stamps, &r->clocks) ||
         (2 * ((w->stamps[2] - w->origin) % 3) + half) != w->phase ||
@@ -290,6 +298,7 @@ static void sweep(const struct plan *plans, unsigned count, bool audio)
             }
             accu_overlap_ai_start(true);
         }
+
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned cell = pass ? cells - 1 - i : i;
             const struct plan *const p = &plans[(cell / PHASES) % count];
@@ -304,6 +313,7 @@ static void sweep(const struct plan *plans, unsigned count, bool audio)
             if (r->flags & (BAD_BEAM | BAD_DEVICE))
                 return;
         }
+
         if (audio && !accu_overlap_ai_drain()) {
             REPORT.flags |= BAD_DEVICE;
             return;
@@ -328,6 +338,8 @@ static const struct row *quiet_row(unsigned place, unsigned cell, unsigned pass,
     return &REPORT.rows[pass * count + (pass ? count - 1 - pos : pos)];
 }
 
+/* A dirty eviction touches the victim address as well as the requested address.
+ * Compare regions with the same store/load sequence to expose that extra traffic. */
 static bool contrast(unsigned place, unsigned cell, unsigned peer_place, unsigned peer,
                      int32_t adjustment, struct band bounds)
 {
@@ -374,6 +386,7 @@ static __attribute__((noinline)) bool score(void)
         {{{-4, -4}, {-22, -21}}, {{-26, -25}, {-190, -189}}},
         {{{-4, -4}, {-15, -13}}, {{-36, -34}, {-109, -108}}},
     };
+
     bool matched = true;
     for (unsigned place = 0; place < PLACES; ++place) {
         for (unsigned cell = 0; cell < SCORED_CASES; ++cell) {
@@ -384,6 +397,7 @@ static __attribute__((noinline)) bool score(void)
         }
         matched &= contrast(place, quiet_cell(FIRST, 0, true), place, quiet_cell(FIRST, 0, false),
                             0, (struct band){0, 0});
+
         for (unsigned form = PAIR; form <= TRAIN; ++form)
             for (unsigned gap = 0; gap < GAPS; ++gap) {
                 const unsigned dirty = quiet_cell(form, gap, true);
@@ -396,6 +410,7 @@ static __attribute__((noinline)) bool score(void)
         matched &= contrast(place, SCORED_CASES - 2, place, quiet_cell(PAIR, 1, true), 0, (struct band){0, 0});
         matched &= contrast(place, SCORED_CASES - 1, place, quiet_cell(TRAIN, 1, true), 0, (struct band){0, 0});
     }
+
     const unsigned pair = quiet_cell(PAIR, 1, true), train = quiet_cell(TRAIN, 1, true);
     matched &= contrast(1, pair, 0, pair, 0, (struct band){-15, -15});
     matched &= contrast(1, train, 0, train, 0, (struct band){-98, -98});
@@ -419,6 +434,7 @@ static void cross_dirty_store(struct accu_result *result)
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     if (!accu_probe_claim_ai_video(result))
         return;
+
     uint32_t stack;
     __asm__ volatile("move %0,$sp" : "=r"(stack));
     const bool expansion = get_memory_size() > 4 * 1024 * 1024;
@@ -431,6 +447,7 @@ static void cross_dirty_store(struct accu_result *result)
         .walk = {XDS_WALK0, XDS_WALK1}, .stack = stack, .origin = TICKS_READ(),
     };
     accu_after_cleanup(capture);
+
     if (xds_end - xds_image > XDS_CODE_MAX / 4 || accu_refresh_devices_busy() || !configure_video(REPORT.video)) {
         REPORT.flags = BAD_SETUP;
     } else {
@@ -442,6 +459,7 @@ static void cross_dirty_store(struct accu_result *result)
     REPORT.h_after = vi[9];
     REPORT.ri_after = *ri;
     REPORT.busy_after = accu_refresh_devices_busy();
+
     if (REPORT.h_after || REPORT.busy_after)
         REPORT.flags |= BAD_DEVICE;
     if (!REPORT.flags && REPORT.done == REPORT.count && !score())
