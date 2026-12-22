@@ -1841,6 +1841,42 @@ Its `reference-cache-refill-n64-01` packet SHA-256 was
 The selected Mupen `reference-cache-refill-mupen-02` packet SHA-256 was
 `488bb799d06bee65f7b73e738a56eeb87979e18bb0dc612fe4a732e419384a2a`.
 
+### Two uncached setup reads before one cached load
+
+**#2520 UCP1** uses the isolated #781/#782 body at its original scratch
+PCs. A control runs the original adjacent uncached loads, three NOPs,
+and warmed Count prefix. The observed arms stamp Count before either
+load and reuse the prefix triplet to close the setup interval. Replacing
+the second load with a NOP measures the first alone. All samples stay
+in registers until the cached load and its closing triplet finish.
+
+The target and first uncached load use physical `0x1ba400`. The second
+load uses `0x1ba408` on that page or the original `0x1bb000` on another
+page. The timed cached load hits, fills an invalid line, or evicts a
+dirty victim at `0x1bc400`. The packet retains the cache tags, donor
+writeback, primer words, setup and loop stamps, and half-Count phases.
+The shared quiet fixture empties and stops the VI window, pauses refresh
+for each visit, and restores it before checking the data. SI stays idle.
+
+The nominal three-NOP gap is intact. A warmed detour adds four through
+nine intervening clocks while keeping the two load PCs and Count prefix
+fixed. Default covers gaps 3, 4, and 5. Arguments 1 and 2 include all
+seven gaps in opposite starting visit orders. Each gap uses both
+programmed opening halves. Count runs at half the CPU clock. The
+decoder subtracts the fixed instructions from the setup interval and
+retains the signed changes in launch phase and loop cost. This measures
+CPU-observed intervals. The individual SysAD request edges remain open.
+[VR4300 manual §6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.2, data replacement](https://hack64.net/docs/VR43XX.pdf#page=280) ·
+[§§12.5.2–12.5.4, cached misses and uncached loads](https://hack64.net/docs/VR43XX.pdf#page=304)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ucp1.z64 2520 1
+python3 -B tools/check_uncached_pair.py --check raw.bin
+```
+
+[Original-console qualification](qualification/cpu.md#ucp1-two-uncached-setup-reads)
+
 ## Clean refills across 2 KiB RDRAM pages
 
 IDs 798 and 799 run separate 64-line KSEG0 sweeps with LW and
