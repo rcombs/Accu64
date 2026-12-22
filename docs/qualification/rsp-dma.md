@@ -4687,3 +4687,69 @@ built with libdragon `e356bf3f56f7` and an empty exclusion list.
 The first hash identifies the archive under `Accu64Validation/runs/`.
 The addressed request SHA-256 is
 `11ff7662571197b129733f4be0fd327be609437fc0cb63c67c6d65c80a3e94c6`.
+
+## SPD1 in-page SP visibility across refresh
+
+Both ROM-direct NTSC SummerCart64 Expansion Pak boots passed
+all 1,248 visits in opposite orders. The 144-visit compact scope
+passed cold. The unselected Default row passed in 140.766 ms
+from USB dispatch through the test-end marker. The warm #2489,
+#2494, #2541, #1108, #2536, #2541, #2494, #2489 sequence
+passed. The two warm #2541 rows took 126.908 and 132.135 ms.
+[Fixture and decoder](../rsp.md#spd1-in-page-sp-visibility-across-refresh)
+
+The table gives the last old or busy slot and the first new or
+clear slot, pooled across the two scored orders. Each visit
+observes one public value. The prefix-only read agrees with the
+wide byte-120 tap during the far and stable crossing settings.
+
+| Release setting and BANK | Prefix byte 120 | Wide byte 120 | Wide byte 128 | Wide byte 248 and BUSY | Wide 128 minus 120 (slots) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Far before or after, both | 29→30 | 29→30 | 33→35 | 48→49 | +3…+6 |
+| −20, −18 or −16, BANK 0 | 29→30 | 29→30 | 89→91 | 104→106 | +59…+62 |
+| −20, −18 or −16, BANK 1 | 29→30 | 29→30 | 87→89 | 102→104 | +57…+60 |
+
+For the stable crossing settings, the conservative excess over
+either far control is 51–59 slots. At −8 both words are delayed
+and their gap returns to 2–9 slots. At −14 and −12 the two BANK
+directions and reciprocal runs capture different intermediate
+outcomes. The compact row uses the independent −18 and −8 cuts
+to exercise separated patterns. Every row scores payload and
+terminal state. The bisection results stay observational.
+
+The before/after BANK witnesses put each CPU release in a
+24–35 Count interval relative to the projected edge. The decoder
+compares taps only when their reconstructed release apertures
+intersect. Intersecting apertures can still admit different
+phase realizations near a transition. In the stable crossing
+the second word stays at the same slot as the programmed release
+steps from −20 to −16. This follows the visible first tail over
+those settings. The projected intervals overlap across settings,
+and local visibility can lag RDRAM service. The exact refresh
+start relative to the last granted packet remains unresolved.
+The earlier BRV1 capture uses a 320-byte read and different taps.
+
+Rebuilds of ares `4836dfba` and Mupen `2b7e19aa`
+with paraLLEl-RSP `d810b4fc` and Angrylion `012d1c76`
+each replayed the same final parameter-1 ROM with refresh drain
+off and on. Every replay completed all 1,248 visits and reported
+18 timing mismatches with clean functional checks. At the
+−20 and −16 settings, both engines move the second-word
+transition to slots 91–94 with drain on, giving a plateau
+across the stable crossing. At −18 their wide final word and
+BUSY are also at 91–93, ahead of both hardware brackets.
+On the far controls all four replays publish byte 120 by slot
+24 and clear BUSY by slot 42. The hardware still has the old
+word and BUSY set at those cuts. The rebuilt ares executable
+hash differs from the historical build. Mupen component hashes
+match the historical manifest.
+
+The final scope SHA-256 values are
+`3380fdbfc04f07f8c152acfd7f1a4149a90b9624487a5d9863ebd9ff2a1ce647`
+and `713daf737d009c08ebb0b92bba3807f466016e865c681aff27d9eead055febfe`
+with libdragon `e356bf3f56f7` and an empty exclusion list.
+The first hash identifies the archive in `Accu64Validation/runs/`.
+The archive retains the request, raw captures, source pins and
+same-executable toggle comparisons.
+The addressed request SHA-256 is
+`d3ffd9f60abc5c90a5050700ee28b42718ffda71c46e34c25697a001d8744d20`.
