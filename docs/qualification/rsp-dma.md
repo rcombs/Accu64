@@ -4253,3 +4253,61 @@ stable active-window check in 36 visits.
 The scoped ROM hash names the TAS-Mini archive with the scouts,
 complete packets, matched comparisons and the exact old Default replay.
 [Fixture and decoder](../rsp.md#split-break-and-late-successor-observations)
+
+## SRC1 incoming row cadence
+
+[Fixture](../rsp.md#incoming-row-restarts-and-rdram-page-turns) ·
+[Decoder](../../tools/check_sp_row_cadence.py)
+
+Two cold SummerCart64 ROM-direct boots on the TAS-Mini NTSC N64
+with an Expansion Pak passed #2534 parameter `1`. Both used the same
+ROM, seeded EEPROM, and neutral controller receiver. Each scored
+1,248 visits across two BANK ages, six CPU launch phases, two visit
+orders, and the Cause-only and cursor observers. The measured
+release ages were 433–438 and 1,073–1,078 Count after the upper BANK
+edge stamp. RI read `007f3634` before and after all scored intervals.
+The latest Cause bracket closed 2,383 Count after the lower BANK
+edge stamp, before the next refresh opportunity.
+
+These are the original-console Cause brackets for 8-byte rows,
+combining both local banks and both cold boots. The no-DMA controls
+were 18–27 Count.
+
+| Rows | Packed | 1,080-byte stride | 2,048-byte stride |
+| ---: | ---: | ---: | ---: |
+| 33 | 323–338 | 383–398 | 443–458 |
+| 97 | 900–909 | 1,082–1,097 | 1,256–1,271 |
+
+The additional 64 rows include 0, 34, or 64 additional page changes.
+The matched intervals support a 576-Count packed increment plus
+roughly 3.75 Count for each changed page. Both widths show the
+stride penalty. At 97 rows the IMEM 8- and 16-byte paths have the
+same Cause ranges for each stride, while their Cause-only RSP BUSY
+poll counts are 127 versus 115, 150 versus 147, and 179 versus 163.
+All 97-row 8-byte cursor visits show 8/14/28/57 rows of progress on
+the packed path, 7/13/24/48/94 at stride 1,080, and 6/11/21/41/81
+at stride 2,048. The last tap follows packed completion and is
+therefore present only on the two spaced paths.
+
+Both cold mailbox rows and the compact USB Default run reported
+329 Count on the retained 322–338 bound. The compact run took
+142.771 ms from USB dispatch to test end. The dry control verifies
+that the published MEM and DRAM cursors still show the fixed primer
+endpoint when there is no RSP length offer.
+
+Warm USB ran #1440, #1108, #2534, then #1108 again. Both #1108
+holdout runs returned `MATCH`. #1440 and #2534 returned
+`TIMING_MATCH`. The #2534 warm run took 136.632 ms.
+
+On the same isolated geometry, Ares `aboth` at 36 master clocks per
+row reproduced the packed slope and lost most of the extra time on
+changing pages. At 45 master clocks it produced about 720 Count for
+64 additional rows at every stride. Ares `aafter` charged the turn
+after memory service on 8-byte rows and recovered the 8-byte slope
+across the stride classes. It retained the packed slope for spaced
+16-byte rows. Mupen64Plus core `2dee284a` and RSP `7a711cf3`
+returned 25–33 Count with a single BUSY poll for every visit and
+copied the expected payloads.
+
+Cold scope ROM SHA-256
+`a4934f931e4f6ac86a803d3e33a639ee3d8313bc6798b10834a1b981425d5ae3`.
