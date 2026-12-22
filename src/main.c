@@ -55,13 +55,13 @@ enum { USB_COMMAND_BYTES = 256 };
 static const unsigned default_batch_skip_ids[] = {
     0,
 };
-static uint16_t batch_skip_ids[MAX_TESTS];
+static uint16_t *batch_skip_ids;
 static unsigned batch_skip_count;
 /* Build-time exclusions occupy the first entries until overridden. */
 static unsigned build_skip_count;
 
 static struct accu_row *rows;
-static uint16_t shuffled_order[MAX_TESTS] __attribute__((section(".gnu.linkonce.b.accu64_order")));
+static uint16_t *shuffled_order;
 static unsigned order_count;
 static uint32_t order_generation;
 static bool order_uses_indices;
@@ -2591,6 +2591,12 @@ int main(void)
     __asm__ volatile("" :: "m"(export_frame_reserve));
     struct accu_row result_rows[MAX_TESTS] = {0};
     rows = result_rows;
+    /* These suite-management lists have main's lifetime, just like result
+     * rows. Keep their growing storage out of the resident fixture window.
+     * Whole 8 KiB increments preserve the existing main-frame cache indices. */
+    enum { list_bytes = (2 * MAX_TESTS * sizeof(uint16_t) + 0x1fff) & ~0x1fff };
+    batch_skip_ids = __builtin_alloca(list_bytes);
+    shuffled_order = batch_skip_ids + MAX_TESTS;
     accu_test_init_stack(__builtin_alloca(ACCU_TEST_STACK_BYTES));
     register_tests();
     init_batch_skips();
