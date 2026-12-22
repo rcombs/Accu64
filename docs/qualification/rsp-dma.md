@@ -636,6 +636,54 @@ Version 2 uses the fixed cadence and retains the integrated overlap
 bands and the matched one-row contrast. The STATUS reads remain a
 separate active observer, with Cause-only as their control.
 
+## SOC1 packed SP row observer cadence
+
+Two direct SummerCart64 NTSC Expansion Pak boots passed all 192
+visits each at raw Count launch phases 2 and 4. The 928 signed
+comparisons have intersecting release brackets. The realized tap
+starts were +2…+4, +5…+7 and +8…+10 Count from their nominal
+64-Count slot, and paired Cause starts differed by at most two
+Count. The opening and closing RI samples both read `007f3634`
+on every scored visit.
+
+| Destination and poll-loop padding | Sham polls | SP_STATUS or SP_DRAM_ADDR minus sham | MI_INTR minus sham |
+| --- | ---: | ---: | ---: |
+| DMEM, zero | 131 | +1 | 0 |
+| DMEM, four | 90 | +1…+2 | 0 |
+| IMEM, zero | 126 | +2…+3 | 0 |
+| IMEM, four | 86 | +2 | 0 |
+
+In padded DMEM at the +3 programmed offset, both SP reads add two
+polls in raw phase 2 and one in raw phase 4. The other offsets add
+one in both phases. The first relative-phase grade selected different
+raw phases across boots and exposed the extra poll. The final ROM
+fixes the launch residues and grades the bounded positive
+SP-read contrast.
+
+Padded IMEM raised IP2 at Cause sample 14 in the sham and MI_INTR
+visits and sample 15 in the two SP-read visits. Their IRQ brackets
+overlap. All 192 matched SP-read-minus-sham IRQ intervals include
+zero, while their RSP poll differences are positive. This isolates
+an SP observer effect that occurs in both local banks and depends
+on the resident worker's poll spacing.
+
+The unselected ROM ran the full Default matrix in 147.869 ms from
+USB dispatch to test end. The warm #2537, #1440, #2537 sequence also
+passed, with SOC1 taking 147.766 and 159.975 ms. The archived #2534
+ROM repeated its compact timing match in 143.186 ms.
+
+Installed ares `ffa62d2b` completes all payload and terminal checks.
+It gives 119 and 83 IMEM polls for the two spacings across all
+observers, with zero SP-read-minus-sham difference. Its DMEM IRQ
+ends by +202 Count. Installed Mupen `2dee284a` copies the payloads
+and preserves settled registers. It reports one RSP poll and
+asserted IP2 at the first Cause sample.
+
+The scope ROM, reciprocal capture, raw checkpoints, and exact native
+lock are in `Accu64Validation/runs/cc43a0256ed5bbf1cf463958c039e541641bdb4d23416ee3880d78802c2ef20f/`.
+The addressed request SHA-256 is
+`30d7c7fa0dd378d53fb7a039a08a200c2e8a272cf3b75519be91ff4160347b66`.
+
 ## CPU-primary IMEM DMA with an incoming DMEM successor
 
 Standalone ROM
