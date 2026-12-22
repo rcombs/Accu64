@@ -1368,6 +1368,8 @@
     {"id": 2323, "name": "cpu.flow.cross-page32", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2324, "name": "cpu.flow.cross-page64", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2325, "name": "cpu.flow.hilo-read-before-operation", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2326, "name": "cpu.flow.eret-in-delay-slot", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2327, "name": "cpu.flow.nested-synchronous-exception", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2340, "name": "cpu.smc.uncached-same-block-patch", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2341, "name": "cpu.smc.writeback-eviction-invalidate", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2342, "name": "cpu.smc.branch-and-delay-patch", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

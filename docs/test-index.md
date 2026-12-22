@@ -1493,6 +1493,8 @@ ID | Test | Run | Registration
 2323 | cpu.flow.cross-page32 | [`cross32`](../src/cpu/cpu_flow_semantics.c#L207) → [`cross_page`](../src/cpu/cpu_flow_semantics.c#L133) | [`cpu_flow_semantics.c`](../src/cpu/cpu_flow_semantics.c#L254)
 2324 | cpu.flow.cross-page64 | [`cross64`](../src/cpu/cpu_flow_semantics.c#L208) → [`cross_page`](../src/cpu/cpu_flow_semantics.c#L133) | [`cpu_flow_semantics.c`](../src/cpu/cpu_flow_semantics.c#L255)
 2325 | cpu.flow.hilo-read-before-operation | [`hilo_reverse`](../src/cpu/cpu_flow_semantics.c#L209) | [`cpu_flow_semantics.c`](../src/cpu/cpu_flow_semantics.c#L256)
+2326 | cpu.flow.eret-in-delay-slot | [`eret_slot`](../src/cpu/nested_exception.c#L76) | [`nested_exception.c`](../src/cpu/nested_exception.c#L184)
+2327 | cpu.flow.nested-synchronous-exception | [`nested_fault`](../src/cpu/nested_exception.c#L127) | [`nested_exception.c`](../src/cpu/nested_exception.c#L186)
 2340 | cpu.smc.uncached-same-block-patch | [`uncached`](../src/cpu/cpu_smc_semantics.c#L44) | [`cpu_smc_semantics.c`](../src/cpu/cpu_smc_semantics.c#L152)
 2341 | cpu.smc.writeback-eviction-invalidate | [`writeback`](../src/cpu/cpu_smc_semantics.c#L66) | [`cpu_smc_semantics.c`](../src/cpu/cpu_smc_semantics.c#L153)
 2342 | cpu.smc.branch-and-delay-patch | [`branch_target`](../src/cpu/cpu_smc_semantics.c#L109) | [`cpu_smc_semantics.c`](../src/cpu/cpu_smc_semantics.c#L154)
