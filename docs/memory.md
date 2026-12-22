@@ -4326,6 +4326,37 @@ one Count wide in every visit. The separated controls placed the last allocation
 prefix close and SYNC on either side of CURRENT 198. At the original
 250-allocation opening, the last allocation's bracket overlapped that edge.
 
+#### Last allocation at CURRENT 198
+
+#2455 profiles 8 and 9 compare empty-window prefixes of 248, 249, 250
+and 251 allocations at the original +24 Count gate. The guarded CPU/RCP
+half, address stream, BANK survey and closing beam observer are shared
+with profiles 6 and 7. The 250-allocation passing window controls for
+the cost of changing the vertical window.
+
+Pairs of lines execute at the original loop PCs, including the fixed
+branch and delay slot. An odd prefix falls through from its final pair
+to four stores on the remaining line. Each ordinary prefix closes
+with Count after its last store. Independent 249-, 250- and
+251-allocation visits bracket the final allocating SW. The separate
+250-allocation launch shifts retain their actual opening intervals and
+signed issue changes. The ROM scores the stable endpoints and the
+matched final-store brackets. The shifted cuts remain observations.
+[VR4300 dirty writeback and line allocation](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=280)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvt1-third-edge.z64 2455 8
+python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
+```
+
+The original NTSC console added 31–37, 34–38 and 71–79 Count across
+the three adjacent prefixes. The independent last-store brackets
+were 31–33 Count at 249 and 250 and 70 Count at 251. The 251 bracket
+overlapped CURRENT 198, and the ordinary close was after that edge.
+The shifted 250 openings changed the measured span by −11 to +4
+Count across the two cold schedules. The pinned ares build placed
+the long store bracket at 250, while Mupen64Plus placed it at 251.
+
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
 gate. Three NOPs, three uncached SW or three prewarmed cached SW
 occupy the same slots before the fixed branch and two further dirty
