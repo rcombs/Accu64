@@ -1182,6 +1182,7 @@
     {"id": 1641, "name": "cpu.llsc.different-physical-line", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1642, "name": "cpu.lld-scd.guarded-stores", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1643, "name": "cpu.llsc.eret-lladdr-retention", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1644, "name": "cpu.llsc.consecutive-stores", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1660, "name": "cache.index-store-tag.hidden-dirty", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1661, "name": "cache.hit-invalidate.retained-dirty", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1662, "name": "cache.hit-wbinv.retained-dirty", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
