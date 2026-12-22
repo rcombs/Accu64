@@ -4182,3 +4182,74 @@ with libdragon `e356bf3f56f7` and an empty exclusion list. The raw
 packets, receipts and contrast grid are archived under the first ROM's
 hash in `Accu64Validation/runs/`. The addressed handoff SHA-256 is
 `86d7270b1c436fbe31be009029fbb1570ef0a4c16807416c775d17d3723fce0d`.
+
+## MBB1 late incoming DMA and BREAK brackets
+
+Two direct NTSC SummerCart64 cold boots with an Expansion Pak passed
+all 252 short visits of #1108 profile 1 and all twelve original long
+visits. The final early burst starts 4–8 Count later in the shifted
+visit at a matched phase and cursor. Twelve warm CPU slots provide the
+nominal six-Count difference. The original unselected #1108 row passed
+in 1,545.966 ms from USB dispatch to test end. Warm order 1112, 1108,
+393, 1108 passed with #1108 taking 1,521.654 and 1,537.832 ms. The host
+suite ran 198 tests with ten optional skips.
+
+Each physical boot yielded 24 early triples with overlapping release
+and tail brackets and matching cursor, order and Count phase. The
+table gives Count relative to the sampled primary-tail anchor with its
+read uncertainty included. It uses the first finite bracket for each
+event in each visit. A burst beginning after a transition contributes
+a one-sided bound in the raw comparison.
+
+| CPU observation | Late DMEM | Late IMEM |
+| --- | ---: | ---: |
+| Successor BUSY with FULL clear, after observed primary idle | +40…+102 | +40…+102 |
+| HALTED and BROKE | +47…+112 | +46…+114 |
+| Raw MI.SP | +54…+103 | +55…+102 |
+| Successor DRAM cursor progress | +41…+106 | +40…+106 |
+| Terminal successor DRAM cursor | +1094…+1152 | +1094…+1152 |
+| BUSY clear with HALTED and BROKE set | +1105…+1164 | +1105…+1164 |
+
+The late DMEM STATUS burst directly sees `040 → 044 → 047` in
+13 early visits and the late IMEM control sees it in 16. A brief
+`04C` appears in shifted early samples. It clears by the stable
+successor windows and the RSP’s own late offer witness shows
+BUSY with FULL clear. Every active-window STATUS burst gives
+`047`; every matched MI burst gives MI.SP asserted. The drain
+bursts move from `047` to `043`. All bounded paired HALT-minus-MI
+intervals contain zero. Their envelope is −55…+51 Count for DMEM
+and −55…+56 Count for IMEM. The fixture resolves HALT/BROKE
+before BUSY clears and leaves the order of HALT/BROKE and raw MI.SP
+within the early aperture open.
+
+A regular cold paired replay of ROM
+`3145496bfcae75f40e6de94f7f8f9ce20af5e2030afc10f03b3e3418a23d9ae7`
+with the archived seed and four neutral controllers reproduces the
+`0x1000` difference on Ares `ffa62d2b`. Both failing late-DMEM
+repeats first sample `044`, then MI.SP and `047` within the same
+long checkpoint. The long observer uses the first STATUS read for
+milestones, so the reported HALT entry appears in its next poll
+at `043` after drain. The second STATUS read establishes that
+HALT and BROKE were already visible during successor BUSY on that
+exact failing run.
+
+On the new scoped ROM, the two named Ares builds `592439cc` and
+`ffa62d2b` see HALT and BROKE while the successor is BUSY and pass
+the retained long control. Both drain the late DMEM successor by
+the +417…+457 Count first read of the +384 cut. Both drain the
+late IMEM successor by the +930…+970 Count first read of the +896
+cut. The original console is still BUSY at those cuts. Both builds
+complete all offer, terminal and payload checks and fail the
+stable active-window check in 36 visits.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Scoped ROM | `5ea411a8d8c7aad6b64f753024af03ff383a16b85de3e5910fa992db5b2ff717` |
+| Original cold A raw | `0a33e763796b983ca900677f9ec4387877e30eccdf9fa73f787a1527d0aa3cba` |
+| Original cold B raw | `c5fe87dc2d6afd587b6e754818ccb82b9c7b1b50b76c5dfee3b75e4c4f069655` |
+| Ares `ffa62d2b` raw | `abd7db96a89708ff370a02fd3eefdc38a6831fa1e74fef9b168fa27a12e0b683` |
+| Ares `592439cc` raw | `e6ac75bae4eb4f8a87d9cdcf6de64ef29bc8fc6302c4cd3fd903304f1abe00fd` |
+
+The scoped ROM hash names the TAS-Mini archive with the scouts,
+complete packets, matched comparisons and the exact old Default replay.
+[Fixture and decoder](../rsp.md#split-break-and-late-successor-observations)
