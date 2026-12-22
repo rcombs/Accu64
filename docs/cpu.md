@@ -359,7 +359,7 @@ Status and ordinary MFC0/MTC0 with interrupts masked.
 
 ID 140 records the low 32 bits of CP0 BadVAddr in the
 ELF entry prologue immediately after the first Count stamp,
-before libdragon startup. ID 170 records it again at the
+before RDK startup. ID 170 records it again at the
 start of `main`. Both are observations of the loaded guest.
 Pair them with the boot path and with IDs 106, 108, 119 and
 162 for inherited RA, metadata, VI_CONTROL and the SDK

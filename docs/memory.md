@@ -2223,7 +2223,7 @@ three visits. SP, AI, DP and SI are quiet.
 One observer leaves PI enabled in MI and holds CPU delivery
 while polling raw MI.PI. It brackets the PI_WR_LEN store and
 the first raw assertion, then records PI_STATUS, Cause,
-the CPU unmask request, and entry to the libdragon callback.
+the CPU unmask request, and entry to the RDK callback.
 The fixed scratch routine warms the launch and raw poll together.
 It holds the issue bracket, PI status and MI.PI samples in registers
 through the final raw observation. The closing Count read precedes
@@ -2278,7 +2278,7 @@ publication. A missing positive tap is retained with its
 last observed sentinel. Both gated visits record raw MI.PI
 before enabling delivery. A traced exception vector records
 Count at entry and snapshots raw MI and PI status before
-chaining to the normal libdragon interrupt path. The SDK
+chaining to the normal RDK interrupt path. The SDK
 acknowledges PI, calls the callback, and returns the software
 token to the foreground. The packet keeps all three clocks
 and checks the original data guards. Cleanup restores device

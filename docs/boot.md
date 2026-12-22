@@ -2,7 +2,7 @@
 
 [Boot and startup qualification](qualification/boot.md)
 
-Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after libdragon's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
+Accu64 captures the application's ELF entry, then captures the beginning of `main`. The first point shows the state that the cartridge loader hands to the application. The second shows the state after RDK's startup code and constructors have run. Both records describe the original boot when a test is rerun from the results screen. [Entry observer](../src/boot_entry.S) · [Runtime checks](../src/boot.c)
 
 ### Processor and FPU revision
 
@@ -17,21 +17,21 @@ also included in capture identity.
 
 ### Flashcart identification
 
-The startup batch includes libdragon's USB cart family and Accu64's
+The startup batch includes RDK's USB cart family and Accu64's
 hardware signature. Accu64 samples the cart registers immediately after
 USB initialization and retains those values across test reruns. It reads
-the EverDrive version register even when libdragon found no USB cart. For
+the EverDrive version register even when RDK found no USB cart. For
 a V3 or X-series signature it also reads the EverDrive USB status.
 
 | ID | Observation |
 | --- | --- |
-| 182 | libdragon USB cart family. Values are 0 for no configured USB cart, 1 for 64drive, 2 for EverDrive, and 3 for SummerCart64. |
+| 182 | RDK USB cart family. Values are 0 for no configured USB cart, 1 for 64drive, 2 for EverDrive, and 3 for SummerCart64. |
 | 195 | Hardware signature. `ED640007` identifies EverDrive-64 V2.5, `ED640008` identifies V3, and `ED640013` is shared by X5 and X7. `55444556` (`UDEV`) identifies 64drive in regular addressing mode. `53437632` (`SCv2`) identifies the SummerCart64 interface. Zero means the detector did not recognize a signature. |
 | 196 | EverDrive USB status at detection. Bit `0x1000` indicates USB power. `FFFFFFFF` means the detector did not read this status. |
 
 An EverDrive V3 can report `ED640008` at ID 195 and zero at ID 182 when
 USB is unplugged. The X5 and X7 share a version word, and an unpowered
-USB interface cannot distinguish them. [Pinned libdragon USB detection](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L504-L549)
+USB interface cannot distinguish them. [Pinned RDK USB detection](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/usb.c#L508-L562)
 
 Default reports the same revision fields in USB and optical results for
 every cart. Interpret the raw values using the signature in row 195.
@@ -55,7 +55,7 @@ before USB initialization and matched. ROM SHA-256
 
 ## Startup captures in the default ROM
 
-The default ROM uses an instrumented libdragon IPL3 with the existing signed
+The default ROM uses an instrumented RDK IPL3 with the existing signed
 trampoline. The loader saves Count around its reset, each device's last
 calibrated MODE command, and the contents of the sampled RDRAM pages before
 zeroing. The regular ELF snapshot remains the source of inherited register
@@ -93,8 +93,8 @@ with RI refresh running after normal boot.
 ### Cold RDRAM current trials
 
 #2501 reports one record per mapped 2 MiB device. The four fixed slots
-identify device IDs 0, 2, 4 and 6. Libdragon's pinned
-[`boot/rdram.c`](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/rdram.c)
+identify device IDs 0, 2, 4 and 6. RDK's pinned
+[`boot/rdram.c`](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/rdram.c)
 performs one calibration pass per device before enabling RI refresh.
 Inside that pass, the manual loop counts ten byte reads at each setting
 (80 possible surviving bits) and stops at the first full score or after
@@ -120,7 +120,7 @@ boot. Warm launches that inherit calibrated RDRAM skip the check.
 
 ## Read the boot rows
 
-The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers and saves its words to the uncached alias of its own initialized data. After the Count bracket and register snapshot, it reads the entire linker-defined BSS through its uncached alias and records the bitwise OR of the original words. If any word was nonzero, it clears that range before tail-jumping to libdragon's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. Its Count includes the BSS scan and any repair. [Pinned ELF loader](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
+The first instruction of the ELF observer reads CP0 Count. The observer uses the reserved kernel scratch registers and saves its words to the uncached alias of its own initialized data. After the Count bracket and register snapshot, it reads the entire linker-defined BSS through its uncached alias and records the bitwise OR of the original words. If any word was nonzero, it clears that range before tail-jumping to RDK's `_start` without a stack frame. `_start` imports the loader flags from SP DMEM and calls the constructors. The second observer runs at the beginning of `main`, before Accu64 initializes its USB or display paths. Its Count includes the BSS scan and any repair. [Pinned ELF loader](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/loader.c) · [Pinned runtime entry](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/entrypoint.S)
 
 | IDs | What the result measures |
 | --- | --- |
@@ -130,7 +130,7 @@ The first instruction of the ELF observer reads CP0 Count. The observer uses the
 | 140 | BadVAddr at ELF entry |
 | 141–146 | Raw ELF-entry VI_H_SYNC, VI_LEAP, VI_BURST, VI_V_BURST, VI_X_SCALE and VI_Y_SCALE |
 | 150 | Main snapshot marker `4D41494E` |
-| 151–162 | Main Count bounds, selected CP0 and device registers, and libdragon's memory size, TV type and reset type |
+| 151–162 | Main Count bounds, selected CP0 and device registers, and RDK's memory size, TV type and reset type |
 | 163–165 | Initialized data cookie, zero-filled BSS sample and constructor cookie |
 | 166–168 | Equality of the runtime memory size, TV type and reset type with the loader flags read at ELF entry |
 | 169 | Bitwise OR of every BSS word at ELF entry, before repair. The expectation is zero |
@@ -244,12 +244,12 @@ and ELF entry. Retrieve it with `RAW 1355` and decode it with
 
 ## Investigate a mismatch
 
-- **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to libdragon's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
+- **100 differs and 150 matches.** Check the ELF entry address and trace the actual boot jump. A fixed jump to RDK's original `_start` can start `main` while bypassing the observer. Entry observation rows skip with reason 1 when its marker is absent. [ELF entry observer](../src/boot_entry.S)
 - **150 differs.** Check the path into the runtime capture at the beginning of `main`. Its observation rows skip with reason 2 when the marker is absent. [Runtime capture](../src/main.c) · [Marker check](../src/boot.c)
 - **139 differs.** Check ID 119 for the complete VI_CONTROL. An EverDrive menu can leave a 16-bit format active while displaying black. A documented EverDrive-only format mismatch can be excepted by its exact ID. The result measures inherited pixel format. Beam phase and RDRAM calibration still need their own measurements. [VI entry check](../src/boot.c)
 - **183–185 show programmed timing.** A cartridge menu can leave its video timing active at ELF entry. These observations retain the original entry snapshot across reruns. For a reset-style launch, use `tools/check_text.py --require-reset-vi` to require zero V_SYNC, `0x7ff` H_SYNC and zero LEAP. #1232 reports a separate sample after SDK startup, before the harness parks scanout. [VI entry observations](../src/boot.c) · [VI setup witness](../src/vi_setup.c)
 - **163, 164 or 165 differs.** Check the ELF load range for initialized data, zeroing for the BSS sample, or the constructor list and the SDK's startup call. The checks report the actual values so a trace can identify the missing store or affected region. [Initialization checks](../src/boot.c)
-- **166–168 differs.** Compare the ELF snapshot's DMEM word with the runtime value. Check the memory-size word, the byte lanes of the TV and reset flags, and their reads during startup before tracing later game or device state. [Boot flag reads](../src/boot_fields.inc) · [Pinned runtime entry](https://github.com/n64brew/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/entrypoint.S)
+- **166–168 differs.** Compare the ELF snapshot's DMEM word with the runtime value. Check the memory-size word, the byte lanes of the TV and reset flags, and their reads during startup before tracing later game or device state. [Boot flag reads](../src/boot_fields.inc) · [Pinned runtime entry](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/entrypoint.S)
 
 For an unexpected register or timing observation, capture the same ROM under both launch paths and record the SDK and ROM hashes, launcher and firmware, reset method, region, installed memory and any supplied state. Include the Count bounds and adjacent device rows. VI_CURRENT can advance while the picture appears black, and the reference point for Count can change during IPL3. These two snapshot points support comparisons of the handoff and startup state. A cold-retail baseline requires a separately measured launch.
 
@@ -268,7 +268,7 @@ The earlier RAM comparison receipt `physical-pair-02.json` has SHA-256 `0cc270c3
 ## Observe the beginning of IPL3
 
 An earlier diagnostic captured VI, RI, MI, DPC, PI and CP0 registers after
-the development trampoline and before libdragon Stage 1 initialization.
+the development trampoline and before RDK Stage 1 initialization.
 It preserved the snapshot in SP DMEM and compared it with the ordinary
 ELF-entry observations from the same boot. Stage 1 resets Count, so each
 snapshot has its own Count bracket.
@@ -279,14 +279,14 @@ snapshot has its own Count bracket.
 **#173 BTL1** samples the TLB at the end of the open Stage 1 pre-clear
 capture, once it has working RDRAM for the report. This is before
 Stage 2 loads the ELF and before the application's entry observer,
-libdragon's `_start`, constructors, or any Accu64 test can program a
+RDK's `_start`, constructors, or any Accu64 test can program a
 TLB slot. Stage 1 has already calibrated or inherited RDRAM,
 written Cause, Count, Compare and WatchLo, and taken the pre-clear
 samples. The two probes are the first TLB instructions in the
 pinned open loader. The observation starts after IPL2 and the
 development trampoline. It leaves the exact pre-IPL2 state open.
-[Stage 1 source](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/ipl3.c) ·
-[ELF loader](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/loader.c)
+[Stage 1 source](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/ipl3.c) ·
+[ELF loader](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/loader.c)
 
 The packet saves the full EntryHi and the initial Index, PageMask,
 EntryLo0/1, Status and Wired. With PageMask set to zero, two TLBP
@@ -431,7 +431,7 @@ the test and cleanup so SDK handlers cannot race its PI accesses.
 Skip reason 2 means the DMA completed
 without a bracketed busy sample. The case also runs with uncompressed loading.
 
-MAME 0.289 can echo the written high bits while DMA is busy. Libdragon's
+MAME 0.289 can echo the written high bits while DMA is busy. RDK's
 loader uses the cursor to decide when compressed input is available, so
 these bits can make it begin reading before the transfer has delivered data.
 [PI test](../src/pi.c) · [MAME PI readback](https://github.com/mamedev/mame/blob/mame0289/src/mame/nintendo/n64_m.cpp#L1427)

@@ -53,7 +53,7 @@ An eight-tick gate aligned refill start stamps modulo eight, but left three
 start residues modulo 24. It did not consistently reduce timing spread.
 Count and the RCP have a 3:4 frequency ratio on this console, so a
 power-of-two Count boundary alone does not select one relative RCP phase.
-[Clock definitions](https://libdragon.dev/ref/n64sys_8h_source.html)
+[Clock definitions](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/include/n64sys.h)
 
 Twelve-tick polling exposed another trap: a polling stride can repeatedly
 miss the requested phase. A bounded first implementation sometimes exhausted

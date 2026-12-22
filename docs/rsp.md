@@ -89,7 +89,7 @@ python3 tools/check_rsp_scalar_imem_dma.py report.bin --json decoded.json
 
 ## DMA source above installed RAM
 
-IDs 275–276 exercise the read that libdragon's IPL3 uses to seed its RDRAM
+IDs 275–276 exercise the read that RDK's IPL3 uses to seed its RDRAM
 clear. The tests copy eight bytes into halted SP IMEM. They tag the low
 RDRAM source and the IMEM destination with distinct patterns, then restore
 the borrowed words. ID 275 reads the low source directly and requires both
@@ -1893,7 +1893,7 @@ SHA-256 was
 
 IDs 295–297 run the same two RSP assertions, DMA, and 512-Count first
 ACK delay. They open two CPU RCP interrupt windows and record the
-pinned libdragon MI dispatcher's callbacks. The guest snapshots
+pinned RDK MI dispatcher's callbacks. The guest snapshots
 MI_INTR and SP_STATUS before each window and again in each callback
 after the SDK acknowledges its source.
 
@@ -1904,7 +1904,7 @@ after the SDK acknowledges its source.
 | 297 | After the RSP halts with SIG1/SIG2 and SP pending | SP first, then SP and DP together |
 
 The two FullSync arms leave both sources pending before opening the
-second window. libdragon dispatches SP before DP in both arms. ACKing
+second window. RDK dispatches SP before DP in both arms. ACKing
 SP leaves DP pending, then ACKing DP clears that bit. The early arm
 also checks that DP stays pending across ACK 1 while masked.
 
