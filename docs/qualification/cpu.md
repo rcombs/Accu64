@@ -5794,3 +5794,53 @@ The addressed request SHA-256 is
 `7ad9a7ebd780f5f42eecb250121c0eb224a64f57bf9c250659b2a3d83adc14ee`.
 The ROMs, decoder, raw packets, and native receipts are preserved in
 `Accu64Validation/runs/f78d5d330e040202cfa6811abc290eb2de40338d391df3c92a228672181e260e/`.
+
+## SRG1 single refill with guarded RCP phase
+
+[SRG1](../cpu.md#guarded-rcp-phase-for-the-independent-refill) uses
+the #2438 guarded origin, SRU1's independent LW and the
+`0x1bc140` original and `0x1bc940` displaced primes.
+
+Two direct SummerCart64 cold boots each passed all 48 visits of
+#2526. Compact Default passed in 43.577 ms
+from USB dispatch to test end. The unchanged #1579 and #2438
+holdouts passed 320 and 576 visits.
+
+These are CPU clocks across the same timed LW body. All hot
+controls took eight clocks, so the two original-prime refill
+increments were 33 and 34. The reference before and after each
+sweep agreed modulo three Count ticks.
+
+| Capture | Original prime, guarded openings 0–5 | Displaced prime, guarded openings 0–5 |
+| --- | --- | --- |
+| Original N64, forward first | 41, 42, 41, 41, 42, 41 | 49, 49, 48, 49, 49, 48 |
+| Original N64, reverse first | 41, 42, 41, 41, 42, 41 | 49, 49, 48, 49, 49, 48 |
+| Ares f029fd5f | 41, 41, 42, 41, 41, 42 | 48, 49, 49, 48, 49, 49 |
+
+On hardware, the extra clock follows guarded openings 1 and 4 in
+both boots. Moving the last uncached prime to the next 2 KiB page
+adds eight clocks at residue 0 and seven at residues 1 and 2.
+The placement changes both the latency and its phase pattern.
+The measurements include RDRAM service and CPU return together.
+
+Both archived #1579 emulator packets reproduced byte for byte on
+Ares f029fd5f and Mupen64Plus 4214dcfd. Ares and the original N64
+share raw Count openings 1 and 4 for the 42-clock case. Ares selects
+a different DPC_STATUS origin and places those clocks at guarded
+openings 2 and 5. Its displaced-prime pattern shifts by the same
+residue.
+
+Pinned Mupen returns the entry-phase error for both #2526 and #2438
+on the scope ROMs. The diagnostic records 28 CPU clocks for each
+of the six DPC_STATUS probes, with all sampled setup guards valid.
+The reference requires two 28-clock phases separated
+by three openings and four 27-clock phases. This build yields no
+guarded refill reading. Its raw #1579 Count label stays comparable
+only within that archived fixture.
+
+The scope ROM SHA-256 is
+`2865d826ad1183defba884e9b26213bb5c2db77566e6da9916f2b0b11c77e85c`.
+The request revision is
+`8a287c796d1ca283c48bfb54e4a6183847b78d086e4b745428586d5c1182601b`.
+The ROMs, raw packets, comparative decoder output and engine pins are
+retained under `Accu64Validation/runs/2865d826ad1183defba884e9b26213bb5c2db77566e6da9916f2b0b11c77e85c/`.

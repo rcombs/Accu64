@@ -3234,6 +3234,8 @@ python3 -B tools/scope_mailbox.py select accu64.z64 scoped.z64 2526 1
 python3 -B tools/check_guarded_single_refill.py --check mailbox.bin
 ```
 
+[Console qualification](qualification/cpu.md#srg1-single-refill-with-guarded-rcp-phase)
+
 ## Dirty refill return and page handoff
 
 **#1580** runs DPH1 in NTSC Default. Use `RUN 1580` and
