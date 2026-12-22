@@ -1278,6 +1278,9 @@ ID | Test | Run | Registration
 1662 | cache.hit-wbinv.retained-dirty | [`hit_wb_inv`](../src/dcache/cache_semantics.c#L134) → [`test`](../src/dcache/cache_semantics.c#L34) | [`cache_semantics.c`](../src/dcache/cache_semantics.c#L148)
 1663 | cache.index-wbinv.retained-dirty | [`index_wb_inv`](../src/dcache/cache_semantics.c#L135) → [`test`](../src/dcache/cache_semantics.c#L34) | [`cache_semantics.c`](../src/dcache/cache_semantics.c#L149)
 1664 | cache.retag.resident-data | [`move`](../src/dcache/cache_semantics.c#L136) → [`test`](../src/dcache/cache_semantics.c#L34) | [`cache_semantics.c`](../src/dcache/cache_semantics.c#L150)
+1665 | cache.create-dirty-exclusive.functional | [`create_dirty`](../src/dcache/cache_functional_ops.c#L287) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L298)
+1666 | cache.icache-hit-writeback.functional | [`instruction_writeback`](../src/dcache/cache_functional_ops.c#L288) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L299)
+1667 | cache.byte-offset-selection | [`byte_offsets`](../src/dcache/cache_functional_ops.c#L289) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L300)
 
 ## 1700–1799
 
