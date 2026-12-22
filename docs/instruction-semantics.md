@@ -16,6 +16,10 @@ neither repository is required to build Accu64.
 
 ## CPU integer results and exceptions
 
+The [independent hardware corpus](hardware-integer-corpus.md) adds curated
+Thar0 reference results for 29 integer, shift and merge-load families in
+Default rows 1675–1680, alongside the model-based and boundary cases below.
+
 | IDs | Checks |
 | --- | --- |
 | 1600–1603 | DIV, DIVU, DDIV and DDIVU with zero divisors, including zero, positive and negative dividends. Both HI and LO are checked at full width. |
