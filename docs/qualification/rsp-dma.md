@@ -4483,3 +4483,61 @@ on the candidate. The candidate never depends on the #2534 branch.
 | Cursor | `4416f625680d14bb3f9101769c3ed47741643ce3cb20dbb33641f757c676c63c` |
 | Final word and BUSY | `35a092840f0c7522bb0bf0330edbdb30fc590689ec924256d1c3dc2c3657d3e3` |
 | Refresh | `517c4252f8defbd140ce606be5f5a1561d6557c4039022af75edfbd94b2affac` |
+
+## SRR1 register replies during halted SP DMA
+
+[Fixture](../rsp.md#cpu-register-replies-during-halted-sp-dma) ·
+[Decoder](../../tools/check_sp_register_reply.py)
+
+Two independent cold direct boots per scope passed #2538 on TAS-Mini
+with the NTSC console, Expansion Pak, SummerCart64, seeded EEPROM and
+neutral receiver. Each train scope retained 288 visits across six
+release phases and two train openings. Each terminal scope retained
+576 visits across two release phases and both train openings. The
+release started 433–437 Count after the upper BANK-edge stamp. Its
+bracket was 1–2 Count wide and RI read `0x007f3634` before and after
+every long train visit.
+
+| CPU read | Dry width, Count | Width during DMA, Count |
+| --- | ---: | ---: |
+| SP_STATUS | 13–14 | 13–16 |
+| SP_DRAM_ADDR | 13–14 | 13–16 |
+| MI_INTR | 8–9 | 8–9 |
+
+The fast and sparse trains covered the same 192-Count span with
+nine and three reads. Every active STATUS visit still showed BUSY
+through the last train read. The common terminal polling brackets
+were 337–374 Count incoming and 316–353 outgoing. Every matched
+train-minus-parked bracket from this observer included zero.
+
+The terminal sweep moves the first STATUS read in four-Count steps
+and independently stages the same DMA and train for each cut. Both
+cold runs gave the same first-clear cut pattern. The incoming
+parked cut was 350 Count. STATUS and DRAM_ADDR kept that cut in all
+eight matched settings. MI_INTR kept it in six and moved it four Count
+later in two. The outgoing parked cut was 328 or 332 Count. Each
+outgoing train moved it by at most one step in either direction.
+This bounds the change in the **sampled first-clear cut** at the
+sweep resolution. The read itself has a nonzero aperture. The
+measurements leave the internal reply path and finer changes in
+completion unresolved.
+
+The opt-in CPU-row and pipelined-SP emulator variants reproduce
+wider incoming register apertures. The Ares `ap` and Mupen `mp`
+variants both reach 25 Count on the incoming SP reads. Their `ac`
+and `mc` register-grant variants narrow those to 12–13 and 14–16
+Count respectively. Ares MI_INTR still reaches 21 Count. Mupen
+`mc` still completes outgoing DMA later than the original console,
+so the register aperture improvement is independent of that
+remaining tail discrepancy.
+
+The archived #2536 scope passed independently on its original ROM.
+Its original last-active register apertures reproduce the 12–15
+Count range in both archived boots. The early SRR1 scouts exposed
+a signedness error that elided the guard and payload loops. All
+scored ROMs seed and verify both payloads and both guard ranges.
+
+| Scope | ROM SHA-256 |
+| --- | --- |
+| Train | `ec231f247e3d7a3f4304c5042d7d2c7c92e359d4eedb0a63576a5f7daeee9485` |
+| First completion read | `860b0945f472256d652348bbba444a0372f1207a3d4a8408f9855f7fe05c1aff` |
