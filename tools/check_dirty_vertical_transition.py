@@ -21,6 +21,12 @@ STARTS = (1023, 37, 196, 198, 200)
 ODD_STARTS = (1023, 37, 196, 197, 198)
 COMPACT_STARTS = (*STARTS, 197)
 AGES = (24, 2560)
+THIRD_PROFILES = (8, 9)
+THIRD_CUTS = (
+    (248, 24, 0, 0), (249, 24, 0, 0), (250, 24, 0, 0), (251, 24, 0, 0),
+    (250, 12, 0, 0), (250, 18, 0, 0), (250, 30, 0, 0), (250, 36, 0, 0),
+    (249, 24, 0, 1), (250, 24, 0, 1), (251, 24, 0, 1), (250, 24, 1, 0),
+)
 
 
 def elapsed(start, end):
@@ -133,8 +139,9 @@ def decode_sustained(raw):
     h = header.unpack_from(raw)
     (magic, version, stride, profile, complete, expected, flags, ticks,
      target, victim, origin, code, first_pc, scan_hash) = h[:14]
-    if ((magic, version, expected) != (0x44565431, 2, 160)
-            or profile not in (6, 7) or complete > expected
+    third = profile in THIRD_PROFILES
+    if ((magic, version, expected) != (0x44565431, 2, 4 * len(THIRD_CUTS) if third else 160)
+            or profile not in (6, 7, *THIRD_PROFILES) or complete > expected
             or len(raw) != header.size + complete * stride):
         raise ValueError("Invalid sustained DVT1 header or length")
     clock, clock_valid = h[28:30]
@@ -149,8 +156,11 @@ def decode_sustained(raw):
         sync_open, terminal = values[71:73]
         next_beam, half = values[73:-1], values[-1]
         visit = row["visit"]
-        if mode > 1 or age > 1 or slot >= 10 or visit > 1 or terminal > 1 or half > 1:
+        if (mode > 1 or age > 1 or slot >= (len(THIRD_CUTS) if third else 10)
+                or visit > 1 or terminal > 1 or half > 1):
             raise ValueError("Invalid sustained DVT1 arm")
+        if third and not row["flags"] and (row["prefix"], row["age"], mode, terminal) != THIRD_CUTS[slot]:
+            raise ValueError("Mismatched DVT1 third-edge cut")
         key = visit, mode, slot, half, terminal
         if key in seen:
             raise ValueError("Duplicate sustained DVT1 arm")
@@ -228,7 +238,34 @@ def sustained_comparisons(report):
     return matched, increments
 
 
+def third_edge_comparisons(report):
+    groups = defaultdict(dict)
+    for row in report["rows"]:
+        groups[row["visit"], row["half"]][row["slot"]] = row
+    observations = []
+    increments = []
+    shifts = []
+    for (visit, half), arms in sorted(groups.items()):
+        for first, second in ((0, 1), (1, 2), (2, 3), (1, 8), (2, 9), (3, 10), (2, 11)):
+            if first not in arms or second not in arms:
+                continue
+            a, b = arms[first], arms[second]
+            item = dict(visit=visit, half=half, slots=[first, second], lines=[a["prefix"], b["prefix"]],
+                        aperture=sustained_opening((a, b)), issue_delta=b["issue"] - a["issue"])
+            (increments if second < 4 else observations).append(item)
+        for slot in range(4, 8):
+            if 2 in arms and slot in arms:
+                a, b = arms[2], arms[slot]
+                shifts.append(dict(visit=visit, half=half, gate=b["age"], apertures=[a["aperture"], b["aperture"]],
+                                   aperture_overlap=sustained_opening((a, b)),
+                                   issue_delta=b["issue"] - a["issue"], placement=b["close_phase"]))
+    return observations, increments, shifts
+
+
 def comparisons(report):
+    if report["profile"] in THIRD_PROFILES:
+        matched, increments, _ = third_edge_comparisons(report)
+        return matched, increments
     if report["profile"] in (6, 7):
         return sustained_comparisons(report)
     groups = defaultdict(dict)
@@ -272,7 +309,7 @@ def check(report):
             or any(row["flags"] or row["actual_phase"] is None for row in report["rows"])
             or any(row["aperture"] is None for row in report["comparisons"])):
         raise ValueError("Incomplete or failing DVT1 sample")
-    if report["profile"] in (6, 7):
+    if report["profile"] in (6, 7, *THIRD_PROFILES):
         first, last = (192, 222) if report["rows"][0]["next_beam"] else (194, 222)
     else:
         first, last = 194, 204
@@ -302,7 +339,10 @@ def main():
         report = decode(raw)
         if info is not None:
             report["mailbox"] = info
-        report["comparisons"], report["increments"] = comparisons(report)
+        if report["profile"] in THIRD_PROFILES:
+            report["comparisons"], report["increments"], report["launch_shifts"] = third_edge_comparisons(report)
+        else:
+            report["comparisons"], report["increments"] = comparisons(report)
         if args.check:
             check(report)
     except (OSError, ValueError) as exc:

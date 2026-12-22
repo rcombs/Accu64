@@ -6,7 +6,7 @@
     .section .rodata.accu64.after_scopes.final.108.dense_word,"a",@progbits
     .balign 32
     .globl dws_image, dws_loop
-    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0
+    .macro DWS_PROGRAM image, loop, audio=0, spacing=0, vertical=0, merge=0, edge=0, sweep=0, prefix=0, odd=0
 \image:
     addiu   $sp,$sp,-80
     sd      $ra,0($sp)
@@ -244,10 +244,26 @@ dsm_second_slots:
      nop
     .endif
     .endif
+    .if \odd
+    /* The final full pair falls through at the original branch and
+       delay-slot PCs. Only the independent witness stamps the last fill. */
+    .if \odd == 2
+    mfc0    $k0,$9
+    .endif
+    sw      $a2,0($a0)
+    .if \odd == 2
+    mfc0    $k1,$9
+    .endif
+    sw      $a2,4($a0)
+    sw      $a2,8($a0)
+    sw      $a2,12($a0)
+    .endif
     mfc0    $t1,$9
     .if \prefix
+    .if !\odd
     bne     $a0,$a1,.Lterminal_pair\@
      nop
+    .endif
 .Lprefix_tail\@:
     .endif
     .if \sweep
@@ -509,6 +525,7 @@ dwt_pad_end:
      move   $v0,$zero
     .endif
     .if \prefix
+    .if !\odd
     /* The independent witness stops the unobserved body one pair early.
        Its final pair brackets acceptance of the last allocating SW.
        The ordinary arm issues the entire prefix in the unchanged body. */
@@ -528,6 +545,7 @@ dwt_pad_end:
 1:  mfc0    $t1,$9
     b       .Lprefix_tail\@
      nop
+    .endif
 
     /* The next CURRENT transition belongs to this same launch. The
        independent line survey supplies the interval to earlier edges. */
@@ -554,9 +572,13 @@ dwt_pad_end:
        the last observed transition and closing read. The ordinary beam
        gate follows, with no RI traffic during dirty allocation. */
 .Lbank_history\@:
+    .if \odd
+    addiu   $s3,$s3,-16
+    .else
     lw      $t0,DVP_TERMINAL($s2)
     sll     $t0,$t0,5
     subu    $s3,$s3,$t0
+    .endif
     mfc0    $t4,$9
     lui     $t3,0x0010
     addu    $t4,$t4,$t3
@@ -648,6 +670,12 @@ dwt_close_two:
     .balign 32
     .globl dvp_image, dvp_loop
     DWS_PROGRAM dvp_image,dvp_loop,0,0,1,0,0,0,1
+    .balign 32
+    .globl dvp_odd_image, dvp_odd_loop
+    DWS_PROGRAM dvp_odd_image,dvp_odd_loop,0,0,1,0,0,0,1,1
+    .balign 32
+    .globl dvp_odd_stamp_image
+    DWS_PROGRAM dvp_odd_stamp_image,.Ldvp_odd_stamp_loop,0,0,1,0,0,0,1,2
     .popsection
     .balign 32
     .globl dsm_image, dsm_loop

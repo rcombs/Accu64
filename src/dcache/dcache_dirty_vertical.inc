@@ -131,7 +131,7 @@ static DSV_CODE void dsv_check_sink(struct dsv_row *r, uint32_t *sink)
     }
 }
 
-extern const uint32_t dvp_image[], dvp_loop[];
+extern const uint32_t dvp_image[], dvp_loop[], dvp_odd_image[], dvp_odd_stamp_image[];
 _Static_assert(offsetof(struct dsv_prefix_live, bank) == DVP_BANK_EDGE &&
                offsetof(struct dsv_prefix_live, bank.end) == DVP_BANK_END &&
                offsetof(struct dsv_prefix_live, bank.sync_open) == DVP_SYNC_OPEN &&
@@ -160,7 +160,8 @@ static DSV_CODE void dsv_measure_window(struct dsv_row *r, uint32_t *code, uint3
     struct dws_row *const s = &r->store;
     if (bank) {
         state->bank.terminal = terminal;
-        accu_install_code(code, dvp_image, DWS_IMAGE_BYTES);
+        const uint32_t *const image = prefix & 1 ? (terminal ? dvp_odd_stamp_image : dvp_odd_image) : dvp_image;
+        accu_install_code(code, image, DWS_IMAGE_BYTES);
     } else {
         dsv_install(code, r->type, r->arm, s->phase);
     }
@@ -573,6 +574,7 @@ static const struct accu_parameter_range dsv_ranges[] = {
     {DVT_ODD_FORWARD, DVT_ODD_FORWARD, 1, "Odd vertical start crossover and matched prefixes"},
     {DVT_ODD_REVERSE, DVT_ODD_REVERSE, 1, "Odd vertical start crossover, reverse first"},
     {DVT_SUSTAINED_FORWARD, DVT_SUSTAINED_REVERSE, 1, "Guarded sustained windows and last allocation"},
+    {DVT_THIRD_FORWARD, DVT_THIRD_REVERSE, 1, "Guarded 248-251 allocations at the third VI edge"},
 };
 static const struct accu_parameters dsv_parameters = {
     .ranges = dsv_ranges, .range_count = sizeof dsv_ranges / sizeof *dsv_ranges,
