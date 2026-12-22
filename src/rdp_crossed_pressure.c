@@ -7,7 +7,7 @@
 #include "scratch_code.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <string.h>
 

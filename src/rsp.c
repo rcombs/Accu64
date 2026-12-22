@@ -21,7 +21,7 @@
 #include "rdram_fixtures.h"
 
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 /* Each result is a failed-check bitmap. Bit 0 is the first setup/timeout

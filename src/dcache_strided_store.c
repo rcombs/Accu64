@@ -2,7 +2,7 @@
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 #include "../tests/dcache_strided_store/layout.h"

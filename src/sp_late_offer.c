@@ -6,7 +6,7 @@
 #include "sp_late_offer_layout.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

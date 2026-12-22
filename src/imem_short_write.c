@@ -5,7 +5,7 @@
 #include "rdp_startup.h"
 #include "refresh_hw.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum {

@@ -6,7 +6,7 @@
 #include "scratch_code.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = 2508, MAGIC = 0x48434d31, /* HCM1 */

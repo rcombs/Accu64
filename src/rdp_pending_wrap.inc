@@ -9,7 +9,7 @@
 #include "rdp_pending_wrap_poll.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum {

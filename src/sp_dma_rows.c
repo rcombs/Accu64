@@ -13,7 +13,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 #include "../tests/sp_dma_rows/layout.h"

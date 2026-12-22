@@ -6,7 +6,7 @@
 #include "memory_map.h"
 #include "si_visibility.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 #include <usb.h>
 

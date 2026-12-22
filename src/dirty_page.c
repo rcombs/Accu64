@@ -6,7 +6,7 @@
 #include "refresh.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { ID = 1580, MAGIC = 0x44504831, PHASES = 6, PASSES = 2, LINE = 16 };
 enum { BAD_SETUP = 1, BAD_TAG = 2, BAD_DATA = 4, BAD_CLOCK = 8, BAD_DEVICE = 16, BAD_EDGE = 32 };

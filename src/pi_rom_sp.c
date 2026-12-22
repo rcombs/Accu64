@@ -9,7 +9,7 @@
 #include "scratch_code.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum { ID = 2510, MAGIC = 0x50525331, FULL = 1, VISITS = 2, OPENINGS = 2 };

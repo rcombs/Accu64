@@ -6,7 +6,7 @@
 #include "refresh.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { ID = 1578, MAGIC = 0x434d5231, VISITS = 2, HALVES = 2, LENGTHS = 2 };
 enum { INDEPENDENT, IMMEDIATE, SPACED, MODES };

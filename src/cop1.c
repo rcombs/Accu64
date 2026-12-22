@@ -5,7 +5,7 @@
 #include "cop1_pack.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #define REPEATS 4
 

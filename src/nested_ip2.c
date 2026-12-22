@@ -4,7 +4,7 @@
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #define NBI_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.65.nested_ip2")))

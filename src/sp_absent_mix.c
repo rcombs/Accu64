@@ -6,7 +6,7 @@
 #include "scratch_code.h"
 #include "sp_absent_mix_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #define MIX_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.sp_absent_mix")))
 #define MIX_DATA __attribute__((section(".rodata.accu64.after_scopes.final.sp_absent_mix")))

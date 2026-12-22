@@ -4,7 +4,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include "../tests/cached_word_pair/byte-layout.h"
 
 enum {

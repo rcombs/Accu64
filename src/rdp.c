@@ -4,7 +4,7 @@
 #include "device_overlap.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 static volatile uint32_t *const mi_mask = (void *)0xA430000C;
 static volatile uint32_t *const sp_dmem = (void *)0xA4000000;

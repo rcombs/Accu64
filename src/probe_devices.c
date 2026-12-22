@@ -5,7 +5,7 @@
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile uint32_t *const sp = (void *)0xa4040000u;

@@ -4,7 +4,7 @@
 
 #include "../tests/workload_irq_phase/layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <stdint.h>
 

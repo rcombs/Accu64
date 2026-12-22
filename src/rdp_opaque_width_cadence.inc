@@ -3,7 +3,7 @@
 #include "probe_timing.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #ifdef OPAQUE_WORD_ALIGNMENT
 enum { EXTRA_WORDS = 7, ALIGNMENT_ARMS = 4, ALIGNMENT_VISITS = 8 };

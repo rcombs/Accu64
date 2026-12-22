@@ -1,6 +1,6 @@
 #include "rdp_test.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     QUEUE_WRAP_START = 0xfffff8, QUEUE_LOW_LIST = 0x40, QUEUE_LOW_END = 0x340,

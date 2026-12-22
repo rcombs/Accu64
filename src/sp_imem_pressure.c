@@ -9,7 +9,7 @@
 #include "sp_row_width_layout.h"
 #include "sp_imem_pressure_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <string.h>
 

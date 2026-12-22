@@ -6,7 +6,7 @@
 #include "sp_mode_read_layout.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = 2504, MAGIC = 0x4d524431, /* MRD1 */

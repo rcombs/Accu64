@@ -1,7 +1,7 @@
 #include "sp_io_full.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum {

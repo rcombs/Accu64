@@ -8,7 +8,7 @@
 #include "rdram_fixtures.h"
 
 #include "../tests/dcache_hit_vi/layout.h"
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <stdint.h>
 

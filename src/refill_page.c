@@ -7,7 +7,7 @@
 #include "probe_capture.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum { LINES = 64, LINE_BYTES = 16, PAGE_BYTES = 2048, VISITS = 8, PRIME_OFFSET = 2 * PAGE_BYTES };

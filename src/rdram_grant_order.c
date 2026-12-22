@@ -5,7 +5,7 @@
 #include "rdram_grant_order.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #define GRANT_CODE __attribute__((noinline, section(".text.accu64.after_scopes.final.3.rdram_grant_order")))
 #define FIRST_CODE __attribute__((noinline, section(".text.accu64.after_scopes.final.4.rdram_first_grant")))

@@ -12,7 +12,7 @@
 #include "probe_devices.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <inttypes.h>
 
 enum {

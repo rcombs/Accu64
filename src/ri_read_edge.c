@@ -7,7 +7,7 @@
 #include "ri_read_edge_layout.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

@@ -3,7 +3,7 @@
 #include "rdram_fixtures.h"
 
 #include "../tests/dcache_zero_vi/layout.h"
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

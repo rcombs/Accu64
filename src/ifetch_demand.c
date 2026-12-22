@@ -3,7 +3,7 @@
 #include "rdp_vi.h"
 #include "refresh.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum { SLOTS = 8, REPEATS = 8, LINE_BYTES = 32, ICACHE_BYTES = 16384 };

@@ -6,7 +6,7 @@
 #include "refresh.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #define MIX_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.33.cop1_mixed")))

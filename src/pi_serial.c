@@ -13,7 +13,7 @@
 #include "pi_serial_observer_layout.h"
 #include "fault.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     MAGIC = 0x50495331, REPEATS = 3, ALIGNMENTS = 3, VIDEO_MODES = 2, OBSERVERS = 2,

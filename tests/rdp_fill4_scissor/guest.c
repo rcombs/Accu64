@@ -1,4 +1,4 @@
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 #include "../../src/probe_capture.h"
 #include "../../src/rdp_test.h"

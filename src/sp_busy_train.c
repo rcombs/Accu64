@@ -6,7 +6,7 @@
 #include "sp_busy_train_layout.h"
 #include "sp_parcel_refill_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

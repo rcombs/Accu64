@@ -7,7 +7,7 @@
 #include "refresh.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     DMT_ID = 2423, DMT_MAGIC = 0x444d5431, /* DMT1 */

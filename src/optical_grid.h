@@ -1,7 +1,7 @@
 #ifndef ACCU64_OPTICAL_GRID_H
 #define ACCU64_OPTICAL_GRID_H
 
-#include <libdragon.h>
+#include <rdk.h>
 #include "report.h"
 
 unsigned accu_grid_packet_size(const uint8_t packet[ACCU_PACKET_MAX]);

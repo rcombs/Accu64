@@ -4,7 +4,7 @@
 #include "joybus_short_reply_layout.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

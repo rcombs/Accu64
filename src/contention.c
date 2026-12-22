@@ -7,7 +7,7 @@
 #include "scratch_code.h"
 
 #include <limits.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { DP = 1, AI = 2, SP = 4, PI = 8, SI = 16 };
 enum { SP_BYTES = 128 * 1024, PI_BYTES = 32 * 1024, GPU_WORDS = 512 * 512 / 2 };

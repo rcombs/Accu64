@@ -6,7 +6,7 @@
 #include "rdp_vi.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 #define FOOTPRINT_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.3.raster_footprint")))

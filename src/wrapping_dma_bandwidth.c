@@ -8,7 +8,7 @@
 #include "rdram_fixtures.h"
 
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { QUIET, VI_ONLY, RDP_ONLY, RDP_ORIGINAL_CPU, BW_CONTEXTS };
 enum { PARKED_DMA, READ_DMA, READ_IDLE, ARMS, REPEATS = 4, PHASE = 192 };

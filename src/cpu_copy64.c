@@ -5,7 +5,7 @@
 #include "rdp_vi.h"
 
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     SRC = 0x500000, DST = 0x502a00,

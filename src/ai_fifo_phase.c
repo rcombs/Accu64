@@ -8,7 +8,7 @@
 #include "scratch_code.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum {

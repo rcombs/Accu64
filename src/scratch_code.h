@@ -1,7 +1,7 @@
 #ifndef ACCU64_SCRATCH_CODE_H
 #define ACCU64_SCRATCH_CODE_H
 
-#include <libdragon.h>
+#include <rdk.h>
 
 /* Install an instruction image at its cached, word-aligned scratch entry.
  * The image owns the full destination span and must be safe to run there. */

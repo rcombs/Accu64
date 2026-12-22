@@ -5,7 +5,7 @@
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 #define IC_INDEX_ID ACCU_ICACHE_INDEX_TIMING

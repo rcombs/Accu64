@@ -9,7 +9,7 @@
 #include "sp_short_packet_layout.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

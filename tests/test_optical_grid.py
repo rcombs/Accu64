@@ -56,7 +56,7 @@ class PackedGridTests(unittest.TestCase):
         work = TemporaryDirectory()
         cls.addClassCleanup(work.cleanup)
         directory = Path(work.name)
-        (directory / "libdragon.h").write_text(GRAPHICS_STUB)
+        (directory / "rdk.h").write_text(GRAPHICS_STUB)
         cls.libraries = []
         for purple in (0, 1):
             library = directory / f"grid-{purple}.so"

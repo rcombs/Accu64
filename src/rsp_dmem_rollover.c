@@ -3,7 +3,7 @@
 #include "rdp_startup.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 static volatile uint32_t *const vi = (void *)0xa4400000;

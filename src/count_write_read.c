@@ -7,7 +7,7 @@
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = ACCU_COUNT_WRITE_READ, MAGIC = 0x43575231, VISITS = 12,

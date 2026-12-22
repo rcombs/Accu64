@@ -3,7 +3,7 @@
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 /* The authored geometry and command setup come from the standalone

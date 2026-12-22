@@ -7,7 +7,7 @@
 #include "rdp_mapped_prefix.h"
 #include "rdp_test.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = ACCU_RDP_POSTED_PHASE, MAGIC = 0x50535731, SOURCE = 0x520000,

@@ -7,7 +7,7 @@
 #include "scratch_code.h"
 #include "rsp_wide_imem.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     MAGIC = 0x57494d31, /* WIM1 */

@@ -18,7 +18,7 @@
 #include "device_overlap.h"
 
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 void accu_memory_map_progress(unsigned id, uint32_t address)
 {

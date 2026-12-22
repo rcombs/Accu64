@@ -3,7 +3,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum { VISITS = 4, MODES = 2, INDEX_PERIOD = 8192, LINE_BYTES = 16, DMA_LOCAL = 0x6c0 };

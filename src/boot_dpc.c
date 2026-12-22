@@ -2,7 +2,7 @@
 #include "rdp_test.h"
 #include "boot_dpc_packet.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 static volatile uint32_t *const imem = (void *)0xa4001000;
 static volatile uint32_t *const pc = (void *)0xa4080000;

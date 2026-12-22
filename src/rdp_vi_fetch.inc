@@ -4,7 +4,7 @@
 #include "rdram_fixtures.h"
 #include "rdp_retained_z_geometry.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum {

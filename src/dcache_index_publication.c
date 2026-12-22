@@ -6,7 +6,7 @@
 #include "rdp_startup.h"
 #include "rdp_vi.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #define INDEX_SPACING_FIXTURE_ATTR __attribute__((section(".text.accu64.after_timing.index_publication_fixture")))

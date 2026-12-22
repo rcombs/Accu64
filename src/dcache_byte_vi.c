@@ -4,7 +4,7 @@
 
 #include "../tests/dcache_byte_vi/layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

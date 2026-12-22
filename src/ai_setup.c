@@ -5,7 +5,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
 enum { AI_IDLE, AI_REJECTED, AI_TIMED_OUT, AI_DRAINED };

@@ -8,7 +8,7 @@
 #include "scratch_code.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { ID = 2430, MAGIC = 0x4f4d5331, /* OMS1 */ VISITS = 2, MODES = 2 };
 enum { MIXED, NONMONOTONE_SW, CONTIGUOUS_SW, FORMS };

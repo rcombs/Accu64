@@ -3,7 +3,7 @@
 #include "refresh.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     LINE_BYTES = 16, CACHE_BYTES = LINE_BYTES * DCACHE_INDICES,

@@ -9,7 +9,7 @@
 #include "rdram_fixtures.h"
 
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     PACED_WIDTH = 320, PACED_HEIGHT = 240, PACED_FILL_COUNT = 8,

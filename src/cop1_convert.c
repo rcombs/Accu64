@@ -1,6 +1,6 @@
 #include "cop1_convert.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { BOUNDS_ID = 16, NONFINITE_ID, INEXACT_ID };
 enum {

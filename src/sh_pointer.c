@@ -7,7 +7,7 @@
 #include "sh_pointer_layout.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     SHP_ID = 1577, SHP_MAGIC = 0x53485031, /* SHP1 */

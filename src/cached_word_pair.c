@@ -2,7 +2,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { VISITS = 4, SPACING = 2, WORDS = 16, VI_REGS = 14, VI_CONTROL = 0x13016 };
 #define ARENA 0x801a7480u

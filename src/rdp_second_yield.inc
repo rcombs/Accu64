@@ -10,7 +10,7 @@
 
 #include "../tests/rdp_second_yield/producer.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum {

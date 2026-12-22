@@ -2,7 +2,7 @@
 #include "rdram_fixtures.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = 2405, MAGIC = 0x524c5231, /* RLR1 */

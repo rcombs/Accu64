@@ -8,7 +8,7 @@
 #include "scratch_code.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum { ID = 2512, MAGIC = 0x55545031, FULL = 1, VISITS = 2, LEADS = 2, BANK = 0x10000, REFRESH = 0x20000 };

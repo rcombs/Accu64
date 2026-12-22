@@ -7,7 +7,7 @@
 #include "rdram_fixtures.h"
 #include "rdram_mode_manual_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = ACCU_RDRAM_MODE_MANUAL, MAGIC = 0x524d4d32, SLOT = 2,

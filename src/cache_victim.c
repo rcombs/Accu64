@@ -6,7 +6,7 @@
 #include "memory_map.h"
 #include "rdp_vi.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 static volatile uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const mi = (void *)0xa4300008u;

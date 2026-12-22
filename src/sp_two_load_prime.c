@@ -8,7 +8,7 @@
 #include "sp_parcel_refill_layout.h"
 #include "sp_two_load_prime_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <string.h>
 

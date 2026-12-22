@@ -8,7 +8,7 @@
 #include "scratch_code.h"
 #include "sp_row_width_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <string.h>
 

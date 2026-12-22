@@ -6,7 +6,7 @@
 
 #include <inttypes.h>
 #include <limits.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     HOT,

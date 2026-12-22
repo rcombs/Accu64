@@ -6,7 +6,7 @@
 #include "rsp_vector_issue.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #define RVI_TEXT(name) __attribute__((noinline, section(".text.accu64.after_scopes.final.3.rsp_vector_issue." #name)))
 #define RVI_DATA __attribute__((section(".rodata.accu64.after_scopes.final.3.rsp_vector_issue")))

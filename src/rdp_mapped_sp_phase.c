@@ -10,7 +10,7 @@
 #include "rdp_vi.h"
 #include "rdram_grant_order.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum {

@@ -6,7 +6,7 @@
 #include "refresh_hw.h"
 
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     LINE = 16, CACHE_BYTES = 8192, DISTANT = 65536,

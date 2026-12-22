@@ -5,7 +5,7 @@
 #include "memory_map.h"
 #include "rdp_vi.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #include "dcache_index_spacing_fixture.inc"

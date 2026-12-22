@@ -12,7 +12,7 @@
 #include "rdram_fixtures.h"
 
 #include <cop0.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 #include "../tests/rsp_wrapped_cursor/layout.h"

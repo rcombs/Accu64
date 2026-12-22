@@ -1,6 +1,6 @@
 #include "badvaddr.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { SEED, BREAK, WATCH, STAGES };
 enum {

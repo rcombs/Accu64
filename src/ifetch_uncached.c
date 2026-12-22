@@ -14,7 +14,7 @@
 #include "../tests/ifetch_uncached/layout.h"
 
 #include <exception.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {
