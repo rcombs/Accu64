@@ -5733,3 +5733,64 @@ The addressed request revision is
 The ROMs, raw packets, native component receipts, and signed comparisons
 are in
 `Accu64Validation/runs/c46176cc61b51882228ceca3aec3c856748f5ea474988c8931cd261446e8dba0/`.
+
+## UCP1 two uncached setup reads
+
+[UCP1 (#2520)](../cpu.md#two-uncached-setup-reads-before-one-cached-load)
+keeps the isolated #781 scratch PCs, Count prefix and measured LW
+body. The raw packets contain first-only and two-load preparations
+followed by that body. Each matched pair starts at the same
+programmed Count residue. The warmed direct path preserves the
+original three-slot gap. The observed visits verify both source
+words and the demand tag. The dirty arm also verifies writeback.
+
+| Cache preparation | First LW | Same-page pair | Other-page pair | Following body after each primer |
+| --- | ---: | ---: | ---: | --- |
+| Invalid line | 40 | 73 | 81 | 52–53 / 52–53 / 59–60 |
+| Hot line | 33 | 66 | 73 | 19 / 19 / 19 |
+| Dirty victim | 40 | 73 | 81 | 52–53 / 52–53 / 59–60 |
+
+The table uses CPU clocks. It subtracts the fixed scaffold from the
+primer interval. Replacing the NOP with the same-page load adds
+32 clocks to the observed opening. Removing the fixed slots yields
+a 33-clock setup increment. For invalid and dirty cases, moving the second
+load to the other page adds eight clocks before the Count prefix and
+seven or eight to the following body. The hot case adds seven
+before the prefix with zero change to the body. The cold first-only
+and same-page body differ by at most one clock in matched visits.
+The unchanged original branch returns 60 cold and 19 hot clocks.
+Across the six launch phases in order, the invalid and dirty
+first-only and same-page bodies take 53, 52, 52, 53, 52, and 52
+clocks. The other-page body takes 60, 59, 60, 60, 59, and 60.
+Both boots reproduce every phase entry.
+
+The request's ares executable
+`c9764ce9c9e0f649f84d58240f1ac62d07baa8cbc6fae9daee2a024b1a0fe2ed`
+completes both exact-ROM runs with all functional guards. With the
+default options it gives a 0-clock setup contrast for other-page
+minus same-page. Enabling only `N64_TRIAL_CPU_READ_TURN=1`
+restores +8 clocks for the invalid and dirty cases and +7 for the
+hot case. Its cold same-page and other-page primers remain one
+clock early and the unmodified cold control takes 59 clocks.
+Both options give 66 clocks in every dirty body. Hardware gives
+52–53 or 59–60 depending on the primer. The CPU stamps resolve
+the launch shift and measured body. Individual RDRAM grant edges
+remain open.
+
+Two independent direct SummerCart64 NTSC cold boots passed 260/260
+visits each. Each boot supplies 28 comparisons per primer pair and
+cache state across both visit orders, both opening phases and seven
+gap lengths. The 116-visit compact Default row passed in
+164.443 ms from USB dispatch to test end.
+Unchanged #781 and #716 passed with 60 and 5,394 CPU clocks.
+The host suite ran 194 checks with ten optional skips.
+
+The argument-1 ROM SHA-256 is
+`f78d5d330e040202cfa6811abc290eb2de40338d391df3c92a228672181e260e` and
+argument 2 is `1aa8f94d6d9d13053a2e82cc437f78494c7ca808ce49b8500095652a9ff166d3`.
+The raw packets are `1dca1f468a362b718fa111f3d9c331773e0f368f10d323544a167f91a377403d`
+and `0d3305cea0667b510f1ce977adf472b3e7d667ded4c3a5e6a0d8b6a67d8b1f98`.
+The addressed request SHA-256 is
+`7ad9a7ebd780f5f42eecb250121c0eb224a64f57bf9c250659b2a3d83adc14ee`.
+The ROMs, decoder, raw packets, and native receipts are preserved in
+`Accu64Validation/runs/f78d5d330e040202cfa6811abc290eb2de40338d391df3c92a228672181e260e/`.
