@@ -219,6 +219,7 @@ static BVR_TEXT void bvr_visit(volatile uint32_t *source, struct bvr_row *r, con
     const unsigned offer_word = refill_program_offer - refill_program;
     *t = (struct trial){0};
     imem[offer_word] = mode & RUN_DMA ? refill_program_offer[0] : 0;
+    const uint32_t timeout = observation_timeout();
     prepare(source, mode, t);
 
     dmem[0] = PhysicalAddr(source);
@@ -238,7 +239,7 @@ static BVR_TEXT void bvr_visit(volatile uint32_t *source, struct bvr_row *r, con
         r->flags = BVR_BAD_PHASE;
         return;
     }
-    if (!observe(t)) {
+    if (!observe(t, timeout)) {
         r->flags = BVR_BAD_SP;
         return;
     }
@@ -256,6 +257,9 @@ static BVR_TEXT void bvr_visit(volatile uint32_t *source, struct bvr_row *r, con
     fence();
     t->ack_mi = *mi;
     t->ack.hi = TICKS_READ();
+    /* The six CPU loads replace the prepared tags with demand tags.
+     * The SP-only control must leave all six victim lines resident.
+     * Keep trace traffic uncached through this last tag read. */
     for (unsigned i = 0; i < STAGES; ++i) {
         const unsigned index = i * LINE / 4;
         r->after_tag[i] = single_tag(target + index);

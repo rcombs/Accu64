@@ -205,7 +205,18 @@ static void prepare(volatile uint32_t *source, unsigned mode, volatile struct tr
 }
 #endif
 
-static bool observe(volatile struct trial *row)
+/* TICKS_FROM_MS reads the SDK console type. Its cache line can evict a
+ * prepared victim or a freshly loaded demand before BVR1 reads the tags.
+ * Materialize the timeout before prepare() and carry only the scalar
+ * through the launch, even when MI.SP is already set on the first poll. */
+static inline uint32_t observation_timeout(void)
+{
+    uint32_t ticks = TICKS_FROM_MS(25);
+    __asm__ volatile("" : "+r"(ticks) :: "memory");
+    return ticks;
+}
+
+static bool observe(volatile struct trial *row, uint32_t timeout)
 {
     uint32_t issue_below = row->cpu.release.lo;
     uint32_t drain_below = issue_below, irq_below = issue_below;
@@ -239,7 +250,7 @@ static bool observe(volatile struct trial *row)
             return true;
         }
         irq_below = lo;
-    } while (TICKS_READ() - row->cpu.release.lo < TICKS_FROM_MS(25));
+    } while (TICKS_READ() - row->cpu.release.lo < timeout);
     return false;
 }
 
@@ -251,6 +262,7 @@ static void run_trial(volatile uint32_t *source, volatile struct trial *row)
     const unsigned offer_word = refill_program_offer - refill_program;
     imem[offer_word] = mode & RUN_DMA ? refill_program_offer[0] : 0;
 #endif
+    const uint32_t timeout = observation_timeout();
     prepare(source, mode, row);
     dmem[0] = PhysicalAddr(source);
 #ifdef ACCU64_REFILL_VICTIMS
@@ -280,7 +292,7 @@ static void run_trial(volatile uint32_t *source, volatile struct trial *row)
 #endif
         stage_refill_evictions(source + offset / 4, &row->cpu);
 #endif
-    if (!observe(row)) {
+    if (!observe(row, timeout)) {
         row->errors = 2;
         return;
     }
