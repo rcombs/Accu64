@@ -279,12 +279,17 @@ static void capture(struct accu_result *result)
 }
 
 #include "hit_writeback_prior_page.inc"
+#include "hit_writeback_fetch.inc"
 
 static void run(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
     if (profile == HWP_SCOPE) {
         hwp_run(result);
+        return;
+    }
+    if (profile == HWF_SCOPE) {
+        hwf_run(result, true);
         return;
     }
     if (get_tv_type() != TV_NTSC) {
@@ -347,6 +352,7 @@ static void run(struct accu_result *result)
 static const struct accu_parameter_range ranges[] = {
     {FULL, FULL, 1, "Full hit-cache cadence"},
     {HWP_SCOPE, HWP_SCOPE, 1, "Prior-page writeback and read timing"},
+    {HWF_SCOPE, HWF_SCOPE, 1, "Hit writeback and sequential I-cache refill"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_hcm_meta = {.parameters = &parameters};
@@ -354,5 +360,7 @@ const struct accu_test_meta accu_hcm_meta = {.parameters = &parameters};
 ACCU_TEST_TABLE(accu_hit_cache_maintenance_tests) = {
     {ID, "cpu.hit-cache-maintenance-cadence", run,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_hcm_meta},
+    {HWF_ID, "cpu.hit-writeback-sequential-refill (CPU clocks)", hwf_compact,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
