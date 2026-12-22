@@ -40,6 +40,7 @@ timing detail packets matched the corresponding USB reports.
 | RDP coordinates and filtering | [Shifts, clamp/mask/mirror, three-point and midpoint sampling](qualification/rdp-texture-coordinates.md) |
 | RDP texture cycles | [Raw mux, pipeline pixels, mip levels, detail/sharpen and LOD fractions](qualification/rdp-texture-cycles.md) |
 | RDP combiner precision | [Rounding, nine-bit expansion and RGB/alpha intermediates](qualification/rdp-combiner-precision.md) |
+| RDP programmable inputs | [Primitive fractions, conversion/key constants and exact native key alpha](qualification/rdp-combiner-inputs.md) |
 | PI code publication | [Warm-cache DMA and suite-list storage controls](qualification/pi-instruction-publication.md) |
 | Measurement containment | [Self-contained graphics wrap image and original timing limits](qualification/graphics-wrap-image.md) |
 | USB screenshots | [Warm-summary fix and branch launch preparation](qualification/warm-summary.md), [original command timing controls](qualification/usb-screenshot-timing.md) |
