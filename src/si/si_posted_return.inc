@@ -65,6 +65,8 @@ static void si_posted_scope_profiles(struct accu_result *result)
     const uint32_t scope = accu_test_argument();
     if (scope == ACCU_SI_IDLE_READ_SCOPE)
         si_idle_read_scope(result);
+    else if (scope == SIC_SCOPE)
+        sic_run(result, true);
     else if (scope == ACCU_SI_POSTED_RETURN_SCOPE)
         si_posted_return(result);
     else

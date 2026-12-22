@@ -10,6 +10,7 @@
 #include "si_posted_read.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+#include "refresh.h"
 #include "scratch_code.h"
 
 #include <rdk.h>
@@ -28,6 +29,7 @@ enum {
     RESET_SETTLE_COUNT = 131072,
     POLL_LIMIT = 65536,
 };
+enum { SIC_ID = 2529, SIC_SCOPE = 28 };
 
 static volatile uint32_t *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
@@ -1914,6 +1916,7 @@ static void short_timing_batch(struct accu_result *r) { controller_timing(r, ALL
 static void short23_timing_batch(struct accu_result *r) { controller_timing(r, ALL_PORTS, SHORT23_TIMING_ID + PORTS, JOYBUS_READ); }
 
 static void si_completion_owner(struct accu_result *);
+static void sic_compact(struct accu_result *);
 static void si_reset_one_scope(struct accu_result *);
 static void si_reset_four_profile(struct accu_result *);
 
@@ -1949,6 +1952,7 @@ static const struct accu_parameters parameters_558 = {
 static const struct accu_parameter_range ranges_559[] = {
     {0x4, 0x14, 4, "Scope"},
     {ACCU_SI_IDLE_READ_SCOPE, ACCU_SI_IDLE_READ_SCOPE, 1, "Settled direct PIF reads"},
+    {SIC_SCOPE, SIC_SCOPE, 1, "Idle SI and PIF word timing in CPU clocks"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2051,6 +2055,7 @@ ACCU_TEST_TABLE(accu_si_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2517},
     {SWW_ID, "si.write.source-read-window", sww_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2523},
+    {SIC_ID, "si.idle-register-return (CPU clocks)", sic_compact, .flags = ACCU_TEST_QUIET},
     {0},
 };
 
@@ -2222,6 +2227,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
 #include "si_posted_control.inc"
 #include "si_posted_phase.inc"
 #include "si_idle_read.inc"
+#include "si_word_clock.inc"
 #include "si_posted_return.inc"
 #include "si_startup.inc"
 #include "si_eeprom_irq.inc"
