@@ -39,6 +39,10 @@ class AlphaCoverageReferences(unittest.TestCase):
         self.assertEqual(pixel['expected0'],0xd52595e0)
         normal=numeric_groups()[-2][1][0]
         self.assertEqual(normal['expected0'],0x3f20bf20)
+        # A zero numerator does not make the hardware divider exact at an
+        # arbitrary denominator. Keep coverage controls on a known divisor.
+        with self.assertRaises(AssertionError):
+            vector(2,0,shape=ONE,som=modes(force=False))
 
     def test_source_domains_and_constant_command_capacity(self):
         a=coverage_groups();b=numeric_groups()
