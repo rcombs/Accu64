@@ -825,10 +825,11 @@ completion and RDP clock advance can be compared independently.
 [VR4300 User’s Manual, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [SGI RSP Programmer’s Guide, STATUS and CLOCK](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=90)
 
-VI is stopped after an empty field and the SP stays halted. A priming
-FullSync leaves the DP drained. After instruction prefill and the CPU
-store drain, each idle visit brackets one RI refresh-bank edge and
-waits at least 4,096 Count so the read opens away from the transition.
+VI is stopped after an empty field and the SP stays halted. The guarded
+entry FullSync drains the DP and clears its counters. After instruction
+prefill and the CPU store drain, each idle visit brackets one RI
+refresh-bank edge and waits at least 4,096 Count so the read opens away
+from the transition.
 The DRP2 packet records the observed edge and the actual ensuing age.
 The [independent RI period test](cpu.md#ri-refresh-bank-period-with-scanout-off)
 measures the edge cadence separately.
@@ -860,8 +861,8 @@ same destination. Both arms copy and check the loaded word later.
 A register-only sham uses the same timing instructions and both
 consumer placements.
 
-After a priming FullSync the DP stays drained. The SP is halted, the
-other DMA engines stay idle, and VI crosses an empty vertical window
+The DP stays drained after the guarded entry FullSync. The SP is halted,
+the other DMA engines stay idle, and VI crosses an empty vertical window
 before scanout stops. The sampler fills its I-cache lines, waits
 512 Count past an observed RI BANK edge, and reads one disjoint
 word in the same 2 KiB page as the RAM target for every launch.
@@ -876,6 +877,22 @@ Each order grades the anchored absolute timings, the cost of the
 immediate consumer, and the RAM-minus-END interval.
 The RAW packet retains the absolute Count triplets, opening and
 closing halves, and the CPU residue before any phase adjustment.
+On two original-console cold boots, the six-slot STATUS and CLOCK
+read-latency patterns stayed at 28/27/27/28/27/27 CPU clocks after a
+counter clear, a FullSync and clear, and an empty END wake followed by
+FullSync and clear. The FullSync and clear took 8.79–10.45 µs in the
+probe. A CLOCK-only read immediately after a counter clear returned
+9–10 ticks. The counter advances with the free-running RCP clock while
+the graphics clock is gated.
+
+With deliberate shifts of CPU Count, the six STATUS reads found all
+three rotations. The probe then chose the even Count half in the
+28-clock residue. Independent CLOCK reads took 28 clocks at that
+opening and 27 at the next opening in every trial. Calibration took
+0.253–0.419 ms with the refresh dwell. A timing fixture can acquire this
+reference after its own setup and use the selected opening at the
+measured instruction.
+
 The half-Count reconstruction and the immediate consumer follow the
 Count and load-interlock definitions in the VR4300 manual.
 [Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
@@ -8623,11 +8640,12 @@ bits for each address before any measured visit. Color, depth,
 and visible 320-wide scanout stay at `0x508000`, `0x730000`,
 and `0x560000`. SP stays halted.
 
-Before each CRP2 visit, the fixture stops scanout, observes a rising RI
-BANK edge and re-enables VI 512 Count later. Automatic refresh stays
-enabled. Version 2 packets retain the rising edge's closing stamp, the
-re-enable stamp and the first subsequent BANK edge. The measured launch
-still follows the VI line-192 anchor.
+Before each CRP2 visit, the fixture stops scanout and checks for refresh
+row group 4 on all four addressed devices during the low RI BANK phase.
+It observes the following rising edge and re-enables VI 512 Count later.
+Automatic refresh stays enabled. Version 2 packets retain the rising
+edge's closing stamp, the re-enable stamp and the first subsequent BANK
+edge. The measured launch follows the VI line-192 anchor.
 
 The sampler reuses DFC1's fixed layout and counts 1,024 loads
 at a 48-Count cadence. Each run warms the same call target,

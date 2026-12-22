@@ -274,6 +274,22 @@ checks a full millisecond of idle status and preserves a pending AI
 interrupt. #2438 and the PI delivery service train use this preparation
 with the runner's Joybus drain.
 
+On an idle bus, the runner submits a one-command FullSync from a fixed
+RDRAM address. It checks that the cursor reached the end and that command
+fetch, TMEM, the pipe and the graphics clock are idle. It acknowledges
+its own DP interrupt, clears all four DPC counters, and restores the DPC
+control bits and DP interrupt mask. Active DPC work and pending DP
+interrupts bypass this preparation. The boot TMEM snapshot uses
+`ACCU_TEST_PRESERVE_RDP_ENTRY` to acquire its boot state directly.
+The trampoline acquires refresh phase after the RDP preparation.
+
+`ACCU_TEST_RCP_PHASE_ENTRY` uses the Joybus drain and requires the settled
+RDP prelude and enabled refresh. Six warmed DPC_STATUS reads find the
+28-clock residue. After the cache sweep, row priming and RI gate, the
+trampoline issues the test call at that residue on the even Count half.
+#2429 and #2482 request this phase and reacquire their references ahead
+of their own timed accesses.
+
 The shared RSP claim starts a halted, DMA-idle RSP with its signal,
 single-step and interrupt-on-break bits clear. Cleanup restores the
 captured settings. The claim checks for a pending SP interrupt and
