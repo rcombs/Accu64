@@ -1511,6 +1511,7 @@
     {"id": 2527, "name": "vi.dirty-stream-first-passing-line (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2528, "name": "vi.posted-before-redirected-refill (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2529, "name": "si.idle-register-return (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2530, "name": "cpu.precursor-before-posted-refill (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2530, "name": "cpu.precursor-before-posted-refill (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2532, "name": "ri.bank-phase-across-refresh-enable", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

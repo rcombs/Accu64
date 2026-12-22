@@ -1647,3 +1647,4 @@ ID | Test | Run | Registration
 2528 | vi.posted-before-redirected-refill (CPU clocks) | [`vi_posted_redirect`](../src/vi/vi_posted_ifetch.inc#L459) → [`vif_run`](../src/vi/vi_posted_ifetch.inc#L384) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L467)
 2529 | si.idle-register-return (CPU clocks) | [`sic_compact`](../src/si/si_word_clock.inc#L290) → [`sic_run`](../src/si/si_word_clock.inc#L212) | [`si.c`](../src/si/si.c#L2058)
 2530 | cpu.precursor-before-posted-refill (CPU clocks) | [`test`](../src/icache/posted_refill_history.c#L303) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L402)
+2532 | ri.bank-phase-across-refresh-enable | [`ri_refresh_gate`](../src/rdram/ri_refresh_gate.c#L176) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
