@@ -1023,6 +1023,49 @@ sample. The Cause-only arm supplies the matched control for that MMIO
 traffic.
 [Console qualification](qualification/rsp-dma.md#fixed-address-sp-dma-row-geometry)
 
+### Incoming row restarts and RDRAM page turns
+
+Test #2534 starts one RSP-issued read at a time. A resident RSP program
+offers 33 or 97 rows of either 8 or 16 bytes, waits on its own BUSY
+register and executes BREAK. The source starts at the same 2 KiB
+boundary in expansion RDRAM. The destination has the same in-bank
+offset in DMEM and IMEM, away from the RSP program and its data.
+Rows are packed, spaced by 1,080 bytes, or spaced by 2,048 bytes.
+Those layouts change pages 0, 16 or 32 times for 33 rows and 0, 50 or
+96 times for 97 rows. Neither width crosses a page within a row.
+
+The fixture crosses an empty NTSC field before stopping VI. It
+completes the same eight-byte primer before every visit. The CPU
+observes a rising RI BANK edge, waits the selected age, reads the
+primer page once, and releases the RSP from cached scratch code.
+Refresh stays enabled. A Cause-only visit measures the time to the
+SP interrupt. A matched visit adds up to five bracketed reads of
+`SP_DRAM_ADDR`. The interval ends before the next refresh
+opportunity, and RI is sampled again after SP is idle. A control
+replaces the RSP length write with NOP and verifies the primer
+cursors remain published.
+
+The ROM checks each visit's timing, BUSY and FULL, terminal Cause
+and MI acknowledgment, both LEN aliases, final cursors, payload,
+and guards. It compares the time for 64 additional rows, the
+cost of spacing the rows across pages, and the effects of changing
+local bank, width, or CPU observer. The reference for this fixture
+is 9 Count ticks per packed row plus 15 master clocks per changed
+page, with a separate launch-to-notification allowance. The RSP
+poll count is recorded as a local observation. It can change with
+the bank or width while the transfer completion time stays close.
+
+Default measures both visit orders. Parameter `1` sweeps both
+refresh ages and all six CPU launch phases.
+
+```sh
+# USB commands on accu64.z64: RUN 2534 1, then RAW 2534
+python3 tools/check_sp_row_cadence.py raw.bin
+python3 tools/check_sp_row_cadence.py mailbox.bin --check
+```
+
+[Console qualification](qualification/rsp-dma.md#src1-incoming-row-cadence)
+
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
 ID 1429 starts the same 2 KiB aligned
