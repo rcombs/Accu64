@@ -1283,6 +1283,11 @@ ID | Test | Run | Registration
 1667 | cache.byte-offset-selection | [`byte_offsets`](../src/dcache/cache_functional_ops.c#L289) → [`test`](../src/dcache/cache_functional_ops.c#L260) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L300)
 1668 | cache.operation-issue-cost (CPU clocks) | [`throughput`](../src/dcache/cache_operation_costs.c#L153) → [`test`](../src/dcache/cache_operation_costs.c#L102) | [`cache_operation_costs.c`](../src/dcache/cache_operation_costs.c#L156)
 1669 | cache.index-tag-use-cost (CPU clocks) | [`tag_consumer`](../src/dcache/cache_operation_costs.c#L154) → [`test`](../src/dcache/cache_operation_costs.c#L102) | [`cache_operation_costs.c`](../src/dcache/cache_operation_costs.c#L157)
+1670 | cpu.immediate.arithmetic-matrix | [`arithmetic`](../src/cpu/integer_operand_matrices.c#L90) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L103)
+1671 | cpu.immediate.logical-matrix | [`logical`](../src/cpu/integer_operand_matrices.c#L91) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L104)
+1672 | cpu.shift.fixed-word-matrix | [`word_shifts`](../src/cpu/integer_operand_matrices.c#L92) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L105)
+1673 | cpu.shift.fixed-double-matrix | [`double_shifts`](../src/cpu/integer_operand_matrices.c#L93) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L106)
+1674 | cpu.shift.fixed-upper-matrix | [`upper_shifts`](../src/cpu/integer_operand_matrices.c#L94) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L107)
 
 ## 1700–1799
 
