@@ -14,7 +14,8 @@ tlb_probe_timing_image:
     nop
     .endr
     mfc0  $v0,$0
-    .rept 3
+    mfc0  $t7,$9
+    .rept 2
     nop
     .endr
     mfc0  $t1,$9
@@ -33,7 +34,19 @@ tlb_probe_timing_image:
      mfc0 $t9,$9
     .org tlb_probe_timing_image+0x80
 .Lclose:
+    /* All three closing reads are within the first beat of this line.
+       The second beat can still be arriving on a cold return. */
     mfc0  $a3,$9
+    mfc0  $a1,$9
+    mfc0  $t4,$9
+    .rept 6
+    nop
+    .endr
+    sw    $t5,36($a0)
+    sw    $t6,40($a0)
+    sw    $t7,44($a0)
+    sw    $a1,48($a0)
+    sw    $t4,52($a0)
     mfc0  $v1,$28
     mfc0  $t4,$29
     nop
@@ -60,7 +73,7 @@ tlb_probe_timing_image:
 
     /* A2 is the fixed copied base. A1 is the residency mask, not a
        choice of branch path. Only the TLBP result controls that branch. */
-    .org tlb_probe_timing_image+0xe0
+    .org tlb_probe_timing_image+0x120
 tlb_probe_timing_entry:
     move  $t7,$a3
     cache 0x14,0x00($a2)
@@ -92,8 +105,17 @@ tlb_probe_timing_entry:
     move  $t2,$zero
     move  $t3,$zero
     move  $t8,$zero
+    move  $t9,$zero
+    /* Opening triplet, including the branch to the fixed probe line. */
+    .balign 32
+    mfc0  $t5,$9
+    nop
+    nop
+    mfc0  $t6,$9
+    nop
+    nop
     b     .Lprobe
-     move $t9,$zero
+     nop
     .balign 32
 tlb_probe_timing_end:
     .set pop

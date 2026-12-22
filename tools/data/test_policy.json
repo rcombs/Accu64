@@ -1197,7 +1197,7 @@
     {"id": 1707, "name": "tlb.indexed-entry-readback", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1708, "name": "tlb.64-bit-refill-and-address-faults", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1709, "name": "tlb.page-mask-pair-normalization", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 1710, "name": "tlb.probe-branch-return (Count)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 1710, "name": "tlb.probe-branch-return (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1800, "name": "cop1.single.rounding-and-results", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1801, "name": "cop1.double.rounding-and-results", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 1802, "name": "cop1.single.exception-matrix", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

@@ -11,6 +11,7 @@ enum {
 
 struct tlb_clock_sample {
     uint32_t open, branch, fall, jump, close, index, lo0, lo1, fall_tag;
+    uint32_t open_first, open_second, branch_before, close_second, close_third;
 };
 
 struct tlb_clock_row {
@@ -23,9 +24,10 @@ struct tlb_clock_packet {
     struct tlb_clock_row rows[TLB_CLOCK_VISITS * TLB_CLOCK_ARMS];
 };
 
-_Static_assert(sizeof(struct tlb_clock_sample) == 36 &&
+_Static_assert(offsetof(struct tlb_clock_sample, open_first) == 36 &&
+               sizeof(struct tlb_clock_sample) == 56 &&
                offsetof(struct tlb_clock_packet, rows) == 40 &&
-               sizeof(struct tlb_clock_row) == 64, "TPC1 packet layout");
+               sizeof(struct tlb_clock_row) == 84, "TPC1 packet layout");
 _Static_assert(TLB_CLOCK_CODE == ACCU_SCRATCH_BASE + ACCU_cache_probe_arena_OFFSET,
                "TPC1 worker placement");
 
@@ -57,7 +59,7 @@ static void probe_timing(struct accu_result *result)
     }
     const uint32_t started = C0_COUNT();
     struct tlb_clock_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
-    *p = (struct tlb_clock_packet){.tag = 0x54504331, .version = 2, .code = TLB_CLOCK_CODE,
+    *p = (struct tlb_clock_packet){.tag = 0x54504331, .version = 3, .code = TLB_CLOCK_CODE,
                                  .fall_pc = TLB_CLOCK_CODE + TLB_CLOCK_FALL,
                                  .return_pc = TLB_CLOCK_CODE + TLB_CLOCK_RETURN};
     accu_probe_capture(TLB_CLOCK_ID, p, sizeof(*p));
@@ -125,28 +127,53 @@ static void probe_timing(struct accu_result *result)
     semantic_check(&log, 0, 6, p->status & 3, 0);
     semantic_check(&log, 0, 7, p->h_start, 0);
     accu_exact(result, log.failures, 0);
+    if (log.failures)
+        return;
 
-    /* The hot path bounds the CPU scaffold. Score the isolated line fills
-       in each pass with the same CP0 and cache preparation of the other line. */
+    /* The cold line-fill bands include the original Count uncertainty.
+       Translate those limits using each measured endpoint phase. */
     static const uint8_t full[2][4][2] = {
         {{29, 30}, {29, 30}, {8, 8}, {8, 8}},
         {{58, 59}, {36, 37}, {36, 37}, {15, 15}},
     };
     for (unsigned visit = 0; visit < TLB_CLOCK_VISITS; ++visit) {
-        int32_t spans[2][4];
+        int32_t spans[2][4], correction[2][4];
         for (unsigned i = 0; i < TLB_CLOCK_ARMS; ++i) {
             const struct tlb_clock_row *const r = &p->rows[visit * TLB_CLOCK_ARMS + i];
             const struct tlb_clock_sample *const s = &r->sample;
-            const int32_t elapsed = (int32_t)(s->close - s->open);
+            const uint32_t opening = s->open_second - s->open_first;
+            const uint32_t branch_gap = s->branch - s->branch_before;
+            const uint32_t closing = s->close_second - s->close;
+            if (opening < 1 || opening > 2 || s->open - s->open_first != 4 ||
+                branch_gap < 1 || branch_gap > 2 || closing > 1 || s->close_third - s->close != 1) {
+                accu_exact(result, 0x50484153, 0);
+                return;
+            }
+            /* The three-clock read before the branch stamp gives the
+               complement of a forward three-clock delta. The closing
+               triplet gives that same delta as one plus its first step. */
+            const int32_t probe = 2 * (s->branch - s->open) + 3 - branch_gap - opening;
+            const int32_t adjust = 1 + (int32_t)closing - (int32_t)opening;
+            const int32_t elapsed = 2 * (s->close - s->open) + adjust;
             spans[r->hit][r->warm] = elapsed;
-            accu_timing_check(result, (int32_t)(s->branch - s->open), 6, 7);
-            accu_timing_check(result, elapsed, full[r->hit][r->warm][0], full[r->hit][r->warm][1]);
+            correction[r->hit][r->warm] = adjust;
+            accu_timing_check(result, probe, 13, 13);
+            if (r->warm == 3 || (!r->hit && (r->warm & 2))) {
+                const unsigned hot = r->hit ? 30 : 16;
+                accu_timing_check(result, elapsed, hot, hot);
+            } else {
+                accu_timing_check(result, elapsed, 2 * full[r->hit][r->warm][0] + adjust,
+                                  2 * full[r->hit][r->warm][1] + adjust);
+            }
         }
         for (unsigned hit = 0; hit < 2; ++hit)
             for (unsigned warm = 0; warm < 2; ++warm) {
-                accu_timing_check(result, spans[hit][warm] - spans[hit][warm + 2], 21, 23);
+                const int32_t return_adjust = correction[hit][warm] - correction[hit][warm + 2];
+                const int32_t fall_adjust = correction[hit][2 * warm] - correction[hit][2 * warm + 1];
+                accu_timing_check(result, spans[hit][warm] - spans[hit][warm + 2],
+                                  42 + return_adjust, 46 + return_adjust);
                 accu_timing_check(result, spans[hit][2 * warm] - spans[hit][2 * warm + 1],
-                                  hit ? 21 : -1, hit ? 23 : 1);
+                                  (hit ? 42 : -2) + fall_adjust, (hit ? 46 : 2) + fall_adjust);
             }
     }
 }

@@ -18,7 +18,7 @@ TAG_MASK = 0xC00000FFFFFFE000
 HEADER = struct.Struct(">23I")
 ENTRY = struct.Struct(">5I")
 TIMING_HEADER = struct.Struct(">10I")
-TIMING_ROWS = {1: struct.Struct(">14I"), 2: struct.Struct(">16I")}
+TIMING_ROWS = {1: struct.Struct(">14I"), 2: struct.Struct(">16I"), 3: struct.Struct(">21I")}
 
 
 def entry(words):
@@ -80,8 +80,9 @@ def decode_timing(raw):
     for i in range(h[3]):
         w = row.unpack_from(raw, TIMING_HEADER.size + i * row.size)
         visit, hit, warm, ri_before, ri_after = w[:5]
-        opening, branch, fall, jump, close, index, lo0, lo1, tag = w[-9:]
-        edge = w[5:-9]
+        sample_at = 5 if h[1] == 1 else 7
+        opening, branch, fall, jump, close, index, lo0, lo1, tag = w[sample_at:sample_at + 9]
+        edge = w[5:sample_at]
         age = [elapsed(opening, bound) for bound in reversed(edge)] if any(edge) else None
         arm = i % 8 if visit % 2 == 0 else 7 - i % 8
         if (visit, hit, warm) != (i // 8, arm & 1, arm >> 1):
@@ -93,6 +94,18 @@ def decode_timing(raw):
                          probe_count=elapsed(branch, opening), return_count=elapsed(close, branch),
                          full_count=elapsed(close, opening), fall_count=elapsed(fall, branch) if hit else None,
                          final_jump_count=elapsed(close, jump) if hit else None))
+        if h[1] == 3:
+            first, second, before_branch, after_close, last = w[sample_at + 9:]
+            stamps = (first, second, opening, close, after_close, last)
+            gap = elapsed(branch, before_branch)
+            opening_half, closing_half = elapsed(second, first), elapsed(after_close, close)
+            if (opening_half not in (1, 2) or elapsed(opening, first) != 4 or gap not in (1, 2) or
+                    closing_half not in (0, 1) or elapsed(last, close) != 1):
+                raise ValueError(f"Invalid TPC1 timestamp spacing at row {i}")
+            clocks = 2 * elapsed(close, opening) + 1 + closing_half - opening_half
+            probe_clocks = 2 * elapsed(branch, opening) + 3 - gap - opening_half
+            rows[-1].update(stamps=stamps, branch_before=before_branch, probe_clocks=probe_clocks,
+                            full_clocks=clocks, return_clocks=clocks - probe_clocks)
     contrasts = []
     for r in rows:
         for other in rows:
@@ -104,23 +117,29 @@ def decode_timing(raw):
                 axis = "cold fall-through minus warm fall-through"
             else:
                 continue
-            contrasts.append(dict(visit=r["visit"], hit=r["hit"], axis=axis,
-                                  cold_residency=r["warm"], warm_residency=other["warm"],
-                                  return_delta=r["return_count"] - other["return_count"],
-                                  full_delta=r["full_count"] - other["full_count"]))
+            contrast = dict(visit=r["visit"], hit=r["hit"], axis=axis,
+                            cold_residency=r["warm"], warm_residency=other["warm"],
+                            return_delta=r["return_count"] - other["return_count"],
+                            full_delta=r["full_count"] - other["full_count"])
+            if h[1] == 3:
+                contrast.update(return_clocks_delta=r["return_clocks"] - other["return_clocks"],
+                                full_clocks_delta=r["full_clocks"] - other["full_clocks"])
+            contrasts.append(contrast)
     return dict(scope="TPC1", version=h[1], ready=bool(h[2]), complete=h[3], code=h[4], fall_pc=h[5], return_pc=h[6],
                 vi_control=h[7], h_start=h[8], elapsed_count=h[9], rows=rows, contrasts=contrasts)
 
 
 def print_timing(data):
     print(f"  {data['complete']}/32 samples, ready={data['ready']}")
+    unit = "clocks" if data["version"] >= 3 else "count"
+    probe, returned = f"probe_{unit}", f"return_{unit}"
     for hit in (False, True):
         for warm in range(4):
             rows = [r for r in data["rows"] if r["hit"] == hit and r["warm"] == warm]
             if rows:
                 print(f"  {'hit ' if hit else 'miss'} cache={warm:x}  "
-                      f"probe {min(r['probe_count'] for r in rows)}..{max(r['probe_count'] for r in rows)}, "
-                      f"return {min(r['return_count'] for r in rows)}..{max(r['return_count'] for r in rows)}, "
+                      f"probe {min(r[probe] for r in rows)}..{max(r[probe] for r in rows)} {unit}, "
+                      f"return {min(r[returned] for r in rows)}..{max(r[returned] for r in rows)} {unit}, "
                       f"fall-through resident {sum(r['fall_resident'] for r in rows)}/{len(rows)}")
 
 

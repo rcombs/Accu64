@@ -433,6 +433,6 @@ ACCU_TEST_TABLE(accu_tlb_semantic_tests) = {
     ROW(1707, "tlb.indexed-entry-readback", readback),
     ROW(1708, "tlb.64-bit-refill-and-address-faults", wide_faults),
     ROW(1709, "tlb.page-mask-pair-normalization", mask_normalization),
-    {TLB_CLOCK_ID, "tlb.probe-branch-return (Count)", probe_timing, .flags = ACCU_TEST_QUIET},
+    {TLB_CLOCK_ID, "tlb.probe-branch-return (CPU clocks)", probe_timing, .flags = ACCU_TEST_QUIET},
     {0},
 };
