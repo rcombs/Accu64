@@ -435,6 +435,10 @@ fixed-point addressing, all shift fields, point-sampling boundaries,
 three-point interpolation, midpoint averaging and filtered mirror/clamp edges
 in rows 2610–2612.
 
+The [texture-cycle and mip rows](rdp-texture-cycles.md) check raw mux routing,
+current/next-pixel selection, every maximum mip level, detail, sharpen and
+signed LOD fractions in rows 2620–2629.
+
 ## Short PI DMA
 
 [Instruction publication after PI DMA](pi-instruction-publication.md) adds
