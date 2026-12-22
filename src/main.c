@@ -303,6 +303,25 @@ static void close_display(void)
     vi_close();
 }
 
+static __attribute__((noinline)) void blank_menu_field(volatile uint32_t *vi)
+{
+    /* The SDK's VI interrupt is masked, so it cannot replace this window.
+     * Two wraps leave a complete empty field before we stop scanout. */
+    vi[10] = 0x03ff0000;
+    dma_barrier();
+    uint32_t previous = vi[4] & 0x3feu;
+    const uint32_t start = TICKS_READ();
+    unsigned wraps = 0;
+    do {
+        const uint32_t line = vi[4] & 0x3feu;
+        if (line < previous && ++wraps == 2)
+            break;
+        previous = line;
+    } while (TICKS_READ() - start < TICKS_FROM_MS(45));
+    vi[9] = 0;
+    dma_barrier();
+}
+
 static __attribute__((noinline)) void write_progress(const char *stage, unsigned value)
 {
     char line[64];
@@ -327,11 +346,9 @@ static __attribute__((always_inline)) inline void run_range_impl(
     accu_trace_stream_close();
     trace_view.data = NULL;
     accu_probe_clear();
-    const bool reopen_display = pads_running &&
-        (batch || (first + 1 == last && (rows[first].test->flags & ACCU_TEST_REOPEN_DISPLAY) &&
-                   get_tv_type() == TV_NTSC));
-    /* Let RDK finish the vblank shutdown before a batch takes over VI.
-     * The SDK can have a framebuffer update queued when a menu run starts. */
+    const bool reopen_display = pads_running && !batch && first + 1 == last &&
+                                (rows[first].test->flags & ACCU_TEST_REOPEN_DISPLAY) && get_tv_type() == TV_NTSC;
+    /* The SDK display callback owns VI_ORIGIN on each interrupt. */
     if (reopen_display)
         close_display();
     volatile uint32_t *const vi = (void *)0xa4400000;
@@ -346,6 +363,8 @@ static __attribute__((always_inline)) inline void run_range_impl(
     /* Give each test the same idle scanout state at startup and from the
      * menu. Fixtures that need VI configure their own clocks and scanout. */
     *mi_mask = 0x40; /* Mask the SDK display callback during test execution. */
+    if (batch && pads_running && (saved_control & 3))
+        blank_menu_field(vi);
     accu_vi_stop_scanout();
     accu_services_reset();
     accu_services_batch(batch);
