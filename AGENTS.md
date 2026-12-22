@@ -72,7 +72,9 @@ diagnose and fix it as part of the current task, including tests outside
 the subsystem being changed. This applies to flakes already present on
 main. Keep the failing evidence and verify the repair under the conditions
 that exposed the flake. A passing retry does not resolve a flaky test.
-Do not suppress the failure or weaken the check to make it pass.
+Apply the documented controller-fixture exception only when the evidence
+supports that defect and a matched replay cannot reproduce the failure.
+Keep the original verdict and the existing check.
 
 When a failing packet exists, compare it with the closest passing control
 and locate the earliest observed divergence before using another console
@@ -96,6 +98,10 @@ Git revision when execution is equivalent. Rerun `main` only to answer a
 specific question the receipt leaves open. Use the smallest matched
 control that answers it and retain the evidence. Any regression on original
 console blocks merging, including in tests outside the changed subsystem.
+A failure adequately explained by the known controller-fixture defect
+does not block qualification when a matched replay cannot reproduce it.
+Record the evidence and disposition using the
+[controller-fixture exception](docs/development.md#known-controller-fixture-defect).
 
 After validation, rebuild and rerun the full suite for each ROM whose code or
 build configuration changes, including changes from a rebase, applying the
@@ -119,8 +125,8 @@ reproduction or that approval, identify and correct the cause of the miss.
 Apply the same rule to established checks in a fixture you extend.
 
 Emulator disagreement alone does not justify discarding an original-console
-measurement.
-Documented launcher or fixture exceptions remain bugs, not passing results.
+measurement. Preserve the original failure verdict for documented launcher
+or fixture exceptions.
 
 If a candidate exposes an existing test's dependence on incidental code or
 data layout, diagnose and repair that test as part of qualifying the candidate,

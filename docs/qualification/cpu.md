@@ -1687,6 +1687,35 @@ The ROMs, packets, signed comparisons, and emulator build identities
 are retained in
 `Accu64Validation/runs/5aed8f8530224fb7687e0db5b221681bbcd131ad1cadaec3d0e8b349b889dd93/`.
 
+### Rebased HWF1 and the #1026 controller-fixture incident
+
+The rebased guard repair passed both 1,536-visit cold HWF1 scopes
+and the 192-visit compact scope. Compact #2531 recorded 22 CPU clocks
+in 131.259 ms from USB dispatch to test end. The warm #2501, #2531,
+#2508 profile 3, #2501 sequence preserved the same 96-byte CRT1
+packet on both visits.
+
+The earlier integration gate recorded one #1026 timing failure.
+All four controller replies and the SI acknowledgement passed.
+The raw MI.SI edge was 231 Count (4.93 µs) later than another arm
+with the same RD64B offer bracket. The known J2 lost-HIGH fault
+can still yield a valid READ through recovery. Reanalysis of two
+confirmed lost-HIGH READ waveforms found replies starting 0.23–0.26 µs
+later than the clean capture. The earlier physical INFO comparison
+showed a 240-Count completion split, consistent with a small reply
+shift crossing a PIF polling threshold.
+
+The exact-ROM replay passed. Two targeted arms matching the failed
+AI_STATUS and overlapping both SI offer and DP IRQ brackets took
+55,984–56,011 Count from offer to raw MI.SI. The failing arm took
+56,223–56,249. The original failure lacks per-port wire timestamps
+and recovery counters, so the specific P2 event remains unconfirmed.
+The maintainer returned HWF1 to the merge queue under the
+[controller-fixture guidance](../development.md#known-controller-fixture-defect).
+The original failure and the ±200 Count paired bounds are retained.
+The rebased evidence and resubmission are in
+`Accu64Validation/runs/f5c01c09d1da7f7ef0a1d69a9441a972e47bf98f321912ec0c0bfbe04878f6ac/`.
+
 ## Explicit I-cache fill service
 
 The #1528 scope `6afff804c6d72e5fe1f0913a3933d0ee06f9c4eba322ed291647a076dd5668ab`

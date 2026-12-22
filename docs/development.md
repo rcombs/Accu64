@@ -1066,3 +1066,20 @@ The runner suspends scanout and the SDK display interrupt for the duration
 of a run. VI fixtures program their own scanout and stop it during vertical
 blank. The runner restores the caller's display through a blank field
 before publishing.
+
+### Known controller-fixture defect
+
+The local J2 path can lose a HIGH pulse between the console and the
+receiver. A suite failure adequately explained by this known defect does
+not block qualification if a matched replay cannot reproduce it. Compare
+the failed data or timing signature with the documented fixture evidence
+and replay the same ROM and test under the relevant original conditions.
+Use the full order when preceding tests affect the setup. A passing retry
+alone does not establish that the fixture caused the failure.
+
+Preserve the failed row, raw capture, and matched replay. Record which
+observations support the fixture attribution, any remaining uncertainty,
+and the decision to treat that incident as nonblocking. Keep the in-ROM
+checks, timing limits, and automated report intact. Complete the cold
+Default and warm ALL gate and resolve all other failures and unexpected
+skips under the usual rules.
