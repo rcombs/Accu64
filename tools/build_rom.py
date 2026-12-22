@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -175,7 +176,12 @@ def install_sdk(cache, prefix, compiler, revision, env, jobs):
 
         sdk = staging / "sdk"
         sdk_env = {**env, "N64_INST": str(sdk), "N64_GCCPREFIX": str(compiler)}
-        run(MAKE, f"-j{jobs}", "install", cwd=source, env=sdk_env)
+        # RDK includes the Newlib headers in its ROM backtraces. Normalize
+        # their source paths even when the compiler is reached through a symlink.
+        cache_paths = sorted({compiler, compiler.resolve()}, key=lambda path: -len(str(path)))
+        sdk_flags = shlex.join(f"-fdebug-prefix-map={path}=/n64-toolchain" for path in cache_paths)
+        run(MAKE, f"-j{jobs}", "install", cwd=source,
+            env={**sdk_env, "CFLAGS": sdk_flags, "CXXFLAGS": sdk_flags})
         tools = ("n64tool", "n64sym", "n64elfcompress", "ed64romconfig", "mkdfs")
         run(MAKE, f"-j{jobs}", *(f"{tool}-install" for tool in tools),
             cwd=source / "tools", env=sdk_env)
@@ -198,7 +204,7 @@ def build(args):
     if any(character.isspace() for character in str(cache)):
         raise ValueError("The RDK build requires an ACCU64_CACHE_DIR path without whitespace.")
     compiler = cache / "toolchains" / f"{HOST}-{sha256(LOCKFILE)[:16]}"
-    sdk = cache / "sdk" / f"rdk-{compiler.name}-{revision}"
+    sdk = cache / "sdk" / f"rdk-{compiler.name}-{revision}-{sha256(Path(__file__))[:12]}"
     if not compiler.is_dir() or not sdk.is_dir():
         cache.mkdir(parents=True, exist_ok=True)
         with (cache / "install.lock").open("a") as lock:

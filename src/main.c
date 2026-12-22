@@ -255,6 +255,12 @@ static void init_display(void)
     display_init(RESOLUTION_320x240, DEPTH_16_BPP, display_buffers(), GAMMA_NONE, FILTERS_RESAMPLE);
 }
 
+static void close_display(void)
+{
+    display_close();
+    vi_close();
+}
+
 static __attribute__((noinline)) void write_progress(const char *stage, unsigned value)
 {
     char line[64];
@@ -283,7 +289,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
                                 (rows[first].test->flags & ACCU_TEST_REOPEN_DISPLAY) && get_tv_type() == TV_NTSC;
     /* The SDK display callback owns VI_ORIGIN on each interrupt. */
     if (reopen_display)
-        display_close();
+        close_display();
     volatile uint32_t *const vi = (void *)0xa4400000;
     volatile uint32_t *const mi_mask = (void *)0xa430000c;
     uint32_t saved_control = vi[0];
@@ -2384,15 +2390,12 @@ static __attribute__((noinline)) bool startup(void)
         return false;
 
     progress("STARTUP PREPARE", generation + 1);
-    /* Mask the SDK callback and finish the visible field before changing
-     * the scanout window. Drain fetches before restoring the inherited VI. */
+    /* RDK applies display_close's blanking at vblank. Close the display
+     * while VI interrupts can still deliver the pending blank. */
     joypad_close();
     pads_running = false;
-    const uint32_t display_control = vi[CONTROL];
+    close_display();
     *mi_mask = 0x40;
-    accu_vi_stop_scanout();
-    (void)accu_vi_start_scanout(display_control, 0, 0x03ff0000);
-    display_close();
     accu_vi_stop_scanout();
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != CURRENT)
