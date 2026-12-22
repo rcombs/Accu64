@@ -327,9 +327,11 @@ static __attribute__((always_inline)) inline void run_range_impl(
     accu_trace_stream_close();
     trace_view.data = NULL;
     accu_probe_clear();
-    const bool reopen_display = pads_running && !batch && first + 1 == last &&
-                                (rows[first].test->flags & ACCU_TEST_REOPEN_DISPLAY) && get_tv_type() == TV_NTSC;
-    /* The SDK display callback owns VI_ORIGIN on each interrupt. */
+    const bool reopen_display = pads_running &&
+        (batch || (first + 1 == last && (rows[first].test->flags & ACCU_TEST_REOPEN_DISPLAY) &&
+                   get_tv_type() == TV_NTSC));
+    /* Let RDK finish the vblank shutdown before a batch takes over VI.
+     * The SDK can have a framebuffer update queued when a menu run starts. */
     if (reopen_display)
         close_display();
     volatile uint32_t *const vi = (void *)0xa4400000;
