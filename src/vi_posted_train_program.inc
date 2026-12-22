@@ -6,7 +6,35 @@
     .set noat
     .section .rodata,"a",@progbits
     .balign 32
-    .globl vwt_image, vwt_body, vwt_feed, vwt_end
+    .macro vwt_restore
+    mfc0    $t0,$9
+    lw      $t1,16($a2)
+    mfc0    $t2,$9
+    sw      $t0,VWT_RI+12($s0)
+    sw      $t2,VWT_RI+16($s0)
+    sw      $t1,VWT_RI+20($s0)
+    lw      $t0,16($s3)
+    sw      $t0,VWT_BEAM+4($s0)
+    cache   0x05,0($s1)
+    nop
+    nop
+    mfc0    $t0,$28
+    sw      $t0,VWT_TAG+4($s0)
+    lw      $t0,VWT_SAVED_TAG($s0)
+    lw      $t1,VWT_SAVED_TAG+4($s0)
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s6,40($sp)
+    jr      $ra
+     addiu  $sp,$sp,64
+    .endm
+
+    .globl vwt_image, vwt_body, vwt_feed, vwt_end, vwt_warm_limit, vwt_read_open
 vwt_image:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
@@ -25,6 +53,7 @@ vwt_image:
     sw      $t1,VWT_SAVED_TAG+4($s0)
 
     li      $t0,VWT_CODE
+vwt_warm_limit:
     addiu   $t1,$t0,vwt_end-vwt_image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -164,6 +193,7 @@ vwt_feed:
     mfc0    $t9,$9
     sw      $a1,0($s2)
     sw      $v1,4($s2)
+vwt_read_open:
     mfc0    $a3,$9
     lw      $t1,0($s3)
     or      $t1,$t1,$zero
@@ -183,31 +213,45 @@ vwt_feed:
     sw      $s6,VWT_LOADED($s0)
     sw      $t1,VWT_ECHO($s0)
 
-    mfc0    $t0,$9
-    lw      $t1,16($a2)
-    mfc0    $t2,$9
-    sw      $t0,VWT_RI+12($s0)
-    sw      $t2,VWT_RI+16($s0)
-    sw      $t1,VWT_RI+20($s0)
-    lw      $t0,16($s3)
-    sw      $t0,VWT_BEAM+4($s0)
-    cache   0x05,0($s1)
-    nop
-    nop
-    mfc0    $t0,$28
-    sw      $t0,VWT_TAG+4($s0)
-    lw      $t0,VWT_SAVED_TAG($s0)
-    lw      $t1,VWT_SAVED_TAG+4($s0)
-    mtc0    $t0,$28
-    mtc0    $t1,$29
-    ld      $s0,0($sp)
-    ld      $s1,8($sp)
-    ld      $s2,16($sp)
-    ld      $s3,24($sp)
-    ld      $s4,32($sp)
-    ld      $s6,40($sp)
-    jr      $ra
-     addiu  $sp,$sp,64
+    vwt_restore
     .balign 32
 vwt_end:
+
+    /* These tails follow literal prefixes of the warmed VWT image. The
+       issue-only copy stops at the same Count PC as the intact read. */
+    .macro vsd_close ordered
+    mfc0    $t2,$9
+    nop
+    nop
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    .if !\ordered
+    lw      $t1,0($s3)       /* Settle the prefix after the closing triplet. */
+    .endif
+    sw      $t5,VWT_STAMP($s0)
+    sw      $t6,VWT_STAMP+4($s0)
+    sw      $t7,VWT_STAMP+8($s0)
+    sw      $t2,VWT_STAMP+12($s0)
+    sw      $t3,VWT_STAMP+16($s0)
+    sw      $t4,VWT_STAMP+20($s0)
+    .if \ordered
+    sw      $a3,VWT_STAMP+24($s0)
+    .endif
+    sw      $s6,VWT_LOADED($s0)
+    sw      $t1,VWT_ECHO($s0)
+    vwt_restore
+    .endm
+
+    .globl vsd_cut, vsd_cut_end, vsd_read, vsd_read_end
+vsd_cut:
+    vsd_close 0
+vsd_cut_end:
+vsd_read:
+    mfc0    $a3,$9
+    lw      $t1,0($s3)
+    or      $t1,$t1,$zero
+    vsd_close 1
+vsd_read_end:
     .set pop

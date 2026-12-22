@@ -401,6 +401,7 @@ done:
 #include "vi_control_pair.inc"
 #include "mi_mask_context.inc"
 #include "vi_posted_train.inc"
+#include "vi_sparse_drain.inc"
 #include "rcp_mixed_posting.inc"
 #include "vi_posted_ifetch.inc"
 #include "posted_store_widths.inc"
@@ -431,6 +432,8 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2458},
     {VWT_ID, "vi.posted-write-train (Count)", vwt_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2462},
+    {VSD_ID, "vi.sparse-admission-drain (CPU clocks)", vsd_default,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {MPT_ID, "rcp.mixed-register-posting (CPU clocks)", mixed_posting,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2468},
     {VIF_ID, "vi.posted-before-icache-refill (CPU clocks)", vi_posted_ifetch,

@@ -273,8 +273,30 @@ static void vwt_capture(struct accu_result *result)
     accu_probe_capture(VWT_ID, p, offsetof(struct vwt_packet, rows) + p->complete * sizeof(struct vwt_row));
 }
 
+static void vsd_run(struct accu_result *result, unsigned id);
+
+static bool vwt_start_video(uint32_t *video)
+{
+    C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
+    accu_probe_save_video();
+    accu_on_cleanup(accu_probe_restore_video);
+    accu_vi_stop_scanout();
+    for (unsigned i = 1; i < sizeof vwt_video / sizeof *vwt_video; ++i)
+        if (i != 4)
+            vi[i] = vwt_video[i];
+    if (!accu_vi_start_scanout(VWT_PREPARED, 0, VWT_VERTICAL))
+        return false;
+    for (unsigned i = 0; i < sizeof vwt_video / sizeof *vwt_video; ++i)
+        video[i] = vi[i];
+    return true;
+}
+
 static void vwt_test(struct accu_result *result)
 {
+    if (accu_test_argument() == 2) {
+        vsd_run(result, VWT_ID);
+        return;
+    }
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
@@ -302,19 +324,10 @@ static void vwt_test(struct accu_result *result)
         p->flags = BAD_SETUP;
         return;
     }
-    C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
-    accu_probe_save_video();
-    accu_on_cleanup(accu_probe_restore_video);
-    accu_vi_stop_scanout();
-    for (unsigned i = 1; i < sizeof vwt_video / sizeof *vwt_video; ++i)
-        if (i != 4)
-            vi[i] = vwt_video[i];
-    if (!accu_vi_start_scanout(VWT_PREPARED, 0, VWT_VERTICAL)) {
+    if (!vwt_start_video(p->vi)) {
         p->flags = BAD_SETUP;
         return;
     }
-    for (unsigned i = 0; i < sizeof p->vi / sizeof *p->vi; ++i)
-        p->vi[i] = vi[i];
 
     for (unsigned visit = 0; visit < PASSES; ++visit)
         for (unsigned i = 0; i < VWT_MODES * VWT_STATES; ++i) {
@@ -336,6 +349,7 @@ static void vwt_test(struct accu_result *result)
 
 static const struct accu_parameter_range vwt_ranges[] = {
     {VWT_FULL, VWT_FULL, 1, "All six CPU issue phases"},
+    {2, 2, 1, "Sparse issue cuts and ordered read drain"},
 };
 static const struct accu_parameters vwt_parameters = {
     .ranges = vwt_ranges, .range_count = sizeof vwt_ranges / sizeof *vwt_ranges,
