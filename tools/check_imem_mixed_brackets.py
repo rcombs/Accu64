@@ -10,6 +10,7 @@ import scope_mailbox
 
 
 HEADER = struct.Struct(">21I")
+TIMING_HEADER = struct.Struct(">6I")
 ROW = struct.Struct(">65I")
 LONG = struct.Struct(">105I")
 HEADER_NAMES = (
@@ -18,6 +19,12 @@ HEADER_NAMES = (
     "vstart", "hsync", "leap", "initial_ri", "final_ri",
 )
 REGISTERS = ("SP_STATUS", "MI_INTR", "SP_DRAM_ADDR")
+FULL_ID = 1108
+COMPACT_ID = 2542
+BAD_PRIMARY_TIME = 0x200
+BAD_PROGRESS_TIME = 0x400
+TIMING_MASK = BAD_PRIMARY_TIME | BAD_PROGRESS_TIME
+STRIDE = 0x438
 STOPPED = 3
 BUSY = 4
 FULL = 8
@@ -26,6 +33,35 @@ MASK = (1 << 32) - 1
 
 def delta(after, before):
     return ((after - before + (1 << 31)) & MASK) - (1 << 31)
+
+
+def distance(interval, bounds):
+    lo, hi = interval
+    lower, upper = bounds
+    return hi - lower if hi < lower else lo - upper if lo > upper else 0
+
+
+def timing(row, header):
+    """Keep primary and aligned successor errors in CP0 Count."""
+    if not row["complete"]:
+        return
+    row["primary_elapsed"] = [
+        delta(row["anchor"][0], row["release"][1]), delta(row["anchor"][1], row["release"][0]),
+    ]
+    if "timing" not in header or row["errors"] & ~TIMING_MASK:
+        return
+    limits = header["timing"]
+    row["primary_error"] = distance(row["primary_elapsed"], limits["primary"])
+    if row["reg"] == "SP_DRAM_ADDR" and 64 <= row["delay"] <= 896:
+        origin = row["anchor"][1]
+        for sample in row["samples"]:
+            cursor = sample["word"] & ~7
+            index = (cursor - header["next"]) // STRIDE
+            age = index * limits["count_per_row"]
+            sample["progress_row"] = index
+            sample["progress_offset"] = [delta(sample["start"], origin) - age,
+                                         delta(sample["end"], origin) - age]
+            sample["progress_error"] = distance(sample["progress_offset"], limits["progress"])
 
 
 def event(samples, match):
@@ -67,23 +103,35 @@ def transitions(row, header):
 
 
 def decode(raw):
-    verdict = None
+    receipt = None
     if raw.startswith(scope_mailbox.MAILBOX_MAGIC):
         receipt, raw = scope_mailbox.decode(raw)
-        if receipt["id"] != 1108 or receipt["parameter"] != 1 or receipt["status"]:
-            raise ValueError("expected the scoped #1108 mailbox")
-        verdict = receipt["result"]
     if len(raw) < HEADER.size or raw[:4] != b"MBB1":
         raise ValueError("expected MBB1")
     header = dict(zip(HEADER_NAMES, HEADER.unpack_from(raw)))
-    rows_end = HEADER.size + header["count"] * ROW.size
-    long_bytes = 12 * LONG.size if header["version"] == 2 else 0
-    if header["version"] not in (1, 2) or not 0 <= header["count"] <= header["expected"] or (
+    header_size = HEADER.size
+    test_id = FULL_ID
+    if header["version"] == 3:
+        header_size += TIMING_HEADER.size
+        if len(raw) < header_size:
+            raise ValueError("truncated MBB1 timing header")
+        test_id, primary_lo, primary_hi, progress_lo, progress_hi, step = TIMING_HEADER.unpack_from(raw, HEADER.size)
+        if test_id not in (FULL_ID, COMPACT_ID) or primary_lo > primary_hi or progress_lo > progress_hi or not step:
+            raise ValueError("invalid MBB1 timing header")
+        header["timing"] = dict(primary=[primary_lo, primary_hi], progress=[progress_lo, progress_hi],
+                                count_per_row=step)
+    header["id"] = test_id
+    if receipt and (receipt["status"] or receipt["id"] != test_id or receipt["parameter"] != (test_id == FULL_ID)):
+        raise ValueError("wrong MBB1 mailbox selection")
+    rows_end = header_size + header["count"] * ROW.size
+    long_count = 12 if test_id == FULL_ID and header["version"] >= 2 else 0
+    long_bytes = long_count * LONG.size
+    if header["version"] not in (1, 2, 3) or not 0 <= header["count"] <= header["expected"] or (
             len(raw) != rows_end + long_bytes):
         raise ValueError("invalid MBB1 row count or version")
 
     rows, seen = [], set()
-    for words in ROW.iter_unpack(raw[HEADER.size:rows_end]):
+    for words in ROW.iter_unpack(raw[header_size:rows_end]):
         order, destination, reg, delay, phase, errors = words[:6]
         key = order, destination, reg, delay, phase
         if key in seen or order > 1 or destination > 1 or reg >= len(REGISTERS) or phase not in (0, 2, 4):
@@ -104,7 +152,20 @@ def decode(raw):
                    release=trace[3:5], anchor=anchor, cursor=trace[7], previous=trace[8],
                    opening=opening, complete=trace[28], samples=samples)
         row["events"] = transitions(row, header)
+        timing(row, header)
         rows.append(row)
+    if header["version"] == 3:
+        if test_id == COMPACT_ID:
+            arms = [(bank, 2, delay, phase) for bank in (0, 1)
+                    for delay, phase in ((64, 0), (896, 2), (1088, 4))]
+        else:
+            arms = [(bank, reg, delay, phase) for bank in (0, 1) for reg in range(3)
+                    for delay in (0, 6, 64, 384, 896, 1024, 1088) for phase in (0, 2, 4)]
+        expected = [(order, *a) for order in (0, 1) for a in (reversed(arms) if order else arms)]
+        actual = [(r["order"], ("DMEM", "IMEM").index(r["destination"]), REGISTERS.index(r["reg"]),
+                   r["delay"], r["phase"]) for r in rows]
+        if header["expected"] != len(expected) or actual != expected[:len(actual)]:
+            raise ValueError("wrong MBB1 visit schedule")
     legacy_rows = []
     for i, words in enumerate(LONG.iter_unpack(raw[rows_end:])):
         edges = dict(zip(("first", "queued", "idle", "halt", "irq", "active", "drain"),
@@ -113,12 +174,17 @@ def decode(raw):
                                 tags=words[91:97], errors=words[97], payload=words[98],
                                 ack=words[99], last_primary=words[100], beam=words[101:103],
                                 before_status=words[103], before_mi=words[104]))
-    return dict(header, rows=rows, legacy_rows=legacy_rows, verdict=verdict)
+    return dict(header, rows=rows, legacy_rows=legacy_rows, verdict=receipt["result"] if receipt else None)
 
 
 def summary(packet):
     yield (f"{packet['count']}/{packet['expected']} visits, "
            f"flags {packet['flags']:#x}, long control {packet['legacy']:#x}, ROM verdict {packet['verdict']}")
+    primary = [r["primary_elapsed"] for r in packet["rows"] if "primary_elapsed" in r]
+    if primary:
+        yield f"Release to primary-tail observation {min(lo for lo, _ in primary)}..{max(hi for _, hi in primary)} Count"
+    if "timing" in packet:
+        yield f"Timing bands {packet['timing']}"
     groups = defaultdict(list)
     for row in packet["rows"]:
         groups[row["destination"], row["reg"], row["delay"]].append(row)
@@ -137,6 +203,10 @@ def summary(packet):
         limits = [min(r["samples"][0]["lo"] for r in complete),
                   max(r["samples"][-1]["hi"] for r in complete)] if complete else None
         yield f"{key} {len(complete)}/{len(rows)} flags {flags} window {limits} words {[hex(w) for w in words]} {bounds}"
+        if "timing" in packet:
+            primary_errors = Counter(r["primary_error"] for r in rows if "primary_error" in r)
+            progress_errors = Counter(s["progress_error"] for r in rows for s in r["samples"] if "progress_error" in s)
+            yield f"  Primary error {dict(sorted(primary_errors.items()))}, progress error {dict(sorted(progress_errors.items()))}"
 
 
 def main():
@@ -157,7 +227,11 @@ def main():
         return 0
     if packet["flags"] or packet["count"] != packet["expected"] or any(r["errors"] for r in packet["rows"]):
         return 1
-    return int(bool(packet["verdict"] and packet["verdict"] != [1, 0, 0, 0]))
+    if not packet["verdict"]:
+        return 0
+    kind, value, lo, hi = packet["verdict"]
+    return int((kind != 1 or value != 0) if packet["version"] < 3 else
+               (kind != 8 or not delta(lo, 0) <= delta(value, 0) <= delta(hi, 0)))
 
 
 if __name__ == "__main__":

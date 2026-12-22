@@ -197,7 +197,7 @@ static bool trial(const struct mixed_imem_geometry *g, struct mixed_run *r, unsi
     const bool late = arm == DMEM_LATE || arm == IMEM_LATE;
     const bool same_bank = arm == IMEM_EARLY || arm == IMEM_LATE;
     const unsigned local = initial ? MIXED_MIRROR_LOCAL : same_bank ? MIXED_IMEM_LOCAL : MIXED_DMEM_LOCAL;
-    accu_mixed_imem_stage(g, late, local);
+    accu_mixed_imem_stage(g, late, local, false);
     sp[STATUS_WORD] = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_SSTEP |
                     SP_WSTATUS_SET_INTR_BREAK;
     __asm__ volatile("sync" ::: "memory");
@@ -278,9 +278,26 @@ void accu_rsp_imem_mixed(struct accu_result *result)
     data_cache_hit_writeback(&geometry, sizeof geometry);
     data_cache_hit_writeback(mixed_runs, sizeof mixed_runs);
     if (scoped && complete)
-        mixed_brackets(result, failed);
+        mixed_brackets(result, &geometry, failed, SP_IMEM_MIXED_ID);
     else
         accu_exact(result, failed, 0);
+}
+
+void accu_rsp_imem_mixed_timing(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    accu_probe_save_video();
+    struct mixed_imem_geometry compact_geometry;
+    if (!accu_overlap_sp_claim(result))
+        return;
+    if (!accu_mixed_imem_prepare(&compact_geometry)) {
+        accu_skip(result, 2);
+        return;
+    }
+    mixed_brackets(result, &compact_geometry, 0, SP_IMEM_MIXED_TIMING_ID);
 }
 
 void accu_rsp_imem_mirror(struct accu_result *result)

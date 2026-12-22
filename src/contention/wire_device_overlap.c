@@ -2077,6 +2077,8 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
     ACCU_EXPANSION_TEST(SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed,
                         .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW,
                         .meta = &accu_meta_1108),
+    ACCU_EXPANSION_TEST(SP_IMEM_MIXED_TIMING_ID, "rsp.imem-mixed-tail (Count)", accu_rsp_imem_mixed_timing,
+                        .flags = ACCU_TEST_QUIET),
     ACCU_EXPANSION_TEST(SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror,
                         .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET),
     {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case,

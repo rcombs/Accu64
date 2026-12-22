@@ -3919,7 +3919,8 @@ __attribute__((cold)) bool accu_mixed_imem_prepare(struct mixed_imem_geometry *g
     return true;
 }
 
-__attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometry *g, bool late, unsigned local)
+__attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometry *g, bool late, unsigned local,
+                                               bool reuse_primary)
 {
     const bool mirror = local == MIXED_MIRROR_LOCAL;
     uint32_t code[MIXED_MIRROR_WORDS] = {
@@ -3943,7 +3944,8 @@ __attribute__((cold)) void accu_mixed_imem_stage(const struct mixed_imem_geometr
         code[31] = ACTIVE_SW(12, 0, 0x28);
         code[32] = 13;
     }
-    stage_wrapping_imem_at(code, words, (MAX_IMEM_LOCAL & 0xfff) / 4, pc, words, 0, MAX_IMEM_ROWS);
+    if (!reuse_primary)
+        stage_wrapping_imem_at(code, words, (MAX_IMEM_LOCAL & 0xfff) / 4, pc, words, 0, MAX_IMEM_ROWS);
     for (unsigned i = 0; i < words; ++i)
         sp_imem[pc / 4 + i] = code[i];
 

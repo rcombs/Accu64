@@ -116,13 +116,15 @@ void accu_rsp_imem_visibility(struct accu_result *);
 void accu_rsp_imem_visibility_emit(struct text_chunk *, overlap_text_line);
 void accu_rsp_imem_queue(struct accu_result *);
 void accu_rsp_imem_queue_emit(struct text_chunk *, overlap_text_line);
-enum { SP_IMEM_MIXED_ID = 1108, SP_IMEM_MIRROR_ID = 1112, MIXED_ROWS = 97, MIXED_STRIDE = 0x438,
+enum { SP_IMEM_MIXED_ID = 1108, SP_IMEM_MIRROR_ID = 1112, SP_IMEM_MIXED_TIMING_ID = 2542,
+       MIXED_ROWS = 97, MIXED_STRIDE = 0x438,
        MIXED_DMEM_LOCAL = 0x0070, MIXED_IMEM_LOCAL = 0x1ff8, MIXED_MIRROR_LOCAL = 0x13f0, MIXED_MIRROR_PC = 0x180 };
 struct mixed_imem_geometry { uint32_t first, first_end, next, next_end; };
 bool accu_mixed_imem_prepare(struct mixed_imem_geometry *);
-void accu_mixed_imem_stage(const struct mixed_imem_geometry *, bool late, unsigned local);
+void accu_mixed_imem_stage(const struct mixed_imem_geometry *, bool late, unsigned local, bool reuse_primary);
 uint32_t accu_mixed_imem_payload(unsigned local, uint32_t *witness, uint32_t *payload);
 void accu_rsp_imem_mixed(struct accu_result *);
+void accu_rsp_imem_mixed_timing(struct accu_result *);
 void accu_rsp_imem_mirror(struct accu_result *);
 void accu_rsp_imem_mixed_emit(unsigned, struct text_chunk *, overlap_text_line);
 void accu_rsp_imem_offer(struct accu_result *);
