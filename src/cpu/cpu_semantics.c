@@ -39,6 +39,10 @@ static void run(struct semantic_log *l, unsigned arm, const uint32_t *code, unsi
     }
 }
 
+/* Exercise DIV, DIVU, DDIV and DDIVU with a zero divisor. Compute the
+ * expected HI/LO bits directly to avoid division by zero in C. HI retains
+ * the dividend, sign-extended for word operations. LO is all ones except
+ * for a signed negative dividend, which produces +1. */
 static void division(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];

@@ -452,6 +452,11 @@ void accu_si_pif_rom_write(struct accu_result *r)
     accu_exact(r, (after != first) | ((rom[1] != second) << 1) | ((pif_ram[0] != ram) << 2), 0);
 }
 
+/* All cases start a PIF read into A. A busy address write or retrigger
+ * must set the sticky error while leaving A as the sole completed transfer.
+ * A separate idle launch can select B. The overlap cases then omit DRAM_ADDR
+ * so the next 64-byte read starts at the retained +56 cursor. Check both
+ * buffers to distinguish a rejected write from a redirected transfer. */
 static void read_case(struct accu_result *result, enum mutation mutation, bool separated, bool overlap)
 {
     if (!claim_si(result))

@@ -128,6 +128,10 @@ CACHE_CASE(icache_cached_hit, 3)
         count_cost(r, accu_count_##name, true, clocks); \
     }
 
+/* The min and max rows expose opposite ends of one kind of measurement.
+ * Recover whole CPU clocks from each set of six Count reads. A broken stamp
+ * sequence fails the fixture, and every resolved interval must equal expected
+ * even when that interval is not the extreme printed for this row. */
 static void count_cost(struct accu_result *result, void (*sample)(uint32_t (*)[6], unsigned),
                        bool take_max, int32_t expected)
 {

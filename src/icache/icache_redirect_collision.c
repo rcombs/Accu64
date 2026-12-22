@@ -101,6 +101,10 @@ static bool code_intact(const struct program *p)
     return true;
 }
 
+/* The helper displaces the return path only in COLLIDE. Rewarming the
+ * target or moving the same helper should recover the 148-tick path.
+ * Check the computed value and helper coverage before interpreting the
+ * longer return as an instruction refill penalty. */
 static void score(void)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit)

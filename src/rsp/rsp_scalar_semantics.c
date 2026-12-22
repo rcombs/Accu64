@@ -9,6 +9,9 @@ static void li(unsigned *n, unsigned reg, uint32_t value)
     rsp_code[(*n)++] = SEM_I(15, 0, reg, value >> 16);
     rsp_code[(*n)++] = SEM_I(13, reg, reg, value);
 }
+/* Spill r8 through r10 and the hardwired zero register into a guarded
+ * DMEM window. A stopped program alone cannot distinguish the expected
+ * result from a skipped write or a store to the wrong word. */
 static bool outputs(struct semantic_log *l, unsigned arm, unsigned n, const uint32_t expected[4])
 {
     for (unsigned i = 0; i < 16; ++i)

@@ -524,6 +524,11 @@ static void report_metric(struct accu_result *r, enum probe probe, unsigned metr
     }
 }
 
+/* Each probe supplies six rows from one sweep in batch mode. The first
+ * four report the control and test extrema. Form test minus control within
+ * each phase and order before taking the two delta extrema. Subtracting the
+ * separate extrema could pair measurements from different phases. See
+ * report_metric for which deltas have qualified bounds. */
 static void memory_case(struct accu_result *r, enum probe probe, unsigned metric)
 {
     if (batch_cohorts && cohorts[probe].valid) {

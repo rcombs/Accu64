@@ -312,6 +312,10 @@ static void report_metric(struct accu_result *r, unsigned group, unsigned metric
 
 /* Run the interval-based grade after collection. The paired timing
    driver need not carry extra state across the launch and poll. */
+/* The poll brackets completion. First require overlapping launch ages
+ * relative to the refresh edge. The smallest possible refresh penalty is
+ * the earliest on completion minus the latest off completion. If that is
+ * zero or negative, this pair cannot establish a slowdown. */
 static __attribute__((noinline)) void grade_device_delta(unsigned group)
 {
     const struct refresh_contention_sample *const samples = traces[group].samples;

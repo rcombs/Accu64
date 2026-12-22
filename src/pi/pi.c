@@ -239,6 +239,9 @@ void accu_pi_write_widths(struct accu_result *r)
     accu_exact(r, failed, 0);
 }
 
+/* Start the copy with the cached alias in PI_DRAM_ADDR. The in-flight
+ * cursor must lose its high byte. Verify both ends of the transfer against
+ * ROM so an idle or failed DMA cannot supply a convincing zero cursor. */
 static void dram_addr_while_busy(struct accu_result *result)
 {
     if (!claim_pi(result))

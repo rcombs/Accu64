@@ -219,6 +219,11 @@ static void finish_watch(void)
         accu_exact(result, bad, 0);
 }
 
+/* Arm WatchLo on the physical address so the cached and uncached probes
+ * exercise the same comparator. The CPU cases should leave through the trap
+ * handler. The RSP can halt itself without a CPU watch exception. finish_watch
+ * grades both paths during cleanup, including EPC, delay-slot state and the
+ * memory or SP side effects that survived the access. */
 static void watch_case(struct accu_result *r, unsigned which)
 {
     struct watch_trace *const t = &traces[which];

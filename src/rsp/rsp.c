@@ -190,6 +190,10 @@ static volatile uint32_t *scratch_uncached(uint32_t dram)
     return (void *)(uintptr_t)(0xa0000000u | dram);
 }
 
+/* Use guards to distinguish the skipped bytes in RDRAM from the packed
+ * rows in DMEM. Both directions must move the payload, leave the gaps
+ * intact and advance the local and DRAM cursors by 16 and 24 bytes. The
+ * last row contributes no trailing skip to the final DRAM address. */
 static void dma_rows(struct accu_result *result, int outbound)
 {
     if (!claim_rsp(result, &restore.state))
@@ -448,6 +452,10 @@ static void restore_rsp(void)
 
 enum break_arrangement { NEXT, DELAY_SLOT, BEFORE_BRANCH, STATUS_READ };
 
+/* Vary the distance and branch path between a status operation and BREAK.
+ * The final interrupt-enable bit and the IRQ actually delivered can differ.
+ * Grade them separately along with HALT/BROKE, the stopped PC, any in-program
+ * status read and the effect of acknowledging the interrupt. */
 static void break_order(struct accu_result *result, bool enabled, unsigned operand,
                         enum break_arrangement arrangement, unsigned gap, bool irq, bool pending)
 {

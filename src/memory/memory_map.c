@@ -215,6 +215,9 @@ static bool dpc_read_only_settled(uint32_t start, uint32_t end)
            !(dpc[DPC_STATUS] & DPC_ACTIVE) && !(*mi_interrupt & MI_DP);
 }
 
+/* Park the DPC at a known completed list so cursor movement cannot hide
+ * a write to a read-only register. CLOCK has its own store check. Each row
+ * also requires the command range, status and DP interrupt to stay put. */
 static void dpc_read_only(struct accu_result *r, unsigned id, unsigned index)
 {
     if (!accu_rdp_claim(r))

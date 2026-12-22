@@ -236,6 +236,9 @@ static void final_beat(struct accu_result *result, unsigned first, unsigned next
         uint32_t length = ai[AI_LEN];
         uint32_t b = ai[AI_STATUS] & (AI_BUSY | AI_FULL);
         pending = *mi_pending & MI_AI;
+        /* A descriptor can retire between the status and length reads.
+         * Only equal bracketing states make a zero LEN with BUSY set a
+         * contradiction. Interrupt accounting continues across transitions. */
         if (a == b && (b & AI_BUSY) && !length)
             failed |= 1u << 1;
         if (pending) {

@@ -386,6 +386,11 @@ static void report_metric(struct accu_result *r, unsigned index, unsigned metric
     }
 }
 
+/* A profile selects which devices compete with the CPU load train in
+ * each arm. Run both arm orders at each launch coordinate. The six main
+ * rows report the shortest and longest control, treatment and paired
+ * difference in Count ticks. Only the qualified differences are scored
+ * for timing. A failed device check invalidates the shared batch results. */
 static void contention_case(struct accu_result *r, unsigned index, unsigned metric)
 {
     const bool short_run = index >= PROFILE_COUNT;

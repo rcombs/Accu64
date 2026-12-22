@@ -132,6 +132,10 @@ static void vir_score(struct accu_result *result, struct vif_packet *p)
         accu_timing_check(result, 2 * (r->work.stamp[3] - r->work.stamp[2]), 10, 10);
     }
 
+    /* Within a phase, subtract the hot path from the cold path, then
+     * remove the same cost from the no-store control. This isolates
+     * the interaction between posted VI writes and the instruction
+     * refill. The taken and sequential paths must agree in each window. */
     const unsigned phases = p->full == VIR_FULL ? VIF_PHASES : VIF_COMPACT_PHASES;
     for (unsigned visit = 0; visit < PASSES; ++visit)
         for (unsigned phase = 0; phase < phases; ++phase)

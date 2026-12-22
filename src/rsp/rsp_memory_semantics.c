@@ -90,6 +90,10 @@ static void store_model(unsigned kind, unsigned vt, unsigned e, unsigned address
     }
 }
 
+/* Execute one vector transfer against a byte pattern both inside DMEM
+ * and at its 4 KiB wrap. The CPU model applies the same element selection
+ * and address to a private copy. Spilling all 32 vectors into the image
+ * lets one full DMEM comparison catch changes to unrelated lanes or bytes. */
 static void test(struct accu_result *r, unsigned kind, bool store)
 {
     unsigned row = kind + (store ? 20 : 0);

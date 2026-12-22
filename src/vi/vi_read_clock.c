@@ -168,6 +168,10 @@ static uint32_t measure(unsigned mode)
 
 static uint32_t saved[VI_REGS];
 
+/* Mask zero supplies the baseline for the same video mode, source,
+ * schedule and repeat. Subtract it at both stamps so a delayed read cannot
+ * pass by catching up before the end. A pair of reads has its own Count
+ * band, and MI_VERSION is faster than the other sources. */
 static bool timing_matches(void)
 {
     for (unsigned mode = 0; mode < MODES; ++mode)

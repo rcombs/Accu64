@@ -96,6 +96,10 @@ static bool entry_snapshot_available(void)
     return entry_words()[ACCU_BOOT_ENTRY_WORDS] == ACCU_BOOT_ENTRY_STAMP;
 }
 
+/* boot_entry.S expands boot_fields.inc to save the incoming registers before
+ * _start can change them. BOOT_WORD below expands the same slots into readers.
+ * The stamp is an exact check. Its absence invalidates the snapshot, so the
+ * individual register rows skip instead of reporting uninitialized words. */
 static void test_entry_stamp(struct accu_result *result)
 {
     accu_exact(result, entry_words()[ACCU_BOOT_ENTRY_WORDS], ACCU_BOOT_ENTRY_STAMP);

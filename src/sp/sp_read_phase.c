@@ -171,6 +171,10 @@ static unsigned slow_residue(void)
     return RESIDUES;
 }
 
+/* Separate the two halves of Count and the opening clock residue. Each
+ * visit must cover each combination once per arm. Short probes have an
+ * exact cycle cost. Trains may take longer, but cannot beat their floor
+ * and must reach it in every phase bin across the sweep. */
 __attribute__((cold, noinline)) static bool timing_matches(void)
 {
     static const uint16_t short_cycles[CASES] = {26, 26, 32, 32, 8, 62, 62, 98, 962, 962};

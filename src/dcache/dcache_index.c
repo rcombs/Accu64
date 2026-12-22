@@ -52,6 +52,10 @@ static bool quiet(volatile const struct dcache_index_devices *a)
            !a->ai_length && !(a->ai & AI_ENABLED) && !(a->pi & 3u) && !(a->si & 3u) && !a->vi;
 }
 
+/* Keep the index sweep fixed while changing how many lines need writeback.
+ * Check the cached and backing patterns before the sweep, then publication
+ * and stale data afterwards. Both Count extrema must fit the row limits.
+ * The median only supplies a display value once the whole range fits. */
 static void sweep_case(struct accu_result *result, unsigned arm)
 {
     /* Refresh-free bands include the observed Count and CPU/RCP phases. */

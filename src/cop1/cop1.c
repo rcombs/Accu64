@@ -176,6 +176,11 @@ struct cache_arm {
 
 /* Measure both members each time a contrast is run, including USB RUN.
  * Alternate the order to avoid assigning all first visits to one arm. */
+/* cop1_cases.inc selects the transfer instruction and starting cache state.
+ * CACHE_ABS scores the complete transfer sequence. CACHE_DELTA subtracts a
+ * matched sequence so a change of opcode or victim state is visible even
+ * when both sequences spend most of their time waiting for memory. The
+ * limits in both forms are inclusive CPU clocks per sequence. */
 static void cache_timing(struct accu_result *r, struct cache_arm test,
                          const struct cache_arm *control, int32_t lo, int32_t hi)
 {

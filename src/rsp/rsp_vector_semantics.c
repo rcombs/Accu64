@@ -346,6 +346,10 @@ static bool evaluate(struct semantic_log *l, unsigned fn, unsigned seed, unsigne
     if (!done) {
         return false;
     }
+    /* A correct destination can hide a faulty accumulator or a clobbered
+     * source. The RSP spills the destination, both source registers and all
+     * three accumulator slices. Rebuild the packed flags lane by lane, allowing
+     * a source to change only when it aliases the destination. */
     _Alignas(4) uint16_t actual[6][8];
     uint32_t actual_flags[3];
     rsp_semantic_read(0x400, actual, sizeof actual);

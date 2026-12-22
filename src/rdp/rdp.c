@@ -556,6 +556,10 @@ __attribute__((cold)) void accu_rdp_wrap_emit(unsigned id, struct text_chunk *ch
  * and bits without a command don't change. Hardware control is
  * dpc-status-pairs-n64-01, 68 CPU and RSP arms, packet f9441e74…
  * Compare all samples and ensure writes didn't retarget the cursor. */
+/* Write the same DPC_STATUS clear/set pairs from the CPU and RSP.
+ * Neither bit or both bits together preserve the old flag. Check the
+ * writer's readback where available, the immediate and delayed CPU views,
+ * and that a flag change did not move CURRENT. */
 static void status_pair(struct accu_result *result, unsigned initial, unsigned command, bool rsp_writer)
 {
     if (!accu_rdp_claim(result))
