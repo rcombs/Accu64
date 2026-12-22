@@ -41,6 +41,7 @@ enum accu_test_flags {
     ACCU_TEST_OVERLAY_EMIT = 1u << 10, /* Set in the generated resident catalog. */
     ACCU_TEST_REFRESH_GROUP_ENTRY = 1u << 11,
     ACCU_TEST_QUIET_FIELD_ENTRY = 1u << 12,
+    ACCU_TEST_IDLE_AI_ENTRY = 1u << 13,
 };
 
 struct accu_test {

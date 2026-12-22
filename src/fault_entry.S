@@ -105,8 +105,9 @@ accu_call_test_on_stack:
     sync
 
     li    $t0,ACCU_ENTRY_PHASE_GROUP
+    /* Reset the COP0 tag operand after the final cache instruction. */
     beq   $a3,$t0,.Lentry_group
-     nop
+     mtc0 $zero,$28
     bnez  $a3,.Lentry_anchor
      nop
 

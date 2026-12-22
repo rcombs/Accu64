@@ -1,4 +1,5 @@
 #include "fault.h"
+#include "ai_setup.h"
 #include "entry_refresh.h"
 #include "probe_devices.h"
 #include "refresh.h"
@@ -88,6 +89,22 @@ static bool entry_blank_field(void)
     return blank;
 }
 
+static unsigned entry_prepare_ai(void)
+{
+    const uint32_t sr = C0_STATUS();
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+    const struct accu_ai_sample sample = accu_ai_sample_status();
+    const uint32_t busy = 0x40000000u, full = 0x80000000u;
+    unsigned error = 0;
+    if (sample.length || ((sample.status | sample.confirmed) & full) ||
+        ((sample.status ^ sample.confirmed) & busy))
+        error = ACCU_ENTRY_AI_BUSY;
+    else if ((sample.confirmed & busy) && !accu_ai_finish_empty())
+        error = ACCU_ENTRY_AI_TIMEOUT;
+    __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
+    return error;
+}
+
 void accu_run_guarded(struct accu_row *row)
 {
     accu_test_fn run = row->test->run;
@@ -110,8 +127,10 @@ void accu_run_guarded(struct accu_row *row)
         const unsigned flags = row->test->flags;
         const bool group = flags & ACCU_TEST_REFRESH_GROUP_ENTRY;
         const bool field = flags & ACCU_TEST_QUIET_FIELD_ENTRY;
+        unsigned error = flags & ACCU_TEST_IDLE_AI_ENTRY ? entry_prepare_ai() : 0;
         unsigned state = entry_bus_state();
-        unsigned error = (group || field) ? state : 0;
+        if (!error && (group || field))
+            error = state;
         if (!error && field && !entry_blank_field())
             error = ACCU_ENTRY_FIELD_TIMEOUT;
         if (!state && !(refresh_read(0xa4700010u) & 0x20000u))

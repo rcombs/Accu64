@@ -244,6 +244,48 @@ static void clear_idle_pi_interrupt(void)
     }
 }
 
+/* Only consume an interrupt raised while the runner had idle PI to itself.
+ * An interrupt (or transfer) present before the call belongs to its owner. */
+static bool usb_owns_pi_completion(void)
+{
+    volatile const uint32_t *const mi_pending = (void *)0xa4300008u;
+    return !(*PI_STATUS & 0xfu) && !(*mi_pending & 0x10u);
+}
+
+static __attribute__((noinline)) void write_usb(int type, const void *data, int bytes)
+{
+    const bool owned = usb_owns_pi_completion();
+    usb_write(type, data, bytes);
+    if (owned)
+        clear_idle_pi_interrupt();
+}
+
+static __attribute__((noinline)) void read_usb(void *data, int bytes)
+{
+    const bool owned = usb_owns_pi_completion();
+    usb_read(data, bytes);
+    if (owned)
+        clear_idle_pi_interrupt();
+}
+
+static __attribute__((noinline)) unsigned long poll_usb(void)
+{
+    const bool owned = usb_owns_pi_completion();
+    const unsigned long header = usb_poll();
+    if (owned)
+        clear_idle_pi_interrupt();
+    return header;
+}
+
+static bool initialize_usb(void)
+{
+    const bool owned = usb_owns_pi_completion();
+    const bool initialized = usb_initialize();
+    if (owned)
+        clear_idle_pi_interrupt();
+    return initialized;
+}
+
 static unsigned display_buffers(void)
 {
     return get_memory_size() <= ACCU_BASE_RAM_BYTES ? 1 : 2;
@@ -260,7 +302,7 @@ static __attribute__((noinline)) void write_progress(const char *stage, unsigned
     char line[64];
     int length = snprintf(line, sizeof line, "ACCU64/1 PROGRESS %s %u\n", stage, value);
     if (length > 0 && (size_t)length < sizeof line)
-        usb_write(DATATYPE_TEXT, line, length);
+        write_usb(DATATYPE_TEXT, line, length);
 }
 
 static inline void progress(const char *stage, unsigned value)
@@ -347,7 +389,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
             goto record_trace;
         }
         const bool quiet_bus = (test->flags & (ACCU_TEST_QUIET | ACCU_TEST_REFRESH_GROUP_ENTRY |
-                                              ACCU_TEST_QUIET_FIELD_ENTRY)) != 0;
+                                              ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_IDLE_AI_ENTRY)) != 0;
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
         if ((batch || quiet_bus) && !si_prepared) {
@@ -372,7 +414,7 @@ static __attribute__((always_inline)) inline void run_range_impl(
             overlay_failed = rows[i].result.kind == ACCU_SKIPPED && rows[i].result.value == ACCU_SKIP_OVERLAY;
             /* Restore the cartridge before publishing, including after a guarded fault. */
             if (relocked) {
-                const bool restored = reopen_usb ? (usb_available = usb_initialize()) : accu_flashcart_unlock();
+                const bool restored = reopen_usb ? (usb_available = initialize_usb()) : accu_flashcart_unlock();
                 if (!restored && !overlay_failed)
                     accu_exact(&rows[i].result, 8, 0);
             }
@@ -560,7 +602,7 @@ static void flush_text(struct text_chunk *chunk)
         if (sc64 && usb_timedout() && !accu_sc64_wait_usb_write()) {
             chunk->usb_failed = true;
         } else {
-            usb_write(DATATYPE_TEXT, chunk->bytes, chunk->used);
+            write_usb(DATATYPE_TEXT, chunk->bytes, chunk->used);
             if (sc64 && usb_timedout())
                 chunk->usb_failed = !accu_sc64_wait_usb_write();
         }
@@ -607,7 +649,7 @@ static FAILURE_EXPORT void write_trace_payload(struct text_chunk *chunk, unsigne
     flush_text(chunk);
     if (raw_id) {
         if (usb_available && !chunk->usb_failed) {
-            usb_write(DATATYPE_RAWBINARY, data, bytes);
+            write_usb(DATATYPE_RAWBINARY, data, bytes);
             if (usb_getcart() != CART_SC64 || !usb_timedout() || accu_sc64_wait_usb_write())
                 return;
         }
@@ -698,8 +740,6 @@ static FAILURE_EXPORT void capture_result_trace(const struct accu_row *row, bool
             emit_test_text((void *)row, &chunk, text_line);
             flush_text(&chunk);
         }
-        if (can_usb && !(inherited_pi & 8u))
-            clear_idle_pi_interrupt();
     }
 }
 
@@ -719,7 +759,7 @@ static FAILURE_EXPORT void request_failure_trace(const char *digits)
         write_saved_trace(trace);
     } else {
         static const char error[] = "ACCU64/1 ERROR no retained failure for ID\n";
-        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        write_usb(DATATYPE_TEXT, error, sizeof error - 1);
     }
 }
 
@@ -1642,7 +1682,7 @@ static void write_open_trace(void)
         struct text_chunk chunk = {0};
         write_trace_payload(&chunk, 0, trace_view.data, trace_view.bytes);
     } else if (trace_view.data && usb_available) {
-        usb_write(DATATYPE_RAWBINARY, trace_view.data, trace_view.bytes);
+        write_usb(DATATYPE_RAWBINARY, trace_view.data, trace_view.bytes);
     }
 }
 
@@ -1826,7 +1866,7 @@ static REPLAY_USB void report_order(void)
 {
     if (!order_count || replay_loading) {
         static const char error[] = "ACCU64/1 ERROR no completed batch order\n";
-        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        write_usb(DATATYPE_TEXT, error, sizeof error - 1);
         return;
     }
     struct text_chunk chunk = {0};
@@ -1878,7 +1918,7 @@ static REPLAY_USB void report_replay_ready(void)
 {
     char line[48];
     int length = snprintf(line, sizeof line, "ACCU64/1 REPLAY READY %u\n", order_count);
-    usb_write(DATATYPE_TEXT, line, length);
+    write_usb(DATATYPE_TEXT, line, length);
 }
 
 static REPLAY_USB bool replay_command(const char *request)
@@ -1910,7 +1950,7 @@ invalid:
         order_count = 0;
     replay_loading = false;
     static const char error[] = "ACCU64/1 ERROR invalid replay schedule or count\n";
-    usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+    write_usb(DATATYPE_TEXT, error, sizeof error - 1);
     return false;
 }
 
@@ -1921,15 +1961,15 @@ static __attribute__((noinline)) void usb_screenshot(void)
     if (!screen || surface_get_format(screen) != FMT_RGBA16 ||
             screen->stride != screen->width * sizeof(uint16_t)) {
         static const char error[] = "ACCU64/1 ERROR no packed RGBA16 framebuffer\n";
-        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        write_usb(DATATYPE_TEXT, error, sizeof error - 1);
         return;
     }
 
     /* Standard USB screenshot metadata: datatype, bytes per pixel, width, height. */
     const uint32_t header[] = {DATATYPE_SCREENSHOT, sizeof(uint16_t), screen->width, screen->height};
-    usb_write(DATATYPE_HEADER, header, sizeof header);
+    write_usb(DATATYPE_HEADER, header, sizeof header);
     if (!usb_timedout())
-        usb_write(DATATYPE_SCREENSHOT, screen->buffer, screen->stride * screen->height);
+        write_usb(DATATYPE_SCREENSHOT, screen->buffer, screen->stride * screen->height);
 }
 
 static bool terminate_usb_command(char *command, unsigned length)
@@ -1948,7 +1988,7 @@ static bool progress_command(const char *command)
     usb_progress = enabled;
     static const char on[] = "ACCU64/1 PROGRESS ON\n";
     static const char off[] = "ACCU64/1 PROGRESS OFF\n";
-    usb_write(DATATYPE_TEXT, usb_progress ? on : off, usb_progress ? sizeof on - 1 : sizeof off - 1);
+    write_usb(DATATYPE_TEXT, usb_progress ? on : off, usb_progress ? sizeof on - 1 : sizeof off - 1);
     return true;
 }
 
@@ -1959,7 +1999,7 @@ static bool startup_progress_command(unsigned long header)
     if (USBHEADER_GETTYPE(header) != DATATYPE_TEXT || length < sizeof "PROGRESS ON" - 1 ||
             length >= sizeof command)
         return false;
-    usb_read(command, length);
+    read_usb(command, length);
     if (!terminate_usb_command(command, length) || !progress_command(command)) {
         /* Let the menu handle other commands after leaving the countdown. */
         usb_rewind(length);
@@ -1976,7 +2016,7 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         char *setting = command + (command[6] ? 7 : 6);
         if (!configure(setting)) {
             static const char error[] = "ACCU64/1 ERROR invalid CONFIG setting or test ID\n";
-            usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+            write_usb(DATATYPE_TEXT, error, sizeof error - 1);
             return false;
         }
         report_config();
@@ -2041,13 +2081,13 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
                 }
                 if (data) {
                     write_capture_ident((unsigned)id, bytes, accu_report_crc32(data, bytes));
-                    usb_write(DATATYPE_RAWBINARY, data, bytes);
+                    write_usb(DATATYPE_RAWBINARY, data, bytes);
                     return false;
                 }
             }
         }
         static const char error[] = "ACCU64/1 ERROR no raw capture for ID\n";
-        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        write_usb(DATATYPE_TEXT, error, sizeof error - 1);
     } else if (!strncmp(command, "TRACE ", 6)) {
         char *end;
         const unsigned long id = strtoul(command + 6, &end, 10);
@@ -2083,7 +2123,7 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
         if (index < row_count) {
             if (run && !accu_test_configure(rows[index].test, *digits ? digits + 1 : digits)) {
                 static const char error[] = "ACCU64/1 ERROR invalid RUN parameter\n";
-                usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+                write_usb(DATATYPE_TEXT, error, sizeof error - 1);
                 return false;
             }
             trace_view.data = NULL;
@@ -2101,10 +2141,10 @@ static __attribute__((always_inline)) inline bool execute_command(char *command)
             return true;
         }
         static const char error[] = "ACCU64/1 ERROR unknown test\n";
-        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        write_usb(DATATYPE_TEXT, error, sizeof error - 1);
     } else {
         static const char error[] = "ACCU64/1 ERROR expected CONFIG, PROGRESS ON or OFF, LIST, REPORT, SCREENSHOT, ALL, FAST, ORDER, REPLAY, SHUFFLE [OVERLAYS] seed, SHOW id, RAW id, FAILURE id, TRACE id [edge|cadence] or RUN id [hex parameter]\n";
-        usb_write(DATATYPE_TEXT, error, sizeof error - 1);
+        write_usb(DATATYPE_TEXT, error, sizeof error - 1);
     }
     return false;
 }
@@ -2115,7 +2155,7 @@ static bool usb_command(void)
         return false;
     const bool from_menu = menu_run_pending;
     menu_run_pending = false;
-    unsigned long header = from_menu ? 0 : usb_poll();
+    unsigned long header = from_menu ? 0 : poll_usb();
     if (!from_menu && !header)
         return false;
     unsigned length = from_menu ? 0 : USBHEADER_GETSIZE(header);
@@ -2129,7 +2169,7 @@ static bool usb_command(void)
     }
     char *command = from_menu ? menu_run_command : length < sizeof short_command ? short_command : long_command;
     if (!from_menu) {
-        usb_read(command, length);
+        read_usb(command, length);
         usb_purge();
         if (!terminate_usb_command(command, length) || progress_command(command))
             return false;
@@ -2142,13 +2182,13 @@ static bool usb_command(void)
 
 static void cold_screenshot_command(void)
 {
-    unsigned long header = usb_available ? usb_poll() : 0;
+    unsigned long header = usb_available ? poll_usb() : 0;
     if (!header)
         return;
     char command[24];
     unsigned length = USBHEADER_GETSIZE(header);
     if (USBHEADER_GETTYPE(header) == DATATYPE_TEXT && length && length < sizeof command) {
-        usb_read(command, length);
+        read_usb(command, length);
         if (terminate_usb_command(command, length) && !strcmp(command, "SCREENSHOT"))
             screenshot_pending = true;
     }
@@ -2310,7 +2350,7 @@ static bool startup_countdown(void)
     flush_text(&chunk);
 
     for (;;) {
-        unsigned long header = usb_available ? usb_poll() : 0;
+        unsigned long header = usb_available ? poll_usb() : 0;
         if (header && !startup_progress_command(header))
             return false;
         joypad_poll();
@@ -2364,14 +2404,12 @@ static __attribute__((noinline)) bool startup(void)
     enum { CONTROL = 0, CURRENT = 4, VI_REGS = 14 };
     volatile uint32_t *const vi = (void *)0xa4400000;
     volatile uint32_t *const mi_mask = (void *)0xa430000c;
-    volatile const uint32_t *const pi_status = (void *)0xa4600010u;
     uint32_t inherited_vi[VI_REGS];
     for (unsigned i = 0; i < VI_REGS; ++i)
         inherited_vi[i] = vi[i];
     bool inherited_vi_mask = (*mi_mask & 8u) != 0;
-    const bool inherited_pi_pending = (*pi_status & 8u) != 0;
 
-    usb_available = usb_initialize();
+    usb_available = initialize_usb();
     accu_boot_flashcart = (unsigned char)usb_getcart();
     accu_services_after_usb_init();
     isviewer_available = debug_init_emulog();
@@ -2400,10 +2438,6 @@ static __attribute__((noinline)) bool startup(void)
     vi[CONTROL] = inherited_vi[CONTROL];
     *mi_mask = inherited_vi_mask ? 0x80 : 0x40;
     dma_barrier();
-    /* The startup message uses PI DMA. Leave the cold batch's raw MI.PI
-     * in its inherited state when the transport has finished. */
-    if (!inherited_pi_pending)
-        clear_idle_pi_interrupt();
     return true;
 }
 
