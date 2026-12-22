@@ -2,6 +2,48 @@
 
 [Qualification overview](../qualification.md) · [Test documentation](../memory.md)
 
+## PRC1 PI RAM-source contention
+
+Two independent NTSC SummerCart64 direct boots passed 162 visits apiece
+with opposite traversal orders. The 90-visit compact scope and the
+original #1287 and #1288 transfer guards also passed. The same cached
+code and load placement were used for the NOP sham, the guarded outbound
+transfer, and the read from cartridge ROM.
+
+The table reports outbound minus sham in exact CPU clocks from both
+cold captures. The pad is measured in CPU clocks. The opening is the
+Count bracket from the PI offer to the CPU load's opening stamp.
+
+| Pad | Opening (Count) | Same page | Other page, same region | Other region |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 6–8 | +14 | +29 | +14 |
+| 8 | 10–12 | +6 | +21 | +6 |
+| 16 | 14–16 | 0 | +14 | 0 |
+| 32 | 22–24 | 0 | +7 | 0 |
+| 64 | 38–40 | 0 | +8 | 0 |
+| 128 | 70–72 | 0 | +7 | 0 |
+| 256 | 134–136 | 0 | +8 | 0 |
+| 512 | 262–264 | 0 | +7 | 0 |
+
+Independent raw MI.PI visits bracket outbound completion at 139–155 Count
+in the same page and other region, and at 148–164 in the other page of
+the same region. The early CPU load changes before that bracket. The
+other-page penalty persists beyond it, consistent with a retained
+page effect. This fixture leaves the exact grant and cartridge emission
+order open. The ROM-read control adds no CPU clocks at pads 0–128, then
+adds 9–24 at pad 256 and 0–10 at pad 512, depending on placement.
+
+The archived d0ba76f5 Default rows #1287 and #1288 match on the console
+and on ares f362b5e5 and Mupen 541a672a. On the exact PRC1 ROM, ares
+completes all 162 visits with clean guards and measures zero for every
+signed RD_LEN and WR_LEN contrast. Its raw IRQ bracket is 130–146 Count
+throughout. The exact Mupen candidate reaches the RDK `_exit` loop
+without publishing the new mailbox. Its original Default rows remain
+the available comparison.
+
+Validation archive and parameter-1 ROM SHA-256
+`8402f7c53f58ad669925fff9c8a0c20418624ca14776dbc6330fb43b527bfaa5`.
+
 ## PI delivery and restart with a resident interrupt handler
 
 Two independent NTSC SummerCart64 direct cold boots with Expansion Pak
