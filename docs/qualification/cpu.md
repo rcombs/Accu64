@@ -5909,3 +5909,35 @@ The ROMs, raw packets and phase verification are in
 Integrated cold Default and same-boot warm ALL each completed
 1,504 rows with 258 expected skips. All verdicts and skip reasons
 match the passing `8750418b` baseline.
+
+## Packing, dirty refill and instruction fetch phases
+
+Two independent direct NTSC SummerCart64 Expansion Pak boots per
+test passed the exact grades. The hot COP1 arms cover six opening
+phases relative to a free-running Count origin. The memory arms
+take their reference from the slow idle `DPC_STATUS` read.
+
+| Test | Visits per boot | Exact CPU-clock result |
+| --- | ---: | --- |
+| #796 CPK1 | 48 | The hot tight and spaced loops take 4,357 and 3,653 clocks, respectively, at every opening. |
+| #1580 DPH1 | 768 | The first cold load takes 34, 34 and 35 clocks by opening residue. The pair and third-load intervals match the exact page, dirty-state and gap values for each opening. |
+| #2452 DSC1 argument 1 | 864 | The resident call takes nine clocks. A same-page fill adds 43 or 44 clocks and a displaced-page fill adds 50 or 51, according to the request phase. A first cold fill advances the sequential follower's request phase. |
+| #2473 IRP1 argument 1 | 576 | The ALU sham and disjoint CACHE take 15 and 20 clocks. An early self restart adds the appropriate 43/44- or 50/51-clock fill. The two late self invalidations take 20 clocks. |
+
+The expanded I-cache scouts initially varied the resident gap after
+the primer. The measured timings agreed with the phase models. Two
+forward DSC1 arms and one IRP1 arm lacked complete phase coverage.
+The final workers gate the opening directly after the uncached
+primer and any redirect. Every phase is verified before grading.
+The original Default profiles use their compact measurements.
+
+The [original archived DPH1 captures](#dph1-dirty-refill-return-and-page-handoff)
+also give one timing per raw Count phase for all 384 arm-and-phase
+combinations. The new ROM grades against an independent RCP phase
+reference. The ROMs, first incomplete I-cache sweeps, corrected
+packets and verification are in
+`Accu64Validation/runs/46fcd564fc0a229c06e54f907abd0e3dfd1e6fc280c03a0756e17e7dfb67d696/`.
+Integrated cold Default and same-boot warm ALL each completed 1,504
+rows with 258 expected skips. The four tests returned
+`TIMING_MATCH` in both batches and all verdicts matched the
+qualified `8750418b` baseline.
