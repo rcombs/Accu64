@@ -37,6 +37,7 @@ sic_image:
     sd      $s6,40($sp)
     srl     $s2,$a2,16
     andi    $a2,$a2,0xffff
+    lw      $s6,SIC_PHASE_ORIGIN($a0)
     li      $t0,SIC_CODE
     addiu   $t1,$t0,sic_end-sic_image
 .Lwarm:
@@ -87,13 +88,6 @@ sic_image:
     b       .Lrestore
      nop
 .Lgot_edge:
-    /* Count modulo three changes at wrap. If this edge would put the
-       phase gate there, use the next rising edge within the same wait. */
-    addu    $t7,$t3,$s2
-    addiu   $t7,$t7,128
-    sltu    $t7,$t7,$t3
-    bnez    $t7,.Ledge
-     move   $t5,$t6
     sw      $t2,SIC_RI_LO($a0)
     sw      $t3,SIC_RI_HI($a0)
     sw      $t6,SIC_RI_BEFORE($a0)
@@ -110,7 +104,7 @@ sic_image:
      nop
     li      $t9,SIC_CODE
     addiu   $t9,$t9,.Lphase-sic_image+20
-    accu_count_phase_jump
+    accu_count_phase_jump $s6
 .Lphase:
     .space 20,0
     b       .Lopen

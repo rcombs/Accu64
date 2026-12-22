@@ -1645,4 +1645,4 @@ ID | Test | Run | Registration
 2526 | cpu.single-refill-guarded-return (CPU clocks) | [`guarded_refill`](../src/memory/single_refill_guarded.inc#L115) | [`single_refill.c`](../src/memory/single_refill.c#L282)
 2527 | vi.dirty-stream-first-passing-line (Count) | [`dvt_default`](../src/dcache/dcache_dirty_vertical_transition.inc#L301) → [`dvt_run`](../src/dcache/dcache_dirty_vertical_transition.inc#L253) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L32)
 2528 | vi.posted-before-redirected-refill (CPU clocks) | [`vi_posted_redirect`](../src/vi/vi_posted_ifetch.inc#L459) → [`vif_run`](../src/vi/vi_posted_ifetch.inc#L384) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L467)
-2529 | si.idle-register-return (CPU clocks) | [`sic_compact`](../src/si/si_word_clock.inc#L283) → [`sic_run`](../src/si/si_word_clock.inc#L208) | [`si.c`](../src/si/si.c#L2058)
+2529 | si.idle-register-return (CPU clocks) | [`sic_compact`](../src/si/si_word_clock.inc#L290) → [`sic_run`](../src/si/si_word_clock.inc#L212) | [`si.c`](../src/si/si.c#L2058)

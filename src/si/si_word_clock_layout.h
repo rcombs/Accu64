@@ -27,6 +27,7 @@
 #define SIC_PIF_USE      92
 #define SIC_POST_STATUS  96
 #define SIC_POST_MI      100
-#define SIC_WORK_BYTES   104
+#define SIC_PHASE_ORIGIN 104
+#define SIC_WORK_BYTES   108
 
 #endif

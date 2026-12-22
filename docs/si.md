@@ -1204,11 +1204,13 @@ fixed issue slots and capture any CPU-visible interlock.
 [N64 SI register map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
 
 The ROM crosses an empty VI field and stops scanout. It enters the
-installed assembly image after checking that DMA is idle. The image
-warms all of its code before bracketing a rising RI refresh bank
-edge and selecting the requested CPU phase. SI busy, SI interrupt,
-raw MI and the loaded values are checked. No reads of the live
-record or stack occur between the opening and closing stamps.
+installed assembly image after checking that DMA is idle and
+measuring the CPU/RCP phase origin with the guarded idle DPC_STATUS
+reference. The image loads that origin before warming all its code.
+It brackets a rising RI refresh bank edge and selects the requested
+phase relative to the origin. SI busy, SI interrupt, raw MI and the
+loaded values are checked. No reads of the live record or stack occur
+between the opening and closing stamps.
 
 `RUN 559 0000001c` sweeps all six phases in both orders. It also
 measures one final PIF RAM LW per arm after at least 8,192 quiet
@@ -1220,8 +1222,10 @@ are checked around the full matrix. The ROM checks the register
 clocks at each phase, the programmed PIF issue spacing, and the
 return residue relative to the first close in that run. The number
 of periods taken by the PIF read stays in the raw timing record.
-The compact case uses phases 0 and 3 and exercises only the
-register controls.
+The compact case uses phases 0 and 3 relative to the guarded RCP
+origin and exercises only the register controls. SIC1 version 2
+records the origin alongside the raw Count stamps. The decoder also
+accepts the archived version 1 packets with raw Count phase labels.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 si-word-clock.z64 559 1c

@@ -10,8 +10,7 @@ from struct import Struct
 
 from scope_mailbox import decode as decode_mailbox
 
-HEADER = Struct(">51I")
-ROW = Struct(">34I")
+LAYOUT = {1: (Struct(">51I"), Struct(">34I")), 2: (Struct(">52I"), Struct(">35I"))}
 GAPS = (0, 1, 2, 3, 4, 8, 16, 32, 48, 64)
 AGES = (512, 581)
 TARGETS = ("nop", "SI_STATUS", "SI_DRAM_ADDR", "MI_INTR")
@@ -46,11 +45,17 @@ def decode(data):
     mailbox = None
     if data.startswith(b"ASMB"):
         mailbox, data = decode_mailbox(data)
-    if len(data) < HEADER.size:
+    if len(data) < LAYOUT[1][0].size:
         raise ValueError("Truncated SIC1 header")
-    h = HEADER.unpack_from(data)
+    version = int.from_bytes(data[4:8], "big")
+    if version not in LAYOUT:
+        raise ValueError("Unknown SIC1 version")
+    header, row_struct = LAYOUT[version]
+    if len(data) < header.size:
+        raise ValueError("Truncated SIC1 header")
+    h = header.unpack_from(data)
     magic, version, profile, complete, expected, flags, stride, elapsed = h[:8]
-    if (magic, version, stride) != (0x53494331, 1, ROW.size) or profile not in (0, 1):
+    if magic != 0x53494331 or stride != row_struct.size or profile not in (0, 1):
         raise ValueError("Unexpected SIC1 layout")
     if mailbox:
         selection = (559, 28) if profile else (2529, 0)
@@ -58,19 +63,23 @@ def decode(data):
             raise ValueError("Incorrect SIC1 selection")
     phases = tuple(range(6)) if profile else (0, 3)
     schedule_rows = [(phase, *arm) for arm in schedule(profile) for phase in phases]
-    if expected != 2 * len(schedule_rows) or complete > expected or len(data) != HEADER.size + ROW.size * complete:
+    if expected != 2 * len(schedule_rows) or complete > expected or len(data) != header.size + row_struct.size * complete:
         raise ValueError("Incorrect SIC1 row count")
     schedule_rows += list(reversed(schedule_rows))
-    packet = dict(profile=profile, complete=complete, expected=expected, flags=flags, elapsed=elapsed,
+    origin = h[51] if version == 2 else None
+    packet = dict(version=version, phase_origin=origin, profile=profile, complete=complete,
+                  expected=expected, flags=flags, elapsed=elapsed,
                   mailbox=mailbox, sha256=sha256(data).hexdigest(), video=h[16:19], before=h[19:35], after=h[35:51])
     packet.update(zip("code load close pif_load pif_close status mi dram".split(), h[8:16]))
     rows = []
-    for i, r in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for i, r in enumerate(row_struct.iter_unpack(data[header.size:])):
         visit, phase, state, target, use, pif, gap, gate = r[:8]
         if (phase, target, use, pif, gap, gate) != schedule_rows[i] or visit != i // (expected // 2):
             raise ValueError(f"Unexpected SIC1 arm {i}")
         opening, closing, issue, retire = (r[j:j + 3] for j in (15, 18, 21, 24))
         clock_valid = valid(opening, 4) and valid(closing, 3)
+        if origin is not None:
+            clock_valid = clock_valid and r[34] == origin and 2 * (delta(opening[2], origin) % 3) + half(opening) == phase
         pif_valid = pif and valid(issue, 3) and valid(retire, 3)
         row = dict(visit=visit, phase=phase, flags=state, target=TARGETS[target], use=USES[use],
                    pif=bool(pif), gap=gap, gate=gate, open=opening, close=closing,
@@ -118,7 +127,8 @@ def comparisons(packet):
 
 
 def check(packet, paired):
-    if (packet["flags"] or packet["complete"] != packet["expected"] or any(r["flags"] for r in packet["rows"]) or
+    if (packet["flags"] or packet["complete"] != packet["expected"] or
+            any(r["flags"] or r["register_clocks"] is None for r in packet["rows"]) or
             any(r["aperture"] is None for r in paired)):
         raise ValueError("Incomplete or failing SIC1 functional data")
     if packet["mailbox"]:

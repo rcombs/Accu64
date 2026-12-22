@@ -1,5 +1,6 @@
 #include "si_word_clock_layout.h"
 #include "cpu/count_phase.h"
+#include "rdp/rdp_test.h"
 
 #define SIC_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.19.si_word_clock")))
 
@@ -26,6 +27,7 @@ struct sic_trace {
     uint32_t pre_status, pre_mi, quiet_start, ri_lo, ri_hi, ri_before, ri_after;
     uint32_t stamp[6], pif_issue[3], pif_close[3];
     uint32_t value, use, independent, pif_value, pif_use, post_status, post_mi;
+    uint32_t phase_origin;
 };
 struct sic_arm { uint32_t target, use, pif, gap, age; };
 struct sic_row {
@@ -37,6 +39,7 @@ struct sic_packet {
     uint32_t magic, version, profile, complete, expected, flags, stride, elapsed;
     uint32_t code, load, close, pif_load, pif_close, status, mi, dram;
     uint32_t video[3], before[WORDS], after[WORDS];
+    uint32_t phase_origin;
     struct sic_row row[SIC_ROWS];
 };
 
@@ -53,7 +56,8 @@ _Static_assert(sizeof SIC_LIVE == SIC_WORK_BYTES && sizeof SIC_LIVE <= ACCU_cop1
                offsetof(struct sic_trace, pif_issue) == SIC_PIF_ISSUE &&
                offsetof(struct sic_trace, pif_close) == SIC_PIF_CLOSE &&
                offsetof(struct sic_trace, post_mi) == SIC_POST_MI &&
-               sizeof(struct sic_row) == 136 && offsetof(struct sic_packet, row) == 204 &&
+               offsetof(struct sic_trace, phase_origin) == SIC_PHASE_ORIGIN &&
+               sizeof(struct sic_row) == 140 && offsetof(struct sic_packet, row) == 208 &&
                sizeof SIC_REPORT <= ACCU_probe_packet_BYTES, "SIC1 worker and packet layout");
 ACCU_SCRATCH_CHECK(si_word_clock_code, SIC_CODE_BYTES, 32);
 ACCU_SCRATCH_BEFORE(cop1_zero_live, si_word_clock_code);
@@ -110,7 +114,7 @@ static uint32_t sic_check(const struct sic_packet *p, const struct sic_row *r)
         bad |= SIC_BAD_RI;
     uint32_t clocks;
     if (!accu_count_phase_cycles(w->stamp, &clocks) || clocks > 256 ||
-        (2 * (w->stamp[2] % 3) + sic_half(w->stamp)) % 6 != r->phase)
+        2 * ((w->stamp[2] - p->phase_origin) % 3) + sic_half(w->stamp) != r->phase)
         bad |= SIC_BAD_CLOCK;
     const uint32_t value[] = {0, w->pre_status, p->dram, w->pre_mi};
     if (w->value != value[r->arm.target] || w->independent != 1 ||
@@ -217,14 +221,17 @@ static SIC_TEXT void sic_run(struct accu_result *result, bool full)
     struct sic_packet *const p = &SIC_REPORT;
     const unsigned bytes = 4 * (sic_end - sic_image);
     *p = (struct sic_packet){
-        .magic = SIC_MAGIC, .version = 1, .stride = sizeof(struct sic_row), .profile = full,
+        .magic = SIC_MAGIC, .version = 2, .stride = sizeof(struct sic_row), .profile = full,
         .expected = SIC_VISITS * arms * phases, .elapsed = count_now(), .code = SIC_CODE,
         .load = SIC_CODE + 4 * (sic_load - sic_image), .close = SIC_CODE + 4 * (sic_close - sic_image),
         .pif_load = SIC_CODE + 4 * (sic_pif_load - sic_image), .pif_close = SIC_CODE + 4 * (sic_pif_close - sic_image),
     };
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
-    if (bytes > SIC_CODE_BYTES || !accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy()) {
+    /* CP0 Count is writable independently of the RCP. Resolve the
+       clock relationship before warming the SIC image and taking any stamps. */
+    if (bytes > SIC_CODE_BYTES || !accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() ||
+        !accu_rdp_entry_phase(&p->phase_origin)) {
         p->flags = SIC_BAD_SETUP;
         goto finish;
     }
@@ -251,7 +258,7 @@ static SIC_TEXT void sic_run(struct accu_result *result, bool full)
                 sic_install(&arm, bytes);
             struct sic_row *const r = &p->row[p->complete++];
             *r = (struct sic_row){.visit = visit, .phase = cell % phases * (SIC_PHASES / phases), .arm = arm};
-            SIC_LIVE = (struct sic_trace){0};
+            SIC_LIVE = (struct sic_trace){.phase_origin = p->phase_origin};
             ((sic_runner *)ACCU_SCRATCH(si_word_clock_code))(&SIC_LIVE, sic_address[arm.target],
                                                             arm.age << 16 | (arm.pif ? SIC_PIF_QUIET : 0), r->phase);
             r->trace = SIC_LIVE;
