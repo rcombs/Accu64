@@ -49,7 +49,24 @@ reproduction, generated index checks and whitespace checks passed.
 Durable archive `rdp-texture-coordinates-660e394f0dfa` retains both ROM
 versions, selected images, raw packets and decodes, transcripts, receipts,
 source archive/bundle, host/build logs, runner and verified SHA-256 manifest.
-Full cold Default, warm ALL and README screenshot refresh belong to the
-merge worker's rebased full-suite gate; these scopes do not replace it.
+## Full-suite landing and screenshots
+
+The landing ROM built from `82113d52ab98223c9ae584741df1a4bc97179200`
+on `0f58c7c058d4f8e5bd876166dc6f596f3ceea28a` with pinned RDK
+`db6698d2dcf744353053bdfde152761b6e0e3275` and no build-time exclusions.
+Its SHA-256 is `2a9d6483c61ccf040aa641531091a89690838c82e1bf1beb08a8ec81342afdad`.
+On the original TAS-Mini console, cold Default and same-boot warm ALL
+each finished 1,550 rows with 258 expected skips and zero failures.
+New rows 2610–2612 passed both runs. Compared by ID against the matching
+main receipt, all previous verdicts passed, including 2443 and 2600.
+The RDP phase rows 2482 and 2486 matched their reported phase.
+
+The summary and multicolor results pages 84–97 came from warm batch 2.
+The timing detail shows test 24 in batch 3 from the same boot and lease.
+Every native 320×240 image and its nearest-neighbor 640×480 replacement
+decoded to results matching its USB generation. The scaled images were
+visually inspected and replace the three tracked screenshots.
+The validation archive under the landing ROM digest retains both full
+reports, the exact ROM, all original images and their verification data.
 
 [Construction and primary references](../rdp-texture-coordinates.md)
