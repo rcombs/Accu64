@@ -55,6 +55,10 @@
      nop
     .balign 32
 .Lstart\@:
+    mfc0      $v0,$9
+    gap       2
+    mfc0      $a1,$9
+    gap       4
     mfc0      $t8,$9
     gap       3
 5:  lwc1      $f0,0($a0)
@@ -108,8 +112,17 @@
      addiu    $a3,$a3,16
     sync
     mfc0      $t4,$9
-    nop
-    nop
+    gap       2
+    mfc0      $v1,$9
+    gap       2
+    mfc0      $t2,$9
+    gap       2
+    sw        $v0,8($a2)
+    sw        $a1,12($a2)
+    sw        $t8,16($a2)
+    sw        $t4,20($a2)
+    sw        $v1,24($a2)
+    sw        $t2,28($a2)
     cfc1      $v1,$31
     mfc1      $t0,$f8
     nop

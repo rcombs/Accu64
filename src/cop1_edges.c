@@ -1,4 +1,5 @@
 #include "cop1_pack.h"
+#include "count_phase.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
 
@@ -18,16 +19,19 @@ enum { LOAD_EDGE, POWER_MUL, FINITE_MUL, ZERO_TRUNC, FINITE_TRUNC, CASES };
 enum { HOT = 1, CLEAN, DIRTY, INPUT_MISS };
 enum { TRANSITIONS = CASES * ALIAS_STATES * DISTANCES, ARMS = TRANSITIONS + DISTANCES,
        TRIALS = VISITS * ARMS };
-enum { BAD_OUTPUT = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_COP1 = 8, BAD_IDLE = 16, BAD_RESTORE = 32 };
+enum { BAD_OUTPUT = 1, BAD_INPUT = 2, BAD_DONOR = 4, BAD_COP1 = 8,
+       BAD_IDLE = 16, BAD_RESTORE = 32, BAD_CLOCK = 64 };
 
-/* The assembly writes through KSEG1. Reserve a whole cache line so a
+/* The assembly writes through KSEG1. Reserve whole cache lines so a
  * dirty cached neighbor cannot write back over the readback words. */
-struct edge_cop1 { uint32_t fcsr, product, padding[2]; };
+struct edge_cop1 { uint32_t fcsr, product, stamps[6]; };
 struct edge_arm { unsigned operation, state, distance; };
-struct edge_sample { uint32_t count, hash, fcsr, product, bad; };
+struct edge_sample { uint32_t count, clocks, hash, fcsr, product, bad; };
 static struct edge_sample *edge_trace;
 static uint32_t idle[2], ai[2];
-static _Alignas(16) struct edge_cop1 edge_readback;
+static _Alignas(32) struct edge_cop1 edge_readback;
+_Static_assert(offsetof(struct edge_cop1, stamps) == 8 && sizeof(struct edge_cop1) == 32,
+               "COP1 edge sampler layout");
 
 typedef uint32_t (*probe)(uintptr_t, unsigned, volatile struct edge_cop1 *, uint32_t);
 #define PROBES(kind) \
@@ -130,6 +134,8 @@ static void sample_edge(struct edge_sample *sample, struct edge_arm arm, uint32_
     sample->count = test->test[arm.distance]((uintptr_t)target, arm.state, readback, test->scale);
     if (actual)
         write_status(status | STATUS_FR);
+    if (arm.state == HOT && !accu_count_phase_cycles(readback->stamps, &sample->clocks))
+        sample->bad |= BAD_CLOCK;
     sample->fcsr = readback->fcsr;
     sample->product = readback->product;
     if ((sample->fcsr & ~0x1004u) || sample->product != test->product)
@@ -187,25 +193,14 @@ static int32_t count(unsigned visit, unsigned operation, unsigned state, unsigne
     return (int32_t)edge_trace[sample_index(visit, arm)].count;
 }
 
-static void hot_score_timing(struct accu_result *result)
+static void score_hot_arm(struct accu_result *result, unsigned operation, unsigned gap,
+                          const struct edge_sample *sample)
 {
-    /* Refresh noise widens the alias arms. Score the warm-data pairs
-       whose Count variation was repeatable at single-tick resolution. */
-    for (unsigned visit = 0; visit < VISITS; ++visit) {
-        for (unsigned op = 0; op < CASES; ++op) {
-            const int32_t far = count(visit, op, HOT, 2);
-            const int32_t adjacent = count(visit, op, HOT, 0) - far;
-            const int32_t one = count(visit, op, HOT, 1) - far;
-            accu_timing_check(result, adjacent, 28, 36);
-            accu_timing_check(result, one, -4, 4);
-        }
-        for (unsigned d = 0; d < DISTANCES; ++d) {
-            const int32_t operand = count(visit, FINITE_MUL, HOT, d) - count(visit, POWER_MUL, HOT, d);
-            accu_timing_check(result, operand, 90, 102);
-            const int32_t conversion = count(visit, FINITE_TRUNC, HOT, d) - count(visit, ZERO_TRUNC, HOT, d);
-            accu_timing_check(result, conversion, -4, 4);
-        }
-    }
+    /* Each of the 64 rows adds one clock for adjacent use, and three
+       more for the finite multiplier. The fixed warm loop and Count
+       endpoints give the absolute control (VR4300 UM §7.5.6). */
+    const int32_t expected = 5125 + (gap == 0 ? ROWS : 0) + (operation == FINITE_MUL ? 3 * ROWS : 0);
+    accu_timing_check(result, sample->clocks, expected, expected);
 }
 
 /* The mixed scope replaces the row's previous timing observation. */
@@ -238,7 +233,12 @@ __attribute__((cold)) void accu_cop1_edges(struct accu_result *result)
     data_cache_hit_writeback(edge_trace, TRIALS * sizeof *edge_trace);
     data_cache_hit_writeback(&edge_trace, sizeof edge_trace);
     accu_exact(result, bad, 0);
-    hot_score_timing(result);
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned op = 0; op < CASES; ++op)
+            for (unsigned gap = 0; gap < DISTANCES; ++gap) {
+                const unsigned arm = op * ALIAS_STATES * DISTANCES + gap;
+                score_hot_arm(result, op, gap, &edge_trace[sample_index(visit, arm)]);
+            }
 }
 
 enum { FR_MODES = 2, FR_GAPS = 2, FR_ARMS = CASES * FR_GAPS, SAVED_FPRS = 10 };
@@ -278,27 +278,11 @@ static void restore_fr(void)
 
 static void fr_score_timing(struct accu_result *result)
 {
-    for (unsigned visit = 0; visit < VISITS; ++visit) {
-        for (unsigned mode = 0; mode < FR_MODES; ++mode) {
-            const struct edge_sample (*s)[FR_GAPS] = fr_trace->samples[visit][mode];
-            for (unsigned op = 0; op < CASES; ++op) {
-                const int32_t dependency = (int32_t)(s[op][0].count - s[op][1].count);
-                accu_timing_check(result, dependency, 28, 36);
-            }
-            for (unsigned gap = 0; gap < FR_GAPS; ++gap) {
-                const int32_t multiply = (int32_t)(s[FINITE_MUL][gap].count - s[POWER_MUL][gap].count);
-                const int32_t convert = (int32_t)(s[FINITE_TRUNC][gap].count - s[ZERO_TRUNC][gap].count);
-                accu_timing_check(result, multiply, 90, 102);
-                accu_timing_check(result, convert, -4, 4);
-            }
-        }
-        for (unsigned op = 0; op < CASES; ++op)
-            for (unsigned gap = 0; gap < FR_GAPS; ++gap) {
-                const int32_t delta = (int32_t)(fr_trace->samples[visit][1][op][gap].count -
-                                                fr_trace->samples[visit][0][op][gap].count);
-                accu_timing_check(result, delta, -4, 4);
-            }
-    }
+    for (unsigned visit = 0; visit < VISITS; ++visit)
+        for (unsigned mode = 0; mode < FR_MODES; ++mode)
+            for (unsigned op = 0; op < CASES; ++op)
+                for (unsigned gap = 0; gap < FR_GAPS; ++gap)
+                    score_hot_arm(result, op, gap, &fr_trace->samples[visit][mode][op][gap]);
 }
 
 __attribute__((cold)) static void cop1_fr(struct accu_result *result)
