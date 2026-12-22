@@ -1,4 +1,11 @@
 #include "contention/device_overlap.h"
+#include "probe_capture.h"
+#include "probe_devices.h"
+#include "rdram_fixtures.h"
+#include "refresh.h"
+#include "rsp_imem_mixed_brackets_layout.h"
+#include "scratch_code.h"
+#include "test_policy.h"
 
 #include <rdk.h>
 
@@ -139,18 +146,23 @@ static bool primary_edge(const struct mixed_imem_geometry *g, const struct mixed
     return ((e->mem - 0x13f0 - lo) & 0xfffu) <= hi - lo;
 }
 
+static inline bool valid_offer(const uint32_t rsp[RSP_FIELDS], bool late)
+{
+    const unsigned before = rsp[BEFORE_STATUS] & DMA, after = rsp[AFTER_STATUS] & DMA;
+    const uint32_t len_skip = 0xff800000, primary = 0xff800000, successor = 0x43000000;
+    const uint32_t after_skip = late ? successor : primary;
+    return rsp[MARKER] == 0x2547 && before == (late ? 0 : BUSY) && after == (late ? BUSY : DMA) &&
+           (rsp[BEFORE_RD_LEN] & len_skip) == primary && (rsp[BEFORE_WR_LEN] & len_skip) == primary &&
+           (rsp[AFTER_RD_LEN] & len_skip) == after_skip && (rsp[AFTER_WR_LEN] & len_skip) == after_skip &&
+           (!late || (rsp[BEFORE_RD_LEN] == 0xff800ff8 && rsp[BEFORE_WR_LEN] == 0xff800ff8));
+}
+
 static void score(const struct mixed_imem_geometry *g, struct mixed_run *r, bool late, unsigned local)
 {
     const struct mixed_edge *first = &r->edge[FIRST], *queued = &r->edge[QUEUED];
     const struct mixed_edge *halt = &r->edge[HALT], *irq = &r->edge[IRQ];
     const struct mixed_edge *next = &r->edge[SUCCESSOR], *drain = &r->edge[DRAIN];
-    const unsigned before = r->rsp[BEFORE_STATUS] & DMA, after = r->rsp[AFTER_STATUS] & DMA;
-    const uint32_t len_skip = 0xff800000, primary = 0xff800000, successor = 0x43000000;
-    const uint32_t after_skip = late ? successor : primary;
-    if (r->rsp[MARKER] != 0x2547 || before != (late ? 0 : BUSY) || after != (late ? BUSY : DMA) ||
-        (r->rsp[BEFORE_RD_LEN] & len_skip) != primary || (r->rsp[BEFORE_WR_LEN] & len_skip) != primary ||
-        (r->rsp[AFTER_RD_LEN] & len_skip) != after_skip || (r->rsp[AFTER_WR_LEN] & len_skip) != after_skip ||
-        (late && (r->rsp[BEFORE_RD_LEN] != 0xff800ff8 || r->rsp[BEFORE_WR_LEN] != 0xff800ff8)))
+    if (!valid_offer(r->rsp, late))
         r->failed |= OFFER;
 
     if (!primary_edge(g, first) || (late ? queued->hi != 0 : !primary_edge(g, queued)) ||
@@ -233,8 +245,17 @@ static bool trial(const struct mixed_imem_geometry *g, struct mixed_run *r, unsi
     return complete;
 }
 
+#include "rsp_imem_mixed_brackets.inc"
+
 void accu_rsp_imem_mixed(struct accu_result *result)
 {
+    const bool scoped = accu_test_argument() != 0;
+    if (scoped && get_tv_type() != TV_NTSC) {
+        accu_skip(result, ACCU_SKIP_TV_REGION);
+        return;
+    }
+    if (scoped)
+        accu_probe_save_video();
     geometry = (struct mixed_imem_geometry){0};
     memset(mixed_runs, 0, sizeof mixed_runs);
     if (!accu_overlap_sp_claim(result))
@@ -256,7 +277,10 @@ void accu_rsp_imem_mixed(struct accu_result *result)
 
     data_cache_hit_writeback(&geometry, sizeof geometry);
     data_cache_hit_writeback(mixed_runs, sizeof mixed_runs);
-    accu_exact(result, failed, 0);
+    if (scoped && complete)
+        mixed_brackets(result, failed);
+    else
+        accu_exact(result, failed, 0);
 }
 
 void accu_rsp_imem_mirror(struct accu_result *result)

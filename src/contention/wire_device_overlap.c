@@ -2035,6 +2035,7 @@ static const struct accu_parameter_range ranges_396[] = {
     {SP_IMEM_TURN_SCOPE, SP_IMEM_TURN_SCOPE, 1, "Incoming IMEM loop"},
 };
 static const struct accu_parameters parameters_396 = {.ranges=ranges_396, .range_count=1};
+extern const struct accu_test_meta accu_meta_1108;
 const struct accu_test_meta accu_meta_396 = {.parameters=&parameters_396};
 
 ACCU_TEST_TABLE(accu_overlap_tests) = {
@@ -2074,7 +2075,8 @@ ACCU_TEST_TABLE(accu_overlap_tests) = {
     {PRIOR_DP_SP_ID, "rdp.prior-dp-at-sp-release", prior_release_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET},
     {SI_DP_VI_ID, "si.prior-dp-vi-second-retrace", vic_case, .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
     ACCU_EXPANSION_TEST(SP_IMEM_MIXED_ID, "rsp.imem-queued-incoming", accu_rsp_imem_mixed,
-                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW),
+                        .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW,
+                        .meta = &accu_meta_1108),
     ACCU_EXPANSION_TEST(SP_IMEM_MIRROR_ID, "rsp.imem-queued-same-start", accu_rsp_imem_mirror,
                         .emit = accu_wire_device_overlap_report, .flags = ACCU_TEST_QUIET),
     {SI_SP_PUBLICATION_ID, "si.sp-source-row-publication", si_sp_publication_case,
