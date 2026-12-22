@@ -103,10 +103,46 @@ intervals per case in each visit.
 | 1641 | SC/SCD to a different physical cache line from LL/LLD, with LLAddr still identifying the linked-load line. |
 | 1642 | Full-width LLD/SCD data, conditional-store status and untouched neighboring doublewords. |
 | 1643 | ERET clearing the reservation for both widths while retaining LLAddr. Failed stores must leave all backing words unchanged. |
+| 1644 | Two conditional stores from one linked load, with and without an intervening exception or ERET. |
 
-Each arm establishes a fresh reservation and uses a replacement different
-from both its source and destination sentinels. No assumptions are made about
-the reservation left by the preceding test.
+Each arm of 1640–1643 starts with a fresh linked load. The store data
+differs from both source and destination sentinels.
+
+### Consecutive conditional stores
+
+[1644](../src/cpu/llsc_semantics.c) asks whether a successful SC or SCD
+consumes LLBit. The VR4300 User’s Manual (U10504EJ7V0UM00, LL, LLD, SC,
+SCD and ERET entries) describes how LLBit gates the store and how ERET
+clears it. The following results describe the tested VR4300 hardware.
+Portable atomic code should still pair each conditional store with a
+fresh linked load to the same address.
+
+Each arm starts with LL or LLD and a successful SC or SCD of `0x1337`
+to the linked address. A second store of `0x5A21` uses the same width and
+either the original address or an address 64 bytes farther into cached
+RAM. No new linked load intervenes. All four combinations must give
+the following results.
+
+| Path | Between stores | Second store result | Final EXL |
+| --- | --- | --- | --- |
+| 0 | Nothing | 1 | 0 |
+| 1 | SW of the first success flag to the linked word | 1 | 0 |
+| 2 | Save the flag elsewhere, BREAK, then JR from the vector | 1 | 1 |
+| 3 | ERET without exception entry | 0 | 0 |
+| 4 | As path 2, then ERET | 0 | 0 |
+
+The BREAK handler jumps back with EXL set so the test can isolate
+exception entry from ERET. Cause must report BREAK outside a delay
+slot and EPC must point to that BREAK. In every case LLAddr still
+identifies the linked line. The ROM checks both success flags and all
+32 backing doublewords, including the saved flag, untouched halves and
+guards. The separate-address cases expose the first write even when a
+second store to the same address would have overwritten it.
+
+In a SEM1 failure, the arm is `10 × doubleword + 5 × different_line + path`.
+Fields 0–4 identify the first and second store results, LLAddr, EXL and
+unexpected traps. Fields 5–6 report BREAK Cause and EPC. Fields 16–47
+identify backing doublewords in address order.
 
 ## Cache tag operations
 

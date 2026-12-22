@@ -218,11 +218,20 @@ the exception and device behavior and fixed-level controls.
 ID 1533 executes the same warmed JR and store-conditional on an
 unmapped aligned address (`0420A0E0`) and on the misaligned
 address `0420A0E2`. The guest probes the TLB with ASID `9C`
-before using that page. A real BREAK outside a delay slot seeds
-BD clear before each trial. One arm returns with ERET, and another
-enters the JR from the general vector with EXL still set. A cached
-word with two guards supplies the mapped reservation-clear and
-LL/SC success controls.
+before using that page. A successful LL/SC pair writes a guarded
+cached word back unchanged. The CPU then executes BREAK outside
+a delay slot to seed BD clear.
+
+The initial SC leaves LLBit set. How the handler resumes execution
+determines both EXL and LLBit at the delay-slot SC. ERET clears both.
+Jumping directly from the general vector preserves both. The address
+fault occurs in either case, so the fault frame alone cannot tell us
+whether the conditional store would have succeeded on a valid address.
+
+Both mapped controls use ERET. Without a new LL the SC returns 0 and
+leaves the word unchanged. With a fresh LL it returns 1 and writes
+`00005A21`. [Test 1644](instruction-semantics.md#linked-loads-and-conditional-stores)
+checks the effect of BREAK with and without ERET on a valid destination.
 
 The CPU releases a resident RSP worker at different offsets in a
 NOP ramp leading to BREAK. CPU interrupt delivery stays disabled.
@@ -258,8 +267,8 @@ overlay, fixed data addresses, and original JR/SC PCs. #1533 remains
 the full BD-clear sweep. The paired scope alternates a standalone BREAK
 with a taken branch containing BREAK in its delay slot. Both seed the
 same EPC, `0x801aa048`. For each seed it repeats aligned TLBS,
-misaligned AdES, both incoming EXL states, and mapped LL/SC success and
-cleared-reservation controls.
+misaligned AdES and both incoming EXL states. The mapped controls
+again use ERET with and without a subsequent LL.
 
 A short late CP0 snapshot uses existing instruction slots before the
 JR. Its Count bracket retains Cause, Status and EPC separately from
