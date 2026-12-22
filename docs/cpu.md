@@ -3095,6 +3095,46 @@ python3 -B tools/check_posted_double_refill.py raw.bin --check
 
 [Original-console qualification](qualification/cpu.md#pdf1-posted-pair-before-two-refills)
 
+### Precursor stores before a posted cold refill
+
+**#2530 PPH1** uses PDF1's cold entry at physical `0x1a0418`,
+the stack SW at `0x1a041c` and final cold destination at
+`0x220800`. A preceding four-word store stream targets
+`0x1b3400`, either resident or replacing the dirty line at
+`0x223400`. Its last SW is followed by a not-taken branch with
+an integer update, then a direct jump with Count in its delay
+slot. The settled arm executes 128 warm ALU instructions before
+that jump. The two uncached store slots start after two warm ALU
+instructions and write adjacent words at `0x3ba484` and
+`0x3ba488`, across an eight-byte boundary.
+
+The BANK phase gate opens before the precursor stores. Starting
+the allocating or padded path earlier keeps the later jump in
+the same BANK aperture. An independent Count read before the
+fourth precursor SW and the Count in the jump's delay slot
+recover the realized opening half. The redirect-slot and final
+destination stamps then bracket the cold refill sequence. The
+ROM scores the prefix and post-stamp intervals and matches
+signed comparisons by actual launch phase and overlapping BANK
+brackets. The reciprocal scope sweeps both BANK ages. Default
+keeps the early age, both orders and all six prefix phases.
+
+The sink region receives its own uncached primer before the
+precursor sequence, at `0x3ba580` in the sink page or
+`0x3bad80` in a different page. The incoming and outgoing PDF1
+stack lines stay at `0x1a2980` and `0x222980` in every arm.
+Tag snapshots and backing checks are outside the measured
+path. [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+[§12.6.3](https://hack64.net/docs/VR43XX.pdf#page=309)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pph1.z64 2530 1
+python3 -B tools/check_posted_refill_history.py raw.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#pph1-precursor-stores-and-posted-refill)
+
 #### Posted stores before a warm-instruction allocation
 
 #2519 arguments 3 and 4 use an all-hot instruction path. A fixed
