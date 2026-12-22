@@ -1190,6 +1190,46 @@ python3 -B tools/check_si_idle_read.py capture.bin --check
 
 [Console qualification](qualification/si.md#settled-direct-pif-word-latency)
 
+### Idle SI register return in CPU clocks
+
+Compact #2529 compares KSEG1 reads of SI_STATUS, SI_DRAM_ADDR and
+MI_INTR with the same NOP scaffold. Each load and closing timestamp
+has one PC. An AND consumes the loaded word in the first or second
+slot, or the close precedes all dependent use. Each arm issues one
+independent integer operation. Count triplets resolve the half-Count
+phase of the opening and closing stamps. The brackets include the
+fixed issue slots and capture any CPU-visible interlock.
+[VR4300 User's Manual §§4.3 and 4.6.7](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[N64 SI register map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The ROM crosses an empty VI field and stops scanout. It enters the
+installed assembly image after checking that DMA is idle. The image
+warms all of its code before bracketing a rising RI refresh bank
+edge and selecting the requested CPU phase. SI busy, SI interrupt,
+raw MI and the loaded values are checked. No reads of the live
+record or stack occur between the opening and closing stamps.
+
+`RUN 559 0000001c` sweeps all six phases in both orders. It also
+measures one final PIF RAM LW per arm after at least 8,192 quiet
+Count. An SI_STATUS predecessor and a NOP predecessor use the same
+fixed load sites, both refresh ages and gaps from zero to 64 extra
+issue slots. The scope preserves absolute Count triplets immediately
+before the PIF LW and after its dependent use. The 16 PIF words
+are checked around the full matrix. The ROM checks the register
+clocks at each phase, the programmed PIF issue spacing, and the
+return residue relative to the first close in that run. The number
+of periods taken by the PIF read stays in the raw timing record.
+The compact case uses phases 0 and 3 and exercises only the
+register controls.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 si-word-clock.z64 559 1c
+python3 -B tools/check_si_word_clock.py --check --json mailbox.bin
+```
+
+[Console qualification](qualification/si.md#sic1-idle-si-register-and-pif-return-clocks)
+
 ### PIF read history and one-shot completion
 
 Send `RUN 559 00000008` and `RAW 559` for the version 2 `SIPR`
