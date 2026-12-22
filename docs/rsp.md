@@ -1138,6 +1138,52 @@ to decode a raw export or cold mailbox.
 [VR4300 Count and Cause registers, §§6.3.3 and 6.3.6](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) ·
 [Console qualification](qualification/rsp-dma.md#soc1-packed-sp-row-observer-cadence)
 
+### CPU register replies during halted SP DMA
+
+Test #2538 issues one 24×128-byte descriptor from the CPU while the
+RSP stays halted. It compares RDRAM-to-DMEM and DMEM-to-RDRAM
+transfers with a dry arm in which the length store is a NOP.
+The source starts on a 2 KiB boundary in expansion RAM and the
+DMEM range leaves space for guards. A fixed eight-byte primer
+establishes the last published idle cursor for the dry arm.
+
+After crossing an empty NTSC field, the fixture stops VI. A warmed
+CPU sampler witnesses a rising RI BANK edge, waits a fixed age,
+opens the first DRAM page and launches the descriptor. Separate
+visits read SP_STATUS, SP_DRAM_ADDR or MI_INTR. A same-schedule
+parked visit takes the Count stamps without issuing those device
+reads. The fast train has nine slots 24 Count apart and the sparse
+train has three slots 96 Count apart. Both cover the same span.
+The packet records the actual bracket of every read, through load
+consumption.
+
+A common STATUS observer starts after the train and retains its
+last BUSY and first idle brackets. Parameter `2` repeats the same
+train across a sweep of the first terminal STATUS read, before any
+terminal polling can influence the sampled BUSY state. The ROM
+grades the read widths and matched parked comparisons as well as
+the completion intervals. It independently checks final cursors,
+both LEN aliases, HALT, BUSY, FULL, interrupt state, payload words
+on both buses and the guards. RI is sampled before launch and
+after idle.
+
+Default uses two release phases. Parameter `1` sweeps all six
+release phases and two train openings. The experiment measures the
+register reply cost and the reciprocal change in the visible DMA
+tail. The timing leaves the internal reply path
+unresolved.
+
+[RSP Programmer's Guide, pp. 83–85 and 94–97](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+· [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB commands: RUN 2538 1 (train) or RUN 2538 2 (terminal sweep), then RAW 2538.
+python3 tools/check_sp_register_reply.py raw.bin
+python3 tools/check_sp_register_reply.py mailbox.bin --check
+```
+
+[Console qualification](qualification/rsp-dma.md#srr1-register-replies-during-halted-sp-dma)
+
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
 ID 1429 starts the same 2 KiB aligned
