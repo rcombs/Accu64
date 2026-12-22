@@ -1211,6 +1211,40 @@ to decode a raw export or cold mailbox.
 [SGI RSP Programmer's Guide, Table 4-1](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82) ·
 [Console qualification](qualification/rsp-dma.md#ifl1-rsp-issue-during-packed-reads)
 
+### Fixed-work RSP register reads during packed DMA
+
+FWR1 (#2540) reuses the IFL1 source page, SOC1 release path, raw
+Count phase 2, and quiet VI setup. The resident worker requests
+97 packed rows of eight or sixteen bytes into either local bank.
+The dry arm stages the same addresses and substitutes a NOP for
+the length offer.
+
+The RSP always executes 64 iterations before BREAK. At a common
+instruction address it reads DMA_BUSY, reads SP_DRAM_ADDR, or
+uses a scalar OR. The following dependent branch has the same
+outcome in each arm. The two return cadences use two or three
+scalar padding slots for the register reads. The scalar control
+adds two ordinary slots to match their dry issue rate. Initial
+padding varies independently of repeat padding, so the first
+register sample moves across the row cadence while the read and
+offer PCs stay fixed.
+
+The CPU brackets its last negative and first positive Cause.IP2
+samples with Count. The common final RSP BUSY read and a separate
+CPU STATUS read after IP2 witness an active transfer at BREAK.
+The test checks both guarded banks, both terminal LEN registers,
+and IRQ ACK after drain. RI is sampled before launch and after
+drain.
+
+Default covers initial offsets 0 and 6 in both banks.
+`RUN 2540 1` and `RUN 2540 2` cover offsets 0 through 11
+with opposite starting orders. Use
+`python3 -B tools/check_sp_fixed_work_register.py packet.bin --check`
+to decode the raw packet and signed timing brackets.
+[SGI RSP Programmer's Guide, issue rules and Table 4-1](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=43) ·
+[VR4300 Count and Cause registers](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) ·
+[Console qualification](qualification/rsp-dma.md#fwr1-fixed-work-register-turn)
+
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
 ID 1429 starts the same 2 KiB aligned
