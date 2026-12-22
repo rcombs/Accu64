@@ -1066,6 +1066,49 @@ python3 tools/check_sp_row_cadence.py mailbox.bin --check
 
 [Console qualification](qualification/rsp-dma.md#src1-incoming-row-cadence)
 
+### Source cursor and final-word publication
+
+Test #2535 sends two 8- or 16-byte rows from expansion RDRAM into DMEM.
+An RSP routine resident in IMEM writes the three DMA registers, polls
+BUSY, and executes BREAK. The packed and page-turning variants share
+the first-row address, local addresses and code. The page-turning
+variant starts its second row exactly 2 KiB after the first. A fixed
+eight-byte DMA primer supplies a known idle cursor. An uncached read
+reopens that same source page before the timed RSP release.
+
+An empty NTSC field precedes VI disable. The cached CPU sampler brackets
+a rising BANK edge, then releases the RSP at a chosen age and launch
+phase. Each visit takes one timed CPU read of `SP_DRAM_ADDR`, the final
+DMEM word, or `SP_STATUS`. The read is bracketed through consumption.
+It can wait for the local port, so the first final word returned by a
+read gives an observation window for that access. Separate Cause-only
+visits give the undisturbed completion interval. A no-offer control
+keeps the primer cursor and leaves the destination guards visible.
+
+The ROM checks the sampled cursor and status plateaus, matched local
+read stalls, terminal Cause and acknowledgment, LEN aliases, and all
+payload and guard words. The dense sweeps place a read at one-Count
+intervals across all six launch phases. The refresh sweep adds a
+before-edge control, a launch during the next refresh opportunity,
+and an after-edge control with unchanged geometry. It scores the
+well-separated cursor, BUSY, and local-read cuts. Boundary ages retain
+the changing timing and cursor as observations. RI reads occur before
+release and after the BREAK interrupt.
+
+The RSP guide describes the DMA descriptor and the BUSY completion
+witness. The sampled intervals characterize CPU-visible publication.
+[RSP Programmer's Guide, pp. 83–88 and 96–97](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=83)
+· [VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+# USB commands: RUN 2535 1 (cursor), RUN 2535 2 (final word and BUSY),
+# or RUN 2535 3 (refresh). Read the packet with RAW 2535.
+python3 tools/check_sp_row_cursor.py raw.bin
+python3 tools/check_sp_row_cursor.py mailbox.bin --check
+```
+
+[Console qualification](qualification/rsp-dma.md#scu1-source-cursor-and-refresh)
+
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
 ID 1429 starts the same 2 KiB aligned
