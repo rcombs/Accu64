@@ -78,6 +78,7 @@ static void pbd_payload(const struct pbd_header *h, struct pbd_row *r)
     uint32_t hash = 2166136261u;
     for (unsigned i = 0; i < (PBD_MAX + 2 * PBD_GUARD) / 2; ++i) {
         const uint16_t word = buffer[i];
+
         if (i >= first && i < last) {
             r->mismatches += word != payload(source_index + i - first);
             hash = (hash ^ word) * 16777619u;
@@ -107,6 +108,7 @@ static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32
     pi[REG_CART] = source;
     r->start_dram = pi[REG_DRAM];
     r->start_cart = pi[REG_CART];
+
     if ((r->start_status & 15) || (r->start_mi & MI_PI) || r->start_dram != h->dest || r->start_cart != source) {
         h->flags |= r->flags = BAD_SETUP;
         return false;
@@ -117,6 +119,7 @@ static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32
     PBD_LIVE = (struct pbd_clock){.length = r->bytes - 1, .prime = h->primes[r->prime] | 0xa0000000u,
                                  .tap_age = age, .tap_address = tap_address};
     ((void (*)(struct pbd_clock *, void *))CODE)(&PBD_LIVE, CODE);
+
     if (beam) {
         const uint32_t lo = TICKS_READ(), line = vi[4], hi = TICKS_READ();
         beam[0] = lo;
@@ -130,6 +133,7 @@ static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32
         c->issue_hi - c->phase[2] > 32 || c->prime_hi - c->prime_lo > 128 ||
         c->phase[2] - c->prime_hi > 64)
         r->flags |= BAD_PHASE;
+
     if (c->prime_data != SENTINEL_WORD)
         r->flags |= BAD_DATA;
     if (age && (c->tap_lo - c->issue_hi - age > 16 || c->tap_hi - c->tap_lo > 128))
@@ -160,6 +164,7 @@ static bool pbd_transfer_observe(struct pbd_header *h, struct pbd_row *r, uint32
     r->end_dram = pi[REG_DRAM];
     r->end_cart = pi[REG_CART];
     r->ri_after = *ri;
+
     if (!r->software.posted || r->software.callbacks != 1 || (r->software.status & 15) ||
         (r->software.mi & MI_PI) || (r->end_status & 15) || (r->end_mi & MI_PI) || (r->end_cause & IP2) ||
         r->end_dram != r->irq_dram || r->end_cart != r->irq_cart)
@@ -195,6 +200,7 @@ static bool pbd_cell(struct pbd_packet *p, unsigned v, unsigned bytes, unsigned 
         if (mid < center)
             center = mid;
     }
+
     if (!p->header.full)
         return true;
     for (unsigned i = 0; i < LEN(pbd_stagger); ++i) {
@@ -204,6 +210,7 @@ static bool pbd_cell(struct pbd_packet *p, unsigned v, unsigned bytes, unsigned 
     }
     if (bytes != 160 && bytes != 1168)
         return true;
+
     for (unsigned i = 0; i < 2 * LEN(pbd_cursors); ++i) {
         const unsigned pos = v ? 2 * LEN(pbd_cursors) - 1 - i : i;
         const int offset = pbd_cursors[pos % LEN(pbd_cursors)];
@@ -214,6 +221,9 @@ static bool pbd_cell(struct pbd_packet *p, unsigned v, unsigned bytes, unsigned 
     return true;
 }
 
+/* Compare drain times across transfer lengths. The change in elapsed time
+ * isolates the cost of additional data from the fixed cost of starting the
+ * command. */
 static void pbd_score(struct pbd_packet *p, struct accu_result *result)
 {
     /* The cart header fields are independent in Programming Manual §27.1.
@@ -228,6 +238,7 @@ static void pbd_score(struct pbd_packet *p, struct accu_result *result)
     _Static_assert(LEN(service) == LEN(pbd_lengths), "One service band per length");
     struct band fastest[PBD_PRIMES][LEN(pbd_lengths)] = {0};
     unsigned sides[PBD_PRIMES][LEN(pbd_lengths)] = {0};
+
     for (unsigned i = 0; i < p->header.complete; ++i) {
         const struct pbd_row *r = &p->rows[i];
         unsigned n = 0;
@@ -257,6 +268,7 @@ static void pbd_score(struct pbd_packet *p, struct accu_result *result)
                 accu_timing_overlaps(excess.lo, excess.hi, from_128[n] - 6, from_128[n] + 6);
             }
         }
+
     if (p->header.flags)
         accu_exact(result, p->header.flags, 0);
 }
@@ -296,6 +308,7 @@ static void pbd_final_checks(struct pbd_header *h)
     while (TICKS_READ() - begin < 256) {}
     status_write(WORKSPACE.saved.masked);
     h->unexpected = WORKSPACE.unexpected;
+
     if (h->unexpected || (*mi & MI_PI))
         h->flags |= BAD_ACK;
 }
@@ -309,6 +322,7 @@ static void pbd_test(struct accu_result *result)
     const uint32_t started = TICKS_READ();
     const bool full = accu_test_argument() == PBD_FULL;
     struct pbd_packet *p = &PBD_PACKET;
+
     const unsigned expected = full ? PBD_ROWS : PBD_VISITS * PBD_CELLS * PBD_POLLS;
     const bool ready = pbd_setup(&p->header, started, full, PBD_MAGIC, 2, sizeof(struct pbd_row), expected, 0);
     accu_after_cleanup(pbd_capture);
@@ -331,6 +345,7 @@ static void pbd_test(struct accu_result *result)
 finish:
     if (p->header.complete != p->header.expected)
         p->header.flags |= BAD_SETUP;
+
     accu_exact(result, p->header.flags, 0);
     if (!p->header.flags)
         pbd_score(p, result);

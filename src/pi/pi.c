@@ -98,6 +98,7 @@ static void pi_echo_probe(struct accu_result *r, unsigned id, const uint32_t *ad
         accu_memory_map_record(id, address, expected, first, second);
         echoed |= (uint32_t)(first == expected && second == expected) << i;
     }
+
     uint32_t after = *rom;
     if (after != header)
         accu_exact(r, after, header);
@@ -131,6 +132,7 @@ void accu_pi_read_widths(struct accu_result *r)
                      : "=&r"(upper), "=r"(lower) : "r"(rom) : "memory");
     accu_memory_map_record(MAP_PI_READ_WIDTHS, address, word, upper, lower);
     accu_memory_map_record(MAP_PI_READ_WIDTHS, address + 4, next, next >> 16, rom[0]);
+
     unsigned failed = word != 0x80371240u;
     failed |= (unsigned)(upper != word >> 16) << 1;
     failed |= (unsigned)(lower != next >> 16) << 2;
@@ -166,6 +168,7 @@ void accu_pi_posted_write(struct accu_result *r)
     accu_memory_map_progress(MAP_PI_POSTED_WRITE, address);
     if (!prepare_pi(r))
         return;
+
     uint32_t control = *rom;
     if (control != header) {
         accu_exact(r, control, header);
@@ -183,6 +186,7 @@ void accu_pi_posted_write(struct accu_result *r)
                        [tag] "r"(tag), [other] "r"(~tag) : "memory");
     accu_memory_map_record(MAP_PI_POSTED_WRITE, address, status1, tag, value1);
     accu_memory_map_record(MAP_PI_POSTED_WRITE, address + 4, status2, ~tag, value2);
+
     if (!wait_idle()) {
         accu_exact(r, 1, 0);
         return;
@@ -197,6 +201,7 @@ void accu_pi_posted_write(struct accu_result *r)
     failed |= (unsigned)((status_after & PI_ERROR) != 0) << 3;
     failed |= (unsigned)(((status_before ^ status_after) & PI_INTERRUPT) != 0 ||
                          pending != pending_after) << 4;
+
     accu_exact(r, failed, 0);
 }
 
@@ -210,6 +215,7 @@ void accu_pi_write_widths(struct accu_result *r)
     accu_memory_map_progress(MAP_PI_WRITE_WIDTHS, address);
     if (!prepare_pi(r))
         return;
+
     uint32_t control = *rom;
     if (control != header) {
         accu_exact(r, control, header);
@@ -226,6 +232,7 @@ void accu_pi_write_widths(struct accu_result *r)
             const uint64_t doubleword = UINT64_C(0x13579be02468acf1);
             __asm__ volatile("sd %0,0(%1)" :: "r"(doubleword), "r"(hole) : "memory");
         }
+
         uint32_t status = pi[PI_STATUS], value = *rom;
         accu_memory_map_record(MAP_PI_WRITE_WIDTHS, address + (i < 2 ? 2 : 0), status, expected[i], value);
         failed |= (unsigned)(!(status & IO_BUSY) || value != expected[i]) << i;
@@ -236,6 +243,7 @@ void accu_pi_write_widths(struct accu_result *r)
     }
     restore_pi_timing();
     failed |= (unsigned)(*rom != header) << 4;
+
     accu_exact(r, failed, 0);
 }
 
@@ -266,6 +274,7 @@ static void dram_addr_while_busy(struct accu_result *result)
     for (unsigned i = 0; i < POLL_LIMIT && (status & DMA_BUSY); ++i) {
         uint32_t addr = pi[PI_DRAM_ADDR];
         status = pi[PI_STATUS];
+
         if (status & DMA_BUSY) {
             busy = true;
             failed |= addr & 0xff000000u;
@@ -305,6 +314,7 @@ void accu_pi_unmapped_destination(struct accu_result *r)
         pi[PI_CART_ADDR] = CART_ROM;
         pi[PI_WR_LEN] = BYTES - 1;
         __asm__ volatile("sync" ::: "memory");
+
         bool completed = wait_idle();
         uint32_t status = pi[PI_STATUS];
         uint32_t changed = 0, copied = 0;
@@ -316,6 +326,7 @@ void accu_pi_unmapped_destination(struct accu_result *r)
         uint32_t address = 0xa0000000u | (arm ? absent : dram);
         accu_memory_map_record(MAP_PI_DESTINATION, address, status, pi[PI_DRAM_ADDR], completed);
         accu_memory_map_record(MAP_PI_DESTINATION, address, *mi_pending, copied, changed);
+
         if (!arm && (!completed || (status & PI_ERROR) || copied != 0xffffu)) {
             accu_exact(r, 1, 0);
             return;
@@ -359,6 +370,9 @@ static bool claim_pi_probe(struct accu_result *r)
     return true;
 }
 
+/* Sample the address registers during DMA as well as after completion. An
+ * implementation that updates them only at completion could still copy every byte
+ * correctly. */
 static bool pi_probe_transfer(uint32_t dram, uint32_t cart, bool to_cart)
 {
     __asm__ volatile("sync" ::: "memory");
@@ -392,6 +406,7 @@ static void pi_dma_mmio(struct accu_result *r, bool to_cart)
     ram[0] = ~tag;
     ram[1] = tag;
     bool complete = pi_probe_transfer(dram, cart, to_cart);
+
     uint32_t first = ram[0], second = ram[1];
     accu_memory_map_record(id, (uintptr_t)pi_probe_dmem, pi[PI_STATUS], first, second);
     accu_memory_map_record(id, (uintptr_t)pi_probe_dmem + 4, tag, pi_probe_dmem[0], pi_probe_dmem[1]);
@@ -421,6 +436,7 @@ void accu_pi_cart_rom_write(struct accu_result *r)
     }
     accu_memory_map_progress(MAP_CART_ROM_WRITE, address);
     *target = tag;
+
     if (!wait_idle()) {
         accu_exact(r, 1, 0);
         return;
@@ -434,6 +450,7 @@ void accu_pi_cart_rom_write(struct accu_result *r)
             return;
         }
     }
+
     if (target[1] || rom[0] != 0x80371240u)
         accu_exact(r, 4, 0);
     else
@@ -450,6 +467,7 @@ static void observe_header(struct accu_result *result, unsigned offset, unsigned
     uint32_t value = 0;
     for (unsigned i = 0; i < bytes; ++i)
         value = (value << 8) | header[offset + i];
+
     accu_observe(result, value);
 }
 

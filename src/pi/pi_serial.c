@@ -140,6 +140,7 @@ static void on_pi(void)
         return;
     }
     ++block->callbacks;
+
     if (block->callbacks == 1) {
         /* The SDK has acknowledged PI before calling this callback. */
         block->callback = entry;
@@ -224,6 +225,7 @@ static void restore(void)
     if (saved.registered) {
         unregister_PI_handler(on_pi);
         saved.registered = false;
+
         if (!wait_pi_idle())
             pi[REG_STATUS] = 1; /* Abort only this fixture's DMA on timeout. */
         pi[REG_STATUS] = PI_ACK;
@@ -238,6 +240,7 @@ static void restore(void)
     ai[4] = saved.ai_rate;
     ai[2] = saved.ai_control;
     accu_probe_restore_video();
+
     uint32_t mask = 0;
     for (unsigned i = 0; i < 6; ++i)
         mask |= (saved.mask & (1u << i) ? 2u : 1u) << (2 * i);
@@ -254,6 +257,7 @@ static bool configure_video(uint32_t *snapshot)
     if ((vi[0] & 3) && vi[9] && !wait_line(2))
         return false;
     vi[0] = 0;
+
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != 4)
             vi[i] = mode[i];
@@ -263,6 +267,7 @@ static bool configure_video(uint32_t *snapshot)
         return false;
     vi[10] = 0x002501ff;
     sync_bus();
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         snapshot[i] = vi[i];
     return true;
@@ -283,6 +288,7 @@ static bool settle_video(struct trial *t)
     vi[10] = VI_VISIBLE_VERTICAL;
     vi[9] = t->video ? VI_VISIBLE : 0;
     sync_bus();
+
     if (!wait_line(LINE - 2) || !accu_pi_line_epoch(LINE, TICKS_FROM_MS(40), &epoch))
         return false;
     /* The final VI sample and epoch precede any cached store or return.
@@ -304,6 +310,7 @@ static void verify_buffer(struct transfer *block, const uint16_t *buffer)
         hash = (hash ^ observed) * 16777619u;
     }
     block->data_hash = hash;
+
     for (unsigned i = 0; i < GUARD_WORDS; ++i)
         block->guard_errors += buffer[i] != SENTINEL;
     for (unsigned i = GUARD_WORDS + block->bytes / 2; i < sizeof destination / sizeof *destination; ++i)
@@ -341,6 +348,7 @@ static void watch_raw(struct transfer *block)
     block->raw_mi = pending;
     block->raw_status = pi[REG_STATUS];
     block->raw_cause = cpu_cause();
+
     if ((block->raw_status & 15) != PI_IRQ)
         block->failed |= BAD_IRQ;
 }
@@ -357,6 +365,7 @@ static bool transfer(struct transfer *block, bool gated)
     pi[REG_CART] = block->cart;
     sync_bus();
     active = block;
+
     if (!gated)
         enable_delivery(block);
 
@@ -374,6 +383,7 @@ static bool transfer(struct transfer *block, bool gated)
     block->beam = live->beam;
     block->issue = (struct bracket){live->issue.lo - start, live->issue.hi - start};
     block->busy_status = live->busy;
+
     if ((block->busy_status & 15) != DMA_BUSY || block->issue.hi > block->target + 256)
         block->failed |= BAD_ISSUE;
 
@@ -387,6 +397,7 @@ static bool transfer(struct transfer *block, bool gated)
             block->failed |= BAD_IRQ;
         enable_delivery(block);
     }
+
     const volatile struct transfer *const token = block;
     do {
         if (token->posted) {
@@ -401,6 +412,7 @@ static bool transfer(struct transfer *block, bool gated)
     block->finish_cause = cpu_cause();
     block->terminal_dram = pi[REG_DRAM];
     block->terminal_cart = pi[REG_CART];
+
     if (!block->receive || block->callbacks != 1 || (block->callback_status & 15) ||
         (block->callback_mi & MI_PI) || (block->finish_status & 15) ||
         (block->finish_mi & MI_PI) || (block->finish_cause & CAUSE_IP2))
@@ -427,6 +439,7 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
     t->ai_status = ai[3];
     t->dp = *dp_status;
     t->si = *si_status;
+
     if ((t->sp & 0xd) != 1 || t->ai_len || (t->ai_status & 0xc0000000u) ||
         (t->dp & 0x742) || (t->si & 3) || *mi_mask != MI_PI ||
         memcmp(t->timing, domain, sizeof domain)) {
@@ -438,6 +451,7 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
         t->failed = BAD_BEAM;
         return false;
     }
+
     uint32_t cart = report.source_base + offsets[align];
     for (unsigned i = 0; i < BLOCKS; ++i) {
         struct transfer *block = &t->blocks[i];
@@ -448,6 +462,7 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
         block->target = FIRST + i * STEP;
         const bool complete = transfer(block, observer == RAW_THEN_ENABLE);
         t->failed |= block->failed;
+
         if (!complete)
             return false;
         cart += block->bytes;
@@ -460,6 +475,8 @@ static bool measure(struct trial *t, unsigned visible, unsigned align, unsigned 
 #include "pi_serial_cause.inc"
 #include "pi_serial_lengths.inc"
 
+/* Check the contents across transfer boundaries. Seeing PI idle after the final
+ * command does not prove every earlier command copied its own payload. */
 static uint32_t serial_payload(void)
 {
     static uint32_t source;
@@ -493,6 +510,7 @@ static void run(void)
     report.source_base = (report.source + PAGE_BYTES - 1) & ~(PAGE_BYTES - 1);
     report.dest = PhysicalAddr(destination + GUARD_WORDS);
     report.scanout = PhysicalAddr(scanout);
+
     for (unsigned i = 0; i < WIDTH * HEIGHT; ++i)
         scanout[i] = (i / WIDTH & 16) ? 0x5295 : 0x318d;
     data_cache_hit_writeback(scanout, sizeof scanout);
@@ -507,6 +525,7 @@ static void run(void)
         saved.ai_bits = ai[5];
     saved.dram = pi[REG_DRAM];
     saved.cart = pi[REG_CART];
+
     for (unsigned i = 0; i < 4; ++i)
         saved.domain[i] = pi[DOM1_LAT + i];
     accu_probe_save_video();
@@ -536,6 +555,7 @@ static void run(void)
         run_phase();
     } else {
         bool complete = true;
+
         for (unsigned n = 0; n < REPEATS && complete; ++n)
             for (unsigned a = 0; a < ALIGNMENTS && complete; ++a)
                 for (unsigned v = 0; v < VIDEO_MODES && complete; ++v)
@@ -561,6 +581,7 @@ static void run(void)
         accu_pi_serial_profile == PI_SERIAL_CAUSE ? CAUSE_CASES :
         accu_pi_serial_profile == PI_SERIAL_AUDIO ? AUDIO_CASES :
         accu_pi_serial_profile == PI_SERIAL_PHASE ? PHASE_CASES : REPEATS * VIDEO_MODES * ALIGNMENTS * OBSERVERS;
+
     if (report.completed != expected)
         report.failed |= BAD_SETUP;
 }
@@ -607,6 +628,7 @@ static void test(struct accu_result *result)
     }
     unexpected = 0;
     FIXTURE_CLEAR(PROBE_WORKSPACE);
+
     if (accu_pi_serial_profile == PI_SERIAL_DEFAULT || accu_pi_serial_profile == PI_SERIAL_PHASE)
         accu_install_code(ACCU_SCRATCH(pi_grant_code), accu_pi_serial_observer, sizeof accu_pi_serial_observer);
     const size_t bytes = accu_pi_serial_profile == PI_SERIAL_LENGTHS ? sizeof grant_report :
@@ -621,6 +643,7 @@ static void test(struct accu_result *result)
     report.first = FIRST;
     report.step = STEP;
     run();
+
     if (!report.failed && accu_pi_serial_profile == PI_SERIAL_DEFAULT)
         score_raw_timing();
     if (!report.failed && accu_pi_serial_profile == PI_SERIAL_LENGTHS)

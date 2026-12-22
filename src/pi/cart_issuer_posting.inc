@@ -77,6 +77,7 @@ static unsigned cpw_inspect(const struct cpw_row *r)
         w->loaded != (r->writes ? CPW_VALUE : cpw_seed(CPW_GUARDS + CPW_WORDS - 1)) ||
         w->beam[0] > 524 || w->beam[1] > 524 || ((w->beam[0] | w->beam[1]) & 1))
         bad |= BAD_SAMPLE;
+
     const uint32_t age = c[2] - w->ri[1];
     if ((!w->ri[0] && !w->ri[1]) || (w->ri[2] & 0x30000) != 0x30000 ||
         w->ri[1] - w->ri[0] > 128 || age < VWT_AGE || age > VWT_AGE + 96 || w->ri[2] != w->ri[3])
@@ -103,6 +104,7 @@ static void cpw_visit(struct cpw_row *r, unsigned phase, uintptr_t entry)
     r->work = CPW_LIVE;
     r->mi_after = *pending;
     r->pi_after = *PI_STATUS;
+
     for (unsigned i = 0; i < CPW_DATA_WORDS; ++i)
         r->settled[i] = (sink - CPW_GUARDS)[i];
     r->flags = cpw_inspect(r);
@@ -138,6 +140,9 @@ static void cpw_spans(const struct cpw_row *r, int32_t span[CPW_WINDOWS])
     span[CPW_TOTAL_TIME] = (int32_t)(c[5] - c[3]);
 }
 
+/* Execution from cartridge puts instruction fetches on the bus between stores.
+ * Check the effects of the posted words independently of the time taken to issue
+ * them. */
 static void cpw_check(struct accu_result *result, const int32_t sample[CPW_WINDOWS],
                       const struct cpw_band bands[CPW_WINDOWS])
 {
@@ -191,6 +196,7 @@ static void cpw_score(struct accu_result *result, struct cpw_packet *p)
     }
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct cpw_row *const r = &p->rows[i];
+
         const struct cpw_row *const *const group = cells[r->visit][r->work.phase];
         const unsigned other = r->cart ? r->arm - 2 * CPW_BODIES : r->arm + 2 * CPW_BODIES;
         const struct cpw_row *const sham = group[r->arm & ~1u], *const crossed = group[other];
@@ -201,6 +207,7 @@ static void cpw_score(struct accu_result *result, struct cpw_packet *p)
             p->flags |= BAD_FIT;
             continue;
         }
+
         if (r->cart && !p->cart_timing_qualified)
             continue;
         int32_t observed[CPW_WINDOWS];
@@ -220,6 +227,7 @@ static void cpw_score(struct accu_result *result, struct cpw_packet *p)
                               r->cart ? slots * 108 : (slots + 1) / 2);
         }
     }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -233,6 +241,7 @@ static void cpw_restore(void)
             sink[i] = p->sp_saved[bank][i];
     }
     accu_vi_stop_scanout();
+
     for (unsigned i = 1; i < 14; ++i)
         if (i != 4 && vi[i] != p->video_saved[i])
             vi[i] = p->video_saved[i];
@@ -250,6 +259,7 @@ static void cpw_capture(struct accu_result *result)
         p->flags |= BAD_RESTORE;
     for (unsigned bank = 0; bank < 2; ++bank) {
         const volatile uint32_t *const sink = cpw_sink(bank) - CPW_GUARDS;
+
         for (unsigned i = 0; i < CPW_DATA_WORDS; ++i) {
             p->sp_restored[bank][i] = sink[i];
             if (p->sp_restored[bank][i] != p->sp_saved[bank][i])
@@ -261,6 +271,7 @@ static void cpw_capture(struct accu_result *result)
         if (i != 4 && p->video_restored[i] != p->video_saved[i])
             p->flags |= BAD_RESTORE;
     }
+
     if (p->before.mi != p->after.mi || p->before.mask != p->after.mask || p->before.cause != p->after.cause)
         p->flags |= BAD_RESTORE;
     if (result->kind != ACCU_FAULT) {
@@ -292,6 +303,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct cpw_packet *const p = &CPW_REPORT;
     const bool full = accu_test_argument() == CPW_FULL;
+
     const unsigned phases = full ? CPW_PHASES : CPW_DEFAULT_PHASES;
     const uint32_t cart = accu_overlay_rom_span(cpw_blocks, 4 * (cpw_blocks_end - cpw_blocks));
     *p = (struct cpw_packet){
@@ -301,6 +313,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
         .age = VWT_AGE,
     };
     const unsigned bytes = 4 * (cpw_runner_end - cpw_runner);
+
     if (!quiet() || !(*vrc_refresh & VRC_REFRESH_ENABLE) || bytes > CPW_COPY_OFF ||
         !cart || (cart & 15) || !cpw_rom_matches(p->rom_offset)) {
         p->flags = BAD_SETUP;
@@ -315,6 +328,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
     p->cart = *accu_boot_cart_identity();
     p->cart_timing_qualified = cpw_known_cart(p);
     mpt_state(&p->before);
+
     for (unsigned i = 0; i < 14; ++i)
         p->video_saved[i] = vi[i];
     for (unsigned bank = 0; bank < 2; ++bank) {
@@ -325,6 +339,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
     accu_on_cleanup(cpw_restore);
     accu_after_cleanup(cpw_capture);
     accu_vi_stop_scanout();
+
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             vi[i] = i == 10 ? EMPTY : vwt_video[i];
@@ -355,6 +370,7 @@ static void CPW_TEXT cart_issuer_posting(struct accu_result *result)
                 p->flags |= r->flags;
             }
         }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

@@ -123,6 +123,7 @@ static void restore(void)
     pi[REG_STATUS] = PI_ACK;
     pi[0] = saved.dram;
     pi[1] = saved.cart;
+
     for (unsigned i = 0; i < 4; ++i)
         pi[DOM1_LAT + i] = saved.domain[i];
     dma_barrier();
@@ -156,6 +157,7 @@ static bool prepare(void)
     for (unsigned i = 0; i < 4; ++i)
         pi[DOM1_LAT + i] = domain[i];
     dma_barrier();
+
     for (unsigned i = 0; i < 4; ++i) {
         REPORT.domain[i] = pi[DOM1_LAT + i];
         if (REPORT.domain[i] != domain[i])
@@ -175,6 +177,7 @@ static bool prepare(void)
     vi[13] = 1024;
     vi[4] = 0;
     dma_barrier();
+
     if (!accu_vi_start_scanout(0x13016, 0, 0x002501ff))
         return false;
     REPORT.control = vi[0];
@@ -268,6 +271,7 @@ static void sample(struct row *r, unsigned age, uint32_t address, const uint32_t
         r->work.raw.hi - r->work.offer.lo > PAR_LIMIT ||
         r->work.ack.lo - r->work.raw.hi > 32)
         r->flags |= BAD_STAMP;
+
     for (int i = -4; i < PAR_BYTES / 4 + 4; ++i)
         if (data[i] != (i >= 0 && i < PAR_BYTES / 4 ? expected[i] : GUARD))
             r->flags |= BAD_DATA;
@@ -314,6 +318,8 @@ static bool refresh_aligned(const struct row *r)
            r->ri_after == r->work.refresh_phase;
 }
 
+/* The bus sees three issue phases. MI returns in 10 clocks at phase 1 and 11
+ * otherwise. PI takes 22 clocks at phase 0 and 21 otherwise. */
 static unsigned register_read_delay(unsigned target, unsigned phase)
 {
     const unsigned issue = phase % 3;
@@ -340,6 +346,7 @@ static __attribute__((noinline)) void score(struct accu_result *result)
             const unsigned last = r->kind == TARGET_TRIPLE ? TARGET_PI_STATUS : r->kind;
             extra += register_read_delay(last, phase + 3 + extra) + r->use;
         }
+
         const unsigned clocks = 5 + extra;
         accu_timing_check(result, r->cycles, clocks, clocks);
     }
@@ -370,6 +377,7 @@ static bool pi_report_finish(unsigned id, uint32_t start, struct accu_result *re
         if ((pi[REG_STATUS] & 15) || (*mi & MI_PI) || pi[0] != saved.dram ||
             pi[1] != saved.cart || status() != saved.sr || REPORT.h_after)
             REPORT.flags |= BAD_RESTORE;
+
         for (unsigned i = 0; i < 4; ++i)
             if (pi[DOM1_LAT + i] != saved.domain[i])
                 REPORT.flags |= BAD_RESTORE;
@@ -380,6 +388,7 @@ static bool pi_report_finish(unsigned id, uint32_t start, struct accu_result *re
         accu_exact(result, REPORT.flags, 0);
         return false;
     }
+
     accu_exact(result, REPORT.done, REPORT.expected);
     return REPORT.done == REPORT.expected;
 }
@@ -396,6 +405,7 @@ static void pi_address_return(struct accu_result *result)
         REPORT.flags |= BAD_SETUP;
     else
         measure();
+
     if (pi_report_finish(ID, start, result))
         score(result);
 }

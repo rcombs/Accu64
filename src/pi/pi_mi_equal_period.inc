@@ -42,6 +42,7 @@ static uint32_t pep_install(const struct pep_case *arm)
     const unsigned entry = PBR_OFFSET(pbr_entry);
     const unsigned resume = PBR_OFFSET(pep_return);
     const unsigned extra = arm->slots - PEP_BASE_SLOTS;
+
     if (arm->early) {
         /* Advance the complete Count/LW/Count bracket across two
            reserved NOPs. Cause, the main JR and both delay slots keep
@@ -63,6 +64,8 @@ static void pep_capture(struct accu_result *result)
     accu_probe_capture(PEP_ID, p, offsetof(struct pep_report, rows) + p->header.complete * sizeof(struct pep_row));
 }
 
+/* Matching the polling periods keeps the two observers on comparable schedules.
+ * The returned bits distinguish PI state from the interrupt visible through MI. */
 static void pep_grade_period(const struct pbr_row *row, struct band period)
 {
     const struct pbd_clock *const c = &row->base.clock.base.base;
@@ -102,6 +105,7 @@ static void pep_grade(struct pep_report *p, unsigned cells)
             if (row->observer == PBR_PI_STATUS)
                 status = row;
         }
+
         if (!control || !status) {
             p->header.flags |= BAD_SETUP;
             continue;
@@ -111,6 +115,7 @@ static void pep_grade(struct pep_report *p, unsigned cells)
         const struct band status_irq = pbp_completion(status);
         struct band opening = pbp_opening(control);
         const struct band reference = long_transfer ? (struct band){1166310, 1166610} : (struct band){72840, 73000};
+
         accu_timing_overlaps(quiet.lo, quiet.hi, reference.lo, reference.hi);
         for (unsigned j = 0; j < cells; ++j) {
             const struct pep_row *const row = &p->rows[i + j];
@@ -126,6 +131,7 @@ static void pep_grade(struct pep_report *p, unsigned cells)
                 break;
             }
         }
+
         if (p->header.flags)
             continue;
         for (unsigned j = 0; j < cells; ++j) {
@@ -157,6 +163,7 @@ static void pep_test(struct accu_result *result)
     struct pep_report *const p = &PEP_PACKET;
     const unsigned profile = accu_test_argument();
     const unsigned cells = profile ? LEN(pep_cases) : LEN(pep_compact);
+
     const unsigned visits = profile ? 2 : 1;
     const uint32_t *const sizes = profile ? pbp_sizes : pbr_compact_sizes;
     const unsigned length = profile ? LEN(pbp_sizes) - 1 : 0;
@@ -170,6 +177,7 @@ static void pep_test(struct accu_result *result)
     p->header.poll = PBR_PC(pbr_poll);
     p->read_pc = PBR_PC(pbr_read);
     p->cause_pc = PBR_PC(pbr_cause);
+
     memset(p->ref_hash, 0, sizeof p->ref_hash);
     accu_after_cleanup(pep_capture);
     if (!ready || !pbp_reference_read(p->ref_hash, sizes, length + 1)) {
@@ -186,6 +194,7 @@ static void pep_test(struct accu_result *result)
             },
             .read_pc = PBR_PC(pbr_read) - 4 * arm->early,
         };
+
         const uint32_t backedge = pep_install(arm);
         row->sample.base.flags = pbr_transfer(&row->sample, p->ref_hash[length], backedge);
         p->header.flags |= row->sample.base.flags;
@@ -196,6 +205,7 @@ static void pep_test(struct accu_result *result)
 done:
     if (p->header.complete != p->header.expected)
         p->header.flags |= BAD_SETUP;
+
     if (!p->header.flags)
         pep_grade(p, cells);
     accu_exact(result, p->header.flags, 0);

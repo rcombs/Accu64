@@ -34,6 +34,8 @@ static void drain(void)
         *si_dram = saved_dram;
 }
 
+/* Vary the instructions executed while SI is busy. Reading Count during the wait
+ * would change the very instruction sequence the GPR-only case exercises. */
 static void wait_for_irq(struct accu_result *r,
                          uint32_t (*sample)(const volatile uint32_t *, unsigned))
 {

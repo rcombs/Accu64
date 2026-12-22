@@ -17,6 +17,7 @@ static bool idle(void)
     } while (TICKS_READ() - start < TICKS_FROM_MS(30));
     return false;
 }
+
 static void cleanup(void)
 {
     if (claimed && idle()) {
@@ -29,12 +30,18 @@ static void cleanup(void)
         claimed = false;
     }
 }
+
 static uint8_t source_byte(unsigned index)
 {
     unsigned i = index / 2;
+
     unsigned word = (i * 0x9e37u) ^ (i >> 3) ^ 0x4567;
     return word >> ((index & 1) ? 0 : 8);
 }
+
+/* Request lengths on both sides of PI transfer boundaries. The four rows place
+ * the destination on an aligned address, at an offset, or near the end of a 2 KiB
+ * page. Vary the cartridge address independently by one halfword. */
 static void test(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -59,6 +66,7 @@ static void test(struct accu_result *r, unsigned row)
         return;
     }
     pi[4] = 2;
+
     uint32_t base = (source + 511) & ~511u;
     uint8_t *const buffer = accu_scratch + 0x8000;
     volatile uint8_t *const ram = UncachedAddr(buffer);
@@ -73,6 +81,11 @@ static void test(struct accu_result *r, unsigned row)
                 unsigned anchor = row == 2 ? 2048 - 64 : row == 3 ? 2048 - 8 : 16;
                 unsigned dest = anchor + misalign, requested = sizes[z];
                 unsigned distance = 2048 - dest;
+
+                /* The first block normally ends at the next 128-byte boundary
+                 * relative to the anchor. A page end cuts it short. Moving the
+                 * destination into the block also reduces the space left before
+                 * that boundary. */
                 unsigned first = row == 2 ? 64 - misalign : row == 3 ? distance : 128 - misalign;
                 unsigned threshold = row == 3 ? first : first - 2;
                 unsigned actual_rom = requested >= threshold ? (requested + 1) & ~1u : requested;
@@ -84,6 +97,11 @@ static void test(struct accu_result *r, unsigned row)
                 bool short_first = row == 3;
                 if (short_first && (unsigned)written > second)
                     written += misalign;
+
+                /* The two address registers advance in different units. Round
+                 * cartridge consumption to halfwords and the end of the RAM write
+                 * to an eight-byte boundary. Neither cursor gives the set of
+                 * modified bytes. */
                 unsigned cart_bytes = (actual_rom + 1) & ~1u;
                 unsigned dram_bytes = ((written + misalign + 7) & ~7u) - misalign;
                 data_cache_hit_writeback_invalidate(buffer, BYTES);
@@ -100,6 +118,10 @@ static void test(struct accu_result *r, unsigned row)
                     semantic_finish(r, l);
                     return;
                 }
+
+                /* Check completion, both cursors and interrupt publication
+                 * independently of the byte comparison. The final acknowledgement
+                 * must also remove the PI bit from MI. */
                 semantic_check(l, arm, 2, pi[0], PhysicalAddr(buffer) + dest + dram_bytes);
                 semantic_check(l, arm, 3, pi[1], cart + cart_bytes);
                 semantic_check(l, arm, 4, pi[4] & 15, 8);
@@ -108,6 +130,11 @@ static void test(struct accu_result *r, unsigned row)
                     int x = (int)i - (int)dest;
                     unsigned expected = 0xaa;
                     if (x >= 0 && x < written) {
+
+                        /* The 0xaa fill must survive in gaps at the block
+                         * boundaries. For the short first block, compensate for
+                         * the second gap when mapping later destination bytes
+                         * back to ROM. */
                         unsigned first_hole = first > misalign ? first - misalign : 0;
                         bool hole = (unsigned)x >= first_hole && (unsigned)x < first;
                         if (short_first && (unsigned)x >= second && (unsigned)x < second + misalign)
@@ -125,8 +152,10 @@ static void test(struct accu_result *r, unsigned row)
                 semantic_check(l, arm, 6, *mi & 16, 0);
             }
     cleanup();
+
     semantic_finish(r, l);
 }
+
 static void small(struct accu_result *r) { test(r, 0); }
 static void misaligned(struct accu_result *r) { test(r, 1); }
 static void page(struct accu_result *r) { test(r, 2); }
@@ -137,6 +166,7 @@ void accu_pi_semantic_emit(unsigned id, const struct accu_result *r, struct text
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_pi_semantic_emit, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ((id) != 2000 ? ACCU_TEST_SLOW : 0)}
 ACCU_TEST_TABLE(accu_pi_semantic_tests) = {
     ROW(2000, "pi.dma.short-length-rounding", small),

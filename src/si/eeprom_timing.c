@@ -88,6 +88,7 @@ static void build_packet(unsigned opcode, unsigned block, uint64_t value, bool p
     work[PIF_CART] = tx;
     work[PIF_CART + 1] = rx;
     work[PIF_CART + 2] = opcode;
+
     if (tx >= 2)
         work[PIF_CART + 3] = block;
     if (opcode == EEPROM_WRITE)
@@ -123,6 +124,7 @@ static bool run_dma(struct dma *out, unsigned direction, uint32_t origin)
     out->irq.lo = out->issue.lo;
     do {
         const uint32_t before = TICKS_READ() - origin;
+
         const uint32_t mi = *mi_interrupt;
         if (!out->irq.hi) {
             if (mi & MI_SI) {
@@ -132,6 +134,7 @@ static bool run_dma(struct dma *out, unsigned direction, uint32_t origin)
                 out->irq.lo = before;
             }
         }
+
         if (out->irq.hi) {
             out->status = si[SI_STATUS];
             if (!(out->status & SI_BUSY)) {
@@ -156,6 +159,7 @@ static bool exchange(unsigned opcode, unsigned block, uint64_t value, uint32_t o
         }
         complete = run_dma(&out->rd, SI_RD64B, origin);
     }
+
     volatile const uint8_t *const work = packet;
     out->dma_complete = complete;
     out->flags = work[PIF_CART + 1];
@@ -193,6 +197,7 @@ static bool wait_ready(uint32_t origin, struct single *run)
             return false;
         if (run && !run->polls++)
             run->samples[FIRST_STATUS] = poll;
+
         if (!(poll.transfer.response & EEPROM_BUSY)) {
             if (run)
                 run->samples[FIRST_READY] = poll;
@@ -247,6 +252,7 @@ static bool measure_single(struct eeprom_trace *t, unsigned trial)
     run->expected = UINT64_C(0x67f4a8315b02cde0);
     if (run->expected == t->original[0])
         run->expected ^= 1;
+
     const uint32_t origin = TICKS_READ();
     t->dirty |= 1;
     if (!write_block(FIRST_BLOCK, run->expected, origin, &run->write)) {
@@ -257,6 +263,7 @@ static bool measure_single(struct eeprom_trace *t, unsigned trial)
         t->failed |= FAILED_IO;
         return false;
     }
+
     if (run->actual != run->expected) {
         t->failed |= FAILED_DATA;
         return false;
@@ -287,6 +294,7 @@ static void measure_series(struct eeprom_trace *t)
             t->failed |= FAILED_WRITE;
             return;
         }
+
         const uint32_t accepted = TICKS_READ() - origin;
         uint32_t now;
         do {
@@ -299,6 +307,7 @@ static void measure_series(struct eeprom_trace *t)
         t->failed |= FAILED_IO;
         return;
     }
+
     for (unsigned i = 0; i < BLOCKS; ++i) {
         if (!read_block(FIRST_BLOCK + i, &run->actual[i])) {
             t->failed |= FAILED_IO;
@@ -318,6 +327,7 @@ static void restore_blocks(struct eeprom_trace *t)
     dma_barrier();
     for (unsigned i = 0; i < BLOCKS; ++i) {
         const unsigned bit = 1u << i;
+
         if ((t->dirty & bit) && restore_block(FIRST_BLOCK + i, t->original[i]))
             t->dirty &= ~bit;
     }
@@ -346,6 +356,7 @@ __attribute__((cold)) static void eeprom_timing(struct accu_result *result)
     if (!packet)
         return;
     accu_on_cleanup(release_eeprom);
+
     struct eeprom_trace *const t = trace;
     t->cart = (unsigned char)usb_getcart();
     if (!status(TICKS_READ(), &t->initial)) {
@@ -355,6 +366,7 @@ __attribute__((cold)) static void eeprom_timing(struct accu_result *result)
             accu_exact(result, FAILED_IO, 0);
         return;
     }
+
     if (!wait_ready(TICKS_READ(), NULL) || !read_guards(t->guard_before)) {
         accu_exact(result, FAILED_IO, 0);
         return;
@@ -368,6 +380,7 @@ __attribute__((cold)) static void eeprom_timing(struct accu_result *result)
             accu_exact(result, FAILED_IO, 0);
             return;
         }
+
     bool complete = true;
     for (unsigned i = 0; i < SINGLE; ++i) {
         ++t->singles;
@@ -379,6 +392,7 @@ __attribute__((cold)) static void eeprom_timing(struct accu_result *result)
     if (complete)
         measure_series(t);
     restore_blocks(t);
+
     if (t->restore_failed || t->verified != (1u << BLOCKS) - 1)
         t->failed |= FAILED_RESTORE;
     accu_exact(result, t->failed, 0);
@@ -408,6 +422,7 @@ __attribute__((cold)) void accu_eeprom_timing_emit(struct text_chunk *chunk, rdp
         emit(chunk, "ACCU64/1 EEPSINGLE %u %u %u %016llx %016llx %u %u\n", i, r->polls, r->busy_polls,
              (unsigned long long)r->expected, (unsigned long long)r->actual, r->write.padded, r->write.gap);
         emit_transfer(chunk, emit, i, 1, &r->write);
+
         for (unsigned phase = 0; phase < STATUS_SAMPLES; ++phase)
             if (r->samples[phase].device)
                 emit_transfer(chunk, emit, i, phase + 2, &r->samples[phase].transfer);
@@ -424,6 +439,7 @@ __attribute__((cold)) void accu_eeprom_timing_emit(struct text_chunk *chunk, rdp
         emit(chunk, "ACCU64/1 EEPBLOCK %u %u %016llx %016llx\n", FIRST_BLOCK + i, t->series.wait_end[i],
              (unsigned long long)series_words[i % 4], (unsigned long long)t->series.actual[i]);
     }
+
     if (t->series.elapsed) {
         emit_transfer(chunk, emit, 0, 6, &t->series.ready.transfer);
         const struct bracket first = t->series.write[0].wr.issue, last = t->series.write[BLOCKS - 1].rd.irq;
@@ -434,6 +450,7 @@ __attribute__((cold)) void accu_eeprom_timing_emit(struct text_chunk *chunk, rdp
         for (unsigned i = 0; i < BLOCKS; ++i)
             emit(chunk, "ACCU64/1 EEPRESTORE %u %016llx %016llx\n", FIRST_BLOCK + i,
                  (unsigned long long)t->original[i], (unsigned long long)t->restored[i]);
+
         for (unsigned i = 0; i < 2; ++i)
             emit(chunk, "ACCU64/1 EEPGUARD %u %016llx %016llx\n", i,
                  (unsigned long long)t->guard_before[i], (unsigned long long)t->guard_after[i]);
@@ -472,6 +489,8 @@ static void eeprom_identity(struct accu_result *result)
         accu_observe(result, device_type(info.response));
 }
 
+/* Make sure the device has finished any previous write. Otherwise the measured
+ * wait can include time owed to an unrelated command. */
 static bool claim_ready_eeprom(struct accu_result *result)
 {
     struct exchange info = {0};
@@ -481,6 +500,7 @@ static bool claim_ready_eeprom(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_NO_EEPROM);
         return false;
     }
+
     if ((info.response & EEPROM_BUSY) && !wait_ready(TICKS_READ(), NULL)) {
         accu_exact(result, FAILED_IO, 0);
         return false;
@@ -498,6 +518,7 @@ __attribute__((noipa)) static void eeprom_read_timing(struct accu_result *result
         accu_exact(result, FAILED_IO, 0);
         return;
     }
+
     accu_observe(result, read.rd.irq.hi - read.wr.issue.lo);
 }
 
@@ -521,6 +542,7 @@ static void eeprom_quick_write(struct accu_result *result)
         accu_exact(result, FAILED_IO | FAILED_READY_POLL, 0);
         return;
     }
+
     const uint32_t elapsed = TICKS_READ() - origin - write.wr.issue.lo;
 
     if (!read_block(FIRST_BLOCK, &actual))

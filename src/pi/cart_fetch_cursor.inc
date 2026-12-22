@@ -51,6 +51,8 @@ static bool pfc_rom_matches(uintptr_t rom, unsigned bias)
     return true;
 }
 
+/* The CPU fetches instructions from the cartridge. Moving the probe changes the
+ * fetch address independently of what the instruction does. */
 static unsigned pfc_probe_offset(unsigned arm)
 {
     static const uint8_t offsets[PFC_ARMS] = {
@@ -83,6 +85,7 @@ static void pfc_visit(const struct pfc_packet *p, struct pfc_row *r, unsigned ph
     const uint32_t expected = r->arm == PFC_CACHE_LW ? p->source_word : PFC_SENTINEL;
     if (w->data != expected || w->marker != PFC_COOKIE || (!offset && w->cursor != PFC_SENTINEL))
         r->flags |= BAD_SAMPLE;
+
     if ((w->before[1] & FST_PI_BUSY_ERROR) || w->before[1] != w->final[1] ||
         ((w->before[2] ^ w->final[3]) & PFC_MI_PI))
         r->flags |= BAD_IRQ;
@@ -106,6 +109,7 @@ static void pfc_grade(struct pfc_packet *p)
         const unsigned offset = pfc_probe_offset(r->arm);
         const uint32_t final = r->arm < PFC_CACHE_NOP ? PhysicalAddr((void *)w->entry) + CPW_BODY_BYTES :
             r->arm == PFC_CACHE_NOP ? w->before[0] : r->reference + 4;
+
         const uint32_t sample = r->arm == PFC_CACHE_NOP ? w->before[0] : r->reference + cursor_delta[r->arm];
         if (w->final[0] != final || (offset && w->cursor != sample)) {
             r->flags |= BAD_FIT;
@@ -123,6 +127,7 @@ static void pfc_capture(struct accu_result *result)
     if (p->mask_before != p->mask_after ||
         memcmp(p->pi_timing[0], p->pi_timing[1], sizeof p->pi_timing[0]))
         p->flags |= BAD_RESTORE;
+
     if (result->kind != ACCU_FAULT) {
         if (p->qualified && !p->flags && p->complete == p->expected)
             pfc_grade(p);
@@ -141,6 +146,7 @@ static void pfc_test(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct pfc_packet *const p = &PFC_PACKET;
     const uint32_t cart = accu_overlay_rom_span(pfc_bodies, 4 * (pfc_bodies_end - pfc_bodies));
+
     unsigned bias = 0;
     while (bias < FST_ROM_STRIDE && ((cart + bias) & (FST_ROM_PAGE - 1)))
         bias += FST_ROM_COPY;
@@ -154,6 +160,7 @@ static void pfc_test(struct accu_result *result)
     };
     cpw_pi_timing(p->pi_timing[0]);
     accu_after_cleanup(pfc_capture);
+
     if (!quiet() || (*PI_STATUS & FST_PI_BUSY_ERROR) || !(p->ri_before & VRC_REFRESH_ENABLE) ||
         !cart || bias == FST_ROM_STRIDE || !pfc_rom_matches(CPW_ROM_BASE + p->rom, bias)) {
         p->flags |= BAD_SETUP;
@@ -164,6 +171,7 @@ static void pfc_test(struct accu_result *result)
                    p->cart.firmware_revision == 2 && !memcmp(p->pi_timing[0], dom1, sizeof dom1);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
+
     if (!accu_probe_quiet_ntsc_video()) {
         p->flags |= BAD_SETUP;
         return;
@@ -177,6 +185,7 @@ static void pfc_test(struct accu_result *result)
     }
     accu_install_code((void *)CPW_CODE, pfc_runner, PFC_CODE_BYTES);
     accu_install_code((void *)p->cached, pfc_cached_sham, CPW_BODY_BYTES);
+
     for (unsigned visit = 0; visit < PASSES; ++visit) {
         const bool reverse = visit ^ p->profile;
         for (unsigned i = 0; i < PFC_ARMS; ++i) {
@@ -192,6 +201,7 @@ static void pfc_test(struct accu_result *result)
             }
         }
     }
+
     if (!quiet() || (*PI_STATUS & FST_PI_BUSY_ERROR))
         p->flags |= BAD_SETUP;
 }

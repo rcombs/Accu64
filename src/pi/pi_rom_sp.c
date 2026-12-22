@@ -119,6 +119,7 @@ static void stage(const struct row *r)
         RAM[i] = payload ? seed(i, false) : GUARD;
         local[i] = payload ? seed(i, true) : ~GUARD;
     }
+
     for (unsigned i = 0; i < 3; ++i)
         dmem[PRS_RSP_RESULT / 4 + i] = GUARD;
 
@@ -152,6 +153,7 @@ static unsigned inspect_payload(struct row *r)
         errors += r->ram_guards[i] != GUARD;
         errors += r->local_guards[i] != ~GUARD;
     }
+
     for (int i = 0; i < words; ++i) {
         errors += RAM[i] != seed(i, r->direction == FROM_SP);
         errors += local[i] != seed(i, r->direction != TO_SP);
@@ -168,6 +170,7 @@ static void trial(struct row *r)
     r->pi_before = pi[4];
     r->cart_before = pi[1];
     void *const code = CODE;
+
     const uint32_t mode = active | (lw ? 2 : r->arm == SP_ONLY ? 4 : 0) | (marker ? 8 : 0) | r->opening_goal * 16;
     ((sampler *)code)(&r->time, code, mode, r->phase);
     const struct time *const t = &r->time;
@@ -184,6 +187,7 @@ static void trial(struct row *r)
     r->cart_after = pi[1];
     for (unsigned i = 0; i < COUNT(r->rsp); ++i)
         r->rsp[i] = dmem[PRS_RSP_RESULT / 4 + i];
+
     if (!(r->sp_regs[5] | r->sp_regs[6]))
         r->ri_after = ri[4];
 
@@ -201,6 +205,7 @@ static void trial(struct row *r)
         t->access_hi - t->access_lo > 2048 ||
         (marker && (t->busy > 1 || t->busy_lo - t->access_hi > 12 || t->busy_hi - t->busy_lo > 80)))
         r->flags |= BAD_PHASE;
+
     if (r->pi_before != r->pi_after || (r->pi_before & 7) ||
         r->cart_after != (lw ? 0x10000004u : r->cart_before) ||
         t->value != (lw ? CART_HEADER_WORD : 0))
@@ -212,6 +217,7 @@ static void trial(struct row *r)
         (active && (r->sp_regs[0] != PRS_RSP_DATA + r->dma_bytes ||
                     r->sp_regs[1] != PACKET.ram + r->dma_bytes)) || r->errors)
         r->flags |= BAD_DMA;
+
     if (active) {
         if (!r->rsp[0] || r->rsp[0] >= PRS_POLL_LIMIT || (!marker && r->rsp[1] != 1) || r->rsp[2] ||
             t->irq_hi - t->release_lo > 4096 || t->irq_hi - t->irq_lo > 2048)
@@ -229,6 +235,8 @@ static bool qualified_cart(const struct packet *p)
            p->identity.firmware_revision == 2 && !memcmp(p->before.domain, domain, sizeof domain);
 }
 
+/* A cartridge access can meet different parts of the SP transfer. Compare the
+ * access times only at corresponding launch phases. */
 static bool phase_matched(const struct time *a, const struct time *b)
 {
     return a->ri_hi == b->ri_hi &&
@@ -329,6 +337,7 @@ static void capture(struct accu_result *result)
         ((a->ri ^ b->ri) & ~BANK) || b->busy || memcmp(a->pi_regs, b->pi_regs, sizeof a->pi_regs) ||
         memcmp(a->domain, b->domain, sizeof a->domain))
         p->flags |= BAD_RESTORE;
+
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
         if (!p->flags) {
@@ -339,6 +348,7 @@ static void capture(struct accu_result *result)
                 p->flags |= BAD_TIMING;
         }
     }
+
     accu_probe_capture(ID, p, sizeof *p + p->count * sizeof(struct row));
 }
 
@@ -351,6 +361,7 @@ static void run(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (!accu_probe_claim_sp_video(result))
         return;
+
     const bool full = accu_test_argument() == FULL;
     const unsigned phase_count = full ? COUNT(phases) : 1;
     const unsigned delay_count = full ? COUNT(delays) : COUNT(compact);
@@ -360,6 +371,7 @@ static void run(struct accu_result *result)
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet),
                                         sizeof PACKET + VISITS * OPENINGS * phase_count * cells * sizeof(struct row));
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
+
     struct packet *const p = &PACKET;
     *p = (struct packet){
         .magic = MAGIC, .version = 2, .profile = full, .expected = VISITS * OPENINGS * phase_count * cells,
@@ -370,6 +382,7 @@ static void run(struct accu_result *result)
     };
     accu_on_cleanup(restore);
     accu_after_cleanup(capture);
+
     if (bytes > ACCU_paced_wrap_code_BYTES || 4 * (prs_rsp_end - prs_rsp) > 4096 - PRS_RSP_ENTRY ||
         p->saved.busy || (p->saved.pi_regs[2] & 7) || !accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
@@ -385,6 +398,7 @@ static void run(struct accu_result *result)
     accu_install_code(CODE, prs_image, bytes);
     for (unsigned i = 0; i < prs_rsp_end - prs_rsp; ++i)
         imem[PRS_RSP_ENTRY / 4 + i] = prs_rsp[i];
+
     const unsigned cohorts = phase_count * OPENINGS;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned cohort = 0; cohort < cohorts; ++cohort)
@@ -410,6 +424,7 @@ static void run(struct accu_result *result)
             }
     sp[4] = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     p->after = snapshot();
+
     if (p->after.busy || p->after.pi_regs[2] != p->before.pi_regs[2] ||
         ((p->before.ri ^ p->after.ri) & ~BANK) || p->after.vi_control)
         p->flags |= BAD_SETUP;

@@ -82,6 +82,7 @@ static bool vic_calibrate(struct vic_trace *trace)
         trace->period[i] = vic_wait_irq(epoch, VIC_VI);
         vi[4] = 0;
         dma_barrier();
+
         if (!trace->period[i].hi)
             return false;
     }
@@ -121,6 +122,7 @@ static void vic_post(struct vic_trial *t, uint32_t epoch, struct vic_span edge, 
     vi[4] = 0;
     dma_barrier();
     v->before = t->slot;
+
     if (t->slot)
         v->dropped = token;
     else
@@ -137,6 +139,8 @@ static void vic_take(struct vic_trial *t, uint32_t epoch, unsigned index)
     t->receive[index].hi = TICKS_READ() - epoch;
 }
 
+/* Record pending sources around service. A VI retrace or a DP completion can
+ * already be pending when SI signals, changing which event the CPU handles first. */
 static void vic_service(struct vic_trial *t, uint32_t epoch, uint32_t clear[3])
 {
     const uint32_t lo = TICKS_READ() - epoch;
@@ -154,6 +158,7 @@ static void vic_service(struct vic_trial *t, uint32_t epoch, uint32_t clear[3])
         t->si.mi = mi;
         vic_ack_si(&t->si, epoch);
     }
+
     if (!(mi & MI_DP))
         clear[2] = lo;
     else if (t->end.hi && !t->dp.irq.hi) {
@@ -177,6 +182,7 @@ __attribute__((cold, noinline)) static bool vic_trial(struct vic_trial *t, unsig
     t->dp_end = base + sizeof commands;
     pixels[0] = pixels[last] = ~FILL;
     dma_barrier();
+
     if (!accu_overlap_si_stage() || !wait_line(VIC_ARM_LINE - 2) || !wait_line(VIC_ARM_LINE))
         goto timeout;
     t->entry_beam = vi[4];
@@ -186,6 +192,7 @@ __attribute__((cold, noinline)) static bool vic_trial(struct vic_trial *t, unsig
     uint32_t clear[3] = {0};
     do {
         vic_service(t, epoch, clear);
+
         if (TICKS_READ() - epoch >= TICKS_FROM_MS(25))
             goto timeout;
     } while (!t->count);
@@ -209,6 +216,7 @@ __attribute__((cold, noinline)) static bool vic_trial(struct vic_trial *t, unsig
             dma_barrier();
             t->end.hi = TICKS_READ() - epoch;
         }
+
         if (t->slot && t->si.ack.hi && t->dp.ack.hi) {
             if (!t->token[0])
                 vic_take(t, epoch, 0);
@@ -228,6 +236,7 @@ __attribute__((cold, noinline)) static bool vic_trial(struct vic_trial *t, unsig
         t->failed |= VIC_VI_STATE;
     if (t->guard || (t->si.status & 0x1003u) != 0x1000u || (t->si.after_ack & MI_SI))
         t->failed |= VIC_SI_STATE;
+
     if (t->dp.cursor != t->dp_end || (t->dp.status & DPC_BUSY) || (t->dp.after_ack & MI_DP) ||
         t->paint != FILL || pixels[last] != FILL)
         t->failed |= VIC_DP_STATE;
@@ -274,6 +283,7 @@ __attribute__((cold)) static void vic_case(struct accu_result *result)
         return;
     owned_si = true;
     accu_on_cleanup(restore_overlap);
+
     if (!accu_rdp_claim(result))
         return;
     owned_dp = true;
@@ -293,6 +303,7 @@ __attribute__((cold)) static void vic_case(struct accu_result *result)
     accu_on_cleanup(vic_restore);
     vi[3] = VIC_LINE;
     prepare_fill_commands(commands);
+
     data_cache_hit_writeback_invalidate(draw, sizeof draw);
     uint32_t failed = VIC_SETUP;
     if (!vic_calibrate(vic_trace))
@@ -309,6 +320,7 @@ __attribute__((cold)) static void vic_case(struct accu_result *result)
         }
 done:
     data_cache_hit_writeback(vic_trace, sizeof *vic_trace);
+
     data_cache_hit_writeback(&vic_trace, sizeof vic_trace);
     accu_exact(result, failed, 0);
 }
@@ -331,6 +343,7 @@ __attribute__((cold)) static void emit_vic(struct text_chunk *chunk, overlap_tex
          SI_DP_VI_ID, r->connected, r->period[0].lo, r->period[0].hi, r->period[1].lo, r->period[1].hi,
          r->anchor_read.lo, r->anchor_read.hi, r->field, r->latency);
     emit_vic_notice(0, VIC_ARMS, 0, &r->anchor_si, chunk, emit);
+
     for (unsigned n = 0; n < OVERLAP_REPEATS; ++n)
         for (unsigned a = 0; a < VIC_ARMS; ++a) {
             const struct vic_trial *t = &r->run[n][a];

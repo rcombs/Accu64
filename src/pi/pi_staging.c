@@ -156,6 +156,7 @@ static void restore(void)
         unregister_PI_handler(pi_callback);
         saved->registered = false;
     }
+
     if (!idle())
         pi[REG_STATUS] = 1;
     pi[REG_STATUS] = 2;
@@ -207,6 +208,7 @@ static bool configure(struct packet *p)
     register_PI_handler(pi_callback);
     saved->registered = true;
     set_PI_interrupt(1);
+
     for (unsigned i = 0; i < LEN(domain); ++i) {
         pi[DOM1_LAT + i] = domain[i];
         p->domain[i] = pi[DOM1_LAT + i];
@@ -243,6 +245,7 @@ static void check_payload(struct row *r, unsigned source_index)
         }
     }
     r->hash = hash;
+
     const uint32_t word = r->clock.tap.data;
     const bool low = (word & 0xffff) == SENTINEL || (word & 0xffff) == (r->expected & 0xffff);
     const bool high = (word >> 16) == SENTINEL || (word >> 16) == (r->expected >> 16);
@@ -260,6 +263,7 @@ static bool refresh_rise(struct interval *edge)
         const uint32_t close = TICKS_READ();
         if (!(word & RI_ENABLE))
             return false;
+
         if (!(prior & RI_BANK) && (word & RI_BANK)) {
             *edge = (struct interval){prior_open, close};
             return close - prior_open <= EDGE_BRACKET;
@@ -290,6 +294,7 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
     pi[REG_CART] = cart;
     r->dram_before = pi[REG_DRAM];
     r->cart_before = pi[REG_CART];
+
     if ((r->status_before & 15) || (r->mi_before & MI_PI) || r->dram_before != dram || r->cart_before != cart) {
         r->failed |= BAD_SETUP;
         return;
@@ -313,6 +318,7 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
     LIVE.gate = gate;
     ((void (*)(struct clock *, void *))CODE)(&LIVE, CODE);
     r->clock = LIVE;
+
     const struct clock *const c = &r->clock;
     r->status_irq = pi[REG_STATUS];
     r->cause_irq = cause_read();
@@ -322,6 +328,7 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
         c->issue_hi - c->phase[2] > 32 || (c->busy & 15) != DMA_BUSY) {
         r->failed |= BAD_ISSUE;
     }
+
     if (!(c->mi & MI_PI) || c->raw.hi - c->phase[2] > PIB_LIMIT || (r->status_irq & 15) != PI_IRQ ||
         !(r->cause_irq & IP2) || r->dram_irq != dram + r->bytes || r->cart_irq != cart + r->bytes) {
         r->failed |= BAD_IRQ;
@@ -344,6 +351,7 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
     r->cause_after = cause_read();
     r->dram_after = pi[REG_DRAM];
     r->cart_after = pi[REG_CART];
+
     if (!r->software.posted || r->software.callbacks != 1 || (r->software.status & 15) ||
         (r->software.mi & MI_PI) || (r->status_after & 15) || (r->mi_after & MI_PI) ||
         (r->cause_after & IP2) || r->dram_after != r->dram_irq || r->cart_after != r->cart_irq)
@@ -352,6 +360,9 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
         check_payload(r, source_index);
 }
 
+/* A shift in launch time can move a transfer across refresh just as a change in
+ * length can. Check alignment before attributing a timing step to a staging
+ * boundary. */
 static bool matched_launch(const struct row *rows)
 {
     uint32_t lo = 0, hi = UINT32_MAX;
@@ -386,6 +397,7 @@ static void score(struct packet *p, unsigned visit)
         {{1198, 1280}, {1280, 1358}},
     };
     const struct row *const rows = &p->rows[visit * p->per_visit];
+
     struct band irq[2][2][3] = {0};
     struct band visible[2][2][3] = {0};
     for (unsigned i = 0; i < p->per_visit; ++i) {
@@ -395,6 +407,7 @@ static void score(struct packet *p, unsigned visit)
             continue;
         const unsigned n = (r->bytes - lengths[0]) / 8;
         const struct band allowed = raw_bands[r->page][n];
+
         const struct band observed = {(int32_t)(c->raw.lo - c->issue_hi), (int32_t)(c->raw.hi - c->phase[2])};
         irq[r->page][r->shift / 8][n] = observed;
         accu_timing_overlaps(observed.lo, observed.hi, allowed.lo, allowed.hi);
@@ -417,6 +430,7 @@ static void score(struct packet *p, unsigned visit)
             }
         }
     }
+
     for (unsigned i = 0; i < p->per_visit; ++i) {
         const struct row *const r = &rows[i];
         const struct clock *const c = &r->clock;
@@ -426,6 +440,7 @@ static void score(struct packet *p, unsigned visit)
         const unsigned marker = r->probe >= BOUNDARY ? 2u : r->probe + r->shift >= BOUNDARY ? 1u : 0u;
         struct band *const b = &visible[r->page][r->shift / 8][marker];
         const int32_t lo = c->tap.issue - c->issue_hi, hi = c->tap.returned - c->phase[2];
+
         if (c->tap.data != r->expected)
             accu_timing_at_most(lo, allowed.hi);
         if (c->tap.data != SENTINEL_WORD)
@@ -435,6 +450,7 @@ static void score(struct packet *p, unsigned visit)
         if (c->tap.data == r->expected && (!b->hi || hi < b->hi))
             b->hi = hi;
     }
+
     for (unsigned page = 0; page < 2; ++page) {
         const struct band aligned = visible[page][0][2];
         const struct band physical = visible[page][1][1];
@@ -467,6 +483,7 @@ static void fixture(struct accu_result *result)
         .tap_pc = CODE_PC(accu_pi_stage_tap), .live = (uintptr_t)&LIVE, .refresh_lead = REFRESH_LEAD};
     WORKSPACE.active = NULL;
     WORKSPACE.unexpected = 0;
+
     if (p->bytes > ACCU_cache_pressure_code_BYTES || !configure(p)) {
         p->flags |= BAD_SETUP;
         goto done;
@@ -476,6 +493,7 @@ static void fixture(struct accu_result *result)
     for (unsigned i = 0; i < p->count; ++i) {
         const unsigned slot = i < PER_VISIT ? i : p->count - i - 1;
         const bool raw = slot < RAW_CASES;
+
         struct row *const r = &p->rows[p->complete++];
         unsigned age = 0;
         if (raw) {
@@ -492,6 +510,7 @@ static void fixture(struct accu_result *result)
         }
         sample(r, p->epoch, age);
         p->flags |= r->failed;
+
         if (r->failed & (BAD_SETUP | BAD_ACK | BAD_IRQ))
             break;
     }
@@ -510,6 +529,7 @@ static void fixture(struct accu_result *result)
     }
 done:
     accu_exact(result, p->flags, 0);
+
     if (!p->flags) {
         accu_exact(result, p->complete, p->count);
         score(p, 0);

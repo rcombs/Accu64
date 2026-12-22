@@ -95,6 +95,7 @@ static STARTUP_LATE(irq) bool startup_irq(struct startup_dma *d, uint32_t origin
             d->irq_mi = mi;
             return true;
         }
+
         if (hi - d->issue[0] >= WINDOW_COUNT)
             return false;
         d->irq[0] = lo;
@@ -126,6 +127,7 @@ static STARTUP_LATE(dma) bool startup_dma(struct startup_row *r, unsigned direct
     si[direction] = PIF_DMA;
     fence();
     d->issue[1] = count_now() - r->origin;
+
     if (!(watch ? startup_watch(r, UncachedAddr(visibility_packet)) : startup_irq(d, r->origin)) ||
         !wait_idle())
         return false;
@@ -159,6 +161,7 @@ static STARTUP_LATE(exchange) void startup_exchange(struct startup_row *r, bool 
         return;
     }
     startup_delay(r->origin + r->wr.irq[1], r->gap);
+
     if (!startup_dma(r, SI_READ, startup_report.rx, watch)) {
         r->failed = STARTUP_RD;
         return;
@@ -175,6 +178,7 @@ static STARTUP_LATE(exchange) void startup_exchange(struct startup_row *r, bool 
     if (watch) {
         const struct si_burst_trial *const b = &startup_burst;
         r->seen = b->seen;
+
         const unsigned beats[] = {0, BURSTS - 1};
         for (unsigned i = 0; i < 2; ++i) {
             const struct si_burst_edge *e = &b->beat[beats[i]];
@@ -184,6 +188,7 @@ static STARTUP_LATE(exchange) void startup_exchange(struct startup_row *r, bool 
             if (e->value != read_burst(backing, beats[i]))
                 r->failed |= STARTUP_BURST;
         }
+
         if (b->split) {
             r->split[0] = b->split_begin;
             r->split[1] = b->split_end;
@@ -221,6 +226,7 @@ static STARTUP_LATE(reset) void si_reset_startup(struct accu_result *result, uns
         return;
     }
     startup_report.present = info.connected;
+
     for (unsigned port = 0; port < PORTS && slots; ++port) {
         const unsigned lane = 1u << port;
         if (info.connected & ~info.unsupported & lane) {
@@ -243,6 +249,7 @@ static STARTUP_LATE(reset) void si_reset_startup(struct accu_result *result, uns
         r->mode = arm & 1u;
         r->command = JOYBUS_RESET;
         startup_delay(count_now(), RESET_SETTLE_COUNT);
+
         for (unsigned n = 0; n < PACKET_BYTES; ++n)
             command[n] = controller_packet_byte(n, startup_report.mask, JOYBUS_RESET);
         startup_exchange(r, r->mode);
@@ -254,6 +261,7 @@ static STARTUP_LATE(reset) void si_reset_startup(struct accu_result *result, uns
         }
         startup_report.failed |= r->failed;
         ++startup_report.completed;
+
         if (r->failed & (STARTUP_PREFLIGHT | STARTUP_WR | STARTUP_RD))
             break;
     }
@@ -300,6 +308,7 @@ static STARTUP_LATE(ee_command) void startup_eeprom_command(struct startup_row *
     command[header] = read ? 2 : 1;
     command[header + 1] = reply_bytes;
     command[header + 2] = read ? 4 : 0;
+
     if (read) {
         command[header + 3] = r->block;
         for (unsigned n = 0; n < reply_bytes; ++n)
@@ -309,6 +318,7 @@ static STARTUP_LATE(ee_command) void startup_eeprom_command(struct startup_row *
     command[PACKET_BYTES - 1] = 1;
     startup_exchange(r, false);
     const uint8_t *const reply = (const void *)r->words;
+
     if (r->failed)
         return;
     for (unsigned n = 0; n < PACKET_BYTES; ++n) {
@@ -345,6 +355,7 @@ STARTUP_LATE(ee_read) void accu_si_eeprom_read_scope(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_NO_EEPROM);
         return;
     }
+
     if (!info.failed && !reply[8] && reply[9] == 0xc0) {
         accu_skip(result, ACCU_SKIP_RUNTIME_CONFIG | 0xc0);
         return;
@@ -369,6 +380,7 @@ STARTUP_LATE(ee_read) void accu_si_eeprom_read_scope(struct accu_result *result)
         r->block = STARTUP_EEPROM_FIRST + (i % per_arm) / 2;
         r->command = i & 1u ? 4 : 0;
         startup_eeprom_command(r);
+
         const uint8_t *const bytes = (const void *)r->words;
         if (!r->failed && r->command) {
             if (memcmp(bytes + eeprom_header(r) + 4, startup_report.before + 2 * r->block, 8))
@@ -385,6 +397,7 @@ STARTUP_LATE(ee_read) void accu_si_eeprom_read_scope(struct accu_result *result)
         }
         startup_report.failed |= r->failed;
         ++startup_report.completed;
+
         if (r->failed & (STARTUP_PREFLIGHT | STARTUP_WR | STARTUP_RD))
             break;
     }
@@ -465,6 +478,7 @@ static ABSENT_LATE(sweep) void si_reset_absent(struct accu_result *result)
         return;
     }
     startup_report.present = info.connected;
+
     if (info.connected != ABSENT_EXPECTED_MASK || info.unsupported) {
         accu_skip(result, ACCU_SKIP_CONTROLLER_FIXTURE | info.connected);
         return;
@@ -480,6 +494,7 @@ static ABSENT_LATE(sweep) void si_reset_absent(struct accu_result *result)
         r->visit = visit;
         r->command = JOYBUS_RESET;
         startup_delay(count_now(), RESET_SETTLE_COUNT);
+
         for (unsigned n = 0; n < PACKET_BYTES; ++n)
             command[n] = controller_packet_byte(n, ALL_PORTS, JOYBUS_RESET);
 
@@ -493,6 +508,7 @@ static ABSENT_LATE(sweep) void si_reset_absent(struct accu_result *result)
             r->mode = arm & 1u;
             startup_exchange(r, r->mode);
         }
+
         if (!(r->failed & (STARTUP_PREFLIGHT | STARTUP_WR | STARTUP_RD))) {
             struct joybus_info reply;
             if (check_identify(UncachedAddr(visibility_packet), ALL_PORTS, JOYBUS_RESET, &reply) ||
@@ -505,6 +521,7 @@ static ABSENT_LATE(sweep) void si_reset_absent(struct accu_result *result)
             break;
     }
     enable_interrupts();
+
     if (startup_report.completed == startup_report.planned) {
         for (unsigned visit = 0; visit < 2; ++visit) {
             const unsigned origin = visit ? 2 * ABSENT_ARMS - 1 : 0;

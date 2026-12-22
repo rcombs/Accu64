@@ -177,6 +177,7 @@ static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned tar
     r->pi_before = *PI_STATUS;
     CPW_LIVE = (struct cpw_work){.target = (uintptr_t)sink, .entry = entry, .phase = phase};
     uintptr_t runner = CPW_CODE;
+
     if (prime) {
         FPR_LIVE.prime = (struct fpr_trace){.address = primer};
         runner += 4 * (fpr_entry - fst_runner);
@@ -187,6 +188,7 @@ static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned tar
         *prime = FPR_LIVE.prime;
     r->mi_after = *pending;
     r->pi_after = *PI_STATUS;
+
     for (unsigned i = 0; i < FST_WORDS; ++i) {
         r->settled[i] = guarded[i];
         if (r->settled[i] != fst_word(arm, target, i))
@@ -202,6 +204,7 @@ static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned tar
         c[5] - c[4] > 1024 || c[7] - c[5] > 256 || c[6] - c[7] > 1024 ||
         w->marker != FST_COOKIE + cookie || w->loaded != fst_word(arm, target, CPW_GUARDS + FST_SLOTS * 2 - 2))
         r->flags |= BAD_SAMPLE;
+
     const uint32_t age = c[2] - w->ri[1];
     const unsigned due = VWT_AGE + (prime ? FPR_CALL_GATE : 0);
     if ((w->ri[2] & 0x30000) != 0x30000 || w->ri[1] - w->ri[0] > 128 ||
@@ -211,6 +214,7 @@ static void fst_visit(struct fst_row *r, const struct fst_arm *arm, unsigned tar
         if (prime->word != (primer ? fpr_seed(primer) : 0) || prime->reset != fpr_seed(FPR_RESET_ROW) ||
             prime->remote != fpr_seed(FPR_RESET_BANK))
             r->flags |= BAD_SAMPLE;
+
         if (prime->open - w->ri[1] < VWT_AGE + FPR_LOAD_GATE ||
             prime->open - w->ri[1] > VWT_AGE + FPR_LOAD_GATE + 8 ||
             prime->close - prime->open > 64 || c[2] - prime->close > 128 ||
@@ -232,6 +236,7 @@ static void fst_restore(void)
             dst[i] = p->saved[target][i];
     }
     accu_vi_stop_scanout();
+
     for (unsigned i = 1; i < 14; ++i)
         if (i != 4 && vi[i] != p->video_saved[i])
             vi[i] = p->video_saved[i];
@@ -259,6 +264,7 @@ static void fst_contrast(struct accu_result *result, struct fst_packet *p,
         p->flags |= BAD_FIT;
         return;
     }
+
     accu_timing_check(result, fst_span(r, window) - fst_span(base, window), bounds.lo, bounds.hi);
 }
 
@@ -296,6 +302,7 @@ static void fst_score(struct accu_result *result, struct fst_packet *p)
         [FST_DMEM_ARMS + FST_SW8] = {{41, 41}, {37, 38}},
         [FST_DMEM_ARMS + FST_SD8] = {{51, 51}, {48, 48}},
     };
+
     const struct fst_row *cells[PASSES][CPW_PHASES][FST_CELLS] = {0};
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct fst_row *const r = &p->rows[i];
@@ -305,6 +312,7 @@ static void fst_score(struct accu_result *result, struct fst_packet *p)
         const struct fst_row *const r = &p->rows[i];
         const unsigned group = r->cell >= FST_DMEM_ARMS ? FST_DMEM_ARMS : 0;
         const unsigned arm = r->cell - group;
+
         const struct fst_row *const *const cohort = cells[r->visit][r->work.phase];
         const unsigned sham = group + (fst_arms[arm].slots == 8 ? FST_NOP8 : FST_NOP1);
         for (unsigned w = 0; w < FST_WINDOWS; ++w) {
@@ -316,6 +324,7 @@ static void fst_score(struct accu_result *result, struct fst_packet *p)
             fst_contrast(result, p, r, cohort[sham], first, excess[r->cell][0]);
             fst_contrast(result, p, r, cohort[sham], FST_CALLER, excess[r->cell][1]);
         }
+
         if (arm == FST_SD8) {
             const struct cpw_band width_issue = group ? (struct cpw_band){10, 10} : (struct cpw_band){0, 0};
             const struct cpw_band width_caller = group ? (struct cpw_band){10, 11} : (struct cpw_band){0, 0};
@@ -361,6 +370,7 @@ static void fsp_score(struct accu_result *result, struct fst_packet *p)
     };
     static const struct {
         unsigned arm, control;
+
         struct cpw_band limit[FST_WINDOWS];
     } pairs[] = {
         {FSP_SW_LAST, FSP_SW_FIRST, {{0,0}, {0,0}, {0,0}, {0,0}}},
@@ -371,6 +381,7 @@ static void fsp_score(struct accu_result *result, struct fst_packet *p)
         {FSP_SD_ENDS, FSP_SD_LAST, {{0,0}, {5,6}, {-1,1}, {6,6}}},
         {FSP_SD_ALL, FSP_SW_ALL, {{0,0}, {10,10}, {-1,1}, {10,11}}},
     };
+
     const struct fst_row *cells[PASSES][CPW_PHASES][FSP_CELLS] = {0};
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct fst_row *const r = &p->rows[i];
@@ -388,6 +399,7 @@ static void fsp_score(struct accu_result *result, struct fst_packet *p)
                 for (unsigned w = 0; w < FST_WINDOWS; ++w)
                     fst_contrast(result, p, cohort[pairs[i].arm], cohort[pairs[i].control], w, pairs[i].limit[w]);
         }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
 }
@@ -410,6 +422,7 @@ static void fpr_score(struct accu_result *result, struct fst_packet *p)
     static const struct cpw_band priming[FPR_BODIES][FST_WINDOWS - 1] = {
         {{0,0}, {-3,-3}, {-3,-3}}, {{-5,-4}, {-1,1}, {-5,-4}}, {{-3,-3}, {0,0}, {-3,-3}},
     };
+
     const struct fst_row *cells[PASSES][CPW_PHASES][FPR_CELLS] = {0};
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct fst_row *const r = &p->rows[i];
@@ -419,6 +432,7 @@ static void fpr_score(struct accu_result *result, struct fst_packet *p)
         cells[r->visit][r->work.phase][r->cell] = r;
         accu_timing_check(result, fst_span(r, FST_ENTRY), 327, 328);
         accu_timing_check(result, prime->close - prime->open, placement ? 21 : 1, placement ? 22 : 2);
+
         accu_timing_check(result, r->work.count[2] - prime->open, 92, 101);
         for (unsigned w = FST_ISSUE; w < FST_WINDOWS; ++w) {
             const struct cpw_band range = absolute[warm][body][w - FST_ISSUE];
@@ -428,6 +442,7 @@ static void fpr_score(struct accu_result *result, struct fst_packet *p)
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct fst_row *const r = &p->rows[i];
         const unsigned placement = r->cell / FPR_BODIES, body = r->cell % FPR_BODIES;
+
         const bool warm = placement == 1;
         const struct fst_row *const *const cohort = cells[r->visit][r->work.phase];
         if (body)
@@ -438,6 +453,7 @@ static void fpr_score(struct accu_result *result, struct fst_packet *p)
                 fst_contrast(result, p, r, cohort[body], w,
                              warm ? priming[body][w - FST_ISSUE] : (struct cpw_band){0, 0});
     }
+
     if (p->flags)
         accu_exact(result, p->flags, 0);
     else if (accu_has_timing(result) && accu_outside(result))
@@ -454,6 +470,7 @@ static void fst_capture(struct accu_result *result)
         p->before.mask != p->after.mask || p->before.cause != p->after.cause ||
         memcmp(p->timing[0], p->timing[1], sizeof p->timing[0]))
         p->flags |= BAD_RESTORE;
+
     for (unsigned target = 0; target < 2; ++target) {
         const volatile uint32_t *const dst = fst_sink(target) - CPW_GUARDS;
         for (unsigned i = 0; i < FST_WORDS; ++i) {
@@ -464,6 +481,7 @@ static void fst_capture(struct accu_result *result)
     }
     for (unsigned i = 0; i < 14; ++i) {
         p->video_restored[i] = vi[i];
+
         if (i != 4 && p->video_restored[i] != p->video_saved[i])
             p->flags |= BAD_RESTORE;
     }
@@ -480,6 +498,7 @@ static void fst_capture(struct accu_result *result)
                 fst_score(result, p);
         }
     }
+
     unsigned size = offsetof(struct fst_packet, rows) + p->complete * sizeof(struct fst_row);
     if (p->magic == FPR_MAGIC) {
         const unsigned bytes = p->complete * sizeof(struct fpr_trace);
@@ -489,6 +508,8 @@ static void fst_capture(struct accu_result *result)
     accu_probe_capture(p->magic == FST_MAGIC ? FST_ID : FSP_ID, p, size);
 }
 
+/* Verify the cartridge instructions used by the turnaround probe. Here the
+ * instruction fetch itself is one of the bus transactions under test. */
 static bool fst_rom_matches(uintptr_t cart, unsigned bias, unsigned bodies)
 {
     for (unsigned block = 0; block < bodies; ++block) {
@@ -510,6 +531,7 @@ static void fst_run(struct accu_result *result, bool positional)
     C0_WRITE_STATUS(C0_STATUS() & ~INTERRUPT_MASK);
     struct fst_packet *const p = &FST_REPORT;
     const unsigned profile = accu_test_argument();
+
     const bool prime = positional && profile >= FPR_FORWARD;
     const unsigned bytes = 4 * ((prime ? fpr_end : fst_runner_end) - fst_runner);
     const unsigned cell_count = prime ? FPR_CELLS : positional ? FSP_CELLS : FST_CELLS;
@@ -524,6 +546,7 @@ static void fst_run(struct accu_result *result, bool positional)
         .rom_stride = FST_ROM_STRIDE, .body_bytes = CPW_BODY_BYTES,
         .age = VWT_AGE + (prime ? FPR_CALL_GATE : 0),
     };
+
     unsigned bias = 0;
     while (bias < FST_ROM_STRIDE && ((cart + bias) & (FST_ROM_PAGE - 1)))
         bias += FST_ROM_COPY;
@@ -545,6 +568,7 @@ static void fst_run(struct accu_result *result, bool positional)
     static const uint32_t dom1[] = {0x40, 0x12, 7, 3};
     p->qualified = p->cart.signature == 0x53437632u && p->cart.firmware_version == 0x00020014u &&
                    p->cart.firmware_revision == 2 && !memcmp(p->timing[0], dom1, sizeof dom1);
+
     data_cache_hit_writeback_invalidate(CachedAddr((void *)(PSW_RAM - CPW_GUARDS * 4)), FST_WORDS * 4);
     for (unsigned i = 0; i < 14; ++i)
         p->video_saved[i] = vi[i];
@@ -558,6 +582,7 @@ static void fst_run(struct accu_result *result, bool positional)
     accu_on_cleanup(fst_restore);
     accu_after_cleanup(fst_capture);
     accu_vi_stop_scanout();
+
     for (unsigned i = 2; i < 14; ++i)
         if (i != 4)
             vi[i] = i == 10 ? EMPTY : vwt_video[i];
@@ -567,6 +592,7 @@ static void fst_run(struct accu_result *result, bool positional)
     }
     if (prime)
         accu_vi_stop_scanout();
+
     for (unsigned i = 0; i < 14; ++i)
         p->video_live[i] = vi[i];
 
@@ -591,6 +617,7 @@ static void fst_run(struct accu_result *result, bool positional)
             }
         }
     }
+
     if (!quiet())
         p->flags |= BAD_SETUP;
 }

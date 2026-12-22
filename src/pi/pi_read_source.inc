@@ -116,11 +116,15 @@ static void prc_capture(struct accu_result *result)
         if (p->restored_dmem[i] != p->saved_dmem[i])
             p->flags |= PRC_PAYLOAD;
     }
+
     if (p->flags && (result->kind == ACCU_EQUAL || accu_has_timing(result)))
         accu_exact(result, p->flags, 0);
     accu_probe_capture(PRC_ID, p, offsetof(struct prc_report, row) + p->count * sizeof p->row[0]);
 }
 
+/* Verify the launch phase before comparing source placements. The IRQ-only path
+ * brackets PI completion. The other path measures the CPU access from its Count
+ * samples. */
 static unsigned prc_check(struct prc_row *r, uintptr_t source)
 {
     const struct prc_trace *const t = &r->trace;
@@ -136,6 +140,7 @@ static unsigned prc_check(struct prc_row *r, uintptr_t source)
         (r->ri_after & (PRC_ENABLE | PRC_BANK)) != (PRC_ENABLE | PRC_BANK) ||
         ((r->ri_before ^ r->ri_after) & ~PRC_BANK))
         flags |= PRC_PHASE_ERROR;
+
     if (t->done && t->irq_only) {
         if (t->irq[1] - t->irq[0] > 128 || t->irq[1] - t->offer[2] > PRC_IRQ_CAP + 128 ||
             !!(t->pending & MI_PI) != active)
@@ -147,6 +152,7 @@ static unsigned prc_check(struct prc_row *r, uintptr_t source)
     if ((r->status & (DMA_BUSY | IO_BUSY | PI_ERROR)) || !!(r->status & PI_INTERRUPT) != active ||
         !!(r->mi & MI_PI) != active)
         flags |= PRC_DEVICE;
+
     for (unsigned i = 0; i < 4; ++i) {
         const uint32_t expected = r->mode == PRC_WR && i < 2 ? PRC_REPORT.rom_words[i] : prc_seed(source + 4 * i);
         if (prc_ram(source)[i] != expected || prc_ram(PRC_CPU)[i] != prc_seed(PRC_CPU + 4 * i))
@@ -190,6 +196,7 @@ static void prc_measure(struct prc_row *r)
     r->ri_before = *prc_refresh;
     typedef void (*runner)(struct prc_trace *);
     ((runner)PRC_CODE)(&PRC_WORK);
+
     const bool idle = wait_idle();
     r->trace = PRC_WORK;
     r->status = *PI_STATUS;
@@ -209,6 +216,7 @@ static void prc_grade(struct accu_result *result, const struct prc_report *p,
         if (rd->irq_only)
             continue;
         const unsigned pair = i % cells;
+
         const unsigned delay = (rd->visit ? cells - 1 - pair : pair) / (PRC_SITES * PRC_MODES);
         const struct prc_gap *const gap = &prc_full[p->parameter ? delay : prc_compact[delay]];
         const struct prc_row *const sham = &p->row[i + (rd->visit ? 2 : 0)];
@@ -230,6 +238,7 @@ static void prc_test(struct accu_result *result)
     if (!claim_pi_probe(result))
         return;
     const unsigned argument = accu_test_argument();
+
     const unsigned length = argument ? PRC_DELAYS : sizeof prc_compact / sizeof *prc_compact;
     const unsigned cells = PRC_SITES * PRC_MODES * (length + 1);
     struct prc_report *const p = &PRC_REPORT;
@@ -240,6 +249,7 @@ static void prc_test(struct accu_result *result)
         .sink = PI_PROBE_SINK, .rom = CART_ROM,
     };
     accu_after_cleanup(prc_capture);
+
     if (saved_irq || accu_refresh_devices_busy()) {
         p->flags = PRC_SETUP;
         goto finish;
@@ -254,6 +264,7 @@ static void prc_test(struct accu_result *result)
     p->control = prc_vi[0];
     p->hstart = prc_vi[9];
     p->vstart = prc_vi[10];
+
     const size_t bytes = (uintptr_t)prc_end - (uintptr_t)prc_image;
     if (!(p->initial_ri & PRC_ENABLE) || p->control || p->hstart || p->vstart != 0x03ff0000 ||
         bytes > PRC_LIMIT) {
@@ -270,6 +281,7 @@ static void prc_test(struct accu_result *result)
     pi_probe_dmem[0] = PI_PROBE_TAG;
     pi_probe_dmem[1] = ~PI_PROBE_TAG;
     accu_install_code((void *)PRC_CODE, prc_image, bytes);
+
     for (unsigned pass = 0; pass < PRC_VISITS; ++pass) {
         const unsigned visit = pass ^ (argument == 2);
         for (unsigned i = 0; i < cells; ++i) {
@@ -290,6 +302,7 @@ static void prc_test(struct accu_result *result)
     }
 finish:
     p->final_ri = *prc_refresh;
+
     if (p->count != p->expected || ((p->initial_ri ^ p->final_ri) & ~PRC_BANK))
         p->flags |= PRC_SETUP;
     accu_exact(result, p->flags, 0);

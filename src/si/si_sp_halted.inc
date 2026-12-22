@@ -44,6 +44,9 @@ static struct sip_halt_sample sip_halt_observe(volatile const uint32_t *word, ui
     return s;
 }
 
+/* HALT stops instruction execution but allows SP DMA to continue. The race can
+ * therefore expose which source data was visible without the RSP executing a
+ * store. */
 static void sip_halt_observe_race(struct sip_halt_trial *r, volatile const uint32_t *word,
                                   const struct sip_halt_trace *trace, bool late)
 {
@@ -54,6 +57,7 @@ static void sip_halt_observe_race(struct sip_halt_trial *r, volatile const uint3
     const uint32_t origin = TICKS_READ();
     do {
         const uint32_t now = TICKS_READ() - origin;
+
         const bool upload_due = late ? r->drain.hi && now >= r->drain.hi + SIP_HALT_GAP : now >= si_due;
         if (!r->read.hi && upload_due) {
             r->upload.lo = TICKS_READ() - origin;
@@ -69,6 +73,7 @@ static void sip_halt_observe_race(struct sip_halt_trial *r, volatile const uint3
             dma_barrier();
             r->read.hi = TICKS_READ() - origin;
         }
+
         if (!r->release.hi && now >= sp_due) {
             r->release.lo = TICKS_READ() - origin;
             *sp_status = SP_WSTATUS_CLEAR_HALT;
@@ -88,6 +93,7 @@ static void sip_halt_observe_race(struct sip_halt_trial *r, volatile const uint3
                 r->at_drain = s;
             }
         }
+
         if (!r->irq.hi) {
             if (s.mi & MI_SP) {
                 r->irq = (struct sip_edge){old_sp, s.ticks.hi};
@@ -106,6 +112,7 @@ static void sip_halt_observe_race(struct sip_halt_trial *r, volatile const uint3
                 r->failed |= SIP_PAYLOAD;
             }
         }
+
         if (!r->complete.hi) {
             if ((s.mi & MI_SI) && r->read.hi) {
                 r->complete = (struct sip_edge){old_si, s.ticks.hi};
@@ -144,6 +151,7 @@ static bool sip_halt_measure(struct sip_halt_trial *r, volatile uint32_t *source
     const unsigned words = accu_si_sp_drain_end - accu_si_sp_drain_code;
     const unsigned slot = accu_si_sp_drain_slot - accu_si_sp_drain_code;
     const bool late = arm == SIP_LATE;
+
     uint32_t old[16];
 
     r->destination = physical((const void *)packet);
@@ -156,6 +164,7 @@ static bool sip_halt_measure(struct sip_halt_trial *r, volatile uint32_t *source
     r->owned[0] = old[1];
     r->owned[1] = old[SI_SP_TAG_OFFSET / 4];
     accu_si_sp_stage(trace->source, 0, true);
+
     for (unsigned i = 0; i < words; ++i)
         sip_imem[SIP_HALT_PC / 4 + i] = accu_si_sp_drain_code[i];
     if (halted)
@@ -172,6 +181,7 @@ static bool sip_halt_measure(struct sip_halt_trial *r, volatile uint32_t *source
     r->pc = *sp_pc;
     if (r->pc != SIP_HALT_PC + 4 * (halted ? slot + 1 : words) || (r->mi & 3u) != 3u)
         r->failed |= SIP_SP;
+
     if (!sip_packet_ok(packet, trace->mask))
         r->failed |= SIP_SI;
     r->backing[0] = target[1];
@@ -192,6 +202,7 @@ static bool sip_halt_measure(struct sip_halt_trial *r, volatile uint32_t *source
             r->failed |= SIP_ORDER;
     } else {
         const unsigned expected = halted ? active_halted : active_run;
+
         if ((r->at_publication.sp & 15u) != expected || (r->at_complete.sp & 15u) != expected ||
             r->publication.hi >= r->drain.lo || r->complete.hi >= r->drain.lo ||
             (halted && r->irq.hi >= r->publication.lo))
@@ -215,6 +226,7 @@ __attribute__((cold)) static void si_sp_halted_case(struct accu_result *result)
         accu_skip(result, 1);
         return;
     }
+
     struct sip_halt_trace *const trace = sip_halt_trace;
     if (!accu_overlap_si_claim(result, &trace->mask))
         return;
@@ -224,6 +236,7 @@ __attribute__((cold)) static void si_sp_halted_case(struct accu_result *result)
         return;
     sip_sp_owned = true;
     accu_on_cleanup(sip_restore);
+
     volatile uint32_t *const source = accu_si_sp_prepare(true);
     if (!source) {
         accu_skip(result, 3);
@@ -233,6 +246,7 @@ __attribute__((cold)) static void si_sp_halted_case(struct accu_result *result)
     trace->packet = trace->source + (SI_SP_ROWS - 1) * SI_SP_STRIDE + SIP_HALT_PACKET;
     sip_halt_prepare_rows(source);
     trace->latency = sip_calibrate(source + SI_SP_DISJOINT / 4, trace->mask);
+
     if (!trace->latency) {
         accu_exact(result, SIP_SI, 0);
         return;
@@ -255,6 +269,7 @@ __attribute__((cold)) static void si_sp_halted_case(struct accu_result *result)
             if (candidate < early)
                 early = candidate;
         }
+
         for (unsigned i = 0; i < 2; ++i) {
             const unsigned arm = v ? SIP_LATE - i : SIP_EARLY + i;
             for (unsigned j = 0; j < SIP_HALT_MODES; ++j) {

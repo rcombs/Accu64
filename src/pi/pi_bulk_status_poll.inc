@@ -79,6 +79,7 @@ static void pbp_payload(struct pbp_row *r, uint32_t expected_hash)
         r->guards += pbp_buffer[i] != SENTINEL_WORD;
         r->guards += pbp_buffer[pad + words + i] != SENTINEL_WORD;
     }
+
     for (unsigned i = 0; i < words; ++i) {
         const uint32_t value = pbp_buffer[pad + i];
         r->mismatches += value != pbp_reference[i];
@@ -123,6 +124,7 @@ static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)
     if ((r->end_pi & 15) != PI_IRQ || !(r->end_mi & MI_PI) ||
         r->end_dram != PBP_DEST + r->bytes || r->end_cart != PBP_SOURCE + r->bytes)
         return r->flags | BAD_IRQ;
+
     if (!(c->ri_before & 0x20000) || ((c->ri_before ^ r->ri_after) & ~0x10000u))
         r->flags |= BAD_SETUP;
     pi[REG_STATUS] = 2;
@@ -144,6 +146,7 @@ static unsigned pbp_visit(struct pbp_row *r, uint32_t expected_hash)
                  .tap_age = r->observer, .tap_address = 0xa4600010u}, .age = r->age}};
     ((void (*)(struct pbp_live *, void *))CODE)(&PBP_LIVE, CODE);
     r->clock = PBP_LIVE;
+
     const struct pbd_clock *const c = &r->clock.base.base;
     if (!pbp_launch_valid(r))
         r->flags |= BAD_PHASE;
@@ -165,6 +168,8 @@ static void pbp_capture(struct accu_result *result)
     accu_probe_capture(PBP_ID, p, offsetof(struct pbp_report, rows) + p->header.complete * sizeof(struct pbp_row));
 }
 
+/* PI can finish between polls. Use the last busy and first idle observations to
+ * bound completion. */
 static struct band pbp_completion(const struct pbp_row *row)
 {
     const struct pbd_clock *const c = &row->clock.base.base;
@@ -192,6 +197,7 @@ static void pbp_grade(struct pbp_report *p)
         {{-64, 192}, {-188, 188}},
         {{320, 768}, {-256, 320}},
     };
+
     for (unsigned i = 0; i < p->header.complete; i += PBP_OBSERVERS) {
         const struct pbp_row *rows[PBP_OBSERVERS];
         for (unsigned j = 0; j < PBP_OBSERVERS; ++j) {
@@ -202,6 +208,7 @@ static void pbp_grade(struct pbp_report *p)
         unsigned size = 0;
         while (pbp_sizes[size] != control->bytes)
             ++size;
+
         const struct band quiet = pbp_completion(control), open = pbp_opening(control);
         const struct band reference = held[size][control->age == pbp_ages[1]];
         accu_timing_overlaps(quiet.lo, quiet.hi, reference.lo, reference.hi);
@@ -229,6 +236,7 @@ static void pbp_test(struct accu_result *result)
     struct pbp_report *const p = &PBP_PACKET;
     const unsigned profile = accu_test_argument();
     const unsigned lengths = profile ? LEN(pbp_sizes) : 2;
+
     const unsigned ages = profile ? LEN(pbp_ages) : 1;
     const unsigned cells = lengths * ages * PBP_OBSERVERS;
     const unsigned visits = profile ? 2 * cells : cells;
@@ -242,6 +250,7 @@ static void pbp_test(struct accu_result *result)
     p->observer_pc[PBP_CAUSE_ONLY] = PBD_PC(pbp_cause_poll) + 4;
     p->observer_pc[PBP_DENSE] = PBD_PC(pbp_dense_poll) + 4;
     p->observer_pc[PBP_SPARSE] = PBD_PC(pbp_sparse_poll) + 4;
+
     memset(p->ref_hash, 0, sizeof p->ref_hash);
     accu_after_cleanup(pbp_capture);
     if (!ready || !pbp_reference_read(p->ref_hash, pbp_sizes, lengths)) {
@@ -251,6 +260,7 @@ static void pbp_test(struct accu_result *result)
     pbp_install();
     for (unsigned i = 0; i < visits; ++i) {
         const bool reverse = (i >= cells) ^ (profile == 2);
+
         const unsigned cell = reverse ? cells - i % cells - 1 : i % cells;
         const unsigned length = cell / (ages * PBP_OBSERVERS);
         struct pbp_row *const r = &p->rows[p->header.complete++];
@@ -260,6 +270,7 @@ static void pbp_test(struct accu_result *result)
         };
         r->flags = pbp_visit(r, p->ref_hash[length]);
         p->header.flags |= r->flags;
+
         if (r->flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
             break;
     }
@@ -269,6 +280,7 @@ done:
         p->header.flags |= BAD_SETUP;
     if (!p->header.flags)
         pbp_grade(p);
+
     accu_exact(result, p->header.flags, 0);
 }
 

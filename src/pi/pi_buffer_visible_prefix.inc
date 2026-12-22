@@ -48,6 +48,9 @@ static struct band pvp_tap(const struct pbv_row *r)
     return (struct band){clock->tap_lo - clock->issue_hi, clock->tap_hi - clock->phase[2]};
 }
 
+/* How much of the destination was visible at the sampling point? A correct final
+ * image can conceal an entire buffer appearing at once instead of a prefix
+ * becoming visible earlier. */
 static void pvp_grade(struct pbv_packet *p, unsigned cells)
 {
     /* The same WR_LEN and held Cause loop are used for each length.
@@ -117,6 +120,7 @@ static void pvp_test(struct accu_result *result)
     const uint32_t started = TICKS_READ();
     const unsigned profile = accu_test_argument();
     const unsigned visits = profile ? PBD_VISITS : 1;
+
     const unsigned cells = profile ? PVP_CELLS : LEN(pvp_default);
     struct pbv_packet *const p = &PBV_PACKET;
     accu_after_cleanup(pvp_capture);
@@ -149,6 +153,7 @@ static void pvp_test(struct accu_result *result)
 finish:
     if (p->header.complete != p->header.expected)
         p->header.flags |= BAD_SETUP;
+
     if (!p->header.flags)
         pvp_grade(p, cells);
     accu_exact(result, p->header.flags, 0);

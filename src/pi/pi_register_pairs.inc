@@ -22,6 +22,7 @@ static struct prp_plan prp_plan(unsigned cell)
     if (cell < PRP_PAIR)
         return (struct prp_plan){{0, TARGET_PI_DRAM + (cell - PRP_TAIL) / PRP_GAPS},
                                  1 + (cell - PRP_TAIL) % PRP_GAPS};
+
     const unsigned pair = (cell - PRP_PAIR) / PRP_GAPS;
     return (struct prp_plan){{prp_orders[pair][0], prp_orders[pair][1]},
                              1 + (cell - PRP_PAIR) % PRP_GAPS};
@@ -114,6 +115,8 @@ static int32_t prp_clocks(const struct prp_plan *p, unsigned phase)
     return 7 + delay;
 }
 
+/* The first read sets the bus phase for the second. Retain their order when
+ * comparing the costs of accesses to different registers. */
 static unsigned prp_bus_phase(const struct row *r, unsigned origin)
 {
     /* All six phase labels use the same free-running Count origin. */
@@ -137,6 +140,7 @@ static unsigned prp_find_origin(void)
             }
             phases += matches == PASSES;
         }
+
         if (phases == PHASES)
             return origin;
     }
@@ -184,6 +188,7 @@ static void pi_register_pairs(struct accu_result *result)
         REPORT.flags |= BAD_SETUP;
     else
         prp_measure();
+
     if (pi_report_finish(PRP_ID, start, result) && !prp_score())
         accu_exact(result, BAD_STAMP, 0);
 }

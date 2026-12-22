@@ -92,6 +92,8 @@ static bool check_info(void)
     return !memcmp(info, expected, sizeof expected);
 }
 
+/* An abbreviated reply should leave evidence of its length in the receive area.
+ * Inspect the bytes beyond the returned data as well as the reply itself. */
 static enum outcome check_reads(void)
 {
     static const uint32_t replies[][PORTS] = {
@@ -116,6 +118,7 @@ static enum outcome check_reads(void)
                 return BAD_READBACK;
             short_reply |= (frame & 0x4000) != 0;
         }
+
         if (memcmp(actual + 2 * PORTS, command + 2 * PORTS, (WORDS - 2 * PORTS - 1) * 4) ||
             actual[WORDS - 1])
             return BAD_READBACK;
@@ -140,6 +143,7 @@ static enum outcome check_reads(void)
             }
             match = !memcmp(expected, report.rows[3 + visit].packet, sizeof expected);
         }
+
         if (match) {
             const struct transfer *measured = &report.rows[arm >= 2 ? 4 : 5];
             const int32_t earliest = (int32_t)measured->irq_lo - (int32_t)measured->issue_hi;
@@ -162,6 +166,7 @@ static __attribute__((noinline)) bool transfer(unsigned op, volatile uint32_t *p
     r->address = PhysicalAddr(packet);
     r->pre_status = si[STATUS];
     r->pre_mi = *mi;
+
     if ((r->pre_status & (SI_BUSY | SI_IRQ)) || (r->pre_mi & MI_SI))
         return false;
     ((jsr_poll_fn)(uintptr_t)JSR_CODE)(r, op * sizeof(uint32_t), r->address);
@@ -172,6 +177,7 @@ static __attribute__((noinline)) bool transfer(unsigned op, volatile uint32_t *p
     fence();
     r->ack_status = si[STATUS];
     r->ack_mi = *mi;
+
     for (unsigned i = 0; i < WORDS; ++i) {
         r->packet[i] = packet[i];
         r->bad_guards += packet[(int)i - WORDS] != guard(i);
@@ -198,6 +204,7 @@ static enum outcome run(volatile uint32_t *packet)
         if (channel[2] != 3)
             return BAD_INFO;
         report.connected |= 1u << p;
+
         if (channel[4] != 0x05 || channel[5] != 0)
             report.unsupported |= 1u << p;
     }
@@ -243,6 +250,7 @@ static void test(struct accu_result *result)
     }
     saved_dram = si[DRAM_ADDR];
     accu_on_cleanup(restore_si);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
 
     memset(&report, 0, sizeof report);
@@ -254,6 +262,7 @@ static void test(struct accu_result *result)
     const unsigned outcome = run(UncachedAddr(arena + WORDS));
     report.outcome = outcome;
     report.ready = 1;
+
     accu_probe_capture(ACCU_JOYBUS_SHORT_REPLY, &report, sizeof report);
     unsigned failed = 0;
     for (unsigned i = 0; i < report.operations; ++i) {
@@ -268,6 +277,7 @@ static void test(struct accu_result *result)
                   !(row->final_mi & MI_SI) || (row->ack_mi & MI_SI) ||
                   (row->ack_status & checked_status) != inherited_error;
     }
+
     if (!failed && (outcome == NEED_FOUR_PADS || outcome == NEED_SHORT_REPLAY))
         accu_skip(result, ACCU_SKIP_TARGETED);
     else

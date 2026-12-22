@@ -79,6 +79,7 @@ static void prw_install(unsigned arm)
         image[PRW_OFFSET(prw_slot)] = *prw_consume;
     else
         image[PRW_OFFSET(prw_use)] = *prw_consume;
+
     if (arm == PRW_AFTER_STATUS)
         image[PRW_OFFSET(prw_preread)] = *prw_read_status;
     accu_install_code(CODE, image, sizeof image);
@@ -107,6 +108,7 @@ static unsigned prw_visit(const struct prw_packet *p, struct prw_row *r)
         (r->arm != PRW_AFTER_STATUS && pre_age != 1) ||
         !bank_span || bank_span > 64 || refresh_age < PRW_REFRESH_LEAD || refresh_age > PRW_REFRESH_LEAD + 16)
         r->flags |= BAD_PHASE;
+
     if (s->first != first || s->second != (second ? p->words[second] : PRW_SEED) ||
         s->used != (first ^ PRW_SALT) || live->before != PRW_GUARD || live->after != ~PRW_GUARD)
         r->flags |= BAD_DATA;
@@ -123,6 +125,8 @@ static void prw_capture(struct accu_result *result)
     accu_probe_capture(PRW_ID, p, offsetof(struct prw_packet, rows) + p->complete * sizeof(struct prw_row));
 }
 
+/* An idle PI gives the baseline cost of fetching a word directly from ROM. Verify
+ * the word along with its return time. */
 static void prw_grade(const struct prw_packet *p)
 {
     /* The close cuts use the same PCs. On this SC64 tuple the early
@@ -159,6 +163,7 @@ static void prw_test(struct accu_result *result)
         .next_pc = PRW_PC(prw_slot), .use_pc = PRW_PC(prw_use), .pre_pc = PRW_PC(prw_preread),
         .cart = *accu_boot_cart_identity(),
     };
+
     memcpy(p->address, prw_addresses, sizeof p->address);
     accu_after_cleanup(prw_capture);
     status_write(C0_STATUS() & ~0xff01u);
@@ -169,6 +174,7 @@ static void prw_test(struct accu_result *result)
         goto done;
     }
     p->before = prw_state();
+
     if (!prw_quiet(&p->before)) {
         p->flags |= BAD_SETUP;
         goto done;
@@ -178,6 +184,7 @@ static void prw_test(struct accu_result *result)
                    p->cart.firmware_revision == 2 && !memcmp(p->timing[0], domain, sizeof domain);
     for (unsigned i = 0; i < LEN(p->address); ++i)
         p->words[i] = *(const volatile uint32_t *)(uintptr_t)p->address[i];
+
     if (*(const volatile uint32_t *)PRW_ROM != 0x80371240u || p->words[0] != 0) {
         p->flags |= BAD_DATA;
         goto done;
@@ -198,6 +205,7 @@ static void prw_test(struct accu_result *result)
     }
     p->after = prw_state();
     prw_timing(p->timing[1]);
+
     if (!prw_quiet(&p->after) || memcmp(p->timing[0], p->timing[1], sizeof p->timing[0]))
         p->flags |= BAD_SETUP;
 done:

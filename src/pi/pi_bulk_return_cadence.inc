@@ -49,6 +49,7 @@ static void pbr_image(uint32_t *image, unsigned bytes, bool read_port)
     image[pbp_after_offer - pbd_runner] =
         0x10000000u | ((PBR_OFFSET(pbr_dispatch) - (pbp_after_offer - pbd_runner) - 1) & 0xffffu);
     image[PBR_OFFSET(pbr_save_jump)] = 0x10000000u | ((pbd_save - pbd_runner - PBR_OFFSET(pbr_save_jump) - 1) & 0xffffu);
+
     if (!read_port)
         image[PBR_OFFSET(pbr_read)] = 0; /* NOP at the same PC as the discarded LW. */
 }
@@ -68,6 +69,7 @@ static unsigned pbr_transfer(struct pbr_row *row, uint32_t expected_hash, uint32
     const struct pbd_clock *const c = &r->clock.base.base;
     if (!pbp_launch_valid(r))
         r->flags |= BAD_PHASE;
+
     if (c->raw.hi - c->issue_hi > (PBP_TIMEOUT_HI << 16) || c->tapped < 2 ||
         c->tap_hi - c->issue_hi >= c->raw.lo - c->issue_hi ||
         c->tap_lo - c->raw.lo > 128 || r->clock.cause_open - c->tap_lo > 128 ||
@@ -94,6 +96,8 @@ static void pbr_capture(struct accu_result *result)
     accu_probe_capture(PBR_ID, p, offsetof(struct pbr_report, rows) + p->header.complete * sizeof(struct pbr_row));
 }
 
+/* The spacing between returns can change while the overall transfer time stays
+ * the same. Preserve the individual intervals as well as the final image. */
 static void pbr_grade(struct pbr_report *p)
 {
     /* Keep PBP1's +512 quiet completion band for 128 KiB. Dense PI reads during a
@@ -109,6 +113,7 @@ static void pbr_grade(struct pbr_report *p)
             const struct pbp_row *const row = &p->rows[i + j].base;
             rows[row->observer] = row;
         }
+
         const struct pbp_row *const control = rows[PBR_CAUSE_ONLY];
         const struct band open = pbp_opening(control);
         const bool long_transfer = control->bytes == PBP_MAX;
@@ -145,6 +150,7 @@ static void pbr_test(struct accu_result *result)
     struct pbr_report *const p = &PBR_PACKET;
     const unsigned profile = accu_test_argument();
     const unsigned visits = profile ? 2 * PBR_CELLS : PBR_CELLS;
+
     const unsigned length = profile ? 2 : 0;
     const uint32_t *const sizes = profile ? pbp_sizes : pbr_compact_sizes;
     const bool ready = pbd_setup(&p->header, TICKS_READ(), profile, PBR_MAGIC, 4,
@@ -157,6 +163,7 @@ static void pbr_test(struct accu_result *result)
     p->header.poll = PBR_PC(pbr_poll);
     p->read_pc = PBR_PC(pbr_read);
     p->cause_pc = PBR_PC(pbr_cause);
+
     memset(p->ref_hash, 0, sizeof p->ref_hash);
     accu_after_cleanup(pbr_capture);
     if (!ready || !pbp_reference_read(p->ref_hash, sizes, length + 1)) {
@@ -166,6 +173,7 @@ static void pbr_test(struct accu_result *result)
     for (unsigned i = 0; i < visits; ++i) {
         const bool reverse = (i >= PBR_CELLS) ^ (profile == 2);
         const unsigned cell = reverse ? PBR_CELLS - i % PBR_CELLS - 1 : i % PBR_CELLS;
+
         const unsigned cadence = cell / PBR_PORTS;
         struct pbr_row *const row = &p->rows[p->header.complete++];
         *row = (struct pbr_row){
@@ -175,6 +183,7 @@ static void pbr_test(struct accu_result *result)
         };
         row->base.flags = pbr_visit(row, p->ref_hash[length]);
         p->header.flags |= row->base.flags;
+
         if (row->base.flags & (BAD_SETUP | BAD_IRQ | BAD_ACK))
             break;
     }
@@ -184,6 +193,7 @@ done:
         p->header.flags |= BAD_SETUP;
     if (!p->header.flags)
         pbr_grade(p);
+
     accu_exact(result, p->header.flags, 0);
 }
 

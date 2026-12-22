@@ -59,11 +59,18 @@ static uint32_t sww_word(unsigned visit, unsigned word)
     return word == WORDS - 1 ? data & ~0xffu : data;
 }
 
+/* Race a CPU store against SI reading the source. Receiving the old word means SI
+ * had already sampled it. Receiving the marker means the CPU reached it first. */
 static SWW_CODE void sww_score(volatile struct sww_row *r)
 {
     if (!r->store)
         return;
     const volatile struct sww_timing *t = &r->t;
+
+    /* Both launch and store are bracketed. Use the earliest possible store
+     * relative to the latest launch and vice versa. The first word must already
+     * be old by 128 ticks, while later words should still accept the marker
+     * through 1600. */
     const int32_t begin = t->mark_lo - t->launch_hi;
     const int32_t end = t->mark_hi - t->launch_lo;
     /* Grade disjoint phases away from the first observed tag transitions.
@@ -79,6 +86,9 @@ static SWW_CODE void sww_score(volatile struct sww_row *r)
     }
 }
 
+/* Check that the observed timing actually exercised the requested side of the
+ * race. Negative offsets put the store before launch. SWW_AFTER puts it after the
+ * interrupt. */
 static SWW_CODE void sww_timing_guard(volatile struct sww_row *r)
 {
     const volatile struct sww_timing *t = &r->t;
@@ -89,6 +99,7 @@ static SWW_CODE void sww_timing_guard(volatile struct sww_row *r)
         r->flags |= SWW_TIMING_BAD;
     if (t->offset < 0) {
         const uint32_t gap = t->launch_lo - t->mark_sync;
+
         if (gap < (uint32_t)-t->offset || gap > (uint32_t)-t->offset + 32)
             r->flags |= SWW_TIMING_BAD;
     } else if (t->offset == SWW_AFTER) {
@@ -110,6 +121,7 @@ static SWW_CODE void sww_visit(volatile struct sww_row *r, volatile uint32_t *so
     accu_install_code(slot, insn, sizeof *insn);
     for (unsigned i = 0; i < WORDS + 2 * SWW_GUARDS; ++i)
         (source - SWW_GUARDS)[i] = burst_sentinel(i);
+
     for (unsigned i = 0; i < WORDS; ++i)
         source[i] = sww_word(visit, i);
     r->old = sww_word(visit, r->word);
@@ -123,6 +135,7 @@ static SWW_CODE void sww_visit(volatile struct sww_row *r, volatile uint32_t *so
         r->flags |= SWW_SETUP_BAD;
         return;
     }
+
     if (((sww_runner)SBA_CODE_ADDR)(&r->t) || !wait_idle()) {
         r->flags |= SWW_SI_BAD;
         return;
@@ -136,6 +149,7 @@ static SWW_CODE void sww_visit(volatile struct sww_row *r, volatile uint32_t *so
     }
     acknowledge();
     r->ack = sample_si_bus(r->t.launch_lo);
+
     if ((r->ack.status & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) != keep_error ||
         (r->ack.mi & MI_SI) || r->ack.cursor != r->done.cursor)
         r->flags |= SWW_SI_BAD;
@@ -145,6 +159,7 @@ static SWW_CODE void sww_visit(volatile struct sww_row *r, volatile uint32_t *so
         const bool tag = i == r->word && r->store;
         if (source[i] != (tag ? r->t.value : expected))
             r->flags |= SWW_SOURCE_BAD;
+
         if (seen != expected && (!tag || seen != r->t.value))
             r->flags |= SWW_PIF_BAD;
         if (i == r->word)
@@ -154,6 +169,7 @@ static SWW_CODE void sww_visit(volatile struct sww_row *r, volatile uint32_t *so
         if ((source - SWW_GUARDS)[i] != burst_sentinel(i) ||
             source[WORDS + i] != burst_sentinel(WORDS + SWW_GUARDS + i))
             r->flags |= SWW_SOURCE_BAD;
+
     if ((r->t.offset == -128 && r->received != r->t.value) ||
         (r->t.offset == SWW_AFTER && r->received != r->old))
         r->flags |= SWW_CONTROL_BAD;
@@ -169,6 +185,7 @@ static SWW_CODE void sww_test(struct accu_result *result)
     volatile struct si_scratch *const work = uncached_scratch();
     if (!claim_si_at(result, work, release_si_and_restore_video))
         return;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     volatile struct sww_report *const p = UncachedAddr(ACCU_SCRATCH(probe_packet));
     memset((void *)p, 0, sizeof *p);
@@ -179,6 +196,7 @@ static SWW_CODE void sww_test(struct accu_result *result)
     const struct sww_step *const steps = full ? sww_scope : sww_compact;
     const unsigned slots = full ? sizeof sww_scope / sizeof *sww_scope
                                 : sizeof sww_compact / sizeof *sww_compact;
+
     const unsigned passes = full ? 2 : 1;
     p->expected = slots * passes * SWW_TAGS;
     p->stride = sizeof(struct sww_row);
@@ -194,6 +212,7 @@ static SWW_CODE void sww_test(struct accu_result *result)
     p->video = *(volatile const uint32_t *)0xa4400000u;
     p->ri = *(volatile const uint32_t *)0xa4700010u;
     p->initial_status = si[SI_STATUS];
+
     if ((p->video & 3) || !(p->ri & SBA_REFRESH) ||
         (*(volatile const uint32_t *)0xa4040010u & 0xd) != 1 ||
         (*(volatile const uint32_t *)0xa410000cu & 0x740) ||
@@ -205,6 +224,7 @@ static SWW_CODE void sww_test(struct accu_result *result)
     data_cache_hit_writeback_invalidate(CachedAddr(work->left), sizeof work->left);
     accu_install_code((void *)SBA_CODE_ADDR, accu_sww_code, SWW_CODE_BYTES);
     changed_packet = true;
+
     for (unsigned pass = 0; pass < passes; ++pass) {
         const unsigned order = pass ^ (p->profile == SWW_REVERSE);
         for (unsigned i = 0; i < slots; ++i) {
@@ -230,6 +250,7 @@ finish:
             sww_score(&p->row[i]);
             p->flags |= p->row[i].flags;
         }
+
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         for (unsigned i = 0; i < p->complete; ++i) {

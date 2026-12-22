@@ -67,6 +67,7 @@ static PDT_CODE bool pdv_screen(unsigned placement, uint32_t *out)
     bool intact = true;
     for (unsigned y = 0; y < HEIGHT; ++y) {
         const uint32_t expected = pdv_pixel_word(y);
+
         for (unsigned x = 0; x < WIDTH / 2; ++x) {
             const uint32_t word = words[y * (WIDTH / 2) + x];
             intact &= word == expected;
@@ -114,6 +115,7 @@ static PDT_CODE void pdv_measure(const struct pdt_fixture *f, struct pdv_row *r,
         sync_bus();
     }
     pdt_measure(f, &r->train);
+
     if (!full) {
         vi[3] = f->vi[3];
         vi[4] = 0;
@@ -123,6 +125,7 @@ static PDT_CODE void pdv_measure(const struct pdt_fixture *f, struct pdv_row *r,
     }
     r->origin_after = vi[1];
     r->vertical_after = vi[10];
+
     if (r->origin_after != r->origin_before || r->vertical_after != r->vertical_before)
         r->train.flags |= BAD_SETUP;
 }
@@ -143,6 +146,8 @@ static inline void pdv_intersect(struct pdt_band *common, struct pdt_band sample
         common->hi = sample.hi;
 }
 
+/* Changing VI origin changes where display traffic goes in RAM. Compare the
+ * delivery times at matched launch phases to isolate the address effect. */
 static inline struct pdt_band pdv_origin_delta(const struct pdv_packet *p, unsigned visit, unsigned mode,
                                                unsigned window, unsigned chunk)
 {
@@ -190,6 +195,7 @@ static PDT_CODE void pdv_grade(struct accu_result *result, struct pdv_packet *p)
                            (struct pdt_band){315900, 316500});
         ACCU_TIMING_WINDOW(pdt_subtract(r->setup.write, r->neutral.write),
                            p->full ? (struct pdt_band){786350, 786650} : (struct pdt_band){14750, 15000});
+
         for (unsigned j = 0; j < PDT_CHUNKS; ++j) {
             const struct pdt_block *const b = &a->time.blocks[j];
             const struct bracket resume = {b->resume, b->resume};
@@ -204,6 +210,7 @@ static PDT_CODE void pdv_grade(struct accu_result *result, struct pdv_packet *p)
             }
         }
     }
+
     for (unsigned visit = 0; visit < (p->full ? PDV_VISITS : 1); ++visit)
         for (unsigned mode = 0; mode < (p->full ? PDV_DELIVERY_MODES : 1); ++mode) {
             const struct pdt_band passing = pdv_origin_delta(p, visit, mode, 0, 0);
@@ -240,6 +247,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     const uint32_t begin = TICKS_READ();
     const bool full = accu_test_argument() == PDV_FULL;
     const unsigned visits = full ? PDV_VISITS : 1, modes = full ? PDV_DELIVERY_MODES : 1;
+
     const unsigned cells = modes * PDV_ORIGINS * PDV_WINDOWS;
     struct pdv_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     *p = (struct pdv_packet){.magic = PDV_MAGIC, .version = 4, .full = full,
@@ -250,6 +258,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
         p->flags = BAD_SETUP;
     } else {
         accu_install_code((void *)PDV_GATE, pdv_gate, gate_bytes);
+
         for (unsigned origin = 0; origin < PDV_ORIGINS; ++origin)
             pdv_seed(origin);
         for (unsigned visit = 0; !p->flags && visit < visits; ++visit)
@@ -263,6 +272,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
                 pdv_measure(&p->fixture, r, full);
                 p->flags |= r->train.flags;
             }
+
         for (unsigned origin = 0; origin < PDV_ORIGINS; ++origin)
             if (!pdv_screen(origin, &p->screen_hash[origin]))
                 p->flags |= BAD_DATA;
@@ -273,6 +283,7 @@ static PDT_CODE void pdv_run(struct accu_result *result)
     pdv_grade(result, p);
     p->grade = *result;
     p->elapsed = TICKS_READ() - begin;
+
     const size_t bytes = offsetof(struct pdv_packet, rows) + p->complete * sizeof(struct pdv_row);
     data_cache_hit_writeback(p, bytes);
     accu_probe_capture(PDV_ID, p, bytes);

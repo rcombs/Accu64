@@ -81,6 +81,7 @@ static SBA_CODE unsigned sba_start(struct sba_cut *cut, volatile uint32_t *dest,
     si[SI_DRAM] = physical(dest);
     fence();
     ((sba_runner)code)(cut);
+
     if (cut->offer_hi - cut->offer_lo > 128 || cut->open - cut->offer_hi < cut->age ||
         cut->open - cut->offer_hi > cut->age + 17 || !(cut->ri & SBA_REFRESH))
         return SBA_PHASE_ERROR;
@@ -107,6 +108,7 @@ static SBA_CODE unsigned sba_finish(volatile uint32_t *dest, bool active, uint32
         if (dest[i] != word)
             flags |= SBA_PAYLOAD_ERROR;
     }
+
     volatile const uint32_t *const before = dest - SBA_GUARDS;
     for (unsigned i = 0; i < SBA_GUARDS; ++i)
         if (before[i] != burst_sentinel(i) ||
@@ -129,6 +131,7 @@ static SBA_CODE unsigned sba_data_edge(struct sba_watch *w, volatile uint32_t *d
     const uint32_t origin = w->cut.offer_lo;
     do {
         const uint32_t lo = count_now() - origin;
+
         const uint64_t value = read_burst(dest, word / 2);
         const uint32_t hi = count_now() - origin;
         if (value == old) {
@@ -158,6 +161,7 @@ static SBA_CODE unsigned sba_state_edges(struct sba_watch *w)
             w->state[w->count++] = s;
         }
         busy |= (s.status & SI_BUSY) != 0;
+
         if (!(s.status & SI_BUSY) && (s.mi & MI_SI))
             return busy ? 0 : SBA_WATCH_ERROR;
     } while (count_now() - origin < WINDOW_COUNT);
@@ -178,6 +182,7 @@ static SBA_CODE unsigned sba_witness(struct sba_report *p, unsigned order, unsig
     w->kind = kind;
     w->cut.phase = 4 * order;
     w->cut.kind = SBA_WATCH;
+
     volatile uint32_t *const dest = sba_destination(place);
     unsigned failed = sba_start(&w->cut, dest, true);
     if (!(failed & SBA_SETUP_ERROR)) {
@@ -198,6 +203,7 @@ static SBA_CODE unsigned sba_trial(struct sba_report *p, unsigned order, unsigne
     r->active = active;
     r->cut = (struct sba_cut){.ring = 0xa0206000, .phase = short_run ? 4 * order : index,
                               .age = age, .kind = short_run ? SBA_SHORT : SBA_FULL};
+
     volatile uint32_t *const dest = sba_destination(place);
     unsigned failed = sba_start(&r->cut, dest, active);
     if (!(failed & SBA_SETUP_ERROR)) {
@@ -211,6 +217,8 @@ static SBA_CODE unsigned sba_trial(struct sba_report *p, unsigned order, unsigne
     return failed;
 }
 
+/* A dependent RAM load exposes when the CPU can use the SI result. Locate that
+ * observation relative to the bank transition. */
 static int32_t sba_publication_center(const struct sba_watch *w)
 {
     return (int32_t)((w->old_lo + w->new_hi) / 2) - (int32_t)(w->cut.offer_hi - w->cut.offer_lo);
@@ -225,6 +233,7 @@ static SBA_CODE unsigned sba_window_age(const struct sba_watch *edges, unsigned 
     int32_t age;
     if (index == SBA_WINDOWS - 1)
         return last > 0 ? last + 512 : 512;
+
     if (index <= SBA_TAPS)
         age = first + sba_offsets[index - 1];
     else if (index <= SBA_TAPS + SBA_INTERIOR)
@@ -255,6 +264,7 @@ static SBA_CODE void sba_score(struct accu_result *result, const struct sba_repo
         accu_timing_check(result, first_hi, 5000, 5550);
         accu_timing_check(result, last_lo, 6300, 7000);
         accu_timing_check(result, last_hi, 6300, 7000);
+
         accu_timing_check(result, last_lo - first_hi, 1150, 1575);
         accu_timing_check(result, last_hi - first_lo, 1150, 1575);
     }
@@ -274,6 +284,7 @@ static SBA_CODE void sba_test(struct accu_result *result)
     accu_probe_save_video();
     if (!claim_si_at(result, uncached_scratch(), release_si_and_restore_video))
         return;
+
     const uint32_t sr = C0_STATUS();
     C0_WRITE_STATUS(sr & ~1u);
     struct sba_report *const p = (void *)ACCU_SCRATCH(probe_packet);
@@ -284,6 +295,7 @@ static SBA_CODE void sba_test(struct accu_result *result)
     p->stride = sizeof(struct sba_row);
     p->watch_stride = sizeof(struct sba_watch);
     p->ring = 0x206000;
+
     for (unsigned i = 0; i < SBA_PLACES; ++i)
         p->destinations[i] = sba_places[i];
     p->code = SBA_CODE_ADDR;
@@ -301,6 +313,7 @@ static SBA_CODE void sba_test(struct accu_result *result)
     p->v_start = vi_regs[10];
     p->ri_start = *ri;
     p->initial_status = si[SI_STATUS];
+
     if ((p->vi_control & 3) || p->h_start || !(p->ri_start & SBA_REFRESH) ||
         (*(volatile const uint32_t *)0xa4040010u & 0xd) != 1 ||
         (*(volatile const uint32_t *)0xa410000cu & 0x740) ||
@@ -310,6 +323,7 @@ static SBA_CODE void sba_test(struct accu_result *result)
         goto done;
     }
     volatile struct si_scratch *const work = uncached_scratch();
+
     for (unsigned i = 0; i < WORDS; ++i)
         work->packet[i] = 0;
     work->packet[0] = 0xfe000000u;
@@ -329,6 +343,7 @@ static SBA_CODE void sba_test(struct accu_result *result)
     uint8_t *const cached_ring = ACCU_SCRATCH(memory_pool);
     data_cache_hit_writeback_invalidate(cached_ring, SBA_RING_NODES * SBA_RING_STRIDE);
     volatile uint8_t *const ring = UncachedAddr(cached_ring);
+
     for (unsigned i = 0; i < SBA_RING_NODES; ++i)
         *(volatile uint32_t *)(ring + i * SBA_RING_STRIDE) =
             (uintptr_t)ring + ((i + 1) % SBA_RING_NODES) * SBA_RING_STRIDE;
@@ -355,6 +370,7 @@ static SBA_CODE void sba_test(struct accu_result *result)
                 }
         }
     }
+
     for (unsigned i = 0; i < SBA_RING_NODES; ++i)
         if (*(volatile const uint32_t *)(ring + i * SBA_RING_STRIDE) !=
             (uintptr_t)ring + ((i + 1) % SBA_RING_NODES) * SBA_RING_STRIDE)
@@ -364,6 +380,7 @@ static SBA_CODE void sba_test(struct accu_result *result)
         p->flags |= SBA_SETUP_ERROR;
 done:
     C0_WRITE_STATUS(sr);
+
     const size_t size = offsetof(struct sba_report, row) + p->count * sizeof p->row[0];
     data_cache_hit_writeback(p, size);
     accu_probe_capture(SBA_ID, p, size);

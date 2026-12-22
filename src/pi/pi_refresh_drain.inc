@@ -98,6 +98,7 @@ static bool prd_project(struct prd_row *r)
     struct band bound = {INT32_MIN, INT32_MAX};
     for (unsigned i = 0; i < LEN(edges); ++i) {
         const int pad = abs(steps[i]) * PRD_PERIOD_MARGIN;
+
         const int lo = (int32_t)(edges[i].lo - c->phase[2]) + steps[i] * PRD_BANK_COUNT - pad;
         const int hi = (int32_t)(edges[i].hi - c->phase[2]) + steps[i] * PRD_BANK_COUNT + pad;
         if (lo > bound.lo)
@@ -126,6 +127,7 @@ static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned ta
     }
     pi[REG_DRAM] = r->dram;
     pi[REG_CART] = r->cart;
+
     const unsigned index = (r->cart - p->header.asset) / 2;
     const unsigned word = index + tap_offset / 2;
     r->expected_word = tap_offset < r->bytes ? (uint32_t)payload(word) << 16 | payload(word + 1) : SENTINEL_WORD;
@@ -152,6 +154,7 @@ static void prd_visit(const struct prd_packet *p, struct prd_row *r, unsigned ta
     r->mi_after = *mi;
     r->dram_after = pi[REG_DRAM];
     r->cart_after = pi[REG_CART];
+
     if ((r->status_after & 15) != PI_IRQ || !(r->mi_after & MI_PI) ||
         r->dram_after != r->dram + r->bytes || r->cart_after != r->cart + r->bytes)
         r->flags |= BAD_IRQ;
@@ -178,6 +181,7 @@ static unsigned prd_release_arm(struct prd_row *r, unsigned cell)
         r->bytes = arm ? LAST_BYTES : BOUNDARY;
         return r->bytes - 4;
     }
+
     const unsigned treatment = (arm - 2) % 3;
     const unsigned age = (arm - 2) / 3;
     r->bytes = treatment ? LAST_BYTES : BOUNDARY;
@@ -185,6 +189,8 @@ static unsigned prd_release_arm(struct prd_row *r, unsigned cell)
     return treatment == 2 ? PRD_CLEAN_WORD : PRD_FINAL_WORD;
 }
 
+/* Relate interrupt visibility to the refresh event. The programmed delay alone
+ * leaves the time spent issuing the command unaccounted for. */
 static struct band prd_irq_age(const struct prd_row *r)
 {
     const struct prd_clock *const c = &r->clock;
@@ -205,6 +211,7 @@ static bool prd_release_match(const struct prd_row *shorter, int step, unsigned 
         const struct prd_clock *const c = &r->clock;
         const int32_t offer_width = c->offered - c->phase[2];
         const int32_t lo = r->edge.lo - offer_width;
+
         if (lo > edge.lo)
             edge.lo = lo;
         if (r->edge.hi < edge.hi)
@@ -234,6 +241,7 @@ static void prd_grade_release(struct prd_packet *p)
         bool timing = true;
         if (r->bytes == BOUNDARY && !prd_release_match(r, step, r->tap_age ? 3 : 2))
             r->flags |= BAD_PHASE;
+
         if (!r->tap_age) {
             const struct band irq = prd_irq_age(r);
             if (r->bytes == BOUNDARY) {
@@ -263,6 +271,7 @@ static void prd_grade_release(struct prd_packet *p)
                 }
             }
         }
+
         if (!timing)
             r->flags |= PRD_BAD_TIMING;
         p->header.flags |= r->flags;
@@ -284,6 +293,7 @@ static void prd_grade(const struct prd_packet *p)
         if (r->lead == prd_leads[0])
             far[r->visit][r->bank][r->page][r->bytes == LAST_BYTES] = prd_irq_age(r);
     }
+
     for (unsigned i = 0; i < p->header.complete; ++i) {
         const struct prd_row *const r = &p->rows[i];
         const unsigned extra = r->bytes == LAST_BYTES;
@@ -316,6 +326,7 @@ static void prd_test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     const bool release = profile >= PRD_RELEASE;
     const bool taps = profile >= 3;
+
     const uint16_t *const leads = profile ? prd_leads : prd_compact;
     const unsigned lead_count = profile ? LEN(prd_leads) : LEN(prd_compact);
     const unsigned cells = release ? PRD_RELEASE_CELLS * LEN(prd_release_leads)
@@ -344,6 +355,7 @@ static void prd_test(struct accu_result *result)
         .vi_control = setup->vi_control, .h_start = setup->h_start, .current = setup->current,
         .ri_before = setup->ri_before, .entry_status = entry_status, .entry_mi = entry_mi};
     p->header = header;
+
     if (configured && p->header.code_bytes == PRD_CODE_BYTES) {
         accu_install_code(CODE, prd_image, PRD_CODE_BYTES);
         for (unsigned i = 0; i < total; ++i) {
@@ -374,6 +386,7 @@ static void prd_test(struct accu_result *result)
         p->header.flags |= BAD_SETUP;
     }
     p->header.elapsed = TICKS_READ() - start;
+
     if (release && !p->header.flags && p->header.complete == p->header.expected)
         prd_grade_release(p);
     if (p->header.flags)

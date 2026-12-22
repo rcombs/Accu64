@@ -75,6 +75,9 @@ static volatile struct si_scratch *unmapped_destination_work(void)
     return UncachedAddr(ACCU_SCRATCH(si_absent));
 }
 
+/* Direction selects the PIF address register that starts the transfer. Omitting
+ * the DRAM address write lets a later command exercise the address left by its
+ * predecessor. */
 static void start_dma(unsigned operation, uint32_t address, bool set_address)
 {
     if (set_address)
@@ -208,6 +211,7 @@ void accu_si_widths(struct accu_result *r)
     if (!claim_si(r))
         return;
     changed_packet = true;
+
     unsigned failed = 0;
     for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
         port[0] = first;
@@ -220,6 +224,7 @@ void accu_si_widths(struct accu_result *r)
             accu_exact(r, 1, 0);
             return;
         }
+
         if (i == 0) {
             uint32_t byte, half;
             __asm__ volatile("lbu %0,2(%2); lhu %1,2(%2)"
@@ -233,6 +238,7 @@ void accu_si_widths(struct accu_result *r)
             const uint64_t doubleword = UINT64_C(0x13579be02468acf1);
             __asm__ volatile("sd %0,0(%1)" :: "r"(doubleword), "r"(port) : "memory");
         }
+
         uint32_t observed = port[0], adjacent = port[1];
         accu_memory_map_record(MAP_SI_WIDTHS, address + (i < 2 ? 2 : 0), expected[i], observed, adjacent);
         failed |= (unsigned)(observed != expected[i] || adjacent != second) << (2 + i);
@@ -250,6 +256,7 @@ void accu_si_posted_write(struct accu_result *r)
         return;
     changed_packet = true;
     port[1] = guard;
+
     if (!wait_idle() || port[1] != guard) {
         accu_exact(r, 1, 0);
         return;
@@ -259,6 +266,7 @@ void accu_si_posted_write(struct accu_result *r)
                      "sw %[other],4(%[port]); lw %[value],0(%[port]); lw %[end],24(%[si])"
                      : [status] "=&r"(status), [value] "=&r"(value), [end] "=r"(end_status)
                      : [port] "r"(port), [si] "r"(si), [tag] "r"(tag), [other] "r"(~guard) : "memory");
+
     uint32_t after = port[1];
     accu_memory_map_record(MAP_SI_POSTED_WRITE, address, status, tag, value);
     accu_memory_map_record(MAP_SI_POSTED_WRITE, address + 4, end_status, ~guard, after);
@@ -320,6 +328,7 @@ static unsigned completion_count(void)
             last = count_now();
             acknowledge();
         }
+
         if (irqs && !(si[SI_STATUS] & SI_BUSY) && count_now() - last >= QUIET_COUNT)
             break;
     }
@@ -355,6 +364,7 @@ void accu_si_unmapped_destination(struct accu_result *r)
         return;
     }
     start_dma(SI_READ, dram, true);
+
     if (completion_count() != 1 || si[SI_DRAM] != dram + 56 ||
         !zone_matches(work->left, 0, true, false) ||
         !zone_matches(work->right, 1, false, false)) {
@@ -375,6 +385,7 @@ void accu_si_unmapped_destination(struct accu_result *r)
     for (unsigned i = 0; i < ZONE_WORDS; ++i) {
         uint32_t word = work->left[i];
         changed |= (uint32_t)(word != guard_word(0, i)) << i;
+
         if (i < WORDS)
             copied |= (uint32_t)(word == packet_word(i)) << i;
     }
@@ -396,6 +407,7 @@ static void si_dma_boot_rom(struct accu_result *r, bool write)
         return;
     }
     start_dma(SI_READ, physical(work->left), true);
+
     if (!wait_completion() || !zone_matches(work->left, 0, true, false)) {
         accu_exact(r, 2, 0);
         return;
@@ -410,6 +422,7 @@ static void si_dma_boot_rom(struct accu_result *r, bool write)
     fence();
     si[write ? SI_WRITE : SI_READ] = rom;
     fence();
+
     bool completed = wait_completion();
     uint32_t status = si[SI_STATUS];
     if (!(status & SI_BUSY)) {
@@ -422,6 +435,7 @@ static void si_dma_boot_rom(struct accu_result *r, bool write)
     }
     accu_memory_map_record(id, 0xa0000000u | rom, status, si[SI_DRAM], *mi_irq);
     accu_memory_map_record(id, 0xbfc007c4u, before, pif_changed, ram_changed);
+
     if (!zone_matches(work->right, 1, false, false))
         accu_exact(r, 3, 0);
     else
@@ -441,6 +455,7 @@ void accu_si_pif_rom_write(struct accu_result *r)
     uint32_t first = rom[0], second = rom[1], ram = pif_ram[0];
     accu_memory_map_progress(MAP_PIF_ROM_WRITE, address);
     rom[0] = tag;
+
     uint32_t status = si[SI_STATUS];
     if (!wait_idle()) {
         accu_exact(r, 1, 0);
@@ -466,6 +481,7 @@ static void read_case(struct accu_result *result, enum mutation mutation, bool s
         return;
     }
     volatile struct si_scratch *work = uncached_scratch();
+
     uint32_t a = physical(work->left), b = physical(work->right);
     bool prior_error = (si[SI_STATUS] & SI_ERROR) != 0;
     uint32_t failures = 0;
@@ -477,6 +493,7 @@ static void read_case(struct accu_result *result, enum mutation mutation, bool s
             accu_exact(result, 2, 0);
             return;
         }
+
         if (mutation == ADDRESS || mutation == ADDRESS_AND_RETRIGGER) {
             si[SI_DRAM] = b;
             fence();
@@ -501,6 +518,7 @@ static void read_case(struct accu_result *result, enum mutation mutation, bool s
     }
     failures |= (uint32_t)!zone_matches(work->left, 0, true, overlap && !separated) << 9;
     failures |= (uint32_t)!zone_matches(work->right, 1, separated, overlap && separated) << 10;
+
     bool sticky = (si[SI_STATUS] & SI_ERROR) != 0;
     failures |= (uint32_t)(sticky != (prior_error || mutation != NONE)) << 11;
     failures |= (uint32_t)((*mi_irq & MI_SI) || (si[SI_STATUS] & (SI_INTERRUPT | SI_BUSY))) << 12;
@@ -592,6 +610,7 @@ static bool controller_window(struct accu_si_poll_window *window)
     for (unsigned i = 0; i < POLL_LIMIT; ++i) {
         uint32_t before = count_now() - start;
         uint32_t pending = *mi_irq;
+
         uint32_t after = count_now() - start;
         if (after >= WINDOW_COUNT)
             return false;
@@ -617,6 +636,7 @@ static bool stage_controller_read(unsigned mask, unsigned command)
         work->left[i] = guard_word(0, i);
     if (!upload_packet())
         return false;
+
     const uint32_t addr = physical(work->left);
     si[SI_DRAM] = addr;
     fence();
@@ -657,6 +677,7 @@ static uint32_t check_identify(volatile const uint32_t *packet, unsigned mask,
         unsigned lane = 1u << port;
         if (!(mask & lane))
             continue;
+
         volatile const uint8_t *row = reply + port * PORT_BYTES;
         const uint32_t flags = row[2];
         const uint32_t ids = (uint32_t)row[4] << 16 | (uint32_t)row[5] << 8 | row[6];
@@ -706,6 +727,7 @@ static uint32_t check_buttons(volatile const uint32_t *packet, unsigned mask,
         unsigned lane = 1u << port;
         if (!(mask & lane))
             continue;
+
         const bool present = (connected & lane) != 0;
         volatile const uint8_t *row = reply + port * PORT_BYTES;
         if (row[2] != (present ? READ_BYTES : NO_RESPONSE | READ_BYTES))
@@ -736,6 +758,7 @@ bool accu_overlap_si_claim(struct accu_result *result, unsigned *connected)
         accu_exact(result, failed, 0);
         return false;
     }
+
     if (info.unsupported) {
         accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
         return false;
@@ -793,6 +816,7 @@ static void controller_rapid(struct accu_result *result, unsigned mask)
         accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
         return;
     }
+
     const uint32_t address = physical(uncached_scratch()->left);
     const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
     for (unsigned n = 0; n < 256; ++n) {
@@ -810,6 +834,7 @@ static void controller_rapid(struct accu_result *result, unsigned mask)
         if ((si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) != prior_error ||
             (*mi_irq & MI_SI))
             failures |= 1u << 9;
+
         if (failures) {
             /* The high half identifies the first failing read, one-based. */
             accu_exact(result, failures | ((n + 1) << 16), 0);
@@ -830,6 +855,7 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
     uint32_t failures = test == MIN_COUNT || test == MAX_COUNT
         ? detect_timing_controllers(mask, &info, &window)
         : detect_controllers(mask, &info, &window);
+
     if (failures) {
         accu_exact(result, failures | (1u << 10), 0);
         return;
@@ -842,6 +868,7 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
         accu_observe(result, info.connected | (info.unsupported << 4));
         return;
     }
+
     if (info.unsupported) {
         /* INFO works for other devices, whose state command can differ. */
         accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
@@ -863,6 +890,7 @@ static void controller_case(struct accu_result *result, unsigned mask, unsigned 
             return;
         }
         samples[n] = window;
+
         if (window.lower < lowest)
             lowest = window.lower;
         if (window.upper > highest)
@@ -941,6 +969,7 @@ static void check_poll_bounds(struct accu_result *result,
                 observed = (lower + upper) / 2;
             }
         }
+
         if (!overlap) {
             accu_timing(result, observed, bounds->lower, bounds->upper);
             return;
@@ -993,6 +1022,7 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
         accu_exact(result, failures | (1u << 10), 0);
         return;
     }
+
     if (initial.unsupported) {
         accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | initial.unsupported);
         return;
@@ -1017,6 +1047,7 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
             uint32_t start = count_now();
             while (count_now() - start < phases[n]) {}
         }
+
         if (command == JOYBUS_READ) {
             failures = controller_buttons(mask, initial.connected, false, &samples[n]);
         } else {
@@ -1030,6 +1061,7 @@ static void controller_timing(struct accu_result *result, unsigned mask, unsigne
             return;
         }
     }
+
     const struct count_bounds *bounds = NULL;
     if (get_tv_type() == TV_NTSC) {
         unsigned profile = id >= SHORT23_TIMING_ID ? 4 :
@@ -1077,6 +1109,7 @@ static bool measure_visibility(volatile struct si_visibility_trace *trace,
     uint32_t mi_end = count_now();
     uint32_t before_begin = count_now();
     uint32_t before_word = backing[0];
+
     uint32_t before_end = count_now();
     uint32_t origin = count_now();
     si[SI_READ] = PIF_DMA; /* No extra MMIO or sync between trigger and the first backing read. */
@@ -1089,6 +1122,7 @@ static bool measure_visibility(volatile struct si_visibility_trace *trace,
     int32_t last_old = (int32_t)(before_begin - origin);
     int32_t last_clear = (int32_t)(mi_begin - origin);
     unsigned seen = 0;
+
     for (unsigned i = 0; i < POLL_LIMIT && (uint32_t)sample.mi_end < WINDOW_COUNT; ++i) {
         if (sample.word == VISIBILITY_SENTINEL) {
             last_old = sample.word_begin;
@@ -1104,6 +1138,7 @@ static bool measure_visibility(volatile struct si_visibility_trace *trace,
             trace->samples[SI_VIS_IRQ] = sample;
             seen |= 2u;
         }
+
         if (seen == 3 && !(sample.status & SI_BUSY))
             break;
         sample = visibility_sample(backing, origin);
@@ -1132,6 +1167,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
         accu_exact(result, 1, 0);
         return;
     }
+
     if (info.unsupported) {
         accu_skip(result, ACCU_SKIP_UNSUPPORTED_CONTROLLER | info.unsupported);
         return;
@@ -1146,6 +1182,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
     *trace = (struct si_visibility_trace){.connected = info.connected, .info = info.reply[0]};
     for (unsigned i = 0; i < PACKET_BYTES; ++i)
         command[i] = controller_packet_byte(i, mask, JOYBUS_READ);
+
     for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
         backing[i] = guard_word(0, i);
     changed_packet = true;
@@ -1160,6 +1197,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
     acknowledge();
     trace->write_status = si[SI_STATUS];
     trace->write_mi = *mi_irq;
+
     if ((trace->write_mi & MI_SI) || (trace->write_status & (SI_BUSY | SI_INTERRUPT))) {
         accu_exact(result, 4, 0);
         return;
@@ -1174,6 +1212,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
         backing[i] = VISIBILITY_SENTINEL ^ i;
     si[SI_DRAM] = address;
     fence();
+
     bool acknowledged = measure_visibility(trace, backing);
     for (unsigned i = 0; i < 2; ++i)
         trace->cached_after[i] = cached[i];
@@ -1205,6 +1244,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
     failed |= (uint32_t)(trace->cached_before[0] != sent_header || trace->cached_before[1] != sent_payload ||
                          trace->cached_after[0] != sent_header || trace->cached_after[1] != sent_payload) << 9;
     failed |= (uint32_t)(trace->refilled[0] != header || trace->refilled[1] != backing[1]) << 10;
+
     if (acknowledged) {
         failed |= (uint32_t)(controller_guards(backing, mask, JOYBUS_READ) != 0 ||
                             si[SI_DRAM] != address + 56 ||
@@ -1217,6 +1257,7 @@ static void visibility_case(struct accu_result *result, unsigned mask)
                          (s[SI_VIS_CHANGED].status & SI_INTERRUPT) ||
                          (s[SI_VIS_CHANGED].mi & MI_SI) ||
                          s[SI_VIS_CHANGED].word_end >= trace->irq_lower) << 13;
+
     accu_exact(result, failed, 0);
 }
 
@@ -1373,6 +1414,7 @@ __attribute__((noinline)) static void scan_si_bursts(struct si_burst_trial *r,
         }
         track_split(r, begin, (int32_t)(count_now() - origin), first, last);
         observe_si_bus(r, backing, origin, r->seen != seen);
+
         if ((r->last.mi & MI_SI) && !(r->last.status & SI_BUSY) && r->seen == 0xff)
             break;
     } while (count_now() - origin < WINDOW_COUNT);
@@ -1393,6 +1435,7 @@ __attribute__((noinline)) static void scan_si_endpoints(struct si_burst_trial *r
         track_beat(r, 0, begin, end, first);
         track_beat(r, BURSTS - 1, begin, end, last);
         track_split(r, begin, end, first, last);
+
         if (r->seen)
             observe_si_bus(r, backing, origin, r->seen != seen);
         if (r->seen == end_bits)
@@ -1414,6 +1457,7 @@ static uint32_t run_si_bursts(struct si_burst_trial *r, const struct si_burst_tr
     volatile uint32_t *const backing = UncachedAddr(visibility_packet);
     for (unsigned i = 0; i < PACKET_BYTES; ++i)
         command[i] = controller_packet_byte(i, mask, opcode);
+
     const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
     if (!upload_packet())
         return BURST_UPLOAD;
@@ -1448,6 +1492,7 @@ static uint32_t run_si_bursts(struct si_burst_trial *r, const struct si_burst_tr
         (r->drain.status & (SI_BUSY | SI_READ_PENDING | SI_INTERRUPT | SI_ERROR)) !=
             (SI_INTERRUPT | prior_error) || r->dropped)
         failed |= BURST_IRQ;
+
     if (r->drain.cursor != r->address + 56)
         failed |= BURST_CURSOR;
     if (!idle)
@@ -1457,6 +1502,7 @@ static uint32_t run_si_bursts(struct si_burst_trial *r, const struct si_burst_tr
     if ((r->ack.mi & MI_SI) ||
         (r->ack.status & (SI_BUSY | SI_READ_PENDING | SI_INTERRUPT | SI_ERROR)) != prior_error)
         failed |= BURST_IRQ;
+
     if (r->ack.cursor != r->drain.cursor)
         failed |= BURST_CURSOR;
     for (unsigned i = 0; i < BURSTS; ++i)
@@ -1469,6 +1515,7 @@ static uint32_t run_si_bursts(struct si_burst_trial *r, const struct si_burst_tr
         packet_failures = check_identify(backing, mask, opcode, &reply);
         packet_failures |= (reply.connected ^ connected) | reply.unsupported;
     }
+
     if (r->seen != (r->traffic ? 0xffu : 0x81u) || (packet_failures & 0xffu))
         failed |= BURST_DATA;
     if (packet_failures & (1u << 8))
@@ -1485,6 +1532,7 @@ static void si_burst_case(struct accu_result *result, unsigned id,
     const unsigned index = id - SI_BURST_NO_WIRE;
     struct si_burst_trace *const trace = accu_trace_work(&layout[index], sizeof *trace);
     burst_traces[index] = trace;
+
     memset(trace, 0, sizeof *trace);
     struct accu_si_poll_window preflight;
     if (detect_timing_controllers(ALL_PORTS, &trace->info, &preflight)) {
@@ -1522,6 +1570,7 @@ static void si_burst_case(struct accu_result *result, unsigned id,
         struct si_burst_trial *const r = &trace->trial[i];
         r->ready = 1;
         r->traffic = i & 1u;
+
         if (command == JOYBUS_RESET) {
             /* Match the recovery spacing used by the reset timing cases. */
             uint32_t start = count_now();
@@ -1536,6 +1585,7 @@ static void si_burst_case(struct accu_result *result, unsigned id,
             cursor_step |= offset && offset < 56 && !(offset & 7) &&
                            (s->status & 1u) && !(s->mi & MI_SI);
         }
+
         if (r->failed & (BURST_UPLOAD | BURST_IRQ))
             break;
     }
@@ -1555,6 +1605,7 @@ static void score_no_wire_bursts(struct accu_result *result)
         const struct si_burst_trial *const r = &trace->trial[i];
         const struct si_burst_edge *const first = &r->beat[0], *const last = &r->beat[BURSTS - 1];
         const struct si_bus_edge *edge = NULL;
+
         for (unsigned j = 0; j < r->count; ++j)
             if (r->bus[j].sample.mi & MI_SI) {
                 edge = &r->bus[j];
@@ -1577,6 +1628,7 @@ static void si_burst_no_wire(struct accu_result *r)
         accu_after_cleanup(score_no_wire_bursts);
     si_burst_case(r, SI_BURST_NO_WIRE, JOYBUS_READ, 0);
 }
+
 static void si_burst_p1(struct accu_result *r) { si_burst_case(r, SI_BURST_P1, JOYBUS_READ, 1); }
 static void si_burst_read_2(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_2, JOYBUS_READ, 2); }
 static void si_burst_read_3(struct accu_result *r) { si_burst_case(r, SI_BURST_READ_3, JOYBUS_READ, 3); }
@@ -1595,6 +1647,7 @@ __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *ch
     emit(chunk, "ACCU64/1 SIBURSTPORTS %u %02x %x %x %x %08x %08x %08x %08x\n",
          id, trace->command, trace->mask, trace->info.connected, trace->info.unsupported,
          trace->info.reply[0], trace->info.reply[1], trace->info.reply[2], trace->info.reply[3]);
+
     for (unsigned i = 0; i < BURST_REPEATS; ++i) {
         const struct si_burst_trial *const r = &trace->trial[i];
         if (!r->ready)
@@ -1604,6 +1657,7 @@ __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *ch
              trace->mask & 1u ? trace->info.reply[0] : 0,
              r->address, r->write_cursor,
              r->failed, r->seen, r->count, r->dropped, r->split, r->split_begin, r->split_end);
+
         for (unsigned j = 0; j < BURSTS; ++j) {
             const struct si_burst_edge *e = &r->beat[j];
             emit(chunk, "ACCU64/1 SIBURSTDATA %u %u %u %d %d %d %016" PRIx64 " %016" PRIx64 " %016" PRIx64 "\n",
@@ -1623,6 +1677,7 @@ __attribute__((cold)) void accu_si_burst_emit(unsigned id, struct text_chunk *ch
                  id, i, j, preceding, s->begin, s->end, s->cursor, s->status, s->mi,
                  j < r->count ? r->visible[j] : r->seen);
         }
+
         if (r->irq_data_end)
             emit(chunk, "ACCU64/1 SIBURSTIRQDATA %u %u %d %d %016" PRIx64 " %016" PRIx64 "\n",
                  id, i, r->irq_data_begin, r->irq_data_end, r->irq_first, r->irq_last);
@@ -1639,6 +1694,7 @@ static void fixture_packet(unsigned mask, unsigned command, unsigned receive,
     unsigned cursor = 0;
     while (cursor < padding)
         packet[cursor++] = 0xff;
+
     for (unsigned port = 0; port < PORTS && (mask >> port); ++port) {
         if (!(mask & (1u << port))) {
             packet[cursor++] = 0;
@@ -1651,6 +1707,7 @@ static void fixture_packet(unsigned mask, unsigned command, unsigned receive,
         offsets[port] = cursor;
         cursor += receive & 63u;
     }
+
     if (cursor < PACKET_BYTES - 1)
         packet[cursor] = 0xfe;
     packet[PACKET_BYTES - 1] = 1;
@@ -1665,6 +1722,7 @@ static bool fixture_guards(unsigned mask, unsigned receive,
     bool equal = true;
     for (unsigned i = 0; i < PACKET_BYTES; ++i) {
         bool response = false;
+
         for (unsigned port = 0; port < PORTS; ++port)
             if (mask & (1u << port))
                 response |= i == headers[port] ||
@@ -1689,6 +1747,7 @@ static void fixture_payload(struct accu_result *result, unsigned mask, unsigned 
         accu_exact(result, failed | (1u << 10), 0);
         return;
     }
+
     if (info.connected != mask || info.unsupported) {
         accu_skip(result, ACCU_SKIP_CONTROLLER_FIXTURE | (mask & ~info.connected) | info.unsupported);
         return;
@@ -1698,6 +1757,7 @@ static void fixture_payload(struct accu_result *result, unsigned mask, unsigned 
     volatile struct si_scratch *work = uncached_scratch();
     volatile uint8_t *reply = (void *)work->left;
     const uint32_t address = physical(work->left);
+
     const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
     fixture_packet(mask, command, receive, 0, headers, offsets);
     for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
@@ -1707,6 +1767,7 @@ static void fixture_payload(struct accu_result *result, unsigned mask, unsigned 
         return;
     }
     si_fixture_init();
+
     for (unsigned sample = 0; sample < 64; ++sample) {
         for (unsigned port = 0; port < PORTS; ++port)
             if (mask & (1u << port))
@@ -1718,6 +1779,7 @@ static void fixture_payload(struct accu_result *result, unsigned mask, unsigned 
             (si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) != prior_error ||
             (*mi_irq & MI_SI))
             failed |= 1u << 5;
+
         if (failed) {
             accu_exact(result, failed | ((sample + 1) << 16), 0);
             return;
@@ -1747,6 +1809,7 @@ static void fixture_payload(struct accu_result *result, unsigned mask, unsigned 
             if (lane_failed)
                 failed |= lane_failed | (1u << (8 + port));
         }
+
         if (!fixture_guards(mask, receive, headers, offsets))
             failed |= 1u << 4;
         if (failed) {
@@ -1769,6 +1832,7 @@ static void rx_size_bounds(struct accu_result *result)
     volatile const uint8_t *packet = (const void *)work->packet;
     volatile const uint8_t *reply = (const void *)work->left;
     const uint32_t address = physical(work->left);
+
     const uint32_t prior_error = si[SI_STATUS] & SI_ERROR;
     for (unsigned sample = 0; sample < sizeof lengths / sizeof *lengths; ++sample) {
         unsigned headers[PORTS] = {0}, offsets[PORTS] = {0};
@@ -1783,6 +1847,7 @@ static void rx_size_bounds(struct accu_result *result)
         }
         si[SI_DRAM] = address;
         fence();
+
         if (!controller_window(&window) || si[SI_DRAM] != address + 56 ||
             (si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) != prior_error ||
             (*mi_irq & MI_SI))
@@ -1793,6 +1858,7 @@ static void rx_size_bounds(struct accu_result *result)
         for (unsigned i = WORDS; i < ZONE_WORDS; ++i)
             if (work->left[i] != guard_word(0, i))
                 failed |= 1u << 4;
+
         if (failed) {
             accu_exact(result, failed | ((sample + 1) << 16), 0);
             return;
@@ -1837,6 +1903,7 @@ static void rapid_batch(struct accu_result *r)
     else
         controller_rapid(r, ALL_PORTS);
 }
+
 static void presence_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, PRESENCE); }
 static void min_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MIN_COUNT); }
 static void max_batch(struct accu_result *r) { controller_case(r, ALL_PORTS, 0, MAX_COUNT); }
@@ -2028,6 +2095,9 @@ static void owner_note(struct owner_sample *edge, struct owner_sample sample, bo
     }
 }
 
+/* Busy state and interrupt ownership are separate observations. Retain both
+ * across the handoff so a pending completion cannot be mistaken for a new
+ * transfer. */
 static inline void owner_observe(struct owner_operation *op, struct owner_sample s)
 {
     if (!op->edge[OWNER_START].hi)
@@ -2067,6 +2137,7 @@ static void owner_quiet(struct owner_trial *r, uint32_t origin)
             acknowledge();
         }
     } while (r->settled.hi - begin < WINDOW_COUNT);
+
     if (r->late_irqs || (r->settled.status & SI_BUSY) || (r->settled.mi & MI_SI))
         r->failed |= OWNER_TAIL;
 }
@@ -2099,6 +2170,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
                          : [port] "r"(port), [si] "r"(si), [tag] "r"(tag) : "memory");
     }
     first->hi = count_now() - origin;
+
     if (!(r->immediate & 2u) || !owner_wait(first, origin))
         r->failed |= OWNER_DIRECT;
     if (r->arm == OWNER_SPACED && !(r->failed & OWNER_DIRECT)) {
@@ -2111,6 +2183,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
     }
     r->words[0] = port[0];
     r->words[1] = port[1];
+
     if (r->returned != tag || r->words[0] != tag ||
         r->words[1] != (r->arm == OWNER_SPACED ? ~guard : guard))
         r->failed |= OWNER_WORDS;
@@ -2138,6 +2211,7 @@ __attribute__((cold)) static void owner_trial(struct owner_trial *r)
     if (!(r->failed & (OWNER_DIRECT | OWNER_WR64B)) && !(r->settled.status & SI_BUSY)) {
         for (unsigned i = 0; i < WORDS; ++i)
             r->wrong += pif_ram[i] != work->saved[i];
+
         if (r->wrong)
             r->failed |= OWNER_WR64B;
     }
@@ -2164,6 +2238,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     }
     static __typeof__(*owner_trials) layout[OWNER_TRIALS] ACCU_TRACE_LAYOUT;
     owner_trials = accu_trace_work(&layout, sizeof layout);
+
     if (!claim_si(result))
         return;
     unsigned failed = 0;
@@ -2175,6 +2250,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         if (r->failed & (OWNER_SETUP | OWNER_DIRECT | OWNER_WR64B))
             break;
     }
+
     accu_exact_scored(result, failed, OWNER_TIMING * UINT32_C(0x01010101));
 }
 
@@ -2187,6 +2263,7 @@ __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *ch
         const struct owner_trial *const r = &owner_trials[i];
         emit(chunk, "ACCU64/1 SIOWNER %u %u %02x %08x %08x %08x %08x %08x %u %u\n",
              i, r->arm, r->failed, r->immediate, r->returned, r->end_status, r->words[0], r->words[1], r->late_irqs, r->wrong);
+
         for (unsigned phase = 0; phase < OWNER_OPERATIONS; ++phase) {
             const struct owner_operation *const op = &r->op[phase];
             if (!op->hi)
@@ -2198,6 +2275,7 @@ __attribute__((cold)) void accu_si_owner_emit(unsigned id, struct text_chunk *ch
                      i, phase, j, s->lo, s->hi, s->status, s->mi);
             }
         }
+
         const struct owner_sample *const s = &r->settled;
         emit(chunk, "ACCU64/1 SIOWNERTAIL %u %u %u %08x %02x %u %u %08x %02x\n",
              i, r->late.lo, r->late.hi, r->late.status, r->late.mi, s->lo, s->hi, s->status, s->mi);
@@ -2264,6 +2342,7 @@ void accu_si_report(unsigned id, const struct accu_result *r, struct text_chunk 
             line(chunk, "ACCU64-SI/1 %u %u %" PRIu32 " %" PRIu32 "\n",
                       id, sample, windows[sample].lower, windows[sample].upper);
     }
+
     volatile const struct si_visibility_trace *visibility = accu_si_visibility_trace(id);
     if (visibility) {
         line(chunk, "ACCU64/1 SIVIS %u %" PRIu32 " %08" PRIx32 " %" PRIu32 " %" PRId32 " %" PRId32 "\n",

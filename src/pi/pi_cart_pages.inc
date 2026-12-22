@@ -65,6 +65,7 @@ static bool pcs_visit(struct pcs_packet *p, unsigned visit, unsigned cell)
     const unsigned launch = cursor ? 0 : full ? timing % PCS_AGES : timing >= PCS_LENGTHS ? PCS_AGES - 1 : 0;
     const unsigned length = cursor || (!full && timing >= PCS_LENGTHS) ? PCS_LENGTHS - 1 :
                             full ? timing / PCS_AGES : timing;
+
     const unsigned tap = cursor ? (cell - PCS_POLLS) % PCS_TAPS : 0;
     const unsigned age = cursor ? pcs_cursor_center[offset] + pcs_cursor_shifts[tap] : 0;
     const uint32_t source = p->header.source + pcs_offsets[offset];
@@ -75,6 +76,7 @@ static bool pcs_visit(struct pcs_packet *p, unsigned visit, unsigned cell)
     };
     PCS_LIVE.age = pcs_ages[launch];
     PCS_LIVE.edge[0] = PCS_LIVE.edge[1] = 0;
+
     const bool ran = pbd_transfer(&p->header, &row->base, source, age);
     memcpy(row->edge, PCS_LIVE.edge, sizeof row->edge);
     if (!ran)
@@ -84,6 +86,7 @@ static bool pcs_visit(struct pcs_packet *p, unsigned visit, unsigned cell)
     if ((!row->edge[0] && !row->edge[1]) || row->edge[1] - row->edge[0] > 128 ||
         !(c->ri_before & 0x10000) || opening < pcs_ages[launch] || opening > pcs_ages[launch] + 128u)
         row->base.flags |= PCS_BAD_RI;
+
     if (cursor && (c->tapped < source || c->tapped > source + row->base.bytes || (c->tapped & 1)))
         row->base.flags |= PCS_BAD_CURSOR;
     p->header.flags |= row->base.flags;
@@ -128,6 +131,8 @@ static unsigned pcs_spread(unsigned length, unsigned launch, unsigned offset)
     return length == PCS_LENGTHS - 1 && launch == 0 && offset == PCS_OFFSETS - 1 ? 8 : 0;
 }
 
+/* Check the cartridge and DRAM endpoints before comparing page costs. A transfer
+ * that advanced a shorter distance could also finish earlier. */
 static void pcs_score_cursors(struct pcs_packet *p, struct accu_result *result)
 {
     static const struct band page_end[] = {{4516, 4562}, {3393, 3437}, {1143, 1189}};
@@ -138,6 +143,7 @@ static void pcs_score_cursors(struct pcs_packet *p, struct accu_result *result)
         const struct pcs_row *const r = &p->rows[i];
         if (r->base.probe != PBD_CART_SAMPLE)
             continue;
+
         const uint32_t boundary = p->header.source + PAGE_BYTES;
         const struct pbd_clock *const c = &r->base.time;
         const int32_t lo = c->tap_lo - c->issue_hi, hi = c->tap_hi - c->phase[2];
@@ -147,6 +153,7 @@ static void pcs_score_cursors(struct pcs_packet *p, struct accu_result *result)
             a->lo = lo;
         if (c->tapped >= boundary && (!a->hi || hi < a->hi))
             a->hi = hi;
+
         if (c->tapped <= boundary && lo > b->lo)
             b->lo = lo;
         if (c->tapped > boundary && (!b->hi || hi < b->hi))
@@ -179,6 +186,7 @@ static void pcs_score(struct pcs_packet *p, struct accu_result *result)
         const struct pcs_row *const r = &p->rows[i];
         if (r->base.probe != PBD_POLL)
             continue;
+
         const unsigned length = pcs_length_index(r->base.bytes);
         if (length == PCS_LENGTHS) {
             p->header.flags |= BAD_SETUP;
@@ -188,6 +196,7 @@ static void pcs_score(struct pcs_packet *p, struct accu_result *result)
         const int32_t page = (pcs_offsets[r->offset] + r->base.bytes - 1) / PAGE_BYTES -
                              (r->base.bytes - 1) / PAGE_BYTES;
         const int32_t added = page * extra[length];
+
         const struct band b = pcs_elapsed(r);
         accu_timing_overlaps(b.lo, b.hi, aligned[length].lo + added,
                               aligned[length].hi + added + pcs_spread(length, r->launch, r->offset));
@@ -216,6 +225,7 @@ static void pcs_score(struct pcs_packet *p, struct accu_result *result)
                         }
                 }
             }
+
     if (p->header.full)
         pcs_score_cursors(p, result);
     if (p->header.flags)
@@ -231,6 +241,7 @@ static void pcs_test(struct accu_result *result)
     const uint32_t started = TICKS_READ();
     const bool full = accu_test_argument() == PCS_FULL;
     const unsigned cells = full ? PCS_FULL_VISIT : PCS_COMPACT;
+
     struct pcs_packet *const p = &PCS_PACKET;
     const bool ready = pbd_setup(&p->header, started, full, PCS_MAGIC, 1, sizeof(struct pcs_row),
                                  PBD_VISITS * cells, pcs_offsets[PCS_OFFSETS - 1]);
@@ -253,6 +264,7 @@ static void pcs_test(struct accu_result *result)
 finish:
     if (p->header.complete != p->header.expected)
         p->header.flags |= BAD_SETUP;
+
     accu_exact(result, p->header.flags, 0);
     if (!p->header.flags)
         pcs_score(p, result);

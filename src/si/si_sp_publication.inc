@@ -119,6 +119,8 @@ static bool sip_active_sample(const struct sip_sample *s, uint32_t source, bool 
            a >= 0 && b >= a && ((s->mem - (uint32_t)a) & 0xfffu) <= (uint32_t)(b - a);
 }
 
+/* The competing operations can see different versions of a source row. Use the
+ * transferred data to identify which version was visible at the time of the read. */
 static void sip_observe_race(struct sip_trial *r, volatile const uint32_t *word, unsigned mask, uint32_t latency)
 {
     const int32_t lead = (int32_t)r->phase - (int32_t)latency;
@@ -128,6 +130,7 @@ static void sip_observe_race(struct sip_trial *r, volatile const uint32_t *word,
     const uint32_t start = TICKS_READ();
     do {
         const uint32_t now = TICKS_READ() - start;
+
         if (!r->trigger.hi && now >= si_due) {
             /* WR64B may already start PIF work. Schedule the whole
                transaction so a delayed RD64B retains a late offer. */
@@ -144,6 +147,7 @@ static void sip_observe_race(struct sip_trial *r, volatile const uint32_t *word,
             dma_barrier();
             r->trigger.hi = TICKS_READ() - start;
         }
+
         if (!r->release.hi && now >= sp_due) {
             r->release.lo = TICKS_READ() - start;
             *sp_status = SP_WSTATUS_CLEAR_HALT;
@@ -161,6 +165,7 @@ static void sip_observe_race(struct sip_trial *r, volatile const uint32_t *word,
                 r->failed |= SIP_PAYLOAD;
             }
         }
+
         if (!r->crossing.hi && r->release.hi && (s.status & SP_STATUS_DMA_BUSY)) {
             if (s.dram[1] <= r->target)
                 old_cursor = s.ticks.lo;
@@ -177,6 +182,7 @@ static void sip_observe_race(struct sip_trial *r, volatile const uint32_t *word,
                 old_si = s.ticks.lo;
             }
         }
+
         if (!r->sp_irq.hi) {
             if (s.mi & MI_SP)
                 r->sp_irq = (struct sip_edge){old_sp, s.ticks.hi};
@@ -197,6 +203,7 @@ static void sip_check_sp(struct sip_trial *r, volatile const uint32_t *source, b
     r->final[3] = sp_regs[2];
     r->final[4] = *sp_pc;
     const unsigned words = accu_si_sp_code_end - accu_si_sp_code;
+
     if ((r->final[0] & 0xf) != 3 || r->final[1] != (imem ? 0x1000u : 0u) || r->final[2] != end ||
         r->final[3] != ((SI_SP_SKIP << 20) | 0xff8u) || r->final[4] != 0x520 + words * 4) {
         r->failed |= SIP_SP;
@@ -206,6 +213,7 @@ static void sip_check_sp(struct sip_trial *r, volatile const uint32_t *source, b
         r->rsp[i] = sip_dmem[SI_SP_WITNESS / 4 + i];
     const uint32_t expect = changed ? SI_SP_NEW : SI_SP_OLD;
     const uint32_t resident = imem ? SI_SP_RESIDENT : SI_SP_ORI(SI_SP_RESIDENT);
+
     if (r->rsp[0] != resident || r->rsp[2] != (imem ? expect : SI_SP_ORI(expect)))
         r->failed |= SIP_FETCH;
     if (!imem && r->rsp[5] != (changed ? r->pif[0] : sip_sentinel(1)))
@@ -215,6 +223,7 @@ static void sip_check_sp(struct sip_trial *r, volatile const uint32_t *source, b
         r->failed |= SIP_CURSOR;
     volatile const uint32_t *const bank = imem ? sip_imem : sip_dmem;
     const volatile uint32_t *const last = source + (SI_SP_ROWS - 1) * SI_SP_STRIDE / 4;
+
     for (unsigned i = 0; i < SI_SP_WIDTH / 4; ++i)
         if ((imem || i < SI_SP_WITNESS / 4 || i >= SI_SP_WITNESS / 4 + 6) && bank[i] != last[i]) {
             r->failed |= SIP_PAYLOAD;
@@ -232,6 +241,7 @@ static bool sip_measure(struct sip_trial *r, volatile uint32_t *source, bool ime
     r->destination = physical((const void *)packet);
     r->phase = phase;
     sip_prefill(row);
+
     if (packet != row)
         sip_prefill(packet);
     accu_si_sp_stage(r->source, r->target + SI_SP_SAMPLE_ADVANCE, imem);
@@ -242,6 +252,7 @@ static bool sip_measure(struct sip_trial *r, volatile uint32_t *source, bool ime
         r->failed |= SIP_SI | SIP_SP;
         return false;
     }
+
     if (!sip_packet_ok(packet, trace->mask))
         r->failed |= SIP_SI;
     r->pif[0] = packet[1];
@@ -253,6 +264,7 @@ static bool sip_measure(struct sip_trial *r, volatile uint32_t *source, bool ime
     *sp_status = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
     dma_barrier();
     r->ack = *mi_interrupt;
+
     if (r->ack & (MI_SP | MI_SI))
         r->failed |= SIP_SI | SIP_SP;
 
@@ -279,6 +291,7 @@ __attribute__((cold)) static void si_sp_publication_case(struct accu_result *res
         accu_skip(result, 1);
         return;
     }
+
     struct sip_trace *const trace = sip_trace;
     if (!accu_overlap_si_claim(result, &trace->mask))
         return;
@@ -290,6 +303,7 @@ __attribute__((cold)) static void si_sp_publication_case(struct accu_result *res
             return;
         sip_sp_owned = true;
         accu_on_cleanup(sip_restore);
+
         volatile uint32_t *const source = accu_si_sp_prepare(imem);
         if (!source) {
             accu_skip(result, 3);
@@ -300,6 +314,7 @@ __attribute__((cold)) static void si_sp_publication_case(struct accu_result *res
             failed |= SIP_SI;
             break;
         }
+
         for (unsigned visit = 0; visit < SIP_VISITS; ++visit) {
             struct sip_trial *const row = trace->runs[imem][visit];
             ++trace->count;

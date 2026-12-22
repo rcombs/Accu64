@@ -106,6 +106,7 @@ static bool pbv_observe(struct pbd_header *header, struct pbv_row *r, unsigned t
     PBV_LIVE.target = video ? PBV_LINE : 0;
     PBV_LIVE.beam[0] = PBV_LIVE.beam[1] = 0;
     const bool ran = pbd_transfer_observe(header, &r->base, header->source, tap_age, r->beam_after);
+
     memcpy(r->edge, PBV_LIVE.base.edge, sizeof r->edge);
     memcpy(r->beam, PBV_LIVE.beam, sizeof r->beam);
     if (!ran)
@@ -121,6 +122,7 @@ static bool pbv_observe(struct pbd_header *header, struct pbv_row *r, unsigned t
         r->base.flags |= PBV_BAD_BEAM;
     if (!video && !(c->ri_before & 0x10000))
         r->base.flags |= PCS_BAD_RI;
+
     if (tap_age) {
         const uint32_t base = r->base.probe == PBD_CART_SAMPLE ? header->source : header->dest;
         if (c->tapped - base > r->base.bytes || (c->tapped & (r->base.probe == PBD_CART_SAMPLE ? 1 : 7)))
@@ -146,6 +148,8 @@ static bool pbv_visit(struct pbv_packet *p, unsigned visit, unsigned video, unsi
     return pbv_observe(&p->header, r, tap_age);
 }
 
+/* A change in scanout phase changes the traffic competing for RAM. Establish when
+ * the transfer started relative to the display before comparing drain times. */
 static struct band pbv_opening(const struct pbv_row *r)
 {
     return (struct band){r->base.time.phase[2] - r->edge[1], r->base.time.issue_hi - r->edge[0]};
@@ -186,6 +190,7 @@ static void pbv_score(struct pbv_packet *p, struct accu_result *result, unsigned
         {{-8, 8}, {-8, 8}, {-20, 12}, {72, 110}},
     };
     struct band openings[PBD_VISITS][PBV_LENGTHS][PBV_PHASES][PBV_MODES] = {0};
+
     struct band irq[PBD_VISITS][PBV_LENGTHS][PBV_PHASES][PBV_MODES] = {0};
 
     for (unsigned i = 0; i < p->header.complete; ++i) {
@@ -208,6 +213,7 @@ static void pbv_score(struct pbv_packet *p, struct accu_result *result, unsigned
             }
             continue;
         }
+
         unsigned length = 0;
         while (r->base.bytes != pbv_lengths[length])
             ++length;
@@ -236,6 +242,7 @@ static void pbv_score(struct pbv_packet *p, struct accu_result *result, unsigned
                     accu_timing_overlaps(measured.lo, measured.hi, reference.lo, reference.hi);
                 }
             }
+
     if (p->header.flags)
         accu_exact(result, p->header.flags, 0);
 }
@@ -252,6 +259,7 @@ static bool pbv_prepare(struct pbv_packet *p, uint32_t started, unsigned profile
         {0, 0, PBV_EMPTY}, {PBV_CONTROL, 0, PBV_EMPTY}, {PBV_CONTROL, 0, PBV_VERTICAL},
         {PBV_CONTROL, PBV_HORIZONTAL, PBV_VERTICAL},
     };
+
     memcpy(p->mode, modes, sizeof modes);
     if (!ready || p->header.asset != PBV_ASSET || p->header.source != PBV_SOURCE) {
         p->header.flags |= BAD_SETUP;
@@ -288,6 +296,7 @@ static void pbv_test(struct accu_result *result)
     const uint32_t started = TICKS_READ();
     const bool full = accu_test_argument() == PBV_FULL;
     const unsigned visits = full ? PBD_VISITS : 1;
+
     const unsigned cells = full ? PBV_CELLS : 1;
     struct pbv_packet *const p = &PBV_PACKET;
     accu_after_cleanup(pbv_capture);

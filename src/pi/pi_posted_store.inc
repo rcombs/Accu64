@@ -94,6 +94,7 @@ static bool pas_seed(bool pending, struct bracket *completion)
     pi[REG_STATUS] = PI_ACK;
     data_cache_hit_writeback_invalidate((void *)((PAR_DMA | 0x80000000) - 16), PAR_BYTES + 32);
     data_cache_hit_writeback_invalidate((void *)PAS_RAM, 16);
+
     for (int i = -4; i < PAR_BYTES / 4 + 4; ++i)
         data[i] = GUARD;
     for (unsigned i = 0; i < 4; ++i)
@@ -118,6 +119,7 @@ static void pas_validate(struct pas_row *r, const uint32_t *expected)
     if (half > 1 || stamp[2] - stamp[0] != 4 ||
         (2 * (stamp[2] % 3) + half) % 6 != r->phase)
         r->flags |= BAD_STAMP;
+
     if (!r->work.ri_lo && !r->work.ri_hi)
         r->flags |= PAS_NO_RI_EDGE;
     else if (r->work.ri_hi - r->work.ri_lo > 128 || age < PAR_RI_AGE || age > PAR_RI_AGE + 128 ||
@@ -128,6 +130,7 @@ static void pas_validate(struct pas_row *r, const uint32_t *expected)
     const bool visible = r->command == PAS_KEEP_IRQ || r->command == PAS_LENGTH;
     if (r->probe != PAS_QUIET && !!(r->work.value & bit) != visible)
         r->flags |= PAS_BAD_WITNESS;
+
     if ((r->status_before & 7) || (r->status_after & 7) ||
         !!(r->mi_before & MI_PI) != pending || !!(r->mi_after & MI_PI) != end_irq)
         r->flags |= BAD_IRQ;
@@ -138,6 +141,7 @@ static void pas_validate(struct pas_row *r, const uint32_t *expected)
     for (int i = -4; i < PAR_BYTES / 4 + 4; ++i)
         if (data[i] != (has_data && i >= 0 && i < PAR_BYTES / 4 ? expected[i] : GUARD))
             r->flags |= BAD_DATA;
+
     const volatile uint32_t *const ram = (void *)(PAS_RAM | 0x20000000);
     r->ram_value = ram[0];
     if (r->ram_value != (r->predecessor ? PAS_WRITTEN : PAS_SEED))
@@ -166,6 +170,7 @@ static void pas_sample(struct pas_row *r, const uint32_t *expected)
     };
     ((void (*)(struct pas_work *))PAR_CODE)(&PAS_WORK);
     r->work = PAS_WORK;
+
     if ((r->command == PAS_LENGTH && !pas_irq(&r->completion)) || !wait_idle()) {
         r->flags |= BAD_IRQ;
         return;
@@ -188,6 +193,7 @@ static void pas_measure(void)
     }
     const unsigned phases = PAS_REPORT.full ? PHASES : PAS_COMPACT_PHASES;
     enum { GROUPS = PAS_COMMANDS * PAS_PREDECESSORS * PAS_PROBES };
+
     for (unsigned pass = 0; pass < PAS_PASSES; ++pass)
         for (unsigned i = 0; i < GROUPS; ++i) {
             const unsigned group = pass ? GROUPS - 1 - i : i;
@@ -226,6 +232,9 @@ static bool pas_match(const struct pas_row *a, const struct pas_row *b)
            y->stamp[2] - y->ri_hi <= x->stamp[2] - x->ri_lo;
 }
 
+/* A CPU store can still be draining when the PI command issues. Use the launch
+ * timing to separate waiting to issue the command from waiting for the DMA
+ * itself. */
 static uint32_t pas_admission(const struct pas_row *r)
 {
     return r->work.stamp[3] - r->work.stamp[2];
@@ -267,6 +276,7 @@ static void pas_score(struct accu_result *result)
                               mi_probe ? 6 : 12, mi_probe ? 7 : 12);
         }
     }
+
     for (unsigned command = 0; command < PAS_COMMANDS; ++command)
         for (unsigned predecessor = 1; predecessor < PAS_PREDECESSORS; ++predecessor)
             for (unsigned probe = 0; probe < PAS_PROBES; ++probe)
@@ -291,6 +301,7 @@ static void pas_score(struct accu_result *result)
                     }
                     covered &= matched;
                 }
+
     if (!covered) {
         PAS_REPORT.flags |= PAS_BAD_MATCH;
         accu_exact(result, PAS_REPORT.flags, 0);
@@ -309,6 +320,7 @@ static void pas_capture(struct accu_result *result)
             if (pi[DOM1_LAT + i] != saved.domain[i])
                 p->flags |= BAD_RESTORE;
     }
+
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->done, p->expected);
         if (p->flags)
@@ -353,6 +365,7 @@ static void pi_posted_store(struct accu_result *result)
     p->video[1] = REPORT.h_start;
     p->video[2] = REPORT.v_start;
     p->video[3] = REPORT.width;
+
     memcpy(p->domain, REPORT.domain, sizeof p->domain);
     pas_measure();
 }
