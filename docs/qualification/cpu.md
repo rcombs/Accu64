@@ -5878,3 +5878,34 @@ The request revision is
 `8a287c796d1ca283c48bfb54e4a6183847b78d086e4b745428586d5c1182601b`.
 The ROMs, raw packets, comparative decoder output and engine pins are
 retained under `Accu64Validation/runs/2865d826ad1183defba884e9b26213bb5c2db77566e6da9916f2b0b11c77e85c/`.
+
+## Exact phases for clean stores, branch fills and uncached primers
+
+Two independent direct NTSC SummerCart64 Expansion Pak boots per
+test passed the exact CPU-clock scores. All three fixtures use the
+guarded idle DPC read as the CPU/RCP phase origin.
+
+| Test | Visits per boot | Exact interval |
+| --- | ---: | --- |
+| #2419 CSW1 | 216 | Single cold SW takes 40, 40, 41 clocks at opening residues 0, 1, 2. Every 32-line store schedule has one exact total per residue, for either Count half. |
+| #2459 BFT1 argument 1 | 1,728 | The cold follower adds 50 clocks at request residue 0 and 51 at residues 1 and 2. Branch offset and path determine the request clock. |
+| #2520 UCP1 arguments 1 and 2 | 260 | The cold body takes 53, 52, 52 clocks after a first-only or same-page primer, and 60, 59, 60 after an other-page primer, by body launch residue. The hot body takes 19 clocks. |
+
+The full BFT1 matrix reaches every opening phase twice in each arm.
+The compact case uses two openings that exercise both refill costs
+where the branch reaches a cold follower, with the same number of
+visits as before. The later alias-call bracket remains in Count.
+All three UCP1 primer choices reach all six body launch phases for
+every cache state on both boots. Setup takes exactly 33, 66 and 73
+clocks for the hot preparation and 40, 73 and 81 for the two cold
+preparations, in first-only, same-page, other-page order.
+
+The compact BFT1 and UCP1 runs took 110.723 and 158.312 ms,
+respectively, from USB dispatch through test end. CSW1's scoped
+guest time was 123.57 ms on both boots.
+
+The ROMs, raw packets and phase verification are in
+`Accu64Validation/runs/550eb9ffc960c75d156c36a32d6aaa08cf091cfe8f5be0e74c02bce75f954845/`.
+Integrated cold Default and same-boot warm ALL each completed
+1,504 rows with 258 expected skips. All verdicts and skip reasons
+match the passing `8750418b` baseline.
