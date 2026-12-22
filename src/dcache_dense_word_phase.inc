@@ -10,6 +10,8 @@ enum {
     DWT_ROWS = 2 * 2 * 2 * DWT_AGES * DWT_PREFIXES,
 };
 static const unsigned dwt_prefixes[DWT_PREFIXES] = {1, 2, 10};
+static const uint16_t dwt_closed_clocks[DWT_PREFIXES][2] = {{48, 51}, {119, 122}, {685, 690}};
+static const int16_t dwt_visible_excess[DWT_PREFIXES][2] = {{-2, 42}, {-2, 44}, {24, 86}};
 
 struct dwt_live {
     struct dws_sample sample;
@@ -54,7 +56,7 @@ static DWT_CODE void dwt_check(struct dwt_row *r, uint32_t *target, uint32_t *vi
     struct dws_row *const store = &r->store;
     const struct dws_sample *const s = &store->sample;
     const uint32_t stamps[] = {r->open[0], r->open[1], s->open, s->close, r->close[0], r->close[1]};
-    const unsigned earliest = DWT_GATE + r->padding / 2;
+    const unsigned earliest = s->age + r->padding / 2;
     const uint32_t age = s->open - s->edge_hi;
     if (s->previous + 2 != DWS_ANCHOR_LINE || s->beam != DWS_ANCHOR_LINE ||
         s->edge_hi - s->edge_lo > 128 || age < earliest || age > earliest + 32 ||
@@ -84,7 +86,8 @@ static DWT_CODE void dwt_check(struct dwt_row *r, uint32_t *target, uint32_t *vi
         store->flags |= BAD_DATA;
 }
 
-static DWT_CODE void dwt_measure(struct dwt_row *r, uint32_t *code, uint32_t scan, unsigned lines)
+static DWT_CODE void dwt_measure(struct dwt_row *r, uint32_t *code, uint32_t scan, unsigned lines,
+                                 unsigned age, uint32_t horizontal)
 {
     uint32_t *const target = &regions[0].words[DWS_TARGET_OFFSET / 4];
     uint32_t *const victim = &regions[0].words[DWS_VICTIM_OFFSET / 4];
@@ -94,7 +97,7 @@ static DWT_CODE void dwt_measure(struct dwt_row *r, uint32_t *code, uint32_t sca
     dws_seed(target, 4 * DWT_PREP_LINES, 0);
     dws_seed(victim, 4 * DWT_PREP_LINES, 1);
     live->sample.lines = lines;
-    live->sample.age = DWT_GATE;
+    live->sample.age = age;
     live->sample.anchor = DWS_ANCHOR_LINE;
     live->sample.witness = (uintptr_t)UncachedAddr(victim + 4 * lines - 1);
     live->bytes = 16 * lines;
@@ -126,7 +129,7 @@ static DWT_CODE void dwt_measure(struct dwt_row *r, uint32_t *code, uint32_t sca
     if (!quiet(&after) || ai[2] || before.start != after.start || before.end != after.end ||
         before.current != after.current || ((store->ri_before ^ store->ri_after) & ~0x10000u))
         store->flags |= BAD_DEVICE;
-    if (store->h_start != gate[store->visible] || vi[9] != store->h_start || vi[1] != scan ||
+    if (store->h_start != horizontal || vi[9] != store->h_start || vi[1] != scan ||
         vi[0] != VI_CONTROL || vi[2] != 320 || vi[10] != 0x002501ff || vi[12] != 512 || vi[13] != 1024)
         store->flags |= BAD_VIDEO;
     dwt_check(r, target, victim);
@@ -144,8 +147,6 @@ static const struct dwt_row *dwt_arm(const struct dwt_report *p, unsigned pass, 
 
 static DWT_CODE void dwt_score(struct accu_result *result, struct dwt_report *p)
 {
-    static const uint16_t closed[DWT_PREFIXES][2] = {{48, 51}, {119, 122}, {685, 690}};
-    static const int16_t visible[DWT_PREFIXES][2] = {{-2, 42}, {-2, 44}, {24, 86}};
     /* Preserve scanout-dependent spread in each phase cohort. The exact
        burst edge can move within the measured VI_CURRENT brackets. */
     for (unsigned pass = 0; pass < 2; ++pass)
@@ -166,8 +167,10 @@ static DWT_CODE void dwt_score(struct accu_result *result, struct dwt_report *p)
                 for (unsigned dense = 0; dense < 2; ++dense) {
                     const int c = dwt_arm(p, pass, 0, age, dense, prefix)->clocks;
                     const int v = dwt_arm(p, pass, 1, age, dense, prefix)->clocks;
-                    accu_timing_check(result, c, closed[prefix][0] + 3 * dense, closed[prefix][1] + 3 * dense);
-                    accu_timing_check(result, v - c, visible[prefix][0], visible[prefix][1]);
+                    accu_timing_check(result, c, dwt_closed_clocks[prefix][0] + 3 * dense,
+                                      dwt_closed_clocks[prefix][1] + 3 * dense);
+                    accu_timing_check(result, v - c, dwt_visible_excess[prefix][0],
+                                      dwt_visible_excess[prefix][1]);
                     if (prefix == 1) {
                         const int first = dwt_arm(p, pass, 0, age, dense, 0)->clocks;
                         accu_timing_check(result, c - first, 69, 73);
@@ -216,7 +219,7 @@ static DWT_CODE void dwt_test(struct accu_result *result, unsigned argument)
                                       .dense = arm ^ visit, .phase = age},
                             .padding = 4 * age + visit,
                         };
-                        dwt_measure(r, code, p->origin, dwt_prefixes[index]);
+                        dwt_measure(r, code, p->origin, dwt_prefixes[index], DWT_GATE, gate[visible]);
                         p->flags |= r->store.flags;
                         if (r->store.flags & (BAD_DEVICE | BAD_VIDEO | BAD_EDGE))
                             goto finish;

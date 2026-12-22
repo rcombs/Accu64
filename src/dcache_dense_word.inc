@@ -204,15 +204,20 @@ static DWS_CODE void dws_measure(struct dws_row *r, uint32_t *code, uint32_t sca
     dws_measure_at(r, code, scan, lines, anchor);
 }
 
-static DWS_CODE bool dws_window(unsigned visible)
+static DWS_CODE bool dws_horizontal(uint32_t horizontal)
 {
-    if (vi[9] == gate[visible])
+    if (vi[9] == horizontal)
         return true;
     if (!wait_line(522))
         return false;
-    vi[9] = gate[visible];
+    vi[9] = horizontal;
     fence();
     return wait_line(0);
+}
+
+static inline bool dws_window(unsigned visible)
+{
+    return dws_horizontal(gate[visible]);
 }
 
 static inline const struct dws_row *dws_arm(const struct dws_report *p, unsigned cells, unsigned visit,
@@ -314,6 +319,7 @@ static DWS_CODE void dws_score(struct accu_result *result, const struct dws_repo
 }
 
 #include "dcache_dense_word_phase.inc"
+#include "dcache_dense_word_translation.inc"
 
 static DWS_CODE void dws_test(struct accu_result *result)
 {
@@ -327,6 +333,10 @@ static DWS_CODE void dws_test(struct accu_result *result)
     const unsigned argument = accu_test_argument();
     if (argument == DWT_FORWARD || argument == DWT_REVERSE) {
         dwt_test(result, argument);
+        return;
+    }
+    if (argument == DTX_PROFILE) {
+        dtx_test(result, DWS_ID, false);
         return;
     }
     const bool full = argument == DWS_FULL;
@@ -398,6 +408,7 @@ static const struct accu_parameter_range dws_ranges[] = {
     {DWS_FULL, DWS_FULL, 1, "Reciprocal 64-to-1024-line sweep"},
     {DWT_FORWARD, DWT_FORWARD, 1, "Late beam, first and second allocation"},
     {DWT_REVERSE, DWT_REVERSE, 1, "Late beam, reverse starting order"},
+    {DTX_PROFILE, DTX_PROFILE, 1, "Horizontal phase and refresh translation"},
 };
 static const struct accu_parameters dws_parameters = {
     .ranges = dws_ranges, .range_count = sizeof dws_ranges / sizeof *dws_ranges,

@@ -21,6 +21,8 @@ ACCU_TEST_TABLE(accu_dcache_zero_victim_tests) = {
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1472),
     {DWS_ID, "cpu.dcache-dense-word-sweep", dws_test, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2415},
+    {DTX_ID, "vi.dirty-allocation-horizontal-phase (CPU clocks)", dtx_default, .expansion = 1,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {DWA_ID, "cpu.dcache-dense-word-silent-ai", dwa_test, .expansion = 1,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2432},
     {DWO_ID, "cpu.dcache-dense-word-origin (Count)", dwo_test, .expansion = 1,
