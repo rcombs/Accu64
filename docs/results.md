@@ -24,7 +24,7 @@ status, RAM bytes, TV type, reset type, and the controller mask and
 styles for ports 1–4, and the raw CP0 PRId and COP1 FCR0 words (`cpu_prid`
 and `cpu_fcr0` in JSON).
 The low bit of the mask represents port 1.
-Styles follow libdragon's numbering (0 none, 1 N64, 2 GameCube, 3 mouse).
+Styles follow RDK's numbering (0 none, 1 N64, 2 GameCube, 3 mouse).
 Accu64 samples controller state at startup or immediately before a
 menu or USB rerun. The reset type describes the last system reset.
 For startup-sensitive comparisons, record the launch method and
@@ -608,7 +608,7 @@ also reads legacy version 1 dumps.
 
 ## Text
 
-Libdragon sends the report through supported cartridge USB transports and
+RDK sends the report through supported cartridge USB transports and
 detected ISViewer-compatible debug outputs. The splash screen emits
 `ACCU64/1 STARTUP Accu64 Git <hash>` or `ACCU64/1 STARTUP Accu64 CRC <crc>`.
 `PROGRESS ON` and `PROGRESS OFF` take effect during the five-second

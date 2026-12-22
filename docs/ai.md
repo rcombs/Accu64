@@ -315,7 +315,7 @@ The two visit orders reverse the rewrite and rate-change controls. All
 warm arms retain the previously programmed BITRATE.
 
 The scope records the early ELF-entry AI registers and boot metadata
-as well as the pre-test state. Libdragon's IPL3 loader acknowledges AI
+as well as the pre-test state. RDK's IPL3 loader acknowledges AI
 STATUS in `rcp_reset()`. AFD1 makes the first DACRATE and BITRATE stores
 in the Accu64 application path on a fresh mailbox boot. A previous
 Accu64 test or a warm launch can leave a programmed divider. The first

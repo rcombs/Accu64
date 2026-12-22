@@ -70,6 +70,6 @@ Total counts each test once.
 - [Test coverage and hardware references](docs/coverage.md)
 - [Original-console qualification](docs/qualification.md)
 
-Accu64 uses [libdragon](https://github.com/DragonMinded/libdragon), was inspired
+Accu64 uses [Reality Development Kit (RDK)](https://github.com/n64brew/realitydevkit), was inspired
 by [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin), and is distributed
 under the [MIT License](LICENSE).

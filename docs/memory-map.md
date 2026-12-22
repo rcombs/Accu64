@@ -126,7 +126,7 @@ aligned canonical KSEG1 address with the RSP halted and DMA idle.
 
 ## CPU opcode fetches and dependent loads in idle SP memory
 
-ID 1491 runs after the libdragon loader
+ID 1491 runs after the RDK loader
 handoff on a cold NTSC boot. The RSP remains halted and its DMA stays
 idle. The fixture checks the inherited VI, AI, DPC, PI and SI states
 and records SP status, PC, DMA BUSY/FULL and raw MI around each call.
@@ -1097,7 +1097,7 @@ Supply two `--reference` packets to compare a new console matrix.
 
 ## Automatic RDRAM MODE readback
 
-Row #1357 uses the default ROM's instrumented libdragon header to retain the final automatic MODE command for each mapped
+Row #1357 uses the default ROM's instrumented RDK header to retain the final automatic MODE command for each mapped
 device. The signed trampoline and the normal boot calibration stay
 in use. The ledger keeps the submitted word, since the live current
 field at readback does not identify the submitted seed.
@@ -1522,15 +1522,15 @@ the changed bits are unknown. NEC's register map marks index 10
 (`0xA3F00028`) undefined and assigns `MODE` to index 3.
 [NEC µPD488170L data sheet, table 4-1](https://manuals.plus/m/e69c82bd3633eeea30546165471b27ff13caa83820abf8a215b38070d8b779a0#:~:text=0000101x)
 
-`MODE` includes a six-bit output-current code. The pinned libdragon
+`MODE` includes a six-bit output-current code. The pinned RDK
 IPL3 enables automatic current control and reads back the resulting code
 during calibration. In the N64 CPU word, the code occupies mask
 `0x00C0C0C0`. A difference confined to those bits could be a change in
 current readback. The original bitmap cannot distinguish that from a
 change elsewhere in the word.
 [Rambus MODE register diagram](https://www.ic72.com/pdf_file/r/12406.pdf#page=20) ·
-[Pinned libdragon IPL3 readback](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/rdram.c#L155-L205) ·
-[Final automatic-mode setup](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/boot/rdram.c#L350-L366)
+[Pinned RDK IPL3 readback](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/rdram.c) ·
+[Final automatic-mode setup](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/boot/rdram.c)
 
 A diagnostic ROM ran 1246 in the cold startup batch and then ran
 `RUN 1246 A3F00028` twice on the same NTSC console with the Expansion
@@ -1679,7 +1679,7 @@ difference at 797. ROM SHA-256
 #### EverDrive USB initialization and ROM write readback
 
 On a cold USB-loaded X7 boot, a diagnostic ROM repeated the same
-guarded 1292 probe immediately after libdragon's `usb_initialize()`
+guarded 1292 probe immediately after RDK's `usb_initialize()`
 returned. The repeat ran before the first Accu64 USB report, display
 and controller initialization, or any host command. The startup
 store read back zero. The post-init repeat and two subsequent
@@ -1688,11 +1688,11 @@ zero each time. PI asserted I/O busy after the store and cleared
 it before readback in all four attempts.
 
 That diagnostic build ran the startup batch before USB initialization. The pinned
-libdragon X7 path unlocks the cartridge registers, writes zero to
+RDK X7 path unlocks the cartridge registers, writes zero to
 `ED_REG_SYSCFG`, sets the USB mode, and sends a heartbeat. The
 console test locates the change in writability at that call. It
 leaves the effect of each individual register write unisolated.
-[Pinned libdragon USB code](https://github.com/DragonMinded/libdragon/blob/e356bf3f56f7afbf7e5246329562f145965cfdfc/src/usb.c#L509-L528)
+[Pinned RDK USB code](https://github.com/n64brew/realitydevkit/blob/db6698d2dcf744353053bdfde152761b6e0e3275/src/usb.c#L508-L562)
 
 The diagnostic ROM SHA-256 was
 `01a69ee264a3d7dbb4057e911a416954108d9f05217138843a7abee6a0372c4d`.

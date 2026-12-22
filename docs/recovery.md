@@ -3,7 +3,7 @@
 [Original-console recovery and memory checks](qualification/landing.md#independent-recovery-and-reserved-test-memory)
 
 ID 1 deliberately executes a CPU BREAK in normal kernel code. Accu64
-records CP0 Cause, EPC and BadVAddr, returns through libdragon's exception
+records CP0 Cause, EPC and BadVAddr, returns through RDK's exception
 epilogue and ERET, then restores the runner stack and jumps back to the
 test driver. ID 1 verifies that its cleanup ran before it can report the
 expected fault. Continuing through subsequent tests confirms that the
@@ -17,7 +17,7 @@ The driver restores the saved CP0 Status after cleanup. A test can use
 temporarily change other processor or device state also restore it when
 hardware supports that operation.
 
-Libdragon must reach the critical exception callback with a usable handler
+RDK must reach the critical exception callback with a usable handler
 stack to recover. A blocked bus, overwritten exception vector, or a fault
 during cleanup can stop the whole run. Bounded device polling is the primary
 defense against hangs. Emulator watchdogs should also set a host deadline.

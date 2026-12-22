@@ -174,20 +174,22 @@ brew install gmp mpfr libmpc isl gnu-sed make texinfo
 ```
 
 On Linux, use a Debian-based arm64 or x86-64 system with `dpkg-deb` and
-the GNU C and C++ compiler. Initialize the pinned libdragon submodule
-after cloning Accu64 and update it after the recorded commit changes.
+the GNU C and C++ compiler. Initialize the pinned submodule after cloning
+Accu64 and update it after the recorded commit changes.
+[Reality Development Kit (RDK)](https://github.com/n64brew/realitydevkit)
 
 ```sh
-git submodule update --init --checkout libdragon
+git submodule update --init --checkout rdk
 make
 make host-test
 ```
 
 Local builds and CI use the [toolchain lock](../tools/rom-toolchain.json).
-It pins libdragon's MIPS GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.
+It pins MIPS GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.
 Linux downloads the native compiler package. macOS builds the native cross
 compiler from verified sources on the first run. Both use identical MIPS
 runtime archives and build the SDK from the recorded submodule commit.
+The compiler packages are pinned to the releases published before the SDK move.
 
 Setup runs automatically and can be run separately with `make toolchain`.
 Toolchain and SDK installs are shared across checkouts under `~/.cache/accu64`.
@@ -198,7 +200,7 @@ Byte-for-byte reproduction applies to the same clean Git revision with the
 same ROM options.
 
 Accu64 exports the submodule's pinned boot sources into the build directory,
-applies the [IPL3 instrumentation patch](../patches/libdragon-ipl3.patch), and
+applies the [IPL3 instrumentation patch](../patches/rdk-ipl3.patch), and
 builds `build/accu64-ipl3.z64`.
 
 The build fills the legacy CIC-6102 CRC1/CRC2 header fields for flashcarts
@@ -776,7 +778,7 @@ inline functions can introduce those loads. Read configuration values
 before warming the sampler and carry them in registers or in the test's
 fixed, warmed scratch. Use an immediate Count budget when the measurement
 only needs a bounded wait. In #1576, evaluating `TICKS_FROM_MS(20)` on
-each pass reloaded libdragon's console-type word. Its D-cache index
+each pass reloaded RDK's console-type word. Its D-cache index
 overlapped a live edge flag after an unrelated layout change, so the poll
 kept refilling from RDRAM during SP DMA. A fixed Count timeout removed
 that dependency. [Wrapping DMA admission poll](../src/dma_pair_admission.inc).
