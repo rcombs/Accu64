@@ -2908,6 +2908,26 @@ final drain. An unobserved checkpoint is omitted. Events witnessed
 in the same poll retain their common bracket.
 
 
+For `RUN 1108 00000001`, the MBB1 RAW packet keeps the two late
+destination choices, the selected observer, programmed Count delay
+and requested phase on every visit. The header gives the geometry,
+actual tail threshold, inherited refresh word and the retained long
+observer’s result. Each row includes the pre-release RI BANK bracket,
+the release store bracket, the last below-threshold and first
+in-window SP_DRAM_ADDR samples, the CPU’s opening phase triplet and
+eight raw reads with their closing Count stamps. The opening stamp
+for each read after the first is the preceding closing stamp.
+Separate fields capture the RSP’s offer witnesses, payload and
+guard tags, terminal SP and MI registers, and ACK.
+
+MBB1 version 2 appends the original four long-observer arms for each
+of the three original repeats. The decoder accepts RAW packets or
+their cold mailbox and projects each transition relative to the tail
+bracket. A missing endpoint marks an event outside its burst or an
+indistinguishable observation. In particular, a bare BUSY reading
+from before any witnessed primary idle can still belong to the
+primary. [Fixture and decoder](rsp.md#split-break-and-late-successor-observations)
+
 IDs 1121–1123 and 1148–1150 emit `RDPBLOCK` with decimal ID, arm and LoadBlock
 shape, hexadecimal flags and RDRAM source, decimal main-list bytes,
 hexadecimal failure bits, and decimal low-memory restoration flag.

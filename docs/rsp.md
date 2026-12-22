@@ -2771,6 +2771,50 @@ with MMIO polling and VI output disabled.
 [Raw report format](results.md#text)
 
 
+#### Split BREAK and late successor observations
+
+`RUN 1108 00000001` retains the long observer and repeats the two
+late offers with short, single-register CPU bursts (MBB1). The RSP
+program, primary placement and both descriptors match the Default
+fixture. After the long control, the CPU crosses an empty NTSC field
+and stops VI. It witnesses a rising RI BANK edge before releasing the
+RSP. Each timed visit uses eight unrolled reads of SP_STATUS, MI_INTR
+or SP_DRAM_ADDR. A Count read before the first access and after each
+access brackets the returned words. Timing code and state stay hot.
+The sampler retains its readings in CPU registers through the last
+bracket. [RCP SP and MI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+A short SP_DRAM_ADDR poll anchors the burst to the first observed
+cursor in the final 256 bytes of the primary. The CPU gates the
+burst at three Count phase labels, with two offsets around the
+late offer, three active-successor windows and two drain windows.
+RI samples occur before release and after drain. The RSP’s
+before/after status and length witnesses, every payload word and
+guard, terminal cursors and raw interrupt ACK are checked after
+each visit.
+
+SP_STATUS can witness primary idle, BUSY without FULL after that
+idle read, HALT/BROKE while BUSY and the final falling BUSY.
+SP_DRAM_ADDR bounds the primary and successor progress separately.
+The first programmed successor address can appear before data moves,
+so progress requires an advance beyond that address. MI_INTR gives
+an independent CPU observation of interrupt publication. The ROM
+checks monotonic publication and the stable active and drained
+windows. Admission snapshots retain FULL and both interrupt bits
+so the reported order can account for partially overlapping
+brackets. Overlapping brackets leave the internal order unresolved.
+
+Use `RAW 1108` after the scoped run. The decoder also accepts the
+cold scope mailbox.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mixed-break.z64 1108 1
+python3 -B tools/check_imem_mixed_brackets.py mailbox.bin --check
+```
+
+[Console and emulator comparison](qualification/rsp-dma.md#mbb1-late-incoming-dma-and-break-brackets)
+
 ### Incoming IMEM queue with the same destination start
 
 ID 1112 uses the same 256 × 4,096-byte primary and 97 × 8-byte
