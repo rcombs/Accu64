@@ -434,11 +434,46 @@ and flush mode.
 | 2320–2322 | Nested J/JAL/JR/JALR and conditional branches; link and source aliases; indirect targets whose source changes in the delay slot; taken/untaken conditional links. |
 | 2323–2324 | Successful cached/uncached fetch across a mapped page boundary in 32/64-bit addressing. The two virtual pages map noncontiguous physical pages around an untouched guard page. Include linear, branch, indirect and nested transfers. |
 | 2325 | HI/LO reads immediately before all eight multiply/divide forms, both read orders and zero to three intervening NOPs. Check both retained reads and new HI/LO results. |
+| 2326 | ERET in ordinary, likely, direct and indirect branch slots. Distinct EPC/branch/fallthrough markers, swapped targets, pre-return EXL witness, annulled-slot control, and linking/nonlinking forms. |
+| 2327 | SYSCALL/BREAK at the outer target of a nested jump: capture the inner delay-slot exception's EPC, BD, vector, untouched marker and full-width guest link. |
 
 Nested transfers are silicon checks. The first outer-target instruction executes
 before a taken inner transfer redirects execution. A relative branch uses that
 outer target as its PC base; a separate wrong-base marker checks the distinction. These expectations are not
 portable guarantees for MIPS programs that branch in a delay slot.
+
+### Exception return and nested synchronous faults
+
+ID 2326 crosses eight outer transfers with two placements of the distinct
+branch and EPC targets. An untaken BEQL annuls ERET, keeps EXL set and
+reaches the fallthrough marker. The other seven transfers execute ERET,
+clear EXL and reach EPC. MFC0 witnesses EXL before the branch. JAL/JALR
+also retain their link even though ERET selects the next PC.
+The [ERET entry in the VR4300 manual](https://hack64.net/docs/VR43XX.pdf#page=434)
+explicitly prohibits ERET in a branch delay slot; these are deliberate
+silicon checks beyond that programming contract.
+Appendix D's conversion restrictions do not apply to these integer and
+exception-control instruction streams.
+
+ID 2327 crosses five outer transfers (J, JAL, JR, JALR, taken BEQ), four
+inner jumps and SYSCALL/BREAK with nonzero code fields. The trap sits at
+the outer target, far from the two original jump instructions. It must
+report BD with EPC naming the inner jump. A linking inner jump writes
+outer-target+4 to RA. A small test-owned vector prefix records that RA
+before shared exception recovery uses it; the common frame ABI is
+unchanged. The unreachable inner target and fallthrough carry separate
+markers and bounded returns, so a missing or misplaced trap fails visibly.
+
+The shared harness restores the original vectors, Status, EPC/ErrorEPC,
+FCSR and CP0 context. Both rows run in Default. `RAW 2326` and `RAW 2327`
+export NEC1: a 24-byte header, 64-byte semantic verdict and 112-byte
+samples containing the opcodes, requested and observed Status, marker,
+full guest link and exception frame. The generic raw viewer exports the
+same bytes optically. Decode with
+`python3 tools/check_nested_exceptions.py raw.bin --check`.
+
+[Original-console scopes](qualification/nested-exceptions.md) retain the
+individual arms and reordered dispatch measurements.
 
 ## Self-modifying CPU code
 
