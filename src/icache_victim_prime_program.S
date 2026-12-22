@@ -7,7 +7,7 @@
     .section .rodata.icache_victim_prime_image,"a",@progbits
     .balign 32
     .globl ivp_image, ivp_offer, ivp_return, ivp_target, ivp_target_end
-    .macro ivp_runner image,offer,close,crossing=0,extra=0
+    .macro ivp_runner image,offer,close,crossing=0,extra=0,guarded=0
 \image:
     /* a0 = target PC, a1 = line to make resident (zero for invalid),
        a2 = fixed live work area, a3 = requested prime issue phase. */
@@ -25,6 +25,9 @@
     sw      $t3,IVP_SAVED_TAG($a2)
     sw      $t4,IVP_SAVED_TAG+4($a2)
     lw      $s0,IVP_PRIME_ADDR($a2)
+    .if \guarded
+    lw      $v1,IVG_RUNWAY_PC($a2)
+    .endif
     li      $t3,IVP_CODE
     addiu   $t4,$t3,IVP_CODE_BYTES+\extra
 1:  cache   0x14,0($t3)
@@ -156,7 +159,7 @@
     .endr
     b       .Lprime\@
      nop
-    .org \image+IVP_PRIME+\extra
+    .org \image+IVP_PRIME+\extra-16*\guarded
 .Lprime\@:
     mfc0    $t3,$9
     nop
@@ -170,6 +173,16 @@
     lw      $s6,0($s0)
     or      $s6,$s6,$zero
     mfc0    $a1,$9
+    .if \guarded
+    /* Select zero, one or two resident NOPs after the prime's dependent
+       return. The target jump and timing stamps retain the original PCs. */
+    jr      $v1
+     nop
+    .globl ivg_runway
+ivg_runway:
+    nop
+    nop
+    .endif
     mfc0    $t6,$9
     nop
     nop
@@ -198,6 +211,70 @@
     .endm
 
     ivp_runner ivp_image,ivp_offer,ivp_return
+
+    .globl ivg_image, ivg_offer, ivg_return
+    ivp_runner ivg_image,ivg_offer,ivg_return,0,0,1
+
+    .balign 32
+    .globl ivg_reference, ivg_reference_open, ivg_reference_load, ivg_reference_close
+ivg_reference:
+    /* a0 = output, a1 = the already prepared KSEG1 prime, a3 = raw phase.
+       Bracket an independent idle DPC_STATUS load as in ERA1.
+       VR4300 UM §6.3.3 describes the half-rate Count. The triplets
+       recover both halves without accessing a device during the stamp. */
+    li      $t0,IVP_CODE
+    addiu   $t1,$t0,IVG_REFERENCE_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    sync
+    lw      $v1,0($a1)
+    or      $v1,$v1,$zero
+    lui     $a1,0xa410
+    addiu   $t9,$t0,.Livg_reference_branch-ivg_reference-IVG_REFERENCE_BYTES
+    accu_count_phase_jump
+    .rept 5
+    nop
+    .endr
+.Livg_reference_branch:
+    b       ivg_reference_open
+     nop
+ivg_reference_open:
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+ivg_reference_load:
+    lw      $v0,12($a1)
+    or      $a3,$zero,$zero
+    nop
+    or      $t6,$v0,$zero
+    nop
+ivg_reference_close:
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    mfc0    $t5,$9
+    sw      $t0,0($a0)
+    sw      $t1,4($a0)
+    sw      $t2,8($a0)
+    sw      $t3,12($a0)
+    sw      $t4,16($a0)
+    sw      $t5,20($a0)
+    sw      $v0,24($a0)
+    sw      $t6,28($a0)
+    jr      $ra
+     sw     $v1,32($a0)
+    .org ivg_reference+IVG_REFERENCE_BYTES
 
     /* Every entry returns within its requested line. §4.6.3 and
        §11.3.3 describe a complete sequential refill before restart. */

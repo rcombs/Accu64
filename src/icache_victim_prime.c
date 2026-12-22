@@ -299,13 +299,15 @@ finish:
         score(result);
 }
 
+#include "icache_victim_phase.inc"
 #include "icache_sequential_crossing.inc"
 #include "icache_branch_fallthrough.inc"
 #include "icache_index_restart.inc"
 
 
 ACCU_TEST_TABLE(accu_icache_victim_prime_tests) = {
-    {ID, "cpu.icache-victim-vs-prime (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ID, "cpu.icache-victim-vs-prime (CPU clocks)", ivp_dispatch,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2420},
     {DSC_ID, "cpu.icache-demand-sequential-crossing (CPU clocks)", dsc_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2452},
     {BFT_ID, "cpu.icache-branch-fallthrough (CPU clocks)", bft_test,
