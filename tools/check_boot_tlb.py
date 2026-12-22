@@ -18,7 +18,8 @@ TAG_MASK = 0xC00000FFFFFFE000
 HEADER = struct.Struct(">23I")
 ENTRY = struct.Struct(">5I")
 TIMING_HEADER = struct.Struct(">10I")
-TIMING_ROWS = {1: struct.Struct(">14I"), 2: struct.Struct(">16I"), 3: struct.Struct(">21I")}
+TIMING_ROWS = {1: struct.Struct(">14I"), 2: struct.Struct(">16I"), 3: struct.Struct(">21I"),
+               4: struct.Struct(">22I")}
 
 
 def entry(words):
@@ -70,22 +71,29 @@ def decode_timing(raw):
     if len(raw) < TIMING_HEADER.size:
         raise ValueError("Short TPC1 packet")
     h = TIMING_HEADER.unpack_from(raw)
-    row = TIMING_ROWS.get(h[1])
-    if h[0] != 0x54504331 or row is None or h[3] > 32:
+    version = h[1]
+    phase_sweep = version == 4
+    cells = 48 if phase_sweep else 8
+    total = 96 if phase_sweep else 32
+    header_bytes = TIMING_HEADER.size + (4 if phase_sweep else 0)
+    row = TIMING_ROWS.get(version)
+    if h[0] != 0x54504331 or row is None or h[3] > total:
         raise ValueError("Unexpected TPC1 header")
-    if len(raw) != TIMING_HEADER.size + 32 * row.size:
+    if len(raw) != header_bytes + total * row.size:
         raise ValueError("Unexpected TPC1 packet size")
+    origin = struct.unpack_from(">I", raw, TIMING_HEADER.size)[0] if phase_sweep else None
     fall_tag = ((h[5] & 0x1FFFF000) >> 4) | 0x80
     rows = []
     for i in range(h[3]):
-        w = row.unpack_from(raw, TIMING_HEADER.size + i * row.size)
+        w = row.unpack_from(raw, header_bytes + i * row.size)
         visit, hit, warm, ri_before, ri_after = w[:5]
-        sample_at = 5 if h[1] == 1 else 7
+        sample_at = {1: 5, 2: 7, 3: 7, 4: 8}[version]
         opening, branch, fall, jump, close, index, lo0, lo1, tag = w[sample_at:sample_at + 9]
-        edge = w[5:sample_at]
+        edge = w[5:min(sample_at, 7)]
         age = [elapsed(opening, bound) for bound in reversed(edge)] if any(edge) else None
-        arm = i % 8 if visit % 2 == 0 else 7 - i % 8
-        if (visit, hit, warm) != (i // 8, arm & 1, arm >> 1):
+        cell = i % cells if visit % 2 == 0 else cells - 1 - i % cells
+        arm = cell % 8
+        if (visit, hit, warm) != (i // cells, arm & 1, arm >> 1):
             raise ValueError(f"Unexpected TPC1 visit at row {i}")
         rows.append(dict(visit=visit, hit=bool(hit), warm=warm, ri_before=ri_before, ri_after=ri_after,
                          open=opening, branch=branch, fall=fall, jump=jump, close=close,
@@ -94,7 +102,7 @@ def decode_timing(raw):
                          probe_count=elapsed(branch, opening), return_count=elapsed(close, branch),
                          full_count=elapsed(close, opening), fall_count=elapsed(fall, branch) if hit else None,
                          final_jump_count=elapsed(close, jump) if hit else None))
-        if h[1] == 3:
+        if version >= 3:
             first, second, before_branch, after_close, last = w[sample_at + 9:]
             stamps = (first, second, opening, close, after_close, last)
             gap = elapsed(branch, before_branch)
@@ -106,10 +114,15 @@ def decode_timing(raw):
             probe_clocks = 2 * elapsed(branch, opening) + 3 - gap - opening_half
             rows[-1].update(stamps=stamps, branch_before=before_branch, probe_clocks=probe_clocks,
                             full_clocks=clocks, return_clocks=clocks - probe_clocks)
+        if phase_sweep:
+            if w[7] != cell // 8:
+                raise ValueError(f"Unexpected TPC1 requested phase at row {i}")
+            rows[-1].update(phase=w[7], opening_phase=2 * (elapsed(opening, origin) % 3) + opening_half - 1)
     contrasts = []
     for r in rows:
         for other in rows:
-            if r["visit"] != other["visit"] or r["hit"] != other["hit"]:
+            if (r["visit"] != other["visit"] or r["hit"] != other["hit"]
+                    or r.get("phase") != other.get("phase")):
                 continue
             if r["warm"] in (0, 1) and other["warm"] == r["warm"] + 2:
                 axis = "cold return minus warm return"
@@ -121,16 +134,22 @@ def decode_timing(raw):
                             cold_residency=r["warm"], warm_residency=other["warm"],
                             return_delta=r["return_count"] - other["return_count"],
                             full_delta=r["full_count"] - other["full_count"])
-            if h[1] == 3:
+            if version >= 3:
                 contrast.update(return_clocks_delta=r["return_clocks"] - other["return_clocks"],
                                 full_clocks_delta=r["full_clocks"] - other["full_clocks"])
+            if phase_sweep:
+                contrast["phase"] = r["phase"]
             contrasts.append(contrast)
-    return dict(scope="TPC1", version=h[1], ready=bool(h[2]), complete=h[3], code=h[4], fall_pc=h[5], return_pc=h[6],
-                vi_control=h[7], h_start=h[8], elapsed_count=h[9], rows=rows, contrasts=contrasts)
+    data = dict(scope="TPC1", version=version, ready=bool(h[2]), complete=h[3], code=h[4], fall_pc=h[5],
+                return_pc=h[6], vi_control=h[7], h_start=h[8], elapsed_count=h[9], rows=rows, contrasts=contrasts)
+    if phase_sweep:
+        data["phase_origin"] = origin
+    return data
 
 
 def print_timing(data):
-    print(f"  {data['complete']}/32 samples, ready={data['ready']}")
+    total = 96 if data["version"] == 4 else 32
+    print(f"  {data['complete']}/{total} samples, ready={data['ready']}")
     unit = "clocks" if data["version"] >= 3 else "count"
     probe, returned = f"probe_{unit}", f"return_{unit}"
     for hit in (False, True):
