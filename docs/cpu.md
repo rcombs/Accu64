@@ -3095,6 +3095,38 @@ python3 -B tools/check_posted_double_refill.py raw.bin --check
 
 [Original-console qualification](qualification/cpu.md#pdf1-posted-pair-before-two-refills)
 
+#### Posted stores before a warm-instruction allocation
+
+#2519 arguments 3 and 4 use an all-hot instruction path. A fixed
+32-slot extension to the posting window lets the last uncached
+SW move earlier by 0, 4, 8, 12, 16, 24 or 32 instructions. The
+original five hot instructions before the jump target still
+follow the last SW at gap zero. A one-store visit uses the second
+beat address so its store PC and destination agree with the last
+store of the adjacent pair. The NOP control uses the same code
+addresses and instruction count.
+
+The demand always writes `0x1a2980`. The clean and dirty miss
+visits prepare the same conflicting line at `0x222980`. The hit
+visits prepare the demand line. All three RDRAM primers are issued
+after cache setup in the original order. The full sweep keeps
+both BANK ages, six opening phases, reciprocal visit order and
+the stopped progressive VI setup. The redirect and destination
+Count taps stay at the same addresses across the sweep. The raw
+packet records the executed store PCs, Count brackets, tag
+observations, and the victim and sink witnesses. Default keeps
+all seven gaps and all six phases at the early BANK age in both
+orders, alongside the original compact comparison. [VR4300 manual
+§11.5.1](https://hack64.net/docs/VR43XX.pdf#page=284) ·
+[§12.6.3](https://hack64.net/docs/VR43XX.pdf#page=309)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 warm-gap.z64 2519 3
+python3 -B tools/check_posted_double_refill.py raw.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#pdf1-warm-instruction-posting-gap)
+
 ## COP1 signed-zero store use
 
 Default runs ZSU1 as part of **MUL.S independent-NOP x2** (#775) on NTSC
