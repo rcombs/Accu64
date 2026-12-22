@@ -18,6 +18,8 @@
 #define PDF_PAIR_MASK   3
 #define PDF_FINAL_COLD  4
 #define PDF_VICTIM_DIRTY 8
+#define PDF_VICTIM_CLEAN 16
+#define PDF_GAP_MAX     32
 
 #define PDF_ORIGIN       0
 #define PDF_COUNTS       4

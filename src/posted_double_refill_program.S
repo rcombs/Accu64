@@ -7,8 +7,7 @@
     .set noreorder
     .set noat
     .balign 32
-    .globl pdf_runner, pdf_runner_end, pdf_store_slots, pdf_posted_pair
-    .globl pdf_first, pdf_final, pdf_destination_count
+    .globl pdf_posted_pair, pdf_first
 
     .macro pdf_tag kind, address, offset
     li      $t9,\address
@@ -27,7 +26,11 @@
     pdf_tag 0x05, PDF_DEMAND,   \offset+12
     .endm
 
-pdf_runner:
+    .macro pdf_program name, spacing=0
+    .balign 32
+    .globl \name\()_runner, \name\()_runner_end, \name\()_store_slots
+    .globl \name\()_final, \name\()_destination_count, \name\()_open
+\name\()_runner:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
     sd      $s1,8($sp)
@@ -47,13 +50,20 @@ pdf_runner:
     move    $s5,$a3
 
     li      $t9,PDF_CODE
-    addiu   $t1,$t9,pdf_runner_end-pdf_runner
+    addiu   $t1,$t9,\name\()_runner_end-\name\()_runner
 1:  cache   0x14,0($t9)
     addiu   $t9,$t9,32
     bne     $t9,$t1,1b
      nop
 
     li      $t9,PDF_DEMAND
+    .if \spacing
+    /* A load establishes a clean victim, a store makes it dirty
+       (VR4300 UM §11.5.1). The row primers follow both preparations. */
+    andi    $t0,$s1,PDF_VICTIM_CLEAN
+    bnez    $t0,.Lclean\@
+     nop
+    .endif
     andi    $t0,$s1,PDF_VICTIM_DIRTY
     beqz    $t0,2f
      nop
@@ -62,6 +72,10 @@ pdf_runner:
     li      $t0,PDF_DIRTY
     b       3f
      sw     $t0,0($t9)
+    .if \spacing
+.Lclean\@:
+    li      $t9,PDF_VICTIM
+    .endif
 2:  lw      $t0,0($t9)
 3:  sync
     li      $t9,PDF_FIRST
@@ -88,7 +102,7 @@ pdf_runner:
     sru_refresh_poll 4096
     sw      $v0,PDF_EDGE($s0)
     sw      $t7,PDF_EDGE+4($s0)
-    beqz    $v1,.Lrestore
+    beqz    $v1,.Lrestore\@
      addu   $s2,$s2,$t7
     sw      $s2,PDF_GATE($s0)
     sync
@@ -108,15 +122,15 @@ pdf_runner:
     bltz    $t0,7b
      nop
     li      $t9,PDF_CODE
-    addiu   $t9,$t9,.Lpad-pdf_runner+20
+    addiu   $t9,$t9,.Lpad\@-\name\()_runner+20
     accu_count_phase_jump $s3
-.Lpad:
+.Lpad\@:
     .space 20,0
-    b       .Lopen
+    b       \name\()_open
      move   $sp,$a2
 
     .balign 32
-.Lopen:
+\name\()_open:
     /* Half-rate Count and sequential line replacement, VR4300
        UM §§6.3.3, 11.3.3. The two adjacent SW slots issue distinct
        single-write requests (§12.6.3). Leave the live window free
@@ -130,7 +144,10 @@ pdf_runner:
     nop
     nop
     mfc0    $t2,$9
-pdf_store_slots:
+    .if \spacing
+    .space 4*\spacing,0
+    .endif
+\name\()_store_slots:
     nop
     nop
     or      $t9,$zero,$zero
@@ -140,7 +157,7 @@ pdf_store_slots:
      addiu  $t9,$t9,1
 
     .balign 32
-.Lfinish:
+.Lfinish\@:
     move    $sp,$s4
     sw      $t0,PDF_COUNTS($s0)
     sw      $t1,PDF_COUNTS+4($s0)
@@ -168,7 +185,7 @@ pdf_store_slots:
     sync
     ori     $t0,$zero,1
     sw      $t0,PDF_DONE($s0)
-.Lrestore:
+.Lrestore\@:
     lw      $t0,48($sp)
     lw      $t1,52($sp)
     mtc0    $t0,$28
@@ -183,7 +200,22 @@ pdf_store_slots:
      addiu  $sp,$sp,64
 
     .balign 32
-pdf_runner_end:
+\name\()_runner_end:
+
+\name\()_final:
+    addiu   $t9,$t9,4
+\name\()_destination_count:
+    mfc0    $t5,$9
+    nop
+    nop
+    mfc0    $t6,$9
+    move    $t4,$t3
+    .word   0x08000000 | (((PDF_CODE+.Lfinish\@-\name\()_runner) >> 2) & 0x03ffffff)
+     mfc0   $t7,$9
+    .endm
+
+    pdf_program pdf
+    pdf_program pdf_gap, PDF_GAP_MAX
 
 pdf_first:
     .org pdf_first+24
@@ -192,17 +224,6 @@ pdf_first:
     .word   0x08000000 | ((PDF_FINAL >> 2) & 0x03ffffff)
      mfc0   $t3,$9
     .org pdf_first+64
-
-pdf_final:
-    addiu   $t9,$t9,4
-pdf_destination_count:
-    mfc0    $t5,$9
-    nop
-    nop
-    mfc0    $t6,$9
-    move    $t4,$t3
-    .word   0x08000000 | (((PDF_CODE+.Lfinish-pdf_runner) >> 2) & 0x03ffffff)
-     mfc0   $t7,$9
 
 pdf_posted_pair:
     sw      $t8,0($a1)

@@ -10,7 +10,11 @@ from struct import Struct
 ID = 2519
 HEADER = Struct(">29I")
 ROW = Struct(">37I")
+GAP_PCS = Struct(">2I")
+GAP_ROW = Struct(">38I")
 PAIR = ("warm", "cold", "warm_follower")
+STATES = ("hit", "dirty", "clean")
+GAPS = (0, 4, 8, 12, 16, 24, 32)
 U32 = 0xffffffff
 
 
@@ -24,23 +28,49 @@ def decode(raw):
     (magic, version, argument, count, expected, stride, flags, runner, slots, first, follower,
      destination, stamp, demand, victim, sink, prime_post, prime_first, prime_final, initial_ri,
      final_ri, control, hstart, vstart, hsync, vsync, leap, origin, ticks) = HEADER.unpack_from(raw)
-    if magic != 0x50444631 or version not in (1, 2) or stride != ROW.size:
+    if magic != 0x50444631 or version not in (1, 2, 3) or stride != (GAP_ROW if version == 3 else ROW).size:
         raise ValueError("Invalid PDF1 header")
-    phases = range(6) if argument and version == 2 else (0, 3)
+    phases = range(6) if argument and version >= 2 else (0, 3)
     leads = (384, 1024) if argument else (384,)
-    if argument not in (0, 1, 2) or expected != 2 * len(leads) * len(phases) * 24:
+    expected_legacy = 2 * len(leads) * len(phases) * 24 if argument in (0, 1, 2) else 0
+    offset = HEADER.size
+    pcs = dict(runner=runner, slots=slots, first=first, follower=follower, destination=destination, stamp=stamp)
+    expected_gap = 0
+    if version == 3:
+        if len(raw) < offset + GAP_PCS.size:
+            raise ValueError("Truncated PDF1 gap PCs")
+        gap_open, gap_slots = GAP_PCS.unpack_from(raw, offset)
+        pcs.update(gap_open=gap_open, gap_slots=gap_slots, gap_jump=gap_slots + 20,
+                   demand_sw=first + 4, redirect_count=follower + 4)
+        offset += GAP_PCS.size
+        if argument in (0, 3, 4):
+            expected_gap = 2 * len(leads) * 6 * len(STATES) * (1 + 2 * len(GAPS))
+    if argument not in ((0, 1, 2, 3, 4) if version == 3 else (0, 1, 2)) or expected != expected_legacy + expected_gap:
         raise ValueError("Invalid PDF1 selection")
-    if count > expected or len(raw) != HEADER.size + count * stride:
+    if count > expected or len(raw) != offset + count * stride:
         raise ValueError("Invalid PDF1 packet size")
     rows = []
     keys = set()
-    for words in ROW.iter_unpack(raw[HEADER.size:]):
-        (visit, lead, phase, pair, cold, dirty, posted, failed, cycles, ri_before, start,
-         *fields) = words
-        if (visit > 1 or lead not in leads or phase not in phases
-                or pair >= len(PAIR) or max(cold, dirty, posted) > 1):
+    row_format = GAP_ROW if version == 3 else ROW
+    for index, words in enumerate(row_format.iter_unpack(raw[offset:])):
+        (visit, lead, phase, pair, cold, state, posted, failed, cycles, ri_before, start,
+         *fields) = words[:37]
+        sweep = index >= expected_legacy
+        gap = words[37] if version == 3 else 0
+        if visit > 1 or lead not in leads:
             raise ValueError("Invalid PDF1 visit metadata")
-        key = visit, lead, phase, pair, cold, dirty, posted
+        if sweep:
+            if (phase >= 6 or pair != len(PAIR) or cold or state >= len(STATES) or posted > 2
+                    or gap not in GAPS or (not posted and gap)):
+                raise ValueError("Invalid PDF1 gap arm")
+            posts = posted
+            kind = "hot_gap"
+        else:
+            if phase not in phases or pair >= len(PAIR) or max(cold, state, posted) > 1 or gap:
+                raise ValueError("Invalid PDF1 original arm")
+            posts = 2 * posted
+            kind = PAIR[pair]
+        key = visit, lead, phase, pair, cold, state, posted, gap
         if key in keys:
             raise ValueError("Duplicate PDF1 visit")
         keys.add(key)
@@ -50,8 +80,8 @@ def decode(raw):
         marker, old_demand, old_victim, done = fields[22:]
         half = elapsed(*counts[:2]) - 1
         slot_count = elapsed(counts[2], slot)
-        rows.append(dict(visit=visit, lead=lead, phase=phase, pair=PAIR[pair], final_cold=bool(cold),
-                         dirty=bool(dirty), posted=2 * posted, flags=failed, cycles=cycles,
+        row = dict(visit=visit, lead=lead, phase=phase, pair=kind, final_cold=bool(cold),
+                         dirty=state == 1, cache_state=STATES[state], posted=posts, flags=failed, cycles=cycles,
                          origin=start, counts=counts, slot=slot, slot_count=slot_count,
                          slot_cpu=[2 * slot_count - half, 2 * slot_count + 1 - half],
                          destination_after_slot=elapsed(slot, counts[3]),
@@ -59,11 +89,14 @@ def decode(raw):
                          edge=[edge_lo, edge_hi], gate=gate,
                          opening=[elapsed(edge_hi, counts[2]), elapsed(edge_lo, counts[2])],
                          ri=[ri_before, ri_close], tags=[pre, post], primes=primers,
-                         marker=marker, backing=[old_demand, old_victim], done=done))
+                         marker=marker, backing=[old_demand, old_victim], done=done)
+        if sweep:
+            last = gap_slots + 4 - 4 * gap
+            row.update(gap=gap, store_pcs=list(range(last - 4 * (posts - 1), last + 1, 4)) if posts else [])
+        rows.append(row)
     return dict(sha256=sha256(raw).hexdigest(), version=version, argument=argument, complete=count, expected=expected,
                 flags=flags, origin=origin, ticks=ticks, ri=[initial_ri, final_ri],
-                pcs=dict(runner=runner, slots=slots, first=first, follower=follower,
-                         destination=destination, stamp=stamp),
+                pcs=pcs,
                 data=dict(demand=demand, victim=victim, sink=sink, primes=[prime_post, prime_first, prime_final]),
                 vi=dict(control=control, hstart=hstart, vstart=vstart, hsync=hsync, vsync=vsync, leap=leap),
                 rows=rows)
@@ -93,7 +126,7 @@ def compare(kind, stratum, rows):
 def contrasts(report):
     cohorts = {}
     for r in report["rows"]:
-        if r["flags"]:
+        if r["flags"] or r["pair"] == "hot_gap":
             continue
         cohort = cohorts.setdefault((r["visit"], r["lead"], r["phase"]), {})
         cohort[r["pair"], r["final_cold"], r["dirty"], r["posted"]] = r
@@ -119,6 +152,25 @@ def contrasts(report):
                 yield compare("dirty_destination", dict(base, pair=pair, posted=posted), [cohort[k] for k in keys])
 
 
+def gap_contrasts(report):
+    cohorts = {}
+    for r in report["rows"]:
+        if not r["flags"] and r["pair"] == "hot_gap":
+            cohort = cohorts.setdefault((r["visit"], r["lead"], r["phase"]), {})
+            cohort[r["posted"], r["gap"], r["cache_state"]] = r
+    for (visit, lead, phase), cohort in sorted(cohorts.items()):
+        for posts, gap in sorted({(posts, gap) for posts, gap, _ in cohort if posts}):
+            for control, target in (("hit", "clean"), ("hit", "dirty"), ("clean", "dirty")):
+                keys = [(0, 0, control), (posts, gap, control), (0, 0, target), (posts, gap, target)]
+                if all(k in cohort for k in keys):
+                    rows = [cohort[k] for k in keys]
+                    item = compare("posted_gap", dict(visit=visit, lead=lead, phase=phase, posts=posts,
+                                                     gap=gap, control=control, target=target), rows)
+                    item["store_pcs"] = rows[-1]["store_pcs"]
+                    yield item
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -126,7 +178,7 @@ def main():
     args = parser.parse_args()
     try:
         report = decode(args.packet.read_bytes())
-        report["contrasts"] = list(contrasts(report))
+        report["contrasts"] = list(contrasts(report)) + list(gap_contrasts(report))
         if args.check:
             check(report)
     except (OSError, ValueError) as error:
