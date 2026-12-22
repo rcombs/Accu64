@@ -1078,6 +1078,43 @@ python3 -B tools/check_vi_posted_train.py cold-a/mailbox.bin cold-b/mailbox.bin
 
 [Original-console and emulator qualification](qualification/timing-state.md#vwt1-vi-posted-write-train-across-one-cached-load)
 
+### Sparse VI store admission and ordered read drain
+
+**#2521 VSD1** and `RUN 2462 00000002` reuse the VWT1 image at
+the same scratch PCs. Store positions 0, 4, 8, 10, 12, 15 and 17
+appear in independent prefixes cut immediately after stores 5,
+6 and 7. A closing Count triplet in each image resolves CPU clocks
+at the cut. The NOP arms keep the first stamp and cut at the same
+PCs. Differences between successive VI-minus-NOP cuts give the
+extra CPU time exposed at stores 6 and 7.
+
+The intact 13-store path keeps the two cached sink stores. It runs
+register, hot LW and clean-miss feeds at gaps of 0, 1, 2 and 4
+clocks before the original ordered VI_CONTROL read sequence.
+A 64-clock gap supplies a drained reference. At each gap a separate
+image closes immediately before the read. The intact image retains
+the original single Count read there and uses a triplet at the return.
+Matching issue and intact apertures gives the issue time, read
+duration and total in CPU clocks. The packet also retains zero-gap
+NOP read controls for each feed.
+
+Both visits cover all six CPU phases, with the second reversing the
+measurement order. H_START stays closed, DMA and SI are idle, and
+Count is free running. The RI rising-edge bracket, valid cache tags,
+VI and MI state and backing guards qualify each pair. These intervals
+show CPU progress and return timing. VI service itself is empirical.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§9.3](https://hack64.net/docs/VR43XX.pdf#page=254) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
+
+The register NOP control has one 26-clock read in each three-phase
+cycle. It anchors the guest's phase bands when the raw Count epoch
+changes. The guest checks each prefix and its incremental excess,
+then the issue, read and total intervals of every matched pair.
+
+Use `RAW 2521`, or `RAW 2462` after parameter 2, and decode with
+`python3 -B tools/check_vi_sparse_drain.py CAPTURE`.
+
 ### Posting across idle RCP targets
 
 **#2468 MPT1** uses the VWT1 scratch entry with an independent
