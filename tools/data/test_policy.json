@@ -1571,6 +1571,16 @@
     {"id": 2633, "name": "rdp.combiner.combined-b", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2634, "name": "rdp.combiner.combined-c", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2635, "name": "rdp.combiner.combined-d", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2636, "name": "rdp.combiner.combined-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2636, "name": "rdp.combiner.combined-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2640, "name": "rdp.combiner.primitive-lod-rgb", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2641, "name": "rdp.combiner.primitive-lod-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2642, "name": "rdp.combiner.k4-low", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2643, "name": "rdp.combiner.k4-high", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2644, "name": "rdp.combiner.k5-low", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2645, "name": "rdp.combiner.k5-high", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2646, "name": "rdp.combiner.key-center", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2647, "name": "rdp.combiner.key-scale", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2648, "name": "rdp.combiner.key-width-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2649, "name": "rdp.combiner.key-halfway-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }

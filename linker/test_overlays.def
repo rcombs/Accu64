@@ -166,3 +166,4 @@ nested_exception accu_nested_exception_tests
 rdp_texture_coordinates accu_rdp_coordinate_tests
 rdp_texture_cycles accu_rdp_cycle_tests
 rdp_combiner_precision accu_rdp_precision_tests
+rdp_combiner_inputs accu_rdp_input_tests
