@@ -152,3 +152,4 @@ ri_refresh_gate accu_ri_refresh_gate_tests
 hit_writeback_jump accu_hit_writeback_jump_tests
 sp_row_cadence accu_sp_row_cadence_tests
 sp_row_cursor accu_sp_row_cursor_tests
+sp_register_reply accu_sp_register_reply_tests
