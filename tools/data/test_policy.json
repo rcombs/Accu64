@@ -1519,6 +1519,7 @@
     {"id": 2535, "name": "sp.dma-row-cursor-publication", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2536, "name": "rsp.dma.long-read-page-overlap (Count)", "flags": 1, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2537, "name": "sp.dma-row-observer-cadence (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2538, "name": "sp.dma-register-reply", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2538, "name": "sp.dma-register-reply", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2539, "name": "sp.imem-fetch-alignment (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }

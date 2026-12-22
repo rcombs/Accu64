@@ -102,14 +102,19 @@ static bool soc_drain(void)
     return true;
 }
 
-static void soc_restore(void)
+static void soc_restore_devices(uint32_t mask)
 {
     accu_probe_restore_sp_video();
     uint32_t command = 0;
     for (unsigned i = 0; i < 6; ++i)
-        command |= ((SOC_PACKET.saved_mask & (1u << i)) ? 2u : 1u) << (2 * i);
+        command |= ((mask & (1u << i)) ? 2u : 1u) << (2 * i);
     soc_mi[1] = command;
     sync_bus();
+}
+
+static void soc_restore(void)
+{
+    soc_restore_devices(SOC_PACKET.saved_mask);
 }
 
 static void soc_capture(struct accu_result *r)
@@ -458,3 +463,5 @@ ACCU_TEST_TABLE(accu_sp_row_observer_tests) = {
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2537),
     {0},
 };
+
+#include "sp_imem_fetch_alignment.inc"

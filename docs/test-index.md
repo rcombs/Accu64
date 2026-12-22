@@ -1653,5 +1653,6 @@ ID | Test | Run | Registration
 2534 | sp.dma-incoming-row-cadence | [`run`](../src/sp/sp_row_cadence.c#L381) | [`sp_row_cadence.c`](../src/sp/sp_row_cadence.c#L453)
 2535 | sp.dma-row-cursor-publication | [`run`](../src/sp/sp_row_cursor.c#L469) | [`sp_row_cursor.c`](../src/sp/sp_row_cursor.c#L536)
 2536 | rsp.dma.long-read-page-overlap (Count) | [`lrp_test`](../src/sp/sp_long_read.c#L291) | [`sp_long_read.c`](../src/sp/sp_long_read.c#L376)
-2537 | sp.dma-row-observer-cadence (Count) | [`soc_test`](../src/sp/sp_row_observer.c#L359) | [`sp_row_observer.c`](../src/sp/sp_row_observer.c#L457)
+2537 | sp.dma-row-observer-cadence (Count) | [`soc_test`](../src/sp/sp_row_observer.c#L364) | [`sp_row_observer.c`](../src/sp/sp_row_observer.c#L462)
 2538 | sp.dma-register-reply | [`run`](../src/sp/sp_register_reply.c#L403) | [`sp_register_reply.c`](../src/sp/sp_register_reply.c#L468)
+2539 | sp.imem-fetch-alignment (Count) | [`ifg_test`](../src/sp/sp_imem_fetch_alignment.inc#L305) | [`sp_imem_fetch_alignment.inc`](../src/sp/sp_imem_fetch_alignment.inc#L405)
