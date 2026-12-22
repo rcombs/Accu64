@@ -5768,6 +5768,61 @@ The ROMs, raw packets, native component receipts, and signed comparisons
 are in
 `Accu64Validation/runs/c46176cc61b51882228ceca3aec3c856748f5ea474988c8931cd261446e8dba0/`.
 
+## PDF1 warm-instruction posting gap
+
+Both independent direct NTSC SummerCart64 cold boots pass 1,080
+visits with six Count phases, two BANK ages and reciprocal order.
+Each supplies 1,008 matched signed comparisons. The early openings
+are +416…+453 Count from the measured BANK bracket and the late
+ones are +1,056…+1,093. All final triplets close by +1,150 Count
+from the respective bracket. The demand SW is at `0x801a041c`,
+the fixed jump is at `0x801a63d8` and the two timed return taps
+are at `0x801a0424` and `0x80220804`.
+
+The 636-visit Default row passes in 144.994 ms from USB dispatch to
+test end. It retains the original 96 visits and adds every gap at
+the early BANK age. The original full profiles each pass all 576
+visits. Host checks ran 194 tests with ten optional skips.
+
+| Extra NOPs after the final post | One SW, clean or dirty miss | Two SWs, clean or dirty miss |
+| ---: | ---: | ---: |
+| 0 | +5…+6 | +21 |
+| 4 | +1…+2 | +16…+18 |
+| 8 | 0 | +12…+14 |
+| 12 | 0 | +9 |
+| 16 | 0 | +4…+6 |
+| 24 | 0 | 0 |
+| 32 | 0 | 0 |
+
+The table subtracts the matched NOP arm in CPU clocks. All hit
+arms take 45 clocks, including the 32 added NOP slots. Both
+misses take 89–90 without posts. Clean and dirty timing agrees
+at every matched opening, so the post-related stall also occurs
+when allocating behind a clean victim. The entire excess is
+visible at the redirect-slot stamp, with one Count from there
+to the destination stamp in every visit. The individual RDRAM
+requests inside the allocation interval remain unresolved.
+
+The same-ROM Ares `f54299ae` and Mupen64Plus `f7dacae6`
+packets pass all functional guards and fail the physical timing
+verdict. Across clean and dirty misses, their gap-zero excess
+is 13–17 and 15–17 clocks for one post, and 29–32 and 30–32
+clocks for two. At gap 24 a pair still adds 5–8 and 6–8
+clocks respectively. Hardware has reached its measured plateau
+at that cut.
+
+The argument-3 ROM SHA-256 is
+`b5d45770aa988949f4460640b9dc4960c0e20bb3110d39010c8cd8e3e211ac65`.
+Argument 4 is
+`b14026fd5f8a84218c54157d7854e887048f9dfcd65c88a6f553853b5e0cd252`.
+The physical raw packets are
+`31c837c6caa47d0c2cfbc3af77c30387e67485b110b44a4d2f2c8ca4b25d62cb`
+and `a30397e528d6ad6be4655f5bcadd90e1e3eda61e0375e5b61231799a3af7f251`.
+The addressed request is
+`67610591fab0175d7bf3b13c5de9f668f1c7962d8f45a96b63727b990dd192ab`.
+The scoped ROMs, raw packets, decoder and native identities are in
+`Accu64Validation/runs/b5d45770aa988949f4460640b9dc4960c0e20bb3110d39010c8cd8e3e211ac65/`.
+
 ## UCP1 two uncached setup reads
 
 [UCP1 (#2520)](../cpu.md#two-uncached-setup-reads-before-one-cached-load)
