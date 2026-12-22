@@ -24,6 +24,9 @@ static void compare(struct semantic_log *l, unsigned arm, void *base, const uint
         semantic_check(l, arm, 16 + i, p[i], expected[i]);
 }
 
+/* Each partial load must preserve some bytes of the destination. Vary the offset
+ * and register aliasing to expose both the merge mask and which value supplied
+ * the effective address. */
 static void one(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -33,6 +36,7 @@ static void one(struct accu_result *r, unsigned row)
     unsigned n = row & 2 ? 8 : 4;
     bool store = row >= 4, right = row & 1;
     unsigned arm = 0;
+
     for (unsigned cached = 0; cached < 2; ++cached)
         for (unsigned seed = 0; seed < 2; ++seed)
             for (unsigned alias = 0; alias < 3; ++alias)
@@ -61,10 +65,13 @@ static void one(struct accu_result *r, unsigned row)
                     semantic_check(l, arm, 2, s.gpr[3], 0);
                     compare(l, arm, (void *)DATA, expected);
                 }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
 
+/* The two halves together reconstruct an unaligned access. Test them as a
+ * sequence so the second merge has to consume the first result. */
 static void pairs(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -101,6 +108,7 @@ static void pairs(struct accu_result *r, unsigned row)
                     semantic_check(l, arm, 1, s.gpr[2], store ? SEM_SENTINEL : value);
                     compare(l, arm, base, expected);
                 }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -175,6 +183,7 @@ static void faults(struct accu_result *r, unsigned row)
             compare(l, arm, base, expected);
         }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
 
@@ -185,6 +194,7 @@ WRAP(1) WRAP(2) WRAP(3) WRAP(4) WRAP(5) WRAP(6) WRAP(7) static void test8(struct
 {
     pairs(r, 8);
 }
+
 static void test9(struct accu_result *r) { pairs(r, 9); }
 static void test10(struct accu_result *r) { faults(r, 10); }
 static void test11(struct accu_result *r) { faults(r, 11); }
@@ -194,6 +204,7 @@ void accu_cpu_merge_emit(unsigned id, const struct accu_result *r, struct text_c
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name) {FIRST + n, "cpu.merge." name, test##n, .emit = accu_cpu_merge_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cpu_merge_tests) = {
     ROW(0, "lwl-offset-alias"),

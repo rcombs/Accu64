@@ -61,6 +61,7 @@ static void uwr_visit(const struct uwr_packet *p, struct uwr_row *r)
         r->errors |= BAD_APERTURE;
         return;
     }
+
     const uint32_t span = w->count[3] - w->count[2];
     const uint32_t opening = w->opening - w->count[2];
     const uint32_t age = w->count[2] - w->ri[1];
@@ -72,6 +73,7 @@ static void uwr_visit(const struct uwr_packet *p, struct uwr_row *r)
         w->target_mark != UWR_TARGET_MARK || w->destination != target || w->link != entry + UWR_DELAY + 4 ||
         w->inner != w->late || (r->arm == UWR_NOP ? w->inner != UWR_SEED : w->inner - w->count[2] > opening))
         r->errors |= BAD_VALUE;
+
     const uint32_t addresses[] = {UWR_SOURCE, UWR_TARGET, UWR_TARGET + ICF_LINE_BYTES};
     for (unsigned i = 0; i < 3; ++i)
         if (!tag(w->before[i], addresses[i]) || !tag(w->after[i], addresses[i]))
@@ -85,6 +87,9 @@ static bool uwr_matched(const struct uwr_row *a, const struct uwr_row *b)
            y->count[2] - y->ri[1] <= x->count[2] - x->ri[0];
 }
 
+/* The destination is warm. Use the matched paths to separate the redirect into
+ * cached code from the cost of fetching the uncached instructions leading up to
+ * it. */
 static void uwr_grade(struct accu_result *result, struct uwr_packet *p)
 {
     /* The warmed tail of gap zero costs three CPU clocks on both
@@ -100,6 +105,7 @@ static void uwr_grade(struct accu_result *result, struct uwr_packet *p)
         const struct uwr_row *const r = &p->rows[i];
         if (!r->alias)
             cached[r->visit][r->arm][r->phase] = r;
+
         if (!r->alias)
             accu_timing_check(result, (int32_t)r->cycles - r->phase, 14, 14);
         accu_timing_check(result, r->w.count[3] - r->w.opening, 2, 3);
@@ -110,6 +116,7 @@ static void uwr_grade(struct accu_result *result, struct uwr_packet *p)
     }
     for (unsigned i = 0; i < p->complete; ++i) {
         struct uwr_row *const r = &p->rows[i];
+
         if (!r->alias)
             continue;
         const struct uwr_row *const base = cached[r->visit][r->arm][r->phase];
@@ -141,6 +148,7 @@ static void uwr_capture(struct accu_result *result)
         if (!p->flags && p->complete == p->expected)
             uwr_grade(result, p);
     }
+
     accu_probe_capture(UWR_ID, p, offsetof(struct uwr_packet, rows) + p->complete * sizeof(struct uwr_row));
 }
 
@@ -160,6 +168,7 @@ static void uwr_test(struct accu_result *result)
     accu_after_cleanup(uwr_capture);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
+
     if (!accu_probe_quiet_ntsc_video()) {
         p->flags |= BAD_DEVICE;
         return;
@@ -171,6 +180,7 @@ static void uwr_test(struct accu_result *result)
     }
     accu_install_code((void *)UWR_RUNNER, uwr_runner, UWR_RUNNER_BYTES);
     accu_install_code((void *)UWR_TARGET, uwr_target, UWR_TARGET_BYTES);
+
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     uint32_t tag_lo, tag_hi;
@@ -202,6 +212,7 @@ static void uwr_test(struct accu_result *result)
         }
     }
     __asm__ volatile("mtc0 %0,$28; mtc0 %1,$29; nop; nop; nop" :: "r"(tag_lo), "r"(tag_hi) : "memory");
+
     C0_WRITE_STATUS(status);
     if (!uwr_backing(UWR_RUNNER, uwr_runner, UWR_RUNNER_BYTES) ||
         !uwr_backing(UWR_TARGET, uwr_target, UWR_TARGET_BYTES))

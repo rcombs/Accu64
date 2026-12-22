@@ -131,6 +131,7 @@ static uint32_t finish_sp(struct watch_trace *t, unsigned which)
             bad |= BAD_TARGET;
         gate[0] = 1;
         sync_sp();
+
         if (!halted_with_marker())
             bad |= BAD_RSP;
     }
@@ -141,6 +142,7 @@ static uint32_t finish_sp(struct watch_trace *t, unsigned which)
     if (!(t->sp_status & SP_STATUS_HALTED) ||
         ((t->sp_status ^ t->before) & SP_STATUS_BROKE))
         bad |= BAD_RSP;
+
     const bool ran = which == SP_DEFERRED || which == RSP_HALT;
     if (t->sp_marker != (ran ? RSP_MARK : 0) || (!ran && t->sp_pc != RSP_CODE))
         bad |= BAD_RSP;
@@ -195,6 +197,7 @@ static void finish_watch(void)
         bad |= BAD_HITS;
     if (want_trap) {
         const uint32_t cause = (WATCH_EXCEPTION << 2) | (which == SP_DELAY ? CAUSE_BD : 0);
+
         if ((t->cause & (CAUSE_EXCCODE | CAUSE_22 | CAUSE_BD)) != cause)
             bad |= BAD_CAUSE;
         if (t->epc != t->expected_epc)
@@ -205,6 +208,7 @@ static void finish_watch(void)
     }
     if (which >= CACHE_STORE && which <= SP_STORE && t->steps.read != t->before)
         bad |= BAD_ACCESS;
+
     if (which == SP_DEFERRED &&
         (!(t->steps.exl_status & EXL) || (t->steps.exl_cause & CAUSE_22) ||
          (t->steps.exl_device & SP_STATUS_HALTED) ||
@@ -215,6 +219,7 @@ static void finish_watch(void)
     t->failed = bad;
     data_cache_hit_writeback(t, sizeof *t);
     write_watch(entry_lo, entry_hi);
+
     if (caught.kind != ACCU_FAULT)
         accu_exact(result, bad, 0);
 }
@@ -236,6 +241,7 @@ static void watch_case(struct accu_result *r, unsigned which)
     }
     sr &= ~1u;
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr) : "memory");
+
     const bool use_sp = which >= SP_STORE;
     if (use_sp && ((*SP_STATUS & (SP_STATUS_HALTED | SP_STATUS_SSTEP | SP_STATUS_IO_BUSY)) !=
                     SP_STATUS_HALTED || *SP_DMA_BUSY || *SP_DMA_FULL || (*mi_pending & 1))) {
@@ -288,6 +294,7 @@ static void watch_case(struct accu_result *r, unsigned which)
         site = accu_watch_site_deferred;
     }
     t->request = physical((uintptr_t)target) | (which <= UNCACHED_LOAD ? WATCH_R : WATCH_W);
+
     if (which != RSP_HALT) {
         t->expected_epc = (uintptr_t)site;
         accu_expect_exception(WATCH_EXCEPTION);
@@ -300,6 +307,7 @@ static void watch_case(struct accu_result *r, unsigned which)
         t->steps.phase = 1;
         gate[0] = 1;
         sync_sp();
+
         if (halted_with_marker())
             t->steps.phase = 2;
     }
@@ -343,6 +351,7 @@ void accu_watch_emit(unsigned id, struct text_chunk *chunk, void (*emit)(struct 
         emit(chunk, "ACCU64/1 WATCHACCESS %u %u %08x %08x %08x %08x %08x %08x %08x\n",
              id, t->steps.phase, t->before, t->after, t->backing, t->steps.read,
              t->steps.exl_cause, t->steps.exl_status, t->steps.exl_device);
+
         if (i >= SP_STORE)
             emit(chunk, "ACCU64/1 WATCHSP %u %03x %08x %08x %02x\n",
                  id, t->sp_pc, t->sp_status, t->sp_marker, t->mi);

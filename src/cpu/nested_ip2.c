@@ -117,6 +117,9 @@ NBI_CODE static void install_observer(unsigned observer)
     }
 }
 
+/* An interrupt near nested branches can save the branch address in EPC. Interpret
+ * that address together with BD before attributing delivery to a particular
+ * instruction. */
 NBI_CODE static unsigned check(const struct row *row)
 {
     const struct nbi_live *const s = &row->stamp;
@@ -141,6 +144,7 @@ NBI_CODE static unsigned check(const struct row *row)
                         (mi_tap ? SP_IRQ : (unsigned)ip2 * IP2)))
             flags |= BAD_LEVEL;
     }
+
     if (row->observer == CAUSE && (s->fault[0].value & IP2) && !(s->fault[1].value & IP2))
         flags |= BAD_LEVEL;
     if ((s->seed_cause & 0x8000047cu) != (0x10u | ((unsigned)(held && ip2) * IP2)) ||
@@ -152,6 +156,7 @@ NBI_CODE static unsigned check(const struct row *row)
         (int32_t)(s->fault[0].vector - s->release.hi) < 0 ||
         (int32_t)(s->fault[1].vector - s->fault[0].hi) <= 0)
         flags |= BAD_WITNESS;
+
     if (!(row->final_mi & SP_IRQ) || row->final_pc != RSP_BREAK_PC + 4 ||
         (row->final_status & 0x0f) != 3)
         flags |= BAD_RSP;
@@ -209,6 +214,7 @@ NBI_CODE static void restore(void)
     report.mask_after = *mi_mask;
     set_status(report.status_before);
     report.status_after = C0_STATUS();
+
     if (report.status_after != report.status_before || report.epc_after != report.epc_before ||
         report.mask_after != report.mask_before ||
         memcmp(report.vector_before, report.vector_after, sizeof report.vector_before))
@@ -253,6 +259,7 @@ NBI_CODE static void test(struct accu_result *result)
     report.epc_before = read_epc();
     report.vector_before[0] = vector[0];
     report.vector_before[1] = vector[1];
+
     if (report.status_before & 0x40001eu) {
         publish(result);
         return;
@@ -263,6 +270,7 @@ NBI_CODE static void test(struct accu_result *result)
     set_mask(0);
     accu_on_cleanup(restore);
     accu_after_cleanup(publish);
+
     if (!accu_probe_quiet_ntsc_video() || 4 * (accu_nested_ip2_end - accu_nested_ip2_code) > NBI_CODE_BYTES)
         return;
     report.vi_control = vi[0];

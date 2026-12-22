@@ -12,15 +12,18 @@ static void mode(uint32_t *code, unsigned *n, uint32_t status, bool fr)
     code[(*n)++] = SEM_I(15, 0, 14, value >> 16);
     code[(*n)++] = SEM_I(13, 14, 14, value);
     code[(*n)++] = 0x408e6000;
+
     for (unsigned i = 0; i < 8; ++i)
         code[(*n)++] = 0;
 }
+
 static unsigned prepare(uint32_t *code, struct semantic_cpu *s)
 {
     *s = semantic_cpu_init();
     s->gpr[0] = (int32_t)(uintptr_t)memory;
     for (unsigned i = 0; i < 32; ++i)
         memory[i] = SEM_SENTINEL;
+
     unsigned n = 0;
     for (unsigned i = 0; i < 8; ++i) {
         semantic_li64(code, &n, 12, original[i]);
@@ -29,6 +32,10 @@ static unsigned prepare(uint32_t *code, struct semantic_cpu *s)
     }
     return n;
 }
+
+/* Switch back to FR=1 for the dump. Reading all eight physical registers in a
+ * single mode lets the model detect a write to the wrong half or a change to a
+ * neighboring register. */
 static void finish(struct semantic_log *l, unsigned arm, struct semantic_cpu *s, uint32_t *code,
                    unsigned n)
 {
@@ -39,16 +46,22 @@ static void finish(struct semantic_log *l, unsigned arm, struct semantic_cpu *s,
     semantic_frame(l, arm, s, 0, 0, SEM_CODE, false);
     for (unsigned i = 0; i < 8; ++i)
         semantic_check(l, arm, 16 + i, memory[i], expected[i]);
+
     for (unsigned i = 8; i < 32; ++i)
         if (i != 16)
             semantic_check(l, arm, 16 + i, memory[i], SEM_SENTINEL);
 }
+
 static void seeds(void)
 {
     for (unsigned i = 0; i < 8; ++i)
         original[i] =
             UINT64_C(0x1122334455667788) ^ ((uint64_t)(i + 1) * UINT64_C(0x1010010100111001));
 }
+
+/* Cross load and store width with FR mode, register number and word position.
+ * Model the register and memory changes separately. A symmetric routing error
+ * could cancel in a simple load followed by a store. */
 static void memory_modes(struct accu_result *r)
 {
     struct semantic_log *l = &logs[0];
@@ -90,9 +103,13 @@ static void memory_modes(struct accu_result *r)
                     semantic_check(l, arm, 48, memory[16], stored);
                     semantic_check(l, arm++, 49, s.fcsr, 0x1004);
                 }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
+/* Keep the source and destination patterns distinct so the converted value also
+ * reveals which physical half was read and which half was overwritten. */
 static void conversions(struct accu_result *r)
 {
     struct semantic_log *l = &logs[1];
@@ -136,15 +153,18 @@ static void conversions(struct accu_result *r)
                     }
             }
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
 static void upper_bits(struct accu_result *r)
 {
     struct semantic_log *l = &logs[2];
     semantic_reset(l, FIRST + 2);
     if (!semantic_cpu_begin(r))
         return;
+
     unsigned arm = 0;
     for (unsigned fr = 0; fr < 2; ++fr)
         for (unsigned fn = 0; fn < 8; ++fn)
@@ -179,9 +199,13 @@ static void upper_bits(struct accu_result *r)
                         finish(l, arm, &s, code, n);
                         semantic_check(l, arm++, 48, s.fcsr, 0);
                     }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
+/* A compare publishes its result in FCSR. Inspect the condition and exception
+ * state as well as the register dump to catch unintended writes to the operands. */
 static void comparisons(struct accu_result *r)
 {
     struct semantic_log *l = &logs[3];
@@ -212,15 +236,18 @@ static void comparisons(struct accu_result *r)
                             finish(l, arm, &s, code, n);
                             semantic_check(l, arm++, 48, s.fcsr, condition ? 0x800000 : 0);
                         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
 static void mixed(struct accu_result *r)
 {
     struct semantic_log *l = &logs[4];
     semantic_reset(l, FIRST + 4);
     if (!semantic_cpu_begin(r))
         return;
+
     unsigned arm = 0;
     for (unsigned first = 0; first < 2; ++first)
         for (unsigned wide = 0; wide < 2; ++wide) {
@@ -249,15 +276,18 @@ static void mixed(struct accu_result *r)
             finish(l, arm, &s, code, n);
             semantic_check(l, arm++, 48, s.fcsr, 0);
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
 void accu_cop1_modes_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                           accu_text_line emit)
 {
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name, fn)                                                                           \
     {FIRST + n, "cop1.modes." name, fn, .emit = accu_cop1_modes_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cop1_modes_tests) = {

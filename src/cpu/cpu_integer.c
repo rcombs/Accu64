@@ -11,6 +11,7 @@ static void check_words(struct accu_result *r, const uint32_t *actual,
             return;
         }
     }
+
     accu_exact(r, actual[0], expected[0]);
 }
 
@@ -94,6 +95,8 @@ static void tail_spill(struct accu_result *r)
     accu_exact(r, accu_integer_tail_spill(39), 42);
 }
 
+/* A return redirects execution away from the bytes following its delay slot. Vary
+ * the cache state there to see whether the unused path still costs a fetch. */
 static void cold_behind_return(struct accu_result *r)
 {
     accu_exact(r, accu_integer_cold_behind_return(0), 42);

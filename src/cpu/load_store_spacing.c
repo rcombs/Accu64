@@ -90,6 +90,7 @@ static void seed_backing(void)
         const unsigned start = record * LRS_RECORD_BYTES / sizeof *demand;
         for (unsigned word = 0; word < LRS_RECORD_BYTES / sizeof *demand; ++word)
             demand[start + word] = seed(record, word);
+
         for (unsigned word = 0; word < 4; ++word)
             alias[start + word] = ~seed(record, word);
     }
@@ -141,6 +142,7 @@ static unsigned inspect(struct row *r, unsigned count, uint32_t phase_origin)
             !tag_is(LIVE.pre[record][1], demand + 16, 0xc0) ||
             !tag_is(LIVE.post[record][1], demand + 16, 0xc0))
             flags |= BAD_TAG;
+
         const unsigned start = record * LRS_RECORD_BYTES / sizeof *backing;
         for (unsigned word = 0; word < LRS_RECORD_BYTES / sizeof *backing; ++word) {
             const uint32_t expected = word == 4 && r->op >= STORE ? LRS_STORE_WORD : seed(record, word);
@@ -161,6 +163,7 @@ static unsigned inspect(struct row *r, unsigned count, uint32_t phase_origin)
         if (!tag_is(LIVE.i_pre[i], address, 0x80) || !tag_is(LIVE.i_post[i], address, 0x80))
             flags |= BAD_TAG;
     }
+
     if (LIVE.demand_sum != sum ||
         LIVE.op_sum != count * (r->op == STORE_RELOAD ? LRS_STORE_WORD : LRS_RESIDENT) ||
         LIVE.prime != LRS_PRIME_WORD)
@@ -172,6 +175,7 @@ static unsigned inspect(struct row *r, unsigned count, uint32_t phase_origin)
         phase % 6 != r->phase ||
         LIVE.ordered - LIVE.stamp[5] > 64)
         flags |= BAD_CLOCK;
+
     if (!(LIVE.ri[0] & 0x20000u) || ((LIVE.ri[0] ^ LIVE.ri[1]) & ~0x10000u))
         flags |= BAD_DEVICE;
     if (!LIVE.anchored || LIVE.stamp[2] - LIVE.edge[1] < LRS_EDGE_AGE)
@@ -216,6 +220,7 @@ static struct band cold_clocks(const struct row *r)
     };
     if (r->window < TRAIN_TIGHT) {
         const int16_t extra = r->op != ALU && r->gap < 3 ? 3 - r->gap : 0;
+
         const int16_t clocks = 49 + extra + (r->op == STORE_RELOAD);
         return (struct band){clocks, clocks + 1};
     }
@@ -234,6 +239,7 @@ static struct band excess_clocks(const struct row *r)
     static const struct band with_reload[][2] = {
         {{65, 66}, {16, 18}}, {{111, 112}, {62, 63}},
     };
+
     if (r->window < TRAIN_TIGHT) {
         const int16_t clocks = r->gap < 3 ? 3 - r->gap : 0;
         return (struct band){clocks, clocks};
@@ -261,12 +267,16 @@ static bool cohort_matches(const struct row *a, const struct row *b,
         const uint32_t lo = r->stamp[2] - r->edge[1], hi = r->stamp[2] - r->edge[0];
         if (lo > latest)
             latest = lo;
+
         if (hi < earliest)
             earliest = hi;
     }
     return latest <= earliest;
 }
 
+/* Vary the distance from the returning load to the store. Compare excess clocks
+ * within a matched group so the cost of the intervening instructions is accounted
+ * for. */
 static void score_effect(struct accu_result *result, const struct row *cold, unsigned op,
                           struct band range)
 {
@@ -277,6 +287,7 @@ static void score_effect(struct accu_result *result, const struct row *cold, uns
         accu_exact(result, BAD_EDGE, 0);
         return;
     }
+
     const int32_t delta = (int32_t)cold->clocks - (int32_t)hot->clocks -
                           (int32_t)ref_cold->clocks + (int32_t)ref_hot->clocks;
     accu_timing_check(result, delta, range.min, range.max);
@@ -340,6 +351,7 @@ static void test(struct accu_result *result)
     PACKET.prime = LRS_DEMAND + LRS_PRIME;
     PACKET.scratch = LRS_LIVE;
     PACKET.cells = CELLS;
+
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
@@ -349,6 +361,7 @@ static void test(struct accu_result *result)
     PACKET.vi_h = vi[9];
     PACKET.vi_v = vi[10];
     PACKET.before = accu_refresh_devices_busy();
+
     if (!quiet || PACKET.vi_control || PACKET.vi_h || PACKET.vi_v != 0x03ff0000 || PACKET.before) {
         PACKET.flags = BAD_SETUP;
     } else {
@@ -401,6 +414,7 @@ static void test(struct accu_result *result)
             }
         }
         PACKET.after = accu_refresh_devices_busy();
+
         if (PACKET.after)
             PACKET.flags |= BAD_DEVICE;
     }

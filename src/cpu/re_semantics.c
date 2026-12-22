@@ -26,6 +26,9 @@ static struct semantic_cpu setup(unsigned mode, unsigned ux, unsigned re, unsign
     return s;
 }
 
+/* Make the byte lanes distinguishable. Reversing the address selection within a
+ * word and reversing the bytes of a returned value give different answers for
+ * narrow accesses. */
 static void fill(uint8_t *expected)
 {
     data_cache_hit_writeback_invalidate((void *)DATA, 64);
@@ -42,6 +45,8 @@ static void guards(struct semantic_log *l, unsigned arm, uint8_t *expected)
         semantic_check(l, arm, 32 + i, p[i], expected[i]);
 }
 
+/* Compare the completed access against the model for this privilege mode. The
+ * same RE bit need not select the same byte lanes in kernel and user code. */
 static void completed(struct semantic_log *l, unsigned arm, unsigned words, uint32_t status)
 {
     const volatile struct semantic_trap *t = semantic_cpu_trap();
@@ -63,6 +68,10 @@ static void test(struct accu_result *r, unsigned row)
         for (unsigned ux = 0; ux < 2; ++ux)
             for (unsigned re = 0; re < 2; ++re)
                 for (unsigned cached = 0; cached < 2; ++cached) {
+
+                    /* The expected effect of Status.RE depends on privilege. Only
+                     * the user case (mode 2) reverses the lanes. Exercise both
+                     * states of RE in the other modes as controls. */
                     bool reverse = re && mode == 2;
                     unsigned count = row == 0   ? 9
                                      : row == 1 ? 6
@@ -86,6 +95,10 @@ static void test(struct accu_result *r, unsigned row)
                         bool wide_only = n == 8 || (row == 0 && op == 5);
                         if (wide_only && mode && !ux)
                             continue;
+
+                        /* Ordinary accesses advance by the operand width to keep
+                         * them aligned. Left/right merges need every possible
+                         * byte offset within both doublewords. */
                         unsigned offsets = row <= 3 ? 16 : 1;
                         unsigned step = row <= 1 ? n : 1;
                         for (unsigned off = 0; off < offsets; off += step, ++arm) {
@@ -99,6 +112,11 @@ static void test(struct accu_result *r, unsigned row)
                             if (row == 0) {
                                 bool fp = op >= 7;
                                 code[0] = SEM_I(load_op[op], 8, fp ? 4 : 10, 0);
+
+                                /* Reverse the choice of lane within an eight-byte
+                                 * group. XOR by 7, 6, 4 or 0 for a byte,
+                                 * halfword, word or doubleword, then read that
+                                 * lane in big-endian order. */
                                 unsigned at = (16 + off) ^ (reverse ? 8 - n : 0);
                                 uint64_t value = semantic_read_be(expected + at, n);
                                 if (op == 0)
@@ -119,6 +137,11 @@ static void test(struct accu_result *r, unsigned row)
                                 semantic_cpu_run_mapped(&s, code, words, CODE);
                                 semantic_check(l, arm, 10, s.gpr[2], SEM_SENTINEL);
                             } else if (row <= 3) {
+
+                                /* Start with a sentinel in the register. A
+                                 * partial load must preserve its unselected
+                                 * bytes. A partial store instead preserves
+                                 * unselected bytes of the memory image. */
                                 bool store = row == 3;
                                 code[0] = SEM_I(merge_op[op + store * 4], 8, 10, 0);
                                 uint64_t result = SEM_SENTINEL;
@@ -131,6 +154,11 @@ static void test(struct accu_result *r, unsigned row)
                                 semantic_cpu_run_mapped(&s, code, words, CODE);
                                 semantic_check(l, arm, 10, s.gpr[2], result);
                             } else if (row == 4) {
+
+                                /* Use separate locations for the linked load and
+                                 * conditional store, 24 bytes apart. Check the
+                                 * loaded value and SC success independently, then
+                                 * check the store through the memory image. */
                                 code[0] = SEM_I(op ? 0x34 : 0x30, 8, 10, 0);
                                 code[1] = SEM_I(op ? 0x3c : 0x38, 8, 9, 24);
                                 code[2] = 0;
@@ -187,6 +215,7 @@ static void test(struct accu_result *r, unsigned row)
                     }
                 }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
 
@@ -200,6 +229,7 @@ WRAP(1) WRAP(2) WRAP(3) WRAP(4) WRAP(5)
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name) {FIRST + n, "cpu.reverse-endian." name, test##n, .emit = accu_re_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_re_semantic_tests) = {
     ROW(0, "load-privilege-matrix"),  ROW(1, "store-privilege-matrix"),

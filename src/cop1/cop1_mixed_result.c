@@ -153,6 +153,7 @@ static void install_pair(const struct vector *test, unsigned mode)
         }
         slots[mode == SPACED ? 2 : 1] = consumer;
     }
+
     uint32_t *const body = (void *)(CMR_CODE + CMR_BODY_OFF);
     volatile uint32_t *const out = UncachedAddr(body);
     for (unsigned i = 0; i < sizeof slots / sizeof *slots; ++i)
@@ -180,6 +181,7 @@ static uint32_t inspect(struct row *r, const struct vector *test)
     const uint64_t consumer = kind == USE_FS || kind == USE_FT ? test->output : POISON;
     const uint32_t integer = kind == BANK || kind == TO_GPR ? test->output : CMR_POISON_LO;
     const uint32_t branches = branch(test) ? r->repeats : 0;
+
     uint32_t error = 0;
     for (unsigned i = 0; i < CMR_I_LINES; ++i) {
         const uintptr_t address = CMR_CODE + CMR_FIRST_LINE + i * 32;
@@ -189,6 +191,7 @@ static uint32_t inspect(struct row *r, const struct vector *test)
     if (!tag_is(s->d_pre, CMR_LIVE + CMR_STORE, 0xc0) ||
         !tag_is(s->d_post, CMR_LIVE + CMR_STORE, 0xc0))
         error |= BAD_TAG;
+
     if (s->guard != GUARD || s->guard_after != ~GUARD || s->gpr != integer ||
         s->delay != branches || s->fall || s->fcsr != test->fcsr ||
         s->store != (kind == STORE ? test->output : POISON) ||
@@ -229,6 +232,7 @@ static void measure(struct row *r, unsigned visit, unsigned cell)
     r->visit = visit;
     r->repeats = density ? CMR_REPEATS : 1;
     r->clocks = r->pad = 0;
+
     const struct vector *const test = &vectors[r->test];
     if (cell % (HALVES * LENGTHS) == (visit ? HALVES * LENGTHS - 1 : 0))
         install_pair(test, r->mode);
@@ -244,6 +248,9 @@ static void measure(struct row *r, unsigned visit, unsigned cell)
     r->flags = inspect(r, test);
 }
 
+/* Vary where the consumer reads the result. Compare with the matched independent
+ * path to separate an operand interlock from the cost of issuing the
+ * instructions. */
 static void score(struct accu_result *result)
 {
     for (unsigned visit = 0; visit < VISITS; ++visit) {
@@ -287,6 +294,7 @@ static void test(struct accu_result *result)
     PACKET.code = CMR_CODE;
     PACKET.body = CMR_CODE + CMR_BODY_OFF;
     PACKET.scratch = CMR_LIVE;
+
     memcpy(PACKET.vectors, vectors, sizeof vectors);
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     __asm__ volatile("cfc1 %0,$31\n\tnop\n\tnop" : "=r"(PACKET.fcsr));
@@ -298,6 +306,7 @@ static void test(struct accu_result *result)
     PACKET.vi_h = vi[9];
     PACKET.vi_v = vi[10];
     PACKET.busy = accu_refresh_devices_busy();
+
     if (!quiet || PACKET.vi_control || PACKET.vi_h || PACKET.vi_v != 0x03ff0000 || PACKET.busy) {
         PACKET.flags = BAD_SETUP;
     } else {
@@ -310,6 +319,7 @@ static void test(struct accu_result *result)
             }
         }
     }
+
     accu_exact(result, PACKET.flags, 0);
     if (!PACKET.flags)
         score(result);

@@ -103,6 +103,9 @@ static void restore_conversion(void)
     __asm__ volatile("ctc1 %0,$31; nop; nop; nop" :: "r"(saved_fcsr) : "memory");
 }
 
+/* Drive conversion across the signed word limits. Check the integer bits and the
+ * floating-point exception state together, since an invalid conversion can return
+ * the same bits as a valid boundary value. */
 static void run_conversions(struct accu_result *result, unsigned index)
 {
     struct conversion_test *test = &tests[index];
@@ -124,6 +127,7 @@ static void run_conversions(struct accu_result *result, unsigned index)
         if (s->hits != c->traps ||
             (s->hits && (s->cause & 0x7c) != EXCEPTION_CODE_FLOATING_POINT << 2))
             s->failed |= BAD_TRAP;
+
         if ((s->hits ? s->trap_fcsr : s->readback.fcsr) != c->fcsr)
             s->failed |= BAD_FCSR;
         if (s->result != c->result)
@@ -133,6 +137,7 @@ static void run_conversions(struct accu_result *result, unsigned index)
         failed |= s->failed << (4 * i);
         ++test->completed;
     }
+
     accu_exact(result, failed, 0);
 }
 

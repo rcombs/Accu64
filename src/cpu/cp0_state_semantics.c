@@ -31,8 +31,10 @@ static void cleanup(void)
     CHECK(29, taghi, 0xfc04);
 #undef CHECK
     claimed = false;
+
     semantic_cpu_end();
 }
+
 static bool begin(struct accu_result *r)
 {
     if (!semantic_cpu_begin(r))
@@ -44,6 +46,10 @@ static bool begin(struct accu_result *r)
     accu_on_cleanup(cleanup);
     return true;
 }
+
+/* For each register, vary the bits presented to CP0 and compare the readback with
+ * the writable bits applied to the original value. Preserving a fixed bit and
+ * accepting a write of its old value look identical in isolation. */
 static void masks(struct accu_result *r)
 {
     struct semantic_log *l = &logs[0];
@@ -53,6 +59,7 @@ static void masks(struct accu_result *r)
     const unsigned regs[] = {15, 16, 17, 26, 27, 28, 29, 12};
     const uint64_t values[] = {0, UINT64_MAX, UINT64_C(0x0123456789abcdef),
                                UINT64_C(0xfedcba9876543210)};
+
     uint32_t prid;
     __asm__ volatile("mfc0 %0,$15" : "=r"(prid));
     unsigned arm = 0;
@@ -93,8 +100,10 @@ static void masks(struct accu_result *r)
             semantic_check(l, arm++, 9, s.gpr[3], (uint64_t)(int64_t)(int32_t)expected);
         }
     cleanup();
+
     semantic_finish(r, l);
 }
+
 static void return_widths(struct accu_result *r)
 {
     struct semantic_log *l = &logs[1];
@@ -102,6 +111,7 @@ static void return_widths(struct accu_result *r)
     if (!begin(r))
         return;
     const unsigned regs[] = {14, 30, 17};
+
     const uint64_t values[] = {0, UINT64_MAX, UINT64_C(0x0123456789abcdef),
                                UINT64_C(0xffffffff87654321)};
     unsigned arm = 0;
@@ -131,8 +141,14 @@ static void return_widths(struct accu_result *r)
             semantic_check(l, arm++, 9, s.gpr[3], (uint64_t)(int64_t)(int32_t)values[i]);
         }
     cleanup();
+
     semantic_finish(r, l);
 }
+
+/* An unused CP0 register lets us observe what last drove the bus. Write a pattern
+ * to the unused number, then either do unrelated integer work or write its
+ * complement to LLAddr. Vary the number of intervening NOPs before reading the
+ * unused number back. */
 static void unused_bus(struct accu_result *r)
 {
     struct semantic_log *l = &logs[2];
@@ -142,6 +158,7 @@ static void unused_bus(struct accu_result *r)
     const unsigned regs[] = {7, 21, 22, 23, 24, 25, 31};
     const uint64_t values[] = {UINT64_C(0x0123456789abcdef), UINT64_C(0xfedcba9876543210), 0,
                                UINT64_MAX};
+
     unsigned arm = 0;
     for (unsigned k = 0; k < 7; ++k)
         for (unsigned i = 0; i < 4; ++i)
@@ -170,6 +187,10 @@ static void unused_bus(struct accu_result *r)
                         code[n++] = 0;
                         semantic_cpu_run(&s, code, n);
                         semantic_frame(l, arm, &s, 0, 0, SEM_CODE, false);
+
+                        /* Both writes to LLAddr should replace the pattern. Apply
+                         * sign extension according to the width of the final
+                         * read. */
                         uint64_t value = driver ? ~values[i] : values[i];
                         if (!wide)
                             value = (int64_t)(int32_t)value;
@@ -178,10 +199,12 @@ static void unused_bus(struct accu_result *r)
     cleanup();
     semantic_finish(r, l);
 }
+
 static void counter(struct accu_result *r)
 {
     struct semantic_log *l = &logs[3];
     semantic_reset(l, FIRST + 3);
+
     if (!begin(r))
         return;
     ACCU_SCRATCH_CHECK(semantic_count_code, CP0_COUNT_CODE_BYTES, 32);
@@ -191,6 +214,7 @@ static void counter(struct accu_result *r)
     struct cp0_count_sample *sample = (void *)ACCU_SCRATCH(semantic_count_sample);
     accu_install_code(entry, accu_cp0_count_program, CP0_COUNT_CODE_BYTES);
     const uint32_t values[] = {0, 100, 0x1234, 0x80000000u, 0xfffffffcu, 0xffffffffu};
+
     for (unsigned arm = 0; arm < 6; ++arm) {
         ((void (*)(struct cp0_count_sample *, uint32_t, void *))entry)(sample, values[arm], entry);
         for (unsigned i = 0; i < 4; ++i)
@@ -212,12 +236,17 @@ static void count_phase_control(struct accu_result *r)
     ACCU_SCRATCH_BEFORE(semantic_phase_code, probe_packet);
     _Static_assert(sizeof(struct phase_control_packet) <= ACCU_probe_packet_BYTES,
                    "Count phase packet fits the capture buffer");
+
     struct phase_control_packet *const packet = (void *)ACCU_SCRATCH(probe_packet);
     void *const entry = ACCU_SCRATCH(semantic_phase_code);
 
     accu_install_code(entry, accu_cp0_phase_program, CP0_PHASE_CODE_BYTES);
     *packet = (struct phase_control_packet){.magic = 0x43504331, .expected = CP0_PHASE_SPAN};
     const uint32_t status = C0_STATUS();
+
+    /* When testing Count phase, run all entry offsets with interrupts disabled.
+     * Defer grading until after restoring Status so the checks themselves stay
+     * out of the measurement. */
     C0_WRITE_STATUS(status & ~1u);
     for (unsigned phase = 0; phase < COUNT_PHASES; ++phase) {
         ((void (*)(struct cp0_phase_sample *, unsigned, void *, unsigned))entry)
@@ -235,6 +264,7 @@ static void count_phase_control(struct accu_result *r)
             continue;
         }
         packet->cycles[phase] = cycles;
+
         const unsigned half = stamp[1] - stamp[0] - 1;
         const uint32_t shifts[] = {0, UINT32_MAX - 3 - sample->origin, UINT32_MAX - 3 - stamp[2]};
         /* Translate the hardware stamps so the same measured interval also
@@ -252,6 +282,7 @@ static void count_phase_control(struct accu_result *r)
                 packet->errors |= 1u << phase;
         }
     }
+
     data_cache_hit_writeback(packet, sizeof *packet);
     accu_probe_capture(COUNT_PHASE_ID, packet, sizeof *packet);
     accu_exact(r, packet->errors, 0);
@@ -259,12 +290,14 @@ static void count_phase_control(struct accu_result *r)
         for (unsigned phase = 0; phase < COUNT_PHASES; ++phase)
             accu_timing_check(r, packet->cycles[phase], CP0_PHASE_SPAN, CP0_PHASE_SPAN);
 }
+
 void accu_cp0_state_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                          accu_text_line emit)
 {
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name, fn)                                                                           \
     {FIRST + n, "cp0.state." name, fn, .emit = accu_cp0_state_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cp0_state_tests) = {ROW(0, "non-tlb-write-masks", masks),

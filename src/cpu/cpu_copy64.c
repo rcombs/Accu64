@@ -89,6 +89,7 @@ static bool video_setup(unsigned context, uint32_t origin)
     for (unsigned i = 1; i < VI_REGS; ++i)
         if (i != CURRENT)
             vi[i] = mode[i];
+
     if (context == VISIBLE)
         return accu_vi_start_scanout(mode[CONTROL], mode[H_START], mode[V_START]);
     /* Cross one whole field with an empty vertical fetch window first. */
@@ -117,6 +118,7 @@ static void warm(unsigned count)
         src_ram[i] = word(i);
         dst_ram[i] = sentinel;
     }
+
     for (unsigned i = WORDS; i < WORDS + GUARDS; ++i)
         src_ram[i] = dst_ram[i] = guard;
     dma_barrier();
@@ -127,6 +129,9 @@ static void warm(unsigned count)
     }
 }
 
+/* A timing result is meaningful only for a complete copy. Compare the destination
+ * with the pattern for each word so duplicated or reordered doublewords are
+ * visible. */
 static void readback(struct sample *s, unsigned count, unsigned destination)
 {
     const volatile uint64_t *const src_ram = UncachedAddr(source);
@@ -137,6 +142,7 @@ static void readback(struct sample *s, unsigned count, unsigned destination)
             s->cached_bad += dst[i] != (i < count ? word(i) : sentinel);
             s->early_bad += dst_ram[i] != sentinel;
         }
+
         data_cache_hit_writeback_invalidate(target - GUARDS, CACHE_EXTENT);
     }
     for (unsigned i = 0; i < WORDS; ++i) {
@@ -146,6 +152,7 @@ static void readback(struct sample *s, unsigned count, unsigned destination)
     }
     for (int i = -GUARDS; i < 0; ++i)
         s->guard_bad += (src_ram[i] != guard) + (dst_ram[i] != guard);
+
     for (unsigned i = WORDS; i < WORDS + GUARDS; ++i)
         s->guard_bad += (src_ram[i] != guard) + (dst_ram[i] != guard);
     if (destination == UNCACHED)
@@ -156,6 +163,7 @@ static void readback(struct sample *s, unsigned count, unsigned destination)
         s->failed |= BACKING;
     if (s->source_bad)
         s->failed |= SOURCE;
+
     if (s->guard_bad)
         s->failed |= GUARD;
 }
@@ -169,6 +177,7 @@ static uint32_t take_sample(struct sample *out, unsigned context, unsigned count
     sample.control = vi[CONTROL];
     sample.h_start = vi[H_START];
     sample.v_start = vi[V_START];
+
     if (context == VISIBLE && (!wait_line(BEAM - 4) || !wait_line(BEAM - 2))) {
         sample.failed = BEAM_PHASE;
         *out = sample;
@@ -193,6 +202,7 @@ static uint32_t take_sample(struct sample *out, unsigned context, unsigned count
         sample.failed |= BAD_OPENING;
     if ((count && !loop) || loop > sync || sync > read || read >= COPY_DEADLINE)
         sample.failed |= TIMEOUT;
+
     const uint64_t expected = !count ? guard : destination == CACHED ? sentinel : word(count - 1);
     if (((uint64_t)t->last_hi << 32 | t->last_lo) != expected)
         sample.failed |= LAST_READ;
@@ -202,6 +212,7 @@ static uint32_t take_sample(struct sample *out, unsigned context, unsigned count
         (sample.beam_after & 0x3feu) < BEAM ||
         (sample.beam_after & 0x3feu) > 0x1fe)
         sample.failed |= BEAM_PHASE;
+
     if (count)
         readback(&sample, count, destination);
     *out = sample;
@@ -246,6 +257,7 @@ static uint32_t measure_copies(void)
                 }
             }
         }
+
         if (failed)
             continue;
         /* Eight additional copies must have the right cost on each
@@ -303,6 +315,7 @@ __attribute__((cold)) void accu_cpu_copy64_case(struct accu_result *r)
         .sp = *sp_status, .dp = dpc[DPC_STATUS],
         .ai_len = ai[1], .ai_status = ai[3], .pi_status = pi[4], .si_status = si[6],
     };
+
     if ((trace->sp & 0xd) != 1 || (trace->dp & DPC_BUSY) || trace->ai_len ||
         (trace->ai_status & 0x80000000u) || (trace->pi_status & 3) || (trace->si_status & 3)) {
         accu_skip(r, 3);
@@ -313,6 +326,7 @@ __attribute__((cold)) void accu_cpu_copy64_case(struct accu_result *r)
         accu_skip(r, 4);
         return;
     }
+
     for (unsigned i = 0; i < VI_REGS; ++i)
         trace->saved_vi[i] = vi[i];
     accu_on_cleanup(restore);
@@ -361,6 +375,7 @@ __attribute__((cold)) static void emit_delta(struct text_chunk *chunk, line_emit
     const struct clock_sample *ta = &a->clock, *tb = &b->clock;
     const int32_t loop = (int32_t)(ta->loop - ta->start) - (int32_t)(tb->loop - tb->start);
     const int32_t sync = (int32_t)(ta->sync - ta->loop) - (int32_t)(tb->sync - tb->loop);
+
     const int32_t read = (int32_t)(ta->read - ta->sync) - (int32_t)(tb->read - tb->sync);
     emit(chunk, "ACCU64/1 LDSDDELTA %u %s %u %u %+" PRId32 " %+" PRId32 " %+" PRId32
          " %+" PRId32 " %+" PRId32 "\n", rep, kind, first, second, loop, sync, read,
@@ -388,6 +403,7 @@ __attribute__((cold)) void accu_cpu_copy64_emit(unsigned id, struct text_chunk *
                 emit_delta(chunk, emit, r, "count", c, a,
                            &trace->copies[r][c][1][a], &trace->copies[r][c][0][a]);
         }
+
         for (unsigned n = 0; n < COPY_COUNTS; ++n)
             for (unsigned a = 0; a < DESTINATIONS; ++a)
                 emit_delta(chunk, emit, r, "video", doublewords[n], a,

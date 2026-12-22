@@ -127,6 +127,7 @@ static bool sample_cache(struct accu_result *r, enum cache_op op,
     __asm__ volatile("sync" ::: "memory");
     if (!accu_refresh_quiet_pause(r))
         return false;
+
     uint32_t elapsed = cache_probes[op](target, state | (3u << 8), readback, STORE_WORD);
     if (!accu_refresh_resume(r))
         return false;
@@ -150,6 +151,7 @@ static bool sample_cache(struct accu_result *r, enum cache_op op,
     if (store)
         expected = op == SWC1 ? (uint64_t)(int64_t)(int32_t)STORE_WORD : STORE_WORD;
     uint64_t actual = readback->operand;
+
     if (!check_word(r, (uint32_t)actual, (uint32_t)expected) ||
         !check_word(r, actual >> 32, expected >> 32))
         return false;
@@ -197,6 +199,7 @@ static void cache_timing(struct accu_result *r, struct cache_arm test,
         if (control && (i & 1) &&
             !sample_cache(r, control->op, control->state, &baseline[i]))
             return;
+
         if (!sample_cache(r, test.op, test.state, &measured[i]))
             return;
         if (control && !(i & 1) &&
@@ -254,6 +257,8 @@ static const struct issue_case issue_cases[] = {
     [SQRT_ROTATE] = {accu_cop1_sqrt_rotate, SQRT_INPUTS,    0x3fc00000, 0x3fc00000, 0x3fc00000},
 };
 
+/* Check the result left by the instruction train as well as its duration. A
+ * missing operation can otherwise look like better throughput. */
 static bool sample_issue(struct accu_result *r, enum issue_arm arm, uint32_t *count)
 {
     const struct issue_case *test = &issue_cases[arm];
@@ -279,6 +284,7 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
             return;
         if (!sample_issue(r, test, &measured[i]))
             return;
+
         if (control >= 0 && !(i & 1) && !sample_issue(r, control, &baseline[i]))
             return;
     }
@@ -300,6 +306,7 @@ static void issue_timing(struct accu_result *r, enum issue_arm test,
         const struct cache_arm control = {base_op, base_state}; \
         cache_timing(r, (struct cache_arm){op, state}, &control, lo, hi); \
     }
+
 #define ISSUE(id, name, arm, control, lo, hi) \
     static void cop1_##id(struct accu_result *r) \
     { \

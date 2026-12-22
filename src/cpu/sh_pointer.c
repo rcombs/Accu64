@@ -150,6 +150,7 @@ static void prepare(unsigned state)
         demand[word] = seed(false, word);
         alias[word] = seed(true, word);
     }
+
     for (unsigned i = 0; i < SHP_NODES; ++i) {
         list[i].next = (uintptr_t)&records[i + 1];
         list[i].destination = (uintptr_t)(target + 4 * i);
@@ -160,6 +161,7 @@ static void prepare(unsigned state)
     for (unsigned i = 0; i < SHP_NODES; ++i) {
         if (state != COLD_SOURCE)
             (void)((volatile struct shp_record *)records)[i].next;
+
         if (state == WARM || state == COLD_SOURCE)
             (void)((volatile uint32_t *)target)[4 * i];
         if (state == DIRTY_ALIAS)
@@ -199,6 +201,7 @@ static void check_payload(volatile struct shp_row *row)
     const uint32_t source_pre = state == COLD_SOURCE ? 0 : SHP_PREP_PHYS;
     const uint32_t dest_pre = state == DIRTY_ALIAS ? SHP_VICTIM_PHYS : state == COLD ? 0 : SHP_TARGET_PHYS;
     unsigned tag_errors = 0, data_errors = 0;
+
     uint32_t expected_xor = 0;
     for (unsigned i = 0; i < SHP_NODES; ++i) {
         const bool touched = i < nodes;
@@ -210,6 +213,7 @@ static void check_payload(volatile struct shp_row *row)
         data_errors += list[i].destination != (uintptr_t)(target + 4 * i);
         data_errors += list[i].guard[0] != seed(false, 2 * i + 0x100);
         data_errors += list[i].guard[1] != seed(false, 2 * i + 0x101);
+
         if (touched && shape == LOAD)
             expected_xor ^= seed(false, 4 * i);
     }
@@ -231,6 +235,7 @@ static void check_payload(volatile struct shp_row *row)
     fence();
     row->target_settled = demand[0];
     row->victim_settled = alias[3];
+
     for (int word = -4; word < 4 * SHP_NODES + 4; ++word) {
         const bool dirty = state == DIRTY_ALIAS && word >= 0 && word < 4 * SHP_NODES && word % 4 == 3;
         const bool touched = word >= 0 && word < 4 * (int)nodes;
@@ -241,6 +246,7 @@ static void check_payload(volatile struct shp_row *row)
     row->data_errors = data_errors;
     if (tag_errors)
         row->flags |= BAD_TAG;
+
     if (data_errors)
         row->flags |= BAD_DATA;
 }
@@ -257,6 +263,7 @@ static void measure(volatile struct shp_row *row, uint32_t *code)
         row->flags = BAD_DEVICE;
         return;
     }
+
     if (((shp_worker)code)(records, target, row->nodes, &row->sample)) {
         row->flags = BAD_BEAM;
         return;
@@ -269,6 +276,7 @@ static void measure(volatile struct shp_row *row, uint32_t *code)
         row->before.end != row->after.end || row->before.current != row->after.current ||
         ((row->ri_before ^ row->ri_after) & ~0x10000u))
         row->flags |= BAD_DEVICE;
+
     const volatile struct shp_sample *const s = &row->sample;
     if (row->h_before != (row->visible ? H_OPEN : 0) || row->h_after != row->h_before ||
         row->v_before != (row->visible ? V_OPEN : V_EMPTY) || row->v_after != row->v_before ||
@@ -306,6 +314,8 @@ static const uint16_t empty_lw_sh[STATES][LENGTHS][2][2] = {
     },
 };
 
+/* The halfword store updates only part of the line. Use the following pointer
+ * access to expose the allocation left by that store. */
 static void score_visit(struct accu_result *result, volatile struct shp_packet *packet,
                         const volatile struct shp_row *const rows, bool full)
 {
@@ -359,6 +369,7 @@ static void score_visit(struct accu_result *result, volatile struct shp_packet *
             }
         }
     }
+
     if (!apertures_overlap(by_cell[PRIMARY], by_cell[PRIMARY + 1]))
         packet->flags |= BAD_PAIR;
     const int32_t spaced = 2 + SHP_LOOP_SLOTS * SHP_NODES;
@@ -377,6 +388,7 @@ static void score(struct accu_result *result, volatile struct shp_packet *packet
     for (unsigned mode = 0; mode < MODES; ++mode)
         for (unsigned visit = 0; visit < VISITS; ++visit)
             score_visit(result, packet, &packet->row[row_index(mode, visit, cells, 0)], full);
+
     if (packet->flags)
         accu_exact(result, packet->flags, 0);
 }
@@ -399,6 +411,7 @@ static void test(struct accu_result *result)
     if (!accu_probe_claim_ai_video(result))
         return;
     const uint32_t start = TICKS_READ();
+
     const bool full = accu_test_argument() == FULL_PROFILE;
     const unsigned cells = full ? CELLS : sizeof compact_cells;
     const unsigned stride = full ? FULL_STEP : COMPACT_STEP;
@@ -418,6 +431,7 @@ static void test(struct accu_result *result)
     packet->code = (uintptr_t)code;
     packet->body = (uintptr_t)code + SHP_BODY_OFFSET;
     packet->delay = SHP_AGE;
+
     if (!drain_empty_ai()) {
         packet->flags = BAD_DEVICE;
         goto done;
@@ -431,6 +445,7 @@ static void test(struct accu_result *result)
         goto done;
     }
     accu_install_code(code, sh_pointer_image, SHP_CODE_BYTES);
+
     for (unsigned visible = 0; visible < MODES; ++visible) {
         for (unsigned visit = 0; visit < VISITS; ++visit) {
             if (!wait_line(522)) {
@@ -457,6 +472,7 @@ static void test(struct accu_result *result)
             }
         }
     }
+
     if (packet->screen_hash != screen_witness())
         packet->flags |= BAD_DATA;
 done:

@@ -18,6 +18,7 @@ static struct entry read_regs(void)
                      : "=r"(e.hi), "=r"(e.lo0), "=r"(e.lo1), "=r"(e.mask), "=r"(e.index));
     return e;
 }
+
 static void regs(struct entry e)
 {
     __asm__ volatile("dmtc0 %0,$10; nop; nop; nop; mtc0 %1,$2; nop; nop; nop; mtc0 %2,$3; nop; "
@@ -25,11 +26,13 @@ static void regs(struct entry e)
                      "r"(e.lo0), "r"(e.lo1), "r"(e.mask), "r"(e.index)
                      : "memory");
 }
+
 static void write_entry(struct entry e)
 {
     regs(e);
     __asm__ volatile("tlbwi; nop; nop; nop" ::: "memory");
 }
+
 static void cleanup(void)
 {
     if (borrowed) {
@@ -46,8 +49,10 @@ static void cleanup(void)
         regs(caller);
         borrowed = false;
     }
+
     semantic_cpu_end();
 }
+
 static bool begin(struct accu_result *r)
 {
     if (!semantic_cpu_begin(r))
@@ -67,6 +72,7 @@ static bool begin(struct accu_result *r)
         write_entry((struct entry){.hi = 0x40000000u + i * 0x2000, .index = i});
     return true;
 }
+
 static struct semantic_cpu init(uint64_t address)
 {
     struct semantic_cpu s = {.status = (C0_STATUS() | SEM_FR | 0x20000000u) & ~0x87u};
@@ -75,10 +81,12 @@ static struct semantic_cpu init(uint64_t address)
     s.fp[2] = SEM_SENTINEL;
     return s;
 }
+
 static void check_fault(struct semantic_log *l, unsigned arm, struct semantic_cpu *s, unsigned code,
                         uint64_t address, uint32_t epc, bool bd, unsigned vector)
 {
     const volatile struct semantic_trap *t = semantic_cpu_trap();
+
     unsigned before = l->failures;
     semantic_check(l, arm, 0, t->hits, code != 0);
     semantic_check(l, arm, 1, s->normal, 1);
@@ -91,6 +99,7 @@ static void check_fault(struct semantic_log *l, unsigned arm, struct semantic_cp
         semantic_check(l, arm, 7, t->context & 0x7fffff, (address >> 9) & 0x7ffff0);
         uint64_t xc = ((address >> 9) & UINT64_C(0x7ffffff0)) | ((address >> 62) << 31);
         semantic_check(l, arm, 8, t->xcontext & UINT64_C(0x1ffffffff), xc);
+
         if (code <= 3)
             semantic_check(l, arm, 9, t->entryhi & UINT64_C(0xc00000ffffffe000),
                            address & UINT64_C(0xc00000ffffffe000));
@@ -112,6 +121,7 @@ static void masks(struct accu_result *r)
     const uint32_t values[] = {0, UINT32_MAX, 0xfedcba97, 0x12345678};
     for (unsigned i = 0; i < 4; ++i) {
         uint32_t v = values[i];
+
         struct entry e = {.hi = (uint64_t)v << 32 | v, .lo0 = v, .lo1 = v, .mask = v, .index = v};
         regs(e);
         struct entry a = read_regs();
@@ -142,6 +152,7 @@ static void masks(struct accu_result *r)
                            base & ~UINT64_C(0x1ffffffff));
         }
     cleanup();
+
     semantic_finish(r, l);
 }
 
@@ -155,6 +166,7 @@ static void matching(struct accu_result *r)
                       *b = (void *)(ACCU_SCRATCH_BASE + 0x7000);
     *a = 0x12345678;
     *b = 0x76543210;
+
     data_cache_hit_writeback_invalidate((void *)a, 16);
     data_cache_hit_writeback_invalidate((void *)b, 16);
     unsigned arm = 0;
@@ -200,6 +212,7 @@ static void matching(struct accu_result *r)
                     }
                 }
     cleanup();
+
     semantic_finish(r, l);
 }
 
@@ -233,6 +246,7 @@ static void permissions(struct accu_result *r)
                                    !store && !exception ? 0x12345678 : 0x2468ace0);
                 }
     cleanup();
+
     semantic_finish(r, l);
 }
 
@@ -259,6 +273,7 @@ static void page_bounds(struct accu_result *r)
             semantic_check(l, arm, 10, s.gpr[2], SEM_SENTINEL);
         }
     cleanup();
+
     semantic_finish(r, l);
 }
 
@@ -282,6 +297,7 @@ static void cop1_fault(struct accu_result *r)
                 semantic_check(l, arm, 10, s.fp[2], SEM_SENTINEL);
             }
     cleanup();
+
     semantic_finish(r, l);
 }
 
@@ -303,6 +319,7 @@ static void fetch_fault(struct accu_result *r)
                            .index = SLOT,
                            .lo0 = slot ? ((PhysicalAddr(physical) & ~0xfffu) >> 6) | 0x1e : 0});
         regs((struct entry){.hi = VA, .index = SLOT});
+
         struct semantic_cpu s = init(slot ? VA + 0xffc : VA);
         uint32_t code[] = {SEM_R(8, 0, 0, 0, 8), 0};
         semantic_cpu_run(&s, code, 2);
@@ -322,6 +339,7 @@ static void address64(struct accu_result *r)
     volatile uint32_t *p = (void *)(ACCU_SCRATCH_BASE + 0x6000);
     *p = 0x12345678;
     data_cache_hit_writeback_invalidate((void *)p, 16);
+
     const uint64_t bases[] = {UINT64_C(0x9000000000000000), UINT64_C(0x9800000000000000),
                               UINT64_C(0x0000000204000000), UINT64_C(0x4000000204000000),
                               UINT64_C(0xc000000204000000)};
@@ -332,6 +350,7 @@ static void address64(struct accu_result *r)
                 (struct entry){.hi = address, .lo0 = (PhysicalAddr(p) >> 6) | 0x16, .index = SLOT});
         struct semantic_cpu s = init(address);
         s.status |= 0x80;
+
         uint32_t code[] = {SEM_I(0x23, 8, 10, 0), 0};
         semantic_cpu_run(&s, code, 2);
         check_fault(l, i, &s, 0, address, 0, false, 0);
@@ -368,10 +387,12 @@ static void readback(struct accu_result *r)
     cleanup();
     semantic_finish(r, l);
 }
+
 static void wide_faults(struct accu_result *r)
 {
     struct semantic_log *l = &logs[8];
     semantic_reset(l, FIRST + 8);
+
     if (!begin(r))
         return;
     const uint64_t addresses[] = {UINT64_C(0x0000000204000000), UINT64_C(0x4000000204000000),
@@ -394,9 +415,12 @@ static void wide_faults(struct accu_result *r)
                 semantic_check(l, arm, 10, s.gpr[2], SEM_SENTINEL);
             }
     cleanup();
+
     semantic_finish(r, l);
 }
 
+/* Vary the bits supplied to PageMask and inspect the bits retained by the TLB.
+ * Different input masks can describe the same effective page size. */
 static void mask_normalization(struct accu_result *r)
 {
     struct semantic_log *l = &logs[9];
@@ -407,6 +431,7 @@ static void mask_normalization(struct accu_result *r)
         uint32_t mask = i == 12 ? 0x017fc000u : 1u << (13 + i);
         write_entry((struct entry){.hi = VA, .mask = mask, .index = SLOT});
         __asm__ volatile("tlbr; nop; nop; nop" ::: "memory");
+
         uint32_t high = mask & 0x01554000u;
         semantic_check(l, i, 0, C0_PAGEMASK(), high | (high >> 1));
     }
@@ -420,6 +445,7 @@ void accu_tlb_semantic_emit(unsigned id, const struct accu_result *r, struct tex
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_tlb_semantic_emit, .flags = ACCU_TEST_QUIET}
 #include "tlb_probe_timing.inc"
 ACCU_TEST_TABLE(accu_tlb_semantic_tests) = {

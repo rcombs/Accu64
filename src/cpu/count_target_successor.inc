@@ -58,6 +58,7 @@ static uint32_t cts_check(struct cts_row *r)
                               CTR_TARGET + 64, CTR_LIVE, CTS_STACK};
     unsigned before[CTS_TAGS];
     memcpy(before, after, sizeof before);
+
     if (r->state & CTS_COLD_TARGET)
         before[2] = CTS_ALIAS;
     if (r->state & CTS_COLD_NEXT)
@@ -77,6 +78,7 @@ static uint32_t cts_check(struct cts_row *r)
     if (s->stamps[1] - s->stamps[0] != 1 + r->half || !accu_count_phase_cycles(s->stamps, &r->cycles))
         flags |= BAD_PHASE;
     const uint32_t age = s->stamps[2] - s->edge_hi;
+
     if (!s->anchor_valid || !(s->edge_hi - s->edge_lo) || s->edge_hi - s->edge_lo >= 64 ||
         age < CTR_ANCHOR_AGE || age >= CTR_ANCHOR_AGE + 32 || !(r->ri_before & RI_ENABLE) ||
         (r->ri_after & (RI_ENABLE | RI_BANK)) != (RI_ENABLE | RI_BANK) ||
@@ -93,6 +95,8 @@ static void cts_capture(struct accu_result *result)
     accu_probe_capture(CTS_ID, p, offsetof(struct cts_packet, rows) + p->complete * sizeof(struct cts_row));
 }
 
+/* Follow the delay-slot sample into the successor instructions. A stall before
+ * the first target sample shifts all later timestamps together. */
 static void cts_score(struct accu_result *result, const struct cts_packet *p)
 {
     static const int added_clocks[CTS_STATES][2] = {{0, 0}, {50, 51}, {50, 51}, {93, 95}};
@@ -102,6 +106,7 @@ static void cts_score(struct accu_result *result, const struct cts_packet *p)
         const struct cts_row *const hot = r->visit ? r + r->state : r - r->state;
         const struct cts_live *const s = &r->time, *const h = &hot->time;
         const uint32_t open = s->stamps[2], reference = h->stamps[2];
+
         if (open - s->edge_hi > reference - h->edge_lo || reference - h->edge_hi > open - s->edge_lo) {
             accu_exact(result, BAD_REFRESH, 0);
             return;
@@ -162,6 +167,7 @@ static void count_target_successor(struct accu_result *result)
     p->hstart = vi[9];
     p->vstart = vi[10];
     p->devices_before = accu_refresh_devices_busy();
+
     const unsigned bytes = 4 * (accu_cts_runner_end - accu_cts_runner);
     if (!quiet || p->control || p->hstart || p->vstart != EMPTY_VSTART || bytes > CTR_RUNNER_BYTES ||
         p->devices_before) {

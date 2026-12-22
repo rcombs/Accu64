@@ -146,6 +146,7 @@ static unsigned inspect(const struct row *r, bool pause)
     const unsigned post[] = {r->route, r->route + 40, CTR_TARGET, CTR_TARGET + 32, CTR_LIVE};
     for (unsigned i = 0; i < sizeof pre / sizeof pre[0]; ++i) {
         const uint32_t valid = i == 4 ? 0xc0 : 0x80;
+
         if (!tagged(s->pre_tags[i], pre[i], valid) || !tagged(s->post_tags[i], post[i], valid))
             errors |= BAD_TAG;
     }
@@ -159,6 +160,7 @@ static unsigned inspect(const struct row *r, bool pause)
         errors |= BAD_SAMPLE;
     if (s->stamps[1] - s->stamps[0] != 1 + r->half)
         errors |= BAD_PHASE;
+
     if (!pause && (!s->anchor_valid || s->edge_hi == s->edge_lo || s->edge_hi - s->edge_lo >= 64 ||
                    a - s->edge_hi - CTR_ANCHOR_AGE >= 32))
         errors |= BAD_REFRESH;
@@ -210,6 +212,7 @@ static bool measure(struct row *r, bool pause)
         written = TICKS_READ();
         settle(TICKS_FROM_US(2));
     }
+
     const uint32_t during = *ri;
     const uint32_t ready = TICKS_READ();
     const bool refresh_on = during & RI_ENABLE;
@@ -240,6 +243,7 @@ static bool measure(struct row *r, bool pause)
     r->recovery = pause ? TICKS_READ() - resume : 0;
     r->time = LIVE;
     r->errors = inspect(r, pause);
+
     if (!accu_count_phase_cycles(r->time.stamps, &r->cycles))
         r->errors |= BAD_PHASE;
     if (memcmp(UncachedAddr(ACCU_SCRATCH(count_target_body)), image, sizeof image) ||
@@ -248,6 +252,8 @@ static bool measure(struct row *r, bool pause)
     return (r->errors & BAD_REFRESH) == 0;
 }
 
+/* The delay-slot Count read and the first target read bracket the redirect.
+ * Compare their separation across target states to locate the refill cost. */
 static void score_order(struct accu_result *result, const struct packet *p)
 {
     for (unsigned i = 0; i < p->completed; ++i) {
@@ -275,6 +281,7 @@ static void score_order(struct accu_result *result, const struct packet *p)
             accu_exact(result, BAD_REFRESH, 0);
             return;
         }
+
         const uint32_t sham_entry = sham->consumer == COPY ? sham->time.copy : sham->time.hot_store;
         const int32_t change = (int32_t)((s[3] - s[2]) - (control[3] - control[2]));
         const int32_t entry_change = (int32_t)((entry - s[2]) - (sham_entry - control[2]));
@@ -315,6 +322,7 @@ static void run(struct accu_result *result, bool pause)
         .alias = (uintptr_t)ACCU_SCRATCH(count_target_alias),
         .sham = (uintptr_t)ACCU_SCRATCH(count_target_sham), .live = CTR_LIVE,
     };
+
     const unsigned runner_bytes = 4 * (accu_ctr_runner_end - accu_ctr_runner);
     const uint32_t saved = C0_STATUS();
     C0_WRITE_STATUS(saved & ~1u);
@@ -328,6 +336,7 @@ static void run(struct accu_result *result, bool pause)
     p->vi_hstart = vi[9];
     p->vi_vstart = vi[10];
     p->initial_ri = *ri;
+
     if (!quiet || p->vi_control || p->vi_hstart || p->vi_vstart != EMPTY_VSTART ||
         runner_bytes > CTR_RUNNER_BYTES ||
         4 * (accu_ctr_jump_pre - accu_ctr_runner) != CTR_JUMP_PRE_OFF || p->landing_tail != CTR_RUNNER + CTR_FINISH_OFF) {
@@ -337,6 +346,7 @@ static void run(struct accu_result *result, bool pause)
     p->devices_busy = accu_refresh_devices_busy();
     p->pause_limit = pause ? PAUSE_MAX : 0;
     p->recovery_min = pause ? TICKS_FROM_MS(45) : 0;
+
     if (p->devices_busy || !(p->initial_ri & RI_ENABLE)) {
         p->errors = BAD_REFRESH;
         goto done;
@@ -357,6 +367,7 @@ static void run(struct accu_result *result, bool pause)
         }
 done:
     p->final_ri = *ri;
+
     if ((p->initial_ri ^ p->final_ri) & ~RI_BANK)
         p->errors |= BAD_REFRESH;
     C0_WRITE_STATUS(saved);

@@ -17,6 +17,7 @@ static void frame(struct semantic_log *l, unsigned arm, unsigned exception, unsi
         semantic_check(l, arm, 4, t->cause >> 31, delay);
         semantic_check(l, arm, 5, t->status, status | 2);
     }
+
     if (!before && l->failures) {
         l->cause = t->cause;
         l->epc = t->epc;
@@ -25,6 +26,8 @@ static void frame(struct semantic_log *l, unsigned arm, unsigned exception, unsi
     }
 }
 
+/* Give the access two reasons to fault. The exception frame tells us whether
+ * coprocessor usability was checked before the address fault. */
 static void memory(struct accu_result *r)
 {
     struct semantic_log *l = &logs[0];
@@ -87,6 +90,7 @@ static void memory(struct accu_result *r)
                     semantic_check(l, arm, 13, p[1], SEM_SENTINEL);
                 }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
 
@@ -99,6 +103,7 @@ static void instructions(struct accu_result *r)
     const uint32_t ops[] = {0x440a0000, 0x442a0000, 0x444af800, 0x44882000,
                             0x44a82000, 0x44c8f800, 0x446a0000};
     unsigned arm = 0;
+
     for (unsigned enabled = 0; enabled < 2; ++enabled)
         for (unsigned op = 0; op < sizeof ops / 4; ++op)
             for (unsigned delay = 0; delay < 2; ++delay, ++arm) {
@@ -130,6 +135,7 @@ static void instructions(struct accu_result *r)
                 semantic_check(l, arm, 12, trap ? semantic_cpu_trap()->fcsr : s.fcsr,
                                enabled && op == 6 ? 0x20000 : 0);
             }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -143,6 +149,7 @@ static void cop2(struct accu_result *r)
     static const uint64_t seeds[] = {SEM_SENTINEL, UINT64_C(0x0123456789abcdef),
                                      UINT64_C(0xfedcba9876543210)};
     const unsigned reads[] = {0, 1, 2}, writes[] = {4, 5, 6};
+
     volatile uint64_t *p = (void *)(DATA | 0x20000000u);
     unsigned arm = 0;
     for (unsigned seed = 0; seed < 3; ++seed) {
@@ -195,6 +202,7 @@ static void cop2(struct accu_result *r)
         semantic_check(l, arm, 14, p[1], SEM_SENTINEL);
     }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
 
@@ -208,6 +216,7 @@ static void privilege(struct accu_result *r)
         .hi = VA, .lo0 = (PhysicalAddr((void *)SEM_CODE) >> 6) | 0x1e, .index = 30});
     uint32_t prid;
     __asm__ volatile("mfc0 %0,$15" : "=r"(prid));
+
     unsigned arm = 0;
     for (unsigned mode = 0; mode < 3; ++mode)
         for (unsigned enabled = 0; enabled < 2; ++enabled)
@@ -223,6 +232,7 @@ static void privilege(struct accu_result *r)
                 semantic_check(l, arm, 10, s.gpr[2], usable ? prid : SEM_SENTINEL);
             }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
 
@@ -232,6 +242,7 @@ void accu_cop_usable_emit(unsigned id, const struct accu_result *r, struct text_
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name, fn) {FIRST + n, name, fn, .emit = accu_cop_usable_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cop_usable_tests) = {
     ROW(0, "cop1.unusable-address-fault-priority", memory),

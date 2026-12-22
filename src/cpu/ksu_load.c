@@ -103,6 +103,9 @@ static bool restored_tlb_entry(struct ksu_tlb saved, struct ksu_tlb restored)
     return same_tlb(saved, restored);
 }
 
+/* Check the saved frame against the attempted load. In particular, a translation
+ * fault and a privilege fault can both prevent the destination register from
+ * changing. */
 static void exception(exception_t *ex)
 {
     volatile struct ksu_arm *const arm = current;
@@ -136,6 +139,7 @@ static bool install_mapping(const void *code)
         return false;
     write_tlb(map);
     C0_TLBP();
+
     if (!(C0_INDEX() & C0_INDEX_PROBE_FAILED))
         return false;
 
@@ -159,6 +163,7 @@ static void cleanup(void)
     }
     if (!tlb_saved)
         return;
+
     if (report.installed) {
         write_tlb(report.previous_entry);
         C0_TLBWI();
@@ -182,6 +187,7 @@ static void finish(struct accu_result *result)
         report.flags |= BAD_RESTORE;
     if (report.complete != ARMS)
         report.flags |= BAD_SETUP;
+
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(ACCU_KSU_LOAD, &report, sizeof report);
     if (result->kind != ACCU_FAULT)
@@ -205,6 +211,7 @@ static void ksu_load(struct accu_result *result)
     report.status_before = C0_STATUS();
     accu_on_cleanup(cleanup);
     accu_after_cleanup(finish);
+
     if (report.status_before & (KSU_MASK | C0_STATUS_EXL | C0_STATUS_ERL))
         return;
 
@@ -242,6 +249,7 @@ static void ksu_load(struct accu_result *result)
         arm->status_after = C0_STATUS();
         arm->returned = 1;
         ++report.complete;
+
         if (arm->status_after != masked_status)
             report.flags |= BAD_RESTORE;
     }

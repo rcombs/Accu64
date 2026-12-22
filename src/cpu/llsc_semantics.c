@@ -16,9 +16,12 @@ static void cleanup(void)
     __asm__ volatile("mfc0 %0,$17" : "=r"(restored));
     semantic_cleanup_check(0xff20, restored, saved_lladdr);
     claimed = false;
+
     semantic_cpu_end();
 }
 
+/* The success flag from SC describes the reservation. The memory image tells us
+ * where and at what width the conditional store actually wrote. */
 static void test(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -29,6 +32,7 @@ static void test(struct accu_result *r, unsigned row)
     claimed = true;
     accu_on_cleanup(cleanup);
     uint64_t *const arena = (void *)(accu_scratch + 0x6000);
+
     volatile uint64_t *const backing = UncachedAddr(arena);
     for (unsigned wide = row == 2 ? 1 : 0; wide < (row == 0 ? 1 : 2); ++wide)
         for (unsigned place = 0; place < 3; ++place) {
@@ -78,6 +82,7 @@ static void test(struct accu_result *r, unsigned row)
             }
         }
     cleanup();
+
     semantic_finish(r, l);
 }
 
@@ -91,6 +96,7 @@ void accu_llsc_semantic_emit(unsigned id, const struct accu_result *r, struct te
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_llsc_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_llsc_semantic_tests) = {
     ROW(1640, "cpu.llsc.width-and-address", linked),

@@ -23,10 +23,12 @@ static struct semantic_cpu init(void)
     s.fp[2] = SEM_SENTINEL;
     return s;
 }
+
 static void execute(struct semantic_log *l, unsigned arm, struct semantic_cpu *s, uint32_t op,
                     uint64_t expected, uint32_t fcsr, bool trap, bool delay, bool compare)
 {
     uint64_t a = s->fp[0], b = s->fp[1];
+
     uint32_t code[] = {delay ? SEM_I(4, 0, 0, 1) : op, delay ? op : 0, 0, 0};
     semantic_cpu_run(s, code, 4);
     const volatile struct semantic_trap *t = semantic_cpu_trap();
@@ -38,6 +40,7 @@ static void execute(struct semantic_log *l, unsigned arm, struct semantic_cpu *s
         semantic_check(l, arm, 3, t->cause >> 31, delay);
     }
     semantic_check(l, arm, 4, trap ? t->fcsr : s->fcsr, fcsr);
+
     if (!compare)
         semantic_check(l, arm, 5, s->fp[2], trap ? SEM_SENTINEL : expected);
     semantic_check(l, arm, 6, s->fp[0], a);
@@ -51,6 +54,9 @@ static void execute(struct semantic_log *l, unsigned arm, struct semantic_cpu *s
     }
 }
 
+/* Run the operation under the selected rounding mode. The output bits and FCSR
+ * answer different questions, especially when an inexact result rounds back to an
+ * operand. */
 static void arithmetic(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -60,6 +66,7 @@ static void arithmetic(struct accu_result *r, unsigned row)
     bool d = row & 1;
     static const struct {
         unsigned fn;
+
         uint32_t a, b, out;
         uint64_t ad, bd, outd;
     } cases[] = {
@@ -80,6 +87,7 @@ static void arithmetic(struct accu_result *r, unsigned row)
         {7, 0xbfc00000, 0, 0x3fc00000, UINT64_C(0xbff8000000000000), 0,
          UINT64_C(0x3ff8000000000000)},
     };
+
     for (unsigned i = 0; i < 8; ++i)
         for (unsigned mode = 0; mode < 4; ++mode)
             for (unsigned delay = 0; delay < 2; ++delay) {
@@ -98,6 +106,7 @@ static void arithmetic(struct accu_result *r, unsigned row)
                 execute(l, (i * 4 + mode) * 2 + delay, &s, SEM_COP1(16 + d, 2, 0, 4, cases[i].fn),
                         expected, mode | flags | (flags << 10), false, delay, false);
             }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -173,6 +182,7 @@ static void exceptional(struct accu_result *r, unsigned row)
                     execute(l, arm, &s, SEM_COP1(16 + d, 2, 0, 4, fn), out, expected, trap, delay,
                             false);
                 }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -220,6 +230,7 @@ static void compares(struct accu_result *r)
                             false, true);
                 }
     semantic_cpu_end();
+
     semantic_finish(r, l);
 }
 
@@ -239,6 +250,7 @@ static void conversions(struct accu_result *r)
         {0x40b00000, UINT64_C(0x4016000000000000), {6, 5, 6, 5}},
         {0xc0b00000, UINT64_C(0xc016000000000000), {-6, -5, -5, -6}},
     };
+
     unsigned arm = 0;
     for (unsigned d = 0; d < 2; ++d)
         for (unsigned wide = 0; wide < 2; ++wide)
@@ -267,6 +279,7 @@ static void conversions(struct accu_result *r)
         {21, 0x20, 37, 0x42140000},
         {21, 0x21, 37, UINT64_C(0x4042800000000000)},
     };
+
     for (unsigned i = 0; i < 6; ++i, ++arm) {
         struct semantic_cpu s = init();
         s.fp[0] = exact[i].in;
@@ -302,6 +315,7 @@ static void moves(struct accu_result *r)
             semantic_check(l, arm, 2, s.gpr[2], 0x76543210);
             semantic_check(l, arm, 3, s.fp[0], expected);
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -320,6 +334,7 @@ static void odd_registers(struct accu_result *r)
         s.gpr[0] = s.status & ~SEM_FR;
         s.gpr[1] = s.status;
         s.gpr[3] = UINT64_C(0xc030000000000000);
+
         uint32_t code[40];
         unsigned n = 0;
         code[n++] = SEM_COP1(5, 11, 1, 0, 0);
@@ -331,6 +346,7 @@ static void odd_registers(struct accu_result *r)
         code[n++] = 0;
         code[n++] = 0;
         code[n++] = 0x40896000;
+
         for (unsigned i = 0; i < 8; ++i)
             code[n++] = 0;
         code[n++] = SEM_COP1(1, 10, 4 + fd, 0, 0);
@@ -341,6 +357,7 @@ static void odd_registers(struct accu_result *r)
         semantic_check(l, arm, 1, s.gpr[2], expected);
         semantic_check(l, arm, 2, s.fp[2], fd ? SEM_SENTINEL : expected);
     }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -355,6 +372,7 @@ static void fcsr_writes(struct accu_result *r)
     for (unsigned i = 0; i < 5; ++i) {
         struct semantic_cpu s = init();
         s.gpr[0] = values[i];
+
         uint32_t code[] = {0x44c8f800, 0, 0, 0}; /* CTC1 t0,FCSR */
         semantic_cpu_run(&s, code, 4);
         bool trap = i >= 3;
@@ -366,6 +384,7 @@ static void fcsr_writes(struct accu_result *r)
             semantic_check(l, i, 3, (t->cause >> 2) & 31, 15);
         }
     }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -466,6 +485,7 @@ static void adjacent_multiply(struct accu_result *r)
                         report->corrupt += multiply_pair(l, &report->sample[arm], arm, d, kind,
                                                          swap, consumer, shape, may_corrupt);
                     }
+
     if (early)
         semantic_check(l, MUL_ARMS, 3, report->corrupt != 0, 1);
     semantic_cpu_end();
@@ -484,6 +504,7 @@ void accu_cop1_semantic_emit(unsigned id, const struct accu_result *r, struct te
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_cop1_semantic_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cop1_semantic_tests) = {
     ROW(1800, "cop1.single.rounding-and-results", single),

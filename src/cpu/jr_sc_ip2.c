@@ -165,6 +165,7 @@ JSI_CODE static void install(unsigned observer, bool paired, unsigned seed_bd)
         volatile uint32_t *const warm = patch_slot(accu_jsi_warm_limit);
         warm[0] = accu_jsi_extended_limit[0];
         warm[1] = accu_jsi_extended_limit[1];
+
         volatile uint32_t *const late = patch_slot(accu_jsi_late_slots);
         for (unsigned i = 0; i < (unsigned)(accu_jsi_late_state_end - accu_jsi_late_state); ++i)
             late[i] = accu_jsi_late_state[i];
@@ -187,6 +188,7 @@ JSI_CODE static void install(unsigned observer, bool paired, unsigned seed_bd)
             inst_cache_hit_invalidate((void *)tap, 4);
         }
     }
+
     if (paired) {
         sync_bus();
         inst_cache_hit_invalidate(code, 4 * (end - accu_jsi_code));
@@ -207,6 +209,7 @@ JSI_CODE static unsigned score(const struct row *row, unsigned seed_bd)
     const unsigned masked = masked_phase();
     const bool pending = row->phase == masked + 1;
     const bool held = row->phase >= masked;
+
     const bool reserved = row->arm == MAPPED_RESERVED;
     unsigned errors = 0;
     const uint32_t status = report.status & ~0xffe1u;
@@ -217,6 +220,7 @@ JSI_CODE static unsigned score(const struct row *row, unsigned seed_bd)
         s->pre_status != (status | (exl ? 2u : 0)) || (exl && s->pre_epc != report.seed) ||
         !s->returned || s->final_status != status || s->cleared != 1)
         errors |= BAD_FRAME;
+
     if (mapped) {
         if (!s->landed || s->fault.vector || s->fault.result != (unsigned)reserved)
             errors |= BAD_FRAME;
@@ -236,6 +240,7 @@ JSI_CODE static unsigned score(const struct row *row, unsigned seed_bd)
                      (f->tap.value & (row->observer == RAW_POST ? SP_IRQ : IP2)) !=
                         (row->observer == RAW_POST ? SP_IRQ : pending ? IP2 : 0)))
             errors |= BAD_LEVEL;
+
         if (row->observer == CAUSE && (s->before.value & IP2) && !(f->tap.value & IP2))
             errors |= BAD_LEVEL;
     }
@@ -250,6 +255,7 @@ JSI_CODE static unsigned score(const struct row *row, unsigned seed_bd)
             (int32_t)(state->lo - s->before.hi) < 0 || (int32_t)(state->hi - state->lo) < 0 ||
             (int32_t)(s->issue - state->hi) < 0)
             errors |= BAD_FRAME;
+
         if (!mapped && (int32_t)(state->frame_close - s->fault.tap.hi) < 0)
             errors |= BAD_FRAME;
         if ((held && (state->cause & IP2) != (pending ? IP2 : 0)) ||
@@ -261,6 +267,7 @@ JSI_CODE static unsigned score(const struct row *row, unsigned seed_bd)
         (held && (s->before.value & (row->observer == RAW_PRE ? SP_IRQ : IP2)) !=
             (row->observer == RAW_PRE ? SP_IRQ : pending ? IP2 : 0)))
         errors |= BAD_LEVEL;
+
     if (!(row->final_mi & SP_IRQ) || (row->sp_status & 15) != 3 || row->sp_pc != RSP_BREAK + 4)
         errors |= BAD_RSP;
     if (row->ack_mi & SP_IRQ)
@@ -277,6 +284,7 @@ JSI_CODE static void measure(struct row *row, unsigned seed_bd)
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE |
             SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_SET_INTR_BREAK;
     *pc = row->start_pc;
+
     if (held)
         sp[4] = SP_WSTATUS_SET_INTR;
     set_mask(row->phase == masked ? 0 : SP_IRQ);
@@ -292,6 +300,7 @@ JSI_CODE static void measure(struct row *row, unsigned seed_bd)
     __asm__ volatile("" ::: "memory");
     run(&fixed_live, target, mapped ? 2 * (row->arm == MAPPED_RESERVED) : row->arm & 1);
     row->live = fixed_live;
+
     if (paired) {
         struct paired_row *const extended = (struct paired_row *)row;
         extended->seed_bd = seed_bd;
@@ -384,6 +393,7 @@ static unsigned paired_level(unsigned visit, unsigned arm, unsigned phase)
         cause[seed] = paired_at(visit, seed, arm, phase, CAUSE);
         raw_pre[seed] = paired_at(visit, seed, arm, phase, RAW_PRE);
         raw_post[seed] = paired_at(visit, seed, arm, phase, RAW_POST);
+
         const struct live *const c = &cause[seed]->live;
         const unsigned cpu = 2 * !!(c->before.value & IP2) + !!(c->fault.tap.value & IP2);
         const unsigned raw = 2 * !!(raw_pre[seed]->live.before.value & SP_IRQ) +
@@ -395,6 +405,7 @@ static unsigned paired_level(unsigned visit, unsigned arm, unsigned phase)
         const uint32_t raw_issue = raw_post[seed]->live.issue;
         issue[2 * seed + 1] = (struct sample){.lo = raw_issue, .hi = raw_issue};
     }
+
     const struct row *const early[] = {cause[0], raw_pre[0], cause[1], raw_pre[1]};
     const struct row *const late[] = {cause[0], raw_post[0], cause[1], raw_post[1]};
     const struct sample *const before[] = {&early[0]->live.before, &early[1]->live.before,
@@ -408,6 +419,9 @@ static unsigned paired_level(unsigned visit, unsigned arm, unsigned phase)
     return 1u << level;
 }
 
+/* Use the interrupt arrival positions covered by the pair to interpret the SC
+ * outcome. A store completed before delivery answers a different question from
+ * one interrupted at the jump. */
 static bool paired_coverage(void)
 {
     for (unsigned visit = 0; visit < 2; ++visit)
@@ -430,6 +444,7 @@ JSI_CODE static void publish(struct accu_result *result)
         report.flags |= BAD_PAIR;
     const size_t bytes = sizeof report + report.complete * report.stride;
     data_cache_hit_writeback(&report, bytes);
+
     accu_probe_capture(paired ? PAIRED_ID : ACCU_JR_SC_IP2, &report, bytes);
     if (result->kind != ACCU_FAULT)
         accu_exact(result, report.flags, 0);
@@ -462,6 +477,7 @@ JSI_CODE static void run_test(struct accu_result *result, bool paired)
     report.mask = *mask;
     report.index = C0_INDEX();
     report.translation = read_translation();
+
     for (unsigned i = 0; i < 3; ++i) {
         report.vector[i][0] = vector(i)[0];
         report.vector[i][1] = vector(i)[1];
@@ -486,6 +502,7 @@ JSI_CODE static void run_test(struct accu_result *result, bool paired)
     report.vi_horizontal = vi[9];
     report.vi_vertical = vi[10];
     volatile uint32_t *const imem = (void *)0xa4001000u;
+
     for (unsigned i = RSP_BREAK / 4 - MAX_SLOTS; i < RSP_BREAK / 4; ++i)
         imem[i] = 0;
     imem[RSP_BREAK / 4] = 0x0d;

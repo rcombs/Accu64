@@ -162,6 +162,7 @@ static bool map_source(volatile struct report *r, struct tlb_state caller, struc
     };
     tlb_write(map);
     C0_TLBP();
+
     if (!(C0_INDEX() & C0_INDEX_PROBE_FAILED))
         return false;
     C0_WRITE_INDEX(TLB_SLOT);
@@ -233,6 +234,7 @@ static void prepare(uint8_t *source, uint8_t *dest, uint8_t *victim, unsigned by
     volatile uint8_t *const old_ram = UncachedAddr(victim);
     src_ram[-1] = dst_ram[-1] = old_ram[-1] = LEADING;
     src_ram[MAX_BYTES] = dst_ram[MAX_BYTES] = old_ram[MAX_BYTES] = TRAILING;
+
     for (unsigned i = 0; i < MAX_BYTES; ++i) {
         src_ram[i] = pattern(i);
         dst_ram[i] = UNTOUCHED;
@@ -242,6 +244,7 @@ static void prepare(uint8_t *source, uint8_t *dest, uint8_t *victim, unsigned by
     if (layout == SEPARATE || state == COLD_SOURCE)
         for (unsigned i = 0; i < bytes; i += LINE_BYTES)
             (void)((volatile uint8_t *)dest)[i];
+
     if (state == WARM_SOURCE)
         for (unsigned i = 0; i < bytes; i += LINE_BYTES)
             (void)((volatile uint8_t *)source)[i];
@@ -268,6 +271,7 @@ static void readback(const uint8_t *source, uint8_t *dest, const uint8_t *victim
     for (unsigned i = 0; i < MAX_BYTES; ++i) {
         const uint8_t s = src_ram[i], d = dst_ram[i], v = old_ram[i];
         const uint8_t expect = pattern(i);
+
         const bool published = state == DIRTY_VICTIM && i < victim_bytes && !(i % LINE_BYTES);
         errors += (s != expect) + (d != (i < bytes ? expect : UNTOUCHED)) +
                   (v != (published ? VICTIM_DIRTY : VICTIM_OLD));
@@ -278,6 +282,7 @@ static void readback(const uint8_t *source, uint8_t *dest, const uint8_t *victim
     row->source_hash = sha;
     row->destination_hash = dha;
     row->victim_hash = vha;
+
     if (errors)
         row->errors |= BAD_BACKING;
 }
@@ -308,6 +313,7 @@ static void run_row(volatile struct row *row, unsigned phase, unsigned layout,
     row->resident_after[0] = resident(source, span);
     row->resident_after[1] = resident(dest, span);
     row->resident_after[2] = resident(victim, span);
+
     volatile const uint32_t *const backing = UncachedAddr(dest);
     const unsigned last_word = (bytes - 1) / sizeof(uint32_t);
     if (observed) {
@@ -372,6 +378,7 @@ static int32_t paired_copy_count(volatile const struct short_row pair[LAYOUTS],
         const uint32_t last = r->clock.start - r->edge.lo;
         if (*lo < first)
             *lo = first;
+
         if (*hi > last)
             *hi = last;
     }
@@ -456,10 +463,13 @@ static BOUNDARY_CODE void run_short(volatile struct report *r)
                 score_observed_row(row, bytes, layout, state, source, true);
             r->errors |= row->copy.errors;
         }
+
     if ((!r->errors && !score_short_timing(r)))
         r->errors |= BAD_TIMING;
 }
 
+/* The short copy includes the cost of entering and leaving the loop. Compare
+ * different lengths to expose the extra cost paid per byte. */
 static bool score_scale_timing(volatile struct report *out)
 {
     volatile const struct scale_results *const r = &out->scale;
@@ -513,6 +523,7 @@ static BOUNDARY_CODE void run_scale(volatile struct report *r)
                                    (uintptr_t)sources_buffer + offsets[layout], false);
             r->errors |= row->copy.errors;
         }
+
     if ((!r->errors && !score_scale_timing(r)))
         r->errors |= BAD_TIMING;
 }
@@ -529,6 +540,7 @@ void accu_tlb_byte_copy_cases(volatile struct report *r)
         run_scale(r);
         return;
     }
+
     if (r->version == COPY_BOUNDARIES) {
         run_short(r);
         return;
@@ -571,6 +583,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
+
     if (!accu_probe_claim_ai_video(result))
         return;
     const unsigned profile = accu_test_argument();
@@ -580,6 +593,7 @@ static void test(struct accu_result *result)
     const size_t packet_bytes = version == COPY_CROSSING ? CROSSING_PACKET_BYTES :
         version == COPY_SCALE ? SCALE_PACKET_BYTES :
         version == COPY_BOUNDARIES ? SHORT_PACKET_BYTES : LONG_PACKET_BYTES;
+
     memset(&storage, 0, packet_bytes);
     data_cache_hit_writeback_invalidate(&storage, packet_bytes);
     volatile struct report *const r = UncachedAddr(&storage);
@@ -591,6 +605,7 @@ static void test(struct accu_result *result)
     r->destination = PhysicalAddr(target + TARGET_OFFSET);
     r->victims = PhysicalAddr(victims_buffer);
     r->scanout = PhysicalAddr(framebuffer);
+
     for (unsigned i = 0; i < LAYOUTS; ++i)
         r->offsets[i] = offsets[i];
     for (unsigned i = 0; i < SIZES; ++i)
@@ -607,6 +622,7 @@ static void test(struct accu_result *result)
         sample_devices(&r->before);
         if (quiet(&r->before))
             installed = map_source(r, saved_tlb, &old_slot);
+
         if (installed) {
             volatile uint16_t *const scan = UncachedAddr(framebuffer);
             for (unsigned i = 0; i < 320 * 240; ++i)
@@ -617,6 +633,7 @@ static void test(struct accu_result *result)
             r->errors = BAD_SETUP;
         }
         sample_devices(&r->after);
+
         if (!quiet(&r->after))
             r->errors |= BAD_SETUP;
     }

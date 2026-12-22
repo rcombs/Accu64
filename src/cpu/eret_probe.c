@@ -53,6 +53,9 @@ static void restore_return_registers(void)
                      :: "r"(saved_epc), "r"(saved_error_epc) : "memory");
 }
 
+/* EPC and ErrorEPC are independent return destinations. Track which path executes
+ * together with the resulting Status bits to distinguish clearing EXL from
+ * clearing ERL. */
 static void eret_case(struct accu_result *result, unsigned arm, uint32_t level)
 {
     struct eret_trace *const trace = &traces[arm];
@@ -76,6 +79,7 @@ static void eret_case(struct accu_result *result, unsigned arm, uint32_t level)
     const uint32_t before = TEST_STATUS | level;
     accu_eret_program(s, &line[1], before, masked_status);
     trace->restored_status = C0_STATUS();
+
     data_cache_hit_writeback_invalidate(line, sizeof line);
     const volatile uint32_t *const backing = UncachedAddr(line);
     trace->guard_lo = backing[0];
@@ -91,6 +95,7 @@ static void eret_case(struct accu_result *result, unsigned arm, uint32_t level)
         bad |= BAD_TARGET;
     if (s->status_out != (before & ~(error ? ERL : EXL)))
         bad |= BAD_STATUS;
+
     if (s->epc_out != s->epc_in || s->error_epc_out != s->error_epc_in)
         bad |= BAD_PC_RETENTION;
     if (s->fallthrough != fallthrough_guard)
@@ -101,6 +106,7 @@ static void eret_case(struct accu_result *result, unsigned arm, uint32_t level)
         bad |= BAD_RESERVATION;
     if (trace->backing != ERET_CONTROL || trace->guard_lo != low_guard || trace->guard_hi != high_guard)
         bad |= BAD_BACKING;
+
     if (trace->restored_status != masked_status)
         bad |= BAD_RESTORE;
     trace->failed = bad;

@@ -8,6 +8,9 @@ struct cop1_corpus_vector {
 enum { FIRST = 2280, ROWS = 10 };
 static struct semantic_log logs[ROWS];
 
+/* Use the precomputed bit patterns for both inputs and reference results.
+ * Computing the answer with the target FPU would reproduce the very rounding or
+ * exception error this row should catch. */
 static void test(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -17,6 +20,7 @@ static void test(struct accu_result *r, unsigned row)
     bool wide = row >= 5;
     for (unsigned arm = 0; arm < COP1_CORPUS_CASES; ++arm) {
         const struct cop1_corpus_vector *v = &cop1_corpus[row][arm];
+
         struct semantic_cpu s = semantic_cpu_init();
         s.fp[0] = v->a;
         s.fp[1] = v->b;
@@ -26,6 +30,7 @@ static void test(struct accu_result *r, unsigned row)
         uint32_t op = SEM_COP1(16 + wide, 2, 0, 4, row % 5);
         uint32_t code[] = {delay ? SEM_I(4, 0, 0, 1) : op, delay ? op : 0};
         semantic_cpu_run(&s, code, 2);
+
         const volatile struct semantic_trap *t = semantic_cpu_trap();
         unsigned before = l->failures;
         semantic_check(l, arm, 0, t->hits, v->trap);
@@ -37,6 +42,7 @@ static void test(struct accu_result *r, unsigned row)
         } else
             semantic_check(l, arm, 4, wide ? s.fp[2] : (uint32_t)s.fp[2], v->out);
         semantic_check(l, arm, 5, v->trap ? t->fcsr : s.fcsr, v->fcsr);
+
         if (!before && l->failures) {
             l->cause = t->cause;
             l->epc = t->epc;
@@ -58,6 +64,7 @@ WRAP(1) WRAP(2) WRAP(3) WRAP(4) WRAP(5) WRAP(6) WRAP(7) WRAP(8)
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name) {FIRST + n, "cop1.corpus." name, test##n, .emit = accu_cop1_corpus_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cop1_corpus_tests) = {
     ROW(0, "add-s"),

@@ -86,6 +86,7 @@ static void icache_case(struct accu_result *result, unsigned mode)
     sp[1] = target & 0x1FFFFFFF;
     sp[3] = 7;
     cpu_sync();
+
     if (!await_sp_dma()) {
         accu_skip(result, SKIP_SP_DMA_TIMEOUT);
         return;
@@ -174,6 +175,8 @@ static void fault_cleanup(void)
     cleanup_seen = 0xAC640001;
 }
 
+/* BREAK transfers control to the exception path. Require the marker from
+ * fault_cleanup before accepting the expected exception as a pass. */
 static void verify_cleanup(struct accu_result *result)
 {
     if (result->kind == ACCU_EXPECTED_FAULT && cleanup_seen != 0xAC640001)

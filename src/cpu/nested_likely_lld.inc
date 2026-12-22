@@ -89,6 +89,8 @@ JSI_CODE static void nll_irq(bool pending)
     sync_bus();
 }
 
+/* A likely branch can annul its delay slot. Use the saved exception state and the
+ * effect of the linked load to distinguish a skipped slot from an executed one. */
 JSI_CODE static unsigned nll_score(struct nll_row *row, uint32_t status)
 {
     const struct nll_live *s = &row->state;
@@ -98,6 +100,7 @@ JSI_CODE static unsigned nll_score(struct nll_row *row, uint32_t status)
     const uint32_t latched = row->level != NLL_IDLE ? SP_IRQ : 0;
     const uint64_t seeded_epc = nll_epc(nll_report.seed);
     const bool fault = row->mode == NLL_MISALIGNED;
+
     unsigned flags = 0;
 
     if (seed->vector != 3 || seed->epc != seeded_epc || seed->status != (status | 2u) ||
@@ -120,6 +123,7 @@ JSI_CODE static unsigned nll_score(struct nll_row *row, uint32_t status)
             flags |= BAD_FRAME;
     } else {
         unsigned landing = NLL_SECOND_TARGET;
+
         if (row->mode == NLL_ANNULLED)
             landing = NLL_FALLTHROUGH;
         if (row->mode == NLL_BYPASSED)
@@ -131,6 +135,7 @@ JSI_CODE static unsigned nll_score(struct nll_row *row, uint32_t status)
     if (!s->returned || s->value != (row->mode == NLL_ALIGNED ? NLL_BACKING_WORD : NLL_GUARD_WORD) ||
         s->guard != NLL_GUARD_WORD || s->backing != NLL_BACKING_WORD)
         flags |= BAD_MEMORY;
+
     if ((seed->mi & SP_IRQ) != latched || (pre->mi & SP_IRQ) != latched ||
         (post->mi & SP_IRQ) != latched || (seed->cause & IP2) != ip2 ||
         (pre->cause & IP2) != ip2 || (post->cause & IP2) != ip2)
@@ -157,6 +162,7 @@ JSI_CODE static void nll_restore(void)
     nll_report.epc_after = read_epc();
     set_status(nll_report.status);
     nll_report.status_after = C0_STATUS();
+
     const struct translation after = read_translation();
     /* Exception-owned VPN and region bits in Context/XContext are read-only. */
     if (after.hi != saved->hi ||
@@ -199,6 +205,7 @@ JSI_CODE static void nll_test(struct accu_result *result)
     nll_report.mask = *mask;
     nll_report.mi = *mi;
     nll_report.translation = read_translation();
+
     for (unsigned i = 0; i < 3; ++i) {
         nll_report.vector[i][0] = vector(i)[0];
         nll_report.vector[i][1] = vector(i)[1];
@@ -211,6 +218,7 @@ JSI_CODE static void nll_test(struct accu_result *result)
         return;
     accu_on_cleanup(nll_restore);
     accu_after_cleanup(nll_publish);
+
     const uint32_t status = nll_report.status & ~0xffe1u;
     set_status(status);
     const uint32_t *const entries[] = {accu_nll_refill, accu_nll_extended, accu_nll_general};

@@ -124,6 +124,7 @@ static MIX_CODE void install(uint32_t *code, size_t bytes, unsigned path, bool d
     };
     uint32_t image[ACCU_fill_end_code_BYTES / 4];
     memcpy(image, accu_mix_image, bytes);
+
     const unsigned fs = dependent ? (path == MIX_INTEGER ? 2 : 0) : 12;
     const uint32_t bridge = path == MIX_INTEGER && dependent ? MTC1_T0_F2 : MTC1_T3_F2;
     const uint32_t add = ADD | (fs << 11);
@@ -156,6 +157,7 @@ static MIX_CODE void visit(struct mix_row *row, uint32_t *target, uint32_t *code
     const uint32_t before = 0x17c2834b, after = 0xb7294d6e;
     install(code, bytes, row->path, row->dependent, row->gap);
     data_cache_hit_writeback_invalidate(target, MIX_BYTES);
+
     data_cache_hit_writeback_invalidate(alias, MIX_BYTES);
     ram[-1] = before;
     ram[MIX_WORDS] = after;
@@ -185,6 +187,7 @@ static MIX_CODE void visit(struct mix_row *row, uint32_t *target, uint32_t *code
     data_cache_hit_writeback_invalidate(target, MIX_BYTES);
     for (unsigned i = 0; i < MIX_WORDS; ++i) {
         const uint32_t expected = i >= MIX_WORDS / 2 && !(i & 3) ? MIX_OUTPUT : target_word(i);
+
         if (ram[i] != expected)
             row->bad |= BAD_TARGET;
     }
@@ -194,6 +197,7 @@ static MIX_CODE void visit(struct mix_row *row, uint32_t *target, uint32_t *code
     row->guard_after = ram[MIX_WORDS];
     if (row->guard_before != before || row->guard_after != after)
         row->bad |= BAD_TARGET;
+
     if (row->time.issue == row->time.open ||
         (visible && (row->time.beam != 192 ||
                      row->time.open - row->time.beam_open > 1024)))
@@ -211,6 +215,7 @@ static MIX_CODE void score_hot(struct accu_result *result, const struct mix_repo
             const struct mix_row *const row = first + ((repeat & 1) ? MIX_ARMS - 1 - arm : arm);
             elapsed[row->path][row->dependent][row->gap] = row->time.issue - row->time.open;
         }
+
         for (unsigned path = 0; path < 3; ++path) {
             for (unsigned gap = 0; gap < 2; ++gap) {
                 const int32_t observed = (int32_t)elapsed[path][1][gap] - (int32_t)elapsed[path][0][gap];
@@ -267,6 +272,7 @@ static MIX_CODE void mixed(struct accu_result *result)
         report->vi_v_start = vi[10];
         report->vi_x_scale = vi[12];
         report->vi_y_scale = vi[13];
+
         for (unsigned repeat = 0; repeat < MIX_VISITS; ++repeat) {
             for (unsigned i = 0; i < MIX_ARMS; ++i) {
                 unsigned arm = (repeat & 1) ? MIX_ARMS - 1 - i : i;
@@ -280,6 +286,7 @@ static MIX_CODE void mixed(struct accu_result *result)
                 report->bad |= row->bad;
             }
         }
+
         if (!snapshot(&report->after, visible))
             report->bad |= BAD_SETUP;
     }
@@ -290,6 +297,7 @@ static MIX_CODE void mixed(struct accu_result *result)
         accu_exact(result, report->bad, 0);
         return;
     }
+
     accu_exact(result, report->rows, MIX_VISITS * MIX_ARMS);
     if (!visible && report->rows == MIX_VISITS * MIX_ARMS)
         score_hot(result, report);

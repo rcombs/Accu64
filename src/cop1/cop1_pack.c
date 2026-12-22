@@ -76,6 +76,7 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
     volatile uint32_t *const donor = UncachedAddr(alias);
     volatile struct pack_clock *const clock = UncachedAddr(&pack_clock);
     data_cache_hit_writeback_invalidate(target, SWEEP_BYTES);
+
     data_cache_hit_writeback_invalidate(alias, SWEEP_BYTES);
 
     ram[-1] = 0x17c2834b;
@@ -96,6 +97,7 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
     for (unsigned i = 0; i < 6; ++i)
         sample->stamp[i] = clock->stamp[i];
     const uint32_t half = sample->stamp[1] - sample->stamp[0] - 1;
+
     if (!accu_count_phase_cycles(sample->stamp, &sample->clocks) ||
         2 * ((sample->stamp[2] - origin) % 3) + half != phase)
         sample->bad |= BAD_CLOCK;
@@ -121,6 +123,7 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
                 sample->bad |= BAD_INPUT;
             v[lane] = (uint32_t)operands[operand_index(row, lane)].fixed;
         }
+
         const uint32_t expected[WORDS_PER_ROW] = {
             (v[0] & 0xffff0000u) | (v[1] >> 16),
             (v[2] & 0xffff0000u) | (v[3] >> 16),
@@ -134,6 +137,7 @@ static void pack_sample(struct pack_trial *sample, unsigned schedule, unsigned s
             hash = (hash ^ actual) * 16777619u;
         }
     }
+
     if (ram[-1] != 0x17c2834b || ram[PACK_WORDS * 2] != 0xb7294d6e)
         sample->bad |= BAD_INPUT;
     sample->hash = hash;
@@ -169,6 +173,7 @@ static struct pack_contrasts pack_contrasts(unsigned visit)
         d.clean_hot[schedule] = clean - hot;
         d.dirty_clean[schedule] = dirty - clean;
     }
+
     for (unsigned state = 0; state < PACK_STATES; ++state) {
         const unsigned arm = PACK_SCHEDULES * state;
         d.tight_spaced[state] = (int32_t)pack_trace[visit_arm(visit, arm + PACK_TIGHT)].count -
@@ -179,6 +184,9 @@ static struct pack_contrasts pack_contrasts(unsigned visit)
 
 struct pack_range { int32_t lo, hi; };
 
+/* The packing loop produces the integer and fractional halves of a 16.16 matrix.
+ * Compare the measured paths only after checking the packed words so a skipped
+ * conversion cannot count as a faster implementation. */
 static void pack_score_timing(struct accu_result *result)
 {
     /* Score the resident loops in CPU clocks. Scale the cold Count
@@ -196,6 +204,7 @@ static void pack_score_timing(struct accu_result *result)
                               2 * refill_bands[schedule].hi);
             accu_timing_check(result, 2 * d.dirty_clean[schedule], 2 * writeback_band.lo, 2 * writeback_band.hi);
         }
+
         for (unsigned state = PACK_CLEAN; state <= PACK_DIRTY; ++state) {
             const struct pack_range band = schedule_bands[state - PACK_CLEAN];
             accu_timing_check(result, 2 * d.tight_spaced[state - PACK_HOT], 2 * band.lo, 2 * band.hi);
@@ -228,6 +237,7 @@ __attribute__((cold)) void accu_cop1_pack(struct accu_result *result)
             ++packet->complete;
             bad |= sample->bad;
         }
+
     if (!pack_idle(1))
         bad |= BAD_IDLE;
     data_cache_hit_writeback(packet, sizeof *packet);
@@ -246,6 +256,7 @@ __attribute__((cold)) void accu_cop1_pack_emit(unsigned id, struct text_chunk *c
          id, pack_busy[0], pack_ai[0], pack_busy[1], pack_ai[1]);
     for (unsigned i = 0; i < PACK_TRIALS; ++i) {
         const struct pack_trial *s = &pack_trace[i];
+
         if (!s->state)
             break;
         emit(chunk, "ACCU64/1 COP1PACK %u %u %u %u %u %08x %08x %02x\n",
@@ -255,6 +266,7 @@ __attribute__((cold)) void accu_cop1_pack_emit(unsigned id, struct text_chunk *c
         if (!pack_trace[(visit + 1) * PACK_ARMS - 1].state)
             return;
         const struct pack_contrasts d = pack_contrasts(visit);
+
         for (unsigned state = 0; state < PACK_STATES; ++state)
             emit(chunk, "ACCU64/1 COP1PACKSCHEDULE %u %u %u %d\n",
                  id, visit, state + PACK_HOT, d.tight_spaced[state]);

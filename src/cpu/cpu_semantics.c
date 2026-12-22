@@ -30,6 +30,7 @@ static void run(struct semantic_log *l, unsigned arm, const uint32_t *code, unsi
         semantic_check(l, arm, 4, t->epc, SEM_CODE);
         semantic_check(l, arm, 5, t->status & 6, 2);
     }
+
     if (!before && l->failures) {
         l->cause = t->cause;
         l->epc = t->epc;
@@ -52,6 +53,7 @@ static void division(struct accu_result *r, unsigned row)
     const bool wide = row >= 2;
     const bool uns = row & 1;
     const uint32_t code[] = {SEM_R(8, 9, 0, 0, 0x1a + uns + (wide ? 4 : 0)), 0, 0};
+
     const uint64_t inputs[] = {0,
                                1,
                                UINT64_C(0x1234567),
@@ -67,6 +69,7 @@ static void division(struct accu_result *r, unsigned row)
         semantic_check(l, i, 6, s.lo, quotient);
         semantic_check(l, i, 7, s.hi, dividend);
     }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -82,6 +85,7 @@ static void divide_edges(struct accu_result *r)
         const uint64_t minimum = wide ? UINT64_C(0x8000000000000000) : UINT64_C(0xffffffff80000000);
         s.gpr[0] = minimum;
         s.gpr[1] = UINT64_MAX;
+
         uint32_t code[] = {SEM_R(8, 9, 0, 0, wide ? 0x1e : 0x1a), 0, 0};
         run(l, wide, code, 3, 0, false);
         semantic_check(l, wide, 6, s.lo, minimum);
@@ -117,6 +121,7 @@ static void shifts(struct accu_result *r, unsigned row)
                                                : 2],
                                rd ? shift_cases[i].expected[wide][kind] : SEM_SENTINEL);
             }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -142,6 +147,7 @@ static void alu_alias(struct accu_result *r)
         {0x2a, 1},
         {0x2b, 1},
     };
+
     for (unsigned i = 0; i < sizeof ops / sizeof *ops; ++i)
         for (unsigned alias = 0; alias < 4; ++alias) {
             init();
@@ -157,6 +163,7 @@ static void alu_alias(struct accu_result *r)
                                            : 2],
                            rd ? ops[i].expected : SEM_SENTINEL);
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -194,6 +201,7 @@ static void likely(struct accu_result *r)
                 semantic_check(l, arm, 6, s.gpr[2], expected_taken || !is_likely);
                 semantic_check(l, arm, 7, s.gpr[3], expected_taken ? 0 : 2);
             }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -208,6 +216,7 @@ static void jump_links(struct accu_result *r)
         init();
         s.gpr[0] = (int32_t)(SEM_CODE + 16);
         s.gpr[2] = s.gpr[3] = 0;
+
         unsigned rd = alias == 0 ? 9 : alias == 1 ? 8 : 0;
         uint32_t code[] = {SEM_R(8, 0, rd, 0, 9), SEM_R(rd, 0, 10, 0, 0x25), SEM_I(9, 11, 11, 1),
                            SEM_I(9, 11, 11, 2), SEM_I(9, 11, 11, 4)};
@@ -241,6 +250,7 @@ static void overflow(struct accu_result *r)
                 run(l, arm, code, 2, 12, delay);
                 semantic_check(l, arm, 6, s.gpr[2], SEM_SENTINEL);
             }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -273,6 +283,7 @@ static void traps(struct accu_result *r)
                     run(l, arm, code, 2, hit ? 13 : 0, delay);
                     semantic_check(l, arm, 6, s.gpr[2], SEM_SENTINEL);
                 }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -287,6 +298,7 @@ static void unaligned(struct accu_result *r)
     data_cache_hit_writeback_invalidate(accu_scratch + 0x4ff0, 32);
     static const unsigned ops[] = {0x21, 0x23, 0x25, 0x27, 0x37, 0x29,
                                    0x2b, 0x3f, 0x31, 0x35, 0x39, 0x3d};
+
     for (unsigned i = 0; i < sizeof ops / sizeof *ops; ++i)
         for (unsigned delay = 0; delay < 2; ++delay) {
             init();
@@ -305,6 +317,7 @@ static void unaligned(struct accu_result *r)
             for (int g = -1; g <= 1; ++g)
                 semantic_check(l, arm, 9 + g, word[g], SEM_SENTINEL);
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -328,6 +341,7 @@ static void hilo(struct accu_result *r)
         {0x1e, 0, UINT64_MAX},
         {0x1f, 1, UINT64_C(0x3333333333333332)},
     };
+
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
         init();
         s.gpr[0] = UINT64_C(0xfffffffffffffffb);
@@ -340,6 +354,7 @@ static void hilo(struct accu_result *r)
         semantic_check(l, i, 8, s.hi, cases[i].hi);
         semantic_check(l, i, 9, s.lo, cases[i].lo);
     }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -355,6 +370,7 @@ static void arithmetic_right_word(struct accu_result *r)
         {UINT64_C(0xfedcba9876543210), UINT64_C(0xffffffffba987654)},
         {UINT64_C(0xffffffff89abcdef), UINT64_C(0xffffffffffff89ab)},
     };
+
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i)
         for (unsigned kx = 0; kx < 2; ++kx) {
             init();
@@ -367,6 +383,7 @@ static void arithmetic_right_word(struct accu_result *r)
             semantic_check(l, arm, 6, s.gpr[2], cases[i].result);
             semantic_check(l, arm, 7, s.gpr[3], cases[i].result);
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -384,6 +401,7 @@ static void multiply_word_width(struct accu_result *r)
         {5, UINT64_C(0x0000000400000003), UINT64_C(0xffffffec0000000f)},
         {UINT64_C(0x0000000100000003), UINT64_C(0x0000000400000003), UINT64_C(0xfffffff700000009)},
     };
+
     const uint32_t code[] = {SEM_R(8, 9, 0, 0, 0x18), 0, 0};
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
         init();
@@ -393,6 +411,7 @@ static void multiply_word_width(struct accu_result *r)
         semantic_check(l, i, 6, s.hi, (int64_t)(int32_t)(cases[i].product >> 32));
         semantic_check(l, i, 7, s.lo, (int64_t)(int32_t)cases[i].product);
     }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
@@ -416,6 +435,7 @@ static struct divide_result predict_divide(uint64_t rs, uint64_t rt)
     for (unsigned bit = 32; bit--;) {
         const unsigned shifted_high = ((partial_high << 1) | (partial >> 63)) & 7;
         const uint64_t shifted = partial << 1 | ((numerator >> bit) & 1);
+
         const uint64_t addend = subtract ? ~divisor : divisor;
         const unsigned addend_high = subtract ? divisor_high ^ 7 : divisor_high;
         const uint64_t sum = shifted + addend;
@@ -425,6 +445,7 @@ static struct divide_result predict_divide(uint64_t rs, uint64_t rt)
         subtract = high >> 3;
         quotient = quotient << 1 | subtract;
     }
+
     if ((rs ^ rt) & 0x80000000u)
         quotient = -quotient;
     const uint32_t remainder = (uint32_t)rs - quotient * (uint32_t)rt;
@@ -440,6 +461,7 @@ static void sample_divide(struct semantic_log *l, struct divide_sample *sample, 
                      : "hi", "lo");
     sample->quotient = lo;
     sample->remainder = hi;
+
     const struct divide_result expected = predict_divide(sample->dividend, sample->divisor);
     semantic_check(l, arm, 6, lo, expected.lo);
     semantic_check(l, arm, 7, hi, expected.hi);
@@ -492,6 +514,7 @@ static void divide_holdout(struct semantic_log *l, struct divide_sample *samples
             }
         }
     }
+
     C0_WRITE_STATUS(status);
     semantic_check(l, UINT32_MAX, 11, C0_STATUS(), status);
 }
@@ -521,6 +544,7 @@ static void divide_survey(struct accu_result *r, struct semantic_log *l, unsigne
         HOLDOUT_PAIRS = 2048,
         SAMPLES = MATRIX + WALKS,
     };
+
     struct divide_survey_report {
         uint32_t magic, version, prid, status, samples, profile;
         struct semantic_log log;
@@ -548,6 +572,7 @@ static void divide_survey(struct accu_result *r, struct semantic_log *l, unsigne
                     sample->divisor = (uint64_t)high[i] << 32 | low[j];
                     sample_divide(l, sample, arm);
                 }
+
         for (unsigned bit = 32; bit < 64; ++bit)
             for (unsigned clear = 0; clear < 2; ++clear)
                 for (unsigned i = 0; i < sizeof walks / sizeof *walks; ++i) {
@@ -559,12 +584,15 @@ static void divide_survey(struct accu_result *r, struct semantic_log *l, unsigne
                     sample_divide(l, sample, arm);
                 }
     }
+
     semantic_finish(r, l);
     report->log = *l;
     accu_probe_capture(l->id, report, offsetof(struct divide_survey_report, sample) +
                                       report->samples * sizeof *report->sample);
 }
 
+/* Word division on a 64-bit register file has two width questions. Which operand
+ * bits participate, and how are the quotient and remainder extended? */
 static void divide_word_width(struct accu_result *r)
 {
     struct semantic_log *l = &logs[16];
@@ -574,6 +602,7 @@ static void divide_word_width(struct accu_result *r)
         divide_survey(r, l, profile);
         return;
     }
+
     if (!semantic_cpu_begin(r))
         return;
     static const struct { uint64_t rs, rt; } cases[] = {
@@ -598,6 +627,7 @@ static void divide_word_width(struct accu_result *r)
     enum { CASES = sizeof cases / sizeof *cases };
     struct div_report {
         uint32_t magic, version;
+
         struct semantic_log log;
         struct { uint64_t quotient, remainder; } sample[CASES];
     };
@@ -613,6 +643,7 @@ static void divide_word_width(struct accu_result *r)
         run(l, i, code, 3, 0, false);
         report->sample[i].quotient = s.lo;
         report->sample[i].remainder = s.hi;
+
         const struct divide_result expected = predict_divide(cases[i].rs, cases[i].rt);
         semantic_check(l, i, 6, s.lo, expected.lo);
         semantic_check(l, i, 7, s.hi, expected.hi);
@@ -643,6 +674,7 @@ static void load_interlock(struct accu_result *r)
     _Static_assert((WORDS + 2) * 4 <= WARM_LINES * 32, "Warm the complete load probe");
     struct load_report {
         uint32_t magic, version;
+
         struct semantic_log log;
         uint32_t count[VISITS][CASES][2];
     };
@@ -652,6 +684,7 @@ static void load_interlock(struct accu_result *r)
     struct load_report *const report = (void *)ACCU_SCRATCH(probe_packet);
     struct semantic_log *l = &logs[17];
     semantic_reset(l, FIRST + 17);
+
     if (!semantic_cpu_begin(r))
         return;
     *report = (struct load_report){.magic = 0x4c444931, .version = 1}; /* LDI1 */
@@ -689,6 +722,7 @@ static void load_interlock(struct accu_result *r)
                 report->count[visit][arm][spaced] = (uint32_t)s.gpr[3] - (uint32_t)s.gpr[2];
             }
     semantic_cpu_end();
+
     semantic_finish(r, l);
     report->log = *l;
     accu_probe_capture(l->id, report, sizeof *report);
@@ -713,6 +747,7 @@ void accu_cpu_semantic_emit(unsigned id, const struct accu_result *r, struct tex
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(id, name, fn) {id, name, fn, .emit = accu_cpu_semantic_emit, .flags = ACCU_TEST_QUIET}
 static const struct accu_parameter_range divide_profiles[] = {
     {1, 1, 1, "Divisor and dividend sweep"}, {2, 2, 1, "Independent operands in both KX modes"},

@@ -11,6 +11,7 @@ static void instruction(struct semantic_log *l, unsigned arm, uint32_t op, unsig
         s.status &= ~0x20000000u;
     s.gpr[2] = SEM_SENTINEL;
     s.fp[2] = SEM_SENTINEL;
+
     uint32_t code[] = {delay ? SEM_I(4, 0, 0, 1) : op, delay ? op : 0, SEM_I(13, 0, 11, 0x1234)};
     semantic_cpu_run(&s, code, 3);
     semantic_frame(l, arm, &s, exception, ce, SEM_CODE, delay);
@@ -20,10 +21,12 @@ static void instruction(struct semantic_log *l, unsigned arm, uint32_t op, unsig
     if (cu1 && exception == 15)
         semantic_check(l, arm, 11, semantic_cpu_trap()->fcsr, 0x20000);
 }
+
 static void reserved_integer(struct accu_result *r)
 {
     struct semantic_log *l = &logs[0];
     semantic_reset(l, FIRST);
+
     if (!semantic_cpu_begin(r))
         return;
     const unsigned major[] = {0x13, 0x1c, 0x1d, 0x1e, 0x1f, 0x33, 0x3b};
@@ -34,6 +37,7 @@ static void reserved_integer(struct accu_result *r)
     for (unsigned delay = 0; delay < 2; ++delay) {
         for (unsigned i = 0; i < sizeof major / sizeof *major; ++i)
             instruction(l, arm++, major[i] << 26, 10, 0, delay, true);
+
         for (unsigned i = 0; i < sizeof special / sizeof *special; ++i)
             instruction(l, arm++, special[i], 10, 0, delay, true);
         for (unsigned i = 0; i < sizeof regimm / sizeof *regimm; ++i)
@@ -45,15 +49,18 @@ static void reserved_integer(struct accu_result *r)
         for (unsigned i = 0; i < 3; ++i)
             instruction(l, arm++, 0x40000000u | idle[i] << 21, 0, 0, delay, true);
     }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
 static void cop0_nops(struct accu_result *r)
 {
     struct semantic_log *l = &logs[1];
     semantic_reset(l, FIRST + 1);
     if (!semantic_tlb_begin(r))
         return;
+
     unsigned arm = 0;
     for (unsigned operand = 0; operand < 3; ++operand)
         for (unsigned fn = 0; fn < 64; ++fn) {
@@ -77,8 +84,10 @@ static void cop0_nops(struct accu_result *r)
             }
         }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
+
 static void cop1_reserved(struct accu_result *r)
 {
     struct semantic_log *l = &logs[2];
@@ -106,9 +115,14 @@ static void cop1_reserved(struct accu_result *r)
                 instruction(l, arm++, 0x45000000u | rt << 16, usable ? 15 : 11, usable ? 0 : 1,
                             delay, usable);
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
+/* Vary the operand fields while keeping the operation recognizable. This
+ * separates encodings the CPU accepts with ignored bits from ones that raise an
+ * exception. */
 static void cop0_operands(struct accu_result *r)
 {
     struct semantic_log *l = &logs[3];
@@ -122,6 +136,7 @@ static void cop0_operands(struct accu_result *r)
             .hi = 0x04566037, .lo0 = 0x6801e, .lo1 = 0x6901e, .index = 7};
         semantic_tlb_write(entry);
         semantic_tlb_regs((struct semantic_tlb_entry){.index = 7});
+
         struct semantic_cpu s = semantic_cpu_init();
         uint32_t code[] = {0x42000001u | operands[p], 0, 0, 0x402a5000, 0x400b1000, 0, 0};
         semantic_cpu_run(&s, code, 7);
@@ -153,8 +168,10 @@ static void cop0_operands(struct accu_result *r)
         semantic_check(l, arm++, 9, s.status & 6, 0);
     }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
+
 static void cop3(struct accu_result *r)
 {
     struct semantic_log *l = &logs[4];
@@ -162,6 +179,7 @@ static void cop3(struct accu_result *r)
     if (!semantic_cpu_begin(r))
         return;
     unsigned arm = 0;
+
     for (unsigned enabled = 0; enabled < 2; ++enabled)
         for (unsigned delay = 0; delay < 2; ++delay)
             for (unsigned form = 0; form < 8; ++form) {
@@ -173,15 +191,18 @@ static void cop3(struct accu_result *r)
                 semantic_cpu_run(&s, code, 2);
                 semantic_frame(l, arm++, &s, 10, 0, SEM_CODE, delay);
             }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
 void accu_cpu_decode_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                           accu_text_line emit)
 {
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name, fn)                                                                           \
     {FIRST + n, "cpu.decode." name, fn, .emit = accu_cpu_decode_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cpu_decode_tests) = {ROW(0, "reserved-integer", reserved_integer),

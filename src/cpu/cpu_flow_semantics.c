@@ -5,6 +5,10 @@
 
 enum { FIRST = 2320, ROWS = 6 };
 static struct semantic_log logs[ROWS];
+
+/* A transfer in a delay slot leaves two candidate destinations. The code at each
+ * destination must be distinguishable to tell which path supplied the next
+ * instruction. */
 static void nested(struct accu_result *r)
 {
     struct semantic_log *l = &logs[0];
@@ -47,15 +51,18 @@ static void nested(struct accu_result *r)
                            inner == 3 ? (uint64_t)(int64_t)(int32_t)(SEM_CODE + 36)
                                       : (uint64_t)(int64_t)(int32_t)(SEM_CODE + 64));
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
 static void indirect(struct accu_result *r)
 {
     struct semantic_log *l = &logs[1];
     semantic_reset(l, FIRST + 1);
     if (!semantic_cpu_begin(r))
         return;
+
     unsigned arm = 0;
     for (unsigned link = 0; link < 2; ++link)
         for (unsigned change = 0; change < 3; ++change) {
@@ -79,9 +86,13 @@ static void indirect(struct accu_result *r)
                 semantic_check(l, arm, 10, s.gpr[1], s.gpr[3]);
             ++arm;
         }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
+/* Check the link register even on the untaken path. A correct destination PC
+ * alone says nothing about whether the branch wrote its return address. */
 static void conditional_links(struct accu_result *r)
 {
     struct semantic_log *l = &logs[2];
@@ -112,9 +123,13 @@ static void conditional_links(struct accu_result *r)
                     semantic_check(l, arm++, 9, s.gpr[3],
                                    (uint64_t)(int64_t)(int32_t)(SEM_CODE + 12));
                 }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
+/* Put the control transfer near a page edge so fetching a delay slot can require
+ * a translation separate from the branch. */
 static void cross_page(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
@@ -188,12 +203,14 @@ static void cross_page(struct accu_result *r, unsigned row)
     semantic_tlb_end();
     semantic_finish(r, l);
 }
+
 static void cross32(struct accu_result *r) { cross_page(r, 3); }
 static void cross64(struct accu_result *r) { cross_page(r, 4); }
 static void hilo_reverse(struct accu_result *r)
 {
     struct semantic_log *l = &logs[5];
     semantic_reset(l, FIRST + 5);
+
     if (!semantic_cpu_begin(r))
         return;
     const unsigned ops[] = {0x18, 0x19, 0x1c, 0x1d, 0x1a, 0x1b, 0x1e, 0x1f};
@@ -217,15 +234,18 @@ static void hilo_reverse(struct accu_result *r)
                 semantic_check(l, arm, 10, s.hi, op < 4 ? 0 : 2);
                 semantic_check(l, arm++, 11, s.lo, op < 4 ? 15 : 1);
             }
+
     semantic_cpu_end();
     semantic_finish(r, l);
 }
+
 void accu_cpu_flow_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                         accu_text_line emit)
 {
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name, fn)                                                                           \
     {FIRST + n, "cpu.flow." name, fn, .emit = accu_cpu_flow_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cpu_flow_tests) = {ROW(0, "nested-control-transfers", nested),

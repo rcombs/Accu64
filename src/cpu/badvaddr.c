@@ -80,6 +80,8 @@ static bool delivered(unsigned i)
            (event->cause & 0x8000007c) == (uint32_t)codes[i] << 2;
 }
 
+/* Use the address from an earlier exception as a marker. A later exception that
+ * leaves BadVAddr alone must preserve that marker. */
 static bool retains(unsigned i)
 {
     const volatile struct badva_event *event = &badva_trace.event[i];
@@ -133,6 +135,7 @@ static void badvaddr_retention(struct accu_result *result)
     else if (!retains(BREAK))
         bad |= BAD_BREAK_RETENTION;
     const bool watched = delivered(WATCH);
+
     if (!watched)
         bad |= BAD_WATCH;
     else if (!retains(WATCH))
@@ -142,6 +145,7 @@ static void badvaddr_retention(struct accu_result *result)
         bad |= BAD_WATCH_CONTROL;
     badva_trace.failed = bad;
     data_cache_hit_writeback((void *)&badva_trace, sizeof badva_trace);
+
     accu_exact(result, bad, 0);
 }
 

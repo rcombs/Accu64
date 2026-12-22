@@ -3,6 +3,9 @@
 enum { FIRST = 2220, ROWS = 4 };
 static struct semantic_log logs[ROWS];
 
+/* Model the Random sequence instruction by instruction. Wired bounds the
+ * replacement range, so a read after wrapping can distinguish an incorrect lower
+ * bound from a one-step timing error. */
 static unsigned simulate(unsigned wired, unsigned cycles)
 {
     unsigned random = 31;
@@ -41,6 +44,7 @@ static void decrement(struct accu_result *r)
     for (unsigned wired = 0; wired < 64; ++wired) {
         uint32_t code[160] = {SEM_I(9, 0, 12, 2)};
         unsigned count = 1;
+
         unsigned loop = count;
         code[count++] = SEM_I(13, 0, 8, wired);
         code[count++] = 0x40883000; /* MTC0 t0,Wired */
@@ -81,6 +85,7 @@ static void early(struct accu_result *r)
         code[count++] = SEM_I(13, 0, 8, 20);
         code[count++] = SEM_I(13, 0, 11, 5);
         code[count++] = 0x40883000;
+
         for (unsigned i = 0; i < 11; ++i)
             code[count++] = 0;
         code[count++] = 0x40090800; /* Random = 21 */
@@ -94,6 +99,7 @@ static void early(struct accu_result *r)
         code[count] = SEM_I(5, 12, 0, (int)loop - (int)count - 1);
         ++count;
         code[count++] = 0;
+
         struct semantic_cpu s = semantic_cpu_init();
         semantic_cpu_run(&s, code, count);
         semantic_check(l, gap, 0, semantic_cpu_trap()->hits, 0);
@@ -138,6 +144,7 @@ static void write_random(struct accu_result *r)
             semantic_check(l, arm, 130, changed, 1);
         }
     semantic_tlb_end();
+
     semantic_finish(r, l);
 }
 
@@ -147,6 +154,7 @@ void accu_cp0_random_emit(unsigned id, const struct accu_result *r, struct text_
     if (r->kind != ACCU_SKIPPED && r->kind != ACCU_PENDING && id >= FIRST && id < FIRST + ROWS)
         semantic_emit(id, &logs[id - FIRST], c, emit);
 }
+
 #define ROW(n, name, fn) {FIRST + n, "cp0." name, fn, .emit = accu_cp0_random_emit, .flags = ACCU_TEST_QUIET}
 ACCU_TEST_TABLE(accu_cp0_random_tests) = {
     ROW(0, "wired-random-write-masks", masks),

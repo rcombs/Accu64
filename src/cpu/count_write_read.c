@@ -138,6 +138,7 @@ static unsigned check_row(const struct row *r)
     if (s->reference[0].word != FIRST_WORD || s->reference[1].word != FIRST_WORD ||
         t->word != FIRST_WORD || t->second != expected)
         bad |= BAD_WORD;
+
     if (s->written != written || t->open - written > 32 ||
         (r->mode && (t->open - written != 5 || t->open - t->early != 3)) ||
         s->pre_next - s->pre > 1 || s->restored - s->pre > 256 ||
@@ -205,6 +206,7 @@ __attribute__((cold, noinline)) static bool check_cohorts(unsigned needs[READS])
         const struct row *const r = &report.rows[i];
         const struct sample *const s = &r->sample;
         const unsigned phase = pre_write_phase(s);
+
         if (phase == COUNT_PHASES)
             continue;
         const unsigned half = s->pre_next - s->pre;
@@ -215,6 +217,7 @@ __attribute__((cold, noinline)) static bool check_cohorts(unsigned needs[READS])
         const unsigned lead = 2 * (target->open - s->pre) + target_half - half;
         if (!r->mode && lead % COUNT_PHASES)
             return false;
+
         const unsigned time = cycles(target);
         uint16_t *const min = &minimum[r->read][phase][half][r->mode];
         if (!*min || time < *min)
@@ -224,6 +227,7 @@ __attribute__((cold, noinline)) static bool check_cohorts(unsigned needs[READS])
             rollover_labels[r->read][phase][half] |= 1u << label;
         }
     }
+
     for (unsigned read = 0; read < READS; ++read)
         for (unsigned phase = 0; phase < COUNT_PHASES; ++phase)
             for (unsigned half = 0; half < COUNT_HALVES; ++half) {
@@ -252,6 +256,7 @@ static inline __attribute__((always_inline)) void measure_read(unsigned visit, u
     r->read = k / (SLIDES * MODES);
     r->slide = k / MODES % SLIDES;
     r->mode = k % MODES;
+
     const bool wrap = r->mode >= 4;
     const uint32_t delta = r->mode ? (r->mode - 1) % 3 : 0;
     const struct plan plan = {reads[r->read], r->mode ? accu_count_read_write : accu_count_read_nop,
@@ -298,6 +303,7 @@ static unsigned check_visibility(const struct visibility_row *r)
         return BAD_COUNT;
     for (unsigned i = 0; i < 2; ++i) {
         const struct stamps *const anchors[2] = {&s->before[i], &s->after[i]};
+
         for (unsigned j = 0; j < 2; ++j) {
             const struct stamps *const a = anchors[j];
             if (a->word != FIRST_WORD)
@@ -308,6 +314,7 @@ static unsigned check_visibility(const struct visibility_row *r)
     }
     if (r->mode) {
         const unsigned age = r->gap - (r->gap != 0);
+
         if (s->first - s->written != age / 2 || s->next - s->written != (age + 1) / 2 ||
             s->settled - s->written != 4 || settled_half != 1)
             return BAD_VISIBILITY;
@@ -334,6 +341,9 @@ static void patch_visibility(bool write, unsigned gap)
 static const unsigned visibility_gaps[VISIBILITY_GAPS] = {0, 1, 2, 3, 5, 8};
 
 __attribute__((noinline, section(".text.accu64.after_timing.score_count_visibility")))
+
+/* Move the read relative to the Count write. The old and newly programmed counter
+ * values identify which side of the write the read observed. */
 static void score_visibility(void)
 {
     unsigned phases[VISIBILITY_SLOTS - 1][2] = {{0}};
@@ -343,6 +353,7 @@ static void score_visibility(void)
         report.failed |= errors;
         if (errors & (BAD_COUNT | BAD_WORD))
             continue;
+
         const struct visibility_sample *const s = &r->sample;
         const unsigned pre_half = s->pre_next - s->pre;
         const unsigned pre = phase_at(s->before, s->pre, pre_half);
@@ -354,6 +365,7 @@ static void score_visibility(void)
                 report.failed |= BAD_PHASE;
         }
     }
+
     const unsigned all = (1 << (COUNT_PHASES * COUNT_HALVES)) - 1;
     for (unsigned gap = 0; gap < VISIBILITY_GAPS; ++gap) {
         const unsigned *const covered = phases[visibility_gaps[gap]];
@@ -371,6 +383,7 @@ static void measure_visibility(void)
         return;
     }
     memset(&live_visibility, 0, sizeof live_visibility);
+
     for (unsigned visit = 0; visit < VISIBILITY_VISITS; ++visit) {
         for (unsigned seq = 0; seq < VISIBILITY_CASES; ++seq) {
             const unsigned k = visit & 1 ? VISIBILITY_CASES - 1 - seq : seq;
@@ -398,6 +411,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+
     if (!accu_rdp_claim(result) || !accu_overlap_ai_claim(result))
         return;
     accu_probe_save_video();
@@ -414,6 +428,7 @@ static void test(struct accu_result *result)
         report.failed = BAD_DEVICE;
         goto finish;
     }
+
     data_cache_hit_writeback_invalidate(CachedAddr(source), 16);
     source[0] = FIRST_WORD;
     source[1] = NEXT_WORD;
@@ -435,6 +450,7 @@ static void test(struct accu_result *result)
             measure_read(visit, seq);
     if (!visibility && !report.failed && !complete_cohorts())
         report.failed |= BAD_COHORT;
+
     if (!timer_pending && (C0_CAUSE() & TIMER_IRQ))
         C0_WRITE_COMPARE(compare);
     C0_WRITE_STATUS(status);
@@ -449,6 +465,7 @@ static void test(struct accu_result *result)
         report.failed |= BAD_WORD;
 finish:
     report.ready = 1;
+
     const unsigned legacy_rows = report.completed < LEGACY_ROWS ? LEGACY_ROWS : report.completed;
     const size_t size = visibility ? offsetof(struct phase_report, visibility) +
                         report.completed * sizeof(struct visibility_row) :

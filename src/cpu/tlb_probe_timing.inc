@@ -60,6 +60,7 @@ static void tlb_clock_align(struct tlb_clock_row *row, const volatile uint32_t *
         const uint32_t before = C0_COUNT();
         const uint32_t current = *ri;
         after = C0_COUNT();
+
         if ((current ^ prior) == TLB_CLOCK_RI_BANK && (current & TLB_CLOCK_RI_BANK)) {
             row->edge_lo = before;
             row->edge_hi = after;
@@ -69,6 +70,9 @@ static void tlb_clock_align(struct tlb_clock_row *row, const volatile uint32_t *
     } while ((int32_t)(after - deadline) < 0);
 }
 
+/* Check Index for the expected hit or miss independently of timing. The
+ * timestamps split the probe, branch and return paths and expose the half-tick
+ * phase of Count. */
 static void probe_timing(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -83,6 +87,7 @@ static void probe_timing(struct accu_result *result)
     p->code = TLB_CLOCK_CODE;
     p->fall_pc = TLB_CLOCK_CODE + TLB_CLOCK_FALL;
     p->return_pc = TLB_CLOCK_CODE + TLB_CLOCK_RETURN;
+
     accu_probe_capture(TLB_CLOCK_ID, p, sizeof(*p));
     struct semantic_log log;
     semantic_reset(&log, TLB_CLOCK_ID);
@@ -94,6 +99,7 @@ static void probe_timing(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
+
     const volatile uint32_t *const vi = (void *)0xa4400000;
     const volatile uint32_t *const ri_refresh = (void *)0xa4700010;
     p->status = vi[0];
@@ -106,6 +112,7 @@ static void probe_timing(struct accu_result *result)
     accu_install_code(code, tlb_probe_timing_image, 4 * (tlb_probe_timing_end - tlb_probe_timing_image));
     void (*const run)(struct tlb_clock_sample *, unsigned, void *, uint32_t) =
         (void *)(TLB_CLOCK_CODE + 4 * (tlb_probe_timing_entry - tlb_probe_timing_image));
+
     struct entry probe = {.hi = VA | TLB_CLOCK_ASID, .index = SLOT, .lo0 = TLB_CLOCK_LO0, .lo1 = TLB_CLOCK_LO1};
     write_entry(probe);
     for (unsigned visit = 0; visit < TLB_CLOCK_VISITS; ++visit)
@@ -130,6 +137,7 @@ static void probe_timing(struct accu_result *result)
     cleanup();
     p->ready = 1;
     p->elapsed = C0_COUNT() - started;
+
     const uint32_t fall_tag = ((TLB_CLOCK_CODE & 0x1ffff000u) >> 4) | 0x80;
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct tlb_clock_row *const r = &p->rows[i];
@@ -142,6 +150,7 @@ static void probe_timing(struct accu_result *result)
                               r->ri_before == r->ri_after;
         semantic_check(&log, i, 8, anchored, true);
         semantic_check(&log, i, 0, s->index >> 31, !r->hit);
+
         if (r->hit) {
             semantic_check(&log, i, 1, s->index & 31, SLOT);
             semantic_check(&log, i, 2, s->lo0, TLB_CLOCK_LO0);
@@ -154,6 +163,7 @@ static void probe_timing(struct accu_result *result)
     }
     semantic_check(&log, 0, 6, p->status & 3, 0);
     semantic_check(&log, 0, 7, p->h_start, 0);
+
     accu_exact(result, log.failures, 0);
     if (log.failures)
         return;

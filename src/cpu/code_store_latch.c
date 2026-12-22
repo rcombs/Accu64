@@ -92,6 +92,7 @@ static unsigned grade(volatile struct visit *v, uint32_t initial)
             s->bank_hi - s->bank_lo > 64 || s->stamp[0] - s->bank_hi - CSL_BANK_LEAD > 64 ||
             ((s->bank_word ^ initial) & ~(uint32_t)BANK))
         errors |= BAD_STAMP;
+
     const unsigned half = s->stamp[1] - s->stamp[0] - 1;
     if (half >= 2 || 2 * ((s->stamp[0] - s->origin) % 3) + half != s->phase)
         errors |= BAD_STAMP;
@@ -107,6 +108,7 @@ static unsigned grade(volatile struct visit *v, uint32_t initial)
             ((v->group == CSL_OVERLAP_GROUP || (!indexed && v->cut >= ORIGINAL_CUTS)) &&
              !valid_tag(s->after[1], s->entry)))
         errors |= BAD_TAG;
+
     const bool current_index = v->mode == CACHED_INDEX || v->mode == UNCACHED_INDEX;
     const bool older_target = v->cut == 0 || v->cut == 1 || v->cut == 4;
     const bool new_instruction = indexed ?
@@ -130,6 +132,7 @@ static void run_visit(volatile struct packet *p, volatile struct visit *v)
     size_t close = CSL_BRANCH_CLOSE;
     s->origin = p->elapsed;
     s->flags = v->group;
+
     if (v->group) {
         const bool overlap = v->group == CSL_OVERLAP_GROUP;
         const unsigned cache = overlap ? CSL_OVERLAP_CACHE / 4 : CSL_SEQUENCE / 4 + (v->setup ? 4 : 2);
@@ -150,6 +153,7 @@ static void run_visit(volatile struct packet *p, volatile struct visit *v)
         s->flags |= v->setup ? CSL_WARM_TARGET : 0;
     }
     image[(s->patch - CSL_BODY) / 4] = OLD_WORD;
+
     memcpy(&image[close / 4], csl_close, 4 * (csl_close_end - csl_close));
     s->issue = (v->store == SHAM_STORE ? CSL_BODY + CSL_SHAM : s->patch) | 0x20000000u;
     accu_install_code((void *)CSL_BODY, image, sizeof image);
@@ -208,6 +212,9 @@ static void branch_visits(volatile struct packet *p, unsigned phase, unsigned cu
             }
 }
 
+/* Compare the instruction that ran with the word left behind by the store. A
+ * correct final word does not establish which version was fetched during the
+ * overlap. */
 static void score_overlap(struct accu_result *result, const volatile struct visit *row,
                           bool compact)
 {
@@ -254,6 +261,7 @@ static void score_timing(struct accu_result *result, const volatile struct packe
         {{65, 66}, {109, 111}, {120, 121}, {120, 121}, {65, 66}, {120, 121}, {120, 121}},
     };
     const bool compact = p->profile == COMPACT;
+
     for (unsigned i = 0; i < p->count; ++i) {
         const volatile struct visit *const v = &p->visits[i];
         if (v->group == CSL_OVERLAP_GROUP) {
@@ -295,6 +303,7 @@ static void code_store_latch(struct accu_result *result)
     }
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const unsigned profile = accu_test_argument();
     const unsigned phases = profile == COMPACT ? 2 : 6;
@@ -310,6 +319,7 @@ static void code_store_latch(struct accu_result *result)
     p->code = CSL_BODY;
     p->wrapper = CSL_RUNNER;
     p->ri_before = refresh_read(RI_REFRESH);
+
     if (!(p->ri_before & ENABLE) || !accu_probe_quiet_ntsc_video()) {
         p->errors = BAD_SETUP;
         goto done;
@@ -319,6 +329,7 @@ static void code_store_latch(struct accu_result *result)
     accu_install_code((void *)CSL_RUNNER, csl_runner, CSL_RUNNER_BYTES);
     for (unsigned i = 0; i < phases; ++i) {
         const unsigned phase = profile == COMPACT ? 3 * i : i;
+
         if (profile != OVERLAP)
             index_visits(p, phase);
         branch_visits(p, phase, profile == ORIGINAL ? ORIGINAL_CUTS : ARRAY_COUNT(targets));
@@ -328,6 +339,7 @@ static void code_store_latch(struct accu_result *result)
 done:
     p->ri_after = refresh_read(RI_REFRESH);
     p->elapsed = TICKS_READ() - origin;
+
     if (((p->ri_before ^ p->ri_after) & ~(uint32_t)BANK) || accu_refresh_devices_busy())
         p->errors |= BAD_SETUP;
     accu_probe_capture(ID, (const void *)p, sizeof(*p) + p->count * sizeof(struct visit));

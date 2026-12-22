@@ -94,6 +94,7 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     unsigned third_offset = arm.geometry == FAR ? DISTANT : 0;
     uint32_t *const c = arm.geometry == TWO_LINE ? a + 1 : slot - LINE / 4 + third_offset / 4;
     uint32_t *const d = arm.geometry == TWO_LINE ? other + 1 : other - LINE / 4 + third_offset / 4;
+
     uint32_t *const nodes[] = {a, c, other, d};
 
     flush_lines(nodes);
@@ -105,6 +106,7 @@ static uint32_t sample(struct reuse_arm arm, bool dirty, volatile struct reuse_s
     write_word(other + 2, initial[1]);
     *out = (struct reuse_sample){0};
     __asm__ volatile("sync" ::: "memory");
+
     if (dirty)
         accu_reuse_dirty(a, out);
     else
@@ -157,6 +159,7 @@ static void reuse_case(struct accu_result *result, unsigned index)
         {locality ? LOCAL : geometry, locality ? 0 : LINE},
         {locality ? FAR : geometry, 0},
     };
+
     struct reuse_trace *const buffer = reuse_trace(index);
     volatile struct reuse_trace *const trace = UncachedAddr(buffer);
     data_cache_hit_writeback_invalidate(buffer, sizeof *buffer);
@@ -180,6 +183,7 @@ static void reuse_case(struct accu_result *result, unsigned index)
         trace->count = n + 1;
         paired[n] = (int32_t)trace->samples[n][1].count - (int32_t)trace->samples[n][0].count;
     }
+
     if (failed)
         accu_exact(result, failed, 0);
     else {
@@ -247,6 +251,7 @@ static uint32_t stage_walk(uint32_t *const banks[2], bool grouped, bool parser)
         sum += expected[i];
     }
     __asm__ volatile("sync" ::: "memory");
+
     if (parser)
         return sum;
     uint32_t sequence = 0;
@@ -255,6 +260,8 @@ static uint32_t stage_walk(uint32_t *const banks[2], bool grouped, bool parser)
     return sequence;
 }
 
+/* Compare walks at the same reuse distance. Revisiting a line after a conflicting
+ * access can cost both a refill and a writeback if the displaced line was dirty. */
 static void walk_deltas(const struct walk_sample s[WALK_ARMS], int32_t delta[WALK_ARMS])
 {
     delta[0] = (int32_t)s[1].count - (int32_t)s[0].count;
@@ -274,6 +281,7 @@ static void walk_case(struct accu_result *result)
         accu_exact(result, 1, 0);
         return;
     }
+
     uint32_t failed = 0;
     uint32_t *const home = reuse_ram + SLOT_OFFSET / 4;
     for (unsigned n = 0; n < REPEATS; ++n) {
@@ -328,6 +336,7 @@ static void walk_case(struct accu_result *result)
         }
         cpu_walk_trace.runs = n + 1;
     }
+
     data_cache_hit_writeback(&cpu_walk_trace, sizeof cpu_walk_trace);
     accu_exact_scored(result, failed, UINT32_C(0xff00));
 }
@@ -364,6 +373,7 @@ void accu_reuse_emit(unsigned id, struct text_chunk *chunk, reuse_text_line emit
     if (id < REUSE_FIRST || id > REUSE_LAST)
         return;
     volatile const struct reuse_trace *const trace = UncachedAddr(reuse_trace(id - REUSE_FIRST));
+
     if (!trace->count)
         return;
     for (unsigned arm = 0; arm < 2; ++arm) {
