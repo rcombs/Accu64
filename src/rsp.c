@@ -87,7 +87,6 @@ struct rsp_restore {
     volatile uint32_t *dma_bank;
     uint32_t dma_register[REGISTER_COUNT];
     uint32_t vi_control;
-    uint32_t restore_signals;
     bool have_vi_control;
 };
 
@@ -109,6 +108,9 @@ static void sync_access(void)
     __asm__ volatile("sync" ::: "memory");
 }
 
+/* Set/clear command bits alternate for each of the eight status signals. */
+#define SP_CLEAR_SIGNALS (SP_WSTATUS_CLEAR_SIG0 * 0x5555u)
+
 static int claim_rsp(struct accu_result *result, struct rsp_state *state)
 {
     state->status = sp_registers[STATUS];
@@ -126,18 +128,21 @@ static int claim_rsp(struct accu_result *result, struct rsp_state *state)
     restore.have_witness = false;
     restore.dma_bank = NULL;
     restore.have_vi_control = false;
-    restore.restore_signals = 0;
     accu_on_cleanup(restore_rsp);
     *mi_mask = 1u; /* Clear the SP mask while preserving the other interrupt masks. */
+    sp_registers[STATUS] = SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_CLEAR_BREAK_IRQ | SP_CLEAR_SIGNALS;
+    sync_access();
     return 1;
 }
 
-static void release_rsp(const struct rsp_state *state, uint32_t signals)
+static void release_rsp(const struct rsp_state *state)
 {
     uint32_t control = SP_STOP | SP_CLEAR_BROKE | SP_ACK_IRQ;
     control |= state->status & SP_STEP ? SP_SET_STEP : SP_CLEAR_STEP;
     control |= state->status & SP_INTR_ON_BREAK ? SP_SET_BREAK_IRQ : SP_CLEAR_BREAK_IRQ;
-    sp_registers[STATUS] = control | signals;
+    for (unsigned i = 0; i < 8; ++i)
+        control |= (SP_WSTATUS_CLEAR_SIG0 << (2 * i)) << !!(state->status & (SP_STATUS_SIG0 << i));
+    sp_registers[STATUS] = control;
     *sp_pc = state->pc;
     *mi_mask = state->mi_sp_enabled ? 2u : 1u;
 }
@@ -436,7 +441,7 @@ static void restore_rsp(void)
             sp_registers[DRAM_ADDR] = restore.dram_addr;
         }
     }
-    release_rsp(&restore.state, restore.restore_signals);
+    release_rsp(&restore.state);
     if (restore.have_vi_control)
         *vi_control = restore.vi_control;
 }
@@ -1509,9 +1514,6 @@ static void rsp_dma_irq(struct accu_result *result, unsigned arm, unsigned delay
     restore.vi_control = *vi_control;
     restore.have_vi_control = true;
     *vi_control = 0;
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < sizeof clear / sizeof *clear; ++i)
-        restore.restore_signals |= clear[i] << (bool)(restore.state.status & (SP_STATUS_SIG0 << i));
     /* A RDRAM FullSync submitted during this DMA can wait until drain.
        Stage the early command first and keep DP masked through SP1. */
     bool dp_ready = dp_arm != IRQ_DP_BEFORE || stage_full_sync();
@@ -2705,9 +2707,6 @@ bool accu_overlap_sp_prepare(struct overlap_sp_geometry *g, bool normal)
         return false;
     for (unsigned i = 0; i < 2; ++i)
         restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
-    const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < 2; ++i)
-        restore.restore_signals |= clear[i] << (bool)(restore.state.status & (SP_STATUS_SIG1 << i));
     if (normal) {
         volatile uint32_t *next = sp_imem + PROGRAM_OFFSET / 4 + OVERLAP_CODE_WORDS;
         save_data(next, 1);
@@ -2798,7 +2797,6 @@ bool accu_sp_resume_prepare(void)
     };
     if (!save_registers(registers, 1, sizeof code / sizeof *code))
         return false;
-    restore.restore_signals |= SP_WSTATUS_CLEAR_SIG2 << !!(restore.state.status & SP_STATUS_SIG2);
     write_program(code, sizeof code / sizeof *code);
     accu_sp_resume_park();
     return true;
@@ -2823,9 +2821,6 @@ __attribute__((cold)) uint32_t accu_prior_dp_rsp_prepare(void)
     if (!save_registers(registers, 2, sizeof code / sizeof *code))
         return 0;
     save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
-    const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < 2; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG1 << i));
     write_program(code, sizeof code / sizeof *code);
     return PROGRAM_OFFSET + sizeof code;
 }
@@ -2875,15 +2870,12 @@ __attribute__((cold, noinline)) static bool install_graphics_yield(const uint32_
     const unsigned regs[] = {4, 6, 7, 8, 9, 10};
     /* Audio uses only r7. The resumed graphics segment resets it. */
     const uint32_t audio[] = {ACTIVE_ORI(7, 0, 1024), 0x24e7ffff, 0x14e0fffe, 0, 13, 0};
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
     if (!save_registers(regs, sizeof regs / sizeof *regs, words))
         return false;
     save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
     if (paced)
         save_data(sp_dmem + GFX_OFFER_TABLE / 4, 2 * RSP_GFX_SEGMENTS);
     save_data(sp_imem + RSP_AUDIO_ENTRY / 4, sizeof audio / sizeof *audio);
-    for (unsigned i = 0; i < 3; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
     write_program(graphics, words);
     for (unsigned i = 0; i < sizeof audio / sizeof *audio; ++i)
         sp_imem[RSP_AUDIO_ENTRY / 4 + i] = audio[i];
@@ -3006,9 +2998,6 @@ __attribute__((cold)) bool accu_rsp_producer_prepare(uint32_t start, uint32_t en
     volatile uint32_t *const task_type = sp_dmem + 0xfc0 / 4;
     save_data(task_type, 1);
     *task_type = 1; /* Graphics task classification for low-level RSP schedulers. */
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < 3; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
     write_program(code, sizeof code / sizeof *code);
     sync_access();
     return true;
@@ -3058,9 +3047,6 @@ __attribute__((cold)) bool accu_rsp_dpc_prepare(uint32_t start, uint32_t prefix,
     save_data(sp_dmem + OBSERVATION_OFFSET / 4, 1);
     if (!save_registers(regs, sizeof regs / sizeof *regs, 13))
         return false;
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < 3; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
     for (unsigned i = 0; i < sizeof writer / sizeof *writer; ++i)
         sp_imem[IMEM_DPC_WRITER / 4 + i] = writer[i];
     sp_imem[IMEM_DPC_POISON / 4] = ACTIVE_SW(7, 0, OBSERVATION_OFFSET);
@@ -3194,9 +3180,6 @@ __attribute__((cold)) bool accu_imem_break_prepare(struct accu_result *r, struct
         return false;
     }
     save_data(sp_dmem + 0x100 / 4, 2);
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < 3; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
     g->source = (uintptr_t)max_imem_source & 0x007fffffu;
     g->end = g->source + MAX_IMEM_SPAN;
     g->break_pc = PROGRAM_OFFSET + (words - 2) * 4;
@@ -3247,9 +3230,6 @@ __attribute__((cold)) static bool dma_pair_prepare(struct dma_pair_geometry *g, 
     pair_saved = true;
     for (unsigned i = 0; i < 7; ++i)
         restore.dma_register[i] = sp_dmem[SAVED_REGISTER_OFFSET / 4 + i];
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < 3; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
     g->source = (uintptr_t)max_imem_source & 0x007fffffu;
     g->dmem_end = g->source + MAX_IMEM_SPAN;
     g->imem_end = g->dmem_end + DMA_PAIR_SOURCE_BIAS;
@@ -3686,9 +3666,6 @@ __attribute__((cold)) bool accu_imem_halt_prepare(struct imem_halt_geometry *g)
     if (!acquire_max_imem_source() ||
         !save_wrapping_imem(regs, sizeof regs / sizeof *regs, IMEM_HALT_WORDS, 0x100, 6))
         return false;
-    static const uint32_t clear[] = {SP_WSTATUS_CLEAR_SIG0, SP_WSTATUS_CLEAR_SIG1, SP_WSTATUS_CLEAR_SIG2};
-    for (unsigned i = 0; i < sizeof clear / sizeof *clear; ++i)
-        restore.restore_signals |= clear[i] << !!(restore.state.status & (SP_STATUS_SIG0 << i));
     const uint32_t source = (uintptr_t)max_imem_source & 0x007fffffu;
     *g = (struct imem_halt_geometry){
         source, source + MAX_IMEM_SPAN, source + IQ_OFFSET, source + IQ_OFFSET + IQ_BYTES,
@@ -3768,7 +3745,6 @@ uint32_t accu_imem_halt_witness(uint32_t *adjacent)
 static void imem_queue_quiet(void)
 {
     save_data(sp_dmem + 0xfc0 / 4, 1);
-    restore.restore_signals = SP_WSTATUS_CLEAR_SIG0 << !!(restore.state.status & SP_STATUS_SIG0);
     restore.vi_control = vi_control[0];
     restore.have_vi_control = true;
     vi_control[0] = 0;
@@ -4233,8 +4209,6 @@ __attribute__((cold)) void accu_rsp_imem_cursor(struct accu_result *result)
         return;
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
-    restore.restore_signals = (SP_WSTATUS_CLEAR_SIG0 << !!(restore.state.status & SP_STATUS_SIG0)) |
-                              (SP_WSTATUS_CLEAR_SIG1 << !!(restore.state.status & SP_STATUS_SIG1));
     configure_branch_beam(restore_wrapping_beam);
     if (accu_cursor_mode & 32u) {
         /* H_START alone does not clear inherited vertical fetch state.

@@ -271,8 +271,6 @@ static TURN_CODE void imem_turn_run(struct accu_result *result)
         goto done;
     }
     save_data(sp_dmem + 0xfc0 / 4, 1);
-    restore.restore_signals = (SP_WSTATUS_CLEAR_SIG0 << !!(restore.state.status & SP_STATUS_SIG0)) |
-                              (SP_WSTATUS_CLEAR_SIG1 << !!(restore.state.status & SP_STATUS_SIG1));
     TURN.initial_mask = saved_mask;
     configure_branch_beam(imem_turn_restore);
     *mi_mask = 0x556;

@@ -15,7 +15,7 @@ static uint32_t saved_vi[14];
 /* Device restoration can run alongside a full-size scratch packet. */
 static uint32_t saved_sp_memory[2048] __attribute__((section(".accu64_trace_saved_sp"), aligned(64)));
 static __typeof__(saved_sp_memory) saved_sp_layout ACCU_TRACE_LAYOUT __attribute__((used));
-static uint32_t saved_sp_status, saved_mem_addr, saved_dram_addr;
+static uint32_t saved_mem_addr, saved_dram_addr;
 static uint32_t saved_mi_mask;
 
 void accu_probe_save_video(void)
@@ -111,10 +111,6 @@ void accu_probe_restore_sp_video(void)
         sp[0] = saved_mem_addr;
         sp[1] = saved_dram_addr;
     }
-    uint32_t signals = 0;
-    for (unsigned i = 0; i < 8; ++i)
-        signals |= (SP_WSTATUS_CLEAR_SIG0 << (2 * i)) << !!(saved_sp_status & (SP_STATUS_SIG0 << i));
-    sp[4] = signals;
     accu_overlap_sp_restore();
     accu_probe_restore_video();
 }
@@ -124,7 +120,6 @@ bool accu_probe_claim_sp_video(struct accu_result *result)
     if (!accu_overlap_sp_claim(result))
         return false;
     accu_probe_save_video();
-    saved_sp_status = sp[4];
     saved_mem_addr = sp[0];
     saved_dram_addr = sp[1];
     for (unsigned i = 0; i < sizeof saved_sp_memory / sizeof *saved_sp_memory; ++i)
