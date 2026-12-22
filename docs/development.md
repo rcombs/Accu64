@@ -475,13 +475,8 @@ build for Memtest64. Give each compiled file a unique basename across
 all groups. Include adjacent files by name and qualify cross-group
 includes from `src`, for example `#include "cpu/count_phase.h"`.
 
-Beside the callback or shared fixture, explain the hardware question,
-what setup isolates it, what operation triggers it and which observations
-determine the result. Name the units and explain any subtraction or
-failure bits that are hard to infer. For a family of cases, describe the
-common path once and annotate the parameters that change the prediction.
-Point out where a cleanup callback or a later grading pass decides the
-outcome.
+Make the [experiment readable in the source](#explain-the-experiment-inline)
+starting at the callback linked from the index.
 
 After editing tests, [build the ROM](#build-locally) and run
 `python3 tools/test_index.py` from the repository root. Commit any
@@ -495,6 +490,39 @@ registers all compiled entries in ascending ID order and rejects duplicate
 IDs. Terminate each table with a zero descriptor. Document the setup, the
 physical observation or reference, what a discrepancy means, and the units
 for any measurement.
+
+### Explain the experiment inline
+
+Start with the hardware question and the observable difference between
+the possible answers. For a family of cases, explain the shared fixture
+once. At each variant, explain how its parameters change the prediction.
+If the callback just dispatches, point readers to the code that runs the
+experiment and the code that grades it.
+
+Use blank lines to separate setup, launch, observation, restoration and
+scoring. Within a long function, start each non-obvious step with a short
+comment explaining why it is needed. Keep a comment beside the code it
+explains. Keep tightly coupled operations together, including a branch
+and its delay slot. Apply the same conventions to assembly and macros.
+
+* Identify the starting state and how the test establishes it. Explain
+  what the control holds fixed and what changes between cases.
+* Mark where measurement starts and stops. Explain which work falls
+  inside the interval, including polling and any deliberate padding.
+  In generated instruction streams, identify the instructions under test
+  and what the surrounding instructions make observable.
+* Explain how observations become a verdict. Give units for timing
+  arithmetic and explain subtractions, masks and failure bits where the
+  reason is unclear. Distinguish diagnostic samples from scored checks.
+  Point out any remaining checks in cleanup or a later grading pass.
+
+For example, in [the SP DMA queue test](../src/sp/sp_cpu_queue.inc),
+the CPU starts a transfer into IMEM and the RSP queues one into DMEM.
+Correct data in both destinations could also result from two serial
+transfers. Follow the comments into the [measurement code](../src/sp/sp_cpu_queue_work.inc)
+to see which observations distinguish those histories. Use that same
+question in review. Could another sequence of events produce the same
+final state, and where does the test tell them apart?
 
 ### One registration point
 
