@@ -265,7 +265,12 @@ static void test(struct accu_result *result)
         score(result);
 }
 
+#include "single_refill_guarded.inc"
+
 ACCU_TEST_TABLE(accu_single_refill_tests) = {
     {ID, "cpu.single-refill-use-overlap (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {SRG_ID, "cpu.single-refill-guarded-return (CPU clocks)", guarded_refill,
+     .flags = ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_meta_2526},
     {0},
 };

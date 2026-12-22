@@ -1506,6 +1506,7 @@
     {"id": 2522, "name": "vi.dirty-allocation-horizontal-phase (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2523, "name": "si.write.source-read-window", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2524, "name": "pi.ram-source-contention (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2525, "name": "rsp.dma.active-address-retention", "flags": 1, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2525, "name": "rsp.dma.active-address-retention", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2526, "name": "cpu.single-refill-guarded-return (CPU clocks)", "flags": 24592, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
