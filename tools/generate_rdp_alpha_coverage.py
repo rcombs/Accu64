@@ -80,7 +80,6 @@ def blend(v,pixel,alpha,cycle,final,enabled,overflow,memcvg):
     for x,y in zip(colors[p],colors[m]):
         n=x*aa+y*(bb+1)
         if not final or som&FORCE:out=n//32
-        elif not n:out=0
         else:
             divisor=4*((aa>>2)+(bb>>2)+1)
             assert divisor&(divisor-1)==0,('Non-power-of-two divider outside this fixture',divisor)
@@ -130,7 +129,7 @@ def coverage_groups():
         out.append((f'raa_store_{dest}',data))
     data=[]
     for s,mem,aa in product(REPRESENTATIVES,range(8),(False,True)):
-        data.append(vector(2,len(data),shape=s,memory=0x7195cb00|(mem<<5),som=modes(aa=aa,force=False,dest=0)))
+        data.append(vector(2,len(data),shape=s,fog=0x29e74900,memory=0x7195cb00|(mem<<5),som=modes(aa=aa,force=False,dest=0)))
     out.append(('raa_automatic',data))
     for aa in (True,False):
         for control in range(4):
