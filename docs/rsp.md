@@ -2712,6 +2712,41 @@ launch and at BREAK shows whether command fetch is still active.
 The signed graphics-SP-to-DP Count bracket measures completion
 latency independently of those command-bus observations.
 
+### Halted long reads across RDRAM pages
+
+LRP1 (#2536) issues SP_RD_LEN from a fixed warm CPU instruction image
+while the RSP is halted. The destination is always DMEM offset `0x3f0`.
+The source begins at physical `0x400000`, `0x400008`, or `0x400080`.
+Each 2,048- or 4,096-byte row starts at the same offset within a 2 KiB
+page. The two displaced sources visit the same number of pages. A
+128-byte parcel model that restarts at each logical row and clips at
+page boundaries adds a parcel per row at +8, with the same parcel
+count at +128 as at the aligned opening.
+
+The matrix uses eight and 64 rows. A 32-row 4,096-byte control holds
+total transferred bytes equal to the 64-row 2,048-byte arm. The long
+holdout uses #1108's original 256 rows, width 4,096, and skip 4,088.
+It keeps the RSP halted and uses DMEM, so the original CPU and RSP
+launch paths remain independently covered. The test checks the final
+bank contents across both sides of the local wrap and retains the
+settled address, RD_LEN, WR_LEN, STATUS, and raw MI.
+
+The guest crosses an empty vertical field and stops VI, then brackets
+a rising RI BANK edge before each offer. A parked Count wait precedes
+fixed-cadence samples. One visit reads SP_DRAM_ADDR, one reads
+SP_STATUS every 32 Count, and a third reads SP_STATUS every 96 Count.
+The CPU keeps the last negative and first positive samples in
+registers until the end of the aperture. Interval scores propagate
+the brackets on the offer and both observations. Signed comparisons
+use overlapping RI-relative offer apertures.
+
+Default runs the primary BUSY matrix and the 64-row 4,096-byte cursor
+arms in reciprocal order. `RUN 2536 1` and `RUN 2536 2` run the full
+matrix and long holdout with opposite starting orders. Decode an
+LRP1 capture with `python3 -B tools/check_sp_long_read.py packet.bin --check`.
+[VR4300 Count register, §6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) ·
+[Console qualification](qualification/rsp-dma.md#lrp1-long-sp-read-overlap)
+
 ### Queued wrapping IMEM DMA across HALT
 
 ID 1106 uses a completed RDP range. ID 1107 first acknowledges the
