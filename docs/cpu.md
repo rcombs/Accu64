@@ -1212,6 +1212,31 @@ python3 -B tools/check_vi_posted_ifetch.py cold-a/raw.bin cold-b/raw.bin
 
 [Original-console qualification](qualification/timing-state.md#vif1-vi-posting-and-a-demand-i-cache-refill)
 
+### VIF1 final store-to-boundary sweep
+
+`RUN 2469 2` moves a four-store train through every gap from zero
+to six instructions before the pre-boundary Count stamp. A second
+schedule pins the first three stores at `0x801a6274` through
+`0x801a627c` and moves the fourth through the same final store PCs.
+Both schedules use the same gap-six placement. A no-store arm
+and a single-store sweep retain the matching warm and cold controls
+at all six opening phases in both traversal orders.
+
+The worker image, instruction count, late VI aperture, boundary
+and ordered readback PCs are the same as in the original schedules.
+Only the selected store slots replace NOPs. The decoder keeps the
+actual opening phase, the exact store PCs, the predecessor and
+boundary Count intervals, and the CPU-clock successor and read
+windows. It reports the fixed-first-three minus whole-train
+difference at the same final store PC with an intersecting RI
+aperture. Parameters zero and one retain the original schedules and
+timing bounds.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vif-spacing.z64 2469 2
+python3 -B tools/check_vi_posted_ifetch.py --json mailbox.bin
+```
+
 ### Posted-store widths to scratch memory
 
 **#2470 PSW1** issues aligned SB, SH, SW or SD from an installed and
