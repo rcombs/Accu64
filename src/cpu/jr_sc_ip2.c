@@ -44,7 +44,7 @@ struct live {
     uint32_t issue, pre_status, pre_hi, pre_epc;
     uint32_t seed_count, seed_cause, seed_epc, seed_hi;
     struct frame fault;
-    uint32_t memory, guard, other_guard, landed, returned, cleared, final_status, reserved;
+    uint32_t memory, guard, other_guard, landed, returned, seed_sc, final_status, reserved;
 };
 struct row {
     uint32_t visit, arm, phase, observer, slots, start_pc, initial_mi, flags;
@@ -218,7 +218,7 @@ JSI_CODE static unsigned score(const struct row *row, unsigned seed_bd)
             (seed_cause | (pending ? IP2 : 0)) ||
         s->seed_hi != SEED_HI || s->pre_hi != SEED_HI ||
         s->pre_status != (status | (exl ? 2u : 0)) || (exl && s->pre_epc != report.seed) ||
-        !s->returned || s->final_status != status || s->cleared != 1)
+        !s->returned || s->final_status != status || s->seed_sc != 1)
         errors |= BAD_FRAME;
 
     if (mapped) {

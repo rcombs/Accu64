@@ -24,7 +24,7 @@ visit arm phase observer slots start_pc initial_mi flags
 release_lo release_hi before_lo before_value before_hi issue pre_status pre_hi pre_epc
 seed_count seed_cause seed_epc seed_hi
 vector_count after_lo after_value after_hi cause epc badvaddr fault_status entry_hi result vector
-memory guard other_guard landed returned cleared final_status reserved
+memory guard other_guard landed returned seed_sc final_status reserved
 finish_lo finish_hi ack_lo ack_hi sp_status sp_pc final_mi final_cause ack_mi
 """.split()
 HEADER_STRUCT = Struct(f">{len(HEADER)}I")

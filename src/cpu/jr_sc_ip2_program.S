@@ -25,10 +25,11 @@ accu_jsi_warm_limit:
     cache   0x14,0x80($t0)
     cache   0x14,0x180($t0)
 
-    /* Clear the reservation even in the arm which retains EXL. */
+    /* Seed LLBit and record SC success. Storing the word back leaves
+     * LLBit set, even across BREAK. See the consecutive SC test (#1644). */
     ll      $t0,JSI_MEMORY($a0)
     sc      $t0,JSI_MEMORY($a0)
-    sw      $t0,JSI_LL_CLEARED($a0)
+    sw      $t0,JSI_SEED_SC($a0)
     lui     $v1,0xa430
     li      $a3,JSI_STORE_VALUE
     li      $v0,-1
@@ -156,6 +157,9 @@ seed_frame:
     sw      $t2,JSI_SEED+12($a0)
     address $t0,accu_jsi_phase_start
     andi    $t1,$a2,1
+    /* ERET clears LLBit. The EXL-retaining fault arms jump directly
+     * into the probe with LLBit still set. Both mapped controls use
+     * ERET, and only MAPPED_RESERVED issues a fresh LL before JR. */
     beqz    $t1,eret_to
      nop
     jr      $t0
