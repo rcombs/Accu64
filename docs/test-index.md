@@ -1288,6 +1288,12 @@ ID | Test | Run | Registration
 1672 | cpu.shift.fixed-word-matrix | [`word_shifts`](../src/cpu/integer_operand_matrices.c#L92) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L105)
 1673 | cpu.shift.fixed-double-matrix | [`double_shifts`](../src/cpu/integer_operand_matrices.c#L93) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L106)
 1674 | cpu.shift.fixed-upper-matrix | [`upper_shifts`](../src/cpu/integer_operand_matrices.c#L94) → [`test`](../src/cpu/integer_operand_matrices.c#L36) | [`integer_operand_matrices.c`](../src/cpu/integer_operand_matrices.c#L107)
+1675 | cpu.hardware.register-corpus | [`test0`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L152)
+1676 | cpu.hardware.muldiv-corpus | [`test1`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L152)
+1677 | cpu.hardware.fixed-word-corpus | [`test2`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L153)
+1678 | cpu.hardware.fixed-double-corpus | [`test3`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L153)
+1679 | cpu.hardware.fixed-upper-corpus | [`test4`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L154)
+1680 | cpu.hardware.merge-load-corpus | [`test5`](../src/cpu/hardware_integer_corpus.c#L143) → [`test`](../src/cpu/hardware_integer_corpus.c#L76) | [`hardware_integer_corpus.c`](../src/cpu/hardware_integer_corpus.c#L154)
 
 ## 1700–1799
 
