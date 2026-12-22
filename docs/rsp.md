@@ -2977,18 +2977,30 @@ Skip 2,048 keeps the same aligned row starts and page-change
 count as the packed control while leaving a page between rows.
 Skips 128 and 3,968 both preserve 128-byte alignment. Skips 8 and
 4,088 walk the same alignments in opposite directions and differ
-in their page-change counts. The 4,080 arm changes the short-fragment
-distribution. Its second cursor visit
-shifts the 32-Count sampling schedule by 16 Count. The 4,088
-holdout keeps the original schedule.
+in their page-change counts. Skip 4,080 changes the short-fragment
+distribution. The second 32-Count BUSY and cursor visits for
+each 256-row arm start 16 Count later. The first visits retain
+the original schedule, including the 4,088 holdout. The 64-row
+4,080 cursor retains its half-period second visit, and the
+sparse BUSY schedule is common to both visits.
 
-The ROM scores original-console BUSY intervals and signed
-equal-payload contrasts. The decoder reports the last active
-cursor's distance from the final address and counts page clips
-under the row-restart parcel hypothesis. Those model counts
-describe the address geometry. The test grades CPU-visible
-timing. [RSP Programmer's Guide, pp. 83–85](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+For each 256-row geometry the ROM grades the regular BUSY and
+cursor durations independently against original-console
+references. It compares each measured bracket once and also
+checks the signed geometry and observer contrasts. The compact
+and legacy profiles use the half-period second cursor visit
+for 64 wide rows at all three source offsets. The legacy 1 MiB
+holdout retains its original schedule and uses the independently
+calibrated cursor reference.
+
+LRP1 version 3 retains each applied absolute band and signed
+miss in Count. The decoder also reports the last active cursor's
+distance from the final address and counts page clips under the
+row-restart parcel hypothesis. The exact last active address
+stays diagnostic, including for skip 4,080.
+[RSP Programmer's Guide, pp. 83–85](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
 · [Skip sweep qualification](qualification/rsp-dma.md#lrp1-fixed-width-skip-matrix)
+· [Independent timing qualification](qualification/rsp-dma.md#lrp1-independent-cursor-and-busy-timing)
 
 ### Queued wrapping IMEM DMA across HALT
 
