@@ -1533,3 +1533,5 @@ observed marker brackets.
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 2523 1
 python3 -B tools/check_si_write_window.py --check mailbox.bin
 ```
+
+[Console qualification](qualification/si.md#sww1-si-wr64b-source-read-window)

@@ -14,6 +14,7 @@ ROW = Struct(">32I")
 ID = 2523
 WORDS = (1, 14)
 AFTER_IRQ = 0x4000
+INVALID_ARM = 0x1f  # Setup, timing, SI and payload guards.
 
 
 def signed(word):
@@ -62,7 +63,8 @@ def transitions(report):
     for order in sorted({r["order"] for r in report["rows"]}):
         for word in WORDS:
             arms = sorted((r for r in report["rows"]
-                           if r["word"] == word and r["order"] == order and r["store"] and not r["flags"]),
+                           if r["word"] == word and r["order"] == order and r["store"]
+                           and not r["flags"] & INVALID_ARM),
                           key=lambda r: r["issue_age"])
             accepted = [r for r in arms if r["actual_tag"] == "new"]
             missed = [r for r in arms if r["actual_tag"] == "old"]

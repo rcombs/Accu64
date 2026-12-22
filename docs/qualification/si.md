@@ -1840,3 +1840,65 @@ The decoder, raw traces, reference receipts and exact request
 `5a14aaa0a693479a6a35fc2d51e495a8ea60b8d4cba5232e22d33094dc8e8e02`
 are retained under
 `Accu64Validation/runs/8909183feff4054a35948632d9f757f701ce3375a816e653d8c8757710571e5a/`.
+
+## SWW1 SI WR64B source read window
+
+[SWW1](../si.md#wr64b-source-read-window) brackets the
+WR64B source reads with two ignored PIF tags and one timed
+uncached store at a time. Legacy #559 and #2517 menu holdouts
+passed on the candidate ROM.
+
+Both direct SummerCart64 cold boots passed all 128 visits of
+#2523, profiles 1 and 2. Compact Default passed in
+60.703 ms from USB dispatch to test end.
+Original-console IRQ brackets span 2302…2417 Count relative to the
+WR64B issue brackets. The source stays at physical `0x20ebb0`,
+with warmed runner `0x801c8000` and issue PCs `0x801c8094` and
+`0x801c817c`.
+
+The table gives the observed CPU marker issue intervals in Count.
+The edge columns enclose the last replacement and first original
+outcomes in each reciprocal order. They bracket the sensitivity to
+a posted CPU store. The last replacement and first original brackets
+can overlap across visits near the late transition. The middle cut makes the two hardware
+outcomes separately repeatable while the SI transfer is active.
+
+| Capture | Word 1 last replacement | Word 1 first original | Word 14 last replacement | Word 14 first original | Word 1 / word 14 at +530 Count |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Original N64, profile 1 | -9…-5 | 16…19 | 2000…2035 | 2032…2067 | old / new |
+| Original N64, profile 2 | -9…-5 | 15…19 | 2032…2066 | 2063…2192 | old / new |
+| Original N64, d0ba76f5 fixture build | -9…-5 | 15…19 | 2031…2035 | 2063…2066 | old / new |
+| Mupen64Plus 541a672a, d0ba76f5 fixture build | -9…-5 | 16…19 | -9…-5 | 16…19 | old / old |
+| Ares f362b5e5, d0ba76f5 fixture build | 2315…2319 | 2517…2521 | 2315…2319 | 2517…2521 | new / new |
+| Ares f362b5e5, branch scope ROM | 2315…2319 | 2517…2521 | 2315…2319 | 2517…2521 | new / new |
+
+The two original-console source locations remain sensitive to stores
+in different intervals. The split is consistent with paced source
+reads. The ROM observes PIF RAM after the raw IRQ and ACK, so
+individual RDRAM grants and their ordering within either group
+remain open.
+
+Both pinned emulators ran the same d0ba76f5 build with SWW1 added.
+Mupen64Plus gives the original tag at both locations at the middle
+cut, as expected for the launch snapshot in the archived model.
+Ares gives the replacement at both, as expected for the completion
+snapshot. The exact branch ROM gives the same Ares result. The
+pinned Mupen64Plus build enters `_exit` before publishing a mailbox
+on both the current SWW1 ROM and the current #2517 control. Its
+original d0ba76f5 #2517 control publishes a mailbox. The older
+comparison build retains the same SWW1 source and instruction PCs.
+
+The sealed d0ba76f5 Default records show #559 passing on the
+original console and both emulator candidates. #2517 checks RD64B
+in that baseline. SWW1 measures the opposite transfer direction.
+
+The scope ROM SHA-256 is
+`f221e04096de3289c0c39f213adc99785cde41fb3fd36dbd773dd9384f4bf198`.
+Profile 2 uses
+`011f1ddf44439bccd01c8e3bfe944d18a4099b021578814ffc2553ffb3dea847`.
+The d0ba76f5 comparison ROM uses
+`c6a0d3820ac5a4be1560d97bdbbab4690f86eccd1441d1de906c79640dc9fbc6`.
+The request SHA-256 is
+`00dddffa982e0d5138f85da01afa6463426c70e25bf8ca9c499c3c760e041cbf`.
+The ROMs, raw packets, sealed exports and build pins are retained
+under `Accu64Validation/runs/f221e04096de3289c0c39f213adc99785cde41fb3fd36dbd773dd9384f4bf198/`.
