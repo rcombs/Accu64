@@ -118,7 +118,11 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         flags |= BAD_CLOCK;
     if (!(s->ri[0] & 0x20000u) || ((s->ri[0] ^ s->ri[1]) & ~0x10000u))
         flags |= BAD_DEVICE;
-    if (!s->anchored || s->stamp[2] - s->edge[1] < SRU_EDGE_AGE)
+    const uint32_t age = s->stamp[2] - s->edge[1];
+    const unsigned requested = 2 * (r->pass % 3) + r->half;
+    const unsigned realized = 2 * ((s->stamp[2] - phase_origin) % 3) + r->half;
+    if (!s->anchored || age < SRU_EDGE_AGE || age > SRU_EDGE_AGE + 96 ||
+        !(s->ri[1] & 0x10000u) || realized != requested)
         flags |= BAD_ANCHOR;
     r->phase = accu_count_phase_unwrap(2 * (s->stamp[2] % 3) + r->half,
                                       s->stamp[2], phase_origin) % 3;
@@ -134,8 +138,9 @@ static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_
     r->clocks = 0;
     if (cell % (STATES * HALVES) == (pass & 1 ? STATES * HALVES - 1 : 0))
         install_slots(r->path);
+    LIVE.edge[0] = phase_origin;
     ((void (*)(const uint32_t *, struct live *, unsigned, unsigned))SRU_CODE)
-        ((void *)SRU_DEMAND, &LIVE, r->cold, r->half);
+        ((void *)SRU_DEMAND, &LIVE, r->cold, 2 * (pass % 3) + r->half);
     r->live = LIVE;
     r->flags = inspect(r, phase_origin);
 }
@@ -146,35 +151,35 @@ static const struct row *cell_at(unsigned pass, unsigned path, unsigned cold, un
     return &PACKET.rows[pass * CELLS + (pass & 1 ? CELLS - 1 - index : index)];
 }
 
-static const struct row *matching_control(const struct row *sample, unsigned control)
+static unsigned slow_refill_phase(void)
 {
-    /* Prefer the reciprocal visit. Other repeats can supply a control
-     * with the same Count half and overlapping RI age. When multiply
-     * precedes LW, its four extra warm clocks shift LW's issue phase. */
-    const unsigned issue_delay = sample->path == MUL_BEFORE ? 4 : 0;
-    const unsigned demand_phase = (sample->phase + issue_delay) % 3;
-    for (unsigned i = 0; i < PASSES; ++i) {
-        const struct row *const ref = cell_at((sample->pass + i) % PASSES, control, 1, sample->half);
-        if (ref->flags || ref->phase != demand_phase)
-            continue;
-        const struct live *const a = &sample->live, *const b = &ref->live;
-        if (a->stamp[2] - a->edge[1] + issue_delay / 2 <= b->stamp[2] - b->edge[0] &&
-            b->stamp[2] - b->edge[1] <= a->stamp[2] - a->edge[0] + issue_delay / 2)
-            return ref;
-    }
-    return NULL;
+    /* The independent LW control identifies one slow RCP phase.
+       Require the same class on every control visit of each phase. */
+    unsigned fast = 0, slow = 0;
+    for (unsigned pass = 0; pass < PASSES; ++pass)
+        for (unsigned half = 0; half < HALVES; ++half) {
+            const struct row *const ref = cell_at(pass, LW_INDEPENDENT, 1, half);
+            if (ref->clocks == 41)
+                fast |= 1u << ref->phase;
+            else if (ref->clocks == 42)
+                slow |= 1u << ref->phase;
+            else
+                return 3;
+        }
+    if ((fast | slow) != 7 || (fast & slow) || !slow || (slow & (slow - 1)))
+        return 3;
+    return __builtin_ctz(slow);
 }
 
 static void score(struct accu_result *result)
 {
-    static const unsigned controls[PATHS] = {
-        LW_INDEPENDENT, LW_INDEPENDENT, LW_INDEPENDENT,
-        LWC_INDEPENDENT, LWC_INDEPENDENT, LWC_INDEPENDENT,
-        MOVE_BEFORE, MOVE_AFTER, MOVE_BEFORE, MOVE_AFTER,
-    };
+    const unsigned slow = slow_refill_phase();
+    if (slow == 3) {
+        accu_exact(result, BAD_CLOCK, 0);
+        return;
+    }
     for (unsigned path = 0; path < PATHS; ++path) {
         for (unsigned half = 0; half < HALVES; ++half) {
-            bool matched = false;
             for (unsigned pass = 0; pass < PASSES; ++pass) {
                 const struct row *const hot = cell_at(pass, path, 0, half);
                 const struct row *const cold = cell_at(pass, path, 1, half);
@@ -185,20 +190,10 @@ static void score(struct accu_result *result)
                 const bool use = path == LW_IMMEDIATE || path == LWC_IMMEDIATE;
                 const int32_t hot_expected = 2 + SRU_SLOTS + use + (path >= MUL_BEFORE ? 4 : 0);
                 accu_timing_check(result, hot->clocks, hot_expected, hot_expected);
-                const int32_t cold_min = 41 + use + (path == MUL_BEFORE ? 4 : 0);
-                accu_timing_check(result, cold->clocks, cold_min, cold_min + 1);
-                if (path == controls[path])
-                    continue;
-                const struct row *const ref = matching_control(cold, controls[path]);
-                if (!ref)
-                    continue;
-                matched = true;
-                const int32_t delta = (int32_t)cold->clocks - (int32_t)ref->clocks;
-                const int32_t min = path == MUL_BEFORE ? 4 : use;
-                accu_timing_check(result, delta, min, min);
+                const unsigned prefix = path == MUL_BEFORE ? 4 : 0;
+                const int32_t cold_expected = 41 + use + prefix + ((cold->phase + prefix) % 3 == slow);
+                accu_timing_check(result, cold->clocks, cold_expected, cold_expected);
             }
-            if (path != controls[path] && !matched)
-                accu_exact(result, BAD_ANCHOR, 0);
         }
     }
 }

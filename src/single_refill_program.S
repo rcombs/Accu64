@@ -1,4 +1,5 @@
 #include "single_refill_layout.h"
+#include "count_phase_gate.inc"
 #include "sru_refresh_poll.inc"
 
     .set push
@@ -47,6 +48,7 @@ sru_image:
     cache   0x11,0($a0)
 2:  sync
     tags    SRU_IPRE,SRU_DPRE
+    lw      $at,SRU_EDGE($a1)
     /* RI_REFRESH bank 0 -> 1. Keep the last zero's opening and the
        first one's close in registers through the scored window. */
     sru_refresh_poll
@@ -62,6 +64,8 @@ sru_image:
     bnez    $t6,7b
      mfc0   $t6,$9
     move    $t9,$a2
+    move    $a2,$at
+    move    $at,$t9
     li      $t0,SRU_POISON
     li      $t1,SRU_WORD
     move    $t2,$t0
@@ -75,32 +79,13 @@ sru_image:
     mtc1    $t4,$f10
     mtc1    $t5,$f14
     ctc1    $zero,$31
-    li      $a2,SRU_CODE+SRU_OPEN_OFF
-    li      $t3,SRU_CODE
-    addiu   $t3,$t3,.Lphase-sru_image
-    /* The entry used by ZSU1 and CMR1 supplies either Count half at
-       the same opening PC. All data-cache prep has already finished. */
-    mfc0    $t6,$9
-    nop
-    nop
-    mfc0    $t7,$9
-    nop
-    nop
-    subu    $t6,$t7,$t6
-    addiu   $t6,$t6,-1
-    andi    $t6,$t6,1
-    xor     $t6,$t6,$a3
-    sll     $t6,$t6,2
-    addu    $t6,$t6,$t3
-    nop
-    jr      $t6
-     nop
-.Lphase:
-    nop
-    jr      $a2
+    /* All data-cache preparation is complete before selecting one of
+       six CPU clocks relative to the caller's free-running Count origin. */
+    b       .Lphase_gate
      nop
 
     .org sru_image + SRU_OPEN_OFF
+.Lopen:
     mfc0    $t3,$9
     nop
     nop
@@ -136,7 +121,7 @@ sru_body:
     sw      $a3,SRU_STAMP+20($a1)
     sw      $a2,SRU_ORDERED($a1)
     sw      $v0,SRU_EDGE($a1)
-    sw      $t9,SRU_EDGE+4($a1)
+    sw      $at,SRU_EDGE+4($a1)
     sw      $t8,SRU_PRIME($a1)
     sw      $v1,SRU_ANCHORED($a1)
     lui     $t3,0xa470
@@ -161,6 +146,19 @@ sru_body:
     mtc0    $t9,$29
     nop
     jr      $ra
+     nop
+    .align 5
+.Lphase_gate:
+    li      $t9,SRU_CODE
+    addiu   $t9,$t9,.Lphase_branch-sru_image
+    accu_count_phase_jump $a2
+    .p2align 5
+    nop
+    .rept 5
+    nop
+    .endr
+.Lphase_branch:
+    b       .Lopen
      nop
     .org sru_image + SRU_CODE_BYTES
 sru_end:
