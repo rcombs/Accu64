@@ -1522,6 +1522,7 @@
     {"id": 2537, "name": "sp.dma-row-observer-cadence (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2538, "name": "sp.dma-register-reply", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2539, "name": "sp.imem-fetch-alignment (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2540, "name": "sp.fixed-work-register-turn (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2540, "name": "sp.fixed-work-register-turn (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2541, "name": "rsp.dma-refresh-packet-visibility", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }
