@@ -62,24 +62,8 @@ adr_image:
     sw      $t2,ADR_RI($a1)
     sw      $t3,ADR_BEAM($a1)
     sync
-    sru_refresh_poll
-    move    $s0,$v0
-    move    $s1,$t7
-    move    $s2,$v1
-    lui     $t0,ADR_PRIME >> 16
-    ori     $t0,$t0,ADR_PRIME & 0xffff
-    lw      $s3,0($t0)
-    /* The primer output slot holds the cohort origin until close. */
-    lw      $t8,ADR_PRIMED($a1)
-    mfc0    $t6,$9
-1:  subu    $t6,$t6,$s1
-    sltiu   $t6,$t6,ADR_EDGE_AGE
-    bnez    $t6,1b
-     mfc0   $t6,$9
-    lw      $v1,ADR_LENGTH($a1)
-    lui     $t9,ADR_CODE >> 16
-    ori     $t9,$t9,(ADR_CODE + ADR_PAD + 20) & 0xffff
-    accu_count_phase_jump $t8
+    b       .Lanchor_gate
+     nop
 
     .org adr_image + ADR_PAD
     .rept 5
@@ -162,5 +146,65 @@ adr_spacer:
     .endr
     b       .Lloop
      nop
+.Lanchor_gate:
+    lw      $t0,ADR_LENGTH($a1)
+    xori    $t0,$t0,ADR_LINES
+    beqz    $t0,.Lvi_compare
+     nop
+    sru_refresh_poll
+    move    $s0,$v0
+    move    $s1,$t7
+    move    $s2,$v1
+.Lanchor_ready:
+    lui     $t0,ADR_PRIME >> 16
+    ori     $t0,$t0,ADR_PRIME & 0xffff
+    lw      $s3,0($t0)
+    /* The primer output slot holds the cohort origin until close. */
+    lw      $t8,ADR_PRIMED($a1)
+    lw      $t0,ADR_LAUNCH_AGE($a1)
+    mfc0    $t6,$9
+1:  subu    $t6,$t6,$s1
+    sltu    $t6,$t6,$t0
+    bnez    $t6,1b
+     mfc0   $t6,$9
+    lw      $v1,ADR_LENGTH($a1)
+    lui     $t9,ADR_CODE >> 16
+    ori     $t9,$t9,(ADR_CODE + ADR_PAD + 20) & 0xffff
+    accu_count_phase_jump $t8
+.Lvi_compare:
+    /* The active VI has empty fetch windows. Read only Cause and Count
+     * while waiting so the reference does not occupy the memory bus. */
+    li      $t9,200000
+    mfc0    $s0,$9
+    mfc0    $t4,$9
+.Lvi_poll:
+    .macro vi_sample
+    mfc0    $t1,$13
+    mfc0    $t7,$9
+    sll     $t1,$t1,21
+    addiu   $t9,$t9,-1
+    or      $t1,$t1,$t9
+    .endm
+    vi_sample
+    bltz    $t1,.Lvi_ready
+     mfc0   $t8,$9
+    vi_sample
+    bltz    $t1,.Lvi_from_t4
+     mfc0   $s0,$9
+    vi_sample
+    bgez    $t1,.Lvi_poll
+     mfc0   $t4,$9
+    b       .Lvi_ready
+     move   $s0,$t8
+.Lvi_from_t4:
+    move    $s0,$t4
+.Lvi_ready:
+    slt     $s2,$t9,$zero
+    xori    $s2,$s2,1
+    b       .Lanchor_ready
+     move   $s1,$t7
+    .purgem vi_sample
+
+    .org adr_image + ADR_BYTES
 adr_end:
     .set pop

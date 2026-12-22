@@ -3293,17 +3293,17 @@ python3 -B tools/check_dirty_ld_context.py cold-a/mailbox.bin cold-b/mailbox.bin
 ## Adjacent dirty replacement cadence
 
 **#1589** runs ADR1 in NTSC Default. Use `RUN 1589` followed by
-`RAW 1589` for the same comparison. It uses DPH1's quiet NTSC
-preparation, read-only refresh edge and Count-phase gate. The
-preparation crosses a field with the vertical window closed before
-stopping pixel output. Every visit records the RI edge bounds, both
-Count halves and RI and VI register values before and after the train.
+`RAW 1589` for the same comparison. The quiet NTSC preparation crosses
+a field with the vertical window closed before stopping pixel output.
+The short trains use the read-only RI BANK edge and Count-phase gate.
+Every visit records its opening bracket, both Count halves, and the RI
+and VI register values before and after the train.
 
 The cached LW at `0x801a62a8` reads from physical `0x1bc000` at
 16- or 64-byte stride. Each demand replaces a clean or dirty alias
 starting at `0x1be000`, exactly 8 KiB away at the same D-cache index.
 Both trains stay within the respective 2 KiB pages. A fixed uncached
-read of `0x1bc7f8` primes the demand page after the refresh marker.
+read of `0x1bc7f8` primes the demand page before the opening gate.
 These addresses and strides describe the placement without assuming
 a RDRAM chip or bank mapping.
 
@@ -3333,13 +3333,16 @@ The guest checks the warmed instruction lines, every prepared and
 settled D-cache tag, every demand line and victim backing word, and
 the surrounding guards. The packet retains raw first and last tags
 and backing canaries. The decoder matches the programmed phase and
-intersecting RI edge ages, then reports signed dirty-minus-clean,
+intersecting opening ages, then reports signed dirty-minus-clean,
 stride and spacing contrasts in CPU clocks and Count.
 
-The 128-line grade includes the measured 9,058-clock dirty result and
-+4,256-clock penalty at the forward phase-2 edge-age bracket
-273–303 Count. This calibration uses a 4,802-clock clean control and
-requires clear BANK at both dirty-walk endpoints.
+The 128-line walks start the VI counter with both display windows empty.
+The line-2 compare interrupt supplies a tighter opening reference while
+automatic refresh continues. Both walks must open inside +184…195 Count
+with intersecting brackets. The ROM retains the 4,801–4,802-clock clean
+band, the 9,051–9,057-clock dirty band and the paired delta against the
+actual clean control. ADR1 version 3 records the VI compare bracket for
+the long walks and the RI BANK bracket for the short trains.
 
 ```sh
 python3 -B tools/check_adjacent_replacement.py adr1.bin --check --rows

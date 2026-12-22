@@ -12,11 +12,14 @@
 #define ADR_LOOP         0x2a8
 #define ADR_SPACER       0x440
 #define ADR_GAP          64
-#define ADR_BYTES        (ADR_SPACER + 4 * ADR_GAP)
+#define ADR_BYTES        (ADR_SPACER + 4 * ADR_GAP + 0x240)
 #define ADR_FIRST_I      ((0x300 - ADR_PAD) / 32)
 #define ADR_I_LINES      (ADR_FIRST_I + ADR_GAP / 8)
-/* Keep the long walk off the early refresh aperture. */
-#define ADR_EDGE_AGE     242
+/* Short prefixes use RI BANK. Long walks use the line-2 VI compare. */
+#define ADR_EDGE_AGE        242
+#define ADR_LONG_EDGE_AGE   152
+#define ADR_LONG_FIRST      184
+#define ADR_LONG_LAST       195
 
 #define ADR_LENGTH       0
 #define ADR_STAMP        4
@@ -32,6 +35,7 @@
 #define ADR_IPOST        (ADR_IPRE + 4 * ADR_I_LINES)
 #define ADR_TAG_SAVE     180
 #define ADR_SAVE         192
+#define ADR_LAUNCH_AGE    224
 #define ADR_DPRE         0x100
 #define ADR_DPOST        0x300
 

@@ -23,7 +23,7 @@ struct live {
     uint32_t length, stamp[6], synced[2], edge[2], anchored, value, end, prime, ri[2], beam[2];
     uint32_t i_pre[ADR_I_LINES], i_post[ADR_I_LINES], saved_tag[2];
     uint64_t saved[4];
-    uint32_t pad[8], d_pre[ADR_LINES], d_post[ADR_LINES];
+    uint32_t launch_age, pad[7], d_pre[ADR_LINES], d_post[ADR_LINES];
 };
 struct row {
     uint32_t pass, phase, length, stride, gap, state, clocks, drain, flags;
@@ -41,7 +41,20 @@ struct packet {
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
 
 extern const uint32_t adr_image[], adr_loop[], adr_spacer[], adr_end[];
-static volatile const uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const vi = (void *)0xa4400000u;
+static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
+static uint32_t saved_mask;
+
+static void restore(void)
+{
+    uint32_t command = 0;
+    for (unsigned source = 0; source < 6; ++source)
+        command |= (saved_mask & (1u << source) ? 2u : 1u) << (2 * source);
+    vi[4] = 0;
+    *mi_mask = command;
+    __asm__ volatile("sync" ::: "memory");
+    accu_probe_restore_video();
+}
 
 _Static_assert(ADR_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                ADR_CODE + ADR_BYTES <= ADR_LIVE && ADR_LIVE + sizeof LIVE <= ADR_DEMAND - LINE &&
@@ -53,6 +66,7 @@ _Static_assert(ADR_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                sizeof PACKET + 64 <= ACCU_probe_packet_BYTES, "ADR1 disjoint sampler, tags and data");
 _Static_assert(offsetof(struct live, stamp) == ADR_STAMP && offsetof(struct live, synced) == ADR_SYNC &&
                offsetof(struct live, i_post) == ADR_IPOST && offsetof(struct live, saved) == ADR_SAVE &&
+               offsetof(struct live, launch_age) == ADR_LAUNCH_AGE &&
                offsetof(struct live, d_pre) == ADR_DPRE && offsetof(struct live, d_post) == ADR_DPOST &&
                offsetof(struct packet, rows) == 84 && sizeof(struct row) == 124, "ADR1 packet layout");
 
@@ -141,10 +155,17 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         !data_is(ADR_DEMAND - LINE, true, false) || !data_is(ADR_DEMAND + PAGE, true, false) ||
         !data_is(ADR_VICTIM - LINE, true, false) || !data_is(ADR_VICTIM + PAGE, true, false))
         flags |= BAD_DATA;
-    if (!(LIVE.ri[0] & 0x20000u) || ((LIVE.ri[0] ^ LIVE.ri[1]) & ~0x10000u) || LIVE.beam[0] != LIVE.beam[1])
+    const bool long_walk = r->length == ADR_LINES;
+    const bool beam_ok = long_walk
+        ? (LIVE.beam[0] & 0x3fe) == 0 && (LIVE.beam[1] & 0x3fe) == 4
+        : LIVE.beam[0] == LIVE.beam[1];
+    if (!(LIVE.ri[0] & 0x20000u) || ((LIVE.ri[0] ^ LIVE.ri[1]) & ~0x10000u) || !beam_ok)
         flags |= BAD_DEVICE;
-    if (!LIVE.anchored || LIVE.stamp[2] - LIVE.edge[1] - ADR_EDGE_AGE >= 48 ||
-        LIVE.edge[1] - LIVE.edge[0] > 96)
+    const unsigned lower = LIVE.stamp[2] - LIVE.edge[1], upper = LIVE.stamp[2] - LIVE.edge[0];
+    const bool opening_ok = long_walk
+        ? lower >= ADR_LONG_FIRST && upper <= ADR_LONG_LAST && upper - lower <= 5
+        : lower - ADR_EDGE_AGE < 48 && upper - lower <= 96;
+    if (!LIVE.anchored || !opening_ok)
         flags |= BAD_EDGE;
     const unsigned open_half = LIVE.stamp[1] - LIVE.stamp[0] - 1;
     const unsigned close_half = LIVE.stamp[4] - LIVE.stamp[3] - 1;
@@ -180,9 +201,24 @@ static void measure(struct row *r, unsigned pass, unsigned cell, uint32_t phase_
     patch(r->stride, r->gap);
     LIVE.length = r->length;
     LIVE.prime = phase_origin;
+    const bool long_walk = r->length == ADR_LINES;
+    LIVE.launch_age = long_walk ? ADR_LONG_EDGE_AGE : ADR_EDGE_AGE;
     prepare(r);
     void (*const run)(const void *, struct live *, unsigned, unsigned) = (void *)ADR_CODE;
+    if (long_walk) {
+        /* The empty field has already cleared VI fetch state. Enable the
+           counter with both display windows closed for the compare. */
+        vi[3] = 2;
+        vi[4] = 0;
+        vi[0] = 2;
+        __asm__ volatile("sync" ::: "memory");
+    }
     run((void *)ADR_DEMAND, &LIVE, r->stride, accu_count_phase_relative(r->phase, phase_origin));
+    if (long_walk) {
+        vi[0] = 0;
+        vi[4] = 0;
+        __asm__ volatile("sync" ::: "memory");
+    }
     r->flags = inspect(r, phase_origin);
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
     memcpy(r->synced, LIVE.synced, sizeof r->synced);
@@ -234,23 +270,18 @@ static void score_phase(struct accu_result *result, unsigned pass, unsigned phas
     const struct row *const warm = cell_at(pass, MATRIX, phase);
     const struct row *const long_clean = cell_at(pass, MATRIX + 1, phase);
     const struct row *const long_dirty = cell_at(pass, MATRIX + 2, phase);
-    const struct row *const controls[] = {warm, cell_at(pass, 0, phase), long_clean, long_dirty};
-    if (!common_age(controls, sizeof controls / sizeof *controls, 0, UINT32_MAX))
+    const struct row *const short_controls[] = {warm, cell_at(pass, 0, phase)};
+    const struct row *const long_controls[] = {long_clean, long_dirty};
+    if (!common_age(short_controls, sizeof short_controls / sizeof *short_controls, 0, UINT32_MAX) ||
+        !common_age(long_controls, sizeof long_controls / sizeof *long_controls, ADR_LONG_FIRST, ADR_LONG_LAST))
         PACKET.flags |= BAD_PAIR;
     score_row(result, warm, (struct range){6, 6});
     score_row(result, long_clean, (struct range){4801, 4802});
-    /* Both phase 1 and phase 2 can reach 9058 around the same RI
-       BANK edge. Qualify the extra clock by the intersecting
-       launch brackets and the dirty walk's clear endpoint BANK bits. */
-    const bool calibrated_age = long_clean->clocks == 4802 &&
-        common_age(controls, sizeof controls / sizeof *controls, 273, 304) &&
-        !((long_dirty->ri[0] | long_dirty->ri[1]) & 0x10000u);
-    score_row(result, long_dirty, (struct range){9051, calibrated_age ? 9058 : 9057});
+    score_row(result, long_dirty, (struct range){9051, 9057});
     const int32_t long_delta = (int32_t)long_dirty->clocks - (int32_t)long_clean->clocks;
-    /* A matched 4801-clock clean control also gives a 4256-clock
-       difference at the ordinary 9057-clock dirty bound. */
-    const bool extra_clock = calibrated_age || long_clean->clocks == 4801;
-    accu_timing_check(result, long_delta, 4249, extra_clock ? 4256 : 4255);
+    /* A matched 4801-clock clean control gives a 4256-clock difference
+       at the 9057-clock dirty bound. */
+    accu_timing_check(result, long_delta, 4249, long_clean->clocks == 4801 ? 4256 : 4255);
     for (unsigned shape = 0; shape < SHAPES; ++shape) {
         const struct row *arms[SHAPE_ARMS];
         for (unsigned i = 0; i < SHAPE_ARMS; ++i) {
@@ -294,7 +325,7 @@ static void test(struct accu_result *result)
     }
     const unsigned start = TICKS_READ();
     PACKET = (struct packet){
-        .magic = MAGIC, .version = 2, .stride = sizeof(struct row), .expected = ROWS,
+        .magic = MAGIC, .version = 3, .stride = sizeof(struct row), .expected = ROWS,
         .phase_origin = start,
         .elapsed = start, .cells = CELLS, .code = ADR_CODE, .loop = ADR_CODE + ADR_LOOP,
         .spacer = ADR_CODE + ADR_SPACER, .live = ADR_LIVE, .demand = ADR_DEMAND,
@@ -302,7 +333,11 @@ static void test(struct accu_result *result)
     };
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
-    accu_on_cleanup(accu_probe_restore_video);
+    saved_mask = *mi_mask;
+    accu_on_cleanup(restore);
+    *mi_mask = 0x555;
+    *mi_mask = 0x080;
+    __asm__ volatile("sync" ::: "memory");
     accu_after_cleanup(capture);
     const bool quiet = accu_probe_quiet_ntsc_video();
     PACKET.vi[0] = vi[0];

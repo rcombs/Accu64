@@ -33,12 +33,12 @@ def coordinates(position):
 
 def decode(data):
     magic, version, stride, expected, complete, flags, duration, cells, *setup = HEADER.unpack_from(data)
-    if (magic, stride, expected, cells) != (0x41445231, ROW.size, 2 * CELLS, CELLS) or version not in (1, 2):
+    if (magic, stride, expected, cells) != (0x41445231, ROW.size, 2 * CELLS, CELLS) or version not in (1, 2, 3):
         raise ValueError("unsupported ADR1 header")
-    header_size = HEADER.size + (4 if version == 2 else 0)
+    header_size = HEADER.size + (4 if version >= 2 else 0)
     if complete > expected or len(data) != header_size + complete * ROW.size:
         raise ValueError("invalid ADR1 packet size")
-    origin = struct.unpack_from(">I", data, HEADER.size)[0] if version == 2 else None
+    origin = struct.unpack_from(">I", data, HEADER.size)[0] if version >= 2 else None
     rows = []
     for i, w in enumerate(ROW.iter_unpack(data[header_size:])):
         if w[:6] != coordinates(i):
@@ -60,6 +60,7 @@ def decode(data):
                          residual=clocks - 2 - 4 * length - (length - 1) * gap, flags=errors,
                          count=count, sync_count=sync_count, through_sync_count=elapsed(stamp[2], synced[0]),
                          phase_ok=phase_ok, stamp=stamp, synced=synced,
+                         edge_source="vi-compare" if version == 3 and length == 128 else "ri-bank",
                          edge=edge, edge_age=(elapsed(edge[1], stamp[2]), elapsed(edge[0], stamp[2])) if w[19] else None,
                          ri=w[20:22], beam=w[22:24], d_pre=w[24:26], d_post=w[26:28],
                          value=w[28], victim=w[29:31]))
