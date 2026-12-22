@@ -52,6 +52,10 @@ jobs:
           test -s build/accu64.elf
           python3 tools/rom_crc.py --check accu64.z64
 
+      - name: Check test source links
+        if: matrix.runner == 'ubuntu-24.04'
+        run: python3 tools/test_index.py --check
+
       - name: Upload build for comparison
         if: inputs.cross_host
         uses: actions/upload-artifact@v4

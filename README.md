@@ -51,6 +51,8 @@ Total counts each test once.
 
 ## What it tests
 
+[Find a test by ID or name](docs/test-index.md) · [Browse source by subsystem](src/README.md)
+
 - **Startup and recovery** cover [boot and runtime state](docs/boot.md)
   and [CPU exception handling](docs/recovery.md).
 - **CPU and memory** cover [VR4300 instructions, coprocessors, and caches](docs/cpu.md)

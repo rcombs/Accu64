@@ -184,6 +184,10 @@ make
 make host-test
 ```
 
+When switching from a checkout with a flat `src` directory, run
+`make clean` before the first build. Existing dependency files refer to
+the old paths.
+
 Local builds and CI use the [toolchain lock](../tools/rom-toolchain.json).
 It pins MIPS GCC 16.2.0, binutils 2.45, and Newlib 4.4.0.20231231.
 Linux downloads the native compiler package. macOS builds the native cross
@@ -462,6 +466,29 @@ exports its raw packet. A scope without a raw capture reports a transport
 error. Use `tools/check_si_eeprom_irq.py` to decode SED1.
 
 ## Add a test
+
+Use the [test source index](test-index.md) to find related cases by ID
+or name. Keep a test, its assembly and its local headers together in a
+[source group](../src/README.md). The ROM build discovers C and assembly
+files directly under `src` and one directory below it, with a separate
+build for Memtest64. Give each compiled file a unique basename across
+all groups. Include adjacent files by name and qualify cross-group
+includes from `src`, for example `#include "cpu/count_phase.h"`.
+
+Beside the callback or shared fixture, explain the hardware question,
+what setup isolates it, what operation triggers it and which observations
+determine the result. Name the units and explain any subtraction or
+failure bits that are hard to infer. For a family of cases, describe the
+common path once and annotate the parameters that change the prediction.
+Point out where a cleanup callback or a later grading pass decides the
+outcome.
+
+After editing tests, [build the ROM](#build-locally) and run
+`python3 tools/test_index.py` from the repository root. Commit any
+changes to [the generated index](test-index.md) with the source.
+Line links can change even when only comments move. The generator joins
+the build manifest with the preprocessed tables and callbacks. CI checks
+the result with `python3 tools/test_index.py --check`.
 
 Assign a permanent ID in the subsystem's `ACCU_TEST_TABLE`. The build
 registers all compiled entries in ascending ID order and rejects duplicate
