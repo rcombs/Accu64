@@ -3177,6 +3177,45 @@ python3 -B tools/check_posted_refill_history.py raw.bin --check
 
 [Spacing qualification](qualification/cpu.md#pph1-precursor-spacing)
 
+#### Cold and resident successors after a posted word
+
+#2530 profiles 5 and 6 retain the preceding hot or dirty
+precursor and the cold stack allocation. They hold the first
+posted SW at `0x801a65a8` and use one post or a warm NOP.
+They add 0, 4, 8, 16 or 32 warm ALU slots after the posting
+window, before the jump to `0x801a0418`. The cold and
+resident arms execute the same instructions at the same PCs.
+Pre-entry tags verify whether the entry, follower and final
+destination need instruction refills. Both arms replace the
+dirty stack victim. Only the scratch trace publication and
+return code move to make space for the warm redirect padding.
+
+A separate resident control replaces the unused second posting
+slot with a Count read. This observes the CPU just after the
+first post and before the redirect or the stack allocation.
+The redirect delay-slot stamp and exact final span are retained
+in every arm. The aperture around the extra stamp gives
+Count-resolution evidence of CPU progress past the post.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2–3](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+The full profiles start at opposite ends of the same 792-visit
+matrix. Both gate the earlier BANK age at six requested phases.
+The ROM scores each absolute span, the redirect-slot Count
+contrast, and the dirty-minus-hot interaction. It scores the
+cold-minus-resident difference only when all eight openings
+match in realized phase and overlap on the BANK axis. Both
+Count halves are required. Default #2543 runs the 0, 8 and
+32-slot gaps with all three precursor spacings and the
+independent admission tap.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 successor.z64 2530 5
+python3 -B tools/check_posted_refill_history.py raw.bin --check
+```
+
+[Successor qualification](qualification/cpu.md#pph1-after-the-posted-word)
+
 #### Posted stores before a warm-instruction allocation
 
 #2519 arguments 3 and 4 use an all-hot instruction path. A fixed

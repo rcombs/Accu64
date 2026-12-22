@@ -3456,6 +3456,16 @@ the sweep at the first BANK age. The decoder accepts old
 version 1 packets with 180-byte rows.
 [Fixture and decoder](cpu.md#precursor-stores-before-a-posted-cold-refill)
 
+Version 3 appends the test ID and relocated finish address to
+the header. Its 196-byte rows append the admission Count,
+programmed post gap and successor treatment. The admission
+Count is meaningful in the separately timed resident arm.
+#2530 parameters 5 and 6 sweep the same 792 visits in opposite
+orders. #2543 emits the 504-visit Default subset. The decoder
+retains matched four-arm posting contrasts and eight-arm
+cold/resident crossovers, with signed CPU clocks and separate
+Count intervals. [Successor fixture](cpu.md#cold-and-resident-successors-after-a-posted-word)
+
 ## PI register read phases
 
 IDs 2438 and 2442 export PAR1 and PRP1 version 3. The row keeps

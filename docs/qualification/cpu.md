@@ -5934,6 +5934,63 @@ names the TAS-Mini archive with both reciprocal ROMs and raw
 console packets, matched signed comparisons and exact native
 build identities.
 
+### PPH1 after the posted word
+
+Two cold SummerCart64 NTSC boots with an Expansion Pak ran the
+792-visit #2530 successor scope in reciprocal orders. Both
+passed all absolute and signed grades with zero guard flags.
+Each produced 330 phase-matched posting quartets and 510
+cold/resident crossover pairs. The first post, cold entry,
+follower, final destination and closing stamps use the original
+PPH1 PCs. All arms retain the dirty stack replacement and
+open sink primer. The programmed NTSC vertical window stays
+empty with VI stopped. The redirect delay slot and final
+stamp differ by one Count in all visits.
+
+#2543 covers 504 Default visits at post gaps 0, 8 and 32 with
+all three precursor spacings. The standard USB preflight
+took 134.857 ms from dispatch to test end. A warm replay of
+#2519 profile 1, #2530 profile 3 and #2530 Default preceded
+the second passing #2543 dispatch at 142.432 ms. Both
+#2543 USB packets retain all 504 visits with no guard flags.
+
+The matched extra posting cost of a dirty precursor, measured
+against the hot precursor in CPU clocks, follows this profile
+for the immediate precursor opening.
+
+| Warm slots after the post window | Cold instructions | Resident instructions | Cold minus resident |
+| ---: | ---: | ---: | ---: |
+| 0 | +7 | +8…+10 | −3…−1 |
+| 4 | +10…+11 | +11…+14 | −4…0 |
+| 8 | +13…+14 | +13…+14 | −1…+1 |
+| 16 | +7…+8 | +5…+6 | +2 |
+| 32 | 0 | 0 | 0 |
+
+With 12 precursor slots, both instruction conditions add
+1–2 clocks through eight post slots and zero from sixteen.
+The settled precursor adds zero at every gap. The independent
+resident admission tap reads two Count from launch on every
+visit, including zero posts. Its closing bands match the
+resident arm without the tap. The extra delay is visible
+after the tap even when all successor instructions are
+resident. The cold stack allocation remains in that path, so
+individual write-buffer drain and stack refill grants remain
+unresolved.
+
+On the forward ROM, the pinned Ares `62f67bd8` outgoing-row
+diagnostic and Mupen64Plus `df8a78dd` with paraLLEl-RSP
+`d810b4fc` and Angrylion `012d1c76` pass every payload and
+tag check. At eight slots with the immediate precursor,
+Ares measures +6 clocks cold and +3…+6 resident.
+Mupen measures +1…+4 and +2…+4. Ares misses the required
+matched-phase coverage. Mupen retains it and misses timing.
+Both reproduce the two-Count admission observation.
+
+The exact forward ROM SHA-256
+`68f6328320b71947257369fad21d956fd4c648ddb69c31229fd53e838755a1ba`
+names the TAS-Mini archive with both scoped ROMs, raw
+console and native packets, and matched signed comparisons.
+
 ## PDF1 posted pair before two refills
 
 [PDF1 (#2519)](../cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
