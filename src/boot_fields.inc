@@ -12,7 +12,7 @@ BOOT_WORD(1, cp0_status, cp0, $12)
 BOOT_WORD(2, cp0_cause, cp0, $13)
 /* The K0 field governs cacheability for subsequent accesses through KSEG0. */
 BOOT_WORD(3, cp0_config, cp0, $16)
-/* Low word of the loader's stack pointer. Libdragon positions it near the RAM limit. */
+/* Low word of the loader's stack pointer. RDK positions it near the RAM limit. */
 BOOT_WORD(4, sp, gpr, $sp)
 /* Low word of the inherited link register. Compare it to the actual loader jump path. */
 BOOT_WORD(5, ra, gpr, $ra)

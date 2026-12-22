@@ -54,7 +54,7 @@ static bool pair_admission_run(const struct dma_pair_geometry *g,
     t->release_hi = TICKS_READ() - start;
 
     uint32_t previous = 0, last_unaccepted = 0, last_busy = 0, last_no_irq = 0;
-    /* A runtime time conversion reloads libdragon's console type on each pass.
+    /* A runtime time conversion reloads RDK's console type on each pass.
      * Its cache line can alias the visit's live edge flags and repeatedly
      * refill from RDRAM during this otherwise resident completion poll. */
     while (TICKS_READ() - start < DMA_PAIR_TIMEOUT_COUNT) {

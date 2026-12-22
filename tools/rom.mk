@@ -55,12 +55,12 @@ overlay_rom_offset := 1048576
 memtest64_rom_offset := 8257536
 memtest64_objects := build/memtest64/entry.o build/memtest64/soak.o build/memtest64/screen.o
 
-.PHONY: all force-batch-config force-build-id force-libdragon-revision force-test-registry
+.PHONY: all force-batch-config force-build-id force-rdk-revision force-test-registry
 all: accu64.z64
 
 accu64.z64: LDFLAGS += -e accu64_boot_entry
 # Package with the SDK tools, then fill the legacy CIC-6102 header CRCs.
-# The SDK's default ROM recipe leaves these unused by libdragon IPL3.
+# The SDK's default ROM recipe leaves these unused by RDK IPL3.
 accu64.z64: build/accu64.elf build/test_overlays.bin build/pi_serial.dfs build/pi_cart_probe.bin build/memtest64.bin tools/scope_mailbox.py tools/rom_crc.py tools/check_refill_spacing_layout.py tools/check_rsp_branch_layout.py tools/rom.mk $(N64_ROM_HEADER)
 	python3 tools/check_refill_spacing_layout.py $(N64_OBJDUMP) $<
 	python3 tools/check_rsp_branch_layout.py $(N64_OBJDUMP) $<
@@ -105,24 +105,27 @@ build/test_registry.S build/test_count.inc build/test_manifest.json tools/data/t
 ipl3_source := build/ipl3-source
 ipl3_boot := $(ipl3_source)/boot
 ipl3_image := $(ipl3_boot)/bin/ipl3_dev.z64
+# The upstream prebuilt dev image can use a different boot layout. Pin the
+# signed development trampoline required by the instrumented IPL3.
+ipl3_trampoline_sha256 := a439577f56be98d164a21a533307b932c9ecdf6ed470b13e72658010bbd92252
 
 # Track gitlink changes even if the patch and other build inputs are unchanged.
-build/libdragon-revision: force-libdragon-revision
+build/rdk-revision: force-rdk-revision
 	@mkdir -p $(@D)
-	@revision=$$(git ls-files --stage -- libdragon | awk '$$1 == 160000 && $$3 == 0 { print $$2 }'); \
-	    if [ -z "$$revision" ] || [ ! -e libdragon/.git ] || \
-	       [ "$$(git -C libdragon rev-parse HEAD)" != "$$revision" ]; then \
-	        echo "Check out the pinned libdragon revision with git submodule update --init --checkout libdragon" >&2; \
+	@revision=$$(git ls-files --stage -- rdk | awk '$$1 == 160000 && $$3 == 0 { print $$2 }'); \
+	    if [ -z "$$revision" ] || [ ! -e rdk/.git ] || \
+	       [ "$$(git -C rdk rev-parse HEAD)" != "$$revision" ]; then \
+	        echo "Check out the pinned RDK revision with git submodule update --init --checkout rdk" >&2; \
 	        exit 1; \
 	    fi; \
 	    printf '%s\n' "$$revision" > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@
 	@rm -f $@.tmp
 
-build/accu64-ipl3.z64: patches/libdragon-ipl3.patch src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/libdragon-revision build/toolchain-config
+build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h tests/boot_rdram/boot_capture.inc tests/boot_rdram/packet.h tests/boot_rdram/tlb_capture.inc tests/boot_rdram/tlb_packet.h tools/rom.mk build/rdk-revision build/toolchain-config
 	rm -rf $(ipl3_source)
 	mkdir -p $(ipl3_source)
-	git -C libdragon archive --output="$(abspath $(ipl3_source)/boot.tar)" "$$(cat build/libdragon-revision)" boot
+	git -C rdk archive --output="$(abspath $(ipl3_source)/boot.tar)" "$$(cat build/rdk-revision)" boot
 	tar -xf $(ipl3_source)/boot.tar -C $(ipl3_source)
 	rm $(ipl3_source)/boot.tar
 	patch -f -F 0 -p1 -d $(ipl3_source) < $<
@@ -131,11 +134,10 @@ build/accu64-ipl3.z64: patches/libdragon-ipl3.patch src/boot_ipl3.h tests/boot_r
 	cp tests/boot_rdram/tlb_capture.inc $(ipl3_boot)/
 	cp tests/boot_rdram/tlb_packet.h $(ipl3_boot)/boot_tlb_packet.h
 	cp src/boot_ipl3.h $(ipl3_boot)/accu64_boot_ipl3.h
-	dd if=$(ipl3_image) of=$(ipl3_source)/trampoline.bin bs=64 skip=1 count=63 2>/dev/null
 	rm $(ipl3_image)
 	$(MAKE) -C $(ipl3_boot) N64_INST="$(abspath $(N64_INST))" PROD=0 COMPAT=0
-	@dd if=$(ipl3_image) bs=64 skip=1 count=63 2>/dev/null | cmp -s $(ipl3_source)/trampoline.bin - \
-	    || { echo "IPL3 does not contain the original signed libdragon trampoline" >&2; exit 1; }
+	@python3 -c 'import hashlib, pathlib, sys; sys.exit(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()[64:4096]).hexdigest() != sys.argv[2])' $(ipl3_image) $(ipl3_trampoline_sha256) \
+	    || { echo "IPL3 does not contain the pinned signed RDK development trampoline" >&2; exit 1; }
 	cp $(ipl3_image) $@
 
 build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/icache_index_timing_layout.h src/test_overlay.h build/toolchain-config

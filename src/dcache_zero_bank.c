@@ -47,18 +47,18 @@ _Static_assert(ACCU_zero_bank_target_OFFSET + GUARDS * 4 - ACCU_zero_bank_alias_
                (PRIME_INDEX + 1) * 4 < 2048, "Target, alias and prime geometry");
 _Static_assert((FAR_ORIGIN & 0xfffff) == ((ACCU_SCRATCH_BASE + ACCU_zero_bank_scan_OFFSET) & 0xfffff) &&
                FAR_ORIGIN % 64 == 0 && FAR_ORIGIN >= ACCU_EXPANSION_FIXTURE_BASE &&
-               FAR_ORIGIN + VI_WIDTH * VI_HEIGHT * 2 <= ACCU_EXPANSION_FIXTURE_END, "Independent scanout plane");
+               FAR_ORIGIN + FRAME_WIDTH * VI_HEIGHT * 2 <= ACCU_EXPANSION_FIXTURE_END, "Independent scanout plane");
 
 static bool video_matches(const struct video *v, uint32_t origin, uint32_t window)
 {
-    return v->control == VI_CONTROL && v->origin == origin && v->width == VI_WIDTH && v->v_sync == 525 &&
+    return v->control == VI_CONTROL && v->origin == origin && v->width == FRAME_WIDTH && v->v_sync == 525 &&
            v->h_sync == 3093 && v->leap == 0x0c150c15 && !v->h_start && v->v_start == window &&
            v->x_scale == X_SCALE && v->y_scale == Y_SCALE && (v->refresh & REFRESH_ENABLED);
 }
 
 static bool initial_video_matches(const volatile uint32_t v[VI_REGS], uint32_t origin)
 {
-    return v[0] == VI_CONTROL && v[1] == origin && v[2] == VI_WIDTH && v[3] == 1023 &&
+    return v[0] == VI_CONTROL && v[1] == origin && v[2] == FRAME_WIDTH && v[3] == 1023 &&
            v[6] == 525 && v[7] == 3093 && v[8] == 0x0c150c15 && !v[9] && v[10] == V_PASS;
 }
 
@@ -202,7 +202,7 @@ static __attribute__((noinline)) void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
-    uint16_t *const far = accu_expansion_workspace(FAR_ORIGIN, VI_WIDTH * VI_HEIGHT * 2);
+    uint16_t *const far = accu_expansion_workspace(FAR_ORIGIN, FRAME_WIDTH * VI_HEIGHT * 2);
     if (!far) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
@@ -222,8 +222,8 @@ static __attribute__((noinline)) void test(struct accu_result *result)
     p->halfline = HALF_LINE;
     const uint32_t origins[ORIGINS] = {p->near, p->far};
     volatile uint16_t *const near_pixels = UncachedAddr(framebuffer), *const far_pixels = UncachedAddr(far);
-    for (unsigned i = 0; i < VI_WIDTH * VI_HEIGHT; ++i)
-        near_pixels[i] = far_pixels[i] = i / VI_WIDTH & 16 ? 0x2151 : 0x39ad;
+    for (unsigned i = 0; i < FRAME_WIDTH * VI_HEIGHT; ++i)
+        near_pixels[i] = far_pixels[i] = i / FRAME_WIDTH & 16 ? 0x2151 : 0x39ad;
     fence();
     if (!drain_empty_ai())
         p->failures = BAD_DEVICE;

@@ -12,7 +12,7 @@ enum {
     COMMAND_BYTES = 8192,
     FRAME_TICKS = 1562500,
 };
-enum { VI_ORIGIN = 1, VI_CURRENT = 4, VI_V_WINDOW = 10 };
+enum { VI_ORIGIN_INDEX = 1, VI_CURRENT = 4, VI_V_WINDOW = 10 };
 enum { MI_DP = 0x20, MI_CLEAR_DP = 0x800 };
 enum { BACKGROUND = 0x0b1120, PANEL = 0x131e31, GRID = 0x1e3048,
        WHITE = 0xeef6ff, MUTED = 0x9fb5ce, RED = 0xff7279 };
@@ -385,7 +385,7 @@ static bool in_blank(void)
 
 static void present(struct memtest64_screen *screen, uint32_t window)
 {
-    vi[VI_ORIGIN] = screen->pending;
+    vi[VI_ORIGIN_INDEX] = screen->pending;
     if (vi[VI_V_WINDOW] != window)
         vi[VI_V_WINDOW] = window;
     memtest64_sync();

@@ -1,8 +1,10 @@
-Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965cfdfc.
+Accu64 startup instrumentation for RDK db6698d2dcf744353053bdfde152761b6e0e3275.
 
+diff --git a/boot/Makefile b/boot/Makefile
+index b6b9786..fba0b98 100644
 --- a/boot/Makefile
 +++ b/boot/Makefile
-@@ -25,8 +25,8 @@ N64_ROOTDIR = $(N64_INST)
+@@ -25,7 +25,7 @@ N64_ROOTDIR = $(N64_INST)
  N64_INCLUDEDIR = $(N64_ROOTDIR)/$(N64_TARGET)/include
  N64_LIBDIR = $(N64_ROOTDIR)/$(N64_TARGET)/lib
  
@@ -11,7 +13,28 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  N64_CFLAGS += -DN64 -Os -Wall -Werror -Wno-error=deprecated-declarations -fdiagnostics-color=always
  N64_CFLAGS += -Wno-error=unused-function -ffreestanding -nostdlib -ffunction-sections
  N64_CFLAGS += -G0 # gp is not initialized (don't use it)
- N64_CFLAGS += -mabi=32 -mgp32 -mfp32 -msingle-float # Can't compile for 64bit ABI because DMEM/IMEM don't support 64-bit access
+diff --git a/boot/cleanup.c b/boot/cleanup.c
+index 4f37c72..e24454e 100644
+--- a/boot/cleanup.c
++++ b/boot/cleanup.c
+@@ -1,3 +1,4 @@
++#include "accu64_boot_ipl3.h"
+ /**
+  * @file cleanup.c
+  * @author thekovic <https://github.com/thekovic>
+@@ -67,8 +68,8 @@ void stage3(uint32_t entrypoint)
+     while (*SP_DMA_FULL) {}
+     *SP_DRAM_ADDR = 0x00802000;  // Area > 8 MiB which is guaranteed to be empty
+ #ifndef COMPAT
+-    *SP_RSP_ADDR = 0xA4000010;
+-    *SP_RD_LEN = 4096-16-1;
++    *SP_RSP_ADDR = 0xA4000000 + ACCU_IPL3_CLEAR_FROM;
++    *SP_RD_LEN = 4096-ACCU_IPL3_CLEAR_FROM-1;
+ 
+     // Wait until the PIF is done. This will also clear the interrupt, so that
+     // we don't leave the interrupt pending when we go to the entrypoint.
+diff --git a/boot/ipl3.c b/boot/ipl3.c
+index 41e4d97..f4ce674 100644
 --- a/boot/ipl3.c
 +++ b/boot/ipl3.c
 @@ -1,3 +1,4 @@
@@ -19,7 +42,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  /**
   * @file ipl3.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -194,7 +195,7 @@
+@@ -194,7 +195,7 @@ static void rsp_bzero_init(bool bbplayer)
  // Clear memory using RSP DMA. We use IMEM as source address, which
  // was cleared in mem_bank_init(). The size can be anything up to 1 MiB,
  // since the DMA would just wrap around in IMEM.
@@ -28,7 +51,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  {
      // Use RSP DMA which is fast, but only allows for 8-byte alignment.
      // Data outside of the 8-byte alignment is cleared using the CPU,
-@@ -254,85 +255,123 @@
+@@ -254,92 +255,127 @@ void stage1pre(void)
      // instead, which is technically faster (though the final performance
      // difference is not measurable), but it would make the life harder
      // for emulators for very little gain.
@@ -85,7 +108,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
 +            rng = (rng << 1) | (*MI_IQUE_RNG & 1);
 +        entropy_add(rng);
 +    } else {
-+        // On warm boots, 
++        // On warm boots,
 +        int chip_id = 0;
 +        memsize = 0;
 +        for (chip_id=0; chip_id<8; chip_id+=2) {
@@ -130,8 +153,10 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
      entropy_init();
      usb_init();
      debugf("Libdragon IPL3");
-     
+ 
      entropy_add(C0_COUNT());
+-    entropy_add(*DP_CLOCK);    
++    entropy_add(*DP_CLOCK);
      C0_WRITE_CAUSE(0);
 +    volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
 +    volatile struct accu_ipl3_mode *const mode = (void *)ACCU_IPL3_MODE_ADDRESS;
@@ -193,6 +218,12 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
 -            }
 -        }
 -
+-        // If this is a warm boot, try to add entropy stored by the previous IPL3
+-        // run. This is just a best-effort; if it was destroyed, we'll just fetch
+-        // whatever is there.
+-        if (ipl2_resetType == 1)
+-            entropy_add(*RDRAM_ENTROPY_STATE);
+-
 -        // Clear memory. Skip the first 0x400 bytes of RAM because it
 -        // historically contains some boot flags that some existing code
 -        // might expect to stay there.
@@ -204,14 +235,16 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
 -        rsp_bzero_init(bbplayer);
 -        rsp_bzero_async(0xA0000400, memsize-0x400-TOTAL_RESERVED_SIZE);
 -    }
--
--    debugf("Total memory: ", memsize);
 +    memsize = !bbplayer && ri_in == 0 ? rdram_init(postpone_bank_clear, trials) : warm_memory_size(bbplayer);
++    if (ipl2_resetType == 1 && (bbplayer || ri_in != 0))
++        entropy_add(*RDRAM_ENTROPY_STATE);
+ 
+-    debugf("Total memory: ", memsize);
 +    clear_mapped_memory(bbplayer, memsize, ri_in, entry_count, entry_flags, trials);
  
      // Copy the IPL3 stage2 (loader.c) from ROM to the end of RDRAM.
      extern uint32_t __stage2_start[];
-@@ -345,6 +384,7 @@
+@@ -352,6 +388,7 @@ void stage1(void)
      *PI_DRAM_ADDR = (uint32_t)rdram_stage2;
      *PI_CART_ADDR = (uint32_t)stage2_start - 0xA0000000;
      while (*SP_DMA_BUSY) {}         // Make sure RDRAM clearing is finished before reading data
@@ -219,9 +252,11 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
      *PI_WR_LEN = stage2_size-1;
  
      // Clear D/I-cache, useful after warm boot. Maybe not useful for cold
+diff --git a/boot/ipl3_dev.ld b/boot/ipl3_dev.ld
+index 355fc94..efc78d5 100644
 --- a/boot/ipl3_dev.ld
 +++ b/boot/ipl3_dev.ld
-@@ -19,7 +19,7 @@
+@@ -19,7 +19,7 @@ SECTIONS {
      } > rom
  
      .text.dmem 0xA4000040 : AT ( 0xB0001040 ) {
@@ -230,7 +265,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
          KEEP(*(.stage1.pre))
          KEEP(*(.stage1))
          . = ALIGN(16);
-@@ -32,6 +32,10 @@
+@@ -32,6 +32,10 @@ SECTIONS {
          . = ALIGN(8);
      } > dmem
  
@@ -241,14 +276,16 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
      .text.rom 0xB0001040 + SIZEOF ( .text.dmem ) : {
          __stage2_start = .;
          LONG(__stage2_end - __stage2_start);
-@@ -41,6 +45,7 @@
-         KEEP(build/loader.o(.data .data.*))
+@@ -42,6 +46,7 @@ SECTIONS {
          . = ALIGN(8);
          __stage2_end = .;
+         KEEP(build/cleanup.o(.text .text.* .data .rodata .rodata.*))
 +        build/ipl3.o (.accu_rdram_capture)
          build/debug.o      (.text .text.* .data)
          *(.rodata)
          *(.rodata.*)
+diff --git a/boot/loader.c b/boot/loader.c
+index bfd4342..f0b77e5 100644
 --- a/boot/loader.c
 +++ b/boot/loader.c
 @@ -1,3 +1,4 @@
@@ -256,7 +293,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  /**
   * @file loader.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -244,6 +245,9 @@
+@@ -238,6 +239,9 @@ static void fatal(const char *str)
  __attribute__((used))
  void stage2(void)
  {
@@ -265,19 +302,9 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
 +    count->magic = ACCU_IPL3_COUNT_MAGIC;
      debugf("Hello from RDRAM ", __builtin_frame_address(0));
  
-     // Invalidate the stack1 area, where the first stage put its stack.
-@@ -410,9 +414,9 @@
-     // call debugf anymore after this, because a small piece of debugging code
-     // (io_write) is in DMEM, so it can't be used anymore.
-     while (*SP_DMA_FULL) {}
--    *SP_RSP_ADDR = 0xA4000010;
-+    *SP_RSP_ADDR = 0xA4000000 + ACCU_IPL3_CLEAR_FROM;
-     *SP_DRAM_ADDR = 0x00802000;  // Area > 8 MiB which is guaranteed to be empty
--    *SP_RD_LEN = 4096-16-1;
-+    *SP_RD_LEN = 4096-ACCU_IPL3_CLEAR_FROM-1;
- 
-     // Wait until the PIF is done. This will also clear the interrupt, so that
-     // we don't leave the interrupt pending when we go to the entrypoint.
+     // Search for the ELF header. We search for a 256-byte aligned header
+diff --git a/boot/rdram.c b/boot/rdram.c
+index 8a30852..2fa0862 100644
 --- a/boot/rdram.c
 +++ b/boot/rdram.c
 @@ -1,3 +1,4 @@
@@ -285,7 +312,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  /**
   * @file rdram.c
   * @author Giovanni Bajo <giovannibajo@gmail.com>
-@@ -276,29 +277,43 @@
+@@ -276,29 +277,43 @@ static float memory_test(volatile uint32_t *vaddr) {
      return accuracy * (1.0f / (NUM_TESTS * 8));
  }
  
@@ -334,7 +361,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
      if (!target_cc)
          return 0;
      // debugf("rdram_calibrate_current: target_cc ", target_cc);
-@@ -307,9 +322,11 @@
+@@ -307,9 +322,11 @@ static int rdram_calibrate_current(uint16_t chip_id)
      // written in automatic mode have a different scale compared to manual mode.
      int minerr = 0;
      int autocc = 0;
@@ -348,18 +375,16 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
  
          // debugf("rdram_calibrate_current: auto ", cc, cc_readback);
          int err = abs(cc_readback - target_cc);
-@@ -317,15 +334,21 @@
+@@ -317,15 +334,21 @@ static int rdram_calibrate_current(uint16_t chip_id)
              minerr = err;
              autocc = cc;
          }
 -        if (cc_readback > target_cc)
 +        if (cc_readback > target_cc || cc == 63)
              break;
--    }
--
 +        prior_readback = cc_readback;
-+    }
-+
+     }
+ 
 +    if (cc_readback > target_cc)
 +        flags |= ACCU_IPL3_AUTO_CROSSED;
 +    trial->automatic = ((cc + 1) << 24) | (prior_readback << 16) | ((unsigned)cc_readback << 8) | autocc;
@@ -372,9 +397,9 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
 +int rdram_init(void (*bank_found)(int chip_id, bool last),
 +               volatile struct accu_ipl3_current_trial *trials)
  {
-     // Start current calibration. This is necessary to ensure the RAC outputs
-     // the correct current value to talk to RDRAM chips.
-@@ -359,6 +382,9 @@
+     // Configure RI/RAC output current (towards RDRAM). This is necessary to
+     // allow communication with the chips. 
+@@ -363,6 +386,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
      rdram_reg_w(RDRAM_BROADCAST, RDRAM_REG_REF_ROW, 0);
  
      // Initialization loop
@@ -384,7 +409,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
      int total_memory = 0;
      int chip_id = 0; 
      while (1) {
-@@ -388,9 +414,10 @@
+@@ -402,9 +428,10 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // but our tests seem to indicate that results are really stable and
          // a single attempt seems enough.
          enum { NUM_CALIBRATION_ATTEMPTS = 1 };
@@ -396,7 +421,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
              if (!cc) break;
              weighted_cc += cc;
          }
-@@ -400,7 +427,7 @@
+@@ -414,7 +441,7 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
              break;
          }
          int target_cc = weighted_cc / NUM_CALIBRATION_ATTEMPTS;
@@ -405,7 +430,7 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
     
          // Now that we have calibrated the output current of the chip, we are able
          // to actually read data from it. Read the manufacturer code and the device type.
-@@ -454,6 +481,9 @@
+@@ -468,6 +495,9 @@ int rdram_init(void (*bank_found)(int chip_id, bool last))
          // The chip has been configured and mapped. Now go to the next chip.
          // 2 MiB chips must be mapped at even addresses (as they cover two
          // 1-MiB areas), so increase chip-id by 2
@@ -415,6 +440,8 @@ Accu64 startup instrumentation for libdragon e356bf3f56f7afbf7e5246329562f145965
          chip_id += 2;
          total_memory += 2*1024*1024;
      }
+diff --git a/boot/rdram.h b/boot/rdram.h
+index 87606fc..816e458 100644
 --- a/boot/rdram.h
 +++ b/boot/rdram.h
 @@ -5,6 +5,8 @@

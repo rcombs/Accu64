@@ -1,4 +1,4 @@
-"""Build Accu64 with the pinned native MIPS GCC toolchain and libdragon SDK."""
+"""Build Accu64 with the pinned native MIPS GCC toolchain and Reality Development Kit (RDK)."""
 
 import argparse
 import fcntl
@@ -15,7 +15,6 @@ from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PATCH = ROOT / "patches/libdragon-n64sym-order.patch"
 LOCKFILE = ROOT / "tools/rom-toolchain.json"
 LOCK = json.loads(LOCKFILE.read_text())
 SYSTEM, MACHINE = platform.system(), platform.machine()
@@ -50,6 +49,7 @@ def download(url, digest, destination, *options):
 def linux_package(architecture, downloads, destination):
     asset, digest = LOCK["linux_packages"][architecture]
     release_arch = {"x86_64": "amd64", "aarch64": "arm64"}[architecture]
+    # These immutable compiler packages predate the SDK move to RDK.
     release_url = ("https://github.com/DragonMinded/libdragon/releases/download/"
                    f"toolchain-continuous-prerelease/gcc-toolchain-mips64-{release_arch}.deb")
     filename = downloads / f"gcc-{asset}.deb"
@@ -151,12 +151,12 @@ def install_toolchain(cache, prefix, env, jobs):
 
 
 def sdk_revision(env):
-    entry = output("git", "ls-files", "--stage", "--", "libdragon", cwd=ROOT, env=env).split()
+    entry = output("git", "ls-files", "--stage", "--", "rdk", cwd=ROOT, env=env).split()
     if len(entry) != 4 or entry[0] != "160000" or entry[2] != "0":
-        raise ValueError("The Git index must contain one libdragon submodule revision.")
-    sdk = ROOT / "libdragon"
+        raise ValueError("The Git index must contain one RDK submodule revision.")
+    sdk = ROOT / "rdk"
     if not (sdk / ".git").exists() or output("git", "-C", sdk, "rev-parse", "HEAD", env=env) != entry[1]:
-        raise ValueError("Run git submodule update --init --checkout libdragon before building.")
+        raise ValueError("Run git submodule update --init --checkout rdk before building.")
     return entry[1]
 
 
@@ -165,15 +165,13 @@ def install_sdk(cache, prefix, compiler, revision, env, jobs):
         return
 
     prefix.parent.mkdir(exist_ok=True)
-    with TemporaryDirectory(prefix="libdragon-", dir=cache) as temporary:
+    with TemporaryDirectory(prefix="rdk-", dir=cache) as temporary:
         staging = Path(temporary)
         archive = staging / "sdk.tar"
         source = staging / "source"
         source.mkdir()
-        run("git", "-C", ROOT / "libdragon", "archive", f"--output={archive}", revision, env=env)
+        run("git", "-C", ROOT / "rdk", "archive", f"--output={archive}", revision, env=env)
         run("tar", "-xf", archive, "-C", source)
-        with PATCH.open("rb") as patch:
-            run("patch", "-f", "-F", "0", "-p1", cwd=source, stdin=patch)
 
         sdk = staging / "sdk"
         sdk_env = {**env, "N64_INST": str(sdk), "N64_GCCPREFIX": str(compiler)}
@@ -198,9 +196,9 @@ def build(args):
     jobs = int(parallel[1]) if parallel else os.cpu_count() or 1
     cache = Path(os.environ.get("ACCU64_CACHE_DIR", Path.home() / ".cache/accu64")).expanduser().absolute()
     if any(character.isspace() for character in str(cache)):
-        raise ValueError("The libdragon build requires an ACCU64_CACHE_DIR path without whitespace.")
+        raise ValueError("The RDK build requires an ACCU64_CACHE_DIR path without whitespace.")
     compiler = cache / "toolchains" / f"{HOST}-{sha256(LOCKFILE)[:16]}"
-    sdk = cache / "sdk" / f"{compiler.name}-{revision[:12]}-{sha256(PATCH)[:12]}"
+    sdk = cache / "sdk" / f"rdk-{compiler.name}-{revision}"
     if not compiler.is_dir() or not sdk.is_dir():
         cache.mkdir(parents=True, exist_ok=True)
         with (cache / "install.lock").open("a") as lock:

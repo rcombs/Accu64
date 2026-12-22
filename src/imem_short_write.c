@@ -14,7 +14,7 @@ enum {
     SP_IRQ = 1, DRAIN_HOLD = 128,
     SETUP = 1, OWNER = 2, QUEUE = 4, DATA = 8, TERMINAL = 16, IRQ = 32, REFRESH = 64,
     RI_REFRESH = 0xa4700010u, RI_ENABLE = 1u << 17, RI_BANK = 1u << 16,
-    VI_CONTROL = 0xa4400000u, VI_H_TOTAL = 0xa440001cu, VI_LEAP = 0xa4400020u,
+    VI_CONTROL = 0xa4400000u, VI_H_TOTAL_ADDR = 0xa440001cu, VI_LEAP = 0xa4400020u,
     VI_H_START = 0xa4400024u, VI_V_START = 0xa4400028u,
     PHASE_PAIRS = 4, PHASE_SETTLE = 128,
 };
@@ -24,7 +24,7 @@ static const uint32_t patterns[ARMS][2] = {{0xea4b1d28, 0x59398c00}, {0x64a91f30
 static const unsigned rows[] = {4, 128, 250};
 static const unsigned offsets[] = {256, 1536};
 enum { ROWS = sizeof rows / sizeof *rows };
-static const uintptr_t vi_registers[] = {VI_CONTROL, VI_H_TOTAL, VI_LEAP, VI_H_START, VI_V_START};
+static const uintptr_t vi_registers[] = {VI_CONTROL, VI_H_TOTAL_ADDR, VI_LEAP, VI_H_START, VI_V_START};
 static volatile uint32_t *const ai = (void *)0xa4500000;
 static volatile uint32_t *const regs = (void *)0xa4040000;
 static volatile uint32_t *const dmem = (void *)0xa4000000;

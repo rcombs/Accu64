@@ -35,12 +35,12 @@ static struct vi_setup_trace vi_setup_trace
 ACCU_SCRATCH_CHECK(vi_setup_scanout, PIXELS_WIDE * PIXELS_TALL * sizeof(uint16_t), 64);
 static const uint32_t *saved_mode;
 
-static uint32_t vi_read(unsigned reg)
+static uint32_t vi_read_index(unsigned reg)
 {
     return refresh_read(VI_BASE + 4 * reg);
 }
 
-static void vi_write(unsigned reg, uint32_t word)
+static void vi_write_index(unsigned reg, uint32_t word)
 {
     refresh_write(VI_BASE + 4 * reg, word);
 }
@@ -48,14 +48,14 @@ static void vi_write(unsigned reg, uint32_t word)
 static void snapshot(uint32_t dst[VI_REGS])
 {
     for (unsigned r = 0; r < VI_REGS; ++r)
-        dst[r] = vi_read(r);
+        dst[r] = vi_read_index(r);
 }
 
 static struct vi_point current_sample(uint32_t epoch)
 {
     struct vi_point s;
     s.lo = refresh_count() - epoch;
-    s.current = vi_read(CURRENT);
+    s.current = vi_read_index(CURRENT);
     s.hi = refresh_count() - epoch;
     return s;
 }
@@ -136,8 +136,8 @@ static void restore(void)
     accu_vi_stop_scanout();
     for (unsigned r = 1; r < VI_REGS; ++r)
         if (r != CURRENT)
-            vi_write(r, saved[r]);
-    vi_write(CONTROL, saved[CONTROL]);
+            vi_write_index(r, saved[r]);
+    vi_write_index(CONTROL, saved[CONTROL]);
 }
 
 static bool same_mode(const uint32_t a[VI_REGS], const uint32_t b[VI_REGS])
@@ -172,7 +172,7 @@ void accu_vi_setup_witness(struct accu_result *result)
     };
     for (unsigned r = 0; r < VI_REGS; ++r)
         if (r != CURRENT)
-            vi_write(r, mode[r]);
+            vi_write_index(r, mode[r]);
 
     for (unsigned arm = VISIBLE; arm < PHASES; ++arm) {
         struct vi_setup_phase *const p = &t->phase[arm];
@@ -182,10 +182,10 @@ void accu_vi_setup_witness(struct accu_result *result)
         mode[H_START] = visible ? H_WINDOW : 0;
         mode[V_START] = visible ? V_WINDOW : 0;
         mode[CONTROL] = enabled ? 2 : 0;
-        vi_write(H_START, mode[H_START]);
-        vi_write(V_START, mode[V_START]);
+        vi_write_index(H_START, mode[H_START]);
+        vi_write_index(V_START, mode[V_START]);
         const uint32_t epoch = refresh_count();
-        vi_write(CONTROL, mode[CONTROL]);
+        vi_write_index(CONTROL, mode[CONTROL]);
         snapshot(p->reg);
         if (!same_mode(mode, p->reg))
             t->failures |= BAD_CONFIG;
@@ -289,11 +289,11 @@ static void measure_restart(struct vi_restart_trial *t, uint32_t delay)
     }
 
     const uint32_t off_write = refresh_count() - epoch;
-    vi_write(CONTROL, 0);
+    vi_write_index(CONTROL, 0);
     const struct vi_point off = current_sample(epoch);
     while (refresh_count() - epoch < off_write + delay) {}
     const uint32_t on_write = refresh_count() - epoch;
-    vi_write(CONTROL, 2);
+    vi_write_index(CONTROL, 2);
     const struct vi_point on = current_sample(epoch);
     t->off_write = off_write;
     t->on_write = on_write;
@@ -351,8 +351,8 @@ void accu_vi_restart_witness(struct accu_result *result)
     };
     for (unsigned r = 1; r < VI_REGS; ++r)
         if (r != CURRENT)
-            vi_write(r, mode[r]);
-    vi_write(CONTROL, mode[CONTROL]);
+            vi_write_index(r, mode[r]);
+    vi_write_index(CONTROL, mode[CONTROL]);
     snapshot(t->armed);
     if (!same_mode(mode, t->armed))
         t->failed |= BAD_CONFIG;
@@ -434,7 +434,7 @@ static void measure_publication(struct vi_pub_trial *t, uint32_t delay)
 
     struct vi_transition off_zero = {0};
     const uint32_t off_write = refresh_count() - epoch;
-    vi_write(CONTROL, 0);
+    vi_write_index(CONTROL, 0);
     const struct vi_point off = current_sample(epoch);
     struct vi_point last = off;
     while (refresh_count() - epoch < off_write + delay) {
@@ -444,7 +444,7 @@ static void measure_publication(struct vi_pub_trial *t, uint32_t delay)
         last = now;
     }
     const uint32_t on_write = refresh_count() - epoch;
-    vi_write(CONTROL, 2);
+    vi_write_index(CONTROL, 2);
     const struct vi_point on = current_sample(epoch);
 
     struct vi_transition on_zero = {0}, changes[RESTART_EDGES] = {0}, wrap = {0};
@@ -517,8 +517,8 @@ void accu_vi_publication_witness(struct accu_result *result)
         mode[V_START] = win ? V_WINDOW : 0;
         for (unsigned r = 1; r < VI_REGS; ++r)
             if (r != CURRENT)
-                vi_write(r, mode[r]);
-        vi_write(CONTROL, mode[CONTROL]);
+                vi_write_index(r, mode[r]);
+        vi_write_index(CONTROL, mode[CONTROL]);
         snapshot(t->armed[win]);
         if (!same_mode(mode, t->armed[win]))
             t->failed |= BAD_CONFIG;

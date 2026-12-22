@@ -1434,7 +1434,7 @@ static bool stage_full_sync(void)
 
 static void dispatch_irqs(uint32_t sr, unsigned events, bool enable_dp)
 {
-    *mi_mask = enable_dp ? 0x802 : 2; /* libdragon acknowledges before each callback. */
+    *mi_mask = enable_dp ? 0x802 : 2; /* RDK acknowledges before each callback. */
     sync_access();
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"((sr & ~0xff01u) | 0x401u) : "memory");
     for (unsigned n = 0; n < WAIT_POLLS && dispatch_trace->delivered < events; ++n) {}
