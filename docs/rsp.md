@@ -1109,6 +1109,35 @@ python3 tools/check_sp_row_cursor.py mailbox.bin --check
 
 [Console qualification](qualification/rsp-dma.md#scu1-source-cursor-and-refresh)
 
+### SP read observers during packed incoming rows
+
+SOC1 (#2537) runs one resident RSP worker at PC `0x100`. It reads
+97 packed eight-byte rows from physical `0x540000` into DMEM or
+IMEM at bank offset `0x800`. The other axis inserts four scalar
+NOPs between successive RSP BUSY polls by changing the loop-back
+target. The length offer and the BUSY read PCs stay fixed.
+
+After VI crosses an empty field and stops, a rising RI BANK edge
+anchors the CPU launch. The CPU primes the source page and uses
+the same warmed load slot for SP_STATUS, SP_DRAM_ADDR, or MI_INTR.
+A register-only instruction occupies that slot in the Cause-only
+arm. The programmed reads move by 0, 3, and 6 Count within the
+64-Count cadence. CPU Cause uses the same schedule in each matched
+group. The recorder retains every actual Count aperture, Cause
+value, and read word in prewarmed cache lines. The closing RI
+sample follows the first asserted Cause and precedes report copying.
+
+The result row scores the RSP poll counts and signed observer
+contrasts separately from the Count brackets. It also checks the
+realized launch match, both local banks and guards, terminal SP
+registers, BREAK, and MI.SP ACK. Default runs the full matrix in
+reciprocal order at raw Count launch phases 2 and 4. `RUN 2537 1` runs that
+matrix explicitly and `RUN 2537 2` starts in reverse order.
+Use `python3 -B tools/check_sp_row_observer.py packet.bin --check`
+to decode a raw export or cold mailbox.
+[VR4300 Count and Cause registers, §§6.3.3 and 6.3.6](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) ·
+[Console qualification](qualification/rsp-dma.md#soc1-packed-sp-row-observer-cadence)
+
 ### CPU-owned IMEM primary with an incoming DMEM successor
 
 ID 1429 starts the same 2 KiB aligned
