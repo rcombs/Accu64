@@ -566,6 +566,46 @@ python3 -B tools/check_hit_writeback_jump.py mailbox.bin --check
 
 [Original-console and emulator results](qualification/cpu.md#hwj1-hit-writeback-d-before-a-cold-jump)
 
+## Hit Writeback D at a sequential I-cache boundary
+
+**#2508 HWF1** pairs a NOP, a clean Hit Writeback D and a dirty Hit
+Writeback D at offsets +20, +24 and +28 of a resident instruction
+line. All arms fall through to the same first Count stamp at
+`0x801a6320` with that follower either warmed or invalidated. The
+operand is `0x801a8320` or `0x80226320`. Both have the follower's
+offset within a 2 KiB page. The first shares its 1 MiB RDRAM region
+and the other is independent. The assembly opens the code page
+before the launch and keeps scratch and stack traffic out of the
+measured path. VI is stopped after an empty field, other devices
+are idle and normal RI refresh remains enabled.
+[VR4300 User's Manual §11.3.3, instruction refill](https://hack64.net/docs/VR43XX.pdf#page=282) ·
+[Hit Writeback D](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+Each setup records clocks through the first follower stamp and
+then through an uncached dependent read. Separate arms use an
+immediate read of the written backing word or a delayed read of
+the code or data page. The late arms wait 160 Count after the
+follower observation. Control arms deliberately open the data
+page before that wait. Their read latencies identify the page
+state independently of the sequential refill duration. The scope
+also has a three-writeback train with 128-byte operand spacing and
+its final hit at +24. The train uses fixed earlier slots so the
+final writeback and cold fetch PCs match the single-hit case.
+
+The ROM checks the opening aperture, instruction and data cache
+tags, backing and guard words, the follower and read spans, and
+the cold-minus-hot effect after subtraction of each NOP pair.
+Use #2508 parameter 3 for the three issue phases and two lead ages
+in both orders. Compact Default #2531 uses one phase and age and
+includes late probes at +24 and +28.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hwf1.z64 2508 3
+python3 -B tools/check_hit_writeback_fetch.py --check --json mailbox.bin
+```
+
+[Console qualification](qualification/cpu.md#hwf1-hit-writeback-and-sequential-refill)
+
 ## Indexed D-cache writeback and invalidate under VI
 
 ID 1416 pairs 320×240 NTSC
