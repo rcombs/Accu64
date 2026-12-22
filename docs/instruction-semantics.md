@@ -442,6 +442,10 @@ signed LOD fractions in rows 2620–2629.
 The [combiner precision rows](rdp-combiner-precision.md) add exact rounding,
 nine-bit saturation and RGB/alpha intermediate checks in rows 2630–2636.
 
+The [programmable-input rows](rdp-combiner-inputs.md) add full primitive
+fraction and K4/K5 sweeps, key-center/scale byte domains and exact native
+key-alpha boundaries in rows 2640–2649.
+
 ## Short PI DMA
 
 [Instruction publication after PI DMA](pi-instruction-publication.md) adds
