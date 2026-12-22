@@ -52,6 +52,7 @@ RDRAM, or the cartridge.
 | 1285 | Read the PI save-memory window at `0xA8000124` | Record two reads and whether both echo the address. Installed save hardware can respond. |
 | 1286 | Read the first and last words of PIF boot ROM after startup | Require two zero reads at each address after the normal boot lockout. |
 | 1287–1288 | Program PI DMA cartridge address `0x04000000` in both directions | Check a cartridge-ROM read control, then test whether the PI transfer can access CPU-visible SP DMEM at that numeric address. Preserve and restore the two tagged DMEM words. |
+| 2524 | Time an uncached RDRAM load following a guarded PI DMA offer | Compare the #1288 sink, a read-only cartridge-ROM source, and a no-DMA sham at the same instruction addresses. Observe raw MI.PI in separate visits. |
 | 1289–1290 | Program SI DMA PIF address `0x1FC00000` in both directions | Use a completed PIF RAM transfer as a control. Compare the RAM and PIF RAM contents and record completion and interrupt state at the PIF ROM address. |
 | 1291 | Store to post-lockout PIF ROM | Compare the addressed and adjacent ROM words and the first PIF RAM word after the posted store drains. |
 | 1292 | Store to a reserved cartridge ROM word | Require zero readback at `0x10100F00` after the store. If the cartridge accepts the store, restore the initial word and report a difference. Check the adjacent word and ROM header. |

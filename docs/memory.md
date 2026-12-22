@@ -4377,6 +4377,42 @@ Use `RUN 2430 00000001` and `RAW 2430` for the same full
 packet over USB.
 [Original-console calibration](qualification/memory.md#oms1-mixed-record-stores)
 
+### PI source contention after a guarded transfer offer
+
+**#2524 (PRC1)** times one dependent uncached LW at physical `0x1b6480`
+following a PI length store or a same-slot NOP. An outbound eight-byte
+PI_RD_LEN offer uses the isolated `0x04000000` sink and saves, guards,
+and restores the original #1288 SP DMEM words. The inbound PI_WR_LEN
+control reads eight header bytes from `0x10000000` into the guarded
+RDRAM line. Outbound writes use only the isolated sink.
+
+Each treatment uses `0x1b64c0` (same 2 KiB page as the CPU load),
+`0x1b6cc0` (another page in the same 1 MiB address region), or
+`0x2364c0` (another 1 MiB region). These placements describe physical
+addresses without assigning device banks. The installed worker warms its
+fixed code at `0x801d1000`, reads a rising RI bank edge, and primes the
+CPU page via `0x1b6484`. VI crosses an empty vertical window and stops
+before the measured activity. The SP stays halted and AI, SI, and DP
+remain idle. Refresh stays programmed normally. No RI reads occur
+between the PI offer and the CPU or IRQ cut.
+
+The fixed LW and its dependent use precede a second Count triplet.
+The triplets recover elapsed CPU cycles and the half-Count at each end.
+Separate visits bracket raw MI.PI with no CPU LW. The report keeps that
+completion aperture separate from the CPU offer and demand. See the
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+for Count and [§12.5.4](https://hack64.net/docs/VR43XX.pdf#page=305) for
+uncached reads.
+
+Default uses the 0, 16, 64, and 512 CPU-clock gaps. RUN parameters `1`
+and `2` add 8, 32, 128, and 256 clocks and run the full matrix in
+opposite orders, with the same two offer phases in each. The ROM scores
+each no-DMA span and the paired outbound RD_LEN timing. The inbound
+WR_LEN timing remains diagnostic because it includes the cartridge's
+ROM response. Decode the mailbox or extracted packet with
+`tools/check_pi_read_source.py`. Signed contrasts subtract the no-DMA
+timing from the same placement, gap, and phase.
+
 ### PI commands following a posted RDRAM store
 
 **#2460 (PAS1)** issues either PI_WR_LEN for a 32-byte cartridge-to-RAM
