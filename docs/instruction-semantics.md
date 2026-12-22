@@ -439,6 +439,9 @@ The [texture-cycle and mip rows](rdp-texture-cycles.md) check raw mux routing,
 current/next-pixel selection, every maximum mip level, detail, sharpen and
 signed LOD fractions in rows 2620–2629.
 
+The [combiner precision rows](rdp-combiner-precision.md) add exact rounding,
+nine-bit saturation and RGB/alpha intermediate checks in rows 2630–2636.
+
 ## Short PI DMA
 
 [Instruction publication after PI DMA](pi-instruction-publication.md) adds
