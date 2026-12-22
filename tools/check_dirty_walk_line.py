@@ -15,16 +15,24 @@ HEADER = struct.Struct(">48I")
 ROW = struct.Struct(">99I")
 CELLS = tuple(range(13))
 DEFAULT_CELLS = (0, 5, 12)
+GUARDED_AGES = (768, 2652, 2700, 2712, 2724, 2768)
+DEFAULT_GUARDED = (0, 1, len(GUARDED_AGES) - 1)
+ORIGIN_SHIFT = 97
 FIELDS = "magic version stride count done flags elapsed full code body close a b resident_b walk0 walk1 spill hit prime origin".split()
 WINDOWS = ("passing", "empty")
 
 
-def schedule(full):
-    cells = CELLS if full else DEFAULT_CELLS
-    modes, windows = tuple(range(len(MODES))), tuple(range(2 if full else 1))
-    for visit in range(2 if full else 1):
+def schedule(profile, version):
+    if version == 3:
+        cells = range(len(GUARDED_AGES)) if profile else DEFAULT_GUARDED
+        phases = range(6)
+    else:
+        cells = CELLS if profile else DEFAULT_CELLS
+        phases = range(2)
+    modes, windows = tuple(range(len(MODES))), tuple(range(2 if profile else 1))
+    for visit in range(2 if profile else 1):
         for window, mode, cell, phase in product(windows[::1 if not visit else -1],
-                                                 modes[::1 if not visit else -1], cells, range(2)):
+                                                 modes[::1 if not visit else -1], cells, phases):
             yield visit, window, mode, cell, phase
 
 
@@ -60,22 +68,23 @@ def decode(raw):
         raise ValueError("truncated DLC1 header")
     words = HEADER.unpack_from(raw)
     packet = dict(zip(FIELDS, words[:20], strict=True))
-    visits = list(schedule(packet["full"]))
+    version, profile = packet["version"], packet["full"]
+    profiles = {1: (1,), 2: (0,), 3: (0, 2, 3)}
+    if profile not in profiles.get(version, ()) or (mailbox and profile != mailbox["parameter"]):
+        raise ValueError("incorrect DLC1 profile")
+    visits = list(schedule(profile, version))
     if (packet["magic"], packet["stride"], packet["count"]) != (MAGIC, ROW.size, len(visits)):
         raise ValueError("incorrect DLC1 identity")
-    if packet["version"] not in (1, 2) or packet["full"] not in (0, 1) or (
-            mailbox and packet["full"] != mailbox["parameter"]):
-        raise ValueError("incorrect DLC1 profile")
     if packet["done"] > packet["count"] or len(raw) != HEADER.size + packet["done"] * ROW.size:
         raise ValueError("incorrect DLC1 packet length")
-    packet.update(mailbox=mailbox, video=(words[20:34], words[34:48]), rows=[])
+    packet.update(mailbox=mailbox, profile=profile, video=(words[20:34], words[34:48]), rows=[])
     for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         r = decode_row(w[2:90])
         window, cell = w[:2]
         if (r["pass_index"], window, r["mode"], cell, r["phase"]) != visits[i]:
             raise ValueError(f"incorrect DLC1 schedule at row {i}")
-        age = 2604 + 12 * (cell - 1) if cell else 768
-        if packet["version"] == 2 and not packet["full"] and cell == CELLS[-1]:
+        age = GUARDED_AGES[cell] if version == 3 else 2604 + 12 * (cell - 1) if cell else 768
+        if version == 2 and not profile and cell == CELLS[-1]:
             age = 2768
         r.update(sequence=i, window=WINDOWS[window], cell=cell, after=w[90:93],
                  target_edge=w[93:96], next_edge=w[96:99],
@@ -83,6 +92,9 @@ def decode(raw):
         if not r["flags"]:
             r["target_opening"] = edge_age(r, r["stamps"][2])
             r["target_closing"] = edge_age(r, r["stamps"][3])
+        if version == 3:
+            r.update(gate_phase=w[22], guard_origin=packet["origin"], rcp_residue=r["phase"] % 3,
+                     count_half=r["phase"] & 1)
         packet["rows"].append(r)
     return packet
 
@@ -99,8 +111,16 @@ def check(packet):
             raise ValueError(f"DLC1 console verdict {kind}, expected {lower}…{upper}, got {value}")
     for r in packet["rows"]:
         s = r["stamps"]
-        phase = 2 * (udelta(s[2], r["origin"]) % 3) + udelta(s[1], s[0]) - 1
-        anchor = 192 if packet["full"] else 80 + 12 * (2 * r["cell"] + r["phase"])
+        half = udelta(s[1], s[0]) - 1
+        phase = 2 * (udelta(s[2], packet["origin"]) % 3) + half
+        if packet["version"] == 3:
+            shift = ORIGIN_SHIFT if packet["profile"] == 3 else 0
+            if (udelta(r["origin"], packet["origin"]) != shift or
+                    2 * (udelta(s[2], r["origin"]) % 3) + half != r["gate_phase"]):
+                raise ValueError(f"incorrect DLC1 origin shift at row {r['sequence']}")
+            anchor = 192 if packet["profile"] else 80 + 12 * (6 * DEFAULT_GUARDED.index(r["cell"]) + r["phase"])
+        else:
+            anchor = 192 if packet["full"] else 80 + 12 * (2 * r["cell"] + r["phase"])
         if (r["flags"] or exact_clocks(s) != r["clocks"] or phase != r["phase"] or r["iterations"] != 3
                 or r["beam"][1] != anchor or r["next_edge"][0] != anchor + 4):
             raise ValueError(f"incorrect DLC1 sample at row {r['sequence']}")
@@ -119,7 +139,8 @@ def contrasts(packet):
             extra = [r["clocks"] - c["clocks"] for r, c in zip(arms, controls, strict=True)]
             openings = common(arms)
             control_openings = common(controls)
-            result = dict(pass_index=visit, phase=phase, cell=cell, window=window, opening=openings,
+            result = dict(pass_index=visit, phase=phase, cell=cell, window=window,
+                          programmed_age=arms[0]["programmed_age"], opening=openings,
                           control_opening=control_openings,
                           clocks=dict(zip(MODES, [r["clocks"] for r in arms], strict=True)),
                           extra=dict(zip(MODES, extra, strict=True)),

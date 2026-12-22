@@ -489,7 +489,7 @@ ACCU_TEST_TABLE(accu_cross_dirty_store_tests) = {
     {DWR_ID, "cpu.dirty-walk-recurrence (CPU clocks)", dirty_walk_recurrence,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {DLC_ID, "cpu.dirty-walk-line-crossing (CPU clocks)", dirty_walk_line,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2449},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_2449},
     {FDO_ID, "cpu.first-dirty-pair-vi-origin (CPU clocks)", first_dirty_pair_origin,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .expansion = true, .meta = &accu_meta_2450},
     {0},
