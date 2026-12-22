@@ -67,7 +67,24 @@ Durable archive `rdp-combiner-precision-0b227d6c8808` retains both ROM
 versions, selected images, complete USB transcripts, raw packets and
 numeric decodes, regular timing receipts, source archive/bundle, host/build
 logs, the early-clamp coverage calculation and verified SHA-256 manifest.
-Full cold Default, warm ALL and USB README screenshot refresh remain the
-merge worker's required gate on its rebased candidate.
+## Full-suite landing and screenshots
+
+The landing ROM built from `7661f32e7e2213577dd4fe251d0b299101b521ba`
+on `0dc98cdfdc740b9a7cdef4a59f3d0346efc080e1` with pinned RDK
+`db6698d2dcf744353053bdfde152761b6e0e3275` and no build-time exclusions.
+Its SHA-256 is `3f6648c1b0935086ae6b935def763d7777f1b524ffee0b8879eeca9ddb4b1129`.
+On the original TAS-Mini console, cold Default and same-boot warm ALL
+each finished 1,567 rows with 258 expected skips and zero failures.
+New rows 2630–2636 passed both runs. The per-ID comparison found no
+regressions, including #2443 and the earlier RDP texture rows. RDP rows
+2482 and 2486 matched their reported phase.
+
+The summary and multicolor results pages 28–41 came from warm batch 2.
+The timing detail shows test 24 in batch 3 from the same boot and lease.
+Every native 320×240 image and its nearest-neighbor 640×480 replacement
+decoded to results matching its USB generation. The scaled images were
+visually inspected and replace the three tracked screenshots.
+The validation archive under the landing ROM digest retains both full
+reports, the exact ROM, all original images and their verification data.
 
 [Construction and arithmetic references](../rdp-combiner-precision.md)
