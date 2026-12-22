@@ -1564,6 +1564,13 @@
     {"id": 2626, "name": "rdp.texture.detail-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2627, "name": "rdp.texture.lod-fraction", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2628, "name": "rdp.texture.pipeline-pixel", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2629, "name": "rdp.texture.lod-limit-fraction", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2629, "name": "rdp.texture.lod-limit-fraction", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2630, "name": "rdp.combiner.rounding", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2631, "name": "rdp.combiner.clamp-nine-bit", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2632, "name": "rdp.combiner.combined-a", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2633, "name": "rdp.combiner.combined-b", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2634, "name": "rdp.combiner.combined-c", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2635, "name": "rdp.combiner.combined-d", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2636, "name": "rdp.combiner.combined-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
