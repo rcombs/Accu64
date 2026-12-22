@@ -200,7 +200,7 @@ finish:
 void accu_icache_demand_repeat(struct accu_result *);
 void accu_icache_demand_locality(struct accu_result *);
 void accu_icache_closed_line(struct accu_result *);
-void accu_icache_far_sweep(struct accu_result *, unsigned);
+void accu_icache_line_sweep(struct accu_result *, unsigned);
 
 static void __attribute__((section(".text.accu64.after_scopes.final.98.icache_demand_repeat")))
 dispatch(struct accu_result *result)
@@ -234,7 +234,7 @@ icl_dispatch(struct accu_result *result)
 {
     const unsigned argument = accu_test_selected_argument;
     if (argument)
-        accu_icache_far_sweep(result, argument);
+        accu_icache_line_sweep(result, argument);
     else
         accu_icache_closed_line(result);
 }
@@ -242,9 +242,13 @@ icl_dispatch(struct accu_result *result)
 #define ICL_SCOPE_DATA __attribute__((section(".rodata.accu64.after_scopes.final.103.icache_far_sweep")))
 static const char icl_forward[] ICL_SCOPE_DATA = "Far edge sweep";
 static const char icl_reverse[] ICL_SCOPE_DATA = "Far edge sweep, reverse first";
+static const char icl_train[] ICL_SCOPE_DATA = "Guarded near train";
+static const char icl_train_reverse[] ICL_SCOPE_DATA = "Guarded near train, reverse first";
 static const struct accu_parameter_range icl_range[] ICL_SCOPE_DATA = {
     {1, 1, 1, icl_forward},
     {2, 2, 1, icl_reverse},
+    {3, 3, 1, icl_train},
+    {4, 4, 1, icl_train_reverse},
 };
 
 static const struct accu_parameters icl_parameters ICL_SCOPE_DATA = {

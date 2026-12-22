@@ -12,15 +12,21 @@ from check_icache_demand_locality import DEVICES, elapsed, intersection
 ID = 2414
 HEADER = struct.Struct(">172I")
 ROW = struct.Struct(">35I")
+PHASE_STAMP = struct.Struct(">2I")
 MODES = ("empty", "passing")
 PLACEMENTS = ("near_24000", "far_80000")
 PHASES = ("before", "edge_before", "edge_after", "after", "late", "late_24",
           "crossing_16", "noncrossing_16")
 SWEEP_AGES = tuple(range(2900, 2979, 6))
 SWEEP_PHASES = tuple(f"age_{age}" for age in SWEEP_AGES) + ("late",)
+NEAR_AGES = tuple(range(2512, 2561, 8))
+NEAR_GATES = tuple(f"age_{age}_16" for age in NEAR_AGES) + ("prefix_7", "prefix_8", "noncrossing_16")
+NEAR_PHASES = tuple(f"{gate}_phase_{phase}" for phase in range(6) for gate in NEAR_GATES)
 BASELINE = {"crossing_16": "noncrossing_16", "noncrossing_16": "noncrossing_16"}
 ROWS = 2 * len(MODES) * len(PLACEMENTS) * len(PHASES) * 2
 SWEEP_ROWS = 2 * len(MODES) * len(SWEEP_PHASES) * 2
+NEAR_ROWS = 2 * len(MODES) * len(NEAR_PHASES) * 2
+PROFILES = {1: (PHASES, ROWS), 2: (SWEEP_PHASES, SWEEP_ROWS), 3: (NEAR_PHASES, NEAR_ROWS)}
 KEY = ("visit", "placement", "phase")
 
 
@@ -47,15 +53,17 @@ def decode(raw):
         raise ValueError("Truncated ICL1 header")
     (magic, version, count, flags, stride, runner, opening, pair, close, scan,
      tv, modes, *states) = HEADER.unpack_from(raw)
-    if magic != 0x49434c31 or version not in (1, 2) or stride != ROW.size or modes != len(MODES):
+    if magic != 0x49434c31 or version not in PROFILES or stride != ROW.size or modes != len(MODES):
         raise ValueError("Invalid ICL1 header")
-    phases = PHASES if version == 1 else SWEEP_PHASES
-    expected = ROWS if version == 1 else SWEEP_ROWS
-    if count > expected or len(raw) != HEADER.size + count * ROW.size:
+    phases, expected = PROFILES[version]
+    row_end = HEADER.size + count * ROW.size
+    tail_bytes = 4 + count * PHASE_STAMP.size if version == 3 else 0
+    if count > expected or len(raw) != row_end + tail_bytes:
         raise ValueError("Invalid ICL1 packet size")
+    origin = struct.unpack_from(">I", raw, row_end)[0] if version == 3 else None
     rows = []
     slot_keys = set()
-    for values in ROW.iter_unpack(raw[HEADER.size:]):
+    for index, values in enumerate(ROW.iter_unpack(raw[HEADER.size:row_end])):
         (visit, mode, placement, phase, collide, line, a, b, failed,
          previous, lo, hi, beam, start, end, after, after_count, ret_a, ret_b,
          age, anchor_line, gate_lo, gate_hi, tag_a, tag_b,
@@ -84,11 +92,31 @@ def decode(raw):
                          edge=edge, next_edge=next_edge, edge_source=source,
                          open_age=open_age, close_age=close_age, tags=[tag_a, tag_b],
                          ri=witnesses[8:]))
+        if version == 3:
+            launch_phase, gate = divmod(phase, len(NEAR_GATES))
+            gate_name = NEAR_GATES[gate]
+            programmed = (line - 2, NEAR_AGES[gate]) if gate < len(NEAR_AGES) else (
+                (line, 768) if gate_name == "noncrossing_16" else (line - 2, 2536))
+            pre_open, post_close = PHASE_STAMP.unpack_from(raw, row_end + 4 + index * PHASE_STAMP.size)
+            before, after = elapsed(pre_open, start), elapsed(end, post_close)
+            opening_phase = closing_half = cycles = None
+            if before in (1, 2) and after in (1, 2):
+                opening_phase = 2 * (elapsed(origin, start) % 3) + (2 - before)
+                closing_half = after - 1
+                cycles = 2 * elapsed(start, end) + closing_half - (2 - before)
+            if not failed and (placement != 0 or (anchor_line, age) != programmed or opening_phase != launch_phase):
+                raise ValueError("Invalid ICL1 near sweep schedule or phase")
+            rows[-1].update(gate_name=gate_name, launch_phase=launch_phase,
+                            opening_phase=opening_phase, closing_half=closing_half,
+                            phase_stamps=[pre_open, post_close], elapsed_cpu_cycles=cycles)
     snapshots = [dict(zip(DEVICES, states[i:i + len(DEVICES)], strict=True))
                  for i in range(0, len(states), len(DEVICES))]
-    return dict(sha256=sha256(raw).hexdigest(), version=version, complete=count, flags=flags, tv=tv, scan=scan,
-                pcs=dict(runner=runner, open=opening, pair=pair, close=close),
-                snapshots=snapshots, rows=rows)
+    report = dict(sha256=sha256(raw).hexdigest(), version=version, complete=count, flags=flags, tv=tv,
+                  scan=scan, pcs=dict(runner=runner, open=opening, pair=pair, close=close),
+                  snapshots=snapshots, rows=rows)
+    if version == 3:
+        report["rcp_count_origin"] = origin
+    return report
 
 
 def contrasts(report):
@@ -107,19 +135,30 @@ def contrasts(report):
         empty_warm, empty_cold, passing_warm, passing_cold = (row["elapsed"] for row in rows)
         apertures = [row["open_age"] for row in rows]
         visit, placement, phase = key
-        baseline = BASELINE.get(phase, "late")
+        guarded = report["version"] == 3
+        baseline = (f"noncrossing_16_phase_{rows[0]['launch_phase']}" if guarded
+                    else BASELINE.get(phase, "late"))
+        if guarded and rows[0]["gate_name"].startswith("prefix_"):
+            baseline = None
         references = [penalty((visit, placement, baseline), mode) for mode in MODES]
         penalties = [empty_cold - empty_warm, passing_cold - passing_warm]
-        yield (dict(zip(KEY, key, strict=True)) |
-               dict(empty=penalties[0], passing=penalties[1],
-                    interaction=penalties[1] - penalties[0],
-                    baseline=baseline,
-                    increments=[actual - reference if reference is not None else None
-                                for actual, reference in zip(penalties, references, strict=True)],
-                    absolute=[row["elapsed"] for row in rows], openings=apertures,
-                    closings=[row["close_age"] for row in rows],
-                    common_age=intersection(*apertures) if all(apertures) else None,
-                    same_ri_before_bank=len({row["ri"][0] & 0x10000 for row in rows}) == 1))
+        entry = (dict(zip(KEY, key, strict=True)) |
+                 dict(empty=penalties[0], passing=penalties[1],
+                      interaction=penalties[1] - penalties[0],
+                      baseline=baseline,
+                      increments=[actual - reference if reference is not None else None
+                                  for actual, reference in zip(penalties, references, strict=True)],
+                      absolute=[row["elapsed"] for row in rows], openings=apertures,
+                      closings=[row["close_age"] for row in rows],
+                      common_age=intersection(*apertures) if all(apertures) else None,
+                      same_ri_before_bank=len({row["ri"][0] & 0x10000 for row in rows}) == 1))
+        if guarded:
+            cycles = [row["elapsed_cpu_cycles"] for row in rows]
+            entry.update(gate_name=rows[0]["gate_name"], launch_phase=rows[0]["launch_phase"],
+                         absolute_cpu_cycles=cycles,
+                         collision_cpu_cycles=[cycles[1] - cycles[0], cycles[3] - cycles[2]],
+                         interaction_cpu_cycles=cycles[3] - cycles[2] - cycles[1] + cycles[0])
+        yield entry
 
 
 def main():
@@ -132,7 +171,7 @@ def main():
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))
-    expected = ROWS if report["version"] == 1 else SWEEP_ROWS
+    _, expected = PROFILES[report["version"]]
     return int(bool(report["flags"]) or report["complete"] != expected)
 
 

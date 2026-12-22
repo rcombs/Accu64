@@ -54,13 +54,15 @@ struct icl_row {
 struct icl_report {
     uint32_t magic, version, count, flags, stride, runner, open, pair, close, scan, tv, modes;
     struct devices state[VISITS][ICL_MODES][2];
-    struct icl_row row[ICL_ROWS];
+    struct icl_row row[];
 };
+
+enum { ICL_DEFAULT_BYTES = sizeof(struct icl_report) + ICL_ROWS * sizeof(struct icl_row) };
 
 _Static_assert(sizeof(struct icl_sample) == ICL_SAMPLE_BYTES &&
                offsetof(struct icl_sample, tag_a) == ICL_TAG_A &&
                sizeof(struct icl_row) == 140 && offsetof(struct icl_report, row) == 688 &&
-               sizeof(struct icl_report) <= ACCU_probe_packet_BYTES, "Closed-line packet and runner ABI");
+               (unsigned)ICL_DEFAULT_BYTES <= ACCU_probe_packet_BYTES, "Closed-line packet and runner ABI");
 
 extern const uint32_t icl_runner[], icl_open[], icl_pair[], icl_close[];
 typedef unsigned (*icl_run)(uintptr_t, uintptr_t, unsigned, struct icl_sample *);
@@ -357,7 +359,7 @@ void ICL_CODE accu_icache_closed_line(struct accu_result *result)
     struct icl_report *const p = (void *)ACCU_SCRATCH(probe_packet);
     void *const code = ACCU_SCRATCH(idr_runner);
     void *const plane = ACCU_SCRATCH(timed_scanout);
-    memset(p, 0, sizeof *p);
+    memset(p, 0, ICL_DEFAULT_BYTES);
     p->magic = ICL_MAGIC;
     p->version = 1;
     p->stride = sizeof(struct icl_row);

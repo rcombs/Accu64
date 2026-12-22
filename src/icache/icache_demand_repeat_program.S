@@ -1,9 +1,15 @@
 #include "icache_demand_repeat_layout.h"
 
+#ifdef IDR_GUARDED_PROFILE
+#include "cpu/count_phase_gate.inc"
+#endif
+
     .set push
     .set noreorder
     .set nomacro
-#ifdef IDR_CLOSED_PROFILE
+#ifdef IDR_GUARDED_PROFILE
+    .section .rodata.accu64.after_scopes.final.104.icache_near_line,"a",@progbits
+#elif defined(IDR_CLOSED_PROFILE)
     .section .rodata.accu64.after_scopes.final.102.icache_closed_line,"a",@progbits
 #elif defined(IDR_LOCALITY_PROFILE)
     .section .rodata.accu64.after_scopes.final.101.icache_demand_locality,"a",@progbits
@@ -37,7 +43,15 @@ idr_runner:
        bit 8 selects a live beam. a3 is the output. */
     or    $t9,$ra,$zero
 #ifdef IDR_LOCALITY_PROFILE
+#ifdef IDR_GUARDED_PROFILE
+    addiu $sp,$sp,-32
+    sd    $s2,16($sp)
+    sd    $s3,24($sp)
+    lw    $s2,ICL_TAG_A($a3)   /* Requested opening phase. */
+    lw    $s3,ICL_TAG_B($a3)   /* Guarded DPC Count reference. */
+#else
     addiu $sp,$sp,-16
+#endif
     sd    $s0,0($sp)
     sd    $s1,8($sp)
     lw    $s0,IDL_AGE($a3)
@@ -94,6 +108,9 @@ idr_runner:
     or    $t1,$t6,$zero
 #ifdef IDR_LOCALITY_PROFILE
     addu  $t5,$t3,$s0
+#ifdef IDR_GUARDED_PROFILE
+    addiu $t5,$t5,-ICL_NEAR_GATE_LEAD
+#endif
 #else
     addiu $t5,$t3,IDR_LAUNCH
 #endif
@@ -105,6 +122,11 @@ idr_runner:
     bltz  $t2,3b
      nop
 #ifdef IDR_LOCALITY_PROFILE
+#ifdef IDR_GUARDED_PROFILE
+    mfc0  $s0,$9
+    b     .Lphase_guard
+     mfc0 $a2,$9
+#else
     /* Prime and sham paths have the same issue slots. The independent
        gate precedes the prime. The demand opens at a fixed instruction
        distance from the dependent use of the returned data. */
@@ -122,6 +144,16 @@ idr_runner:
      or   $s1,$s1,$zero
 .Lprimed:
     mfc0  $a2,$9
+#endif
+#endif
+#ifdef IDR_GUARDED_PROFILE
+    /* Retain an independent half-Count witness without changing the
+       timed body or any of its instruction PCs. VR4300 UM §6.3.3. */
+    .org idr_runner + 0x100 - 12
+.Lguard_open_lead:
+    mfc0  $s2,$9
+    nop
+    nop
 #endif
 #ifdef IDR_CLOSED_PROFILE
     /* Keep the measured IDL1 body at its original scratch PC. */
@@ -145,6 +177,9 @@ idr_close:
     nop
     nop
 #ifdef IDR_CLOSED_PROFILE
+#ifdef IDR_GUARDED_PROFILE
+    mfc0  $s3,$9
+#endif
     lw    $t5,16($t8)
     mfc0  $t6,$9
 #else
@@ -184,6 +219,10 @@ idr_close:
 #ifdef IDR_LOCALITY_PROFILE
     sw    $s0,IDL_PRIME_OPEN($a3)
     sw    $a2,IDL_PRIME_CLOSE($a3)
+#ifdef IDR_GUARDED_PROFILE
+    sw    $s2,ICL_PRE_OPEN($a3)
+    sw    $s3,ICL_POST_CLOSE($a3)
+#endif
 #ifndef IDR_CLOSED_PROFILE
     sw    $s1,IDL_PRIME_WORD($a3)
 #endif
@@ -194,14 +233,58 @@ idr_close:
 .Ldone:
     ld    $s0,0($sp)
     ld    $s1,8($sp)
+#ifdef IDR_GUARDED_PROFILE
+    ld    $s2,16($sp)
+    ld    $s3,24($sp)
+    jr    $t9
+     addiu $sp,$sp,32
+#else
     jr    $t9
      addiu $sp,$sp,16
+#endif
 #else
     jr    $t9
      or   $v0,$zero,$zero
 .Lfailure:
     jr    $t9
      addiu $v0,$zero,1
+#endif
+#ifdef IDR_GUARDED_PROFILE
+    .org idr_runner + 0x200
+.Lphase_guard:
+    /* Every line in this path was filled before the helpers were
+       warmed. Keep all live state in registers through the close. */
+    .set noat
+    or    $t5,$a3,$zero
+    or    $a3,$s2,$zero
+    or    $s2,$t9,$zero
+    or    $at,$t6,$zero
+    or    $v0,$t3,$zero
+    bal   9f
+     or   $v1,$t7,$zero
+9:  addiu $t9,$ra,.Lphase_sled-9b
+    accu_count_phase_jump $s3
+    .rept 5
+    nop
+    .endr
+.Lphase_sled:
+    b     .Lphase_restore
+     or   $t9,$s2,$zero
+.Lphase_restore:
+    /* Include the restore and stamp path in the six-clock gate.
+       The independent pre-OPEN stamp checks the resulting phase. */
+    or    $t3,$v0,$zero
+    or    $t7,$v1,$zero
+    or    $t4,$s1,$zero
+    or    $t6,$at,$zero
+    or    $a3,$t5,$zero
+    or    $v0,$zero,$zero
+    or    $v1,$zero,$zero
+    nop
+    nop
+    b     .Lguard_open_lead
+     nop
+    .set at
 #endif
     .org idr_runner + IDR_RUNNER_BYTES - IDR_LINE
     .org idr_runner + IDR_RUNNER_BYTES

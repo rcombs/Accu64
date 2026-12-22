@@ -15,6 +15,11 @@
 #define ICL_TAG_A IDL_PRIME_WORD
 #define ICL_TAG_B (ICL_TAG_A + 4)
 #define ICL_SAMPLE_BYTES (ICL_TAG_B + 4)
+#define ICL_NEAR_RUNNER_BYTES 0x3e0
+#define ICL_NEAR_GATE_LEAD 32
+/* Temporary register stamps, copied out before filling the edge record. */
+#define ICL_PRE_OPEN ICL_SAMPLE_BYTES
+#define ICL_POST_CLOSE (ICL_PRE_OPEN + 4)
 #define ACCU_ICACHE_CLOSED_LINE 2414
 
 #endif
