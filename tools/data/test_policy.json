@@ -1554,6 +1554,16 @@
     {"id": 2600, "name": "rdp.texture.format-and-palette", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2610, "name": "rdp.texture.coordinates", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2611, "name": "rdp.texture.filters", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
-    {"id": 2612, "name": "rdp.texture.filter-edges", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
+    {"id": 2612, "name": "rdp.texture.filter-edges", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2620, "name": "rdp.texture.cycle-routing", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2621, "name": "rdp.texture.lod-rgb", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2622, "name": "rdp.texture.lod-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2623, "name": "rdp.texture.sharpen-rgb", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2624, "name": "rdp.texture.sharpen-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2625, "name": "rdp.texture.detail-rgb", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2626, "name": "rdp.texture.detail-alpha", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2627, "name": "rdp.texture.lod-fraction", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2628, "name": "rdp.texture.pipeline-pixel", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2629, "name": "rdp.texture.lod-limit-fraction", "flags": 17, "on_demand": false, "expansion": false, "observation": false}
   ]
 }
