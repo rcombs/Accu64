@@ -1,4 +1,5 @@
 #include "entry_refresh.h"
+#include "count_phase_gate.inc"
 #include "sru_refresh_poll.inc"
 
     .section .text.accu_fault_entry,"ax",@progbits
@@ -28,6 +29,11 @@ accu_call_test_on_stack:
     sd    $ra,8($sp)
     move  $s0,$sp
     move  $t9,$a0
+    /* Keep the Count origin and RCP flag in a caller-saved register
+     * across the cache sweep and the RI gate. */
+    move  $at,$a3
+    dsrl  $a3,$a3,ACCU_ENTRY_TIMING_MODE_SHIFT
+    andi  $a3,$a3,3
     lui   $sp,%hi(accu_test_stack_top)
     addiu $sp,$sp,%lo(accu_test_stack_top)
     move  $a0,$a1
@@ -78,6 +84,13 @@ accu_call_test_on_stack:
     /* Warm the chosen tail. The I-cache sweep starts just past it and goes
      * around the index space to its first line, leaving only the tail hot. */
     la    $t0,.Lentry_tail
+    dsrl  $t3,$at,ACCU_ENTRY_TIMING_RCP_SHIFT
+    beqz  $t3,.Lentry_warm_default
+     nop
+    la    $t1,.Lentry_rcp_end
+    b     .Lentry_warm
+     nop
+.Lentry_warm_default:
     la    $t1,.Lentry_end
     beqz  $a3,.Lentry_warm
      nop
@@ -132,6 +145,9 @@ accu_call_test_on_stack:
      nop
 
 .Lentry_phase:
+    dsrl  $t0,$at,ACCU_ENTRY_TIMING_RCP_SHIFT
+    bnez  $t0,.Lentry_rcp_phase
+     nop
     /* A three-clock gap gives a delta of one or two Count ticks.
      * Pad the second case by one clock after the final RAM read. */
     mfc0  $t0,$9
@@ -298,4 +314,34 @@ accu_call_test_on_stack:
      nop
     .balign ICACHE_LINE
 .Lentry_group_end:
+
+.Lentry_rcp_phase:
+    /* Relative opening 0 selects the even Count half of the calibrated
+     * DPC residue. The unsigned Count delta also covers one rollover. */
+    move  $a1,$t9
+    la    $t9,.Lentry_rcp_runway+20
+    move  $a3,$zero
+    accu_count_phase_jump $at
+.Lentry_rcp_runway:
+    .rept 5
+    nop
+    .endr
+    b     .Lentry_rcp_call
+     nop
+.Lentry_rcp_call:
+    /* Eight clocks to the jump, matching the sampler's opening stamp. */
+    move  $t9,$a1
+    nop
+    nop
+    nop
+    mtc0  $t8,$12
+    nop
+    nop
+    nop
+    jalr  $t9
+     nop
+    b     .Lentry_return
+     move $v0,$zero
+    .balign ICACHE_LINE
+.Lentry_rcp_end:
     .end accu_call_test_on_stack

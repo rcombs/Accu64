@@ -1,8 +1,11 @@
 #include "test_policy.h"
+#include "count_phase.h"
 #include "probe_capture.h"
+#include "rdp_end_ram_layout.h"
 #include "rdp_test.h"
 #include "device_overlap.h"
 #include "rdram_fixtures.h"
+#include "scratch_code.h"
 
 #include <rdk.h>
 
@@ -23,6 +26,87 @@ static uint32_t write_flags(uint32_t flags)
     for (unsigned bit = 0; bit < 3; ++bit)
         command |= (flags & (1u << bit) ? 2u : 1u) << (bit * 2);
     return command;
+}
+
+enum accu_rdp_entry accu_rdp_prepare_entry(void)
+{
+    enum { GCLK = 0x08, TMEM_BUSY = 0x10, PIPE_BUSY = 0x20, CLEAR_COUNTERS = 0x3c0 };
+    const uint32_t status = dpc[DPC_STATUS];
+    if ((status & (DPC_BUSY | TMEM_BUSY)) || (*mi_interrupt & MI_DP))
+        return ACCU_RDP_ENTRY_BUSY;
+
+    /* FullSync publishes MI.DP. Keep the interrupt masked while it belongs
+     * to the runner. STATUS bits 6–9 clear the counters (SGI RSP Guide §c11). */
+    const uint32_t irq_mask = *mi_mask;
+    *mi_mask = 0x400;
+    dpc[DPC_STATUS] = write_flags(0);
+    void *const backing = ACCU_SCRATCH(rdp_entry_list);
+    data_cache_hit_writeback_invalidate(backing, ACCU_rdp_entry_list_BYTES);
+    volatile uint32_t *const commands = UncachedAddr(backing);
+    commands[0] = 0xe9000000u;
+    commands[1] = 0;
+    dma_barrier();
+    const uint32_t begin = PhysicalAddr(backing), end = begin + 8;
+    dpc[DPC_START] = begin;
+    dpc[DPC_END] = end;
+    dma_barrier();
+
+    const uint32_t start = TICKS_READ();
+    bool settled;
+    do {
+        settled = (*mi_interrupt & MI_DP) && dpc[DPC_CURRENT] == end &&
+                  !(dpc[DPC_STATUS] & (DPC_BUSY | GCLK | TMEM_BUSY | PIPE_BUSY));
+    } while (!settled && TICKS_READ() - start < TICKS_FROM_MS(2));
+    if (*mi_interrupt & MI_DP)
+        *mi_mode = 0x800;
+    dpc[DPC_STATUS] = write_flags(status & 7u) | (settled ? CLEAR_COUNTERS : 0);
+    dma_barrier();
+    const bool acknowledged = !(*mi_interrupt & MI_DP);
+    *mi_mask = irq_mask & MI_DP ? 0x800 : 0x400;
+    dma_barrier();
+    return settled && acknowledged ? ACCU_RDP_ENTRY_SETTLED : ACCU_RDP_ENTRY_FAILED;
+}
+
+__attribute__((section(".accu64_guarded_call.text")))
+bool accu_rdp_entry_phase(uint32_t *origin)
+{
+    uint32_t sr = C0_STATUS();
+    C0_WRITE_STATUS(sr & ~1u);
+    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
+    volatile uint32_t *const prime = UncachedAddr(ACCU_SCRATCH(dcr_source) + ERA_PRIMER_OFFSET);
+    *prime = ERA_PRIMER_WORD;
+    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_work), sizeof(struct era_sample));
+    struct era_sample *const sample = UncachedAddr(ACCU_SCRATCH(dcr_work));
+    accu_install_code(ACCU_SCRATCH(dcr_code), accu_era_image,
+                      (accu_era_end - accu_era_image) * sizeof *accu_era_image);
+
+    /* Six ERA1 sweeps share one Count origin. Leave room for every
+     * bounded RI dwell and the six MMIO samples before Count rollover. */
+    while (TICKS_READ() >= UINT32_MAX - 0x20000u) {}
+    const uint32_t status = dpc[DPC_STATUS];
+    unsigned slow = 0;
+    bool valid = true;
+    for (unsigned phase = 0; phase < 6; ++phase) {
+        sample->edge[1] = 0;
+        ((era_sampler *)(uintptr_t)ERA_CODE)((uintptr_t)&dpc[DPC_STATUS], (uintptr_t)prime, sample, phase);
+        uint32_t clocks;
+        if (!sample->edge[1] || sample->edge[1] - sample->edge[0] > 96 ||
+            (sample->ri[0] ^ sample->ri[1]) != 0x10000u ||
+            sample->prime_value != ERA_PRIMER_WORD || sample->value != status ||
+            !accu_count_phase_cycles(sample->stamp, &clocks) ||
+            2u * (sample->stamp[2] % 3u) + sample->stamp[1] - sample->stamp[0] - 1u != phase ||
+            (clocks != 27 && clocks != 28)) {
+            valid = false;
+            break;
+        }
+        if (clocks == 28) {
+            slow |= 1u << phase;
+            if (!(phase & 1u))
+                *origin = sample->stamp[2];
+        }
+    }
+    C0_WRITE_STATUS(sr);
+    return valid && (slow == 0x09 || slow == 0x12 || slow == 0x24);
 }
 
 void accu_rdp_restore(void)

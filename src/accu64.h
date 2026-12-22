@@ -42,6 +42,8 @@ enum accu_test_flags {
     ACCU_TEST_REFRESH_GROUP_ENTRY = 1u << 11,
     ACCU_TEST_QUIET_FIELD_ENTRY = 1u << 12,
     ACCU_TEST_IDLE_AI_ENTRY = 1u << 13,
+    ACCU_TEST_RCP_PHASE_ENTRY = 1u << 14,
+    ACCU_TEST_PRESERVE_RDP_ENTRY = 1u << 15,
 };
 
 struct accu_test {

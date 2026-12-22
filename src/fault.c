@@ -2,6 +2,7 @@
 #include "ai_setup.h"
 #include "entry_refresh.h"
 #include "probe_devices.h"
+#include "rdp_test.h"
 #include "refresh.h"
 #include "refresh_hw.h"
 #include "test_policy.h"
@@ -25,7 +26,7 @@ volatile uint32_t accu_exception_seen;
  * trampoline restores the test runner's stack. Longjmp from inside the
  * exception callback would bypass that unwind and CP0 state restoration. */
 extern void accu_fault_entry(void);
-extern unsigned accu_call_test_on_stack(accu_test_fn, struct accu_result *, unsigned ram_bytes, unsigned phase);
+extern unsigned accu_call_test_on_stack(accu_test_fn, struct accu_result *, unsigned ram_bytes, uint64_t timing);
 uintptr_t accu_fault_sp;
 
 _Noreturn void accu_fault_jump(void)
@@ -127,20 +128,34 @@ void accu_run_guarded(struct accu_row *row)
         const unsigned flags = row->test->flags;
         const bool group = flags & ACCU_TEST_REFRESH_GROUP_ENTRY;
         const bool field = flags & ACCU_TEST_QUIET_FIELD_ENTRY;
+        const bool rcp_phase = flags & ACCU_TEST_RCP_PHASE_ENTRY;
         unsigned error = flags & ACCU_TEST_IDLE_AI_ENTRY ? entry_prepare_ai() : 0;
         unsigned state = entry_bus_state();
-        if (!error && (group || field))
+        if (!error && (group || field || rcp_phase))
             error = state;
         if (!error && field && !entry_blank_field())
             error = ACCU_ENTRY_FIELD_TIMEOUT;
+        if (!error && !state && !(flags & ACCU_TEST_PRESERVE_RDP_ENTRY)) {
+            const enum accu_rdp_entry rdp = accu_rdp_prepare_entry();
+            if (rdp == ACCU_RDP_ENTRY_FAILED || (rcp_phase && rdp != ACCU_RDP_ENTRY_SETTLED))
+                error = ACCU_ENTRY_RDP_FAILED;
+            if (rdp == ACCU_RDP_ENTRY_BUSY)
+                state = ACCU_ENTRY_DPC_BUSY;
+        }
         if (!state && !(refresh_read(0xa4700010u) & 0x20000u))
             state = ACCU_ENTRY_REFRESH_DISABLED;
-        if (!error && group)
+        if (!error && (group || rcp_phase))
             error = state;
-        if (!error)
-            error = accu_call_test_on_stack(run, active, get_memory_size(),
-                                            state ? ACCU_ENTRY_PHASE_NONE :
-                                            group ? ACCU_ENTRY_PHASE_GROUP : ACCU_ENTRY_PHASE_REFRESH);
+        uint32_t origin = 0;
+        if (!error && rcp_phase && !accu_rdp_entry_phase(&origin))
+            error = ACCU_ENTRY_RCP_PHASE_FAILED;
+        if (!error) {
+            const uint64_t phase = state ? ACCU_ENTRY_PHASE_NONE :
+                                   group ? ACCU_ENTRY_PHASE_GROUP : ACCU_ENTRY_PHASE_REFRESH;
+            const uint64_t timing = (phase << ACCU_ENTRY_TIMING_MODE_SHIFT) |
+                                    ((uint64_t)rcp_phase << ACCU_ENTRY_TIMING_RCP_SHIFT) | origin;
+            error = accu_call_test_on_stack(run, active, get_memory_size(), timing);
+        }
         if (error)
             accu_exact(active, ACCU_ENTRY_REFRESH_FAILURE | error, 0);
     }

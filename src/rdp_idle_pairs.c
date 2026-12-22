@@ -307,18 +307,9 @@ static void dpc_idle_pairs(struct accu_result *result)
     for (unsigned i = 0; i < ACCU_dcr_commands_BYTES / 4; ++i)
         commands[i] = drp_command(i);
     accu_install_code(ACCU_SCRATCH(dcr_code), drp_image, (drp_end - drp_image) * sizeof *drp_image);
-    dpc[DPC_START] = report.command;
-    /* An empty END wakes the graphics clock without retiring FullSync.
-       Drain a real list so both reciprocal idle passes start settled. */
-    dpc[DPC_END] = report.end;
-    dma_barrier();
-    if (!drp_wait(report.end, true)) {
-        report.flags = BAD_SETUP;
-        goto export;
-    }
-    *mi_mode = 0x800;
-    dma_barrier();
-    if (!drp_wait(report.end, false) || (dpc[DPC_STATUS] & IDLE_GCLK_PIPE)) {
+    const uint32_t idle_end = PhysicalAddr(ACCU_SCRATCH(rdp_entry_list)) + 8;
+    if (dpc[DPC_END] != idle_end || dpc[DPC_CURRENT] != idle_end ||
+        (dpc[DPC_STATUS] & IDLE_GCLK_PIPE)) {
         report.flags = BAD_SETUP;
         goto export;
     }
@@ -364,9 +355,10 @@ export:
 
 ACCU_TEST_TABLE(accu_dpc_idle_pairs_tests) = {
     {DRP_ID, "rdp.dpc-idle-read-pairs (CPU clocks)", dpc_idle_pairs,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI},
     {ERA_ID, "rdp.end-ram-phase-anchor (CPU clocks)", era_run,
-     .flags = ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2482},
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_CLEAR_PI,
+     .meta = &accu_meta_2482},
     {ERA_SCAN_SHORT_ID, "rdp.end-ram-vi-compare (CPU clocks)", era_scan_default,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},

@@ -5,17 +5,13 @@ enum {
     ERA_PASS = 6 * PHASES, ERA_ROWS = 2 * (PHASES + ERA_PASS),
     ERA_RI_BANK = 1u << 16, ERA_RI_ENABLE = 1u << 17, ERA_WRAP_ROOM = 1u << 22,
     ERA_BAD_DEVICE = 1, ERA_BAD_PHASE = 2, ERA_BAD_VALUE = 4, ERA_BAD_ANCHOR = 8,
-    ERA_SHAM_WORD = 0x1234, ERA_RAM_WORD = 0x31ca79e5, ERA_PRIMER_WORD = 0x624ea18b,
-    ERA_RAM_OFFSET = 0x10, ERA_PRIMER_OFFSET = 0x50,
+    ERA_SHAM_WORD = 0x1234, ERA_RAM_WORD = 0x31ca79e5, ERA_RAM_OFFSET = 0x10,
 };
 enum { ERA_STATUS, ERA_END, ERA_RAM, ERA_SHAM };
 
 static const uint8_t era_single[] = {28, 27, 27};
 static const uint8_t era_ram[] = {38, 37, 38};
 
-struct era_sample {
-    uint32_t stamp[6], edge[2], ri[2], prime_stamp, prime_value, value, used, early;
-};
 struct era_row {
     uint32_t target, dependent, phase, order, flags, clocks, open_half, close_half, residue, relative;
     uint32_t status_before, status_after;
@@ -32,9 +28,6 @@ struct era_packet {
     uint32_t vi_control, vi_h, vi_v, elapsed;
     struct era_row rows[ERA_ROWS];
 };
-
-extern const uint32_t accu_era_image[], accu_era_end[];
-typedef void era_sampler(uintptr_t, uintptr_t, struct era_sample *, unsigned);
 
 _Static_assert(ERA_CODE == ACCU_SCRATCH_BASE + ACCU_dcr_code_OFFSET &&
     ERA_CODE_BYTES <= ACCU_dcr_code_BYTES && sizeof(struct era_sample) <= ACCU_dcr_work_BYTES &&
@@ -148,23 +141,12 @@ static bool era_setup(struct era_context *context)
     context->ram = (uintptr_t)ram;
     context->primer = (uintptr_t)prime;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
-    data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_commands), ACCU_dcr_commands_BYTES);
     *ram = ERA_RAM_WORD;
     *prime = ERA_PRIMER_WORD;
-    volatile uint32_t *const commands = UncachedAddr(ACCU_SCRATCH(dcr_commands));
-    commands[0] = 0xe9000000;
-    commands[1] = 0;
-    const uint32_t begin = PhysicalAddr(commands);
-    context->end = begin + 8;
+    context->end = PhysicalAddr(ACCU_SCRATCH(rdp_entry_list)) + 8;
     dma_barrier();
-    dpc[DPC_START] = begin;
-    dpc[DPC_END] = context->end;
-    dma_barrier();
-    if (!drp_wait(context->end, true))
-        return false;
-    *mi_mode = 0x800;
-    dma_barrier();
-    if (!drp_wait(context->end, false) || (dpc[DPC_STATUS] & IDLE_GCLK_PIPE))
+    if (dpc[DPC_END] != context->end || dpc[DPC_CURRENT] != context->end ||
+        (dpc[DPC_STATUS] & IDLE_GCLK_PIPE))
         return false;
     context->status = dpc[DPC_STATUS];
     accu_install_code(ACCU_SCRATCH(dcr_code), accu_era_image,

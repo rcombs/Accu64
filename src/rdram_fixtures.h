@@ -133,6 +133,7 @@ enum {
     ACCU_rdp_restart_offer_live_OFFSET = ACCU_rdp_fullsync_live_OFFSET, ACCU_rdp_restart_offer_live_BYTES = 0x120,
     ACCU_rsp_halt_live_OFFSET = 0x9400, ACCU_rsp_halt_live_BYTES = 192,
     ACCU_dcr_commands_OFFSET = 0x1a000, ACCU_dcr_commands_BYTES = 0x400,
+    ACCU_rdp_entry_list_OFFSET = 0x1a400, ACCU_rdp_entry_list_BYTES = 16,
     ACCU_dcr_source_OFFSET = 0x1b330, ACCU_dcr_source_BYTES = DCR_SP_BYTES + 4,
     ACCU_dcr_code_OFFSET = 0x3b000, ACCU_dcr_code_BYTES = DCR_CODE_BYTES,
     ACCU_dcr_work_OFFSET = 0x3c000, ACCU_dcr_work_BYTES = 0x80,
@@ -331,10 +332,12 @@ ACCU_SCRATCH_BEFORE(tlb_alias_guard, tlb_alias_code);
 ACCU_SCRATCH_BEFORE(tlb_alias_code, tlb_alias_stage);
 ACCU_SCRATCH_BEFORE(tlb_alias_stage, probe_packet);
 ACCU_SCRATCH_CHECK(dcr_commands, 0x400, 0x800);
+ACCU_SCRATCH_CHECK(rdp_entry_list, 16, 16);
 ACCU_SCRATCH_CHECK(dcr_source, DCR_SP_BYTES + 4, 8);
 ACCU_SCRATCH_CHECK(dcr_code, DCR_CODE_BYTES, 32);
 ACCU_SCRATCH_CHECK(dcr_work, 0x80, 16);
-ACCU_SCRATCH_BEFORE(dcr_commands, dcr_source);
+ACCU_SCRATCH_BEFORE(dcr_commands, rdp_entry_list);
+ACCU_SCRATCH_BEFORE(rdp_entry_list, dcr_source);
 ACCU_SCRATCH_BEFORE(dcr_source, dcr_code);
 ACCU_SCRATCH_BEFORE(dcr_code, dcr_work);
 ACCU_SCRATCH_BEFORE(dcr_work, probe_packet);

@@ -516,7 +516,7 @@ static void capture_boot_tmem(struct accu_result *result)
 
 void accu_rdp_capture_boot_tmem(void)
 {
-    static const struct accu_test test = {.run = capture_boot_tmem};
+    static const struct accu_test test = {.run = capture_boot_tmem, .flags = ACCU_TEST_PRESERVE_RDP_ENTRY};
     boot_tmem_row.test = &test;
     accu_run_guarded(&boot_tmem_row);
 }

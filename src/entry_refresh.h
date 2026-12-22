@@ -10,6 +10,8 @@
 #define ACCU_ENTRY_PHASE_NONE 0
 #define ACCU_ENTRY_PHASE_REFRESH 1
 #define ACCU_ENTRY_PHASE_GROUP 2
+#define ACCU_ENTRY_TIMING_MODE_SHIFT 32
+#define ACCU_ENTRY_TIMING_RCP_SHIFT 34
 
 /* With the baseline row at zero, choose the next four-row group. */
 #define ACCU_ENTRY_GROUP_REF_ROW 0x08000000
@@ -18,6 +20,7 @@
 #define ACCU_ENTRY_GROUP_BUDGET 0x280000
 
 /* Low six bits carry the device mask from accu_refresh_devices_busy(). */
+#define ACCU_ENTRY_DPC_BUSY 0x02
 #define ACCU_ENTRY_REFRESH_VI_BUSY 0x40
 #define ACCU_ENTRY_REFRESH_DISABLED 0x80
 #define ACCU_ENTRY_REFRESH_TIMEOUT 0x100
@@ -25,6 +28,8 @@
 #define ACCU_ENTRY_FIELD_TIMEOUT 0x400
 #define ACCU_ENTRY_AI_BUSY 0x800
 #define ACCU_ENTRY_AI_TIMEOUT 0x1000
+#define ACCU_ENTRY_RDP_FAILED 0x2000
+#define ACCU_ENTRY_RCP_PHASE_FAILED 0x4000
 #define ACCU_ENTRY_REFRESH_FAILURE 0x10000
 
 #endif

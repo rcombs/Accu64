@@ -416,7 +416,8 @@ static __attribute__((always_inline)) inline void run_range_impl(
             goto record_trace;
         }
         const bool quiet_bus = (test->flags & (ACCU_TEST_QUIET | ACCU_TEST_REFRESH_GROUP_ENTRY |
-                                              ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_IDLE_AI_ENTRY)) != 0;
+                                              ACCU_TEST_QUIET_FIELD_ENTRY | ACCU_TEST_IDLE_AI_ENTRY |
+                                              ACCU_TEST_RCP_PHASE_ENTRY)) != 0;
         /* Drain SDK Joybus before the first batch case, whichever test the
          * schedule selects. Individual runs drain only for bus-sensitive cases. */
         if ((batch || quiet_bus) && !si_prepared) {
