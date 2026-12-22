@@ -15,7 +15,7 @@ enum {
     ID = 1599, MAGIC = 0x50494231, /* PIB1 */
     ASSET_BYTES = 16384, PAGE_BYTES = 512, CROSS_AT = 64, BOUNDARY = 128,
     BUFFER_OFFSET = 0x200, BUFFER_BYTES = 256, GUARD_BYTES = 32, SENTINEL = 0x2d7e,
-    RI_BANK = 1u << 16, RI_ENABLE = 1u << 17, REFRESH_LEAD = 512,
+    RI_BANK = 1u << 16, RI_ENABLE = 1u << 17, REFRESH_LEAD = 1024,
     EDGE_TIMEOUT = 16000, EDGE_BRACKET = 96, LAST_BYTES = 136,
     MI_PI = 0x10, IP2 = 0x400,
     DMA_BUSY = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8,
@@ -300,9 +300,10 @@ static void sample(struct row *r, uint32_t epoch, unsigned age)
         r->expected = (uint32_t)payload(index) << 16 | payload(index + 1);
         LIVE.tap_address = (dram + r->probe) | 0xa0000000u;
     }
-    /* Leave the refresh burst behind and complete the read before the
-       next BANK edge (~2979 Count). Keep all gates on one Count phase
-       grid for the reciprocal comparisons. No RI reads in the DMA. */
+    /* Allow time to warm the copied worker after the refresh burst.
+       Even the latest tap (1440 Count) fits before the next BANK edge
+       (~2979 Count). Keep reciprocal visits on one Count phase grid.
+       There are no RI reads during DMA. */
     if (!refresh_rise(&r->refresh_rise)) {
         r->failed |= BAD_SETUP;
         return;

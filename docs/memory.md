@@ -2529,7 +2529,7 @@ window empty, then stops with H_START closed before the Count
 schedule begins. The fixed, warmed worker retains three adjacent
 Count stamps at the WR_LEN store and uses #1443's one-line raw
 MI.PI polling loop. Each visit brackets a rising RI BANK edge
-and schedules WR_LEN about 512 Count later, leaving time for the
+and schedules WR_LEN about 1024 Count later, leaving time for the
 read to finish before the next refresh. PIB1 version 2 records that
 edge per visit. The guest records PI_STATUS and both cursors
 before issue, at the raw interrupt, and after the SDK callback's
