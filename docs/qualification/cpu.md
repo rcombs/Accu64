@@ -4301,6 +4301,40 @@ itself takes 18–22 Count in Ares and 1–2 Count in Mupen.
 
 [Combined original-console qualification](landing.md#combined-icl1-closed-line-and-ivp1-page-prime-qualification)
 
+### IVG1 I-cache refill relative to the DPC witness
+
+Two independent direct NTSC SummerCart64 cold boots each passed all
+144 visits of #2420 parameter 1. The beginning and ending idle
+DPC_STATUS sweeps each gave 28, 27 and 27 CPU clocks in the same
+residue order. Both Count halves are present at each RCP-relative
+residue. Each measured pad has the same opening-phase coverage for
+resident and invalid-tag visits.
+
+| DPC-relative opening residue | Warm CPU clocks | Cold, target-page prime | Cold, displaced prime |
+| ---: | ---: | ---: | ---: |
+| 0 | 6 | 49 (+43) | 57 (+51) |
+| 1 | 6 | 50 (+44) | 57 (+51) |
+| 2 | 6 | 49 (+43) | 56 (+50) |
+
+Parentheses give cold minus warm CPU clocks. The newly covered phase
+adds one open-row refill clock. The two captures open 828–865 Count
+after the closed-H line edge and retain the original prime and target
+addresses and offer and return PCs. Both prime placements take
+21–22 Count through the dependent return. The original IVP1 and the
+shared DSC1 worker passed their 288- and 540-visit holdouts.
+
+Mupen 05e3be66 completes all 144 visits on the exact scored ROM with
+the original tag and data checks intact. It gives 28 clocks at every
+DPC_STATUS opening and therefore fails the phase reference. Its
+raw Count classes still include 49/50-clock target-page misses.
+The archived original IVP1 scope and Default failure have different
+timing distributions on that same build. Their raw Count labels
+carry no independent DPC alignment.
+
+Validation archive and parameter-1 ROM SHA-256
+`95d2441c24cd764ce454da5bd512db40ef612438b93b6a3d879ee612babc45dc`.
+[Fixture](../cpu.md#dpc-anchored-ivp1-refill-phase-sweep)
+
 ## DHR1 dirty replacement and return to a resident hit
 
 Two independent cold direct SummerCart64 NTSC Expansion Pak runs of
