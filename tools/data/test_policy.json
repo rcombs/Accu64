@@ -1541,6 +1541,7 @@
     {"id": 2539, "name": "sp.imem-fetch-alignment (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2540, "name": "sp.fixed-work-register-turn (Count)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 2541, "name": "rsp.dma-refresh-packet-visibility", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
-    {"id": 2542, "name": "rsp.imem-mixed-tail (Count)", "flags": 1, "on_demand": false, "expansion": true, "observation": false}
+    {"id": 2542, "name": "rsp.imem-mixed-tail (Count)", "flags": 1, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 2543, "name": "cpu.posted-before-cold-or-resident-successor (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false}
   ]
 }

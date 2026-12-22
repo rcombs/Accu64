@@ -10,6 +10,8 @@
     .globl pph_runner, pph_runner_end, pph_settle, pph_post_slots, pph_launch
     .globl pph_first, pph_final, pph_jump_pair, pph_posts
     .globl pph_dwell_branch, pph_dwell_jump, pph_dwell_slot, pph_launch_marker
+    .globl pph_warm_bound, pph_invalidate_entry, pph_invalidate_final
+    .globl pph_redirect_pair, pph_finish, pph_restore, pph_admission_stamp
 
     .macro pph_tag op, addr, offset
     li      $t9,\addr
@@ -59,6 +61,7 @@ pph_runner:
     /* Finish setup and warm the exact scratch image before acquiring
        the BANK edge. The measured path keeps all samples in registers. */
     li      $t9,PDF_CODE
+pph_warm_bound:
     addiu   $t1,$t9,pph_runner_end-pph_runner
 1:  cache   0x14,0($t9)
     addiu   $t9,$t9,32
@@ -83,16 +86,18 @@ pph_runner:
     li      $t9,PDF_FIRST
     cache   0x14,0($t9)
     cache   0x14,32($t9)
+pph_invalidate_entry:
     cache   0x10,0($t9)
     cache   0x10,32($t9)
     li      $t9,PDF_FINAL
     cache   0x14,0($t9)
+pph_invalidate_final:
     cache   0x10,0($t9)
     pph_tags PPH_PRE_TAGS
     sru_refresh_poll 4096
     sw      $v0,PPH_EDGE($s0)
     sw      $t7,PPH_EDGE+4($s0)
-    beqz    $v1,.Lrestore
+    beqz    $v1,pph_restore
      addu   $s2,$s2,$t7
     sw      $s2,PPH_GATE($s0)
     sync
@@ -146,7 +151,7 @@ pph_runner:
     mfc0    $t4,$9
     sw      $t8,12($s6)
 pph_dwell_branch:
-    bne     $zero,$zero,.Lrestore
+    bne     $zero,$zero,pph_restore
      addiu  $t9,$zero,1
 pph_settle:
     .rept PPH_SETTLE
@@ -163,11 +168,12 @@ pph_launch:
 pph_post_slots:
     nop
     nop
+pph_redirect_pair:
     .word   0x08000000 | (((PDF_FIRST+24) >> 2) & 0x03ffffff)
      addiu  $t9,$t9,1
 
     .balign 32
-.Lfinish:
+pph_finish:
     move    $sp,$s4
     sw      $t0,PPH_COUNTS($s0)
     sw      $t1,PPH_COUNTS+4($s0)
@@ -197,7 +203,8 @@ pph_post_slots:
     ori     $t0,$zero,1
     sw      $t0,PPH_DONE($s0)
     sw      $s1,PPH_NEAR_SLOT($s0)
-.Lrestore:
+    sw      $s2,PPH_ADMISSION($s0)
+pph_restore:
     lw      $t0,56($sp)
     lw      $t1,60($sp)
     mtc0    $t0,$28
@@ -229,7 +236,7 @@ pph_final:
     nop
     mfc0    $t6,$9
     nop
-    .word   0x08000000 | (((PDF_CODE+.Lfinish-pph_runner) >> 2) & 0x03ffffff)
+    .word   0x08000000 | (((PDF_CODE+pph_finish-pph_runner) >> 2) & 0x03ffffff)
      mfc0   $t7,$9
 
 pph_jump_pair:
@@ -242,4 +249,6 @@ pph_dwell_slot:
     mfc0    $s1,$9
 pph_launch_marker:
     addiu   $t9,$zero,1
+pph_admission_stamp:
+    mfc0    $s2,$9
     .set pop
