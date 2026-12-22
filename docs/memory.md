@@ -4170,6 +4170,29 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvt1.z64 2455 2
 python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
 ```
 
+#### Odd V_START crossover
+
+#2455 profiles 4 and 5 compare V_START 196, 197 and 198 with the
+same empty and sustained controls. Progressive VI_CURRENT reports
+even half-lines. The independent survey brackets CURRENT 198 and
+200 for each programmed start, while the timed dirty stream uses the
+same worker, origin and victim addresses as the even sweep. Eight
+prefixes per age cover the cuts before, near and after those edges.
+The same ROM visits both orders. Profile 5 starts with the opposite
+order to profile 4.
+
+The ROM compares issue time against the empty window and between
+starts at the selected interior cuts. The short cuts near the edge
+retain their beam samples and signed timing differences. #2527 also
+checks V_START 197 against its existing empty and 198 visits at the
+300-allocation cut. [N64 VI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VI half-line count](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osViGetCurrentLine.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvt1-odd.z64 2455 4
+python3 -B tools/check_dirty_vertical_transition.py --check mailbox.bin
+```
+
 **#2456 DSV1 posted tail** uses a 64-line dirty prefix at the early
 gate. Three NOPs, three uncached SW or three prewarmed cached SW
 occupy the same slots before the fixed branch and two further dirty
