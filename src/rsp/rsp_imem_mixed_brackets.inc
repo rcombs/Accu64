@@ -26,7 +26,7 @@ struct mbb_row {
 static const unsigned mbb_delays[] = {
     0, MBB_EARLY_SHIFT, MBB_ACTIVE_START, 384, MBB_ACTIVE_END, MBB_DRAIN_CUT, MBB_SETTLED,
 };
-static const unsigned mbb_compact_delays[] = {MBB_ACTIVE_START, MBB_ACTIVE_END, MBB_SETTLED};
+static const unsigned mbb_compact_delays[] = {MBB_ACTIVE_START, MBB_ACTIVE_END};
 static const uint32_t mbb_addresses[MBB_REGS] = {0xa4040010u, 0xa4300008u, 0xa4040004u};
 enum {
     MBB_CUTS = sizeof mbb_delays / sizeof *mbb_delays,
@@ -186,7 +186,7 @@ static bool mbb_visit(struct mbb_packet *p, unsigned order, unsigned index, bool
     struct mbb_row *const r = &p->rows[p->count++];
     r->order = order;
     if (compact) {
-        r->phase = 2 * (index % MBB_COMPACT_CUTS);
+        r->phase = 4 * (index % MBB_COMPACT_CUTS);
         r->delay = mbb_compact_delays[index % MBB_COMPACT_CUTS];
         r->reg = MBB_DRAM;
         r->destination = index / MBB_COMPACT_CUTS;

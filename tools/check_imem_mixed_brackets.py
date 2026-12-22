@@ -157,7 +157,7 @@ def decode(raw):
     if header["version"] == 3:
         if test_id == COMPACT_ID:
             arms = [(bank, 2, delay, phase) for bank in (0, 1)
-                    for delay, phase in ((64, 0), (896, 2), (1088, 4))]
+                    for delay, phase in ((64, 0), (896, 4))]
         else:
             arms = [(bank, reg, delay, phase) for bank in (0, 1) for reg in range(3)
                     for delay in (0, 6, 64, 384, 896, 1024, 1088) for phase in (0, 2, 4)]

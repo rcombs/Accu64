@@ -3239,10 +3239,20 @@ static void stage_wrapping_imem_at(const uint32_t *code, unsigned words, unsigne
     unsigned entry = (pc / 4 - local_word) & 1023u;
     for (unsigned row = 0; row < rows; ++row) {
         uint32_t *payload = max_imem_source + row * PROGRESS_STRIDE / 4;
-        for (unsigned word = 0; word < PROGRESS_WIDTH / 4; ++word) {
-            unsigned tag = row * (PROGRESS_WIDTH / 4) + word;
-            /* ORI to r0 is inert if an incorrect model fetches the filler. */
-            payload[word] = 0x34000000u | ((tag & 0x1f0000u) << 5) | (tag & 0xffffu);
+        const unsigned tag = row * (PROGRESS_WIDTH / 4);
+        const uint32_t first = 0x34000000u | ((tag & 0x1f0000u) << 5) | (tag & 0xffffu);
+        /* Both big-endian words are inert ORIs to r0. Within a row the
+           tag's lowest ten bits are the word index. Seed two at a time. */
+        if ((uintptr_t)payload & 7) {
+            for (unsigned word = 0; word < PROGRESS_WIDTH / 4; ++word)
+                payload[word] = first + word;
+        } else {
+            uint64_t *pairs = __builtin_assume_aligned(payload, 8);
+            uint64_t pair = ((uint64_t)first << 32) | (first + 1);
+            for (unsigned i = 0; i < PROGRESS_WIDTH / 8; ++i) {
+                __builtin_memcpy(pairs + i, &pair, sizeof(pair));
+                pair += UINT64_C(0x0000000200000002);
+            }
         }
         memcpy(payload + entry, code, words * 4);
         if (patch_word < words)
