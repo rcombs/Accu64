@@ -219,7 +219,14 @@ static void consecutive(struct accu_result *r)
 static void linked(struct accu_result *r) { test(r, 0); }
 static void otherline(struct accu_result *r) { test(r, 1); }
 static void doubleword(struct accu_result *r) { test(r, 2); }
-static void eret(struct accu_result *r) { test(r, 3); }
+#include "llsc_failure.inc"
+
+static void eret(struct accu_result *r)
+{
+    test(r, 3);
+    if (r->kind == ACCU_EQUAL)
+        scf_test(r, accu_test_argument());
+}
 void accu_llsc_semantic_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                              accu_text_line emit)
 {
@@ -232,7 +239,8 @@ ACCU_TEST_TABLE(accu_llsc_semantic_tests) = {
     ROW(1640, "cpu.llsc.width-and-address", linked),
     ROW(1641, "cpu.llsc.different-physical-line", otherline),
     ROW(1642, "cpu.lld-scd.guarded-stores", doubleword),
-    ROW(1643, "cpu.llsc.eret-lladdr-retention", eret),
+    {1643, "cpu.llsc.eret-lladdr-retention", eret, .emit = accu_llsc_semantic_emit,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_1643},
     ROW(1644, "cpu.llsc.consecutive-stores", consecutive),
     {0},
 };
