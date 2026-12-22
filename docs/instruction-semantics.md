@@ -177,12 +177,47 @@ decode the packet and pair the signed timing differences.
 | 1660 | A real store dirties a cache line for writeback; setting the visible dirty TagLo state alone does not produce that writeback. |
 | 1661–1663 | Hidden dirty state through Hit Invalidate, Hit Writeback Invalidate and Index Writeback Invalidate. Cross initially clean/dirty and valid/invalid lines, revalidate by tag, then check conflict writeback. |
 | 1664 | Changing a resident line's physical tag moves its cached data to the peer address. Read the moved data before writeback and check both backing locations. |
+| 1665 | Create Dirty Exclusive from invalid, clean hit, dirty hit and dirty conflict states, at all four word offsets. Check the new physical tag, displaced dirty data, retained hidden dirty state, and full-line publication. |
+| 1666 | I-cache Hit Writeback with a hit, invalid line, conflicting resident and mismatched operand, at all eight word offsets. Check the complete RAM image and execute the target afterward. |
+| 1667 | Every byte offset for all thirteen documented CACHE operations. Word-aligned operands check tags and backing data; other operands check AdEL, EPC/BD, BadVAddr, vector and unchanged marker. |
 
 The critical CACHE/load/store sequences run without intervening C calls.
 Manufactured tags, including invalid ones, only name private scratch pages.
 Cleanup writes back the index's current occupant before invalidating it, so
 C stack spills that reused the index remain intact. It then restores TagLo
 and TagHi.
+
+Rows 1665–1667 use private, congruent scratch lines and a generated instruction
+image at the shared semantic entry. All critical operations and observations
+are inside that image. The I-cache target has a different index from the
+issuer; the target returns directly to the image. Result checks run afterward.
+The checks follow [CACHE in the VR4300 manual, pp. 402–405](https://hack64.net/docs/VR43XX.pdf#page=402)
+and its TagLo hazards in Table 19-1. Appendix D's conversion restrictions do
+not apply. Reserved operations and uncached operands are excluded.
+
+Create Dirty Exclusive does not define newly allocated data. The invalid
+and conflict controls overwrite the entire line before publication; their
+verdicts never depend on those prior bytes. The clean-hit control changes
+RAM behind the resident line. Despite CDE's visible PState=3, silicon retains
+the hidden clean state and a subsequent Hit Writeback does not publish the
+old bytes. The matched real-store control remains dirty and does publish them.
+The dirty-conflict control checks the displaced line separately.
+For I Hit Writeback, RAM and cache start with distinct executable markers.
+Only the hit publishes the old complete line. Fetch afterward distinguishes
+retained residency from a refill in the invalid/conflict controls.
+
+The three Default rows retain 16, 32 and 304 arms respectively. Each arm
+also checks surrounding RAM guards. Cleanup preserves the current D-index
+occupant before discarding it and restores both CP0 tag registers, vectors
+and other semantic state. `RAW` and the optical raw viewer expose CFO1:
+a 24-byte header, 64-byte semantic verdict, and 176-byte version-2 samples containing
+the arm, operation, offset, exception status, tags, sixteen observed words
+and fetch marker, followed by the complete exception frame. Misaligned
+offsets whose bit 1 is set execute in a taken branch slot; other misaligned
+offsets execute directly. Decode with `python3 tools/check_cache_functional.py raw.bin --check`.
+The decoder also accepts the retained version-1 exploratory capture.
+[Original-console scopes](qualification/cache-functional-ops.md) record the
+corrected predictions, per-row results and Default dispatch measurements.
 
 ## TLB translation, register state and faults
 
