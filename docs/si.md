@@ -1489,3 +1489,47 @@ service. Compare menu and cold packets separately.
 python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 2517 1
 python3 -B tools/check_si_bank_aperture.py raw.bin --check
 ```
+
+## WR64B source read window
+
+**#2523 (SWW1)** uploads a 64-byte packet beginning with `FE` and
+ending with a zero PIF command byte. The two ignored tag locations
+are word 1 at byte offset 4 and word 14 at byte offset 56. Each
+visit changes one tag with an uncached word store. The source is
+eight-byte aligned and guarded on both sides. The scanout crosses
+an empty vertical window before stopping, and normal RDRAM
+refresh remains enabled. The test uses NTSC.
+
+The copied, warmed runner keeps the launch, marker and raw MI.SI
+polls in one instruction-cache footprint. The before-launch
+marker precedes the Count-only launch gate. After launch, MI polls
+retain the last clear and first set brackets in registers. The
+no-store row patches a NOP at the same marker PC. The settled
+after-IRQ row schedules its store from the observed raw IRQ. The
+packet records the actual Count brackets at the CPU's WR64B issue
+and the marker, with a separate stamp after the marker's SYNC.
+The timing concerns the sensitivity to the CPU store. The
+VR4300's posted write buffer leaves exact RDRAM acceptance open.
+[RCP SI registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+The test observes PIF RAM with SI idle after the raw IRQ and ACK.
+It checks every PIF word, the source and its guards, the prepared
+cursor, the final cursor at source plus 56, and status before and
+after ACK. The original and replacement values distinguish the
+two outcomes. The packet uses no Joybus command, and the fixture
+restores the previously idle PIF bytes.
+
+Argument 1 walks the launch offsets and tags in both directions.
+Argument 2 starts with the reverse order. The unparameterized
+Default row tests both tags before launch, during the transfer
+around +530 Count, and after IRQ, with a matched no-store control.
+The ROM scores the distinct tag outcomes in the stable parts of the
+sweep and checks the IRQ bracket. The decoder reports the last
+replacement and first original tag in each sweep, with both
+observed marker brackets.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scope.z64 2523 1
+python3 -B tools/check_si_write_window.py --check mailbox.bin
+```
