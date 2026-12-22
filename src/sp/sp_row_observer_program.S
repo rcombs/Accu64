@@ -8,6 +8,7 @@
     .set noat
     .balign 32
     .globl accu_soc_cpu, accu_soc_tap, accu_soc_cause, accu_soc_release, accu_soc_sham
+    .globl accu_soc_wait, accu_soc_return
 accu_soc_cpu:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
@@ -97,6 +98,7 @@ accu_soc_release:
     sw      $t2,SOC_OPENING+8($s0)
     sw      $t3,SOC_RELEASE($s0)
     sw      $t4,SOC_RELEASE+4($s0)
+accu_soc_wait:
     addiu   $s1,$t3,SOC_FIRST
     addiu   $s6,$s0,SOC_TRACE
 
@@ -148,6 +150,7 @@ accu_soc_cause:
     sw      $t0,SOC_RI_CLOSE($s0)
 
 .Lreturn:
+accu_soc_return:
     sw      $s7,SOC_COUNT($s0)
     ld      $s0,0($sp)
     ld      $s1,8($sp)
@@ -163,6 +166,42 @@ accu_soc_cause:
 
 accu_soc_sham:
     or      $t1,$zero,$zero
+
+    .balign 16
+    .globl accu_fwr_wait, accu_fwr_cause, accu_fwr_wait_end
+accu_fwr_wait:
+    move    $s3,$t3
+    move    $s4,$zero
+    move    $s5,$t4
+    /* VR4300 User's Manual §§6.3.3 and 6.3.6. This replaces only
+       the post-release SOC1 sampler. Count and Cause stay in registers
+       through the IRQ. The RSP can BREAK while its DMA is still active. */
+.Lfwr_poll:
+    mfc0    $t0,$9
+accu_fwr_cause:
+    mfc0    $t1,$13
+    nop
+    mfc0    $t2,$9
+    andi    $t5,$t1,0x400
+    bnez    $t5,.Lfwr_save
+     subu   $t5,$t2,$t3
+    move    $s3,$t0
+    move    $s4,$t1
+    move    $s5,$t2
+    sltiu   $t5,$t5,1800
+    bnez    $t5,.Lfwr_poll
+     addiu  $s7,$s7,1
+.Lfwr_save:
+    sw      $s3,SOC_TRACE+12($s0)
+    sw      $s4,SOC_TRACE+16($s0)
+    sw      $s5,SOC_TRACE+20($s0)
+    sw      $t0,SOC_TRACE+36($s0)
+    sw      $t1,SOC_TRACE+40($s0)
+    sw      $t2,SOC_TRACE+44($s0)
+    addiu   $t9,$s6,accu_soc_return-accu_soc_cpu
+    jr      $t9
+     nop
+accu_fwr_wait_end:
 
     .balign 16
     .globl accu_soc_rsp, accu_soc_rsp_end, accu_soc_offer, accu_soc_poll, accu_soc_loop

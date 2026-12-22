@@ -74,6 +74,30 @@ static uint32_t ifg_instruction(const struct ifg_image *image, const uint32_t *w
     return instruction;
 }
 
+static bool ifg_prime(unsigned bank, unsigned descriptor, unsigned entry)
+{
+    for (unsigned b = 0; b < SOC_BANKS; ++b) {
+        const unsigned start = (b * SOC_BANK_BYTES + SOC_LOCAL) / 4 - SOC_GUARD_WORDS;
+        for (unsigned i = 0; i < IFG_LOCAL_WORDS + 2 * SOC_GUARD_WORDS; ++i)
+            soc_local[start + i] = SOC_GUARD;
+    }
+    soc_local[SOC_PRIME_LOCAL / 4 - 1] = soc_local[SOC_PRIME_LOCAL / 4 + 2] = SOC_GUARD;
+    soc_local[SOC_IN_DRAM / 4] = SOC_SOURCE;
+    soc_local[SOC_IN_LOCAL / 4] = SOC_LOCAL + bank * SOC_BANK_BYTES;
+    soc_local[SOC_IN_LENGTH / 4] = descriptor;
+    soc_local[SOC_OUT_POLLS / 4] = 0;
+    soc_local[SOC_OUT_DONE / 4] = 0;
+    *soc_pc = entry;
+
+    /* The uncached load in the CPU sampler opens this same page
+       again after the rising BANK witness. */
+    soc_sp[SOC_MEM] = SOC_PRIME_LOCAL;
+    soc_sp[SOC_DRAM] = SOC_SOURCE + SOC_PRIME_LOCAL;
+    soc_sp[SOC_RD_LEN] = 7;
+    sync_bus();
+    return soc_drain() && !(*soc_mi & SOC_MI_SP);
+}
+
 static bool ifg_stage(const struct ifg_row *r, const struct ifg_image *image)
 {
     const unsigned code_end = ifg_pc(image, image->end, r->shift);
@@ -88,42 +112,33 @@ static bool ifg_stage(const struct ifg_row *r, const struct ifg_image *image)
             ifg_instruction(image, word, r->padding);
     soc_local[(SOC_BANK_BYTES + entry - 4) / 4] = SOC_GUARD;
     soc_local[(SOC_BANK_BYTES + code_end) / 4] = SOC_GUARD;
-    for (unsigned bank = 0; bank < SOC_BANKS; ++bank) {
-        const unsigned start = (bank * SOC_BANK_BYTES + SOC_LOCAL) / 4 - SOC_GUARD_WORDS;
-        for (unsigned i = 0; i < IFG_LOCAL_WORDS + 2 * SOC_GUARD_WORDS; ++i)
-            soc_local[start + i] = SOC_GUARD;
-    }
-    soc_local[SOC_PRIME_LOCAL / 4 - 1] = soc_local[SOC_PRIME_LOCAL / 4 + 2] = SOC_GUARD;
-    soc_local[SOC_IN_DRAM / 4] = SOC_SOURCE;
-    soc_local[SOC_IN_LOCAL / 4] = SOC_LOCAL + r->bank * SOC_BANK_BYTES;
-    soc_local[SOC_IN_LENGTH / 4] = ifg_descriptor(r);
-    soc_local[SOC_OUT_POLLS / 4] = 0;
-    soc_local[SOC_OUT_DONE / 4] = 0;
-    *soc_pc = entry;
+    return ifg_prime(r->bank, ifg_descriptor(r), entry);
+}
 
-    /* Match SOC1's completed CPU primer before the Cause-only sampler
-       opens the same source page after the rising BANK witness. */
-    soc_sp[SOC_MEM] = SOC_PRIME_LOCAL;
-    soc_sp[SOC_DRAM] = SOC_SOURCE + SOC_PRIME_LOCAL;
-    soc_sp[SOC_RD_LEN] = 7;
-    sync_bus();
-    return soc_drain() && !(*soc_mi & SOC_MI_SP);
+static unsigned ifg_payload(unsigned bank, unsigned words, uint32_t *witness)
+{
+    uint32_t hash = 2166136261u;
+    unsigned errors = 0;
+    for (unsigned b = 0; b < SOC_BANKS; ++b) {
+        const unsigned dst = (b * SOC_BANK_BYTES + SOC_LOCAL) / 4;
+        for (int i = -SOC_GUARD_WORDS; i < IFG_LOCAL_WORDS + SOC_GUARD_WORDS; ++i) {
+            const bool written = b == bank && i >= 0 && (unsigned)i < words;
+            const uint32_t actual = soc_local[dst + i];
+            errors += actual != (written ? soc_word(i) : SOC_GUARD);
+            hash = (hash ^ actual) * 16777619u;
+        }
+    }
+    *witness = hash;
+    errors += soc_local[SOC_PRIME_LOCAL / 4] != soc_word(SOC_PRIME_LOCAL / 4);
+    errors += soc_local[SOC_PRIME_LOCAL / 4 + 1] != soc_word(SOC_PRIME_LOCAL / 4 + 1);
+    errors += soc_local[SOC_PRIME_LOCAL / 4 - 1] != SOC_GUARD;
+    errors += soc_local[SOC_PRIME_LOCAL / 4 + 2] != SOC_GUARD;
+    return errors;
 }
 
 static void ifg_data(struct ifg_row *r, const struct ifg_image *image)
 {
-    uint32_t hash = 2166136261u;
-    const int words = SOC_ROWS * r->width / 4;
-    for (unsigned bank = 0; bank < SOC_BANKS; ++bank) {
-        const unsigned dst = (bank * SOC_BANK_BYTES + SOC_LOCAL) / 4;
-        for (int i = -SOC_GUARD_WORDS; i < IFG_LOCAL_WORDS + SOC_GUARD_WORDS; ++i) {
-            const bool written = bank == r->bank && i >= 0 && i < words;
-            const uint32_t actual = soc_local[dst + i];
-            r->errors += actual != (written ? soc_word(i) : SOC_GUARD);
-            hash = (hash ^ actual) * 16777619u;
-        }
-    }
-    r->hash = hash;
+    r->errors = ifg_payload(r->bank, SOC_ROWS * r->width / 4, &r->hash);
     for (const uint32_t *word = image->start; word < image->end; ++word)
         r->errors += soc_local[(SOC_BANK_BYTES + ifg_pc(image, word, r->shift)) / 4] !=
                      ifg_instruction(image, word, r->padding);
@@ -132,10 +147,6 @@ static void ifg_data(struct ifg_row *r, const struct ifg_image *image)
     r->errors += soc_local[SOC_IN_DRAM / 4] != SOC_SOURCE;
     r->errors += soc_local[SOC_IN_LOCAL / 4] != SOC_LOCAL + r->bank * SOC_BANK_BYTES;
     r->errors += soc_local[SOC_IN_LENGTH / 4] != ifg_descriptor(r);
-    r->errors += soc_local[SOC_PRIME_LOCAL / 4] != soc_word(SOC_PRIME_LOCAL / 4);
-    r->errors += soc_local[SOC_PRIME_LOCAL / 4 + 1] != soc_word(SOC_PRIME_LOCAL / 4 + 1);
-    r->errors += soc_local[SOC_PRIME_LOCAL / 4 - 1] != SOC_GUARD;
-    r->errors += soc_local[SOC_PRIME_LOCAL / 4 + 2] != SOC_GUARD;
     if (r->errors)
         r->flags |= SOC_BAD_DATA;
 }

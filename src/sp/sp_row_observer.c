@@ -465,3 +465,4 @@ ACCU_TEST_TABLE(accu_sp_row_observer_tests) = {
 };
 
 #include "sp_imem_fetch_alignment.inc"
+#include "sp_fixed_work_register.inc"
