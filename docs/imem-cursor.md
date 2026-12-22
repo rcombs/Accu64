@@ -83,3 +83,61 @@ resource skip 2 on a 4 MiB machine; other tests still run.
 
 The calibration is from the NTSC console. Fresh PAL and physical Jumper Pak
 qualification remain outstanding.
+
+## Wide IMEM read cursor publication
+
+The two scoped parameters of #1046 run the compact test's original RSP
+program. It issues 64 4,096-byte rows with a 4,088-byte source skip from
+`0x20f000` to IMEM starting at `0x13f0`. Row numbers are zero-based.
+The test compares two CPU read orders in the interior of row 4.
+DRAM–MEM–DRAM detects a source cursor that has already passed the later
+local reading. MEM–DRAM–MEM detects a source cursor that is still ahead
+of the final local reading. Both orders use the same three load
+instructions with the register addresses exchanged before the launch.
+A control omits all three cursor reads and runs to the same terminal
+checks.
+
+The sampler crosses an empty vertical window and stops VI. It warms a
+copied assembly image before polling for RI BANK to rise. SP release
+is scheduled from the end of that bracket at +256 or +640 Count. Refresh
+stays enabled. CP0 Cause brackets the resident program's BREAK with the
+SP mask enabled and CPU interrupts disabled. There are no RI reads from
+release through the fixed post-tap wait. All live timestamps and cursor
+values stay in CPU registers until that wait ends.
+
+Each order steps the requested first tap from +2064 through +2144 Count
+relative to the start of the release bracket, in increments of two.
+Parameter `1` visits these settings in ascending order. Parameter `2`
+reverses the complete schedule. The ROM scores each enclosing pair and
+requires each sweep to start below 1,824 bytes and finish at or above
+1,952 bytes at the first tap. Each visit checks the resident and
+replacement instructions, early BREAK, final cursors and length, the
+entire final IMEM bank, and the source and DMEM guards. The compact
+case is available as `RUN 1046` with no parameter.
+
+Select either scope for cold capture with `tools/scope_mailbox.py select`.
+Decode the raw packet or its ASMB envelope with
+`python3 tools/check_imem_cursor_bracket.py raw.bin --json brackets.json`.
+The JSON keeps the actual register values in request order and the
+elapsed brackets in Count and CPU clocks. A Count tick represents two
+CPU clocks. The CPU clock intervals include the unknown clock phase of
+the Count reads. [VR4300 user manual, §6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164)
+
+Both schedules passed on the NTSC Expansion Pak console, covering 328
+observed visits and four controls without cursor reads. The compact
+preflight and the warm sequence with #387 and #2535 passed. The original
+row 4 enclosure check continues to apply to the compact case.
+
+At the +640 BANK setting, these forward visits distinguish the physical
+and native behavior. Each tuple gives row 4 payload offsets in actual
+read order.
+
+| First-tap setting (Count) | Read order | Original console | Branch-fetch Mupen |
+| ---: | --- | --- | --- |
+| 2128 | MEM–DRAM–MEM | 2080 / 2208 / 2336 | 1952 / 2208 / 2080 |
+| 2144 | DRAM–MEM–DRAM | 2208 / 2336 / 2464 | 2208 / 2080 / 2336 |
+
+Both Mupen builds showed a 128-byte DRAM lead in the tested aperture.
+The original console enclosed the middle reading in every visit. The
+evidence is specific to these read apertures and leaves publication
+timing within a single read bracket unresolved.
