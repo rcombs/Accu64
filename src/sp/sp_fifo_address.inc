@@ -1,3 +1,17 @@
+/* #1426, sp.fifo-address
+ *
+ * Can an address write redirect a DMA that is already waiting in the SP
+ * FIFO? The RSP keeps the first slot busy reading 2 KiB into lower IMEM.
+ * It queues an eight-byte write to RDRAM in the second slot, then changes
+ * the local address, the RDRAM address, both or neither while FULL is set.
+ *
+ * Read sp_fifo_address_work.inc for the RSP sequence. The CPU stages the
+ * inputs, samples the transfer and checks the result in valid_trial().
+ * The original local pair must reach the original RDRAM destination in
+ * every case. The tags tell us which bytes moved even while the address
+ * registers still describe the first DMA.
+ */
+
 #define FIXTURE_BUFFER(name) ACCU_PROBE_BUFFER(name)
 #define FIXTURE_CLEAR(name) ACCU_PROBE_CLEAR_BUFFERS(name)
 
@@ -41,11 +55,13 @@ static const uint32_t tags[4][2] = {
 struct owner {
     uint32_t status, mem, dram, rd_len, wr_len;
 };
+
 struct sample {
     uint32_t lo, hi;
     struct owner owner;
     uint32_t mi, after;
 };
+
 struct trial {
     uint32_t failed, release, retired_pc, ack;
     struct owner rsp[3];
@@ -93,14 +109,20 @@ static void sample(struct sample *s, uint32_t origin)
 
 static void stage(unsigned bank, unsigned mode)
 {
+    /* Use the opposite bank and offset for the proposed replacement.
+     * A rewrite could affect just the bank bit or just the low 12 bits.
+     * Tag all four combinations so a partial rewrite is visible too. */
     const uint32_t old_mem = bank ? IMEM_LOCAL : DMEM_LOCAL;
     const uint32_t new_mem = bank ? DMEM_LOCAL : IMEM_LOCAL;
+
     for (unsigned j = 0; j < DESTS; ++j) {
         volatile uint32_t *const out = UncachedAddr(dest[j]);
         for (unsigned i = 0; i < sizeof dest[j] / sizeof *dest[j]; ++i)
             out[i] = seed(j, i);
     }
 
+    /* The producer runs above the incoming data at IMEM offset 0x800.
+     * The primary DMA itself supplies the tag at IMEM offset zero. */
     for (unsigned i = 0; i < producer_end - producer; ++i)
         imem[ENTRY / 4 + i] = producer[i];
     imem[0x7f8 / 4] = LOCAL_GUARD;
@@ -121,6 +143,7 @@ static void stage(unsigned bank, unsigned mode)
     dmem[IN_REWRITE / 4] = mode;
     for (unsigned i = OUT_BEFORE / 4; i <= OUT_DONE / 4; ++i)
         dmem[i] = 0;
+
     *pc = ENTRY;
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
             SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SSTEP |
@@ -137,6 +160,9 @@ static void observe_payload(struct trial *t)
         for (unsigned i = WORDS; i < sizeof dest[j] / sizeof *dest[j]; ++i)
             t->tail_errors += out[i] != seed(j, i);
     }
+
+    /* Check the entire primary read and the code still running above it.
+     * A correct eight-byte result alone would miss collateral writes. */
     for (unsigned i = 0; i < sizeof primary / sizeof *primary; ++i)
         t->imem_errors += imem[i] != primary[i];
     for (unsigned i = 0; i < producer_end - producer; ++i)
@@ -147,6 +173,9 @@ static void observe_payload(struct trial *t)
         t->local_errors += imem[0xff8 / 4 + i] != tags[3][i] ||
                            dmem[i] != tags[0][i] || dmem[0xff8 / 4 + i] != tags[1][i];
     }
+
+    /* The RSP saved five registers at each of OUT_BEFORE, OUT_QUEUED
+     * and OUT_REWRITTEN. Preserve their order for valid_trial(). */
     for (unsigned i = 0; i < 3; ++i) {
         const unsigned at = (OUT_BEFORE + i * 20) / 4;
         t->rsp[i] = (struct owner){dmem[at], dmem[at + 1], dmem[at + 2],
@@ -158,6 +187,7 @@ static void observe_payload(struct trial *t)
 static void measure(struct trial *t, unsigned bank, unsigned mode)
 {
     stage(bank, mode);
+
     const uint32_t origin = TICKS_READ();
     sp[4] = SP_WSTATUS_CLEAR_HALT;
     sync_bus();
@@ -166,6 +196,10 @@ static void measure(struct trial *t, unsigned bank, unsigned mode)
     const unsigned done_status = SP_STATUS_SIG1 | FIFO_STATE;
     do {
         const uint32_t status = sp[4];
+
+        /* The CPU may catch the write still queued. Recheck BUSY and
+         * FULL after reading both destinations so we can tell whether
+         * the write could have started during this sample. */
         if (!t->pending.hi && (status & FIFO_STATE) == FIFO_STATE) {
             sample(&t->pending, origin);
             for (unsigned j = 0; j < DESTS; ++j) {
@@ -176,11 +210,15 @@ static void measure(struct trial *t, unsigned bank, unsigned mode)
             t->pending.after = sp[4];
             t->pending.hi = TICKS_READ() - origin;
         }
+
+        /* SIG1 is the producer's drain marker. Wait for both FIFO bits
+         * to clear before inspecting the final data. */
         if ((status & done_status) == SP_STATUS_SIG1) {
             sample(&t->drained, origin);
             break;
         }
     } while (TICKS_READ() - origin < LIMIT);
+
     if (!t->drained.hi) {
         t->failed = BAD_DMA_TIMEOUT;
         return;
@@ -190,6 +228,7 @@ static void measure(struct trial *t, unsigned bank, unsigned mode)
     observe_payload(t);
     sp[4] = SP_WSTATUS_SET_SIG0;
     sync_bus();
+
     const uint32_t start = TICKS_READ();
     do {
         if (*mi & MI_SP) {
@@ -199,6 +238,7 @@ static void measure(struct trial *t, unsigned bank, unsigned mode)
     } while (TICKS_READ() - start < LIMIT);
     if (!t->broke.hi)
         t->failed = BAD_BREAK_TIMEOUT;
+
     t->retired_pc = *pc;
     sp[4] = SP_WSTATUS_CLEAR_INTR;
     sync_bus();
@@ -207,6 +247,9 @@ static void measure(struct trial *t, unsigned bank, unsigned mode)
 
 static bool valid_trial(const struct trial *t, unsigned bank)
 {
+    /* Before WR_LEN only the primary is active. Both later snapshots
+     * must show a full queue, with aligned cursors still inside the
+     * primary read. These sequential reads need not catch the same beat. */
     for (unsigned i = 0; i < 3; ++i) {
         const struct owner *o = &t->rsp[i];
         if ((o->status & FIFO_STATE) != (i ? FIFO_STATE : SP_STATUS_DMA_BUSY) ||
@@ -214,8 +257,16 @@ static bool valid_trial(const struct trial *t, unsigned bank)
             o->dram < report.primary_addr || o->dram >= report.primary_addr + PRIMARY_BYTES)
             return false;
     }
+
+    /* Only a CPU sample bracketed by BUSY+FULL at both ends can require
+     * untouched destinations and no SP interrupt. The RSP snapshots above
+     * are mandatory even if the CPU missed that window. */
     const bool pending = (t->pending.owner.status & t->pending.after & FIFO_STATE) == FIFO_STATE &&
                          t->pending.hi;
+
+    /* WR_LEN must have latched both original addresses. Only words 2
+     * and 3 of destination zero may change. The second window and the
+     * surrounding seed words detect redirection and overruns. */
     for (unsigned side = 0; side < DESTS; ++side) {
         for (unsigned i = 0; i < WORDS; ++i) {
             const bool written = side == 0 && (i == TARGET_WORD || i == TARGET_WORD + 1);
@@ -223,10 +274,15 @@ static bool valid_trial(const struct trial *t, unsigned bank)
             if (t->words[side][i] != expected)
                 return false;
         }
+
         if (pending && (t->pending_words[side][0] != seed(side, TARGET_WORD) ||
                         t->pending_words[side][1] != seed(side, TARGET_WORD + 1)))
             return false;
     }
+
+    /* Drain and BREAK must leave the same cursors and length aliases.
+     * DMEM 0 advances to 8. IMEM 0x1ff8 wraps to 0x1000 within its bank.
+     * Only BREAK should raise MI.SP, and acknowledgement must clear it. */
     const unsigned mask = 0x1cf;
     const unsigned drained = 0x40 | SP_STATUS_SIG1; /* INTR_BREAK and SIG1 */
     const unsigned broke = drained | SP_STATUS_SIG0 | SP_STATUS_HALTED | SP_STATUS_BROKE;
@@ -240,6 +296,9 @@ static bool valid_trial(const struct trial *t, unsigned bank)
             s->owner.rd_len != 0xff8 || s->owner.wr_len != 0xff8)
             return false;
     }
+
+    /* BREAK at IMEM offset 0x90c leaves PC at 0x910. The Count brackets
+     * check the order of events, with no absolute latency requirement. */
     return !(pending && (t->pending.mi & MI_SP)) && !(t->ack & MI_SP) &&
            t->done == DONE_TAG && t->retired_pc == 0x910 &&
            !t->tail_errors && !t->imem_errors && !t->local_errors &&
@@ -249,12 +308,18 @@ static bool valid_trial(const struct trial *t, unsigned bank)
 
 static void test(struct accu_result *result)
 {
+    /* #1426 checks which addresses an outgoing DMA uses after WR_LEN
+     * has queued it. Follow measure() and sp_fifo_address_work.inc for
+     * the CPU and RSP sides, then valid_trial() for the expected tags. */
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
     if (!accu_probe_claim_sp_video(result))
         return;
+
+    /* Put each possible destination eight bytes into its own buffer so
+     * a write to either side of the requested pair disturbs a guard. */
     FIXTURE_CLEAR(PROBE_WORKSPACE);
     memset(&report, 0, sizeof report);
     report.magic = MAGIC;
@@ -268,12 +333,14 @@ static void test(struct accu_result *result)
     const uint32_t saved_vi = vi[0];
     vi[0] = 0;
     sync_bus();
+
     report.initial_sp = sp[4];
     report.initial_dp = *dpc;
     report.initial_ai_status = ai[3];
     report.initial_ai_len = ai[1];
     report.initial_pi = *pi;
     report.initial_si = *si;
+
     if ((report.initial_sp & (SP_STATUS_HALTED | FIFO_STATE)) != SP_STATUS_HALTED ||
         report.initial_dp & 0x740 || report.initial_ai_status & 0x80000000u ||
         report.initial_ai_len || (report.initial_pi | report.initial_si) & 3 ||
@@ -285,26 +352,35 @@ static void test(struct accu_result *result)
         primary[0x7f8 / 4] = LOCAL_GUARD;
         data_cache_hit_writeback(primary, sizeof primary);
 
+        /* Repeat the eight bank/rewrite combinations in reverse order.
+         * Both visits count. Stop collecting on a timeout. */
         for (unsigned visit = 0; visit < VISITS && !report.failed; ++visit)
             for (unsigned i = 0; i < BANKS && !report.failed; ++i)
                 for (unsigned j = 0; j < MODES && !report.failed; ++j) {
                     const unsigned bank = i ^ visit, mode = visit ? MODES - 1 - j : j;
                     struct trial *const t = &report.trials[visit][bank][mode];
+
                     measure(t, bank, mode);
                     report.failed = t->failed;
                     if (!t->failed)
                         ++report.completed;
                 }
+
         sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR |
                 SP_WSTATUS_CLEAR_INTR_BREAK | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1;
     }
+
     vi[0] = saved_vi;
     sync_bus();
+
+    /* Publish the raw observations before grading. A complete capture
+     * can still yield BAD_RESULT if any of the 16 trials disagrees. */
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);
     data_cache_hit_writeback(&report, sizeof report);
     accu_probe_capture(PROBE_ID, &report, sizeof report);
+
     unsigned failed = report.failed;
     if (!failed)
         for (unsigned visit = 0; visit < VISITS; ++visit)
@@ -312,5 +388,6 @@ static void test(struct accu_result *result)
                 for (unsigned mode = 0; mode < MODES; ++mode)
                     if (!valid_trial(&report.trials[visit][bank][mode], bank))
                         failed = BAD_RESULT;
+
     accu_exact(result, failed, 0);
 }
