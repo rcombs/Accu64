@@ -1,0 +1,22 @@
+#ifndef ACCU64_SP_WORD_SERVICE_LAYOUT_H
+#define ACCU64_SP_WORD_SERVICE_LAYOUT_H
+
+#define SWS_IMAGE_BYTES 0x300
+#define SWS_RELEASE 0
+#define SWS_BEAM 8
+#define SWS_LEAD 12
+#define SWS_BEFORE 24
+#define SWS_OPEN 36
+#define SWS_FIRST 40
+#define SWS_CLOSE 44
+#define SWS_DATA 48
+#define SWS_AFTER 64
+#define SWS_MATCH 76
+#define SWS_WINDOW_BYTES 88
+
+#define SWS_LEAD_END 120
+#define SWS_BEFORE_LEAD 72
+#define SWS_MATCH_AGE 384
+#define SWS_CACHED_LEAD 0x80000000u
+
+#endif
