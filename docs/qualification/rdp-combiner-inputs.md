@@ -67,8 +67,26 @@ was added. The key-fixup reference pin is documented with the construction.
 Durable archive `rdp-combiner-inputs-8996262dac5d` retains both frozen images,
 all selected cold images and packets, numeric decodes, complete USB
 transcripts, regular timing receipts, reference provenance, source
-archive/bundle, host/build logs and verified SHA-256 manifest. Full cold
-Default, warm ALL and USB README screenshots remain the merge worker's
-required rebased landing gate.
+archive/bundle, host/build logs and verified SHA-256 manifest.
+
+## Full-suite landing and screenshots
+
+The landing ROM built from `cdb47bf38943b22963a6e0767046af5415dc73f5`
+on `6961d83a52a9c11945221379ce8fe1a5d5843d0c` with pinned RDK
+`db6698d2dcf744353053bdfde152761b6e0e3275` and no build-time exclusions.
+Its SHA-256 is `09fbfaed6a68e6341adb6dacf3bf50316d53dbf20bf5531a5e5650bfbcfa37e4`.
+On the original TAS-Mini console, cold Default and same-boot warm ALL
+each finished 1,577 rows with 258 expected skips and zero failures.
+New rows 2640–2649 passed both runs. The per-ID comparison found no
+regressions, including #2443 and the earlier RDP texture and combiner
+rows. RDP rows 2482 and 2486 matched their reported phase.
+
+The summary and multicolor results pages 28–41 came from warm batch 2.
+The timing detail shows test 24 in batch 3 from the same boot and lease.
+Every native 320×240 image and its nearest-neighbor 640×480 replacement
+decoded to results matching its USB generation. The scaled images were
+visually inspected and replace the three tracked screenshots.
+The validation archive under the landing ROM digest retains both full
+reports, the exact ROM, all original images and their verification data.
 
 [Construction, packet contract and references](../rdp-combiner-inputs.md)
