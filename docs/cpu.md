@@ -1240,6 +1240,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 vif-spacing.z64 2469 2
 python3 -B tools/check_vi_posted_ifetch.py --json mailbox.bin
 ```
 
+### VIF1 taken branch to a demand refill
+
+`RUN 2469 3` compares sequential fetch and a taken non-linking branch
+to the same 32-byte line at `0x801a62a0`. Both paths have the same
+number of instruction slots between the opening triplet and the
+successor. The branch at `0x801a6498` skips a resident fallthrough
+line. The sequential path places the last store at the same issue
+distance from the target as the branch's delay slot, the slot before
+the branch, or one slot earlier. Each path has its own NOP controls.
+The worker installs and warms the complete image, invalidates either
+the target or a dummy line, then checks the branch, fallthrough and
+target cache tags. The final phase gate, stores and stamps use only
+registers through the ordered VI_CONTROL read at `0x801a62bc`.
+[VR4300 User's Manual §4.2, branch delay](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=94) ·
+[§4.6.3, instruction cache busy](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=108) ·
+[§11.3.3, I-cache refill](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=282)
+
+The one-store train writes WIDTH. The four-store train adds three
+fixed earlier writes to ORIGIN, X_SCALE and Y_SCALE. Their initial
+and final readbacks witness each store. VI crosses an empty field
+before the fixture stops scanout. H_START stays closed, V_START
+stays empty, and normal RI refresh stays enabled. Both paths use
+the same programmed VI state and overlapping openings at the
+requested issue phase. [VI register map](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm)
+
+The packet keeps the predecessor Count
+stamp, first successor stamp, ordered read and total. The decoder
+pairs each hot/cold train with the NOP arms of the same path and
+also reports the difference between the two NOP-relative effects.
+The ROM checks the absolute timing windows, each signed
+NOP-relative effect and the equality of those effects across paths
+with a shared opening aperture.
+
+The six-phase scope uses both visit orders. Compact Default #2528
+checks the same schedules at phases 0 and 3 in both orders. The
+original VIF1 schedules are available through #2469 parameters
+zero through two.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vif-redirect.z64 2469 3
+python3 -B tools/check_vi_posted_ifetch.py --json mailbox.bin
+```
+
+[Original-console qualification](qualification/timing-state.md#vif1-taken-branch-parameter-3)
+
 ### Posted-store widths to scratch memory
 
 **#2470 PSW1** issues aligned SB, SH, SW or SD from an installed and
