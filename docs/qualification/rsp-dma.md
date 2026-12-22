@@ -4631,3 +4631,59 @@ scored ROMs seed and verify both payloads and both guard ranges.
 | --- | --- |
 | Train | `ec231f247e3d7a3f4304c5042d7d2c7c92e359d4eedb0a63576a5f7daeee9485` |
 | First completion read | `860b0945f472256d652348bbba444a0372f1207a3d4a8408f9855f7fe05c1aff` |
+
+## LRP1 fixed-width skip matrix
+
+Two ROM-direct NTSC SummerCart64 Expansion Pak boots passed all 84
+visits each. Parameters 3 and 4 reverse the initial geometry order.
+Both use 4,096-byte rows, a fixed RDRAM source of `0x400000` and
+DMEM offset `0x3f0`. Each geometry has two visits per observer.
+The legacy parameter 1 scope passed all 96 visits, the compact
+Default row passed in 115.664 ms, and the warm #1108, #2536, #1108
+sequence passed.
+
+| Skip (bytes) | Regular BUSY minus packed, 64 rows (Count) | Regular BUSY minus packed, 256 rows (Count) |
+| ---: | ---: | ---: |
+| 8 | +305…+400 | +1,363…+1,455 |
+| 128 | −14…+79 | +18…+112 |
+| 2,048 | −47…+47 | −46…+47 |
+| 3,968 | +179…+271 | +850…+943 |
+| 4,080 | +498…+590 | +2,225…+2,320 |
+| 4,088 | +529…+655 | +2,353…+2,447 |
+
+Every paired contrast uses intersecting RI-relative offer apertures.
+Skips 128 and 3,968 both keep 128-byte row alignment. Moving from
+128 to 3,968 adds 147–238 Count at 64 rows and 784–878 at 256
+rows. Skips 8 and 4,088 traverse the same alignment cycle in
+opposite directions. Moving from 8 to 4,088 adds 176–303 Count at
+64 rows and 944–1,038 at 256 rows. Under the row-restart parcel
+model, these two comparisons each hold the number of page clips
+constant while increasing page changes. The counts describe the
+address stream and leave individual bus grants unresolved.
+
+The 256-row skip-4,088 holdout again brackets regular BUSY clear
+at 122,657–122,705 Count and has eight bytes left at the last
+active cursor. Its 96-Count BUSY observer gives 122,595–122,704
+Count. For skip 4,080 at 64 rows, the regular cursor schedule
+leaves 144 bytes at the last active sample in both boots. The
+second visit shifts the schedule by 16 Count and leaves 16 bytes.
+At 256 rows both unshifted visits leave 16 bytes. The shifted
+visits leave 144 and 16 bytes with overlapping completion brackets.
+The exact last-active distance for skip 4,080 is diagnostic.
+
+Rebuilds of the ares `a5fe1279` and Mupen `c874935d` trials
+reproduced all six archived skip-4,088 observation brackets and
+cursor distances. Both complete all 84 new visits with the
+expected payload and terminal state. Both miss timing. At 256
+rows their regular BUSY brackets lead the original console by
+176–302 Count at skip 4,088 and by 207–302 Count at skip zero.
+The lead persists in the packed, aligned arm. The rebuilt ares
+executables have different hashes from the archived build.
+
+The scored scope ROM hashes are
+`6fdc48d5918ec599ecc6d94a054e744f1fe98a196cdba510254468970e6abc3c`
+and `370537430458c3bb6d9b83c52a0fdddfd8990e76810e87e0d7d68ffc759bc282`,
+built with libdragon `e356bf3f56f7` and an empty exclusion list.
+The first hash identifies the archive under `Accu64Validation/runs/`.
+The addressed request SHA-256 is
+`11ff7662571197b129733f4be0fd327be609437fc0cb63c67c6d65c80a3e94c6`.
