@@ -102,7 +102,7 @@ intervals per case in each visit.
 | 1640 | LL sign extension, SC status, LLAddr and guarded word writes. |
 | 1641 | SC/SCD to a different physical cache line from LL/LLD, with LLAddr still identifying the linked-load line. |
 | 1642 | Full-width LLD/SCD data, conditional-store status and untouched neighboring doublewords. |
-| 1643 | ERET clearing the reservation for both widths while retaining LLAddr. Failed stores must leave all backing words unchanged. |
+| 1643 | ERET clearing the reservation for both widths while retaining LLAddr. Failed stores must leave all backing words unchanged. On NTSC, SCF1 also scores failed word SC timing and D-cache residency. |
 | 1644 | Two conditional stores from one linked load, with and without an intervening exception or ERET. |
 
 Each arm of 1640–1643 starts with a fresh linked load. The store data
@@ -143,6 +143,32 @@ In a SEM1 failure, the arm is `10 × doubleword + 5 × different_line + path`.
 Fields 0–4 identify the first and second store results, LLAddr, EXL and
 unexpected traps. Fields 5–6 report BREAK Cause and EPC. Fields 16–47
 identify backing doublewords in address order.
+
+### Failed SC timing and allocation
+
+SCF1 clears LLbit with ERET after linking the same aligned KSEG0 word in
+every arm. It then keeps the line clean and valid or invalidates it. The
+measurement image is prewarmed in I-cache. After the rising RI bank
+sample, an uncached load primes a different word in the target's 2 KiB
+page. The sampler uses registers through the last Count stamp, with VI
+stopped after crossing an empty field.
+
+The failed SC and register sham occupy the same instruction slot. Count
+samples bracket the slot and the first use of the result to form a load
+address. Separate visits execute a dependent LW at a fixed PC. A normal
+cached SW followed by that LW supplies a positive allocation control.
+Post-timing tag reads, LLAddr, the loaded value and uncached guards
+distinguish the store result from a cache side effect. The ROM scores both
+the five-cycle SC consumption bracket and the residency witnesses. It
+records the absolute cold refill time for analysis.
+
+The Default profile covers Count phases 0 and 3 in reciprocal order.
+`RUN 1643 1` and `RUN 1643 2` cover all six phases with opposite starting
+orders. `RAW 1643` exports SCF1 on NTSC after the original ERET controls
+pass. Use `python3 -B tools/check_llsc_failure.py capture.bin --check` to
+decode the packet and pair the signed timing differences.
+[VR4300 User's Manual, SC, pp. 487–488](https://hack64.net/docs/VR43XX.pdf#page=488) ·
+[Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 ## Cache tag operations
 
