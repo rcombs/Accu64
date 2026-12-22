@@ -558,13 +558,19 @@ isolated cost, and 32 groups measure the repeated stream.
 The operation order reverses on the second visit.
 
 The test inherits ordinary AUTO and writes no RI registers.
-It blanks scanout before staging either issuer and reuses
-the SAM1 rising RI BANK launcher. The one-instruction gap
-uses a 380-Count lead from the closing RI sample. The zero-
-and four-instruction gaps use 384 Count. All six arms of each
-group share the same lead. Each arm keeps its actual edge and
-Count opening. The bounded fallback records a
-missing edge in models with a static bank bit.
+It blanks scanout before staging either issuer. The shared SAM1
+rising RI BANK launcher uses a 381-Count lead for the isolated
+one-instruction gap and 384 Count for the zero- and four-instruction
+gaps. The 32-round groups with a one-instruction gap bracket
+nine BANK changes. They count skipped horizontal opportunities
+when projecting the brackets onto the launch opportunity.
+All six arms in each group use a 382-Count lead from the
+center of the intersected bracket. Each visit primes the copied
+launch path, which compensates for the final Count poll's
+CPU-clock lateness.
+The packet retains the observed BANK brackets and Count openings.
+The bounded fallback records a missing edge in models with a
+static bank bit.
 
 The raw packet retains the closing loop Count, a separate
 post-SYNC Count, and the Count after a same-address uncached

@@ -16,6 +16,7 @@ except ImportError:
 HEADER = struct.Struct(">4s7I")
 STATE = struct.Struct(">19I")
 ROW = struct.Struct(">19I")
+EDGE = struct.Struct(">3I")
 STATE_FIELDS = ("vi_control", "vi_h", "vi_v", "sp_status", "sp_pc", "sp_full", "sp_busy",
                 "dp_status", "dp_current", "ai_status", "ai_len", "pi_status", "si_status",
                 "ri_mode", "ri_config", "ri_select", "ri_refresh", "mi_irq", "mi_mask")
@@ -26,6 +27,7 @@ GAPS = (0, 1, 4)
 ARMS = ("sham", "load", "store", "pair", "stores", "quartet")
 VISITS = 2
 GROUPS = VISITS * len(ISSUERS) * len(ROUNDS) * len(PEERS) * len(GAPS)
+TRACE_COUNT = 9
 
 
 def count_delta(later, earlier):
@@ -47,12 +49,17 @@ def decode(raw):
         if mailbox["status"] or mailbox["raw_magic"] != "SRT1":
             raise ValueError("expected an SRT1 scope mailbox")
     start = HEADER.size + 2 * STATE.size
-    if len(raw) != start + GROUPS * len(ARMS) * ROW.size:
+    rows_end = start + GROUPS * len(ARMS) * ROW.size
+    if len(raw) < rows_end:
         raise ValueError("invalid SRT1 packet size")
     magic, version, stride, completed, flags, data, dmem, imem = HEADER.unpack_from(raw)
-    if (magic, version, stride) != (b"SRT1", 1, ROW.size) or completed > GROUPS * len(ARMS):
+    if magic != b"SRT1" or version not in (1, 2, 3) or stride != ROW.size or completed > GROUPS * len(ARMS):
         raise ValueError("invalid SRT1 header")
-    records = iter(ROW.iter_unpack(raw[start:]))
+    traced_groups = (0, 1, len(ISSUERS) * len(PEERS))[version - 1]
+    trailer = VISITS * traced_groups * len(ARMS) * TRACE_COUNT * EDGE.size
+    if len(raw) != rows_end + trailer:
+        raise ValueError("invalid SRT1 packet size")
+    records = ROW.iter_unpack(raw[start:rows_end])
     groups = []
     for visit, issuer, rounds, peer, gap in product(range(VISITS), ISSUERS, ROUNDS, PEERS, GAPS):
         arms = {}
@@ -76,8 +83,19 @@ def decode(raw):
                                         for window in ("loop", "through_sync", "ordered")}))
     before, after = (dict(zip(STATE_FIELDS, STATE.unpack_from(raw, i), strict=True))
                      for i in (HEADER.size, HEADER.size + STATE.size))
-    return dict(scope="SRT1", mailbox=mailbox, completed=completed, flags=flags, data=data,
-                code=[dmem, imem], before=before, after=after, groups=groups)
+    packet = dict(scope="SRT1", mailbox=mailbox, completed=completed, flags=flags, data=data,
+                  code=[dmem, imem], before=before, after=after, groups=groups)
+    if traced_groups:
+        witnesses = EDGE.iter_unpack(raw[rows_end:])
+        trace = [
+            [{arm: [next(witnesses) for _ in range(TRACE_COUNT)] for arm in ARMS}
+             for _ in range(traced_groups)]
+            for _ in range(VISITS)
+        ]
+        if version == 3:
+            packet["refined_edge_trace"] = trace
+        packet["peer_edge_trace"] = [visit[1 if version == 3 else 0] for visit in trace]
+    return packet
 
 
 def main():

@@ -12,6 +12,7 @@ enum {
     SRT_ID = 2503, MAGIC = 0x53525431, /* SRT1 */
     VISITS = 2, ISSUERS = 2, LENGTHS = 2, PEERS = 2, GAPS = 3, ARMS = 6, WORDS = 5,
     CODE_WORDS = SRT_CODE_BYTES / 4, LEAD = 384, ONE_GAP_LEAD = 381,
+    TRAIN_ONE_GAP_LEAD = 382,
     RI_ENABLE = 0x20000, RI_BANK = 0x10000,
     BAD_SETUP = 1, BAD_STATE = 2, BAD_CODE = 4, BAD_VALUE = 8, BAD_EDGE = 16, BAD_TIMING = 32,
 };
@@ -31,10 +32,16 @@ static volatile const uint32_t *const mi = (void *)0xa4300000u, *const pi = (voi
 static volatile const uint32_t *const si = (void *)0xa4800018u;
 extern const uint32_t srt_body[CODE_WORDS], srt_templates[];
 extern const uint32_t accu_sp_mix_gate_launch[];
+extern const uint32_t srt_phase_launch[];
 
 struct sample { uint32_t open, close, synced, drained, last, mismatch, moved, drain_word; };
 struct plan { uint32_t rounds, expected; struct sample sample; };
 struct edge { uint32_t lead, lo, hi, bank; };
+struct edge_witness { uint32_t lo, hi, bank; };
+struct launch_state {
+    struct edge edge;
+    struct edge_witness trace[SRT_TRACE_COUNT];
+};
 struct state {
     uint32_t vi_control, vi_h, vi_v, sp_status, sp_pc, sp_full, sp_busy, dp_status, dp_current,
              ai_status, ai_len, pi_status, si_status, ri_mode, ri_config, ri_select, ri_refresh,
@@ -49,10 +56,11 @@ struct packet {
     uint32_t magic, version, stride, complete, flags, data, code[ISSUERS];
     struct state before, after;
     struct row rows[VISITS][ISSUERS][LENGTHS][PEERS][GAPS][ARMS];
+    struct edge_witness trace[VISITS][ISSUERS][PEERS][ARMS][SRT_TRACE_COUNT];
 };
 struct recovery {
     uint32_t code[ISSUERS][CODE_WORDS], plan[sizeof(struct plan) / 4],
-             edge[sizeof(struct edge) / 4], data[WORDS];
+             edge[sizeof(struct launch_state) / 4], data[WORDS];
 };
 
 enum {
@@ -65,9 +73,14 @@ ACCU_SCRATCH_BEFORE(srt_saved, srt_data);
 ACCU_SCRATCH_BEFORE(srt_data, probe_packet);
 _Static_assert(offsetof(struct plan, sample) == SRT_OPEN &&
                offsetof(struct plan, sample.drain_word) == SRT_DRAIN_WORD &&
-               sizeof(struct plan) <= SRT_EDGE - SRT_PLAN && SRT_EDGE + sizeof(struct edge) <= SRT_DMEM &&
+               sizeof(struct plan) <= SRT_EDGE - SRT_PLAN && SRT_EDGE + sizeof(struct launch_state) <= SRT_DMEM &&
                offsetof(struct edge, lo) == MIX_GATE_EDGE_LO && offsetof(struct edge, hi) == MIX_GATE_EDGE_HI &&
                offsetof(struct edge, bank) == MIX_GATE_BANK &&
+               offsetof(struct edge, lo) == SRT_EDGE_LO && offsetof(struct edge, hi) == SRT_EDGE_HI &&
+               offsetof(struct edge, bank) == SRT_EDGE_BANK &&
+               offsetof(struct launch_state, trace) == SRT_EDGE_TRACE && sizeof(struct edge_witness) == 12 &&
+               SRT_PHASE_LAUNCH == MIX_GATE_LAUNCH + MIX_GATE_LAUNCH_BYTES &&
+               MIX_GATE_LAUNCH_BYTES + SRT_PHASE_LAUNCH_BYTES <= ACCU_semantic_code_BYTES &&
                (SRT_DATA & 0x1fffffffu) + 16 <= 0x400000u &&
                SRT_DATA % 8 == 0 && SRT_DATA % 0x800 >= 4 && SRT_DATA % 0x800 + 16 <= 0x800 &&
                offsetof(struct packet, rows) == 184 && sizeof(struct row) == 76 &&
@@ -77,6 +90,7 @@ _Static_assert(offsetof(struct plan, sample) == SRT_OPEN &&
 #define SAVED ((struct recovery *)ACCU_SCRATCH(srt_saved))
 static volatile struct plan *const local = (void *)SRT_PLAN;
 static volatile struct edge *const launch_edge = (void *)SRT_EDGE;
+static volatile struct launch_state *const launch_state = (void *)SRT_EDGE;
 
 static inline void fence(void) { __asm__ volatile("sync" ::: "memory"); }
 
@@ -141,10 +155,13 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
     local->rounds = rounds;
     local->expected = expected;
     local->sample.moved = 0;
-    /* The one-gap train reaches a different refresh crossing. Its earlier
-       opening keeps the quartet inside its window while the other gaps
-       keep their qualified lead. Use the same lead for all six controls. */
-    launch_edge->lead = gap == 1 ? ONE_GAP_LEAD : LEAD;
+    const bool use_refined_edge = rounds == 32 && gap == 1;
+    if (gap != 1)
+        launch_edge->lead = LEAD;
+    else if (use_refined_edge)
+        launch_edge->lead = TRAIN_ONE_GAP_LEAD;
+    else
+        launch_edge->lead = ONE_GAP_LEAD;
     launch_edge->bank = 0;
     launch_edge->lo = 0;
     launch_edge->hi = 0;
@@ -154,7 +171,8 @@ static void run_row(volatile struct row *r, unsigned issuer, unsigned rounds, bo
         r->flags |= BAD_VALUE;
 
     typedef void (*launcher)(volatile struct plan *, unsigned, uintptr_t, volatile struct edge *);
-    ((launcher)MIX_GATE_LAUNCH)(local, 0, entries[issuer], launch_edge);
+    const uintptr_t launch = use_refined_edge ? SRT_PHASE_LAUNCH : MIX_GATE_LAUNCH;
+    ((launcher)launch)(local, 0, entries[issuer], launch_edge);
     if (!(launch_edge->bank & RI_BANK)) {
         /* Static BANK models can still exercise the functional arms. */
         r->unmatched_edge = 1;
@@ -281,7 +299,7 @@ static void test(struct accu_result *result)
     volatile struct packet *const p = REPORT;
     memset((void *)p, 0, sizeof *p);
     p->magic = MAGIC;
-    p->version = 1;
+    p->version = 3;
     p->stride = sizeof(struct row);
     p->data = SRT_DATA;
     p->code[0] = SRT_DMEM;
@@ -314,6 +332,7 @@ static void test(struct accu_result *result)
         return;
     }
     accu_install_code((void *)MIX_GATE_LAUNCH, accu_sp_mix_gate_launch, MIX_GATE_LAUNCH_BYTES);
+    accu_install_code((void *)SRT_PHASE_LAUNCH, srt_phase_launch, SRT_PHASE_LAUNCH_BYTES);
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned issuer = 0; issuer < ISSUERS; ++issuer)
             for (unsigned length = 0; length < LENGTHS; ++length)
@@ -322,7 +341,23 @@ static void test(struct accu_result *result)
                         for (unsigned i = 0; i < ARMS; ++i) {
                             const unsigned arm = visit ? ARMS - 1 - i : i;
                             volatile struct row *const r = &p->rows[visit][issuer][length][peer][gap][arm];
+                            const bool refined = length == 1 && gap == 1;
+                            if (refined && !i) {
+                                /* Exercise the complete copied dispatch before
+                                   scoring its first opening. */
+                                struct row warm = {0};
+                                run_row(&warm, issuer, lengths[length], peer, gaps[gap], SHAM);
+                                p->flags |= warm.flags;
+                                if (warm.unmatched_edge)
+                                    p->flags |= BAD_EDGE;
+                            }
                             run_row(r, issuer, lengths[length], peer, gaps[gap], arm);
+                            if (refined)
+                                for (unsigned edge = 0; edge < SRT_TRACE_COUNT; ++edge)
+                                    p->trace[visit][issuer][peer][arm][edge] = (struct edge_witness){
+                                        launch_state->trace[edge].lo, launch_state->trace[edge].hi,
+                                        launch_state->trace[edge].bank
+                                    };
                             p->flags |= r->flags;
                             ++p->complete;
                         }
