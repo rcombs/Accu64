@@ -161,7 +161,8 @@ def decode(raw):
         else:
             arms = [(bank, reg, delay, phase) for bank in (0, 1) for reg in range(3)
                     for delay in (0, 6, 64, 384, 896, 1024, 1088) for phase in (0, 2, 4)]
-        expected = [(order, *a) for order in (0, 1) for a in (reversed(arms) if order else arms)]
+        orders = (0,) if test_id == COMPACT_ID else (0, 1)
+        expected = [(order, *a) for order in orders for a in (reversed(arms) if order else arms)]
         actual = [(r["order"], ("DMEM", "IMEM").index(r["destination"]), REGISTERS.index(r["reg"]),
                    r["delay"], r["phase"]) for r in rows]
         if header["expected"] != len(expected) or actual != expected[:len(actual)]:

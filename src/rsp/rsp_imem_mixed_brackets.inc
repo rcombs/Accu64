@@ -251,7 +251,8 @@ static __attribute__((noinline)) void mixed_brackets(struct accu_result *result,
     struct mbb_packet *const p = MBB_PACKET;
     const bool compact = id == SP_IMEM_MIXED_TIMING_ID;
     const unsigned cases = compact ? MBB_COMPACT_CASES : MBB_CASES;
-    const unsigned count = cases * MBB_ORDERS;
+    const unsigned orders = compact ? 1 : MBB_ORDERS;
+    const unsigned count = cases * orders;
     const size_t long_bytes = compact ? 0 : sizeof(mixed_runs);
     accu_probe_clear_buffers(p, sizeof(*p) + count * sizeof(struct mbb_row) + long_bytes);
     p->magic = MBB_MAGIC;
@@ -286,7 +287,7 @@ static __attribute__((noinline)) void mixed_brackets(struct accu_result *result,
         goto done;
     }
     accu_install_code(MBB_CODE, mbb_sampler, MBB_CODE_BYTES);
-    for (unsigned visit = 0; visit < MBB_ORDERS; ++visit)
+    for (unsigned visit = 0; visit < orders; ++visit)
         for (unsigned i = 0; i < cases; ++i)
             if (!mbb_visit(p, visit, visit ? cases - 1 - i : i, compact))
                 goto done;
