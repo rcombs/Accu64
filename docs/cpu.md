@@ -3127,6 +3127,41 @@ python3 -B tools/check_posted_double_refill.py raw.bin --check
 
 [Original-console qualification](qualification/cpu.md#pdf1-warm-instruction-posting-gap)
 
+#### Victim row before the final cold fetch
+
+#2519 arguments 5 and 6 enter the same first two cold instruction
+lines with zero posts. The first entry is `0x801a0418`, the cached
+SW is `0x801a041c`, and the follower jumps directly to the selected
+final line. The two final lines occupy `0x220800` and `0x3bc800`.
+They use the same I-cache index and 2 KiB page offset. Only the
+former is in the victim's 1 MiB region. The incoming stack word
+and victim stay at `0x1a2980` and `0x222980`.
+
+After capturing the rising BANK bracket, the worker always reads
+the same incoming and separate-region primers. It then reads
+`0x222900` in the victim's page, reads `0x221900` in another
+page of that region, or writes a distinctive word to `0x221900`.
+The write arm verifies that word and its surrounding guards. The
+three arms preserve the cached victim and establish different
+last accesses in the victim region. Both directions of the sweep
+use the same six opening phases, two BANK ages, and stopped VI.
+The three cache states each have a hot final line and a cold one.
+
+Argument 7 adds the first-age crossover with zero or six extra
+ALU instructions in the follower. The final redirect and its
+delay-slot Count tap stay within the same already fetched line.
+The phase gate and final target PCs remain the same. Default uses
+the zero-extra-slot crossover at the early age with two opening
+phases and reciprocal order. [VR4300 User's Manual §§11.3.2–11.3.3
+and §11.5.1](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 victim-turn.z64 2519 5
+python3 -B tools/check_posted_double_refill.py victim-turn.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#pdf1-victim-row-and-final-fetch)
+
 ## COP1 signed-zero store use
 
 Default runs ZSU1 as part of **MUL.S independent-NOP x2** (#775) on NTSC
