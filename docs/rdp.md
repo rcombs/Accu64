@@ -6992,6 +6992,12 @@ second yielded SP before dispatch and resumes graphics after audio
 completes, at +40,500 Count. The short arm expects final graphics SP
 before the request and still dispatches the second audio task.
 
+For each audio release, the CPU sets SP_PC while the processor is
+halted. The deadline loop, SP_STATUS write, and closing CP0 Count
+sample fit in one instruction-cache line. The release bracket begins
+at the Count sample that reaches the deadline and ends after the
+ordered SP_STATUS write.
+
 The result scores both audio releases within 256 Count of their
 scheduled times, the graphics halt or yield state at the request,
 and the signed interval from raw final graphics SP to second audio
