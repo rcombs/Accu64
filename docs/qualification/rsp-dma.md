@@ -4358,3 +4358,80 @@ The two scored ROMs, raw packets, guest build, and signed comparisons
 are in `Accu64Validation/runs/d331b3695520d8ec01a51f67f8903bce00afaf2cd67d4172864511fb948e96fb/`.
 The addressed request SHA-256 is
 `4f2438f59bb029d7f0c967f329d9d62b7b002a732427209fc1008fec463cc3ce`.
+
+## SCU1 source cursor and refresh
+
+[Fixture](../rsp.md#source-cursor-and-final-word-publication) ·
+[Decoder](../../tools/check_sp_row_cursor.py)
+
+Two independent TAS-Mini cold boots per scope passed #2535 on the
+NTSC N64 with an Expansion Pak, SummerCart64 ROM-direct boot, the
+seeded EEPROM and neutral receiver. The cursor, terminal and refresh
+scopes retained 1,128, 2,208 and 2,178 visits per boot respectively.
+The Default row matched at 44 Count within 42–52. USB dispatch to
+test end took 53.303 ms cold and 47.761 ms warm.
+
+| Quiet measurement | Packed rows | Rows on different pages |
+| --- | ---: | ---: |
+| Cause-only BREAK bracket, Count | 43–51 | 48–55 |
+| First tap cut returning the final cursor, CPU clocks of added padding | 32–34 | 32–34 |
+| Final-word read width at cut 24, Count | 29–30 | 33–34 |
+| First tap cut with BUSY clear after admission, CPU clocks of added padding | 52–54 | 60 |
+
+The 8- and 16-byte quiet arms both showed this pattern. The cursor
+read took 12–15 Count over its dense sweep. At cut 12 it returned the
+start of the active descriptor, followed by the start of the second
+row and then the final address. The first admission cut also exposed
+a brief BUSY+FULL state in some phases. The terminal state always
+cleared both bits. The last-word read could wait for DMEM, even at an
+opening where the word was unavailable. Its closing stamp bounds
+when the word was visible to that read.
+
+The 8-byte refresh scope compared BANK ages 2,860 and 2,892, then
+confirmed return to the quiet behavior at age 2,952. These are
+programmed ages before the common launch path. At age 2,892 the
+Cause-only bracket was 84–91 Count packed and 80–96 Count on different
+pages. The no-offer reference remained 21–28 Count. At matched cut
+24 the local read grew from 30 to 68–70 Count packed and from 33–34
+to 68–70 Count on different pages. At cut 44 the CPU reached the
+cursor read at 24–25 Count after release. The control reported the
+final cursor, and the delayed visit reported the source or next-row
+address. The longer refresh sweep first saw the final cursor at cuts
+104–120, with BUSY still set in the separate matched status visits.
+The first sampled clear BUSY cut was 136–160.
+
+The page turn extended completion without a measured shift in the
+final cursor cut. Refresh shifted the cursor itself while the
+no-offer reference stayed fixed. The measurements constrain the
+cursor to advance before BUSY drops and to respond to delayed
+memory service. The CPU access brackets leave command acceptance
+and RAM admission unresolved at subcycle resolution. The mixed
+refresh ages retain the observed transitions without scoring the
+choice of branch at the boundary.
+
+The three pinned Mupen variants and Ares `aret` match the quiet
+Cause-only bands but miss some cursor plateaus in the final scope.
+The 8-byte final-cursor cut is 36–38 for Mupen `mcmd` and
+`mgrant` in both layouts. The local-delivery trial `mret` first
+shows it at 40–42 packed and 48–50 with a page turn. Ares `aret`
+first shows it at 34 packed and 42 with a page turn. The rebuilt
+Mupen components match the archived binary hashes. The Ares final
+run used the same source tree with a different executable hash.
+The earlier scout used the exact archived Ares executable as well.
+
+At refresh age 2,892, Ares preserved a pre-final packed cursor at
+cut 44 and stretched the packed final-word read to 67 Count.
+The three Mupen variants returned the packed final cursor at that
+cut with four BUSY polls in the cursor arm, even though their
+Cause-only and local-word arms showed a refresh delay. The native
+cursor and local-word arms exercised different collision outcomes.
+
+The unchanged #2534 parameter 1 passed on its independently archived
+ROM. The unchanged #1108 Default case passed before and after #2535
+on the candidate. The candidate never depends on the #2534 branch.
+
+| Scope | ROM SHA-256 |
+| --- | --- |
+| Cursor | `4416f625680d14bb3f9101769c3ed47741643ce3cb20dbb33641f757c676c63c` |
+| Final word and BUSY | `35a092840f0c7522bb0bf0330edbdb30fc590689ec924256d1c3dc2c3657d3e3` |
+| Refresh | `517c4252f8defbd140ce606be5f5a1561d6557c4039022af75edfbd94b2affac` |
