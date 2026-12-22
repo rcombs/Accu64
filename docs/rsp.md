@@ -4069,6 +4069,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 swb1.z64 2494 1
 python3 -B tools/check_sp_word_bank_service.py raw.bin --json service.json
 ```
 
+## SPD1 in-page SP visibility across refresh
+
+ID 2541 compares an aligned 256-byte read with its 128-byte prefix
+on an NTSC console with an Expansion Pak. Both transfers use RDRAM
+`0x400100`, DMEM `0x380`, and the same drained eight-byte
+primer from `0x400080`. The SBE1 CPU image warms before sampling
+RI BANK and launching at a projected offset. VI crosses an empty
+field before it stops. Automatic refresh remains enabled. After
+release the CPU polls only Count and Cause until the quiet tail.
+RI sampling resumes after SP halts and DMA is idle.
+[VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The RSP offer stays at `0x44c`. Separate visits substitute a
+single load of byte 120, 128 or 248, or a read of DMA_BUSY,
+into the following NOP runway. The prefix visits sample byte 120
+and DMA_BUSY. The first post-offer instruction is slot zero. Every
+visit publishes its one sample at the same final store and BREAK.
+The ROM checks the full destination, untouched bytes after the
+prefix, both outer guards, the terminal addresses and the interrupt.
+The packet keeps the first terminal payload of each length and the
+first differing word from any failing visit.
+[RSP Programmer's Guide, table 4-1 and DMA length encoding](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+Default uses far-before and far-after controls in both BANK
+directions. Two more settings place the observed delay between
+the byte-120 and byte-128 taps or before both taps. Its fixed cuts
+check the settled far response and both delayed visibility patterns.
+Parameters 1 and 2 traverse the fine two-Count release sweep in
+opposite orders. The extra visits bisect the visible transition
+in each arm using independent fixed-slot launches. Their brackets
+are diagnostic. The decoder reports byte 128 minus byte 120 for
+visits with intersecting projected phases and subtracts the gap
+in each far control. BANK read uncertainty can cover multiple
+two-Count settings. The visible transition measures publication
+to DMEM and leaves the exact RDRAM grant and refresh start unresolved.
+[Original-console qualification](qualification/rsp-dma.md#spd1-in-page-sp-visibility-across-refresh)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spd1.z64 2541 1
+python3 -B tools/check_sp_refresh_packet_drain.py raw.bin --json visibility.json
+```
+
 ## SBP1 #1508 address staging and BANK publication
 
 ID 2495 uses #1508's original eight-byte address worker with
