@@ -2609,6 +2609,44 @@ trial bitmap still checks DP delivery, terminal state and payload.
 [Raw report format](results.md#text) ·
 [Console qualification](qualification/rsp-dma.md#phase-matched-maximal-dmem-dma-and-rdram-placement)
 
+### SWS1 CPU word service at the first #1036 checkpoint
+
+Parameters 1 and 2 of #1036 run the same active wrapping read
+from physical `0x3f0000` in opposite visit orders. The
+256 × 4,096-byte transfer uses skip 4,088 and wraps through
+DMEM. The RSP owns the request. VI runs with H_START closed
+and release is matched to halfline 192. The original DP list
+is complete and acknowledged before release. RI refresh stays
+enabled. RI witnesses are taken before launch and after SP is
+idle. [RSP Programmer's Guide, DMA length encoding](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+At each of five settings from 4,088 through 4,104 Count,
+the CPU times one or four loads from `0x335840` or
+`0x535840`. Separate visits use the KSEG0 or KSEG1 alias
+for the same load sequence. The code is copied to fixed
+scratch and warms its full instruction path and the CPU buffer
+before the beam gate. The rotating uncached lead-in is shared
+by all four matched visits. A fifth visit uses cached loads
+for that lead-in and executes the same final cached word load.
+[VR4300 User's Manual, §§3.2 and 6.3.3](https://hack64.net/docs/VR43XX.pdf)
+
+The assembly keeps the first return, full interval and returned
+words in registers until after the observations. A single
+SP_DRAM_ADDR read brackets each side of the timed loads, and
+another at a common Count age compares progress independently
+of how long the loads took. The ROM scores CPU timings and the
+progress difference between the two lead-ins at intersecting
+release-relative cursor apertures. Every visit checks terminal
+SP and DP state, the final DMEM row, and the CPU buffer guards.
+The zero-parameter #1036 run retains the original placement
+matrix and its existing checks.
+[Scope qualification](qualification/rsp-dma.md#sws1-cpu-word-service-at-the-4-mib-crossing)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sws1.z64 1036 1
+python3 -B tools/check_sp_word_service.py raw.bin --json service.json
+```
+
 ### Sustained wrapping DMEM DMA under CPU and VI load
 
 ID 1500 follows #1035's Count-based
