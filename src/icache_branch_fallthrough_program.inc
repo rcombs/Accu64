@@ -28,6 +28,7 @@ bft_image:
     sw      $t3,BFT_SAVED_TAG($a2)
     sw      $t4,BFT_SAVED_TAG+4($a2)
     lw      $s1,BFT_INPUT($a2)
+    lw      $v0,BFT_ORIGIN($a2)
     li      $s2,BFT_TARGET
     lui     $s0,(BFT_CODE >> 16)
     ori     $s0,$s0,%lo(BFT_CODE+(bft_close-bft_image))
@@ -84,7 +85,7 @@ bft_image:
     sltiu   $t6,$t6,IVP_AGE
     bnez    $t6,4b
      mfc0   $t6,$9
-    accu_count_phase_jump
+    accu_count_phase_jump $v0
 
     .balign 32
 .Lbft_pad:

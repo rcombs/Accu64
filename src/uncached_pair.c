@@ -1,4 +1,5 @@
 #include "count_phase.h"
+#include "fault.h"
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 #include "refresh.h"
@@ -40,6 +41,7 @@ extern const uint32_t ucp_first_observed[], ucp_indirect[], ucp_pad_end[];
 #define LIVE (*(struct trace *)(uintptr_t)UCP_LIVE)
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct trace) == UCP_TRACE_SIZE && offsetof(struct trace, open) == UCP_OPEN &&
+               offsetof(struct trace, open) == UCP_ORIGIN &&
                offsetof(struct trace, stamps) == UCP_STAMPS && offsetof(struct trace, done) == UCP_DONE &&
                sizeof(struct row) == 120 && offsetof(struct packet, rows) == 88 &&
                sizeof(struct packet) <= ACCU_probe_packet_BYTES, "UCP1 packet ABI");
@@ -91,7 +93,7 @@ static void capture(struct accu_result *result)
    the second return is inferred only through the first-only control. */
 static unsigned phase(uint32_t stamp, unsigned half, uint32_t origin)
 {
-    return accu_count_phase_unwrap(2 * (stamp % 3) + half, stamp, origin) % 6;
+    return 2 * ((stamp - origin) % 3) + half;
 }
 
 static bool measurements(struct row *r, uint32_t origin)
@@ -119,9 +121,7 @@ static bool measurements(struct row *r, uint32_t origin)
     if (cost <= scaffold)
         return false;
     r->setup = cost - scaffold;
-    /* The gate deals in the raw Count residue. Keep the corrected one
-       separately for the capture if a free-running Count lap occurs. */
-    return (2 * (t->open[2] % 3) + before - 1) % 6 == r->wanted;
+    return r->opening == r->wanted;
 }
 
 static unsigned check(struct row *r, uint32_t origin)
@@ -171,7 +171,8 @@ static bool measure(struct accu_result *result, struct row *r,
     *uncached(UCP_VICTIM + 4) = backing(UCP_VICTIM + 4);
     __asm__ volatile("sync" ::: "memory");
 
-    LIVE = (struct trace){.second = r->prime == SAME_PAGE ? UCP_SAME : UCP_OTHER};
+    LIVE = (struct trace){.second = r->prime == SAME_PAGE ? UCP_SAME : UCP_OTHER,
+                          .open = {PACKET.origin}};
     if (!accu_refresh_quiet_pause(result))
         return false;
     typedef void (*runner)(struct trace *, unsigned, uintptr_t, unsigned);
@@ -184,40 +185,26 @@ static bool measure(struct accu_result *result, struct row *r,
     return resumed;
 }
 
-static const struct row *at(const struct packet *p, unsigned base, unsigned cells,
-                           unsigned cell)
-{
-    return &p->rows[base + (p->rows[base].visit ? cells - 1 - cell : cell)];
-}
-
-static void score(struct accu_result *result, const struct packet *p, unsigned cells)
+static void score(struct accu_result *result, const struct packet *p)
 {
     /* The unchanged isolated controls take 19 hit clocks, or 19 plus
-       the 41-clock original #781 clean refill at its original opening. */
-    static const uint8_t prime_clocks[2][PRIMES][2] = {
-        {{39, 41}, {72, 74}, {80, 82}},
-        {{32, 34}, {65, 67}, {72, 74}},
+       the 41-clock original #781 clean refill at its original opening.
+       The observed primers open at residue zero in either Count half.
+       Varying the gap sweeps the following body's launch phase. */
+    static const uint8_t prime_clocks[2][PRIMES] = {
+        {40, 73, 81}, {33, 66, 73},
     };
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *const r = &p->rows[i];
         const bool hot = r->state == UCP_HIT;
-        const int last = hot ? 19 : r->prime == OTHER_PAGE ? 60 : 53;
-        accu_timing_check(result, r->core, last - (!hot && !r->original), last);
+        const unsigned residue = r->launch % 3;
+        const unsigned cold = r->original ? 60 : r->prime == OTHER_PAGE ? 59 + (residue != 1) :
+                                                                                        52 + (residue == 0);
+        const unsigned expected = hot ? 19 : cold;
+        accu_timing_check(result, r->core, expected, expected);
         if (!r->original) {
-            const uint8_t *bounds = prime_clocks[hot][r->prime];
-            accu_timing_check(result, r->setup, bounds[0], bounds[1]);
-        }
-    }
-    for (unsigned base = 0; base < p->count; base += cells) {
-        for (unsigned cell = BASELINE; cell < cells; cell += PRIMES) {
-            const struct row *const first = at(p, base, cells, cell + FIRST_ONLY);
-            const struct row *const same = at(p, base, cells, cell + SAME_PAGE);
-            const struct row *const other = at(p, base, cells, cell + OTHER_PAGE);
-            const bool hot = first->state == UCP_HIT;
-            accu_timing_check(result, (int)same->setup - (int)first->setup, 32, 34);
-            accu_timing_check(result, (int)other->setup - (int)same->setup, hot ? 6 : 7, hot ? 8 : 9);
-            accu_timing_check(result, (int)same->core - (int)first->core, hot ? 0 : -1, hot ? 0 : 1);
-            accu_timing_check(result, (int)other->core - (int)same->core, hot ? 0 : 6, hot ? 0 : 8);
+            const unsigned setup = prime_clocks[hot][r->prime];
+            accu_timing_check(result, r->setup, setup, setup);
         }
     }
 }
@@ -239,13 +226,18 @@ static void test(struct accu_result *result)
                                      * CACHE_STATES * PRIMES;
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 2, .argument = argument, .stride = sizeof(struct row),
+        .magic = MAGIC, .version = 3, .argument = argument, .stride = sizeof(struct row),
         .expected = VISITS * PHASES * cells, .first = relocated(ucp_first), .second = relocated(ucp_second),
         .prefix = relocated(ucp_prefix), .count_pc = relocated(ucp_count), .loop = relocated(ucp_loop),
         .load = relocated(ucp_load), .stop = relocated(ucp_stop), .target = UCP_TARGET,
-        .same = UCP_SAME, .other = UCP_OTHER, .victim = UCP_VICTIM, .origin = TICKS_READ(),
+        .same = UCP_SAME, .other = UCP_OTHER, .victim = UCP_VICTIM,
         .ticks = TICKS_READ(), .start_ri = *refresh,
     };
+    if (!accu_guard_rcp_origin(&p->origin)) {
+        p->flags = BAD_SETUP;
+        accu_exact(result, p->flags, 0);
+        return;
+    }
     const size_t bytes = (uintptr_t)ucp_end - (uintptr_t)ucp_image;
     if (accu_refresh_devices_busy() || bytes > 0x800 || !accu_refresh_quiet_begin(result)) {
         p->flags = BAD_SETUP;
@@ -271,7 +263,7 @@ static void test(struct accu_result *result)
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);
     if (!p->flags)
-        score(result, p, cells);
+        score(result, p);
 }
 
 static const struct accu_parameter_range ranges[] = {
@@ -282,7 +274,8 @@ static const struct accu_parameters parameters = {.ranges = ranges, .range_count
 const struct accu_test_meta accu_meta_2520 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_uncached_pair_tests) = {
-    {ID, "cpu.uncached-pair-cache-phase (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
+    {ID, "cpu.uncached-pair-cache-phase (CPU clocks)", test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
      .meta = &accu_meta_2520},
     {0},
 };

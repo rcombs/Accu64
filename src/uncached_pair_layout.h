@@ -18,6 +18,7 @@
 #define UCP_SECOND     0
 #define UCP_PRE_TAG    4
 #define UCP_OPEN       8
+#define UCP_ORIGIN     UCP_OPEN
 #define UCP_STAMPS     20
 #define UCP_VALUES     44
 #define UCP_POST_TAG   52

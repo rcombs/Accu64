@@ -194,6 +194,7 @@ ucp_stop:
 
     /* Use the same VI line alignment and stop in the observed arms.
        Failure jumps to normal restoration before reporting no sample. */
+    lw      $s0,UCP_ORIGIN($a3)
     li      $t9,UCP_CODE
     addiu   $t9,$t9,.Lrestore-ucp_image
     ori     $v1,$zero,3
@@ -201,7 +202,7 @@ ucp_stop:
     move    $a3,$s5
     li      $t9,UCP_CODE
     addiu   $t9,$t9,.Lpad-ucp_image+20
-    accu_count_phase_jump
+    accu_count_phase_jump $s0
 .Lpad:
     .space  20,0
     b       .Lopen

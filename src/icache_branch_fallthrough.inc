@@ -21,7 +21,7 @@ struct bft_sample {
 
 struct bft_live {
     struct bft_sample sample;
-    uint32_t input, saved_tag[2];
+    uint32_t input, saved_tag[2], origin;
     uint64_t saved_regs[8];
 };
 
@@ -36,6 +36,7 @@ struct bft_packet {
     uint32_t magic, version, stride, complete, flags, elapsed, full;
     uint32_t runner, open, close, source, follower, target, witness;
     struct video video[2];
+    uint32_t origin;
     struct bft_row rows[BFT_ROWS];
 };
 
@@ -55,12 +56,13 @@ ACCU_SCRATCH_BEFORE(bft_target, idl_prime_a);
 ACCU_SCRATCH_BEFORE(bft_witness, ivp_code);
 _Static_assert(offsetof(struct bft_live, input) == BFT_INPUT &&
                offsetof(struct bft_live, saved_tag) == BFT_SAVED_TAG &&
+               offsetof(struct bft_live, origin) == BFT_ORIGIN &&
                offsetof(struct bft_live, saved_regs) == BFT_SAVED_REGS &&
                offsetof(struct bft_sample, tags) == BFT_TAGS &&
                offsetof(struct bft_sample, later) == BFT_LATER &&
                offsetof(struct bft_sample, ri) == BFT_RI &&
                sizeof(struct bft_live) <= ACCU_cop1_zero_live_BYTES &&
-               sizeof(struct bft_row) == 128 && offsetof(struct bft_packet, rows) == 144 &&
+               sizeof(struct bft_row) == 128 && offsetof(struct bft_packet, rows) == 148 &&
                sizeof(struct bft_packet) <= ACCU_probe_packet_BYTES,
                "BFT1 runner and packet layout");
 _Static_assert(BFT_FOLLOWER == BFT_SOURCE + 32 && BFT_WITNESS == BFT_FOLLOWER + 0x4000 &&
@@ -73,6 +75,16 @@ extern const uint32_t bft_image[], bft_open[], bft_close[], bft_body[], bft_targ
 static bool bft_untaken(unsigned path)
 {
     return path == BFT_BEQ_UNTAKEN || path == BFT_BNE_UNTAKEN;
+}
+
+/* VR4300 UM §4.2 executes the delay slot. The first possible
+   follower access is that slot at +28. An untaken branch may
+   execute more NOPs, while a taken redirect issues after its slot. */
+static unsigned bft_follower_clock(unsigned offset, unsigned path)
+{
+    if (offset == 28 || bft_untaken(path))
+        return 5 + (28 - offset) / 4;
+    return path == BFT_NEXT ? 6 : 0;
 }
 
 static uint32_t bft_branch(unsigned path, unsigned offset)
@@ -95,12 +107,12 @@ static uint32_t bft_branch(unsigned path, unsigned offset)
     }
 }
 
-static unsigned bft_inspect(struct bft_row *r)
+static unsigned bft_inspect(struct bft_row *r, uint32_t origin)
 {
     const struct bft_sample *s = &r->sample;
     const uint32_t mask = 0xffffffc0u;
     const uint32_t before = tag(r->prime == BFT_ALIAS_HOT ? BFT_WITNESS : BFT_FOLLOWER);
-    const bool enters_follower = r->offset == 28 || bft_untaken(r->path) || r->path == BFT_NEXT;
+    const bool enters_follower = bft_follower_clock(r->offset, r->path) != 0;
     const uint32_t after = enters_follower ? tag(BFT_FOLLOWER) : before;
     const unsigned marker = r->path == BFT_SAME ? BFT_SAME_MARK :
                             r->path == BFT_NEXT || bft_untaken(r->path) ? BFT_NEXT_MARK : BFT_FAR_MARK;
@@ -115,7 +127,7 @@ static unsigned bft_inspect(struct bft_row *r)
         flags |= BAD_RESULT;
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
     if (!accu_count_phase_cycles(s->stamp, &r->cycles) ||
-        (2 * (s->stamp[2] % 3) + half) % 6 != r->phase)
+        2 * ((s->stamp[2] - origin) % 3) + half != r->phase)
         flags |= BAD_PHASE;
     if (s->beam[0] < IVP_FIRST_LINE || s->beam[0] > IVP_LAST_LINE || s->beam[0] != s->beam[1] ||
         s->edge[1] - s->edge[0] > 128 ||
@@ -135,13 +147,16 @@ static bool bft_run_body(struct bft_packet *p, unsigned visit, unsigned offset, 
     accu_install_code((void *)BFT_SOURCE, image, sizeof image);
 
     const unsigned count = p->full ? PHASES : 2;
+    const unsigned follower_clock = bft_follower_clock(offset, path);
     for (unsigned i = 0; i < count * BFT_PRIMES; ++i) {
         const unsigned cell = visit ? count * BFT_PRIMES - 1 - i : i;
         struct bft_row *r = &p->rows[p->complete];
         const unsigned prime = cell % BFT_PRIMES;
         unsigned phase = cell / BFT_PRIMES;
-        if (!p->full)
-            phase *= 3;
+        if (!p->full) {
+            /* Select one fast and one slow fill without adding visits. */
+            phase = follower_clock ? (3 - follower_clock % 3) % 3 + phase : phase * 3;
+        }
         *r = (struct bft_row){.visit = visit, .offset = offset, .path = path, .slot = slot,
                              .prime = prime, .phase = phase};
         BFT_LIVE.input = path == BFT_BEQ_UNTAKEN || path == BFT_BNE_TAKEN;
@@ -152,7 +167,7 @@ static bool bft_run_body(struct bft_packet *p, unsigned visit, unsigned offset, 
             return false;
         }
         r->sample = BFT_LIVE.sample;
-        r->flags = bft_inspect(r);
+        r->flags = bft_inspect(r, p->origin);
         p->flags |= r->flags;
         ++p->complete;
     }
@@ -165,15 +180,13 @@ static void bft_score(struct accu_result *result, const struct bft_packet *p)
 {
     for (unsigned i = 0; i < p->complete; ++i) {
         const struct bft_row *r = &p->rows[i];
-        /* VR4300 User's Manual §4.2 counts one executed delay slot.
-           Untaken branches also execute the NOPs up to the follower stub.
-           The SC64 calibration supplies the cold-line service bounds. */
-        const bool crosses = r->offset == 28 || bft_untaken(r->path) || r->path == BFT_NEXT;
-        const bool cold_branch = crosses && r->prime == BFT_ALIAS_HOT;
-        const bool cold_witness = crosses || r->prime == BFT_FOLLOWER_HOT;
+        const unsigned follower_clock = bft_follower_clock(r->offset, r->path);
+        const bool cold_witness = follower_clock || r->prime == BFT_FOLLOWER_HOT;
         const unsigned warm = 8 + (bft_untaken(r->path) ? (28 - r->offset) / 4 : 0);
-        accu_timing_check(result, r->cycles, warm + (cold_branch ? 50 : 0),
-                          warm + (cold_branch ? 51 : 0));
+        unsigned expected = warm;
+        if (follower_clock && r->prime == BFT_ALIAS_HOT)
+            expected += 50 + ((r->phase + follower_clock) % 3 != 0);
+        accu_timing_check(result, r->cycles, expected, expected);
         accu_timing_check(result, r->sample.later[1] - r->sample.later[0],
                           cold_witness ? 27 : 2, cold_witness ? 28 : 3);
     }
@@ -197,7 +210,7 @@ static void bft_test(struct accu_result *result)
     struct bft_packet *p = &BFT_PACKET;
     memset(p, 0, offsetof(struct bft_packet, rows));
     p->magic = BFT_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->stride = sizeof(struct bft_row);
     p->elapsed = start;
     p->full = accu_test_argument() == BFT_FULL;
@@ -209,10 +222,16 @@ static void bft_test(struct accu_result *result)
     p->target = BFT_TARGET;
     p->witness = BFT_WITNESS;
 
+    accu_after_cleanup(bft_capture);
+    if (!accu_guard_rcp_origin(&p->origin)) {
+        p->flags = BAD_PHASE;
+        accu_exact(result, p->flags, 0);
+        return;
+    }
+    BFT_LIVE.origin = p->origin;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
-    accu_after_cleanup(bft_capture);
     const uint32_t origin = PhysicalAddr(ACCU_SCRATCH(timed_scanout));
     if (!prepare_video(origin, WINDOW_V)) {
         p->flags |= BAD_DEVICE;

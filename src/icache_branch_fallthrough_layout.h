@@ -26,6 +26,7 @@
 #define BFT_RI          88
 #define BFT_INPUT       96
 #define BFT_SAVED_TAG  100
+#define BFT_ORIGIN     108
 #define BFT_SAVED_REGS 112
 
 #endif

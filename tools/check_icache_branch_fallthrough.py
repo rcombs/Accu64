@@ -21,13 +21,27 @@ VIDEO = ("control", "origin", "width", "h_start", "v_start", "h_sync", "v_sync",
          "leap", "x_scale", "y_scale", "busy")
 
 
-def schedule(full):
+def issue_phases(full, version, offset, path):
+    if full:
+        return range(6)
+    if version == 1:
+        return (0, 3)
+    if offset == 28 or path.endswith("-untaken"):
+        follower = 5 + (28 - offset) // 4
+    elif path == "beq-next-line":
+        follower = 6
+    else:
+        return (0, 3)
+    fast = -follower % 3
+    return fast, fast + 1
+
+
+def schedule(full, version=1):
     cells = [
         (offset, path, slot, prime, requested)
-        for offset, path, slot, requested, prime in product(
-            OFFSETS, PATHS, SLOTS, range(6) if full else (0, 3), PRIMES
-        )
+        for offset, path, slot in product(OFFSETS, PATHS, SLOTS)
         if full or slot == "nop" or offset in (20, 24)
+        for requested, prime in product(issue_phases(full, version, offset, path), PRIMES)
     ]
     for visit in range(2):
         yield from ((visit, *cell) for cell in (reversed(cells) if visit else cells))
@@ -38,14 +52,16 @@ def decode(raw):
         raise ValueError("Truncated BFT1 header")
     h = HEADER.unpack_from(raw)
     magic, version, stride, complete, flags, elapsed, full = h[:7]
-    if (magic, version, stride) != (0x42465431, 1, ROW.size) or full not in (0, 1):
+    if (magic, stride) != (0x42465431, ROW.size) or version not in (1, 2) or full not in (0, 1):
         raise ValueError("Unknown BFT1 packet layout")
-    expected = list(schedule(full))
-    if complete > len(expected) or len(raw) != HEADER.size + ROW.size * complete:
+    expected = list(schedule(full, version))
+    header_bytes = HEADER.size + (4 if version == 2 else 0)
+    if complete > len(expected) or len(raw) != header_bytes + ROW.size * complete:
         raise ValueError("Invalid BFT1 packet length")
+    origin = struct.unpack_from(">I", raw, HEADER.size)[0] if version == 2 else None
     runner, opening, close, source, follower, target, witness = h[7:14]
     rows = []
-    for index, row in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, row in enumerate(ROW.iter_unpack(raw[header_bytes:])):
         visit, offset, path, slot, prime, requested, cycles, row_flags = row[:8]
         if not (path < len(PATHS) and slot < len(SLOTS) and prime < len(PRIMES)):
             raise ValueError(f"Unknown BFT1 arm at record {index}")
@@ -55,14 +71,18 @@ def decode(raw):
         s = row[8:]
         stamp, edge = s[:6], s[20:22]
         age = (relative(stamp[2], edge[1]), relative(stamp[2], edge[0]))
+        measured = phase(stamp)
+        if measured is not None and origin is not None:
+            measured = 2 * (relative(stamp[2], origin) % 3) + measured % 2
         rows.append(dict(zip((*KEYS[:-1], "prime", "requested"), cell)) | dict(
-            phase=phase(stamp), age=age, cycles=cycles, flags=row_flags, stamp=stamp,
+            phase=measured, age=age, cycles=cycles, flags=row_flags, stamp=stamp,
             tags=s[6:12], marker=s[12], slot_value=s[13], link=s[14], witness_stamps=s[15:17],
             witness_count=relative(s[16], s[15]), witness_marker=s[17], beam=s[18:20],
             edge=edge, ri=s[22:24], displaced=(s[8] & ~63) != (s[9] & ~63),
         ))
     return dict(complete=complete, expected=len(expected), flags=flags, elapsed_count=elapsed,
-                full=full, runner=runner, open=opening, close=close, source=source,
+                full=full, version=version, phase_origin=origin,
+                runner=runner, open=opening, close=close, source=source,
                 follower=follower, target=target, witness=witness,
                 video=[dict(zip(VIDEO, h[start:start+11])) for start in (14, 25)], rows=rows)
 

@@ -1,4 +1,5 @@
 #include "count_phase.h"
+#include "fault.h"
 #include "icache_victim_prime_layout.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
@@ -311,7 +312,7 @@ ACCU_TEST_TABLE(accu_icache_victim_prime_tests) = {
     {DSC_ID, "cpu.icache-demand-sequential-crossing (CPU clocks)", dsc_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2452},
     {BFT_ID, "cpu.icache-branch-fallthrough (CPU clocks)", bft_test,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2459},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_2459},
     {IRP_ID, "cpu.icache-index-restart-page (CPU clocks)", irp_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2473},
 

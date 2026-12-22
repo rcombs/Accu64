@@ -1,5 +1,6 @@
 #include "clean_sw_return_layout.h"
 #include "count_phase.h"
+#include "fault.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
@@ -169,8 +170,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         flags |= BAD_BACKING;
 
     const uint32_t half = LIVE.stamp[1] - LIVE.stamp[0] - 1;
-    const unsigned phase = accu_count_phase_unwrap(2 * (LIVE.stamp[2] % 3) + half,
-                                                   LIVE.stamp[2], phase_origin);
+    const unsigned phase = 2 * ((LIVE.stamp[2] - phase_origin) % 3) + half;
     if (!accu_count_phase_cycles(LIVE.stamp, &r->cycles) ||
         phase % PHASES != r->phase ||
         LIVE.ordered - LIVE.stamp[5] > 64)
@@ -205,40 +205,19 @@ static unsigned warm_cycles(unsigned form)
     return CSW_LINES * (1 + form) + 2;
 }
 
-static int32_t miss_cycles(unsigned visit, unsigned phase, unsigned form)
-{
-    const unsigned cell = (form * PHASES + phase) * STATES + 1;
-    return PACKET.rows[visit * CELLS + (visit ? CELLS - 1 - cell : cell)].cycles;
-}
-
 static void score(struct accu_result *result)
 {
-    /* Cold SC64 bands span every opening phase. See the CSW1
-       qualification for the recurring slope and the isolated return. */
-    static const struct { int16_t min, max; } miss[FORMS] = {
-        {1249, 1250}, {1250, 1251}, {1297, 1298}, {1344, 1346},
-        {1346, 1347}, {1393, 1394}, {1440, 1442}, {1441, 1442}, {40, 41},
+    /* Original-console openings relative to the slow DPC_STATUS read.
+       The two Count halves of each issue residue take the same time. */
+    static const uint16_t miss[FORMS][3] = {
+        {1249, 1249, 1250}, {1250, 1250, 1251}, {1297, 1298, 1298},
+        {1345, 1344, 1346}, {1346, 1346, 1347}, {1393, 1394, 1394},
+        {1441, 1440, 1442}, {1441, 1441, 1442}, {40, 40, 41},
     };
     for (unsigned i = 0; i < PACKET.complete; ++i) {
         const struct row *const r = &PACKET.rows[i];
-        if (r->cold) {
-            accu_timing_check(result, r->cycles, miss[r->form].min, miss[r->form].max);
-        } else {
-            const unsigned expected = warm_cycles(r->form);
-            accu_timing_check(result, r->cycles, expected, expected);
-        }
-    }
-    for (unsigned visit = 0; visit < VISITS; ++visit) {
-        for (unsigned phase = 0; phase < PHASES; ++phase) {
-            const int32_t gap_1 = miss_cycles(visit, phase, 1);
-            accu_timing_check(result, gap_1 - miss_cycles(visit, phase, 0), 1, 1);
-            for (unsigned gap = 1; gap <= 3; ++gap) {
-                const int32_t change = miss_cycles(visit, phase, gap + 3) - miss_cycles(visit, phase, gap);
-                accu_timing_check(result, change, 3 * CSW_LINES, 3 * CSW_LINES);
-            }
-            const int32_t four_vs_three = miss_cycles(visit, phase, FOUR_WORDS) - miss_cycles(visit, phase, 3);
-            accu_timing_check(result, four_vs_three, 96, 97);
-        }
+        const unsigned expected = r->cold ? miss[r->form][r->phase % 3] : warm_cycles(r->form);
+        accu_timing_check(result, r->cycles, expected, expected);
     }
 }
 
@@ -252,10 +231,9 @@ static void test(struct accu_result *result)
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, offsetof(struct packet, rows));
     PACKET.magic = MAGIC;
-    PACKET.version = 2;
+    PACKET.version = 3;
     PACKET.stride = sizeof(struct row);
     PACKET.elapsed = start;
-    PACKET.phase_origin = start;
     PACKET.code = CSW_CODE;
     PACKET.body = CSW_CODE + CSW_BODY;
     PACKET.demand = CSW_DEMAND;
@@ -265,10 +243,17 @@ static void test(struct accu_result *result)
     PACKET.phase_count = PHASES;
     PACKET.visits = VISITS;
 
+    accu_after_cleanup(capture);
+    uint32_t phase_origin;
+    if (!accu_guard_rcp_origin(&phase_origin)) {
+        PACKET.flags = BAD_PHASE;
+        accu_exact(result, PACKET.flags, 0);
+        return;
+    }
+    PACKET.phase_origin = phase_origin;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
-    accu_after_cleanup(capture);
     const bool quiet = accu_probe_quiet_ntsc_video();
     PACKET.control = vi[0];
     PACKET.h_start = vi[9];
@@ -302,8 +287,8 @@ static void test(struct accu_result *result)
                 }
                 LIVE.cold = r->cold;
                 ((void (*)(const uint32_t *, struct live *, unsigned, unsigned))CSW_CODE)
-                    ((void *)CSW_DEMAND, &LIVE, start, accu_count_phase_relative(r->phase, start));
-                r->flags = inspect(r, start);
+                    ((void *)CSW_DEMAND, &LIVE, phase_origin, r->phase);
+                r->flags = inspect(r, phase_origin);
                 PACKET.flags |= r->flags;
                 memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
                 memcpy(r->edge, LIVE.edge, sizeof r->edge);
@@ -330,6 +315,7 @@ static void test(struct accu_result *result)
 }
 
 ACCU_TEST_TABLE(accu_clean_sw_return_tests) = {
-    {ID, "cpu.clean-sw-return-phase (CPU clocks)", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {ID, "cpu.clean-sw-return-phase (CPU clocks)", test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY},
     {0},
 };

@@ -21,7 +21,7 @@ def decode(raw):
     (magic, version, argument, count, expected, stride, flags, first, second, prefix,
      count_pc, loop, load, stop, target, same, other, victim, origin, ticks,
      start_ri, end_ri) = HEADER.unpack_from(raw)
-    if magic != 0x55435031 or version not in (1, 2) or stride != ROW.size:
+    if magic != 0x55435031 or version not in (1, 2, 3) or stride != ROW.size:
         raise ValueError("Invalid UCP1 header")
     gaps = tuple(range(3, 10)) if argument else (3, 4, 5)
     if argument not in (0, 1, 2) or expected != 4 * (2 + len(gaps) * 9):
@@ -72,7 +72,7 @@ def check(report):
     if (report["flags"] or report["complete"] != report["expected"]
             or any(r["flags"] or r["done"] != 1 for r in report["rows"])):
         raise ValueError("Incomplete or failing UCP1 visits")
-    if report["version"] == 2 and any(not r["original"] and r["prime_clocks"] != r["guest_prime_clocks"]
+    if report["version"] >= 2 and any(not r["original"] and r["prime_clocks"] != r["guest_prime_clocks"]
                                       for r in report["rows"]):
         raise ValueError("UCP1 guest and raw setup clocks differ")
 
