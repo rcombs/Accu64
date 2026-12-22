@@ -4753,3 +4753,63 @@ The archive retains the request, raw captures, source pins and
 same-executable toggle comparisons.
 The addressed request SHA-256 is
 `d3ffd9f60abc5c90a5050700ee28b42718ffda71c46e34c25697a001d8744d20`.
+
+## SWS1 CPU word service at the 4 MiB crossing
+
+The two ROM-direct NTSC SummerCart64 Expansion Pak scopes for
+#1036 passed 50 visits each in reciprocal orders. The unselected
+original #1036 row passed in 899.786 ms from USB dispatch through
+the test-end marker. The warm sequence passed both scopes, #1035,
+and the original #1036 before and after them. The scopes took
+1,812.300 and 1,817.952 ms when dispatched warm.
+The short load sequence is inside a
+multi-field sweep. Each scored combination resets the transfer
+and matches release to halfline 192. Parameter zero runs the
+original matrix. [Fixture and decoder](../rsp.md#sws1-cpu-word-service-at-the-first-1036-checkpoint)
+
+The table pools both orders over settings 4,088, 4,092, 4,096,
+4,100 and 4,104 Count. Actual openings were within four Count
+of those settings. The first load includes a dependent copy
+before its closing Count sample. All requested loads completed.
+
+| CPU physical buffer | Cached first / total (Count) | One uncached total (Count) | Four uncached total (Count) | Uncached lead deficit before the timed loads (payload bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| `0x335840` | 2 / 5–6 | 31–39 | 119–133 | 17,832–17,960 |
+| `0x535840` | 2 / 5–6 | 26–40 | 94–110 | 8,208–8,464 |
+
+The physical first uncached return covers 23–40 Count across the
+one- and four-load arms. The fixed-age cursor after the load
+window gives comparable lead-in deficits. The decoder retains
+the actual apertures and signed cursor differences, including
+the uncached-versus-cached timed aliases under a common
+uncached lead-in. Cursor comparisons use payload offsets with
+the skip holes removed. A cursor shows published progress, and
+each CPU interval includes scheduling and response latency.
+
+The pinned ares `62f67bd8` and Mupen `df8a78dd` bundles
+completed all 50 visits with clean functional checks on the same
+scored ROM. Ares reported timing failures in 20 visits and
+Mupen in seven. Against both console orders, the cached lead-in
+pre-probe cursors agree within 128 payload bytes in both engines.
+With the uncached lead-in and matched pre-probe intervals, ares
+leads by 11,672–11,800 bytes at the lower CPU buffer and
+5,128–5,256 at the upper. Mupen leads by 2,184–2,312 bytes at
+the lower buffer and trails by 512–640 at the upper.
+
+At the upper buffer, ares completes 124–126 lead-in words
+against 106–107 on the console while advancing SP farther.
+At the lower buffer it completes 112–113 against 128 while
+also advancing SP farther. The original upper-buffer
+discrepancy is already observable before the timed loads.
+The cached lead-in isolates the discrepancy to the presence of
+uncached CPU demand in this fixture. The public cursor and CPU
+return samples leave the internal arbitration order unresolved.
+
+The two scope hashes are
+`848c094d41a61ac66270b2d045dec70b8e8005ff38db6967cb556ebcc22cc1de`
+and `cb8d232fc31b9369d48b67d453cc153fb49c35fda2145c8a86db118e16e6bf31`.
+The build uses libdragon `e356bf3f56f7` and an empty exclusion
+list. The first hash identifies the archive in
+`Accu64Validation/runs/`. It retains the raw captures, original
+engine identities and the request at SHA-256
+`23d2216decd3fd1199ba4f549576bd5567a25fef1e22df6319527da2e33df576`.
