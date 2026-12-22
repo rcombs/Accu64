@@ -425,6 +425,11 @@ terminal PC, HALT/BROKE and raw MI.SP checks prevent stale outputs from passing.
 Cleanup reads back the restored scalar/vector registers, accumulator and flags
 and includes any mismatch in the row's verdict.
 
+## Numeric RDP texture formats
+
+The [numeric RDP texture matrix](rdp-texture-formats.md) covers row 2600's
+formats, palettes, independent alpha checks and conversion references.
+
 ## Short PI DMA
 
 [Instruction publication after PI DMA](pi-instruction-publication.md) adds
