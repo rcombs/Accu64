@@ -5,12 +5,12 @@
     .set noreorder
     .set noat
     .section .rodata,"a",@progbits
-    .balign 32
     .globl vif_image, vif_end, vif_boundary, vif_read, vif_store
+    .globl vir_image, vir_end, vir_boundary, vir_read, vir_gate_branch, vir_stores
 
-    .macro vif_tags offset
-    li      $t0,VIF_CODE+VIF_NEXT_OFF-32
-    .irp    k,0,4,8
+    .macro vif_tags offset,first,slots:vararg
+    li      $t0,VIF_CODE+\first
+    .irp    k,\slots
     cache   0x04,0($t0)
     nop
     nop
@@ -31,7 +31,21 @@
     mfc0    \last,$9
     .endm
 
-vif_image:
+    .macro vif_opening
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t2,$9
+    .endm
+
+    .macro vif_worker image,end,boundary,read,redirect=0
+    .balign 32
+\image:
     addiu   $sp,$sp,-16
     sd      $s0,0($sp)
     mfc0    $t0,$28
@@ -42,7 +56,7 @@ vif_image:
     lw      $a3,VIF_PHASE($s0)
     lw      $t2,VIF_INVALIDATE($s0)
     li      $t0,VIF_CODE
-    addiu   $t1,$t0,vif_end-vif_image
+    addiu   $t1,$t0,\end-\image
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
@@ -50,7 +64,12 @@ vif_image:
     /* The same operation always invalidates one line. A hot visit uses a
        warmed dummy line in the same page. See VR4300 UM §§11.3.3 and 16. */
     cache   0x00,0($t2)
-    vif_tags VIF_PRE_TAGS
+    vif_tags VIF_PRE_TAGS,VIF_NEXT_OFF-32,0,4,8
+    .if \redirect
+    b       .Lvir_prep\@
+     lui    $v0,(VWT_ORIGIN >> 16)
+.Lvir_resume\@:
+    .endif
 
     lui     $a1,0xa440
     ori     $v1,$zero,320
@@ -85,32 +104,33 @@ vif_image:
     bltz    $t8,6b
      nop
     li      $t9,VIF_CODE
-    addiu   $t9,$t9,.Lvif_phase-vif_image+20
+    addiu   $t9,$t9,.Lvif_phase\@-\image+20
     accu_count_phase_jump
-.Lvif_phase:
+.Lvif_phase\@:
     .space 20,0
-    b       .Lvif_open
+    .if \redirect
+vir_gate_branch:
+    .endif
+    b       .Lvif_open\@
      nop
 
-    .org vif_image+VIF_OPEN_OFF
-.Lvif_open:
-    mfc0    $t0,$9
-    nop
-    nop
-    mfc0    $t1,$9
-    nop
-    nop
-    nop
-    nop
-    mfc0    $t2,$9
+    .org \image+VIF_OPEN_OFF
+.Lvif_open\@:
+    vif_opening
     /* Up to six right-aligned stores, optionally moved six slots earlier.
        Count before the line boundary and at its first instruction resolves
        the CPU-visible interlock (VR4300 UM §§4.6.3, 4.9, 6.3.3). */
-    .org vif_image+VIF_NEXT_OFF-4
-vif_boundary:
+    .if \redirect
+    .org \image+VIF_NEXT_OFF-24
+    .else
+    .org \image+VIF_NEXT_OFF-4
+    .endif
+\boundary:
     mfc0    $t3,$9
+    .org \image+VIF_NEXT_OFF
+.Lvif_successor\@:
     vif_triplet $t4,$t5,$t6
-vif_read:
+\read:
     lw      $v0,0($a1)
     or      $v0,$v0,$zero
     vif_triplet $t7,$t8,$t9
@@ -131,7 +151,10 @@ vif_read:
     sw      $t0,VIF_RI+12($s0)
     lw      $t0,16($a1)
     sw      $t0,VIF_BEAM+4($s0)
-    vif_tags VIF_POST_TAGS
+    vif_tags VIF_POST_TAGS,VIF_NEXT_OFF-32,0,4,8
+    .if \redirect
+    vif_tags VIR_POST_TAGS,VIR_END_OFF-32,0,4
+    .endif
     lw      $t0,8($sp)
     lw      $t1,12($sp)
     mtc0    $t0,$28
@@ -140,9 +163,38 @@ vif_read:
     jr      $ra
      addiu  $sp,$sp,16
 
-    .org vif_image+VIF_DUMMY_OFF
+    .if \redirect
+.Lvir_prep\@:
+    vif_tags VIR_PRE_TAGS,VIR_END_OFF-32,0,4
+    b       .Lvir_resume\@
+     ori    $a0,$zero,VIR_WIDTH
+
+    .org \image+VIR_OPEN_OFF
+    vif_opening
+    .org \image+VIR_END_OFF-24
+    mfc0    $t3,$9
+    .org \image+VIR_END_OFF-8
+    /* VR4300 UM §§4.2 and 4.6.3. The target skips the resident
+       fallthrough; the ordinary delay slot is part of the train. */
+    b       .Lvif_successor\@
+     nop
+    break   0
+    .org \image+VIR_DUMMY_OFF
+    .else
+    .org \image+VIF_DUMMY_OFF
+    .endif
     .space 32,0
-vif_end:
+\end:
+    .endm
+
+    vif_worker vif_image,vif_end,vif_boundary,vif_read
 vif_store:
     sw      $v1,8($a1)
+
+    vif_worker vir_image,vir_end,vir_boundary,vir_read,1
+vir_stores:
+    sw      $v0,4($a1)
+    sw      $v1,48($a1)
+    sw      $v1,52($a1)
+    sw      $a0,8($a1)
     .set pop

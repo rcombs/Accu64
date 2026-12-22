@@ -448,5 +448,7 @@ ACCU_TEST_TABLE(accu_vi_compare_sample_tests) = {
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2514},
     {PFC_ID, "pi.cart-opcode-fetch-cursor (bytes)", pfc_test,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2515},
+    {VIR_ID, "vi.posted-before-redirected-refill (CPU clocks)", vi_posted_redirect,
+     .flags = ACCU_TEST_QUIET},
     {0},
 };

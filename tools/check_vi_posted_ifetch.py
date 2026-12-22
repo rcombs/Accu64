@@ -14,11 +14,14 @@ except ImportError:
 
 HEADER = Struct(">81I")
 ROW = Struct(">35I")
+WITNESS = Struct(">12I")
+REDIRECT_END = 0x4a0
 PLANS = [(0, 0)] + [(words, gap) for gap in (0, 6) for words in (1, 4, 5, 6)]
 SPACING_PLANS = [(0, 0)] + [(1, gap) for gap in range(7)] + [(4, gap) for gap in range(7)] + [
     (4, gap) for gap in range(6)
 ]
 LAST_ONLY_FIRST = 15
+FLOW_PLANS = [(0, 0)] + [(words, gap) for words in (1, 4) for gap in (0, 2, 3)]
 METRICS = "pre_count boundary_count successor_cycles read_cycles total_cycles".split()
 
 
@@ -27,10 +30,14 @@ def delta(a, b):
 
 
 def plans(packet):
+    if packet["full"] >= 3:
+        return FLOW_PLANS * 2
     return SPACING_PLANS if packet["full"] == 2 else PLANS
 
 
 def layout(packet, plan):
+    if packet["full"] >= 3:
+        return "redirect" if plan >= len(FLOW_PLANS) else "sequential"
     words, _ = plans(packet)[plan]
     if not words:
         return "nop"
@@ -41,6 +48,10 @@ def layout(packet, plan):
 
 def store_pcs(packet, plan):
     words, gap = plans(packet)[plan]
+    if packet["full"] >= 3:
+        end = packet["entry"] + REDIRECT_END if layout(packet, plan) == "redirect" else packet["next"]
+        first_three = list(range(end - 36, end - 24, 4)) if words == 4 else []
+        return first_three + ([end - 4 * (gap + 1)] if words else [])
     last = packet["boundary"] - 4 * (gap + 1)
     if layout(packet, plan) == "last-only":
         return [packet["boundary"] - distance for distance in (40, 36, 32)] + [last]
@@ -48,27 +59,34 @@ def store_pcs(packet, plan):
 
 
 def decode(raw):
-    full = None
+    mailbox = None
     if raw.startswith(b"ASMB"):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"], mailbox["raw_magic"]) != (2469, 0, "VIF1"):
-            raise ValueError("Expected the #2469 VIF1 mailbox")
-        full = mailbox["parameter"]
+        if mailbox["status"] or mailbox["raw_magic"] != "VIF1":
+            raise ValueError("Expected a VIF1 mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Truncated VIF1 header")
     h = HEADER.unpack_from(raw)
     p = dict(zip("magic version stride expected complete flags elapsed full entry boundary next read age mask status".split(), h))
     if (p["magic"] != 0x56494631 or p["version"] != 1 or p["stride"] != ROW.size or
-            p["full"] not in (0, 1, 2) or (full is not None and full != p["full"])):
+            p["full"] not in (0, 1, 2, 3, 4)):
         raise ValueError("Unexpected VIF1 layout")
-    phases = range(6) if p["full"] else (0, 3)
+    if mailbox is not None:
+        expected = (2528, 0) if p["full"] == 4 else (2469, p["full"])
+        if (mailbox["id"], mailbox["parameter"]) != expected:
+            raise ValueError("Incorrect VIF1 selection")
+        p["mailbox"] = mailbox
+    phases = (0, 3) if p["full"] in (0, 4) else range(6)
     schedules = plans(p)
     visits = len(schedules) * 2 * len(phases)
-    if p["expected"] != visits * 2 or p["complete"] > p["expected"] or len(raw) != HEADER.size + p["complete"] * ROW.size:
+    redirect = p["full"] >= 3
+    rows_end = HEADER.size + p["complete"] * ROW.size
+    if (p["expected"] != visits * 2 or p["complete"] > p["expected"] or
+            len(raw) != rows_end + (p["complete"] * WITNESS.size if redirect else 0)):
         raise ValueError("Invalid VIF1 row count")
     p.update(video_saved=h[15:29], video_live=h[29:43], video_restored=h[43:57], before=h[57:69], after=h[69:81])
     p["rows"] = []
-    for index, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
+    for index, r in enumerate(ROW.iter_unpack(raw[HEADER.size:rows_end])):
         visit, cell = divmod(index, visits)
         if visit:
             cell = visits - cell - 1
@@ -89,6 +107,12 @@ def decode(raw):
                    clock_valid=clock_valid, pre_count=delta(c[3], c[2]), boundary_count=delta(c[4], c[3]),
                    successor_cycles=successor, read_cycles=read,
                    total_cycles=successor + 6 + read if clock_valid else None)
+        if redirect:
+            extra = WITNESS.unpack_from(raw, rows_end + index * WITNESS.size)
+            end = p["entry"] + REDIRECT_END if row["layout"] == "redirect" else p["next"]
+            row.update(predecessor_pc=end - 24, branch_pc=end - 8 if row["layout"] == "redirect" else None,
+                       branch_tags_before=extra[:2], branch_tags_after=extra[2:4],
+                       vi_initial=extra[4:8], vi_after=extra[8:12])
         p["rows"].append(row)
     return p
 
@@ -105,7 +129,8 @@ def contrasts(packet):
     out = []
     for (visit, phase), group in cells.items():
         for plan, (words, gap) in enumerate(plans(packet)):
-            keys = (0, 0), (0, 1), (plan, 0), (plan, 1)
+            base = len(FLOW_PLANS) if layout(packet, plan) == "redirect" else 0
+            keys = (base, 0), (base, 1), (plan, 0), (plan, 1)
             if any(key not in group for key in keys):
                 continue
             n, nc, h, c = arms = [group[key] for key in keys]
@@ -141,6 +166,25 @@ def last_only_contrasts(packet):
     return out
 
 
+def flow_contrasts(packet, paired):
+    """Difference of the two NOP-relative effects at the same issue slots."""
+    if packet["full"] < 3:
+        return []
+    cells = {(r["visit"], r["phase"], r["plan"], r["cold"]): r for r in packet["rows"]}
+    groups = {(r["visit"], r["phase"], r["plan"]): r for r in paired}
+    stride = len(FLOW_PLANS)
+    out = []
+    for (visit, phase, plan), seq in groups.items():
+        take = groups.get((visit, phase, plan + stride))
+        if not take:
+            continue
+        arms = [cells[visit, phase, which, cold] for which in (0, plan, stride, plan + stride) for cold in (0, 1)]
+        out.append(dict(visit=visit, phase=phase, words=seq["words"], gap=seq["gap"], matched=matched(*arms),
+                        difference={key: take["measures"][key]["interaction"] - seq["measures"][key]["interaction"]
+                                    for key in METRICS if key in seq["measures"] and key in take["measures"]}))
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packets", nargs="+", type=Path)
@@ -150,8 +194,9 @@ def main():
         p = decode(path.read_bytes())
         paired = contrasts(p)
         last_only = last_only_contrasts(p)
+        flow = flow_contrasts(p, paired)
         if args.json:
-            print(json.dumps(dict(path=str(path), packet=p, paired=paired, last_only=last_only)))
+            print(json.dumps(dict(path=str(path), packet=p, paired=paired, last_only=last_only, flow=flow)))
             continue
         print(f"{path}: {p['complete']}/{p['expected']} visits, flags {p['flags']:#x}")
         for plan, (words, gap) in enumerate(plans(p)):
@@ -169,6 +214,14 @@ def main():
                 if values:
                     print(f"  Last-only minus train, gap {gap}, {'cold' if cold else 'hot'}: "
                           f"{min(values)}..{max(values)} successor clocks over {len(values)} matched pairs")
+        for words, gap in FLOW_PLANS[1:] if flow else ():
+            rows = [r for r in flow if r["words"] == words and r["gap"] == gap and r["matched"]]
+            print(f"  Redirect minus sequential, {words} stores, gap {gap}: "
+                  f"{len(rows)} matched comparisons")
+            for key in METRICS:
+                values = [r["difference"][key] for r in rows if key in r["difference"]]
+                if values:
+                    print(f"    {key}: {min(values)}..{max(values)}")
 
 
 if __name__ == "__main__":
