@@ -16,6 +16,7 @@
 #define HWF_PLAN_PHASE 16
 #define HWF_PLAN_DIRTY 20
 #define HWF_PLAN_GAP   24
+#define HWF_PLAN_ORIGIN 28
 
 #define HWF_EDGE        0
 #define HWF_RI_BEFORE   8

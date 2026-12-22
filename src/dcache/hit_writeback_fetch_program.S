@@ -64,6 +64,7 @@ hwf_image:
      addiu  $t0,$t0,HWF_STEP
     lw      $t0,0($s7)
     sw      $t0,HWF_BACKING($s0)
+    lw      $a2,HWF_PLAN_ORIGIN($a1)
     li      $t0,HCM_CODE
     addiu   $t1,$t0,hwf_end-hwf_image
 3:  cache   0x14,0($t0)
@@ -116,7 +117,7 @@ hwf_image:
     move    $a3,$s4
     li      $t9,HCM_CODE
     addiu   $t9,$t9,.Lphase-hwf_image+20
-    accu_count_phase_jump
+    accu_count_phase_jump $a2
 .Lphase:
     .space 20,0
     b       .Lopen

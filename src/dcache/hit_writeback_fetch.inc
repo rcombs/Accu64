@@ -1,5 +1,6 @@
 #include "hit_writeback_fetch_layout.h"
 #include "cpu/count_phase.h"
+#include "rdp/rdp_test.h"
 
 enum {
     HWF_ID = 2531, HWF_SCOPE = 3, HWF_MAGIC = 0x48574631, /* HWF1 */
@@ -17,7 +18,7 @@ enum {
 };
 
 struct hwf_arm { uint32_t bank, slot, operation, cold, probe, train; };
-struct hwf_plan { uint32_t data, probe, cold, age, phase, dirty, gap; };
+struct hwf_plan { uint32_t data, probe, cold, age, phase, dirty, gap, phase_origin; };
 struct hwf_trace {
     uint32_t lo, hi, ri_before, ri_prior, ri_after, backing;
     uint32_t open[3], pre, first[3], read[3], close[3], value;
@@ -31,6 +32,7 @@ struct hwf_packet {
     uint32_t magic, version, profile, count, expected, stride, flags, elapsed;
     uint32_t code, follow, local, remote;
     struct bus saved, before, after, restored;
+    uint32_t phase_origin;
     struct hwf_row rows[HWF_ROWS];
 };
 
@@ -51,10 +53,11 @@ _Static_assert((HWF_LOCAL & 0x7ff) == HWF_FOLLOW && (HWF_REMOTE & 0x7ff) == HWF_
                ((ACCU_SCRATCH_BASE + HWF_LOCAL) >> 20) == HCM_CODE >> 20 &&
                ((ACCU_SCRATCH_BASE + HWF_REMOTE) >> 20) != HCM_CODE >> 20 && HWF_DUMMY + 32 <= HWF_CODE_BYTES,
                "HWF1 cross-page equal-offset placements");
-_Static_assert(sizeof(struct hwf_plan) == 28 && offsetof(struct hwf_plan, gap) == HWF_PLAN_GAP &&
+_Static_assert(offsetof(struct hwf_plan, gap) == HWF_PLAN_GAP &&
+               offsetof(struct hwf_plan, phase_origin) == HWF_PLAN_ORIGIN &&
                sizeof(struct hwf_trace) == HWF_TRACE_BYTES && offsetof(struct hwf_trace, read) == HWF_READ &&
                offsetof(struct hwf_trace, tags_post) == HWF_TAGS_POST && sizeof(struct hwf_row) == 152 &&
-               offsetof(struct hwf_packet, rows) == 176 && sizeof(struct hwf_packet) <= ACCU_probe_packet_BYTES,
+               offsetof(struct hwf_packet, rows) == 180 && sizeof(struct hwf_packet) <= ACCU_probe_packet_BYTES,
                "HWF1 sampler and retained packet layout");
 
 #define HWF_PACKET (*(volatile struct hwf_packet *)UncachedAddr(ACCU_SCRATCH(probe_packet)))
@@ -125,7 +128,7 @@ static void hwf_measure(volatile struct hwf_row *r, struct hwf_arm arm)
     const uint32_t dirty = arm.operation == HWF_CLEAN ? 0 : arm.train ? 7 : 4;
     const uint32_t written = arm.operation == HWF_DIRTY ? dirty : 0;
     const struct hwf_plan plan = {data, probe | 0x20000000u, HCM_CODE + (arm.cold ? HWF_FOLLOW : HWF_DUMMY),
-                                  r->age, r->phase, dirty, arm.probe == HWF_NOW ? 0 : HWF_DWELL};
+                                  r->age, r->phase, dirty, arm.probe == HWF_NOW ? 0 : HWF_DWELL, HWF_PACKET.phase_origin};
     hwf_word_errors(data, 0, true);
     ((hwf_worker *)ACCU_SCRATCH(hwf_code))(&r->time, &plan);
 
@@ -135,7 +138,7 @@ static void hwf_measure(volatile struct hwf_row *r, struct hwf_arm arm)
     if ((t->ri_before & (BANK | ENABLE)) != (BANK | ENABLE) || (t->ri_before ^ t->ri_prior) != BANK ||
         ((t->ri_before ^ HWF_PACKET.before.ri) & ~BANK) || t->ri_before != t->ri_after ||
         !((t->hi - t->lo) && t->hi - t->lo <= 80) || age < r->age || age > r->age + 96 ||
-        (2 * (t->open[2] % 3) + (t->open[1] - t->open[0] - 1)) % 6 != r->phase ||
+        2 * ((t->open[2] - plan.phase_origin) % 3) + (t->open[1] - t->open[0] - 1) != r->phase ||
         !hwf_clocks(t->open, t->first, &first) || first > 512 ||
         !hwf_clocks(t->read, t->close, &ordered) || ordered > 256 ||
         t->read[2] - t->first[2] < plan.gap || t->read[2] - t->first[2] > plan.gap + 128)
@@ -313,11 +316,25 @@ static void __attribute__((noipa)) hwf_run(struct accu_result *result, bool full
     const unsigned cells = arm_count * phases * (full ? PROFILES : 1);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof HWF_PACKET);
     volatile struct hwf_packet *const p = &HWF_PACKET;
-    *p = (struct hwf_packet){
-        .magic = HWF_MAGIC, .version = 1, .profile = full ? HWF_SCOPE : 0, .expected = VISITS * cells,
-        .stride = sizeof(struct hwf_row), .elapsed = TICKS_READ(), .code = HCM_CODE, .follow = HCM_CODE + HWF_FOLLOW,
-        .local = ACCU_SCRATCH_BASE + HWF_LOCAL, .remote = ACCU_SCRATCH_BASE + HWF_REMOTE, .saved = snapshot(),
-    };
+    /* Initialize only the header. Each row is initialized before use.
+       Assigning the whole volatile packet can put a copy of the RAW arena
+       on the guarded stack. */
+    p->magic = HWF_MAGIC;
+    p->version = 2;
+    p->profile = full ? HWF_SCOPE : 0;
+    p->count = 0;
+    p->expected = VISITS * cells;
+    p->stride = sizeof(struct hwf_row);
+    p->flags = 0;
+    p->elapsed = TICKS_READ();
+    p->code = HCM_CODE;
+    p->follow = HCM_CODE + HWF_FOLLOW;
+    p->local = ACCU_SCRATCH_BASE + HWF_LOCAL;
+    p->remote = ACCU_SCRATCH_BASE + HWF_REMOTE;
+    p->saved = snapshot();
+    p->before = (struct bus){0};
+    p->after = (struct bus){0};
+    p->phase_origin = 0;
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(hwf_capture);
@@ -327,10 +344,13 @@ static void __attribute__((noipa)) hwf_run(struct accu_result *result, bool full
         return;
     }
     p->before = snapshot();
-    if (!quiet(&p->before) || ((p->before.ri ^ p->saved.ri) & ~BANK)) {
+    uint32_t origin;
+    /* Count can be written by another test without changing the RCP clock. */
+    if (!quiet(&p->before) || ((p->before.ri ^ p->saved.ri) & ~BANK) || !accu_rdp_entry_phase(&origin)) {
         p->flags = BAD_SETUP;
         return;
     }
+    p->phase_origin = origin;
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned n = visit ? cells - 1 - i : i;

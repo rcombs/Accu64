@@ -597,7 +597,9 @@ tags, backing and guard words, the follower and read spans, and
 the cold-minus-hot effect after subtraction of each NOP pair.
 Use #2508 parameter 3 for the three issue phases and two lead ages
 in both orders. Compact Default #2531 uses one phase and age and
-includes late probes at +24 and +28.
+includes late probes at +24 and +28. The runner samples the guarded
+RCP phase before warming the copied code and uses it as the origin
+for the opening stamp. HWF1 packet version 2 records that Count origin.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 hwf1.z64 2508 3
