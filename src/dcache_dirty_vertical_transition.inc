@@ -1,15 +1,19 @@
 enum {
     DVT_ID = 2527, DVT_MAGIC = 0x44565431, /* DVT1 */
-    DVT_FORWARD = 2, DVT_REVERSE = 3,
+    DVT_FORWARD = 2, DVT_REVERSE = 3, DVT_ODD_FORWARD = 4, DVT_ODD_REVERSE = 5,
     DVT_PASSES = 2, DVT_MODES = 5, DVT_AGES = 2, DVT_EDGES = 6,
     DVT_PACKET_OFFSET = 0xa000,
 };
-enum { DVT_EMPTY, DVT_PASS, DVT_EARLY, DVT_CENTER, DVT_LATE };
+enum { DVT_EMPTY, DVT_PASS, DVT_EARLY, DVT_CENTER, DVT_LATE, DVT_COMPACT_ODD };
 
-/* VI_V_START uses screen half-lines. Keep V_END at the DSV1 passing
-   endpoint and move only the start, two half-lines per scanline. */
-static const uint16_t dvt_start[DVT_MODES] DSV_DATA = {1023, 37, 196, 198, 200};
-static const uint8_t dvt_compact_modes[] DSV_DATA = {DVT_EMPTY, DVT_PASS, DVT_CENTER};
+/* VI_V_START uses screen half-lines (N64 SDK rcp.h, VI_V_START_REG).
+   Keep V_END fixed. Progressive VI_CURRENT shows steps of two
+   (N64 Functions Reference, osViGetCurrentLine). */
+static const uint16_t dvt_starts[2][DVT_MODES] DSV_DATA = {
+    {1023, 37, 196, 198, 200},
+    {1023, 37, 196, 197, 198},
+};
+static const uint8_t dvt_compact_modes[] DSV_DATA = {DVT_EMPTY, DVT_PASS, DVT_CENTER, DVT_COMPACT_ODD};
 static const uint16_t dvt_compact_prefixes[] DSV_DATA = {300, 352};
 static const struct {
     uint16_t lines[DVT_AGES];
@@ -25,9 +29,15 @@ static const struct {
     {.lines = {440, 368}, .on_next = DVT_LATE},
     {.lines = {512, 512}}, {.lines = {1024, 1024}},
 };
+/* Subset of the even sweep, retaining the old cuts plus the prefixes
+   immediately before and after the 198 and 200 CURRENT edges. */
+static const uint8_t dvt_odd_slots[] DSV_DATA = {6, 7, 8, 9, 11, 12, 13, 14};
 enum {
+    DVT_ODD_BEFORE = 0, DVT_ODD_FIRST = 2, DVT_ODD_LINE198 = 3, DVT_ODD_LINE200 = 6,
     DVT_PREFIXES = sizeof dvt_prefixes / sizeof *dvt_prefixes,
+    DVT_ODD_PREFIXES = sizeof dvt_odd_slots / sizeof *dvt_odd_slots,
     DVT_ROWS = DVT_PASSES * DVT_MODES * DVT_AGES * DVT_PREFIXES,
+    DVT_COMPACT_ROWS = 7,
 };
 
 struct dvt_edge { uint32_t lo, hi, line; };
@@ -78,38 +88,73 @@ static DSV_CODE bool dvt_survey(struct dvt_edge *edges)
     return false;
 }
 
+static unsigned dvt_prefix_count(unsigned profile)
+{
+    return profile >= DVT_ODD_FORWARD ? DVT_ODD_PREFIXES : DVT_PREFIXES;
+}
+
 static const struct dsv_row *dvt_arm(const struct dvt_report *p, unsigned pass, unsigned mode,
                                      unsigned age, unsigned slot)
 {
     if (!p->profile)
         return &p->row[mode * 2 + slot].run;
-    const unsigned order = pass ^ (p->profile == DVT_REVERSE);
+    const unsigned prefixes = dvt_prefix_count(p->profile);
+    const unsigned order = pass ^ (p->profile & 1u);
     if (order) {
         mode = DVT_MODES - 1 - mode;
         age = DVT_AGES - 1 - age;
-        slot = DVT_PREFIXES - 1 - slot;
+        slot = prefixes - 1 - slot;
     }
-    return &p->row[((pass * DVT_MODES + mode) * DVT_AGES + age) * DVT_PREFIXES + slot].run;
+    return &p->row[((pass * DVT_MODES + mode) * DVT_AGES + age) * prefixes + slot].run;
+}
+
+static void dvt_score_delta(struct dvt_report *p, const struct dsv_row *base,
+                            const struct dsv_row *test, unsigned line, int lo, int hi)
+{
+    if (base->store.sample.end_beam != line || test->store.sample.end_beam != line)
+        p->flags |= DWS_PHASE_ERROR;
+    accu_timing_in_range(dws_issue(&test->store) - dws_issue(&base->store), lo, hi);
 }
 
 static void dvt_score_edge(struct dvt_report *p, const struct dsv_row *empty,
-                           const struct dsv_row *transition, unsigned mode, bool following)
+                           const struct dsv_row *transition, unsigned start, bool following)
 {
-    const unsigned line = dvt_start[mode] + 2 * following;
-    if (empty->store.sample.end_beam != line || transition->store.sample.end_beam != line)
-        p->flags |= DWS_PHASE_ERROR;
-    const int32_t excess = dws_issue(&transition->store) - dws_issue(&empty->store);
     /* Use independent closes well inside each scanline. Refresh and
        ordering vary within the first charged interval. */
     if (following)
-        accu_timing_in_range(excess, 14, 42);
+        dvt_score_delta(p, empty, transition, start + 2, 14, 42);
     else
-        accu_timing_in_range(excess, -12, 12);
+        dvt_score_delta(p, empty, transition, start, -12, 12);
+}
+
+static void dvt_score_odd(struct dvt_report *p, const struct dsv_row *const arms[], unsigned slot)
+{
+    const struct dsv_row *const empty = arms[DVT_EMPTY], *const lower = arms[DVT_EARLY];
+    const struct dsv_row *const odd = arms[DVT_CENTER], *const upper = arms[DVT_LATE];
+    /* The physical scout places 197 with 196 at interior cuts.
+       Near-edge prefixes retain the raw beam bracket for diagnosis. */
+    if (slot == DVT_ODD_BEFORE)
+        dvt_score_edge(p, empty, odd, 196, false);
+    if (slot == DVT_ODD_FIRST || slot == DVT_ODD_LINE198) {
+        dvt_score_edge(p, empty, lower, 196, true);
+        dvt_score_edge(p, empty, odd, 196, true);
+        dvt_score_edge(p, empty, upper, 198, false);
+        dvt_score_delta(p, lower, odd, 198, -16, 16);
+        dvt_score_delta(p, upper, odd, 198, 12, 52);
+    }
+    if (slot == DVT_ODD_LINE200) {
+        dvt_score_edge(p, empty, upper, 198, true);
+        dvt_score_delta(p, empty, lower, 200, 30, 66);
+        dvt_score_delta(p, empty, odd, 200, 30, 66);
+        dvt_score_delta(p, lower, odd, 200, -16, 16);
+        dvt_score_delta(p, upper, odd, 200, 12, 52);
+    }
 }
 
 static DSV_CODE void dvt_score(struct dvt_report *p)
 {
-    const unsigned prefixes = p->profile ? DVT_PREFIXES : 2;
+    const bool odd = p->profile >= DVT_ODD_FORWARD;
+    const unsigned prefixes = p->profile ? dvt_prefix_count(p->profile) : 2;
     const unsigned modes = p->profile ? DVT_MODES : 3;
     for (unsigned pass = 0; pass < (p->profile ? DVT_PASSES : 1); ++pass)
         for (unsigned age = 0; age < (p->profile ? DVT_AGES : 1); ++age)
@@ -126,31 +171,43 @@ static DSV_CODE void dvt_score(struct dvt_report *p)
                     dsv_score_absolute(arms[DVT_EMPTY]);
                     dsv_score_absolute(arms[DVT_PASS]);
                 }
-                if (p->profile) {
+                if (odd) {
+                    dvt_score_odd(p, arms, slot);
+                } else if (p->profile) {
                     const unsigned on_start = dvt_prefixes[slot].on_start;
                     const unsigned on_next = dvt_prefixes[slot].on_next;
                     if (on_start)
-                        dvt_score_edge(p, arms[DVT_EMPTY], arms[on_start], on_start, false);
+                        dvt_score_edge(p, arms[DVT_EMPTY], arms[on_start], dvt_starts[0][on_start], false);
                     if (on_next)
-                        dvt_score_edge(p, arms[DVT_EMPTY], arms[on_next], on_next, true);
+                        dvt_score_edge(p, arms[DVT_EMPTY], arms[on_next], dvt_starts[0][on_next], true);
                 } else {
-                    dvt_score_edge(p, arms[DVT_EMPTY], arms[2], DVT_CENTER, slot != 0);
+                    dvt_score_edge(p, arms[DVT_EMPTY], arms[2], 198, slot != 0);
                     const int32_t excess = dws_issue(&arms[DVT_PASS]->store) - dws_issue(&arms[DVT_EMPTY]->store);
                     accu_timing_in_range(excess, slot ? 65 : 45, slot ? 115 : 90);
                 }
             }
+    if (!p->profile) {
+        const struct dsv_row *const arms[] = {&p->row[0].run, &p->row[4].run, &p->row[6].run};
+        if (!dsv_shared(arms, sizeof arms / sizeof *arms))
+            p->flags |= DWS_PHASE_ERROR;
+        dvt_score_edge(p, arms[0], arms[2], 196, true);
+        dvt_score_delta(p, arms[1], arms[2], 198, 12, 52);
+    }
 }
 
 static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code)
 {
     const bool full = p->profile != 0;
-    const unsigned passes = full ? DVT_PASSES : 1, modes = full ? DVT_MODES : 3;
-    const unsigned ages = full ? DVT_AGES : 1, prefixes = full ? DVT_PREFIXES : 2;
+    const bool odd = p->profile >= DVT_ODD_FORWARD;
+    const unsigned passes = full ? DVT_PASSES : 1;
+    const unsigned modes = full ? DVT_MODES : sizeof dvt_compact_modes / sizeof *dvt_compact_modes;
+    const unsigned ages = full ? DVT_AGES : 1, prefixes = full ? dvt_prefix_count(p->profile) : 2;
     for (unsigned pass = 0; pass < passes; ++pass) {
-        const unsigned order = pass ^ (p->profile == DVT_REVERSE);
+        const unsigned order = pass ^ (p->profile & 1u);
         for (unsigned m = 0; m < modes; ++m) {
             const unsigned mode = full ? (order ? modes - 1 - m : m) : dvt_compact_modes[m];
-            const uint32_t vertical = ((uint32_t)dvt_start[mode] << 16) | (DSV_PASS & 0x3ffu);
+            const unsigned start = mode == DVT_COMPACT_ODD ? 197 : dvt_starts[odd][mode];
+            const uint32_t vertical = ((uint32_t)start << 16) | (DSV_PASS & 0x3ffu);
             if (!pass && !m && mode == DVT_EMPTY && !(vi[4] & 0x3fe) && !vi[9]) {
                 vi[10] = vertical;
                 fence();
@@ -164,9 +221,11 @@ static DSV_CODE void dvt_collect(struct dvt_report *p, uint32_t *code)
             }
             for (unsigned a = 0; a < ages; ++a) {
                 const unsigned age = order ? ages - 1 - a : a;
-                for (unsigned n = 0; n < prefixes; ++n) {
+                const unsigned count = mode == DVT_COMPACT_ODD ? 1 : prefixes;
+                for (unsigned n = 0; n < count; ++n) {
                     const unsigned slot = order ? prefixes - 1 - n : n;
-                    const unsigned lines = full ? dvt_prefixes[slot].lines[age] : dvt_compact_prefixes[slot];
+                    const unsigned prefix = odd ? dvt_odd_slots[slot] : slot;
+                    const unsigned lines = full ? dvt_prefixes[prefix].lines[age] : dvt_compact_prefixes[slot];
                     struct dvt_row *const row = &p->row[p->complete++];
                     *row = (struct dvt_row){
                         .mode = mode, .age = age, .slot = slot,
@@ -204,7 +263,7 @@ static DSV_CODE void dvt_run(struct accu_result *result, unsigned profile)
     p->version = 1;
     p->stride = sizeof(struct dvt_row);
     p->profile = profile;
-    p->expected = profile ? DVT_ROWS : 6;
+    p->expected = profile ? DVT_PASSES * DVT_MODES * DVT_AGES * dvt_prefix_count(profile) : DVT_COMPACT_ROWS;
     p->elapsed = TICKS_READ();
     p->target = LOW_REGION + DWS_TARGET_OFFSET;
     p->victim = LOW_REGION + DWS_VICTIM_OFFSET;

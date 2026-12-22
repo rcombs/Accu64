@@ -495,7 +495,7 @@ static DSV_CODE void dsv_run(struct accu_result *result, unsigned profile)
 static DSV_CODE void dsv_test(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    if (profile == DVT_FORWARD || profile == DVT_REVERSE)
+    if (profile >= DVT_FORWARD && profile <= DVT_ODD_REVERSE)
         dvt_run(result, profile);
     else
         dsv_run(result, profile == DSV_FULL);
@@ -515,6 +515,8 @@ static const struct accu_parameter_range dsv_ranges[] = {
     {DSV_FULL, DSV_FULL, 1, "Reciprocal length, edge and posted-store sweep"},
     {DVT_FORWARD, DVT_FORWARD, 1, "First passing vertical line and matched prefixes"},
     {DVT_REVERSE, DVT_REVERSE, 1, "First passing vertical line, reverse first"},
+    {DVT_ODD_FORWARD, DVT_ODD_FORWARD, 1, "Odd vertical start crossover and matched prefixes"},
+    {DVT_ODD_REVERSE, DVT_ODD_REVERSE, 1, "Odd vertical start crossover, reverse first"},
 };
 static const struct accu_parameters dsv_parameters = {
     .ranges = dsv_ranges, .range_count = sizeof dsv_ranges / sizeof *dsv_ranges,

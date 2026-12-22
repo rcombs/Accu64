@@ -14,7 +14,8 @@ from scope_mailbox import MAILBOX_MAGIC, decode as decode_mailbox
 HEADER = Struct(">208I")
 ROW = Struct(">65I")
 STARTS = (1023, 37, 196, 198, 200)
-MODES = ("empty", "passing", "start-196", "start-198", "start-200")
+ODD_STARTS = (1023, 37, 196, 197, 198)
+COMPACT_STARTS = (*STARTS, 197)
 AGES = (24, 2560)
 
 
@@ -35,13 +36,23 @@ def survey(words):
                                   for start, end, line in edges[1:]})
 
 
+def mode_name(mode, start):
+    if mode < 2:
+        return ("empty", "passing")[mode]
+    return f"start-{start}"
+
+
 def relationship(row, cadence):
-    limit = STARTS[row["mode"]]
+    limit = row["vertical_start"]
     if row["mode"] < 2:
-        return MODES[row["mode"]]
+        return mode_name(row["mode"], limit)
     if row["end_beam"] < limit:
         return "before"
+    # The odd programmed value has no separate progressive CURRENT
+    # readback. The survey still brackets each adjacent even CURRENT.
     edge = cadence and cadence["ages"].get(limit)
+    if limit & 1:
+        return "after-odd-start"
     if edge and row["close_age"][0] > edge[1]:
         return "after-survey"
     if edge and row["close_age"][1] < edge[0]:
@@ -55,12 +66,14 @@ def decode(raw):
     h = HEADER.unpack_from(raw)
     (magic, version, stride, profile, complete, expected, flags, ticks,
      target, victim, origin, code, first_pc, scan_hash) = h[:14]
-    if (magic, version, stride) != (0x44565431, 1, ROW.size) or profile not in (0, 2, 3):
+    if (magic, version, stride) != (0x44565431, 1, ROW.size) or profile not in (0, 2, 3, 4, 5):
         raise ValueError("Invalid DVT1 header")
     if complete > expected or len(raw) != HEADER.size + complete * ROW.size:
         raise ValueError("Invalid DVT1 packet length")
-    if expected not in ((340, 420) if profile else (6,)):
+    valid_counts = (160,) if profile >= 4 else (340, 420) if profile else (6, 7)
+    if expected not in valid_counts:
         raise ValueError("Invalid DVT1 visit count")
+    starts = ODD_STARTS if profile >= 4 else STARTS if profile else COMPACT_STARTS
     surveys = [survey(h[i:i + 18]) for i in range(28, len(h), 18)]
     rows = []
     seen = set()
@@ -68,22 +81,23 @@ def decode(raw):
         mode, age, slot = values[:3]
         row = decode_row(sequence, values[3:])
         visit = row["visit"]
-        if (mode >= len(MODES) or age >= len(AGES) or visit not in (0, 1)
+        if (mode >= len(starts) or age >= len(AGES) or visit not in (0, 1)
                 or (profile and slot >= expected // 20)
-                or (not profile and (mode not in (0, 1, 3) or age or visit or slot >= 2))):
+                or (not profile and (mode not in (0, 1, 3, 5) or age or visit or slot >= 2
+                                     or (mode == 5 and (expected != 7 or slot))))):
             raise ValueError("Invalid DVT1 arm")
         key = visit, mode, age, slot
         if key in seen:
             raise ValueError("Duplicate DVT1 arm")
         seen.add(key)
-        if not row["flags"] and (row["vertical"] != ((STARTS[mode] << 16) | 511)
+        if not row["flags"] and (row["vertical"] != ((starts[mode] << 16) | 511)
                                  or row["age"] != AGES[age] or row["kind"] != 0
                                  or row["horizontal"] or row["beam"] != 192):
             raise ValueError("Mismatched DVT1 fixture")
-        row.update(mode=mode, age_index=age, slot=slot,
+        row.update(mode=mode, age_index=age, slot=slot, vertical_start=starts[mode],
                    close_age=[elapsed(row[edge], row["close"]) for edge in ("edge_hi", "edge_lo")])
-        pass_index = visit ^ int(profile == 3)
-        cadence = surveys[5 * pass_index + mode]
+        pass_index = visit ^ (profile & 1)
+        cadence = surveys[5 * pass_index + mode] if profile else None
         row["first_passing_relation"] = relationship(row, cadence)
         rows.append(row)
     return dict(sha256=sha256(raw).hexdigest(), profile=profile, expected=expected, complete=complete,
@@ -107,7 +121,8 @@ def comparisons(report):
                 continue
             empty = arms[0]
             aperture = intersection([empty, row])
-            item = dict(visit=visit, age=AGES[age], lines=prefix, mode=MODES[mode],
+            name = mode_name(mode, row["vertical_start"])
+            item = dict(visit=visit, age=AGES[age], lines=prefix, mode=name,
                         aperture=aperture, phase=row["actual_phase"],
                         issue_delta=row["issue"] - empty["issue"],
                         drain_delta=row["drain"] - empty["drain"],
@@ -118,7 +133,7 @@ def comparisons(report):
             if key in previous:
                 old_empty, old = previous[key]
                 bounds = intersection([old_empty, old, empty, row])
-                increments.append(dict(visit=visit, age=AGES[age], mode=MODES[mode],
+                increments.append(dict(visit=visit, age=AGES[age], mode=name,
                                        lines=[old["prefix"], prefix], aperture=bounds,
                                        relations=[old["first_passing_relation"], item["relation"]],
                                        beam=[old["end_beam"], row["end_beam"]],
