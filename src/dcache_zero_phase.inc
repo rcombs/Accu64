@@ -8,7 +8,7 @@
 #include "test_overlay.h"
 
 #include "../tests/dcache_zero_phase/layout.h"
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #ifdef ZERO_FIRST_STORE
 #include "kseg1_dwell.h"

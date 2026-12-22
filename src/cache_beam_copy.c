@@ -4,7 +4,7 @@
 #include "memory_map.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #define BEAM_LATE(name) __attribute__((section(".text.accu64.after_timing.beam_copy." #name)))

@@ -6,7 +6,7 @@
 #include "test_policy.h"
 #include "vi_compare_sample_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = 1584, SHORT_ID = 1585, MAGIC = 0x56435331, /* VCS1 */

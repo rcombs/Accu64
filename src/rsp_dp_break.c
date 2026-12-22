@@ -2,7 +2,7 @@
 #include "device_overlap.h"
 #include "dmem_bandwidth.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { OUTSTANDING, DRAINED, IRQ_DISABLED, ARMS, REPEATS = 2 };
 enum { PRIOR_DP, AUDIO_SP, GRAPHICS_SP, AUDIO_BREAK, LATER_DP, EVENTS };

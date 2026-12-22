@@ -3,7 +3,7 @@
 #include "rdram_fixtures.h"
 
 #include "../tests/mi_branch_exl/layout.h"
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <stdint.h>
 

@@ -6,7 +6,7 @@
 #include "rdram_fixtures.h"
 
 /* A running SP interrupt followed by BREAK or quiet HALT during two incoming DMAs. */
-#include <libdragon.h>
+#include <rdk.h>
 #include <cop0.h>
 #include <string.h>
 

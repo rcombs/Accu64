@@ -1,7 +1,7 @@
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum {

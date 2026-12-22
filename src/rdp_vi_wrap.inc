@@ -8,7 +8,7 @@
 #include "rdp_vi_wrap_layout.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum {

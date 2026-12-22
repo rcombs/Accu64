@@ -5,7 +5,7 @@
 #include "memory_map.h"
 #endif
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 #include <stddef.h>
 

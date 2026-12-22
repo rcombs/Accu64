@@ -2,7 +2,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     VISITS = 8, MODES = 2, RESIDENCIES = 5, SCHEDULES = 4, VI_REGS = 14,

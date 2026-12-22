@@ -2,7 +2,7 @@
 #include "device_overlap.h"
 #include "memory_map.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { MI_SP = 1, MI_SI = 2, IRQ = MI_SP | MI_DP | MI_SI };
 enum { RUNNING, STOPPED, SI_ACTIVE, PROMOTED, DRAINED, SI_DRAINED, REPLAYED, EDGES };

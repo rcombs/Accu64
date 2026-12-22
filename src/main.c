@@ -22,7 +22,7 @@
 
 #include <assert.h>
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>

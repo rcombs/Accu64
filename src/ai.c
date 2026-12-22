@@ -5,7 +5,7 @@
 #include "rdram_fixtures.h"
 #include "rdp_test.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { AI_ADDR, AI_LEN, AI_CONTROL, AI_STATUS, AI_RATE, AI_BITRATE };
 #define AI_BUSY UINT32_C(0x40000000)

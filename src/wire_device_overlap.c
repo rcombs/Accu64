@@ -5,7 +5,7 @@
 #include "rdram_fixtures.h"
 
 #include <inttypes.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <malloc.h>
 #include <string.h>
 

@@ -1,7 +1,7 @@
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     SIZES = 3, REPEATS = 2, TAILS = 2, OPS = 3, PUBLICATION = 2, PASSES = 2,

@@ -6,7 +6,7 @@
 
 #include "../tests/ifetch_uncached/row13.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #ifdef IFETCH_ROW13_LATE
 #include <unistd.h>

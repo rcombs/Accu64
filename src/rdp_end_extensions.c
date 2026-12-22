@@ -19,7 +19,7 @@
 #include "scratch_code.h"
 #include "test_overlay.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum {

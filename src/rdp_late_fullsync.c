@@ -5,7 +5,7 @@
 #include "rdp_late_fullsync_observer.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum {

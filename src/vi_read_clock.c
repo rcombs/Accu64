@@ -3,7 +3,7 @@
 #include "rdram_fixtures.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <stdint.h>
 

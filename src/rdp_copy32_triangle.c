@@ -1,6 +1,6 @@
 #include "rdp_test.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { HEALTHY, EMPTY, COVERED, ARMS };
 enum { WIDTH = 32, HEIGHT = 4, GUARD = 16, ROWS = 2 };

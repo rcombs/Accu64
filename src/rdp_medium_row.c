@@ -4,7 +4,7 @@
 #include "rdp_test.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #define MED_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.3.medium_row")))

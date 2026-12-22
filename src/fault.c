@@ -7,7 +7,7 @@
 #include "test_overlay.h"
 
 #include <assert.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <setjmp.h>
 
 static jmp_buf checkpoint;

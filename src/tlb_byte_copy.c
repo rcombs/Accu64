@@ -7,7 +7,7 @@
 #include "rdram_fixtures.h"
 
 #include <exception.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     VISITS = 2, VIDEO = 2, PHASES = 2, LAYOUTS = 2, SIZES = 3, STATES = 3, VIEWS = 2,

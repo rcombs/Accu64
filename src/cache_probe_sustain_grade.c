@@ -2,7 +2,7 @@
 #include "cache_probe_sustain.h"
 #include "cache_victim.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #include "cache_probe_short_shared.inc"
 #include "cache_probe_sustain_rows.inc"

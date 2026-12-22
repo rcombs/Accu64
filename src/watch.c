@@ -2,7 +2,7 @@
 #include "watch_probe.h"
 #include "fault.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum {

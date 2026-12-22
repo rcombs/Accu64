@@ -5,7 +5,7 @@
 
 #include "device_overlap.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { EMPTY, STRAIGHT, WIDE, STRAIGHT_Z, STEEP, STEEP_Z, ARMS };
 enum { WIDTH = 352, HEIGHT = 4, ROW_WORDS = WIDTH / 2, GUARD_WORDS = 16 };

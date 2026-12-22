@@ -11,7 +11,7 @@
 #include "scratch_code.h"
 
 #include <exception.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { LONG, SHORT, ADJACENT, ADJACENT_INTERLEAVED, REMOTE, REMOTE_INTERLEAVED, SHAPES };
 

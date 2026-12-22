@@ -3,7 +3,7 @@
 #include "probe_capture.h"
 #include "rdp_vi.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum {

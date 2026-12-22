@@ -2,7 +2,7 @@
 #include "rdp_startup.h"
 #include "device_overlap.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { BEFORE, FIRST, NEW_START, END_0, CURRENT_0, END_1, CURRENT_1, END_2, CURRENT_2,
        RAW_SP, RAW_DP, EVENTS };

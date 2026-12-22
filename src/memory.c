@@ -8,7 +8,7 @@
 #include "scratch_code.h"
 
 #include <limits.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     NODES = 64, PHASES = 128, DMA_BYTES = 128 * 1024, PI_BYTES = 32 * 1024,

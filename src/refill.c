@@ -5,7 +5,7 @@
 #include "count_phase.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { LINES = 128, LINE_BYTES = 16, CACHE_BYTES = 8192, REPEATS = 12 };
 enum { TARGET_OFFSET = 0x400, PRIME_OFFSET = 0x1000, PROBE_BYTES = 512 };

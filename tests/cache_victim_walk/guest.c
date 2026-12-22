@@ -1,5 +1,5 @@
 #include <assert.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 #include "../../src/cache_victim.h"
 

@@ -8,7 +8,7 @@
 #include "rdp_vi.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <string.h>
 

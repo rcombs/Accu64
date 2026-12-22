@@ -11,7 +11,7 @@
 #include "rdram_fixtures.h"
 
 #include <cop0.h>
-#include <libdragon.h>
+#include <rdk.h>
 
 #include "../tests/imem_wait_overwrite/layout.h"
 

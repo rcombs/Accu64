@@ -5,7 +5,7 @@
 #include "sp_absent_mix_layout.h"
 #include "sp_ram_turnaround_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

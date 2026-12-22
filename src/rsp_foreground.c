@@ -5,7 +5,7 @@
 #include "rsp_foreground.h"
 #include "rsp_vector_issue.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     COMPUTE, HOT_LOAD, REFILL, POLL, MODES,

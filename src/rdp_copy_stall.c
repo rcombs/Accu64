@@ -1,7 +1,7 @@
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     COPY_WIDTH = RDP_COPY_WIDTH, COPY_CLIP_WIDTH = 512, COPY_HEIGHT = RDP_COPY_HEIGHT,

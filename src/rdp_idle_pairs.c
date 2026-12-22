@@ -9,7 +9,7 @@
 #include "scratch_code.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum { DRP_ID = 2429, DRP_MAGIC = 0x44525032 }; /* DRP2 */

@@ -2,7 +2,7 @@
 #include "boot_ipl3.h"
 #include "boot_probe.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     DEADLINE = 4096, SEED = 8192, RESET_LIMIT = 1024, TIMER_IRQ = 1u << 15,

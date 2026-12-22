@@ -8,7 +8,7 @@
 #include "sp_parcel_refill_layout.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

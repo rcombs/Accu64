@@ -1,6 +1,6 @@
 #include "memory_map.h"
 #include "rdp_test.h"
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     SP_DMEM_BASE = 0xa4000000u, SP_IMEM_BASE = 0xa4001000u,

@@ -29,7 +29,7 @@ class TraceExportTests(unittest.TestCase):
         cls.work = TemporaryDirectory()
         cls.addClassCleanup(cls.work.cleanup)
         path = Path(cls.work.name)
-        (path / 'libdragon.h').write_text(GRAPHICS_STUB)
+        (path / 'rdk.h').write_text(GRAPHICS_STUB)
         (path / 'bridge.c').write_text('''#include "trace_stream.h"
 #include "probe_capture.h"
 #include "test_policy.h"

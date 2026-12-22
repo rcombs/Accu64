@@ -10,7 +10,7 @@
 #include "test_policy.h"
 #endif
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <string.h>
 

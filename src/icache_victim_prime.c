@@ -8,7 +8,7 @@
 #include "scratch_code.h"
 #include "test_policy.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = 2420, MAGIC = 0x49565031, /* IVP1 */

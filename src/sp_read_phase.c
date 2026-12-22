@@ -3,7 +3,7 @@
 #include "probe_devices.h"
 #include "rdp_test.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     MAGIC = 0x53505231, VISITS = 4, PHASES = 6, CASES = 10,

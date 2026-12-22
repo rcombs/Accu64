@@ -10,7 +10,7 @@
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

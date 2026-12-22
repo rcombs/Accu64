@@ -2,7 +2,7 @@
 #include "cache_probe_short.h"
 #include "cache_victim.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #define BEAM_LATE(name) __attribute__((section(".text.accu64.after_timing.beam_first." #name)))

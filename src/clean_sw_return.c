@@ -6,7 +6,7 @@
 #include "refresh.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = 2419, MAGIC = 0x43535731, /* CSW1 */

@@ -6,7 +6,7 @@
 #include "scratch_code.h"
 #include "single_refill_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { ID = 1579, MAGIC = 0x53525531, PASSES = 8, HALVES = 2, STATES = 2 };
 enum { LW_INDEPENDENT, LW_IMMEDIATE, LW_SPACED, LWC_INDEPENDENT, LWC_IMMEDIATE, LWC_SPACED,

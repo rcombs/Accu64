@@ -8,7 +8,7 @@
 #include "test_policy.h"
 #include "vi_aa_admission_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <string.h>
 

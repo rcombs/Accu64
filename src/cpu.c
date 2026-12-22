@@ -1,6 +1,6 @@
 #include "accu64.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     SKIP_SP_ACTIVE = 1,

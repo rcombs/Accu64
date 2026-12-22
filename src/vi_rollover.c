@@ -7,7 +7,7 @@
 #include "scratch_code.h"
 #include "vi_rollover_observer_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

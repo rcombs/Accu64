@@ -3,7 +3,7 @@
 #include "rdp_test.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum { DCR_MAGIC = 0x44435231, PHASES = 6, VISITS = 2, CONTROL_AGE = 96 };

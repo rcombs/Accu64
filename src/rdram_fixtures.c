@@ -1,7 +1,7 @@
 #include "rdram_fixtures.h"
 
 #include <errno.h>
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdbool.h>
 
 _Static_assert((ACCU_SCRATCH_BASE & 0x1fffffffu) + ACCU_SCRATCH_BYTES < ACCU_EXPANSION_FIXTURE_BASE,

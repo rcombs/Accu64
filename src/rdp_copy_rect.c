@@ -3,7 +3,7 @@
 #include "probe_devices.h"
 #include "rdp_test.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 static uint32_t address(const void *p)
 {

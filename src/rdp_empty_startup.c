@@ -5,7 +5,7 @@
 #include "probe_devices.h"
 #include "rdp_vi.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     EMPTY_MAGIC = 0x45535431, /* EST1 */

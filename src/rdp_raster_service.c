@@ -6,7 +6,7 @@
 #include "rdp_vi.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 #define RASTER_LATE __attribute__((section(".text.accu64.after_timing.raster_service")))

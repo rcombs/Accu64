@@ -2,7 +2,7 @@
 #line 1 "guest.c"
 /* Independently authored libdragon ROM. Draws a synthetic tiled image while
  * varying only the render tile's TMEM address relative to a preceding upload. */
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 #include <usb.h>
 

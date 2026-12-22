@@ -4,7 +4,7 @@
 #include "rdp_test.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #define IWA_CODE __attribute__((section(".text.accu64.after_scopes.final.51.imem_write_aperture")))
 #define IWA_DATA __attribute__((section(".rodata.accu64.after_scopes.final.51.imem_write_aperture")))

@@ -1,6 +1,6 @@
 #include "device_overlap.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { SP_MEM, SP_DRAM, SP_RD_LEN, SP_WR_LEN, STATUS_WORD };
 enum { MI_SP = 1, BUSY = SP_STATUS_DMA_BUSY, FULL = SP_STATUS_DMA_FULL, DMA = BUSY | FULL };

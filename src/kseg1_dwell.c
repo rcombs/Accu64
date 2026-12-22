@@ -5,7 +5,7 @@
 #include "refresh.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     MAGIC = 0x5a584431,

@@ -4,7 +4,7 @@
 #include "device_overlap.h"
 #include "rdp_startup.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #if RSP_STORE_ALIAS_INCLUDED
 enum { TAG_ADDRESS = 0x700, TAG = 0x5c39, SOURCE = 0xa1b2c3d4u, MI_SP = 1, HALT_LIMIT = 10000 };

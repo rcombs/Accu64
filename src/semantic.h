@@ -2,7 +2,7 @@
 #define ACCU64_SEMANTIC_H
 
 #include "accu64.h"
-#include <libdragon.h>
+#include <rdk.h>
 
 /* Exact, untimed instruction probes. Generated code and exception records
  * have fixed scratch addresses; recovery uses a resident assembly landing pad. */

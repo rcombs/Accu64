@@ -1,6 +1,6 @@
 #include "cart_rom.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum { CART_ROM = 0x10000000, PI_BUSY = 3, PI_ERROR = 4, PI_INTERRUPT = 8,

@@ -10,7 +10,7 @@
 #include "rdram_fixtures.h"
 
 /* The CPU polls CP0 while the RSP makes its first measured call into IMEM. */
-#include <libdragon.h>
+#include <rdk.h>
 #include <cop0.h>
 #include <string.h>
 

@@ -1,7 +1,7 @@
 #include "test_overlay.h"
 #include "cart_rom.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     DIRECTORY_MAGIC = 0x4136344f, /* A64O */

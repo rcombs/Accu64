@@ -5,7 +5,7 @@
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 #define AIE_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.124.ai_admission")))
 

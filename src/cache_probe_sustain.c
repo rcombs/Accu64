@@ -3,7 +3,7 @@
 #include "cache_victim.h"
 #include "memory_map.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 #define beam_edge sustain_beam_edge

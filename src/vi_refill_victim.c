@@ -6,7 +6,7 @@
 #include "scratch_code.h"
 #include "vi_refill_victim_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum {
     ID = 1582, SHORT_ID = 1583, MAGIC = 0x56525631, /* VRV1 */

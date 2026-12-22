@@ -1,7 +1,7 @@
 #include "ram.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 static void expansion_regions(struct accu_result *r)
 {

@@ -6,7 +6,7 @@
 #include "scratch_code.h"
 #include "vi_handler_cache_layout.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

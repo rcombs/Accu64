@@ -2,7 +2,7 @@
 #include "rdram_fixtures.h"
 #include "refresh.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <string.h>
 
 enum {

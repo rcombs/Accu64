@@ -5,7 +5,7 @@
 #include "probe_capture.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stdint.h>
 
 enum { FULL = 2048, PAGE = 2048, GUARD_WORDS = 16, PASSES = 4, ARMS = 2, REPEATS = 16,

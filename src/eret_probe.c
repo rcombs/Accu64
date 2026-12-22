@@ -1,6 +1,6 @@
 #include "eret_probe.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { IE = 1, EXL = 2, ERL = 4, TEST_STATUS = 0x0000ff00 };
 enum {

@@ -5,7 +5,7 @@
 #include "ri_status_layout.h"
 #include "scratch_code.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 #include <stddef.h>
 
 enum {

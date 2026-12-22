@@ -1,7 +1,7 @@
 #include "rdp_test.h"
 #include "rdram_fixtures.h"
 
-#include <libdragon.h>
+#include <rdk.h>
 
 enum { CONTROL, ORDINARY, MAPPED, WIDTH_2049, WIDTH_2689, WIDTH_3329, CASES };
 enum { NO_BLOCK, PASSING_BLOCK, STALL_BLOCK, FORWARD_BLOCK, SWAPPED_BLOCK, SPAN_2049, SPAN_2689 };
