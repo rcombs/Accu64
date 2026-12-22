@@ -1842,6 +1842,66 @@ The raw packets, decoder, and addressed request revision
 are retained in
 `Accu64Validation/runs/cf341dccad0da146f5a57505352053dd047b51a2aad1309a1e065abea8554f33/`.
 
+### VIF1 taken branch, parameter 3
+
+Two direct NTSC SummerCart64 cold boots of #2469 parameter 3 passed
+all 336 visits each. The two flow paths shared all 84 RI-relative
+opening apertures per boot, including the NOP controls, and all
+168 NOP-relative quartets matched. All 336 corresponding openings
+overlapped across boots and every measured interval agreed. The delay slot and the slots one
+and two instructions before the branch were each exercised with one
+and four stores. Register witnesses confirmed all four individual
+writes. The original #2469 profiles 0, 1 and 2 passed all 72, 216
+and 504 visits, respectively. The compact #2528 scope passed all
+112 visits. The standalone check from the unselected ROM took
+87.817 ms from USB dispatch to test end. The warm `2470 2528 2469 2528`
+order also passed, with #2528 taking 60.524 and 60.671 ms.
+[Fixture and decoder](../cpu.md#vif1-taken-branch-to-a-demand-refill)
+
+These CPU-clock spans apply to both control flows. The signed
+interaction subtracts the NOP cold-minus-hot span from the store
+arm's cold-minus-hot span within each flow.
+
+| Stores | Slots after final store | Cold successor span | Successor interaction | Ordered read interaction | Total interaction |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | — | 59–60 | 0 | 0 | 0 |
+| 1 | 0 | 59–60 | 0 | 0 | 0 |
+| 1 | 2 | 63–64 | +4 to +5 | 0 | +4 to +5 |
+| 1 | 3 | 62–63 | +3 to +4 | 0 | +3 to +4 |
+| 4 | 0 | 78–79 | +19 to +20 | −23 to −21 | −4 to −2 |
+| 4 | 2 or 3 | 89–90 | +30 | −23 to −21 | +7 to +9 |
+
+The predecessor stamp is five Count after opening in every arm.
+The successor follows at 16 CPU clocks warm, while the cold timing
+depends on the last store placement. Every cold ordered read takes
+25 clocks. The difference between the taken-branch and sequential
+interactions is zero at every measured phase and placement, both
+through the first successor stamp and through ordered readback.
+The stamps constrain the CPU-visible effect of posting on each
+path. Individual bus grant order remains unresolved.
+
+All native runs passed the setup, write and cache guards. For four
+stores with the final store in the delay slot, the taken-branch
+successor interaction minus its sequential counterpart is zero on
+sealed Ares `f029fd5f`, +8 to +10 clocks on sealed Mupen `05e3be66`,
++12 to +15 on sequential-only Ares `97f7350d`, +14 to +15 on
+sequential-only Mupen `93de7963`, and +8 to +9 on general-overlap
+Mupen `bed9a9d9`. Both rebuilt Mupen candidates matched their
+archived executable component hashes and reproduced the old VIF1
+spacing packets byte for byte. Sequential-only Ares reproduced its
+old spacing packet too. Every native run missed at least one
+absolute or relative timing bound.
+
+The scoped ROM SHA-256 is
+`050625ca4dcca555d0b8daeeb8356fbe64f46e558b9f9d1f109eff8639fabaf9`.
+The scored cold raw packets are
+`cbd7538d44bd257f0ebe4bb999bb531f54ac6af726b49bcd820fc2fb7e47e559`
+and `b2287e08613c1b7173de62d05cb14a4c86f437da0e9aa01fdee4ca8f4801c5f1`.
+The addressed request SHA-256 is
+`01f7b6c82bebdd9630dd31d8e72be0c882d3bc05c95a0cda43929e94598352f7`.
+The scoped ROM, raw packets, decode, and native models are in
+`Accu64Validation/runs/050625ca4dcca555d0b8daeeb8356fbe64f46e558b9f9d1f109eff8639fabaf9/`.
+
 ## MPT1 mixed RCP register posting
 
 Two independent direct NTSC SummerCart64 boots passed all 816
