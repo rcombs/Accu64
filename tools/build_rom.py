@@ -166,11 +166,15 @@ def install_sdk(cache, prefix, compiler, revision, env, jobs):
         return
 
     prefix.parent.mkdir(exist_ok=True)
-    with TemporaryDirectory(prefix="rdk-", dir=cache) as temporary:
-        staging = Path(temporary)
+    build_dir = ROOT / "build"
+    build_dir.mkdir(exist_ok=True)
+    # The SDK Makefile uses the physical source directory in unquoted
+    # include flags. Keep sources out of the cache, which may be a symlink.
+    with (TemporaryDirectory(prefix="rdk-source-", dir=build_dir) as source_dir,
+          TemporaryDirectory(prefix="rdk-install-", dir=cache) as install_dir):
+        source = Path(source_dir)
+        staging = Path(install_dir)
         archive = staging / "sdk.tar"
-        source = staging / "source"
-        source.mkdir()
         run("git", "-C", ROOT / "rdk", "archive", f"--output={archive}", revision, env=env)
         run("tar", "-xf", archive, "-C", source)
 
