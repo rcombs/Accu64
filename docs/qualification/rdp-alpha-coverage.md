@@ -83,8 +83,25 @@ scratch; numeric constants and helpers belong to the owning overlays.
 Durable archive `rdp-alpha-coverage-1c2b2bdb9874` contains all four images,
 all cold packets and receipts, the regular sequence, decoded numeric
 observations, complete USB/controller transcripts, source archive/bundle,
-build/host logs, EEPROM seed and a verified SHA-256 manifest. The merge
-worker must rebase and perform full cold Default, warm ALL and fresh USB
-README screenshots under the landing runbook.
+build/host logs, EEPROM seed and a verified SHA-256 manifest.
+
+## Full-suite landing and screenshots
+
+The landing ROM built from `a157af8807531d9b436bdec0081ee1cef57c382f`
+on `1808036418a7b6e68630fdbd839558a294d1e7fa` with pinned RDK
+`db6698d2dcf744353053bdfde152761b6e0e3275` and no build-time exclusions.
+Its SHA-256 is `4996885d9704999e1415a0e21d38339b0fb3b5eaf2a1df885cb5044dd44ce60b`.
+On the original TAS-Mini console, cold Default and same-boot warm ALL
+each finished 1,601 rows with 258 expected skips and zero failures.
+New rows 2650–2673 passed both runs. Every inherited verdict matched
+main by ID in both generations.
+
+The summary and multicolor results pages 28–41 came from warm batch 2.
+The timing detail shows test 24 in batch 3 from the same boot and lease.
+Every native 320×240 image and its nearest-neighbor 640×480 replacement
+decoded to results matching its USB generation. The scaled images were
+visually inspected and replace the three tracked screenshots.
+The validation archive under the landing ROM digest retains both full
+reports, the exact ROM, all original images and their verification data.
 
 [Construction and references](../rdp-alpha-coverage.md)
