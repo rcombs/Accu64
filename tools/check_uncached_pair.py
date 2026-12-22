@@ -21,7 +21,7 @@ def decode(raw):
     (magic, version, argument, count, expected, stride, flags, first, second, prefix,
      count_pc, loop, load, stop, target, same, other, victim, origin, ticks,
      start_ri, end_ri) = HEADER.unpack_from(raw)
-    if (magic, version, stride) != (0x55435031, 1, ROW.size):
+    if magic != 0x55435031 or version not in (1, 2) or stride != ROW.size:
         raise ValueError("Invalid UCP1 header")
     gaps = tuple(range(3, 10)) if argument else (3, 4, 5)
     if argument not in (0, 1, 2) or expected != 4 * (2 + len(gaps) * 9):
@@ -45,22 +45,23 @@ def decode(raw):
         opened, stamps, values = tail[:3], tail[3:9], tail[9:11]
         after_tag, checksum, accumulator, word, done = tail[11:]
         open_half = ((opened[1] - opened[0]) & U32) - 1
-        prefix_half = 2 - ((stamps[1] - stamps[0]) & U32)
+        prefix_half = ((stamps[1] - stamps[0]) & U32) - 1
         close_half = ((stamps[4] - stamps[3]) & U32) - 1
+        span = (2 * ((stamps[0] - opened[2]) & U32) + prefix_half - open_half
+                if not original and done else None)
+        prime_clocks = span - 3 - gap - (prime == 0) if span is not None else None
         rows.append(dict(visit=visit, wanted=wanted, gap=gap, state=STATES[state],
                          prime=PRIMES[prime], original=bool(original), flags=failed, core=core,
-                         prime_clocks=setup if not original else None,
-                         opening_to_prefix=2 * ((stamps[0] - opened[2]) & U32) + prefix_half - open_half
-                         if not original and done else None,
+                         prime_clocks=prime_clocks, guest_prime_clocks=setup,
+                         opening_to_prefix=span,
                          opening_to_close=2 * ((stamps[3] - opened[2]) & U32) + close_half - open_half
                          if not original and done else None,
                          pre_prime_phase=opening if not original else None, launch_phase=launch,
-                         stamp_halves=[open_half if not original else None, prefix_half, 1 - prefix_half,
-                                       close_half],
+                         stamp_halves=[open_half if not original else None, prefix_half, prefix_half, close_half],
                          open=opened, stamps=stamps, second_address=second_address,
                          tags=[before_tag, after_tag], values=values, donor=donor,
                          checksum=checksum, accumulator=accumulator, word=word, done=done))
-    return dict(sha256=sha256(raw).hexdigest(), argument=argument, complete=count, expected=expected,
+    return dict(sha256=sha256(raw).hexdigest(), version=version, argument=argument, complete=count, expected=expected,
                 flags=flags, origin=origin, ticks=ticks, ri=[start_ri, end_ri],
                 pcs=dict(first=first, second=second, prefix=prefix, count=count_pc, loop=loop,
                          load=load, stop=stop),
@@ -71,6 +72,9 @@ def check(report):
     if (report["flags"] or report["complete"] != report["expected"]
             or any(r["flags"] or r["done"] != 1 for r in report["rows"])):
         raise ValueError("Incomplete or failing UCP1 visits")
+    if report["version"] == 2 and any(not r["original"] and r["prime_clocks"] != r["guest_prime_clocks"]
+                                      for r in report["rows"]):
+        raise ValueError("UCP1 guest and raw setup clocks differ")
 
 
 def contrasts(report):

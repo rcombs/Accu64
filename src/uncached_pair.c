@@ -100,8 +100,10 @@ static bool measurements(struct row *r, uint32_t origin)
     if (!t->done || !accu_count_phase_cycles(t->stamps, &r->core) || r->core > 192)
         return false;
     const uint32_t a = t->stamps[1] - t->stamps[0];
-    const uint32_t half_prefix = 2 - a;
-    r->launch = phase(t->stamps[2], a - 1, origin);
+    /* The first and third stamps are eight CPU clocks apart. They
+       share a Count half, including when the second stamp is odd. */
+    const uint32_t half_prefix = a - 1;
+    r->launch = phase(t->stamps[2], half_prefix, origin);
     if (r->original)
         return true;
 
@@ -212,8 +214,8 @@ static void score(struct accu_result *result, const struct packet *p, unsigned c
             const struct row *const same = at(p, base, cells, cell + SAME_PAGE);
             const struct row *const other = at(p, base, cells, cell + OTHER_PAGE);
             const bool hot = first->state == UCP_HIT;
-            accu_timing_check(result, (int)same->setup - (int)first->setup, 31, 35);
-            accu_timing_check(result, (int)other->setup - (int)same->setup, hot ? 5 : 6, hot ? 9 : 10);
+            accu_timing_check(result, (int)same->setup - (int)first->setup, 32, 34);
+            accu_timing_check(result, (int)other->setup - (int)same->setup, hot ? 6 : 7, hot ? 8 : 9);
             accu_timing_check(result, (int)same->core - (int)first->core, hot ? 0 : -1, hot ? 0 : 1);
             accu_timing_check(result, (int)other->core - (int)same->core, hot ? 0 : 6, hot ? 0 : 8);
         }
@@ -237,7 +239,7 @@ static void test(struct accu_result *result)
                                      * CACHE_STATES * PRIMES;
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 1, .argument = argument, .stride = sizeof(struct row),
+        .magic = MAGIC, .version = 2, .argument = argument, .stride = sizeof(struct row),
         .expected = VISITS * PHASES * cells, .first = relocated(ucp_first), .second = relocated(ucp_second),
         .prefix = relocated(ucp_prefix), .count_pc = relocated(ucp_count), .loop = relocated(ucp_loop),
         .load = relocated(ucp_load), .stop = relocated(ucp_stop), .target = UCP_TARGET,
