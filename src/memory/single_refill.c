@@ -101,6 +101,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         if (!tag_is(s->i_pre[i], address, 0x80) || !tag_is(s->i_post[i], address, 0x80))
             flags |= BAD_TAG;
     }
+
     if ((r->cold ? (s->d_pre & 0xc0) != 0 : !tag_is(s->d_pre, SRU_DEMAND, 0xc0)) ||
         !tag_is(s->d_post, SRU_DEMAND, 0xc0))
         flags |= BAD_TAG;
@@ -110,6 +111,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
         flags |= BAD_VALUE;
     const volatile uint32_t *const backing = UncachedAddr(seed_line);
     r->backing = backing[TARGET_WORD];
+
     for (unsigned i = 0; i < WORDS; ++i)
         if (backing[i] != seed(i))
             flags |= BAD_VALUE;
@@ -119,6 +121,7 @@ static unsigned inspect(struct row *r, uint32_t phase_origin)
     if (!(s->ri[0] & 0x20000u) || ((s->ri[0] ^ s->ri[1]) & ~0x10000u))
         flags |= BAD_DEVICE;
     const uint32_t age = s->stamp[2] - s->edge[1];
+
     const unsigned requested = 2 * (r->pass % 3) + r->half;
     const unsigned realized = 2 * ((s->stamp[2] - phase_origin) % 3) + r->half;
     if (!s->anchored || age < SRU_EDGE_AGE || age > SRU_EDGE_AGE + 96 ||
@@ -151,6 +154,8 @@ static const struct row *cell_at(unsigned pass, unsigned path, unsigned cold, un
     return &PACKET.rows[pass * CELLS + (pass & 1 ? CELLS - 1 - index : index)];
 }
 
+/* Locate the slow part of the sweep by launch phase. A late refill can expose a
+ * load dependency that is hidden at the same spacing elsewhere. */
 static unsigned slow_refill_phase(void)
 {
     /* The independent LW control identifies one slow RCP phase.
@@ -166,6 +171,7 @@ static unsigned slow_refill_phase(void)
             else
                 return 3;
         }
+
     if ((fast | slow) != 7 || (fast & slow) || !slow || (slow & (slow - 1)))
         return 3;
     return __builtin_ctz(slow);
@@ -230,6 +236,7 @@ static void test(struct accu_result *result)
     PACKET.body = SRU_CODE + SRU_BODY_OFF;
     PACKET.demand = SRU_DEMAND;
     PACKET.scratch = SRU_LIVE;
+
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     __asm__ volatile("cfc1 %0,$31\n\tnop\n\tnop" : "=r"(PACKET.fcsr));
     accu_probe_save_video();
@@ -240,6 +247,7 @@ static void test(struct accu_result *result)
     PACKET.vi_h = vi[9];
     PACKET.vi_v = vi[10];
     PACKET.before = accu_refresh_devices_busy();
+
     if (!quiet || PACKET.vi_control || PACKET.vi_h || PACKET.vi_v != 0x03ff0000 || PACKET.before) {
         PACKET.flags = BAD_SETUP;
     } else {
@@ -249,6 +257,7 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < WORDS; ++i)
             backing[i] = seed(i);
         __asm__ volatile("sync" ::: "memory");
+
         for (unsigned pass = 0; pass < PASSES; ++pass) {
             for (unsigned i = 0; i < CELLS; ++i) {
                 struct row *const r = &PACKET.rows[PACKET.complete++];
@@ -260,6 +269,7 @@ static void test(struct accu_result *result)
         if (PACKET.after)
             PACKET.flags |= BAD_DEVICE;
     }
+
     accu_exact(result, PACKET.flags, 0);
     if (!PACKET.flags)
         score(result);

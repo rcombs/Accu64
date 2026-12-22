@@ -111,6 +111,7 @@ static bool drain_contender(enum probe probe)
                     (si[6] & 3) != 0;
         if (!busy)
             return true;
+
         if ((uint32_t)(TICKS_READ() - start) > TICKS_FROM_MS(100))
             break;
     }
@@ -152,6 +153,7 @@ static void restore_memory(void)
             ai[2] = 0;
         }
     }
+
     if (owns_sp && drain_sp()) {
         for (unsigned i = 0; i < 1024; ++i)
             dmem[i] = dmem_backup[i];
@@ -179,6 +181,7 @@ static bool claim_memory(struct accu_result *r, enum probe probe)
         accu_skip(r, SP_ACTIVE);
         return false;
     }
+
     volatile const uint32_t *ai_status = (void *)0xa450000c;
     volatile const uint32_t *pi_status = (void *)0xa4600010;
     volatile const uint32_t *si_status = (void *)0xa4800018;
@@ -190,6 +193,7 @@ static bool claim_memory(struct accu_result *r, enum probe probe)
     }
     __asm__ volatile("mfc0 %0,$12" : "=r"(saved_sr));
     accu_on_cleanup(restore_memory);
+
     uint32_t masked = saved_sr & ~1u;
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(masked) : "memory");
     for (unsigned i = 0; i < 14; ++i)
@@ -208,6 +212,7 @@ static bool claim_memory(struct accu_result *r, enum probe probe)
             dmem_backup[i] = dmem[i];
         owns_sp = true;
         volatile uint32_t *ram = uncached(dma_area);
+
         for (unsigned i = 0; i < DMA_BYTES / 4; ++i)
             ram[i] = PATTERN;
         for (unsigned i = 0; i < 1024; ++i)
@@ -232,6 +237,7 @@ static bool claim_memory(struct accu_result *r, enum probe probe)
         vi[12] = 0x200;
         vi[13] = 0x400;
     }
+
     if (probe >= RDP_READ) {
         if ((probe == RDP_READ && (mi[2] & 0x20)) ||
             (probe == AI_READ && (mi[2] & 4)) ||
@@ -242,6 +248,7 @@ static bool claim_memory(struct accu_result *r, enum probe probe)
         }
         saved_flags = probe == RDP_READ ? dp[3] & 7 :
                       probe == PI_READ ? (pi[4] & 8) || (mi[2] & 0x10) : 0;
+
         if (probe == PI_READ) {
             saved_cursor[0] = pi[0];
             saved_cursor[1] = pi[1];
@@ -255,6 +262,7 @@ static bool claim_memory(struct accu_result *r, enum probe probe)
             for (unsigned i = 0; i < 16; ++i) source_words[i] = pif[i];
         }
         owns_contender = true;
+
         unsigned irq_index = probe == RDP_READ ? 5 : probe == AI_READ ? 2 :
                              probe == PI_READ ? 4 : 1;
         saved_contender_mask = mi[3] & (1u << irq_index);
@@ -267,6 +275,7 @@ static bool claim_memory(struct accu_result *r, enum probe probe)
             ai[5] = 22;
             ai[2] = 1;
         }
+
         if (probe == RDP_READ) {
             data_cache_hit_writeback_invalidate(fillbuffer, sizeof fillbuffer);
             fill_commands[0] = 0xe9000000;
@@ -309,6 +318,7 @@ static uint32_t prepare_ring(unsigned stride, bool kseg1)
         invalidate_word(p);
     }
     sync_cpu();
+
     for (unsigned i = 0; i < NODES; ++i) {
         volatile uint32_t *p = (void *)((uintptr_t)uncached(pool) + i * stride);
         *p = address + ((i + 1) % NODES) * stride;
@@ -347,6 +357,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
         .busy_mask = 1,
     };
     void (*run)(struct memory_sample *) = accu_memory_load;
+
     if (probe == HIT_USE && !arm)
         run = accu_memory_alu;
     if (probe == CLEAN_FILL)
@@ -356,6 +367,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
     if (probe == STREAM_READ || probe == STORE_DRAIN) {
         volatile uint32_t *ram = uncached(pool);
         data_cache_hit_writeback_invalidate(pool, 1024);
+
         for (unsigned i = 0; i < 256; ++i)
             ram[i] = STREAM_WORD;
         sync_cpu();
@@ -366,6 +378,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
         s.data = (uintptr_t)fetch_code;
         run = (void (*)(struct memory_sample *))fetch_code;
     }
+
     if (probe == RDP_READ) { s.busy_address = 0xa410000c; s.busy_mask = 0x160; }
     if (probe == AI_READ) { s.busy_address = 0xa450000c; s.busy_mask = 0x40000000u; }
     if (probe == PI_READ) { s.busy_address = 0xa4600010; s.busy_mask = 1; }
@@ -393,6 +406,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
         sync_cpu();
         s.dma = arm ? (probe == SP_READ ? 1 : 2) : 0;
     }
+
     if (probe >= RDP_READ && arm) {
         volatile uint32_t *ram = uncached(dma_area);
         if (probe == RDP_READ) {
@@ -422,6 +436,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
         sync_cpu();
         contender_inflight = true;
     }
+
     if (probe == VI_READ) {
         /* Suppress the horizontal visible window in the control. Keep the
          * VI enabled so CURRENT continues advancing for scanline matching. */
@@ -454,6 +469,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
     elapsed[1] = s.edge_hi - s.edge_lo;
     elapsed[2] = s.start - s.edge_hi;
     elapsed[3] = s.start - s.edge_lo;
+
     unsigned failed = 0;
     if (!s.elapsed || s.elapsed > TICKS_FROM_MS(10))
         failed |= 1u << 5;
@@ -463,6 +479,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
     bool overlap = probe == SI_READ ? busy_pre && !busy_post : busy_pre && busy_post;
     if (active ? !overlap : (busy_pre || busy_post))
         failed |= 1u << 1;
+
     if (!drain_sp())
         return failed | (1u << 2);
     if (probe == SP_READ && arm && (dmem[0] != PATTERN || dmem[1023] != PATTERN))
@@ -472,6 +489,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
         if (ram[0] != PATTERN || ram[DMA_BYTES / 4 - 1] != PATTERN)
             failed |= 1u << 3;
     }
+
     if (probe >= RDP_READ && arm) {
         if (!drain_contender(probe)) return failed | (1u << 7);
         acknowledge_contender(probe);
@@ -489,6 +507,7 @@ static unsigned sample_arm(struct accu_result *r, enum probe probe, unsigned arm
                 if (ram[i] != source_words[i]) failed |= 1u << 3;
         }
     }
+
     if (probe == STREAM_READ) {
         if (s.final != STREAM_WORD)
             failed |= 1u << 4;
@@ -515,6 +534,7 @@ static void report_metric(struct accu_result *r, enum probe probe, unsigned metr
         [SP_READ] = {815, 1050}, [SP_WRITE] = {875, 1080}, [VI_READ] = {-25, 45},
         [RDP_READ] = {525, 735}, [AI_READ] = {-90, 95}, [PI_READ] = {-90, 110}, [SI_READ] = {-40, 220},
     };
+
     if ((metric == 4 || metric == 5) && probe != REFRESH_LOAD &&
         get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
         accu_exact(r, 0, 0);
@@ -539,6 +559,7 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
         remember_failure(probe, r);
         return;
     }
+
     if (probe == FETCH_FILL)
         accu_install_code(fetch_code, accu_memory_fetch_image,
                           (accu_memory_fetch_image_end - accu_memory_fetch_image) * sizeof(uint32_t));
@@ -548,6 +569,7 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
     }
     int32_t lo[3] = {INT32_MAX, INT32_MAX, INT32_MAX};
     int32_t hi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+
     uint32_t edge_width = 0, phase_lo = UINT32_MAX, phase_hi = 0;
     /* Each phase is measured in BOTH orders. Small delays step by an odd
      * number of CPU cycles (including the two halves of Count). The wider
@@ -563,6 +585,7 @@ static void memory_case(struct accu_result *r, enum probe probe, unsigned metric
         unsigned delay = phase < 64 ? phase : ((phase - 64) * 73 + 17) % 2048;
         if (probe == VI_READ)
             delay = n < 8 ? n : ((n - 8) * 293 + 17) % 2048;
+
         if (probe == REFRESH_LOAD)
             delay = n % 64; /* Stay close to the witnessed edge. */
         if (probe == SI_READ)

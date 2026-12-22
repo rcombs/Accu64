@@ -59,6 +59,8 @@ static void restore(void)
     PACKET.restore_pending = 0;
 }
 
+/* A zero vertical total is the condition under test. Verify the VI configuration
+ * before attributing changes in refresh behavior to that setting. */
 static bool video_matches(const uint32_t words[VI_REGS], const struct arm *arm)
 {
     return words[CONTROL] == 0 && words[V_TOTAL] == arm->vertical &&
@@ -103,6 +105,7 @@ static void measure(struct arm *arm, unsigned cell)
         arm->after[i] = refresh_read(regs[i]);
     if (!video_matches(arm->after, arm))
         arm->flags |= BAD_CONFIG;
+
     if (arm->count != EDGES || arm->stop)
         arm->flags |= BAD_PROGRESS;
     if (!(arm->initial & ENABLE) || (arm->initial ^ PACKET.initial_ri) & ~BANK ||
@@ -143,6 +146,7 @@ static void test(struct accu_result *result)
     PACKET.tv = get_tv_type();
     PACKET.no_edge = TICKS_FROM_US(200);
     PACKET.timeout = TICKS_FROM_MS(5);
+
     const volatile uint32_t *const boot = UncachedAddr(accu_boot_entry_words);
     PACKET.boot_stamp = boot[ACCU_BOOT_ENTRY_WORDS];
     PACKET.boot_vertical = boot[boot_word_vi_v_sync];
@@ -160,6 +164,7 @@ static void test(struct accu_result *result)
         refresh_write(regs[V_START], 0x03ff0000);
         refresh_write(regs[INTR], 1023);
         accu_install_code(ACCU_SCRATCH(refresh_progress_code), accu_refresh_vertical_poll, RP_CODE_BYTES);
+
         for (unsigned visit = 0; visit < VISITS; ++visit)
             for (unsigned i = 0; i < CELLS; ++i) {
                 struct arm *const arm = &PACKET.arms[visit * CELLS + i];
@@ -169,6 +174,7 @@ static void test(struct accu_result *result)
             }
         restore();
     }
+
     for (unsigned i = 0; i < VI_REGS; ++i) {
         PACKET.restored[i] = refresh_read(regs[i]);
         if (PACKET.restored[i] != PACKET.saved[i])

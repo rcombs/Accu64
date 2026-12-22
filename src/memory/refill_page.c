@@ -88,6 +88,7 @@ static void capture_page(struct accu_result *result, struct page_trace *trace)
         if (result->kind != ACCU_FAULT)
             accu_exact(result, trace->bad, 0);
     }
+
     data_cache_hit_writeback(trace, offsetof(struct page_trace, samples) + trace->completed * sizeof(struct page_sample));
     accu_probe_capture(trace->id, trace, offsetof(struct page_trace, samples) + trace->completed * sizeof(struct page_sample));
 }
@@ -167,6 +168,7 @@ static bool measure(struct accu_result *r, struct page_trace *trace, bool quiet,
         trace->timeout = accu_refresh_timeout_reason();
         return false;
     }
+
     const unsigned flags = (layout == INTERLEAVED) | ((state == HOT) << 8) | ((unsigned)quiet << 9);
     const uintptr_t base = (uintptr_t)accu_dcache_scratch;
     const uintptr_t prime = (uintptr_t)UncachedAddr(accu_dcache_scratch) + PRIME_OFFSET;
@@ -176,6 +178,7 @@ static bool measure(struct accu_result *r, struct page_trace *trace, bool quiet,
     if (capture->timeout) {
         trace->stage = quiet ? LINE : PAUSE;
         trace->timeout = quiet ? 0 : ACCU_REFRESH_BANK_EDGE_TIMEOUT;
+
         accu_exact(r, quiet ? 0x56494c4e : 0x52494544, 0); /* VILN / RIED */
         return false;
     }
@@ -197,6 +200,9 @@ static int32_t excess(const struct page_trace *trace, unsigned visit, unsigned o
 }
 
 enum { DELTAS = 7 };
+
+/* Subtract the matching refill cost within a page to expose the additional cost
+ * of crossing the RDRAM page boundary. */
 static void page_deltas(const struct page_trace *trace, unsigned visit, unsigned op, int32_t d[DELTAS])
 {
     for (unsigned layout = 0; layout < LAYOUTS; ++layout)
@@ -248,6 +254,7 @@ static void page_refill(struct accu_result *result, bool quiet)
     accu_after_cleanup(quiet ? capture_quiet : capture_bank);
     trace->setup_ai[0] = accu_ai_sample_status();
     trace->busy_before = busy_devices();
+
     if (trace->busy_before) {
         trace->stage = BUSY;
         accu_skip(result, 1);
@@ -269,6 +276,7 @@ static void page_refill(struct accu_result *result, bool quiet)
     trace->h_sync_live = page_vi[7];
     trace->vi_live = page_vi[0];
     trace->ri_live = *page_ri;
+
     if (!quiet)
         bank_period(trace);
 
@@ -302,6 +310,7 @@ static void page_refill(struct accu_result *result, bool quiet)
             if (!data_matches(s, layout))
                 trace->bad |= BAD_LOAD;
         }
+
     for (unsigned i = 0; i < 2 * PAGE_BYTES; i += LINE_BYTES)
         if (ram[i / 4] != tag(i))
             trace->bad |= BAD_GUARD;
@@ -312,6 +321,7 @@ static void page_refill(struct accu_result *result, bool quiet)
     if (trace->busy_after)
         trace->bad |= BAD_IDLE;
     trace->stage = COMPLETE;
+
     data_cache_hit_writeback(trace, sizeof *trace);
     accu_exact(result, trace->bad, 0);
     score_timing(result, trace);
@@ -343,6 +353,7 @@ __attribute__((cold)) void accu_refill_page_emit(unsigned id, struct text_chunk 
         return;
     static const char *const stages[] = {"SETUP", "BUSY", "PAUSE", "LINE", "RESUME", "CLEANUP", "COMPLETE"};
     static const char *const reasons[] = {"NONE", "RI_EDGE_TIMEOUT", "RI_SWEEP_TIMEOUT", "VI_FIELD_TIMEOUT"};
+
     const char *reason = trace->stage == LINE ? "VI_LINE_TIMEOUT" : reasons[trace->timeout];
     emit(chunk, "ACCU64/1 REFILLPAGESETUP %u %s %s %u %02x %02x\n",
          id, stages[trace->stage], reason, trace->completed, trace->busy_before, trace->busy_after);
@@ -353,6 +364,7 @@ __attribute__((cold)) void accu_refill_page_emit(unsigned id, struct text_chunk 
     }
     for (unsigned i = 0; i < trace->completed; ++i) {
         const unsigned visit = i / ARMS, step = i % ARMS;
+
         const unsigned arm = (visit & 1) ? ARMS - 1 - step : step;
         const unsigned op = arm / (LAYOUTS * STATES), layout = arm / STATES % LAYOUTS;
         const struct page_sample *s = &trace->samples[i];
@@ -362,6 +374,7 @@ __attribute__((cold)) void accu_refill_page_emit(unsigned id, struct text_chunk 
         emit(chunk, "ACCU64/1 REFILLPAGE %u %u %u %u %u %06x %u %08x %08x %08x\n",
              id, i, op, layout, arm % STATES, physical, s->count, s->hash, s->last, s->prime);
     }
+
     const unsigned complete_visits = trace->completed / ARMS;
     for (unsigned op = 0; op < OPERATIONS && complete_visits; ++op) {
         int32_t lo[DELTAS], hi[DELTAS];
@@ -379,6 +392,7 @@ __attribute__((cold)) void accu_refill_page_emit(unsigned id, struct text_chunk 
                     hi[i] = d[i];
             }
         }
+
         for (unsigned i = 0; i < DELTAS; ++i)
             emit(chunk, "ACCU64/1 REFILLPAGERANGE %u %u %u %d %d\n", id, op, i, lo[i], hi[i]);
     }

@@ -170,6 +170,8 @@ static uint32_t tag(unsigned index)
     return 0x195dce32u ^ index * 0x1721f6d5u;
 }
 
+/* Skip the four test words at indices 2 through 5 when checking the surrounding
+ * guards. */
 static unsigned guard_index(unsigned i)
 {
     return i < 2 ? i : i + 4;
@@ -213,6 +215,7 @@ static unsigned measure(volatile struct row *r)
     r->anchor_original = saved.anchor = *anchor;
     saved.peer = peer;
     saved.scratch = cell;
+
     for (unsigned i = 0; i < 4; ++i)
         cell[guard_index(i)] = tag(i);
     for (unsigned i = 0; i < 2; ++i) {
@@ -224,6 +227,7 @@ static unsigned measure(volatile struct row *r)
     fence();
     r->mi_before = mi[0];
     r->ri_before = ri[4];
+
     const unsigned length = saved.saved_mi & 0x7f;
     typedef void (*kernel)(uint32_t, volatile struct manual_trace *, volatile uint32_t *, uint32_t);
     saved.weak = true;
@@ -235,6 +239,7 @@ static unsigned measure(volatile struct row *r)
     recover_mode();
     r->mi_after = mi[0];
     r->ri_after = ri[4];
+
     unsigned errors = !restored_mode || r->trace.command != plan.command ||
                       r->trace.restore != plan.restore ? BAD_MODE : 0;
     if (r->mi_before != length || r->mi_after != length ||
@@ -246,6 +251,7 @@ static unsigned measure(volatile struct row *r)
         if (r->guards[i] != tag(i))
             errors |= BAD_GUARD;
     }
+
     for (unsigned i = 0; i < WORDS; ++i) {
         r->peer_after[i] = peer[i];
         if (r->peer_after[i] != r->peer_before[i])
@@ -256,6 +262,7 @@ static unsigned measure(volatile struct row *r)
     if (r->code == AUTO) {
         if (r->trace.anchor.raw != ANCHOR_TAG)
             errors |= BAD_CONTROL;
+
         for (unsigned i = 0; i < 2; ++i)
             if (r->trace.weak_preseed.words[i] != plan.pattern[i] ||
                 r->trace.weak_written.words[i] != plan.pattern[i] ||
@@ -267,6 +274,7 @@ static unsigned measure(volatile struct row *r)
     for (unsigned i = 0; i < WORDS; ++i) {
         r->restored[i] = cell[i];
         r->peer_restored[i] = peer[i];
+
         if (r->restored[i] != r->original[i] || r->peer_restored[i] != r->peer_before[i])
             errors |= BAD_GUARD;
     }
@@ -277,6 +285,7 @@ static unsigned measure(volatile struct row *r)
         saved.scratch = NULL;
     if (r->trace.pattern[0] != plan.pattern[0] || r->trace.pattern[1] != plan.pattern[1])
         errors |= BAD_PROGRAM;
+
     if (!valid_apertures(&r->trace))
         errors |= BAD_APERTURE;
     return errors;
@@ -316,6 +325,7 @@ static void test(struct accu_result *result)
         test_widths(result);
         return;
     }
+
     if (accu_test_argument() == ACCU_RDRAM_MODE_PLACEMENT) {
         test_placement(result);
         return;
@@ -326,6 +336,7 @@ static void test(struct accu_result *result)
         accu_skip(result, ACCU_SKIP_TARGETED);
         return;
     }
+
     if (!accu_probe_claim_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -341,6 +352,7 @@ static void test(struct accu_result *result)
     p->slot = SLOT;
     p->mode_addr = MODE_ADDR;
     p->restore = automatic;
+
     const bool parked = accu_probe_quiet_ntsc_video();
     p->before = devices();
     if (!parked || !quiet(p->before)) {
@@ -350,6 +362,7 @@ static void test(struct accu_result *result)
         for (unsigned i = 0; i < words; ++i)
             imem[i] = manual_observer[i];
         fence();
+
         for (unsigned i = 0; i < words; ++i)
             if (imem[i] != manual_observer[i])
                 p->failed |= BAD_PROGRAM;
@@ -365,6 +378,7 @@ static void test(struct accu_result *result)
         p->type = *(volatile const uint32_t *)(MODE_ADDR - 12);
         mi[0] = length | 0x1000;
         fence();
+
         if (p->active_mi != length || !p->type)
             p->failed |= BAD_MODE;
         if (!p->failed)
@@ -378,6 +392,7 @@ static void test(struct accu_result *result)
         p->failed |= BAD_QUIET;
     p->ready = 1;
     fence();
+
     accu_probe_capture(ID, &packet, sizeof packet);
     accu_exact(result, p->failed, 0);
 }

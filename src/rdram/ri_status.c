@@ -116,6 +116,7 @@ static void begin(unsigned id)
         .code = RIS_CODE, .read_pc = PC(accu_ris_snapshot), .load_pc = PC(accu_ris_load), .clear_pc = PC(accu_ris_clear),
         .vi_control = vi[0], .vi_h_start = vi[9], .vi_v_start = vi[10],
     };
+
     if ((accu_ris_end - accu_ris_image) * 4 != RIS_CODE_BYTES) {
         TRACE.failed |= BAD_SETUP;
         return;
@@ -133,6 +134,7 @@ static void begin(unsigned id)
         s->vi_after = vi[4];
         ++TRACE.snapshots;
     }
+
     C0_WRITE_STATUS(status);
 
     const struct snapshot *const initial = &TRACE.snapshots_data[0];
@@ -151,6 +153,7 @@ static void begin(unsigned id)
             snap_word(s, ERROR) != snap_word(initial, ERROR) ||
             ((snap_word(s, REFRESH) ^ snap_word(initial, REFRESH)) & ~REFRESH_BANK))
             TRACE.failed |= BAD_READ;
+
         if (s->sample.hi - s->sample.lo >= 512)
             TRACE.failed |= BAD_STAMP;
         if (TRACE.tv_type == TV_NTSC && TRACE.memory == 0x800000u &&
@@ -170,6 +173,8 @@ static void export(struct accu_result *result)
     accu_probe_capture(TRACE.id, &TRACE, offsetof(struct packet, rows) + TRACE.count * sizeof(struct row));
 }
 
+/* Read the live status under the selected load. The value returned and the time
+ * spent waiting for RI describe different effects of that load. */
 static void read_status(struct accu_result *result)
 {
     begin(READ_ID);
@@ -187,6 +192,7 @@ static void restore(void)
     TRACE.restored_config = ri[CONFIG];
     TRACE.restored_select = ri[SELECT];
     TRACE.restored_refresh = ri[REFRESH];
+
     if (TRACE.cleanup_armed)
         for (unsigned i = 0; i < 3; ++i)
             backing[(int)i - 1] = TRACE.saved_canary[i];
@@ -218,6 +224,7 @@ static void measure(unsigned visit, unsigned target, unsigned clock_clear, uint3
         &r->sample, r->address, r->mode_requested, r->clear_word);
     r->beam_after = vi[4];
     r->refresh_after = ri[REFRESH];
+
     const struct trial *const s = &r->sample;
     if (s->mode_original != TRACE.initial_mode || s->mode_applied != r->mode_requested ||
         s->mode_restored != TRACE.initial_mode)
@@ -227,6 +234,7 @@ static void measure(unsigned visit, unsigned target, unsigned clock_clear, uint3
     if (s->error_repeat != s->error_after ||
         s->error_mode != s->error_after || (target != MISSING && s->error_before != s->error_after))
         r->failed |= BAD_LATCH;
+
     if ((clear_word != UNTOUCHED && (s->error_before || s->error_clear)) ||
         (clear_word == UNTOUCHED && s->error_clear != s->error_before))
         r->failed |= BAD_LATCH;
@@ -240,6 +248,7 @@ static void measure(unsigned visit, unsigned target, unsigned clock_clear, uint3
          !current_matches(s->current_mode, s->mode_applied, select, s->error_mode) ||
          !current_matches(s->current_clear, s->mode_applied, select, s->error_clear)))
         r->failed |= BAD_CURRENT;
+
     if (!(r->refresh_before & REFRESH_ENABLE) || ((r->refresh_before ^ r->refresh_after) & ~REFRESH_BANK))
         r->failed |= BAD_SETUP;
     if (s->load_hi - s->load_lo >= 4096 || s->clear_hi - s->clear_lo >= 512)
@@ -279,6 +288,7 @@ static void run_active(struct accu_result *result)
         accu_skip(result, TRACE.tv_type != TV_NTSC ? ACCU_SKIP_TV_REGION : ACCU_SKIP_EXPANSION);
         return;
     }
+
     if ((TRACE.initial_mode & 3) != 2 || TRACE.mi_version != 0x02020102u ||
         !(ri[REFRESH] & REFRESH_ENABLE) || accu_refresh_devices_busy()) {
         TRACE.failed |= BAD_SETUP;
@@ -301,6 +311,7 @@ static void run_active(struct accu_result *result)
     fence();
     TRACE.active_ready = 1;
     static const uint32_t stop_bits[] = {0, STOP_T, STOP_R, STOP_T | STOP_R};
+
     for (unsigned v = 0; v < VISITS; ++v)
         for (unsigned i = 0; i < MODES && !(TRACE.failed & (BAD_SETUP | BAD_MODE)); ++i)
             measure(v, SHAM, stop_bits[v ? MODES - 1 - i : i], UNTOUCHED);
@@ -310,6 +321,7 @@ static void run_active(struct accu_result *result)
             measure(v, n / CLEARS % TARGETS, stop_bits[n / (CLEARS * TARGETS)], n % CLEARS);
         }
     }
+
     if (TRACE.count != TRACE.expected)
         TRACE.failed |= BAD_SETUP;
     accu_exact(result, TRACE.failed, 0);

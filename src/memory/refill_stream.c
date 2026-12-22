@@ -228,6 +228,7 @@ static unsigned measure(volatile struct row *r, const uint32_t *arena, unsigned 
     r->address = PhysicalAddr(arena + start);
     r->footprint = footprint;
     r->lines = lines;
+
     if (!(*ri & STREAM_RI_ENABLE))
         return BAD_REFRESH;
 
@@ -263,6 +264,7 @@ static unsigned measure(volatile struct row *r, const uint32_t *arena, unsigned 
                            s->start - s->gate_start < STREAM_LIVE_SETTLE ||
                            s->start - s->gate_start >= STREAM_LIVE_LATEST)))
         return BAD_REFRESH;
+
     const unsigned terminal = PhysicalAddr(arena + start + word_offset(&plan, lines - 1));
     if (s->work != lines || s->hash != hash || s->last != last || PhysicalAddr((void *)s->address) != terminal ||
             s->prime != PRIME || !(s->stop - s->start) || s->stop - s->start >= 8000000 ||
@@ -280,6 +282,7 @@ static unsigned measure_spacing(volatile struct spacing_row *r, const uint32_t *
         base + first, base + next, hot,
         accu_refill_spacing_next - slots,
     };
+
     const uint32_t *const entry = gap ? accu_refill_spacing_timed : accu_refill_spacing_code;
     const void *const prime = UncachedAddr(base + 0x2000 / 4);
     r->ri_before = *ri;
@@ -355,6 +358,7 @@ static void run(volatile struct stream_report *p, volatile struct spacing_report
             p->failed |= r->failed;
             p->completed += !r->failed;
         }
+
     if (!p->failed)
         run_spacing(p, spacing, base);
     for (unsigned i = 0; i < BYTES / 4; ++i)
@@ -367,6 +371,7 @@ static void run(volatile struct stream_report *p, volatile struct spacing_report
             p->high_guard |= 1u << i;
     }
     p->prime = *prime;
+
     if (p->low_guard || p->high_guard || p->prime != PRIME)
         p->failed |= BAD_GUARD;
 }
@@ -416,6 +421,7 @@ static unsigned score(const volatile struct stream_report *p, bool calibrated)
                     if (calibrated && !in_band(excess, band))
                         bad |= shape == LONG ? BAD_LONG_TIME : BAD_SHORT_TIME;
                 }
+
         if (!calibrated)
             continue;
         if (!in_band(refill[LONG][0][0] - refill[LONG][0][1], (struct band){-33720, -33280}))
@@ -539,6 +545,7 @@ static RR_AFTER struct rr_edge rr_wait_edge(void)
     do {
         const uint32_t before = TICKS_READ();
         const uint32_t state = *ri;
+
         const uint32_t after = TICKS_READ();
         if ((initial ^ state) & RI_BANK)
             return (struct rr_edge){{lower, after}, state};
@@ -564,6 +571,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
     index /= RR_PHASES;
     const unsigned layout = index % RR_LAYOUTS;
     const bool pause = index / RR_LAYOUTS;
+
     const unsigned offset = layout ? 0x7e0 : 0x7c0;
     const uint32_t *const data = arena + offset / 4;
     const uint32_t *const prime = arena - PRIME_DISTANCE / 4;
@@ -589,6 +597,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
     r->ri_restored = *ri;
     r->following = rr_wait_edge();
     const volatile struct rr_sample *const s = &r->sample;
+
     unsigned failed = 0;
     if (!s->done || !r->following.count.hi || (s->edge.word & RI_BANK) != plan.bank)
         failed |= RR_BAD_EDGE;
@@ -602,6 +611,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
                      (pause && ((s->pre.word ^ s->post.word) & RI_BANK)) ||
                      (pause && s->gate_stop - s->gate_start > RR_MAX_PAUSE))))
         failed |= RR_BAD_REFRESH;
+
     if (s->done) {
         const uint32_t opened = s->line[0].lo - s->edge.count.hi;
         if (opened < plan.age || opened > plan.age + 16 ||
@@ -611,6 +621,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
         uint32_t expected = 0x811c9dc5;
         for (unsigned i = 0; i < RR_LINES * 4; ++i)
             expected = (expected * 33) ^ tag(offset / 4 + i);
+
         if (s->hash != expected || s->prime != PRIME)
             failed |= RR_BAD_PAYLOAD;
         const unsigned maximum = pause || phase == 0 ? 24 : 64;
@@ -625,6 +636,7 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
                 failed |= RR_BAD_TIME;
             last = s->line[i].hi;
         }
+
         if ((int32_t)(s->stop - last) <= 0)
             failed |= RR_BAD_LAUNCH;
         if ((int32_t)(s->stop - last) <= 0 || (hot && !accu_timing_in_range(s->stop - s->line[0].lo, 46, 46)))
@@ -635,6 +647,8 @@ static RR_AFTER unsigned rr_measure(volatile struct rr_row *r, const uint32_t *a
     return failed;
 }
 
+/* The stream issues successive refills. Keep the cost of entering the stream
+ * distinct from the spacing sustained once requests are in flight. */
 static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calibrated)
 {
     enum { CASES_PER_MODE = RR_CASES / RR_REFRESH_MODES };
@@ -644,6 +658,7 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
         const volatile struct rr_row *const live = &rows[i], *const paused = &rows[i + CASES_PER_MODE];
         if (!live->sequence || !paused->sequence || live->failed || paused->failed)
             continue;
+
         const volatile struct rr_sample *const a = &live->sample, *const b = &paused->sample;
         const uint32_t a_lo = a->line[0].lo - a->edge.count.hi, a_hi = a->line[0].lo - a->edge.count.lo;
         const uint32_t b_lo = b->line[0].lo - b->edge.count.hi, b_hi = b->line[0].lo - b->edge.count.lo;
@@ -654,6 +669,7 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
         ++overlap[phase];
         if (!calibrated && !live->hot)
             continue;
+
         if (!phase || live->hot) {
             if (!accu_timing_in_range(delta, -2, 2))
                 failed |= RR_BAD_CONTRAST;
@@ -666,6 +682,7 @@ static RR_AFTER unsigned rr_score(const volatile struct rr_row *rows, bool calib
                 }
         }
     }
+
     for (unsigned phase = 0; phase < RR_PHASES; ++phase)
         if (!overlap[phase] || (calibrated && phase && !delayed[phase]))
             failed |= RR_BAD_CONTRAST | RR_BAD_EDGE;
@@ -681,6 +698,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
     p->magic = RR_MAGIC;
     p->version = 3;
     p->tv = get_tv_type();
+
     const bool calibrated = p->tv == TV_NTSC;
     /* Keep the physical line period used by the launch-age targets. VI
      * horizontal and leap counters are terminal-counted. */
@@ -718,6 +736,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
     p->empty_ai = p->quiet_video && accu_ai_finish_empty();
     p->before = snapshot();
     p->ri_before = *ri;
+
     if (!p->quiet_video || !p->empty_ai || !rr_quiet(&p->before, hsync) || !(p->ri_before & RR_ENABLE))
         p->failure |= RR_BAD_STATE;
     if (!p->failure) {
@@ -738,6 +757,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
     }
     p->after = snapshot();
     p->ri_after = *ri;
+
     if (!rr_quiet(&p->after, hsync) || p->before.dp_start != p->after.dp_start ||
         p->before.dp_end != p->after.dp_end || p->before.dp_current != p->after.dp_current ||
         !(p->ri_after & RR_ENABLE))
@@ -749,6 +769,7 @@ static RR_AFTER void rr_scope(struct accu_result *result, const uint32_t *arena,
         p->failure |= RR_BAD_PAYLOAD;
     p->ready = 1;
     fence();
+
     accu_probe_capture(id, packet, sizeof *packet);
     if (calibrated || p->failure)
         accu_exact_scored(result, p->failure, RR_BAD_TIME | RR_BAD_CONTRAST);
@@ -766,6 +787,7 @@ static __attribute__((always_inline)) inline const uint32_t *claim_refill(struct
     }
     if (!accu_probe_claim_ai_video(result))
         return NULL;
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     data_cache_hit_writeback_invalidate(&accu_refill_stream_armed, sizeof accu_refill_stream_armed);
     *(volatile uint32_t *)UncachedAddr(&accu_refill_stream_armed) = 0;
@@ -784,6 +806,7 @@ static void test(struct accu_result *result)
         rr_scope(result, reserved + PRIME_DISTANCE / 4, ID);
         return;
     }
+
     struct refill_report *const packet = (void *)ACCU_SCRATCH(probe_packet);
     memset(packet, 0, sizeof *packet);
     data_cache_hit_writeback_invalidate(packet, sizeof *packet);
@@ -798,6 +821,7 @@ static void test(struct accu_result *result)
     p->memory = get_memory_size();
     p->base = BASE;
     p->code = PhysicalAddr(ACCU_SCRATCH(refill_code));
+
     const bool parked = accu_probe_quiet_ntsc_video() && accu_ai_finish_empty();
     p->before = snapshot();
     if (parked && quiet(&p->before))
@@ -808,6 +832,7 @@ static void test(struct accu_result *result)
     if (!quiet(&p->after) || p->before.dp_start != p->after.dp_start || p->before.dp_end != p->after.dp_end ||
             p->before.dp_current != p->after.dp_current)
         p->failed |= BAD_DEVICE;
+
     const bool calibrated = p->tv == TV_NTSC;
     if (!p->failed)
         p->failed = score(p, calibrated) | score_spacing(&capture->spacing, calibrated);

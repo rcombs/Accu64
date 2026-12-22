@@ -105,6 +105,7 @@ static void install(const struct row *r, uint32_t primer)
     for (unsigned i = UTP_SLOTS - r->stores; i < UTP_SLOTS; ++i)
         image[slot + i] = utp_stores[i];
     const unsigned address = utp_addresses - utp_image;
+
     const uint32_t uncached = primer | 0x20000000u;
     image[address] = (image[address] & 0xffff0000u) | (uncached >> 16);
     image[address + 1] = (image[address + 1] & 0xffff0000u) | (uncached & 0xffffu);
@@ -120,6 +121,7 @@ static void inspect(struct row *r, uint32_t primer, uint32_t witness)
         t->gate != t->edge[1] + r->lead || t->train_open - t->gate > 20 ||
         t->witness_end - t->witness_open > 128)
         r->flags |= BAD_PHASE;
+
     if (r->refresh_only) {
         if (!(t->edge[1] - t->prior_edge) || t->edge[1] - t->prior_edge > 60000 ||
             t->primer_open || t->primer_close || t->primer_word)
@@ -131,6 +133,7 @@ static void inspect(struct row *r, uint32_t primer, uint32_t witness)
         if (t->prior_edge || (r->drained ? spacing < UTP_DRAIN_SLOTS / 2 : spacing > 64) ||
             t->primer_close - t->primer_open > 256 || t->witness_open - t->primer_close > 4)
             r->flags |= BAD_PHASE;
+
         if (t->primer_word != seed(primer) || t->reset_words[0] != seed(UTP_RESET_OTHER) ||
             t->reset_words[1] != seed(UTP_RESET_TRAIN))
             r->flags |= BAD_DATA;
@@ -144,6 +147,7 @@ static void inspect(struct row *r, uint32_t primer, uint32_t witness)
         r->errors += ram(UTP_TRAIN)[i] != (written ? UTP_STORE_VALUE : seed(UTP_TRAIN + i * 4));
         r->errors += ram(primer)[i] != seed(primer + i * 4);
     }
+
     if (r->errors)
         r->flags |= BAD_DATA;
 }
@@ -168,6 +172,8 @@ static int32_t witness_count(const struct row *r)
     return (int32_t)(r->timing.witness_end - r->timing.witness_open);
 }
 
+/* The posted train can leave requests outstanding. Compare the following primer
+ * at a common launch age so the train has had the same opportunity to drain. */
 static bool same_aperture(const struct row *a, const struct row *b)
 {
     const struct trace *const x = &a->timing, *const y = &b->timing;
@@ -189,6 +195,7 @@ static void score(struct accu_result *result, struct packet *p)
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *const r = &p->rows[i];
         const struct trace *const t = &r->timing;
+
         if (r->refresh_only) {
             accu_timing_check(result, witness_count(r), 17, 18);
             continue;
@@ -198,6 +205,7 @@ static void score(struct accu_result *result, struct packet *p)
             ? drained_primer[r->placement] : short_primer[r->placement][length];
         accu_timing_check(result, t->primer_close - t->primer_open, primer[0], primer[1]);
         accu_timing_check(result, t->primer_open - t->train_open, r->drained ? 133 : 4, r->drained ? 135 : 6);
+
         const bool displaced = r->placement == NEAR || (r->placement == OTHER && r->stores == 0);
         const bool slow = displaced && !r->witness;
         accu_timing_check(result, witness_count(r), slow ? 21 : 17, slow ? 22 : 18);
@@ -221,6 +229,7 @@ static void capture(struct accu_result *result)
         a->v_start != b->v_start || a->h_sync != b->h_sync || a->v_sync != b->v_sync || a->leap != b->leap ||
         ((a->ri ^ b->ri) & ~BANK) || b->busy)
         p->flags |= BAD_RESTORE;
+
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
         if (!p->flags) {
@@ -231,6 +240,7 @@ static void capture(struct accu_result *result)
                 p->flags |= BAD_TIMING;
         }
     }
+
     accu_probe_capture(ID, p, sizeof *p + p->count * sizeof(struct row));
 }
 
@@ -243,6 +253,7 @@ static void run(struct accu_result *result)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const bool full = accu_test_argument() == FULL;
     const unsigned phase_count = full ? LEADS : 1;
+
     const unsigned expected = phase_count * VISITS * ARMS;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof PACKET + expected * sizeof(struct row));
     struct packet *const p = &PACKET;
@@ -255,6 +266,7 @@ static void run(struct accu_result *result)
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
     accu_after_cleanup(capture);
+
     if (p->saved.busy || 4 * (utp_end - utp_image) > ACCU_paced_wrap_code_BYTES ||
         !accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
@@ -267,6 +279,7 @@ static void run(struct accu_result *result)
     }
     prepare(UTP_RESET_TRAIN);
     prepare(UTP_RESET_OTHER);
+
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned phase = 0; phase < phase_count; ++phase)
             for (unsigned slot = 0; slot < ARMS; ++slot) {
@@ -287,6 +300,7 @@ static void run(struct accu_result *result)
                 p->flags |= r->flags;
             }
     p->settled = snapshot();
+
     if (!quiet(&p->settled) || ((p->settled.ri ^ p->quiet.ri) & ~BANK))
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);

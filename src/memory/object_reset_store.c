@@ -206,6 +206,7 @@ static unsigned inspect_payload(struct row *r)
         const bool dirty_word = r->state == DIRTY && w % 4 == 3 && (footprint(r->form) & (1u << (w / 4)));
         expected_victim[w] = dirty_word ? OMS_DIRTY_VALUE : old_victim;
     }
+
     for (unsigned i = 0; i < sizeof stores / sizeof *stores; ++i) {
         const unsigned word = offset_at(r->form, i) / 4;
         const bool half = r->form == MIXED && stores[i].instruction == SH;
@@ -216,6 +217,7 @@ static unsigned inspect_payload(struct row *r)
     for (unsigned w = 0; w < 4; ++w)
         errors += target_guard[w] != old_target || victim_guard[w] != old_victim ||
                   target[bytes / 4 + w] != old_target || victim[bytes / 4 + w] != old_victim;
+
     for (unsigned n = 0; n < r->records; ++n) {
         for (unsigned w = 0; w < OMS_LINES * 4; ++w)
             errors += target[w] != expected_target[w] || victim[w] != expected_victim[w];
@@ -239,6 +241,7 @@ static unsigned inspect_time(struct row *r)
         s->last_close - s->last_open > 256 ||
         s->stamp[3] - s->last_close > 128)
         flags |= BAD_PHASE;
+
     if (s->beam[0] != OMS_LINE ||
         s->beam[1] - s->beam[0] > 12 || s->edge[1] - s->edge[0] > 128 ||
         s->stamp[2] - s->edge[1] < OMS_AGE || s->stamp[2] - s->edge[0] > OMS_AGE + 192)
@@ -258,6 +261,7 @@ static bool measure(struct row *r)
     LIVE.phase = r->phase;
     LIVE.first_offset = offset_at(r->form, 0);
     LIVE.last_line = offset_at(r->form, sizeof stores / sizeof *stores - 1) & ~15u;
+
     const uintptr_t prepared = r->state == RESIDENT ? OMS_TARGET : OMS_VICTIM;
     if (((unsigned (*)(uintptr_t, uintptr_t, struct live *, unsigned))OMS_CODE)
         (OMS_TARGET, prepared, &LIVE, r->records))
@@ -267,6 +271,7 @@ static bool measure(struct row *r)
     r->drain_word = LIVE.drain_word;
     r->cycles = 0;
     r->flags = inspect_time(r);
+
     if (inspect_tags(r))
         r->flags |= BAD_TAG;
     r->errors = inspect_payload(r);
@@ -304,6 +309,9 @@ static bool same_opening(const struct row *a, const struct row *b)
     return a_lo <= b_hi && b_lo <= a_hi;
 }
 
+/* Remove the time through the first sample to isolate the tail. The timestamps
+ * are Count ticks, so double their difference before subtracting it from the CPU
+ * cycle total. */
 static int32_t final_record_tail(const struct row *r)
 {
     return (int32_t)r->cycles - 2 * (int32_t)(r->sample.first - r->sample.stamp[2]);
@@ -330,6 +338,7 @@ static struct band demand_band(struct accu_result *result, const struct row *r)
         accu_timing_check(result, s->first - s->stamp[2], prefix.lo, prefix.hi);
         accu_timing_check(result, s->last_close - s->last_open, last, last + 1);
     }
+
     if (r->mode == VISIBLE && r->state == DIRTY) {
         const struct sample *const s = &r->sample;
         const uint32_t last_access = s->last_close - s->last_open;
@@ -372,6 +381,7 @@ static void score(struct accu_result *result)
             accu_timing_check(result, r->cycles, expected, expected);
             continue;
         }
+
         const struct band cycles = demand_band(result, r);
         accu_timing_check(result, r->cycles, cycles.lo, cycles.hi);
         if (r->form == MIXED && r->state == DIRTY) {
@@ -405,6 +415,7 @@ static void test(struct accu_result *result)
     const bool full = accu_test_argument() == FULL_PROFILE;
     const unsigned visits = full ? VISITS : 1;
     const unsigned cells = full ? CELLS : DEFAULT_CELLS;
+
     const uint32_t start = TICKS_READ();
     memset(&PACKET, 0, offsetof(struct packet, rows));
     PACKET.magic = MAGIC;
@@ -431,6 +442,7 @@ static void test(struct accu_result *result)
         goto finish;
     }
     accu_install_code((void *)OMS_CODE, oms_image, OMS_CODE_BYTES);
+
     unsigned previous_form = FORMS;
     for (unsigned visit = 0; visit < visits; ++visit) {
         for (unsigned pass = 0; pass < MODES; ++pass) {
@@ -460,6 +472,7 @@ static void test(struct accu_result *result)
             }
         }
     }
+
     if (accu_refresh_devices_busy())
         PACKET.flags |= BAD_DEVICE;
     const volatile uint32_t *const pixels = UncachedAddr(ACCU_SCRATCH(fill_geometry_far));

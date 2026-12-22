@@ -56,6 +56,8 @@ static __attribute__((noinline)) void read_latency(struct sample *sample, uint32
     *sample = (struct sample){predecessor, previous, before, word, after};
 }
 
+/* Separate the latency bits retained by the register from the time the CPU spends
+ * accessing it. These are independent observations. */
 static void check_latency(struct accu_result *result)
 {
     const volatile uint32_t *const entry = UncachedAddr(accu_boot_entry_words);
@@ -68,6 +70,7 @@ static void check_latency(struct accu_result *result)
         .tv_type = get_tv_type(), .memsize = get_memory_size(),
     };
     PACKET.before = state();
+
     const uint32_t status = C0_STATUS();
     C0_WRITE_STATUS(status & ~1u);
     read_latency(&PACKET.samples[0], MI_VERSION_PORT);
@@ -86,6 +89,7 @@ static void check_latency(struct accu_result *result)
         PACKET.samples[0].previous == PACKET.samples[1].previous)
         mismatches |= 1u << 4;
     accu_exact(result, mismatches, 0);
+
     accu_probe_capture(ID, &PACKET, sizeof PACKET);
 }
 

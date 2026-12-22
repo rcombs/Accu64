@@ -132,6 +132,8 @@ static void rwo_prepare(uint32_t load, uint32_t target)
     __asm__ volatile("sync" ::: "memory");
 }
 
+/* Inspect RAM independently of the cached view. A resident dirty word and its
+ * backing address can legitimately contain different values. */
 static unsigned rwo_check_backing(struct rwo_row *r, uint32_t load, uint32_t target)
 {
     const uint32_t addresses[] = {load, target};
@@ -141,6 +143,7 @@ static unsigned rwo_check_backing(struct rwo_row *r, uint32_t load, uint32_t tar
         void *const cache_line = (void *)(uintptr_t)(address & ~15u);
         data_cache_hit_writeback_invalidate(cache_line, 16);
         __asm__ volatile("sync" ::: "memory");
+
         const volatile uint32_t *const words = UncachedAddr(cache_line);
         const unsigned active = (address & 15u) / 4;
         for (unsigned word = 0; word < 4; ++word) {
@@ -166,6 +169,7 @@ static unsigned rwo_check(struct rwo_row *r, uint32_t load, uint32_t target)
         s->alu_value != (rwo_alu(r->form) ? RWO_LOAD_WORD : RWO_SENTINEL) ||
         s->target != target || s->before_wb != RWO_OLD_WORD)
         flags |= BAD_DATA;
+
     for (unsigned i = 0; i < RWO_I_LINES; ++i) {
         const uintptr_t address = LRS_CODE + RWO_FIRST_I_LINE + 32 * i;
         if (!tag_is(s->i_pre[i], address, 0x80) || !tag_is(s->i_post[i], address, 0x80))
@@ -175,6 +179,7 @@ static unsigned rwo_check(struct rwo_row *r, uint32_t load, uint32_t target)
     for (unsigned i = 0; i < 2; ++i)
         if (!tag_is(s->d_pre[i], addresses[i], 0xc0) || !tag_is(s->d_post[i], addresses[i], 0xc0))
             flags |= BAD_TAG;
+
     const uint32_t half = s->stamp[1] - s->stamp[0] - 1;
     if (!accu_count_phase_cycles(s->stamp, &r->clocks) ||
         (2 * (s->stamp[2] % 3) + half) % 6 != r->phase ||
@@ -235,6 +240,7 @@ static void rwo_test(struct accu_result *result)
     RWO_REPORT.body = LRS_CODE + RWO_BODY_OFF;
     RWO_REPORT.close = LRS_CODE + RWO_CLOSE_OFF;
     RWO_REPORT.scratch = LRS_LIVE;
+
     memcpy(RWO_REPORT.placements, rwo_placements, sizeof rwo_placements);
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     accu_probe_save_video();
@@ -245,6 +251,7 @@ static void rwo_test(struct accu_result *result)
     RWO_REPORT.vi_h = vi[9];
     RWO_REPORT.vi_v = vi[10];
     RWO_REPORT.before = accu_refresh_devices_busy();
+
     if (!quiet || RWO_REPORT.vi_control || RWO_REPORT.vi_h || RWO_REPORT.vi_v != 0x03ff0000 ||
         RWO_REPORT.before || 4 * (rwo_end - rwo_image) != RWO_CODE_BYTES) {
         RWO_REPORT.flags = BAD_SETUP;
@@ -272,6 +279,7 @@ static void rwo_test(struct accu_result *result)
                 RWO_REPORT.flags |= r->flags;
             }
         RWO_REPORT.after = accu_refresh_devices_busy();
+
         if (RWO_REPORT.after)
             RWO_REPORT.flags |= BAD_DEVICE;
     }

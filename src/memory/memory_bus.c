@@ -62,6 +62,7 @@ static unsigned check_widths(unsigned id, volatile uint32_t *base, bool ram)
                      : "=&r"(byte), "=r"(half) : "r"(base) : "memory");
     accu_memory_map_record(id, address + 2, FIRST_WORD, byte, half);
     failed |= byte != 0xb3u || half != 0xb3c4u;
+
     if (ram)
         failed |= (unsigned)(load_double(base) != pair) << 1;
 
@@ -139,6 +140,7 @@ void accu_map_sp_mirrors(struct accu_result *r)
     unsigned failed = 0;
     for (unsigned bank = 0; bank < 2; ++bank) {
         uint32_t address = (bank ? SP_IMEM_BASE : SP_DMEM_BASE) + SP_SCRATCH_OFFSET;
+
         volatile uint32_t *base = bus_word(address);
         for (unsigned i = 0; i < sizeof offsets / sizeof *offsets; ++i) {
             uint32_t tag = FIRST_WORD ^ offsets[i] ^ bank;
@@ -153,6 +155,7 @@ void accu_map_sp_mirrors(struct accu_result *r)
             failed |= (unsigned)(forward != tag || reverse != ~tag) << (bank * 6 + i);
         }
     }
+
     accu_exact(r, failed, 0);
 }
 
@@ -180,6 +183,7 @@ void accu_map_register_mirrors(struct accu_result *r)
         accu_skip(r, 1);
         return;
     }
+
     unsigned failed = 0;
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
         uint32_t address = cases[i].address, far = cases[i].far_offset;
@@ -200,6 +204,7 @@ void accu_map_register_mirrors(struct accu_result *r)
     uint32_t tag = saved_vi_origin ^ 0x20u;
     *bus_word(mirror) = tag;
     dma_barrier();
+
     uint32_t actual = *bus_word(origin);
     accu_memory_map_record(MAP_RCP_REGISTER_MIRRORS, mirror, saved_vi_origin, tag, actual);
     failed |= (unsigned)(actual != tag) << 8;
@@ -319,6 +324,7 @@ __attribute__((noinline)) static void sp_load_probe(struct accu_result *r, unsig
     accu_memory_map_sp_load_armed(id, address, (uintptr_t)access, opcode, sp_status, word, ram_pair);
     const uint64_t value = access(local);
     accu_memory_map_record(id, address, sp_status, (uint32_t)(value >> 32), (uint32_t)value);
+
     accu_exact(r, 1, 0);
 }
 
@@ -383,6 +389,7 @@ void accu_map_pi_high_open_bus(struct accu_result *r)
     uint32_t second = xkphys_word(physical, sr);
     accu_memory_map_record(MAP_PI_HIGH_OPEN_BUS, 0x1fd00124u, 0x01240124, 0, first);
     accu_memory_map_record(MAP_PI_HIGH_OPEN_BUS, physical, 0x01240124, 0, second);
+
     accu_observe(r, (uint32_t)(first == 0x01240124) | ((uint32_t)(second == 0x01240124) << 1));
 }
 
@@ -423,6 +430,9 @@ static void restore_tlb(void)
     write_tlb_state(&tlb_caller);
 }
 
+/* Use translation to reach the bus through a different virtual segment. A
+ * translation fault must be distinguished from an access that reached the mapped
+ * device. */
 void accu_map_tlb_segments(struct accu_result *r)
 {
     enum { SLOT = 31 };
@@ -469,6 +479,7 @@ void accu_map_tlb_segments(struct accu_result *r)
         entry.hi = (uint64_t)(int64_t)(int32_t)bases[i] | (tlb_caller.hi & 0xff);
         write_tlb_state(&entry);
         __asm__ volatile("tlbwi; nop; nop; nop" ::: "memory");
+
         uint32_t address = bases[i] | (physical & 0xfff);
         volatile uint32_t *alias = bus_word(address);
         uint32_t tag = FIRST_WORD + i;
@@ -481,6 +492,7 @@ void accu_map_tlb_segments(struct accu_result *r)
         accu_memory_map_record(MAP_TLB_SEGMENTS, address, tag, forward, reverse);
         failed |= (unsigned)(tag != forward || ~tag != reverse) << i;
     }
+
     accu_exact(r, failed, 0);
 }
 
@@ -493,6 +505,7 @@ void accu_map_device_test_registers(struct accu_result *r)
         uint32_t value = *bus_word(address);
         accu_memory_map_record(MAP_DEVICE_TEST_REGISTERS, address, 0, 0, value);
     }
+
     accu_observe(r, sizeof registers / sizeof *registers);
 }
 
@@ -510,6 +523,7 @@ void accu_map_sp_hole_write(struct accu_result *r)
     dma_barrier();
     accu_memory_map_record(MAP_SP_HOLE_WRITE, address, FIRST_WORD, STORE_WORD, *dmem);
     accu_memory_map_record(MAP_SP_HOLE_WRITE, SP_IMEM_BASE + (address & 0xfff), SECOND_WORD, STORE_WORD, *imem);
+
     accu_exact(r, (unsigned)(*dmem != FIRST_WORD) | ((unsigned)(*imem != SECOND_WORD) << 1), 0);
 }
 
@@ -527,6 +541,7 @@ void accu_map_external_sysad_write(struct accu_result *r)
                      "mtc0 %[disabled],$12; nop; nop; nop"
                      :: [address] "r"(address), [value] "r"((uint32_t)STORE_WORD),
                         [enabled] "r"(disabled | 0x80u), [disabled] "r"(disabled) : "memory");
+
     uint32_t observed = *sentinel;
     accu_memory_map_record(MAP_EXTERNAL_SYSAD_WRITE, physical, FIRST_WORD, STORE_WORD, observed);
     accu_exact(r, observed, FIRST_WORD);
@@ -544,5 +559,6 @@ void accu_map_pif_boot_rom(struct accu_result *r)
         accu_memory_map_record(MAP_PIF_BOOT_ROM, address, 0, first, second);
         failed |= (unsigned)((first | second) != 0) << i;
     }
+
     accu_exact(r, failed, 0);
 }

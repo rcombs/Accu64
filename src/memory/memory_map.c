@@ -171,6 +171,7 @@ static unsigned check_ignored_stores(unsigned id, uint32_t address)
     for (unsigned i = 0; i < sizeof patterns / sizeof *patterns; ++i) {
         *reg = patterns[i];
         dma_barrier();
+
         uint32_t after = *reg;
         accu_memory_map_record(id, address, before, patterns[i], after);
         changed |= before != after;
@@ -187,6 +188,7 @@ static unsigned check_clock_stores(uint32_t address)
     for (unsigned i = 0; i < sizeof patterns / sizeof *patterns; ++i) {
         uint32_t start, stop;
         __asm__ volatile("mfc0 %0,$9" : "=r"(start) :: "memory");
+
         uint32_t before = *clock;
         uint32_t operand = ((before ^ (0x00800000u >> i)) & DPC_CLOCK_MASK) | (patterns[i] & 0xff000000u);
         *clock = operand;
@@ -234,6 +236,7 @@ static void dpc_read_only(struct accu_result *r, unsigned id, unsigned index)
     }
     uint32_t status = dpc[DPC_STATUS];
     uint32_t address = (uintptr_t)&dpc[index];
+
     unsigned failed = id == MAP_DPC_CLOCK ? check_clock_stores(address)
                                           : check_ignored_stores(id, address) << 1;
     failed |= (unsigned)(dpc[DPC_START] != start || dpc[DPC_END] != end ||
@@ -259,6 +262,7 @@ static void rcp_read_only(struct accu_result *r)
     failed |= check_ignored_stores(MAP_RCP_READ_ONLY, 0xa4040014u) << 1;
     failed |= check_ignored_stores(MAP_RCP_READ_ONLY, 0xa4040018u) << 2;
     failed |= (unsigned)(sp[4] != status) << 3;
+
     accu_exact(r, failed, 0);
 }
 
@@ -282,6 +286,7 @@ static void open_read(struct accu_result *r)
             continue;
         volatile uint32_t *target = word_at(address);
         accu_memory_map_progress(MAP_OPEN_READ, address);
+
         for (unsigned i = 0; i < sizeof patterns / sizeof *patterns; ++i) {
             *seed = patterns[i];
             dma_barrier();
@@ -297,6 +302,7 @@ static void open_read(struct accu_result *r)
             failed |= (unsigned)(value != 0) << (2 * a + i);
         }
     }
+
     accu_exact(r, failed, 0);
 }
 
@@ -309,6 +315,7 @@ static void open_write(struct accu_result *r)
     uint32_t status = mask_cpu_interrupts();
     *word_at(rcp_hole) = patterns[1];
     dma_barrier();
+
     uint32_t after = *seed;
     set_cpu_status(status);
     accu_memory_map_record(MAP_OPEN_WRITE, rcp_hole, patterns[0], patterns[1], after);
@@ -325,6 +332,7 @@ static void rcp_hole_read_stall(struct accu_result *r)
         accu_exact(r, 2, 0);
         return;
     }
+
     uint32_t status = mask_cpu_interrupts();
     uint32_t value = load_after_ram(seed, word_at(rcp_hole));
     set_cpu_status(status);
@@ -439,6 +447,7 @@ static void rdram_registers(struct accu_result *r, unsigned range_index)
             accu_memory_map_record(id, address, 0, 0, value);
         }
     }
+
     if (range->write)
         accu_exact(r, 0, 0);
     else
@@ -479,6 +488,7 @@ static void rdram_broadcast(struct accu_result *r, bool write)
     saved_rdram_mode = (mode & 0x7f) |
         ((mode & MI_RDRAM_MODE) ? MI_SET_RDRAM_MODE : MI_CLEAR_RDRAM_MODE);
     accu_on_cleanup(restore_rdram_mode);
+
     uint32_t status = mask_cpu_interrupts();
     uint32_t before = read_rdram_register(word_at(RDRAM_FIRST), select);
     if (write) {
@@ -493,6 +503,7 @@ static void rdram_broadcast(struct accu_result *r, bool write)
         uint32_t after = read_rdram_register(word_at(RDRAM_BROADCAST), select);
         set_cpu_status(status);
         accu_memory_map_record(id, RDRAM_BROADCAST, before, 0, after);
+
         accu_observe(r, after);
     }
 }
@@ -509,6 +520,7 @@ static void rdram_cached_read(struct accu_result *r)
         ((mode & MI_RDRAM_MODE) ? MI_SET_RDRAM_MODE : MI_CLEAR_RDRAM_MODE);
     accu_on_cleanup(restore_rdram_mode);
     uint32_t status = mask_cpu_interrupts();
+
     uint32_t select = (mode & 0x7f) | MI_SET_RDRAM_MODE;
     uint32_t first = read_rdram_register(word_at(RDRAM_FIRST), select);
     data_cache_hit_invalidate((void *)(uintptr_t)address, 16);
@@ -519,6 +531,7 @@ static void rdram_cached_read(struct accu_result *r)
     data_cache_hit_invalidate((void *)(uintptr_t)address, 16);
     set_cpu_status(status);
     accu_memory_map_record(MAP_RDRAM_CACHED_REG_READ, address, first, 0, value);
+
     if (!first)
         accu_exact(r, 1, 0);
     else
@@ -534,6 +547,7 @@ static void unmapped_ram(struct accu_result *r, bool write)
         return;
     }
     volatile uint32_t *seed = UncachedAddr(ram_words);
+
     uint32_t address = (uintptr_t)seed | bytes;
     volatile uint32_t *target = word_at(address);
     accu_memory_map_progress(id, address);
@@ -544,6 +558,7 @@ static void unmapped_ram(struct accu_result *r, bool write)
         *target = patterns[1];
         dma_barrier();
     }
+
     uint32_t value = write ? *seed : load_after_ram(seed, target);
     set_cpu_status(status);
     accu_memory_map_record(id, address, patterns[0], write ? patterns[1] : patterns[0], value);
@@ -565,6 +580,7 @@ static void rdram_high_access(struct accu_result *r, bool write)
         uint32_t base = rdram_high_bases[i];
         if (selected_address && selected_address != base)
             continue;
+
         uint32_t address = base | ((uint32_t)(uintptr_t)guard & 0x007fffffu);
         volatile uint32_t *target = word_at(address);
         accu_memory_map_progress(id, address);
@@ -575,6 +591,7 @@ static void rdram_high_access(struct accu_result *r, bool write)
             *target = patterns[1];
             dma_barrier();
         }
+
         uint32_t value = write ? *guard : load_after_ram(guard, target);
         set_cpu_status(status);
         accu_memory_map_record(id, address, patterns[0], write ? patterns[1] : patterns[0], value);
@@ -599,6 +616,7 @@ static void rdram_wide_sweep(struct accu_result *r, unsigned range_index)
         ((mode & MI_RDRAM_MODE) ? MI_SET_RDRAM_MODE : MI_CLEAR_RDRAM_MODE);
     accu_on_cleanup(restore_rdram_mode);
     uint32_t first = selected_address ? selected_address : range->first;
+
     uint32_t end = selected_address ? selected_address + 4 : range->end;
     volatile uint32_t *guard = UncachedAddr(ram_words);
     unsigned accesses = 0;
@@ -652,6 +670,7 @@ static void rdram_wide_sweep(struct accu_result *r, unsigned range_index)
         }
         accu_memory_map_record(range->id, block, accesses, nonzero, range->write ? 0 : hash);
     }
+
     if (range->write)
         accu_exact(r, 0, 0);
     else
@@ -666,6 +685,8 @@ static volatile uint32_t *const ri_refresh = (void *)0xa4700010u;
 static uint32_t saved_refresh, broadcast_select, saved_rows[4];
 static unsigned saved_row_count;
 
+/* A broadcast can change several devices in one operation. Restore each saved
+ * value individually so devices that started out different stay different. */
 static void restore_broadcast_rows(void)
 {
     for (unsigned i = 0; i < saved_row_count; ++i)
@@ -689,6 +710,7 @@ static void rdram_broadcast_refresh_row(struct accu_result *r)
         return;
     }
     accu_on_cleanup(restore_rdram_mode);
+
     for (unsigned i = 0; i < chips; ++i) {
         uint32_t type = read_rdram_register(word_at(RDRAM_FIRST + i * RDRAM_DEVICE_STRIDE), broadcast_select);
         uint32_t manufacturer = read_rdram_register(word_at(RDRAM_FIRST + i * RDRAM_DEVICE_STRIDE + 0x24), broadcast_select);
@@ -698,6 +720,7 @@ static void rdram_broadcast_refresh_row(struct accu_result *r)
             return;
         }
     }
+
     uint32_t address = RDRAM_BROADCAST + RDRAM_REF_ROW;
     accu_memory_map_progress(id, address);
     saved_refresh = *ri_refresh;
@@ -710,6 +733,7 @@ static void rdram_broadcast_refresh_row(struct accu_result *r)
         saved_rows[i] = read_rdram_register(word_at(RDRAM_FIRST + i * RDRAM_DEVICE_STRIDE + RDRAM_REF_ROW), broadcast_select);
         ++saved_row_count;
     }
+
     uint32_t low[4], high[4];
     // Drive the tested row bit both ways and preserve the other row bits.
     uint32_t tag = saved_rows[0] & ~REF_ROW_TEST_BIT;
@@ -721,6 +745,7 @@ static void rdram_broadcast_refresh_row(struct accu_result *r)
         high[i] = read_rdram_register(word_at(RDRAM_FIRST + i * RDRAM_DEVICE_STRIDE + RDRAM_REF_ROW), broadcast_select);
     restore_broadcast_rows();
     set_cpu_status(status);
+
     unsigned failed = 0;
     for (unsigned i = 0; i < chips; ++i) {
         accu_memory_map_record(id, RDRAM_FIRST + i * RDRAM_DEVICE_STRIDE + RDRAM_REF_ROW,

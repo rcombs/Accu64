@@ -176,6 +176,7 @@ static void capture(struct accu_result *result)
         REPORT.failed |= BAD_READBACK;
         accu_exact(result, REPORT.failed, 0);
     }
+
     accu_probe_capture(ID, &REPORT, offsetof(struct packet, rows) + REPORT.count * sizeof(struct row));
 }
 
@@ -189,6 +190,7 @@ static void seed(void)
         for (unsigned w = 0; w < 4; ++w)
             p[w] = CPU_WORD ^ addresses[i] ^ w;
     }
+
     data_cache_hit_writeback_invalidate(cached(SOURCE - 4), MAX_BYTES + 8);
     volatile uint32_t *const p = ram(SOURCE);
     p[-1] = p[MAX_BYTES / 4] = GUARD;
@@ -211,6 +213,7 @@ static bool prepare(unsigned length)
     imem[RSP_PC(accu_rld_rsp_offer) / 4] = length ? *accu_rld_rsp_offer : 0;
     dmem[(PCR_RSP_SAVED + 16) / 4] = SOURCE;
     dmem[PCR_RSP_POLL_COUNT / 4] = GUARD;
+
     volatile uint32_t *const local = dmem + PCR_LOCAL / 4;
     local[-1] = local[MAX_BYTES / 4] = GUARD;
     for (unsigned i = 0; i < MAX_BYTES / 4; ++i)
@@ -231,6 +234,7 @@ static bool check_data(struct row *r)
         good &= src[w] == pattern(w) && word == (w < r->length / 4 ? pattern(w) : SENTINEL);
         hash = (hash ^ word) * 16777619u;
     }
+
     const unsigned addresses[] = {DEMAND, VICTIM};
     for (unsigned i = 0; i < 2; ++i) {
         const volatile uint32_t *const p = ram(addresses[i]);
@@ -261,6 +265,7 @@ static void visit(struct row *r)
     typedef unsigned (*sampler)(struct clocks *, void *);
     r->sampler = ((sampler)(uintptr_t)CODE)(&LIVE.clock, CODE);
     r->clock = LIVE.clock;
+
     const struct clocks *const c = &r->clock;
     r->pending = *mi_interrupt;
     r->after = sp_state();
@@ -287,6 +292,7 @@ static void visit(struct row *r)
         (r->length ? (r->after.rd & 0xfff) != 0xff8 : r->busy_polls != 0) ||
         (r->pending & (MI_SP | MI_DP)) != MI_SP || (r->ack & (MI_SP | MI_DP)) || !(c->cause & 0x400) || !parked())
         r->failed |= BAD_SP;
+
     if ((c->tag_before & 0xffffffc0u) != tag_word(seed_addr) ||
         (c->tag_after & 0xffffffc0u) != tag_word(DEMAND))
         r->failed |= BAD_TAG;
@@ -327,6 +333,8 @@ static int32_t load_span(const struct row *r)
     return r->clock.load_hi - r->clock.load_lo;
 }
 
+/* Compare the continuation at the same point in the transfer to see whether the
+ * latency setting changes how much work remains. */
 static void score_continuation_cut(struct accu_result *result, const struct row *live,
                                    const struct row *dry, const struct row *original,
                                    const struct row *original_dry)
@@ -358,6 +366,7 @@ static void score_continuation_cut(struct accu_result *result, const struct row 
         accu_timing_check(result, extra, -2, 2);
     if (slot == 96)
         accu_timing_check(result, extra, live->length == 72 ? 5 : 10, live->length == 72 ? 9 : 14);
+
     if (longest && slot >= 112) {
         const struct clocks *const c = &live->clock;
         if (!c->negative_hi)
@@ -440,6 +449,7 @@ static void score(struct accu_result *result, const struct sweep *sweep)
                 accu_timing_check(result, load_span(live) - load_span(original), -10, -7);
         }
     }
+
     if (sweep == &continuation)
         score_continuation(result, sweep);
     if (REPORT.failed)
@@ -455,6 +465,7 @@ static void run(struct accu_result *result)
     const bool dense = accu_test_argument() == CONTINUATION;
     const struct sweep *const sweep = dense ? &continuation : &original_sweep;
     const unsigned per_setting = sweep->phase_count * sweep->length_count * TAGS;
+
     const unsigned per_visit = SETTINGS * per_setting;
     REPORT = (struct packet){
         .magic = MAGIC, .version = dense ? 2 : 1, .expected = 2 * per_visit,
@@ -466,6 +477,7 @@ static void run(struct accu_result *result)
         .before = ri_state(), .restored = ri[5],
     };
     accu_after_cleanup(capture);
+
     if ((REPORT.before.latency & LATENCY_MASK) != LATENCY_MASK ||
         !(REPORT.before.refresh & RI_ENABLE) || accu_refresh_devices_busy()) {
         REPORT.failed = BAD_SETUP;
@@ -489,6 +501,7 @@ static void run(struct accu_result *result)
     dpc[0] = COMMAND;
     dpc[1] = COMMAND;
     dma_barrier();
+
     const uint32_t begin = TICKS_READ();
     while (!parked() && TICKS_READ() - begin < TICKS_FROM_MS(2)) {}
     if (!parked() || REPORT.vi_control || REPORT.vi_h_start) {
@@ -505,6 +518,7 @@ static void run(struct accu_result *result)
         *r = (struct row){.setting = i, .slots = phases[0], .tag = RESIDENT};
         visit(r);
         REPORT.failed |= r->failed;
+
         if (REPORT.failed)
             goto done;
     }
@@ -517,6 +531,7 @@ static void run(struct accu_result *result)
             .setting = slot / per_setting};
         visit(r);
         REPORT.failed |= r->failed;
+
         if (REPORT.failed & (BAD_SETUP | BAD_TIMEOUT | BAD_READBACK | BAD_EDGE))
             break;
     }

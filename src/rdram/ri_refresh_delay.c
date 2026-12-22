@@ -165,6 +165,7 @@ static void restore(void)
     for (unsigned i = 0; i < 6; ++i)
         mask |= (WORK.arm_mask & (1u << i) ? 2u : 1u) << (2 * i);
     mi[3] = mask;
+
     if (WORK.seeded) {
         for (unsigned t = 0; t < TARGETS; ++t)
             for (unsigned w = 0; w < 3; ++w)
@@ -203,6 +204,7 @@ static void seed(void)
     for (unsigned w = 0; w < PCR_LENGTH / 4 + 2; ++w)
         WORK.saved_source[w] = ram(SOURCE - 4)[w];
     WORK.seeded = 1;
+
     for (unsigned t = 0; t < TARGETS; ++t) {
         volatile uint32_t *const p = ram(addresses[t] - 4);
         p[0] = p[2] = GUARD;
@@ -223,6 +225,7 @@ static bool prepare_rsp(void)
     *pc = PCR_RSP_START;
     dmem[(PCR_RSP_SAVED + 16) / 4] = SOURCE;
     dmem[PCR_RSP_POLL_COUNT / 4] = GUARD;
+
     volatile uint32_t *const local = dmem + PCR_LOCAL / 4;
     local[-1] = local[PCR_LENGTH / 4] = GUARD;
     for (unsigned w = 0; w < PCR_LENGTH / 4; ++w)
@@ -231,6 +234,8 @@ static bool prepare_rsp(void)
     return true;
 }
 
+/* Check the transfer payload independently of the programmed delay. A missing
+ * block would shorten the measured work. */
 static bool data_good(struct row *r)
 {
     const volatile uint32_t *const local = dmem + PCR_LOCAL / 4;
@@ -244,6 +249,7 @@ static bool data_good(struct row *r)
         hash = (hash ^ value) * 16777619u;
     }
     r->payload_hash = hash;
+
     for (unsigned t = 0; t < TARGETS; ++t) {
         const volatile uint32_t *const p = ram(addresses[t] - 4);
         good &= p[0] == GUARD && p[2] == GUARD && p[1] == data_word(t);
@@ -291,6 +297,7 @@ static void measure(struct row *r, unsigned index)
     r->pending = mi[2];
     r->dram = sp[1];
     r->busy_polls = dmem[PCR_RSP_POLL_COUNT / 4];
+
     const uint32_t status = sp[4];
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE | SP_WSTATUS_CLEAR_INTR;
     dma_barrier();
@@ -304,6 +311,7 @@ static void measure(struct row *r, unsigned index)
         r->failed |= BAD_STATE;
     if (s->primed != data_word(0) || (r->address && s->value != data_word(index)) || !data_good(r))
         r->failed |= BAD_DATA;
+
     if (r->kind == LIVE_SP) {
         if ((r->pending & MI_SP) == 0 || (status & 15) != 3 ||
             r->dram != SOURCE + PCR_LENGTH || sp[0] != PCR_LOCAL + PCR_LENGTH ||
@@ -335,6 +343,7 @@ static void run(struct accu_result *result)
         .before = state(),
     };
     accu_after_cleanup(capture);
+
     if (TRACE.mi_version != 0x02020102u || (TRACE.before.mode & 3) != MODE_NORMAL ||
         (TRACE.before.refresh & ~BANK) != BASE || accu_refresh_devices_busy() || mi[2] & MI_SP) {
         accu_skip(result, ACCU_SKIP_BOOT_DEVICE_STATE);
@@ -351,6 +360,7 @@ static void run(struct accu_result *result)
             return;
         }
     }
+
     if (TRACE.chips[0].id == TRACE.chips[1].id) {
         accu_skip(result, ACCU_SKIP_BOOT_DEVICE_STATE);
         return;
@@ -371,6 +381,7 @@ static void run(struct accu_result *result)
     TRACE.h_sync = vi[7];
     TRACE.h_start = vi[9];
     TRACE.v_start = vi[10];
+
     if (TRACE.vi_control || TRACE.h_sync != REFRESH_NTSC_TOTAL || TRACE.h_start) {
         TRACE.flags |= BAD_SETUP;
         return;
@@ -388,6 +399,7 @@ static void run(struct accu_result *result)
         measure(r, 0);
         ++TRACE.tested;
     }
+
     for (unsigned v = 0; v < VISITS && !TRACE.flags; ++v) {
         for (unsigned i = 0; i < cells && !(TRACE.flags & (BAD_SETUP | BAD_MODE | BAD_SP | BAD_CLOCK)); ++i) {
             unsigned n = v ? cells - 1 - i : i;
@@ -410,6 +422,7 @@ static void run(struct accu_result *result)
             measure(r, t);
         }
     }
+
     if (TRACE.count != TRACE.expected || TRACE.tested != profiles)
         TRACE.flags |= BAD_SETUP;
     accu_exact(result, TRACE.flags, 0);

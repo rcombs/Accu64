@@ -120,6 +120,7 @@ static unsigned inspect(struct row *r, uint32_t origin)
         if (!tag_is(s->i_pre[i], address, 0x80) || !tag_is(s->i_post[i], address, 0x80))
             flags |= BAD_TAG;
     }
+
     if (!tag_is(s->d_pre, RRE_DATA, 0xc0) || !tag_is(s->d_post, RRE_DATA, 0xc0))
         flags |= BAD_TAG;
     for (unsigned i = 0; i < 2; ++i)
@@ -130,6 +131,7 @@ static unsigned inspect(struct row *r, uint32_t origin)
     if (!s->anchored || s->stamp[2] - s->edge[1] < s->age || s->stamp[2] - s->edge[1] - s->age >= 48 ||
         s->edge[1] - s->edge[0] > 96)
         flags |= BAD_EDGE;
+
     const unsigned phase = 2 * ((s->stamp[2] - origin) % PHASES) + r->half;
     if (phase != s->phase)
         flags |= BAD_COUNT;
@@ -228,6 +230,8 @@ static bool matched(const struct row *a, const struct row *b)
            y->stamp[2] - y->edge[1] <= x->stamp[2] - x->edge[0];
 }
 
+/* The bank bit can change between successive reads. Use the observations on both
+ * sides to bracket the transition before assigning a read cost to it. */
 static void score_edges(struct accu_result *result)
 {
     /* A missed BANK opportunity is diagnostic. Each observed interval
@@ -295,6 +299,7 @@ static void finish(struct accu_result *result)
         if (!PACKET.flags)
             score(result);
     }
+
     accu_probe_capture(ID, &PACKET, sizeof PACKET);
 }
 
@@ -324,6 +329,7 @@ static void test(struct accu_result *result)
     PACKET.busy_before = accu_refresh_devices_busy();
     PACKET.refresh = refresh_read(RI_REFRESH);
     PACKET.select = refresh_read(RI_SELECT);
+
     if (PACKET.busy_before || !(PACKET.refresh & RRE_ENABLE)) {
         PACKET.flags |= BAD_SETUP;
         accu_exact(result, PACKET.flags, 0);
@@ -343,6 +349,7 @@ static void test(struct accu_result *result)
     PACKET.quiet_vi = vi[0];
     PACKET.normal_h = vi[7];
     PACKET.leap = vi[8];
+
     if (PACKET.quiet_vi || PACKET.normal_h != NORMAL || PACKET.leap != 0x0c150c15 ||
         vi[9] || vi[10] != 0x03ff0000) {
         PACKET.flags |= BAD_SETUP;
@@ -358,6 +365,7 @@ static void test(struct accu_result *result)
             measure(r, pass, cell, start);
             PACKET.flags |= r->flags;
         }
+
     if (!collect(0)) {
         PACKET.flags |= BAD_EDGE;
         goto done;
@@ -372,6 +380,7 @@ static void test(struct accu_result *result)
         }
     refresh_write(VI_BASE + 28, SHORT);
     PACKET.other_h = vi[7];
+
     if (PACKET.other_h != SHORT || vi[8] != PACKET.leap)
         PACKET.flags |= BAD_SETUP;
     else if (!collect(1))

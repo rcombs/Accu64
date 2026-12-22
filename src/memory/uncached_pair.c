@@ -118,6 +118,7 @@ static bool measurements(struct row *r, uint32_t origin)
     r->opening = phase(t->open[2], before - 1, origin);
     const uint32_t cost = 2 * from_open + half_prefix + 1 - before;
     const unsigned scaffold = 3 + r->gap + (r->prime == FIRST_ONLY);
+
     if (cost <= scaffold)
         return false;
     r->setup = cost - scaffold;
@@ -158,6 +159,7 @@ static bool measure(struct accu_result *result, struct row *r,
                       .gap = original ? 3 : gaps[variant / (CACHE_STATES * PRIMES)],
                       .state = original ? cell : variant / PRIMES % CACHE_STATES,
                       .prime = original ? OTHER_PAGE : variant % PRIMES};
+
     const uint32_t idle = 0;
     accu_install_code((void *)relocated(ucp_first), original ? ucp_first : ucp_first_observed, 4);
     accu_install_code((void *)relocated(ucp_second), r->prime == FIRST_ONLY ? &idle : ucp_second, 4);
@@ -200,6 +202,7 @@ static void score(struct accu_result *result, const struct packet *p)
         const unsigned residue = r->launch % 3;
         const unsigned cold = r->original ? 60 : r->prime == OTHER_PAGE ? 59 + (residue != 1) :
                                                                                         52 + (residue == 0);
+
         const unsigned expected = hot ? 19 : cold;
         accu_timing_check(result, r->core, expected, expected);
         if (!r->original) {
@@ -220,6 +223,7 @@ static void test(struct accu_result *result)
     accu_on_cleanup(restore_video);
     accu_after_cleanup(capture);
     *video = 0;
+
     const unsigned argument = accu_test_argument();
     const unsigned *const gaps = argument ? full_gaps : compact_gaps;
     const unsigned cells = BASELINE + (argument ? FULL_GAPS : sizeof compact_gaps / sizeof *compact_gaps)
@@ -233,6 +237,7 @@ static void test(struct accu_result *result)
         .same = UCP_SAME, .other = UCP_OTHER, .victim = UCP_VICTIM,
         .ticks = TICKS_READ(), .start_ri = *refresh,
     };
+
     if (!accu_guard_rcp_origin(&p->origin)) {
         p->flags = BAD_SETUP;
         accu_exact(result, p->flags, 0);
@@ -246,6 +251,7 @@ static void test(struct accu_result *result)
         return;
     }
     accu_install_code((void *)UCP_CODE, ucp_image, bytes);
+
     for (unsigned pass = 0; pass < VISITS; ++pass) {
         const unsigned visit = pass ^ (argument == 2);
         for (unsigned i = 0; i < PHASES * cells; ++i) {
@@ -259,6 +265,7 @@ static void test(struct accu_result *result)
         }
     }
     p->end_ri = *refresh;
+
     if (((p->start_ri ^ p->end_ri) & ~0x10000u) || accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
     accu_exact(result, p->flags, 0);

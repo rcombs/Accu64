@@ -44,6 +44,9 @@ static void guarded_capture(struct accu_result *result)
                        GUARDED.complete * sizeof(struct guarded_row));
 }
 
+/* Inspect the state left by the probe before interpreting its return time. A
+ * guard failure means the measured path no longer represents the intended single
+ * refill. */
 static unsigned guarded_inspect(struct row *r, unsigned requested)
 {
     const struct live *const s = &r->live;
@@ -53,6 +56,7 @@ static unsigned guarded_inspect(struct row *r, unsigned requested)
         if (!tag_is(s->i_pre[i], address, 0x80) || !tag_is(s->i_post[i], address, 0x80))
             flags |= BAD_TAG;
     }
+
     if ((r->cold ? (s->d_pre & 0xc0) != 0 : !tag_is(s->d_pre, SRU_DEMAND, 0xc0)) ||
         !tag_is(s->d_post, SRU_DEMAND, 0xc0))
         flags |= BAD_TAG;
@@ -62,6 +66,7 @@ static unsigned guarded_inspect(struct row *r, unsigned requested)
         flags |= BAD_VALUE;
     const volatile uint32_t *const backing = UncachedAddr(seed_line);
     r->backing = backing[TARGET_WORD];
+
     for (unsigned i = 0; i < WORDS; ++i)
         if (backing[i] != seed(i))
             flags |= BAD_VALUE;
@@ -72,6 +77,7 @@ static unsigned guarded_inspect(struct row *r, unsigned requested)
         flags |= BAD_DEVICE;
     const uint32_t age = s->stamp[2] - s->edge[1];
     r->phase = 2u * ((s->stamp[2] - GUARDED.origin) % 3u) + r->half;
+
     if (!s->anchored || r->phase != requested || age < SRU_EDGE_AGE || age > SRU_EDGE_AGE + 96 ||
         s->edge[1] - s->edge[0] > 96 || !(s->ri[1] & 0x10000u))
         flags |= BAD_ANCHOR;
@@ -117,6 +123,7 @@ static void guarded_refill(struct accu_result *result)
     GUARDED.version = 1;
     GUARDED.stride = sizeof(struct guarded_row);
     GUARDED.profile = accu_test_argument();
+
     const unsigned places = GUARDED.profile ? SRG_PLACES : 1;
     const unsigned passes = GUARDED.profile ? SRG_PASSES : 1;
     GUARDED.expected = SRG_PHASES * places * passes * STATES;
@@ -128,6 +135,7 @@ static void guarded_refill(struct accu_result *result)
     GUARDED.prime[1] = (uintptr_t)UncachedAddr((void *)SRG_DISPLACED);
     GUARDED.scratch = SRU_LIVE;
     accu_after_cleanup(guarded_capture);
+
     if (!accu_guard_rcp_origin(&GUARDED.origin)) {
         GUARDED.flags = BAD_ANCHOR;
         accu_exact(result, GUARDED.flags, 0);
@@ -137,6 +145,7 @@ static void guarded_refill(struct accu_result *result)
     __asm__ volatile("cfc1 %0,$31\n\tnop\n\tnop" : "=r"(GUARDED.fcsr));
     accu_probe_save_video();
     accu_on_cleanup(guarded_restore);
+
     const bool quiet = accu_probe_quiet_ntsc_video();
     GUARDED.vi_control = vi[0];
     GUARDED.vi_h = vi[9];
@@ -148,6 +157,7 @@ static void guarded_refill(struct accu_result *result)
     } else {
         accu_install_code((void *)SRU_CODE, srg_image, SRU_CODE_BYTES);
         install_slots(LW_INDEPENDENT);
+
         data_cache_hit_writeback_invalidate(seed_line, WORDS * sizeof *seed_line);
         volatile uint32_t *const backing = UncachedAddr(seed_line);
         for (unsigned i = 0; i < WORDS; ++i)
@@ -158,6 +168,7 @@ static void guarded_refill(struct accu_result *result)
         displaced[0] = SRU_WORD;
         displaced[1] = ~(uint32_t)SRG_GUARD;
         __asm__ volatile("sync" ::: "memory");
+
         for (unsigned pass = 0; pass < passes; ++pass) {
             const bool reverse = pass ^ (GUARDED.profile == SRG_REVERSE);
             const unsigned count = places * SRG_PHASES * STATES;
@@ -168,6 +179,7 @@ static void guarded_refill(struct accu_result *result)
             }
         }
         GUARDED.after = accu_refresh_devices_busy();
+
         if (GUARDED.after)
             GUARDED.flags |= BAD_DEVICE;
         if (displaced[-1] != SRG_GUARD || displaced[0] != SRU_WORD ||
@@ -177,6 +189,7 @@ static void guarded_refill(struct accu_result *result)
             (GUARDED.reference_after - GUARDED.origin) % 3u)
             GUARDED.flags |= BAD_ANCHOR;
     }
+
     accu_exact(result, GUARDED.flags, 0);
     if (!GUARDED.flags)
         guarded_score(result);

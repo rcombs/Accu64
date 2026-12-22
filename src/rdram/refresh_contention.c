@@ -63,17 +63,21 @@ static uintptr_t phys(const void *p)
 {
     return (uintptr_t)p & 0x1fffffffu;
 }
+
 static void sync_cpu(void)
 {
     __asm__ volatile("sync" ::: "memory");
 }
+
 static uint32_t flags(uint32_t v)
 {
     uint32_t f = 0;
+
     for (unsigned i = 0; i < 3; ++i)
         f |= (v & (1u << i) ? 2u : 1u) << (2 * i);
     return f;
 }
+
 static bool drain(unsigned group)
 {
     uint32_t start = TICKS_READ();
@@ -83,10 +87,12 @@ static bool drain(unsigned group)
     }
     return false;
 }
+
 static void restore(void)
 {
     bool idle = owner < SP_READ || drain(owner);
     workspace_needs_drain = !idle;
+
     if (idle && (owner == SP_READ || owner == SP_WRITE)) {
         for (unsigned i = 0; i < 1024; ++i)
             dmem[i] = sp_backup[i];
@@ -133,6 +139,7 @@ static bool claim(struct accu_result *r, unsigned group)
     saved_dp_flags = dp[3] & 7;
     saved_dp_mask = mi[3] & 0x20;
     owner = group;
+
     if (group == SP_READ || group == SP_WRITE)
         for (unsigned i = 0; i < 1024; ++i)
             sp_backup[i] = dmem[i];
@@ -142,6 +149,7 @@ static bool claim(struct accu_result *r, unsigned group)
         mi[3] = 0x400;
         dp[3] = flags(0);
     }
+
     if (!accu_refresh_begin(r))
         return false;
     data_cache_hit_writeback_invalidate(accu_refresh_memory, sizeof accu_refresh_memory);
@@ -172,6 +180,7 @@ static void prepare(unsigned group)
     } else if (group == SP_WRITE) {
         for (unsigned i = 0; i < 1024; ++i)
             dmem[i] = TAG ^ i;
+
         for (unsigned i = 0; i < WORDS; ++i)
             ram[i] = ~(TAG ^ (i % 1024));
     } else {
@@ -182,6 +191,7 @@ static void prepare(unsigned group)
         sp[0] = 0;
         sp[1] = phys(accu_refresh_memory);
     }
+
     if (group == RDP_FILL)
         dp[0] = phys(commands);
     sync_cpu();
@@ -243,6 +253,7 @@ static uint32_t verify(unsigned group, const struct refresh_contention_sample *s
     } else if (group == SP_READ) {
         if (sp[0] != 0 || sp[1] != phys(accu_refresh_memory) + sizeof accu_refresh_memory)
             failed |= 4;
+
         for (unsigned i = 0; i < 1024; ++i)
             if (dmem[i] != (TAG ^ (WORDS - 1024 + i)))
                 failed |= 8;
@@ -255,6 +266,7 @@ static uint32_t verify(unsigned group, const struct refresh_contention_sample *s
     } else {
         if (dp[2] != phys(commands) + sizeof commands || !(mi[2] & 0x20))
             failed |= 16;
+
         for (unsigned i = 0; i < WORDS; ++i)
             if (ram[i] != FILL)
                 failed |= 32;
@@ -265,6 +277,7 @@ static uint32_t verify(unsigned group, const struct refresh_contention_sample *s
     if (((s->before & RI_ENABLE) != 0) != s->automatic ||
         ((s->after & RI_ENABLE) != 0) != s->automatic)
         failed |= 128;
+
     if (group < SP_READ && s->automatic && !s->edges)
         failed |= 256;
     return failed;
@@ -301,6 +314,7 @@ static void report_metric(struct accu_result *r, unsigned group, unsigned metric
         {{240, 315}, {295, 375}},
         {{475, 525}, {525, 575}},
     };
+
     if (metric >= 4 && get_tv_type() == TV_NTSC && get_memory_size() == 0x800000) {
         accu_exact(r, 0, 0);
         const int16_t *band = bounds[group][metric - 4];
@@ -330,6 +344,7 @@ static __attribute__((noinline)) void grade_device_delta(unsigned group)
             accu_exact(&traces[group].metrics[5], 2048, 0);
             return;
         }
+
         const int32_t lower = (int32_t)on->lower - (int32_t)off->upper;
         const int32_t upper = (int32_t)on->upper - (int32_t)off->lower;
         if (lower < lo[0])
@@ -341,6 +356,7 @@ static __attribute__((noinline)) void grade_device_delta(unsigned group)
         if (upper > hi[1])
             hi[1] = upper;
     }
+
     for (unsigned i = 0; i < 2; ++i) {
         struct accu_result *const r = &traces[group].metrics[4 + i];
         /* Require every pair to resolve a positive refresh cost. */
@@ -354,6 +370,9 @@ static __attribute__((noinline)) void grade_device_delta(unsigned group)
     }
 }
 
+/* Vary refresh activity for the same memory workload. Keep both endpoints of the
+ * timing range so occasional collisions remain visible alongside the uncontended
+ * cost. */
 static void contention_case(struct accu_result *r, unsigned group, unsigned metric)
 {
     if (batch && traces[group].valid) {
@@ -363,6 +382,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
     traces[group].ready = true;
     traces[group].count = 0;
     traces[group].cohort = ++cohort;
+
     const bool writer = group == SP_WRITE || group == RDP_FILL;
     const bool device = group >= SP_READ;
     if (!claim(r, group) || (writer && !prime_writer(r, group))) {
@@ -397,6 +417,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
         short_count = sizeof rdp_phases;
         break;
     }
+
     const unsigned count = batch ? short_count : REFRESH_CONTENTION_PHASES;
     for (unsigned i = 0; i < count; ++i) {
         const unsigned phase = batch ? selected[i] : i;
@@ -450,6 +471,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
         }
     }
     accu_refresh_cleanup(r);
+
     if (r->kind == ACCU_DIFFERENT) {
         remember(group, r);
         return;

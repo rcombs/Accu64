@@ -167,6 +167,7 @@ static unsigned check_phase(const struct row *r)
         UNSIGNED_DELTA(s->between.hi, s->between.lo) > 160 ||
         UNSIGNED_DELTA(s->after.hi, s->after.lo) > 160)
         return BAD_PHASE;
+
     if (r->edge_only) {
         if ((s->second.value ^ s->second.observation) != RI_BANK ||
             s->second.value != s->between.ri || s->second.observation != s->after.ri ||
@@ -191,6 +192,7 @@ static void observe(struct row *r)
     const uint32_t dma_port = write ? 0xa404000cu : 0xa4040008u;
     const uint32_t first_op = reverse ? (dma ? 0xae140000u : 0) :
         (r->arm == READ_ONLY ? 0x8e140000u : 0xae140000u);
+
     const uint32_t second_op = r->edge_only ? 0 :
         reverse ? 0x8e350000u : dma ? 0xae350000u : 0;
     install(REPORT.first_pc, first_op);
@@ -210,6 +212,7 @@ static void observe(struct row *r)
     };
     dma_barrier();
     r->complete = ((unsigned (*)(struct work *))RBSH_CODE)(&WORK);
+
     if (r->complete == 1) {
         r->sample = WORK.sample;
         r->flags = check_phase(r);
@@ -227,6 +230,7 @@ static void observe(struct row *r)
     r->raw_mi = mi[2];
     r->local_guard = (local[-1] ^ GUARD) | (local[2] ^ GUARD) | (local[3] ^ GUARD);
     r->ram_guard = check_line(r->anchor) | check_line(r->target) | check_line(r->anchor + SCRUB);
+
     for (unsigned i = 0; i < 2; ++i) {
         r->local[i] = local[i];
         const uint32_t expected = dma ? word(dma_address + i * 4) : PARKED;
@@ -267,6 +271,9 @@ static bool known_device(const struct chip *chip)
     return chip->type == 0xb4190010u && chip->maker == 0x500 && chip->select == 0;
 }
 
+/* Read RI outside the SP completion loop. The bank values bracket the transfer
+ * and reveal parity only, since two transitions return the bit to its starting
+ * value. */
 static void score_status(void)
 {
     if (!known_device(&REPORT.chip[0]) || !known_device(&REPORT.chip[1]) ||
@@ -314,6 +321,7 @@ static void finish(struct accu_result *result)
         if (!REPORT.flags)
             accu_exact(result, REPORT.complete, REPORT.count);
     }
+
     accu_probe_capture(ID, &REPORT, offsetof(struct packet, rows) + REPORT.complete * sizeof(struct row));
 }
 
@@ -328,6 +336,7 @@ static void bank_sp_handoff(struct accu_result *result)
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
+
     if (!accu_probe_claim_sp_video(result))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
@@ -338,6 +347,7 @@ static void bank_sp_handoff(struct accu_result *result)
     };
     accu_on_cleanup(restore);
     accu_after_cleanup(finish);
+
     if (!accu_probe_quiet_ntsc_video() || 4 * (rbsh_end - rbsh_image) != RBSH_CODE_BYTES ||
         !accu_expansion_workspace(PRIMARY + BANK_DISTANCE - 4, SCRUB + 20) ||
         !accu_expansion_workspace(SECONDARY - 4, BANK_DISTANCE + SCRUB + 20)) {
@@ -347,6 +357,7 @@ static void bank_sp_handoff(struct accu_result *result)
     REPORT.vi_quiet = vi[0];
     REPORT.h_sync = vi[7];
     REPORT.window = vi[10];
+
     if (REPORT.vi_quiet || vi[9] || REPORT.h_sync != REFRESH_NTSC_TOTAL || REPORT.window != 0x03ff0000u) {
         REPORT.flags |= BAD_SETUP;
         return;
@@ -361,6 +372,7 @@ static void bank_sp_handoff(struct accu_result *result)
         }
     }
     accu_install_code((void *)RBSH_CODE, rbsh_image, RBSH_CODE_BYTES);
+
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < PER_VISIT; ++i) {
             struct row *r = &REPORT.rows[REPORT.complete++];

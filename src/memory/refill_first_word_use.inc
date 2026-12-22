@@ -114,6 +114,7 @@ static unsigned rfw_inspect(struct rfw_row *r)
         flags |= BAD_TAG;
     for (unsigned i = 0; i < LRS_I_LINES; ++i) {
         const uintptr_t pc = LRS_CODE + LRS_FIRST_I_LINE + 32 * i;
+
         if (!tag_is(s->i_pre[i], pc, 0x80) || !tag_is(s->i_post[i], pc, 0x80))
             flags |= BAD_TAG;
     }
@@ -124,6 +125,7 @@ static unsigned rfw_inspect(struct rfw_row *r)
         successor = rfw_seed(RHT_HIT, r->word);
     else if (r->op < RFW_FIRST)
         successor = rfw_seed(LRS_DEMAND, r->op - RFW_SAME4 + 1);
+
     if (s->values[0] != rfw_seed(LRS_DEMAND, r->word) || s->values[1] != successor ||
         s->values[2] != RHT_SENTINEL || s->values[3] != RHT_SENTINEL ||
         s->prime[2] != LRS_PRIME_WORD)
@@ -133,6 +135,7 @@ static unsigned rfw_inspect(struct rfw_row *r)
         2 * ((s->stamp[2] - RFW_REPORT.origin) % 3) + half != r->phase ||
         s->ordered - s->stamp[5] > 64)
         flags |= BAD_CLOCK;
+
     if (r->op == RFW_FIRST) {
         const uint32_t first[] = {s->stamp[0], s->stamp[1], s->stamp[2], s->first[0], s->first[1], s->first[2]};
         if (!accu_count_phase_cycles(first, &r->first_clocks) || r->clocks - r->first_clocks != 13)
@@ -152,6 +155,8 @@ static const struct rfw_row *rfw_row(unsigned cell, unsigned visit, unsigned pha
     return &RFW_REPORT.rows[visit * length + (visit ? length - 1 - slot : slot)];
 }
 
+/* A dependent use exposes the time until the requested word is available. Later
+ * samples include work that can continue after that first word returns. */
 static int32_t rfw_span(const struct rfw_row *r)
 {
     return r->op == RFW_FIRST ? r->first_clocks : r->clocks;
@@ -187,6 +192,7 @@ static bool rfw_score(struct accu_result *result)
         const struct rfw_row *const r = rfw_row(cell, 0, 0);
         const bool warm = r->state == DHR_HIT;
         const unsigned form_width = RFW_GAPS * RFW_WORDS * RFW_STATES;
+
         if (r->op == RFW_FIRST) {
             matched &= rfw_band(result, cell, -1, warm ? (struct band){3, 3} : (struct band){36, 37});
             if (!warm)
@@ -202,6 +208,7 @@ static bool rfw_score(struct accu_result *result)
                 matched &= rfw_band(result, cell, peer, (struct band){delta, delta});
             }
         }
+
         if (r->word)
             matched &= rfw_band(result, cell, cell - RFW_STATES, (struct band){0, 0});
     }
@@ -238,6 +245,7 @@ static void rfw_test(struct accu_result *result)
     RFW_REPORT.primer = LRS_DEMAND + LRS_PRIME;
     RFW_REPORT.scan = RHT_FB;
     RFW_REPORT.origin = TICKS_READ();
+
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
@@ -247,6 +255,7 @@ static void rfw_test(struct accu_result *result)
         goto done;
     }
     rht_prepare(RHT_FB);
+
     volatile uint32_t *const demand = UncachedAddr((void *)LRS_DEMAND);
     for (unsigned word = 0; word < RFW_WORDS; ++word)
         demand[word] = rfw_seed(LRS_DEMAND, word);
@@ -277,6 +286,7 @@ static void rfw_test(struct accu_result *result)
 done:
     if (accu_refresh_devices_busy() || rht_vi[9])
         RFW_REPORT.flags |= BAD_DEVICE;
+
     accu_exact(result, RFW_REPORT.flags, 0);
     if (!RFW_REPORT.flags) {
         accu_exact(result, RFW_REPORT.done, RFW_VISITS);

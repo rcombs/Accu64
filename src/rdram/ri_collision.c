@@ -62,6 +62,8 @@ static bool ri_metadata(uint32_t a, uint32_t b)
     return ((a ^ b) & ~(uint32_t)BANK) == 0;
 }
 
+/* Place the CPU access relative to the observed refresh edge. Collisions depend
+ * on the issue phase even for identical register addresses. */
 static unsigned cpu_phase(uint32_t first, uint32_t second, uint32_t origin)
 {
     const uint32_t half = second - first - 1;
@@ -78,6 +80,7 @@ static unsigned grade(const volatile struct visit *v, uint32_t initial, uint32_t
     if ((s->tag_before & 0xc0) || state != (v->cold ? 0xc0u : 0) ||
             (v->cold && (s->tag_after & 0x0fffff00) != (RCS_DATA & 0x1ffff000) >> 4))
         errors |= BAD_TAG;
+
     if ((v->kind == REFRESH && !ri_metadata(s->shot.value, initial)) ||
             (v->kind == SELECT && s->shot.value != select) ||
             (v->kind == CACHED && s->shot.value != HOT_WORD) ||
@@ -93,6 +96,7 @@ static unsigned grade(const volatile struct visit *v, uint32_t initial, uint32_t
                     (i && (e.value ^ edges[group][i - 1].value) != BANK))
                 errors |= BAD_TRACE;
         }
+
     if ((s->pre[0].value & BANK) != s->bank ||
             (s->post[0].value ^ s->confirm[1].value) != BANK)
         errors |= BAD_TRACE;
@@ -102,6 +106,7 @@ static unsigned grade(const volatile struct visit *v, uint32_t initial, uint32_t
                     (RCS_CONFIRM_AGE - s->delay + i * RCS_PERIOD) > 24 ||
                 s->confirm[i].hi - s->confirm[i].lo > 32)
             errors |= BAD_TRACE;
+
     if (s->shot.lo - s->shot_gate + 20 > 40 || s->refill.lo - s->refill_gate > 64 ||
             s->shot.hi - s->shot.lo > 48 || s->refill.hi - s->refill.lo > 96 ||
             cpu_phase(s->shot_first, s->shot.lo, s->origin) != s->phase ||
@@ -124,6 +129,7 @@ static void run_visit(volatile struct packet *p, uint32_t origin, unsigned kind,
     s->bank = bank * BANK;
     s->offset = offset;
     s->delay = delay;
+
     volatile uint32_t *const code = UncachedAddr(CODE);
     code[rcs_shot - rcs_sampler] = kind == NO_SHOT ? *rcs_no_shot : *rcs_shot;
     code[rcs_refill - rcs_sampler] = cold ? *rcs_refill : *rcs_no_refill;
@@ -165,6 +171,7 @@ static void ri_collision(struct accu_result *result)
     }
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t start = TICKS_READ();
     const unsigned profile = accu_test_argument();
@@ -174,6 +181,7 @@ static void ri_collision(struct accu_result *result)
                            profile ? ARRAY_COUNT(sweep_shots) : ARRAY_COUNT(compact_shots);
     const unsigned repeat = dense ? 6 : profile ? 2 : 1;
     accu_probe_clear_buffers(PACKET, sizeof(*PACKET) + count * KINDS * 4 * repeat * sizeof(struct visit));
+
     volatile struct packet *const p = UncachedAddr(PACKET);
     p->magic = MAGIC;
     p->version = 1;
@@ -183,6 +191,7 @@ static void ri_collision(struct accu_result *result)
     p->code = (uintptr_t)CODE;
     p->shot_pc = p->code + 4 * (rcs_shot - rcs_sampler);
     p->refill_pc = p->code + 4 * (rcs_refill - rcs_sampler);
+
     if (!(p->ri & ENABLE) || !accu_probe_quiet_ntsc_video()) {
         p->errors |= BAD_SETUP;
         goto done;
@@ -194,6 +203,7 @@ static void ri_collision(struct accu_result *result)
     p->h_sync = vi[7];
     p->v_sync = vi[6];
     p->leap = vi[8];
+
     if (p->control || p->h_start || p->v_start != 0x03ff0000 ||
             p->h_sync != 3093 || p->v_sync != 525 || p->leap != 0x0c150c15)
         p->errors |= BAD_SETUP;
@@ -214,6 +224,7 @@ static void ri_collision(struct accu_result *result)
 done:
     p->ri_after = refresh_read(RI_REFRESH);
     p->duration = TICKS_READ() - start;
+
     if (!ri_metadata(p->ri_after, p->ri) || p->select != refresh_read(RI_SELECT) ||
             accu_refresh_devices_busy())
         p->errors |= BAD_SETUP;

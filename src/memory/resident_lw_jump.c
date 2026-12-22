@@ -81,6 +81,7 @@ static void install(const struct arm *arm, size_t bytes)
     for (unsigned i = 0; i < arm->hops; ++i) {
         uint32_t *const slot = body + i * (RLJ_STEP / 4);
         const unsigned link = 12 + i;
+
         const unsigned dst = arm->use == LINK ? link : load_regs[i];
         if (arm->use == STORE)
             slot[1 - arm->gap] = 0xae900010u; /* sw s0,16(s4) */
@@ -98,6 +99,7 @@ static void install(const struct arm *arm, size_t bytes)
     }
     if (arm->hops == 1) {
         const unsigned finish = (RLJ_BODY + RLJ_STEP) / 4;
+
         const unsigned offset = (accu_rlj_close - accu_rlj_image) - finish - 1;
         image[finish] = 0x10000000u | (offset & 0xffffu);
     }
@@ -117,6 +119,7 @@ static void measure(unsigned pass, unsigned index, unsigned half)
     }
     ((void (*)(volatile struct trace *, unsigned))RLJ_CODE)(live, half);
     r->sample = *live;
+
     const uint32_t stored = arm->use == STORE ? target_pc(0) : FRAME_SEED;
     if (r->sample.visited != (1u << arm->hops) - 1 || r->sample.alu != (arm->use == ALU) ||
         r->sample.stored != stored)
@@ -127,6 +130,7 @@ static void measure(unsigned pass, unsigned index, unsigned half)
         const uint32_t value = loads ? target_pc(i) : REPORT.decoy;
         const uint32_t link = active && arm->jump == JALR ?
             target_pc(i) - RLJ_TARGET + RLJ_JUMP + 8 : UINT32_MAX;
+
         if (r->sample.load[i] != value || r->sample.link[i] != link || frame[i] != target_pc(i) ||
             frame[RLJ_HOPS + i] != (i ? FRAME_SEED + i : stored))
             r->flags |= BAD_DATA;
@@ -137,6 +141,8 @@ static void measure(unsigned pass, unsigned index, unsigned half)
     REPORT.flags |= r->flags;
 }
 
+/* A jump through the loaded value forces the CPU to consume it. With the line
+ * resident, delays here expose instruction dependencies without a data refill. */
 static unsigned expected_clocks(const struct arm *arm)
 {
     /* VR4300 Table 3-1 and §§4.5.2, 4.6.5 predict one clock for
@@ -158,6 +164,7 @@ static void resident_lw_jump(struct accu_result *result)
         .close = RLJ_PC(accu_rlj_close), .decoy = RLJ_PC(accu_rlj_decoy), .frame = RLJ_FRAME,
         .live = RLJ_LIVE, .arms = ARMS, .passes = PASSES,
     };
+
     const size_t bytes = 4 * (accu_rlj_end - accu_rlj_image);
     if (bytes > RLJ_CODE_MAX) {
         p->flags |= BAD_SETUP;
@@ -174,6 +181,7 @@ static void resident_lw_jump(struct accu_result *result)
                     measure(pass, index, half ^ (pass & 1));
             }
         restore();
+
         if (C0_STATUS() != saved_status)
             p->flags |= BAD_RESTORE;
     }
@@ -183,6 +191,7 @@ static void resident_lw_jump(struct accu_result *result)
         accu_exact(result, p->flags, 0);
         return;
     }
+
     accu_exact(result, p->count, p->expected);
     for (unsigned i = 0; i < p->count; ++i) {
         const struct row *const r = &p->rows[i];

@@ -140,6 +140,7 @@ static unsigned check_row(const struct row *r)
     for (unsigned i = 0; i < RBS_READS; ++i) {
         const uint32_t pc = TRACE.start + 32 * i;
         const uint32_t tag = ((PHYS(pc) & ~0xfffu) >> 4) | 0x80;
+
         if ((s->i_pre[i] & 0x0fffffc0u) != tag || (s->i_post[i] & 0x0fffffc0u) != tag)
             flags |= BAD_TAG;
     }
@@ -151,6 +152,7 @@ static unsigned check_row(const struct row *r)
         s->after.hi - s->after.lo > 128 || s->reread.hi - s->reread.lo > 256 ||
         s->final.hi - s->final.lo > 128 || s->final.hi - s->prime.lo > 1024)
         flags |= BAD_CLOCK;
+
     if (((r->ri_after ^ r->ri_before) & ~BANK) || !(r->ri_before & ENABLE))
         flags |= BAD_SETUP;
     return flags;
@@ -163,6 +165,8 @@ static unsigned dirty_bit(uint32_t physical)
     return 0x100u << ((physical >> 20) & 1);
 }
 
+/* Follow changes in the live bank bit separately from the register write tests. A
+ * transition during readback can otherwise look like a successful write. */
 static void observe_edges(void)
 {
     struct edge_sample *const work = (void *)&WORK;
@@ -225,6 +229,7 @@ static void capture(struct accu_result *result)
     const size_t size = TRACE.complete == ROWS ?
         offsetof(struct packet, edges) + TRACE.edge_complete * sizeof(struct edge_row) :
         offsetof(struct packet, rows) + TRACE.complete * sizeof(struct row);
+
     accu_probe_capture(ID, &TRACE, size);
 }
 
@@ -254,6 +259,7 @@ static void bank_status(struct accu_result *result)
     TRACE.busy_before = accu_refresh_devices_busy();
     TRACE.vi_before = vi[0];
     TRACE.mi_before = refresh_read(MI) & (0x7f | MI_READ);
+
     if (TRACE.busy_before || !(TRACE.ri_before & ENABLE)) {
         accu_exact(result, BAD_SETUP, 0);
         return;
@@ -272,6 +278,7 @@ static void bank_status(struct accu_result *result)
     TRACE.leap = vi[8];
     TRACE.windows[0] = vi[9];
     TRACE.windows[1] = vi[10];
+
     if (vi[0] || TRACE.h_sync != REFRESH_NTSC_TOTAL || TRACE.windows[0] || TRACE.windows[1] != 0x03ff0000u) {
         TRACE.flags |= BAD_SETUP;
         goto done;
@@ -285,6 +292,7 @@ static void bank_status(struct accu_result *result)
     static const unsigned addresses[] = {
         RBS_ANCHOR, RBS_ANCHOR + RBS_ROW, RBS_OTHER, RBS_OTHER + RBS_ROW,
     };
+
     for (unsigned i = 0; i < sizeof addresses / sizeof *addresses; ++i)
         seed_line(addresses[i]);
     seed_line(RBS_ANCHOR + RBS_SCRUB);
@@ -294,6 +302,7 @@ static void bank_status(struct accu_result *result)
     static const uint32_t operations[] = {0, 0x8cd50000u, 0xacc70000u};
     unsigned previous_op = OPERATIONS;
     unsigned observed_stores = 0;
+
     for (unsigned visit = 0; visit < VISITS; ++visit) {
         for (unsigned index = 0; index < CELLS; ++index) {
             const unsigned position = visit ? CELLS - 1 - index : index;
@@ -336,6 +345,7 @@ static void bank_status(struct accu_result *result)
             TRACE.complete++;
         }
     }
+
     if (TRACE.topology) {
         if (observed_stores != (1u << (ANCHORS * TARGETS)) - 1)
             TRACE.flags |= BAD_STATUS;
@@ -345,6 +355,7 @@ done:
     TRACE.busy_after = accu_refresh_devices_busy();
     TRACE.ri_after = refresh_read(RI);
     TRACE.mi_after = refresh_read(MI) & (0x7f | MI_READ);
+
     if (TRACE.busy_after)
         TRACE.flags |= BAD_SETUP;
 }

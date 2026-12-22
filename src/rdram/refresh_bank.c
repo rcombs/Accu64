@@ -62,6 +62,7 @@ static bool collect_bank_edges(struct bank_phase *p, uint32_t epoch, uint32_t ti
         const uint32_t before = refresh_count() - epoch;
         const uint32_t word = refresh_read(RI_REFRESH);
         p->elapsed = refresh_count() - epoch;
+
         if ((word ^ prior) & BANK) {
             p->edge[p->count++] = (struct bank_edge){lo, p->elapsed, word};
             prior = word;
@@ -111,6 +112,7 @@ static void bank_witness(struct accu_result *r)
     uint32_t sr;
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
+
     const uint32_t busy = accu_refresh_devices_busy();
     const uint32_t vi = refresh_read(VI_CONTROL);
     if (vi || busy) {
@@ -121,6 +123,7 @@ static void bank_witness(struct accu_result *r)
     bank_saved_leap = refresh_read(VI_LEAP);
     bank_claimed = true;
     accu_on_cleanup(restore_bank_witness);
+
     uint32_t failures = 0;
     static const unsigned totals[BANK_SETTINGS] = {FAST_TOTAL, SLOW_TOTAL};
     for (unsigned i = 0; i < BANK_SETTINGS; ++i) {
@@ -130,6 +133,7 @@ static void bank_witness(struct accu_result *r)
         refresh_write(VI_H_TOTAL_ADDR, run->total);
         refresh_write(VI_LEAP, run->leap);
         const uint32_t epoch = refresh_count();
+
         if (refresh_read(VI_H_TOTAL_ADDR) != run->total || refresh_read(VI_LEAP) != run->leap ||
             refresh_read(VI_CONTROL))
             run->failed |= BAD_CLOCK;
@@ -155,6 +159,7 @@ static void bank_witness(struct accu_result *r)
                 failures |= 1u << 16;
         }
     restore_bank_witness();
+
     if (refresh_read(VI_H_TOTAL_ADDR) != bank_saved_total || refresh_read(VI_LEAP) != bank_saved_leap ||
         !(refresh_read(RI_REFRESH) & ENABLE))
         failures |= 1u << 17;
@@ -239,6 +244,7 @@ void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
         accu_vi_restart_emit(chunk, emit);
         return;
     }
+
     if (id == VI_PUBLICATION_WITNESS) {
         accu_vi_publication_emit(chunk, emit);
         return;
@@ -249,6 +255,7 @@ void accu_refresh_bank_emit(unsigned id, struct text_chunk *chunk,
     }
     if (id != RI_BANK_WITNESS)
         return;
+
     for (unsigned i = 0; i < BANK_SETTINGS; ++i) {
         const struct bank_run *r = &bank_runs[i];
         if (!r->total)
@@ -376,10 +383,13 @@ static void sample_rows(struct row_arm *r, unsigned phase, uint32_t epoch)
         s.beam[1] = refresh_read(ROW_VI_CURRENT);
         s.hi = refresh_count() - epoch;
         r->phase[phase][i] = s;
+
         while (refresh_count() - epoch - s.lo < r->period) {}
     }
 }
 
+/* Use the row contents to check what survived the refresh experiment. The bank
+ * bit at the end records parity and cannot count intervening transitions. */
 static void row_witness(struct accu_result *r)
 {
     static __typeof__(*row_runs) layout[ROW_ARMS] ACCU_TRACE_LAYOUT;
@@ -389,6 +399,7 @@ static void row_witness(struct accu_result *r)
     __asm__ volatile("mfc0 %0,$12" : "=r"(sr));
     __asm__ volatile("mtc0 %0,$12; nop; nop; nop" :: "r"(sr & ~1u) : "memory");
     const uint32_t ri = refresh_read(RI_REFRESH);
+
     if (accu_refresh_devices_busy() || refresh_read(VI_CONTROL) || !(ri & ENABLE)) {
         accu_skip(r, 1);
         return;
@@ -423,6 +434,7 @@ static void row_witness(struct accu_result *r)
             failed |= 1u << arm;
             continue;
         }
+
         uint32_t current = refresh_read(RI_REFRESH);
         if ((current & OPT) != run->opt)
             refresh_write(RI_REFRESH, (current & ~OPT) | run->opt);
@@ -437,6 +449,7 @@ static void row_witness(struct accu_result *r)
         run->paused = refresh_count() - epoch;
         refresh_write(RI_REFRESH, current & ~ENABLE);
         sample_rows(run, 1, epoch);
+
         while (refresh_count() - epoch - run->paused < ROW_HOLD) {}
         run->resumed = refresh_count() - epoch;
         refresh_write(RI_REFRESH, current);
@@ -459,6 +472,7 @@ static void row_witness(struct accu_result *r)
                     failed |= 0x10u << arm;
             }
         }
+
         if (!beam_moved)
             failed |= 0x2000u << arm;
     }
@@ -471,6 +485,7 @@ static void row_witness(struct accu_result *r)
         (refresh_read(RI_REFRESH) & (OPT | ENABLE)) != (row_saved_opt | ENABLE) ||
         (refresh_read(ROW_MI_MODE) & (MI_RDRAM | 0x7f)) != (row_saved_mi & (MI_RDRAM | 0x7f)))
         failed |= 0x100;
+
     data_cache_hit_writeback(row_runs, ROW_ARMS * sizeof *row_runs);
     accu_exact(r, failed, 0);
 }
@@ -485,6 +500,7 @@ static void row_emit(struct text_chunk *chunk, void (*emit)(struct text_chunk *,
             continue;
         emit(chunk, "ACCU64/1 RIROW %u %u %u %u %08x %08x %u %u %u\n",
              RI_ROW_WITNESS, arm, r->period, !!r->opt, r->before, r->after, r->paused, r->resumed, r->finished);
+
         for (unsigned phase = 0; phase < ROW_PHASES; ++phase)
             for (unsigned i = 0; i < ROW_SAMPLES; ++i) {
                 const struct row_sample *s = &r->phase[phase][i];

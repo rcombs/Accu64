@@ -61,6 +61,8 @@ _Static_assert(RVB_CODE_BYTES <= ACCU_grant_release_code_BYTES &&
                sizeof(struct packet) + (2 * ARRAY_COUNT(phases) + ARRAY_COUNT(edges) + WRAP_VISITS) *
                    sizeof(struct visit) <= ACCU_probe_packet_BYTES, "RVB1 scratch placement");
 
+/* Follow bank phase across blanking. Blanking removes display activity but does
+ * not by itself establish a particular refresh phase. */
 static uint32_t grade(const volatile struct visit *v, uint32_t initial)
 {
     if (v->stage != 3 || v->used < 2 || v->used >= RVB_MAX_EVENTS)
@@ -71,6 +73,7 @@ static uint32_t grade(const volatile struct visit *v, uint32_t initial)
     struct bracket prior = {0}, resumed = {0};
     for (unsigned i = 0; i < v->used; ++i) {
         const struct bracket b = v->events[i];
+
         if (!((uint32_t)(b.hi - b.lo) > 0 && b.hi - b.lo <= 256))
             errors |= BAD_TRACE;
         switch (b.kind) {
@@ -165,6 +168,7 @@ static void ri_vi_blank(struct accu_result *result)
     }
     accu_probe_save_video();
     accu_on_cleanup(accu_probe_restore_video);
+
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     const uint32_t start = TICKS_READ();
     const unsigned profile = accu_test_argument();
@@ -177,6 +181,7 @@ static void ri_vi_blank(struct accu_result *result)
     p->profile = profile;
     p->code = (uintptr_t)CODE;
     p->initial_ri = refresh_read(0xa4700010);
+
     volatile uint32_t *const vi = (void *)0xa4400000u;
     vi[0] = 0;
     vi[1] = 0;
@@ -189,6 +194,7 @@ static void ri_vi_blank(struct accu_result *result)
     vi[11] = 0x000e0204;
     vi[12] = 512;
     vi[13] = 1024;
+
     if (!(p->initial_ri & ENABLE) || !accu_vi_start_scanout(RVB_ACTIVE, 0, V_EMPTY)) {
         p->errors = BAD_SETUP;
         goto finished;
@@ -209,6 +215,7 @@ static void ri_vi_blank(struct accu_result *result)
         for (unsigned i = 0; i < ARRAY_COUNT(edges); ++i)
             visit(p, edges[i], LEAP);
         refresh_write(0xa4400020, LONG_LEAP);
+
         for (unsigned i = ARRAY_COUNT(edges) - WRAP_VISITS; i < ARRAY_COUNT(edges); ++i)
             visit(p, edges[i], LONG_LEAP);
         if (vi[8] != LONG_LEAP)
@@ -222,6 +229,7 @@ static void ri_vi_blank(struct accu_result *result)
         p->errors |= BAD_READBACK;
 finished:
     p->final_ri = refresh_read(0xa4700010);
+
     if ((p->final_ri ^ p->initial_ri) & ~(uint32_t)BANK)
         p->errors |= BAD_SETUP;
     p->elapsed = TICKS_READ() - start;
