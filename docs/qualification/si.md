@@ -598,6 +598,73 @@ The archive under release hash
 retains both scouts, the scored raw packets, the native capture
 manifests, and the independent holdouts.
 
+### SIC1 idle SI register and PIF return clocks
+
+Two direct NTSC SummerCart64 cold boots of #559 selector `1c` each
+passed 624 visits. Each case ran forward and reverse across six CPU
+phases. The two-phase compact #2529 scope passed all 48 visits, and
+its unselected-ROM USB dispatch took 68.998 ms. Warm order
+`2523 2529 559 2529` passed all four dispatches, with #2529 taking
+51.875 and 63.015 ms. The earlier SIL1 selector `18` passed all 40
+visits and the existing #559 Default row passed in 57.973 ms.
+[Fixture and decoder](../si.md#idle-si-register-return-in-cpu-clocks)
+
+The values below are CPU clocks from the opening stamp to the first
+closing stamp. Delaying the dependent AND by one independent slot
+gives the same time as an independent close. Immediate use adds
+one clock for each of the three loads at every phase. Changing the
+CPU phase shifts each load bracket by one clock. Both SI registers
+have the same timing.
+
+| Target and use | Phases 0, 3 | Phases 1, 4 | Phases 2, 5 |
+| --- | ---: | ---: | ---: |
+| NOP, all modes | 4 | 4 | 4 |
+| SI_STATUS or SI_DRAM_ADDR, immediate | 27 | 26 | 26 |
+| SI_STATUS or SI_DRAM_ADDR, delayed or independent | 26 | 25 | 25 |
+| MI_INTR, immediate | 16 | 15 | 16 |
+| MI_INTR, delayed or independent | 15 | 14 | 15 |
+
+Each cold boot supplied 480 isolated final-word PIF visits. All
+480 close stamps in each boot shared one residue modulo 48 Count.
+The corresponding CPU-clock residues modulo 96 were 89 and 17.
+Issue covered 95 and 96 different residues. The NOP and SI_STATUS
+predecessor controls both preserve the return period. The ROM
+grades the fixed spacing of 11 CPU clocks plus the programmed
+extra slots and the close phase relative to the first measured
+PIF return. It retains the absolute read duration for analysis.
+
+The two scored boots measured 1,957–2,142 and 1,957–2,215 CPU
+clocks from the last issue stamp to the first closing stamp. Using
+the scout's earliest observed return family, the first boot has
+26 one-period delays and the second has 33 one-period delays and
+one two-period delay. In reverse visits with the NOP predecessor,
+the 581-Count gate, three extra slots, CPU phase 4, and normalized
+issue residue 95, both boots gave the same 614–626 Count RI
+aperture. They closed in 2,017 and 2,113 clocks. The slips occur
+at multiple issue residues in both predecessor modes. The number
+of elapsed periods remains observational.
+
+Pinned Ares `b470ab74` and Mupen `f7dacae6` reproduced their
+archived SIL1 raw packets byte for byte and completed every SIC1
+functional guard. Ares measured 24 clocks for both SI registers
+in every mode, and Mupen measured 14. Both reproduced the MI_INTR
+table. Both gave a fixed 2,003-clock PIF span and spread their
+closes over all 96 residues, failing the original-console timing
+grade. The 48-Count result applies to isolated reads in this
+fixture. The older SIL1 adjacent-read recovery and game brackets
+retain separate contexts.
+
+The scoped ROM SHA-256 is
+`5de939aed6b560bbf12a0b4ebee764d1bbae80c8120ace92cf73f10c8b971292`.
+The two scored cold packets are
+`953690f5050a087b89742f39dc98e32f07af775210805843a45c72365cac1719`
+and `8b17d0fa48dc982a50e8a5f7b5926305667869ffae79335210d4a8c9a86392e7`.
+They address request SHA-256
+`70e4c6a1fd523665b427ab8f91a8ed51b5a8d9bdffe81ed3353d2320f8001f54`.
+The ROMs, packets, absolute and normalized timing, and reference
+pins are retained under
+`Accu64Validation/runs/5de939aed6b560bbf12a0b4ebee764d1bbae80c8120ace92cf73f10c8b971292/`.
+
 ### PIF read history and one-shot completion
 
 Two direct SummerCart64 NTSC cold boots with Expansion Pak passed all
